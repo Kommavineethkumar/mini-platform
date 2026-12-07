@@ -58,8 +58,8 @@ const health = () => root.querySelector('section[aria-label="Service health"]');
 const refresh = () => [...root.querySelectorAll("button")].find((b) => b.textContent === "Refresh health");
 const settle = async () => { for (let i = 0; i < 4; i++) await act(async () => { await Promise.resolve(); }); };
 const sample = (label: string, ttl = 60_000): HealthReport => ({
-  generatedAt: 1_800_000_000_000, freshWithinMs: ttl, overall: "healthy", attention: [],
-  components: [{ id: "test", label, affectedWorkflow: "Service", status: "healthy", observedAt: 1_800_000_000_000,
+  generatedAt: Date.now(), freshWithinMs: ttl, overall: "healthy", attention: [],
+  components: [{ id: "test", label, affectedWorkflow: "Service", status: "healthy", observedAt: Date.now(),
     ageMs: 0, detail: "Test component is healthy.", nextCheck: "Check again" }],
 });
 beforeEach(() => {
@@ -279,10 +279,10 @@ it("distinguishes stale diagnostics, expired verification and a failed rehearsal
   const base = sample("Backup freshness", 5000);
   const proof = { currentBackupId: receipt.backupId, lastRehearsal: receipt, freshWithinMs: 60_000 };
   fixture.health.mockResolvedValueOnce({ ...base, restoreProof: { ...proof, status: "verified" } })
-    .mockResolvedValueOnce({ ...base, restoreProof: { ...proof, status: "stale" } })
-    .mockResolvedValueOnce({ ...base, restoreProof: {
+    .mockImplementationOnce(async () => ({ ...base, generatedAt: Date.now(), restoreProof: { ...proof, status: "stale" } }))
+    .mockImplementationOnce(async () => ({ ...base, generatedAt: Date.now(), restoreProof: {
       ...proof, status: "failed", lastRehearsal: { ...receipt, outcome: "failed" },
-    } });
+    } }));
   await open();
   expect(restore()?.textContent).toContain("Restore verified");
   expect(restore()?.textContent).toContain("The saved task version was restored");
@@ -383,6 +383,85 @@ const reviewReceipt: RestoreReceipt = {
   checkedAt: 1_800_000_000_000, portalBinarySha256: "b".repeat(64), outcome: "passed",
   checks: ["archive_identity", "isolated_start", "teammate_session", "point_in_time_task"],
 };
+
+const reportWithBackup = (label: string, generatedAt = Date.now(), ttl = 60_000): HealthReport => ({
+  ...sample(label, ttl), generatedAt, restoreProof: {
+    status: "neverRehearsed", currentBackupId: reviewReceipt.backupId, currentBackupContentSha256: reviewReceipt.contentSha256,
+    lastRehearsal: null, freshWithinMs: ttl,
+  },
+});
+const healthButton = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent === label);
+
+it("shows an expired health response as history and does not renew it when refreshed", async () => {
+  vi.useFakeTimers();
+  const old = reportWithBackup("Aged backup report", Date.now() - 61_000);
+  fixture.health.mockResolvedValue(old);
+  await open();
+  expect(health()?.textContent).toContain("Aged backup report");
+  expect(health()?.textContent).toContain("Last report (not current)");
+  expect(healthButton("Review restore receipt")?.disabled).toBe(true);
+  await clickNamed("Refresh health");
+  expect(healthButton("Review restore receipt")?.disabled).toBe(true);
+  fixture.health.mockResolvedValue(reportWithBackup("Genuinely fresh backup report"));
+  await clickNamed("Refresh health");
+  expect(health()?.textContent).toContain("Genuinely fresh backup report");
+  expect(healthButton("Review restore receipt")?.disabled).toBe(false);
+  expect(fixture.record).not.toHaveBeenCalled();
+});
+
+it("does not replace a newer health report with one that arrived out of order", async () => {
+  vi.useFakeTimers();
+  const now = Date.now();
+  fixture.health.mockResolvedValueOnce(reportWithBackup("Newest report", now))
+    .mockResolvedValueOnce(reportWithBackup("Earlier report", now - 1_000))
+    .mockImplementationOnce(async () => reportWithBackup("Later valid report", Date.now()));
+  await open();
+  await clickNamed("Refresh health");
+  expect(health()?.textContent).toContain("Newest report");
+  expect(health()?.textContent).not.toContain("Earlier report");
+  expect(healthButton("Review restore receipt")?.disabled).toBe(true);
+  vi.setSystemTime(now + 1_000);
+  await clickNamed("Refresh health");
+  expect(health()?.textContent).toContain("Later valid report");
+  expect(healthButton("Review restore receipt")?.disabled).toBe(false);
+});
+
+it("flags a report too far in the future and never extends the deadline of a repeated report", async () => {
+  vi.useFakeTimers();
+  const now = Date.now();
+  const slightlyAhead = reportWithBackup("Small clock lead", now + 15_000, 20_000);
+  fixture.health.mockResolvedValueOnce(reportWithBackup("Implausible time", now + 60_000)).mockResolvedValue(slightlyAhead);
+  await open();
+  expect(health()?.textContent).toContain("Check the Portal and device clocks");
+  expect(healthButton("Review restore receipt")?.disabled).toBe(true);
+  await clickNamed("Refresh health");
+  expect(healthButton("Review restore receipt")?.disabled).toBe(false);
+  await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+  await clickNamed("Refresh health");
+  await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+  expect(health()?.textContent).toContain("Last report (not current)");
+  expect(healthButton("Review restore receipt")?.disabled).toBe(true);
+});
+
+it("refuses a reviewed receipt when the report elapsed while its expiry timer was delayed", async () => {
+  vi.useFakeTimers();
+  const now = Date.now();
+  fixture.health.mockResolvedValueOnce(reportWithBackup("Backup report", now, 45_000))
+    .mockImplementation(async () => reportWithBackup("New backup report", Date.now()));
+  fixture.record.mockResolvedValue({ changed: true });
+  await open();
+  await clickNamed("Review restore receipt");
+  await enterReceipt(JSON.stringify(reviewReceipt));
+  await clickNamed("Preview receipt");
+  expect(healthButton("Record reviewed receipt")?.disabled).toBe(false);
+  vi.setSystemTime(now + 45_001);
+  await clickNamed("Record reviewed receipt");
+  expect(fixture.record).not.toHaveBeenCalled();
+  expect(health()?.textContent).toContain("Refresh health before recording");
+  await clickNamed("Refresh health");
+  await clickNamed("Record reviewed receipt");
+  expect(fixture.record).toHaveBeenCalledExactlyOnceWith("first", reviewReceipt);
+});
 
 it("reviews locally, rejects extra fields, and discards a confirmation on account switch", async () => {
   fixture.health.mockResolvedValue({ ...sample("Backup checks"), restoreProof: {

@@ -18,6 +18,7 @@ const HEALTH_KIND: Record<api.HealthStatus, "ok" | "warn" | "danger" | "neutral"
 
 const HEALTH_POLL_MS = 30_000;
 const DEFAULT_FRESH_MS = 5 * 60_000;
+const MAX_CLOCK_LEAD_MS = 30_000;
 
 const RESTORE_CHECK_LABELS = new Map([
   ["archive_identity", "Backup contents matched"],
@@ -80,8 +81,9 @@ function parseReceipt(text: string): api.RestoreReceipt {
   return { schemaVersion, backupId, contentSha256, checkedAt, portalBinarySha256, outcome, checks };
 }
 
-function RestoreReceiptReview({ account, proof, stale, refreshing, onRecorded }: {
-  account: string; proof: api.RestoreProof; stale: boolean; refreshing: boolean; onRecorded(): void;
+function RestoreReceiptReview({ account, proof, stale, freshUntil, refreshing, onExpired, onRecorded }: {
+  account: string; proof: api.RestoreProof; stale: boolean; freshUntil: number; refreshing: boolean;
+  onExpired(): void; onRecorded(): void;
 }) {
   const [opened, setOpened] = useState(false);
   const [text, setText] = useState("");
@@ -102,6 +104,12 @@ function RestoreReceiptReview({ account, proof, stale, refreshing, onRecorded }:
     || (!!proof.currentBackupContentSha256 && review.contentSha256 !== proof.currentBackupContentSha256));
   const record = async () => {
     if (!review || wrongBackup || stale || refreshing || inFlight.current) return;
+    // A suspended frame can delay its expiry timer until after an operator clicks.
+    if (Date.now() >= freshUntil) {
+      onExpired();
+      setError("This health report expired. Refresh health before recording.");
+      return;
+    }
     inFlight.current = true; setSaving(true); setError(undefined);
     try {
       const result = await api.recordRestoreReceipt(account, review);
@@ -156,11 +164,14 @@ function Health({ account }: { account: string }) {
   const [report, setReport] = useState<api.HealthReport>();
   const [loading, setLoading] = useState(true);
   const [stale, setStale] = useState(false);
+  const [freshUntil, setFreshUntil] = useState(0);
   const [error, setError] = useState<string>();
   const refresh = useRef<() => void>(() => {});
   const refreshRecorded = useRef<() => void>(() => {});
   useEffect(() => {
     let live = true, inFlight = false, reread = false;
+    let latest: api.HealthReport | undefined;
+    let latestDeadline = 0;
     let expiry: ReturnType<typeof setTimeout> | undefined;
     const load = async () => {
       if (!live || inFlight || document.visibilityState === "hidden") return;
@@ -168,16 +179,32 @@ function Health({ account }: { account: string }) {
       try {
         const value = await api.adminHealth(account);
         if (!live) return;
-        if (!Number.isFinite(value?.generatedAt) || !Array.isArray(value?.components)) throw new Error("Missing health report");
-        setReport(value); setStale(false); setError(undefined);
+        if (!Number.isSafeInteger(value?.generatedAt) || value.generatedAt < 1 || value.generatedAt > 8.64e15
+            || !Array.isArray(value?.components)) throw new Error("Missing health report");
         clearTimeout(expiry);
+        const now = Date.now();
+        if (value.generatedAt > now + MAX_CLOCK_LEAD_MS || latest && value.generatedAt < latest.generatedAt) {
+          setReport(latest ?? value);
+          setFreshUntil(0); setStale(true);
+          setError(value.generatedAt > now + MAX_CLOCK_LEAD_MS
+            ? "Portal's report is dated in the future. Check the Portal and device clocks before recording."
+            : "Portal returned an older health report. Refresh health before recording.");
+          return;
+        }
         const freshFor = value.freshWithinMs;
         const duration = typeof freshFor === "number" && Number.isFinite(freshFor) && freshFor > 0 ? Math.min(freshFor, DEFAULT_FRESH_MS) : DEFAULT_FRESH_MS;
-        expiry = setTimeout(() => { if (live) setStale(true); }, duration);
+        const computedDeadline = Math.min(now, value.generatedAt) + duration;
+        const deadline = latest?.generatedAt === value.generatedAt ? Math.min(latestDeadline, computedDeadline) : computedDeadline;
+        latest = value; latestDeadline = deadline;
+        setReport(value); setFreshUntil(deadline); setStale(deadline <= now); setError(undefined);
+        if (deadline > now) expiry = setTimeout(() => { if (live) setStale(true); }, deadline - now);
       } catch (e) {
         if (!live) return;
         const p = toPortalError(e);
-        if (p.status === 401 || p.status === 403 || p.code === "unauthenticated" || p.code === "forbidden") setReport(undefined);
+        if (p.status === 401 || p.status === 403 || p.code === "unauthenticated" || p.code === "forbidden") {
+          latest = undefined;
+          setReport(undefined);
+        }
         setStale(true);
         setError("Could not refresh service health. Check your connection and try again.");
       } finally {
@@ -219,7 +246,7 @@ function Health({ account }: { account: string }) {
       ]} />}
       {report && <RestoreRehearsal proof={report.restoreProof} oldReport={stale} />}
       {report?.restoreProof && <RestoreReceiptReview account={account} proof={report.restoreProof}
-        stale={stale} refreshing={loading} onRecorded={() => refreshRecorded.current()} />}
+        stale={stale} freshUntil={freshUntil} refreshing={loading} onExpired={() => setStale(true)} onRecorded={() => refreshRecorded.current()} />}
     </section>
   );
 }
