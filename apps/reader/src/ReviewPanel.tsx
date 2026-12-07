@@ -6,6 +6,7 @@ import { Icon } from "@mini/kit";
 import { MiniApiError } from "@mini/sdk";
 import { anchorFor, explainReview, noteStatus, sharePlan, uploadBody, type Note, type ReviewClient, type ReviewRef, type ReviewView, type RevisionPages } from "./review";
 import { draftKey, reviewDraftStore, samePassage, type Draft, type DraftKv } from "./reviewDrafts";
+import { replyReceiptStore, type PendingReply } from "./replyReceipts";
 
 export interface ActiveReview {
   view: ReviewView;
@@ -48,6 +49,9 @@ type ReplyDrafts = {
   getReply: (id: string) => string;
   mayEditReply: (id: string) => boolean;
   editReply: (id: string, body: string) => void;
+  pendingReply: (id: string) => PendingReply | undefined;
+  replyBlock: string;
+  checkReply: (pending: PendingReply) => void;
 };
 const replyKey = (reviewId: string, noteId: string) => JSON.stringify([reviewId, noteId]);
 
@@ -61,7 +65,6 @@ function ReviewPane(p: ReviewPanelProps) {
   const active = p.active;
   const reviewId = active?.view.review.id ?? "";
   const getReply = (id: string) => replies.get(replyKey(reviewId, id)) ?? "";
-  const mayEditReply = (id: string) => replies.has(replyKey(reviewId, id)) || replies.size < MAX_REPLY_DRAFTS;
   const editReply = (id: string, body: string) => setReplies(previous => {
     const slot = replyKey(reviewId, id);
     if (body && !previous.has(slot) && previous.size >= MAX_REPLY_DRAFTS) return previous;
@@ -76,6 +79,25 @@ function ReviewPane(p: ReviewPanelProps) {
   const storage = useMemo(() => p.draftKv && account && workspace ? reviewDraftStore(p.draftKv, account, workspace) : null,
     [p.draftKv, account, workspace]);
   const scopeCurrent = () => !!account && !!workspace && (p.isDraftScopeCurrent?.(account, workspace) ?? true);
+  const replyStorage = useMemo(() => p.draftKv && account && workspace ? replyReceiptStore(p.draftKv, account, workspace) : null,
+    [p.draftKv, account, workspace]);
+  const [pendingReplies, setPendingReplies] = useState<PendingReply[]>([]);
+  const [readyReplyStore, setReadyReplyStore] = useState<typeof replyStorage>(null);
+  const replyReady = !!replyStorage && readyReplyStore === replyStorage;
+  const keyedReplies = active?.view.replyReceipts === 1;
+  const pendingReply = (id: string) => replyReady ? pendingReplies.find(r => r.reviewId === reviewId && r.commentId === id) : undefined;
+  const replyBlock = replyStorage && !replyReady ? "Waiting for private reply storage." : keyedReplies && !replyStorage
+    ? "This workspace needs private reply storage before sending." : "";
+  const mayEditReply = (id: string) => !replyBlock && !pendingReply(id)
+    && (replies.has(replyKey(reviewId, id)) || replies.size < MAX_REPLY_DRAFTS);
+  useEffect(() => {
+    if (!replyStorage) return;
+    let live = true;
+    void replyStorage.list().then(rows => {
+      if (live && scopeCurrent()) { setPendingReplies(rows); setReadyReplyStore(replyStorage); }
+    }, () => { if (live && scopeCurrent()) setError("Reader couldn't check pending replies on this device."); });
+    return () => { live = false; };
+  }, [replyStorage]);
   const [stored, setStored] = useState<Awaited<ReturnType<NonNullable<typeof storage>["list"]>>>([]);
   const [ready, setReady] = useState(false);
   useEffect(() => {
@@ -112,6 +134,58 @@ function ReviewPane(p: ReviewPanelProps) {
     catch (e) { setError(explainReview(e)); }
     finally { submitting.current = false; setBusy(false); }
   };
+
+  const replyStatusKey = (id: string) => replyKey(reviewId, id);
+  const [replyStatus, setReplyStatus] = useState<{ key: string; message: string }>();
+  const sendReply = (note: Note) => run(async () => {
+    const client = p.client, body = getReply(note.id);
+    if (!client || !body.trim() || !mayEditReply(note.id)) return;
+    setReplyStatus(undefined);
+    if (keyedReplies) {
+      if (!replyStorage || !scopeCurrent() || visibleKey.current !== key) return;
+      const pending: PendingReply = { reviewId, commentId:note.id, revision:note.revision, contentHash:note.contentHash,
+        page:note.anchor.page, requestId:crypto.randomUUID(), body };
+      await replyStorage.begin(pending);
+      if (scopeCurrent()) setPendingReplies(await replyStorage.list());
+      if (!scopeCurrent() || visibleKey.current !== key) return;
+      const result = await client.reply(reviewId, note.id, body, pending.requestId);
+      const cites = result?.reply?.cites;
+      await replyStorage.confirm(pending, result?.requestId && cites ? {
+        requestId:result.requestId, commentId:note.id, replyId:result.reply.id,
+        revision:cites.revision, contentHash:cites.contentHash, page:cites.page,
+      } : undefined);
+      if (scopeCurrent()) setPendingReplies(await replyStorage.list());
+    } else {
+      await client.reply(reviewId, note.id, body);
+    }
+    editReply(note.id, "");
+    const fresh = await client.view(reviewId);
+    if (visibleKey.current === key) p.onChanged(fresh);
+  });
+  const checkReply = (pending: PendingReply) => run(async () => {
+    const client = p.client;
+    if (!client || !replyStorage || !scopeCurrent() || pending.reviewId !== reviewId || visibleKey.current !== key) return;
+    setReplyStatus(undefined);
+    let receipt;
+    try { receipt = await client.checkReply(reviewId, pending.requestId); }
+    catch (error) {
+      if (error instanceof MiniApiError && error.code === "not_found" && error.status === 404
+          && error.message === "Review reply request not found." && scopeCurrent() && visibleKey.current === key) {
+        setReplyStatus({ key:replyStatusKey(pending.commentId), message:"Portal has no record of this reply yet. Nothing was sent again." });
+        return;
+      }
+      throw error;
+    }
+    if (!scopeCurrent() || visibleKey.current !== key) return;
+    await replyStorage.confirm(pending, receipt);
+    if (!scopeCurrent()) return;
+    setPendingReplies(await replyStorage.list());
+    editReply(pending.commentId, "");
+    if (visibleKey.current !== key) return;
+    setReplyStatus({ key:replyStatusKey(pending.commentId), message:"Portal confirmed this reply. Nothing was sent again." });
+    const fresh = await client.view(reviewId).catch(() => null);
+    if (fresh && scopeCurrent() && visibleKey.current === key) p.onChanged(fresh);
+  });
 
   const saved = stored.find(x => draftKey(x.draft.ref, x.hash) === key);
   const storedElsewhere = stored.filter(x => draftKey(x.draft.ref, x.hash) !== key && x.draft.ref.reviewId === active?.view.review.id);
@@ -207,7 +281,9 @@ function ReviewPane(p: ReviewPanelProps) {
         {!p.client ? <p class="empty" role="note">{p.unavailable}</p>
           : active && meta ? <Thread key={key} {...p} active={active} meta={meta} draft={draft} mayDraft={mayDraft} setDraft={setDraft}
             keep={storage && ready ? saveLocal : undefined} hasSaved={!!saved} submit={submitComment}
-            getReply={getReply} mayEditReply={mayEditReply} editReply={editReply} busy={busy} run={run} onChanged={view => { if (visibleKey.current === key) p.onChanged(view); }} />
+            getReply={getReply} mayEditReply={mayEditReply} editReply={editReply} pendingReply={pendingReply} replyBlock={replyBlock}
+            checkReply={checkReply} reply={sendReply} replyMessage={id => replyStatus?.key === replyStatusKey(id) ? replyStatus.message : undefined}
+            busy={busy} />
           : p.local ? <Share {...p} local={p.local} client={p.client} busy={busy} run={run} />
           : <p class="empty">Open a PDF to share it for review, or open a review link.</p>}
         {saved && <section aria-label="Saved review draft">
@@ -237,7 +313,8 @@ function ReviewPane(p: ReviewPanelProps) {
 }
 
 function Thread(p: ReviewPanelProps & ReplyDrafts & { active: ActiveReview; meta: ReviewView["revisions"][number]; busy: boolean;
-  run: (fn: () => Promise<void>) => Promise<void>; draft?: OpenDraft; mayDraft: boolean; setDraft: (value?: OpenDraft) => void;
+  reply: (n: Note) => void; replyMessage: (id: string) => string | undefined;
+  draft?: OpenDraft; mayDraft: boolean; setDraft: (value?: OpenDraft) => void;
   keep?: (draft: OpenDraft) => Promise<void>; hasSaved: boolean; submit: (draft: OpenDraft) => Promise<void> }) {
   const { view, revision } = p.active;
   const latest = view.review.latestRevision;
@@ -257,14 +334,6 @@ function Thread(p: ReviewPanelProps & ReplyDrafts & { active: ActiveReview; meta
     if (!draft?.body.trim() || away) return;
     return p.submit(draft);
   };
-  const reply = (n: Note) => p.run(async () => {
-    const client = p.client;
-    const body = p.getReply(n.id);
-    if (!client || !body.trim()) return;
-    await client.reply(view.review.id, n.id, body);
-    p.editReply(n.id, "");
-    p.onChanged(await client.view(view.review.id));
-  });
   return (
     <>
       <p class="rev-line">Revision {revision} of {latest} · {p.meta.fileName}</p>
@@ -287,28 +356,37 @@ function Thread(p: ReviewPanelProps & ReplyDrafts & { active: ActiveReview; meta
           onClick={() => { if (draft) void p.keep?.(draft); }}>Keep draft on device</button>}
       </form>
       <h3 class="notes-h">On this revision ({mine.length})</h3>
-      <NoteList notes={mine} {...p} reply={reply} />
-      {older.length > 0 && <><h3 class="notes-h">On other revisions ({older.length})</h3><NoteList notes={older} {...p} reply={reply} /></>}
+      <NoteList notes={mine} {...p} />
+      {older.length > 0 && <><h3 class="notes-h">On other revisions ({older.length})</h3><NoteList notes={older} {...p} /></>}
     </>
   );
 }
 
-function NoteList(p: ReviewPanelProps & ReplyDrafts & { notes: Note[]; busy: boolean; reply: (n: Note) => void }) {
+function NoteList(p: ReviewPanelProps & ReplyDrafts & { notes: Note[]; busy: boolean; reply: (n: Note) => void; replyMessage: (id: string) => string | undefined }) {
   if (!p.notes.length) return <p class="empty">No comments yet.</p>;
   return (
     <ul class="notes">
-      {p.notes.map((n) => (
-        <li key={n.id} class={n.outdated ? "note old" : "note"}>
-          <button type="button" class="note-go" onClick={() => p.onGoto(n)} aria-label={`Go to ${n.cites.text}`}>{n.cites.text}</button>
-          <p class="note-status">{noteStatus(n, p.active?.view.revisions.find((r) => r.revision === n.onLatest.revision)?.pages)}</p>
-          <p class="note-body"><b>{n.author.name}:</b> {n.body}</p>
-          {n.replies.map((r) => <p key={r.id} class="note-reply"><b>{r.author.name}:</b> {r.body} <span class="cites">{r.cites.text}</span></p>)}
-          <form onSubmit={(e) => { e.preventDefault(); if (!p.busy && p.getReply(n.id).trim()) p.reply(n); }}>
-            <input class="inp" aria-label={`Reply to ${n.author.name}`} placeholder="Reply" value={p.getReply(n.id)} maxLength={4000} readOnly={p.busy || !p.mayEditReply(n.id)} onInput={(e) => { if (!p.busy && p.mayEditReply(n.id)) p.editReply(n.id, e.currentTarget.value); }} />
-          </form>
-          {!p.mayEditReply(n.id) && <p class="note-status">Finish an open reply before starting another.</p>}
-        </li>
-      ))}
+      {p.notes.map((n) => {
+        const pending = p.pendingReply(n.id);
+        const message = p.replyMessage(n.id);
+        return (
+          <li key={n.id} class={n.outdated ? "note old" : "note"}>
+            <button type="button" class="note-go" onClick={() => p.onGoto(n)} aria-label={`Go to ${n.cites.text}`}>{n.cites.text}</button>
+            <p class="note-status">{noteStatus(n, p.active?.view.revisions.find((r) => r.revision === n.onLatest.revision)?.pages)}</p>
+            <p class="note-body"><b>{n.author.name}:</b> {n.body}</p>
+            {n.replies.map((r) => <p key={r.id} class="note-reply"><b>{r.author.name}:</b> {r.body} <span class="cites">{r.cites.text}</span></p>)}
+            <form onSubmit={(e) => { e.preventDefault(); if (!p.busy && p.mayEditReply(n.id) && p.getReply(n.id).trim()) p.reply(n); }}>
+              <input class="inp" aria-label={`Reply to ${n.author.name}`} placeholder="Reply" value={p.getReply(n.id)} maxLength={4000} readOnly={p.busy || !p.mayEditReply(n.id)} onInput={(e) => { if (!p.busy && p.mayEditReply(n.id)) p.editReply(n.id, e.currentTarget.value); }} />
+            </form>
+            {pending ? <div aria-label="Unconfirmed reply">
+              <p class="note-status" role="status">Reply not confirmed. Reader will not send it again.</p>
+              <button type="button" class="link" disabled={p.busy} onClick={() => p.checkReply(pending)}>Check reply in Portal</button>
+              <details><summary>View private reply</summary><p class="note-body">{pending.body}</p></details>
+            </div> : !p.mayEditReply(n.id) && <p class="note-status">{p.replyBlock || "Finish an open reply before starting another."}</p>}
+            {message && <p class="note-status" role="status">{message}</p>}
+          </li>
+        );
+      })}
     </ul>
   );
 }

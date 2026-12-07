@@ -250,6 +250,71 @@ describe("review panel", () => {
     expect(posts()).toHaveLength(1);
   });
 
+  it("P164 checks one exact saved reply after reopening and never posts it again", async () => {
+    const hash = "a".repeat(64);
+    const note: Note = { id:"note_receipt", revision:1, contentHash:hash, body:"Original figures", author:meta.createdBy, createdAt:1,
+      anchor:{ kind:"page", page:2, quote:null, prefix:null, suffix:null }, outdated:false,
+      onLatest:{ revision:2, state:"same_page", pages:[2] },
+      cites:{ revision:1, contentHash:hash, page:2, quote:null, text:"Revision 1, page 2" },
+      reference:{ reviewId:"drv_1", revision:1, page:2 }, replies:[] };
+    const v = { ...view, replyReceipts:1, revisions:[{ ...meta, sha256:hash }, must(view.revisions[1], "second revision")], comments:[note] };
+    const device = draftDevice();
+    let id = "";
+    let outcome: "wrong" | "missing" | "exact" = "wrong";
+    const request = vi.fn(async (_account: string, method: string, path: string, body?: unknown) => {
+      if (method === "POST") {
+        id = (body as { requestId?: string }).requestId ?? "";
+        throw new Error("Fixture lost the successful reply");
+      }
+      if (path.includes("/reply-requests/")) {
+        if (outcome === "missing") throw new MiniApiError("not_found", "Review reply request not found.", 404);
+        return { requestId:id, replyId:"saved_reply", commentId:outcome === "wrong" ? "wrong_note" : note.id,
+          revision:1, contentHash:hash, page:2, };
+      }
+      return v;
+    });
+    const show = (account = "acct", workspace = "workspace") => act(() => {
+      const c = new ReviewClient({ request } as unknown as PortalApi, account);
+      render(<ReviewPanel {...base} client={c} active={active({ view:v })} selection={() => ""}
+        draftKv={device} draftWorkspace={workspace} />, host);
+    });
+    const close = () => act(() => render(null, host));
+    const field = () => must(host.querySelector<HTMLInputElement>('[aria-label="Reply to Rahul"]'), "reply field");
+    const postCount = () => request.mock.calls.filter(c => c[1] === "POST").length;
+    await show();
+    await vi.waitFor(() => expect(field().readOnly).toBe(false));
+    await type(field(), "Private exact reply");
+    await submit(must(field().form, "reply form"));
+    expect(id).toMatch(/^[a-f0-9-]{36}$/);
+    expect(postCount()).toBe(1);
+    await close();
+    await show("other");
+    expect(host.textContent).not.toContain("Private exact reply");
+    await show("acct", "other-workspace");
+    expect(host.textContent).not.toContain("Private exact reply");
+    await show();
+    await vi.waitFor(() => expect(host.textContent).toContain("Private exact reply"));
+    expect(field().readOnly).toBe(true);
+    await submit(must(field().form, "pending reply form"));
+    expect(postCount()).toBe(1);
+    expect(request.mock.calls.filter(c => c[2].includes("/reply-requests/"))).toHaveLength(0);
+    await press("Check reply in Portal");
+    await vi.waitFor(() => expect(host.textContent).toContain("didn't confirm this exact reply"));
+    expect(postCount()).toBe(1);
+    outcome = "missing";
+    await press("Check reply in Portal");
+    await vi.waitFor(() => expect(host.textContent).toContain("no record of this reply yet"));
+    expect(postCount()).toBe(1);
+    outcome = "exact";
+    await press("Check reply in Portal");
+    await vi.waitFor(() => expect(host.textContent).toContain("Portal confirmed this reply"));
+    await close();
+    await show();
+    await vi.waitFor(() => expect(field().readOnly).toBe(false));
+    expect(control("Check reply in Portal")).toBeUndefined();
+    expect(postCount()).toBe(1);
+  });
+
   it("a selection that is not on the page's text becomes a page note and says so", async () => {
     const { c } = client();
     await act(async () => { render(<ReviewPanel {...base} client={c} active={active()} selection={() => "words from another page"} />, host); });

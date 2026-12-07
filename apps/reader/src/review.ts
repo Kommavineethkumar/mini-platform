@@ -16,8 +16,9 @@ export interface OnLatest { revision: number; state: "current" | "same_page" | "
 export interface Cites { revision: number; contentHash: string; page: number; quote: string | null; text: string }
 export interface Reply { id: string; body: string; author: { id: string; name: string }; createdAt: number; cites: Cites }
 export interface Note { id: string; revision: number; contentHash: string; anchor: Anchor; body: string; author: { id: string; name: string }; createdAt: number; outdated: boolean; onLatest: OnLatest; cites: Cites; reference: ReviewRef; replies: Reply[] }
-export interface ReviewView { review: { id: string; title: string; projectId: string; latestRevision: number; canRevise: boolean }; revisions: RevisionMeta[]; comments: Note[]; commentReceipts?: number }
+export interface ReviewView { review: { id: string; title: string; projectId: string; latestRevision: number; canRevise: boolean }; revisions: RevisionMeta[]; comments: Note[]; commentReceipts?: number; replyReceipts?: number }
 export interface CommentReceipt { requestId: string; commentId: string; revision: number; contentHash: string; page: number }
+export interface ReplyReceipt extends CommentReceipt { replyId: string }
 export interface RevisionPages { revision: RevisionMeta; textLayer: boolean; pages: { page: number; text: string; hasText: boolean }[]; pdf?: string }
 
 export const MAX_SHARE_BYTES = 256 * 1024; // the Portal's limit for one revision (service::document_review::MAX_PDF_BYTES)
@@ -156,7 +157,10 @@ export class ReviewClient {
     });
   checkComment = (id: string, requestId: string) => this.api.request<CommentReceipt>(
     this.account, "GET", `/document-reviews/${enc(id)}/comment-requests/${enc(requestId)}`);
-  reply = (id: string, commentId: string, body: string) => this.api.request<{ reply: Reply }>(this.account, "POST", `/document-reviews/${enc(id)}/comments/${enc(commentId)}/replies`, { body });
+  reply = (id: string, commentId: string, body: string, requestId?: string) =>
+    this.api.request<{ reply: Reply; requestId?: string }>(this.account, "POST", `/document-reviews/${enc(id)}/comments/${enc(commentId)}/replies`, { body, ...(requestId ? { requestId } : {}) });
+  checkReply = (id: string, requestId: string) => this.api.request<ReplyReceipt>(
+    this.account, "GET", `/document-reviews/${enc(id)}/reply-requests/${enc(requestId)}`);
 }
 
 /** The revision a link names, its bytes checked against the hash the Portal recorded: what opens is what was reviewed. */
