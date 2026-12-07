@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 44 Layout picker</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* The picker's own rules (.lp, .lp-grid, .lp-preset, .lp-row, .lp-save …) are ui/shell/src/frame/layoutPicker.css, already in mini-ui.css.
+   Below: only the pane contents (Notes editor body, as in 12-premended; Terminal from apps/terminal/src look, kept plain). */
+.notes .md-body { flex: 1; min-height: 0; overflow: auto; padding: 28px max(28px, calc((100% - 720px) / 2)) 40px; font-size: 14.5px; line-height: 1.7; }
+.notes .md-body h1 { font-size: 22px; line-height: 1.25; margin: 0 0 10px; letter-spacing: -0.015em; }
+.notes .md-body ul { margin: 0 0 12px; padding-left: 20px; }
+.notes .md-body p { margin: 0 0 12px; }
+.lpk-term { position: absolute; inset: 0; overflow: auto; padding: 12px 14px; background: var(--ground); color: var(--ink); font: 12.5px/1.6 var(--mono); white-space: pre-wrap; }
+.lpk-term .p { color: var(--ok-ink); }
+.lpk-term .m { color: var(--muted); }
+.lp-file { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.mk-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+  // ---------------------------------------------------------------- pane contents (fictional)
+  const VIEWS = {
+    notes: { app: "notes", title: "Launch brief", html: `<div class="mk-app"><div class="notes mini-root in-shell"><div class="notes-main"><div class="editor"><div class="bar"><span class="grow">Launch brief</span><div class="editor-actions"><button type="button" class="ib" aria-label="Note history">${I("history", 15)}</button><button type="button" class="ib" aria-label="More">${I("more", 15)}</button></div></div><div class="md-body"><h1>Harbour site: launch brief</h1><p>The new site goes live on Monday 14 December. Copy is final; two pages still need photos.</p><ul><li>Home: swap the hero for the dawn shot</li><li>Visit: opening hours for winter</li><li>Events: link the lantern walk sign-up</li></ul><p>Check the survey numbers against the page before Friday.</p></div><div class="foot"><span class="num">142</span> words<span style="flex:1"></span>Saved</div></div></div></div></div>` },
+    browser: { app: "browser", title: "Harbour survey 2026", html: `<div class="mk-app"><div class="mk-web" role="document" aria-label="Web page: Harbour survey 2026"><div class="w-nav"><b>Harbour Trust</b><span>Visit</span><span>Events</span><span>Survey</span></div><article><div class="w-kicker">Survey</div><h1>What visitors told us in 2026</h1><div class="w-by">Published 28 November · 6 minute read</div><div class="w-fig" role="img" aria-label="Boats at dawn"></div><p>Over 1,900 visitors answered this year. Most came for the walk along the old sea wall, and most asked for longer winter hours.</p><p>Families asked for a clearer map of the step-free route from the station.</p></article></div></div>` },
+    terminal: { app: "terminal", title: "~/harbour-site", html: `<div class="mk-app"><div class="lpk-term" role="log" aria-label="Terminal output"><span class="p">sam@mini</span> ~/harbour-site % npm run build\n<span class="m">&gt; harbour-site@1.4.0 build</span>\n<span class="m">&gt; astro build</span>\n\n  12 pages built in 3.1s\n  2 images missing alt text: visit.md, events.md\n\n<span class="p">sam@mini</span> ~/harbour-site % </div></div>` },
+  };
+
+  // ---------------------------------------------------------------- arrangements (state/savedLayouts.ts ARRANGEMENT_PRESETS)
+  const PRESETS = [
+    { id: "solo", label: "Single stage", short: "Full", mode: 1, weights: [1], dock: false },
+    { id: "split-even", label: "Even split (50 / 50)", short: "50/50", mode: 2, weights: [1, 1], dock: false },
+    { id: "split-focus-left", label: "Focus left (67 / 33)", short: "67/33", mode: 2, weights: [2, 1], dock: false },
+    { id: "split-focus-right", label: "Focus right (33 / 67)", short: "33/67", mode: 2, weights: [1, 2], dock: false },
+    { id: "triple-even", label: "Three columns", short: "3 Cols", mode: 3, weights: [1, 1, 1], dock: false },
+    { id: "triple-center", label: "Center stage (25 / 50 / 25)", short: "25/50/25", mode: 3, weights: [1, 2, 1], dock: false },
+    { id: "main-dock", label: "Main + bottom dock", short: "Main + Dock", mode: 1, weights: [1], dock: true },
+    { id: "split-dock", label: "Split + bottom dock", short: "Split + Dock", mode: 2, weights: [1, 1], dock: true },
+  ];
+  const st = {
+    mode: 2, weights: [2, 1], dock: false, dockSpan: "all", order: ["notes", "browser", "terminal"],
+    saved: [
+      { id: "s1", name: "Writing", mode: 2, weights: [2, 1], dock: false, kind: "structure", pinned: true },
+      { id: "s2", name: "Research", mode: 3, weights: [1, 2, 1], dock: false, kind: "bundle", pinned: true },
+      { id: "s3", name: "Build and check", mode: 2, weights: [1, 1], dock: true, kind: "recipe", pinned: false },
+    ],
+  };
+  let uid = 4;
+  const norm = (ws) => { const s = ws.reduce((a, b) => a + b, 0) || 1; return ws.map((w) => Math.round((w / s) * ws.length * 1000) / 1000).join(","); };
+  const same = (a) => a.mode === st.mode && !!a.dock === st.dock && norm(a.weights) === norm(st.weights);
+  const activePreset = () => (PRESETS.find(same) || {}).id;
+  const hint = (s) => `${s.mode} ${s.mode > 1 ? "columns" : "column"}${s.mode > 1 ? " · " + s.weights.map((w) => Math.round((w / s.weights.reduce((a, b) => a + b, 0)) * 100)).join(" / ") : ""}${s.dock ? " · dock" : ""}`;
+
+  // LayoutPicker.tsx LayoutGlyph
+  function glyph(mode, weights, dock, span, w, h) {
+    w = w || 30; h = h || 20; span = span || "all";
+    const pad = 1.5, gap = 1.6, r = 1.6, iw = w - pad * 2, ih = h - pad * 2;
+    const ws = weights.length === mode ? weights : Array.from({ length: mode }, () => 1);
+    const sum = ws.reduce((a, b) => a + b, 0) || 1, free = iw - gap * (mode - 1);
+    const dockH = dock ? Math.round(ih * 0.34) : 0, colH = dock ? ih - dockH - gap : ih;
+    let x = pad; const cols = ws.map((wt, k) => { const cw = (wt / sum) * free; const b = { x, w: cw, k }; x += cw + gap; return b; });
+    return `<svg class="lp-glyph" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-hidden="true" focusable="false">${cols.map((c) => `<rect x="${c.x.toFixed(2)}" y="${pad}" width="${c.w.toFixed(2)}" height="${dock && (span === "all" || c.k === 0) ? colH : ih}" rx="${r}" class="lp-col"/>`).join("")}${dock ? `<rect x="${pad}" y="${pad + colH + gap}" width="${(span === "all" ? iw : cols[0].w).toFixed(2)}" height="${dockH}" rx="${r}" class="lp-dock"/>` : ""}</svg>`;
+  }
+
+  // ---------------------------------------------------------------- the window
+  let f, live;
+  function render(focusSel) {
+    const colViews = st.dock ? st.order.filter((v) => v !== "terminal").slice(0, st.mode) : st.order.slice(0, st.mode);
+    const panes = colViews.map((v, i) => Object.assign({ width: st.weights[i] || 1 }, VIEWS[v]));
+    if (st.dock) panes.push(Object.assign({ sub: "Dock" }, VIEWS.terminal));
+    f = Mini.frame({
+      sidebar: { workspace: "Personal", user: "Sam Rivera", pins: ["browser", "notes", "files", "terminal", "schedule"],
+        layouts: st.saved.filter((s) => s.pinned).map((s) => ({ name: s.name, hint: hint(s).split(" · ")[0], cols: s.mode, sel: same(s) })),
+        sections: [{ title: "Today", rows: [{ app: "notes", title: "Launch brief", sel: true }, { app: "browser", title: "Harbour survey 2026" }, { app: "terminal", title: "~/harbour-site" }] }] },
+      title: "Harbour site", sub: "Personal",
+      panes, focus: 0,
+      overlay: `<span class="mk-sr" role="status" aria-live="polite" id="lpk-live"></span>`,
+    });
+    live = f.shell.querySelector("#lpk-live");
+    // Dock (Panes.tsx: the dock row under the columns, a horizontal grip between).
+    const grid = f.main.querySelector(".panes");
+    if (st.dock && grid) {
+      const n = colViews.length;
+      grid.style.gridTemplateColumns = st.weights.slice(0, n).map((w) => `minmax(0, ${w}fr)`).join(" 1px ");
+      grid.style.gridTemplateRows = "minmax(0, 1fr) 1px 236px";
+      f.panes.forEach((p, i) => { p.style.gridRow = i < n ? "1" : "3"; if (i === n) p.style.gridColumn = st.dockSpan === "all" ? "1 / -1" : "1"; });
+      const vg = grid.querySelectorAll(".grip.v"); vg.forEach((g, i) => { g.style.gridRow = "1"; if (i >= n - 1) g.remove(); });
+      grid.insertAdjacentHTML("beforeend", `<div class="grip h" role="separator" aria-orientation="horizontal" aria-label="Resize columns and dock" tabindex="0" style="grid-column:${st.dockSpan === "all" ? "1 / -1" : "1"};grid-row:2"></div>`);
+    }
+    wire();
+    if (focusSel) { const t = f.shell.querySelector(focusSel); t && t.focus(); }
+  }
+  const say = (t) => { if (live) live.textContent = t; };
+  function apply(a, quiet) {
+    st.mode = a.mode; st.weights = a.weights.slice(); st.dock = !!a.dock;
+    render(".lp-btn");
+    say(`${a.label || a.name} applied`);
+    if (!quiet && a.kind === "recipe") Mini.toast({ text: `Launched ${a.name}`, sub: "Opened Notes, Browser and Terminal in this arrangement" });
+  }
+
+  function wire() {
+    const group = f.band.querySelector(".tb-layouts");
+    // The band's 1 / 2 / 3 switch (TopBand.tsx) and the picker button beside it (LayoutPickerButton).
+    group.querySelectorAll(".ib").forEach((b, i) => b.addEventListener("click", () => { const m = i + 1; st.mode = m; st.weights = Array.from({ length: m }, () => 1); st.dock = false; render(`.tb-layouts .ib:nth-child(${m})`); say(`${m} ${m > 1 ? "panes" : "pane"}`); }));
+    group.insertAdjacentHTML("beforeend", `<button type="button" class="ib lp-btn" aria-label="Arrange and saved layouts" aria-haspopup="menu" aria-expanded="false" title="Arrange and saved layouts"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="1.6"/><path d="M7 3v6M2 9h12"/></svg></button>`);
+    group.querySelector(".lp-btn").addEventListener("click", (e) => openPicker(e.currentTarget));
+    // Pinned layouts in the sidebar apply in one click.
+    f.shell.querySelectorAll(".sb-lay-go").forEach((b, i) => b.addEventListener("click", () => apply(st.saved.filter((s) => s.pinned)[i])));
+    // Grips: arrows move the split by a step (Panes.tsx keyboard resize).
+    f.main.querySelectorAll(".grip.v").forEach((g, i) => g.addEventListener("keydown", (e) => {
+      if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return; e.preventDefault();
+      const d = e.key === "ArrowLeft" ? -0.1 : 0.1, a = st.weights[i], b = st.weights[i + 1];
+      if (a + d < 0.3 || b - d < 0.3) return;
+      st.weights[i] = Math.round((a + d) * 100) / 100; st.weights[i + 1] = Math.round((b - d) * 100) / 100;
+      const grid = f.main.querySelector(".panes"); const n = st.dock ? st.mode : st.weights.length;
+      grid.style.gridTemplateColumns = st.weights.slice(0, n).map((w) => `minmax(0, ${w}fr)`).join(" 1px ");
+      const pct = Math.round((st.weights[i] / st.weights.reduce((x, y) => x + y, 0)) * 100);
+      g.setAttribute("aria-valuenow", String(pct)); say(`${pct} percent`);
+    }));
+  }
+
+  // ---------------------------------------------------------------- the popover (LayoutPicker.tsx)
+  function pickerHtml() {
+    const act = activePreset();
+    const cols = st.dock ? st.mode : st.mode;
+    const ph = `${st.mode === 1 ? "Single" : st.mode === 2 ? "Notes and Browser" : "Notes, Browser and Terminal"}${st.dock ? " with dock" : ""}`;
+    return `<div class="lp">
+  <div class="lp-h">Split &amp; pane arrangements</div>
+  <div class="lp-grid">${PRESETS.map((p) => `<button type="button" role="menuitem" class="lp-preset${act === p.id ? " on" : ""}" data-p="${p.id}" aria-label="${esc(p.label)}" title="${esc(p.label)}"${act === p.id ? ' aria-current="true"' : ""}>${glyph(p.mode, p.weights, p.dock)}<span class="lp-cap">${esc(p.short)}</span></button>`).join("")}</div>
+  ${cols > 1 || (st.dock && st.mode > 1) ? `<div class="lp-quick">${cols > 1 ? `<button type="button" role="menuitem" class="lp-chip" data-a="swap">${I("columns", 12)}Swap panes</button>` : ""}${st.dock && st.mode > 1 ? `<button type="button" role="menuitem" class="lp-chip" data-a="span">${I("dock", 12)}${st.dockSpan === "all" ? "Dock under first column" : "Dock under all columns"}</button>` : ""}</div>` : ""}
+  <div class="lp-h">Saved layouts</div>
+  ${st.saved.length ? `<div class="lp-saved" role="group" aria-label="Saved layouts">${st.saved.map((s) => { const on = same(s); return `<div class="lp-row${on ? " on" : ""}" data-id="${s.id}"><button type="button" role="menuitem" class="lp-apply" data-a="apply"${on ? ' aria-current="true"' : ""} aria-label="${s.kind === "recipe" ? "Launch" : "Apply"} ${esc(s.name)}" title="${esc(hint(s))}">${glyph(s.mode, s.weights, s.dock, "all", 26, 18)}<span class="lp-name">${esc(s.name)}</span><span class="lp-badge${s.kind !== "structure" ? " apps" : ""}">${s.kind === "recipe" ? "Recipe" : s.kind === "bundle" ? "Apps" : "Layout"}</span></button><button type="button" role="menuitem" class="lp-ib${s.pinned ? " pinned" : ""}" data-a="pin" aria-label="${s.pinned ? "Unpin" : "Pin"} ${esc(s.name)} ${s.pinned ? "from" : "to"} sidebar" aria-pressed="${s.pinned}" title="${s.pinned ? "Unpin from sidebar" : "Pin to sidebar"}">${I("pin", 13)}</button><button type="button" role="menuitem" class="lp-ib" data-a="update" aria-label="Update ${esc(s.name)} from the current layout" title="Update from current">${I("refresh", 13)}</button><button type="button" role="menuitem" class="lp-ib danger" data-a="del" aria-label="Delete ${esc(s.name)}" title="Delete">${I("trash", 13)}</button></div>`; }).join("")}</div>`
+    : `<div class="lp-empty">Save the arrangement on screen to bring it back in one click, or pin it to the sidebar.</div>`}
+  <div class="lp-quick"><button type="button" class="lp-chip" data-a="file">${I("file", 12)}Open a layout file…</button><input class="lp-file" id="lpk-file" type="file" accept=".json,application/json" aria-label="Open a layout file" tabindex="-1"></div>
+  <form class="lp-save" aria-label="Save current layout">
+    <div class="lp-save-row"><span class="lp-save-glyph">${glyph(st.mode, st.weights, st.dock, st.dockSpan, 26, 18)}</span><input class="lp-input" id="lpk-name" type="text" aria-label="Layout name" placeholder="${esc(ph)}" maxlength="60"></div>
+    <div class="lp-save-row"><label class="lp-check"><input type="checkbox" id="lpk-apps" checked>Include open apps</label><label class="lp-check"><input type="checkbox" id="lpk-pin">Pin to sidebar</label><span class="grow"></span><button type="button" class="lp-savebtn ghost" data-a="recipe" title="Save the apps and their arrangement, without their content, to start a new workspace from">Save as recipe</button><button type="submit" class="lp-savebtn">Save layout</button></div>
+  </form>
+</div>`;
+  }
+
+  function openPicker(anchor) {
+    if (anchor.getAttribute("aria-expanded") === "true") return;
+    let dirty = false;
+    const p = Mini.popover({ anchor, html: pickerHtml(), width: 328, label: "Arrange and saved layouts", onClose: () => { if (dirty) render(".lp-btn"); } });
+    const m = p.el;
+    const refresh = () => { m.innerHTML = pickerHtml(); bind(); };
+    function bind() {
+      m.querySelectorAll(".lp-preset").forEach((b) => b.addEventListener("click", () => { const pr = PRESETS.find((x) => x.id === b.dataset.p); p.close(); apply(pr); }));
+      m.querySelectorAll(".lp-chip[data-a]").forEach((b) => b.addEventListener("click", () => {
+        if (b.dataset.a === "file") { m.querySelector("#lpk-file").click(); return; }
+        p.close();
+        if (b.dataset.a === "swap") { const n = st.dock ? st.mode : st.mode; const vs = st.order.filter((v) => !st.dock || v !== "terminal"); const a = vs[0], z = vs[n - 1]; st.order = st.order.map((v) => v === a ? z : v === z ? a : v); st.weights = st.weights.slice(0, n).reverse(); render(".lp-btn"); say("Swapped panes"); }
+        if (b.dataset.a === "span") { st.dockSpan = st.dockSpan === "all" ? "first" : "all"; render(".lp-btn"); say(st.dockSpan === "all" ? "Dock under all columns" : "Dock under first column"); }
+      }));
+      m.querySelector("#lpk-file").addEventListener("change", (e) => { const fl = e.target.files && e.target.files[0]; if (!fl) return; p.close(); Mini.toast({ text: `Saved a copy of “${fl.name.replace(/\.json$/, "")}”`, sub: "It is in Saved layouts" }); });
+      m.querySelectorAll(".lp-row").forEach((row) => {
+        const s = st.saved.find((x) => x.id === row.dataset.id);
+        row.querySelectorAll("button[data-a]").forEach((b) => b.addEventListener("click", () => {
+          const a = b.dataset.a;
+          if (a === "apply") { p.close(); apply(s); return; }
+          if (a === "pin") { s.pinned = !s.pinned; dirty = true; refresh(); const nb = m.querySelector(`.lp-row[data-id="${s.id}"] [data-a="pin"]`); nb && nb.focus(); say(s.pinned ? `${s.name} pinned to the sidebar` : `${s.name} unpinned`); return; }
+          if (a === "update") { s.mode = st.mode; s.weights = st.weights.slice(); s.dock = st.dock; dirty = true; refresh(); const nb = m.querySelector(`.lp-row[data-id="${s.id}"] [data-a="update"]`); nb && nb.focus(); say(`${s.name} updated`); return; }
+          if (a === "del") {
+            const i = st.saved.indexOf(s); st.saved.splice(i, 1); dirty = true; refresh();
+            const nb = m.querySelector(".lp-apply") || m.querySelector("#lpk-name"); nb && nb.focus();
+            Mini.toast({ text: `Deleted “${s.name}”`, undo: () => { st.saved.splice(i, 0, s); render(".lp-btn"); }, ms: 10000 });
+          }
+        }));
+      });
+      const form = m.querySelector(".lp-save");
+      const save = (recipe) => {
+        const nameEl = m.querySelector("#lpk-name");
+        const name = (nameEl.value.trim() || nameEl.placeholder).slice(0, 60);
+        const apps = m.querySelector("#lpk-apps").checked, pin = m.querySelector("#lpk-pin").checked;
+        st.saved.push({ id: "s" + uid++, name, mode: st.mode, weights: st.weights.slice(), dock: st.dock, kind: recipe ? "recipe" : apps ? "bundle" : "structure", pinned: pin });
+        dirty = true; p.close();
+        Mini.toast({ text: `Saved “${name}”`, sub: recipe ? "A recipe: the apps and their arrangement, no content" : pin ? "Pinned to the sidebar" : "In Saved layouts" });
+      };
+      form.addEventListener("submit", (e) => { e.preventDefault(); save(false); });
+      m.querySelector('[data-a="recipe"]').addEventListener("click", () => save(true));
+      m.addEventListener("keydown", (e) => {
+        if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+        const ps = [...m.querySelectorAll(".lp-preset")], i = ps.indexOf(document.activeElement); if (i < 0) return;
+        e.preventDefault(); ps[(i + (e.key === "ArrowRight" ? 1 : -1) + ps.length) % ps.length].focus();
+      });
+    }
+    bind();
+    const on = m.querySelector(".lp-preset.on") || m.querySelector(".lp-preset"); on && on.focus();
+  }
+
+  render();
+  // Open the picker on load so the screen shows it; Esc or a click outside closes it.
+  openPicker(f.band.querySelector(".lp-btn"));
+})();
+</script>
+</body>
+</html>

@@ -1,7 +1,7 @@
 import { DEFAULT_SHORTCUT, readShortcut } from "@mini/sdk/shortcut";
 import type { VoiceSettings } from "./types";
 
-export const DEFAULTS: VoiceSettings = { shortcut: DEFAULT_SHORTCUT, wake: "listen", afterReply: "close", autoSend: true, inputDevice: "", provider: "", language: "", speakReplies: true, voice: "", rate: 1, narrate: true, noiseGate: true };
+export const DEFAULTS: VoiceSettings = { shortcut: DEFAULT_SHORTCUT, wake: "listen", afterReply: "close", autoSend: true, inputDevice: "", provider: "", language: "", speakReplies: true, speakProvider: "", voice: "", rate: 1, narrate: true, noiseGate: true };
 
 const str = (v: unknown, d: string, max = 200) => (typeof v === "string" ? v.slice(0, max) : d);
 
@@ -19,6 +19,7 @@ export function readSettings(raw: Record<string, unknown> | undefined | null): V
     provider: str(r.provider, DEFAULTS.provider, 100),
     language: /^[A-Za-z]{2,3}([-_][A-Za-z0-9]{2,8})?$/.test(lang) ? lang.replace("_", "-") : "",
     speakReplies: typeof r.speakReplies === "boolean" ? r.speakReplies : DEFAULTS.speakReplies,
+    speakProvider: str(r.speakProvider, DEFAULTS.speakProvider),
     voice: str(r.voice, DEFAULTS.voice),
     rate,
     narrate: typeof r.narrate === "boolean" ? r.narrate : DEFAULTS.narrate,

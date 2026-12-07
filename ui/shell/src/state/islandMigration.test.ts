@@ -92,6 +92,13 @@ describe("running the switch", () => {
     expect(e.install).not.toHaveBeenCalled();
     expect(e.removed).toEqual([]);
   });
+  it("does not require an old grant for an automatically granted capability", async () => {
+    const e = env();
+    const c = cat("dev.mini.voice", "dev.mini.island");
+    c[0] = { ...c[0], capabilities: ["model", "storage.docs"] };
+    expect(await runMigration(e, planMigration([old], c))).toEqual({ ok: true });
+    expect(e.install).toHaveBeenCalledTimes(2);
+  });
   it("puts Voice Island back when Voice will not install after the removal", async () => {
     const log: string[] = [];
     const e = env({

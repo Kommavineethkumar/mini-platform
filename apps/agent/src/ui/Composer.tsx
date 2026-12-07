@@ -1,3 +1,4 @@
+import { attachmentDisplayName } from "../core/launch";
 // The composer: the message box with its pickers (context and images, mode, model and effort, Research, Ensemble), the
 // context meter, the queue, the token-budget question and the model's checklist above it. A new chat shows it as the
 // hero card: smoked glass over the backdrop, its tools above it and the skills to run below it.
@@ -12,10 +13,13 @@ import { modelKey } from "../platform/common";
 import { TodoList, attIcon, kTokens, openModelSettings, openView } from "./common";
 import type { AttachSource, BotCancelState, Controller, UiState } from "./controller";
 import { HeroOrb } from "./DitherBackdrop";
-import { ContextReviewPanel } from "./ContextReviewPanel";
 import { chatMarkdown, copyMarkdown, downloadMarkdown, exportFileName } from "./export";
 import { EFFORT_INFO, effortFor } from "./effort";
 import { IMAGE_ACCEPT, IMAGE_ERRORS, dragHasFiles, imageFiles, imageSrc } from "./images";
+import { lazyModule } from "./lazy";
+
+/** The context review above the composer, fetched when a review is first shown: a chat without one never loads it. */
+const LazyContextReviewPanel = lazyModule(() => import("./ContextReviewPanel").then((m) => m.ContextReviewPanel));
 
 // ---------------------------------------------------------------- menus
 
@@ -367,6 +371,7 @@ function AttachmentChips({ c, s }: { c: Controller; s: UiState }) {
     <>
       {s.attachments.map((a, i) => {
         const src = imageSrc(a);
+        const name = attachmentDisplayName(s.attachments, i, true);
         return src ? (
           <span class="chip img-chip" title={`${a.label} · image, sent with your next message`}>
             <img src={src} alt={a.label} />
@@ -374,7 +379,7 @@ function AttachmentChips({ c, s }: { c: Controller; s: UiState }) {
             <button type="button" aria-label={`Remove ${a.label}`} onClick={() => c.detach(i)}><Icon name="x" size={11} /></button>
           </span>
         ) : (
-          <span class="chip" title={`${a.label} · ${a.text.length.toLocaleString()} characters, sent with your next message`}><Icon name={attIcon(a.kind)} size={12} />{a.label}<button type="button" aria-label={`Remove ${a.label}`} onClick={() => c.detach(i)}><Icon name="x" size={11} /></button></span>
+          <span class="chip" title={`${name} · ${a.text.length.toLocaleString()} characters, sent with your next message`}><Icon name={attIcon(a.kind)} size={12} />{name}<button type="button" aria-label={`Remove ${name}`} onClick={() => c.detach(i)}><Icon name="x" size={11} /></button></span>
         );
       })}
     </>
@@ -897,7 +902,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
         </div>)}
       </section>}
       <div class="composer-inner">
-        <ContextReviewPanel c={c} s={s} onLaunched={reviewLaunched} />
+        {s.contextReview && <LazyContextReviewPanel c={c} s={s} onLaunched={reviewLaunched} />}
         {/* Over the backdrop the notices sit on one solid panel, so their washes read as they do on the page. */}
         {hero ? <div class="hero-notes">{notes}</div> : notes}
         {hero && (
@@ -929,6 +934,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
           <label class="visually-hidden" for="ag-input">{to ? `Message ${to}` : "Message the agent"}</label>
           <textarea
             id="ag-input"
+            autoCorrect="off"
             ref={ta}
             rows={1}
             value={text}

@@ -123,7 +123,23 @@ struct St {
     nav_started: u64,
     once_grants: Vec<(String, String, String)>,
     last_error_event: Option<Instant>,
+    /// The pending wait's `watch`: which world's notices count, and until when.
+    watch: Option<WatchArm>,
+    last_dom_event: Option<Instant>,
 }
+
+/// An armed `watch` (CONTRACT § 3.1.1): notices count only from the page agent's world of this frame.
+#[derive(Debug, Clone)]
+struct WatchArm {
+    session: String,
+    frame: String,
+    until: Instant,
+}
+
+/// Least time between two `domChanged` events of one page (the page side holds 50 ms; this is the host's own cap).
+pub const DOM_EVENT_GAP: Duration = Duration::from_millis(40);
+/// Longest `watch` lease (the page agent caps it the same way).
+pub const WATCH_MAX: Duration = Duration::from_secs(120);
 
 /// An in-flight page change ([`PageAuto::begin_mutation`]); dropping it settles the change and wakes the waiters.
 pub struct MutationMark(Arc<PageAuto>);
@@ -149,6 +165,12 @@ pub struct PageAuto {
     /// Names of the permission hook's binding and answer function in the page.
     pub bind: String,
     pub done: String,
+    /// The `watch` notice channel: a binding exposed only to the page agent's isolated world (never to page script),
+    /// and the DOM event the agent's observer dispatches, which a forwarder in that world turns into a binding call.
+    /// The event name is its own secret, not derived from the nonce (page script can see [`PageAuto::bind`]); a
+    /// forged event only costs one extra check of a pending wait.
+    pub watch_bind: String,
+    pub watch_event: String,
 }
 
 impl PageAuto {
@@ -162,7 +184,47 @@ impl PageAuto {
             mutations: std::sync::atomic::AtomicUsize::new(0),
             bind: format!("__mp_{nonce}"),
             done: format!("__md_{nonce}"),
+            watch_bind: format!("__mw_{nonce}"),
+            watch_event: crate::state::random_token("__me"),
         }
+    }
+
+    // ---- watch (DOM-change notices of a pending wait)
+    /// Arm (`Some((session, frame, lease))`, the lease capped at [`WATCH_MAX`]) or disarm (`None`) the page's
+    /// DOM-change notices.
+    pub fn watch(&self, arm: Option<(&str, &str, Duration)>, now: Instant) {
+        self.st.lock().unwrap().watch = arm.map(|(session, frame, lease)| WatchArm { session: session.into(), frame: frame.into(), until: now + lease.min(WATCH_MAX) });
+    }
+
+    /// The `(session, frame)` whose page agent is armed, while the lease runs.
+    pub fn watched(&self, now: Instant) -> Option<(String, String)> {
+        let st = self.st.lock().unwrap();
+        st.watch.as_ref().filter(|w| now < w.until).map(|w| (w.session.clone(), w.frame.clone()))
+    }
+
+    /// Main-frame navigation: the armed document is gone, and so are its notices.
+    pub fn disarm_frame(&self, frame: &str) {
+        let mut st = self.st.lock().unwrap();
+        if st.watch.as_ref().is_some_and(|w| w.frame == frame) {
+            st.watch = None;
+        }
+    }
+
+    /// A notice came from world `ctx` of `session`: whether to send a `domChanged` event. Only while armed, only from
+    /// the armed frame's current page-agent world, and at most once per [`DOM_EVENT_GAP`]; anything else is dropped.
+    pub fn dom_notice(&self, session: &str, ctx: i64, now: Instant) -> bool {
+        let mut st = self.st.lock().unwrap();
+        let Some(w) = st.watch.as_ref() else { return false };
+        if now >= w.until {
+            st.watch = None;
+            return false;
+        }
+        let from_armed = w.session == session && st.worlds.get(&(w.session.clone(), w.frame.clone())).is_some_and(|x| x.ctx == ctx);
+        let emit = from_armed && st.last_dom_event.is_none_or(|t| now.duration_since(t) >= DOM_EVENT_GAP);
+        if emit {
+            st.last_dom_event = Some(now);
+        }
+        emit
     }
 
     // ---- logs
@@ -610,5 +672,80 @@ mod tests {
     fn the_hook_carries_its_own_names() {
         let js = permission_hook_js("__mp_x", "__md_x");
         assert!(js.contains("'__mp_x'") && js.contains("'__md_x'") && !js.contains("__BIND__") && !js.contains("__DONE__"));
+    }
+
+    #[test]
+    fn dom_notices_need_an_armed_watch_from_the_current_world() {
+        let a = PageAuto::new("abcdef123456");
+        let t0 = Instant::now();
+        a.set_world("s1", "main", 7);
+        assert!(!a.dom_notice("s1", 7, t0), "nothing armed: dropped");
+        a.watch(Some(("s1", "main", Duration::from_secs(5))), t0);
+        assert_eq!(a.watched(t0), Some(("s1".into(), "main".into())));
+        assert!(!a.dom_notice("s2", 7, t0), "another session");
+        assert!(!a.dom_notice("s1", 8, t0), "another world (page script or a stale document)");
+        assert!(a.dom_notice("s1", 7, t0), "the first notice goes out at once");
+        a.set_world("s1", "main", 9);
+        assert!(!a.dom_notice("s1", 7, t0 + DOM_EVENT_GAP), "the old world after the agent's world was made again");
+        assert!(a.dom_notice("s1", 9, t0 + DOM_EVENT_GAP));
+    }
+
+    #[test]
+    fn dom_notices_are_coalesced() {
+        let a = PageAuto::new("abcdef123456");
+        let t0 = Instant::now();
+        a.set_world("s1", "main", 7);
+        a.watch(Some(("s1", "main", Duration::from_secs(5))), t0);
+        assert!(a.dom_notice("s1", 7, t0));
+        assert!(!a.dom_notice("s1", 7, t0 + Duration::from_millis(1)));
+        assert!(!a.dom_notice("s1", 7, t0 + DOM_EVENT_GAP - Duration::from_millis(1)));
+        assert!(a.dom_notice("s1", 7, t0 + DOM_EVENT_GAP));
+        let sent = (0..100).filter(|i| a.dom_notice("s1", 7, t0 + DOM_EVENT_GAP + Duration::from_millis(*i))).count();
+        assert_eq!(sent, 2, "100 ms of notices after one at the gap: at 40 and 80 ms only");
+    }
+
+    #[test]
+    fn a_watch_disarms_on_zero_lease_end_and_navigation() {
+        let a = PageAuto::new("abcdef123456");
+        let t0 = Instant::now();
+        a.set_world("s1", "main", 7);
+        a.watch(Some(("s1", "main", Duration::from_secs(5))), t0);
+        a.watch(None, t0);
+        assert_eq!(a.watched(t0), None);
+        assert!(!a.dom_notice("s1", 7, t0), "watch(0) disarms");
+
+        a.watch(Some(("s1", "main", Duration::from_secs(1))), t0);
+        assert!(a.watched(t0 + Duration::from_millis(999)).is_some());
+        assert_eq!(a.watched(t0 + Duration::from_secs(1)), None);
+        assert!(!a.dom_notice("s1", 7, t0 + Duration::from_secs(1)), "the lease ran out");
+        assert!(!a.dom_notice("s1", 7, t0), "and a lapsed arm is cleared, not revived");
+
+        a.watch(Some(("s1", "main", Duration::from_secs(5))), t0);
+        a.disarm_frame("other");
+        assert!(a.watched(t0).is_some(), "another frame's navigation leaves it armed");
+        a.disarm_frame("main");
+        assert_eq!(a.watched(t0), None);
+        assert!(!a.dom_notice("s1", 7, t0), "navigation disarms");
+    }
+
+    #[test]
+    fn a_watch_lease_is_capped_and_extendable() {
+        let a = PageAuto::new("abcdef123456");
+        let t0 = Instant::now();
+        a.watch(Some(("s1", "main", Duration::from_secs(3600))), t0);
+        assert!(a.watched(t0 + WATCH_MAX - Duration::from_millis(1)).is_some());
+        assert_eq!(a.watched(t0 + WATCH_MAX), None);
+        a.watch(Some(("s1", "main", Duration::from_secs(1))), t0);
+        let t1 = t0 + Duration::from_millis(900);
+        a.watch(Some(("s1", "main", Duration::from_secs(1))), t1);
+        assert!(a.watched(t0 + Duration::from_millis(1500)).is_some(), "arming again extends the lease");
+    }
+
+    #[test]
+    fn watch_names_are_per_page_secrets() {
+        let (a, b) = (PageAuto::new("n1"), PageAuto::new("n2"));
+        assert_ne!(a.watch_bind, b.watch_bind);
+        assert_ne!(a.watch_event, b.watch_event);
+        assert!(!a.watch_event.contains("n1"), "the event name is not derived from the nonce");
     }
 }

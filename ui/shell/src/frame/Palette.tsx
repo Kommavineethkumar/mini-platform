@@ -32,6 +32,7 @@ import {
   launchSystemApp, paletteSession, requestPaletteReady, sendMenubarAction, systemApps,
   tileActiveWindow, type ClipboardEntry, type SystemApp, type TileOp,
 } from "../state/desktopBridge";
+import { shellAppActions } from "../state/nativeAppMenu";
 import { isDesktop } from "../state/popWindows";
 import "./palette.css";
 
@@ -219,7 +220,14 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const [snippetTitle, setSnippetTitle] = useState("");
   const [snippetText, setSnippetText] = useState("");
   const [sel, setSel] = useState(0);
-  const [actions, setActions] = useState<ActionInfo[]>([]);
+  // The host's full list (descriptions and input schemas, which the palette's search and forms need; slim app rows carry
+  // neither) replaces the slim rows once it arrives, so app actions show on the first render with no request in the way.
+  const [fetched, setFetched] = useState<ActionInfo[] | null>(null);
+  const slimActions = shellAppActions.value;
+  const actions = fetched ?? slimActions;
+  // Refetch when the catalog changes or the set of app actions does (install, uninstall, enable): an app that carries no
+  // actions (or a count change that leaves the actions alone) changes nothing the host's list would add.
+  const actionKey = useMemo(() => slimActions.map((a) => `${a.appId}/${a.id}`).join("\n"), [slimActions]);
   const [values, setValues] = useState<FormValues>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const root = useRef<HTMLDivElement>(null);
@@ -303,7 +311,15 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     input.current?.focus();
     return () => { returnFocus(opener); };
   }, []);
-  useEffect(() => { api.actions().then(setActions).catch(() => {}); }, [catalogVersion.value, apps.value.length]);
+  // The one in-flight (or last) full-list request: a slim row picked before the list lands waits on it instead of asking again.
+  const fullList = useRef<Promise<ActionInfo[]> | null>(null);
+  const mounted = useRef(true);
+  useEffect(() => () => { mounted.current = false; }, []);
+  useEffect(() => {
+    const p = api.actions();
+    fullList.current = p;
+    p.then(setFetched, () => {});
+  }, [catalogVersion.value, actionKey]);
 
   const all = useMemo(() => buildItems(actions), [actions, apps.value, catalogVersion.value]);
   const tilingItems = useMemo(() => (isDesktop() || standalone ? buildTilingItems() : []), [standalone]);
@@ -383,8 +399,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const flat = groups.flatMap((g) => g.items);
   const cur = flat[Math.min(sel, flat.length - 1)];
 
-  const fields = useMemo(() => (cur?.kind === "action" ? schemaToFields((cur.data as ActionInfo).input) : []), [cur?.id]);
-  useEffect(() => { setValues(initialValues(fields)); setErrors({}); }, [cur?.id]);
+  const fields = useMemo(() => (cur?.kind === "action" ? schemaToFields((cur.data as ActionInfo).input) : []), [cur?.id, fetched !== null]);
+  useEffect(() => { setValues(initialValues(fields)); setErrors({}); }, [cur?.id, fetched !== null]);
   useEffect(() => { setSel(0); }, [q, scope]);
   useEffect(() => { if (cur) document.getElementById(optionId(cur.id))?.scrollIntoView?.({ block: "nearest" }); }, [cur?.id]);
 
@@ -404,9 +420,17 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     focusFrontView();
   };
   /** Run a hit's own action (a recipe, a bot) from its detail panel: the person pressed the button, so it is theirs. */
-  const runHit = (actionId: string, inputFn: (a: ActionInfo) => Record<string, unknown>) => {
-    const a = actions.find((x) => x.id === actionId);
+  const runHit = async (actionId: string, inputFn: (a: ActionInfo) => Record<string, unknown>) => {
+    let a = actions.find((x) => x.id === actionId);
     if (!a) return;
+    // A slim row has no input schema, and `inputFn` may read it (botTriggerInput): wait for the host's full row first.
+    if (fetched === null) {
+      const slim = a;
+      try { a = (await (fullList.current ?? api.actions())).find((x) => x.appId === slim.appId && x.id === slim.id); }
+      catch (e) { if (mounted.current) toast(explain(e), { icon: "warn" }); return; }
+      if (!mounted.current) return;
+      if (!a) { toast("No app provides that action.", { icon: "warn" }); return; }
+    }
     const payload = inputFn(a);
     close();
     if (standalone) { dispatchPalettePayload({ kind: "action", actionId: a.id, title: a.title, input: payload }); return; }
@@ -425,16 +449,32 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     runCommand(systemId);
   };
 
+  /** Validate `values` against `fs` and run `a`; a missing required field keeps the palette open and marks it. */
+  const runWith = (a: ActionInfo, fs: Field[], vals: FormValues, opts: { fromList?: boolean }) => {
+    const { input: payload, errors: errs } = coerceInput(fs, vals);
+    if (Object.keys(errs).length) { setErrors(errs); if (opts.fromList) firstField.current?.focus(); return; }
+    close();
+    if (standalone) dispatchPalettePayload({ kind: "action", actionId: a.id, title: a.title, input: payload });
+    else void runAction(a, payload);
+  };
+  /** A slim row (no input schema) was picked before the host's full list arrived: wait for that list, then run its full row. */
+  const runOnceFull = async (a: ActionInfo, opts: { fromList?: boolean }) => {
+    let full: ActionInfo[];
+    try { full = await (fullList.current ?? api.actions()); } catch (e) { if (mounted.current) toast(explain(e), { icon: "warn" }); return; }
+    if (!mounted.current) return;
+    const row = full.find((x) => x.appId === a.appId && x.id === a.id);
+    if (!row) { toast("No app provides that action.", { icon: "warn" }); return; }
+    const fs = schemaToFields(row.input);
+    runWith(row, fs, initialValues(fs), opts);
+  };
+
   const run = (item: PaletteItem | undefined, opts: { fromList?: boolean } = {}) => {
     if (!item) return;
     switch (item.kind) {
       case "action": {
         const a = item.data as ActionInfo;
-        const { input: payload, errors: errs } = coerceInput(fields, values);
-        if (Object.keys(errs).length) { setErrors(errs); if (opts.fromList) firstField.current?.focus(); return; }
-        close();
-        if (standalone) dispatchPalettePayload({ kind: "action", actionId: a.id, title: a.title, input: payload });
-        else void runAction(a, payload);
+        if (fetched === null) { void runOnceFull(a, opts); return; }
+        runWith(a, fields, values, opts);
         return;
       }
       case "app": {
@@ -685,7 +725,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         return (
           <>
             <div class="muted" style={{ fontSize: textPx(12.5) }}>Opens this recipe. Running it starts its steps now.</div>
-            {has(RECIPE_RUN) && <div><Button size="sm" icon="play" onClick={() => runHit(RECIPE_RUN, () => ({ id: h.ref }))}>Run recipe</Button></div>}
+            {has(RECIPE_RUN) && <div><Button size="sm" icon="play" onClick={() => void runHit(RECIPE_RUN, () => ({ id: h.ref }))}>Run recipe</Button></div>}
           </>
         );
       })()}
@@ -694,7 +734,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         return (
           <>
             <div class="muted" style={{ fontSize: textPx(12.5) }}>{h.blocked ? "This bot cannot run now. Open it to see why." : "Opens this bot in the agent. Run now starts it once."}</div>
-            {has(BOT_TRIGGER) && !h.blocked && <div><Button size="sm" icon="play" onClick={() => runHit(BOT_TRIGGER, (a) => botTriggerInput(a, h.ref ?? ""))}>Run now</Button></div>}
+            {has(BOT_TRIGGER) && !h.blocked && <div><Button size="sm" icon="play" onClick={() => void runHit(BOT_TRIGGER, (a) => botTriggerInput(a, h.ref ?? ""))}>Run now</Button></div>}
           </>
         );
       })()}

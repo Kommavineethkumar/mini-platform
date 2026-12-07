@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 82 The data receipt</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* Settings building blocks, verbatim from ui/shell/src/pages/settings/settingsUi.css (as 17-settings-look.html copies them). */
+.set-group { background: var(--raised); border-radius: var(--r-xl); box-shadow: var(--card-shadow); padding: 2px 16px; }
+.set-group-head { padding: 12px 0 2px; }
+.set-group-head .t { font-size: var(--fs-body); font-weight: 600; }
+.set-group-head .s { font-size: var(--fs-sm); color: var(--muted); margin-top: 2px; }
+.set-row { display: flex; align-items: center; gap: 16px; padding: 12px 0; border-top: 1px solid var(--hair); border-radius: var(--r-sm); }
+.set-row:first-child, .set-group-head + .set-row { border-top: 0; }
+.set-row .tx { flex: 1; min-width: 0; }
+.set-row .ti { display: flex; align-items: center; gap: 6px; font-size: var(--fs-body); font-weight: 500; }
+.set-row .su { font-size: var(--fs-sm); color: var(--muted); margin-top: 2px; }
+.set-layout > nav .row { margin: 0 6px; width: calc(100% - 12px); border: 0; text-align: left; background: transparent; }
+.set-layout > nav .row[aria-current] { background: var(--sel); font-weight: 600; }
+.set-layout > nav .row > span:first-child { color: var(--muted); display: flex; }
+.set-layout > nav .row[aria-current] > span:first-child { color: var(--ink); }
+/* The receipt: a set-group drawn as a paper slip, in the mono face the kit uses for numbers. */
+.rc { max-width: 560px; margin: 0 auto; padding: 18px 22px 16px; background: var(--raised); border-radius: 4px 4px 0 0; box-shadow: var(--card-shadow); font-variant-numeric: tabular-nums; position: relative; }
+.rc::after { content: ""; position: absolute; left: 0; right: 0; bottom: -8px; height: 8px; background: linear-gradient(-45deg, transparent 5px, var(--raised) 5px) 0 0 / 10px 8px, linear-gradient(45deg, transparent 5px, var(--raised) 5px) 0 0 / 10px 8px; filter: drop-shadow(0 1px 0 var(--hair)); }
+.rc-h { text-align: center; padding-bottom: 10px; border-bottom: 1px dashed var(--hair3); }
+.rc-h b { display: block; font-size: 15px; letter-spacing: .08em; text-transform: uppercase; }
+.rc-h span { font-size: var(--fs-meta); color: var(--muted); font-family: var(--mono); }
+.rc-sec { padding: 10px 0 2px; font-size: var(--fs-meta); font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; display: flex; align-items: center; gap: 6px; }
+.rc-line { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 4px 12px; align-items: center; padding: 6px 0; font-size: var(--fs-sm); border-bottom: 1px dotted var(--hair2); }
+.rc-line .what b { font-weight: 550; }
+.rc-line .what span { display: block; font-size: var(--fs-meta); color: var(--muted); }
+.rc-line .qty { font-family: var(--mono); font-size: 12px; text-align: right; }
+.rc-line[data-gone="1"] .what, .rc-line[data-gone="1"] .qty { text-decoration: line-through; color: var(--faint); }
+.rc-line .held { font-size: var(--fs-meta); color: var(--muted); max-width: 130px; text-align: right; }
+.rc-total { padding: 10px 0 4px; border-top: 1px dashed var(--hair3); margin-top: 8px; }
+.rc-left { margin-top: 6px; padding: 10px 12px; border-radius: var(--r-md); background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair2); font-size: var(--fs-sm); }
+.rc-left b { display: block; margin-bottom: 4px; }
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+  const GROUPS = [["Appearance", [["appearance", "Appearance", "eye"]]], ["General", [["general", "General", "gear"]]], ["Notifications", [["notifications", "Notifications", "bell"]]], ["Voice", [["voice", "Voice", "mic"]]],
+    ["Agent", [["agent", "Agent and access", "agent"], ["models", "Models", "cpu"], ["agents", "Connected agents", "link"], ["mcp", "MCP servers", "server"]]],
+    ["Workspace", [["workspaces", "Workspaces", "layers"], ["engine", "Browser engine", "globe"]]],
+    ["Privacy and security", [["privacy", "Privacy and data", "lock"], ["vault", "Vault", "key"], ["accounts", "Accounts and organisations", "org"]]],
+    ["System", [["relay", "Mini Relay", "link"], ["running", "Running", "refresh"], ["diagnostics", "Diagnostics", "cpu"], ["about", "About", "info"], ["developer", "Developer", "code"]]]];
+  const navHtml = GROUPS.map(([g, items]) => (items.length > 1 ? `<div class="sec" style="padding:12px 12px 4px">${esc(g)}</div>` : "") + items.map(([v, l, ic]) => `<button type="button" class="row"${v === "privacy" ? ' aria-current="page"' : ""}><span>${I(ic, 14)}</span><span class="t">${esc(l)}</span></button>`).join("")).join("");
+  // Lines per period. where = place on this Mac; keeps = expiry. held = an org-held line that can't be forgotten here.
+  const DATA = {
+    today: [
+      ["Browser", [["b1", "History", "38 pages", "This Mac", "Kept 90 days"], ["b2", "Cookies and site data", "14 sites · 6.1 MB", "This Mac", "Until the site clears it"], ["b3", "Downloads list", "2 files", "This Mac", "Kept 30 days"]]],
+      ["Agent", [["a1", "Run transcripts", "3 runs", "This Mac", "Kept 30 days"], ["a2", "Agent memory", "2 new facts", "This Mac", "Until you forget them"], ["a3", "Audit of approvals", "5 decisions", "This Mac", null, "Held by Cobalt Works. Set by Priya Nair, 1 year"]]],
+      ["Notes", [["n1", "Note versions", "11 versions", "This Mac · synced to your Relay", "Kept 30 days"]]],
+      ["Voice", [["v1", "Dictation audio", "None kept", "Not stored", "Deleted after transcribing"]]],
+    ],
+    week: [
+      ["Browser", [["b1", "History", "212 pages", "This Mac", "Kept 90 days"], ["b2", "Cookies and site data", "41 sites · 22 MB", "This Mac", "Until the site clears it"], ["b3", "Downloads list", "9 files", "This Mac", "Kept 30 days"]]],
+      ["Agent", [["a1", "Run transcripts", "17 runs", "This Mac", "Kept 30 days"], ["a2", "Agent memory", "6 new facts", "This Mac", "Until you forget them"], ["a3", "Audit of approvals", "31 decisions", "This Mac", null, "Held by Cobalt Works. Set by Priya Nair, 1 year"]]],
+      ["Notes", [["n1", "Note versions", "64 versions", "This Mac · synced to your Relay", "Kept 30 days"]]],
+      ["Voice", [["v1", "Dictation audio", "None kept", "Not stored", "Deleted after transcribing"]]],
+    ],
+  };
+  const LEFT = { today: "3 agent runs sent 41 kB of page text to your organisation's model provider. Nothing else left this computer.", week: "17 agent runs sent 286 kB of page text to your organisation's model provider. Nothing else left this computer." };
+  const S = { p: "today", gone: {} };
+  const page = `<div class="mk-app"><div style="position:relative;height:100%;display:flex;flex-direction:column;overflow:hidden;background:var(--ground)"><div class="set-responsive"><div class="set-layout" style="flex:1;min-height:0;display:flex">
+    <nav aria-label="Sections" style="width:224px;flex:none;border-right:1px solid var(--hair);display:flex;flex-direction:column;padding-bottom:8px;overflow:auto"><h2 class="set-title">Settings</h2><div class="set-search"><div class="set-search-f">${I("search", 13)}<input type="search" class="inp" placeholder="Search settings" aria-label="Search settings" autocomplete="off"></div></div><div style="flex:1">${navHtml}</div></nav>
+    <div style="flex:1;min-width:0;min-height:0;display:flex;flex-direction:column"><div style="flex:1;min-height:0;overflow:auto"><div style="max-width:920px;margin:0 auto;padding:22px 28px 40px;display:flex;flex-direction:column;gap:20px">
+      <div style="display:flex;align-items:flex-start;gap:12px"><div style="flex:1;min-width:0"><h1 class="t-head" style="margin:0">Privacy and data</h1><div class="muted" style="font-size:calc(12.5px * var(--text-scale));margin-top:2px">What Mini kept, where, and for how long</div></div>
+        <div role="tablist" aria-label="Period" class="mini-seg" id="rc-p"><button type="button" role="tab" data-v="today" aria-selected="true" tabindex="0" style="background:var(--raised);box-shadow:var(--pill-shadow)">Today</button><button type="button" role="tab" data-v="week" aria-selected="false" tabindex="-1">This week</button></div></div>
+      <div class="rc" id="rc" role="region" aria-label="Data receipt"></div>
+      <div class="set-group" style="margin-top:12px"><div class="set-group-head"><div class="t">Keep</div></div>
+        <div class="set-row"><div class="tx"><div class="ti">History</div><div class="su">How long the Browser keeps pages you visited.</div></div><select class="inp" aria-label="Keep history" style="height:28px;width:160px;font-size:var(--fs-sm)"><option>7 days</option><option>30 days</option><option selected>90 days</option></select></div>
+        <div class="set-row"><div class="tx"><div class="ti">Agent run transcripts</div><div class="su">Steps, pages read and approvals of each run.</div></div><select class="inp" aria-label="Keep agent run transcripts" style="height:28px;width:160px;font-size:var(--fs-sm)"><option>7 days</option><option selected>30 days</option></select></div>
+      </div>
+    </div></div></div>
+  </div></div></div></div>`;
+  const f = Mini.frame({
+    sidebar: { workspace: "Personal", user: "Sam Rivera", pins: ["browser", "notes", "files", "terminal"], sections: [{ title: "Open", rows: [{ icon: "gear", title: "Settings", sel: true }, { app: "notes", title: "Weekly plan" }, { icon: "globe", title: "The ferry that taught a harbour town to wait" }] }] },
+    title: "Settings", sub: "Privacy and data", island: null,
+    panes: [{ app: "settings", appName: "Settings", icon: "gear", title: "Privacy and data", html: page }],
+  });
+  const root = f.bodies[0], $ = (s) => root.querySelector(s);
+  function draw() {
+    const d = DATA[S.p], left = d.flatMap(([, ls]) => ls).filter((l) => !S.gone[S.p + l[0]] && l[2] !== "None kept").length;
+    $("#rc").innerHTML = `<div class="rc-h"><b>Mini · data receipt</b><span>${S.p === "today" ? "Thu 10 Dec · 00:00 to 16:42" : "Fri 4 Dec to Thu 10 Dec"} · this Mac</span></div>
+      ${d.map(([app, lines]) => `<div class="rc-sec">${Mini.appIcon(app.toLowerCase(), 14)}${esc(app)}</div>${lines.map(([id, w, q, where, keep, held]) => `<div class="rc-line" data-gone="${S.gone[S.p + id] ? 1 : 0}"><div class="what"><b>${esc(w)}</b><span>${esc(where)} · ${esc(held ? "Kept 1 year" : keep)}</span></div><div class="qty">${S.gone[S.p + id] ? "forgotten" : esc(q)}</div>${held ? `<div class="held">${esc(held)}</div>` : q === "None kept" ? `<span class="muted" style="font-size:var(--fs-meta)">Nothing to forget</span>` : S.gone[S.p + id] ? `<span class="muted" style="font-size:var(--fs-meta)">Gone</span>` : `<button type="button" class="btn sm ghost" data-forget="${id}" aria-label="Forget ${esc(w)} from ${S.p === "today" ? "today" : "this week"}">Forget</button>`}</div>`).join("")}`).join("")}
+      <div class="rc-total" style="display:flex;font-size:var(--fs-sm)"><span style="flex:1">Lines still kept</span><b class="num">${left}</b></div>
+      <div class="rc-left" role="note"><b>Left this computer</b>${esc(LEFT[S.p])}</div>`;
+    root.querySelectorAll("#rc-p [role=tab]").forEach((b) => { const on = b.dataset.v === S.p; b.setAttribute("aria-selected", on); b.tabIndex = on ? 0 : -1; b.style.background = on ? "var(--raised)" : ""; b.style.boxShadow = on ? "var(--pill-shadow)" : ""; });
+  }
+  root.addEventListener("click", (e) => {
+    const p = e.target.closest("#rc-p [role=tab]"); if (p) { S.p = p.dataset.v; draw(); return; }
+    const b = e.target.closest("[data-forget]"); if (!b) return;
+    const id = b.dataset.forget, line = DATA[S.p].flatMap(([, l]) => l).find((l) => l[0] === id);
+    const key = S.p + id; S.gone[key] = true; draw();
+    let undone = false;
+    Mini.toast({ text: `Forgot ${line[1].toLowerCase()} from ${S.p === "today" ? "today" : "this week"}`, sub: "Undo for 10 seconds, then it's gone for good.", icon: "trash", ms: 10000, undo: () => { undone = true; delete S.gone[key]; draw(); } });
+    setTimeout(() => { if (!undone) { /* final: the delete call runs here */ } }, 10000);
+    const next = root.querySelector("[data-forget]"); next && next.focus();
+  });
+  root.addEventListener("keydown", (e) => { const t = e.target.closest("#rc-p [role=tab]"); if (t && (e.key === "ArrowRight" || e.key === "ArrowLeft")) { S.p = S.p === "today" ? "week" : "today"; draw(); root.querySelector(`#rc-p [data-v="${S.p}"]`).focus(); } });
+  draw();
+})();
+</script>
+</body>
+</html>

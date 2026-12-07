@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preac
 import { buildFixtureDoc, buildPreviewDoc } from "../core/preview";
 import type { PreviewConfig } from "../core/previewRuntime";
 import type { Draft } from "../core/types";
-import { runFixtureSteps, type Fixture } from "../core/workshop";
+import type { Fixture } from "../core/workshop";
 
 export interface Call { n: number; kind: string; what: string; detail?: unknown }
 export interface RunResult { ok: boolean; output?: unknown; error?: { code: string; message: string } }
@@ -99,6 +99,7 @@ export async function runFixtureInFrame(config: PreviewConfig, fixture: Fixture,
   signal.addEventListener("abort", close, { once: true });
   try {
     document.body.append(frame);
+    const { runFixtureSteps } = await import("../core/workshop");
     const run = await runFixtureSteps(fixture, async (action, input) => {
       const result = await client.run(action, input ?? {});
       signal.throwIfAborted();
@@ -118,7 +119,7 @@ export async function runFixtureInFrame(config: PreviewConfig, fixture: Fixture,
 }
 
 /** Owns the preview iframe's document and talks to it: rebuilds after a short pause in typing, runs actions, keeps the call log. */
-export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: boolean) {
+export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: boolean, active = true) {
   const frame = useRef<HTMLIFrameElement>(null);
   const connection = useRef<ReturnType<typeof connectPreview> | null>(null);
   const [calls, setCalls] = useState<Call[]>([]);
@@ -132,22 +133,39 @@ export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: bo
     const channel = previewChannel();
     return { channel, html: buildPreviewDoc(draft, { theme, endpointUp }, channel) };
   };
-  const [doc, setDoc] = useState(buildDoc);
+  const [doc, setDoc] = useState(() => (active ? buildDoc() : { channel: "", html: "" }));
   const first = useRef(true);
-  // What the preview depends on, compared by identity: every edit swaps in a new `files`, `surfaces` or `capabilities`, so a keystroke never
-  // serialises the sources. Typing changes it often, so the document is rebuilt after a pause.
+  const dirty = useRef(!active);
+  // What the preview depends on (previewConfig and the styles), compared by identity or as strings, so a keystroke never serialises the
+  // sources. Only the view, worker and styles files reach the frame: an edit to the skill or bot file leaves the document alone.
+  // Typing changes the rest often, so the document is rebuilt after a pause.
   useEffect(() => {
-    if (first.current) { first.current = false; return; }
+    if (first.current) {
+      first.current = false;
+      if (active) return;
+      dirty.current = true;
+      return;
+    }
+    if (!active) {
+      dirty.current = true;
+      return;
+    }
+    if (dirty.current) {
+      dirty.current = false;
+      setCalls([]); setErrors([]); setTitle(""); setToast("");
+      setDoc(buildDoc());
+      return;
+    }
     const t = setTimeout(() => {
       setCalls([]); setErrors([]); setTitle(""); setToast("");
       setDoc(buildDoc());
     }, 260);
     return () => clearTimeout(t);
-  }, [draft.id, draft.version, draft.surfaces, draft.capabilities, draft.files, theme, endpointUp, nonce]);
+  }, [draft.id, draft.version, draft.surfaces, draft.capabilities, draft.blueprint, draft.tailor, draft.visual, draft.files.view, draft.files.worker, draft.files.styles, theme, endpointUp, nonce, active]);
 
   useLayoutEffect(() => {
     const element = frame.current;
-    if (!element) return;
+    if (!element || !doc.channel) return;
     const client = connectPreview(element, doc.channel, ({ type, kind, what, detail, message, title, text }) => {
       if (type === "call" && typeof kind === "string" && typeof what === "string") {
         const call = { n: ++seq.current, kind, what, detail };

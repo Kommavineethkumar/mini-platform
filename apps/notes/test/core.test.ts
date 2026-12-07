@@ -10,10 +10,16 @@ describe("titles and previews", () => {
     expect(titleOf("   ")).toBe("Untitled");
     expect(titleOf("x".repeat(200))).toHaveLength(80);
   });
+  it("skips blank and marker-only title lines", () => {
+    expect(titleOf(`\u00a0\r\n# \n> Finished\n${"more\n".repeat(20_000)}`)).toBe("Finished");
+  });
   it("previews the text after the title", () => {
     expect(previewOf("Title\nline one\n\nline two")).toBe("line one line two");
     expect(previewOf("Only a title")).toBe("");
     expect(previewOf("T\n" + "word ".repeat(100), 20).endsWith("…")).toBe(true);
+    expect(previewOf("\u2028\n# \n  word \t and\n\n another\n")).toBe("word and another");
+    expect(previewOf(`T\nprecise\n${"later\n".repeat(20_000)}`, 8)).toBe("precise…");
+    expect(previewOf("T\nexact", 5)).toBe("exact");
   });
 });
 
@@ -51,6 +57,15 @@ describe("search", () => {
     expect(hit).toMatchObject({ id: "n_2", title: "Milk run plan" });
     expect(hit!.snippet).toContain("dairy");
     expect(searchNotes(notes, "milk", 1)).toHaveLength(1);
+  });
+  it("counts non-overlapping matches and caps their contribution to rank", () => {
+    const matches = [
+      n("overlap", "Subject\nAAAAA", { updatedAt: 3 }),
+      n("spaced", "Subject\naa aa aa"),
+      n("long", `Subject\n${"aa ".repeat(60_000)}`),
+      n("recent", `Subject\n${"aa ".repeat(5)}`, { updatedAt: 2 }),
+    ];
+    expect(searchNotes(matches, "AA").map(({ id }) => id)).toEqual(["recent", "long", "spaced", "overlap"]);
   });
   it("snippets are centred and ellipsised", () => {
     const s = snippetFor("a".repeat(100) + " needle " + "b".repeat(100), ["needle"]);

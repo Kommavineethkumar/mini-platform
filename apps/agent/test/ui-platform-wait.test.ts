@@ -75,6 +75,15 @@ describe("UI platform waitRequest: a missing or inaccessible request is not an e
     expect(w.status).toBe("pending");
   });
 
+  it("does not start an HTTP wait after the stop signal has already fired", async () => {
+    const abort = new AbortController();
+    abort.abort();
+    const f = scriptedFetch([{ status: 404 }]);
+    globalThis.fetch = f.fn as never;
+    await expect(uiPlatform().waitRequest("req_1", abort.signal)).resolves.toEqual({ status: "pending" });
+    expect(f.urls).toEqual([]);
+  });
+
   it.each([403, 500, 502])("reports HTTP %i as still pending", async (status) => {
     globalThis.fetch = scriptedFetch([{ status }]).fn as never;
     expect((await settle(uiPlatform().waitRequest("req_1"))).status).toBe("pending");
@@ -193,4 +202,31 @@ describe("a pending side-effect approval whose wait 404s", () => {
     expect(held).toMatchObject({ sealed: { reason: "run_unfinished" } });
     expect(held!.unresolvedRequests).toBeUndefined();
   });
+});
+
+it("preserves the host's typed local-folder reason for scoped hook reads", async () => {
+  const error = { code: "forbidden", message: "no folder is available",
+    detail: { detail: { reason: "no_workspace_folder", unboundWorkspace: "account/workspace" } } };
+  const f = scriptedFetch([{ status: 403, body: { error } }]);
+  globalThis.fetch = f.fn as never;
+  await expect(uiPlatform().invoke("editor.read.v1", { path: ".mini/hooks.json" }, "fixture", "full",
+    { workspace: "account/workspace", project: "project" })).rejects.toMatchObject(error);
+  expect(f.urls).toEqual(["http://host/api/v1/actions/invoke"]);
+});
+
+it("invalidates the hook approval when the active context changes, not on an identical refresh", () => {
+  const context = { account: "fixture", org: "team", workspace: "fixture/work", project: "a" };
+  let notify!: () => void;
+  const off = vi.fn();
+  const mini = { context, on: (event: string, cb: () => void) => { expect(event).toBe("context"); notify = cb; return off; } } as unknown as Mini;
+  const platform = createUiPlatform({ mini, token: "tok", hostUrl: "http://host/", onEvent: () => {}, onBudget: async () => "stop" });
+  const changed = vi.fn();
+  const stop = platform.watchHookContext?.(changed);
+  notify();
+  expect(changed).not.toHaveBeenCalled();
+  context.project = "b";
+  notify();
+  expect(changed).toHaveBeenCalledOnce();
+  stop?.();
+  expect(off).toHaveBeenCalledOnce();
 });

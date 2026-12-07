@@ -14,6 +14,7 @@ vi.mock("@mini/sdk", () => ({
     get audience() { return aud; },
     redactWidget: (d: unknown, p: string | undefined, surface = "dashboard") => redactWidgetOutput(d, p, { ...aud, surface: surface as never }),
     on: () => () => {},
+    activeInterval: () => () => {},
   },
 }));
 
@@ -114,6 +115,7 @@ describe("Layouts dialog", () => {
     expect(text(/^Layouts$/)).toBeUndefined();
     await act(() => { text(/^Edit$/)!.click(); });
     await act(() => { text(/^Layouts$/)!.click(); });
+    await vi.waitFor(() => { expect(document.body.textContent).toContain("Today / Command Center"); });
     expect(document.body.textContent).toContain("Today / Command Center");
     await act(() => { text(/^Use the Minimal layout$/)!.click(); });
     expect(modal.value).toBeNull();

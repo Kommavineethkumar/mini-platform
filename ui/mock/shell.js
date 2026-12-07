@@ -335,7 +335,6 @@ const STUBS = [
   ["creative", "Creative", "wand", "Live sessions with a voting board."],
   ["island", "Island", "pip", "The activity strip: runs, timers, downloads, calls."],
   ["browser-chromium", "Chromium preview", "globe", "Developer preview of the Chrome for Testing engine."],
-  ["voice-island", "Voice Island", "mic", "Replaced by Voice and Island."],
 ];
 
 /** Register an app: { id, name, icon, about?, mount(ctx) }. Registering an id again replaces the placeholder. */

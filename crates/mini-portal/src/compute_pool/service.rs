@@ -11,6 +11,7 @@ use crate::store::Tx;
 use mini_contract::{new_id, ErrorCode, MiniError, MiniResult};
 use serde::Deserialize;
 use serde_json::{json, Value};
+use std::collections::{HashMap, HashSet};
 
 const DEFAULT_MAX_QUEUE: i64 = 20;
 const MAX_QUEUE_LIMIT: i64 = 1000;
@@ -45,6 +46,16 @@ fn granted_pool(tx: &mut dyn Tx, user: &User, team_org_id: &str, pool_id: &str) 
     let missing = || MiniError::not_found("Pool not found.");
     let pool = tx.pool().pool_get(pool_id)?.ok_or_else(missing)?;
     let grant = tx.pool().grant_get(pool_id, team_org_id)?.ok_or_else(missing)?;
+    Ok((pool, grant))
+}
+
+/// Read only: validate the same organizational pool grant that admission will later need.
+pub(crate) fn review_local_fixture_pool(tx: &mut dyn Tx, user: &User, org: &str, pool_id: &str) -> MiniResult<(PoolRow, GrantRow)> {
+    let (pool, grant) = granted_pool(tx, user, org, pool_id)?;
+    if pool.owner_org_id != org { return Err(MiniError::not_found("Local fixture pool not found.")); }
+    if pool.status != "open" {
+        return Err(MiniError::new(ErrorCode::Conflict, "This pool is not accepting new work."));
+    }
     Ok((pool, grant))
 }
 
@@ -122,13 +133,15 @@ pub fn remove_grant(tx: &mut dyn Tx, user: &User, pool_id: &str, team_key: &str,
         return Err(MiniError::not_found("That team has no grant on this pool."));
     }
     let mut cancelled = 0;
-    for mut j in tx.pool().jobs_in_state(&pool.id, "queued")? {
-        if j.team_org_id == team.id {
-            j.state = "cancelled".into();
-            j.error = Some("grant_removed".into());
-            j.finished_at = Some(now);
-            tx.pool().job_update(&j)?;
-            cancelled += 1;
+    for state in ["queued", "held"] {
+        for mut j in tx.pool().jobs_in_state(&pool.id, state)? {
+            if j.team_org_id == team.id {
+                j.state = "cancelled".into();
+                j.error = Some("grant_removed".into());
+                j.finished_at = Some(now);
+                tx.pool().job_update(&j)?;
+                cancelled += 1;
+            }
         }
     }
     audit(tx, Some(&pool.owner_org_id), Some(user), "compute.grant.remove", "compute_pool", &pool.id, json!({"team": team.id, "cancelled": cancelled}))?;
@@ -278,43 +291,225 @@ pub fn submit(tx: &mut dyn Tx, user: &User, org_key: &str, pool_id: &str, input:
     let org = find_org(tx, org_key)?;
     let (pool, grant) = granted_pool(tx, user, &org.id, pool_id)?;
     expire_leases(tx, now)?;
+    let job = enqueue_job(tx, user, &pool, &grant, input, now, MAX_ATTEMPTS)?;
+    audit(tx, Some(&org.id), Some(user), "compute.job.submit", "compute_job", &job.id, json!({"pool": pool.id, "kind": job.kind, "inputHash": job.input_hash}))?;
+    team_job_view(tx, &job, now).map(|v| json!({"job": v}))
+}
+
+const SUBMISSION_NEW_MS: i64 = 10 * 60_000;
+const SUBMISSION_SKEW_MS: i64 = 2 * 60_000;
+const SUBMISSION_RETENTION_MS: i64 = 7 * 86_400_000;
+const SUBMISSION_MAX_PER_ACTOR: i64 = 256;
+
+fn submission_issued_at(id: &str, now: i64) -> MiniResult<i64> {
+    let bad = || MiniError::invalid("Invalid compute submission ID.");
+    let (time, nonce) = id.split_once('-').ok_or_else(bad)?;
+    if time.len() != 13 || !time.bytes().all(|b| b.is_ascii_digit()) || nonce.len() != 32
+        || !nonce.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    {
+        return Err(bad());
+    }
+    let issued: i64 = time.parse().map_err(|_| bad())?;
+    if issued > now + SUBMISSION_SKEW_MS {
+        return Err(MiniError::invalid("The submission time is ahead of Portal. Check the device clock."));
+    }
+    Ok(issued)
+}
+
+fn admitted_receipt(pool: &str, id: &str, row: &super::store::SubmissionReceipt) -> Value {
+    json!({"receiptVersion": 1, "state": "admitted", "poolId": pool, "submissionId": id,
+           "jobId": row.job_id, "admittedAt": row.admitted_at})
+}
+
+fn closed_receipt(pool: &str, id: &str, closed: &super::store::ClosedSubmission) -> Value {
+    json!({"receiptVersion": 1, "state": "closed_without_admission", "poolId": pool,
+           "submissionId": id, "closedAt": closed.closed_at})
+}
+
+/// Close an unadmitted ID atomically with respect to submit. Replays of an admitted ID only return
+/// its original receipt. The closure persists across a clock correction or a delayed transport retry.
+pub fn close_submission(tx: &mut dyn Tx, user: &User, org_key: &str, pool_id: &str, id: &str, now: i64) -> MiniResult<Value> {
+    let org = find_org(tx, org_key)?;
+    let (pool, grant) = granted_pool(tx, user, &org.id, pool_id)?;
+    let issued = submission_issued_at(id, now)?;
+    let mismatch = || MiniError::new(ErrorCode::Conflict, "This submission ID already belongs to another scope.");
+    if let Some(row) = tx.pool().submission_receipt(&user.id, id, now)? {
+        if row.pool_id != pool.id || row.team_org_id != grant.team_org_id { return Err(mismatch()); }
+        return Ok(admitted_receipt(&pool.id, id, &row));
+    }
+    if let Some(closed) = tx.pool().closed_submission(&user.id, id, now)? {
+        if closed.pool_id != pool.id || closed.team_org_id != grant.team_org_id { return Err(mismatch()); }
+        return Ok(closed_receipt(&pool.id, id, &closed));
+    }
+    if issued + SUBMISSION_NEW_MS > now || issued + SUBMISSION_RETENTION_MS <= now {
+        return Err(MiniError::new(ErrorCode::Conflict, "Only a submission past its retry window and within its receipt window can be closed."));
+    }
+    if tx.pool().prune_and_count_submission_receipts(&pool.id, &grant.team_org_id, &user.id, now)? >= SUBMISSION_MAX_PER_ACTOR {
+        return Err(MiniError::new(ErrorCode::RateLimited, "Too many recent submissions to verify in this pool."));
+    }
+    let closed = super::store::ClosedSubmission { pool_id: pool.id.clone(), team_org_id: grant.team_org_id, closed_at: now };
+    tx.pool().insert_closed_submission(&user.id, id, &closed, issued + SUBMISSION_RETENTION_MS)?;
+    Ok(closed_receipt(&pool.id, id, &closed))
+}
+
+/// Read the admission evidence, not live job state; this path does not expire leases or enqueue.
+pub fn check_submission(tx: &mut dyn Tx, user: &User, org_key: &str, pool_id: &str, id: &str, now: i64) -> MiniResult<Value> {
+    let org = find_org(tx, org_key)?;
+    let (pool, grant) = granted_pool(tx, user, &org.id, pool_id)?;
+    let issued = submission_issued_at(id, now)?;
+    if let Some(row) = tx.pool().submission_receipt(&user.id, id, now)? {
+        if row.pool_id == pool.id && row.team_org_id == grant.team_org_id {
+            return Ok(admitted_receipt(&pool.id, id, &row));
+        }
+        return Ok(json!({"receiptVersion": 1, "state": "unconfirmed", "poolId": pool.id, "submissionId": id}));
+    }
+    if let Some(closed) = tx.pool().closed_submission(&user.id, id, now)? {
+        if closed.pool_id == pool.id && closed.team_org_id == grant.team_org_id {
+            return Ok(closed_receipt(&pool.id, id, &closed));
+        }
+        return Ok(json!({"receiptVersion": 1, "state": "unconfirmed", "poolId": pool.id, "submissionId": id}));
+    }
+    let expired = issued + SUBMISSION_RETENTION_MS <= now;
+    let mut value = json!({"receiptVersion": 1, "state": if expired { "expired" } else { "unconfirmed" },
+                           "poolId": pool.id, "submissionId": id});
+    if !expired && issued + SUBMISSION_NEW_MS <= now { value["canClose"] = json!(true); }
+    Ok(value)
+}
+
+/// One numeric-only opt-in admission. Scope, fingerprint, job and receipt share the same write transaction.
+pub fn submit_with_receipt(tx: &mut dyn Tx, user: &User, org_key: &str, pool_id: &str, id: &str, input: JobIn, now: i64) -> MiniResult<Value> {
+    let org = find_org(tx, org_key)?;
+    let (pool, grant) = granted_pool(tx, user, &org.id, pool_id)?;
+    let issued = submission_issued_at(id, now)?;
+    if input.kind != "data.summarize" {
+        return Err(MiniError::invalid("Exact submission recovery currently supports numeric summaries only."));
+    }
+    validate_input(&input.kind, &input.input)?;
+    let mut envelope = json!({"kind": input.kind, "input": input.input});
+    envelope.sort_all_objects();
+    let fingerprint = sha256_hex(envelope.to_string().as_bytes());
+    if let Some(row) = tx.pool().submission_receipt(&user.id, id, now)? {
+        if row.pool_id != pool.id || row.team_org_id != grant.team_org_id || row.request_hash != fingerprint {
+            return Err(MiniError::new(ErrorCode::Conflict, "This submission ID already belongs to another scope or different input."));
+        }
+        return Ok(admitted_receipt(&pool.id, id, &row));
+    }
+    if tx.pool().closed_submission(&user.id, id, now)?.is_some() {
+        return Err(MiniError::new(ErrorCode::Conflict, "This submission ID is closed."));
+    }
+    // After receipts expire, a former ID can never become a new job just because its receipt was pruned.
+    if issued + SUBMISSION_NEW_MS <= now {
+        return Err(MiniError::new(ErrorCode::Conflict, "This submission is too old to admit. Check its outcome before preparing another."));
+    }
+    if tx.pool().prune_and_count_submission_receipts(&pool.id, &grant.team_org_id, &user.id, now)? >= SUBMISSION_MAX_PER_ACTOR {
+        return Err(MiniError::new(ErrorCode::RateLimited, "Too many recent submissions to verify in this pool."));
+    }
+    expire_leases(tx, now)?;
+    let job = enqueue_job(tx, user, &pool, &grant, input, now, MAX_ATTEMPTS)?;
+    let row = super::store::SubmissionReceipt {
+        pool_id: pool.id.clone(), team_org_id: grant.team_org_id.clone(), request_hash: fingerprint,
+        job_id: job.id.clone(), admitted_at: job.created_at,
+    };
+    tx.pool().insert_submission_receipt(&user.id, id, &row, issued + SUBMISSION_RETENTION_MS)?;
+    audit(tx, Some(&org.id), Some(user), "compute.job.submit", "compute_job", &job.id, json!({"pool": pool.id, "kind": job.kind, "inputHash": job.input_hash}))?;
+    Ok(admitted_receipt(&pool.id, id, &row))
+}
+
+pub(crate) fn enqueue_job(
+    tx: &mut dyn Tx, user: &User, pool: &PoolRow, grant: &GrantRow, input: JobIn, now: i64, max_attempts: i64,
+) -> MiniResult<JobRow> {
     if pool.status != "open" {
         return Err(MiniError::new(ErrorCode::Conflict, "This pool is draining and takes no new work."));
     }
     validate_input(&input.kind, &input.input)?;
-    let mine = tx.pool().job_count(&pool.id, &org.id, "queued")?;
+    check_queue_room(tx, pool, grant)?;
+    let text = input.input.to_string();
+    let job = JobRow {
+        id: new_id("job"), pool_id: pool.id.clone(), team_org_id: grant.team_org_id.clone(), submitted_by: user.id.clone(), kind: input.kind, input_hash: sha256_hex(text.as_bytes()), input: text,
+        state: "queued".into(), seq: tx.pool().pool_next_seq(&pool.id)?, runner_id: None, lease_hash: None, lease_expires_at: None, attempts: 0, max_attempts,
+        result: None, error: None, cleaned_at: None, created_at: now, started_at: None, finished_at: None,
+    };
+    tx.pool().job_insert(&job)?;
+    Ok(job)
+}
+
+pub(crate) fn check_queue_room(tx: &mut dyn Tx, pool: &PoolRow, grant: &GrantRow) -> MiniResult<()> {
+    let mine = tx.pool().job_count(&pool.id, &grant.team_org_id, "queued")?;
     let total = tx.pool().queued_count(&pool.id)?;
     if mine >= grant.max_queued || total >= pool.max_queue {
         return Err(MiniError::new(ErrorCode::RateLimited, "Your team's share of this pool's queue is full. Try again when one of your jobs has started.")
             .with_detail(json!({"retryAfterMs": 2000, "queued": mine, "maxQueued": grant.max_queued})));
     }
-    let text = input.input.to_string();
-    let job = JobRow {
-        id: new_id("job"), pool_id: pool.id.clone(), team_org_id: org.id.clone(), submitted_by: user.id.clone(), kind: input.kind, input_hash: sha256_hex(text.as_bytes()), input: text,
-        state: "queued".into(), seq: tx.pool().pool_next_seq(&pool.id)?, runner_id: None, lease_hash: None, lease_expires_at: None, attempts: 0, max_attempts: MAX_ATTEMPTS,
-        result: None, error: None, cleaned_at: None, created_at: now, started_at: None, finished_at: None,
-    };
-    tx.pool().job_insert(&job)?;
-    audit(tx, Some(&org.id), Some(user), "compute.job.submit", "compute_job", &job.id, json!({"pool": pool.id, "kind": job.kind, "inputHash": job.input_hash}))?;
-    team_job_view(tx, &job, now).map(|v| json!({"job": v}))
+    Ok(())
 }
 
-fn team_job_view(tx: &mut dyn Tx, j: &JobRow, _now: i64) -> MiniResult<Value> {
-    let (mut ahead, mut waiting) = (0, None);
-    if j.state == "queued" {
-        ahead = tx.pool().queued_before(&j.pool_id, &j.team_org_id, j.seq)?;
-        let eligible = tx.pool().runners_for_pool(&j.pool_id)?.iter().any(|r| r.status == "ready" && r.kinds.contains(&j.kind));
-        if !eligible {
-            waiting = Some("no_eligible_runner");
-        }
+struct QueueReadiness {
+    grant_limit_reached: bool,
+    recent_within_ms: i64,
+    runners: Vec<RunnerRow>,
+    leased_runners: HashSet<String>,
+}
+
+impl QueueReadiness {
+    fn load(tx: &mut dyn Tx, pool: &str, team: &str) -> MiniResult<Self> {
+        let row = pool_of(tx, pool)?;
+        let grant_limit_reached = if let Some(grant) = tx.pool().grant_get(pool, team)? {
+            tx.pool().job_count(pool, team, "leased")? >= grant.max_concurrent
+        } else { false };
+        Ok(Self {
+            grant_limit_reached,
+            recent_within_ms: row.lease_ms.saturating_mul(2),
+            runners: tx.pool().runners_for_pool(pool)?,
+            leased_runners: tx.pool().leased_runner_ids(pool)?.into_iter().collect(),
+        })
     }
-    Ok(job_view(j, ahead, waiting))
+
+    fn reason(&self, kind: &str, now: i64) -> &'static str {
+        if self.grant_limit_reached { return "team_limit"; }
+        let compatible = |r: &&RunnerRow| r.status == "ready" && r.kinds.iter().any(|k| k == kind);
+        if !self.runners.iter().any(|r| compatible(&r)) { return "no_eligible_runner"; }
+        let mut recent = self.runners.iter().filter(compatible)
+            .filter(|r| now.saturating_sub(r.last_seen) <= self.recent_within_ms).peekable();
+        if recent.peek().is_none() { return "no_recent_runner"; }
+        let mut all_dirty = true;
+        for runner in recent {
+            // A claimed runner is marked dirty immediately, before its job finishes.
+            if self.leased_runners.contains(&runner.id) {
+                all_dirty = false;
+            } else if runner.dirty_job_id.is_none() {
+                return "awaiting_claim";
+            }
+        }
+        if all_dirty { "runner_cleanup" } else { "runners_in_use" }
+    }
+}
+
+fn team_job_view(tx: &mut dyn Tx, j: &JobRow, now: i64) -> MiniResult<Value> {
+    team_job_view_cached(tx, j, now, &mut HashMap::new())
+}
+
+fn team_job_view_cached(
+    tx: &mut dyn Tx, j: &JobRow, now: i64, cached: &mut HashMap<String, QueueReadiness>,
+) -> MiniResult<Value> {
+    if j.state != "queued" { return Ok(job_view(j, 0, None)); }
+    let ahead = tx.pool().queued_before(&j.pool_id, &j.team_org_id, j.seq)?;
+    let readiness = match cached.entry(j.pool_id.clone()) {
+        std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
+        std::collections::hash_map::Entry::Vacant(e) => e.insert(QueueReadiness::load(tx, &j.pool_id, &j.team_org_id)?),
+    };
+    let supports = readiness.runners.iter().any(|r| r.status == "ready" && r.kinds.contains(&j.kind));
+    let mut view = job_view(j, ahead, (!supports).then_some("no_eligible_runner"));
+    view["waitDetail"] = json!(readiness.reason(&j.kind, now));
+    Ok(view)
 }
 
 fn team_job(tx: &mut dyn Tx, user: &User, org_key: &str, job_id: &str) -> MiniResult<(crate::model::Org, JobRow)> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     let job = tx.pool().job_get(job_id)?.filter(|j| j.team_org_id == org.id).ok_or_else(|| MiniError::not_found("Job not found."))?;
+    if tx.fixture_dispatch_for_job(job_id)?.is_some() {
+        return Err(MiniError::not_found("Job not found."));
+    }
     Ok((org, job))
 }
 
@@ -329,8 +524,9 @@ pub fn list_jobs(tx: &mut dyn Tx, user: &User, org_key: &str, pool_id: Option<&s
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     let mut out = Vec::new();
+    let mut readiness = HashMap::new();
     for j in tx.pool().jobs_for_team(&org.id, pool_id, 200)? {
-        out.push(team_job_view(tx, &j, now)?);
+        out.push(team_job_view_cached(tx, &j, now, &mut readiness)?);
     }
     Ok(json!({"jobs": out}))
 }
@@ -389,7 +585,9 @@ pub fn expire_leases(tx: &mut dyn Tx, now: i64) -> MiniResult<usize> {
             }
         }
         let owner = tx.pool().pool_get(&j.pool_id)?.map(|p| p.owner_org_id);
-        audit(tx, owner.as_deref(), None, "compute.job.lease_expired", "compute_job", &j.id, json!({"team": j.team_org_id, "requeued": !final_attempt}))?;
+        if tx.fixture_dispatch_for_job(&j.id)?.is_none() {
+            audit(tx, owner.as_deref(), None, "compute.job.lease_expired", "compute_job", &j.id, json!({"team": j.team_org_id, "requeued": !final_attempt}))?;
+        }
     }
     Ok(n)
 }
@@ -451,11 +649,17 @@ pub fn runner_claim(tx: &mut dyn Tx, token: &str, now: i64) -> MiniResult<Value>
         if tx.pool().job_count(&pool.id, &g.team_org_id, "leased")? >= g.max_concurrent {
             continue;
         }
-        if let Some((i, j)) = queued.iter().enumerate().find(|(_, j)| j.team_org_id == g.team_org_id && runner.kinds.contains(&j.kind)) {
+        for (i, j) in queued.iter().enumerate().filter(|(_, j)| j.team_org_id == g.team_org_id && runner.kinds.contains(&j.kind)) {
+            if let Some(d) = tx.fixture_dispatch_for_job(&j.id)? {
+                if !crate::service::p107_fixture_dispatch::claim_allowed(tx, &d, j)? {
+                    continue;
+                }
+            }
             let key = (g.last_served_tick, j.seq);
             if best.is_none_or(|(k, _)| key < k) {
                 best = Some((key, i));
             }
+            break;
         }
     }
     let Some((_, idx)) = best else {
@@ -517,6 +721,7 @@ pub fn runner_finish(tx: &mut dyn Tx, token: &str, job_id: &str, input: FinishIn
     expire_leases(tx, now)?;
     let (mut runner, pool) = runner_auth(tx, token, now)?;
     let mut job = held_job(tx, &runner, job_id, &input.lease_token)?;
+    let fixture_dispatch = tx.fixture_dispatch_for_job(job_id)?.is_some();
     match (&input.result, &input.error) {
         (Some(r), None) => {
             let text = r.to_string();
@@ -528,7 +733,8 @@ pub fn runner_finish(tx: &mut dyn Tx, token: &str, job_id: &str, input: FinishIn
         }
         (None, Some(e)) => {
             job.state = "failed".into();
-            job.error = Some(e.chars().take(500).collect());
+            // Keep runner-provided text separate from Portal's own terminal lease marker.
+            job.error = Some(if fixture_dispatch { "runner_reported_failure".into() } else { e.chars().take(500).collect() });
         }
         _ => return Err(MiniError::invalid("Send either result or error.")),
     }
@@ -539,7 +745,9 @@ pub fn runner_finish(tx: &mut dyn Tx, token: &str, job_id: &str, input: FinishIn
     tx.pool().job_update(&job)?;
     settle(tx, &mut runner)?;
     tx.pool().runner_update(&runner)?;
-    audit(tx, Some(&pool.owner_org_id), None, "compute.job.finish", "compute_job", &job.id, json!({"team": job.team_org_id, "state": job.state}))?;
+    if !fixture_dispatch {
+        audit(tx, Some(&pool.owner_org_id), None, "compute.job.finish", "compute_job", &job.id, json!({"team": job.team_org_id, "state": job.state}))?;
+    }
     Ok(json!({"ok": true, "state": job.state}))
 }
 

@@ -1,6 +1,6 @@
 // The sessions of this workspace or project, and the form that starts a new one.
 import { useMemo, useState } from "preact/hooks";
-import { Button, CollabStatusPill, Empty, ErrorNote, Field, Icon, IconButton, Segmented, Spinner, useCollabRoom } from "@mini/kit";
+import { Button, CollabStatusPill, Empty, ErrorNote, Field, Icon, IconButton, Segmented, Spinner, type CollabRoomState } from "@mini/kit";
 import { KIND_ICON, KIND_LABEL, KINDS, LIMITS, listSessions, newSessionId, type Kind, type Listed, type Opening, type SessionInfo } from "./model";
 import { explain, ME, type Room } from "./rooms";
 
@@ -16,13 +16,13 @@ function whenText(row: Listed): string {
 
 export interface HomeProps {
   room: Room<SessionInfo> | null;
+  state: CollabRoomState<SessionInfo, unknown>;
   error: string | null;
   now: number;
   onOpen: (o: Opening) => void;
 }
 
-export function Home({ room, error, now, onOpen }: HomeProps) {
-  const rs = useCollabRoom<SessionInfo, unknown>(room);
+export function Home({ room, state: rs, error, now, onOpen }: HomeProps) {
   const [title, setTitle] = useState("");
   const [kind, setKind] = useState<Kind>("brainstorm");
   const [busy, setBusy] = useState(false);

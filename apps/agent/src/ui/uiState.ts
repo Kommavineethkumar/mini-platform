@@ -1,6 +1,6 @@
 // The Agent view's state, as the controller keeps it and the views read it: chats, runs, sessions, the Tasks view, the
 // memory sheet, the open bot's responsibilities. Types and pure helpers only (the controller re-exports them).
-import type { FollowUp, Queued, SessionState } from "../core/loop";
+import type { FollowUp, Queued, SessionState } from "../core/session";
 import type { BotVersion } from "../core/bot-history";
 import type { BotMailRecord, MailOffReason } from "../core/mail";
 import type { AcceptsFrom, WorkTask } from "../core/work";

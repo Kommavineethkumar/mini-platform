@@ -2,7 +2,7 @@
 import type { Mini } from "@mini/sdk";
 import { asSkillBody, asSkills, skillContext } from "../core/skills";
 import type { AgentEvent, AgentPlatform, BudgetQuestion, CompleteRequest, InvokeResponse, MailPort, Mode, ModelChunk, Run, RunContext, WaitResult } from "../core/types";
-import { abortable, answerOf, askAndWait, asActions, asWaitStatus, islandText } from "./common";
+import { answerOf, askAndWait, asActions, asWaitStatus, batchKvReader, islandText } from "./common";
 export { islandText };
 
 export interface UiPlatformOptions {
@@ -63,8 +63,13 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
     bgStatus: (taskId) => mini.cap("host.process", "status", { taskId }),
     bgRead: (taskId, cursor) => mini.cap("host.process", "read", { taskId, cursor, maxBytes: 1048576 }),
     bgKill: (taskId) => mini.cap("host.process", "kill", { taskId }),
-    complete(req: CompleteRequest, signal?: AbortSignal): AsyncIterable<ModelChunk> {
-      return abortable(mini.capStream<ModelChunk>("model", "complete", req), signal);
+    async *complete(req: CompleteRequest, signal?: AbortSignal): AsyncIterable<ModelChunk> {
+      if (signal?.aborted) return;
+      try {
+        yield* mini.capStream<ModelChunk>("model", "complete", req, { signal });
+      } catch (e) {
+        if (!signal?.aborted) throw e;
+      }
     },
     async listSkills(context) {
       try {
@@ -72,6 +77,9 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
       } catch {
         return []; // older host: no skills
       }
+    },
+    async listSkillsForResume(context) {
+      return asSkills(await mini.cap("actions.invoke", "skillsForResume", skillContext(context)));
     },
     async readSkill(id, context) {
       return asSkillBody(await mini.cap("actions.invoke", "skill", { id, ...skillContext(context) }));
@@ -94,8 +102,8 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
         });
         const data = (await r.json().catch(() => null)) as Record<string, unknown> | null;
         if (data && (data.status === "ok" || data.status === "pending" || data.status === "denied")) return data as unknown as InvokeResponse;
-        const err = (data?.error ?? {}) as { code?: string; message?: string };
-        throw Object.assign(new Error(err.message ?? `Request failed (${r.status})`), { code: err.code ?? "upstream_error" });
+        const err = (data?.error ?? {}) as { code?: string; message?: string; detail?: unknown };
+        throw Object.assign(new Error(err.message ?? `Request failed (${r.status})`), { code: err.code ?? "upstream_error", detail: err.detail });
       }
       // The run's mode goes with the call: the host applies it as a downgrade only (CR A4), which is how a run that a
       // page pushed to Ask stays in Ask. The SDK's invoke has no `mode`, so this goes through the capability.
@@ -105,14 +113,20 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
     ask(task, q, onRequest, signal) {
       return askAndWait((args) => mini.cap("actions.invoke", "ask", args), (id, s) => this.waitRequest(id, s), task, q, onRequest, signal);
     },
+    watchHookContext(invalidate) {
+      const binding = () => {
+        const c = mini.context;
+        return JSON.stringify([c?.account, c?.org, c?.workspace, c?.project]);
+      };
+      const expected = binding();
+      return mini.on("context", () => { if (binding() !== expected) invalidate(); });
+    },
     async waitRequest(id, signal): Promise<WaitResult> {
-      const ctl = new AbortController();
-      const abort = () => ctl.abort();
-      signal?.addEventListener("abort", abort, { once: true });
+      if (signal?.aborted) return { status: "pending" };
       try {
         const r = await fetch(`${host}/api/v1/requests/${encodeURIComponent(id)}/wait?timeoutMs=${WAIT_SLICE_MS}`, {
           headers: { Authorization: `Bearer ${o.token}` },
-          signal: ctl.signal,
+          signal,
         });
         if (!r.ok) {
           // The host answers 404 both for a request that does not exist and for one this caller may not see
@@ -134,8 +148,6 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
       } catch {
         if (!signal?.aborted) await backOff(signal);
         return { status: "pending" };
-      } finally {
-        signal?.removeEventListener("abort", abort);
       }
     },
     store: {
@@ -146,6 +158,10 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
         return r.swapped;
       },
       get: (k) => mini.kv.get(k, workspace),
+      getMany: batchKvReader(
+        (keys) => mini.cap("storage.kv", "getMany", { keys, ...(workspace === undefined ? {} : { expectedWorkspace: workspace }) }),
+        (key) => mini.kv.get(key, workspace),
+      ),
       set: (k, v) => mini.kv.set(k, v, workspace),
       delete: (k) => mini.kv.delete(k, workspace),
     },

@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from "preact/hooks";
+import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { GoalChangeProposal } from "./GoalChangeProposal";
 import { mini } from "@mini/sdk";
 import { Button, Empty, ErrorNote, Icon, Pill, Skeleton } from "@mini/kit";
 import { dayString, explain } from "./core";
@@ -19,10 +20,20 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
   const [data, setData] = useState<PortfolioData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [needsRefresh, setNeedsRefresh] = useState(false);
+  const readGeneration = useRef(0);
+  const current = useRef({ api, id });
+  current.current = { api, id };
+  const [goalFor, setGoalFor] = useState<string>();
   const [selected, setSelected] = useState<string | null>(null);
 
   const load = useCallback(async (portfolio: string) => {
-    try { setData(await api.read(portfolio)); setError(null); } catch (e) { setError(explain(e)); }
+    const request = ++readGeneration.current;
+    const isCurrent = () => request === readGeneration.current && current.current.api === api && current.current.id === portfolio;
+    try {
+      const fresh = await api.read(portfolio);
+      if (isCurrent()) { setData(fresh); setError(null); setNeedsRefresh(false); }
+    } catch (e) { if (isCurrent()) setError(explain(e)); }
   }, [api]);
 
   useEffect(() => {
@@ -38,7 +49,7 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
     void load(id);
     const onFocus = () => void load(id);
     window.addEventListener("focus", onFocus);
-    return () => window.removeEventListener("focus", onFocus);
+    return () => { ++readGeneration.current; window.removeEventListener("focus", onFocus); };
   }, [id, load]);
   useEffect(() => { try { mini.ui?.setTitle?.(data?.portfolio.name ?? "Portfolio", "Team board"); } catch { /* not hosted */ } }, [data?.portfolio.name]);
 
@@ -48,9 +59,16 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
   const lead = data?.view === "lead";
 
   const markReviewed = async () => {
-    if (!id || busy) return;
+    const version = data?.reviewVersion;
+    if (!id || busy || needsRefresh || data?.portfolio.id !== id || !version) return;
+    const stillHere = () => current.current.api === api && current.current.id === id;
     setBusy(true);
-    try { await api.review(id); await load(id); } catch (e) { setError(explain(e)); } finally { setBusy(false); }
+    try {
+      await api.review(id, version);
+      if (stillHere()) { setNeedsRefresh(true); await load(id); }
+    } catch (e) {
+      if (stillHere()) { ++readGeneration.current; setNeedsRefresh(true); setError(explain(e)); }
+    } finally { setBusy(false); }
   };
 
   if (listing && !listing.length && !error) {
@@ -66,8 +84,13 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
             </select>
           ) : <h1 class="pf-title">{data?.portfolio.name ?? <Skeleton width={160} height={16} />}</h1>}
           <span class="tb-head-sub muted">{data ? (lead ? reviewLine(data) : "Shared commitments only") : ""}</span>
-          {lead && <Button kind="primary" icon="check" disabled={busy} onClick={markReviewed}>Mark reviewed</Button>}
+          {lead && data?.portfolio.id === id && <Button onClick={() => setGoalFor(id)}>Propose goal change</Button>}
+          {lead && data?.portfolio.id === id && <>
+            {needsRefresh && <Button disabled={busy} onClick={() => void load(id)}>Refresh portfolio</Button>}
+            <Button kind="primary" icon="check" disabled={busy || needsRefresh || !data.reviewVersion} onClick={markReviewed}>Mark reviewed</Button>
+          </>}
         </div>
+        {lead && !data?.reviewVersion && <p class="muted">Update Portal to mark this portfolio reviewed.</p>}
         {sum && lead && (
           <div class="pf-sum" role="status">
             <Pill kind={sum.atRisk ? "danger" : "ok"} icon={sum.atRisk ? "warn" : "check"}>{sum.atRisk ? `${sum.atRisk} at risk` : "Nothing at risk"}</Pill>
@@ -75,6 +98,9 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
           </div>
         )}
       </header>
+      {lead && data?.portfolio.id === id && goalFor === id &&
+        <GoalChangeProposal key={JSON.stringify([ctx.account, ctx.workspace, id, data.portfolio.leadUserId])}
+          ctx={ctx} portfolio={id} owner={data.portfolio.leadUserId} onClose={() => setGoalFor(undefined)} />}
       <div class="pf-body">
         <ErrorNote error={error} />
         {!data && !error && <Skeleton width={320} height={120} />}

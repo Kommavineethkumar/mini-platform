@@ -1,9 +1,9 @@
+import type { ComponentType } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { PtySession, mini } from "@mini/sdk";
 import { Button, Checkbox, Dialog, ErrorNote, Icon, IconButton, MenuItem, MenuSep, Popover, Spinner } from "@mini/kit";
-import { FIND_CLOSED, FindBar, type FindState } from "./FindBar";
+import type { FindState } from "./FindBar";
 import { CommandHistory, HISTORY_KEY } from "./history";
-import { HistoryPicker } from "./HistoryPicker";
 import { watchDpr } from "./dpr";
 import { fontsReady } from "./fonts";
 import { shortcutFor, shortcutLabel, type Shortcut } from "./keys";
@@ -14,13 +14,34 @@ import {
 import { LiveSession, copyToClipboard, debounce, type LiveHooks } from "./live";
 import { lineCount, pastePreview } from "./paste";
 import { DEFAULT_PROFILE, exportName, exportText, readProfiles, readSnippets, snippetInput, spawnArgs, type Profile, type Snippet } from "./profiles";
-import { ProfileDialog } from "./ProfileDialog";
 import { PtyLink } from "./ptylink";
 import { SessionView, dotState, endedAlert, explainIntent, orderSessions, sidebarEntries, subline } from "./sessions";
 import { fontStack, osOf, readSettings, zoomFont, type TermSettings } from "./settings";
 import { resolvePath, type FileLink } from "./shellint";
-import { SnippetPicker } from "./SnippetPicker";
 import { SCHEME_IDS, type SchemeId } from "./theme";
+
+const FIND_CLOSED: FindState = { open: false, query: "", caseSensitive: false, regex: false, index: -1, count: 0 };
+
+function lazyComponent<P extends object>(load: () => Promise<ComponentType<P>>): ComponentType<P> {
+  let cached: ComponentType<P> | null = null;
+  let pending: Promise<ComponentType<P>> | null = null;
+  return function LazyComponent(props: P) {
+    const [Comp, setComp] = useState<ComponentType<P> | null>(() => cached);
+    useEffect(() => {
+      if (cached) { setComp(() => cached); return; }
+      let live = true;
+      pending ??= load().then((c) => { cached = c; return c; }, (err) => { pending = null; throw err; });
+      pending.then((c) => { if (live) setComp(() => c); }, () => {});
+      return () => { live = false; };
+    }, []);
+    return Comp ? <Comp {...props} /> : null;
+  };
+}
+
+const FindBar = lazyComponent(() => import("./FindBar").then((m) => m.FindBar));
+const HistoryPicker = lazyComponent(() => import("./HistoryPicker").then((m) => m.HistoryPicker));
+const SnippetPicker = lazyComponent(() => import("./SnippetPicker").then((m) => m.SnippetPicker));
+const ProfileDialog = lazyComponent(() => import("./ProfileDialog").then((m) => m.ProfileDialog));
 
 const AGENT_APP = "dev.mini.agent";
 const OS = osOf(typeof navigator === "undefined" ? "" : navigator.platform, typeof navigator === "undefined" ? "" : navigator.userAgent);
@@ -69,7 +90,15 @@ export function App() {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [selection, setSelection] = useState("");
+  // Keep raw selection text in a ref so dragging a selection never re-renders App on every character;
+  // only flip `hasSelection` when empty <-> non-empty changes.
+  const selectionRef = useRef("");
+  const [hasSelection, setHasSelection] = useState(false);
+  const updateSelection = useCallback((text: string) => {
+    selectionRef.current = text;
+    const nonEmpty = text.trim().length > 0;
+    setHasSelection((prev) => (prev === nonEmpty ? prev : nonEmpty));
+  }, []);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [tabMenu, setTabMenu] = useState<{ x: number; y: number; key: string } | null>(null);
   const [newMenu, setNewMenu] = useState<{ x: number; y: number } | null>(null);
@@ -95,13 +124,14 @@ export function App() {
   const screen = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const live = useRef(new Map<string, LiveSession>());
+  const opening = useRef(new Set<LiveSession>());
   const activeRef = useRef<string | null>(null);
   const tabsRef = useRef<Tab[]>([]);
   const activeTabRef = useRef<string | null>(null);
   const schemes = useRef<Record<string, SchemeId>>({});
   const profilesRef = useRef<Profile[]>([DEFAULT_PROFILE]);
   profilesRef.current = profiles;
-  const lookingRef = useRef(true);
+  const lookingRef = useRef(mini.visible !== false);
   const sessionsRef = useRef<SessionView[]>([]);
   const compact = width < 700 || mini.view.slot === "dock";
   sessionsRef.current = sessions ?? [];
@@ -139,7 +169,7 @@ export function App() {
   const metaRefresh = useRef(debounce(() => { void refresh(); }, 250, 1000)).current;
 
   const hooks = useCallback((): LiveHooks => ({
-    onSelection: (t) => setSelection(t),
+    onSelection: (t) => updateSelection(t),
     onContextMenu: (x, y) => setMenu({ x, y }),
     onAskAgent: () => askAgent(),
     onCopied: (ok) => mini.ui.toast(ok ? "Copied" : "Could not copy"),
@@ -203,22 +233,22 @@ export function App() {
     if (refreshApplied.current > 0) for (const id of where.keys()) if (!endedRef.current.has(id)) attach(id);
     for (const [id, s] of live.current) {
       const r = where.get(id);
-      if (!r) { s.hide(); continue; }
+      if (!r || !lookingRef.current) { s.hide(); continue; }
       s.place(r, id === focus, GAP);
       if (!s.shown) s.show(id === focus); else s.scheduleFit();
       if (id === focus) s.focus();
     }
     if (focus) setBells((b) => { if (!b.has(focus)) return b; const n = new Set(b); n.delete(focus); return n; });
-    setSelection("");
-  }, [attach]);
+    updateSelection("");
+  }, [attach, updateSelection]);
   useEffect(() => { arrange(); }, [tabs, activeTab, arrange]);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (prefetched?: Promise<PtySession[]>) => {
     // Refreshes overlap (events, the poll, actions), and their answers can arrive out of order: one asked before a session
     // went away must not be applied after one asked since, or it brings the gone session back as a tab and attaches to it.
     const asked = ++refreshAsked.current;
     try {
-      const list = await mini.pty.list();
+      const list = await (prefetched ?? mini.pty.list());
       if (asked < refreshApplied.current) return sessionsRef.current;
       refreshApplied.current = asked;
       // The host keeps a session this view hung up listed until its process has exited (so it still counts as live);
@@ -257,12 +287,16 @@ export function App() {
     const prof = profilesRef.current.find((p) => p.id === opts.profile) ?? DEFAULT_PROFILE;
     setBusy(true);
     const s = newLive(prof.scheme || undefined, opts.cwd || prof.cwd || undefined);
+    opening.current.add(s);
     try {
-      s.show();
-      await new Promise((r) => requestAnimationFrame(() => r(null)));
-      s.safeFit();
+      // Fit immediately while visible. A parked frame may never run an animation callback.
+      if (lookingRef.current) {
+        s.show();
+        s.safeFit();
+      }
       const created = await mini.pty.spawn(spawnArgs(prof, { cwd: opts.cwd, cols: s.term.cols, rows: s.term.rows, name: opts.name }));
       const id = String(created.id);
+      if (!opening.current.has(s)) return id;
       s.bind(id, link(id), recover(id));
       live.current.set(id, s);
       if (prof.scheme) schemes.current[id] = prof.scheme;
@@ -288,10 +322,14 @@ export function App() {
       await refresh();
       return id;
     } catch (e) {
-      s.dispose();
-      setError(explain(e));
+      if (opening.current.has(s)) {
+        s.dispose();
+        setError(explain(e));
+      }
       return null;
-    } finally { setBusy(false); }
+    } finally {
+      if (opening.current.delete(s)) setBusy(opening.current.size > 0);
+    }
   }, [forgetEnded, newLive, refresh, setTabs]);
 
   const focusPane = useCallback((id: string) => {
@@ -342,17 +380,22 @@ export function App() {
       .catch((e) => mini.ui.toast(explain(e)));
   };
 
-  // ---- find in output (xterm search addon)
+  // ---- find in output (xterm search addon, lazy-loaded on Cmd+F)
   const activeLive = () => (activeRef.current ? live.current.get(activeRef.current) : undefined);
+  const findSeq = useRef(0);
   const runFind = (f: FindState, dir: 1 | -1 = 1, incremental = false) => {
     const s = activeLive();
     if (!s) return;
+    const seq = ++findSeq.current;
     if (!f.query) { s.clearFind(); setFind((x) => ({ ...x, index: -1, count: 0 })); return; }
-    const hit = s.find(f.query, { caseSensitive: f.caseSensitive, regex: f.regex }, dir, incremental);
-    if (!hit) setFind((x) => ({ ...x, index: -1, count: 0 }));
+    void s.find(f.query, { caseSensitive: f.caseSensitive, regex: f.regex }, dir, incremental).then((hit) => {
+      if (seq === findSeq.current && !hit) setFind((x) => (x.open ? { ...x, index: -1, count: 0 } : x));
+    });
   };
   const openFind = () => {
-    const sel = activeLive()?.term.getSelection() ?? "";
+    const cur = activeLive();
+    cur?.preloadFind();
+    const sel = cur?.term.getSelection() ?? "";
     setFind((f) => {
       const q = sel && !sel.includes("\n") && sel.length < 200 ? sel : f.query;
       const next = { ...f, open: true, query: q };
@@ -493,7 +536,7 @@ export function App() {
     }
   }
 
-  // ---- split dividers
+  // ---- split dividers (rAF-throttled direct DOM positioning during drag; commit tabs once on pointerup)
   const startDrag = (d: Divider) => (e: PointerEvent) => {
     const el = screen.current;
     const t = activeTabObj();
@@ -501,14 +544,57 @@ export function App() {
     e.preventDefault();
     const box = el.getBoundingClientRect();
     const key = t.key;
+    const focus = t.focus;
+    const startLayout = t.layout;
+    let latestLayout = startLayout;
+    let raf = 0;
+    const applyDom = () => {
+      raf = 0;
+      const where = rects(latestLayout);
+      for (const [id, r] of where) {
+        live.current.get(id)?.place(r, id === focus, GAP);
+        live.current.get(id)?.scheduleFit();
+        const endedEl = el.querySelector<HTMLElement>(`[data-ended-pane="${id}"]`);
+        if (endedEl) {
+          endedEl.style.left = `calc(${r.x * 100}% + ${r.x > 0 ? GAP : 0}px)`;
+          endedEl.style.top = `calc(${r.y * 100}% + ${r.y > 0 ? GAP : 0}px)`;
+          endedEl.style.width = `calc(${r.w * 100}% - ${r.x > 0 ? GAP : 0}px)`;
+          endedEl.style.height = `calc(${r.h * 100}% - ${r.y > 0 ? GAP : 0}px)`;
+        }
+      }
+      for (const dv of dividers(latestLayout)) {
+        const divEl = el.querySelector<HTMLElement>(`[data-divider-path="${dv.path}"]`);
+        if (!divEl) continue;
+        divEl.setAttribute("aria-valuenow", String(Math.round(dv.ratio * 100)));
+        if (dv.dir === "row") {
+          divEl.style.left = `calc(${dv.at * 100}% - 2px)`;
+          divEl.style.top = `${dv.span.y * 100}%`;
+          divEl.style.height = `${dv.span.h * 100}%`;
+        } else {
+          divEl.style.top = `calc(${dv.at * 100}% - 2px)`;
+          divEl.style.left = `${dv.span.x * 100}%`;
+          divEl.style.width = `${dv.span.w * 100}%`;
+        }
+      }
+    };
     const move = (ev: PointerEvent) => {
       const g = d.dir === "row" ? (ev.clientX - box.left) / box.width : (ev.clientY - box.top) / box.height;
       const ratio = d.dir === "row" ? (g - d.span.x) / d.span.w : (g - d.span.y) / d.span.h;
-      setTabs(tabsRef.current.map((x) => (x.key === key ? { ...x, layout: setRatio(x.layout, d.path, ratio) } : x)));
+      latestLayout = setRatio(startLayout, d.path, ratio);
+      if (!raf) raf = requestAnimationFrame(applyDom);
     };
-    const up = () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); };
+    const up = () => {
+      if (raf) { cancelAnimationFrame(raf); raf = 0; }
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+      if (latestLayout !== startLayout) {
+        setTabs(tabsRef.current.map((x) => (x.key === key ? { ...x, layout: latestLayout } : x)));
+      }
+    };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
   };
 
   // ---- boot
@@ -518,7 +604,7 @@ export function App() {
       params && typeof params === "object" && "sessionId" in params && typeof params.sessionId === "string"
         ? params.sessionId : undefined;
     let requestedSession = sessionParam(mini.view.params);
-    const update = async () => {
+    const update = async (prefetched?: Promise<PtySession[]>) => {
       if (!ready || dead) return;
       if (initialized) {
         const list = await refresh();
@@ -531,7 +617,7 @@ export function App() {
       if (initializing) return;
       initializing = true;
       try {
-        const list = await refresh();
+        const list = await refresh(prefetched);
         if (dead || !list) return;
         initialized = true;
         // The restored tabs, now that the list is known (arrange waited for it). Sessions do not survive a host restart
@@ -543,15 +629,29 @@ export function App() {
           return;
         }
         // An ended pane offers its own "New session"; starting one here would open a tab in front of it.
-        if (!list.length && !endedRef.current.size) await newSession();
+        if (!list.length && !endedRef.current.size && !opening.current.size) {
+          if (lookingRef.current) await newSession();
+          else initialized = false;
+        }
       } finally { initializing = false; }
     };
     void (async () => {
-      // Saved tabs, profiles, snippets and (opt-in) history first: the first refresh fits the sessions into the saved tabs.
-      const [saved, prof, snip, hist] = await Promise.all([
-        kvGet<{ tabs?: unknown; active?: unknown; schemes?: Record<string, unknown> }>(LAYOUT_KEY), kvGet<unknown>(PROFILES_KEY), kvGet<unknown>(SNIPPETS_KEY),
-        settingsRef.current.persistHistory ? kvGet<unknown>(HISTORY_KEY) : Promise.resolve(undefined),
+      // Kick off PTY listing in parallel with critical KV reads (layout + profiles) and font loading.
+      // Attach a no-op catch handler so a rejection before `refresh()` awaits it never fires unhandledrejection.
+      const initialList = mini.pty.list() as Promise<PtySession[]>;
+      initialList.catch(() => {});
+      // Defer non-critical snippets and history reads so they never block initial PTY attach.
+      void kvGet<unknown>(SNIPPETS_KEY).then((snip) => { if (!dead) setSnippets(readSnippets(snip)); });
+      if (settingsRef.current.persistHistory) {
+        void kvGet<unknown>(HISTORY_KEY).then((hist) => { if (!dead) history.restore(hist); });
+      }
+      const [saved, prof] = await Promise.all([
+        kvGet<{ tabs?: unknown; active?: unknown; schemes?: Record<string, unknown> }>(LAYOUT_KEY),
+        kvGet<unknown>(PROFILES_KEY),
+        // Fonts in parallel with KV & PTY list: xterm measures its cells when it opens, and a late font changes the grid under a running shell.
+        fontsReady(fontStack(settingsRef.current.fontFamily, OS), settingsRef.current.fontSize),
       ]);
+      if (dead) return;
       if (saved) {
         tabsRef.current = readTabs(saved.tabs);
         activeTabRef.current = typeof saved.active === "string" ? saved.active : null;
@@ -561,12 +661,8 @@ export function App() {
         setActiveTab(activeTabRef.current);
       }
       setProfiles(readProfiles(prof));
-      setSnippets(readSnippets(snip));
-      history.restore(hist);
-      // Fonts first: xterm measures its cells when it opens, and a late font changes the grid under a running shell.
-      await fontsReady(fontStack(settingsRef.current.fontFamily, OS), settingsRef.current.fontSize);
       ready = true;
-      await update();
+      await update(initialList);
     })();
     mini.actions.list().then((l) => setAgent(l.some((a: any) => a.appId === AGENT_APP))).catch(() => setAgent(null));
     const offTheme = mini.on("theme", (t) => live.current.forEach((s) => s.setTheme(t === "dark")));
@@ -585,8 +681,20 @@ export function App() {
     });
     const offDpr = watchDpr(window, () => live.current.forEach((s) => s.dprChanged()));
     // A view that is not on screen stops painting (and gives its GL context back); output keeps being parsed.
-    const offVis = mini.on("visibility", (v) => { lookingRef.current = !!v; if (v) { void update(); arrange(); } else live.current.forEach((s) => s.hide()); });
-    const poll = setInterval(() => { if (lookingRef.current) void update(); }, 8000);
+    let poll: ReturnType<typeof setInterval> | undefined;
+    const startPoll = () => {
+      poll ??= setInterval(() => { if (lookingRef.current) void update(); }, 30_000);
+    };
+    const offVis = mini.onActive((v) => {
+      lookingRef.current = v;
+      if (v) { startPoll(); void update(); arrange(); }
+      else {
+        clearInterval(poll);
+        poll = undefined;
+        live.current.forEach((s) => s.hide());
+        opening.current.forEach((s) => s.hide());
+      }
+    });
     const ro = new ResizeObserver((entries) => {
       for (const e of entries) if (e.target === rootRef.current) setWidth(e.contentRect.width);
       live.current.forEach((s) => { if (s.shown) s.scheduleFit(); });
@@ -618,7 +726,10 @@ export function App() {
     window.addEventListener("keydown", key);
     return () => {
       dead = true; offTheme(); offSettings(); offParams(); offDpr(); saveFont.flush(); saveLayout.flush(); saveHistory.flush(); offVis(); offStart(); offClear(); offOut();
-      clearInterval(poll); ro.disconnect(); window.removeEventListener("keydown", key); live.current.forEach((s) => s.dispose()); live.current.clear();
+      clearInterval(poll); ro.disconnect(); window.removeEventListener("keydown", key);
+      for (const session of new Set([...live.current.values(), ...opening.current])) session.dispose();
+      live.current.clear();
+      opening.current.clear();
     };
   }, []);
 
@@ -646,7 +757,7 @@ export function App() {
   useEffect(() => { try { mini.ui?.setTitle?.(active?.title || "Terminal", "Terminal"); } catch { /* the title is a nicety */ } }, [active?.title]);
   useEffect(() => { if (activeId) requestAnimationFrame(() => live.current.forEach((s) => { if (s.shown) s.safeFit(); })); }, [compact, activeId]);
 
-  const doCopy = async () => { setMenu(null); const t = selection || (activeId ? live.current.get(activeId)?.term.getSelection() : "") || ""; if (t) mini.ui.toast((await copyToClipboard(t)) ? "Copied" : "Could not copy"); };
+  const doCopy = async () => { setMenu(null); const t = selectionRef.current || (activeId ? live.current.get(activeId)?.term.getSelection() : "") || ""; if (t) mini.ui.toast((await copyToClipboard(t)) ? "Copied" : "Could not copy"); };
   const doPaste = async () => {
     setMenu(null);
     try { const t = await navigator.clipboard.readText(); if (t && activeId) await live.current.get(activeId)?.pasteText(t); }
@@ -659,7 +770,7 @@ export function App() {
   const actions = (
     <>
       {tab?.broadcast && <span class="bcast" title="Typing goes to every pane of this tab">Broadcast</span>}
-      <IconButton icon="agent" label="Ask the agent about the selection" onClick={askAgent} disabled={!selection.trim()} color={selection.trim() ? "var(--agent)" : undefined} />
+      <IconButton icon="agent" label="Ask the agent about the selection" onClick={askAgent} disabled={!hasSelection} color={hasSelection ? "var(--agent)" : undefined} />
       <IconButton icon="search" label={`Find in this session (${sk("find")})`} onClick={openFind} disabled={!activeId} />
       <IconButton icon="history" label="Command history (Ctrl+Alt+R)" onClick={() => (histOpen ? closeHistory() : openHistory())} disabled={!activeId} />
       <IconButton icon="zap" label={`Snippets (${sk("snippets")})`} onClick={() => (snipOpen ? setSnipOpen(null) : openSnippets())} disabled={!activeId} />
@@ -717,7 +828,7 @@ export function App() {
         {error && <div class="banner" data-mini-region="banner" data-mini-region-label="Error banner"><ErrorNote error={error} /></div>}
         <div class={`screen${tab?.broadcast ? " broadcasting" : ""}`} data-mini-region="off" ref={screen} onClick={() => activeId && !find.open && !histOpen && !snipOpen && live.current.get(activeId)?.focus()}>
           {tab && dividers(tab.layout).map((d) => (
-            <div key={d.path} class={`divider ${d.dir}`} role="separator" aria-orientation={d.dir === "row" ? "vertical" : "horizontal"} aria-valuenow={Math.round(d.ratio * 100)}
+            <div key={d.path} data-divider-path={d.path} class={`divider ${d.dir}`} role="separator" aria-orientation={d.dir === "row" ? "vertical" : "horizontal"} aria-valuenow={Math.round(d.ratio * 100)}
               style={d.dir === "row"
                 ? { left: `calc(${d.at * 100}% - 2px)`, top: `${d.span.y * 100}%`, height: `${d.span.h * 100}%` }
                 : { top: `calc(${d.at * 100}% - 2px)`, left: `${d.span.x * 100}%`, width: `${d.span.w * 100}%` }}
@@ -820,12 +931,12 @@ export function App() {
 
       {menu && (
         <Popover x={menu.x} y={menu.y} width={Math.min(300, Math.max(0, window.innerWidth - 16))} onClose={() => setMenu(null)} label="Terminal menu">
-          <MenuItem icon="copy" onClick={doCopy} shortcut={OS === "mac" ? "⌘C" : "Ctrl+Shift+C"}>{selection ? "Copy" : "Copy (nothing selected)"}</MenuItem>
+          <MenuItem icon="copy" onClick={doCopy} shortcut={OS === "mac" ? "⌘C" : "Ctrl+Shift+C"}>{selectionRef.current ? "Copy" : "Copy (nothing selected)"}</MenuItem>
           <MenuItem icon="doc" onClick={doPaste} shortcut={OS === "mac" ? "⌘V" : "Ctrl+Shift+V"}>Paste</MenuItem>
           <MenuItem icon="search" onClick={() => { setMenu(null); openFind(); }} shortcut={`${MOD}F`}>Find…</MenuItem>
           <MenuItem icon="history" onClick={() => { setMenu(null); openHistory(); }} shortcut="Ctrl+Alt+R">Command history…</MenuItem>
           <MenuItem icon="zap" onClick={() => { setMenu(null); openSnippets(); }} shortcut={sk("snippets")}>Snippets…</MenuItem>
-          {selection.trim() && <MenuItem icon="plus" onClick={() => { setMenu(null); openSnippets(selection.trim()); }}>Save selection as snippet…</MenuItem>}
+          {selectionRef.current.trim() && <MenuItem icon="plus" onClick={() => { setMenu(null); openSnippets(selectionRef.current.trim()); }}>Save selection as snippet…</MenuItem>}
           <MenuSep />
           <MenuItem icon="columns" onClick={() => { setMenu(null); void newSession({ split: "row" }); }} shortcut={sk("splitRight")}>Split right</MenuItem>
           <MenuItem icon="split" onClick={() => { setMenu(null); void newSession({ split: "col" }); }} shortcut={sk("splitDown")}>Split down</MenuItem>

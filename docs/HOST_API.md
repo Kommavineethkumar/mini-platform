@@ -60,6 +60,7 @@ Local workspace ids look like `local:ws_…`; portal ones `acct_…/ws_…`.
 | GET | `/api/v1/layout?workspace=` | S | `{panes:[{id, appId, viewId, slot, size}], dock?, sidebarPanel?, mode:"1"|"2"|"3"}` |
 | PUT | `/api/v1/layout?workspace=` | S | Save layout |
 | POST | `/api/v1/views/open` | S A X C | `{appId, viewId, slot?, params?}` → emits `view.open` to the shell and returns its payload. `appId: "core"` opens one of Mini's own pages: `viewId` is `settings`, `library`, `requests`, `activity`, `onboarding`, `map` or `vault` (optionally with a sub-route, `settings/models`); no slot or grant. Any other app must be installed and enabled in the context; `slot: "window"` (pop-out) is always allowed. An app token opening another app's view needs `shell.views` |
+| POST | `/api/v1/cap/shell.views/openHere` | A | `{appId, viewId, expectedContext}` requests an exact pane in the caller's current context. Cross-app opens still require an explicit grant. Rejects context mismatch or missing/disabled app or pane. The shell-only `view.open.here` is ignored if the active context or installed package has since changed; never switches context or falls back to another pane. A successful reply means the request was emitted, not that a window opened. |
 | GET | `/api/v1/sessions?context=current` | S C A | Running sessions of the enabled apps visible in the context, oldest first: `[{appId, id, title, status:"running", startedAt, kind:"terminal", cwd}]`. These are the PTYs spawned through `host.pty` (`title` is `shell · folder`) plus the rows an app published with `notify/sessions` (`kind:"session"`, `status` `running`\|`background`\|`idle`, optional `viewId`/`params`; CONTRACT § 3.11); an app with `actions.invoke` or `activity.read` gets the same list without `cwd`; the shell lists them under Sessions in the sidebar and refreshes on `sessions.changed` (F4) |
 
 ## Skills
@@ -120,6 +121,12 @@ The file is also re-read when it changes on disk (checked on each of these calls
 * `host.process/run {command, args, cwd, timeoutMs}` → `{code, signal, stdout, stderr, timedOut, truncated:{stdout,stderr}}` (timeout is a normal result)
 * `host.fs/stat {path}` → `{exists, name?, kind?, size?, mtime?, readonly?}` (missing path → `exists:false`)
 
+`storage.docs/search {collection, term}` supplies candidate keys for a declared collection belonging to the calling app in the current workspace. The host derives the in-memory index from sealed KV data. Re-read candidates through `storage.kv` and apply the app's complete match and ordering rules. `{keys:[]}` means the index found no candidates, while `{keys:null}` asks the app to use its full search path. This lets the first search finish while the index builds and keeps results complete when a query exceeds the index's candidate limit. The SDK's `indexedSearchKeys` handles term selection and older hosts that lack the operation.
+
+`storage.docs/list {collection:"notes", order, limit}` supports `pinnedFirst`, `updated`, and `pinnedOnly`, with a limit from 1 to 500. It returns `{rows, total}`. Each row includes its key, pin state, and update timestamp, so Notes can verify its rank when re-reading the value. The host includes every row tied at the cutoff and counts all live notes in the requested filter. When it cannot supply a complete page, it returns `{rows:null,total:null}` and Notes scans its storage.
+
+`storage.kv/compareExchangeMany` accepts `checks` (a map from key to `{present, value?}`), optional `entries` to put, and optional `deleteKeys`. All checks and writes run together in the caller's workspace. A missing key and a stored JSON null have distinct checks. `{swapped:false}` means the caller can re-read and retry because no writes took effect. A dropped response leaves the outcome unknown, so the caller should read the stored state before trying again.
+
 RD1 file handlers may declare `types` and `extensions`; the host filters `open.file` and `share.file` candidates using MIME or path extension. `GET /api/v1/intents` accepts `path`, `name`, and `mime` query parameters to filter file handlers when `intent` is `open.file` or `share.file`. `open.file` data is `{path, mime?, page?}`.
 
 CP6 manifests may declare `audience: "any" | "person"` (default `any`). Person-only apps cannot be required in org/workspace templates; the host excludes their widgets in org contexts, and the portal rejects them in team dashboard layouts.
@@ -136,6 +143,30 @@ CP6 manifests may declare `audience: "any" | "person"` (default `any`). Person-o
 
 ### `model/transcribe`
 Request `{audio, mime, language?, provider?, model?}`: `audio` is the recording in base64 (≤ 25 MB decoded), `mime` an audio type (`audio/webm;codecs=opus` from `MediaRecorder` is fine), `language` a code like `en` or `en-IN` (omit to auto-detect), `provider` an `openai` or `openai_compatible` provider id (omit to let the host choose: routing task `transcribe`, then OpenAI, then a compatible server that lists a speech model). Result `{text}`. Errors: `invalid_input` (bad base64, empty, too large, bad `mime`/`language`, provider that cannot transcribe), `not_found` (no voice model set up, unknown provider), `upstream_error` (the provider refused or was unreachable; message in plain words, key never included), `timeout`.
+
+### `model/speak`
+Request `{text, provider?, model?, voice?, format?, speed?}`: `text` is at most 4,096 characters; `format`
+is `mp3` (default), `wav`, `opus`, `aac` or `flac`; `speed` is 0.25 to 4. Response `{audio, mime}` with
+`audio` in base64. The host calls `{baseUrl}/audio/speech` on an `openai` or `openai_compatible` provider;
+which one, and which model and voice, is in CONTRACT.md § 3.0.1. Side effect `external`. Errors:
+`invalid_input` (empty or too long text, bad `format` or `speed`, a provider that cannot speak),
+`not_found` (no provider can speak, or an unknown `provider`), `upstream_error` (the provider refused,
+answered with something that is not audio, or answered with more than 25 MB), `timeout`.
+
+Providers declare their speech models with `speech: {transcribe?, speak?, voice?}` on
+`POST /api/v1/models/providers` (CONTRACT.md § 3.0.1).
+
+
+### `speech`
+
+`speech/catalog` → `{supported, items}`; `speech/install {id}`, `speech/cancel {id}`, `speech/remove {id}` → the same
+catalog. Downloads a speech engine and models into `<profile>/speech/` and makes them available to `model/transcribe` and
+`model/speak` as the built-in provider `on-device` (kind `local_speech`). Side effects: `none`, `external`, `local`,
+`destructive`. Item states, errors, the WAV-only and 25-second rules: CONTRACT.md § 3.0.2. macOS only today
+(`supported: false` elsewhere). Code: `crates/mini-caps/src/speech.rs`; tests beside it in `tests/speech.rs`, and one
+ignored test that downloads the real engine and models
+(`cargo test -p mini-caps --lib speech::tests::live -- --ignored --nocapture`), and the same through the real binary:
+`node tools/e2e/voice-speech-live.e2e.mjs --binary target/release/mini` (about 350 MB of downloads; not in the gate list).
 
 ### `model/complete` wire format
 Request `{provider?, model?, system?, messages, tools?, maxTokens?, temperature?, stream?: true}`. Messages `{role: "user"|"assistant", content: string | Block[]}` with blocks `{type:"text", text}`, `{type:"tool_use", id, name, input}`, `{type:"tool_result", toolUseId, content, isError?}`. Tools `{name, description, inputSchema}`. Stream chunks: `{type:"text", text}`, `{type:"tool_use", id, name, input}`, `{type:"done", stopReason, usage:{inputTokens, outputTokens}}`, `{type:"error", message}`. With `stream:false` the result is `{text, toolUses, stopReason, usage}`.

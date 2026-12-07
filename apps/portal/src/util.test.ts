@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activityDays, bare, firstName, hostOf, hourlyBuckets, inviteWhen, isLocalContext, parseEmails, slugify } from "./util";
+import { activityDays, bare, firstName, fmtDate, fmtTime, hostOf, hourlyBuckets, inviteWhen, isLocalContext, parseEmails, restoreRefusal, slugify } from "./util";
 
 describe("ids and context", () => {
   it("strips the account prefix", () => {
@@ -114,9 +114,15 @@ describe("inviteWhen", () => {
   });
   it("uses the past tense for an expired one and drops a missing or zero date", () => {
     expect(inviteWhen({ state: "expired", expiresAt: at })).toBe(`Expired ${day}`);
-    expect(inviteWhen({ state: "expired", expiresAt: 0 })).toBe("");
-    expect(inviteWhen({ state: "expired" })).toBe("");
-    expect(inviteWhen({ state: "pending", expiresAt: null })).toBe("");
+    for (const bad of [0, 1, -5, 1_700_000_000, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, null, undefined]) {
+      expect(inviteWhen({ state: "expired", expiresAt: bad })).toBe("Expired");
+      expect(inviteWhen({ state: "pending", expiresAt: bad })).toBe("");
+      expect(inviteWhen({ state: "accepted", acceptedAt: bad })).toBe("");
+      expect(inviteWhen({ state: "revoked", revokedAt: bad })).toBe("");
+    }
+    expect(inviteWhen({ state: "expired" })).toBe("Expired");
+    expect(inviteWhen({})).toBe("");
+    expect(`${inviteWhen({ state: "expired", expiresAt: 0 })}`).not.toMatch(/1970|Invalid/);
   });
   it("shows no expiry for accepted or revoked, only their own date when there is one", () => {
     expect(inviteWhen({ state: "accepted", expiresAt: at })).toBe("");
@@ -125,4 +131,31 @@ describe("inviteWhen", () => {
     expect(inviteWhen({ state: "revoked", expiresAt: at, revokedAt: at })).toBe(`Revoked ${day}`);
   });
   it("says nothing for an unknown state", () => { expect(inviteWhen({ state: "paused", expiresAt: at })).toBe(""); });
+});
+
+describe("restoreRefusal", () => {
+  it("says each refusal in one plain sentence with no code", () => {
+    const late = restoreRefusal({ code: "conflict", status: 409, message: "x", detail: { code: "restore_window_passed" } });
+    expect(late).toBe("They were removed more than 30 days ago, so they cannot be restored. Invite them again instead.");
+    expect(restoreRefusal({ code: "conflict", message: "This person was removed more than 30 days ago and can no longer be restored. Invite them again instead." })).toBe(late);
+    expect(restoreRefusal({ code: "forbidden", status: 403, message: "Only an owner can restore an owner." })).toBe("Only an owner can restore an owner.");
+    expect(restoreRefusal({ code: "conflict", status: 409, message: "", detail: { code: "not_removed" } })).toContain("still being offboarded");
+    expect(restoreRefusal({ code: "not_found", status: 404, message: "Member not found." })).toContain("no longer in the removed list");
+    expect(restoreRefusal({ code: "conflict", status: 409, message: "changed" })).toContain("Someone else changed this person first");
+    for (const s of [late, restoreRefusal({ code: "conflict", status: 409 })!]) expect(s).not.toMatch(/restore_window|not_removed|conflict|409/i);
+  });
+  it("leaves other failures to the usual message", () => {
+    expect(restoreRefusal(new Error("Mini cannot reach the portal"))).toBeUndefined();
+    expect(restoreRefusal(null)).toBeUndefined();
+  });
+});
+
+describe("fmtDate and fmtTime", () => {
+  it("never render a date for a zero, missing, negative or non-finite timestamp", () => {
+    for (const bad of [0, -1, 5, 1_700_000_000, Number.NaN, Number.POSITIVE_INFINITY, null, undefined]) {
+      expect(fmtDate(bad)).toBe("");
+      expect(fmtTime(bad)).toBe("");
+    }
+  });
+  it("renders a real timestamp", () => { expect(fmtDate(Date.UTC(2026, 11, 3, 12))).toMatch(/2026/); });
 });

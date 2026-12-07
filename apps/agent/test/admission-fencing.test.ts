@@ -152,6 +152,27 @@ describe("dead-letter retry attempts", () => {
     expect(await reconcileDeadLetterRetry(kv, entry.id, 3001, { decision: "resolved" })).toMatchObject({ status: "decided", entry: { status: "resolved", lastRunId: "run_b" } });
     expect((await listDeadLetters(kv))[0]).not.toHaveProperty("retryAttempt");
   });
+
+  it("rejects a decision from a pane that reviewed a different retry of the same row", async () => {
+    const kv = new MemoryKv();
+    const entry = await pendingLetter(kv);
+    const a = await claimDeadLetterRetry(kv, entry.id, 1000);
+    if (!a.ok) throw new Error("claim failed");
+    await admitDeadLetterRetry(kv, entry.id, a.attemptId, "run_a");
+    await settleRetryingDeadLetter(kv, entry.id, { outcomeUnknown: { at: 2000, runId: "run_a", error: "unknown" } }, a.attemptId);
+    const paneOne = { attemptId: a.attemptId, runId: "run_a", unknownAt: 2000 };
+    expect(await reconcileDeadLetterRetry(kv, entry.id, 3000, { decision: "pending", reviewed: paneOne })).toMatchObject({ status: "decided" });
+    const b = await claimDeadLetterRetry(kv, entry.id, 4000);
+    if (!b.ok) throw new Error("claim failed");
+    await admitDeadLetterRetry(kv, entry.id, b.attemptId, "run_b");
+    await settleRetryingDeadLetter(kv, entry.id, { outcomeUnknown: { at: 5000, runId: "run_b", error: "unknown" } }, b.attemptId);
+    expect(await reconcileDeadLetterRetry(kv, entry.id, 6000, { decision: "resolved", reviewed: paneOne })).toEqual({ status: "changed" });
+    expect((await listDeadLetters(kv))[0]).toMatchObject({ status: "retrying", retryAttempt: { id: b.attemptId, runId: "run_b" } });
+    const paneTwo = { attemptId: b.attemptId, runId: "run_b", unknownAt: 5000 };
+    expect(await reconcileDeadLetterRetry(kv, entry.id, 7000, { decision: "resolved", reviewed: paneTwo })).toMatchObject({
+      status: "decided", entry: { status: "resolved", lastRunId: "run_b" },
+    });
+  });
 });
 
 describe("trigger idempotency admission", () => {
@@ -586,6 +607,50 @@ describe("scheduled admission through the worker", () => {
 });
 
 describe("dead-letter retries through the worker", () => {
+  it("inspects exact uncertain evidence read-only and refuses stale or unreviewed decisions", async () => {
+    const { ctx, kv, models } = workerCtx(() => say("must not run"));
+    const dead = await letterIn(kv);
+    const store = new MapKv(kv);
+    const invoke = (input: Parameters<typeof worker["agent.bot.deadletter.v1"]>[0]) => worker["agent.bot.deadletter.v1"](input, ctx as never);
+    async function admit(runId: string, at: number, conversationId = "bot") {
+      const claim = await claimDeadLetterRetry(store, dead.id, at);
+      if (!claim.ok) throw new Error("claim failed");
+      await admitDeadLetterRetry(store, dead.id, claim.attemptId, runId);
+      await settleRetryingDeadLetter(store, dead.id, { outcomeUnknown: { at: at + 1, runId, error: "unknown" } }, claim.attemptId);
+      const binding = { attemptId: claim.attemptId, runId, unknownAt: at + 1 };
+      kv.set(K.run(runId), { id: runId, conversationId, triggerSource: `deadletter:${dead.id}`, status: "stopped",
+        startedAt: at, prompt: "private prompt", steps: [{ output: "private output" }] });
+      return binding;
+    }
+    const first = await admit("run_first", 2000);
+    const before = structuredClone([...kv]);
+    expect(await invoke({ op: "inspect_retry", id: dead.id, conversationId: "bot" })).toEqual({
+      entries: [], retryEvidence: { available: true, binding: first, status: "stopped", startedAt: 2000 },
+    });
+    expect([...kv]).toEqual(before);
+    await expect(invoke({ op: "inspect_retry", id: dead.id, conversationId: "other" })).rejects.toMatchObject({ code: "not_found" });
+    await expect(invoke({ op: "reconcile", id: dead.id, decision: "resolved" })).rejects.toMatchObject({ code: "invalid_input" });
+    expect([...kv]).toEqual(before);
+    expect((await invoke({ op: "reconcile", id: dead.id, decision: "pending", reviewedRetry: first })).entries[0]?.status).toBe("pending");
+    const next = await admit("run_replacement", 3000, "other");
+    expect(await invoke({ op: "inspect_retry", id: dead.id })).toEqual({ entries: [], retryEvidence: { available: false } });
+    await expect(invoke({ op: "reconcile", id: dead.id, decision: "resolved", reviewedRetry: next }))
+      .rejects.toMatchObject({ code: "conflict", detail: { reason: "retry_review_changed" } });
+    kv.delete(K.run(next.runId));
+    expect(await invoke({ op: "inspect_retry", id: dead.id })).toEqual({ entries: [], retryEvidence: { available: false } });
+    kv.set(K.run(next.runId), { id: next.runId, conversationId: "bot", triggerSource: `deadletter:${dead.id}`, status: "stopped", startedAt: 3000 });
+    await expect(invoke({ op: "reconcile", id: dead.id, decision: "resolved", reviewedRetry: first }))
+      .rejects.toMatchObject({ code: "conflict", detail: { reason: "retry_review_changed" } });
+    expect((await listDeadLetters(store))[0]).toMatchObject({ status: "retrying", retryAttempt: { id: next.attemptId } });
+    kv.set(K.lock("bot"), { id: next.runId, at: 3000 });
+    await expect(invoke({ op: "reconcile", id: dead.id, decision: "resolved", reviewedRetry: next }))
+      .rejects.toMatchObject({ code: "conflict", detail: { reason: "retry_held" } });
+    kv.delete(K.lock("bot"));
+    expect((await invoke({ op: "reconcile", id: dead.id, decision: "resolved", reviewedRetry: next })).entries[0])
+      .toMatchObject({ status: "resolved", lastRunId: next.runId });
+    expect(models()).toBe(0);
+  });
+
   it("two retries asked for at once run the kept event once", async () => {
     const g = gate();
     const { ctx, kv, models } = workerCtx(async () => (await g.wait(), say("done")));

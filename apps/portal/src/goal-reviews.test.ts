@@ -1,0 +1,93 @@
+// @vitest-environment happy-dom
+import { request as httpRequest } from "node:http";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, expect, it, vi } from "vitest";
+import { setAccount } from "./portal";
+import { GoalReviews } from "./sections/GoalReviews";
+
+function need<T>(v: T | null | undefined, what: string): T {
+	if (v == null) throw new Error(`missing ${what}`);
+	return v;
+}
+
+const { request } = vi.hoisted(() => ({ request: vi.fn() }));
+vi.mock("@mini/sdk", async (orig) => ({ ...(await orig<object>()), mini: { context: { workspace: "fixture" }, portal: { request } } }));
+const root = document.createElement("div");
+document.body.append(root);
+afterEach(() => { render(null, root); setAccount(""); request.mockReset(); });
+const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+async function click(label: string) {
+  await vi.waitFor(() => expect(button(label)?.disabled, root.textContent ?? "").toBe(false));
+  await act(async () => { button(label)?.click(); });
+}
+async function show(workspace: string) {
+  setAccount("recipient-fixture");
+  await act(async () => render(h(GoalReviews, { account: "recipient-fixture", workspace, workspaceName: "Support", onClose: vi.fn() }), root));
+}
+function loopback(base: string) {
+  const uri = new URL(base);
+  if (uri.protocol !== "http:" || uri.hostname !== "127.0.0.1" || !uri.port) throw new Error("Disposable Portal required");
+  return (method: string, path: string, body: unknown) => new Promise((resolve, reject) => {
+    const data = body === undefined ? undefined : JSON.stringify(body);
+    const req = httpRequest(uri.origin + uri.pathname.replace(/\/$/, "") + path, { method,
+      headers: { authorization: `Bearer ${process.env.MINI_P67_REVIEW_TOKEN}`, ...(data ? { "content-type": "application/json", "content-length": Buffer.byteLength(data) } : {}) },
+    }, res => {
+      let text = ""; res.setEncoding("utf8"); res.on("data", d => { text += d; });
+      res.on("end", () => { try { const v = JSON.parse(text); Number(res.statusCode) < 400 ? resolve(v) : reject(new Error(v.error?.message)); } catch (e) { reject(e); } });
+    });
+    req.setTimeout(2000, () => req.destroy(new Error("Fixture timed out"))); req.on("error", reject); req.end(data);
+  });
+}
+
+it("P67 recipient reviews an exact goal and recovers a lost team decision without writing twice", async () => {
+  const base = process.env.MINI_P67_REVIEW_BASE;
+  const workspace = process.env.MINI_P67_REVIEW_WS ?? "support";
+  const shareId = "pfrs_example";
+  let decided: unknown = null;
+  const fake = async (method: string, path: string, body: unknown) => {
+    if (method === "POST") {
+      const decision = body as { choice: string; reason: string };
+      decided = { choice: decision.choice, reason: decision.reason, changesApplied: false };
+      return { decision: decided };
+    }
+    if (path.endsWith("/goal-reviews")) return { workspaceId: workspace, next: null,
+      reviews: [{ shareId, proposalRevision: 1, portfolioName: "Launch pilot", requesterName: "Engineering", currentProposal: true, decision: null }] };
+    return { shareId, currentProposal: true, decisionBinding: "a".repeat(64), decision: decided,
+      proposal: { portfolio: { name: "Launch pilot" }, requester: { name: "Engineering" }, recipient: { id: workspace, name: "Support" },
+        proposalRevision: 1, proposedGoal: "Use a smaller pilot", changesApplied: false,
+        impact: [{ workOrderId: "wo_test", status: "accepted", disposition: "fresh_team_confirmation" }] } };
+  };
+  const call = base ? loopback(base) : fake;
+  request.mockImplementation(async (_account, method, path, body) => {
+    const outcome = await call(method, path, body);
+    if (method === "POST" || method === "DELETE") throw new Error("Synthetic lost action reply");
+    return outcome;
+  });
+  await show(workspace);
+  await vi.waitFor(() => expect(button("Review Launch pilot · revision 1 · Engineering")).toBeTruthy());
+  expect(root.textContent).not.toContain("Use a smaller pilot");
+  await click("Review Launch pilot · revision 1 · Engineering");
+  await vi.waitFor(() => expect(root.textContent).toContain("Needs fresh confirmation"));
+  if (process.env.MINI_P67_HOLD_ORDER) {
+    await click("Review acceptance hold");
+    expect(request.mock.calls.every(args => args[1] === "GET")).toBe(true);
+    await click("Confirm acceptance hold");
+    await vi.waitFor(() => expect(root.textContent).toContain("Acceptance held."));
+    expect(request.mock.calls.filter(args => args[1] === "POST")).toHaveLength(1);
+    expect(request.mock.calls.some(args => args[1] === "GET" && args[2].includes("/receipts/"))).toBe(true);
+    await click("Review hold release");
+    await click("Confirm hold release");
+    await vi.waitFor(() => expect(root.textContent).toContain("The request was not accepted automatically."));
+    expect(request.mock.calls.filter(args => args[1] === "DELETE")).toHaveLength(1);
+  }
+  await click("Review request for changes");
+  expect(request.mock.calls.filter(args => args[1] === "POST" && args[2].endsWith("/decision"))).toHaveLength(0);
+  const input = need(root.querySelector<HTMLTextAreaElement>("textarea"), "root.querySelector<HTMLTextAreaElement>(\"textarea\"");
+  await act(async () => { input.value = "Keep the original deadline."; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  await click("Record team response");
+  await vi.waitFor(() => expect(root.textContent).toContain("Changes requested: Keep the original deadline."));
+  expect(request.mock.calls.filter(args => args[1] === "POST" && args[2].endsWith("/decision"))).toHaveLength(1);
+  expect(request.mock.calls.at(-1)?.[1]).toBe("GET");
+  expect(button("Record team response")).toBeUndefined();
+});

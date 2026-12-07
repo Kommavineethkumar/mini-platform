@@ -9,8 +9,25 @@ import { ConflictBanner, type ConflictView } from "./ConflictBanner";
 import { conflictSentence, detect, resolve, type Base, type Choice, type Remote } from "./conflict";
 import { Markdown } from "./markdown";
 import { NoteRow } from "./NoteRow";
-import { BriefPanel } from "./BriefPanel";
-import { BRIEF_ENTRY_BYTES, BRIEF_ROOM, validSection, type BriefArrangement, type BriefRoom, type Section } from "./brief";
+import type { BriefArrangement, BriefRoom, Section } from "./brief";
+
+const loadBriefPanel = () => import("./BriefPanel");
+let cachedBriefMod: Awaited<ReturnType<typeof loadBriefPanel>> | null = null;
+let inflightBriefMod: ReturnType<typeof loadBriefPanel> | null = null;
+
+function useBriefPanel(open: boolean) {
+  const [mod, setMod] = useState(() => cachedBriefMod);
+  useEffect(() => {
+    if (!open || mod) return;
+    if (cachedBriefMod) { setMod(() => cachedBriefMod); return; }
+    let cancelled = false;
+    inflightBriefMod ??= loadBriefPanel().then((m) => { cachedBriefMod = m; inflightBriefMod = null; return m; });
+    const p = inflightBriefMod;
+    void p.then((m) => { if (!cancelled) setMod(() => m); });
+    return () => { cancelled = true; };
+  }, [open, mod]);
+  return cachedBriefMod ?? mod;
+}
 
 /** `trash` is a note in Trash, shown read-only until it is restored. */
 type Sel = { kind: "none" } | { kind: "new" } | { kind: "note"; id: string } | { kind: "trash"; id: string };
@@ -24,7 +41,18 @@ const sortSetting = (): "recent" | "title" => (mini.settings.sort === "title" ? 
 /** `mini.collab`, when this Mini has it (an older shell, a headless test and a mock may not). */
 const collabApi = (): MiniCollab | undefined => (mini as { collab?: MiniCollab }).collab;
 const ROOM_OPTS = { validate: validNote, maxEntryBytes: NOTE_ENTRY_BYTES };
-const wordCount = (t: string) => (t.trim() ? t.trim().split(/\s+/).length : 0);
+const UNICODE_WS = /\s/;
+function wordCount(t: string): number {
+  let count = 0;
+  let inWord = false;
+  for (let i = 0; i < t.length; i++) {
+    const c = t.charCodeAt(i);
+    const ws = c === 32 || (c >= 9 && c <= 13) || (c >= 160 && UNICODE_WS.test(t[i]!));
+    if (ws) inWord = false;
+    else if (!inWord) { inWord = true; count++; }
+  }
+  return count;
+}
 export const APP_NAME = "Notes";
 /** Starters offered by the empty editor: each opens a new note already holding the template (saved like any typing). */
 const STARTERS = [
@@ -106,9 +134,10 @@ export function App() {
   /** The project brief replaces the notes view while open; `briefShare` is a personal note waiting for the share confirmation. */
   const [briefOpen, setBriefOpen] = useState(false);
   const [briefShare, setBriefShare] = useState<{ title: string; text: string } | null>(null);
-  const openBrief = useCallback(() => {
+  const openBrief = useCallback(async () => {
     const c = collabApi();
-    if (!c) return Promise.reject(new Error("The project brief needs a team workspace or project."));
+    if (!c) throw new Error("The project brief needs a team workspace or project.");
+    const { BRIEF_ENTRY_BYTES, BRIEF_ROOM, validSection } = await import("./brief");
     return c.room<Section, BriefArrangement>(BRIEF_ROOM, { validate: validSection, maxEntryBytes: BRIEF_ENTRY_BYTES }) as Promise<BriefRoom>;
   }, []);
   const [switching, setSwitching] = useState(false);
@@ -567,19 +596,25 @@ export function App() {
   const pickRow = useCallback((n: NoteView, trash: boolean) => void (trash ? acts.current.openTrashed(n) : acts.current.select(n)), []);
 
   // ---- preview: ticking a box rewrites exactly that line and saves; [[links]] open (or offer to create) a note
-  const toggleTask = (line: number, checked: boolean) => {
-    if (readOnlyRef.current) { denied(); return; }
-    const next = toggleTaskLine(draftRef.current, line, checked);
-    if (next === draftRef.current) return;
-    draftRef.current = next;
-    onInput(next);
-    void flush();
+  const mdActs = useRef({ toggleTask: (_line: number, _checked: boolean) => {}, followLink: (_title: string) => {}, pickTag: (_t: string) => {} });
+  mdActs.current = {
+    toggleTask: (line: number, checked: boolean) => {
+      if (readOnlyRef.current) { denied(); return; }
+      const next = toggleTaskLine(draftRef.current, line, checked);
+      if (next === draftRef.current) return;
+      draftRef.current = next;
+      onInput(next);
+      void flush();
+    },
+    followLink: (title: string) => {
+      const target = findNoteByTitle(notesRef.current ?? [], title);
+      if (target) void openNote(target.id); else if (!readOnlyRef.current) setCreateLink(title); else denied();
+    },
+    pickTag: (t: string) => { setViewScope("notes"); setTag((cur) => (cur === t ? null : t)); if (compact && selRef.current.kind !== "none") void back(); },
   };
+  const toggleTask = useCallback((line: number, checked: boolean) => mdActs.current.toggleTask(line, checked), []);
   const hasNote = useCallback((title: string) => !!findNoteByTitle(notesRef.current ?? [], title), []);
-  const followLink = (title: string) => {
-    const target = findNoteByTitle(notesRef.current ?? [], title);
-    if (target) void openNote(target.id); else if (!readOnlyRef.current) setCreateLink(title); else denied();
-  };
+  const followLink = useCallback((title: string) => mdActs.current.followLink(title), []);
   const createLinked = async () => {
     const title = createLink;
     setCreateLink(null);
@@ -599,7 +634,7 @@ export function App() {
       setTimeout(() => { const ta = taRef.current; if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); } }, 0);
     } catch (e) { setError(explain(e)); }
   };
-  const pickTag = (t: string) => { setViewScope("notes"); setTag((cur) => (cur === t ? null : t)); if (compact && selRef.current.kind !== "none") void back(); };
+  const pickTag = useCallback((t: string) => mdActs.current.pickTag(t), []);
 
   const copy = async () => {
     try { await copyText(draft, taRef.current); return true; } catch { mini.ui.toast("Could not copy"); return false; }
@@ -748,8 +783,26 @@ export function App() {
     const next = sortBy() === "title" ? "recent" : "title";
     try { await r.personal.arrange({ sort: next }); announce(next === "title" ? "Sorted by title, for you only." : "Sorted by most recent, for you only."); } catch (e) { setError(explain(e)); }
   };
-  const peerOn = (id: string) => (team && !personalCopy ? rs.peers.find((p) => p.editing === id) ?? rs.peers.find((p) => p.selection?.includes(id)) : undefined);
-  const peerEditing = selId && team && !personalCopy ? rs.peers.find((p) => p.editing === selId) : undefined;
+  const { peerByNote, editingByNote } = useMemo(() => {
+    const byNote = new Map<string, (typeof rs.peers)[number]>();
+    const editing = new Map<string, (typeof rs.peers)[number]>();
+    if (team && !personalCopy) {
+      for (const p of rs.peers) {
+        if (p.selection) {
+          for (const id of p.selection) if (!byNote.has(id)) byNote.set(id, p);
+        }
+      }
+      for (const p of rs.peers) {
+        if (p.editing) {
+          if (!editing.has(p.editing)) editing.set(p.editing, p);
+          // Editing peer takes priority over mere selection, matching the earlier scan order.
+          if (editing.get(p.editing) === p) byNote.set(p.editing, p);
+        }
+      }
+    }
+    return { peerByNote: byNote, editingByNote: editing };
+  }, [team, personalCopy, rs.peers]);
+  const peerEditing = selId ? editingByNote.get(selId) : undefined;
   const loadRevisions = useCallback(async (id: string) => {
     const ws = workspace.current;
     try {
@@ -793,15 +846,18 @@ export function App() {
   const timeline = useMemo(() => revisionTimeline(revisions ?? [], { text: draft, updatedAt: current?.updatedAt ?? Date.now() }), [revisions, draft, current?.updatedAt]);
   const previewing = historyOpen ? revisions?.find((r) => r.id === revSel) : undefined;
 
+  const keyActs = useRef({ startNew, flush, setMode });
+  keyActs.current = { startNew, flush, setMode };
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "n") { e.preventDefault(); void startNew(); }
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") { e.preventDefault(); void flush(); }
-      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "e" && (sel.kind === "note" || sel.kind === "new")) { e.preventDefault(); setMode((m) => (m === "write" ? "preview" : "write")); }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "n") { e.preventDefault(); void keyActs.current.startNew(); }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") { e.preventDefault(); void keyActs.current.flush(); }
+      const k = selRef.current.kind;
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "e" && (k === "note" || k === "new")) { e.preventDefault(); keyActs.current.setMode((m) => (m === "write" ? "preview" : "write")); }
     };
     window.addEventListener("keydown", h);
     return () => window.removeEventListener("keydown", h);
-  });
+  }, []);
 
   const inTrash = !room && viewScope === "trash";
   const tags = useMemo(() => {
@@ -825,11 +881,27 @@ export function App() {
   const backlinks = useMemo(() => (selId && notes ? backlinksFor({ id: selId, text: draftTitle }, notes) : []), [selId, notes, draftTitle]);
   const locked = sel.kind === "note" && sel.id === deleting && deletingRef.current?.ws === workspace.current;
 
-  const actionItems = useMemo(() => extractActionItems(draft), [draft]);
+  const [deferredDraft, setDeferredDraft] = useState(draft);
+  const lastSelKey = useRef(`${sel.kind}:${selId ?? ""}`);
+  useEffect(() => {
+    const selKey = `${sel.kind}:${selId ?? ""}`;
+    if (selKey !== lastSelKey.current || mode === "preview") {
+      lastSelKey.current = selKey;
+      setDeferredDraft(draft);
+      return;
+    }
+    const t = setTimeout(() => setDeferredDraft(draft), 120);
+    return () => clearTimeout(t);
+  }, [draft, sel.kind, selId, mode]);
+  const previewDraft = mode === "preview" ? draft : deferredDraft;
+  const actionItems = useMemo(() => extractActionItems(deferredDraft), [deferredDraft]);
+  const wordsCount = useMemo(() => wordCount(deferredDraft), [deferredDraft]);
   const handOff = () => {
-    mini.ui.openView({ app: "dev.mini.agent", view: "panel", slot: "sidebar-panel", params: { prompt: buildAgentActionPrompt(titleOf(draft), actionItems, ctx), send: false, source: "notes" } });
+    const latestItems = extractActionItems(draft);
+    mini.ui.openView({ app: "dev.mini.agent", view: "panel", slot: "sidebar-panel", params: { prompt: buildAgentActionPrompt(titleOf(draft), latestItems, ctx), send: false, source: "notes" } });
     mini.ui.toast("Sent action items to the Agent. Review the prompt, then send it.");
   };
+  const briefMod = useBriefPanel(team && briefOpen);
 
   const editing = sel.kind !== "none";
   // Hosted, the shell's title band already names the open note, so the editor bar keeps only its actions.
@@ -864,8 +936,8 @@ export function App() {
           <button type="button" class="btn sm ghost" aria-label="Dismiss the view-only note" onClick={() => setNoteHidden(true)}>Dismiss</button>
         </div>
       )}
-      {team && briefOpen && (
-        <BriefPanel open={openBrief} kv={mini.kv} share={briefShare}
+      {team && briefOpen && briefMod && (
+        <briefMod.BriefPanel open={openBrief} kv={mini.kv} share={briefShare}
           onShareDone={(shared) => { setBriefShare(null); if (!shared) announce("Not shared. The note is still personal."); }}
           onClose={() => { setBriefOpen(false); setBriefShare(null); }} />
       )}
@@ -914,7 +986,7 @@ export function App() {
                 <div key={s.label || "all"}>
                   {s.label && <div class="sec">{s.label}</div>}
                   {s.items.map((n) => (
-                    <NoteRow key={n.id} note={n} query={query} selected={(sel.kind === "note" || sel.kind === "trash") && sel.id === n.id} inTrash={inTrash} peer={!inTrash ? peerOn(n.id) : undefined} onPick={pickRow} />
+                    <NoteRow key={n.id} note={n} query={query} selected={(sel.kind === "note" || sel.kind === "trash") && sel.id === n.id} inTrash={inTrash} peer={!inTrash ? peerByNote.get(n.id) : undefined} onPick={pickRow} />
                   ))}
                 </div>
               ))
@@ -1006,7 +1078,7 @@ export function App() {
                   {showWrite && <textarea ref={taRef} class="body" aria-label="Note text" value={draft} disabled={locked} readOnly={readOnly} aria-readonly={readOnly ? "true" : undefined} placeholder="Start writing. The first line becomes the title." spellcheck onInput={(e) => { if (!readOnlyRef.current) onInput((e.target as HTMLTextAreaElement).value); }} onFocus={() => setFocused(true)} onBlur={() => { setFocused(false); void flush(); }} />}
                   {showPreview && (
                     <div class={`preview${showWrite ? "" : " solo"}`} role="document" aria-label="Note preview" tabIndex={0}>
-                      <Markdown text={draft} onToggleTask={writable && !locked && !readOnly ? toggleTask : undefined} onWikiLink={followLink} onTag={pickTag} hasNote={hasNote} readOnly={locked || readOnly} />
+                      <Markdown text={previewDraft} onToggleTask={writable && !locked && !readOnly ? toggleTask : undefined} onWikiLink={followLink} onTag={pickTag} hasNote={hasNote} readOnly={locked || readOnly} />
                     </div>
                   )}
                 </div>
@@ -1025,7 +1097,7 @@ export function App() {
                 {previewing && <><Icon name="history" size={11} /> Previewing a version from {ago(previewing.at)} · read only</>}
                 {!previewing && save === "idle" && current && <>Last edited · {ago(current.updatedAt)}</>}
                 <span style={{ flex: 1 }} />
-                <span class="num">{wordCount(draft)} words</span>
+                <span class="num">{wordsCount} words</span>
               </div>
             </>
           )}

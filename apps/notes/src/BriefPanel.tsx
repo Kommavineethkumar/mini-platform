@@ -1,7 +1,7 @@
 // The project brief screen (handoff Prompt 31): one shared document of sections, a section editor that shows who
 // else is editing, and a panel to compare and recover drafts kept when a write could not land. Everything here is
 // keyboard-reachable: ↑/↓ choose a section, Enter edits it, Ctrl/⌘+Enter saves, Escape cancels.
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Empty, ErrorNote, PresenceStack, Spinner, useCollabRoom } from "@mini/kit";
 import { briefSession, diffLines, draftStore, editorsOf, MAX_HEADING, orderedSections, shareAsBrief, type BriefArrangement, type BriefRoom, type BriefSession, type Draft, type DraftKv, type Section } from "./brief";
 
@@ -32,6 +32,7 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose }: BriefPanel
   const [comparing, setComparing] = useState<string | null>(null);
   const [said, setSaid] = useState("");
   const listRef = useRef<HTMLUListElement>(null);
+  const lastEditIndex = useRef(0);
   const state = useCollabRoom<Section, BriefArrangement, BriefRoom>(room);
 
   useEffect(() => {
@@ -48,47 +49,70 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose }: BriefPanel
 
   // The rendered list follows the room; `state` changes whenever entries, order, presence or access change.
   const sections = useMemo(() => (room ? orderedSections(room) : []), [room, state.entries, state.arrangement]);
+  // A deleted shared row is no longer a section, but the keyed editor still belongs to this author.
+  const editIndex = edit ? sections.findIndex(s => s.id === edit.id) : -1;
+  useLayoutEffect(() => { if (editIndex >= 0) lastEditIndex.current = editIndex; }, [editIndex]);
+  const deletedEdit = editIndex < 0 ? edit?.base : undefined;
+  const displayedSections = deletedEdit
+    ? [...sections.slice(0, lastEditIndex.current), deletedEdit, ...sections.slice(lastEditIndex.current)]
+    : sections;
   const readOnly = !room || !room.capabilities.canWrite;
   const others = room ? room.presence().filter((p) => p.id !== room.scope.self?.id) : [];
   void state.peers; // re-rendered by the hook when presence changes
   const announce = (text: string) => setSaid(text);
 
-  useEffect(() => { if (sel === null && sections.length) setSel(sections[0].id); }, [sections, sel]);
+  useEffect(() => {
+    if (!edit && !sections.some(s => s.id === sel)) setSel(sections[0]?.id ?? null);
+  }, [sections, sel, edit]);
 
   const startEdit = (s: Section) => {
-    if (readOnly || !session) return;
+    if (readOnly || !session || edit || busy) return;
+    setSel(s.id);
     setEdit({ id: s.id, base: s, heading: s.heading, body: s.body });
     session.focus(s.id);
   };
   const stopEdit = (focusId?: string) => {
     setEdit(null); session?.focus(null);
     const id = focusId ?? sel;
-    requestAnimationFrame(() => listRef.current?.querySelector<HTMLElement>(`[data-section="${CSS.escape(id ?? "")}"]`)?.focus());
+    requestAnimationFrame(() => {
+      const list = listRef.current;
+      (list?.querySelector<HTMLElement>(`[data-section="${CSS.escape(id ?? "")}"]`)
+        ?? list?.querySelector<HTMLElement>("[data-section]"))?.focus();
+    });
   };
 
   async function save() {
-    if (!session || !edit) return;
+    if (!session || !edit || busy) return;
     setBusy(true);
     try {
-      const r = await session.save(edit.id, { heading: edit.heading, body: edit.body }, edit.base);
-      if (r.ok) { announce(r.merged ? "Saved. A teammate's edit to other lines was merged in." : "Saved."); stopEdit(edit.id); }
-      else { announce(r.draft.reason === "denied" ? "Not saved: you can no longer edit this brief. Your text is kept as a draft on this device." : "Not saved: someone changed the same lines. Your text is kept as a draft; compare it below."); stopEdit(edit.id); }
+      if (deletedEdit) {
+        await session.keepLocal(edit.id, edit);
+        announce("Draft kept on this device. Nothing was restored to the brief.");
+      } else {
+        const r = await session.save(edit.id, edit, edit.base);
+        if (r.ok) announce(r.merged ? "Saved. A teammate's edit to other lines was merged in." : "Saved.");
+        else if (r.draft.reason === "denied") announce("Not saved: you can no longer edit this brief. Your text is kept as a draft on this device.");
+        else if (!r.draft.theirs) announce("The section is gone. Your text is kept as a draft on this device.");
+        else announce("Not saved: someone changed the same lines. Your text is kept as a draft; compare it below.");
+      }
+      stopEdit(edit.id);
     } catch (e) { setError(msg(e)); } finally { setBusy(false); }
   }
 
   async function add() {
-    if (!session) return;
+    if (!session || readOnly || edit || busy) return;
+    setBusy(true);
     try { const id = await session.add("New section", sel ?? undefined); setSel(id); const s = room?.get(id)?.value; if (s) startEdit(s); }
-    catch (e) { setError(msg(e)); }
+    catch (e) { setError(msg(e)); } finally { setBusy(false); }
   }
 
-  async function recover(id: string, choice: "mine" | "both" | "theirs") {
+  async function recover(draft: Draft, choice: "mine" | "both" | "theirs") {
     if (!session) return;
     setBusy(true);
     try {
-      const r = await session.recover(id, choice);
+      const r = await session.recover(draft.sectionId, choice, draft);
       if (r.ok) { setComparing(null); announce(choice === "theirs" ? "Draft discarded; the shared text is kept." : "Draft recovered into the brief."); }
-      else announce("The shared text changed again. Your draft is still kept; compare again.");
+      else announce("The brief or your draft changed. Your draft is still kept; compare again.");
     } catch (e) { setError(msg(e)); } finally { setBusy(false); }
   }
 
@@ -121,7 +145,7 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose }: BriefPanel
   }
 
   function onEditorKey(e: KeyboardEvent) {
-    if (e.key === "Escape") { e.preventDefault(); announce("Edit cancelled; nothing was saved."); stopEdit(); }
+    if (e.key === "Escape" && !busy) { e.preventDefault(); announce("Edit cancelled; nothing was saved."); stopEdit(); }
     else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void save(); }
   }
 
@@ -155,22 +179,24 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose }: BriefPanel
       ) : null}
 
       {!room && !error ? <p class="muted" role="status"><Spinner /> Opening the brief…</p> : null}
-      {room && !sections.length ? <Empty icon="note" title="No brief yet" sub={readOnly ? "Nobody has written one yet." : "Share a personal note as the brief, or add the first section."} /> : null}
+      {room && !displayedSections.length ? <Empty icon="note" title="No brief yet" sub={readOnly ? "Nobody has written one yet." : "Share a personal note as the brief, or add the first section."} /> : null}
 
       <ul class="brief-sections" ref={listRef} aria-label="Sections" onKeyDown={onListKey}>
-        {sections.map((s) => {
+        {displayedSections.map((s) => {
           const editing = editorsOf(others, s.id);
           const mine = edit?.id === s.id;
           return (
             <li key={s.id} class={`brief-section${sel === s.id ? " sel" : ""}`}>
               {mine && edit ? (
                 <div class="brief-editor" role="group" aria-label={`Editing ${s.heading || "section"}`} onKeyDown={onEditorKey}>
-                  <label>Heading <input value={edit.heading} maxLength={MAX_HEADING} autoFocus onInput={(e) => setEdit({ ...edit, heading: (e.target as HTMLInputElement).value })} /></label>
-                  <label>Text <textarea rows={6} value={edit.body} onInput={(e) => setEdit({ ...edit, body: (e.target as HTMLTextAreaElement).value })} /></label>
-                  {editing.length ? <p class="brief-note" role="note">{names(editing)} {editing.length === 1 ? "is" : "are"} editing this section too. Edits to the same lines will not overwrite each other: the later one is kept as a draft.</p> : null}
+                  <label>Heading <input value={edit.heading} maxLength={MAX_HEADING} autoFocus readOnly={busy} onInput={(e) => { if (!busy) setEdit({ ...edit, heading: (e.target as HTMLInputElement).value }); }} /></label>
+                  <label>Text <textarea rows={6} value={edit.body} readOnly={busy} onInput={(e) => { if (!busy) setEdit({ ...edit, body: (e.target as HTMLTextAreaElement).value }); }} /></label>
+                  {busy ? <p class="brief-note" role="status">{deletedEdit ? "Keeping your draft on this device…" : "Saving this version…"}</p> : null}
+                  {deletedEdit ? <p class="brief-note" role="status">This section was deleted from the shared brief. You can keep your text as a draft on this device.</p> : null}
+                  {!deletedEdit && editing.length ? <p class="brief-note" role="note">{names(editing)} {editing.length === 1 ? "is" : "are"} editing this section too. Edits to the same lines will not overwrite each other: the later one is kept as a draft.</p> : null}
                   <div class="brief-actions">
-                    <Button size="sm" kind="primary" disabled={busy} onClick={() => void save()} title="Ctrl/⌘+Enter">Save</Button>
-                    <Button size="sm" onClick={() => stopEdit()} title="Escape">Cancel</Button>
+                    <Button size="sm" kind="primary" disabled={busy} onClick={() => void save()} title="Ctrl/⌘+Enter">{deletedEdit ? "Keep local draft" : "Save"}</Button>
+                    <Button size="sm" disabled={busy} onClick={() => stopEdit()} title="Escape">Cancel</Button>
                   </div>
                 </div>
               ) : (
@@ -182,7 +208,7 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose }: BriefPanel
                   <p class="brief-body">{s.body}</p>
                   {!readOnly ? (
                     <div class="brief-actions">
-                      <Button size="sm" onClick={() => { setSel(s.id); startEdit(s); }} label={`Edit ${s.heading || "section"}`}>Edit</Button>
+                      <Button size="sm" disabled={!!edit || busy} onClick={() => startEdit(s)} label={`Edit ${s.heading || "section"}`}>Edit</Button>
                       <Button size="sm" kind="ghost" onClick={() => session?.remove(s.id).catch((e) => setError(msg(e)))} label={`Delete ${s.heading || "section"}`}>Delete</Button>
                     </div>
                   ) : null}
@@ -192,15 +218,15 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose }: BriefPanel
           );
         })}
       </ul>
-      {room && !readOnly ? <Button size="sm" icon="plus" onClick={() => void add()}>Add section</Button> : null}
+      {room && !readOnly ? <Button size="sm" icon="plus" disabled={!!edit || busy} onClick={() => void add()}>Add section</Button> : null}
 
       {draft ? (
         <Dialog title={`Compare: ${draft.heading || "Untitled section"}`} label="Compare draft" onClose={() => setComparing(null)} width={640}
           sub={draft.theirs ? "Lines marked “Yours” are only in your draft; lines marked “Shared” are only in the brief." : "This section was deleted from the brief after you started editing."}
           footer={<>
-            <Button onClick={() => void recover(draft.sectionId, "theirs")} disabled={busy}>{draft.theirs ? "Keep theirs" : "Discard my draft"}</Button>
-            {!readOnly ? <Button onClick={() => void recover(draft.sectionId, "both")} disabled={busy}>Keep both</Button> : null}
-            {!readOnly ? <Button kind="primary" onClick={() => void recover(draft.sectionId, "mine")} disabled={busy}>Keep mine</Button> : null}
+            <Button onClick={() => void recover(draft, "theirs")} disabled={busy}>{draft.theirs ? "Keep theirs" : "Discard my draft"}</Button>
+            {!readOnly && draft.theirs ? <Button onClick={() => void recover(draft, "both")} disabled={busy}>Keep both</Button> : null}
+            {!readOnly ? <Button kind="primary" onClick={() => void recover(draft, "mine")} disabled={busy}>{draft.theirs ? "Keep mine" : "Restore as shared section"}</Button> : null}
           </>}>
           {readOnly ? <p class="brief-note">You cannot write to this brief now, so your draft can only be read or discarded. Copy what you need first.</p> : null}
           <ol class="brief-diff" aria-label="Differences">

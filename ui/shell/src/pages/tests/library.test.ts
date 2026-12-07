@@ -48,6 +48,13 @@ describe("catalog", () => {
     expect(entryByline(e({ source: "portal:acct_1", publisher: "Mini", scopeKind: "public" }), tree)).toBe("Mini · portal");
     expect(entryByline(e({ source: "local", publisher: "Whoever" }), tree)).toBe("Whoever · first party");
   });
+  it("labels a host-version block separately from a reserved name", () => {
+    const scope = { kind: "workspace", id: "ws" };
+    const row = { id: "acme.demo", scope, enabled: false, source: "local", required: false, notices: [{ kind: "host_range", scope, keepSlot: true, message: "Needs a newer Mini" }] };
+    expect(installedStatus(row as never)).toEqual({ kind: "warn", text: "Incompatible Mini version" });
+    expect(installedStatus({ ...row, enabled: true, scope: { kind: "user" } } as never)).toEqual({ kind: "ok", text: "On" });
+    expect(installedStatus({ ...row, notices: [{ ...row.notices[0], keepSlot: false }] } as never)).toEqual({ kind: "neutral", text: "Disabled" });
+  });
   it("shows an install the host turned off for using a reserved name", () => {
     const row = { id: "dev.mini.island", enabled: false, source: "portal:acct_1", required: false, notices: [{ kind: "reserved_namespace", message: "Island was turned off." }] };
     expect(noticesOf(row as never)).toHaveLength(1);

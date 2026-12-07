@@ -1,15 +1,15 @@
 // AppFrame: the sandboxed iframe host for one app view + its side of the bridge (CONTRACT § 5).
 import { effect, signal } from "@preact/signals";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import type { Context, InstalledApp, Slot } from "@mini/types";
+import type { Context, Slot } from "@mini/types";
 import { AppIcon, Button, Icon, Spinner, getMotion } from "@mini/kit";
-import { api, explain, hostUrl } from "../api/client";
+import { api, entryUrlMissing, expectsEntryUrl, explain, hostUrl, type ShellApp } from "../api/client";
 import type { AppMessage, MenuSpec } from "../state/bridgeMsg";
 import { materialField } from "../state/glass";
 import { registerGlassFrame, scheduleGlass } from "../state/glassBridge";
 import { applyIsland } from "../state/island";
 import type { ViewItem } from "../state/layout";
-import { activeContext, connection, contexts, dragging, finishTabDrag, focusView, islands, openView, resolvedTheme, sidebarMode, sidebarShown, sidebarSheet, sidebarWidth, layout, titles, toast } from "../state/store";
+import { activeContext, connection, contexts, dragging, finishTabDrag, focused, focusView, islands, openView, resolvedTheme, sidebarMode, sidebarShown, sidebarSheet, sidebarWidth, layout, titles, toast } from "../state/store";
 import { engineAction } from "../state/engineActions";
 import { setTabDrag, tabDrag } from "../state/tabDrag";
 import { isDesktop, occlude } from "../state/occlusion";
@@ -17,6 +17,9 @@ import { act as actOnSuggestion, dashboardWatching, postToDashboard, refreshSugg
 import { DASHBOARD_APP } from "../state/widgets";
 import { placeFromDashboard, postLibraryToDashboard } from "../state/dashboardCatalog";
 import { audienceContext } from "../state/audience";
+import { lookMessages } from "../state/appLooks";
+import { appliedAppOverrides, framesEditing } from "../state/layoutEdit";
+import { initBundle } from "./initBundle";
 import { sameRect, shellZoom, toWindowRect, type Rect } from "./rect";
 import { renewIn, slotFor, slotUpdate } from "../state/slotMsg";
 import { frameById, markReady, post, registerFrame, type FrameCtx } from "./bridge";
@@ -26,6 +29,7 @@ import { mountedFrames, rememberTitle } from "../state/frames";
 import { frameIdentities, frameIdentity } from "../state/frameLru";
 import { sameContext } from "../state/contextSwitch";
 import { showAppMenu } from "../state/appMenu";
+import { clearLassoSelection, setLassoSelection, toShellRect } from "../state/lasso";
 import type { FrameHandoff, HandoffInit } from "../state/popHandoff";
 import { announce, announceFromFrame, forgetFrameAnnouncer } from "../state/announce";
 import { readSettings } from "./settingsPush";
@@ -40,11 +44,24 @@ export { appMenu } from "../state/appMenu";
 const SAFE_PATH = /^[A-Za-z0-9._\-/]+$/;
 const enc = encodeURIComponent;
 
-export function frameSrc(app: InstalledApp, viewId: string, instance: string): string | null {
+export function frameSrc(app: ShellApp, viewId: string, instance: string): string | null {
   const entry = app.manifest.entry?.ui;
   if (!entry || !SAFE_PATH.test(entry) || entry.includes("..") || entry.startsWith("/")) return null;
   const version = app.source !== "dev" && app.sha256 ? `${app.version}~${app.sha256}` : app.version;
   return `${hostUrl()}/apps/${enc(app.id)}/${enc(version)}/${entry}?view=${enc(viewId)}&instance=${enc(instance)}`;
+}
+
+const GRANT_PATH = /^\/_grant\/[^\s?#\\]+$/;
+
+/**
+ * The frame's address from the `entryUrl` its token came with (`/_grant/{grant}/apps/{id}/{selector}/{entry}`): the app's
+ * entry under a fresh file grant, so the frame opens with no redirect from the public name (`frameSrc`). Null when the
+ * host named none, or named anything but a grant path of this app: the frame then opens on the public name.
+ */
+export function grantedFrameSrc(entryUrl: unknown, appId: string, viewId: string, instance: string): string | null {
+  if (typeof entryUrl !== "string" || !GRANT_PATH.test(entryUrl) || entryUrl.includes("..") || entryUrl.includes("//")) return null;
+  if (!entryUrl.includes(`/apps/${appId}/`)) return null;
+  return `${hostUrl()}${entryUrl}?view=${enc(viewId)}&instance=${enc(instance)}`;
 }
 
 /**
@@ -53,12 +70,12 @@ export function frameSrc(app: InstalledApp, viewId: string, instance: string): s
  * window's view (state/popHandoff.ts) takes its init params from there and gets its queued `view.params` after init.
  */
 interface AppFrameProps {
-  item: ViewItem; app: InstalledApp; hidden?: boolean; slotOverride?: Slot; layered?: boolean; surface?: string; handoff?: FrameHandoff;
+  item: ViewItem; app: ShellApp; hidden?: boolean; slotOverride?: Slot; layered?: boolean; surface?: string; handoff?: FrameHandoff;
 }
 
 export function AppFrame(props: AppFrameProps) {
   const { app, item, layered, surface } = props;
-  const binding = useRef<{ app: InstalledApp; context: Context | undefined }>();
+  const binding = useRef<{ app: ShellApp; context: Context | undefined }>();
   // LayerFrame supplies the current workspace's install even for parked items. Keep the parked document's binding.
   if (!layered || mountedFrames.value.get(item.id)?.kind !== "parked") {
     binding.current = { app, context: activeContext.value };
@@ -78,6 +95,9 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
   const [loaded, setLoaded] = useState(false);
   const view = app.manifest.views.find((v) => v.id === item.viewId) ?? app.manifest.views[0];
   const src = view ? frameSrc(app, view.id, item.id) : null;
+  // Decided once for this frame: wait for the token and open on the grant path it names, or open on `src` at once.
+  // (Changing the iframe's `src` attribute later would load the app a second time.)
+  const [viaGrant] = useState(expectsEntryUrl);
   // Latest props for handlers registered once per frame.
   const live = useRef({ item, app, hidden, handoff });
   live.current = { item, app, hidden, handoff };
@@ -105,7 +125,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
     scheduleGlass(); // a hidden frame's glass goes, a shown one's comes back
     const ctx = frameById(item.id);
     if (!ctx?.ready) return;
-    if (!shown) { releaseHold.current?.(); micBridge.release(micFrameOf(ctx), "clip"); }
+    if (!shown) { releaseHold.current?.(); micBridge.release(micFrameOf(ctx), "clip"); clearLassoSelection(app.id); }
     const visible = shown && document.visibilityState === "visible";
     if (visSent.current !== visible) { visSent.current = visible; post(ctx, { type: "visibility", visible }); }
     post(ctx, { type: "lifecycle", state: lifecycleOf(hidden) });
@@ -124,9 +144,11 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
     let raf = 0;
     let gone = false;
     let loadTimer: ReturnType<typeof setTimeout> | undefined;
+    // False while the iframe still waits for its address (`viaGrant`): the empty document's `load` is not the app's.
+    let opened = !viaGrant;
     const onLoad = () => {
       clearTimeout(loadTimer);
-      if (reg.ctx.ready) return;
+      if (!opened || reg.ctx.ready) return;
       loadTimer = setTimeout(() => setLoaded(true), 1500);
     };
     iframe.addEventListener("load", onLoad);
@@ -159,6 +181,14 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
         reg.ctx.context = issued.context ?? context;
         frameIdentities.set(reg.ctx, frameIdentity(reg.ctx.context, app));
         if (reg.ctx.context) scheduleRenew(issued.expiresAt);
+        if (viaGrant) {
+          // The token names the entry's grant path: open there (no 307 from the public name). A host that named none
+          // gets the public name, and the frames after this one stop waiting for their token.
+          const granted = grantedFrameSrc(issued.entryUrl, app.id, view.id, item.id);
+          if (!granted) entryUrlMissing();
+          opened = true;
+          iframe.src = granted ?? src;
+        }
       }
       return issued;
     });
@@ -214,6 +244,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           // A (re)loaded page in the same window is a new document: whatever the old one was recording ends here.
           micBridge.release(micFrameOf(reg.ctx), "drop");
           glass.report([]); // ...and its glass panels went with it
+          clearLassoSelection(a.id); // ...and so did its selection
 
           // The SDK repeats its `hello` until it hears `init`, with the same `doc` token. A repeat is the same document:
           // it must not start a new handoff document (that would post its in-flight events to it a second time).
@@ -236,25 +267,41 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             const start = ho ? (thisDoc.start ??= ho.begin(msg.handoff === 1 && msg.doc !== undefined)) : { params: live.current.item.params };
             const collab = collabScope();
             scopeSent = collab ? JSON.stringify(collab) : "";
+            // Where the document stands, read once: `init` carries it (a 1-shot `init`, the SDK's `InitBundle`), so an SDK
+            // that reads the bundle paints its first frame with the final values. The separate messages below still go
+            // out with the same values: an app built with an older SDK reads only those.
+            const hiddenNow = live.current.hidden;
+            const visibleNow = !hiddenNow && document.visibilityState === "visible";
+            const connectedNow = connection.value === "online";
+            const motionNow = getMotion();
+            const sidebarNow = sidebarShown.value;
+            const audienceNow = audienceContext.value;
             post(reg.ctx, {
               type: "init", hostUrl: hostUrl(), token: renewedToken ?? issued.token, app: { id: a.id, version: a.version }, desktop: isDesktop(), eventMux: true,
               view: { id: view.id, instance: it.id, slot: (slotSent.current = slotFor(it.slot, slotOverride)), params: start.params, ...("resume" in start ? { resume: start.resume } : {}), ...("handoff" in start && start.handoff ? { handoff: start.handoff } : {}) },
-              context: reg.ctx.context ?? { workspace: "" }, theme: resolvedTheme.value, ...materialField(), settings, ...(collab ? { collab } : {}), ...(msg.id ? { re: msg.id } : {}),
+              context: reg.ctx.context ?? { workspace: "" }, theme: resolvedTheme.value, ...materialField(), settings, ...(collab ? { collab } : {}),
+              ...initBundle({
+                look: lookMessages(a.id, resolvedTheme.value), visible: visibleNow, lifecycle: lifecycleOf(hiddenNow), motion: motionNow,
+                sidebarVisible: sidebarNow, audience: audienceNow, eventsConnected: connectedNow,
+                // While the layout editor is open the frame gets `layoutEdit.enter` (frame/layoutEdit/frameLink.ts), not what is saved.
+                layoutOverrides: framesEditing.peek() ? undefined : appliedAppOverrides(a.id),
+              }),
+              ...(msg.id ? { re: msg.id } : {}),
             });
             markReady(reg.ctx);
-            post(reg.ctx, { type: "events.status", connected: connection.value === "online" });
+            post(reg.ctx, { type: "events.status", connected: connectedNow });
             ho?.ready(reg.ctx);
             setPhase("ready");
             clearTimeout(loadTimer);
             console.debug(`[mini] frame ready ${it.id} (${a.id})`);
             // A new document always hears where it stands, whatever the last one was told.
-            const hiddenNow = live.current.hidden;
-            post(reg.ctx, { type: "visibility", visible: (visSent.current = !hiddenNow && document.visibilityState === "visible") });
+            visSent.current = visibleNow;
+            post(reg.ctx, { type: "visibility", visible: visibleNow });
             post(reg.ctx, { type: "lifecycle", state: lifecycleOf(hiddenNow) });
             // A frame that loads after the setting or the layout changed still starts from the right values.
-            post(reg.ctx, { type: "motion", motion: getMotion() });
-            post(reg.ctx, { type: "sidebar", visible: sidebarShown.value });
-            post(reg.ctx, { type: "audience", audience: audienceContext.value });
+            post(reg.ctx, { type: "motion", motion: motionNow });
+            post(reg.ctx, { type: "sidebar", visible: sidebarNow });
+            post(reg.ctx, { type: "audience", audience: audienceNow });
             if (a.id === DASHBOARD_APP) { postToDashboard(); void postLibraryToDashboard(); }
           } catch (e) {
             if (gone || thisDoc !== handoffDoc) break;
@@ -264,10 +311,13 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           }
           break;
         }
-        case "setTitle":
+        case "setTitle": {
           rememberTitle(it.id, { title: msg.title, subtitle: msg.subtitle });
-          if (!hid) titles.value = { ...titles.value, [it.id]: { title: msg.title, subtitle: msg.subtitle } };
+          // Every tab, the dock and the remote sync read the whole map: a repeated title must not replace it.
+          const cur = titles.peek()[it.id];
+          if (!hid && (cur?.title !== msg.title || cur?.subtitle !== msg.subtitle)) titles.value = { ...titles.peek(), [it.id]: { title: msg.title, subtitle: msg.subtitle } };
           break;
+        }
         case "island":
           islands.value = applyIsland(islands.value, { appId: a.id, state: msg.state, text: msg.text, progress: msg.progress });
           break;
@@ -370,6 +420,16 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           showAppMenu({ items: msg.items, x: (r?.left ?? 0) + (msg.x ?? 24), y: (r?.top ?? 0) + (msg.y ?? 24), answer: (selected) => { if (msg.id) post(reg.ctx, { type: "commandResult", re: msg.id, output: { selected } }); } });
           break;
         }
+        case "selection": { // Lasso: only the visible, focused frame's selection counts (a hidden tab or a side pane must not raise the panel)
+          const el = ref.current;
+          if (msg.text === "" || msg.private) { clearLassoSelection(a.id); break; } // empty = cleared; a private selection is never acted on
+          if (hid || !el || focused.value?.id !== it.id) break;
+          setLassoSelection({
+            app: a.id, appName: a.manifest.name, kind: "text", text: msg.text, url: msg.url, title: msg.title,
+            rect: toShellRect(el.getBoundingClientRect(), { w: el.offsetWidth, h: el.offsetHeight }, msg.rect),
+          });
+          break;
+        }
       }
     };
 
@@ -417,6 +477,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
       if (tabDrag.value?.sourceInstance === item.id) setTabDrag(null);
       micBridge.release(micFrameOf(reg.ctx), "drop"); // the frame is gone: nobody to give audio to
       if (appHold) { appHold(); appHold = null; }
+      clearLassoSelection(live.current.app.id);
       releaseHold.current = null;
       stop(); stopScope(); offPlaced?.(); ro.disconnect(); cancelAnimationFrame(raf); glass.dispose();
       forgetCollabStatus(item.id); forgetFrameAnnouncer(item.id);
@@ -438,7 +499,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
   return (
     <>
       <iframe
-        key={`${src}:${attempt}`} ref={ref} src={src} data-item={item.id}
+        key={`${src}:${attempt}`} ref={ref} src={viaGrant ? undefined : src} data-item={item.id}
         data-native={app.manifest.capabilities?.some((c) => c.id === "host.webview") ? "1" : undefined}
         title={`${app.manifest.name}${view.title && view.title !== app.manifest.name ? ` · ${view.title}` : ""}`}
         sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads" allow="clipboard-read; clipboard-write; microphone" referrerpolicy="no-referrer"
@@ -458,7 +519,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
 }
 
 /** While a frame boots: the ground at once, then the app's icon and a spinner (frame/layer/layer.css). */
-function BootNote({ app }: { app: InstalledApp }) {
+function BootNote({ app }: { app: ShellApp }) {
   return (
     <div class="fl-boot" role="status" aria-label={`Opening ${app.manifest.name}`}>
       <AppIcon src={api.iconUrl(app.id)} size={28} fallback="box" />

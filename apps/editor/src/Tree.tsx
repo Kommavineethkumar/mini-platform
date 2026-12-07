@@ -1,7 +1,7 @@
 import { FsEntry } from "@mini/sdk";
 import { Icon, Spinner } from "@mini/kit";
+import { memo } from "preact/compat";
 import { join } from "./paths";
-import { sortEntries } from "./files";
 
 export interface DirState { entries?: FsEntry[]; loading?: boolean; error?: string }
 
@@ -23,7 +23,7 @@ function Level({ dir, depth, p }: { dir: string; depth: number; p: Props }) {
   if (!st.entries) return <div class="tree-note" style={{ paddingLeft: 12 + depth * 14 }}><Spinner /></div>;
   return (
     <>
-      {sortEntries(st.entries).map((e) => {
+      {st.entries.map((e) => {
         const path = join(dir, e.name);
         const isDir = e.kind === "dir";
         const open = isDir && p.expanded.has(path);
@@ -45,6 +45,6 @@ function Level({ dir, depth, p }: { dir: string; depth: number; p: Props }) {
   );
 }
 
-export function Tree(p: Props) {
+export const Tree = memo(function Tree(p: Props) {
   return <div class="tree" role="tree" aria-label="Files" data-mini-region="file-tree/list" data-mini-region-label="File list"><Level dir="" depth={0} p={p} /></div>;
-}
+});

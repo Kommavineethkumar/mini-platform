@@ -4,15 +4,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { api } from "../api/client";
+import { api, HostError } from "../api/client";
 import { UpdateButton } from "./UpdateButton";
+import { UpdateReview } from "./UpdateReview";
 import { Screenshots } from "../pages/library/Screenshots";
 import { updateFailures, updateOffers, updateReview, updatingApps, UPDATE_TIP } from "../state/updates";
 import type { UpdateOffer } from "../state/updatesModel";
 
 let root: HTMLElement;
 beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); updateFailures.value = {}; updateReview.value = null; updatingApps.value = new Set(); updateOffers.value = {}; });
-afterEach(() => { act(() => { render(null, root); }); root.remove(); vi.restoreAllMocks(); });
+afterEach(() => { act(() => { render(null, root); }); root.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 const offer = (o: Partial<UpdateOffer> = {}): UpdateOffer => ({ appId: "a", name: "Alpha", from: "1.0.0", to: "1.1.0", added: [], policy: "click", locked: false, ...o });
 const mount = (o?: UpdateOffer) => act(() => { render(h(UpdateButton, { appId: "a", offer: o }), root); });
@@ -52,7 +53,7 @@ describe("update icon", () => {
     act(() => { render(h("div", { onClick: outer }, h(UpdateButton, { appId: "a", offer: offer() })), root); });
     act(() => { btn()!.click(); });
     await flush();
-    expect(spy).toHaveBeenCalledWith("a");
+    expect(spy).toHaveBeenCalledWith("a", { version: "1.1.0" });
     expect(outer).not.toHaveBeenCalled();
   });
   it("opens the review when the update adds a permission", async () => {
@@ -63,6 +64,40 @@ describe("update icon", () => {
     act(() => { btn()!.click(); });
     await flush();
     expect(updateReview.value?.review.reviewId).toBe("r1");
+  });
+  it("closes a withdrawn permission review and checks offers without starting another update", async () => {
+    vi.stubGlobal("fetch", async () => new Response("", { status: 404 }));
+    const capability = { id: "host.process" as const, autoGranted: false };
+    const review = { reviewId: "r1", app: { id: "a", name: "Alpha", version: "1.1.0", publisher: "Acme" }, capabilities: [capability], scope: { kind: "user" }, update: { from: "1.0.0", added: [{ ...capability, change: "new" as const }] } };
+    const update = vi.spyOn(api, "updateApp").mockResolvedValue({ status: "review", review });
+    const refresh = vi.spyOn(api, "updates").mockResolvedValue({ updates: [] });
+    const confirm = vi.spyOn(api, "confirmInstall")
+      .mockRejectedValueOnce(new Error("Try the connection again."))
+      .mockRejectedValueOnce(new HostError(409, { code: "conflict", message: "Offer changed.", detail: { reason: "update_review_offer_changed" } }));
+    act(() => render(h("div", {}, h(UpdateButton, { appId: "a", offer: offer() }), h(UpdateReview, {})), root));
+    const action = (name: string) => [...root.querySelectorAll("button")].find((b) => b.textContent === name)!;
+    act(() => { btn()!.focus(); btn()!.click(); });
+    await flush();
+    act(() => action("Update without new permission").click());
+    await flush();
+    expect(root.textContent).toContain("Try the connection again.");
+    expect(action("Update and allow").disabled).toBe(false);
+    act(() => action("Update and allow").click());
+    await flush();
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain("This update offer changed");
+    expect(document.activeElement).toBe(action("Check for updates"));
+    expect(action("Update and allow").disabled).toBe(true);
+    expect(action("Update without new permission").disabled).toBe(true);
+    act(() => action("Update without new permission").click());
+    expect(confirm.mock.calls).toEqual([["r1", []], ["r1", ["host.process"]]]);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    act(() => action("Check for updates").click());
+    await flush();
+    expect(updateReview.value).toBeNull();
+    expect(document.activeElement).toBe(btn());
+    expect(refresh).toHaveBeenCalledTimes(2);
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(confirm).toHaveBeenCalledTimes(2);
   });
   it("shows an error chip when the update fails, and the tip says so", async () => {
     vi.spyOn(api, "updateApp").mockRejectedValue(new Error("It could not start."));

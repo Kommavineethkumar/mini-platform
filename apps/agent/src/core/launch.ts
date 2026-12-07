@@ -9,11 +9,14 @@
 // and so does `source: "palette"`, where the person already pressed Enter. Everything here is untrusted input from another
 // app: strings are bounded, unknown kinds become "text", and anything malformed is dropped rather than thrown.
 import { MAX_PROVENANCE_EXCERPT, type ContextAttachment, type Mode } from "./types";
+import { normalizedImageType } from "./vision";
 
 export const MAX_PREFILL = 20_000;
 export const MAX_ATTACHMENT_TEXT = 40_000;
 export const MAX_ATTACHMENTS = 6;
 const MAX_LABEL = 60;
+/** A handed-over picture, as base64 characters: 4 MB of image, the same ceiling as one attached in the composer. */
+export const MAX_LAUNCH_IMAGE_B64 = Math.ceil((4 * 1024 * 1024) / 3) * 4;
 
 export interface Launch {
   prefill: string;
@@ -65,8 +68,17 @@ function provenance(url: string, body: string): Pick<ContextAttachment, "url" | 
   return { url: safe, ...(excerpt ? { excerpt } : {}) };
 }
 
+/** A picture another view hands over (Lasso's captured area): a known image type and plain base64 within the size limit, or nothing. */
+function imageOf(v: Record<string, unknown>): ContextAttachment | undefined {
+  const mediaType = normalizedImageType(str(v.mediaType));
+  const data = str(v.data);
+  if (!mediaType || !data || data.length > MAX_LAUNCH_IMAGE_B64 || !/^[A-Za-z0-9+/]+={0,2}$/.test(data)) return undefined;
+  return { kind: "image", label: label(str(v.title) || v.label, "Image"), text: "", mediaType, data };
+}
+
 function attachmentOf(v: unknown): ContextAttachment | undefined {
   if (!isRecord(v)) return undefined;
+  if (v.kind === "image") return imageOf(v);
   const body = str(v.text), url = str(v.url);
   const text = url ? `URL: ${url}${body ? `\n\n${body}` : ""}` : body;
   if (!text.trim()) return undefined;
@@ -128,8 +140,26 @@ export function parseLaunch(params: unknown): Launch {
 /** True when the params carry something to act on (a prompt or context), so the Agent should start a fresh chat for it. */
 export const hasLaunch = (l: Launch) => !!l.prefill.trim() || l.attachments.length > 0;
 
-/** Add attachments, replacing an earlier one with the same kind and label (re-asking about the same page does not stack chips). */
+/** Keep different captured passages, even from the same address. Identical replays keep their original position. */
 export function mergeAttachments(cur: ContextAttachment[], add: ContextAttachment[]): ContextAttachment[] {
-  const out = cur.filter((c) => !add.some((a) => a.kind === c.kind && a.label === c.label));
-  return [...out, ...add].slice(-MAX_ATTACHMENTS);
+  const captured = (a: ContextAttachment) => a.kind === "page" && !!a.url;
+  const out = cur.filter((c) => captured(c) || !add.some((a) => !captured(a) && a.kind === c.kind && a.label === c.label));
+  for (const a of add) {
+    if (captured(a) && out.some((b) => b.kind === a.kind && b.url === a.url && b.label === a.label && b.text === a.text && b.excerpt === a.excerpt)) continue;
+    out.push(a);
+  }
+  return out.slice(-MAX_ATTACHMENTS);
+}
+
+/** A short disambiguator for identically named page attachments; it is never used as identity. */
+export function attachmentDisplayName(items: readonly ContextAttachment[], index: number, showSample = false): string {
+  const a = items[index];
+  if (!a) return "";
+  if (a.kind !== "page" || !items.some((b, i) => i !== index && b.kind === "page" && b.label === a.label)) return a.label;
+  const numbered = `${a.label} · ${index + 1}`;
+  // Review/audit metadata gets a number, never raw source text. Only the local composer asks for a sample.
+  if (!showSample) return numbered;
+  const source = (a.excerpt || "").replace(/\s+/g, " ").trim();
+  const sample = source.length > 42 ? `${source.slice(0, 42)}…` : source;
+  return sample ? `${numbered}: ${sample}` : numbered;
 }

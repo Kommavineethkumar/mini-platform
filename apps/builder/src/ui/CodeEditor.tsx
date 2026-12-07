@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Tabs } from "@mini/kit";
 import { byteLength } from "../core/generate";
-import { isFileChanged, resetFile, setFile } from "../core/edit";
+import { resetFile, setFile } from "../core/edit";
 import type { Draft, FileKey, Issue, SurfaceId } from "../core/types";
 
 const FILES: { key: FileKey; tab: string; path: string; lang: string }[] = [
@@ -23,7 +23,9 @@ export function CodeEditor({ draft, set, issues, file, onFile }: { draft: Draft;
   const cur = visible.find((f) => f.key === file) ?? visible[0]!;
   const text = draft.files[cur.key];
   const mine = issues.filter((i) => i.path === `files.${cur.key}`);
-  const changed = isFileChanged(draft, cur.key);
+  // The file as the draft started with it fits the whole blueprint to the draft: worked out once per file and blueprint, not per key.
+  const start = useMemo(() => resetFile(draft, cur.key).files[cur.key], [draft.blueprint, draft.tailor, cur.key]);
+  const changed = text !== start;
 
   // A destructive action asks once, in the button itself: the second press does it.
   const reset = () => {

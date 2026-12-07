@@ -1,0 +1,87 @@
+// @vitest-environment happy-dom
+import { createMini, MiniApiError } from "@mini/sdk";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { markReady, registerFrame } from "./bridge";
+import { runUiInvoke } from "./uiInvoke";
+
+const fixture = vi.hoisted(() => {
+  const appId = "dev.test.ui-invoke";
+  const action = "test.ui.invoke.v1";
+  return { appId, action, context: { workspace: "local:fixture" }, uiResult: vi.fn() };
+});
+vi.mock("../api/client", () => ({ api: { uiResult: fixture.uiResult }, explain: String }));
+vi.mock("../state/nativeAppMenu", () => ({ shellAppActions: { value: [] } }));
+vi.mock("../state/store", () => ({
+  appById: { value: new Map([[fixture.appId, { manifest: {
+    views: [{ id: "first" }, { id: "second" }],
+    actions: [{ id: fixture.action, view: "first" }],
+  } }]]) },
+  contexts: { value: { active: fixture.context } },
+  focused: { value: null },
+  hiddenFrames: { value: [] },
+  hooks: {},
+  layout: { value: { items: ["first", "second"].map((id) => ({ id, appId: fixture.appId, viewId: id, slot: "pane" })) } },
+}));
+
+const unregister: (() => void)[] = [];
+afterEach(() => {
+  for (const stop of unregister.splice(0)) stop();
+  fixture.uiResult.mockClear();
+});
+
+async function appFrame(itemId: string, handler?: () => unknown) {
+  const hostOrigin = "http://127.0.0.1:7410";
+  let receive: ((message: unknown, fromParent: boolean) => void) | undefined;
+  const win = { postMessage: (message: unknown) => receive?.(message, true) } as unknown as Window;
+  const mini = createMini({
+    bridge: {
+      isTop: false,
+      listen(fn) { receive = fn; return () => { receive = undefined; }; },
+      parent: {
+        postMessage(message) {
+          if ((message as { type?: string }).type === "hello") {
+            receive?.({ mini: 1, type: "init", hostUrl: hostOrigin, token: "test-app-token",
+              app: { id: fixture.appId, version: "1.0.0" },
+              view: { id: itemId, instance: itemId, slot: "pane" },
+              context: fixture.context, theme: "light", settings: {},
+            }, true);
+          } else {
+            window.dispatchEvent(new MessageEvent("message", { data: message, source: win, origin: "null" }));
+          }
+        },
+      },
+    },
+    fetch: async () => new Response("{}"),
+    root: null,
+  });
+  const frame = registerFrame({ itemId, appId: fixture.appId, win, hostOrigin, context: fixture.context, handler() {} });
+  unregister.push(frame.unregister);
+  await mini.ready();
+  if (handler) mini.handle(fixture.action, handler);
+  markReady(frame.ctx);
+}
+
+const invoke = () => runUiInvoke({ type: "action.ui_invoke", at: 0,
+  appId: fixture.appId, action: fixture.action, invocation: "inv", context: fixture.context });
+
+describe("UI action replies", () => {
+  it("reports a handled not-found without calling a second view", async () => {
+    const first = vi.fn(() => { throw new MiniApiError("not_found", "The specimen was not found."); });
+    const second = vi.fn(() => ({ ok: true }));
+    await appFrame("first", first);
+    await appFrame("second", second);
+    await invoke();
+    expect(first).toHaveBeenCalledTimes(1);
+    expect(second).not.toHaveBeenCalled();
+    expect(fixture.uiResult).toHaveBeenCalledExactlyOnceWith("inv", { error: { code: "not_found", message: "The specimen was not found." } });
+  });
+
+  it("tries the next view when no handler is registered", async () => {
+    const second = vi.fn(() => ({ ok: true }));
+    await appFrame("first");
+    await appFrame("second", second);
+    await invoke();
+    expect(second).toHaveBeenCalledTimes(1);
+    expect(fixture.uiResult).toHaveBeenCalledExactlyOnceWith("inv", { output: { ok: true } });
+  });
+});

@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 91 Leave it out</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* Agent pane, copied from 03-approval.html (apps/agent/src/ui/agent.css) */
+/* Agent chat (apps/agent/src/ui/agent.css, verbatim rules, scoped under .ag) */
+.ag .ag-shell { flex: 1; min-height: 0; display: flex; position: relative; }
+.ag .ag-list { width: 232px; flex: none; border-right: 1px solid var(--hair); display: flex; flex-direction: column; background: var(--side); }
+.ag .ag-list .row { margin: 0 6px; border: 0; background: transparent; width: calc(100% - 12px); text-align: left; }
+.ag .ag-main { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }
+.ag .ag-head { height: 40px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 10px 0 14px; border-bottom: 1px solid var(--hair); font-size: 12.5px; }
+.ag .ag-head .crumb { color: var(--muted); display: inline-flex; align-items: center; gap: 6px; }
+.ag .ag-head .title { font-weight: 600; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ag .ag-scroll { flex: 1; min-height: 0; overflow: auto; }
+.ag .ag-thread { max-width: 760px; margin: 0 auto; padding: 22px 24px 28px; display: flex; flex-direction: column; gap: 14px; }
+.ag .ag-panel .ag-thread { padding: 14px 12px 18px; gap: 12px; }
+.ag .msg-user { align-self: flex-end; max-width: 80%; background: var(--fill2); border-radius: 14px; padding: 9px 14px; font-size: 14px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ag .msg-user .att { display: flex; gap: 5px; flex-wrap: wrap; margin-bottom: 6px; }
+.ag .msg-agent { font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; }
+.ag .steps { background: var(--wash); border-radius: 14px; padding: 10px 14px; display: flex; flex-direction: column; gap: 2px; box-shadow: var(--canvas-shadow); }
+/* In the dark theme the timeline is a terminal card: near-black, a hairline rim, results inset in it. */
+.dark .ag .steps { background: rgba(14,16,15,.86); box-shadow: 0 0 0 1px var(--ns-glass-border), inset 0 1px 0 rgba(255,255,255,.04); }
+.dark .ag .steps .result { background: rgba(255,255,255,.035); box-shadow: inset 0 0 0 1px var(--ns-glass-border); }
+.ag .steps-head { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); padding: 0 0 4px; }
+.ag .steps-head button.lnk, .ag .lnk { border: 0; background: transparent; color: var(--link); text-decoration: underline; padding: 0; font-size: 12.5px; }
+.ag .step { display: flex; align-items: center; gap: 10px; min-height: 28px; font-size: 13px; border: 0; background: transparent; width: 100%; text-align: left; padding: 0 4px; border-radius: 6px; color: var(--ink); }
+.ag .step:hover { background: var(--hover); }
+.ag .step .t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ag .step .a { font-family: var(--mono); font-feature-settings: var(--mono-features); font-variant-numeric: tabular-nums; letter-spacing: 0; font-size: 11.5px; color: var(--muted); flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ag .step.waiting .t { color: var(--agent-ink); }
+.ag .step.ok .sicon { color: var(--ok); }
+.ag .step.running .sicon, .ag .step.waiting .sicon { color: var(--agent); }
+.ag .step.denied .t, .ag .step.error .t { color: var(--danger-ink); }
+.ag .step-detail { margin: 2px 0 6px 30px; display: flex; flex-direction: column; gap: 6px; }
+.ag .result { background: var(--raised); border-radius: 8px; box-shadow: var(--canvas-shadow); padding: 8px 10px; font-size: 12px; max-height: 220px; overflow: auto; }
+.ag .result pre { margin: 0; font-family: var(--mono); font-size: 11.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ag .result .k { color: var(--muted); }
+.ag .sicon { width: 16px; height: 16px; flex: none; display: inline-flex; align-items: center; justify-content: center; }
+.ag .req .q { font-weight: 650; font-size: 13.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ag .req .sub { color: var(--muted); font-size: 12.5px; margin-top: 2px; }
+.ag .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.ag .chip button { border: 0; background: transparent; padding: 0; color: var(--muted); display: inline-flex; }
+.ag .md p, .ag .md-p { margin: 0 0 8px; white-space: pre-wrap; }
+.ag .md > :last-child { margin-bottom: 0; }
+.ag .md-h { font-weight: 650; margin: 10px 0 6px; }
+.ag .composer-wrap { flex: none; padding: 0 24px 16px; }
+.ag .ag-panel .composer-wrap { padding: 0 10px 10px; }
+.ag .composer-inner { max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; gap: 8px; }
+.ag .composer { background: var(--raised); border-radius: 14px; box-shadow: var(--pill-shadow); padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
+.ag .composer textarea { border: 0; outline: none; resize: none; background: transparent; font: inherit; font-size: 14px; color: var(--ink); line-height: 1.4; padding: 4px 2px; min-height: 22px; max-height: 200px; }
+.ag .composer:focus-within { box-shadow: 0 0 0 2px var(--progress); }
+.ag .composer .bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.ag .composer { position: relative; }
+.ag .req { border-radius: 12px; background: var(--agent-wash); box-shadow: inset 0 0 0 1px var(--agent-line); padding: 12px 14px; display: flex; gap: 10px; align-items: flex-start; }
+/* apps/agent/src/ui/agent.css */
+.ag .ask-acts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.ag .req-preview { max-height: 180px; overflow: auto; padding: 8px 10px; border-radius: 8px; background: var(--wash); font-size: var(--fs-meta); white-space: pre-wrap; overflow-wrap: anywhere; }
+.ag { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--ground); }
+.ag .mk-mark { display: inline-flex; align-items: center; gap: 5px; font-size: var(--fs-meta); color: var(--muted); margin: -2px 0 0 30px; }
+.ag .mk-mark a, .ag .mk-mark button { color: var(--link); background: none; border: 0; padding: 0; font: inherit; text-decoration: underline; }
+/* Four-cell approval card (TRUST-SPEC.md 5.1, 5.10): composed from kit parts. Pill colours are the kit's Pill KIND table
+   (ui/kit/src/components.tsx); KV-like cells use the kit's muted key + body value; .mono-box / .req-preview are real. */
+.mk-cells { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0; border-radius: 10px; background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair); }
+.mk-cells > div { padding: 9px 12px 10px; min-width: 0; border-left: 1px solid var(--hair); }
+.mk-cells > div:first-child { border-left: 0; }
+.mk-cells dt { font-size: var(--fs-meta); color: var(--muted); font-weight: 500; margin: 0 0 3px; }
+.mk-cells dd { margin: 0; font-size: calc(13px * var(--text-scale)); font-weight: 550; line-height: 1.3; overflow-wrap: anywhere; display: flex; gap: 5px; align-items: flex-start; }
+.mk-cells dd .s { display: block; font-weight: 400; color: var(--muted); font-size: var(--fs-meta); margin-top: 2px; }
+.mk-cells dd b { font-weight: 700; }
+.mk-cells .no { color: var(--danger-ink); } .mk-cells .yes { color: var(--ok-ink); } .mk-cells .part { color: var(--warn-ink); }
+.mk-because { font-size: var(--fs-sm); color: var(--ink2); }
+.mk-because q { quotes: "“" "”"; }
+.mk-edge { width: 3px; align-self: stretch; border-radius: 2px; flex: none; }
+.mk-trust-note { font-size: calc(12px * var(--text-scale)); color: var(--muted); }
+.mk-pane-flash { animation: mk-flash 1.2s var(--ease) 1; }
+@keyframes mk-flash { 0%, 50% { box-shadow: inset 0 0 0 2px var(--agent); } 100% { box-shadow: inset 0 0 0 2px transparent; } }
+@media (prefers-reduced-motion: reduce) { .mk-pane-flash { animation: none; box-shadow: inset 0 0 0 2px var(--agent-line); } }
+/* The full card in the shell dialog (Overlays.tsx RequestReview, extended per TRUST-SPEC.md 5.1) */
+.mk-req .mail-prev { font-family: var(--font); font-size: var(--fs-sm); line-height: 1.5; max-height: 150px; }
+.mk-req .mail-prev .k { color: var(--muted); }
+/* Sources tray: two kit wells (wash + hair), sources are kit chips. Changed sentences use the progress wash, fallen ones strike. */
+.lo-tray { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.lo-box { min-height: 86px; padding: 8px 10px 10px; border-radius: var(--r-lg); background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair); display: flex; flex-direction: column; gap: 6px; }
+.lo-box.over { box-shadow: inset 0 0 0 2px var(--progress); background: var(--progress-wash); }
+.lo-box .k { font-size: var(--fs-meta); font-weight: 600; color: var(--muted); }
+.lo-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.lo-src { height: auto; min-height: 26px; padding: 3px 9px; border: 0; font: inherit; font-size: var(--fs-sm); cursor: grab; }
+.lo-src.guest { background: var(--private-wash); color: var(--private); }
+.lo-src:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.lo-ans { display: flex; flex-direction: column; gap: 6px; font-size: 14px; line-height: 1.55; }
+.lo-s { padding: 2px 6px; margin: 0 -6px; border-radius: 6px; }
+.lo-s .tag { font-size: var(--fs-meta); font-weight: 600; margin-right: 4px; }
+.lo-s.changed { background: var(--progress-wash); }
+.lo-s.changed .tag { color: var(--progress-ink); }
+.lo-s.gone { color: var(--muted); }
+.lo-s.gone .x { text-decoration: line-through; }
+.lo-s sup { font-size: 10px; color: var(--muted); margin-left: 2px; }
+.lo-base { font-size: var(--fs-meta); color: var(--muted); display: flex; gap: 5px; align-items: center; }
+.lo-q { font-weight: 600; font-size: var(--fs-title); }
+.lo-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+  // Sources and sentences (fictional). Each sentence says what it rests on and what it becomes without it.
+  const SRC = [
+    { id: "page", n: "Harbour Line fares page", icon: "globe" },
+    { id: "note", n: "Your fares note", icon: "note" },
+    { id: "forum", n: "Forum: ferry times thread", icon: "users" },
+    { id: "mem", n: "Memory: you prefer mornings", icon: "bookmark" },
+    { id: "guest", n: "Ines Calder's reply", icon: "user", guest: true },
+  ];
+  const SENT = (out) => {
+    const has = (k) => !out.has(k);
+    return [
+      { base: "Take the 07:40 sailing on Thursday 14 May.", now: has("mem") ? "Take the 07:40 sailing on Thursday 14 May." : has("page") ? "Take the 12:10 sailing on Thursday 14 May; it has the most seats." : null, refs: ["mem", "page"] },
+      { base: "The change fee is £19 per person.", now: has("note") ? "The change fee is £19 per person." : has("page") ? "The change fee is £22 per person: the fares page and your note disagree, and the page is newer." : null, refs: ["note", "page"] },
+      { base: "Locals say the 07:40 rarely fills, so a cabin booking isn't needed.", now: has("forum") ? "Locals say the 07:40 rarely fills, so a cabin booking isn't needed." : null, refs: ["forum"] },
+      { base: "Ines says the 12:10 is often full on Thursdays.", now: has("guest") ? "Ines says the 12:10 is often full on Thursdays." : null, refs: ["guest"] },
+      { base: "Change by Wednesday noon; changes close 24 hours before sailing.", now: has("page") ? "Change by Wednesday noon; changes close 24 hours before sailing." : null, refs: ["page"] },
+    ];
+  };
+  const S = { out: new Set() };
+  const html = `<div class="mk-app"><div class="ag"><div class="ag-scroll"><div class="ag-thread">
+    <div class="msg-user">Which ferry should I book for the 14 May change?</div>
+    <div class="lo-head"><span class="lo-q">Answer · agent run r17</span><span style="flex:1"></span><button type="button" class="btn sm ghost" id="lo-back">${I("refresh", 12)}Put everything back</button><button type="button" class="btn sm primary" id="lo-keep" disabled>Keep this version</button></div>
+    <div class="lo-ans" id="lo-ans"></div>
+    <div class="lo-base">${I("info", 11)}Baseline: re-derived once with nothing removed; 0 of 5 sentences moved, so every mark is real.</div>
+    <div class="lo-tray">
+      <div class="lo-box" data-box="in" role="group" aria-labelledby="lo-in-k"><div class="k" id="lo-in-k">In the answer</div><div class="lo-chips" id="lo-in"></div></div>
+      <div class="lo-box" data-box="out" role="group" aria-labelledby="lo-out-k"><div class="k" id="lo-out-k">Left out</div><div class="lo-chips" id="lo-out"></div></div>
+    </div>
+    <div class="muted" style="font-size:var(--fs-sm)">Drag a source between the boxes, or focus it and press Enter. Delete leaves it out.</div>
+  </div></div></div></div>`;
+  const f = Mini.frame({
+    sidebar: { workspace: "Personal", sections: [{ title: "Trip", rows: [{ app: "agent", title: "Which ferry for 14 May?", sel: true }, { app: "notes", title: "Fares" }, { app: "browser", title: "Harbour Line fares" }] }] },
+    title: "Agent", sub: "Run r17", island: null,
+    panes: [{ app: "agent", title: "Which ferry for 14 May?", html }],
+  });
+  const $ = (s) => f.main.querySelector(s);
+  const live = document.createElement("div"); live.setAttribute("role", "status"); live.style.cssText = "position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)"; f.shell.appendChild(live);
+  const chip = (s) => `<button type="button" class="chip lo-src${s.guest ? " guest" : ""}" draggable="true" data-src="${s.id}" aria-label="${esc(s.n)}. ${S.out.has(s.id) ? "Left out. Enter puts it back" : "In the answer. Enter or Delete leaves it out"}">${I(s.icon, 12)}${esc(s.n)}${s.guest ? " · guest" : ""}</button>`;
+  function draw(focusId) {
+    const sents = SENT(S.out); let changed = 0, gone = 0;
+    $("#lo-ans").innerHTML = sents.map((x) => {
+      const cls = x.now === null ? "gone" : x.now !== x.base ? "changed" : "";
+      if (cls === "gone") gone++; if (cls === "changed") changed++;
+      const refs = x.refs.filter((r) => !S.out.has(r)).map((r) => SRC.findIndex((s) => s.id === r) + 1);
+      const tag = cls === "gone" ? `<span class="tag">Fell away</span>` : cls === "changed" ? `<span class="tag">Changed</span>` : "";
+      return `<div class="lo-s ${cls}">${tag}<span class="x">${esc(x.now === null ? x.base : x.now)}</span>${refs.length && x.now !== null ? `<sup aria-label="Sources ${refs.join(", ")}">${refs.join(",")}</sup>` : ""}</div>`;
+    }).join("");
+    $("#lo-in").innerHTML = SRC.filter((s) => !S.out.has(s.id)).map(chip).join("") || `<span class="muted" style="font-size:var(--fs-sm)">Nothing left.</span>`;
+    $("#lo-out").innerHTML = SRC.filter((s) => S.out.has(s.id)).map(chip).join("") || `<span class="muted" style="font-size:var(--fs-sm)">Nothing left out</span>`;
+    $("#lo-keep").disabled = !S.out.size;
+    live.textContent = S.out.size ? `${changed} sentence${changed === 1 ? "" : "s"} changed, ${gone} fell away.` : "Every source is in the answer.";
+    if (focusId) { const c = $(`[data-src="${focusId}"]`); c && c.focus(); }
+  }
+  const toggle = (id, to) => { const out = to === undefined ? !S.out.has(id) : to; if (out) S.out.add(id); else S.out.delete(id); draw(id); };
+  f.main.addEventListener("click", (e) => {
+    const c = e.target.closest("[data-src]"); if (c) return toggle(c.dataset.src);
+    if (e.target.closest("#lo-back")) { S.out.clear(); draw(); return; }
+    if (e.target.closest("#lo-keep")) {
+      const left = [...S.out].map((k) => SRC.find((s) => s.id === k).n).join(", ");
+      Mini.toast({ text: "Kept this version", sub: "Without " + left + ". The old one stays in History for 7 days.", icon: "check", ms: 5000 });
+      $("#lo-keep").disabled = true;
+    }
+  });
+  f.main.addEventListener("keydown", (e) => {
+    const c = e.target.closest("[data-src]"); if (!c) return;
+    if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); toggle(c.dataset.src, true); }
+  });
+  let drag = null;
+  f.main.addEventListener("dragstart", (e) => { const c = e.target.closest && e.target.closest("[data-src]"); if (!c) return; drag = c.dataset.src; if (e.dataTransfer) e.dataTransfer.setData("text/plain", drag); });
+  f.main.addEventListener("dragover", (e) => { const b = e.target.closest && e.target.closest("[data-box]"); if (!drag || !b) return; e.preventDefault(); f.main.querySelectorAll(".lo-box").forEach((x) => x.classList.toggle("over", x === b)); });
+  f.main.addEventListener("drop", (e) => { const b = e.target.closest && e.target.closest("[data-box]"); if (!drag || !b) return; e.preventDefault(); f.main.querySelectorAll(".lo-box").forEach((x) => x.classList.remove("over")); toggle(drag, b.dataset.box === "out"); drag = null; });
+  document.addEventListener("dragend", () => { drag = null; f.main.querySelectorAll(".lo-box").forEach((x) => x.classList.remove("over")); });
+  draw();
+})();
+</script>
+</body>
+</html>

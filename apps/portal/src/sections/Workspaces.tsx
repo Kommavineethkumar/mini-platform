@@ -6,6 +6,13 @@ import { can } from "../perms";
 import { useSession } from "../session";
 import { bare, plural } from "../util";
 import { NameDialog } from "./dialogs";
+import { AgentServicesDirectory } from "./AgentServicesDirectory";
+import { GoalReviews } from "./GoalReviews";
+import { SharedActionFixtures } from "./SharedActionFixtures";
+import { AgentRehearsalReview } from "./AgentRehearsalReview";
+import { PrepareRehearsalShare } from "./PrepareRehearsalShare";
+import { PilotChecks } from "./PilotChecks";
+import { WorkOrderHistory } from "./WorkOrderHistory";
 import { MembershipEditor } from "./Memberships";
 import { openBoard } from "./Projects";
 import type { Project, Workspace } from "../types";
@@ -20,6 +27,13 @@ export function Workspaces({ manage }: { manage: boolean }) {
   const org = bare(s.org.id);
   const list = useResource(() => api.workspaces(org), [org]);
   const [sel, setSel] = useState<string>(s.nav.params.workspace ?? "");
+  type WorkspaceView = { account: string; person: string; org: string; workspace: string };
+  const [directory, setDirectory] = useState<WorkspaceView>();
+  const [goalReviews, setGoalReviews] = useState<WorkspaceView>();
+  const [sharedActions, setSharedActions] = useState<WorkspaceView>();
+  const [rehearsals, setRehearsals] = useState<WorkspaceView>();
+  const [orders, setOrders] = useState<WorkspaceView>();
+  const [pilotChecks, setPilotChecks] = useState<WorkspaceView>();
   const [dlg, setDlg] = useState<Dlg>(null);
   const [projectSheet, setProjectSheet] = useState<{ ws: Workspace; p: Project } | null>(null);
 
@@ -32,6 +46,11 @@ export function Workspaces({ manage }: { manage: boolean }) {
   const myRole = (id: string) => s.org.workspaces.find((w) => bare(w.id) === bare(id))?.role;
   const canCreateWs = can(s.role, "workspaces.create");
   const wsAdmin = !!ws && (s.isAdmin || myRole(ws.id) === "admin");
+  const canManageSharedActions = !!ws && (wsAdmin || (s.role !== "guest" && myRole(ws.id) === "member" &&
+    bare(ws.leadUserId ?? "") === bare(s.me.user.id)));
+  const canReceiveRehearsal = !!ws && (myRole(ws.id) === "admin"
+    || (bare(ws.leadUserId ?? "") === bare(s.me.user.id) && (s.isAdmin || myRole(ws.id) === "member"))
+    || (s.isAdmin && !!myRole(ws.id)));
   const editable = manage && wsAdmin;
   // A workspace is the team: its admins describe it, pick its lead and staff it from either page.
   const staffs = wsAdmin;
@@ -64,6 +83,19 @@ export function Workspaces({ manage }: { manage: boolean }) {
                     <div style={{ fontSize: 17, fontWeight: 650 }}>{ws.name}</div>
                     <div class="muted" style={{ fontSize: 12 }}>{myRole(ws.id) ? <>You are {myRole(ws.id) === "admin" ? "a workspace admin" : myRole(ws.id) === "viewer" ? "a viewer" : "a member"}</> : s.isAdmin ? "You can manage this as an organisation admin" : "You are not a member of this workspace"}</div>
                   </div>
+                  {(s.isAdmin || (s.role !== "guest" && (myRole(ws.id) === "admin" || myRole(ws.id) === "member"))) &&
+                    <Button icon="agent" onClick={() => setDirectory({ account: s.account, person: s.me.user.id, org, workspace: bare(ws.id) })}>Agent services</Button>}
+                  {canManageSharedActions &&
+                    <Button onClick={() => setGoalReviews({ account: s.account, person: s.me.user.id, org, workspace: bare(ws.id) })}>Goal reviews</Button>}
+                  {(s.isAdmin || myRole(ws.id)) &&
+                    <Button onClick={() => setSharedActions({ account: s.account, person: s.me.user.id, org, workspace: bare(ws.id) })}>Shared Agent actions</Button>}
+                  {(s.isAdmin || myRole(ws.id)) &&
+                    <Button onClick={() => setRehearsals({ account: s.account, person: s.me.user.id, org, workspace: bare(ws.id) })}>Rehearsal reviews</Button>}
+                  {(s.isAdmin || myRole(ws.id)) &&
+                    <Button icon="history" onClick={() => setOrders({ account: s.account, person: s.me.user.id, org, workspace: bare(ws.id) })}>Work orders</Button>}
+                  {(s.isAdmin || myRole(ws.id)) && <Button onClick={() => setPilotChecks({
+                    account: s.account, person: s.me.user.id, org, workspace: bare(ws.id),
+                  })}>Pilot checks</Button>}
                   {staffs && <Button icon="users" onClick={() => setDlg({ kind: "team", ws })}>Edit team</Button>}
                   {editable && <>
                     <Button icon="edit" onClick={() => setDlg({ kind: "renameWs", ws })}>Rename</Button>
@@ -93,6 +125,40 @@ export function Workspaces({ manage }: { manage: boolean }) {
           </div>
         )}
       </Async>
+
+      {ws && directory?.account === s.account && directory.person === s.me.user.id && directory.org === org && directory.workspace === bare(ws.id) &&
+        <AgentServicesDirectory key={JSON.stringify(directory)} account={s.account} person={directory.person} workspace={directory.workspace} workspaceName={ws.name}
+          onClose={() => setDirectory(undefined)} />}
+
+      {ws && canManageSharedActions && goalReviews?.account === s.account && goalReviews.person === s.me.user.id &&
+        goalReviews.org === org && goalReviews.workspace === bare(ws.id) &&
+        <GoalReviews key={JSON.stringify(goalReviews)} account={goalReviews.account} workspace={goalReviews.workspace}
+          workspaceName={ws.name} onClose={() => setGoalReviews(undefined)} />}
+
+      {ws && (s.isAdmin || myRole(ws.id)) && sharedActions?.account === s.account && sharedActions.person === s.me.user.id &&
+        sharedActions.org === org && sharedActions.workspace === bare(ws.id) &&
+        <SharedActionFixtures key={JSON.stringify([sharedActions, canManageSharedActions])} account={s.account} workspace={sharedActions.workspace}
+          canManage={canManageSharedActions}
+          workspaceName={ws.name} onClose={() => setSharedActions(undefined)} />}
+
+      {ws && (s.isAdmin || myRole(ws.id)) && rehearsals?.account === s.account && rehearsals.person === s.me.user.id &&
+        rehearsals.org === org && rehearsals.workspace === bare(ws.id) &&
+        <AgentRehearsalReview key={JSON.stringify([rehearsals, canReceiveRehearsal])} account={s.account} person={rehearsals.person}
+          workspace={rehearsals.workspace} workspaceName={ws.name} canReceive={canReceiveRehearsal}
+          renderFollowUp={({ service, teams, followUp }, back) =>
+            <PrepareRehearsalShare key={JSON.stringify([rehearsals, service.id, service.revision, followUp.previous.publicationId])}
+              account={s.account} person={rehearsals.person} workspace={rehearsals.workspace}
+              service={service} teams={teams} followUp={followUp} onClose={back} />}
+          onClose={() => setRehearsals(undefined)} />}
+
+      {ws && (s.isAdmin || myRole(ws.id)) && orders?.account === s.account && orders.person === s.me.user.id && orders.org === org && orders.workspace === bare(ws.id) &&
+        <WorkOrderHistory key={JSON.stringify(orders)} account={orders.account} workspace={orders.workspace} workspaceName={ws.name} person={orders.person}
+          onClose={() => setOrders(undefined)} />}
+
+      {ws && pilotChecks?.account === s.account && pilotChecks.person === s.me.user.id && pilotChecks.org === org
+        && pilotChecks.workspace === bare(ws.id) && <PilotChecks key={JSON.stringify(pilotChecks)}
+          account={s.account} org={org} workspace={pilotChecks.workspace} workspaceName={ws.name}
+          onClose={() => setPilotChecks(undefined)} />}
 
       {dlg?.kind === "newWs" && <NameDialog title="New workspace" sub="A place for a team to work, with its own projects and members." confirmLabel="Create workspace" onClose={() => setDlg(null)}
         onSubmit={async (v) => { let made = ""; const ok = await run<any>({ done: `${v.name} created` }, async () => { const w = await api.createWorkspace(org, v); made = w?.id ? bare(w.id) : ""; return w; }, async () => { if (made) setSel(made); await refresh(); }); return ok; }} />}

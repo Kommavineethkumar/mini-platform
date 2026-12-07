@@ -183,3 +183,15 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
   .voice .vcard, .voice .orb, .voice .note, .voice .history li { border: 1px solid CanvasText; box-shadow: none; }
   .voice .vcard.live .state-line::before { background: Highlight; }
 }
+
+/* Speech models that can be downloaded to this computer (Settings). */
+.voice .packs { padding: 12px 0; border-top: 1px solid var(--line); display: grid; gap: 8px; }
+.voice .packs-h { margin: 0; font-size: 13px; font-weight: 600; color: var(--ink); }
+.voice .packlist { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.voice .pack { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-start; justify-content: space-between; }
+.voice .pack-text { flex: 1 1 200px; min-width: 0; display: grid; gap: 2px; font-size: 12px; }
+.voice .pack-text strong { font-size: 13px; font-weight: 600; color: var(--ink); }
+.voice .pack-status { color: var(--ink2, var(--ink)); }
+.voice .pack-status.bad { color: var(--warn-ink); }
+.voice .pack-bar { width: 100%; height: 6px; accent-color: var(--accent, currentColor); }
+.voice .pack-notice { font-size: 11px; }

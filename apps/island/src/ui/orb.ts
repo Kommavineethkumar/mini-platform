@@ -92,6 +92,7 @@ export class Orb {
   private prog: WebGLProgram | null = null;
   private loc: Record<string, WebGLUniformLocation | null> = {};
   private side = 0;
+  private disposed = false;
   /** True when WebGL is not available and the flat fallback draws instead. */
   fallback = false;
 
@@ -118,7 +119,7 @@ export class Orb {
 
   private initGl(): boolean {
     const canvas = this.canvas;
-    canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); this.mount(true); }, false);
+    canvas.addEventListener("webglcontextlost", (e) => { e.preventDefault(); if (!this.disposed) this.mount(true); }, false);
     const gl = canvas.getContext("webgl", { alpha: true, premultipliedAlpha: true, antialias: false, powerPreference: "low-power", depth: false, stencil: false, preserveDrawingBuffer: false }) as WebGLRenderingContext | null;
     if (!gl) return false;
     const compile = (type: number, src: string) => { const sh = gl.createShader(type)!; gl.shaderSource(sh, src); gl.compileShader(sh); return gl.getShaderParameter(sh, gl.COMPILE_STATUS) ? sh : null; };
@@ -143,6 +144,15 @@ export class Orb {
   }
 
   setHues(h: Hues) { this.hues = h; }
+
+  dispose() {
+    this.disposed = true;
+    this.gl?.getExtension("WEBGL_lose_context")?.loseContext();
+    this.gl = null;
+    this.prog = null;
+    this.ctx2d = null;
+    this.canvas?.remove();
+  }
 
   /** The drawing buffer's side in device pixels (the element's CSS size does not change: it is scaled by a transform). */
   resize(side: number) {

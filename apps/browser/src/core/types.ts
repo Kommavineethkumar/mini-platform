@@ -66,6 +66,8 @@ export interface Settings {
   searchEngine: SearchEngine;
   homePage: string;
   sleepAfterMinutes: number;
+  /** Most background pages kept open at once (tabManager.ts); the least recently used beyond it sleep. 0 = no limit. */
+  maxLiveTabs: number;
   blockThirdPartyCookies: boolean;
   /** Compact tab strip inside the Browser: `auto` shows it only while Mini's own sidebar is hidden. */
   tabStrip: TabStripMode;
@@ -77,6 +79,7 @@ export const DEFAULT_SETTINGS: Settings = {
   searchEngine: "duckduckgo",
   homePage: "mini://newtab",
   sleepAfterMinutes: 30,
+  maxLiveTabs: 8,
   blockThirdPartyCookies: true,
   tabStrip: "auto",
   askBeforeEngineSwitch: true,
@@ -103,7 +106,7 @@ export const KV = {
   /** Tiny page thumbnails by tab (Stacks piles). */
   thumbs: "browser.thumbs",
   /** Remembered permission answers by origin. */
-  sitePerms: "browser.sitePerms",
+  sitePerms: "browser.sitePerms.v2",
   /** Recently closed tabs, newest first (B1b), for Shift+Cmd+T. Never from private or agent tabs. */
   closed: "browser.closed",
   /** The engine Mini browsed with when this view last looked (the host's core setting `browser.engine` is not readable by apps). */

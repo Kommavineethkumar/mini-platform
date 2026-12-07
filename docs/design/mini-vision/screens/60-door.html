@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 60 The door</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* The door: joining an organisation (hub: start.html#door). Opens in the main pane from an invite link.
+   Built from the settings building blocks, verbatim from ui/shell/src/pages/settings/settingsUi.css (.set-group,
+   .set-group-head, .set-row), kit buttons, the kit's progress line and the undo toast. The three lists are equal. */
+.set-group { background: var(--raised); border-radius: var(--r-xl); box-shadow: var(--card-shadow); padding: 2px 16px; }
+.set-group-head { padding: 12px 0 2px; }
+.set-group-head .t { font-size: var(--fs-body); font-weight: 600; }
+.set-group-head .s { font-size: var(--fs-sm); color: var(--muted); margin-top: 2px; }
+.set-row { display: flex; align-items: center; gap: 16px; padding: 12px 0; border-top: 1px solid var(--hair); border-radius: var(--r-sm); }
+.set-row:first-child, .set-group-head + .set-row { border-top: 0; }
+.set-row .tx { flex: 1; min-width: 0; }
+.set-row .ti { display: flex; align-items: center; gap: 6px; font-size: var(--fs-body); font-weight: 500; }
+.set-row .su { font-size: var(--fs-sm); color: var(--muted); margin-top: 2px; }
+/* added, quiet */
+.door { position: absolute; inset: 0; overflow: auto; background: var(--ground); }
+.door-in { max-width: 860px; margin: 0 auto; padding: 40px 32px 48px; display: flex; flex-direction: column; gap: 18px; }
+.plaque { display: flex; align-items: center; gap: 14px; }
+.plaque .mark { width: 48px; height: 48px; border-radius: 12px; background: linear-gradient(135deg, #4f86e8, #2d5bb8); color: #fff; display: grid; place-items: center; font-weight: 700; font-size: 20px; flex: none; }
+.plaque h1 { margin: 0; font-size: 22px; letter-spacing: -0.015em; }
+.plaque .s { color: var(--muted); font-size: var(--fs-sm); margin-top: 3px; display: flex; gap: 6px; align-items: center; }
+.plaque .role { margin-left: auto; }
+.lists { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.lists .set-group { padding-bottom: 6px; }
+.lists ul { list-style: none; margin: 0; padding: 0; }
+.lists li { display: flex; gap: 8px; align-items: flex-start; padding: 7px 0; border-top: 1px solid var(--hair); font-size: calc(13px * var(--text-scale)); line-height: 1.4; }
+.lists li:first-child { border-top: 0; }
+.lists li svg { margin-top: 2px; color: var(--muted); }
+.lists .never li svg { color: var(--ok-ink); }
+.door-foot { display: flex; align-items: center; gap: 8px; }
+.door-foot .grow { flex: 1; font-size: var(--fs-sm); color: var(--muted); }
+.lobby .set-row .st { font-size: var(--fs-sm); color: var(--muted); display: flex; align-items: center; gap: 6px; }
+.lobby .set-row[data-s="done"] .st { color: var(--ok-ink); }
+.mock-ctl { position: absolute; right: 16px; top: 14px; z-index: 5; display: flex; gap: 6px; align-items: center; font-size: var(--fs-sm); color: var(--muted); }
+.sb-lockmark { color: var(--sb-label3, var(--muted)); display: inline-flex; }
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+  const ORG = { name: "Fieldwork Studio", by: "Priya Nair", byMail: "priya@fieldwork.example" };
+  const L = {
+    member: {
+      manage: ["Install and update the apps the studio needs: Teamboard, Schedule", "Sign you in to studio sites with your studio account", "Lock or wipe studio data if this Mac is lost", "Set the studio’s rules for the agent in the Studio workspace"],
+      see: ["Your name, studio email and this Mac’s name", "Which studio apps are installed and their versions", "That you joined, and when you last synced", "What the agent did in the Studio workspace, in its log"],
+      never: ["Your other workspaces, tabs and history", "Personal notes, files and messages", "What you type, read or watch", "Your agent’s memory outside Studio", "Your location"],
+    },
+    guest: {
+      manage: ["Add the studio’s shared board to a Guest workspace", "Remove that board when your invite ends"],
+      see: ["Your name and email", "When you opened the shared board"],
+      never: ["Anything outside the Guest workspace", "This Mac’s name or apps", "What you type, read or watch", "Your agent and its memory", "Your location"],
+    },
+  };
+  let role = "member", stage = "door", f;
+  const sidebarCfg = () => ({ workspace: stage === "inside" ? (role === "guest" ? "Guest · Fieldwork" : "Fieldwork Studio") : "Personal", user: "Sam Rivera",
+    pins: stage === "inside" && role === "member" ? ["browser", "notes", "teamboard", "schedule", "files"] : ["browser", "notes", "files", "terminal"],
+    sections: stage === "inside"
+      ? [{ title: role === "guest" ? "Shared with you" : "Studio apps", rows: (role === "guest" ? [{ app: "teamboard", title: "Atlas board", sub: "Shared by Fieldwork Studio" }] : [{ app: "teamboard", title: "Teamboard", sub: "Required by Fieldwork Studio", meta: "Studio" }, { app: "schedule", title: "Schedule", sub: "Required by Fieldwork Studio", meta: "Studio" }]) }]
+      : [{ title: "Tabs", rows: [{ icon: "mail", title: "Invitation: Fieldwork Studio", sel: true, sub: "join.fieldwork.example" }, { icon: "globe", title: "Harbour tide tables", sub: "tides.example" }] }] });
+
+  const list = (cls, title, sub, icon, items) => `<section class="set-group ${cls}" aria-labelledby="dr-${cls}"><div class="set-group-head"><div class="t" id="dr-${cls}">${esc(title)}</div><div class="s">${esc(sub)}</div></div><ul>${items.map((t) => `<li>${I(icon, 13)}<span>${esc(t)}</span></li>`).join("")}</ul></section>`;
+  function doorHtml() {
+    const l = L[role];
+    return `<div class="mk-app"><div class="door"><div class="mock-ctl" role="group" aria-label="Mock: invited as"><span>Mock: invited as</span><div class="mini-seg" role="group" aria-label="Role"><button type="button" data-role="member" aria-pressed="${role === "member"}"${role === "member" ? ' style="background:var(--raised);box-shadow:var(--pill-shadow)"' : ""}>Member</button><button type="button" data-role="guest" aria-pressed="${role === "guest"}"${role === "guest" ? ' style="background:var(--raised);box-shadow:var(--pill-shadow)"' : ""}>Guest</button></div></div>
+  <div class="door-in">
+    <div class="plaque"><span class="mark" aria-hidden="true">F</span><div><h1>${esc(ORG.name)}</h1><div class="s">${Mini.avatar(ORG.by, 16)}Invited by ${esc(ORG.by)} · ${esc(ORG.byMail)} · join.fieldwork.example</div></div><span class="chip role" aria-label="Your role">${role === "guest" ? "Guest" : "Member"}</span></div>
+    <div class="lists">
+      ${list("manage", "They can manage", "Changes the studio may make on this Mac", "gear", l.manage)}
+      ${list("see", "They can see", "What the studio’s admins can look at", "eye", l.see)}
+      ${list("never", "They can’t see", "Kept from the studio, always", "eyeoff", l.never)}
+    </div>
+    <div class="door-foot"><span class="grow">Nothing changes until you step inside. You can leave the studio later in Settings › Accounts; studio data is removed, yours stays.</span><button type="button" class="btn" id="dr-no">Not now</button><button type="button" class="btn primary" id="dr-yes">Accept and step inside</button></div>
+  </div></div></div>`;
+  }
+  function lobbyHtml() {
+    const steps = role === "guest" ? [["Guest workspace", "Separate from your own"], ["Atlas board", "Shared by the studio"]] : [["Studio workspace", "Its own tabs, apps and agent memory"], ["Studio account", "sam@fieldwork.example"], ["Teamboard", "Required app"], ["Schedule", "Required app"], ["Studio rules for the agent", "Read-only in Settings › Agent"]];
+    return `<div class="mk-app"><div class="door"><div class="door-in lobby">
+    <div class="plaque"><span class="mark" aria-hidden="true">F</span><div><h1>Welcome to ${esc(ORG.name)}</h1><div class="s">Setting up what the studio needs. Your own workspaces are not touched.</div></div></div>
+    <div class="mini-pline" role="progressbar" aria-label="Setting up" aria-valuemin="0" aria-valuemax="${steps.length}" aria-valuenow="0" id="dr-prog" style="height:3px;border-radius:2px;background:var(--fill2);overflow:hidden"><i style="display:block;height:100%;width:0;background:var(--accent);transition:width 300ms var(--ease)"></i></div>
+    <section class="set-group" aria-label="Being set up">${steps.map(([t, s], i) => `<div class="set-row" data-s="wait" id="dr-s${i}"><div class="tx"><div class="ti">${esc(t)}</div><div class="su">${esc(s)}</div></div><span class="st">${I("clock", 13)}Waiting</span></div>`).join("")}</section>
+    <div class="door-foot"><span class="grow" id="dr-live" role="status" aria-live="polite">Setting up…</span><button type="button" class="btn" id="dr-leave">Leave the studio</button><button type="button" class="btn primary" id="dr-done" disabled>Go to ${role === "guest" ? "the board" : "Studio"}</button></div>
+  </div></div></div>`;
+  }
+  function build() {
+    f = Mini.frame({
+      sidebar: sidebarCfg(),
+      title: stage === "door" ? "Invitation" : ORG.name, sub: stage === "door" ? "join.fieldwork.example" : (role === "guest" ? "Guest" : "Member"),
+      panes: [{ app: "portal", title: stage === "door" ? "Invitation" : "Lobby", html: stage === "door" ? doorHtml() : lobbyHtml() }],
+    });
+    if (stage === "inside") {
+      f.sidebar.setAttribute("data-tint", "blue");
+      const m = f.sidebar.querySelector(".ws-mosaic"); if (m) m.style.background = "linear-gradient(135deg,#4f86e8,#2d5bb8)";
+      f.sidebar.querySelectorAll(".sb-item .sb-right").forEach((r) => { if (role === "member") r.insertAdjacentHTML("beforeend", `<span class="sb-lockmark" role="img" aria-label="Required by the studio" title="Required by the studio">${I("lock", 11)}</span>`); });
+    }
+    const b = f.bodies[0];
+    if (stage === "door") {
+      b.querySelectorAll("[data-role]").forEach((x) => x.addEventListener("click", () => { role = x.dataset.role; build(); f.bodies[0].querySelector(`[data-role="${role}"]`).focus(); }));
+      b.querySelector("#dr-no").addEventListener("click", () => Mini.toast({ text: "Invitation kept for later", sub: "In Settings › Accounts until it expires in 7 days", icon: "mail" }));
+      b.querySelector("#dr-yes").addEventListener("click", () => { stage = "inside"; build(); lobby(); });
+      b.querySelector("#dr-yes").focus();
+    }
+  }
+  function lobby() {
+    const b = f.bodies[0], rows = [...b.querySelectorAll(".set-row")], bar = b.querySelector("#dr-prog");
+    let i = 0;
+    const tick = () => {
+      if (i > 0) { const r = rows[i - 1]; r.dataset.s = "done"; r.querySelector(".st").innerHTML = `${I("check", 13)}Done`; }
+      bar.setAttribute("aria-valuenow", String(i)); bar.firstElementChild.style.width = (i / rows.length * 100) + "%";
+      if (i < rows.length) { const r = rows[i]; r.querySelector(".st").innerHTML = `<span class="mini-spin" aria-hidden="true" style="width:12px;height:12px"></span>Setting up`; i++; setTimeout(tick, Mini.reduced ? 250 : 650); }
+      else { b.querySelector("#dr-live").textContent = "Done. The studio’s apps are in your sidebar with a lock mark."; const d = b.querySelector("#dr-done"); d.disabled = false; d.focus(); }
+    };
+    tick();
+    b.querySelector("#dr-done").addEventListener("click", () => Mini.toast({ text: `You’re in ${ORG.name}`, sub: "Switch workspaces from the top of the sidebar", icon: "check" }));
+    b.querySelector("#dr-leave").addEventListener("click", () => { stage = "door"; build(); Mini.toast({ text: "Left the studio", sub: "Studio data removed from this Mac; yours stayed", icon: "logout" }); });
+  }
+  build();
+})();
+</script>
+</body>
+</html>

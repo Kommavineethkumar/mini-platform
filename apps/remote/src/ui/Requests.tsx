@@ -27,7 +27,7 @@ export function actorName(ctl: RemoteCtl, req: RemotePendingRequest): string {
 
 /** A pending request with every decision. `compact`: one row for the strip. */
 export function RequestCard({ ctl, req, compact }: { ctl: RemoteCtl; req: RemotePendingRequest; compact?: boolean }) {
-  const now = useNow(true, 1000);
+  const now = useNow(ctl.visible, 1000);
   const [text, setText] = useState("");
   const fb = (d: string) => ctl.feedback[`req:${req.id}:${d}`];
   const left = req.expiresAt - now;

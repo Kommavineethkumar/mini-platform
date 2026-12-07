@@ -1,22 +1,23 @@
 import { useEffect, useState } from "preact/hooks";
 import { Button, Dialog, Field, Icon, Pill, Segmented, Select, Sheet, Table, Tabs, TextArea, Tile, Who, ago } from "@mini/kit";
 import * as api from "../portal";
-import { publishPackage, uploadPackage } from "../host";
+import { mini, publishPackage, uploadPackage } from "../host";
 import { Async, EmptyState, ErrorState, Note, Page, StatusPill, confirmDialog, run, toast, useBusy, useResource, PageHead } from "../kitx";
 import { can, mayTry } from "../perms";
 import { useSession } from "../session";
 import { bare, fmtDate, plural } from "../util";
 import { scopeLabel, usePackageNames } from "./common";
+import { StagedRollouts } from "./StagedRollouts";
 import { importSummary, originLine, type BundleStatus } from "../catalogbundle";
 import type { Listing, ScanFinding, Template, TemplateItem } from "../types";
 
-type Tab = "listings" | "review" | "templates";
+type Tab = "listings" | "review" | "templates" | "rollouts";
 const STATUSES = ["", "approved", "pending", "rejected", "blocked", "withdrawn"] as const;
 
 export function Catalog() {
   const s = useSession();
   const org = bare(s.org.id);
-  const [tab, setTab] = useState<Tab>((["listings", "review", "templates"].includes(s.nav.params.tab ?? "") ? s.nav.params.tab : s.role === "approver" ? "review" : "listings") as Tab);
+  const [tab, setTab] = useState<Tab>((["listings", "review", "templates", "rollouts"].includes(s.nav.params.tab ?? "") ? s.nav.params.tab : s.role === "approver" ? "review" : "listings") as Tab);
   const [publishing, setPublishing] = useState(false);
   const [open, setOpen] = useState<Listing | null>(null);
   const pending = useResource(() => api.pendingListings(org), [org]);
@@ -25,6 +26,7 @@ export function Catalog() {
     ...(s.isAdmin ? [{ value: "listings" as Tab, label: "Listings" }] : []),
     { value: "review", label: <>Review queue{(pending.data?.length ?? 0) > 0 && <span class="num" style={{ marginLeft: 6, color: "var(--agent-ink)" }}>{pending.data!.length}</span>}</> },
     ...(s.isAdmin ? [{ value: "templates" as Tab, label: "Templates" }] : []),
+    ...(s.isAdmin || s.role === "approver" ? [{ value: "rollouts" as Tab, label: "Staged rollouts" }] : []),
   ];
   const active: Tab = tabs.some((t) => t.value === tab) ? tab : "review";
 
@@ -39,6 +41,7 @@ export function Catalog() {
         </Async>
       )}
       {active === "templates" && <Templates />}
+      {active === "rollouts" && <StagedRollouts key={JSON.stringify([s.account, org, mini.context?.workspace])} org={org} account={s.account} />}
       {open && <ReviewSheet listing={open} onClose={() => setOpen(null)} onDecided={async () => { setOpen(null); await refresh(); }} />}
       {publishing && <PublishDialog onClose={() => setPublishing(false)} onDone={refresh} />}
     </Page>

@@ -1,9 +1,10 @@
+import { blockedHostNotice } from "./hostCompatibility";
 // The shell store: Preact signals + actions. Pure logic lives in layout.ts / island.ts / rank.ts / schema.ts.
 import { batch, computed, effect, signal, type ReadonlySignal } from "@preact/signals";
-import type { ApprovalRequest, Context, ContextsTree, InstalledApp, Layout, MiniEvent, Slot } from "@mini/types";
+import type { ApprovalRequest, Context, ContextsTree, Layout, MiniEvent, Slot } from "@mini/types";
 import { getMotion, onMotion, setMotion, type MotionPref } from "@mini/kit";
-import { api, bootstrap, explain, HostError, hostUrl, invalidateCoreSettingsCache, req, shellToken, type SessionInfo } from "../api/client";
-import { broadcast, broadcastEventsStatus, callFrame, forwardHostEvent, frameById, post, type FrameCtx } from "../frame/bridge";
+import { api, bootstrap, explain, HostError, hostUrl, invalidateCoreSettingsCache, req, shellToken, type BootstrapPayload, type HostStatus, type SessionInfo, type ShellApp } from "../api/client";
+import { broadcast, broadcastEventsStatus, callFrame, forwardHostBinary, forwardHostEvent, frameById, post, shellTopics, type FrameCtx } from "../frame/bridge";
 import { createEventClient, eventsUrl } from "./events";
 import { mini } from "./mini";
 import { recordOpen } from "./usage";
@@ -20,7 +21,8 @@ import { postDesktop } from "./occlusion";
 import { tabDrag, setTabDrag } from "./tabDrag";
 export { tabDrag, setTabDrag } from "./tabDrag";
 import { outsideTabDrop, tabDropRequest } from "./tabDrop";
-import { MAX_TRANSFER_VIEWS, absorbHandoff, createRuntime, newRuntimeId, releaseHandoff, toTransfer, transferFits, type AbsorbEdge, type RuntimeSession } from "./runtime";
+import { MAX_TRANSFER_VIEWS, absorbHandoff, createRuntime, newRuntimeId, releaseHandoff, toTransfer, transferFits, type AbsorbEdge, type RuntimeSession, type ViewTransfer } from "./runtime";
+import { setBandDock } from "./bandDock";
 import { dropRuntimeLayout, loadRuntimeLayout, saveRuntimeLayout, sweepRuntimes } from "./runtimeStore";
 import { runtimeBus, selfWindowId, type AbsorbMsg, type RuntimePeer, type SendResult } from "./runtimeBus";
 import { magneticAttach, setPeerTitles } from "./magnet";
@@ -37,7 +39,7 @@ import { sidebarTintFromSettings, type SidebarTint } from "./sidebarTint";
 import { layoutMode } from "./layoutModeModel";
 import { resolveContext, sameContext } from "./contextSwitch";
 import { frameIdentities, frameIdentity, setFrameReuseCheck } from "./frameLru";
-import { hydrateSidebarPrefs } from "./sidebar";
+import { hydrateSidebarPrefs, seedSidebar } from "./sidebar";
 import { firstRunChoices, isTrueFirstRun, resumeSummary, type ResumeInfo } from "./resumeModel";
 import { noteRestore } from "./restoreFocus";
 import { glassSnapshot, materialField, syncGlassPrefs } from "./glass";
@@ -80,7 +82,8 @@ const layoutScope = (): string | null => {
 };
 const relayLayoutKey = (sid: string, ws: string) => `mini.relay.layout.${sid}.${ws}`;
 export const contexts = signal<ContextsTree | null>(null);
-export const apps = signal<InstalledApp[]>([]);
+/** Installed apps in the active context, with slim manifests (`api.app(id)` has the full one). */
+export const apps = signal<ShellApp[]>([]);
 export const layout = signal<ShellLayout>(emptyLayout());
 export const focusedId = signal<string | null>(null);
 export const titles = signal<Record<string, { title: string; subtitle?: string }>>({});
@@ -797,7 +800,7 @@ export function dockSpan(span: "first" | "all") { commit(setDockSpan(layout.valu
 export const detentCaught = signal(0);
 /** How many merges this window took, and the views of the last one (they animate in from that edge). */
 export const absorbCount = signal(0);
-export const lastAbsorbed = signal<{ ids: string[]; from: "left" | "right" | "dock" } | null>(null);
+export const lastAbsorbed = signal<{ ids: string[]; from: "left" | "right" | "dock" | "side" } | null>(null);
 /** The other windows that hold views (filled once this window joined the bus; empty before). */
 export const peerWindows = signal<RuntimePeer[]>([]);
 export function openBeside(id: string) {
@@ -860,10 +863,21 @@ function letGo(items: readonly ViewItem[]) {
 /**
  * Take views another window sent (magnetic-layout-and-runtimes.md § 2.5). Returns the indexes accepted: free columns
  * are filled, then an empty dock; the rest is refused and stays where it was. Nothing here is ever closed for them.
+ * `edge: "side"` places one view in the sidebar panel instead, when that is free and the view declares the slot.
+ * `edge: "top"` places one view in the strip under the top bar (state/bandDock.ts), when that is empty.
  */
 export function absorbViews(m: AbsorbMsg): number[] {
   if (windowClosing || boot.value.state !== "ready") return [];
-  const ok = m.views.map((v, k) => ({ v, k })).filter(({ v }) => v.appId === CORE || (appById.value.get(v.appId)?.enabled ?? false));
+  if (m.edge === "top") {
+    // The strip under the top bar: the main window only, one app view, and only while it is empty.
+    if (windowMode.kind !== "main") return [];
+    const k = m.views.findIndex((v) => v.appId !== CORE && (appById.value.get(v.appId)?.enabled ?? false));
+    const v = m.views[k];
+    return v && setBandDock({ appId: v.appId, viewId: v.viewId, params: v.params, title: v.handoff?.title }) ? [k] : [];
+  }
+  const ok = m.views.map((v, k) => ({ v, k })).filter(({ v }) => v.appId === CORE || (appById.value.get(v.appId)?.enabled ?? false))
+    // The sidebar panel takes only a view that declares it, and only in a window that has one (`slotsOf`).
+    .filter(({ v }) => m.edge !== "side" || slotsOf({ id: "", appId: v.appId, viewId: v.viewId, slot: "pane" }).includes("sidebar-panel"));
   if (!ok.length) return [];
   const r = absorb(layout.value, ok.map((x) => x.v), m.edge, maxPanes.value, isRuntimeWindow ? runtimeItemId : newId);
   if (!r.accepted.length) return [];
@@ -875,7 +889,7 @@ export function absorbViews(m: AbsorbMsg): number[] {
     runtime.value = absorbHandoff(runtime.value, r.accepted.map((a) => ok[a]!.v));
     commit(r.layout, [], r.ids[r.ids.length - 1]);
     const first = findItem(r.layout, r.ids[0] ?? "");
-    lastAbsorbed.value = { ids: r.ids, from: first?.slot === "dock" ? "dock" : m.edge === "left" ? "left" : "right" };
+    lastAbsorbed.value = { ids: r.ids, from: first?.slot === "dock" ? "dock" : first?.slot === "sidebar-panel" ? "side" : m.edge === "left" ? "left" : "right" };
     absorbCount.value++;
   });
   return r.accepted.map((a) => ok[a]!.k);
@@ -914,6 +928,40 @@ export async function sendViews(ids: readonly string[], to: string, edge: Absorb
 /** Merge everything this window shows into another window. */
 export function mergeAllInto(to: string, edge: AbsorbEdge = "auto") {
   return sendViews(layout.value.items.filter((i) => i.slot !== "sidebar-panel").map((i) => i.id), to, edge, { closeSource: true });
+}
+/**
+ * "Dock in main window's sidebar": hand one view to the main window's sidebar panel. Says why in plain words when
+ * the panel is taken or the view cannot sit there; the view then stays here.
+ */
+export async function dockInMainSidebar(id: string): Promise<boolean> {
+  const r = await sendViews([id], "main", "side", { closeSource: true, quiet: true });
+  if (r.accepted.length) return true;
+  toast(r.reason ?? SIDE_TAKEN, { icon: "warn" });
+  return false;
+}
+/** "Dock under main window's top bar": hand one view to the strip under the main window's top bar. */
+export async function dockInMainTopBar(id: string): Promise<boolean> {
+  const r = await sendViews([id], "main", "top", { closeSource: true, quiet: true });
+  if (r.accepted.length) return true;
+  toast(r.reason ?? TOP_TAKEN, { icon: "warn" });
+  return false;
+}
+const SIDE_TAKEN = "The main window's sidebar panel is in use. Close what is there, then try again.";
+const TOP_TAKEN = "The main window's top bar already holds a view. Remove it there, then try again.";
+/**
+ * From a one-view window (frame/PopWindow.tsx): hand its view to the main window's sidebar panel or top bar, and close
+ * this window once the main window has it. Refused, the view stays here and a toast says why.
+ */
+export async function dockPopInMain(v: ViewTransfer, edge: "side" | "top"): Promise<boolean> {
+  if (!transferFits(v)) { toast("This view has too much open in it to move to another window.", { icon: "warn" }); return false; }
+  const r = await runtimeBus().send({ to: "main", edge, views: [v] });
+  if (r.accepted.length) { closeThisWindow(); return true; }
+  toast(r.reason ?? (edge === "side" ? SIDE_TAKEN : TOP_TAKEN), { icon: "warn" });
+  return false;
+}
+/** Whether this view declares the sidebar panel slot (in any window; `slotsOf` hides it in a runtime window). */
+export function declaresSidebarPanel(item: Pick<ViewItem, "appId" | "viewId">): boolean {
+  return item.appId !== CORE && !!appById.value.get(item.appId)?.manifest.views.find((v) => v.id === item.viewId)?.slots?.includes("sidebar-panel");
 }
 /** Ask another window to send everything it shows here. */
 export function attachHere(windowId: string, edge: AbsorbEdge = "auto") { runtimeBus().pull(windowId, edge); }
@@ -1069,18 +1117,22 @@ export async function moveToWorkspace(id: string, targetWorkspace: string, name:
 let loadSeq = 0;
 let appsSeq = 0;
 let contextLoad: ReturnType<typeof loadActiveContext> | undefined;
-const available = (i: ViewItem) => i.appId === CORE || (appById.value.get(i.appId)?.enabled ?? false);
+const available = (i: ViewItem) => {
+  if (i.appId === CORE) return true;
+  const app = appById.value.get(i.appId);
+  return !!app && (app.enabled || !!blockedHostNotice(app));
+};
 
-function appsIn(context: Context | undefined): Promise<InstalledApp[]> {
-  if (!context?.workspace) return api.apps();
+function appsIn(context: Context | undefined): Promise<ShellApp[]> {
+  if (!context?.workspace) return api.shellApps();
   const q = new URLSearchParams({ workspace: context.workspace });
   for (const key of ["account", "org", "project"] as const) {
     if (context[key]) q.set(key, context[key]);
   }
-  return req("GET", `/api/v1/apps?${q}`);
+  return api.shellApps(q);
 }
 
-function applyApps(list: InstalledApp[]) {
+function applyApps(list: ShellApp[]) {
   apps.value = list;
   islands.value = pruneIsland(islands.value, (id) => id.startsWith("core") || list.some((a) => a.id === id && a.enabled));
 }
@@ -1118,10 +1170,10 @@ export async function refreshRequests() {
 }
 
 /** What a runtime window shows first: the layout stored for its runtime (a reload, a torn-off group), else its one seed view. */
-function seedRuntimeLayout(): ShellLayout {
+function seedRuntimeLayout(reopen: boolean): ShellLayout {
   const search = new URLSearchParams(location.search);
   const own = desktopWindowId() ?? search.get("window") ?? undefined;
-  const stored = loadRuntimeLayout(runtime.peek().id);
+  const stored = reopen ? loadRuntimeLayout(runtime.peek().id) : null;
   if (stored) {
     // Items are named after the window they are in (native pages are routed by it).
     const mine = (id: string) => !own || id === `pop_${own}` || id.startsWith(`pop_${own}.`);
@@ -1144,15 +1196,36 @@ export function finishFirstRunChoice(): void {
   ls.set("mini.firstRunSeen", true);
 }
 
-export function loadContext(onlyIfChanged = false, prefetchedTree?: ContextsTree) {
-  const pending = loadActiveContext(++loadSeq, onlyIfChanged, prefetchedTree);
+interface PrefetchedBoot {
+  reqs?: Promise<ApprovalRequest[]>;
+  sess?: Promise<SessionInfo[]>;
+  /** From `GET /api/v1/bootstrap`: the host's active context's apps and that workspace's layout. Used only for that context. */
+  apps?: ShellApp[];
+  layout?: { raw: Layout | null };
+}
+
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+
+/**
+ * `GET /api/v1/bootstrap`, or null when the first load has to read each endpoint: a host without the route (404), a failed
+ * request, or an answer without a status and an active context (a dev host or a test double that answers every path alike).
+ */
+async function readBootstrap(): Promise<(BootstrapPayload & { status: HostStatus; contexts: ContextsTree }) | null> {
+  const b = await api.bootstrap().catch(() => null);
+  const st = b?.status, tree = b?.contexts;
+  if (!b || !st || !tree || typeof st !== "object" || typeof tree !== "object" || !tree.active || typeof tree.active !== "object") return null;
+  return { ...b, status: st, contexts: tree };
+}
+
+export function loadContext(onlyIfChanged = false, reopen = true, prefetchedTree?: ContextsTree, prefetched?: PrefetchedBoot) {
+  const pending = loadActiveContext(++loadSeq, onlyIfChanged, reopen, prefetchedTree, prefetched);
   contextLoad = pending;
   const clear = () => { if (contextLoad === pending) contextLoad = undefined; };
   void pending.then(clear, clear);
   return pending;
 }
 
-async function loadActiveContext(my: number, onlyIfChanged: boolean, prefetchedTree?: ContextsTree) {
+async function loadActiveContext(my: number, onlyIfChanged: boolean, reopen: boolean, prefetchedTree?: ContextsTree, prefetched?: PrefetchedBoot) {
   const rawTree = prefetchedTree ?? await api.contexts();
   if (my !== loadSeq) return;
   const tree = { ...rawTree, active: canonicalActive(rawTree) };
@@ -1161,11 +1234,13 @@ async function loadActiveContext(my: number, onlyIfChanged: boolean, prefetchedT
     return "unchanged";
   }
   const ws = tree.active?.workspace ?? "";
+  // The bootstrap's apps and layout are the host's active context's: they stand only when that is the context loaded here.
+  const pre = prefetched && sameContext(rawTree.active, tree.active) ? prefetched : undefined;
   const [appList, rawLayout, reqs, sess] = await Promise.all([
-    appsIn(tree.active),
-    ws && !isRuntimeWindow ? api.layout(ws).catch(() => null) : Promise.resolve(null),
-    api.requests("pending").catch(() => [] as ApprovalRequest[]),
-    api.sessions().catch(() => [] as SessionInfo[]),
+    pre?.apps ?? appsIn(tree.active),
+    ws && !isRuntimeWindow && reopen ? (pre?.layout ? pre.layout.raw : api.layout(ws).catch(() => null)) : Promise.resolve(null),
+    prefetched?.reqs ?? api.requests("pending").catch(() => [] as ApprovalRequest[]),
+    prefetched?.sess ?? api.sessions().catch(() => [] as SessionInfo[]),
   ]);
   if (my !== loadSeq) return;
   ++appsSeq;
@@ -1181,9 +1256,12 @@ async function loadActiveContext(my: number, onlyIfChanged: boolean, prefetchedT
     const localRelayLayout = rsid && ws ? ls.get<any>(relayLayoutKey(rsid, ws), null) : null;
     const chosenRawLayout = rsid ? (localRelayLayout ?? rawLayout) : rawLayout;
     // A runtime window keeps what it shows (first load: its stored layout, else the view it was opened with).
-    let l = prune(isRuntimeWindow ? (layout.peek().items.length ? layout.peek() : seedRuntimeLayout()) : fromLayout(chosenRawLayout), available);
+    const initialLayout = isRuntimeWindow
+      ? (layout.peek().items.length ? layout.peek() : seedRuntimeLayout(reopen))
+      : fromLayout(reopen ? chosenRawLayout : null);
+    let l = prune(initialLayout, available);
     if (isRuntimeWindow) { if (!runtime.peek().workspace) runtime.value = { ...runtime.peek(), workspace: ws }; }
-    else if (!columns(l).length && !l.items.length) {
+    else if (reopen && !columns(l).length && !l.items.length) {
       // Only a true first run (nothing saved, nothing opened, choice never shown) offers the choice; an empty layout later keeps opening the first app.
       if (!firstRunHandled && !rsid && firstRunOffer.value.length && isTrueFirstRun({ savedPanes: 0, seen: ls.get("mini.firstRunSeen", false), hasRecents: ls.get<unknown[]>(recentsKey(), []).length > 0 })) {
         firstRunChoice.value = true;
@@ -1323,7 +1401,7 @@ export function handleEvent(ev: MiniEvent) {
     invalidateCoreSettingsCache();
   }
   for (const tap of eventTaps) { try { tap(ev); } catch (e) { console.warn("[mini] event tap failed", e); } }
-  forwardHostEvent(ev);
+  if (ev.type !== "view.open.here") forwardHostEvent(ev);
   switch (ev.type) {
     case "apps.changed": {
       // Act on stop/disable/remove at once (the microphone is let go), not after the debounce below.
@@ -1369,6 +1447,7 @@ export function handleEvent(ev: MiniEvent) {
       });
       break;
     }
+    case "view.open.here":
     case "view.open": {
       const appId = s(ev.appId);
       if (!appId) break;
@@ -1377,6 +1456,18 @@ export function handleEvent(ev: MiniEvent) {
       if (myRelay === null) {
         if (evRelay !== null) break;
       } else if (evRelay !== null ? evRelay !== myRelay : !relayFollowHostApps.value) {
+        break;
+      }
+      if (ev.type === "view.open.here") {
+        const expected = parseOpenContext(ev.context);
+        const app = appById.value.get(appId), viewId = s(ev.viewId);
+        if (!sameContext(expected, activeContext.peek()) || !isPrimary(isRuntimeWindow ? selfWindowId() : "main")
+          || !app?.enabled || !s(ev.sha256) || app.sha256 !== ev.sha256
+          || typeof ev.installedAt !== "number" || app.installedAt !== ev.installedAt
+          || !viewId || !app.manifest.views.some(v => v.id === viewId && v.slots?.includes("pane"))) break;
+        // No resolution, async refresh or implicit switch: those may substitute another app or context.
+        if (!isRuntimeWindow && windowsMeta().mainVisible === false) showMainWindow();
+        openView({ appId, viewId, slot: "pane" });
         break;
       }
       const context = parseOpenContext(ev.context ?? undefined) ?? undefined;
@@ -1497,7 +1588,7 @@ export async function initAuxiliary() {
   try {
     await bootstrap();
     const [appList, settings] = await Promise.all([
-      api.apps().catch(() => [] as InstalledApp[]),
+      api.shellApps().catch(() => [] as ShellApp[]),
       api.coreSettings().catch(() => null),
     ]);
     const t = themeFromSettings(settings);
@@ -1521,11 +1612,25 @@ export async function init() {
     if (!isRuntimeWindow) discoverPopWindows();
     await bootstrap();
     const generation = tintGeneration, read = ++tintRead, transparency = transparencySnapshot(), glass = glassSnapshot();
-    const [st, settings, tree] = await Promise.all([
-      api.status(),
-      api.coreSettings().catch(() => null),
-      api.contexts(),
-    ]);
+    // One round trip when the host has `GET /api/v1/bootstrap`; a part it leaves out, and every part on a host without the
+    // route, is read from its own endpoint as before.
+    const b = await readBootstrap();
+    // Pending requests & sessions start alongside Wave 1 so they overlap with contexts/status/settings.
+    const reqsP = b && Array.isArray(b.requests) ? Promise.resolve(b.requests) : api.requests("pending").catch(() => [] as ApprovalRequest[]);
+    const sessP = b && Array.isArray(b.sessions) ? Promise.resolve(b.sessions) : api.sessions().catch(() => [] as SessionInfo[]);
+    const [st, settings, tree] = b
+      ? [b.status, isObj(b.settings) ? b.settings : await api.coreSettings().catch(() => null), b.contexts] as const
+      : await Promise.all([
+        api.status(),
+        api.coreSettings().catch(() => null),
+        api.contexts(),
+      ]);
+    const prefetched: PrefetchedBoot = { reqs: reqsP, sess: sessP };
+    if (b) {
+      if (Array.isArray(b.apps)) prefetched.apps = b.apps;
+      if (b.layout === null || isObj(b.layout)) prefetched.layout = { raw: b.layout };
+      if (isObj(b.sidebar) && typeof b.contexts.active.workspace === "string") seedSidebar(b.sidebar, b.contexts.active.workspace);
+    }
     status.value = st;
     if (typeof st.relaySession === "string" && st.relaySession.length > 0) {
       relayFollowHostApps.value = ls.get<boolean>(`mini.relay.follow.${deviceScope(st.relaySession)}`, false);
@@ -1542,7 +1647,7 @@ export async function init() {
     magneticAttach.value = readSetting<boolean>(settings, "layout.magneticAttach", true) !== false;
     hydrateSidebarPrefs(settings as Record<string, unknown> | null);
     trackOwnInstalls(api as never);
-    await loadContext(false, tree);
+    await loadContext(false, readSetting<boolean>(settings, "general.reopenWindowsAndTabs", true), tree, prefetched);
     boot.value = { state: "ready" };
     wireRuntimes();
     // Start page (Settings › General): "restore" keeps the saved layout, otherwise open the chosen page once.
@@ -1561,6 +1666,8 @@ export async function init() {
   createEventClient({
     url: () => eventsUrl(hostUrl(), shellToken()),
     onEvent: handleEvent,
+    onBinary: forwardHostBinary,
+    topics: shellTopics,
     onStatus: (online, again) => {
       connection.value = online ? "online" : "reconnecting";
       broadcastEventsStatus(online);
@@ -1572,7 +1679,18 @@ export async function init() {
   window.addEventListener("resize", () => { winW.value = window.innerWidth; winH.value = window.innerHeight; });
   window.addEventListener("pagehide", flushSave);
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flushSave(); });
-  setInterval(() => { tick.value = Date.now(); islands.value = sweepIsland(islands.value); }, 4000);
+  // Not paused while the window is hidden: remote devices (remoteSync.ts) and the notch island (glanceBoot.ts) show these
+  // islands from this window, so a finished one must still go on time.
+  setInterval(() => sweepIslands(), 4000);
+}
+
+/** Drop finished islands past their time (island.ts `sweepIsland`); nothing to do, and no write, while there are none. */
+export function sweepIslands(now = Date.now()): void {
+  const cur = islands.peek();
+  if (!Object.keys(cur).length) return;
+  tick.value = now;
+  const next = sweepIsland(cur, now);
+  if (next !== cur) islands.value = next;
 }
 
 // ------------------------------------------------------------------ effects

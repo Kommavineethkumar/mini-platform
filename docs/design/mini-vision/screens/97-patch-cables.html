@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 97 Patch cables</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* Four-cell approval card, copied from 03-approval.html (TRUST-SPEC.md 5.1): kit parts only. */
+.mk-cells { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0; border-radius: 10px; background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair); }
+.mk-cells > div { padding: 9px 12px 10px; min-width: 0; border-left: 1px solid var(--hair); }
+.mk-cells > div:first-child { border-left: 0; }
+.mk-cells dt { font-size: var(--fs-meta); color: var(--muted); font-weight: 500; margin: 0 0 3px; }
+.mk-cells dd { margin: 0; font-size: calc(13px * var(--text-scale)); font-weight: 550; line-height: 1.3; overflow-wrap: anywhere; display: flex; gap: 5px; align-items: flex-start; }
+.mk-cells dd .s { display: block; font-weight: 400; color: var(--muted); font-size: var(--fs-meta); margin-top: 2px; }
+.mk-cells dd b { font-weight: 700; }
+.mk-cells .no { color: var(--danger-ink); } .mk-cells .yes { color: var(--ok-ink); } .mk-cells .part { color: var(--warn-ink); }
+.mk-because { font-size: var(--fs-sm); color: var(--ink2); }
+.mk-because q { quotes: "\201C" "\201D"; }
+.mk-trust-note { font-size: calc(12px * var(--text-scale)); color: var(--muted); }
+/* Quiet in-pane scaffolding (kit tokens only) */
+.s13 { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--ground); color: var(--ink); font-size: var(--fs-body); }
+.s13 .bar { height: 40px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 10px 0 14px; border-bottom: 1px solid var(--hair); font-size: 12.5px; }
+.s13 .bar .grow { flex: 1; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.s13 .scroll { flex: 1; min-height: 0; overflow: auto; }
+.s13 .pad { padding: 18px 20px 24px; }
+.s13 .cap { font-size: var(--fs-meta); color: var(--muted); font-weight: 600; letter-spacing: .02em; margin: 14px 0 6px; }
+.s13 .cap:first-child { margin-top: 0; }
+.s13 .card { background: var(--raised); border-radius: 10px; box-shadow: var(--canvas-shadow); }
+.s13 .muted { color: var(--muted); }
+.s13 .meta { font-size: var(--fs-meta); color: var(--muted); }
+.s13 .lrow { display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 4px 10px; border-radius: var(--r-sm); font-size: var(--fs-sm); }
+.s13 .lrow + .lrow { border-top: 1px solid var(--hair); }
+.s13 .lrow .t { flex: 1; min-width: 0; }
+.s13 .num { font-variant-numeric: tabular-nums; }
+.s13 .guest { color: var(--private); }
+.s13 .agentc { color: var(--agent-ink); }
+.mk-sw { position: relative; width: 30px; height: 18px; flex: none; border: 0; border-radius: 9px; padding: 0; box-shadow: inset 0 0 0 1px var(--hair); box-sizing: content-box; background: var(--fill2); }
+.mk-sw[aria-checked="true"] { background: var(--ok); }
+.mk-sw > span { position: absolute; left: 2px; top: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 .5px rgba(0,0,0,.12), 0 1px 2px rgba(0,0,0,.25); transition: transform var(--dur-fast) var(--ease); }
+.mk-sw[aria-checked="true"] > span { transform: translateX(12px); }
+@media (prefers-reduced-motion: reduce) { .mk-sw > span { transition: none; } }
+.mk-togrow { display: flex; align-items: center; gap: 10px; min-height: 34px; font-size: var(--fs-sm); }
+.mk-togrow > label, .mk-togrow > span.l { flex: 1; min-width: 0; }
+
+.notes .md-body { flex: 1; min-height: 0; overflow: auto; padding: 24px 28px 40px; font-size: 14.5px; line-height: 1.7; }
+.notes .md-body h1 { font-size: 22px; margin: 0 0 10px; } .notes .md-body p { margin: 0 0 12px; }
+.notes .md-body table, .s13 table { border-collapse: collapse; font-size: 13px; margin: 0 0 12px; width: 100%; }
+.notes .md-body td, .notes .md-body th, .s13 td, .s13 th { padding: 5px 10px 5px 0; border-bottom: 1px solid var(--hair); text-align: left; }
+.s13 th { color: var(--muted); font-weight: 500; font-size: var(--fs-meta); }
+/* Ports are kit chips in the pane head; a cable is an SVG line over the panes. */
+.pc-port { border: 0; font: inherit; }
+.pc-port.out { background: var(--progress-wash); color: var(--progress-ink); }
+.pc-port.in { background: var(--fill2); }
+.pc-port[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--progress); }
+.pc-armed .pc-port.in { box-shadow: 0 0 0 1.5px var(--progress); }
+.pc-wires { position: absolute; inset: 0; z-index: 40; pointer-events: none; }
+.pc-wires path { fill: none; stroke: var(--progress); stroke-width: 2.5; stroke-linecap: round; }
+.pc-wires path.conv { stroke: var(--agent); stroke-dasharray: 6 5; }
+.pc-wires circle { fill: var(--raised); stroke-width: 2; }
+.pc-wires text { font: 600 11px var(--font); fill: var(--agent-ink); }
+.pc-cal { display: flex; flex-direction: column; gap: 6px; }
+.pc-ev { border-radius: 8px; padding: 6px 10px; background: var(--wash); font-size: var(--fs-sm); display: flex; gap: 8px; }
+.pc-ev.new { background: var(--agent-wash); box-shadow: inset 2px 0 0 var(--agent); }
+
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+  const $ = (root, s) => root.querySelector(s), $$ = (root, s) => [...root.querySelectorAll(s)];
+  const RM = !!Mini.reduced;
+  const hhmm = () => { const t = new Date(); return String(t.getHours()).padStart(2, "0") + ":" + String(t.getMinutes()).padStart(2, "0"); };
+  // Kit Pill look (ui/kit/src/components.tsx Pill KIND table), as in 03-approval.html.
+  const PILL = { ok: ["var(--ok-wash)", "var(--ok-ink)"], agent: ["var(--agent-wash)", "var(--agent-ink)"], warn: ["var(--warn-wash)", "var(--warn-ink)"], danger: ["var(--danger-wash)", "var(--danger-ink)"], progress: ["var(--progress-wash)", "var(--progress-ink)"], neutral: ["var(--fill2)", "var(--muted)"], private: ["var(--private-wash)", "var(--private)"] };
+  const pill = (kind, text, icon) => { const [bg, fg] = PILL[kind] || PILL.neutral; return `<span class="mk-pill" style="display:inline-flex;align-items:center;gap:5px;font-size:calc(11.5px * var(--text-scale));line-height:1;padding:4px 8px;border-radius:999px;background:${bg};color:${fg};white-space:nowrap;flex:none;font-weight:500">${icon ? I(icon, 11) : ""}${esc(text)}</span>`; };
+  const UNDO_ICON = { no: "warn", yes: "history", part: "clock" };
+  const cells = (c) => `<dl class="mk-cells" aria-label="What, where, cost, undo">
+    <div><dt>What</dt><dd><span>${c.what}${c.whatSub ? `<span class="s">${c.whatSub}</span>` : ""}</span></dd></div>
+    <div><dt>Where</dt><dd><span>${c.where}${c.whereSub ? `<span class="s">${c.whereSub}</span>` : ""}</span></dd></div>
+    <div><dt>Cost</dt><dd><span>${c.cost}${c.costSub ? `<span class="s">${c.costSub}</span>` : ""}</span></dd></div>
+    <div><dt>Undo</dt><dd class="${c.undoKind || "no"}"><span style="display:flex;padding-top:1px">${I(UNDO_ICON[c.undoKind || "no"], 13)}</span><span>${c.undo}${c.undoSub ? `<span class="s">${c.undoSub}</span>` : ""}</span></dd></div>
+  </dl>`;
+  // Kit switch (as 16-shutter.html draws it).
+  const tog = (id, on, label) => `<button type="button" role="switch" class="mini-switch mk-sw" id="${id}" aria-checked="${on}" aria-label="${esc(label)}"><span></span></button>`;
+  const wireTogs = (root) => root.addEventListener("click", (e) => { const s = e.target.closest(".mk-sw"); if (!s) return; s.setAttribute("aria-checked", String(s.getAttribute("aria-checked") !== "true")); s.dispatchEvent(new CustomEvent("mk-change", { bubbles: true })); });
+  // Kit segmented control (.mini-seg; selected = raised pill, as 11-reader.html).
+  const SEL = "background:var(--raised);box-shadow:var(--pill-shadow)";
+  const seg = (id, label, opts, sel) => `<div role="tablist" aria-label="${esc(label)}" class="mini-seg" id="${id}">${opts.map(([v, t]) => `<button type="button" role="tab" data-v="${v}" aria-selected="${v === sel}" tabindex="${v === sel ? 0 : -1}"${v === sel ? ` style="${SEL}"` : ""}>${t}</button>`).join("")}</div>`;
+  const wireSeg = (el, cb) => {
+    const pick = (b) => { $$(el, "button").forEach((x) => { const on = x === b; x.setAttribute("aria-selected", String(on)); x.tabIndex = on ? 0 : -1; x.setAttribute("style", on ? SEL : ""); }); cb(b.dataset.v); };
+    el.addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) pick(b); });
+    el.addEventListener("keydown", (e) => { if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return; const bs = $$(el, "button"); const i = bs.findIndex((x) => x.getAttribute("aria-selected") === "true"); const n = bs[(i + (e.key === "ArrowRight" ? 1 : bs.length - 1)) % bs.length]; pick(n); n.focus(); e.preventDefault(); });
+  };
+  // The four-cell approval card in the shell dialog (03-approval.html). `always` is omitted for send, pay and delete.
+  function ask(o) {
+    let done = false;
+    const btns = `<button type="button" class="btn" data-d="deny">Don't allow</button>`
+      + (o.always ? `<button type="button" class="btn" data-d="always" data-grant disabled>${esc(o.always)}</button>` : "")
+      + (o.task === false ? "" : `<button type="button" class="btn" data-d="task" data-grant disabled>Allow for this task</button>`)
+      + `<button type="button" class="btn primary" data-d="once" data-grant disabled>Allow once</button>`;
+    const d = Mini.dialog({
+      title: o.title, sub: o.sub, width: 640,
+      html: `<div style="display:flex;flex-direction:column;gap:12px" role="group" aria-label="${esc(o.title)}">
+        ${o.pills ? `<div style="display:flex;gap:6px;align-items:center">${o.pills}</div>` : ""}
+        ${o.because ? `<div class="mk-because">${o.because}</div>` : ""}
+        ${cells(o.cells)}
+        ${o.extra || ""}
+        ${o.note ? `<div class="mk-trust-note">${o.note}</div>` : ""}
+      </div>`,
+      footer: `<span style="flex:1"></span>${btns}`,
+      onClose: () => { if (!done && o.onDecide) o.onDecide("dismiss"); },
+    });
+    // Click-through guard: grant buttons wake after half a second (03-approval.html).
+    setTimeout(() => d.el.querySelectorAll("[data-grant]").forEach((b) => (b.disabled = false)), 500);
+    const deny = d.el.querySelector('[data-d="deny"]'); deny && deny.focus();
+    d.el.addEventListener("click", (e) => { const b = e.target.closest("[data-d]"); if (!b || b.disabled) return; done = true; d.close(); o.onDecide && o.onDecide(b.dataset.d); });
+    return d;
+  }
+
+  const Q = [["Harbour Coaches", 1640, "08:30"], ["Mill Coaches", 1580, "09:00"], ["Lakeside Travel", 1720, "08:45"]];
+  const qTable = () => `<table><thead><tr><th>Firm</th><th>Quote</th><th>Pickup</th></tr></thead><tbody>${Q.map((r) => `<tr><td>${r[0]}</td><td class="num">£${r[1].toLocaleString("en-GB")}</td><td class="num">${r[2]}</td></tr>`).join("")}</tbody></table>`;
+  const port = (dir, id, type) => `<button type="button" class="chip pc-port ${dir}" data-port="${id}" data-dir="${dir}" data-type="${type}" aria-pressed="false" title="${dir === "out" ? "Shows" : "Accepts"} ${type}">${I(dir === "out" ? "right" : "left", 10)}${dir === "out" ? "Out" : "In"} · ${type}</button>`;
+  const dashHtml = `<div class="mk-app"><div class="s13"><div class="scroll"><div class="pad"><div class="cap">Coach quotes · 40 seats, return</div><div id="pc-q">${qTable()}</div>
+    <button type="button" class="btn sm" id="pc-drop">Mill Coaches sends a new quote</button><p class="meta" style="margin-top:10px">Pick an output, then an input. Where the types don't match, a dashed cable adds one agent step to convert.</p></div></div></div></div>`;
+  const noteHtml = `<div class="mk-app"><div class="notes mini-root in-shell"><div class="notes-main"><section class="editor" aria-label="Note editor"><div class="bar"><span class="grow">Offsite plan</span></div><div class="md-body" role="document" tabindex="0" aria-label="Note"><h1>Offsite plan</h1><p>Coaches: still choosing.</p><div id="pc-notein"></div></div><div class="foot" role="status">Saved</div></section></div></div></div>`;
+  const calHtml = `<div class="mk-app"><div class="s13"><div class="scroll"><div class="pad"><div class="cap">Monday 14 May</div><div class="pc-cal" id="pc-cal"><div class="pc-ev"><span class="num meta">11:00</span>Arrive at Casa Alvor</div><div class="pc-ev"><span class="num meta">13:00</span>Lunch by the lake</div></div></div></div></div></div>`;
+  const f = Mini.frame({
+    sidebar: { workspace: "Harbour Studio", user: "Vinny Shah", pins: ["dashboard", "notes", "schedule", "browser"], layouts: [{ name: "Offsite", hint: "3 panes", cols: 3, sel: true }],
+      sections: [{ title: "Open", rows: [{ app: "dashboard", title: "Coach quotes", sel: true }, { app: "notes", title: "Offsite plan" }, { app: "schedule", title: "Offsite days" }] }] },
+    title: "Offsite", sub: "3 panes",
+    island: null,
+    panes: [
+      { app: "dashboard", title: "Coach quotes", html: dashHtml, width: 1, actions: port("out", "q", "table") },
+      { app: "notes", title: "Offsite plan", html: noteHtml, width: 1, actions: port("in", "n", "table") },
+      { app: "schedule", title: "Offsite days", html: calHtml, width: 0.9, actions: port("in", "c", "event") },
+    ],
+    focus: 0,
+  });
+  f.shell.insertAdjacentHTML("beforeend", `<svg class="pc-wires" id="pc-wires" aria-hidden="true"></svg>`);
+  const wires = $(f.shell, "#pc-wires");
+  let armed = null; const cables = [];
+  const P = (id) => $(f.shell, `[data-port="${id}"]`);
+  const paneOf = { q: 0, n: 1, c: 2 }, nameOf = { q: "Coach quotes", n: "Offsite plan", c: "Offsite days" };
+  function draw() {
+    wires.innerHTML = cables.map((c) => { const a = Mini.rect(P(c.from)), b = Mini.rect(P(c.to)); const x1 = a.right - 4, y1 = a.top + a.height / 2, x2 = b.left + 4, y2 = b.top + b.height / 2; const dy = 70;
+      return `<path class="${c.conv ? "conv" : ""}" d="M${x1} ${y1} C${x1 + 60} ${y1 + dy}, ${x2 - 60} ${y2 + dy}, ${x2} ${y2}"/><circle cx="${x1}" cy="${y1}" r="4" stroke="var(--progress)"/><circle cx="${x2}" cy="${y2}" r="4" stroke="${c.conv ? "var(--agent)" : "var(--progress)"}"/>${c.conv ? `<text x="${(x1 + x2) / 2 - 40}" y="${Math.max(y1, y2) + dy - 12}">+1 agent step</text>` : ""}`; }).join("");
+  }
+  function flow() {
+    const best = [...Q].sort((a, b) => a[1] - b[1])[0];
+    if (cables.some((c) => c.to === "n")) $(f.bodies[1], "#pc-notein").innerHTML = `<p class="meta" style="margin:0 0 4px">${I("link", 11)} Live from Coach quotes</p>${qTable()}`;
+    if (cables.some((c) => c.to === "c")) { const cal = $(f.bodies[2], "#pc-cal"); $$(cal, ".new").forEach((n) => n.remove()); cal.insertAdjacentHTML("afterbegin", `<div class="pc-ev new"><span class="num meta">${best[2]}</span>Coach pickup, ${esc(best[0])} (cheapest, £${best[1].toLocaleString("en-GB")})<span class="meta" style="margin-left:auto">agent converted</span></div>`); }
+  }
+  function connect(from, to) {
+    if (cables.some((c) => c.from === from && c.to === to)) return Mini.toast({ text: "Already wired", icon: "link", ms: 2000 });
+    const tIn = P(to).dataset.type, tOut = P(from).dataset.type, conv = tIn !== tOut;
+    ask({
+      title: `Wire ${nameOf[from]} into ${nameOf[to]}`, sub: "A cable is a live subscription, mediated by Mini like any other call",
+      pills: pill(conv ? "agent" : "progress", conv ? `${tOut} → ${tIn}, agent converts` : `${tOut} → ${tIn}`, conv ? "agent" : "link"),
+      because: `Because you joined <b>Out · ${tOut}</b> on Coach quotes to <b>In · ${tIn}</b> on ${nameOf[to]}.`,
+      cells: { what: conv ? "Write 1 event when quotes change" : "Write the quotes table into the note", whatSub: conv ? "The agent picks the cheapest pickup" : "Live: updates as quotes change", where: `${nameOf[to]} · this Mac`, whereSub: "Nothing leaves your Mac", cost: conv ? "About $0.01 a change" : "Free", costSub: conv ? "One agent step each time" : "No agent in the middle", undo: "30 days", undoSub: "Unplug any time; History keeps each write", undoKind: "yes" },
+      always: `Always for ${nameOf[from]} → ${nameOf[to]}`,
+      note: "The cable shows in the Trust ledger. Unplugging stops the flow; what was written stays until you undo it.",
+      onDecide: (d) => {
+        if (d === "deny" || d === "dismiss") return;
+        cables.push({ from, to, conv }); draw(); flow();
+        Mini.toast({ text: `Wired into ${nameOf[to]}`, sub: d === "always" ? "Always, for this pair." : d === "task" ? "For this task." : "Once: unplugs when you close the layout.", icon: "link", actions: [{ label: "Unplug", run: () => unplug(from, to) }] });
+        Mini.island.set({ kind: "plain", icon: "link", text: `${cables.length} cable${cables.length > 1 ? "s" : ""} live` });
+      },
+    });
+  }
+  function unplug(from, to) { const i = cables.findIndex((c) => c.from === from && c.to === to); if (i < 0) return; cables.splice(i, 1); draw(); Mini.island.set(cables.length ? { kind: "plain", icon: "link", text: `${cables.length} cable live` } : null); Mini.toast({ text: "Unplugged", sub: "Already written lines stay; undo them in History.", icon: "link", ms: 3000 }); }
+  f.shell.addEventListener("click", (e) => {
+    const p = e.target.closest(".pc-port"); if (!p) return;
+    if (p.dataset.dir === "out") { armed = armed === p.dataset.port ? null : p.dataset.port; p.setAttribute("aria-pressed", String(!!armed)); f.shell.classList.toggle("pc-armed", !!armed); return; }
+    if (!armed) { const c = cables.find((x) => x.to === p.dataset.port); if (c) return Mini.menu(p, [{ icon: "link", label: "Unplug from Coach quotes", onClick: () => unplug(c.from, c.to) }]); return Mini.toast({ text: "Pick an output first", sub: "Out · table on Coach quotes.", icon: "info", ms: 2500 }); }
+    const from = armed; armed = null; P(from).setAttribute("aria-pressed", "false"); f.shell.classList.remove("pc-armed");
+    connect(from, p.dataset.port);
+  });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && armed) { P(armed).setAttribute("aria-pressed", "false"); armed = null; f.shell.classList.remove("pc-armed"); } });
+  $(f.bodies[0], "#pc-drop").addEventListener("click", (e) => { Q[1][1] = 1490; Q[1][2] = "08:15"; $(f.bodies[0], "#pc-q").innerHTML = qTable(); flow(); e.currentTarget.disabled = true; Mini.toast({ text: "Mill Coaches: £1,490", sub: cables.length ? "Wired panes updated." : "No cables yet.", icon: "chart", ms: 3000 }); });
+  window.addEventListener("resize", draw);
+
+})();
+</script>
+</body>
+</html>

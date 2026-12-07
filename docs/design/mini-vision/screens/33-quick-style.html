@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 33 Quick Style</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* The Look panel: markup from ui/shell/src/frame/QuickStyle.tsx, look from frame/quickStyle.css (.qs-* in mini-ui.css),
+   layout glyphs from frame/LayoutPicker.tsx (LayoutGlyph). Every control writes the same root attributes the app does
+   (state/appearance.ts: data-accent, data-density, data-transparency, data-contrast; data-motion; --text-scale; the
+   shell's data-tint), so the window behind it changes live. */
+.mk-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.mk-doc { position: absolute; inset: 0; overflow: auto; padding: 28px max(28px, calc((100% - 680px) / 2)) 40px; font-size: calc(14.5px * var(--text-scale)); line-height: 1.7; }
+.mk-doc h1 { font-size: calc(22px * var(--text-scale)); line-height: 1.25; margin: 0 0 10px; letter-spacing: -0.015em; }
+.mk-doc p { margin: 0 0 12px; }
+.mk-doc .row { display: flex; gap: 8px; margin: 16px 0; flex-wrap: wrap; }
+.mk-list { position: absolute; inset: 0; overflow: auto; padding: 12px; display: flex; flex-direction: column; gap: 6px; }
+.mk-list .card { padding: 10px 12px; display: flex; gap: 10px; align-items: center; font-size: var(--fs-body); }
+.mk-list .card b { flex: 1; font-weight: 550; }
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc, root = document.documentElement;
+  const THEMES = [["light", "Light"], ["dark", "Dark"], ["system", "System"]];
+  const ACCENTS = [["system", "System", "", ""], ["blue", "Blue", "#0a63d6", "#2a6fe3"], ["violet", "Violet", "#7c3fd6", "#8750e3"], ["pink", "Pink", "#c4246e", "#cc3579"], ["red", "Red", "#d0281f", "#d63a30"], ["orange", "Orange", "#b04a00", "#c2570a"], ["green", "Green", "#1a7a35", "#23833c"], ["graphite", "Graphite", "#5c5f66", "#6e7179"]];
+  const SYSTEM_SWATCH = "conic-gradient(#ff3b30, #ff9500, #ffcc00, #34c759, #007aff, #af52de, #ff2d55, #ff3b30)";
+  const TEXT = [["small", "Small", 0.9, 10.5], ["default", "Default", 1, 12.5], ["large", "Large", 1.15, 14.5], ["larger", "Larger", 1.3, 16.5]];
+  const TINTS = [["clear", "Clear", "transparent"], ["orange", "Orange", "rgb(255, 149, 0)"], ["green", "Green", "rgb(52, 199, 89)"], ["blue", "Blue", "rgb(10, 132, 255)"]];
+  const PRESETS = [["solo", "Single stage", "Full", 1, [1], false], ["split-even", "Even split (50 / 50)", "50/50", 2, [1, 1], false], ["split-focus-left", "Focus left (67 / 33)", "67/33", 2, [2, 1], false], ["split-focus-right", "Focus right (33 / 67)", "33/67", 2, [1, 2], false], ["triple-even", "Three columns", "3 Cols", 3, [1, 1, 1], false], ["triple-center", "Center stage (25 / 50 / 25)", "25/50/25", 3, [1, 2, 1], false], ["main-dock", "Main + bottom dock", "Main + Dock", 1, [1], true], ["split-dock", "Split + bottom dock", "Split + Dock", 2, [1, 1], true]];
+  const LOOKS = [
+    { id: "builtin:default", name: "Default", theme: "light", accent: "system", density: "comfortable", text: "default", motion: "system", tint: "clear" },
+    { id: "builtin:focus", name: "Focus", theme: "light", accent: "graphite", density: "compact", text: "default", motion: "system", tint: "clear" },
+    { id: "builtin:presentation", name: "Presentation", theme: "light", accent: "blue", density: "comfortable", text: "larger", motion: "reduced", tint: "clear" },
+    { id: "builtin:night", name: "Night", theme: "dark", accent: "orange", density: "comfortable", text: "default", motion: "system", tint: "orange" },
+    { id: "user:writing", name: "Writing", theme: "light", accent: "green", density: "comfortable", text: "large", motion: "system", tint: "green" },
+  ];
+  const S = { theme: "light", accent: "system", density: "comfortable", text: "default", motion: "system", transparency: false, contrast: false, sbLayout: "browser", rail: false, tint: "clear", preset: "split-focus-left", look: "builtin:default", saved: "Trip planning" };
+
+  // ---------------------------------------------------------------- the window behind
+  const doc = `<div class="mk-app"><div class="mk-doc"><h1>Field notes: autumn walks</h1><p>Three routes along the river, each under two hours. The north loop is the quietest in the morning; the mill path floods after rain.</p><div class="row"><button type="button" class="btn primary">Share</button><button type="button" class="btn">Add photo</button><span class="chip">#walks</span><span class="chip">#autumn</span></div><p>Bring the small camera. Ask Noor about the ferry times on Sundays.</p></div></div>`;
+  const list = `<div class="mk-app"><div class="mk-list">${[["North loop", "6.2 km"], ["Mill path", "4.8 km"], ["Ridge and back", "9.1 km"], ["Ferry crossing", "3.0 km"]].map((r) => `<div class="card">${I("map", 15)}<b>${r[0]}</b><span class="muted num">${r[1]}</span></div>`).join("")}</div></div>`;
+  const third = `<div class="mk-app"><div class="mk-list">${[["Sat", "Sunny, 14°"], ["Sun", "Showers, 11°"], ["Mon", "Cloudy, 12°"]].map((r) => `<div class="card">${I("cal", 15)}<b>${r[0]}</b><span class="muted">${r[1]}</span></div>`).join("")}</div></div>`;
+  let f, panel = null;
+  function build() {
+    const p = PRESETS.find((x) => x[0] === S.preset);
+    const all = [{ app: "notes", title: "Field notes", html: doc }, { app: "files", title: "Routes", html: list }, { app: "schedule", title: "Weekend", html: third }];
+    f = Mini.frame({
+      sidebar: S.rail ? "rail" : { workspace: "Personal", user: "Sam Rivera", pins: ["browser", "notes", "files", "schedule", "terminal"], layouts: [{ name: "Trip planning", hint: "2 panes", cols: 2, sel: S.saved === "Trip planning" }, { name: "Writing", hint: "1 pane", cols: 1, sel: S.saved === "Writing" }],
+        sections: [{ title: "Today", rows: [{ app: "notes", title: "Field notes", sel: true }, { app: "files", title: "Routes" }, { app: "schedule", title: "Weekend" }] }] },
+      title: "Field notes",
+      theme: isDark() ? "dark" : "light",
+      panes: all.slice(0, p[3]).map((x, i) => Object.assign(x, { width: p[4][i] })),
+      focus: 0,
+    });
+    f.shell.dataset.tint = S.tint === "clear" ? "" : S.tint;
+    if (f.sidebar) f.sidebar.dataset.tint = S.tint === "clear" ? "" : S.tint;
+    f.band.querySelector(".tb-controls").addEventListener("click", () => (panel ? close() : open()));
+    if (panel) f.shell.appendChild(panel);
+  }
+  const isDark = () => S.theme === "dark" || (S.theme === "system" && !!window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches);
+  function applyRoot() {
+    const dark = isDark();
+    root.classList.toggle("dark", dark);
+    const at = (k, v, def) => { if (v === def) root.removeAttribute(k); else root.setAttribute(k, v); };
+    at("data-accent", S.accent, "system"); at("data-density", S.density, "comfortable");
+    at("data-transparency", S.transparency ? "reduced" : "system", "system"); at("data-contrast", S.contrast ? "more" : "system", "system");
+    at("data-motion", S.motion, "system");
+    root.style.setProperty("--text-scale", String(TEXT.find((t) => t[0] === S.text)[2]));
+    if (f) { f.shell.dataset.tint = S.tint === "clear" ? "" : S.tint; if (f.sidebar) f.sidebar.dataset.tint = S.tint === "clear" ? "" : S.tint; }
+  }
+  const swatchOf = (a) => { const x = ACCENTS.find((v) => v[0] === a); return a === "system" ? SYSTEM_SWATCH : root.classList.contains("dark") ? x[3] : x[2]; };
+  function glyph(mode, weights, dock, w, h) {
+    const pad = 1.5, gap = 1.6, r = 1.6, iw = w - pad * 2, ih = h - pad * 2, sum = weights.reduce((a, b) => a + b, 0), free = iw - gap * (mode - 1);
+    const dockH = dock ? Math.round(ih * 0.34) : 0, colH = dock ? ih - dockH - gap : ih;
+    let x = pad; const rects = weights.map((wt) => { const cw = (wt / sum) * free, s = `<rect x="${x.toFixed(2)}" y="${pad}" width="${cw.toFixed(2)}" height="${colH}" rx="${r}" class="lp-col"/>`; x += cw + gap; return s; }).join("");
+    return `<svg class="lp-glyph" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-hidden="true" focusable="false">${rects}${dock ? `<rect x="${pad}" y="${pad + colH + gap}" width="${iw}" height="${dockH}" rx="${r}" class="lp-dock"/>` : ""}</svg>`;
+  }
+  const radioRow = (cls, label, key, items, face) => `<div role="radiogroup" aria-label="${esc(label)}" class="${cls}" data-key="${key}">${items.map(([v, l], i) => `<button type="button" role="radio" aria-checked="${S[key] === v}" aria-label="${esc(l)}" title="${esc(l)}" tabindex="${S[key] === v ? 0 : -1}" data-v="${v}">${face(v, l)}</button>`).join("")}</div>`;
+  const seg = (label, key, items) => `<div role="tablist" aria-label="${esc(label)}" class="mini-seg" data-key="${key}">${items.map(([v, l]) => { const on = S[key] === v; return `<button type="button" role="tab" aria-selected="${on}" tabindex="${on ? 0 : -1}" data-v="${v}"${on ? ' style="background:var(--raised);box-shadow:var(--pill-shadow)"' : ""}>${l}</button>`; }).join("")}</div>`;
+  const row = (label, inner) => `<div class="qs-row"><span class="qs-l">${esc(label)}</span><div class="qs-c">${inner}</div></div>`;
+  const sw = (label, key, on, hint) => `<button type="button" class="qs-switch${on ? " on" : ""}" aria-pressed="${on}" title="${esc(hint || label)}" data-sw="${key}"><span class="qs-knob" aria-hidden="true"></span><span class="qs-sw-t">${esc(label)}</span></button>`;
+  let naming = false, err = "";
+  function body() {
+    return `<section class="qs-sec" aria-labelledby="qs-h-looks"><h3 class="qs-h" id="qs-h-looks">Looks</h3>
+  <div class="qs-looks" role="group" aria-label="Looks">${LOOKS.map((l) => `<span class="qs-look${S.look === l.id ? " on" : ""}"><button type="button" class="qs-look-b" aria-pressed="${S.look === l.id}" data-look="${l.id}" title="${esc(`${l.name}: ${l.theme} theme, ${l.accent} accent, ${l.density}, ${l.text} text`)}"><span class="qs-look-sw" aria-hidden="true" data-theme="${l.theme}" style="--qs-sw:${swatchOf(l.accent)}"></span>${esc(l.name)}</button>${l.id.startsWith("builtin:") ? "" : `<button type="button" class="qs-look-x" aria-label="Delete the Look ${esc(l.name)}" title="Delete" data-dellook="${l.id}">${I("x", 10)}</button>`}</span>`).join("")}${naming ? "" : `<button type="button" class="qs-look-b add" data-a="name" title="Save what is on screen as a Look">${I("plus", 11)}Save current as Look…</button>`}</div>
+  ${naming ? `<form class="qs-save" aria-label="Save current as Look"><input class="qs-input" type="text" id="qs-look-name" aria-label="Look name" placeholder="Name" maxlength="24"${err ? ' aria-invalid="true" aria-describedby="qs-look-err"' : ""}><button type="submit" class="qs-btn primary">Save</button><button type="button" class="qs-btn" data-a="cancel">Cancel</button>${err ? `<div class="qs-err" id="qs-look-err" role="alert">${esc(err)}</div>` : ""}</form>` : ""}
+</section>
+<section class="qs-sec" aria-labelledby="qs-h-theme"><h3 class="qs-h" id="qs-h-theme">Theme</h3>${radioRow("qs-theme", "Theme", "theme", THEMES, (v, l) => `<span class="qs-wire ${v}" aria-hidden="true"><span class="qs-w-side"></span><span class="qs-w-band"></span><span class="qs-w-pane a"></span><span class="qs-w-pane b"></span><span class="qs-w-dot"></span></span><span class="qs-cap">${l}</span>`)}</section>
+<section class="qs-sec" aria-labelledby="qs-h-accent"><h3 class="qs-h" id="qs-h-accent">Accent</h3>${radioRow("qs-swatches", "Accent colour", "accent", ACCENTS, (v) => `<span class="qs-sw" aria-hidden="true" style="background:${swatchOf(v)}"></span>`)}</section>
+<section class="qs-sec" aria-labelledby="qs-h-size"><h3 class="qs-h" id="qs-h-size">Size and motion</h3>
+  ${row("Density", seg("Density", "density", [["comfortable", "Comfortable"], ["compact", "Compact"]]))}
+  ${row("Text", seg("Text size", "text", TEXT.map((t) => [t[0], `<span aria-hidden="true" style="font-size:calc(${t[3]}px * var(--text-scale));font-weight:600">A</span><span class="mk-sr">${t[1]}</span>`])))}
+  ${row("Motion", seg("Motion", "motion", [["system", "System"], ["full", "Full"], ["reduced", "Reduced"]]))}
+  <div class="qs-switches" role="group" aria-label="Switches">${sw("Reduce motion", "motion", S.motion === "reduced")}${sw("Reduce transparency", "transparency", S.transparency, "Menus, the palette and the sidebar turn solid")}${sw("Increase contrast", "contrast", S.contrast, "Stronger borders and secondary text, solid surfaces")}</div>
+</section>
+<section class="qs-sec" aria-labelledby="qs-h-sidebar"><h3 class="qs-h" id="qs-h-sidebar">Sidebar</h3>
+  ${row("Layout", seg("Sidebar layout", "sbLayout", [["thread", "Thread"], ["browser", "Browser"], ["day", "Day"], ["stacks", "Stacks"]]))}
+  ${row("Width", seg("Sidebar", "width", [["full", "Expanded"], ["rail", "Collapsed"]]).replace(/data-key="width"/, 'data-key="width"'))}
+  ${row("Tint", radioRow("qs-swatches tint", "Sidebar colour", "tint", TINTS, (v) => `<span class="qs-sw${v === "clear" ? " clear" : ""}" aria-hidden="true"${v === "clear" ? "" : ` style="background:${TINTS.find((t) => t[0] === v)[2]}"`}></span>`))}
+</section>
+<section class="qs-sec" aria-labelledby="qs-h-layout"><h3 class="qs-h" id="qs-h-layout">Layout</h3>
+  <div class="qs-presets" role="group" aria-label="Pane arrangements">${PRESETS.map((p) => `<button type="button" class="qs-preset${S.preset === p[0] ? " on" : ""}" aria-pressed="${S.preset === p[0]}" aria-label="${esc(p[1])}" title="${esc(p[1])}" data-preset="${p[0]}">${glyph(p[3], p[4], p[5], 28, 19)}<span class="qs-cap">${esc(p[2])}</span></button>`).join("")}</div>
+  ${PRESETS.find((p) => p[0] === S.preset)[3] > 1 ? `<div class="qs-chips"><button type="button" class="qs-chip" data-a="swap">${I("columns", 12)}Swap panes</button></div>` : ""}
+  <div class="qs-saved" role="group" aria-label="Saved layouts">${[["Trip planning", 2], ["Writing", 1]].map(([n, m]) => `<button type="button" class="qs-sl${S.saved === n ? " on" : ""}" aria-pressed="${S.saved === n}" aria-label="Apply ${n}" title="${n}: ${m} pane${m > 1 ? "s" : ""}" data-saved="${n}">${glyph(m, m > 1 ? [2, 1] : [1], false, 22, 15)}<span class="qs-sl-n">${n}</span></button>`).join("")}</div>
+</section>`;
+  }
+  function draw(focusSel) {
+    S.width = S.rail ? "rail" : "full";
+    panel.querySelector(".qs-body").innerHTML = body();
+    if (focusSel) { const t = panel.querySelector(focusSel); t && t.focus(); }
+  }
+  const say = (m) => { const l = panel.querySelector("#qs-live"); l.textContent = ""; setTimeout(() => { l.textContent = m; }, 30); };
+  function set(key, v, focusSel) {
+    if (key === "width") { S.rail = v === "rail"; build(); }
+    else { S[key] = v; if (key === "preset") { S.saved = null; build(); } }
+    if (["theme", "accent", "density", "text", "motion", "tint", "transparency", "contrast"].includes(key)) S.look = null;
+    applyRoot(); draw(focusSel);
+  }
+  function open() {
+    panel = document.createElement("div");
+    panel.className = "qs"; panel.setAttribute("role", "dialog"); panel.setAttribute("aria-label", "Appearance and layout"); panel.tabIndex = -1; panel.dataset.ready = "1";
+    panel.style.setProperty("--qs-top", "54px");
+    panel.innerHTML = `<div class="qs-head"><span class="qs-title">Look</span><span class="qs-kbd" aria-hidden="true">⇧⌘L</span><span class="qs-grow"></span><button type="button" class="ib" aria-label="Close" title="Close" data-a="close">${I("x", 16)}</button></div><div class="qs-body"></div><div class="qs-foot"><button type="button" class="qs-btn" data-a="edit">${I("edit", 12)}Edit layout…<span class="qs-k">⇧⌘E</span></button><button type="button" class="qs-btn" data-a="reset">${I("refresh", 12)}Reset appearance</button><button type="button" class="qs-btn" data-a="settings">${I("gear", 12)}All settings…</button></div><span class="mk-sr" id="qs-live" role="status" aria-live="polite"></span>`;
+    f.shell.appendChild(panel);
+    draw('.qs-theme [aria-checked="true"]');
+    panel.addEventListener("click", onClick);
+    panel.addEventListener("submit", onSubmit);
+    panel.addEventListener("keydown", onKey);
+    f.band.querySelector(".tb-controls").setAttribute("aria-expanded", "true");
+  }
+  function close() { if (!panel) return; panel.remove(); panel = null; const c = f.band.querySelector(".tb-controls"); c.setAttribute("aria-expanded", "false"); c.focus(); }
+  function onClick(e) {
+    const b = e.target.closest("button"); if (!b) return;
+    const grp = b.closest("[data-key]");
+    if (b.dataset.a === "close") return close();
+    if (b.dataset.a === "name") { naming = true; err = ""; draw("#qs-look-name"); return; }
+    if (b.dataset.a === "cancel") { naming = false; err = ""; draw('[data-a="name"]'); return; }
+    if (b.dataset.a === "swap") { Mini.toast({ text: "Swapped the panes" }); return; }
+    if (b.dataset.a === "reset") { Object.assign(S, { theme: "light", accent: "system", density: "comfortable", text: "default", motion: "system", transparency: false, contrast: false, tint: "clear", look: "builtin:default" }); applyRoot(); build(); draw(); say("Appearance reset."); return; }
+    if (b.dataset.a === "edit" || b.dataset.a === "settings") { close(); Mini.toast({ text: b.dataset.a === "edit" ? "Editing the layout" : "Opened Settings › Appearance" }); return; }
+    if (b.dataset.look) { const l = LOOKS.find((x) => x.id === b.dataset.look); Object.assign(S, { theme: l.theme, accent: l.accent, density: l.density, text: l.text, motion: l.motion, tint: l.tint }); applyRoot(); S.look = l.id; build(); draw(`[data-look="${l.id}"]`); say(`${l.name} Look applied.`); return; }
+    if (b.dataset.dellook) { const i = LOOKS.findIndex((x) => x.id === b.dataset.dellook), l = LOOKS[i]; LOOKS.splice(i, 1); if (S.look === l.id) S.look = null; draw('[data-a="name"]'); say(`Deleted the Look ${l.name}.`); return; }
+    if (b.dataset.sw) { const k = b.dataset.sw; if (k === "motion") set("motion", S.motion === "reduced" ? "system" : "reduced", `[data-sw="motion"]`); else set(k, !S[k], `[data-sw="${k}"]`); return; }
+    if (b.dataset.preset) return set("preset", b.dataset.preset, `[data-preset="${b.dataset.preset}"]`);
+    if (b.dataset.saved) { S.saved = b.dataset.saved; S.preset = b.dataset.saved === "Writing" ? "solo" : "split-focus-left"; build(); draw(`[data-saved="${b.dataset.saved}"]`); return; }
+    if (grp && b.dataset.v) { const k = grp.dataset.key; set(k, b.dataset.v, `[data-key="${k}"] [data-v="${b.dataset.v}"]`); }
+  }
+  function onSubmit(e) {
+    e.preventDefault();
+    const n = panel.querySelector("#qs-look-name").value.trim();
+    if (!n) { err = "Give the Look a name."; draw("#qs-look-name"); return; }
+    const id = "user:" + n.toLowerCase().replace(/\W+/g, "-");
+    const was = LOOKS.findIndex((l) => l.name.toLowerCase() === n.toLowerCase());
+    const look = { id, name: n, theme: S.theme, accent: S.accent, density: S.density, text: S.text, motion: S.motion, tint: S.tint };
+    if (was >= 0) LOOKS[was] = look; else LOOKS.push(look);
+    S.look = id; naming = false; err = ""; draw(`[data-look="${id}"]`); say(`Saved the Look ${n}.`);
+  }
+  function onKey(e) {
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); if (naming) { naming = false; err = ""; draw('[data-a="name"]'); } else close(); return; }
+    if (e.key === "Tab") { // focus stays inside the panel
+      const all = [...panel.querySelectorAll('button:not([disabled]):not([tabindex="-1"]), input')];
+      const i = all.indexOf(document.activeElement);
+      if (e.shiftKey && i <= 0) { e.preventDefault(); all[all.length - 1].focus(); } else if (!e.shiftKey && i === all.length - 1) { e.preventDefault(); all[0].focus(); }
+      return;
+    }
+    const grp = e.target.closest && e.target.closest("[data-key]"); if (!grp) return;
+    const bs = [...grp.querySelectorAll("[data-v]")], i = bs.indexOf(e.target), k = e.key;
+    const n = k === "Home" ? 0 : k === "End" ? bs.length - 1 : k === "ArrowRight" || k === "ArrowDown" ? (i + 1) % bs.length : k === "ArrowLeft" || k === "ArrowUp" ? (i - 1 + bs.length) % bs.length : -1;
+    if (n < 0 || i < 0) return;
+    e.preventDefault(); set(grp.dataset.key, bs[n].dataset.v, `[data-key="${grp.dataset.key}"] [data-v="${bs[n].dataset.v}"]`);
+  }
+  document.addEventListener("keydown", (e) => { if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key === "l" || e.key === "L")) { e.preventDefault(); panel ? close() : open(); } });
+  // A press outside closes it, like the kit's pop-up manager.
+  document.addEventListener("mousedown", (e) => { if (panel && !panel.contains(e.target) && !e.target.closest(".tb-controls")) close(); }, true);
+
+  if (new URLSearchParams(location.search).get("theme") === "dark") S.theme = "dark"; // ?theme=dark
+  build();
+  Mini._theme = undefined; // from here the panel's Theme control decides
+  applyRoot();
+  open();
+})();
+</script>
+</body>
+</html>

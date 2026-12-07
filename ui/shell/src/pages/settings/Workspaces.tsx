@@ -6,6 +6,8 @@ import { refreshContexts, switchContext } from "../../state";
 import { current } from "../../state/environments";
 import { useContexts } from "../common/data";
 import { useAction } from "../common/hooks";
+import { teamGaps } from "../common/teamLogic";
+import { TeamWorkspace } from "../common/TeamWorkspace";
 import { ConfirmDialog, Loading } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { SectionHead, RowMenu, Setting, SettingGroup } from "./SettingsUi";
@@ -46,6 +48,11 @@ export function Workspaces(props: PageProps) {
           ))
         )}
       </SettingGroup>
+      {teamGaps(t).map((g) => (
+        <SettingGroup id={`team-${g.account.id}-${g.kind === "no-org" ? "org" : g.org.id}`} title={g.kind === "no-org" ? `Team on ${g.account.portalUrl.replace(/^https?:\/\//, "")}` : g.org.name}>
+          <div style={{ padding: "8px 0 14px" }}><TeamWorkspace gap={g} onDone={() => props.toast("Team workspace created")} /></div>
+        </SettingGroup>
+      ))}
 
       {edit && <WorkspaceDialog ws={edit.ws} names={names} onClose={() => setEdit(undefined)} onSaved={(msg) => { setEdit(undefined); props.toast(msg); void refreshContexts(); }} />}
       {del && (

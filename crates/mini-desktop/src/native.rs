@@ -19,12 +19,13 @@ use crate::edge::{Debounce, Edge};
 use crate::events::{Emitter, EventSink};
 use crate::ipc::{GrowEdge, StageOp, WindowRequest};
 use crate::magnet;
+use crate::memory_pressure::PressureLevel;
 use crate::registry::{WindowInfo, MAIN_WINDOW};
 use crate::binding::{notice_request, rebind_steps, restore_may_switch, settle, Binding, NoticeClick, RebindStep, Environments, Generation, OpenFor, Remembered, Settle, SwitchReply, Ticket};
 use mini_host::environments::BindError;
 use crate::window_state::{full_stage_width, grown_width, place_pop, plan_restore, pop_key, strip_width, EnvironmentId, MonitorRect, OpenPop, OpenPops, PopStates, POP_WORKSPACE, WindowState, MAX_POP_WINDOWS, MIN_HEIGHT, MIN_WIDTH, POP_MIN_HEIGHT, POP_MIN_WIDTH, STRIP_MIN_WIDTH};
 use crate::geometry::{self, Viewport};
-use crate::occlusion::{Effect, Occlusion, Shot};
+use crate::occlusion::{Effect, Mode, Occlusion, Shot};
 use crate::ops::{allow_child_navigation, scheme_of, Bounds, Store};
 use crate::registry::Registry;
 use crate::scripts;
@@ -56,8 +57,8 @@ type ReplySlot = Arc<Mutex<Option<Reply>>>;
 /// Things that finish later on the main thread and must come back to [`Native`] through the event loop.
 #[derive(Debug)]
 pub enum NativeNote {
-    /// A snapshot for occlusion in window `win`: base64 PNG, or why it failed.
-    Shot { win: String, gen: u64, id: String, png: Result<String, String> },
+    /// A snapshot for occlusion in window `win`: base64 JPEG ([`crate::occlusion::SNAPSHOT_FORMAT`]), or why it failed.
+    Shot { win: String, gen: u64, id: String, data: Result<String, String> },
     /// The shell page of window `win` started loading (a reload): whatever it held is gone.
     ShellLoading { win: String },
     /// The person pressed a pointer in a native page. Its owning shell receives no DOM event.
@@ -71,6 +72,10 @@ pub enum NativeNote {
     /// The shell was handed a handoff but its answer did not come back within [`PopHandoff::ANSWER_DEADLINE`] (a
     /// callback lost to a reload, a hung evaluation). Whether it was accepted is unknown: the opener is told so.
     PopHandoffUnconfirmed { opener: String, win: String, nonce: String },
+    /// A background scan of the installed applications finished ([`Native::refresh_system_apps`]).
+    SystemAppsScanned(Vec<crate::sysapps::SystemApp>),
+    /// An agent call found no agent in the document: run it again with the bundle ([`AgentCall::run`]).
+    AgentNeedsBundle(AgentCall),
 }
 
 /// Posts a [`NativeNote`] to the event loop.
@@ -78,6 +83,32 @@ pub type Notify = Arc<dyn Fn(NativeNote) + Send + Sync>;
 
 /// Done callback of a snapshot: base64 PNG or an error message.
 type SnapDone = Box<dyn FnOnce(Result<String, String>) + 'static>;
+
+/// Use the snapshot path where AppKit's WebKit observation is incompatible with changing the shell view's class.
+fn window_occlusion_mode() -> Mode {
+    #[cfg(target_os = "macos")]
+    {
+        let version = objc2_foundation::NSProcessInfo::processInfo().operatingSystemVersion();
+        macos_occlusion_mode(version.majorVersion)
+    }
+    #[cfg(not(target_os = "macos"))]
+    Mode::Snapshot
+}
+
+#[cfg(target_os = "macos")]
+fn macos_occlusion_mode(major: isize) -> Mode {
+    if major >= 27 { Mode::Snapshot } else { Mode::Lift }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn macos_27_uses_the_snapshot_path_without_webview_class_swizzling() {
+    assert_eq!(macos_occlusion_mode(26), Mode::Lift);
+    assert_eq!(macos_occlusion_mode(27), Mode::Snapshot);
+    assert_eq!(macos_occlusion_mode(28), Mode::Snapshot);
+    let system = objc2_foundation::NSProcessInfo::processInfo().operatingSystemVersion();
+    assert_eq!(window_occlusion_mode(), macos_occlusion_mode(system.majorVersion));
+}
 
 /// Fixed identifiers of the persistent website data stores on macOS 14+ (older systems share the default store).
 #[cfg(target_os = "macos")]
@@ -574,6 +605,51 @@ fn inspector_navigation_allowed(url: &str, port: u16) -> bool {
 }
 
 const MAX_INSPECTORS: usize = 8;
+/// How often the clipboard is looked at while a Mini window is on screen (macOS keeps no change notification).
+const CLIPBOARD_POLL: std::time::Duration = std::time::Duration::from_millis(1500);
+/// How often an idle page on screen has its URL looked at, for changes no event reports (`pushState`).
+const URL_POLL_IDLE: std::time::Duration = std::time::Duration::from_secs(2);
+/// How long after a press in a page, a command to a page or a noticed URL change the URL is looked at every tick: the
+/// moments a single-page app changes its route, often several times in a row.
+const URL_POLL_HOT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// When [`Native::tick`] looks at the URLs of the pages on screen. Every tick while hot (see [`URL_POLL_HOT`]), else
+/// every [`URL_POLL_IDLE`]. A look not taken while no page was on screen stays due, so a window coming back on screen
+/// gets its look at the next tick, as before.
+#[derive(Debug, Clone, Copy)]
+struct UrlPoll {
+    due: Instant,
+    hot_until: Instant,
+}
+
+impl UrlPoll {
+    fn new(now: Instant) -> Self {
+        Self { due: now, hot_until: now }
+    }
+
+    /// Something that may change a page's URL without a load event happened: look every tick for a while.
+    fn activity(&mut self, now: Instant) {
+        self.hot_until = self.hot_until.max(now + URL_POLL_HOT);
+    }
+
+    /// Whether a tick at `now` should look (and so whether the 500 ms tick is wanted while a page is on screen).
+    fn wanted(&self, now: Instant) -> bool {
+        now >= self.due || now < self.hot_until
+    }
+
+    /// The next look, for the event loop's wake-up, when it is not wanted yet; a wanted one rides the tick instead (a
+    /// past deadline would make the loop spin until the tick comes round).
+    fn deadline(&self, now: Instant) -> Option<Instant> {
+        (!self.wanted(now)).then_some(self.due)
+    }
+
+    fn looked(&mut self, now: Instant, changed: bool) {
+        self.due = now + URL_POLL_IDLE;
+        if changed {
+            self.activity(now);
+        }
+    }
+}
 
 pub const PALETTE_WINDOW: &str = "palette";
 pub const MENUBAR_WINDOW: &str = "menubar";
@@ -592,6 +668,44 @@ const PALETTE_W: f64 = 680.0;
 const PALETTE_H: f64 = 470.0;
 const MENUBAR_W: f64 = 328.0;
 const MENUBAR_H: f64 = 380.0;
+/// How long a hidden palette or menu bar popover keeps its webview (and the WebContent process behind it): reopening
+/// within this is instant; after it the window is let go and the next open builds it again, as its first open did.
+const AUX_KEEP_HIDDEN: std::time::Duration = std::time::Duration::from_secs(60);
+/// Hidden auxiliary webviews are let go only on macOS (the one platform where an auxiliary window is already dropped
+/// mid-session, the island).
+const RELEASE_HIDDEN_AUX: bool = cfg!(target_os = "macos");
+
+/// When a hidden palette or menu bar popover is let go: [`AUX_KEEP_HIDDEN`] after it was hidden (at once if memory was
+/// already tight), never while shown.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+struct AuxIdle(Option<Instant>);
+
+impl AuxIdle {
+    fn shown(&mut self) {
+        self.0 = None;
+    }
+
+    /// Hidden at `now`; under `pressure` Warning or worse the deadline is `now`, so the next deadline check lets it go.
+    fn hidden(&mut self, now: Instant, pressure: PressureLevel) {
+        self.0 = Some(if pressure >= PressureLevel::Warning { now } else { now + AUX_KEEP_HIDDEN });
+    }
+
+    fn deadline(self) -> Option<Instant> {
+        self.0
+    }
+
+    /// Hidden for the whole grace period.
+    fn due(self, now: Instant) -> bool {
+        self.0.is_some_and(|d| d <= now)
+    }
+}
+
+/// Whether a palette or menu bar popover is let go now: never while shown, nor if it was never hidden on a platform
+/// that releases (`idle` unset); otherwise once hidden for [`AUX_KEEP_HIDDEN`], or at once when memory is tight
+/// (`pressure` Warning or worse).
+fn aux_release_due(shown: bool, idle: AuxIdle, now: Instant, pressure: PressureLevel) -> bool {
+    !shown && idle.deadline().is_some() && (pressure >= PressureLevel::Warning || idle.due(now))
+}
 
 struct AuxWin {
     view: WebView,
@@ -599,6 +713,8 @@ struct AuxWin {
     layer: Layer,
     window: Rc<Window>,
     shown: bool,
+    /// Palette and menu bar popover only: when this hidden window is let go.
+    idle: AuxIdle,
 }
 
 pub struct Native {
@@ -621,8 +737,16 @@ pub struct Native {
     /// Cached list of installed OS applications and when it was last refreshed.
     system_apps: Vec<crate::sysapps::SystemApp>,
     system_apps_scanned_at: Option<Instant>,
+    /// A scan runs on a background thread right now: never start a second one.
+    system_apps_scanning: Arc<std::sync::atomic::AtomicBool>,
+    /// Writes the window-state files off the main thread.
+    saver: crate::window_state::Saver,
+    /// When the clipboard is looked at next (macOS, while a window is visible); `None`: not polled.
+    next_clipboard_poll: Option<Instant>,
     /// Whether the host currently reports Mini as locked.
     locked: bool,
+    /// The OS memory pressure last settled ([`Native::release_hidden_aux_now`]); Warning or worse lets hidden aux go at once.
+    pressure: PressureLevel,
     /// Latest redacted background snapshot JSON for the menu bar popover.
     last_snapshot: Value,
     /// The main shell's latest summary of what Mini is doing, relayed to the menu bar popover (crate::glance).
@@ -658,11 +782,18 @@ pub struct Native {
     profile: PathBuf,
     pop_states: PopStates,
     pop_states_dirty: bool,
+    /// When the pages on screen next have their URL looked at ([`Native::tick`]).
+    url_poll: UrlPoll,
     /// The pop-outs that are open, saved for the next launch (`windows-open.json`).
     open_pops: OpenPops,
     /// No saving of the open set: while the saved windows come back, and once the app is quitting (the windows that
     /// close then are still "open" for the next launch).
     open_pops_frozen: bool,
+    /// The app is quitting: every window was hidden at once ([`Native::hide_for_quit`]) and nothing brings one back.
+    quitting: bool,
+    /// Pages that moved while their window's overlay holds occlusion, by window then page: only the latest place of
+    /// each page is kept, and [`Native::flush_occlusion_moves`] tells each shell once per event-loop pass.
+    occlusion_moves: BTreeMap<String, BTreeMap<String, Value>>,
     /// The workspace the open pop-outs belong to (their key in `open_pops`); [`POP_WORKSPACE`] until the host says.
     pop_workspace: String,
     // What every new window's shell needs.
@@ -835,7 +966,7 @@ impl Native {
         let mut windows = BTreeMap::new();
         windows.insert(
             MAIN_WINDOW.to_string(),
-            WinCtx { glass: Default::default(), main, layer, window, kind: WinKind::Main, occlusion: Occlusion::new(), viewport: Viewport::default(), full_width: None, binding, remembered: Remembered::new(environment), generation: Generation::default(), refused: HashSet::new() },
+            WinCtx { glass: Default::default(), main, layer, window, kind: WinKind::Main, occlusion: Occlusion::with_mode(window_occlusion_mode()), viewport: Viewport::default(), full_width: None, binding, remembered: Remembered::new(environment), generation: Generation::default(), refused: HashSet::new() },
         );
 
         let shared = Shared::new(profile, registry.clone(), sink.clone());
@@ -850,7 +981,11 @@ impl Native {
             clipboard: crate::clipboard::ClipboardHistory::default(),
             system_apps: Vec::new(),
             system_apps_scanned_at: None,
+            system_apps_scanning: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            saver: crate::window_state::Saver::spawn(),
+            next_clipboard_poll: None,
             locked: false,
+            pressure: PressureLevel::Normal,
             glance: crate::glance::GlanceCache::default(),
             last_snapshot: json!({
                 "locked": false,
@@ -881,8 +1016,11 @@ impl Native {
             profile: profile.to_path_buf(),
             pop_states: PopStates::load(profile),
             pop_states_dirty: false,
+            url_poll: UrlPoll::new(Instant::now()),
             open_pops: OpenPops::load(profile),
             open_pops_frozen: false,
+            quitting: false,
+            occlusion_moves: BTreeMap::new(),
             pop_workspace: POP_WORKSPACE.to_string(),
             dev_tools,
             vibrant,
@@ -1040,7 +1178,7 @@ impl Native {
         let origin = w.origin_window.clone();
         w.window.set_visible(false);
         drop(w);
-        if restore_focus {
+        if restore_focus && !self.quitting {
             if let Some(origin) = self.windows.get(&origin).filter(|w| (&origin != MAIN_WINDOW || self.main_visible()) && w.window.is_visible()) {
                 focus_ctx(origin);
             } else if self.main_visible() {
@@ -1093,13 +1231,25 @@ impl Native {
         }
     }
 
-    /// Anything for the event loop to wake up for: pages to watch, clipboard history (when unlocked on macOS), or a window geometry to save.
+    /// Whether the 500 ms tick has work: pages on screen whose URL may change without an event, or window geometry to
+    /// save. Pages in a hidden, minimized or fully covered window are not polled (their next look is when the window
+    /// is back on screen), so a Mini with no window on screen sleeps until an event arrives. The clipboard has its own,
+    /// slower, visibility-gated schedule ([`Native::tick_clipboard`]). Idle pages on screen are looked at every
+    /// [`URL_POLL_IDLE`] through [`Native::next_deadline`]; the tick runs only while a look is due or hot ([`UrlPoll`]).
     pub fn needs_tick(&self) -> bool {
-        #[cfg(target_os = "macos")]
-        if !self.locked {
-            return true;
-        }
-        !self.children.is_empty() || self.pop_states_dirty || self.windows.values().any(|w| matches!(&w.kind, WinKind::Pop(p) if p.dirty))
+        let geometry_dirty = self.pop_states_dirty || self.windows.values().any(|w| matches!(&w.kind, WinKind::Pop(p) if p.dirty));
+        let url_wanted = self.url_poll.wanted(Instant::now());
+        tick_needed(self.children.values().map(|c| url_wanted && self.window_on_screen(&c.window)), geometry_dirty)
+    }
+
+    /// The idle URL look, as a wake-up, while a page is on screen (none on screen: nothing to look at, so no wake-up).
+    fn url_poll_deadline(&self, now: Instant) -> Option<Instant> {
+        self.url_poll.deadline(now).filter(|_| self.children.values().any(|c| self.window_on_screen(&c.window)))
+    }
+
+    /// Whether the window `id` is on screen: shown, not minimized, and (macOS) not entirely covered by other windows.
+    fn window_on_screen(&self, id: &str) -> bool {
+        self.windows.get(id).is_some_and(|w| on_screen(&w.window))
     }
 
     /// Bring the main window to the front (a pop-out asked for something in it). A hidden main window is shown, and every
@@ -1469,7 +1619,7 @@ impl Native {
             state: geometry,
             dirty: false,
         };
-        self.windows.insert(id.clone(), WinCtx { glass: Default::default(), main, layer, window, kind: WinKind::Pop(pop), occlusion: Occlusion::new(), viewport: Viewport::default(), full_width: None, binding, remembered, generation: Generation::default(), refused: HashSet::new() });
+        self.windows.insert(id.clone(), WinCtx { glass: Default::default(), main, layer, window, kind: WinKind::Pop(pop), occlusion: Occlusion::with_mode(window_occlusion_mode()), viewport: Viewport::default(), full_width: None, binding, remembered, generation: Generation::default(), refused: HashSet::new() });
         // A new window opens in front.
         self.focused(&id);
         tracing::debug!(window = %id, app = %req.app_id, view = %req.view_id, "pop-out window opened");
@@ -1506,13 +1656,15 @@ impl Native {
         }
         let state = remembered(capture_state(&ctx.window, pop.state), full_width);
         self.pop_states.set(&pop.key, state);
-        self.pop_states.save(&self.profile);
+        self.pop_states.save_with(&self.profile, &self.saver);
         self.pop_states_dirty = false;
         let closed = PopClosed { app_id: pop.app_id.clone(), view_id: pop.view_id.clone(), params: pop.params.clone() };
         ctx.window.set_visible(false);
         drop(ctx);
         let main = &self.windows[MAIN_WINDOW];
-        if self.main_visible() {
+        if self.quitting {
+            // Every window is already off screen: focusing one would show it again.
+        } else if self.main_visible() {
             focus_ctx(main);
         } else if let Some(next) = self.last_focused.iter().rev().find_map(|w| self.windows.get(w).filter(|c| matches!(c.kind, WinKind::Pop(_)))) {
             focus_ctx(next);
@@ -1541,6 +1693,13 @@ impl Native {
                 #[cfg(not(target_os = "macos"))]
                 window.set_title(title);
             }
+        }
+    }
+
+    /// A pop-out stays above other windows, or takes its normal place again. The main window never floats.
+    pub fn set_pop_float(&mut self, id: &str, on: bool) {
+        if let Some(WinCtx { window, kind: WinKind::Pop(_), .. }) = self.windows.get(id) {
+            window.set_always_on_top(on);
         }
     }
 
@@ -1794,22 +1953,68 @@ impl Native {
 
     // ------------------------------------------------------------ occlusion (CONTRACT § 5), per window
 
-    /// A window's shell holds (`on`, also its heartbeat) or releases occlusion. Only that window's pages are swapped.
-    pub fn occlude(&mut self, win: &str, on: bool) {
+    /// A window's shell holds (`on`, also its heartbeat) or releases occlusion. Only that window's pages are swapped
+    /// (or, `lift` on macOS, drawn under the lifted shell).
+    pub fn occlude(&mut self, win: &str, on: bool, lift: bool) {
         if !self.windows.contains_key(win) { return; }
         let fx = if on {
-            let mut visible: Vec<String> = self
-                .children
-                .iter()
-                .filter(|(id, c)| c.window == win && self.registry.get(id).is_some_and(|e| e.visible))
-                .map(|(id, _)| id.clone())
-                .collect();
-            visible.sort();
-            self.windows.get_mut(win).unwrap().occlusion.on(visible, Instant::now())
+            let visible = self.visible_pages(win);
+            self.windows.get_mut(win).unwrap().occlusion.on(visible, lift, Instant::now())
         } else {
             self.windows.get_mut(win).unwrap().occlusion.off()
         };
         self.apply(win, fx);
+    }
+
+    /// The ids of window `win`'s visible pages, sorted.
+    fn visible_pages(&self, win: &str) -> Vec<String> {
+        let mut visible: Vec<String> = self
+            .children
+            .iter()
+            .filter(|(id, c)| c.window == win && self.registry.get(id).is_some_and(|e| e.visible))
+            .map(|(id, _)| id.clone())
+            .collect();
+        visible.sort();
+        visible
+    }
+
+    /// Where a lifted shell's overlays are (`overlayRects`, lifted generation `seq`).
+    pub fn overlay_region(&mut self, win: &str, seq: u64, region: crate::occlusion::Region) {
+        let Some(w) = self.windows.get_mut(win) else { return };
+        let fx = w.occlusion.region(seq, region);
+        self.apply(win, fx);
+    }
+
+    /// The lifted shell's geometry in window logical points: its visible pages and overlay boxes.
+    #[cfg(target_os = "macos")]
+    fn lift_geometry(&self, win: &str) -> Option<crate::lift::Geometry> {
+        use crate::occlusion::Rect;
+        let w = self.windows.get(win)?;
+        let region = w.occlusion.lift_region()?;
+        let rect = |b: Bounds| Rect { x: b.x, y: b.y, w: b.w, h: b.h };
+        let pages = self
+            .children
+            .iter()
+            .filter(|(id, c)| c.window == win && self.registry.get(id).is_some_and(|e| e.visible))
+            .map(|(_, c)| rect(w.viewport.to_window(c.bounds)))
+            .collect();
+        let zoom = if w.viewport.zoom.is_finite() && w.viewport.zoom > 0.0 { w.viewport.zoom } else { 1.0 };
+        let boxes = region
+            .boxes
+            .iter()
+            .map(|b| (rect(w.viewport.to_window(Bounds { x: b.rect.x, y: b.rect.y, w: b.rect.w, h: b.rect.h })), b.radius * zoom))
+            .collect();
+        Some(crate::lift::Geometry { pages, boxes, modal: region.modal, keyboard: region.keyboard })
+    }
+
+    /// Redraw a lifted shell's mask and hit region (a page moved, opened, closed or changed visibility).
+    fn refresh_lift(&mut self, win: &str) {
+        #[cfg(target_os = "macos")]
+        if let Some(g) = self.lift_geometry(win) {
+            crate::lift::update(&self.windows[win].main.webview(), g);
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = win;
     }
 
     pub fn occlusion_painted(&mut self, win: &str, seq: u64) {
@@ -1820,9 +2025,9 @@ impl Native {
 
     pub fn note(&mut self, note: NativeNote) {
         match note {
-            NativeNote::Shot { win, gen, id, png } => {
-                let shot = match (png, self.children.get(&id)) {
-                    (Ok(png), Some(c)) => Some(Shot { id: id.clone(), x: c.bounds.x, y: c.bounds.y, w: c.bounds.w, h: c.bounds.h, png }),
+            NativeNote::Shot { win, gen, id, data } => {
+                let shot = match (data, self.children.get(&id)) {
+                    (Ok(data), Some(c)) => Some(Shot { id: id.clone(), x: c.bounds.x, y: c.bounds.y, w: c.bounds.w, h: c.bounds.h, data }),
                     (Err(e), _) => {
                         tracing::debug!(page = %id, "snapshot failed: {e}");
                         None
@@ -1848,6 +2053,11 @@ impl Native {
                     self.answer_handoff(&opener, &win, &nonce, Err("That window could not take the request. Try again when it is ready."));
                 }
             }
+            NativeNote::SystemAppsScanned(apps) => self.system_apps_scanned(apps),
+            NativeNote::AgentNeedsBundle(call) => match self.child(&call.id) {
+                Ok(c) => call.run_with_bundle(c),
+                Err(e) => call.finish(Err(e)),
+            },
             NativeNote::PopHandoffUnconfirmed { opener, win, nonce } => {
                 // Unknown, not refused: the shell may hold it (saved) and deliver it. The opener keeps its source view
                 // (it closes it only on `ok:true`), so the worst case is a duplicate, never a lost view.
@@ -1865,6 +2075,8 @@ impl Native {
             NativeNote::PagePress { page, owner_gen } => {
                 let Some(owner) = self.registry.get(&page) else { return };
                 if !owner.visible || owner.owner_gen != owner_gen { return; }
+                // A press is when a single-page app changes route: look at URLs every tick for a while.
+                self.url_poll.activity(Instant::now());
                 let dismiss = self.edge.allow(&owner.window, Edge::PagePress, Instant::now());
                 self.run_in_shell_of(&owner.window, &crate::scripts::native_page_press_script(&owner.view_instance, dismiss));
             }
@@ -1878,11 +2090,13 @@ impl Native {
         }
     }
 
-    /// Occlusion timers (lost acknowledgement, slow snapshots, expired lease), for every window.
+    /// Occlusion timers (lost acknowledgement, slow snapshots, expired lease), for every window; also the prompts'
+    /// expiry and the release of a palette or menu bar popover hidden long enough.
     pub fn tick_occlusion(&mut self) {
         let now = Instant::now();
         // Prompts nobody answered get their safe answer (CONTRACT § 3.1.1).
         self.shared.expire(now);
+        self.release_hidden_aux(now, self.pressure);
         if !self.windows.values().any(|w| w.occlusion.next_deadline().is_some_and(|d| d <= now)) {
             return;
         }
@@ -1900,7 +2114,34 @@ impl Native {
     }
 
     pub fn next_deadline(&self) -> Option<Instant> {
-        self.windows.values().filter_map(|w| w.occlusion.next_deadline()).chain(self.shared.next_deadline()).min()
+        let aux = [&self.palette, &self.menubar].into_iter().flatten().filter_map(|a| a.idle.deadline());
+        // The idle URL look wakes the loop; once due it makes `needs_tick` true and runs with the tick.
+        let url = self.url_poll_deadline(Instant::now());
+        self.windows.values().filter_map(|w| w.occlusion.next_deadline()).chain(self.shared.next_deadline()).chain(aux).chain(url).min()
+    }
+
+    /// The OS memory pressure settled at `level`: at Warning or worse, let go of a hidden palette and menu bar popover
+    /// now instead of after [`AUX_KEEP_HIDDEN`]; one hidden later, while it stays there, goes at the next deadline check.
+    /// A shown one stays; Normal lets nothing go early.
+    pub fn release_hidden_aux_now(&mut self, level: PressureLevel) {
+        self.pressure = level;
+        self.release_hidden_aux(Instant::now(), level);
+    }
+
+    /// Let go of the palette and menu bar popover hidden for [`AUX_KEEP_HIDDEN`] (or hidden at all, under `pressure`;
+    /// see [`aux_release_due`]): their webviews and WebContent processes go; the next open builds them again through
+    /// the same [`Native::build_aux`] call as the first open (same URL, token, CSP and bridge rules). Nothing keeps a reference: the tao id leaves `by_tao` and the window's bridge is forgotten, so a late message from the old page is stale.
+    fn release_hidden_aux(&mut self, now: Instant, pressure: PressureLevel) {
+        for (id, slot) in [(PALETTE_WINDOW, &mut self.palette), (MENUBAR_WINDOW, &mut self.menubar)] {
+            if !slot.as_ref().is_some_and(|a| aux_release_due(a.shown, a.idle, now, pressure)) {
+                continue;
+            }
+            let Some(a) = slot.take() else { continue };
+            self.by_tao.remove(&a.window.id());
+            self.bridges.forget(id);
+            a.window.set_visible(false);
+            tracing::debug!(aux = %id, "released a hidden auxiliary window");
+        }
     }
 
     fn apply(&mut self, win: &str, effects: Vec<Effect>) {
@@ -1915,12 +2156,11 @@ impl Native {
                         };
                         let notify = self.notify.clone();
                         let (page, window) = (id.clone(), win.to_string());
-                        snapshot(&c.view, Box::new(move |png| notify(NativeNote::Shot { win: window, gen, id: page, png })));
+                        snapshot(&c.view, Box::new(move |data| notify(NativeNote::Shot { win: window, gen, id: page, data })));
                     }
                 }
                 Effect::Paint { gen, shots } => {
-                    let pages: Vec<Value> = shots.iter().map(Shot::to_json).collect();
-                    self.run_in_shell_of(win, &scripts::occlusion_script(&json!({ "seq": gen, "pages": pages })));
+                    self.run_in_shell_of(win, &scripts::occlusion_script(&crate::occlusion::paint_message(gen, &shots)));
                 }
                 Effect::Hide => {
                     for c in self.children.values().filter(|c| c.window == win) {
@@ -1935,6 +2175,31 @@ impl Native {
                     }
                 }
                 Effect::Clear { gen } => self.run_in_shell_of(win, &scripts::occlusion_script(&json!({ "seq": gen, "pages": [], "done": true }))),
+                Effect::Lift { gen } => {
+                    #[cfg(target_os = "macos")]
+                    let lifted = match (self.windows.get(win), self.lift_geometry(win)) {
+                        (Some(w), Some(g)) => crate::lift::lift(&w.main.webview(), g),
+                        _ => false,
+                    };
+                    #[cfg(not(target_os = "macos"))]
+                    let lifted = false;
+                    if lifted {
+                        self.run_in_shell_of(win, &scripts::occlusion_script(&json!({ "seq": gen, "lifted": true, "pages": [] })));
+                    } else {
+                        // Never again for this window: snapshots for this hold and every later one.
+                        tracing::debug!(window = %win, "could not lift the shell; using snapshots");
+                        let visible = self.visible_pages(win);
+                        let more = self.windows.get_mut(win).map(|w| w.occlusion.give_up_lifting(visible, Instant::now())).unwrap_or_default();
+                        self.apply(win, more);
+                    }
+                }
+                Effect::Lower => {
+                    #[cfg(target_os = "macos")]
+                    if let Some(w) = self.windows.get(win) {
+                        crate::lift::lower(&w.main.webview());
+                    }
+                }
+                Effect::Region => self.refresh_lift(win),
             }
         }
     }
@@ -2303,7 +2568,13 @@ impl Native {
         };
         #[cfg(target_os = "macos")]
         match style {
-            AuxStyle::Glass(corner_radius) => crate::macos::configure_floating_panel(&window, corner_radius),
+            AuxStyle::Glass(corner_radius) => {
+                crate::macos::configure_floating_panel(&window, corner_radius);
+                // The shell's theme as the main window has it (a rebuilt palette must not fall back to the system's).
+                if let Some(main) = self.windows.get(MAIN_WINDOW) {
+                    crate::macos::copy_appearance(&main.window, &window);
+                }
+            }
             AuxStyle::Island => crate::macos::configure_island_panel(&window),
         }
         #[cfg(not(target_os = "macos"))]
@@ -2350,18 +2621,48 @@ impl Native {
         set_view_devtools(&view, self.developer_mode);
         self.bridges.install(&sender);
         self.by_tao.insert(window.id(), id.to_string());
-        Some(AuxWin { view, layer, window, shown: false })
+        Some(AuxWin { view, layer, window, shown: false, idle: AuxIdle::default() })
     }
 
-    fn refresh_system_apps(&mut self, force: bool) {
+    /// Start a scan of the installed applications when the cached list is older than a minute (or `force`). The scan
+    /// reads `/Applications` and friends on a background thread, never on the main thread, and only one runs at a time;
+    /// its result comes back as [`NativeNote::SystemAppsScanned`]. Until then the cached list is what is shown.
+    pub fn refresh_system_apps(&mut self, force: bool) {
+        use std::sync::atomic::Ordering;
         let stale = self.system_apps_scanned_at.is_none_or(|at| at.elapsed() > std::time::Duration::from_secs(60));
-        if force || stale {
-            self.system_apps = crate::sysapps::scan_installed_apps();
-            self.system_apps_scanned_at = Some(Instant::now());
+        if !(force || stale) || self.system_apps_scanning.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let (scanning, notify) = (self.system_apps_scanning.clone(), self.notify.clone());
+        let spawned = std::thread::Builder::new().name("mini-sysapps".into()).spawn(move || {
+            let apps = crate::sysapps::scan_installed_apps();
+            scanning.store(false, Ordering::Release);
+            notify(NativeNote::SystemAppsScanned(apps));
+        });
+        if let Err(e) = spawned {
+            self.system_apps_scanning.store(false, Ordering::Release);
+            tracing::debug!("could not start the installed-apps scan: {e}");
+        }
+    }
+
+    /// A background scan finished: keep the list and hand it to the palette and the main shell when it changed.
+    fn system_apps_scanned(&mut self, apps: Vec<crate::sysapps::SystemApp>) {
+        self.system_apps_scanned_at = Some(Instant::now());
+        if apps == self.system_apps {
+            return;
+        }
+        self.system_apps = apps;
+        let apps_script = scripts::system_apps_script(&json!(self.system_apps));
+        if let Some(p) = &self.palette {
+            let _ = p.view.evaluate_script(&apps_script);
+        }
+        if let Some(w) = self.windows.get(MAIN_WINDOW) {
+            let _ = w.main.evaluate_script(&apps_script);
         }
     }
 
     pub fn push_palette_state(&mut self) {
+        // The cached list goes out now; a stale one is rescanned in the background and pushed again when it changes.
         self.refresh_system_apps(false);
         let cb_json = if self.locked { json!([]) } else { json!(self.clipboard.list()) };
         let cb_script = scripts::clipboard_history_script(&cb_json);
@@ -2518,7 +2819,9 @@ impl Native {
             let url = crate::ipc::palette_url(&self.environments.local.url);
             self.palette = self.build_aux(target, PALETTE_WINDOW, url, "Mini Command Palette", PALETTE_W, PALETTE_H, AuxStyle::Glass(14.0));
         }
-        self.refresh_system_apps(false);
+        // What was copied since the last poll is in the history the palette shows (the stale apps rescan in
+        // `push_palette_state`, off the main thread).
+        self.poll_clipboard_now();
         let monitor = {
             #[cfg(target_os = "macos")]
             {
@@ -2542,6 +2845,7 @@ impl Native {
             focus_os_window(&p.window);
             let _ = p.view.focus();
             p.shown = true;
+            p.idle.shown();
         }
         self.push_palette_state();
     }
@@ -2550,6 +2854,9 @@ impl Native {
         if let Some(p) = self.palette.as_mut() {
             if p.shown {
                 p.shown = false;
+                if RELEASE_HIDDEN_AUX {
+                    p.idle.hidden(Instant::now(), self.pressure);
+                }
                 p.window.set_visible(false);
                 let _ = p.view.evaluate_script(&scripts::palette_shown_script(false, self.locked));
             }
@@ -2590,6 +2897,7 @@ impl Native {
             focus_os_window(&m.window);
             let _ = m.view.focus();
             m.shown = true;
+            m.idle.shown();
             let _ = m.view.evaluate_script(&scripts::menubar_shown_script(true, &self.last_snapshot));
             if let Some(model) = self.glance.latest() {
                 let _ = m.view.evaluate_script(&scripts::glance_script(model));
@@ -2603,6 +2911,9 @@ impl Native {
         if let Some(m) = self.menubar.as_mut() {
             if m.shown {
                 m.shown = false;
+                if RELEASE_HIDDEN_AUX {
+                    m.idle.hidden(Instant::now(), self.pressure);
+                }
                 m.window.set_visible(false);
                 let _ = m.view.evaluate_script(&scripts::menubar_shown_script(false, &self.last_snapshot));
                 self.run_in_shell(&scripts::glance_watch_script(false, false));
@@ -2660,6 +2971,38 @@ impl Native {
             let _ = p.view.evaluate_script(&empty_cb);
         }
         self.send_clipboard_history(&empty_cb);
+    }
+
+    /// Whether the clipboard is worth watching now: macOS, unlocked, and the palette shown or Mini the active app with a
+    /// window on screen. A hidden, minimized, covered or background Mini does not wake the main thread for it; it looks
+    /// at once when the app becomes active ([`Native::poll_clipboard_now`]) or a window shows.
+    fn clipboard_watched(&self) -> bool {
+        clipboard_watch_needed(
+            cfg!(target_os = "macos") && !self.locked,
+            self.palette.as_ref().is_some_and(|p| p.shown),
+            app_active(),
+            self.windows.values().any(|w| on_screen(&w.window)),
+        )
+    }
+
+    /// Look at the clipboard now (the palette opens, a window gets the keyboard) and restart the poll interval.
+    pub fn poll_clipboard_now(&mut self) {
+        self.poll_clipboard();
+        self.next_clipboard_poll = self.clipboard_watched().then(|| Instant::now() + CLIPBOARD_POLL);
+    }
+
+    /// Poll the clipboard when due and say when it is due next (`None`: not watched, nothing to wake up for). A window
+    /// that just came on screen polls at once: something may have been copied while Mini was hidden.
+    pub fn tick_clipboard(&mut self, now: Instant) -> Option<Instant> {
+        if !self.clipboard_watched() {
+            self.next_clipboard_poll = None;
+            return None;
+        }
+        if self.next_clipboard_poll.is_none_or(|t| t <= now) {
+            self.poll_clipboard();
+            self.next_clipboard_poll = Some(now + CLIPBOARD_POLL);
+        }
+        self.next_clipboard_poll
     }
 
     fn poll_clipboard(&mut self) {
@@ -2745,6 +3088,33 @@ impl Native {
     }
 
     /// Close every page and every pop-out, and release the views (before the main window goes away).
+    /// The saver that writes this app's window-state files (the event loop saves the main window's through it too).
+    pub fn saver(&self) -> &crate::window_state::Saver {
+        &self.saver
+    }
+
+    /// The app is quitting: take every window off screen at once (main, pop-outs, inspectors, palette, menu bar,
+    /// island), before the state flush and the host stop that follow. Nothing is forgotten (geometry was taken, and
+    /// [`Native::shutdown`] still closes each window properly), and no later close brings a window back to the front.
+    pub fn hide_for_quit(&mut self) {
+        self.quitting = true;
+        for w in self.windows.values() {
+            w.window.set_visible(false);
+        }
+        for i in self.inspectors.values() {
+            i.window.set_visible(false);
+        }
+        if let Some(p) = &self.palette {
+            p.window.set_visible(false);
+        }
+        if let Some(m) = &self.menubar {
+            m.window.set_visible(false);
+        }
+        if let Some(i) = &self.island {
+            i.window.set_visible(false);
+        }
+    }
+
     pub fn shutdown(&mut self) {
         self.shared.drain();
         if let Some(p) = self.palette.take() {
@@ -2794,7 +3164,7 @@ impl Native {
     /// saved before the workspace was known becomes this workspace's. On a real switch the old workspace's pop-outs
     /// are put away (still saved under it) and the new one's come back. The same workspace again changes nothing, and
     /// so does anything once the app is quitting.
-    pub fn set_pop_workspace(&mut self, target: &EventLoopWindowTarget<UserEvent>, workspace: &str) {
+    pub fn set_pop_workspace(&mut self, target: &EventLoopWindowTarget<UserEvent>, workspace: &str, reopen: bool) {
         let workspace = workspace.trim();
         if workspace.is_empty() || workspace == self.pop_workspace || self.open_pops_frozen {
             return;
@@ -2803,7 +3173,7 @@ impl Native {
             // Windows already open (none at launch; the unkeyed set if the workspace could not be read then) are
             // simply the new workspace's from now on.
             if self.open_pops.adopt_unkeyed(workspace) {
-                self.open_pops.save(&self.profile);
+                self.open_pops.save_with(&self.profile, &self.saver);
             }
             self.pop_workspace = workspace.to_string();
             return;
@@ -2811,7 +3181,7 @@ impl Native {
         self.put_away_pops();
         self.open_pops_frozen = false;
         self.pop_workspace = workspace.to_string();
-        self.restore_pops(target);
+        self.restore_pops(target, reopen);
     }
 
     /// Save the pop-outs that are open now (in the order they opened) unless the file already says so.
@@ -2833,14 +3203,14 @@ impl Native {
             })
             .collect();
         if self.open_pops.set(&self.pop_workspace, set) {
-            self.open_pops.save(&self.profile);
+            self.open_pops.save_with(&self.profile, &self.saver);
         }
     }
 
     /// Bring back the pop-outs that were open at the last quit, each at its own saved place (put back on a screen
     /// that exists) with its view and params, for the current workspace. At launch, and after a workspace switch.
-    pub fn restore_pops(&mut self, target: &EventLoopWindowTarget<UserEvent>) {
-        let saved = self.open_pops.get(&self.pop_workspace).to_vec();
+    pub fn restore_pops(&mut self, target: &EventLoopWindowTarget<UserEvent>, reopen: bool) {
+        let saved = self.open_pops.for_restore(&self.pop_workspace, reopen).to_vec();
         if saved.is_empty() {
             return;
         }
@@ -2866,17 +3236,22 @@ impl Native {
     }
 
     /// Notice URL changes that produce no page-load event (single-page apps, `pushState`), update clipboard history,
-    /// and write the geometry of pop-outs that moved.
+    /// and write the geometry of pop-outs that moved. URLs are looked at on the [`UrlPoll`] schedule only: every tick
+    /// shortly after activity, else every [`URL_POLL_IDLE`]. The `pushState` change of a page on screen (W1) is still
+    /// noticed: within a tick when it follows a press or a command, within [`URL_POLL_IDLE`] otherwise.
     pub fn tick(&mut self) {
-        self.poll_clipboard();
-        let changed: Vec<(String, String)> = self
-            .children
-            .iter()
-            .filter_map(|(id, c)| current_url(&c.view).filter(|u| !u.is_empty()).map(|u| (id.clone(), u)))
-            .filter(|(id, url)| self.registry.get(id).is_some_and(|e| &e.url != url))
-            .collect();
-        for (id, url) in changed {
-            self.note_url(&id, &url);
+        let now = Instant::now();
+        let on_screen: Vec<&String> = self.children.iter().filter(|(_, c)| self.window_on_screen(&c.window)).map(|(id, _)| id).collect();
+        if !on_screen.is_empty() && self.url_poll.wanted(now) {
+            let changed: Vec<(String, String)> = on_screen
+                .into_iter()
+                .filter_map(|id| current_url(&self.children[id].view).filter(|u| !u.is_empty()).map(|u| (id.clone(), u)))
+                .filter(|(id, url)| self.registry.get(id).is_some_and(|e| &e.url != url))
+                .collect();
+            self.url_poll.looked(now, !changed.is_empty());
+            for (id, url) in changed {
+                self.note_url(&id, &url);
+            }
         }
         let mut open_changed = false;
         for w in self.windows.values_mut() {
@@ -2895,7 +3270,7 @@ impl Native {
         }
         if self.pop_states_dirty {
             self.pop_states_dirty = false;
-            self.pop_states.save(&self.profile);
+            self.pop_states.save_with(&self.profile, &self.saver);
         }
     }
 
@@ -2919,6 +3294,8 @@ impl Native {
 
     /// Run one command. Commands that wait for the page (`eval`, `find`, fill) answer from a callback.
     pub fn exec(&mut self, cmd: NativeCmd, reply: Reply) {
+        // A command (an automation click, an `eval`) may move a single-page app to another route without a load.
+        self.url_poll.activity(Instant::now());
         let ticket = cmd.ticket(&self.registry);
         let cmd = match cmd.check_owner(&self.registry) {
             Ok(cmd) => cmd,
@@ -2976,24 +3353,20 @@ impl Native {
                 Err(e) => answer(&slot, Err(e)),
             },
             NativeCmd::Agent { id, func, args } => match self.child(&id) {
-                Ok(c) => {
-                    let slot = slot.clone();
-                    eval_agent(c, &automation::agent_script(&func, &args), ticket, Box::new(move |r| reply_with(&slot, r.map(Value::String))));
-                }
+                Ok(c) => AgentCall { id, func, args, reply: AgentReply::Text, ticket, slot: slot.clone() }.run(c, &self.notify),
                 Err(e) => answer(&slot, Err(e)),
             },
             NativeCmd::Frames { id } => match self.child(&id) {
-                Ok(c) => {
-                    let slot = slot.clone();
-                    eval_agent(c, &automation::agent_script("frames", &[]), ticket, Box::new(move |r| reply_with(&slot, r.and_then(|raw| automation::unwrap_agent(&raw)))));
-                }
+                Ok(c) => AgentCall { id, func: "frames".into(), args: vec![], reply: AgentReply::Result, ticket, slot: slot.clone() }.run(c, &self.notify),
                 Err(e) => answer(&slot, Err(e)),
             },
             NativeCmd::SetStorePolicy { store, policy } => self.set_store_policy(store, policy, slot),
             NativeCmd::NativeInput { id, events } => match self.child(&id) {
                 Ok(c) => {
                     let slot = slot.clone();
-                    native_input(c, &events, ticket, Box::new(move |r| reply_with(&slot, r.map(|()| json!({ "trusted": true })))));
+                    native_input(c, &events, ticket, Box::new(move |r| reply_with(&slot, r.map(|()| {
+                        if cfg!(target_os = "macos") { json!({ "delivered": true, "trusted": false }) } else { json!({ "trusted": true }) }
+                    }))));
                 }
                 Err(e) => answer(&slot, Err(e)),
             },
@@ -3299,11 +3672,26 @@ impl Native {
             let _ = c.view.set_bounds(target.to_rect());
         }
         if let Some(seq) = hiding {
-            // Keep the picture where the page would be.
+            // Keep the picture where the page would be, once per event-loop pass however often the page moved.
             let mv = json!({ "seq": seq, "id": id, "x": bounds.x, "y": bounds.y, "w": bounds.w, "h": bounds.h });
-            self.run_in_shell_of(&win, &scripts::occlusion_move_script(&mv));
+            self.occlusion_moves.entry(win).or_default().insert(id.to_string(), mv);
         }
         Ok(())
+    }
+
+    /// Tell each shell where its hidden pages moved since the last pass, in one script per window. A move made
+    /// under an older occlusion generation is ignored by the shell (it checks `seq`). A lifted shell's mask and hit
+    /// region follow its pages instead (moved, opened, closed, shown or hidden this pass; unchanged geometry is a
+    /// no-op).
+    pub fn flush_occlusion_moves(&mut self) {
+        for (win, moves) in std::mem::take(&mut self.occlusion_moves) {
+            let moves: Vec<Value> = moves.into_values().collect();
+            self.run_in_shell_of(&win, &scripts::occlusion_moves_script(&moves));
+        }
+        let lifted: Vec<String> = self.windows.iter().filter(|(_, w)| w.occlusion.lifted()).map(|(id, _)| id.clone()).collect();
+        for win in lifted {
+            self.refresh_lift(&win);
+        }
     }
 
     /// Close every native page owned by a shell view instance that just closed.
@@ -3367,6 +3755,11 @@ impl Native {
         // While its window is occluded a new page starts hidden; it appears when the overlay closes.
         let shown = visible && !w.occlusion.hiding();
         let first = geometry::snap(w.viewport.to_window(bounds), window.scale_factor());
+        #[cfg(target_os = "macos")]
+        let container = crate::macos::mount_page_container(&window, first, shown)
+            .ok_or_else(|| MiniError::internal("Could not find the native page container."))?;
+        #[cfg(target_os = "macos")]
+        let first = Bounds { x: 0.0, y: 0.0, ..first };
         // The builder borrows `self.contexts` (Linux); everything else is a clone or a disjoint field.
         let builder = builder_for(&mut self.contexts, store)
             .with_url(url)
@@ -3449,7 +3842,9 @@ impl Native {
             .with_initialization_script_for_main_only(hooks, false)
             .with_ipc_handler(move |req| on_hook(req.body()));
 
-        #[cfg(any(target_os = "macos", windows))]
+        #[cfg(target_os = "macos")]
+        let view = builder.build_as_child(&container);
+        #[cfg(windows)]
         let view = builder.build_as_child(&*window);
         #[cfg(target_os = "linux")]
         let view = build_overlay_child(builder, &layer, id, first, shown);
@@ -3465,7 +3860,7 @@ impl Native {
             crate::macos::configure_browser_page(&view.webview(), SAFARI_USER_AGENT);
         }
         #[cfg(target_os = "macos")]
-        let container = crate::macos::ChildContainer::attach(&view.webview(), shown);
+        container.fit(&view.webview());
         // Prompts, permissions, logins, file choosers and the network log; then the cookie policy.
         #[allow(clippy::let_unit_value)]
         let auto = attach_automation(&view, &shared, id);
@@ -3885,9 +4280,9 @@ fn build_overlay_child(builder: WebViewBuilder<'_>, layer: &Layer, id: &str, bou
     Ok(view)
 }
 
-/// Take a PNG snapshot of a page as it is on screen. The callback runs later, on the main thread.
-/// macOS: `WKWebView takeSnapshotWithConfiguration`. Linux: `webkit_web_view_get_snapshot`. Windows:
-/// `CoreWebView2.CapturePreview`.
+/// Take a JPEG snapshot ([`crate::occlusion::SNAPSHOT_FORMAT`]) of a page as it is on screen. The callback runs
+/// later, on the main thread. macOS: `WKWebView takeSnapshotWithConfiguration`. Linux:
+/// `webkit_web_view_get_snapshot`. Windows: `CoreWebView2.CapturePreview`.
 fn snapshot(view: &WebView, done: SnapDone) {
     #[cfg(target_os = "macos")]
     {
@@ -3895,21 +4290,21 @@ fn snapshot(view: &WebView, done: SnapDone) {
     }
     #[cfg(windows)]
     {
-        crate::win::capture_png(&view.webview(), done);
+        crate::win::capture_jpeg(&view.webview(), done);
     }
     #[cfg(target_os = "linux")]
     {
         use webkit2gtk::WebViewExt as _;
         let wk = view.webview();
         wk.snapshot(webkit2gtk::SnapshotRegion::Visible, webkit2gtk::SnapshotOptions::NONE, None::<&gtk::gio::Cancellable>, move |res| {
-            done(res.map_err(|e| e.to_string()).and_then(|surface| surface_to_png(&surface)));
+            done(res.map_err(|e| e.to_string()).and_then(|surface| surface_to_jpeg(&surface)));
         });
     }
 }
 
-/// A cairo surface (WebKitGTK snapshot) as base64 PNG.
+/// A cairo surface (WebKitGTK snapshot) as base64 JPEG at [`crate::occlusion::JPEG_QUALITY`].
 #[cfg(target_os = "linux")]
-fn surface_to_png(surface: &gtk::cairo::Surface) -> Result<String, String> {
+fn surface_to_jpeg(surface: &gtk::cairo::Surface) -> Result<String, String> {
     use base64::Engine as _;
     let image = gtk::cairo::ImageSurface::try_from(surface.clone()).map_err(|_| "the snapshot is not an image".to_string())?;
     let (w, h) = (image.width(), image.height());
@@ -3917,8 +4312,10 @@ fn surface_to_png(surface: &gtk::cairo::Surface) -> Result<String, String> {
         return Err("the snapshot is empty".into());
     }
     let pixbuf = gtk::gdk::pixbuf_get_from_surface(surface, 0, 0, w, h).ok_or("could not read the snapshot")?;
-    let png = pixbuf.save_to_bufferv("png", &[]).map_err(|e| e.to_string())?;
-    Ok(base64::engine::general_purpose::STANDARD.encode(png))
+    // gdk-pixbuf's JPEG saver takes the quality as a 0..100 string and ignores the surface's alpha channel.
+    let quality = ((crate::occlusion::JPEG_QUALITY * 100.0).round() as u8).to_string();
+    let jpeg = pixbuf.save_to_bufferv("jpeg", &[("quality", quality.as_str())]).map_err(|e| e.to_string())?;
+    Ok(base64::engine::general_purpose::STANDARD.encode(jpeg))
 }
 
 /// Where a page's native view is (window logical pixels, top-left) and whether it is shown.
@@ -3991,6 +4388,67 @@ fn eval_agent(c: &Child, script: &str, ticket: OwnerTicket, done: Box<dyn FnOnce
     {
         drop(ticket);
         c.auto.eval_isolated(script, done);
+    }
+}
+
+/// How an [`AgentCall`]'s raw answer reaches its reply.
+pub enum AgentReply {
+    /// The agent's JSON text as is (`NativeCmd::Agent`; the caller unwraps it).
+    Text,
+    /// Unwrapped here into its result ([`automation::unwrap_agent`]).
+    Result,
+}
+
+/// One page-agent call. The agent is installed at document start, so the first try sends only the call
+/// ([`automation::agent_call`]); a document the install missed answers [`automation::AGENT_MISSING`], and the call comes
+/// back through the event loop ([`NativeNote::AgentNeedsBundle`]) to run once more with the bundle in front.
+pub struct AgentCall {
+    pub id: String,
+    pub func: String,
+    pub args: Vec<Value>,
+    pub reply: AgentReply,
+    pub ticket: OwnerTicket,
+    pub slot: ReplySlot,
+}
+
+impl std::fmt::Debug for AgentCall {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AgentCall").field("id", &self.id).field("func", &self.func).finish_non_exhaustive()
+    }
+}
+
+impl AgentCall {
+    /// First try, without the bundle. `ticket` was validated by [`Native::exec`] in this turn.
+    fn run(self, c: &Child, notify: &Notify) {
+        let script = automation::agent_call(&self.func, &self.args);
+        let ticket = self.ticket.clone();
+        let notify = notify.clone();
+        eval_agent(
+            c,
+            &script,
+            ticket,
+            Box::new(move |r| match r {
+                Ok(raw) if automation::agent_missing(&raw) => notify(NativeNote::AgentNeedsBundle(self)),
+                r => self.finish(r),
+            }),
+        );
+    }
+
+    /// Second try, from a later turn: re-checks the ticket, then sends the bundle with the call.
+    fn run_with_bundle(self, c: &Child) {
+        if let Err(e) = self.ticket.validate() {
+            return self.finish(Err(e));
+        }
+        let script = automation::agent_script(&self.func, &self.args);
+        let ticket = self.ticket.clone();
+        eval_agent(c, &script, ticket, Box::new(move |r| self.finish(r)));
+    }
+
+    fn finish(self, r: MiniResult<String>) {
+        match self.reply {
+            AgentReply::Text => reply_with(&self.slot, r.map(Value::String)),
+            AgentReply::Result => reply_with(&self.slot, r.and_then(|raw| automation::unwrap_agent(&raw))),
+        }
     }
 }
 
@@ -4191,6 +4649,43 @@ fn focus_os_window(window: &Window) {
     window.set_focus();
 }
 
+/// Whether the 500 ms tick has work: some open page's window is on screen (`pages_on_screen`, one per page), or
+/// window geometry waits to be saved.
+fn tick_needed(mut pages_on_screen: impl Iterator<Item = bool>, geometry_dirty: bool) -> bool {
+    geometry_dirty || pages_on_screen.any(|shown| shown)
+}
+
+/// Whether the clipboard poll runs: `allowed` (macOS, unlocked), and the palette shown or Mini the active app with a
+/// window on screen.
+fn clipboard_watch_needed(allowed: bool, palette_shown: bool, app_active: bool, window_on_screen: bool) -> bool {
+    allowed && (palette_shown || (app_active && window_on_screen))
+}
+
+/// Shown, not minimized, and (macOS) not entirely covered by other windows.
+fn on_screen(window: &Window) -> bool {
+    window.is_visible() && !window.is_minimized() && !os_occluded(window)
+}
+
+#[cfg(target_os = "macos")]
+fn os_occluded(window: &Window) -> bool {
+    crate::macos::window_occluded(window)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn os_occluded(_window: &Window) -> bool {
+    false
+}
+
+#[cfg(target_os = "macos")]
+fn app_active() -> bool {
+    crate::macos::app_active()
+}
+
+#[cfg(not(target_os = "macos"))]
+fn app_active() -> bool {
+    true
+}
+
 fn focus_ctx(w: &WinCtx) {
     w.window.set_minimized(false);
     focus_os_window(&w.window);
@@ -4210,6 +4705,168 @@ fn front_after_main_hides(order: &mut Vec<String>, is_pop: impl Fn(&str) -> bool
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn a_hidden_palette_is_let_go_after_the_grace_period_and_not_before() {
+        let t0 = Instant::now();
+        let mut idle = AuxIdle::default();
+        // Built and shown: never released.
+        idle.shown();
+        assert_eq!(idle.deadline(), None);
+        assert!(!idle.due(t0 + Duration::from_secs(3600)));
+        // Hidden: kept for the whole grace period, released at its end.
+        idle.hidden(t0, PressureLevel::Normal);
+        assert_eq!(idle.deadline(), Some(t0 + AUX_KEEP_HIDDEN));
+        assert_eq!(AUX_KEEP_HIDDEN, Duration::from_secs(60));
+        assert!(!idle.due(t0));
+        assert!(!idle.due(t0 + Duration::from_millis(59_999)));
+        assert!(idle.due(t0 + AUX_KEEP_HIDDEN));
+    }
+
+    #[test]
+    fn reopening_within_the_grace_period_keeps_the_webview_and_restarts_the_clock() {
+        let t0 = Instant::now();
+        let mut idle = AuxIdle::default();
+        idle.hidden(t0, PressureLevel::Normal);
+        // Reopened at 59 s: the tick at 60 s finds nothing due (and no deadline is left to wake the loop for).
+        idle.shown();
+        assert_eq!(idle.deadline(), None);
+        assert!(!idle.due(t0 + AUX_KEEP_HIDDEN));
+        // Hidden again at 70 s: a full grace period from then, not from the first hide.
+        let t1 = t0 + Duration::from_secs(70);
+        idle.hidden(t1, PressureLevel::Normal);
+        assert!(!idle.due(t0 + Duration::from_secs(129)));
+        assert!(idle.due(t1 + AUX_KEEP_HIDDEN));
+        // Quick open/close cycles never release: count the releases over 1000 of them, 1 s apart.
+        let mut releases = 0;
+        let mut now = t0;
+        for _ in 0..1000 {
+            idle.hidden(now, PressureLevel::Normal);
+            now += Duration::from_secs(1);
+            releases += usize::from(idle.due(now));
+            idle.shown();
+        }
+        assert_eq!(releases, 0);
+    }
+
+    #[test]
+    fn memory_pressure_at_warning_or_worse_lets_a_hidden_palette_go_at_once() {
+        let t0 = Instant::now();
+        let mut idle = AuxIdle::default();
+        idle.hidden(t0, PressureLevel::Normal);
+        // Released the moment it is hidden: 0 ms of the 60 s grace kept.
+        assert!(aux_release_due(false, idle, t0, PressureLevel::Warning));
+        assert!(aux_release_due(false, idle, t0, PressureLevel::Critical));
+        // Never hidden (or not on a platform that releases): nothing to let go, whatever the pressure.
+        assert!(!aux_release_due(false, AuxIdle::default(), t0, PressureLevel::Critical));
+    }
+
+    #[test]
+    fn normal_memory_pressure_keeps_the_grace_period() {
+        let t0 = Instant::now();
+        let mut idle = AuxIdle::default();
+        idle.hidden(t0, PressureLevel::Normal);
+        assert!(!aux_release_due(false, idle, t0, PressureLevel::Normal));
+        assert!(!aux_release_due(false, idle, t0 + AUX_KEEP_HIDDEN - Duration::from_millis(1), PressureLevel::Normal));
+        assert!(aux_release_due(false, idle, t0 + AUX_KEEP_HIDDEN, PressureLevel::Normal));
+    }
+
+    #[test]
+    fn a_palette_hidden_while_pressure_stays_at_warning_is_due_at_once() {
+        // Warning settled at t0 (stored in `Native`); nothing was hidden then. The palette is shown, then hidden at 5 min.
+        let t0 = Instant::now();
+        let level = PressureLevel::Warning;
+        let mut idle = AuxIdle::default();
+        idle.shown();
+        let t1 = t0 + Duration::from_secs(300);
+        idle.hidden(t1, level);
+        // Its deadline is the hide itself, so the loop's `next_deadline() <= now` check ticks and lets it go: 0 ms, not 60 s.
+        assert_eq!(idle.deadline(), Some(t1));
+        assert!(idle.due(t1));
+        assert!(aux_release_due(false, idle, t1, level));
+        // Back at Normal, a hide keeps the full grace period again.
+        idle.shown();
+        idle.hidden(t1, PressureLevel::Normal);
+        assert_eq!(idle.deadline(), Some(t1 + AUX_KEEP_HIDDEN));
+        assert!(!aux_release_due(false, idle, t1, PressureLevel::Normal));
+    }
+
+    #[test]
+    fn a_shown_palette_or_popover_is_never_let_go() {
+        let t0 = Instant::now();
+        let mut idle = AuxIdle::default();
+        // Even with a stale deadline left over, a shown window stays, at any pressure and any time.
+        idle.hidden(t0, PressureLevel::Normal);
+        for level in [PressureLevel::Normal, PressureLevel::Warning, PressureLevel::Critical] {
+            assert!(!aux_release_due(true, idle, t0 + Duration::from_secs(3600), level));
+        }
+        idle.shown();
+        assert!(!aux_release_due(true, idle, t0, PressureLevel::Critical));
+    }
+
+    #[test]
+    fn a_rebuilt_palette_or_popover_loads_the_address_of_its_first_open() {
+        // The address carries no per-build secret (the token and the IPC nonce go in the init script, made by the same
+        // `build_aux` call both times), so a rebuild after a release loads exactly what the first open did.
+        let host = "http://127.0.0.1:43210/";
+        assert_eq!(crate::ipc::palette_url(host), "http://127.0.0.1:43210/?palette=1");
+        assert_eq!(crate::ipc::palette_url(host), crate::ipc::palette_url(host));
+        assert_eq!(crate::ipc::menubar_url(host), "http://127.0.0.1:43210/?menubar=1");
+    }
+
+    #[test]
+    fn an_idle_page_has_its_url_looked_at_slowly_and_activity_makes_it_fast() {
+        let t0 = Instant::now();
+        let mut poll = UrlPoll::new(t0);
+        // The first look is due at once (a window that just came on screen is looked at on the next tick).
+        assert!(poll.wanted(t0));
+        assert_eq!(poll.deadline(t0), None, "a due look rides the tick, never a past wake-up");
+        poll.looked(t0, false);
+        // Idle: no tick for URLs until URL_POLL_IDLE, and the loop sleeps until then (was every 500 ms).
+        let half = t0 + std::time::Duration::from_millis(500);
+        assert!(!poll.wanted(half));
+        assert_eq!(poll.deadline(half), Some(t0 + URL_POLL_IDLE));
+        assert!(poll.wanted(t0 + URL_POLL_IDLE));
+        // A press (or a command) makes every tick look for URL_POLL_HOT, so a pushState after a click is noticed
+        // within a tick, as in W1.
+        poll.activity(half);
+        for ms in [500u64, 1000, 1500, 4900] {
+            assert!(poll.wanted(half + std::time::Duration::from_millis(ms)), "hot at +{ms} ms");
+            poll.looked(half + std::time::Duration::from_millis(ms), false);
+        }
+        let cooled = half + URL_POLL_HOT + std::time::Duration::from_millis(100);
+        assert!(!poll.wanted(cooled), "back to the slow schedule once the activity is over");
+        // A noticed change keeps it hot (routes often change several times in a row).
+        let mut poll = UrlPoll::new(t0);
+        poll.looked(t0, true);
+        assert!(poll.wanted(t0 + std::time::Duration::from_millis(500)));
+        // Never earlier than the idle schedule while idle: at most 1 / URL_POLL_IDLE wake-ups a second.
+        assert!(URL_POLL_IDLE >= std::time::Duration::from_secs(2) && URL_POLL_IDLE <= std::time::Duration::from_secs(5));
+    }
+
+    #[test]
+    fn the_tick_runs_only_for_pages_on_screen_or_geometry_to_save() {
+        // No pages, nothing to save: the loop sleeps until an event.
+        assert!(!tick_needed(std::iter::empty(), false));
+        // Pages open, but every window they are in is hidden, minimized or covered: no URL polling.
+        assert!(!tick_needed([false, false, false].into_iter(), false));
+        // One page on screen is enough (its `pushState` URL changes are noticed).
+        assert!(tick_needed([false, true].into_iter(), false));
+        // Geometry still to write is written even with every window hidden.
+        assert!(tick_needed([false].into_iter(), true));
+        assert!(tick_needed(std::iter::empty(), true));
+    }
+
+    #[test]
+    fn the_clipboard_is_watched_only_while_mini_is_active_and_on_screen() {
+        // allowed, palette shown, app active, window on screen
+        assert!(clipboard_watch_needed(true, false, true, true));
+        assert!(!clipboard_watch_needed(true, false, false, true), "another app is active");
+        assert!(!clipboard_watch_needed(true, false, true, false), "no window on screen");
+        assert!(clipboard_watch_needed(true, true, false, false), "the palette shows over another app");
+        assert!(!clipboard_watch_needed(false, true, true, true), "locked, or not macOS");
+    }
 
     fn remote_binding() -> Binding {
         let env = EnvironmentId::remote("env_0123456789ab").unwrap();

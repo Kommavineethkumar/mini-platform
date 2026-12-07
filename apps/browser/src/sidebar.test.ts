@@ -37,6 +37,7 @@ beforeEach(async () => {
   for (const id of Object.keys(P.pages.value)) await P.closePage(id);
   S.tabs.value = { tabs: [], groups: [], activeId: null, rev: 0 };
   P.audible.value = new Set(); T.resetThumbs(); I.siteIcons.value = {};
+  P.owners.value = {}; // a holder another test left behind would own (and speak for) this test's tabs
   B.resetPublished();
   B.registerSidebarCommands();
 });
@@ -83,6 +84,57 @@ describe("publishing tabs as shell.sidebar entries", () => {
     B.resetPublished();
     await B.publishNow();
     expect(sidebarCalls()[0]).toMatchObject({ op: "set" });
+  });
+
+  it("reads the owners map from storage on a full resync and when it went stale, not on every publish", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      await open("a");
+      const reads = () => B.publishStats.ownerReads;
+      const start = reads();
+      await B.publishNow(); // first publish: a full `set`, from storage's map
+      expect(reads()).toBe(start + 1);
+      await S.dispatch({ type: "update", id: "a", patch: { title: "One" } });
+      await B.publishNow();
+      await S.dispatch({ type: "update", id: "a", patch: { title: "Two" } });
+      await B.publishNow();
+      expect(reads()).toBe(start + 1); // the map is fresh: no host round trip per publish
+      vi.setSystemTime(Date.now() + B.OWNERS_FRESH_MS);
+      store.set("browser.owners", { a: { instance: "other", at: Date.now(), loading: true } });
+      await B.publishNow();
+      expect(reads()).toBe(start + 2);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("the publisher follows what entries are built from, not page progress", async () => {
+    vi.useFakeTimers();
+    const stop = B.startSidebarPublisher();
+    try {
+      await open("a");
+      P.pages.value = { ...P.pages.value, a: { wvId: "wv1", loading: true, progress: 0.1 } };
+      await vi.runAllTimersAsync();
+      const calls = sidebarCalls().length;
+      const idle = vi.getTimerCount();
+      for (const progress of [0.3, 0.5, 0.8]) P.pages.value = { ...P.pages.value, a: { wvId: "wv1", loading: true, progress } };
+      expect(vi.getTimerCount()).toBe(idle); // no publish scheduled: no rebuild, no diff
+      P.pages.value = { ...P.pages.value, a: { wvId: "wv1", loading: false, progress: 0.8 } };
+      expect(vi.getTimerCount()).toBe(idle + 1);
+      await vi.runAllTimersAsync();
+      expect(sidebarCalls().length).toBe(calls + 1);
+      expect(sidebarCalls().at(-1)).toMatchObject({ op: "upsert" });
+    } finally { stop(); vi.useRealTimers(); }
+  });
+
+  it("tab mute statuses keep their identity while only pages change, and follow a real status change", async () => {
+    await open("a");
+    P.pages.value = { ...P.pages.value, a: { wvId: "wv1", loading: true, progress: 0.1 } };
+    const before = P.tabMuteStatus.value;
+    P.pages.value = { ...P.pages.value, a: { wvId: "wv1", loading: true, progress: 0.6 } };
+    expect(P.tabMuteStatus.value).toBe(before);
+    P.muteStatus.value = { a: { muted: true, state: "pending" } };
+    expect(P.tabMuteStatus.value).not.toBe(before);
+    expect(P.tabMuteStatus.value.a).toEqual({ muted: true, state: "pending" });
+    P.muteStatus.value = {};
   });
 });
 

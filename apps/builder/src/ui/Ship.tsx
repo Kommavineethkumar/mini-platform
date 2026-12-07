@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "preact/hooks";
 import { ErrorNote, Icon } from "@mini/kit";
 import { LIMITS, bundleText, byteLength, scaffoldFiles, slugify, totalBytes } from "../core/generate";
 import { zipFiles } from "../core/zip";
-import { canExport } from "../core/validate";
+import { canExport, validateDraft } from "../core/validate";
 import type { Draft, Issue } from "../core/types";
 import { base64, installPackage } from "../core/package";
 import { CopyButton } from "./CopyButton";
@@ -30,8 +30,11 @@ export function download(name: string, bytes: Uint8Array) {
 }
 
 /** One-click export: write the app folder with host.fs, or hand over a .zip (and a copy of every file) when files are not available. */
-export function Ship({ draft, issues, fs, fsState }: { draft: Draft; issues: Issue[]; fs: FsApi | null; fsState: FsState }) {
-  const files = useMemo(() => scaffoldFiles(draft), [draft]);
+/** `issues` and the file list follow `settled` (App's copy of the draft that catches up after a burst of typing); writing, the
+ *  download and the copy always use the draft as it is now, checked again when it has moved on since. */
+export function Ship({ draft, settled = draft, issues, fs, fsState }: { draft: Draft; settled?: Draft; issues: Issue[]; fs: FsApi | null; fsState: FsState }) {
+  const files = useMemo(() => scaffoldFiles(settled), [settled]);
+  const current = () => (settled === draft ? { files, ok: canExport(issues) } : { files: scaffoldFiles(draft), ok: canExport(validateDraft(draft)) });
   const slug = slugify(draft.name);
   const [folder, setFolder] = useState(`exports/${slug}`);
   const [touched, setTouched] = useState(false);
@@ -50,18 +53,21 @@ export function Ship({ draft, issues, fs, fsState }: { draft: Draft; issues: Iss
 
   const write = async () => {
     if (!fs || badFolder) return;
+    const { files: out, ok: valid } = current();
+    if (!valid) return;
     setBusy(true); setError(null);
     try {
       // The host answers a missing path with { exists: false } (it does not reject), so a resolved stat alone proves nothing.
       const exists = await fs.stat(`${clean}/manifest.json`).then((st) => st?.exists !== false, () => false);
       if (exists && !replace) { setReplace(true); setBusy(false); return; }
       await fs.mkdir(clean, { recursive: true });
-      for (const [path, text] of Object.entries(files)) await fs.write(`${clean}/${path}`, text, { createDirs: true });
-      setDone({ n: Object.keys(files).length, folder: clean }); setReplace(false);
+      for (const [path, text] of Object.entries(out)) await fs.write(`${clean}/${path}`, text, { createDirs: true });
+      setDone({ n: Object.keys(out).length, folder: clean }); setReplace(false);
     } catch (e) { setError((e as Error).message || "Could not write the files."); }
     setBusy(false);
   };
-  const downloadZip = () => download(`${slug}.zip`, zipFiles(files, slug));
+  const downloadZip = () => { const now = current(); if (now.ok) download(`${slug}.zip`, zipFiles(now.files, slug)); };
+  const copyAll = () => bundleText(current().files);
 
   const why = !ok ? "Fix the errors above to export." : undefined;
   return (
@@ -80,7 +86,7 @@ export function Ship({ draft, issues, fs, fsState }: { draft: Draft; issues: Iss
               {busy ? "Writing…" : replace ? "Replace the files" : "Write to workspace"}
             </button>
             <button type="button" class="btn" onClick={downloadZip} disabled={!ok} aria-describedby={why ? "ship-why" : undefined}>Download .zip</button>
-            <CopyButton text={() => bundleText(files)} label="Copy all files as text" word="Copy all files" />
+            <CopyButton text={copyAll} label="Copy all files as text" word="Copy all files" />
           </div>
           {replace && <p class="note warn" role="alert">{clean}/ already has a manifest.json. Press the button again to replace the files in it.</p>}
         </div>
@@ -89,7 +95,7 @@ export function Ship({ draft, issues, fs, fsState }: { draft: Draft; issues: Iss
           {fsState !== "probing" && fsState !== "ready" && <p class="muted small">{WHY[fsState]}</p>}
           <div class="row-gap">
             <button type="button" class="btn primary" onClick={downloadZip} disabled={!ok} aria-describedby={why ? "ship-why" : undefined}><Icon name="download" size={14} />Download .zip</button>
-            <CopyButton text={() => bundleText(files)} label="Copy all files as text" word="Copy all files" />
+            <CopyButton text={copyAll} label="Copy all files as text" word="Copy all files" />
           </div>
         </div>
       )}

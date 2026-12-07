@@ -8,8 +8,10 @@ from pathlib import Path
 import re
 import shutil
 import sqlite3
+import stat
 import tempfile
 import time
+import uuid
 
 
 ONLINE_INPUTS = ("blobs", "federation-keys.json", "knowledge/local", "knowledge/keys", "knowledge/known_hosts")
@@ -90,6 +92,85 @@ def verify_database_and_package_blobs(dest):
             path.unlink(missing_ok=True)
 
 
+BACKUP_MANIFEST = "backup-manifest.json"
+CURRENT_EVIDENCE = "backup-report.json"
+
+
+def backup_payload_sha256(root):
+    """Bind an ID to this exact copied tree without putting filenames into the manifest."""
+    root = Path(root).resolve(strict=True)
+    tree = hashlib.sha256()
+
+    def failed(error):
+        raise error
+
+    def record(path):
+        relative = path.relative_to(root)
+        key = os.fsencode(relative.as_posix())
+        mode = path.lstat().st_mode
+        if stat.S_ISLNK(mode):
+            kind = b"L"
+            item = hashlib.sha256(os.fsencode(os.readlink(path))).digest()
+        elif stat.S_ISDIR(mode):
+            kind, item = b"D", bytes(32)
+        elif stat.S_ISREG(mode):
+            kind = b"F"
+            fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+            with os.fdopen(fd, "rb") as handle:
+                if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
+                    raise ValueError("Backup payload changed while reading an entry")
+                digest = hashlib.sha256()
+                for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                    digest.update(chunk)
+            item = digest.digest()
+        else:
+            raise ValueError("Backup contains a non-portable file type")
+        tree.update(kind + len(key).to_bytes(8, "big") + key + item)
+
+    for raw_dir, subdirs, files in os.walk(root, followlinks=False, onerror=failed):
+        parent = Path(raw_dir)
+        subdirs.sort()
+        for name in sorted(subdirs + files):
+            if parent == root and name == BACKUP_MANIFEST:
+                continue
+            record(parent / name)
+    return tree.hexdigest()
+
+
+def verify_backup_identity(archive):
+    """Read and verify a modern backup, or return None for a timestamp-only legacy backup."""
+    archive = Path(archive).resolve(strict=True)
+    manifest = archive / BACKUP_MANIFEST
+    if manifest.is_symlink():
+        raise ValueError("Backup identity must be a regular manifest")
+    if not manifest.exists():
+        return None
+    if not manifest.is_file() or manifest.stat().st_size > 1024:
+        raise ValueError("Backup identity must be a small regular manifest")
+    value = json.loads(manifest.read_text())
+    if (not isinstance(value, dict) or set(value) != {"schemaVersion", "backupId", "takenAt", "contentSha256"}
+            or type(value["schemaVersion"]) is not int or value["schemaVersion"] != 1
+            or not isinstance(value["backupId"], str) or not re.fullmatch(r"[0-9a-f]{32}", value["backupId"])
+            or type(value["takenAt"]) is not int or value["takenAt"] <= 0
+            or not isinstance(value["contentSha256"], str) or not re.fullmatch(r"[0-9a-f]{64}", value["contentSha256"])):
+        raise ValueError("Invalid backup identity")
+    if backup_payload_sha256(archive) != value["contentSha256"]:
+        raise ValueError("Backup contents do not match their recorded identity")
+    return value
+
+
+def write_evidence(path, value):
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".portal-evidence-")
+    try:
+        with os.fdopen(fd, "w") as handle:
+            json.dump(value, handle)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp, path)
+    finally:
+        Path(tmp).unlink(missing_ok=True)
+
+
 def backup(data, dest, *, online=False):
     data, dest = Path(data).resolve(strict=True), Path(dest)
     if not data.is_dir():
@@ -105,22 +186,20 @@ def backup(data, dest, *, online=False):
             snapshot_database(data / "portal.db", dest / "portal.db")
             inputs = (data / name for name in ONLINE_INPUTS)
         else:
-            inputs = data.iterdir()
+            # A restored archive may have its old identity file in the data directory.
+            inputs = (p for p in data.iterdir() if p.name != BACKUP_MANIFEST)
         for src in inputs:
             copy_input(src, dest / src.relative_to(data), online=online)
         verify_database_and_package_blobs(dest)
+        identity = {"schemaVersion": 1, "backupId": uuid.uuid4().hex, "takenAt": taken_at,
+                    "contentSha256": backup_payload_sha256(dest)}
+        write_evidence(dest / BACKUP_MANIFEST, identity)
     except BaseException:
         shutil.rmtree(dest)
         raise
 
-    report = data / "backup-report.json"
-    fd, tmp = tempfile.mkstemp(dir=data, prefix=".backup-report-")
-    try:
-        with os.fdopen(fd, "w") as f:
-            json.dump({"takenAt": taken_at}, f)
-        os.replace(tmp, report)
-    finally:
-        Path(tmp).unlink(missing_ok=True)
+    report = data / CURRENT_EVIDENCE
+    write_evidence(report, identity)
     return str(report)
 
 

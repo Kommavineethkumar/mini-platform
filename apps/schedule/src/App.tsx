@@ -118,6 +118,8 @@ export function App() {
   const [hour12] = useState(localeHour12);
   const [weekStart] = useState(localeWeekStart);
   const [shownSources, setShownSources] = useState<Shown>(DEFAULT_SHOWN);
+  const shownRef = useRef<Shown>(shownSources);
+  shownRef.current = shownSources;
   const [shownLoaded, setShownLoaded] = useState(false);
   const [gathered, setGathered] = useState<Gathered | null>(null);
   const rs = useCollabRoom<ScheduleEvent, never>(room);
@@ -126,68 +128,116 @@ export function App() {
   // A new scope key is another room: open it again (the old one closes itself). The personal room follows it.
   useEffect(() => {
     const c = collabApi();
-    const openRooms = async () => {
+    const openRooms = async (scopeKind?: string) => {
       const gen = ++openGen.current;
       if (!c) { setError("This version of Mini cannot open a shared schedule. Update Mini and try again."); return; }
       roomRef.current?.close();
       privateRef.current?.close();
       privateRef.current = null;
       setPrivateRoom(null);
+      const ctx = mini.context as { account?: string; workspace?: string } | undefined;
+      const expectTeam = scopeKind ? scopeKind !== "personal" : !!(ctx?.account && ctx.workspace && !ctx.workspace.startsWith("local:"));
+      const privatePromise = expectTeam
+        ? c.room<ScheduleEvent, never>(PRIVATE_ROOM, { scope: "personal", validate: validEvent })
+            .then((p) => ({ ok: true as const, room: p }), (e) => ({ ok: false as const, error: e }))
+        : null;
       try {
         const r = await c.room<ScheduleEvent, never>(SCHEDULE_ROOM, { validate: validEvent });
-        if (gen !== openGen.current) { r.close(); return; }
+        if (gen !== openGen.current) {
+          r.close();
+          if (privatePromise) void privatePromise.then((res) => { if (res.ok) res.room.close(); });
+          return;
+        }
         roomRef.current = r;
         setError(null);
         setOpen(null);
         setRoom(r);
         try { mini.ui.setTitle("Schedule", r.scope.label.project ?? r.scope.label.workspace); } catch { /* a host without titles */ }
         // In a personal workspace everything is already only yours: there is nothing to keep apart.
-        if (r.scope.kind === "personal") return;
-        try {
-          const p = await c.room<ScheduleEvent, never>(PRIVATE_ROOM, { scope: "personal", validate: validEvent });
-          if (gen !== openGen.current) { p.close(); return; }
-          privateRef.current = p;
-          setPrivateRoom(p);
-        } catch (e) { if (gen === openGen.current) setNotice(`Your Only me events could not be opened: ${explain(e)}`); }
-      } catch (e) { if (gen === openGen.current) setError(explain(e)); }
+        if (r.scope.kind === "personal") {
+          if (privatePromise) void privatePromise.then((res) => { if (res.ok) res.room.close(); });
+          return;
+        }
+        if (privatePromise) {
+          const res = await privatePromise;
+          if (gen !== openGen.current) { if (res.ok) res.room.close(); return; }
+          if (res.ok) { privateRef.current = res.room; setPrivateRoom(res.room); }
+          else setNotice(`Your Only me events could not be opened: ${explain(res.error)}`);
+        } else {
+          try {
+            const p = await c.room<ScheduleEvent, never>(PRIVATE_ROOM, { scope: "personal", validate: validEvent });
+            if (gen !== openGen.current) { p.close(); return; }
+            privateRef.current = p;
+            setPrivateRoom(p);
+          } catch (e) { if (gen === openGen.current) setNotice(`Your Only me events could not be opened: ${explain(e)}`); }
+        }
+      } catch (e) {
+        if (privatePromise) void privatePromise.then((res) => { if (res.ok) res.room.close(); });
+        if (gen === openGen.current) setError(explain(e));
+      }
     };
     void openRooms();
-    const off = c?.onScope((s) => { const r = roomRef.current; if (!r || r.status === "closed" || s.key !== r.scope.key) void openRooms(); });
+    const off = c?.onScope((s) => { const r = roomRef.current; if (!r || r.status === "closed" || s.key !== r.scope.key) void openRooms(s.kind); });
     return () => { off?.(); openGen.current++; roomRef.current?.close(); roomRef.current = null; privateRef.current?.close(); privateRef.current = null; };
   }, []);
 
-  // "Now" moves: the line, what is live, and what is next are read from it.
-  useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 30_000);
-    return () => clearInterval(t);
-  }, []);
+  // "Now" moves: the line, what is live, and what is next are read from it. Paused while hidden.
+  useEffect(() => mini.activeInterval(() => setNow(Date.now()), 30_000, { resume: "always" }), []);
 
   // Which other apps' dates are shown is remembered on this device.
   useEffect(() => {
     let alive = true;
     mini.cap<{ value?: unknown }>("storage.kv", "get", { key: SHOWN_KEY })
-      .then((r) => { if (alive) setShownSources(parseShown(r?.value)); })
+      .then((r) => { if (alive) { const parsed = parseShown(r?.value); shownRef.current = parsed; setShownSources(parsed); } })
       .catch(() => { /* nothing remembered, or no storage: the default stands */ })
       .finally(() => { if (alive) setShownLoaded(true); });
     return () => { alive = false; };
   }, []);
 
   // Ask the apps that are shown, each on its own: one that is missing or fails is "unavailable" and nothing else changes.
+  // Paused while hidden; toggling chips off filters locally without refetching other apps.
   useEffect(() => {
     if (!shownLoaded) return;
     let alive = true;
-    const ask = () => { void gatherOverlays(overlayClient, shownSources).then((g) => { if (alive) setGathered(g); }); };
-    ask();
-    const t = setInterval(ask, OVERLAY_REFRESH_MS);
-    return () => { alive = false; clearInterval(t); };
-  }, [shownLoaded, shownSources]);
+    const ask = () => {
+      void gatherOverlays(overlayClient, shownRef.current).then((g) => {
+        if (!alive) return;
+        setGathered({
+          items: g.items,
+          state: Object.fromEntries(
+            OVERLAY_SOURCES.map((s) => [s, g.state[s] === "missing" ? "missing" : shownRef.current[s] ? g.state[s] : "off"]),
+          ) as Gathered["state"],
+        });
+      });
+    };
+    // Asks at once, then every OVERLAY_REFRESH_MS while shown; showing it again asks at once only if a refresh is due.
+    const stop = mini.activeInterval(ask, OVERLAY_REFRESH_MS, { immediate: true });
+    return () => { alive = false; stop(); };
+  }, [shownLoaded]);
 
   const offered = gathered ? OVERLAY_SOURCES.filter((s) => gathered.state[s] !== "missing") : [];
 
   const toggleSource = (s: (typeof OVERLAY_SOURCES)[number]) => {
-    const next = { ...shownSources, [s]: !shownSources[s] };
+    const enabling = !shownSources[s];
+    const next = { ...shownSources, [s]: enabling };
+    shownRef.current = next;
     setShownSources(next);
     mini.cap("storage.kv", "set", { key: SHOWN_KEY, value: next }).catch(() => { /* kept for this session only */ });
+    if (!enabling) {
+      setGathered((prev) => (prev ? { ...prev, state: { ...prev.state, [s]: prev.state[s] === "missing" ? "missing" : "off" } } : prev));
+      return;
+    }
+    const single: Shown = { board: false, focus: false, capital: false, [s]: true };
+    void gatherOverlays({ invoke: overlayClient.invoke }, single).then((g) => {
+      if (!shownRef.current[s]) return;
+      setGathered((prev) => {
+        if (!prev) return g;
+        return {
+          items: [...prev.items.filter((i) => i.source !== s), ...g.items.filter((i) => i.source === s)],
+          state: { ...prev.state, [s]: g.state[s] },
+        };
+      });
+    });
   };
 
   // Another version of the app may have written something this one cannot read: it is left alone, not shown.

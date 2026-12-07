@@ -185,43 +185,100 @@ pub fn patch_org(tx: &mut dyn Tx, user: &User, key: &str, p: OrgPatch) -> MiniRe
 
 use super::people::member_json;
 
-pub fn list_members(
-    tx: &mut dyn Tx,
-    user: &User,
-    key: &str,
-    q: Option<&str>,
-    role: Option<&str>,
-    status: Option<&str>,
-) -> MiniResult<Value> {
+pub fn get_member(tx: &mut dyn Tx, user: &User, key: &str, member_id: &str) -> MiniResult<Value> {
     let org = find_org(tx, key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
-    let role = role
+    let full = user.is_operator || tx.org_member(&org.id, &user.id)?.is_some_and(|m| m.role != OrgRole::Guest);
+    let missing = || MiniError::not_found("Member not found.");
+    let m = tx.org_member(&org.id, member_id)?.filter(|m| m.status != MemberStatus::Removed).ok_or_else(missing)?;
+    let u = tx.user_by_id(member_id)?.ok_or_else(missing)?;
+    Ok(json!({"member": member_json(&m, &u, full)}))
+}
+
+#[derive(Deserialize, Default)]
+pub struct MembersQuery {
+    q: Option<String>,
+    role: Option<String>,
+    status: Option<String>,
+    limit: Option<usize>,
+    cursor: Option<String>,
+}
+
+pub fn list_members(tx: &mut dyn Tx, user: &User, key: &str, query: &MembersQuery) -> MiniResult<Value> {
+    let MembersQuery { q, role, status, limit, cursor } = query;
+    let (limit, cursor) = (*limit, cursor.as_deref());
+    let org = find_org(tx, key)?;
+    perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
+    let role = role.as_deref()
         .filter(|r| !r.is_empty())
         .map(OrgRole::parse)
         .transpose()?;
-    let status = status
+    let status = status.as_deref()
         .filter(|s| !s.is_empty())
         .map(MemberStatus::parse)
         .transpose()?;
-    let q = q.map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty());
+    let q = q.as_deref().map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty());
     // A guest sees who is here, not how the company is organised (titles and reporting lines).
     let full = user.is_operator || tx.org_member(&org.id, &user.id)?.is_some_and(|m| m.role != OrgRole::Guest);
-    let members: Vec<Value> = tx
-        .org_members(&org.id)?
-        .into_iter()
-        .filter(|(m, _)| match status {
+    let now = now_ms();
+    // `status=removed` lists only people who can still be restored, each with when that ends.
+    let removed_only = status == Some(MemberStatus::Removed);
+    if cursor.is_some() && limit.is_none() {
+        return Err(MiniError::invalid("A member cursor needs a page limit."));
+    }
+    if limit.is_some_and(|n| !(1..=200).contains(&n)) {
+        return Err(MiniError::invalid("Member page limit must be between 1 and 200."));
+    }
+    let matches = |(m, u): &(OrgMember, User)| {
+        (match status {
+            Some(MemberStatus::Removed) => restore_window(m, now).is_some(),
             Some(s) => m.status == s,
             None => m.status != MemberStatus::Removed,
-        })
-        .filter(|(m, _)| role.map(|r| m.role == r).unwrap_or(true))
-        .filter(|(_, u)| {
-            q.as_ref()
+        }) && role.map(|r| m.role == r).unwrap_or(true)
+            && q.as_ref()
                 .map(|q| u.name.to_lowercase().contains(q) || u.email.contains(q.as_str()))
                 .unwrap_or(true)
+    };
+    // The unpaged form is kept for old clients. Paged requests scan bounded
+    // batches in stable ID order; applying filters before selecting the next
+    // cursor retains the legacy Unicode name matching and restore-window rules.
+    let mut selected = Vec::new();
+    let mut next = None;
+    if let Some(limit) = limit {
+        let mut after = cursor.unwrap_or("").to_owned();
+        loop {
+            let batch = tx.org_members_after(&org.id, &after, 200)?;
+            let exhausted = batch.len() < 200;
+            let Some((_, last)) = batch.last() else { break };
+            after = last.id.clone();
+            for pair in batch.into_iter().filter(&matches) {
+                if selected.len() == limit {
+                    next = selected.last().map(|(_, u): &(OrgMember, User)| u.id.clone());
+                    break;
+                }
+                selected.push(pair);
+            }
+            if next.is_some() || exhausted { break; }
+        }
+    } else {
+        selected = tx.org_members(&org.id)?.into_iter().filter(matches).collect();
+    }
+    let members: Vec<Value> = selected.into_iter()
+        .map(|(m, u)| {
+            let mut v = member_json(&m, &u, full);
+            if let Some((until, days)) = removed_only.then(|| restore_window(&m, now)).flatten() {
+                v["removedAt"] = json!(m.offboard_at);
+                v["restoreUntil"] = json!(until);
+                v["daysLeft"] = json!(days);
+            }
+            v
         })
-        .map(|(m, u)| member_json(&m, &u, full))
         .collect();
-    Ok(json!({"members": members}))
+    if limit.is_some() {
+        Ok(json!({"members": members, "nextCursor": next}))
+    } else {
+        Ok(json!({"members": members}))
+    }
 }
 
 fn active_owner_count(tx: &mut dyn Tx, org_id: &str) -> MiniResult<usize> {
@@ -387,6 +444,74 @@ pub fn remove_member(
     Ok(json!({"member": member_json(&m, &u, true)}))
 }
 
+/// How long after a removal the person can be brought back.
+pub const RESTORE_WINDOW_DAYS: i64 = 30;
+const DAY_MS: i64 = 86_400_000;
+
+/// When a removed member can no longer be restored (ms); `None` when the row carries no removal time.
+fn restore_until(m: &OrgMember) -> Option<i64> {
+    m.offboard_at.map(|t| t.saturating_add(RESTORE_WINDOW_DAYS * DAY_MS))
+}
+
+/// A removed member inside the restore window: whole days left (at least 1) and the end of the window.
+fn restore_window(m: &OrgMember, now: i64) -> Option<(i64, i64)> {
+    let until = restore_until(m).filter(|u| *u > now)?;
+    Some((until, ((until - now) + DAY_MS - 1) / DAY_MS))
+}
+
+/// `POST /orgs/{o}/members/{u}/restore`: brings back a removed member within `RESTORE_WINDOW_DAYS`, with the role they
+/// had. Only the membership row returns: workspace and project seats, the reporting line, tokens and (revoked) devices
+/// do not, so the person signs in again and is added back to what they need. Restoring an active member changes nothing.
+pub fn restore_member(
+    tx: &mut dyn Tx,
+    user: &User,
+    key: &str,
+    member_id: &str,
+) -> MiniResult<Value> {
+    let org = find_org(tx, key)?;
+    perm::require(tx, user, Perm::ManageMembers, &Target::Org(org.id.clone()))?;
+    let mut m = tx
+        .org_member(&org.id, member_id)?
+        .ok_or_else(|| MiniError::not_found("Member not found."))?;
+    match m.status {
+        MemberStatus::Active => {
+            let u = find_user(tx, member_id)?;
+            return Ok(json!({"member": member_json(&m, &u, true)}));
+        }
+        MemberStatus::Offboarding => {
+            return Err(conflict("This person is still being offboarded, not removed yet.")
+                .with_detail(json!({"code": "not_removed"})));
+        }
+        MemberStatus::Removed => {}
+    }
+    if m.role == OrgRole::Owner && !caller_is_owner(tx, user, &org.id)? {
+        return Err(MiniError::forbidden("Only an owner can restore an owner."));
+    }
+    let now = now_ms();
+    if restore_window(&m, now).is_none() {
+        return Err(conflict(format!(
+            "This person was removed more than {RESTORE_WINDOW_DAYS} days ago and can no longer be restored. Invite them again instead."
+        ))
+        .with_detail(json!({"code": "restore_window_passed", "removedAt": m.offboard_at, "restoreUntil": restore_until(&m)})));
+    }
+    let removed_at = m.offboard_at;
+    m.status = MemberStatus::Active;
+    m.offboard_at = None;
+    m.transfer_to = None;
+    tx.upsert_org_member(&m)?;
+    audit(
+        tx,
+        Some(&org.id),
+        Some(user),
+        "member.restore",
+        "user",
+        member_id,
+        json!({"role": m.role, "removedAt": removed_at}),
+    )?;
+    let u = find_user(tx, member_id)?;
+    Ok(json!({"member": member_json(&m, &u, true)}))
+}
+
 /// Final step of offboarding: memberships dropped, work transferred, tokens and devices revoked.
 pub fn finalize_removal(
     tx: &mut dyn Tx,
@@ -457,7 +582,6 @@ pub fn process_due_offboarding(tx: &mut dyn Tx, now: i64) -> MiniResult<usize> {
         finalize_removal(tx, None, m)?;
         n += 1;
     }
-    tx.delete_expired_tokens(now)?;
     Ok(n)
 }
 
@@ -478,6 +602,9 @@ pub struct InviteIn {
     pub message: Option<String>,
     #[serde(default)]
     pub expires_in_days: Option<i64>,
+    /// Optional client-generated key for one reviewed recipient operation.
+    #[serde(default)]
+    pub operation_id: Option<String>,
 }
 fn default_member() -> String {
     "member".into()
@@ -490,6 +617,38 @@ fn invite_json(tx: &mut dyn Tx, i: &Invite) -> MiniResult<Value> {
         "expiresAt": i.expires_at, "acceptedAt": i.accepted_at, "acceptedBy": i.accepted_by,
         "revokedAt": i.revoked_at, "status": i.state(now_ms()),
     }))
+}
+
+// A separate id namespace gives existing invite rows a durable operation lookup
+// without storing client keys or invite codes. This id is not an access token.
+fn invite_operation_row(org: &str, issuer: &str, operation: &str) -> MiniResult<String> {
+    if !(16..=128).contains(&operation.len())
+        || !operation.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
+    {
+        return Err(MiniError::invalid("Invalid invitation operation ID."));
+    }
+    let scope = json!(["invite-create-v1", org, issuer, operation]);
+    Ok(format!("inv_op_{}", hash_token(&scope.to_string())))
+}
+
+fn invite_receipt(tx: &mut dyn Tx, inv: &Invite) -> MiniResult<Value> {
+    Ok(json!({"invite": invite_json(tx, inv)?, "recovered": true}))
+}
+
+pub fn get_invite_operation(
+    tx: &mut dyn Tx,
+    user: &User,
+    key: &str,
+    operation: &str,
+) -> MiniResult<Value> {
+    let org = find_org(tx, key)?;
+    perm::require(tx, user, Perm::ManageMembers, &Target::Org(org.id.clone()))?;
+    let id = invite_operation_row(&org.id, &user.id, operation)?;
+    let inv = tx
+        .invite_by_id(&id)?
+        .filter(|i| i.org_id == org.id && i.created_by == user.id)
+        .ok_or_else(|| MiniError::not_found("Invitation operation not found."))?;
+    invite_receipt(tx, &inv)
 }
 
 pub fn create_invite(
@@ -508,37 +667,7 @@ pub fn create_invite(
             "Only an owner can invite another owner.",
         ));
     }
-    if let Some((u, _)) = tx.user_by_email(&email)? {
-        if tx
-            .org_member(&org.id, &u.id)?
-            .map(|m| m.status == MemberStatus::Active)
-            .unwrap_or(false)
-        {
-            return Err(conflict(format!("{email} is already a member.")));
-        }
-    }
-    let mut ws_ids = Vec::new();
-    for w in input.workspace_ids {
-        let ws = tx.workspace_by_id(&w)?.filter(|ws| ws.org_id == org.id);
-        let ws = ws.ok_or_else(|| {
-            MiniError::invalid(format!("Workspace {w} is not in this organization."))
-        })?;
-        if !ws_ids.contains(&ws.id) {
-            ws_ids.push(ws.id);
-        }
-    }
-    let mut project_ids = Vec::new();
-    for id in input.project_ids {
-        let p = tx.project_by_id(&id)?.filter(|p| p.org_id == org.id);
-        let ok = match &p {
-            Some(p) => ws_ids.contains(&p.workspace_id) || perm::can(tx, user, Perm::ViewProject, &Target::Project(p.id.clone()))?,
-            None => false,
-        };
-        let p = p.filter(|_| ok).ok_or_else(|| MiniError::invalid(format!("Project {id} is not in this organization.")))?;
-        if !project_ids.contains(&p.id) {
-            project_ids.push(p.id);
-        }
-    }
+    let (ws_ids, project_ids) = invite_targets(tx, user, &org.id, input.workspace_ids, input.project_ids)?;
     let message = input
         .message
         .map(|m| m.trim().chars().take(2000).collect::<String>())
@@ -547,10 +676,31 @@ pub fn create_invite(
         .expires_in_days
         .unwrap_or(INVITE_TTL_DAYS_DEFAULT)
         .clamp(1, INVITE_TTL_DAYS_MAX);
+    let id = match input.operation_id {
+        Some(operation) => {
+            let id = invite_operation_row(&org.id, &user.id, &operation)?;
+            if let Some(existing) = tx.invite_by_id(&id)? {
+                if existing.org_id != org.id
+                    || existing.created_by != user.id
+                    || existing.email != email
+                    || existing.role != role
+                    || existing.workspace_ids != ws_ids
+                    || existing.project_ids != project_ids
+                    || existing.message != message
+                    || existing.expires_at - existing.created_at != days * 24 * 3600 * 1000
+                {
+                    return Err(conflict("This invitation operation already has different details."));
+                }
+                return invite_receipt(tx, &existing);
+            }
+            id
+        }
+        None => new_id("inv"),
+    };
+    require_invitable_email(tx, &org.id, &email)?;
     let now = now_ms();
-    let raw = random_token();
     let inv = Invite {
-        id: new_id("inv"),
+        id,
         org_id: org.id.clone(),
         email,
         role,
@@ -564,18 +714,118 @@ pub fn create_invite(
         accepted_by: None,
         revoked_at: None,
     };
-    tx.insert_invite(&inv, &hash_token(&raw))?;
+    issue_invite(tx, user, &inv, public_url)
+}
+
+fn invite_targets(
+    tx: &mut dyn Tx, user: &User, org_id: &str, workspaces: Vec<String>, projects: Vec<String>,
+) -> MiniResult<(Vec<String>, Vec<String>)> {
+    let mut ws_ids = Vec::new();
+    for w in workspaces {
+        let ws = tx.workspace_by_id(&w)?.filter(|ws| ws.org_id == org_id);
+        let ws = ws.ok_or_else(|| {
+            MiniError::invalid(format!("Workspace {w} is not in this organization."))
+        })?;
+        if !ws_ids.contains(&ws.id) {
+            ws_ids.push(ws.id);
+        }
+    }
+    let mut project_ids = Vec::new();
+    for id in projects {
+        let p = tx.project_by_id(&id)?.filter(|p| p.org_id == org_id);
+        let ok = match &p {
+            Some(p) => ws_ids.contains(&p.workspace_id) || perm::can(tx, user, Perm::ViewProject, &Target::Project(p.id.clone()))?,
+            None => false,
+        };
+        let p = p.filter(|_| ok).ok_or_else(|| MiniError::invalid(format!("Project {id} is not in this organization.")))?;
+        if !project_ids.contains(&p.id) {
+            project_ids.push(p.id);
+        }
+    }
+    Ok((ws_ids, project_ids))
+}
+
+fn require_invitable_email(tx: &mut dyn Tx, org_id: &str, email: &str) -> MiniResult<()> {
+    if let Some((u, _)) = tx.user_by_email(email)? {
+        if tx
+            .org_member(org_id, &u.id)?
+            .map(|m| m.status == MemberStatus::Active)
+            .unwrap_or(false)
+        {
+            return Err(conflict(format!("{email} is already a member.")));
+        }
+    }
+    Ok(())
+}
+
+fn issue_invite(tx: &mut dyn Tx, user: &User, inv: &Invite, public_url: Option<&str>) -> MiniResult<Value> {
+    let raw = random_token();
+    tx.insert_invite(inv, &hash_token(&raw))?;
     audit(
         tx,
-        Some(&org.id),
+        Some(&inv.org_id),
         Some(user),
         "invite.create",
         "invite",
         &inv.id,
-        json!({"email": inv.email, "role": role, "workspaceIds": inv.workspace_ids, "projectIds": inv.project_ids}),
+        json!({"email": inv.email, "role": inv.role, "workspaceIds": inv.workspace_ids, "projectIds": inv.project_ids}),
     )?;
-    let url = public_url.map(|u| format!("{}/invite/{raw}", u.trim_end_matches('/')));
-    Ok(json!({"invite": invite_json(tx, &inv)?, "token": raw, "url": url}))
+    let url = public_url.and_then(crate::invite_public_origin).map(|origin| format!("{origin}/invite/{raw}"));
+    Ok(json!({"invite": invite_json(tx, inv)?, "token": raw, "url": url}))
+}
+
+/// Only the original issuer can replace a recoverable invite. Every prior invite has at most
+/// one deterministic child; the child can in turn be replaced if its own reply is lost.
+fn invite_replacement_ids(
+    tx: &mut dyn Tx, user: &User, key: &str, id: &str,
+) -> MiniResult<(Invite, String)> {
+    let org = find_org(tx, key)?;
+    perm::require(tx, user, Perm::ManageMembers, &Target::Org(org.id.clone()))?;
+    let suffix = id.strip_prefix("inv_op_").or_else(|| id.strip_prefix("inv_replacement_"));
+    if !suffix.is_some_and(|key| key.len() == 64 && key.bytes().all(|b| b.is_ascii_hexdigit())) {
+        return Err(MiniError::not_found("Recoverable invitation not found."));
+    }
+    let prior = tx.invite_by_id(id)?
+        .filter(|i| i.org_id == org.id && i.created_by == user.id)
+        .ok_or_else(|| MiniError::not_found("Recoverable invitation not found."))?;
+    let scope = json!(["invite-replacement-v1", org.id, user.id, prior.id]);
+    Ok((prior, format!("inv_replacement_{}", hash_token(&scope.to_string()))))
+}
+
+pub fn get_invite_replacement(
+    tx: &mut dyn Tx, user: &User, key: &str, prior_id: &str,
+) -> MiniResult<Value> {
+    let (prior, id) = invite_replacement_ids(tx, user, key, prior_id)?;
+    let replacement = tx.invite_by_id(&id)?
+        .filter(|i| i.org_id == prior.org_id && i.created_by == user.id)
+        .ok_or_else(|| MiniError::not_found("Invitation replacement not found."))?;
+    invite_receipt(tx, &replacement)
+}
+
+pub fn replace_invite(
+    tx: &mut dyn Tx, user: &User, key: &str, prior_id: &str, public_url: Option<&str>,
+) -> MiniResult<Value> {
+    let (prior, id) = invite_replacement_ids(tx, user, key, prior_id)?;
+    if let Some(existing) = tx.invite_by_id(&id)? {
+        if existing.org_id != prior.org_id || existing.created_by != user.id {
+            return Err(conflict("The replacement cannot be verified."));
+        }
+        return invite_receipt(tx, &existing);
+    }
+    let now = now_ms();
+    if prior.state(now) != "pending" {
+        return Err(conflict("Only a pending invitation can be replaced."));
+    }
+    if prior.role == OrgRole::Owner && !caller_is_owner(tx, user, &prior.org_id)? {
+        return Err(MiniError::forbidden("Only an owner can invite another owner."));
+    }
+    require_invitable_email(tx, &prior.org_id, &prior.email)?;
+    // Do not silently drop a deleted or no-longer-visible scope while issuing new access.
+    invite_targets(tx, user, &prior.org_id, prior.workspace_ids.clone(), prior.project_ids.clone())?;
+    let replacement = Invite { id, created_at: now, ..prior };
+    // Both mutations and their audit entries commit in the same write transaction.
+    revoke_invite(tx, user, key, prior_id)?;
+    issue_invite(tx, user, &replacement, public_url)
 }
 
 pub fn list_invites(tx: &mut dyn Tx, user: &User, key: &str) -> MiniResult<Value> {
@@ -710,6 +960,9 @@ pub fn accept_invite(tx: &mut dyn Tx, user: &User, token: &str) -> MiniResult<Va
         let Some(ws) = tx.workspace_by_id(w)? else {
             continue;
         };
+        if replay && !perm::can(tx, user, Perm::ViewWorkspace, &Target::Workspace(ws.id.clone()))? {
+            continue;
+        }
         if !replay
             && tx
                 .scope_member_role(MemberScope::Workspace, &ws.id, &user.id)?
@@ -729,6 +982,9 @@ pub fn accept_invite(tx: &mut dyn Tx, user: &User, token: &str) -> MiniResult<Va
         let Some(p) = tx.project_by_id(p)?.filter(|p| p.org_id == org.id) else {
             continue;
         };
+        if replay && !perm::can(tx, user, Perm::ViewProject, &Target::Project(p.id.clone()))? {
+            continue;
+        }
         if !replay && tx.scope_member_role(MemberScope::Project, &p.id, &user.id)?.is_none() {
             tx.set_scope_member(MemberScope::Project, &p.id, &user.id, ProjectRole::Member.as_str())?;
         }
@@ -754,8 +1010,12 @@ pub fn accept_invite(tx: &mut dyn Tx, user: &User, token: &str) -> MiniResult<Va
             json!({"role": member.role}),
         )?;
     }
-    let first_ws = inv.workspace_ids.first().cloned();
-    let installs = admin::effective_template(tx, user, &org.id, first_ws.as_deref())?;
+    let first_ws = if replay {
+        workspaces.first().and_then(|w| w["id"].as_str())
+    } else {
+        inv.workspace_ids.first().map(String::as_str)
+    };
+    let installs = admin::effective_template(tx, user, &org.id, first_ws)?;
     Ok(json!({
         "org": org_json(&org, Some(member.role)),
         "membership": {"role": member.role, "status": member.status, "joinedAt": member.joined_at},
@@ -1117,6 +1377,11 @@ pub fn put_scope_members(
     tx.clear_scope_members(scope, id)?;
     for m in &input.members {
         tx.set_scope_member(scope, id, &m.user_id, &m.role)?;
+    }
+    // Check missing recipients only after the replacement is complete, so a
+    // teammate retained on the list does not temporarily lose coverage.
+    for member in &left {
+        tx.reconcile_review_coverage_access(crate::store::review_coverage::CoverageScope::member(scope, id), member)?;
     }
     s.audit(tx, user, json!({"count": input.members.len()}))?;
     let granted: Vec<&str> = input.members.iter().map(|m| m.user_id.as_str()).collect();

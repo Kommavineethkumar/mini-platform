@@ -35,6 +35,8 @@ const FIXED: Record<string, { holder: string; matches: RegExp } | { why: string 
   "frame/shareLayout.css": { holder: "frame/ShareLayoutDialog.tsx", matches: /useOverlayHold\("share-layout"\)/ }, // Share… and Make team layout…
   "frame/quickStyle.css": { holder: "frame/QuickStyle.tsx", matches: /occlude\("quick-style"\)/ }, // the Look panel (⌘⇧L)
   "pages/themes/themes.css": { holder: "pages/themes/index.tsx", matches: /useOverlayHold\("themes"\)/ }, // the gallery covers the whole window
+  "frame/lasso.css": { holder: "frame/Lasso.tsx", matches: /useOverlayHold\("lasso"\)/ }, // the Lasso card beside a selection
+  "frame/lassoCapture.css": { holder: "frame/LassoCapture.tsx", matches: /useOverlayHold\("lasso-capture"\)/ }, // the Lasso area-picking layer
   "frame/native.css": { why: "the occlusion pictures themselves" },
   "frame/pop.css": { why: "the root of a pop-out window, which is the whole window" },
   "frame/voice/voice.css": { holder: "frame/voice/modeController.ts", matches: /occlude\(OCCLUSION_REASON\)/ },

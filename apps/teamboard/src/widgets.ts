@@ -1,6 +1,6 @@
 // Dashboard widgets (CONTRACT § 3.7): "Due soon" and "My open tasks" on the board of the current workspace (or
 // project). Pure: the worker fetches the board and hands it here. No imports beyond core: it is bundled into worker.js.
-import { assigneeKind, assigneeName, dayString, dueInfo } from "./core";
+import { assigneeKind, assigneeName, boardDoneColumn, dayString, dueInfo } from "./core";
 import type { BoardData, Task } from "./core";
 
 export const APP_ID = "dev.mini.teamboard";
@@ -13,8 +13,8 @@ export interface TaskWidget {
   empty?: { text: string };
 }
 
-/** The last column of a board is its "done" column (as the portal says, `MyTask.done`). */
-export const isDone = (t: Task, data: BoardData) => data.board.columns.length > 0 && data.board.columns[data.board.columns.length - 1]!.id === t.column;
+/** The configured Done column (else last) is its "done" column (as the portal says, `MyTask.done`). */
+export const isDone = (t: Task, data: BoardData) => boardDoneColumn(data.board) === t.column;
 
 const tintOf = (tone: string | undefined): Tint | undefined => (tone === "overdue" ? "danger" : tone === "today" ? "warn" : tone === "soon" ? "accent" : undefined);
 const DAY = 86_400_000;

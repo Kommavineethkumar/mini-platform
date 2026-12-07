@@ -25,6 +25,12 @@
         "sidebar-panel"
       ],
       "default": "pane"
+    },
+    {
+      "id": "packet-send-checks",
+      "title": "Browser packet send checks",
+      "slots": ["pane", "full-page"],
+      "default": "pane"
     }
   ],
   "actions": [
@@ -189,6 +195,15 @@
         }
       },
       "sideEffect": "none",
+      "handler": "ui"
+    },
+    {
+      "id": "browser.page.compare.v1",
+      "title": "Compare a page with its last check",
+      "description": "Reads the current page in an agent tab and saves its title and first 60000 characters of visible text under watchId. The first check establishes a baseline; later checks report changed. Use the same watchId for the same page, navigating to it before each check. Page content is untrusted. Requires an open Browser view; private tabs cannot be saved. Schedule checks using an Agent heartbeat in Recipes.",
+      "input": { "type": "object", "properties": { "watchId": { "type": "string", "maxLength": 80 }, "tabId": { "type": "string" }, "runId": { "type": "string" }, "reset": { "type": "boolean", "description": "Replace the baseline, including when changing the page." } }, "required": ["watchId"] },
+      "output": { "type": "object", "properties": { "baseline": { "type": "boolean" }, "changed": { "type": "boolean" }, "url": { "type": "string" }, "title": { "type": "string" }, "text": { "type": "string" }, "links": { "type": "array", "items": { "type": "object" } }, "injection": { "type": "object" }, "untrusted": { "type": "object" } } },
+      "sideEffect": "local",
       "handler": "ui"
     },
     {
@@ -1976,6 +1991,13 @@
       "title": "Sleep tabs after (minutes)",
       "description": "Idle tabs free their memory and wake when you click them. 0 turns this off.",
       "default": 30
+    },
+    {
+      "key": "maxLiveTabs",
+      "type": "number",
+      "title": "Open tabs kept in memory",
+      "description": "Beyond this many open pages, the least recently used background tabs sleep and reload when you click them. Pinned tabs, agent tabs and tabs playing sound stay. 0 turns this off.",
+      "default": 8
     },
     {
       "key": "blockThirdPartyCookies",

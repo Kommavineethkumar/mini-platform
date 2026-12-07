@@ -32,6 +32,12 @@ describe("parseReview", () => {
     expect(parseReview(review({ diff: "" }))).toHaveProperty("error");
     expect(parseReview(review({ runId: undefined }))).toHaveProperty("error");
   });
+  it("accepts an optional bounded step ID", () => {
+    expect(parseReview(review({ stepId: "s".repeat(250) }))).toHaveProperty("review.stepId", "s".repeat(200));
+    for (const stepId of [undefined, "", "  ", 42]) {
+      expect(parseReview(review({ stepId }))).toHaveProperty("review.stepId", undefined);
+    }
+  });
   it("detects the wrong workspace or project", () => {
     const r = (parseReview(review()) as { review: never }).review;
     expect(wrongProject(r, { workspace: "ws-a", project: "proj-a" })).toBeUndefined();
@@ -50,6 +56,17 @@ describe("editor.open.v1 with a review", () => {
     for (const s of ["notes.md", "http://127.0.0.1:7422/fixture.html", "hello from the local page", "proj-a", "run-1", "Nothing is applied here"]) expect(text).toContain(s);
     expect(mini.fs.write).not.toHaveBeenCalled();
     expect(mini.cap).not.toHaveBeenCalledWith(expect.stringMatching(/write/), expect.anything(), expect.anything());
+  });
+
+  it("shows only an explicitly supplied step ID", async () => {
+    await act(() => render(<App />, root));
+    await invoke({ path: "notes.md", review: review({ id: "change-set:1", stepId: "actual-step" }) });
+    const meta = root.querySelector(".review-meta")!;
+    expect(meta.textContent).toContain("Stepactual-step");
+    expect(meta.textContent).not.toContain("change-set:1");
+    await invoke({ path: "notes.md", review: review({ id: "other-review" }) });
+    expect(meta.isConnected).toBe(true);
+    expect(root.querySelector(".review-meta")!.textContent).not.toContain("Step");
   });
 
   it("is idempotent for a duplicate submission", async () => {

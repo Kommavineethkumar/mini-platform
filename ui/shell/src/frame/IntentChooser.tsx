@@ -18,6 +18,7 @@ import { handleCentrally, post, type FrameCtx } from "./bridge";
 import "./intents.css";
 
 interface Ask {
+  sequence: number;
   intent: string;
   data: Record<string, unknown>;
   from: { appId: string; name: string };
@@ -29,6 +30,7 @@ interface Ask {
 export const intentAsk = signal<Ask | null>(null);
 const queue: Ask[] = [];
 const MAX_QUEUED = 4;
+let askSequence = 0;
 
 const base = () => hostUrl().replace(/\/$/, "");
 async function hostFetch<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -40,13 +42,14 @@ async function hostFetch<T>(method: string, path: string, body?: unknown): Promi
   return j as T;
 }
 
-function show(a: Ask) {
-  if (!intentAsk.value) intentAsk.value = a;
-  else queue.push(a);
+function show(a: Omit<Ask, "sequence">) {
+  const request = { ...a, sequence: ++askSequence };
+  if (!intentAsk.value) intentAsk.value = request;
+  else queue.push(request);
 }
 function next() { intentAsk.value = queue.shift() ?? null; }
 
-type Result = { ok: boolean; handler: string | null; status: string; output?: unknown; error?: { code: string; message: string } };
+export type Result = { ok: boolean; handler: string | null; status: string; output?: unknown; error?: { code: string; message: string } };
 const reply = (ctx: FrameCtx, re: string, r: Result) => post(ctx, { type: "intent.result", re, ...r });
 const fail = (code: string, message: string, status = "error"): Result => ({ ok: false, handler: null, status, error: { code, message } });
 
@@ -58,9 +61,9 @@ async function saveDefault(intent: string, handlerId: string | null) {
   catch (e) { toast(`Could not remember that: ${explain(e)}`, { icon: "warn" }); }
 }
 
-async function deliver(ctx: FrameCtx, intent: string, data: Record<string, unknown>, h: IntentHandler, remembered: boolean): Promise<Result> {
+async function deliver(from: string, intent: string, data: Record<string, unknown>, h: IntentHandler, remembered: boolean): Promise<Result> {
   try {
-    const r = await hostFetch<Result & { status: string }>("POST", "/api/v1/intents/deliver", { from: ctx.appId, intent, data, handler: h.id });
+    const r = await hostFetch<Result & { status: string }>("POST", "/api/v1/intents/deliver", { from, intent, data, handler: h.id });
     if (r.ok) {
       const label = h.kind === "view" ? `Opened in ${h.appName}` : `Sent to ${h.appName}`;
       if (remembered) toast(`${label}. You chose it for ${intentNoun(intent)}.`, { action: "Change", onAction: () => void saveDefault(intent, null).then(() => toast("Mini will ask next time.")) });
@@ -74,28 +77,33 @@ async function deliver(ctx: FrameCtx, intent: string, data: Record<string, unkno
   }
 }
 
-/** Handle `intent.send` from a frame. */
-export async function onIntentSend(ctx: FrameCtx, msg: { id: string; intent: string; data: Record<string, unknown>; choose: boolean }) {
-  const name = appById.value.get(ctx.appId)?.manifest.name ?? ctx.appId;
+/** Send `intent` as app `appId`: the handlers that fit, a remembered choice, else the chooser. `only` limits it to one handler (a Lasso shortcut that names one). Never throws. */
+export async function sendIntent(appId: string, intent: string, data: Record<string, unknown>, choose = false, only?: string): Promise<Result> {
+  const name = appById.value.get(appId)?.manifest.name ?? appId;
   let handlers: IntentHandler[];
   try {
-    const q = new URLSearchParams({ intent: msg.intent, from: ctx.appId, context: "current" });
-    handlers = fitting((await hostFetch<{ handlers: IntentHandler[] }>("GET", `/api/v1/intents?${q}`)).handlers ?? [], msg.data);
-  } catch (e) { reply(ctx, msg.id, fail("internal", explain(e))); return; }
+    const q = new URLSearchParams({ intent, from: appId, context: "current" });
+    handlers = fitting((await hostFetch<{ handlers: IntentHandler[] }>("GET", `/api/v1/intents?${q}`)).handlers ?? [], data);
+  } catch (e) { return fail("internal", explain(e)); }
+  if (only) handlers = handlers.filter((h) => h.id === only);
   if (!handlers.length) {
-    toast(`No app here takes ${intentNoun(msg.intent)} yet. Get one in the Library.`, { icon: "warn" });
-    reply(ctx, msg.id, fail("not_found", "No installed app handles this.", "none"));
-    return;
+    toast(`No app here takes ${intentNoun(intent)} yet. Get one in the Library.`, { icon: "warn" });
+    return fail("not_found", "No installed app handles this.", "none");
   }
-  if (!msg.choose) {
-    const remembered = rememberedFor(await readDefaults(), msg.intent, handlers);
-    if (remembered) { reply(ctx, msg.id, await deliver(ctx, msg.intent, msg.data, remembered, true)); return; }
+  if (!choose) {
+    const remembered = rememberedFor(await readDefaults(), intent, handlers);
+    if (remembered) return deliver(appId, intent, data, remembered, true);
   }
-  if (queue.length >= MAX_QUEUED) { reply(ctx, msg.id, fail("conflict", "Too many requests are waiting for a choice.")); return; }
-  const choice = await new Promise<{ handler: IntentHandler; always: boolean } | null>((done) => show({ intent: msg.intent, data: msg.data, from: { appId: ctx.appId, name }, handlers, done }));
-  if (!choice) { reply(ctx, msg.id, fail("not_found", "Nothing was chosen.", "cancelled")); return; }
-  if (choice.always) await saveDefault(msg.intent, choice.handler.id);
-  reply(ctx, msg.id, await deliver(ctx, msg.intent, msg.data, choice.handler, false));
+  if (queue.length >= MAX_QUEUED) return fail("conflict", "Too many requests are waiting for a choice.");
+  const choice = await new Promise<{ handler: IntentHandler; always: boolean } | null>((done) => show({ intent, data, from: { appId, name }, handlers, done }));
+  if (!choice) return fail("not_found", "Nothing was chosen.", "cancelled");
+  if (choice.always) await saveDefault(intent, choice.handler.id);
+  return deliver(appId, intent, data, choice.handler, false);
+}
+
+/** Handle `intent.send` from a frame. */
+export async function onIntentSend(ctx: FrameCtx, msg: { id: string; intent: string; data: Record<string, unknown>; choose: boolean }) {
+  reply(ctx, msg.id, await sendIntent(ctx.appId, msg.intent, msg.data, msg.choose));
 }
 
 let installed = false;
@@ -111,7 +119,8 @@ const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigat
 export function IntentChooser() {
   const a = intentAsk.value;
   if (!a) return null;
-  return <ChooserDialog key={`${a.from.appId}:${a.intent}:${a.handlers.length}`} ask={a} />;
+  // Requests with the same app and action still need separate choices and keyboard focus.
+  return <ChooserDialog key={a.sequence} ask={a} />;
 }
 
 function ChooserDialog({ ask }: { ask: Ask }) {
@@ -125,7 +134,8 @@ function ChooserDialog({ ask }: { ask: Ask }) {
     ask.done(handler ? { handler, always } : null);
     next();
   };
-  useEffect(() => { rows.current[0]?.focus(); }, []);
+  // Let the previous dialog restore its focus before putting the keyboard on this request.
+  useEffect(() => { queueMicrotask(() => rows.current[0]?.focus()); }, []);
   useEffect(() => () => { if (!settled.current) { settled.current = true; ask.done(null); } }, []);
   const move = (i: number) => { const n = ask.handlers.length; const j = (i + n) % n; setSel(j); rows.current[j]?.focus(); };
   const onKey = (e: KeyboardEvent) => {

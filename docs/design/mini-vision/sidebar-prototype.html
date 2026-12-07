@@ -1,0 +1,851 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Rooms with Kin, playable · Mini design hub</title>
+<link rel="stylesheet" href="hub.css">
+<style>
+:root{
+  --a-browser:light-dark(#4a74cf,#7ba2f2);--a-editor:light-dark(#3b9660,#62bb85);--a-notes:light-dark(#1b93a1,#4cc3d6);--a-mail:light-dark(#c24a84,#ee82b4);--a-term:light-dark(#757987,#9a9eac);--a-agent:var(--wild);
+  --amber:light-dark(#9a5b00,#f2b84b);--amber-w:light-dark(rgba(200,130,0,.14),rgba(242,184,75,.16));--bad:light-dark(#c4302b,#ff8a80);
+  --panel:light-dark(#fff,#1b1b20);--fill:light-dark(rgba(0,0,0,.045),rgba(255,255,255,.06));--fill2:light-dark(rgba(0,0,0,.08),rgba(255,255,255,.1));--sel:light-dark(rgba(0,0,0,.09),rgba(255,255,255,.13));
+  --ease:cubic-bezier(.2,.8,.2,1);--toast:light-dark(rgba(28,28,32,.94),rgba(246,246,248,.96));--toast-ink:light-dark(#f5f5f7,#111216)}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.grow{flex:1}.m{color:var(--muted);font-size:11px;flex:none}
+.links{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:14px;font-size:13px}
+.bar{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin:16px 0 12px}
+.bar .lab{font:600 11px/1 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.tour,.keys{margin:0 0 12px;padding:14px 16px;border-radius:14px;border:1px solid var(--accent);background:var(--accent-wash)}
+.tour h2{font-size:17px;letter-spacing:-.01em;margin:2px 0 4px}.tour p{max-width:70ch;color:var(--ink-2);font-size:13.5px}
+.tour .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px}
+.tour .n{font:600 11px/1 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--accent)}
+.keys{border-color:var(--hair-2);background:var(--surface)}.keys table{border-collapse:collapse;width:100%;font-size:12.5px}
+.keys th,.keys td{text-align:left;padding:5px 8px;border-top:1px solid var(--hair);vertical-align:top}.keys th{font:600 11px/1 var(--mono);color:var(--muted);text-transform:uppercase}
+.note-narrow{display:none;margin:0 0 10px;padding:10px 12px;border-radius:10px;background:var(--surface-2);font-size:13px;color:var(--ink-2)}
+.stage .win{margin:0 auto;width:var(--ww,100%);max-width:100%;transition:width .35s var(--ease)}
+[data-tour=on]{outline:2px solid var(--accent);outline-offset:3px;border-radius:10px}
+/* window */
+.pw{display:grid;grid-template-columns:252px minmax(0,1fr);height:min(720px,max(560px,calc(100vh - 150px)));position:relative;font-size:12.5px;line-height:1.35;--ac:var(--accent)}
+.pw>*{min-height:0}
+.sb{display:flex;flex-direction:column;gap:6px;padding:8px 8px 0;background:var(--surface-2);border-right:1px solid var(--hair);position:relative}
+.sb-top{display:flex;align-items:center;gap:7px;min-height:30px;padding:0 2px}
+.mos{width:16px;height:16px;border-radius:5px;display:grid;grid-template:1fr 1fr/1fr 1fr;gap:1px;overflow:hidden;flex:none}
+.mos i:nth-child(1){background:var(--a-browser)}.mos i:nth-child(2){background:var(--a-agent)}.mos i:nth-child(3){background:var(--a-editor)}.mos i:nth-child(4){background:var(--a-mail)}
+.wsn{font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sb-search input{width:100%;height:30px;border:0;border-radius:9px;padding:0 10px;background:var(--fill2);box-shadow:inset 0 0 0 1px var(--hair);color:var(--ink);font:inherit}
+.sb-search input:focus{outline:0;box-shadow:inset 0 0 0 1.5px var(--ac)}
+.appb{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;padding:4px 4px 2px}
+.appb .an{display:flex;flex-direction:column;line-height:1.15}.appb .acts{display:flex;flex-wrap:wrap;gap:4px;flex-basis:100%}
+.sb-body{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;margin:0 -4px;padding:0 4px 10px;scrollbar-width:thin}
+.sb-body:focus{outline:0}
+.sb-foot{flex:none;display:flex;align-items:center;gap:8px;height:42px;margin:0 -8px;padding:0 8px;border-top:1px solid var(--hair)}
+.sb-foot .seg button{padding:3px 10px;min-height:24px}
+.fv{--fc:#888;flex:none;width:16px;height:16px;border-radius:5px;background:var(--fc);color:#fff;font-size:9.5px;font-weight:700;display:inline-grid;place-items:center;line-height:1;box-shadow:inset 0 0 0 .5px rgba(0,0,0,.2),inset 0 1px 0 rgba(255,255,255,.22)}
+.fv.lg{width:24px;height:24px;border-radius:7px;font-size:12.5px}
+.x-b{height:22px;padding:0 8px;border-radius:6px;border:0;background:var(--fill2);color:var(--ink);font-size:11.5px;font-weight:550;display:inline-flex;align-items:center;gap:4px;flex:none;cursor:pointer;white-space:nowrap}
+.x-b:hover{background:var(--sel)}.x-b.acc{background:var(--accent);color:var(--on-accent)}.x-b:disabled{opacity:.5;cursor:default}
+.sec{display:flex;align-items:center;gap:6px;padding:10px 6px 3px;font-size:11px;font-weight:600;color:var(--muted)}
+.sec[data-drop]{background:var(--accent-wash);border-radius:7px}
+.rdot{width:7px;height:7px;border-radius:50%;background:var(--sc);flex:none}.rdot.big{width:10px;height:10px;box-shadow:0 0 0 3px color-mix(in srgb,var(--sc) 24%,transparent)}
+.rmh{display:flex;align-items:center;gap:8px;padding:6px 4px 6px 6px;min-height:32px}
+.rmt{border:0;background:transparent;padding:2px 4px;margin:-2px -4px;border-radius:6px;font:650 14px/1.2 var(--font);color:var(--ink);cursor:text;text-align:left;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rmt:hover{background:var(--fill)}
+.rin{font:inherit;font-weight:600;color:var(--ink);background:var(--panel);border:0;border-radius:6px;box-shadow:0 0 0 1.5px var(--ac);padding:2px 5px;width:100%;min-width:0}
+.tgl{display:inline-flex;align-items:center;height:22px;padding:0 8px;border:0;border-radius:6px;background:transparent;color:var(--muted);font-size:11.5px;font-weight:550;cursor:pointer}
+.tgl:hover{background:var(--fill2);color:var(--ink)}.tgl[aria-pressed=true]{background:var(--accent-wash);color:var(--accent)}
+/* miniature */
+.mini{display:block;padding:3px;border-radius:11px;background:color-mix(in srgb,var(--rc) 10%,var(--fill));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--rc) 28%,var(--hair));position:relative;flex:none}
+.mini.big{margin:0 2px}.mini .cells{display:flex;gap:2px;height:92px}.mini.one .cells{height:38px}.mini.one .hero,.mini.one .ln{display:none}
+.mini.loose{background:transparent;box-shadow:inset 0 0 0 1.5px var(--hair-2);outline:1.5px dashed var(--hair-2);outline-offset:-2px}
+.mini.sm{width:104px;height:48px;padding:2px;border-radius:8px;display:flex;flex-direction:column;gap:2px}.mini.sm .cells{height:auto;flex:1;min-height:0}
+.cell{position:relative;flex:var(--w,1) 1 0;min-width:20px;border:0;border-radius:7px;background:var(--panel);box-shadow:0 0 0 .5px var(--hair-2);padding:5px 5px 0;display:flex;flex-direction:column;gap:4px;overflow:hidden;text-align:left;cursor:pointer;font:inherit;color:inherit;transition:box-shadow .2s,background-color .2s,opacity .2s}
+.cell:hover{background:color-mix(in srgb,var(--ac) 6%,var(--panel))}
+.cell.f{background:color-mix(in srgb,var(--ac) 9%,var(--panel));box-shadow:0 0 0 1.5px var(--ac),0 2px 8px -2px color-mix(in srgb,var(--ac) 40%,transparent)}
+.cell.hid{opacity:.5;outline:1px dashed var(--hair-2);outline-offset:-2px}
+.cell[data-kin]{box-shadow:0 0 0 2px var(--accent),0 0 10px var(--accent-wash)}
+.cell[data-drop=l]{box-shadow:inset 5px 0 0 var(--ac);background:color-mix(in srgb,var(--ac) 14%,var(--panel))}.cell[data-drop=r]{box-shadow:inset -5px 0 0 var(--ac);background:color-mix(in srgb,var(--ac) 14%,var(--panel))}
+.cell[data-drop=c]{box-shadow:inset 0 0 0 2px var(--ac)}.cell[data-drop=no]{box-shadow:inset 0 0 0 2px var(--hair-2);cursor:not-allowed}
+.mini.sm .cell{padding:3px;border-radius:5px;cursor:default;flex-direction:row;align-items:flex-start}.mini.sm .cell:hover{background:var(--panel)}
+.mhd{display:flex;align-items:center;gap:4px;font-size:10px;font-weight:600;min-width:0}.mhd .fv{width:12px;height:12px;border-radius:4px;font-size:7.5px}
+.t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hero{display:block;flex:1;min-height:8px;border-radius:4px;background:linear-gradient(135deg,color-mix(in srgb,var(--ac) 26%,var(--fill2)),color-mix(in srgb,var(--ac) 8%,var(--fill)))}
+.ln{display:block;flex:none;height:4px;border-radius:2px;background:color-mix(in srgb,var(--ac) 22%,var(--fill2))}.ln.s{width:58%;margin-bottom:6px}
+.grip{flex:none;width:10px;margin:0 -4px;z-index:2;cursor:col-resize;position:relative;touch-action:none}
+.grip::after{content:"";position:absolute;left:4px;top:18%;bottom:18%;width:3px;border-radius:2px;background:var(--ac);opacity:0;transition:opacity .15s}
+.grip:hover::after,.grip:focus-visible::after,.grip.drag::after{opacity:.9}
+.dockb{display:flex;align-items:center;gap:5px;height:20px;margin-top:2px;padding:0 5px;border-radius:5px;background:var(--fill2);font-size:10px;color:var(--muted);width:var(--dw,100%);overflow:hidden}
+.dockb[data-drop]{box-shadow:inset 0 0 0 2px var(--ac)}.mini.sm .dockb{height:9px;margin-top:0;padding:0 3px}.mini.sm .dockb .fv{width:8px;height:8px;font-size:0}
+.loosebar{display:flex;align-items:center;gap:8px;padding:8px 6px;color:var(--muted)}
+.hint{margin:6px 6px 0;padding:6px 8px;border-radius:8px;background:var(--fill);font-size:11.5px;color:var(--ink-2)}
+/* rows */
+.trow{display:flex;align-items:center;margin-bottom:1px;border-radius:7px;transition:opacity .25s}
+.tmain{flex:1;display:flex;align-items:center;gap:7px;min-height:30px;padding:0 6px 0 8px;border:0;border-radius:7px;background:transparent;text-align:left;cursor:pointer;min-width:0;white-space:nowrap;font:inherit;color:inherit}
+.tmain:hover,.trow:focus-within .tmain{background:var(--fill)}.tmain[aria-current=true]{background:color-mix(in srgb,var(--ac) 14%,transparent);font-weight:600}
+.trow.sel .tmain{background:var(--sel)}.trow.s1{opacity:.8}.trow.s2{opacity:.58}.trow.dim{opacity:.28}
+.trow.kin .tmain{background:var(--accent-wash);box-shadow:inset 2px 0 0 var(--accent)}
+.trow.root .tmain{background:var(--sel);box-shadow:inset 2px 0 0 var(--accent),inset 0 0 0 1px var(--hair-2)}
+.tmain .m{max-width:64px;overflow:hidden;text-overflow:ellipsis}
+.tmore{width:22px;height:22px;flex:none;border:0;border-radius:5px;background:transparent;color:var(--muted);cursor:pointer;opacity:0}.trow:hover .tmore,.trow:focus-within .tmore{opacity:1}.tmore:hover{background:var(--fill2)}
+.pm{flex:none;min-width:14px;height:14px;padding:0 3px;border-radius:4px;background:var(--fill2);font:700 9px/14px var(--mono);text-align:center;color:var(--ink-2)}
+.kmark{flex:none;color:var(--accent);display:inline-grid}
+.kl{margin:-3px 0 3px 31px;font-size:10.5px;font-weight:650;color:var(--accent)}
+.kinbar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:6px 0 2px;padding:7px 8px;border-radius:10px;background:var(--accent-wash);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 35%,transparent)}
+.kinbar .kt{flex:1 1 100%;font-size:11.5px}.klist{margin-bottom:4px}
+.sb-body.kon .trow:not(.kin):not(.root){opacity:.28}
+/* rooms */
+.rlist{display:flex;flex-direction:column;gap:1px}
+.rrow{display:flex;align-items:center;gap:10px;min-height:56px;padding:4px 6px;border-radius:10px;cursor:pointer;position:relative}
+.rrow:hover{background:var(--fill)}.rrow:focus-visible{outline-offset:-2px}.rrow.kinroom{box-shadow:inset 0 0 0 1.5px var(--accent);background:var(--accent-wash)}
+.rrow[data-drop]{background:var(--accent-wash);box-shadow:inset 0 0 0 1.5px var(--accent)}
+.rx{flex:1;min-width:0;display:flex;flex-direction:column}.rn{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rmore{color:var(--muted);opacity:0;padding:0 4px}.rrow:hover .rmore{opacity:1}
+.vs{position:relative;display:block;height:6px;margin-top:4px;border-radius:3px;background:var(--fill2)}
+.vs i{position:absolute;top:1px;width:4px;height:4px;margin-left:-2px;border-radius:50%;background:var(--sc)}.vs b{position:absolute;top:-1px;bottom:-1px;right:0;width:1.5px;border-radius:1px;background:var(--bad)}
+.addroom{display:block;width:100%;margin-top:2px;min-height:30px;padding:0 8px;border:0;border-radius:8px;background:transparent;color:var(--muted);text-align:left;font:inherit;cursor:pointer}.addroom:hover{background:var(--fill);color:var(--ink)}
+.chip{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:8px 2px 2px;padding:9px 10px;border-radius:10px;background:var(--accent-wash);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 30%,transparent)}
+.chip .ct{flex:1 1 100%;font-size:12px}.chip .cbtns{display:flex;gap:6px}
+.stk{display:flex;align-items:center;gap:6px;min-height:30px;padding-right:4px}.stkb{flex:1;display:flex;align-items:center;gap:8px;min-width:0;min-height:30px;padding:0 8px;border:0;background:transparent;border-radius:7px;font:inherit;color:inherit;text-align:left;cursor:pointer}.stkb:hover{background:var(--fill)}
+.stkl{margin:0 0 4px 30px;padding:0;list-style:none;font-size:11.5px;color:var(--muted)}
+/* agent presence */
+.needs{display:flex;align-items:center;gap:9px;width:100%;margin:6px 0 4px;padding:8px 10px;border-radius:10px;border:0;text-align:left;font:inherit;color:inherit;background:var(--amber-w);box-shadow:inset 0 0 0 1.5px var(--amber);cursor:pointer}
+.needs .nt{flex:1;display:flex;flex-direction:column;min-width:0}.needs .nt b{color:var(--amber)}.needs .nt span{color:var(--ink-2);font-size:11.5px}
+.ping{width:8px;height:8px;border-radius:50%;background:var(--amber);flex:none;animation:ping 2.2s ease-out infinite}
+@keyframes ping{0%{box-shadow:0 0 0 0 var(--amber-w)}70%{box-shadow:0 0 0 8px transparent}100%{box-shadow:0 0 0 0 transparent}}
+.card2{display:flex;flex-direction:column;gap:8px;cursor:default;align-items:stretch}
+.card2 .badge{align-self:flex-start;padding:1px 7px;border-radius:99px;background:var(--wild-wash);color:var(--wild);font:700 10px/16px var(--mono);letter-spacing:.05em}
+.card2 .bec{font-size:11.5px;color:var(--ink-2);padding-left:8px;border-left:2px solid var(--wild)}
+.cells4{display:grid;grid-template-columns:1fr 1fr;gap:1px;margin:0;border-radius:8px;overflow:hidden;background:var(--hair)}
+.cells4>div{background:var(--panel);padding:6px 8px}.cells4 dt{font:600 9.5px/1 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin-bottom:3px}.cells4 dd{margin:0;font-size:11.5px}
+.verbs{display:flex;flex-wrap:wrap;gap:6px}.verbs .x-b{height:26px}
+.runstrip{flex:none}.run{position:relative;display:flex;align-items:center;gap:8px;width:100%;min-height:42px;padding:0 8px 3px;border:0;border-radius:8px;background:transparent;font:inherit;color:inherit;text-align:left;cursor:pointer}
+.run:hover{background:var(--fill)}.run .rt{flex:1;display:flex;flex-direction:column;min-width:0}.run .rt b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.run .live{color:var(--ink-2);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.run.wait .live{color:var(--amber);font-weight:600}
+.hair{position:absolute;left:8px;right:8px;bottom:0;height:2px;border-radius:1px;background:var(--fill2);overflow:hidden}
+.hair i{position:absolute;inset:0 auto 0 0;border-radius:1px;background:var(--a-agent);transition:width .6s linear}
+.hair.shim i{background:linear-gradient(90deg,var(--a-agent),color-mix(in srgb,var(--a-agent) 40%,#fff),var(--a-agent));background-size:200% 100%;animation:slide 2.6s linear infinite}
+@keyframes slide{to{background-position:-200% 0}}
+.nowm{display:flex;align-items:center;gap:6px;padding:8px 8px 2px;font-size:11px;font-weight:650;color:var(--ac)}.nowm i{flex:1;height:1.5px;background:var(--ac);border-radius:1px}
+/* workspace */
+.ws{display:flex;flex-direction:column;background:var(--win-bg);min-width:0}
+.wb{display:flex;align-items:center;gap:10px;height:36px;padding:0 12px;border-bottom:1px solid var(--hair);flex:none;font-size:12px}
+.wb .parked{color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cols{flex:1;display:flex;min-height:0}.pane{position:relative;flex:var(--w,1) 1 0;display:flex;flex-direction:column;border-left:1px solid var(--hair);min-width:0;cursor:default}.pane:first-child{border-left:0}
+.ph{display:flex;align-items:center;gap:7px;height:34px;padding:0 10px;flex:none;border-bottom:1px solid var(--hair);font-weight:600}.pane.f .ph{box-shadow:inset 0 -2px 0 var(--ac)}
+.pb{flex:1;padding:12px;display:flex;flex-direction:column;gap:7px;overflow:hidden;opacity:.8;transition:opacity .2s}.pane.f .pb{opacity:1}
+.pb .url{align-self:flex-start;max-width:100%;padding:3px 9px;border-radius:99px;background:var(--fill2);font:11px var(--mono);color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pb .hero2{display:block;height:70px;border-radius:8px;background:linear-gradient(135deg,color-mix(in srgb,var(--ac) 30%,var(--fill2)),var(--fill))}
+.pb .ln{height:6px}.pb .code{display:flex;gap:8px;align-items:center}.pb .code i{width:14px;font:10px var(--mono);color:var(--muted);font-style:normal;text-align:right}.pb .code b{height:6px;border-radius:3px;background:color-mix(in srgb,var(--ac) 30%,var(--fill2))}
+.pb .nh{font-size:15px;letter-spacing:-.01em}.pb .bul{display:flex;gap:7px;align-items:center}.pb .bul i{width:5px;height:5px;border-radius:50%;background:var(--ac)}.pb .bul b{height:6px;border-radius:3px;background:var(--fill2)}
+.pb .lg{display:flex;gap:7px;align-items:center;font-size:11.5px;color:var(--ink-2)}.pb .lg i{width:6px;height:6px;border-radius:50%;background:var(--a-agent)}
+.pb .mrow{display:flex;flex-direction:column;gap:3px;padding:6px 0;border-bottom:1px solid var(--hair)}.pb .mrow b{height:6px;width:60%;border-radius:3px;background:var(--fill2)}
+.wdock{flex:none;height:112px;border-top:1px solid var(--hair);padding:8px 12px;background:var(--surface-2);font:11.5px/1.5 var(--mono);color:var(--ink-2);overflow:hidden}.wdock .dh{display:flex;gap:7px;align-items:center;margin-bottom:4px;font:600 12px var(--font)}.wdock .ok{color:var(--ground-ink)}
+/* overlays */
+.menu{position:absolute;z-index:20;min-width:210px;padding:4px;border-radius:10px;background:var(--surface);box-shadow:0 0 0 .5px var(--hair-2),0 12px 30px rgba(0,0,0,.28);display:flex;flex-direction:column}
+.mi{display:flex;align-items:center;gap:10px;min-height:28px;padding:0 10px;border:0;border-radius:6px;background:transparent;text-align:left;font:inherit;color:inherit;cursor:pointer}.mi:hover,.mi:focus-visible{background:var(--accent-wash)}.mi:disabled{opacity:.45;cursor:default}.mi .kbd{margin-left:auto}
+.toast{position:absolute;z-index:30;left:12px;bottom:12px;max-width:min(460px,calc(100% - 24px));display:flex;align-items:center;gap:12px;padding:8px 8px 8px 14px;border-radius:12px;background:var(--toast);color:var(--toast-ink);box-shadow:0 10px 30px rgba(0,0,0,.3);animation:rise .2s var(--ease)}
+.toast button{border:0;border-radius:7px;padding:5px 10px;min-height:28px;background:rgba(127,127,127,.28);color:inherit;font-weight:600;cursor:pointer;white-space:nowrap}
+@keyframes rise{from{opacity:0;transform:translateY(6px)}}
+@media (max-width:719px){.pw{grid-template-columns:minmax(0,1fr);height:640px}.ws{display:none}.stage .win{width:100%!important}.note-narrow{display:block}.sb{border-right:0}.stage{padding:10px}}
+@media (prefers-reduced-motion:reduce){.ping{animation:none}.hair.shim i{animation:none}.toast{animation:none}}
+</style>
+</head>
+<body>
+<header class="hub-top">
+  <a class="hub-name" href="index.html" style="text-decoration:none;color:inherit">Mini design hub</a>
+  <a class="hub-back" href="index.html">&larr; All areas</a>
+  <div class="hub-slot"><span data-hub-theme></span></div>
+</header>
+
+<main class="page">
+  <div class="page-head">
+    <div class="eyebrow">Prototype &middot; Sidebar</div>
+    <h1>Rooms with Kin, playable</h1>
+    <p class="lede">The whole Mini window in one page: the sidebar and a schematic workspace of up to three panes and a dock. Switch rooms, drop a row onto half a pane, drag a seam, press K on a tab, let the Agent ask you something. Five minutes of play should be enough to feel it.</p>
+    <p class="links"><a href="rooms-spec.html">Rooms spec (page)</a><a href="ROOMS-SPEC.md">ROOMS-SPEC.md</a><a href="sidebar.html#rooms">Concept: sidebar.html#rooms</a><a href="sidebar.html#kin">Concept: Kin</a></p>
+  </div>
+
+  <section class="concept" id="prototype">
+    <div class="concept-head"><h2>The window</h2><span class="tag grounded">Grounded</span><span class="tag wild">Kin is wild</span></div>
+    <div class="bar" role="toolbar" aria-label="Prototype controls">
+      <button type="button" class="btn primary" id="btn-tour">Take the tour</button>
+      <button type="button" class="btn" id="btn-keys" aria-expanded="false" aria-controls="keys">Keyboard map</button>
+      <span class="lab" id="lab-w">Window</span>
+      <div class="seg" id="seg-width" role="group" aria-labelledby="lab-w">
+        <button type="button" data-w="1280" aria-pressed="true">Wide: 3 panes</button><button type="button" data-w="1100" aria-pressed="false">Medium: 2</button><button type="button" data-w="900" aria-pressed="false">Narrow: 1</button>
+      </div>
+      <button type="button" class="btn" id="btn-needs">Make the Agent ask</button>
+      <button type="button" class="btn ghost" id="btn-reset">Reset</button>
+    </div>
+
+    <section class="tour" id="tour" hidden aria-label="Guided tour">
+      <div class="n" id="tour-n">Step 1 of 7</div>
+      <h2 id="tour-t">Title</h2>
+      <p id="tour-b" aria-live="polite">Body</p>
+      <div class="row">
+        <button type="button" class="btn" id="tour-back">Back</button>
+        <button type="button" class="btn primary" id="tour-next">Next</button>
+        <button type="button" class="btn" id="tour-demo">Show me</button>
+        <button type="button" class="btn ghost" id="tour-skip">Skip tour</button>
+      </div>
+    </section>
+
+    <section class="keys" id="keys" hidden aria-label="Keyboard map">
+      <table>
+        <thead><tr><th scope="col">Where</th><th scope="col">Keys</th><th scope="col">Does</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Room list</th><td><span class="kbd">&uarr;</span> <span class="kbd">&darr;</span> <span class="kbd">Home</span> <span class="kbd">End</span></td><td>Move between rooms. <span class="kbd">Enter</span> enters, <span class="kbd">Space</span> peeks (flat list of that room), <span class="kbd">F2</span> renames, <span class="kbd">Delete</span> deletes with undo, <span class="kbd">Alt</span>+<span class="kbd">&uarr;</span>/<span class="kbd">&darr;</span> reorders, <span class="kbd">Shift</span>+<span class="kbd">F10</span> menu.</td></tr>
+          <tr><th scope="row">Miniature cells</th><td><span class="kbd">&larr;</span> <span class="kbd">&rarr;</span> <span class="kbd">Home</span> <span class="kbd">End</span></td><td>Move between cells. <span class="kbd">Enter</span> focuses that pane, <span class="kbd">Z</span> zooms it, <span class="kbd">Alt</span>+<span class="kbd">&larr;</span>/<span class="kbd">&rarr;</span> moves it, <span class="kbd">Shift</span>+<span class="kbd">F10</span> menu (close, move).</td></tr>
+          <tr><th scope="row">Seam between cells</th><td><span class="kbd">&larr;</span> <span class="kbd">&rarr;</span> <span class="kbd">Shift</span> <span class="kbd">Home</span> <span class="kbd">End</span></td><td>Step to the next detent (25, 33, 50, 67, 75 percent). Shift moves 2 percent. Hold <span class="kbd">&#8984;</span>/<span class="kbd">Ctrl</span> while dragging to skip detents.</td></tr>
+          <tr><th scope="row">Tab row</th><td><span class="kbd">Enter</span> <span class="kbd">1</span> <span class="kbd">2</span> <span class="kbd">3</span> <span class="kbd">[</span> <span class="kbd">]</span></td><td>Open it. 1 to 3 open in that pane, <span class="kbd">[</span> and <span class="kbd">]</span> open beside the focused pane (the keyboard way to drop on a half). <span class="kbd">Shift</span>+<span class="kbd">F10</span> opens the row menu.</td></tr>
+          <tr><th scope="row">Anywhere</th><td><span class="kbd">K</span> <span class="kbd">Esc</span> <span class="kbd">?</span></td><td>K shows kin of the selected row or the focused pane. Esc backs out one thing: menu, kin, flat list, panel, tour. <span class="kbd">&#8984;</span>/<span class="kbd">Ctrl</span>-click a room peeks. <span class="kbd">?</span> opens this map.</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <p class="note-narrow">At this width the page shows the sidebar alone, so everything in it still works. Open it on a wider screen to see the panes it controls.</p>
+
+    <div class="stage">
+      <div class="win" id="win">
+        <div class="win-bar"><span class="lights"><i></i><i></i><i></i></span><span class="title" id="wtitle">Mini</span></div>
+        <div class="pw" id="pw" data-w="1280">
+          <aside class="sb" id="sb" aria-label="Sidebar">
+            <div class="sb-top"><span class="mos" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="wsn">Northwind &middot; Pricing</span></div>
+            <div class="sb-search"><input type="search" id="q" aria-label="Search tabs and rooms" placeholder="Search tabs and rooms" autocomplete="off"></div>
+            <div class="appb" id="sb-app"></div>
+            <div class="sb-body" id="sb-body" tabindex="-1"></div>
+            <div class="runstrip" id="sb-run"></div>
+            <div class="sb-foot">
+              <div class="seg" id="seg-layout" role="group" aria-label="Sidebar layout"><button type="button" data-lay="rooms" aria-pressed="true">Rooms</button><button type="button" data-lay="classic" aria-pressed="false">Classic</button></div>
+              <span class="m" id="foot-note">Classic: Thread + Lens</span>
+            </div>
+          </aside>
+          <section class="ws" id="ws" aria-label="Workspace"></section>
+          <div class="menu" id="menu" role="menu" hidden></div>
+          <div class="toast" id="toast" role="status" hidden><span id="toast-msg"></span><button type="button" id="toast-undo">Undo for 10 seconds</button></div>
+        </div>
+      </div>
+    </div>
+    <div class="vh" id="live" aria-live="polite" role="status"></div>
+
+    <div class="rationale">
+      <div><h4>Who it's for</h4><p>People who work in the same few arrangements all day, and people mid-research with a tangle of tabs that came from one thread of thought.</p></div>
+      <div><h4>Why it surprises</h4><p>The sidebar is a small copy of the screen, a click puts back a whole arrangement, and pressing K shows why a tab exists.</p></div>
+      <div><h4>Open app &amp; split panes</h4><p>The focused pane's app comes forward, the miniature is the split, and kin on screen get a ring on their cell.</p></div>
+      <div><h4>Trade-offs</h4><ul><li>The miniature costs about 100 px of height</li><li>Kin needs apps to publish where a tab came from</li><li>Classic stays for one release</li></ul></div>
+      <div><h4>Build cost</h4><p><span class="cost">M</span> A room model, a miniature, one scaling FLIP; Kin adds one field on entries.</p></div>
+      <div><h4>Platforms</h4><p>macOS first. Windows and Linux draw it the same; only the sidebar vibrancy becomes a solid surface.</p></div>
+    </div>
+  </section>
+
+  <div class="verdict">
+    <h3>What I'd build first</h3>
+    <p>The room model and the miniature (steps 1 to 6 of the spec), with Classic one toggle away. Kin ships its shell half first: it needs no app change to show &ldquo;opened it&rdquo;. Everything else here is polish on those two.</p>
+  </div>
+
+  <footer class="hub-foot"><span>Mini design hub &middot; fictional sample content</span><span><a href="rooms-spec.html">Rooms spec</a> &middot; <a href="ROOMS-SPEC.md">ROOMS-SPEC.md</a> &middot; <a href="sidebar.html#rooms">sidebar.html#rooms</a> &middot; <a href="index.html">Back to index</a></span></footer>
+</main>
+
+<script src="hub.js"></script>
+<script>
+{
+const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const reduced = () => !!(window.hub && window.hub.reduced), EASE = 'cubic-bezier(.2,.8,.2,1)';
+const clone = o => JSON.parse(JSON.stringify(o));
+const APPS = {
+  browser: { n: 'Browser', g: 'B', acts: ['New tab', 'Find in page', 'Save to Notes'] },
+  editor: { n: 'Editor', g: 'E', acts: ['New file', 'Go to file', 'Open diff'] },
+  notes: { n: 'Notes', g: 'N', acts: ['New note', 'Daily note', 'Link a tab'] },
+  agent: { n: 'Agent', g: 'A', acts: ['New run', 'Resume last run', 'Show runs'] },
+  mail: { n: 'Mail', g: 'M', acts: ['Compose', 'Search mail', 'Mark all read'] },
+  term: { n: 'Terminal', g: 'T', acts: ['New shell', 'Split shell', 'Clear screen'] } };
+const NEWT = { browser: 'New tab', editor: 'untitled.ts', notes: 'Untitled note', agent: 'New run', mail: 'New message', term: 'zsh' };
+const fv = (a, z) => `<span class="fv${z ? ' ' + z : ''}" style="--fc:var(--a-${a})" aria-hidden="true">${APPS[a].g}</span>`;
+const KINSVG = '<svg viewBox="0 0 10 10" width="10" height="10" aria-hidden="true"><path d="M2 1v3.5A2.5 2.5 0 0 0 4.5 7H9" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>';
+const DET = [.25, 1 / 3, .5, 2 / 3, .75], MINF = .16;
+
+/* ---------- sample data (fictional) ---------- */
+const mk = (id, app, title, meta, room, at, from) => ({ id, app, title, meta, room, at, from: from || [] });
+function fresh() {
+  const E = {};
+  [mk('t1', 'browser', 'Lattice Cloud: Pricing', 'lattice.example', 'q3', 4, [{ rel: 'opened', id: 'm1' }, { rel: 'found', id: 'r1' }]),
+   mk('t2', 'browser', 'Per-seat vs usage pricing, explained', 'northwind.example/blog', 'q3', 9, [{ rel: 'opened', id: 't1' }, { rel: 'found', id: 'r1' }]),
+   mk('t3', 'browser', 'Q2 churn by plan', 'metrics.example', 'q3', 25, [{ rel: 'opened', id: 't1' }]),
+   mk('t4', 'browser', 'Annual vs monthly billing docs', 'payments.example/docs', 'q3', 31, [{ rel: 'opened', id: 't2' }]),
+   mk('n1', 'notes', 'Q3 pricing: deck outline', 'Notes', 'q3', 2, [{ rel: 'cites', id: 't2' }, { rel: 'cites', id: 't1' }, { rel: 'cites', id: 't3' }]),
+   mk('n3', 'notes', 'Tier comparison table', 'Notes', 'q3', 6, [{ rel: 'made', id: 'r1' }]),
+   mk('r1', 'agent', 'Compare competitor plan tiers', 'Run, 6 sources', 'q3', 0),
+   mk('e1', 'editor', 'Sidebar.tsx', 'ui/shell/src/frame', 'pr', 12),
+   mk('e2', 'editor', 'rooms.ts', 'ui/shell/src/state', 'pr', 14, [{ rel: 'opened', id: 'e1' }]),
+   mk('t5', 'browser', 'PR #212: Rooms sidebar', 'code.example/mini', 'pr', 11, [{ rel: 'opened', id: 'e1' }]),
+   mk('t6', 'browser', 'Preact signals: effects', 'preact.example/docs', 'pr', 40),
+   mk('x1', 'term', 'npm test, ui/shell', 'zsh', 'pr', 3),
+   mk('t7', 'browser', 'Flights to LIS: TAP vs Ryanair', 'flights.example', 'trip', 1440),
+   mk('t8', 'browser', 'Alfama stays, 3 listings', 'stays.example', 'trip', 1450),
+   mk('n5', 'notes', 'Lisbon itinerary', 'Notes', 'trip', 1500),
+   mk('m1', 'mail', 'Priya: can we benchmark Lattice?', 'Inbox', 'mail', 120),
+   mk('m2', 'mail', 'Invoice 118 from Northwind', 'Inbox', 'mail', 300),
+   mk('h1', 'browser', 'Elasticsearch: bulk API', 'elastic.example/docs', null, 70),
+   mk('h2', 'browser', 'Sidebars: interface guidelines', 'design.example', null, 90),
+   mk('h3', 'notes', 'Scratch', 'Notes', null, 200),
+   mk('h6', 'editor', 'audit-writer.ts', 'services/audit', null, 75),
+   mk('h7', 'browser', 'Figma: Rooms mock', 'figma.example', null, 600)].forEach(e => E[e.id] = e);
+  const C = (app, tab, w) => ({ app, tab, w });
+  const room = (id, name, col, cells, dock, visits, at, ago) => ({ id, name, col, cells, dock, focus: 0, zoom: null, visits, pinned: false, at, ago });
+  return { cur: 'q3', loose: null, clock: 100, sugg: true, stacks: [], ents: E, rooms: [
+    room('q3', 'Q3 pricing', 'browser', [C('browser', 't1', 1.15), C('notes', 'n1', 1), C('agent', 'r1', .85)], null, [9.3, 11, 13.4, 14.6], 100, 'here now'),
+    room('pr', 'Sidebar redesign PR', 'editor', [C('editor', 'e1', 1), C('browser', 't5', 1)], { app: 'term', tab: 'x1', span: 'all' }, [10, 12.6, 14.2], 90, '10 min ago'),
+    room('trip', 'Lisbon trip', 'notes', [C('browser', 't7', 1), C('notes', 'n5', 1)], null, [8.5], 50, 'Yesterday'),
+    room('mail', 'Mail', 'mail', [C('mail', 'm1', 1)], null, [9, 13], 30, '2 hours ago')] };
+}
+const initU = () => ({ width: 1280, classic: false, flat: false, flatRoom: null, q: '', kin: null, sel: null, rename: null, focusRen: 0, needs: 0, lens: 'day', tour: -1, menu: null, menuBack: null, hint: true, parked: '', run: { p: .38, done: false }, roomFocus: null, drag: null, tok: 0, openStack: null, pull: 0, undo: null });
+let D = fresh(), KS = new Map();
+const U = initU();
+
+/* ---------- helpers ---------- */
+const L = () => D.cur ? D.rooms.find(r => r.id === D.cur) : D.loose, R = id => D.rooms.find(r => r.id === id), E = id => D.ents[id];
+const maxP = () => U.width >= 1280 ? 3 : U.width >= 1100 ? 2 : 1;
+const fa = () => { const l = L(); return (l.cells[l.focus] || l.cells[0]).app; };
+const posN = (i, n) => n === 1 ? 'Only' : n === 2 ? ['Left', 'Right'][i] : ['Left', 'Middle', 'Right'][i];
+const vis = l => { const n = l.cells.length, m = Math.min(maxP(), n); if (l.zoom != null && l.zoom < n) return [l.zoom]; if (m >= n) return l.cells.map((c, i) => i); const s = Math.min(l.focus, n - m); return Array.from({ length: m }, (_, k) => s + k); };
+const where = id => { const l = L(), i = l.cells.findIndex(c => c.tab === id); return i >= 0 ? i : l.dock && l.dock.tab === id ? 'dock' : null; };
+const say = m => { const n = $('#live'); n.textContent = ''; n.textContent = m; };
+const short = (t, n = 26) => t.length > n ? t.slice(0, n - 1) + '…' : t;
+const sugName = l => [...new Set(l.cells.map(c => APPS[c.app].n))].join(' + ');
+const sortedRooms = () => [...D.rooms.filter(r => r.pinned), ...D.rooms.filter(r => !r.pinned).sort((a, b) => b.at - a.at)];
+const kinTarget = () => { const l = L(); return U.sel && E(U.sel) ? U.sel : l.cells[l.focus].tab; };
+
+/* ---------- kin ---------- */
+const LUP = { opened: 'opened it', found: 'found it', made: 'made it', cites: 'cited by it', forked: 'forked into it' };
+const LDN = { opened: 'opened from it', found: 'found by it', made: 'made by it', cites: 'cites it', forked: 'forked from it' };
+function kinOf(id) {
+  const out = [], seen = new Set([id]);
+  const up = (x, hop) => {
+    if (hop > 3) return;
+    const fs = E(x).from.slice(0, 3).filter(f => E(f.id) && !seen.has(f.id));
+    fs.forEach(f => { seen.add(f.id); out.push({ id: f.id, dir: 'up', hop, lab: hop > 1 ? 'opened its opener' : LUP[f.rel] }); });
+    fs.forEach(f => { if (f.rel === 'opened') up(f.id, hop + 1); });
+  };
+  up(id, 1);
+  Object.values(D.ents).forEach(e => { const f = e.from.find(f => f.id === id); if (f && !seen.has(e.id) && out.length < 15) { seen.add(e.id); out.push({ id: e.id, dir: 'down', hop: 1, lab: LDN[f.rel] }); } });
+  return out;
+}
+function kinToggle(id) {
+  if (!id || U.kin === id) { U.kin = null; say('Kin cleared'); render(); return; }
+  const ks = kinOf(id);
+  if (!ks.length) { say(E(id).title + ' has no kin: nothing opened it and nothing came from it'); return; }
+  U.kin = id; U.sel = id; const cnt = {}; ks.forEach(k => cnt[k.lab] = (cnt[k.lab] || 0) + 1);
+  say(`Showing ${ks.length} related: ${Object.entries(cnt).map(([a, b]) => b + ' ' + a).join(', ')}`);
+  render();
+}
+
+/* ---------- undo, toast, flip ---------- */
+const snap = () => JSON.stringify(D);
+function flipRender(fn) {
+  if (reduced()) { fn(); render(); return; }
+  try { (document.getAnimations ? document.getAnimations() : []).forEach(a => a.finish()); } catch (x) {}
+  const first = new Map($$('[data-flip]').map(e => [e.dataset.flip, e.getBoundingClientRect()]));
+  fn(); render();
+  $$('[data-flip]').forEach(e => {
+    if (!e.animate) return;
+    const f = first.get(e.dataset.flip), l = e.getBoundingClientRect();
+    if (!f) { e.animate([{ opacity: 0, transform: 'scale(.94)' }, { opacity: 1, transform: 'none' }], { duration: 240, delay: 60, easing: EASE, fill: 'backwards' }); return; }
+    const dx = f.left - l.left, dy = f.top - l.top, sx = f.width / (l.width || 1), sy = f.height / (l.height || 1);
+    if (Math.abs(dx) < 1 && Math.abs(dy) < 1 && Math.abs(sx - 1) < .01 && Math.abs(sy - 1) < .01) return;
+    e.style.transformOrigin = '0 0';
+    e.animate([{ transform: `translate(${dx}px,${dy}px) scale(${sx},${sy})` }, { transform: 'none' }], { duration: 350, easing: EASE });
+  });
+}
+function act(msg, fn) {
+  const s = snap();
+  flipRender(fn);
+  toast(msg, () => { flipRender(() => { D = JSON.parse(s); U.kin = null; U.rename = null; U.parked = ''; }); say('Undone: ' + msg); });
+  say(msg + '. Undo for 10 seconds');
+}
+function toast(msg, undo, ms) {
+  const tok = ++U.tok; $('#toast-msg').textContent = msg; $('#toast-undo').hidden = !undo; U.undo = undo || null; $('#toast').hidden = false;
+  clearTimeout(U.tt); U.tt = setTimeout(() => { if (U.tok === tok) hideToast(); }, undo ? 10000 : ms || 4500);
+}
+function hideToast() { $('#toast').hidden = true; U.undo = null; }
+$('#toast-undo').addEventListener('click', () => { const f = U.undo; if (f) { hideToast(); f(); } });
+
+/* ---------- layout operations ---------- */
+function setFocus(i) {
+  const l = L(); if (i < 0 || i >= l.cells.length) return;
+  l.focus = i; if (l.zoom != null) l.zoom = i;
+  U.sel = null; render(); say(`${posN(i, l.cells.length)} pane, ${APPS[l.cells[i].app].n}, focused`);
+}
+function placeEntry(id, idx, zone) {
+  const e = E(id), l = L(); if (!e) return false;
+  const w = where(id), n = l.cells.length;
+  if (w !== null) { if (w !== 'dock') l.focus = w; render(); say(`${e.title} is already open in the ${w === 'dock' ? 'dock' : posN(w, n).toLowerCase() + ' pane'}`); return false; }
+  const can = n < Math.min(3, maxP());
+  const mode = zone === 'dock' ? 'dock' : (zone === 'l' || zone === 'r') && can ? 'insert' : 'replace';
+  const old = l.cells[idx] && E(l.cells[idx].tab);
+  const msg = mode === 'dock' ? `Opened ${short(e.title)} in the dock` : mode === 'insert' ? `Opened ${short(e.title)} beside ${short(old.title)}` : `Replaced ${short(old.title)} with ${short(e.title)}. Parked, not closed`;
+  U.sel = id;
+  act(msg, () => {
+    if (mode === 'dock') l.dock = { app: e.app, tab: id, span: l.dock ? l.dock.span : 'all' };
+    else if (mode === 'insert') { const at = zone === 'l' ? idx : idx + 1; l.cells.splice(at, 0, { app: e.app, tab: id, w: l.cells.reduce((s, c) => s + c.w, 0) / n }); l.focus = at; }
+    else { l.cells[idx] = { ...l.cells[idx], app: e.app, tab: id }; l.focus = idx; }
+    l.zoom = null; if (D.cur && !e.room) e.room = D.cur; U.parked = '';
+  });
+  return true;
+}
+function openEntry(id) {
+  const e = E(id); if (!e) return;
+  U.sel = id; U.flat = false; U.flatRoom = null; U.q = ''; $('#q').value = '';
+  if (e.room && e.room !== D.cur && !U.classic) { enterRoom(e.room, { entry: id }); return; }
+  const w = where(id), l = L();
+  if (w !== null) { if (w !== 'dock') l.focus = w; render(); say(`${e.title}, focused`); return; }
+  placeEntry(id, l.focus, 'c');
+}
+function closePane(i) {
+  const l = L(); if (l.cells.length < 2) { say('A room keeps at least one pane'); return; }
+  act(`Parked the ${APPS[l.cells[i].app].n} pane`, () => { l.cells.splice(i, 1); l.focus = Math.max(0, Math.min(l.focus > i ? l.focus - 1 : l.focus, l.cells.length - 1)); l.zoom = null; });
+}
+function movePane(i, d) {
+  const l = L(), j = i + d; if (j < 0 || j >= l.cells.length) return;
+  flipRender(() => { [l.cells[i], l.cells[j]] = [l.cells[j], l.cells[i]]; if (l.focus === i) l.focus = j; else if (l.focus === j) l.focus = i; });
+  say(`Moved pane to column ${j + 1}`); const f = $(`[data-fid="cell${j}"]`); if (f) f.focus();
+}
+function zoomToggle() { const l = L(); flipRender(() => { l.zoom = l.zoom == null ? l.focus : null; }); say(l.zoom == null ? 'All panes' : 'Zoomed to ' + APPS[l.cells[l.zoom].app].n); }
+function setWidth(w) { flipRender(() => { U.width = w; }); say(`Window fits ${maxP()} pane${maxP() > 1 ? 's' : ''}. Hidden columns are dimmed in the miniature, not dropped`); }
+function applyW() {
+  const l = L(), sum = l.cells.reduce((s, c) => s + c.w, 0);
+  l.cells.forEach((c, i) => $$(`[data-act="cell"][data-i="${i}"],.pane[data-i="${i}"]`).forEach(x => x.style.setProperty('--w', x.classList.contains('cell') ? Math.max(c.w, .18 * sum) : c.w)));
+  $$('.grip').forEach(g => { const i = +g.dataset.i, P = l.cells[i].w + l.cells[i + 1].w, a = Math.round(100 * l.cells[i].w / P); g.setAttribute('aria-valuenow', a); g.setAttribute('aria-valuetext', `${a} percent, ${100 - a} percent`); });
+  const m = $('#mini'); if (m) m.style.setProperty('--dw', (100 * l.cells[0].w / sum) + '%');
+}
+const sched = () => { if (!U.raf) U.raf = requestAnimationFrame(() => { U.raf = 0; applyW(); }); };
+const pairTxt = (l, i) => { const P = l.cells[i].w + l.cells[i + 1].w, a = Math.round(100 * l.cells[i].w / P); return `Panes ${i + 1} and ${i + 2}: ${a} percent, ${100 - a} percent`; };
+
+/* ---------- rooms ---------- */
+function enterRoom(id, o = {}) {
+  const to = R(id); if (!to) return;
+  if (id === D.cur) { if (o.entry) openEntry(o.entry); return; }
+  const from = L(), keep = new Set(to.cells.map(c => c.tab).concat(to.dock ? [to.dock.tab] : []));
+  const gone = [...from.cells, ...(from.dock ? [from.dock] : [])].filter(c => !keep.has(c.tab));
+  act(`Entered ${to.name}` + (gone.length ? `. Parked ${gone.length} pane${gone.length > 1 ? 's' : ''}, nothing closed` : ''), () => {
+    if (D.cur) R(D.cur).ago = 'just now';
+    D.cur = id; to.at = ++D.clock; to.ago = 'here now'; to.visits.push(Math.min(15.6, 15 + (D.clock - 100) * .04));
+    U.kin = null; U.flat = false; U.flatRoom = null; U.q = ''; $('#q').value = ''; U.rename = null; U.roomFocus = null; U.menu = null; $('#menu').hidden = true;
+    U.parked = gone.map(c => APPS[c.app].n).join(', ');
+    if (o.entry) { const w = where(o.entry); if (w === null) { const c = to.cells[to.focus]; c.app = E(o.entry).app; c.tab = o.entry; } else if (w !== 'dock') to.focus = w; U.sel = o.entry; }
+  });
+}
+function saveAsRoom() {
+  if (D.rooms.length >= 24) { const o = D.rooms.slice().sort((a, b) => a.at - b.at)[0]; toast(`Delete a room to save another. “${o.name}” was visited longest ago.`); return; }
+  const l = L(), loose = !D.cur;
+  act(loose ? 'Saved this arrangement as a room' : 'Saved a copy of this arrangement as a room', () => {
+    const id = 'rm' + (++D.clock), c = clone(l);
+    D.rooms.push({ id, name: sugName(l), col: l.cells[0].app, cells: c.cells, dock: c.dock, focus: l.focus, zoom: null, visits: [15], pinned: false, at: ++D.clock, ago: 'just now' });
+    if (loose) { D.cur = id; D.loose = null; [...l.cells, ...(l.dock ? [l.dock] : [])].forEach(x => { if (!E(x.tab).room) E(x.tab).room = id; }); }
+    U.rename = id; U.focusRen = 1;
+  });
+}
+function suggestSave() {
+  act('Saved “Browser + Editor”: Elasticsearch beside audit-writer.ts', () => {
+    const id = 'rm' + (++D.clock); E('h1').room = id; E('h6').room = id;
+    D.rooms.push({ id, name: 'Browser + Editor', col: 'browser', cells: [{ app: 'browser', tab: 'h1', w: 1 }, { app: 'editor', tab: 'h6', w: 1 }], dock: null, focus: 0, zoom: null, visits: [11, 14], pinned: false, at: ++D.clock, ago: 'just now' });
+    D.sugg = false; U.rename = id; U.focusRen = 1;
+  });
+}
+function deleteRoom(id) {
+  const r = R(id); if (!r) return;
+  act(`Deleted ${r.name}`, () => {
+    if (D.cur === id) { D.loose = { name: 'Loose', col: 'term', cells: clone(r.cells), dock: clone(r.dock), focus: r.focus, zoom: null }; D.cur = null; }
+    D.rooms = D.rooms.filter(x => x.id !== id); Object.values(D.ents).forEach(e => { if (e.room === id) e.room = null; }); U.kin = null;
+  });
+}
+function commitRename(v) {
+  const id = U.rename; if (!id) return; U.rename = null; const r = R(id);
+  v = String(v || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+  if (r && v && v !== r.name) { r.name = v; say('Renamed to ' + v); }
+  render(); const t = $(`[data-fid="${D.cur === id ? 'rname' : 'ro-' + id}"]`); if (t) t.focus();
+}
+function startRename(id) { if (!id || !R(id)) return; U.rename = id; U.focusRen = 1; render(); }
+function moveRoom(id, d) {
+  const list = sortedRooms().filter(r => r.id !== D.cur), i = list.findIndex(r => r.id === id), j = i + d;
+  if (i < 0 || j < 0 || j >= list.length) { say('Already at the ' + (d < 0 ? 'top' : 'bottom')); return; }
+  [list[i], list[j]] = [list[j], list[i]]; list[i].pinned = list[j].pinned = true;
+  const rest = D.rooms.filter(r => !list.includes(r)); D.rooms = [...list.filter(r => r.pinned), ...rest, ...list.filter(r => !r.pinned)];
+  U.roomFocus = id; render(); say(`${R(id).name} placed at position ${j + 1}`); const f = $(`[data-fid="ro-${id}"]`); if (f) f.focus();
+}
+function moveToRoom(id, rid) {
+  if (where(id) !== null) { say('Close it in its pane first, then move it'); return; }
+  if (E(id).room === rid) return;
+  act(`Moved to ${R(rid).name}`, () => { E(id).room = rid; });
+}
+function moveToHall(id) {
+  if (where(id) !== null) { say('Close it in its pane first, then move it'); return; }
+  if (E(id).room) act('Moved to the Hallway', () => { E(id).room = null; });
+}
+function setFlat(b, rid) {
+  U.flat = !!b; U.flatRoom = b ? rid || null : null; if (!b) { U.q = ''; $('#q').value = ''; }
+  render(); say(b ? (rid ? `Peeking at ${R(rid).name}. Nothing on screen changes. Escape returns` : 'All tabs. Escape returns') : 'Back to rooms');
+}
+function stackRoom(sid) {
+  const s = D.stacks.find(x => x.id === sid); if (!s) return; const e = E(s.ids[0]);
+  act(`Made a room from ${s.name}`, () => {
+    const id = 'rm' + (++D.clock);
+    D.rooms.push({ id, name: s.name, col: e.app, cells: [{ app: e.app, tab: e.id, w: 1 }], dock: null, focus: 0, zoom: null, visits: [15], pinned: false, at: ++D.clock, ago: 'just now', stack: sid });
+    s.ids.forEach(i => { if (!E(i).room) E(i).room = id; }); U.rename = id; U.focusRen = 1;
+  });
+}
+function newEntry(app) {
+  const id = 'z' + (++D.clock), n = Object.values(D.ents).filter(e => e.app === app && /^(New|Untitled|untitled|zsh)/.test(e.title)).length + 1;
+  D.ents[id] = mk(id, app, NEWT[app] + (n > 1 ? ' ' + n : ''), APPS[app].n, D.cur, 0);
+  placeEntry(id, L().focus, 'c');
+}
+
+/* ---------- agent presence ---------- */
+const RL = ['Reading Lattice Cloud pricing', 'Comparing seat tiers across 6 sources', 'Drafting the tier table in Notes', 'Checking annual against monthly prices', 'Writing a summary for Priya'];
+function runLine() {
+  const r = U.run; if (U.needs === 1 || U.needs === 2) return { t: 'Waiting for you: send the reply to Priya', w: 1 };
+  return r.done ? { t: 'Done: 6 sources, 1 table' } : { t: RL[Math.min(RL.length - 1, Math.floor(r.p * RL.length))] + '…' };
+}
+function runHtml() {
+  const ln = runLine(), p = Math.round(U.run.p * 100);
+  return `<button type="button" class="run${ln.w ? ' wait' : ''}" data-act="run" data-fid="run" aria-label="Agent run: Compare competitor plan tiers, ${p} percent. ${esc(ln.t)}"><span class="ri">${fv('agent')}</span><span class="rt"><b>Compare competitor plan tiers</b><span class="live">${esc(ln.t)}</span></span><span class="hair${reduced() ? '' : ' shim'}"><i style="width:${p}%"></i></span></button>`;
+}
+function runTick(adv) {
+  const r = U.run;
+  if (adv && !r.done && U.needs !== 1 && U.needs !== 2) { r.p = Math.min(1, r.p + .03); if (r.p >= 1) { r.done = true; say('Agent run finished: 6 sources, 1 table'); } }
+  const b = $('#sb-run .run'); if (!b) return; const ln = runLine(), p = Math.round(r.p * 100);
+  $('.live', b).textContent = ln.t; $('.hair i', b).style.width = p + '%'; b.classList.toggle('wait', !!ln.w);
+  b.setAttribute('aria-label', `Agent run: Compare competitor plan tiers, ${p} percent. ${ln.t}`);
+}
+function needsOn() {
+  if (U.needs === 1 || U.needs === 2) { say('The Agent is already waiting for you'); return; }
+  U.needs = 1; render(); $('#sb-body').scrollTop = 0; runTick(0);
+  say('Needs you: the Agent wants to send a reply to Priya. It stays at the top until you choose');
+}
+function decide(v) {
+  U.needs = 3;
+  if (v === 'deny') { toast('Nothing was sent. The Agent can ask again, and says so.', null, 6000); say('Not allowed. Nothing was sent'); }
+  else { toast(`Sent the reply to Priya${v === 'task' ? '. Allowed for this task' : ''}`, () => { say('Unsent: the reply to Priya was pulled back'); }); say('Sent. Undo for 10 seconds'); }
+  render(); runTick(0);
+}
+
+/* ---------- html pieces ---------- */
+const grip = (l, i, sum) => { const P = l.cells[i].w + l.cells[i + 1].w, a = Math.round(100 * l.cells[i].w / P), mn = Math.round(100 * MINF * sum / P);
+  return `<span class="grip" role="separator" tabindex="0" aria-orientation="vertical" aria-label="Resize panes ${i + 1} and ${i + 2}" aria-valuemin="${mn}" aria-valuemax="${100 - mn}" aria-valuenow="${a}" aria-valuetext="${a} percent, ${100 - a} percent" data-act="grip" data-i="${i}" data-fid="grip${i}"></span>`; };
+function mini(l, big, rid) {
+  const v = vis(l), n = l.cells.length, sum = l.cells.reduce((a, c) => a + c.w, 0), grips = big && n > 1 && maxP() >= n && l.zoom == null;
+  let h = '';
+  l.cells.forEach((c, i) => {
+    const e = E(c.tab), hid = !v.includes(i), st = `--w:${Math.max(c.w, .18 * sum)};--ac:var(--a-${c.app})`;
+    if (!big) { h += `<span class="cell${hid ? ' hid' : ''}" style="${st}">${fv(c.app)}</span>`; return; }
+    if (grips && i > 0) h += grip(l, i - 1, sum);
+    const f = i === l.focus, nm = `${posN(i, n)} pane, ${APPS[c.app].n}, ${e.title}` + (f ? ', focused' : '') + (hid ? ', hidden, window too narrow' : '');
+    h += `<button type="button" class="cell${f ? ' f' : ''}${hid ? ' hid' : ''}" data-act="cell" data-i="${i}" data-fid="cell${i}" aria-pressed="${f}" aria-label="${esc(nm)}" tabindex="${f ? 0 : -1}"${KS.has(c.tab) || U.kin === c.tab ? ' data-kin="1"' : ''} style="${st}"><span class="mhd">${fv(c.app)}<span class="t">${esc(e.title)}</span></span><span class="hero"></span><span class="ln"></span><span class="ln s"></span></button>`;
+  });
+  let dock = '';
+  if (l.dock) dock = `<span class="dockb" ${big ? `data-act="dock" role="img" aria-label="Dock: ${APPS[l.dock.app].n}, ${esc(E(l.dock.tab).title)}"` : ''}>${fv(l.dock.app)}${big ? `<span class="t">${esc(E(l.dock.tab).title)}</span>` : ''}</span>`;
+  const rc = `var(--a-${l.col || 'term'})`;
+  if (big) return `<div class="mini big${n === 1 ? ' one' : ''}${D.cur ? '' : ' loose'}" id="mini" data-flip="room:${rid || 'loose'}" role="group" aria-label="${D.cur ? 'Current room: ' + esc(l.name) : 'Loose arrangement, not saved as a room'}" style="--rc:${rc};--dw:${100 * l.cells[0].w / sum}%"><span class="cells">${h}</span>${dock}</div>`;
+  return `<span class="mini sm" data-flip="room:${rid}" aria-hidden="true" style="--rc:${rc};--dw:${100 * l.cells[0].w / sum}%"><span class="cells">${h}</span>${dock}</span>`;
+}
+function tabRow(e, o = {}) {
+  const l = L(), w = where(e.id), n = l.cells.length, nk = kinOf(e.id).length, room = e.room ? R(e.room) : null;
+  const kin = U.kin ? (e.id === U.kin ? 'root' : KS.has(e.id) ? 'kin' : 'dim') : '';
+  const onScr = new Set(l.cells.map(c => c.app).concat(l.dock ? [l.dock.app] : [])), step = e.app === fa() ? '' : onScr.has(e.app) ? ' s1' : ' s2';
+  const lbl = o.lab ? `${e.title}, ${o.lab}` : `${e.title}, ${APPS[e.app].n}${w !== null ? ', open in ' + (w === 'dock' ? 'the dock' : posN(w, n).toLowerCase() + ' pane') : ''}${nk ? ', ' + nk + ' kin' : ''}`;
+  const cur = (!o.pre || o.pre === 'c') && w === l.focus ? ' aria-current="true"' : '';
+  return `<div class="trow ${kin}${step}${U.sel === e.id ? ' sel' : ''}" role="listitem"><button type="button" class="tmain" data-act="open" data-id="${e.id}" data-fid="${o.pre || 'r'}-${e.id}" draggable="true" aria-label="${esc(lbl)}"${cur}>${fv(e.app)}<span class="t">${esc(e.title)}</span>${w !== null ? `<span class="pm" aria-hidden="true">${w === 'dock' ? 'Dock' : posN(w, n)[0]}</span>` : ''}${nk ? `<span class="kmark" aria-hidden="true">${KINSVG}</span>` : ''}${o.room && room ? `<span class="rdot" style="--sc:var(--a-${room.col})" title="${esc(room.name)}"></span>` : ''}<span class="m">${esc(o.room && room ? room.name : e.meta)}</span></button><button type="button" class="tmore" data-act="rowmenu" data-id="${e.id}" data-fid="${o.pre || 'r'}m-${e.id}" aria-haspopup="menu" aria-label="Menu for ${esc(e.title)}">⋯</button></div>${o.lab ? `<div class="kl">${esc(o.lab)}</div>` : ''}`;
+}
+const renameIn = name => `<input class="rin" type="text" data-fid="rin" aria-label="Room name" maxlength="60" value="${esc(name)}">`;
+const vstrip = r => `<span class="vs" aria-hidden="true">${r.visits.map(h => `<i style="left:${Math.max(2, Math.min(98, (h - 8) / 8 * 100))}%;--sc:var(--a-${r.col})"></i>`).join('')}<b></b></span>`;
+function roomRow(r) {
+  const n = r.cells.length, apps = [...new Set(r.cells.map(c => APPS[c.app].n))].join(', '), kr = U.kin && r.id !== D.cur && Object.values(D.ents).some(e => e.room === r.id && KS.has(e.id));
+  const nm = `${r.name}, ${n} pane${n > 1 ? 's' : ''}: ${apps}. Last here ${r.ago}.${kr ? ' Has kin.' : ''}`;
+  return `<div class="rrow${kr ? ' kinroom' : ''}" role="option" id="ro-${r.id}" data-act="room" data-id="${r.id}" data-fid="ro-${r.id}" tabindex="${r.id === (U.roomFocus || '') ? 0 : -1}" aria-selected="false" aria-label="${esc(nm)}">${mini(r, false, r.id)}<span class="rx"><span class="rn">${U.rename === r.id ? renameIn(r.name) : esc(r.name)}</span><span class="m">${n} pane${n > 1 ? 's' : ''} · ${esc(r.ago)}</span>${vstrip(r)}</span><span class="rmore" aria-hidden="true">⋯</span></div>`;
+}
+function appBar() {
+  const a = fa(), A = APPS[a];
+  return `${fv(a, 'lg')}<span class="an"><b>${A.n}</b><span class="m">in the focused pane</span></span><span class="acts">${A.acts.slice(0, 3).map((t, i) => `<button type="button" class="x-b" data-act="appact" data-i="${i}" data-fid="aa${i}">${esc(t)}</button>`).join('')}</span>`;
+}
+function needsHtml() {
+  if (U.needs === 1) return `<button type="button" class="needs" id="needs" data-act="needsopen" data-fid="needs"><span class="ping"></span><span class="nt"><b>Needs you</b><span>Agent wants to send a reply to Priya</span></span><span class="x-b acc">Review</span></button>`;
+  if (U.needs !== 2) return '';
+  return `<div class="needs card2" id="needs" role="group" aria-labelledby="nd-t"><span class="badge">AGENT · MINI</span><b id="nd-t">Send the reply to Priya</b><span class="bec">Because you asked it to answer Priya’s benchmark question.</span><dl class="cells4"><div><dt>What</dt><dd>Send 1 email to Priya</dd></div><div><dt>Where</dt><dd>Mail, reply draft</dd></div><div><dt>Cost</dt><dd>Free</dd></div><div><dt>Undo</dt><dd>Undo for 10 seconds</dd></div></dl><div class="verbs"><button type="button" class="x-b acc" data-act="decide" data-v="once" data-fid="nd1">Allow once</button><button type="button" class="x-b" data-act="decide" data-v="task">Allow for this task</button><button type="button" class="x-b" data-act="decide" data-v="deny">Don’t allow</button></div><span class="m">Send never offers Always. This card stays until you choose.</span></div>`;
+}
+function kinHtml() {
+  const root = E(U.kin), ks = kinOf(U.kin);
+  return `<div class="kinbar" role="group" aria-label="Kin of ${esc(root.title)}"><span class="kt"><b>${ks.length}</b> related to “${esc(short(root.title, 34))}”</span><button type="button" class="x-b acc" data-act="kinstack" data-fid="kst">Make a stack from these</button><button type="button" class="x-b" data-act="kinclear">Clear</button></div><div class="klist" role="list" aria-label="Kin">${tabRow(root, { pre: 'k' })}${ks.map(k => tabRow(E(k.id), { pre: 'k', lab: k.lab, room: 1 })).join('')}</div>`;
+}
+function roomTabs(cid) {
+  const l = L(), f = fa(), on = new Set(l.cells.map(c => c.app).concat(l.dock ? [l.dock.app] : [])), rk = e => e.app === f ? 0 : on.has(e.app) ? 1 : 2;
+  return Object.values(D.ents).filter(e => e.room === cid).sort((a, b) => rk(a) - rk(b) || a.at - b.at);
+}
+function hallHtml() {
+  const hs = Object.values(D.ents).filter(e => !e.room && where(e.id) === null).sort((a, b) => a.at - b.at);
+  const stk = D.stacks.map(s => `<div class="stk"><button type="button" class="stkb" data-act="stack" data-id="${s.id}" data-fid="stk-${s.id}" aria-expanded="${U.openStack === s.id}">${fv(E(s.ids[0]).app)}<span class="t">${esc(s.name)}</span><span class="m">${s.ids.length} tabs</span></button><button type="button" class="x-b" data-act="stackroom" data-id="${s.id}">Make room</button></div>${U.openStack === s.id ? `<ul class="stkl">${s.ids.map(i => `<li>${esc(E(i).title)}</li>`).join('')}</ul>` : ''}`).join('');
+  return `<div class="sec" id="hall" data-hall="1"><span>Hallway</span><span class="m">${hs.length}</span><span class="grow"></span><button type="button" class="x-b" data-act="save" data-fid="save-h">Save as room</button></div>${stk}<div role="list" aria-label="Hallway tabs">${hs.map(e => tabRow(e, { pre: 'h' })).join('')}</div>`;
+}
+function roomsBody() {
+  const l = L(), cur = D.cur, n = l.cells.length, nm = esc(l.name);
+  let h = needsHtml() + (U.kin ? kinHtml() : '');
+  h += `<div class="rmh"><span class="rdot big" style="--sc:var(--a-${l.col || 'term'})"></span>${cur ? (U.rename === cur ? renameIn(l.name) : `<button type="button" class="rmt" data-act="rename" data-fid="rname" aria-label="Room name: ${nm}. Rename">${nm}</button>`) : '<span class="rmt" style="cursor:default">Loose</span>'}<span class="m">${n} pane${n > 1 ? 's' : ''}${l.dock ? ' + dock' : ''}</span><span class="grow"></span><button type="button" class="tgl" data-act="kin" data-fid="kinbtn" aria-pressed="${!!U.kin}">Show kin</button>${cur ? '<button type="button" class="tmore" data-act="curmenu" data-fid="curmenu" aria-haspopup="menu" aria-label="Menu for this room">⋯</button>' : ''}</div>`;
+  h += mini(l, true, cur);
+  if (!cur) h += `<div class="loosebar"><span>Panes opened by hand. Nothing remembers them yet.</span></div><div style="padding:0 6px 4px"><button type="button" class="x-b acc" data-act="save" data-fid="save-l">Save this as a room</button></div>`;
+  if (n === 1 && U.hint) h += `<p class="hint">One pane. Split the screen and save another to switch between them. <button type="button" class="x-b" data-act="hintx">Got it</button></p>`;
+  const tabs = cur ? roomTabs(cur) : [...l.cells.map(c => E(c.tab)), ...(l.dock ? [E(l.dock.tab)] : [])];
+  h += `<div class="sec"><span>${cur ? 'In this room' : 'On screen'}</span><span class="m">${tabs.length}</span></div><div role="list" aria-label="Tabs in this room">${tabs.map(e => tabRow(e)).join('')}</div>`;
+  if (D.sugg) h += `<div class="chip" role="group" aria-label="Suggestion"><span class="ct">You keep coming back to <b>Browser + Editor</b>: make it a room?</span><span class="cbtns"><button type="button" class="x-b acc" data-act="sugg-save" data-fid="sg1">Save as a room</button><button type="button" class="x-b" data-act="sugg-no">Not now</button></span><span class="m">Suggested, never created on its own. Seen on 3 days this week.</span></div>`;
+  const others = sortedRooms().filter(r => r.id !== cur);
+  if (!U.roomFocus || !others.some(r => r.id === U.roomFocus)) U.roomFocus = others[0] ? others[0].id : null;
+  h += `<div class="sec"><span>Rooms</span><span class="m">${D.rooms.length}</span></div>` + (others.length ? `<div class="rlist" id="roomlist" role="listbox" aria-label="Rooms">${others.map(roomRow).join('')}</div>` : `<p class="hint">Split the screen and save another to switch between them.</p>`);
+  h += `<button type="button" class="addroom" data-act="save" data-fid="add">+ Save as room</button><button type="button" class="addroom" data-act="allflat" data-fid="allflat">All tabs · ${Object.keys(D.ents).length}</button>` + hallHtml();
+  return h;
+}
+function flatBody() {
+  const q = (U.q || '').toLowerCase(), list = Object.values(D.ents).filter(e => (!U.flatRoom || e.room === U.flatRoom) && (!q || (e.title + ' ' + e.meta + ' ' + APPS[e.app].n).toLowerCase().includes(q))).sort((a, b) => a.at - b.at);
+  const ttl = U.flatRoom ? 'Peeking: ' + esc(R(U.flatRoom).name) : q ? 'Results for “' + esc(U.q) + '”' : 'All tabs';
+  return needsHtml() + `<div class="sec"><span>${ttl}</span><span class="m">${list.length}</span><span class="grow"></span><button type="button" class="x-b" data-act="flatback" data-fid="fb">Back (Esc)</button></div>${U.flatRoom ? '<p class="hint">Peeking never changes the screen.</p>' : ''}<div role="list" aria-label="All tabs">${list.map(e => tabRow(e, { pre: 'f', room: 1 })).join('') || '<p class="hint">Nothing matches.</p>'}</div>`;
+}
+function classicBody() {
+  const all = Object.values(D.ents).sort((a, b) => a.at - b.at), rows = (a, room) => a.map(e => tabRow(e, { pre: 'c', room })).join('');
+  let h = needsHtml() + `<div class="rmh"><span class="rmt" style="cursor:default">Thread + Lens</span></div><div class="seg" role="group" aria-label="Lens" style="margin:0 4px 6px">${[['day', 'Day'], ['stacks', 'Stacks'], ['tabs', 'Tabs']].map(([v, t]) => `<button type="button" data-act="lens" data-v="${v}" aria-pressed="${U.lens === v}">${t}</button>`).join('')}</div>`;
+  if (U.lens === 'day') { h += '<div class="nowm">Now<i></i></div>'; [['Last hour', a => a.at <= 60], ['Earlier today', a => a.at > 60 && a.at <= 480], ['Yesterday and older', a => a.at > 480]].forEach(([n, f]) => { const x = all.filter(f); if (x.length) h += `<div class="sec"><span>${n}</span><span class="m">${x.length}</span></div><div role="list" aria-label="${n}">${rows(x)}</div>`; }); }
+  else if (U.lens === 'stacks') { [...D.rooms.map(r => [r.name, all.filter(e => e.room === r.id)]), ['Loose tabs', all.filter(e => !e.room)]].forEach(([n, x]) => { if (x.length) h += `<div class="sec"><span>${esc(n)}</span><span class="m">${x.length}</span></div><div role="list" aria-label="${esc(n)}">${rows(x)}</div>`; }); }
+  else h += `<div role="list" aria-label="All tabs">${rows(all, 1)}</div>`;
+  return h + '<p class="hint">Classic keeps working beside Rooms: same tabs, no memory of how you arranged them. Switch back and your rooms are where you left them.</p>';
+}
+const WB = {
+  browser: e => `<span class="url">${esc(e.meta)}</span><span class="hero2"></span><span class="ln"></span><span class="ln s"></span><span class="ln"></span>`,
+  editor: () => [1, 2, 3, 4, 5, 6, 7].map(i => `<span class="code"><i>${i}</i><b style="width:${30 + (i * 37) % 55}%"></b></span>`).join(''),
+  notes: e => `<b class="nh">${esc(e.title)}</b>` + [1, 2, 3, 4].map(i => `<span class="bul"><i></i><b style="width:${40 + (i * 23) % 50}%"></b></span>`).join(''),
+  agent: () => ['Opened 6 sources', 'Compared seat tiers', 'Drafted the tier table'].map(t => `<span class="lg"><i></i>${t}</span>`).join(''),
+  mail: () => [1, 2, 3, 4].map(() => '<span class="mrow"><b></b><b style="width:35%"></b></span>').join(''),
+  term: () => '<span class="lg">$ npm test</span>' };
+function wsHtml() {
+  const l = L(), v = vis(l), n = l.cells.length, sum = l.cells.reduce((a, c) => a + c.w, 0);
+  const cols = v.map(i => {
+    const c = l.cells[i], e = E(c.tab), f = i === l.focus;
+    return `<div class="pane${f ? ' f' : ''}" data-act="pane" data-i="${i}" data-fid="pane${i}" data-flip="pane:${c.tab}" role="group" tabindex="0" aria-label="${posN(i, n)} pane, ${APPS[c.app].n}: ${esc(e.title)}${f ? ', focused' : ''}" style="--w:${c.w};--ac:var(--a-${c.app})"><div class="ph">${fv(c.app)}<span class="t">${esc(e.title)}</span><span class="m">${esc(e.meta)}</span></div><div class="pb" aria-hidden="true">${WB[c.app](e)}</div></div>`;
+  }).join('');
+  let dock = '';
+  if (l.dock) { const e = E(l.dock.tab); dock = `<div class="wdock" data-flip="dock" role="group" aria-label="Dock: ${APPS[l.dock.app].n}, ${esc(e.title)}" style="--ac:var(--a-${l.dock.app})"><div class="dh">${fv(l.dock.app)}${esc(e.title)}</div>$ npm test<br><span class="ok">PASS</span> ui/shell/src/state/rooms.test.ts<br><span class="ok">PASS</span> ui/shell/src/frame/sidebar/Miniature.ui.test.ts</div>`; }
+  const hidden = n - v.length;
+  return `<div class="wb"><b>${esc(l.name)}</b><span class="m">${v.length} pane${v.length > 1 ? 's' : ''}${l.dock ? ' + dock' : ''}${hidden ? `, ${hidden} hidden (window fits ${maxP()})` : ''}</span><span class="grow"></span>${U.parked ? `<span class="parked">Parked, not closed: ${esc(U.parked)}</span>` : ''}</div><div class="cols" id="cols">${cols}</div>${dock}`;
+}
+function render() {
+  const fo = document.activeElement, fid = fo && fo.dataset ? fo.dataset.fid : null, l = L();
+  if (U.kin && !E(U.kin)) U.kin = null;
+  KS = U.kin ? new Map(kinOf(U.kin).map(k => [k.id, k])) : new Map();
+  $('#sb').style.setProperty('--ac', `var(--a-${fa()})`);
+  $('#pw').dataset.w = U.width; $('#win').style.setProperty('--ww', U.width >= 1280 ? '100%' : U.width >= 1100 ? '860px' : '620px');
+  $('#wtitle').textContent = `Mini · ${D.cur ? l.name : 'Loose'} · ${E(l.cells[l.focus].tab).title}`;
+  $('#sb-app').innerHTML = appBar();
+  const body = $('#sb-body'); body.innerHTML = U.classic ? classicBody() : (U.flat || U.q) ? flatBody() : roomsBody();
+  body.classList.toggle('kon', !!U.kin && !U.classic && !U.flat && !U.q);
+  $('#sb-run').innerHTML = runHtml(); $('#ws').innerHTML = wsHtml();
+  $$('#seg-width button').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.w === U.width)));
+  $$('#seg-layout button').forEach(b => b.setAttribute('aria-pressed', String((b.dataset.lay === 'classic') === U.classic)));
+  $('#btn-needs').textContent = U.needs === 3 ? 'Make the Agent ask again' : 'Make the Agent ask';
+  tourMark();
+  if (U.focusRen) { const ri = $('.rin'); if (ri) { U.focusRen = 0; ri.focus(); if (ri.select) ri.select(); return; } }
+  if (fid) { const t = $(`[data-fid="${fid}"]`); if (t && t !== document.activeElement) t.focus(); }
+}
+
+/* ---------- menus ---------- */
+function openMenu(items, anchor, label) {
+  U.menu = items; U.menuBack = anchor.dataset.fid || null; const m = $('#menu'); m.setAttribute('aria-label', label);
+  m.innerHTML = items.map((it, i) => `<button type="button" role="menuitem" class="mi" data-act="menuitem" data-m="${i}"${it.dis ? ' disabled aria-disabled="true"' : ''}>${esc(it.t)}${it.k ? `<span class="kbd">${esc(it.k)}</span>` : ''}</button>`).join('');
+  m.hidden = false; const wr = $('#pw').getBoundingClientRect(), ar = anchor.getBoundingClientRect();
+  m.style.left = Math.max(4, Math.min(ar.left - wr.left, wr.width - 220)) + 'px'; m.style.top = (ar.bottom - wr.top + 2) + 'px';
+  const f = $('.mi:not([disabled])', m); if (f) f.focus();
+}
+function closeMenu(back) { $('#menu').hidden = true; U.menu = null; if (back && U.menuBack) { const t = $(`[data-fid="${U.menuBack}"]`); if (t) t.focus(); } }
+function rowMenu(id, a) {
+  const e = E(id), l = L(), n = l.cells.length, items = [];
+  l.cells.forEach((c, i) => items.push({ t: `Open in ${posN(i, n).toLowerCase()} pane (${APPS[c.app].n})`, k: String(i + 1), fn: () => placeEntry(id, i, 'c') }));
+  items.push({ t: 'Open beside the focused pane', k: ']', dis: n >= Math.min(3, maxP()), fn: () => placeEntry(id, l.focus, 'r') }, { t: 'Open in the dock', fn: () => placeEntry(id, 0, 'dock') }, { t: 'Show kin', k: 'K', fn: () => kinToggle(id) });
+  if (e.room) items.push({ t: 'Move to the Hallway', fn: () => moveToHall(id) });
+  openMenu(items, a, 'Actions for ' + e.title);
+}
+function roomMenu(id, a) {
+  const r = R(id);
+  openMenu([{ t: 'Enter room', k: '↵', fn: () => enterRoom(id) }, { t: 'Rename', k: 'F2', fn: () => startRename(id) }, { t: 'Move up', k: 'Alt ↑', fn: () => moveRoom(id, -1) }, { t: 'Move down', k: 'Alt ↓', fn: () => moveRoom(id, 1) },
+    ...(r.pinned ? [{ t: 'Unpin (sort by recency)', fn: () => { r.pinned = false; render(); } }] : []), { t: 'Delete room', k: 'Del', fn: () => deleteRoom(id) }], a, 'Actions for ' + r.name);
+}
+function cellMenu(i, a) {
+  const l = L(), n = l.cells.length;
+  openMenu([{ t: 'Focus this pane', fn: () => setFocus(i) }, { t: l.zoom === i ? 'Show all panes' : 'Zoom this pane', k: 'Z', fn: () => { l.focus = i; zoomToggle(); } }, { t: 'Move left', k: 'Alt ←', dis: i === 0, fn: () => movePane(i, -1) }, { t: 'Move right', k: 'Alt →', dis: i === n - 1, fn: () => movePane(i, 1) }, { t: 'Close pane (parks it)', dis: n < 2, fn: () => closePane(i) }], a, `Actions for the ${posN(i, n).toLowerCase()} pane`);
+}
+function peek(id) { setFlat(true, id); }
+
+/* ---------- tour ---------- */
+const TOUR = [
+  { t: 'The sidebar is a small copy of your screen', b: 'The big miniature is the room you are in, and it is the pane map. Click a cell to focus that pane. Everything below it leans toward that pane.', sel: '#mini' },
+  { t: 'Click a room and the screen rebuilds', b: 'Each other room is a live diagram of its own split. One click puts the whole arrangement back. Nothing is closed, only parked, and you get ten seconds to undo.', sel: '#roomlist', demo: ['Enter “Sidebar redesign PR”', () => enterRoom('pr')] },
+  { t: 'Drop a row on half a cell, drag a seam', b: 'Drag a tab row onto the left or right part of a cell to open it beside that pane; the middle replaces it. Drag the bar between cells to resize. From the keyboard: a row’s ⋯ menu, keys 1 to 3, or the bracket keys.', sel: '#mini', demo: ['Open “Preact signals” beside', () => placeEntry(where('t6') === null ? 't6' : 'h2', L().focus, 'r')] },
+  { t: 'The sidebar leans toward the open app', b: 'The focused pane’s app comes forward: its rows are full strength, the others step back but never hide. The app header offers that app’s own actions, and the accent follows.', sel: '#sb-app', demo: ['Focus the next pane', () => setFocus((L().focus + 1) % L().cells.length)] },
+  { t: 'Kin: press K on a tab', b: 'Every tab has relatives: what opened it, what found it, what cites it. Select a row and press K. The kin lift, everything else dims, and kin in other rooms get a mark. Then make a stack from them.', sel: '#sb-body', demo: ['Show kin of “Per-seat vs usage”', () => { if (D.cur !== 'q3') enterRoom('q3'); if (U.kin !== 't2') kinToggle('t2'); }] },
+  { t: 'The Agent asks where it is', b: 'A run is one row with a live line and a hairline of progress. When it needs you it floats to the top and opens the one four-cell card. It cannot be swiped away: choose, or leave it.', sel: '#sb-body', demo: ['Make the Agent ask', needsOn] },
+  { t: 'Narrow windows dim, never drop. Classic is one toggle away', b: 'In a smaller window the miniature dims the hidden columns instead of losing panes. The footer toggle swaps this body for Thread + Lens and back; your rooms are untouched.', sel: '#seg-width', demo: ['Try the Medium window', () => setWidth(1100)] }];
+const tourTarget = i => $(TOUR[i].sel) || $('#sb-body');
+function tourMark() { $$('[data-tour]').forEach(x => x.removeAttribute('data-tour')); if (U.tour >= 0) { const t = tourTarget(U.tour); if (t) t.setAttribute('data-tour', 'on'); } }
+function tourGo(i) {
+  const T = $('#tour');
+  if (i < 0 || i >= TOUR.length) { U.tour = -1; T.hidden = true; tourMark(); const b = $('#btn-tour'); if (b && b.focus) b.focus(); return; }
+  const s = TOUR[i]; U.tour = i; T.hidden = false;
+  $('#tour-n').textContent = `Step ${i + 1} of ${TOUR.length}`; $('#tour-t').textContent = s.t; $('#tour-b').textContent = s.b;
+  $('#tour-demo').hidden = !s.demo; if (s.demo) $('#tour-demo').textContent = s.demo[0];
+  $('#tour-back').disabled = i === 0; $('#tour-next').textContent = i === TOUR.length - 1 ? 'Finish' : 'Next';
+  tourMark(); const t = tourTarget(i); if (t && t.scrollIntoView) t.scrollIntoView({ block: 'nearest', behavior: reduced() ? 'auto' : 'smooth' });
+}
+function toggleKeys(on) { const k = $('#keys'); k.hidden = !on; $('#btn-keys').setAttribute('aria-expanded', String(on)); }
+$('#btn-tour').addEventListener('click', () => { tourGo(0); const n = $('#tour-next'); if (n.focus) n.focus(); });
+$('#tour-next').addEventListener('click', () => tourGo(U.tour + 1));
+$('#tour-back').addEventListener('click', () => tourGo(U.tour - 1));
+$('#tour-skip').addEventListener('click', () => tourGo(-1));
+$('#tour-demo').addEventListener('click', () => { const s = TOUR[U.tour]; if (s && s.demo) s.demo[1](); tourMark(); });
+$('#btn-keys').addEventListener('click', () => toggleKeys($('#keys').hidden));
+$('#btn-needs').addEventListener('click', needsOn);
+$('#btn-reset').addEventListener('click', () => { D = fresh(); const t = U.tt, tt = U.tour; Object.assign(U, initU()); U.tt = t; U.tour = tt; $('#q').value = ''; hideToast(); closeMenu(); render(); say('Prototype reset'); });
+$$('#seg-width button').forEach(b => b.addEventListener('click', () => setWidth(+b.dataset.w)));
+$$('#seg-layout button').forEach(b => b.addEventListener('click', () => { const c = b.dataset.lay === 'classic'; if (c === U.classic) return; flipRender(() => { U.classic = c; U.kin = null; U.flat = false; U.q = ''; $('#q').value = ''; }); say(c ? 'Classic layout: Thread and Lens' : 'Rooms layout'); }));
+$('#q').addEventListener('input', e => { U.q = e.target.value.trim(); U.flatRoom = null; render(); });
+$('#q').addEventListener('keydown', e => { if (e.key === 'Escape' && (U.q || U.flat)) { e.preventDefault(); setFlat(false); } });
+
+/* ---------- pointer, drag, click ---------- */
+const pw = $('#pw');
+pw.addEventListener('click', e => {
+  const t = e.target.closest && e.target.closest('[data-act]');
+  if (U.menu && !(t && t.dataset.act === 'menuitem')) closeMenu();
+  if (!t) return; const a = t.dataset.act, id = t.dataset.id;
+  switch (a) {
+    case 'cell': case 'pane': setFocus(+t.dataset.i); break;
+    case 'room': if (e.target.closest('.rin')) break; if (e.target.closest('.rmore')) roomMenu(id, t); else if (e.metaKey || e.ctrlKey) peek(id); else enterRoom(id); break;
+    case 'open': openEntry(id); break;
+    case 'rowmenu': rowMenu(id, t); break;
+    case 'menuitem': { const it = U.menu && U.menu[+t.dataset.m]; closeMenu(true); if (it && !it.dis) it.fn(); break; }
+    case 'appact': { const A = APPS[fa()], i = +t.dataset.i; if (i === 0) newEntry(fa()); else toast(`“${A.acts[i]}” is not simulated in this prototype`, null, 3000); break; }
+    case 'kin': kinToggle(kinTarget()); break;
+    case 'kinclear': kinToggle(U.kin); break;
+    case 'kinstack': { const ids = [U.kin, ...kinOf(U.kin).map(k => k.id)]; act(`Made a stack of ${ids.length} tabs. Nothing left its room`, () => { D.stacks.push({ id: 's' + (++D.clock), name: 'Trail: ' + short(E(U.kin).title, 22), ids }); U.kin = null; }); break; }
+    case 'save': saveAsRoom(); break;
+    case 'rename': startRename(D.cur); break;
+    case 'curmenu': roomMenu(D.cur, t); break;
+    case 'sugg-save': suggestSave(); break;
+    case 'sugg-no': D.sugg = false; render(); say('Not now. It will not ask about this arrangement again'); break;
+    case 'allflat': setFlat(true); break;
+    case 'flatback': setFlat(false); break;
+    case 'needsopen': U.needs = 2; render(); { const f = $('[data-fid="nd1"]'); if (f) f.focus(); } break;
+    case 'decide': decide(t.dataset.v); break;
+    case 'stack': U.openStack = U.openStack === id ? null : id; render(); break;
+    case 'stackroom': stackRoom(id); break;
+    case 'lens': U.lens = t.dataset.v; render(); break;
+    case 'hintx': U.hint = false; render(); break;
+    case 'run': { const w = where('r1'); if (E('r1').room !== D.cur && !U.classic) enterRoom(E('r1').room, { entry: 'r1' }); else if (w !== null) { if (w !== 'dock') { L().focus = w; render(); } } else placeEntry('r1', L().focus, 'c'); break; }
+  }
+});
+pw.addEventListener('contextmenu', e => {
+  const o = e.target.closest && e.target.closest('[data-act="room"],[data-act="open"],[data-act="cell"]'); if (!o) return;
+  e.preventDefault(); const a = o.dataset.act; if (a === 'room') roomMenu(o.dataset.id, o); else if (a === 'open') rowMenu(o.dataset.id, o); else cellMenu(+o.dataset.i, o);
+});
+pw.addEventListener('focusin', e => { const p = e.target.closest && e.target.closest('.pane'); if (p && e.target === p) { const i = +p.dataset.i; if (L().focus !== i) setFocus(i); } });
+pw.addEventListener('keydown', e => {
+  if (!(e.target.matches && e.target.matches('.rin'))) return;
+  if (e.key === 'Enter') { e.preventDefault(); commitRename(e.target.value); } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); const id = U.rename; U.rename = null; render(); const t = $(`[data-fid="${D.cur === id ? 'rname' : 'ro-' + id}"]`); if (t) t.focus(); }
+});
+pw.addEventListener('focusout', e => { if (e.target.matches && e.target.matches('.rin')) commitRename(e.target.value); });
+pw.addEventListener('pointerdown', e => {
+  const g = e.target.closest && e.target.closest('[data-act="grip"]'); if (!g) return;
+  e.preventDefault(); const l = L(), i = +g.dataset.i, a = l.cells[i], b = l.cells[i + 1], cw = $('#mini .cells'), W = (cw && cw.getBoundingClientRect().width) || 300;
+  const sum = l.cells.reduce((s, c) => s + c.w, 0), x0 = e.clientX, wa = a.w, P = a.w + b.w;
+  g.classList.add('drag'); try { g.setPointerCapture(e.pointerId); } catch (x) {}
+  const mv = ev => {
+    let nw = wa + (ev.clientX - x0) / W * sum; const mn = MINF * sum; nw = Math.max(mn, Math.min(P - mn, nw));
+    if (!(ev.metaKey || ev.ctrlKey)) { const d = DET.find(d => Math.abs(nw / P - d) * P / sum * W <= 6); if (d != null) nw = d * P; }
+    a.w = nw; b.w = P - nw; sched();
+  };
+  const up = () => { g.classList.remove('drag'); g.removeEventListener('pointermove', mv); g.removeEventListener('pointerup', up); g.removeEventListener('pointercancel', up); applyW(); say(pairTxt(l, i)); };
+  g.addEventListener('pointermove', mv); g.addEventListener('pointerup', up); g.addEventListener('pointercancel', up);
+});
+/* drag a row onto a cell half, the dock, another room or the hallway */
+const zoneOf = (e, el) => { const r = el.getBoundingClientRect(), x = (e.clientX - r.left) / (r.width || 1); return x < .3 ? 'l' : x > .7 ? 'r' : 'c'; };
+const clearDrop = () => { $$('[data-drop]').forEach(x => x.removeAttribute('data-drop')); };
+const dropTargets = e => ({ c: e.target.closest('[data-act="cell"]'), d: e.target.closest('.dockb[data-act="dock"]'), r: e.target.closest('.rrow'), h: e.target.closest('[data-hall]') });
+pw.addEventListener('dragstart', e => {
+  const b = e.target.closest && e.target.closest('[data-act="open"]'); if (!b) return; U.drag = b.dataset.id;
+  try { e.dataTransfer.setData('text/plain', b.dataset.id); e.dataTransfer.effectAllowed = 'move'; } catch (x) {}
+});
+pw.addEventListener('dragover', e => {
+  if (!U.drag) return; const { c, d, r, h } = dropTargets(e); if (!(c || d || r || h)) return;
+  e.preventDefault(); clearDrop();
+  if (c) c.setAttribute('data-drop', c.classList.contains('hid') ? 'no' : zoneOf(e, c)); else (d || r || h).setAttribute('data-drop', 'on');
+});
+pw.addEventListener('drop', e => {
+  const id = U.drag; if (!id) return; const { c, d, r, h } = dropTargets(e); e.preventDefault(); clearDrop(); U.drag = null;
+  if (c) { if (c.classList.contains('hid')) say('That pane is hidden because the window is narrow. Focus it first, or widen the window'); else placeEntry(id, +c.dataset.i, zoneOf(e, c)); }
+  else if (d) placeEntry(id, 0, 'dock'); else if (r) moveToRoom(id, r.dataset.id); else if (h) moveToHall(id);
+});
+pw.addEventListener('dragend', () => { clearDrop(); U.drag = null; });
+$('#sb-body').addEventListener('wheel', e => {
+  const b = e.currentTarget; if (b.scrollTop <= 0 && e.deltaY < 0) { U.pull -= e.deltaY; if (U.pull > 60) { U.pull = 0; if (!U.flat) setFlat(true); } } else U.pull = 0;
+}, { passive: true });
+
+/* ---------- keyboard ---------- */
+document.addEventListener('keydown', ev => {
+  const t = ev.target, k = ev.key, mod = ev.metaKey || ev.ctrlKey;
+  if (t && (/^(input|textarea|select)$/.test(t.localName) || t.isContentEditable)) return;
+  const inWin = t && t.closest && t.closest('#pw'), act_ = inWin ? (t.closest('[data-act]') || {}).dataset : null, el = inWin ? t.closest('[data-act]') : null;
+  if (k === 'Escape') {
+    if (U.menu) { closeMenu(1); ev.preventDefault(); return; }
+    if (U.kin) { kinToggle(U.kin); ev.preventDefault(); return; }
+    if (U.flat || U.q) { setFlat(false); ev.preventDefault(); return; }
+    if (!$('#keys').hidden) { toggleKeys(false); return; }
+    if (U.tour >= 0) { tourGo(-1); return; }
+    if (!$('#toast').hidden) hideToast();
+    return;
+  }
+  if (U.menu && inWin && t.classList.contains('mi')) {
+    const items = $$('.mi:not([disabled])', $('#menu')), i = items.indexOf(t);
+    if (k === 'ArrowDown' || k === 'ArrowUp') { ev.preventDefault(); items[(i + (k === 'ArrowDown' ? 1 : -1) + items.length) % items.length].focus(); }
+    return;
+  }
+  if (k === '?' && !mod) { toggleKeys($('#keys').hidden); ev.preventDefault(); return; }
+  if ((k === 'k' || k === 'K') && !mod && !ev.altKey) { const row = el && el.dataset.act === 'open' ? el.dataset.id : null; kinToggle(row || kinTarget()); ev.preventDefault(); return; }
+  if (!el) return; const a = el.dataset.act, menuKey = k === 'ContextMenu' || (k === 'F10' && ev.shiftKey);
+  if (a === 'open') {
+    const id = el.dataset.id;
+    if (menuKey) { ev.preventDefault(); rowMenu(id, el); }
+    else if (/^[1-3]$/.test(k)) { if (+k <= L().cells.length) placeEntry(id, +k - 1, 'c'); }
+    else if (k === '[' || k === ']') placeEntry(id, L().focus, k === '[' ? 'l' : 'r');
+  } else if (a === 'cell') {
+    const i = +el.dataset.i, cells = $$('[data-act="cell"]', $('#mini')), pos = cells.indexOf(el), go = j => { cells.forEach(c => c.setAttribute('tabindex', '-1')); const c = cells[Math.max(0, Math.min(cells.length - 1, j))]; c.setAttribute('tabindex', '0'); c.focus(); };
+    if (ev.altKey && (k === 'ArrowLeft' || k === 'ArrowRight')) { ev.preventDefault(); movePane(i, k === 'ArrowRight' ? 1 : -1); }
+    else if (k === 'ArrowRight' || k === 'ArrowLeft') { ev.preventDefault(); go(pos + (k === 'ArrowRight' ? 1 : -1)); }
+    else if (k === 'Home' || k === 'End') { ev.preventDefault(); go(k === 'Home' ? 0 : cells.length); }
+    else if (k === 'z' || k === 'Z') { ev.preventDefault(); if (L().focus !== i) L().focus = i; zoomToggle(); }
+    else if (k === 'F2' && D.cur) { ev.preventDefault(); startRename(D.cur); }
+    else if (menuKey) { ev.preventDefault(); cellMenu(i, el); }
+  } else if (a === 'grip') {
+    const l = L(), i = +el.dataset.i, P = l.cells[i].w + l.cells[i + 1].w, sum = l.cells.reduce((s, c) => s + c.w, 0), p = l.cells[i].w / P, mn = MINF * sum / P; let np = null;
+    if (k === 'ArrowLeft' || k === 'ArrowRight') { const d = k === 'ArrowRight' ? 1 : -1; np = ev.shiftKey ? p + d * .02 : d > 0 ? DET.find(x => x > p + .005) : [...DET].reverse().find(x => x < p - .005); if (np == null) np = p; }
+    else if (k === 'Home') np = mn; else if (k === 'End') np = 1 - mn;
+    if (np != null) { ev.preventDefault(); np = Math.max(mn, Math.min(1 - mn, np)); l.cells[i].w = np * P; l.cells[i + 1].w = P - np * P; applyW(); say(pairTxt(l, i)); }
+  } else if (a === 'room') {
+    const id = el.dataset.id, opts = $$('[role=option]', $('#roomlist')), i = opts.indexOf(el);
+    if (ev.altKey && (k === 'ArrowUp' || k === 'ArrowDown')) { ev.preventDefault(); moveRoom(id, k === 'ArrowUp' ? -1 : 1); }
+    else if (k === 'ArrowDown' || k === 'ArrowUp' || k === 'Home' || k === 'End') { ev.preventDefault(); const j = k === 'Home' ? 0 : k === 'End' ? opts.length - 1 : Math.max(0, Math.min(opts.length - 1, i + (k === 'ArrowDown' ? 1 : -1))); opts.forEach(o => o.setAttribute('tabindex', '-1')); opts[j].setAttribute('tabindex', '0'); U.roomFocus = opts[j].dataset.id; opts[j].focus(); }
+    else if (k === 'Enter') { ev.preventDefault(); enterRoom(id); }
+    else if (k === ' ') { ev.preventDefault(); peek(id); }
+    else if (k === 'F2') { ev.preventDefault(); startRename(id); }
+    else if (k === 'Delete' || k === 'Backspace') { ev.preventDefault(); deleteRoom(id); }
+    else if (menuKey) { ev.preventDefault(); roomMenu(id, el); }
+  }
+});
+
+/* ---------- start ---------- */
+render();
+setInterval(() => runTick(1), 2000);
+}
+</script>
+</body>
+</html>

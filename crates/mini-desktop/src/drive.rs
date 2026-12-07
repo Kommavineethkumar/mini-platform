@@ -53,6 +53,16 @@ impl Core {
                 self.agent(&id, "overlay", vec![args]).await?;
                 Ok(json!({}))
             }
+            AutoOp::Watch { id, ms } => {
+                // The host's arm first, so the first notice is not dropped; undone when the page cannot watch.
+                let lease = (ms > 0).then(|| Duration::from_millis(ms));
+                self.registry.with_logs(&id, |l| l.watch(lease, Instant::now())).ok_or_else(|| MiniError::not_found("That page is not open."))?;
+                let r = self.agent(&id, "watch", vec![json!(ms), json!(crate::automation::hooks_dom_event())]).await;
+                if r.is_err() {
+                    self.registry.with_logs(&id, |l| l.watch(None, Instant::now()));
+                }
+                r
+            }
             AutoOp::SetStorePolicy { store, policy } => {
                 self.send(NativeCmd::SetStorePolicy { store, policy }, native).await?;
                 Ok(json!({}))
@@ -101,6 +111,7 @@ impl Core {
     async fn native_or_script(&self, a: &InputArgs, events: Vec<RawEvent>) -> MiniResult<bool> {
         match self.send_page(a.owner.as_ref(), &a.id, NativeCmd::NativeInput { id: a.id.clone(), events }, self.timeouts.script).await {
             Ok(v) if v.get("trusted").and_then(|t| t.as_bool()) == Some(true) => Ok(true),
+            Ok(v) if v.get("delivered").and_then(|t| t.as_bool()) == Some(true) => Ok(false),
             Ok(_) => self.script_input(a).await.map(|_| false),
             Err(e) if e.code == ErrorCode::UnsupportedRole => self.script_input(a).await.map(|_| false),
             Err(e) => Err(e),
@@ -240,6 +251,7 @@ mod tests {
         agent: Mutex<std::collections::HashMap<String, Value>>,
         /// `Some(false)`: native input unsupported; `Some(true)`: delivered.
         native_ok: Mutex<bool>,
+        native_unverified: Mutex<bool>,
         capture: Mutex<Vec<CaptureArea>>,
     }
 
@@ -275,7 +287,9 @@ mod tests {
                     NativeCmd::NativeInput { events, .. } => {
                         this.log.lock().unwrap().push(format!("native {}", events.len()));
                         this.native.lock().unwrap().push(events);
-                        if *this.native_ok.lock().unwrap() {
+                        if *this.native_unverified.lock().unwrap() {
+                            Ok(json!({"delivered": true, "trusted": false}))
+                        } else if *this.native_ok.lock().unwrap() {
                             Ok(json!({"trusted": true}))
                         } else {
                             Err(err::unsupported("no native input"))
@@ -344,6 +358,16 @@ mod tests {
         let out = core.input(input(json!({"id": "wv_1", "action": "click", "ref": "k-1", "modifiers": ["Shift"]}))).await.unwrap();
         assert_eq!(out["trusted"], false);
         assert_eq!(w.log(), ["agent scrollIntoView [\"k-1\"]", "native 3", "agent scriptInput [\"click\",{\"modifiers\":[\"Shift\"],\"ref\":\"k-1\"}]"]);
+    }
+
+    #[tokio::test]
+    async fn unverified_native_delivery_does_not_repeat_as_script() {
+        let w = Window::new(true);
+        *w.native_unverified.lock().unwrap() = true;
+        let (core, _) = make(&w);
+        let out = core.input(input(json!({"id": "wv_1", "action": "click", "point": {"x": 7, "y": 9}}))).await.unwrap();
+        assert_eq!(out["trusted"], false);
+        assert_eq!(w.log(), ["native 3"]);
     }
 
     #[tokio::test]
@@ -474,6 +498,25 @@ mod tests {
         reg.remove("wv_1");
         let e = core.auto(AutoOp::parse("console", &json!({"id": "wv_1"})).unwrap().unwrap()).await.unwrap_err();
         assert_eq!(e.code, ErrorCode::NotFound);
+    }
+
+    #[tokio::test]
+    async fn watch_arms_the_host_and_the_page_and_zero_disarms_both() {
+        let w = Window::new(true);
+        let (core, reg) = make(&w);
+        let notice = || reg.with_logs("wv_1", |l| l.dom_notice(Instant::now())).unwrap();
+        core.auto(AutoOp::parse("watch", &json!({"id": "wv_1", "ms": 5000})).unwrap().unwrap()).await.unwrap();
+        let dom = crate::automation::hooks_dom_event();
+        assert_eq!(w.log().last().unwrap(), &format!("agent watch [5000,\"{dom}\"]"));
+        assert!(notice(), "armed on the host");
+        core.auto(AutoOp::parse("watch", &json!({"id": "wv_1", "ms": 0})).unwrap().unwrap()).await.unwrap();
+        assert_eq!(w.log().last().unwrap(), &format!("agent watch [0,\"{dom}\"]"));
+        assert!(!reg.with_logs("wv_1", |l| l.dom_notice(Instant::now() + Duration::from_secs(1))).unwrap(), "disarmed");
+        w.reply("watch", json!({"ok": false, "code": "unsupported", "message": "This page cannot be watched."}));
+        assert!(core.auto(AutoOp::parse("watch", &json!({"id": "wv_1", "ms": 5000})).unwrap().unwrap()).await.is_err());
+        assert!(!reg.with_logs("wv_1", |l| l.dom_notice(Instant::now() + Duration::from_secs(1))).unwrap(), "a failed arm is undone");
+        reg.remove("wv_1");
+        assert!(core.auto(AutoOp::parse("watch", &json!({"id": "wv_1", "ms": 5000})).unwrap().unwrap()).await.is_err());
     }
 
     #[tokio::test]

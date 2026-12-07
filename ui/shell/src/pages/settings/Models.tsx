@@ -6,7 +6,7 @@ import { modelsTick } from "../../state";
 import { useAction, useLoad, useWatch } from "../common/hooks";
 import { ErrorState, Loading } from "../common/ui";
 import type { PageProps } from "../common/shell";
-import { PROVIDER_KINDS, ROUTING_TASKS, detectedActions, detectedChip, detectedSub, kindLabel, modelOptions, providerBody, validateProvider, type ProviderForm, type ProviderKind } from "./modelsLogic";
+import { PROVIDER_KINDS, ROUTING_TASKS, detectedActions, detectedChip, detectedSub, kindLabel, modelOptions, hasSpeech, providerBody, validateProvider, type ProviderForm, type ProviderKind } from "./modelsLogic";
 import { AcpRegistry } from "./AcpRegistry";
 import { Choice, SectionHead, Setting, SettingGroup } from "./SettingsUi";
 
@@ -118,6 +118,13 @@ export function ProviderDialog({ onClose, onSaved, initialKind = "anthropic" }: 
         hint={<span style={{ display: "inline-flex", gap: 5, alignItems: "center" }}><Icon name="lock" size={12} />Stored in the vault. The agent never sees it.</span>} />}
       <Field label="Models" value={f.models} onInput={(v) => setF({ ...f, models: v })} mono placeholder={m.sample} error={errs.models} hint="Model names, separated by commas. The first is the default." />
       <Button size="sm" disabled={catalog.busy || act.busy} onClick={fetchModels}>{catalog.busy ? "Fetching models…" : "Fetch models"}</Button>
+      {hasSpeech(f.kind) && <>
+        <Field label="Speech-to-text model (optional)" value={f.transcribe ?? ""} onInput={(v) => setF({ ...f, transcribe: v })} mono placeholder={f.kind === "openai" ? "whisper-1" : "ggml-base.en"} error={errs.transcribe}
+          hint="Voice sends recordings to this model. Use the name your server expects." />
+        <Field label="Text-to-speech model (optional)" value={f.speak ?? ""} onInput={(v) => setF({ ...f, speak: v })} mono placeholder={f.kind === "openai" ? "tts-1" : "kokoro"} error={errs.speak}
+          hint="Voice can read replies aloud with this model." />
+        <Field label="Voice (optional)" value={f.voice ?? ""} onInput={(v) => setF({ ...f, voice: v })} mono placeholder={f.kind === "openai" ? "alloy" : "af_heart"} error={errs.voice} />
+      </>}
       <ErrorNote error={act.error ?? catalog.error} />
     </Dialog>
   );

@@ -50,15 +50,21 @@ impl Capability for VaultCap {
         Box::pin(async move {
             match call.op.as_str() {
                 "list" => {
-                    let vault = Vault::open(&call.env.profile_dir())?;
-                    let site = opt_str(&call.args, "site");
-                    let kind = opt_str(&call.args, "kind");
-                    let items: Vec<_> = vault
-                        .list(site)
-                        .into_iter()
-                        .filter(|m| kind.is_none_or(|k| m.kind == k))
-                        .collect();
-                    json(json!({ "items": items, "locked": vault.status().locked }))
+                    let dir = call.env.profile_dir();
+                    let site = opt_str(&call.args, "site").map(str::to_owned);
+                    let kind = opt_str(&call.args, "kind").map(str::to_owned);
+                    // Opening reads and decrypts the vault file: off the async threads.
+                    let (items, locked) = blocking(move || {
+                        let vault = Vault::open(&dir)?;
+                        let items: Vec<_> = vault
+                            .list(site.as_deref())
+                            .into_iter()
+                            .filter(|m| kind.as_deref().is_none_or(|k| m.kind == k))
+                            .collect();
+                        Ok((items, vault.status().locked))
+                    })
+                    .await?;
+                    json(json!({ "items": items, "locked": locked }))
                 }
                 "totpCode" => {
                     if matches!(call.actor, Actor::Agent { .. } | Actor::External { .. }) {

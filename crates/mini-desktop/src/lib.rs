@@ -18,6 +18,7 @@ pub mod clipboard;
 pub mod cookies;
 pub mod drive;
 pub mod edge;
+mod engine_warmup;
 pub mod events;
 pub mod geometry;
 pub mod glance;
@@ -47,6 +48,8 @@ mod auto_mac;
 #[cfg(target_os = "macos")]
 mod auto_mac_ui;
 #[cfg(target_os = "macos")]
+mod lift;
+#[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "linux")]
 mod auto_gtk;
@@ -64,6 +67,8 @@ mod bgrun;
 mod tray;
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 mod app;
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+mod second_launch;
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 pub use app::{run, run_with, Ready};
 

@@ -2,6 +2,7 @@ import type { Context, Slot, EngineActionRequest, EngineActionResult, TabDragSta
 import type { Bridge } from "./bridge";
 import type { Bounds } from "./webview";
 import { makeOcclude, type OccludeUi } from "./occlude";
+import { makeSelection, type SelectionUi } from "./selection";
 
 export interface ContextMenuItem { id: string; label: string; icon?: string; shortcut?: string; danger?: boolean; disabled?: boolean }
 export interface OpenViewOptions {
@@ -18,7 +19,7 @@ export interface OpenViewOptions {
 }
 
 /** Shell-mediated UI: title, island, toasts, opening views, focus, context menus, the iframe rectangle. */
-export interface MiniUi extends OccludeUi {
+export interface MiniUi extends OccludeUi, SelectionUi {
   setTitle(title: string, subtitle?: string): void;
   /** Dynamic-island content: state is a short word ("working", "done", …). */
   island(state: string, text: string, progress?: number): void;
@@ -45,6 +46,7 @@ const dragStops = new WeakMap<Bridge, () => void>();
 export function makeUi(bridge: Bridge, doc?: Document): MiniUi {
   return {
     ...makeOcclude(bridge),
+    ...makeSelection(bridge),
     setTitle: (title, subtitle) => bridge.post("setTitle", { title, ...(subtitle !== undefined ? { subtitle } : {}) }),
     island: (state, text, progress) => bridge.post("island", { state, text, ...(progress !== undefined ? { progress } : {}) }),
     toast: (text, action) => bridge.post("toast", { text, ...(action ? { action } : {}) }),

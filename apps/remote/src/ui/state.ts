@@ -301,10 +301,13 @@ export function useRemote({ source, store, slot: initialSlot = null, settings: i
   const lastSummary = useRef("");
   useEffect(() => {
     if (!store.saveSummary || !loaded || viewerScope === "relay") return;
-    const s = summarize(snapshot, target, pins, pairing);
-    const sig = JSON.stringify({ ...s, at: 0 });
-    if (sig === lastSummary.current) return;
-    const t = setTimeout(() => { lastSummary.current = sig; void store.saveSummary!(s); }, 800);
+    const t = setTimeout(() => {
+      const s = summarize(snapshot, target, pins, pairing);
+      const sig = JSON.stringify({ ...s, at: 0 });
+      if (sig === lastSummary.current) return;
+      lastSummary.current = sig;
+      void store.saveSummary!(s);
+    }, 800);
     return () => clearTimeout(t);
   }, [store, loaded, viewerScope, snapshot, target, pins, pairing]);
 

@@ -9,12 +9,13 @@ import { wv } from "./webview";
 import { heldTabs, newTabIdentity, profiles, projectsSupported } from "./profileState";
 
 export async function loadProfiles() {
-  try { profiles.value = readProfiles(await mini.kv.get(KV.profiles)); } catch { profiles.value = []; }
-  try {
-    const stored = await mini.kv.get<string>(KV.newTabProfile);
-    const key = typeof stored === "string" && stored.startsWith("project-") ? stored.slice(8) : null;
-    newTabIdentity.value = key && profiles.value.some((p) => p.key === key) ? { kind: "project", key } : PERSONAL;
-  } catch { newTabIdentity.value = PERSONAL; }
+  const [rawProfiles, stored] = await Promise.all([
+    mini.kv.get(KV.profiles).catch(() => undefined),
+    mini.kv.get<string>(KV.newTabProfile).catch(() => undefined),
+  ]);
+  try { profiles.value = readProfiles(rawProfiles); } catch { profiles.value = []; }
+  const key = typeof stored === "string" && stored.startsWith("project-") ? stored.slice(8) : null;
+  newTabIdentity.value = key && profiles.value.some((p) => p.key === key) ? { kind: "project", key } : PERSONAL;
 }
 
 /** Another Browser view changed the list: read it again, and open the tabs that were waiting for a profile that is now here. */

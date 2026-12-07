@@ -21,6 +21,9 @@ export interface JointRun {
   statement?: JointStatement; decisionNote?: string | null;
   capacity?: { scope: string; limitMicros: number | null; usedMicros: number; availableMicros: number | null; wouldHold: number; fits: boolean };
   attempts: JointAttempt[];
+  events?: { kind: string; by: string }[];
+  settlementReview?: string;
+  settlementReceipt?: { review: string; by: string };
 }
 
 export const GAP_TEXT: Record<string, string> = {
@@ -35,13 +38,13 @@ export const STATE_LABEL: Record<string, string> = {
 export const stateLabel = (s: string) => STATE_LABEL[s] ?? s;
 
 /** What the viewer can do on one run. The Portal enforces the same; this only hides buttons that would be refused. */
-export function actionsFor(r: Pick<JointRun, "state" | "roles">): { approve: boolean; decline: boolean; cancel: boolean; reconcile: boolean } {
+export function actionsFor(r: Pick<JointRun, "state" | "roles" | "statement">): { approve: boolean; decline: boolean; cancel: boolean; reconcile: boolean } {
   const open = r.state === "proposed" || r.state === "approved";
   return {
     approve: r.state === "proposed" && r.roles.sponsor,
     decline: r.state === "proposed" && r.roles.sponsor,
     cancel: open && (r.roles.requester || r.roles.sponsor),
-    reconcile: r.state === "approved" && (r.roles.requester || r.roles.sponsor),
+    reconcile: (r.state === "approved" || (r.state === "cancelled" && !!r.statement?.reservedMicros)) && (r.roles.requester || r.roles.sponsor),
   };
 }
 

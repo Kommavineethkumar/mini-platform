@@ -17,6 +17,7 @@ import type { CollabRole } from "@mini/types";
 import { defangUntrusted } from "@mini/types";
 import { accessFor, type Access } from "./access";
 import { evaluatePermissionRules } from "./permissions";
+import { previewServiceFixtureAction, type FixtureActionRef } from "./shared-action-fixture";
 import { sha256Hex } from "./store";
 import type { ActionInfo, KvStore, Mode, PermissionRule, PlanArtifact, PlanStep, PlaybookRef, Run, SideEffect } from "./types";
 
@@ -47,6 +48,11 @@ export interface PlaybookToolContract {
   schemaHash: string;
 }
 
+export interface PlaybookSharedAction extends FixtureActionRef {
+  /** Fingerprint of the reviewed adapter contract, not a grant. */
+  contractHash: string;
+}
+
 export interface PlaybookReviewPoint {
   id: string;
   name: string;
@@ -73,6 +79,7 @@ export interface PlaybookRevision {
   steps: PlaybookStep[];
   params: PlaybookParam[];
   tools: PlaybookToolContract[];
+  sharedAction?: PlaybookSharedAction;
   reviewPoints: PlaybookReviewPoint[];
   /** Instructions for the result that every run gets (e.g. "draft only, do not publish"). */
   outcome: string;
@@ -136,9 +143,122 @@ export function schemaHash(schema: unknown): string {
   return sha256Hex(canonicalJson(schema ?? null));
 }
 
+type Method = Pick<PlaybookRevision, "title" | "summary" | "steps" | "params" | "tools" | "reviewPoints" | "outcome" | "sharedAction">;
+
 /** The content a revision's hash covers: the method, not who published it or when. */
-function methodHash(m: Pick<PlaybookRevision, "title" | "summary" | "steps" | "params" | "tools" | "reviewPoints" | "outcome">): string {
-  return sha256Hex(canonicalJson({ title: m.title, summary: m.summary, steps: m.steps, params: m.params, tools: m.tools, reviewPoints: m.reviewPoints, outcome: m.outcome }));
+function methodHash(m: Method): string {
+  return schemaHash({ title: m.title, summary: m.summary, steps: m.steps, params: m.params, tools: m.tools,
+    reviewPoints: m.reviewPoints, outcome: m.outcome, sharedAction: m.sharedAction });
+}
+
+function decodeSharedAction(raw: unknown): PlaybookSharedAction {
+  const pin = raw as Partial<PlaybookSharedAction> | null;
+  if (!pin || typeof pin !== "object" || Object.keys(pin).length !== 4 || pin.actionId !== "mini.fixture.service-record"
+    || typeof pin.ownerTeamId !== "string" || !/^[a-zA-Z0-9_-]{1,128}$/.test(pin.ownerTeamId)
+    || typeof pin.revision !== "number" || !Number.isInteger(pin.revision) || pin.revision < 1 || pin.revision > 2147483647
+    || typeof pin.contractHash !== "string" || !/^[a-f0-9]{64}$/.test(pin.contractHash)) {
+    throw new PlaybookError("conflict", "This playbook has an invalid shared action reference.");
+  }
+  return { actionId: pin.actionId, ownerTeamId: pin.ownerTeamId, revision: pin.revision, contractHash: pin.contractHash };
+}
+
+/** Set one reviewed fixture reference on a draft without adding catalog access. */
+export function attachSharedAction(draft: PlaybookDraft, preview: { reference: FixtureActionRef; contract: unknown; grantsAccess: false }): PlaybookDraft {
+  const pin = decodeSharedAction({ ...preview.reference, contractHash: schemaHash(preview.contract) });
+  const expected = previewServiceFixtureAction(pin, pin.ownerTeamId);
+  if (preview.grantsAccess !== false || !expected || schemaHash(expected.contract) !== pin.contractHash) {
+    throw new PlaybookError("conflict", "This shared action differs from the built-in contract. Open the exact revision again.");
+  }
+  return { ...draft, sharedAction: pin };
+}
+
+/**
+ * Frozen method for explicit project publication. The Portal supplies publisher, scope and
+ * publication time; the local source run/plan, revision note and tool grants never leave this device.
+ * Project the nested fields too: a runtime object can contain more than its TypeScript shape.
+ */
+export function projectPlaybookMethod(rev: PlaybookRevision) {
+  const method = {
+    title: rev.title,
+    summary: rev.summary,
+    steps: rev.steps.map(({ id, text, verification }) => ({ id, text, verification })),
+    params: rev.params.map(({ name, type, label, required, default: fallback, options }) => ({
+      name, type, label, required, default: fallback, options: options?.slice(),
+    })),
+    tools: rev.tools.map(({ action, sideEffect, schemaHash }) => ({ action, sideEffect, schemaHash })),
+    ...(rev.sharedAction === undefined ? {} : { sharedAction: decodeSharedAction(rev.sharedAction) }),
+    reviewPoints: rev.reviewPoints.map(({ id, name, afterStep, holds }) => ({ id, name, afterStep, holds: holds.slice() })),
+    outcome: rev.outcome,
+  };
+  const hash = methodHash(method);
+  if (hash !== rev.hash) throw new PlaybookError("conflict", "The method differs from the reviewed revision. Open the revision and review it again.");
+  const textFields = [method.title, method.summary, method.outcome,
+    ...method.steps.flatMap((step) => [step.text, step.verification ?? ""]),
+    ...method.params.flatMap((param) => [param.label, param.default ?? "", ...(param.options ?? [])]),
+    ...method.reviewPoints.map((point) => point.name)];
+  if (textFields.some(looksLikeCredential)) {
+    throw new PlaybookError("credential", "This playbook looks like it contains a credential. Remove it before publishing.");
+  }
+  return { type: "agent-playbook-method", version: rev.sharedAction === undefined ? 1 : 2, playbookId: rev.id, revision: rev.revision, methodHash: hash, method } as const;
+}
+
+/** Validate the runtime shape before preparing a method obtained from a shared registry. Does not grant tool access. */
+export function decodePublishedMethod(raw: unknown): Method {
+  const fail = () => new PlaybookError("conflict", "This Portal revision has an invalid method. Ask the publisher to review it.");
+  const record = (v: unknown): Record<string, unknown> => {
+    if (!v || typeof v !== "object" || Array.isArray(v)) throw fail();
+    return v as Record<string, unknown>;
+  };
+  const text = (v: unknown): string => {
+    if (typeof v !== "string") throw fail();
+    return v;
+  };
+  const list = <T,>(v: unknown, max: number, decode: (v: unknown) => T): T[] => {
+    if (!Array.isArray(v) || v.length > max) throw fail();
+    return v.map(decode);
+  };
+  const effect = (v: unknown): SideEffect => {
+    if (v !== "none" && v !== "local" && v !== "external" && v !== "destructive") throw fail();
+    return v;
+  };
+  const method = record(raw);
+  const title = text(method.title);
+  const summary = text(method.summary);
+  const outcome = text(method.outcome);
+  const steps = list(method.steps, PLAYBOOK_LIMITS.steps, (raw) => {
+    const r = record(raw);
+    return { id: text(r.id), text: text(r.text), ...(r.verification === undefined ? {} : { verification: text(r.verification) }) };
+  });
+  const ids = new Set(steps.map((s) => s.id));
+  if (!title.trim() || !steps.length || ids.has("") || ids.size !== steps.length) throw fail();
+  const params = validateParams(list(method.params, PLAYBOOK_LIMITS.params, (raw) => {
+    const r = record(raw);
+    const kind = r.type, required = r.required;
+    if ((kind !== "brief" && kind !== "choice" && kind !== "text") || typeof required !== "boolean") throw fail();
+    return { name: text(r.name), type: kind, label: text(r.label), required,
+      ...(r.default === undefined ? {} : { default: text(r.default) }),
+      ...(r.options === undefined ? {} : { options: list(r.options, 64, text) }) };
+  }));
+  const names = new Set(params.map((p) => p.name));
+  if (params.some((p) => Object.hasOwn(Object.prototype, p.name))) throw fail();
+  for (const t of [summary, ...steps.flatMap((s) => [s.text, s.verification ?? ""])]) {
+    for (const [, n] of t.matchAll(PLACEHOLDER)) if (!n || !names.has(n)) throw fail();
+  }
+  const tools = list(method.tools, 100, (raw) => {
+    const r = record(raw);
+    const action = text(r.action), hash = text(r.schemaHash);
+    if (!action || !/^[a-f0-9]{64}$/.test(hash)) throw fail();
+    return { action, sideEffect: effect(r.sideEffect), schemaHash: hash };
+  });
+  const reviewPoints = list(method.reviewPoints, PLAYBOOK_LIMITS.reviewPoints, (raw) => {
+    const r = record(raw);
+    const id = text(r.id), name = text(r.name), afterStep = text(r.afterStep);
+    if (!id || !name.trim() || !ids.has(afterStep)) throw fail();
+    return { id, name, afterStep, holds: list(r.holds, 8, effect) };
+  });
+  if (new Set(tools.map((t) => t.action)).size !== tools.length || new Set(reviewPoints.map((r) => r.id)).size !== reviewPoints.length) throw fail();
+  return { title, summary, outcome, steps, params, tools, reviewPoints,
+    ...(method.sharedAction === undefined ? {} : { sharedAction: decodeSharedAction(method.sharedAction) }) };
 }
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -450,6 +570,8 @@ function checkInput(p: PlaybookParam, raw: PlaybookInputValue | undefined): { va
  */
 export function preparePlaybookRun(rev: PlaybookRevision, runner: PlaybookRunner, inputs: Record<string, PlaybookInputValue | undefined>, now = Date.now()): PreparePlaybookResult {
   const problems: PlaybookProblem[] = [];
+  if (rev.sharedAction !== undefined) problems.push({ kind: "blocked_tool", action: "Shared action",
+    reason: "This Mini can review the pinned revision but cannot run shared action playbooks yet." });
   if (!RUN_ROLES.has(runner.role)) problems.push({ kind: "no_access", reason: `A ${runner.role} can read this playbook but not run it.` });
 
   const values: Record<string, PlaybookInputValue> = {};
@@ -558,6 +680,8 @@ export function diffPlaybookRevisions(from: PlaybookRevision, to: PlaybookRevisi
   out.push(...diffById("step", from.steps, to.steps, (s) => s.id, (s) => s.text));
   out.push(...diffById("input", from.params, to.params, (p) => p.name, (p) => `${p.label} (${p.type}${p.required ? ", required" : ""}${p.default !== undefined ? `, default "${p.default}"` : ""})`));
   out.push(...diffById("tool", from.tools, to.tools, (t) => versionOf(t.action)?.base ?? t.action, (t) => `${t.action} (${t.sideEffect})`));
+  out.push(...diffById("tool", from.sharedAction ? [from.sharedAction] : [], to.sharedAction ? [to.sharedAction] : [],
+    (pin) => pin.actionId, (pin) => `${pin.ownerTeamId} · revision ${pin.revision} · ${pin.contractHash.slice(0, 8)}`));
   out.push(...diffById("review_point", from.reviewPoints, to.reviewPoints, (r) => r.id, (r) => `${r.name} after ${r.afterStep}`));
   return out;
 }

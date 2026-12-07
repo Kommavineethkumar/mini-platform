@@ -184,6 +184,23 @@ describe("merge", () => {
     expect(changes).toHaveLength(1);
   });
 
+  it("can signal confirmation of an exact set without treating its server echo as a new edit", async () => {
+    const { d, room } = await open("member", { notifySetConfirmation: true });
+    const changes: any[] = [];
+    room.subscribe("change", (e) => changes.push(e));
+    let release!: () => void;
+    d.state.gate = new Promise<void>(resolve => { release = resolve; });
+    const saving = room.update("c1", { title: "exact" }, { ifSeq: 0 });
+    expect(changes).toMatchObject([{ entries: [{ id: "c1", pending: true }] }]);
+    release();
+    await saving;
+    expect(changes).toHaveLength(2);
+    expect(changes[1]).toMatchObject({ entries: [{ id: "c1", seq: 1 }] });
+    expect(changes[1].entries[0].pending).toBeUndefined();
+    d.push({ k: "ops", head: 1, session: d.session, ops: [{ op: "set", id: "c1", value: { title: "exact" }, seq: 1 }], origin: "remote" });
+    expect(changes).toHaveLength(2);
+  });
+
   it("#11b a failed send takes the optimistic value back", async () => {
     const { d, room } = await open();
     d.state.fail = new Error("disk full");

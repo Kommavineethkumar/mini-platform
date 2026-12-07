@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 79 Cue sheet</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* Composed from kit pieces: list rows (.mi look), .set-group cards from settingsUi.css, .btn, .chip, .mini-seg. */
+.cs { height: 100%; overflow: auto; background: var(--ground); color: var(--ink); font-size: var(--fs-body); }
+.cs-in { padding: 16px 18px 24px; display: flex; flex-direction: column; gap: 14px; }
+.cs-card { background: var(--raised); border-radius: var(--r-xl); box-shadow: var(--card-shadow); padding: 10px 14px 12px; }
+.cs-card > .h { display: flex; align-items: center; gap: 8px; font-weight: 600; margin-bottom: 6px; }
+.cs-card > .h .s { font-weight: 400; color: var(--muted); font-size: var(--fs-sm); }
+.cue { display: flex; align-items: center; gap: 10px; padding: 7px 8px; border-radius: 8px; font-size: var(--fs-sm); }
+.cue[aria-current="step"] { background: var(--sel); font-weight: 600; }
+.cue .n { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-size: var(--fs-meta); background: var(--fill2); color: var(--muted); flex: none; }
+.cue[data-done="1"] .n { background: var(--ok-wash); color: var(--ok-ink); }
+.cue[aria-current="step"] .n { background: var(--ink-fill); color: var(--on-ink); }
+.cue .t { flex: 1; min-width: 0; }
+.cue .a { color: var(--muted); font-weight: 400; font-size: var(--fs-meta); }
+.cs-ctl { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.desk { display: flex; align-items: center; gap: 8px; padding: 5px 2px; font-size: var(--fs-sm); }
+.desk .st { margin-left: auto; color: var(--muted); font-size: var(--fs-meta); }
+.brief { font-size: var(--fs-sm); line-height: 1.55; padding: 8px 10px; border-radius: var(--r-md); background: var(--agent-wash); box-shadow: inset 0 0 0 1px var(--agent-line); }
+.mins { margin: 0; padding: 0; list-style: none; font-size: var(--fs-sm); line-height: 1.5; }
+.mins li { display: flex; gap: 8px; padding: 5px 0; border-top: 1px solid var(--hair); }
+.mins li:first-child { border-top: 0; }
+.mins .src { margin-left: auto; flex: none; border: 0; background: var(--fill2); color: var(--ink2); border-radius: 6px; font: inherit; font-size: var(--fs-meta); padding: 1px 7px; height: 20px; }
+.mins .src:hover { background: var(--sel); }
+.scrub { display: flex; align-items: center; gap: 10px; font-size: var(--fs-sm); }
+.scrub input { flex: 1; }
+.replay { font-size: var(--fs-meta); font-weight: 600; color: var(--warn-ink); background: var(--warn-wash); padding: 2px 8px; border-radius: 6px; }
+/* The desk: what the cue arranges (a stand-in for Team board, Canvas, Check-ins and Notes content). */
+.dk { height: 100%; overflow: auto; background: var(--ground); padding: 18px 20px; box-sizing: border-box; }
+.dk h2 { margin: 0 0 12px; font-size: var(--fs-head); letter-spacing: var(--tracking-tight); }
+.dk-cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.dk-col { background: var(--wash); border-radius: var(--r-lg); padding: 8px; box-shadow: inset 0 0 0 1px var(--hair); }
+.dk-col .hd { font-size: var(--fs-meta); font-weight: 600; color: var(--muted); padding: 2px 4px 6px; }
+.dk-item { background: var(--raised); border-radius: var(--r-md); box-shadow: var(--card-shadow); padding: 8px 10px; margin-bottom: 6px; font-size: var(--fs-sm); }
+.dk-stk { display: flex; flex-wrap: wrap; gap: 12px; }
+.dk-stk .dk-item { width: 190px; min-height: 90px; background: color-mix(in srgb, var(--warn-wash) 60%, var(--raised)); }
+.dk-item.flash { box-shadow: 0 0 0 2px var(--progress), var(--card-shadow); }
+.dk-bar { height: 8px; border-radius: 4px; background: var(--fill2); overflow: hidden; margin-top: 4px; }
+.dk-bar i { display: block; height: 100%; background: var(--progress); }
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+  const CUES = [
+    { t: "Where we are", app: "Team board", brief: "Read the Atlas 2.3 board aloud in one line per column. Note anything blocked.",
+      desk: () => `<h2>Atlas 2.3 · board</h2><div class="dk-cols">${[["To do", ["Empty states", "Export to PDF"]], ["Doing", ["River renderer", "Sync fix"]], ["Blocked", ["Store review"]]].map(([h, xs]) => `<div class="dk-col"><div class="hd">${h}</div>${xs.map((x) => `<div class="dk-item" data-src="${esc(x)}">${esc(x)}</div>`).join("")}</div>`).join("")}</div>`,
+      mins: [["Store review is blocked on the privacy label.", "Store review"], ["River renderer and Sync fix are in progress.", "River renderer"]] },
+    { t: "Risks", app: "Canvas", brief: "Cluster the stickies by theme. Don't name who wrote which.",
+      desk: () => `<h2>Risks · canvas</h2><div class="dk-stk">${["Sync fix may slip a week", "Privacy label wording", "Two people out in January", "Old exports break on 2.3"].map((x) => `<div class="dk-item" data-src="${esc(x)}">${esc(x)}</div>`).join("")}</div>`,
+      mins: [["Main risk: the sync fix may slip a week.", "Sync fix may slip a week"], ["Old exports need a migration note.", "Old exports break on 2.3"]] },
+    { t: "Decide the date", app: "Check-ins", brief: "Open the vote. Report counts only, never who voted what.",
+      desk: () => `<h2>Release date · vote</h2>${[["14 January", 7], ["21 January", 4], ["After the sync fix", 2]].map(([x, n]) => `<div class="dk-item" data-src="${esc(x)}"><div style="display:flex"><b style="flex:1">${esc(x)}</b><span class="num">${n}</span></div><div class="dk-bar"><i style="width:${n * 7.5}%"></i></div></div>`).join("")}`,
+      mins: [["Decided: release on 14 January, 7 of 13 votes.", "14 January"]] },
+    { t: "Owners and next steps", app: "Notes", brief: "List each action with one owner and a date. Ask before assigning anyone not in the room.",
+      desk: () => `<h2>Next steps</h2>${["Dana: privacy label wording, Monday", "Priya: export migration note, Wednesday", "Maya: send the date to the wider team, today"].map((x) => `<div class="dk-item" data-src="${esc(x)}">${esc(x)}</div>`).join("")}`,
+      mins: [["Three owners agreed; see Next steps.", "Dana: privacy label wording, Monday"]] },
+  ];
+  const DESKS = [["Maya Okafor", "Host · you", true, true], ["Dana Ito", "", true], ["Priya Nair", "", true], ["Noor Haddad", "", false], ["Ola Berg", "", true]];
+  const S = { live: 0, view: 0, follow: DESKS.map((d) => d[2]) };
+  const left = `<div class="mk-app"><div class="cs"><div class="cs-in">
+    <div class="cs-card"><div class="h">Cue sheet<span class="s">Atlas planning review</span><span style="flex:1"></span><span class="replay" id="cs-replay" hidden>Replaying</span></div><div id="cs-cues" role="list" aria-label="Cues"></div>
+      <div class="cs-ctl" style="margin-top:8px"><button type="button" class="btn sm" id="cs-prev">${I("left", 13)}Previous cue</button><button type="button" class="btn sm primary" id="cs-next">Next cue${I("right", 13)}</button><span class="muted" style="font-size:var(--fs-meta)">You are the host. Only the host moves the cue. <kbd class="kbd">⌘]</kbd></span></div></div>
+    <div class="cs-card"><div class="h">Desks<span class="s" id="cs-fol"></span></div><div id="cs-desks"></div><div class="muted" style="font-size:var(--fs-meta);margin-top:4px">A desk that isn't following stays where it is. Nothing is forced.</div></div>
+    <div class="cs-card"><div class="h"><span style="color:var(--agent);display:flex">${I("agent", 14)}</span>The agent, for this cue</div><div class="brief" id="cs-brief"></div></div>
+    <div class="cs-card"><div class="h">Minutes<span class="s">Each line links to where it came from</span></div><ul class="mins" id="cs-mins"></ul>
+      <div class="scrub" style="margin-top:10px"><label for="cs-scrub">Scrub the minutes</label><input type="range" id="cs-scrub" min="0" max="0" step="1" value="0"><output id="cs-scrub-out" for="cs-scrub" class="num"></output><button type="button" class="btn sm ghost" id="cs-live" disabled>Back to live</button></div></div>
+  </div></div></div>`;
+  const f = Mini.frame({
+    sidebar: { workspace: "Atlas team", user: "Maya Okafor", pins: ["teamboard", "checkin", "canvas", "notes", "schedule"], layouts: [{ name: "Planning review", hint: "Cue sheet", cols: 2, sel: true }], sections: [{ title: "Now", rows: [{ app: "schedule", title: "Atlas planning review", sel: true, meta: "Live" }] }, { title: "Chats and runs", rows: [{ icon: "agent", title: "Minutes: planning review", agent: true, meta: "Writing" }] }] },
+    title: "Atlas planning review", sub: "Cue sheet · 5 desks",
+    island: { kind: "agent", text: "Writing minutes" },
+    panes: [{ app: "teamboard", appName: "Cue sheet", icon: "list", title: "Atlas planning review", html: left, width: 0.95 }, { app: "teamboard", title: CUES[0].t, html: `<div class="mk-app"><div class="dk" id="cs-desk" aria-live="polite"></div></div>`, width: 1.2 }],
+    focus: 0,
+  });
+  const A = f.bodies[0], B = f.bodies[1], $ = (s) => A.querySelector(s);
+  function draw() {
+    const v = S.view, c = CUES[v], replay = v !== S.live;
+    $("#cs-cues").innerHTML = CUES.map((q, i) => `<div class="cue" role="listitem"${i === S.live ? ' aria-current="step"' : ""} data-done="${i < S.live ? 1 : 0}"><span class="n">${i < S.live ? I("check", 11) : i + 1}</span><span class="t">${esc(q.t)}</span><span class="a">${esc(q.app)}</span></div>`).join("");
+    $("#cs-prev").disabled = S.live === 0; $("#cs-next").disabled = S.live === CUES.length - 1;
+    $("#cs-desks").innerHTML = DESKS.map((d, i) => `<label class="desk">${Mini.avatar ? Mini.avatar(d[0], 20) : ""}<input type="checkbox" data-desk="${i}"${S.follow[i] ? " checked" : ""}${d[3] ? " disabled" : ""} aria-label="${esc(d[0])} follows the host"><span>${esc(d[0])}</span><span class="st">${d[1] || (S.follow[i] ? `On cue ${S.live + 1}` : `Stayed on cue ${Math.max(1, S.live)}`)}</span></label>`).join("");
+    $("#cs-fol").textContent = `${S.follow.filter(Boolean).length} of ${DESKS.length} following`;
+    $("#cs-brief").textContent = c.brief;
+    const mins = CUES.slice(0, v + 1).flatMap((q, i) => q.mins.map((mm) => [i, ...mm]));
+    $("#cs-mins").innerHTML = mins.map(([i, t, src]) => `<li><span class="muted num">${i + 1}</span><span>${esc(t)}</span><button type="button" class="src" data-cue="${i}" data-src="${esc(src)}" aria-label="Open the source of this line: ${esc(src)} in ${esc(CUES[i].app)}">${esc(CUES[i].app)}</button></li>`).join("");
+    const sc = $("#cs-scrub"); sc.max = String(S.live); sc.value = String(v); $("#cs-scrub-out").textContent = `Cue ${v + 1}`;
+    $("#cs-live").disabled = !replay; $("#cs-replay").hidden = !replay;
+    B.querySelector("#cs-desk").innerHTML = c.desk();
+    f.panes[1].querySelector(".phead .ttl").textContent = c.t;
+    const ap = f.panes[1].querySelector(".phead .app"); if (ap) ap.textContent = c.app;
+  }
+  const go = (d) => { const n = Math.max(0, Math.min(CUES.length - 1, S.live + d)); if (n === S.live) return; S.live = n; S.view = n; draw(); Mini.toast({ text: `Cue ${n + 1}: ${CUES[n].t}`, sub: `${S.follow.filter(Boolean).length} desks rearranged to ${CUES[n].app}.`, icon: "layers", ms: 4000 }); };
+  $("#cs-next").addEventListener("click", () => go(1));
+  $("#cs-prev").addEventListener("click", () => go(-1));
+  document.addEventListener("keydown", (e) => { if ((e.metaKey || e.ctrlKey) && (e.key === "]" || e.key === "[")) { e.preventDefault(); go(e.key === "]" ? 1 : -1); } });
+  $("#cs-scrub").addEventListener("input", (e) => { S.view = +e.target.value; draw(); });
+  $("#cs-live").addEventListener("click", () => { S.view = S.live; draw(); $("#cs-next").focus(); });
+  A.addEventListener("change", (e) => { const d = e.target.closest("[data-desk]"); if (d) { S.follow[+d.dataset.desk] = d.checked; draw(); } });
+  A.addEventListener("click", (e) => {
+    const s = e.target.closest(".src"); if (!s) return;
+    S.view = +s.dataset.cue; draw();
+    const it = [...B.querySelectorAll(".dk-item")].find((x) => x.dataset.src === s.dataset.src);
+    if (it) { it.classList.add("flash"); it.setAttribute("tabindex", "-1"); it.focus(); setTimeout(() => it.classList.remove("flash"), Mini.reduced ? 2500 : 1800); }
+  });
+  draw();
+})();
+</script>
+</body>
+</html>

@@ -16,7 +16,7 @@ const waitingLine = (p: { waiting?: { label: string } }) => (p.waiting ? <span c
 const failed = (what: string) => (e: unknown) => mini.ui.toast(`${what} ${(e as Error).message ? "(" + (e as Error).message + ")" : ""}`.trim());
 
 /** A page asks for a permission (location, camera, notifications …). Shown as a bar above the page, in the Browser's own UI. */
-export function PermissionBar({ prompt, extra, privateTab, canRemember = !privateTab }: { prompt: PermissionPrompt; extra: number; privateTab: boolean; canRemember?: boolean }) {
+export function PermissionBar({ prompt, extra, privateTab, profile, canRemember = !privateTab }: { prompt: PermissionPrompt; extra: number; privateTab: boolean; profile?: string; canRemember?: boolean }) {
   const [remember, setRemember] = useState(true);
   // A permission an agent run handed over is the person's yes for that task only: it is never remembered for the site.
   const forRun = !!prompt.waiting;
@@ -24,7 +24,7 @@ export function PermissionBar({ prompt, extra, privateTab, canRemember = !privat
   const answer = async (allow: boolean) => {
     settlePrompt(prompt.requestId, allow ? "allowed" : "blocked");
     // The Browser keeps the answers itself (site info lists them and can take them back), so the engine is not asked to remember.
-    if (remember && canRemember) rememberAnswer(prompt.origin, prompt.permission, allow ? "allow" : "deny");
+    if (remember && canRemember) rememberAnswer(prompt.origin, prompt.permission, allow ? "allow" : "deny", profile);
     // If the engine has already given up on the question (its time limit), the yes still holds for the task when the page asks again.
     if (forRun && allow) grantFor(prompt.tabId, prompt.origin, prompt.permission);
     await wv.answerPermission(prompt.wvId, prompt.requestId, allow).catch(failed("The page didn't get your answer."));

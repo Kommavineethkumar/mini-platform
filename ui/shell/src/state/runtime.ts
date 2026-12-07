@@ -18,7 +18,8 @@ export interface RuntimeSession {
 
 /** What crosses a window boundary when a view moves. Nothing else does. */
 export interface ViewTransfer { appId: string; viewId: string; params?: unknown; size?: number; handoff?: { title?: string; subtitle?: string } }
-export type AbsorbEdge = "left" | "right" | "dock" | "auto";
+/** Where transferred views land: a column edge, the dock, `side` (the sidebar panel) or `top` (the strip under the top bar); the last two exist in the main window only. */
+export type AbsorbEdge = "left" | "right" | "dock" | "side" | "top" | "auto";
 
 /** Per view, like MAX_PARAMS_JSON. The desktop enforces the same limits. */
 export const MAX_TRANSFER_JSON = 8000;

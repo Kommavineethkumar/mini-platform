@@ -1,8 +1,10 @@
 //! Routes for reviewing a versioned PDF together (Prompt 32); see `service::document_review` and docs/PORTAL_API.md.
 
-use super::{ApiResult, Auth, JsonIn, PortalState, Q};
+use super::{ApiError, ApiResult, Auth, JsonIn, PortalState, Q};
 use crate::service::document_review as svc;
 use axum::extract::{DefaultBodyLimit, Path, State};
+use axum::http::{header::CACHE_CONTROL, HeaderValue};
+use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::Deserialize;
@@ -17,6 +19,8 @@ pub(super) fn routes() -> Router<PortalState> {
         .route("/document-reviews/{id}/revisions", post(revise).layer(DefaultBodyLimit::max(UPLOAD_LIMIT)))
         .route("/document-reviews/{id}/revisions/{n}", get(revision))
         .route("/document-reviews/{id}/comments", post(comment))
+        .route("/document-reviews/{id}/comment-requests/{request}", get(read_comment_request))
+        .route("/document-reviews/{id}/reply-requests/{request}", get(read_reply_request))
         .route("/document-reviews/{id}/comments/{c}/replies", post(reply))
 }
 
@@ -54,6 +58,32 @@ async fn revision(State(s): State<PortalState>, Auth(c): Auth, Path((id, n)): Pa
 async fn comment(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>, JsonIn(b): JsonIn<svc::CommentIn>) -> ApiResult {
     let user = c.user.clone();
     Ok(Json(s.store.write(move |tx| svc::comment(tx, &user, &id, b)).await?))
+}
+
+async fn read_comment_request(
+    State(s): State<PortalState>, Auth(c): Auth, Path((id, request)): Path<(String, String)>,
+) -> Response {
+    let result = s.store.read(move |tx| svc::read_comment_request(tx, &c.user, &id, &request)).await;
+    let mut response = match result {
+        Ok(value) => Json(value).into_response(),
+        Err(error) => ApiError(error).into_response(),
+    };
+    // In particular, an absent receipt is not cacheable while another request might still be in flight.
+    response.headers_mut().insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
+}
+
+async fn read_reply_request(
+    State(s): State<PortalState>, Auth(c): Auth, Path((id, request)): Path<(String, String)>,
+) -> Response {
+    let result = s.store.read(move |tx| svc::read_reply_request(tx, &c.user, &id, &request)).await;
+    let mut response = match result {
+        Ok(value) => Json(value).into_response(),
+        Err(error) => ApiError(error).into_response(),
+    };
+    // In particular, an absent receipt is not cacheable while another request might still be in flight.
+    response.headers_mut().insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
 }
 
 async fn reply(State(s): State<PortalState>, Auth(c): Auth, Path((id, cid)): Path<(String, String)>, JsonIn(b): JsonIn<svc::ReplyIn>) -> ApiResult {

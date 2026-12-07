@@ -37,11 +37,8 @@ function setup(opts: { exists?: () => Promise<boolean> } = {}) {
   const written: string[] = [];
   const parsed: (() => void)[] = [];
   let deferWrites = false;
-  let typed: ((s: string) => void) | null = null;
   const term = {
     cols: 80, rows: 24,
-    onData: (f: (s: string) => void) => { typed = f; return { dispose() {} }; },
-    onBinary: () => ({ dispose() {} }),
     onResize: () => ({ dispose() {} }),
     write: (d: string | Uint8Array, cb?: () => void) => { written.push(typeof d === "string" ? d : new TextDecoder().decode(d)); if (deferWrites) { if (cb) parsed.push(cb); } else cb?.(); },
     reset: () => { written.push("<reset>"); },
@@ -60,7 +57,9 @@ function setup(opts: { exists?: () => Promise<boolean> } = {}) {
   session.bind("7", first, { open, exists });
   const live = () => notices.filter((n) => !n.removed);
   const sock = (i: number): FakeWs => { const w = sockets[i]; if (!w) throw new Error(`no socket ${i}`); return w; };
-  return { session, sockets, sock, written, deferWrites: (v: boolean) => { deferWrites = v; }, applyWrites: () => { for (const f of parsed.splice(0)) f(); }, hooks, notices, live, exists, type: (s: string) => typed?.(s) };
+  // This fixture bypasses the xterm constructor, which normally wires the input listener.
+  const inputSession = session as unknown as { input(data: string): void };
+  return { session, sockets, sock, written, deferWrites: (v: boolean) => { deferWrites = v; }, applyWrites: () => { for (const f of parsed.splice(0)) f(); }, hooks, notices, live, exists, type: (s: string) => inputSession.input(s) };
 }
 
 beforeEach(() => vi.useFakeTimers());

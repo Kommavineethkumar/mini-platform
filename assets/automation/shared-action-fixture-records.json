@@ -1,0 +1,8 @@
+{
+  "recordId": "example-service",
+  "byRevision": {
+    "1": { "status": "healthy" },
+    "2": { "state": "healthy" },
+    "3": { "state": "degraded" }
+  }
+}

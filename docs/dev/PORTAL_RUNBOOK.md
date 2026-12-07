@@ -7,10 +7,15 @@ Evidence: every step below was run against a disposable portal on port 7434 with
 
 1. `mini portal --data <dir> --public-url https://portal.example.com --closed`
    (`--closed` or `MINI_PORTAL_CLOSED=1`: nobody can register without an invite, except the first operator.)
+   Use the proxy’s dedicated HTTPS origin, including its port if non-default, not a path such as
+   `https://example.com/team`. Mini derives the Portal address from the invite’s origin, so a proxy
+   that only serves the API under a path prefix cannot be reached from Mini. Portal warns at startup
+   and returns invite codes without links for an invalid configured address. Existing service paths
+   keep running. Correct the proxy and public address before asking a teammate to enroll.
 2. The server prints a one-time **setup code** (25 chars, e.g. `ABCDE-FGHJK-…`). It expires after 24 h, is stored hashed, and is
    consumed by the first registration. Lost it? `mini portal setup-code --rotate --data <dir>` (only while there is no operator).
 3. Before a code is used, `/auth/register` answers 403 `setup_code_required` / `setup_code_invalid`.
-4. In Mini: Onboarding → "A portal" → paste the portal URL, then register with the setup code. That account is the operator.
+4. In Mini: Onboarding → "A portal" → paste the portal URL, then register with the setup code. That account is the operator. A new portal has no organisation and no workspace, so the next screen (the "Set up your team" step) asks for a team name and a first workspace name, creates both, and switches to the workspace. In Settings › Workspaces the same form appears for any signed-in portal that has none.
 5. Check: `GET /health` returns `ok`; `GET /me` with the operator token lists the account. A healthy process alone is not
    enough; step 4 must succeed.
 
@@ -21,6 +26,37 @@ Evidence: every step below was run against a disposable portal on port 7434 with
 3. Teammate opens Mini → Onboarding → "My org" → pastes portal URL and invite token → registers with the same email.
    Accepting also works for an existing account (`POST /invites/accept`).
 4. Verified outcomes: membership with the invited role, workspace access, template apps listed under `installs`.
+
+### Recover a lost invitation reply (Portal API)
+
+When creating a batch through the API, give every reviewed recipient a unique
+`operationId`. Keep that ID with the request, not the one-time code. If the reply
+is lost, look up that exact operation as the issuing administrator. Do not send
+the whole batch again; a successful lookup confirms creation but never returns its code.
+
+If the recovered invitation is still pending and the code is unavailable, review
+the recipient, role and destination in the response, then explicitly POST
+`/orgs/{org}/invites/{inviteId}/replacement`. Only that invitation is retired.
+The new link has the original grants and expiry. Copy the code from the first
+successful response only; don't paste it into a log or ticket. If that response
+is also missing, GET the same replacement path and review the new receipt
+before deciding whether to replace the new pending invitation. If enrollment
+already won, no replacement is issued and access stays as granted.
+
+In Portal's **Members** screen, a batch with a missing reply shows **Check invitation**
+for just that recipient. If Portal verifies it is pending, **Replace pending
+invitation** stops the old link and issues a fresh one. If the replacement reply is
+missing, check it again before doing anything else. A missing or unsupported lookup
+does not prove nothing was issued. Codes and replacement-reply checks are held
+in the open dialog only; copy the code when shown.
+
+To check a batch after closing the dialog, open **Members** in the original
+workspace as the issuing administrator and choose **Resume saved batch**. The
+dialog distinguishes confirmed, uncertain and not-attempted recipients by order.
+**Check recipient** only looks for the exact original create operation. It never
+creates or replaces an invite. **Forget saved batch** removes those device-local
+references without changing any invitation. Use it before starting a new batch
+when you no longer need the old checks.
 
 ## 3. Failure behaviour (all verified)
 
@@ -133,6 +169,18 @@ Stages and **verified** results:
    once**, and both Sam and A see it once. Writes the backup already held are not sent again. New writes after the restore work.
    A guest's comment is refused (403), as documented.
 
+To rehearse an upgrade while the writer's Mini is closed, run the same disposable rollout with Canvas installed as the fixture app:
+
+```sh
+node tools/e2e/collab.e2e.mjs --app dev.mini.canvas --binary "$NEW_TEST_MINI" \
+  --only rollout-rehearsal --provider-discovery-disabled --upgrade-from "$OLD_TEST_MINI" \
+  --upgrade-from-sha256 "$OLD_SHA256" --reopen-writer-after-upgrade
+```
+
+Use two distinct test releases and the pinned local Canvas package. This checks that the writer's exact queued edit is still
+in the same profile after a clean quit, that it arrives only after the writer reopens the app room, and that both teammates
+see it once with the same sequence and author. It does not perform a restore or prove native desktop behavior.
+
 Before a restore, tell the team which work after the backup time must be redone, because the clients cannot replay it:
 task edits, comments, invites and other REST changes; room messages; and room writes made in a room that is not open on its
 host when that host next reaches the portal (an offline host catches up when it reconnects), or whose writes are older than 7 days or beyond its last 200 per room. Shared room
@@ -194,3 +242,18 @@ Rotate or revoke keys: `mini portal federation-key --rotate|--revoke <id> --data
 - A rate-limit 429 shows "Try again in N seconds" as static text; a live countdown on the button was not built (larger UI change).
 - Solo first launch was walked headlessly (`solo.py`, 11 checks): a blank profile has a Personal workspace and no account, the recovery key is
   shown once then acknowledged, discovery answers, 23 catalog entries, rename works, the four starter apps install. Not walked in a browser.
+
+
+## Recover an existing local-password account
+
+This is a Portal-wide identity. An organization administrator does not have authority to recover it merely by holding an organization role. Only a trusted operator with interactive access to the Portal server and its data directory can issue a code. Independently verify that the requester is the account owner, using your organization's identity-check procedure and a channel other than the request. If you cannot do that, do not issue a code. The software records console issuance; it cannot verify a person's identity.
+
+On the server, run `mini portal recover-account person@example.test --data /path/to/portal-data`. Type VERIFIED only after the identity check. A 15-minute single-use code appears once on the terminal; deliver it privately through a trusted channel. Do not paste it into tickets, logs, screenshots, or group chats. Reissuing invalidates the previous code. Access to the server console and database is security-sensitive; this command requires a terminal, not a pipe.
+
+The person opens Mini → Connect a portal → Recover account, enters the same Portal address and email, code, and a new password. Remote recovery requires HTTPS; loopback HTTP is allowed for a local test. On success existing Portal sessions are revoked and the user signs in again. Their account ID, organization memberships and work remain; permissions still apply. If the connection fails after submitting the code, first try normal sign-in with the new password. Never retry a code blindly: the reset may have succeeded before the response was lost. If necessary, independently verify identity again and issue a fresh code.
+
+Recovery attempts have a separate limit from sign-in. This limit is local to each Portal process and resets on restart;
+it is not a shared limit across replicas. After a reset, requests already authorized and in flight may finish; renewed
+requests with old sessions are refused.
+
+This is for an existing local-password account. For an identity-provider-only account contact the identity provider. This code is not the Mini local-data recovery key or a Relay pairing code.

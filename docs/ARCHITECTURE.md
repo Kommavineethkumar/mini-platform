@@ -20,7 +20,7 @@ Everything ships as one Rust binary, `mini`, with the shell UI and first-party p
 
 `mini app new`, `dev`, `pack` and `publish` are **not implemented**. Use `node tools/create-app.mjs` (scaffold), `node tools/pack-apps.mjs` (pack), `POST /api/v1/packages/publish` or Library › Publish (publish) and `POST /api/v1/dev/link` on a `--dev` host (hot reload). Regression scripts: `python3 tools/e2e-demo.py [mini]` (real binary: portal + host + apps + agents + MCP over HTTP) and `node tools/shell-shots.mjs [mini]` (screenshots of the real shell with a seeded portal; fails on console errors).
 
-Resource budget (targets): binary ≤ 25 MB, host idle RSS ≤ 40 MB (excluding webviews), idle CPU ≈ 0. Prefer small crates; no Node runtime in production; no Electron.
+Resource budget (targets): binary ≤ 25 MB (25 MiB = 26,214,400 bytes of the stripped release `target/release/mini`, as `tools/binary-budget.mjs` checks; 26,011,392 bytes on 2026-12-05, macOS arm64, see the root Cargo.toml `[profile.release]` notes), host idle RSS ≤ 40 MB (excluding webviews), idle CPU ≈ 0. Prefer small crates; no Node runtime in production; no Electron.
 
 ## Components
 

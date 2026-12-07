@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 81 The org at a glance</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* Portal Overview frame from 34-portal-store.html (apps/portal/src/portal.css .pt, .pt-head, .pt-scroll); rooms are kit cards. */
+.pt { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--ground); }
+.pt-head { flex: none; display: flex; align-items: center; gap: 12px; padding: 16px 24px 12px; border-bottom: 1px solid var(--hair); }
+.pt-head h1 { margin: 0; }
+.pt-head .grow { flex: 1; min-width: 0; }
+.fl { flex: 1; min-height: 0; display: flex; }
+.fl-rules { width: 260px; flex: none; border-right: 1px solid var(--hair); background: var(--side); padding: 14px 12px; display: flex; flex-direction: column; gap: 6px; overflow: auto; }
+.fl-rules .sec { font-size: var(--fs-meta); font-weight: 600; color: var(--muted); padding: 0 4px 4px; }
+.fl-rule { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 10px; border: 0; border-radius: var(--r-md); background: var(--raised); box-shadow: var(--card-shadow); color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: grab; }
+.fl-rule[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--progress), var(--card-shadow); }
+.fl-rule .tag { margin-left: auto; font-size: var(--fs-meta); color: var(--muted); }
+.fl-main { flex: 1; min-width: 0; overflow: auto; padding: 18px 22px; }
+.fl-plan { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); grid-auto-rows: 120px; gap: 10px; padding: 12px; border-radius: var(--r-xl); background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair); }
+.fl-room { position: relative; display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border: 0; border-radius: var(--r-lg); background: var(--raised); box-shadow: var(--card-shadow); color: var(--ink); font: inherit; text-align: left; min-width: 0; overflow: hidden; }
+.fl-room[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--ink2), var(--card-shadow); }
+.fl-room.drop { box-shadow: 0 0 0 2px var(--progress), var(--card-shadow); background: var(--progress-wash); }
+.fl-room .n { font-weight: 600; font-size: var(--fs-sm); }
+.fl-room .m { font-size: var(--fs-meta); color: var(--muted); }
+.fl-room .wait { font-size: var(--fs-meta); color: var(--warn-ink); font-weight: 600; }
+.fl-dots { display: flex; flex-wrap: wrap; gap: 3px; margin-top: auto; }
+.fl-dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--fill2); }
+.fl-dots i.lit { background: var(--progress); }
+.fl-res { margin-top: 14px; padding: 12px 14px; border-radius: var(--r-lg); background: var(--raised); box-shadow: var(--card-shadow); font-size: var(--fs-sm); line-height: 1.5; }
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+  // Fictional org. span = grid columns × rows on the plan. hit = how many people each rule would have hit in the last 30 days.
+  const TEAMS = [
+    { id: "eng", n: "Engineering", ppl: 38, apps: 14, wait: 3, c: 3, r: 2, hit: { inst: 9, mic: 2, full: 6, sec: 4 } },
+    { id: "des", n: "Design", ppl: 12, apps: 9, wait: 1, c: 2, r: 1, hit: { inst: 4, mic: 1, full: 0, sec: 0 } },
+    { id: "sup", n: "Support", ppl: 22, apps: 7, wait: 6, c: 1, r: 2, hit: { inst: 1, mic: 14, full: 0, sec: 3 } },
+    { id: "fin", n: "Finance", ppl: 8, apps: 6, wait: 0, c: 2, r: 1, hit: { inst: 0, mic: 0, full: 1, sec: 2 } },
+    { id: "ops", n: "Operations", ppl: 15, apps: 8, wait: 2, c: 2, r: 1, hit: { inst: 2, mic: 3, full: 2, sec: 1 } },
+    { id: "lgl", n: "Legal", ppl: 5, apps: 4, wait: 0, c: 1, r: 1, hit: { inst: 0, mic: 0, full: 0, sec: 1 } },
+  ];
+  const RULES = [{ id: "inst", t: "Installs: approved apps only" }, { id: "mic", t: "Microphone: held for an approver" }, { id: "full", t: "Agent Full mode: not allowed" }, { id: "sec", t: "Stop prompts with secrets" }];
+  const S = { view: "plan", role: "admin", sel: "eng", rule: null, run: null };
+  const seg = (id, label, items, val) => `<div role="tablist" aria-label="${label}" class="mini-seg" id="${id}">${items.map(([v, l]) => `<button type="button" role="tab" data-v="${v}" aria-selected="${v === val}" tabindex="${v === val ? 0 : -1}"${v === val ? ' style="background:var(--raised);box-shadow:var(--pill-shadow)"' : ""}>${l}</button>`).join("")}</div>`;
+  const html = `<div class="mk-app"><div class="pt"><header class="pt-head"><div class="grow"><h1 class="t-head">Overview</h1><div class="muted" style="font-size:var(--fs-sm);margin-top:2px">Cobalt Works · 100 people. A lit dot is a count, never a person.</div></div><div id="fl-segs"></div></header>
+    <div class="fl"><aside class="fl-rules" id="fl-rules" aria-label="Draft rules"></aside><section class="fl-main" id="fl-main" aria-live="polite"></section></div></div></div>`;
+  const f = Mini.frame({
+    sidebar: { workspace: "Cobalt Works", user: "Priya Nair", pins: ["portal", "browser", "notes", "teamboard"], sections: [{ title: "Portal", rows: [{ icon: "chart", title: "Overview", sel: true }, { icon: "users", title: "People and teams" }, { icon: "shield", title: "Policies", meta: "4 drafts" }, { icon: "bell", title: "Requests", meta: "12" }] }] },
+    title: "Portal", sub: "Overview", island: null,
+    panes: [{ app: "portal", title: "Overview", html }],
+  });
+  const root = f.bodies[0], $ = (s) => root.querySelector(s);
+  const vis = () => (S.role === "member" ? TEAMS.filter((t) => t.id === "des") : TEAMS);
+  function dryRun(rule, team) {
+    S.rule = rule; S.run = { rule, team }; S.sel = team; draw();
+  }
+  function draw() {
+    $("#fl-segs").innerHTML = `<div style="display:flex;gap:8px">${seg("fl-view", "View", [["plan", "Floor plan"], ["table", "Table"]], S.view)}${seg("fl-role", "Viewing as", [["admin", "Admin: Priya"], ["member", "Member: Dana"]], S.role)}</div>`;
+    $("#fl-rules").hidden = S.role === "member";
+    $("#fl-rules").innerHTML = `<div class="sec">Draft rules</div>${RULES.map((r) => `<button type="button" class="fl-rule" draggable="true" data-rule="${r.id}" aria-pressed="${S.rule === r.id}">${I("shield", 13)}<span>${esc(r.t)}</span></button>`).join("")}<div class="muted" style="font-size:var(--fs-meta);padding:6px 4px">Drag a rule onto a team, or press it, then Dry-run here on a team. It replays the team's last 30 days with the same evaluator as Dry-run the past.</div>`;
+    const run = S.run;
+    if (S.view === "plan") {
+      $("#fl-main").innerHTML = `<div class="fl-plan" role="group" aria-label="Floor plan of teams">${vis().map((t) => { const lit = run && run.team === t.id ? t.hit[run.rule] : 0; return `<button type="button" class="fl-room" data-team="${t.id}" aria-pressed="${S.sel === t.id}" style="grid-column:span ${t.c};grid-row:span ${t.r}" aria-label="${esc(t.n)}: ${t.ppl} people, ${t.apps} apps, ${t.wait} waiting${lit ? `, ${lit} would have been hit` : ""}"><span class="n">${esc(t.n)}</span><span class="m">${t.ppl} people · ${t.apps} apps</span>${t.wait ? `<span class="wait">${t.wait} waiting</span>` : ""}<span class="fl-dots" aria-hidden="true">${Array.from({ length: t.ppl }, (_, i) => `<i${i < lit ? ' class="lit"' : ""}></i>`).join("")}</span></button>`; }).join("")}</div>${result()}`;
+    } else {
+      $("#fl-main").innerHTML = `<table class="tbl" aria-label="Teams"><thead><tr><th>Team</th><th>People</th><th>Apps</th><th>Waiting</th>${run ? "<th>Dry-run hits</th>" : ""}</tr></thead><tbody>${vis().map((t) => `<tr data-team="${t.id}"${S.sel === t.id ? ' class="sel" aria-selected="true"' : ""} tabindex="0"><td>${esc(t.n)}</td><td class="num">${t.ppl}</td><td class="num">${t.apps}</td><td class="num">${t.wait}</td>${run ? `<td class="num">${run.team === t.id ? t.hit[run.rule] : "–"}</td>` : ""}</tr>`).join("")}</tbody></table>${result()}`;
+    }
+  }
+  function result() {
+    const t = TEAMS.find((x) => x.id === S.sel); if (!t || (S.role === "member" && t.id !== "des")) return "";
+    const run = S.run && S.run.team === t.id ? S.run : null, r = run && RULES.find((x) => x.id === run.rule);
+    return `<div class="fl-res"><div style="display:flex;align-items:center;gap:8px"><b>${esc(t.n)}</b><span class="muted">${t.ppl} people · ${t.wait} requests waiting</span><span style="flex:1"></span>${S.role === "admin" && S.rule ? `<button type="button" class="btn sm primary" data-dry="${t.id}">Dry-run here</button>` : ""}</div>${run ? `<div style="margin-top:6px">“${esc(r.t)}” would have hit <b>${t.hit[run.rule]} of ${t.ppl}</b> people in ${esc(t.n)} over the last 30 days.${t.hit[run.rule] ? "" : " Nobody would have noticed."}</div><div style="display:flex;gap:6px;margin-top:8px"><button type="button" class="btn sm">Open in Policies</button><button type="button" class="btn sm ghost" data-clear>Clear</button></div>` : S.role === "member" ? `<div class="muted" style="margin-top:6px">Members see their own team only.</div>` : `<div class="muted" style="margin-top:6px">${S.rule ? "Press Dry-run here to replay this team's last 30 days." : "Pick a draft rule to try it here."}</div>`}</div>`;
+  }
+  root.addEventListener("click", (e) => {
+    const v = e.target.closest("#fl-view [role=tab]"); if (v) { S.view = v.dataset.v; draw(); return; }
+    const ro = e.target.closest("#fl-role [role=tab]"); if (ro) { S.role = ro.dataset.v; if (S.role === "member") { S.sel = "des"; S.run = null; S.rule = null; } draw(); return; }
+    const r = e.target.closest("[data-rule]"); if (r) { S.rule = S.rule === r.dataset.rule ? null : r.dataset.rule; draw(); return; }
+    const d = e.target.closest("[data-dry]"); if (d) { dryRun(S.rule, d.dataset.dry); return; }
+    if (e.target.closest("[data-clear]")) { S.run = null; draw(); return; }
+    const t = e.target.closest("[data-team]"); if (t) { S.sel = t.dataset.team; draw(); }
+  });
+  root.addEventListener("keydown", (e) => { const t = e.target.closest("tr[data-team]"); if (t && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); S.sel = t.dataset.team; draw(); } });
+  root.addEventListener("dragstart", (e) => { const r = e.target.closest && e.target.closest("[data-rule]"); if (r && e.dataTransfer) { e.dataTransfer.setData("text/plain", r.dataset.rule); S.rule = r.dataset.rule; } });
+  root.addEventListener("dragover", (e) => { const t = e.target.closest && e.target.closest(".fl-room"); if (t) { e.preventDefault(); root.querySelectorAll(".fl-room.drop").forEach((x) => x !== t && x.classList.remove("drop")); t.classList.add("drop"); } });
+  root.addEventListener("dragleave", (e) => { const t = e.target.closest && e.target.closest(".fl-room"); if (t) t.classList.remove("drop"); });
+  root.addEventListener("drop", (e) => { const t = e.target.closest && e.target.closest(".fl-room"); if (!t) return; e.preventDefault(); const id = (e.dataTransfer && e.dataTransfer.getData("text/plain")) || S.rule; if (id) dryRun(id, t.dataset.team); });
+  draw();
+})();
+</script>
+</body>
+</html>

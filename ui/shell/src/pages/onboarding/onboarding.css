@@ -44,21 +44,39 @@
 :root[data-motion="reduced"] .onb-hello > * { animation-name: mini-fade; }
 
 /* ---------------------------------------------------------------- team: one choice of three */
-.onb-modes { display: grid; gap: 8px; }
-.onb-mode-card { border-radius: var(--onb-r-outer); padding: var(--onb-pad); background: var(--raised); box-shadow: var(--card-shadow); display: flex; flex-direction: column; gap: var(--onb-pad); transition: box-shadow var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); min-width: 0; }
+/* Choices are selectable cards (team, engine): two columns where the body has room, one when it is narrow. The selected
+   card carries an accent outline (a ring that fades in) and a check mark; only opacity and transform ever animate. */
+.onb-modes, .onb-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: 8px; align-items: stretch; }
+.onb-mode-card { position: relative; border-radius: var(--onb-r-outer); padding: var(--onb-pad); background: var(--raised); box-shadow: var(--card-shadow); display: flex; flex-direction: column; gap: var(--onb-pad); min-width: 0; }
 .onb-mode-card:hover { box-shadow: var(--hover-shadow, var(--card-shadow)); }
-.onb-mode-card.on { box-shadow: 0 0 0 1.5px var(--sys-accent), var(--card-shadow); background: color-mix(in srgb, var(--sys-accent) 4%, var(--raised)); }
+.onb-mode-card::after, .onb-engine::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: 0 0 0 1.5px var(--sys-accent); opacity: 0; pointer-events: none; transition: opacity var(--dur-fast) var(--ease); }
+.onb-mode-card.on::after, .onb-engine[aria-checked="true"]::after { opacity: 1; }
+.onb-mode-card.on { background: color-mix(in srgb, var(--sys-accent) 4%, var(--raised)); }
+.onb-mode-hit { flex: 1; }
+/* The check mark: an empty ring that fills with the accent and a check when the card is selected. */
+.onb-pick { position: relative; width: 18px; height: 18px; flex: none; margin-top: 1px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--hair3); display: inline-flex; align-items: center; justify-content: center; color: var(--on-accent); }
+.onb-watch svg { flex: none; color: var(--sys-accent); }
+.onb-pick::before { content: ""; position: absolute; inset: 0; border-radius: 50%; background: var(--sys-accent); opacity: 0; transform: scale(0.6); transition: opacity var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }
+.onb-pick > svg { position: relative; opacity: 0; transform: scale(0.6); transition: opacity var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }
+.onb-mode-card.on .onb-pick::before, .onb-engine[aria-checked="true"] .onb-pick::before, .onb-mode-card.on .onb-pick > svg, .onb-engine[aria-checked="true"] .onb-pick > svg { opacity: 1; transform: none; }
+:root[data-motion="reduced"] .onb-pick::before, :root[data-motion="reduced"] .onb-pick > svg, :root[data-motion="reduced"] .onb-mode-card::after, :root[data-motion="reduced"] .onb-engine::after { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .onb-pick::before, :root:not([data-motion="full"]) .onb-pick > svg, :root:not([data-motion="full"]) .onb-mode-card::after, :root:not([data-motion="full"]) .onb-engine::after { transition: none; } }
+
+/* One engine: the button is the card. */
+.onb-engine { position: relative; display: flex; gap: 12px; align-items: flex-start; text-align: left; width: 100%; min-width: 0; padding: 13px 14px; border: 0; border-radius: 12px; background: var(--raised); color: inherit; font: inherit; box-shadow: var(--card-shadow); cursor: pointer; }
+.onb-engine:hover:not([aria-disabled="true"]) { box-shadow: var(--hover-shadow, var(--card-shadow)); }
+.onb-engine:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.onb-engine[aria-checked="true"] { background: color-mix(in srgb, var(--sys-accent) 4%, var(--raised)); }
+.onb-engine[aria-disabled="true"] { opacity: 0.55; cursor: not-allowed; }
+.onb-engine-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
 .onb-mode-hit { display: flex; gap: 10px; align-items: flex-start; width: 100%; min-height: 52px; padding: 6px; border: 0; border-radius: var(--onb-r-inner); background: transparent; color: inherit; text-align: left; font: inherit; cursor: pointer; }
 .onb-mode-hit:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .onb-mode-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .onb-mode-tx b { font-size: calc(13.5px * var(--text-scale)); font-weight: 600; }
 .onb-mode-tx .muted { font-size: var(--fs-sm); line-height: 1.4; }
-.onb-radio { width: 16px; height: 16px; flex: none; margin-top: 2px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--hair3); transition: box-shadow var(--dur-base) var(--onb-swap-ease); }
-.onb-mode-card.on .onb-radio { box-shadow: inset 0 0 0 5px var(--accent, var(--sys-accent)); }
 .onb-mode-card.on .onb-tile { background: var(--sys-accent); color: var(--on-accent); box-shadow: none; }
 
 /* Where a step shows up in the locked sidebar. */
-.onb-watch svg { flex: none; color: var(--sys-accent); }
 
 /* ---------------------------------------------------------------- starter apps */
 .onb-app.onb-press:active:not([aria-disabled="true"]) { transform: scale(0.985); }
@@ -122,3 +140,11 @@
 .onb-group { display: flex; flex-direction: column; gap: 4px; }
 .onb-accounts { list-style: none; margin: 0; padding: 0 0 0 var(--sp-6); display: flex; flex-direction: column; gap: 4px; }
 .onb-account { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 4px 8px; border-radius: var(--onb-r-inner); background: var(--raised); box-shadow: inset 0 0 0 1px var(--hair); }
+
+/* ---------------------------------------------------------------- wide: the steps stand in a column left of the content.
+   The card collapses at 720 px; the steps are then the kit's horizontal row above the content (see useWide in index.tsx). */
+@media (min-width: 721px) {
+  .onb-card.has-rail { width: 780px; flex-direction: row; }
+  .onb-card.has-rail > .onb-rail { flex: none; width: 176px; padding: 24px 16px; border-right: 1px solid var(--hair); background: color-mix(in srgb, var(--wash) 55%, transparent); overflow-y: auto; }
+  .onb-card.has-rail > .onb-step { flex: 1 1 0; min-width: 0; }
+}

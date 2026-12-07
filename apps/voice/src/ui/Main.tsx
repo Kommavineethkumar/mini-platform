@@ -6,11 +6,10 @@ import { BotAvatar, Button, Empty, Icon, IconButton, Kbd, Listbox, type ListboxO
 import { detectPlatform, isDown, isUp, shortcutLabel } from "@mini/sdk/shortcut";
 import type { VoiceSessionState } from "@mini/sdk/voice-session";
 import { LANGUAGES, RATES, readSettings } from "../core/settings";
-import { speechProviders, type ModelEntry, type SpeechProvider } from "../core/providers";
+import { ON_DEVICE, chooseSpeaker, type Speaker, type SpeechProvider } from "../core/providers";
+import { anyInstalling, packStatus, percent, type SpeechPack, type SpeechPacks } from "../core/installs";
 import type { BotTarget } from "../core/handoff";
 import type { VoiceSettings } from "../core/types";
-import { createDebriefPlatform } from "../platform/debrief-host";
-import { Debrief } from "./Debrief";
 import type { Host } from "../platform/host";
 import { listInputs } from "../platform/mic";
 import type { InputDevice } from "../platform/recorder";
@@ -28,8 +27,35 @@ const openAgent = async (latest = false) => {
 const shellShown = (fn: () => void) => mini.on("visibility", (v) => { if (v !== false) fn(); });
 const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
 
+type DebriefMod = {
+  Debrief: typeof import("./Debrief").Debrief;
+  createDebriefPlatform: typeof import("../platform/debrief-host").createDebriefPlatform;
+};
+let debriefModPromise: Promise<DebriefMod> | null = null;
+const loadDebrief = () => debriefModPromise ??= Promise.all([
+  import("./Debrief"),
+  import("../platform/debrief-host"),
+]).then(([d, h]) => ({ Debrief: d.Debrief, createDebriefPlatform: h.createDebriefPlatform }));
+
+function LazyDebrief() {
+  const [mod, setMod] = useState<DebriefMod | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    void loadDebrief().then(
+      (m) => { if (live) setMod(m); },
+      (e: unknown) => { if (live) setErr(e instanceof Error ? e.message : String(e)); },
+    );
+    return () => { live = false; };
+  }, []);
+  const platform = useMemo(() => (mod ? mod.createDebriefPlatform(mini) : null), [mod]);
+  if (err) return <div class="vbody"><div class="note warn" role="alert"><Icon name="warn" size={14} /><span>{err}</span></div></div>;
+  if (!mod || !platform) return <div class="vbody"><div class="note" role="status"><Spinner size={14} /><span>Loading debrief…</span></div></div>;
+  const DebriefView = mod.Debrief;
+  return <DebriefView platform={platform} />;
+}
+
 export function Main({ host, settings }: { host: Host; settings: { current: VoiceSettings } }) {
-  const debriefPlatform = useMemo(() => createDebriefPlatform(mini), []);
   const v = useVoice();
   const [cfg, setCfg] = useState<VoiceSettings>(settings.current);
   const [section, setSection] = useState<"live" | "settings" | "debrief">("live");
@@ -88,7 +114,7 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
       {section !== "settings" && (
         <ModeNav section={section} onSection={setSection} />
       )}
-      {section === "debrief" ? <Debrief platform={debriefPlatform} /> : section === "live"
+      {section === "debrief" ? <LazyDebrief /> : section === "live"
         ? <Live v={v} cfg={cfg} platform={platform} agentOk={agentOk} bots={bots} pictures={pictures} target={target} onTarget={(id) => { setTarget(id); void mini.kv.set("voice.target", id).catch(() => mini.ui.toast("Could not save the voice target.")); }} onSettings={() => setSection("settings")} />
         : <SettingsView v={v} host={host} cfg={cfg} save={save} err={saveErr} onDone={() => setSection("live")} />}
     </div>
@@ -257,21 +283,60 @@ function Live({ v, cfg, platform, agentOk, bots, pictures, target, onTarget, onS
 
 // ------------------------------------------------------------------ settings
 
+function PackRow({ p, act }: { p: SpeechPack; act: (op: "install" | "cancel" | "remove", id: string) => void }) {
+  const n = p.state === "installing" ? percent(p) : null;
+  return (
+    <li class="pack">
+      <div class="pack-text">
+        <strong>{p.role === "transcribe" ? "Speech to text" : "Voice"} · {p.name}</strong>
+        <span class="muted">{p.detail}</span>
+        <span class={p.state === "failed" ? "pack-status bad" : "pack-status"} role="status">{packStatus(p)}</span>
+        {p.state === "installing" && <progress class="pack-bar" max={100} {...(n === null ? {} : { value: n })} aria-label={`Downloading ${p.name}`} />}
+        {p.notice && p.state !== "unsupported" && <span class="muted pack-notice">{p.notice}</span>}
+      </div>
+      {p.state === "installing" ? <Button size="sm" kind="ghost" onClick={() => act("cancel", p.id)}>Cancel</Button>
+        : p.state === "installed" ? <Button size="sm" kind="ghost" onClick={() => act("remove", p.id)}>Remove</Button>
+        : p.state === "unsupported" ? null
+        : <Button size="sm" onClick={() => act("install", p.id)}>{p.state === "failed" ? "Try again" : "Install"}</Button>}
+    </li>
+  );
+}
+
 function SettingsView({ v, host, cfg, save, err, onDone }: { v: VoiceView; host: Host; cfg: VoiceSettings; save: (p: Partial<VoiceSettings>) => void; err: string | null; onDone: () => void }) {
   const [providers, setProviders] = useState<SpeechProvider[]>([]);
   const [inputs, setInputs] = useState<InputDevice[]>([]);
   const [voices, setVoices] = useState<VoiceInfo[]>([]);
+  const [speakerList, setSpeakerList] = useState<Speaker[]>([]);
   const tts = host.platform.tts;
-  const canSpeak = !!tts;
+  const speaker = chooseSpeaker(cfg, speakerList, host.browserVoice);
+  const canSpeak = !!tts && speaker.engine !== "none";
+  const ownVoice = speaker.engine === "server";
+  const [packs, setPacks] = useState<SpeechPacks | null>(null);
+  const [packErr, setPackErr] = useState<string | null>(null);
+  const loadSpeech = () => host.speech().then((c) => { setProviders(c.listeners); setSpeakerList(c.speakers); }).catch(() => { setProviders([]); setSpeakerList([]); });
+  const installing = !!packs && anyInstalling(packs);
+  const installedCount = packs ? packs.items.filter((p) => p.state === "installed").length : 0;
+  // While something downloads, ask again every second for its progress (paused while hidden).
+  useEffect(() => {
+    if (!installing) return;
+    // Frame active = the shell shows it and the document is visible; becoming active again reads once at once.
+    return mini.activeInterval(() => { void host.packs().then(setPacks).catch(() => {}); }, 1000, { resume: "always" });
+  }, [installing]);
+  // A model that arrived or went away changes what the two pickers below can offer.
+  useEffect(() => { void loadSpeech(); }, [installedCount]);
+  const packDo = (op: "install" | "cancel" | "remove", id: string) => {
+    setPackErr(null);
+    void host.pack(op, id).then(setPacks).catch((e: unknown) => setPackErr(e instanceof Error && e.message ? e.message : "That did not work. Try again."));
+  };
   useEffect(() => {
     void listInputs().then(setInputs);
-    void mini.model.models().then((m) => setProviders(speechProviders(m as ModelEntry[]))).catch(() => setProviders([]));
+    void host.packs().then(setPacks).catch(() => setPacks(null));
     const off = tts?.onVoices(() => setVoices(tts.voices()));
     if (tts) setVoices(tts.voices());
     return () => off?.();
   }, []);
   const providerOptions = useMemo(() => {
-    const o = [{ value: "", label: "Automatic" }, ...providers.map((x) => ({ value: x.id, label: `${x.id} · ${x.model}` }))];
+    const o = [{ value: "", label: "Automatic" }, ...providers.map((x) => ({ value: x.id, label: `${x.kind === ON_DEVICE ? "On this device" : x.id} · ${x.model}` }))];
     if (host.platform.webSpeech) o.push({ value: "browser", label: "Browser speech recognition" });
     if (cfg.provider && !o.some((x) => x.value === cfg.provider)) o.push({ value: cfg.provider, label: `${cfg.provider} (not found)` });
     return o;
@@ -281,6 +346,11 @@ function SettingsView({ v, host, cfg, save, err, onDone }: { v: VoiceView; host:
     if (cfg.inputDevice && !o.some((x) => x.value === cfg.inputDevice)) o.push({ value: cfg.inputDevice, label: "Unplugged device" });
     return o;
   }, [inputs, cfg.inputDevice]);
+  const speakerOptions = useMemo(() => {
+    const o = [{ value: "", label: host.browserVoice ? "Browser voice" : "Automatic" }, ...speakerList.map((x) => ({ value: x.id, label: `${x.kind === ON_DEVICE ? "On this device" : x.id} · ${x.model}` }))];
+    if (cfg.speakProvider && !o.some((x) => x.value === cfg.speakProvider)) o.push({ value: cfg.speakProvider, label: `${cfg.speakProvider} (not found)` });
+    return o;
+  }, [speakerList, cfg.speakProvider]);
   const voiceOptions = useMemo(() => [{ value: "", label: "Default voice" }, ...voices.map((x) => ({ value: x.name, label: `${x.name} · ${x.lang}` })), ...(cfg.voice && !voices.some((x) => x.name === cfg.voice) ? [{ value: cfg.voice, label: `${cfg.voice} (not installed)` }] : [])], [voices, cfg.voice]);
   const sc = v.state.shortcut;
 
@@ -300,15 +370,26 @@ function SettingsView({ v, host, cfg, save, err, onDone }: { v: VoiceView; host:
         <SettingRow title="Recognition"
           sub={providers.length === 0 ? <>No voice model yet. <button type="button" class="lnk" onClick={openModels}>Set one up in Settings › Models</button></> : <>Currently using {v.state.engineLabel || "automatic"}. Audio goes only to the provider you pick.</>}
           control={<Select label="Recognition" width={210} value={cfg.provider} options={providerOptions} onChange={(x) => save({ provider: x })} />} />
+        {packs && packs.items.length > 0 && (
+          <section class="packs" aria-label="Speech on this device">
+            <h3 class="packs-h">Speech on this device</h3>
+            <p class="muted">Download a model and your voice never leaves this computer. Nothing else to set up.</p>
+            {packErr && <div class="note warn" role="alert"><Icon name="warn" size={14} /><span>{packErr}</span></div>}
+            <ul class="packlist">{packs.items.map((p) => <PackRow key={p.id} p={p} act={packDo} />)}</ul>
+          </section>
+        )}
         <SettingRow title="Language" sub="Used for recognition and replies. Automatic lets the model detect it." control={<Select label="Language" width={210} value={cfg.language} options={LANGUAGES} onChange={(x) => save({ language: x })} />} />
         <SettingRow title="Ignore noise and echo" sub="Learn the room's noise and skip Mini's own voice, so a fan or the speakers do not count as you talking." control={<Toggle on={cfg.noiseGate} label="Ignore noise and echo" onChange={(x) => save({ noiseGate: x })} />} />
         <SettingRow title="Say what it is doing" sub="A short “On it.” while the agent works." control={<Toggle on={cfg.narrate} label="Say what it is doing" disabled={!canSpeak || !cfg.speakReplies} onChange={(x) => save({ narrate: x })} />} />
-        <SettingRow title="Spoken replies" sub={canSpeak ? "Read confirmations aloud." : "This browser has no speech synthesis."} control={<Toggle on={cfg.speakReplies} label="Spoken replies" disabled={!canSpeak} onChange={(x) => save({ speakReplies: x })} />} />
-        <SettingRow title="Voice" sub="Used for spoken replies." control={<Select label="Voice" width={190} value={cfg.voice} options={voiceOptions} disabled={!canSpeak} onChange={(x) => save({ voice: x })} />} />
+        <SettingRow title="Spoken replies" sub={canSpeak ? "Read confirmations aloud." : <>This browser has no voice of its own. <button type="button" class="lnk" onClick={openModels}>Add a text-to-speech model in Settings › Models</button></>} control={<Toggle on={cfg.speakReplies} label="Spoken replies" disabled={!canSpeak} onChange={(x) => save({ speakReplies: x })} />} />
+        <SettingRow title="Speak with"
+          sub={ownVoice ? <>Replies are sent as text to {speaker.label} and come back as audio.</> : "The browser's voice works offline. A provider with a text-to-speech model can speak instead."}
+          control={<Select label="Speak with" width={210} value={cfg.speakProvider} options={speakerOptions} disabled={!tts} onChange={(x) => save({ speakProvider: x })} />} />
+        <SettingRow title="Voice" sub={ownVoice ? "Set on the provider in Settings › Models." : "Used for spoken replies."} control={<Select label="Voice" width={190} value={cfg.voice} options={voiceOptions} disabled={!canSpeak || ownVoice} onChange={(x) => save({ voice: x })} />} />
         <SettingRow title="Speaking rate" sub="1× is normal speed." control={
           <div class="rate">
             <Select label="Speaking rate" width={110} value={String(RATES.includes(cfg.rate) ? cfg.rate : 1)} options={RATES.map((r) => ({ value: String(r), label: `${r}×` }))} disabled={!canSpeak} onChange={(x) => save({ rate: Number(x) })} />
-            <Button size="sm" icon="play" disabled={!canSpeak} onClick={() => tts?.speak("This is how Mini will sound.", { voice: cfg.voice, rate: cfg.rate, lang: cfg.language || undefined }, () => {})}>Hear it</Button>
+            <Button size="sm" icon="play" disabled={!canSpeak} onClick={() => tts?.speak("This is how Mini will sound.", { voice: cfg.voice, rate: cfg.rate, lang: cfg.language || undefined, provider: speaker.provider }, () => {})}>Hear it</Button>
           </div>} />
       </div>
     </div>

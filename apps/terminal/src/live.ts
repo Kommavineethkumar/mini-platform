@@ -1,10 +1,9 @@
 // One xterm.js instance bound to one host PTY session. Output arrives as binary frames over the PTY websocket (see
 // ptylink.ts for the flow control that keeps a flood from burying the webview); keystrokes go back the same way.
 import { FitAddon } from "@xterm/addon-fit";
-import { SearchAddon, type ISearchOptions } from "@xterm/addon-search";
+import type { ISearchOptions, SearchAddon } from "@xterm/addon-search";
 import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { WebLinksAddon } from "@xterm/addon-web-links";
-import { WebglAddon } from "@xterm/addon-webgl";
 import { Terminal, type IMarker } from "@xterm/xterm";
 import { isSecretPrompt } from "./history";
 import { shortcutFor, type Shortcut } from "./keys";
@@ -105,9 +104,14 @@ export function bufferTail(buf: { length: number; getLine(i: number): { translat
   return lastLines(out.join("\n"), n);
 }
 
+let webglMod: Promise<typeof import("@xterm/addon-webgl")> | null = null;
+const loadWebgl = () => (webglMod ??= import("@xterm/addon-webgl"));
+let searchMod: Promise<typeof import("@xterm/addon-search")> | null = null;
+const loadSearch = () => (searchMod ??= import("@xterm/addon-search"));
+
 const realDeps: RendererDeps = {
   probe: (() => { let v: GlProbe | null = null; return () => (v ??= probeGl()); })(),
-  createAddon: () => new WebglAddon(),
+  createAddon: async () => { const { WebglAddon } = await loadWebgl(); return new WebglAddon(); },
   setTimeout: (fn, ms) => setTimeout(fn, ms),
   clearTimeout: (id) => clearTimeout(id as ReturnType<typeof setTimeout>),
 };
@@ -119,6 +123,10 @@ export const RETRY_MAX_MS = 4000;
 export const ATTEMPT_TIMEOUT_MS = 10_000;
 /** A reattached link that has delivered no data this long after opening has nothing to replay. */
 export const REPLAY_GRACE_MS = 250;
+/** Keys typed before the first socket is open are held up to these limits; past either one, none of them is sent. */
+export const TYPE_AHEAD_MAX_BYTES = 64 * 1024;
+export const TYPE_AHEAD_MAX_FRAMES = 1024;
+const utf8 = new TextEncoder();
 
 export interface ReconnectHooks {
   /** A new link to the same session (not yet open). */
@@ -226,13 +234,15 @@ export class Reconnector {
 export class LiveSession {
   readonly term: Terminal;
   readonly fit = new FitAddon();
-  readonly search = new SearchAddon({ highlightLimit: 2000 });
+  search: SearchAddon | null = null;
   readonly el: HTMLDivElement;
   readonly renderer: RendererHandle;
   id = "";
   conn: PtyLink | null = null;
   ended = false;
   exitCode: number | null = null;
+  private disposed = false;
+  private searchReady: Promise<SearchAddon | null> | null = null;
   private offs: (() => void)[] = [];
   /** Listeners on the current link only; replaced when the session reattaches. */
   private connOffs: (() => void)[] = [];
@@ -241,6 +251,12 @@ export class LiveSession {
   /** The reattached link whose replay is still being waited for; the only link that may end the offline state. */
   private settling: { link: PtyLink; grace: ReturnType<typeof setTimeout> | null } | null = null;
   private notice: HTMLDivElement | null = null;
+  /**
+   * What the person typed before the first socket opened (the pane takes the keyboard before `bind`, and a socket takes a
+   * moment to open). `null` once that socket has opened or failed: from then on keys are sent as typed, or dropped while
+   * disconnected. `frames` is `null` once too much was typed; the rest is dropped as well, so no part of a line is sent.
+   */
+  private ahead: { frames: (string | Uint8Array)[] | null; bytes: number } | null = { frames: [], bytes: 0 };
   private settings: TermSettings;
   private visible = false;
   private dark: boolean;
@@ -269,7 +285,6 @@ export class LiveSession {
       allowTransparency: false,
     });
     this.term.loadAddon(this.fit);
-    this.term.loadAddon(this.search);
     this.term.loadAddon(new Unicode11Addon());
     this.term.unicode.activeVersion = "11";
     this.term.loadAddon(new WebLinksAddon((e, uri) => { if (o.os === "mac" ? e.metaKey : e.ctrlKey) o.hooks.onLink(uri); }));
@@ -278,9 +293,11 @@ export class LiveSession {
     this.renderer = attachRenderer(this.term, o.settings.renderer, realDeps, { suspended: true }); // the GL context is taken in show()
     this.renderer.onChange((k, why) => { this.el.dataset.renderer = k; o.hooks.onRenderer?.(k, why); });
     this.term.attachCustomKeyEventHandler((e) => this.key(e));
+    const input = this.term.onData((data) => this.input(data));
+    const binary = this.term.onBinary((data) => this.input(Uint8Array.from(data, (c) => c.charCodeAt(0))));
+    this.offs.push(() => input.dispose(), () => binary.dispose());
     const sel = this.term.onSelectionChange(() => o.hooks.onSelection(this.term.getSelection()));
-    const res = this.search.onDidChangeResults((r) => o.hooks.onFindResults?.(r.resultIndex, r.resultCount));
-    this.offs.push(() => sel.dispose(), () => res.dispose());
+    this.offs.push(() => sel.dispose());
     this.scheduleFit = debounce(() => this.safeFit(), 60, 250);
     this.el.addEventListener("contextmenu", this.ctx);
     this.el.addEventListener("paste", this.onPaste, true);
@@ -455,19 +472,50 @@ export class LiveSession {
   }
 
   /** Clear the screen and the scrollback, keeping the current prompt line. */
-  clear(): void { this.term.clear(); this.search.clearDecorations(); }
+  clear(): void { this.term.clear(); this.search?.clearDecorations(); }
+
+  /** Something the person typed: held until the first socket opens, dropped while disconnected, otherwise sent now. */
+  private input(data: string | Uint8Array): void {
+    const q = this.ahead;
+    if (q) {
+      if (!q.frames) return;
+      q.bytes += typeof data === "string" ? utf8.encode(data).length : data.length;
+      if (q.frames.length >= TYPE_AHEAD_MAX_FRAMES || q.bytes > TYPE_AHEAD_MAX_BYTES) q.frames = null;
+      else q.frames.push(data);
+      return;
+    }
+    if (!this.offline && !this.ended) this.accept(data);
+  }
+
+  /** Send input to the shell. Typed text also feeds the command history and the tab's other panes (broadcast). */
+  private accept(data: string | Uint8Array): void {
+    if (!this.conn?.send(data)) return;
+    if (typeof data === "string") { this.track(data); this.o.hooks.onInput?.(data, this.id); }
+  }
+
+  /** Send what was typed ahead once this link's socket is open. If it closes first, none of it is sent, to any link. */
+  private sendAhead(q: NonNullable<LiveSession["ahead"]>, conn: PtyLink): void {
+    const drop = (): void => { if (this.ahead === q) this.ahead = null; };
+    this.connOffs.push(conn.onClose(drop));
+    conn.ready.then(() => {
+      if (this.ahead !== q) return;
+      this.ahead = null;
+      if (this.conn !== conn || this.offline || this.ended || this.disposed) return;
+      for (const f of q.frames ?? []) this.accept(f);
+    }, drop);
+  }
 
   /**
    * Connect the output/input streams. The host replays scrollback to a new connection, so this works for reattach too.
    * With `recover`, a connection that is lost (as opposed to ended) is reopened by itself until the session is closed.
    */
   bind(id: string, conn: PtyLink, recover?: { open(): PtyLink; exists(): Promise<boolean> }): void {
+    const ahead = this.conn ? null : this.ahead; // only the pane's first link is sent what was typed ahead
     this.id = id;
-    const d = this.term.onData((s) => { if (this.offline) return; this.conn?.send(s); this.track(s); this.o.hooks.onInput?.(s, this.id); });
-    const b = this.term.onBinary((s) => { if (!this.offline) this.conn?.send(Uint8Array.from(s, (c) => c.charCodeAt(0))); });
     const r = this.term.onResize(({ cols, rows }) => this.conn?.resize(cols, rows));
-    this.offs.push(() => d.dispose(), () => b.dispose(), () => r.dispose());
+    this.offs.push(() => r.dispose());
     this.wire(conn, false);
+    if (ahead) this.sendAhead(ahead, conn); else this.ahead = null;
     if (recover) {
       this.reconnector = new Reconnector({
         open: recover.open,
@@ -499,6 +547,7 @@ export class LiveSession {
     let fresh = replaced; // nothing but possibly a hello has arrived: an exit now is the first message
     this.cancelSettling();
     if (replaced) {
+      this.ahead = null; // a replacement link is never sent what was typed for the first one
       const st: NonNullable<LiveSession["settling"]> = { link: conn, grace: null };
       st.grace = setTimeout(() => { st.grace = null; fresh = false; this.settle(conn); }, REPLAY_GRACE_MS);
       this.settling = st;
@@ -507,7 +556,7 @@ export class LiveSession {
     // host may send more (conn.processed → ack). Nothing else runs per chunk.
     this.connOffs.push(conn.onData((bytes) => {
       // Only once the replay really arrives is the old screen dropped, so a person keeps it while disconnected.
-      if (replay) { replay = false; this.term.reset(); this.search.clearDecorations(); }
+      if (replay) { replay = false; this.term.reset(); this.search?.clearDecorations(); }
       fresh = false;
       // Data is arriving: the grace period (for an empty replay) is over, and only the parsed write ends the notice.
       if (this.settling?.link === conn && this.settling.grace !== null) { clearTimeout(this.settling.grace); this.settling.grace = null; }
@@ -536,6 +585,7 @@ export class LiveSession {
   /** The shell is over: a notice in the screen's own text, and the tab is told. */
   private finish(code: number | null, message: string | null): void {
     this.cancelSettling();
+    this.ahead = null;
     this.reconnector?.stop();
     this.showNotice(null);
     this.offline = false;
@@ -606,18 +656,40 @@ export class LiveSession {
     this.scheduleFit();
   }
 
-  // ---- find
-  find(term: string, opts: { caseSensitive: boolean; regex: boolean }, dir: 1 | -1 = 1, incremental = false): boolean {
-    if (!term) { this.search.clearDecorations(); return false; }
-    const so: ISearchOptions = { caseSensitive: opts.caseSensitive, regex: opts.regex, incremental, decorations: findColors(schemeIsDark(this.scheme, this.dark)) };
-    try { return dir === 1 ? this.search.findNext(term, so) : this.search.findPrevious(term, so); } catch { return false; }
+  // ---- find (search addon is lazy-loaded on first Cmd+F)
+  private ensureSearch(): Promise<SearchAddon | null> {
+    if (this.search) return Promise.resolve(this.search);
+    if (this.disposed) return Promise.resolve(null);
+    if (!this.searchReady) {
+      this.searchReady = loadSearch().then(({ SearchAddon }) => {
+        if (this.disposed) return null;
+        if (this.search) return this.search;
+        const addon = new SearchAddon({ highlightLimit: 2000 });
+        this.term.loadAddon(addon);
+        const res = addon.onDidChangeResults((r) => this.o.hooks.onFindResults?.(r.resultIndex, r.resultCount));
+        this.offs.push(() => res.dispose());
+        this.search = addon;
+        return addon;
+      }, () => { this.searchReady = null; return null; });
+    }
+    return this.searchReady;
   }
-  clearFind(): void { this.search.clearDecorations(); this.term.clearSelection(); }
+  preloadFind(): void { void this.ensureSearch(); }
+  async find(term: string, opts: { caseSensitive: boolean; regex: boolean }, dir: 1 | -1 = 1, incremental = false): Promise<boolean> {
+    if (!term) { this.search?.clearDecorations(); return false; }
+    const addon = this.search ?? await this.ensureSearch();
+    if (!addon || this.disposed) return false;
+    const so: ISearchOptions = { caseSensitive: opts.caseSensitive, regex: opts.regex, incremental, decorations: findColors(schemeIsDark(this.scheme, this.dark)) };
+    try { return dir === 1 ? addon.findNext(term, so) : addon.findPrevious(term, so); } catch { return false; }
+  }
+  clearFind(): void { this.search?.clearDecorations(); this.term.clearSelection(); }
 
   /** Visible text plus recent scrollback, as plain text. */
   text(lines = 200): string { return bufferTail(this.term.buffer.active, lines); }
 
   dispose(): void {
+    this.disposed = true;
+    this.ahead = null;
     this.visible = false;
     this.el.removeEventListener("contextmenu", this.ctx);
     this.el.removeEventListener("paste", this.onPaste, true);

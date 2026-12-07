@@ -1,7 +1,7 @@
 //! SQLite side of [`PoolTx`]. Included from `store/sqlite.rs` as a child module (`#[path]`), so it uses that module's
 //! private `SqliteTx` helpers without widening their visibility.
 
-use super::store::{GrantRow, JobRow, PoolRow, PoolTx, RunnerRow};
+use super::store::{ClosedSubmission, GrantRow, JobRow, PoolRow, PoolTx, RunnerRow, SubmissionReceipt};
 use crate::store::sqlite::SqliteTx;
 use mini_contract::MiniResult;
 use rusqlite::{params, Row};
@@ -34,6 +34,27 @@ CREATE TABLE IF NOT EXISTS compute_jobs(
 CREATE INDEX IF NOT EXISTS compute_jobs_pool_state ON compute_jobs(pool_id, state, seq);
 CREATE INDEX IF NOT EXISTS compute_jobs_team ON compute_jobs(team_org_id, created_at);
 CREATE INDEX IF NOT EXISTS compute_jobs_lease ON compute_jobs(lease_expires_at) WHERE state = 'leased';
+"#;
+
+pub(crate) const SUBMISSION_RECEIPTS_SQL: &str = r#"
+CREATE TABLE IF NOT EXISTS compute_submission_receipts(
+  pool_id TEXT NOT NULL REFERENCES compute_pools(id) ON DELETE CASCADE,
+  team_org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+  actor_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  submission_id TEXT NOT NULL,
+  request_hash TEXT NOT NULL,
+  job_id TEXT NOT NULL REFERENCES compute_jobs(id) ON DELETE CASCADE,
+  admitted_at INTEGER NOT NULL, expires_at INTEGER NOT NULL,
+  PRIMARY KEY(pool_id, team_org_id, actor_id, submission_id), UNIQUE(actor_id, submission_id));
+"#;
+
+pub(crate) const SUBMISSION_CLOSURES_SQL: &str = r#"
+CREATE TABLE IF NOT EXISTS compute_submission_closures(
+  pool_id TEXT NOT NULL REFERENCES compute_pools(id) ON DELETE CASCADE,
+  team_org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+  actor_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  submission_id TEXT NOT NULL, closed_at INTEGER NOT NULL, expires_at INTEGER NOT NULL,
+  PRIMARY KEY(pool_id, team_org_id, actor_id, submission_id), UNIQUE(actor_id, submission_id));
 "#;
 
 const POOL_COLS: &str = "id, owner_org_id, name, status, max_queue, lease_ms, tick, created_at";
@@ -102,6 +123,12 @@ impl PoolTx for SqliteTx<'_> {
     fn pools_owned_by(&mut self, org_id: &str) -> MiniResult<Vec<PoolRow>> {
         self.many(&format!("SELECT {POOL_COLS} FROM compute_pools WHERE owner_org_id = ?1 ORDER BY created_at, id"), [org_id], pool_row)
     }
+    fn fixture_pool_choices(&mut self, org: &str, limit: i64) -> MiniResult<Vec<(String, String)>> {
+        self.many(
+            "SELECT p.id,p.name FROM compute_pools p JOIN compute_grants g ON g.pool_id=p.id
+             WHERE p.owner_org_id=?1 AND g.team_org_id=?1 AND p.status='open'
+             ORDER BY p.name,p.id LIMIT ?2", params![org,limit], |r| Ok((r.get(0)?, r.get(1)?)))
+    }
     fn pools_granted_to(&mut self, team_org_id: &str) -> MiniResult<Vec<PoolRow>> {
         self.many(
             &format!("SELECT {POOL_COLS} FROM compute_pools WHERE id IN (SELECT pool_id FROM compute_grants WHERE team_org_id = ?1) ORDER BY created_at, id"),
@@ -169,6 +196,43 @@ impl PoolTx for SqliteTx<'_> {
         Ok(())
     }
 
+    fn submission_receipt(&mut self, actor: &str, id: &str, now: i64) -> MiniResult<Option<SubmissionReceipt>> {
+        self.one("SELECT pool_id,team_org_id,request_hash,job_id,admitted_at FROM compute_submission_receipts
+            WHERE actor_id=?1 AND submission_id=?2 AND expires_at>?3", params![actor, id, now],
+            |r| Ok(SubmissionReceipt { pool_id: r.get(0)?, team_org_id: r.get(1)?, request_hash: r.get(2)?, job_id: r.get(3)?, admitted_at: r.get(4)? }))
+    }
+
+    fn closed_submission(&mut self, actor: &str, id: &str, now: i64) -> MiniResult<Option<ClosedSubmission>> {
+        self.one("SELECT pool_id,team_org_id,closed_at FROM compute_submission_closures
+            WHERE actor_id=?1 AND submission_id=?2 AND expires_at>?3", params![actor, id, now],
+            |r| Ok(ClosedSubmission { pool_id: r.get(0)?, team_org_id: r.get(1)?, closed_at: r.get(2)? }))
+    }
+
+    fn insert_closed_submission(&mut self, actor: &str, id: &str, closed: &ClosedSubmission, expires_at: i64) -> MiniResult<()> {
+        self.exec("INSERT INTO compute_submission_closures(pool_id,team_org_id,actor_id,submission_id,closed_at,expires_at)
+            VALUES (?1,?2,?3,?4,?5,?6)",
+            params![closed.pool_id, closed.team_org_id, actor, id, closed.closed_at, expires_at])?;
+        Ok(())
+    }
+
+    fn prune_and_count_submission_receipts(&mut self, pool: &str, team: &str, actor: &str, now: i64) -> MiniResult<i64> {
+        self.exec("DELETE FROM compute_submission_receipts WHERE pool_id=?1 AND team_org_id=?2 AND actor_id=?3 AND expires_at<=?4",
+            params![pool, team, actor, now])?;
+        self.exec("DELETE FROM compute_submission_closures WHERE pool_id=?1 AND team_org_id=?2 AND actor_id=?3 AND expires_at<=?4",
+            params![pool, team, actor, now])?;
+        Ok(self.one("SELECT
+            (SELECT COUNT(*) FROM compute_submission_receipts WHERE pool_id=?1 AND team_org_id=?2 AND actor_id=?3) +
+            (SELECT COUNT(*) FROM compute_submission_closures WHERE pool_id=?1 AND team_org_id=?2 AND actor_id=?3)",
+            params![pool, team, actor], |r| r.get(0))?.unwrap_or(0))
+    }
+
+    fn insert_submission_receipt(&mut self, actor: &str, id: &str, receipt: &SubmissionReceipt, expires_at: i64) -> MiniResult<()> {
+        self.exec("INSERT INTO compute_submission_receipts(pool_id,team_org_id,actor_id,submission_id,request_hash,job_id,admitted_at,expires_at)
+            VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
+            params![receipt.pool_id, receipt.team_org_id, actor, id, receipt.request_hash, receipt.job_id, receipt.admitted_at, expires_at])?;
+        Ok(())
+    }
+
     fn job_insert(&mut self, j: &JobRow) -> MiniResult<()> {
         self.exec(
             &format!("INSERT INTO compute_jobs({JOB_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20)"),
@@ -192,7 +256,7 @@ impl PoolTx for SqliteTx<'_> {
     }
     fn jobs_for_team(&mut self, team_org_id: &str, pool_id: Option<&str>, limit: i64) -> MiniResult<Vec<JobRow>> {
         self.many(
-            &format!("SELECT {JOB_COLS} FROM compute_jobs WHERE team_org_id = ?1 AND (?2 IS NULL OR pool_id = ?2) ORDER BY seq DESC, created_at DESC LIMIT ?3"),
+            &format!("SELECT {JOB_COLS} FROM compute_jobs WHERE team_org_id = ?1 AND (?2 IS NULL OR pool_id = ?2) AND NOT EXISTS (SELECT 1 FROM p107_fixture_dispatches WHERE job_id = compute_jobs.id) ORDER BY seq DESC, created_at DESC LIMIT ?3"),
             params![team_org_id, pool_id, limit],
             job_row,
         )
@@ -217,6 +281,13 @@ impl PoolTx for SqliteTx<'_> {
     fn jobs_with_expired_lease(&mut self, now: i64) -> MiniResult<Vec<JobRow>> {
         self.many(&format!("SELECT {JOB_COLS} FROM compute_jobs WHERE state = 'leased' AND lease_expires_at < ?1 ORDER BY seq"), [now], job_row)
     }
+    fn leased_runner_ids(&mut self, pool_id: &str) -> MiniResult<Vec<String>> {
+        self.many(
+            "SELECT DISTINCT runner_id FROM compute_jobs WHERE pool_id=?1 AND state='leased' AND runner_id IS NOT NULL",
+            params![pool_id], |r| r.get(0),
+        )
+    }
+
     fn job_leased_by(&mut self, runner_id: &str) -> MiniResult<Option<JobRow>> {
         self.one(&format!("SELECT {JOB_COLS} FROM compute_jobs WHERE state = 'leased' AND runner_id = ?1 LIMIT 1"), [runner_id], job_row)
     }

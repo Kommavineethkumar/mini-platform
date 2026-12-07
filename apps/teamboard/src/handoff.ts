@@ -2,14 +2,14 @@
 import { defangUntrusted } from "@mini/types";
 import { PERSONAL_COLUMNS, PERSONAL_FIELDS } from "./personal";
 import { agentGate, approverName, riskLabel } from "./plan";
-import { assigneeKind, assigneeName } from "./core";
+import { assigneeKind, assigneeName, isAssignedTo } from "./core";
 import type { Board, Column, Milestone, Task } from "./core";
 import { openBlockers } from "./triage";
 
 export const AGENT_APP = "dev.mini.agent";
 const MAX_NOTES = 4_000;
 
-type BoardShape = Partial<Pick<Board, "columns" | "fields" | "personal">>;
+type BoardShape = Partial<Pick<Board, "columns" | "fields" | "personal" | "reviewWorkflow">>;
 
 /** What else the Agent should know about the card: its milestone, and the tasks it waits on. */
 export interface HandoffContext { milestone?: Milestone | null; /** Counted for the milestone line, e.g. "3 of 5 done". */ progress?: { done: number; total: number } | null }
@@ -35,9 +35,10 @@ function priorityOf(task: Task, board?: BoardShape): string {
 export function buildTaskPrompt(task: Task, board?: BoardShape, extra: HandoffContext = {}): string {
   const columns = board?.columns?.length ? board.columns : PERSONAL_COLUMNS;
   const status = columns.find((c) => c.id === task.column)?.name ?? task.column;
-  const target = reviewColumn(columns, board?.personal);
+  const target = columns.find((c) => c.id === board?.reviewWorkflow?.reviewColumn) ?? reviewColumn(columns, board?.personal);
+  const finish = columns.find((c) => c.id === board?.reviewWorkflow?.doneColumn) ?? columns[columns.length - 1];
   const doneCol = target?.name ?? "Done";
-  const toReview = !board?.personal && !!target && target.id !== columns[columns.length - 1]?.id;
+  const toReview = !board?.personal && !!target && target.id !== finish?.id;
   const open = openBlockers(task);
   const ms = extra.milestone;
   const where = board?.personal ? "personal board" : board ? "team board" : "board";
@@ -70,7 +71,7 @@ export function buildTaskPrompt(task: Task, board?: BoardShape, extra: HandoffCo
     "Start with a short plan, then do the work in this workspace. Ask me before anything destructive.",
     ...(open.length ? ["This task is waiting on the work above. Say so before you start, and do not mark anything it waits on as finished."] : []),
     toReview
-      ? `When you are done, summarise what changed and what is left, and move the card to ${doneCol} with teamboard.task.update.v1 (id ${task.id}). Leave it in ${doneCol} for a person to verify: do not move it to ${columns[columns.length - 1]!.name}.`
+      ? `When you are done, summarise what changed and what is left, and move the card to ${doneCol} with teamboard.task.update.v1 (id ${task.id}). Leave it in ${doneCol} for a person to verify: do not move it to ${finish?.name ?? "Done"}.`
       : `When you are done, summarise what changed and what is left, and move the card to ${doneCol} with teamboard.task.update.v1 (id ${task.id}).`,
   ];
   return lines.join("\n");
@@ -93,4 +94,19 @@ export function runBlockedReason(task: Task, board?: BoardShape): string | null 
   if (g === "pending") return "This task is waiting for approval before an agent can run it.";
   if (g === "rejected") return "An approver turned down an agent run for this task. Ask again after changing it.";
   return "This is a high risk task. Ask for approval before an agent runs it.";
+}
+
+/** A newly fetched Portal record must still be the reviewed card and its current human assignee. */
+export function sharedHandoffReason(reviewed: Task, current: Task | undefined, actorId: string): string | null {
+  if (!current || !actorId || current.id !== reviewed.id || current.boardId !== reviewed.boardId ||
+      current.workspaceId !== reviewed.workspaceId || (current.projectId ?? null) !== (reviewed.projectId ?? null)) {
+    return "Could not verify the current task and assignee. Nothing was opened in Agent.";
+  }
+  if (current.assignee !== reviewed.assignee || (!current.assignee && current.assigneeLabel !== reviewed.assigneeLabel)) {
+    return "This task’s assignment changed. Review the current card before opening Agent.";
+  }
+  if (assigneeKind(current) === "user" && !isAssignedTo(current, actorId)) {
+    return "Only the assigned teammate can open this task in Agent.";
+  }
+  return null;
 }

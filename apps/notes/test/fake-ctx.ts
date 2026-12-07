@@ -12,6 +12,7 @@ export function fakeCtx(settings: Record<string, unknown> = {}) {
     log: (...a) => { logs.push(a); },
     invoke: async () => { throw new Error("not used"); },
     async cap(capability, op, args: any) {
+      if (capability === "storage.docs") throw new Error("Unknown capability storage.docs.");
       calls.push({ capability, op, args });
       if (capability !== "storage.kv") throw new Error(`capability ${capability} was not declared`);
       if (op.endsWith("Guarded") && args.expectedWorkspace !== ctx.context.workspace) throw new Error("workspace changed");

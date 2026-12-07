@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <clipPath id="nt-clip">
+      <path d="M20 0H44C53.6 0 58.4 0 61.2 2.8C64 5.6 64 10.4 64 20V44C64 53.6 64 58.4 61.2 61.2C58.4 64 53.6 64 44 64H20C10.4 64 5.6 64 2.8 61.2C0 58.4 0 53.6 0 44V20C0 10.4 0 5.6 2.8 2.8C5.6 0 10.4 0 20 0Z"/>
+    </clipPath>
+    <linearGradient id="nt-bg" x1="32" y1="0" x2="32" y2="64" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FAF8F3"/>
+      <stop offset="1" stop-color="#EAE4D8"/>
+    </linearGradient>
+    <linearGradient id="nt-hdr" x1="32" y1="0" x2="32" y2="16" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#ECA328"/>
+      <stop offset="1" stop-color="#D98B16"/>
+    </linearGradient>
+    <linearGradient id="nt-rim" x1="32" y1="0" x2="32" y2="64" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#000000" stop-opacity=".1"/>
+      <stop offset="1" stop-color="#000000" stop-opacity=".14"/>
+    </linearGradient>
+  </defs>
+  <g clip-path="url(#nt-clip)">
+    <path d="M20 0H44C53.6 0 58.4 0 61.2 2.8C64 5.6 64 10.4 64 20V44C64 53.6 64 58.4 61.2 61.2C58.4 64 53.6 64 44 64H20C10.4 64 5.6 64 2.8 61.2C0 58.4 0 53.6 0 44V20C0 10.4 0 5.6 2.8 2.8C5.6 0 10.4 0 20 0Z" fill="url(#nt-bg)"/>
+    <rect width="64" height="16" fill="url(#nt-hdr)"/>
+    <rect y="16" width="64" height="1" fill="#C97E10"/>
+    <rect x="15" y="27" width="34" height="3.2" rx="1.6" fill="#B8B1A4"/>
+    <rect x="15" y="37" width="34" height="3.2" rx="1.6" fill="#B8B1A4"/>
+    <rect x="15" y="47" width="21" height="3.2" rx="1.6" fill="#B8B1A4"/>
+    <path d="M20 0H44C53.6 0 58.4 0 61.2 2.8C64 5.6 64 10.4 64 20V44C64 53.6 64 58.4 61.2 61.2C58.4 64 53.6 64 44 64H20C10.4 64 5.6 64 2.8 61.2C0 58.4 0 53.6 0 44V20C0 10.4 0 5.6 2.8 2.8C5.6 0 10.4 0 20 0Z" stroke="url(#nt-rim)" stroke-width="2"/>
+  </g>
+</svg>

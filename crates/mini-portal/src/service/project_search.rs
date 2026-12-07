@@ -6,9 +6,8 @@
 //! - Notes and research packets: live `org`-visibility snapshots scoped to the project (kind `note` / `report`).
 //!   `link` snapshots (reachable only by their secret link) and other projects' or workspace-only snapshots never
 //!   appear, not even for their creator or an org admin.
-//! - Snapshots never change, so a revision is a new snapshot. Within the project, snapshots of one kind with the same
-//!   base title form a chain: the newest (the highest packet revision) is current and the others are marked
-//!   `historical` with `supersededBy` naming the current one.
+//! - Snapshots never change. Packets share a revision chain only with a known Portal packet ID;
+//!   older packet snapshots with no explicit lineage stay independent. Notes retain title-based grouping.
 use super::orgs::find_project;
 use super::snapshots::live as is_live;
 use crate::model::*;
@@ -39,6 +38,7 @@ struct Hit {
     at: i64,
     by: Option<Value>,
     revision: Option<i64>,
+    packet_id: Option<String>,
     superseded_by: Option<String>,
 }
 
@@ -84,6 +84,7 @@ pub fn search(
                     at: t.updated_at,
                     by: None,
                     revision: None,
+                    packet_id: None,
                     superseded_by: None,
                 });
             }
@@ -100,7 +101,7 @@ pub fn search(
         .map(|h| {
             json!({
                 "source": h.source, "id": h.id, "title": h.title, "snippet": h.snippet, "updatedAt": h.at,
-                "createdBy": h.by, "revision": h.revision,
+                "createdBy": h.by, "revision": h.revision, "packetId": h.packet_id,
                 "historical": h.superseded_by.is_some(), "supersededBy": h.superseded_by,
                 "projectId": project.id, "projectName": project.name,
             })
@@ -131,10 +132,18 @@ fn snapshot_hits(tx: &mut dyn Tx, project: &Project, needle: &str) -> MiniResult
         .into_iter()
         .filter_map(|s| parse(&s).map(|p| (s, p)))
         .unzip();
+    let lineages: HashMap<_, _> = tx
+        .live_packet_lineages(&project.id, now)?
+        .into_iter()
+        .collect();
+    let group = |i: usize| match parsed[i].source {
+        "packet" => lineages.get(&shared[i].id).map(|id| ("packet", id.clone())),
+        _ => Some(("note", parsed[i].base.to_lowercase())),
+    };
     // Chains of revisions, over everything shared (not only what matched), so an old match still names its successor.
-    let mut current: HashMap<(String, String), usize> = HashMap::new();
+    let mut current: HashMap<(&str, String), usize> = HashMap::new();
     for (i, p) in parsed.iter().enumerate() {
-        let key = (p.source.to_string(), p.base.to_lowercase());
+        let Some(key) = group(i) else { continue };
         let newer = match current.get(&key) {
             None => true,
             Some(&j) => {
@@ -152,7 +161,10 @@ fn snapshot_hits(tx: &mut dyn Tx, project: &Project, needle: &str) -> MiniResult
         if !p.haystack.iter().any(|h| contains(h, needle)) {
             continue;
         }
-        let head = current[&(p.source.to_string(), p.base.to_lowercase())];
+        let head = group(i)
+            .and_then(|key| current.get(&key))
+            .copied()
+            .unwrap_or(i);
         let created_by = if let Some(by) = authors.get(&s.created_by) {
             by.clone()
         } else {
@@ -171,6 +183,7 @@ fn snapshot_hits(tx: &mut dyn Tx, project: &Project, needle: &str) -> MiniResult
             at: s.created_at,
             by: Some(created_by),
             revision: (p.source == "packet").then_some(p.revision),
+            packet_id: lineages.get(&s.id).cloned(),
             superseded_by: (head != i).then(|| shared[head].id.clone()),
         });
     }
@@ -179,7 +192,7 @@ fn snapshot_hits(tx: &mut dyn Tx, project: &Project, needle: &str) -> MiniResult
 
 struct Parsed {
     source: &'static str,
-    /// The title without a packet's " (vN)" suffix: what a revision chain shares.
+    /// Note title; packets use only their Portal lineage.
     base: String,
     revision: i64,
     /// Plain text a result is matched on and quoted from.
@@ -210,16 +223,10 @@ fn parse(s: &SnapshotRow) -> Option<Parsed> {
                         format!("{t} — {u} — {n}")
                     });
                 }
-                let base = v["title"]
-                    .as_str()
-                    .map(str::trim)
-                    .filter(|t| !t.is_empty())
-                    .map(String::from)
-                    .unwrap_or_else(|| strip_revision(&s.title));
                 let n = entries.len();
                 return Some(Parsed {
                     source: "packet",
-                    base,
+                    base: String::new(),
                     revision: v["revision"].as_i64().unwrap_or(1).max(1),
                     text: format!(
                         "{n} page{}: {}",
@@ -239,20 +246,6 @@ fn parse(s: &SnapshotRow) -> Option<Parsed> {
         text: s.content.clone(),
         haystack: vec![s.title.clone(), s.content.clone()],
     })
-}
-
-/// "Vendor shortlist (v3)" → "Vendor shortlist".
-fn strip_revision(title: &str) -> String {
-    let t = title.trim();
-    if let Some(open) = t.rfind(" (v") {
-        let tail = &t[open + 3..];
-        if let Some(num) = tail.strip_suffix(')') {
-            if !num.is_empty() && num.chars().all(|c| c.is_ascii_digit()) {
-                return t[..open].trim().to_string();
-            }
-        }
-    }
-    t.to_string()
 }
 
 fn contains(hay: &str, needle: &str) -> bool {
@@ -285,16 +278,6 @@ fn snippet(text: &str, needle: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn revision_suffix_is_stripped_only_when_numeric() {
-        assert_eq!(strip_revision("Vendor shortlist (v3)"), "Vendor shortlist");
-        assert_eq!(
-            strip_revision("Vendor shortlist (vendor)"),
-            "Vendor shortlist (vendor)"
-        );
-        assert_eq!(strip_revision("Plain"), "Plain");
-    }
 
     #[test]
     fn snippet_centres_on_the_match() {

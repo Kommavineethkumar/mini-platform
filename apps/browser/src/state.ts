@@ -3,6 +3,7 @@ import { computed, signal } from "@preact/signals";
 import { addBookmark, addFolder, emptyBookmarks, removeBookmark, removeFolder, moveBookmark } from "./core/bookmarks";
 import { recordVisit, updateTitle } from "./core/history";
 import { fromHost, mergeHistory, toHostBody, type HostHistoryRow } from "./core/hostHistory";
+import { saveBatcher } from "./core/saveBatch";
 import { TAB_WRITE_ATTEMPTS, tabWriter } from "./core/tabStore";
 import { emptyTabs, restoreTabs, splitPrivate, tabsReducer, type TabAction } from "./core/tabs";
 import { DEFAULT_SETTINGS, KV, type BookmarksState, type HistoryEntry, type Settings, type Tab, type TabsState } from "./core/types";
@@ -34,6 +35,7 @@ export function readSettings(raw: Record<string, unknown> | undefined): Settings
   if (raw.searchEngine === "google" || raw.searchEngine === "bing" || raw.searchEngine === "duckduckgo") s.searchEngine = raw.searchEngine;
   if (typeof raw.homePage === "string" && raw.homePage.trim()) s.homePage = raw.homePage.trim();
   if (typeof raw.sleepAfterMinutes === "number" && raw.sleepAfterMinutes >= 0) s.sleepAfterMinutes = raw.sleepAfterMinutes;
+  if (typeof raw.maxLiveTabs === "number" && Number.isFinite(raw.maxLiveTabs) && raw.maxLiveTabs >= 0) s.maxLiveTabs = Math.floor(raw.maxLiveTabs);
   if (typeof raw.blockThirdPartyCookies === "boolean") s.blockThirdPartyCookies = raw.blockThirdPartyCookies;
   if (raw.tabStrip === "auto" || raw.tabStrip === "always" || raw.tabStrip === "never") s.tabStrip = raw.tabStrip;
   if (typeof raw.askBeforeEngineSwitch === "boolean") s.askBeforeEngineSwitch = raw.askBeforeEngineSwitch;
@@ -116,24 +118,51 @@ function publishTabs(base: TabsState) {
   }
 }
 
-/** Apply tab actions on top of the latest stored state, then store the result. */
-export function dispatch(...actions: TabAction[]): Promise<TabsState> {
-  const local = tabs.peek();
-  if (!pendingTabs.length) settledTabs = local;
-  pendingTabs.push(actions);
-  // Queue before publishing: a signal effect can synchronously dispatch another action.
-  const saved = enqueue(async () => {
+/** Debounce for batches of only cosmetic tab changes (see core/saveBatch.ts); a quit or hidden page flushes them. */
+export const TAB_SAVE_DEBOUNCE_MS = 500;
+const TAB_SAVE_MAX_WAIT_MS = 2000;
+
+/** Changes nothing else depends on being stored at once: a late title, which tab is in front, a last-used time. */
+const cosmetic = (a: TabAction) =>
+  a.type === "activate" || a.type === "touch" || (a.type === "update" && Object.keys(a.patch).every((k) => k === "title"));
+
+// One read and compare-and-swap write per batch, not per dispatch: dispatches join the batch until its save starts.
+const tabSaves = saveBatcher<TabAction, TabsState>({
+  run: async (groups) => {
+    const actions = groups.flat();
     const base = settledTabs;
     const next = await saveTabs(actions, base).catch((e) => {
       console.warn("tabs not saved", e);
       return actions.reduce(tabsReducer, base);
     });
-    pendingTabs.shift();
+    pendingTabs.splice(0, groups.length);
     publishTabs(next);
     return next;
-  });
+  },
+  urgent: (a) => !cosmetic(a),
+  enqueue: (job) => { void enqueue(job); },
+  debounceMs: TAB_SAVE_DEBOUNCE_MS,
+  maxWaitMs: TAB_SAVE_MAX_WAIT_MS,
+});
+
+/**
+ * Apply tab actions on top of the latest stored state, then store the result. The returned promise settles once it
+ * is stored. A dispatch of only cosmetic actions that nobody waits on is stored within `TAB_SAVE_DEBOUNCE_MS`, with
+ * whatever else is dispatched meanwhile; awaiting it (or `.then`) stores it at once.
+ */
+export function dispatch(...actions: TabAction[]): Promise<TabsState> {
+  const local = tabs.peek();
+  if (!pendingTabs.length) settledTabs = local;
+  pendingTabs.push(actions);
+  // Queue before publishing: a signal effect can synchronously dispatch another action (it joins this batch).
+  const saved = tabSaves.add(actions);
   tabs.value = actions.reduce(tabsReducer, local);
   return saved;
+}
+
+/** Store tab changes still waiting for their debounce. Called on pagehide, a hidden page and beforeunload. */
+export function flushTabs(): Promise<void> {
+  return tabSaves.flush();
 }
 
 /** Re-read tabs written by other views (sidebar, other panes). Keeps this view's active tab. */
@@ -213,7 +242,12 @@ async function mirrorToHost(visits: PendingVisit[], titles: { url: string; title
   if (posted.length) hostHistory.value = [...hostHistory.value, ...posted];
 }
 
-if (typeof window !== "undefined") window.addEventListener("pagehide", () => { void flushHistory(); });
+// Leaving (quit, reload, view closed) or going to the background: store what still waits, tabs first.
+if (typeof window !== "undefined") {
+  window.addEventListener("pagehide", () => { void flushTabs(); void flushHistory(); });
+  window.addEventListener("beforeunload", () => { void flushTabs(); });
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") void flushTabs(); });
+}
 
 export async function loadHistory() {
   history.value = (await mini.kv.get<HistoryEntry[]>(KV.history)) ?? [];

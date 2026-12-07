@@ -1,0 +1,483 @@
+import { request as httpRequest } from "node:http";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { signal } from "@preact/signals";
+import type { ResearchPacket } from "../core/share";
+import type { PacketRevisionLink } from "../packetRevisionLink";
+
+let versioned = false;
+let nextAction: (() => unknown) | undefined;
+let discoveryError: Error | undefined;
+const failAction = (e: Error) => { nextAction = () => { throw e; }; };
+const revisionLink: PacketRevisionLink = { account: "fixture", projectId: "p-1", packetId: "existing-packet-uuid", snapshotId: "saved-revision-2", revision: 2 };
+let revisionFixture = false;
+let fixtureLatest = 2;
+let fixtureAuthor = "me";
+const originalPage = { url: "https://old.example/pricing", title: "Original pricing", note: "Original note", excerpt: "Original exact quote",
+  kind: "quote", addedAt: 1, capturedAt: 2, pageHash: "f1:0123456789abcdef" };
+type PostBody = { content: string; submissionId?: string; baseRevision?: number; [key: string]: unknown };
+type PortalReply = { content: string; receipt: { snapshotId: string } };
+const request = vi.fn(async (_account: string, method: string, path: string, _body?: PostBody) => {
+  if (path === "/me" && discoveryError) { const error = discoveryError; discoveryError = undefined; throw error; }
+  if (path === "/me") return { user: { id: "me" }, researchPacketRevisions: versioned, orgs: [{ id: "org-1", name: "Pilot", workspaces: [{ id: "ws-1", name: "Working", projects: [{ id: "p-1", name: "Research" }, { id: "p-2", name: "Other project" }] }] }] };
+  if (nextAction) { const next = nextAction; nextAction = undefined; return next(); }
+  if (revisionFixture && method === "GET" && path === "/snapshots/saved-revision-2") return {
+    snapshot: { id: revisionLink.snapshotId, projectId: "p-1", createdBy: { id: fixtureAuthor }, packetLineage: { packetId: revisionLink.packetId, revision: 2 } },
+    content: JSON.stringify({ type: "research-packet", version: 1, title: "Original packet", revision: 2, entries: [originalPage] }),
+  };
+  if (revisionFixture && method === "GET" && path.endsWith(revisionLink.packetId)) return { packetId: revisionLink.packetId,
+    revisions: [{ snapshotId: fixtureLatest === 2 ? revisionLink.snapshotId : "different-revision", revision: fixtureLatest, readable: true }] };
+  if (versioned) return { packetId: path.split("/")[4], receipt: { snapshotId: "saved-1", revision: (_body?.baseRevision ?? 0) + 1, publishedAt: 1, readable: true } };
+  if (method !== "POST") throw new Error("Unexpected read");
+  return { snapshot: { id: "packet-1" }, path: "/fixture/packet-1" };
+});
+const tabs = signal({ tabs: [{ id: "one", title: "Fixture A", url: "https://fixture.invalid/a", private: false }] });
+const bookmarks = signal({ items: [] });
+const initialContext = { account: "fixture", workspace: "workspace1" };
+type TestContext = typeof initialContext;
+const subscribers = new Set<(value: TestContext) => void>();
+const stored = new Map<string, unknown>();
+const compareExchange = vi.fn(async (key: string, expected: unknown, replacement: unknown, workspace: string) => {
+  if (workspace !== client.context.workspace) throw new Error("workspace changed");
+  const scoped = `${workspace}:${key}`;
+  if (JSON.stringify(stored.get(scoped)) !== JSON.stringify(expected)) return false;
+  if (replacement === undefined) stored.delete(scoped);
+  else stored.set(scoped, structuredClone(replacement));
+  return true;
+});
+const client = {
+  context: initialContext, portal: { request },
+  on: (_name: string, handler: (value: TestContext) => void) => {
+    subscribers.add(handler);
+    return () => subscribers.delete(handler);
+  },
+  kv: {
+    get: async (key: string, workspace: string) => {
+      if (workspace !== client.context.workspace) throw new Error("workspace changed");
+      return structuredClone(stored.get(`${workspace}:${key}`));
+    },
+    compareExchange,
+  },
+};
+vi.mock("../mini", () => ({ mini: client }));
+vi.mock("../state", () => ({ tabs, bookmarks }));
+const copyText = vi.fn(async (_text: string) => true);
+vi.mock("../tabActions", () => ({ copyText, useOcclusion: vi.fn() }));
+const { PacketDialog } = await import("./PacketDialog");
+
+let root: HTMLElement;
+let excerpt: string | undefined;
+const preview = () => document.querySelector('[aria-label="What will be sent"]');
+const send = async () => {
+  const button = [...document.querySelectorAll("button")].find((b) => /^Send(?: (?:new|revised) packet)?$/.test(b.textContent?.trim() ?? ""));
+  expect(button, "Send button").toBeDefined();
+  await act(async () => { button?.click(); });
+};
+const posts = () => request.mock.calls.filter(([, method]) => method === "POST");
+const click = async (label: string) => {
+  const button = [...document.querySelectorAll("button")].find((b) => b.textContent === label);
+  expect(button, label).toBeDefined();
+  await act(async () => { button?.click(); });
+};
+
+async function openDialog(pick = true) {
+  await act(async () => { render(null, root); });
+  await act(async () => { render(h(PacketDialog, { excerptOf: () => excerpt, onClose: () => {} }), root); });
+  if (!pick) return;
+  const choice = document.querySelector<HTMLInputElement>('[aria-label="Pages to include"] input[type="checkbox"]');
+  expect(choice).not.toBeNull();
+  await act(async () => { choice?.click(); });
+}
+
+beforeEach(async () => {
+  request.mockClear();
+  copyText.mockClear();
+  compareExchange.mockClear();
+  stored.clear();
+  client.context = initialContext;
+  versioned = false; nextAction = undefined; discoveryError = undefined;
+  revisionFixture = false; fixtureLatest = 2; fixtureAuthor = "me";
+  excerpt = "Current article text";
+  root = document.createElement("div");
+  document.body.appendChild(root);
+  await openDialog();
+});
+afterEach(() => { render(null, root); root.remove(); });
+
+it("asks for a new review when a long-open standalone draft can now be sent with history", async () => {
+  expect(preview()?.textContent).toContain("standalone copy");
+  versioned = true;
+  await send();
+  expect(posts()).toHaveLength(0);
+  expect(stored.size).toBe(0);
+  expect(preview()?.textContent).toContain("This starts a new packet");
+  expect(preview()?.textContent).toContain("Current article text");
+  expect(document.body.textContent).toContain("Review the updated preview");
+  await send();
+  await vi.waitFor(() => expect(posts()).toHaveLength(1));
+  expect(posts()[0]?.[2]).toContain("/research-packets/");
+});
+
+it("keeps the reviewed draft when the Portal capability check is unavailable", async () => {
+  discoveryError = new Error("Fixture connection timed out");
+  await send();
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Couldn’t check the destination"));
+  expect(preview()?.textContent).toContain("Current article text");
+  expect(posts()).toHaveLength(0);
+  expect(stored.size).toBe(0);
+});
+
+it("shows the exact excerpt and URL before POST, and posts the previewed content", async () => {
+  expect(preview()?.textContent).toContain("https://fixture.invalid/a");
+  expect(preview()?.textContent).toContain("Current article text");
+  expect(posts()).toHaveLength(0);
+  await send();
+  expect(posts()).toHaveLength(1);
+  const first = posts()[0];
+  if (!first) throw new Error("no post");
+  const [account, , path, body] = first;
+  expect(account).toBe("fixture");
+  expect(path).toBe("/orgs/org-1/snapshots");
+  expect(body).toMatchObject({ visibility: "org", projectId: "p-1" });
+  const packet: ResearchPacket = JSON.parse(body?.content ?? "");
+  expect(packet.entries).toMatchObject([{ url: "https://fixture.invalid/a", title: "Fixture A", excerpt: "Current article text" }]);
+});
+
+it("does not post a stale preview; the user must review and send the refreshed link-only packet", async () => {
+  excerpt = undefined; // Reader's source changed before the click but its new value has not rendered yet.
+  await send();
+  expect(posts()).toHaveLength(0);
+  expect(document.querySelector('[role="alert"]')?.textContent).toContain("Review the updated preview");
+  expect(preview()?.textContent).toContain("Link only");
+  expect(preview()?.textContent).not.toContain("Current article text");
+  await send();
+  expect(posts()).toHaveLength(1);
+  const packet: ResearchPacket = JSON.parse(posts()[0]?.[3]?.content ?? "");
+  expect(packet.entries[0]).toMatchObject({ url: "https://fixture.invalid/a" });
+  expect(packet.entries[0]).not.toHaveProperty("excerpt");
+});
+
+it("confirms the legacy destination as a standalone packet, and disables edits until Portal answers", async () => {
+  const input = document.querySelector<HTMLInputElement>('input[aria-label="Title"]')
+    ?? document.querySelector<HTMLInputElement>('label[for] + input[type="text"]')
+    ?? [...document.querySelectorAll("input")].find((i) => i.value === "Research packet");
+  if (!input) throw new Error("No title field");
+  await act(async () => { input.value = "Receipt verification"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  const project = document.querySelector("select");
+  if (!project) throw new Error("No project picker");
+  let finish = () => {};
+  const pending = new Promise<Awaited<ReturnType<typeof request>>>((resolve) => {
+    finish = () => resolve({ snapshot: { id: "saved-packet" }, path: "/fixture/saved-packet" });
+  });
+  nextAction = () => pending;
+  await send();
+  expect(posts()).toHaveLength(1);
+  const packet: ResearchPacket = JSON.parse(posts()[0]?.[3]?.content ?? "");
+  try {
+    expect(project.disabled).toBe(true);
+    expect(input.disabled).toBe(true);
+    expect([...document.querySelectorAll("button")].find((b) => b.textContent === "Cancel")?.disabled).toBe(true);
+  } finally {
+    await act(async () => { finish(); await pending; });
+  }
+  expect(posts()[0]?.[3]).toMatchObject({ projectId: "p-1" });
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Packet sent"));
+  expect(document.body.textContent).toContain("can view “Research”");
+  expect(packet.revision).toBe(1);
+  expect(document.body.textContent).toContain("standalone packet");
+  expect(document.body.textContent).not.toContain("This is revision");
+});
+
+it("sends two explicitly new packets with the same title as independent Portal histories", async () => {
+  versioned = true;
+  await openDialog();
+  expect(preview()?.textContent).toContain("This starts a new packet");
+  await send();
+  await vi.waitFor(() => expect(document.body.textContent).toContain("This is revision 1."));
+  await click("Done");
+  await vi.waitFor(() => expect(stored.size).toBe(0));
+  await openDialog();
+  await send();
+  await vi.waitFor(() => expect(posts()).toHaveLength(2));
+  const [first, second] = posts();
+  expect(first?.[2]).toMatch(/^\/projects\/p-1\/research-packets\/[0-9a-f-]+$/);
+  expect(second?.[2]).not.toBe(first?.[2]);
+  expect(first?.[3].submissionId).not.toBe(second?.[3].submissionId);
+  expect(first?.[3]).toMatchObject({ baseRevision: 0, title: "Research packet", entries: [{ excerpt: "Current article text" }] });
+  expect(second?.[3].title).toBe(first?.[3].title);
+});
+
+it("checks an uncertain send with GET, never falling back or issuing a second write", async () => {
+  versioned = true;
+  await openDialog();
+  failAction(new Error("Response lost"));
+  await send();
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Check packet send"));
+  const first = posts()[0];
+  if (!first) throw new Error("no post");
+  const [account, , path, body] = first;
+  expect(stored.size).toBe(1);
+  expect([...stored.values()]).toEqual([{
+    projectId: "p-1", packetId: path.split("/").at(-1), submissionId: body.submissionId, baseRevision: 0,
+  }]);
+  await openDialog(false);
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Check packet send"));
+  expect(request.mock.calls.filter(([, method, path]) => method === "GET" && path.includes("/submissions/"))).toHaveLength(0);
+  const check = [...document.querySelectorAll("button")].find((b) => b.textContent === "Check Portal");
+  expect(check).toBeDefined();
+  failAction(Object.assign(new Error("Not visible"), { status: 404 }));
+  await act(async () => { check?.click(); });
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Nothing was sent again"));
+  expect(posts()).toHaveLength(1);
+  await act(async () => { check?.click(); });
+  expect(request.mock.calls.slice(-2)).toEqual([
+    [account, "GET", `${path}/submissions/${body.submissionId}`],
+    [account, "GET", `${path}/submissions/${body.submissionId}`],
+  ]);
+  expect(posts()).toHaveLength(1);
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Packet sent"));
+  expect(document.body.textContent).toContain("This is revision 1.");
+  await click("Done");
+  await vi.waitFor(() => expect(stored.size).toBe(0));
+});
+
+it("keeps the preview on a refused versioned send without trying the legacy route", async () => {
+  versioned = true;
+  await openDialog();
+  failAction(Object.assign(new Error("Project is no longer available"), { status: 404 }));
+  await send();
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Project is no longer available"));
+  expect(preview()?.textContent).toContain("Current article text");
+  expect(posts()).toHaveLength(1);
+  expect(posts()[0]?.[2]).toContain("/research-packets/");
+  expect(document.body.textContent).not.toContain("Packet sent");
+});
+
+it("only one open draft can reserve the pending slot and the other pane observes it", async () => {
+  versioned = true;
+  await openDialog();
+  const second = document.createElement("div");
+  document.body.appendChild(second);
+  try {
+    await act(async () => { render(h(PacketDialog, { excerptOf: () => excerpt, onClose: () => {} }), second); });
+    const boxes = [...document.querySelectorAll<HTMLInputElement>('[aria-label="Pages to include"] input[type="checkbox"]')];
+    expect(boxes).toHaveLength(2);
+    await act(async () => { boxes[1]?.click(); });
+    const buttons = [...document.querySelectorAll("button")].filter((b) => b.textContent === "Send new packet");
+    expect(buttons).toHaveLength(2);
+    await act(async () => { buttons.forEach((b) => { b.click(); }); });
+    await vi.waitFor(() => expect(document.body.textContent).toContain("Another Browser view already has a send to check."));
+    expect(posts()).toHaveLength(1);
+  } finally { await act(async () => { render(null, second); }); second.remove(); }
+});
+
+it("does not show or check the previous account's send while another account or workspace is active", async () => {
+  versioned = true;
+  await openDialog();
+  failAction(new Error("Response lost"));
+  await send();
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Check packet send"));
+  const switchTo = (ctx: TestContext) => act(async () => {
+    client.context = ctx;
+    for (const subscriber of subscribers) subscriber(ctx);
+  });
+  await switchTo({ ...initialContext, account: "another" });
+  expect(document.body.textContent).not.toContain("Check packet send");
+  await switchTo({ ...initialContext, workspace: "workspace2" });
+  expect(document.body.textContent).not.toContain("Check packet send");
+  await switchTo(initialContext);
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Check packet send"));
+  expect(posts()).toHaveLength(1);
+});
+
+it("never posts if the local check could not be durably reserved", async () => {
+  versioned = true;
+  await openDialog();
+  compareExchange.mockRejectedValueOnce(new Error("storage offline"));
+  await send();
+  await vi.waitFor(() => expect(document.body.textContent).toContain("storage offline"));
+  expect(posts()).toHaveLength(0);
+});
+
+it("requires an explicit second confirmation to forget a missing receipt, without resending", async () => {
+  versioned = true;
+  await openDialog();
+  failAction(new Error("Response lost"));
+  await send();
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Check packet send"));
+  failAction(Object.assign(new Error("Not visible"), { status: 404 }));
+  await click("Check Portal");
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Forget this check"));
+  await click("Forget this check…");
+  expect(document.body.textContent).toContain("does not cancel the earlier send");
+  expect(stored.size).toBe(1);
+  await click("Forget local check");
+  await vi.waitFor(() => expect(stored.size).toBe(0));
+  expect(posts()).toHaveLength(1);
+});
+
+it("does not post if the app closes before the reservation returns", async () => {
+  versioned = true;
+  await openDialog();
+  const exchange = compareExchange.getMockImplementation();
+  if (!exchange) throw new Error("missing exchange fixture");
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  compareExchange.mockImplementationOnce(async (...args) => {
+    const won = await exchange(...args);
+    await held;
+    return won;
+  });
+  await send();
+  await vi.waitFor(() => expect(stored.size).toBe(1));
+  await act(async () => { render(null, root); });
+  release();
+  await vi.waitFor(() => expect(stored.size).toBe(0));
+  expect(posts()).toHaveLength(0);
+});
+
+async function openRevision() {
+  versioned = true;
+  revisionFixture = true;
+  await act(async () => { render(null, root); });
+  await act(async () => { render(h(PacketDialog, { revisionLink, excerptOf: () => excerpt, onClose: () => {} }), root); });
+}
+
+it("does not downgrade a reviewed revision to a standalone packet", async () => {
+  await openRevision();
+  await vi.waitFor(() => expect(preview()?.textContent).toContain("Original exact quote"));
+  versioned = false;
+  await send();
+  expect(posts()).toHaveLength(0);
+  expect(stored.size).toBe(0);
+  expect(document.body.textContent).toContain("This destination cannot accept packet revisions");
+  expect([...document.querySelectorAll("button")].find(b => b.textContent === "Send revised packet")?.disabled).toBe(true);
+  versioned = true;
+  await click("Check Portal again");
+  await vi.waitFor(() => expect(preview()?.textContent).toContain("Original exact quote"));
+  await send();
+  await vi.waitFor(() => expect(posts()).toHaveLength(1));
+  expect(posts()[0]?.[2]).toBe(`/projects/p-1/research-packets/${revisionLink.packetId}`);
+});
+
+it("opens the author’s exact saved base, carries its captured evidence, and sends one intentional revision", async () => {
+  await openRevision();
+  await vi.waitFor(() => expect(preview()?.textContent).toContain("Original exact quote"));
+  expect(document.body.textContent).toContain("Based on revision 2");
+  expect(posts()).toHaveLength(0);
+  const input = document.querySelector<HTMLInputElement>('input[aria-label="Note for Original pricing"]');
+  expect(input?.value).toBe("Original note");
+  if (input) await act(async () => { input.value = "Reviewed update"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  const tab = [...document.querySelectorAll<HTMLInputElement>('[aria-label="Pages to include"] input[type="checkbox"]')][1];
+  await act(async () => { tab?.click(); });
+  await send();
+  await vi.waitFor(() => expect(document.body.textContent).toContain("This is revision 3."));
+  expect(posts()).toHaveLength(1);
+  expect(posts()[0]?.[2]).toBe(`/projects/p-1/research-packets/${revisionLink.packetId}`);
+  expect(posts()[0]?.[3]).toMatchObject({ baseRevision: 2, title: "Original packet",
+    entries: [{ ...originalPage, note: "Reviewed update" }, { title: "Fixture A", excerpt: "Current article text" }] });
+});
+
+it("keeps a competing revision’s draft visible after the Portal refuses a stale base", async () => {
+  await openRevision();
+  await vi.waitFor(() => expect(preview()?.textContent).toContain("Original exact quote"));
+  failAction(Object.assign(new Error("Newer version"), { status: 409, detail: { code: "stale_packet_revision" } }));
+  await send();
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Your draft is still here"));
+  expect(preview()?.textContent).toContain("Original exact quote");
+  expect([...document.querySelectorAll("button")].find((b) => b.textContent === "Send revised packet")?.disabled).toBe(true);
+  expect(stored.size).toBe(0);
+  expect(posts()).toHaveLength(1);
+});
+
+it("copies only the reviewed notes and their page references after a newer revision wins", async () => {
+  await openRevision();
+  await vi.waitFor(() => expect(preview()?.textContent).toContain("Original exact quote"));
+  const note = document.querySelector<HTMLInputElement>('input[aria-label="Note for Original pricing"]');
+  if (!note) throw new Error("no note input");
+  await act(async () => { note.value = "  Keep this review detail  "; note.dispatchEvent(new Event("input", { bubbles: true })); });
+  failAction(Object.assign(new Error("Newer version"), { status: 409, detail: { code: "stale_packet_revision" } }));
+  await send();
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Your draft is still here"));
+  expect(copyText).not.toHaveBeenCalled();
+  copyText.mockResolvedValueOnce(false);
+  await click("Copy draft notes");
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Your notes are still visible"));
+  expect(preview()?.textContent).toContain("Keep this review detail");
+  await click("Copy draft notes");
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Draft notes copied"));
+  const reviewed = "Original pricing\nhttps://old.example/pricing\nKeep this review detail";
+  expect(copyText.mock.calls).toEqual([[reviewed], [reviewed]]);
+  expect(posts()).toHaveLength(1);
+  expect(stored.size).toBe(0);
+  expect([...document.querySelectorAll("button")].find((b) => b.textContent === "Send revised packet")?.disabled).toBe(true);
+});
+
+it("does not offer to revise an old or someone else’s packet", async () => {
+  fixtureLatest = 3;
+  await openRevision();
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Review the latest copy"));
+  expect(preview()).toBeNull();
+  fixtureLatest = 2;
+  fixtureAuthor = "another-user";
+  await openRevision();
+  await vi.waitFor(() => expect(document.body.textContent).toContain("could not confirm that this is your saved packet revision"));
+  expect(preview()).toBeNull();
+  expect(posts()).toHaveLength(0);
+});
+
+if (process.env.MINI_P89_BROWSER_PROJECT) it("re-reviews an open Browser packet when a real Portal gains revision support", async () => {
+  const loopback = (base: string | undefined) => {
+    const u = new URL(base ?? "");
+    if (u.protocol !== "http:" || u.hostname !== "127.0.0.1" || !u.port) throw new Error("Expected disposable loopback Portal.");
+    return u;
+  };
+  const older = loopback(process.env.MINI_P89_OLDER_PORTAL);
+  const current = loopback(process.env.MINI_P44_PORTAL);
+  const { MINI_P44_FACILITATOR: author, MINI_P44_REVIEWER: teammate, MINI_P89_BROWSER_PROJECT: project } = process.env;
+  if (!author || !teammate || !project) throw new Error("Missing fixture identity.");
+  const call = (upstream: URL, token: string, method: string, path: string, body?: unknown) => new Promise<PortalReply>((resolve, reject) => {
+    const payload = body === undefined ? undefined : JSON.stringify(body);
+    const req = httpRequest(upstream.origin + upstream.pathname.replace(/\/$/, "") + path, { method, headers: {
+      authorization: `Bearer ${token}`, ...(payload ? { "content-type": "application/json", "content-length": Buffer.byteLength(payload) } : {}),
+    } }, res => {
+      let bytes = "";
+      res.setEncoding("utf8"); res.on("data", chunk => { bytes += chunk; });
+      res.on("end", () => {
+        try {
+          const response = JSON.parse(bytes);
+          (res.statusCode ?? 500) < 400 ? resolve(response) : reject(new Error(response?.error?.message ?? "Portal refused"));
+        } catch (e) { reject(e); }
+      });
+    });
+    req.on("error", reject); req.setTimeout(2000, () => req.destroy(new Error("Loopback Portal timed out"))); req.end(payload);
+  });
+
+  let upstream = older;
+  let snapshot = "";
+  const ordinaryFixture = request.getMockImplementation();
+  request.mockImplementation(async (account, method, path, body) => {
+    expect(account).toBe(initialContext.account);
+    const response = await call(upstream, author, method, path, body);
+    if (method === "POST") snapshot = response.receipt.snapshotId;
+    return response;
+  });
+  request.mockClear();
+  try {
+    await openDialog();
+    await vi.waitFor(() => expect(preview()?.textContent).toContain("standalone copy"));
+    upstream = current;
+    await send();
+    await vi.waitFor(() => expect(preview()?.textContent).toContain("This starts a new packet"));
+    expect(posts()).toHaveLength(0);
+    expect(stored.size).toBe(0);
+    expect(preview()?.textContent).toContain("Current article text");
+    await send();
+    await vi.waitFor(() => expect(document.body.textContent).toContain("This is revision 1."));
+    expect(posts()).toHaveLength(1);
+    expect(posts()[0]?.[2]).toContain(`/projects/${project}/research-packets/`);
+    const received = await call(current, teammate, "GET", `/snapshots/${snapshot}`);
+    expect(JSON.parse(received.content)).toMatchObject({ revision: 1, entries: [{ excerpt: "Current article text" }] });
+  } finally { if (ordinaryFixture) request.mockImplementation(ordinaryFixture); }
+});

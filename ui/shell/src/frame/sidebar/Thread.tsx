@@ -1,0 +1,370 @@
+// Thread layout (docs/design/sidebar-redesign/DESIGN.md, direction E "Thread + Lens", and "Adaptive sidebar"). One list in three
+// lenses, one tap apart: Day (stacks as beads on a time spine, newest first), Stacks (groups in the person's own order) and
+// Tabs (one flat list). The lens is remembered per app (state/sidebar.ts `lensFor`; a small dot says it came from the app).
+// It adapts to the shell: an app header with the focused app's quick actions, rows of apps that are not open or on screen step
+// back (`data-back`), and with two or more panes open a pane map and a pane mark on each row that is on screen. The pure parts
+// (beads, lenses, app context, pane map) are state/threadModel.ts; rows are the shared EntryRow. Styles: thread.css.
+import "./thread.css";
+import type { ComponentChildren } from "preact";
+import { useRef, useState } from "preact/hooks";
+import { AppIcon, Icon, rovingNext, shortcutTitle, useFlip } from "@mini/kit";
+import { api } from "../../api/client";
+import { accentFor, accentPref, contrastPref } from "../../state/appearance";
+import { appLooks, effectiveLook } from "../../state/appLooks";
+import { CORE } from "../../state/layout";
+import { appName, entries, folded, lensFor, lensIsAuto, now, setLens, toggleFold } from "../../state/sidebar";
+import { keyOf, pileSubtitle, type Pile, type SbEntry } from "../../state/sidebarModel";
+import { appById, focusView, focused, layout, resolvedTheme } from "../../state/store";
+import {
+  LENSES, NO_PILE, appContext, buildLensStacks, buildLensTabs, buildThread, isBack, onScreenApps, paneColumns, paneMap,
+  type AppContext, type Bead, type Lens, type LensGroup, type PaneCell, type PaneMap, type RibbonHour,
+} from "../../state/threadModel";
+import { pressTopbarAction, running, strip } from "../../state/topbarActions";
+import { sidebarCommand } from "./commands";
+import { endDrag, placeExternal, sbDrag } from "./dnd";
+import { EntryIcon, EntryRow, Moon, PANE_LABEL, type MenuAt } from "./rows";
+import { PileThumbs, pileDrop, tidyLoose } from "./Stacks";
+
+// ---------------------------------------------------------------- what is in front
+
+interface View {
+  /** The app of the focused pane; null on a core page (Settings, Library) or with nothing open. */
+  appId: string | null;
+  ctx: AppContext;
+  map: PaneMap;
+}
+
+/** The focused app, which apps are in front and the split. Reads signals: call it while rendering. */
+function viewOf(): View {
+  const f = focused.value;
+  const appId = f && f.appId !== CORE ? f.appId : null;
+  const list = entries.value;
+  return { appId, ctx: appContext(appId, onScreenApps(layout.value), list), map: paneMap(layout.value, f?.id, list, appName) };
+}
+
+/** The app's accent for the Now marker and its bead (its own look, else the global accent); null for the system accent. */
+function accentOf(appId: string | null): string | null {
+  if (!appId) return null;
+  return accentFor(effectiveLook(appId, appLooks.value, accentPref.value, contrastPref.value).accent, resolvedTheme.value).accent;
+}
+const accentVar = (appId: string | null) => accentOf(appId) ?? "var(--sb-accent)";
+
+/** Open or folded, by the `folded` set's convention: ids open by default are listed when folded, the others as `open:<id>` when opened. */
+const isOpen = (id: string, defaultOpen: boolean) => (defaultOpen ? !folded.value.has(id) : folded.value.has(`open:${id}`));
+const flip = (id: string, defaultOpen: boolean) => toggleFold(defaultOpen ? id : `open:${id}`);
+
+// ---------------------------------------------------------------- header: app, lens, pane map
+
+/** Radio group (arrow keys move the choice, Home and End jump). The dot says the choice came from the app; the arrow button goes back to it. */
+function LensControl({ appId }: { appId: string | null }) {
+  const cur = lensFor(appId);
+  const auto = lensIsAuto(appId);
+  const ref = useRef<HTMLDivElement>(null);
+  const items = LENSES.map((l) => ({ value: l.id }));
+  const pick = (l: Lens) => setLens(appId, l);
+  const move = (ev: KeyboardEvent) => {
+    const key = ev.key === "ArrowDown" ? "ArrowRight" : ev.key === "ArrowUp" ? "ArrowLeft" : ev.key;
+    const next = rovingNext(items, cur, key);
+    if (!next) return;
+    ev.preventDefault();
+    pick(next.value);
+    requestAnimationFrame(() => ref.current?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus());
+  };
+  return (
+    <div ref={ref} class="th-lens" role="radiogroup" aria-label="Sidebar view" onKeyDown={move}>
+      {LENSES.map((l) => {
+        const on = l.id === cur;
+        return (
+          // biome-ignore lint/a11y/useSemanticElements: a roving-tabindex radiogroup of styled buttons, per the ARIA radio group pattern
+          <button key={l.id} type="button" role="radio" aria-checked={on} tabIndex={on ? 0 : -1} title={l.hint}
+            aria-label={on && auto ? `${l.label}, chosen for this app` : undefined} onClick={() => pick(l.id)}>
+            {l.label}
+            {on && auto && <i class="th-auto" aria-hidden="true" />}
+          </button>
+        );
+      })}
+      {!auto && appId && <button type="button" class="th-reset" aria-label="Back to the view chosen for this app" title="Back to the view chosen for this app" onClick={() => setLens(appId, null)}><Icon name="refresh" size={12} /></button>}
+    </div>
+  );
+}
+
+/** One cell of the pane map. Click focuses the pane; a sidebar row dropped on it opens there (the existing sidebar drag and drop). */
+function CellButton({ c, span }: { c: PaneCell; span: PaneMap["span"] }) {
+  const [over, setOver] = useState(false);
+  const name = appName(c.appId);
+  const label = [c.dock ? "Dock" : name, c.title !== name ? c.title : "", PANE_LABEL[c.pane]].filter(Boolean).join(", ");
+  const drop = (ev: DragEvent) => {
+    const src = sbDrag.value;
+    setOver(false);
+    if (!src) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    if (src.appId === c.appId) { focusView(c.id); void sidebarCommand(src, "activate"); endDrag(); return; }
+    endDrag();
+    placeExternal({ appId: src.appId, title: src.title, x: ev.clientX, y: ev.clientY, entry: src }, c.dock ? "dock" : `swap:${c.col}`);
+  };
+  return (
+    <button type="button" class="th-cell" aria-pressed={c.focused} aria-label={label} title={label} data-over={over ? "" : undefined} data-dock={c.dock ? "" : undefined}
+      style={c.dock ? { gridColumn: span === "all" ? "1 / -1" : "1", gridRow: 2 } : { gridColumn: c.col + 1, gridRow: 1 }}
+      onClick={() => focusView(c.id)}
+      onDragOver={(ev: DragEvent) => { if (!sbDrag.value) return; ev.preventDefault(); if (ev.dataTransfer) ev.dataTransfer.dropEffect = "move"; if (!over) setOver(true); }}
+      onDragLeave={(ev: DragEvent) => { if (!(ev.relatedTarget instanceof Node && ev.currentTarget instanceof Node && ev.currentTarget.contains(ev.relatedTarget))) setOver(false); }}
+      onDrop={drop}>
+      <AppIcon src={api.iconUrl(c.appId)} size={13} fallback="box" />
+      <span class="t">{c.dock ? "Dock" : c.title}</span>
+    </button>
+  );
+}
+
+/** The split as a small proportional map: a cell per column sized by its weight, the dock as a strip under the first column or all of them. */
+function PaneMapView({ map }: { map: PaneMap }) {
+  return (
+    <div class="th-map" role="toolbar" aria-label="Open panes" style={{ gridTemplateColumns: paneColumns(map) }}>
+      {map.cells.map((c) => <CellButton key={c.id} c={c} span={map.span} />)}
+      {map.dock && <CellButton c={map.dock} span={map.span} />}
+    </div>
+  );
+}
+
+/**
+ * Goes under the search pill: the focused app (icon, name and up to three of its own quick actions: the top-bar actions it
+ * declares, `topbar.actions`), the lens control, and with two or more panes the pane map. Shows nothing app-specific on a core page.
+ */
+export function ThreadHeader() {
+  const v = viewOf();
+  const s = strip.value;
+  const acts = v.appId && s && !s.preview && s.appId === v.appId ? [...s.model.visible, ...s.model.more].slice(0, 3) : [];
+  const name = v.appId ? appById.value.get(v.appId)?.manifest.name ?? appName(v.appId) : "";
+  return (
+    <div class="th-head" style={{ "--th-accent": accentVar(v.appId) }}>
+      {v.appId && (
+        <div class="th-app">
+          <AppIcon src={api.iconUrl(v.appId)} size={16} fallback="box" />
+          <span class="nm">{name}</span>
+          {acts.map((a) => (
+            <button key={a.id} type="button" class="sb-ib" aria-label={a.title} title={a.shortcut ? shortcutTitle(a.title, a.shortcut) : a.title}
+              disabled={running.value.has(`${v.appId}/${a.id}`)} onClick={() => { if (v.appId) void pressTopbarAction(v.appId, a); }}>
+              <Icon name={a.icon} size={14} />
+            </button>
+          ))}
+        </div>
+      )}
+      <LensControl appId={v.appId} />
+      {v.map.cells.length + Number(!!v.map.dock) > 1 && <PaneMapView map={v.map} />}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- the list
+
+/** Tabs touched per hour today, coloured by stack. Read as a picture; the label gives the numbers. */
+function Ribbon({ hours }: { hours: RibbonHour[] }) {
+  const total = (h: RibbonHour) => h.segs.reduce((n, s) => n + s.n, 0);
+  const max = Math.max(1, ...hours.map(total));
+  const label = `Tabs touched today by hour: ${hours.map((h) => `${h.label} ${total(h)}`).join(", ")}`;
+  return (
+    <div class="th-ribbon">
+      <span class="sr-only">{label}</span>
+      {hours.map((h, i) => {
+        const n = total(h);
+        return (
+          <span class="col" key={h.hour} aria-hidden="true">
+            {n === 0 ? <span class="bars none" /> : (
+              <span class="bars" style={{ height: `${Math.round((n / max) * 100)}%` }}>
+                {h.segs.map((s) => <i key={s.id} style={{ "--c": s.color, flexGrow: s.n }} />)}
+              </span>
+            )}
+            {(i % 3 === 0 || i === hours.length - 1) && <span class="hr" aria-hidden="true">{h.label}</span>}
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
+export function ThreadList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
+  const v = viewOf();
+  const lens = lensFor(v.appId);
+  const root = useRef<HTMLDivElement>(null);
+  const list = entries.value;
+  // The open stack follows the selected row. A stack the person opened or folded by hand holds only until the selection moves on.
+  const selected = list.find((e) => e.selected);
+  const sel = selected ? keyOf(selected) : "";
+  const [pick, setPick] = useState<{ sel: string; id: string } | null>(null);
+  const chosen = pick && pick.sel === sel ? pick.id : undefined;
+
+  const t = now.value;
+  const day = lens === "day" ? buildThread(list, t, appName, v.ctx, chosen) : null;
+  const stacks = lens === "stacks" ? buildLensStacks(list, t, appName, v.ctx) : null;
+  const tabs = lens === "tabs" ? buildLensTabs(list, t, appName, v.ctx) : null;
+
+  // Rows slide to their place when the lens (or the order) changes: a stable key per row (the entry's key).
+  const order: string[] = [lens];
+  if (day) order.push(...day.beads.map((b) => (b.open ? b.pile.entries.map(keyOf).join("|") : b.id)), ...day.loose.map(keyOf));
+  if (stacks) order.push(...stacks.groups.flatMap((g) => g.pile.entries.map(keyOf)), ...stacks.loose.map(keyOf));
+  if (tabs) order.push(...tabs.rows.map((r) => keyOf(r.entry)));
+  useFlip(order, root, { selector: ".sb-item[data-flip-key]" });
+
+  const rowOf = (e: SbEntry, sibs: string, extra: { dim?: boolean; meta?: ComponentChildren; metaLabel?: string } = {}) => (
+    <EntryRow key={keyOf(e)} node={{ entry: e, children: [] }} onMenu={onMenu} snooze back={isBack(v.ctx, e)} pane={v.map.paneOf(e)} sibs={sibs} {...extra} />
+  );
+
+  const later = (items: { entry: SbEntry; label: string }[]) => {
+    if (!items.length) return null;
+    const open = isOpen("thread:later", false);
+    return (
+      <div class="th-later">
+        <button type="button" class="th-pill" aria-expanded={open} aria-label={`Later, ${items.length} snoozed`} onClick={() => flip("thread:later", false)}>
+          <Moon size={13} /><span class="grow">Later</span><span class="sb-meta num">{items.length}</span>
+        </button>
+        {open && items.map((l) => rowOf(l.entry, "later", { dim: true, metaLabel: `Snoozed until ${l.label}`, meta: <span class="sb-meta hx">{l.label}</span> }))}
+      </div>
+    );
+  };
+
+  /** Tabs in no stack: one tray (open while one of them is on screen), with Tidy. */
+  const tray = (loose: SbEntry[], active: boolean, piles: Pile[]) => {
+    if (!loose.length) return null;
+    const open = isOpen("thread:loose", active);
+    return (
+      <div class="th-tray">
+        <div class="sb-loose">
+          <span class="sb-fstack">{loose.slice(0, 3).map((e) => <EntryIcon key={keyOf(e)} e={e} size={13} />)}</span>
+          <button type="button" class="t" aria-expanded={open} onClick={() => flip("thread:loose", active)}>{loose.length} loose {loose.length === 1 ? "tab" : "tabs"}</button>
+          <button type="button" class="sb-tidy" onClick={() => tidyLoose(loose, piles)} aria-label="Tidy: ask the agent to sort loose tabs into piles"><Icon name="wand" size={13} />Tidy</button>
+        </div>
+        {open && loose.map((e) => rowOf(e, "thread:loose"))}
+      </div>
+    );
+  };
+
+  // ---- Day: the thread
+  const card = (b: Bead) => (
+    <button type="button" class="th-card" aria-expanded={b.open} aria-label={`${b.pile.title}, ${pileSubtitle(b.pile)}${b.live ? ", agent working" : ""}`}
+      onClick={() => setPick({ sel, id: b.open ? NO_PILE : b.id })} {...pileDrop(b.pile)}>
+      {!b.open && <PileThumbs p={b.pile} />}
+      <span class="tx"><span class="nm">{b.pile.title}</span><span class="sub">{pileSubtitle(b.pile)}</span></span>
+      <Icon name="right" size={10} stroke={2} />
+    </button>
+  );
+  const bead = (b: Bead) => (
+    <div class="sb-slot th-bead" key={b.id} style={{ "--c": b.color }}
+      data-open={b.open ? "" : undefined} data-live={b.live ? "" : undefined} data-back={b.forward ? undefined : ""}
+      data-focus={v.appId && b.pile.entries.some((e) => e.appId === v.appId) ? "" : undefined}>
+      <div class="tm">{b.label}</div>
+      <div class="bd">
+        {card(b)}
+        {b.open && b.pile.entries.map((e) => rowOf(e, `thread:${b.id}`))}
+      </div>
+    </div>
+  );
+
+  const dayView = (m: NonNullable<typeof day>) => {
+    const ribbonOpen = m.ribbon.length > 0 && isOpen("thread:ribbon", false);
+    const earlierOpen = m.earlier ? isOpen("thread:earlier", false) : false;
+    const empty = !m.beads.length && !m.earlier && !m.loose.length;
+    const tidyPiles = [...m.beads, ...(m.earlier?.beads ?? [])].map((b) => b.pile);
+    return (
+      <>
+        <div class="th-day">
+          {m.ribbon.length > 0 ? (
+            <button type="button" class="sb-now th-now" aria-expanded={ribbonOpen} aria-label={`Now, ${m.now.label}. ${ribbonOpen ? "Hide" : "Show"} today's activity by hour`} onClick={() => flip("thread:ribbon", false)}>
+              <span class="tm">{m.now.label}</span>
+              <span class="ln" />
+            </button>
+          ) : (
+            <div class="sb-now th-now">
+              <span class="sr-only">{`Now, ${m.now.label}`}</span>
+              <div class="tm" aria-hidden="true">{m.now.label}</div>
+              <div class="ln" aria-hidden="true" />
+            </div>
+          )}
+          {ribbonOpen && <Ribbon hours={m.ribbon} />}
+          {m.beads.map(bead)}
+          {m.earlier && (
+            <div class="sb-slot th-earlier">
+              <div class="tm" />
+              <div class="bd">
+                <div class="sb-item">
+                  <button type="button" class="sb-r" aria-expanded={earlierOpen} onClick={() => flip("thread:earlier", false)}
+                    aria-label={`${m.earlier.label}, ${m.earlier.beads.length} ${m.earlier.beads.length === 1 ? "stack" : "stacks"}`}>
+                    <span class="sb-fstack">{m.earlier.beads.slice(0, 3).flatMap((b) => b.pile.entries.slice(0, 1)).map((e) => <EntryIcon key={keyOf(e)} e={e} size={13} />)}</span>
+                    <span class="t" style={{ color: "var(--sb-label2)" }}>{m.earlier.label}</span>
+                    <span class="sb-right"><span class="sb-meta num">{m.earlier.beads.length} {m.earlier.beads.length === 1 ? "stack" : "stacks"}</span></span>
+                  </button>
+                </div>
+                {earlierOpen && m.earlier.beads.map((b) => (
+                  <div class="th-bead" key={b.id} data-back={b.forward ? undefined : ""}>{card(b)}</div>
+                ))}
+              </div>
+            </div>
+          )}
+          {tray(m.loose, m.looseActive, tidyPiles)}
+        </div>
+        {empty && <div class="sb-empty">Nothing yet today. What you open shows up here, by the hour.</div>}
+        {later(m.later)}
+      </>
+    );
+  };
+
+  // ---- Stacks: groups in your own order
+  const group = (g: LensGroup) => {
+    const id = `thread:grp:${g.id}`;
+    const open = isOpen(id, g.active);
+    return (
+      <div class="th-group" key={g.id} style={{ "--c": g.color }}
+        data-open={open ? "" : undefined} data-live={g.live ? "" : undefined} data-back={g.forward ? undefined : ""}>
+        <button type="button" class="th-ghead" aria-expanded={open} aria-label={`${g.pile.title}, ${pileSubtitle(g.pile)}${g.live ? ", agent working" : ""}`} onClick={() => flip(id, g.active)} {...pileDrop(g.pile)}>
+          <Icon name="right" size={10} stroke={2} />
+          <i class="th-dot" aria-hidden="true" />
+          <span class="nm">{g.pile.title}</span>
+          <span class="sb-meta num">{g.pile.entries.length}</span>
+        </button>
+        {open && g.pile.entries.map((e) => rowOf(e, `thread:${g.id}`))}
+      </div>
+    );
+  };
+  const stacksView = (m: NonNullable<typeof stacks>) => (
+    <>
+      {m.groups.map(group)}
+      {tray(m.loose, m.looseActive, m.groups.map((g) => g.pile))}
+      {!m.groups.length && !m.loose.length && <div class="sb-empty">No stacks yet. Tabs your apps group together show up here.</div>}
+      {later(m.later)}
+    </>
+  );
+
+  // ---- Tabs: one list, newest first, a dot for the stack
+  const tabsView = (m: NonNullable<typeof tabs>) => {
+    const earlierOpen = m.earlier ? isOpen("thread:earlier", false) : false;
+    const dot = (r: { color: string | null; stack: string | null }) => ({
+      meta: r.color ? <span class="th-dot" aria-hidden="true" style={{ "--c": r.color }} /> : undefined,
+      metaLabel: r.stack ? `in ${r.stack}` : undefined,
+    });
+    return (
+      <>
+        {m.rows.map((r) => rowOf(r.entry, "thread:tabs", dot(r)))}
+        {m.earlier && (
+          <>
+            <div class="sb-item">
+              <button type="button" class="sb-r" aria-expanded={earlierOpen} onClick={() => flip("thread:earlier", false)}
+                aria-label={`${m.earlier.label}, ${m.earlier.rows.length} ${m.earlier.rows.length === 1 ? "item" : "items"}`}>
+                <span class="sb-fstack">{m.earlier.rows.slice(0, 3).map((r) => <EntryIcon key={keyOf(r.entry)} e={r.entry} size={13} />)}</span>
+                <span class="t" style={{ color: "var(--sb-label2)" }}>{m.earlier.label}</span>
+                <span class="sb-right"><span class="sb-meta num">{m.earlier.rows.length}</span></span>
+              </button>
+            </div>
+            {earlierOpen && m.earlier.rows.map((r) => rowOf(r.entry, "thread:earlier", { dim: true, ...dot(r) }))}
+          </>
+        )}
+        {!m.rows.length && !m.earlier && <div class="sb-empty">Nothing open yet. Tabs, chats and runs show up here, newest first.</div>}
+        {later(m.later)}
+      </>
+    );
+  };
+
+  return (
+    <div class="th-list" ref={root} data-lens={lens} style={{ "--th-accent": accentVar(v.appId) }}>
+      {day ? dayView(day) : stacks ? stacksView(stacks) : tabs ? tabsView(tabs) : null}
+    </div>
+  );
+}

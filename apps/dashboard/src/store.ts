@@ -1,7 +1,7 @@
 // The Dashboard's state, held in signals so that a refresh redraws one widget and nothing else:
 // the document (layout), edit mode, the widget declarations, and one state signal per widget instance.
 import { batch, computed, signal, type Signal } from "@preact/signals";
-import { asDashError, type HostApi } from "./client";
+import { asDashError, type ActivityRow, type HostApi, type RequestsResult } from "./client";
 import { applyMap } from "./core/mapping";
 import { normalizeWidgetData, emptyData } from "./core/data";
 import { DOC_KEY, MAX_ITEMS, addInstance, appKey, defaultDoc, dropUnusedCustoms, newCustom, placeFromCatalog, reconcilePristine, removeInstance, sanitizeDoc, setInput, setOrder, setSize, setTileStyle, uid, upsertCustom } from "./core/doc";
@@ -66,6 +66,41 @@ export class Store {
   private inOrg: () => boolean;
   private loadedWorkspace = "";
   private pending = new Map<string, Doc>();
+  private dedupeCache = new Map<string, { at: number; promise: Promise<unknown> }>();
+  private lastResumeAt = -Infinity;
+  private static readonly DEDUPE_TTL_MS = 2500;
+  private static readonly RESUME_COALESCE_MS = 250;
+
+  private deduped<T>(key: string, fn: () => Promise<T>): Promise<T> {
+    const now = this.now();
+    const hit = this.dedupeCache.get(key);
+    if (hit && now - hit.at < Store.DEDUPE_TTL_MS) return hit.promise as Promise<T>;
+    const promise = Promise.resolve().then(fn);
+    this.dedupeCache.set(key, { at: now, promise });
+    void promise.catch(() => {
+      if (this.dedupeCache.get(key)?.promise === promise) this.dedupeCache.delete(key);
+    });
+    return promise;
+  }
+
+  private cachedRequests(): Promise<RequestsResult> {
+    return this.deduped("requests", () => this.host.requests());
+  }
+
+  private cachedActivity(limit: number): Promise<ActivityRow[]> {
+    const now = this.now();
+    if (limit < 200) {
+      const full = this.dedupeCache.get("activity:200");
+      if (full && now - full.at < Store.DEDUPE_TTL_MS) {
+        return (full.promise as Promise<ActivityRow[]>).then((rows) => rows.slice(0, limit));
+      }
+    }
+    return this.deduped(`activity:${limit}`, () => this.host.activity(limit));
+  }
+
+  private cachedAgentRuns(limit = 20): Promise<unknown> {
+    return this.deduped(`agent.runs.list.v1:${limit}`, () => this.host.invokeRead("agent.runs.list.v1", { limit }));
+  }
 
   constructor(o: StoreOptions) {
     this.host = o.host; this.kv = o.kv; this.mine.value = o.settings ?? {}; this.saveDelay = o.saveDelayMs ?? 400; this.now = o.now ?? Date.now;
@@ -87,17 +122,27 @@ export class Store {
     if (this.saveTimer) { clearTimeout(this.saveTimer); this.saveTimer = null; }
     this.doc.value = null;
     for (const id of [...this.registered.keys()]) this.scheduler.remove(id);
-    this.registered.clear(); this.states.clear();
+    this.registered.clear(); this.states.clear(); this.dedupeCache.clear();
+    this.lastResumeAt = -Infinity;
     this.loadError.value = undefined;
-    let stored: Doc | null = null;
-    try { stored = sanitizeDoc(await this.kv.get(DOC_KEY, workspace)); }
-    catch (e) { if (epoch === this.epoch) this.loadError.value = asDashError(e).message; return; }
+    type DocRead = { ok: true; value: unknown } | { ok: false; error: unknown };
+    type InboxRead = { ok: true; keys: string[]; legacy: unknown } | { ok: false };
+    const docRead: Promise<DocRead> = Promise.resolve().then(() => this.kv.get(DOC_KEY, workspace))
+      .then((value): DocRead => ({ ok: true, value }), (error): DocRead => ({ ok: false, error }));
+    const inboxRead: Promise<InboxRead> = Promise.all([
+      this.kv.list ? this.kv.list(INBOX_PREFIX, workspace) : Promise.resolve([]),
+      this.kv.get(INBOX_KEY, workspace),
+    ]).then(([keys, legacy]): InboxRead => ({ ok: true, keys, legacy }), (): InboxRead => ({ ok: false }));
+    const [docRes, , , prefetchedInbox] = await Promise.all([
+      docRead,
+      this.refreshDecls(false),
+      this.readOrg(),
+      inboxRead,
+    ]);
     if (epoch !== this.epoch) return;
+    if (!docRes.ok) { this.loadError.value = asDashError(docRes.error).message; return; }
+    let stored: Doc | null = sanitizeDoc(docRes.value);
     stored = this.pending.get(workspace) ?? stored;
-    await this.refreshDecls(false);
-    if (epoch !== this.epoch) return;
-    await this.readOrg();
-    if (epoch !== this.epoch) return;
     this.stored = stored;
     const chosen = chooseDoc(stored, this.team, this.decls.value);
     this.fixed.value = chosen.fixed;
@@ -110,7 +155,7 @@ export class Store {
       if (!stored || doc !== stored) { this.doc.value = doc; this.saveSoon(); }
     }
     this.doc.value = doc;
-    const inbox = await this.pullInbox(doc);
+    const inbox = await this.pullInbox(doc, prefetchedInbox.ok ? { keys: prefetchedInbox.keys, legacy: prefetchedInbox.legacy } : undefined);
     if (epoch !== this.epoch) return;
     doc = this.doc.value ?? doc;
     batch(() => { this.doc.value = doc; });
@@ -141,24 +186,39 @@ export class Store {
     } catch (e) { this.declsNote.value = asDashError(e).message; }
   }
 
-  /** The org's policy and the team layout. Fail-soft: outside an org, offline, or on a host without these routes there are none. */
-  private async readOrg(): Promise<void> {
+  /** What `readOrg` last applied: the parsed policy and team layout, so a re-read can tell whether either changed. */
+  private orgSig = "";
+  /**
+   * The org's policy and the team layout. Fail-soft: outside an org, offline, or on a host without these routes there are none.
+   * Resolves `true` when either differs from what was applied before (only then are they applied again).
+   */
+  private async readOrg(): Promise<boolean> {
     const epoch = this.epoch;
     const [pol, cfg] = await Promise.all([
       (this.host.policy?.() ?? Promise.resolve(null)).catch(() => null),
       (this.host.orgConfig?.() ?? Promise.resolve(null)).catch(() => null),
     ]);
-    if (epoch !== this.epoch) return;
-    this.policy.value = parsePolicy(pol);
-    this.team = cfg ? parseTeamLayout(cfg.values) : null;
+    if (epoch !== this.epoch) return false;
+    const policy = parsePolicy(pol), team = cfg ? parseTeamLayout(cfg.values) : null;
+    const sig = JSON.stringify([policy, team]);
+    if (sig === this.orgSig) return false;
+    this.orgSig = sig;
+    this.policy.value = policy;
+    this.team = team;
+    return true;
   }
 
-  /** Re-read org settings and refresh visible widgets after a Portal change. */
-  async portalChanged(): Promise<void> {
+  /**
+   * Re-read org settings and refresh visible widgets after a Portal change. `onlyIfChanged` (showing the Dashboard again):
+   * re-read the org, but refresh the widgets past the host's cache only if the policy or team layout actually changed.
+   */
+  async portalChanged(onlyIfChanged = false): Promise<void> {
     if (this.hidden || !this.doc.value) return;
     const epoch = this.epoch;
-    await this.readOrg();
+    const changed = await this.readOrg();
     if (this.hidden || epoch !== this.epoch || !this.doc.value) return;
+    // Unchanged: the scheduler's stale-only catch-up on show is enough; the pulse still refreshes.
+    if (onlyIfChanged && !changed) { void this.loadPulse(); return; }
     const doc = this.doc.value;
     const chosen = chooseDoc(this.fromTeam ? this.stored : doc, this.team, this.decls.value);
     if (chosen.fromTeam || this.fromTeam) {
@@ -169,6 +229,7 @@ export class Store {
       this.doc.value = chosen.doc ?? defaultDoc(this.decls.value);
       this.sync();
     }
+    this.dedupeCache.clear();
     this.refreshAll();
     void this.loadPulse();
   }
@@ -178,14 +239,18 @@ export class Store {
 
   private pulling = new Set<number>();
   /** Persist the applied document before deleting individual queue entries. */
-  async pullInbox(_base?: Doc): Promise<Doc | null> {
+  async pullInbox(_base?: Doc, prefetched?: { keys: string[]; legacy: unknown }): Promise<Doc | null> {
     const workspace = this.loadedWorkspace, epoch = this.epoch;
     if (this.pulling.has(epoch) || this.workspace() !== workspace || this.fixed.value) return null;
     this.pulling.add(epoch);
     try {
-      const keys = this.kv.list ? await this.kv.list(INBOX_PREFIX, workspace) : [];
-      const legacy = await this.kv.get(INBOX_KEY, workspace);
-      const entries = await Promise.all(keys.map((key) => this.kv.get(key, workspace)));
+      const [keys, legacy] = prefetched
+        ? [prefetched.keys, prefetched.legacy]
+        : await Promise.all([
+            this.kv.list ? this.kv.list(INBOX_PREFIX, workspace) : Promise.resolve([]),
+            this.kv.get(INBOX_KEY, workspace),
+          ]);
+      const entries = keys.length ? await Promise.all(keys.map((key) => this.kv.get(key, workspace))) : [];
       if (epoch !== this.epoch || this.workspace() !== workspace || !this.doc.value) return null;
       // Rebase after the reads: the user may have edited while they were in flight.
       const seen = new Set(this.doc.value.inboxSeen ?? []);
@@ -416,8 +481,8 @@ export class Store {
 
   /** Instances whose next read was asked for by the person (Refresh, Retry): the host runs them now instead of answering from its cache. */
   private readonly forced = new Set<string>();
-  refresh(id: string): void { this.forced.add(id); this.scheduler.refresh(id); }
-  refreshAll(): void { for (const id of this.registered.keys()) this.forced.add(id); this.scheduler.refreshAll(); void this.pullInbox(); }
+  refresh(id: string): void { this.dedupeCache.clear(); this.forced.add(id); this.scheduler.refresh(id); }
+  refreshAll(): void { this.dedupeCache.clear(); for (const id of this.registered.keys()) this.forced.add(id); this.scheduler.refreshAll(); void this.pullInbox(); }
 
   private async load1(id: string): Promise<void> {
     const inst = this.doc.value?.items.find((i) => i.id === id); if (!inst) return;
@@ -483,13 +548,13 @@ export class Store {
     switch (id) {
       case "needs-you": {
         const [requests, runs, conversations] = await Promise.all([
-          this.host.requests(),
-          this.host.invokeRead("agent.runs.list.v1", { limit: 20 }).catch(() => null),
+          this.cachedRequests(),
+          this.cachedAgentRuns(20).catch(() => null),
           this.host.invokeRead("agent.conversations.list.v1", { limit: 100 }).catch(() => null),
         ]);
         return { ...requests, runs: (runs as { runs?: unknown[] } | null)?.runs ?? [], conversations: (conversations as { conversations?: unknown[] } | null)?.conversations ?? [] };
       }
-      case "activity": return this.host.activity(30);
+      case "activity": return this.cachedActivity(30);
       case "today": {
         // Each source is read on its own: one app that is missing or failing never takes the briefing down with it.
         const source = async (key: keyof typeof BRIEFING_SOURCES): Promise<AppSource> => {
@@ -502,12 +567,12 @@ export class Store {
         const agentInstalled = this.decls.value.some((w) => w.appId === AGENT_APP);
         const runs = async (): Promise<Pick<BriefingInput, "runs" | "runsError">> => {
           try {
-            const out = (await this.host.invokeRead("agent.runs.list.v1", { limit: 20 })) as { runs?: unknown } | null;
+            const out = (await this.cachedAgentRuns(20)) as { runs?: unknown } | null;
             return { runs: Array.isArray(out?.runs) ? (out.runs as BriefingRun[]) : [] };
           } catch (e) { return agentInstalled ? { runs: [], runsError: asDashError(e).message } : { runs: null }; }
         };
         const [requests, agentRuns, bots, focus, due, recipes] = await Promise.all([
-          this.host.requests().catch(() => null), runs(), source("bots"), source("focus"), source("due"), source("recipes"),
+          this.cachedRequests().catch(() => null), runs(), source("bots"), source("focus"), source("due"), source("recipes"),
         ]);
         const input: BriefingInput = { requests, ...agentRuns, bots, focus, due, recipes };
         return input;
@@ -515,7 +580,7 @@ export class Store {
       case "summary": {
         const org = this.inOrg();
         const [summary, activity, tasks] = await Promise.all([
-          this.host.summary(), this.host.activity(200).catch(() => null),
+          this.host.summary(), this.cachedActivity(200).catch(() => null),
           org ? this.host.invokeRead("teamboard.tasks.list.v1", { assignee: "me" }).catch(() => null) : null,
         ]);
         const midnight = new Date(this.now()); midnight.setHours(0, 0, 0, 0);
@@ -581,10 +646,30 @@ export class Store {
     if (is === was) return;
     this.watchHost();
     if (is) { this.scheduler.pause(); void this.flush(); }
-    else { this.minute.value = this.now(); this.scheduler.resume(); void this.pullInbox(); void this.refreshDecls(true, false); void this.portalChanged(); }
+    else {
+      this.minute.value = this.now();
+      // The workspace changed while hidden (a `context` event): one reload covers inbox, widgets list, org and every widget.
+      if (this.workspace() !== this.loadedWorkspace) { void this.load(); return; }
+      this.lastResumeAt = this.now();
+      this.scheduler.resume();
+      void this.pullInbox();
+      void this.refreshDecls(true, false);
+      void this.portalChanged(true);
+    }
   }
   get hidden(): boolean { return this.hiddenBy.size > 0; }
-  focused(): void { if (!this.hidden) { this.minute.value = this.now(); this.scheduler.onFocus(); void this.pullInbox(); void this.refreshDecls(true, false); } }
+  /** The apps' widgets may have changed while hidden (`apps.changed`, `context`): the ask on show skips the 20 s throttle, once. */
+  oweDecls(): void { this.declsAt = -Infinity; }
+  focused(): void {
+    if (this.hidden) return;
+    const now = this.now();
+    if (now - this.lastResumeAt < Store.RESUME_COALESCE_MS) return;
+    this.lastResumeAt = now;
+    this.minute.value = now;
+    this.scheduler.onFocus();
+    void this.pullInbox();
+    void this.refreshDecls(true, false);
+  }
 
   // ---------------------------------------------------------------- first-run checklist and pulse strip
   /** The setup checklist's saved state; null until read, so it never flashes in and out. */
@@ -620,7 +705,7 @@ export class Store {
   }
 
   async loadPulse(): Promise<void> {
-    const [requests, activity] = await Promise.all([this.host.requests().catch(() => null), this.host.activity(200).catch(() => null)]);
+    const [requests, activity] = await Promise.all([this.cachedRequests().catch(() => null), this.cachedActivity(200).catch(() => null)]);
     this.pulse.value = { requests, activity, at: this.now() };
   }
 

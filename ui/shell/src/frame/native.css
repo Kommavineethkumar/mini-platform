@@ -5,6 +5,16 @@
    Pictures of the native pages while an overlay holds occlusion: above the panes, below every overlay. */
 .occlusion-layer { position: fixed; inset: 0; z-index: 20; pointer-events: none; }
 .occlusion-layer img { position: fixed; display: block; max-width: none; -webkit-user-drag: none; user-select: none; }
+/* Lifted shell (macOS): overlays are drawn above live pages, which their backdrop blur cannot reach (it sees only the
+   shell's own pixels), so translucent materials get a stronger tint to keep text legible over busy pages. Set on the
+   surfaces themselves: `--menu-bg` is resolved at the root, so it is restated here too. Reduced transparency and
+   increased contrast already make them solid. */
+:root[data-overlays-lifted]:not([data-transparency="reduced"]):not([data-contrast="more"]) :is(.mini-menu, .mini-toast, .palette, .collab-pop, .mini-dialog, .mini-sheet) {
+  --mat-thin: color-mix(in srgb, var(--pop) 94%, transparent);
+  --mat-regular: color-mix(in srgb, var(--pop) 96%, transparent);
+  --mat-chrome: color-mix(in srgb, var(--pop) 97%, transparent);
+  --menu-bg: var(--mat-thin);
+}
 
 /* ---------------------------------------------------------------- the chrome behaves like a Mac app's
    No text selection outside content, the arrow cursor. Fields and code stay selectable. */

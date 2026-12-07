@@ -280,3 +280,43 @@ fn only_the_two_teams_see_a_record_and_only_their_leads_act() {
     // unauthenticated
     assert_eq!(p.call("GET", &rec(&r), None, None).0, 401);
 }
+
+/// Opt-in: drive the actual rendered component without enabling the beta navigation.
+#[test]
+#[ignore = "requires installed Portal JS dependencies and Corepack"]
+fn rendered_two_team_release_decision() {
+    let p = start();
+    let r = release(&p);
+    let v = fill(
+        &p,
+        &r,
+        vec![artifact("runtime", "sha256:fixture"), check("ci", "pass")],
+        vec![check("smoke", "fail"), risk("rollback", "open")],
+    );
+    let version = v["selected"]["version"].as_i64().unwrap();
+    let hash = v["selected"]["contentHash"].as_str().unwrap();
+    let status = std::process::Command::new("corepack")
+        .args(["pnpm", "--filter", "@mini-app/portal", "exec", "vitest", "run",
+            "src/release-readiness-hidden.test.ts", "-t", "real Portal two-team"])
+        .current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+        .env("MINI_P60_LOOPBACK", &p.base)
+        .env("MINI_P60_ORG", &r.w.org)
+        .env("MINI_P60_RECORD", &r.record)
+        .env("MINI_P60_ENGINEERING", &r.eng_lead)
+        .env("MINI_P60_SUPPORT", &r.sup_lead)
+        .env("MINI_P60_READER", &r.eng_dev)
+        .env("MINI_P60_VERSION", version.to_string())
+        .env("MINI_P60_HASH", hash)
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let record = p.ok(p.get(&rec(&r), &r.eng_dev));
+    assert_eq!(record["record"]["frozenVersion"], version + 1);
+    assert_eq!(record["record"]["outcome"], "hold");
+    assert_ne!(record["selected"]["contentHash"], hash);
+    let receipts = record["actions"].as_array().unwrap();
+    assert_eq!(receipts.len(), 5);
+    assert_eq!(receipts.iter().filter(|a| a["version"] == version).count(), 1);
+    assert!(receipts.iter().filter(|a| a["version"] == version).all(|a| a["kind"] == "signoff"));
+    assert_eq!(actions(&p, &r).into_iter().filter(|a| a == "release_record.freeze").count(), 1);
+}

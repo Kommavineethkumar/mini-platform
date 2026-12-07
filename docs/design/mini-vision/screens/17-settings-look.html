@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 17 Settings: Look</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* Settings building blocks, verbatim from ui/shell/src/pages/settings/settingsUi.css (the .set-layout / .set-title / .set-search rules are already in mini-ui.css) */
+.set-group { background: var(--raised); border-radius: var(--r-xl); box-shadow: var(--card-shadow); padding: 2px 16px; }
+.set-group-head { padding: 12px 0 2px; }
+.set-group-head .t { font-size: var(--fs-body); font-weight: 600; }
+.set-group-head .s { font-size: var(--fs-sm); color: var(--muted); margin-top: 2px; }
+.set-row { display: flex; align-items: center; gap: 16px; padding: 12px 0; border-top: 1px solid var(--hair); border-radius: var(--r-sm); }
+.set-row:first-child, .set-group-head + .set-row { border-top: 0; }
+.set-row .tx { flex: 1; min-width: 0; }
+.set-row .ti { display: flex; align-items: center; gap: 6px; font-size: var(--fs-body); font-weight: 500; }
+.set-row .su { font-size: var(--fs-sm); color: var(--muted); margin-top: 2px; }
+.set-help-btn { width: 18px; height: 18px; flex: none; padding: 0; border: 0; border-radius: 50%; display: inline-grid; place-items: center; background: var(--fill2); color: var(--muted); font-size: var(--fs-meta); font-weight: 600; line-height: 1; }
+.set-help-btn:hover, .set-help-btn[aria-expanded="true"] { background: var(--sel); color: var(--ink); }
+.set-help { margin: -4px 0 10px; padding: 8px 10px; border-radius: var(--r-md); background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair); font-size: var(--fs-sm); color: var(--ink2); line-height: var(--lh); }
+/* SubNav (ui/kit/src/components.tsx) */
+.set-layout > nav .row { margin: 0 6px; width: calc(100% - 12px); border: 0; text-align: left; background: transparent; }
+.set-layout > nav .row[aria-current] { background: var(--sel); font-weight: 600; }
+.set-layout > nav .row > span:first-child { color: var(--muted); display: flex; }
+.set-layout > nav .row[aria-current] > span:first-child { color: var(--ink); }
+
+/* The look preview: a small drawing of this window over the wallpaper, as this machine would draw it. Chrome only; pane content stays solid. */
+.lk-prev { display: grid; grid-template-columns: minmax(0, 1fr) 210px; gap: 16px; padding: 14px 0 14px; align-items: start; }
+.lk-stage { position: relative; height: 236px; border-radius: 12px; overflow: hidden; box-shadow: inset 0 0 0 1px var(--hair); background: var(--lk-wall); transition: background .5s var(--ease); }
+.lk-win { position: absolute; inset: 14px; border-radius: 10px; overflow: hidden; display: grid; grid-template-columns: 92px 1fr; grid-template-rows: 26px 1fr; box-shadow: 0 8px 24px rgba(0,0,0,.22); }
+.lk-side { grid-row: 1 / -1; padding: 8px 7px; display: flex; flex-direction: column; gap: 5px; background: color-mix(in srgb, var(--lk-chrome) calc(var(--lk-op) * 100%), transparent); -webkit-backdrop-filter: blur(var(--lk-blur)); backdrop-filter: blur(var(--lk-blur)); color: var(--lk-ink); font-size: 9.5px; font-weight: 600; }
+.lk-side i { display: block; height: 7px; border-radius: 3px; background: currentColor; opacity: .55; }
+.lk-side i.sel { opacity: .9; }
+.lk-band { display: flex; align-items: center; gap: 6px; padding: 0 8px; background: color-mix(in srgb, var(--lk-chrome) calc(var(--lk-op) * 100%), transparent); -webkit-backdrop-filter: blur(var(--lk-blur)); backdrop-filter: blur(var(--lk-blur)); color: var(--lk-ink); font-size: 9.5px; font-weight: 600; }
+.lk-band .pill { margin: 0 auto; height: 14px; width: 74px; border-radius: 7px; background: rgba(0,0,0,.82); }
+.lk-pane { margin: 0 6px 6px 0; border-radius: 7px; background: var(--lk-ground); color: var(--lk-pink); padding: 10px 12px; font-size: 10px; line-height: 1.5; }
+.lk-pane b { display: block; font-size: 11px; color: var(--lk-pink); }
+.lk-pane .acc { display: inline-block; margin-top: 6px; padding: 2px 8px; border-radius: 5px; background: var(--lk-acc); color: #fff; font-weight: 600; }
+/* Dusk changes structure: a floating rail of Rooms miniatures and a pill band */
+.lk-stage[data-look="dusk"] .lk-win { grid-template-columns: 42px 1fr; background: var(--lk-ground); }
+.lk-stage[data-look="dusk"] .lk-side { margin: 6px; border-radius: 9px; align-items: center; gap: 6px; }
+.lk-stage[data-look="dusk"] .lk-side i { width: 26px; height: 18px; border-radius: 4px; }
+.lk-stage[data-look="dusk"] .lk-band { margin: 6px 6px 0 0; border-radius: 13px; height: 20px; }
+.lk-label { position: absolute; left: 10px; bottom: 10px; padding: 3px 8px; border-radius: 6px; background: rgba(0,0,0,.62); color: #fff; font-size: var(--fs-meta); font-weight: 600; }
+.lk-side-col { display: flex; flex-direction: column; gap: 10px; font-size: var(--fs-sm); }
+.lk-meter { padding: 10px 12px; border-radius: var(--r-md); background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair); }
+.lk-meter .r { font-family: var(--mono); font-size: 20px; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+.lk-meter .r.low { color: var(--danger-ink); }
+.lk-meter .r.ok { color: var(--ok-ink); }
+.lk-meter .bar { height: 4px; border-radius: 2px; background: var(--fill2); margin-top: 6px; overflow: hidden; position: relative; }
+.lk-meter .bar i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--ok); }
+.lk-meter .bar b { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--ink); left: 37.5%; }
+.lk-dusk { margin: 0; padding: 0 0 0 18px; color: var(--ink2); line-height: 1.6; }
+@media (prefers-reduced-motion: reduce) { .lk-stage { transition: none; } }
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+  const GROUPS = [["Appearance", [["appearance", "Appearance", "eye"]]], ["General", [["general", "General", "gear"]]], ["Notifications", [["notifications", "Notifications", "bell"]]], ["Voice", [["voice", "Voice", "mic"]]],
+    ["Agent", [["agent", "Agent and access", "agent"], ["models", "Models", "cpu"], ["agents", "Connected agents", "link"], ["mcp", "MCP servers", "server"]]],
+    ["Workspace", [["workspaces", "Workspaces", "layers"], ["engine", "Browser engine", "globe"]]],
+    ["Privacy and security", [["privacy", "Privacy and data", "lock"], ["vault", "Vault", "key"], ["accounts", "Accounts and organisations", "org"]]],
+    ["System", [["relay", "Mini Relay", "link"], ["running", "Running", "refresh"], ["diagnostics", "Diagnostics", "cpu"], ["about", "About", "info"], ["developer", "Developer", "code"]]]];
+  const navHtml = GROUPS.map(([g, items]) => (items.length > 1 ? `<div class="sec" style="padding:12px 12px 4px">${esc(g)}</div>` : "") + items.map(([v, l, ic]) => `<button type="button" class="row"${v === "appearance" ? ' aria-current="page"' : ""}><span>${I(ic, 14)}</span><span class="t">${esc(l)}</span></button>`).join("")).join("");
+
+  const seg = (id, label, items, val) => `<div role="tablist" aria-label="${esc(label)}" class="mini-seg" id="${id}">${items.map(([v, l]) => `<button type="button" role="tab" data-v="${v}" aria-selected="${v === val}" tabindex="${v === val ? 0 : -1}"${v === val ? ' style="background:var(--raised);box-shadow:var(--pill-shadow)"' : ""}>${esc(l)}</button>`).join("")}</div>`;
+  const tog = (id, on, label) => `<button type="button" role="switch" class="mini-switch" id="${id}" aria-checked="${on}" aria-label="${esc(label)}" style="position:relative;width:30px;height:18px;flex:none;border:0;border-radius:9px;background:${on ? "var(--ok)" : "var(--fill2)"};padding:0;box-shadow:inset 0 0 0 1px var(--hair);box-sizing:content-box"><span style="position:absolute;left:2px;top:2px;width:14px;height:14px;border-radius:50%;background:#fff;box-shadow:0 0 0 .5px rgba(0,0,0,.12),0 1px 2px rgba(0,0,0,.25);transform:${on ? "translateX(12px)" : "none"};transition:transform var(--dur-base) var(--ease)"></span></button>`;
+  const row = (id, t, s, c, help) => `<div class="set-row" data-setting="${id}"><div class="tx"><div class="ti">${esc(t)}${help ? `<button type="button" class="set-help-btn" aria-label="About ${esc(t)}" aria-expanded="false" data-help="${id}" title="More about this">?</button>` : ""}</div><div class="su" id="${id}-su">${s}</div></div>${c}</div>${help ? `<div class="set-help" role="note" id="${id}-help" hidden>${help}</div>` : ""}`;
+
+  const page = `<div class="mk-app"><div style="position:relative;height:100%;display:flex;flex-direction:column;overflow:hidden;background:var(--ground)"><div class="set-responsive"><div class="set-layout" style="flex:1;min-height:0;display:flex">
+    <nav aria-label="Sections" style="width:224px;flex:none;border-right:1px solid var(--hair);display:flex;flex-direction:column;padding-bottom:8px;overflow:auto"><h2 class="set-title">Settings</h2><div class="set-search"><div class="set-search-f">${I("search", 13)}<input type="search" class="inp" placeholder="Search settings" aria-label="Search settings" autocomplete="off"></div></div><div style="flex:1">${navHtml}</div></nav>
+    <div style="flex:1;min-width:0;min-height:0;display:flex;flex-direction:column"><div style="flex:1;min-height:0;overflow:auto"><div style="max-width:920px;margin:0 auto;padding:22px 28px 32px;display:flex;flex-direction:column;gap:20px">
+      <div style="display:flex;align-items:flex-start;gap:12px"><div style="flex:1;min-width:0"><h1 class="t-head" style="margin:0">Appearance</h1><div class="muted" style="font-size:calc(12.5px * var(--text-scale));margin-top:2px">How Mini looks</div></div></div>
+      <div class="set-group" data-setting="look-group"><div class="set-group-head"><div class="t">Look</div></div>
+        ${row("look", "Look", "Classic is the default.", seg("lk-look", "Look", [["classic", "Classic"], ["dusk", "Dusk"], ["glass", "Glass"]], "classic"), "Classic is the Mini you know. Dusk changes the structure as well as the colour. Glass draws Mini's chrome as see-through over a wallpaper or your desktop, as far as this machine can, and says which.")}
+        <div class="lk-prev"><div class="lk-stage" id="lk-stage" data-look="classic" role="img" aria-label="Preview of this window in the chosen look"><div class="lk-win"><div class="lk-side"><span>Weekly plan</span><i class="sel"></i><i></i><i></i><i></i></div><div class="lk-band"><span>Notes</span><span class="pill" aria-hidden="true"></span></div><div class="lk-pane"><b>Weekly plan</b>Pairing copy for Relay. Dusk rail review on Tuesday.<br><span class="acc">Agent run 14</span></div></div><span class="lk-label" id="lk-label">Classic</span></div>
+          <div class="lk-side-col" id="lk-col"></div></div>
+        <div id="lk-glass" hidden>
+          ${row("glass-machine", "Glass on this machine", "What this preview draws.", `<select class="inp" id="lk-machine" aria-label="Glass on this machine" style="height:28px;width:180px;font-size:var(--fs-sm)"><option value="mac26">This Mac · macOS 26</option><option value="mac14">macOS 14</option><option value="win11">Windows 11</option><option value="win10">Windows 10</option><option value="linux">Linux (GNOME)</option></select>`)}
+          ${row("wallpaper", "Wallpaper", "Behind the glass.", `<div style="display:flex;gap:8px;align-items:center">${seg("lk-wall", "Wallpaper", [["calm", "Calm"], ["busy", "Busy"], ["show", "Slideshow"]], "calm")}<button type="button" class="btn sm" id="lk-next" disabled>Next picture</button></div>`)}
+          ${row("glass-fog", "Thicken by itself", "When text over the wallpaper would fall below 4.5:1.", tog("lk-fog", true, "Thicken by itself"), "Fog is measured on the actual pixels behind the sidebar, the band and each pane frame. Pane content always sits on solid surfaces, so a document is never read through glass.")}
+          ${row("glass-rt", "Reduce transparency", "Your system setting. Glass turns solid.", tog("lk-rt", false, "Reduce transparency"))}
+        </div>
+        <div id="lk-dusk" hidden>${row("dusk-what", "What Dusk changes", `<ul class="lk-dusk"><li>The sidebar becomes a floating rail of Rooms miniatures</li><li>The top band becomes a pill</li><li>Plum ground with a teal accent, in both themes. Never amber: amber means waiting for you</li></ul>`, "")}</div>
+        ${row("theme", "Theme", "Light, dark, or follow your Mac.", seg("lk-theme", "Theme", [["light", "Light"], ["dark", "Dark"], ["system", "System"]], "light"))}
+        ${row("text-size", "Text size", "Scales Mini's text on this device.", seg("lk-size", "Text size", [["s", "Small"], ["d", "Default"], ["l", "Large"], ["xl", "Larger"]], "d"))}
+        ${row("accent", "Accent color", "Buttons, selection and focus rings.", `<select class="inp" aria-label="Accent color" style="height:28px;width:180px;font-size:var(--fs-sm)"><option>System</option><option>Blue</option><option>Teal</option><option>Graphite</option></select>`)}
+      </div>
+      <div class="set-group"><div class="set-group-head"><div class="t">Sidebar</div></div>
+        ${row("sidebar-layout", "Sidebar layout", "Thread, Browser, Day or Stacks.", seg("lk-sbl", "Sidebar layout", [["thread", "Thread"], ["browser", "Browser"], ["day", "Day"], ["stacks", "Stacks"]], "browser"))}
+        ${row("sidebar-color", "Sidebar color", "Tint the glass.", `<select class="inp" aria-label="Sidebar color" style="height:28px;width:180px;font-size:var(--fs-sm)"><option>Clear</option><option>Orange</option><option>Green</option><option>Blue</option></select>`)}
+      </div>
+    </div></div></div>
+  </div></div></div></div>`;
+
+  const f = Mini.frame({
+    sidebar: { workspace: "Studio", user: "Sam Rivera", pins: ["browser", "notes", "files", "terminal", "schedule"], sections: [{ title: "Open", rows: [{ icon: "gear", title: "Settings", sel: true }, { app: "notes", title: "Weekly plan" }, { icon: "globe", title: "Relay pairing guide" }] }] },
+    title: "Settings", sub: "Appearance", island: null,
+    panes: [{ app: "settings", appName: "Settings", icon: "gear", title: "Appearance", html: page }],
+  });
+  const root = f.bodies[0]; const $ = (s) => root.querySelector(s);
+
+  const WALLS = { calm: "linear-gradient(160deg,#9db8c9,#c7d3cf 55%,#e3d9c9)", busy: "repeating-linear-gradient(45deg,#1f2a33 0 14px,#f2efe7 14px 22px,#c4562f 22px 30px,#2f6f8a 30px 44px)", busy2: "radial-gradient(circle at 20% 30%,#f6f1e4 0 18px,transparent 19px),radial-gradient(circle at 70% 60%,#11161b 0 30px,transparent 31px),repeating-linear-gradient(-30deg,#e9c46a 0 10px,#264653 10px 24px,#f4f1ea 24px 30px)" };
+  const MACHINE = { mac26: ["True glass", 0.30, "18px"], mac14: ["Frosted sidebar", 0.55, "26px"], win11: ["Mica", 0.62, "0px"], win10: ["Tinted solid", 1, "0px"], linux: ["Tinted solid", 1, "0px"] };
+  const S = { look: "classic", machine: "mac26", wall: "calm", fog: true, rt: false, slide: 0 };
+  let slideT = null;
+
+  // Contrast of sidebar text over the wallpaper, as a function of the chrome's opacity: calm walls are kind, busy ones are not.
+  const ratio = (op) => { const base = S.wall === "calm" || (S.wall === "show" && S.slide % 2 === 0) ? 3.4 : 1.6; return base + (12.6 - base) * Math.pow(op, 1.3); };
+  function draw() {
+    const st = $("#lk-stage"), m = MACHINE[S.machine];
+    st.dataset.look = S.look;
+    let op = 1, blur = "0px", label = "Classic", fogPct = 0;
+    const wall = S.look !== "glass" ? (S.look === "dusk" ? "linear-gradient(160deg,#2a1f33,#3d2a45)" : "linear-gradient(160deg,#e9e7e2,#f4f3f0)") : S.wall === "show" ? (S.slide % 2 ? WALLS.busy2 : WALLS.calm) : WALLS[S.wall];
+    if (S.look === "glass") {
+      op = S.rt ? 1 : m[1]; blur = S.rt ? "0px" : m[2]; label = S.rt ? "Solid · Reduce transparency is on" : m[0];
+      const need = 4.5; let o = op;
+      if (S.fog && ratio(o) < need) { while (ratio(o) < need && o < 1) o += 0.01; fogPct = Math.round((o - op) * 100); op = o; }
+    } else if (S.look === "dusk") label = "Dusk";
+    const dusk = S.look === "dusk";
+    st.style.setProperty("--lk-wall", wall);
+    st.style.setProperty("--lk-op", String(Math.min(1, op)));
+    st.style.setProperty("--lk-blur", blur);
+    st.style.setProperty("--lk-chrome", dusk ? "#3a2944" : "#f1f0ed");
+    st.style.setProperty("--lk-ink", dusk ? "#efe6f3" : "#2a2a2c");
+    st.style.setProperty("--lk-ground", dusk ? "#2e2236" : "#ffffff");
+    st.style.setProperty("--lk-pink", dusk ? "#efe6f3" : "#1d1d1f");
+    st.style.setProperty("--lk-acc", dusk ? "#2aa3a0" : "#2f6fe4");
+    $("#lk-label").textContent = label + (S.look === "glass" && fogPct ? ` · fogged +${fogPct}%` : "");
+    const r = S.look === "glass" ? ratio(op) : (dusk ? 11.8 : 14.2);
+    $("#lk-col").innerHTML = S.look === "glass"
+      ? `<div class="lk-meter" role="status" aria-live="polite"><div class="muted" style="font-size:var(--fs-meta)">Sidebar text contrast</div><div class="r ${r < 4.5 ? "low" : "ok"}">${r.toFixed(1)}:1</div><div class="bar" aria-hidden="true"><i style="width:${Math.min(100, (r / 12) * 100)}%;background:${r < 4.5 ? "var(--danger)" : "var(--ok)"}"></i><b title="4.5:1"></b></div><div class="muted" style="font-size:var(--fs-meta);margin-top:6px">Fog ${fogPct}%${S.fog ? "" : " · off"}${r < 4.5 ? " · below 4.5:1" : ""}</div></div><div class="muted">${S.machine === "mac26" ? "This Mac draws true glass." : `On ${esc({ mac14: "macOS 14", win11: "Windows 11", win10: "Windows 10", linux: "Linux (GNOME)" }[S.machine])} Mini draws ${esc(m[0].toLowerCase())}, and says so.`} Real blur costs battery: on battery saver glass turns to a tinted solid.</div>`
+      : dusk ? `<div class="muted">Dusk keeps every feature where it was; only the frame changes. Rooms stay one click away in the rail.</div>` : `<div class="muted">The Mini you know: a solid sidebar and band, system accent.</div>`;
+    $("#lk-glass").hidden = S.look !== "glass"; $("#lk-dusk").hidden = !dusk;
+    $("#look-su").textContent = S.look === "classic" ? "Classic is the default." : dusk ? "Changes the frame, not only colour." : `${m[0]} on this machine.`;
+    $("#lk-next").disabled = S.wall !== "show";
+    f.panes[0].querySelector(".phead .sub") && (f.panes[0].querySelector(".phead .sub").textContent = "");
+  }
+  function pick(segId, v) {
+    root.querySelectorAll(`#${segId} button`).forEach((b) => { const on = b.dataset.v === v; b.setAttribute("aria-selected", on); b.tabIndex = on ? 0 : -1; b.style.background = on ? "var(--raised)" : ""; b.style.boxShadow = on ? "var(--pill-shadow)" : ""; });
+    if (segId === "lk-look") { S.look = v; Mini.toast({ text: `Look: ${v === "classic" ? "Classic" : v === "dusk" ? "Dusk" : "Glass"}`, sub: "Applies to every window. Undo for 10 seconds.", icon: "eye", ms: 10000, undo: () => pick("lk-look", "classic") }); }
+    if (segId === "lk-wall") { S.wall = v; clearInterval(slideT); if (v === "show") slideT = setInterval(() => { S.slide++; draw(); }, Mini.reduced ? 8000 : 3500); }
+    if (segId === "lk-theme") document.documentElement.classList.toggle("dark", v === "dark");
+    draw();
+  }
+  root.addEventListener("click", (e) => {
+    const b = e.target.closest(".mini-seg [data-v]"); if (b) { pick(b.closest(".mini-seg").id, b.dataset.v); return; }
+    const h = e.target.closest("[data-help]"); if (h) { const n = $("#" + h.dataset.help + "-help"); n.hidden = !n.hidden; h.setAttribute("aria-expanded", String(!n.hidden)); return; }
+    const t = e.target.closest('[role="switch"]'); if (t) { const on = t.getAttribute("aria-checked") !== "true"; t.setAttribute("aria-checked", on); t.style.background = on ? "var(--ok)" : "var(--fill2)"; t.firstElementChild.style.transform = on ? "translateX(12px)" : "none"; if (t.id === "lk-fog") S.fog = on; if (t.id === "lk-rt") S.rt = on; draw(); return; }
+    if (e.target.closest("#lk-next")) { S.slide++; draw(); }
+  });
+  root.addEventListener("keydown", (e) => {
+    const tab = e.target.closest('.mini-seg [role="tab"]'); if (!tab || (e.key !== "ArrowRight" && e.key !== "ArrowLeft")) return;
+    const all = [...tab.parentElement.children], n = all[(all.indexOf(tab) + (e.key === "ArrowRight" ? 1 : -1) + all.length) % all.length];
+    e.preventDefault(); pick(tab.parentElement.id, n.dataset.v); n.focus();
+  });
+  $("#lk-machine").addEventListener("change", (e) => { S.machine = e.target.value; draw(); });
+  draw();
+})();
+</script>
+</body>
+</html>

@@ -38,13 +38,14 @@ const P = await import("./pages");
 const S = await import("./state");
 const T = await import("./tabActions");
 const Live = await import("./live");
+const { profiles } = await import("./profileState");
 const Reg = await import("./engines/registry");
 const { KV } = await import("./core/types");
 
 const open = (id: string, url: string, extra: Record<string, unknown> = {}) => S.dispatch({ type: "open", id, url, now: Date.now(), ...extra } as any);
 let wid = "wv1";
 const emit = (e: Record<string, unknown>) => events!({ type: "webview.event", id: wid, ...e });
-const ready = async (tabId: string) => { await vi.waitFor(() => expect(P.pages.value[tabId]?.wvId).toBeTruthy()); wid = P.pages.value[tabId]!.wvId!; return wid; };
+const ready = async (tabId: string) => { await vi.waitFor(() => expect(P.pages.value[tabId]?.wvId, tabId).toBeTruthy()); wid = P.pages.value[tabId]!.wvId!; return wid; };
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
 let stop: (() => void)[] = [];
@@ -66,6 +67,39 @@ beforeEach(async () => {
   const el = document.createElement("div");
   (el as any).getBoundingClientRect = () => ({ left: 0, top: 0, width: 900, height: 600, right: 900, bottom: 600 });
   P.setContainer(el);
+});
+
+describe("legacy permission migration", () => {
+  it("migrates only denials to personal without leaking across profiles", async () => {
+    store.set("browser.sitePerms", {
+      "https://a.example": { camera: "allow", geolocation: "deny" },
+      "https://b.example": { microphone: "deny" },
+      '["project-ac2","https://a.example"]': { camera: "deny" },
+    });
+    await Live.loadSitePerms();
+    expect(store.get(KV.sitePerms)).toEqual({
+      "https://a.example": { geolocation: "deny" },
+      "https://b.example": { microphone: "deny" },
+    });
+    expect(Live.rememberedAnswer("https://a.example", "camera")).toBeNull();
+    expect(Live.rememberedAnswer("https://a.example", "geolocation")).toBe("deny");
+    expect(Live.rememberedAnswer("https://a.example", "geolocation", "project-ac2")).toBeNull();
+    Live.forgetAnswer("https://a.example", "geolocation");
+    Live.sitePerms.value = {};
+    await Live.loadSitePerms();
+    expect(Live.rememberedAnswer("https://a.example", "geolocation")).toBeNull();
+  });
+
+  it("never overwrites existing v2 decisions, including an empty store", async () => {
+    store.set("browser.sitePerms", { "https://a.example": { camera: "deny" } });
+    for (const existing of [{}, { "https://a.example": { camera: "allow" } }]) {
+      store.set(KV.sitePerms, existing);
+      Live.sitePerms.value = {};
+      await Live.loadSitePerms();
+      expect(Live.sitePerms.value).toEqual(existing);
+      expect(store.get(KV.sitePerms)).toEqual(existing);
+    }
+  });
 });
 
 describe("third-party cookie setting", () => {
@@ -260,6 +294,47 @@ describe("what a page asks, and the answer going back", () => {
     emit({ event: "permission", requestId: "r2", permission: "camera", origin: "https://a.example" });
     expect(Live.prompts.value).toEqual([]);
     expect(wv.answerPermission).toHaveBeenCalledWith(wid, "r2", true);
+  });
+
+  it("fixture_c_ac2_remembered_permissions_respect_site_and_profile", async () => {
+    const origin = "https://a.example";
+    const otherOrigin = "https://a.example:8443";
+    const previous = profiles.value;
+    profiles.value = [...previous, { key: "ac2", projectId: "ac2", name: "AC-2", createdAt: 1 }];
+    const ask = (id: string, site: string, requestId: string) =>
+      emit({ id, event: "permission", requestId, permission: "camera", origin: site });
+    const expectPrompt = (id: string, site: string, requestId: string) => {
+      const calls = wv.answerPermission.mock.calls.length;
+      ask(id, site, requestId);
+      expect(wv.answerPermission).toHaveBeenCalledTimes(calls);
+      expect(Live.prompts.value).toContainEqual(expect.objectContaining({ wvId: id, requestId }));
+    };
+    try {
+      const personal = wid;
+      Live.rememberAnswer(origin, "camera", "allow");
+      ask(personal, origin, "personal");
+      expect(wv.answerPermission).toHaveBeenCalledWith(personal, "personal", true);
+      expectPrompt(personal, otherOrigin, "other-origin");
+      await open("project", origin, { profile: "project-ac2" });
+      const project = await ready("project");
+      expectPrompt(project, origin, "other-profile");
+      Live.rememberAnswer(origin, "camera", "deny", "project-ac2");
+      Live.sitePerms.value = {};
+      await Live.loadSitePerms();
+      ask(project, origin, "project-deny");
+      expect(wv.answerPermission).toHaveBeenCalledWith(project, "project-deny", false);
+      for (const kind of ["private", "agent"]) {
+        await open(kind, origin, { [kind]: true });
+        await P.ensurePage(S.tabs.value.tabs.find((tab) => tab.id === kind)!);
+        expectPrompt(await ready(kind), origin, kind);
+      }
+      Live.forgetAnswer(origin, "camera", "project-ac2");
+      expectPrompt(project, origin, "forgotten");
+      ask(personal, origin, "still-personal");
+      expect(wv.answerPermission).toHaveBeenCalledWith(personal, "still-personal", true);
+    } finally {
+      profiles.value = previous;
+    }
   });
 
   it("a private tab does not use or leave remembered answers", async () => {

@@ -11,7 +11,7 @@ import {
   appById, confirmDlg, contexts, createWorkspace, dismissedRequests, dismissToast, layout, moveDialogFor, moveToWorkspace, navigate, newWorkspaceOpen, pendingRequests, refreshRequests, reviewRequestId, shortcutsOpen, toasts, toast,
 } from "../state/store";
 import { findItem } from "../state/layout";
-import { occlude, snapshots } from "../state/occlusion";
+import { occlude, snapshotSrc, snapshots } from "../state/occlusion";
 import { intersects, toWindowRect } from "./rect";
 import { quickStyleOpen } from "../state/quickStyle";
 
@@ -24,7 +24,7 @@ export function OcclusionLayer() {
   return (
     <div class="occlusion-layer" aria-hidden="true">
       {s.pages.map((p) => (
-        <img key={p.id} data-occlusion={p.id} alt="" draggable={false} src={`data:image/png;base64,${p.png}`}
+        <img key={p.id} data-occlusion={p.id} alt="" draggable={false} src={snapshotSrc(p)}
           style={{ left: p.x, top: p.y, width: p.w, height: p.h }} />
       ))}
     </div>
@@ -39,17 +39,15 @@ export function loadQuickStyle(): Promise<ComponentType> {
   loading ??= import("./QuickStyle").then((m) => (QuickStylePanel = m.QuickStylePanel));
   return loading;
 }
-/** Mounts the panel while `quickStyleOpen`. The module is fetched a few seconds after start (or on the first open), so it opens at once. */
+/** Mounts the panel while `quickStyleOpen`. Loaded strictly on first open so startup pays zero cost. */
 export function QuickStyleMount() {
   const open = quickStyleOpen.value;
   const [Panel, setPanel] = useState<ComponentType | null>(() => QuickStylePanel);
   useEffect(() => {
-    if (Panel) return;
+    if (!open || Panel) return;
     let live = true;
-    const get = () => { void loadQuickStyle().then((c) => { if (live) setPanel(() => c); }); };
-    if (open) { get(); return () => { live = false; }; }
-    const t = setTimeout(get, 4000);
-    return () => { live = false; clearTimeout(t); };
+    void loadQuickStyle().then((c) => { if (live) setPanel(() => c); });
+    return () => { live = false; };
   }, [open, Panel]);
   return open && Panel ? <Panel /> : null;
 }

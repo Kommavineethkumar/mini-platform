@@ -35,6 +35,8 @@ pub mod environments;
 pub mod error;
 mod grants; // per-app file grants: an app's files reach only its own frame
 pub mod hygiene;
+mod packet_presence;
+mod housekeeping; // request expiry, portal refresh, token purge: event-driven, no polling
 pub mod intents;
 pub mod listing;
 pub mod logfile;
@@ -320,11 +322,14 @@ impl HostBuilder {
             model_discovery_targets: self.model_discovery_targets,
             detect_agents: self.detect_agents,
             port: AtomicU16::new(0),
+            app_file_grants: Default::default(),
             dev: self.dev,
             role: self.role.clone(),
             started: Instant::now(),
             events,
             frames,
+            binary_frame_sockets: Default::default(),
+            wire: Default::default(),
             frame_source: Default::default(),
             decided,
             caps,
@@ -375,6 +380,9 @@ impl HostBuilder {
         if !refreshed.is_empty() {
             tracing::info!(apps = ?refreshed, "refreshed bundled first-party app packages");
         }
+        // Required readiness: before anything can reach an app (the router, the relay, runtime.json, the gateway), no install
+        // that breaks the namespace rule is on.
+        quarantine_at_start(&state);
         if let Some(environments) = &environments {
             environments.attach(state.clone());
         }
@@ -435,6 +443,14 @@ impl Host {
         let addr = listener.local_addr()?;
         let state = self.state;
         state.set_port(addr.port());
+        // Every fallible step comes before the registration below: a serve that fails leaves nothing registered.
+        let runtime_file = state.profile.join("runtime.json");
+        if self.write_runtime {
+            write_runtime(&runtime_file, addr.port(), &state.shell_token, &state.cli_token)?;
+        }
+        // Before the background agent checks start, so the probes they spawn belong to this host.
+        let probes = acp_registration::proc_guard::HostKey::of(&state.acp_sessions);
+        acp_registration::proc_guard::serving(probes);
         if state.detect_agents {
             agent_autoreg::start(state.clone());
         }
@@ -480,6 +496,7 @@ impl Host {
         }
         let background = background::Background::new(state.clone(), self.services.clone());
         let delivery = delivery::Delivery::new(state.clone(), background.clone());
+        let (stop_tx, mut stop_rx) = watch::channel(false);
         let app = app
             .merge(background::router(state.clone(), background.clone()))
             .merge(delivery::router(state.clone(), delivery.clone()))
@@ -489,6 +506,8 @@ impl Host {
             .merge(surfaces::router(state.clone()))
             .merge(engines::router(state.clone(), self.engines.clone()))
             .layer(axum::Extension(self.engines.clone()))
+            // A capability's event stream (`api::cap_call`) ends when the host stops instead of holding the drain.
+            .layer(axum::Extension(api::StopSignal(stop_rx.clone())))
             .merge(dataapi::router(state.clone()))
             .merge(logs_api::router(state.clone()))
             .merge(backup::router(state.clone()))
@@ -499,61 +518,25 @@ impl Host {
             .merge(relay::router(state.clone()))
             .merge(remote::router(state.clone()))
             .layer(axum::middleware::from_fn(metrics::track_http))
+            .layer(axum::middleware::from_fn(move |request: axum::extract::Request, next: axum::middleware::Next| {
+                // Runtime probes a request starts belong to this host and end with its shutdown, not another's.
+                acp_registration::proc_guard::on_behalf(probes, next.run(request))
+            }))
             .layer(cors);
 
         state.relay.set_router(app.clone());
 
-        let runtime_file = state.profile.join("runtime.json");
-        if self.write_runtime {
-            write_runtime(&runtime_file, addr.port(), &state.shell_token, &state.cli_token)?;
-        }
-
-        let (stop_tx, mut stop_rx) = watch::channel(false);
         relay::spawn(state.clone(), stop_rx.clone());
-        // Housekeeping: expire requests, refresh portals.
-        {
-            let s = state.clone();
-            let mut stop = stop_rx.clone();
-            tokio::spawn(async move {
-                portal::refresh_all(&s).await;
-                let mut tick = tokio::time::interval(Duration::from_secs(5));
-                let mut n: u64 = 0;
-                // Spread periodic 10-minute portal refreshes across a 100s window per host to avoid fleet bursts.
-                let refresh_every: u64 = 110 + (rand::random::<u64>() % 21);
-                loop {
-                    tokio::select! {
-                        _ = tick.tick() => {}
-                        _ = stop.changed() => break,
-                    }
-                    n += 1;
-                    if let Ok(ids) = s.store.requests_expire(mini_contract::now_ms()) {
-                        for id in ids {
-                            if let Ok(r) = s.store.request_get(&id) {
-                                s.emit(mini_contract::Event::new("request.decided", json!({ "request": r })));
-                            }
-                            let _ = s.decided.send(id);
-                        }
-                    }
-                    if n.is_multiple_of(refresh_every) {
-                        let _ = s.store.tokens_delete_expired();
-                        portal::refresh_all(&s).await;
-                    }
-                }
-            });
-        }
-        // Namespace rule (apps::check_namespace): an install of a `dev.mini.*` id that did not come from Mini is turned off, never deleted.
-        match apps::quarantine_namespace_violations(&state) {
-            Ok(off) if !off.is_empty() => tracing::warn!(apps = ?off, "turned off installs that use Mini's reserved names"),
-            Err(e) => tracing::warn!(error = %e.message, "namespace check at startup failed"),
-            _ => {}
-        }
-        // Data protection: seal legacy plaintext (once the recovery key is saved) and run the daily retention job.
+        // Housekeeping (housekeeping.rs): requests expire on time; portals refresh and expired tokens go every ~10 minutes.
+        housekeeping::spawn(state.clone(), stop_rx.clone());
+        // Data protection: seal legacy plaintext (once the recovery key is saved) and run the daily retention job. The first
+        // sweep is `spawn_migration`'s; the hourly check starts an hour later.
         spawn_migration(state.clone());
         {
             let s = state.clone();
             let mut stop = stop_rx.clone();
             tokio::spawn(async move {
-                let mut tick = tokio::time::interval(Duration::from_secs(3600));
+                let mut tick = retention_ticker();
                 loop {
                     tokio::select! {
                         _ = tick.tick() => {}
@@ -591,6 +574,7 @@ impl Host {
         let mcp_hub = state.mcp.clone();
         let relay_state = state.clone();
         let stopping_environments = self.environments.clone();
+        let mut stop_seen = stop_rx.clone();
         let server = axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).with_graceful_shutdown(async move {
             while !*stop_rx.borrow() {
                 if stop_rx.changed().await.is_err() {
@@ -610,13 +594,37 @@ impl Host {
         let profile_lock = self.profile_lock;
         let join = tokio::spawn(async move {
             let _profile_lock = profile_lock;
-            let r = server.await;
-            services.kill_all_now();
-            engines.kill_all_now();
-            mcp_hub.kill_all_now();
-            if !mini_caps::pty::PtyManager::global().shutdown_profile(&profile).await {
-                tracing::warn!("timed out waiting for terminal sessions to shut down");
-            }
+            let mut server = std::pin::pin!(std::future::IntoFuture::into_future(server));
+            // The server runs until the stop (or ends by itself on an error).
+            let ended = tokio::select! {
+                r = &mut server => Some(r),
+                () = stop_requested(&mut stop_seen) => None,
+            };
+            // From the stop, the drain (environments, relay, then open connections) gets `STOP_DRAIN`, so one hung request
+            // cannot hold the exit. Helpers and terminals end at the same time, not after the drain.
+            let drain = async {
+                match ended {
+                    Some(r) => r,
+                    None => tokio::time::timeout(STOP_DRAIN, server).await.unwrap_or_else(|_| {
+                        tracing::warn!(after = ?STOP_DRAIN, "open requests did not finish; stopping without them");
+                        Ok(())
+                    }),
+                }
+            };
+            let helpers = async {
+                let kills = tokio::task::spawn_blocking(move || {
+                    services.kill_all_now();
+                    engines.kill_all_now();
+                    mcp_hub.kill_all_now();
+                    // Only this host's runtime process groups: SIGTERM, `proc_guard::GRACE`, then SIGKILL.
+                    acp_registration::proc_guard::end_host(probes);
+                });
+                if !mini_caps::pty::PtyManager::global().shutdown_profile(&profile).await {
+                    tracing::warn!("timed out waiting for terminal sessions to shut down");
+                }
+                let _ = kills.await;
+            };
+            let (r, ()) = tokio::join!(drain, helpers);
             if write_runtime {
                 let _ = std::fs::remove_file(&rf);
             }
@@ -634,6 +642,7 @@ impl Host {
             background,
             delivery,
             environments: self.environments,
+            engines: self.engines,
         })
     }
 }
@@ -658,9 +667,20 @@ pub struct RunningHost {
     background: background::Background,
     delivery: delivery::Delivery,
     environments: Option<Arc<environments::Manager>>,
+    engines: Arc<engines::Engines>,
+}
+
+const REOPEN_SETTING: &str = "general.reopenWindowsAndTabs";
+
+fn reopen_windows_and_tabs(state: &state::HostState) -> mini_contract::MiniResult<bool> {
+    Ok(state.store.setting_get(REOPEN_SETTING)?.and_then(|v| v.as_bool()).unwrap_or(true))
 }
 
 impl RunningHost {
+    /// The page engines (the desktop tells them when the app comes to the foreground and asks for a warm start).
+    pub fn engines(&self) -> engines::WebviewRouter {
+        engines::WebviewRouter(self.engines.clone())
+    }
     /// The remote environments this desktop is the client of; `None` unless the role is `"desktop"`.
     pub fn environments(&self) -> Option<Arc<environments::Manager>> {
         self.environments.clone()
@@ -675,6 +695,10 @@ impl RunningHost {
     }
     pub fn url(&self) -> String {
         format!("http://{}", self.addr)
+    }
+    /// Whether desktop windows should reopen for this profile.
+    pub fn reopen_windows_and_tabs(&self) -> bool {
+        reopen_windows_and_tabs(&self.state).unwrap_or(false)
     }
     /// The active workspace's id (the desktop keys per-workspace window state by it). `None` when it cannot be read.
     pub fn current_workspace(&self) -> Option<String> {
@@ -839,6 +863,38 @@ pub fn inspect_offline_profile(profile: &std::path::Path) -> (bool, serde_json::
     (true, apps, accounts, providers)
 }
 
+/// How long open requests (and the environment and relay shutdown before them) get after the stop. Below the binary's own
+/// 5 s forced exit after the first signal (`STOP_TIMEOUT` in `crates/mini/src/main.rs`), so a stop ends cleanly first.
+const STOP_DRAIN: Duration = Duration::from_millis(2500);
+
+/// Namespace rule (apps::check_namespace): an install of a `dev.mini.*` id that did not come from Mini is turned off, never
+/// deleted. Runs in `build()`, before the router, the relay, the gateway or `runtime.json` exist.
+fn quarantine_at_start(state: &HostState) {
+    match apps::quarantine_namespace_violations(state) {
+        Ok(off) if !off.is_empty() => tracing::warn!(apps = ?off, "turned off installs that use Mini's reserved names"),
+        Err(e) => tracing::warn!(error = %e.message, "namespace check at startup failed"),
+        _ => {}
+    }
+}
+
+/// The hourly retention check. The first tick is an hour from now (`spawn_migration` runs the first sweep, at start and at
+/// unlock), and a late tick is not made up with a burst.
+fn retention_ticker() -> tokio::time::Interval {
+    let every = Duration::from_secs(3600);
+    let mut tick = tokio::time::interval_at(tokio::time::Instant::now() + every, every);
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    tick
+}
+
+/// Resolves once the stop flag is set (or every sender is gone).
+async fn stop_requested(stop: &mut watch::Receiver<bool>) {
+    while !*stop.borrow_and_update() {
+        if stop.changed().await.is_err() {
+            return;
+        }
+    }
+}
+
 /// Seal legacy plaintext or finish a rotation in the background; resumable, so calling it again is harmless.
 /// Also runs the first retention sweep when the keys are available.
 pub fn spawn_migration(s: S) {
@@ -860,4 +916,163 @@ pub fn spawn_migration(s: S) {
             let _ = retention::sweep(&s, mini_contract::now_ms());
         }
     });
+}
+
+#[cfg(test)]
+mod boot_tests {
+    use super::*;
+    use crate::apps::{begin_install, local_package_bytes, InstallOutcome};
+    use mini_contract::{Scope, ScopeKind};
+    use tokio::io::AsyncWriteExt;
+
+    /// A profile whose keys survive between two builds (the memory keystore is new every build).
+    fn builder(dir: &std::path::Path) -> HostBuilder {
+        HostBuilder::new(dir.join("profile")).os_keystore(mini_seal::osstore::KeyFileStore::new(dir.join("kf"))).port(0).ui_dir(None)
+    }
+
+    /// Boot order: a `dev.mini.*` install recorded from somewhere other than Mini is already off when `build()` returns,
+    /// before the router, the relay, the gateway or runtime.json exist. It is kept, not removed.
+    #[test]
+    fn a_reserved_name_install_from_elsewhere_is_off_before_anything_is_served() {
+        let dir = tempfile::tempdir().unwrap();
+        let user = Scope { kind: ScopeKind::User, id: None };
+        {
+            let host = builder(dir.path()).build().unwrap();
+            let bytes = local_package_bytes("dev.mini.notes").unwrap();
+            let InstallOutcome::Installed(app) = begin_install(&host.state, bytes, user.clone(), "local", false, true).unwrap() else {
+                panic!("install")
+            };
+            let mut forged = *app;
+            forged.source = "portal:acct_1".into();
+            host.state.store.app_upsert(&forged).unwrap();
+            assert!(host.state.store.app_get("dev.mini.notes", &user).unwrap().unwrap().enabled);
+        }
+        let host = builder(dir.path()).build().unwrap();
+        let app = host.state.store.app_get("dev.mini.notes", &user).unwrap().expect("kept");
+        assert!(!app.enabled, "turned off during build(), before serve()");
+        assert_eq!(app.source, "portal:acct_1");
+    }
+
+    /// A request whose body never arrives cannot hold the stop: it ends within `STOP_DRAIN` (plus a margin) and
+    /// runtime.json is removed. Before, the stop waited for the request for ever.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_hung_request_does_not_hold_the_stop() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = builder(dir.path()).write_runtime_file(true).build().unwrap();
+        let runtime = host.state.profile.join("runtime.json");
+        let running = host.serve().await.unwrap();
+        assert!(runtime.exists());
+        let mut conn = tokio::net::TcpStream::connect(running.addr).await.unwrap();
+        let head = format!(
+            "POST /api/v1/actions/invoke HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer {}\r\nContent-Type: application/json\r\nContent-Length: 1000\r\n\r\n{{\"a\":",
+            running.shell_token
+        );
+        conn.write_all(head.as_bytes()).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let started = Instant::now();
+        tokio::time::timeout(Duration::from_secs(10), running.stop()).await.expect("the stop finished").unwrap();
+        let took = started.elapsed();
+        assert!(took < STOP_DRAIN + Duration::from_millis(1500), "stop took {took:?}");
+        assert!(!runtime.exists(), "runtime.json is removed");
+        drop(conn);
+    }
+
+    /// Two hosts in one process: stopping one leaves the other's runtime probe running, and stopping that one ends it.
+    /// Before, the first host's shutdown could end every host's probes (the `SERVING` count only hid it).
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn stopping_one_host_leaves_another_hosts_probe_running() {
+        use crate::acp_registration::proc_guard::tests::{alive, fake_runtime, gone_within, read_pid};
+        let (dir_a, dir_b, bin) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let a = builder(dir_a.path()).write_runtime_file(false).build().unwrap().serve().await.unwrap();
+        let host_b = builder(dir_b.path()).write_runtime_file(false).build().unwrap();
+        let row = serde_json::to_value(fake_runtime(bin.path(), "/bin/sleep 20")).unwrap();
+        host_b.state.store.kv_set(api::ACP_NS, "acp_fake", &row).unwrap();
+        let b = host_b.serve().await.unwrap();
+        // The fake runtime never speaks ACP, so B's check stays in flight with its grandchild running.
+        let mut conn = tokio::net::TcpStream::connect(b.addr).await.unwrap();
+        let head = format!(
+            "POST /api/v1/models/acp/acp_fake/check HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer {}\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{{}}",
+            b.shell_token
+        );
+        conn.write_all(head.as_bytes()).await.unwrap();
+        let pid = read_pid(&bin.path().join("acp.pid")).await;
+        let before = alive(pid);
+        a.stop().await.unwrap();
+        let after = alive(pid);
+        eprintln!("host B's probe alive: before host A stops {}, after {}", u8::from(before), u8::from(after));
+        b.stop().await.unwrap();
+        let gone = gone_within(pid, Duration::from_secs(3)).await;
+        unsafe { libc::kill(pid, libc::SIGKILL) };
+        drop(conn);
+        assert!(before, "the probe was running");
+        assert!(after, "host A's shutdown ended host B's probe");
+        assert!(gone, "host B's probe outlived its shutdown");
+    }
+
+    /// The hourly retention check first fires an hour after start (the first sweep is `spawn_migration`'s), and a late
+    /// tick is not made up with a burst.
+    #[tokio::test(start_paused = true)]
+    async fn the_retention_check_starts_an_hour_in_and_never_bursts() {
+        let hour = Duration::from_secs(3600);
+        let mut tick = retention_ticker();
+        let t0 = tokio::time::Instant::now();
+        tick.tick().await;
+        assert_eq!(t0.elapsed(), hour, "no tick at start");
+        tokio::time::advance(3 * hour).await;
+        tick.tick().await; // the late one, once
+        let t1 = tokio::time::Instant::now();
+        tick.tick().await;
+        assert_eq!(t1.elapsed(), hour, "the next is a full hour later, not a catch-up");
+    }
+
+    #[tokio::test]
+    async fn the_stop_wait_sees_a_stop_sent_before_it_started() {
+        let (tx, mut rx) = watch::channel(false);
+        tx.send(true).unwrap();
+        tokio::time::timeout(Duration::from_secs(1), stop_requested(&mut rx)).await.expect("resolves at once");
+    }
+
+    /// W2c(b): `serve()` registered the host as serving before `write_runtime(..)?`, so a serve that failed there left
+    /// a host registered forever. It then owned every runtime group started outside a host's scope, and those groups
+    /// outlived every other host's stop.
+    #[cfg(unix)]
+    #[test]
+    fn a_serve_that_fails_leaves_no_host_registered() {
+        use crate::acp_registration::proc_guard::{end_host, lead_group, track, HostKey};
+        const ALONE: &str = "MINI_TEST_FAILED_SERVE_ALONE";
+        if std::env::var_os(ALONE).is_none() {
+            // The registry is process-wide and other tests serve hosts at the same time: run in a process of its own.
+            let out = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "boot_tests::a_serve_that_fails_leaves_no_host_registered", "--test-threads=1", "--nocapture"])
+                .env(ALONE, "1")
+                .output()
+                .unwrap();
+            let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+            assert!(out.status.success() && text.contains("1 passed"), "{text}");
+            return;
+        }
+        let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+        runtime.block_on(async {
+            let (a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+            let other = builder(b.path()).write_runtime_file(false).build().unwrap();
+            let other = HostKey::of(&other.state.acp_sessions);
+            let host = builder(a.path()).write_runtime_file(true).build().unwrap();
+            // runtime.json cannot be written: a folder that is not empty holds its name.
+            std::fs::create_dir_all(a.path().join("profile").join("runtime.json").join("x")).unwrap();
+            assert!(host.serve().await.is_err());
+
+            // A group started outside any host's scope. With no host serving it has no owner, so any host's stop ends it;
+            // had the failed host stayed registered, it would be the sole owner and this stop would leave the group running.
+            let mut command = tokio::process::Command::new("sleep");
+            command.arg("30").kill_on_drop(true);
+            lead_group(&mut command);
+            let mut child = command.spawn().unwrap();
+            let _group = track(child.id());
+            let ended = end_host(other);
+            eprintln!("groups ended by another host's stop after a failed serve: {ended}");
+            assert_eq!(ended, 1, "the failed host is still registered and owns the group");
+            tokio::time::timeout(Duration::from_secs(5), child.wait()).await.expect("the group ended").unwrap();
+        });
+    }
 }

@@ -1,3 +1,4 @@
+import { blockedHostNotice } from "../../state/hostCompatibility";
 // The frame layer (CONTRACT § 5, "Frame lifecycle"): every app iframe of the main window lives here, in a host
 // element that is created once and never moved in the DOM (moving an iframe reloads it). Panes, the dock and the
 // sidebar panel only render a <FrameSlot/> placeholder; the layer places each host over its placeholder's box
@@ -20,18 +21,14 @@ import type { Rect } from "../rect";
 import { clearSeams, clipTo, fallbackSize, frameRadius, hasArea, hostTransform, onSheet, overlaps, placeIn, sameGeom, zFor, type Lift, type Stack } from "./geometry";
 import { notifyPlaced } from "./placed";
 import "./layer.css";
+import { setFramePlacer, syncFrameLayerNow } from "./placeNow";
 
 // ---------------------------------------------------------------- placeholders
 const slots = new Map<string, HTMLElement[]>();
 let observer: ResizeObserver | null = null;
 let requestPlace: (followMs?: number) => void = () => {};
-let placeNow: () => void = () => {};
 
-/**
- * Place every frame now, in this task, instead of on the next animation frame. A grip drag writes the grid's tracks and
- * calls this right after, so the iframes move in the same frame as the panes around them (no one-frame lag).
- */
-export function syncFrameLayerNow(): void { placeNow(); }
+export { syncFrameLayerNow };
 
 /** Where a view's frame goes. Rendered by panes, the dock and the sidebar panel instead of the iframe itself. */
 export function FrameSlot({ item }: { item: ViewItem }) {
@@ -72,6 +69,8 @@ function LayerFrame({ id }: { id: string }) {
   const app = m ? appById.value.get(m.item.appId) : undefined;
   if (!m || !app) return null;
   const hidden = !visibleFrames.value.has(id) || discarding.value.has(id);
+  const incompatible = blockedHostNotice(app);
+  if (incompatible) return <div role="status" style={{ padding: 20, display: hidden ? "none" : "block" }}>{incompatible}</div>;
   const handoff = isRuntimeWindow && m.item.appId !== "core" ? popFrameHandoff(m.item.id) : undefined;
   return <AppFrame item={m.item} app={app} hidden={hidden} layered handoff={handoff} />;
 }
@@ -301,12 +300,16 @@ function startLayer(layerEl: HTMLDivElement): () => void {
     const prev = visibleFrames.peek();
     if (prev.size !== vis.size || [...vis].some((id) => !prev.has(id))) visibleFrames.value = vis;
     const busy = drag !== null || !!document.querySelector(".shell.is-resizing, .shell.is-dragging");
-    if (performance.now() < followUntil || busy) raf = requestAnimationFrame(place);
+    if (toNotify.length > 0) steadyFrames = 0;
+    else steadyFrames++;
+    if (busy || (performance.now() < followUntil && steadyFrames < 3)) raf = requestAnimationFrame(place);
   };
 
-  placeNow = () => { if (raf) cancelAnimationFrame(raf); place(); };
+  let steadyFrames = 0;
+  setFramePlacer(() => { if (raf) cancelAnimationFrame(raf); place(); });
   requestPlace = (followMs = 0) => {
     if (disposed) return;
+    steadyFrames = 0;
     if (followMs) followUntil = Math.max(followUntil, performance.now() + followMs);
     if (!raf) raf = requestAnimationFrame(place);
   };
@@ -318,19 +321,23 @@ function startLayer(layerEl: HTMLDivElement): () => void {
   const stops = [
     effect(() => { mountedFrames.value; if (!synced) { synced = true; queueMicrotask(sync); } }),
     // Anything that moves slots without resizing them: layout swaps, sidebar width / mode / sheet, breakpoints.
-    effect(() => { layout.value; soloPane.value; sidebarWidth.value; sidebarMode.value; sidebarSheet.value; winW.value; maxPanes.value; requestPlace(450); }),
-    effect(() => { if (dragging.value !== null) requestPlace(0); else requestPlace(450); }),
-    effect(() => { occluded.value; requestPlace(300); }),
+    effect(() => { layout.value; soloPane.value; sidebarWidth.value; sidebarMode.value; sidebarSheet.value; winW.value; maxPanes.value; requestPlace(200); }),
+    effect(() => { if (dragging.value !== null) requestPlace(0); else requestPlace(200); }),
+    effect(() => { occluded.value; requestPlace(160); }),
     // The look reshapes the stage (Liquid Glass insets and rounds it) without always resizing a slot: re-read the corners.
-    effect(() => { effectiveLook.value; requestPlace(450); }),
+    effect(() => { effectiveLook.value; requestPlace(200); }),
   ];
   const movesSlots = (e: Event) => {
     const t = e.target;
     if (!(t instanceof Element) || t.closest(".fl-host")) return;
-    if (t.closest(".fl-slot") || t.querySelector(".fl-slot")) requestPlace(450);
+    if (t.closest(".fl-slot") || t.querySelector(".fl-slot")) requestPlace(200);
   };
-  const onResize = () => requestPlace(250);
-  const onScroll = () => requestPlace(0);
+  const onResize = () => requestPlace(160);
+  const onScroll = (e: Event) => {
+    const t = e.target;
+    if (t instanceof Element && !t.classList.contains("panes") && !t.querySelector(".fl-slot")) return;
+    requestPlace(0);
+  };
   window.addEventListener("resize", onResize);
   window.addEventListener("scroll", onScroll, true);
   for (const ev of ["transitionrun", "transitionend", "animationstart", "animationend"]) document.addEventListener(ev, movesSlots, true);
@@ -361,7 +368,7 @@ function startLayer(layerEl: HTMLDivElement): () => void {
     for (const host of hosts.values()) { render(null, host.div); host.div.remove(); }
     hosts.clear();
     requestPlace = () => {};
-    placeNow = () => {};
+    setFramePlacer(null);
   };
 }
 

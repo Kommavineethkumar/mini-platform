@@ -33,6 +33,12 @@ describe("module import order", () => {
     (window as unknown as Record<string, unknown>).__MINI__ = Object.freeze({ token: "t", hostUrl: "http://127.0.0.1:7410", desktop: false, platform: "linux" });
     const root = document.createElement("div"); root.id = "root"; document.body.appendChild(root);
     await expect(import("./main")).resolves.toBeDefined();
+    // The entry starts the window's own code (the frame, the command list) without waiting for it: the entry has only
+    // loaded once those have too, and a module graph reset while they are still arriving would strand the next import.
+    const { loadWindowModule, windowModule } = await import("./windowModule");
+    await expect(loadWindowModule()).resolves.toBeDefined();
+    await expect(import("./frame/commands")).resolves.toBeDefined();
+    expect(windowModule.value).not.toBeNull();
   });
 
   it("finds the modules", () => { expect(modules.length).toBeGreaterThan(100); });

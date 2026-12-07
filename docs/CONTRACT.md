@@ -185,6 +185,79 @@ Provider choice when `provider` is absent: the `transcribe` entry of `/models/ro
 
 Limits: HTTP callers are also bound by the host's JSON body limit (2 MB, about 1.5 MB of audio, CR V4); the 25 MB check is the operation's own.
 
+### 3.0.1 `model/speak` (text to speech) and declared speech models
+
+`model/speak {text, provider?, model?, voice?, format?, speed?}` → `{audio, mime}`. Side effect
+`external` (the text leaves the device for the chosen provider), so agents are asked before using it.
+
+| arg | meaning |
+|---|---|
+| `text` | what to say; empty is `invalid_input`, more than 4,096 characters is `invalid_input` with `detail.maxChars` (callers split long text at sentence ends) |
+| `provider` | id of a configured provider; it must be `openai` or `openai_compatible` |
+| `model` | text-to-speech model name; without it the provider's declared `speech.speak` model, else `gpt-4o-mini-tts` on `openai` |
+| `voice` | voice name; without it the provider's declared `speech.voice`, else `alloy` on `openai`, else none is sent and the server uses its own default |
+| `format` | `mp3` (default), `wav`, `opus`, `aac` or `flac` |
+| `speed` | 0.25 to 4; left out by default |
+
+The host posts `{model, input, voice?, response_format, speed?}` to `{baseUrl}/audio/speech` with the
+provider's key as a bearer token (none for a keyless local server). `audio` is the answer in base64 and
+`mime` its media type (the server's `Content-Type` when it names an audio type, else the one for `format`).
+An answer over 25 MB, an empty answer, or a JSON answer where audio was expected is `upstream_error`.
+Keys never appear in a result or an error.
+
+Provider choice when `provider` is absent: the `speak` entry of `/models/routing`, else a provider that
+declares `speech.speak`, else an `openai` provider (the default provider first within each step). Nothing
+usable is `not_found` with a "set up a voice in Settings › Models" message. A named provider of another
+kind is `invalid_input`, and so is an `openai_compatible` provider with no declared text-to-speech model
+when the call names no `model`: nothing is guessed from model names for speaking.
+
+**Declared speech models.** A provider record may carry `speech: {transcribe?, speak?, voice?}`
+(`POST /api/v1/models/providers`; each is a name of at most 100 characters; only `openai` and
+`openai_compatible` providers may declare them; a save that leaves `speech` out keeps what was stored and
+`speech: null` clears it). A declared `speech.transcribe` is the model `model/transcribe` uses for that
+provider and wins over the guess from model names (§3.0), so a local server whose model is called
+`ggml-base.en` works without a name containing "whisper". A provider may declare speech models and list
+no chat models at all; such a provider is never made the default for chat. `model/models` reports each
+provider's `speech` on its row in `providers`.
+
+### 3.0.2 `speech` (speech models on this computer; implemented in `mini-caps/src/speech.rs`)
+
+Nothing is bundled. On request the host downloads a speech engine and models into `<profile>/speech/<id>/<version>/` and runs
+them there; the audio and the text never leave the computer. The list of what can be installed is compiled into the host:
+exact addresses on the engine project's release page, each with a size and a SHA-256, so it only changes with a release.
+Today that is sherpa-onnx 2.0.3 with Whisper base.en (speech to text, English) and Pocket TTS (text to speech), on macOS;
+on other systems `supported` is `false` and nothing can be installed.
+
+| op | args | result | side effect |
+|---|---|---|---|
+| `catalog` | none | `{supported, items: [{id, role, name, detail, bytes, licence, notice?, state, received?, total?, error?}]}` | `none` |
+| `install` | `{id}` | the catalog, with the item `installing` | `external` (a download from a fixed address; nothing of the person's is sent) |
+| `cancel` | `{id}` | the catalog | `local` |
+| `remove` | `{id}` | the catalog | `destructive` |
+
+`role` is `transcribe` or `speak`. `state` is `available`, `installing`, `installed`, `failed` (with `error`; cleared by the
+next `install`) or `unsupported`. `bytes` is what an install would fetch now: the model, plus the engine while it is not there.
+`install` returns at once and the download goes on in the background; poll `catalog` for `received` and `total`. A download
+that stops part way continues from where it stopped on the next `install`; a file of the wrong size or hash is deleted and
+never unpacked; only the files the catalog names are unpacked, and none outside the pack's folder. `remove` while the same
+item is installing is `conflict` (cancel first); removing the last model also removes the engine. Unknown `id`: `not_found`.
+Not enough free disk space: `conflict`.
+
+**How installed models are used.** They appear in `model/models` under a built-in provider `on-device` of kind
+`local_speech`, with `speech: {transcribe?, speak?}`; the provider is absent until something is installed and has no chat
+models. `model/transcribe` and `model/speak` use it when `provider` is `"on-device"`, or when no provider and no routing
+choice is given and a model for that job is installed (for `model/transcribe`, only when `language` is absent or English,
+because the installed model is English only; other languages go to a provider as before). Their side effect is then
+`local`, not `external`. An explicit `on-device` request with nothing installed is `not_found` ("install one in Voice ›
+Settings"); with a non-English `language` it is `invalid_input`.
+
+**Limits.** The engine is a command-line tool run once per request, with no server, no port and nothing left running.
+`model/transcribe` on this provider takes WAV only (16-bit PCM; anything else is `invalid_input` with
+`detail.needs: "audio/wav"`), so the app converts its recording first. Recordings longer than 25 s are cut at quiet moments
+into pieces of at most 25 s and transcribed in order, because the model hears about 30 s at a time. `model/speak` returns
+`audio/wav`; `format`, `voice` and `model` are ignored. A run is stopped after 5 minutes (`timeout`); an engine failure is
+`upstream_error` with the tool's last line.
+
 ### 3.1 `host.webview` ops (desktop; implemented by `mini-desktop`)
 
 *View identity.* The view-scoped ops (`create`, `adopt`, `closeAll`, `setBounds`, `show`, `hide`, `close`, `setMuted`, `navigate`, `back`, `forward`, `reload`, `stop`) act for the view instance the app token was minted for (`POST /apps/{id}/token {instance}`, 1–128 printable characters; anything else is refused at minting). Over HTTP the host passes that claim to the engine as `viewInstance` (and `instance` for `adopt`), replacing whatever the body says. An `instance` or `X-Mini-Instance` header is optional; a header that names another view than the token's (or two headers that disagree, or a malformed one) is refused, and an app token minted without an instance cannot call these ops (`forbidden`). `adopt` may answer `streamError` with `adopted:true`: the page was rebound but its frame stream did not restart, and the caller's next `show` restarts it (the Browser re-shows the page, retrying with back-off). The off-screen engine issues a page command (`navigate`, `back`/`forward`, `reload`, `stop`) while it holds the page's lock, after the view check, so an adoption cannot rebind the page between the check and the command; it awaits the answer without the lock, so a dialog holding a navigation open never holds up an adoption.
@@ -230,6 +303,7 @@ Every engine (the built-in `system` engine on each platform and engine packs) im
 | `answerFileChooser` | `{id, requestId, pick?: true, cancel?: true}` | `{picked: number}` — `pick` shows the operating system's open dialog to the person (in the page's window) and hands the chosen files straight to the page; the app never sees paths, and an agent cannot choose files (agent file upload is a later, approval-gated op) |
 | `inspect` | `{id}` | `{}` — opens the engine's web inspector for that page (devtools window) |
 | `overlay` | `{id, cursor?: {x,y}, highlight?: ref, label?: string, frame?: "agent"\|"person"\|null, clear?: true}` | `{}` — draws Mini's see-and-steer layer on the page from the isolated world: an agent cursor, an element highlight with an optional label, and a thin coloured frame around the viewport while the agent drives; it ignores pointer events and is removed on navigation or `clear` |
+| `watch` | `{id, ms}` | `{ok, armed}` — arms (or extends) DOM-change notices of the top document for `ms` (capped at 120000; `0` disarms) while a wait is pending: a `MutationObserver` in the isolated world (child list, subtree, text, and the attributes `class`, `style`, `hidden`, `open`, `disabled`, `value`, `checked`, `selected`, `aria-hidden`, `aria-expanded`, `aria-busy`, `aria-label`; Mini's own overlay excluded) that exists only while armed. Each change becomes a `domChanged` event, the first of a quiet stretch at once and later ones coalesced to at most one per 50 ms on the page (the host keeps its own 40 ms floor). The lease disarms itself, and a navigation drops the old document's observer, so a caller still waiting arms again; notices while nothing is armed are dropped. The Browser arms it during `browser.wait_for` and disarms in every exit path; an engine without it returns `unsupported` and waits fall back to polling. Implemented on the built-in engines and on Chromium packs |
 | `setStorePolicy` | `{store: "personal"\|"agent", thirdPartyCookies: "allow"\|"block"}` | `{}` — also accepted as `thirdPartyCookies` on `create`; default from the setting `browser.thirdPartyCookies` (`"block"`) |
 | `holdPrompt` | `{id, requestId}` | `{}` — keeps a pending prompt alive past its engine backstop (60 s for dialogs and permissions, 120 s for sign-in and file requests): each call moves the deadline to one full period from now, never later than 30 minutes after the prompt was raised and never earlier than it was. The Browser calls it before each backstop passes while an agent run waits for the person, and stops when the prompt is answered or the wait ends; `not_found` when the prompt is gone (answered, expired, or another page's). Implemented on the built-in engine of every platform and on Chromium packs. The backstops can be shortened for tests with `MINI_PROMPT_BACKSTOP_MS` (200 to 60000 ms; dialogs and permissions use the value, sign-in and file requests twice it) |
 
@@ -240,6 +314,7 @@ New `webview.event` kinds (same envelope, app-scoped):
 - `authRequest {requestId, host, realm?, scheme: "basic"|"digest"|"ntlm"|"negotiate"|"other", isProxy}` — unanswered after 120 s it is cancelled.
 - `fileChooser {requestId, multiple, accept: [string]}` — unanswered after 120 s it is cancelled.
 - `console {seq, level}` — only for `error` level, rate-limited to 1 event per second per page (the full log is read with `console`).
+- `domChanged {}` — the top document changed while `watch` is armed; at most one per 40 ms per page, and none while nothing is armed. It says only that something may have changed: the waiter checks again.
 
 **Chromium notes (engine packs, over CDP; Wave 7 lane 7A).** `features.automation` for a pack is `{snapshot, trustedInput, frames, console, dialogs, permissions, auth, fileChooser, isolatedWorld: true, network: "full", inspect: true}` (inspect additionally needs developer mode, below).
 
@@ -251,6 +326,7 @@ New `webview.event` kinds (same envelope, app-scoped):
 - `inspect` needs developer mode (below). With it on, the pack's browser runs with a Mini-chosen free loopback port and the op opens `http://127.0.0.1:<port>/devtools/inspector.html?ws=127.0.0.1:<port>/devtools/page/<targetId>` in a Mini window.
 - `setStorePolicy`/`thirdPartyCookies`: `Network.setCookieControls` on every session of the store's pages (page and out-of-process frames), applied at creation and live; accepted without `id`.
 - `network`: a request whose response body the page never reads is reported one second after its response head, without `bytes`.
+- `watch`: the page agent's observer dispatches a DOM event with a per-page random name, which a forwarder in the same isolated world passes to a CDP binding (`Runtime.addBinding` with `executionContextName` set to the automation world, so page script never sees it). The host takes a notice only while armed, only from the armed frame's current agent world, and only as the fixed payload `"d"`; armed and lease state live in the host, and a main-frame navigation disarms.
 
 `input` is shared with § 3.6: a request with `events` is off-screen frame forwarding (engine packs), a request with `action` is the automation op above; both or neither is `bad_args`. Engines do not remember permission decisions on their own: the Browser keeps the per-site list (shown and revocable in site info) and answers with `remember: false`.
 
@@ -920,6 +996,7 @@ Shell-mediated messages (app → shell). The shell validates every message (sour
 | `toast` | `text`, `action?`, `deliver?` | toast; `action` is the button label, and a click sends the app `command toast.action {action}`. `deliver: true` also lets the host show it as a native notification when no Mini window is focused (§ 3.11 "Native notifications"); without it a toast stays in the window |
 | `focus` | | focuses the view |
 | `requestRect` | `id?` | sends `rect`, then keeps sending it on layout changes |
+| `selection` | `text`, `rect?{x,y,w,h}`, `editable?`, `url?`, `title?`, `private?` | what the person has selected in the app; empty `text` means cleared. The SDK sends it by itself for the frame's own DOM (`selectionchange` debounced 120 ms, `mouseup`, `keyup`, scroll and resize) and never from a password field; an app reports content the DOM cannot show with `mini.ui.reportSelection(sel \| null)`. `text` is trimmed and cut to 4000 characters; `rect` is in the frame's viewport, CSS pixels, kept only when all four numbers are finite and `w`,`h` ≥ 0; `url` only when http(s) and ≤ 2048 characters; `title` is cut to 300; with `private: true` the text is always `""`. The shell drops a malformed message |
 | `contextMenu` | `id?`, `items:[{id?, label?, icon?, danger?, disabled?, separator?}]`, `x?`, `y?` | shows a menu at `x,y` (iframe coordinates, default 24,24). With an `id`, the shell answers `commandResult {re: <id>, output: {selected: <item id> \| null}}` (item id defaults to its index; `null` = dismissed) |
 | `commandResult` | `re`, `output?`, `error?{code, message}` | reply to a shell → app `command` |
 | `collab.scope.get` | `id` | answers `collab.scope {re, scope}`. No answer while there is no workspace; the SDK then stays read-only. |
@@ -946,7 +1023,8 @@ The shell also sends `lifecycle {state: "active"|"hidden"|"discarding"}` (a hidd
 
 `pack {tokens, layout?}` (additive, like `accent`): the theme pack chosen in Mini (Settings › Appearance › Theme pack), resolved for the current theme. `tokens` maps a kit token name to its value, or is `null` for no pack. The names are the kit's surfaces and text (`ground`, `raised`, `raised2`, `desk`, `side`, `wash`, `field`, `ink`, `ink2`, `muted`, `faint`), its radii (`r-xs`, `r-sm`, `r-md`, `r-lg`, `r-xl`, `r-2xl`) and a pack's own colours (`x-` and up to 31 lower-case letters, digits or hyphens). A colour is `#rgb`, `#rrggbb`, `#rrggbbaa` or `rgb(r, g, b)`; a radius is a length in px from 0 to 99.99; at most 48 tokens. The SDK (`parsePackTokens`) leaves out any other name or value and writes the rest as custom properties (`--ground`, ...) on the document root. Each message replaces the last one, and `null` removes them all, so the kit's own colours stand. The pack's accent is not in `tokens`: it arrives in `accent`, and only when the person has not chosen an accent. The shell sends `pack` to app frames only, right after `init` when a pack is on, and again whenever the pack, the resolved theme, the look or the app's contrast changes. `layout` is optional, and the shell no longer sends it (it sends `layout: null`, which clears the mark an older shell left); the field is kept for older shells. It said where the pack places an app's own parts. It has one field today: `field`, one of `top`, `bottom` or `island` (the bottom, drawn as a floating capsule), for the app's main field (the Browser's address bar). The SDK (`parsePackLayout`) writes it as `data-pack-field` on the document root and removes the attribute when `layout` is missing, `null` or holds any other word, so an app's stylesheet can follow it and an app that does nothing keeps its own layout. Older SDKs ignore the message and keep Mini's colours. Apps should not send it: the shell drops it.
 
-`command` for a UI-handled action also carries `task` (the agent run id, when the caller is an agent run) beside `args`, so the app can tie the action to a run. A manifest may name the view that answers a UI action with `ActionDef.view` (a view id, only for `handler: "ui"`). The shell asks open frames of the app best-first (that view, then the main view `views[0]`, and sidebar-panel frames last); a frame without a handler answers `commandResult` with `error.code = "not_found"` and the shell asks the next one. The SDK does this for every `command` that carries an `id` and has no `mini.handle` handler (`mini.on("command")` listeners only observe; they never claim a command). Only when none handled it does the shell mount the handler view hidden.
+`command` for a UI-handled action also carries `task` (the agent run id, when the caller is an agent run) beside `args`, so the app can tie the action to a run. A manifest may name the view that answers a UI action with `ActionDef.view` (a view id, only for `handler: "ui"`). The shell asks open frames of the app best-first (that view, then the main view `views[0]`, and sidebar-panel frames last); a frame without a handler answers `commandResult` with `error.code = "not_found"` and the shell asks the next one. The SDK does this for every `command` that carries an `id` and has no `mini.handle` handler (`mini.on("command")` listeners only observe; they never claim a command). Only when none handled it does the shell mount the handler view hidden. A review sent through `editor.open.v1` requires a visible handler view. The shell uses a visible Editor instance or opens a pane, beside the caller when space permits. It forwards a successful review reply only while the handling instance is visible.
+During the first 100 ms after bridge initialization, the SDK rechecks a missing action handler at the end of that window so first-render effects can register it. Later misses answer immediately.
 
 Every message carries `"mini": 1` and an optional `"id"`; replies carry `"re": id`.
 
@@ -1003,7 +1081,7 @@ The shell also reports its viewport to the desktop, `{type:"viewport", w, h}` (C
 - **Frames stay put.** App iframes are never re-parented: moving an iframe in the DOM reloads it. They live in one frame layer and are positioned over their slot's placeholder. Switching apps, panes, slots or layouts only moves and shows or hides them.
 - **Hidden frames stay alive,** up to `core.frames.keepAlive` (default 6) app frames beyond the visible ones. The least recently used hidden frame is discarded after the app has been sent `lifecycle {state: "discarding"}` and been given 300 ms to save.
 - **States:** apps get `lifecycle {state: "active"|"hidden"|"discarding"}` (in addition to `visibility`).
-- **Opting out:** a view can set `"keepAlive": true` in its manifest ViewDef (Terminal, Voice Island, a running Agent) so it is never discarded.
+- **Opting out:** a view can set `"keepAlive": true` in its manifest ViewDef (Terminal, Voice, a running Agent) so it is never discarded.
 - **Hidden frames stay quiet:** they should stop timers and animations. The shell also throttles them by marking the iframe `inert`.
 
 **Windows.** `openView({…, slot: "window"})` or the pane menu's "Open in new window" opens the view in its own native window. The desktop gets IPC `{type: "window.open", appId, viewId, params, title, nonce}` and opens a window whose shell runs as a runtime window (`/?pop=<appId>%2F<viewId>`, token injected like the main window).
@@ -1040,7 +1118,7 @@ A hidden `main` comes back with `{type: "window", op: "showMain"}` from any wind
 | `window` `op: "grow"` | `edge: "right"`, `by` (logical pixels, positive) | makes the window wider at that edge, as far as its screen allows |
 | `window` `op: "showMain"` | | shows the main window (un-hide, un-minimize, focus) |
 | `runtime.views` | `views: [{appId, viewId}]` (at most 4) | records which views this window shows now, for the window list |
-| `runtime.send` | `to` (`main` or `win_N`), `edge: "left"\|"right"\|"dock"\|"auto"`, `nonce`, `views` (1 to 4 transfers, each at most 8000 characters of JSON), `closeSource?` | hands the views to the target's shell (`__MINI_SHELL__.runtimeAbsorb({from, edge, nonce, views})`). `closeSource: true` closes the sending window when every view was accepted (a merge). |
+| `runtime.send` | `to` (`main` or `win_N`), `edge: "left"\|"right"\|"dock"\|"side"\|"top"\|"auto"` (`side`: the target's sidebar panel, one view that declares that slot, refused when the panel is taken; `top`: the strip under the main window's top bar, one app view, main window only, refused when the strip already holds a view), `nonce`, `views` (1 to 4 transfers, each at most 8000 characters of JSON), `closeSource?` | hands the views to the target's shell (`__MINI_SHELL__.runtimeAbsorb({from, edge, nonce, views})`). `closeSource: true` closes the sending window when every view was accepted (a merge). |
 | `runtime.absorbed` | `nonce`, `accepted: [index…]`, `reason?` (at most 200 characters) | the target's answer; the desktop tells the sender (`__MINI_SHELL__.runtimeSent({nonce, accepted, reason?})`). With no answer in 8000 ms the sender is told nothing was taken. |
 | `runtime.focus` | `windowId` | brings that window to the front; the main window is shown if it was hidden |
 | `runtime.pull` | `windowId`, `edge?` (default `auto`) | asks that window to send every view it holds to the asking window (`__MINI_SHELL__.runtimeSendAll({to, edge})`) |
@@ -1130,7 +1208,7 @@ Desktop (system-wide shortcut, VI4):
 
 The shell passes the outcome to Voice as `command voice.shortcutStatus {accelerator, supported, reason?}`, and Voice publishes it, with whether the shortcut is registered, in the `voice.session` state (`shortcut: {accelerator, supported, registered, reason?}`) so its views can say "works only in this window".
 
-**Migration from Voice Island.** `dev.mini.voice-island` is deprecated (version 1.0.1; it still builds and runs as before). The shell plans the migration once at startup (`ui/shell/src/state/islandMigration.ts`):
+**Migration from Voice Island.** `dev.mini.voice-island` is retired and its source is removed from the repository; a copy installed earlier still runs as before until it is migrated. The shell plans the migration once at startup (`ui/shell/src/state/islandMigration.ts`):
 
 * Voice (with its `session` view) and Island (with `bar`) are both installed and enabled: the settings are carried over and Voice Island is removed.
 * One or both are missing but in the catalog: one toast offers "Switch". Switching installs what is missing (an update if an old copy is there) accepting **only the capabilities Voice Island already held** (a package that asks for more is not installed and the person is told to use the Library), copies the settings, and removes Voice Island only after every step succeeded. Any failure leaves Voice Island in place and working.
@@ -1224,6 +1302,7 @@ Server → client JSON: `{ "type": "...", "at": ms, ...payload }`.
 | `sessions.changed` | `{appId?}` | a terminal started or ended: refetch `GET /api/v1/sessions` |
 | `webview.event` | § 3.1 | desktop only, app-scoped |
 | `service.exited` | `{appId, id, code, signal, expected}` | app-scoped (§ 3.5); for the app that owns the helper (`mini.on("service.exited")`), the shell has no listener |
+| `background.changed` | `{what: service\|schedule\|work}` | a background count may have moved: a helper started or exited, a schedule was set, removed, switched on or off, or background work was switched on, off, paused or resumed. Host-wide and names no app; apps can't subscribe. The desktop's icon-menu snapshot re-reads on it |
 | `webview.frame` | `{id, seq, mime, data, width, height, scale}` | app-scoped, off-screen engine pages (§ 3.6) |
 | `engine.progress` | `{id, phase, received, total, error?}` | engine artifact downloads (§ 3.6) |
 | `engine.changed` | `{from, to}` | `browser.engine` switched (§ 3.6) |
@@ -1235,3 +1314,9 @@ Visibility: the shell and CLI tokens get every event; an app token (or agent run
 ## 8. Errors
 
 `{ "error": { "code": "...", "message": "...", "detail"?: {} } }` with codes: `unauthenticated`, `forbidden`, `not_found`, `invalid_input`, `capability_not_declared`, `capability_not_granted`, `denied_by_rule`, `request_expired`, `request_denied`, `conflict`, `unsupported_role`, `worker_error`, `timeout`, `upstream_error`, `internal`.
+
+## Data forward-compatibility (one version)
+
+Version N+1 may change stored app data only additively relative to version N. It may add keys and fields. Every key or field N reads must keep its name and JSON type. N must ignore unknown keys and fields so it can read data written by N+1 after a rollback or downgrade.
+
+Release tests should pass representative N+1 writes and N’s required JSON pointers and types to `mini_contract::data_compat::check_read_fields`, then read those writes with N’s reader. The checker reports missing and retyped values in the supplied samples. A rename appears as a missing old field. Value semantics and reader behavior require reader tests.

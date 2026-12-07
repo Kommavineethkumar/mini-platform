@@ -300,7 +300,10 @@ fn restore(s: &S, bytes: &[u8], secret: &Secret) -> MiniResult<Value> {
     // The workspaces and the kept rows go in one transaction. It runs under the migration registry's read lock (`app_write` of an
     // id no app has), so no app's data can start moving while it writes. The registry lock is not re-entrant, so the per-app
     // check above runs before it: a move that starts between that check and this line is not caught (see the merge report).
-    let mut report = crate::apps::migrate::app_write(s, "", || restore_workspace_data(s, &doc, &kept, kv.len()))?;
+    let restored = crate::apps::migrate::app_write(s, "", || restore_workspace_data(s, &doc, &kept, kv.len()));
+    // The restore's transaction writes workspaces without moving the store's workspace revision.
+    s.forget_cached_workspaces();
+    let mut report = restored?;
     let left_out: Vec<Value> = left_out.into_iter().map(|(app, why)| json!({ "appId": app, "why": why })).collect();
     report["kv"]["appsLeftOut"] = Value::Array(left_out);
 

@@ -187,7 +187,7 @@ describe("statusLine", () => {
   });
   it("ignores an error older than the last sync", () => {
     const l = statusLine(status({ ...all, syncing: false, unreachableSince: null, lastSyncAt: NOW + MIN, faults: [], unattached: [] }), NOW);
-    expect(l).toEqual({ text: `Up to date as of ${fmtTime(NOW + MIN)}.`, kind: "ok" });
+    expect(l).toEqual({ text: `Last recorded sync ${fmtTime(NOW + MIN)}.`, kind: "ok" });
   });
   it("says the sync failed when the error has no message", () => {
     for (const message of ["", "   "]) {
@@ -200,11 +200,14 @@ describe("statusLine", () => {
     expect(statusLine(status({ lastSyncAt: NOW, unattached: ["b"] }), NOW).text).toBe("Synced, with 1 thing to look at.");
     expect(statusLine(status({ lastSyncAt: NOW, faults: [{ folder: "a", message: "m" }] }), NOW).text).toBe("Synced, with 1 thing to look at.");
   });
-  it("otherwise says up to date, with the time", () => {
-    expect(statusLine(status({ lastSyncAt: NOW }), NOW)).toEqual({ text: `Up to date as of ${fmtTime(NOW)}.`, kind: "ok" });
+  it("otherwise says when the last sync was recorded, without claiming a later check", () => {
+    expect(statusLine(status({ lastSyncAt: NOW }), NOW)).toEqual({ text: `Last recorded sync ${fmtTime(NOW)}.`, kind: "ok" });
+    // A scheduled sync that finds nothing new leaves `lastSyncAt` alone, so the line keeps the older time as it is.
+    const old = NOW - 3 * 24 * 60 * MIN;
+    expect(statusLine(status({ lastSyncAt: old }), NOW)).toEqual({ text: `Last recorded sync ${fmtTime(old)}.`, kind: "ok" });
   });
-  it("says just up to date when there is no sync time", () => {
-    expect(statusLine(status({ lastSyncAt: null }), NOW)).toEqual({ text: "Up to date.", kind: "ok" });
+  it("shows that the first sync is pending when there is no sync time", () => {
+    expect(statusLine(status({ lastSyncAt: null }), NOW)).toEqual({ text: "Waiting for the first sync.", kind: "neutral" });
   });
 });
 
@@ -356,9 +359,9 @@ describe("mergeLabels", () => {
 });
 
 describe("staleNote", () => {
-  it("speaks only when the last fetch is stale", () => {
+  it("shows an older sync timestamp without inferring that the index is stale", () => {
     const at = NOW - 20 * MIN;
-    expect(staleNote({ commit: "c", syncedAt: at }, NOW)).toBe(`Last fetched ${fmtTime(at)}. This may be out of date.`);
+    expect(staleNote({ commit: "c", syncedAt: at }, NOW)).toBe(`Last recorded sync ${fmtTime(at)}.`);
     expect(staleNote({ commit: "c", syncedAt: NOW - 5 * MIN }, NOW)).toBeNull();
     expect(staleNote({ commit: null, syncedAt: null }, NOW)).toBeNull();
   });

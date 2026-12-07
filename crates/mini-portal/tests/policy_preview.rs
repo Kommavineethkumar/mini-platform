@@ -318,3 +318,22 @@ fn a_team_view_hides_the_other_teams_rules() {
     assert!(!text.contains("finance") && !text.contains("Finance"), "{text}");
     assert_eq!(s["report"]["teams"].as_array().unwrap().len(), 1);
 }
+
+/// Run the rendered review dialog against a real disposable Portal after installing Portal JS dependencies.
+#[test]
+#[ignore = "requires Corepack and Portal JS dependencies"]
+fn rendered_policy_review_freshness() {
+    let p = start();
+    let c = crew(&p);
+    let me = p.ok(p.get("/me", &c.w.op));
+    let person = me["user"]["id"].as_str().unwrap();
+    let status = std::process::Command::new("corepack")
+        .args(["pnpm", "--filter", "@mini-app/portal", "exec", "vitest", "run", "src/policyImpact-ui.test.ts", "-t", "real Portal"])
+        .current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+        .env("MINI_P57_PORTAL", &p.base)
+        .env("MINI_P57_TOKEN", &c.w.op)
+        .env("MINI_P57_ORG", &c.w.org)
+        .env("MINI_P57_PERSON", person)
+        .status().unwrap();
+    assert!(status.success());
+}

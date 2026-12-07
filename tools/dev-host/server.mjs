@@ -104,6 +104,60 @@ export async function startDevHost({ noWorkspace = false, port = Number(arg("por
   const kindOf = (st) => (st.isDirectory() ? "dir" : st.isFile() ? "file" : st.isSymbolicLink() ? "symlink" : "other");
   const ptyInfo = (s) => ({ id: s.id, pid: s.proc.pid, cwd: s.cwd, shell: s.shell, title: `${s.shell.split("/").pop()} · ${s.cwd.split("/").pop() || "/"}`, cols: s.cols, rows: s.rows, status: s.exit === null ? "running" : "exited", exitCode: s.exit, createdAt: s.createdAt });
 
+  // ---- storage.kv/compareExchangeMany: the refusals of crates/mini-caps/src/kv.rs (`conditional_batch`) and of
+  // `Store::kv_compare_exchange_many`, in their order and with their messages. The dev host has one workspace.
+  const DEV_WORKSPACE = "local:dev";
+  const invalid = (message) => new CapError(400, "invalid_input", message);
+  const isMap = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+  const jsonBytes = (v) => Buffer.byteLength(JSON.stringify(v));
+  const batchKey = (k) => {
+    // The real host refuses a lone surrogate while parsing the body; here it is refused as a key of no valid length.
+    if (k === "" || !k.isWellFormed() || Buffer.byteLength(k) > 512) throw invalid("`key` must be 1–512 bytes");
+    return k;
+  };
+  const batchValue = (v) => {
+    if (jsonBytes(v) > 1024 * 1024) throw invalid("value is larger than 1 MB");
+    return v;
+  };
+  /** `{present:false}` is an absent key and `{present:true,value}` a stored value, which may be null. */
+  const batchCheck = (wrapper) => {
+    if (!isMap(wrapper)) throw invalid("check must be an object");
+    if (typeof wrapper.present !== "boolean" || Object.hasOwn(wrapper, "value") !== wrapper.present) throw invalid("invalid check wrapper");
+    if (wrapper.present) batchValue(wrapper.value);
+    return wrapper;
+  };
+  /**
+   * All of `entries` and `deleteKeys` are applied to one app's Map `m`, or none of them. It is atomic because it is not
+   * async: nothing else runs between the first check and the last write, and every refusal is thrown before any write.
+   */
+  function kvCompareExchangeMany(m, a) {
+    if (a.expectedWorkspace !== undefined && a.expectedWorkspace !== DEV_WORKSPACE) throw invalid("storage.kv workspace changed; retry in the original workspace");
+    const { checks, entries = {}, deleteKeys = [] } = a;
+    if (!isMap(checks)) throw invalid("`checks` must be an object");
+    if (!isMap(entries)) throw invalid("`entries` must be an object");
+    if (!Array.isArray(deleteKeys)) throw invalid("`deleteKeys` must be an array");
+    if (Object.keys(checks).length + Object.keys(entries).length + deleteKeys.length > 500) throw invalid("a conditional batch may name at most 500 keys");
+    if (jsonBytes(a) > 4 * 1024 * 1024) throw invalid("a conditional batch may be at most 4 MiB");
+    const expected = Object.entries(checks).map(([key, wrapper]) => [batchKey(key), batchCheck(wrapper)]);
+    // Cloned, as a worker calls this in-process with objects it still holds.
+    const puts = Object.entries(entries).map(([key, value]) => [batchKey(key), structuredClone(batchValue(value))]);
+    const deletes = deleteKeys.map((key) => {
+      if (typeof key !== "string") throw invalid("each delete key must be a string");
+      return batchKey(key);
+    });
+    // A key may be checked and written, but written only once.
+    const written = new Set();
+    for (const key of [...puts.map(([key]) => key), ...deletes]) {
+      if (written.has(key)) throw invalid(`key ${JSON.stringify(key)} is written more than once in a conditional batch`);
+      written.add(key);
+    }
+    const holds = ([key, { present, value }]) => m.has(key) === present && (!present || isDeepStrictEqual(m.get(key), value));
+    if (!expected.every(holds)) return { swapped: false };
+    for (const [key, value] of puts) m.set(key, value);
+    for (const key of deletes) m.delete(key);
+    return { swapped: true };
+  }
+
   async function cap(app, capability, op, a) {
     const decl = app.manifest.capabilities.find((c) => c.id === capability);
     if (!decl) throw new CapError(403, "capability_not_declared", `${app.manifest.id} did not declare ${capability}`);
@@ -128,8 +182,37 @@ export async function startDevHost({ noWorkspace = false, port = Number(arg("por
         else m.delete(key);
         return { swapped: true };
       }
+      case "storage.kv/compareExchangeMany": return kvCompareExchangeMany(kv.get(app.manifest.id), a);
       case "storage.kv/delete": kv.get(app.manifest.id).delete(a.key); return {};
       case "storage.kv/list": return { keys: [...kv.get(app.manifest.id).keys()].filter((k) => k.startsWith(a.prefix ?? "")).sort() };
+      // The two batched reads, with the limits, messages and key order of crates/mini-caps/src/kv.rs.
+      case "storage.kv/getMany": {
+        const keys = a.keys;
+        if (!Array.isArray(keys)) throw new CapError(400, "invalid_input", "`keys` must be an array");
+        if (keys.length > 500) throw new CapError(400, "invalid_input", "`keys` may contain at most 500 items");
+        for (const k of keys) {
+          // The real host refuses a lone surrogate while parsing the body; here it is refused as not a string.
+          if (typeof k !== "string" || !k.isWellFormed()) throw new CapError(400, "invalid_input", "each key must be a string");
+          if (k === "" || Buffer.byteLength(k) > 512) throw new CapError(400, "invalid_input", "`key` must be 1–512 bytes");
+        }
+        const m = kv.get(app.manifest.id);
+        // A missing key is left out and a stored null is kept. `fromEntries` so that a key named `__proto__` is an entry.
+        return { values: Object.fromEntries(keys.filter((k) => m.has(k)).map((k) => [k, m.get(k)])) };
+      }
+      case "storage.kv/getPrefix": {
+        // Anything but a string is no prefix, and anything but a non-negative integer is no limit: neither is an error.
+        const prefix = typeof a.prefix === "string" ? a.prefix : "";
+        if (!prefix.isWellFormed()) throw new CapError(400, "invalid_input", "`prefix` must be valid UTF-8 text");
+        // What serde_json reads as a u64: `-0` and anything from 2^64 up are floats to it, so they are no limit either.
+        const n = a.limit;
+        const limit = Number.isInteger(n) && n >= 0 && n < 2 ** 64 && !Object.is(n, -0) ? Math.min(Math.max(n, 1), 2000) : 500;
+        const m = kv.get(app.manifest.id);
+        // SQLite orders keys by their UTF-8 bytes, which is not how JavaScript orders strings once a key leaves the BMP.
+        const keys = [...m.keys()].filter((k) => k.startsWith(prefix)).map((k) => [Buffer.from(k), k]);
+        keys.sort((x, y) => Buffer.compare(x[0], y[0]));
+        // Values are read only for the rows that are returned.
+        return { entries: keys.slice(0, limit).map(([, key]) => ({ key, value: m.get(key) })) };
+      }
       case "host.fs/read": {
         const p = confine(app, a.path);
         const st = statSync(p);
@@ -210,6 +293,11 @@ export async function startDevHost({ noWorkspace = false, port = Number(arg("por
 
   const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".json": "application/json", ".pdf": "application/pdf", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".woff2": "font/woff2", ".wasm": "application/wasm", ".map": "application/json" };
 
+  /** What `/shared/v1/kit.css` is made of. The same four files, in the same order, as `ui/kit/src/index.ts` imports. */
+  const KIT_BASE_CSS = ["tokens.css", "tactile.css", "keyboard.css", "flow.css"];
+  /** The kit's own font URLs, pointed at the shared font route (the same rewrite the SDK's build does). */
+  const KIT_FONT_URL_RE = /(?:\.\/)?fonts\/(GoogleSans(?:Code)?-Variable-Latin\.woff2)/g;
+
   const server = createServer(async (req, res) => {
     const url = new URL(req.url, "http://x");
     const p = url.pathname;
@@ -223,6 +311,16 @@ export async function startDevHost({ noWorkspace = false, port = Number(arg("por
         if (!existsSync(fontFile)) { res.writeHead(404, cors); return res.end("not found"); }
         res.writeHead(200, { "content-type": "font/woff2", "cache-control": "public, max-age=31536000, immutable", ...cors });
         return res.end(readFileSync(fontFile));
+      }
+      // The kit's base stylesheets as one file, in the order `@mini/kit` imports them. An app built with the SDK leaves them
+      // out of its own CSS and links this instead (`sharedKitCss` in sdk/js/src/vite.ts). Read on every request: the dev
+      // host serves the kit as it stands in the working tree.
+      if (p === "/shared/v1/kit.css") {
+        const files = KIT_BASE_CSS.map((name) => join(root, "ui/kit/src", name));
+        if (!files.every((f) => existsSync(f))) { res.writeHead(404, cors); return res.end("not found"); }
+        const css = files.map((f) => readFileSync(f, "utf8")).join("\n").replace(KIT_FONT_URL_RE, "/shared/v1/fonts/$1");
+        res.writeHead(200, { "content-type": "text/css; charset=utf-8", "cache-control": "no-cache", ...cors });
+        return res.end(css);
       }
       if ((m = p.match(/^\/apps\/([^/]+)\/([^/]+)\/(.+)$/))) {
         const app = apps.get(m[1]);

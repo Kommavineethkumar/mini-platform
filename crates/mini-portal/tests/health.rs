@@ -337,3 +337,65 @@ fn the_diagnostic_export_is_operator_only_and_leaks_nothing() {
         assert!(!text.contains(needle), "export leaked {needle}");
     }
 }
+
+/// Run the rendered export scope test against two separate disposable Portal instances.
+#[test]
+#[ignore = "requires Corepack and Portal JS dependencies"]
+fn rendered_diagnostics_export_scope() {
+    let first = start();
+    let second = start();
+    let a = crew(&first);
+    let b = crew(&second);
+    // Small offsets prevent exact-hour flooring from making the fixture flaky.
+    board(&first).record_backup(now() - 72 * HOUR - MIN, now());
+    board(&second).record_backup(now() - 2 * HOUR - MIN, now());
+    let status = std::process::Command::new("corepack")
+        .args(["pnpm", "--filter", "@mini-app/portal", "exec", "vitest", "run", "src/server-health-ui.test.ts", "-t", "two real Portals"])
+        .current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+        .env("MINI_P49_EXPORT_FIRST", &first.base)
+        .env("MINI_P49_EXPORT_FIRST_TOKEN", &a.w.op)
+        .env("MINI_P49_EXPORT_SECOND", &second.base)
+        .env("MINI_P49_EXPORT_SECOND_TOKEN", &b.w.op)
+        .status().unwrap();
+    assert!(status.success());
+}
+
+#[test]
+#[ignore = "requires offline Portal JS test dependencies"]
+fn rendered_server_refuses_a_replayed_backup_report_and_records_only_fresh_evidence() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = start_at(dir.path(), false, vec![]);
+    let c = crew(&p);
+    let path = dir.path().join("backup-report.json");
+    let first = "a".repeat(32);
+    let second = "b".repeat(32);
+    let old_hash = "1".repeat(64);
+    let new_hash = "2".repeat(64);
+    let evidence = |id: &str, hash: &str| json!({"schemaVersion":1,"backupId":id,"contentSha256":hash,"takenAt":now()-1000});
+    let receipt = |id: &str, hash: &str| json!({
+        "schemaVersion":1, "backupId":id, "contentSha256":hash, "checkedAt":now(),
+        "portalBinarySha256":"3".repeat(64), "outcome":"passed",
+        "checks":["archive_identity","isolated_start","teammate_session","point_in_time_task"],
+    });
+    std::fs::write(&path, evidence(&first, &old_hash).to_string()).unwrap();
+    let before = p.ok(p.get("/admin/health", &c.w.op));
+    assert_eq!(before["restoreProof"]["currentBackupId"], first);
+    assert_eq!(before["restoreProof"]["status"], "neverRehearsed");
+    let status = std::process::Command::new("corepack")
+        .args(["pnpm", "--filter", "@mini-app/portal", "exec", "vitest", "run", "src/server-health-ui.test.ts",
+            "-t", "records an actual restore receipt"])
+        .current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+        .env("MINI_P84_PORTAL_BASE", &p.base)
+        .env("MINI_P84_OPERATOR_TOKEN", &c.w.op)
+        .env("MINI_P84_REVIEW_RECEIPT", receipt(&first, &old_hash).to_string())
+        .env("MINI_P166_HEALTH_REPLAY", json!({
+            "path":path,"nextEvidence":evidence(&second,&new_hash),"nextReceipt":receipt(&second,&new_hash),
+        }).to_string())
+        .status().unwrap();
+    assert!(status.success(), "rendered Server receipt freshness proof failed");
+    let final_report = p.ok(p.get("/admin/health", &c.w.op));
+    assert_eq!(final_report["restoreProof"]["status"], "verified");
+    assert_eq!(final_report["restoreProof"]["currentBackupId"], second);
+    assert_eq!(final_report["restoreProof"]["lastRehearsal"]["backupId"], second);
+    assert_eq!(final_report["restoreProof"]["currentBackupContentSha256"], new_hash);
+}

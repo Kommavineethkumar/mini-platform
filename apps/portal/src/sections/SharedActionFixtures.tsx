@@ -1,0 +1,91 @@
+import { useEffect, useRef, useState } from "preact/hooks";
+import { Button, Dialog } from "@mini/kit";
+import { mini, toPortalError } from "../host";
+import { getAccount, sharedActionFixtures, type SharedActionCursor, type SharedActionPreview, type SharedActionSummary } from "../portal";
+
+import { SharedActionFixtureManagement } from "./SharedActionFixtureManagement";
+
+type Page = Awaited<ReturnType<typeof sharedActionFixtures.list>>;
+type View = { row: SharedActionSummary; data: SharedActionPreview };
+
+export function SharedActionFixtures({ account, workspace, workspaceName, canManage = false, onClose }: {
+  account: string; workspace: string; workspaceName: string; canManage?: boolean; onClose: () => void;
+}) {
+  const [managing, setManaging] = useState(false);
+  const [page, setPage] = useState<Page>();
+  const [history, setHistory] = useState<(SharedActionCursor | undefined)[]>([undefined]);
+  const [view, setView] = useState<View>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const lock = useRef(false);
+  const live = useRef(false);
+  const hostWorkspace = useRef(mini.context?.workspace).current;
+  const current = () => live.current && getAccount() === account && mini.context?.workspace === hostWorkspace;
+
+  const perform = async (operation: () => Promise<void>) => {
+    if (lock.current || !current()) return;
+    lock.current = true; setBusy(true); setError(""); setView(undefined);
+    try { await operation(); }
+    catch (err) { if (current()) setError(toPortalError(err).message); }
+    finally { lock.current = false; if (current()) setBusy(false); }
+  };
+
+  const load = (trail: (SharedActionCursor | undefined)[]) => perform(async () => {
+    setPage(undefined);
+    const found = await sharedActionFixtures.list(account, workspace, trail.at(-1));
+    if (current()) { setPage(found); setHistory(trail); }
+  });
+
+  const open = (row: SharedActionSummary) => perform(async () => {
+    const data = await sharedActionFixtures.preview(account, workspace, row);
+    if (!current()) return;
+    if (data.reference?.ownerTeamId !== row.ownerTeamId || data.reference.revision !== row.revision || data.grantsAccess !== false) {
+      throw new Error("Portal did not return the selected action revision.");
+    }
+    setView({ row, data });
+  });
+
+  useEffect(() => {
+    live.current = true;
+    void load([undefined]);
+    return () => { live.current = false; };
+  }, []);
+
+  if (managing && canManage) return <SharedActionFixtureManagement account={account} workspace={workspace}
+    workspaceName={workspaceName} onBack={() => { setManaging(false); void load([undefined]); }} onClose={onClose} />;
+
+  const next = page?.next;
+  return <Dialog title="Shared Agent actions" sub={`Action previews shared with ${workspaceName}.`} width={680} onClose={onClose}
+    footer={<><Button onClick={onClose}>Close</Button>
+      {canManage && <Button disabled={busy} onClick={() => { setView(undefined); setManaging(true); }}>Manage shared actions</Button>}
+      <Button disabled={busy} onClick={() => void load([undefined])}>Refresh actions</Button></>}>
+    <p>These synthetic actions are for review only. Opening a contract does not give anyone permission to run it.</p>
+    {busy && <p role="status">Checking Portal…</p>}
+    {error && <p role="alert">{error}</p>}
+    {page && <>
+      {page.offered.length === 0 ? <p>No action revisions are shared with this workspace.</p> :
+        <ul class="portal-list gap" aria-label="Offered action revisions">
+          {page.offered.map(row => <li key={JSON.stringify([row.ownerTeamId, row.revision])}>
+            <Button disabled={busy} onClick={() => void open(row)}>
+              Preview {row.ownerTeamName} · revision {row.revision}
+            </Button>
+          </li>)}
+        </ul>}
+      <div class="portal-row">
+        {history.length > 1 && <Button disabled={busy} onClick={() => void load(history.slice(0, -1))}>Previous page</Button>}
+        {next && <Button disabled={busy} onClick={() => void load([...history, next])}>Next page</Button>}
+      </div>
+    </>}
+    {view && <section aria-label="Exact action contract">
+      <h4>{view.row.ownerTeamName} · revision {view.data.reference.revision}</h4>
+      <p>{view.data.contract.description}</p>
+      <dl>
+        <dt>Action</dt><dd>{view.data.reference.actionId}</dd>
+        <dt>Input field</dt><dd>{view.data.contract.input}</dd>
+        <dt>Output field</dt><dd>{view.data.contract.output}</dd>
+        <dt>Side effect</dt><dd>{view.data.contract.sideEffect}</dd>
+        <dt>Required permission</dt><dd>{view.data.contract.scope}</dd>
+      </dl>
+    </section>}
+  </Dialog>;
+}

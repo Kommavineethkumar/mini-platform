@@ -1,33 +1,43 @@
 // A1 · Agent chat (full page / pane): conversation list, thread, composer.
 import { Button, Checkbox, Icon, IconButton, Pill, Popover, Skeleton, ago } from "@mini/kit";
-import { createPortal } from "preact/compat";
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { createPortal, memo } from "preact/compat";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { Conversation, ConversationSummary, ConvItem, RunCheckpoint } from "../core/types";
 import { MAIN_BRANCH_ID } from "../core/branch";
 import type { ChatFilter, Controller, RestoreFilesResult, UiState } from "./controller";
+import { botActivity } from "./bot";
 import { BotFace } from "./BotFace";
-import { BotSettingsSheet, BotStudioModal, QuietChecks, RecoveryBanner, Responsibilities } from "./BotStudio";
-import { BotCreateSheet } from "./bots/Create";
-import { BotsHome, HeroBots } from "./bots/Home";
-import { BotHeader } from "./bots/Header";
-import { BotProfileModal } from "./bots/ProfileSheet";
 import { BotWorking } from "./bots/Working";
 import { BotTurn, BotWelcome, botActor, botName } from "./bots/Thread";
-import { CommandPalette } from "./CommandPalette";
 import { inShell } from "./common";
 import { IMODE_INFO, type HeroStarter } from "./Composer";
 import { DeleteConfirm } from "./DeleteConfirm";
 import { DitherBackdrop } from "./DitherBackdrop";
-import { Inspector } from "./Inspector";
 import { imageSrc } from "./images";
-import { MemorySheet } from "./MemorySheet";
-import { PlaybooksPage } from "./Playbooks";
-import { Composer, NoModels, RunBody, StatusPill, attIcon, openRun, useCtl } from "./parts";
+import { lazyModule } from "./lazy";
+import { REVEAL_ITEM, scrollToItem } from "./scrollItem";
+import { Composer, LiveRunBody, NoModels, StatusPill, attIcon, openRun, useCtl } from "./parts";
 import { turnBranches, type TurnBranches } from "./run/branches";
-import { Tasks } from "./Tasks";
-import { MailView } from "./MailView";
-import { WorkView } from "./WorkView";
-import { WorktreeDialog } from "./WorktreeDialog";
+
+// The bot pages, sheets and header carry the bot catalog, pack and test code; a plain chat never needs them.
+const BotCreateSheet = lazyModule(() => import("./bots/Create").then((m) => m.BotCreateSheet));
+const BotsHome = lazyModule(() => import("./bots/Home").then((m) => m.BotsHome));
+const HeroBots = lazyModule(() => import("./bots/Home").then((m) => m.HeroBots));
+const BotHeader = lazyModule(() => import("./bots/Header").then((m) => m.BotHeader));
+const BotProfileModal = lazyModule(() => import("./bots/ProfileSheet").then((m) => m.BotProfileModal));
+const CommandPalette = lazyModule(() => import("./CommandPalette").then((m) => m.CommandPalette));
+const LazyBotSettingsSheet = lazyModule(() => import("./BotStudio").then((m) => m.BotSettingsSheet));
+const LazyBotStudioModal = lazyModule(() => import("./BotStudio").then((m) => m.BotStudioModal));
+const LazyQuietChecks = lazyModule(() => import("./BotStudio").then((m) => m.QuietChecks));
+const LazyRecoveryBanner = lazyModule(() => import("./BotStudio").then((m) => m.RecoveryBanner));
+const LazyResponsibilities = lazyModule(() => import("./BotStudio").then((m) => m.Responsibilities));
+const LazyInspector = lazyModule(() => import("./Inspector").then((m) => m.Inspector));
+const LazyMemorySheet = lazyModule(() => import("./MemorySheet").then((m) => m.MemorySheet));
+const LazyPlaybooksPage = lazyModule(() => import("./Playbooks").then((m) => m.PlaybooksPage));
+const LazyTasks = lazyModule(() => import("./Tasks").then((m) => m.Tasks));
+const LazyMailView = lazyModule(() => import("./MailView").then((m) => m.MailView));
+const LazyWorkView = lazyModule(() => import("./WorkView").then((m) => m.WorkView));
+const LazyWorktreeDialog = lazyModule(() => import("./WorktreeDialog").then((m) => m.WorktreeDialog));
 
 /** "◀ 1/2 ▶" on a message that exists in more than one version: step between the branches that start here. */
 function TurnVersions({ c, v, busy }: { c: Controller; v: TurnBranches; busy: boolean }) {
@@ -112,7 +122,7 @@ function Rewind({ c, cp, locked }: { c: Controller; cp: RunCheckpoint; locked: b
 }
 
 /** One of your messages: its images as thumbnails, its other attachments as chips, and Edit & resend while the chat is idle. */
-function UserMessage({ c, it, canEdit, versions, busy: running }: { c: Controller; it: Extract<ConvItem, { kind: "user" }>; canEdit: boolean; versions?: TurnBranches; busy?: boolean }) {
+const UserMessage = memo(function UserMessage({ c, it, canEdit, versions, busy: running }: { c: Controller; it: Extract<ConvItem, { kind: "user" }>; canEdit: boolean; versions?: TurnBranches; busy?: boolean }) {
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(it.text);
   const [busy, setBusy] = useState(false);
@@ -180,7 +190,15 @@ function UserMessage({ c, it, canEdit, versions, busy: running }: { c: Controlle
       </div>
     </div>
   );
-}
+}, (prev, next) =>
+  prev.c === next.c &&
+  prev.it === next.it &&
+  prev.canEdit === next.canEdit &&
+  prev.busy === next.busy &&
+  prev.versions?.index === next.versions?.index &&
+  prev.versions?.members.length === next.versions?.members.length &&
+  (prev.versions === next.versions || !!prev.versions?.members.every((m, i) => m.id === next.versions?.members[i]?.id && m.label === next.versions?.members[i]?.label)),
+);
 
 /** The checkpoint of a run that changed files, if one is kept. */
 const rewindable = (conv: Conversation, runId: string) => conv.checkpoints?.find((cp) => cp.runId === runId && cp.files.length > 0);
@@ -190,9 +208,24 @@ const editable = (c: Controller, s: UiState, conv: Conversation) =>
   typeof c.editAndResend === "function" && !s.sessions[conv.id]?.running && !s.sessions[conv.id]?.queue.length && conv.lastStatus !== "running" && conv.lastStatus !== "waiting" && !s.failedSend && s.models.length > 0;
 
 function useWide(min: number) {
-  const [wide, setWide] = useState(() => window.innerWidth >= min);
+  const [wide, setWide] = useState(() => {
+    if (typeof window.matchMedia === "function") return window.matchMedia(`(min-width: ${min}px)`).matches;
+    return window.innerWidth >= min;
+  });
   useEffect(() => {
+    if (typeof window.matchMedia === "function") {
+      const mql = window.matchMedia(`(min-width: ${min}px)`);
+      setWide(mql.matches);
+      const on = (e: MediaQueryListEvent) => setWide(e.matches);
+      if (typeof mql.addEventListener === "function") {
+        mql.addEventListener("change", on);
+        return () => mql.removeEventListener("change", on);
+      }
+      mql.addListener(on);
+      return () => mql.removeListener(on);
+    }
     const on = () => setWide(window.innerWidth >= min);
+    on();
     window.addEventListener("resize", on);
     return () => window.removeEventListener("resize", on);
   }, [min]);
@@ -207,7 +240,7 @@ function useStickToBottom(dep: unknown) {
     const el = ref.current;
     if (!el) return;
     const on = () => (pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80);
-    el.addEventListener("scroll", on);
+    el.addEventListener("scroll", on, { passive: true });
     return () => el.removeEventListener("scroll", on);
   }, []);
   useEffect(() => {
@@ -286,7 +319,7 @@ function RowMenu({ c, s, cv, kind, onKind, onClose, running, anchor }: { c: Cont
   );
 }
 
-function ConvRow({ c, s, cv, onPicked }: { c: Controller; s: UiState; cv: ConversationSummary; onPicked?: () => void }) {
+const ConvRow = memo(function ConvRow({ c, s, cv, onPicked }: { c: Controller; s: UiState; cv: ConversationSummary; onPicked?: () => void }) {
   const [menu, setMenu] = useState<RowMenuState>();
   const row = useRef<HTMLDivElement>(null);
   const sess = s.sessions[cv.id];
@@ -328,7 +361,28 @@ function ConvRow({ c, s, cv, onPicked }: { c: Controller; s: UiState; cv: Conver
       {menu && <RowMenu c={c} s={s} cv={cv} kind={menu.kind} onKind={(kind) => setMenu({ id: cv.id, kind })} onClose={() => setMenu(undefined)} running={!!sess?.running} anchor={row.current} />}
     </div>
   );
-}
+}, (prev, next) => {
+  if (prev.c !== next.c || prev.cv !== next.cv || prev.onPicked !== next.onPicked) return false;
+  const id = next.cv.id;
+  const prevCur = prev.s.conv?.id === id;
+  const nextCur = next.s.conv?.id === id;
+  if (prevCur !== nextCur) return false;
+  if (nextCur && (prev.s.conv?.branches?.length ?? 0) !== (next.s.conv?.branches?.length ?? 0)) return false;
+  const prevSess = prev.s.sessions[id];
+  const nextSess = next.s.sessions[id];
+  if (prevSess !== nextSess) return false;
+  if (nextSess?.running) {
+    const rId = nextSess.runId ?? "";
+    if (prev.s.runs[rId]?.status !== next.s.runs[rId]?.status) return false;
+  }
+  if ((prev.s.renaming === id) !== (next.s.renaming === id)) return false;
+  if (prev.s.contexts !== next.s.contexts) return false;
+  if (next.cv.bot) {
+    if (prev.s.botPictures?.[id]?.src !== next.s.botPictures?.[id]?.src) return false;
+    if (botActivity(prev.s, prev.cv) !== botActivity(next.s, next.cv)) return false;
+  }
+  return true;
+});
 
 const CHAT_FILTERS: [ChatFilter, string][] = [["all", "All"], ["bots", "Bots"], ["running", "Running"], ["unread", "Unread"]];
 
@@ -346,27 +400,49 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
   const [project, setProject] = useState("");
   const onSearch = (v: string) => { setQ(v); clearTimeout(timer.current); };
   const projectKey = (x: ConversationSummary) => x.projectId && x.projectWorkspace ? JSON.stringify([x.projectWorkspace, x.projectId]) : x.project || x.projectId || "";
-  const projects = [...new Map(s.convs.filter((x) => x.project || x.projectId).map((x) => [projectKey(x), x.project || x.projectId!])).entries()];
-  const inProject = (x: ConversationSummary) => !project || projectKey(x) === project;
   const filter: ChatFilter = s.chatFilter ?? "all";
   const canFilter = typeof c.setChatFilter === "function";
-  const inFilter = (x: ConversationSummary) => matchesFilter(s, x, filter);
-  const active = s.convs.filter((x) => !x.archived && inProject(x) && inFilter(x));
-  const bots = active.filter((x) => x.bot);
-  const pinned = active.filter((x) => x.pinned && !x.bot);
-  const rest = active.filter((x) => !x.pinned && !x.bot);
-  const archived = s.convs.filter((x) => x.archived && inProject(x) && inFilter(x));
+  // One pass over the chats, redone only when the list, the sessions, the open chat or a filter changes: not on every
+  // streamed token, which re-renders this list with the same inputs.
+  const openId = s.conv?.id;
+  const list = useMemo(() => {
+    const projects = new Map<string, string>();
+    const active: ConversationSummary[] = [], bots: ConversationSummary[] = [], pinned: ConversationSummary[] = [], archived: ConversationSummary[] = [];
+    const eligible: string[] = [];
+    const groups = new Map<string, ConversationSummary[]>();
+    const byId = new Map<string, ConversationSummary>();
+    const scope = { sessions: s.sessions, conv: openId === undefined ? undefined : { id: openId } } as Pick<UiState, "sessions" | "conv">;
+    for (const x of s.convs) {
+      byId.set(x.id, x);
+      const key = projectKey(x);
+      const projectName = x.project || x.projectId;
+      if (projectName) projects.set(key, projectName);
+      if ((project && key !== project) || !matchesFilter(scope, x, filter)) continue;
+      if (!x.archived || s.showArchived) eligible.push(x.id);
+      if (x.archived) archived.push(x);
+      else active.push(x);
+      if (x.archived) continue;
+      if (x.bot) bots.push(x);
+      else if (x.pinned) pinned.push(x);
+      else {
+        const g = groups.get(key);
+        if (g) g.push(x); else groups.set(key, [x]);
+      }
+    }
+    // Sorted, so a chat moving up the list while it runs does not search again (and flicker the results).
+    const eligibleKey = [...eligible].sort().join("\n");
+    return {
+      projects: [...projects.entries()], active, bots, pinned, archived, eligible, eligibleKey, byId,
+      groups: [...groups.entries()].map(([key, list]) => ({ key, list })),
+    };
+  }, [s.convs, s.sessions, openId, project, filter, s.showArchived]);
+  const { projects, active, bots, pinned, archived, eligible, eligibleKey, groups, byId } = list;
   const running = Object.values(s.sessions).filter((x) => x.running).length;
-  const eligible = s.convs.filter((x) => inProject(x) && inFilter(x) && (!x.archived || s.showArchived)).map((x) => x.id);
-  // Sorted, so a chat moving up the list while it runs does not search again (and flicker the results).
-  const eligibleKey = JSON.stringify([...eligible].sort());
   useEffect(() => {
     timer.current = setTimeout(() => void c.runSearch(q, eligible), 200);
     return () => clearTimeout(timer.current);
   }, [q, eligibleKey]);
-  const groups = [...new Set(rest.map(projectKey))].map((key) => ({ key, list: rest.filter((x) => projectKey(x) === key) }));
   const searching = !!s.search.query;
-  const byId = new Map(s.convs.map((x) => [x.id, x]));
   const section = (title: string, list: ConversationSummary[]) =>
     list.length > 0 && (
       <>
@@ -484,8 +560,33 @@ export function BranchBar({ c, s, conv }: { c: Controller; s: UiState; conv: Con
   );
 }
 
+/** A chat longer than this mounts only its latest `THREAD_WINDOW` items, with a button for the earlier ones. */
+const THREAD_WINDOW_AT = 40;
+const THREAD_WINDOW = 30;
+
 export function Chat({ c }: { c: Controller }) {
   const s = useCtl(c);
+  // A long chat mounts its latest turns only; "Show earlier messages" mounts more, and the count resets with the chat.
+  const [earlier, setEarlier] = useState<{ id?: string; n: number; reveal?: string }>({ n: 0 });
+  const items = s.conv?.items;
+  const extra = earlier.id === s.conv?.id ? earlier.n : 0;
+  const start = items && items.length > THREAD_WINDOW_AT ? Math.max(0, items.length - THREAD_WINDOW - extra) : 0;
+  useEffect(() => {
+    const on = (e: Event) => {
+      const id = (e as CustomEvent<string>).detail;
+      const at = items?.findIndex((x) => x.id === id) ?? -1;
+      if (!items || !s.conv || at < 0 || at >= start) return;
+      e.preventDefault();
+      setEarlier({ id: s.conv.id, n: items.length - THREAD_WINDOW - at, reveal: id });
+    };
+    document.addEventListener(REVEAL_ITEM, on);
+    return () => document.removeEventListener(REVEAL_ITEM, on);
+  }, [items, start, s.conv]);
+  useEffect(() => {
+    if (!earlier.reveal) return;
+    scrollToItem(earlier.reveal);
+    setEarlier((x) => ({ ...x, reveal: undefined }));
+  }, [earlier.reveal]);
   const wide = useWide(720);
   // In Mini's shell the sidebar already lists the chats and the top band names the view: the list here starts closed.
   const [hosted] = useState(inShell);
@@ -511,7 +612,7 @@ export function Chat({ c }: { c: Controller }) {
   const noModels = s.modelsLoaded && !s.models.length;
   // On a narrow screen the chat list is a drawer over the thread: picking a chat closes it.
   const drawer = !wide && listOpen;
-  const closeDrawer = () => { if (!wide) setShowList(false); };
+  const closeDrawer = useCallback(() => { if (!wide) setShowList(false); }, [wide]);
   // A new chat is the hero: the full backdrop with the composer card in the middle of it. A thread keeps the forest as a
   // frame around the conversation, its text on smoked-glass cushions (`.ag-art-thread` in agent.css).
   const hero = page === "chat" && s.ready && !conv && !noModels;
@@ -547,7 +648,7 @@ export function Chat({ c }: { c: Controller }) {
       {listOpen && <ConvList c={c} s={s} onTasks={() => { setPage(page === "tasks" ? "chat" : "tasks"); closeDrawer(); }} tasksOpen={page === "tasks"} onNewBot={() => { setStudio({ make: undefined }); closeDrawer(); }} onPicked={closeDrawer} onNewWorktree={() => { setWorktreeOpen(true); closeDrawer(); }} />}
       {drawer && <div class="ag-list-scrim" aria-hidden="true" onClick={() => setShowList(false)} />}
       <main class={`ag-main${hero ? " ag-hero" : page === "chat" ? " ag-art-thread" : ""}`} data-mini-region="main" data-mini-region-label="Chat area">
-        {page === "chat" && <DitherBackdrop key={hero ? "hero" : "thread"} variant={hero ? "hero" : "thread"} />}
+        {page === "chat" && <DitherBackdrop variant={hero ? "hero" : "thread"} />}
         <header class={`ag-head ag-topbar${hosted ? " hosted" : ""}`} data-mini-region="header" data-mini-region-label="Header">
           <IconButton icon="sidebar" label={listOpen ? "Hide chats" : "Show chats"} expanded={listOpen} color={onArt} onClick={() => setShowList(!listOpen)} />
           {!hosted && (
@@ -591,13 +692,13 @@ export function Chat({ c }: { c: Controller }) {
           <IconButton icon="note" label="Memory" color={onArt} onClick={() => void c.openMemory()} active={s.memory.open} pressed={s.memory.open} />
           {!hero && <IconButton icon="edit" label="New chat" onClick={() => { c.newChat(); setPage("chat"); }} />}
         </header>
-        {page === "tasks" ? <Tasks c={c} onOpenChat={() => setPage("chat")} /> : page === "playbooks" ? <PlaybooksPage c={c} onOpenChat={() => setPage("chat")} /> : page === "mail" ? <MailView c={c} s={s} onNewBot={() => setStudio({ make: undefined })} /> : page === "work" ? <WorkView c={c} s={s} onNewBot={() => setStudio({ make: undefined })} />
+        {page === "tasks" ? <LazyTasks c={c} onOpenChat={() => setPage("chat")} /> : page === "playbooks" ? <LazyPlaybooksPage c={c} onOpenChat={() => setPage("chat")} /> : page === "mail" ? <LazyMailView c={c} s={s} onNewBot={() => setStudio({ make: undefined })} /> : page === "work" ? <LazyWorkView c={c} s={s} onNewBot={() => setStudio({ make: undefined })} />
           : page === "bots" ? <BotsHome c={c} s={s} onOpen={(id) => { setPage("chat"); if (id !== convId) void c.open(id).catch(fail); }} onNew={(template) => setStudio({ make: template })} /> : <>
         {conv && <BranchBar c={c} s={s} conv={conv} />}
         {conv?.bot && <BotHeader c={c} s={s} conv={conv} onEdit={() => editBot(conv.id)} />}
         {conv?.bot && <BotWorking key={`work-${conv.id}`} c={c} s={s} conv={conv} />}
-        {conv?.bot && <RecoveryBanner key={`rec-${conv.id}`} c={c} s={s} conv={conv} />}
-        {conv?.bot && <Responsibilities c={c} s={s} conv={conv} />}
+        {conv?.bot && <LazyRecoveryBanner key={`rec-${conv.id}`} c={c} s={s} conv={conv} />}
+        {conv?.bot && <LazyResponsibilities c={c} s={s} conv={conv} />}
         {s.session.error && <div role="alert" class="ag-session-error" data-mini-region="session-error" data-mini-region-label="Run error">{s.session.error} Check the run before resending: {s.session.text}</div>}
         <div class="ag-scroll" ref={scroll} data-mini-region="thread" data-mini-region-label="Conversation">
           {!s.ready ? (
@@ -607,15 +708,20 @@ export function Chat({ c }: { c: Controller }) {
           ) : !conv ? null : (
             <div class="ag-thread" aria-live="polite">
               {conv.bot && !conv.items.length && <BotWelcome s={s} conv={conv} locked={noModels || !!s.failedSend} onSend={(text) => void c.send(text).catch(fail)} onProfile={() => c.openBotProfile(conv.id)} />}
-              {conv.items.map((it, i) =>
+              {start > 0 && (
+                <div class="ag-earlier">
+                  <Button size="sm" kind="ghost" onClick={() => setEarlier({ id: conv.id, n: extra + THREAD_WINDOW })}>Show earlier messages ({start})</Button>
+                </div>
+              )}
+              {conv.items.map((it, i) => i < start ? null :
                 it.kind === "user" ? (
                   <div key={it.id} data-item={it.id} style={{ display: "contents" }}><UserMessage c={c} it={it} canEdit={editable(c, s, conv)} versions={v2 ? turnBranches(conv, it.id, i) : undefined} busy={!!s.sessions[conv.id]?.running} /></div>
                 ) : it.kind === "note" ? (
                   <div class="note-line" key={it.id} data-item={it.id} role="status"><span>{it.text}</span></div>
                 ) : s.runs[it.runId] ? (
                   <div key={it.id} data-item={it.id} style={{ display: "contents" }}>
-                    {actor && conv.items[i - 1]?.kind !== "run" && <BotTurn s={s} conv={conv} onProfile={() => c.openBotProfile(conv.id)} />}
-                    <RunBody run={s.runs[it.runId]} c={c} by={actor}
+                    {actor && (i === start || conv.items[i - 1]?.kind !== "run") && <BotTurn s={s} conv={conv} onProfile={() => c.openBotProfile(conv.id)} />}
+                    <LiveRunBody runId={it.runId} c={c} by={actor}
                     {...(v2 && it.runId === conv.lastRunId && !s.session.running ? {
                       onApprovePlan: (_r, mode) => void c.approvePlan(mode).catch(fail),
                       onRevisePlan: (_r, feedback) => void c.revisePlan(feedback).catch(fail),
@@ -631,18 +737,18 @@ export function Chat({ c }: { c: Controller }) {
             </div>
           )}
         </div>
-        {conv?.bot && <QuietChecks conv={conv} />}
+        {conv?.bot && <LazyQuietChecks conv={conv} />}
         <Composer key={convId ?? `new-${s.newChatKey}`} c={c} s={s} to={conv?.bot ? botName(conv) : undefined} onTasks={() => setPage("tasks")} hero={hero ? { tagline: heroTagline(s), starters: heroStarters(s), below: <HeroBots c={c} s={s} onOpen={(id) => void c.open(id).catch(fail)} onAll={() => setPage("bots")} /> } : undefined} />
         </>}
-        <MemorySheet c={c} s={s} />
+        {s.memory.open && <LazyMemorySheet c={c} s={s} />}
       </main>
-      {v2 && page === "chat" && <Inspector c={c} s={s} sheet={!roomy} />}
-      {v2 && <CommandPalette c={c} s={s} onTasks={() => setPage("tasks")} />}
-      {v2 && <BotStudioModal c={c} s={s} />}
+      {v2 && page === "chat" && s.inspectorOpen && <LazyInspector c={c} s={s} sheet={!roomy} />}
+      {v2 && (s.paletteOpen || s.shortcutsOpen) && <CommandPalette c={c} s={s} onTasks={() => setPage("tasks")} />}
+      {v2 && s.studioOpen && <LazyBotStudioModal c={c} s={s} />}
       {studio && "make" in studio && <BotCreateSheet c={c} s={s} template={studio.make} onClose={() => setStudio(null)} onCreated={() => setPage("chat")} />}
-      {worktreeOpen && <WorktreeDialog c={c} onClose={() => setWorktreeOpen(false)} />}
-      {conv?.bot && settingsOf === conv.id && <BotSettingsSheet key={conv.id} c={c} s={s} conv={conv} onClose={() => setStudio(null)} />}
-      <BotProfileModal c={c} s={s} onEdit={editBot} />
+      {worktreeOpen && <LazyWorktreeDialog c={c} onClose={() => setWorktreeOpen(false)} />}
+      {conv?.bot && settingsOf === conv.id && <LazyBotSettingsSheet key={conv.id} c={c} s={s} conv={conv} onClose={() => setStudio(null)} />}
+      {s.profileBotId && <BotProfileModal c={c} s={s} onEdit={editBot} />}
     </div>
   );
 }

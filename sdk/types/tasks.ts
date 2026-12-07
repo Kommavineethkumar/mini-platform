@@ -37,6 +37,13 @@ export type OrgNotification = OrgNotificationBase & (
   | { kind: "task_work"; taskId: string; assignee: Address; state: WorkState }
   /** Someone asked for a high-risk task's approval and the reader may decide it. One row per task; gone once decided. */
   | { kind: "review_requested"; taskId: string }
+  /** The exact current assigned Agent plan needs changes from its author. */
+  | { kind: "assigned_plan_changes"; taskId: string }
+  /** A revised assigned Agent plan is waiting for the current named reviewer. */
+  | { kind: "assigned_plan_revision_ready"; taskId: string }
+  /** The named reviewer recorded a decision on the author’s exact published revision. */
+  | { kind: "assigned_plan_revision_decided"; taskId: string }
+  | { kind: "assigned_plan_successor_ready" | "assigned_plan_successor_decided"; taskId: string }
 );
 
 /** Whether Mini's copy of a linked external review is up to date (Prompt 39). */
@@ -91,6 +98,16 @@ export function notificationWords(n: OrgNotification): { who: string; action: st
       return { who: `${n.sender}'s bot`, action: n.state === "done" ? "finished" : n.state === "failed" ? "could not finish" : n.state === "waiting_owner" ? "is waiting for its owner on" : "is working on" };
     case "review_requested":
       return { who: n.sender, action: "asked you to review" };
+    case "assigned_plan_changes":
+      return { who: n.sender, action: "requested Agent plan changes for" };
+    case "assigned_plan_revision_ready":
+      return { who: n.sender, action: "published a revised Agent plan for" };
+    case "assigned_plan_revision_decided":
+      return { who: n.sender, action: "reviewed the revised Agent plan for" };
+    case "assigned_plan_successor_ready":
+      return { who: n.sender, action: "published version 3 of the Agent plan for" };
+    case "assigned_plan_successor_decided":
+      return { who: n.sender, action: "reviewed version 3 of the Agent plan for" };
     default:
       return { who: n.sender, action: "mentioned you in" };
   }

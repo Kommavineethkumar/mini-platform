@@ -5,6 +5,13 @@
 //
 //   node tools/e2e/collab.e2e.mjs [--binary target/debug/mini] [--out DIR] [--only latency,converge-props]
 //                                 [--app dev.mini.notes] [--room e2e] [--latency-writes 200] [--converge-ms 90000]
+// Optional upgrade evidence: --only rollout-rehearsal --provider-discovery-disabled
+//                             --upgrade-from OLD_MINI --upgrade-from-sha256 DIGEST. Stops after the upgrade checks.
+// Add --reopen-writer-after-upgrade to quit and reopen the same writer profile with an offline edit queued.
+// Optional restore evidence: --only rollout-rehearsal --verify-restore-proof --provider-discovery-disabled.
+// Add --verify-restore-ui to record that same receipt through the rendered operator screen (needs Portal JS dependencies).
+// Use a disposable headless CLI build with host_builder's .detect_agents(true) changed to false (not production).
+// This adds a separately booted archive, a real receipt, and a newer untested backup to the normal recovery drill.
 //
 // Three drivers, all against the hosts' real HTTP API with the app's own token (POST /api/v1/apps/{id}/token, the shell's way):
 //   * raw: POST /api/v1/collab/workspace/{ws}/{room}/ops as the SDK would send it (converge, delete, standalone, latency).
@@ -37,6 +44,22 @@ const val = (name, fallback) => { const i = process.argv.indexOf(name); return i
 const binary = resolve(val("--binary", process.env.MINI_E2E_BINARY ?? join(root, "target/debug/mini")));
 const out = resolve(val("--out", join(tmpdir(), `mini-collab-e2e/run-${new Date().toISOString().replace(/[:.]/g, "-")}`)));
 const only = new Set((val("--only", "") || "").split(",").map((s) => s.trim()).filter(Boolean));
+const restoreProof = process.argv.includes("--verify-restore-proof");
+const restoreUi = process.argv.includes("--verify-restore-ui");
+const upgradeFrom = val("--upgrade-from", "");
+const upgradeFromSha = val("--upgrade-from-sha256", "");
+const reopenUpgradeWriter = process.argv.includes("--reopen-writer-after-upgrade");
+if (reopenUpgradeWriter && !upgradeFrom) throw new Error("--reopen-writer-after-upgrade requires a pinned Portal upgrade.");
+if (process.argv.includes("--upgrade-from") || process.argv.includes("--upgrade-from-sha256")) {
+  if (!upgradeFrom || !/^[a-f0-9]{64}$/.test(upgradeFromSha) || restoreProof || restoreUi || only.size !== 1 ||
+      !only.has("rollout-rehearsal") || !process.argv.includes("--provider-discovery-disabled")) {
+    throw new Error("Upgrade rehearsal requires --only rollout-rehearsal, --provider-discovery-disabled, --upgrade-from and --upgrade-from-sha256, without restore flags.");
+  }
+}
+if (restoreUi && !restoreProof) throw new Error("--verify-restore-ui requires --verify-restore-proof.");
+if (restoreProof && (only.size !== 1 || !only.has("rollout-rehearsal") || !process.argv.includes("--provider-discovery-disabled"))) {
+  throw new Error("Restore proof requires --only rollout-rehearsal and a test-only Mini binary built with .detect_agents(false). Pass --provider-discovery-disabled when using that binary.");
+}
 const APP = val("--app", "dev.mini.notes");
 const ROOM = val("--room", "e2e");
 const LATENCY_WRITES = Number(val("--latency-writes", 200));
@@ -83,9 +106,10 @@ const canon = (v) => JSON.stringify(v, (_, x) => (x && typeof x === "object" && 
 // ---- processes
 const procs = [];
 const tmpRoot = mkdtempSync(join(tmpdir(), "mini-collab-e2e-"));
-function spawnMini(label, args, home) {
+function spawnMini(label, args, home, executable = binary) {
   const p = { label, log: "", proc: null, home };
-  p.proc = spawn(binary, args, { env: { ...process.env, MINI_KEYSTORE: "keyfile", MINI_HOME: home, MINI_LOG_DIR: join(home, "logs") }, stdio: ["ignore", "pipe", "pipe"] });
+  const inherited = restoreProof || upgradeFrom ? { HOME: home, PATH: "/usr/bin:/bin", MINI_SHELL_ENV: "0", MINI_NOSNAP: "1" } : process.env;
+  p.proc = spawn(executable, args, { env: { ...inherited, MINI_KEYSTORE: "keyfile", MINI_HOME: home, MINI_LOG_DIR: join(home, "logs") }, stdio: ["ignore", "pipe", "pipe"] });
   p.proc.stdout.on("data", (d) => { p.log += d; }); p.proc.stderr.on("data", (d) => { p.log += d; });
   procs.push(p);
   return p;
@@ -94,11 +118,11 @@ const stop = async (p, signal = "SIGTERM") => { if (!p?.proc || p.proc.exitCode 
 
 // ---- portal (one data dir and port for the whole run, so a restart is the same portal)
 const portal = { port: 0, url: "", data: join(tmpRoot, "portal-data"), home: join(tmpRoot, "portal-home"), p: null, logs: [] };
-async function startPortal() {
+async function startPortal(executable = binary) {
   mkdirSync(portal.home, { recursive: true });
   portal.port ||= await freePort();
   portal.url = `http://127.0.0.1:${portal.port}`;
-  const p = spawnMini("portal", ["portal", "--data", portal.data, "--listen", `127.0.0.1:${portal.port}`], portal.home);
+  const p = spawnMini("portal", ["portal", "--data", portal.data, "--listen", `127.0.0.1:${portal.port}`], portal.home, executable);
   portal.p = p; portal.logs.push(p);
   await until("mini portal to start", () => { if (p.proc.exitCode !== null) throw new Error(`mini portal exited early:\n${redact(p.log).slice(-1500)}`); return /Mini portal running at/.test(p.log); }, 30000);
   const code = /Setup code:\s*([A-Z0-9-]{20,})/.exec(p.log)?.[1];
@@ -195,7 +219,7 @@ let sdk = null;
 async function loadSdk() {
   const req = createRequire(createRequire(join(root, "package.json")).resolve("vite"));
   const esbuild = req("esbuild");
-  const entry = `export { createCollabRoom } from "./src/collab.ts"; export { makeMessages } from "./src/messages.ts"; export { HostClient, readJson } from "./src/http.ts"; export { EventsSocket } from "./src/events.ts"; export { makeKv } from "./src/caps.ts"; export { collabScopeKey, effectiveRole, capabilitiesFor } from "@mini/types"; export { openCanvasChannel } from "../../apps/canvas/src/chat.ts"; export { conversion, readRoom, roomOps } from "../../apps/canvas/src/collab.ts"; export { moveOps, transact, validShape } from "../../apps/canvas/src/model.ts"; export { Layout } from "../../apps/canvas/src/spatial.ts";`;
+  const entry = `export { createCollabRoom } from "./src/collab.ts"; export { readKvPrefix } from "./src/collabOutbox.ts"; export { makeMessages } from "./src/messages.ts"; export { HostClient, readJson } from "./src/http.ts"; export { EventsSocket } from "./src/events.ts"; export { makeKv } from "./src/caps.ts"; export { collabScopeKey, effectiveRole, capabilitiesFor } from "@mini/types"; export { openCanvasChannel } from "../../apps/canvas/src/chat.ts"; export { conversion, readRoom, roomOps } from "../../apps/canvas/src/collab.ts"; export { moveOps, transact, validShape } from "../../apps/canvas/src/model.ts"; export { Layout } from "../../apps/canvas/src/spatial.ts";`;
   const built = await esbuild.build({ stdin: { contents: entry, resolveDir: join(root, "sdk/js"), loader: "ts", sourcefile: "collab-e2e-entry.ts" }, bundle: true, format: "esm", platform: "node", write: false, logLevel: "silent" });
   const file = join(tmpRoot, "sdk-collab.mjs");
   writeFileSync(file, built.outputFiles[0].text);
@@ -252,7 +276,13 @@ async function sdkRoom(h, room, { bareWorkspaceId = false, count, trace, options
   const r = await sdk.createCollabRoom(host, room, { presenceMs: 0, ...options });
   const statuses = [{ at: now(), status: r.status }];
   r.subscribe("status", (e) => statuses.push({ at: now(), status: e.status }));
-  const queue = async () => (await kv.get(`collab/v1/t/${scope.key}/${room}/q`, act.workspace)) ?? [];
+  const prefix = `collab/v1/t/${scope.key}/${room}`;
+  const queue = async () => {
+    const [legacy, rows] = await Promise.all([
+      kv.get(`${prefix}/q`, act.workspace), sdk.readKvPrefix(kv, `${prefix}/q2/`, act.workspace),
+    ]);
+    return [...(Array.isArray(legacy) ? legacy : []), ...rows.map(([, record]) => record?.op).filter(Boolean)];
+  };
   return { room: r, scope, statuses, queue, close: () => { r.close(); events.close(); } };
 }
 /**
@@ -575,6 +605,31 @@ async function offlineReconnect() {
   } finally { sb.close(); sa.close(); await portalUp(); }
 }
 
+// P84: verify the immutable archive before booting a copy on a different loopback listener. No Mini hosts point there.
+function takeFixtureBackup(dest, online = false) {
+  const args = [join(root, "tools/portal-drill/backup.py"), ...(online ? ["--online"] : []), portal.data, dest];
+  execFileSync("python3", args, { timeout: 15000 });
+  return JSON.parse(execFileSync("python3", ["-B", "-c",
+    "import json,sys; sys.path.insert(0,sys.argv[1]); from backup import verify_backup_identity; print(json.dumps(verify_backup_identity(sys.argv[2])))",
+    join(root, "tools/portal-drill"), dest], { encoding: "utf8", timeout: 15000 }));
+}
+
+async function checkDisposableArchive(archive, token, taskId, expectedTitle) {
+  const home = join(tmpRoot, "proof-home"), data = join(tmpRoot, "proof-copy");
+  mkdirSync(home);
+  cpSync(archive, data, { recursive: true });
+  const port = await freePort();
+  const probe = spawnMini("restore-proof", ["portal", "--closed", "--data", data, "--listen", `127.0.0.1:${port}`], home);
+  try {
+    await until("isolated archive to start", () => probe.log.includes("Mini portal running at"), 10000);
+    const response = await fetch(`http://127.0.0.1:${port}/portal/v1/tasks/${enc(taskId)}`, {
+      headers: { Authorization: `Bearer ${token}` }, redirect: "error", signal: AbortSignal.timeout(5000),
+    });
+    must(response.ok, `the restored teammate session returned ${response.status}`);
+    must((await response.json()).task?.title === expectedTitle, "the isolated restore did not contain the saved task title");
+  } finally { await stop(probe); }
+}
+
 /**
  * Prompt 16: a small team's rollout and recovery on disposable data. An external teammate (org guest) and a second teammate
  * (member) join from fresh profiles, share one review task, and the guest keeps one private local item. Then a clean portal
@@ -603,6 +658,10 @@ async function rolloutRehearsal() {
   const outsiderStatus = async () => (await fetch(`${portal.url}/portal/v1/workspaces/${enc(WS)}/board`, { headers: { Authorization: `Bearer ${ollyToken}` } })).status;
   const pr = (h, method, path, body) => h.call(method, `/api/v1/portal/${h.acct}/${path}`, body).then((r) => r.json);
 
+  const proofMember = restoreProof ? secret((await pcall("POST", "/auth/login", null, {
+    email: people.sam.email, password: people.sam.password,
+  })).token) : null;
+  if (restoreProof) must(proofMember, "missing disposable teammate session for backup verification");
   const title = `Review the rollout notes ${run}`;
   const task = (await pr(SAM, "POST", `workspaces/${enc(WS)}/tasks`, { title })).task;
   await pr(SAM, "POST", `tasks/${enc(task.id)}/move`, { column: "review" });
@@ -638,7 +697,7 @@ async function rolloutRehearsal() {
   // Sam's restore path, traced: every collab call, kept-writes list and `portal.resync` his room saw (lands in
   // metrics.json only when the re-send is missing). The step markers place each call in the scenario.
   const samTrace = [];
-  const ss = await sdkRoom(SAM, room, { trace: samTrace });
+  let ss = await sdkRoom(SAM, room, { trace: samTrace });
   const mark = (step) => samTrace.push({ step });
   try {
     must(ss.room.status === "live", `Sam's room before the restart: ${ss.room.status}`);
@@ -647,37 +706,101 @@ async function rolloutRehearsal() {
     const auditBefore = await audit();
     m.joined = await verify("after joining", title, auditBefore);
 
-    // ---- 1. restart (the upgrade stand-in): stop cleanly, queue work while it is down, start on the same data dir
-    await stop(portal.p);
+    // ---- 1. Stop cleanly, queue while down, then reuse the same Portal data and address.
+    await stop(portal.p, upgradeFrom ? "SIGINT" : "SIGTERM");
+    if (upgradeFrom) must(portal.p.proc.exitCode === 0, "the old Portal did not shut down cleanly");
     must((await ss.room.update("queued", { v: "while-down" })).pending === true, "the outage write was not queued");
     m.taskPatchWhileDown = (await SAM.call("PATCH", `/api/v1/portal/${SAM.acct}/tasks/${enc(task.id)}`, { title: `${title} (down)` }, { allow: ["*"] })).status;
     must(m.taskPatchWhileDown >= 400, `a task edit while the portal was down answered ${m.taskPatchWhileDown}: the runbook says it fails and is retried by hand`);
+    if (upgradeFrom) {
+      await until("the exact queued write to reach local app storage", async () => {
+        const q = await ss.queue();
+        return q.length === 1 && q[0].id === "queued" && q[0].value?.v === "while-down";
+      }, 5000);
+    }
+    let writer;
+    if (reopenUpgradeWriter) {
+      const active = (await SAM.call("GET", "/api/v1/contexts")).json.active;
+      const [queued] = await ss.queue();
+      writer = { pid: SAM.p.proc.pid, active, sender: ss.scope.self.id, scopeKey: ss.scope.key, queued };
+      ss.close();
+      SAM.rec?.close();
+      SAM.shellRec?.close();
+      await stop(SAM.p);
+      must(SAM.p.proc.exitCode === 0, "the writer Mini did not quit normally while Portal was down");
+    }
     await sleep(1000);
     await startPortal();
-    await bothOnline([A, RITA, SAM]);
+    if (writer) {
+      await restartHost(SAM);
+      must(SAM.p.proc.pid !== writer.pid, "the writer Mini process did not restart");
+      const tree = (await SAM.call("GET", "/api/v1/contexts")).json;
+      must(canon(tree.active) === canon(writer.active) && tree.accounts.find(a => a.id === SAM.acct)?.user.id === writer.sender,
+        "the reopened writer Mini did not retain the same signed-in workspace");
+      SAM.appToken = secret((await SAM.call("POST", `/api/v1/apps/${APP}/token`, {})).json.token);
+      const prefix = `collab/v1/t/${writer.scopeKey}/${room}`;
+      const headers = { expectedWorkspace: writer.active.workspace };
+      const [oldQueue, newQueue] = await Promise.all([
+        SAM.app("POST", "/api/v1/cap/storage.kv/getGuarded", { key: `${prefix}/q`, ...headers }),
+        SAM.app("POST", "/api/v1/cap/storage.kv/getPrefix", { prefix: `${prefix}/q2/`, ...headers, limit: 5 }),
+      ]);
+      const persisted = [...(Array.isArray(oldQueue.json.value) ? oldQueue.json.value : []),
+        ...(newQueue.json.entries ?? []).map(({ value }) => value?.op).filter(Boolean)];
+      must(persisted.length === 1 && canon(persisted[0]) === canon(writer.queued),
+        "the exact edit did not survive in the reopened writer's local queue");
+      await bothOnline([A, RITA, SAM]);
+      must(!(await getRoom(RITA, room)).entries?.queued, "the queued edit arrived before the writer reopened the app room");
+      ss = await sdkRoom(SAM, room, { trace: samTrace });
+      must(ss.scope.self.id === writer.sender && ss.scope.key === writer.scopeKey, "the reopened room has a different writer scope");
+    } else {
+      await bothOnline([A, RITA, SAM]);
+    }
     await until("Sam's queued write to reach the portal", async () => (await getRoom(A, room)).entries?.queued?.value?.v === "while-down", CONVERGE_MS, 100);
     await until("Sam's queue to drain", async () => (await ss.queue()).length === 0, 10000, 100);
     await sleep(1500); // a second flush of the same queue would land in this window
     const queuedOps = async () => ((await getRoom(A, room, head0)).ops ?? []).filter((o) => o.id === "queued").map((o) => `${o.seq}:${o.value?.v}`);
     m.queuedOpsAfterRestart = await queuedOps();
     must(m.queuedOpsAfterRestart.length === 1, `the queued write reached the portal ${m.queuedOpsAfterRestart.length}× after the restart: ${JSON.stringify(m.queuedOpsAfterRestart)}`);
-    m.restarted = await verify("after restart", title, auditBefore);
+    m.restarted = await verify(upgradeFrom ? "after upgrade" : "after restart", title, auditBefore);
+    if (upgradeFrom) {
+      const sender = ss.scope.self.id;
+      const one = async (host) => {
+        const rows = (await getRoom(host, room, head0)).ops?.filter(o => o.id === "queued") ?? [];
+        must(rows.length === 1 && rows[0].value?.v === "while-down" && rows[0].by === sender,
+          "the upgraded Portal must report exactly one queued row, attributed to its original sender");
+        return rows[0].seq;
+      };
+      const [senderSeq, readerSeq] = await Promise.all([one(SAM), one(RITA)]);
+      must(senderSeq === readerSeq, "the collaboration row differs between the sender and reader");
+      if (writer) must(senderSeq === head0 + 1, "the reopened writer did not produce one next numbered edit");
+      m.upgradeQueue = { sequence: senderSeq, originalSender: true, guestRead: true, queueEmpty: (await ss.queue()).length === 0,
+        ...(writer ? { cleanWriterReopens: 1, journalSurvivedReopen: true } : {}) };
+      must(m.upgradeQueue.queueEmpty, "the queued edit reappeared in app storage");
+      return m;
+    }
 
     // ---- 2. restore: cold backup, a change after it, lose the dir, restore the copy
     await stop(portal.p);
     const backup = join(tmpRoot, "portal-backup");
     rmSync(backup, { recursive: true, force: true });
-    cpSync(portal.data, backup, { recursive: true });
+    const identity = restoreProof ? takeFixtureBackup(backup) : null;
+    if (!identity) cpSync(portal.data, backup, { recursive: true });
     await startPortal();
     await bothOnline([A, RITA, SAM]);
     await pr(SAM, "PATCH", `tasks/${enc(task.id)}`, { title: `${title} (after backup)` });
     const late = await until("Sam's post-backup room write to be numbered", async () => { const r = await ss.room.update("afterBackup", { v: "post-backup" }); return r.pending ? null : r; }, 15000, 500);
     m.afterBackupSeq = late.seq;
+    if (identity) {
+      must((await pr(SAM, "GET", `tasks/${enc(task.id)}`)).task.title === `${title} (after backup)`, "newer edit was not recorded on the active test Portal");
+      await checkDisposableArchive(backup, proofMember, task.id, title);
+      m.restoreProof = { rehearsalBackup: identity.backupId, pointInTimeBeforeReconnect: true };
+    }
     const epochBefore = await portalEpoch();
     mark("restore: portal stopped");
     await stop(portal.p);
     rmSync(portal.data, { recursive: true, force: true });
     cpSync(backup, portal.data, { recursive: true });
+    if (identity) writeFileSync(join(portal.data, "backup-report.json"), JSON.stringify(identity));
     await startPortal();
     mark("restore: portal started");
     m.epochChangedOnRestore = (await portalEpoch()) !== epochBefore;
@@ -733,6 +856,37 @@ async function rolloutRehearsal() {
     m.guestCommentStatus = (await RITA.call("POST", `/api/v1/portal/${RITA.acct}/tasks/${enc(task.id)}/comments`, { body: "Reopened." }, { allow: ["*"] })).status;
     must(m.guestCommentStatus === 403, `the guest's comment after the restore answered ${m.guestCommentStatus}, not 403`);
     await pr(SAM, "POST", `tasks/${enc(task.id)}/comments`, { body: "Reopened after the restore." });
+    if (identity) {
+      const health = async () => (await pcall("GET", "/admin/health", opToken)).restoreProof;
+      const before = await health();
+      must(before?.currentBackupId === identity.backupId && before.status === "neverRehearsed", "current backup was not identified or was already verified");
+      const doc = {
+        schemaVersion: 1, backupId: identity.backupId, contentSha256: identity.contentSha256, checkedAt: Date.now(),
+        portalBinarySha256: createHash("sha256").update(readFileSync(binary)).digest("hex"), outcome: "passed",
+        checks: ["archive_identity", "isolated_start", "teammate_session", "point_in_time_task"],
+      };
+      if (restoreUi) {
+        // The rendered operator view talks to this same restored Portal. No direct fixture POST before it opens.
+        execFileSync("corepack", ["pnpm", "--filter", "@mini-app/portal", "exec", "vitest", "run",
+          "src/server-health-ui.test.ts", "-t", "records an actual restore receipt"], {
+          cwd: root, timeout: 45000, stdio: ["ignore", "pipe", "pipe"],
+          env: { ...process.env, MINI_P84_PORTAL_BASE: portal.url, MINI_P84_OPERATOR_TOKEN: opToken,
+            MINI_P84_REVIEW_RECEIPT: JSON.stringify(doc) },
+        });
+        m.restoreProof.recordedThroughRenderedOperatorReview = true;
+      } else {
+        must((await pcall("POST", "/admin/health/restore-proof", opToken, doc)).changed === true, "Portal did not record the exact rehearsal");
+      }
+      const verified = await health();
+      must(verified?.status === "verified" && verified.lastRehearsal?.backupId === identity.backupId, "Portal did not verify the rehearsed backup ID");
+      const newer = takeFixtureBackup(join(tmpRoot, "replacement-backup"), true);
+      const current = await health();
+      must(newer.backupId !== identity.backupId && current?.currentBackupId === newer.backupId
+        && current.lastRehearsal?.backupId === identity.backupId && current.status === "neverRehearsed",
+        "a newer backup inherited the previous rehearsal");
+      Object.assign(m.restoreProof, { verifiedBackup: verified.currentBackupId, newerUntestedBackup: current.currentBackupId });
+      say("Restore evidence matched the isolated backup; the newer backup remained untested.");
+    }
     return { ...m, outsider: m.restored.outsider };
   } finally { ss.close(); await portalUp(); }
 }
@@ -3015,7 +3169,109 @@ async function browserWalkthrough() {
   }
 }
 
+/** Two real host profiles, the packaged Team board, and one Portal review rule. */
+async function boardReviewWorkflow({ workerOnly = false, settingsOnly = false } = {}) {
+  const CHROME = process.env.CHROME ?? (process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : "/usr/bin/google-chrome");
+  if (!workerOnly && !existsSync(CHROME)) throw new Inconclusive("Chrome is required for the Team board review UI");
+  const { chromium } = await import("playwright-core");
+  const key = "dev.mini.teamboard";
+  const pu = (method, path, body) => pcall(method, path, opToken, body);
+  const project = (await pu("POST", `/workspaces/${WS}/projects`, { name: workerOnly ? "Worker review project" : settingsOnly ? "Review setup project" : "Board review project" })).project.id;
+  const bToken = secret((await pcall("POST", "/auth/login", null, { email: people.bob.email, password: people.bob.password })).token);
+  const bId = (await pcall("GET", "/me", bToken)).user.id;
+  const path = `/projects/${project}`;
+  const initial = (await pu("GET", `${path}/board`)).board;
+  const milestone = (await pu("POST", `${path}/milestones`, { title: "Review trial" })).milestone.id;
+  const card = (await pu("POST", `${path}/tasks`, { title: "Confirm release notes", milestoneId: milestone })).task.id;
+  const neighbor = (await pu("POST", `${path}/tasks`, { title: "Second review stays open", column: "review", milestoneId: milestone })).task.id;
+  const config = `${path}/apps/${key}/config`;
+  if (!settingsOnly) {
+    await pu("PUT", config, { values: { columns: initial.columns, reviewWorkflow: { reviewColumn: "review", doneColumn: "done", reviewerId: bId } } });
+  } else {
+    await pu("PUT", `${path}/members`, { members: [{ userId: bId, role: "manager" }] });
+  }
+  for (const h of [A, B]) {
+    await h.call("PUT", "/api/v1/contexts/active", { account: h.acct, org: ORG, workspace: h.wsId, project });
+    const { json: inst } = await h.call("POST", "/api/v1/apps/install", { source: { kind: "file", path: resolve(root, "packages", `${key}.minipkg`) } });
+    if (inst.status === "review") await h.call("POST", "/api/v1/apps/install/confirm", { reviewId: inst.review.id, grants: inst.review.capabilities.filter((c) => !c.autoGranted).map((c) => c.id) });
+  }
+  if (workerOnly) {
+    const invoke = (h, column) => h.call("POST", "/api/v1/actions/invoke", {
+      action: "teamboard.task.update.v1", input: { id: card, column },
+      context: { account: h.acct, org: ORG, workspace: h.wsId, project }, waitMs: 30000,
+    }, { allow: ["*"] });
+    const blocked = await invoke(B, "done");
+    must(blocked.json?.status !== "ok" && (await pu("GET", `/tasks/${card}`)).task.column === "todo", "the packaged worker bypassed review");
+    const review = await invoke(A, "review");
+    must(review.json?.status === "ok" && (await pu("GET", `/tasks/${card}`)).task.column === "review", "Alice's packaged worker did not submit to Review", review.json);
+    const refused = await invoke(A, "done");
+    must(refused.json?.status !== "ok" && (await pu("GET", `/tasks/${card}`)).task.column === "review", "a non-reviewer completed through the worker");
+    const finished = await invoke(B, "done");
+    must(finished.json?.status === "ok" && (await pu("GET", `/tasks/${card}`)).task.column === "done", "Bob's packaged worker did not finish", finished.json);
+  } else {
+    const browser = await chromium.launch({ executablePath: CHROME, args: ["--no-sandbox"] });
+    try {
+      const openBoard = async (h) => {
+        const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+        await page.goto(h.url);
+        await page.getByRole("toolbar", { name: "Favourites and apps" }).getByRole("button", { name: "Team board", exact: true }).click({ timeout: 15000 });
+        const f = await until("Team board iframe", () => page.frames().find((f) => !f.isDetached() && f.url().includes(`/apps/${key}/`)), 20000);
+        await f.getByRole("button", { name: /Confirm release notes/ }).first().waitFor({ timeout: 15000 });
+        return { f, page, label: h.label };
+      };
+      const openCard = async (v) => {
+        const cardById = v.f.locator(`[data-task="${card}"]`);
+        await cardById.press("Enter");
+        await v.f.getByLabel("Task title").waitFor({ timeout: 10000 }).catch(async (error) => {
+          await v.page.screenshot({ path: join(out, `board-review-${v.label}-task.png`) }).catch(() => {});
+          throw new Error(`${v.label}: opening task did not show the editor (${error.message})`);
+        });
+      };
+      if (settingsOnly) {
+        const b = await openBoard(B);
+        await b.f.getByRole("button", { name: "Board settings" }).click({ timeout: 5000 });
+        await b.f.getByText("Require review before Done", { exact: true }).click({ timeout: 5000 });
+        await b.f.getByLabel("Review column", { exact: true }).selectOption("review");
+        await b.f.getByLabel("Done column", { exact: true }).selectOption("done");
+        await b.f.getByLabel("Reviewer", { exact: true }).selectOption(bId);
+        await b.f.getByRole("button", { name: "Save", exact: true }).click({ timeout: 5000 });
+        const rule = await until("the UI saves the review rule in Portal", async () => (await pu("GET", `${path}/board`)).board.reviewWorkflow);
+        must(rule.reviewerId === bId && rule.reviewColumn === "review" && rule.doneColumn === "done", "the saved rule must refer to exact IDs");
+        return { entry: "settings UI", ruleStored: true };
+      }
+      const a = await openBoard(A);
+      await openCard(a);
+      const select = a.f.getByLabel("Status", { exact: true });
+      must(await select.locator('option[value="done"]').isDisabled(), "Alice must not see a direct finish option");
+      await select.selectOption("review");
+      await a.f.getByRole("button", { name: "Save", exact: true }).click();
+      await until("Alice's review write in Portal", async () => (await pu("GET", `/tasks/${card}`)).task.column === "review");
+      const b = await openBoard(B);
+      await b.f.getByRole("listitem", { name: /^Review,/ }).locator(`[data-task="${card}"]`).waitFor({ timeout: 10000 });
+      await openCard(b);
+      await b.f.getByLabel("Status", { exact: true }).selectOption("done");
+      const response = b.page.waitForResponse((r) => r.request().method() === "PATCH" && r.url().endsWith(`/tasks/${card}`), { timeout: 10000 });
+      await b.f.getByRole("button", { name: "Save", exact: true }).click();
+      const saved = await response;
+      must(saved.ok(), `Bob's completion request returned ${saved.status()}: ${redact(await saved.text()).slice(0, 300)}`);
+      await until("Bob's completion in Portal", async () => (await pu("GET", `/tasks/${card}`)).task.column === "done");
+    } finally {
+      await browser.close();
+    }
+  }
+  must((await pu("GET", `/tasks/${neighbor}`)).task.column === "review", "the second task unexpectedly moved");
+  const m = (await pu("GET", `${path}/milestones`)).milestones.find((m) => m.id === milestone);
+  must(m.doneTasks === 1 && m.totalTasks === 2, "the milestone must count exactly one of two tasks");
+  const audit = (await pu("GET", `/orgs/${ORG}/audit?action=task.move&limit=50`)).audit.filter((r) => r.targetId === card && r.detail?.to === "Done");
+  must(audit.length === 1 && audit[0].actorUserId === bId, "the completion must be audited once as the reviewer");
+  return { entry: workerOnly ? "worker" : "ui", exactMilestoneCount: true, reviewerAudit: true };
+
+}
+
 const SCENARIOS = [
+  { name: "board-review-workflow", run: boardReviewWorkflow },
+  { name: "board-review-worker", run: () => boardReviewWorkflow({ workerOnly: true }) },
+  { name: "board-review-settings", run: () => boardReviewWorkflow({ settingsOnly: true }) },
   // latency first: it must not run on a portal that was just restarted (cold caches, reconnecting hosts)
   { name: "latency", run: latency },
   { name: "converge-props", run: convergeProps },
@@ -3077,15 +3333,24 @@ try {
     }
     must(existsSync(binary), `--binary not found: ${binary}`);
     must(existsSync(resolve(root, "packages", `${APP}.minipkg`)), `packages/${APP}.minipkg is missing: run \`pnpm build\` (or pack the app)`);
+    const versionOf = (path) => execFileSync(path, ["--version"], { timeout: 5000 }).toString().trim();
+    if (upgradeFrom) {
+      const oldHash = createHash("sha256").update(readFileSync(resolve(upgradeFrom))).digest("hex");
+      const newHash = createHash("sha256").update(readFileSync(binary)).digest("hex");
+      must(oldHash === upgradeFromSha && oldHash !== newHash, "the old Portal digest is wrong or both binaries are identical");
+      const oldVersion = versionOf(resolve(upgradeFrom)), newVersion = versionOf(binary);
+      must(oldVersion !== newVersion, "the upgrade requires two distinct Portal versions");
+      metrics.meta.upgrade = { oldVersion, newVersion, oldHash, newHash };
+    }
     await loadSdk();
-    return { version: (() => { try { return execFileSync(binary, ["--version"], { timeout: 5000 }).toString().trim(); } catch { return "unknown"; } })() };
+    return { version: (() => { try { return versionOf(binary); } catch { return "unknown"; } })() };
   });
   must(sdk, "preflight failed");
   const unknown = [...only].filter((n) => !SCENARIOS.some((x) => x.name === n));
   must(unknown.length === 0, `--only names no such check: ${unknown.join(", ")} (known: ${SCENARIOS.map((x) => x.name).join(", ")})`);
 
   await check("setup: portal, operator, org, workspace, two hosts as two members", async () => {
-    const code = await startPortal();
+    const code = await startPortal(upgradeFrom ? resolve(upgradeFrom) : binary);
     must(code, "the fresh portal printed no setup code");
     const pw = () => secret(randomBytes(12).toString("base64url"));
     const op = { email: `operator-${run}@collab-e2e.test`, password: pw() };

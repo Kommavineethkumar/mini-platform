@@ -1,0 +1,57 @@
+// What floats over a window's panes: dialogs, sheets, the palette, toasts and the two live regions. The main window's frame
+// (Frame.tsx) and a runtime window (PopWindow.tsx) both mount it, so it lives apart from either: a runtime window's chunk
+// then does not pull the main frame in, and the frame does not pull the runtime window in.
+import { lazyComponent } from "./lazy";
+import { confirmDlg, incomingReviewId, moveDialogFor, newWorkspaceOpen, paletteOpen, reviewRequestId, shortcutsOpen } from "../state/store";
+import { updateReview } from "../state/updates";
+import { recipeLaunchId } from "../state/savedLayouts";
+import { menubarCustomizeOpen } from "../state/glanceBoot";
+import { launcherOpen } from "../state/launcher";
+import { assertiveText, politeText } from "../state/announce";
+import { AppContextMenu, ConfirmDialog, MoveDialog, NewWorkspaceDialog, OcclusionLayer, QuickStyleMount, RequestReview, ShortcutsSheet, Toasts } from "./Overlays";
+import { ShareLayoutDialog } from "./ShareLayoutDialog";
+
+const IncomingReview = lazyComponent(() => import("./IncomingReview").then((m) => m.IncomingReview));
+const UpdateReview = lazyComponent(() => import("./UpdateReview").then((m) => m.UpdateReview));
+const RecipeLaunchDialog = lazyComponent(() => import("./RecipeLaunchDialog").then((m) => m.RecipeLaunchDialog));
+const KitMount = lazyComponent(() => import("./KitDialogs").then((m) => m.KitMount));
+const BuilderDialog = lazyComponent(() => import("./BuilderDialog").then((m) => m.BuilderDialog));
+const MenubarCustomize = lazyComponent(() => import("./MenubarCustomize").then((m) => m.MenubarCustomize));
+const Palette = lazyComponent(() => import("./Palette").then((m) => m.Palette));
+const Launcher = lazyComponent(() => import("./Launcher").then((m) => m.Launcher));
+
+/** The two always-present live regions `announce()` writes to (state/announce.ts). */
+function LiveRegions() {
+  return (
+    <>
+      <div class="sr-only" data-live="polite" role="status" aria-live="polite" aria-atomic="true">{politeText.value}</div>
+      <div class="sr-only" data-live="assertive" role="alert" aria-live="assertive" aria-atomic="true">{assertiveText.value}</div>
+    </>
+  );
+}
+
+export function Overlays() {
+  return (
+    <>
+      <OcclusionLayer />
+      {paletteOpen.value && <Palette />}
+      {menubarCustomizeOpen.value && <MenubarCustomize onClose={() => { menubarCustomizeOpen.value = false; }} />}
+      {launcherOpen.value && <Launcher />}
+      {shortcutsOpen.value && <ShortcutsSheet />}
+      {reviewRequestId.value && <RequestReview id={reviewRequestId.value} />}
+      {incomingReviewId.value && <IncomingReview id={incomingReviewId.value} />}
+      {updateReview.value && <UpdateReview />}
+      {moveDialogFor.value && <MoveDialog id={moveDialogFor.value} />}
+      {newWorkspaceOpen.value && <NewWorkspaceDialog />}
+      {recipeLaunchId.value && <RecipeLaunchDialog key={recipeLaunchId.value} id={recipeLaunchId.value} />}
+      <KitMount />
+      <ShareLayoutDialog />
+      {confirmDlg.value && <ConfirmDialog />}
+      <BuilderDialog />
+      <QuickStyleMount />
+      <AppContextMenu />
+      <Toasts />
+      <LiveRegions />
+    </>
+  );
+}

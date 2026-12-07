@@ -322,12 +322,20 @@ async fn history_record(State(s): State<S>, c: Caller, Json(b): Json<Value>) -> 
         // A person's visit in a project profile says so (`profile: "project-<key>"`); agent visits are the agent store's.
         _ => HistoryActor { kind: "person".into(), run: None, app: None, profile: history_profile(b.get("profile"))? },
     };
-    if let (Some(run), Some(name)) = (actor.run.as_deref(), b["actor"]["runName"].as_str().or(b["runName"].as_str())) {
-        if actor.kind == "agent" {
-            retention::remember_run_name(&s, run, name);
+    let run_name = match (actor.kind == "agent", actor.run.clone(), b["actor"]["runName"].as_str().or(b["runName"].as_str())) {
+        (true, Some(run), Some(name)) => Some((run, name.to_string())),
+        _ => None,
+    };
+    // The store writes run on the blocking pool; the refusals above and this one (cached setting) queue nothing to record.
+    if actor.kind == "agent" && s.setting_cached("browser.history.agent")?.and_then(|v| v.as_str().map(String::from)).as_deref() == Some("off") {
+        if let Some((run, name)) = run_name {
+            let st = s.clone();
+            dp_blocking(move || {
+                retention::remember_run_name(&st, &run, &name);
+                Ok(())
+            })
+            .await?;
         }
-    }
-    if actor.kind == "agent" && s.store.setting_get("browser.history.agent")?.and_then(|v| v.as_str().map(String::from)).as_deref() == Some("off") {
         return Ok(Json(json!({ "recorded": false, "reason": "agent_history_off" })));
     }
     let e = HistoryEntry {
@@ -337,7 +345,15 @@ async fn history_record(State(s): State<S>, c: Caller, Json(b): Json<Value>) -> 
         visited_at: b["visitedAt"].as_i64().unwrap_or_else(now_ms),
         actor,
     };
-    s.store.history_insert(&e)?;
+    let st = s.clone();
+    // Awaited: the row exists before the reply.
+    let e = dp_blocking(move || {
+        if let Some((run, name)) = run_name {
+            retention::remember_run_name(&st, &run, &name);
+        }
+        st.store.history_insert(&e).map(|()| e)
+    })
+    .await?;
     Ok(Json(json!({ "recorded": true, "entry": e })))
 }
 
@@ -360,21 +376,27 @@ async fn history_list(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<J
         before: q.get("before").and_then(|v| v.parse().ok()),
         limit: q.get("limit").and_then(|v| v.parse().ok()).unwrap_or(50),
     };
-    let entries = s.store.history_query(&hq)?;
-    // Agent visits carry the run's name (`actor.runName`) when the Browser told the host one.
-    let mut names: HashMap<String, Option<String>> = HashMap::new();
-    let mut out = Vec::with_capacity(entries.len());
-    for e in entries {
-        let run = e.actor.run.clone();
-        let mut v = serde_json::to_value(&e).map_err(|e| err(ErrorCode::Internal, e.to_string()))?;
-        if let Some(run) = run {
-            let name = names.entry(run.clone()).or_insert_with(|| retention::run_name(&s, &run)).clone();
-            if let Some(n) = name {
-                v["actor"]["runName"] = json!(n);
+    // The keyset query decrypts every row and each new run name is a kv read: SQLite plus
+    // crypto, so it runs on the blocking pool rather than stalling the async worker (W10 #3).
+    let out = dp_blocking(move || {
+        let entries = s.store.history_query(&hq)?;
+        // Agent visits carry the run's name (`actor.runName`) when the Browser told the host one.
+        let mut names: HashMap<String, Option<String>> = HashMap::new();
+        let mut out = Vec::with_capacity(entries.len());
+        for e in entries {
+            let run = e.actor.run.clone();
+            let mut v = serde_json::to_value(&e).map_err(|e| MiniError::new(ErrorCode::Internal, e.to_string()))?;
+            if let Some(run) = run {
+                let name = names.entry(run.clone()).or_insert_with(|| retention::run_name(&s, &run)).clone();
+                if let Some(n) = name {
+                    v["actor"]["runName"] = json!(n);
+                }
             }
+            out.push(v);
         }
-        out.push(v);
-    }
+        Ok(out)
+    })
+    .await?;
     Ok(Json(json!({ "entries": out })))
 }
 

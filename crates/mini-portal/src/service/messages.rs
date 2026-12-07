@@ -19,7 +19,7 @@ use crate::store::Tx;
 use mini_contract::{new_id, now_ms, ErrorCode, MiniError, MiniResult};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 pub const MAX_BODY_BYTES: usize = 16 * 1024;
 pub const MAX_SUBJECT_BYTES: usize = 256;
@@ -545,13 +545,37 @@ pub fn list(tx: &mut dyn Tx, user: &User, org_key: &str, q: ListQ) -> MiniResult
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     let mut out = Vec::new();
     let mut seen = BTreeMap::new();
+    // Each scope is checked once, and the members of every listed conversation come in one read.
+    let mut sees: HashMap<String, bool> = HashMap::new();
+    let mut listed = Vec::new();
     for c in tx.conversations_for_owner(&org.id, &user.id, q.kind)? {
-        if sees_scope(tx, user, &c.org_id, &c.scope)? {
-            let members = tx.conversation_members(&c.id)?;
-            let mut v = conversation_json(user, &c, &members, None);
-            v["origins"] = member_origins(tx, &c.org_id, &members, &mut seen)?;
-            out.push(v);
+        let key = match &c.scope {
+            ConversationScope::Org => String::new(),
+            ConversationScope::Workspace(w) => format!("w:{w}"),
+            ConversationScope::Project { project, .. } => format!("p:{project}"),
+        };
+        let ok = match sees.get(&key) {
+            Some(ok) => *ok,
+            None => {
+                let ok = sees_scope(tx, user, &c.org_id, &c.scope)?;
+                sees.insert(key, ok);
+                ok
+            }
+        };
+        if ok {
+            listed.push(c);
         }
+    }
+    let ids: Vec<&str> = listed.iter().map(|c| c.id.as_str()).collect();
+    let mut members: HashMap<String, Vec<ConversationMember>> = HashMap::new();
+    for (id, m) in tx.conversation_members_of(&ids)? {
+        members.entry(id).or_default().push(m);
+    }
+    for c in &listed {
+        let members = members.remove(&c.id).unwrap_or_default();
+        let mut v = conversation_json(user, c, &members, None);
+        v["origins"] = member_origins(tx, &c.org_id, &members, &mut seen)?;
+        out.push(v);
     }
     Ok(json!({"conversations": out}))
 }
@@ -747,6 +771,24 @@ pub fn members(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: Mem
     answer(tx, user, &conv)
 }
 
+/// One received federation message in a DM, read as the caller's human address, not a bot they own.
+pub(crate) fn received_partner_message(
+    tx: &mut dyn Tx, user: &User, org: &str, conversation: &str, message: &str,
+) -> MiniResult<FedId> {
+    let Open { conv, members } = open(tx, user, org, conversation)?;
+    let person = Address::user(&user.id).ok_or_else(not_found)?;
+    let joined = members.iter().find(|m| m.address == person && conv.kind == ConversationKind::Dm)
+        .ok_or_else(not_found)?;
+    let msg = tx.message_by_id(message)?.filter(|m| m.conversation_id == conv.id && m.seq > joined.from_seq)
+        .ok_or_else(not_found)?;
+    let key = tx.fed_message_key(&msg.id)?.and_then(|key| FedId::parse(&key)).ok_or_else(not_found)?;
+    let (Peer::Remote(origin), Address::User { host: Some(from), .. }) = (&key.portal, &msg.from) else {
+        return Err(not_found());
+    };
+    if origin != from { return Err(not_found()); }
+    Ok(key)
+}
+
 /// `GET …/{id}/messages?since=&limit=`: with `since`, the first `limit` messages after it and `more` when there are
 /// others after those; without, the last `limit` and `more` when older ones exist.
 pub fn history(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, q: HistoryQ) -> MiniResult<Value> {
@@ -800,6 +842,26 @@ pub(crate) fn draft(conv: &ConversationRow, actor_id: &str, message: Value) -> M
     };
     let seq = seq.as_i64().unwrap_or(0);
     MessageDraft { org_id: conv.org_id.clone(), actor_id: actor_id.to_string(), conversation_id: conv.id.clone(), seq, workspace_id, project_id, data }
+}
+
+/// Read only the caller's own committed chat receipt. It is not a send attempt or disclosure of the body,
+/// and absence does not prove a client-side attempt will never arrive.
+pub fn read_send_receipt(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, client_id: &str) -> MiniResult<Value> {
+    let Open { conv, members } = open(tx, user, org_key, id)?;
+    if !(1..=MAX_CLIENT_ID_BYTES).contains(&client_id.len())
+        || !client_id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')) {
+        return Err(MiniError::invalid("Provide the original send's client ID."));
+    }
+    let author = Address::user(&user.id).ok_or_else(not_found)?;
+    let Some(message) = tx.message_by_client_id(&conv.id, &user.id, client_id)?
+        .filter(|message| message.from == author && message.seq > floor(user, &members))
+    else {
+        return Err(not_found());
+    };
+    Ok(json!({"receipt": {
+        "messageId": message.id, "conversationId": conv.id, "clientId": client_id,
+        "from": message.from, "seq": message.seq, "at": message.at,
+    }}))
 }
 
 /// `POST …/{id}/messages`. Returns the answer and, for a new message, the `message.created` event to publish once the

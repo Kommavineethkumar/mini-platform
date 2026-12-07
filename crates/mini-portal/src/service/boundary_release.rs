@@ -128,6 +128,8 @@ struct Release {
     consuming: Option<Approval>,
     stopped: Option<Stop>,
     published: Option<Published>,
+    #[serde(default)]
+    events_omitted: usize,
     events: Vec<Event>,
 }
 
@@ -165,6 +167,7 @@ impl Release {
         if self.events.len() > MAX_EVENTS {
             let extra = self.events.len() - MAX_EVENTS;
             self.events.drain(..extra);
+            self.events_omitted = self.events_omitted.saturating_add(extra);
         }
     }
 }
@@ -489,6 +492,62 @@ fn view(tx: &mut dyn Tx, user: &User, s: &Scene, r: &Release, row: (i64, i64), n
     }))
 }
 
+/// The retained approval and publication history without reasons, document text, bindings or destination IDs.
+pub(super) fn append_timeline(
+    tx: &mut dyn Tx, user: &User, work_order_id: &str, events: &mut Vec<super::work_orders::timeline::Event>,
+) -> MiniResult<(usize, usize)> {
+    use super::work_orders::timeline::{Event as TimelineEvent, Source};
+    let scene = order_scene(tx, user, work_order_id)?;
+    let rows = tx.boundary_releases_for_work_order(work_order_id)?;
+    let now = now_ms();
+    let mut omitted = 0usize;
+    for row in &rows {
+        let release = decode(row)?;
+        omitted = omitted.saturating_add(release.events_omitted);
+        let binding = release.binding();
+        let last_producer = release.events.iter().rposition(|event| event.action == "approve.producing");
+        let last_consumer = release.events.iter().rposition(|event| event.action == "approve.consuming");
+        for (index, event) in release.events.iter().enumerate() {
+            let (step, state) = match event.action.as_str() {
+                "propose" => ("release_proposed", None),
+                "revise" => ("release_terms_changed", None),
+                "approve.producing" | "approve.consuming" => {
+                    let (side, last, step) = if event.action == "approve.producing" {
+                        (Side::Producing, last_producer, "release_producer_approved")
+                    } else {
+                        (Side::Consuming, last_consumer, "release_consumer_approved")
+                    };
+                    let standing = if last != Some(index) || release.state == State::Stopped {
+                        "approval_historical"
+                    } else if release.published.as_ref().is_some_and(|p| release.approval(side).is_some_and(|a| a.binding == p.binding)) {
+                        "approval_used"
+                    } else if release.expired(now) {
+                        "approval_expired"
+                    } else {
+                        match held(tx, &scene, &release, side, &binding)? {
+                            Held::Current => "approval_current",
+                            Held::Stale => "approval_stale",
+                            Held::Lapsed => "approval_lapsed",
+                            Held::Missing => "approval_historical",
+                        }
+                    };
+                    (step, Some(standing))
+                }
+                "veto.producing" | "veto.consuming" => ("release_stopped", None),
+                "publish" => ("release_published", None),
+                _ => continue,
+            };
+            events.push(TimelineEvent {
+                at: event.at, source: Source::BoundaryRelease, record: release.id.clone(),
+                actor: Some(event.by.clone()), step, sequence: release.events_omitted.saturating_add(index),
+                revision: (step == "release_published").then_some(release.revision),
+                phase: 0, certainty: "recorded", state,
+            });
+        }
+    }
+    Ok((rows.len(), omitted))
+}
+
 /// `GET /work-orders/{id}/releases` — every release proposed on the order, newest first.
 pub fn list(tx: &mut dyn Tx, user: &User, work_order_id: &str) -> MiniResult<Value> {
     let s = order_scene(tx, user, work_order_id)?;
@@ -549,6 +608,7 @@ pub fn propose_at(tx: &mut dyn Tx, user: &User, work_order_id: &str, input: Prop
         consuming: None,
         stopped: None,
         published: None,
+        events_omitted: 0,
         events: Vec::new(),
     };
     r.note(now, user, "propose", None);

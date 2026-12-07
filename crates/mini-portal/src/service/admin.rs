@@ -212,6 +212,13 @@ pub fn put_policy_draft(tx: &mut dyn Tx, user: &User, org_key: &str, area: &str,
     if !json.is_object() {
         return Err(MiniError::invalid("A policy must be a JSON object."));
     }
+    if area == PolicyArea::Data {
+        if let Some(v) = json.get("snapshotPayloadLimitBytes") {
+            if v.as_u64().is_none_or(|n| n > 1_099_511_627_776) {
+                return Err(MiniError::invalid("snapshotPayloadLimitBytes must be a whole number from 0 to 1099511627776."));
+            }
+        }
+    }
     if serde_json::to_vec(&json).map(|v| v.len()).unwrap_or(0) > 256 * 1024 {
         return Err(MiniError::invalid("A policy must be under 256 KB."));
     }

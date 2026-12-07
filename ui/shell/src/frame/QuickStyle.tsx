@@ -39,7 +39,7 @@ const TINTS: { value: SidebarTint; label: string; color: string }[] = [
   { value: "clear", label: "Clear", color: "transparent" }, { value: "orange", label: "Orange", color: "rgb(255, 149, 0)" },
   { value: "green", label: "Green", color: "rgb(52, 199, 89)" }, { value: "blue", label: "Blue", color: "rgb(10, 132, 255)" },
 ];
-const SIDEBAR_LAYOUTS: SidebarLayout[] = ["browser", "day", "stacks"];
+const SIDEBAR_LAYOUTS: SidebarLayout[] = ["thread", "browser", "day", "stacks"];
 /** The "A" each text size draws, smallest first (decorative: the button's name is the size's label). */
 const A_PX: Record<TextSize, number> = { small: 10.5, default: 12.5, large: 14.5, larger: 16.5 };
 

@@ -267,5 +267,3 @@ export function renderBlock(b: Block, o: RenderOptions = {}): VNode {
 export function renderMarkdown(src: string, o: RenderOptions = {}): VNode[] {
   return parseMarkdown(src).map((b) => renderBlock(b, o));
 }
-
-export const isMarkdownPath = (path: string): boolean => /\.(md|markdown|mdx)$/i.test(path);

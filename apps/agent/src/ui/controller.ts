@@ -1,6 +1,7 @@
 import { Scheduler, nextRun, parseScheduleCommand } from "../core/scheduler";
 import { registerBotSchedules, startControllerScheduler } from "./controllerSchedules";
-import * as reviews from "./controllerContextReview";
+import type * as reviews from "./controllerContextReview";
+import type { ContextDraft } from "../core/context-preview";
 import type { ContextReview } from "../core/context-review";
 import { BOT_STUDIO_FIELDS } from "../core/bot-fields";
 import { scheduleTriggerOf } from "../core/bot-schedules";
@@ -9,11 +10,19 @@ import { expandSlashTemplate } from "../core/skills";
 import { loadFileCommands } from "../core/file-commands";
 import { netSnapshotDiffs } from "../core/snapshots";
 import { refreshBg } from "../core/bg-tasks";
-import { decide, loadGraph, retryNode, runGraph, saveGraph, type TaskGraph } from "../core/task-graph";
+import { activeHandoffScope } from "./handoffScope";
+import { playbookScopeKey, watchPlaybookScope } from "./playbookScope";
+import type { TaskGraph, GraphProgressObservation } from "../core/task-graph";
+import type { SavedProgress } from "./SavedAgentProgress";
+import type { ProgressRecipient } from "./GraphProgressSenderReview";
+import { progressSendJournal } from "./graphProgressSend";
+
+/** The task-graph engine, loaded the first time a chat shows or runs a plan. */
+const taskGraphs = () => import("../core/task-graph");
 // UI-side state for the Agent app: conversations, runs, the session (with its follow-up queue), composer options.
 // The state's types live in uiState.ts; the bot actions (Bot Studio, responsibilities, Save as recipe) in
 // controllerBots.ts; images, rewinding a turn and bot schedules have pure helpers of their own.
-import type { InitInfo, Mini } from "@mini/sdk";
+import { indexedSearchKeys, type InitInfo, type Mini } from "@mini/sdk";
 import { clearSelection, readSelection, writeSelection } from "./restore";
 import { estimateTokens, shouldCompact } from "../core/compact";
 import { RunSlots } from "../core/control";
@@ -21,31 +30,37 @@ import { createGoal } from "../core/goal";
 import { discardInterruptedRun, findInterruptedRuns } from "../core/resume";
 import { MAIN_BRANCH_ID, branchFromItem, forkConversation, switchBranch } from "../core/branch";
 import { rewindFiles, type RewindFilesOptions } from "../core/rewind-files";
-import { AgentSession, compactChat, errMessage, runTurn, type Admit, type FollowUp, type Queued, type SessionState } from "../core/loop";
+import { AgentSession, errMessage, loadEngine, type Admit, type FollowUp, type Queued, type SessionState } from "../core/session";
 import { playbookRunOptions } from "../core/playbook-run";
 import type { PreparedPlaybookRun } from "../core/playbooks";
 import { hasLaunch, mergeAttachments, parseLaunch, stricterMode, type Launch } from "../core/launch";
 import { splitFiles } from "../core/files";
-import { MemoryEngine, runDream, type ChatForget, type MemoryContext, type MemoryType, type SaveResult, type ScopeKind } from "../core/memory";
+import type { ChatForget } from "../core/memory/engine";
+import { lazyMemoryEngine, type LazyMemoryEngine } from "../core/memory/lazy";
+import type { MemoryContext, MemoryType, SaveResult, ScopeKind } from "../core/memory/types";
 import { readSettings } from "../core/settings";
 import { parseSlash, skillAttachment } from "../core/skills";
+import { matchesRunSkillRead } from "../core/skillUse";
 import { AgentStore, K, QUEUED_FRESH_MS, convSummary, titleFrom } from "../core/store";
 import { parseGoalCommand } from "../core/templates";
 import { INTERACTION_MODES, type ActionInfo, type AgentEvent, type AgentPlatform, type BudgetQuestion, type ChatSchedule, type ContextAttachment, type Conversation, type ConversationSummary, type InteractionMode, type Mode, type PermissionRule, type PinnedContextItem, type PromptTemplate, type RewindFilesResult, type RewindPlanStep, type Run, type RunOptions, type RunSummary, type Thinking, type TodoItem, type RunContext, type SkillInfo } from "../core/types";
 import { asActions, asModels, asProviderGroups, modelKey, parseModelKey, windowFor } from "../platform/common";
 import { createUiPlatform } from "../platform/ui";
 import { createMailPort, type BotMailPort } from "../platform/mail";
-import { ControllerMail } from "./controllerMail";
-import { ControllerWork } from "./controllerWork";
+import type { ControllerMail } from "./controllerMail";
+import type { ControllerWork } from "./controllerWork";
+import { teamScope } from "./workScope";
 import { checkRules, resolveRules, rulesKeptAcrossAudience, type AcceptsFrom, type WorkRules } from "../core/work";
 import type { EffortLevel } from "@mini/kit";
 import { EFFORT_KEY, effortFor, isEffort, thinkingFor } from "./effort";
-import { BotActions, type RecoverBotOptions } from "./controllerBots";
-import { PlaybookActions } from "./controllerPlaybooks";
+// Bot actions load with their first use (a bot in the list, the Studio), so a chat-only boot does not carry them.
+import type { BotActions, RecoverBotOptions } from "./controllerBots";
+import { scheduleSuggestion } from "./bot";
+import type { PlaybookActions, SharedPlaybookSelection } from "./controllerPlaybooks";
 import { IMAGE_ERRORS, MAX_IMAGES, blobOf, imageAttachment, imageFromOutput, imageLabel, readImage, uniqueLabel } from "./images";
 import { LIVE_POLL_MS, WAKE_DEBOUNCE_MS, needsLivePoll, nextPollDelay, viewVisible, type LiveInputs } from "./livesync";
 import { rewindTo } from "./rewind";
-import { decideRunChangeSet, proposeRunChangeSet, revertRunChangeSet, type ChangeSetActionResult, type ChangeSetDeps } from "./changeSetActions";
+import type { ChangeSetActionResult, ChangeSetDeps } from "./changeSetActions";
 import type { Address, GitDiff, GitStatus } from "@mini/types";
 import { reviewRequest } from "./askBridge";
 import type { ChangeScope } from "./changes";
@@ -54,11 +69,12 @@ import { UNSENT_EVENT, UnsentStore, bothSignals, broadcastSignal, hostSignal, is
 import { usageLast7Days, type AttachSource, type ContextMeter, type DeleteChoices, type DeleteOutcome, type DeletePreview, type MemorySheetState, type ProjectChoice, type QueuedTask, type RecoveredDraft, type UiState, type BotCancelState, type BotStudioTab, type ChatFilter, type InspectorTab } from "./uiState";
 
 export * from "./uiState";
-export { recipeIdFor } from "./controllerBots";
 
 const STOP_KEY = K.stop;
 /** While the Tasks view is open, a burst of run events refreshes it once, this long after the last one. */
 const TASKS_REFRESH_MS = 300;
+/** How often a streaming reply redraws the rest of the view; its own message redraws on every token (`subscribeRun`). */
+export const STREAM_NOTIFY_MS = 120;
 /** Said when a kept message was admitted into a run that may have taken it: only the person can say what happened. */
 const UNRESPONSIVE_SEND = "The view that handed that message to a run stopped responding without letting it go: it may still be running it, and would go on when it wakes. Restoring it may send it twice; saying it was sent may lose it if that run fails. Check the chat, then confirm with “Restore anyway” or “It was sent” under its warning.";
 const UNCERTAIN_SEND = "That message was handed to a run that may have sent it (or may still be sending it, in a view that is not responding). Check the chat, then choose “It was sent” or “Not sent: restore”.";
@@ -108,6 +124,8 @@ type BotSettings = Partial<Pick<Conversation, (typeof BOT_STUDIO_FIELDS)[number]
 /** A new chat's unsent draft taken out of the new-chat slot: its text, the version it was at, and its chips. `recId` is
  *  its saved copy (`RecoveredDraft`, owned by this view) while it waits for its chat, so a reload or a failed first run
  *  does not lose it; the same record follows it into its chat (`bind`) or back into the new-chat slot. */
+type ChangeSetModule = typeof import("./changeSetActions");
+type ReviewModule = typeof reviews;
 type HeldDraft = { text: string; rev: number | undefined; chips: ContextAttachment[]; recId?: string };
 type SendOptions = { literal?: boolean; how?: FollowUp; attachments?: ContextAttachment[]; fromDraft?: boolean; contextReview?: ContextReview };
 const sameSettings = (c: Conversation, edits: BotSettings) => (Object.keys(edits) as (keyof BotSettings)[]).every((k) => JSON.stringify(c[k] ?? null) === JSON.stringify(edits[k] ?? null));
@@ -164,7 +182,7 @@ export type RestoreFilesResult = Pick<RewindFilesResult, "restored" | "errors"> 
 
 export class Controller {
   readonly store: AgentStore;
-  readonly memory: MemoryEngine;
+  readonly memory: LazyMemoryEngine;
   /** The limit on runs at once, shared by every chat's session. */
   readonly slots: RunSlots;
   private sessionMap = new Map<string, AgentSession>();
@@ -182,6 +200,7 @@ export class Controller {
   private sessionWaiters: (() => void)[] = [];
   /** Bumped on every switch of the open chat: an `open` that finishes after a newer switch does not show its chat. */
   private navSeq = 0;
+  private skillListSeq = 0;
   /** Bumped on every publication of `failedSend`: a journal read that finishes after a newer one never shows (`showJournal`). */
   private failedSendGen = 0;
   /** The attachment chips of chats that are not open (`undefined` is the new chat): they belong to that chat's draft. */
@@ -197,10 +216,20 @@ export class Controller {
   private platform: AgentPlatform;
   private budgetResolve: ((a: "continue" | "stop") => void) | undefined;
   private listeners = new Set<() => void>();
-  /** Bot Studio, responsibilities, a bot's working state and Save as recipe (controllerBots.ts). */
-  private readonly bots: BotActions;
-  /** Project playbooks: capture, publish, list, prepare and review (controllerPlaybooks.ts; Prompt 42). */
-  readonly playbooks: PlaybookActions;
+  /** Who draws one run's streamed text: told of each token, while everyone else hears of tokens at most every `STREAM_NOTIFY_MS`. */
+  private runListeners = new Map<string, Set<() => void>>();
+  private streamNotify: ReturnType<typeof setTimeout> | undefined;
+  /** Bot Studio, responsibilities, a bot's working state and Save as recipe (controllerBots.ts), once loaded (`loadBots`). */
+  private botsLoaded: BotActions | undefined;
+  private botsLoading: Promise<BotActions> | undefined;
+  /** Project playbooks: capture, publish, list, prepare and review (controllerPlaybooks.ts; Prompt 42), once loaded (`loadPlaybooks`). */
+  private playbooksLoaded: PlaybookActions | undefined;
+  private playbooksLoading: Promise<PlaybookActions> | undefined;
+  /** A dry run's change set actions (changeSetActions.ts), once asked for (`loadChangeSets`). */
+  private changeSetsLoading: Promise<ChangeSetModule> | undefined;
+  /** The composer's context review steps (controllerContextReview.ts; Prompt 35), once asked for (`loadReviews`). */
+  private reviewsLoaded: ReviewModule | undefined;
+  private reviewsLoading: Promise<ReviewModule> | undefined;
   /**
    * Bot settings saved here, so a copy of the chat read before they were saved cannot undo them (see `withListFields`).
    * Dropped once the chat is read again: opened, a copy with them arrives, or a run or compaction of it starts here.
@@ -212,8 +241,10 @@ export class Controller {
   /** Bots' mail: the port the platform sends with, and the watcher that starts bots on mail (`controllerMail.ts`). */
   readonly mailPort: BotMailPort;
   private mail?: ControllerMail;
+  private mailLoading?: Promise<ControllerMail | undefined>;
   /** Bots' work on team boards: the Work page and "Can take work" (`controllerWork.ts`). */
   private work?: ControllerWork;
+  private workLoading?: Promise<ControllerWork>;
   private disposed = false;
   private pollTimer: ReturnType<typeof setTimeout> | undefined;
   private pollDelay = LIVE_POLL_MS;
@@ -295,35 +326,17 @@ export class Controller {
 
   constructor(readonly mini: Mini, readonly init: InitInfo) {
     this.mailPort = createMailPort(mini);
-    this.selWorkspace = mini.context?.workspace;
+    const workspace = mini.context?.workspace;
+    this.selWorkspace = workspace;
+    this.progressPreviewScope = this.graphContextKey();
     const platform = createUiPlatform({ mini, token: init.token, hostUrl: init.hostUrl, onEvent: (e) => this.onEvent(e), onBudget: (q, signal) => this.askBudget(q, signal), mail: this.mailPort });
     this.platform = platform;
-    this.store = new AgentStore(platform.store);
-    const ctl = this;
-    this.bots = new BotActions({
-      mini, store: this.store, kv: platform.store,
-      get state() { return ctl.state; },
-      set: (patch) => this.set(patch),
-      open: async (id) => { await this.open(id); },
-      announce: () => this.announce(),
-      schedulesChanged: async () => { await this.refreshSchedules(); await this.scheduler?.tick(); },
-      patchConv: (id, patch) => this.patchConv(id, patch),
-      complete: (req, signal) => this.platform.complete(req, signal),
-      runBotTurn: (convId, text, extra, onRun, signal) => runTurn(this.platform, {
-        text, conversationId: convId, mustExist: true,
-        options: { ...this.runOptions(convId), ...extra },
-        ...(signal ? { signal } : {}),
-        ...(onRun ? { onRun: (run: Run) => onRun(run) } : {}),
-      }),
-    });
-    this.playbooks = new PlaybookActions({
-      mini, store: this.store, kv: platform.store,
-      catalog: () => this.state.actions,
-      mode: () => this.state.mode,
+    this.store = new AgentStore(platform.store, {
+      candidateKeys: (words) => indexedSearchKeys(mini, "conversations", words, workspace),
     });
     const cfg = readSettings(init.settings);
     // Read on use: a setting changed while the app is open (who may tidy, what follows the person) applies to the sheet at once.
-    this.memory = new MemoryEngine({ kv: platform.store, person: platform.personStore, config: () => readSettings(this.mini.settings).memoryConfig, tz: -new Date().getTimezoneOffset() });
+    this.memory = lazyMemoryEngine({ kv: platform.store, person: platform.personStore, config: () => readSettings(this.mini.settings).memoryConfig, tz: -new Date().getTimezoneOffset() });
     this.slots = new RunSlots(() => readSettings(this.mini.settings).maxRuns);
     this.unsent = new UnsentStore(platform.store, {
       owned: () => this.ownedUnsent(),
@@ -550,7 +563,37 @@ export class Controller {
     return () => this.listeners.delete(fn);
   }
 
+  /** Listen to one run's streamed tokens. Every other change still reaches `subscribe`'s listeners. */
+  subscribeRun(runId: string, fn: () => void): () => void {
+    let set = this.runListeners.get(runId);
+    if (!set) {
+      set = new Set();
+      this.runListeners.set(runId, set);
+    }
+    const listeners = set;
+    listeners.add(fn);
+    return () => {
+      listeners.delete(fn);
+      if (!listeners.size && this.runListeners.get(runId) === listeners) this.runListeners.delete(runId);
+    };
+  }
+
+  /** A streamed token: the run's own listeners redraw it now, and the rest of the view (the list, the composer, the
+   * inspector) catches up once per `STREAM_NOTIFY_MS` instead of once per token. Any `set` in between catches them up too. */
+  private streamed(runId: string, run: Run) {
+    this.state = { ...this.state, runs: { ...this.state.runs, [runId]: run } };
+    const own = this.runListeners.get(runId);
+    if (own) for (const l of [...own]) l();
+    if (this.streamNotify === undefined && !this.disposed) {
+      this.streamNotify = setTimeout(() => {
+        this.streamNotify = undefined;
+        for (const l of this.listeners) l();
+      }, STREAM_NOTIFY_MS);
+    }
+  }
+
   set(patch: Partial<UiState>) {
+    if (this.streamNotify !== undefined) { clearTimeout(this.streamNotify); this.streamNotify = undefined; }
     const chips = "attachments" in patch && patch.attachments !== this.state.attachments;
     if ("failedSend" in patch) this.failedSendGen++;
     this.state = { ...this.state, ...patch };
@@ -558,7 +601,7 @@ export class Controller {
     if (loss !== this.state.imageLoss) this.state = { ...this.state, imageLoss: loss };
     for (const l of this.listeners) l();
     // The list changed: a bot in it may have a picture this view has not read yet (nothing is read when none has).
-    if ("convs" in patch && !this.disposed) void this.bots.loadBotPictures();
+    if ("convs" in patch && !this.disposed) this.loadBotPictures();
     // The chips on screen belong to an unsent draft: its saved copy follows them.
     if (chips && !this.disposed) void this.unsent.schedule(0);
   }
@@ -575,6 +618,8 @@ export class Controller {
    */
   dispose(): Promise<void> {
     if (this.disposed) return Promise.resolve();
+    if (this.streamNotify !== undefined) { clearTimeout(this.streamNotify); this.streamNotify = undefined; }
+    this.graphRun?.abort.abort();
     for (const sess of this.sessionMap.values()) for (const q of sess.snapshot.queue) if (q.id.startsWith("out_")) sess.remove(q.id);
     // Drafts still waiting for their debounce are written now, not dropped with the view.
     const drafts = Promise.all([...this.draftTimers.keys()].map((id) => this.persistDraft(id).catch(() => undefined)));
@@ -593,7 +638,7 @@ export class Controller {
     const released = Promise.all([drafts, this.unsent.close({ retain, until })]).then(() => undefined);
     clearTimeout(this.bindRetry);
     this.disposed = true;
-    this.bots.dispose();
+    this.botsLoaded?.dispose();
     this.scheduler?.stop();
     this.mail?.stop();
     this.work?.stop();
@@ -624,6 +669,9 @@ export class Controller {
     const nav = this.navSeq;
     await this.refreshInterrupted();
     let [convs] = await Promise.all([this.store.listConversations().catch(() => []), this.loadModels(), this.loadActions(), this.loadSkills(), this.loadEffort(), this.unsent.load()]);
+    // The chat list is in hand: fetch the turn engine now, off the first paint, so the first send or bot run does not wait
+    // for its chunk. It stays out of the entry bundle; a failure here is retried on first use.
+    void loadEngine().catch(() => undefined);
     // Moves out of a bot's journal that a view left unfinished (it crashed, or lost an answer) are finished or undone.
     void this.settleAllTransfers();
     // A kept message names the chat it went to: one whose record was saved while the list was not (its save failed after
@@ -639,13 +687,18 @@ export class Controller {
       if (found.some(Boolean)) convs = await this.store.listConversations().catch(() => convs);
     }
     this.set({ convs, ready: true });
-    await this.loadTemplates();
-    await this.startSchedules();
-    this.startMail();
+    // Start templates, schedules & bots' mail concurrently so they never block initial conversation display. Mail starts
+    // here, as soon as the chats are listed; its watcher is fetched now, apart from the view's own code.
+    const bgBoot = Promise.allSettled([
+      this.loadTemplates(),
+      this.startSchedules(),
+      this.startMail().catch((e: unknown) => console.warn("[agent] bots' mail did not start", e)),
+    ]);
     let id = opts.conversationId;
     if (!id && opts.openLast) id = await this.restoredConv(convs);
     if (id && nav === this.navSeq) await this.open(id);
     this.startLiveSync();
+    await bgBoot;
   }
 
   /** The workspace whose selection is being kept (follows the "context" event). */
@@ -716,11 +769,23 @@ export class Controller {
     }
   }
 
+  private composerSkillContext(conv?: Conversation): RunContext {
+    const view = this.mini.context;
+    return conv?.projectId
+      ? { workspace: conv.projectWorkspace ?? view?.workspace, project: conv.projectId }
+      : { workspace: view?.workspace, project: view?.project };
+  }
+
+  private sameSkillContext(a: RunContext, b: RunContext): boolean {
+    return a.workspace === b.workspace && a.project === b.project;
+  }
+
   async loadSkills() {
-    try {
-      this.set({ skills: (await this.platform.listSkills?.()) ?? [] });
-    } catch {
-      this.set({ skills: [] });
+    const seq = ++this.skillListSeq;
+    const context = this.composerSkillContext(this.state.conv);
+    const skills = await this.platform.listSkills?.(context).catch(() => []);
+    if (!this.disposed && seq === this.skillListSeq && this.sameSkillContext(context, this.composerSkillContext(this.state.conv))) {
+      this.set({ skills: skills ?? [] });
     }
   }
 
@@ -894,46 +959,59 @@ export class Controller {
     else this.playbookRuns.delete(id);
   }
 
-  async open(id: string | undefined): Promise<boolean> {
+  async open(id: string | undefined, isCurrent = () => true): Promise<boolean> {
+    if (!isCurrent()) return false;
     if (!id) {
       this.newChat();
-      await this.loadTemplates();
+      void this.loadTemplates();
       return true;
     }
     const seq = ++this.navSeq;
-    const conv = await this.store.getConversation(id);
-    if (!conv) return false;
-    // A new chat's first save, not yet matched to the session running it: showing it now would give it a second,
-    // idle session (two runs on one chat, and the running one no longer shown), so its own session is waited for.
-    await this.whenClaimed(id);
-    await this.loadPlaybookRun(id);
+    const gen = this.failedSendGen;
+    const [conv, , , outbox, failedSendFallback] = await Promise.all([
+      this.store.getConversation(id),
+      this.whenClaimed(id),
+      this.loadPlaybookRun(id),
+      this.platform.store.get<Queued[]>(K.outbox(id)),
+      this.platform.store.get<Queued>(K.failedSend(id)),
+    ]);
+    if (!conv || !isCurrent()) return false;
     // Fresh from storage: settings saved here are in it.
     this.botEdits.delete(id);
-    // Made elsewhere since the list was read (a bot from Portal, Recipes or another app's `agent.bot.create.v1`).
-    if (!this.state.convs.some((c) => c.id === id)) await this.refreshList();
+    const refreshListP = !this.state.convs.some((c) => c.id === id) ? this.refreshList() : undefined;
     const runIds = conv.items.filter((i) => i.kind === "run").map((i) => i.runId);
     // Compare identities at publication so events during any awaited read win over storage.
     const before = this.state.runs;
     const loaded: Record<string, Run> = {};
-    for (let i = 0; i < runIds.length; i += 8) {
-      if (seq !== this.navSeq) return false;
-      await Promise.all(runIds.slice(i, i + 8).map(async (r) => {
-        if (this.state.sessions[id]?.runId === r && this.state.runs[r]) return;
-        const run = await this.store.getRun(r);
-        if (run) {
-          for (const task of run.bgTasks ?? []) if (task.state === "running") await refreshBg(this.platform, task).catch(() => undefined);
-          if (run.bgTasks?.length) await this.store.saveRun(run);
-          loaded[r] = run;
-        }
-      }));
-    }
-    const gen = this.failedSendGen;
-    const outbox = await this.platform.store.get<Queued[]>(K.outbox(id));
+    const loadRunsP = (async () => {
+      for (let i = 0; i < runIds.length; i += 8) {
+        if (seq !== this.navSeq) return false;
+        await Promise.all(runIds.slice(i, i + 8).map(async (r) => {
+          if (this.state.sessions[id]?.runId === r && this.state.runs[r]) return;
+          const run = await this.store.getRun(r);
+          if (run) {
+            let bgChanged = false;
+            for (const task of run.bgTasks ?? []) {
+              if (task.state === "running") {
+                const prevState = task.state, prevCursor = task.outputCursor, prevExit = task.exitCode, prevTailLen = task.tail.length;
+                await refreshBg(this.platform, task).catch(() => undefined);
+                if (task.state !== prevState || task.outputCursor !== prevCursor || task.exitCode !== prevExit || task.tail.length !== prevTailLen) {
+                  bgChanged = true;
+                }
+              }
+            }
+            if (bgChanged) await this.store.saveRun(run);
+            loaded[r] = run;
+          }
+        }));
+      }
+      return true;
+    })();
     if (Array.isArray(outbox) && outbox.some((q) => q?.transfer)) void this.settleTransfers(id);
-    const failedSend = pendingOf(outbox) ?? await this.platform.store.get<Queued>(K.failedSend(id));
+    const failedSend = pendingOf(outbox) ?? failedSendFallback;
     // Its unsent chips kept from before a reload (or a view that closed) come back with it.
-    await this.adoptChatUnsent(id);
-    if (seq !== this.navSeq) return false;
+    const [runsOk] = await Promise.all([loadRunsP, this.adoptChatUnsent(id), refreshListP]);
+    if (!runsOk || seq !== this.navSeq || !isCurrent()) return false;
     const activeChats = new Set(Object.entries(this.state.sessions).filter(([, session]) => session.running).map(([chat]) => chat));
     const runs: Record<string, Run> = {};
     for (const [runId, run] of Object.entries(this.state.runs)) {
@@ -950,15 +1028,18 @@ export class Controller {
     // The chips on screen go with the chat they belong to (the one the open new chat became, if it is still being shown).
     const attachments = sameBot ? undefined : this.swapChips(id);
     this.binding = undefined;
+    const skillContextChanged = !this.sameSkillContext(this.composerSkillContext(this.state.conv), this.composerSkillContext(conv));
     this.set({
       conv, runs, ...(fresh ? { failedSend } : {}),
+      ...(skillContextChanged ? { skills: [] } : {}),
       interactionMode: conv.interactionMode ?? readSettings(this.mini.settings).interactionMode,
       ...(attachments ? { attachments, botStatus: undefined, botSuggestion: this.state.botSuggestion?.convId === id ? this.state.botSuggestion : undefined } : {}),
       ...(this.state.routines?.convId === id ? {} : { routines: undefined }),
     });
     this.set({ session: this.currentSessionState() });
+    if (skillContextChanged) void this.loadSkills();
     this.rememberConv(id);
-    void reviews.restoreReview(this.reviewHost(), id);
+    void this.restoreReview(id);
     void this.markSeen(conv);
     // Its deletion stopped part way (the deleter crashed or failed): its record is kept as the way back to finish it.
     void this.store.deletionState(id).then((d) => {
@@ -974,7 +1055,6 @@ export class Controller {
     } catch {
       // outside the shell
     }
-    await this.loadTemplates();
     return true;
   }
 
@@ -1065,54 +1145,156 @@ export class Controller {
 
   // ---------------------------------------------------------------- bots: Bot Studio, claims and recovery (controllerBots.ts)
 
-  createBot(...a: Parameters<BotActions["createBot"]>) { return this.bots.createBot(...a); }
-  configureBot(...a: Parameters<BotActions["configureBot"]>) { return this.bots.configureBot(...a); }
-  updateBot(...a: Parameters<BotActions["updateBot"]>) { return this.bots.updateBot(...a); }
-  saveBotProfile(...a: Parameters<BotActions["saveBotProfile"]>) { return this.bots.saveBotProfile(...a); }
-  loadBotHistory(...a: Parameters<BotActions["loadBotHistory"]>) { return this.bots.loadBotHistory(...a); }
-  restoreBotVersion(...a: Parameters<BotActions["restoreBotVersion"]>) { return this.bots.restoreBotVersion(...a); }
-  startBotFresh(...a: Parameters<BotActions["startBotFresh"]>) { return this.bots.startBotFresh(...a); }
-  loadBotPastChats(...a: Parameters<BotActions["loadBotPastChats"]>) { return this.bots.loadBotPastChats(...a); }
-  readBotPastChat(...a: Parameters<BotActions["readBotPastChat"]>) { return this.bots.readBotPastChat(...a); }
-  deleteBotPastChat(...a: Parameters<BotActions["deleteBotPastChat"]>) { return this.bots.deleteBotPastChat(...a); }
-  setBotPicture(...a: Parameters<BotActions["setBotPicture"]>) { return this.bots.setBotPicture(...a); }
-  loadBotStarted() { return this.bots.loadBotStarted(); }
-  draftBot(...a: Parameters<BotActions["draftBot"]>) { return this.bots.draftBot(...a); }
-  draftInstructions(...a: Parameters<BotActions["draftInstructions"]>) { return this.bots.draftInstructions(...a); }
-  clearBotPicture(...a: Parameters<BotActions["clearBotPicture"]>) { return this.bots.clearBotPicture(...a); }
-  copyBotPicture(...a: Parameters<BotActions["copyBotPicture"]>) { return this.bots.copyBotPicture(...a); }
-  scheduleSuggestion(...a: Parameters<BotActions["scheduleSuggestion"]>) { return this.bots.scheduleSuggestion(...a); }
-  dismissSuggestion(...a: Parameters<BotActions["dismissSuggestion"]>) { this.bots.dismissSuggestion(...a); }
-  botLock(id: string) { return this.bots.botLock(id); }
-  recoverBot(id: string, observed: unknown, o: RecoverBotOptions = {}) { return this.bots.recoverBot(id, observed, o); }
-  botDeletion(id: string) { return this.bots.botDeletion(id); }
+  /** The bot actions, loaded on first use; a failed load is asked again next time. One instance for this view's life. */
+  private loadBots(): Promise<BotActions> {
+    if (this.botsLoaded) return Promise.resolve(this.botsLoaded);
+    const ctl = this;
+    this.botsLoading ??= import("./controllerBots").then(({ BotActions }) => {
+      const bots = new BotActions({
+        mini: this.mini, store: this.store, kv: this.platform.store,
+        get state() { return ctl.state; },
+        set: (patch) => this.set(patch),
+        open: async (id) => { await this.open(id); },
+        announce: () => this.announce(),
+        schedulesChanged: async () => { await this.refreshSchedules(); await this.scheduler?.tick(); },
+        patchConv: (id, patch) => this.patchConv(id, patch),
+        complete: (req, signal) => this.platform.complete(req, signal),
+        runBotTurn: async (convId, text, extra, onRun, signal) => (await loadEngine()).runTurn(this.platform, {
+          text, conversationId: convId, mustExist: true,
+          options: { ...this.runOptions(convId), ...extra },
+          ...(signal ? { signal } : {}),
+          ...(onRun ? { onRun: (run: Run) => onRun(run) } : {}),
+        }),
+      });
+      this.botsLoaded = bots;
+      if (this.disposed) bots.dispose();
+      return bots;
+    }, (e: unknown) => { this.botsLoading = undefined; throw e; });
+    return this.botsLoading;
+  }
+  /** Run a bot action once the actions are loaded. */
+  private async bots<R>(act: (b: BotActions) => R): Promise<Awaited<R>> {
+    const bots = await this.loadBots();
+    if (this.disposed) throw new Error("This Agent view has closed.");
+    return await act(bots);
+  }
+  /** A bot action nobody waits on (a list refresh, the Studio opening): a failure stays quiet, as it did before. */
+  private botsQuiet(act: (b: BotActions) => Promise<unknown>): void {
+    this.bots(act).catch(() => undefined);
+  }
+
+  createBot(...a: Parameters<BotActions["createBot"]>) { return this.bots((b) => b.createBot(...a)); }
+  configureBot(...a: Parameters<BotActions["configureBot"]>) { return this.bots((b) => b.configureBot(...a)); }
+  updateBot(...a: Parameters<BotActions["updateBot"]>) { return this.bots((b) => b.updateBot(...a)); }
+  saveBotProfile(...a: Parameters<BotActions["saveBotProfile"]>) { return this.bots((b) => b.saveBotProfile(...a)); }
+  loadBotHistory(...a: Parameters<BotActions["loadBotHistory"]>) { return this.bots((b) => b.loadBotHistory(...a)); }
+  restoreBotVersion(...a: Parameters<BotActions["restoreBotVersion"]>) { return this.bots((b) => b.restoreBotVersion(...a)); }
+  startBotFresh(...a: Parameters<BotActions["startBotFresh"]>) { return this.bots((b) => b.startBotFresh(...a)); }
+  loadBotPastChats(...a: Parameters<BotActions["loadBotPastChats"]>) { return this.bots((b) => b.loadBotPastChats(...a)); }
+  readBotPastChat(...a: Parameters<BotActions["readBotPastChat"]>) { return this.bots((b) => b.readBotPastChat(...a)); }
+  deleteBotPastChat(...a: Parameters<BotActions["deleteBotPastChat"]>) { return this.bots((b) => b.deleteBotPastChat(...a)); }
+  setBotPicture(...a: Parameters<BotActions["setBotPicture"]>) { return this.bots((b) => b.setBotPicture(...a)); }
+  /** What the bots handed to each other; with no bot listed and nothing shown, there is nothing to read or load. */
+  loadBotStarted(): Promise<void> {
+    if (!this.botsLoaded && !this.state.convs.some((c) => c.bot) && !Object.keys(this.state.botStarted).length) return Promise.resolve();
+    return this.bots((b) => b.loadBotStarted()).catch(() => undefined);
+  }
+  /** Bot pictures not read yet (and gone ones dropped); with no bot picture listed or held, there is nothing to do or load. */
+  private loadBotPictures(again = false): void {
+    if (!this.botsLoaded && !Object.keys(this.state.botPictures).length && !this.state.convs.some((c) => c.bot && c.botIdentity?.look?.picture)) return;
+    this.botsQuiet((b) => b.loadBotPictures(again));
+  }
+  draftBot(...a: Parameters<BotActions["draftBot"]>) { return this.bots((b) => b.draftBot(...a)); }
+  draftInstructions(...a: Parameters<BotActions["draftInstructions"]>) { return this.bots((b) => b.draftInstructions(...a)); }
+  clearBotPicture(...a: Parameters<BotActions["clearBotPicture"]>) { return this.bots((b) => b.clearBotPicture(...a)); }
+  copyBotPicture(...a: Parameters<BotActions["copyBotPicture"]>) { return this.bots((b) => b.copyBotPicture(...a)); }
+  /** A responsibility to suggest for a bot with none (none once dismissed this session); read off state, so no load. */
+  scheduleSuggestion(conv: Conversation | undefined = this.state.conv): ReturnType<typeof scheduleSuggestion> {
+    if (!conv?.bot || this.state.suggestionDismissed?.includes(conv.id)) return undefined;
+    return scheduleSuggestion(conv, this.state.botSuggestion);
+  }
+  /** The Studio's "Not now" on a suggested responsibility (for the rest of this session). */
+  dismissSuggestion(convId: string | undefined = this.state.conv?.id) {
+    if (convId && !this.state.suggestionDismissed?.includes(convId)) this.set({ suggestionDismissed: [...(this.state.suggestionDismissed ?? []), convId] });
+    if (this.state.botSuggestion) this.set({ botSuggestion: undefined });
+  }
+  botLock(id: string) { return this.bots((b) => b.botLock(id)); }
+  recoverBot(id: string, observed: unknown, o: RecoverBotOptions = {}) { return this.bots((b) => b.recoverBot(id, observed, o)); }
+  botDeletion(id: string) { return this.bots((b) => b.botDeletion(id)); }
   /** Cancel an unstarted deletion: its journal is back (empty), so moves it held hidden are settled at once (`settleTransfers`). */
   async recoverBotDeletion(id: string, observed: unknown) {
-    const ok = await this.bots.recoverBotDeletion(id, observed);
+    const ok = await this.bots((b) => b.recoverBotDeletion(id, observed));
     if (ok) await this.settleTransfers(id);
     return ok;
   }
-  refreshBotStatus(...a: Parameters<BotActions["refreshBotStatus"]>) { return this.bots.refreshBotStatus(...a); }
-  saveBotTriggers(...a: Parameters<BotActions["saveBotTriggers"]>) { return this.bots.saveBotTriggers(...a); }
-  saveBotHandoffs(...a: Parameters<BotActions["saveBotHandoffs"]>) { return this.bots.saveBotHandoffs(...a); }
-  createCustomSchedule(...a: Parameters<BotActions["createCustomSchedule"]>) { return this.bots.createCustomSchedule(...a); }
-  runBotPlayground(...a: Parameters<BotActions["runBotPlayground"]>) { return this.bots.runBotPlayground(...a); }
-  stopBotPlayground() { this.bots.stopBotPlayground(); }
-  resetBotCircuitBreaker(convId: string) { return this.bots.resetBotCircuitBreaker(convId); }
-  loadDeadLetters(convId?: string) { return this.bots.loadDeadLetters(convId); }
-  retryDeadLetter(id: string) { return this.bots.retryDeadLetter(id); }
-  discardDeadLetter(id: string) { return this.bots.discardDeadLetter(id); }
-  reconcileDeadLetter(id: string, decision?: "resolved" | "pending" | "discarded") { return this.bots.reconcileDeadLetter(id, decision); }
-  importLegacyDeadLetters(oldWritersStopped: boolean) { return this.bots.importLegacyDeadLetters(oldWritersStopped); }
-  listHeldKeys(convId: string) { return this.bots.listHeldKeys(convId); }
-  recoverHeldKey(convId: string, key: string, decision?: "ran" | "rerun") { return this.bots.recoverHeldKey(convId, key, decision); }
+  refreshBotStatus(...a: Parameters<BotActions["refreshBotStatus"]>) { return this.bots((b) => b.refreshBotStatus(...a)).catch(() => undefined); }
+  saveBotTriggers(...a: Parameters<BotActions["saveBotTriggers"]>) { return this.bots((b) => b.saveBotTriggers(...a)); }
+  saveBotHandoffs(...a: Parameters<BotActions["saveBotHandoffs"]>) { return this.bots((b) => b.saveBotHandoffs(...a)); }
+  createCustomSchedule(...a: Parameters<BotActions["createCustomSchedule"]>) { return this.bots((b) => b.createCustomSchedule(...a)); }
+  runBotPlayground(...a: Parameters<BotActions["runBotPlayground"]>) { return this.bots((b) => b.runBotPlayground(...a)); }
+  stopBotPlayground() { this.botsLoaded?.stopBotPlayground(); }
+  resetBotCircuitBreaker(convId: string) { return this.bots((b) => b.resetBotCircuitBreaker(convId)); }
+  loadDeadLetters(convId?: string) { return this.bots((b) => b.loadDeadLetters(convId)); }
+  retryDeadLetter(id: string) { return this.bots((b) => b.retryDeadLetter(id)); }
+  discardDeadLetter(id: string) { return this.bots((b) => b.discardDeadLetter(id)); }
+  inspectDeadLetterRetry(...a: Parameters<BotActions["inspectDeadLetterRetry"]>) { return this.bots((b) => b.inspectDeadLetterRetry(...a)); }
+  reconcileDeadLetter(...a: Parameters<BotActions["reconcileDeadLetter"]>) { return this.bots((b) => b.reconcileDeadLetter(...a)); }
+  importLegacyDeadLetters(oldWritersStopped: boolean) { return this.bots((b) => b.importLegacyDeadLetters(oldWritersStopped)); }
+  listHeldKeys(convId: string) { return this.bots((b) => b.listHeldKeys(convId)); }
+  recoverHeldKey(convId: string, key: string, decision?: "ran" | "rerun") { return this.bots((b) => b.recoverHeldKey(convId, key, decision)); }
+
+  // ---------------------------------------------------------------- playbooks (controllerPlaybooks.ts; Prompt 42)
+
+  /**
+   * The playbook actions, loaded on first use. Callers share one load and one instance for this view's life, and a
+   * failed load is asked again next time. A view closed before or during the load is given none.
+   */
+  loadPlaybooks(): Promise<PlaybookActions> {
+    if (this.disposed) return Promise.reject(new Error("This Agent view has closed."));
+    if (this.playbooksLoaded) return Promise.resolve(this.playbooksLoaded);
+    this.playbooksLoading ??= import("./controllerPlaybooks").then(({ PlaybookActions }) => {
+      if (this.disposed) throw new Error("This Agent view has closed.");
+      const playbooks = new PlaybookActions({
+        mini: this.mini, store: this.store, kv: this.platform.store,
+        catalog: () => this.state.actions,
+        mode: () => this.state.mode,
+      });
+      this.playbooksLoaded = playbooks;
+      return playbooks;
+    }, (e: unknown) => { this.playbooksLoading = undefined; throw e; });
+    return this.playbooksLoading;
+  }
 
   /**
    * Start a prepared playbook run in a new chat of its own (Prompt 42). The prepared run is saved before the chat, so
    * no run in it can start without its holds; the chat then sends the playbook's prompt, and every run in it, follow-ups
    * and runs after a reload included, gets the playbook's mode, pinned tools and review-point holds (`runOptions`).
    */
-  async startPlaybook(prepared: PreparedPlaybookRun): Promise<string> {
+  async startPlaybook(prepared: PreparedPlaybookRun, shared?: SharedPlaybookSelection): Promise<string> {
+    const scope = playbookScopeKey(this.mini);
+    let changed = false;
+    const current = () => !changed && playbookScopeKey(this.mini) === scope;
+    // The same scope after leaving and coming back still requires a new, explicit Start.
+    const off = watchPlaybookScope(this.mini, () => { if (!current()) changed = true; });
+    try {
+      return await this.launchPlaybook(prepared, shared, current);
+    } finally { off(); }
+  }
+
+  private async launchPlaybook(prepared: PreparedPlaybookRun, shared: SharedPlaybookSelection | undefined,
+    isCurrent: () => boolean): Promise<string> {
+    const navigation = this.navSeq;
+    const requireNavigation = (expected: number, chat?: string) => {
+      if (this.disposed) throw new Error("This Agent view has closed.");
+      if (!isCurrent()) throw new Error("The project changed before the playbook could start. It was not sent.");
+      if (this.navSeq !== expected || (chat && this.state.conv?.id !== chat)) {
+        throw new Error("The chat changed before the playbook could start. It was not sent.");
+      }
+    };
+    // Only a shared launch needs the playbook actions; they are loaded before anything is written, so one that cannot be checked starts nothing.
+    const portal = prepared.playbook.portalPublisherId ? await this.loadPlaybooks() : undefined;
+    if (portal) await portal.confirmPortalLaunch(shared, prepared);
+    requireNavigation(navigation);
     const now = Date.now();
     const conv: Conversation = {
       id: `conv_${crypto.randomUUID()}`,
@@ -1122,15 +1304,33 @@ export class Controller {
     const key = K.playbookRun(conv.id);
     await this.platform.store.set(key, prepared);
     try {
+      requireNavigation(navigation);
       await this.store.saveConversation(conv);
     } catch (e) {
       try { await this.platform.store.delete?.(key); } catch { /* the chat was never saved; a stray copy holds nothing */ }
       throw e;
     }
     this.playbookRuns.set(conv.id, prepared);
-    this.set({ convs: await this.store.listConversations() });
-    if (!await this.open(conv.id)) throw new Error("The playbook chat could not be opened.");
-    await this.send(prepared.prompt, { literal: true });
+    const convs = await this.store.listConversations();
+    requireNavigation(navigation);
+    this.set({ convs });
+    requireNavigation(navigation);
+    // Opening the playbook chat increments navSeq once. A later switch (even back to it) must not send the prompt.
+    if (!await this.open(conv.id, isCurrent)) {
+      if (!isCurrent()) throw new Error("The project changed before the playbook could start. It was not sent.");
+      throw new Error("The playbook chat could not be opened.");
+    }
+    requireNavigation(navigation + 1, conv.id);
+    if (!this.state.modelsLoaded) {
+      await (this.modelsLoading ?? this.loadModels());
+      requireNavigation(navigation + 1, conv.id);
+    }
+    if (portal) {
+      await portal.confirmPortalLaunch(shared, prepared);
+      requireNavigation(navigation + 1, conv.id);
+    }
+    const started = await this.send(prepared.prompt, { literal: true });
+    if (prepared.playbook.portalPublisherId && started !== true) throw new Error("The shared playbook run could not start.");
     return conv.id;
   }
 
@@ -1138,7 +1338,7 @@ export class Controller {
   newChat() {
     this.enterNewChat(true);
     void this.loadTemplates();
-    void reviews.restoreReview(this.reviewHost(), undefined);
+    void this.restoreReview(undefined);
   }
 
   // ---------------------------------------------------------------- context review (Prompt 35)
@@ -1154,18 +1354,71 @@ export class Controller {
     };
   }
 
+  /** The review steps, loaded on first use: callers share one load, and a failed load is asked again next time. */
+  private loadReviews(): Promise<ReviewModule> {
+    if (this.reviewsLoaded) return Promise.resolve(this.reviewsLoaded);
+    this.reviewsLoading ??= import("./controllerContextReview").then((m) => {
+      this.reviewsLoaded = m;
+      return m;
+    }, (e: unknown) => { this.reviewsLoading = undefined; throw e; });
+    return this.reviewsLoading;
+  }
+
+  /**
+   * Run one review step. Once the steps are here it starts at once; the first use waits for them, and a chat left or a
+   * view closed during that wait gets `none`: what was asked for one chat is not done to another. A load that fails is
+   * said on screen and answered with `none`, so the promise a button drops does not reject.
+   */
+  private async reviewStep<T>(none: T, step: (m: ReviewModule, h: reviews.ContextReviewHost) => Promise<T>): Promise<T> {
+    if (this.disposed) return none;
+    let m = this.reviewsLoaded;
+    if (!m) {
+      const nav = this.navSeq;
+      const conv = this.state.conv?.id;
+      const left = () => this.disposed || nav !== this.navSeq || this.state.conv?.id !== conv;
+      try {
+        m = await this.loadReviews();
+      } catch (e) {
+        if (!left()) this.set({ error: `Could not open the context review: ${e instanceof Error ? e.message : String(e)}` });
+        return none;
+      }
+      if (left()) return none;
+    }
+    return step(m, this.reviewHost());
+  }
+
+  /**
+   * A chat was opened: a review shown for another chat goes at once, and this chat's saved draft, if it has one, comes
+   * back re-checked against what a run would read now. The draft is read here, so a chat without one never asks for the
+   * review steps; one that is unreadable, or whose steps cannot be loaded, leaves the chat without a review until it is
+   * opened again. A chat opened since (`navSeq`) or a closed view is left alone. Never rejects.
+   */
+  private async restoreReview(convId: string | undefined): Promise<void> {
+    if (this.state.contextReview?.convId !== convId) this.set({ contextReview: undefined });
+    const nav = this.navSeq;
+    const live = () => !this.disposed && nav === this.navSeq;
+    try {
+      const saved = await this.platform.store.get<ContextDraft>(K.contextDraft(convId ?? "new"));
+      if (!saved || !Array.isArray(saved.preview?.items) || !live()) return;
+      const m = await this.loadReviews();
+      if (live()) await m.restoreReview(this.reviewHost(), convId, saved, live);
+    } catch {
+      // No review is shown; the saved draft is untouched.
+    }
+  }
+
   /** Preview what a run of `text` (and the composer's chips) would read, before launching it. */
-  reviewContext(text: string): Promise<void> { return reviews.openReview(this.reviewHost(), text); }
+  reviewContext(text: string): Promise<void> { return this.reviewStep(undefined, (m, h) => m.openReview(h, text)); }
   /** Take an item out of the reviewed run, or put it back. */
-  toggleReviewItem(id: string): Promise<void> { return reviews.toggleItem(this.reviewHost(), id); }
+  toggleReviewItem(id: string): Promise<void> { return this.reviewStep(undefined, (m, h) => m.toggleItem(h, id)); }
   /** Review again against what a run would read now. */
-  refreshReview(): Promise<void> { return reviews.refreshReview(this.reviewHost()); }
+  refreshReview(): Promise<void> { return this.reviewStep(undefined, (m, h) => m.refreshReview(h)); }
   /** Launch the reviewed message; `omit` leaves out (and records) reviewed items that changed instead of blocking. */
-  launchReview(onProblem?: ContextReview["onProblem"]): Promise<boolean> { return reviews.launchReview(this.reviewHost(), onProblem); }
+  launchReview(onProblem?: ContextReview["onProblem"]): Promise<boolean> { return this.reviewStep(false, (m, h) => m.launchReview(h, onProblem)); }
   /** Close the review and forget its saved draft. */
-  discardReview(): Promise<void> { return reviews.discardReview(this.reviewHost()); }
+  discardReview(): Promise<void> { return this.reviewStep(undefined, (m, h) => m.discardReview(h)); }
   /** Reopen the review of a run that a review blocked. */
-  reviewRunAgain(run: Run): Promise<void> { return reviews.reviewRunAgain(this.reviewHost(), run); }
+  reviewRunAgain(run: Run): Promise<void> { return this.reviewStep(undefined, (m, h) => m.reviewRunAgain(h, run)); }
 
   /** `restore`: a kept unsent message comes back into it if it is empty (not when one is being restored by hand). */
   private enterNewChat(restore: boolean) {
@@ -1188,13 +1441,16 @@ export class Controller {
     this.binding = undefined;
     this.draftSession = undefined;
     this.navSeq++;
-    this.bots.forgetRecheck();
+    this.botsLoaded?.forgetRecheck();
     // Coming from another chat, the new chat's own chips come back (none if they were just held); asked again from an
     // unused new chat, it starts with none as ever.
+    const skillContextChanged = !this.sameSkillContext(this.composerSkillContext(this.state.conv), this.composerSkillContext());
     this.set({
       conv: undefined, attachments, failedSend: undefined, session: idleSession(), botStatus: undefined, routines: undefined, ensemble: false,
       ...(started || leftBinding ? { newChatKey: this.state.newChatKey + 1 } : {}),
+      ...(skillContextChanged ? { skills: [] } : {}),
     });
+    if (skillContextChanged) void this.loadSkills();
     // A message kept aside (a new chat that never started, or one from before a reload) comes back now that a new chat
     // is empty: the oldest one, taken from storage first so two views never both restore it.
     // (Read again first: other views may have kept, released or taken messages since this one last looked.)
@@ -1323,7 +1579,11 @@ export class Controller {
     const sessions = { ...this.state.sessions };
     delete sessions[id];
     this.set({ convs: this.state.convs.filter((c) => c.id !== id), runs, sessions });
-    this.bots.forgetBotPicture(id);
+    // A bot left this view (deleted): its picture goes with it (state only, so no load).
+    if (id in this.state.botPictures) {
+      const { [id]: _gone, ...rest } = this.state.botPictures;
+      this.set({ botPictures: rest });
+    }
     if (this.state.conv?.id === id) this.newChat();
     this.forgetChatUnsent(id);
   }
@@ -1336,10 +1596,15 @@ export class Controller {
     // As stored (a cleared model or scope list is gone), so an older copy of the chat cannot bring the old ones back.
     const edits = Object.fromEntries(BOT_STUDIO_FIELDS.filter((k) => k in patch).map((k) => [k, c[k]])) as BotSettings;
     if (Object.keys(edits).length) this.botEdits.set(id, { ...this.botEdits.get(id), ...edits });
+    const before = this.state.conv?.id === id ? this.state.conv : undefined;
+    const after = before ? { ...before, ...patch } as Conversation : undefined;
+    const skillContextChanged = before && !this.sameSkillContext(this.composerSkillContext(before), this.composerSkillContext(after));
     this.set({
       convs: this.state.convs.map((x) => (x.id === id ? { ...x, ...convSummary(c) } : x)),
-      ...(this.state.conv?.id === id ? { conv: { ...this.state.conv, ...patch } as Conversation } : {}),
+      ...(after ? { conv: after } : {}),
+      ...(skillContextChanged ? { skills: [] } : {}),
     });
+    if (skillContextChanged) void this.loadSkills();
     await this.refreshList();
   }
 
@@ -1988,8 +2253,18 @@ export class Controller {
       }
       if (slash.kind === "skill") {
         try {
-          const body = await this.platform.readSkill?.(slash.skill.id);
+          const context = this.composerSkillContext(conv);
+          const body = await this.platform.readSkill?.(slash.skill.id, context);
           if (!body) throw new Error("The skill is no longer available.");
+          if (!matchesRunSkillRead({ name: slash.skill.id }, body, [slash.skill])) {
+            throw new Error("The team skill changed. Refresh the slash list before sending again.");
+          }
+          if (slash.skill.id.startsWith("team:")) {
+            const current = convId ? await this.store.getConversation(convId) : undefined;
+            if ((convId && !current) || !this.sameSkillContext(context, this.composerSkillContext(current))) {
+              throw new Error("The team skill’s chat or project changed. Review the draft before sending again.");
+            }
+          }
           attachments = [...attachments.filter((a) => !(a.kind === "skill" && a.label === body.name)), skillAttachment(body)];
         } catch (e) {
           this.set({ error: `Could not read the skill /${slash.skill.name}: ${errMessage(e)}` });
@@ -2277,6 +2552,7 @@ export class Controller {
     this.botEdits.delete(conv.id); // the summary is made from the chat as stored
     try {
       const pm = parseModelKey(this.state.model);
+      const { compactChat } = await loadEngine();
       const r = await this.store.withBotLock(conv.id, () => compactChat(this.platform, { conversationId: conv.id, provider: pm.provider, model: pm.model, contextWindow: this.window(), focus: focus || undefined }));
       this.set({
         info: !r ? "Nothing to summarize yet." : r.replaced ? `Summarized ${r.replaced} earlier message${r.replaced === 1 ? "" : "s"}.` : `Shortened ${r.shrunk} old tool result${r.shrunk === 1 ? "" : "s"}.`,
@@ -2388,7 +2664,8 @@ export class Controller {
     // The chat's provider; `memoryDreamModel`, when set, replaces the model inside the pass.
     const pm = parseModelKey(this.state.model);
     this.set({ memory: { ...this.state.memory, tidying: true, error: undefined, notice: undefined } });
-    const out = await runDream(this.memory, (req, signal) => this.platform.complete(req, signal), this.memoryContext(), { provider: pm.provider, model: pm.model, force: true });
+    const [{ runDream }, engine] = await Promise.all([import("../core/memory/dream-run"), this.memory.ready()]);
+    const out = await runDream(engine, (req, signal) => this.platform.complete(req, signal), this.memoryContext(), { provider: pm.provider, model: pm.model, force: true });
     await this.loadMemory();
     if (out.error) return say(`The tidy pass did not finish: ${out.error}`);
     if (out.skipped === "busy") return say(undefined, "A tidy pass is already running.");
@@ -2627,76 +2904,301 @@ export class Controller {
 
   /** The graph this window is running, so it can be stopped; one at a time. */
   private graphRun?: { id: string; abort: AbortController };
+  private graphLoadSeq = 0;
 
   /**
-   * Show the open chat's task graph. Reading it from storage marks nodes left running by a closed window as
-   * interrupted (retryable), so this is skipped for the graph this window is running.
+   * Observe a different pane's durable progress without altering it. This pane's own run already updates its card.
    */
-  async loadTaskGraph(id?: string): Promise<void> {
+  async loadTaskGraph(id?: string, options?: { readOnly: boolean }): Promise<void> {
+    if (this.disposed) return;
+    const seq = ++this.graphLoadSeq;
     if (!id) {
       if (this.state.taskGraph) this.set({ taskGraph: undefined });
       return;
     }
-    if (this.graphRun?.id === id) return;
-    const graph = await loadGraph(this.platform.store, id);
-    if (this.state.conv?.activeGraphId === id) this.set({ taskGraph: graph });
+    const chat = this.state.conv;
+    if (chat?.activeGraphId !== id || this.ownsTaskGraph(id)) return;
+    const context = this.graphContextKey();
+    const displayed = this.state.taskGraph;
+    const graph = await (await taskGraphs()).loadGraph(this.platform.store, id, options);
+    // A refresh can outlive a local decision, park or completed run. Never restore the snapshot it replaced.
+    if (seq === this.graphLoadSeq && this.state.taskGraph === displayed && !this.ownsTaskGraph(id)
+      && this.graphIsCurrent(id, chat.id, context)) this.set({ taskGraph: graph });
   }
 
-  /** Run every node that can run now (reads in parallel); stops at a review node waiting for a person. */
-  async runTaskGraph(): Promise<void> {
+  private graphContextKey(): string {
+    const ctx = this.mini.context;
+    return JSON.stringify([ctx?.account, ctx?.org, ctx?.workspace, ctx?.project]);
+  }
+
+  private graphIsCurrent(graph: string, chat: string, context: string): boolean {
+    return !this.disposed && this.state.conv?.id === chat && this.state.conv.activeGraphId === graph && this.graphContextKey() === context;
+  }
+
+  /** Run ready nodes from the exact reviewed graph; stop at a review node waiting for a person. */
+  async runTaskGraph(shown = this.state.taskGraph): Promise<void> {
     const conv = this.state.conv;
-    const shown = this.state.taskGraph;
+    const context = this.graphContextKey();
     if (!conv || !shown || shown.id !== conv.activeGraphId) throw new Error("There is no task graph in this chat.");
+    const current = () => this.graphIsCurrent(shown.id, conv.id, context);
+    const tg = await taskGraphs();
+    if (!current()) return;
     if (this.graphRun) throw new Error("A task graph is already running in this window. Stop it or wait for it.");
     if (!shown.fromRunId) throw new Error("This task graph has no chat turn to run under.");
-    const graph = structuredClone(shown);
-    const run = { id: graph.id, abort: new AbortController() };
+    const run = { id: shown.id, abort: new AbortController() };
+    const token = crypto.randomUUID();
     this.graphRun = run;
     this.set({ taskGraphRunning: true });
+    let claimed = false;
+    let safeRelease = true;
+    let beat: ReturnType<typeof setInterval> | undefined;
+    let heartbeatError: unknown;
     try {
-      await runGraph({
+      const graph = await tg.claimGraph(this.platform.store, shown.id, token, Date.now(), shown);
+      claimed = true;
+      if (run.abort.signal.aborted || !current()) return;
+      const ownerRunId = graph.fromRunId;
+      if (!ownerRunId || ownerRunId !== shown.fromRunId) throw new Error("This plan changed. Reopen it before running.");
+      const owner = await this.store.getRun(ownerRunId);
+      if (!owner) throw new Error("The chat turn that proposed this plan no longer exists.");
+      if (owner.status === "running" || owner.status === "waiting") throw new Error("The chat turn is still running; run the plan when it has finished.");
+      if (run.abort.signal.aborted || !current()) return;
+      let beating = false;
+      beat = setInterval(() => {
+        if (beating || run.abort.signal.aborted) return;
+        beating = true;
+        void tg.writeGraphOwner(this.platform.store, graph.id, token).catch((error) => {
+          heartbeatError = error;
+          run.abort.abort();
+        }).finally(() => { beating = false; });
+      }, tg.GRAPH_HEARTBEAT_MS);
+      const { runTurn } = await loadEngine();
+      if (run.abort.signal.aborted || !current()) return;
+      safeRelease = false; // A failed progress write may leave child work whose outcome is not yet accounted for.
+      await tg.runGraph({
         platform: this.platform,
         runTurn,
         options: this.runOptions(conv.id),
-        ownerRunId: shown.fromRunId,
+        ownerRunId,
         signal: run.abort.signal,
-        onChange: (g) => { if (this.state.taskGraph?.id === g.id) this.set({ taskGraph: structuredClone(g) }); },
+        persistGraph: (g) => tg.writeGraphOwner(this.platform.store, graph.id, token, g),
+        onChange: (g) => { if (current()) this.set({ taskGraph: structuredClone(g) }); },
       }, graph);
+      if (heartbeatError) throw heartbeatError;
+      safeRelease = true;
     } finally {
-      if (this.graphRun === run) this.graphRun = undefined;
-      this.set({ taskGraphRunning: false });
-      if (this.state.taskGraph?.id === graph.id) this.set({ taskGraph: structuredClone(graph) });
+      clearInterval(beat);
+      try {
+        if (claimed && safeRelease) {
+          const saved = await tg.releaseGraphOwner(this.platform.store, shown.id, token);
+          if (current()) this.set({ taskGraph: saved });
+        } else if (current()) {
+          const saved = await tg.loadGraph(this.platform.store, shown.id).catch(() => undefined);
+          if (saved && current()) this.set({ taskGraph: saved });
+        }
+      } finally {
+        if (this.graphRun === run) this.graphRun = undefined;
+        this.set({ taskGraphRunning: false });
+      }
     }
   }
 
-  /** Stop the running graph: running nodes end stopped (retryable), finished ones are kept. */
-  stopTaskGraph(): void {
-    this.graphRun?.abort.abort();
+  private readonly progressPreviewScope: string;
+
+  canPreviewTaskGraphProgress(): boolean {
+    return !this.disposed && !!activeHandoffScope(this.mini.context) && this.graphContextKey() === this.progressPreviewScope;
+  }
+
+  async readSavedAgentProgress(checkpointId: string): Promise<SavedProgress> {
+    const expectedContext = this.mini.context;
+    const scope = activeHandoffScope(expectedContext);
+    if (!scope || !this.canPreviewTaskGraphProgress() || !/^agp_[a-f0-9]{32}$/.test(checkpointId))
+      throw new Error("Open Agent in the connected project with the exact checkpoint ID.");
+    const { checkpoint, canRevoke } = await this.mini.cap<{ checkpoint?: {
+      id?: string; projectId?: string; status?: GraphProgressObservation["status"];
+      observedAt?: number; sharedAt?: number; expiresAt?: number;
+    }; canRevoke?: boolean }>("portal.api", "readAgentProgress", { checkpointId, expectedContext });
+    if (!this.canPreviewTaskGraphProgress()) throw new Error("The connected project changed.");
+    const time = (value?: number): value is number => typeof value === "number" && Number.isSafeInteger(value) && value > 0 && value <= 8.64e15;
+    if (!checkpoint || checkpoint.id !== checkpointId || checkpoint.projectId !== scope.project ||
+      (checkpoint.status !== "running" && checkpoint.status !== "waiting-for-review" &&
+        checkpoint.status !== "outcome-unknown" && checkpoint.status !== "not-running") ||
+      !time(checkpoint.observedAt) || !time(checkpoint.sharedAt) || !time(checkpoint.expiresAt) ||
+      checkpoint.expiresAt <= checkpoint.sharedAt || checkpoint.expiresAt <= Date.now())
+      throw new Error("The exact checkpoint could not be verified.");
+    return { status: checkpoint.status, observedAt: checkpoint.observedAt,
+      sharedAt: checkpoint.sharedAt, expiresAt: checkpoint.expiresAt, canRevoke: canRevoke === true };
+  }
+
+  // The wire-shaped observation never carries the private graph or local authority.
+  private readonly progressCaptures = new WeakMap<GraphProgressObservation, { graph: TaskGraph; chat: string; scope: string }>();
+
+  async previewTaskGraphProgress(id: string) {
+    const chat = this.state.conv;
+    const scope = this.graphContextKey();
+    if (!chat || !this.canPreviewTaskGraphProgress() || !this.graphIsCurrent(id, chat.id, scope))
+      throw new Error("Open the plan in its connected project to preview progress.");
+    const tg = await taskGraphs();
+    const graph = await tg.loadGraph(this.platform.store, id, { readOnly: true });
+    if (!graph || graph.id !== id || !this.graphIsCurrent(id, chat.id, scope))
+      throw new Error("The open plan changed.");
+    const observed = tg.observeGraphProgress(graph);
+    this.progressCaptures.set(observed, { graph, chat: chat.id, scope });
+    return observed;
+  }
+
+  private currentProgressReview(snapshot: GraphProgressObservation) {
+    const bound = this.progressCaptures.get(snapshot);
+    const scope = activeHandoffScope(this.mini.context);
+    if (!bound || !scope || !this.canPreviewTaskGraphProgress() ||
+      !this.graphIsCurrent(bound.graph.id, bound.chat, bound.scope) || Date.now() - snapshot.observedAt > 5 * 60_000)
+      throw new Error("Refresh the progress preview in its original project.");
+    return { bound, scope };
+  }
+
+  async progressRecipients(snapshot: GraphProgressObservation): Promise<ProgressRecipient[]> {
+    const { scope } = this.currentProgressReview(snapshot);
+    const [me, project] = await Promise.all([
+      this.mini.portal.request<{ user?: { id?: string } }>(scope.account, "GET", "/me"),
+      this.mini.portal.request<{ members?: ProgressRecipient[] }>(
+        scope.account, "GET", `/projects/${encodeURIComponent(scope.project)}/members`),
+    ]);
+    this.currentProgressReview(snapshot);
+    if (!me?.user?.id || !Array.isArray(project?.members))
+      throw new Error("Mini could not verify the project member list.");
+    const own = project.members.find(member => member?.userId === me.user?.id);
+    if (!own || !["member", "manager"].includes(own.role)) return [];
+    const people = project.members.filter(member => member && member.userId !== own.userId &&
+      ["viewer", "member", "manager"].includes(member.role) && member.userId && member.name && member.email);
+    if (new Set(people.map(person => person.userId)).size !== people.length)
+      throw new Error("Mini could not verify the project member list.");
+    return people;
+  }
+
+  async reviewProgressRecipient(snapshot: GraphProgressObservation, recipient: ProgressRecipient): Promise<void> {
+    const members = await this.progressRecipients(snapshot);
+    const fresh = members.find(member => member.userId === recipient.userId);
+    if (!fresh || fresh.email !== recipient.email || fresh.name !== recipient.name || fresh.role !== recipient.role)
+      throw new Error("The project teammate changed. Reload the list before reviewing.");
+    await this.verifyCapturedProgress(snapshot);
+  }
+
+  private async verifyCapturedProgress(snapshot: GraphProgressObservation): Promise<void> {
+    const { bound } = this.currentProgressReview(snapshot);
+    const tg = await taskGraphs();
+    const graph = await tg.loadGraph(this.platform.store, bound.graph.id, { readOnly: true });
+    this.currentProgressReview(snapshot);
+    const withoutHeartbeat = (g: TaskGraph) => ({ ...g, owner: g.owner && { ...g.owner, heartbeatAt: 0 } });
+    if (!graph || !tg.sameGraph(withoutHeartbeat(bound.graph), withoutHeartbeat(graph)) ||
+      tg.observeGraphProgress(graph).status !== snapshot.status)
+      throw new Error("The plan changed. Refresh the progress preview before reviewing.");
+  }
+
+  private progressJournal(active = () => true) {
+    const scope = activeHandoffScope(this.mini.context);
+    const key = this.graphContextKey();
+    const current = () => active() && this.canPreviewTaskGraphProgress() && this.graphContextKey() === key;
+    if (!scope || !current()) throw new Error("Open Agent in its connected project to check progress.");
+    return progressSendJournal(this.mini, this.platform.store, scope, current);
+  }
+
+  hasPendingAgentProgressSend() { return this.progressJournal().pending(); }
+
+  checkAgentProgressSend(active: () => boolean) { return this.progressJournal(active).check(); }
+
+  checkAgentProgressTerminal(active: () => boolean) { return this.progressJournal(active).checkTerminal(); }
+
+  async sendAgentProgress(snapshot: GraphProgressObservation, recipient: ProgressRecipient, active: () => boolean) {
+    await this.reviewProgressRecipient(snapshot, recipient);
+    return this.progressJournal(active).submit({ status: snapshot.status, observedAt: snapshot.observedAt, toUserId: recipient.userId },
+      () => this.verifyCapturedProgress(snapshot));
+  }
+
+  private async agentProgressRevocation(op: "revokeAgentProgress" | "checkAgentProgressRevocation",
+    checkpointId: string, active: () => boolean): Promise<boolean> {
+    const scope = activeHandoffScope(this.mini.context);
+    const context = this.graphContextKey();
+    const current = () => active() && this.canPreviewTaskGraphProgress() && this.graphContextKey() === context;
+    if (!scope || !current() || !/^agp_[a-f0-9]{32}$/.test(checkpointId))
+      throw new Error("Open the saved checkpoint in its original project.");
+    const reply = await this.mini.cap<{revoked?: boolean; checkpointId?: string; projectId?: string}>(
+      "portal.api", op, {expectedContext: {...this.mini.context}, checkpointId},
+    );
+    if (!current() || typeof reply?.revoked !== "boolean" ||
+      reply.checkpointId !== checkpointId || reply.projectId !== scope.project)
+      throw new Error("Portal did not confirm revocation status for this checkpoint.");
+    return reply.revoked;
+  }
+
+  async revokeAgentProgress(checkpointId: string, active: () => boolean): Promise<void> {
+    if (!await this.agentProgressRevocation("revokeAgentProgress",checkpointId,active))
+      throw new Error("Portal did not confirm revocation of this checkpoint.");
+  }
+
+  checkAgentProgressRevocation(checkpointId: string, active: () => boolean): Promise<boolean> {
+    return this.agentProgressRevocation("checkAgentProgressRevocation",checkpointId,active);
+  }
+
+  async inspectTaskGraph(id: string) {
+    const chat = this.state.conv;
+    if (this.disposed || !chat || chat.activeGraphId !== id || this.ownsTaskGraph(id)) throw new Error("Open the plan you want to check and wait for it to stop running.");
+    const context = this.graphContextKey();
+    const result = await (await taskGraphs()).inspectGraphRecovery(this.platform.store, id);
+    if (!this.graphIsCurrent(id, chat.id, context) || this.ownsTaskGraph(id)) throw new Error("The open plan changed.");
+    return result;
+  }
+
+  ownsTaskGraph(id: string): boolean { return this.graphRun?.id === id; }
+
+  /** Freeze the exact waiting review locally. This does not contact Portal or grant a teammate access. */
+  async parkTaskGraphForHandoff(shown: TaskGraph, reviewId: string): Promise<void> {
+    if (this.disposed || this.state.conv?.activeGraphId !== shown.id || this.state.taskGraph?.id !== shown.id
+      || this.graphRun || this.state.session.running) throw new Error("Open the waiting review and let this chat finish before parking it.");
+    const workspace = this.mini.context?.workspace;
+    const parked = await (await taskGraphs()).parkGraphForHandoff(this.platform.store, shown, reviewId, crypto.randomUUID(), Date.now(), activeHandoffScope(this.mini.context));
+    if (!this.disposed && this.mini.context?.workspace === workspace && this.state.conv?.activeGraphId === shown.id) this.set({ taskGraph: parked });
+  }
+
+  /** Clear only this local draft's park. The waiting step remains unapproved and no work is started. */
+  async returnTaskGraphToReview(id: string, draftId: string): Promise<void> {
+    if (this.disposed || this.state.conv?.activeGraphId !== id || this.state.taskGraph?.handoffDraft?.id !== draftId) {
+      throw new Error("Open the parked plan before returning to review.");
+    }
+    const workspace = this.mini.context?.workspace;
+    const returned = await (await taskGraphs()).returnGraphToReview(this.platform.store, id, draftId);
+    if (!this.disposed && this.mini.context?.workspace === workspace && this.state.conv?.activeGraphId === id) this.set({ taskGraph: returned });
+  }
+
+  /** Stop only the graph running in this pane. */
+  stopTaskGraph(id?: string): void {
+    if (id === undefined || this.ownsTaskGraph(id)) this.graphRun?.abort.abort();
   }
 
   /** Approve (then carry on: the apply nodes behind it run) or reject (the nodes behind it are skipped) a review node. */
-  async decideTaskGraphNode(nodeId: string, decision: "approve" | "reject"): Promise<void> {
-    const graph = await this.editTaskGraph((g) => decide(g, nodeId, decision));
-    if (decision === "approve" && graph) await this.runTaskGraph();
+  async decideTaskGraphNode(nodeId: string, decision: "approve" | "reject", shown = this.state.taskGraph): Promise<void> {
+    await this.editTaskGraph(shown, (g, tg) => tg.decide(g, nodeId, decision), decision === "approve");
   }
 
   /** Put a failed, stopped or interrupted node back in line and run again; finished nodes are not rerun. */
-  async retryTaskGraphNode(nodeId: string): Promise<void> {
-    const graph = await this.editTaskGraph((g) => retryNode(g, nodeId));
-    if (graph) await this.runTaskGraph();
+  async retryTaskGraphNode(nodeId: string, shown = this.state.taskGraph): Promise<void> {
+    await this.editTaskGraph(shown, (g, tg) => tg.retryNode(g, nodeId), true);
   }
 
-  /** Change the shown graph from its stored copy (never while this window runs it: the run owns the graph). */
-  private async editTaskGraph(change: (graph: TaskGraph) => void): Promise<TaskGraph | undefined> {
-    const id = this.state.taskGraph?.id;
-    if (!id) throw new Error("There is no task graph in this chat.");
+  /** The decision and its continuation each match the graph the person reviewed. */
+  private async editTaskGraph(
+    shown: TaskGraph | undefined, change: (graph: TaskGraph, api: Awaited<ReturnType<typeof taskGraphs>>) => void, run: boolean,
+  ): Promise<void> {
+    const chat = this.state.conv;
+    const context = this.graphContextKey();
+    if (!shown || !chat || shown.id !== chat.activeGraphId) throw new Error("There is no task graph in this chat.");
+    const current = () => this.graphIsCurrent(shown.id, chat.id, context);
+    const tg = await taskGraphs();
+    if (!current()) return;
     if (this.graphRun) throw new Error("The task graph is still running. Wait for the running nodes or stop them first.");
-    const graph = await loadGraph(this.platform.store, id);
-    if (!graph) throw new Error("This task graph is no longer stored.");
-    change(graph);
-    await saveGraph(this.platform.store, graph);
-    if (this.state.taskGraph?.id === id) this.set({ taskGraph: graph });
-    return graph;
+    const graph = await tg.editIdleGraph(this.platform.store, shown.id, g => change(g, tg), Date.now(), shown);
+    if (!current()) return;
+    this.set({ taskGraph: graph });
+    if (run) await this.runTaskGraph(graph);
   }
 
   // ---------------------------------------------------------------- v2: the queue behind a run
@@ -2847,25 +3349,42 @@ export class Controller {
     return this.owner;
   }
 
-  private async changeSetAction(work: (d: ChangeSetDeps) => Promise<ChangeSetActionResult>): Promise<ChangeSetActionResult> {
-    const r = await work({ mini: this.mini, store: this.store, platform: this.platform, busy: this.changeSetBusy, owner: this.owner });
+  /** The change set actions, loaded on first use; callers share one load, and a failed load is asked again next time. */
+  private loadChangeSets(): Promise<ChangeSetModule> {
+    this.changeSetsLoading ??= import("./changeSetActions").catch((e: unknown) => { this.changeSetsLoading = undefined; throw e; });
+    return this.changeSetsLoading;
+  }
+
+  /**
+   * Run a change set action once the actions are loaded. A load that failed, or a view closed while it loaded, is an
+   * answer that wrote nothing (the card shows it); what the action itself throws reaches the caller as it always did.
+   */
+  private async changeSetAction(work: (a: ChangeSetModule, d: ChangeSetDeps) => Promise<ChangeSetActionResult>): Promise<ChangeSetActionResult> {
+    let actions: ChangeSetModule;
+    try {
+      actions = await this.loadChangeSets();
+    } catch (e) {
+      return { ok: false, error: `Could not load the change set: ${errMessage(e)}` };
+    }
+    if (this.disposed) return { ok: false, error: "This Agent view has closed." };
+    const r = await work(actions, { mini: this.mini, store: this.store, platform: this.platform, busy: this.changeSetBusy, owner: this.owner });
     if (r.run) this.set({ runs: { ...this.state.runs, [r.run.id]: r.run } });
     return r;
   }
 
   /** Build a finished dry run's change set, keep it on the run, and show every file in the Editor's review. */
   proposeRunChangeSet(runId: string) {
-    return this.changeSetAction((d) => proposeRunChangeSet(d, runId));
+    return this.changeSetAction((a, d) => a.proposeRunChangeSet(d, runId));
   }
 
   /** Approve (write each file in turn; not atomic) or reject (write nothing) the run's change set. */
   decideRunChangeSet(runId: string, decision: "approved" | "rejected") {
-    return this.changeSetAction((d) => decideRunChangeSet(d, runId, decision));
+    return this.changeSetAction((a, d) => a.decideRunChangeSet(d, runId, decision));
   }
 
   /** Put back what the run's change set wrote, unless any of those files changed since. */
   revertRunChangeSet(runId: string) {
-    return this.changeSetAction((d) => revertRunChangeSet(d, runId));
+    return this.changeSetAction((a, d) => a.revertRunChangeSet(d, runId));
   }
 
   /**
@@ -2975,20 +3494,39 @@ export class Controller {
 
   // ---------------------------------------------------------------- bot mail
 
-  /** Start the bots on mail to their addresses: once per view, never for a closed one. */
-  private startMail() {
-    if (this.mail || this.disposed) return;
-    const ctl = this;
-    this.mail = new ControllerMail({
-      get state() { return ctl.state; }, get disposed() { return ctl.disposed; },
-      mini: this.mini, store: this.store, platform: this.platform, port: this.mailPort,
-      runOptions: (id) => this.runOptions(id),
-      set: (patch) => this.set(patch),
-      reload: (id) => this.open(id),
-      announce: () => this.announce(),
-      log: (m, e) => console.warn(`[agent] ${m}`, e ?? ""),
-    });
-    this.mail.start();
+  /**
+   * Start the bots on mail to their addresses: once per view, never for a closed one. The watcher loads apart from the
+   * view's own code: callers share one load, a failed load is asked again by the next call, and a view closed before or
+   * during it is given none, with nothing started.
+   */
+  private startMail(): Promise<ControllerMail | undefined> {
+    if (this.mail || this.disposed) return Promise.resolve(this.mail);
+    this.mailLoading ??= import("./controllerMail").then(({ ControllerMail }) => {
+      if (this.disposed) return undefined;
+      const ctl = this;
+      const mail = new ControllerMail({
+        get state() { return ctl.state; }, get disposed() { return ctl.disposed; },
+        mini: this.mini, store: this.store, platform: this.platform, port: this.mailPort,
+        runOptions: (id) => this.runOptions(id),
+        set: (patch) => this.set(patch),
+        reload: (id) => this.open(id),
+        announce: () => this.announce(),
+        log: (m, e) => console.warn(`[agent] ${m}`, e ?? ""),
+      });
+      this.mail = mail;
+      // Nobody heard a grant given or taken back while the watcher loaded: ask again, as `apps.changed` would have. The
+      // first sync, made by `start`, reads the mail, workspace and scope as they are now.
+      this.mailPort.recheck();
+      mail.start();
+      return mail;
+    }, (e: unknown) => { this.mailLoading = undefined; throw e; });
+    return this.mailLoading;
+  }
+
+  /** Run a mail step: at once when the watcher is here, after its load otherwise. `none` for a view that closed first. */
+  private async withMail<T>(none: T, step: (mail: ControllerMail) => T | Promise<T>): Promise<T> {
+    const mail = this.mail ?? (await this.startMail());
+    return mail ? step(mail) : none;
   }
 
   /** A bot's mail address, or why it has none (Bot Studio). */
@@ -2998,20 +3536,17 @@ export class Controller {
 
   /** The Mail view: every bot's address and the mail it was given. */
   loadMail(): Promise<void> {
-    this.startMail();
-    return this.mail?.load() ?? Promise.resolve();
+    return this.withMail(undefined, (mail) => mail.load());
   }
 
   /** Start a bot on mail that waits for its owner (the Mail page's "Start"). */
   approveMail(botId: string, messageId: string) {
-    this.startMail();
-    return this.mail?.approve(botId, messageId) ?? Promise.resolve("gone" as const);
+    return this.withMail<Awaited<ReturnType<ControllerMail["approve"]>>>("gone", (mail) => mail.approve(botId, messageId));
   }
 
   /** Ignore mail that waits for its owner: it never starts the bot. */
   declineMail(botId: string, messageId: string) {
-    this.startMail();
-    return this.mail?.decline(botId, messageId) ?? Promise.resolve(false);
+    return this.withMail(false, (mail) => mail.decline(botId, messageId));
   }
 
   /** A bot's "Also accept mail from" (Bot Studio): mail from these starts it without asking. Empty clears it. */
@@ -3021,16 +3556,23 @@ export class Controller {
 
   /** Look for new mail now, then show it. */
   checkMail(): Promise<void> {
-    this.startMail();
-    return this.mail?.check() ?? Promise.resolve();
+    return this.withMail(undefined, (mail) => mail.check());
   }
 
   // ---------------------------------------------------------------- bot work
 
-  private workCtl(): ControllerWork {
-    if (!this.work) {
+  /**
+   * The work controller, loaded on first use (the Work page, Bot Studio's work settings). Callers share one load and one
+   * instance, so its watchers are attached once; a failed load is asked again next time. A view closed before or during
+   * the load is given none, with nothing attached.
+   */
+  private loadWorkCtl(): Promise<ControllerWork> {
+    if (this.work) return Promise.resolve(this.work);
+    if (this.disposed) return Promise.reject(new Error("This Agent view has closed."));
+    this.workLoading ??= import("./controllerWork").then(({ ControllerWork }) => {
+      if (this.disposed) throw new Error("This Agent view has closed.");
       const ctl = this;
-      this.work = new ControllerWork({
+      const work = new ControllerWork({
         get state() { return ctl.state; }, get disposed() { return ctl.disposed; },
         mini: this.mini, store: this.store, platform: this.platform,
         runOptions: (id) => this.runOptions(id),
@@ -3038,14 +3580,21 @@ export class Controller {
         reload: (id) => this.open(id),
         announce: () => this.announce(),
       });
-      this.work.start();
-    }
-    return this.work;
+      this.work = work;
+      work.start();
+      return work;
+    }, (e: unknown) => { this.workLoading = undefined; throw e; });
+    return this.workLoading;
+  }
+
+  /** Run a work step: at once when the work controller is here, after its load otherwise. A failed load is the step's failure. */
+  private async withWork<T>(step: (work: ControllerWork) => T | Promise<T>): Promise<T> {
+    return step(this.work ?? (await this.loadWorkCtl()));
   }
 
   /** The Work page: each bot's tasks on the team's boards and where their work is. */
   loadWork(): Promise<void> {
-    return this.workCtl().load();
+    return this.withWork((work) => work.load());
   }
 
   /**
@@ -3053,12 +3602,12 @@ export class Controller {
    * posts `text`, the report as the Work page shows it (and the owner perhaps edited it).
    */
   workAct(op: "start" | "post" | "decline" | "retry", taskId: string, text?: string) {
-    return this.workCtl().act(op, { id: taskId }, text);
+    return this.withWork((work) => work.act(op, { id: taskId }, text));
   }
 
-  /** Whether bot work is possible here (a team workspace, signed in). */
+  /** Whether bot work is possible here (a team workspace, signed in). Read on every render: it loads and starts nothing. */
   workTeam(): boolean {
-    return !!this.workCtl().scope();
+    return !!teamScope(this.mini);
   }
 
   /** Bot Studio's "Can take work": registered at the portal with whose work it starts on, and saved on the bot. */
@@ -3068,7 +3617,7 @@ export class Controller {
     // Who sees it is not what starts it: a bot from before rules keeps the rules its old accepts_from gave it, saved now, so
     // choosing another audience never changes which work starts on its own (the registry gets the same colleagues row).
     const botWorkRules = rulesKeptAcrossAudience(bot);
-    await this.workCtl().setTakesWork({ ...bot, botWorkRules }, on, acceptsFrom);
+    await this.withWork((work) => work.setTakesWork({ ...bot, botWorkRules }, on, acceptsFrom));
     return this.patchConv(botId, { botTakesWork: on, botAcceptsFrom: acceptsFrom, botWorkRules });
   }
 
@@ -3084,9 +3633,11 @@ export class Controller {
     const checked = checkRules(next, resolveRules(bot), o);
     if (!checked.ok) throw Object.assign(new Error(checked.error), { code: checked.code, ...(checked.risk ? { detail: { risk: checked.risk } } : {}) });
     const saved = await this.patchConv(botId, { botWorkRules: checked.rules });
-    if (bot.botTakesWork && this.workCtl().scope()) await this.workCtl().setTakesWork({ ...bot, botWorkRules: checked.rules }, true, bot.botAcceptsFrom ?? "owner");
+    // Outside a team scope the bot has no registration to bring in line, so there is nothing to load or ask the portal.
+    if (!teamScope(this.mini)) return saved;
+    if (bot.botTakesWork) await this.withWork((work) => work.setTakesWork({ ...bot, botWorkRules: checked.rules }, true, bot.botAcceptsFrom ?? "owner"));
     // and to the bot's registrations in the portal's other orgs
-    await this.workCtl().mirrorColleagues({ ...bot, botWorkRules: checked.rules }).catch((e) => this.note(errMessage(e)));
+    await this.withWork((work) => work.mirrorColleagues({ ...bot, botWorkRules: checked.rules })).catch((e) => this.note(errMessage(e)));
     return saved;
   }
 
@@ -3378,7 +3929,7 @@ export class Controller {
   /** Open Bot Studio on a bot (or, without one, on a new bot's builder). */
   openBotStudio(botId?: string, tab?: BotStudioTab) {
     this.set({ studioOpen: true, studioBotId: botId, studioTab: tab ?? (botId ? "overview" : "builder") });
-    void this.bots.loadDeadLetters(botId);
+    this.botsQuiet((b) => b.loadDeadLetters(botId));
   }
 
   closeBotStudio() {
@@ -3759,13 +4310,13 @@ export class Controller {
 
   // ---------------------------------------------------------------- bots: responsibilities, working state, Save as recipe (controllerBots.ts)
 
-  loadRoutines(...a: Parameters<BotActions["loadRoutines"]>) { return this.bots.loadRoutines(...a); }
-  runRoutine(id: string) { return this.bots.runRoutine(id); }
-  setRoutineEnabled(id: string, on: boolean) { return this.bots.setRoutineEnabled(id, on); }
-  turnOnSchedule(...a: Parameters<BotActions["turnOnSchedule"]>) { return this.bots.turnOnSchedule(...a); }
-  getBotState(convId: string) { return this.bots.getBotState(convId); }
-  clearBotState(convId: string) { return this.bots.clearBotState(convId); }
-  saveRecipe(...a: Parameters<BotActions["saveRecipe"]>) { return this.bots.saveRecipe(...a); }
+  loadRoutines(...a: Parameters<BotActions["loadRoutines"]>) { return this.bots((b) => b.loadRoutines(...a)).catch(() => undefined); }
+  runRoutine(id: string) { return this.bots((b) => b.runRoutine(id)); }
+  setRoutineEnabled(id: string, on: boolean) { return this.bots((b) => b.setRoutineEnabled(id, on)); }
+  turnOnSchedule(...a: Parameters<BotActions["turnOnSchedule"]>) { return this.bots((b) => b.turnOnSchedule(...a)); }
+  getBotState(convId: string) { return this.bots((b) => b.getBotState(convId)); }
+  clearBotState(convId: string) { return this.bots((b) => b.clearBotState(convId)); }
+  saveRecipe(...a: Parameters<BotActions["saveRecipe"]>) { return this.bots((b) => b.saveRecipe(...a)); }
 
   // ---------------------------------------------------------------- runs of other chats (H3)
 
@@ -4202,7 +4753,7 @@ export class Controller {
         const last = segs[segs.length - 1];
         if (last && last.type === "thinking") segs[segs.length - 1] = { type: "thinking", text: last.text + ev.delta };
         else segs.push({ type: "thinking", text: ev.delta });
-        this.set({ runs: { ...this.state.runs, [ev.runId]: { ...run, segments: segs } } });
+        this.streamed(ev.runId, { ...run, segments: segs });
         break;
       }
       case "text": {
@@ -4212,7 +4763,7 @@ export class Controller {
         const last = segs[segs.length - 1];
         if (last && last.type === "text") segs[segs.length - 1] = { type: "text", text: last.text + ev.delta };
         else segs.push({ type: "text", text: ev.delta });
-        this.set({ runs: { ...this.state.runs, [ev.runId]: { ...run, segments: segs } } });
+        this.streamed(ev.runId, { ...run, segments: segs });
         break;
       }
       case "conversation": {
@@ -4241,7 +4792,7 @@ export class Controller {
       case "settled":
         // Everything after the run (memory, delivery, a bot's health and dead letters) is saved now.
         this.tasksChanged();
-        if (this.state.studioOpen && (!this.state.studioBotId || this.state.studioBotId === ev.conversationId)) void this.bots.loadDeadLetters(this.state.studioBotId);
+        if (this.state.studioOpen && (!this.state.studioBotId || this.state.studioBotId === ev.conversationId)) this.botsQuiet((b) => b.loadDeadLetters(this.state.studioBotId));
         break;
       case "island":
         break;
@@ -4251,7 +4802,7 @@ export class Controller {
   private async refreshList() {
     const convs = await this.store.listConversations().catch(() => this.state.convs);
     this.set({ convs });
-    void this.bots.loadBotStarted(); // what the bots handed to each other follows the list (nothing is read with no bot)
+    void this.loadBotStarted(); // what the bots handed to each other follows the list (nothing is read with no bot)
     this.schedulePoll();
   }
 
@@ -4272,7 +4823,7 @@ export class Controller {
       if (!viewVisible(this.shellVisible)) return;
       this.wake();
       void this.refreshList();
-      void this.bots.loadBotPictures(true); // a picture changed in another view while this one was away
+      this.loadBotPictures(true); // a picture changed in another view while this one was away
     };
     if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
       const onVisibility = () => (viewVisible(this.shellVisible) ? seen() : this.stopPoll());

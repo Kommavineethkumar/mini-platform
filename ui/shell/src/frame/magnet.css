@@ -104,15 +104,15 @@
 @keyframes stage-magnet-in { from { opacity: .7; transform: translateX(14px) scale(.985); } }
 
 /* Slots for an app or a row dragged out of the sidebar (frame/sidebar/dnd.ts): always visible, labelled. */
-.zone.xz { opacity: .82; margin: 0; -webkit-backdrop-filter: blur(10px) saturate(1.2); backdrop-filter: blur(10px) saturate(1.2); pointer-events: auto; transition: opacity var(--t-quick) var(--e-quick), background var(--t-quick) var(--e-quick), box-shadow var(--t-quick) var(--e-quick); }
+.zone.xz { opacity: .88; margin: 0; pointer-events: auto; transition: opacity var(--t-quick) var(--e-quick), background var(--t-quick) var(--e-quick), box-shadow var(--t-quick) var(--e-quick); }
 .zone.xz.ins-x { z-index: 46; border-radius: 999px; margin: 10px 4px; writing-mode: vertical-rl; letter-spacing: .04em; background: color-mix(in srgb, var(--progress) 14%, var(--raised)); }
 .zone.xz.hot { opacity: 1; background: color-mix(in srgb, var(--progress) 26%, var(--raised)); box-shadow: inset 0 0 0 2px var(--progress), 0 0 18px color-mix(in srgb, var(--progress) 40%, transparent); }
-.sb-drag-ghost { position: fixed; z-index: 96; pointer-events: none; translate: 12px 14px; display: flex; align-items: center; gap: 7px; padding: 5px 11px 5px 8px; border-radius: 999px; background: color-mix(in srgb, var(--raised) 86%, transparent); -webkit-backdrop-filter: blur(20px) saturate(1.3); backdrop-filter: blur(20px) saturate(1.3); border: 1px solid var(--hair); box-shadow: var(--win-shadow); font-size: calc(12.5px * var(--text-scale, 1)); color: var(--ink); white-space: nowrap; }
+.sb-drag-ghost { position: fixed; z-index: 96; pointer-events: none; translate: 12px 14px; display: flex; align-items: center; gap: 7px; padding: 5px 11px 5px 8px; border-radius: 999px; background: color-mix(in srgb, var(--raised) 94%, transparent); border: 1px solid var(--hair); box-shadow: var(--win-shadow); font-size: calc(12.5px * var(--text-scale, 1)); color: var(--ink); white-space: nowrap; will-change: transform; }
 .sb-drag-ghost b { font-weight: 600; }
 .sb-drag-ghost .hint { color: var(--progress-ink); font-weight: 600; }
 
 /* The banner carries action buttons: one line, glass, clickable. */
-.magnet-banner { flex-wrap: nowrap; max-width: calc(100% - 36px); box-sizing: border-box; pointer-events: auto; background: color-mix(in srgb, var(--raised) 84%, transparent); -webkit-backdrop-filter: blur(20px) saturate(1.3); backdrop-filter: blur(20px) saturate(1.3); border: 1px solid var(--hair); }
+.magnet-banner { flex-wrap: nowrap; max-width: calc(100% - 36px); box-sizing: border-box; pointer-events: auto; background: color-mix(in srgb, var(--raised) 90%, transparent); -webkit-backdrop-filter: blur(14px) saturate(1.3); backdrop-filter: blur(14px) saturate(1.3); border: 1px solid var(--hair); }
 .magnet-banner .magnet-label { min-width: 0; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
 .magnet-banner button { flex: none; }
 

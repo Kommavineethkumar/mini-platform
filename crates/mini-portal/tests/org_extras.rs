@@ -163,6 +163,49 @@ fn per_member_daily_and_workspace_budgets() {
 }
 
 #[test]
+fn gateway_keeps_the_budget_another_admin_saved_after_a_review() {
+    let p = start();
+    let c = crew(&p);
+    let (admin, _) = p.join(&c.w.op, &c.w.org, "budget-admin@acme.test", "admin", &[&c.w.eng]);
+    let path = format!("/orgs/{}/gateway", c.w.org);
+    let initial = p.ok(p.get(&path, &c.w.op));
+    assert!(initial["gateway"]["updatedAt"].is_null());
+    let saved = p.ok(p.put(&path, &c.w.op, json!({
+        "expectedUpdatedAt": null, "monthlyBudgetMicros": 500_000,
+        "workspaceBudgetsMicros": {c.w.eng.clone(): 200_000}
+    })));
+    let stale = p.put(&path, &admin, json!({"expectedUpdatedAt": null, "monthlyBudgetMicros": 0}));
+    assert_eq!(stale.0, 409, "the previous budget wins");
+    assert_eq!(stale.1["error"]["detail"]["reason"], "gateway_changed");
+    assert_eq!(p.ok(p.get(&path, &admin))["gateway"], saved["gateway"]);
+    assert_eq!(saved["supportsConditionalSave"], true);
+    assert_eq!(p.put(&path, &admin, json!({"expectedUpdatedAt": "latest", "monthlyBudgetMicros": 0})).0, 400);
+    assert_eq!(p.put(&path, &c.rahul, json!({"expectedUpdatedAt": saved["gateway"]["updatedAt"], "monthlyBudgetMicros": 0})).0, 403);
+
+    // Both legitimate editors fetched the same revision. Only one change may commit.
+    let reviewed = saved["gateway"]["updatedAt"].clone();
+    let barrier = std::sync::Barrier::new(2);
+    let write = |token: &str, daily: u64| {
+        barrier.wait();
+        p.put(&path, token, json!({"expectedUpdatedAt": reviewed, "perMemberDailyMicros": daily}))
+    };
+    let (a, b) = std::thread::scope(|scope| {
+        let a = scope.spawn(|| write(&c.w.op, 100_000));
+        let b = scope.spawn(|| write(&admin, 150_000));
+        (a.join().unwrap(), b.join().unwrap())
+    });
+    let (winner, loser) = if a.0 == 200 { (a, b) } else { (b, a) };
+    assert_eq!((winner.0, loser.0), (200, 409));
+    assert_eq!(loser.1["error"]["detail"]["reason"], "gateway_changed");
+    let current = p.ok(p.get(&path, &admin))["gateway"].clone();
+    assert_eq!(current, winner.1["gateway"]);
+    assert!(current["updatedAt"].as_i64().unwrap() > reviewed.as_i64().unwrap());
+    assert_eq!(current["monthlyBudgetMicros"], 500_000);
+    assert_eq!(current["workspaceBudgetsMicros"][&c.w.eng], 200_000);
+    assert_eq!(event_types(&p, &c.w.org, &c.rahul).iter().filter(|kind| kind.as_str() == "gateway.updated").count(), 2);
+}
+
+#[test]
 fn gateway_updates_are_announced_without_secrets() {
     let p = start();
     let c = crew(&p);

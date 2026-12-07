@@ -1,0 +1,661 @@
+// @vitest-environment happy-dom
+import { h, render } from "preact";
+import { useState } from "preact/hooks";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { SnapshotSheet } from "./sections/Shared";
+import { setAccount } from "./portal";
+import { comparePacketEntries } from "./packetComparison";
+import { packetOf } from "./collab";
+
+const fx = vi.hoisted(() => ({ request: vi.fn(), openView: vi.fn(), user: "reader", orgId: "org", account: "reader-account", active: new Set<(shown: boolean) => void>(), store: new Map<string, unknown>() }));
+vi.mock("./session", () => ({ useSession: () => ({
+  account: fx.account, me: { user: { id: fx.user } },
+  org: { id: fx.orgId, role: "member", workspaces: [] }, nameOf: () => "Author",
+}) }));
+vi.mock("@mini/sdk", async (orig) => ({
+  ...(await orig<typeof import("@mini/sdk")>()),
+  mini: { context: { workspace:"scope-workspace" },
+    kv: {
+      get: async (key: string, workspace?: string) => workspace === "scope-workspace" ? fx.store.get(key) : undefined,
+      compareExchange: async (key: string, before: unknown, next: unknown, workspace?: string) => {
+        if (workspace !== "scope-workspace" || JSON.stringify(fx.store.get(key)) !== JSON.stringify(before)) return false;
+        if (next === undefined) fx.store.delete(key); else fx.store.set(key,next);
+        return true;
+      },
+    },
+    portal: { request: fx.request }, ui: { openView: fx.openView }, onActive: (fn: (shown: boolean) => void) => {
+    fx.active.add(fn); fn(true); return () => { fx.active.delete(fn); };
+  } },
+}));
+
+function need<T>(v: T | null | undefined, what: string): T { if (v == null) throw new Error(`missing ${what}`); return v; }
+const root = document.createElement("div");
+const packet = "stable-packet-fixture";
+const history = `/projects/project/research-packets/${packet}`;
+const snapshots = (rev: number) => ({
+  snapshot: { id: `snap_${rev}`, title: "Research", kind: "report", projectId: "project",
+    createdBy: { id: "author", name: "Author" }, packetLineage: { packetId: packet, revision: rev } },
+  content: JSON.stringify({ type: "research-packet", title: "Research", entries: [{ title: "Source", url: "https://example.test", excerpt: `Exact excerpt number ${rev}` }], revision: rev }),
+});
+const item = (n: number, readable: boolean) => ({ snapshotId: `snap_${n}`, revision: n, readable, publishedAt: 1_760_000_000_000 + n });
+let unavailable: boolean, latestReadable: boolean, revokeRevisionOne: boolean;
+
+beforeEach(() => {
+  unavailable = false; latestReadable = false; revokeRevisionOne = false; fx.user = "reader"; fx.orgId = "org"; fx.account = "reader-account"; fx.openView.mockClear();
+  setAccount("reader-account"); fx.store.clear();
+  fx.request.mockReset().mockImplementation(async (_account: string, method: string, path: string) => {
+    if (method !== "GET") throw new Error("History must never write.");
+    if (path === history) {
+      if (unavailable) throw { code: "not_found", status: 404, message: "History not available." };
+      return { packetId: packet, revisions: latestReadable ? [item(2, true), item(1, true)] : [item(3, false), item(2, true)], nextBefore: latestReadable ? null : 2 };
+    }
+    if (path === `${history}?before=2`) return { packetId: packet, revisions: [item(1, true)], nextBefore: null };
+    if (path === "/snapshots/snap_1") {
+      if (revokeRevisionOne) throw { code: "not_found", status: 404, message: "Gone." };
+      return snapshots(1);
+    }
+    if (path === "/snapshots/snap_2") return snapshots(2);
+    if (path === "/snapshots/legacy") {
+      const legacy = snapshots(1);
+      return { ...legacy, snapshot: { ...legacy.snapshot, id: "legacy", packetLineage: undefined },
+        content: JSON.stringify({ ...JSON.parse(legacy.content), packetLineage: legacy.snapshot.packetLineage }) };
+    }
+    return { snapshots: [] };
+  });
+});
+
+afterEach(() => { render(null, root); setAccount(""); });
+
+function Viewer({ initial }: { initial: string }) {
+  const [id, setId] = useState(initial);
+  return h(SnapshotSheet, { key: JSON.stringify([fx.account, fx.orgId, id]), id, onOpen: setId, onClose: () => {}, onDelete: async () => false });
+}
+const waitText = (text: string) => vi.waitFor(() => expect(root.textContent).toContain(text));
+const button = (label: string) => [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === label);
+async function click(label: string) {
+  const btn = button(label);
+  expect(btn, label).toBeDefined();
+  await act(async () => { btn?.click(); });
+}
+
+function fixtureRequest() {
+  const request = fx.request.getMockImplementation();
+  if (!request) throw new Error("The packet request fixture is missing.");
+  return request;
+}
+
+it("opens an exact older snapshot and never offers to open an unavailable one", async () => {
+  await act(async () => { render(h(Viewer, { initial: "snap_2" }), root); });
+  await waitText("Most recent");
+  expect(root.textContent).toContain("Viewing revision 2");
+  expect(root.textContent).toContain("Unavailable");
+  expect(button("Open revision 3")).toBeUndefined();
+  expect(root.textContent).toContain("Exact excerpt number 2");
+  await click("Older revisions");
+  await waitText("Open revision 1");
+  expect(fx.request).toHaveBeenCalledWith("reader-account", "GET", `${history}?before=2`, undefined);
+  await click("Open revision 1");
+  await waitText("Exact excerpt number 1");
+  expect(root.textContent).not.toContain("Exact excerpt number 2");
+  expect(root.textContent).toContain("Viewing revision 1");
+  expect(fx.request).toHaveBeenCalledWith("reader-account", "GET", "/snapshots/snap_1", undefined);
+  expect(fx.request.mock.calls.every((c) => c[1] === "GET")).toBe(true);
+});
+
+it("does not infer a version history from lineage-shaped data embedded in a legacy body", async () => {
+  await act(async () => { render(h(Viewer, { initial: "legacy" }), root); });
+  await waitText("Exact excerpt number 1");
+  expect(root.textContent).not.toContain("Packet version history");
+  expect(fx.request.mock.calls.every((c) => !c[2].includes("/research-packets/"))).toBe(true);
+});
+
+it("does not offer stale open buttons after the history stops being available", async () => {
+  await act(async () => { render(h(Viewer, { initial: "snap_2" }), root); });
+  await waitText("Older revisions");
+  unavailable = true;
+  await act(async () => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate", { detail: { scopes: ["snapshots"] } })); });
+  await waitText("History not available.");
+  expect(button("Older revisions")).toBeUndefined();
+});
+
+it("lets only the author of the newest readable version open a Browser revision draft", async () => {
+  latestReadable = true;
+  await act(async () => { render(h(Viewer, { initial: "snap_2" }), root); });
+  await waitText("Most recent");
+  expect(button("Revise this packet")).toBeUndefined();
+  fx.user = "author";
+  await act(async () => { render(null, root); render(h(Viewer, { initial: "snap_2" }), root); });
+  await waitText("Revise this packet");
+  await click("Revise this packet");
+  expect(fx.openView).toHaveBeenCalledWith({
+    app: "dev.mini.browser", view: "main", slot: "pane", newInstance: true,
+    params: { revisePacket: { account: "reader-account", projectId: "project", snapshotId: "snap_2", packetId: packet, revision: 2 } },
+  });
+  expect(fx.request.mock.calls.every((c) => c[1] === "GET")).toBe(true);
+});
+
+it("compares two explicitly chosen revisions from different pages and clears a revoked comparison", async () => {
+  await act(async () => { render(h(Viewer, { initial: "snap_2" }), root); });
+  await waitText("Older revisions");
+  expect(button("Compare with revision 3")).toBeUndefined();
+  expect(fx.request.mock.calls.some((c) => c[2] === "/snapshots/snap_1")).toBe(false);
+  await click("Older revisions");
+  await waitText("Compare with revision 1");
+  const readsBefore = fx.request.mock.calls.length;
+  await click("Compare with revision 1");
+  await waitText("Excerpt changed");
+  const comparison = () => root.querySelector('[aria-label="Packet revision comparison"]');
+  expect(comparison()?.textContent).toContain("Before: Exact excerpt number 1");
+  expect(comparison()?.textContent).toContain("After: Exact excerpt number 2");
+  expect(comparison()?.querySelector("a")).toBeNull();
+  expect(root.textContent).toContain("Viewing revision 2");
+  expect(fx.request.mock.calls.slice(readsBefore).map(([account, method, path]) => [account, method, path])).toEqual([
+    ["reader-account", "GET", "/snapshots/snap_1"], ["reader-account", "GET", "/snapshots/snap_2"],
+  ]);
+  revokeRevisionOne = true;
+  await act(async () => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate", { detail: { scopes: ["snapshots"] } })); });
+  await waitText("Revision 1 is unavailable or could not be confirmed.");
+  expect(comparison()?.textContent).not.toContain("Exact excerpt number 1");
+  expect(comparison()?.textContent).not.toContain("Exact excerpt number 2");
+  expect(fx.request.mock.calls.every((c) => c[1] === "GET")).toBe(true);
+});
+
+it("rechecks the exact comparison on return even when the Portal event was missed", async () => {
+  latestReadable = true;
+  const request = fixtureRequest();
+  let finish!: () => void;
+  const held = new Promise<void>(resolve => { finish = resolve; });
+  fx.request.mockImplementation(async (account, method, path, body) => {
+    if (revokeRevisionOne && path === "/snapshots/snap_1") await held;
+    return request(account, method, path, body);
+  });
+  await act(async () => { render(h(Viewer, { initial: "snap_2" }), root); });
+  await waitText("Compare with revision 1");
+  await click("Compare with revision 1");
+  await waitText("Excerpt changed");
+  revokeRevisionOne = true;
+  const before = fx.request.mock.calls.length;
+  await act(async () => {
+    window.dispatchEvent(new Event("focus"));
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  const comparison = () => root.querySelector('[aria-label="Packet revision comparison"]');
+  expect(comparison()?.textContent).not.toContain("Exact excerpt");
+  expect(fx.request.mock.calls.slice(before).map(([account, method, path]) => [account, method, path])).toEqual([
+    ["reader-account", "GET", "/snapshots/snap_1"], ["reader-account", "GET", "/snapshots/snap_2"],
+  ]);
+  finish();
+  await waitText("Revision 1 is unavailable or could not be confirmed.");
+  expect(comparison()?.textContent).not.toContain("Exact excerpt");
+  expect(fx.openView).not.toHaveBeenCalled();
+});
+
+it("does not match ambiguous same-address excerpts and reports real order changes among matched entries", () => {
+  const entries = (items: { url: string; title: string; excerpt?: string }[]) => {
+    const packet = packetOf({ type: "research-packet", entries: items });
+    if (!packet) throw new Error("The packet fixture could not be read.");
+    return packet.entries;
+  };
+  const a = { url: "https://fixture.test/one", title: "Same title" };
+  const b = { url: "https://fixture.test/two", title: "Same title" };
+  const dup = { url: "https://fixture.test/duplicate", title: "Same title" };
+  const old = entries([a, b, { ...dup, excerpt: "unchanged" }, { ...dup, excerpt: "not a match" }]);
+  const current = entries([b, a, { ...dup, excerpt: "unchanged" }, { ...dup, excerpt: "a separate claim" }]);
+  const compared = comparePacketEntries(old, current);
+  expect(compared.changed.map((row) => [row.after.entry.url, row.reordered, row.changed])).toEqual([
+    [b.url, true, []], [a.url, true, []],
+  ]);
+  expect(compared.added.map((r) => [r.entry.excerpt, r.ambiguous])).toEqual([["a separate claim", true]]);
+  expect(compared.removed.map((r) => [r.entry.excerpt, r.ambiguous])).toEqual([["not a match", true]]);
+  const identicalDuplicates = entries([dup, dup]);
+  expect(comparePacketEntries(identicalDuplicates, identicalDuplicates)).toEqual({ added: [], removed: [], changed: [] });
+  expect(comparePacketEntries(old, entries([{ url: "https://fixture.test/new", title: "First" },
+    a, b, { ...dup, excerpt: "unchanged" }, { ...dup, excerpt: "not a match" }])).changed).toEqual([]);
+});
+
+it("does not compare a readable response from a different project or packet", async () => {
+  latestReadable = true;
+  const request = fixtureRequest();
+  fx.request.mockImplementation(async (account, method, path, body) => {
+    if (path === "/snapshots/snap_1") {
+      const reply = snapshots(1);
+      return { ...reply, snapshot: { ...reply.snapshot, projectId: "different-project",
+        packetLineage: { packetId: "different-packet-fixture", revision: 1 } } };
+    }
+    return request(account, method, path, body);
+  });
+  await act(async () => { render(h(Viewer, { initial: "snap_2" }), root); });
+  await waitText("Compare with revision 1");
+  await click("Compare with revision 1");
+  await waitText("Revision 1 is unavailable or could not be confirmed.");
+  const comparison = root.querySelector('[aria-label="Packet revision comparison"]');
+  expect(comparison?.textContent).not.toContain("Exact excerpt number 1");
+  expect(root.textContent).toContain("Viewing revision 2");
+});
+
+it("drops an in-flight comparison on account change and does not repeat it in the new account", async () => {
+  latestReadable = true;
+  let finish!: () => void;
+  const waiting = new Promise<void>((resolve) => { finish = resolve; });
+  const request = fixtureRequest();
+  fx.request.mockImplementation(async (account, method, path, body) => {
+    if (account === "reader-account" && path === "/snapshots/snap_1") await waiting;
+    return request(account, method, path, body);
+  });
+  await act(async () => { render(h(Viewer, { initial: "snap_2" }), root); });
+  await waitText("Compare with revision 1");
+  await click("Compare with revision 1");
+  expect(root.querySelector('[aria-label="Packet revision comparison"]')).toBeTruthy();
+  fx.account = "other-account";
+  setAccount(fx.account);
+  await act(async () => { render(h(Viewer, { initial: "snap_2" }), root); });
+  finish();
+  await waitText("Viewing revision 2");
+  expect(root.querySelector('[aria-label="Packet revision comparison"]')).toBeNull();
+  expect(root.textContent).not.toContain("Exact excerpt number 1");
+  expect(fx.request.mock.calls.some(([account, , path]) => account === "other-account" && path === "/snapshots/snap_1")).toBe(false);
+});
+
+it("stops showing both excerpts when the loaded revision expires without an event from Portal", async () => {
+  latestReadable = true;
+  const now = Date.now();
+  const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+  const request = fixtureRequest();
+  fx.request.mockImplementation(async (account, method, path, body) => {
+    if (path === "/snapshots/snap_1") {
+      const reply = snapshots(1);
+      return { ...reply, snapshot: { ...reply.snapshot, expiresAt: now + 60_000 } };
+    }
+    return request(account, method, path, body);
+  });
+  try {
+    await act(async () => { render(h(Viewer, { initial: "snap_2" }), root); });
+    await waitText("Compare with revision 1");
+    await click("Compare with revision 1");
+    await waitText("Before: Exact excerpt number 1");
+    const reads = fx.request.mock.calls.length;
+    clock.mockReturnValue(now + 60_001);
+    await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+    await waitText("Revision 1 expired. No comparison is shown.");
+    const comparison = root.querySelector('[aria-label="Packet revision comparison"]');
+    expect(comparison?.textContent).not.toContain("Exact excerpt");
+    expect(root.textContent).toContain("Viewing revision 2");
+    expect(fx.request.mock.calls).toHaveLength(reads);
+  } finally { clock.mockRestore(); }
+});
+
+it("shows each unpaired duplicate's saved evidence under its own revision", async () => {
+  latestReadable = true;
+  const request = fixtureRequest();
+  fx.request.mockImplementation(async (account, method, path, body) => {
+    if (path === "/snapshots/snap_1" || path === "/snapshots/snap_2") {
+      const n = path.endsWith("1") ? 1 : 2;
+      const reply = snapshots(n);
+      return { ...reply, content: JSON.stringify({ ...JSON.parse(reply.content), entries: [
+        { title: "Same title", url: "https://fixture.invalid/duplicate", kind: "quote", excerpt: "Shared unchanged excerpt" },
+        { title: "Same title", url: "https://fixture.invalid/duplicate", kind: n === 1 ? "quote" : "claim",
+          note: n === 1 ? "Former note" : "New note", excerpt: n === 1 ? "Removed quote" : "New separate claim" },
+      ] }) };
+    }
+    return request(account, method, path, body);
+  });
+  await act(async () => { render(h(Viewer, { initial: "snap_2" }), root); });
+  await waitText("Compare with revision 1");
+  await click("Compare with revision 1");
+  await waitText("Same address appears more than once.");
+  const details = (label: string) => {
+    const group = root.querySelector<HTMLDetailsElement>(`ul[aria-label="${label}"] details`);
+    if (!group) throw new Error(`The ${label} details are missing.`);
+    return group;
+  };
+  const added = details("Added entries"), removed = details("Removed entries");
+  expect(added.open).toBe(false);
+  expect(removed.open).toBe(false);
+  expect(added.querySelector("summary")?.textContent).toContain("revision 2, entry 2");
+  expect(removed.querySelector("summary")?.textContent).toContain("revision 1, entry 2");
+  expect(added.querySelector("dl")?.textContent).toContain("New separate claim");
+  expect(added.querySelector("dl")?.textContent).toContain("Unverified claim");
+  expect(removed.querySelector("dl")?.textContent).toContain("Removed quote");
+  expect(removed.querySelector("dl")?.textContent).toContain("Former note");
+  expect(added.textContent).not.toContain("Removed quote");
+  expect(removed.textContent).not.toContain("Shared unchanged excerpt");
+  expect(root.querySelector('ul[aria-label="Changed entries"]')).toBeNull();
+});
+
+it.skipIf(!process.env.MINI_P92_FIXTURE)("compares published packets, then drops an unavailable revision on a real Portal", async () => {
+  const f = JSON.parse(process.env.MINI_P92_FIXTURE ?? "{}") as Record<"base" | "first" | "second" | "reader" | "author" | "uid" | "org", string> & { expire?: boolean; details?: boolean };
+  const base = new URL(f.base);
+  if (base.protocol !== "http:" || base.hostname !== "127.0.0.1") throw new Error("The packet fixture must use loopback.");
+  const portal = async (method: "GET" | "DELETE", path: string, token: string) => {
+    const url = new URL(`/portal/v1/${path.replace(/^\/+/, "")}`, base);
+    const res = await fetch(url, { method, redirect: "error", headers: { Authorization: `Bearer ${token}` } });
+    const payload = await res.json();
+    if (!res.ok) throw { ...payload.error, status: res.status };
+    return payload;
+  };
+  fx.user = f.uid;
+  fx.orgId = f.org;
+  fx.request.mockImplementation(async (account: string, method: string, path: string) => {
+    expect(account).toBe("reader-account");
+    expect(method).toBe("GET");
+    return portal("GET", path, f.reader);
+  });
+  await act(async () => { render(h(Viewer, { initial: f.second }), root); });
+  await waitText("Compare with revision 1");
+  await click("Compare with revision 1");
+  await waitText("Excerpt changed");
+  const comparison = () => root.querySelector('[aria-label="Packet revision comparison"]');
+  expect(comparison()?.textContent).toContain("Before: Exact saved excerpt one");
+  expect(comparison()?.textContent).toContain("After: Exact saved excerpt two");
+  expect(comparison()?.querySelector("a")).toBeNull();
+  if (f.details) {
+    const added = comparison()?.querySelector('ul[aria-label="Added entries"] details');
+    const removed = comparison()?.querySelector('ul[aria-label="Removed entries"] details');
+    expect(added?.querySelector("summary")?.textContent).toContain("revision 2, entry 3");
+    expect(added?.textContent).toContain("New same-address claim");
+    expect(added?.textContent).toContain("Unverified claim");
+    expect(removed?.querySelector("summary")?.textContent).toContain("revision 1, entry 3");
+    expect(removed?.textContent).toContain("Retired same-address quote");
+  }
+  if (f.expire) {
+    const calls = fx.request.mock.calls.length;
+    await vi.waitFor(() => expect(comparison()?.textContent).toContain("Revision 1 expired. No comparison is shown."), { timeout: 8500 });
+    expect(fx.request.mock.calls).toHaveLength(calls);
+    await expect(portal("GET", `/snapshots/${f.first}`, f.reader)).rejects.toMatchObject({ status: 404 });
+  } else {
+    await act(async () => { fx.active.forEach(fn => { fn(false); }); });
+    await portal("DELETE", `/orgs/${f.org}/snapshots/${f.first}`, f.author);
+    const reads = fx.request.mock.calls.length;
+    await act(async () => { fx.active.forEach(fn => { fn(true); }); });
+    await vi.waitFor(() => expect(fx.request.mock.calls.slice(reads).map(([,method,path]) => [method,path])).toEqual([
+      ["GET", `/snapshots/${f.first}`], ["GET", `/snapshots/${f.second}`],
+    ]));
+    await waitText("Revision 1 is unavailable or could not be confirmed.");
+  }
+  expect(comparison()?.textContent).not.toContain("Exact saved excerpt");
+  expect(root.textContent).toContain("Viewing revision 2");
+  expect(fx.openView).not.toHaveBeenCalled();
+}, 12000);
+
+it.skipIf(!process.env.MINI_P150_FIXTURE)("recovers a private packet correction after reopening on a real Portal", async () => {
+  const f = JSON.parse(process.env.MINI_P150_FIXTURE ?? "{}") as Record<"base" | "snapshot" | "newer" | "reader" | "author" | "neighbor" | "uid" | "ownerId" | "neighborId" | "org" | "path", string>;
+  const base = new URL(f.base);
+  if (base.protocol !== "http:" || base.hostname !== "127.0.0.1") throw new Error("Use a disposable loopback Portal.");
+  const http = async (token: string, method: string, path: string, body?: unknown) => {
+    const res = await fetch(new URL(`/portal/v1${path}`, base), { method, redirect:"error",
+      headers:{ Authorization:`Bearer ${token}`, "content-type":"application/json" }, body:body === undefined ? undefined : JSON.stringify(body) });
+    const value = await res.json();
+    if (!res.ok) throw { ...value.error, status:res.status };
+    return value;
+  };
+  let posts = 0, responsePosts = 0, corruptReceipt = false;
+  fx.request.mockImplementation(async (account, method, path, body) => {
+    const value = await http(account === "reader-account" ? f.reader : account === "author-account" ? f.author : f.neighbor, method, path, body);
+    if (method === "POST" && path.endsWith("/corrections")) {
+      posts++;
+      throw new Error("Fixture dropped a successful correction response.");
+    }
+    if (method === "POST" && path.endsWith("/response")) {
+      responsePosts++;
+      throw new Error("Fixture dropped the successful author response.");
+    }
+    if (corruptReceipt && path.includes("/correction-requests/")) return { ...value,
+      correction: { ...value.correction, snapshotId:"wrong-snapshot" } };
+    return value;
+  });
+  const show = async (account: string, user: string, snapshot = f.snapshot) => {
+    fx.account = account; fx.user = user; fx.orgId = f.org; setAccount(account);
+    await act(async () => { render(null,root); render(h(Viewer,{ initial:snapshot }),root); });
+    await waitText("Read correction requests");
+  };
+  await show("reader-account", f.uid);
+  await click("Read correction requests");
+  await waitText("No correction requests on this revision.");
+  await waitText("Review correction request");
+  const note = "Please check the date in the release comparison.";
+  const edit = need(root.querySelector("textarea"), "textarea");
+  await act(async () => { edit.value = note; edit.dispatchEvent(new Event("input", { bubbles:true })); });
+  await click("Review correction request");
+  await waitText("about revision 1");
+  expect(posts).toBe(0);
+  await click("Send correction request");
+  await waitText("Check the saved correction before sending again.");
+  expect(posts).toBe(1);
+  expect(fx.store.size).toBe(1);
+  expect(JSON.stringify([...fx.store.values()])).not.toContain(note);
+
+  await show("neighbor-account", f.neighborId);
+  expect(button("Check saved correction")).toBeUndefined();
+  await click("Read correction requests");
+  await waitText("No correction requests on this revision.");
+  expect(root.textContent).not.toContain(note);
+
+  await show("reader-account", f.uid);
+  await waitText("Check saved correction");
+  corruptReceipt = true;
+  await click("Check saved correction");
+  await waitText("Check the saved correction before sending again.");
+  expect(fx.store.size).toBe(1);
+  corruptReceipt = false;
+  await click("Check saved correction");
+  await waitText("Correction request saved. The packet is unchanged.");
+  expect(root.textContent).toContain(note);
+  expect(fx.store.size).toBe(0);
+  expect(posts).toBe(1);
+
+  await show("author-account", f.ownerId);
+  await click("Read correction requests");
+  await waitText(note);
+  expect(button("Review correction request")).toBeUndefined();
+  await act(async () => { window.dispatchEvent(new Event("focus")); });
+  expect(root.textContent).not.toContain(note);
+  await click("Read correction requests");
+  await waitText(note);
+  await click("Acknowledge request");
+  expect(responsePosts).toBe(0);
+  await click("Confirm acknowledgment");
+  await waitText("Mini could not confirm the response. Check the saved response before trying again.");
+  expect(responsePosts).toBe(1);
+  expect(button("Acknowledge request")).toBeUndefined();
+  await click("Check saved response");
+  await waitText("Acknowledged. This response did not edit the packet.");
+  expect(responsePosts).toBe(1);
+  await show("reader-account", f.uid);
+  await click("Read correction requests");
+  await waitText("Acknowledged. This response did not edit the packet.");
+  expect(button("Acknowledge request")).toBeUndefined();
+  await show("author-account", f.ownerId);
+  await click("Read correction requests");
+  await waitText("Acknowledged. This response did not edit the packet.");
+  const original = await http(f.author, "GET", `/snapshots/${f.snapshot}`);
+  await http(f.author, "POST", f.path, { baseRevision:1,submissionId:"p150-rendered-next-revision",
+    title:"Research",entries:[{title:"Source", url:"https://fixture.test/next"}] });
+  await click("Read correction requests");
+  await waitText("This is an earlier revision.");
+  expect(root.textContent).toContain(note);
+  const newer = (await http(f.author,"GET",f.path)).revisions[0].snapshotId;
+  await show("author-account", f.ownerId, newer);
+  await click("Read correction requests");
+  await waitText("No correction requests on this revision.");
+  expect(root.textContent).not.toContain(note);
+  expect((await http(f.author,"GET",`/snapshots/${f.snapshot}`)).content).toEqual(original.content);
+  expect(posts).toBe(1);
+  expect(responsePosts).toBe(1);
+}, 15000);
+
+it.skipIf(!process.env.MINI_P154_READ_FIXTURE)("opens one verified correction follow-up on a real Portal", async () => {
+  const f = JSON.parse(process.env.MINI_P154_READ_FIXTURE ?? "{}") as Record<
+    "base" | "original" | "followUp" | "latest" | "reader" | "author" | "neighbor" | "uid" | "ownerId" | "neighborId" | "org", string> & {authorFlow?:boolean; race?:"close-first" | "save-first" | ""};
+  const base = new URL(f.base);
+  if (base.protocol !== "http:" || base.hostname !== "127.0.0.1" || !base.port) throw new Error("Use a disposable loopback Portal.");
+  let wrongSource = false, wrongTarget = false, hold = false, release = () => {};
+  let posts = 0, closes = 0;
+  let entered = () => {};
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  const seen = new Promise<void>(resolve => { entered = resolve; });
+  let delayed: {path:string; body:Record<string,unknown>} | undefined;
+  const raw = async (token: string, method: string, path: string, body?:unknown) => {
+    const res = await fetch(new URL(`/portal/v1${path}`, base), {
+      method, redirect:"error", headers:{ Authorization:`Bearer ${token}`, "content-type":"application/json" },
+      body:body === undefined ? undefined : JSON.stringify(body),
+    });
+    const value = await res.json();
+    if (!res.ok) throw { ...value.error, status:res.status };
+    return value;
+  };
+  fx.request.mockImplementation(async (account, method, path, body) => {
+    const token = account === "reader-account" ? f.reader : account === "author-account" ? f.author : f.neighbor;
+    if (method !== "GET") {
+      expect(f.authorFlow && method === "POST" && account === "author-account").toBe(true);
+      if (path.endsWith("/follow-up")) {
+        expect(body).toMatchObject({revision:1,snapshotId:f.original,targetRevision:2,targetSnapshotId:f.followUp});
+        posts++;
+        if (f.race) {
+          expect(body.attemptId).toMatch(/^[a-f0-9-]{36}$/);
+          if (posts === 1) { delayed = {path,body:structuredClone(body)}; throw new Error("First attempt has not reached Portal."); }
+          expect(body.attemptId).not.toBe(delayed?.body.attemptId);
+          return raw(token,method,path,body);
+        }
+        await raw(token,method,path,body);
+        throw new Error("Portal saved the exact link; the response was lost.");
+      }
+      expect(f.race && delayed && path.endsWith(`/attempts/${delayed.body.attemptId}`)).toBe(true);
+      closes++;
+      if (f.race === "save-first") await raw(token,"POST",need(delayed, "delayed request").path,need(delayed, "delayed request").body);
+      const closeResult = await raw(token,method,path,body);
+      if (f.race === "close-first") throw new Error("Portal closed the exact attempt, but the response was lost.");
+      return closeResult;
+    }
+    const value = await raw(token,method,path,body);
+    if (!f.race && path.includes("/corrections?")) delete value.followUpAttemptsVersion;
+    if (path.includes("/follow-up?")) {
+      if (hold) { entered(); await pending; }
+      if (wrongSource) return { ...value, snapshotId:f.latest };
+      if (wrongTarget) return { ...value, followUp:{ ...value.followUp, targetRevision:3,targetSnapshotId:f.latest } };
+    }
+    return value;
+  });
+  const show = async (account: string, user: string) => {
+    fx.account = account; fx.user = user; fx.orgId = f.org; setAccount(account);
+    await act(async () => { render(null,root); render(h(Viewer,{initial:f.original}),root); });
+    await waitText("Read correction requests");
+    await click("Read correction requests");
+  };
+  const countChecks = () => fx.request.mock.calls.filter(([, , path]) => path.includes("/follow-up?")).length;
+  const choose = async () => {
+    await click("Choose follow-up revision");
+    const choiceSelector = '[aria-label="Review follow-up revision"] select';
+    await vi.waitFor(() => expect(root.querySelector(choiceSelector)).not.toBeNull());
+    const select = root.querySelector<HTMLSelectElement>(choiceSelector);
+    expect(select).toBeDefined();
+    expect([...need(select, "follow-up select").options].map(o => o.value)).toEqual(["",f.latest,f.followUp]);
+    await act(async () => { const sel = need(select, "follow-up select"); sel.value = f.followUp; sel.dispatchEvent(new Event("change",{bubbles:true})); });
+    await waitText("correction on revision 1 to revision 2 for review");
+    await click("Confirm follow-up");
+  };
+  try {
+    if (f.authorFlow) {
+      await show("author-account",f.ownerId);
+      await waitText("Choose follow-up revision");
+      await choose();
+
+      await waitText("Check the saved follow-up before trying again");
+      expect(posts).toBe(1);
+      expect(fx.store.size).toBe(1);
+      expect(JSON.stringify([...fx.store.values()])).not.toContain("Please check");
+      if (f.race) {
+        await vi.waitFor(() => expect(button("Check saved follow-up")?.disabled).toBe(false));
+        await click("Check saved follow-up");
+        await waitText("No follow-up is recorded");
+        expect(closes).toBe(0);
+        await click("Close pending follow-up");
+        await waitText("If the link was already saved, it stays available.");
+        expect(closes).toBe(0);
+        await click("Confirm close follow-up");
+        if (f.race === "close-first") {
+          await waitText("Check the saved follow-up before trying again");
+          expect(fx.store.size).toBe(1);
+          await show("author-account",f.ownerId);
+          await waitText("Acknowledged. This response did not edit the packet.");
+          await vi.waitFor(() => expect(button("Check saved follow-up")?.disabled).toBe(false));
+          await click("Check saved follow-up");
+          await waitText("Follow-up attempt closed. You can review a new choice.");
+          expect(fx.store.size).toBe(0);
+          await expect(raw(f.author,"POST",need(delayed, "delayed request").path,need(delayed, "delayed request").body)).rejects.toMatchObject({status:409});
+          await show("reader-account",f.uid);
+          await waitText("Acknowledged. This response did not edit the packet.");
+          await click("Read saved follow-up");
+          await waitText("No follow-up revision has been recorded.");
+          expect(button("Open follow-up revision 2")).toBeUndefined();
+          await show("author-account",f.ownerId);
+          await waitText("Choose follow-up revision");
+          await choose();
+          await waitText("Follow-up saved. The packet is unchanged.");
+        } else {
+          await waitText("Follow-up saved. The packet is unchanged.");
+          expect(posts).toBe(1);
+        }
+        expect(closes).toBe(1);
+        expect(fx.store.size).toBe(0);
+      } else {
+        await show("neighbor-account",f.neighborId);
+        expect(button("Check saved follow-up")).toBeUndefined();
+        await show("author-account",f.ownerId);
+        await waitText("Acknowledged. This response did not edit the packet.");
+        await vi.waitFor(() => expect(button("Check saved follow-up")?.disabled).toBe(false));
+        wrongTarget = true;
+        await click("Check saved follow-up");
+        await waitText("Check the saved follow-up before trying again");
+        expect(fx.store.size).toBe(1);
+        expect(button("Open follow-up revision 2")).toBeUndefined();
+        wrongTarget = false;
+        await click("Check saved follow-up");
+        await waitText("Follow-up saved. The packet is unchanged.");
+        expect(posts).toBe(1);
+        expect(fx.store.size).toBe(0);
+      }
+    }
+    const priorChecks = countChecks();
+    await show("reader-account",f.uid);
+    await waitText("Acknowledged. This response did not edit the packet.");
+    expect(countChecks()).toBe(priorChecks);
+    expect(button("Choose follow-up revision")).toBeUndefined();
+    wrongSource = true;
+    await click("Read saved follow-up");
+    await waitText("This follow-up is unavailable or could not be verified.");
+    expect(button("Open follow-up revision 2")).toBeUndefined();
+    wrongSource = false;
+    await click("Read saved follow-up");
+    await waitText("The author pointed to revision 2 for review.");
+    expect(root.textContent).toContain("This does not confirm the correction was applied.");
+    wrongTarget = true;
+    await click("Open follow-up revision 2");
+    await waitText("This follow-up is unavailable or could not be verified.");
+    expect(root.textContent).toContain("Viewing revision 1");
+    expect(root.textContent).not.toContain("A later version, not the follow-up");
+    wrongTarget = false;
+    await click("Read saved follow-up");
+    await waitText("Open follow-up revision 2");
+    await click("Open follow-up revision 2");
+    await waitText("Revision the author wants reviewed");
+    expect(root.textContent).toContain("Viewing revision 2");
+    expect(fx.request).toHaveBeenCalledWith("reader-account","GET",`/snapshots/${f.followUp}`,undefined);
+    expect(root.textContent).not.toContain("Private: please check this claim.");
+    expect(root.textContent).not.toContain("A later version, not the follow-up");
+
+    await show("author-account",f.ownerId);
+    await waitText("Read saved follow-up");
+    hold = true;
+    await click("Read saved follow-up");
+    await seen;
+    setAccount("neighbor-account");
+    await act(async () => { release(); });
+    expect(button("Open follow-up revision 2")).toBeUndefined();
+    await show("neighbor-account",f.neighborId);
+    await waitText("No correction requests on this revision.");
+    expect(button("Read saved follow-up")).toBeUndefined();
+    expect(fx.request.mock.calls.filter(([,method]) => method !== "GET")).toHaveLength(f.race === "close-first" ? 3 : f.race === "save-first" ? 2 : f.authorFlow ? 1 : 0);
+    expect(fx.openView).not.toHaveBeenCalled();
+  } finally { release(); }
+}, 15000);

@@ -17,7 +17,7 @@ export function UpdateButton({ appId, offer, class: cls = "", tabIndex }: { appI
   return (
     <>
       <button type="button" class={`upd-btn ${cls}`} data-state={state} data-app={appId} aria-label={state === "error" ? `${text} (${o.name}). Click to try again` : updateLabel(o)} aria-busy={busy} disabled={busy} tabIndex={tabIndex}
-        onClick={(e) => { e.stopPropagation(); void startUpdate(appId, o.name); }}
+        onClick={(e) => { e.stopPropagation(); void startUpdate(appId, o); }}
         onMouseEnter={(e) => show(e.currentTarget as HTMLElement)} onMouseLeave={() => setTip(null)}
         onFocus={(e) => show(e.currentTarget as HTMLElement)} onBlur={() => setTip(null)}>
         <Icon name={state === "error" ? "warn" : "update"} size={12} stroke={1.8} />

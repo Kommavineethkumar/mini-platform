@@ -63,8 +63,10 @@ export function wireIsland() {
   });
   // heartbeat and housekeeping: once a second, only while there is something to look after
   setInterval(() => {
+    if (typeof document !== "undefined" && document.hidden) return;
     broker.tick();
-    if (Object.keys(activityState.value.items).length) sweepNow();
+    const items = activityState.peek().items;
+    for (const _ in items) { sweepNow(); break; }
   }, 1000);
   effect(() => { void apps.value; untracked(() => broker.appsChanged()); });
   watchIslandSwitch();

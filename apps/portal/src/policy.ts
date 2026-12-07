@@ -43,7 +43,7 @@ export const ENFORCEMENT: Record<string, Enforcer> = {
  * ENFORCEMENT still mirrors crates/mini-host/src/policy.rs exactly; move them there when the host gains them.
  */
 export const PORTAL_ENFORCEMENT: Record<string, Enforcer> = {
-  "data.defaultSnapshotRetentionDays": "portal", "data.maxSnapshotRetentionDays": "portal",
+  "data.snapshotPayloadLimitBytes": "portal", "data.defaultSnapshotRetentionDays": "portal", "data.maxSnapshotRetentionDays": "portal",
 };
 const ENFORCER_NOTE: Record<Enforcer, string> = {
   host: "Enforced by Mini on members' devices.",
@@ -119,6 +119,7 @@ export const FIELDS: Record<PolicyArea, FieldSpec[]> = {
     { kind: "number", key: "retention.audit.minDays", title: "Activity log on devices: keep at least", sub: "A hold: nothing is deleted sooner, and it wins over the cap. 0 means no hold.", min: 0, max: 3650, unit: "days", default: 0 },
     { kind: "number", key: "retention.history.maxDays", title: "Browsing history: keep at most", sub: "Caps how long a member may choose to keep them. 0 means no cap.", min: 0, max: 3650, unit: "days", default: 0 },
     { kind: "number", key: "retention.history.minDays", title: "Browsing history: keep at least", sub: "A hold: nothing is deleted sooner, and it wins over the cap. 0 means no hold.", min: 0, max: 3650, unit: "days", default: 0 },
+    { kind: "number", key: "snapshotPayloadLimitBytes", title: "Shared snapshot storage limit", sub: "Retained payload bytes, including expired and revoked snapshots. Revoking does not reclaim storage. 0 means no limit.", min: 0, max: 1_099_511_627_776, unit: "bytes", default: 0 },
     { kind: "number", key: "defaultSnapshotRetentionDays", title: "Shared snapshots: keep for", sub: "How long a new shared snapshot lasts unless its author picks another time. 0 keeps it until someone deletes it.", min: 0, max: 3650, unit: "days", default: 0 },
     { kind: "number", key: "maxSnapshotRetentionDays", title: "Shared snapshots: keep at most", sub: "The longest an author may keep a snapshot. 0 means no maximum.", min: 0, max: 3650, unit: "days", default: 0 },
   ],

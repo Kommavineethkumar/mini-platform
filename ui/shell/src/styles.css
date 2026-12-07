@@ -34,6 +34,8 @@ button { -webkit-tap-highlight-color: transparent; }
 .tb-center.idle:not(:focus-within):not(:hover) { opacity: .66; }
 /* Zero redundancy: a lone view's name is the band's breadcrumb, its controls sit at the band's right (.tb-view). */
 .tb-title.solo { max-width: min(460px, 40vw); display: flex; align-items: center; }
+/* Declared before the .phead.tb-crumb .app rules below so the lower-specificity selector comes first (the docked strip, frame/BandDock.tsx, is not inside .phead). */
+.band-dock-bar .app { font-weight: 600; white-space: nowrap; }
 .phead.tb-crumb { display: flex; align-items: center; gap: 6px; min-width: 0; height: auto; padding: 0; background: none; border: 0; font-size: var(--fs-body); cursor: inherit; }
 .phead.tb-crumb .app { color: var(--ink); font-weight: 600; }
 .phead.tb-crumb:has(.ttl) .app { color: var(--ink2); font-weight: 500; }
@@ -525,8 +527,22 @@ body { overscroll-behavior: none; }
 
 /* Resume strip (frame/ResumeStrip.tsx): sits in the strip of height --resume-h that .main gives up under the top bar. */
 .main.has-resume { top: calc(var(--band-h) + var(--resume-h, 36px)); }
+/* A view docked under the top bar (frame/BandDock.tsx): the strip takes --bdock-h from the main area, above the panes. */
+.main.has-banddock { top: calc(var(--band-h) + var(--bdock-h)); }
+.main.has-banddock.has-resume { top: calc(var(--band-h) + var(--resume-h, 36px) + var(--bdock-h)); }
+/* No z-index: the docked frame is a pane-level host (z 1, frame/layer/geometry.ts) and must draw over the strip's body. */
+.band-dock { position: absolute; left: 0; right: 0; top: calc(-1 * var(--bdock-h)); height: var(--bdock-h); display: flex; flex-direction: column; box-sizing: border-box; background: var(--side); border-bottom: 1px solid var(--hair); }
+.band-dock-bar { flex: none; height: 32px; display: flex; align-items: center; gap: 6px; padding: 0 6px 0 14px; color: var(--ink2); font-size: var(--fs-body, 13px); min-width: 0; }
+.band-dock-bar .sep { color: var(--muted); }
+.band-dock-bar .ttl { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.band-dock-body { flex: 1; min-height: 0; position: relative; }
+.band-dock-body > .fl-slot { position: absolute; inset: 0; }
+/* The strip's lower edge: a 7px band straddling the border that drags the height (frame/BandDock.tsx). */
+.band-dock-grip { position: absolute; left: 0; right: 0; bottom: -4px; height: 7px; z-index: 60; cursor: row-resize; touch-action: none; }
+.band-dock-grip:hover, .band-dock-grip:focus-visible, .shell.is-resizing .band-dock-grip { background: color-mix(in srgb, var(--accent) 45%, transparent); outline: none; }
 .resume-strip { position: absolute; left: 0; right: 0; top: calc(-1 * var(--resume-h, 36px)); height: var(--resume-h, 36px); display: flex; align-items: center; gap: 8px; padding: 0 10px 0 14px; box-sizing: border-box; background: var(--side); color: var(--ink2); border-bottom: 1px solid var(--hair); font-size: var(--fs-body, 13px); z-index: 4; }
 .resume-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.main.has-banddock .resume-strip { top: calc(-1 * (var(--resume-h, 36px) + var(--bdock-h))); }
 .resume-off { border: 0; background: transparent; color: var(--muted); font: inherit; padding: 4px 8px; border-radius: 6px; cursor: pointer; }
 .resume-off:hover { color: var(--ink); background: var(--sel); }
 .resume-off:focus-visible, .first-run-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

@@ -6,15 +6,16 @@
 //   export default defineMiniApp({ root: import.meta.dirname });
 //
 // Builds the UI into dist/ui (base "./"), copies manifest.json + icon.svg into dist/, and bundles
-// src/worker.ts (if present) into one dependency-free ES module dist/worker.js. `dist/` is the package root.
+// src/worker.ts (if present) into one dependency-free, fully minified ES module dist/worker.js. `dist/` is the package root.
+// The kit's base stylesheets and fonts are not copied into the app: its pages link the host's `/shared/v1/` copies.
 //
 // Headless kinds (services, plugins, packs, extensions; docs/design/app-kinds.md) pass `headless: true`: there is no index.html, no
 // UI build, only the worker. Files under `static/` (skills/, extension/, artifacts) are copied into dist/ as they are, in any mode.
-import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import preact from "@preact/preset-vite";
-import { build, mergeConfig, type Plugin, type UserConfig } from "vite";
+import { build, mergeConfig, type Plugin, transformWithEsbuild, type UserConfig } from "vite";
 // Explicit .ts, and no import of the SDK's other files: Node loads this file itself when it reads a vite.config.ts, and does not guess extensions.
 // (The version-range grammar of extends[].range is left to `mini app check` and the host.)
 import { kindProblems } from "@mini/types/kinds.ts";
@@ -31,6 +32,12 @@ export interface MiniAppOptions {
   headless?: boolean;
   /** Rewrite @mini/kit woff2 fonts to host-shared `/shared/v1/fonts/*` at build time (default true). */
   sharedFonts?: boolean;
+  /**
+   * Leave the kit's base stylesheets (tokens, tactile, keyboard, flow) out of the app's CSS and link the host's shared
+   * `/shared/v1/kit.css` from each page that uses them (default true). Pass false for a build that must carry its own copy
+   * (a page served by something other than a Mini host).
+   */
+  sharedKitCss?: boolean;
 }
 
 const SHARED_FONT_RE = /(?:\.\/)?fonts\/(GoogleSans(?:Code)?-Variable-Latin\.woff2)/g;
@@ -46,6 +53,62 @@ function miniSharedFonts(): Plugin {
       if (!cleanId.endsWith(".css") || !code.includes("GoogleSans")) return null;
       const rewritten = code.replace(SHARED_FONT_RE, "/shared/v1/fonts/$1");
       return rewritten === code ? null : { code: rewritten, map: null };
+    },
+  };
+}
+
+/** Where a Mini host serves the kit's base stylesheets, as one file shared by every app. */
+export const SHARED_KIT_CSS_HREF = "/shared/v1/kit.css";
+/** The four stylesheets `@mini/kit` loads for every app, by resolved path (the workspace's `ui/kit`, or an installed `@mini/kit`). Not `widgets.css`. */
+const KIT_BASE_CSS_RE = /\/(?:ui\/kit|@mini\/kit)\/src\/(?:tokens|tactile|keyboard|flow)\.css$/;
+const STYLESHEET_LINK_RE = /([ \t]*)<link\b[^>]*\brel=["']?stylesheet\b[^>]*>/i;
+
+/** True for a module id that is one of the kit's base stylesheets imported as CSS. An id with a query (`?raw`, `?inline`, `?url`) asks for the text or a URL, and keeps it. */
+export function isKitBaseCss(id: string): boolean {
+  return !id.includes("?") && KIT_BASE_CSS_RE.test(id.replaceAll("\\", "/"));
+}
+
+/**
+ * Keeps the kit's base stylesheets (about 77 KB) out of every app's bundle: each one becomes an empty module, and a page whose
+ * modules reach one links the host's shared copy instead. The link goes right before the page's first stylesheet link (Vite's
+ * own, at the end of `<head>`), which is where the kit's rules stood when they led the app's bundle, so the cascade is the
+ * same. A page that reaches none of them (a second entry without the kit) gets no link.
+ */
+function miniSharedKitCss(): Plugin {
+  /** Ids of the kit stylesheets emptied so far. Kept across a watch rebuild, which does not transform an unchanged file again. */
+  const emptied = new Set<string>();
+  /** Every module that reaches an emptied stylesheet, through imports now or later: the pages among them need the link. */
+  let reaching = new Set<string>();
+  return {
+    name: "mini-shared-kit-css",
+    apply: "build",
+    enforce: "pre",
+    transform(_code, id) {
+      if (!isKitBaseCss(id)) return null;
+      emptied.add(id);
+      return { code: "", map: null };
+    },
+    // Walked on the module graph, not the chunks: an emptied stylesheet is dropped from the chunk that imported it.
+    buildEnd() {
+      reaching = new Set();
+      const queue = [...emptied];
+      for (const id of queue) {
+        const info = reaching.has(id) ? null : this.getModuleInfo(id);
+        if (!info) continue;
+        reaching.add(id);
+        queue.push(...info.importers, ...info.dynamicImporters);
+      }
+    },
+    transformIndexHtml: {
+      order: "post",
+      handler(html, ctx) {
+        if (!reaching.has(ctx.filename.replaceAll("\\", "/"))) return html;
+        const link = `<link rel="stylesheet" href="${SHARED_KIT_CSS_HREF}">`;
+        const headEnd = html.search(/<\/head\s*>/i);
+        const first = STYLESHEET_LINK_RE.exec(headEnd < 0 ? "" : html.slice(0, headEnd));
+        if (first) return `${html.slice(0, first.index)}${first[1]}${link}\n${html.slice(first.index)}`;
+        return [{ tag: "link", attrs: { rel: "stylesheet", href: SHARED_KIT_CSS_HREF }, injectTo: "head" }];
+      },
     },
   };
 }
@@ -154,9 +217,14 @@ function miniPackage(root: string, workerOpt?: string): Plugin {
           rollupOptions: { output: { inlineDynamicImports: true } },
         },
       });
-      // Sanity check: the worker must export every action the manifest routes to it, and import nothing.
+      // Sanity check: the worker must export every action the manifest routes to it, and import nothing. The import check
+      // reads the build's own output, where a statement still starts its line; the minified file is one line.
       const src = readFileSync(workerOut, "utf8");
       if (/^\s*import\s[^(]/m.test(src)) throw new Error("[mini] dist/worker.js has an import statement: workers must be dependency-free single modules");
+      // Vite keeps the whitespace of an ES library build whatever `minify` says (it assumes another bundler will read
+      // it). The worker is the final file the host loads, so it is minified in full here: about a quarter smaller.
+      const min = await transformWithEsbuild(src, workerOut, { loader: "js", minify: true, target: "es2020", charset: "utf8", sourcemap: false });
+      writeFileSync(workerOut, min.code);
       const mod = await import(pathToFileURL(workerOut).href + `?t=${Date.now()}`);
       const table = mod.default ?? {};
       const missing = (manifest.actions ?? []).filter((a: any) => a.handler === "worker" && typeof table[a.id] !== "function").map((a: any) => a.id);
@@ -182,7 +250,7 @@ export function defineMiniApp(opts: MiniAppOptions): UserConfig {
   const base: UserConfig = {
     root,
     base: "./",
-    plugins: [...(opts.sharedFonts !== false ? [miniSharedFonts()] : []), preact(), miniPackage(root, opts.worker)],
+    plugins: [...(opts.sharedKitCss !== false ? [miniSharedKitCss()] : []), ...(opts.sharedFonts !== false ? [miniSharedFonts()] : []), preact(), miniPackage(root, opts.worker)],
     resolve: { dedupe: ["preact", "preact/hooks", "@preact/signals"] },
     build: { outDir: resolve(root, "dist/ui"), emptyOutDir: true, target: "es2022", sourcemap: false, chunkSizeWarningLimit: 1600, assetsInlineLimit: 8192 },
     server: { host: "127.0.0.1" },

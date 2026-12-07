@@ -1,23 +1,27 @@
 // Shared UI plumbing on top of @mini/kit: async data, toasts, confirm dialogs, small widgets.
 import { ComponentChildren } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
-import { Badge, Button, Dialog, Empty, ErrorNote, Icon, PageHead as KitPageHead, Pill, Skeleton, Toast, inShell } from "@mini/kit";
+import { Badge, Button, Dialog, Empty, ErrorNote, Icon, PageHead as KitPageHead, Pill, Skeleton, Toast, inShell, textPx } from "@mini/kit";
+import { mini } from "@mini/sdk";
 import { PortalError, plainText, toPortalError } from "./host";
 import type { LiveScope } from "./live";
+import { avatarLook, initialsOf } from "./avatar";
 
 // ---------------------------------------------------------------- toasts
 
-interface ToastItem { id: number; text: string; icon: string }
+interface ToastUndo { label: string; run: () => unknown }
+interface ToastItem { id: number; text: string; icon: string; undo?: ToastUndo }
 let toasts: ToastItem[] = [];
 let toastSeq = 0;
 const toastSubs = new Set<() => void>();
 const emitToasts = () => toastSubs.forEach((f) => f());
 
-export function toast(text: string, kind: "ok" | "error" = "ok") {
+/** `undo` puts a way back on the toast (instead of Dismiss) and keeps it up for 12 seconds so it can be reached. */
+export function toast(text: string, kind: "ok" | "error" = "ok", undo?: ToastUndo) {
   const id = ++toastSeq;
-  toasts = [...toasts.slice(-3), { id, text: kind === "error" ? plainText(text) : text, icon: kind === "ok" ? "check" : "warn" }];
+  toasts = [...toasts.slice(-3), { id, text: kind === "error" ? plainText(text) : text, icon: kind === "ok" ? "check" : "warn", undo }];
   emitToasts();
-  setTimeout(() => { toasts = toasts.filter((t) => t.id !== id); emitToasts(); }, kind === "ok" ? 4000 : 7000);
+  setTimeout(() => { toasts = toasts.filter((t) => t.id !== id); emitToasts(); }, undo ? 12000 : kind === "ok" ? 4000 : 7000);
 }
 
 export function ToastHost() {
@@ -25,7 +29,7 @@ export function ToastHost() {
   useEffect(() => { const f = () => tick((n) => n + 1); toastSubs.add(f); return () => { toastSubs.delete(f); }; }, []);
   return (
     <div aria-live="polite" style={{ position: "fixed", left: 0, right: 0, bottom: 18, display: "flex", flexDirection: "column", alignItems: "center", gap: 8, zIndex: 60, pointerEvents: "none" }}>
-      {toasts.map((t) => <div key={t.id} style={{ pointerEvents: "auto" }}><Toast text={t.text} icon={t.icon} action="Dismiss" onAction={() => { toasts = toasts.filter((x) => x.id !== t.id); emitToasts(); }} /></div>)}
+      {toasts.map((t) => <div key={t.id} style={{ pointerEvents: "auto" }}><Toast text={t.text} icon={t.icon} action={t.undo ? t.undo.label : "Dismiss"} onAction={() => { toasts = toasts.filter((x) => x.id !== t.id); emitToasts(); if (t.undo) void t.undo.run(); }} /></div>)}
     </div>
   );
 }
@@ -139,14 +143,14 @@ export function ErrorState({ error, onRetry }: { error: PortalError | string; on
 export const EmptyState = Empty;
 
 /** Run a mutation: shows the result as a toast and refreshes. Returns true on success. */
-export async function run<T>(what: { doing?: string; done: string | ((r: T) => string) }, fn: () => Promise<T>, after?: () => unknown): Promise<boolean> {
+export async function run<T>(what: { doing?: string; done: string | ((r: T) => string); undo?: ToastUndo; /** Words a refusal for this action in place of the portal's generic text. */ fail?: (e: unknown) => string }, fn: () => Promise<T>, after?: () => unknown): Promise<boolean> {
   try {
     const r = await fn();
-    toast(typeof what.done === "function" ? what.done(r) : what.done, "ok");
+    toast(typeof what.done === "function" ? what.done(r) : what.done, "ok", what.undo);
     try { await after?.(); } catch { /* the refresh failing is shown by its own resource */ }
     return true;
   } catch (e) {
-    toast(toPortalError(e).message, "error");
+    toast(what.fail ? what.fail(e) : toPortalError(e).message, "error");
     return false;
   }
 }
@@ -154,7 +158,8 @@ export async function run<T>(what: { doing?: string; done: string | ((r: T) => s
 /** Re-render on an interval (countdowns). */
 export function useNow(ms = 30_000): number {
   const [now, setNow] = useState(Date.now());
-  useEffect(() => { const t = setInterval(() => setNow(Date.now()), ms); return () => clearInterval(t); }, [ms]);
+  // A frame the shell has parked ticks nothing; becoming visible again re-renders at once, then resumes.
+  useEffect(() => mini.activeInterval(() => setNow(Date.now()), ms, { resume: "always" }), [ms]);
   return now;
 }
 
@@ -185,6 +190,16 @@ export function CopyButton({ text, label = "Copy" }: { text: string; label?: str
     toast(ok ? "Copied" : "Could not copy. Select the text and copy it by hand.", ok ? "ok" : "error");
   };
   return <Button size="sm" icon="copy" onClick={onClick}>{label}</Button>;
+}
+
+/** A person's initials on a colour whose text clears 4.5:1 (the kit's own avatar does not; see ./avatar). */
+export function Avatar({ name, size = 24 }: { name: string; size?: number }) {
+  const { bg, fg } = avatarLook(name);
+  return <span aria-hidden="true" style={{ width: size, height: size, flex: "none", borderRadius: "50%", background: bg, color: fg, fontSize: Math.round(size * 0.42), fontWeight: 600, display: "inline-flex", alignItems: "center", justifyContent: "center" }}>{initialsOf(name)}</span>;
+}
+
+export function Who({ name, sub, size = 24 }: { name: string; sub?: ComponentChildren; size?: number }) {
+  return <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}><Avatar name={name} size={size} /><span style={{ lineHeight: 1.25 }}>{name}{sub && <span class="muted" style={{ fontSize: textPx(11.5), display: "block", lineHeight: 1.2 }}>{sub}</span>}</span></span>;
 }
 
 export function StatusPill({ status }: { status: string }) {

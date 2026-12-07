@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { plainReason } from "./Members";
+import { asTab, failureLine, plainReason } from "./Members";
 
 describe("plainReason", () => {
   it("turns a transport failure into a next step", () => {
@@ -10,5 +10,19 @@ describe("plainReason", () => {
   });
   it("never returns an empty message", () => {
     expect(plainReason(new Error(""))).toBe("Something went wrong. Try again.");
+  });
+});
+
+describe("asTab", () => {
+  it("returns the tab the page location names, and Members for anything else", () => {
+    for (const t of ["invited", "removed", "reviews"]) expect(asTab(t)).toBe(t);
+    for (const t of ["active", "", "nope", undefined, 3]) expect(asTab(t)).toBe("active");
+  });
+});
+
+describe("failureLine", () => {
+  it("does not say the address twice", () => {
+    expect(failureLine({ email: "una@x.test", reason: "una@x.test is already a member." })).toBe("una@x.test is already a member.");
+    expect(failureLine({ email: "una@x.test", reason: "Mini cannot reach the portal." })).toBe("una@x.test: Mini cannot reach the portal.");
   });
 });

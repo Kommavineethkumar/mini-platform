@@ -351,30 +351,18 @@ describe("build-js incremental orchestration", () => {
     expect(run().skippedAll).toBe(true);
   });
 
-  it("skips retired builds while preserving source dependencies and cleaning stale packages", () => {
+  it("removes a retired package left by an older checkout and keeps it out of the catalog", () => {
     const root = makeWorkspace();
-    const retiredDir = join(root, "apps/voice-island");
-    writeJson(join(retiredDir, "package.json"), { name: "@mini-app/voice-island", scripts: { build: "vite build" } });
-    writeJson(join(retiredDir, "manifest.json"), makeManifest("dev.mini.voice-island"));
-    const retiredSource = join(retiredDir, "src/shared.ts");
-    mkdirSync(join(retiredDir, "src"), { recursive: true });
-    writeFileSync(retiredSource, "export const shared = 1;\n");
-    writeFileSync(join(root, "ui/shell/src/main.ts"), 'export { shared } from "../../../apps/voice-island/src/shared";\n');
     mkdirSync(join(root, "packages"), { recursive: true });
     const staleRetired = join(root, "packages/dev.mini.voice-island.minipkg");
     writeFileSync(staleRetired, "stale");
 
     const calls: string[][] = [];
-    const run = () => buildJs({ root, quiet: true, runCheckCase: () => {}, runBuild: makeStubBuilder(root, calls) });
-    const res = run();
-    expect(calls).toEqual([["sdk/js", "sdk/types", "ui/kit"], ["ui/shell", "apps/notes", "apps/remote"]]);
+    const res = buildJs({ root, quiet: true, runCheckCase: () => {}, runBuild: makeStubBuilder(root, calls) });
     expect(res.packed.sort()).toEqual(["notes", "remote"]);
     expect(existsSync(staleRetired)).toBe(false);
-
-    calls.length = 0;
-    writeFileSync(retiredSource, "export const shared = 2;\n");
-    expect(run().rebuilt).toEqual(["ui/shell"]);
-    expect(calls).toEqual([["ui/shell"]]);
+    const catalog = JSON.parse(readFileSync(join(root, "packages/catalog.json"), "utf8"));
+    expect(catalog.map((c: { packageId: string }) => c.packageId)).not.toContain("dev.mini.voice-island");
   });
 
   it("does not cache failed builds and supports --force rebuilds", () => {

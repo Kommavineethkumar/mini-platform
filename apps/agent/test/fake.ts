@@ -24,6 +24,7 @@ export const done = (stopReason = "end_turn", inputTokens = 10, outputTokens = 5
 export const tool = (id: string, name: string, input: unknown): ModelChunk => ({ type: "tool_use", id, name, input });
 
 export class FakePlatform implements AgentPlatform {
+  listSkillsForResume?: AgentPlatform["listSkillsForResume"];
   store = new MemoryKv();
   events: AgentEvent[] = [];
   requests: CompleteRequest[] = [];

@@ -2,8 +2,9 @@
 // still works when the frame passes only the spec'd props (tests, previews).
 import type { ComponentType } from "preact";
 import { h } from "preact";
-import * as store from "../../state";
-import { layout as layoutSignal } from "../../state/store";
+// From the store itself, not the `state/` barrel: this module is a static dependency of the store (store → state/pages →
+// pages/index → here), and a barrel inside that cycle is what Rollup reports as a circular re-export for every page chunk.
+import * as store from "../../state/store";
 
 export interface PageProps {
   params?: Record<string, unknown>;
@@ -55,7 +56,7 @@ export function adapt(Page: ComponentType<PageProps>): ComponentType<PageProps> 
 /** Finish onboarding: remember it, open the Dashboard (else the first app) and close the welcome view. */
 export function leaveOnboarding() {
   store.finishOnboarding();
-  const welcome = layoutSignal.value.items.find((i) => i.appId === "core" && i.viewId === "onboarding");
+  const welcome = store.layout.value.items.find((i) => i.appId === "core" && i.viewId === "onboarding");
   const all = store.launchable.value;
   const first = all.find((a) => a.id.split(".").pop() === "dashboard") ?? all[0];
   if (first) store.openView({ appId: first.id, placement: "replace" });

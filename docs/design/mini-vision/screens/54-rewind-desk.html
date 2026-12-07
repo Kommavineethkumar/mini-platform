@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 54 Rewind the desk</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* Rewind the desk (hub: shell.html#rewind-desk). Fork the moment, desk scope: arrangement only.
+   Composed from what Mini has: a floating bar in the .mini-menu/.mini-sheet surface (--sheet, --pop-shadow, --r-xl),
+   the kit's range input, buttons and the undo toast. The ghost is the panes' own outline, dashed. */
+.rw-bar { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); width: 620px; max-width: calc(100% - 28px); z-index: 25;
+  background: var(--sheet); border-radius: var(--r-xl); box-shadow: var(--pop-shadow); padding: 12px 14px 12px 16px; display: flex; flex-direction: column; gap: 10px; }
+.rw-top { display: flex; align-items: center; gap: 8px; font-size: var(--fs-sm); color: var(--muted); }
+.rw-top b { color: var(--ink); font-weight: 600; font-size: calc(13px * var(--text-scale)); }
+.rw-top .grow { flex: 1; }
+.rw-range { width: 100%; accent-color: var(--accent); margin: 0; }
+.rw-ticks { display: flex; justify-content: space-between; font-size: calc(11px * var(--text-scale)); color: var(--faint); margin-top: -4px; }
+.rw-ticks span[data-on="1"] { color: var(--ink); font-weight: 600; }
+.rw-now { font-size: calc(13px * var(--text-scale)); color: var(--ink); min-height: 18px; }
+.rw-now .m { color: var(--muted); }
+.rw-acts { display: flex; align-items: center; gap: 6px; }
+.rw-acts .grow { flex: 1; font-size: var(--fs-sm); color: var(--muted); }
+.rw-ghost { position: absolute; inset: 0; z-index: 20; display: grid; gap: 8px; padding: 8px; pointer-events: none;
+  background: color-mix(in srgb, var(--ground) 72%, transparent); }
+.rw-ghost .g { border: 1.5px dashed var(--accent); border-radius: var(--r-lg); background: color-mix(in srgb, var(--accent) 7%, var(--ground));
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; font-size: calc(13px * var(--text-scale)); color: var(--ink); opacity: .95; }
+.rw-ghost .g .s { color: var(--muted); font-size: var(--fs-sm); }
+@media (prefers-reduced-motion: no-preference) { .rw-ghost { animation: mini-fade var(--dur-base) var(--ease); } }
+/* Stand-ins (quiet): Notes body as 01-home, terminal as 30-cairn. */
+.notes .md-body { flex: 1; min-height: 0; overflow: auto; padding: 28px max(28px, calc((100% - 720px) / 2)) 40px; font-size: 14.5px; line-height: 1.7; }
+.notes .md-body h1 { font-size: 22px; line-height: 1.25; margin: 0 0 10px; }
+.notes .md-body p, .notes .md-body ul { margin: 0 0 12px; }
+.term { position: absolute; inset: 0; background: var(--ground); padding: 12px 16px; font: 12.5px/1.6 var(--mono); color: var(--ink); overflow: auto; white-space: pre-wrap; }
+.term .p { color: var(--accent); } .term .m { color: var(--muted); }
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+  const V = {
+    spec: { app: "browser", title: "Bulk upload API", html: `<div class="mk-app"><div class="mk-web" role="document" aria-label="Web page: Bulk upload API"><div class="w-nav"><b>Northwind Docs</b><span>Guides</span><span>API</span></div><article><div class="w-kicker">API · Uploads</div><h1>Bulk upload API</h1><div class="w-by">Updated last week</div><p>Send up to 500 records per request. Each request returns a job id you can poll.</p><p>Partial failures come back per record, so a retry only resends the rows that failed.</p></article></div></div>` },
+    notes: { app: "notes", title: "Upload retry plan", html: `<div class="mk-app"><div class="notes mini-root in-shell" style="display:flex;flex-direction:column;height:100%"><div class="md-body" role="document" aria-label="Note"><h1>Upload retry plan</h1><p>Retry only the failed rows, back off 1s, 2s, 4s.</p><ul><li>Cap the wait at 30 seconds</li><li>Log the job id with each retry</li></ul></div></div></div>` },
+    term: { app: "terminal", title: "sync-app", html: `<div class="mk-app"><div class="term" role="log" aria-label="Terminal output"><span class="p">~/sync-app $</span> npm test -- upload
+<span class="m">  upload › retries failed rows</span>  ok
+<span class="m">  upload › caps the back-off</span>    ok
+
+<span class="p">~/sync-app $</span> </div></div>` },
+    files: { app: "files", title: "fixtures", html: `<div class="mk-app"><div style="padding:16px;display:flex;flex-direction:column;gap:2px">${["rows-500.csv", "rows-failed.csv", "job-ids.json"].map((n) => `<div class="row" style="display:flex;gap:8px;align-items:center;padding:6px 8px;border-radius:7px">${I("file", 15, "var(--muted)")}<span>${n}</span></div>`).join("")}</div></div>` },
+  };
+  // Moments in the last hour: arrangement only (view ids and widths), never what is in them.
+  const MOMENTS = [
+    { t: "3:12 PM", ago: "1 h ago", panes: ["spec"], w: [1] },
+    { t: "3:25 PM", ago: "47 min ago", panes: ["spec", "notes"], w: [1.2, 1] },
+    { t: "3:40 PM", ago: "32 min ago", panes: ["spec", "notes", "term"], w: [1.2, 1, 0.9], best: true },
+    { t: "3:58 PM", ago: "14 min ago", panes: ["notes", "files"], w: [1, 0.8] },
+    { t: "Now", ago: "4:12 PM", panes: ["spec"], w: [1] },
+  ];
+  let current = { panes: ["spec"], w: [1] };
+  let f, bar = null, ghost = null;
+
+  function build() {
+    f = Mini.frame({
+      sidebar: { workspace: "Work", user: "Sam Rivera", pins: ["browser", "notes", "terminal", "files", "editor"],
+        sections: [
+          { title: "Open", rows: current.panes.map((k, i) => ({ app: V[k].app, title: V[k].title, sel: i === 0 })) },
+          { title: "Tabs", rows: [{ icon: "globe", title: "Bulk upload API", sub: "docs.northwind.example" }, { icon: "globe", title: "Retry with back-off", sub: "patterns.example" }] },
+        ] },
+      band: { url: "docs.northwind.example/api/bulk-upload", secure: true, width: 320 },
+      bandRight: `<button type="button" class="ib nodrag" id="rw-open" aria-label="Rewind the desk" title="Rewind the desk (⌥⌘Z)" aria-expanded="false">${I("history", 15)}</button>`,
+      panes: current.panes.map((k, i) => ({ app: V[k].app, title: V[k].title, html: V[k].html, width: current.w[i] })),
+      focus: 0,
+    });
+    f.band.querySelector("#rw-open").addEventListener("click", () => (bar ? close() : open()));
+  }
+
+  function drawGhost(m) {
+    if (ghost) { ghost.remove(); ghost = null; }
+    if (!m || m.t === "Now") return;
+    ghost = document.createElement("div");
+    ghost.className = "rw-ghost"; ghost.setAttribute("aria-hidden", "true");
+    ghost.style.gridTemplateColumns = m.w.map((w) => `minmax(0, ${w}fr)`).join(" ");
+    ghost.innerHTML = m.panes.map((k) => `<div class="g">${Mini.appIcon(V[k].app, 22)}<span>${esc(Mini.appName(V[k].app))} · ${esc(V[k].title)}</span><span class="s">Here at ${esc(m.t)}</span></div>`).join("");
+    f.main.appendChild(ghost);
+  }
+
+  function open() {
+    const last = MOMENTS.length - 1;
+    bar = document.createElement("div");
+    bar.className = "rw-bar"; bar.setAttribute("role", "dialog"); bar.setAttribute("aria-label", "Rewind the desk");
+    bar.innerHTML = `<div class="rw-top">${I("history", 14)}<b>Rewind the desk</b><span>Last hour</span><span class="grow"></span><span>Arrangement only, never what is in the panes</span><button type="button" class="ib" id="rw-x" aria-label="Close" title="Close (Esc)">${I("x", 14)}</button></div>
+  <label for="rw-range" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Moment to look at</label>
+  <input type="range" id="rw-range" class="rw-range" min="0" max="${last}" step="1" value="${last}">
+  <div class="rw-ticks" aria-hidden="true">${MOMENTS.map((m, i) => `<span data-i="${i}">${esc(m.t)}</span>`).join("")}</div>
+  <div class="rw-now" id="rw-now" aria-live="polite"></div>
+  <div class="rw-acts"><span class="grow" id="rw-hint">Drag back, or use the arrow keys. Enter steps in.</span><button type="button" class="btn sm" id="rw-cancel">Cancel</button><button type="button" class="btn primary sm" id="rw-go" disabled>Step back into it</button></div>`;
+    f.main.appendChild(bar);
+    f.band.querySelector("#rw-open").setAttribute("aria-expanded", "true");
+    const r = bar.querySelector("#rw-range");
+    const show = () => {
+      const m = MOMENTS[+r.value];
+      bar.querySelectorAll(".rw-ticks span").forEach((s) => s.dataset.on = s.dataset.i === r.value ? "1" : "");
+      bar.querySelector("#rw-now").innerHTML = m.t === "Now"
+        ? `Now <span class="m">· ${esc(m.ago)} · the desk as it is</span>`
+        : `${esc(m.t)} <span class="m">· ${esc(m.ago)} · ${m.panes.length} pane${m.panes.length > 1 ? "s" : ""}: ${m.panes.map((k) => esc(Mini.appName(V[k].app))).join(", ")}${m.best ? " · longest you kept one arrangement" : ""}</span>`;
+      bar.querySelector("#rw-go").disabled = m.t === "Now";
+      drawGhost(m);
+    };
+    r.addEventListener("input", show);
+    r.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); commit(); } });
+    bar.querySelector("#rw-x").addEventListener("click", close);
+    bar.querySelector("#rw-cancel").addEventListener("click", close);
+    bar.querySelector("#rw-go").addEventListener("click", commit);
+    show(); r.focus();
+  }
+  function close() {
+    if (ghost) ghost.remove(); ghost = null;
+    if (bar) bar.remove(); bar = null;
+    const b = f.band.querySelector("#rw-open"); b.setAttribute("aria-expanded", "false"); b.focus();
+  }
+  function commit() {
+    const m = MOMENTS[+bar.querySelector("#rw-range").value];
+    if (m.t === "Now") return;
+    const before = current;
+    current = { panes: m.panes.slice(), w: m.w.slice() };
+    bar = null; ghost = null; build();
+    Mini.toast({ text: `Desk back to ${m.t}`, sub: "Pages reopen where they are now · Undo for 1 day", icon: "history", ms: 10000,
+      undo: () => { current = before; build(); Mini.toast({ text: "Desk put back", sub: "As it was at 4:12 PM", icon: "check" }); } });
+  }
+  document.addEventListener("keydown", (e) => {
+    if (e.altKey && (e.metaKey || e.ctrlKey) && (e.key === "z" || e.key === "Z" || e.code === "KeyZ")) { e.preventDefault(); bar ? close() : open(); }
+    else if (e.key === "Escape" && bar) { e.preventDefault(); close(); }
+  });
+
+  build();
+  // The wrong drag just happened: the split collapsed to one pane. Say so once, with the way back.
+  Mini.toast({ text: "Notes and Terminal closed", sub: "Rewind the desk brings the split back", icon: "history", ms: 0,
+    actions: [{ label: "Rewind", run: () => { if (!bar) open(); const r = bar.querySelector("#rw-range"); r.value = "2"; r.dispatchEvent(new Event("input")); } }] });
+})();
+</script>
+</body>
+</html>

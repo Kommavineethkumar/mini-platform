@@ -282,6 +282,43 @@ describe("tombstone catalog capacity (review P1)", () => {
   });
 });
 
+describe("tombstone catalog reads in batches", () => {
+  class BatchKv extends TestKv {
+    batches: string[][] = [];
+    async getMany(keys: readonly string[]): Promise<unknown[]> {
+      this.batches.push([...keys]);
+      return Promise.all(keys.map((k) => super.get(k)));
+    }
+  }
+
+  it("reads every shard's page in one round trip, and a full page's next page in the next one", async () => {
+    const kv = new BatchKv();
+    const s = new AgentStore(kv);
+    await s.saveConversation(conv("b1"));
+    await s.saveConversation(conv("b2"));
+    const d = tombstoneDigest("b1");
+    const filler = Array.from({ length: CATALOG_PAGE_MAX }, (_, i) => `${d[0]}${i.toString(16).padStart(63, "0")}`);
+    await kv.set(tombstoneCatalogKey(d, 0), filler);
+    await s.deleteConversation("b1");
+    // An older version writes the chat back: the digest on the shard's second page still catches it.
+    await kv.set(K.conv("b1"), conv("b1"));
+    await kv.set(K.convIndex, [{ id: "b1", title: "Chat b1", updatedAt: 9 }, { id: "b2", title: "Chat b2", updatedAt: 8 }]);
+    const fresh = new AgentStore(kv);
+    kv.batches = [];
+    expect((await fresh.listConversations()).map((x) => x.id)).toEqual(["b2"]);
+    const catalog = kv.batches.filter((b) => b.some((k) => k.startsWith("conversations:tombstones")));
+    expect(catalog[0]).toHaveLength(1 + 16);
+    expect(catalog[1]).toEqual([tombstoneCatalogKey(d, 1)]);
+    // The full page is cached: the next listing reads only the pages that can still change, in one batch.
+    kv.batches = [];
+    await fresh.listConversations();
+    const again = kv.batches.filter((b) => b.some((k) => k.startsWith("conversations:tombstones")));
+    expect(again).toHaveLength(1);
+    expect(again[0]).not.toContain(tombstoneCatalogKey(d, 0));
+    expect(again[0]).toContain(tombstoneCatalogKey(d, 1));
+  });
+});
+
 describe("mixed clients: versions older than tombstones (review P1)", () => {
   it("an older client overwriting a fenced run mid-deletion (plain write) is fenced again before the deletion completes", async () => {
     const kv = new TestKv();

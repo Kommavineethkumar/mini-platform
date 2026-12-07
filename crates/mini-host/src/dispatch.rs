@@ -2,7 +2,7 @@
 
 use crate::acp_turn::{Permission, PermissionAsk};
 use crate::apps;
-use crate::state::{HostState, PendingUi, S};
+use crate::state::{ActionSlot, HostState, PendingUi, S};
 use mini_contract::{
     new_id, now_ms, ActionDef, Actor, ApprovalRequest, Context, Decision, ErrorCode, Event, Grant, Handler,
     InstalledApp, InvokeRequest, InvokeResponse, MiniError, MiniResult, RequestKind, RequestStatus, Risk, Rule,
@@ -159,21 +159,7 @@ fn rule_scope_applies(rule: &Rule, ctx: &Context) -> bool {
     }
     match &rule.scope {
         None => true,
-        Some(s) => apps::in_context(
-            &InstalledApp {
-                id: String::new(),
-                version: String::new(),
-                manifest: blank_manifest(),
-                scope: s.clone(),
-                enabled: true,
-                required: false,
-                source: String::new(),
-                sha256: String::new(),
-                installed_at: 0,
-                dir: Default::default(),
-            },
-            ctx,
-        ),
+        Some(s) => apps::scope_in_context(s, ctx),
     }
 }
 
@@ -197,6 +183,7 @@ pub(crate) fn blank_manifest() -> mini_contract::Manifest {
         min_host: None,
         max_host: None,
         data_version: 0,
+        host_api: None,
         engine: None,
         widgets: vec![],
         intents: vec![],
@@ -276,12 +263,13 @@ pub fn live_rules(state: &HostState) -> MiniResult<Arc<Vec<Rule>>> {
         }
     }
     let mut rules = state.store.rule_list()?;
-    let expiring = state.store.kv_list(RULE_EXPIRY_NS, "")?;
+    // One query for every expiry row (was a key list plus one `kv_get` per rule).
+    let expiring = state.store.kv_get_prefix(RULE_EXPIRY_NS, "")?;
     let mut earliest_exp: Option<i64> = None;
     if !expiring.is_empty() {
         let mut dead = Vec::new();
-        for id in expiring {
-            match state.store.kv_get(RULE_EXPIRY_NS, &id)?.and_then(|v| v.as_i64()) {
+        for (id, v) in expiring {
+            match v.as_i64() {
                 Some(at) if at <= now => dead.push(id),
                 Some(at) => earliest_exp = Some(earliest_exp.map_or(at, |cur| cur.min(at))),
                 None => dead.push(id),
@@ -908,38 +896,36 @@ pub fn ask_question(state: &HostState, actor: &Actor, args: &Value) -> MiniResul
 /// The app that declares `action` here. Installs refuse action ids another app already declares;
 /// if two visible apps still declare the same id (installed before that check), nothing runs.
 pub fn find_action(state: &HostState, ctx: &Context, action: &str) -> MiniResult<(InstalledApp, ActionDef)> {
-    let mut found: Option<(InstalledApp, ActionDef)> = None;
-    for app in apps::visible_apps(state, ctx)? {
-        if !app.enabled {
-            continue;
+    // The context's action index (rebuilt after any app change) answers without a scan; only the app that answers is copied.
+    let index = state.action_index(ctx)?;
+    match index.actions.get(action) {
+        // An enabled winner passed the namespace guard, so its stored copy is the guarded one `visible_apps` returns.
+        Some(&ActionSlot::One(i, k)) => {
+            let app = &index.apps[i];
+            return Ok((app.clone(), app.manifest.actions[k].clone()));
         }
-        if let Some(def) = app.manifest.action(action) {
-            if let Some((first, _)) = &found {
-                return Err(MiniError::new(
-                    ErrorCode::Conflict,
-                    format!("Both {} and {} declare {action}. Remove one of them to use it.", first.manifest.name, app.manifest.name),
-                ));
-            }
-            let def = def.clone();
-            found = Some((app, def));
+        Some(&ActionSlot::Conflict(first, second)) => {
+            let (first, second) = (&index.apps[first].manifest.name, &index.apps[second].manifest.name);
+            return Err(MiniError::new(ErrorCode::Conflict, format!("Both {first} and {second} declare {action}. Remove one of them to use it.")));
         }
+        None => {}
     }
-    if found.is_none() && action.starts_with("mcp.") {
+    if action.starts_with("mcp.") {
         if let Some((cfg, _, def)) = state.mcp.lookup(state, action) {
             return Ok((crate::mcp_client::McpHub::synthetic_app(&cfg.name), def));
         }
     }
-    found.ok_or_else(|| MiniError::not_found(format!("No installed app provides {action} here.")))
+    Err(MiniError::not_found(format!("No installed app provides {action} here.")))
 }
 
 /// `ctx` if it names a context the person has (a local workspace, or a workspace/project in a
 /// connected account's tree), filled in from the tree so `org` and `account` are always right.
 pub fn known_context(state: &HostState, ctx: &Context) -> MiniResult<Option<Context>> {
     if ctx.workspace.starts_with("local:") {
-        let ok = ctx.account.is_none() && ctx.org.is_none() && ctx.project.is_none() && state.store.workspace_get(&ctx.workspace)?.is_some();
+        let ok = ctx.account.is_none() && ctx.org.is_none() && ctx.project.is_none() && state.cached_workspace(&ctx.workspace)?.is_some();
         return Ok(ok.then(|| Context { workspace: ctx.workspace.clone(), ..Default::default() }));
     }
-    for a in state.store.account_list()? {
+    for a in state.cached_accounts()?.iter() {
         if ctx.account.as_deref().is_some_and(|x| x != a.id) {
             continue;
         }
@@ -1003,7 +989,9 @@ pub fn claim_task(state: &HostState, actor: &Actor, task: &str) {
 }
 
 /// End a task (its `allow_task` approvals stop working). Only the task's owner may end it; a task
-/// nobody has used yet becomes the caller's.
+/// nobody has used yet becomes the caller's. The task is remembered as ended first, so its approvals are refused at
+/// once even if the store write fails; then the store expires its pending requests and `allow_task` approvals (see
+/// [`mini_store::Store::requests_expire_for_task`]), which keeps them dead after a restart or a prune.
 pub fn end_task(state: &HostState, caller: &Actor, task: &str) -> MiniResult<()> {
     let me = task_owner(caller).ok_or_else(|| MiniError::forbidden("Only apps and agents end tasks."))?;
     let mut owners = state.task_owners.lock().unwrap();
@@ -1012,20 +1000,55 @@ pub fn end_task(state: &HostState, caller: &Actor, task: &str) -> MiniResult<()>
         return Err(MiniError::forbidden("That task belongs to another app or agent."));
     }
     drop(owners);
-    state.ended_tasks.lock().unwrap().insert(task.to_string());
-    expire_questions(state, Some(task), None);
+    let ended = {
+        let mut ended = state.ended_tasks.lock().unwrap();
+        ended.insert(task.to_string());
+        ended.len()
+    };
+    announce_decided(state, state.store.requests_expire_for_task(task)?);
+    if ended > ENDED_TASKS_CAP && ended % ENDED_TASKS_PRUNE_STRIDE == 0 {
+        prune_ended_tasks(state);
+    }
     Ok(())
+}
+
+/// Ended tasks kept in memory before [`prune_ended_tasks`] looks for ones that no longer matter.
+pub const ENDED_TASKS_CAP: usize = 4096;
+/// Past the cap, a prune is tried at every this many ended tasks (each try is one indexed query; no row is decoded).
+pub const ENDED_TASKS_PRUNE_STRIDE: usize = 256;
+
+/// Forget ended tasks (and their owners) that no request names any more. Ending a task already expired its pending requests and
+/// `allow_task` approvals in the store, so an ended task only matters while an allowed or pending request still carries its id
+/// (one decided or created since, or an allowed row of another kind); the rest are dropped. If the store can't be read, nothing is.
+pub fn prune_ended_tasks(state: &HostState) -> usize {
+    let Ok(live) = state.store.request_live_tasks() else { return 0 };
+    let mut ended = state.ended_tasks.lock().unwrap();
+    let mut owners = state.task_owners.lock().unwrap();
+    let before = ended.len();
+    ended.retain(|t| {
+        let keep = live.contains(t);
+        if !keep {
+            owners.remove(t);
+        }
+        keep
+    });
+    before - ended.len()
 }
 
 /// Expire the pending questions of a run that ended (or of an app that was stopped) and wake their waiters.
 pub fn expire_questions(state: &HostState, task: Option<&str>, app_id: Option<&str>) {
     if let Ok(ids) = state.store.questions_expire_for(task, app_id) {
-        for id in ids {
-            if let Ok(Some(r)) = state.store.request_get(&id) {
-                state.emit(Event::new("request.decided", json!({ "request": r })));
-            }
-            let _ = state.decided.send(id);
+        announce_decided(state, ids);
+    }
+}
+
+/// Emit `request.decided` for requests the store just closed and wake their waiters.
+fn announce_decided(state: &HostState, ids: Vec<String>) {
+    for id in ids {
+        if let Ok(Some(r)) = state.store.request_get(&id) {
+            state.emit(Event::new("request.decided", json!({ "request": r })));
         }
+        let _ = state.decided.send(id);
     }
 }
 
@@ -1377,15 +1400,45 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
             // refreshes would fill the log (CR RC5). Writes, other actors and other apps' actions are always logged.
             let own_quiet_read = def.side_effect == SideEffect::None && matches!(&actor, Actor::App { app_id } if app_id == &app.id);
             if !own_quiet_read {
-                state.log(&actor, Some(&app.id), "action.invoke", Some(&def.id), format!("{}: {}", actor.label(), def.title), "ok", detail, task, log_ctx);
+                let summary = format!("{}: {}", actor.label(), def.title);
+                log_invoke(state, InvokeLog { actor, app_id: app.id, action: def.id, summary, result: "ok", detail, task: req.task, context: ctx }).await;
             }
             Ok(InvokeResponse::Ok { output, invocation })
         }
         Err(e) => {
             let mut detail = detail;
             detail["error"] = json!(e);
-            state.log(&actor, Some(&app.id), "action.invoke", Some(&def.id), format!("{}: {} failed", actor.label(), def.title), "error", detail, task, log_ctx);
+            let summary = format!("{}: {} failed", actor.label(), def.title);
+            log_invoke(state, InvokeLog { actor, app_id: app.id, action: def.id, summary, result: "error", detail, task: req.task, context: ctx }).await;
             Err(e)
+        }
+    }
+}
+
+/// The `action.invoke` activity row of one call.
+struct InvokeLog {
+    actor: Actor,
+    app_id: String,
+    action: String,
+    summary: String,
+    result: &'static str,
+    detail: Value,
+    task: Option<String>,
+    context: Context,
+}
+
+/// Write the `action.invoke` row on the blocking pool: the insert is synchronous SQLite on the writer connection and can wait
+/// for its lock, which must not stall an async worker. Awaited, so the row is readable (and `activity.appended` sent) before the
+/// reply goes out, as when it was written inline; a caller that gives up meanwhile no longer loses the row.
+async fn log_invoke(state: &S, row: InvokeLog) {
+    let st = state.clone();
+    let write = move || {
+        let InvokeLog { actor, app_id, action, summary, result, detail, task, context } = row;
+        st.log(&actor, Some(&app_id), "action.invoke", Some(&action), summary, result, detail, task.as_deref(), Some(&context));
+    };
+    if let Err(e) = tokio::task::spawn_blocking(write).await {
+        if e.is_panic() {
+            std::panic::resume_unwind(e.into_panic());
         }
     }
 }
@@ -1425,12 +1478,7 @@ async fn execute(
             }
         }
         Handler::Ui => {
-            let (tx, rx) = tokio::sync::oneshot::channel();
-            state
-                .ui_pending
-                .lock()
-                .unwrap()
-                .insert(invocation.to_string(), PendingUi { app_id: app.id.clone(), tx });
+            let (waiting, rx) = UiWait::register(state, invocation, &app.id);
             state.emit(
                 Event::new(
                     "action.ui_invoke",
@@ -1439,7 +1487,7 @@ async fn execute(
                 .for_app(&app.id),
             );
             let res = tokio::time::timeout(UI_TIMEOUT, rx).await;
-            state.ui_pending.lock().unwrap().remove(invocation);
+            drop(waiting);
             match res {
                 Ok(Ok(r)) => r,
                 Ok(Err(_)) => Err(MiniError::internal("The app view closed before answering.")),
@@ -1448,6 +1496,29 @@ async fn execute(
                     format!("{} did not answer within 30 s. Is its view open?", app.manifest.name),
                 )),
             }
+        }
+    }
+}
+
+/// A `handler: "ui"` invocation waiting in `ui_pending`. Dropping it removes the entry, so a caller that gives up mid-wait
+/// (a closed socket or a cancelled request drops the invoke future) does not leave it behind.
+struct UiWait<'a> {
+    state: &'a HostState,
+    invocation: &'a str,
+}
+
+impl<'a> UiWait<'a> {
+    fn register(state: &'a HostState, invocation: &'a str, app_id: &str) -> (Self, tokio::sync::oneshot::Receiver<MiniResult<Value>>) {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        state.ui_pending.lock().unwrap().insert(invocation.to_string(), PendingUi { app_id: app_id.to_string(), tx });
+        (Self { state, invocation }, rx)
+    }
+}
+
+impl Drop for UiWait<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut pending) = self.state.ui_pending.lock() {
+            pending.remove(self.invocation);
         }
     }
 }
@@ -1555,5 +1626,659 @@ mod tests {
         assert!(!set_aside_by_ceiling(true, &org_allow));
         assert!(!set_aside_by_ceiling(false, &rules[0]));
         assert!(set_aside_by_ceiling(true, &rules[0]));
+    }
+
+    // ---------------------------------------------------------------- dispatch hot paths (W2a-A)
+
+    use crate::{HostBuilder, S};
+
+    fn host() -> (tempfile::TempDir, crate::Host) {
+        let dir = tempfile::tempdir().unwrap();
+        let host = HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).ui_dir(None).build().unwrap();
+        (dir, host)
+    }
+
+    fn action(id: &str) -> ActionDef {
+        ActionDef {
+            id: id.into(),
+            title: format!("Do {id}"),
+            description: "An action with a schema about the size real apps declare.".into(),
+            input: json!({"type": "object", "properties": {"title": {"type": "string", "maxLength": 200}, "body": {"type": "string"}, "tags": {"type": "array", "items": {"type": "string"}}}, "required": ["title"]}),
+            output: json!({"type": "object", "properties": {"id": {"type": "string"}}}),
+            side_effect: SideEffect::Local,
+            handler: Handler::Ui,
+            timeout_ms: None,
+            view: None,
+            reads: None,
+        }
+    }
+
+    /// A stored install of `id` declaring `actions`, from `source`, in `scope`.
+    fn app(id: &str, actions: &[&str], scope: Scope, source: &str, enabled: bool) -> InstalledApp {
+        let manifest = mini_contract::Manifest {
+            schema: "mini.app/v1".into(),
+            id: id.into(),
+            name: format!("App {id}"),
+            version: "1.0.0".into(),
+            publisher: mini_contract::Publisher { id: id.split('.').take(2).collect::<Vec<_>>().join("."), name: "Somebody".into() },
+            description: "x".repeat(200),
+            actions: actions.iter().map(|a| action(a)).collect(),
+            ..Default::default()
+        };
+        InstalledApp {
+            id: id.into(),
+            version: "1.0.0".into(),
+            manifest,
+            scope,
+            enabled,
+            required: false,
+            source: source.into(),
+            sha256: "0".repeat(64),
+            installed_at: now_ms(),
+            dir: std::env::temp_dir().join("mini-dispatch-test-not-used"),
+        }
+    }
+
+    fn user() -> Scope {
+        Scope { kind: ScopeKind::User, id: None }
+    }
+
+    /// `find_action` as it was before it borrowed the cached list: the clone of every visible app, then the same scan.
+    fn find_action_cloning(state: &HostState, ctx: &Context, action: &str) -> MiniResult<(InstalledApp, ActionDef)> {
+        let mut found: Option<(InstalledApp, ActionDef)> = None;
+        for app in apps::visible_apps(state, ctx)? {
+            if !app.enabled {
+                continue;
+            }
+            if let Some(def) = app.manifest.action(action) {
+                if found.is_some() {
+                    return Err(MiniError::new(ErrorCode::Conflict, "both"));
+                }
+                let def = def.clone();
+                found = Some((app, def));
+            }
+        }
+        found.ok_or_else(|| MiniError::not_found("none"))
+    }
+
+    /// `find_action` as it was before the action index: `visible_indices` and a manifest scan on every call.
+    fn find_action_scan(state: &HostState, ctx: &Context, action: &str) -> MiniResult<(InstalledApp, ActionDef)> {
+        let all = state.cached_apps()?;
+        let mut found: Option<(&InstalledApp, &ActionDef)> = None;
+        for (i, enabled) in apps::visible_indices(&all, ctx) {
+            if !enabled {
+                continue;
+            }
+            let app = &all[i];
+            if let Some(def) = app.manifest.action(action) {
+                if let Some((first, _)) = found {
+                    return Err(MiniError::new(
+                        ErrorCode::Conflict,
+                        format!("Both {} and {} declare {action}. Remove one of them to use it.", first.manifest.name, app.manifest.name),
+                    ));
+                }
+                found = Some((app, def));
+            }
+        }
+        if let Some((app, def)) = found {
+            return Ok((app.clone(), def.clone()));
+        }
+        Err(MiniError::not_found(format!("No installed app provides {action} here.")))
+    }
+
+    /// `(app id, scope, action id)` or the error, for comparing answers.
+    fn answer(r: MiniResult<(InstalledApp, ActionDef)>) -> Result<(String, Scope, String), (ErrorCode, String)> {
+        r.map(|(a, d)| (a.id, a.scope, d.id)).map_err(|e| (e.code, e.message))
+    }
+
+    /// The index `find_action` used last for `ctx`, if one is cached for the current app list.
+    fn cached_index(st: &HostState, ctx: &Context) -> Option<Arc<crate::state::ActionIndex>> {
+        let apps = st.cached_apps().unwrap();
+        let g = st.caches.action_index.read().unwrap();
+        g.iter().find(|ix| Arc::ptr_eq(&ix.apps, &apps) && ix.workspace == ctx.workspace && ix.project == ctx.project && ix.org == ctx.org).cloned()
+    }
+
+    #[test]
+    fn the_action_index_answers_exactly_what_the_scan_answered() {
+        let (_d, h) = host();
+        let st = &h.state;
+        let ws = |id: &str| Scope { kind: ScopeKind::Workspace, id: Some(id.into()) };
+        let project = Scope { kind: ScopeKind::Project, id: Some("p".into()) };
+        let org = Scope { kind: ScopeKind::Org, id: Some("o".into()) };
+        st.store.app_upsert(&app("com.acme.notes", &["notes.make.v1"], user(), "file", true)).unwrap();
+        st.store.app_upsert(&app("com.acme.notes", &["notes.make.v1", "notes.ws.v1"], ws("w"), "file", true)).unwrap();
+        // the project copy is switched off: the workspace copy must still answer there, not a false conflict or nothing
+        st.store.app_upsert(&app("com.acme.notes", &["notes.make.v1", "notes.p.v1"], project.clone(), "file", false)).unwrap();
+        st.store.app_upsert(&app("com.acme.proj", &["proj.run.v1"], project, "file", true)).unwrap();
+        st.store.app_upsert(&app("com.acme.org", &["org.run.v1", "shared.go.v1"], org, "file", true)).unwrap();
+        st.store.app_upsert(&app("com.acme.other", &["shared.go.v1"], ws("w"), "file", true)).unwrap();
+        st.store.app_upsert(&app("com.acme.dup", &["dup.run.v1", "dup.run.v1"], user(), "file", true)).unwrap();
+        st.store.app_upsert(&app("com.acme.off", &["off.run.v1"], user(), "file", false)).unwrap();
+        st.store.app_upsert(&app("dev.mini.forged", &["forged.run.v1"], user(), "file", true)).unwrap();
+        st.store.app_upsert(&app("dev.mini.real", &["real.run.v1"], user(), "local", true)).unwrap();
+        let ids = [
+            "notes.make.v1", "notes.ws.v1", "notes.p.v1", "proj.run.v1", "org.run.v1", "shared.go.v1", "dup.run.v1", "off.run.v1", "forged.run.v1",
+            "real.run.v1", "none.v1",
+        ];
+        let ctxs = [
+            Context::default(),
+            Context { workspace: "w".into(), ..Default::default() },
+            Context { workspace: "w".into(), project: Some("p".into()), ..Default::default() },
+            Context { workspace: "w".into(), org: Some("o".into()), ..Default::default() },
+            Context { workspace: "x".into(), org: Some("o".into()), project: Some("p".into()), ..Default::default() },
+        ];
+        for ctx in &ctxs {
+            for id in ids {
+                assert_eq!(answer(find_action(st, ctx, id)), answer(find_action_scan(st, ctx, id)), "{id} in {ctx:?}");
+            }
+        }
+        let in_w_org = &ctxs[3];
+        assert_eq!(find_action(st, in_w_org, "shared.go.v1").unwrap_err().code, ErrorCode::Conflict);
+        assert_eq!(find_action(st, &ctxs[0], "dup.run.v1").unwrap().0.id, "com.acme.dup");
+        assert_eq!(find_action(st, &ctxs[2], "notes.make.v1").unwrap().0.scope.kind, ScopeKind::Workspace);
+        assert_eq!(find_action(st, &ctxs[2], "notes.p.v1").unwrap_err().code, ErrorCode::NotFound);
+    }
+
+    #[test]
+    fn the_action_index_is_rebuilt_after_every_app_change() {
+        let (_d, h) = host();
+        let st = &h.state;
+        let ctx = Context { workspace: "w".into(), ..Default::default() };
+        st.store.app_upsert(&app("com.acme.notes", &["notes.make.v1"], user(), "file", true)).unwrap();
+        assert!(cached_index(st, &ctx).is_none());
+        assert_eq!(find_action(st, &ctx, "notes.make.v1").unwrap().0.id, "com.acme.notes");
+        let primed = cached_index(st, &ctx).expect("the first lookup caches the index");
+        let pos = primed.apps.iter().position(|a| a.id == "com.acme.notes").unwrap();
+        assert_eq!(primed.actions.get("notes.make.v1"), Some(&ActionSlot::One(pos, 0)));
+        // a hit reuses the very index
+        find_action(st, &ctx, "notes.make.v1").unwrap();
+        assert!(Arc::ptr_eq(&primed, &cached_index(st, &ctx).unwrap()));
+        let rebuilt = |before: &Arc<crate::state::ActionIndex>| {
+            let now = cached_index(st, &ctx).expect("cached again");
+            assert!(!Arc::ptr_eq(before, &now), "the index was rebuilt");
+            now
+        };
+
+        // install
+        st.store.app_upsert(&app("com.acme.todo", &["todo.add.v1"], user(), "file", true)).unwrap();
+        assert_eq!(find_action(st, &ctx, "todo.add.v1").unwrap().0.id, "com.acme.todo");
+        let ix = rebuilt(&primed);
+        // disable, then enable
+        assert!(st.store.app_set_enabled("com.acme.todo", &user(), false).unwrap());
+        assert_eq!(find_action(st, &ctx, "todo.add.v1").unwrap_err().code, ErrorCode::NotFound);
+        let ix = rebuilt(&ix);
+        assert!(st.store.app_set_enabled("com.acme.todo", &user(), true).unwrap());
+        assert_eq!(find_action(st, &ctx, "todo.add.v1").unwrap().0.id, "com.acme.todo");
+        let ix = rebuilt(&ix);
+        // update: an action added and one dropped
+        st.store.app_upsert(&app("com.acme.todo", &["todo.list.v1"], user(), "file", true)).unwrap();
+        assert_eq!(find_action(st, &ctx, "todo.list.v1").unwrap().1.id, "todo.list.v1");
+        assert_eq!(find_action(st, &ctx, "todo.add.v1").unwrap_err().code, ErrorCode::NotFound);
+        let ix = rebuilt(&ix);
+        // uninstall
+        assert!(st.store.app_delete("com.acme.todo", &user()).unwrap());
+        assert_eq!(find_action(st, &ctx, "todo.list.v1").unwrap_err().code, ErrorCode::NotFound);
+        let ix = rebuilt(&ix);
+        // namespace: a first-party install answers; the same id re-installed from a file breaks the rule and answers nothing
+        st.store.app_upsert(&app("dev.mini.tool", &["tool.run.v1"], user(), "local", true)).unwrap();
+        assert_eq!(find_action(st, &ctx, "tool.run.v1").unwrap().0.source, "local");
+        let ix = rebuilt(&ix);
+        st.store.app_upsert(&app("dev.mini.tool", &["tool.run.v1"], user(), "file", true)).unwrap();
+        assert_eq!(find_action(st, &ctx, "tool.run.v1").unwrap_err().code, ErrorCode::NotFound);
+        let ix = rebuilt(&ix);
+        // the startup quarantine switches it off in the store: a new list, a new index, still nothing
+        assert_eq!(apps::quarantine_namespace_violations(st).unwrap(), vec!["dev.mini.tool".to_string()]);
+        assert_eq!(find_action(st, &ctx, "tool.run.v1").unwrap_err().code, ErrorCode::NotFound);
+        let ix = rebuilt(&ix);
+        assert!(!ix.actions.contains_key("tool.run.v1"));
+        // only the current list's indexes are kept
+        let apps_now = st.cached_apps().unwrap();
+        assert!(st.caches.action_index.read().unwrap().iter().all(|i| Arc::ptr_eq(&i.apps, &apps_now)));
+    }
+
+    #[test]
+    fn each_context_keeps_its_own_action_index() {
+        let (_d, h) = host();
+        let st = &h.state;
+        let ws = |id: &str| Scope { kind: ScopeKind::Workspace, id: Some(id.into()) };
+        st.store.app_upsert(&app("com.acme.a", &["a.run.v1"], ws("a"), "file", true)).unwrap();
+        st.store.app_upsert(&app("com.acme.b", &["b.run.v1"], ws("b"), "file", true)).unwrap();
+        st.store.app_upsert(&app("com.acme.p", &["p.run.v1"], Scope { kind: ScopeKind::Project, id: Some("p".into()) }, "file", true)).unwrap();
+        let a = Context { workspace: "a".into(), ..Default::default() };
+        let b = Context { workspace: "b".into(), ..Default::default() };
+        let a_in_p = Context { workspace: "a".into(), project: Some("p".into()), ..Default::default() };
+        for _ in 0..2 {
+            assert_eq!(find_action(st, &a, "a.run.v1").unwrap().0.id, "com.acme.a");
+            assert_eq!(find_action(st, &a, "b.run.v1").unwrap_err().code, ErrorCode::NotFound);
+            assert_eq!(find_action(st, &b, "b.run.v1").unwrap().0.id, "com.acme.b");
+            assert_eq!(find_action(st, &b, "a.run.v1").unwrap_err().code, ErrorCode::NotFound);
+            assert_eq!(find_action(st, &a, "p.run.v1").unwrap_err().code, ErrorCode::NotFound);
+            assert_eq!(find_action(st, &a_in_p, "p.run.v1").unwrap().0.id, "com.acme.p");
+            assert_eq!(find_action(st, &a_in_p, "a.run.v1").unwrap().0.id, "com.acme.a");
+        }
+        assert_eq!(st.caches.action_index.read().unwrap().len(), 3);
+        // bounded: many contexts keep only the newest few, and answers stay right
+        for i in 0..3 * crate::state::ACTION_INDEX_CONTEXTS {
+            let ctx = Context { workspace: format!("w{i}"), ..Default::default() };
+            assert_eq!(find_action(st, &ctx, "a.run.v1").unwrap_err().code, ErrorCode::NotFound);
+        }
+        assert_eq!(st.caches.action_index.read().unwrap().len(), crate::state::ACTION_INDEX_CONTEXTS);
+        assert_eq!(find_action(st, &a, "a.run.v1").unwrap().0.id, "com.acme.a");
+    }
+
+    #[test]
+    fn find_action_picks_the_scope_winner_and_never_a_switched_off_or_namespace_breaking_install() {
+        let (_d, h) = host();
+        let st = &h.state;
+        let ws = Scope { kind: ScopeKind::Workspace, id: Some("w".into()) };
+        st.store.app_upsert(&app("com.acme.notes", &["notes.make.v1"], user(), "file", true)).unwrap();
+        st.store.app_upsert(&app("com.acme.notes", &["notes.make.v1", "notes.ws.v1"], ws.clone(), "file", true)).unwrap();
+        // switched off: its actions are not resolvable
+        st.store.app_upsert(&app("com.acme.off", &["off.run.v1"], user(), "file", false)).unwrap();
+        // a non-Mini copy claiming Mini's namespace counts as switched off whatever its flag says (the quarantine rule)
+        st.store.app_upsert(&app("dev.mini.forged", &["forged.run.v1"], user(), "file", true)).unwrap();
+        let in_w = Context { workspace: "w".into(), ..Default::default() };
+        let elsewhere = Context { workspace: "other".into(), ..Default::default() };
+
+        let (a, d) = find_action(st, &in_w, "notes.ws.v1").unwrap();
+        assert_eq!((a.scope.kind, d.id.as_str(), a.enabled), (ScopeKind::Workspace, "notes.ws.v1", true));
+        assert_eq!(find_action(st, &elsewhere, "notes.ws.v1").unwrap_err().code, ErrorCode::NotFound);
+        assert_eq!(find_action(st, &elsewhere, "notes.make.v1").unwrap().0.scope.kind, ScopeKind::User);
+        assert_eq!(find_action(st, &in_w, "off.run.v1").unwrap_err().code, ErrorCode::NotFound);
+        assert_eq!(find_action(st, &in_w, "forged.run.v1").unwrap_err().code, ErrorCode::NotFound);
+        // same answers as the cloning scan, app for app
+        for (ctx, id) in [(&in_w, "notes.ws.v1"), (&elsewhere, "notes.make.v1"), (&in_w, "notes.make.v1")] {
+            let (a, d) = find_action(st, ctx, id).unwrap();
+            let (b, e) = find_action_cloning(st, ctx, id).unwrap();
+            assert_eq!((a.scope, a.enabled, a.manifest, d), (b.scope, b.enabled, b.manifest, e));
+        }
+        // an install, update or uninstall is seen on the next call (the app list cache follows the store revision)
+        st.store.app_upsert(&app("com.acme.off", &["off.run.v1"], user(), "file", true)).unwrap();
+        assert_eq!(find_action(st, &in_w, "off.run.v1").unwrap().0.id, "com.acme.off");
+        st.store.app_delete("com.acme.off", &user()).unwrap();
+        assert_eq!(find_action(st, &in_w, "off.run.v1").unwrap_err().code, ErrorCode::NotFound);
+    }
+
+    #[test]
+    fn two_visible_apps_declaring_one_action_resolve_to_neither() {
+        let (_d, h) = host();
+        let st = &h.state;
+        st.store.app_upsert(&app("com.acme.one", &["shared.go.v1"], user(), "file", true)).unwrap();
+        st.store.app_upsert(&app("com.acme.two", &["shared.go.v1"], user(), "file", true)).unwrap();
+        let e = find_action(st, &Context::default(), "shared.go.v1").unwrap_err();
+        assert_eq!(e.code, ErrorCode::Conflict);
+        assert!(e.message.contains("App com.acme.one") && e.message.contains("App com.acme.two"), "{}", e.message);
+    }
+
+    #[test]
+    fn expired_rules_go_and_live_ones_stay_with_the_earliest_expiry_cached() {
+        let (_d, h) = host();
+        let st = &h.state;
+        let rule = |id: &str| Rule {
+            id: id.into(),
+            actor_kind: "agent".into(),
+            action_pattern: "notes.*".into(),
+            r#where: "*".into(),
+            decision: RuleDecision::Allow,
+            scope: None,
+            source: "local".into(),
+            created_at: 0,
+        };
+        for id in ["r_dead", "r_live", "r_forever", "r_bad"] {
+            st.store.rule_insert(&rule(id)).unwrap();
+        }
+        let now = now_ms();
+        st.store.kv_set(RULE_EXPIRY_NS, "r_dead", &json!(now - 1)).unwrap();
+        st.store.kv_set(RULE_EXPIRY_NS, "r_live", &json!(now + 60_000)).unwrap();
+        st.store.kv_set(RULE_EXPIRY_NS, "r_bad", &json!("soon")).unwrap();
+        let mut ids: Vec<String> = live_rules(st).unwrap().iter().map(|r| r.id.clone()).collect();
+        ids.sort();
+        assert_eq!(ids, ["r_forever", "r_live"]);
+        assert!(st.store.kv_get(RULE_EXPIRY_NS, "r_dead").unwrap().is_none());
+        assert!(st.store.kv_get(RULE_EXPIRY_NS, "r_bad").unwrap().is_none());
+        assert_eq!(st.store.rule_list().unwrap().len(), 2);
+        let g = st.caches.rules.read().unwrap();
+        assert_eq!(g.as_ref().unwrap().2, Some(now + 60_000));
+    }
+
+    fn request(actor: &Actor, status: RequestStatus, decision: Option<Decision>, task: Option<&str>) -> ApprovalRequest {
+        ApprovalRequest {
+            id: new_id("req"),
+            kind: RequestKind::Action,
+            actor: actor.clone(),
+            app_id: None,
+            action: Some("notes.make.v1".into()),
+            capability: None,
+            summary: "x".into(),
+            detail: json!({}),
+            risk: Risk::Low,
+            status,
+            decision,
+            limits: json!({}),
+            task: task.map(String::from),
+            created_at: now_ms(),
+            expires_at: now_ms() + 60_000,
+            decided_by: None,
+            decided_at: Some(now_ms()),
+            routed_to: String::new(),
+            answer: None,
+            via: None,
+        }
+    }
+
+    #[test]
+    fn ended_tasks_are_pruned_past_the_cap_except_those_a_request_still_names() {
+        let (_d, h) = host();
+        let st = &h.state;
+        let agent = Actor::External { agent_id: "ag".into(), name: "Agent".into() };
+        // requests created after their task ended (ending it expired the ones before)
+        end_task(st, &agent, "kept").unwrap();
+        let mut req = request(&agent, RequestStatus::Allowed, Some(Decision::AllowTask), Some("kept"));
+        st.store.request_insert(&req).unwrap();
+        end_task(st, &agent, "pending").unwrap();
+        req.id = new_id("req");
+        req.status = RequestStatus::Pending;
+        req.decision = None;
+        req.task = Some("pending".into());
+        st.store.request_insert(&req).unwrap();
+        // up to the first prune point past the cap (two ended above)
+        for i in 0..ENDED_TASKS_CAP + ENDED_TASKS_PRUNE_STRIDE - 2 {
+            end_task(st, &agent, &format!("t{i}")).unwrap();
+        }
+        // the stride reached past the cap pruned every task no request names
+        let ended = st.ended_tasks.lock().unwrap().clone();
+        assert_eq!(ended.len(), 2);
+        assert!(ended.contains("kept") && ended.contains("pending"));
+        assert_eq!(st.task_owners.lock().unwrap().len(), 2);
+        // a kept task stays ended for its owner and refuses another owner
+        assert!(st.task_owners.lock().unwrap().contains_key("kept"));
+        let other = Actor::External { agent_id: "other".into(), name: "Other".into() };
+        assert_eq!(end_task(st, &other, "kept").unwrap_err().code, ErrorCode::Forbidden);
+        assert_eq!(prune_ended_tasks(st), 0);
+    }
+
+    #[test]
+    fn a_long_request_list_still_prunes() {
+        let (_d, h) = host();
+        let st = &h.state;
+        let agent = Actor::External { agent_id: "ag".into(), name: "Agent".into() };
+        end_task(st, &agent, "old").unwrap();
+        end_task(st, &agent, "named").unwrap();
+        for i in 0..1500 {
+            let mut r = request(&agent, RequestStatus::Allowed, Some(Decision::AllowOnce), None);
+            r.id = format!("req_{i}");
+            st.store.request_insert(&r).unwrap();
+        }
+        // past the old 1000-row page, a request still naming an ended task keeps it
+        let mut named = request(&agent, RequestStatus::Pending, None, Some("named"));
+        named.created_at -= 60_000;
+        st.store.request_insert(&named).unwrap();
+        assert_eq!(prune_ended_tasks(st), 1);
+        let ended = st.ended_tasks.lock().unwrap().clone();
+        assert!(!ended.contains("old") && ended.contains("named"));
+        assert!(!st.task_owners.lock().unwrap().contains_key("old"));
+    }
+
+    fn agent_actor(id: &str) -> Actor {
+        Actor::External { agent_id: id.into(), name: "Agent".into() }
+    }
+
+    /// An `allow_task` approval, an `allow_task_site` one and a pending request, all for `task`.
+    fn task_requests(st: &HostState, agent: &Actor, task: &str) -> [ApprovalRequest; 3] {
+        let allowed = request(agent, RequestStatus::Allowed, Some(Decision::AllowTask), Some(task));
+        let mut site = request(agent, RequestStatus::Allowed, Some(Decision::AllowTaskSite), Some(task));
+        site.detail = json!({ "where": "example.com" });
+        let pending = request(agent, RequestStatus::Pending, None, Some(task));
+        for r in [&allowed, &site, &pending] {
+            st.store.request_insert(r).unwrap();
+        }
+        [allowed, site, pending]
+    }
+
+    /// No approval covers `task` (whole-task or on example.com), and the request can't be allowed any more.
+    fn assert_task_dead(st: &HostState, agent: &Actor, task: &str, pending: &str) {
+        assert!(!has_allowance(st, agent, "notes.make.v1", Some(task), None).unwrap());
+        assert!(!has_allowance_at(st, agent, "notes.make.v1", Some(task), None, Some("example.com"), None).unwrap());
+        let err = decide(st, pending, Decision::AllowTask, None, None).unwrap_err();
+        assert_eq!(err.code, ErrorCode::Conflict);
+        assert_eq!(st.store.request_get(pending).unwrap().unwrap().status, RequestStatus::Expired);
+    }
+
+    #[test]
+    fn an_ended_tasks_approvals_stay_dead_after_a_prune() {
+        let (_d, h) = host();
+        let st = &h.state;
+        let agent = agent_actor("ag");
+        let [allowed, site, pending] = task_requests(st, &agent, "run_1");
+        // a live task keeps its approval
+        assert!(has_allowance(st, &agent, "notes.make.v1", Some("run_1"), None).unwrap());
+        let mut woken = st.decided.subscribe();
+        end_task(st, &agent, "run_1").unwrap();
+        let mut ids: Vec<String> = std::iter::from_fn(|| woken.try_recv().ok()).collect();
+        ids.sort();
+        let mut want = vec![allowed.id.clone(), site.id.clone(), pending.id.clone()];
+        want.sort();
+        assert_eq!(ids, want);
+        // the prune forgets the task: from here only the store refuses
+        assert_eq!(prune_ended_tasks(st), 1);
+        assert!(!st.ended_tasks.lock().unwrap().contains("run_1"));
+        assert_task_dead(st, &agent, "run_1", &pending.id);
+    }
+
+    #[test]
+    fn an_ended_tasks_approvals_stay_dead_when_its_id_comes_back() {
+        let (_d, h) = host();
+        let st = &h.state;
+        let agent = agent_actor("ag");
+        let [old, _, pending] = task_requests(st, &agent, "run_1");
+        end_task(st, &agent, "run_1").unwrap();
+        prune_ended_tasks(st);
+        assert!(!st.ended_tasks.lock().unwrap().contains("run_1"));
+        // the id is used again, live: the old approvals stay dead, a new one is honoured
+        claim_task(st, &agent, "run_1");
+        assert_task_dead(st, &agent, "run_1", &pending.id);
+        let fresh = request(&agent, RequestStatus::Allowed, Some(Decision::AllowTask), Some("run_1"));
+        st.store.request_insert(&fresh).unwrap();
+        let used = st.store.request_take_allowance(&agent, "notes.make.v1", Some("run_1"), None).unwrap().unwrap();
+        assert_eq!(used.id, fresh.id);
+        assert_eq!(st.store.request_get(&old.id).unwrap().unwrap().status, RequestStatus::Expired);
+    }
+
+    #[test]
+    fn an_ended_tasks_approvals_stay_dead_after_a_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let keys = mini_seal::osstore::MemoryKeyStore::new();
+        let build = || HostBuilder::new(dir.path().join("profile")).os_keystore(keys.clone()).port(0).ui_dir(None).build().unwrap();
+        let agent = agent_actor("ag");
+        let pending = {
+            let h = build();
+            let [_, _, pending] = task_requests(&h.state, &agent, "run_1");
+            end_task(&h.state, &agent, "run_1").unwrap();
+            pending
+        };
+        let h = build();
+        let st = &h.state;
+        // the restart forgot every ended task: from here only the store refuses
+        assert!(st.ended_tasks.lock().unwrap().is_empty());
+        assert_task_dead(st, &agent, "run_1", &pending.id);
+    }
+
+    /// W5-E measure: 5,000 allowed + 5,000 pending requests over 2,000 tasks, then 5,000 ended tasks.
+    /// `cargo test -p mini-host --locked --lib ended_task_prune_bench -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn ended_task_prune_bench() {
+        use std::time::Instant;
+        let (_d, h) = host();
+        let st = &h.state;
+        let agent = Actor::External { agent_id: "ag".into(), name: "Agent".into() };
+        for i in 0..10_000 {
+            let task = format!("t{}", i % 2000);
+            let (status, decision) = if i % 2 == 0 { (RequestStatus::Allowed, Some(Decision::AllowTask)) } else { (RequestStatus::Pending, None) };
+            st.store.request_insert(&request(&agent, status, decision, Some(&task))).unwrap();
+        }
+        let t = Instant::now();
+        for _ in 0..20 {
+            prune_ended_tasks(st);
+        }
+        let prune_live_us = t.elapsed().as_micros() / 20;
+        let t = Instant::now();
+        for i in 0..5000 {
+            end_task(st, &agent, &format!("t{i}")).unwrap();
+        }
+        let end_us = t.elapsed().as_micros() / 5000;
+        let after_ends = st.ended_tasks.lock().unwrap().len();
+        let t = Instant::now();
+        prune_ended_tasks(st);
+        let prune_us = t.elapsed().as_micros();
+        let after_prune = st.ended_tasks.lock().unwrap().len();
+        let live = st.store.request_list(Some(RequestStatus::Allowed), 1000).unwrap().len() + st.store.request_list(Some(RequestStatus::Pending), 1000).unwrap().len();
+        println!("BENCH prune_with_10k_live_us={prune_live_us} end_task_avg_us={end_us} ended_after_5000_ends={after_ends} prune_after_us={prune_us} ended_after_prune={after_prune} live_rows_seen(capped 2x1000)={live}");
+    }
+
+    #[tokio::test]
+    async fn a_ui_invocation_whose_caller_gives_up_leaves_nothing_pending() {
+        let (_d, h) = host();
+        let st: &HostState = &h.state;
+        // the caller drops the wait (a closed socket drops the invoke future)
+        let wait = async {
+            let (_w, rx) = UiWait::register(st, "inv_gone", "com.acme.notes");
+            let _ = rx.await;
+        };
+        assert!(tokio::time::timeout(Duration::from_millis(20), wait).await.is_err());
+        assert!(st.ui_pending.lock().unwrap().is_empty());
+        assert_eq!(ui_result(st, None, "inv_gone", Ok(json!(1))).unwrap_err().code, ErrorCode::NotFound);
+        // an answered one still reaches its waiter and is gone after
+        let (w, rx) = UiWait::register(st, "inv_ok", "com.acme.notes");
+        assert_eq!(ui_result(st, Some("com.other"), "inv_ok", Ok(json!(1))).unwrap_err().code, ErrorCode::Forbidden);
+        ui_result(st, Some("com.acme.notes"), "inv_ok", Ok(json!(2))).unwrap();
+        assert_eq!(rx.await.unwrap().unwrap(), json!(2));
+        drop(w);
+        assert!(st.ui_pending.lock().unwrap().is_empty());
+    }
+
+    fn invoke_row(app_id: &str) -> InvokeLog {
+        InvokeLog {
+            actor: Actor::External { agent_id: "ag".into(), name: "Agent".into() },
+            app_id: app_id.into(),
+            action: "notes.make.v1".into(),
+            summary: "ag: Make a note".into(),
+            result: "ok",
+            detail: json!({ "invocation": "inv", "sideEffect": "local", "durationMs": 1, "approvedBy": null }),
+            task: Some("t".into()),
+            context: Context { workspace: "w".into(), ..Default::default() },
+        }
+    }
+
+    fn rows(state: &HostState, app_id: &str) -> Vec<mini_contract::ActivityEvent> {
+        let q = mini_store::ActivityQuery { app_id: Some(app_id.into()), limit: 10, ..Default::default() };
+        state.store.activity_query(&q).unwrap()
+    }
+
+    #[tokio::test]
+    async fn the_invoke_row_is_readable_and_announced_when_the_reply_goes_out() {
+        let (_d, h) = host();
+        let st: &S = &h.state;
+        let mut events = st.events.subscribe();
+        log_invoke(st, invoke_row("com.acme.notes")).await;
+        let got = rows(st, "com.acme.notes");
+        assert_eq!(got.len(), 1);
+        assert_eq!((got[0].kind.as_str(), got[0].result.as_str(), got[0].task.as_deref()), ("action.invoke", "ok", Some("t")));
+        let ev = events.try_recv().unwrap();
+        assert_eq!(ev.kind, "activity.appended");
+    }
+
+    #[test]
+    #[ignore = "bench: cargo test -p mini-host --release --lib -- --ignored --nocapture bench_find_action"]
+    fn bench_find_action() {
+        let (_d, h) = host();
+        let st = &h.state;
+        for i in 0..30 {
+            let acts: Vec<String> = (0..8).map(|k| format!("app{i}.act{k}.v1")).collect();
+            let refs: Vec<&str> = acts.iter().map(String::as_str).collect();
+            st.store.app_upsert(&app(&format!("com.bench.app{i}"), &refs, user(), "file", true)).unwrap();
+        }
+        let ctx = Context { workspace: "w".into(), ..Default::default() };
+        let n = 20_000;
+        let ids: Vec<String> = (0..n).map(|i| format!("app{}.act{}.v1", i % 30, i % 8)).collect();
+        type Find = fn(&HostState, &Context, &str) -> MiniResult<(InstalledApp, ActionDef)>;
+        let variants: [(&str, Find); 3] =
+            [("cloning scan (W2a before)", find_action_cloning), ("visible_indices scan (W2c before)", find_action_scan), ("action index (W2c after)", find_action)];
+        for (label, f) in variants {
+            let _ = f(st, &ctx, "app29.act7.v1").unwrap();
+            let t = std::time::Instant::now();
+            for id in &ids {
+                std::hint::black_box(f(st, &ctx, id).unwrap());
+            }
+            println!("BENCH find_action 30 apps x 8 actions, {label}: {:.2} us/call", t.elapsed().as_secs_f64() * 1e6 / n as f64);
+        }
+        // Resolve only (which app and action answers), without the clone of the answer both versions make.
+        let t = std::time::Instant::now();
+        for id in &ids {
+            let all = st.cached_apps().unwrap();
+            // every visible app is looked at (a second declaration is a conflict)
+            let hits = apps::visible_indices(&all, &ctx).into_iter().filter(|&(i, on)| on && all[i].manifest.action(id).is_some()).count();
+            assert_eq!(std::hint::black_box(hits), 1);
+        }
+        println!("BENCH find_action resolve only, visible_indices scan (before): {:.3} us/call", t.elapsed().as_secs_f64() * 1e6 / n as f64);
+        let t = std::time::Instant::now();
+        for id in &ids {
+            let ix = st.action_index(&ctx).unwrap();
+            std::hint::black_box(*ix.actions.get(id.as_str()).unwrap());
+        }
+        println!("BENCH find_action resolve only, action index (after): {:.3} us/call", t.elapsed().as_secs_f64() * 1e6 / n as f64);
+    }
+
+    #[test]
+    #[ignore = "bench: cargo test -p mini-host --release --lib -- --ignored --nocapture bench_invoke_log"]
+    fn bench_invoke_log() {
+        // 2 async workers, 8 callers logging an invoke row each "action", and a 1 ms ticker: actions/s and how late the ticker ran
+        // (a worker stuck in a SQLite insert cannot run it).
+        for inline in [true, false] {
+            let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+            let (_d, h) = rt.block_on(async { host() });
+            let st: S = h.state.clone();
+            let per = 400;
+            let (secs, worst) = rt.block_on(async move {
+                let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+                let s2 = stop.clone();
+                let ticker = tokio::spawn(async move {
+                    let mut worst = Duration::ZERO;
+                    while !s2.load(std::sync::atomic::Ordering::Relaxed) {
+                        let t = std::time::Instant::now();
+                        tokio::time::sleep(Duration::from_millis(1)).await;
+                        worst = worst.max(t.elapsed().saturating_sub(Duration::from_millis(1)));
+                    }
+                    worst
+                });
+                let t = std::time::Instant::now();
+                let mut joins = Vec::new();
+                for c in 0..8 {
+                    let st = st.clone();
+                    joins.push(tokio::spawn(async move {
+                        for _ in 0..per {
+                            let row = invoke_row(&format!("com.bench.c{c}"));
+                            if inline {
+                                let InvokeLog { actor, app_id, action, summary, result, detail, task, context } = row;
+                                st.log(&actor, Some(&app_id), "action.invoke", Some(&action), summary, result, detail, task.as_deref(), Some(&context));
+                            } else {
+                                log_invoke(&st, row).await;
+                            }
+                            tokio::task::yield_now().await;
+                        }
+                    }));
+                }
+                for j in joins {
+                    j.await.unwrap();
+                }
+                let secs = t.elapsed().as_secs_f64();
+                stop.store(true, std::sync::atomic::Ordering::Relaxed);
+                (secs, ticker.await.unwrap())
+            });
+            let label = if inline { "inline on the worker (before)" } else { "blocking pool, awaited (after)" };
+            println!("BENCH invoke log, {label}: {:.0} actions/s, worst 1 ms ticker lag {:.2} ms", (8 * per) as f64 / secs, worst.as_secs_f64() * 1e3);
+            drop(h);
+            rt.shutdown_timeout(Duration::from_secs(1));
+        }
     }
 }

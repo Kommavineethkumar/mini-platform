@@ -75,6 +75,26 @@ describe("P0 R1: a step the mode skipped is not an ok run", () => {
   });
 });
 
+describe("scheduled page watch", () => {
+  it("runs browser checks and notifies only on a change", async () => {
+    let check = 0;
+    const c = fakeCtx({
+      actions: [
+        { id: "browser.navigate.v1", appId: "dev.mini.browser", sideEffect: "external" },
+        { id: "browser.page.compare.v1", appId: "dev.mini.browser", sideEffect: "local" },
+      ],
+      invoke: (action) => action === "browser.navigate.v1" ? { tabId: "tab1" } : { baseline: check === 0, changed: check++ === 2 },
+    });
+    const { routine } = await worker["recipes.routine.create.v1"]({ recipeId: "watch-page", inputs: { url: "https://example.com", watchId: "news" }, every: "1h" }, c.ctx);
+    expect((await worker["recipes.routine.fire.v1"]({ routineId: routine.id }, c.ctx)).summary).toBe("Page baseline saved.");
+    expect((await worker["recipes.routine.fire.v1"]({ routineId: routine.id }, c.ctx)).summary).toBe("Page unchanged.");
+    expect(c.caps.filter((x) => x.capability === "notify")).toHaveLength(0);
+    expect((await worker["recipes.routine.fire.v1"]({ routineId: routine.id }, c.ctx)).summary).toBe("Page changed.");
+    expect(c.caps.filter((x) => x.capability === "notify")).toHaveLength(1);
+    expect(c.invoked[1]).toEqual({ action: "browser.page.compare.v1", input: { watchId: "news", tabId: "tab1" } });
+  });
+});
+
 describe("recipes.routine.create.v1", () => {
   const sets = (c: ReturnType<typeof fakeCtx>) => c.caps.filter((x) => x.capability === "schedule" && x.op === "set").map((x) => x.args);
 

@@ -1,6 +1,6 @@
 // A note's Markdown as vnodes: nothing is ever set as HTML, and a link is only a link when its URL passes `safeUrl`.
 // Task lines carry their line number, so ticking a box in the preview changes exactly that line of the note.
-import type { ComponentChildren } from "preact";
+import { Component, type ComponentChildren } from "preact";
 import { Checkbox } from "@mini/kit";
 import { TAG_BODY, TASK_LINE, WIKI_LINK, safeUrl } from "./core";
 
@@ -37,12 +37,15 @@ const INLINE = [
   "(https?:\\/\\/[^\\s<>\\])]+)", // 10: bare link
   `(^|[^\\w&/#])#(${TAG_BODY})`, // 11 12: #tag
 ].join("|");
+const INLINE_RE = new RegExp(INLINE, "g");
+const TAIL_PUNCT = /[.,;:!?'"]+$/;
+const TAG_TRAIL = /[/-]+$/;
+const DIGIT_RE = /\d/;
 
 function inline(text: string, c: Ctx): ComponentChildren[] {
   const out: ComponentChildren[] = [];
-  const re = new RegExp(INLINE, "g");
   let at = 0;
-  for (const m of text.matchAll(re)) {
+  for (const m of text.matchAll(INLINE_RE)) {
     const i = m.index ?? 0;
     if (i > at) out.push(text.slice(at, i));
     at = i + m[0].length;
@@ -64,13 +67,13 @@ function inline(text: string, c: Ctx): ComponentChildren[] {
     else if (m[8] !== undefined) out.push(<del>{inline(m[8], c)}</del>);
     else if (m[9] !== undefined) out.push(<em>{inline(m[9], c)}</em>);
     else if (m[10] !== undefined) {
-      const tail = m[10].match(/[.,;:!?'"]+$/)?.[0] ?? "";
+      const tail = m[10].match(TAIL_PUNCT)?.[0] ?? "";
       const raw = tail ? m[10].slice(0, -tail.length) : m[10];
       const url = safeUrl(raw);
       out.push(url ? <a href={url} target="_blank" rel="noopener noreferrer">{raw}</a> : raw);
       if (tail) out.push(tail);
     } else if (m[12] !== undefined) {
-      const tag = m[12].replace(/[/-]+$/, "");
+      const tag = m[12].replace(TAG_TRAIL, "");
       if (m[11]) out.push(m[11]);
       out.push(<button type="button" class="md-tag" title={`Show notes tagged #${tag.toLowerCase()}`} onClick={() => c.onTag?.(tag.toLowerCase())}>#{tag}</button>);
       if (tag.length < m[12].length) out.push(m[12].slice(tag.length));
@@ -161,7 +164,7 @@ function blocks(lines: Line[], c: Ctx): ComponentChildren[] {
             </li>,
           );
         } else {
-          const ordered = /\d/.test(m[2]!);
+          const ordered = DIGIT_RE.test(m[2]!);
           items.push(<li style={style}><span class="md-marker" aria-hidden="true">{ordered ? m[2]!.replace(")", ".") : "•"}</span><span>{inline(m[3]!, c)}</span></li>);
         }
         i++;
@@ -181,9 +184,22 @@ function blocks(lines: Line[], c: Ctx): ComponentChildren[] {
   return out;
 }
 
-/** The rendered note. Lines are numbered from 0 as they sit in `text`, matching `toggleTaskLine`. */
-export function Markdown({ text, ...c }: MarkdownProps) {
-  const lines = text.split("\n").map((t, n) => ({ text: t.endsWith("\r") ? t.slice(0, -1) : t, n }));
-  const out = blocks(lines, c);
-  return <div class="md">{out.length ? out : <p class="md-faint">Nothing to preview yet.</p>}</div>;
+/** The rendered note. Memoized so unrelated renders skip re-parsing. Lines are numbered from 0 matching `toggleTaskLine`. */
+export class Markdown extends Component<MarkdownProps> {
+  shouldComponentUpdate(next: MarkdownProps) {
+    const p = this.props;
+    return (
+      next.text !== p.text ||
+      next.onToggleTask !== p.onToggleTask ||
+      next.onWikiLink !== p.onWikiLink ||
+      next.onTag !== p.onTag ||
+      next.hasNote !== p.hasNote ||
+      next.readOnly !== p.readOnly
+    );
+  }
+  render({ text, ...c }: MarkdownProps) {
+    const lines = text.split("\n").map((t, n) => ({ text: t.endsWith("\r") ? t.slice(0, -1) : t, n }));
+    const out = blocks(lines, c);
+    return <div class="md">{out.length ? out : <p class="md-faint">Nothing to preview yet.</p>}</div>;
+  }
 }

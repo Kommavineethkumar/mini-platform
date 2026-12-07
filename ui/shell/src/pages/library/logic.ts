@@ -1,6 +1,7 @@
+import { blockedHostNotice } from "../../state/hostCompatibility";
 // Library logic that does not need the DOM (unit tested).
 import type { AppKind, CapabilityRequest, CatalogEntry, ContextsTree, Extends, InstalledApp, Manifest, SettingDef, Slot } from "@mini/types";
-import { HostError, type ExistingApp, type InstallReview } from "../../api/client";
+import { HostError, type ExistingApp, type InstallReview, type ShellApp } from "../../api/client";
 import { orgIndex, orgName, scopeLabel } from "../common/scopes";
 import { badgeLabel } from "../../state/appList";
 
@@ -146,17 +147,18 @@ export function entryByline(e: CatalogEntry, tree: ContextsTree | undefined): st
 /** The host turned an install off for using a name reserved for apps that come with Mini (it did not come from Mini). Nothing was deleted. */
 export interface NamespaceNotice { scope?: { kind: string; id?: string }; version?: string; source?: string; kind: string; message: string }
 /** `notices` on an installed row (`GET /api/v1/apps`): one per install of the app that was turned off for that reason. */
-export const noticesOf = (a: InstalledApp): NamespaceNotice[] => ((a as { notices?: NamespaceNotice[] }).notices ?? []).filter((n) => n && typeof n.message === "string");
+export const noticesOf = (a: ShellApp): NamespaceNotice[] => ((a as { notices?: NamespaceNotice[] }).notices ?? []).filter((n) => n && typeof n.message === "string");
 
-export function installedStatus(a: InstalledApp): Status {
-  if (noticesOf(a).length) return { kind: "warn", text: "Turned off: reserved name" };
+export function installedStatus(a: ShellApp): Status {
+  if (blockedHostNotice(a)) return { kind: "warn", text: "Incompatible Mini version" };
+  if (noticesOf(a).some(n => n.kind === "reserved_namespace")) return { kind: "warn", text: "Turned off: reserved name" };
   if (a.source === "dev") return { kind: "warn", text: "Dev build" };
   if (!a.enabled) return { kind: "neutral", text: "Disabled" };
   if (a.required) return { kind: "progress", text: "Required" };
   return { kind: "ok", text: "On" };
 }
 
-export const slotsOf = (a: InstalledApp): Slot[] => [...new Set(a.manifest.views.flatMap((v) => v.slots))];
+export const slotsOf = (a: ShellApp): Slot[] => [...new Set(a.manifest.views.flatMap((v) => v.slots))];
 
 // ---------------------------------------------------------------- install review
 

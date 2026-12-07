@@ -8,6 +8,10 @@
 
 #[path = "collab_merge.rs"]
 mod collab_merge;
+#[path = "collab_workshop.rs"]
+mod collab_workshop;
+pub use collab_workshop::{close_workshop, is_workshop_room, workshop_ballot_receipt, WorkshopBallotQuery, WorkshopCloseIn};
+
 
 use super::orgs::{find_project, find_ws};
 use super::{audit, find_org};
@@ -53,6 +57,82 @@ pub struct OpsIn {
     /// The sender's room session; echoed in the event so the sender can ignore its own change.
     #[serde(default)]
     pub session: Option<String>,
+}
+
+/// One deliberate End from a resumed Browser presenter. Older Portals must reject the distinct route.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WalkthroughEndIn {
+    pub expected_epoch: i64,
+    pub expected_head: i64,
+    pub started: i64,
+    #[serde(default)]
+    pub session: Option<String>,
+}
+
+/// Publish only the presenter's temporary presence, never page or audience data.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WalkthroughPresenceIn {
+    pub expected_epoch: i64,
+    pub expected_head: i64,
+    pub started: i64,
+    pub session: String,
+    #[serde(default)]
+    pub bye: bool,
+}
+
+/// One reviewed page, never an arbitrary collab edit or a caller-chosen step number.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WalkthroughShareIn {
+    pub expected_epoch: i64,
+    pub expected_head: i64,
+    pub started: i64,
+    pub url: String,
+    pub title: String,
+    #[serde(default)]
+    pub highlight: Option<String>,
+    #[serde(default)]
+    pub session: Option<String>,
+}
+
+/// Remove one recorded guest, never replace the audience with a client-supplied list.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WalkthroughRemoveGuestIn {
+    pub expected_epoch: i64,
+    pub expected_head: i64,
+    pub started: i64,
+    pub guest_id: String,
+    #[serde(default)]
+    pub session: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WalkthroughInviteIn {
+    pub expected_epoch: i64,
+    pub expected_head: i64,
+    pub started: i64,
+    pub guest_id: String,
+    #[serde(default)]
+    pub session: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WalkthroughInviteCandidatesIn {
+    pub expected_epoch: i64,
+    pub expected_head: i64,
+    pub started: i64,
+    pub query: String,
+}
+
+struct WalkthroughFence {
+    expected_epoch: i64,
+    expected_head: i64,
+    started: i64,
 }
 
 struct Room {
@@ -218,6 +298,10 @@ fn parse_op(v: &Value) -> Option<Op> {
 /// Permission and size are checked for the whole request before anything is applied (`403` / [`is_too_large`]).
 /// After that each op stands alone: a malformed one or a failed `ifSeq` lands in `rejected`, the rest apply.
 pub fn send(tx: &mut dyn Tx, user: &User, p: &RoomPath, input: OpsIn) -> MiniResult<(Value, Option<CollabDraft>)> {
+    send_inner(tx, user, p, input, false)
+}
+
+fn send_inner(tx: &mut dyn Tx, user: &User, p: &RoomPath, input: OpsIn, closing_workshop: bool) -> MiniResult<(Value, Option<CollabDraft>)> {
     let (room, roles) = open(tx, user, p)?;
     let ops: Vec<Option<Op>> = input.ops.iter().map(parse_op).collect();
     let arranges = ops.iter().flatten().any(|o| matches!(o, Op::Arr { .. }));
@@ -282,6 +366,12 @@ pub fn send(tx: &mut dyn Tx, user: &User, p: &RoomPath, input: OpsIn) -> MiniRes
                 continue;
             }
         }
+        if !closing_workshop && collab_workshop::is_workshop_room(p) && ns == "e" &&
+            !collab_workshop::allows_unsealed_write(user, &key, live, &value, tomb)
+        {
+            rejected.push(json!({"i": i, "code": "conflict"}));
+            continue;
+        }
         let seq = match head {
             Some(h) => h + 1,
             None => {
@@ -321,6 +411,248 @@ pub fn send(tx: &mut dyn Tx, user: &User, p: &RoomPath, input: OpsIn) -> MiniRes
         data = json!({"head": head, "session": session});
     }
     Ok((answer, Some(room.draft(user, data))))
+}
+
+pub fn is_browser_walkthrough(p: &RoomPath) -> bool {
+    p.app_id == "dev.mini.browser" && p.scope_kind == "project" && p.room.starts_with("walkthrough-")
+}
+
+fn walkthrough_changed() -> MiniError {
+    super::conflict("This walkthrough changed. Check it again before continuing.")
+        .with_detail(json!({"code": "walkthrough_changed"}))
+}
+
+fn checked_walkthrough(
+    tx: &mut dyn Tx, user: &User, p: &RoomPath, fence: WalkthroughFence, epoch: i64,
+) -> MiniResult<(Room, CollabEntryRow)> {
+    if !is_browser_walkthrough(p) {
+        return Err(MiniError::not_found("Walkthrough not found."));
+    }
+    if fence.started < 0 || fence.expected_head <= 0 {
+        return Err(MiniError::invalid("Check the current walkthrough first."));
+    }
+    let (room, roles) = open(tx, user, p)?;
+    if !perm::allowed(&roles, Perm::WriteCollab) {
+        return Err(MiniError::forbidden("You have read-only access to this walkthrough."));
+    }
+    let meta = tx.collab_entry(&room.key, "e", "meta")?.filter(|row| !row.tomb).ok_or_else(walkthrough_changed)?;
+    if meta.by_user != user.id {
+        return Err(MiniError::forbidden("Only the original presenter can change this walkthrough."));
+    }
+    if fence.expected_epoch != epoch || tx.collab_room_head(&room.key)? != Some(fence.expected_head)
+        || meta.value.get("started").and_then(Value::as_i64) != Some(fence.started)
+        || !meta.value.get("title").and_then(Value::as_str).is_some_and(|title| title.encode_utf16().count() <= 200)
+        || meta.value.get("ended").is_some()
+    {
+        return Err(walkthrough_changed());
+    }
+    Ok((room, meta))
+}
+
+/// End the original active walkthrough in the same write transaction as the scope, author and revision checks.
+pub fn end_walkthrough(
+    tx: &mut dyn Tx, user: &User, p: &RoomPath, input: WalkthroughEndIn, epoch: i64,
+) -> MiniResult<(Value, Option<CollabDraft>)> {
+    let (_, meta) = checked_walkthrough(tx, user, p, WalkthroughFence {
+        expected_epoch: input.expected_epoch, expected_head: input.expected_head, started: input.started,
+    }, epoch)?;
+    let mut ended = meta.value;
+    ended["ended"] = json!(now_ms().max(input.started));
+    send(tx, user, p, OpsIn {
+        ops: vec![json!({"op": "set", "id": "meta", "ifSeq": meta.seq, "value": ended})],
+        session: input.session,
+    })
+}
+
+// The same known credential-key contract as Browser's shareableUrl(). Unlike Browser's review sanitizer, the
+// server rejects addresses that still contain them: it must not silently publish a different page from the review.
+fn walkthrough_secret_key(key: &str) -> bool {
+    matches!(key.to_ascii_lowercase().as_str(), "access_token" | "id_token" | "refresh_token" | "token"
+        | "auth" | "authorization" | "session" | "sessionid" | "sid" | "password" | "passwd" | "pwd"
+        | "secret" | "api_key" | "apikey" | "key" | "code" | "signature" | "sig" | "x-amz-signature"
+        | "x-amz-credential" | "x-amz-security-token")
+}
+
+fn verify_walkthrough_share(input: &WalkthroughShareIn) -> MiniResult<()> {
+    let invalid = || MiniError::invalid("Share a reviewed HTTP or HTTPS address without credentials.");
+    if input.url.encode_utf16().count() > 2048 {
+        return Err(invalid());
+    }
+    let address = url::Url::parse(&input.url).map_err(|_| invalid())?;
+    if address.as_str() != input.url || !matches!(address.scheme(), "http" | "https")
+        || address.host_str().is_none() || !address.username().is_empty() || address.password().is_some()
+        || address.query_pairs().any(|(key, _)| walkthrough_secret_key(&key))
+        || address.fragment().is_some_and(|fragment| fragment.contains('=') &&
+            url::form_urlencoded::parse(fragment.as_bytes()).any(|(key, _)| walkthrough_secret_key(&key)))
+    {
+        return Err(invalid());
+    }
+    if input.title.trim().is_empty() || input.title.encode_utf16().count() > 200
+        || input.highlight.as_ref().is_some_and(|v| v.trim().is_empty() || v.encode_utf16().count() > 280)
+    {
+        return Err(MiniError::invalid("The reviewed title or highlight is outside the walkthrough limits."));
+    }
+    Ok(())
+}
+
+/// Publish the next explicitly reviewed page. The server computes its sequence, and never creates or reopens a room.
+pub fn share_walkthrough(
+    tx: &mut dyn Tx, user: &User, p: &RoomPath, input: WalkthroughShareIn, epoch: i64,
+) -> MiniResult<(Value, Option<CollabDraft>)> {
+    let (room, _) = checked_walkthrough(tx, user, p, WalkthroughFence {
+        expected_epoch: input.expected_epoch, expected_head: input.expected_head, started: input.started,
+    }, epoch)?;
+    verify_walkthrough_share(&input)?;
+    let (previous_revision, seq) = match tx.collab_entry(&room.key, "e", "step")? {
+        None => (0, 1),
+        Some(previous) if !previous.tomb && previous.by_user == user.id => {
+            let seq = previous.value.get("seq").and_then(Value::as_i64)
+                .filter(|seq| (1..9_007_199_254_740_991).contains(seq))
+                .ok_or_else(walkthrough_changed)?;
+            (previous.seq, seq + 1)
+        }
+        Some(_) => return Err(walkthrough_changed()),
+    };
+    let mut step = json!({"seq": seq, "url": input.url, "title": input.title, "at": now_ms()});
+    if let Some(highlight) = input.highlight {
+        step["highlight"] = json!(highlight);
+    }
+    let (mut answer, event) = send(tx, user, p, OpsIn {
+        ops: vec![json!({"op": "set", "id": "step", "ifSeq": previous_revision, "value": step})],
+        session: input.session,
+    })?;
+    if event.is_some() {
+        answer["stepSeq"] = json!(seq);
+    }
+    Ok((answer, event))
+}
+
+/// Read only the original presenter's valid audience. No access row is normal before their first invitation.
+fn walkthrough_audience(tx: &mut dyn Tx, room: &Room, actor: &User) -> MiniResult<(i64, Value)> {
+    let Some(access) = tx.collab_entry(&room.key, "e", "access")? else {
+        return Ok((0, json!({"guests": []})));
+    };
+    if access.tomb || access.by_user != actor.id {
+        return Err(walkthrough_changed());
+    }
+    let guests = access.value.get("guests").and_then(Value::as_array).filter(|guests| guests.len() <= 32)
+        .ok_or_else(walkthrough_changed)?;
+    let mut seen = std::collections::HashSet::new();
+    for guest in guests {
+        let id = guest.get("id").and_then(Value::as_str).filter(|id| !id.is_empty() && id.encode_utf16().count() <= 128)
+            .ok_or_else(walkthrough_changed)?;
+        if !seen.insert(id) || !guest.get("name").and_then(Value::as_str).is_some_and(|name| name.encode_utf16().count() <= 200) {
+            return Err(walkthrough_changed());
+        }
+    }
+    Ok((access.seq, access.value))
+}
+
+fn write_walkthrough_audience(
+    tx: &mut dyn Tx, user: &User, p: &RoomPath, revision: i64, value: Value, session: Option<String>,
+) -> MiniResult<(Value, Option<CollabDraft>)> {
+    send(tx, user, p, OpsIn {
+        ops: vec![json!({"op": "set", "id": "access", "ifSeq": revision, "value": value})],
+        session,
+    })
+}
+
+fn possible_walkthrough_guest(tx: &mut dyn Tx, room: &Room, presenter: &User, id: &str) -> MiniResult<Option<User>> {
+    if id == presenter.id || id.is_empty() || id.encode_utf16().count() > 128
+        || !tx.org_member(&room.key.org_id, id)?.is_some_and(|member| member.status == MemberStatus::Active)
+    {
+        return Ok(None);
+    }
+    let Some(guest) = tx.user_by_id(id)? else { return Ok(None) };
+    if guest.name.encode_utf16().count() > 200 || !perm::can(tx, &guest, Perm::ReadCollab, &room.target)? {
+        return Ok(None);
+    }
+    Ok(Some(guest))
+}
+
+/// Read-only, bounded search over this workspace/project's explicit members, not the organization directory.
+pub fn walkthrough_invite_candidates(
+    tx: &mut dyn Tx, user: &User, p: &RoomPath, input: WalkthroughInviteCandidatesIn, epoch: i64,
+) -> MiniResult<Value> {
+    let query = input.query.trim();
+    if !(2..=80).contains(&query.encode_utf16().count()) {
+        return Err(MiniError::invalid("Enter 2 to 80 characters of the teammate's name or ID."));
+    }
+    let (room, _) = checked_walkthrough(tx, user, p, WalkthroughFence {
+        expected_epoch: input.expected_epoch, expected_head: input.expected_head, started: input.started,
+    }, epoch)?;
+    let (_, audience) = walkthrough_audience(tx, &room, user)?;
+    let invited = audience["guests"].as_array().ok_or_else(walkthrough_changed)?;
+    let query_folded = query.to_lowercase();
+    let project = room.project_id.as_deref().ok_or_else(walkthrough_changed)?;
+    let mut rows = tx.scope_members(MemberScope::Workspace, &room.workspace_id)?;
+    rows.extend(tx.scope_members(MemberScope::Project, project)?);
+    rows.retain(|row| row.user_id != user.id && (row.user_id == query || row.name.to_lowercase().contains(&query_folded)));
+    rows.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()).then_with(|| a.user_id.cmp(&b.user_id)));
+
+    const LIMIT: usize = 20;
+    let mut candidates = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for row in rows {
+        if !seen.insert(row.user_id.clone()) || invited.iter().any(|guest| guest["id"].as_str() == Some(&row.user_id)) {
+            continue;
+        }
+        if let Some(guest) = possible_walkthrough_guest(tx, &room, user, &row.user_id)? {
+            if candidates.len() == LIMIT {
+                return Ok(json!({"candidates": candidates, "moreMatches": true}));
+            }
+            candidates.push(json!({"id": guest.id, "name": guest.name}));
+        }
+    }
+    Ok(json!({"candidates": candidates, "moreMatches": false}))
+}
+
+/// Invite one exact existing, still-eligible project teammate without sending an external notification.
+pub fn invite_walkthrough_guest(
+    tx: &mut dyn Tx, user: &User, p: &RoomPath, input: WalkthroughInviteIn, epoch: i64,
+) -> MiniResult<(Value, Option<CollabDraft>)> {
+    let (room, _) = checked_walkthrough(tx, user, p, WalkthroughFence {
+        expected_epoch: input.expected_epoch, expected_head: input.expected_head, started: input.started,
+    }, epoch)?;
+    let guest = possible_walkthrough_guest(tx, &room, user, &input.guest_id)?
+        .ok_or_else(|| MiniError::not_found("No eligible project teammate matches that selection."))?;
+    let (revision, mut value) = walkthrough_audience(tx, &room, user)?;
+    let guests = value["guests"].as_array_mut().ok_or_else(walkthrough_changed)?;
+    if guests.iter().any(|p| p["id"] == guest.id) {
+        return Err(walkthrough_changed());
+    }
+    if guests.len() >= 32 {
+        return Err(MiniError::invalid("This walkthrough already has 32 invited guests."));
+    }
+    guests.push(json!({"id": guest.id, "name": guest.name}));
+    write_walkthrough_audience(tx, user, p, revision, value, input.session)
+}
+
+/// Remove only the reviewed guest in the original presentation. Other guests and the shared step stay in place.
+pub fn remove_walkthrough_guest(
+    tx: &mut dyn Tx, user: &User, p: &RoomPath, input: WalkthroughRemoveGuestIn, epoch: i64,
+) -> MiniResult<(Value, Option<CollabDraft>)> {
+    if input.guest_id.is_empty() || input.guest_id.encode_utf16().count() > 128 {
+        return Err(MiniError::invalid("Choose the exact invited teammate."));
+    }
+    let (room, _) = checked_walkthrough(tx, user, p, WalkthroughFence {
+        expected_epoch: input.expected_epoch, expected_head: input.expected_head, started: input.started,
+    }, epoch)?;
+    let (revision, mut value) = walkthrough_audience(tx, &room, user)?;
+    let guests = value["guests"].as_array_mut().ok_or_else(walkthrough_changed)?;
+    let remove = guests.iter().position(|guest| guest["id"] == input.guest_id).ok_or_else(walkthrough_changed)?;
+    guests.remove(remove);
+    write_walkthrough_audience(tx, user, p, revision, value, input.session)
+}
+
+/// Presence for a deliberately reattached presenter. The caller cannot add peer or live fields.
+pub fn walkthrough_presence(
+    tx: &mut dyn Tx, user: &User, p: &RoomPath, input: WalkthroughPresenceIn, epoch: i64,
+) -> MiniResult<CollabDraft> {
+    checked_walkthrough(tx, user, p, WalkthroughFence {
+        expected_epoch: input.expected_epoch, expected_head: input.expected_head, started: input.started,
+    }, epoch)?;
+    presence(tx, user, p, json!({"session":input.session, "bye":input.bye}))
 }
 
 /// `POST …/{room}/presence`: a heartbeat for the open streams. Nothing is stored or audited. Who the peer is

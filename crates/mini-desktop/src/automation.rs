@@ -829,13 +829,16 @@ pub enum AutoOp {
     /// desktop refuses (CONTRACT § 3.1.1, D21).
     Inspect { id: String, developer_mode: bool, mode: Option<String>, point: Option<(f64, f64)> },
     Overlay { id: String, args: Value },
+    /// `watch {id, ms}`: while a wait is pending, the page announces DOM changes (`domChanged` events, at most every
+    /// 40 ms) for `ms` (at most 120000); `ms: 0` disarms. The observer exists in the page only while armed.
+    Watch { id: String, ms: u64 },
     SetStorePolicy { store: Store, policy: CookiePolicy },
 }
 
 /// Names of the ops this module parses.
 pub const AUTO_OPS: &[&str] = &[
     "snapshot", "input", "frames", "console", "network", "answerDialog", "answerPermission", "answerAuth", "answerFileChooser", "holdPrompt", "inspect", "overlay",
-    "setStorePolicy",
+    "watch", "setStorePolicy",
 ];
 
 impl AutoOp {
@@ -864,6 +867,10 @@ impl AutoOp {
                 Ok(AutoOp::Inspect { id: id_of(args)?, developer_mode: opt_bool(args, "developerMode")?.unwrap_or(false), mode: mode.map(String::from), point })
             })(),
             "overlay" => parse_overlay(args).map(|(id, args)| AutoOp::Overlay { id, args }),
+            "watch" => (|| {
+                let ms = args.get("ms").and_then(Value::as_u64).ok_or_else(|| bad("ms must be a whole number of milliseconds (0 stops watching)."))?;
+                Ok(AutoOp::Watch { id: id_of(args)?, ms: ms.min(crate::autostate::WATCH_MAX.as_millis() as u64) })
+            })(),
             "setStorePolicy" => (|| {
                 let store = match req_str(args, "store")? {
                     "personal" => Store::Personal,
@@ -881,7 +888,7 @@ impl AutoOp {
     pub fn target_id(&self) -> Option<&str> {
         match self {
             AutoOp::Snapshot(a) => Some(&a.id),
-            AutoOp::Frames { id } | AutoOp::Inspect { id, .. } | AutoOp::Overlay { id, .. } => Some(id),
+            AutoOp::Frames { id } | AutoOp::Inspect { id, .. } | AutoOp::Overlay { id, .. } | AutoOp::Watch { id, .. } => Some(id),
             AutoOp::Input(a) => Some(&a.id),
             AutoOp::Console(a) | AutoOp::Network(a) => Some(&a.id),
             AutoOp::Answer(a) => Some(&a.id),
@@ -934,12 +941,46 @@ pub fn validate_inspector_url(url: &str) -> MiniResult<u16> {
 
 // ------------------------------------------------------------------------------------------- page agent glue
 
-/// A script (an expression) that runs `__miniAutomation.<func>(...args)` in the isolated world and
-/// evaluates to the JSON text of its result. The agent is installed on first use in each document.
+/// What [`agent_call`] evaluates to in a document that has no agent (one the document-start script did not reach,
+/// such as a page that was already loaded when the script was added): run [`agent_script`] instead.
+pub const AGENT_MISSING: &str = "__mini_agent_missing__";
+
+/// A script (an expression) that runs `__miniAutomation.<func>(...args)` in the isolated world and evaluates to the
+/// JSON text of its result, or to [`AGENT_MISSING`]. The agent is installed at document start in every document
+/// (`auto_mac`/`auto_gtk`/`auto_win`), so the 65 KB bundle is not sent with each call.
+pub fn agent_call(func: &str, args: &[Value]) -> String {
+    format!("(function(){{var A=globalThis.__miniAutomation;if(!A||typeof A.{func}!=='function')return '{AGENT_MISSING}';{}}})()", agent_invoke(func, args))
+}
+
+/// [`agent_call`] with the agent bundle in front: it installs the agent when the document has none (the bundle does
+/// nothing when it is already there). The fallback after an [`AGENT_MISSING`] answer.
 pub fn agent_script(func: &str, args: &[Value]) -> String {
+    format!("(function(){{{PAGE_AGENT_JS}\n;var A=globalThis.__miniAutomation;{}}})()", agent_invoke(func, args))
+}
+
+/// The common tail: mark the page attached for its log hooks (the event crosses from the isolated world to the
+/// page world's listener; see `page-hooks.js`), then call the agent and hand back JSON text.
+fn agent_invoke(func: &str, args: &[Value]) -> String {
     debug_assert!(func.chars().all(|c| c.is_ascii_alphanumeric()), "function names are fixed identifiers");
     let list: Vec<String> = args.iter().map(|a| serde_json::to_string(a).unwrap_or_else(|_| "null".into()).replace('\u{2028}', "\\u2028").replace('\u{2029}', "\\u2029")).collect();
-    format!("(function(){{{PAGE_AGENT_JS}\n;try{{return JSON.stringify(globalThis.__miniAutomation.{func}({}));}}catch(e){{return JSON.stringify({{ok:false,code:'internal',message:String((e&&e.message)||e)}});}}}})()", list.join(","))
+    format!(
+        "try{{window.dispatchEvent(new Event('{}'));}}catch(e){{}}try{{return JSON.stringify(A.{func}({}));}}catch(e){{return JSON.stringify({{ok:false,code:'internal',message:String((e&&e.message)||e)}});}}",
+        hooks_attach_event(),
+        list.join(",")
+    )
+}
+
+/// Whether an [`agent_call`] answer says the document has no agent (engines may hand the string back JSON-encoded).
+pub fn agent_missing(raw: &str) -> bool {
+    let raw = raw.trim();
+    raw == AGENT_MISSING || raw.strip_prefix('"').and_then(|r| r.strip_suffix('"')) == Some(AGENT_MISSING)
+}
+
+/// The DOM event that marks a page "attached" for its log hooks: a per-launch secret (the page world never sees the
+/// automation scripts, so it cannot learn it; knowing it would only let a page post its own logs sooner).
+pub fn hooks_attach_event() -> &'static str {
+    static NAME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    NAME.get_or_init(|| format!("mini-hooks-{}", crate::ipc::new_nonce()))
 }
 
 /// The agent's answer (JSON text, possibly itself a JSON string as the engines hand it back) as a result
@@ -1028,9 +1069,20 @@ pub fn image_dimensions_b64(mime: &str, b64: &str) -> Option<(u32, u32)> {
     None
 }
 
-/// The page-world hook script for one page: the nonce is the secret its messages carry.
+/// The DOM event the agent's `watch` observer dispatches and the page hooks forward as a `{k:"d"}` notice: the attach
+/// event's name with `:dom` (as secret as it; see `page-hooks.js`).
+pub fn hooks_dom_event() -> String {
+    format!("{}:dom", hooks_attach_event())
+}
+
+/// The page-world hook script for one page: the nonce is the secret its messages carry; the attach event is the one
+/// every automation call dispatches ([`hooks_attach_event`]).
 pub fn hooks_script(nonce: &str, console: bool, network: bool) -> String {
-    PAGE_HOOKS_JS.replace("__MINI_NONCE__", nonce).replace("__MINI_CONSOLE__", if console { "true" } else { "false" }).replace("__MINI_NETWORK__", if network { "true" } else { "false" })
+    PAGE_HOOKS_JS
+        .replace("__MINI_NONCE__", nonce)
+        .replace("__MINI_ATTACH__", hooks_attach_event())
+        .replace("__MINI_CONSOLE__", if console { "true" } else { "false" })
+        .replace("__MINI_NETWORK__", if network { "true" } else { "false" })
 }
 
 // ------------------------------------------------------------------------------------------ input planning
@@ -1389,6 +1441,20 @@ mod tests {
     }
 
     #[test]
+    fn watch_takes_a_capped_lease_and_zero_disarms() {
+        assert_eq!(parse("watch", json!({"id": "wv_1", "ms": 5000})).unwrap(), AutoOp::Watch { id: "wv_1".into(), ms: 5000 });
+        assert_eq!(parse("watch", json!({"id": "wv_1", "ms": 0})).unwrap(), AutoOp::Watch { id: "wv_1".into(), ms: 0 });
+        assert_eq!(parse("watch", json!({"id": "wv_1", "ms": 10_000_000})).unwrap(), AutoOp::Watch { id: "wv_1".into(), ms: 120_000 });
+        for bad in [json!({"id": "wv_1"}), json!({"id": "wv_1", "ms": -1}), json!({"id": "wv_1", "ms": "5"}), json!({"ms": 5})] {
+            assert!(AutoOp::parse("watch", &bad).unwrap().is_err(), "{bad}");
+        }
+        assert_eq!(parse("watch", json!({"id": "wv_1", "ms": 1})).unwrap().target_id(), Some("wv_1"));
+        assert!(AUTO_OPS.contains(&"watch"));
+        assert_eq!(hooks_dom_event(), format!("{}:dom", hooks_attach_event()));
+        assert!(PAGE_HOOKS_JS.contains("ATTACH + ':dom'"), "the hooks listen for the same name");
+    }
+
+    #[test]
     fn inspect_modes_are_optional_and_validated() {
         for mode in ["open", "pick"] {
             assert_eq!(parse("inspect", json!({"id": "wv_1", "mode": mode})).unwrap(), AutoOp::Inspect { id: "wv_1".into(), developer_mode: false, mode: Some(mode.into()), point: None });
@@ -1682,17 +1748,39 @@ mod tests {
     }
 
     #[test]
-    fn the_agent_script_embeds_the_page_agent_once_per_call() {
-        let s = agent_script("rect", &[json!("k-1")]);
-        assert!(s.contains("__miniAutomation"));
-        assert!(s.contains("globalThis.__miniAutomation.rect(\"k-1\")"));
+    fn agent_calls_send_the_bundle_only_as_the_fallback() {
+        let s = agent_call("rect", &[json!("k-1")]);
+        assert!(!s.contains(PAGE_AGENT_JS) && s.len() < 1024, "the 65 KB agent is installed at document start, not sent per call");
+        assert!(s.contains("var A=globalThis.__miniAutomation;") && s.contains("A.rect(\"k-1\")"));
+        assert!(s.contains(&format!("return '{AGENT_MISSING}'")), "a document without the agent says so");
         assert!(s.starts_with("(function(){") && s.ends_with("})()"));
+        // the fallback carries the bundle and runs the same call
+        let f = agent_script("rect", &[json!("k-1")]);
+        assert!(f.contains(PAGE_AGENT_JS) && f.contains("A.rect(\"k-1\")") && !f.contains(AGENT_MISSING));
+        assert!(f.starts_with("(function(){") && f.ends_with("})()"));
         // arguments are JSON, so quotes and line separators in text cannot break out
-        let s = agent_script("fill", &[json!("r"), json!("a\"b\u{2028}c\n"), json!(true)]);
-        assert!(s.contains(r#"globalThis.__miniAutomation.fill("r","a\"b\u2028c\n",true)"#), "{}", &s[s.len().saturating_sub(200)..]);
-        assert!(!s.contains('\u{2028}'));
+        for s in [agent_call("fill", &[json!("r"), json!("a\"b\u{2028}c\n"), json!(true)]), agent_script("fill", &[json!("r"), json!("a\"b\u{2028}c\n"), json!(true)])] {
+            assert!(s.contains(r#"A.fill("r","a\"b\u2028c\n",true)"#), "{}", &s[s.len().saturating_sub(200)..]);
+            assert!(!s.contains('\u{2028}'));
+        }
         // the embedded file is the real one
         assert!(PAGE_AGENT_JS.contains("globalThis.__miniAutomation") && PAGE_AGENT_JS.contains("version: 1"));
+    }
+
+    #[test]
+    fn a_missing_agent_is_recognised_however_the_engine_hands_it_back() {
+        assert!(agent_missing(AGENT_MISSING) && agent_missing(&format!("\"{AGENT_MISSING}\"")) && agent_missing(&format!(" {AGENT_MISSING}\n")));
+        assert!(!agent_missing("{\"ok\":true}") && !agent_missing("") && !agent_missing("null"));
+    }
+
+    #[test]
+    fn agent_calls_attach_the_page_hooks_with_the_launch_secret() {
+        let name = hooks_attach_event();
+        assert!(name.starts_with("mini-hooks-") && name.len() == "mini-hooks-".len() + 64);
+        assert_eq!(name, hooks_attach_event(), "one name per launch");
+        let dispatch = format!("window.dispatchEvent(new Event('{name}'))");
+        assert!(agent_call("frames", &[]).contains(&dispatch) && agent_script("frames", &[]).contains(&dispatch));
+        assert!(hooks_script("n", true, true).contains(&format!("var ATTACH = '{name}';")));
     }
 
     #[test]

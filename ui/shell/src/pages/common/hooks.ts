@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { effect, untracked } from "@preact/signals";
 import { humanError } from "./errors";
+import { visibleInterval } from "../../state/visibleInterval";
 
 export interface Loaded<T> {
   data: T | undefined;
@@ -72,10 +73,26 @@ export function useAction() {
 /** Re-render every `ms` while `active` (countdowns). Returns the current time. */
 export function useNow(ms = 1000, active = true): number {
   const [now, setNow] = useState(Date.now());
+  // Nobody reads the clock while the window is hidden; it catches up as soon as it is shown.
+  useEffect(() => active ? visibleInterval(() => setNow(Date.now()), ms) : undefined, [ms, active]);
+  return now;
+}
+
+/**
+ * Calls `fn` every `ms` while `active` and the window can be seen (`visibleInterval`): nothing while hidden, and at once on return
+ * if a period has passed. A call still in flight is not doubled, so a slow request never stacks up behind the timer.
+ */
+export function useVisiblePoll(fn: () => unknown, ms: number, active = true): void {
+  const latest = useRef(fn);
+  latest.current = fn;
   useEffect(() => {
     if (!active) return;
-    const t = setInterval(() => setNow(Date.now()), ms);
-    return () => clearInterval(t);
+    let busy = false;
+    const done = () => { busy = false; };
+    return visibleInterval(() => {
+      if (busy) return;
+      busy = true;
+      try { void Promise.resolve(latest.current()).then(done, done); } catch { done(); }
+    }, ms);
   }, [ms, active]);
-  return now;
 }

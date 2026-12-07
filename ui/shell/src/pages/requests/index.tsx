@@ -6,9 +6,10 @@ import { api } from "../../api/client";
 import { actorLabel } from "../common/actors";
 import { appNames, useApps, useContexts } from "../common/data";
 import { expiresIn, formatCountdown, fullTime } from "../common/format";
-import { useAction, useLoad, useNow } from "../common/hooks";
+import { useAction, useLoad } from "../common/hooks";
 import { pendingRequests } from "../../state";
 import { connection } from "../../state/store";
+import { visibleInterval } from "../../state/visibleInterval";
 import { orgName } from "../common/scopes";
 import { ErrorState, Loading, Page } from "../common/ui";
 import type { PageProps } from "../common/shell";
@@ -23,17 +24,18 @@ export function RequestsPage(props: PageProps) {
   const [sel, setSel] = useState<string | undefined>(routeId);
 
   // Live: the shell store refreshes `pendingRequests` on request.created / request.decided events, which
-  // re-runs the load above. Poll every 3 s while the events socket is down, and slowly as a safety net.
+  // re-runs the load above. Poll every 3 s while the events socket is down, and slowly as a safety net. Neither runs while the
+  // window is hidden; on show the poll asks at once if a period went by.
   const offline = connection.value !== "online";
-  useEffect(() => {
-    const t = setInterval(() => void list.reload(), offline ? 3_000 : 20_000);
-    return () => clearInterval(t);
-  }, [offline]);
+  useEffect(() => visibleInterval(() => void list.reload(), offline ? 3_000 : 20_000), [offline]);
 
   const all = list.data ?? [];
   const names = appNames(apps.data);
   const pending = waiting(all);
-  const now = useNow(1000, pending.length > 0 || tab === "waiting");
+  // The countdown clock: every second while there is something to count down, and not while the window is hidden.
+  const ticking = pending.length > 0 || tab === "waiting";
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => (ticking ? visibleInterval(() => setNow(Date.now()), 1000) : undefined), [ticking]);
   const groups = useMemo(() => decidedGroups(all, now), [all, Math.floor(now / 60_000)]);
   const rows = tab === "waiting" ? pending : groups.flatMap((g) => g.items);
   const current = all.find((r) => r.id === sel) ?? rows[0];

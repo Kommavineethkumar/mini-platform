@@ -5,6 +5,7 @@ import { AppIcon, Icon, MenuItem, MenuSep, Popover, Spinner } from "@mini/kit";
 import { api, hostUrl } from "../../api/client";
 import { folded, now, toggleFold } from "../../state/sidebar";
 import { domainOf, keyOf, snoozeChoices, type Node, type SbEntry } from "../../state/sidebarModel";
+import type { PaneName } from "../../state/threadModel";
 import { sidebarCommand } from "./commands";
 import { Spark } from "./Spark";
 import { dropOnRow, endDrag, keyMove, leave, overRow, sbDrag, sbDrop, startDrag } from "./dnd";
@@ -15,6 +16,22 @@ export function Moon({ size = 13 }: { size?: number }) {
     <svg width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width={1.45} stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style={{ flex: "none" }}>
       <path d="M13.2 9.6A5.6 5.6 0 0 1 6.4 2.8a5.6 5.6 0 1 0 6.8 6.8z" />
     </svg>
+  );
+}
+
+/** What the glyph on a row that is on screen says, for assistive technology and the row's own label. */
+export const PANE_LABEL: Record<PaneName, string> = { left: "In left pane", middle: "In middle pane", right: "In right pane", dock: "In dock" };
+const GLYPH: Record<PaneName, [number, number, number, number]> = { left: [1.5, 1.5, 3.4, 8], middle: [5.3, 1.5, 3.4, 8], right: [9.1, 1.5, 3.4, 8], dock: [1.5, 6.4, 11, 3.1] };
+/** A tiny picture of the split (three columns) with the pane that holds the row filled in. Drawn only when two or more panes are open. */
+export function PaneGlyph({ pane }: { pane: PaneName }) {
+  const [x, y, w, h] = GLYPH[pane];
+  return (
+    <span class="th-pane" role="img" aria-label={PANE_LABEL[pane]} title={PANE_LABEL[pane]}>
+      <svg width={14} height={11} viewBox="0 0 14 11" fill="none" aria-hidden="true">
+        <rect x={0.6} y={0.6} width={12.8} height={9.8} rx={2} stroke="currentColor" stroke-width={1} opacity={0.7} />
+        <rect x={x} y={y} width={w} height={h} rx={1} fill="currentColor" />
+      </svg>
+    </span>
   );
 }
 
@@ -51,17 +68,17 @@ function Meta({ e }: { e: SbEntry }) {
 export interface MenuAt { e: SbEntry; x: number; y: number; snooze?: boolean }
 
 /** An entry row: a button (activate), hover buttons (snooze, close) and its children (lineage). */
-export function EntryRow({ node, level = 0, onMenu, snooze, meta, metaLabel, dim, sibs = "root" }: { node: Node; level?: number; onMenu: (m: MenuAt) => void; snooze?: boolean; meta?: ComponentChildren; metaLabel?: string; dim?: boolean; /** The list this row reorders within (Alt+↑ / Alt+↓). */ sibs?: string }) {
+export function EntryRow({ node, level = 0, onMenu, snooze, meta, metaLabel, dim, back, pane, sibs = "root" }: { node: Node; level?: number; onMenu: (m: MenuAt) => void; snooze?: boolean; meta?: ComponentChildren; metaLabel?: string; dim?: boolean; /** Thread: the row's app is not open or on screen, so it steps back (`data-back`: lower contrast, never hidden). */ back?: boolean; /** Thread: the pane that holds this row, when two or more panes are open. */ pane?: PaneName | null; /** The list this row reorders within (Alt+↑ / Alt+↓). */ sibs?: string }) {
   const e = node.entry;
   const key = keyOf(e);
   const [open, setOpen] = useState(true);
   const kids = node.children;
   const closable = e.kind === "tab" || e.kind === "session";
   const sub = e.kind === "tab" ? domainOf(e.url) : e.subtitle;
-  const label = [e.title, sub, e.badge, e.state?.agent ? "agent" : "", e.state?.audible ? "playing audio" : "", e.state?.loading ? "loading" : "", e.state?.unread ? "unread" : "", e.state?.badge ? `badge ${e.state.badge}` : "", metaLabel].filter(Boolean).join(", ");
+  const label = [e.title, sub, e.badge, e.state?.agent ? "agent" : "", e.state?.audible ? "playing audio" : "", e.state?.loading ? "loading" : "", e.state?.unread ? "unread" : "", e.state?.badge ? `badge ${e.state.badge}` : "", pane ? PANE_LABEL[pane].toLowerCase() : "", metaLabel].filter(Boolean).join(", ");
   return (
     <>
-      <div class={`sb-item${e.selected ? " sel" : ""}${dim ? " dim" : ""}${e.redacted ? " redacted" : ""}${sbDrag.value && keyOf(sbDrag.value) === key ? " lifting" : ""}`} style={{ "--l": level }} data-entry={key} data-sibs={sibs} data-redacted={e.redacted ? "true" : undefined}
+      <div class={`sb-item${e.selected ? " sel" : ""}${dim ? " dim" : ""}${e.redacted ? " redacted" : ""}${sbDrag.value && keyOf(sbDrag.value) === key ? " lifting" : ""}`} style={{ "--l": level }} data-entry={key} data-sibs={sibs} data-redacted={e.redacted ? "true" : undefined} data-back={back ? "" : undefined} data-flip-key={key}
         data-drop={sbDrop.value?.key === key ? sbDrop.value.pos : undefined} draggable={!e.redacted}
         onDragStart={(ev) => { ev.stopPropagation(); startDrag(e, ev); }} onDragEnd={endDrag}
         onDragOver={(ev) => overRow(e, ev, ev.currentTarget as HTMLElement)} onDragLeave={(ev) => leave(key, ev)} onDrop={(ev) => dropOnRow(e, ev, ev.currentTarget as HTMLElement)}
@@ -77,7 +94,7 @@ export function EntryRow({ node, level = 0, onMenu, snooze, meta, metaLabel, dim
           onClick={() => void sidebarCommand(e, "activate")}>
           <EntryIcon e={e} />
           <span class="t">{e.title}</span>
-          <span class="sb-right">{meta}{e.badge && <span class="sb-engine-badge" title={e.badge}>{e.badge}</span>}<Meta e={e} /></span>
+          <span class="sb-right">{meta}{pane && <PaneGlyph pane={pane} />}{e.badge && <span class="sb-engine-badge" title={e.badge}>{e.badge}</span>}<Meta e={e} /></span>
         </button>
         <span class="sb-hov">
           {snooze && <button type="button" class="sb-x" aria-label={`Snooze ${e.title}`} title="Snooze" onClick={(ev) => { const r = (ev.currentTarget as HTMLElement).getBoundingClientRect(); onMenu({ e, x: r.left, y: r.bottom + 4, snooze: true }); }}><Moon size={12} /></button>}

@@ -60,6 +60,7 @@ cross-app.e2e.mjs
 # Added in wave 2 Task 14 (new): a person joins a team from an invite and onboards (SH-04, SH-05, PO-02). A scratch Portal
 # and a fresh profile; 13 checks passed, 0 failed, twice in a row at 4a103524 (fix round 3; task-14-fix3-e2e-run1.log and run2.log, see the Task 14 report).
 first-run.e2e.mjs
+portal-team.e2e.mjs
 # Needs the review_fixture example. `cargo test --workspace` (an earlier gate step) builds it at
 # $CARGO_TARGET_DIR/debug/examples/review_fixture, which is where the script looks; it writes to MINI_SHOTS.
 phone-review.e2e.mjs
@@ -74,6 +75,7 @@ portal-refresh-cost.e2e.mjs
 portal-live.e2e.mjs
 portfolio.e2e.mjs
 private-catalog.e2e.mjs
+pop-dock.e2e.mjs
 project-move.e2e.mjs
 project-search.e2e.mjs
 projecthome.e2e.mjs
@@ -130,4 +132,3 @@ teamboard.e2e.mjs
 theme-dusk.e2e.mjs
 vault.e2e.mjs
 voice.e2e.mjs
-voice-island.e2e.mjs

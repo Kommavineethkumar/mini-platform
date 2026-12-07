@@ -1039,6 +1039,175 @@ mod transcribe {
     }
 }
 
+// ---- model/speak and declared speech models ----
+
+mod speak {
+    use super::*;
+    use crate::model::speak::{body_for, plan_for, select_speaker, Format, SpeakRequest, MAX_SPEAK_CHARS};
+    use crate::model::transcribe::{select_transcriber, TranscribeRequest};
+    use base64::Engine;
+
+    async fn speak(env: &Arc<FakeEnv>, args: Value) -> MiniResult<Value> {
+        call_cap(env, &ModelCap::default(), Some("dev.mini.voice"), "w", "speak", args, json!({})).await
+    }
+
+    fn local(port: u16, speech: Value) -> Value {
+        json!([{"id": "tts", "kind": "openai_compatible", "baseUrl": format!("http://127.0.0.1:{port}/v1/"), "models": ["llama"], "speech": speech}])
+    }
+
+    #[tokio::test]
+    async fn posts_json_to_an_openai_compatible_server_and_returns_the_audio() {
+        let (port, seen) = mock("200 OK", "audio/mpeg", "ID3-fake-mp3-bytes".into(), false);
+        let env = env_with(local(port, json!({"speak": "kokoro", "voice": "af_heart"})));
+        let out = speak(&env, json!({"text": "  Hello there.  ", "speed": 1.25})).await.unwrap();
+        let audio = base64::engine::general_purpose::STANDARD.decode(out["audio"].as_str().unwrap()).unwrap();
+        assert_eq!(audio, b"ID3-fake-mp3-bytes");
+        assert_eq!((out["mime"].as_str(), out["bytes"].as_u64()), (Some("audio/mpeg"), Some(18)));
+
+        let req = seen.lock().unwrap()[0].clone();
+        assert!(req.starts_with("POST /v1/audio/speech "), "{req}");
+        assert!(!req.to_ascii_lowercase().contains("authorization:"), "a local server without a key gets none");
+        assert_eq!(
+            sent_body(&req),
+            json!({"model": "kokoro", "input": "Hello there.", "voice": "af_heart", "response_format": "mp3", "speed": 1.25})
+        );
+    }
+
+    #[tokio::test]
+    async fn the_asked_format_names_the_audio_when_the_server_does_not() {
+        let (port, _) = mock("200 OK", "application/octet-stream", "RIFF-fake".into(), false);
+        let env = env_with(local(port, json!({"speak": "piper"})));
+        let out = speak(&env, json!({"text": "hi", "format": "wav"})).await.unwrap();
+        assert_eq!(out["mime"], "audio/wav");
+    }
+
+    #[tokio::test]
+    async fn provider_failures_are_upstream_errors_not_audio() {
+        let (port, _) = mock("401 Unauthorized", "application/json", "{\"error\":{\"message\":\"bad key\"}}".into(), false);
+        let e = speak(&env_with(local(port, json!({"speak": "m"}))), json!({"text": "hi"})).await.expect_err("401");
+        assert_eq!(e.code, ErrorCode::UpstreamError);
+        assert!(e.message.contains("bad key"), "{}", e.message);
+        assert_eq!(e.detail.as_ref().unwrap()["status"], 401);
+
+        // 200 with a JSON error body, and 200 with nothing: neither is sound
+        let (port, _) = mock("200 OK", "application/json", "{\"error\":{\"message\":\"model not loaded\"}}".into(), false);
+        let e = speak(&env_with(local(port, json!({"speak": "m"}))), json!({"text": "hi"})).await.expect_err("json");
+        assert!(e.code == ErrorCode::UpstreamError && e.message.contains("model not loaded"), "{}", e.message);
+        let (port, _) = mock("200 OK", "audio/mpeg", String::new(), false);
+        let e = speak(&env_with(local(port, json!({"speak": "m"}))), json!({"text": "hi"})).await.expect_err("empty");
+        assert!(e.code == ErrorCode::UpstreamError && e.message.contains("no audio"), "{}", e.message);
+    }
+
+    #[test]
+    fn request_validation() {
+        let bad = |v: Value| SpeakRequest::parse(&v).expect_err("invalid");
+        assert_eq!(bad(json!({})).code, ErrorCode::InvalidInput);
+        assert!(bad(json!({"text": "   "})).message.contains("nothing to say"));
+        let long = bad(json!({"text": "é".repeat(MAX_SPEAK_CHARS + 1)}));
+        assert_eq!(long.detail.unwrap()["maxChars"], MAX_SPEAK_CHARS);
+        assert!(bad(json!({"text": "hi", "speed": 9})).message.contains("speed"));
+        assert!(bad(json!({"text": "hi", "speed": "fast"})).message.contains("speed"));
+        assert!(bad(json!({"text": "hi", "format": "ogg"})).message.contains("format"));
+        assert!(bad(json!({"text": "hi", "voice": "a\nb"})).message.contains("voice"));
+
+        // counted in characters, not bytes: 4,096 two-byte characters fit
+        let r = SpeakRequest::parse(&json!({"text": "é".repeat(MAX_SPEAK_CHARS), "format": "WAV", "speed": null})).unwrap();
+        assert_eq!((r.format, r.speed), (Format::Wav, None));
+        assert_eq!(SpeakRequest::parse(&json!({"text": "hi"})).unwrap().format, Format::Mp3);
+    }
+
+    fn providers() -> Vec<Provider> {
+        parse_providers(Some(json!([
+            {"id": "claude", "kind": "anthropic", "apiKeyItem": "k", "models": ["c1"]},
+            {"id": "lm", "kind": "openai_compatible", "baseUrl": "http://127.0.0.1:1/v1", "models": ["qwen", "tts-1"]},
+            {"id": "oa", "kind": "openai", "apiKeyItem": "vit_key", "models": ["gpt-1"]},
+            {"id": "ko", "kind": "openai_compatible", "baseUrl": "http://127.0.0.1:2/v1", "models": [],
+             "speech": {"speak": "kokoro", "voice": "af_heart", "transcribe": "ggml-base.en"}},
+        ])))
+        .unwrap()
+    }
+
+    fn req(provider: Option<&str>, model: Option<&str>) -> SpeakRequest {
+        let mut r = SpeakRequest::parse(&json!({"text": "hi"})).unwrap();
+        r.provider = provider.map(Into::into);
+        r.model = model.map(Into::into);
+        r
+    }
+
+    #[test]
+    fn provider_selection() {
+        let all = providers();
+        let pick = |ps: &[Provider], routing: Option<Value>, r: SpeakRequest| {
+            select_speaker(ps, routing.as_ref(), &r).map(|(p, m)| format!("{}/{}", p.id, m))
+        };
+        // automatic: a declared model wins over OpenAI's default; a model named `tts-1` in a chat list is not guessed
+        assert_eq!(pick(&all, None, req(None, None)).unwrap(), "ko/kokoro");
+        assert_eq!(pick(&all[..3], None, req(None, None)).unwrap(), "oa/gpt-4o-mini-tts");
+        // routing task `speak`, then an explicit request over routing
+        assert_eq!(pick(&all, Some(json!({"speak": "oa/tts-1-hd"})), req(None, None)).unwrap(), "oa/tts-1-hd");
+        assert_eq!(pick(&all, Some(json!({"speak": "oa/tts-1-hd"})), req(Some("ko"), None)).unwrap(), "ko/kokoro");
+        assert_eq!(pick(&all, None, req(Some("lm"), Some("tts-1"))).unwrap(), "lm/tts-1");
+        // named but with no model to use, of the wrong kind, or unknown
+        assert!(pick(&all, None, req(Some("lm"), None)).unwrap_err().message.contains("declares no text-to-speech model"));
+        assert!(pick(&all, None, req(Some("claude"), None)).unwrap_err().message.contains("cannot speak"));
+        assert_eq!(pick(&all, None, req(Some("nope"), None)).unwrap_err().code, ErrorCode::NotFound);
+        // nothing that can speak
+        assert_eq!(pick(&all[..2], None, req(None, None)).unwrap_err().code, ErrorCode::NotFound);
+        assert_eq!(pick(&[], None, req(None, None)).unwrap_err().code, ErrorCode::NotFound);
+    }
+
+    #[test]
+    fn a_declared_transcription_model_is_used_whatever_its_name() {
+        let all = providers();
+        let r = TranscribeRequest::parse(&json!({"audio": "eA==", "mime": "audio/wav"})).unwrap();
+        // `ggml-base.en` matches no speech keyword, and `oa` comes first: the declaration still wins
+        let (p, m) = select_transcriber(&all, None, &r).unwrap();
+        assert_eq!((p.id.as_str(), m.as_str()), ("ko", "ggml-base.en"));
+        // without a declaration the name guess still works
+        let (p, m) = select_transcriber(&all[..3], None, &r).unwrap();
+        assert_eq!((p.id.as_str(), m.as_str()), ("oa", "whisper-1"));
+    }
+
+    #[test]
+    fn voices_and_plans() {
+        let all = providers();
+        let env = FakeEnv::temp();
+        env.secrets.lock().unwrap().insert(("vit_key".into(), "key".into()), "sk-test-123".into());
+        let (oa, ko, lm) = (&all[2], &all[3], &all[1]);
+        // OpenAI needs a voice, so it gets a default; a local server without one is left to choose
+        assert_eq!(body_for(oa, "m", &req(None, None))["voice"], "alloy");
+        assert_eq!(body_for(ko, "m", &req(None, None))["voice"], "af_heart");
+        assert!(body_for(lm, "m", &req(None, None)).get("voice").is_none());
+        let mut named = req(None, None);
+        named.voice = Some("nova".into());
+        assert_eq!(body_for(ko, "m", &named)["voice"], "nova");
+        assert!(body_for(ko, "m", &named).get("speed").is_none());
+
+        let plan = plan_for(oa, "tts-1", &req(None, None), env.as_ref()).unwrap();
+        assert_eq!(plan.url, "https://api.openai.com/v1/audio/speech");
+        assert_eq!(plan.authorization.as_deref(), Some("Bearer sk-test-123"));
+        assert!(plan_for(ko, "kokoro", &req(None, None), env.as_ref()).unwrap().authorization.is_none());
+    }
+
+    #[tokio::test]
+    async fn the_model_list_shows_what_each_provider_declares() {
+        let env = env_with(json!([
+            {"id": "ko", "kind": "openai_compatible", "baseUrl": "http://127.0.0.1:2/v1", "models": ["m"], "speech": {"speak": " kokoro ", "voice": ""}},
+            {"id": "oa", "kind": "openai", "apiKeyItem": "vit_key", "models": ["gpt-1"]},
+        ]));
+        let out = call_cap(&env, &ModelCap::default(), Some("dev.mini.voice"), "w", "models", json!({}), json!({})).await.unwrap();
+        let rows = out["providers"].as_array().unwrap();
+        assert_eq!(rows[0]["speech"], json!({"speak": "kokoro"}));
+        assert!(rows[1].get("speech").is_none());
+    }
+
+    #[test]
+    fn speak_is_an_external_side_effect() {
+        assert!(ModelCap::default().ops().contains(&"speak"));
+        assert_eq!(ModelCap::default().op_side_effect("speak"), SideEffect::External);
+    }
+}
+
 // ---- PAR15: thinking and prompt caching ----
 
 fn user_only() -> Value {
@@ -1682,4 +1851,110 @@ fn tail_goes_after_the_cache_breakpoint_and_never_into_the_system_prompt() {
     // Without a tail the request is byte-for-byte what it was.
     let plain = Request::parse(&with(args.clone(), "tail", Value::Null)).unwrap();
     assert_eq!(anthropic_body(&plain, "claude-x")["messages"].as_array().unwrap().len(), 3);
+}
+
+// ---- speech on this device, through model/transcribe, model/speak and model/models ----
+mod on_device {
+    use super::*;
+    use crate::model::on_device;
+    use crate::speech::{LOCAL_KIND, LOCAL_PROVIDER};
+    use base64::Engine;
+
+    async fn op(env: &Arc<FakeEnv>, op: &str, args: Value) -> MiniResult<Value> {
+        call_cap(env, &ModelCap::default(), Some("dev.mini.voice"), "w", op, args, json!({})).await
+    }
+
+    fn clip() -> Value {
+        json!({"audio": base64::engine::general_purpose::STANDARD.encode(crate::speech::tests::tone(1, &[])), "mime": "audio/wav"})
+    }
+
+    fn with(mut base: Value, extra: Value) -> Value {
+        base.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        base
+    }
+
+    #[test]
+    fn chosen_by_name_by_routing_or_because_it_is_installed() {
+        let routed = |to: &str| json!({ "speak": to });
+        assert!(on_device(Some(LOCAL_PROVIDER), None, "speak", false), "named: an install error is clearer than another provider");
+        assert!(!on_device(Some("oa"), None, "speak", true));
+        assert!(on_device(None, None, "speak", true) && !on_device(None, None, "speak", false));
+        assert!(on_device(None, Some(&routed("on-device/pocket-tts")), "speak", false));
+        assert!(!on_device(None, Some(&routed("oa/tts-1")), "speak", true), "a routing choice wins over what is installed");
+        assert!(on_device(None, Some(&routed("oa/tts-1")), "transcribe", true), "routing for another task says nothing");
+    }
+
+    #[tokio::test]
+    async fn not_installed_is_a_clear_not_found_and_other_providers_are_untouched() {
+        let env = env_with(json!([]));
+        let e = op(&env, "transcribe", with(clip(), json!({"provider": LOCAL_PROVIDER}))).await.unwrap_err();
+        assert!(e.code == ErrorCode::NotFound && e.message.contains("Voice"), "{e:?}");
+        let e = op(&env, "speak", json!({"text": "hi", "provider": LOCAL_PROVIDER})).await.unwrap_err();
+        assert!(e.code == ErrorCode::NotFound && e.message.contains("Voice"), "{e:?}");
+        // Nothing installed and nothing set up: the usual message, and no on-device row.
+        assert!(op(&env, "transcribe", clip()).await.unwrap_err().message.contains("Settings"));
+        let rows = op(&env, "models", json!({})).await.unwrap();
+        assert!(rows["providers"].as_array().unwrap().iter().all(|p| p["id"] != LOCAL_PROVIDER));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn installed_speech_is_listed_and_used_before_a_provider_it_would_be_sent_to() {
+        // The stand-in server answers one request, so each call that should reach a provider gets a fresh one.
+        let server = || mock("200 OK", "application/json", r#"{"text":"heard elsewhere"}"#.into(), false);
+        let provider = |port: u16| json!([{"id": "oa", "kind": "openai_compatible", "baseUrl": format!("http://127.0.0.1:{port}/v1"), "models": ["whisper-1"]}]);
+        let (port, seen) = server();
+        let env = env_with(provider(port));
+        let elsewhere = |args: Value| {
+            let env = env.clone();
+            async move {
+                let (port, seen) = server();
+                env.kv_set("core:models", "providers", &provider(port)).unwrap();
+                let out = op(&env, "transcribe", args).await.unwrap();
+                assert_eq!(seen.lock().unwrap().len(), 1);
+                out["text"].clone()
+            }
+        };
+        let tts = r#"for a in "$@"; do case "$a" in --output-filename=*) printf 'RIFF....WAVEfmt spoken-here' > "${a#--output-filename=}";; esac; done"#;
+        if !crate::speech::tests::fake_install(&env.profile, r#"echo '{"text": "heard here"}'"#, tts) {
+            return;
+        }
+        let rows = op(&env, "models", json!({})).await.unwrap();
+        let row = rows["providers"].as_array().unwrap().iter().find(|p| p["id"] == LOCAL_PROVIDER).expect("an on-device row").clone();
+        assert_eq!((row["kind"].as_str(), row["available"].as_bool()), (Some(LOCAL_KIND), Some(true)));
+        assert!(row["speech"]["transcribe"].is_string() && row["speech"]["speak"].is_string(), "{row}");
+        assert!(rows["models"].as_array().unwrap().iter().all(|m| m["provider"] != LOCAL_PROVIDER), "never offered for chat");
+
+        // No choice made: it stays on this computer, and the server is never called.
+        assert_eq!(op(&env, "transcribe", clip()).await.unwrap()["text"], "heard here");
+        let out = op(&env, "speak", json!({"text": "hi", "format": "mp3"})).await.unwrap();
+        let audio = base64::engine::general_purpose::STANDARD.decode(out["audio"].as_str().unwrap()).unwrap();
+        assert!(audio.ends_with(b"spoken-here") && out["mime"] == "audio/wav", "{out}");
+        assert!(seen.lock().unwrap().is_empty());
+
+        // The model here is English only: another language goes to a provider, or is refused when this one is named.
+        let e = op(&env, "transcribe", with(clip(), json!({"language": "de", "provider": LOCAL_PROVIDER}))).await.unwrap_err();
+        assert!(e.code == ErrorCode::InvalidInput && e.message.contains("English"), "{e:?}");
+        assert_eq!(op(&env, "transcribe", with(clip(), json!({"language": "en-GB"}))).await.unwrap()["text"], "heard here");
+        assert!(seen.lock().unwrap().is_empty());
+        assert_eq!(elsewhere(with(clip(), json!({"language": "de"}))).await, "heard elsewhere");
+        // A named provider is used as named.
+        assert_eq!(elsewhere(with(clip(), json!({"provider": "oa"}))).await, "heard elsewhere");
+        // A routing choice wins over what is installed.
+        env.kv_set("core:models", "routing", &json!({"transcribe": "oa/whisper-1"})).unwrap();
+        assert_eq!(elsewhere(clip()).await, "heard elsewhere");
+    }
+}
+
+#[tokio::test]
+async fn a_one_shot_text_continuation_never_retries_or_sends_tools() {
+    let (port, seen) = mock_seq(vec![reply("503 Service Unavailable", "{}"), reply("200 OK", sse_ok())]);
+    let e = complete_with(&fast(&[5, 5]), port, "openai_compatible",
+        json!({"provider":"p","model":"m-1","textOnly":true,"tools":[]})).await.unwrap_err();
+    assert_eq!(e.code, ErrorCode::UpstreamError);
+    assert_eq!(seen.lock().unwrap().len(), 1);
+    let e = complete_with(&fast(&[5]), port, "openai_compatible",
+        json!({"provider":"p","model":"m-1","textOnly":true,"tools":[{"name":"fixture","inputSchema":{"type":"object"}}]})).await.unwrap_err();
+    assert_eq!(e.code, ErrorCode::InvalidInput);
+    assert_eq!(seen.lock().unwrap().len(), 1, "no tools reached the provider");
 }

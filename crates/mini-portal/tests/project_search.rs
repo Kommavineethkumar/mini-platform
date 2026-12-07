@@ -256,8 +256,10 @@ fn the_current_decision_is_marked_and_superseded_context_is_historical() {
     assert_eq!(row(&v2)["source"], "packet");
     assert_eq!(row(&v2)["revision"], 2);
     assert_eq!(row(&v2)["historical"], false);
-    assert_eq!(row(&v1)["historical"], true);
-    assert_eq!(row(&v1)["supersededBy"], v2.as_str());
+    // Legacy Browser sends have no explicit lineage, even when their titles match.
+    assert_eq!(row(&v1)["historical"], false);
+    assert!(row(&v1)["supersededBy"].is_null());
+    assert!(row(&v2)["packetId"].is_null());
     // Newest first.
     let order: Vec<&str> = all["results"]
         .as_array()

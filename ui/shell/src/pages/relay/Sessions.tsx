@@ -1,22 +1,11 @@
-import { useEffect } from "preact/hooks";
 import { Button, ErrorNote, Pill, Section } from "@mini/kit";
 import { api } from "../../api/client";
-import { useAction, useLoad } from "../common/hooks";
+import { useAction, useLoad, useVisiblePoll } from "../common/hooks";
 
 export function RelaySessions({ count, onRevoke }: { count: number; onRevoke: () => Promise<void> }) {
   const load = useLoad(() => api.relaySessions(), [count]);
   const action = useAction();
-  useEffect(() => {
-    if (load.error || load.loading || action.busy) return;
-    let live = true;
-    let timer: ReturnType<typeof setTimeout>;
-    const poll = async () => {
-      await load.reload();
-      if (live) timer = setTimeout(poll, 5000);
-    };
-    timer = setTimeout(poll, 5000);
-    return () => { live = false; clearTimeout(timer); };
-  }, [load.error, load.loading, load.reload, action.busy]);
+  useVisiblePoll(load.reload, 5000, !load.error && !load.loading && !action.busy);
   const revoke = (id: string) => action.run(async () => {
     await api.revokeRelaySession(id);
     await load.reload();

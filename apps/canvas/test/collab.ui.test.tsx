@@ -5,14 +5,34 @@
 // 2D context are faked.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
+import { request as httpRequest } from "node:http";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { guardedHostFixture } from "../../../tools/e2e/guarded-host-fixture";
 import { act } from "preact/test-utils";
 import { capabilitiesFor, collabScopeKey, personalCollabScope, type CollabDocArrangement, type CollabDocEntry, type CollabRole, type CollabScope, type WireOp, type WirePresence } from "@mini/types";
 
-const mocks = vi.hoisted(() => ({ collab: undefined as unknown, messages: undefined as unknown }));
+// `activeInterval` as the SDK's with `resume: "always"`: a timer only while `mocks.active`, and one run at once on show.
+type Ticker = { fn: () => void; ms: number; t: ReturnType<typeof setInterval> | undefined; runs: number };
+const mocks = vi.hoisted(() => ({ workspace: "ws_1", collab: undefined as unknown, kv: undefined as unknown, messages: undefined as unknown, active: true, tickers: new Set<Ticker>() }));
 vi.mock("@mini/sdk", async (actual) => ({
   ...(await actual<typeof import("@mini/sdk")>()),
-  mini: { get collab() { return mocks.collab; }, get messages() { return mocks.messages; }, context: { workspace: "ws_1" }, view: { params: {} }, on: () => () => {}, ui: { setTitle: vi.fn(), toast: vi.fn() } },
+  mini: {
+    get collab() { return mocks.collab; }, get kv() { return mocks.kv; }, get messages() { return mocks.messages; }, get context() { return { workspace: mocks.workspace }; }, view: { params: {} }, on: () => () => {}, ui: { setTitle: vi.fn(), toast: vi.fn() },
+    activeInterval(fn: () => void, ms: number) {
+      const k: Ticker = { fn: () => { k.runs++; fn(); }, ms, t: undefined, runs: 0 };
+      if (mocks.active) k.t = setInterval(k.fn, ms);
+      mocks.tickers.add(k);
+      return () => { clearInterval(k.t); mocks.tickers.delete(k); };
+    },
+  },
 }));
+function setActive(active: boolean): void {
+  mocks.active = active;
+  for (const k of mocks.tickers) {
+    if (!active) { clearInterval(k.t); k.t = undefined; } else if (k.t === undefined) { k.t = setInterval(k.fn, k.ms); k.fn(); }
+  }
+}
 // A small cap, read by the app from COLLAB_LIMITS, so the warning shows without writing 1800 shapes.
 vi.mock("@mini/types", async (actual) => {
   const real = await actual<typeof import("@mini/types")>();
@@ -25,6 +45,10 @@ import { openCanvasChannel } from "../src/chat";
 import type { CanvasRoom } from "../src/collab";
 import type { Shape } from "../src/model";
 import { FEEDBACK_ROOM, newReply, newThread, noteId, resolution, validNote, type Note, type ThreadId } from "../src/feedback";
+const must = <T,>(v: T | undefined | null, what = "value"): T => {
+  if (v == null) throw new Error(`missing ${what}`);
+  return v;
+};
 
 const copy = <V,>(v: V): V => JSON.parse(JSON.stringify(v));
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -60,7 +84,7 @@ function merge(base: any, mine: any, theirs: any): unknown | null {
 /** One portal for every team room: numbers ops with its ifSeq and merge rules, and passes ops and presence on. */
 type Stored = { value?: unknown; seq: number; by: string; tomb?: true };
 /** Another room in the same workspace (the canvas's comments): its own entries, log and seq. */
-interface OtherRoom { log: WireOp[]; entries: Map<string, Stored>; driver: (ctx: CollabDriverContext) => CollabDriver }
+interface OtherRoom { log: WireOp[]; entries: Map<string, Stored>; driver: (ctx: CollabDriverContext) => CollabDriver; pause(): void; resume(): void; hold(user: string): void; release(user: string): void; status(status: "live" | "offline"): void; readonly waiting: number }
 function relay(name = "canvas") {
   let head = 0, paused = false, allowed = Infinity;
   const rooms = new Map<string, OtherRoom>();
@@ -141,6 +165,11 @@ function fakeKv() {
     async get(key: string) { const v = store.get(key); return v === undefined ? undefined : copy(v); },
     async set(key: string, value: unknown) { store.set(key, copy(value)); },
     async delete(key: string) { store.delete(key); },
+    async compareExchange(key: string, expected: unknown, replacement: unknown, workspace?: string) {
+      if ((workspace !== undefined && workspace !== "ws_1") || !same(store.get(key), expected)) return false;
+      if (replacement === undefined) store.delete(key); else store.set(key, copy(replacement));
+      return true;
+    },
     async list(prefix = "") { return [...store.keys()].filter((k) => k.startsWith(prefix)); },
   };
 }
@@ -164,7 +193,7 @@ document.body.append(host);
 const opened: { close(): void }[] = [];
 let net: ReturnType<typeof relay>;
 beforeEach(() => { net = relay(); drawn.length = 0; });
-afterEach(() => { render(null, host); opened.splice(0).forEach((r) => r.close()); mocks.collab = undefined; mocks.messages = undefined; vi.restoreAllMocks(); });
+afterEach(() => { render(null, host); opened.splice(0).forEach((r) => { r.close(); }); mocks.collab = undefined; mocks.kv = undefined; mocks.messages = undefined; mocks.active = true; vi.restoreAllMocks(); });
 
 const tick = async (ms = 20) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
 const mount = async (scope: CollabScope) => {
@@ -182,7 +211,7 @@ const teammate = async (name = "Asha", role: CollabRole = "member", id = `usr_${
 };
 const rect = (o: Partial<Shape> = {}): Shape => ({ kind: "rect", parent: { id: "root", pos: "V" }, x: 0, y: 0, w: 100, h: 100, rot: 0, fill: "accent", stroke: "accent", ...o });
 
-const canvas = () => host.querySelector("canvas")!;
+const canvas = () => need(host.querySelector("canvas"), "host.querySelector('canvas')");
 /** The view starts at world (-40, -40), zoom 1, and the canvas sits at the page origin: client = world + 40. */
 const pointer = async (type: string, wx: number, wy: number, o: PointerEventInit = {}) => {
   await act(async () => { canvas().dispatchEvent(new PointerEvent(type, { clientX: wx + 40, clientY: wy + 40, bubbles: true, button: 0, pointerId: 1, ...o })); });
@@ -217,12 +246,12 @@ describe("Canvas in a team workspace", () => {
     await tick(150);
     const mine = asha.entries().find((e) => e.id !== "asha1:1");
     expect(mine?.value).toMatchObject({ kind: "rect", x: 10, y: 20, w: 120, h: 80, parent: { id: "root" } });
-    expect(mine!.id).toMatch(/^[a-z0-9]+:1$/);
-    expect(mine!.value.parent.pos > asha.get("asha1:1")!.value.parent.pos).toBe(true); // drawn in front
+    expect(need(mine, "mine").id).toMatch(/^[a-z0-9]+:1$/);
+    expect(need(mine, "mine").value.parent.pos > need(asha.get("asha1:1"), "asha.get('asha1:1')").value.parent.pos).toBe(true); // drawn in front
     // the tool goes back to Select, with the new shape selected
     expect(host.querySelector('button[role="tab"][aria-selected="true"]')?.textContent).toBe("Select");
     expect(canvas().getAttribute("aria-label")).toBe("Canvas with 2 shapes, 1 selected");
-    expect(peerOf(asha, "usr_me")?.selection).toEqual([mine!.id]);
+    expect(peerOf(asha, "usr_me")?.selection).toEqual([need(mine, "mine").id]);
 
     // a teammate's new shape shows up without a reload
     await asha.batch([{ op: "set", id: "asha1:2", value: rect({ kind: "ellipse", x: 500 }), ifSeq: 0 }]);
@@ -358,7 +387,7 @@ describe("Canvas in a team workspace", () => {
     await click(tab("Rectangle"));
     await drag([150, 150], [210, 190]);
     await tick(150);
-    const mine = () => asha.entries().find((e) => e.value.kind === "rect")!;
+    const mine = () => need(asha.entries().find((e) => e.value.kind === "rect"), "asha.entries().find((e) => e.value.kind === 'rect'");
     expect(mine().value).toMatchObject({ parent: { id: "asha1:1" }, x: 50, y: 50, w: 60, h: 40 });
     // Resizing by a handle works in canvas coordinates and stores the frame's.
     await drag([210, 190], [230, 200]);
@@ -374,7 +403,7 @@ describe("Canvas in a team workspace", () => {
     await click(tab("Text"));
     await pointer("pointerdown", 200, 220); await pointer("pointerup", 200, 220);
     await tick();
-    const field = host.querySelector<HTMLTextAreaElement>("textarea.text-edit")!;
+    const field = need(host.querySelector<HTMLTextAreaElement>("textarea.text-edit"), "host.querySelector<HTMLTextAreaElement>('textarea.");
     expect([field.style.left, field.style.top]).toEqual(["240px", "260px"]);
     await act(async () => { field.value = "Inside"; field.dispatchEvent(new Event("input", { bubbles: true })); field.dispatchEvent(new FocusEvent("blur")); });
     await tick(150);
@@ -393,7 +422,7 @@ describe("Canvas in a team workspace", () => {
 
     // Asha resizes while my nudge is in flight: both survive
     net.hold("usr_me");
-    await asha.batch([{ op: "set", id: "asha1:1", value: { ...asha.get("asha1:1")!.value, w: 250 }, base: asha.get("asha1:1")!.value }]);
+    await asha.batch([{ op: "set", id: "asha1:1", value: { ...need(asha.get("asha1:1"), "asha.get('asha1:1')").value, w: 250 }, base: need(asha.get("asha1:1"), "asha.get('asha1:1')").value }]);
     await key("ArrowRight", { shiftKey: true });
     net.release("usr_me");
     await tick();
@@ -401,7 +430,7 @@ describe("Canvas in a team workspace", () => {
 
     // Asha moves it while my nudge is in flight: the same property, so mine is refused and I am told
     net.hold("usr_me");
-    await asha.batch([{ op: "set", id: "asha1:1", value: { ...asha.get("asha1:1")!.value, x: 400 }, base: asha.get("asha1:1")!.value }]);
+    await asha.batch([{ op: "set", id: "asha1:1", value: { ...need(asha.get("asha1:1"), "asha.get('asha1:1')").value, x: 400 }, base: need(asha.get("asha1:1"), "asha.get('asha1:1')").value }]);
     await key("ArrowRight");
     net.release("usr_me");
     await tick(150);
@@ -593,7 +622,7 @@ describe("A canvas the first Canvas wrote, in canvas coordinates", () => {
       if (when === "once it is open") { net.refuseAfter(1); net.resume(); }
       await tick(60);
       expect(net.log.length - sent).toBe(50);
-      const left = Array.from({ length: 60 }, (_, i) => i).filter((i) => asha.get(`asha1:${i + 2}`)!.seq <= sent);
+      const left = Array.from({ length: 60 }, (_, i) => i).filter((i) => need(asha.get(`asha1:${i + 2}`), "asha.get('asha1:$ {i + 2}')").seq <= sent);
       expect(left).toHaveLength(11);
       net.refuseAfter(Infinity);
       // The frame moves as one write: what was converted moves with it, what is still in canvas coordinates stays,
@@ -629,7 +658,7 @@ describe("Canvas in a personal workspace", () => {
     expect(net.log.length).toBe(sent);
     const keys = [...c.kv.store.keys()].filter((k) => k.startsWith("collab/v1/p/canvas/e/"));
     expect(keys).toHaveLength(1);
-    expect(c.kv.store.get(keys[0]!)).toMatchObject({ value: { kind: "frame", w: 400, h: 300 } });
+    expect(c.kv.store.get(need(keys[0], "keys[0]"))).toMatchObject({ value: { kind: "frame", w: 400, h: 300 } });
     expect(host.querySelector(".presence-stack")).toBeNull();
   });
 
@@ -649,20 +678,28 @@ const PEOPLE: Record<string, string> = { usr_me: "Me", usr_asha: "Asha Rao", usr
 
 /** The portal's conversations behind the host, in memory: open channels joined by title, writers only, one feed. */
 function chatNet() {
-  type Conv = { id: string; title: string; scope: { kind: string; id: string }; open: boolean; members: Set<string>; read: Map<string, number>; head: number };
+  type Conv = { id: string; title: string; scope: { kind: string; id: string; workspaceId?: string }; open: boolean; members: Set<string>; read: Map<string, number>; head: number };
   const convs = new Map<string, Conv>();
   const messages: Message[] = [];
   const creates: any[] = [], reads: { user: string; seq: number }[] = [];
   const feeds = new Set<(e: MiniEvent) => void>(), resyncs = new Set<(e: MiniEvent) => void>();
+  const posts: { conversation: string; body: string }[] = [];
+  const routes: { method: string; path: string; account: string | null; org: string | null }[] = [];
+  let hold: Promise<"continue" | "refuse"> | undefined;
   const view = (c: Conv, user: string) => ({
     id: c.id, org: "org_1", kind: "channel", title: c.title, scope: c.scope, open: c.open || undefined, members: [...c.members], createdBy: "x", createdAt: 1, head: c.head, lastAt: 1,
     mine: [{ address: `user:${user}`, readSeq: c.read.get(user) ?? 0, unread: c.head - (c.read.get(user) ?? 0) }], unread: 0,
     names: Object.fromEntries([...c.members].map((a) => [a, PEOPLE[a.slice(5)] ?? a])),
   });
   const net = {
-    up: true, convs, messages, creates, reads,
+    up: true, convs, messages, creates, reads, posts, routes,
+    holdNextSend(outcome: "continue" | "refuse" = "continue") {
+      let release!: () => void;
+      hold = new Promise(resolve => { release = () => resolve(outcome); });
+      return release;
+    },
     store(conversation: string, user: string, body: string, clientId?: string): Message {
-      const c = convs.get(conversation)!;
+      const c = need(convs.get(conversation), "convs.get(conversation)");
       const m: Message = { id: `msg_${messages.length + 1}`, conversation, seq: ++c.head, from: `user:${user}`, body, mentions: [], hops: 0, at: Date.UTC(2026, 10, 18, 9, messages.length), ...(clientId ? { clientId } : {}) };
       messages.push(m);
       for (const cb of feeds) cb({ type: "portal.message.created", at: 1, data: { conversation, seq: m.seq, kind: "channel", message: m } } as unknown as MiniEvent);
@@ -675,31 +712,48 @@ function chatNet() {
     },
     resync() { for (const cb of resyncs) cb({ type: "portal.resync", at: 1, orgId: "org_1" } as unknown as MiniEvent); },
     /** `mini.messages` as `user` sees it, with `role` in the workspace. */
-    api(user: string, role: CollabRole = "member"): MiniMessages {
+    api(actor: string | (() => string), role: CollabRole = "member", target = { account: "acc_1", org: "org_1" }): MiniMessages {
+      const who = typeof actor === "string" ? () => actor : actor;
       const request = async (method: string, path: string, body?: any): Promise<any> => {
         if (!net.up) throw new MiniApiError("network_error", "The portal cannot be reached.");
-        const p = path.split("?")[0]!;
+        const user = who();
+        const [p, query] = path.split("?");
+        const where = new URLSearchParams(query);
+        routes.push({ method, path: need(p, "p"), account: where.get("account"), org: where.get("org") });
+        const as = p?.endsWith("/read") ? body?.as : body?.from;
+        if (as && as !== `user:${user}`) throw new MiniApiError("forbidden", "This address does not belong to you.", 403);
+        const receipt = /^\/api\/v1\/messages\/conversations\/([^/]+)\/messages\/receipts\/([^/]+)$/.exec(p);
+        if (method === "GET" && receipt) {
+          const saved = messages.find(m => m.conversation === receipt[1] && m.clientId === receipt[2] && m.from === `user:${user}`);
+          if (!saved) throw new MiniApiError("not_found", "No receipt.", 404);
+          return { receipt: { messageId: saved.id, conversationId: saved.conversation, clientId: saved.clientId, from: saved.from, seq: saved.seq, at: saved.at } };
+        }
         const one = /^\/api\/v1\/messages\/conversations\/([^/]+)(\/messages|\/read)?$/.exec(p);
         if (p === "/api/v1/messages/conversations" && method === "POST") {
           creates.push({ user, ...body });
           if (role === "viewer" || role === "guest") throw new MiniApiError("forbidden", "You can read conversations here but not start or write in them.", 403, { code: "read_only" });
           let c = [...convs.values()].find((x) => x.open && body.open && x.title === body.title && x.scope.kind === body.scope.kind && x.scope.id === body.scope.id);
-          if (!c) { c = net.channel(body.title); c.scope = body.scope; c.open = !!body.open; }
+          if (!c) { c = net.channel(body.title); c.scope = body.scope.kind === "project" ? { ...body.scope, workspaceId: "ws_1" } : body.scope; c.open = !!body.open; }
           c.members.add(`user:${user}`);
           return { conversation: view(c, user) };
         }
         if (p === "/api/v1/messages/conversations" && method === "GET") return { conversations: [...convs.values()].filter((c) => c.members.has(`user:${user}`)).map((c) => view(c, user)) };
-        const c = one ? convs.get(decodeURIComponent(one[1]!)) : undefined;
+        const c = one ? convs.get(decodeURIComponent(need(one[1], "one[1]"))) : undefined;
         if (!c || !c.members.has(`user:${user}`)) throw new MiniApiError("forbidden", "You are not in this conversation.", 403, { code: "not_a_member" });
-        if (!one![2] && method === "GET") return { conversation: view(c, user) };
-        if (one![2] === "/read") { reads.push({ user, seq: body.seq }); c.read.set(user, body.seq); return { conversation: c.id, readSeq: body.seq }; }
+        if (!need(one, "one")[2] && method === "GET") return { conversation: view(c, user) };
+        if (need(one, "one")[2] === "/read") { reads.push({ user, seq: body.seq }); c.read.set(user, body.seq); return { conversation: c.id, readSeq: body.seq }; }
         if (method === "GET") return { messages: messages.filter((m) => m.conversation === c.id), more: false };
         if (role === "viewer") throw new MiniApiError("forbidden", "Read only.", 403, { code: "read_only" });
+        posts.push({ conversation: c.id, body: body.body });
+        if (hold) {
+          const waiting = hold; hold = undefined;
+          if (await waiting === "refuse") throw new MiniApiError("forbidden", "Read only.", 403, { code: "read_only" });
+        }
         const again = messages.find((m) => m.conversation === c.id && m.clientId === body.clientId);
         return { message: again ?? net.store(c.id, user, body.body, body.clientId) };
       };
       return makeMessages({
-        kv: fakeKv() as unknown as Parameters<typeof makeMessages>[0]["kv"], request, target: () => ({ account: "acc_1", org: "org_1", self: user }),
+        kv: fakeKv() as unknown as Parameters<typeof makeMessages>[0]["kv"], request, target: () => ({ ...target, self: who() }),
         hostEvent: (type, cb) => { const set = type === "portal.resync" ? resyncs : feeds; set.add(cb); return () => { set.delete(cb); }; },
       });
     },
@@ -708,15 +762,314 @@ function chatNet() {
 }
 
 const chatButton = () => [...host.querySelectorAll<HTMLButtonElement>(".bar button")].find((b) => b.textContent?.startsWith("Chat")) ?? null;
-const rows = () => [...host.querySelectorAll(".chat-msg")].map((li) => `${li.querySelector(".chat-who")?.textContent}: ${li.querySelector(".chat-body")?.textContent}${li.querySelector(".chat-state") ? ` (${li.querySelector(".chat-state")!.textContent!.trim()})` : ""}`);
+const rows = () => [...host.querySelectorAll(".chat-msg")].map((li) => `${li.querySelector(".chat-who")?.textContent}: ${li.querySelector(".chat-body")?.textContent}${li.querySelector(".chat-state") ? ` (${need(need(li.querySelector(".chat-state"), "li.querySelector('.chat-state')").textContent, "need(li.querySelector('.chat-state'), 'li.querySel").trim()})` : ""}`);
 const composer = () => host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]');
 const typeIn = async (text: string) => {
-  const el = composer()!;
+  const el = need(composer(), "composer()");
   await act(async () => { el.value = text; el.setSelectionRange(text.length, text.length); el.dispatchEvent(new Event("input", { bubbles: true })); });
 };
-const press = async (k: string) => { await act(async () => { composer()!.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); }); await tick(); };
+const press = async (k: string) => { await act(async () => { need(composer(), "composer()").dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); }); await tick(); };
 
 describe("Canvas chat", () => {
+
+  it.skipIf(!process.env.MINI_P95_PORTAL)("P95 saved chat draft is private until its author sends it to the intended Canvas", async () => {
+    const base = new URL(process.env.MINI_P95_PORTAL ?? "");
+    if (base.protocol !== "http:" || base.hostname !== "127.0.0.1" || !base.port) throw new Error("Use a disposable loopback Portal.");
+    const org = must(process.env.MINI_P95_ORG), first = must(process.env.MINI_P95_FIRST), second = must(process.env.MINI_P95_SECOND);
+    const author = { id: must(process.env.MINI_P95_AUTHOR_ID), name: "Author" };
+    const reader = { id: must(process.env.MINI_P95_READER_ID), name: "Reader" };
+    expect(author.id).not.toBe(reader.id);
+    expect(first).not.toBe(second);
+    const tokens = new Map([["fixture-author", must(process.env.MINI_P95_AUTHOR)], ["fixture-reader", must(process.env.MINI_P95_READER)]]);
+    let authorOffline = false, loseNextMessageReply = false;
+    let delayOriginal = false;
+    let releaseOriginal: (() => Promise<unknown>) | undefined;
+    const receiptReads: { route: string; status: number }[] = [];
+    const posts: { path: string; body: unknown }[] = [];
+    const chatScope = (account: string, workspaceId: string, self: typeof author): CollabScope => {
+      const ids = { account, orgId: org, workspaceId };
+      return { ...ids, kind: "workspace", key: collabScopeKey("workspace", ids), label: { workspace: workspaceId },
+        role: "member", capabilities: capabilitiesFor("member", "workspace"), self };
+    };
+    const messages = (kv = fakeKv()) => makeMessages({
+      kv: kv as unknown as Parameters<typeof makeMessages>[0]["kv"],
+      target: () => ({ account: "unused-default", org: "other-org" }),
+      request<R>(method: string, path: string, body?: unknown) {
+        const local = new URL(path, "http://localhost");
+        const account = local.searchParams.get("account") ?? "";
+        const token = tokens.get(account);
+        if (!token || local.searchParams.get("org") !== org) throw new Error("Canvas selected the wrong Portal session.");
+        if (!local.pathname.startsWith("/api/v1/messages/conversations")) throw new Error("Unexpected message route");
+        local.searchParams.delete("account"); local.searchParams.delete("org");
+        const route = local.pathname.replace("/api/v1/messages", `/portal/v1/orgs/${org}`);
+        if (method === "POST" && route.endsWith("/messages")) {
+          if (authorOffline && account === "fixture-author") return Promise.reject(new MiniApiError("network_error", "Author is offline."));
+          posts.push({ path: route, body });
+        }
+        const payload = body === undefined ? undefined : JSON.stringify(body);
+        const wire = () => new Promise<R>((resolve, reject) => {
+          const req = httpRequest(base.origin + route + local.search, { method, headers: {
+            Authorization: `Bearer ${token}`, ...(payload ? { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(payload) } : {}),
+          } }, res => {
+            let data = "";
+            res.setEncoding("utf8");
+            res.on("data", chunk => { data += chunk; });
+            res.on("end", () => {
+              try {
+                const parsed = JSON.parse(data);
+                const status = res.statusCode ?? 500;
+                if (method === "GET" && route.includes("/messages/receipts/")) receiptReads.push({ route, status });
+                if (status >= 400) reject(new MiniApiError(status === 403 ? "forbidden" : "invalid_input", `Fixture Portal returned ${status}`, status, parsed?.error?.detail));
+                else if (loseNextMessageReply && method === "POST" && account === "fixture-author" && route.endsWith("/messages")) {
+                  // The server committed and replied; drop that one acknowledgment before the SDK sees it.
+                  loseNextMessageReply = false;
+                  reject(new MiniApiError("network_error", "Fixture lost a successful response."));
+                } else resolve(parsed);
+              } catch (e) { reject(e); }
+            });
+          });
+          req.on("error", reject);
+          req.setTimeout(2500, () => req.destroy(new Error("Fixture Portal timed out")));
+          req.end(payload);
+        });
+        if (delayOriginal && method === "POST" && account === "fixture-author" && route.endsWith("/messages")) {
+          delayOriginal = false;
+          releaseOriginal = wire;
+          return Promise.reject(new MiniApiError("network_error", "Fixture has not dispatched the original request yet."));
+        }
+        return wire();
+      },
+    });
+    const device = fakeKv();
+    const messagingDevice = fakeKv();
+    let sender = messages(messagingDevice);
+    const receiver = messages().at({ account: "fixture-reader", org });
+    const firstChannel = must((await openCanvasChannel(receiver, chatScope("fixture-reader", first, reader), "canvas"))?.conversation);
+    const otherChannel = must((await openCanvasChannel(receiver, chatScope("fixture-reader", second, reader), "canvas"))?.conversation);
+    expect(firstChannel.id).not.toBe(otherChannel.id);
+    const history = async (id: string) => {
+      const handle = receiver.open(id);
+      try { return await handle.history(); } finally { handle.close(); }
+    };
+    const screen = async (scope: CollabScope) => {
+      await act(async () => { render(null, host); });
+      mocks.kv = device;
+      mocks.messages = scope.account === "fixture-author" ? sender : messages(process.env.MINI_P95_CLAIM ? undefined : messagingDevice);
+      await mount(scope);
+      await click(chatButton());
+      await vi.waitFor(() => expect(composer()?.disabled).toBe(false));
+    };
+    const original = chatScope("fixture-author", first, author);
+    await screen(original);
+    await typeIn("Review with @rea");
+    await vi.waitFor(() => expect(host.querySelector('[role="option"]')?.textContent).toBe("Reader"));
+    await press("Enter");
+    await typeIn("Review with @Reader before release");
+    await click(button("Save draft on this device"));
+    await vi.waitFor(() => expect(host.textContent).toContain("Draft saved on this device"));
+    await typeIn("A separate note still in progress");
+    const savedDraftCopy = host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Saved unsent chat draft"]');
+    expect(savedDraftCopy?.value).toBe("Review with @Reader before release");
+    expect(button("Use saved draft")?.disabled).toBe(true);
+    expect(composer()?.value).toBe("A separate note still in progress");
+    await typeIn("");
+    await click(button("Use saved draft"));
+    expect(composer()?.value).toBe("Review with @Reader before release");
+    expect(posts).toHaveLength(0);
+    expect(await history(firstChannel.id)).toEqual([]);
+
+    await screen(chatScope("fixture-reader", first, reader));
+    expect(composer()?.value).toBe("");
+    expect(rows()).toEqual([]);
+    await screen(chatScope("fixture-author", second, author));
+    expect(composer()?.value).toBe("");
+    expect(posts).toHaveLength(0);
+
+    await screen(original);
+    expect(composer()?.value).toBe("Review with @Reader before release");
+    expect(posts).toHaveLength(0);
+    const setRole = async (role: "member" | "viewer") => {
+      const admin = must(process.env.MINI_P95_ADMIN);
+      const roleRoute = new URL(`/portal/v1/workspaces/${encodeURIComponent(first)}/members`, base);
+      const response = await fetch(roleRoute, { method: "POST", signal: AbortSignal.timeout(2500),
+        headers: { "content-type": "application/json", authorization: `Bearer ${admin}` },
+        body: JSON.stringify({ userId: author.id, role }) });
+      expect(response.status).toBe(200);
+      await response.json();
+    };
+    if (process.env.MINI_P95_CLAIM) {
+      loseNextMessageReply = true;
+      await click(button("Send"));
+      const hold = () => host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Unconfirmed chat send"]');
+      await vi.waitFor(() => expect(host.textContent).toContain("Waiting to send"));
+      expect(await history(firstChannel.id)).toHaveLength(1);
+      expect(posts).toHaveLength(1);
+      await screen(chatScope("fixture-reader", first, reader));
+      expect(hold()).toBeNull();
+      expect(rows()).toEqual(["Author: Review with @Reader before release"]);
+      expect(await history(otherChannel.id)).toEqual([]);
+      // Reopen with no recoverable SDK outbox. Canvas's persisted hold alone must recover the receipt.
+      sender = messages();
+      await screen(original);
+      expect(composer()?.value).toBe("");
+      expect(hold()?.value).toBe("Review with @Reader before release");
+      await typeIn("My second, private draft");
+      await click(button("Save draft on this device"));
+      await vi.waitFor(() => expect(host.textContent).toContain("Draft saved on this device"));
+      await click(button("Check send"));
+      await vi.waitFor(() => expect(hold()).toBeNull());
+      expect(composer()?.value).toBe("My second, private draft");
+      expect(await history(firstChannel.id)).toHaveLength(1);
+      expect(posts).toHaveLength(1);
+      await screen(original);
+      expect(composer()?.value).toBe("My second, private draft");
+      expect(hold()).toBeNull();
+      return;
+    }
+    if (process.env.MINI_P99_QUEUE === "delayed") {
+      delayOriginal = true;
+      await click(button("Send"));
+      await vi.waitFor(() => expect(host.textContent).toContain("Waiting to send"));
+      expect(await history(firstChannel.id)).toEqual([]);
+      expect(posts).toHaveLength(1);
+      await typeIn("Second draft, stay private");
+      await click(button("Save draft on this device"));
+      await vi.waitFor(() => expect(host.textContent).toContain("Draft saved on this device"));
+      await act(async () => { await sender.flush(); });
+      expect(receiptReads).toEqual([{ route: expect.stringContaining(`/${firstChannel.id}/messages/receipts/`), status: 404 }]);
+      expect(posts).toEqual([posts[0], posts[0]]);
+      const accepted = await history(firstChannel.id);
+      expect(accepted).toHaveLength(1);
+      await must(releaseOriginal)(); // The original reaches the real Portal after the retry did.
+      expect(await history(firstChannel.id)).toEqual(accepted);
+      expect(await history(otherChannel.id)).toEqual([]);
+      await screen(original);
+      expect(composer()?.value).toBe("Second draft, stay private");
+      await click(button("Check send"));
+      await vi.waitFor(() => expect(button("Check send")).toBeNull());
+      expect(composer()?.value).toBe("Second draft, stay private");
+      expect(posts).toHaveLength(2);
+      return;
+    }
+    if (process.env.MINI_P99_QUEUE) {
+      const newer = "A second note I have not sent";
+      const lost = process.env.MINI_P99_QUEUE === "lost";
+      authorOffline = !lost;
+      loseNextMessageReply = lost;
+      try {
+        await click(button("Send"));
+        await vi.waitFor(() => expect(host.textContent).toContain("Waiting to send"));
+        const beforeReconnect = await history(firstChannel.id);
+        if (lost) {
+          expect(beforeReconnect).toHaveLength(1);
+          expect(posts).toHaveLength(1);
+        } else expect(beforeReconnect).toEqual([]);
+        await screen(original);
+        expect(rows()).toEqual([lost ? "You: Review with @Reader before release"
+          : "You: Review with @Reader before release (Waiting to send)"]);
+        await typeIn(newer);
+        await click(button("Save draft on this device"));
+        await vi.waitFor(() => expect(host.textContent).toContain("Draft saved on this device"));
+        if (process.env.MINI_P99_QUEUE === "refuse") {
+          await setRole("viewer");
+          authorOffline = false;
+          await act(async () => { await sender.flush(); });
+          const refused = () => host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Refused message text"]');
+          expect(posts).toHaveLength(1);
+          expect(await history(firstChannel.id)).toEqual([]);
+          await setRole("member");
+          sender = messages(messagingDevice); // New SDK instance reads the same local store after the refusal.
+          await screen(original);
+          await vi.waitFor(() => expect(refused()?.value).toBe("Review with @Reader before release"));
+          expect(refused()?.readOnly).toBe(true);
+          expect(composer()?.value).toBe(newer);
+
+          await screen(chatScope("fixture-reader", first, reader));
+          await tick();
+          expect(refused()).toBeNull();
+          expect(rows()).toEqual([]);
+          await screen(chatScope("fixture-author", second, author));
+          await tick();
+          expect(refused()).toBeNull();
+          await screen(original);
+          expect(refused()?.value).toBe("Review with @Reader before release");
+          expect(composer()?.value).toBe(newer);
+          await click(button("Dismiss refused message"));
+          await vi.waitFor(() => expect(refused()).toBeNull());
+          await screen(original);
+          expect(refused()).toBeNull();
+          expect(composer()?.value).toBe(newer);
+          await act(async () => { await sender.flush(); });
+          expect(posts).toHaveLength(1);
+          expect(await history(firstChannel.id)).toEqual([]);
+          expect(await history(otherChannel.id)).toEqual([]);
+          return;
+        }
+        if (lost) await setRole("viewer");
+        authorOffline = false;
+        await act(async () => { await sender.flush(); });
+        await vi.waitFor(() => expect(host.querySelector(".chat-msg time")).toBeTruthy());
+        const accepted = await history(firstChannel.id);
+        expect(accepted).toHaveLength(1);
+        expect(accepted[0]).toMatchObject({ body: `Review with @{user:${reader.id}} before release`, from: `user:${author.id}` });
+        if (lost) {
+          // Even after write permission drops, the exact receipt lets the queue settle without posting again.
+          expect(accepted).toEqual(beforeReconnect);
+          expect(posts).toHaveLength(1);
+          expect(receiptReads).toEqual([{ route: expect.stringContaining(`/${firstChannel.id}/messages/receipts/`), status: 200 }]);
+          const authorChat = sender.at({ account: "fixture-author", org }).open(firstChannel.id);
+          try { expect(await authorChat.refusals?.(`user:${author.id}`)).toEqual([]); }
+          finally { authorChat.close(); }
+          await setRole("member");
+          sender = messages(messagingDevice);
+        }
+        await screen(original);
+        expect(composer()?.value).toBe(newer);
+        expect(rows()).toEqual(["You: Review with @Reader before release"]);
+        expect(host.querySelector('[aria-label="Refused message text"]')).toBeNull();
+        expect(posts).toHaveLength(1);
+        expect(await history(otherChannel.id)).toEqual([]);
+      } finally {
+        authorOffline = false;
+        loseNextMessageReply = false;
+        await sender.flush();
+      }
+      return;
+    }
+    if (process.env.MINI_P95_REAL_REFUSAL) {
+      await setRole("viewer"); // The open composer has not yet received the changed access.
+      await click(button("Send"));
+      await vi.waitFor(() => expect(host.textContent).toContain("Fixture Portal returned 403"));
+      expect(await history(firstChannel.id)).toEqual([]);
+      const copyField = () => host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Saved unsent chat draft"]');
+      await vi.waitFor(() => expect(copyField()?.value).toBe("Review with @Reader before release"));
+      expect(copyField()?.readOnly).toBe(true);
+      expect(button("Send")).toBeNull();
+      await screen(chatScope("fixture-reader", first, reader));
+      expect(composer()?.value).toBe("");
+      expect(rows()).toEqual([]);
+      await setRole("member");
+      await screen(original);
+      expect(composer()?.value).toBe("Review with @Reader before release");
+      expect(posts).toHaveLength(1);
+      expect(await history(firstChannel.id)).toEqual([]);
+    }
+    const expectedPosts = process.env.MINI_P95_REAL_REFUSAL ? 2 : 1;
+    await click(button("Send"));
+    await vi.waitFor(() => expect(host.querySelector(".chat-msg time")).toBeTruthy());
+    expect(posts).toHaveLength(expectedPosts);
+    expect(posts.at(-1)?.path).toContain(`/${firstChannel.id}/messages`);
+    const stored = await history(firstChannel.id);
+    expect(stored).toHaveLength(1);
+    expect(stored[0]).toMatchObject({ body: `Review with @{user:${reader.id}} before release`, from: `user:${author.id}`, mentions: [`user:${reader.id}`] });
+    expect(await history(otherChannel.id)).toEqual([]);
+    await screen(chatScope("fixture-reader", first, reader));
+    await vi.waitFor(() => expect(rows()).toEqual(["Author: Review with @Reader before release"]));
+    expect(host.querySelector(".chat-msg .mention")?.hasAttribute("data-me")).toBe(true);
+    await screen(original);
+    expect(composer()?.value).toBe("");
+    expect(posts).toHaveLength(expectedPosts);
+  });
   it("joins the canvas's channel, shows what is unread, and mentions someone picked from the people here", async () => {
     const chat = chatNet();
     const ashaChat = chat.api("usr_asha");
@@ -724,7 +1077,7 @@ describe("Canvas chat", () => {
     asha.setPresence({ cursor: { x: 1, y: 1 } });
     // Asha opened the canvas first and wrote; the app reaches her channel through its qualified workspace id.
     const ch = await openCanvasChannel(ashaChat, { kind: "workspace", workspaceId: "acc_1/ws_1" }, "canvas");
-    chat.store(ch!.conversation!.id, "usr_asha", "Hi from Asha");
+    chat.store(need(need(ch, "ch").conversation, "need(ch, 'ch').conversation").id, "usr_asha", "Hi from Asha");
     mocks.messages = chat.api("usr_me");
     await mount({ ...teamScope("member"), workspaceId: "acc_1/ws_1" });
     await tick(60);
@@ -737,8 +1090,7 @@ describe("Canvas chat", () => {
     expect(chat.reads).toEqual([]);
 
     await click(chatButton());
-    expect(host.querySelector('aside[aria-label="Chat"]')).toBeTruthy();
-    expect(rows()).toEqual(["Asha Rao: Hi from Asha"]);
+    await vi.waitFor(() => expect(rows()).toEqual(["Asha Rao: Hi from Asha"]));
     expect(chat.reads).toEqual([{ user: "usr_me", seq: 1 }]);
     expect(chatButton()?.getAttribute("aria-label")).toBe("Chat");
 
@@ -746,21 +1098,314 @@ describe("Canvas chat", () => {
     await typeIn("Look @as");
     expect([...host.querySelectorAll('[role="option"]')].map((o) => o.textContent)).toEqual(["Asha Rao"]);
     await press("Enter");
-    expect(composer()!.value).toBe("Look @Asha Rao ");
+    expect(need(composer(), "composer()").value).toBe("Look @Asha Rao ");
     await typeIn("Look @Asha Rao here");
     await press("Enter");
     await tick(40);
     expect(chat.messages.at(-1)?.body).toBe("Look @{user:usr_asha} here");
     expect(rows().at(-1)).toBe("You: Look @Asha Rao here");
     expect(host.querySelector(".chat-msg:last-child .mention")?.textContent).toBe("@Asha Rao");
-    expect(composer()!.value).toBe("");
+    expect(need(composer(), "composer()").value).toBe("");
 
     // Her answer shows up live and, with the panel open, is read; a mention of me stands out.
-    chat.store(ch!.conversation!.id, "usr_asha", "@{user:usr_me} on it");
+    chat.store(need(need(ch, "ch").conversation, "need(ch, 'ch').conversation").id, "usr_asha", "@{user:usr_me} on it");
     await tick(40);
     expect(rows().at(-1)).toBe("Asha Rao: @Me on it");
     expect(host.querySelector(".chat-msg:last-child .mention")?.hasAttribute("data-me")).toBe(true);
     expect(chat.reads.at(-1)).toEqual({ user: "usr_me", seq: 3 });
+  });
+
+  const otherProject = (): CollabScope => {
+    const base = teamScope("member");
+    const other = { ...base, projectId: "project_2" };
+    return { ...other, kind: "project", key: collabScopeKey("project", other), label: { ...base.label, project: "Field team" } };
+  };
+
+  it("does not carry an unsent chat message into the next Canvas project", async () => {
+    const chat = chatNet();
+    mocks.messages = chat.api("usr_me");
+    const app = await mount(teamScope("member"));
+    await vi.waitFor(() => expect(chat.creates).toHaveLength(1));
+    await click(chatButton());
+    await vi.waitFor(() => expect(composer()).toBeTruthy());
+    await typeIn("Unsent note for the first room");
+    const old = composer();
+    await act(async () => { app.setScope(otherProject()); });
+    await vi.waitFor(() => {
+      expect(chat.creates).toHaveLength(2);
+      expect(composer()).toBeTruthy();
+    });
+    expect(composer()).not.toBe(old);
+    expect(composer()?.value).toBe("");
+    expect(chat.posts).toEqual([]);
+    await typeIn("Hello Field team");
+    await press("Enter");
+    await vi.waitFor(() => expect(chat.posts).toHaveLength(1));
+    const active = need([...chat.convs.values()].find(c => c.scope.id === "project_2"), "[...chat.convs.values()].find(c => c.scope.id === ");
+    expect(chat.posts).toEqual([{ conversation: active.id, body: "Hello Field team" }]);
+  });
+
+  it("keeps an old room's delayed send confirmation out of the new chat", async () => {
+    const chat = chatNet();
+    const release = chat.holdNextSend();
+    mocks.messages = chat.api("usr_me");
+    const app = await mount(teamScope("member"));
+    await click(chatButton());
+    await vi.waitFor(() => expect(composer()).toBeTruthy());
+    await typeIn("Sent to the first room only");
+    await press("Enter");
+    try {
+      await vi.waitFor(() => expect(chat.posts).toHaveLength(1));
+      await act(async () => { app.setScope(otherProject()); });
+      await vi.waitFor(() => {
+        expect(chat.creates).toHaveLength(2);
+        expect(composer()).toBeTruthy();
+      });
+      await act(async () => { release(); });
+      await vi.waitFor(() => expect(chat.messages).toHaveLength(1));
+      await tick();
+      expect(chat.messages[0]?.conversation).toBe(chat.posts[0]?.conversation);
+      expect(rows()).toEqual([]);
+      expect(chat.posts).toHaveLength(1);
+    } finally { release(); }
+  });
+
+  it("uses the Canvas Portal account even when the host messaging default points elsewhere", async () => {
+    const chat = chatNet();
+    mocks.messages = chat.api("usr_me", "member", { account: "acc_other", org: "org_other" });
+    await mount(teamScope("member"));
+    await click(chatButton());
+    await vi.waitFor(() => expect(composer()).toBeTruthy());
+    await typeIn("A note for the selected team");
+    await press("Enter");
+    await vi.waitFor(() => expect(chat.messages).toHaveLength(1));
+    expect(chat.routes.length).toBeGreaterThanOrEqual(4);
+    expect(new Set(chat.routes.map(r => `${r.account}/${r.org}`))).toEqual(new Set(["acc_1/org_1"]));
+  });
+
+  it("does not show or replay an older profile's pending chat as a signed-in replacement", async () => {
+    const chat = chatNet();
+    let signedIn = "usr_me";
+    const api = chat.api(() => signedIn);
+    mocks.messages = api;
+    const app = await mount(teamScope("member"));
+    await click(chatButton());
+    await vi.waitFor(() => expect(composer()).toBeTruthy());
+    chat.up = false;
+    await typeIn("Still waiting as the first person");
+    await press("Enter");
+    await vi.waitFor(() => expect(rows()).toEqual(["You: Still waiting as the first person (Waiting to send)"]));
+    signedIn = "usr_ben";
+    chat.up = true;
+    await act(async () => { app.setScope(teamScope("member", { id: signedIn, name: "Ben" })); });
+    await vi.waitFor(() => {
+      expect(chat.creates.map(c => c.user)).toEqual(["usr_me", "usr_ben"]);
+      expect(composer()).toBeTruthy();
+    });
+    const beforeReplay = rows();
+    await act(async () => { await api.flush(); });
+    expect({ beforeReplay, afterReplay: rows(), stored: chat.messages.map(m => m.body) }).toEqual({
+      beforeReplay: [], afterReplay: [], stored: [],
+    });
+    await typeIn("Written by the second profile");
+    await press("Enter");
+    await vi.waitFor(() => expect(chat.messages.map(m => [m.from, m.body])).toEqual([
+      ["user:usr_ben", "Written by the second profile"],
+    ]));
+  });
+
+  it("restores an explicitly saved chat draft for its author and conversation without sending", async () => {
+    const chat = chatNet();
+    let signedIn = "usr_me";
+    mocks.messages = chat.api(() => signedIn);
+    mocks.kv = fakeKv();
+    const original = teamScope("member");
+    const app = await mount(original);
+    await click(chatButton());
+    await vi.waitFor(() => expect(composer()).toBeTruthy());
+    await typeIn("Still deciding about the release");
+    await click(button("Save draft on this device"));
+    await vi.waitFor(() => expect(host.textContent).toContain("Draft saved on this device"));
+    await act(async () => { app.setScope(otherProject()); });
+    await vi.waitFor(() => {
+      expect(chat.creates).toHaveLength(2);
+      expect(composer()?.value).toBe("");
+    });
+    signedIn = "usr_ben";
+    await act(async () => { app.setScope(teamScope("member", { id: signedIn, name: "Ben" })); });
+    await vi.waitFor(() => {
+      expect(chat.creates.at(-1)?.user).toBe("usr_ben");
+      expect(composer()?.value).toBe("");
+    });
+    expect(host.textContent).not.toContain("Still deciding about the release");
+    signedIn = "usr_me";
+    await act(async () => { app.setScope(original); });
+    await vi.waitFor(() => expect(composer()?.value).toBe("Still deciding about the release"));
+    expect(chat.posts).toEqual([]);
+    await click(button("Send"));
+    await vi.waitFor(() => expect(chat.messages.map(m => m.body)).toEqual(["Still deciding about the release"]));
+    await click(button("Close chat"));
+    await click(chatButton());
+    await vi.waitFor(() => expect(composer()?.value).toBe(""));
+    expect(chat.posts).toHaveLength(1);
+  });
+
+  it("holds a saved Canvas send after interruption and checks the exact receipt without resending", async () => {
+    const chat = chatNet(), device = fakeKv();
+    const original = teamScope("member");
+    mocks.messages = chat.api("usr_me");
+    mocks.kv = device;
+    const app = await mount(original);
+    await click(chatButton());
+    await vi.waitFor(() => expect(composer()?.disabled).toBe(false));
+    await typeIn("Private until confirmed");
+    await click(button("Save draft on this device"));
+    await vi.waitFor(() => expect(host.textContent).toContain("Draft saved on this device"));
+    const key = need([...device.store.keys()].find(k => k.includes("chat")), "[...device.store.keys()].find(k => k.includes('cha");
+    const saved = device.store.get(key) as { id: string; text: string };
+    const attemptId = "05f7b37e-2c0e-4cbc-9195-7a644e0a6e50";
+    const conversation = need([...chat.convs.keys()][0], "[...chat.convs.keys()][0]");
+    await click(button("Close chat"));
+    // Model termination after persisting the hold but before dispatch. The original draft still exists.
+    await device.set(`${key}:sending`, { v: 1, attemptId, conversation, author: "user:usr_me",
+      original: saved.id, submitted: { ...saved, id: attemptId }, consumesDraft: true });
+    await click(chatButton());
+    const held = () => host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Unconfirmed chat send"]');
+    await vi.waitFor(() => expect(held()?.value).toBe("Private until confirmed"));
+    expect(held()?.readOnly).toBe(true);
+    expect(composer()?.value).toBe("");
+    expect(button("Use saved draft")).toBeNull();
+    expect(button("Discard saved draft")).toBeNull();
+    await click(button("Check send"));
+    await vi.waitFor(() => expect(host.textContent).toContain("Portal has not confirmed this send"));
+    expect(device.store.get(key)).toEqual(saved);
+    expect(chat.posts).toEqual([]);
+    await act(async () => { app.setScope(otherProject()); });
+    await vi.waitFor(() => expect(held()).toBeNull());
+    await act(async () => { app.setScope(original); });
+    await vi.waitFor(() => expect(held()?.value).toBe("Private until confirmed"));
+    await typeIn("Keep a newer draft");
+    await click(button("Save draft on this device"));
+    await vi.waitFor(() => expect(host.textContent).toContain("Draft saved on this device"));
+    expect(button("Send")?.disabled).toBe(true);
+    // An unrelated write to the same room cannot clear the hold. Then model an actual committed matching send.
+    chat.store(conversation, "usr_me", "A different send", crypto.randomUUID());
+    await click(button("Check send"));
+    await vi.waitFor(() => expect(host.textContent).toContain("Portal has not confirmed this send"));
+    await act(async () => { chat.store(conversation, "usr_me", saved.text, attemptId); });
+    await click(button("Check send"));
+    await vi.waitFor(() => expect(held()).toBeNull());
+    expect(composer()?.value).toBe("Keep a newer draft");
+    expect(device.store.get(key)).toMatchObject({ text: "Keep a newer draft" });
+    expect(device.store.get(`${key}:sending`)).toBeUndefined();
+    expect(chat.posts).toEqual([]);
+  });
+
+  it("does not clear a newer private draft when an older message is confirmed", async () => {
+    const chat = chatNet();
+    mocks.messages = chat.api("usr_me");
+    mocks.kv = fakeKv();
+    await mount(teamScope("member"));
+    await click(chatButton());
+    await vi.waitFor(() => expect(composer()).toBeTruthy());
+    const release = chat.holdNextSend();
+    try {
+      await typeIn("The first message");
+      await press("Enter");
+      await vi.waitFor(() => expect(chat.posts).toHaveLength(1));
+      await typeIn("A different note I want to finish later");
+      await click(button("Save draft on this device"));
+      await vi.waitFor(() => expect(host.textContent).toContain("Draft saved on this device"));
+      await act(async () => { release(); });
+      await vi.waitFor(() => expect(chat.messages.map(m => m.body)).toEqual(["The first message"]));
+      await click(button("Close chat"));
+      await click(chatButton());
+      await vi.waitFor(() => expect(composer()?.value).toBe("A different note I want to finish later"));
+      expect(chat.posts).toHaveLength(1);
+      await click(button("Discard saved draft"));
+      await vi.waitFor(() => expect(composer()?.value).toBe(""));
+      expect(chat.messages).toHaveLength(1);
+    } finally { release(); }
+  });
+
+  it("keeps the saved Canvas draft accessible beside newer text without discarding or sending either", async () => {
+    const chat = chatNet();
+    mocks.messages = chat.api("usr_me");
+    mocks.kv = fakeKv();
+    await mount(teamScope("member"));
+    await click(chatButton());
+    await vi.waitFor(() => expect(composer()?.disabled).toBe(false));
+    await typeIn("A saved version of my review");
+    await click(button("Save draft on this device"));
+    await vi.waitFor(() => expect(host.textContent).toContain("Draft saved on this device"));
+    await typeIn("New text still in the composer");
+    const saved = () => host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Saved unsent chat draft"]');
+    expect(saved()?.value).toBe("A saved version of my review");
+    expect(saved()?.readOnly).toBe(true);
+    const hint = saved()?.getAttribute("aria-describedby");
+    expect(hint && document.getElementById(hint)?.textContent).toMatch(/empty message box/i);
+    expect(button("Use saved draft")?.disabled).toBe(true);
+    expect(composer()?.value).toBe("New text still in the composer");
+    await typeIn("");
+    expect(button("Use saved draft")?.disabled).toBe(false);
+    button("Use saved draft")?.focus();
+    await click(button("Use saved draft"));
+    expect(document.activeElement).toBe(composer());
+    expect(button("Use saved draft")).toBeNull();
+    expect(composer()?.value).toBe("A saved version of my review");
+    expect(host.querySelector('[role="status"]')?.textContent).toMatch(/restored.*not sent/i);
+    expect(chat.posts).toHaveLength(0);
+    await press("Enter");
+    await vi.waitFor(() => expect(chat.messages.map(m => m.body)).toEqual(["A saved version of my review"]));
+    expect(chat.posts).toHaveLength(1);
+  });
+
+  it("does not replace a newer saved draft after an older send is refused", async () => {
+    const chat = chatNet();
+    mocks.messages = chat.api("usr_me");
+    mocks.kv = fakeKv();
+    await mount(teamScope("member"));
+    await click(chatButton());
+    await vi.waitFor(() => expect(composer()?.disabled).toBe(false));
+    await typeIn("The old draft");
+    await click(button("Save draft on this device"));
+    await vi.waitFor(() => expect(host.textContent).toContain("Draft saved on this device"));
+    const release = chat.holdNextSend("refuse");
+    try {
+      await click(button("Send"));
+      await vi.waitFor(() => expect(chat.posts).toHaveLength(1));
+      await typeIn("My newer draft");
+      await click(button("Save draft on this device"));
+      await vi.waitFor(() => expect(host.textContent).toContain("Draft saved on this device"));
+      await act(async () => release());
+      const copy = () => host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Saved unsent chat draft"]');
+      await vi.waitFor(() => expect(copy()?.value).toBe("My newer draft"));
+      expect(chat.messages).toEqual([]);
+      expect(chat.posts).toHaveLength(1);
+    } finally { release(); }
+  });
+
+  it("offers a copyable saved chat draft to its original author after becoming view-only", async () => {
+    const chat = chatNet();
+    mocks.messages = chat.api("usr_me");
+    mocks.kv = fakeKv();
+    await mount(teamScope("member"));
+    await click(chatButton());
+    await vi.waitFor(() => expect(composer()).toBeTruthy());
+    await typeIn("Keep this for the next review");
+    await click(button("Save draft on this device"));
+    await vi.waitFor(() => expect(host.textContent).toContain("Draft saved on this device"));
+    await act(async () => { render(null, host); });
+    mocks.messages = chat.api("usr_me", "viewer");
+    await mount(teamScope("viewer"));
+    await click(chatButton());
+    const saved = () => host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Saved unsent chat draft"]');
+    await vi.waitFor(() => expect(saved()?.value).toBe("Keep this for the next review"));
+    expect(saved()?.readOnly).toBe(true);
+    expect(button("Send")).toBeNull();
+    await click(button("Discard saved draft"));
+    await vi.waitFor(() => expect(saved()).toBeNull());
+    expect(chat.posts).toEqual([]);
   });
 
   it("shows a message sent offline as waiting, and stores it once when the portal is back", async () => {
@@ -846,19 +1491,635 @@ const twoFrames = (asha: CanvasRoom) => asha.batch([
   { op: "set", id: "asha1:2", value: rect({ kind: "frame", x: 500, y: 100, w: 200, h: 200 }), ifSeq: 0 },
 ]);
 const pins = () => [...host.querySelectorAll<HTMLButtonElement>(".fb-pin")];
-const pinAt = (frame: string) => pins().find((p) => p.dataset.frame === frame)!.style.transform;
+const pinAt = (frame: string) => need(pins().find((p) => p.dataset.frame === frame), "pins().find((p) => p.dataset.frame === frame)").style.transform;
 const commentButton = () => [...host.querySelectorAll<HTMLButtonElement>(".bar button")].find((b) => b.textContent === "Comment") ?? null;
 const shownThreads = () => [...host.querySelectorAll(".fb-thread")];
 const field = (label: string) => host.querySelector<HTMLTextAreaElement>(`textarea[aria-label="${label}"]`);
 const write = async (label: string, text: string) => {
   const t = field(label);
   expect(t).toBeTruthy();
-  await act(async () => { t!.value = text; t!.dispatchEvent(new Event("input", { bubbles: true })); });
-  await click(t!.closest("form")!.querySelector('button[type="submit"]'));
+  await act(async () => { need(t, "t").value = text; need(t, "t").dispatchEvent(new Event("input", { bubbles: true })); });
+  await click(need(need(t, "t").closest("form"), "need(t, 't').closest('form')").querySelector('button[type="submit"]'));
   await tick(40);
 };
 
 describe("Comments on frames", () => {
+  const pickFrame = async (n: 1 | 2) => {
+    const x = n === 1 ? 300 : 600;
+    await pointer("pointerdown", x, 230);
+    await pointer("pointerup", x, 230);
+  };
+  const fillFrame = async (n: 1 | 2, value: string) => {
+    const input = must(field(`Comment on Frame ${n}`), "comment field");
+    expect(input).toBeTruthy();
+    await act(async () => { input.value = value; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  };
+
+  it("restores a local unsent draft on reopen, only for the same stable frame, board and writer", async () => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf();
+    const local = fakeKv();
+    mocks.kv = local;
+    const open = async (scope: CollabScope, frame: 1 | 2) => {
+      await act(async () => { render(null, host); });
+      await mount(scope);
+      await tick(40);
+      await pickFrame(frame);
+      await click(commentButton());
+      await tick(40);
+    };
+    const self = teamScope("member");
+    await open(self, 1);
+    await fillFrame(1, "Exact private note");
+    await tick();
+    expect(host.querySelector(".feedback")?.textContent).toContain("Draft saved on this device only.");
+    await click(button("Close comments"));
+    await click(commentButton());
+    expect(field("Comment on Frame 1")?.value).toBe("Exact private note");
+    await open(self, 2);
+    expect(field("Comment on Frame 2")?.value).toBe("");
+    await open(teamScope("member", { id: "usr_other", name: "Me" }), 1);
+    expect(field("Comment on Frame 1")?.value).toBe("");
+    const separateBoard = { ...self, projectId: "project_other", key: collabScopeKey("workspace", { ...self, workspaceId: "ws_other" }) };
+    await open(separateBoard, 1);
+    expect(field("Comment on Frame 1")?.value).toBe("");
+    await open(self, 1);
+    expect(field("Comment on Frame 1")?.value).toBe("Exact private note");
+    expect(notes.entries()).toEqual([]);
+    await click(must(must(field("Comment on Frame 1"), "field").closest("form"), "form").querySelector('button[type="submit"]'));
+    await tick(40);
+    expect(notes.entries().map((e) => e.value)).toMatchObject([{ text: "Exact private note", frame: "asha1:1" }]);
+    await open(self, 1);
+    expect(field("Comment on Frame 1")?.value).toBe("");
+    expect(notes.entries()).toHaveLength(1);
+  });
+
+  it("lets the original reviewer copy an unsent frame draft after becoming view-only", async () => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf();
+    const local = fakeKv();
+    mocks.kv = local;
+    const open = async (role: CollabRole) => {
+      await act(async () => { render(null, host); });
+      await mount(teamScope(role));
+      await tick(40);
+      await pickFrame(1);
+      if (role === "member") await click(commentButton());
+      else await click(button("Comments"));
+      await tick(40);
+    };
+    await open("member");
+    await fillFrame(1, "Copy this unfinished review.");
+    await tick();
+    expect(host.querySelector(".feedback")?.textContent).toContain("Draft saved on this device only.");
+    await open("viewer");
+    const draft = host.querySelector<HTMLTextAreaElement>(".feedback textarea[readonly]");
+    expect(draft?.labels?.[0]?.textContent).toBe("Saved draft for Frame 1");
+    expect(draft?.value).toBe("Copy this unfinished review.");
+    expect(draft?.readOnly).toBe(true);
+    expect(host.querySelector('.feedback button[type="submit"]')).toBeNull();
+    expect(notes.entries()).toEqual([]);
+
+    await open("member");
+    expect(field("Comment on Frame 1")?.value).toBe("Copy this unfinished review.");
+    expect(notes.entries()).toEqual([]);
+
+    await open("viewer");
+    await click(button("Discard draft…"));
+    await click(button("Keep draft"));
+    expect(host.querySelector<HTMLTextAreaElement>(".feedback textarea[readonly]")?.value).toBe("Copy this unfinished review.");
+    await click(button("Discard draft…"));
+    const key = must([...local.store.keys()].find(key => key.startsWith("canvas-feedback-draft:")), "frame draft key");
+    await local.set(key, { text: "A newer copy from another pane." });
+    await click(button("Discard local copy"));
+    await tick();
+    expect(host.querySelector(".feedback")?.textContent).toContain("newer saved copy");
+    expect(await local.get(key)).toEqual({ text: "A newer copy from another pane." });
+    expect(notes.entries()).toEqual([]);
+
+    await open("viewer");
+    expect(host.querySelector<HTMLTextAreaElement>(".feedback textarea[readonly]")?.value).toBe("A newer copy from another pane.");
+    await click(button("Discard draft…"));
+    await click(button("Discard local copy"));
+    await tick();
+    expect(await local.get(key)).toBeUndefined();
+    expect(notes.entries()).toEqual([]);
+    await open("member");
+    expect(field("Comment on Frame 1")?.value).toBe("");
+  });
+
+  it("does not offer a second send after the panel is closed while a persisted submission is in flight", async () => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf();
+    mocks.kv = fakeKv();
+    await mount(teamScope("member"));
+    await tick(40);
+    await pickFrame(1);
+    await click(commentButton());
+    await fillFrame(1, "Sent once only");
+    const relay = net.room(FEEDBACK_ROOM);
+    relay.pause();
+    try {
+      await click(must(must(field("Comment on Frame 1"), "field").closest("form"), "form").querySelector('button[type="submit"]'));
+      expect(relay.waiting).toBe(1);
+      await click(button("Close comments"));
+      await click(commentButton());
+      expect(field("Comment on Frame 1")?.readOnly).toBe(true);
+      expect(host.querySelector(".feedback")?.textContent).toContain("Delivery not confirmed.");
+      expect(button("Discard draft…")).toBeNull();
+      expect(relay.waiting).toBe(1);
+    } finally { relay.resume(); }
+    await vi.waitFor(async () => {
+      await tick(30);
+      expect(field("Comment on Frame 1")?.value).toBe("");
+    }, { timeout: 1400 });
+    expect(notes.entries().map((e) => e.value)).toMatchObject([{ text: "Sent once only", frame: "asha1:1" }]);
+  });
+
+  it("restores unsent replies by exact thread and author, without posting when the panel reopens", async () => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf();
+    const one = noteId("t") as ThreadId, two = noteId("t") as ThreadId;
+    await notes.update(one, newThread("asha1:1", ASHA, "First review", 1));
+    await notes.update(two, newThread("asha1:1", ASHA, "Second review", 2));
+    mocks.kv = fakeKv();
+    const open = async (scope: CollabScope) => {
+      await act(async () => { render(null, host); });
+      await mount(scope); await tick(40); await pickFrame(1); await click(commentButton());
+    };
+    const reply = async (name: string) => {
+      const thread = shownThreads().find((e) => e.querySelector(".chat-body")?.textContent === name);
+      const b = [...(thread?.querySelectorAll("button") ?? [])].find((x) => x.textContent === "Reply");
+      await click(b ?? null);
+    };
+    const typeReply = async (text: string) => {
+      const t = must(field("Reply to Asha"), "reply field");
+      expect(t).toBeTruthy();
+      await act(async () => { t.value = text; t.dispatchEvent(new Event("input", { bubbles: true })); });
+      await tick();
+    };
+    const me = teamScope("member");
+    await open(me);
+    await reply("First review"); await typeReply("Private first reply");
+    await click(button("Close reply"));
+    await reply("Second review"); await typeReply("Private second reply");
+    await click(button("Close comments"));
+    await click(commentButton());
+    await reply("First review");
+    expect(field("Reply to Asha")?.value).toBe("Private first reply");
+    expect(notes.entries().filter((e) => e.value.kind === "reply")).toEqual([]);
+    await open(teamScope("member", { id: "usr_other", name: "Me" }));
+    await reply("First review"); expect(field("Reply to Asha")?.value).toBe("");
+    await open(me);
+    await reply("Second review");
+    expect(field("Reply to Asha")?.value).toBe("Private second reply");
+    await click(must(must(field("Reply to Asha"), "field").closest("form"), "form").querySelector('button[type="submit"]'));
+    await tick(40);
+    expect(notes.entries().filter((e) => e.value.kind === "reply").map((e) => e.value)).toMatchObject([
+      { thread: two, text: "Private second reply", author: { id: "usr_me" } },
+    ]);
+    await click(button("Close reply"));
+    await reply("First review"); expect(field("Reply to Asha")?.value).toBe("Private first reply");
+  });
+
+  it("keeps an open saved reply copyable when a teammate resolves the thread", async () => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf();
+    const thread = noteId("t") as ThreadId;
+    await notes.update(thread, newThread("asha1:1", ASHA, "Review this", 1));
+    mocks.kv = fakeKv();
+    await mount(teamScope("member"));
+    await tick(40);
+    await pickFrame(1);
+    await click(commentButton());
+    await click(button("Reply"));
+    const editor = field("Reply to Asha");
+    if (!editor) throw new Error("Missing reply editor");
+    await act(async () => { editor.value = "Keep this private reply."; editor.dispatchEvent(new Event("input", { bubbles: true })); });
+    await tick();
+    const row = notes.get(thread);
+    if (!row) throw new Error("Missing seeded thread");
+    await notes.patch(thread, resolution(ASHA, 2), row.value);
+    await tick(40);
+
+    const changedThread = shownThreads()[0];
+    expect(changedThread?.textContent).toContain("Resolved by Asha");
+    const draft = changedThread?.querySelector<HTMLTextAreaElement>("textarea[readonly]");
+    expect(draft?.value).toBe("Keep this private reply.");
+    expect(draft?.labels?.[0]?.textContent).toBe("Saved reply to Asha");
+    expect(changedThread?.querySelector('button[type="submit"]')).toBeNull();
+    expect(notes.entries().filter((entry) => entry.value.kind === "reply")).toEqual([]);
+
+    await click(button("Close reply"));
+    expect(changedThread?.querySelector("textarea")).toBeNull();
+    const current = notes.get(thread);
+    if (!current) throw new Error("Missing resolved thread");
+    await notes.patch(thread, resolution(null, 3), current.value);
+    await tick(40);
+    await click(button("Reply"));
+    expect(field("Reply to Asha")?.value).toBe("Keep this private reply.");
+    expect(notes.entries().filter((entry) => entry.value.kind === "reply")).toEqual([]);
+  });
+
+  it("does not offer a second reply while its first submission waits for acknowledgment", async () => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf();
+    const thread = noteId("t") as ThreadId;
+    await notes.update(thread, newThread("asha1:1", ASHA, "Review this", 1));
+    mocks.kv = fakeKv();
+    await mount(teamScope("member")); await tick(40); await pickFrame(1); await click(commentButton()); await click(button("Reply"));
+    const t = must(field("Reply to Asha"), "reply field");
+    expect(t).toBeTruthy();
+    await act(async () => { t.value = "One reply"; t.dispatchEvent(new Event("input", { bubbles: true })); });
+    await tick();
+    const relay = net.room(FEEDBACK_ROOM);
+    relay.pause();
+    try {
+      await click(must(must(field("Reply to Asha"), "field").closest("form"), "form").querySelector('button[type="submit"]'));
+      expect(relay.waiting).toBe(1);
+      await click(button("Close reply")); await click(button("Reply"));
+      expect(field("Reply to Asha")?.readOnly).toBe(true);
+      expect(relay.waiting).toBe(1);
+    } finally { relay.resume(); }
+    await vi.waitFor(async () => { await tick(30); expect(field("Reply to Asha")?.value).toBe(""); }, { timeout: 1400 });
+    expect(notes.entries().filter((e) => e.value.kind === "reply").map((e) => e.value)).toMatchObject([{ thread, text: "One reply" }]);
+  });
+
+  it.skipIf(!process.env.MINI_P81_PACKAGED_PORTAL)("recovers private feedback drafts across a packaged Canvas host restart", async () => {
+    const { MINI_P81_PACKAGED_PORTAL: portal, MINI_P81_HOST: binary, MINI_P81_HOST_SHA256: hash, MINI_P81_APP_SHA256: appHash,
+      MINI_P81_ORG: orgId, MINI_P81_WORKSPACE: workspaceId, MINI_P81_SENDER_ID: senderId, MINI_P81_RECIPIENT_ID: readerId } = process.env;
+    const url = new URL(portal ?? "");
+    if (url.protocol !== "http:" || url.hostname !== "127.0.0.1" || !url.port || !binary || !orgId || !workspaceId ||
+      !senderId || !readerId || !/^[0-9a-f]{64}$/.test(appHash ?? "") ||
+      createHash("sha256").update(readFileSync(binary)).digest("hex") !== hash) throw new Error("Expected pinned disposable Canvas fixtures.");
+    const app = "dev.mini.canvas";
+    const make = () => guardedHostFixture(binary, app, (code, message, status, detail) =>
+      new MiniApiError(code as MiniApiError["code"], message, status, detail));
+    const authorFixture = await make(), readerFixture = await make();
+    type Runtime = Awaited<ReturnType<typeof authorFixture.open>>;
+    const verify = async (runtime: Runtime) => expect(await runtime.shell("GET", `/apps/${app}`))
+      .toMatchObject({ id: app, firstParty: true, enabled: true, sha256: appHash });
+    const connect = async (fixture: typeof authorFixture, email: string, id: string, name: string) => {
+      const runtime = await fixture.open();
+      const { id: account } = await runtime.shell("POST", "/accounts", { portalUrl: url.origin, email, password: "correct horse" });
+      const active = { account, org: orgId, workspace: `${account}/${workspaceId}` };
+      await runtime.shell("PUT", "/contexts/active", active);
+      const installed = await runtime.shell("POST", "/apps/install", { source: { kind: "catalog", from: "local", packageId: app }, trustFirstParty: true });
+      if (installed.status === "review") await runtime.shell("POST", "/apps/install/confirm", { reviewId: installed.review.id,
+        grants: installed.review.capabilities.filter((x: { id: string; autoGranted: boolean }) => !x.autoGranted && x.id === "storage.kv").map((x: { id: string }) => x.id) });
+      await verify(runtime);
+      const ids = { account, orgId, workspaceId };
+      const scope: CollabScope = { ...ids, kind: "workspace", key: collabScopeKey("workspace", ids), label: { workspace: "Fixture canvas" },
+        role: "member", capabilities: capabilitiesFor("member", "workspace"), self: { id, name } };
+      return { runtime, scope, active };
+    };
+    let authorWrites = 0;
+    const pending = new Set<Promise<unknown>>();
+    const track = <T,>(work: Promise<T>) => {
+      pending.add(work);
+      void work.then(() => pending.delete(work), () => pending.delete(work));
+      return work;
+    };
+    const drain = async () => { while (pending.size) await Promise.allSettled([...pending]); };
+    const device = async (profile: Awaited<ReturnType<typeof connect>>, count = false) => {
+      const { runtime, scope, active } = profile;
+      const cap = <T,>(operation: string, args: unknown) => track(runtime.appRequest<T>("POST", `/cap/storage.kv/${operation}`, args));
+      const guarded = await runtime.appKv();
+      const kv: CollabHost["kv"] = {
+        get: (key, scope) => track(guarded.get(key, scope)),
+        compareExchange: (key, before, after, scope) => track(guarded.compareExchange(key, before, after, scope)),
+        set: async (key, value, expectedWorkspace) => { await cap("setGuarded", { key, value, expectedWorkspace }); },
+        delete: async (key, expectedWorkspace) => { await cap("deleteGuarded", { key, expectedWorkspace }); },
+        list: async (prefix, expectedWorkspace) => (await cap<{ keys: string[] }>("listGuarded", { prefix, expectedWorkspace })).keys,
+      };
+      const bridge: CollabHost = { kv, appId: () => app, workspace: () => active.workspace, scope: () => scope,
+        onScope: () => () => {}, hostEvent: () => () => {},
+        request: (method, route, body) => {
+          if (count && method === "POST" && route.split("?")[0].endsWith("/ops")) authorWrites++;
+          if (!route.startsWith("/api/v1/collab/")) throw new Error("Expected exact local collaboration path.");
+          return track(runtime.appRequest(method, route.slice("/api/v1".length), body));
+        },
+      };
+      const collab: MiniCollab = { scope: bridge.scope, onScope: bridge.onScope, room: (name, opts) => createCollabRoom(bridge, name, opts), setMode() {} };
+      return { kv, collab };
+    };
+    const screen = async (profile: Awaited<ReturnType<typeof connect>>, frame: 1 | 2, count = false) => {
+      await act(async () => render(null, host));
+      const room = await device(profile, count);
+      mocks.workspace = profile.active.workspace; mocks.collab = room.collab; mocks.kv = room.kv;
+      await act(async () => { render(<App />, host); });
+      await vi.waitFor(() => expect(canvas().getAttribute("aria-label")).toContain("2 shapes"));
+      await pickFrame(frame);
+      await vi.waitFor(() => expect(commentButton()?.disabled).toBe(false));
+      await click(commentButton());
+      await vi.waitFor(() => expect(field(`Comment on Frame ${frame}`)?.readOnly).toBe(false));
+    };
+    const openReply = async (name = "Asha") => {
+      await vi.waitFor(() => expect(button("Reply")).toBeTruthy());
+      await click(button("Reply"));
+      await vi.waitFor(() => expect(field(`Reply to ${name}`)?.readOnly).toBe(false));
+    };
+    try {
+      const author = await connect(authorFixture, "rahul@acme.test", senderId, "Me");
+      const reader = await connect(readerFixture, "priya@acme.test", readerId, "Asha");
+      const companion = await device(reader);
+      const shapes = await companion.collab.room<Shape, never>("canvas", { presenceMs: 0 });
+      const notes = await companion.collab.room<Note, never>(FEEDBACK_ROOM, { validate: validNote, presenceMs: 0 });
+      opened.push(shapes, notes);
+      await twoFrames(shapes);
+      const thread = noteId("t") as ThreadId;
+      await notes.update(thread, newThread("asha1:1", { id: readerId, name: "Asha" }, "A shared review thread", 1), { ifSeq: 0 });
+      const replies = async () => {
+        const current = await companion.collab.room<Note, never>(FEEDBACK_ROOM, { validate: validNote, presenceMs: 0 });
+        try { return current.entries().filter(e => e.value.kind === "reply"); } finally { current.close(); }
+      };
+      await screen(author, 1, true);
+      await openReply();
+      const box = must(field("Reply to Asha"), "reply");
+      await act(async () => { box.value = "Private reply after restart"; box.dispatchEvent(new Event("input", { bubbles: true })); });
+      await vi.waitFor(() => expect(host.textContent).toContain("Draft saved on this device only."));
+      await screen(author, 2, true);
+      await fillFrame(2, "Newer private frame draft");
+      await vi.waitFor(() => expect(host.textContent).toContain("Draft saved on this device only."));
+      await act(async () => render(null, host));
+      await drain();
+      const pid = author.runtime.pid;
+      author.runtime = await authorFixture.restart();
+      expect(author.runtime.pid).not.toBe(pid);
+      await verify(author.runtime);
+      expect((await author.runtime.shell("GET", "/contexts")).active).toEqual(author.active);
+      await screen(reader, 1);
+      await openReply("You");
+      expect(field("Reply to You")?.value).toBe("");
+      await screen(reader, 2);
+      expect(field("Comment on Frame 2")?.value).toBe("");
+      await screen(author, 2, true);
+      await vi.waitFor(() => expect(field("Comment on Frame 2")?.value).toBe("Newer private frame draft"));
+      await screen(author, 1, true);
+      await openReply();
+      await vi.waitFor(() => expect(field("Reply to Asha")?.value).toBe("Private reply after restart"));
+      expect(await replies()).toEqual([]);
+      expect(authorWrites).toBe(0);
+      await click(must(field("Reply to Asha"), "reply").closest("form")?.querySelector('button[type="submit"]') ?? null);
+      await vi.waitFor(async () => expect((await replies()).map(e => e.value)).toMatchObject([
+        { kind: "reply", thread, text: "Private reply after restart" },
+      ]));
+      await screen(author, 2, true);
+      await vi.waitFor(() => expect(field("Comment on Frame 2")?.value).toBe("Newer private frame draft"));
+      expect(await replies()).toHaveLength(1);
+      expect(authorWrites).toBe(1);
+    } finally {
+      await act(async () => render(null, host));
+      for (const room of opened.splice(0)) room.close();
+      mocks.workspace = "ws_1";
+      await drain();
+      await Promise.all([authorFixture.close(), readerFixture.close()]);
+    }
+  }, 22000);
+
+  // Real SDK team driver/outbox and real Portal, with the normal host API translated by a loopback test adapter.
+  it.skipIf(!process.env.MINI_P81_PORTAL_BASE)("replays a durable offline reply once after Canvas remounts", async () => {
+    const orgId = process.env.MINI_P81_ORG ?? "";
+    const workspaceId = process.env.MINI_P81_WORKSPACE ?? "";
+    const testRefusal = process.env.MINI_P81_REJECT === "1";
+    const closeDuringRefusal = process.env.MINI_P81_CLOSE_REPLY === "1";
+    const contact = (method: string, path: string, token: string, body?: unknown) => new Promise<unknown>((resolve, reject) => {
+      const url = new URL(`/portal/v1${path}`, process.env.MINI_P81_PORTAL_BASE);
+      if (url.hostname !== "127.0.0.1" || url.protocol !== "http:") { reject(new Error("Not a loopback fixture")); return; }
+      const req = httpRequest(url, { method, headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" } }, (res) => {
+        let data = "";
+        res.on("data", (c) => { data += String(c); });
+        res.on("end", () => {
+          if ((res.statusCode ?? 500) >= 400) {
+            const status = res.statusCode ?? 500;
+            reject(new MiniApiError(status === 403 ? "forbidden" : "invalid_input", `Fixture Portal returned ${status}`, status));
+          }
+          else { try { resolve(JSON.parse(data)); } catch (e) { reject(e); } }
+        });
+      });
+      req.on("error", reject);
+      req.setTimeout(5000, () => req.destroy(new Error("Fixture Portal timed out")));
+      req.end(body === undefined ? undefined : JSON.stringify(body));
+    });
+    const scope = (id: string, name: string): CollabScope => {
+      const ids = { orgId, workspaceId, account: "fixture" };
+      return { ...ids, kind: "workspace", key: collabScopeKey("workspace", ids), label: { workspace: "Fixture canvas" },
+        role: "member", capabilities: capabilitiesFor("member", "workspace"), self: { id, name } };
+    };
+    function device(me: CollabScope, token: string) {
+      const kv = fakeKv();
+      let offline = false;
+      const listeners = new Set<(e: MiniEvent) => void>();
+      const h: CollabHost = {
+        kv: kv as unknown as CollabHost["kv"], appId: () => "dev.mini.canvas", workspace: () => "ws_1",
+        scope: () => me, onScope: () => () => {},
+        hostEvent: (type, cb) => {
+          if (type === "portal.resync") listeners.add(cb);
+          return () => { listeners.delete(cb); };
+        },
+        async request<T>(method: string, path: string, body?: unknown) {
+          if (offline) throw new MiniApiError("network_error", "Disconnected by this fixture");
+          const url = new URL(path, "http://localhost");
+          const [, , , , kind, id, room, op] = url.pathname.split("/");
+          const since = url.searchParams.get("since");
+          const dest = `/orgs/${orgId}/collab/${kind}/${id}/dev.mini.canvas/${room}${op ? `/${op}` : ""}${since ? `?since=${since}` : ""}`;
+          return await contact(method, dest, token, body) as T;
+        },
+      };
+      const collab: MiniCollab = { scope: h.scope, onScope: h.onScope, room: (name, opts) => createCollabRoom(h, name, opts), setMode() {} };
+      return { kv, collab, disconnect: () => { offline = true; }, reconnect: () => {
+        offline = false;
+        for (const cb of listeners) cb({ type: "portal.resync", at: Date.now(), data: { orgId } });
+      } };
+    }
+    const sender = scope(process.env.MINI_P81_SENDER_ID ?? "", "Me");
+    const teammateScope = scope(process.env.MINI_P81_RECIPIENT_ID ?? "", "Asha");
+    const left = device(sender, process.env.MINI_P81_SENDER_TOKEN ?? "");
+    const right = device(teammateScope, process.env.MINI_P81_RECIPIENT_TOKEN ?? "");
+    const canvasRoom = await right.collab.room<Shape, never>("canvas", { presenceMs: 0 });
+    opened.push(canvasRoom);
+    await twoFrames(canvasRoom);
+    const notes = await right.collab.room<Note, never>(FEEDBACK_ROOM, { validate: validNote, presenceMs: 0 });
+    opened.push(notes);
+    const th = noteId("t") as ThreadId;
+    await notes.update(th, newThread("asha1:1", { id: must(teammateScope.self, "teammate").id, name: "Asha" }, "Offline review fixture", 1), { ifSeq: 0 });
+    const screen = async () => {
+      await act(async () => { render(null, host); });
+      mocks.collab = left.collab; mocks.kv = left.kv;
+      await act(async () => { render(<App />, host); });
+      await vi.waitFor(async () => { await tick(30); expect(canvas().getAttribute("aria-label")).toContain("2 shapes"); });
+      await pickFrame(1);
+      await vi.waitFor(async () => { await tick(30); expect(commentButton()?.disabled).toBe(false); });
+      await click(commentButton());
+      await vi.waitFor(async () => { await tick(30); expect(button("Reply")).toBeTruthy(); });
+      await click(button("Reply"));
+      await vi.waitFor(async () => { await tick(30); expect(field("Reply to Asha")).toBeTruthy(); });
+    };
+    const serverReplies = async () => {
+      const fresh = await right.collab.room<Note, never>(FEEDBACK_ROOM, { validate: validNote, presenceMs: 0 });
+      try { return fresh.entries().filter((e) => e.value.kind === "reply"); } finally { fresh.close(); }
+    };
+    await screen();
+    left.disconnect();
+    const t = field("Reply to Asha");
+    if (!t) throw new Error("Reply form did not open");
+    await act(async () => { t.value = "Send this reply once after reconnect"; t.dispatchEvent(new Event("input", { bubbles: true })); });
+    await tick();
+    await click(t.closest("form")?.querySelector('button[type="submit"]') ?? null);
+    const outboxKey = () => [...left.kv.store.keys()].find((k) => k.includes(`${FEEDBACK_ROOM}/q2/`));
+    await vi.waitFor(() => expect(outboxKey()).toBeTruthy());
+    const queued = left.kv.store.get(must(outboxKey(), "outbox key")) as { op: { id: string } };
+    expect(await serverReplies()).toEqual([]);
+    await screen(); // new Canvas and SDK rooms sharing only durable device storage, still offline
+    expect(field("Reply to Asha")?.value).toBe("Send this reply once after reconnect");
+    expect(field("Reply to Asha")?.readOnly).toBe(true);
+    expect(host.textContent).toContain("Waiting to send when Canvas reconnects");
+    expect(await serverReplies()).toEqual([]);
+    if (testRefusal) {
+      await contact("POST", `/workspaces/${workspaceId}/members`, process.env.MINI_P81_ADMIN_TOKEN ?? "", { userId: sender.self?.id, role: "viewer" });
+      if (closeDuringRefusal) {
+        await click(button("Close reply"));
+        expect(field("Reply to Asha")).toBeNull();
+      }
+      left.reconnect();
+      if (closeDuringRefusal) {
+        await vi.waitFor(() => expect(outboxKey()).toBeUndefined(), { timeout: 4500 });
+        await tick(50);
+        expect(field("Reply to Asha")).toBeNull();
+      } else {
+        await vi.waitFor(async () => { await tick(30); expect(host.textContent).toContain("Portal refused this submission."); }, { timeout: 4500 });
+      }
+      expect(await serverReplies()).toEqual([]);
+      expect(outboxKey()).toBeUndefined();
+      await contact("POST", `/workspaces/${workspaceId}/members`, process.env.MINI_P81_ADMIN_TOKEN ?? "", { userId: sender.self?.id, role: "member" });
+      await screen();
+      expect(field("Reply to Asha")?.value).toBe("Send this reply once after reconnect");
+      expect(host.textContent).toContain("Portal refused this submission.");
+      expect(field("Reply to Asha")?.readOnly).toBe(false);
+      expect(await serverReplies()).toEqual([]);
+      await click(field("Reply to Asha")?.closest("form")?.querySelector('button[type="submit"]') ?? null);
+      await vi.waitFor(async () => {
+        const delivered = await serverReplies();
+        expect(delivered).toHaveLength(1);
+        expect(delivered[0]?.id).not.toBe(queued.op.id);
+        expect(delivered[0]?.value).toMatchObject({ thread: th, text: "Send this reply once after reconnect" });
+      });
+      return;
+    }
+    left.reconnect();
+    await screen();
+    await vi.waitFor(async () => { await tick(30); expect(field("Reply to Asha")?.value).toBe(""); }, { timeout: 4500 });
+    await vi.waitFor(() => expect(outboxKey()).toBeUndefined());
+    expect(await serverReplies()).toMatchObject([{ id: queued.op.id, value: { thread: th, text: "Send this reply once after reconnect" } }]);
+    expect(await serverReplies()).toHaveLength(1);
+  });
+
+  it("keeps a separate unsent comment for each frame and sends it only to that frame", async () => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf();
+    await mount(teamScope("member"));
+    await tick(40);
+    await pickFrame(1);
+    await click(commentButton());
+    await fillFrame(1, "FRAME-ONE-DRAFT");
+    await pickFrame(2);
+    expect(field("Comment on Frame 2")?.value).toBe("");
+    await fillFrame(2, "FRAME-TWO-DRAFT");
+    await pickFrame(1);
+    expect(field("Comment on Frame 1")?.value).toBe("FRAME-ONE-DRAFT");
+    expect(notes.entries()).toHaveLength(0);
+    await click(must(must(field("Comment on Frame 1"), "field").closest("form"), "form").querySelector('button[type="submit"]'));
+    await pickFrame(2);
+    expect(field("Comment on Frame 2")?.value).toBe("FRAME-TWO-DRAFT");
+    await click(must(must(field("Comment on Frame 2"), "field").closest("form"), "form").querySelector('button[type="submit"]'));
+    expect(notes.entries().map((x) => x.value)).toMatchObject([
+      { frame: "asha1:1", text: "FRAME-ONE-DRAFT" }, { frame: "asha1:2", text: "FRAME-TWO-DRAFT" },
+    ]);
+  });
+
+  it("does not clear a different frame's draft when the first frame's send is acknowledged late", async () => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf();
+    await mount(teamScope("member"));
+    await tick(40);
+    await pickFrame(1);
+    await click(commentButton());
+    await fillFrame(1, "SENT-FROM-FIRST-FRAME");
+    const relay = net.room(FEEDBACK_ROOM);
+    relay.pause();
+    try {
+      await click(must(must(field("Comment on Frame 1"), "field").closest("form"), "form").querySelector('button[type="submit"]'));
+      expect(relay.waiting).toBe(1);
+      await pickFrame(2);
+      await fillFrame(2, "UNSENT-ON-SECOND-FRAME");
+    } finally { relay.resume(); }
+    await tick(60);
+    expect(field("Comment on Frame 2")?.value).toBe("UNSENT-ON-SECOND-FRAME");
+    expect(notes.entries().map((x) => x.value)).toMatchObject([{ frame: "asha1:1", text: "SENT-FROM-FIRST-FRAME" }]);
+  });
+
+  it("checks a pending comment's acknowledgement only while the frame is on screen, and once at once on show", async () => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf();
+    mocks.kv = fakeKv(); // the draft (and so the claim the check watches) lives in kv
+    await mount(teamScope("member"));
+    await tick(40);
+    await pickFrame(1);
+    await click(commentButton());
+    await fillFrame(1, "SENT-WHILE-HIDDEN");
+    const relay = net.room(FEEDBACK_ROOM);
+    relay.pause();
+    const acks = () => [...mocks.tickers].filter((k) => k.ms === 500);
+    try {
+      await click(must(must(field("Comment on Frame 1"), "field").closest("form"), "form").querySelector('button[type="submit"]'));
+      expect(relay.waiting).toBe(1);
+      await tick(20); // the effect that starts the check runs after the paint
+      const [ack] = acks();
+      expect(ack?.t).toBeDefined(); // visible: the 500 ms check runs as before
+      setActive(false);
+      const hiddenRuns = must(ack).runs;
+      await tick(1200);
+      // Hidden: no timer at all, so no wakeups for as long as it stays hidden (was 1,200 per 10 minutes).
+      expect(acks().every((k) => k.t === undefined)).toBe(true);
+      expect(must(ack).runs).toBe(hiddenRuns);
+      setActive(true);
+      expect(must(ack).runs).toBe(hiddenRuns + 1); // shown: it looks again at once
+    } finally { relay.resume(); setActive(true); }
+    await tick(60);
+    expect(notes.entries().map((x) => x.value)).toMatchObject([{ frame: "asha1:1", text: "SENT-WHILE-HIDDEN" }]);
+    await vi.waitFor(() => expect(acks()).toEqual([]), { timeout: 2000 }); // acknowledged: the check stops
+  });
+
+  it("keeps a new draft typed on the same frame while its earlier send is pending", async () => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf();
+    await mount(teamScope("member"));
+    await tick(40);
+    await pickFrame(1);
+    await click(commentButton());
+    await fillFrame(1, "ORIGINAL-SENT-TEXT");
+    const relay = net.room(FEEDBACK_ROOM);
+    relay.pause();
+    try {
+      await click(must(must(field("Comment on Frame 1"), "field").closest("form"), "form").querySelector('button[type="submit"]'));
+      expect(relay.waiting).toBe(1);
+      await fillFrame(1, "NEW-UNSENT-TEXT");
+    } finally { relay.resume(); }
+    await tick(60);
+    expect(field("Comment on Frame 1")?.value).toBe("NEW-UNSENT-TEXT");
+    expect(notes.entries().map((x) => x.value)).toMatchObject([{ frame: "asha1:1", text: "ORIGINAL-SENT-TEXT" }]);
+  });
+
   it("a comment left on a frame reaches a teammate on exactly that frame, and their reply and resolution show up live", async () => {
     const asha = await teammate();
     await twoFrames(asha);
@@ -871,7 +2132,7 @@ describe("Comments on frames", () => {
     expect(commentButton()?.getAttribute("aria-label")).toBe("Comment on Frame 1");
     await click(commentButton());
     await write("Comment on Frame 1", "Tighten the heading");
-    const t = notes.entries().find((e) => e.value.kind === "thread")!;
+    const t = need(notes.entries().find((e) => e.value.kind === "thread"), "notes.entries().find((e) => e.value.kind === 'thre");
     expect(t.value).toMatchObject({ kind: "thread", frame: "asha1:1", text: "Tighten the heading", author: { id: "usr_me", name: "Me" }, resolved: null });
     expect(notes.entries()).toHaveLength(1);
     // One marker, on frame 1's top-right corner (view at -40,-40, zoom 1), none on frame 2.
@@ -891,6 +2152,78 @@ describe("Comments on frames", () => {
     expect(pins()[0]?.dataset.resolved).toBeUndefined();
   });
 
+  it("refuses a stale resolution after a teammate resolves and reopens the same thread", async () => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf();
+    const tid = noteId("t");
+    await notes.update(tid, newThread("asha1:1", ASHA, "Check contrast", 1), { ifSeq: 0 });
+    await notes.update(noteId("r"), newReply(tid, ASHA, "The reply stays attached.", 2), { ifSeq: 0 });
+    await mount(teamScope("member"));
+    await tick(40);
+    await click(need(pins()[0], "feedback pin"));
+    const relay = net.room(FEEDBACK_ROOM);
+    relay.hold("usr_me");
+    try {
+      await notes.patch(tid, resolution(ASHA, 3), need(notes.get(tid), "thread").value);
+      await notes.patch(tid, resolution(null, 4), need(notes.get(tid), "thread").value);
+      const reopened = need(notes.get(tid), "reopened thread");
+      expect(reopened.value).toMatchObject({ resolved: null });
+      const before = relay.log.length;
+      await click(button("Resolve"));
+      expect(relay.log.length).toBe(before);
+      expect(need(notes.get(tid), "unchanged thread").seq).toBe(reopened.seq);
+      expect(document.body.textContent).toContain("This thread changed");
+    } finally { relay.release("usr_me"); }
+    await tick(40);
+    await click(button("Resolve"));
+    expect(notes.get(tid)?.value).toMatchObject({ resolved: { by: { id: "usr_me" } } });
+    expect(notes.entries().map(e => e.value)).toContainEqual(expect.objectContaining({ kind: "reply", text: "The reply stays attached." }));
+  });
+
+  it("does not submit a new thread resolution while offline", async () => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf();
+    const tid = noteId("t");
+    await notes.update(tid, newThread("asha1:1", ASHA, "Review font size", 1), { ifSeq: 0 });
+    await mount(teamScope("member"));
+    await tick(40);
+    await click(need(pins()[0], "feedback pin"));
+    const relay = net.room(FEEDBACK_ROOM);
+    const before = relay.log.length;
+    await act(() => relay.status("offline"));
+    expect(button("Resolve")?.disabled).toBe(true);
+    await click(button("Resolve"));
+    expect(relay.log.length).toBe(before);
+    expect(notes.get(tid)?.value).toMatchObject({ resolved: null });
+  });
+
+  it("shows a pending resolution as unconfirmed and prevents a second action", async () => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf();
+    const tid = noteId("t");
+    await notes.update(tid, newThread("asha1:1", ASHA, "Verify line spacing", 1), { ifSeq: 0 });
+    await mount(teamScope("member"));
+    await tick(40);
+    await click(need(pins()[0], "feedback pin"));
+    const relay = net.room(FEEDBACK_ROOM);
+    relay.pause();
+    try {
+      await click(button("Resolve"));
+      expect(relay.waiting).toBe(1);
+      expect(document.body.textContent).toContain("Waiting for Canvas to confirm this thread.");
+      expect(document.body.textContent).not.toContain("Resolved by You");
+      expect(button("Reopen")?.disabled).toBe(true);
+      await click(button("Reopen"));
+      expect(relay.waiting).toBe(1);
+    } finally { relay.resume(); }
+    await tick(40);
+    expect(notes.get(tid)?.value).toMatchObject({ resolved: { by: { id: "usr_me" } } });
+    expect(document.body.textContent).toContain("Resolved by You");
+  });
+
   it("a marker follows its frame when moved; a deleted frame keeps its thread as frame removed, and undo brings it back", async () => {
     const asha = await teammate();
     await twoFrames(asha);
@@ -901,12 +2234,12 @@ describe("Comments on frames", () => {
     await tick(40); // the comments room opens once the canvas room has
     expect(pinAt("asha1:1")).toContain("translate(440px, 140px)");
     // Open it from the marker and reply.
-    await click(pins()[0]!);
+    await click(need(pins()[0], "pins()[0]"));
     await click(button("Reply"));
     await write("Reply to Asha", "Loosened it");
     expect(notes.entries().find((e) => e.value.kind === "reply")?.value).toMatchObject({ thread: tid, text: "Loosened it", author: { id: "usr_me" } });
     // The teammate moves the frame: the marker goes with it.
-    const f = asha.get("asha1:1")!;
+    const f = need(asha.get("asha1:1"), "asha.get('asha1:1')");
     await asha.batch([{ op: "set", id: "asha1:1", value: { ...(f.value as Shape), x: 150, y: 120 }, ifSeq: f.seq }]);
     await tick(150);
     expect(pinAt("asha1:1")).toContain("translate(490px, 160px)");
@@ -936,7 +2269,7 @@ describe("Comments on frames", () => {
     await tick(40);
     expect(pins().map((p) => p.dataset.frame)).toEqual(["asha1:2"]);
     expect(commentButton()).toBeNull();
-    await click(pins()[0]!);
+    await click(need(pins()[0], "pins()[0]"));
     expect(shownThreads()[0]?.textContent).toContain("Wrong colour");
     expect(host.querySelector(".chat")?.textContent).toContain("You can read these comments but not add to them");
     expect(button("Reply")).toBeNull();
@@ -945,3 +2278,8 @@ describe("Comments on frames", () => {
     expect(net.room(FEEDBACK_ROOM).log.length).toBe(sent);
   });
 });
+
+function need<T>(v: T | null | undefined, what: string): T {
+  if (v == null) throw new Error(`missing ${what}`);
+  return v;
+}

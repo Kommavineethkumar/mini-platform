@@ -4,10 +4,14 @@
 //! capability, an action, a timer) happens between polls, so it is not counted: the sum is the CPU the call used, which is
 //! what the widget runtime budgets. One pool thread runs many calls, so the thread's own CPU clock would blame a call for its
 //! neighbours; the polls of one future cannot overlap, so their sum is exact for it.
+//!
+//! A poll is also the only time the thread runs JavaScript, so `Timed` keeps the thread's "in JS" count while it polls:
+//! the dispatcher sends new calls to threads that are not stuck in a long-running script.
 
 use mini_contract::RunStats;
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
 use std::time::Instant;
@@ -15,23 +19,47 @@ use std::time::Instant;
 pub(crate) struct Timed<F> {
     inner: Pin<Box<F>>,
     stats: Arc<Mutex<RunStats>>,
+    in_js: Arc<AtomicUsize>,
 }
 
 impl<F> Timed<F> {
-    pub(crate) fn new(inner: F, stats: Arc<Mutex<RunStats>>) -> Self {
-        Timed { inner: Box::pin(inner), stats }
+    pub(crate) fn new(inner: F, stats: Arc<Mutex<RunStats>>, in_js: Arc<AtomicUsize>) -> Self {
+        Timed {
+            inner: Box::pin(inner),
+            stats,
+            in_js,
+        }
+    }
+}
+
+/// Holds one "in JS" count for the length of a poll, also when the poll panics.
+struct InJs<'a>(&'a AtomicUsize);
+
+impl<'a> InJs<'a> {
+    fn enter(n: &'a AtomicUsize) -> Self {
+        n.fetch_add(1, Ordering::SeqCst);
+        InJs(n)
+    }
+}
+
+impl Drop for InJs<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
     }
 }
 
 impl<F: Future> Future for Timed<F> {
     type Output = F::Output;
     fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<F::Output> {
+        let in_js = self.in_js.clone();
         let t = Instant::now();
-        let r = self.inner.as_mut().poll(cx);
+        let r = {
+            let _in_js = InJs::enter(&in_js);
+            self.inner.as_mut().poll(cx)
+        };
         let micros = t.elapsed().as_micros() as u64;
-        if let Ok(mut s) = self.stats.lock() {
-            s.cpu_micros = s.cpu_micros.saturating_add(micros);
-        }
+        let mut s = self.stats.lock().unwrap_or_else(|e| e.into_inner());
+        s.cpu_micros = s.cpu_micros.saturating_add(micros);
         r
     }
 }
@@ -51,8 +79,34 @@ mod tests {
                 std::hint::spin_loop();
             }
         };
-        Timed::new(work, stats.clone()).await;
+        let in_js = Arc::new(AtomicUsize::new(0));
+        Timed::new(work, stats.clone(), in_js.clone()).await;
         let us = stats.lock().unwrap().cpu_micros;
-        assert!((18_000..28_000).contains(&us), "counted {us} us: the wait must not be in it");
+        assert!(
+            (18_000..28_000).contains(&us),
+            "counted {us} us: the wait must not be in it"
+        );
+        assert_eq!(in_js.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn in_js_while_polling_and_after_a_panicking_poll() {
+        let stats = Arc::new(Mutex::new(RunStats::default()));
+        let in_js = Arc::new(AtomicUsize::new(0));
+        let seen = in_js.clone();
+        let work = async move { seen.load(Ordering::SeqCst) };
+        assert_eq!(
+            Timed::new(work, stats.clone(), in_js.clone()).await,
+            1,
+            "counted while the future runs"
+        );
+        assert_eq!(in_js.load(Ordering::SeqCst), 0);
+        let boom = Timed::new(async { panic!("boom") }, stats, in_js.clone());
+        assert!(tokio::spawn(boom).await.is_err());
+        assert_eq!(
+            in_js.load(Ordering::SeqCst),
+            0,
+            "a panicking poll must not leave the thread marked busy"
+        );
     }
 }

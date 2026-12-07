@@ -8,8 +8,10 @@ import { BotFace } from "./BotFace";
 import { CommandPalette } from "./CommandPalette";
 import { IMODE_INFO } from "./Composer";
 import type { Controller, UiState } from "./controller";
-import { MemorySheet } from "./MemorySheet";
+import { lazyModule } from "./lazy";
 import { Markdown } from "./markdown";
+
+const LazyMemorySheet = lazyModule(() => import("./MemorySheet").then((m) => m.MemorySheet));
 import { inShell } from "./common";
 import { AskCard, Composer, NoModels, RequestCard, StatusPill, StepsBlock, openRun, openView, useCtl } from "./parts";
 
@@ -160,7 +162,7 @@ export function Panel({ c }: { c: Controller }) {
         </div>
       </div>
       <Composer key={s.conv?.id ?? `new-${s.newChatKey}`} c={c} s={s} compact placeholder={s.session.running ? (c.followUpDefault() === "steer" ? "Steer the agent" : "Ask a follow-up (queued)") : s.conv?.bot ? `Message ${s.conv.title}` : "Ask the agent"} />
-      <MemorySheet c={c} s={s} />
+      {s.memory.open && <LazyMemorySheet c={c} s={s} />}
       {typeof c.togglePalette === "function" && <CommandPalette c={c} s={s} />}
     </div>
   );

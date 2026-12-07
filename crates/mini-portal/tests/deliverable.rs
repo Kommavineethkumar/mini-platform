@@ -701,3 +701,822 @@ fn every_step_is_recorded_for_the_organization_without_the_text() {
     let text = serde_json::to_string(&rows).unwrap();
     assert!(!text.contains("Forty tickets") && !text.contains("Cite the refund ledger"), "{text}");
 }
+
+#[test]
+fn shared_order_timeline_distinguishes_a_reported_run_from_an_accepted_delivery() {
+    let d = tempfile::tempdir().unwrap();
+    let p = start_at(d.path(), false, vec![]);
+    let t = teams(&p);
+    let id = agreed(&p, &t);
+    let history = format!("/work-orders/{id}/timeline");
+    assert_eq!(p.get(&history, &t.nadia).0, 404);
+    assert_eq!(p.get("/work-orders/unknown-id/timeline", &t.nadia).0, 404);
+    let mut without_report = delivery();
+    without_report.as_object_mut().unwrap().remove("run");
+    let first = send(&p, &t, &id, without_report);
+    let before = p.ok(p.get(&history, &t.c.rahul));
+    let rows = before["events"].as_array().unwrap();
+    let unclear = rows.iter().find(|e| e["step"] == "run_outcome").unwrap();
+    assert_eq!(unclear["certainty"], "unknown");
+    assert_eq!(unclear["actor"], Value::Null);
+    let prior_id = unclear["id"].clone();
+
+    p.ok(p.post(&step(&id, "revise"), &t.c.priya, with_reasons(&first, &["PRIVATE-REVIEW-NOTE"])));
+    let second = send(&p, &t, &id, titled("PRIVATE-ARTIFACT-TITLE"));
+    p.ok(p.post(&step(&id, "accept"), &t.c.priya, binding(&second)));
+
+    let report = p.ok(p.get(&history, &t.omar));
+    assert_eq!(report, p.ok(p.get(&history, &t.c.rahul)), "both allowed teams see the same metadata");
+    assert_eq!(report["coverage"]["agentExecution"], "not_observed_by_portal");
+    let events = report["events"].as_array().unwrap();
+    assert!(events.iter().any(|e| e["id"] == prior_id && e["certainty"] == "unknown"));
+    assert!(events.windows(2).all(|pair| pair[0]["at"].as_i64() <= pair[1]["at"].as_i64()));
+    let reported = events.iter().find(|e| e["step"] == "run_outcome" && e["revision"] == 2).unwrap();
+    assert_eq!(reported["state"], "succeeded");
+    assert_eq!(reported["certainty"], "reported");
+    let reviewed = events.iter().find(|e| e["step"] == "delivery_reviewed" && e["revision"] == 2).unwrap();
+    assert_eq!(reviewed["state"], "accepted");
+    assert_eq!(reviewed["certainty"], "recorded");
+    assert_eq!(reviewed["actor"]["id"], t.priya_id);
+    let wire = report.to_string();
+    for text in ["PRIVATE-REVIEW-NOTE", "PRIVATE-ARTIFACT-TITLE", "Double charges lead", "run-refunds-41", "docs.acme.test"] {
+        assert!(!wire.contains(text), "unexpected timeline detail: {text}");
+    }
+    drop(p);
+    let p = start_at(d.path(), false, vec![]);
+    assert_eq!(p.ok(p.get(&history, &t.c.rahul)), report);
+}
+
+/// Runs the read-only Portal history screen against real work orders in a disposable Portal.
+#[test]
+#[ignore = "requires Corepack and Portal JS dependencies"]
+fn rendered_work_order_timeline() {
+    let p = start();
+    let t = teams(&p);
+    let id = agreed(&p, &t);
+    let mut unknown = delivery();
+    unknown.as_object_mut().unwrap().remove("run");
+    let first = send(&p, &t, &id, unknown);
+    p.ok(p.post(&step(&id, "revise"), &t.c.priya, with_reasons(&first, &["Fixture revision"])));
+    let second = send(&p, &t, &id, titled("Second fixture delivery"));
+    p.ok(p.post(&step(&id, "accept"), &t.c.priya, binding(&second)));
+    let release = p.ok(p.post(&format!("/work-orders/{id}/releases"), &t.omar, json!({
+        "title":"Not for the timeline", "content":"PRIVATE-RELEASE-TEXT", "destination":t.c.w.project,
+    })))["release"].clone();
+    let release_id = release["id"].as_str().unwrap();
+    let request = |action: &str| format!("/boundary-releases/{release_id}/{action}");
+    p.ok(p.post(&request("approve"), &t.sam, json!({"binding":release["binding"]})));
+    let revised = p.ok(p.post(&request("revise"), &t.omar, json!({"content":"PRIVATE-NEXT-RELEASE-TEXT"})))["release"].clone();
+    for lead in [&t.sam, &t.c.priya] {
+        p.ok(p.post(&request("approve"), lead, json!({"binding":revised["binding"]})));
+    }
+    p.ok(p.post(&request("publish"), &t.sam, json!({"binding":revised["binding"]})));
+    assert_eq!(p.get(&format!("/work-orders/{id}/timeline"), &t.nadia).0, 404);
+    if std::env::var_os("MINI_P100_TIMELINE").is_some() {
+        let route = format!("/work-orders/{id}/verification-checkpoints");
+        let exact = binding(&second)["binding"].clone();
+        let checkpoint = p.ok(p.post(&route,&t.omar,json!({"binding":exact,"requestId":"PRIVATE-REQUEST-KEY","outcome":"failed"})));
+        let identity = checkpoint["checkpoint"]["id"].as_str().unwrap();
+        p.ok(p.post(&format!("{route}/{identity}/approve"),&t.c.priya,json!({"binding":exact})));
+        p.ok(p.post(&route,&t.omar,json!({"binding":exact,"requestId":"PRIVATE-PENDING-KEY","outcome":"unconfirmed"})));
+    }
+    let status = std::process::Command::new("corepack")
+        .args(["pnpm", "--filter", "@mini-app/portal", "exec", "vitest", "run", "src/work-order-history.test.ts", "-t", "real Portal"])
+        .current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+        .env("MINI_P63_PORTAL", &p.base)
+        .env("MINI_P63_REQUESTER", &t.c.rahul)
+        .env("MINI_P63_PROVIDER", &t.omar)
+        .env("MINI_P63_OUTSIDER", &t.nadia)
+        .env("MINI_P63_FROM", &t.c.w.eng)
+        .env("MINI_P63_TO", &t.c.w.support)
+        .env("MINI_P63_ORDER", &id)
+        .env("MINI_P100_REVIEWER", &t.c.priya)
+        .env("MINI_P100_REVIEWER_ID", &t.priya_id)
+        .env("MINI_P100_PROVIDER_ID", &t.omar_id)
+        .env("MINI_P100_PRIOR_BINDING", binding(&first)["binding"].as_str().unwrap())
+        .status().unwrap();
+    assert!(status.success());
+}
+
+/// Uses pinned first-party Portal assets and real app KV in two restarted disposable Mini profiles.
+#[test]
+#[ignore = "requires offline Portal app dependencies and a pinned provider-disabled Mini fixture"]
+fn rendered_verification_after_private_host_restarts() {
+    let p = start();
+    let t = teams(&p);
+    let id = agreed(&p, &t);
+    let first = send(&p, &t, &id, without_ledger());
+    p.ok(p.post(&step(&id, "revise"), &t.c.priya, with_reasons(&first, &["Fixture revision"])));
+    let second = send(&p, &t, &id, delivery());
+    p.ok(p.post(&step(&id, "accept"), &t.c.priya, binding(&second)));
+    let root = std::env::current_dir().unwrap().join("../..");
+    assert!(root.join("pnpm-workspace.yaml").is_file(), "expected repository root above the crate");
+    let status = std::process::Command::new("corepack")
+        .args(["pnpm", "--filter", "@mini-app/portal", "exec", "vitest", "run", "src/work-order-history.test.ts", "-t", "both private Mini hosts restart"])
+        .current_dir(root)
+        .env("MINI_P100_PACKAGED", "1")
+        .env("MINI_P63_PORTAL", &p.base)
+        .env("MINI_P63_FROM", &t.c.w.eng)
+        .env("MINI_P63_TO", &t.c.w.support)
+        .env("MINI_P63_ORDER", &id)
+        .env("MINI_P100_ORG", &t.c.w.org)
+        .env("MINI_P100_REVIEWER_ID", &t.priya_id)
+        .env("MINI_P100_PROVIDER_ID", &t.omar_id)
+        .status().unwrap();
+    assert!(status.success());
+}
+
+#[test]
+fn named_reviewer_compares_two_frozen_recommendations_without_changing_either() {
+    recommendation_comparison(false);
+}
+
+#[test]
+#[ignore = "requires offline Portal app dependencies"]
+fn rendered_recommendation_comparison() {
+    recommendation_comparison(true);
+}
+
+fn recommendation_comparison(render: bool) {
+    let data = tempfile::tempdir().unwrap();
+    let p = start_at(data.path(), false, vec![]);
+    let t = teams(&p);
+    let first = agreed(&p, &t);
+    let right_ws = p.ok(p.post(&format!("/orgs/{}/workspaces", t.c.w.org), &t.c.w.op, json!({"name":"Research"})))
+        ["workspace"]["id"].as_str().unwrap().to_string();
+    let (second_lead, second_lead_id) = p.join(&t.c.w.op, &t.c.w.org, "research@acme.test", "member", &[&right_ws]);
+    p.ok(p.post(&format!("/workspaces/{right_ws}/members"), &t.c.w.op, json!({"userId":second_lead_id,"role":"admin"})));
+    let second = p.ok(p.post(&format!("/workspaces/{}/work-orders", t.c.w.eng), &t.c.rahul, json!({
+        "to":right_ws,"objective":"Summarise refund tickets for 1.4","acceptance":"See the contract"
+    })))["order"]["id"].as_str().unwrap().to_string();
+    p.ok(p.post(&order_step(&second,"accept"), &second_lead, json!({"owner":second_lead_id})));
+    p.ok(p.post(&step(&second,"propose"), &t.c.rahul, contract(&t.priya_id)));
+    p.ok(p.post(&step(&second,"agree"), &second_lead, json!({"version":1})));
+
+    let source_secret = "Synthetic supporting source, never returned by availability";
+    let snapshot = p.ok(p.post(&format!("/orgs/{}/snapshots", t.c.w.org), &t.c.rahul, json!({
+        "title":"Private fixture source","kind":"note","content":source_secret,"workspaceId":t.c.w.eng,
+    })))["snapshot"]["id"].as_str().unwrap().to_owned();
+    let lend = |order: &str, reader: &str, run: &str| {
+        let id = p.ok(p.post(&format!("/work-orders/{order}/evidence-grants"), &t.c.rahul, json!({
+            "snapshotId":snapshot,"runId":run,"shareBack":true,
+        })))["grant"]["id"].as_str().unwrap().to_owned();
+        p.ok(p.post(&format!("/evidence-grants/{id}/read"), reader, json!({"runId":run})));
+        id
+    };
+    let left_grant = lend(&first, &t.omar, "run-refunds-41");
+    let right_grant = lend(&second, &second_lead, "run-refunds-41");
+    let mut initial = delivery();
+    initial["evidenceGrantIds"] = json!([left_grant]);
+    let original = send(&p, &t, &first, initial);
+    let mut competing = delivery();
+    competing["evidenceGrantIds"] = json!([right_grant]);
+    competing["sections"][1]["body"] = json!("Wording confusion leads; double charges are second.");
+    competing["sections"].as_array_mut().unwrap().push(json!({"heading":"Unanswered questions","body":"Does this hold next week?"}));
+    let alternate = p.ok(p.post(&step(&second,"submit"), &second_lead, competing))["deliverable"].clone();
+    let route = format!("/work-orders/{first}/recommendation-comparison?otherOrder={second}&leftRevision=1&rightRevision=1");
+    let report = p.ok(p.get(&route, &t.c.priya))["comparison"].clone();
+    let preview_route = route.replace("recommendation-comparison?", "recommendation-comparison/summary-preview?");
+    assert_eq!(p.get(&preview_route, &t.c.priya).0, 409, "no summary before a recorded decision");
+    assert_eq!(report["left"]["isCurrent"], true);
+    assert_eq!(report["right"]["evidenceCount"], 2);
+    assert_eq!(report["evidenceStatus"], "not_rechecked");
+    assert_eq!(report["sections"][0]["relation"], "same_text");
+    assert_eq!(report["sections"][1]["relation"], "different_text");
+    assert_eq!(report["sections"][2]["relation"], "right_only");
+    assert!(report["sections"][1]["right"].as_str().unwrap().starts_with("Wording confusion"));
+    assert!(!report.to_string().contains("https://docs.acme.test/ledger"));
+    assert!(!report.to_string().contains("42 refunds in week 14"));
+    assert!(!report.to_string().contains("run-refunds-41"));
+    let evidence = route.replace("recommendation-comparison?", "recommendation-comparison/evidence?");
+    let side = |id: &str, revision: u32, status: &str| json!({"workOrderId":id,"revision":revision,"status":status});
+    let evidence_before = p.ok(p.get(&evidence, &t.c.priya));
+    assert_eq!(evidence_before, json!({"binding":report["binding"],"left":side(&first,1,"grant_scoped"),"right":side(&second,1,"grant_scoped")}));
+    for denied in [&t.omar, &second_lead, &t.c.rahul] {
+        assert_eq!(p.get(&evidence, denied).0, 404);
+    }
+    let response = p.agent.get(format!("{}{}", p.base, evidence)).header("Authorization", format!("Bearer {}", t.c.priya)).call().unwrap();
+    assert_eq!(response.headers().get("Cache-Control").unwrap(), "no-store");
+    assert_eq!(p.ok(p.get(&route, &t.c.priya))["comparison"], report);
+    p.ok(p.post(&format!("/evidence-grants/{left_grant}/revoke"), &t.c.rahul, json!({"reason":"Withdraw the left grant"})));
+    let after_withdrawal = p.ok(p.get(&evidence, &t.c.priya));
+    assert_eq!(after_withdrawal, json!({"binding":report["binding"],"left":side(&first,1,"unavailable"),"right":side(&second,1,"grant_scoped")}));
+    for hidden in [&left_grant, &right_grant, &snapshot, source_secret, "run-refunds-41", "recordedReads"] {
+        assert!(!after_withdrawal.to_string().contains(hidden));
+    }
+    assert_eq!(p.ok(p.get(&route, &t.c.priya))["comparison"], report, "checking availability never changes a report or decision");
+
+    assert_eq!(p.get(&route, &t.omar).0, 404, "provider on only one order cannot compare");
+    assert_eq!(p.get(&route, &t.c.rahul).0, 404, "requester is not the named reviewer");
+    assert_eq!(p.get(&route.replace("rightRevision=1","rightRevision=2"), &t.c.priya).0, 404);
+    assert_eq!(p.get(&route.replace(&second,&first), &t.c.priya).0, 404, "one submission cannot fill both sides");
+    assert_eq!(read(&p, &first, &t.c.priya)["history"], original["history"]);
+    assert_eq!(read(&p, &second, &t.c.priya)["history"], alternate["history"]);
+    let decide_route = format!("/work-orders/{first}/recommendation-comparison");
+    let mut decision = json!({
+        "otherOrder":second,"leftRevision":1,"rightRevision":1,
+        "binding":report["binding"],"choice":"combine","reason":"Both teams identified a distinct cause."
+    });
+    assert_eq!(p.post(&decide_route, &t.omar, decision.clone()).0, 404);
+    assert_eq!(p.post(&decide_route, &t.c.rahul, decision.clone()).0, 404);
+    assert!(report["comparisonDecision"].is_null());
+    let saved = p.ok(p.post(&decide_route, &t.c.priya, decision.clone()));
+    assert_eq!(saved["repeated"], false);
+    assert_eq!(saved["decision"]["outcome"]["kind"], "combine");
+    assert_eq!(saved["decision"]["reviewerId"], t.priya_id);
+    assert_eq!(p.ok(p.get(&route, &t.c.priya))["comparison"]["comparisonDecision"], saved["decision"]);
+    let early_preview = p.ok(p.get(&preview_route, &t.c.priya));
+    let early_key = early_preview["previewKey"].clone();
+    let left_preview = early_preview["summaryPreview"].clone();
+    let right_preview_route = format!("/work-orders/{second}/recommendation-comparison/summary-preview?otherOrder={first}&leftRevision=1&rightRevision=1");
+    let right_preview = p.ok(p.get(&right_preview_route, &t.c.priya))["summaryPreview"].clone();
+    assert_eq!(left_preview, json!({"workOrderId":first,"revision":1,"outcome":"combine","state":"preview_only"}));
+    assert_eq!(right_preview, json!({"workOrderId":second,"revision":1,"outcome":"combine","state":"preview_only"}));
+    assert_eq!(p.get(&preview_route, &t.omar).0, 404, "the provider does not gain access to the joint decision");
+    assert_eq!(p.get(&right_preview_route, &second_lead).0, 404);
+    assert_eq!(p.get(&preview_route, &t.c.rahul).0, 404, "not the named reviewer");
+    let retry = p.ok(p.post(&decide_route, &t.c.priya, decision.clone()));
+    assert_eq!(retry["repeated"], true);
+    assert_eq!(retry["decision"], saved["decision"]);
+    let mut reverse = decision.clone();
+    reverse["otherOrder"] = json!(first);
+    let reverse_route = format!("/work-orders/{second}/recommendation-comparison");
+    assert_eq!(p.ok(p.post(&reverse_route, &t.c.priya, reverse))["decision"], saved["decision"]);
+    let mut changed = decision.clone();
+    changed["choice"] = json!("right");
+    assert_eq!(p.post(&decide_route, &t.c.priya, changed).0, 409);
+    assert!(!read(&p, &first, &t.omar).to_string().contains("Both teams identified"));
+    assert!(!read(&p, &second, &second_lead).to_string().contains("Both teams identified"));
+    assert_eq!(read(&p, &first, &t.c.priya)["history"], original["history"]);
+    assert_eq!(read(&p, &second, &t.c.priya)["history"], alternate["history"]);
+
+    p.ok(p.post(&step(&first,"revise"), &t.c.priya, with_reasons(&original,&["Check the next week"])));
+    let mut newer = delivery();
+    newer["sections"][1]["body"] = json!("The next week changed the conclusion.");
+    send(&p, &t, &first, newer);
+    let historical = p.ok(p.get(&route, &t.c.priya))["comparison"].clone();
+    assert_eq!(p.get(&preview_route, &t.c.priya).0, 409, "old decision still readable but cannot draft a new summary");
+    let publish_left = format!("/work-orders/{first}/recommendation-comparison/summary");
+    let publish_right = format!("/work-orders/{second}/recommendation-comparison/summary");
+    assert_eq!(p.post(&publish_left, &t.c.priya, json!({
+        "otherOrder":second,"leftRevision":1,"rightRevision":1,"previewKey":early_key
+    })).0, 409, "an unshared preview cannot be sent after a fresh report arrives");
+    assert_eq!(historical["left"]["isCurrent"], false);
+    assert_eq!(historical["sections"],report["sections"],"a late revision never rewrites a comparison");
+    let fresh = p.ok(p.get(&route.replace("leftRevision=1","leftRevision=2"), &t.c.priya))["comparison"].clone();
+    assert_eq!(fresh["sections"][1]["left"],"The next week changed the conclusion.");
+    assert_eq!(p.ok(p.get(&evidence, &t.c.priya)), after_withdrawal, "same-titled newer revisions must not replace the selected evidence");
+    assert_eq!(p.ok(p.get(&evidence.replace("leftRevision=1","leftRevision=2"), &t.c.priya)),
+        json!({"binding":fresh["binding"],"left":side(&first,2,"none_declared"),"right":side(&second,1,"grant_scoped")}));
+
+    assert_eq!(historical["comparisonDecision"], saved["decision"]);
+    assert!(fresh["comparisonDecision"].is_null());
+    decision["leftRevision"] = json!(2);
+    assert_eq!(p.post(&decide_route, &t.c.priya, decision.clone()).0, 409, "a decision must name the exact pair read");
+    decision["binding"] = fresh["binding"].clone();
+    decision["choice"] = json!("defer");
+    decision["reason"] = json!("Collect comparable evidence for the next week.");
+    assert_eq!(p.ok(p.post(&decide_route, &t.c.priya, decision))["decision"]["outcome"]["kind"], "defer");
+
+    p.ok(p.post(&step(&second,"revise"), &t.c.priya, with_reasons(&alternate,&["Recheck the sample size"])));
+    let mut latest_second = titled("A fresh second report");
+    let latest_right_grant = lend(&second, &second_lead, "run-refunds-revised");
+    latest_second["run"]["id"] = json!("run-refunds-revised");
+    latest_second["evidenceGrantIds"] = json!([latest_right_grant]);
+    p.ok(p.post(&step(&second,"submit"), &second_lead, latest_second));
+    p.ok(p.post(&format!("/evidence-grants/{latest_right_grant}/revoke"), &t.c.rahul, json!({"reason":"Withdraw after the second report is submitted"})));
+    let stale_pair = p.ok(p.get(&route.replace("rightRevision=1","rightRevision=2"), &t.c.priya))["comparison"].clone();
+    assert_eq!(p.post(&decide_route, &t.c.priya, json!({
+        "otherOrder":second,"leftRevision":1,"rightRevision":2,
+        "binding":stale_pair["binding"],"choice":"left","reason":"This report was not the current one."
+    })).0, 409, "a historical revision cannot get a new decision even with the correct binding");
+    let current_pair_route = route.replace("leftRevision=1","leftRevision=2").replace("rightRevision=1","rightRevision=2");
+    let current_pair = p.ok(p.get(&current_pair_route, &t.c.priya))["comparison"].clone();
+    if render {
+        let status = std::process::Command::new("corepack")
+            .args(["pnpm", "--filter", "@mini-app/portal", "exec", "vitest", "run", "src/work-order-history.test.ts", "-t", "renders two exact"])
+            .current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+            .env("MINI_P64_PORTAL", &p.base)
+            .env("MINI_P64_REVIEWER", &t.c.priya)
+            .env("MINI_P64_WORKSPACE", &t.c.w.eng)
+            .env("MINI_P64_LEFT", &first)
+            .env("MINI_P64_RIGHT", &second)
+            .env("MINI_P64_PROVIDER", &second_lead)
+            .env("MINI_P64_PROVIDER_WORKSPACE", &right_ws)
+            .env("MINI_P64_OTHER_PROVIDER", &t.omar)
+            .env("MINI_P64_OTHER_WORKSPACE", &t.c.w.support)
+            .status().unwrap();
+        assert!(status.success());
+    }
+    for (grant, borrower) in [(&left_grant, &t.omar), (&right_grant, &second_lead), (&latest_right_grant, &second_lead)] {
+        let record = p.ok(p.get(&format!("/evidence-grants/{grant}"), borrower));
+        assert_eq!(record["grant"]["reads"]["count"], 1, "availability checks must never open the supporting excerpt");
+    }
+    let preference = p.ok(p.post(&decide_route,&t.c.priya,json!({
+        "otherOrder":second,"leftRevision":2,"rightRevision":2,
+        "binding":current_pair["binding"],"choice":"right","reason":"The current report covers the new sample."
+    })));
+    assert_eq!(preference["decision"]["outcome"],json!({"kind":"preferred","workOrderId":second}));
+    let now_left = preview_route.replace("leftRevision=1","leftRevision=2").replace("rightRevision=1","rightRevision=2");
+    let now_right = right_preview_route.replace("leftRevision=1","leftRevision=2").replace("rightRevision=1","rightRevision=2");
+    assert_eq!(p.ok(p.get(&now_left, &t.c.priya))["summaryPreview"],
+        json!({"workOrderId":first,"revision":2,"outcome":"not_preferred","state":"preview_only"}));
+    assert_eq!(p.ok(p.get(&now_right, &t.c.priya))["summaryPreview"],
+        json!({"workOrderId":second,"revision":2,"outcome":"preferred","state":"preview_only"}));
+    assert_eq!(preference["repeated"],render, "the rendered run already saved exactly this decision");
+    let get_left = format!("/work-orders/{first}/recommendation-summary?revision=2");
+    let get_right = format!("/work-orders/{second}/recommendation-summary?revision=2");
+    let right_envelope = p.ok(p.get(&now_right, &t.c.priya));
+    assert_eq!(p.ok(p.get(&get_right, &second_lead))["summary"].is_null(), !render,
+        "preview alone does not publish; the rendered run explicitly confirms");
+    let timeline = |order: &str| format!("/work-orders/{order}/timeline");
+    let published_rows = |value: Value| value["events"].as_array().unwrap().iter()
+        .filter(|event| event["step"] == "recommendation_summary_published").cloned().collect::<Vec<_>>();
+    if !render {
+        assert!(published_rows(p.ok(p.get(&timeline(&second), &second_lead))).is_empty(),
+            "mere comparison, decision and preview must not appear on the destination timeline");
+    }
+    let send_right = json!({"otherOrder":first,"leftRevision":2,"rightRevision":2,"previewKey":right_envelope["previewKey"]});
+    let wrong_recipient = json!({"otherOrder":second,"leftRevision":2,"rightRevision":2,"previewKey":right_envelope["previewKey"]});
+    assert_eq!(p.post(&publish_left,&t.c.priya,wrong_recipient).0,409,"a preview does not authorize a different recipient");
+    assert_eq!(p.post(&publish_right,&second_lead,send_right.clone()).0,404);
+    let left_history = read(&p,&first,&t.c.priya)["history"].clone();
+    let right_history = read(&p,&second,&t.c.priya)["history"].clone();
+    let published = p.ok(p.post(&publish_right,&t.c.priya,send_right.clone()));
+    assert_eq!(published["repeated"],render);
+    let published_summary = published["summary"].clone();
+    assert_eq!(published_summary, json!({"workOrderId":second,"revision":2,"outcome":"preferred","publishedAt":published_summary["publishedAt"]}));
+    assert!(published_summary["publishedAt"].as_i64().is_some());
+    let repeated = p.ok(p.post(&publish_right,&t.c.priya,send_right));
+    assert_eq!(repeated, json!({"summary":published_summary,"repeated":true}));
+    assert_eq!(p.ok(p.get(&get_right,&second_lead))["summary"],published_summary);
+    assert_eq!(p.ok(p.get(&now_right,&t.c.priya))["publication"],json!({"state":"published","receipt":published_summary}));
+    assert_eq!(p.ok(p.get(&now_left,&t.c.priya))["publication"],json!({"state":"ready"}));
+    assert_eq!(p.get(&get_right,&t.omar).0,404);
+    assert_eq!(p.ok(p.get(&get_left,&t.omar))["summary"],Value::Null);
+    let provider_rows = published_rows(p.ok(p.get(&timeline(&second), &second_lead)));
+    assert_eq!(provider_rows.len(), 1);
+    let milestone = &provider_rows[0];
+    assert_eq!(milestone["source"], "recommendationSummary");
+    assert_eq!(milestone["revision"], 2);
+    assert_eq!(milestone["at"], published_summary["publishedAt"]);
+    assert_eq!(milestone["state"], "preferred");
+    assert_eq!(milestone["certainty"], "recorded");
+    assert!(milestone["actor"].is_null());
+    let shared = milestone.to_string();
+    assert!(!shared.contains(right_envelope["previewKey"].as_str().unwrap()));
+    assert!(!shared.contains(&first));
+    assert!(!shared.contains("The current report covers the new sample."));
+    assert_eq!(published_rows(p.ok(p.get(&timeline(&second), &t.c.priya))), provider_rows);
+    assert!(published_rows(p.ok(p.get(&timeline(&second), &t.c.rahul))).is_empty(),
+        "a requester who is not the designated reviewer must not learn that the summary was published");
+    assert!(published_rows(p.ok(p.get(&timeline(&first), &t.omar))).is_empty());
+
+    assert_eq!(read(&p,&first,&t.c.priya)["history"],left_history);
+    assert_eq!(read(&p,&second,&t.c.priya)["history"],right_history);
+
+    // The same provider revision is now paired with a fresh report from the other provider.
+    let latest_left = read(&p, &first, &t.c.priya);
+    p.ok(p.post(&step(&first, "revise"), &t.c.priya, with_reasons(&latest_left, &["Compare one more sample"])));
+    send(&p, &t, &first, titled("Third version for comparison"));
+    let pair_three = current_pair_route.replace("leftRevision=2", "leftRevision=3");
+    let comparison_three = p.ok(p.get(&pair_three, &t.c.priya));
+    p.ok(p.post(&decide_route, &t.c.priya, json!({"otherOrder":second,"leftRevision":3,"rightRevision":2,
+        "binding":comparison_three["comparison"]["binding"],"choice":"right","reason":"This is a separate comparison."})));
+    let competing_check = now_right.replace("rightRevision=2", "rightRevision=3");
+    let competing_preview = p.ok(p.get(&competing_check, &t.c.priya));
+    assert_eq!(competing_preview["publication"], json!({"state":"different_review"}));
+    assert_eq!(p.post(&publish_right,&t.c.priya,json!({"otherOrder":first,"leftRevision":2,"rightRevision":3,
+        "previewKey":competing_preview["previewKey"]})).0,409);
+    assert_eq!(p.ok(p.get(&now_right,&t.c.priya))["publication"], json!({"state":"published","receipt":published_summary}),
+        "historical comparison can recover its own receipt without publishing");
+    drop(p);
+    let p = start_at(data.path(), false, vec![]);
+    assert_eq!(p.ok(p.get(&route, &t.c.priya))["comparison"]["comparisonDecision"], saved["decision"]);
+    assert_eq!(p.ok(p.get(&current_pair_route, &t.c.priya))["comparison"]["comparisonDecision"], preference["decision"]);
+    p.ok(p.delete(&format!("/workspaces/{}/members/{}", t.c.w.eng, t.priya_id), &t.c.w.op));
+    assert_eq!(p.get(&route, &t.c.priya).0, 404, "a former reviewer cannot reopen the pair");
+    assert_eq!(p.get(&now_left, &t.c.priya).0, 404, "revocation closes access to the draft, too");
+    assert_eq!(p.ok(p.get(&get_right, &second_lead))["summary"], published_summary);
+    assert_eq!(published_rows(p.ok(p.get(&timeline(&second), &second_lead))), provider_rows,
+        "restart and a new comparison do not add or retarget the milestone");
+    assert_eq!(p.get(&get_right, &t.c.priya).0, 404, "former reviewer cannot read via their old role");
+    p.ok(p.delete(&format!("/workspaces/{right_ws}/members/{second_lead_id}"), &t.c.w.op));
+    assert_eq!(p.get(&get_right, &second_lead).0, 404, "former provider access cannot reopen the published summary");
+}
+
+#[test]
+fn an_unchanged_artifact_cannot_confirm_a_different_agent_run() {
+    let temp = tempfile::tempdir().unwrap();
+    let p = start_at(temp.path(), false, vec![]);
+    let t = teams(&p);
+    let id = agreed(&p, &t);
+    let submit = step(&id, "submit");
+    let timeline = format!("/work-orders/{id}/timeline");
+
+    let original = delivery();
+    let saved = send(&p, &t, &id, original.clone());
+    let before = p.ok(p.get(&timeline, &t.c.rahul));
+    assert_eq!(p.ok(p.post(&submit, &t.sam, original.clone()))["repeated"], true);
+
+    let mut changed_id = original.clone();
+    changed_id["run"]["id"] = json!("different-private-run");
+    let mut changed_outcome = original.clone();
+    changed_outcome["run"]["status"] = json!("failed");
+    let (a, b) = std::thread::scope(|s| {
+        let left = s.spawn(|| p.post(&submit, &t.omar, changed_id));
+        let right = p.post(&submit, &t.sam, changed_outcome);
+        (left.join().unwrap(), right)
+    });
+    for rejected in [a, b] {
+        assert_eq!(rejected.0, 409);
+        assert_eq!(rejected.1["error"]["detail"]["code"], "run_report_changed");
+        assert_eq!(rejected.1["error"]["detail"]["revision"], 1);
+        assert!(!rejected.1.to_string().contains("different-private-run"));
+    }
+
+    let mut artifact_only = original.clone();
+    artifact_only.as_object_mut().unwrap().remove("run");
+    let replay = p.ok(p.post(&submit, &t.omar, artifact_only));
+    assert_eq!(replay["repeated"], true, "legacy callers not asserting a run may check the saved artifact");
+    assert_eq!(replay["deliverable"]["revisions"], saved["revisions"]);
+    assert_eq!(read(&p, &id, &t.c.priya)["revisions"], saved["revisions"]);
+    assert_eq!(p.ok(p.get(&timeline, &t.omar)), before);
+    assert_eq!(p.ok(p.get(&timeline, &t.c.rahul)), before);
+
+    drop(p);
+    let p = start_at(temp.path(), false, vec![]);
+    assert_eq!(p.ok(p.get(&timeline, &t.c.rahul)), before);
+    let mut separate = titled("The next explicitly revised report");
+    separate["run"] = json!({"id":"next-checked-run","status":"failed"});
+    let revised = send(&p, &t, &id, separate);
+    assert_eq!(revised["revisions"][0]["run"]["reported"], "succeeded");
+    assert_eq!(revised["revisions"][1]["run"]["reported"], "failed");
+    let history = p.ok(p.get(&timeline, &t.c.rahul));
+    assert!(!history.to_string().contains("next-checked-run"));
+    assert_eq!(history["events"].as_array().unwrap().iter()
+        .filter(|e| e["step"] == "run_outcome" && e["certainty"] == "reported").count(), 2);
+}
+
+#[test]
+fn repeating_an_unattributed_artifact_does_not_add_a_run_to_its_revision() {
+    let p = start();
+    let t = teams(&p);
+    let id = agreed(&p, &t);
+    let mut without_run = delivery();
+    without_run.as_object_mut().unwrap().remove("run");
+    let saved = send(&p, &t, &id, without_run);
+    let rejected = p.post(&step(&id, "submit"), &t.omar, delivery());
+    assert_eq!(rejected.0, 409);
+    assert_eq!(rejected.1["error"]["detail"]["code"], "run_report_changed");
+    assert_eq!(read(&p, &id, &t.c.priya)["revisions"], saved["revisions"]);
+    let history = p.ok(p.get(&format!("/work-orders/{id}/timeline"), &t.c.rahul));
+    let run = history["events"].as_array().unwrap().iter().find(|e| e["step"] == "run_outcome").unwrap();
+    assert_eq!(run["certainty"], "unknown");
+}
+
+#[test]
+fn a_later_verification_requires_its_own_review_and_never_changes_the_delivery() {
+    let temp = tempfile::tempdir().unwrap();
+    let p = start_at(temp.path(), false, vec![]);
+    let t = teams(&p);
+    let id = agreed(&p, &t);
+    let route = format!("/work-orders/{id}/verification-checkpoints");
+    let current = send(&p, &t, &id, delivery());
+    let based_on = binding(&current)["binding"].clone();
+    let offered = json!({"binding":based_on,"requestId":"separate-check","outcome":"failed"});
+    assert_eq!(p.post(&route, &t.omar, offered.clone()).0, 409, "not a way to accept pending work");
+    let accepted = p.ok(p.post(&step(&id, "accept"), &t.c.priya, binding(&current)))["deliverable"].clone();
+    let original_order = p.ok(p.get(&order(&id), &t.c.rahul));
+    let timeline_route = format!("/work-orders/{id}/timeline");
+    let current_timeline = p.ok(p.get(&timeline_route, &t.c.rahul));
+    let lookup = format!("{route}/requests/separate-check");
+    assert_eq!(p.get(&lookup,&t.omar).0,404);
+
+    assert_eq!(p.get(&route,&t.nadia).0,404);
+    assert_eq!(p.post(&route, &t.c.rahul, offered.clone()).0, 403);
+    assert_eq!(p.post(&route, &t.omar, json!({"binding":"stale","requestId":"stale","outcome":"passed"})).0, 409);
+    assert_eq!(p.post(&route, &t.omar, json!({"binding":based_on,"requestId":"raw","outcome":"passed","log":"PRIVATE-MODEL-OUTPUT"})).0, 400);
+    let proposed = p.ok(p.post(&route, &t.omar, offered.clone()));
+    assert_eq!(proposed["repeated"], false);
+    let first = &proposed["checkpoint"];
+    assert_eq!(first["state"], "awaiting_review");
+    assert_eq!(first["revision"], 1);
+    assert_eq!(first["outcome"], "failed");
+    assert_eq!(first["scope"], "not_reported");
+    assert!(first["review"].is_null());
+    let key = first["id"].as_str().unwrap();
+    let item = format!("{route}/{key}");
+    let review = format!("{item}/approve");
+    let account_receipt = p.ok(p.get(&lookup,&t.omar));
+    assert_eq!(account_receipt, json!({"workOrderId":id,"binding":based_on,"requestId":"separate-check","checkpoint":first}));
+    assert_eq!(p.get(&lookup,&t.sam).0,404);
+    assert_eq!(p.get(&lookup,&t.c.priya).0,404);
+    assert_eq!(p.get(&item,&t.c.rahul).0,404);
+    assert_eq!(p.ok(p.get(&item,&t.c.priya))["checkpoint"],*first);
+    assert_eq!(p.ok(p.get(&timeline_route,&t.c.rahul)),current_timeline, "pending checkpoint does not publish a milestone");
+    assert_eq!(p.ok(p.get(&route,&t.c.rahul))["checkpoints"], json!([]), "a requester who is not reviewer does not see pending reports");
+    assert_eq!(p.ok(p.get(&route,&t.c.priya))["checkpoints"], json!([first]));
+    assert_eq!(p.ok(p.post(&route,&t.omar,offered.clone()))["repeated"], true);
+    let changed = p.post(&route, &t.omar, json!({"binding":based_on,"requestId":"separate-check","outcome":"passed"}));
+    assert_eq!(changed.0, 409);
+    assert_eq!(p.post(&review, &t.omar, json!({"binding":based_on})).0, 403);
+    assert_eq!(p.post(&review, &t.c.priya, json!({"binding":"stale"})).0, 409);
+    let (a,b) = std::thread::scope(|s| {
+        let first = s.spawn(|| p.post(&review, &t.c.priya, json!({"binding":based_on})));
+        let second = p.post(&review, &t.c.priya, json!({"binding":based_on}));
+        (first.join().unwrap(), second)
+    });
+    assert_eq!((a.0,b.0),(200,200));
+    assert_ne!(a.1["repeated"],b.1["repeated"]);
+    assert_eq!(a.1["checkpoint"],b.1["checkpoint"]);
+    let checked = a.1["checkpoint"].clone();
+    assert_eq!(checked["state"],"reviewed");
+    assert_eq!(checked["outcome"],"failed");
+    assert_eq!(checked["review"]["by"]["id"],t.priya_id);
+    assert_eq!(checked["portalObservedRun"],false);
+    assert!(!checked.to_string().contains("separate-check"));
+    assert!(!checked.to_string().contains("run-refunds-41"));
+    assert_eq!(p.ok(p.get(&order(&id), &t.c.rahul)), original_order);
+    assert_eq!(read(&p,&id,&t.c.priya), accepted);
+    let timeline_after = p.ok(p.get(&timeline_route,&t.c.rahul));
+    assert_eq!(timeline_after,p.ok(p.get(&timeline_route,&t.omar)));
+    let events = timeline_after["events"].as_array().unwrap();
+    let original: Vec<_> = events.iter().filter(|e| e["source"] != "verificationCheckpoint").cloned().collect();
+    assert_eq!(json!(original),current_timeline["events"]);
+    let later: Vec<_> = events.iter().filter(|e| e["source"] == "verificationCheckpoint").collect();
+    assert_eq!(later.len(),2);
+    assert_eq!(later[0]["step"],"verification_reported");
+    assert_eq!(later[0]["state"],"failed");
+    assert_eq!(later[0]["certainty"],"reported");
+    assert_eq!(later[0]["actor"]["id"],t.omar_id);
+    assert_eq!(later[0]["revision"],1);
+    assert_eq!(later[1]["step"],"verification_reviewed");
+    assert_eq!(later[1]["certainty"],"recorded");
+    assert_eq!(later[1]["actor"]["id"],t.priya_id);
+    assert_eq!(later[1]["recordId"],key);
+    assert!(!timeline_after.to_string().contains("run-refunds-41"));
+    assert!(!timeline_after.to_string().contains("separate-check"));
+
+    let second = p.ok(p.post(&route,&t.omar,json!({"binding":based_on,"requestId":"another-check","outcome":"passed"})));
+    assert_ne!(second["checkpoint"]["id"],key);
+    assert_eq!(second["checkpoint"]["state"],"awaiting_review");
+    assert_eq!(p.ok(p.get(&route,&t.c.rahul))["checkpoints"],json!([checked]));
+    drop(p);
+    let p = start_at(temp.path(), false, vec![]);
+    assert_eq!(p.ok(p.get(&route,&t.c.rahul))["checkpoints"],json!([checked]));
+    assert_eq!(p.get(&route,&t.nadia).0,404);
+    assert_eq!(p.ok(p.post(&review, &t.c.priya, json!({"binding":based_on})))["repeated"],true);
+    assert_eq!(p.ok(p.get(&lookup,&t.omar))["checkpoint"],checked);
+    assert_eq!(p.ok(p.get(&item,&t.c.rahul)),json!({"workOrderId":id,"binding":based_on,"checkpoint":checked}));
+    assert_eq!(p.get(&lookup,&t.c.rahul).0,404);
+    assert_eq!(p.ok(p.get(&timeline_route,&t.c.rahul)),timeline_after);
+    assert_eq!(read(&p,&id,&t.c.priya),accepted);
+}
+
+#[test]
+#[ignore = "requires Corepack and offline Portal JS dependencies"]
+fn rendered_exact_delivery_revisions_do_not_substitute_other_orders_or_reports() {
+    let p = start();
+    let t = teams(&p);
+    let order = agreed(&p, &t);
+    let old = p.ok(p.post(&step(&order, "submit"), &t.omar, without_ledger()))["deliverable"].clone();
+    let mut change = binding(&old);
+    change["reasons"] = json!(["Please include the ledger"]);
+    p.ok(p.post(&step(&order, "revise"), &t.c.priya, change));
+    let snapshots = format!("/orgs/{}/snapshots", t.c.w.org);
+    let source = p.ok(p.post(&snapshots,&t.c.rahul,json!({
+        "title":"Linked fixture evidence","kind":"note","content":"Synthetic source fragment not quoted in report.",
+        "workspaceId":t.c.w.eng
+    })))["snapshot"]["id"].as_str().unwrap().to_owned();
+    let grant = p.ok(p.post(&format!("/work-orders/{order}/evidence-grants"),&t.c.rahul,json!({
+        "snapshotId":source,"runId":"run-refunds-41","shareBack":true
+    })))["grant"]["id"].as_str().unwrap().to_owned();
+    p.ok(p.post(&format!("/evidence-grants/{grant}/read"),&t.omar,json!({"runId":"run-refunds-41"})));
+    let mut report = titled("Accepted fixture report");
+    report["evidenceGrantIds"] = json!([grant]);
+    let next = p.ok(p.post(&step(&order, "submit"), &t.omar, report))["deliverable"].clone();
+    p.ok(p.post(&step(&order, "accept"), &t.c.priya, binding(&next)));
+    let exact = |rev| format!("{}/revisions/{rev}", dlv(&order));
+    let original = p.ok(p.get(&exact(1), &t.c.priya));
+    assert_eq!(original["currentRevision"], 2);
+    assert_eq!(original["revision"]["number"], 1);
+    assert!(original.get("revisions").is_none() && original.get("history").is_none());
+    assert!(!original.to_string().contains("Accepted fixture report"));
+    let accepted = p.ok(p.get(&exact(2), &t.omar));
+    assert_eq!(accepted["revision"]["verdict"]["decision"], "accepted");
+    assert_ne!(original["revision"]["hash"], accepted["revision"]["hash"]);
+    assert_eq!(original["declaredEvidence"], json!([]));
+    assert_eq!(accepted["declaredEvidence"],json!([{
+        "id":grant,"sourceState":"shared","excerptRead":"unavailable","recordedReads":1
+    }]));
+    assert_eq!(p.get(&exact(3), &t.c.priya).0, 404);
+    assert_eq!(p.get(&exact(1), &t.nadia).0, 404);
+    for (url, token) in [(exact(1), &t.c.priya),(exact(2), &t.omar),(exact(1), &t.nadia)] {
+        let response = p.agent.get(format!("{}{}",p.base,url)).header("Authorization",format!("Bearer {token}")).call().unwrap();
+        assert_eq!(response.headers().get("Cache-Control").unwrap(), "no-store");
+    }
+    let status = std::process::Command::new("corepack")
+        .args(["pnpm","--filter","@mini-app/portal","exec","vitest","run","src/work-order-deliverable.test.ts"])
+        .current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+        .env("MINI_P55_EXACT_PORTAL",&p.base)
+        .env("MINI_P55_EXACT_ORDER",&order)
+        .env("MINI_P55_WITHDRAW_PATH",format!("{snapshots}/{source}"))
+        .env("MINI_P55_WITHDRAW_ACTOR",&t.c.rahul)
+        .env("MINI_P55_DECLARED_GRANT",&grant)
+        .env("MINI_P55_EXACT_REQUESTER",&t.c.priya)
+        .env("MINI_P55_EXACT_PROVIDER",&t.omar)
+        .env("MINI_P55_EXACT_FROM",&t.c.w.eng)
+        .env("MINI_P55_EXACT_TO",&t.c.w.support)
+        .status().unwrap();
+    assert!(status.success());
+    assert_eq!(order_status(&p, &order, &t.c.priya), "delivered");
+    let after=p.ok(p.get(&exact(2),&t.c.priya));
+    assert_eq!(after["revision"],accepted["revision"]);
+    assert_eq!(after["declaredEvidence"],json!([{
+        "id":grant,"sourceState":"revoked","excerptRead":"unavailable","recordedReads":1
+    }]));
+}
+
+#[test]
+#[ignore = "requires Corepack and offline Portal JS dependencies"]
+fn rendered_exact_review_refuses_stale_reports_and_recovers_lost_confirmation() {
+    let p = start();
+    let t = teams(&p);
+    let order = agreed(&p, &t);
+    p.ok(p.post(&step(&order,"submit"),&t.omar,without_ledger()));
+    let selected = format!("{}/revisions/1",dlv(&order));
+    let reviewer = p.ok(p.get(&selected,&t.c.priya));
+    assert_eq!(reviewer["canReview"], true);
+    assert_eq!(p.ok(p.get(&selected,&t.omar))["canReview"], false);
+    let denied = p.post(&format!("{selected}/decision"),&t.omar,
+        json!({"binding":reviewer["revision"]["binding"],"decision":"accepted"}));
+    assert_eq!(denied.0,403);
+    let missing_check = p.post(&format!("{selected}/decision"),&t.c.priya,
+        json!({"binding":reviewer["revision"]["binding"],"decision":"accepted"}));
+    assert_eq!(missing_check.0,409);
+    assert_eq!(order_status(&p,&order,&t.c.priya),"accepted");
+
+    let status=std::process::Command::new("corepack")
+        .args(["pnpm","--filter","@mini-app/portal","exec","vitest","run","src/work-order-deliverable.test.ts"])
+        .current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+        .env("MINI_P55_REVIEW_MODE","1")
+        .env("MINI_P55_EXACT_PORTAL",&p.base)
+        .env("MINI_P55_EXACT_ORDER",&order)
+        .env("MINI_P55_EXACT_REQUESTER",&t.c.priya)
+        .env("MINI_P55_EXACT_PROVIDER",&t.omar)
+        .env("MINI_P55_EXACT_FROM",&t.c.w.eng)
+        .env("MINI_P55_EXACT_TO",&t.c.w.support)
+        .status().unwrap();
+    assert!(status.success());
+    assert_eq!(order_status(&p,&order,&t.c.priya),"delivered");
+    let events=p.ok(p.get(&format!("/orgs/{}/audit?action=deliverable.accept&limit=20",t.c.w.org),&t.c.w.op));
+    assert_eq!(events["audit"].as_array().unwrap().len(),1);
+    for num in [1,2,3] {
+        let state=p.ok(p.get(&format!("{}/revisions/{num}",dlv(&order)),&t.c.priya));
+        assert_eq!(state["canReview"],false);
+        assert_eq!(state["revision"]["verdict"]["decision"], match num {
+            1=>json!("revision_requested"), 3=>json!("accepted"), _=>Value::Null,
+        });
+    }
+}
+
+#[test]
+fn reviewed_provider_submission_preserves_exact_preview_and_private_receipt() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = start_at(dir.path(),false,vec![]);
+    let t = teams(&p);
+    let order = agreed(&p,&t);
+    let context = step(&order,"submission-context");
+    let preview = step(&order,"submit-preview");
+    let send = step(&order,"submit-reviewed");
+    let draft = without_ledger();
+    assert_eq!(p.ok(p.get(&context,&t.omar))["contractVersion"],1);
+    assert_eq!(p.get(&context,&t.c.priya).0,403);
+    assert_eq!(p.post(&preview,&t.nadia,draft.clone()).0,404);
+    assert_eq!(p.post(&preview,&t.c.priya,draft.clone()).0,403);
+    let checked = p.ok(p.post(&preview,&t.omar,draft.clone()));
+    assert_eq!(checked["workOrderId"],order);
+    assert_eq!(checked["submitted"],false);
+    assert_eq!(checked["checks"]["passed"],false);
+    assert_eq!(checked["candidateRevision"],1);
+    assert!(checked["baseRevision"].is_null());
+    assert_eq!(p.ok(p.post(&preview,&t.omar,draft.clone()))["reviewBinding"],checked["reviewBinding"]);
+    assert_eq!(read(&p,&order,&t.omar)["revisions"],json!([]));
+    let key = checked["reviewBinding"].as_str().unwrap();
+    let receipt = format!("{}/submissions/{key}",dlv(&order));
+    assert_eq!(p.get(&receipt,&t.omar).0,404);
+    let original = json!({"reviewBinding":key,"draft":draft});
+    let mut changed_run = original.clone();
+    changed_run["draft"]["run"]["id"]=json!("changed-run-record");
+    assert_eq!(p.post(&send,&t.omar,changed_run).0,409);
+    let mut changed_report = original.clone();
+    changed_report["draft"]["title"]=json!("Changed after preview");
+    assert_eq!(p.post(&send,&t.omar,changed_report).0,409);
+    assert_eq!(p.post(&send,&t.tara,original.clone()).0,409,"a different provider cannot reuse the preview");
+
+    let gate=std::sync::Barrier::new(2);
+    let receipts=std::thread::scope(|s| {
+        let first=s.spawn(|| {gate.wait(); p.ok(p.post(&send,&t.omar,original.clone()))});
+        let second=s.spawn(|| {gate.wait(); p.ok(p.post(&send,&t.omar,original.clone()))});
+        [first.join().unwrap(),second.join().unwrap()]
+    });
+    assert_eq!(receipts.iter().filter(|v|v["repeated"]==false).count(),1);
+    assert!(receipts.iter().all(|v|v["revision"]==1 && v["artifactDigest"]==checked["artifactDigest"]));
+    assert_eq!(p.ok(p.get(&receipt,&t.omar))["reviewBinding"],key);
+    assert_eq!(p.get(&receipt,&t.tara).0,404);
+    assert_eq!(p.get(&receipt,&t.c.priya).0,404);
+    let http = p.agent.get(format!("{}{}",p.base,receipt))
+        .header("Authorization",format!("Bearer {}",t.omar)).call().unwrap();
+    assert_eq!(http.headers().get("Cache-Control").unwrap(),"no-store");
+
+    let corrected=titled("A corrected work report");
+    let before_review=p.ok(p.post(&preview,&t.omar,corrected.clone()));
+    let mut change=binding(&read(&p,&order,&t.omar));
+    change["reasons"]=json!(["Please add the missing ledger"]);
+    p.ok(p.post(&step(&order,"revise"),&t.c.priya,change));
+    assert_eq!(p.post(&send,&t.omar,json!({"reviewBinding":before_review["reviewBinding"],"draft":corrected})).0,409,
+        "review feedback changed even though the last revision number is the same");
+    let before_contract=p.ok(p.post(&preview,&t.omar,corrected.clone()));
+    let mut new_terms=contract(&t.priya_id);
+    new_terms["checks"][0]["name"]=json!("Show the required findings");
+    p.ok(p.post(&step(&order,"propose"),&t.c.rahul,new_terms));
+    assert_eq!(p.post(&preview,&t.omar,corrected.clone()).0,409,"new terms are not agreed");
+    p.ok(p.post(&step(&order,"agree"),&t.omar,json!({"version":2})));
+    assert_eq!(p.post(&send,&t.omar,json!({"reviewBinding":before_contract["reviewBinding"],"draft":corrected})).0,409);
+    let before_sibling=p.ok(p.post(&preview,&t.omar,corrected.clone()));
+    p.ok(p.post(&step(&order,"submit"),&t.omar,titled("Another report was submitted first")));
+    assert_eq!(p.post(&send,&t.omar,json!({"reviewBinding":before_sibling["reviewBinding"],"draft":corrected})).0,409);
+    let fresh=p.ok(p.post(&preview,&t.omar,corrected.clone()));
+    assert_eq!(fresh["baseRevision"],2);
+    assert_eq!(fresh["contractVersion"],2);
+    assert_eq!(fresh["checks"]["passed"],true);
+    let final_input=json!({"reviewBinding":fresh["reviewBinding"],"draft":corrected});
+    assert_eq!(p.ok(p.post(&send,&t.omar,final_input))["revision"],3);
+    let historical = p.ok(p.post(&send,&t.omar,original));
+    assert_eq!(historical["repeated"],true);
+    assert_eq!(historical["revision"],1);
+    assert_eq!(read(&p,&order,&t.omar)["revisions"].as_array().unwrap().len(),3);
+    let events=p.ok(p.get(&format!("/orgs/{}/audit?action=deliverable.submit&limit=30",t.c.w.org),&t.c.w.op));
+    assert_eq!(events["audit"].as_array().unwrap().len(),3);
+    drop(p);
+
+    let p=start_at(dir.path(),false,vec![]);
+    let recovered=p.ok(p.get(&receipt,&t.omar));
+    assert_eq!(recovered["revision"],1);
+    assert_eq!(recovered["artifactDigest"],checked["artifactDigest"]);
+    assert_eq!(p.get(&receipt,&t.tara).0,404);
+}
+
+#[test]
+#[ignore = "requires Corepack and offline Portal JS dependencies"]
+fn rendered_provider_draft_submits_exact_report_and_recovers_once() {
+    let p=start();
+    let t=teams(&p);
+    let order=agreed(&p,&t);
+    let run="fixture-report-evidence-68";
+    let snapshots=format!("/orgs/{}/snapshots",t.c.w.org);
+    let give = |title:&str,share:bool,read_it:bool| {
+        let snapshot=p.ok(p.post(&snapshots,&t.c.rahul,json!({
+            "title":title,"kind":"note","content":"Private synthetic excerpt never included in a report.","workspaceId":t.c.w.eng
+        })))["snapshot"]["id"].clone();
+        let grant=p.ok(p.post(&format!("/work-orders/{order}/evidence-grants"),&t.c.rahul,json!({
+            "snapshotId":snapshot,"runId":run,"shareBack":share
+        })))["grant"]["id"].as_str().unwrap().to_owned();
+        if read_it {
+            p.ok(p.post(&format!("/evidence-grants/{grant}/read"),&t.omar,json!({"runId":run})));
+        }
+        grant
+    };
+    let eligible=give("Allowed fixture reference",true,true);
+    give("Not a selectable fixture (unread)",true,false);
+    give("Not a selectable fixture (no share-back)",false,true);
+    let route=format!("{}/evidence-options?runId={run}",dlv(&order));
+    assert_eq!(p.get(&route,&t.c.priya).0,403);
+    let options=p.ok(p.get(&route,&t.omar));
+    assert_eq!(options["options"].as_array().unwrap().len(),1);
+    assert_eq!(options["options"][0]["id"],eligible);
+    let status=std::process::Command::new("corepack")
+        .args(["pnpm","--filter","@mini-app/portal","exec","vitest","run","src/work-order-deliverable.test.ts"])
+        .current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+        .env("MINI_P55_COMPOSE_MODE","1")
+        .env("MINI_P55_COMPOSE_PERSON",&t.omar_id)
+        .env("MINI_P68_COMPOSE_GRANT",&eligible)
+        .env("MINI_P68_COMPOSE_RUN",run)
+        .env("MINI_P55_EXACT_PORTAL",&p.base)
+        .env("MINI_P55_EXACT_ORDER",&order)
+        .env("MINI_P55_EXACT_REQUESTER",&t.c.priya)
+        .env("MINI_P55_EXACT_PROVIDER",&t.omar)
+        .env("MINI_P55_EXACT_FROM",&t.c.w.eng)
+        .env("MINI_P55_EXACT_TO",&t.c.w.support)
+        .status().unwrap();
+    assert!(status.success());
+    let delivery=read(&p,&order,&t.c.priya);
+    assert_eq!(delivery["revisions"].as_array().unwrap().len(),2);
+    assert_eq!(delivery["revisions"][1]["artifact"]["title"],"Provider reviewed report");
+    assert_eq!(delivery["revisions"][1]["artifact"]["evidenceGrantIds"],json!([eligible]));
+    assert_eq!(delivery["revisions"][1]["verdict"]["decision"],"accepted");
+    assert_eq!(order_status(&p,&order,&t.c.priya),"delivered");
+    let audit=p.ok(p.get(&format!("/orgs/{}/audit?action=deliverable.submit&limit=30",t.c.w.org),&t.c.w.op));
+    assert_eq!(audit["audit"].as_array().unwrap().len(),2);
+}

@@ -36,7 +36,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 .layout-deck .tb-wrap { position: sticky; top: 0; z-index: 3; padding: 8px 10px 6px; background: var(--bg); }
 .tb {
   display: flex; align-items: center; gap: 6px; min-height: var(--tb-h); padding: 6px; border-radius: 12px;
-  background: var(--tb-bg); backdrop-filter: var(--mat-chrome-filter); -webkit-backdrop-filter: var(--mat-chrome-filter);
+  background: var(--tb-bg);
   box-shadow: var(--mat-rim), 0 0 0 .5px var(--line), 0 1px 2px rgba(0,0,0,.06); min-width: 0;
 }
 .tb.sub { gap: 8px; }
@@ -91,7 +91,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 @keyframes remote-pop { from { transform: scale(.4); opacity: 0; } to { transform: none; opacity: 1; } }
 
 /* Panels under the bar (deck), above it (phone). */
-.panel { position: absolute; left: 10px; right: 10px; top: calc(100% - 2px); z-index: 10; max-height: min(60vh, 420px); overflow: auto; padding: 10px; border-radius: 12px; background: var(--menu-bg); backdrop-filter: var(--mat-thin-filter); -webkit-backdrop-filter: var(--mat-thin-filter); box-shadow: var(--menu-shadow); display: flex; flex-direction: column; gap: 8px; animation: remote-in var(--dur-base) var(--ease); }
+.panel { position: absolute; left: 10px; right: 10px; top: calc(100% - 2px); z-index: 10; max-height: min(60vh, 420px); overflow: auto; padding: 10px; border-radius: 12px; background: var(--menu-bg); box-shadow: var(--menu-shadow); display: flex; flex-direction: column; gap: 8px; animation: remote-in var(--dur-base) var(--ease); }
 .tb-mobile .panel { top: auto; bottom: calc(100% + 6px); left: 0; right: 0; }
 @keyframes remote-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
 
@@ -288,7 +288,7 @@ textarea { resize: vertical; min-height: 64px; }
 .m-strip .tb { --touch: 44px; }
 .m-strip .tb-left { max-width: 50%; }
 .m-strip .app-pill .tag, .m-strip .app-pill > svg:last-child { display: none; }
-.m-tabs { display: flex; border-top: 1px solid var(--hair); padding-bottom: var(--safe-bottom); background: var(--tb-bg); backdrop-filter: var(--mat-chrome-filter); }
+.m-tabs { display: flex; border-top: 1px solid var(--hair); padding-bottom: var(--safe-bottom); background: var(--tb-bg); }
 .m-tabs button { flex: 1; min-height: 54px; border: 0; background: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: var(--fs-micro); color: var(--muted); }
 .m-tabs button.on { color: var(--accent); }
 .m-tab-ic { position: relative; display: inline-flex; }

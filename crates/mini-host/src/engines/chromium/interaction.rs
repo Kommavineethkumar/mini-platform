@@ -76,7 +76,7 @@ impl Chromium {
             }
             let Ok(r) = r else { return };
             let Some(data) = r["data"].as_str() else { return };
-            let (width, height, scale) = frame_geometry(data, Some(t.width as f64), Some(t.height as f64), t.scale);
+            let (width, height, scale) = frame_geometry(data, Some(t.width as f64), Some(t.height as f64), stream_scale(t.scale));
             let mut tabs = me.tabs.lock().unwrap();
             let Some(t) = tabs.get_mut(&id).filter(|t| {
                 t.visible
@@ -204,7 +204,7 @@ impl Chromium {
             return Ok(json!({"id":id,"adopted":false,"reason":"fenced","fence":t.adopt_fence}));
         }
         settle_changes(&t.auto).await?;
-        let (session, quality, size) = {
+        let (session, spec) = {
             let mut tabs = self.tabs.lock().unwrap();
             let t = match tabs.get_mut(id) {
                 None => return Err(MiniError::not_found("That page is not open.")),
@@ -222,26 +222,25 @@ impl Chromium {
             if let Some(fence) = fence { t.adopt_fence = fence; }
             // A fresh stream with a fresh ack window (as `start_screencast(force)`), or none for a hidden page.
             t.new_stream();
-            let size = t.visible.then(|| {
+            // The previous view's scroll gesture is over for this one: it never sends that gesture's end.
+            t.scroll.reset();
+            if let Some(job) = t.scroll_watch.take() { job.abort(); }
+            let spec = t.visible.then(|| {
                 t.streaming = None;
                 t.restarting = true;
-                ((t.width as f64 * t.scale).round() as u32, (t.height as f64 * t.scale).round() as u32)
+                t.stream_spec()
             });
-            (t.session.clone(), t.quality, size)
+            (t.session.clone(), spec)
         };
         let restart_gen = self.tabs.lock().unwrap().get(id).map(|t| t.generation);
         let b = self.browser_of(&t);
         let issued = b.as_ref().map_err(Clone::clone).and_then(|b| {
-            let stream = match size {
+            let stream = match spec {
                 None => None,
-                Some((w, h)) => Some((
+                Some(spec) => Some((
                     b.cdp.issue("Page.stopScreencast", json!({}), Some(&session))?,
-                    b.cdp.issue(
-                        "Page.startScreencast",
-                        json!({ "format": "jpeg", "quality": quality, "maxWidth": w.max(1), "maxHeight": h.max(1), "everyNthFrame": 1 }),
-                        Some(&session),
-                    )?,
-                    (w, h),
+                    b.cdp.issue("Page.startScreencast", spec.screencast_params(), Some(&session))?,
+                    spec,
                 )),
             };
             Ok((stream, b.cdp.issue("Page.getNavigationHistory", json!({}), Some(&session)).ok()))
@@ -251,17 +250,17 @@ impl Chromium {
         let mut stream_error = None;
         let history = match issued {
             Ok((stream, history)) => {
-                if let Some((stop, start, (w, h))) = stream {
+                if let Some((stop, start, spec)) = stream {
                     // A stop with no stream to stop is refused; the start decides.
                     let _ = stop.wait().await;
                     let started = start.wait().await;
-                    self.finish_restart(id, restart_gen, started.as_ref().ok().map(|_| (w, h)));
+                    self.finish_restart(id, restart_gen, started.as_ref().ok().map(|_| spec));
                     if let Err(e) = started { stream_error = Some(e.message); }
                 }
                 history
             }
             Err(e) => {
-                if size.is_some() {
+                if spec.is_some() {
                     self.finish_restart(id, restart_gen, None);
                     stream_error = Some(e.message);
                 }
@@ -289,7 +288,7 @@ impl Chromium {
 
     /// Bookkeeping once an adoption's stream restart was answered, unless a later restart (a `show`, `setBounds`, or
     /// another adoption: a newer frame generation) took over since: its own answer decides then.
-    fn finish_restart(self: &Arc<Self>, id: &str, gen: Option<u64>, streaming: Option<(u32, u32)>) {
+    fn finish_restart(self: &Arc<Self>, id: &str, gen: Option<u64>, streaming: Option<StreamSpec>) {
         let current = {
             let mut tabs = self.tabs.lock().unwrap();
             match tabs.get_mut(id) {

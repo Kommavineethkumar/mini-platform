@@ -73,16 +73,15 @@ pub async fn sync(state: &S, acct: &AccountRow, me: &Value) {
     }
     let keep: Vec<String> = orgs.iter().map(|o| key(&acct.id, o)).collect();
     if let Ok(keys) = state.store.kv_list(NS, &format!("{}/", acct.id)) {
-        for k in keys.into_iter().filter(|k| !keep.contains(k)) {
-            let _ = state.store.kv_delete(NS, &k);
-        }
+        let gone: Vec<String> = keys.into_iter().filter(|k| !keep.contains(k)).collect();
+        let _ = state.store.kv_delete_many(NS, &gone);
     }
 }
 
 /// Forget the summaries of an account (sign out).
 pub fn forget_account(state: &HostState, account: &str) {
-    for k in state.store.kv_list(NS, &format!("{account}/")).unwrap_or_default() {
-        let _ = state.store.kv_delete(NS, &k);
+    if let Ok(keys) = state.store.kv_list(NS, &format!("{account}/")) {
+        let _ = state.store.kv_delete_many(NS, &keys);
     }
 }
 
@@ -159,18 +158,31 @@ pub fn additions(entry: &Value, ctx: &Context) -> Option<Map<String, Value>> {
     Some(out)
 }
 
+/// The org's summary with the account's live row merged in, cached in the org cache until a `core:` write or an account change.
+fn merged_entry(state: &HostState, account: &str, org: &str) -> Option<std::sync::Arc<Value>> {
+    let rev = crate::orgdata::gateway_rev(state);
+    if let Some(hit) = crate::orgdata::gateway_cached(state, account, org, rev) {
+        return hit;
+    }
+    // A failed read is not cached.
+    let entry = state.store.kv_get(NS, &key(account, org)).ok()?.map(|mut entry| {
+        // The account's live row wins over the cached copy: a new sign-in replaces the token item and the portal may have moved.
+        if let Some(a) = state.store.account_get(account).ok().flatten() {
+            entry["portalUrl"] = json!(a.portal_url);
+            if let Some(item) = a.token_item {
+                entry["tokenItem"] = json!(item);
+            }
+        }
+        std::sync::Arc::new(entry)
+    });
+    crate::orgdata::gateway_put(state, account, org, rev, entry.clone());
+    entry
+}
+
 /// `policy` (the published areas) plus what the org's gateway offers. A `models.defaultModel` the org published itself is kept.
 pub fn augment(state: &HostState, ctx: &Context, mut policy: Value) -> Value {
     let (Some(account), Some(org)) = (ctx.account.as_deref(), ctx.org.as_deref()) else { return policy };
-    let Some(entry) = state.store.kv_get(NS, &key(account, org)).ok().flatten() else { return policy };
-    // The account's live row wins over the cached copy: a new sign-in replaces the token item and the portal may have moved.
-    let mut entry = entry;
-    if let Some(a) = ctx.account.as_deref().and_then(|a| state.store.account_get(a).ok().flatten()) {
-        entry["portalUrl"] = json!(a.portal_url);
-        if let Some(item) = a.token_item {
-            entry["tokenItem"] = json!(item);
-        }
-    }
+    let Some(entry) = merged_entry(state, account, org) else { return policy };
     let Some(mut add) = additions(&entry, ctx) else { return policy };
     let Some(obj) = policy.as_object_mut() else { return policy };
     if let Some(Value::String(default)) = add.remove("gatewayDefaultModel") {
@@ -287,5 +299,51 @@ mod tests {
         let add = additions(&e, &ctx("acct_1/ws_e")).unwrap();
         assert_eq!(add["gatewayProviders"][0]["models"], json!(["gpt-4o"]));
         assert_eq!(add["gatewayDefaultModel"], "gateway-openai-compatible/gpt-4o");
+    }
+
+    /// Sign-out drops every summary of the account in one write, and only that account's.
+    #[test]
+    fn forgetting_an_account_drops_only_its_summaries() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::HostBuilder::new(dir.path()).memory_keystore().port(0).ui_dir(None).build().unwrap().state;
+        for (a, o) in [("acct_1", "org_a"), ("acct_1", "org_b"), ("acct_1", "org_c"), ("acct_10", "org_a"), ("acct_2", "org_a")] {
+            state.store.kv_set(NS, &key(a, o), &json!({ "enabled": true })).unwrap();
+        }
+        let before = state.store.kv_core_revision();
+        forget_account(&state, "acct_1");
+        assert_eq!(state.store.kv_core_revision() - before, 1, "one batched delete");
+        assert_eq!(state.store.kv_list(NS, "").unwrap(), vec!["acct_10/org_a".to_string(), "acct_2/org_a".to_string()]);
+        forget_account(&state, "nobody");
+        assert_eq!(state.store.kv_list(NS, "").unwrap().len(), 2);
+    }
+
+    /// The merged entry is cached, and a summary write, an account change or a sign-out shows up on the next call.
+    #[test]
+    fn the_cached_entry_follows_summary_and_account_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::HostBuilder::new(dir.path()).memory_keystore().port(0).ui_dir(None).build().unwrap().state;
+        let c = ctx("acct_1/ws_e");
+        let base = json!({ "models": { "defaultModel": "" }, "net": { "allow": [] } });
+        let key_of = |v: &Value| v["gatewayProviders"][0]["apiKeyItem"].clone();
+        assert_eq!(augment(&state, &c, base.clone()), base, "no summary: unchanged");
+        state.store.account_upsert(&acct()).unwrap();
+        let on = json!({"enabled": true, "defaultModel": "claude-sonnet-5-5", "providers": [{"id": "a", "kind": "anthropic", "keySet": true}]});
+        state.store.kv_set(NS, &key("acct_1", "org_1"), &entry(on)).unwrap();
+        let first = augment(&state, &c, base.clone());
+        assert_eq!(key_of(&first), json!("vit_tok"));
+        assert_eq!(first["models"]["defaultModel"], json!("gateway-anthropic/claude-sonnet-5-5"));
+        let rev = crate::orgdata::gateway_rev(&state);
+        assert!(crate::orgdata::gateway_cached(&state, "acct_1", "org_1", rev).is_some_and(|e| e.is_some()), "cached");
+        assert_eq!(augment(&state, &c, base.clone()), first, "a hit gives the same policy");
+        // A new sign-in replaces the token item.
+        state.store.account_upsert(&AccountRow { token_item: Some("vit_new".into()), ..acct() }).unwrap();
+        assert_eq!(key_of(&augment(&state, &c, base.clone())), json!("vit_new"));
+        // The org turns its gateway off.
+        state.store.kv_set(NS, &key("acct_1", "org_1"), &entry(json!({"enabled": false}))).unwrap();
+        assert_eq!(augment(&state, &c, base.clone()), base);
+        state.store.kv_set(NS, &key("acct_1", "org_1"), &entry(json!({"enabled": true, "providers": [{"id": "a", "kind": "anthropic", "keySet": true}]}))).unwrap();
+        assert!(augment(&state, &c, base.clone())["gatewayProviders"].is_array());
+        forget_account(&state, "acct_1");
+        assert_eq!(augment(&state, &c, base.clone()), base, "signed out");
     }
 }

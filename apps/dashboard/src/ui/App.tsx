@@ -3,15 +3,18 @@ import { mini } from "@mini/sdk";
 import { Button, Icon, Toast, inShell } from "@mini/kit";
 import { signal } from "@preact/signals";
 import { StoreCtx, catalogDrag, editing as editSignal, modal } from "./ctx";
-import { Catalog } from "./Catalog";
 import { Grid } from "./Grid";
-import { Gallery } from "./Gallery";
-import { Builder } from "./Builder";
 import { Suggested } from "./Suggested";
+import { SendChecks } from "./SendChecks";
 import { ConfirmTile } from "./ActionTile";
-import { IODialog, PresetsDialog, ResetDialog, SettingsDialog } from "./Dialogs";
 import { PulseStrip, SetupChecklist, useSetupAndPulse } from "./Setup";
+import { useLazy } from "./lazy";
 import type { Store } from "../store";
+
+const loadCatalog = () => import("./Catalog");
+const loadGallery = () => import("./Gallery");
+const loadBuilder = () => import("./Builder");
+const loadDialogs = () => import("./Dialogs");
 
 /** The catalog panel in edit mode (open by default; "Add widget" shows or hides it). */
 export const catalogOpen = signal(true);
@@ -48,6 +51,11 @@ function Toolbar({ store, embedded }: { store: Store; embedded: boolean }) {
 export function App({ store }: { store: Store }) {
   const doc = store.doc.value;
   const m = modal.value;
+  const showCatalog = Boolean(doc && store.editing.value && !store.fixed.value && catalogOpen.value);
+  const catalogMod = useLazy(loadCatalog, showCatalog);
+  const galleryMod = useLazy(loadGallery, m?.t === "gallery");
+  const builderMod = useLazy(loadBuilder, m?.t === "builder");
+  const dialogsMod = useLazy(loadDialogs, m?.t === "io" || m?.t === "reset" || m?.t === "presets" || m?.t === "settings");
   // Escape leaves edit mode when nothing else is open.
   useEffect(() => {
     const k = (e: KeyboardEvent) => { if (e.key === "Escape" && store.editing.value && !modal.value && !editSignal.value && !catalogDrag.value && !(e.target as HTMLElement)?.closest?.("input,textarea,select")) store.editing.value = false; };
@@ -67,11 +75,12 @@ export function App({ store }: { store: Store }) {
       <div class={`dash${store.editing.value ? " is-editing" : ""}${embedded ? " embedded" : ""}`}>
         {doc && <Toolbar store={store} embedded={embedded} />}
         <div class="dash-body">
-        {doc && store.editing.value && !store.fixed.value && catalogOpen.value && <Catalog />}
+        {showCatalog && catalogMod && <catalogMod.Catalog />}
         <div class="scroll" data-mini-region="content" data-mini-region-label="Dashboard">
           {store.loadError.value && <div class="blank" role="alert"><p class="bad-t">Couldn't load your dashboard: {store.loadError.value}</p><Button onClick={() => void store.load()}>Try again</Button></div>}
           {doc && <PulseStrip store={store} />}
           {doc && <SetupChecklist store={store} />}
+          {doc && !store.editing.value && <SendChecks />}
           {doc && <Suggested store={store} />}
           {!doc ? !store.loadError.value && <div class="boot" role="status">Loading your dashboard…</div>
             : doc.items.length === 0 && !store.editing.value ? (
@@ -87,12 +96,12 @@ export function App({ store }: { store: Store }) {
         <div class="sr" aria-live="polite" role="status">{store.announce.value}</div>
         {store.toastText.value && <div class="toast-pos"><Toast text={store.toastText.value} /></div>}
         <ConfirmTile />
-        {m?.t === "gallery" && <Gallery />}
-        {m?.t === "builder" && <Builder edit={m.edit} seedAction={m.seed?.decl?.action} />}
-        {m?.t === "io" && <IODialog />}
-        {m?.t === "reset" && <ResetDialog />}
-        {m?.t === "presets" && <PresetsDialog />}
-        {m?.t === "settings" && <SettingsDialog instance={m.instance} />}
+        {m?.t === "gallery" && galleryMod && <galleryMod.Gallery />}
+        {m?.t === "builder" && builderMod && <builderMod.Builder edit={m.edit} seedAction={m.seed?.decl?.action} />}
+        {m?.t === "io" && dialogsMod && <dialogsMod.IODialog />}
+        {m?.t === "reset" && dialogsMod && <dialogsMod.ResetDialog />}
+        {m?.t === "presets" && dialogsMod && <dialogsMod.PresetsDialog />}
+        {m?.t === "settings" && dialogsMod && <dialogsMod.SettingsDialog instance={m.instance} />}
       </div>
     </StoreCtx.Provider>
   );

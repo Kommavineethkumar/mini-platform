@@ -33,7 +33,9 @@ export interface VoiceSettings {
   /** BCP-47 tag; "" follows the browser. */
   language: string;
   speakReplies: boolean;
-  /** Voice name; "" is the device default. */
+  /** "" the browser's voice, else a provider id from `model/models` that speaks through `model/speak`. */
+  speakProvider: string;
+  /** Browser voice name; "" is the device default. A provider uses the voice it declares. */
   voice: string;
   rate: number;
   /** Say a short line ("On it.") while the agent works. */

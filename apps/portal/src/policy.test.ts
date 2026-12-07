@@ -251,3 +251,19 @@ describe("snapshot retention (owner decision 4)", () => {
     expect(validate("data", { ...v, maxSnapshotRetentionDays: -1 }).maxSnapshotRetentionDays).toMatch(/whole number/);
   });
 });
+
+
+describe("snapshot storage allowance", () => {
+  it("defaults off and preserves a valid published byte limit", () => {
+    expect(defaultValues("data").snapshotPayloadLimitBytes).toBe(0);
+    const f = jsonToForm("data", { snapshotPayloadLimitBytes: 4096 });
+    expect(formToJson("data", f.values).snapshotPayloadLimitBytes).toBe(4096);
+    expect(enforcerOf("data", "snapshotPayloadLimitBytes")).toBe("portal");
+    expect(validate("data", f.values)).toEqual({});
+  });
+  it("rejects negative and fractional limits", () => {
+    const v = defaultValues("data");
+    expect(validate("data", { ...v, snapshotPayloadLimitBytes: -1 }).snapshotPayloadLimitBytes).toBeTruthy();
+    expect(validate("data", { ...v, snapshotPayloadLimitBytes: 1.5 }).snapshotPayloadLimitBytes).toBeTruthy();
+  });
+});

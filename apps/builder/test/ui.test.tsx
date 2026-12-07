@@ -21,6 +21,14 @@ function host(over: Partial<Host> = {}): Host {
 
 async function open(over: Partial<Host> = {}) {
   await act(async () => { render(h(App, { initial: draftOf("focus"), host: host(over) }), root); });
+  const codeBtn = [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Code / Advanced");
+  if (codeBtn) await act(async () => { codeBtn.click(); });
+  await vi.waitFor(() => {
+    expect(root.querySelector("textarea.code")).toBeTruthy();
+    expect(root.querySelector("iframe")).toBeTruthy();
+    expect(root.querySelector(".ship")).toBeTruthy();
+    expect(root.querySelector('[role="radiogroup"]')).toBeTruthy();
+  });
   await settle();
 }
 

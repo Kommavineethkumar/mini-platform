@@ -1,0 +1,148 @@
+// The first load: one `GET /api/v1/bootstrap` on a host that has it, and each endpoint on its own on a host that does not
+// (an older host answers 404; a dev host or a test double may answer with something that is not a bootstrap).
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+type Answer = { status: number; body: unknown };
+const calls: string[] = [];
+let responses: Record<string, unknown> = {};
+let answers: Record<string, Answer> = {};
+const mem = new Map<string, string>();
+const win: Record<string, unknown> = { innerWidth: 1400, innerHeight: 900, matchMedia: undefined, addEventListener() {}, location: { search: "" } };
+
+beforeEach(() => {
+  vi.stubGlobal("localStorage", { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v) });
+  vi.stubGlobal("location", { search: "", origin: "http://127.0.0.1:7410" });
+  vi.stubGlobal("window", win);
+  vi.stubGlobal("document", { documentElement: { classList: { toggle() {} }, style: {}, dataset: {} }, addEventListener() {}, visibilityState: "visible" });
+  vi.useFakeTimers();
+  vi.resetModules();
+  calls.length = 0;
+  mem.clear();
+  responses = {};
+  answers = {};
+  win.__MINI__ = { token: "t", hostUrl: "http://x" };
+  vi.stubGlobal("fetch", async (url: string, init?: { method?: string }) => {
+    const path = String(url).replace(/^https?:\/\/[^/]+/, "");
+    calls.push(`${init?.method ?? "GET"} ${path}`);
+    const name = path.split("?")[0] ?? "";
+    const a = answers[name] ?? { status: 200, body: responses[name] ?? [] };
+    return { ok: a.status < 400, status: a.status, statusText: a.status < 400 ? "OK" : "Not Found", text: async () => JSON.stringify(a.body) };
+  });
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  delete win.__MINI__;
+});
+
+const STATUS = { version: "1.0.0", role: "desktop", profile: "default", uptimeMs: 1, relaySession: null, portals: [] };
+const TREE = { active: { workspace: "ws_1" }, local: [{ id: "ws_1", name: "Main" }], accounts: [] };
+const appEntry = (id: string) => ({
+  id, version: "1.0.0", enabled: true,
+  manifest: { id, name: id, version: "1.0.0", views: [{ id: "main", title: id, slots: ["pane"] }], entry: { ui: "index.html" } },
+});
+const wireLayout = (appId: string) => ({ mode: "1", panes: [{ id: "v_x", appId, viewId: "main", slot: "pane" }], dock: null, sidebarPanel: null });
+const REQUEST = { id: "req_1", appId: "dev.mini.notes", status: "pending" };
+const SESSION = { appId: "dev.mini.notes", id: "s_1", title: "One", status: "running", startedAt: 1 };
+const ENTRY = { id: "e_1", appId: "dev.mini.notes", kind: "item", title: "A note" };
+const BOOTSTRAP = {
+  status: STATUS,
+  settings: { "general.startPage": "restore", "sidebar.layout": "sections" },
+  contexts: TREE,
+  apps: [appEntry("dev.mini.notes")],
+  layout: wireLayout("dev.mini.notes"),
+  requests: [REQUEST],
+  sessions: [SESSION],
+  sidebar: { entries: [ENTRY] },
+};
+/** The eight reads the first load makes when it has no bootstrap. */
+const PARTS = ["status", "settings", "contexts", "apps", "layout", "requests", "sessions", "sidebar"];
+const reads = (part: string) => calls.filter((c) => c.split("?")[0] === `GET /api/v1/${part}`).length;
+const eachEndpoint = () => {
+  responses["/api/v1/status"] = STATUS;
+  responses["/api/v1/settings"] = BOOTSTRAP.settings;
+  responses["/api/v1/contexts"] = TREE;
+  responses["/api/v1/apps"] = BOOTSTRAP.apps;
+  responses["/api/v1/layout"] = BOOTSTRAP.layout;
+  responses["/api/v1/requests"] = [REQUEST];
+  responses["/api/v1/sessions"] = [SESSION];
+  responses["/api/v1/sidebar"] = BOOTSTRAP.sidebar;
+};
+
+async function boot() {
+  const s = await import("./store");
+  const sidebar = await import("./sidebar");
+  await s.init();
+  // The sidebar starts listening once the shell is up: its first read follows on a timer.
+  sidebar.wireSidebar();
+  await vi.advanceTimersByTimeAsync(500);
+  return { s, sidebar };
+}
+const loaded = ({ s, sidebar }: Awaited<ReturnType<typeof boot>>) => ({
+  boot: s.boot.value.state,
+  version: s.status.value?.version,
+  workspace: s.contexts.value?.active?.workspace,
+  apps: s.apps.value.map((a) => a.id),
+  panes: s.layout.value.items.map((i) => `${i.appId}/${i.viewId}`),
+  requests: s.pendingRequests.value.map((r) => r.id),
+  sessions: s.sessions.value.map((x) => x.id),
+  sidebar: sidebar.sidebarEntries.value.map((e) => e.id),
+});
+const LOADED = {
+  boot: "ready", version: "1.0.0", workspace: "ws_1", apps: ["dev.mini.notes"], panes: ["dev.mini.notes/main"],
+  requests: ["req_1"], sessions: ["s_1"], sidebar: ["e_1"],
+};
+
+describe("first load", () => {
+  it("reads everything from one GET /api/v1/bootstrap", async () => {
+    responses["/api/v1/bootstrap"] = BOOTSTRAP;
+    const r = await boot();
+    expect(loaded(r)).toEqual(LOADED);
+    expect(reads("bootstrap")).toBe(1);
+    for (const part of PARTS) expect(`${part}: ${reads(part)}`).toBe(`${part}: 0`);
+  });
+
+  it("fills the core settings cache from the bootstrap", async () => {
+    responses["/api/v1/bootstrap"] = BOOTSTRAP;
+    await boot();
+    const { api } = await import("../api/client");
+    expect(await api.coreSettings()).toEqual(BOOTSTRAP.settings);
+    expect(reads("settings")).toBe(0);
+  });
+
+  it("reads a part the bootstrap left out from that part's endpoint", async () => {
+    const { layout: _layout, sidebar: _sidebar, ...partial } = BOOTSTRAP;
+    responses["/api/v1/bootstrap"] = partial;
+    eachEndpoint();
+    const r = await boot();
+    expect(loaded(r)).toEqual(LOADED);
+    expect(reads("layout")).toBe(1);
+    expect(reads("sidebar")).toBe(1);
+    for (const part of ["status", "settings", "contexts", "apps", "requests", "sessions"]) expect(`${part}: ${reads(part)}`).toBe(`${part}: 0`);
+  });
+
+  it("reads each endpoint on a host without the route (404)", async () => {
+    answers["/api/v1/bootstrap"] = { status: 404, body: { error: { code: "not_found", message: "No such route." } } };
+    eachEndpoint();
+    const r = await boot();
+    expect(loaded(r)).toEqual(LOADED);
+    expect(reads("bootstrap")).toBe(1);
+    for (const part of PARTS) expect(`${part}: ${reads(part)}`).toBe(`${part}: 1`);
+  });
+
+  it("reads each endpoint when the answer is not a bootstrap (a double that answers every path alike)", async () => {
+    eachEndpoint(); // `/api/v1/bootstrap` answers `[]`, like any path this double does not know
+    const r = await boot();
+    expect(loaded(r)).toEqual(LOADED);
+    for (const part of PARTS) expect(`${part}: ${reads(part)}`).toBe(`${part}: 1`);
+  });
+
+  it("reads the sidebar again when the workspace changes after a bootstrap", async () => {
+    responses["/api/v1/bootstrap"] = BOOTSTRAP;
+    const { s } = await boot();
+    expect(reads("sidebar")).toBe(0);
+    s.contexts.value = { ...TREE, active: { workspace: "ws_2" } } as never;
+    await vi.advanceTimersByTimeAsync(500);
+    expect(reads("sidebar")).toBe(1);
+  });
+});

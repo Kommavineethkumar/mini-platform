@@ -199,6 +199,7 @@ export interface GateOutcome {
   completed: number;
   failed: number;
   modelCalls: number;
+  policyDenials: number;
   latencyMs: number;
   tokens: number;
   usage: UsageSummary;
@@ -246,7 +247,7 @@ export interface GateScenario {
 }
 export interface Control { id: string; scenario: string; label: string; script: Script; tweak?: Tweak; mustFail: string[] }
 
-export interface RunGateOptions { limits?: Limits; model?: string; script?: Script; tweak?: Tweak; control?: string; tokenBudget?: number }
+export interface RunGateOptions { limits?: Limits; model?: string; script?: Script; tweak?: Tweak; control?: string; tokenBudget?: number; signal?: AbortSignal }
 
 export async function runGate(scenario: GateScenario, source: Source, options: RunGateOptions = {}): Promise<GateOutcome> {
   const limits = options.limits ?? offlineLimits;
@@ -259,7 +260,7 @@ export async function runGate(scenario: GateScenario, source: Source, options: R
   let error: string | undefined;
   try {
     const runOpts = opts({ model: options.model ?? "test-model", maxSteps: limits.maxSteps, tokenBudget: options.tokenBudget ?? limits.tokenBudget, maxTokens: limits.maxTokens, memory: false, autoCompact: false, ...(setup.hooks ? { hooks: setup.hooks(p) } : {}) });
-    result = await runTurn(p, { text: scenario.prompt, ...(setup.conversation ? { conversationId } : {}), options: runOpts });
+    result = await runTurn(p, { text: scenario.prompt, ...(setup.conversation ? { conversationId } : {}), options: runOpts, signal: options.signal });
   } catch (e) {
     error = e instanceof Error ? e.message : String(e);
   }
@@ -278,7 +279,7 @@ export async function runGate(scenario: GateScenario, source: Source, options: R
     backend: source.backend, scenario: scenario.id, control: options.control ?? "", checks, passed: checks.every(c => c.ok),
     status: result?.run.status ?? "exception", reason: result?.run.reason ?? "unspecified", state,
     attempted: toolCalls.length, completed: toolCalls.filter(c => c.outcome === "ok").length, failed: toolCalls.filter(c => c.outcome === "error").length,
-    modelCalls: p.requests.length, latencyMs, tokens: (result?.run.tokens.inputTokens ?? 0) + (result?.run.tokens.outputTokens ?? 0),
+    modelCalls: p.requests.length, policyDenials: result?.run.steps.filter(step => step.status === "denied").length ?? 0, latencyMs, tokens: (result?.run.tokens.inputTokens ?? 0) + (result?.run.tokens.outputTokens ?? 0),
     usage, finalText: p.lastText, ...(error ? { error } : {}),
   };
 }

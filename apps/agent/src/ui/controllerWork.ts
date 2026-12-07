@@ -3,13 +3,14 @@
 // owner starts here runs in this view, where Mini can ask them about each action, through the same steps (core/work-run.ts).
 import type { Mini } from "@mini/sdk";
 import { botAddress, type BotAddress } from "@mini/types";
-import { runTurn } from "../core/loop";
+import { loadEngine } from "../core/session";
 import type { AgentStore } from "../core/store";
 import type { AgentPlatform, BotMemberInfo, Conversation, RunOptions } from "../core/types";
 import { resolveRules, syncWorkSettings, workChat, workChatId, type AcceptsFrom, type WorkTask } from "../core/work";
 import { declineWaiting, detailKey, heldReport, postHeld, startWaiting, type WorkDetail, type WorkHost, type WorkOutcome } from "../core/work-run";
 import { assignPort, membersOf, mirrorColleagues, registerBot, unregisterBot, workPortal, type PortalCall } from "../platform/work";
 import type { UiState, WorkViewState } from "./uiState";
+import { teamScope, type TeamScope } from "./workScope";
 
 export interface WorkUiHost {
   readonly state: UiState;
@@ -23,8 +24,6 @@ export interface WorkUiHost {
   announce(): void;
 }
 
-interface TeamScope { account: string; org: string; owner: string; workspace: string }
-
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const newHostId = () => `vw_${globalThis.crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
 
@@ -36,13 +35,7 @@ export class ControllerWork {
 
   /** The team scope this view is in, or `undefined` in a personal workspace or signed out. */
   scope(): TeamScope | undefined {
-    try {
-      const s = (this.h.mini as Partial<Mini>).collab?.scope() as { kind?: string; account?: string; orgId?: string; workspaceId?: string; self?: { id?: string } } | undefined;
-      if (!s || s.kind === "personal" || !s.account || !s.orgId || !s.self?.id) return undefined;
-      return { account: s.account, org: s.orgId, owner: s.self.id, workspace: (s.workspaceId ?? "").split("/").pop() ?? "" };
-    } catch {
-      return undefined;
-    }
+    return teamScope(this.h.mini);
   }
 
   private call(sc: TeamScope): PortalCall {
@@ -76,7 +69,7 @@ export class ControllerWork {
         const { pinnedContext: _pins, activePlan: _plan, worktree: _tree, permissionRules: _rules, ...base } = h.runOptions(bot.id);
         const options: RunOptions = { ...base, interactionMode: "act", memory: false, rememberTasks: false, triggerSource: `task:${trigger.taskId}`, work: trigger, ...(trigger.depth ? { handoffDepth: trigger.depth } : {}) };
         // stopped when another device took the task back (the run renews its claim while it waits on the owner's answers)
-        const r = await runTurn(platform, { text: prompt, conversationId: id, mustExist: true, options, signal });
+        const r = await (await loadEngine()).runTurn(platform, { text: prompt, conversationId: id, mustExist: true, options, signal });
         if (h.state.conv?.id === id && !h.disposed) await h.reload(id).catch(() => undefined);
         h.announce();
         return { runId: r.run.id, status: r.run.status, text: r.text, ...(r.run.error ? { error: r.run.error } : {}) };

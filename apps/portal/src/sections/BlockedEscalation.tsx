@@ -17,8 +17,17 @@ const KIND: Record<EscStatus, "ok" | "warn" | "danger" | "neutral" | "progress">
 
 export function BlockedEscalation({ org, routedToMe = false, workOrderId }: { org: string; routedToMe?: boolean; workOrderId?: string }) {
   const s = useSession();
+  const account = s.account;
+  const meId = s.me.user.id;
+  // A scope change is not a refresh: never keep the previous scope's rows on screen.
+  return <ScopedBlockedJobs key={JSON.stringify([account, meId, org, routedToMe, workOrderId])} {...{ account, meId, org, routedToMe, workOrderId }} />;
+}
+
+function ScopedBlockedJobs({ account, meId, org, routedToMe, workOrderId }: {
+  account: string; meId: string; org: string; routedToMe: boolean; workOrderId?: string;
+}) {
   const now = useNow();
-  const res = useResource(() => blockedDecisions(org, { routedToMe, workOrderId }), [org, routedToMe, workOrderId], false, ["tasks"]);
+  const res = useResource(() => blockedDecisions(account, org, { routedToMe, workOrderId }), [], false, ["tasks"]);
   return (
     <section aria-labelledby="blocked-jobs-h" style={{ marginBottom: 16 }}>
       <h2 id="blocked-jobs-h" style={{ fontSize: 15, margin: "0 0 8px" }}>Blocked jobs</h2>
@@ -27,7 +36,7 @@ export function BlockedEscalation({ org, routedToMe = false, workOrderId }: { or
           <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 10 }}>
             {sortDecisions(list).map((d) => (
               <li key={d.id}>
-                <DecisionCard d={d} meId={s.me.user.id} now={now} onChanged={() => void res.reload()} />
+                <DecisionCard d={d} account={account} meId={meId} now={now} onChanged={() => void res.reload()} />
               </li>
             ))}
           </ul>
@@ -37,7 +46,7 @@ export function BlockedEscalation({ org, routedToMe = false, workOrderId }: { or
   );
 }
 
-function DecisionCard({ d, meId, now, onChanged }: { d: EscDecision; meId: string; now: number; onChanged: () => void }) {
+function DecisionCard({ d, account, meId, now, onChanged }: { d: EscDecision; account: string; meId: string; now: number; onChanged: () => void }) {
   const [busy, wrap] = useBusy();
   const [problem, setProblem] = useState<{ late: boolean; message: string } | null>(null);
   const status = escStatus(d);
@@ -80,12 +89,12 @@ function DecisionCard({ d, meId, now, onChanged }: { d: EscDecision; meId: strin
       {(can.acknowledge || can.resolve) && (
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           {can.acknowledge && (
-            <Button size="sm" disabled={busy} onClick={() => void act(() => acknowledgeDecision(d.id))}>Acknowledge</Button>
+            <Button size="sm" disabled={busy} onClick={() => void act(() => acknowledgeDecision(account, d.id))}>Acknowledge</Button>
           )}
           {can.resolve && (
             <>
-              <Button size="sm" kind="primary" disabled={busy} onClick={() => void act(() => resolveDecision(d.id, "approved"))}>Approve</Button>
-              <Button size="sm" disabled={busy} onClick={() => void act(() => resolveDecision(d.id, "rejected"))}>Reject</Button>
+              <Button size="sm" kind="primary" disabled={busy} onClick={() => void act(() => resolveDecision(account, d.id, "approved"))}>Approve</Button>
+              <Button size="sm" disabled={busy} onClick={() => void act(() => resolveDecision(account, d.id, "rejected"))}>Reject</Button>
             </>
           )}
         </div>

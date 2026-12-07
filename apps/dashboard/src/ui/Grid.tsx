@@ -10,10 +10,12 @@ import type { Store, WState } from "../store";
 import { ActionTileView } from "./ActionTile";
 import { BuiltinView, waitingCount } from "./builtins";
 import { editing as editSignal, gridRef, modal, pure, useStore } from "./ctx";
-import { EditWidget } from "./EditWidget";
+import { useLazy } from "./lazy";
 import { GridCtl } from "./gridctl";
 import { AudienceView, audience, redact } from "./Redacted";
 import { DASH_SLOTS, kitActions, type Actions } from "./render";
+
+const loadEditWidget = () => import("./EditWidget");
 
 export function Grid() {
   const store = useStore();
@@ -22,16 +24,17 @@ export function Grid() {
   const box = useRef<HTMLDivElement>(null);
   const ctl = useMemo(() => new GridCtl(store), [store]);
   useLayoutEffect(() => { ctl.attach(box.current!); gridRef.current = ctl; return () => { ctl.detach(); if (gridRef.current === ctl) gridRef.current = null; }; }, [ctl]);
-  useLayoutEffect(() => { ctl.update(doc.items, editing); });
+  useLayoutEffect(() => { ctl.update(doc.items, editing); }, [ctl, doc.items, editing]);
   const ed = editSignal.value;
   const edInst = ed ? doc.items.find((i) => i.id === ed.id) : undefined;
+  const editMod = useLazy(loadEditWidget, Boolean(ed && edInst));
   return (
     <>
       <div class={`grid${editing ? " editing" : ""}${doc.items.length ? "" : " empty-grid"}`} ref={box} role="list" aria-label="Widgets" data-mini-region="widgets" data-mini-region-label="Widgets">
         {doc.items.map((inst, i) => <Card key={inst.id} inst={inst} ctl={ctl} index={i} total={doc.items.length} />)}
         {!doc.items.length && <p class="grid-hint muted">Drag a widget here from the catalog, or press its Add button.</p>}
       </div>
-      {ed && edInst && <EditWidget inst={edInst} x={ed.x} y={ed.y} onClose={() => (editSignal.value = null)} />}
+      {ed && edInst && editMod && <editMod.EditWidget inst={edInst} x={ed.x} y={ed.y} onClose={() => (editSignal.value = null)} />}
     </>
   );
 }

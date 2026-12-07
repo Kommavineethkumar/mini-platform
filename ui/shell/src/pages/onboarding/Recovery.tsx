@@ -6,7 +6,8 @@ import { Button, ErrorNote, Field, Icon, Spinner, textPx } from "@mini/kit";
 import { api, type DataProtectionStatus, type RecoveryDoc } from "../../api/client";
 import { humanError } from "../common/errors";
 import { useAction } from "../common/hooks";
-import { canContinue, keyLines, lockText, passphraseProblem, recoveryView } from "./recoveryModel";
+import { canContinue, keyLines, lockText, passphraseProblem, recoveryKeyHint, recoveryKeyShape, recoveryView } from "./recoveryModel";
+import "./recovery.css";
 
 /** Save text as a file through a temporary link (works in the desktop webview and the browser). */
 export function downloadText(name: string, text: string, mime = "text/plain") {
@@ -82,29 +83,41 @@ export function LockedPanel({ st, onUnlocked, allowErase = true }: { st: DataPro
   const [mode, setMode] = useState<"pass" | "key">((st.reason === "needs_passphrase" || st.reason === "user_locked") && st.canUsePassphrase ? "pass" : "key");
   const [suggest, setSuggest] = useState<string | undefined>();
   const [erase, setErase] = useState(false);
+  // A refusal of what was typed sits under that field; a refused keychain retry or erase sits above the buttons.
+  const [typed, setTyped] = useState(true);
   const act = useAction();
   const t = lockText(st.reason, st.why);
+  // The shape only (length and characters): the hint and the mark under the field. Unlock stays as it was.
+  const shape = recoveryKeyShape(rk);
+  const show = (m: "pass" | "key") => { act.setError(undefined); setMode(m); };
   const unlock = async (b: Parameters<typeof api.dpUnlock>[0]) => {
     setSuggest(undefined);
+    setTyped(!b.retryOs);
     try { const r = await act.run(() => api.dpUnlock(b)); setPass(""); setRk(""); if (r) onUnlocked(r); }
     catch { /* act shows it */ }
   };
   useEffect(() => { setSuggest(undefined); }, [rk]);
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+    <div class="rk-lock" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
       <div><b style={{ fontSize: "var(--fs-lead)" }}>{t.title}</b><div class="muted" style={{ fontSize: "var(--fs-body)", marginTop: 3, lineHeight: 1.5 }}>{t.sub}</div></div>
       {st.canUsePassphrase && st.canUseRecovery && (
         <div role="tablist" style={{ display: "flex", gap: 8 }}>
-          <Button size="sm" kind={mode === "pass" ? "primary" : "ghost"} onClick={() => setMode("pass")}>Passphrase</Button>
-          <Button size="sm" kind={mode === "key" ? "primary" : "ghost"} onClick={() => setMode("key")}>Recovery key</Button>
+          <Button size="sm" kind={mode === "pass" ? "primary" : "ghost"} onClick={() => show("pass")}>Passphrase</Button>
+          <Button size="sm" kind={mode === "key" ? "primary" : "ghost"} onClick={() => show("key")}>Recovery key</Button>
         </div>
       )}
       {mode === "pass" && st.canUsePassphrase
-        ? <Field label="Passphrase" type="password" value={pass} onInput={setPass} onEnter={() => void unlock({ passphrase: pass })} autoFocus />
+        ? <Field label="Passphrase" type="password" value={pass} onInput={setPass} onEnter={() => void unlock({ passphrase: pass })} autoFocus error={typed ? act.error : undefined} />
         : st.canUseRecovery
-          ? <Field label="Recovery key" value={rk} onInput={setRk} mono placeholder="XXXX-XXXX-XXXX-..." onEnter={() => void unlock({ recoveryKey: rk })} autoFocus hint="Capitals, dashes and spaces do not matter." />
+          ? (
+            <div class="rk-keyfield" data-shape={shape.state}>
+              <Field label="Recovery key" value={rk} onInput={setRk} mono placeholder="XXXX-XXXX-XXXX-..." onEnter={() => void unlock({ recoveryKey: rk })} autoFocus error={typed ? act.error : undefined}
+                hint={<span class="rk-hint">{shape.state === "ok" && <Icon name="check" size={12} />}<span>{recoveryKeyHint(shape)}</span></span>} />
+              <span class="sr-only" role="status">{shape.state === "ok" && !(typed && act.error) ? "The key has the right shape." : ""}</span>
+            </div>
+          )
           : null}
-      <ErrorNote error={act.error} />
+      {!typed && <ErrorNote error={act.error} />}
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
         {mode === "pass" && st.canUsePassphrase
           ? <Button kind="primary" onClick={() => void unlock({ passphrase: pass })} disabled={act.busy || !pass}>{act.busy ? "Unlocking..." : "Unlock"}</Button>
@@ -116,7 +129,7 @@ export function LockedPanel({ st, onUnlocked, allowErase = true }: { st: DataPro
       {erase && (
         <div class="card" style={{ padding: 12, borderColor: "var(--danger)" }}>
           <div style={{ fontSize: "var(--fs-body)", lineHeight: 1.5 }}>This deletes your chats, agent memory, terminal text, history and activity details for good, and starts with a new key. Settings, apps and permissions stay.</div>
-          <div style={{ marginTop: 8 }}><Button kind="danger" size="sm" disabled={act.busy} onClick={async () => { const r = await act.run(() => api.dpErase()); if (r) onUnlocked(r); }}>Erase sealed data</Button></div>
+          <div style={{ marginTop: 8 }}><Button kind="danger" size="sm" disabled={act.busy} onClick={async () => { setTyped(false); const r = await act.run(() => api.dpErase()); if (r) onUnlocked(r); }}>Erase sealed data</Button></div>
         </div>
       )}
     </div>

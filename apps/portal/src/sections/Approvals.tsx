@@ -1,7 +1,7 @@
 import { useEffect, useState } from "preact/hooks";
-import { Button, Icon, Pill, Segmented, TextArea, Tile, Who, Badge, ago } from "@mini/kit";
+import { Button, Icon, Pill, Segmented, TextArea, Tile, Badge, ago } from "@mini/kit";
 import * as api from "../portal";
-import { Async, EmptyState, Note, Page, RiskPill, StatusPill, confirmDialog, run, useBusy, useNow, useResource, PageHead } from "../kitx";
+import { Async, EmptyState, Note, Page, RiskPill, StatusPill, Who, confirmDialog, run, useBusy, useNow, useResource, PageHead } from "../kitx";
 import { can } from "../perms";
 import { useSession } from "../session";
 import { slaCountdown, waited } from "../sla";

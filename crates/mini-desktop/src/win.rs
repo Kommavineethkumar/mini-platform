@@ -15,7 +15,7 @@ use crate::ipc::Appearance;
 use std::path::PathBuf;
 use tao::window::{Theme, Window};
 use webview2_com::Microsoft::Web::WebView2::Win32::{
-    ICoreWebView2, ICoreWebView2CookieManager, ICoreWebView2_2, COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG, COREWEBVIEW2_COOKIE_SAME_SITE_KIND,
+    ICoreWebView2, ICoreWebView2CookieManager, ICoreWebView2_2, COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_JPEG, COREWEBVIEW2_COOKIE_SAME_SITE_KIND,
 };
 use webview2_com::{take_pwstr, CapturePreviewCompletedHandler, GetCookiesCompletedHandler};
 use windows::core::{Interface, BOOL, HSTRING, PCWSTR, PWSTR};
@@ -162,9 +162,10 @@ pub fn fill_random(buf: &mut [u8]) -> bool {
 
 type SnapDone = Box<dyn FnOnce(Result<String, String>) + 'static>;
 
-/// `CoreWebView2.CapturePreview` → PNG → base64 (what is drawn in the page right now, at device pixels).
+/// `CoreWebView2.CapturePreview` → JPEG (WebView2 picks the quality) → base64: what is drawn in the page right
+/// now, at device pixels.
 /// The completion handler runs on this thread later; nothing waits.
-pub fn capture_png(webview: &ICoreWebView2, done: SnapDone) {
+pub fn capture_jpeg(webview: &ICoreWebView2, done: SnapDone) {
     let Some(stream) = (unsafe { SHCreateMemStream(None) }) else {
         done(Err("no memory for the snapshot".into()));
         return;
@@ -174,20 +175,20 @@ pub fn capture_png(webview: &ICoreWebView2, done: SnapDone) {
         let (slot, stream) = (slot.clone(), stream.clone());
         CapturePreviewCompletedHandler::create(Box::new(move |result| {
             if let Some(done) = slot.borrow_mut().take() {
-                done(result.map_err(|e| e.to_string()).and_then(|()| read_png(&stream)));
+                done(result.map_err(|e| e.to_string()).and_then(|()| read_base64(&stream)));
             }
             Ok(())
         }))
     };
     // SAFETY: the stream and the handler are COM objects kept alive by the call.
-    if let Err(e) = unsafe { webview.CapturePreview(COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG, &stream, &handler) } {
+    if let Err(e) = unsafe { webview.CapturePreview(COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_JPEG, &stream, &handler) } {
         if let Some(done) = slot.borrow_mut().take() {
             done(Err(e.to_string()));
         }
     }
 }
 
-fn read_png(stream: &IStream) -> Result<String, String> {
+fn read_base64(stream: &IStream) -> Result<String, String> {
     use base64::Engine as _;
     let mut bytes = Vec::new();
     // SAFETY: reads from a memory stream into a buffer we own.

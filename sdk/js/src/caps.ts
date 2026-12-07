@@ -15,8 +15,16 @@ export interface CapCaller {
 export interface Kv {
   /** Value stored under `key`, or `undefined` when missing. */
   get<T = unknown>(key: string, expectedWorkspace?: string): Promise<T | undefined>;
+  /** Fetch up to 500 keys in a single round-trip. Missing keys are omitted. With `expectedWorkspace` the host refuses the read once the workspace changed, as `get` does. */
+  getMany?<T = unknown>(keys: string[], expectedWorkspace?: string): Promise<Record<string, T>>;
+  /** Fetch the first `limit` (default 500, at most 2000) `(key, value)` pairs starting with `prefix`, in key order, in a single round-trip. `expectedWorkspace` guards it as it does `get`. */
+  getPrefix?<T = unknown>(prefix?: string, limit?: number, expectedWorkspace?: string): Promise<Array<{ key: string; value: T }>>;
   set(key: string, value: unknown, expectedWorkspace?: string): Promise<void>;
+  /** Atomically write multiple key-value pairs in a single round-trip. */
+  setMany?(entries: Record<string, unknown>): Promise<void>;
   delete(key: string, expectedWorkspace?: string): Promise<void>;
+  /** Atomically delete multiple keys in a single round-trip. */
+  deleteMany?(keys: string[]): Promise<void>;
   /** Keys starting with `prefix` (all keys when omitted). */
   list(prefix?: string, expectedWorkspace?: string): Promise<string[]>;
   /** Atomically replace the expected value. Undefined denotes an absent key or an unsupported result. */
@@ -24,8 +32,25 @@ export interface Kv {
 }
 export const makeKv = (c: CapCaller): Kv => ({
   async get(key, expectedWorkspace) { const r = await c.cap<{ value?: unknown }>("storage.kv", expectedWorkspace === undefined ? "get" : "getGuarded", { key, expectedWorkspace }); return (r?.value ?? undefined) as any; },
+  async getMany<T>(keys: string[], expectedWorkspace?: string) {
+    if (!keys.length) return {};
+    const r = await c.cap<{ values?: Record<string, T> }>("storage.kv", "getMany", { keys, ...(expectedWorkspace !== undefined ? { expectedWorkspace } : {}) });
+    return r?.values ?? {};
+  },
+  async getPrefix<T>(prefix = "", limit?: number, expectedWorkspace?: string) {
+    const r = await c.cap<{ entries?: Array<{ key: string; value: T }> }>("storage.kv", "getPrefix", { prefix, ...(limit !== undefined ? { limit } : {}), ...(expectedWorkspace !== undefined ? { expectedWorkspace } : {}) });
+    return r?.entries ?? [];
+  },
   async set(key, value, expectedWorkspace) { await c.cap("storage.kv", expectedWorkspace === undefined ? "set" : "setGuarded", { key, value, expectedWorkspace }); },
+  async setMany(entries) {
+    if (!Object.keys(entries).length) return;
+    await c.cap("storage.kv", "setMany", { entries });
+  },
   async delete(key, expectedWorkspace) { await c.cap("storage.kv", expectedWorkspace === undefined ? "delete" : "deleteGuarded", { key, expectedWorkspace }); },
+  async deleteMany(keys) {
+    if (!keys.length) return;
+    await c.cap("storage.kv", "deleteMany", { keys });
+  },
   async list(prefix = "", expectedWorkspace) { const r = await c.cap<{ keys?: string[] }>("storage.kv", expectedWorkspace === undefined ? "list" : "listGuarded", { prefix, expectedWorkspace }); return r?.keys ?? []; },
   async compareExchange(key, expected, replacement, expectedWorkspace) {
     const wrap = (value: unknown) => value === undefined ? { present: false } : { present: true, value };
@@ -103,7 +128,7 @@ export const makeNet = (c: CapCaller) => ({
 
 // ------------------------------------------------------------------ model
 export interface ModelMessage { role: "user" | "assistant" | "system" | "tool"; content: unknown }
-export interface ModelRequest { provider?: string; model?: string; system?: string; messages: ModelMessage[]; tools?: unknown[]; maxTokens?: number }
+export interface ModelRequest { provider?: string; model?: string; system?: string; messages: ModelMessage[]; tools?: unknown[]; maxTokens?: number; textOnly?: boolean }
 export type ModelChunk =
   | { type: "text"; text: string }
   | { type: "tool_use"; id?: string; name: string; input: unknown }
@@ -117,8 +142,8 @@ export const makeModel = (c: CapCaller) => ({
    * The models plus the providers they come from, for a picker that groups by provider. `providers` also lists
    * the ones that cannot be used right now (`available: false`) with a `reason`; an older host sends none.
    */
-  catalog: () => c.cap<ModelEntry[] | { models?: ModelEntry[]; providers?: ModelProviderEntry[] }>("model", "models", {})
-    .then((r) => (Array.isArray(r) ? { models: r, providers: [] } : { models: r?.models ?? [], providers: r?.providers ?? [] })),
+  catalog: () => c.cap<ModelEntry[] | { models?: ModelEntry[]; providers?: ModelProviderEntry[]; textOnlyOnce?: boolean }>("model", "models", {})
+    .then((r) => (Array.isArray(r) ? { models: r, providers: [], textOnlyOnce: false } : { models: r?.models ?? [], providers: r?.providers ?? [], textOnlyOnce: r?.textOnlyOnce === true })),
   /** Streaming completion. Iterate the chunks; stop iterating to cancel. Provider keys never reach the app. */
   complete(req: ModelRequest): AsyncIterable<ModelChunk> { return c.capStream<ModelChunk>("model", "complete", { ...req, stream: true }); },
   /** Convenience: collect the text of a completion. */

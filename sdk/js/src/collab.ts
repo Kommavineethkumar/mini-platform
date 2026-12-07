@@ -15,7 +15,7 @@ import type {
 } from "@mini/types";
 import { COLLAB_LIMITS, COLLAB_ROLES, COLLAB_ROOM_NAME, capabilitiesFor, collabScopeKey, narrowCapabilities, parseCollabScope, personalCollabScope } from "@mini/types";
 import { makeKv, type CapCaller, type Kv } from "./caps";
-import { collabOutbox, type Draft } from "./collabOutbox";
+import { collabOutbox, hasUnsettledCollabWrites, readKvPrefix, type Draft } from "./collabOutbox";
 import { CollabClosedError, CollabConflictError, CollabError, CollabPermissionError, MiniApiError } from "./errors";
 import { isRetryable } from "./messages";
 import { isRecord, type Envelope, type InitInfo } from "./protocol";
@@ -30,8 +30,12 @@ export interface CollabRoomOptions<_T = unknown> {
   policy?: CollabRoomPolicy;
   /** Presence heartbeat. Default 20 s; 0 disables presence. */
   presenceMs?: number;
+  /** Announce confirmation of optimistic exact sets, even when only the sequence and pending status changed. */
+  notifySetConfirmation?: boolean;
   /** Max serialized entry size. Default 32 KB (hard cap 64 KB). */
   maxEntryBytes?: number;
+  /** Verify an exact existing team room without presence, shared writes, or automatic recovery. */
+  previewExisting?: { expected: CollabScope; accept: (snapshot: Record<string, unknown>) => boolean };
   /** Transport seam (tests, custom backends). Default: `personalDriver` in personal scope, `teamDriver` otherwise. */
   driver?: CollabDriver | ((ctx: CollabDriverContext) => CollabDriver);
 }
@@ -271,12 +275,20 @@ function validLocal(p: unknown): p is WireLocal {
 function readVersions(raw:unknown):Record<string,number> {
   return isRecord(raw)?Object.fromEntries(Object.entries(raw).filter((pair):pair is [string,number]=>num(pair[1]))):{};
 }
-function nextFieldVersions(previous:unknown,value:unknown,seq:number,server?:unknown) {
+/** A field JSON drops (`undefined`, a function, a symbol) never counts as set. */
+const jsonless = (v: unknown) => v === undefined || typeof v === "function" || typeof v === "symbol";
+export function nextFieldVersions(previous:unknown,value:unknown,seq:number,server?:unknown) {
   if(isRecord(server))return {fieldVersions:readVersions(server)};
-  const old=isRecord(previous)&&isRecord(previous.value)?previous.value:{};
-  const versions=readVersions(isRecord(previous)?previous.fieldVersions:undefined);
   const next=isRecord(value)?value:{};
-  for(const key of new Set([...Object.keys(old),...Object.keys(next)]))if(JSON.stringify(old[key])!==JSON.stringify(next[key]))versions[key]=seq;
+  const versions=readVersions(isRecord(previous)?previous.fieldVersions:undefined);
+  // No earlier value (a snapshot load, a new entry): every field present is new, so nothing to serialize.
+  if(!isRecord(previous)||!isRecord(previous.value)){
+    for(const key of Object.keys(next))if(!jsonless(next[key]))versions[key]=seq;
+    return {fieldVersions:versions};
+  }
+  const old=previous.value;
+  // The same reference or primitive is unchanged; only a real difference pays for serializing both sides.
+  for(const key of new Set([...Object.keys(old),...Object.keys(next)]))if(old[key]!==next[key]&&JSON.stringify(old[key])!==JSON.stringify(next[key]))versions[key]=seq;
   return {fieldVersions:versions};
 }
 
@@ -304,20 +316,16 @@ function applyOp(doc: CollabDoc<unknown, unknown>, op: WireOp, fallbackBy = ""):
 function kvDocStore(kv: Kv, prefix: string, ws: string) {
   return {
     async load(room: string): Promise<{ doc: CollabDoc<unknown, unknown>; meta?: Record<string, unknown> }> {
-      const keys = await kv.list(`${prefix}/`, ws);
+      // Entries and arrangement are read by prefix, not the whole room prefix, which also holds the outbox and caches.
+      const [rawMeta, entries, arrangement] = await Promise.all([
+        kv.get(`${prefix}/meta`, ws), readKvPrefix(kv, `${prefix}/e/`, ws), readKvPrefix(kv, `${prefix}/a/`, ws),
+      ]);
       const doc = emptyDoc(room);
-      let meta: Record<string, unknown> | undefined;
-      await Promise.all(keys.map(async (k) => {
-        const rest = k.slice(prefix.length + 1);
-        if (rest !== "meta" && !rest.startsWith("e/") && !rest.startsWith("a/")) return;
-        const v = await kv.get(k, ws);
-        if (!isRecord(v)) return;
-        if (rest === "meta") meta = v;
-        else if (!num(v.seq)) return;
-        else if (rest.startsWith("e/")) doc.entries[rest.slice(2)] = v as unknown as CollabDocEntry<unknown>;
-        else doc.arrangement[rest.slice(2)] = v as unknown as CollabDocArrangement<unknown>;
-      }));
-      let head = num(meta?.head) ? (meta!.head as number) : 0;
+      const meta = isRecord(rawMeta) ? rawMeta : undefined;
+      const skip = prefix.length + 3;
+      for (const [k, v] of entries) if (isRecord(v) && num(v.seq)) doc.entries[k.slice(skip)] = v as unknown as CollabDocEntry<unknown>;
+      for (const [k, v] of arrangement) if (isRecord(v) && num(v.seq)) doc.arrangement[k.slice(skip)] = v as unknown as CollabDocArrangement<unknown>;
+      let head = num(meta?.head) ? (meta?.head as number) : 0;
       for (const r of [...Object.values(doc.entries), ...Object.values(doc.arrangement)]) if (r.seq > head) head = r.seq;
       doc.head = head;
       return { doc, meta };
@@ -350,7 +358,7 @@ export function personalDriver(host: RelayHost, ctx: CollabDriverContext): Colla
     for (const [id, e] of Object.entries(r.doc.entries)) {
       if ("tomb" in e && e.at < cutoff) { delete r.doc.entries[id]; void store.drop("e", id).catch(() => {}); }
     }
-    origin = isRecord(r.meta?.origin) ? (r.meta!.origin as unknown as CollabOrigin) : undefined;
+    origin = isRecord(r.meta?.origin) ? (r.meta?.origin as unknown as CollabOrigin) : undefined;
     return (doc = r.doc);
   };
   const meta = (d: CollabDoc<unknown, unknown>) => ({ v: 1, head: d.head, ...(origin ? { origin } : {}) });
@@ -373,7 +381,8 @@ export function personalDriver(host: RelayHost, ctx: CollabDriverContext): Colla
       const res: CollabSendResult = { head: d.head, applied: [], rejected: [] };
       const done: WireOp[] = [];
       for (let i = 0; i < ops.length; i++) {
-        const op = ops[i]!;
+        const op = ops[i];
+        if (!op) continue;
         if (op.op !== "arr" && op.ifSeq !== undefined && op.ifSeq !== liveSeq(d.entries[op.id])) {
           const cur = d.entries[op.id];
           res.rejected.push({ i, code: "conflict", ...(cur ? { current: clone(cur) } : {}) });
@@ -422,6 +431,162 @@ const sameId = (a: unknown, b: unknown): boolean => a !== undefined && b !== und
 const opKey = (op: WireOp): string => (op.op === "arr" ? `a:${op.key}` : `e:${op.id}`);
 const queuedMerge = new WeakSet<WireOp>();
 
+export type TeamRoomRecoveryState = "clear" | "pending-writes" | "restore-check" | "unverified";
+const teamRoomPrefix = (scope: CollabScope, room: string) => `collab/v1/t/${scope.key}/${room}`;
+const teamRoomPath = (scope: CollabScope, room: string) => {
+  const id = scope.kind === "project" ? scope.projectId ?? "" : scope.workspaceId;
+  return `/api/v1/collab/${encodeURIComponent(scope.kind)}/${encodeURIComponent(id)}/${encodeURIComponent(room)}`;
+};
+
+function isSameTeamWriter(host: CollabHost, expected: CollabScope, workspace: string, current: CollabScope): boolean {
+  return current.kind === expected.kind && current.key === expected.key && current.self?.id === expected.self?.id &&
+    current.capabilities.canRead && current.capabilities.canWrite && (host.workspace?.() ?? current.workspaceId) === workspace;
+}
+
+
+/**
+ * Inspect local recovery state against an already verified, fresh room snapshot. This does not open a room, change
+ * the outbox, or reconcile a restore. "clear" is advisory, not permission to publish or a fence against other windows.
+ */
+export async function inspectTeamRoomRecovery(
+  host: CollabHost, room: string, expected: CollabScope, snapshotEpoch: unknown,
+): Promise<TeamRoomRecoveryState> {
+  if (!COLLAB_ROOM_NAME.test(room) || typeof snapshotEpoch !== "number" || !Number.isSafeInteger(snapshotEpoch) ||
+      snapshotEpoch < 0 || expected.kind === "personal" || !expected.self?.id) return "unverified";
+  let off: (() => void) | undefined;
+  try {
+    const workspace = host.workspace?.() ?? expected.workspaceId;
+    const inScope = (s: CollabScope) => isSameTeamWriter(host, expected, workspace, s);
+    if (!inScope(host.scope())) return "unverified";
+    let unchanged = true;
+    off = host.onScope((s) => { if (!inScope(s)) unchanged = false; });
+    const prefix = teamRoomPrefix(expected, room);
+    const pending = await hasUnsettledCollabWrites(host.kv, prefix, workspace);
+    const [epoch, owed] = pending ? [undefined, undefined] : await Promise.all([
+      host.kv.get(`${prefix}/epoch`, workspace), host.kv.get(`${prefix}/resend-owed`, workspace),
+    ]);
+    const sentKey = `${prefix}/sent`;
+    const hasSent = !pending && epoch === undefined && owed === undefined && (await host.kv.list(sentKey, workspace)).includes(sentKey);
+    if (!unchanged || !inScope(host.scope())) return "unverified";
+    if (pending) return "pending-writes";
+    if (owed !== undefined || (epoch !== undefined && epoch !== snapshotEpoch) || hasSent) return "restore-check";
+    return "clear";
+  } catch {
+    return "unverified";
+  } finally {
+    off?.();
+  }
+}
+
+export type TeamRoomStage = Exclude<TeamRoomRecoveryState, "clear"> | "ready" | "not-current";
+
+/**
+ * Stage a fresh, existing team room for a caller-specific check without constructing a live room or replaying history.
+ * The snapshot and local inspection are not a lease. Revalidate the room and write authority when actually attaching.
+ */
+export async function stageExistingTeamRoom(
+  host: CollabHost, name: string, expected: CollabScope, accept: (snapshot: Record<string, unknown>) => boolean,
+): Promise<TeamRoomStage> {
+  return (await readExistingTeamRoom(host, name, expected, accept)).status;
+}
+
+type ExistingTeamSnapshot = { status: "ready"; doc: CollabDoc<unknown, unknown> } | { status: Exclude<TeamRoomStage, "ready"> };
+function relevantTeamResync(event: MiniEvent, orgId: string): { restored: boolean } | undefined {
+  const data = isRecord(event.data) ? event.data : {};
+  const org = event.orgId ?? data.orgId;
+  if (typeof org === "string" && !sameId(org, orgId)) return;
+  return { restored: data.restored === true || event.restored === true };
+}
+
+async function readExistingTeamRoom(
+  host: CollabHost, name: string, expected: CollabScope, accept: (snapshot: Record<string, unknown>) => boolean,
+): Promise<ExistingTeamSnapshot> {
+  if (!COLLAB_ROOM_NAME.test(name) || expected.kind === "personal" || !expected.account || !expected.orgId ||
+      !expected.self?.id || (expected.kind === "project" && !expected.projectId) || !host.request) return { status: "unverified" };
+  let unsubscribe: (() => void) | undefined;
+  let stopRestore: (() => void) | undefined;
+  try {
+    const workspace = host.workspace?.() ?? expected.workspaceId;
+    const inScope = (s: CollabScope) => isSameTeamWriter(host, expected, workspace, s);
+    if (!inScope(host.scope())) return { status: "unverified" };
+    let valid = true;
+    unsubscribe = host.onScope((s) => { if (!inScope(s)) valid = false; });
+    stopRestore = host.hostEvent?.("portal.resync", (event) => {
+      if (relevantTeamResync(event, expected.orgId!)?.restored) valid = false;
+    });
+    const query = `?account=${encodeURIComponent(expected.account)}&org=${encodeURIComponent(expected.orgId)}`;
+    const response = await host.request("GET", teamRoomPath(expected, name) + query);
+    if (!valid || !inScope(host.scope())) return { status: "unverified" };
+    const body = isRecord(response) ? response : undefined;
+    const doc = isRecord(body?.doc) ? body.doc : body;
+    if (doc?.v !== 1 || doc.room !== name || !isRecord(doc.entries) || !accept(doc)) return { status: "not-current" };
+    const recovery = await inspectTeamRoomRecovery(host, name, expected, body?.restoreEpoch);
+    if (!valid || !inScope(host.scope())) return { status: "unverified" };
+    return recovery === "clear" ? { status: "ready", doc: normalizeDoc(doc, name) } : { status: recovery };
+  } catch {
+    return { status: "unverified" };
+  } finally {
+    unsubscribe?.();
+    stopRestore?.();
+  }
+}
+
+/** An existing-room preview deliberately does not instantiate or wrap the replaying team driver. */
+function existingTeamPreviewDriver(
+  host: CollabHost, ctx: CollabDriverContext, preview: NonNullable<CollabRoomOptions["previewExisting"]>,
+): CollabDriver {
+  const { expected, accept } = preview;
+  const listeners = new Set<(event: CollabDriverEvent) => void>();
+  let closed = false, invalid = false, loaded = false;
+  const emit = (event: CollabDriverEvent) => { if (!closed) for (const fn of listeners) fn(event); };
+  const invalidate = () => {
+    if (closed || invalid) return;
+    invalid = true;
+    emit({ k: "status", status: "access-removed" });
+  };
+  const refresh = () => { if (loaded && !closed && !invalid) emit({ k: "resync" }); };
+  const inScope = (scope: CollabScope) => isSameTeamWriter(host, expected, ctx.workspace, scope);
+  const stopScope = host.onScope((scope) => { if (!inScope(scope)) invalidate(); });
+  let stopResync: (() => void) | undefined;
+  try {
+    stopResync = host.hostEvent?.("portal.resync", (event) => {
+      const state = relevantTeamResync(event, expected.orgId ?? "");
+      if (state?.restored) invalidate();
+      else if (state) refresh();
+    });
+  } catch (e) {
+    stopScope();
+    throw e;
+  }
+  return {
+    async load() {
+      if (closed) throw new CollabClosedError("The preview was closed.");
+      if (invalid || !inScope(host.scope())) return { head: 0, accessRemoved: true };
+      const result = await readExistingTeamRoom(host, ctx.room, expected, accept);
+      if (closed) throw new CollabClosedError("The preview was closed.");
+      if (invalid || !inScope(host.scope()) || (loaded && result.status === "not-current")) {
+        invalidate();
+        return { head: 0, accessRemoved: true };
+      }
+      if (result.status !== "ready") throw new CollabError("collab_offline", "Mini could not safely preview this room.");
+      loaded = true;
+      return { doc: result.doc, head: result.doc.head };
+    },
+    async send() { throw new CollabError("collab_offline", "Shared changes are unavailable in an existing-room preview."); },
+    listen(cb) { listeners.add(cb); return () => { listeners.delete(cb); }; },
+    async reconnect() { refresh(); },
+    setVisible(visible) { if (visible) refresh(); },
+    setReadable(readable) { if (!readable) invalidate(); },
+    close() {
+      if (closed) return;
+      closed = true;
+      stopScope();
+      stopResync?.();
+      listeners.clear();
+    },
+  };
+}
+
 /**
  * Team rooms: `/api/v1/collab/{scopeKind}/{scopeId}/{room}` on the host (which proxies to the portal with the person's
  * token and takes the app id from the app token), host events `portal.collab.ops` / `portal.collab.presence` /
@@ -431,11 +596,11 @@ const queuedMerge = new WeakSet<WireOp>();
  */
 export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDriver {
   const { room, scope, session } = ctx;
-  const prefix = `collab/v1/t/${scope.key}/${room}`;
+  const prefix = teamRoomPrefix(scope, room);
   const accessKey = `${prefix}/access-removed`;
   const store = kvDocStore(host.kv, prefix, ctx.workspace);
   const enc = encodeURIComponent;
-  const base = `/api/v1/collab/${enc(scope.kind)}/${enc(scope.kind === "project" ? scope.projectId ?? "" : scope.workspaceId)}/${enc(room)}`;
+  const base = teamRoomPath(scope, room);
   const qs = (extra: Record<string, string | number> = {}) => {
     const all: Record<string, string | number | undefined> = { account: scope.account, org: scope.orgId, ...extra };
     const parts = Object.entries(all).filter(([, v]) => v !== undefined && v !== "").map(([k, v]) => `${enc(k)}=${enc(String(v))}`);
@@ -483,11 +648,21 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
     try { v = await host.kv.get(`${prefix}/sent`, ctx.workspace); } catch { /* no cache: nothing kept */ }
     return (sent ??= Array.isArray(v) ? v.filter(validSent) : []);
   };
-  /** Keep acknowledged writes in receipt order. */
+  /** Acknowledged writes not yet folded into `sent`; non-empty means one drain is queued on `saving` and takes them all. */
+  let pendingSent: SentWrite[] = [];
+  /**
+   * Keep acknowledged writes in receipt order. Acks that land while a write is in flight join one queued drain, so a
+   * burst costs about two writes of the list instead of one per ack. The drain sits on `saving`, which `recover` awaits.
+   */
   const remember = (add: SentWrite[]) => {
     if (!add.length) return;
+    const queued = pendingSent.length > 0;
+    pendingSent.push(...add);
+    if (queued) return;
     saving = saving.then(async () => {
-      sent = retainSent(await loadSent(), add, Date.now());
+      const batch = pendingSent;
+      pendingSent = [];
+      sent = retainSent(await loadSent(), batch, Date.now());
       await host.kv.set(`${prefix}/sent`, sent, ctx.workspace);
     }).catch(() => {});
   };
@@ -1133,11 +1308,17 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
   /** A room forced to personal keeps the person's own copy even while the app shows a team scope. */
   const roomScope = (s: CollabScope): CollabScope => (opts.scope === "personal" && s.kind !== "personal" ? personalCollabScope(s.workspaceId, s.label) : s);
   let scope = roomScope(host.scope());
-  let caps = narrowCapabilities(scope.capabilities, scope.role, opts.policy);
+  const preview = opts.previewExisting;
+  if (preview && (opts.driver || scope.kind === "personal" || !scope.capabilities.canRead ||
+      !scope.capabilities.canWrite || scope.key !== preview.expected.key || scope.self?.id !== preview.expected.self?.id)) {
+    throw new CollabError("collab_offline", "Mini could not safely preview this room.");
+  }
+  const policy = preview ? { write: [], arrange: [] } : opts.policy;
+  let caps = narrowCapabilities(scope.capabilities, scope.role, policy);
   const session = newSession();
   const workspace = host.workspace?.() ?? scope.workspaceId;
   const ctx: CollabDriverContext = { room: name, scope, session, workspace, appId: host.appId?.() };
-  const driver: CollabDriver = opts.driver ? (typeof opts.driver === "function" ? opts.driver(ctx) : opts.driver) : scope.kind === "personal" ? personalDriver(host, ctx) : teamDriver(host, ctx);
+  const driver: CollabDriver = preview ? existingTeamPreviewDriver(host, ctx, preview) : opts.driver ? (typeof opts.driver === "function" ? opts.driver(ctx) : opts.driver) : scope.kind === "personal" ? personalDriver(host, ctx) : teamDriver(host, ctx);
   const me = scope.self?.id ?? "me";
   const maxBytes = Math.max(1, Math.min(opts.maxEntryBytes ?? COLLAB_LIMITS.entryBytes, COLLAB_LIMITS.entryBytesMax));
 
@@ -1289,7 +1470,7 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
   // The shell already hides its collaboration pill for a closed room.
   const statusPayload = () => ({ room: name, status: status === "access-removed" ? "closed" : status, readOnly: !roomCaps().canWrite, peers: [...peers.values()].map((p) => ({ id: p.id, name: p.name, role: p.role, hue: p.hue, ...(p.editing ? { editing: p.editing } : {}) })) });
   function postStatus() {
-    if (!host.post) return;
+    if (preview || !host.post) return;
     const wait = lastStatusPost + 500 - Date.now();
     if (wait <= 0) { lastStatusPost = Date.now(); host.post("collab.status", statusPayload()); }
     else statusTimer ??= setTimeout(() => { statusTimer = null; lastStatusPost = Date.now(); host.post?.("collab.status", statusPayload()); }, wait);
@@ -1319,8 +1500,10 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
   const canBeat = () => presenceMs > 0 && !!scope.self && !!driver.presence && !closed && visible && canRead();
   const sendPresence = () => {
     if (!canBeat()) return;
+    const self = scope.self;
+    if (!self) return;
     lastPresence = Date.now();
-    let beat: WirePresence = { session, id: scope.self!.id, name: scope.self!.name, role: scope.role, ...mine, at: Date.now() };
+    let beat: WirePresence = { session, id: self.id, name: self.name, role: scope.role, ...mine, at: Date.now() };
     // The portal refuses an oversized heartbeat whole, which would hide the cursor too: shed `live`, then the selection's tail.
     const over = () => byteLength(JSON.stringify(beat)) > COLLAB_LIMITS.presenceBytes;
     if (beat.live && over()) {
@@ -1328,7 +1511,7 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
       beat = rest;
     }
     while (beat.selection?.length && over()) beat = { ...beat, selection: beat.selection.slice(0, beat.selection.length >> 1) };
-    driver.presence!(beat);
+    driver.presence?.(beat);
   };
   const startBeat = () => { if (!canBeat() || beat) return; sendPresence(); beat = setInterval(sendPresence, presenceMs); };
   const stopBeat = () => {
@@ -1440,7 +1623,10 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
     try { const r = await driver.load(0); if (!closed) adopt(r, announce); }
     catch (e) {
       if (!announce) throw e;
-      if (!closed && canRead()) { console.error("[mini] collab reload failed", e); setStatus("offline"); }
+      if (!closed && canRead()) {
+        if (!preview) console.error("[mini] collab reload failed", e);
+        setStatus("offline");
+      }
     }
     finally { reloading = null; }
   })());
@@ -1487,8 +1673,9 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
         const next = pending.get(k);
         if (next && next !== op) rebase(next);
         const won = applyOp(doc, op, me);
-        // Show theirs when someone's later write already landed, and the portal's merge when it merged ours.
-        if (isMine) { pending.delete(k); if (!won || accepted?.value !== undefined) stale.push(k); }
+        // An exact set also changes visible metadata from tentative to a confirmed sequence even when its value is identical.
+        // Merged writes retain the older notification behavior; this matters for strict reviewed changes.
+        if (isMine) { pending.delete(k); if (!won || accepted?.value !== undefined || (opts.notifySetConfirmation && op.op === "set" && op.base === undefined)) stale.push(k); }
         return;
       }
       const r = rejected.get(i);
@@ -1679,8 +1866,9 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
     if (ifSeq === undefined && !merge) roomRead.add(op);
     const [w] = await run([op]);
     guardRead();
-    const numbered = num(w!.seq);
-    return { id, value: (w as { value: T }).value, seq: numbered ? w!.seq! : doc.head + 0.5, by: me, at: (w as { at?: number }).at ?? Date.now(), ...(numbered ? {} : { pending: true as const }) };
+    const wireSeq = w?.seq;
+    const numbered = num(wireSeq);
+    return { id, value: (w as { value: T }).value, seq: num(wireSeq) ? wireSeq : doc.head + 0.5, by: me, at: (w as { at?: number }).at ?? Date.now(), ...(numbered ? {} : { pending: true as const }) };
   }
   const asResult = async <V>(p: Promise<V>): Promise<CollabResult<V>> => {
     try { return { ok: true, value: await p }; }
@@ -1844,10 +2032,10 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
     },
 
     subscribe(type, cb) {
-      let set = subs.get(type);
-      if (!set) subs.set(type, (set = new Set()));
+      const set = subs.get(type) ?? new Set();
+      if (!subs.has(type)) subs.set(type, set);
       set.add(cb);
-      return () => { set!.delete(cb); };
+      return () => { set.delete(cb); };
     },
     close() {
       if (closed) return;
@@ -1860,7 +2048,7 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
       closed = true;
       peers.clear(); pending.clear();
       emit("status", { status });
-      host.post?.("collab.status", statusPayload());
+      if (!preview) host.post?.("collab.status", statusPayload());
       subs.clear();
     },
   };
@@ -1873,7 +2061,7 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
     if (closed) return;
     const next = roomScope(s);
     if (next.key !== scope.key) { room.close(); return; }
-    const nextCaps = narrowCapabilities(next.capabilities, next.role, opts.policy);
+    const nextCaps = narrowCapabilities(next.capabilities, next.role, policy);
     const changed = next.role !== scope.role || nextCaps.canRead !== caps.canRead || nextCaps.canWrite !== caps.canWrite || nextCaps.canArrange !== caps.canArrange;
     scope = next; caps = nextCaps;
     driver.setReadable?.(caps.canRead);
@@ -1892,17 +2080,16 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
   try {
     if (!caps.canRead) { driver.setReadable?.(false); removeRoomAccess(); }
     const readOverlay = async () => {
-      const keys = await host.kv.list(`${overlayPrefix}/`, workspace);
-      await Promise.all(keys.map(async (k) => {
+      for (const [k, v] of await readKvPrefix(host.kv, `${overlayPrefix}/`, workspace)) {
         const rest = k.slice(overlayPrefix.length + 1);
-        const v = await host.kv.get(k, workspace);
-        if (!isRecord(v) || v.value === undefined) return;
+        if (!isRecord(v) || v.value === undefined) continue;
         if (rest.startsWith("e/")) overlayE.set(rest.slice(2), v.value as T);
         else if (rest.startsWith("a/")) overlayA.set(rest.slice(2), v.value as A);
-      }));
+      }
     };
     // The saved unsent list is merged with any refusal that landed meanwhile (`readUnsent`), never replaced by it.
-    await Promise.all([caps.canRead ? reload(false) : undefined, readOverlay(), readUnsent()]);
+    await Promise.all([caps.canRead ? reload(false) : undefined, preview ? undefined : readOverlay(), preview ? undefined : readUnsent()]);
+    if (preview && room.status !== "live") throw new CollabError("collab_offline", "Mini could not safely preview this room.");
     if (closed) throw new CollabClosedError(`The room "${name}" was closed while it was loading.`);
   } catch (e) {
     room.close();

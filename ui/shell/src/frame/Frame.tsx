@@ -2,14 +2,12 @@
 import { effect } from "@preact/signals";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button } from "@mini/kit";
-import type { ActionInfo } from "@mini/types";
-import { api } from "../api/client";
 import { columns } from "../state/layout";
 import {
-  apps, catalogVersion, confirmDlg, dragging, finishOnboarding, focusView, focused, appById, itemTitle, layout, moveDialogFor, navigate, newWorkspaceOpen, openCore, paletteOpen, reviewRequestId, incomingReviewId,
-  setMode, shortcutsOpen, sidebarHidden, sidebarHoverReveal, sidebarMode, sidebarSheet, sidebarTint, sidebarWidth, sidebarTransparency, titles, activeLabel, islandOpen, resolvedTheme, soloPane, firstRunChoice,
+  apps, dragging, finishOnboarding, focusView, focused, appById, itemTitle, layout, openCore, paletteOpen,
+  setMode, shortcutsOpen, sidebarHidden, sidebarHoverReveal, sidebarSheet, sidebarTint, sidebarWidth, sidebarTransparency, titles, activeLabel, islandOpen, resolvedTheme, soloPane, firstRunChoice,
 } from "../state/store";
-import { pushFocusedAppMenu, runNativeAppMenuCommand } from "../state/nativeAppMenu";
+import { pushFocusedAppMenu, runNativeAppMenuCommand, shellAppActions } from "../state/nativeAppMenu";
 import { setAppMenuHandler } from "../state/desktopBridge";
 import { installOcclusion, occlude, postDesktop } from "../state/occlusion";
 import { installGlassBridge } from "../state/glassBridge";
@@ -17,40 +15,33 @@ import { effectiveLook } from "../state/glass";
 import { closeThisWindow } from "../state/popWindows";
 import { installMenus } from "../state/menus";
 import { notifyView } from "./appCommand";
-import { runCommand } from "./commands";
+import { lassoPrefs } from "../state/lasso";
+import { runCommandSoon } from "./commandsLoader"; // the list itself is not on the first frame
 import { stepWorkspace } from "../state/workspaceStep";
 import "./native.css";
 import "./liquid.css";
 import { resolvePage } from "../state/pages";
-import { IncomingReview } from "./IncomingReview";
-import { UpdateReview } from "./UpdateReview";
-import { updateReview } from "../state/updates";
-import { AppContextMenu, ConfirmDialog, MoveDialog, NewWorkspaceDialog, OcclusionLayer, QuickStyleMount, RequestReview, ShortcutsSheet, Toasts } from "./Overlays";
-import { RecipeLaunchDialog } from "./RecipeLaunchDialog";
-import { KitMount } from "./KitDialogs";
-import { recipeLaunchId } from "../state/savedLayouts";
+import { Overlays } from "./FrameOverlays";
 import { AppFrame } from "./AppFrame";
-import { BuilderDialog } from "./BuilderDialog"; // AK10: the stand-in while dev.mini.builder is not installed
 import { CorePage } from "./CorePage";
-import { MenubarCustomize } from "./MenubarCustomize";
-import { Palette } from "./Palette";
-import { menubarCustomizeOpen } from "../state/glanceBoot";
-import { Launcher } from "./Launcher";
 import { launcherOpen, toggleLauncher } from "../state/launcher";
+
 import { Panes, isInteracting } from "./Panes";
 import { FrameLayer } from "./layer/FrameLayer";
+import { sidebarWidthPx, useSidebarWidthVar } from "./sidebar/widthVar";
 import { Sidebar } from "./Sidebar";
 import { frameDef } from "./frames/registry";
 import { packFrame } from "../state/themePack";
 import { SIDEBAR_DRAG } from "./sidebar/dnd";
 import { TopBand, toggleSidebar } from "./TopBand";
+import { BandDock, bandDockHeight } from "./BandDock";
+import { bandDockResizing } from "../state/bandDock";
 import { WindowCaption } from "./WindowCaption";
 import { windowDrag } from "./windowDrag";
 import { ResumeStrip, resumeShown } from "./ResumeStrip";
 import { FirstRunChoice } from "./FirstRunChoice";
 import { layoutMode, wireLayoutMode } from "../state/layoutMode";
 import { exitSkin, shellSkin, shellStageMode, stageHostResize, stagedSidebarMode, toggleSkin, wireStageMode } from "../state/stageMode";
-import { assertiveText, politeText } from "../state/announce";
 import { sidebarResizing } from "../state/store";
 import { arrange } from "./Panes";
 import { SkinExit } from "./SkinExit";
@@ -60,7 +51,7 @@ import type { ArrangeAction } from "../state/arrange";
 import { editableSaveTarget, topbarShortcut } from "../state/topbarActions";
 import { comboOf, handleLayoutEditKey, phase as layoutEditPhase, wireLayoutEdit } from "../state/layoutEdit";
 import { wireSharedLayouts } from "../state/sharedLayouts";
-import { ShareLayoutDialog } from "./ShareLayoutDialog";
+import { whenIdle } from "../state/idle";
 import { wireFrameLink } from "./layoutEdit/frameLink";
 import { isQuickStyleKey, toggleQuickStyle } from "../state/quickStyle";
 import { LayoutEditHost } from "./layoutEdit/LayoutEditHost";
@@ -123,16 +114,6 @@ function arrangeKey(e: KeyboardEvent): boolean {
   return true;
 }
 
-/** The two always-present live regions `announce()` writes to (state/announce.ts). */
-function LiveRegions() {
-  return (
-    <>
-      <div class="sr-only" data-live="polite" role="status" aria-live="polite" aria-atomic="true">{politeText.value}</div>
-      <div class="sr-only" data-live="assertive" role="alert" aria-live="assertive" aria-atomic="true">{assertiveText.value}</div>
-    </>
-  );
-}
-
 function browserShortcutCommand(e: KeyboardEvent, mod: boolean): string | null {
   if (e.key === "F12") return "browser.inspect";
   if (!mod) return null;
@@ -183,7 +164,7 @@ function useGlobalKeys() {
       // Focus mode (⌘⇧\\) and peeking at the hidden sidebar (⌘⌥\\): by code, as Shift and Alt change what `\\` types.
       if (e.code === "Backslash" && (isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey) && (e.shiftKey !== e.altKey) && !e.repeat && !e.isComposing && !e.defaultPrevented) {
         e.preventDefault(); e.stopPropagation();
-        if (e.shiftKey) runCommand("focusMode"); else runCommand("peekSidebar");
+        if (e.shiftKey) runCommandSoon("focusMode"); else runCommandSoon("peekSidebar");
         return;
       }
       // Pane arrangement by keyboard (collaborative-sdk-and-accessibility.md § 6.2): Ctrl+Alt on every platform. AltGr
@@ -202,6 +183,8 @@ function useGlobalKeys() {
       }
       const mod = isMac ? e.metaKey : e.ctrlKey;
       const stop = () => { e.preventDefault(); e.stopPropagation(); };
+      // Lasso area capture (⌘⇧2 / Ctrl+Shift+2): by code, as Shift changes what `2` types (and ⌘1/2/3 below set the layout).
+      if (e.code === "Digit2" && mod && e.shiftKey && !e.altKey && !e.repeat && !e.isComposing && !e.defaultPrevented && lassoPrefs.peek().enabled && !paletteOpen.value && !launcherOpen.value) { stop(); runCommandSoon("lasso.capture"); return; }
       const focusedItem = focused.value ?? layout.value.items.find((i) => i.slot !== "sidebar-panel");
       if (focusedItem?.appId === "dev.mini.browser" && !paletteOpen.value && !launcherOpen.value && !e.defaultPrevented) {
         const cmd = browserShortcutCommand(e, mod);
@@ -219,7 +202,7 @@ function useGlobalKeys() {
       else if (k === ",") { stop(); openCore("settings"); }
       else if (k === "/") { stop(); shortcutsOpen.value = !shortcutsOpen.value; }
       else if ((k === "w" || k === "W") && e.shiftKey) { stop(); closeThisWindow(); }
-      else if (k === "w" || k === "W") { stop(); runCommand("closeView"); }
+      else if (k === "w" || k === "W") { stop(); runCommandSoon("closeView"); }
     };
     window.addEventListener("keydown", onKey);
     // Clicking into an app iframe moves focus there: the window blurs and the iframe becomes the active element.
@@ -232,41 +215,21 @@ function useGlobalKeys() {
   }, []);
 }
 
-export function Overlays() {
-  return (
-    <>
-      <OcclusionLayer />
-      {paletteOpen.value && <Palette />}
-      {menubarCustomizeOpen.value && <MenubarCustomize onClose={() => { menubarCustomizeOpen.value = false; }} />}
-      {launcherOpen.value && <Launcher />}
-      {shortcutsOpen.value && <ShortcutsSheet />}
-      {reviewRequestId.value && <RequestReview id={reviewRequestId.value} />}
-      {incomingReviewId.value && <IncomingReview id={incomingReviewId.value} />}
-      {updateReview.value && <UpdateReview />}
-      {moveDialogFor.value && <MoveDialog id={moveDialogFor.value} />}
-      {newWorkspaceOpen.value && <NewWorkspaceDialog />}
-      {recipeLaunchId.value && <RecipeLaunchDialog key={recipeLaunchId.value} id={recipeLaunchId.value} />}
-      <KitMount />
-      <ShareLayoutDialog />
-      {confirmDlg.value && <ConfirmDialog />}
-      <BuilderDialog />
-      <QuickStyleMount />
-      <AppContextMenu />
-      <Toasts />
-      <LiveRegions />
-    </>
-  );
-}
-
+export { Overlays };
 export function Frame() {
   useGlobalKeys();
-  useEffect(() => { wireLayoutMode(); wireStageMode(); wireLayoutEdit(); wireSharedLayouts(); wireFrameLink(); }, []);
+  useEffect(() => { wireLayoutMode(); wireStageMode(); wireLayoutEdit(); wireFrameLink(); }, []);
+  // The team's layout is read from the host and lands after the first screen either way: its wiring waits for a quiet
+  // moment, so the app on screen has the main thread and the connections first.
+  useEffect(() => whenIdle(wireSharedLayouts), []);
   const lm = layoutMode.value;
   // A frame draws its own chrome and owns the stage inset, so the sidebar's mode does not apply.
   const def = frameDef(packFrame.value);
   const mode = def ? "hidden" : stagedSidebarMode.value;
   const stage = shellStageMode.value;
   const cols = columns(layout.value);
+  const shell = useRef<HTMLDivElement>(null);
+  useSidebarWidthVar(shell, mode === "full");
   // A grip drag (Panes `resizing`) or a pane drag: read here, in render, so the class follows both signals.
   const interacting = isInteracting();
   const focusCol = !layout.value.items.length || !focused.value ? "none" : cols[0]?.id === focused.value.id ? "first" : "other";
@@ -277,7 +240,7 @@ export function Frame() {
   const startPeek = () => {
     if (sidebarSheet.value || !sidebarHoverReveal.value) return;
     cancelPeek();
-    timer.current = setTimeout(() => { if (!sidebarHoverReveal.value) return; peekHovered.current = true; setPeek(true); sidebarSheet.value = true; }, 400);
+    timer.current = setTimeout(() => { if (!sidebarHoverReveal.value) return; peekHovered.current = true; setPeek(true); sidebarSheet.value = true; }, 150);
   };
   const leavePeek = (event: MouseEvent, menuFocused = false) => {
     cancelPeek();
@@ -294,27 +257,27 @@ export function Frame() {
   useEffect(() => { cancelPeek(); }, [mode]);
   useEffect(() => cancelPeek, []);
   const f = focused.value;
-  const [menuActions, setMenuActions] = useState<ActionInfo[]>([]);
-  const menuActionsRef = useRef<ActionInfo[]>([]);
-  menuActionsRef.current = menuActions;
+  // The native menu's actions come from the app rows the shell already holds (`shellAppActions`), never from
+  // `GET /actions`: the menu reads an action's id, title and required inputs, not its schemas.
   useEffect(() => {
     if (!desktop) return;
-    setAppMenuHandler((cmd) => { void runNativeAppMenuCommand(cmd, menuActionsRef.current); });
-    api.actions().then(setMenuActions).catch(() => {});
-  }, [catalogVersion.value, apps.value.length]);
+    setAppMenuHandler((cmd) => { void runNativeAppMenuCommand(cmd, shellAppActions.value); });
+  }, []);
   useEffect(() => {
     if (!desktop || !traffic) return;
-    pushFocusedAppMenu(f, f ? appById.value.get(f.appId) : undefined, menuActions);
-  }, [f?.id, f?.appId, menuActions, apps.value]);
-  useEffect(() => {
-    const live = f ? titles.value[f.id]?.title : "";
-    const t = f ? live || itemTitle(f).title || itemTitle(f).app : "";
+    pushFocusedAppMenu(f, f ? appById.value.get(f.appId) : undefined, shellAppActions.value);
+  }, [f?.id, f?.appId, apps.value]);
+  // Keep document.title reactive in a signal effect so tab title / terminal cwd updates never re-render <Frame>.
+  useEffect(() => effect(() => {
+    const cur = focused.value;
+    const live = cur ? titles.value[cur.id]?.title : "";
+    const t = cur ? live || itemTitle(cur).title || itemTitle(cur).app : "";
     document.title = [t, activeLabel.value.workspace, "Mini"].filter(Boolean).join(" · ");
-  }, [f?.id, f && titles.value[f.id]?.title, activeLabel.value.workspace]);
+  }), []);
 
   return (
-    <div class={`shell ${mode === "rail" ? "rail" : mode === "hidden" ? "nosb" : ""}${desktop ? " desktop" : ""}${traffic ? " traffic" : ""}${frameless ? " frameless" : ""}${dragging.value ? " is-dragging" : ""}${dragging.value?.startsWith(SIDEBAR_DRAG) ? " sb-dragging" : ""}${interacting && !dragging.value ? " is-resizing" : ""}${lm !== "shell" ? " focus-mode" : ""}${sidebarResizing.value ? " sb-live" : ""}${stageHostResize.value ? " host-stage" : ""}${soloPane.value ? " solo-pane" : ""}`} data-tint={sidebarTint.value} data-layout-mode={lm} data-stage={stage} data-skin={shellSkin.value} data-focus-col={focusCol}
-      style={def ? undefined : { "--sbw": mode === "full" ? `${sidebarWidth.value}px` : mode === "rail" ? "68px" : "0px" }}>
+    <div ref={shell} class={`shell ${mode === "rail" ? "rail" : mode === "hidden" ? "nosb" : ""}${desktop ? " desktop" : ""}${traffic ? " traffic" : ""}${frameless ? " frameless" : ""}${dragging.value ? " is-dragging" : ""}${dragging.value?.startsWith(SIDEBAR_DRAG) ? " sb-dragging" : ""}${(interacting && !dragging.value) || bandDockResizing.value ? " is-resizing" : ""}${lm !== "shell" ? " focus-mode" : ""}${sidebarResizing.value ? " sb-live" : ""}${stageHostResize.value ? " host-stage" : ""}${soloPane.value ? " solo-pane" : ""}`} data-tint={sidebarTint.value} data-layout-mode={lm} data-stage={stage} data-skin={shellSkin.value} data-focus-col={focusCol}
+      style={def ? undefined : { "--sbw": mode === "full" ? sidebarWidthPx() : mode === "rail" ? "68px" : "0px" }}>
       <a class="skip" href="#main" onClick={(e) => { e.preventDefault(); const id = focused.value?.id; (document.querySelector<HTMLElement>(id ? `iframe[data-item="${CSS.escape(id)}"]` : ".pane") ?? document.querySelector<HTMLElement>(".pane"))?.focus(); }}>Skip to content</a>
       {def ? <def.Chrome /> : (
         <>
@@ -323,7 +286,7 @@ export function Frame() {
           <TopBand />
         </>
       )}
-      <main id="main" class={`main${resumeShown.value ? " has-resume" : ""}`} data-glass="" data-glass-id="stage" data-glass-tint="content"><ResumeStrip /><Panes />{firstRunChoice.value && <FirstRunChoice />}</main>
+      <main id="main" class={`main${resumeShown.value ? " has-resume" : ""}${bandDockHeight() ? " has-banddock" : ""}`} style={bandDockHeight() ? { "--bdock-h": `${bandDockHeight()}px` } : undefined} data-glass="" data-glass-id="stage" data-glass-tint="content"><ResumeStrip /><BandDock /><Panes />{firstRunChoice.value && <FirstRunChoice />}</main>
       {/* Every app iframe of the window: placed over the slots above, never re-parented (frame/layer/). */}
       <FrameLayer />
       {!def && sidebarSheet.value && (mode !== "full") && (
@@ -369,6 +332,3 @@ export function Gate() {
   );
 }
 export const hasOnboardingPage = () => !!resolvePage("onboarding").def;
-
-/** `?pop=app/view`: a single view in its own window (PopWindow.tsx; native window or browser popup). */
-export { PopWindow } from "./PopWindow";

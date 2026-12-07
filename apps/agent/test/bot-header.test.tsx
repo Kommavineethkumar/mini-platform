@@ -195,8 +195,7 @@ describe("The bot's header: one menu", () => {
     expect(dialog?.textContent).toContain("its picture, memory, triggers");
     expect(button("Delete chat")).toBeUndefined();
     await click(button("Delete bot"));
-    await settle(80);
-    expect(c.state.convs.some((x) => x.id === id)).toBe(false);
+    await vi.waitFor(() => { expect(c.state.convs.some((x) => x.id === id)).toBe(false); });
     expect(await c.store.getConversation(id).catch(() => undefined)).toBeFalsy();
   });
 

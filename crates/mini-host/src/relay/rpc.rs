@@ -640,6 +640,28 @@ pub(super) mod tests {
     }
 
     #[tokio::test]
+    async fn a_revocation_by_another_process_closes_the_rpc_socket_within_1_2_s() {
+        let f = fixture().await;
+        let session = paired(&f, Scope::Full);
+        let mut socket = connect(&f, &session.token).await;
+        let other = mini_store::Store::open(f.host.state.store.path().unwrap()).unwrap();
+        let revoked = std::time::Instant::now();
+        assert!(other.token_delete(&crate::state::hash_token(&session.token)).unwrap());
+        let closed = tokio::time::timeout(Duration::from_millis(1200), async {
+            loop {
+                match socket.next().await {
+                    Some(Ok(M::Close(frame))) => return frame.map(|c| u16::from(c.code)),
+                    Some(Ok(_)) => continue,
+                    _ => return None,
+                }
+            }
+        }).await.expect("the rpc socket outlived an external revocation by more than 1.2 s");
+        assert_eq!(closed, Some(4401));
+        println!("rpc socket closed {:?} after an external revocation", revoked.elapsed());
+        f.host.stop().await.unwrap();
+    }
+
+    #[tokio::test]
     async fn read_only_and_app_scope_match_http_and_revoke_closes_only_that_socket() {
         let f = fixture().await;
         let readonly = paired(&f, Scope::ReadOnly);

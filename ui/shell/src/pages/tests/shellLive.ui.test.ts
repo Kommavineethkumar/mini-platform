@@ -97,7 +97,12 @@ function stubAppLists(list: (query: URLSearchParams) => InstalledApp[] | Promise
   const read = vi.fn(list);
   vi.stubGlobal("fetch", async (input: string) => {
     const url = new URL(input, "http://localhost");
-    const payload = url.pathname === "/api/v1/apps" ? await read(url.searchParams) : {};
+    const query = new URLSearchParams(url.searchParams);
+    // The shell's app list is always slim rows: `read` sees only the context part of the query.
+    const slim = query.get("view") === "slim";
+    query.delete("view");
+    if (url.pathname === "/api/v1/apps" && !slim) return { ok: false, status: 400, statusText: "Bad Request", text: async () => "{}" };
+    const payload = url.pathname === "/api/v1/apps" ? await read(query) : {};
     return { ok: true, status: 200, statusText: "OK", text: async () => JSON.stringify(payload) };
   });
   return read;

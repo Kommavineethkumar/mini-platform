@@ -3,8 +3,9 @@
 use crate::state::S;
 use crate::{apps, caps, dispatch};
 use mini_contract::{
-    ActionGateway, ActionInfo, ActivityEvent, Actor, ApprovalRequest, BoxFuture, CapOutput, Context, Event, HostEnv,
-    InvokeRequest, InvokeResponse, LocalTurn, MiniError, MiniResult,
+    ActionGateway, ActionInfo, ActivityEvent, Actor, ApprovalRequest, BoxFuture, CapOutput, Context,
+    DocumentCollection, DocumentList, DocumentOrder, Event, HostEnv, InvokeRequest, InvokeResponse,
+    LocalTurn, MiniError, MiniResult,
 };
 use serde_json::Value;
 use std::path::PathBuf;
@@ -16,6 +17,30 @@ pub struct HostEnvImpl {
 
 pub fn host_env(state: &S) -> Arc<dyn HostEnv> {
     Arc::new(HostEnvImpl { state: state.clone() })
+}
+
+impl HostEnvImpl {
+    fn document_answer<T>(
+        &self,
+        namespace: &str,
+        collection: DocumentCollection,
+        search: mini_store::DocsSearch<T>,
+    ) -> Option<T> {
+        match search {
+            mini_store::DocsSearch::Keys(result) => Some(result),
+            mini_store::DocsSearch::Cold => {
+                // The current request can scan while the store prepares the index for later queries. The build
+                // slot is reserved here, without waiting on the writer, so a burst of cold answers schedules at
+                // most one build per (collection, namespace) and none while every slot is in use; a reservation
+                // the runtime drops unrun puts its slot back.
+                if let Some(build) = self.state.store.docs_reserve_build(collection, namespace) {
+                    tokio::task::spawn_blocking(move || build.run());
+                }
+                None
+            }
+            mini_store::DocsSearch::Busy | mini_store::DocsSearch::Fallback(_) => None,
+        }
+    }
 }
 
 impl HostEnv for HostEnvImpl {
@@ -48,16 +73,81 @@ impl HostEnv for HostEnvImpl {
         self.state.store.kv_get(namespace, key)
     }
 
+    fn kv_get_many(&self, namespace: &str, keys: &[String]) -> MiniResult<std::collections::HashMap<String, Value>> {
+        self.state.store.kv_get_many(namespace, keys)
+    }
+
+    fn kv_get_prefix(&self, namespace: &str, prefix: &str) -> MiniResult<Vec<(String, Value)>> {
+        self.state.store.kv_get_prefix(namespace, prefix)
+    }
+
+    fn kv_get_prefix_limited(
+        &self,
+        namespace: &str,
+        prefix: &str,
+        limit: usize,
+    ) -> MiniResult<Vec<(String, Value)>> {
+        self.state.store.kv_get_prefix_limited(namespace, prefix, limit)
+    }
+
+    fn document_search(
+        &self,
+        namespace: &str,
+        collection: DocumentCollection,
+        term: &str,
+    ) -> MiniResult<Option<Vec<String>>> {
+        let store = &self.state.store;
+        let search = match collection {
+            DocumentCollection::Notes => store.docs_candidates(namespace, &[term])?,
+            DocumentCollection::Conversations => store.docs_agent_candidates(namespace, &[term])?,
+        };
+        Ok(self.document_answer(namespace, collection, search))
+    }
+
+    fn document_list(
+        &self,
+        namespace: &str,
+        order: DocumentOrder,
+        limit: usize,
+    ) -> MiniResult<Option<DocumentList>> {
+        let search = self.state.store.docs_list(namespace, order, limit)?;
+        Ok(self.document_answer(namespace, DocumentCollection::Notes, search))
+    }
+
     fn kv_set(&self, namespace: &str, key: &str, value: &Value) -> MiniResult<()> {
         crate::apps::migrate::outside_write(&self.state, namespace, || self.state.store.kv_set(namespace, key, value))
+    }
+
+    fn kv_set_raw_json(&self, namespace: &str, key: &str, json: &str) -> MiniResult<()> {
+        crate::apps::migrate::outside_write(&self.state, namespace, || self.state.store.kv_set_raw_json(namespace, key, json))
+    }
+
+    fn kv_set_many_raw(&self, namespace: &str, entries: &[(String, String)]) -> MiniResult<()> {
+        crate::apps::migrate::outside_write(&self.state, namespace, || self.state.store.kv_set_many_raw(namespace, entries))
     }
 
     fn kv_compare_exchange(&self, namespace: &str, key: &str, expected: Option<&Value>, value: Option<&Value>) -> MiniResult<bool> {
         crate::apps::migrate::outside_write(&self.state, namespace, || self.state.store.kv_compare_exchange(namespace, key, expected, value))
     }
 
+    fn kv_compare_exchange_many(
+        &self,
+        namespace: &str,
+        checks: &[(String, Option<Value>)],
+        entries: &[(String, String)],
+        delete_keys: &[String],
+    ) -> MiniResult<bool> {
+        crate::apps::migrate::outside_write(&self.state, namespace, || {
+            self.state.store.kv_compare_exchange_many(namespace, checks, entries, delete_keys)
+        })
+    }
+
     fn kv_delete(&self, namespace: &str, key: &str) -> MiniResult<()> {
         crate::apps::migrate::outside_write(&self.state, namespace, || self.state.store.kv_delete(namespace, key).map(|_| ()))
+    }
+
+    fn kv_delete_many(&self, namespace: &str, keys: &[String]) -> MiniResult<usize> {
+        crate::apps::migrate::outside_write(&self.state, namespace, || self.state.store.kv_delete_many(namespace, keys))
     }
 
     fn kv_list(&self, namespace: &str, prefix: &str) -> MiniResult<Vec<String>> {

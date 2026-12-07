@@ -318,11 +318,46 @@ test('frames lists iframes; unreachable ones are cross-origin', () => {
 
 test('the agent installs once and exposes only the documented API', () => {
   const p0 = page('<p>x</p>'); const { w, api } = p0;
-  assert.deepEqual(Object.keys(p0.raw).sort(), ['focus', 'fill', 'frames', 'metrics', 'overlay', 'resolve', 'rect', 'scriptInput', 'scrollIntoView', 'select', 'setChecked', 'snapshot', 'version'].sort());
+  assert.deepEqual(Object.keys(p0.raw).sort(), ['focus', 'fill', 'frames', 'metrics', 'overlay', 'resolve', 'rect', 'scriptInput', 'scrollIntoView', 'select', 'setChecked', 'snapshot', 'version', 'watch'].sort());
   const before = api.snapshot({}).documentId;
   w.eval(SRC); // prefixing it to every call must be harmless
   assert.equal(w.__miniAutomation.snapshot({}).documentId, before);
   assert.equal(api.snapshot({}).documentId, before);
   assert.equal(Object.getOwnPropertyDescriptor(w, '__miniAutomation').enumerable, false, 'not enumerable on the global');
   assert.equal(api.metrics().ok, true);
+});
+
+test('watch: one coalesced notice per 50 ms while armed, nothing once disarmed', async () => {
+  const { w, api, doc } = page('<main><p id="t">a</p></main>');
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  let n = 0;
+  w.addEventListener('mini-dom-x', () => { n++; });
+  assert.deepEqual(api.watch(0), { ok: true, armed: false }, 'disarming an idle page is harmless');
+  assert.equal(api.watch(5000, '').code, 'bad_args');
+  assert.equal(api.watch('5000', 'mini-dom-x').code, 'bad_args');
+  assert.deepEqual(api.watch(5000, 'mini-dom-x'), { ok: true, armed: true });
+  const p = doc.getElementById('t');
+  p.textContent = 'b';
+  await sleep(5);
+  assert.equal(n, 1, 'the first change of a quiet stretch is announced at once');
+  for (let i = 0; i < 10; i++) { p.textContent = String(i); await sleep(1); }
+  assert.equal(n, 1, 'changes inside the gap are held');
+  await sleep(80);
+  assert.equal(n, 2, 'and coalesced into one trailing notice');
+  p.setAttribute('data-x', '1');
+  await sleep(80);
+  assert.equal(n, 2, 'attributes outside the filter are not changes');
+  api.overlay({ cursor: { x: 1, y: 1 } });
+  await sleep(80);
+  assert.equal(n, 2, "the agent's own overlay is not a change");
+  assert.deepEqual(api.watch(0), { ok: true, armed: false });
+  p.textContent = 'gone';
+  await sleep(80);
+  assert.equal(n, 2, 'disarmed: the observer is removed');
+  api.watch(30, 'mini-dom-x');
+  await sleep(60);
+  p.textContent = 'late';
+  await sleep(80);
+  assert.equal(n, 2, 'the lease disarms by itself');
+  w.happyDOM.abort();
 });

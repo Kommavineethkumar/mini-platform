@@ -6,10 +6,12 @@
 import { mini } from "../mini";
 import { copyText } from "../clipboard";
 import { wv } from "../webview";
-import { InputQueue, isAppShortcut, keyEvent, mouseEvent, toPage, wheelEvent, type InputEvent } from "./input";
+import { InputQueue, isAppShortcut, keyEvent, mouseEvent, toPage, wheelEvent, type InputEvent, type ScrollMark } from "./input";
+import { parseWireFrame } from "./frameWire";
 
 export interface FrameEvent {
-  id: string; seq: number; mime: string; data: string; width: number; height: number; scale: number;
+  /** The image: base64 in the text event, the raw bytes (a view into the message) in the binary one (`frameWire.ts`). */
+  id: string; seq: number; mime: string; data: string | Uint8Array; width: number; height: number; scale: number;
   /** A CSS cursor name, when the host reports one with the frame. */
   cursor?: string; generation?: number;
 }
@@ -95,23 +97,32 @@ export const surfaceCount = () => surfaces.size;
 
 export interface SurfaceDeps {
   ack(id: string, seq: number, generation?: number): unknown;
-  input(id: string, events: InputEvent[]): unknown;
+  /** `scroll` marks a scroll gesture's start or end ([`InputQueue`]); absent on every other request. */
+  input(id: string, events: InputEvent[], scroll?: ScrollMark): unknown;
   decode?(f: FrameEvent): Promise<any>;
 }
 
 export async function decodeFrame(f: FrameEvent): Promise<ImageBitmap> {
   if (f.mime && !["image/jpeg", "image/png"].includes(f.mime)) throw new Error("Unsupported frame format");
-  const bin = atob(f.data);
-  const bytes = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-  return createImageBitmap(new Blob([bytes], { type: f.mime || "image/jpeg" }));
+  const bytes = typeof f.data === "string" ? fromBase64(f.data) : f.data;
+  return createImageBitmap(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: f.mime || "image/jpeg" }));
 }
 
-export function openSurface(wvId: string, tabId: string, deps: SurfaceDeps = { ack: (id, seq, generation) => wv.frameAck(id, seq, generation), input: (id, ev) => wv.input(id, ev) }): Surface {
+/** Base64 -> bytes: the native decoder where the engine has one, else `atob` and a copy loop. */
+function fromBase64(s: string): Uint8Array {
+  const native = (Uint8Array as unknown as { fromBase64?: (s: string) => Uint8Array }).fromBase64;
+  if (native) return native(s);
+  const bin = atob(s);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}
+
+export function openSurface(wvId: string, tabId: string, deps: SurfaceDeps = { ack: (id, seq, generation) => wv.frameAck(id, seq, generation), input: (id, ev, scroll) => wv.input(id, ev, scroll) }): Surface {
   closeSurface(wvId);
   const s: Surface = {
     wvId, tabId, canvas: null, viewport: { width: 0, height: 0 }, scale: 1, cursor: "default", frames: 0, latest: null, listeners: new Set(),
-    queue: new InputQueue((events) => Promise.resolve(deps.input(wvId, events)) as Promise<unknown>),
+    queue: new InputQueue((events, scroll) => Promise.resolve(scroll ? deps.input(wvId, events, scroll) : deps.input(wvId, events)) as Promise<unknown>),
     decode: deps.decode ?? decodeFrame,
     pump: new FramePump<ImageBitmap | HTMLImageElement | null>({
       decode: (f) => s.canvas ? s.decode(f) : Promise.resolve(null),
@@ -155,7 +166,7 @@ function paint(s: Surface, img: ImageBitmap | HTMLImageElement | null, f: FrameE
 export function onFrame(f: FrameEvent, _deps?: Pick<SurfaceDeps, "ack">): boolean {
   const s = surfaces.get(f.id);
   if (!s) return false;
-  if (typeof f.data !== "string" || !Number.isFinite(f.width) || !Number.isFinite(f.height) || f.width <= 0 || f.height <= 0) return false;
+  if ((typeof f.data !== "string" && !(f.data instanceof Uint8Array)) || !Number.isFinite(f.width) || !Number.isFinite(f.height) || f.width <= 0 || f.height <= 0) return false;
   s.latest = f;
   s.pump.push(f);
   return true;
@@ -185,6 +196,8 @@ let stopFrames: (() => void) | null = null;
 export function startFrames(): () => void {
   if (stopFrames) return stopFrames;
   const off = mini.on("webview.frame", (e: any) => {
+    // A socket that hands over the binary message as it is (ArrayBuffer or a view) rather than a parsed event.
+    if (e instanceof ArrayBuffer || ArrayBuffer.isView(e)) { const f = parseWireFrame(e); if (f) onFrame(f); return; }
     if (e && (!e.appId || e.appId === mini.app.id)) onFrame(e as FrameEvent);
   });
   stopFrames = () => { off(); stopFrames = null; };
@@ -471,7 +484,7 @@ export function bindInput(s: Surface, canvas: HTMLElement, ta: HTMLTextAreaEleme
       clearLongPress();
       stopMomentum();
       canvas.removeEventListener("mousedown", down as EventListener);
-      s.queue.clear();
+      s.queue.clear(true);
       release();
       canvas.removeEventListener("mouseup", up);
       window.removeEventListener("mouseup", up);

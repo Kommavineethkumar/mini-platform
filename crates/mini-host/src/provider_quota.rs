@@ -30,15 +30,17 @@ pub(crate) async fn read(registration: &Registration) -> Option<Vec<Window>> {
         _ => return None,
     };
     let mut command = registration.configured_command();
-    let mut child = command
+    command
         .args(args)
         .current_dir(std::env::temp_dir())
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
-        .kill_on_drop(true)
-        .spawn()
-        .ok()?;
+        .kill_on_drop(true);
+    crate::acp_registration::proc_guard::lead_group(&mut command);
+    let mut child = command.spawn().ok()?;
+    // Ends the CLI's whole process tree once the read finishes, fails or is cancelled.
+    let _group = crate::acp_registration::proc_guard::track(child.id());
     let doc: Value = tokio::time::timeout(Duration::from_secs(13), async {
         let mut data = Vec::new();
         child

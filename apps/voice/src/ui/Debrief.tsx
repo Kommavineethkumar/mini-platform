@@ -2,6 +2,7 @@
 // Everything shown here lives in a DebriefSession, which holds it in memory only.
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { Button, Pill, Spinner, Toggle } from "@mini/kit";
+import { mini } from "@mini/sdk";
 import type { Project } from "../core/debrief";
 import { DebriefSession, type DebriefPlatform, type DebriefState } from "../session/debrief";
 
@@ -12,24 +13,25 @@ function useSession(platform: DebriefPlatform): [DebriefSession, DebriefState] {
   return [session, state];
 }
 
-function useElapsed(since: number | null): number {
+const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+
+function ElapsedTime({ since }: { since: number | null }) {
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     if (since === null) return;
-    const t = setInterval(() => setNow(Date.now()), 500);
-    return () => clearInterval(t);
+    setNow(Date.now());
+    // The timer is display only (the recording itself runs elsewhere), so a frame the shell has parked ticks nothing.
+    return mini.activeInterval(() => setNow(Date.now()), 500, { resume: "always" });
   }, [since]);
-  return since === null ? 0 : Math.max(0, Math.floor((now - since) / 1000));
+  const elapsed = since === null ? 0 : Math.max(0, Math.floor((now - since) / 1000));
+  return <span class="rec-time" aria-label="Recording time">{clock(elapsed)}</span>;
 }
-
-const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 
 export function Debrief({ platform }: { platform: DebriefPlatform }) {
   const [s, st] = useSession(platform);
   const [pasted, setPasted] = useState("");
   const [projects, setProjects] = useState<Project[] | null>(null);
   const [rename, setRename] = useState({ from: "", to: "" });
-  const elapsed = useElapsed(st.recordingSince);
   useEffect(() => { if (st.phase === "draft" && !projects) void s.listProjects().then(setProjects).catch(() => setProjects([])); }, [st.phase]);
   const d = st.draft;
 
@@ -37,7 +39,7 @@ export function Debrief({ platform }: { platform: DebriefPlatform }) {
     <div class="debrief" data-phase={st.phase}>
       {st.phase === "capturing" && (
         <section class="vcard live" role="status" aria-live="polite">
-          <Pill kind="danger" dot>Recording</Pill> <span class="rec-time" aria-label="Recording time">{clock(elapsed)}</span>
+          <Pill kind="danger" dot>Recording</Pill> <ElapsedTime since={st.recordingSince} />
           <p class="muted">Only this view is recording, and only until you stop. Nothing is sent anywhere.</p>
           <Button onClick={() => void s.stop()}>Stop and make a draft</Button> <Button kind="ghost" onClick={() => s.cancel()}>Cancel</Button>
         </section>

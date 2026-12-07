@@ -430,6 +430,31 @@ async fn kv_rejects_workspace_mismatch_without_touching_storage() {
 }
 
 #[tokio::test]
+async fn kv_batch_reads_keep_the_single_get_guards() {
+    let env = FakeEnv::temp();
+    for (key, value) in [("room/e/1", 1), ("room/e/2", 2), ("other", 3)] {
+        call_cap(&env, &KvCap, Some("dev.a"), "one", "set", json!({"key": key, "value": value}), json!({})).await.unwrap();
+    }
+    call_cap(&env, &KvCap, Some("dev.b"), "one", "set", json!({"key": "room/e/3", "value": 9}), json!({})).await.unwrap();
+    // A stale workspace is refused, as it is for `get`.
+    for op in ["getMany", "getPrefix"] {
+        let args = json!({"keys": ["room/e/1"], "prefix": "room/", "expectedWorkspace": "two"});
+        assert!(call_cap(&env, &KvCap, Some("dev.a"), "one", op, args, json!({})).await.is_err(), "{op} must reject a stale workspace");
+    }
+    // The matching workspace reads only this app's namespace.
+    let rows = call_cap(&env, &KvCap, Some("dev.a"), "one", "getPrefix",
+        json!({"prefix": "room/e/", "limit": 2000, "expectedWorkspace": "one"}), json!({})).await.unwrap();
+    assert_eq!(rows["entries"], json!([{"key": "room/e/1", "value": 1}, {"key": "room/e/2", "value": 2}]));
+    let many = call_cap(&env, &KvCap, Some("dev.a"), "one", "getMany",
+        json!({"keys": ["room/e/1", "room/e/3", "missing"], "expectedWorkspace": "one"}), json!({})).await.unwrap();
+    assert_eq!(many["values"], json!({"room/e/1": 1}));
+    // The same key bounds as `get`, and the 500-key cap.
+    for keys in [json!([""]), json!(["k".repeat(1025)]), json!((0..501).map(|i| format!("k{i}")).collect::<Vec<_>>())] {
+        assert!(call_cap(&env, &KvCap, Some("dev.a"), "one", "getMany", json!({"keys": keys}), json!({})).await.is_err());
+    }
+}
+
+#[tokio::test]
 async fn guarded_kv_requires_workspace_and_accepts_matching_workspace() {
     let env = FakeEnv::temp();
     for op in ["getGuarded", "setGuarded", "deleteGuarded", "listGuarded"] {

@@ -40,7 +40,15 @@ async function set(ctx: WorkerCtx, c: Collection, row: Row, workspace?: unknown)
 }
 async function all(ctx: WorkerCtx, c: Collection): Promise<Row[]> {
   const prefix = key(c, "");
-  const result = await ctx.cap<{keys?: string[]}>("storage.kv", "list", {prefix});
+  try {
+    const res = await ctx.cap<{ entries?: Array<{ key: string; value?: Row }> }>("storage.kv", "getPrefix", { prefix });
+    if (res && Array.isArray(res.entries)) {
+      return res.entries.map(e => e?.value).filter((row): row is Row => row !== null && row !== undefined);
+    }
+  } catch {
+    // Fall back to list + get when the host/mock does not support getPrefix.
+  }
+  const result = await ctx.cap<{ keys?: string[] }>("storage.kv", "list", { prefix });
   const rows = await Promise.all((result?.keys ?? []).map(k => get(ctx, c, k.slice(prefix.length))));
   return rows.filter((row): row is Row => row !== null);
 }
@@ -103,7 +111,15 @@ export default defineWorker<Actions>({
   async "capital.analytics.weekly.v1"(i,c) { return stats(c,i); },
   async "capital.widget.next.v1"(i,c) { const s = await stats(c,i); return {kind:"markdown", title:"Next hour", markdown:s.recommendation, private:true}; },
   async "capital.widget.weekly.v1"(i,c) { const s = await stats(c,i); return {kind:"metric", title:"Weekly leverage", value:s.count, caption:`${s.modes.agent} agent · ${s.modes.oversight} oversight`, private:true}; },
-  async "capital.backup.export.v1"(_i,c) { const meta = await c.cap<{value?: Input}>("storage.kv", "get", {key:"capital.backup.metadata"}); return {...(meta?.value ?? {}), version:1, exportedAt:now(), hours:await all(c,"hours"), backlog:await all(c,"backlog"), tasks:await all(c,"tasks")}; },
+  async "capital.backup.export.v1"(_i, c) {
+    const [meta, hours, backlog, tasks] = await Promise.all([
+      c.cap<{ value?: Input }>("storage.kv", "get", { key: "capital.backup.metadata" }),
+      all(c, "hours"),
+      all(c, "backlog"),
+      all(c, "tasks"),
+    ]);
+    return { ...(meta?.value ?? {}), version: 1, exportedAt: now(), hours, backlog, tasks };
+  },
   async "capital.backup.import.v1"(i,c) { guard(i,c); const backup = parseBackup(i.backup); const {hours: _hours, backlog: _backlog, tasks: _tasks, ...metadata} = backup; await kv(c, "set", {key:"capital.backup.metadata", value:metadata}, i.expectedWorkspace); const imported = {hours:0, backlog:0, tasks:0}; const skipped = {hours:0, backlog:0, tasks:0}; for (const collection of ["hours","backlog","tasks"] as const) for (const row of backup[collection]) { if (!await get(c,collection,row.id,i.expectedWorkspace)) { await set(c,collection,row,i.expectedWorkspace); imported[collection]++; } else { skipped[collection]++; } } return {imported, skipped}; },
   async "capital.promote.teamboard.v1"(i,c) {
     guard(i,c);

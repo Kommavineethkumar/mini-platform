@@ -1,10 +1,10 @@
-// PL-21: retired apps (Voice Island) are neither packed nor kept in the catalog. Separate file from tools.test.ts (new, additive).
+// PL-21: a retired package id (Voice Island, source removed) never reaches the catalog, even when an older checkout left its package behind.
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 // @ts-expect-error plain .mjs without types
-import { RETIRED, packAll } from "../../../tools/pack-apps.mjs";
+import { RETIRED_PACKAGE_IDS, packAll } from "../../../tools/pack-apps.mjs";
 
 const tmp: string[] = [];
 const mk = () => { const d = mkdtempSync(join(tmpdir(), "mini-retired-")); tmp.push(d); return d; };
@@ -16,19 +16,29 @@ function app(apps: string, folder: string, id: string) {
   writeFileSync(join(dist, "manifest.json"), JSON.stringify({ schema: "mini.app/v1", id, version: "1.0.0" }));
 }
 
-describe("pack-apps retired apps", () => {
-  it("lists voice-island as retired", () => {
-    expect(RETIRED["voice-island"]).toBe("dev.mini.voice-island");
+describe("pack-apps retired package ids", () => {
+  it("lists dev.mini.voice-island as retired", () => {
+    expect(RETIRED_PACKAGE_IDS).toContain("dev.mini.voice-island");
   });
 
-  it("skips a retired app even when it is built, and removes its stale package and catalog entry", () => {
+  it("removes a stale retired package and its catalog entry on a full pack", () => {
     const apps = mk(), out = mk();
     app(apps, "voice", "dev.mini.voice");
-    app(apps, "voice-island", "dev.mini.voice-island");
     writeFileSync(join(out, "dev.mini.voice-island.minipkg"), "stale");
     const r = packAll({ appsDir: apps, outDir: out, quiet: true });
     expect(r.packed.map((p: any) => p.id)).toEqual(["dev.mini.voice"]);
     expect(r.catalog.map((c: any) => c.packageId)).toEqual(["dev.mini.voice"]);
     expect(readdirSync(out).sort()).toEqual(["catalog.json", "dev.mini.voice.minipkg"]);
+  });
+
+  it("removes it on a partial --apps pack too, which skips the general stale sweep, and does not fail when none exists", () => {
+    const apps = mk(), out = mk();
+    app(apps, "voice", "dev.mini.voice");
+    writeFileSync(join(out, "dev.mini.voice-island.minipkg"), "stale");
+    const r = packAll({ appsDir: apps, outDir: out, only: ["voice"], quiet: true });
+    expect(r.problems).toEqual([]);
+    expect(r.catalog.map((c: any) => c.packageId)).toEqual(["dev.mini.voice"]);
+    expect(readdirSync(out).sort()).toEqual(["catalog.json", "dev.mini.voice.minipkg"]);
+    expect(packAll({ appsDir: apps, outDir: out, only: ["voice"], quiet: true }).problems).toEqual([]);
   });
 });

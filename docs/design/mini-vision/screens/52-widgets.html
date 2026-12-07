@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 52 Widgets</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* Widget gallery is a core page: ui/shell/src/pages/widgets/index.tsx (WidgetsPage, SidebarShelf) and Gallery.tsx (PreviewCard, Card, GalleryGrid),
+   with kit WidgetCard (ui/kit/src/widgets.tsx: .wg > .wg-one > .wg-hd .wg-chip + .wg-body). .wg-card, .wg-grid, .wg-stage, .wg-sizes, .wg-actions,
+   .wg-side* and .wg-pv are in mini-ui.css (frame/widgetView.css, pages/widgets). Kit inline styles (PageHead, Segmented, Field) are classes here.
+   The little widget bodies below stand in for WidgetBody's stat and list kinds, drawn from each widget's static preview data. */
+.wd-page { position: relative; height: 100%; overflow: auto; background: var(--ground); }
+.wd-body { max-width: 1180px; margin: 0 auto; padding: 22px 28px 32px; display: flex; flex-direction: column; gap: 16px; }
+.wd-tile { width: 34px; height: 34px; flex: none; border-radius: 10px; background: var(--raised); box-shadow: var(--pill-shadow); display: inline-flex; align-items: center; justify-content: center; color: var(--ink); }
+.wd-field { position: relative; width: 240px; }
+.wd-field .ic { position: absolute; left: 9px; top: 0; bottom: 0; display: flex; align-items: center; color: var(--faint); pointer-events: none; }
+.pill { display: inline-flex; align-items: center; gap: 5px; font-size: calc(11.5px * var(--text-scale)); line-height: 1; padding: 4px 8px; border-radius: 999px; white-space: nowrap; flex: none; font-weight: 500; background: var(--fill2); color: var(--muted); }
+.pill.warn { background: var(--warn-wash); color: var(--warn-ink); }
+.wd-n { font-size: 34px; font-weight: 600; line-height: 1.05; font-variant-numeric: tabular-nums; }
+.wd-l { font-size: 12px; color: var(--muted); margin-top: 4px; }
+.wd-li { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.wd-li li { display: flex; gap: 8px; align-items: baseline; }
+.wd-li .t { color: var(--muted); font-variant-numeric: tabular-nums; width: 42px; flex: none; }
+.wd-sbw { margin: 6px 10px; }
+.mk-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+  const CELL = 160, ROW = 150, GAP = 14, MAX = 4;
+  // Widgets (fictional preview data). places: topbar / sidebar / dashboard. av: installed | disabled | catalog
+  const W = [
+    { key: "schedule/next", app: "schedule", appName: "Schedule", title: "Next up", desc: "Your next meetings, with time to leave.", sizes: ["s", "m", "l"], def: "m", places: ["topbar", "sidebar", "dashboard"], av: "installed", kind: "list", data: [["09:30", "Studio standup"], ["11:00", "Photo review"], ["14:00", "Onboarding"], ["16:30", "Layout clinic"]] },
+    { key: "notes/pinned", app: "notes", appName: "Notes", title: "Pinned note", desc: "One note you keep in view.", sizes: ["m", "l"], def: "m", places: ["sidebar", "dashboard"], av: "installed", kind: "text", data: "Harbour site: swap the hero for the dawn shot; winter opening hours; lantern walk sign-up." },
+    { key: "sysmon/load", app: "sysmon", appName: "System", title: "This Mac", desc: "Memory and battery in a sentence.", sizes: ["s", "m"], def: "s", places: ["topbar", "sidebar", "dashboard"], av: "installed", kind: "stat", data: ["62%", "battery, about 4 hours left"] },
+    { key: "files/recent", app: "files", appName: "Files", title: "Recent files", desc: "What you opened last, one click away.", sizes: ["m", "l"], def: "m", places: ["dashboard"], av: "installed", kind: "list", data: [["10:12", "statement-nov.pdf"], ["09:40", "hero-dawn.jpg"], ["Tue", "rota-week-49.xlsx"]] },
+    { key: "teamboard/desk", app: "teamboard", appName: "Teamboard", title: "Front desk", desc: "Who covers the desk today.", sizes: ["s", "m"], def: "s", places: ["sidebar", "dashboard"], av: "disabled", kind: "stat", data: ["Ana", "on the desk until 13:00"] },
+    { key: "tide/today", app: "tide", appName: "Tide Tables", title: "Tide today", desc: "High and low water for your harbour.", sizes: ["s", "m"], def: "s", places: ["topbar", "sidebar", "dashboard"], av: "catalog", kind: "stat", data: ["14:52", "high water, 4.1 m"], color: "#2c9f6b" },
+  ];
+  const st = { where: "all", q: "", size: {}, sidebar: [{ id: "sw1", key: "schedule/next", mode: "auto" }], topbar: [] };
+  W.forEach((w) => { st.size[w.key] = w.def; });
+  const SIZE = { s: "Small", m: "Medium", l: "Large", xl: "Extra large" };
+  const icon = (w, s) => w.av === "catalog" ? `<span aria-hidden="true" style="width:${s}px;height:${s}px;border-radius:${Math.round(s * .225)}px;background:${w.color};color:#fff;display:inline-flex;align-items:center;justify-content:center;font-weight:650;font-size:${Math.round(s * .42)}px;flex:none">${esc(w.appName[0])}</span>` : Mini.appIcon(w.app, s);
+  const body = (w, size) => w.kind === "stat" ? `<div class="wd-n">${esc(w.data[0])}</div><div class="wd-l">${esc(w.data[1])}</div>`
+    : w.kind === "text" ? `<div style="font-size:13px;line-height:1.45">${esc(w.data)}</div>`
+    : `<ul class="wd-li">${w.data.slice(0, size === "s" ? 1 : size === "m" ? 2 : 4).map(([t, n]) => `<li><span class="t">${esc(t)}</span><span>${esc(n)}</span></li>`).join("")}</ul>`;
+  function preview(w, size, width) {
+    const cols = size === "s" ? 1 : size === "xl" ? 4 : 2, rows = size === "l" || size === "xl" ? 2 : 1;
+    const Wd = cols * CELL + (cols - 1) * GAP, Ht = rows * ROW + (rows - 1) * GAP, k = Math.min(1, width / Wd);
+    return `<div class="wg-pv" style="width:${Wd * k}px;height:${Ht * k}px"><div class="wg-pv-in" style="width:${Wd}px;height:${Ht}px;transform:scale(${k})"><div class="wg" data-wpreset="glass" data-wsize="${size}" data-wkind="${w.kind}"><div class="wg-one"><div class="wg-hd"><span class="wg-chip"><span class="wg-chip-ic">${icon(w, 16)}</span><span class="wg-chip-t">${esc(w.title)}</span></span></div><div class="wg-body">${body(w, size)}</div></div></div></div></div>`;
+  }
+  const targets = (w) => {
+    const inSide = st.sidebar.some((x) => x.key === w.key), inTop = st.topbar.includes(w.key);
+    return [
+      w.places.includes("topbar") && { t: "topbar", label: "Add to top bar", ok: !inTop, why: inTop ? "Already in the top bar." : "" },
+      w.places.includes("sidebar") && { t: "sidebar", label: "Add to sidebar", ok: !inSide && st.sidebar.length < MAX, why: inSide ? "Already in your sidebar." : st.sidebar.length >= MAX ? `The sidebar holds ${MAX} widgets. Remove one first.` : "" },
+      w.places.includes("dashboard") && { t: "dashboard", label: "Add to Dashboard", ok: true },
+    ].filter(Boolean);
+  };
+
+  const f = Mini.frame({
+    sidebar: { workspace: "Northwind Studio", user: "Sam Rivera", pins: ["browser", "notes", "files", "schedule", "dashboard"],
+      sections: [{ title: "Today", rows: [{ icon: "layers", title: "Widget gallery", sel: true }, { app: "dashboard", title: "Dashboard" }, { app: "notes", title: "Studio handbook" }] }] },
+    title: "Widget gallery",
+    panes: [{ icon: "layers", appName: "Widgets", app: "widgets", html: `<div class="mk-app"><div class="wd-page"><div class="wd-body">
+      <div style="display:flex;align-items:center;gap:12px"><span class="wd-tile">${I("layers", 18)}</span><div style="flex:1;min-width:0"><h1 class="t-head" style="margin:0">Widget gallery</h1><div class="muted" style="font-size:calc(12.5px * var(--text-scale));margin-top:2px">Small, live views from your apps. Add them to the top bar, the sidebar or the Dashboard.</div></div></div>
+      <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><div role="tablist" aria-label="Where a widget can go" class="mini-seg" id="wd-where"></div><span style="flex:1"></span><div class="wd-field"><span class="ic">${I("search", 15)}</span><input id="wd-q" class="inp" type="text" placeholder="Search widgets" aria-label="Search widgets" style="padding-left:30px"></div></div>
+      <section class="wg-side" aria-label="In your sidebar" id="wd-side"></section>
+      <div id="wd-grid"></div><span class="mk-sr" role="status" aria-live="polite" id="wd-live"></span>
+    </div></div></div>` }],
+  });
+  const B = f.bodies[0], $ = (s) => B.querySelector(s), say = (t) => { $("#wd-live").textContent = t; };
+
+  function sideDom() {
+    // The sidebar's widget slot (WidgetView in the sidebar), above the foot.
+    f.sidebar.querySelectorAll(".wd-sbw").forEach((n) => n.remove());
+    const foot = f.sidebar.querySelector(".sb-foot");
+    st.sidebar.forEach((x) => { const w = W.find((y) => y.key === x.key); foot.insertAdjacentHTML("beforebegin", `<div class="wd-sbw" data-wmode="${x.mode}">${preview(w, "s", 228)}</div>`); });
+  }
+  function draw(focusSel) {
+    $("#wd-where").innerHTML = [["all", "All"], ["topbar", "Top bar"], ["sidebar", "Sidebar"], ["dashboard", "Dashboard"]].map(([v, l]) => { const on = st.where === v; return `<button type="button" role="tab" data-v="${v}" aria-selected="${on}" tabindex="${on ? 0 : -1}"${on ? ' style="background:var(--raised);box-shadow:var(--pill-shadow)"' : ""}>${l}</button>`; }).join("");
+    $("#wd-side").innerHTML = `<div class="wg-side-h"><h2>In your sidebar</h2><span class="muted num">${st.sidebar.length} of ${MAX}</span></div>${!st.sidebar.length ? `<p class="muted wg-side-none">Nothing yet. Add a widget below, or drag a card onto the sidebar.</p>` : `<div class="wg-side-list">${st.sidebar.map((x) => { const w = W.find((y) => y.key === x.key); return `<div class="wg-side-i" data-sid="${x.id}"><div class="wg-side-pv">${preview(w, "s", 96)}</div><div class="wg-side-tx"><b>${esc(w.title)}</b><span class="muted">${esc(w.appName)}</span></div><div role="tablist" aria-label="Theme of ${esc(w.title)}" class="mini-seg" data-theme="${x.id}">${[["auto", "Auto"], ["light", "Light"], ["dark", "Dark"]].map(([v, l]) => `<button type="button" role="tab" data-m="${v}" aria-selected="${x.mode === v}" tabindex="${x.mode === v ? 0 : -1}"${x.mode === v ? ' style="background:var(--raised);box-shadow:var(--pill-shadow)"' : ""}>${l}</button>`).join("")}</div><button type="button" class="btn sm ghost" data-rm="${x.id}" aria-label="Remove ${esc(w.title)} from the sidebar">Remove</button></div>`; }).join("")}</div>`}`;
+    const list = W.filter((w) => (st.where === "all" || w.places.includes(st.where)) && (!st.q || (w.title + " " + w.appName + " " + w.desc).toLowerCase().includes(st.q.toLowerCase())));
+    $("#wd-grid").innerHTML = !list.length ? `<div class="mini-empty"><div class="et">No widgets match</div><div class="es">Try another search.</div></div>`
+      : `<div class="wg-grid">${list.map((w) => { const size = st.size[w.key], ts = targets(w); return `<article class="wg-card" aria-label="${esc(w.title)}, ${esc(w.appName)}" data-widget="${w.key}"><div class="wg-head">${icon(w, 30)}<div style="min-width:0;flex:1"><div class="tt">${esc(w.title)}</div><div class="st">${esc(w.appName)}</div></div>${w.av !== "installed" ? `<span class="pill ${w.av === "disabled" ? "warn" : ""}">${w.av === "disabled" ? "Off" : "Not installed"}</span>` : ""}</div>
+        <div class="wg-stage" aria-label="Preview, ${SIZE[size]}">${preview(w, size, 272)}</div><p class="wg-desc">${esc(w.desc)}</p>
+        ${w.sizes.length > 1 ? `<span class="wg-sizes" role="radiogroup" aria-label="Size of ${esc(w.title)}">${w.sizes.map((s) => `<button type="button" role="radio" aria-checked="${size === s}" aria-label="${SIZE[s]}" title="${SIZE[s]}" data-size="${s}" tabindex="${size === s ? 0 : -1}">${s.toUpperCase()}</button>`).join("")}</span>` : ""}
+        <div class="wg-actions">${ts.map((t) => `<span title="${esc(t.why || "")}"><button type="button" class="btn sm${t.t === "dashboard" ? " primary" : ""}" data-add="${t.t}"${t.ok ? "" : " disabled"}>${t.label}</button></span>`).join("")}${st.topbar.includes(w.key) ? `<button type="button" class="btn sm ghost" data-untop>Remove from top bar</button>` : ""}</div>
+        ${w.av !== "installed" ? `<div class="wg-note">${I("info", 12)} ${w.av === "disabled" ? `Turn on ${esc(w.appName)}` : `Install ${esc(w.appName)} to use`}. Adding it does that first.</div>` : ""}
+        ${ts.filter((t) => !t.ok && t.why).map((t) => `<div class="wg-note">${esc(t.why)}</div>`).join("")}</article>`; }).join("")}</div>`;
+    sideDom();
+    if (focusSel) { const t = B.querySelector(focusSel); t && t.focus(); }
+  }
+  function place(w, t) {
+    const size = st.size[w.key];
+    if (t === "sidebar") { st.sidebar.push({ id: "sw" + Date.now(), key: w.key, mode: "auto" }); }
+    if (t === "topbar") { st.topbar.push(w.key); const r = f.band.querySelector(".tb-right"); r.insertAdjacentHTML("afterbegin", `<span class="pill" data-tbw="${w.key}" style="margin-right:6px">${icon(w, 13)}${esc(w.kind === "stat" ? w.data[0] : w.data[0][1])}</span>`); }
+    draw(`[data-widget="${w.key}"] [data-add="${t}"]:not([disabled])`);
+    const msg = t === "sidebar" ? `Added ${w.title} to your sidebar` : t === "topbar" ? `Added ${w.title} to the top bar` : `Added ${w.title} to the Dashboard (${SIZE[size].toLowerCase()})`;
+    say(msg); Mini.toast({ text: msg, sub: w.av === "catalog" ? `${w.appName} was installed first` : w.av === "disabled" ? `${w.appName} was turned on` : "" });
+    if (w.av !== "installed") { w.av = "installed"; draw(); }
+  }
+  $("#wd-where").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; st.where = b.dataset.v; draw(`#wd-where [data-v="${st.where}"]`); });
+  $("#wd-q").addEventListener("input", (e) => { st.q = e.target.value; draw(); });
+  B.addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    const card = b.closest(".wg-card"), w = card && W.find((x) => x.key === card.dataset.widget);
+    if (b.dataset.size) { st.size[w.key] = b.dataset.size; draw(`[data-widget="${w.key}"] [data-size="${b.dataset.size}"]`); return; }
+    if (b.dataset.add) {
+      if (w.av === "catalog") {
+        const d = Mini.dialog({ title: `Install ${w.appName}`, sub: "Choose who gets it. You see its permissions next.", width: 480, html: `<div class="muted" style="font-size:var(--fs-body)">${esc(w.appName)} is not installed yet. Install it for Just me, then the widget is added.</div>`, footer: `<button type="button" class="btn" data-x>Cancel</button><button type="button" class="btn primary" data-y>Continue</button>` });
+        d.el.querySelector("[data-x]").addEventListener("click", d.close);
+        d.el.querySelector("[data-y]").addEventListener("click", () => { d.close(); place(w, b.dataset.add); });
+        return;
+      }
+      place(w, b.dataset.add); return;
+    }
+    if (b.hasAttribute("data-untop")) { st.topbar = st.topbar.filter((k) => k !== w.key); const p = f.band.querySelector(`[data-tbw="${w.key}"]`); p && p.remove(); draw(); return; }
+    if (b.dataset.rm) { const i = st.sidebar.findIndex((x) => x.id === b.dataset.rm), x = st.sidebar[i]; st.sidebar.splice(i, 1); draw(); Mini.toast({ text: `Removed ${W.find((y) => y.key === x.key).title} from the sidebar`, undo: () => { st.sidebar.splice(i, 0, x); draw(); }, ms: 10000 }); return; }
+    const th = b.closest("[data-theme]"); if (th) { const x = st.sidebar.find((y) => y.id === th.dataset.theme); x.mode = b.dataset.m; draw(`[data-theme="${x.id}"] [data-m="${x.mode}"]`); }
+  });
+  B.addEventListener("keydown", (e) => {
+    const r = e.target.closest && e.target.closest(".wg-sizes [role=radio]"); if (!r || (e.key !== "ArrowRight" && e.key !== "ArrowLeft")) return;
+    const w = W.find((x) => x.key === r.closest(".wg-card").dataset.widget), i = w.sizes.indexOf(st.size[w.key]);
+    e.preventDefault(); st.size[w.key] = w.sizes[(i + (e.key === "ArrowRight" ? 1 : -1) + w.sizes.length) % w.sizes.length]; draw(`[data-widget="${w.key}"] [data-size="${st.size[w.key]}"]`);
+  });
+  draw();
+})();
+</script>
+</body>
+</html>

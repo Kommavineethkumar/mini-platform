@@ -15,8 +15,15 @@
  *
  * The run keeps a `ConsumedContext` record of what was sent, what was left out and why, or why it was blocked.
  */
-import { coreBlock, pageBlock, pageValid, redactSecrets, retrievedBlock, NONE, type Injected, type MemoryConfig, type MemoryContext, type MemoryEngine, type MemoryItem, type Page, type ScopedPage } from "./memory";
+import { attachmentDisplayName } from "./launch";
+import type { MemoryConfig } from "./memory/config";
+import type { MemoryEngine } from "./memory/engine";
+import { coreBlock, retrievedBlock, NONE, type Injected } from "./memory/inject";
+import { pageBlock, pageValid, type ScopedPage } from "./memory/onepager";
+import { redactSecrets } from "./memory/safety";
+import type { MemoryContext, MemoryItem, Page } from "./memory/types";
 import { joinProjectInstructions, projectInstructionBodies } from "./project-context";
+import { matchesRunSkillRead } from "./skillUse";
 import type { AgentPlatform, ContextAttachment, PinnedContextItem, ProjectContextInfo, RunContext, SkillBody, SkillInfo } from "./types";
 
 export type ContextItemKind = "attachment" | "pinned" | "instruction" | "memory" | "skill";
@@ -102,6 +109,7 @@ export interface RunSources {
   /** One-pagers the daily tidy wrote, shown as written. */
   memoryPages?: readonly ScopedPage[];
   skills?: readonly { name: string; body: string }[];
+  unverifiedSkills?: readonly string[];
 }
 
 const encoder = new TextEncoder();
@@ -130,11 +138,17 @@ export async function revisionOf(text: string): Promise<string> {
   return Array.from(digest.slice(0, 16), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+/** Let the local review UI confirm the text it displays from a draft is the exact reviewed capture. */
+export function attachmentRevision(attachment: ContextAttachment): Promise<string> {
+  return revisionOf(attachmentBody(attachment));
+}
+
 /** Every item the run will read, in the order they reach the model. */
 export async function contextItems(src: RunSources): Promise<ContextItem[]> {
   const { scope } = src;
   const raw: { kind: ContextItemKind; local: string; label: string; reason: string; body: string; sent: string }[] = [];
-  (src.attachments ?? []).forEach((a, i) => raw.push({ kind: "attachment", local: attachmentKey(a, i), label: a.label, reason: "Attached to this message", body: attachmentBody(a), sent: `${a.text}\n${a.excerpt ?? ""}` }));
+  const attachments = src.attachments ?? [];
+  attachments.forEach((a, i) => { raw.push({ kind: "attachment", local: attachmentKey(a, i), label: attachmentDisplayName(attachments, i), reason: "Attached to this message", body: attachmentBody(a), sent: `${a.text}\n${a.excerpt ?? ""}` }); });
   for (const x of src.pinned ?? []) raw.push({ kind: "pinned", local: x.id, label: x.label, reason: "Pinned to this chat", body: x.content, sent: x.content });
   for (const f of projectInstructionBodies(src.project)) raw.push({ kind: "instruction", local: f.path, label: f.path, reason: "Instruction file of this project", body: f.body, sent: f.body });
   for (const m of src.memoryCore ?? []) raw.push({ kind: "memory", local: m.id, label: m.text.slice(0, 80), reason: "Saved note always shown in this scope", body: m.text, sent: m.text });
@@ -155,8 +169,11 @@ export async function contextItems(src: RunSources): Promise<ContextItem[]> {
 }
 
 /** Instruction files the host refused, as items the person can see are missing. */
-export function deniedItems(src: Pick<RunSources, "scope" | "project">): DeniedContextItem[] {
-  return (src.project?.denied ?? []).map((path) => ({ id: contextItemId("instruction", src.scope, path), kind: "instruction", label: path }));
+export function deniedItems(src: Pick<RunSources, "scope" | "project" | "unverifiedSkills">): DeniedContextItem[] {
+  return [
+    ...(src.project?.denied ?? []).map(path => ({ id: contextItemId("instruction", src.scope, path), kind: "instruction" as const, label: path })),
+    ...(src.unverifiedSkills ?? []).map(name => ({ id: contextItemId("skill", src.scope, name), kind: "skill" as const, label: name })),
+  ];
 }
 
 const sameScope = (a: ContextScope, b: ContextScope) => (a.workspace ?? "") === (b.workspace ?? "") && (a.project ?? "") === (b.project ?? "");
@@ -245,24 +262,29 @@ export const MAX_BOT_SKILL_CHARS = 8_000;
 export const MAX_BOT_SKILLS_TOTAL = 20_000;
 
 /** Skills a bot always works with, read in full (bounded). */
-export async function readBotSkills(p: Pick<AgentPlatform, "readSkill" | "listSkills">, names: readonly string[] | undefined, listed?: SkillInfo[], scope?: RunContext): Promise<BotSkill[]> {
-  const out: BotSkill[] = [];
-  if (!names?.length || !p.readSkill) return out;
-  // Listed and read in the run's own workspace and project, as the loop does, so another project's skill is never used.
-  const known = listed?.length ? listed : await p.listSkills?.(scope).catch(() => [] as SkillInfo[]) ?? [];
+export async function readBotSkills(p: Pick<AgentPlatform, "readSkill" | "listSkills">, names: readonly string[] | undefined, listed?: SkillInfo[], scope?: RunContext): Promise<{ skills: BotSkill[]; unverified: string[] }> {
+  const skills: BotSkill[] = [];
+  const unverified: string[] = [];
+  if (!names?.length) return { skills, unverified };
+  // An empty catalog captured by the run is still a snapshot; do not replace it with a later list.
+  const known = listed ?? await p.listSkills?.(scope).catch(() => []) ?? [];
   let total = 0;
   for (const raw of names.slice(0, MAX_BOT_SKILLS)) {
     const name = raw.replace(/^\/+/, "").trim();
     if (!name) continue;
-    const info = known.find((x) => x.name === name || x.id === name);
-    const body = await p.readSkill(info?.id ?? name, scope).catch(() => undefined);
+    const info = known.find(x => x.id === name) ?? known.find(x => !x.shadowed && x.name === name);
+    const body = await p.readSkill?.(info?.id ?? name, scope).catch(() => undefined);
+    if (!matchesRunSkillRead({ name: info?.id ?? name }, body, known)) {
+      unverified.push(info?.name ?? name);
+      continue;
+    }
     const text = body?.body?.trim().slice(0, Math.min(MAX_BOT_SKILL_CHARS, MAX_BOT_SKILLS_TOTAL - total)) ?? "";
     if (!text) continue;
     total += text.length;
-    out.push({ name: body?.name || name, body: text, skill: body! });
+    skills.push({ name: body?.name || name, body: text, skill: body! });
     if (total >= MAX_BOT_SKILLS_TOTAL) break;
   }
-  return out;
+  return { skills, unverified };
 }
 
 /** A bot skill read into the system prompt; `skill` is the host's record of it (id, version), for the run's skill use. */

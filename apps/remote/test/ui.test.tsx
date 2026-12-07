@@ -340,6 +340,9 @@ describe("desktop Touch Bar and Control Deck", () => {
   async function openPairing() {
     await mountDesktop();
     await click(byLabel("Pair a phone"));
+    for (let i = 0; i < 40 && !document.querySelector('[role="dialog"][aria-label="Pair a phone"]'); i++) {
+      await act(async () => { await new Promise((r) => setTimeout(r, 5)); });
+    }
     return document.querySelector('[role="dialog"][aria-label="Pair a phone"]')!;
   }
   const starts = () => m.state.calls.filter(c => c.path === "/api/v1/remote/pairing/start").map(c => c.body);
@@ -622,8 +625,7 @@ describe("phone remote over a relay pairing link", () => {
     expect(saved.requests.find((r) => r.url.endsWith("/state"))?.headers.Authorization).toBe("Bearer tok_1");
     expect(host.querySelector(".mobile")).toBeTruthy();
     await act(async () => { FakeES.all.at(-1)!.emit("revoked", {}); });
-    await flush();
-    expect(byLabel("Pair Remote")).toBeTruthy();
+    await vi.waitFor(() => expect(byLabel("Pair Remote")).toBeTruthy());
     expect(host.textContent).toContain("This phone was disconnected from Mini. Enter a new code");
     expect(saved.store.has("mini.remote.client.rs_8f2b")).toBe(false);
     await act(async () => { render(null, host); });

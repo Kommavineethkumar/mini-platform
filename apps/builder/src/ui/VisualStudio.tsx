@@ -38,8 +38,17 @@ export function VisualStudio({
   const viewport = useRef<HTMLDivElement>(null);
   const panCleanup = useRef<() => void>(() => {});
   useEffect(() => () => panCleanup.current(), []);
+  // The list is read at once when the project changes. A rename is read once, after App's 400 ms save pause (a read waits for
+  // queued saves and includes the renamed entry), instead of once per key.
+  const readFor = useRef<string | undefined>(undefined);
   useEffect(() => {
-    void store.projects().then(setProjects);
+    let live = true;
+    const read = () => void store.projects().then((list) => { if (live) setProjects(list); });
+    const now = readFor.current === undefined || readFor.current !== (draft.projectId ?? "");
+    readFor.current = draft.projectId ?? "";
+    if (now) { read(); return () => { live = false; }; }
+    const t = setTimeout(read, 450);
+    return () => { live = false; clearTimeout(t); };
   }, [draft.projectId, draft.name]);
   const change = (patch: Partial<VisualProject>) =>
     set(applyVisual(draft, { ...visual, ...patch }));

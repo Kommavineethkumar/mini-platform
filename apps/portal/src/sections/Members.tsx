@@ -1,16 +1,25 @@
-import { useEffect, useState } from "preact/hooks";
-import { Button, Checkbox, Dialog, IconButton, Segmented, Select, Table, TextArea, Who, ago } from "@mini/kit";
+import { useEffect, useRef, useState } from "preact/hooks";
+import { Button, Checkbox, Dialog, IconButton, Segmented, Select, Table, TextArea, ago } from "@mini/kit";
 import * as api from "../portal";
-import { Async, CopyButton, EmptyState, Note, Page, SearchBox, StatusPill, confirmDialog, run, toast, useBusy, useDebounced, useResource, useWidth, PageHead } from "../kitx";
+import { Async, CopyButton, EmptyState, Note, Page, SearchBox, StatusPill, Who, confirmDialog, run, useBusy, useDebounced, useResource, useWidth, PageHead } from "../kitx";
 import { ORG_ROLES, ROLE_BLURB, ROLE_LABEL, can, type OrgRole } from "../perms";
-import { useSession } from "../session";
-import { bare, fmtDate, inviteWhen, parseEmails, plural } from "../util";
-import { plainText } from "../host";
+import { useSession, type Session } from "../session";
+import { bare, fmtDate, inviteWhen, parseEmails, restoreRefusal } from "../util";
+import { mini, plainText, toPortalError } from "../host";
 import { OffboardSheet } from "./Offboarding";
 import { AccessReviews } from "./AccessReviews";
 import type { Invite, InviteCreated, Member } from "../types";
+import { inviteBatchJournal, type InviteBatch } from "../inviteBatchJournal";
 
+/** What a restore brings back, said the same way in the confirmation, the toast, the Removed tab and the success message. */
+const RESTORE_SCOPE = "Restoring brings back their membership and role only. Workspace and project seats, devices and the reporting line do not come back, and they sign in again.";
 const INVITE_ROLES = ORG_ROLES.filter((r) => r !== "owner");
+
+export type Tab = "active" | "invited" | "removed" | "reviews";
+/** The tab named in the page location, or Members when it names none we have. */
+export const asTab = (v: unknown): Tab => v === "invited" || v === "removed" || v === "reviews" ? v : "active";
+/** One line for an invitation that was not created: the reason alone when it already names the address, otherwise address and reason. */
+export const failureLine = (f: { email: string; reason: string }): string => f.reason.toLowerCase().includes(f.email.toLowerCase()) ? f.reason : `${f.email}: ${f.reason}`;
 
 export function Members() {
   const s = useSession();
@@ -19,21 +28,59 @@ export function Members() {
   const narrow = width > 0 && width < 600;
   const org = bare(s.org.id);
   const manage = can(s.role, "members.manage");
-  const [tab, setTab] = useState<"active" | "invited" | "reviews">(s.nav.params.tab === "reviews" ? "reviews" : "active");
+  const [tab, setTab] = useState<Tab>(asTab(s.nav.params.tab));
+  /** The tab is kept in the page location too, so the page comes back on the same tab after the sign-in has ended and returned. */
+  const pickTab = (next: Tab) => { setTab(next); s.go("members", next === "active" ? {} : { tab: next }); };
   const [q, setQ] = useState("");
   const [role, setRole] = useState("");
+  const [roleHelp, setRoleHelp] = useState(false);
   const dq = useDebounced(q);
   const [inviting, setInviting] = useState(s.nav.params.invite === "1");
   const [offboard, setOffboard] = useState<Member | null>(null);
   const [busy, wrap] = useBusy();
 
-  const list = useResource(() => api.members(org, { q: dq, role }), [org, dq, role]);
+  const [breadcrumbs, setBreadcrumbs] = useState<{ filter: string; cursors: string[] }>({ filter: "", cursors: [] });
+  const removedTab = tab === "removed";
+  const filter = JSON.stringify([s.account, org, tab, removedTab ? "" : q, removedTab ? "" : role]);
+  const cursors = breadcrumbs.filter === filter ? breadcrumbs.cursors : [];
+  const cursor = cursors.at(-1);
+  const waiting = !removedTab && q !== dq;
+  const pageKey = JSON.stringify([filter, cursor]);
+  const request = useRef({ key: pageKey });
+  if (request.current.key !== pageKey) request.current = { key: pageKey };
+  const generation = request.current;
+  const members = useResource(async () => ({
+    generation,
+    ...await api.memberPage(org, removedTab ? { status: "removed", cursor } : { q: dq, role, cursor }),
+  }), [pageKey, waiting], waiting || (tab !== "active" && !(manage && removedTab)), ["members", "tree"]);
+  // useResource intentionally keeps previous data while it reloads. A previous
+  // filter, page or organization must never supply actionable table rows.
+  const list = { ...members, data: !waiting && members.data?.generation === generation ? members.data : undefined,
+    error: waiting ? null : members.error };
+  const page = list.data;
+  const rows = page?.rows ?? [];
   const inv = useResource(() => api.invites(org), [org], !manage);
   useEffect(() => { if (s.nav.params.invite === "1") setInviting(true); }, [s.nav.params.invite]);
 
-  const rows = (list.data ?? []).filter((m) => m.status !== "removed");
   const pendingInvites = (inv.data ?? []).filter((i) => i.state === "pending");
-  const refresh = async () => { await Promise.all([list.reload(), inv.reload(), s.reloadPeople(), s.refreshBadges()]); };
+  const refresh = async () => {
+    await Promise.all([(tab === "active" || removedTab) && !waiting ? list.reload() : undefined, inv.reload(), s.refreshBadges()]);
+  };
+  // The request can fail before supplying a page, but the previous cursor is still known.
+  const nextCursor = page?.nextCursor;
+  const pager = (page?.paged || cursors.length > 0) ? <section aria-label="Member pages" style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 8 }}>
+    <Button disabled={!cursors.length} onClick={() => setBreadcrumbs({ filter, cursors: cursors.slice(0, -1) })}>Previous page</Button>
+    <span role="status">Page {cursors.length + 1}</span>
+    <Button disabled={!nextCursor || list.loading} onClick={() => {
+      if (nextCursor) setBreadcrumbs({ filter, cursors: [...cursors, nextCursor] });
+    }}>Next page</Button>
+  </section> : null;
+  /** Brings a removed person back. Used by the Undo on the removal toast and by the Removed tab. A refusal, or a lost race with another admin, ends with a fresh list. */
+  const restore = async (m: Member) => {
+    const ok = await run({ done: (back: Member) => `${m.name || m.email} is back as ${ROLE_LABEL[back.role as OrgRole] ?? back.role}. Their workspace and project seats, devices and reporting line did not come back. They sign in again, and you add them to workspaces and projects by hand.`, fail: (e) => restoreRefusal(e) ?? toPortalError(e).message }, () => api.restoreMember(org, m.userId), refresh);
+    if (!ok) await refresh().catch(() => {});
+    return ok;
+  };
 
   const changeRole = async (m: Member, next: string) => {
     if (next === m.role) return;
@@ -48,10 +95,12 @@ export function Members() {
     <span style={{ display: "inline-flex", gap: 4 }}>
       {m.status === "active" && <Button size="sm" onClick={() => setOffboard(m)}>Offboard</Button>}
       <IconButton icon="trash" label={`Remove ${m.name}`} onClick={async () => {
-        if (!(await confirmDialog({ title: `Remove ${m.name} now?`, body: "They lose access to the organisation straight away. Their record stays for 30 days for audit. To move their work to someone first, use Offboard instead.", confirmLabel: "Remove now" }))) return;
-        await run({ done: `${m.name} removed` }, () => api.removeMember(org, m.userId), refresh);
+        if (!(await confirmDialog({ title: `Remove ${m.name} now?`, body: "They lose access straight away. For 30 days you can restore them from the Removed tab. Restoring brings back their membership and role only. Workspace and project seats, sign-ins, devices and the reporting line do not come back. To move their work to someone first, use Offboard instead.", confirmLabel: "Remove now" }))) return;
+        await run({ done: `${m.name} removed. Undo brings back their membership and role only.`, undo: { label: "Undo", run: () => restore(m) } }, () => api.removeMember(org, m.userId), refresh);
       }} />
     </span>);
+  const daysLeftText = (m: Member) => m.daysLeft === undefined ? "" : m.daysLeft === 1 ? "1 day left" : `${m.daysLeft} days left`;
+  const restoreButton = (m: Member) => <Button size="sm" disabled={busy} onClick={() => wrap(() => restore(m))}>Restore</Button>;
   const revokeButton = (i: Invite) => i.state === "pending" ? <Button size="sm" kind="danger" onClick={async () => {
     if (!(await confirmDialog({ title: `Revoke the invitation for ${i.email}?`, body: "The link stops working immediately.", confirmLabel: "Revoke invite" }))) return;
     await run({ done: `Invitation for ${i.email} revoked` }, () => api.revokeInvite(org, i.id), refresh);
@@ -59,16 +108,22 @@ export function Members() {
 
   return (
     <Page>
-      <PageHead title="Members" sub={`${plural(rows.filter((m) => m.status === "active").length, "person", "people")}${manage ? ` · ${pendingInvites.length} invited` : ""}`}
+      <PageHead title="Members" sub={manage ? `${pendingInvites.length} invited` : undefined}
         right={manage ? <Button kind="primary" icon="plus" onClick={() => setInviting(true)}>Invite</Button> : undefined} />
       {!manage && <Note icon="lock">Only owners and admins can change members. You can see who is here.</Note>}
       <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-        {manage && <Segmented label="Members, invites or access reviews" value={tab} onChange={setTab} items={[{ value: "active", label: "Members" }, { value: "invited", label: <>Invited{pendingInvites.length > 0 && <span class="num muted"> {pendingInvites.length}</span>}</> }, { value: "reviews", label: "Access reviews" }]} />}
+        {manage && <Segmented label="Members, invitations, removed people or access reviews" value={tab} onChange={pickTab} items={[{ value: "active", label: "Members" }, { value: "invited", label: <>Invited{pendingInvites.length > 0 && <span class="num muted"> {pendingInvites.length}</span>}</> }, { value: "removed", label: "Removed" }, { value: "reviews", label: width > 0 && width < 420 ? "Reviews" : "Access reviews" }]} />}
         {tab === "active" && <>
           <SearchBox value={q} onInput={setQ} placeholder="Search by name or email" />
           <Select label="" width={160} value={role} options={[{ value: "", label: "All roles" }, ...ORG_ROLES.map((r) => ({ value: r, label: ROLE_LABEL[r] }))]} onChange={setRole} />
+          <IconButton icon="info" label="What each role can do" pressed={roleHelp} expanded={roleHelp} onClick={() => setRoleHelp(!roleHelp)} />
         </>}
       </div>
+      {tab === "active" && roleHelp && (
+        <dl class="portal-rolehelp" aria-label="What each role can do">
+          {ORG_ROLES.map((r) => <div key={r}><dt>{ROLE_LABEL[r]}</dt><dd>{ROLE_BLURB[r]}</dd></div>)}
+        </dl>
+      )}
 
       <div ref={boxRef} class={narrow ? "portal-stacked" : undefined} style={{ minWidth: 0 }}>
       {tab === "reviews" && manage ? <AccessReviews org={org} /> : tab === "active" ? (
@@ -91,6 +146,29 @@ export function Members() {
               { key: "joined", title: "Joined", width: 120, render: (m) => <span class="muted">{fmtDate(m.joinedAt)}</span> },
               ...(manage ? [{ key: "act", title: "", width: 150, align: "right" as const, render: actions }] : []),
             ]} />
+          )}
+        </Async>
+      ) : tab === "removed" && manage ? (
+        <Async res={list} isEmpty={(d) => d.rows.length === 0} empty={<EmptyState icon="users" title="Nobody removed" sub={`People you remove stay here for 30 days. ${RESTORE_SCOPE}`} />}>
+          {({ rows: rowsR }) => (<>
+            <Note icon="info">{RESTORE_SCOPE}</Note>
+            <Table rows={rowsR} label="Removed people" columns={narrow ? [
+              { key: "who", title: "Person", render: (m: Member) => (
+                <div style={{ display: "flex", flexDirection: "column", gap: 8, minWidth: 0, padding: "2px 0" }}>
+                  <Who name={m.name || m.email} sub={m.email} />
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+                    <span>{ROLE_LABEL[m.role as OrgRole] ?? m.role}</span>
+                    <span class="muted">{daysLeftText(m)}</span>
+                    {restoreButton(m)}
+                  </div>
+                </div>) },
+            ] : [
+              { key: "who", title: "Person", render: (m) => <Who name={m.name || m.email} sub={m.email} /> },
+              { key: "role", title: "Role they had", width: 150, render: (m) => ROLE_LABEL[m.role as OrgRole] ?? m.role },
+              { key: "removed", title: "Removed", width: 120, render: (m) => <span class="muted">{fmtDate(m.removedAt)}</span> },
+              { key: "left", title: "Can be restored", width: 170, render: (m) => <span class="muted">{daysLeftText(m)}</span> },
+              { key: "act", title: "", width: 110, align: "right", render: restoreButton },
+            ]} /></>
           )}
         </Async>
       ) : (
@@ -118,9 +196,10 @@ export function Members() {
           )}
         </Async>
       )}
+      {(tab === "active" || removedTab) && pager}
       </div>
 
-      {inviting && <InviteDialog onClose={() => setInviting(false)} onSent={() => { setTab("invited"); void refresh(); }} />}
+      {inviting && manage && <InviteDialog key={JSON.stringify([s.account, s.org.id, s.me.user.id])} onClose={() => setInviting(false)} onSent={() => { pickTab("invited"); void refresh(); }} />}
       {offboard && <OffboardSheet member={offboard} onClose={() => setOffboard(null)} onDone={refresh} />}
     </Page>
   );
@@ -128,10 +207,35 @@ export function Members() {
 
 const EXPIRY = [{ value: "1", label: "In 1 day" }, { value: "3", label: "In 3 days" }, { value: "7", label: "In 7 days" }, { value: "14", label: "In 14 days" }, { value: "30", label: "In 30 days" }];
 
-function InviteDialog({ onClose, onSent }: { onClose: () => void; onSent: () => void }) {
+/** One read-only value with its Copy button. Module-level on purpose: declared inside the dialog it was a new component type on every render, so the input and the button remounted each time the session refreshed and a click on Copy could land on a detached node. */
+export function CodeRow({ label, value }: { label: string; value: string }) {
+  return (
+    <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+      <span class="muted" style={{ width: 80, fontSize: 12 }}>{label}</span>
+      <input class="inp mono" readOnly aria-label={label} value={value} onFocus={(e) => (e.target as HTMLInputElement).select()} style={{ fontSize: 12 }} /><CopyButton text={value} />
+    </div>
+  );
+}
+
+type InviteAttempt = {
+  reviewed: api.InviteInput & { operationId: string };
+  issued?: InviteCreated;
+  replacementFor?: string;
+  statusNote?: string;
+};
+
+type InviteFlowCallbacks = { onClose: () => void; onSent: () => void };
+export function InviteDialog(props: InviteFlowCallbacks) {
   const s = useSession();
+  return <InviteFlow s={s} {...props} />;
+}
+
+export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlowCallbacks & {
+  s: Pick<Session, "account" | "org" | "me" | "portalOrigin">;
+  checkOnly?: boolean;
+}) {
   const org = bare(s.org.id);
-  const wsRes = useResource(() => api.workspaces(org), [org]);
+  const wsRes = useResource(() => api.workspaces(org, s.account), [org, s.account], checkOnly);
   const [emails, setEmails] = useState<string[]>([]);
   const [draft, setDraft] = useState("");
   const [bad, setBad] = useState<string[]>([]);
@@ -140,12 +244,63 @@ function InviteDialog({ onClose, onSent }: { onClose: () => void; onSent: () => 
   const [projectIds, setProjectIds] = useState<string[]>([]);
   const [days, setDays] = useState("7");
   // Projects of the chosen workspaces; one left behind by unticking its workspace is dropped.
-  const offered = s.org.workspaces.filter((w) => wsIds.includes(bare(w.id))).flatMap((w) => w.projects.map((p) => ({ id: bare(p.id), name: p.name, ws: w.name })));
+  const offered = checkOnly ? [] : s.org.workspaces.filter((w) => wsIds.includes(bare(w.id))).flatMap((w) => w.projects.map((p) => ({ id: bare(p.id), name: p.name, ws: w.name })));
   const chosen = projectIds.filter((id) => offered.some((p) => p.id === id));
   const [message, setMessage] = useState("");
+  const hostWorkspace = mini.context?.workspace ?? "";
+  const issuer = bare(s.me.user.id);
+  const scope = JSON.stringify([s.account, org, issuer, hostWorkspace]);
+  const liveScope = useRef(scope);
+  liveScope.current = scope;
+  const disposed = useRef(false);
+  useEffect(() => { disposed.current = false; return () => { disposed.current = true; }; }, []);
+  const running = useRef(false);
   const [busy, setBusy] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
-  const [created, setCreated] = useState<{ ok: InviteCreated[]; failed: { email: string; reason: string }[] } | null>(null);
+  const [attempts, setAttempts] = useState<InviteAttempt[] | null>(null);
+  const [saved, setSaved] = useState<InviteBatch | null>(null);
+  const [checks, setChecks] = useState<Record<string, string>>({});
+  const [contextMoved, setContextMoved] = useState(false);
+  const originalScope = useRef(scope);
+  const moved = useRef(false);
+  const sameContext = () => mini.context?.workspace === hostWorkspace &&
+    (checkOnly ? mini.context?.account === s.account && bare(mini.context?.org) === org : api.getAccount() === s.account);
+  useEffect(() => mini.on("context", () => {
+    if (sameContext()) return;
+    moved.current = true; setContextMoved(true);
+    setAttempts(null); setSaved(null); setChecks({}); setEmails([]); setDraft(""); setMessage("");
+  }), []);
+  const journal = () => inviteBatchJournal(mini.kv, { account: s.account, org, issuer, hostWorkspace });
+  const batch = useRef<InviteBatch>();
+  const isCurrent = () => !disposed.current && !moved.current && liveScope.current === originalScope.current
+    && sameContext();
+  const checkActor = async () => {
+    if (!isCurrent()) return false;
+    const me = await api.me(s.account);
+    return isCurrent() && bare(me.user.id) === bare(s.me.user.id)
+      && me.orgs.some((entry) => bare(entry.id) === org && can(entry.role, "members.manage"));
+  };
+  const close = () => {
+    if (running.current) return;
+    if (checkOnly) { setSaved(null); setChecks({}); setSendError(null); }
+    else onClose();
+  };
+  const begin = () => {
+    if (running.current || !isCurrent()) return false;
+    running.current = true;
+    setBusy(true);
+    return true;
+  };
+  const end = () => {
+    running.current = false;
+    if (!disposed.current) setBusy(false);
+  };
+  const sameIds = (received: string[] | undefined, expected: string[] | undefined) =>
+    JSON.stringify((received ?? []).map(bare).sort()) === JSON.stringify((expected ?? []).slice().sort());
+  const matchesScope = (row: Invite | undefined, reviewed: api.InviteInput) =>
+    !!row?.id && !!row.orgId && bare(row.orgId) === org && !!row.createdBy?.id
+    && bare(row.createdBy.id) === bare(s.me.user.id) && row.email.toLowerCase() === reviewed.email.toLowerCase()
+    && row.role === reviewed.role && sameIds(row.workspaceIds, reviewed.workspaceIds) && sameIds(row.projectIds, reviewed.projectIds);
 
   const commit = (text = draft) => {
     const r = parseEmails(text, emails);
@@ -158,48 +313,237 @@ function InviteDialog({ onClose, onSent }: { onClose: () => void; onSent: () => 
     const r = parseEmails(draft, emails);
     const all = [...emails, ...r.emails];
     if (r.invalid.length) { setBad(r.invalid); return; }
-    if (!all.length) return;
-    setBusy(true);
+    if (!all.length || !begin()) return;
     setSendError(null);
-    const ok: InviteCreated[] = [];
-    const failed: { email: string; reason: string }[] = [];
-    for (const email of all) {
-      try { ok.push(await api.createInvite(org, { email, role, workspaceIds: wsIds, ...(chosen.length ? { projectIds: chosen } : {}), expiresInDays: Number(days), message: message.trim() || undefined })); }
-      catch (e) { failed.push({ email, reason: plainReason(e as Error) }); }
-    }
-    setBusy(false);
-    if (!ok.length) {
-      // Nothing was created: stay on the form with the addresses kept, so a retry is one click.
-      setEmails(all);
-      setDraft("");
-      const first = failed[0]?.reason ?? "";
-      setSendError(failed.length === 1 ? first : `${first} (${failed.length} invitations)`);
-      return;
-    }
-    setEmails([]); setDraft("");
-    setCreated({ ok, failed });
-    if (ok.length) { toast(ok.length === 1 ? `Invitation created for ${ok[0]!.email}` : `${ok.length} invitations created`); onSent(); }
+    const next: InviteAttempt[] = [];
+    try {
+      const reviewed = all.map((email) => ({
+        email, role, workspaceIds: [...wsIds], ...(chosen.length ? { projectIds: [...chosen] } : {}),
+        expiresInDays: Number(days), message: message.trim() || undefined, operationId: globalThis.crypto.randomUUID(),
+      }));
+      if (!await checkActor()) {
+        if (isCurrent()) setSendError("The Portal account or permission changed. No further invitations were sent.");
+        return;
+      }
+      const store = journal();
+      const prepared = await store.prepare(reviewed.map(entry => entry.operationId));
+      if (!isCurrent()) return;
+      if (!prepared) {
+        setSendError("A saved batch already exists. Resume it before creating a new one.");
+        return;
+      }
+      batch.current = prepared;
+      for (const request of reviewed) {
+        const reserved = await store.beforeCreate(batch.current ?? prepared, request.operationId);
+        if (!isCurrent()) return;
+        if (!reserved) { setSendError("This batch changed in another view. No further invitations were sent."); break; }
+        batch.current = reserved;
+        if (!await checkActor()) {
+          if (isCurrent()) setSendError("The Portal account or permission changed. No further invitations were sent.");
+          break;
+        }
+        const entry: InviteAttempt = { reviewed: request };
+        try {
+          const issued = await api.createInvite(org, request, s.account);
+          if (!isCurrent()) return;
+          if (matchesScope(issued.invite, request)) {
+            entry.issued = issued.recovered ? { ...issued, token: undefined, url: undefined } : issued;
+            try {
+              const updated = await store.confirmed(reserved, request.operationId);
+              if (updated) batch.current = updated;
+              else entry.statusNote = "This invite was issued, but the saved batch changed.";
+            } catch { entry.statusNote = "This invite was issued, but Mini could not update its saved check."; }
+          } else entry.statusNote = "Portal did not return a matching invitation. Check before trying again.";
+        } catch (e) {
+          if (!isCurrent()) return;
+          entry.statusNote = plainReason(e as Error);
+        }
+        if (!isCurrent()) return;
+        next.push(entry);
+        setAttempts([...next]);
+      }
+      if (isCurrent() && next.some((entry) => entry.issued)) onSent();
+    } catch (e) {
+      if (isCurrent()) setSendError(plainReason(e as Error));
+    } finally { end(); }
   };
 
-  if (created) {
-    const addr = s.portalHost ? `${location.protocol === "https:" ? "https" : "http"}://${s.portalHost}` : "";
-    const Row = ({ label, value }: { label: string; value: string }) => (
-      <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-        <span class="muted" style={{ width: 80, fontSize: 12 }}>{label}</span>
-        <input class="inp mono" readOnly aria-label={label} value={value} onFocus={(e) => (e.target as HTMLInputElement).select()} style={{ fontSize: 12 }} /><CopyButton text={value} />
-      </div>
-    );
+  const changeAttempt = (entry: InviteAttempt, next: InviteAttempt) =>
+    setAttempts((all) => all?.map((x) => x === entry ? next : x) ?? null);
+
+  const recover = async (entry: InviteAttempt, replace = false) => {
+    const prior = entry.replacementFor ?? entry.issued?.invite?.id;
+    if ((replace && !prior) || !begin()) return;
+    try {
+      if (!await checkActor()) {
+        if (isCurrent()) changeAttempt(entry, { ...entry, statusNote: "The Portal account or permission changed." });
+        return;
+      }
+      const result = replace && prior
+        ? await api.replacePendingInvite(s.account, org, prior)
+        : entry.replacementFor
+          ? await api.findInviteReplacement(s.account, org, entry.replacementFor)
+          : await api.findInviteOperation(s.account, org, entry.reviewed.operationId);
+      if (!isCurrent()) return;
+      if (!matchesScope(result.invite, entry.reviewed) || (prior && result.invite?.id === prior) || (!replace && result.recovered !== true)) {
+        throw new Error("Portal did not confirm the exact invitation.");
+      }
+      let statusNote: string | undefined;
+      const snapshot = batch.current;
+      if (!replace && !entry.replacementFor && snapshot?.entries.some(row => row.operation === entry.reviewed.operationId && row.phase === "uncertain")) {
+        try {
+          const updated = await journal().confirmed(snapshot, entry.reviewed.operationId);
+          if (updated) batch.current = updated;
+          else statusNote = "Portal confirmed this invite, but the saved batch changed.";
+        } catch { statusNote = "Portal confirmed this invite, but Mini could not update its saved check."; }
+      }
+      if (!isCurrent()) return;
+      changeAttempt(entry, {
+        reviewed: entry.reviewed, statusNote,
+        issued: { email: entry.reviewed.email, invite: result.invite,
+          ...(replace && !result.recovered ? { token: result.token, url: result.url } : {}) },
+      });
+      onSent();
+    } catch (e) {
+      if (!isCurrent()) return;
+      changeAttempt(entry, {
+        ...entry, ...(replace ? { replacementFor: prior } : {}),
+        statusNote: `Not confirmed. ${plainReason(e as Error)}`,
+      });
+    } finally { end(); }
+  };
+
+  /** Reopening renders only phases. Names are fetched with an explicit, exact status lookup. */
+  const viewSaved = async () => {
+    if (!begin()) return;
+    setSendError(null);
+    try {
+      if (!await checkActor()) throw new Error("The Portal account or permission changed.");
+      const record = await journal().read();
+      if (!isCurrent()) return;
+      if (record && !await checkActor()) throw new Error("The Portal account or permission changed.");
+      if (!record) { setSendError("There is no saved invitation batch in this workspace."); return; }
+      setChecks({});
+      setSaved(record);
+    } catch (e) { if (isCurrent()) setSendError(plainReason(e as Error)); }
+    finally { end(); }
+  };
+  const readSaved = async (operation: string) => {
+    const shown = saved;
+    if (!shown || !begin()) return;
+    let notice = "";
+    try {
+      if (!await checkActor()) throw new Error("The Portal account or permission changed.");
+      const store = journal();
+      const record = await store.read();
+      const row = record?.entries.find(x => x.operation === operation);
+      if (!isCurrent()) return;
+      if (!record || record.batch !== shown.batch || !row || row.phase === "planned") throw new Error("The saved batch changed. Open it again.");
+      const verified = (receipt: Awaited<ReturnType<typeof api.findInviteOperation>>): Invite => {
+        const inv = receipt?.invite;
+        if (receipt?.recovered !== true || !inv?.id || bare(inv.orgId) !== org || bare(inv.createdBy?.id) !== issuer
+          || typeof inv.email !== "string" || !["pending", "accepted", "revoked", "expired"].includes(inv.status ?? "")) {
+          throw new Error("Portal did not confirm the exact invitation.");
+        }
+        return inv;
+      };
+      const first = verified(await api.findInviteOperation(s.account, org, operation));
+      if (!isCurrent()) return;
+      let current = first;
+      const seen = new Set([first.id]);
+      // Original create receipts remain bound to the original invite. Follow only its exact, read-only replacement chain.
+      while (current.status === "revoked") {
+        if (seen.size > 8) throw new Error("Too many replacements to confirm the current invitation.");
+        let next: Awaited<ReturnType<typeof api.findInviteReplacement>>;
+        try {
+          next = await api.findInviteReplacement(s.account, org, current.id);
+        } catch (error) {
+          if (toPortalError(error).status === 404) break; // An ordinary revoke has no replacement.
+          throw error;
+        }
+        if (!isCurrent()) return;
+        const child = verified(next);
+        if (seen.has(child.id) || child.email.toLowerCase() !== first.email.toLowerCase() || child.role !== first.role
+          || child.expiresAt !== first.expiresAt || !sameIds(child.workspaceIds, first.workspaceIds?.map(bare))
+          || !sameIds(child.projectIds, first.projectIds?.map(bare))) {
+          throw new Error("Portal did not confirm the exact replacement.");
+        }
+        seen.add(child.id);
+        current = child;
+      }
+      if (!isCurrent() || !await checkActor()) return;
+      notice = `${current.email}: ${current.id === first.id ? "" : "replacement "}${current.status}. Codes cannot be recovered here.`;
+      if (row.phase === "uncertain") {
+        const updated = await store.confirmed(record, operation);
+        if (!isCurrent()) return;
+        if (updated) setSaved(updated);
+      }
+    } catch (e) { notice = `Current status not confirmed. ${plainReason(e as Error)}`; }
+    finally { if (isCurrent() && notice) setChecks(prev => ({ ...prev, [operation]: notice })); end(); }
+  };
+  const forget = async (record: InviteBatch | undefined, closeAfter: boolean) => {
+    if (!record || !begin()) return;
+    try {
+      if (!await checkActor()) throw new Error("The Portal account or permission changed.");
+      const removed = await journal().discard(record);
+      if (!isCurrent()) return;
+      if (!removed) throw new Error("The saved batch changed. Open it again; nothing was removed.");
+      setSaved(null); setChecks({}); setSendError(null);
+      if (closeAfter) onClose();
+    } catch (e) { if (isCurrent()) setSendError(plainReason(e as Error)); }
+    finally { end(); }
+  };
+
+  if (liveScope.current !== originalScope.current || contextMoved) return null;
+  if (saved) return <Dialog title="Saved invitation batch"
+    sub="This only checks status. Forgetting the batch will not revoke invitations." width={620} onClose={close}
+    footer={<><Button disabled={busy} onClick={() => void forget(saved, false)}>Forget saved batch</Button><Button kind="primary" disabled={busy} onClick={close}>Close</Button></>}>
+    {saved.entries.map((entry, index) => <div key={entry.operation} style={{ padding: "5px 0" }}>
+      <div><b>Recipient {index + 1}</b>: {entry.phase === "planned" ? "Not attempted" : entry.phase === "confirmed" ? "Creation confirmed" : "Creation uncertain"}</div>
+      {checks[entry.operation] && <div class="hint" role="status">{checks[entry.operation]}</div>}
+      {entry.phase !== "planned" && <Button disabled={busy} onClick={() => void readSaved(entry.operation)}>Check recipient {index + 1}</Button>}
+    </div>)}
+    {sendError && <div class="hint" role="alert">{sendError}</div>}
+  </Dialog>;
+  if (checkOnly) return <>
+    <Button kind="primary" disabled={busy} onClick={() => void viewSaved()}>Open saved batch</Button>
+    {sendError && <p role="status">{sendError}</p>}
+  </>;
+  if (attempts) {
+    const hasLink = attempts.some(entry => entry.issued?.token && entry.issued.url);
+    const hasCodeOnly = attempts.some(entry => entry.issued?.token && !entry.issued.url);
     return (
-      <Dialog title="Invitations created" sub="These codes are shown once. Copy them now; they cannot be shown again." width={620} onClose={onClose} footer={<Button kind="primary" onClick={onClose}>Done</Button>}>
-        {created.ok.map((c) => (
-          <div key={c.email} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-            <div style={{ fontWeight: 600, fontSize: 13 }}>{c.email}</div>
-            {c.url && <Row label="Invite link" value={c.url} />}
-            {c.token ? <Row label="Invite code" value={c.token} /> : <div class="muted" style={{ fontSize: 12.5 }}>The portal did not return a code. Revoke this invitation under Invited and create it again.</div>}
-          </div>
-        ))}
-        {created.ok.length > 0 && <Note>{c_hint(addr)}</Note>}
-        {created.failed.map((f) => <div key={f.email} role="alert" style={{ fontSize: 12.5, color: "var(--danger-ink)" }}>{f.email}: {f.reason}</div>)}
+      <Dialog title="Invitation status" sub="Codes are shown once. Check an uncertain invitation without sending it again." width={620} onClose={close}
+        footer={<><Button disabled={busy} onClick={() => void forget(batch.current, true)}>Forget and close</Button><Button kind="primary" disabled={busy} onClick={close}>Done</Button></>}>
+        {attempts.map((entry) => {
+          const c = entry.issued;
+          const email = entry.reviewed.email;
+          const status = c?.invite?.status ?? c?.invite?.state;
+          const canReplace = !!c?.invite && !c.token && status === "pending" && !entry.replacementFor;
+          return <div key={entry.reviewed.operationId} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            <div style={{ fontWeight: 600, fontSize: 13 }}>{email}</div>
+            {c?.url && <CodeRow label="Invite link" value={c.url} />}
+            {c?.token && <CodeRow label="Invite code" value={c.token} />}
+            {!c?.token && <div class="muted" style={{ fontSize: 12.5 }}>
+              {entry.replacementFor ? "Replacement not confirmed." : status === "pending" ? "Invitation exists, but its original code cannot be shown again."
+                : status === "accepted" ? "This teammate already accepted." : status === "revoked" || status === "expired" ? `This invitation is ${status}.`
+                : "Creation not confirmed."}
+            </div>}
+            {entry.statusNote && <div role="status" class="hint">{entry.statusNote}</div>}
+            {(!c || entry.replacementFor) && <Button disabled={busy} onClick={() => void recover(entry)}>Check invitation</Button>}
+            {canReplace && <>
+              <div class="hint">Replacement stops the old link. The invite keeps the same role, places and expiry.</div>
+              <Button disabled={busy} onClick={() => void recover(entry, true)}>Replace pending invitation</Button>
+            </>}
+          </div>;
+        })}
+        {sendError && <div role="status" class="hint">{sendError}</div>}
+        {(hasLink || hasCodeOnly) && <Note>
+          {hasLink && <>Share the invite link with the intended teammate. They can paste it into <b>Invite link or token</b>. The link fills in the Portal address. </>}
+          {hasCodeOnly && <>Share the invite code and Portal address{s.portalOrigin ? <> <span class="mono">{s.portalOrigin}</span></> : <> from this Portal’s setup</>}. They can enter both in Mini. </>}
+          They’ll find these fields under <b>Join your organisation</b> during setup, or <b>Settings › Accounts › Add account</b> later.
+          {" "}Keep invitations private until they’re accepted or expire.
+        </Note>}
       </Dialog>
     );
   }
@@ -207,23 +551,33 @@ function InviteDialog({ onClose, onSent }: { onClose: () => void; onSent: () => 
   const wsList = wsRes.data ?? [];
   const pendingCount = emails.length + parseEmails(draft, emails).emails.length;
   return (
-    <Dialog title={`Invite people to ${s.org.name}`} sub="Each person gets their own invitation." width={600} onClose={onClose}
-      footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={busy || (!emails.length && !draft.trim())} onClick={send}>{busy ? "Creating…" : sendError ? "Try again" : pendingCount > 1 ? `Create ${pendingCount} invites` : "Create invite"}</Button></>}>
+    <Dialog title={`Invite people to ${s.org.name}`} sub="Each person gets their own invitation." width={600} onClose={close}
+      footer={<><Button disabled={busy} onClick={close}>Cancel</Button><Button disabled={busy} onClick={() => void viewSaved()}>Resume saved batch</Button><Button kind="primary" disabled={busy || (!emails.length && !draft.trim())} onClick={send}>{busy ? "Creating…" : pendingCount > 1 ? `Create ${pendingCount} invites` : "Create invite"}</Button></>}>
       <div>
         <label class="lbl" for="invite-emails">People</label>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 6, padding: 6, borderRadius: 8, background: "var(--field)", boxShadow: bad.length ? "0 0 0 1.5px var(--danger)" : "var(--pill-shadow)" }}>
-          {emails.map((e) => <span key={e} class="chip">{e}<button type="button" aria-label={`Remove ${e}`} onClick={() => setEmails(emails.filter((x) => x !== e))} style={{ all: "unset", cursor: "pointer", marginLeft: 2, color: "var(--muted)" }}>×</button></span>)}
+          {emails.map((e) => <span key={e} class="chip">{e}<button type="button" aria-label={`Remove ${e}`} class="portal-chip-x" onClick={() => setEmails(emails.filter((x) => x !== e))}>×</button></span>)}
           <input id="invite-emails" style={{ flex: 1, minWidth: 180, border: 0, background: "transparent", outline: "none", fontSize: 13, height: 24 }} placeholder={emails.length ? "" : "Add email or paste a list"} value={draft}
             onInput={(e) => { const v = (e.target as HTMLInputElement).value; if (/[\s,;]$/.test(v) || v.includes("\n")) commit(v); else setDraft(v); }}
-            onPaste={(e) => { const t = e.clipboardData?.getData("text") ?? ""; if (/[\s,;]/.test(t.trim())) { e.preventDefault(); commit(draft + " " + t); } }}
+            onPaste={(e) => { const t = e.clipboardData?.getData("text") ?? ""; if (/[\s,;]/.test(t.trim())) { e.preventDefault(); commit(`${draft} ${t}`); } }}
             onBlur={() => draft.trim() && commit()}
             onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); commit(); } else if (e.key === "Backspace" && !draft && emails.length) setEmails(emails.slice(0, -1)); }} />
         </div>
-        {sendError && <div class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>No invitation was created. {sendError}</div>}
+        {sendError && <div class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>{sendError}</div>}
         {bad.length > 0 && <div class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>{bad.join(", ")} {bad.length === 1 ? "is not a valid email address" : "are not valid email addresses"}.</div>}
       </div>
+      <fieldset style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}>
+        <legend class="lbl" style={{ padding: 0 }}>Role</legend>
+        <div class="portal-rolecards">
+          {INVITE_ROLES.map((r) => (
+            <button key={r} type="button" class="portal-cardbtn" aria-pressed={role === r} onClick={() => setRole(r)}>
+              <b>{ROLE_LABEL[r]}</b>
+              <span class="muted">{ROLE_BLURB[r]}</span>
+            </button>
+          ))}
+        </div>
+      </fieldset>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
-        <Select label="Role" value={role} options={INVITE_ROLES.map((r) => ({ value: r, label: ROLE_LABEL[r] }))} onChange={(r) => setRole(r as OrgRole)} hint={ROLE_BLURB[role]} />
         <Select label="Invite expires" value={days} options={EXPIRY} onChange={setDays} />
       </div>
       <div>
@@ -247,8 +601,4 @@ function InviteDialog({ onClose, onSent }: { onClose: () => void; onSent: () => 
 /** The invite dialog's reading of a failed call. */
 export function plainReason(e: Error): string {
   return plainText(e.message);
-}
-
-function c_hint(addr: string) {
-  return <>To join: in Mini open Settings › Accounts › Add account{addr ? <>, enter the portal address <span class="mono">{addr}</span></> : ""} and paste the invite code. Anyone with the code can join until it expires, so share it only with that person.</>;
 }

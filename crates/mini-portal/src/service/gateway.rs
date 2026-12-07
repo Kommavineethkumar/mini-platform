@@ -34,6 +34,11 @@ pub fn month_and_day(ms: i64) -> (String, String) {
     (format!("{y:04}-{m:02}"), format!("{y:04}-{m:02}-{d:02}"))
 }
 
+fn utc_month_start(ms: i64, day: &str) -> i64 {
+    let ordinal = day.rsplit('-').next().and_then(|d| d.parse::<i64>().ok()).unwrap_or(1);
+    (ms.div_euclid(86_400_000) - ordinal + 1) * 86_400_000
+}
+
 // ---------------------------------------------------------------- stored config
 
 /// The stored config with defaults filled in. `providers[].secret` is present here and only here.
@@ -145,19 +150,44 @@ pub fn get(tx: &mut dyn Tx, user: &User, org_key: &str) -> MiniResult<Value> {
     let can_manage = perm::can(tx, user, Perm::ManageOrg, &Target::Org(org.id.clone()))?;
     let row = tx.gateway_config(&org.id)?;
     let cfg = Config::load(row.as_ref());
-    let (month, day) = month_and_day(now_ms());
+    let now = now_ms();
+    let (month, day) = month_and_day(now);
+    let estimate_rows = tx.gateway_booked_estimates_by_workspace(&org.id, utc_month_start(now, &day), now)?;
+    let estimated_total = estimate_rows.iter().fold(0_i64, |sum, (_, cost)| sum.saturating_add(*cost));
+    let estimated_by_ws: std::collections::HashMap<_, _> = estimate_rows.into_iter().collect();
     let total = tx.gateway_usage_sum(&org.id, &UsageFilter { month_ym: month.clone(), ..Default::default() })?;
     let mine = tx.gateway_usage_sum(&org.id, &UsageFilter { month_ym: month.clone(), day_ymd: Some(day), user_id: Some(user.id.clone()), ..Default::default() })?;
+    let booked = tx.gateway_usage_by_workspace(&org.id, &month)?;
+    let booked_by_ws: std::collections::HashMap<_, _> = booked.iter().map(|(id, t)| (id.as_str(), t.cost_micros)).collect();
+    let waiting = tx.gateway_inflight_by_workspace(&org.id, now - super::gateway_log::STALE_WAITING_MS)?;
+    let (waiting_total, unconfirmed_total) = waiting.iter().fold((0_i64, 0_i64), |(sum, unsure), (_, held, unconfirmed)|
+        (sum.saturating_add(*held), unsure.saturating_add(*unconfirmed)));
+    let waiting: std::collections::HashMap<_, _> = waiting.into_iter().map(|(id, held, unconfirmed)| (id, (held, unconfirmed))).collect();
+    let (joint, joint_by_ws) = super::joint_run::commitments(tx, &org.id, &month, None)?;
+    let org_amounts = CapacityAmounts { booked: total.cost_micros, waiting: waiting_total, joint };
+    let org_capacity = org_amounts.view(cfg.monthly_budget_micros, None, estimated_total, unconfirmed_total);
+    let org_remainder = org_amounts.remainder(cfg.monthly_budget_micros);
+    let mut visible_workspaces = std::collections::HashMap::new();
+    let mut workspace_capacity = Vec::new();
+    for ws in tx.workspaces_for_org(&org.id)? {
+        if !can_manage && !perm::can(tx, user, Perm::ViewWorkspace, &Target::Workspace(ws.id.clone()))? { continue; }
+        let (held, unconfirmed) = waiting.get(&ws.id).copied().unwrap_or_default();
+        let amounts = CapacityAmounts {
+            booked: booked_by_ws.get(ws.id.as_str()).copied().unwrap_or(0),
+            waiting: held,
+            joint: joint_by_ws.get(&ws.id).copied().unwrap_or_default(),
+        };
+        let limit = cfg.workspace_budgets.get(&ws.id).and_then(Value::as_i64).unwrap_or(0);
+        workspace_capacity.push(json!({"workspaceId":ws.id, "capacity":amounts.view(limit, org_remainder, estimated_by_ws.get(&ws.id).copied().unwrap_or(0), unconfirmed)}));
+        visible_workspaces.insert(ws.id, ws.name);
+    }
     let mut by_ws = Vec::new();
-    for (ws_id, t) in tx.gateway_usage_by_workspace(&org.id, &month)? {
+    for (ws_id, t) in booked {
         // Workspace names are only shown to people who can see the workspace; others get the spend without a name.
         let name = if ws_id.is_empty() {
             Some("No workspace".to_string())
         } else {
-            match tx.workspace_by_id(&ws_id)? {
-                Some(w) if can_manage || perm::can(tx, user, Perm::ViewWorkspace, &Target::Workspace(w.id.clone()))? => Some(w.name),
-                _ => None,
-            }
+            visible_workspaces.get(&ws_id).cloned()
         };
         let budget = cfg.workspace_budgets.get(&ws_id).and_then(Value::as_i64).unwrap_or(0);
         by_ws.push(json!({
@@ -169,8 +199,10 @@ pub fn get(tx: &mut dyn Tx, user: &User, org_key: &str) -> MiniResult<Value> {
     Ok(json!({
         "gateway": cfg.public(row.as_ref(), can_manage, tx)?,
         "canManage": can_manage,
+        "supportsConditionalSave": true,
         "usage": {
-            "month": month, "spentMicros": total.cost_micros, "remainingMicros": remaining(cfg.monthly_budget_micros, total.cost_micros),
+            "month": month, "spentMicros": total.cost_micros, "remainingMicros": org_remainder.map(|left| left.max(0)),
+            "budgetCapacity": {"organization":org_capacity, "workspaces":workspace_capacity},
             "inputTokens": total.input_tokens, "outputTokens": total.output_tokens, "requests": total.requests,
             "myTodayMicros": mine.cost_micros, "myTodayRemainingMicros": remaining(cfg.per_member_daily_micros, mine.cost_micros),
             "byWorkspace": by_ws,
@@ -262,6 +294,18 @@ pub fn put(tx: &mut dyn Tx, user: &User, org_key: &str, body: Value) -> MiniResu
     perm::require(tx, user, Perm::ManageOrg, &Target::Org(org.id.clone()))?;
     let obj = body.as_object().ok_or_else(|| MiniError::invalid("Send a JSON object."))?;
     let row = tx.gateway_config(&org.id)?;
+    if let Some(v) = obj.get("expectedUpdatedAt") {
+        let expected = if v.is_null() {
+            None
+        } else {
+            Some(v.as_i64().filter(|n| *n >= 0)
+                .ok_or_else(|| MiniError::invalid("expectedUpdatedAt must be the saved gateway timestamp or null."))?)
+        };
+        if expected != row.as_ref().map(|r| r.updated_at) {
+            return Err(MiniError::new(ErrorCode::Conflict, "The gateway settings changed. Review the current settings before saving.")
+                .with_detail(json!({"reason": "gateway_changed"})));
+        }
+    }
     let mut cfg = Config::load(row.as_ref());
     let mut changed: Vec<&str> = Vec::new();
     if let Some(v) = obj.get("enabled") {
@@ -326,7 +370,13 @@ pub fn put(tx: &mut dyn Tx, user: &User, org_key: &str, body: Value) -> MiniResu
     if cfg.enabled && cfg.providers.is_empty() {
         return Err(MiniError::invalid("Add an upstream provider before turning the gateway on."));
     }
-    let new = GatewayConfigRow { org_id: org.id.clone(), config: cfg.stored(), updated_by: user.id.clone(), updated_at: now_ms() };
+    // Two writes in one millisecond (or after a clock adjustment) must still have different review revisions.
+    let now = now_ms();
+    let updated_at = match row.as_ref() {
+        Some(old) if old.updated_at >= now => old.updated_at.checked_add(1).ok_or_else(|| MiniError::internal("The saved gateway timestamp is out of range."))?,
+        _ => now,
+    };
+    let new = GatewayConfigRow { org_id: org.id.clone(), config: cfg.stored(), updated_by: user.id.clone(), updated_at };
     tx.put_gateway_config(&new)?;
     // The audit row (and the `gateway.updated` event built from it) names what changed, never a key.
     audit(
@@ -365,10 +415,88 @@ fn denied(reason: &str, message: String, extra: Value) -> MiniError {
     MiniError::new(ErrorCode::DeniedByRule, message).with_detail(d)
 }
 
+struct CapacityAmounts {
+    booked: i64,
+    waiting: i64,
+    joint: super::joint_run::JointCommitment,
+}
+
+impl CapacityAmounts {
+    fn used(&self) -> i64 {
+        self.booked.saturating_add(self.waiting).saturating_add(self.joint.reserved).saturating_add(self.joint.settled)
+    }
+
+    fn remainder(&self, limit: i64) -> Option<i64> {
+        (limit > 0).then(|| limit.saturating_sub(self.used()))
+    }
+
+    fn view(&self, limit: i64, org_remainder: Option<i64>, booked_estimates: i64, unconfirmed: i64) -> Value {
+        let own = self.remainder(limit);
+        let available = own.into_iter().chain(org_remainder).min().map(|left| left.max(0));
+        json!({
+            "bookedMicros": self.booked, "pendingMicros": self.waiting, "unconfirmedMicros": unconfirmed,
+            "bookedEstimatedMicros": (0..=self.booked).contains(&booked_estimates).then_some(booked_estimates),
+            "jointReservedMicros": self.joint.reserved, "jointSettledMicros": self.joint.settled,
+            "committedMicros": self.used(), "limitMicros": (limit > 0).then_some(limit),
+            "availableMicros": available, "limitedByOrganization": org_remainder.is_some_and(|org| own.is_none_or(|ws| org <= ws)),
+        })
+    }
+}
+
+/// Shared monthly cap snapshots; keep the organization and workspace pools separate.
+pub(super) struct SharedModelCapacity {
+    org: Option<crate::joint_run::Capacity>,
+    workspace: Option<crate::joint_run::Capacity>,
+}
+
+impl SharedModelCapacity {
+    pub(super) fn binding(&self) -> Option<&crate::joint_run::Capacity> {
+        self.org.iter().chain(self.workspace.iter()).min_by_key(|cap| cap.limit_micros.map(|limit| limit.saturating_sub(cap.used_micros)))
+    }
+}
+
+pub(super) fn shared_model_capacity(
+    tx: &mut dyn Tx, org: &str, workspace: &str, now: i64, except_joint: Option<&str>,
+) -> MiniResult<SharedModelCapacity> {
+    let cfg = Config::load(tx.gateway_config(org)?.as_ref());
+    shared_capacity_with_config(tx, org, workspace, now, except_joint, &cfg)
+}
+
+fn shared_capacity_with_config(
+    tx: &mut dyn Tx, org: &str, workspace: &str, now: i64, except_joint: Option<&str>, cfg: &Config,
+) -> MiniResult<SharedModelCapacity> {
+    use crate::joint_run::Capacity;
+    let workspace_limit = cfg.workspace_budgets.get(workspace).and_then(Value::as_i64).unwrap_or(0);
+    let org_limit = cfg.monthly_budget_micros;
+    if org_limit <= 0 && (workspace_limit <= 0 || workspace.is_empty()) {
+        return Ok(SharedModelCapacity { org: None, workspace: None });
+    }
+    let (month, _) = month_and_day(now);
+    let (org_joint, joint_by_ws) = super::joint_run::commitments(tx, org, &month, except_joint)?;
+    let workspace_joint = joint_by_ws.get(workspace).copied().unwrap_or_default();
+    // Like proxy admission, hold still-pending estimates until they are booked or expire.
+    let since = now - super::gateway_log::STALE_WAITING_MS;
+    let mut cap = |scope, workspace: Option<&str>, limit, joint| -> MiniResult<Capacity> {
+        let booked = tx.gateway_usage_sum(org, &UsageFilter {
+            month_ym: month.clone(), workspace_id: workspace.map(str::to_owned), ..Default::default()
+        })?.cost_micros;
+        let waiting = tx.gateway_inflight_micros(org, workspace, None, since)?;
+        Ok(Capacity {
+            scope, limit_micros: Some(limit),
+            used_micros: CapacityAmounts { booked, waiting, joint }.used(),
+        })
+    };
+    Ok(SharedModelCapacity {
+        org: (org_limit > 0).then(|| cap("org", None, org_limit, org_joint)).transpose()?,
+        workspace: (workspace_limit > 0 && !workspace.is_empty())
+            .then(|| cap("workspace", Some(workspace), workspace_limit, workspace_joint)).transpose()?,
+    })
+}
+
 /// `POST /orgs/{org}/gateway/meter`: checks the gateway switch, the model allow-list and the budgets, then records
 /// the request. A refusal records nothing. A refused call is `403 denied_by_rule` with `detail.reason`:
 /// `gateway_disabled`, `model_not_allowed` or `budget_exceeded` (`detail.scope`: `org`, `member` or `workspace`,
-/// with `limitMicros` and `spentMicros`). Cost is what the caller reports; the portal does not price tokens.
+/// with `limitMicros` and `spentMicros` committed to that limit). Cost is reported by the caller, not priced here.
 pub fn meter(tx: &mut dyn Tx, user: &User, org_key: &str, body: Value) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::UseGateway, &Target::Org(org.id.clone()))?;
@@ -391,7 +519,8 @@ pub fn meter(tx: &mut dyn Tx, user: &User, org_key: &str, body: Value) -> MiniRe
     if !cfg.allowed_models.is_empty() && !cfg.allowed_models.contains(&model) {
         return Err(denied("model_not_allowed", format!("The model '{model}' is not allowed by your organization."), json!({"model": model, "allowedModels": cfg.allowed_models})));
     }
-    let (month, day) = month_and_day(now_ms());
+    let now = now_ms();
+    let (month, day) = month_and_day(now);
     let month_filter = UsageFilter { month_ym: month.clone(), ..Default::default() };
     let over = |scope: &str, limit: i64, spent: i64| {
         denied(
@@ -400,17 +529,13 @@ pub fn meter(tx: &mut dyn Tx, user: &User, org_key: &str, body: Value) -> MiniRe
             json!({"scope": scope, "period": month, "limitMicros": limit, "spentMicros": spent, "requestMicros": cost}),
         )
     };
-    let org_spent = tx.gateway_usage_sum(&org.id, &month_filter)?.cost_micros;
-    if cfg.monthly_budget_micros > 0 && org_spent + cost > cfg.monthly_budget_micros {
-        return Err(over("org", cfg.monthly_budget_micros, org_spent));
-    }
-    let ws_budget = cfg.workspace_budgets.get(&ws_id).and_then(Value::as_i64).unwrap_or(0);
-    if ws_budget > 0 && !ws_id.is_empty() {
-        let spent = tx.gateway_usage_sum(&org.id, &UsageFilter { workspace_id: Some(ws_id.clone()), ..month_filter.clone() })?.cost_micros;
-        if spent + cost > ws_budget {
-            return Err(over("workspace", ws_budget, spent));
+    let capacity = shared_capacity_with_config(tx, &org.id, &ws_id, now, None, &cfg)?;
+    if let Some((cap, limit)) = capacity.binding().and_then(|cap| cap.limit_micros.map(|limit| (cap, limit))) {
+        if cap.used_micros.saturating_add(cost) > limit {
+            return Err(over(cap.scope, limit, cap.used_micros));
         }
     }
+    let org_spent = tx.gateway_usage_sum(&org.id, &month_filter)?.cost_micros;
     let mine_today = tx.gateway_usage_sum(&org.id, &UsageFilter { day_ymd: Some(day.clone()), user_id: Some(user.id.clone()), ..month_filter.clone() })?.cost_micros;
     if cfg.per_member_daily_micros > 0 && mine_today + cost > cfg.per_member_daily_micros {
         return Err(over("member", cfg.per_member_daily_micros, mine_today));
@@ -419,7 +544,7 @@ pub fn meter(tx: &mut dyn Tx, user: &User, org_key: &str, body: Value) -> MiniRe
     let spent = org_spent + cost;
     Ok(json!({
         "allowed": true, "model": model, "month": month, "spentMicros": spent,
-        "remainingMicros": remaining(cfg.monthly_budget_micros, spent),
+        "remainingMicros": capacity.org.and_then(|cap| cap.available()).map(|free| free - cost),
         "memberTodayMicros": mine_today + cost, "memberTodayRemainingMicros": remaining(cfg.per_member_daily_micros, mine_today + cost),
     }))
 }
@@ -449,6 +574,8 @@ pub struct ProxyRoute {
     pub model: String,
     /// Remaining org budget for the month in micro-USD (`None` = unlimited).
     pub remaining_micros: Option<i64>,
+    /// Estimated amount held atomically in the Gateway decision log before forwarding.
+    pub held_micros: i64,
 }
 
 impl std::fmt::Debug for ProxyRoute {
@@ -479,10 +606,21 @@ fn pick_provider<'a>(cfg: &'a Config, wire: Wire, model: &str, kind_hint: Option
         .ok_or_else(|| MiniError::invalid("The organization has no upstream provider with a key for this API."))
 }
 
+/// The caller-supplied part of a proxied request that [`proxy_preflight`] checks.
+#[derive(Clone, Copy)]
+pub struct ProxyAsk<'a> {
+    pub org_key: &'a str,
+    pub workspace: Option<&'a str>,
+    pub model: Option<&'a str>,
+    pub kind_hint: Option<&'a str>,
+    pub client_request_id: Option<&'a str>,
+}
+
 /// Checks before a request is forwarded: the caller may use the gateway (and see the `X-Mini-Workspace` workspace), the gateway is
-/// on, the model is allowed and no budget is already used up. Same refusals as [`meter`] (`gateway_disabled`, `model_not_allowed`,
+/// on, the model is allowed and its estimate fits the shared monthly budget. Same refusals as [`meter`] (`gateway_disabled`, `model_not_allowed`,
 /// `budget_exceeded`); nothing is recorded. The reply names the provider whose stored key the portal will use.
-pub fn proxy_preflight(tx: &mut dyn Tx, user: &User, org_key: &str, workspace: Option<&str>, wire: Wire, model: Option<&str>, kind_hint: Option<&str>) -> MiniResult<ProxyRoute> {
+pub fn proxy_preflight(tx: &mut dyn Tx, user: &User, wire: Wire, ask: &ProxyAsk<'_>, estimate: impl FnOnce(&str) -> i64) -> MiniResult<ProxyRoute> {
+    let ProxyAsk { org_key, workspace, model, kind_hint, client_request_id } = *ask;
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::UseGateway, &Target::Org(org.id.clone()))?;
     let sent = model_name(model.unwrap_or_default(), "model")?;
@@ -503,35 +641,34 @@ pub fn proxy_preflight(tx: &mut dyn Tx, user: &User, org_key: &str, workspace: O
         return Err(denied("model_not_allowed", format!("The model '{model}' is not allowed by your organization."), json!({"model": model, "allowedModels": cfg.allowed_models})));
     }
     let secret = provider.secret.clone().ok_or_else(|| MiniError::invalid("The organization's provider has no key set."))?;
-    let (month, day) = month_and_day(now_ms());
+    // Tell an authorized retry about an existing outcome even if the hold now consumes its budget.
+    super::gateway_log::check_duplicate(tx, &org.id, &user.id, client_request_id)?;
+    let now = now_ms();
+    let (month, day) = month_and_day(now);
     let month_filter = UsageFilter { month_ym: month.clone(), ..Default::default() };
-    // Calls already admitted but not yet booked count at their admission estimate (a stale `waiting` row no longer does),
-    // so concurrent calls cannot all pass while the ledger still shows room.
-    let since = now_ms() - super::gateway_log::STALE_WAITING_MS;
-    let over = |scope: &str, limit: i64, spent: i64| {
-        denied("budget_exceeded", format!("The {scope} budget is used up."), json!({"scope": scope, "period": month, "limitMicros": limit, "spentMicros": spent}))
-    };
-    let org_used = if cfg.monthly_budget_micros > 0 {
-        let spent = tx.gateway_usage_sum(&org.id, &month_filter)?.cost_micros
-            + tx.gateway_inflight_micros(&org.id, None, None, since)?;
-        if spent >= cfg.monthly_budget_micros {
-            return Err(over("org", cfg.monthly_budget_micros, spent));
+    let since = now - super::gateway_log::STALE_WAITING_MS;
+    let capacity = shared_capacity_with_config(tx, &org.id, &ws_id, now, None, &cfg)?;
+    let binding = capacity.binding();
+    if let Some(cap) = binding {
+        // A model not in Portal's pricing table cannot enter a finite monthly pool on a guessed rate.
+        if crate::gateway_proxy::pricing::known_rate(&model).is_none() {
+            return Err(denied("pricing_unavailable", "Portal has no price for this model under the monthly budget.".into(),
+                json!({"scope":cap.scope, "period":month})));
         }
-        spent
-    } else { 0 };
-    let ws_budget = cfg.workspace_budgets.get(&ws_id).and_then(Value::as_i64).unwrap_or(0);
-    if ws_budget > 0 && !ws_id.is_empty() {
-        let spent = tx.gateway_usage_sum(&org.id, &UsageFilter { workspace_id: Some(ws_id.clone()), ..month_filter.clone() })?.cost_micros
-            + tx.gateway_inflight_micros(&org.id, Some(&ws_id), None, since)?;
-        if spent >= ws_budget {
-            return Err(over("workspace", ws_budget, spent));
+    }
+    let held = estimate(&model);
+    if let Some((cap, limit)) = binding.and_then(|cap| cap.limit_micros.map(|limit| (cap, limit))) {
+        if cap.used_micros >= limit || cap.used_micros.saturating_add(held) > limit {
+            return Err(denied("budget_exceeded", format!("This request’s estimate does not fit the {} budget.", cap.scope),
+                json!({"scope":cap.scope,"period":month,"limitMicros":limit,"spentMicros":cap.used_micros,"requestMicros":held})));
         }
     }
     if cfg.per_member_daily_micros > 0 {
         let spent = tx.gateway_usage_sum(&org.id, &UsageFilter { day_ymd: Some(day), user_id: Some(user.id.clone()), ..month_filter })?.cost_micros
             + tx.gateway_inflight_micros(&org.id, None, Some(&user.id), since)?;
         if spent >= cfg.per_member_daily_micros {
-            return Err(over("member", cfg.per_member_daily_micros, spent));
+            return Err(denied("budget_exceeded", "The member budget is used up.".into(),
+                json!({"scope":"member","period":month,"limitMicros":cfg.per_member_daily_micros,"spentMicros":spent})));
         }
     }
     Ok(ProxyRoute {
@@ -542,14 +679,15 @@ pub fn proxy_preflight(tx: &mut dyn Tx, user: &User, org_key: &str, workspace: O
         base_url: provider.base_url.clone(),
         secret,
         model,
-        remaining_micros: remaining(cfg.monthly_budget_micros, org_used).as_i64(),
+        remaining_micros: capacity.org.and_then(|cap| cap.available()),
+        held_micros: held,
     })
 }
 
 /// Books a finished (or cut-off) proxied request in the usage ledger. Never refuses: a request that went over its budget
 /// is booked at what it cost, and the next pre-flight stops the spending.
-pub fn proxy_settle(tx: &mut dyn Tx, route: &ProxyRoute, input_tokens: i64, output_tokens: i64, cost_micros: i64) -> MiniResult<()> {
-    let (month, day) = month_and_day(now_ms());
+pub fn proxy_settle(tx: &mut dyn Tx, route: &ProxyRoute, input_tokens: i64, output_tokens: i64, cost_micros: i64, settled_at: i64) -> MiniResult<()> {
+    let (month, day) = month_and_day(settled_at);
     let add = UsageTotals {
         input_tokens: input_tokens.clamp(0, MAX_TOKENS),
         output_tokens: output_tokens.clamp(0, MAX_TOKENS),
@@ -573,6 +711,8 @@ mod tests {
         assert_eq!(month_and_day(1_798_761_599_000).1, "2026-12-31");
         assert_eq!(month_and_day(1_798_761_600_000).0, "2027-01");
         assert_eq!(month_and_day(-1).1, "1969-12-31");
+        assert_eq!(utc_month_start(1_798_761_599_000, "2026-12-31"), 1_796_083_200_000);
+        assert_eq!(utc_month_start(1_798_761_600_000, "2027-01-01"), 1_798_761_600_000);
     }
 
     #[test]

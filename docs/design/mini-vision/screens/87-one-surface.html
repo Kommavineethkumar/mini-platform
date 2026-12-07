@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 87 One surface</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* apps/teamboard/src/styles.css, the rules this screen uses, verbatim from 21-teamboard.html */
+.mk-app .tb .grow { flex: 1; min-width: 0; }
+.mk-app .tb { position: relative; display: flex; flex-direction: column; height: 100%; min-width: 0; background: var(--ground); overflow: hidden; }
+.mk-app .tb-head { flex: none; padding: 12px 16px 8px; display: flex; flex-direction: column; gap: 8px; border-bottom: 1px solid var(--hair); background: var(--ground); }
+.mk-app .tb-pad { padding: 16px 20px; max-width: 520px; }
+.mk-app .tb-empty { flex: 1; display: flex; align-items: center; justify-content: center; }
+.mk-app .tb-cols { flex: 1; min-height: 0; overflow: auto; padding: 14px 16px 18px; display: flex; gap: 12px; align-items: flex-start; scroll-padding: 16px; }
+.mk-app .tb .col { width: 272px; flex: none; max-height: 100%; display: flex; flex-direction: column; background: var(--wash); border-radius: 10px; box-shadow: inset 0 0 0 1px var(--hair); transition: box-shadow 120ms ease, background-color 120ms ease; }
+.mk-app .tb .col.over { box-shadow: inset 0 0 0 1.5px var(--progress); background: var(--progress-wash); }
+.mk-app .tb .col-head { flex: none; display: flex; align-items: center; gap: 7px; padding: 8px 6px 4px 10px; min-height: 32px; }
+.mk-app .tb .col-dot { --hue: var(--faint); width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--hue); }
+.mk-app .tb-cols > .col:nth-child(5n+5) .col-dot { --hue: var(--agent); }
+.mk-app .tb .col-head .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: 12.5px; color: var(--ink); }
+.mk-app .tb .col-count { font: 500 11.5px/1 var(--mono); font-variant-numeric: tabular-nums; color: var(--muted); flex: none; }
+.mk-app .tb .col-body { min-height: 0; overflow-y: auto; padding: 4px 8px 8px; display: flex; flex-direction: column; gap: 6px; }
+.mk-app .tb .col-empty { font-size: 12px; color: var(--faint); text-align: center; padding: 14px 0 12px; }
+.mk-app .tb .drop-line { height: 2px; border-radius: 1px; background: var(--progress); margin: -2px 2px; flex: none; }
+.mk-app .tb .task { display: flex; flex-direction: column; gap: 7px; width: 100%; box-sizing: border-box; text-align: left; border: 0; border-radius: 8px; padding: 9px 11px; background: var(--raised); box-shadow: 0 0 0 1px var(--hair); transition: box-shadow 120ms ease, opacity 120ms ease; flex: none; cursor: default; }
+.mk-app .tb .task[draggable="true"] { cursor: grab; }
+.mk-app .tb .task:hover { box-shadow: 0 0 0 1px var(--hair2); }
+.mk-app .tb .task.sel { box-shadow: 0 0 0 1.5px var(--ink); }
+.mk-app .tb .task.dragging { opacity: .4; }
+.mk-app .tb .task.skel { cursor: default; }
+.mk-app .tb .task:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.mk-app .tb .t-title { font-size: 13px; font-weight: 500; line-height: 1.35; color: var(--ink); overflow-wrap: anywhere; }
+.mk-app .tb .t-labels { display: flex; flex-wrap: wrap; gap: 4px; }
+.mk-app .tb .t-meta { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--muted); min-width: 0; }
+.mk-app .tb .t-meta .who { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 0 1 auto; }
+.mk-app .tb .col { width: auto; flex: 1; min-width: 0; }
+/* Canvas stage (apps/canvas: .canvas-app .bar/.stage, from 39-canvas.html); stickies are the canvas's sticky shape */
+.canvas-app { position: relative; display: flex; flex-direction: column; height: 100%; min-width: 0; background: var(--ground); color: var(--ink); }
+.canvas-app .bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 6px 10px; border-bottom: 1px solid var(--hair); background: var(--side); }
+.canvas-app .stage { position: relative; flex: 1; min-width: 0; overflow: hidden; background-image: radial-gradient(var(--hair2) 1px, transparent 1px); background-size: 18px 18px; }
+.canvas-app .stage.over, .mk-app .tb.over .tb-cols { box-shadow: inset 0 0 0 2px var(--progress); background-color: var(--progress-wash); }
+.cv-sticky { position: absolute; width: 168px; min-height: 120px; padding: 12px; border: 0; border-radius: 4px; text-align: left; font: inherit; font-size: var(--fs-sm); color: #3b3418; background: #f7e58c; box-shadow: 0 2px 6px rgba(0,0,0,.14); display: flex; flex-direction: column; gap: 6px; }
+.cv-sticky.mine { background: #ffd8a8; }
+.cv-sticky .st { margin-top: auto; font-size: var(--fs-meta); opacity: .75; }
+/* Notes pane (apps/notes: .notes .editor .bar / .md-body as in 03-approval.html) */
+.os-note { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--ground); }
+.os-note .bar { display: flex; align-items: center; gap: 8px; padding: 8px 14px; border-bottom: 1px solid var(--hair); }
+.os-note .md { padding: 18px 26px; overflow: auto; line-height: 1.6; font-size: 14px; }
+.os-note .md h1 { margin: 0 0 4px; }
+.os-title { font: inherit; font-size: 22px; font-weight: 650; border: 0; background: transparent; color: var(--ink); width: 100%; padding: 2px 0; }
+.os-title:focus { outline: none; box-shadow: 0 2px 0 var(--progress); }
+.os-drag { display: inline-flex; align-items: center; gap: 6px; cursor: grab; }
+.os-shapes { display: flex; gap: 6px; flex-wrap: wrap; margin: 10px 0 4px; }
+.os-flash { animation: os-flash 1s var(--ease) 1; }
+@keyframes os-flash { 0%, 40% { box-shadow: 0 0 0 2px var(--progress), 0 2px 6px rgba(0,0,0,.14); } 100% { } }
+@media (prefers-reduced-motion: reduce) { .os-flash { animation: none; } }
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+  // One record, three shapes. Fictional content.
+  const STATUSES = ["To do", "Doing", "Done"];
+  const fresh = () => ({ title: "Launch checklist", status: "To do", board: false, canvas: false, gone: false });
+  let O = fresh();
+  const OTHER_TASKS = { "To do": [["Press notes for Ines", "Ines Calder"]], Doing: [["Screenshots, Paper material", "Tomas Reyes"]], Done: [["Pick the launch date", "Sam Rivera"]] };
+  const noteHtml = `<div class="mk-app"><div class="os-note"><div class="bar"><span class="os-drag" draggable="true" id="os-grip" title="Drag onto the board or the canvas" aria-hidden="true">${I("move", 13)}<span class="muted" style="font-size:var(--fs-meta)">Drag me</span></span><span style="flex:1"></span><span id="os-status"></span><button type="button" class="btn sm" id="os-show" aria-haspopup="menu">${I("layers", 13)}Show as</button></div>
+    <div class="md" id="os-gone" hidden><div class="muted" style="padding:40px 0;text-align:center">Launch checklist was deleted from every place it was shown.</div></div><div class="md" id="os-md"><label class="muted" for="os-title" style="font-size:var(--fs-meta)">Title, shared by every shape</label><input id="os-title" class="os-title" autocomplete="off">
+      <div class="os-shapes" id="os-shapes" aria-live="polite"></div>
+      <ul><li>Copy freeze on Friday</li><li>Screenshots from the Paper material</li><li>Press notes to Ines by Monday</li><li>Book the launch call</li></ul>
+      <p class="muted" style="font-size:var(--fs-sm)">No export, no convert. Drop is a promise: one record, many shapes.</p></div></div></div>`;
+  const boardHtml = `<div class="mk-app"><div class="tb" id="os-board"><div class="tb-head"><div class="tb-head-row"><b>Launch</b><span class="tb-head-sub muted">3 people · drop the note here</span></div></div><div class="tb-cols" id="os-cols"></div></div></div>`;
+  const canvasHtml = `<div class="mk-app"><div class="canvas-app"><div class="bar"><b style="font-size:var(--fs-sm)">Launch map</b><span style="flex:1"></span><button type="button" class="btn sm ghost" id="os-reset">${I("refresh", 13)}Reset</button></div><div class="stage" id="os-stage" aria-label="Canvas"></div></div></div>`;
+  const f = Mini.frame({
+    sidebar: { workspace: "Atlas", sections: [{ title: "Launch", rows: [{ app: "notes", title: "Launch checklist", sel: true }, { app: "teamboard", title: "Launch" }, { app: "canvas", title: "Launch map" }] }] },
+    title: "Launch", sub: "Notes, Team board, Canvas",
+    panes: [{ app: "notes", title: "Launch checklist", html: noteHtml }, { app: "teamboard", title: "Launch", html: boardHtml, width: 1.3 }, { app: "canvas", title: "Launch map", html: canvasHtml }],
+    focus: 0, island: null,
+  });
+  const $ = (s) => f.main.querySelector(s);
+  const live = document.createElement("div"); live.setAttribute("role", "status"); live.style.cssText = "position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)"; f.shell.appendChild(live);
+  const say = (t) => (live.textContent = t);
+  const PILL = { "To do": ["var(--fill2)", "var(--muted)"], Doing: ["var(--progress-wash)", "var(--progress-ink)"], Done: ["var(--ok-wash)", "var(--ok-ink)"] };
+  const pill = (s) => `<span style="display:inline-flex;align-items:center;font-size:calc(11.5px * var(--text-scale));line-height:1;padding:4px 8px;border-radius:999px;background:${PILL[s][0]};color:${PILL[s][1]};font-weight:500">${esc(s)}</span>`;
+
+  function draw(flash) {
+    $("#os-gone").hidden = !O.gone; $("#os-md").hidden = O.gone;
+    if (!O.gone) {
+      const t = $("#os-title"); if (document.activeElement !== t) t.value = O.title;
+      $("#os-status").innerHTML = pill(O.status);
+      $("#os-shapes").innerHTML = `<span class="muted" style="font-size:var(--fs-meta)">Also shown as:</span> ${O.board ? `<span class="chip">${Mini.appIcon("teamboard", 12)}Board card</span>` : ""}${O.canvas ? `<span class="chip">${Mini.appIcon("canvas", 12)}Canvas sticky</span>` : ""}${!O.board && !O.canvas ? `<span class="muted" style="font-size:var(--fs-meta)">nowhere else yet</span>` : ""}`;
+    }
+    $("#os-cols").innerHTML = STATUSES.map((s) => {
+      const mine = !O.gone && O.board && O.status === s;
+      const others = OTHER_TASKS[s].map(([t, w]) => `<div class="task"><div class="t-title">${esc(t)}</div><div class="t-meta">${Mini.avatar(w, 16)}<span class="who">${esc(w)}</span></div></div>`).join("");
+      return `<div class="col"><div class="col-head"><span class="col-dot"></span><span class="name">${s}</span><span class="col-count">${OTHER_TASKS[s].length + (mine ? 1 : 0)}</span></div><div class="col-body">${mine ? `<button type="button" class="task${flash === "board" ? " os-flash" : ""}" id="os-card" aria-label="${esc(O.title)}, ${s}. Press to move to the next status">${""}<div class="t-title">${esc(O.title)}</div><div class="t-meta">${I("note", 12)}<span class="who">From Notes · press to move on</span></div></button>` : ""}${others}</div></div>`;
+    }).join("");
+    $("#os-stage").innerHTML = `<div class="cv-sticky" style="left:30px;top:40px" aria-label="Sticky: Tone, calm and plain">Tone: calm and plain<span class="st">Tomas</span></div>
+      <div class="cv-sticky" style="left:60px;top:300px" aria-label="Sticky: Who reads the press notes">Who reads the press notes?<span class="st">Ines</span></div>
+      ${!O.gone && O.canvas ? `<button type="button" class="cv-sticky mine${flash === "canvas" ? " os-flash" : ""}" id="os-sticky" style="left:110px;top:160px" aria-label="${esc(O.title)}, ${O.status}. Press to move to the next status"><b>${esc(O.title)}</b>4 items<span class="st">${esc(O.status)} · same record as the note</span></button>` : ""}`;
+  }
+  function send(where) {
+    if (O.gone) return;
+    if (O[where]) { say("Already shown there"); return; }
+    O[where] = true; draw(where);
+    Mini.toast({ text: where === "board" ? "Shown on the board" : "Shown on the canvas", sub: "Same record. Rename or move it anywhere and the others follow.", icon: "layers", undo: () => { O[where] = false; draw(); }, ms: 4000 });
+  }
+  function cycle() { O.status = STATUSES[(STATUSES.indexOf(O.status) + 1) % 3]; draw(); say("Launch checklist is now " + O.status + " in Notes, the board and the canvas"); }
+  function del() {
+    const n = 1 + (O.board ? 1 : 0) + (O.canvas ? 1 : 0);
+    const d = Mini.dialog({ title: "Delete " + O.title + "?", sub: `It disappears from ${n} place${n > 1 ? "s" : ""}`, width: 440,
+      html: `<ul style="margin:0;padding-left:18px;line-height:1.7"><li>The note in Notes</li>${O.board ? "<li>The card on the Launch board</li>" : ""}${O.canvas ? "<li>The sticky on Launch map</li>" : ""}</ul><p class="muted" style="font-size:var(--fs-sm);margin:10px 0 0">Undo for 10 minutes, from the toast or Edit › Undo.</p>`,
+      footer: `<span style="flex:1"></span><button type="button" class="btn" data-x="no">Cancel</button><button type="button" class="btn danger" data-x="yes">Delete from ${n} place${n > 1 ? "s" : ""}</button>` });
+    d.el.querySelector('[data-x="no"]').focus();
+    d.el.addEventListener("click", (e) => { const b = e.target.closest("[data-x]"); if (!b) return; d.close(); if (b.dataset.x === "yes") { const keep = { ...O }; O.gone = true; draw(); Mini.toast({ text: "Deleted from " + n + " places", sub: "Undo for 10 minutes", icon: "trash", undo: () => { O = keep; O.gone = false; draw(); }, ms: 8000 }); } });
+  }
+
+  f.main.addEventListener("input", (e) => { if (e.target.id === "os-title") { O.title = e.target.value || "Untitled"; draw(); } });
+  f.main.addEventListener("click", (e) => {
+    if (e.target.closest("#os-card, #os-sticky")) { cycle(); const id = e.target.closest("#os-card") ? "#os-card" : "#os-sticky"; $(id) && $(id).focus(); return; }
+    if (e.target.closest("#os-reset")) { O = fresh(); draw(); return; }
+    const sh = e.target.closest("#os-show"); if (sh) {
+      Mini.menu(sh, [{ icon: "kanban", label: "Card on the Launch board", check: O.board, onClick: () => send("board") }, { icon: "note", label: "Sticky on Launch map", check: O.canvas, onClick: () => send("canvas") }, "-", { icon: "refresh", label: "Next status (" + STATUSES[(STATUSES.indexOf(O.status) + 1) % 3] + ")", onClick: cycle }, "-", { icon: "trash", label: "Delete everywhere…", danger: true, onClick: del }], { label: "Show as" });
+    }
+  });
+  // Drag between panes: the board's and the canvas's drop zones light up while the note is held.
+  let dragging = false;
+  f.main.addEventListener("dragstart", (e) => { if (e.target.id !== "os-grip") return; dragging = true; e.dataTransfer && e.dataTransfer.setData("text/plain", "mini-object:launch-checklist"); $("#os-board").classList.add("over"); $("#os-stage").classList.add("over"); });
+  f.main.addEventListener("dragend", () => { dragging = false; $("#os-board").classList.remove("over"); $("#os-stage").classList.remove("over"); });
+  f.main.addEventListener("dragover", (e) => { if (dragging && e.target.closest && e.target.closest("#os-board, #os-stage")) e.preventDefault(); });
+  f.main.addEventListener("drop", (e) => { if (!dragging) return; const z = e.target.closest && e.target.closest("#os-board, #os-stage"); if (!z) return; e.preventDefault(); send(z.id === "os-board" ? "board" : "canvas"); });
+  draw();
+})();
+</script>
+</body>
+</html>

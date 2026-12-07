@@ -1,0 +1,26 @@
+{
+  "actionId": "mini.fixture.service-record",
+  "revisions": {
+    "1": {
+      "input": "serviceKey",
+      "output": "status",
+      "scope": "fixture.service-record.read",
+      "sideEffect": "read",
+      "description": "Read the status of a synthetic service."
+    },
+    "2": {
+      "input": "recordId",
+      "output": "state",
+      "scope": "fixture.service-record.read",
+      "sideEffect": "read",
+      "description": "Read the state of a synthetic service."
+    },
+    "3": {
+      "input": "recordId",
+      "output": "state",
+      "scope": "fixture.service-record.read",
+      "sideEffect": "read",
+      "description": "Read the state of a synthetic service."
+    }
+  }
+}

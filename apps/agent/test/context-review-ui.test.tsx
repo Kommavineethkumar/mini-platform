@@ -4,12 +4,13 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { contextItemId, type ConsumedContext, type ContextItem, type ContextReview, type ContextScope } from "../src/core/context-review";
+import { contextItemId, contextItems, type ConsumedContext, type ContextItem, type ContextReview, type ContextScope } from "../src/core/context-review";
 import type { ContextAttachment, Conversation, Run } from "../src/core/types";
 import { ConsumedContextView, ContextReviewPanel } from "../src/ui/ContextReviewPanel";
 import * as reviews from "../src/ui/controllerContextReview";
 import type { ContextReviewState, UiState } from "../src/ui/uiState";
-import { FakePlatform, opts } from "./fake";
+import { FakePlatform, done, opts, text } from "./fake";
+import { runTurn } from "../src/core/loop";
 
 const root = document.createElement("div");
 document.body.append(root);
@@ -70,6 +71,56 @@ describe("context review panel (Prompt 35)", () => {
     await act(async () => { [...root.querySelectorAll("button")].find((b) => b.textContent === "Launch")!.click(); await Promise.resolve(); });
     expect(c.launchReview).toHaveBeenCalled();
     expect(launched).toHaveBeenCalledWith("go");
+  });
+
+  it("lets a reviewer identify captures with the same title and URL without leaking them to consumption history", async () => {
+    const c = controller();
+    const prefix = "A shared introductory paragraph that is longer than the attachment chip preview. ";
+    const secret = "sk-abcdefghijklmnopqrstuvwx";
+    const captures: ContextAttachment[] = [
+      { kind: "page", label: "Release notes", url: "https://a.test/changes?private=query-marker",
+        text: `${prefix}ALPHA`, excerpt: `${prefix}ALPHA` },
+      { kind: "page", label: "Release notes", url: "https://a.test/changes?private=query-marker",
+        text: `${prefix}BRAVO ${secret}`, excerpt: `${prefix}BRAVO ${secret}` },
+    ];
+    const items = await contextItems({ scope: ALPHA, attachments: captures });
+    const initial = review({ attachments: captures, preview: { ...review().preview, items } });
+    await act(() => { render(<ContextReviewPanel c={c as never} s={{ contextReview: initial } as never} />, root); });
+    await vi.waitFor(() => expect(root.querySelectorAll("details")).toHaveLength(2));
+    const preview = [...root.querySelectorAll("details")];
+    expect(preview[0].textContent).toContain("a.test/changes");
+    expect(preview[0].textContent).toContain("ALPHA");
+    expect(preview[1].textContent).toContain("BRAVO");
+    expect(root.textContent).not.toContain(secret);
+    expect(root.textContent).not.toContain("query-marker");
+    const remove = need([...need(preview[1]?.closest("li"), "preview item").querySelectorAll("button")].find(b => b.textContent === "Remove"), "Remove button");
+    await act(() => { remove.click(); });
+    expect(c.toggleReviewItem).toHaveBeenCalledWith(items[1].id);
+    expect(JSON.stringify(items)).not.toContain("BRAVO");
+    const scripted = new FakePlatform({ script: [[text("ok"), done()]] });
+    const destination = { provider: "mock", model: "test-model" };
+    const sent = await runTurn(scripted, {
+      text: "Review the remaining capture", attachments: captures,
+      options: opts({ ...destination, scope: ALPHA, context: ALPHA, memory: false }),
+      contextReview: { scope: ALPHA, destination,
+        items: [{ id: items[0].id, revision: items[0].revision }], removed: [items[1].id] },
+    });
+    expect(scripted.requests).toHaveLength(1);
+    const request = JSON.stringify(scripted.requests[0]);
+    expect(request).toContain("ALPHA");
+    expect(request).not.toContain("BRAVO");
+    expect(request).not.toContain(secret);
+    expect(sent.run.consumedContext?.sent.map(item => item.id)).toEqual([items[0].id]);
+    expect(JSON.stringify(sent.run.consumedContext)).not.toContain("ALPHA");
+
+    const replaced = [
+      captures[0], { ...captures[1], text: `${prefix}CHARLIE`, excerpt: `${prefix}CHARLIE` },
+    ];
+    await act(() => { render(<ContextReviewPanel c={c as never}
+      s={{ contextReview: { ...initial, attachments: replaced } } as never} />, root); });
+    await vi.waitFor(() => expect(root.querySelectorAll("details")).toHaveLength(1));
+    expect(root.textContent).not.toContain("BRAVO");
+    expect(root.textContent).not.toContain("CHARLIE");
   });
 
   it("a reopened draft that changed is marked, cannot launch, and offers a fresh review", async () => {
@@ -184,3 +235,8 @@ describe("controller review steps (Prompt 35)", () => {
     expect(sent[0].review.items[0].revision).not.toBe(original.revision);
   });
 });
+
+function need<T>(v: T | null | undefined, what: string): T {
+  if (v == null) throw new Error(`missing ${what}`);
+  return v;
+}

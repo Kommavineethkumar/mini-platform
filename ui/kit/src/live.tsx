@@ -10,6 +10,7 @@ import type { JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { peerHue, peerInitials, peerShape } from "./collab";
 import { Button, Icon, MenuItem, MenuSep, Pill, Popover } from "./components";
+import { frameHidden, onFrameHidden } from "./motion";
 
 // ---------------------------------------------------------------- structural types
 
@@ -147,14 +148,24 @@ export function useLiveSession(session: LiveSessionLike | null | undefined): Liv
   return snap;
 }
 
-/** The time, kept current while `active`: a countdown and an elapsed clock need a tick of their own. */
+/**
+ * The time, kept current while `active`: a countdown and an elapsed clock need a tick of their own. The tick stops
+ * while the frame is hidden (parked by the shell or in a hidden window) and catches up at once when it is shown.
+ */
 export function useLiveNow(active: boolean, everyMs = 1000): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!active) return;
-    setNow(Date.now());
-    const t = setInterval(() => setNow(Date.now()), everyMs);
-    return () => clearInterval(t);
+    let t: ReturnType<typeof setInterval> | undefined;
+    const follow = (hidden: boolean) => {
+      if (hidden) { clearInterval(t); t = undefined; return; }
+      if (t !== undefined) return;
+      setNow(Date.now());
+      t = setInterval(() => setNow(Date.now()), everyMs);
+    };
+    follow(frameHidden());
+    const off = onFrameHidden(follow);
+    return () => { off(); clearInterval(t); };
   }, [active, everyMs]);
   return now;
 }

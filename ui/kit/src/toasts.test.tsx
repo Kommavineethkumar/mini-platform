@@ -1,0 +1,107 @@
+// @vitest-environment happy-dom
+// ToastStack measures each toast's natural height (scrollHeight, a forced layout) only when the toasts or their
+// content change, or when a ResizeObserver reports a card resized; a hover or a re-render with the same toasts reads
+// no layout.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { ToastStack, type StackToast } from "./toasts";
+
+let root: HTMLElement;
+let reads = 0;
+/** Natural heights by toast text; a toast whose text is not listed is 44 px tall. */
+let tall: Record<string, number> = {};
+const observers: FakeObserver[] = [];
+class FakeObserver {
+  targets = new Set<Element>();
+  constructor(readonly cb: ResizeObserverCallback) { observers.push(this); }
+  observe(el: Element) { this.targets.add(el); }
+  unobserve(el: Element) { this.targets.delete(el); }
+  disconnect() { this.targets.clear(); }
+  fire() { this.cb([], this as unknown as ResizeObserver); }
+}
+const realRO = globalThis.ResizeObserver;
+
+beforeEach(() => {
+  reads = 0;
+  tall = {};
+  observers.length = 0;
+  globalThis.ResizeObserver = FakeObserver as unknown as typeof ResizeObserver;
+  vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(function (this: HTMLElement) {
+    reads++;
+    return tall[this.querySelector(".tt")?.textContent ?? ""] ?? 44;
+  });
+  root = document.createElement("div");
+  document.body.appendChild(root);
+});
+afterEach(() => {
+  act(() => { render(null, root); });
+  root.remove();
+  vi.restoreAllMocks();
+  globalThis.ResizeObserver = realRO;
+});
+
+const show = (items: StackToast[]) => act(() => { render(<ToastStack items={items} onDismiss={() => {}} />, root); });
+const section = () => {
+  const el = root.querySelector<HTMLElement>("section.mini-toasts");
+  if (!el) throw new Error("no toast region");
+  return el;
+};
+/** The stacked offset (`--y`) of each card, front first. */
+const offsets = () => [...root.querySelectorAll<HTMLElement>(".mini-toast")].map((el) => el.style.getPropertyValue("--y"));
+
+describe("ToastStack layout reads", () => {
+  it("reads no layout on a hover or a re-render with the same toasts", () => {
+    const a: StackToast = { id: 1, text: "Installed Notes" }, b: StackToast = { id: 2, text: "Saved", actions: [{ label: "Undo", run: () => {} }] };
+    show([a, b]);
+    const settled = reads;
+    expect(settled).toBeGreaterThan(0);
+    for (let i = 0; i < 5; i++) show([a, b]);
+    // The shell rebuilds the item objects on every render: equal content is not re-measured either.
+    show([{ ...a }, { ...b, actions: [{ label: "Undo", run: () => {} }] }]);
+    act(() => { section().dispatchEvent(new Event("mouseenter")); });
+    act(() => { section().dispatchEvent(new Event("mouseleave")); });
+    expect(reads).toBe(settled);
+  });
+
+  it("re-measures when a toast is added or its text changes, and stacks by the new heights", () => {
+    const copied: StackToast = { id: 2, text: "Copied" };
+    show([copied]);
+    tall = { "Uploading a much longer name that wraps": 70 };
+    // The last item is the front of the stack.
+    show([copied, { id: 1, text: "Uploading" }]);
+    expect(offsets()).toEqual(["0", "52"]);
+    const before = reads;
+    show([copied, { id: 1, text: "Uploading a much longer name that wraps" }]);
+    expect(reads).toBeGreaterThan(before);
+    expect(offsets()).toEqual(["0", "78"]);
+  });
+
+  it("re-measures in the next frame when the observer reports a resize (a narrower window, a text-scale change)", async () => {
+    const a: StackToast = { id: 1, text: "Synced" }, b: StackToast = { id: 2, text: "Shared" };
+    show([a, b]);
+    expect(offsets()).toEqual(["0", "52"]);
+    const ro = observers.at(-1);
+    if (!ro) throw new Error("no observer");
+    expect(ro.targets.size).toBe(2);
+    tall = { Shared: 90 };
+    const before = reads;
+    act(() => { ro.fire(); ro.fire(); });
+    // Nothing is read inside the observer callback itself.
+    expect(reads).toBe(before);
+    await act(async () => { await new Promise((r) => requestAnimationFrame(() => r(undefined))); });
+    expect(offsets()).toEqual(["0", "98"]);
+    expect(reads - before).toBe(2); // one measure of both cards for the two notifications
+    show([a]);
+    expect(observers.at(-1)?.targets.size).toBe(1);
+  });
+
+  it("without ResizeObserver, measures on every render as before", () => {
+    globalThis.ResizeObserver = undefined as unknown as typeof ResizeObserver;
+    const a: StackToast = { id: 1, text: "Synced" };
+    show([a]);
+    const settled = reads;
+    show([a]);
+    expect(reads).toBeGreaterThan(settled);
+  });
+});

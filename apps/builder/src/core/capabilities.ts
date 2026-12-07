@@ -4,13 +4,13 @@
 import type { CapDraft } from "./types";
 
 export const CAPABILITY_IDS = [
-  "storage.kv", "storage.person", "host.fs", "host.git", "host.pty", "host.process", "net.fetch", "host.webview", "vault", "model",
-  "actions.invoke", "notify", "portal.api", "shell.views", "activity.read", "browser.data", "schedule", "device.microphone",
+  "storage.kv", "storage.docs", "storage.person", "host.fs", "host.git", "host.pty", "host.process", "net.fetch", "host.webview", "vault", "model",
+  "actions.invoke", "notify", "portal.api", "shell.views", "activity.read", "browser.data", "schedule", "speech", "device.microphone",
   "shell.sidebar", "host.service", "host.metrics", "system.read", "collab.messages",
 ] as const;
 
 /** Granted without a review prompt (crates/mini-contract AUTO_GRANTED). */
-export const AUTO_GRANTED: readonly string[] = ["storage.kv", "notify", "shell.sidebar"];
+export const AUTO_GRANTED: readonly string[] = ["storage.kv", "storage.docs", "notify", "shell.sidebar"];
 
 /** The ones a starter app is likely to want, in the order Builder lists them. The rest sit under "More". */
 export const COMMON: readonly string[] = ["storage.kv", "notify", "host.fs", "net.fetch", "schedule", "actions.invoke", "shell.views", "model"];
@@ -35,6 +35,7 @@ export function review(c: Pick<CapDraft, "id" | "hosts" | "roots" | "mode">): Re
   const rw = c.mode === "rw";
   switch (id) {
     case "storage.kv": return { id, title: "Its own storage", sentence: "Keep its own data on this Mac", sensitive: false };
+    case "storage.docs": return { id, title: "Its own search index", sentence: "Search its own documents in this workspace", sensitive: false };
     case "host.fs": return { id, title: rw ? "Files (read and change)" : "Files (read)", sentence: `${rw ? "Read and change" : "Read"} files in ${roots.length ? join(roots) : "folders you pick"}`, sensitive: rw };
     case "host.git": return { id, title: rw ? "Git (read and change)" : "Git (read)", sentence: `${rw ? "See and change (stage, commit, worktrees)" : "See (status, diffs, history)"} git repositories in ${roots.length ? join(roots) : "folders you pick"}`, sensitive: rw };
     case "host.pty": return { id, title: "Terminal", sentence: "Open terminal sessions on this Mac", sensitive: true };
@@ -51,6 +52,7 @@ export function review(c: Pick<CapDraft, "id" | "hosts" | "roots" | "mode">): Re
     case "portal.api": return { id, title: "Portal", sentence: "Talk to your organisation's portal as you", sensitive: true };
     case "shell.views": return { id, title: "Other apps", sentence: "Open other apps and hand them what to do", sensitive: false };
     case "schedule": return { id, title: "Schedule", sentence: "Run its own actions on a schedule while Mini is open", sensitive: false };
+    case "speech": return { id, title: "Speech on this device", sentence: "Download speech models to this computer when you ask, and remove them", sensitive: false };
     case "device.microphone": return { id, title: "Microphone", sentence: "Use your microphone while you talk to it", sensitive: true };
     case "activity.read": return { id, title: "Activity log", sentence: "Read the activity log", sensitive: true };
     case "host.metrics": return { id, title: "Mini's own resource use", sentence: "See how much memory, processor and disk space Mini itself uses (never your other programs)", sensitive: false };
@@ -116,6 +118,7 @@ export function toManifestCapability(c: CapDraft): Record<string, unknown> {
 
 const USES: Record<string, RegExp> = {
   "storage.kv": /["']storage\.kv["']|\bmini\.kv\b/,
+  "storage.docs": /["']storage\.docs["']|\bindexedSearchKeys\s*\(/,
   "storage.person": /["']storage\.person["']/,
   "host.fs": /["']host\.fs["']|\bmini\.fs\b/,
   "host.git": /["']host\.git["']|\bmini\.git\b/,
@@ -132,6 +135,7 @@ const USES: Record<string, RegExp> = {
   "activity.read": /["']activity\.read["']|\bmini\.activity\b/,
   "browser.data": /["']browser\.data["']/,
   "schedule": /["']schedule["']/,
+  "speech": /["']speech["']/,
   "device.microphone": /["']device\.microphone["']/,
   "shell.sidebar": /["']shell\.sidebar["']|\bmini\.sidebar\b/,
   "host.service": /["']host\.service["']/,

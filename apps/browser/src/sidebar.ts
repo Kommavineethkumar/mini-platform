@@ -1,8 +1,8 @@
 // The Browser's side of Mini's sidebar: publish every tab as a `shell.sidebar` entry and answer what the person does there
 // (`sidebar.activate/close/snooze/move/action`). The shell draws the list; this file only keeps the entries true.
-import { effect } from "@preact/signals";
+import { computed, effect } from "@preact/signals";
 import { MiniApiError } from "@mini/sdk";
-import { buildEntries, CommandError, diffEntries, planCommand, type Effect, type SidebarEntry } from "./core/sidebar";
+import { buildEntries, CommandError, diffEntries, planCommand, type Effect, type SentEntry, type SidebarEntry } from "./core/sidebar";
 import { KV } from "./core/types";
 import { OWNER_TTL, type Owners } from "./core/ownership";
 import { snoozeLabel } from "./core/snooze";
@@ -24,12 +24,41 @@ export const WAKE_SCHEDULE = "snooze.wake";
 
 // ---------------------------------------------------------------- publishing
 
-/** id -> JSON of the entry the host holds from us; null = the host's copy is unknown, send everything with `set`. */
-let sent: Map<string, string> | null = null;
+/** id -> what the host holds from us; null = the host's copy is unknown, send everything with `set`. */
+let sent: Map<string, SentEntry> | null = null;
 let timer: ReturnType<typeof setTimeout> | null = null;
 let inflight = false, again = false;
 let backoffUntil = 0;
-export const publishStats = { sets: 0, upserts: 0, removes: 0, errors: 0 };
+export const publishStats = { sets: 0, upserts: 0, removes: 0, errors: 0, ownerReads: 0 };
+
+/**
+ * How long a known owners map is trusted before a publish reads it from storage again. Other views' claims reach
+ * `owners` through the ownership beat (every 3.5 s, and at once over the BroadcastChannel), so reading storage on every
+ * publish only paid a host round trip per page event; a publish still reads when the map has gone this long unchanged.
+ */
+export const OWNERS_FRESH_MS = 3000;
+let ownersSeen: Owners | undefined;
+let ownersSeenAt = 0;
+
+async function freshOwners(now: number, force: boolean): Promise<void> {
+  if (owners.value !== ownersSeen) { ownersSeen = owners.value; ownersSeenAt = now; }
+  if (!force && now - ownersSeenAt < OWNERS_FRESH_MS) return;
+  publishStats.ownerReads++;
+  const latest = await mini.kv.get<Owners>(KV.owners).catch(() => undefined);
+  ownersSeenAt = Date.now();
+  if (latest && JSON.stringify(latest) !== JSON.stringify(owners.value)) owners.value = latest;
+  ownersSeen = owners.value;
+}
+
+/**
+ * The parts of `pages` an entry is built from (holder, engine, spinner). Progress, titles and load timestamps change
+ * far more often and show nowhere in the sidebar, so the publisher follows this key rather than `pages` itself.
+ */
+const pagesShape = computed(() => {
+  let key = "";
+  for (const [id, p] of Object.entries(pages.value)) key += `${id}\u0001${p.wvId ?? ""}\u0001${p.engine ?? ""}\u0001${p.loading ? 1 : 0}\u0002`;
+  return key;
+});
 
 /**
  * What the sidebar is told about each tab's holder. A page held here reports its own live state; a holder that stopped
@@ -70,8 +99,8 @@ export async function publishNow(): Promise<void> {
   try {
     do {
       again = false;
-      const latestOwners = await mini.kv.get<Owners>(KV.owners).catch(() => undefined);
-      if (latestOwners && JSON.stringify(latestOwners) !== JSON.stringify(owners.value)) owners.value = latestOwners;
+      // A full resync (first publish, new workspace, after an error) starts from storage's owners map.
+      await freshOwners(Date.now(), sent === null);
       const next = currentEntries();
       if (sent === null) {
         await sidebarCap("set", { entries: next });
@@ -103,7 +132,7 @@ export function startSidebarPublisher(): () => void {
   if (standalone && !hasHost()) return () => {};
   const stop = effect(() => {
     // Read everything an entry is built from so the effect re-runs when any of it changes.
-    void [tabs.value, activeTab.value?.id, pages.value, owners.value, audible.value, tabMuteStatus.value, siteIcons.value, thumbs.value, engineList.value, siteRules.value, currentEngine.value];
+    void [tabs.value, activeTab.value?.id, pagesShape.value, owners.value, audible.value, tabMuteStatus.value, siteIcons.value, thumbs.value, engineList.value, siteRules.value, currentEngine.value];
     schedulePublish();
   });
   // The workspace changed: the host keeps entries per workspace, so what it holds for the new one is unknown.
@@ -115,7 +144,7 @@ export function startSidebarPublisher(): () => void {
 const hasHost = () => typeof location !== "undefined" && new URLSearchParams(location.search).has("host");
 
 /** Forget what the host holds (tests, and after the host restarts). */
-export const resetPublished = () => { sent = null; backoffUntil = 0; };
+export const resetPublished = () => { sent = null; backoffUntil = 0; ownersSeen = undefined; ownersSeenAt = 0; };
 
 // ---------------------------------------------------------------- snooze wake-up (headless worker + this view)
 

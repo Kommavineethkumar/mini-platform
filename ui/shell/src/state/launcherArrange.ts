@@ -1,7 +1,8 @@
 // Where a launcher tile can be opened (docs/design/continuous-sidebar-and-modular-surfaces.md § 4.1): the four arrange
 // targets, which of them an app can take right now and why not, and the geometry of a tile drag (the drop zones at the
 // window's edges, the place among the pins). Pure: no store, no DOM. state/launcher.ts runs the chosen target.
-import type { InstalledApp, Slot } from "@mini/types";
+import type { Slot } from "@mini/types";
+import type { ShellApp } from "../api/client";
 
 export type ArrangeTarget = "attach-right" | "split" | "dock-bottom" | "window";
 export interface ArrangeOption { id: ArrangeTarget; label: string; icon: string; shortcut: string; enabled: boolean; reason?: string }
@@ -21,7 +22,7 @@ export const ARRANGE_TARGETS: readonly ArrangeTarget[] = ["attach-right", "split
 export const DRAG_THRESHOLD = 6;
 
 /** Every slot an app's views offer (a view that declares none is a pane). */
-export function appSlotsOf(app: Pick<InstalledApp, "manifest">): Slot[] {
+export function appSlotsOf(app: Pick<ShellApp, "manifest">): Slot[] {
   const out = new Set<Slot>();
   for (const v of app.manifest.views ?? []) for (const s of v.slots ?? ["pane"]) out.add(s);
   // A view that can fill the page can also be a column (state/store.ts `withPane`).
@@ -29,12 +30,12 @@ export function appSlotsOf(app: Pick<InstalledApp, "manifest">): Slot[] {
   return [...out];
 }
 /** The app's first view that offers `slot`. */
-export function viewForSlot(app: Pick<InstalledApp, "manifest">, slot: Slot): string | undefined {
+export function viewForSlot(app: Pick<ShellApp, "manifest">, slot: Slot): string | undefined {
   return (app.manifest.views ?? []).find((v) => (v.slots ?? ["pane"]).includes(slot))?.id;
 }
 
 /** The four targets for `app`, in shortcut order. Unavailable ones stay in the list with the reason. */
-export function arrangeOptions(app: Pick<InstalledApp, "manifest">, ctx: ArrangeContext): ArrangeOption[] {
+export function arrangeOptions(app: Pick<ShellApp, "manifest">, ctx: ArrangeContext): ArrangeOption[] {
   const name = app.manifest.name;
   const full = ctx.paneCount >= ctx.maxPanes;
   const narrow = ctx.maxPanes === 1;

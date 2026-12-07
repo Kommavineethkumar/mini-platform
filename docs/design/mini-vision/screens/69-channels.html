@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 69 Chat channels pairing</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* Settings building blocks, verbatim from ui/shell/src/pages/settings/settingsUi.css */
+.set-group { background: var(--raised); border-radius: var(--r-xl); box-shadow: var(--card-shadow); padding: 2px 16px; }
+.set-group-head { padding: 12px 0 2px; }
+.set-group-head .t { font-size: var(--fs-body); font-weight: 600; }
+.set-group-head .s { font-size: var(--fs-sm); color: var(--muted); margin-top: 2px; }
+.set-row { display: flex; align-items: center; gap: 16px; padding: 12px 0; border-top: 1px solid var(--hair); border-radius: var(--r-sm); }
+.set-row:first-child, .set-group-head + .set-row { border-top: 0; }
+.set-row .tx { flex: 1; min-width: 0; }
+.set-row .ti { display: flex; align-items: center; gap: 6px; font-size: var(--fs-body); font-weight: 500; }
+.set-row .su { font-size: var(--fs-sm); color: var(--muted); margin-top: 2px; }
+.set-layout > nav .row { margin: 0 6px; width: calc(100% - 12px); border: 0; text-align: left; background: transparent; }
+.set-layout > nav .row[aria-current] { background: var(--sel); font-weight: 600; }
+.sg-lock { display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-sm); color: var(--muted); }
+/* Agent chat (apps/agent/src/ui/agent.css, scoped under .ag) */
+.ag { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--ground); }
+.ag .ag-scroll { flex: 1; min-height: 0; overflow: auto; }
+.ag .ag-thread { max-width: 760px; margin: 0 auto; padding: 18px 18px 24px; display: flex; flex-direction: column; gap: 12px; }
+.ag .msg-user { align-self: flex-end; max-width: 80%; background: var(--fill2); border-radius: 14px; padding: 9px 14px; font-size: 14px; line-height: 1.45; }
+.ag .msg-agent { font-size: 14px; line-height: 1.55; }
+.ag .md p { margin: 0 0 8px; } .ag .md > :last-child { margin-bottom: 0; }
+.ag .req { border-radius: 12px; background: var(--agent-wash); box-shadow: inset 0 0 0 1px var(--agent-line); padding: 12px 14px; display: flex; gap: 10px; align-items: flex-start; }
+.ag .req .q { font-weight: 650; font-size: 13.5px; }
+.ag .req .sub { color: var(--muted); font-size: 12.5px; margin-top: 2px; }
+.ag .ask-acts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.ag .mk-mark { display: inline-flex; align-items: center; gap: 5px; font-size: var(--fs-meta); color: var(--muted); }
+.ag .composer-wrap { flex: none; padding: 0 18px 14px; }
+.ag .composer { background: var(--raised); border-radius: 14px; box-shadow: var(--pill-shadow); padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+/* Four-cell approval card, as in 03-approval.html (TRUST-SPEC.md 5.1) */
+.mk-cells { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0; border-radius: 10px; background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair); }
+.mk-cells > div { padding: 9px 12px 10px; min-width: 0; border-left: 1px solid var(--hair); }
+.mk-cells > div:first-child { border-left: 0; }
+.mk-cells dt { font-size: var(--fs-meta); color: var(--muted); font-weight: 500; margin: 0 0 3px; }
+.mk-cells dd { margin: 0; font-size: calc(13px * var(--text-scale)); font-weight: 550; line-height: 1.3; overflow-wrap: anywhere; display: flex; gap: 5px; align-items: flex-start; }
+.mk-cells dd .s { display: block; font-weight: 400; color: var(--muted); font-size: var(--fs-meta); margin-top: 2px; }
+.mk-cells .no { color: var(--danger-ink); } .mk-cells .yes { color: var(--ok-ink); } .mk-cells .part { color: var(--warn-ink); }
+.mk-trust-note { font-size: calc(12px * var(--text-scale)); color: var(--muted); }
+.ag .steps { background: var(--wash); border-radius: 14px; padding: 10px 14px; display: flex; flex-direction: column; gap: 2px; box-shadow: var(--canvas-shadow); }
+.dark .ag .steps { background: rgba(14,16,15,.86); box-shadow: 0 0 0 1px var(--ns-glass-border), inset 0 1px 0 rgba(255,255,255,.04); }
+.ag .steps-head { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); padding: 0 0 4px; }
+.ag .step { display: flex; align-items: center; gap: 10px; min-height: 28px; font-size: 13px; border: 0; background: transparent; width: 100%; text-align: left; padding: 0 4px; border-radius: 6px; color: var(--ink); }
+.ag .step:hover { background: var(--hover); }
+.ag .step .t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ag .step .a { font-family: var(--mono); font-feature-settings: var(--mono-features); font-variant-numeric: tabular-nums; letter-spacing: 0; font-size: 11.5px; color: var(--muted); flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ag .step.ok .sicon { color: var(--ok); }
+.ag .step.running .sicon, .ag .step.waiting .sicon { color: var(--agent); }
+.ag .step.denied .t, .ag .step.error .t { color: var(--danger-ink); }
+.ag .sicon { width: 16px; height: 16px; flex: none; display: inline-flex; align-items: center; justify-content: center; }
+.ag .result { background: var(--raised); border-radius: 8px; box-shadow: var(--canvas-shadow); padding: 8px 10px; font-size: 12px; }
+.ag .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+/* A third-party team chat shown in the Browser (its own quiet look, like .mk-web in screens.css) */
+.cw { position: absolute; inset: 0; display: flex; flex-direction: column; background: #fff; color: #1d1d1f; font: 14px/1.45 system-ui, -apple-system, sans-serif; color-scheme: light; }
+.cw-top { height: 44px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 16px; border-bottom: 1px solid #e7e5e0; font-weight: 700; }
+.cw-top .s { font-weight: 400; color: #777; font-size: 13px; }
+.cw-list { flex: 1; min-height: 0; overflow: auto; padding: 10px 0; }
+.cw-m { display: flex; gap: 10px; padding: 6px 16px; }
+.cw-m .av { width: 32px; height: 32px; border-radius: 6px; flex: none; display: grid; place-items: center; color: #fff; font-weight: 700; font-size: 13px; }
+.cw-m .h { font-size: 13px; } .cw-m .h b { margin-right: 6px; } .cw-m .h span { color: #888; font-size: 12px; }
+.cw-m .h .app { background: #ecebe7; color: #555; border-radius: 3px; padding: 0 4px; font-size: 10.5px; font-weight: 700; margin-right: 6px; }
+.cw-card { border: 1px solid #dedbd4; border-left: 4px solid #e8833a; border-radius: 6px; padding: 10px 12px; margin-top: 6px; max-width: 560px; }
+.cw-cells { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 8px 0; font-size: 12.5px; }
+.cw-cells .k { color: #888; font-size: 11.5px; } .cw-cells .no { color: #b42318; }
+.cw-btn { font: 600 13px system-ui, sans-serif; border: 1px solid #c9c4b8; background: #fff; color: #1d1d1f; border-radius: 6px; padding: 5px 12px; margin-right: 6px; }
+.cw-btn.go { background: #1f7a4d; border-color: #1f7a4d; color: #fff; }
+.cw-btn:disabled { opacity: .5; }
+.cw-in { flex: none; margin: 0 16px 14px; border: 1px solid #cfccc5; border-radius: 8px; display: flex; gap: 6px; padding: 6px 6px 6px 10px; align-items: center; }
+.cw-in input { flex: 1; border: 0; outline: 0; font: inherit; background: transparent; color: #1d1d1f; }
+.cw-in:focus-within { border-color: #6b8afd; box-shadow: 0 0 0 2px rgba(107,138,253,.25); }
+.cw-in.as-other { border-color: #a98bff; }
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+  const PILL = { ok: ["var(--ok-wash)", "var(--ok-ink)"], agent: ["var(--agent-wash)", "var(--agent-ink)"], warn: ["var(--warn-wash)", "var(--warn-ink)"], danger: ["var(--danger-wash)", "var(--danger-ink)"], neutral: ["var(--fill2)", "var(--muted)"] };
+  const pill = (kind, text, icon) => { const [bg, fg] = PILL[kind] || PILL.neutral; return `<span class="mk-pill" style="display:inline-flex;align-items:center;gap:5px;font-size:calc(11.5px * var(--text-scale));line-height:1;padding:4px 8px;border-radius:999px;background:${bg};color:${fg};white-space:nowrap;flex:none;font-weight:500">${icon ? I(icon, 11) : ""}${esc(text)}</span>`; };
+  const UNDO_ICON = { no: "warn", yes: "history", part: "clock" };
+  const cells = (c) => `<dl class="mk-cells" aria-label="What, where, cost, undo">
+    <div><dt>What</dt><dd><span>${c.what}${c.whatSub ? `<span class="s">${c.whatSub}</span>` : ""}</span></dd></div>
+    <div><dt>Where</dt><dd><span>${c.where}${c.whereSub ? `<span class="s">${c.whereSub}</span>` : ""}</span></dd></div>
+    <div><dt>Cost</dt><dd><span>${c.cost}${c.costSub ? `<span class="s">${c.costSub}</span>` : ""}</span></dd></div>
+    <div><dt>Undo</dt><dd class="${c.undoKind || "no"}"><span style="display:flex;padding-top:1px">${I(UNDO_ICON[c.undoKind || "no"], 13)}</span><span>${c.undo}${c.undoSub ? `<span class="s">${c.undoSub}</span>` : ""}</span></dd></div>
+  </dl>`;
+
+  const now = () => { const t = new Date(); return String(t.getHours()).padStart(2, "0") + ":" + String(t.getMinutes()).padStart(2, "0"); };
+  const chat = `<div class="mk-app"><div class="cw"><div class="cw-top"># finance-ops <span class="s">7 members · Mini app <span id="cw-pair">not paired</span></span></div>
+    <div class="cw-list" id="cw-list" aria-live="polite">
+      <div class="cw-m"><span class="av" style="background:#7a6ff0">J</span><div><div class="h"><b>jordan</b><span>08:41</span></div>Q3 numbers are due Friday, can someone send Northwind the summary?</div></div>
+      <div class="cw-m"><span class="av" style="background:#2f8f6a">R</span><div><div class="h"><b>riley</b><span>08:44</span></div>On it, I'll get Mini to do it from my phone.</div></div>
+    </div>
+    <form class="cw-in" id="cw-form"><label class="sr-only" for="cw-text">Message #finance-ops</label><input id="cw-text" autocomplete="off"><span id="cw-as" style="font-size:12px;color:#888">as @riley (you)</span><button type="submit" class="cw-btn go">Send</button></form>
+  </div></div>`;
+  const set = `<div class="mk-app"><div style="position:absolute;inset:0;overflow:auto;background:var(--ground)"><div style="max-width:620px;margin:0 auto;padding:22px 24px;display:flex;flex-direction:column;gap:16px">
+    <div><h1 class="t-head" style="margin:0">Remote channels</h1><div class="muted" style="font-size:var(--fs-sm);margin-top:2px">Send Mini a task from a chat. A chat is a remote, never a key.</div></div>
+    <div class="set-group"><div class="set-row"><div class="tx"><div class="ti">Channel</div><div class="su">Where Mini takes tasks from.</div></div>
+      <div role="radiogroup" aria-label="Channel" class="mini-seg" id="ch-seg">${["Slack", "Telegram", "Discord"].map((t, i) => `<button type="button" role="radio" aria-checked="${i === 0}" ${i === 0 ? 'style="background:var(--raised);box-shadow:var(--pill-shadow)"' : ""}>${t}</button>`).join("")}</div></div>
+      <div class="set-row"><div class="tx"><div class="ti">Pairing</div><div class="su" id="p-su">Not paired. Mini on studio-mac doesn't listen to any chat.</div></div><div id="p-ctl"><button type="button" class="btn primary" id="p-go">Pair #finance-ops</button></div></div>
+      <div class="set-row"><div class="tx"><div class="ti">Who may give tasks</div><div class="su">Only you, @riley. Others in the channel are told no.</div></div><span class="sg-lock">${I("user", 12)}@riley</span></div></div>
+    <div class="set-group"><div class="set-group-head"><div class="t">What a yes in chat can cover</div><div class="s">The chat gets the same card and verbs, but only buttons a chat may press.</div></div>
+      ${[["Reads and edits", "Allow once or for this task, from the chat", "ok", "In chat"], ["Sends or publishes", "Opens Mini on your Mac or the Companion", "warn", "On a device"], ["Spends money", "Opens Mini on your Mac or the Companion", "warn", "On a device"], ["Deletes", "Opens Mini on your Mac or the Companion", "warn", "On a device"]].map(([t, s, k, p]) => `<div class="set-row"><div class="tx"><div class="ti">${t}</div><div class="su">${s}</div></div>${pill(k, p, k === "warn" ? "lock" : "check")}</div>`).join("")}</div>
+    <div style="display:flex;gap:6px"><button type="button" class="btn sm ghost" id="other">${I("users", 13)}Someone else in the channel asks</button><button type="button" class="btn sm ghost" id="restart">${I("refresh", 13)}Start over</button></div>
+  </div></div></div>`;
+  const f = Mini.frame({
+    sidebar: { workspace: "Harbour Studio", user: "Sam Rivera", pins: ["browser", "notes", "files", "schedule"], sections: [{ title: "Open", rows: [{ icon: "globe", title: "#finance-ops", sel: true }, { icon: "gear", title: "Remote channels" }] }, { title: "Chats and runs", rows: [{ icon: "agent", title: "Q3 summary for Northwind", agent: true, dim: true }] }] },
+    band: { url: "chat.harbour.example/finance-ops", secure: true },
+    panes: [{ app: "browser", title: "#finance-ops", html: chat, width: 1.2 }, { app: "settings", appName: "Settings", icon: "gear", title: "Remote channels", html: set, width: 1 }],
+    focus: 0,
+  });
+  const C = f.bodies[0], S = f.bodies[1], list = C.querySelector("#cw-list"), inp = C.querySelector("#cw-text");
+  let stage = 0, paired = false, asOther = false, n = 0;
+  const msg = (who, color, html, app) => { list.insertAdjacentHTML("beforeend", `<div class="cw-m"><span class="av" style="background:${color}">${who[0].toUpperCase()}</span><div style="min-width:0"><div class="h"><b>${who}</b>${app ? `<span class="app">APP</span>` : ""}<span>${now()}</span></div>${html}</div></div>`); list.scrollTop = list.scrollHeight; };
+  const mini = (html) => msg("Mini", "#e8833a", html, true);
+  const cwCells = (c) => `<div class="cw-cells"><div><div class="k">What</div>${c.what}</div><div><div class="k">Where</div>${c.where}</div><div><div class="k">Cost</div>${c.cost}</div><div><div class="k">Undo</div><span class="${c.no ? "no" : ""}">${c.undo}</span></div></div>`;
+  const prefill = () => { inp.value = asOther ? "@Mini delete the archive folder in Finance" : !paired ? "" : stage === 1 ? "@Mini draft the Q3 summary for Northwind from the budget note, then email it to accounts@northwind.example" : ""; };
+
+  S.querySelector("#p-go").addEventListener("click", () => {
+    S.querySelector("#p-su").textContent = "Paste this line in #finance-ops within 5 minutes. It works once.";
+    S.querySelector("#p-ctl").innerHTML = `<span class="mono-box" style="font-family:var(--mono);padding:4px 10px;border-radius:6px;background:var(--wash)">/mini pair 4827-KQ</span>`;
+    inp.value = "/mini pair 4827-KQ"; inp.focus();
+  });
+  C.querySelector("#cw-form").addEventListener("submit", (e) => {
+    e.preventDefault(); const t = inp.value.trim(); if (!t) return;
+    if (asOther) { msg("jordan", "#7a6ff0", esc(t)); inp.value = ""; asOther = false; C.querySelector("#cw-as").textContent = "as @riley (you)"; C.querySelector("#cw-form").classList.remove("as-other");
+      setTimeout(() => mini(`Sorry @jordan, I only take tasks here from @riley. Nothing was done.`), 400); return; }
+    msg("riley", "#2f8f6a", esc(t)); inp.value = "";
+    if (!paired && /^\/mini pair/.test(t)) {
+      setTimeout(() => { paired = true; stage = 1; mini(`Paired with <b>studio-mac</b>. I'll take tasks here from @riley. I'll ask in this channel for reads and edits; sends, payments and deletes open Mini on your Mac or phone.`);
+        C.querySelector("#cw-pair").textContent = "paired with studio-mac"; S.querySelector("#p-su").textContent = "Paired with #finance-ops at " + now() + ". Tasks from @riley only.";
+        S.querySelector("#p-ctl").innerHTML = `<button type="button" class="btn" id="p-off">Unpair</button>`; S.querySelector("#p-off").addEventListener("click", restart); prefill(); }, 400);
+      return;
+    }
+    if (paired && stage === 1) {
+      stage = 2;
+      setTimeout(() => { mini(`Working on it in Mini. Read <i>Q3 budget</i> and 4 invoices.`); }, 300);
+      setTimeout(() => card("edit"), 700);
+    }
+  });
+  function card(kind) {
+    const id = "cc" + ++n;
+    if (kind === "edit") mini(`<div class="cw-card" id="${id}"><b>Allow: add the summary to the note Q3 budget?</b>${cwCells({ what: "Edit 1 note, +6 lines", where: "Notes on studio-mac", cost: "Free", undo: "7 days" })}<button type="button" class="cw-btn go" data-c="once">Allow once</button><button type="button" class="cw-btn" data-c="task">Allow for this task</button><button type="button" class="cw-btn" data-c="deny">Don't allow</button></div>`);
+    else mini(`<div class="cw-card" id="${id}"><b>Allow: send an email to accounts@northwind.example?</b>${cwCells({ what: "Send 1 email, 92 words", where: "Mail → northwind.example", cost: "Free", undo: "Can't be undone", no: true })}<div style="font-size:12.5px;color:#666;margin-bottom:8px">A yes for sending can't be given from a chat.</div><button type="button" class="cw-btn go" data-c="open">Open Mini to approve</button><button type="button" class="cw-btn" data-c="deny">Don't allow</button></div>`);
+    const el = list.querySelector("#" + id);
+    el.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-c]"); if (!b) return; const c = b.dataset.c;
+      if (c === "open") { b.disabled = true; b.textContent = "Waiting on studio-mac…"; mac(el); return; }
+      el.querySelectorAll("button").forEach((x) => (x.disabled = true));
+      el.insertAdjacentHTML("beforeend", `<div style="font-size:12.5px;color:#666;margin-top:6px">${c === "deny" ? "Declined by @riley in chat." : (c === "once" ? "Allowed once" : "Allowed for this task") + " by @riley in chat."}</div>`);
+      if (c === "deny") return setTimeout(() => mini("Stopped. Nothing else was changed."), 300);
+      if (kind === "edit") setTimeout(() => { mini("Added the summary to Q3 budget. Next I need to send it."); card("send"); }, 500);
+    });
+  }
+  function mac(chatCard) {
+    Mini.island.set({ kind: "needs", text: "From #finance-ops: send an email" });
+    const d = Mini.dialog({ title: "Send an email to accounts@northwind.example", sub: "Agent · asked from #finance-ops by @riley", width: 620,
+      html: `<div style="display:flex;flex-direction:column;gap:12px"><div style="display:flex;gap:6px">${pill("warn", "Sends or publishes", "warn")}${pill("neutral", "Came from a chat")}</div>${cells({ what: "Send 1 email, 92 words", whatSub: "Q3 summary", where: "Mail · accounts@<b>northwind.example</b>", whereSub: "Outside Harbour Studio", cost: "Free", undo: "Can't be undone", undoSub: "It leaves your Mac", undoKind: "no" })}<div class="mk-trust-note">Started in a chat, so only this Mac or your Companion can say yes to sending. Always isn't offered for sending.</div></div>`,
+      footer: `<span style="flex:1"></span><button type="button" class="btn" data-m="deny">Don't allow</button><button type="button" class="btn primary" data-m="once">Allow once</button><button type="button" class="btn" data-m="task">Allow for this task</button>` });
+    d.el.querySelector("[data-m=deny]").focus();
+    d.el.addEventListener("click", (e) => { const b = e.target.closest("[data-m]"); if (!b) return; d.close(); const ok = b.dataset.m !== "deny";
+      chatCard.querySelectorAll("button").forEach((x) => (x.disabled = true));
+      chatCard.insertAdjacentHTML("beforeend", `<div style="font-size:12.5px;color:#666;margin-top:6px">${ok ? "Approved on studio-mac at " + now() + "." : "Declined on studio-mac."}</div>`);
+      Mini.island.set(ok ? { kind: "done", text: "Email sent to Northwind" } : null);
+      setTimeout(() => mini(ok ? "Sent to accounts@northwind.example. The note and the email are in Mini's history." : "Not sent. The summary is still in Q3 budget."), 300); });
+  }
+  S.querySelector("#other").addEventListener("click", () => { asOther = true; C.querySelector("#cw-as").textContent = "as @jordan"; C.querySelector("#cw-form").classList.add("as-other"); prefill(); inp.focus(); });
+  function restart() { location.reload(); }
+  S.querySelector("#restart").addEventListener("click", restart);
+  S.querySelector("#ch-seg").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; S.querySelectorAll("#ch-seg button").forEach((x) => { const on = x === b; x.setAttribute("aria-checked", String(on)); x.style.background = on ? "var(--raised)" : ""; x.style.boxShadow = on ? "var(--pill-shadow)" : ""; }); });
+
+})();
+</script>
+</body>
+</html>

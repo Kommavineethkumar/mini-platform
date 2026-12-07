@@ -84,6 +84,13 @@ export function explain(code: string, message: string): string {
   }
 }
 
+/** True when the portal says this person's sign-in is gone: the code, the status or the portal's own wording. */
+export function isSessionEnded(e: unknown): boolean {
+  const x = e as { code?: unknown; status?: unknown; message?: unknown } | null | undefined;
+  const code = String(x?.code ?? "");
+  return code === "unauthenticated" || code === "unauthorized" || x?.status === 401 || /sign in again|session is missing or expired/i.test(String(x?.message ?? ""));
+}
+
 export const isForbidden = (e: unknown) => toPortalError(e).code === "forbidden";
 
 // ---------------------------------------------------------------- direct host calls

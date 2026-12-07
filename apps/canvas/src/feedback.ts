@@ -69,6 +69,7 @@ export interface ThreadView {
   id: ThreadId;
   value: Thread;
   replies: { id: ReplyId; value: Reply }[];
+  pending?: true;
   /** The frame is gone (deleted, or no longer a frame): the thread stays, marked, and comes back with the frame. */
   orphan: boolean;
 }
@@ -78,11 +79,11 @@ export interface ThreadView {
  * the canvas now. A reply whose thread is missing is not shown: threads are never removed, so only a malformed
  * write leaves one.
  */
-export function threads(entries: Iterable<{ id: string; value: Note }>, isFrame: (id: ShapeId) => boolean): ThreadView[] {
+export function threads(entries: Iterable<{ id: string; value: Note; pending?: unknown }>, isFrame: (id: ShapeId) => boolean): ThreadView[] {
   const out = new Map<ThreadId, ThreadView>();
   const replies: { id: ReplyId; value: Reply }[] = [];
-  for (const { id, value } of entries) {
-    if (value.kind === "thread") out.set(id as ThreadId, { id: id as ThreadId, value, replies: [], orphan: !isFrame(value.frame) });
+  for (const { id, value, pending } of entries) {
+    if (value.kind === "thread") out.set(id as ThreadId, { id: id as ThreadId, value, replies: [], orphan: !isFrame(value.frame), ...(pending === true ? { pending: true } : {}) });
     else replies.push({ id: id as ReplyId, value });
   }
   const byTime = <T extends { id: string; value: { created: number } }>(a: T, b: T) => a.value.created - b.value.created || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
@@ -98,7 +99,7 @@ export function tally(views: readonly ThreadView[]): Map<ShapeId, FrameTally> {
     if (v.orphan) continue;
     const t = out.get(v.value.frame) ?? { open: 0, total: 0 };
     t.total++;
-    if (!v.value.resolved) t.open++;
+    if (v.pending || !v.value.resolved) t.open++;
     out.set(v.value.frame, t);
   }
   return out;

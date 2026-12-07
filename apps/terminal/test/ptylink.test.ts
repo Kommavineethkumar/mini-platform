@@ -20,6 +20,19 @@ describe("PtyLink protocol", () => {
     ws.onopen?.();
     await expect(link.ready).resolves.toBeUndefined();
   });
+  it("rejects readiness if the caller closes a connecting link", async () => {
+    const { ws, link } = make();
+    ws.readyState = 0;
+    const reject = vi.fn();
+    const closed = vi.fn();
+    void link.ready.catch(reject);
+    link.onClose(closed);
+    link.close();
+    ws.onclose?.();
+    await Promise.resolve();
+    expect(reject).toHaveBeenCalledWith(new Error("The terminal connection closed."));
+    expect(closed).toHaveBeenCalledExactlyOnceWith("lost");
+  });
   it("delivers binary output, replaying what arrived before the first listener", () => {
     const { ws, link } = make();
     ws.recv(bytes(5)); ws.recv(bytes(3));

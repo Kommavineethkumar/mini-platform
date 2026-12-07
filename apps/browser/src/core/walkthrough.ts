@@ -164,7 +164,8 @@ export function followReducer(s: FollowState, a: FollowAction): FollowState {
 
 /** The step the teammate's own Browser should open now, or null. */
 export function followTarget(s: FollowState): WalkthroughStep | null {
-  if (s.mode !== "following" || s.access !== "invited" || s.ended || !s.step) return null;
+  // A delayed room update may arrive after presence reported the presenter away.
+  if (s.mode !== "following" || s.access !== "invited" || s.ended || s.presenterHere === false || !s.step) return null;
   if (s.shown === s.step.seq || s.blocked?.seq === s.step.seq) return null;
   return s.step;
 }

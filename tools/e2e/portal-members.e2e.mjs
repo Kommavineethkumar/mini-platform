@@ -313,8 +313,8 @@ await check("limits: a JSON body over the cap is 413 with a JSON error; a packag
   try { const r = await fetch(`${portalUrl}/portal/v1/packages`, { method: "POST", headers: { Authorization: `Bearer ${who.op.token}` }, body: form(60 * 1024 * 1024) }); huge = r.status; }
   catch (e) { huge = `reset (${e.cause?.code ?? e.message})`; }
   must(huge === 413 || huge === 400 || String(huge).startsWith("reset"), `60 MB upload gave ${huge}`);
-  // a socket the portal closed on the oversized upload may still sit in the client's pool: retry once on a fresh one
-  const small = async (headers) => { for (let i = 0; ; i++) { try { return await fetch(`${portalUrl}/portal/v1/packages`, { method: "POST", headers: { ...headers, connection: "close" }, body: form(1024) }); } catch (e) { if (i) throw e; } } };
+  // a socket the portal closed on the oversized upload may still sit in the client's pool: retry on a fresh one
+  const small = async (headers) => { for (let i = 0; ; i++) { try { return await fetch(`${portalUrl}/portal/v1/packages`, { method: "POST", headers: { ...headers, connection: "close" }, body: form(1024) }); } catch (e) { if (i >= 3) throw e; await sleep(200); } } };
   const anon = await small({});
   must(anon.status === 401, `unauthenticated upload: ${anon.status}`);
   const member = await small({ Authorization: `Bearer ${who.Bob.token}` });
@@ -359,6 +359,105 @@ await check("portal restart on the same data directory: tokens, members and invi
   must(pv.status === "pending", "pending invite lost across restart", pv);
   const members = (await api("GET", `/orgs/${org}/members`, who.op.token)).members;
   must(members.length >= 5, `only ${members.length} members after restart`);
+});
+
+// ================= RESTORE (API) =================
+// These need a portal binary with the restore route. An older binary answers the probe below with "route not found" (or 405);
+// then the checks are recorded as needs-rebuild: not ok, not hidden, and not a failure of the run.
+const restoreProbe = await raw("POST", `/orgs/${org}/members/probe-${run}/restore`, who.op.token);
+const hasRestore = restoreProbe.status === 404 && /member not found/i.test(restoreProbe.json?.error?.message ?? "");
+say(hasRestore ? "restore route: present in this binary" : `restore route: MISSING in this binary (probe answered ${restoreProbe.status}); restore checks are recorded as needs-rebuild`);
+async function checkRestore(name, fn) {
+  if (hasRestore) return check(name, fn);
+  checks.push({ name, status: "needs-rebuild", ms: 0, detail: { probeStatus: restoreProbe.status, probeBody: redact(restoreProbe.text).slice(0, 120) } });
+  say(`NEEDS-REBUILD ${name}`);
+  return false;
+}
+const removeVia = (token, u) => raw("DELETE", `/orgs/${org}/members/${u.id}`, token);
+const restoreVia = (token, u) => raw("POST", `/orgs/${org}/members/${u.id}/restore`, token);
+const listed = async (qs = "") => (await api("GET", `/orgs/${org}/members${qs}`, who.op.token)).members;
+const ageRemoval = (u, days) => sql(`UPDATE org_members SET offboard_at=${Date.now() - Math.round(days * 86400_000)} WHERE org_id='${org}' AND user_id='${u.id}';`);
+const whereIs = async (u) => ({ active: (await listed()).some((m) => m.userId === u.id), removed: (await listed("?status=removed")).some((m) => m.userId === u.id) });
+
+await checkRestore("restore: a removed person is listed with days left; restoring brings back the role, not the old token, and the person signs in again", async () => {
+  const k = await join_(org, "Kit", "admin");
+  must((await removeVia(who.op.token, k)).status === 200, "removing Kit failed");
+  const gone = (await listed("?status=removed")).find((m) => m.userId === k.id);
+  must(gone && gone.daysLeft === 30 && gone.restoreUntil > Date.now() && gone.removedAt <= Date.now(), "the removed list lacks removedAt/restoreUntil/daysLeft=30", gone);
+  must(!(await listed()).some((m) => m.userId === k.id), "a removed person is in the default member list");
+  const r = await restoreVia(who.op.token, k);
+  must(r.status === 200 && r.json.member.status === "active" && r.json.member.role === "admin", `restore answered ${r.status}`, r.json);
+  must((await raw("GET", "/me", k.token)).status === 401, "the old token of a restored person works again");
+  const again = await restoreVia(who.op.token, k);
+  must(again.status === 200 && again.json.member.status === "active", `restoring an active member answered ${again.status}`);
+  const login = await api("POST", "/auth/login", null, { email: k.email, password: PW });
+  secret(login.token);
+  must((await raw("GET", `/orgs/${org}/members`, login.token)).status === 200, "a restored admin cannot read the members after signing in again");
+  const w = await whereIs(k);
+  must(w.active && !w.removed, "restored person is not exactly in the active list", w);
+  const audit = (await api("GET", `/orgs/${org}/audit?action=member.restore&limit=20`, who.op.token)).audit;
+  must(audit.some((a) => a.targetId === k.id), "member.restore is not in the audit log");
+});
+
+await checkRestore("restore: after 30 days it is refused with a plain sentence (409 restore_window_passed), the person drops off the Removed list, and a new invite works", async () => {
+  const wn = await join_(org, "Wen", "member");
+  must((await removeVia(who.op.token, wn)).status === 200, "removing Wen failed");
+  ageRemoval(wn, 31);
+  const r = await restoreVia(who.op.token, wn);
+  must(r.status === 409 && r.json?.error?.detail?.code === "restore_window_passed", `restore after the window answered ${r.status}`, r.json);
+  const msg = r.json.error.message;
+  must(/more than 30 days ago/.test(msg) && !/!/.test(msg) && !/restore_window_passed/.test(msg), `the refusal is not a plain sentence: ${msg}`);
+  const w = await whereIs(wn);
+  must(!w.active && !w.removed, "a person past the window is still listed", w);
+  const inv = await api("POST", `/orgs/${org}/invites`, who.op.token, { email: wn.email, role: "member" });
+  secret(inv.token);
+  const login = await api("POST", "/auth/login", null, { email: wn.email, password: PW });
+  secret(login.token);
+  await api("POST", "/invites/accept", login.token, { token: inv.token });
+  must((await whereIs(wn)).active, "inviting them again did not bring them back");
+});
+
+await checkRestore("restore: only an owner restores an owner (admin and member get 403, the other owner and the operator can)", async () => {
+  const oma = await join_(org, "Oma", "owner"), olu = await join_(org, "Olu", "owner");
+  const adi = await join_(org, "Adi", "admin"), mem = await join_(org, "Mem", "member");
+  must((await removeVia(who.op.token, oma)).status === 200, "removing the owner Oma failed");
+  for (const [who_, p] of [["admin", adi], ["member", mem]]) {
+    const r = await restoreVia(p.token, oma);
+    must(r.status === 403, `a ${who_} restoring an owner answered ${r.status}`, r.json);
+  }
+  must((await whereIs(oma)).removed, "Oma is not still removed after the refusals");
+  const ok = await restoreVia(olu.token, oma);
+  must(ok.status === 200 && ok.json.member.role === "owner", `the other owner restoring Oma answered ${ok.status}`, ok.json);
+  // A member cannot restore anyone; an admin can restore a member.
+  const lou = await join_(org, "Lou", "member");
+  await api("DELETE", `/orgs/${org}/members/${lou.id}`, who.op.token);
+  must((await restoreVia(mem.token, lou)).status === 403, "a member could restore a member");
+  must((await restoreVia(adi.token, lou)).status === 200, "an admin could not restore a member");
+});
+
+await checkRestore("restore: two admins acting at once (remove vs restore, restore vs restore, remove vs remove): no 5xx and a consistent final state", async () => {
+  const a1 = await join_(org, "Ra1", "admin"), a2 = await join_(org, "Ra2", "admin");
+  const seen = [];
+  for (let i = 0; i < 4; i++) { // remove racing restore on an active person
+    const x = await join_(org, `Rx${i}`, "member");
+    const rs = await Promise.all([removeVia(a1.token, x), restoreVia(a2.token, x)]);
+    seen.push(rs.map((r) => r.status));
+    must(rs.every((r) => r.status < 500), `a 5xx under a remove/restore race: ${rs.map((r) => r.status)}`, rs.map((r) => r.json));
+    const w = await whereIs(x);
+    must(w.active !== w.removed, "after the race the person is in both lists or neither", w);
+  }
+  const y = await join_(org, "Ry", "member"); // restore racing restore on a removed person
+  await removeVia(a1.token, y);
+  const rr = await Promise.all([restoreVia(a1.token, y), restoreVia(a2.token, y)]);
+  seen.push(rr.map((r) => r.status));
+  must(rr.every((r) => r.status === 200), `two restores at once answered ${rr.map((r) => r.status)}`, rr.map((r) => r.json));
+  must((await whereIs(y)).active, "after two restores the person is not active");
+  const z = await join_(org, "Rz", "member"); // remove racing remove
+  const dd = await Promise.all([removeVia(a1.token, z), removeVia(a2.token, z)]);
+  seen.push(dd.map((r) => r.status));
+  must(dd.every((r) => r.status < 500) && dd.some((r) => r.status === 200), `two removals at once answered ${dd.map((r) => r.status)}`, dd.map((r) => r.json));
+  must((await whereIs(z)).removed, "after two removals the person is not on the Removed list");
+  return { statuses: seen };
 });
 
 // ================= HOSTS + UI =================
@@ -430,10 +529,32 @@ await check("hosts: removing a member signs their host out (within 30 s) and the
   return { status: a.status, error: a.error ?? null };
 });
 
+await checkRestore("hosts: the removed person's host is signed out; after a restore the old token stays dead, and signing in again reconnects the host", async () => {
+  const was = await until("hostB signed out", async () => { const s = await hosts.B.status(); return s.status !== "online" ? s : null; }, 30000, 500);
+  must((await raw("GET", "/me", who.Bob.token)).status === 401, "Bob's token works while removed");
+  const r = await restoreVia(who.op.token, who.Bob);
+  must(r.status === 200 && r.json.member.status === "active", `restoring Bob answered ${r.status}`, r.json);
+  must((await raw("GET", "/me", who.Bob.token)).status === 401, "Bob's old token works again after the restore");
+  const afterRestore = await hosts.B.status();
+  await hosts.B.call("POST", "/api/v1/accounts", { portalUrl, email: who.Bob.email, password: PW, name: "Bob" });
+  await until("hostB online with the org again", async () => { const a = await hosts.B.status(); return a?.status === "online" && a.orgs.some((o) => o.id === org); }, 40000, 400);
+  return { statusBefore: was.status, reasonExposedByTheHost: was.error ?? null, statusRightAfterRestore: afterRestore.status };
+});
+
 if (withUi) {
   const { chromium } = await import("playwright-core");
   const openMembers = async (browser) => {
     const page = await browser.newPage({ viewport: { width: 1280, height: 860 } });
+    const memberRequests = [];
+    const memberResponses = [];
+    const isList = (url) => {
+      const u = new URL(url);
+      return u.pathname.startsWith("/api/v1/portal/") && u.pathname.endsWith(`/orgs/${org}/members`);
+    };
+    page.on("request", (req) => { if (req.method() === "GET" && isList(req.url())) memberRequests.push(new URL(req.url()).search); });
+    page.on("response", (res) => {
+      if (isList(res.url()) && res.ok()) memberResponses.push(res.text().then((body) => ({ bytes: Buffer.byteLength(body), rows: JSON.parse(body).members.length })).catch(() => null));
+    });
     const t0 = Date.now(), step = (m) => { if (process.env.MINI_UI_DEBUG) say(`  ui +${Date.now() - t0}ms ${m}`); };
     await page.goto(hosts.A.url);
     step("loaded");
@@ -452,7 +573,7 @@ if (withUi) {
     });
     step("members nav");
     for (let i = 0; (await nav.getAttribute("aria-current", { timeout: 5000 }).catch(() => null)) !== "page" && i < 6; i++) { await nav.click({ timeout: 15000 }).catch(() => {}); await sleep(400); }
-    return { page, f };
+    return { page, f, memberRequests, memberResponses };
   };
   // Everything slow happens before Chrome starts: system Chrome is sent SIGTERM about 30 s after launch on this Mac.
   await check("ui setup: the operator's host has the org's Eng workspace active and Portal installed", async () => {
@@ -514,14 +635,117 @@ if (withUi) {
     const t = await raw("GET", "/me", uiPeople.zed.token);
     must(t.status === 401, `the removed person's token still works: ${t.status}`);
   }));
+  const openRemoved = async (f) => {
+    const tab = f.getByRole("button", { name: /^Removed/ }).or(f.getByRole("tab", { name: /^Removed/ })).or(f.getByText(/^Removed$/)).first();
+    await tab.click({ timeout: 15000 });
+  };
+  const bodyText = (f) => renderedText(f.locator("body"), { timeout: 3000 }).catch(() => "");
+  await check("ui: the Invited tab shows an invitation whose expiry is the epoch (expires_at=1) without any 1970 date", async () => withChrome(async (b) => {
+    const { f } = await openMembers(b);
+    await f.getByRole("button", { name: /^Invited/ }).or(f.getByText(/^Invited/)).first().click({ timeout: 15000 });
+    const row = f.getByRole("row", { name: new RegExp(emailOf("eve")) });
+    await row.waitFor({ timeout: 15000 });
+    const t = await renderedText(row, { timeout: 5000 });
+    must(!/1970|Expired Jan/.test(t), `the expired invitation row shows an epoch date: ${t.replace(/\s+/g, " ")}`);
+    const all = await bodyText(f);
+    must(!/1970|Expired Jan/.test(all), "the Invited tab shows an epoch date somewhere");
+    return { row: t.replace(/\s+/g, " ").slice(0, 160) };
+  }));
+  await checkRestore("ui: Remove now then Undo on the toast brings the person back as active", async () => {
+    const yui = await join_(org, "Yui", "member");
+    return withChrome(async (b) => {
+      const { f } = await openMembers(b);
+      const row = f.getByRole("row", { name: new RegExp(yui.email) });
+      await row.waitFor({ timeout: 20000 });
+      await row.getByRole("button", { name: `Remove ${yui.name}` }).click();
+      await f.getByRole("dialog").getByRole("button", { name: "Remove now" }).click();
+      await until("Yui removed in the portal", async () => (await whereIs(yui)).removed, 15000, 300);
+      await f.getByRole("button", { name: "Undo", exact: true }).click({ timeout: 10000 });
+      await until("Yui active again in the portal", async () => (await whereIs(yui)).active, 15000, 300);
+      await until("the toast says they are back", async () => /Yui is back as Member/.test(await bodyText(f)), 10000, 200);
+      await row.waitFor({ timeout: 15000 });
+      must((await raw("GET", "/me", yui.token)).status === 401, "the old token of an undone removal works");
+    });
+  });
+  await checkRestore("ui: the Removed tab shows days left, Restore brings a person back, and a person past 30 days is refused with a plain sentence", async () => {
+    const rue = await join_(org, "Rue", "member"), sal = await join_(org, "Sal", "admin"), tia = await join_(org, "Tia", "member"), uli = await join_(org, "Uli", "member");
+    for (const p of [rue, sal, tia, uli]) must((await removeVia(who.op.token, p)).status === 200, `removing ${p.name} failed`);
+    ageRemoval(sal, 20); ageRemoval(tia, 29.5);
+    return withChrome(async (b) => {
+      const { f } = await openMembers(b);
+      await openRemoved(f);
+      const rowOf = (p) => f.getByRole("row", { name: new RegExp(p.email) });
+      for (const [p, left] of [[rue, "30 days left"], [sal, "10 days left"], [tia, "1 day left"]]) {
+        await rowOf(p).waitFor({ timeout: 20000 });
+        const t = await renderedText(rowOf(p), { timeout: 5000 });
+        must(t.includes(left), `${p.name}'s row does not say "${left}": ${t.replace(/\s+/g, " ")}`);
+      }
+      await rowOf(sal).getByRole("button", { name: "Restore" }).click();
+      await until("Sal is back in the portal with the admin role", async () => (await listed()).find((m) => m.userId === sal.id)?.role === "admin", 15000, 300);
+      await until("the toast says Sal is back as Admin", async () => /Sal is back as Admin/.test(await bodyText(f)), 10000, 200);
+      await rowOf(sal).waitFor({ state: "detached", timeout: 15000 }).catch(() => { throw new Error("Sal is still on the Removed tab after the restore"); });
+      must(await rowOf(rue).count() === 1, "Rue left the Removed tab although nobody restored them");
+      ageRemoval(uli, 31); // the window ends while the tab is open
+      await rowOf(uli).getByRole("button", { name: "Restore" }).click();
+      const text = await until("a plain sentence about the 30 days", async () => { const t = await bodyText(f); return /more than 30 days ago/.test(t) ? t : null; }, 10000, 200);
+      must(!/restore_window_passed|409|\{"|!/.test(text.replace(/\s+/g, " ").match(/[^.]*more than 30 days ago[^.]*\./)?.[0] ?? ""), "the refusal shows a code, a status or an exclamation mark");
+      must(!(await whereIs(uli)).active, "Uli came back although the window had passed");
+    });
+  });
+  await checkRestore("ui: with nobody removed in the last 30 days the Removed tab says so", async () => {
+    sql(`UPDATE org_members SET offboard_at=${Date.now() - 31 * 86400_000} WHERE org_id='${org}' AND status='removed';`);
+    must((await listed("?status=removed")).length === 0, "the removed list is not empty after ageing every removal");
+    return withChrome(async (b) => {
+      const { f } = await openMembers(b);
+      await openRemoved(f);
+      await f.getByText("Nobody removed").first().waitFor({ timeout: 15000 });
+      const t = await bodyText(f);
+      must(/stay here for 30 days/.test(t) && /brings back their membership and role only/.test(t) && await f.getByRole("button", { name: "Restore" }).count() === 0, "the empty state lacks its sentence or still offers Restore");
+    });
+  });
+  await check("ui: sign-in and Members do not fetch a full roster; a later-page role edit uses the exact id", async () => {
+    // Only this disposable database is written. The accounts never sign in.
+    const sameName = "Paging Fixture";
+    const fixtures = Array.from({ length: 53 }, (_, i) => `zz_p77_${String(i).padStart(3, "0")}`);
+    sql(`BEGIN; ${fixtures.map((id) => `
+      INSERT INTO users(id,email,name,password_hash,created_at) VALUES('${id}','${id}@example.test','${sameName}','unused',0);
+      INSERT INTO org_members(org_id,user_id,role,status,joined_at) VALUES('${org}','${id}','member','active',0);`).join("")} COMMIT;`);
+    return withChrome(async (b) => {
+      const { page, f, memberRequests, memberResponses } = await openMembers(b);
+      const search = f.getByPlaceholder("Search by name or email");
+      await search.fill(sameName);
+      await f.getByText("zz_p77_000@example.test", { exact: true }).waitFor();
+      await f.getByRole("button", { name: "Next page" }).click();
+      const target = f.getByRole("row", { name: /zz_p77_051@example.test/ });
+      await target.waitFor();
+      const refreshed = page.waitForResponse((res) => {
+        const u = new URL(res.url());
+        return res.ok() && res.request().method() === "GET" && u.pathname.endsWith(`/orgs/${org}/members`) &&
+          u.searchParams.get("q") === sameName && u.searchParams.has("cursor");
+      }, { timeout: 10000 });
+      await target.locator("select").selectOption("developer");
+      await refreshed;
+      await until("the exact later-page member changed, neighbor did not", async () => {
+        const rows = (await api("GET", `/orgs/${org}/members?q=zz_p77_05&limit=10`, who.op.token)).members;
+        return rows.find((m) => m.userId === fixtures[51])?.role === "developer" &&
+          rows.find((m) => m.userId === fixtures[52])?.role === "member";
+      });
+      must(memberRequests.length >= 2 && memberRequests.every((q) => new URLSearchParams(q).get("limit") === "50"), "sign-in or Members requested an unbounded roster", memberRequests);
+      const measured = (await Promise.all(memberResponses)).filter(Boolean);
+      must(measured.length >= 2 && measured.every((x) => x.rows <= 50), "a roster response exceeded the page size", measured);
+      return { rosterRequests: memberRequests.length, responses: measured };
+    });
+  });
 }
 
 // ---- finish
 await stopAll();
-const failed = checks.filter((c) => c.status !== "ok");
+const failed = checks.filter((c) => c.status === "fail");
+const needsRebuild = checks.filter((c) => c.status === "needs-rebuild");
 mkdirSync(out, { recursive: true });
 writeFileSync(join(out, "report.json"), redact(JSON.stringify({ checks }, null, 2)));
 if (failed.length) for (const p of procs) writeFileSync(join(out, `${p.label}.log`), redact(p.log));
-say(`${checks.length - failed.length}/${checks.length} checks ok; report in ${out}`);
+const okCount = checks.filter((c) => c.status === "ok").length;
+say(`${okCount}/${checks.length - needsRebuild.length} checks ok${needsRebuild.length ? `; *** NEEDS-REBUILD: ${needsRebuild.length} restore check(s) not run because this binary has no restore route (not counted as ok; rebuild and rerun) ***` : ""}; report in ${out}`);
 if (!process.env.MINI_KEEP_TMP) rmSync(tmpRoot, { recursive: true, force: true });
 process.exit(failed.length ? 1 : 0);

@@ -1,6 +1,7 @@
-// Mini worker prelude. Evaluated as a script in every fresh worker context before the app's
-// worker module. Captures the private Rust bridges and removes them from the global object, then
-// installs the small standard surface workers get (console, crypto, timers, TextEncoder/Decoder).
+// Mini worker prelude. Evaluated once in every worker context, ahead of time (the context then waits in the
+// pool until a call takes it), before the app's worker module. Captures the private Rust bridges and removes
+// them from the global object, then installs the small standard surface workers get (console, crypto, timers,
+// TextEncoder/Decoder, and `Intl`, which is loaded on first use).
 (() => {
   "use strict";
   const g = globalThis;
@@ -12,11 +13,52 @@
     sleep: g.__mini_sleep,
     uuid: g.__mini_uuid,
     random: g.__mini_random,
-    utf8: g.__mini_utf8,
+    utf8Decode: g.__miniUtf8Decode,
+    utf8Encode: g.__miniUtf8Encode,
+    tz: g.__mini_tz,
+    tzDefault: g.__mini_tz_default,
+    intl: g.__mini_intl,
   };
-  for (const k of ["__mini_log", "__mini_cap", "__mini_invoke", "__mini_widget_update", "__mini_sleep", "__mini_uuid", "__mini_random", "__mini_utf8"]) {
+  for (const k of [
+    "__mini_log", "__mini_cap", "__mini_invoke", "__mini_widget_update", "__mini_sleep", "__mini_uuid", "__mini_random",
+    "__miniUtf8Decode", "__miniUtf8Encode", "__mini_tz", "__mini_tz_default", "__mini_intl",
+  ]) {
     delete g[k];
   }
+  const defineProperty = Object.defineProperty;
+  const apply = Reflect.apply;
+
+  // `Intl` (intl.js) is evaluated when the worker first asks for it. Until then `Intl` is an accessor on the
+  // global object; the first read (or a write) makes it the plain writable, configurable data property it
+  // would otherwise have been. The five prototype methods are these functions from the start: they keep the
+  // names and lengths of the shim's own and call into it.
+  let intl;
+  const intlNow = () => (intl ??= bridge.intl()(bridge.tz, bridge.tzDefault));
+  const hide = (target, name, value) => defineProperty(target, name, { value, writable: true, configurable: true, enumerable: false });
+  defineProperty(g, "Intl", {
+    get() {
+      const value = intlNow().Intl;
+      hide(g, "Intl", value);
+      return value;
+    },
+    set(value) {
+      hide(g, "Intl", value);
+    },
+    configurable: true,
+    enumerable: false,
+  });
+  const routed = (name) => intlNow().routes[name];
+  const dateMethods = {
+    toLocaleString(locales, options) { return apply(routed("Date.toLocaleString"), this, [locales, options]); },
+  };
+  const numberMethods = {
+    toLocaleString(locales, options) { return apply(routed("Number.toLocaleString"), this, [locales, options]); },
+  };
+  hide(Date.prototype, "toLocaleString", dateMethods.toLocaleString);
+  hide(Date.prototype, "toLocaleDateString", function toLocaleDateString(locales, options) { return apply(routed("Date.toLocaleDateString"), this, [locales, options]); });
+  hide(Date.prototype, "toLocaleTimeString", function toLocaleTimeString(locales, options) { return apply(routed("Date.toLocaleTimeString"), this, [locales, options]); });
+  hide(Number.prototype, "toLocaleString", numberMethods.toLocaleString);
+  hide(String.prototype, "localeCompare", function localeCompare(that, locales, options) { return apply(routed("String.localeCompare"), this, [that, locales, options]); });
   // No string evaluation of code from the worker.
   delete g.eval;
 
@@ -109,17 +151,8 @@
       return "utf-8";
     }
     encode(input = "") {
-      const s = String(input);
-      const out = [];
-      for (const ch of s) {
-        let c = ch.codePointAt(0);
-        if (c >= 0xd800 && c <= 0xdfff) c = 0xfffd; // lone surrogate
-        if (c < 0x80) out.push(c);
-        else if (c < 0x800) out.push(0xc0 | (c >> 6), 0x80 | (c & 63));
-        else if (c < 0x10000) out.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63));
-        else out.push(0xf0 | (c >> 18), 0x80 | ((c >> 12) & 63), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63));
-      }
-      return new Uint8Array(out);
+      // UTF-8 in Rust; a lone surrogate becomes U+FFFD.
+      return bridge.utf8Encode(String(input));
     }
   }
   class TextDecoder {
@@ -137,15 +170,16 @@
       else if (input instanceof Uint8Array) bytes = input;
       else if (ArrayBuffer.isView(input)) bytes = new Uint8Array(input.buffer, input.byteOffset, input.byteLength);
       else throw new TypeError("decode needs an ArrayBuffer or a typed array");
-      return bridge.utf8(bytes);
+      return bridge.utf8Decode(bytes);
     }
   }
   g.TextEncoder = TextEncoder;
   g.TextDecoder = TextDecoder;
 
-  // Bridge results come back as JSON envelopes: {"ok": value} or {"err": {code, message, detail}}.
-  const unwrap = (json) => {
-    const r = JSON.parse(json);
+  // Bridge results come back as envelopes, built as objects on the Rust side: {ok: value} or
+  // {err: {code, message, detail}}. What a worker passes goes the other way as the value itself; Rust reads it
+  // the way JSON.stringify would (see convert.rs), `{}` for undefined and for what JSON cannot say.
+  const unwrap = (r) => {
     if (r && Object.prototype.hasOwnProperty.call(r, "err")) {
       const e = new Error(r.err.message);
       e.code = r.err.code;
@@ -154,13 +188,8 @@
     }
     return r.ok;
   };
-  const toJson = (v) => {
-    const s = JSON.stringify(v === undefined ? {} : v);
-    return s === undefined ? "{}" : s;
-  };
 
-  const run = async (mod, action, inputJson, metaJson) => {
-    const meta = JSON.parse(metaJson);
+  const run = async (mod, action, input, meta) => {
     const exp = mod.default;
     let fn = exp && typeof exp === "object" ? exp[action] : undefined;
     let self = exp;
@@ -182,18 +211,17 @@
       settings: Object.freeze(meta.settings ?? {}),
       app: Object.freeze(meta.app),
       action,
-      cap: async (capability, op, args) => unwrap(await bridge.cap(String(capability), String(op), toJson(args))),
-      invoke: async (target, input) => unwrap(await bridge.invoke(String(target), toJson(input))),
+      cap: async (capability, op, args) => unwrap(await bridge.cap(String(capability), String(op), args)),
+      invoke: async (target, input) => unwrap(await bridge.invoke(String(target), input)),
       log: (...args) => bridge.log("info", fmt(args)),
       // Push new WidgetData for one of this app's own widgets (AK19): `await ctx.widgets.update("pinned", data)`. The host checks
       // the data and the 5 s rate limit and answers {accepted, reason?}.
       widgets: Object.freeze({
-        update: async (widget, data, input) => unwrap(bridge.widgetUpdate(String(widget), input === undefined ? "" : toJson(input), toJson(data))),
+        update: async (widget, data, input) => unwrap(bridge.widgetUpdate(String(widget), input, data)),
       }),
     });
-    const out = await fn.call(self, JSON.parse(inputJson), ctx);
-    const s = JSON.stringify(out === undefined ? null : out);
-    return s === undefined ? "null" : s;
+    // In an array: a result with a `then` of its own is the result, not something to wait for again.
+    return [await fn.call(self, input, ctx)];
   };
   Object.defineProperty(g, "__miniRun", { value: run, writable: false, configurable: false, enumerable: false });
 })();

@@ -6,6 +6,11 @@ import { MiniApiError } from "../src/errors";
 import { MESSAGES_QUEUE_KEY, isRetryable, makeMessages, type MessageSendFailure, type QueuedSend } from "../src/messages";
 import { fakeKv, tick } from "./harness";
 
+function need<T>(v: T | null | undefined, what: string): T {
+  if (v == null) throw new Error(`missing ${what}`);
+  return v;
+}
+
 const ME = "u1";
 
 /** The portal's messaging routes behind the host, in memory: numbered, idempotent on the sender's clientId. */
@@ -23,7 +28,7 @@ function fakePortal() {
     attempts: 0,
     add(id: string, kind = "channel") { convs.set(id, { id, kind, members: [`user:${ME}`], head: 0 }); },
     store(conversation: string, body: any, from = `user:${ME}`): Message {
-      const c = convs.get(conversation)!;
+      const c = need(convs.get(conversation), `conversation ${conversation}`);
       const m: Message = { id: `msg_${messages.length + 1}`, conversation, seq: ++c.head, from: (body.from ?? from) as Address, body: body.body, mentions: [], hops: 0, at: 1, ...(body.clientId ? { clientId: body.clientId } : {}), ...(body.subject ? { subject: body.subject } : {}) };
       messages.push(m);
       return m;
@@ -34,7 +39,7 @@ function fakePortal() {
     async request<R>(method: string, path: string, body?: any): Promise<R> {
       self.attempts++;
       if (!self.up) throw new MiniApiError("network_error", "The portal cannot be reached.");
-      const [p, query = ""] = path.split("?");
+      const [p = "", query = ""] = path.split("?");
       const q = new URLSearchParams(query);
       if (self.gone.has(q.get("org") ?? "")) throw new MiniApiError("upstream_error", "Not connected to the portal of this organization.", 502);
       if (p === "/api/v1/messages/conversations" && method === "POST") {
@@ -45,10 +50,17 @@ function fakePortal() {
         if (!c) { c = { id: `cnv_${convs.size + 1}`, kind: body.kind, title: body.title, members: [...body.members, body.from ?? `user:${ME}`], head: 0, clientId: body.clientId }; convs.set(c.id, c); }
         return { conversation: self.convJson(c) } as R;
       }
-      const m = /^\/api\/v1\/messages\/conversations\/([^/]+)\/messages$/.exec(p!);
+      const receipt = /^\/api\/v1\/messages\/conversations\/([^/]+)\/messages\/receipts\/([^/]+)$/.exec(p);
+      if (receipt && method === "GET") {
+        const message = messages.find(m => m.conversation === receipt[1] && m.clientId === receipt[2] && m.from === `user:${ME}`);
+        if (!message) throw new MiniApiError("not_found", "No send receipt.", 404);
+        return { receipt: { messageId: message.id, conversationId: message.conversation, clientId: message.clientId,
+          from: message.from, seq: message.seq, at: message.at } } as R;
+      }
+      const m = /^\/api\/v1\/messages\/conversations\/([^/]+)\/messages$/.exec(p);
       if (m && method === "POST") {
-        self.posts.push({ path: p!, body });
-        const id = decodeURIComponent(m[1]!);
+        self.posts.push({ path: p, body });
+        const id = decodeURIComponent(m[1] ?? "");
         if (!convs.has(id)) throw new MiniApiError("not_found", "Conversation not found.", 404);
         const refusal = self.refuse?.(body);
         if (refusal) throw refusal;
@@ -61,10 +73,10 @@ function fakePortal() {
         const after = messages.filter((x) => x.conversation === m[1] && x.seq > since);
         return { messages: after.slice(0, limit), more: after.length > limit } as R;
       }
-      const mem = /^\/api\/v1\/messages\/conversations\/([^/]+)\/members$/.exec(p!);
+      const mem = /^\/api\/v1\/messages\/conversations\/([^/]+)\/members$/.exec(p);
       if (mem && method === "POST") {
-        self.posts.push({ path: p!, body });
-        const c = convs.get(decodeURIComponent(mem[1]!));
+        self.posts.push({ path: p, body });
+        const c = convs.get(decodeURIComponent(mem[1] ?? ""));
         if (!c) throw new MiniApiError("not_found", "Conversation not found.", 404);
         c.members = [...new Set([...c.members, ...body.add])].filter((a) => !body.remove.includes(a));
         return { conversation: { ...self.convJson(c), names: Object.fromEntries(c.members.map((a) => [a, a.slice(5)])) } } as R;
@@ -123,6 +135,53 @@ describe("mini.messages offline queue", () => {
     expect(bodies(seen)).toEqual(["one…", "two…", "three…", "one", "two", "three"]);
     expect(seen.slice(3).map((m) => (m.pending ? 0 : m.seq))).toEqual([1, 2, 3]);
     expect(seen.slice(3).map((m) => m.clientId)).toEqual(["c_1", "c_2", "c_3"]);
+  });
+
+  it.each([
+    { account: "acc_2", org: "org_1" },
+    { account: "acc_1", org: "org_2" },
+  ])("keeps queued text and delivery out of the same conversation ID at $account/$org", async scoped => {
+    const origin = fakePortal(), other = fakePortal();
+    for (const portal of [origin, other]) portal.add("cnv_1");
+    other.store("cnv_1", { body: "The other room's own note" }).id = "msg_other";
+    const t = setup({ portal: { ...origin, request(method, path, body) {
+      const query = new URLSearchParams(path.split("?")[1]);
+      return (query.get("account") === scoped.account && query.get("org") === scoped.org ? other : origin).request(method, path, body);
+    } } });
+    const original = t.messages.open("cnv_1"), elsewhere = t.messages.at(scoped).open("cnv_1");
+    const beenHere: ChatMessage[] = [], beenThere: ChatMessage[] = [];
+    original.subscribe("message", m => beenHere.push(m));
+    elsewhere.subscribe("message", m => beenThere.push(m));
+    origin.up = false;
+    try {
+      const pending = await original.send({ body: "For the original room" });
+      const otherHistory = bodies(await elsewhere.history());
+      expect(pending.pending).toBe(true);
+      origin.up = true;
+      await t.messages.flush();
+      expect(origin.messages.map(m => m.body)).toEqual(["For the original room"]);
+      expect(other.messages.map(m => m.body)).toEqual(["The other room's own note"]);
+      expect(bodies(beenHere)).toEqual(["For the original room…", "For the original room"]);
+      expect({ otherHistory, live: bodies(beenThere) }).toEqual({ otherHistory: ["The other room's own note"], live: [] });
+    } finally { origin.up = true; await t.messages.flush(); original.close(); elsewhere.close(); }
+  });
+
+  it("reports an offline refusal only to its original account's conversation", async () => {
+    const t = setup();
+    t.portal.add("cnv_1");
+    const original = t.messages.open("cnv_1"), elsewhere = t.messages.at({ account: "acc_2", org: "org_1" }).open("cnv_1");
+    const own: MessageSendFailure[] = [], other: MessageSendFailure[] = [];
+    original.subscribe("error", e => own.push(e));
+    elsewhere.subscribe("error", e => other.push(e));
+    t.portal.up = false;
+    const pending = await original.send({ body: "A request that will be refused" });
+    t.portal.refuse = () => new MiniApiError("forbidden", "The room is read-only.", 403);
+    t.portal.up = true;
+    await t.messages.flush();
+    expect(own.map(e => e.clientId)).toEqual([pending.clientId]);
+    expect(other).toEqual([]);
+    expect(t.portal.messages).toEqual([]);
+    original.close(); elsewhere.close();
   });
 
   it("sends again with the same clientId when the answer was lost, and the portal keeps one message", async () => {
@@ -196,7 +255,7 @@ describe("mini.messages offline queue", () => {
     const subject = "s".repeat(250);
     const sent = await t.messages.mail.send({ to: ["user:u2"], subject, body: "long" });
     expect(sent).toMatchObject({ seq: 1, subject });
-    expect([...t.portal.convs.values()][0]!.title).toBe("s".repeat(200));
+    expect([...t.portal.convs.values()][0]?.title).toBe("s".repeat(200));
   });
 
   it("keeps the queue in kv as it is in memory, whatever order the writes finish in, and keeps another window's sends", async () => {
@@ -412,7 +471,7 @@ describe("mini.messages delivery", () => {
     expect(t.portal.convs.size).toBe(1);
     expect(t.portal.posts.filter((x) => x.path.endsWith("/conversations")).map((x) => x.body.clientId)).toEqual(["c_1:conversation", "c_1:conversation"]);
     expect(t.portal.messages.map((m) => [m.conversation, m.from, m.subject, m.body])).toEqual([["cnv_1", "bot:u1/watch", "CI", "main is red"]]);
-    expect([...t.portal.convs.values()][0]!.members.sort()).toEqual(["bot:u1/watch", "bot:u2/triage"]);
+    expect([...t.portal.convs.values()][0]?.members.sort()).toEqual(["bot:u1/watch", "bot:u2/triage"]);
   });
 
   it("refuses what the portal would refuse before it is queued", async () => {
@@ -496,5 +555,173 @@ describe("mini.messages.at", () => {
     t.portal.up = true;
     await t.messages.conversations();
     expect(paths.at(-1)).toBe("GET /api/v1/messages/conversations?account=acc_1&org=org_1");
+  });
+});
+
+describe("scoped queued read-only receipts", () => {
+  const rejected = () => new MiniApiError("forbidden", "Read only at Portal", 403, { code: "read_only" });
+
+  it("preserves only the exact queued refusal across clients and never replays a stale copy", async () => {
+    const t = setup();
+    t.portal.add("cnv_1"); t.portal.add("cnv_2");
+    const h = t.messages.open("cnv_1");
+    t.portal.up = false;
+    const pending = await h.send({ body: "Private refused draft", from: "user:u1", retainOnReadOnly: true });
+    expect(pending.pending).toBe(true);
+    const stale = structuredClone(t.queued());
+    t.portal.up = true; t.portal.refuse = rejected;
+    await t.messages.flush();
+    expect(t.portal.messages).toEqual([]);
+    expect(t.queued()).toEqual([]);
+    expect(t.portal.sent()).toEqual(["Private refused draft"]);
+    t.portal.refuse = null; // Access returns, but a stale local queue survives.
+    await t.kv.set(MESSAGES_QUEUE_KEY, stale);
+    const restarted = setup({ kv: t.kv, portal: t.portal });
+    const mine = restarted.messages.open("cnv_1");
+    const got = await mine.refusals?.("user:u1");
+    expect(got).toEqual([{ clientId: pending.clientId, conversation: "cnv_1", from: "user:u1", body: "Private refused draft", at: 1000 }]);
+    expect(await mine.refusals?.("user:u2")).toEqual([]);
+    expect(await restarted.messages.open("cnv_2").refusals?.("user:u1")).toEqual([]);
+    expect(await restarted.messages.at({ account: "other", org: "org_1" }).open("cnv_1").refusals?.("user:u1")).toEqual([]);
+    expect(await restarted.messages.at({ account: "acc_1", org: "other" }).open("cnv_1").refusals?.("user:u1")).toEqual([]);
+    await restarted.messages.flush();
+    expect(restarted.queued()).toEqual([]);
+    expect(t.portal.sent()).toEqual(["Private refused draft"]);
+    expect(t.portal.messages).toEqual([]);
+    const expired = setup({ kv: t.kv, portal: t.portal, now: () => 1000 + 25 * 60 * 60_000 });
+    expect(await expired.messages.open("cnv_1").refusals?.("user:u1")).toEqual([]);
+  });
+
+  it("does not save an immediate refusal or a queued failure without a definitive read-only receipt", async () => {
+    const t = setup();
+    t.portal.add("cnv_1");
+    const h = t.messages.open("cnv_1");
+    t.portal.refuse = rejected;
+    await expect(h.send({ body: "Direct refusal", from: "user:u1", retainOnReadOnly: true })).rejects.toMatchObject({ status: 403 });
+    expect(await h.refusals?.("user:u1")).toEqual([]);
+    t.portal.up = false;
+    expect((await h.send({ body: "Could not confirm access", from: "user:u1", retainOnReadOnly: true })).pending).toBe(true);
+    t.portal.up = true;
+    t.portal.refuse = () => new MiniApiError("forbidden", "Not a member", 403, { code: "not_a_member" });
+    await t.messages.flush();
+    expect(await h.refusals?.("user:u1")).toEqual([]);
+  });
+});
+
+it("deletes refused text only for its exact author and preserves its stale-queue fence", async () => {
+  const t = setup();
+  t.portal.add("cnv_1");
+  const h = t.messages.open("cnv_1");
+  t.portal.up = false;
+  const m = await h.send({ body: "Dismissable private message", from: "user:u1", retainOnReadOnly: true });
+  const stale = structuredClone(t.queued());
+  t.portal.up = true;
+  t.portal.refuse = () => new MiniApiError("forbidden", "Read only", 403, { code: "read_only" });
+  await t.messages.flush();
+  expect(await h.dismissRefusal?.("user:u2", need(m.clientId, "clientId"))).toBe(false);
+  expect(await h.refusals?.("user:u1")).toHaveLength(1);
+  expect(await h.dismissRefusal?.("user:u1", need(m.clientId, "clientId"))).toBe(true);
+  expect(await h.refusals?.("user:u1")).toEqual([]);
+  expect(JSON.stringify([...t.kv.store.values()])).not.toContain("Dismissable private message");
+  t.portal.refuse = null;
+  await t.kv.set(MESSAGES_QUEUE_KEY, stale);
+  const reopened = setup({ kv: t.kv, portal: t.portal });
+  await reopened.messages.flush();
+  expect(reopened.queued()).toEqual([]);
+  expect(t.portal.sent()).toEqual(["Dismissable private message"]);
+  expect(t.portal.messages).toEqual([]);
+});
+
+
+describe("prepared message attempt and exact receipt", () => {
+  const attemptId = "d54f97e8-7414-4fae-9c99-e2e6bd40ce86";
+
+  it("retains one exact attempt across a lost reply and recovers its private receipt without another POST", async () => {
+    const t = setup();
+    t.portal.add("cnv_1");
+    t.portal.add("cnv_2");
+    const first = t.messages.at({ account: "acc_1", org: "org_1" }).open("cnv_1");
+    expect(await first.sendReceipt?.(attemptId, "user:u1")).toBeUndefined();
+    t.portal.loseAnswers = 1;
+    const pending = await first.send({ body: "Prepared review text", from: "user:u1", attemptId });
+    expect(pending).toMatchObject({ clientId: attemptId, pending: true, conversation: "cnv_1" });
+    expect(t.queued()).toEqual([expect.objectContaining({ clientId: attemptId, prepared: true })]);
+    await expect(first.send({ body: "Prepared review text", from: "user:u1", attemptId })).rejects.toMatchObject({ code: "conflict", status: 409 });
+    expect(t.portal.posts).toHaveLength(1);
+
+    // A fresh handle uses the same explicit Portal identity; it reads the receipt, not history and not a duplicate send.
+    first.close();
+    await expect(first.sendReceipt?.(attemptId, "user:u1")).rejects.toMatchObject({ code: "invalid_input" });
+    const reopened = t.messages.at({ account: "acc_1", org: "org_1" }).open("cnv_1");
+    const exact = await reopened.sendReceipt?.(attemptId, "user:u1");
+    expect(exact).toEqual({ clientId: attemptId, conversationId: "cnv_1", messageId: "msg_1", from: "user:u1", seq: 1, at: 1 });
+    expect(JSON.stringify(exact)).not.toContain("Prepared review text");
+    expect(await t.messages.open("cnv_2").sendReceipt?.(attemptId, "user:u1")).toBeUndefined();
+    await expect(reopened.sendReceipt?.(attemptId, "user:other")).rejects.toMatchObject({ code: "upstream_error", status: 502 });
+    expect(t.portal.posts).toHaveLength(1);
+
+    const seen: ChatMessage[] = [];
+    reopened.subscribe("message", m => seen.push(m));
+    await t.messages.flush();
+    expect(t.portal.posts.map(row => row.body.clientId)).toEqual([attemptId]);
+    expect(t.portal.messages).toHaveLength(1);
+    expect(seen).toEqual(t.portal.messages);
+    expect(t.queued()).toEqual([]);
+    await expect(reopened.send({ body: "Prepared review text", from: "user:u1", attemptId })).rejects.toMatchObject({ code: "conflict" });
+  });
+
+  it("does not retry a prepared POST when the exact receipt lookup or the confirmed row is temporarily unreadable", async () => {
+    const t = setup();
+    t.portal.add("cnv_1");
+    const chat = t.messages.open("cnv_1");
+    t.portal.loseAnswers = 1;
+    await chat.send({ body: "Already stored", from: "user:u1", attemptId });
+    const request = t.portal.request;
+    let fail: "receipt" | "history" | undefined = "receipt";
+    t.portal.request = async <R>(method: string, path: string, body?: unknown) => {
+      if (method === "GET" && ((fail === "receipt" && path.includes("/receipts/")) ||
+          (fail === "history" && path.includes("since=")))) throw new MiniApiError("upstream_error", "Temporarily unavailable.", 503);
+      return request<R>(method, path, body);
+    };
+    for (const missing of ["receipt", "history"] as const) {
+      fail = missing;
+      await t.messages.flush();
+      expect(t.queued()).toEqual([expect.objectContaining({ clientId: attemptId, waited: true })]);
+      expect(t.portal.posts).toHaveLength(1);
+    }
+    fail = undefined;
+    await t.messages.flush();
+    expect(t.queued()).toEqual([]);
+    expect(t.portal.posts).toHaveLength(1);
+  });
+
+  it("uses the same existing operation if an older host lacks the receipt route", async () => {
+    const t = setup();
+    t.portal.add("cnv_1");
+    const chat = t.messages.open("cnv_1");
+    t.portal.loseAnswers = 1;
+    await chat.send({ body: "Safe legacy retry", from: "user:u1", attemptId });
+    const request = t.portal.request;
+    t.portal.request = async <R>(method: string, path: string, body?: unknown) => {
+      if (method === "GET" && path.includes("/receipts/")) throw new MiniApiError("not_found", "Unknown route.", 404);
+      return request<R>(method, path, body);
+    };
+    await t.messages.flush();
+    expect(t.queued()).toEqual([]);
+    expect(t.portal.posts).toEqual([t.portal.posts[0], t.portal.posts[0]]);
+    expect(t.portal.messages).toHaveLength(1);
+  });
+
+  it("does not prepare an unscoped, anonymous, malformed, or closed attempt", async () => {
+    const t = setup();
+    t.portal.add("cnv_1");
+    const h = t.messages.open("cnv_1");
+    await expect(h.send({ body: "no sender", attemptId })).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(h.send({ body: "bad ID", from: "user:u1", attemptId: "bad/id" })).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(h.send({ body: "not a person", from: "bot:u1/bot", attemptId })).rejects.toMatchObject({ code: "invalid_input" });
+    h.close();
+    await expect(h.send({ body: "closed", from: "user:u1", attemptId })).rejects.toMatchObject({ code: "invalid_input" });
+    expect(t.portal.posts).toHaveLength(0);
+    expect(t.queued()).toHaveLength(0);
   });
 });

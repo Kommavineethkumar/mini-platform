@@ -30,7 +30,7 @@ export interface Platform {
   startRecording(o: { deviceId: string; onLevel: (v: number) => void; onRaw?: (v: number) => void; maxMs: number; onAutoStop: () => void }): Promise<Recording>;
   startMeter(deviceId: string, onLevel: (v: number) => void, onRaw?: (v: number) => void): Promise<Meter | null>;
   startWebSpeech(ctor: RecognitionCtor, o: { lang: string; onInterim: (t: string) => void }): WebSession;
-  transcribe(clip: Clip, o: { language?: string; provider?: string }): Promise<string>;
+  transcribe(clip: Clip, o: { language?: string; provider?: string; wav?: boolean }): Promise<string>;
   /** The Agent's recent runs (`agent.runs.list.v1`). Throws when that is not available. */
   listRuns(): Promise<RunInfo[]>;
   bots?(): Promise<BotTarget[]>;
@@ -339,7 +339,7 @@ export class VoiceController {
       if (clip.durationMs < MIN_SPEECH_MS) throw new Failure(TOO_SHORT);
       // Nothing rose above the room: no point asking a model, which would invent words for silence.
       if (clip.peak < SILENCE_RMS || (this.gated && clip.peak < Math.max(SILENCE_RMS, this.gate.state.floor * 1.5))) throw new Failure(NO_SPEECH);
-      const text = await this.p.transcribe(clip, { language: this.p.settings().language || undefined, provider: this.choice.provider });
+      const text = await this.p.transcribe(clip, { language: this.p.settings().language || undefined, provider: this.choice.provider, wav: this.choice.wav });
       if (mine !== this.session) return;
       await this.deliver(text, mine);
     } catch (e) {
@@ -438,6 +438,8 @@ export class VoiceController {
       const whileRunning = <T>(promise: Promise<T>) => Promise.race([promise, stopped, completed]);
       asked = true;
       void p.ask!(match?.prompt ?? text, conversationId, !!bot).then((r) => { outcome = r; wake(); }, (e) => { failure = e; wake(); });
+      const pollDelays = [400, 800, 1500];
+      let pollStep = 0;
       while (mine === this.session) {
         if (failure) throw failure;
         if (outcome) break;
@@ -453,8 +455,9 @@ export class VoiceController {
           if (run && (run.status === "waiting" || run.status === "done" || run.status === "error" || run.status === "stopped")) { outcome = run; break; }
         }
         if (mine !== this.session || outcome || failure) continue;
+        const delay = pollDelays[Math.min(pollStep++, pollDelays.length - 1)];
         const tick = await whileRunning(new Promise<void>((resolve) => {
-          cancelPoll = p.after(400, () => { cancelPoll = undefined; resolve(); });
+          cancelPoll = p.after(delay, () => { cancelPoll = undefined; resolve(); });
         }));
         if (tick === stop || tick === finished) break;
       }
@@ -517,7 +520,7 @@ export class VoiceController {
     this.speaking = true;
     this.rememberSpoken(say, fromApp);
     this.notifyListeners();
-    tts.speak(say, { voice: settings.voice, rate: settings.rate, lang: settings.language || undefined }, () => {
+    tts.speak(say, { voice: settings.voice, rate: settings.rate, lang: settings.language || undefined, provider: settings.speakProvider || undefined }, () => {
       if (token !== this.speakToken || this.disposed) return;
       this.speaking = false;
       this.lastSpokeAt = this.p.now();
@@ -544,7 +547,7 @@ export class VoiceController {
     const token = ++this.speakToken;
     this.speaking = true;
     this.notifyListeners();
-    tts.speak(line, { voice: settings.voice, rate: settings.rate, lang: settings.language || undefined }, () => {
+    tts.speak(line, { voice: settings.voice, rate: settings.rate, lang: settings.language || undefined, provider: settings.speakProvider || undefined }, () => {
       if (token !== this.speakToken || this.disposed) return;
       this.speaking = false;
       this.lastSpokeAt = this.p.now();

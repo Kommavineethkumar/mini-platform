@@ -30,7 +30,7 @@ describe("Notes handoff", () => {
     expect(host.textContent).toContain("1 open item");
     const textarea = host.querySelector("textarea")!;
     await act(async () => { textarea.value = "Meeting\n- [ ] Follow up\n* [ ] Send notes"; textarea.dispatchEvent(new Event("input", { bubbles: true })); });
-    expect(host.textContent).toContain("2 open items");
+    await vi.waitFor(() => { expect(host.textContent).toContain("2 open items"); });
     await act(async () => { button("Hand off items")!.click(); });
     expect(mocks.openView).toHaveBeenCalledWith({ app: "dev.mini.agent", view: "panel", slot: "sidebar-panel", params: { prompt: expect.stringContaining("- Follow up\n- Send notes"), send: false, source: "notes" } });
     expect(mocks.toast).toHaveBeenCalledWith("Sent action items to the Agent. Review the prompt, then send it.");

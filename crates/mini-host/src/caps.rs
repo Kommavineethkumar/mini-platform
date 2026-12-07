@@ -12,6 +12,7 @@ use serde_json::{json, Value};
 
 const BUILTIN: &[&str] = &["actions.invoke", "shell.views", "activity.read", "portal.api", "browser.data"];
 const CAP_WAIT_MS: u64 = 120_000;
+pub(crate) const OPEN_HERE_EVENT: &str = "view.open.here";
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub(crate) struct ViewAuthority {
@@ -94,7 +95,7 @@ pub(crate) async fn call_in(
     };
     // A process, and the skills a run lists or reads (CONTRACT § 3.9), may name the run's own workspace and project:
     // checked like any context, so a run never lists the skills of a project the person cannot see.
-    let ctx = if cap == "host.process" && matches!(op, "run" | "start") || cap == "actions.invoke" && matches!(op, "skills" | "skill") {
+    let ctx = if cap == "host.process" && matches!(op, "run" | "start") || cap == "actions.invoke" && matches!(op, "skills" | "skill" | "skillsForResume") {
         process_context(state, &ctx, &app_id, &args)?
     } else { ctx };
     if !mini_contract::CAPABILITIES.contains(&cap) {
@@ -150,6 +151,13 @@ pub(crate) async fn call_in(
         vault_check(state, &actor, &app, op, &args, &ctx).await?;
     }
 
+    #[cfg(feature = "agent-progress-checkpoints")]
+    if cap == "portal.api" && portal::agent_progress::is_operation(op) && (view.is_none() || relay_session.is_some()
+        || !matches!(&actor, Actor::App { app_id } if app_id == "dev.mini.agent"))
+    {
+        return Err(MiniError::forbidden("Only the bound local Agent view can use this progress request."));
+    }
+
     // Rules and agent mode apply when the agent drives its own app (the agent app's view or
     // worker). When another app's worker implements an action the agent already got through the
     // dispatcher, that action's decision covers its implementation; grants still apply.
@@ -157,8 +165,8 @@ pub(crate) async fn call_in(
     // An app's own `storage.kv` is private to it and is only reached from its worker code while running an
     // action the dispatcher already decided (PAR5: the Agent's `agent.memory.remember.v1` writes its kv);
     // asking again for that nested write would double every approval, so it is not gated here.
-    let own_kv = cap == "storage.kv";
-    let gated = !per_use_vault && !own_kv && matches!(&actor, Actor::Agent { app_id: a, .. } if a == &app.id);
+    let own_storage = matches!(cap, "storage.kv" | "storage.docs");
+    let gated = !per_use_vault && !own_storage && matches!(&actor, Actor::Agent { app_id: a, .. } if a == &app.id);
     if gated {
         let target = dispatch::where_target(&args);
         match dispatch::evaluate(state, &actor, &rule_id, side, target.as_deref(), &ctx)? {
@@ -176,7 +184,7 @@ pub(crate) async fn call_in(
         }
     }
 
-    let call = CapCall {
+    let mut call = CapCall {
         actor: actor.clone(),
         app_id: Some(app.id.clone()),
         context: ctx.clone(),
@@ -185,10 +193,20 @@ pub(crate) async fn call_in(
         constraints,
         env: crate::env::host_env(state),
     };
+    if cap == "storage.kv" && op == "compareExchangeMany" {
+        crate::packet_presence::append_fact(state, &app, &mut call)?;
+    }
     let result = match cap {
+        "shell.views" if op == "readPacketCheck" => crate::packet_presence::read(state, &app, &call, crate::packet_presence::Sender::Browser),
+        "shell.views" if op == "readAgentCheck" => crate::packet_presence::read(state, &app, &call, crate::packet_presence::Sender::Agent),
+        "shell.views" if op == "readFixtureCheck" => crate::packet_presence::read(state, &app, &call, crate::packet_presence::Sender::AgentFixture),
+        "shell.views" if op == "readPublicationCheck" => crate::packet_presence::read(state, &app, &call, crate::packet_presence::Sender::AgentPublication),
+        "shell.views" if op == "readPlaybookCheck" => crate::packet_presence::read_playbook_checks(state, &app, &call),
         "actions.invoke" => actions_invoke(state, &app, call).await,
         "shell.views" => shell_views(state, &app, call, relay_session),
         "activity.read" => activity_read(state, call),
+        #[cfg(feature = "agent-progress-checkpoints")]
+        "portal.api" if portal::agent_progress::is_operation(op) => portal::agent_progress::request(state, &app, call, relay_session, view).await,
         "portal.api" => portal::cap_request(state, call).await,
         "vault" if call.op == "fill" && call.args.get("requestId").is_some() => vault_answer_auth(state, &app, call).await,
         "notify" if call.op == "sessions" => notify_sessions(state, &app, call),
@@ -213,21 +231,31 @@ pub(crate) async fn call_in(
         state.emit(Event::new("sessions.changed", json!({ "appId": app.id })));
     }
     if actor.is_agentic() {
-        let ok = result.is_ok();
-        state.log(
-            &actor,
-            Some(&app.id),
-            "capability.call",
-            Some(&rule_id),
-            format!("{} used {cap}.{op}", actor.label()),
-            if ok { "ok" } else { "error" },
-            match &result {
-                Err(e) => json!({ "error": e }),
-                Ok(_) => json!({}),
-            },
-            task_of(&actor),
-            Some(&ctx),
-        );
+        // SQLite's writer can block. Await the audit write to keep it and its event ahead of the reply.
+        let state = state.clone();
+        let summary = format!("{} used {cap}.{op}", actor.label());
+        let (status, detail) = match &result {
+            Ok(_) => ("ok", json!({})),
+            Err(e) => ("error", json!({ "error": e })),
+        };
+        let write = move || {
+            state.log(
+                &actor,
+                Some(&app.id),
+                "capability.call",
+                Some(&rule_id),
+                summary,
+                status,
+                detail,
+                task_of(&actor),
+                Some(&ctx),
+            );
+        };
+        if let Err(e) = tokio::task::spawn_blocking(write).await {
+            if e.is_panic() {
+                std::panic::resume_unwind(e.into_panic());
+            }
+        }
     }
     result
 }
@@ -403,10 +431,30 @@ async fn actions_invoke(state: &S, app: &InstalledApp, call: CapCall) -> MiniRes
             Ok(CapOutput::Json(serde_json::to_value(r).map_err(|e| MiniError::internal(e.to_string()))?))
         }
         // Skills (CONTRACT § 3.9): names and descriptions, then one skill's text by id. No path is ever taken.
-        "skills" => Ok(CapOutput::Json(crate::skills::list_json(state, &call.context)?)),
-        "skill" => {
-            let id = call.args.get("id").or_else(|| call.args.get("name")).and_then(|v| v.as_str()).ok_or_else(|| MiniError::invalid("id is required"))?;
-            Ok(CapOutput::Json(crate::skills::read_json(state, &call.context, id)?))
+        "skillsForResume" => {
+            if app.id != "dev.mini.agent" || !apps::is_first_party(app)
+                || !matches!(&call.actor, Actor::App { app_id } if app_id == &app.id)
+            {
+                return Err(MiniError::forbidden("Only Mini Agent can check team skills for Resume."));
+            }
+            Ok(CapOutput::Json(crate::skills::list_fresh_team_json(state, &call.context).await?))
+        }
+        "skills" | "skill" => {
+            let state = state.clone();
+            let value = tokio::task::spawn_blocking(move || {
+                if call.op == "skills" {
+                    return crate::skills::list_json(&state, &call.context);
+                }
+                let id = call.args
+                    .get("id")
+                    .or_else(|| call.args.get("name"))
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| MiniError::invalid("id is required"))?;
+                crate::skills::read_json(&state, &call.context, id)
+            })
+            .await
+            .map_err(|e| MiniError::internal(e.to_string()))??;
+            Ok(CapOutput::Json(value))
         }
         // A question inside a task (CONTRACT § 4): agent runs only; the caller waits with `wait`.
         "ask" => {
@@ -443,6 +491,7 @@ fn shell_views(
             let view = open_view_in(state, &call.context, &target, &call.args, &call.actor, relay_session)?;
             Ok(CapOutput::Json(view))
         }
+        "openHere" => Ok(CapOutput::Json(open_view_here(state, &call.context, &target, &call.args, &call.actor, relay_session)?)),
         "move" | "close" => {
             let instance = call.args.get("instance").and_then(|v| v.as_str()).ok_or_else(|| MiniError::invalid("instance is required"))?;
             let mut payload = json!({ "appId": target, "instance": instance, "slot": call.args.get("slot") });
@@ -454,6 +503,43 @@ fn shell_views(
         }
         other => Err(MiniError::not_found(format!("shell.views has no operation {other}."))),
     }
+}
+
+/// Open an exact pane only if the caller and receiving shell are still in the same context.
+fn open_view_here(
+    state: &S,
+    ctx: &Context,
+    app_id: &str,
+    args: &Value,
+    by: &Actor,
+    relay_session: Option<&str>,
+) -> MiniResult<Value> {
+    if !matches!(by, Actor::App { .. }) || args.get("context").is_some() || args.get("params").is_some() {
+        return Err(MiniError::forbidden("This open is only for an app's current context."));
+    }
+    let expected: Context = serde_json::from_value(args.get("expectedContext").cloned().unwrap_or(Value::Null))
+        .map_err(|_| MiniError::invalid("An exact expected context is required."))?;
+    if &expected != ctx || dispatch::known_context(state, ctx)?.as_ref() != Some(ctx) {
+        return Err(MiniError::forbidden("The workspace or project changed before opening the view."));
+    }
+    let view_id = args.get("viewId").and_then(Value::as_str).filter(|id| !id.is_empty())
+        .ok_or_else(|| MiniError::invalid("An exact viewId is required."))?;
+    let app = apps::visible_app(state, ctx, app_id)?
+        .filter(|app| app.enabled)
+        .ok_or_else(|| MiniError::not_found("That app is not available here."))?;
+    if !app.manifest.views.iter().any(|v| v.id == view_id && v.slots.iter().any(|slot| slot == "pane")) {
+        return Err(MiniError::not_found("That exact pane is not available here."));
+    }
+    apps::migrate::check_open(state, &app)?;
+    let mut payload = json!({
+        "appId": app.id, "viewId": view_id, "slot": "pane",
+        "context": ctx, "sha256": app.sha256, "installedAt": app.installed_at,
+    });
+    if let Some(sid) = relay_session.filter(|s| !s.is_empty()) {
+        payload["relaySession"] = json!(sid);
+    }
+    state.emit(Event::new(OPEN_HERE_EVENT, payload.clone()));
+    Ok(payload)
 }
 
 /// Validate and emit `view.open`.
@@ -754,6 +840,143 @@ mod tests {
 
     fn here() -> Context {
         Context { workspace: "local:ws_home".into(), ..Default::default() }
+    }
+
+    #[test]
+    fn an_agentic_capability_yields_for_its_audit_write_and_replies_after_it() {
+        use std::future::Future;
+        use std::task::Waker;
+
+        let (_d, h) = host();
+        let app = InstalledApp {
+            id: "dev.test.audit".into(),
+            version: "1.0.0".into(),
+            manifest: dispatch::blank_manifest(),
+            scope: Scope { kind: mini_contract::ScopeKind::User, id: None },
+            enabled: true,
+            required: false,
+            source: "local".into(),
+            sha256: String::new(),
+            installed_at: 0,
+            dir: Default::default(),
+        };
+        h.state.store.app_upsert(&app).unwrap();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .max_blocking_threads(1)
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let (release, held) = std::sync::mpsc::channel();
+            let (started, ready) = tokio::sync::oneshot::channel();
+            let blocker = tokio::task::spawn_blocking(move || {
+                let _ = started.send(());
+                let _ = held.recv();
+            });
+            ready.await.unwrap();
+
+            let actor = Actor::External { agent_id: "ag".into(), name: "Agent".into() };
+            let mut events = h.state.events.subscribe();
+            let mut pending = std::pin::pin!(call(
+                &h.state,
+                actor.clone(),
+                app.id.clone(),
+                Some(here()),
+                "shell.views",
+                "close",
+                json!({ "instance": "view_1" }),
+            ));
+            let first = pending.as_mut().poll(&mut std::task::Context::from_waker(Waker::noop()));
+            release.send(()).unwrap();
+            blocker.await.unwrap();
+            assert!(first.is_pending(), "the synchronous capability must yield for its audit write");
+            assert!(matches!(pending.await, Ok(CapOutput::Json(v)) if v == json!({})));
+
+            let query = mini_store::ActivityQuery {
+                app_id: Some(app.id),
+                limit: 10,
+                ..Default::default()
+            };
+            let rows = h.state.store.activity_query(&query).unwrap();
+            assert_eq!(rows.len(), 1);
+            let row = &rows[0];
+            assert_eq!(row.actor, actor);
+            assert_eq!(row.kind, "capability.call");
+            assert_eq!(row.action.as_deref(), Some("cap:shell.views.close"));
+            assert_eq!(row.result, "ok");
+            assert_eq!(row.context.as_ref(), Some(&here()));
+            assert_eq!(events.try_recv().unwrap().kind, "view.close");
+            let event = events.try_recv().unwrap();
+            assert_eq!(event.kind, "activity.appended");
+            assert_eq!(event.payload["activity"]["id"], row.id);
+        });
+    }
+
+    #[test]
+    fn capability_skill_reads_yield_to_the_blocking_pool() {
+        use std::future::Future;
+        use std::task::Waker;
+
+        let (_dir, h) = host();
+        let path = h.state.profile.join("skills/triage");
+        std::fs::create_dir_all(&path).unwrap();
+        std::fs::write(
+            path.join("SKILL.md"),
+            "---\nname: triage\ndescription: Triage\n---\nSort by sender.",
+        )
+        .unwrap();
+        let app = InstalledApp {
+            id: "dev.test.skills".into(),
+            version: "1.0.0".into(),
+            manifest: dispatch::blank_manifest(),
+            scope: Scope { kind: mini_contract::ScopeKind::User, id: None },
+            enabled: true,
+            required: false,
+            source: "local".into(),
+            sha256: String::new(),
+            installed_at: 0,
+            dir: Default::default(),
+        };
+        tokio::runtime::Builder::new_current_thread()
+            .max_blocking_threads(1)
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(async {
+                for (op, args) in [("skills", json!({})), ("skill", json!({ "name": "triage" }))] {
+                    let (release, held) = std::sync::mpsc::channel::<()>();
+                    let (started, ready) = tokio::sync::oneshot::channel();
+                    let blocker = tokio::task::spawn_blocking(move || {
+                        let _ = started.send(());
+                        let _ = held.recv();
+                    });
+                    ready.await.unwrap();
+                    let call = CapCall {
+                        actor: Actor::App { app_id: app.id.clone() },
+                        app_id: Some(app.id.clone()),
+                        context: here(),
+                        op: op.into(),
+                        args,
+                        constraints: json!({}),
+                        env: crate::env::host_env(&h.state),
+                    };
+                    let mut pending = std::pin::pin!(actions_invoke(&h.state, &app, call));
+                    let first = pending
+                        .as_mut()
+                        .poll(&mut std::task::Context::from_waker(Waker::noop()));
+                    drop(release);
+                    blocker.await.unwrap();
+                    assert!(first.is_pending(), "{op} must yield before reading skills");
+                    let Ok(CapOutput::Json(value)) = pending.await else {
+                        panic!("{op} must return a skill response");
+                    };
+                    if op == "skills" {
+                        assert_eq!(value["skills"][0]["id"], "profile:triage");
+                    } else {
+                        assert_eq!(value["body"], "Sort by sender.");
+                    }
+                }
+            });
     }
 
     #[test]

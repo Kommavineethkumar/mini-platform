@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Components</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+a{color:#2f5bd3}a:hover{color:#1f3f9c}
+</style>
+</helmet>
+<div style="width: 1440px; height: 1100px; box-sizing: border-box; background: #f6f6f7; color: #141418; font-family: -apple-system, 'SF Pro Text', 'Segoe UI', system-ui, sans-serif; padding: 40px 48px; display: flex; flex-direction: column; gap: 24px; overflow: hidden;">
+  <header style="display: flex; align-items: baseline; gap: 16px;">
+    <span style="font: 600 12px/1 ui-monospace, Menlo, monospace; letter-spacing: .08em; text-transform: uppercase; color: #5d5f6c;">System</span>
+    <h1 style="margin: 0; font-size: 32px; letter-spacing: -.03em;">Components</h1>
+    <span style="font-size: 15px; color: #3a3b44;">The parts the concepts and flows share.</span>
+  </header>
+  <div style="flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 24px;">
+
+    <!-- Column A -->
+    <div style="display: flex; flex-direction: column; gap: 20px; min-width: 0;">
+      <section style="display: flex; flex-direction: column; gap: 10px;">
+        <h2 style="margin: 0; font: 600 12px/1 ui-monospace, Menlo, monospace; letter-spacing: .08em; text-transform: uppercase; color: #5d5f6c;">Four-cell approval card</h2>
+        <div style="background: #ffffff; border-radius: 16px; box-shadow: 0 0 0 .5px rgba(0,0,0,.18), 0 12px 28px -10px rgba(0,0,0,.25); padding: 16px; display: flex; flex-direction: column; gap: 12px;">
+          <div style="display: flex; align-items: center; gap: 10px;"><span style="width: 28px; height: 28px; border-radius: 8px; background: rgba(219,102,15,.14); color: #b4480a; display: grid; place-items: center;"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M8 2v4M8 10v4M2 8h4M10 8h4"/></svg></span><div><div style="font-size: 15px; font-weight: 700;">Send this email?</div><div style="font-size: 12.5px; color: #5d5f6c;">Agent, run: pricing follow-up</div></div></div>
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
+            <div style="background: #f0f0f2; border-radius: 10px; padding: 10px 12px;"><div style="font: 700 11px/1 ui-monospace, Menlo, monospace; letter-spacing: .08em; text-transform: uppercase; color: #5d5f6c; margin-bottom: 6px;">What</div><div style="font-size: 13px; line-height: 1.4;">Send 1 email to dana.reyes@acme.example</div></div>
+            <div style="background: #f0f0f2; border-radius: 10px; padding: 10px 12px;"><div style="font: 700 11px/1 ui-monospace, Menlo, monospace; letter-spacing: .08em; text-transform: uppercase; color: #5d5f6c; margin-bottom: 6px;">Where</div><div style="font-size: 13px; line-height: 1.4;">Mail, Atlas work account</div></div>
+            <div style="background: #f0f0f2; border-radius: 10px; padding: 10px 12px;"><div style="font: 700 11px/1 ui-monospace, Menlo, monospace; letter-spacing: .08em; text-transform: uppercase; color: #5d5f6c; margin-bottom: 6px;">Cost</div><div style="font-size: 13px; line-height: 1.4;">Free. Reaches 1 outside person.</div></div>
+            <div style="background: rgba(179,38,30,.08); border-radius: 10px; padding: 10px 12px;"><div style="font: 700 11px/1 ui-monospace, Menlo, monospace; letter-spacing: .08em; text-transform: uppercase; color: #b3261e; margin-bottom: 6px;">Undo</div><div style="font-size: 13px; line-height: 1.4;">Undo for 10 seconds</div></div>
+          </div>
+          <div style="display: flex; gap: 8px;"><button type="button" style="flex: 1; min-height: 44px; border-radius: 10px; border: 0; background: #2f6fe4; color: #fff; font-size: 14px; font-weight: 600;">Allow once</button><button type="button" style="min-height: 44px; padding: 0 18px; border-radius: 10px; border: 1px solid rgba(0,0,0,.18); background: #fff; font-size: 14px; font-weight: 600;">Don't allow</button></div>
+        </div>
+      </section>
+      <section style="display: flex; flex-direction: column; gap: 10px;">
+        <h2 style="margin: 0; font: 600 12px/1 ui-monospace, Menlo, monospace; letter-spacing: .08em; text-transform: uppercase; color: #5d5f6c;">Kind-failure card</h2>
+        <div role="alert" style="background: #ffffff; border-radius: 16px; box-shadow: 0 0 0 .5px rgba(0,0,0,.18), 0 12px 28px -10px rgba(0,0,0,.25); padding: 16px; display: flex; flex-direction: column; gap: 10px;">
+          <div style="font-size: 15px; font-weight: 700;">Can't reach the server</div>
+          <div style="display: flex; gap: 10px;"><span style="flex: none; width: 22px; height: 22px; border-radius: 50%; background: #141418; color: #fff; font: 700 12px/22px ui-monospace, Menlo, monospace; text-align: center;">1</span><div style="font-size: 13px; line-height: 1.4;"><b>What happened.</b> Your connection dropped at 3:12 PM.</div></div>
+          <div style="display: flex; gap: 10px;"><span style="flex: none; width: 22px; height: 22px; border-radius: 50%; background: #146c37; color: #fff; font: 700 12px/22px ui-monospace, Menlo, monospace; text-align: center;">2</span><div style="font-size: 13px; line-height: 1.4;"><b>What is safe.</b> Your edits are kept here and will sync.</div></div>
+          <div style="display: flex; gap: 10px;"><span style="flex: none; width: 22px; height: 22px; border-radius: 50%; background: #2f6fe4; color: #fff; font: 700 12px/22px ui-monospace, Menlo, monospace; text-align: center;">3</span><div style="font-size: 13px; line-height: 1.4;"><b>One thing to do.</b> Check the Wi-Fi, then press Retry.</div></div>
+          <div style="background: rgba(219,102,15,.10); border-radius: 10px; padding: 10px 12px; display: flex; align-items: center; gap: 10px; font-size: 13px;"><span style="flex: 1;"><b>I can retry for you</b> every 30 seconds.</span><button type="button" style="min-height: 44px; padding: 0 14px; border-radius: 9px; border: 0; background: #b4480a; color: #fff; font-size: 13px; font-weight: 600;">Retry for me</button></div>
+        </div>
+      </section>
+      <section style="display: flex; flex-direction: column; gap: 10px;">
+        <h2 style="margin: 0; font: 600 12px/1 ui-monospace, Menlo, monospace; letter-spacing: .08em; text-transform: uppercase; color: #5d5f6c;">Toast</h2>
+        <div role="status" style="background: #141418; color: #fff; border-radius: 14px; padding: 12px 14px 12px 18px; display: flex; align-items: center; gap: 12px; box-shadow: 0 16px 32px -10px rgba(0,0,0,.5);"><span style="flex: 1; font-size: 14px; line-height: 1.4;"><b>Sent to Dana.</b> You can recall it for 10 seconds.</span><button type="button" style="min-height: 44px; padding: 0 16px; border-radius: 10px; border: 0; background: #fff; color: #141418; font-size: 14px; font-weight: 600;">Undo</button></div>
+      </section>
+    </div>
+
+    <!-- Column B -->
+    <div style="display: flex; flex-direction: column; gap: 20px; min-width: 0;">
+      <section style="display: flex; flex-direction: column; gap: 10px;">
+        <h2 style="margin: 0; font: 600 12px/1 ui-monospace, Menlo, monospace; letter-spacing: .08em; text-transform: uppercase; color: #5d5f6c;">Island states</h2>
+        <div style="background: #e6e7ec; border-radius: 14px; padding: 18px; display: flex; flex-direction: column; gap: 12px; align-items: center;">
+          <div style="display: flex; align-items: center; gap: 10px; height: 38px; padding: 0 16px; border-radius: 19px; background: #141418; color: #fff; font-size: 13px; font-weight: 600; width: 200px; box-sizing: border-box;"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="#fff" stroke-width="1.5" aria-hidden="true"><rect x="6" y="2" width="4" height="8" rx="2"/><path d="M3.5 8a4.5 4.5 0 009 0M8 12.5V14"/></svg>Listening<span style="margin-left: auto; display: flex; gap: 2px; align-items: center;"><i style="width: 3px; height: 8px; background: #6fd9a0;"></i><i style="width: 3px; height: 14px; background: #6fd9a0;"></i><i style="width: 3px; height: 10px; background: #6fd9a0;"></i></span></div>
+          <div style="width: 300px; box-sizing: border-box; border-radius: 19px; background: #141418; color: #fff; font-size: 13px; font-weight: 600; padding: 0 16px; height: 38px; display: flex; align-items: center; gap: 10px; position: relative; overflow: hidden;"><i style="width: 9px; height: 9px; border-radius: 50%; background: #ffa766;"></i>Replying to Dana<span style="margin-left: auto; color: #c4c5cd; font-weight: 500;">3 of 5</span><span style="position: absolute; left: 0; bottom: 0; height: 2px; width: 60%; background: #ffa766;"></span></div>
+          <div style="width: 150px; box-sizing: border-box; border-radius: 19px; background: #141418; color: #fff; font: 700 14px/1 ui-monospace, Menlo, monospace; padding: 0 16px; height: 38px; display: flex; align-items: center; justify-content: center; gap: 8px;">38:12<span style="font: 600 12px/1 -apple-system, sans-serif; color: #c4c5cd;">Focus</span></div>
+          <div style="width: 240px; box-sizing: border-box; border-radius: 19px; background: #141418; color: #fff; font-size: 13px; font-weight: 600; padding: 0 16px; height: 38px; display: flex; align-items: center; gap: 10px;"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true"><circle cx="9" cy="9" r="7" stroke="rgba(255,255,255,.3)" stroke-width="2"/><path d="M9 2a7 7 0 016.2 10" stroke="#6ea0ff" stroke-width="2" stroke-linecap="round"/></svg>report.pdf<span style="margin-left: auto; color: #c4c5cd; font-weight: 500;">62%</span></div>
+          <div style="width: 360px; box-sizing: border-box; border-radius: 22px; background: #141418; color: #fff; padding: 8px 8px 8px 18px; display: flex; align-items: center; gap: 12px; font-size: 13px; font-weight: 600;"><i style="width: 9px; height: 9px; border-radius: 50%; background: #ffa766;"></i><span style="flex: 1;">Send email to Dana?</span><span style="min-height: 44px; padding: 0 16px; border-radius: 18px; background: #fff; color: #141418; display: inline-flex; align-items: center; font-size: 13px; font-weight: 600;">Allow once</span></div>
+          <div style="font-size: 12.5px; color: #3a3b44; align-self: stretch; text-align: center;">Voice, agent run, timer, download, approval. One shape, five states.</div>
+        </div>
+      </section>
+      <section style="display: flex; flex-direction: column; gap: 10px;">
+        <h2 style="margin: 0; font: 600 12px/1 ui-monospace, Menlo, monospace; letter-spacing: .08em; text-transform: uppercase; color: #5d5f6c;">The because line</h2>
+        <div style="background: #fff; border: 1px solid rgba(0,0,0,.10); border-radius: 14px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px;">
+          <div style="display: flex; align-items: center; gap: 8px; font-size: 13px; color: #3a3b44;"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="#5d5f6c" stroke-width="1.5" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M8 7v4M8 5v.01"/></svg><span><b style="color: #141418;">Because</b> you stopped mid-sentence 40 minutes ago.</span></div>
+          <div style="display: flex; align-items: center; gap: 8px; font-size: 13px; color: #3a3b44;"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="#5d5f6c" stroke-width="1.5" aria-hidden="true"><circle cx="8" cy="8" r="6"/><path d="M8 7v4M8 5v.01"/></svg><span><b style="color: #141418;">Because</b> Dana asked twice and your calendar is free.</span><span style="margin-left: auto; font-weight: 600; color: #8a3706;">Not this</span></div>
+        </div>
+      </section>
+      <section style="display: flex; flex-direction: column; gap: 10px;">
+        <h2 style="margin: 0; font: 600 12px/1 ui-monospace, Menlo, monospace; letter-spacing: .08em; text-transform: uppercase; color: #5d5f6c;">Pane mark glyphs</h2>
+        <div style="background: #fff; border: 1px solid rgba(0,0,0,.10); border-radius: 14px; padding: 14px 16px; display: flex; gap: 22px; align-items: center; font-size: 12.5px; color: #3a3b44;">
+          <span style="display: flex; flex-direction: column; align-items: center; gap: 6px;"><svg width="30" height="22" viewBox="0 0 30 22" fill="none" aria-hidden="true"><rect x="1" y="1" width="28" height="20" rx="3" stroke="#5d5f6c" stroke-width="1.4"/><rect x="2" y="2" width="12" height="18" rx="2" fill="#2f6fe4"/></svg>Left</span>
+          <span style="display: flex; flex-direction: column; align-items: center; gap: 6px;"><svg width="30" height="22" viewBox="0 0 30 22" fill="none" aria-hidden="true"><rect x="1" y="1" width="28" height="20" rx="3" stroke="#5d5f6c" stroke-width="1.4"/><rect x="10.5" y="2" width="9" height="18" rx="2" fill="#2f6fe4"/></svg>Middle</span>
+          <span style="display: flex; flex-direction: column; align-items: center; gap: 6px;"><svg width="30" height="22" viewBox="0 0 30 22" fill="none" aria-hidden="true"><rect x="1" y="1" width="28" height="20" rx="3" stroke="#5d5f6c" stroke-width="1.4"/><rect x="16" y="2" width="12" height="18" rx="2" fill="#2f6fe4"/></svg>Right</span>
+          <span style="display: flex; flex-direction: column; align-items: center; gap: 6px;"><svg width="30" height="22" viewBox="0 0 30 22" fill="none" aria-hidden="true"><rect x="1" y="1" width="28" height="20" rx="3" stroke="#5d5f6c" stroke-width="1.4"/><rect x="2" y="14" width="26" height="6" rx="2" fill="#b4480a"/></svg>Dock</span>
+        </div>
+      </section>
+      <section style="display: flex; flex-direction: column; gap: 10px;">
+        <h2 style="margin: 0; font: 600 12px/1 ui-monospace, Menlo, monospace; letter-spacing: .08em; text-transform: uppercase; color: #5d5f6c;">Permission mark</h2>
+        <div style="background: #fff; border: 1px solid rgba(0,0,0,.10); border-radius: 14px; padding: 14px 16px; display: flex; gap: 10px; flex-wrap: wrap; font-size: 12.5px; font-weight: 600;">
+          <span style="display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 999px; background: rgba(47,111,228,.12); color: #1f3f9c;"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="4" width="8" height="8" rx="1.5"/><path d="M10 7l4-2v6l-4-2"/></svg>Camera: asked</span>
+          <span style="display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 999px; background: rgba(23,133,66,.11); color: #146c37;"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="4" width="8" height="8" rx="1.5"/><path d="M10 7l4-2v6l-4-2"/></svg>Allowed</span>
+          <span style="display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 999px; background: rgba(179,38,30,.10); color: #b3261e;"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2" y="4" width="8" height="8" rx="1.5"/><path d="M10 7l4-2v6l-4-2M2 14L14 2"/></svg>Blocked</span>
+        </div>
+      </section>
+    </div>
+
+    <!-- Column C -->
+    <div style="display: flex; flex-direction: column; gap: 20px; min-width: 0;">
+      <section style="display: flex; flex-direction: column; gap: 10px;">
+        <h2 style="margin: 0; font: 600 12px/1 ui-monospace, Menlo, monospace; letter-spacing: .08em; text-transform: uppercase; color: #5d5f6c;">Lens and room miniatures</h2>
+        <div style="background: #f0f0f2; border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 12px;">
+          <div style="background: #ffffff; border-radius: 12px; padding: 10px; box-shadow: 0 0 0 1.5px #2f6fe4; display: flex; flex-direction: column; gap: 6px;">
+            <div style="height: 110px; display: flex; flex-direction: column; gap: 5px;"><div style="flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 5px;"><div style="background: rgba(47,111,228,.16); border-radius: 6px; box-shadow: inset 0 0 0 1.5px #2f6fe4; padding: 7px; font-size: 12.5px; font-weight: 600; color: #1f3f9c;">Browser</div><div style="background: #e6e7ec; border-radius: 6px; padding: 7px; font-size: 12.5px; font-weight: 600; color: #3a3b44;">Editor</div></div><div style="height: 24px; background: rgba(219,102,15,.14); border-radius: 6px; font-size: 12px; font-weight: 600; color: #8a3706; padding: 0 8px; display: flex; align-items: center;">Agent dock</div></div>
+            <div style="font-size: 13.5px; font-weight: 700;">Mini redesign <span style="font-weight: 500; color: #5d5f6c;">(you are here)</span></div>
+          </div>
+          <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px;">
+            <div style="background: #fff; border-radius: 8px; padding: 6px; box-shadow: 0 0 0 1px rgba(0,0,0,.12);"><div style="height: 34px; display: grid; grid-template-columns: 3fr 2fr; gap: 3px;"><div style="background: #e6e7ec; border-radius: 3px;"></div><div style="background: #e6e7ec; border-radius: 3px;"></div></div><div style="font-size: 12px; font-weight: 600; margin-top: 4px;">Inbox</div></div>
+            <div style="background: #fff; border-radius: 8px; padding: 6px; box-shadow: 0 0 0 1px rgba(0,0,0,.12);"><div style="height: 34px; display: flex; flex-direction: column; gap: 3px;"><div style="flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 3px;"><div style="background: #e6e7ec; border-radius: 3px;"></div><div style="background: #e6e7ec; border-radius: 3px;"></div></div><div style="height: 8px; background: rgba(219,102,15,.25); border-radius: 3px;"></div></div><div style="font-size: 12px; font-weight: 600; margin-top: 4px;">Research</div></div>
+            <div style="background: #fff; border-radius: 8px; padding: 6px; box-shadow: 0 0 0 1px rgba(0,0,0,.12);"><div style="height: 34px; background: #e6e7ec; border-radius: 3px;"></div><div style="font-size: 12px; font-weight: 600; margin-top: 4px;">Standup</div></div>
+          </div>
+        </div>
+      </section>
+      <section style="display: flex; flex-direction: column; gap: 10px;">
+        <h2 style="margin: 0; font: 600 12px/1 ui-monospace, Menlo, monospace; letter-spacing: .08em; text-transform: uppercase; color: #5d5f6c;">Buttons</h2>
+        <div style="background: #fff; border: 1px solid rgba(0,0,0,.10); border-radius: 14px; padding: 16px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center;">
+          <button type="button" style="min-height: 44px; padding: 0 20px; border-radius: 10px; border: 0; background: #2f6fe4; color: #fff; font-size: 14px; font-weight: 600;">Primary</button>
+          <button type="button" style="min-height: 44px; padding: 0 20px; border-radius: 10px; border: 1px solid rgba(0,0,0,.18); background: #fff; font-size: 14px; font-weight: 600;">Secondary</button>
+          <button type="button" style="min-height: 44px; padding: 0 20px; border-radius: 10px; border: 0; background: transparent; color: #2f5bd3; font-size: 14px; font-weight: 600;">Ghost</button>
+          <button type="button" style="min-height: 44px; padding: 0 20px; border-radius: 10px; border: 1px solid #b3261e; background: #fff; color: #b3261e; font-size: 14px; font-weight: 600;">Strike</button>
+          <button type="button" style="min-height: 44px; padding: 0 20px; border-radius: 10px; border: 0; background: #b4480a; color: #fff; font-size: 14px; font-weight: 600;">Agent action</button>
+          <button type="button" disabled style="min-height: 44px; padding: 0 20px; border-radius: 10px; border: 0; background: #e3e3e7; color: #5d5f6c; font-size: 14px; font-weight: 600;">Disabled</button>
+        </div>
+      </section>
+      <section style="display: flex; flex-direction: column; gap: 10px;">
+        <h2 style="margin: 0; font: 600 12px/1 ui-monospace, Menlo, monospace; letter-spacing: .08em; text-transform: uppercase; color: #5d5f6c;">Segmented control</h2>
+        <div style="background: #fff; border: 1px solid rgba(0,0,0,.10); border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 14px;">
+          <div role="group" aria-label="Grouping" style="display: inline-flex; align-self: flex-start; padding: 2px; gap: 2px; border-radius: 10px; background: #f0f0f2; border: 1px solid rgba(0,0,0,.10);"><button type="button" aria-pressed="true" style="min-height: 44px; padding: 0 16px; border-radius: 8px; border: 0; background: #fff; box-shadow: 0 0 0 .5px rgba(0,0,0,.18), 0 1px 2px rgba(0,0,0,.08); font-size: 13px; font-weight: 600; color: #141418;">Rooms</button><button type="button" aria-pressed="false" style="min-height: 44px; padding: 0 16px; border-radius: 8px; border: 0; background: transparent; font-size: 13px; font-weight: 600; color: #5d5f6c;">Day</button><button type="button" aria-pressed="false" style="min-height: 44px; padding: 0 16px; border-radius: 8px; border: 0; background: transparent; font-size: 13px; font-weight: 600; color: #5d5f6c;">Tabs</button></div>
+          <div style="display: flex; gap: 8px;"><span style="font: 600 11px/1 ui-monospace, Menlo, monospace; letter-spacing: .06em; text-transform: uppercase; color: #146c37; background: rgba(23,133,66,.11); padding: 5px 9px; border-radius: 999px;">Grounded</span><span style="font: 600 11px/1 ui-monospace, Menlo, monospace; letter-spacing: .06em; text-transform: uppercase; color: #b4480a; background: rgba(219,102,15,.12); padding: 5px 9px; border-radius: 999px;">Wild</span></div>
+        </div>
+      </section>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1100}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

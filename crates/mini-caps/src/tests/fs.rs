@@ -52,6 +52,28 @@ fn s(p: &Path) -> String {
     p.to_string_lossy().into_owned()
 }
 
+#[test]
+fn only_unbound_default_portal_root_certifies_no_workspace_folder() {
+    let f = fx();
+    let portal = Context { workspace: "account/workspace".into(), account: Some("account".into()), ..Default::default() };
+    let missing = |ctx: &Context, roots: Value| {
+        crate::roots::Roots::from_constraints(&json!({"roots": roots}), f.env.as_ref(), ctx, true)
+            .err().expect("fixture must refuse filesystem access")
+    };
+    *f.env.workspace.lock().unwrap() = None;
+    let e = missing(&portal, json!(["${workspace}"]));
+    assert_eq!(e.code, ErrorCode::Forbidden);
+    assert_eq!(e.detail.unwrap(), json!({"reason":"no_workspace_folder","unboundWorkspace":"account/workspace"}));
+    let mixed = missing(&portal, json!(["${workspace}", s(&f.ws.join("missing"))]));
+    assert_eq!(mixed.detail.unwrap(), json!({"reason":"no_workspace_folder"}));
+    let local = Context { workspace: "local:workspace".into(), ..Default::default() };
+    let e = missing(&local, json!(["${workspace}"]));
+    assert_eq!(e.detail.unwrap(), json!({"reason":"no_workspace_folder"}));
+    *f.env.workspace.lock().unwrap() = Some(f.ws.join("removed"));
+    let e = missing(&portal, json!(["${workspace}"]));
+    assert_eq!(e.detail.unwrap(), json!({"reason":"no_workspace_folder"}));
+}
+
 #[tokio::test]
 async fn create_is_exclusive_and_preserves_existing_content() {
     let f = fx();

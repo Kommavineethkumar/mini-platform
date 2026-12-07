@@ -3,7 +3,7 @@
 import { fallbackIcon, validIcon } from "./icon";
 import { SNOOZE_PRESETS, isPreset, snoozeTime, validSnoozeUntil, type SnoozePreset } from "./snooze";
 import type { TabAction } from "./tabs";
-import type { Tab, TabsState } from "./types";
+import type { Group, Tab, TabsState } from "./types";
 import { engineActions, shortName, type EngineMenuCtx } from "../engines/model";
 import { hostOf, pageTitle } from "./url";
 
@@ -93,9 +93,17 @@ export function tabActions(t: Tab, s: TabsState, eng?: EngineMenuCtx, inspect = 
   return out;
 }
 
-export function tabToEntry(t: Tab, s: TabsState, index: number, env: EntryEnv): SidebarEntry {
-  const g = t.group ? s.groups.find((x) => x.id === t.group) : undefined;
-  const parent = t.parentId && t.parentId !== t.id && s.tabs.some((x) => x.id === t.parentId) ? t.parentId : undefined;
+/** Id lookups for one state, built once per `buildEntries` so each entry is O(1) instead of a scan of every tab. */
+export interface StateIndex { tabs: ReadonlyMap<string, Tab>; groups: ReadonlyMap<string, Group> }
+
+export const indexState = (s: TabsState): StateIndex => ({
+  tabs: new Map(s.tabs.map((t) => [t.id, t])),
+  groups: new Map(s.groups.map((g) => [g.id, g])),
+});
+
+export function tabToEntry(t: Tab, s: TabsState, index: number, env: EntryEnv, ix: StateIndex = indexState(s)): SidebarEntry {
+  const g = t.group ? ix.groups.get(t.group) : undefined;
+  const parent = t.parentId && t.parentId !== t.id && ix.tabs.has(t.parentId) ? t.parentId : undefined;
   const e: SidebarEntry = {
     id: t.id,
     kind: "tab",
@@ -146,26 +154,36 @@ export function buildEntries(s: TabsState, env: EntryEnv): SidebarEntry[] {
     const keep = new Set([...tabs].sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.lastActive - a.lastActive).slice(0, MAX_ENTRIES).map((t) => t.id));
     tabs = tabs.filter((t) => keep.has(t.id));
   }
-  const entries = tabs.map((t, i) => tabToEntry(t, s, i, env));
+  const ix = indexState(s);
+  const entries = tabs.map((t, i) => tabToEntry(t, s, i, env, ix));
   let budget = MAX_THUMBS_BYTES;
   for (const e of [...entries].sort((a, b) => (b.lastActiveAt ?? 0) - (a.lastActiveAt ?? 0))) {
     const th = env.thumbs?.[e.id];
-    const tab = s.tabs.find((t) => t.id === e.id);
-    if (!th || tab?.private || e.state?.active || th.length > MAX_THUMB || !th.startsWith("data:image/") || th.length > budget) continue;
+    if (!th || ix.tabs.get(e.id)?.private || e.state?.active || th.length > MAX_THUMB || !th.startsWith("data:image/") || th.length > budget) continue;
     budget -= th.length;
     e.thumbnail = th;
   }
   return entries;
 }
 
-/** What to send to move the host's copy of our entries from `prev` (id -> JSON of what we sent) to `next`. */
-export function diffEntries(prev: ReadonlyMap<string, string>, next: SidebarEntry[]): { upsert: SidebarEntry[]; remove: string[]; json: Map<string, string> } {
-  const json = new Map<string, string>();
+/**
+ * What the host holds for one entry: the entry's JSON without its thumbnail, plus the thumbnail string itself. The
+ * thumbnail is most of an entry's bytes and rarely changes, so it is compared by reference (the same `thumbs` string
+ * publish after publish compares in O(1)) instead of being serialised again on every publish.
+ */
+export interface SentEntry { body: string; thumb?: string }
+export type SentEntries = ReadonlyMap<string, SentEntry>;
+
+/** What to send to move the host's copy of our entries from `prev` (what we sent, by id) to `next`. */
+export function diffEntries(prev: SentEntries, next: SidebarEntry[]): { upsert: SidebarEntry[]; remove: string[]; json: Map<string, SentEntry> } {
+  const json = new Map<string, SentEntry>();
   const upsert: SidebarEntry[] = [];
   for (const e of next) {
-    const j = JSON.stringify(e);
-    json.set(e.id, j);
-    if (prev.get(e.id) !== j) upsert.push(e);
+    const { thumbnail, ...rest } = e;
+    const sent: SentEntry = { body: JSON.stringify(rest), thumb: thumbnail };
+    json.set(e.id, sent);
+    const was = prev.get(e.id);
+    if (!was || was.body !== sent.body || was.thumb !== sent.thumb) upsert.push(e);
   }
   const remove = [...prev.keys()].filter((id) => !json.has(id));
   return { upsert, remove, json };

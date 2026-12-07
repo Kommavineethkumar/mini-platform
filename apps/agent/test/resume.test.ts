@@ -550,6 +550,16 @@ describe("resuming interrupted runs", () => {
     expect(result.run).toMatchObject({ status: "stopped", reason: "budget", tokens: { inputTokens: 10, outputTokens: 5 } });
   });
 
+  it("stops discarded steps without inventing the outcome of a dispatched action", async () => {
+    const { store, runId } = await interrupted("dispatched", "local");
+    const discarded = await discardInterruptedRun(store, runId);
+    expect(discarded.steps.find((step) => step.toolUseId === "call-1")).toMatchObject({
+      status: "stopped", endedAt: discarded.endedAt, error: expect.stringContaining("outcome is unknown"),
+    });
+    expect(discarded.resume?.pendingTools).toMatchObject([{ toolUseId: "call-1", state: "dispatched" }]);
+    expect(discarded.resume?.pendingTools?.[0].result).toBeUndefined();
+  });
+
   it("discards an interrupted run as stopped", async () => {
     const { store, runId } = await interrupted("intent");
     await discardInterruptedRun(store, runId);
@@ -558,3 +568,74 @@ describe("resuming interrupted runs", () => {
     expect((await store.getConversation(run!.conversationId))?.lastStatus).toBe("stopped");
   });
 });
+
+describe("P18 team skills on explicit resume", () => {
+  const scope = { workspace: "acct/ws", project: "project-a" };
+  const skill = { id: "team:acme:project:project-a:triage", name: "triage", description: "Fixture guidance",
+    source: "team:acme", version: 1, scope: "project" as const, scopeId: "project-a", body: "P18 fixture only" };
+  const markSkill = async (uses: NonNullable<Run["skills"]>[number]["uses"]) => {
+    const setup = await interrupted("intent", "none", { scope });
+    const saved = need(await setup.store.getRun(setup.runId), "saved run");
+    const { body: _, description: _summary, ...ref } = skill;
+    const next = { ...saved, skills: [{ ...ref, uses }], skillsContext: scope };
+    await setup.store.kv.set(K.run(setup.runId), next);
+    return { ...setup, snapshot: next };
+  };
+
+  it.each(["retracted", "superseded", "inventory unavailable", "scope overridden"] as const)(
+    "blocks resume before the claim when an applied skill is %s", async scenario => {
+      const { p, runId, store, snapshot } = await markSkill(["listed", "read"]);
+      const listed = scenario === "retracted" ? [] : [{ ...skill, version: scenario === "superseded" ? 2 : 1 }];
+      p.listSkillsForResume = vi.fn(async () => {
+        if (scenario === "inventory unavailable") throw new Error("Fixture inventory unreachable");
+        return listed;
+      });
+      const options = scenario === "scope overridden" ? { scope: { ...scope, project: "project-b" } } : undefined;
+      await expect(resumeRun(p, runId, { options })).rejects.toThrow(/Start a new run/);
+      expect(await store.getRun(runId)).toEqual(snapshot);
+      expect(p.requests).toEqual([]);
+      expect(p.invocations).toEqual([]);
+      if (scenario === "scope overridden") expect(p.listSkillsForResume).not.toHaveBeenCalled();
+      else expect(p.listSkillsForResume).toHaveBeenCalledExactlyOnceWith(scope);
+    },
+  );
+
+  it("does not treat a matching offline catalog as fresh authorization", async () => {
+    const { p, runId, store, snapshot } = await markSkill(["read"]);
+    p.listSkills = vi.fn(async () => [skill]);
+    await expect(resumeRun(p, runId)).rejects.toThrow(/Start a new run/);
+    expect(await store.getRun(runId)).toEqual(snapshot);
+    expect(p.listSkills).not.toHaveBeenCalled();
+    expect(p.requests).toEqual([]);
+    expect(p.invocations).toEqual([]);
+  });
+
+  it("rechecks applied team skills before execution when the inventory changes after the claim", async () => {
+    const { p, runId, store, snapshot } = await markSkill(["read"]);
+    p.listSkillsForResume = vi.fn()
+      .mockResolvedValueOnce([skill])
+      .mockResolvedValueOnce([]);
+    await expect(resumeRun(p, runId)).rejects.toThrow(/Start a new run/);
+    expect(p.listSkillsForResume).toHaveBeenCalledTimes(2);
+    expect(p.requests).toEqual([]);
+    expect(p.invocations).toEqual([]);
+    expect(await store.getRun(runId)).toMatchObject({ status: "interrupted", skills: snapshot.skills });
+  });
+
+  it("continues unchanged applied versions and does not require a merely listed skill", async () => {
+    for (const uses of [["invoked"], ["listed"]] as const) {
+      const { p, runId } = await markSkill([...uses]);
+      const fresh = vi.fn(async () => [skill]);
+      p.listSkillsForResume = fresh;
+      const result = await resumeRun(p, runId);
+      expect(result.run.status).toBe("done");
+      expect(p.requests).toHaveLength(1);
+      expect(fresh).toHaveBeenCalledTimes(uses[0] === "invoked" ? 2 : 0);
+    }
+  });
+});
+
+function need<T>(v: T | null | undefined, what: string): T {
+  if (v == null) throw new Error(`missing ${what}`);
+  return v;
+}

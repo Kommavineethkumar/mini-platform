@@ -22,6 +22,10 @@ fn pkg(id: &str, publisher: &str, version: &str) -> Vec<u8> {
         "description": "x", "entry": {"ui": "ui/index.html"}, "icon": "icon.svg",
         "views": [{"id": "main", "title": "Main", "slots": ["pane"]}],
     });
+    manifest_package(&m)
+}
+
+fn manifest_package(m: &Value) -> Vec<u8> {
     let mut buf = Vec::new();
     {
         let mut zip = zip::ZipWriter::new(Cursor::new(&mut buf));
@@ -120,6 +124,7 @@ fn the_door_every_install_goes_through_holds_the_rule_even_when_a_review_was_ope
         required: false,
         created_at: now_ms(),
         update: None,
+        portal_update: None,
     };
     state.reviews.lock().unwrap().insert(review.id.clone(), review);
     let err = confirm_install(state, "rev_x", &[]).unwrap_err();
@@ -351,4 +356,40 @@ fn a_file_identical_to_a_bundled_package_is_that_package_and_any_other_file_is_n
     assert_eq!(app_json(&a)["firstParty"], false);
     // A portal never gets this: the same bytes from a portal are still refused in developer mode.
     assert!(begin_install(&dev.state, local_package_bytes("dev.mini.sysmon").unwrap(), user(), "portal:a", false, true).is_err());
+}
+
+#[test]
+fn host_api_admits_an_explicitly_supported_prerelease() {
+    let beta = semver::Version::parse("0.1.1-beta.1").unwrap();
+    assert!(check_host_api(">=0.1.1-beta.1, <0.2.0", &beta).is_ok());
+    assert!(check_host_api(">=0.1.0, <0.2.0", &beta).is_err());
+}
+
+#[test]
+fn unknown_manifest_fields_follow_the_install_source() {
+    let raw = br#"{"$schema":"manifest.schema.json","maxHostTypo":"1.0.0"}"#;
+    assert!(check_manifest_fields(raw, "local").is_ok());
+    for source in ["file", "portal:a", "dev"] {
+        assert_eq!(check_manifest_fields(raw, source).unwrap_err().message, "Unknown top-level manifest field 'maxHostTypo'.");
+    }
+}
+
+#[test]
+fn portal_install_and_update_refuse_unknown_fields_before_replacing_an_app() {
+    let (_dir, host) = host(false);
+    let state = &host.state;
+    let source = "portal:acct_1";
+    let id = "com.acme.range";
+    let original = pkg(id, "acme", "1.0.0");
+    let mut manifest = serde_json::to_value(parse_package(original.clone()).unwrap().manifest).unwrap();
+    manifest["version"] = json!("1.1.0");
+    manifest["maxHostTypo"] = json!("0.2.0");
+    let unknown = manifest_package(&manifest);
+    let message = "Unknown top-level manifest field 'maxHostTypo'.";
+    let err = begin_install(state, unknown.clone(), user(), source, false, true).err().expect("install refused");
+    assert_eq!(err.message, message);
+    begin_install(state, original, user(), source, false, true).unwrap();
+    let err = begin_update(state, unknown, user(), source, false).err().expect("update refused");
+    assert_eq!(err.message, message);
+    assert_eq!(state.store.app_get(id, &user()).unwrap().unwrap().version, "1.0.0");
 }

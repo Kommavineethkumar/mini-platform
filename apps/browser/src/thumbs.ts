@@ -20,47 +20,125 @@ let saveTimer: ReturnType<typeof setTimeout> | null = null;
 
 export const captureSupported = () => supported;
 export const resetThumbs = () => { supported = null; failures = 0; lastAt.clear(); lastAny = 0; thumbs.value = {}; };
+export const throttledTabsForTests = () => lastAt.size;
+
+/** Width and quality, tried in order until the JPEG fits the budget. */
+const LADDER = [[TARGET_W, 0.62], [TARGET_W, 0.45], [160, 0.45], [120, 0.4], [80, 0.35]] as const;
+const fits = (u: string | null, max: number): u is string => !!u && u.startsWith("data:image/jpeg") && u.length <= max;
 
 /** Render at decreasing size and quality until the data URL fits `max`; null when it never does. Pure so it can be tested. */
 export function fitToBudget(render: (width: number, quality: number) => string | null, max = MAX_THUMB_BYTES): string | null {
-  for (const [w, q] of [[TARGET_W, 0.62], [TARGET_W, 0.45], [160, 0.45], [120, 0.4], [80, 0.35]] as const) {
+  for (const [w, q] of LADDER) {
     const u = render(w, q);
-    if (u && u.startsWith("data:image/jpeg") && u.length <= max) return u;
+    if (fits(u, max)) return u;
   }
   return null;
 }
 
-/** PNG (base64) -> small JPEG data URL, using the page's own canvas. */
+/** [`fitToBudget`] for an encoder that works asynchronously (off the main thread where the engine can). */
+export async function fitToBudgetAsync(render: (width: number, quality: number) => Promise<string | null>, max = MAX_THUMB_BYTES): Promise<string | null> {
+  for (const [w, q] of LADDER) {
+    const u = await render(w, q);
+    if (fits(u, max)) return u;
+  }
+  return null;
+}
+
+/** Something a canvas can draw, with its pixel size: a canvas (the off-screen surface), an ImageBitmap, a loaded image. */
+export type ThumbSource = CanvasImageSource & { width: number; height: number };
+
+/**
+ * A source of any size -> small JPEG data URL (the stored format). The source is scaled once to the target width
+ * (`createImageBitmap` with a resize, which the engine may do off the main thread); each attempt then encodes only that
+ * small image, asynchronously (`OffscreenCanvas.convertToBlob`, else `canvas.toBlob`). Nothing full-size is encoded.
+ */
+export async function shrinkSource(src: ThumbSource): Promise<string | null> {
+  if (!src.width || !src.height) return null;
+  const small = await downscale(src, Math.min(TARGET_W, src.width));
+  try {
+    return await fitToBudgetAsync((w, q) => encodeJpeg(small, Math.min(w, small.width), q));
+  } finally {
+    if (small !== src) (small as ImageBitmap).close?.();
+  }
+}
+
+/** PNG (base64) -> small JPEG data URL. For hosts whose `capture` returns a PNG. */
 export async function shrink(png: string): Promise<string | null> {
-  if (typeof document === "undefined" || typeof Image === "undefined") return null;
+  const src = await decodePng(png);
+  if (!src) return null;
+  try { return await shrinkSource(src); } finally { (src as ImageBitmap).close?.(); }
+}
+
+/** An image that does not decode is no thumbnail (null), not a failure of the host's capture op. */
+async function decodePng(png: string): Promise<ThumbSource | null> {
+  if (typeof createImageBitmap === "function") {
+    try {
+      const bin = atob(png);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+    } catch { return null; }
+  }
+  if (typeof Image === "undefined") return null;
   const img = new Image();
   await new Promise<void>((ok, bad) => { img.onload = () => ok(); img.onerror = () => bad(new Error("bad image")); img.src = `data:image/png;base64,${png}`; });
-  if (!img.naturalWidth) return null;
-  return fitToBudget((w, q) => {
-    const c = document.createElement("canvas");
-    c.width = Math.min(w, img.naturalWidth);
-    c.height = Math.max(1, Math.round((img.naturalHeight * c.width) / img.naturalWidth));
+  return img.naturalWidth ? img : null;
+}
+
+async function downscale(src: ThumbSource, width: number): Promise<ThumbSource> {
+  if (width >= src.width || typeof createImageBitmap !== "function") return src;
+  const height = Math.max(1, Math.round((src.height * width) / src.width));
+  try { return await createImageBitmap(src, { resizeWidth: width, resizeHeight: height, resizeQuality: "medium" }); } catch { return src; }
+}
+
+async function encodeJpeg(src: ThumbSource, width: number, quality: number): Promise<string | null> {
+  const height = Math.max(1, Math.round((src.height * width) / src.width));
+  let blob: Blob | null = null;
+  if (typeof OffscreenCanvas !== "undefined") {
+    const c = new OffscreenCanvas(width, height);
     const g = c.getContext("2d");
     if (!g) return null;
-    g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
-    g.drawImage(img, 0, 0, c.width, c.height);
-    return c.toDataURL("image/jpeg", q);
+    g.fillStyle = "#fff"; g.fillRect(0, 0, width, height);
+    g.drawImage(src, 0, 0, width, height);
+    blob = await c.convertToBlob({ type: "image/jpeg", quality });
+  } else if (typeof document !== "undefined") {
+    const c = document.createElement("canvas");
+    c.width = width; c.height = height;
+    const g = c.getContext("2d");
+    if (!g) return null;
+    g.fillStyle = "#fff"; g.fillRect(0, 0, width, height);
+    g.drawImage(src, 0, 0, width, height);
+    blob = await new Promise<Blob | null>((ok) => c.toBlob(ok, "image/jpeg", quality));
+  }
+  return blob && blob.type === "image/jpeg" ? blobToDataUrl(blob) : null;
+}
+
+function blobToDataUrl(blob: Blob): Promise<string | null> {
+  return new Promise((ok) => {
+    const r = new FileReader();
+    r.onload = () => ok(typeof r.result === "string" ? r.result : null);
+    r.onerror = () => ok(null);
+    r.readAsDataURL(blob);
   });
 }
 
 const NO_OP_CODES = new Set(["not_found", "invalid_input", "unsupported_role", "unsupported", "forbidden", "capability_not_granted"]);
 
-/** Capture `wvId` for `tabId` if the throttles allow. Resolves true when a new thumbnail was stored. Never rejects. */
-export async function maybeCapture(tabId: string, capture: () => Promise<{ png?: string; dataUrl?: string }>, now = Date.now()): Promise<boolean> {
+/**
+ * Capture `wvId` for `tabId` if the throttles allow. Resolves true when a new thumbnail was stored. Never rejects.
+ * `capture` gives a `source` to draw from (an off-screen surface's canvas: no full-size PNG is ever encoded) or a PNG.
+ */
+export async function maybeCapture(tabId: string, capture: () => Promise<{ png?: string; dataUrl?: string; source?: ThumbSource | null }>, now = Date.now()): Promise<boolean> {
   if (supported === false || failures >= 3) return false;
   if (now - (lastAt.get(tabId) ?? 0) < PER_TAB_MS || now - lastAny < GLOBAL_MS) return false;
   lastAt.set(tabId, now); lastAny = now;
   try {
     const r = await capture();
     const png = r.png ?? r.dataUrl?.replace(/^data:image\/png;base64,/, "");
-    if (!png) { failures++; return false; }
+    const shrunk = r.source ? shrinkSource(r.source) : png ? shrink(png) : null;
+    if (!shrunk) { failures++; return false; }
     supported = true;
-    const jpeg = await shrink(png);
+    const jpeg = await shrunk;
     if (!jpeg) return false;
     setThumb(tabId, jpeg);
     return true;
@@ -80,6 +158,7 @@ export function setThumb(tabId: string, dataUrl: string) {
 }
 
 export function dropThumbs(live: ReadonlySet<string>) {
+  for (const k of [...lastAt.keys()]) if (!live.has(k)) lastAt.delete(k);
   const gone = Object.keys(thumbs.value).filter((k) => !live.has(k));
   if (!gone.length) return;
   thumbs.value = Object.fromEntries(Object.entries(thumbs.value).filter(([k]) => live.has(k)));

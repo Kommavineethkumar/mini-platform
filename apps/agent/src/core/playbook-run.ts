@@ -51,7 +51,7 @@ export function playbookHooks(prepared: PreparedPlaybookRun, catalog: readonly A
       const first = await existing?.beforeToolCall?.(ctx);
       if (first?.decision === "deny") return first;
       const effect = sideEffectOf(ctx.action, ctx.risk, byId);
-      if (!isAgentTool(ctx.action) && effect !== "none" && !pinned.has(ctx.action)) {
+      if (!isAgentTool(ctx.action) && (prepared.playbook.portalPublisherId !== undefined || effect !== "none") && !pinned.has(ctx.action)) {
         return { decision: "deny", hookId: "playbook", reason: `${ctx.action} is not part of the playbook "${prepared.playbook.title}" (revision ${prepared.playbook.revision}). Do not try another way; finish with what the playbook allows and say what is missing.` };
       }
       if (effect === "none") return first ?? undefined;
@@ -98,6 +98,7 @@ export function playbookRunOptions(
 ): RunOptions {
   return {
     ...base,
+    ...(prepared.playbook.portalPublisherId ? { memory: false, research: false } : {}),
     mode: base.mode ? stricter(base.mode, prepared.mode) : prepared.mode,
     allowedActions: [...prepared.allowedActions],
     // The runner's own rules (and in a follow-up, the chat's); never the author's.
@@ -114,6 +115,6 @@ const stricter = (a: RunOptions["mode"], b: RunOptions["mode"]): RunOptions["mod
 
 /** Start a real loop run from a prepared playbook run, in a new chat. */
 export async function startPlaybookRun(p: AgentPlatform, prepared: PreparedPlaybookRun, o: PlaybookRunOptions): Promise<TurnResult> {
-  const { runTurn } = await import("./loop");
+  const { runTurn } = await import("./engine-entry");
   return runTurn(p, playbookTurnInput(prepared, o));
 }

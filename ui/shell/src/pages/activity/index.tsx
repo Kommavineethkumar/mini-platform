@@ -7,7 +7,7 @@ import { api } from "../../api/client";
 import { actorGroup, actorIcon, actorLabel, actorSub } from "../common/actors";
 import { appNames, useApps } from "../common/data";
 import { clock, dayHeading, fullTime, plural } from "../common/format";
-import { useLoad, useWatch } from "../common/hooks";
+import { useLoad, useVisiblePoll, useWatch } from "../common/hooks";
 import { activityTick } from "../../state";
 import { Body, ErrorState, Loading, Page } from "../common/ui";
 import type { PageProps } from "../common/shell";
@@ -28,10 +28,8 @@ export function ActivityPage(props: PageProps) {
   const reloadTimer = useRef<ReturnType<typeof setTimeout>>();
   const refresh = () => { void events.reload(); void stats.reload(); };
   useWatch(() => activityTick.value, () => { clearTimeout(reloadTimer.current); reloadTimer.current = setTimeout(refresh, 150); });
-  useEffect(() => {
-    const t = setInterval(refresh, FALLBACK_POLL_MS);
-    return () => { clearInterval(t); clearTimeout(reloadTimer.current); };
-  }, []);
+  useVisiblePoll(refresh, FALLBACK_POLL_MS);
+  useEffect(() => () => clearTimeout(reloadTimer.current), []);
   const routeId = typeof props.params?.id === "string" && props.params.id ? (props.params.id as string) : typeof props.params?.sub === "string" && props.params.sub ? (props.params.sub as string) : undefined;
   useEffect(() => { if (routeId) setSel(routeId); }, [routeId]);
 

@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.9.0",
-    "sha256": "07b90db4ec98c43905a5b4bfd53143d4d96d747c95640dd242dd3fb4d1664be1",
-    "size": 791383,
+    "version": "1.10.0",
+    "sha256": "e03ce91967699fcf8c15b0eb7e8097459a2651aef577178ddfaad517ea6b4075",
+    "size": 806989,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.9.0",
+      "version": "1.10.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -49,6 +49,24 @@
             "full-page"
           ],
           "default": "full-page"
+        },
+        {
+          "id": "task-proposal",
+          "title": "Task proposal",
+          "slots": [
+            "pane",
+            "full-page"
+          ],
+          "default": "pane"
+        },
+        {
+          "id": "handoff-preview",
+          "title": "Run handoff",
+          "slots": [
+            "pane",
+            "full-page"
+          ],
+          "default": "pane"
         },
         {
           "id": "tasks",
@@ -3487,6 +3505,10 @@
           "reason": "Keep conversations, runs and recipes."
         },
         {
+          "id": "storage.docs",
+          "reason": "Search a local index of your own chats in this workspace"
+        },
+        {
           "id": "storage.person",
           "reason": "Keep what you tell the agent about yourself across your personal workspaces. Never shared with an organization."
         },
@@ -3775,14 +3797,14 @@
         "desktop",
         "server"
       ],
-      "minHost": "0.1.0"
+      "minHost": "0.1.1-beta.2"
     }
   },
   {
     "packageId": "dev.mini.browser",
     "version": "1.6.0",
-    "sha256": "8fa6efdba78b9a5c928411709926b955d5a7edbe45751119083913b515e4fbc4",
-    "size": 254399,
+    "sha256": "f05366e4fbf0800aaff57e89588b13350f8d07374cefd864e761593914e3e284",
+    "size": 262240,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
@@ -5835,8 +5857,8 @@
   {
     "packageId": "dev.mini.builder",
     "version": "1.1.0",
-    "sha256": "39c93c53d0b7eea5d659471a9bb8d097c4834f4ffb150befaeb0e693def7b075",
-    "size": 203007,
+    "sha256": "44a98cd02e3d46b4c3445e5bf2be3f7943c3c88a4c54167d4ad1950e136f75f6",
+    "size": 199576,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.builder",
@@ -5997,8 +6019,8 @@
   {
     "packageId": "dev.mini.canvas",
     "version": "0.2.0",
-    "sha256": "bbf2596c894cf9349d9600fc8d9a5d836b317091ad02160170b68d9207305204",
-    "size": 133658,
+    "sha256": "a628f5a23d463eae404913c3fbc9b2edd45a688948a7b1a462f91a2561c1ad98",
+    "size": 127633,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
@@ -6139,8 +6161,8 @@
   {
     "packageId": "dev.mini.capital",
     "version": "0.1.0",
-    "sha256": "7914b02df9fb269f1d6b1fae30568f76ace87a2f573348f1b2be9b47d621a06e",
-    "size": 104070,
+    "sha256": "ead708862b5c604185d99193679e442f91eb3e324212782e22ac89403b295f54",
+    "size": 90080,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.capital",
@@ -6854,8 +6876,8 @@
   {
     "packageId": "dev.mini.checkin",
     "version": "0.1.0",
-    "sha256": "7bc077ffe0c7bfd981ca95cc9ec9d43588497caa97f9d717401bbf83bc1940a4",
-    "size": 117724,
+    "sha256": "3cff2dbb25882bb632ded5d5dea8ca82a6fb0e601a9d4db699a6b978683b9259",
+    "size": 103284,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.checkin",
@@ -7224,8 +7246,8 @@
   {
     "packageId": "dev.mini.creative",
     "version": "0.1.0",
-    "sha256": "995a7a479d9ce9ba44d43676712e9dd1d4d5700b1436171abe24bdd07d4ef137",
-    "size": 115649,
+    "sha256": "7c013e0521f54bde2888590489e4bd827cd7d20e64390b5560c08f1400d30ffc",
+    "size": 103350,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
@@ -7269,8 +7291,8 @@
   {
     "packageId": "dev.mini.dashboard",
     "version": "1.3.0",
-    "sha256": "159a735581756a514d2f91365d0dc62cad9a59ef804f74906d41241b5832dad6",
-    "size": 179030,
+    "sha256": "6cb651488b26444cb4b093456c957c2abd52ed999dfca77c8c77833dc9b055c3",
+    "size": 175389,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
@@ -7651,8 +7673,8 @@
   {
     "packageId": "dev.mini.editor",
     "version": "1.1.0",
-    "sha256": "b33f2446599deec37502063ccf44b98136be819ae44714de952abf4d14004799",
-    "size": 378556,
+    "sha256": "76635963635a711d3690f6443fd799bf7c56e830c8103b75e1ba50f60e9d31c6",
+    "size": 374452,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.editor",
@@ -8065,8 +8087,8 @@
   {
     "packageId": "dev.mini.engine.chromium",
     "version": "0.2.0",
-    "sha256": "5bc54432c37a6d2c3382935897a562369f672c7625ec2735228d697cf2920869",
-    "size": 101317,
+    "sha256": "ee4c21f446b8cb36c9b569ce97a6d92f7722ecb90dd13ecbe473620f1afc2e06",
+    "size": 87412,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.engine.chromium",
@@ -8158,8 +8180,8 @@
   {
     "packageId": "dev.mini.files",
     "version": "1.0.0",
-    "sha256": "cc19a6063659e0058fcd80c19d477ca09b6d5ad2f5d2a8fa02ead5015bd69c8e",
-    "size": 118240,
+    "sha256": "8d4d5484e0b60c1438dfa8fe12bc146c65af369a2da2bd29038ed5ce2d04c64b",
+    "size": 104390,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.files",
@@ -8677,8 +8699,8 @@
   {
     "packageId": "dev.mini.focus",
     "version": "0.1.0",
-    "sha256": "9c57e72c65359af8f8cfd416239e26f6068ff046d6b5f3ee8756823e73338bf4",
-    "size": 105224,
+    "sha256": "9ee8834b30914ce394b3ff163d9273f3bff6a2a5a8f37034aef24a8410d7eaaa",
+    "size": 91099,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.focus",
@@ -9064,8 +9086,8 @@
   {
     "packageId": "dev.mini.island",
     "version": "1.0.0",
-    "sha256": "f8953f293391793d903751ff097b51c4fa3941b86c0c7243e7a1c81a6f170db0",
-    "size": 114413,
+    "sha256": "211d712fbecc9986b5c6f6194382fe794a38683a92a372d0e48236f47eeb5b3c",
+    "size": 100780,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.island",
@@ -9149,8 +9171,8 @@
   {
     "packageId": "dev.mini.moldable",
     "version": "0.2.0",
-    "sha256": "cd2ff0593b39457efb469c0e150286e31e974581521b5a92b39532e6625c2964",
-    "size": 174167,
+    "sha256": "cc6b4925fd0ec512e7da398fa4b1ade2c9ffd704249799c00d7e8fe885e2c48b",
+    "size": 167106,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.moldable",
@@ -9604,14 +9626,14 @@
   },
   {
     "packageId": "dev.mini.notes",
-    "version": "1.3.0",
-    "sha256": "af28f594fe7768ed7db95e0d78cd9a3333d64006abea97698c742e4f9ac32640",
-    "size": 166575,
+    "version": "1.4.0",
+    "sha256": "a27f3a98a0be010b7fa7515ef05050d423fb1d6ad04ac5adaacea4253925096d",
+    "size": 157808,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
       "name": "Notes",
-      "version": "1.3.0",
+      "version": "1.4.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -10230,6 +10252,10 @@
           "reason": "Keep your notes on this device"
         },
         {
+          "id": "storage.docs",
+          "reason": "Search a local index of your own notes in this workspace"
+        },
+        {
           "id": "shell.sidebar",
           "reason": "Show your pinned notes in Mini's sidebar",
           "privacy": "private"
@@ -10251,7 +10277,7 @@
         "desktop",
         "server"
       ],
-      "minHost": "0.1.0"
+      "minHost": "0.1.1-beta.2"
     },
     "listing": {
       "summary": "A fast, private notes app that lives in Mini.",
@@ -10272,8 +10298,8 @@
   {
     "packageId": "dev.mini.portal",
     "version": "0.3.0",
-    "sha256": "957528c23689eaa0eb73096db775b068082e9812e7d1f246f865e62ba16f30b8",
-    "size": 322300,
+    "sha256": "4c2b2a14a711fff69d85a6469e1595034410d778407f800fab69b1a4c9aaa00c",
+    "size": 340998,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
@@ -10607,14 +10633,14 @@
   },
   {
     "packageId": "dev.mini.reader",
-    "version": "1.0.0",
-    "sha256": "c573d43d704bf68fba09f75855ede16148f952b701c47c14bf007a3a74c4d7a8",
-    "size": 677723,
+    "version": "1.1.0",
+    "sha256": "40a6495e0ba0f2cd63d274a82da906079cd6c5a1aecb531b3288227bf624e2a4",
+    "size": 669757,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.reader",
       "name": "Reader",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -11168,8 +11194,8 @@
   {
     "packageId": "dev.mini.recipes",
     "version": "1.3.2",
-    "sha256": "4406516bf204a3851d36279a85ddaed4ba71dba877726f6f7b7804a380971d0d",
-    "size": 149268,
+    "sha256": "77277c31120f099e8dd913ce0b99c29df425655f19a160ee3f23ebdabce71065",
+    "size": 135568,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
@@ -11931,8 +11957,8 @@
   {
     "packageId": "dev.mini.remote",
     "version": "1.0.0",
-    "sha256": "048eb34244b67ecb8c306b9a2977eafd6fd996e5ce0c15ed34b2a8f51801a5c9",
-    "size": 139658,
+    "sha256": "c81c86c03502c9e27d7101de44dfcf8aea1029d2089dea40863a72add433accc",
+    "size": 129516,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.remote",
@@ -12248,8 +12274,8 @@
   {
     "packageId": "dev.mini.schedule",
     "version": "0.1.0",
-    "sha256": "ed9ded9961b286c14251feca0eec474bbaedf49adfb5f1077b785a9c3116b56e",
-    "size": 123165,
+    "sha256": "f1351783fd7536a05f365a46f966f965efa4d57a106293c525d062c4d17dbb43",
+    "size": 109197,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
@@ -12389,8 +12415,8 @@
   {
     "packageId": "dev.mini.sysmon",
     "version": "1.1.1",
-    "sha256": "0c775e1fce3422914b2a40f5e32c98880d3efc56ce7ed395a756d638bb860b04",
-    "size": 154968,
+    "sha256": "bba284a754639aab28bd60ee71d92e3d7c290fd34adbebeac83c82069349cec8",
+    "size": 140645,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sysmon",
@@ -12753,8 +12779,8 @@
   {
     "packageId": "dev.mini.teamboard",
     "version": "1.1.1",
-    "sha256": "d030d9dccc630f474253a1f04d32a9078ba1f9d4fa93e4c5ab7ea598b49998cb",
-    "size": 263748,
+    "sha256": "47cd8cdb5dff533120638d571be1a871e24eb237b61d18922865f794bd89042d",
+    "size": 195284,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
@@ -13386,6 +13412,15 @@
           "type": "string"
         },
         {
+          "description": "Require one named reviewer to move a task from Review to Done, using stable column ids.",
+          "key": "reviewWorkflow",
+          "title": "Review workflow",
+          "levels": [
+            "project"
+          ],
+          "type": "json"
+        },
+        {
           "default": false,
           "description": "Set once an admin has chosen (or kept) a template, which hides the 'Choose a template for your boards' card.",
           "key": "onboarded",
@@ -13493,8 +13528,8 @@
   {
     "packageId": "dev.mini.terminal",
     "version": "1.4.0",
-    "sha256": "04fdcc8aed84e5632bfff8da44fd1d7d5ea7ea0e6a9ffea0a8fe659c00f8ed8e",
-    "size": 288596,
+    "sha256": "74d2b02d9e00ea742ff688b45d08cb09e561f2e09f9a880565b33e1f9eb5372d",
+    "size": 281306,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
@@ -14108,8 +14143,8 @@
   {
     "packageId": "dev.mini.vault",
     "version": "1.1.0",
-    "sha256": "7083f3cedf5797a696ddcc3e144617fcbd9fd17e827bc1edf07fd55c4e9ce8e0",
-    "size": 106254,
+    "sha256": "03d25375a3984db2453970c0fdc72544355207f62d7e6d2c91beec8d386ba781",
+    "size": 92580,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.vault",
@@ -14221,8 +14256,8 @@
   {
     "packageId": "dev.mini.voice",
     "version": "2.1.0",
-    "sha256": "9df4eba224a351641b726fa350e41fcde8c0c3f0d8224ebf611e977d91e0d2c2",
-    "size": 135579,
+    "sha256": "fb7e89988cfc209b1ff518992ab9c850dc6957219bdcb21a92abc46ea8c7f2b8",
+    "size": 129330,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.voice",
@@ -14405,11 +14440,15 @@
       "capabilities": [
         {
           "id": "model",
-          "reason": "Turn your speech into text with the voice model you chose in Settings › Models. Audio goes only to that provider."
+          "reason": "Turn your speech into text, and read replies aloud when you pick a provider for that, with the voice models you chose in Settings › Models. Audio and reply text go only to that provider."
         },
         {
           "id": "shell.views",
           "reason": "Hand what you said to the Agent and open Settings › Models."
+        },
+        {
+          "id": "speech",
+          "reason": "Download a speech model to this computer when you choose one in Voice settings, so speech can work without sending audio anywhere."
         },
         {
           "id": "storage.kv",

@@ -87,8 +87,12 @@ struct T {
 }
 
 async fn start(worker: bool) -> T {
+    start_with_kv(worker, Arc::new(StubKv)).await
+}
+
+async fn start_with_kv(worker: bool, kv: Arc<dyn Capability>) -> T {
     let dir = tempfile::tempdir().unwrap();
-    let mut b = HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).capability(Arc::new(StubKv)).ui_dir(None);
+    let mut b = HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).capability(kv).ui_dir(None);
     if worker {
         b = b.worker(Arc::new(StubWorker));
     }
@@ -936,6 +940,26 @@ async fn ui_actions_connect_flow_and_misc() {
     let (st, prov) = t.post("/api/v1/models/providers", &t.shell, json!({ "id": "claude", "kind": "anthropic", "apiKey": "sk-test-123", "models": ["claude-x"] })).await;
     assert_eq!(st, 200, "{prov}");
     assert_eq!(prov["hasKey"], true);
+    // declared speech models: stored trimmed with blanks dropped, kept by a save that leaves them out,
+    // cleared by null, and refused on a provider kind with no speech endpoints
+    let local = json!({ "id": "ear", "kind": "openai_compatible", "baseUrl": "http://127.0.0.1:8080/v1" });
+    let with = |extra: Value| { let mut b = local.clone(); b.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone()); b };
+    let (st, ear) = t.post("/api/v1/models/providers", &t.shell, with(json!({ "speech": { "transcribe": " ggml-base.en ", "speak": "", "voice": null } }))).await;
+    assert_eq!(st, 200, "{ear}");
+    assert_eq!(ear["speech"], json!({ "transcribe": "ggml-base.en" }));
+    assert_eq!(ear["default"], false, "a speech-only provider is never the chat default");
+    let (_, ear) = t.post("/api/v1/models/providers", &t.shell, with(json!({ "name": "Ear" }))).await;
+    assert_eq!(ear["speech"]["transcribe"], "ggml-base.en");
+    let (_, ear) = t.post("/api/v1/models/providers", &t.shell, with(json!({ "speech": null }))).await;
+    assert!(ear.get("speech").is_none(), "{ear}");
+    for bad in [json!({ "speech": "whisper" }), json!({ "speech": { "listen": "x" } }), json!({ "speech": { "speak": 3 } }), json!({ "speech": { "speak": "x".repeat(101) } })] {
+        let (st, _) = t.post("/api/v1/models/providers", &t.shell, with(bad)).await;
+        assert_eq!(st, 400);
+    }
+    let (st, _) = t.post("/api/v1/models/providers", &t.shell, json!({ "id": "claude", "kind": "anthropic", "models": ["claude-x"], "speech": { "speak": "tts-1" } })).await;
+    assert_eq!(st, 400);
+    let (st, _) = t.delete("/api/v1/models/providers/ear", &t.shell).await;
+    assert_eq!(st, 200);
     assert!(!prov.to_string().contains("sk-test-123"), "keys never come back");
     let (_, items) = t.get("/api/v1/vault/items", &t.shell).await;
     let item = items.as_array().unwrap().iter().find(|i| i["kind"] == "api_key").unwrap().clone();
@@ -1032,8 +1056,9 @@ impl WorkerExecutor for HangWorker {
     fn run(&self, _app: InstalledApp, _action: String, _input: Value, _actor: Actor, _context: Context, _task: Option<String>, _env: Arc<dyn HostEnv>) -> BoxFuture<'static, MiniResult<Value>> {
         let me = self.0.clone();
         Box::pin(async move {
+            let notified = me.notify.notified();
             me.running.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            let stopped = tokio::time::timeout(Duration::from_secs(20), me.notify.notified()).await.is_ok();
+            let stopped = tokio::time::timeout(Duration::from_secs(20), notified).await.is_ok();
             me.running.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
             if stopped {
                 Err(MiniError::new(mini_contract::ErrorCode::Conflict, "The app was stopped."))
@@ -1062,12 +1087,10 @@ async fn response_header(url: String, name: &'static str) -> (u16, Option<String
     .unwrap()
 }
 
-// Starts a terminal on /bin/sh, so it only runs on Unix.
 #[cfg(unix)]
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn settings_csp_sessions_stop_and_live_events() {
+async fn start_terminal_fixture(app_id: &'static str, grant_actions_invoke: bool) -> (T, HangWorker) {
     let dir = tempfile::tempdir().unwrap();
-    let worker = HangWorker::default();
+    let worker = HangWorker::for_app(app_id);
     let host = HostBuilder::new(dir.path().join("profile")).memory_keystore()
         .port(0)
         .capabilities(mini_host::default_capabilities())
@@ -1084,8 +1107,14 @@ async fn settings_csp_sessions_stop_and_live_events() {
     let t = T { _dir: dir, host, base, shell, pkgs };
 
     // Terminal-like app: host.pty, a worker action that hangs, a UI action nobody answers, a secret setting.
+    let mut capabilities = vec![json!({"id": "storage.kv"}), json!({"id": "host.pty", "reason": "Shell"})];
+    let mut grants = vec!["host.pty"];
+    if grant_actions_invoke {
+        capabilities.push(json!({"id": "actions.invoke", "as": "agent", "reason": "Ask questions"}));
+        grants.push("actions.invoke");
+    }
     let manifest = json!({
-        "schema": "mini.app/v1", "id": "dev.test.term", "name": "Term", "version": "0.2.0",
+        "schema": "mini.app/v1", "id": app_id, "name": "Term", "version": "0.2.0",
         "publisher": {"id": "test", "name": "Test"},
         "entry": {"ui": "ui/index.html", "worker": "worker.js"},
         "views": [{"id": "main", "title": "Term", "slots": ["pane"]}],
@@ -1093,14 +1122,22 @@ async fn settings_csp_sessions_stop_and_live_events() {
             {"id": "term.hang.v1", "title": "Hang", "sideEffect": "none", "handler": "worker"},
             {"id": "term.ui.v1", "title": "UI", "sideEffect": "none", "handler": "ui"}
         ],
-        "capabilities": [{"id": "storage.kv"}, {"id": "host.pty", "reason": "Shell"}],
+        "capabilities": capabilities,
         "settings": [
             {"key": "sort", "type": "enum", "title": "Sort", "options": ["recent", "title"], "default": "recent"},
             {"key": "token", "type": "secret", "title": "Token"}
         ]
     });
     let term = build_pkg(&t.pkgs, "term", &[("manifest.json", manifest.to_string()), ("ui/index.html", "<p>t</p>".into()), ("worker.js", "export default {}".into())]);
-    t.install(&term, json!({"kind": "user"}), &["host.pty"]).await;
+    t.install(&term, json!({"kind": "user"}), &grants).await;
+    (t, worker)
+}
+
+// Starts a terminal on /bin/sh, so it only runs on Unix.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn settings_csp_sessions_stop_and_live_events() {
+    let (t, _) = start_terminal_fixture("dev.test.term", false).await;
     let web = simple_pkg(&t.pkgs, "dev.test.web", json!([{"id": "host.webview", "reason": "Pages"}]));
     t.install(&web, json!({"kind": "user"}), &["host.webview"]).await;
     let plain = simple_pkg(&t.pkgs, "dev.test.plain", json!([]));
@@ -1200,6 +1237,63 @@ async fn settings_csp_sessions_stop_and_live_events() {
     assert!(apps.as_array().unwrap().iter().any(|a| a["id"] == "dev.test.term" && a["enabled"] == true));
     let tk2 = t.app_token("dev.test.term").await;
     assert_eq!(t.get("/api/v1/apps/dev.test.term/settings", &tk2).await.0, 200, "a fresh token works");
+    t.host.stop().await.unwrap();
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn fixture_a_ac1_uninstall_stops_owned_work() {
+    let app = "dev.test.pilot";
+    let (t, worker) = start_terminal_fixture(app, true).await;
+    let pilot = t.app_token(app).await;
+    let neighbour = simple_pkg(&t.pkgs, "dev.test.neighbour", json!([{"id": "host.pty", "reason": "Terminal"}]));
+    t.install(&neighbour, json!({"kind": "user"}), &["host.pty"]).await;
+    let neighbour = t.app_token("dev.test.neighbour").await;
+
+    let spawn = |token| t.post("/api/v1/cap/host.pty/spawn", token, json!({"shell": "/bin/sh", "cols": 80, "rows": 24}));
+    let alive = |pid| unsafe { libc::kill(pid, 0) == 0 };
+    let (st, owned) = spawn(&pilot).await;
+    assert_eq!(st, 200, "{owned}");
+    let (st, other) = spawn(&neighbour).await;
+    assert_eq!(st, 200, "{other}");
+    let owned_pid = owned["pid"].as_i64().unwrap() as i32;
+    let other_pid = other["pid"].as_i64().unwrap() as i32;
+    assert!(alive(owned_pid) && alive(other_pid));
+
+    let (st, question) = t.post("/api/v1/cap/actions.invoke/ask", &pilot,
+        json!({"task": "run_pilot", "prompt": "Continue?", "allowText": true})).await;
+    assert_eq!(st, 200, "{question}");
+    let request = format!("/api/v1/requests/{}", question["request"].as_str().unwrap());
+    assert_eq!(t.get(&request, &t.shell).await.1["status"], "pending");
+
+    let mut ws = t.ws(&t.shell).await;
+    let invoke = |action| tokio::spawn(call("POST", t.url("/api/v1/actions/invoke"), Some(t.shell.clone()),
+        Some(json!({"action": action, "input": {}}))));
+    let hang = invoke("term.hang.v1");
+    let ui = invoke("term.ui.v1");
+    next_event(&mut ws, |e| e["type"] == "action.ui_invoke").await;
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while worker.0.running.load(std::sync::atomic::Ordering::SeqCst) == 0 {
+            tokio::task::yield_now().await;
+        }
+    }).await.expect("worker started");
+
+    let (st, r) = t.delete(&format!("/api/v1/apps/{app}?scope=user"), &t.shell).await;
+    assert_eq!(st, 200, "{r}");
+    for call in [hang, ui] {
+        let (st, r) = call.await.unwrap();
+        assert_eq!(st, 409, "{r}");
+        assert_eq!(r["error"]["code"], "conflict");
+    }
+    assert_eq!(t.get(&request, &t.shell).await.1["status"], "expired");
+    next_event(&mut ws, |e| e["type"] == "island" && e["appId"] == app && e["state"] == "rest").await;
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while alive(owned_pid) {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }).await.expect("uninstall left the owned PTY process running");
+    assert!(alive(other_pid), "uninstall stopped the neighbouring Terminal");
+    assert_eq!(t.post("/api/v1/cap/host.pty/kill", &neighbour, json!({"id": other["id"]})).await.0, 200);
     t.host.stop().await.unwrap();
 }
 
@@ -2526,5 +2620,167 @@ async fn uninstall_teardown_is_scope_aware() {
     wait_pty_ended(&t, &pty4_id, pty4_pid).await;
     assert_eq!(t.get(&format!("/api/v1/apps/{APP}/settings"), &tk_ws2).await.0, 401);
 
+    t.host.stop().await.unwrap();
+}
+
+/// `POST /api/v1/apps/{id}/token` hands a local shell its frame's grant path (`entryUrl`), so the frame loads the
+/// entry with no `307` hop: the path names exactly the installed `version~sha256`, serves the page, and a grant for
+/// one package opens nothing of another selector.
+#[tokio::test]
+async fn an_app_token_carries_a_grant_entry_url_that_opens_without_a_redirect() {
+    let t = start(false).await;
+    let installed = t.install(&notes_pkg(&t.pkgs), json!({ "kind": "user" }), &[]).await;
+    let sha = installed["sha256"].as_str().unwrap().to_owned();
+    let (st, r) = t.post("/api/v1/apps/dev.test.notes/token", &t.shell, json!({ "instance": "i1" })).await;
+    assert_eq!(st, 200, "{r}");
+    let entry = r["entryUrl"].as_str().expect("a local shell gets an entryUrl").to_owned();
+    let public = format!("/apps/dev.test.notes/1.0.0~{sha}/ui/index.html");
+    assert!(entry.starts_with("/_grant/") && entry.ends_with(&public), "{entry}");
+
+    let (status, location, policy) = ask_local_once(&t, &entry, &[]).await;
+    assert_eq!(status, 200, "{location:?}");
+    assert_eq!(location, None);
+    let own = entry.strip_suffix("ui/index.html").unwrap();
+    assert!(policy.unwrap().contains(own));
+
+    // Each token mints its own grant, and the grant covers only its package.
+    let (_, again) = t.post("/api/v1/apps/dev.test.notes/token", &t.shell, json!({ "instance": "i2" })).await;
+    assert_ne!(again["entryUrl"], r["entryUrl"]);
+    let elsewhere = entry.replace(&format!("1.0.0~{sha}"), "1.0.0");
+    assert_eq!(ask_local_once(&t, &elsewhere, &[]).await.0, 403);
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn fixture_a_ac2_host_api_range_and_unknown_fields() {
+    let t = start(false).await;
+    let version = env!("CARGO_PKG_VERSION");
+    let path = "/api/v1/apps/install";
+    let mut proof = Vec::new();
+    for (case, field, value, error) in [
+        ("accepted", "hostApi", ">=0.1.1-beta.1, <0.2.0", None),
+        ("floor", "minHost", "99.0.0", Some(format!("Range (dev.test.range) needs Mini 99.0.0 or newer (it declares Mini 99.0.0 or newer), and this is Mini {version}. Update Mini first, then install or update this app."))),
+        ("upper", "hostApi", "<0.1.0", Some(format!("This app supports Mini <0.1.0; this is Mini {version}."))),
+        ("lower", "hostApi", ">=99.0.0", Some(format!("This app supports Mini >=99.0.0; this is Mini {version}."))),
+        ("unknown", "maxHostTypo", "0.2.0", Some("Unknown top-level manifest field 'maxHostTypo'.".into())),
+        ("invalid", "hostApi", "banana", Some("Invalid hostApi requirement 'banana'. Use a semver requirement.".into())),
+    ] {
+        let mut manifest = json!({
+            "schema": "mini.app/v1", "id": "dev.test.range", "name": "Range", "version": "1.0.0",
+            "publisher": {"id": "test", "name": "Test"}, "entry": {"ui": "index.html"},
+            "views": [{"id": "main", "title": "Main", "slots": ["pane"]}], "minHost": "0.1.0"
+        });
+        manifest[field] = json!(value);
+        let pkg = build_pkg(&t.pkgs, case, &[("manifest.json", manifest.to_string()), ("index.html", "<title>Range</title>".into())]);
+        let body = json!({"source": {"kind": "file", "path": pkg}, "scope": {"kind": "user"}});
+        let (status, response) = t.post(path, &t.shell, body.clone()).await;
+        if let Some(message) = error {
+            assert_eq!(status, 400, "{case}: {response}");
+            assert_eq!(response["error"]["code"], "invalid_input");
+            assert_eq!(response["error"]["message"], message);
+        } else {
+            assert_eq!(status, 200, "{response}");
+            assert_eq!(response["status"], "installed");
+            assert_eq!(response["app"]["firstParty"], false);
+            assert_eq!(response["app"]["manifest"]["hostApi"], value);
+        }
+        proof.push(json!({"case": case, "method": "POST", "path": path, "requestBody": body,
+            "manifest": manifest, "status": status, "responseBody": response}));
+    }
+    if let Some(out) = std::env::var_os("MINI_PROOF_OUT") {
+        std::fs::write(out, serde_json::to_vec_pretty(&proof).unwrap()).unwrap();
+    }
+}
+
+#[path = "support/update_portal.rs"]
+mod update_portal;
+
+fn read_v1_note(note: &Value) -> Option<&str> {
+    note.get("text")?.as_str()
+}
+
+#[test]
+fn fixture_a_ac3_forward_compat_rule_check() {
+    use mini_contract::data_compat::check_read_fields;
+    let reads = &[("/notes", "object"), ("/notes/text", "string")];
+    let additive = json!({"notes": {"text": "draft", "tags": []}, "index": []});
+    assert!(check_read_fields(&additive, reads).is_empty());
+    assert_eq!(read_v1_note(&additive["notes"]), Some("draft"));
+    for invalid in [json!({"body": "draft"}), json!({}), json!({"text": 42})] {
+        let violations = check_read_fields(&json!({"notes": invalid}), reads);
+        assert_eq!(violations.len(), 1);
+        assert!(violations[0].contains("/notes/text"));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn fixture_a_ac3_rollback_preserves_compatible_data_writes() {
+    let t = start_with_kv(false, Arc::new(mini_caps::kv::KvCap)).await;
+    let id = "dev.test.notes";
+    let v1 = notes_pkg(&t.pkgs);
+    t.install(&v1, json!({"kind":"user"}), &["net.fetch"]).await;
+    let detail = format!("/api/v1/apps/{id}");
+    let (_, before) = t.get(&detail, &t.shell).await;
+    let grants = &before["grants"];
+    assert!(grants.as_array().unwrap().iter().any(|g| g["capability"] == "net.fetch" && g["decision"] == "allow"));
+
+    let mut manifest = before["manifest"].clone();
+    manifest["version"] = json!("2.0.0");
+    manifest["capabilities"] = json!([{"id":"storage.kv"}]);
+    let v2 = build_pkg(&t.pkgs, "notes-v2", &[("manifest.json", manifest.to_string()), ("ui/index.html", "Notes v2".into()),
+        ("worker.js", "export default {}".into()), ("icon.svg", "<svg/>".into())]);
+    let portal = Arc::new(update_portal::PortalState::default());
+    portal.packages.lock().unwrap().push(update_portal::Pkg { version: "2.0.0".into(), manifest, bytes: std::fs::read(v2).unwrap() });
+    let (url, _stop) = update_portal::fake_portal(portal).await;
+    let (status, acct) = t.post("/api/v1/accounts", &t.shell, json!({"portalUrl":url,"email":"ada@acme.test","password":"right"})).await;
+    assert_eq!(status, 200, "{acct}");
+    let account = acct["id"].as_str().unwrap();
+    assert_eq!(t.put("/api/v1/contexts/active", &t.shell, json!({"account":account,"org":"org_1","workspace":format!("{account}/ws_e")})).await.0, 200);
+
+    let token = t.app_token(id).await;
+    let set = "/api/v1/cap/storage.kv/set";
+    let original = json!({"text":"first draft"});
+    assert_eq!(t.post(set, &token, json!({"key":"notes","value":original})).await.0, 200);
+    let settings = format!("{detail}/settings");
+    assert_eq!(t.put(&settings, &t.shell, json!({"sort":"title"})).await.0, 200);
+
+    let (status, updated) = t.post(&format!("{detail}/update"), &t.shell, json!({})).await;
+    assert_eq!(status, 200, "{updated}");
+    assert_eq!(updated["app"]["version"], "2.0.0");
+    assert_eq!(t.get(&detail, &t.shell).await.1["grants"], json!([]));
+    let packages = t._dir.path().join("profile/packages").join(id);
+    let old_package = packages.join(before["sha256"].as_str().unwrap());
+    let new_package = packages.join(updated["app"]["sha256"].as_str().unwrap());
+    assert_eq!(std::fs::read_to_string(new_package.join("ui/index.html")).unwrap(), "Notes v2");
+
+    let token = t.app_token(id).await;
+    let updated_note = json!({"text":"first draft", "tags":["updated"]});
+    for (key, value) in [("notes", updated_note.clone()), ("index", json!(["notes"]))] {
+        assert_eq!(t.post(set, &token, json!({"key":key,"value":value})).await.0, 200);
+    }
+    assert_eq!(t.put(&settings, &t.shell, json!({"sort":"recent"})).await.0, 200);
+    let (status, report) = t.post(&format!("{detail}/started"), &t.shell, json!({
+        "scope": updated["app"]["scope"], "sha256": updated["app"]["sha256"],
+        "installedAt": updated["app"]["installedAt"], "ok": false
+    })).await;
+    assert_eq!(status, 200, "{report}");
+    assert_eq!(report["rolledBack"], true);
+    let (_, after) = t.get(&detail, &t.shell).await;
+    assert_eq!(after["version"], "1.0.0");
+    assert_eq!(&after["grants"], grants);
+    assert_eq!(std::fs::read_to_string(old_package.join("ui/index.html")).unwrap(), "<!doctype html><title>Notes</title>");
+    assert!(!new_package.exists());
+    let token = t.app_token(id).await;
+    let (status, keys) = t.post("/api/v1/cap/storage.kv/list", &token, json!({})).await;
+    assert_eq!(status, 200, "{keys}");
+    assert_eq!(keys["keys"], json!(["index", "notes"]));
+    let (status, note) = t.post("/api/v1/cap/storage.kv/get", &token, json!({"key":"notes"})).await;
+    assert_eq!(status, 200, "{note}");
+    assert_eq!(note["value"], updated_note);
+    assert_eq!(read_v1_note(&note["value"]), Some("first draft"));
+    let (status, index) = t.post("/api/v1/cap/storage.kv/get", &token, json!({"key":"index"})).await;
+    assert_eq!(status, 200, "{index}");
+    assert_eq!(index["value"], json!(["notes"]));
+    assert_eq!(t.get(&settings, &t.shell).await.1["sort"], "recent");
     t.host.stop().await.unwrap();
 }

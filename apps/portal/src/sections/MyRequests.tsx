@@ -5,11 +5,12 @@ import { Async, EmptyState, Page, RiskPill, StatusPill, confirmDialog, run, useR
 import { useSession } from "../session";
 import { bare } from "../util";
 import { scopeLabel, usePackageNames } from "./common";
+import { RunHandoffs } from "./RunHandoffs";
 
 export function MyRequests() {
   const s = useSession();
   const org = bare(s.org.id);
-  const [tab, setTab] = useState<"submissions" | "agent">("submissions");
+  const [tab, setTab] = useState<"submissions" | "agent" | "handoffs">("submissions");
   const subs = useResource(async () => (await api.orgListings(org)).filter((l) => l.requestedBy === s.me.user.id).sort((a, b) => b.requestedAt - a.requestedAt), [org]);
   const agent = useResource(async () => (await api.agentRequests(org)).filter((r) => r.userId === s.me.user.id).sort((a, b) => b.createdAt - a.createdAt), [org]);
   const nameOf = usePackageNames((subs.data ?? []).filter((l) => !l.name).map((l) => l.packageId));
@@ -18,7 +19,7 @@ export function MyRequests() {
   return (
     <Page>
       <PageHead title="My requests" sub={waiting ? `${waiting} waiting on an admin` : "What you have sent to your organisation, and what came of it."}
-        right={<Segmented label="Kind" value={tab} onChange={setTab} items={[{ value: "submissions", label: "My submissions" }, { value: "agent", label: "Agent requests" }]} />} />
+        right={<Segmented label="Kind" value={tab} onChange={setTab} items={[{ value: "submissions", label: "My submissions" }, { value: "agent", label: "Agent requests" }, { value: "handoffs", label: "Run handoffs" }]} />} />
       {tab === "submissions" ? (
         <Async res={subs} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="upload" title="No submissions" sub="Apps you publish to a project, workspace or the organisation wait here for an approver." />}>
           {(rows) => (
@@ -36,6 +37,8 @@ export function MyRequests() {
             ]} />
           )}
         </Async>
+      ) : tab === "handoffs" ? (
+        <RunHandoffs key={JSON.stringify([s.account, org])} account={s.account} org={org} />
       ) : (
         <Async res={agent} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="agent" title="No agent requests" sub="When your agent needs an admin's approval, the request is routed there and shows up here." />}>
           {(rows) => (

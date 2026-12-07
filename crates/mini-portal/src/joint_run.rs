@@ -19,6 +19,7 @@ use crate::gateway_proxy::{pricing, usage::Usage};
 use mini_contract::{ErrorCode, MiniError, MiniResult};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
+use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 
 /// Most one reservation or charge may be: the gateway's own cap (1,000,000 USD).
@@ -657,6 +658,21 @@ impl JointRun {
         }
     }
 
+    /// Same witness before and after settlement; cancellations and attempt changes invalidate old reviews.
+    pub fn settlement_review(&self) -> Option<String> {
+        let reserved = self.reserved_micros?;
+        if !matches!(self.state, State::Approved | State::Cancelled | State::Reconciled)
+            || self.attempts.iter().any(|a| a.gap.is_some())
+        {
+            return None;
+        }
+        let reviewed = json!([
+            "mini-joint-run-settlement-v1", self.id, self.work_order, self.sponsor_workspace_id,
+            self.ceiling_micros, reserved, self.reserved_period, self.cancelled_at, self.attempts,
+        ]);
+        Some(format!("{:x}", Sha256::digest(reviewed.to_string().as_bytes())))
+    }
+
     /// What this run holds against its sponsor's capacity: the whole reservation until it is reconciled, then only what settled.
     pub fn committed_micros(&self) -> i64 {
         match (self.state, self.reserved_micros) {
@@ -763,6 +779,13 @@ pub fn view(run: &JointRun, roles: Roles, names: &Names, capacity: Option<&Capac
             }),
         );
         o.insert("statement".into(), json!(st));
+        if let Some(review) = run.settlement_review() {
+            if let Some(by) = &run.reconciled_by {
+                o.insert("settlementReceipt".into(), json!({"review": review, "by": by}));
+            } else {
+                o.insert("settlementReview".into(), json!(review));
+            }
+        }
         if run.state == State::Declined || roles.sponsor {
             o.insert("decisionNote".into(), json!(run.decision_note));
         }

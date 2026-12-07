@@ -1,0 +1,77 @@
+// @vitest-environment happy-dom
+// Content search scans up to 2000 files per query in the worker, and a worker call cannot be stopped once it started.
+// So the view runs one scan at a time: a query typed while one runs waits, only the latest waiting query runs next, and
+// results or errors of a superseded query are dropped.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { App } from "../src/App";
+
+type Res = { results: { path: string; kind: string; size: number }[] };
+const pending: { query: string; ok: (r: Res) => void; fail: (e: Error) => void }[] = [];
+const apiMocks = vi.hoisted(() => ({
+  list: vi.fn(async () => ({ path: "", entries: [{ path: "README.md", name: "README.md", kind: "file", size: 11, mtime: 1, hidden: false, blocked: false }] })),
+  recent: vi.fn(async () => ({ items: [] })), bookmarks: vi.fn(async () => ({ bookmarks: [] })),
+  search: vi.fn(),
+}));
+vi.mock("../src/api", () => ({ api: apiMocks, explain: (e: unknown) => String((e as Error).message) }));
+vi.mock("@mini/sdk", () => ({ mini: { view: { params: {}, slot: "full-page" }, on: () => () => {}, handle: () => () => {}, ui: { setTitle: () => {}, toast: () => {} } } }));
+const host = document.createElement("div");
+document.body.append(host);
+if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as unknown as typeof ResizeObserver;
+
+let running = 0, peak = 0;
+beforeEach(async () => {
+  vi.useFakeTimers();
+  pending.length = 0; running = 0; peak = 0;
+  apiMocks.search.mockReset();
+  apiMocks.search.mockImplementation((query: string) => {
+    peak = Math.max(peak, ++running);
+    return new Promise<Res>((ok, fail) => pending.push({ query, ok: (r) => { running--; ok(r); }, fail: (e) => { running--; fail(e); } }));
+  });
+  await act(async () => { render(<App />, host); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+});
+afterEach(() => { render(null, host); vi.useRealTimers(); });
+
+const input = () => host.querySelector('input[aria-label="Filter and search workspace files"]') as HTMLInputElement;
+const type = (value: string) => act(async () => { input().value = value; input().dispatchEvent(new Event("input", { bubbles: true })); });
+const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+const names = () => [...host.querySelectorAll(".file-name")].map((n) => n.textContent);
+const hit = (path: string): Res => ({ results: [{ path, kind: "file", size: 1 }] });
+const searched = () => apiMocks.search.mock.calls.map((c) => c[0]);
+
+describe("Files content search", () => {
+  it("runs one scan at a time and skips the queries typed while it ran, except the latest", async () => {
+    for (const q of ["ref", "refa", "refac", "refactor"]) { await type(q); await wait(400); }
+    expect(peak).toBe(1);
+    expect(searched()).toEqual(["ref"]);
+    await act(async () => { pending.find((p) => p.query === "ref")?.ok(hit("stale.md")); await vi.advanceTimersByTimeAsync(0); });
+    expect(names()).not.toContain("stale.md"); // superseded: dropped
+    expect(searched()).toEqual(["ref", "refactor"]);
+    await act(async () => { pending.find((p) => p.query === "refactor")?.ok(hit("found.md")); await vi.advanceTimersByTimeAsync(0); });
+    expect(names()).toEqual(["found.md"]);
+    expect(peak).toBe(1);
+  });
+
+  it("waits for a 300 ms pause in typing", async () => {
+    for (const q of ["a", "ab", "abc"]) { await type(q); await wait(200); }
+    expect(searched()).toEqual([]);
+    await wait(100);
+    expect(searched()).toEqual(["abc"]);
+  });
+
+  it("clearing the query drops a late result and a late error", async () => {
+    await type("todo");
+    await wait(300);
+    await type("");
+    await act(async () => { pending[0]?.ok(hit("late.md")); await vi.advanceTimersByTimeAsync(0); });
+    expect(names()).toEqual(["README.md"]);
+    await type("fixme");
+    await wait(300);
+    await type("");
+    await act(async () => { pending[1]?.fail(new Error("scan failed")); await vi.advanceTimersByTimeAsync(0); });
+    expect(host.textContent).not.toContain("scan failed");
+    expect(names()).toEqual(["README.md"]);
+  });
+});

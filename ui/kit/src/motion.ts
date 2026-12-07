@@ -52,8 +52,19 @@ export function applyFrameHidden(hidden: boolean, doc: Document | undefined = ty
   let el: HTMLElement | undefined;
   try { el = doc?.documentElement; } catch { el = undefined; }
   if (!el || typeof el.setAttribute !== "function") return;
+  const was = frameHidden(doc);
   if (hidden) el.setAttribute("data-frame", "hidden"); else el.removeAttribute("data-frame");
+  if (was !== hidden) frameListeners.forEach((f) => { f(hidden); });
 }
+
+/** True while this document is marked hidden (<html data-frame="hidden">): parked by the shell or in a hidden window. */
+export function frameHidden(doc: Document | undefined = typeof document === "undefined" ? undefined : document): boolean {
+  try { return doc?.documentElement?.getAttribute?.("data-frame") === "hidden"; } catch { return false; }
+}
+
+const frameListeners = new Set<(hidden: boolean) => void>();
+/** Called when the document is marked hidden or shown again, so a ticking clock can stop while nobody sees it. Returns an unsubscribe function. */
+export function onFrameHidden(f: (hidden: boolean) => void): () => void { frameListeners.add(f); return () => frameListeners.delete(f); }
 
 // Apply the stored preference at load, and follow the shell's `{type: "motion", motion}` and
 // `{type: "visibility", visible}` messages in app frames.
@@ -69,7 +80,8 @@ function init(): void {
       const d = e.data as { type?: string; motion?: unknown; visible?: unknown } | null;
       if (!d || e.source !== window.parent || window.parent === window) return;
       if (d.type === "motion" && isPref(d.motion)) applyMotion(d.motion);
-      else if (d.type === "visibility" && typeof d.visible === "boolean") { shellHidden = !d.visible; mark(); }
+      // A frame can start parked: `init` carries the shell's `visible` too (the SDK marks the document from it).
+      else if ((d.type === "visibility" || d.type === "init") && typeof d.visible === "boolean") { shellHidden = !d.visible; mark(); }
     });
     if (typeof document.addEventListener === "function") document.addEventListener("visibilitychange", mark);
     mark();

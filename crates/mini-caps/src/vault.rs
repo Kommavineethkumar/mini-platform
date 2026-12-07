@@ -680,6 +680,27 @@ fn remove_legacy_key(dir: &Path) {
     }
 }
 
+/// Like [`remove_legacy_key`] for the routine leftover check on a vault that already migrated: the file is wiped
+/// at once (a cheap no-op when absent), but the Keychain delete — a `/usr/bin/security` process, 15–50 ms even when
+/// there is no item — runs on a background thread, at most once per vault folder per process.
+fn remove_legacy_leftovers(dir: &Path) {
+    wipe_file(&dir.join(KEY_FILE));
+    if !keychain_enabled() {
+        return;
+    }
+    static DONE: OnceLock<Mutex<std::collections::HashSet<String>>> = OnceLock::new();
+    let account = keychain_account(dir);
+    let first = lock(DONE.get_or_init(Default::default)).insert(account.clone());
+    if !first {
+        return;
+    }
+    let job = move || keychain::delete(KEYCHAIN_SERVICE, &account);
+    // The item is never recreated (version 2 does not use it), so a late delete cannot race a writer.
+    if let Err(e) = std::thread::Builder::new().name("vault-legacy-cleanup".into()).spawn(job) {
+        tracing::warn!("could not start the vault cleanup thread: {e}");
+    }
+}
+
 // ------------------------------------------------------------------ Inner operations
 
 impl Inner {
@@ -700,7 +721,7 @@ impl Inner {
             let _ = std::fs::set_permissions(&self.dir, std::fs::Permissions::from_mode(0o700));
         }
         let data =
-            serde_json::to_vec_pretty(file).map_err(|e| MiniError::internal(e.to_string()))?;
+            serde_json::to_vec(file).map_err(|e| MiniError::internal(e.to_string()))?;
         write_private(&self.path(), &data)
     }
 
@@ -791,7 +812,8 @@ impl Inner {
         }
         if !self.cleaned && self.file.as_ref().is_some_and(|f| mode_of(f) == Mode::Keyring) && !source_for(&self.dir).is_file() {
             // A `master.key` or Keychain item next to a vault that no longer uses it is a leftover of an interrupted migration.
-            remove_legacy_key(&self.dir);
+            // Almost always there is nothing to remove, so the Keychain half runs off the caller's path.
+            remove_legacy_leftovers(&self.dir);
             self.cleaned = true;
         }
     }
@@ -997,6 +1019,11 @@ impl Vault {
     /// Unlock. On a vault that does not exist yet this creates it (with the passphrase, if given). A vault
     /// that follows the profile keyring needs no passphrase: it is open whenever the keyring is.
     pub fn unlock(&self, passphrase: Option<&str>) -> MiniResult<()> {
+        self.unlock_tries(passphrase, 3)
+    }
+
+    /// [`Vault::unlock`], starting over (at most `tries` more times) when the vault file changes during key derivation.
+    fn unlock_tries(&self, passphrase: Option<&str>, tries: u8) -> MiniResult<()> {
         let mut i = self.inner();
         if i.file.is_none() {
             return match passphrase {
@@ -1027,6 +1054,8 @@ impl Vault {
                         f.wrapped_key.clone().ok_or_else(|| MiniError::internal("the vault file is damaged"))?,
                     )
                 };
+                // Argon2 takes a while: derive without holding the vault, so status/list/lock calls are not stuck behind it.
+                drop(i);
                 let dk = derive(p, &kdf)?;
                 let raw = open_sealed(&dk[..], &wrap_aad(&kdf), &wk.nonce, &wk.ct)
                     .map_err(|_| wrong_passphrase())?;
@@ -1035,6 +1064,18 @@ impl Vault {
                     .try_into()
                     .map_err(|_| MiniError::internal("the vault file is damaged"))?;
                 let key = Zeroizing::new(arr);
+                let mut i = self.inner();
+                // A passphrase change re-wraps the key (fresh nonce), so the same wrapped key means the same vault key.
+                let unchanged = i.file.as_ref().is_some_and(|f| {
+                    mode_of(f) == mode && f.wrapped_key.as_ref().is_some_and(|w| w.nonce == wk.nonce && w.ct == wk.ct)
+                });
+                if !unchanged {
+                    drop(i);
+                    return match tries {
+                        0 => Err(MiniError::new(ErrorCode::Conflict, "the vault changed while it was being unlocked: try again")),
+                        _ => self.unlock_tries(passphrase, tries - 1),
+                    };
+                }
                 let s = single_sealer(&key);
                 if mode == Mode::LegacyPassphrase {
                     // Version 1 items were sealed directly under this key: re-seal them in the new format.

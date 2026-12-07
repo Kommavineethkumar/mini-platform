@@ -224,7 +224,7 @@ export function TouchBar({ ctl, layout, onPair, onExpand, expandLabel, onDetach 
 /** The middle of the strip: live status, then top-bar, pinned, one-tap and input actions. */
 export function Scrubber({ ctl, app }: { ctl: RemoteCtl; app: RemoteAppDescriptor | null }) {
   const live = liveStatus(ctl.snapshot, app, ctl.target.source);
-  const now = useNow(!!live?.endsAt, 1000);
+  const now = useNow(ctl.visible && !!live?.endsAt, 1000);
   const { topbar, pinned, quick, inputs } = ctl.layout;
   const fb = (k: string) => ctl.feedback[k];
   if (!app) return <div class="tb-scrub empty"><span class="muted">Open an app in Mini to control it here.</span></div>;

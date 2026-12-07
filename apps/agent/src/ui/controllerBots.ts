@@ -10,10 +10,11 @@ import { parseModelKey } from "../platform/common";
 import { clearBotState, readBotState } from "../core/bot-state";
 import {
   admitDeadLetterRetry, claimDeadLetterRetry, countLegacyDeadLetters, discardDeadLetter, getDeadLetter, importLegacyDeadLetters, listDeadLetters, listPendingTriggerIdempotency, parseTriggerPayload, reconcileDeadLetterRetry,
-  recoverTriggerIdempotency, releaseDeadLetterRetry, resetBotCircuit, settleRetryingDeadLetter, triggerEventBlock,
-  type IdempotencyEntry, type IdempotencyRecovery, type LegacyDeadLetterImport,
+  recoverTriggerIdempotency, releaseDeadLetterRetry, resetBotCircuit, sameDeadLetterEvidence, settleRetryingDeadLetter, triggerEventBlock,
+  type DeadLetterEvidence, type IdempotencyEntry, type IdempotencyRecovery, type LegacyDeadLetterImport,
 } from "../core/bot-engine";
-import { errMessage, type TurnResult } from "../core/loop";
+import { errMessage } from "../core/session";
+import type { TurnResult } from "../core/loop";
 import { type AgentStore, K, convSummary, titleFrom } from "../core/store";
 import type { BotHandoffRule, BotIdentity, BotPastChat, BotPastChatSummary, BotTrigger, Conversation, DeadLetterEntry, KvStore, Recipe, Run, RunOptions, RunSummary } from "../core/types";
 import { DEFAULT_CHECKIN_PROMPT, LOCK_QUIET_MS, MAX_SHOWN_RECONCILE, botExtras, lockAt, routinesFor, scheduleSuggestion, scheduleArgsFromHint, type BotConfig, type BotExtrasInput, type BotStatus } from "./bot";
@@ -846,13 +847,32 @@ export class BotActions {
     await this.loadDeadLetters(this.deadLetterScope);
   }
 
+  async inspectDeadLetterRetry(id: string, conversationId: string, reviewed: DeadLetterEvidence): Promise<Run | undefined> {
+    const { kv } = this.h;
+    const entry = await getDeadLetter(kv, id, { repairDeleted: false });
+    if (!entry || entry.legacy || entry.conversationId !== conversationId || !sameDeadLetterEvidence(entry, reviewed)) {
+      throw new Error("This retry changed. Refresh and review the new attempt.");
+    }
+    const runId = entry.retryAttempt?.runId;
+    if (!runId || (entry.outcomeUnknown?.runId && entry.outcomeUnknown.runId !== runId)) return;
+    // The normal run loader can reconcile orphaned children; reviewing evidence is read-only.
+    const run = await kv.get<Run>(K.run(runId));
+    const fresh = await getDeadLetter(kv, id, { repairDeleted: false });
+    if (!fresh || fresh.legacy || fresh.conversationId !== conversationId || !sameDeadLetterEvidence(fresh, reviewed)) {
+      throw new Error("This retry changed. Refresh and review the new attempt.");
+    }
+    if (run?.id === runId && run.conversationId === conversationId && run.triggerSource === `deadletter:${id}`) return run;
+  }
+
   /**
    * Recover a dead letter stuck `retrying` (`reconcileDeadLetterRetry`): one whose retry never reached a run goes back to
    * waiting; one whose run's outcome is unknown needs the person's `decision`. Resolves what happened, for the view to say.
    */
-  async reconcileDeadLetter(id: string, decision?: "resolved" | "pending" | "discarded"): Promise<"released" | "unknown" | "decided"> {
-    const r = await reconcileDeadLetterRetry(this.h.kv, id, Date.now(), decision ? { decision } : {});
+  async reconcileDeadLetter(id: string, decision?: "resolved" | "pending" | "discarded", reviewed?: DeadLetterEvidence): Promise<"released" | "unknown" | "decided"> {
+    if (decision && !reviewed) throw new Error("Review the exact retry before deciding its outcome.");
+    const r = await reconcileDeadLetterRetry(this.h.kv, id, Date.now(), { decision, reviewed });
     await this.loadDeadLetters(this.deadLetterScope);
+    if (r.status === "changed") throw new Error("This retry changed. Review the new attempt before deciding.");
     if (r.status === "held") throw new Error("That retry may still be starting, or its run still holds the bot. Wait, or recover the bot first.");
     if (r.status === "not_found") throw new Error("That failed run is no longer kept.");
     if (r.status === "not_retrying") throw new Error("That failed run is not being retried.");

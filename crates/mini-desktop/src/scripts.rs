@@ -251,9 +251,12 @@ pub fn occlusion_script(msg: &Value) -> String {
     format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.occlusion && window.__MINI_SHELL__.occlusion({})", js_json(msg))
 }
 
-/// A page moved while occluded: `window.__MINI_SHELL__.occlusionMove({seq, id, x, y, w, h})`.
-pub fn occlusion_move_script(msg: &Value) -> String {
-    format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.occlusionMove && window.__MINI_SHELL__.occlusionMove({})", js_json(msg))
+/// Pages moved while occluded: `window.__MINI_SHELL__.occlusionMove({seq, id, x, y, w, h})` for each, in one script.
+pub fn occlusion_moves_script(moves: &[Value]) -> String {
+    format!(
+        "(function(s,m){{if(s&&s.occlusionMove)for(var i=0;i<m.length;i++)s.occlusionMove(m[i]);}})(window.__MINI_SHELL__,{})",
+        js_json(&Value::Array(moves.to_vec()))
+    )
 }
 
 fn js_json(v: &Value) -> String {
@@ -962,8 +965,9 @@ console.log(JSON.stringify({ src: swept(() => { f.src = "about:blank"; }), srcdo
         let s = occlusion_script(&json!({"seq": 2, "pages": [{"id": "wv_1", "x": 1, "y": 2, "w": 3, "h": 4, "png": "iVBO\u{2028}"}]}));
         assert!(s.starts_with("window.__MINI_SHELL__ && window.__MINI_SHELL__.occlusion && window.__MINI_SHELL__.occlusion({"));
         assert!(s.contains("\"seq\":2") && !s.contains('\u{2028}'));
-        let m = occlusion_move_script(&json!({"seq": 2, "id": "wv_1", "x": 5, "y": 6, "w": 7, "h": 8}));
-        assert!(m.contains("occlusionMove({") && m.contains("\"id\":\"wv_1\""));
+        let m = occlusion_moves_script(&[json!({"seq": 2, "id": "wv_1", "x": 5, "y": 6, "w": 7, "h": 8}), json!({"seq": 2, "id": "wv_2", "x": 0, "y": 0, "w": 1, "h": 1})]);
+        assert!(m.contains("s.occlusionMove(m[i])") && m.contains("\"id\":\"wv_1\"") && m.contains("\"id\":\"wv_2\""));
+        assert!(m.ends_with("(window.__MINI_SHELL__,[{\"h\":8,\"id\":\"wv_1\",\"seq\":2,\"w\":7,\"x\":5,\"y\":6},{\"h\":1,\"id\":\"wv_2\",\"seq\":2,\"w\":1,\"x\":0,\"y\":0}])"), "{m}");
     }
 
     #[test]

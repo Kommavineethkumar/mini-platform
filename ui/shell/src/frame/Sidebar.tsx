@@ -1,6 +1,7 @@
 // The core sidebar (S1). Mini draws it; apps only publish entries (`shell.sidebar`, CONTRACT § 3.4).
-// Three layouts the person switches between from the sidebar's menu or Settings › General (`sidebar.layout`, per
-// window): Arc-style ("Browser"), Day and Stacks. Around them: the workspace switcher, search, apps, the sidebar
+// Layouts the person switches between from the sidebar's menu or Settings › General (`sidebar.layout`, per
+// window): Thread (the default: Day, Stacks and Tabs lenses, adapting to the open app and the split panes), Arc-style
+// ("Browser"), Day and Stacks, then Tab Zero and Sites. Around them: the workspace switcher, search, apps, the sidebar
 // panel slot, the run card and the footer. Styles: sidebar.css.
 import { batch } from "@preact/signals";
 import { UpdateButton } from "./UpdateButton";
@@ -9,8 +10,7 @@ import { EnvironmentBadge, EnvironmentList } from "./EnvironmentMenu";
 import { wireUpdates } from "../state/updates";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { AppIcon, Avatar, Icon, IconButton, MenuItem, MenuSep, Popover, Spinner, formatShortcut, shortcutTitle, useFocusScope } from "@mini/kit";
-import type { InstalledApp } from "@mini/types";
-import { api } from "../api/client";
+import { api, type ShellApp } from "../api/client";
 import { sidePanelOf } from "../state/layout";
 import {
   activeLabel, badges, closeRuntimeWindow, contexts, isRuntimeWindow, contextFor, dragging, focusView, focused, island, islands, layout, newWorkspaceOpen, openCore,
@@ -27,6 +27,7 @@ import { stepWorkspace } from "../state/workspaceStep";
 import { ArcList, PinButton, usePins } from "./sidebar/Arc";
 import { DayHeader, DayList } from "./sidebar/Day";
 import { StacksList } from "./sidebar/Stacks";
+import { ThreadHeader, ThreadList } from "./sidebar/Thread";
 import { InboxList } from "./sidebar/Inbox";
 import { SitesList } from "./sidebar/Sites";
 import { entries, now } from "../state/sidebar";
@@ -40,7 +41,7 @@ import { windowDrag } from "./windowDrag";
 import { sbAnnounce } from "./sidebar/dnd";
 import { attention, useAppButton } from "./sidebar/appButton";
 import { AccountMenu } from "./sidebar/AccountMenu";
-import { Grip } from "./sidebar/Grip";
+import { Grip, type GripProps } from "./sidebar/Grip";
 import { sidebarDetent } from "../state/sidebarDetents";
 import { PinnedLayouts } from "./sidebar/PinnedLayouts";
 import { WorkspaceMenuItem, WorkspaceMosaic } from "./sidebar/WorkspaceMosaic";
@@ -90,7 +91,7 @@ function ContextMenu({ x, y, onClose }: { x: number; y: number; onClose: () => v
 function LayoutMenu({ x, y, onClose }: { x: number; y: number; onClose: () => void }) {
   const cur = sidebarLayout.value;
   const pick = (l: SidebarLayout) => () => { onClose(); setSidebarLayout(l, "window"); };
-  const ICON: Record<SidebarLayout, string> = { browser: "list", day: "clock", stacks: "layers", zero: "check", sites: "globe" };
+  const ICON: Record<SidebarLayout, string> = { thread: "branch", browser: "list", day: "clock", stacks: "layers", zero: "check", sites: "globe" };
   const stage = shellStageMode.value;
   const strip = stage === "launcher-strip";
   const filled = shellSkin.value === "sidebar";
@@ -145,7 +146,7 @@ function SidePanel() {
   );
 }
 
-function AppButton({ a, big, rail }: { a: InstalledApp; big?: boolean; rail?: boolean }) {
+function AppButton({ a, big, rail }: { a: ShellApp; big?: boolean; rail?: boolean }) {
   const focusApp = focused.value?.appId;
   const n = badges.value[a.id];
   const btn = useAppButton(a);
@@ -180,6 +181,10 @@ function PendingAppButton({ a, big }: { a: SetupApp; big?: boolean }) {
 // ---------------------------------------------------------------- the sidebar
 type Menu = { kind: "ctx" | "acct" | "layout"; x: number; y: number } | null;
 
+/** The resize grip at the width it shows. A component of its own: a drag sets one width per frame, and that renders this, not the sidebar. */
+function WidthGrip(props: Omit<GripProps, "width">) {
+  return <Grip width={sidebarWidth.value} {...props} />;
+}
 export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, onPeekBlur, detachedAppIds, locked }: { /** Set by a detached window: the apps open in it (frame/PopWindow.tsx). */ detachedAppIds?: readonly string[]; sheet?: boolean; peek?: boolean; onPeekEnter?: () => void; onPeekCancel?: () => void; onPeekLeave?: (event: MouseEvent, menuFocused?: boolean) => void; onPeekBlur?: (event: FocusEvent) => void; /** First-run setup (frame/Frame.tsx `Gate`): shown in full and inert, so it reacts to setup but takes no input. */ locked?: boolean }) {
   useEffect(() => { wireSidebar(); wireLauncher(); wireUpdates(); wireWidgets(); wireStageMode(); }, []);
   const detached = detachedAppIds !== undefined;
@@ -324,14 +329,15 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
             <Icon name="search" size={13} /><span class="t">Search, open or ask</span><span class="kbd">{formatShortcut("Mod+K")}</span>
           </button>
           {lay === "day" && <DayHeader />}
-          {lay === "browser" && (favApps.length + pins.length + pending.length > 0) && (
+          {lay === "thread" && <ThreadHeader />}
+          {(lay === "browser" || lay === "thread") && (favApps.length + pins.length + pending.length > 0) && (
             <div class="sb-pins" role="toolbar" aria-label="Favourites and apps" data-mini-region="shell.sidebar.pins" data-mini-region-label="Favourites">
               {pins.map((e) => <PinButton key={`${e.appId}/${e.id}`} e={e} />)}
               {favApps.map((a) => <AppButton key={a.id} a={a} big />)}
               {pending.map((a) => <PendingAppButton key={`pending/${a.id}`} a={a} big />)}
             </div>
           )}
-          {lay === "browser" && apps_.length > 0 && (
+          {(lay === "browser" || lay === "thread") && apps_.length > 0 && (
             <button type="button" class="sb-allapps" aria-haspopup="dialog" aria-expanded={launcherOpen.value} aria-label={hiddenLabel(grid.hidden.length)} onClick={openLauncher}>
               <Icon name="grid" size={14} /><span class="t">All apps</span>
               {grid.hidden.length > 0 && <span class="n num" aria-hidden="true">{grid.hidden.length}</span>}
@@ -342,19 +348,19 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
 
       {!rail && <PinnedLayouts />}
 
-      <nav class="sb-scroll" data-mini-region="shell.sidebar.list" data-mini-region-label="Sidebar list" onClick={onStage} aria-label={lay === "day" ? "Today" : lay === "stacks" ? "Stacks" : "Tabs and items"}>
+      <nav class="sb-scroll" data-mini-region="shell.sidebar.list" data-mini-region-label="Sidebar list" onClick={onStage} aria-label={lay === "thread" ? "Thread" : lay === "day" ? "Today" : lay === "stacks" ? "Stacks" : "Tabs and items"}>
         {rail ? present(entries.value, now.value).filter((e) => e.kind === "tab").map((e) => (
           <button key={keyOf(e)} type="button" class={`app-btn${e.selected ? " sel" : ""}`} title={e.title} aria-label={e.title} aria-current={e.selected ? "true" : undefined} onClick={() => openOnStage(() => void sidebarCommand(e, "activate"))} onContextMenu={(event) => { event.preventDefault(); onMenu({ e, x: event.clientX, y: event.clientY }); }} onKeyDown={(event) => { if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) { event.preventDefault(); const r = event.currentTarget.getBoundingClientRect(); onMenu({ e, x: r.left, y: r.bottom }); } }}>
             <EntryIcon e={e} />{e.state?.unread && <span class="dot" role="img" aria-label="Unread" />}{e.state?.audible && <span class="sb-meta" aria-label="Playing audio"><Icon name="speaker" size={10} /></span>}
           </button>
-        )) : lay === "day" ? <DayList onMenu={onMenu} /> : lay === "stacks" ? <StacksList onMenu={onMenu} /> : lay === "zero" ? <InboxList onMenu={onMenu} /> : lay === "sites" ? <SitesList onMenu={onMenu} /> : <ArcList onMenu={onMenu} />}
+        )) : lay === "thread" ? <ThreadList onMenu={onMenu} /> : lay === "day" ? <DayList onMenu={onMenu} /> : lay === "stacks" ? <StacksList onMenu={onMenu} /> : lay === "zero" ? <InboxList onMenu={onMenu} /> : lay === "sites" ? <SitesList onMenu={onMenu} /> : <ArcList onMenu={onMenu} />}
       </nav>
 
       {!rail && <SidebarWidgets />}
       {!rail && <SidePanel />}
       {!rail && <RunCard />}
 
-      {!rail && lay !== "browser" && apps_.length + pending.length > 0 && (
+      {!rail && lay !== "browser" && lay !== "thread" && apps_.length + pending.length > 0 && (
         <div class="sb-apps" role="toolbar" aria-label="Apps" data-mini-region="shell.sidebar.apps" data-mini-region-label="Apps">
           {row.shown.map((a) => <AppButton key={a.id} a={a} />)}
           {pending.map((a) => <PendingAppButton key={`pending/${a.id}`} a={a} />)}
@@ -383,7 +389,7 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
       </div>
 
       {!sheet && !rail && !strip && (
-        <Grip width={sidebarWidth.value} registerCancel={(fn) => { cancelResize.current = fn; }}
+        <WidthGrip registerCancel={(fn) => { cancelResize.current = fn; }}
           onStart={() => { resizeFrom.current = sidebarWidth.peek(); sidebarResizing.value = true; }}
           onPreview={(w) => { sidebarWidth.value = w; }}
           onCommit={(action) => batch(() => { if (action === "hide") { sidebarWidth.value = resizeFrom.current; sidebarHidden.value = true; } sidebarResizing.value = false; })}
@@ -397,7 +403,7 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
       {menu?.kind === "ctx" && <ContextMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
       {menu?.kind === "acct" && <AccountMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
       {menu?.kind === "layout" && <LayoutMenu x={Math.max(8, menu.x)} y={menu.y} onClose={() => setMenu(null)} />}
-      {entryMenu && !entryMenu.snooze && <EntryMenu m={entryMenu} snooze={lay === "day" || lay === "zero"} onClose={() => setEntryMenu(null)} onSnooze={(m) => setEntryMenu(m)} />}
+      {entryMenu && !entryMenu.snooze && <EntryMenu m={entryMenu} snooze={lay === "thread" || lay === "day" || lay === "zero"} onClose={() => setEntryMenu(null)} onSnooze={(m) => setEntryMenu(m)} />}
       {entryMenu?.snooze && <SnoozeMenu e={entryMenu.e} x={entryMenu.x} y={entryMenu.y} onClose={() => setEntryMenu(null)} />}
     </aside>
   );

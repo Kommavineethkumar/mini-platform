@@ -11,6 +11,13 @@ import { parseToolbarState, type ToolbarState } from "@mini/types/toolbar";
 import { LAYOUT_EDIT_APP_TYPES, LAYOUT_EDIT_KEYS, LIMITS as EDIT_LIMITS, isAutoRegion, isRegionId, sanitizeOverride, type LayoutEditFromApp, type RegionInfo, type Sides } from "@mini/types/layoutEdit";
 import { isSiteKey, type SiteLayoutFromBrowser } from "./layoutEditSites";
 
+export interface FrameCommandReply {
+  output?: unknown;
+  error?: { code?: string; message?: string };
+  /** A registered SDK handler returned this error. Older SDKs leave this unset. */
+  handled?: true;
+}
+
 export type AppMessage =
   /**
    * `doc`: the SDK's token for its document, the same in every repeat of its `hello`. `handoff: 1`: the SDK completes
@@ -30,10 +37,11 @@ export type AppMessage =
   | { type: "focus" }
   | { type: "requestRect"; id?: string }
   | { type: "occlude"; on: boolean }
+  | { type: "selection"; text: string; rect?: { x: number; y: number; w: number; h: number }; editable?: boolean; url?: string; title?: string; private?: boolean }
   /** Liquid Glass: the app's `data-glass` elements, in its viewport (state/glassBridge.ts, CONTRACT § 5). */
   | { type: "glass.panels"; panels: GlassPanelReport[] }
   | { type: "contextMenu"; id?: string; items: MenuSpec[]; x?: number; y?: number }
-  | { type: "commandResult"; re: string; output?: unknown; error?: { code?: string; message?: string } }
+  | ({ type: "commandResult"; re: string } & FrameCommandReply)
   | { type: "intent.send"; id: string; intent: string; data: Record<string, unknown>; choose: boolean }
   // The Island app (CONTRACT § 5 "Island takeover"). Only that app's frames are acted on: frame/voice/IslandHost.tsx checks the sender.
   | { type: "island.mode"; id?: string; mode: TakeoverMode }
@@ -204,6 +212,24 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       return { type: "requestRect", id };
     case "occlude": // pop-up room over the app's native pages (CONTRACT § 5)
       return typeof d.on === "boolean" ? { type: "occlude", on: d.on } : null;
+    case "selection": { // what the person has selected in the app (CONTRACT § 5, "Selection report")
+      if (typeof d.text !== "string") return null;
+      const isPrivate = d.private === true;
+      const r = isObj(d.rect) ? d.rect : undefined;
+      const [x, y, w, h] = [num(r?.x), num(r?.y), num(r?.w), num(r?.h)];
+      const rect = x !== undefined && y !== undefined && w !== undefined && h !== undefined && w >= 0 && h >= 0 ? { x, y, w, h } : undefined;
+      let url: string | undefined;
+      if (typeof d.url === "string" && d.url.length <= 2048) { try { if (/^https?:$/.test(new URL(d.url).protocol)) url = d.url; } catch { /* not a URL: dropped */ } }
+      return {
+        type: "selection",
+        text: isPrivate ? "" : d.text.slice(0, 4000),
+        ...(rect ? { rect } : {}),
+        ...(typeof d.editable === "boolean" ? { editable: d.editable } : {}),
+        ...(url ? { url } : {}),
+        ...(typeof d.title === "string" ? { title: d.title.slice(0, 300) } : {}),
+        ...(isPrivate ? { private: true } : {}),
+      };
+    }
     case "glass.panels": {
       const panels = parseGlassPanels(d.panels);
       return panels ? { type: "glass.panels", panels } : null;
@@ -254,7 +280,7 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       const re = str(d.re, LIMITS.id);
       if (!re) return null;
       const e = isObj(d.error) ? { code: str(d.error.code, 60), message: str(d.error.message, LIMITS.text) } : undefined;
-      return { type: "commandResult", re, output: d.output, error: e };
+      return { type: "commandResult", re, output: d.output, error: e, ...(d.handled === true ? { handled: true } : {}) };
     }
     case "intent.send": { // CONTRACT § 3.8: needs an id (the answer is `intent.result {re}`)
       if (!id || typeof d.intent !== "string" || !INTENT_NAME.test(d.intent) || !d.intent.includes(".") || !isObj(d.data)) return null;

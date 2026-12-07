@@ -7,9 +7,10 @@
  * item the review never listed is left out and recorded as "not reviewed". Nothing unreviewed is ever sent.
  */
 import { contextItems, deniedItems, readBotSkills, selectMemory, NO_MEMORY, type ContextItem, type ContextPreview, type ContextProblem, type ContextReview, type ContextScope, type MemorySelection, type RunSources } from "./context-review";
-import { chatScope } from "./loop";
+import { chatScope } from "./session";
 import { loadProjectInstructions } from "./project-context";
-import { DEFAULT_MEMORY_CONFIG, MemoryEngine, type MemoryContext } from "./memory";
+import { DEFAULT_MEMORY_CONFIG } from "./memory/config";
+import type { MemoryContext } from "./memory/types";
 import { stricterMode } from "./guard";
 import { K } from "./store";
 import type { ActionInfo, AgentPlatform, ContextAttachment, Conversation, RunOptions } from "./types";
@@ -49,11 +50,12 @@ export async function previewContext(p: AgentPlatform, input: PreviewInput): Pro
       workspaceName: opts.context?.workspaceName,
       projectName: conv.project ?? opts.context?.projectName,
     };
+    const { MemoryEngine } = await import("./memory/engine-entry");
     const engine = new MemoryEngine({ kv: p.store, person: p.personStore, config: cfg, now: () => (p.now ? p.now() : Date.now()), tz: opts.tzOffsetMinutes });
     try { memory = await selectMemory(engine, ctx, input.text, cfg, false); } catch { /* memory never stops a run, nor its preview */ }
   }
   // Read in the chat's own workspace and project, as the run reads them.
-  const skills = await readBotSkills(p, opts.roleSpec?.skills ?? (conv.bot ? conv.botSkills : undefined), undefined, chatScope(conv, opts));
+  const { skills, unverified } = await readBotSkills(p, opts.roleSpec?.skills ?? (conv.bot ? conv.botSkills : undefined), undefined, chatScope(conv, opts));
   const projectScoped = !!(conv.projectId || opts.context?.project || opts.context?.workspace);
   let actions: ActionInfo[] = [];
   if (projectScoped) { try { actions = await p.listTools(); } catch { actions = []; } }
@@ -71,6 +73,7 @@ export async function previewContext(p: AgentPlatform, input: PreviewInput): Pro
     memoryProfile: memory.profileItems,
     memoryPages: memory.profilePages,
     skills,
+    unverifiedSkills: unverified,
   };
   return {
     scope,

@@ -76,7 +76,7 @@ export interface MigrationEnv {
 export type Outcome = { ok: true } | { ok: false; reason: string };
 
 /** Capabilities the host grants without asking (`AUTO_GRANTED` in mini-contract). */
-const AUTO_GRANTED = ["storage.kv", "notify", "shell.sidebar"];
+const AUTO_GRANTED = ["storage.kv", "storage.docs", "notify", "shell.sidebar"];
 const failed = (e: unknown, fallback: string) => (e as Error)?.message || fallback;
 const needsMoreText = (id: string) => `${id} asks for permissions Voice Island did not have. Install it from the Library.`;
 const needsMore = (id: string): Outcome => ({ ok: false, reason: needsMoreText(id) });

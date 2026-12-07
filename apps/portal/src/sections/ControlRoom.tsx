@@ -1,5 +1,6 @@
-import { useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import { Button, Pill, Table, TextArea, ago } from "@mini/kit";
+import { toPortalError } from "../host";
 import * as api from "../portal";
 import { Async, EmptyState, Page, PageHead, confirmDialog, run, useResource } from "../kitx";
 import { useSession } from "../session";
@@ -32,7 +33,8 @@ export function ControlRoom() {
                 { key: "st", title: "State", width: 120, render: (o) => o.paused ? <Pill kind="warn" dot>Dispatch paused</Pill> : <Pill kind="ok" dot>Dispatching</Pill> },
               ]} />
             </div>
-            {cur && <Order key={cur.id} order={cur} reload={res.reload} />}
+            {/* Each pause needs its own review, even when a refresh skips the intervening resume. */}
+            {cur && <Order key={JSON.stringify([cur.id, cur.revision, cur.canIntervene])} order={cur} reload={res.reload} />}
           </div>
         )}
       </Async>
@@ -43,13 +45,36 @@ export function ControlRoom() {
 function Order({ order, reload }: { order: api.ControlOrder; reload: () => Promise<unknown> | void }) {
   const [reason, setReason] = useState("");
   const [reviewed, setReviewed] = useState(false);
+  const [refusedOrder, setRefusedOrder] = useState<api.ControlOrder>();
+  const displayed = useRef(order);
+  displayed.current = order;
+  // A failed reload retains the old row. Do not offer its intervention controls until
+  // a successful read replaces it, even if that read returns the same revision.
+  const needsAccessCheck = refusedOrder === order;
   const counts = order.counts ?? {};
+  const intervene = async (action: () => Promise<unknown>) => {
+    try {
+      return await action();
+    } catch (error) {
+      const failure = toPortalError(error);
+      const refused = ["forbidden", "unauthenticated", "not_found"].includes(failure.code) || [401, 403, 404].includes(failure.status);
+      if (refused) {
+        setRefusedOrder(displayed.current);
+        setReviewed(false);
+      }
+      if (refused || failure.code === "conflict") await reload();
+      throw error; // A fresh read never retries the intervention.
+    }
+  };
   const pause = async () => {
-    if (!(await confirmDialog({ title: "Pause new dispatch?", body: "No new work in this work order is handed to a bot until it is resumed. Work already claimed, running or finished is not stopped or undone.", confirmLabel: "Pause dispatch" }))) return;
-    await run({ done: "Dispatch paused" }, () => api.pauseDispatch(order.id, { revision: order.revision, reason }), reload);
+    if (needsAccessCheck || !(await confirmDialog({ title: "Pause new dispatch?", body: "No new work in this work order is handed to a bot until it is resumed. Work already claimed, running or finished is not stopped or undone.", confirmLabel: "Pause dispatch" }))) return;
+    await run({ done: "Dispatch paused" }, () => intervene(() => api.pauseDispatch(order.id, { revision: order.revision, reason })), reload);
   };
   const resume = async () => {
-    await run({ done: "Dispatch resumed under current permissions" }, () => api.resumeDispatch(order.id, { revision: order.revision, reviewed }), reload);
+    if (needsAccessCheck || !reviewed) return;
+    setReviewed(false);
+    await run({ done: "Dispatch resumed under current permissions" },
+      () => intervene(() => api.resumeDispatch(order.id, { revision: order.revision, reviewed })), reload);
   };
   return (
     <section style={{ flex: "2 1 480px", minWidth: 0 }} aria-label={`Work order ${order.title ?? ""}`}>
@@ -67,6 +92,11 @@ function Order({ order, reload }: { order: api.ControlOrder; reload: () => Promi
       ]} />
       {!order.canIntervene ? (
         <p class="muted" role="note">{order.cannotInterveneBecause ?? "You cannot intervene in this work order."}</p>
+      ) : needsAccessCheck ? (
+        <div style={{ marginTop: 12 }}>
+          <p role="status">Portal must confirm your current permissions before you can intervene.</p>
+          <Button size="sm" onClick={() => void reload()}>Recheck intervention permissions</Button>
+        </div>
       ) : order.paused ? (
         <div style={{ marginTop: 12 }}>
           <p>Paused{order.control.pausedBy ? ` by ${order.control.pausedBy.name}` : ""}{order.control.pausedAt ? ` ${ago(order.control.pausedAt)}` : ""}{order.control.reason ? `: ${order.control.reason}` : ""}. Pausing did not undo anything already completed; runs marked unknown may still finish.</p>

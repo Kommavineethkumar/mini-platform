@@ -20,6 +20,13 @@ const PROMPT = "Release checklist tracker with a dashboard widget";
 async function open(id = "focus", over: Partial<Host> = {}) {
   const host: Host = { store: new Store(null), fs: null, fsState: Promise.resolve("standalone"), theme: () => "light", onTheme: () => {}, setTitle: () => {}, ...over };
   await act(async () => { render(h(App, { initial: draftOf(id), host }), root); });
+  const codeBtn = [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Code / Advanced");
+  if (codeBtn) await act(async () => { codeBtn.click(); });
+  await vi.waitFor(() => {
+    expect(root.querySelector("textarea.code")).toBeTruthy();
+    expect(root.querySelector('[role="radiogroup"]')).toBeTruthy();
+    expect(root.querySelector('section[aria-label="Live preview"]')).toBeTruthy();
+  });
   await settle();
 }
 const input = () => root.querySelector("#db-in") as HTMLInputElement;

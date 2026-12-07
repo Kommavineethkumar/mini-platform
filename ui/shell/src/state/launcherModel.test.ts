@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { InstalledApp } from "@mini/types";
+import type { ShellApp } from "../api/client";
 import { appItems, createLauncherState, groupApps, originOf, pinRows, pinSlots, pinnedApps, sidebarApps, togglePinned, touchRecent, insertPinned, movePinned, RECENT_KEPT, RECENT_SHOWN, type LauncherStorage } from "./launcherModel";
 
 const app = (name: string, o: { scope?: InstalledApp["scope"]; required?: boolean; category?: string; description?: string; id?: string } = {}): InstalledApp => ({
@@ -8,7 +9,7 @@ const app = (name: string, o: { scope?: InstalledApp["scope"]; required?: boolea
   scope: o.scope ?? { kind: "user" }, enabled: true, required: !!o.required, source: "catalog", sha256: "", installedAt: 0, dir: "",
 });
 const many = (n: number) => Array.from({ length: n }, (_, i) => app(`App ${String(i + 1).padStart(2, "0")}`));
-const ids = (xs: InstalledApp[]) => xs.map((a) => a.manifest.name);
+const ids = (xs: ShellApp[]) => xs.map((a) => a.manifest.name);
 
 describe("how many apps the sidebar shows", () => {
   it("is adaptive to the window height, one to four rows of four", () => {

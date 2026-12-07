@@ -17,6 +17,7 @@ pub type BoxStream<'a, T> = Pin<Box<dyn futures_core::Stream<Item = T> + Send + 
 
 mod kinds;
 pub mod schema;
+pub mod data_compat;
 pub use kinds::{kind_of_json, AppKind, Extends, PackBlock, PACK_TYPES};
 pub mod surfaces; // AK7, AK7b: the `surfaces` block, per-surface needs, `system.read` fields
 pub use surfaces::SurfaceDef;
@@ -180,6 +181,8 @@ pub struct Manifest {
     /// new version opens; a failure keeps the old version and puts its data back. A version with a lower number is refused.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub data_version: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host_api: Option<String>,
     /// Engine packs only: the `engine` block (CONTRACT § 3.6, BROWSER_ENGINES § 4.1). Kept as raw
     /// JSON here; the host parses and checks it (`mini-host/src/engines`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -514,6 +517,7 @@ pub struct SettingDef {
 /// Every capability id the host knows. Unknown ids in a manifest are an install error.
 pub const CAPABILITIES: &[&str] = &[
     "storage.kv",
+    "storage.docs",
     "storage.person",
     "host.fs",
     "host.git",
@@ -530,6 +534,7 @@ pub const CAPABILITIES: &[&str] = &[
     "activity.read",
     "browser.data",
     "schedule",
+    "speech",
     "device.microphone",
     "shell.sidebar",
     "host.service",
@@ -540,7 +545,7 @@ pub const CAPABILITIES: &[&str] = &[
 
 /// Capabilities granted without a review prompt. (`shell.views` is not here: an app may always open
 /// its own views, but declaring it asks the person to let the app open other apps and hand them work.)
-pub const AUTO_GRANTED: &[&str] = &["storage.kv", "notify", "shell.sidebar"];
+pub const AUTO_GRANTED: &[&str] = &["storage.kv", "storage.docs", "notify", "shell.sidebar"];
 
 /// A version with its build metadata removed: semver precedence ignores it, but `semver::Version`'s own ordering does not.
 pub fn host_precedence(v: &semver::Version) -> semver::Version {
@@ -1217,6 +1222,37 @@ pub struct LocalTurn {
     pub messages: Vec<(String, String)>,
 }
 
+/// The document layouts that hosts can index from an app's sealed KV storage.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DocumentCollection {
+    Notes,
+    Conversations,
+}
+
+/// Orders supported by the indexed Notes list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DocumentOrder {
+    PinnedFirst,
+    Updated,
+    PinnedOnly,
+}
+
+/// A candidate for the Notes list. The app compares this rank to the record it subsequently reads.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DocumentListRow {
+    pub key: String,
+    pub pinned: bool,
+    pub updated_at: f64,
+}
+
+/// Rows in the requested order, including cutoff ties, and the total for its filter.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct DocumentList {
+    pub rows: Vec<DocumentListRow>,
+    pub total: usize,
+}
+
 /// What the host lends to capability providers and the worker runtime.
 pub trait HostEnv: Send + Sync {
     fn profile_dir(&self) -> PathBuf;
@@ -1227,12 +1263,86 @@ pub trait HostEnv: Send + Sync {
 
     /// Namespaced key-value storage: namespace is usually `app:<id>:<scope>`.
     fn kv_get(&self, namespace: &str, key: &str) -> MiniResult<Option<Value>>;
+    fn kv_get_many(&self, namespace: &str, keys: &[String]) -> MiniResult<std::collections::HashMap<String, Value>> {
+        let mut out = std::collections::HashMap::with_capacity(keys.len());
+        for k in keys {
+            if let Some(v) = self.kv_get(namespace, k)? {
+                out.insert(k.clone(), v);
+            }
+        }
+        Ok(out)
+    }
+    fn kv_get_prefix(&self, namespace: &str, prefix: &str) -> MiniResult<Vec<(String, Value)>> {
+        let keys = self.kv_list(namespace, prefix)?;
+        let mut out = Vec::with_capacity(keys.len());
+        for k in keys {
+            if let Some(v) = self.kv_get(namespace, &k)? {
+                out.push((k, v));
+            }
+        }
+        Ok(out)
+    }
+    /// At most `limit` rows in key order. Hosts with an indexed store can apply the limit in their query.
+    fn kv_get_prefix_limited(
+        &self,
+        namespace: &str,
+        prefix: &str,
+        limit: usize,
+    ) -> MiniResult<Vec<(String, Value)>> {
+        let mut rows = self.kv_get_prefix(namespace, prefix)?;
+        rows.truncate(limit);
+        Ok(rows)
+    }
+    /// Candidate keys for an ASCII substring, in key order. `None` requests a full scan.
+    fn document_search(
+        &self,
+        _namespace: &str,
+        _collection: DocumentCollection,
+        _term: &str,
+    ) -> MiniResult<Option<Vec<String>>> {
+        Ok(None)
+    }
+    /// Candidate keys for a limited Notes list. `None` requests a full scan.
+    fn document_list(
+        &self,
+        _namespace: &str,
+        _order: DocumentOrder,
+        _limit: usize,
+    ) -> MiniResult<Option<DocumentList>> {
+        Ok(None)
+    }
     fn kv_set(&self, namespace: &str, key: &str, value: &Value) -> MiniResult<()>;
+    fn kv_set_raw_json(&self, namespace: &str, key: &str, json: &str) -> MiniResult<()> {
+        let v: Value = serde_json::from_str(json).map_err(|e| MiniError::invalid(format!("invalid JSON: {e}")))?;
+        self.kv_set(namespace, key, &v)
+    }
+    fn kv_set_many_raw(&self, namespace: &str, entries: &[(String, String)]) -> MiniResult<()> {
+        for (k, json) in entries {
+            self.kv_set_raw_json(namespace, k, json)?;
+        }
+        Ok(())
+    }
     /// Atomic compare-and-exchange; None denotes an absent key, not JSON null.
     fn kv_compare_exchange(&self, _namespace: &str, _key: &str, _expected: Option<&Value>, _value: Option<&Value>) -> MiniResult<bool> {
         Err(MiniError::invalid("atomic storage is unavailable"))
     }
+    /// Check the expected values and apply all writes in one transaction. `None` tests for an absent key.
+    fn kv_compare_exchange_many(
+        &self,
+        _namespace: &str,
+        _checks: &[(String, Option<Value>)],
+        _entries: &[(String, String)],
+        _delete_keys: &[String],
+    ) -> MiniResult<bool> {
+        Err(MiniError::invalid("atomic batch storage is unavailable"))
+    }
     fn kv_delete(&self, namespace: &str, key: &str) -> MiniResult<()>;
+    fn kv_delete_many(&self, namespace: &str, keys: &[String]) -> MiniResult<usize> {
+        for k in keys {
+            self.kv_delete(namespace, k)?;
+        }
+        Ok(keys.len())
+    }
     fn kv_list(&self, namespace: &str, prefix: &str) -> MiniResult<Vec<String>>;
 
     /// Catalogs for locally registered agent runtimes that the person enabled for model calls.

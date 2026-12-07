@@ -49,6 +49,8 @@ def migrations(db):
 
 def try_portal(x, binary, data, log, wait=20):
     """Start a portal; (process, log text) when it answers /health, (None, log text) when it exits or never answers."""
+    if x.deployment:
+        return x.deployment.start("old" if binary == x.OLD else "new", data, log, allow_refusal=True)
     f = open(log, "w")
     p = subprocess.Popen([binary, "portal", "--data", data, "--listen", f"127.0.0.1:{x.PORT}", "--closed"], stdout=f,
                          stderr=subprocess.STDOUT)
@@ -84,7 +86,7 @@ class Seed:
         self.W = find_id(w)
         s, iv = x.call(x.P, "POST", f"/orgs/{self.O}/invites", {"email": "cy@acme.test", "role": "member", "workspaceIds": [self.W]}, self.t)
         self.hp, self.HT = x.host(host_bin, d + "/host")
-        s, a = self.h("POST", "/accounts", {"portalUrl": f"http://127.0.0.1:{x.PORT}", "inviteToken": (iv or {}).get("token"),
+        s, a = self.h("POST", "/accounts", {"portalUrl": x.account_url(host_bin), "inviteToken": (iv or {}).get("token"),
                                             "name": "Cy", "email": "cy@acme.test", "password": PW})
         self.AID = a.get("id") if isinstance(a, dict) else None
         s, tk = x.call(x.P, "POST", f"/workspaces/{self.W}/tasks", {"title": "Review the rollout notes"}, self.t)
@@ -156,6 +158,13 @@ def skew(x, d):
     s, pt2 = z.op("POST", f"/projects/{PID}/tasks", {"title": "Another launch task"})
     s, _ = z.pr("POST", f"tasks/{z.TID}/dependencies", {"dependsOnTaskId": find_id(pt2)})
     c("skew->upgrade: new portal now refuses a new cross-board dependency", s == 400, s)
+    if x.deployment:
+        x.stop(z.hp)
+        z.hp, z.HT = x.host(x.OLD, d + "/host-old")
+        s, acct = z.h("POST", "/accounts", {"portalUrl": x.account_url(x.OLD), "email": "cy@acme.test", "password": PW})
+        aid = acct.get("id") if isinstance(acct, dict) else None
+        c("old(plain side port): reconnects to upgraded portal", s == 200 and aid and
+          z.h("POST", f"/accounts/{aid}/refresh")[0] == 200)
     x.stop(p)
 
 
@@ -287,7 +296,11 @@ def live_backup(x, d):
         fk = k.execute("PRAGMA foreign_key_check").fetchall()
     c("live: integrity_check is ok on the copy", integ == "ok", integ)
     c("live: foreign_key_check is clean on the copy", not fk, fk[:3])
-    x.stop(z.p)
+    if x.deployment:
+        x.deployment.stop(kill=True)
+    else:
+        z.p.kill()
+        z.p.wait(5)
     x.stop(z.hp)
     rd = Path(d) / "restored"
     shutil.copytree(copy, rd, symlinks=True)

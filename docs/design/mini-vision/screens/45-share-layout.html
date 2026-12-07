@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en" class="mini">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mini · 45 Share a layout</title>
+<link rel="stylesheet" href="mini-ui.css">
+<link rel="stylesheet" href="screens.css">
+<style>
+/* .sl-modal, .sl-dialog, .sl-opt, .sl-msg, .lp-team, .lp-shared … are ui/shell/src/frame/shareLayout.css and layoutPicker.css, in mini-ui.css.
+   The pane contents reuse the Notes editor rules (screens.css) and the md-body rules of 12-premended. */
+.notes .md-body { flex: 1; min-height: 0; overflow: auto; padding: 28px max(28px, calc((100% - 720px) / 2)) 40px; font-size: 14.5px; line-height: 1.7; }
+.notes .md-body h1 { font-size: 22px; line-height: 1.25; margin: 0 0 10px; letter-spacing: -0.015em; }
+.notes .md-body ul { margin: 0 0 12px; padding-left: 20px; }
+.notes .md-body p { margin: 0 0 12px; }
+.slk-size { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; font-size: var(--fs-xs, 10.5px); }
+.mk-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+</style>
+</head>
+<body>
+<script src="frame.js"></script>
+<script>
+(function () {
+  const I = Mini.icon, esc = Mini.esc;
+  const notes = `<div class="mk-app"><div class="notes mini-root in-shell"><div class="notes-main"><div class="editor"><div class="bar"><span class="grow">Studio handbook</span><div class="editor-actions"><button type="button" class="ib" aria-label="More">${I("more", 15)}</button></div></div><div class="md-body"><h1>How we set up Mini at the studio</h1><p>New starters get the <b>Studio default</b> layout: Notes on the left, Schedule on the right, the dashboard on the new tab.</p><ul><li>Keep your own layout if you prefer; nothing is forced.</li><li>Share a layout with one person from the layout picker.</li><li>Leads can propose a change to the team layout.</li></ul></div><div class="foot"><span class="num">96</span> words<span style="flex:1"></span>Saved</div></div></div></div></div>`;
+  const sched = `<div class="mk-app"><div style="padding:18px 20px;display:flex;flex-direction:column;gap:8px;height:100%;background:var(--ground)"><div class="t-head" style="font-size:var(--fs-title);font-weight:600">Thursday 4 December</div>${[["09:30", "Studio standup", "15 min"], ["11:00", "Review: harbour site photos", "45 min"], ["14:00", "Onboarding: two new starters", "1 hour"], ["16:30", "Layout clinic", "30 min"]].map(([t, n, d]) => `<div class="card" style="padding:10px 12px;display:flex;gap:12px;align-items:baseline"><span class="num muted" style="width:44px">${t}</span><span style="flex:1;font-weight:550">${n}</span><span class="muted" style="font-size:var(--fs-sm)">${d}</span></div>`).join("")}</div></div>`;
+
+  const f = Mini.frame({
+    sidebar: { workspace: "Northwind Studio", user: "Sam Rivera", pins: ["browser", "notes", "files", "schedule", "teamboard"],
+      layouts: [{ name: "Writing", hint: "2 columns", cols: 2, sel: true }, { name: "Review day", hint: "3 columns", cols: 3 }],
+      sections: [{ title: "Today", rows: [{ app: "notes", title: "Studio handbook", sel: true }, { app: "schedule", title: "Thursday" }] }] },
+    title: "Studio handbook", sub: "Northwind Studio",
+    panes: [{ app: "notes", title: "Studio handbook", html: notes, width: 2 }, { app: "schedule", title: "Thursday", html: sched, width: 1 }],
+    overlay: `<span class="mk-sr" role="status" aria-live="polite" id="slk-live"></span>`,
+  });
+  const live = f.shell.querySelector("#slk-live"), say = (t) => { live.textContent = t; };
+
+  // ---------------------------------------------------------------- data (fictional; sizes as the bundle measures them)
+  const PART_LABEL = { shell: "Sidebar and top bar", arrangement: "Panes", dashboard: "Dashboard" };
+  const KB = 1024, LANE = { message: 16 * KB, setting: 64 * KB };
+  const SAVED = [
+    { id: "w", name: "Writing", mode: 2, weights: [2, 1], parts: { shell: 3.2 * KB, arrangement: 1.1 * KB, dashboard: 14.6 * KB }, pinned: true },
+    { id: "r", name: "Review day", mode: 3, weights: [1, 2, 1], parts: { shell: 2.8 * KB, arrangement: 1.4 * KB }, pinned: true, base: true },
+  ];
+  const PEOPLE = ["Ana Okafor", "Ben Lindqvist", "Chloe Marsh", "Dev Raman", "Eli Navarro", "Farah Haddad", "Jonas Weber", "Mira Castell"];
+  const TARGETS = [{ id: "ws", name: "Northwind Studio", level: "workspace" }, { id: "pj", name: "Harbour site", level: "project" }];
+  const RECEIVED = [
+    { id: "x1", name: "Photo review", sender: "Chloe Marsh", parts: "Panes, Sidebar and top bar", hint: "3 columns · 25 / 50 / 25" },
+    { id: "x2", name: "Quiet mornings", sender: "Jonas Weber", parts: "Panes", hint: "1 column · dock" },
+  ];
+  const team = { name: "Studio default", mode: "suggested", follow: false };
+  const kb = (b) => `${(b / KB).toFixed(1)} KB`;
+  const glyph = (mode, ws, w, h) => { w = w || 26; h = h || 18; const pad = 1.5, gap = 1.6, iw = w - 3, ih = h - 3, sum = ws.reduce((a, b) => a + b, 0), free = iw - gap * (mode - 1); let x = pad; return `<svg class="lp-glyph" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" aria-hidden="true" focusable="false">${ws.map((wt) => { const cw = (wt / sum) * free; const r = `<rect x="${x.toFixed(2)}" y="${pad}" width="${cw.toFixed(2)}" height="${ih}" rx="1.6" class="lp-col"/>`; x += cw + gap; return r; }).join("")}</svg>`; };
+
+  // ---------------------------------------------------------------- Share… / Make this the team layout… (ShareLayoutDialog.tsx)
+  let dlg = null;
+  function openShare(s, mode, back) {
+    dlg && dlg.close();
+    const has = Object.keys(s.parts);
+    const d = { parts: has.slice(), q: "", who: null, target: TARGETS[TARGETS.length - 1].id, tmode: "suggested", msg: null };
+    const wrap = document.createElement("div");
+    wrap.className = "sl-modal"; wrap.setAttribute("data-mle-ui", "");
+    f.shell.appendChild(wrap);
+    const fit = () => {
+      const bytes = d.parts.reduce((a, p) => a + s.parts[p], 0), max = mode === "person" ? LANE.message : LANE.setting;
+      if (bytes <= max) return { ok: true };
+      const largest = d.parts.slice().sort((a, b) => s.parts[b] - s.parts[a])[0];
+      return { ok: false, message: `This layout is ${kb(bytes)}; ${mode === "person" ? "a message" : "a team layout"} takes ${kb(max)}. ${PART_LABEL[largest]} is the largest part (${kb(s.parts[largest])}): leave it out or reset some of it.` };
+    };
+    const people = () => PEOPLE.filter((p) => !d.q || p.toLowerCase().includes(d.q.toLowerCase()));
+    function peopleHtml() { const ps = people(); return ps.length ? ps.map((p, i) => `<label class="sl-opt"><input type="radio" name="sl-who" value="${esc(p)}"${d.who === p ? " checked" : ""}>${esc(p)}</label>`).join("") : `<div class="lp-empty">No one found.</div>`; }
+    function draw(keepFocus) {
+      const ft = fit(), person = mode === "person";
+      const can = d.parts.length && ft.ok && (person ? !!d.who : !!d.target);
+      wrap.innerHTML = `<div class="sl-dialog" role="dialog" aria-modal="true" aria-labelledby="sl-t" tabindex="-1">
+  <h2 id="sl-t">${person ? `Share “${esc(s.name)}”` : `Make “${esc(s.name)}” a team layout`}</h2>
+  <div class="sl-sub">${person ? "They get a copy in their layout picker under “Shared with me”. Nothing of theirs changes until they apply it. Content is never included: no files, tabs or conversations."
+    : "Members of that workspace or project see it in their layout picker. Suggested: anyone with no layout of their own follows it. Fixed: everyone sees it and cannot change what it sets."}</div>
+  ${person ? `<div class="sl-h">Send to</div><input class="lp-input" id="slk-q" type="search" aria-label="Find a person" placeholder="Name or email" value="${esc(d.q)}"><div class="sl-people" role="radiogroup" aria-label="People" id="slk-people">${peopleHtml()}</div>`
+    : `<div class="sl-h">Team layout of</div><div class="sl-people" role="radiogroup" aria-label="Where">${TARGETS.map((t) => `<label class="sl-opt"><input type="radio" name="sl-where" value="${t.id}"${d.target === t.id ? " checked" : ""}>${esc(t.name)}<small>${t.level === "project" ? "Project" : "Workspace"}</small></label>`).join("")}</div>
+       <div class="sl-h">Members</div><div class="sl-people" role="radiogroup" aria-label="Mode"><label class="sl-opt"><input type="radio" name="sl-mode" value="suggested"${d.tmode === "suggested" ? " checked" : ""}>Suggested<small>members can keep their own</small></label><label class="sl-opt"><input type="radio" name="sl-mode" value="fixed"${d.tmode === "fixed" ? " checked" : ""}>Fixed<small>everyone sees it</small></label></div>`}
+  <div class="sl-h">Include</div>
+  <div class="sl-people" role="group" aria-label="Parts">${has.map((p) => `<label class="sl-opt"><input type="checkbox" name="sl-part" value="${p}"${d.parts.includes(p) ? " checked" : ""}>${PART_LABEL[p]}<span class="slk-size">${kb(s.parts[p])}</span></label>`).join("")}</div>
+  ${!ft.ok && d.parts.length ? `<div class="sl-msg warn" role="alert">${esc(ft.message)}</div>` : ""}
+  ${d.msg ? `<div class="sl-msg" role="status">${esc(d.msg)}</div>` : ""}
+  <div class="sl-ft">${person && !ft.ok && d.parts.length ? `<button type="button" class="sl-btn" data-a="file">Save as a file instead</button>` : ""}<span class="grow"></span><button type="button" class="sl-btn" data-a="cancel">Cancel</button><button type="button" class="sl-btn primary" data-a="send"${can ? "" : " disabled"}>${person ? "Send" : "Publish"}</button></div>
+</div>`;
+      bind();
+      if (keepFocus) { const t = wrap.querySelector(keepFocus); t && t.focus(); if (t && t.id === "slk-q" && t.setSelectionRange) t.setSelectionRange(d.q.length, d.q.length); }
+    }
+    const close = () => { wrap.remove(); dlg = null; untrackEsc(); if (back) back.focus && back.focus(); };
+    const onKey = (e) => { if (e.key === "Escape") { e.stopPropagation(); close(); } };
+    wrap.addEventListener("keydown", onKey);
+    const untrackEsc = () => wrap.removeEventListener("keydown", onKey);
+    wrap.addEventListener("pointerdown", (e) => { if (e.target === wrap) close(); });
+    function bind() {
+      const q = wrap.querySelector("#slk-q");
+      q && q.addEventListener("input", (e) => { d.q = e.target.value; if (d.who && !people().includes(d.who)) d.who = null; draw("#slk-q"); });
+      wrap.querySelectorAll('input[name="sl-who"]').forEach((r) => r.addEventListener("change", () => { d.who = r.value; draw('input[name="sl-who"]:checked'); }));
+      wrap.querySelectorAll('input[name="sl-where"]').forEach((r) => r.addEventListener("change", () => { d.target = r.value; draw(`input[name="sl-where"][value="${r.value}"]`); }));
+      wrap.querySelectorAll('input[name="sl-mode"]').forEach((r) => r.addEventListener("change", () => { d.tmode = r.value; draw(`input[name="sl-mode"][value="${r.value}"]`); }));
+      wrap.querySelectorAll('input[name="sl-part"]').forEach((c) => c.addEventListener("change", () => { d.parts = c.checked ? d.parts.concat(c.value) : d.parts.filter((x) => x !== c.value); draw(`input[name="sl-part"][value="${c.value}"]`); say(fit().ok ? "Fits in a message" : "Too large for a message"); }));
+      wrap.querySelector('[data-a="cancel"]').addEventListener("click", close);
+      const file = wrap.querySelector('[data-a="file"]');
+      file && file.addEventListener("click", () => { const name = `${s.name.toLowerCase().replace(/\s+/g, "-")}.mini-layout.json`; close(); Mini.toast({ text: `Saved ${name}. Send it any way you like; they open it from the layout picker.` }); });
+      wrap.querySelector('[data-a="send"]').addEventListener("click", () => {
+        if (mode === "person") { const who = d.who; close(); Mini.toast({ text: `Sent “${s.name}” to ${who}`, sub: `${d.parts.map((p) => PART_LABEL[p]).join(", ")} · no content` }); }
+        else { const t = TARGETS.find((x) => x.id === d.target); close(); Mini.toast({ text: `“${s.name}” is now the team layout of ${t.name}`, sub: d.tmode === "fixed" ? "Fixed: members cannot change what it sets" : "Suggested: members can keep their own" }); }
+      });
+    }
+    draw(mode === "person" ? "#slk-q" : 'input[name="sl-where"]:checked');
+    dlg = { close };
+    return dlg;
+  }
+
+  // ---------------------------------------------------------------- the picker with a Portal connected (LayoutPicker.tsx)
+  const group = f.band.querySelector(".tb-layouts");
+  group.insertAdjacentHTML("beforeend", `<button type="button" class="ib lp-btn" aria-label="Arrange and saved layouts" aria-haspopup="menu" aria-expanded="false" title="Arrange and saved layouts"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="1.6"/><path d="M7 3v6M2 9h12"/></svg></button>`);
+  const lpBtn = group.querySelector(".lp-btn");
+  const open = new Set();
+  function pickerHtml() {
+    return `<div class="lp">
+  <div class="lp-h">Team layout</div>
+  <div class="lp-team"><div class="lp-team-row">${I("users", 13)}<span class="lp-name">${esc(team.name)}</span><span class="lp-badge">${team.follow ? "Following" : "Suggested"}</span></div>
+    <div class="lp-note">${team.follow ? "You are using the team layout. Your own edits take over once you save them." : "Your own layout is in use. Switch to the team's any time."}</div>
+    <div class="lp-team-row">${team.follow ? `<button type="button" class="lp-chip" data-a="mine">Use my layout</button>` : `<button type="button" class="lp-chip" data-a="follow">Use team layout</button>`}<button type="button" class="lp-chip" data-a="clone">${I("copy", 12)}Make my own copy</button></div></div>
+  <div class="lp-h">Saved layouts</div>
+  <div class="lp-saved" role="group" aria-label="Saved layouts">${SAVED.map((s, i) => `<div class="lp-row${i === 0 ? " on" : ""}" data-id="${s.id}"><button type="button" role="menuitem" class="lp-apply" data-a="apply"${i === 0 ? ' aria-current="true"' : ""} aria-label="Apply ${esc(s.name)}">${glyph(s.mode, s.weights)}<span class="lp-name">${esc(s.name)}</span><span class="lp-badge apps">Apps</span></button><button type="button" role="menuitem" class="lp-ib pinned" aria-label="Unpin ${esc(s.name)} from sidebar" title="Unpin from sidebar">${I("pin", 13)}</button><button type="button" role="menuitem" class="lp-ib" data-a="share" aria-label="Share ${esc(s.name)}" title="Share…">${I("send", 13)}</button><button type="button" role="menuitem" class="lp-ib" data-a="team" aria-label="Make ${esc(s.name)} a team layout" title="Make this the team layout…">${I("users", 13)}</button>${s.base ? `<button type="button" role="menuitem" class="lp-ib" data-a="propose" aria-label="Propose ${esc(s.name)} to the team" title="Propose to team">${I("upload", 13)}</button>` : ""}</div>`).join("")}</div>
+  <div class="lp-h">Shared with me</div>
+  <div class="lp-shared" role="group" aria-label="Shared with me">${RECEIVED.map((r) => `<div data-id="${r.id}"><div class="lp-row"><span class="lp-apply" title="${esc(r.parts)}">${I("user", 13)}<span class="lp-name">${esc(r.name)}</span><span class="lp-from">${esc(r.sender)}</span></span><button type="button" role="menuitem" class="lp-ib" style="opacity:1" data-a="preview" aria-label="Preview ${esc(r.name)}" aria-expanded="${open.has(r.id)}" title="Preview">${I("eye", 13)}</button><button type="button" role="menuitem" class="lp-ib" style="opacity:1" data-a="copy" aria-label="Save a copy of ${esc(r.name)}" title="Save a copy">${I("download", 13)}</button><button type="button" role="menuitem" class="lp-ib" style="opacity:1" data-a="rapply" aria-label="Apply ${esc(r.name)}" title="Apply">${I("check", 13)}</button></div>${open.has(r.id) ? `<div class="lp-preview">${esc(r.parts)} · ${esc(r.hint)}</div>` : ""}</div>`).join("")}</div>
+  <div class="lp-quick"><button type="button" class="lp-chip" data-a="screen">${I("send", 12)}Share what's on screen…</button></div>
+</div>`;
+  }
+  function openPicker() {
+    if (lpBtn.getAttribute("aria-expanded") === "true") return;
+    const p = Mini.popover({ anchor: lpBtn, html: pickerHtml(), width: 328, label: "Arrange and saved layouts" });
+    const m = p.el;
+    function bind() {
+      m.querySelectorAll("[data-a]").forEach((b) => b.addEventListener("click", () => {
+        const a = b.dataset.a, row = b.closest("[data-id]"), s = row && SAVED.find((x) => x.id === row.dataset.id), r = row && RECEIVED.find((x) => x.id === row.dataset.id);
+        if (a === "share" || a === "team") { p.close(); openShare(s, a === "team" ? "team" : "person", lpBtn); return; }
+        if (a === "screen") { p.close(); openShare({ name: "Studio handbook and Thursday", parts: { shell: 3.2 * KB, arrangement: 0.9 * KB } }, "person", lpBtn); return; }
+        if (a === "preview") { open.has(r.id) ? open.delete(r.id) : open.add(r.id); m.innerHTML = pickerHtml(); bind(); const nb = m.querySelector(`[data-id="${r.id}"] [data-a="preview"]`); nb && nb.focus(); return; }
+        if (a === "follow" || a === "mine") { team.follow = a === "follow"; p.close(); Mini.toast({ text: team.follow ? `Using the team layout “${team.name}”` : "Using your own layout" }); return; }
+        p.close();
+        if (a === "clone") Mini.toast({ text: `Saved “${team.name} (my copy)”`, sub: "In Saved layouts; propose changes from there" });
+        if (a === "propose") Mini.toast({ text: `Proposed “${s.name}” to the leads of Northwind Studio`, sub: "They see it under Proposed changes" });
+        if (a === "copy") Mini.toast({ text: `Saved a copy of “${r.name}”`, sub: `From ${r.sender}` });
+        if (a === "rapply") Mini.toast({ text: `Applied “${r.name}” from ${r.sender}`, undo: () => Mini.toast({ text: "Back to Writing" }), ms: 10000 });
+        if (a === "apply") say(`${s.name} applied`);
+      }));
+    }
+    bind();
+  }
+  lpBtn.addEventListener("click", openPicker);
+  // The screen opens on the Share dialog for “Writing”, as from the picker's Share… button.
+  openShare(SAVED[0], "person", lpBtn);
+})();
+</script>
+</body>
+</html>

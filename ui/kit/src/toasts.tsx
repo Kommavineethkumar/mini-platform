@@ -24,7 +24,13 @@ export function ToastStack({ items, onDismiss, max = 3, label = "Notifications",
   const [heights, setHeights] = useState<Record<string, number>>({});
   const refs = useRef(new Map<string, HTMLElement>());
   const order = [...items].reverse(); // newest first = front
-  useLayoutEffect(() => {
+  const latest = useRef({ order, heights });
+  latest.current = { order, heights };
+  // scrollHeight forces layout, so it is read only when the toasts or their content change (`contentKey`) or a card
+  // resizes (the observer: a width, density or text-scale change, a folded toast opening out). Without an observer,
+  // on every render.
+  const [measure] = useState(() => () => {
+    const { order, heights } = latest.current;
     const next: Record<string, number> = {};
     let changed = false;
     for (const t of order) {
@@ -33,8 +39,22 @@ export function ToastStack({ items, onDismiss, max = 3, label = "Notifications",
       next[String(t.id)] = h;
       if (heights[String(t.id)] !== h) changed = true;
     }
-    if (changed || Object.keys(heights).length !== order.length) setHeights(next);
+    if (changed || Object.keys(heights).length !== order.length) { latest.current.heights = next; setHeights(next); }
   });
+  const observed = typeof ResizeObserver === "function";
+  // The shell rebuilds the item objects on every render, so content is compared by value where it is a primitive.
+  const contentKey = order.flatMap((t) => [t.id, t.text, t.sub, t.actions?.map((a) => a.label).join("\n")]);
+  useLayoutEffect(measure, observed ? contentKey : undefined);
+  const ids = order.map((t) => String(t.id)).join("\n");
+  useLayoutEffect(() => {
+    if (!observed || !ids) return;
+    // Measured in the next frame: new heights resize the folded cards, and doing that inside the observer's own
+    // callback would raise "ResizeObserver loop completed with undelivered notifications".
+    let frame = 0;
+    const ro = new ResizeObserver(() => { cancelAnimationFrame(frame); frame = requestAnimationFrame(measure); });
+    for (const el of refs.current.values()) ro.observe(el);
+    return () => { cancelAnimationFrame(frame); ro.disconnect(); };
+  }, [observed, ids, measure]);
   // The live region stays mounted while empty: screen readers announce what is added to a region that already exists,
   // and often miss a region that arrives together with its first toast. Unnamed while empty, so it is no landmark.
   if (!order.length) { if (open) setOpen(false); return <section class="mini-toasts" aria-live="polite" style={{ height: 0, pointerEvents: "none" }} />; }

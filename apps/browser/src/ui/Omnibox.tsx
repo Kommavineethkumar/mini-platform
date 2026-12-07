@@ -11,6 +11,22 @@ import { SiteTile } from "./common";
 
 export interface OmniApi { focus(): void }
 
+/** Fast typing is searched at most this often (the first key of a burst at once, the last when it settles). */
+const SUGGEST_MS = 80;
+
+/** `value`, changing at most once per `ms`: a change after a quiet spell shows at once, a burst after it when it settles. */
+function useThrottled<T>(value: T, ms: number): T {
+  const s = useRef<{ v: T; at: number; timer?: ReturnType<typeof setTimeout> }>({ v: value, at: 0 }).current;
+  const [, wake] = useState(0);
+  useEffect(() => () => clearTimeout(s.timer), [s]);
+  if (s.v !== value && s.timer === undefined) {
+    const wait = s.at + ms - Date.now();
+    if (wait <= 0) { s.v = value; s.at = Date.now(); }
+    else s.timer = setTimeout(() => { s.timer = undefined; wake((n) => n + 1); }, wait);
+  }
+  return s.v;
+}
+
 export function Omnibox({ tab, engineBadge, apiRef, onGo, onBeside, onAsk, onSwitch, onSite }: {
   tab: Tab | null; /** Name of the engine when it is not Built-in. */ engineBadge?: string; apiRef?: { current: OmniApi | null };
   onGo(url: string): void; onBeside(url: string): void; onAsk(query: string): void; onSwitch(tabId: string): void; onSite(el: HTMLElement): void;
@@ -26,10 +42,16 @@ export function Omnibox({ tab, engineBadge, apiRef, onGo, onBeside, onAsk, onSwi
 
   useEffect(() => { if (apiRef) apiRef.current = { focus: () => { input.current?.focus(); input.current?.select(); } }; return () => { if (apiRef) apiRef.current = null; }; }, []);
 
-  const rows = useMemo<Suggestion[]>(() => {
-    if (!focused || !edited || !text.trim()) return [];
-    return suggest(text, { tabs: tabs.value.tabs.filter((t) => !t.agent && !t.snoozedUntil && t.private === !!tab?.private), history: historyFor(history.value, tab), bookmarks: bookmarks.value.items, engine: settings.value.searchEngine, currentTab: tab?.id });
-  }, [focused, edited, text, tabs.value, history.value, bookmarks.value, settings.value.searchEngine]);
+  // One list per edit, history change and profile, so the suggester's per-list cache holds across keystrokes.
+  const hist = useMemo(() => (focused && edited ? historyFor(history.value, tab) : []), [focused, edited, history.value, !tab, tab?.private, tab?.agent, tab?.profile]);
+  const listFor = (q: string): Suggestion[] => {
+    if (!focused || !edited || !q.trim()) return [];
+    return suggest(q, { tabs: tabs.value.tabs.filter((t) => !t.agent && !t.snoozedUntil && t.private === !!tab?.private), history: hist, bookmarks: bookmarks.value.items, engine: settings.value.searchEngine, currentTab: tab?.id });
+  };
+  const query = useThrottled(text, SUGGEST_MS);
+  const rows = useMemo(() => listFor(query), [focused, edited, query, tabs.value, hist, bookmarks.value, settings.value.searchEngine]);
+  /** The list for what is in the field now: ⇥ and ↵ never act on a list that has not caught up with the last key. */
+  const rowsNow = () => (query === text ? rows : listFor(text));
   const open = rows.length > 0;
   // The suggestions drop over the page: the shell shows a snapshot of a native page instead of hiding it.
   useOcclusion(open, "omnibox");
@@ -56,11 +78,12 @@ export function Omnibox({ tab, engineBadge, apiRef, onGo, onBeside, onAsk, onSwi
     if (e.key === "ArrowDown") { e.preventDefault(); moved.current = true; setSel((i) => (rows.length ? (i + 1) % rows.length : 0)); }
     else if (e.key === "ArrowUp") { e.preventDefault(); moved.current = true; setSel((i) => (rows.length ? (i - 1 + rows.length) % rows.length : 0)); }
     else if (e.key === "Tab" && open && !e.shiftKey) {
-      const c = completion(text, rows[sel] ?? rows[0]);
+      const now = rowsNow();
+      const c = completion(text, now[sel] ?? now[0]);
       if (c) { e.preventDefault(); setText(c); setEdited(true); }
     } else if (e.key === "Enter") {
       e.preventDefault();
-      const pick = enterPick(text, rows, sel, moved.current, settings.value.searchEngine);
+      const pick = enterPick(text, rowsNow(), sel, moved.current, settings.value.searchEngine);
       commit(pick, { alt: e.altKey, meta: e.metaKey || e.ctrlKey });
     } else if (e.key === "Escape") {
       if (open) { setEdited(false); } else { input.current?.blur(); }

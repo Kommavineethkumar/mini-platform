@@ -6,7 +6,10 @@
 use crate::util::{home_dir, io_err};
 use mini_contract::{Context, HostEnv, MiniError, MiniResult};
 use serde_json::Value;
+use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 pub(crate) struct Roots {
     roots: Vec<PathBuf>,
@@ -39,6 +42,35 @@ pub(crate) fn expand(s: &str, env: &dyn HostEnv, ctx: &Context) -> Option<PathBu
     Some(PathBuf::from(s))
 }
 
+/// How long a canonicalized root is reused. Every `host.fs` / `host.pty` / `host.process` call rebuilds its roots,
+/// so a burst of calls would otherwise canonicalize the same folders again and again. Only the roots are cached:
+/// every path an app names is still canonicalized and checked against them on each call.
+const ROOT_TTL: Duration = Duration::from_secs(2);
+const ROOT_CACHE_MAX: usize = 64;
+
+/// `p.canonicalize()` when it is a folder, remembered for [`ROOT_TTL`]. Misses are not remembered, so a folder
+/// created a moment ago is found at once.
+fn canonical_dir(p: PathBuf) -> Option<PathBuf> {
+    static CACHE: OnceLock<Mutex<HashMap<PathBuf, (PathBuf, Instant)>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(Mutex::default);
+    let now = Instant::now();
+    if let Some((c, at)) = crate::util::lock(cache).get(&p) {
+        if now.duration_since(*at) < ROOT_TTL {
+            return Some(c.clone());
+        }
+    }
+    let c = p.canonicalize().ok().filter(|c| c.is_dir())?;
+    let mut map = crate::util::lock(cache);
+    if map.len() >= ROOT_CACHE_MAX {
+        map.retain(|_, (_, at)| now.duration_since(*at) < ROOT_TTL);
+        if map.len() >= ROOT_CACHE_MAX {
+            map.clear();
+        }
+    }
+    map.insert(p, (c.clone(), now));
+    Some(c)
+}
+
 impl Roots {
     /// Read `roots` / `mode` from grant constraints. `Ok(None)` when no roots are given and
     /// `default_workspace` is false (callers that do not need confinement).
@@ -68,24 +100,33 @@ impl Roots {
             }
         };
         let mut roots = Vec::new();
-        for r in list {
-            let Some(p) = expand(&r, env, ctx) else {
+        for r in &list {
+            let Some(p) = expand(r, env, ctx) else {
                 continue;
             };
             if !p.is_absolute() {
                 continue;
             }
-            if let Ok(c) = p.canonicalize() {
-                if c.is_dir() && !roots.contains(&c) {
+            if let Some(c) = canonical_dir(p) {
+                if !roots.contains(&c) {
                     roots.push(c);
                 }
             }
         }
         if roots.is_empty() {
+            let mut detail = serde_json::json!({ "reason": "no_workspace_folder" });
+            // A Portal context with only the workspace root and no folder has no local file to inspect.
+            // Do not certify absence for a local workspace or a missing/inaccessible explicit grant root.
+            if ctx.account.is_some() && !ctx.workspace.starts_with("local:")
+                && list.iter().map(String::as_str).eq(["${workspace}"])
+                && env.workspace_folder(ctx).is_none()
+            {
+                detail["unboundWorkspace"] = Value::String(ctx.workspace.clone());
+            }
             return Err(MiniError::forbidden(
                 "no folder is available for this app (the workspace has no folder, or the granted folders do not exist)",
             )
-            .with_detail(serde_json::json!({ "reason": "no_workspace_folder" })));
+            .with_detail(detail));
         }
         let write = constraints.get("mode").and_then(Value::as_str) == Some("rw");
         Ok(Some(Roots { roots, write }))

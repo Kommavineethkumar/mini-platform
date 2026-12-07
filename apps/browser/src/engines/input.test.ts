@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { InputQueue, buttonName, isAppShortcut, keyEvent, modifiers, mouseEvent, toPage, wheelEvent, type InputEvent } from "./input";
+import { InputQueue, SCROLL_END_MS, ScrollGesture, buttonName, isAppShortcut, keyEvent, modifiers, mouseEvent, toPage, wheelEvent, type InputEvent, type ScrollMark } from "./input";
 
 const mods = (o: Partial<Record<"altKey" | "ctrlKey" | "metaKey" | "shiftKey", boolean>> = {}) => ({ altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, ...o });
 
@@ -96,6 +96,96 @@ describe("input queue", () => {
     q.push(dn);
     q.clear();
     expect(q.pending).toBe(0);
+  });
+});
+
+describe("scroll gesture signals", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+  const wl = (dy: number): InputEvent => ({ type: "wheel", x: 1, y: 1, deltaX: 0, deltaY: dy, modifiers: 0 });
+  const dn: InputEvent = { type: "mouse", action: "down", x: 1, y: 1, button: "left", buttons: 1, clickCount: 1, modifiers: 0 };
+  /** The scroll mark of every request, `-` for none, with how many events it carried. */
+  const marks = (send: ReturnType<typeof vi.fn>) => send.mock.calls.map(([events, scroll]) => `${scroll ?? "-"}:${(events as InputEvent[]).length}`);
+
+  it("ScrollGesture starts once and ends a quiet spell after the last step", () => {
+    const onEnd = vi.fn();
+    const g = new ScrollGesture(onEnd);
+    expect(g.step()).toBe(true);
+    vi.advanceTimersByTime(100);
+    expect(g.step()).toBe(false);
+    vi.advanceTimersByTime(SCROLL_END_MS - 1);
+    expect(onEnd).not.toHaveBeenCalled();
+    expect(g.active).toBe(true);
+    vi.advanceTimersByTime(1);
+    expect(onEnd).toHaveBeenCalledTimes(1);
+    expect(g.active).toBe(false);
+    expect(g.step()).toBe(true); // a new gesture
+    g.cancel();
+    vi.advanceTimersByTime(SCROLL_END_MS * 2);
+    expect(onEnd).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends one start and one end for a long scroll, however many steps it has", async () => {
+    const send = vi.fn(async (_events: InputEvent[], _scroll?: ScrollMark) => {});
+    const q = new InputQueue(send);
+    for (let i = 0; i < 60; i++) { q.push(wl(5)); await vi.advanceTimersByTimeAsync(16); }
+    expect(send.mock.calls.filter(([, s]) => s === "start")).toHaveLength(1);
+    expect(send.mock.calls.filter(([, s]) => s === "end")).toHaveLength(0);
+    expect(send.mock.calls[0]?.[1]).toBe("start");
+    await vi.advanceTimersByTimeAsync(SCROLL_END_MS + 10);
+    const all = marks(send);
+    expect(all.filter((m) => m.startsWith("start"))).toHaveLength(1);
+    expect(all.at(-1)).toBe("end:0"); // the end goes alone once nothing else is queued
+    expect(all.filter((m) => m.startsWith("end"))).toHaveLength(1);
+  });
+
+  it("starts with the request that carries the first step, and leaves other input unmarked", async () => {
+    const send = vi.fn(async (_events: InputEvent[], _scroll?: ScrollMark) => {});
+    const q = new InputQueue(send);
+    q.push(dn);
+    await q.flush();
+    q.push(wl(10));
+    await q.flush();
+    await vi.advanceTimersByTimeAsync(SCROLL_END_MS + 10);
+    expect(marks(send)).toEqual(["-:1", "start:1", "end:0"]);
+    // A second gesture gets its own pair.
+    q.push(wl(10));
+    await vi.advanceTimersByTimeAsync(SCROLL_END_MS + 10);
+    expect(marks(send)).toEqual(["-:1", "start:1", "end:0", "start:1", "end:0"]);
+  });
+
+  it("never sends an end before its start, even when the first request is slow", async () => {
+    let release: () => void = () => {};
+    const send = vi.fn((_events: InputEvent[], _scroll?: ScrollMark) => new Promise<void>((r) => { release = r; }));
+    const q = new InputQueue(send);
+    q.push(dn);
+    void q.flush(); // in flight past the end of the gesture below
+    q.push(wl(10));
+    await vi.advanceTimersByTimeAsync(SCROLL_END_MS + 10);
+    expect(marks(send)).toEqual(["-:1"]);
+    release();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(marks(send)).toEqual(["-:1", "start:1"]);
+    release();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(marks(send)).toEqual(["-:1", "start:1", "end:0"]);
+    release();
+  });
+
+  it("ends a started gesture when the canvas is unbound, and forgets it when the surface closes", async () => {
+    const send = vi.fn(async (_events: InputEvent[], _scroll?: ScrollMark) => {});
+    const q = new InputQueue(send);
+    q.push(wl(10));
+    await q.flush();
+    q.clear(true);
+    expect(marks(send)).toEqual(["start:1", "end:0"]);
+    await vi.advanceTimersByTimeAsync(SCROLL_END_MS + 10);
+    expect(marks(send)).toHaveLength(2); // no second end from the timer
+    q.push(wl(10));
+    await q.flush();
+    q.clear();
+    await vi.advanceTimersByTimeAsync(SCROLL_END_MS + 10);
+    expect(marks(send)).toEqual(["start:1", "end:0", "start:1"]);
   });
 });
 

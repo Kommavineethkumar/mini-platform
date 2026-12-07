@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const store = new Map<string, unknown>();
+type CompareExchangeArgs = { key: string; expected: { present: boolean; value?: unknown }; replacement: { value: unknown } };
 let roleNow: string | null = null;
 const handlers = new Map<string, (i: any) => Promise<any>>();
 let events: ((e: any) => void) | null = null;
@@ -40,9 +41,24 @@ vi.mock("./mini", () => ({
       list: async () => [],
     },
     ui: { toast: vi.fn(), openView: vi.fn() },
-    cap: vi.fn(async () => ({})),
+    cap: vi.fn(async (cap: string, op: string, args: CompareExchangeArgs) => {
+      if (cap === "storage.kv" && op === "compareExchange") {
+        const current = store.get(args.key);
+        const same = args.expected.present ? JSON.stringify(current) === JSON.stringify(args.expected.value) : !store.has(args.key);
+        if (same) store.set(args.key, JSON.parse(JSON.stringify(args.replacement.value)));
+        return { swapped: same };
+      }
+      return {};
+    }),
   },
 }));
+// The real action code, behind a gate the lazy-load test holds shut while its first calls wait.
+const load = vi.hoisted(() => ({ calls: 0, hold: null as Promise<void> | null }));
+vi.mock("./agentActions", async (real) => {
+  load.calls++;
+  await load.hold;
+  return real();
+});
 
 const P = await import("./pages");
 const S = await import("./state");
@@ -67,6 +83,39 @@ beforeEach(async () => {
   P.setContainer(el);
   stop = P.startPageEffects();
   A.registerAgentActions();
+});
+
+// Must stay the first test in this file: it checks the very first load of the action code.
+describe("lazy agent action code", () => {
+  it("registers every name at once, and the first calls wait for the code and return their own result or error", async () => {
+    let release = () => {};
+    load.hold = new Promise<void>((r) => { release = r; });
+    expect(load.calls).toBe(0);
+    expect([...handlers.keys()]).toEqual(expect.arrayContaining([...A.AGENT_ACTION_NAMES]));
+
+    const settled: string[] = [];
+    const outcome = (name: string, p: Promise<unknown>) =>
+      p.then((value) => ({ value }), (error: unknown) => ({ error })).finally(() => settled.push(name));
+    const nav = outcome("navigate", call("browser.navigate.v1", { url: "example.com/first" }));
+    const read = outcome("read", call("browser.read.v1", { tabId: "nope" }));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(settled).toEqual([]);
+    expect(load.calls).toBe(1);
+    expect(wv.create).not.toHaveBeenCalled();
+
+    release();
+    expect(await nav).toMatchObject({ value: { ok: true, url: "https://example.com/first" } });
+    expect(await read).toMatchObject({ error: { code: "not_found" } });
+    expect(load.calls).toBe(1);
+  });
+
+  it("registers exactly the loaded actions, all of them UI-handled in the manifest", async () => {
+    const { WRAPPED } = await import("./agentActions");
+    const manifest = (await import("../manifest.json")).default as { actions: { id: string; handler?: string }[] };
+    const ui = new Set(manifest.actions.filter((a) => a.handler === "ui").map((a) => a.id));
+    expect([...A.AGENT_ACTION_NAMES].sort()).toEqual(Object.keys(WRAPPED).sort());
+    for (const name of A.AGENT_ACTION_NAMES) expect(ui.has(name), name).toBe(true);
+  });
 });
 
 describe("browser.navigate.v1", () => {
@@ -139,6 +188,48 @@ describe("browser.read / click / type", () => {
     Acc.accessTuning.waitMs = 20;
     await expect(call("browser.read.v1", { tabId: "mine" })).rejects.toMatchObject({ code: "request_expired" });
     expect(wv.eval).not.toHaveBeenCalled();
+  });
+});
+
+describe("browser.page.compare.v1", () => {
+  it("establishes a baseline and reports subsequent visible changes", async () => {
+    await call("browser.navigate.v1", { url: "https://a.example/" });
+    const page = (text: string, url = "https://a.example/") => ({ url, title: "A", text, links: [] });
+    wv.eval.mockResolvedValueOnce(page("one"));
+    expect(await call("browser.page.compare.v1", { watchId: "news" })).toMatchObject({ baseline: true, changed: false });
+    wv.eval.mockResolvedValueOnce(page("one"));
+    expect(await call("browser.page.compare.v1", { watchId: "news" })).toMatchObject({ baseline: false, changed: false });
+    wv.eval.mockResolvedValueOnce(page("two"));
+    expect(await call("browser.page.compare.v1", { watchId: "news" })).toMatchObject({ baseline: false, changed: true, text: "two", untrusted: { fields: expect.arrayContaining(["text"]) } });
+    wv.eval.mockResolvedValueOnce(page("other", "https://other.example/"));
+    await expect(call("browser.page.compare.v1", { watchId: "news" })).rejects.toMatchObject({ code: "conflict" });
+    wv.eval.mockResolvedValueOnce(page("other", "https://other.example/"));
+    expect(await call("browser.page.compare.v1", { watchId: "news", reset: true })).toMatchObject({ baseline: true, changed: false });
+  });
+  it("rejects a tab that becomes private during the read", async () => {
+    await call("browser.navigate.v1", { url: "https://a.example/" });
+    const tab = agentTab()!;
+    wv.eval.mockImplementationOnce(async () => {
+      S.tabs.value = { ...S.tabs.value, tabs: S.tabs.value.tabs.map((t) => t.id === tab.id ? { ...t, private: true } : t) };
+      return { url: tab.url, title: "A", text: "secret", links: [] };
+    });
+    await expect(call("browser.page.compare.v1", { watchId: "race" })).rejects.toMatchObject({ code: "forbidden" });
+    expect(store.has("page-watch:race")).toBe(false);
+  });
+  it("refuses a stale concurrent snapshot", async () => {
+    await call("browser.navigate.v1", { url: "https://a.example/" });
+    wv.eval.mockImplementationOnce(async () => {
+      store.set("page-watch:race", { url: "https://a.example/", title: "A", text: "newer", revision: "new" });
+      return { url: "https://a.example/", title: "A", text: "older", links: [] };
+    });
+    await expect(call("browser.page.compare.v1", { watchId: "race" })).rejects.toMatchObject({ code: "conflict" });
+    expect(store.get("page-watch:race")).toMatchObject({ text: "newer" });
+  });
+  it("rejects invalid IDs and never saves private tabs", async () => {
+    await expect(call("browser.page.compare.v1", { watchId: "../bad" })).rejects.toMatchObject({ code: "invalid_input" });
+    await call("browser.navigate.v1", { url: "https://a.example/", incognito: true });
+    await expect(call("browser.page.compare.v1", { watchId: "private" })).rejects.toMatchObject({ code: "forbidden" });
+    expect(store.has("page-watch:private")).toBe(false);
   });
 });
 

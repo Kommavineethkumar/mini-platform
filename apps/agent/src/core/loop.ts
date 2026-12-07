@@ -13,7 +13,7 @@ import { prepareToolCall, virtualActionId } from "./gate";
 import { boundedHook, StopHookRetries } from "./hooks";
 import { AUTO_SHRINK_AT, compactConversation, compactable, contextUse, contextUsed, cutIndex, estimateTokens, shouldCompact, shrinkToolResults, type BreakdownParts } from "./compact";
 import { botStateKey as stateKeyForConversation, botMemoryKey, flattenBotMemory, formatBotMemoryPrompt, readBotMemoryDoc } from "./bot-state";
-import { Control, RunSlots, anySignal, type Steer } from "./control";
+import { anySignal } from "./control";
 import { capText, computeUnifiedDiff } from "./diff";
 import { addFile, fileRecord, writePath } from "./files";
 import { RunGuard, inspectResult, isBlockedByDialog, stricterMode, withoutEnvelope, wrapUntrusted } from "./guard";
@@ -25,10 +25,10 @@ import { isProjectInstructionPath, loadProjectInstructions, projectTokens } from
 import { blockedMessage, contextItems, deniedItems, gateContext, NO_MEMORY, readBotSkills, reviewedMemory, selectMemory, sendableAttachments, sendablePinned, sendableProject, sendableSkills, type ContextReview, type ContextScope, type MemorySelection } from "./context-review";
 import { botSkillsBlock, extractSources, interactionPrompt, personaPrompt, pinnedContextBlock, projectInstructionsBlock, resultForModel, stepTitle, storable, summarize, systemPrompt } from "./prompt";
 import { NoProgressDetector, classifyError, retryAfterMs, shouldRetryError, sleep, stableKey } from "./resilience";
-import { ExecutionCheckpoint, ResumeDecisionRequired, forgetGoalRun, goalForModel, recoveryResult, resumeRun as resumeInterruptedRun, supportsExecutionCheckpoint } from "./resume";
+import { ExecutionCheckpoint, ResumeDecisionRequired, forgetGoalRun, goalForModel, recoveryResult, supportsExecutionCheckpoint } from "./resume";
 import { resolveRole, roleBlock, roleFromBot } from "./roles";
 import { promptSkills, skillsBlock } from "./skills";
-import { noteSkill, skillFromReadOutput } from "./skillUse";
+import { matchesRunSkillRead, noteSkill, skillFromReadOutput, verifiedResumeSkills } from "./skillUse";
 import { parseGraph, saveGraph } from "./task-graph";
 import { SNAPSHOT_SINKS, SnapshotRecorder, contentOf, deleteRefs, snapshotRefs, titleOf } from "./snapshots";
 import { AgentStore, ConversationIndexError, ConversationWriteUncertainError, K, METADATA_CLAIM_WAIT_MS, MemoryKv, adoptListFields, sameExecutionOwner, titleFrom, waitForMetadataClaim, type BotClaim, type ClaimSealReason } from "./store";
@@ -101,12 +101,9 @@ import type {
   KvStore,
   ModelMessage,
   Mode,
-  PlanArtifact,
-  QueuedMessage,
   RoleSpec,
   Run,
   RunCheckpoint,
-  RunContext,
   RunOptions,
   RunStatus,
   SkillInfo,
@@ -118,6 +115,8 @@ import type {
 } from "./types";
 
 export { botStateKey, clearBotState, readBotState } from "./bot-state";
+export { AgentSession, chatScope, errMessage, type Admit, type FollowUp, type Queued, type SendOptions, type SessionState } from "./session";
+import { chatScope, errMessage, intersectActions, provideEngine, type Queued } from "./session";
 export { userContent } from "./vision";
 
 export interface TurnInput {
@@ -291,23 +290,10 @@ export function defaultId(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 }
 
-/** The context a chat's calls run in: its project's when it is scoped to one, a bot's view context, else the caller's scope. */
-export function chatScope(conv: Pick<Conversation, "bot" | "projectId" | "projectWorkspace"> | undefined, opts: RunOptions): RunContext | undefined {
-  if (conv?.projectId) return { workspace: conv.projectWorkspace ?? opts.context?.workspace, project: conv.projectId };
-  if (conv?.bot) return { workspace: opts.context?.workspace, project: opts.context?.project };
-  return opts.scope;
-}
 
 /** The actions a chat may change things with: a bot's own allowlist when it has one, else the caller's. Reads stay available. */
 export function scopeAllowed(conv: Pick<Conversation, "bot" | "botAllowedActions"> | undefined, opts: RunOptions): string[] | undefined {
   return conv?.bot && conv.botAllowedActions?.length ? conv.botAllowedActions : opts.allowedActions;
-}
-
-/** Keep only known actions permitted by both independently supplied allowlists. */
-function intersectActions(actions: ActionInfo[], a: string[] | undefined, b: string[] | undefined): string[] | undefined {
-  if (a === undefined) return b;
-  if (b === undefined) return a;
-  return actions.filter((action) => matchesAllowedAction(action, a) && matchesAllowedAction(action, b)).map((action) => action.id);
 }
 
 /** A team turn's members call tools on the chat's behalf, so they get the chat's scope and allowlist (as an ordinary turn does). */
@@ -920,6 +906,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
     // Async children lived in the process that crashed: they are gone, not still running.
     for (const job of run.childJobs ?? []) if (job.state === "running") { job.state = "stopped"; job.endedAt = sessionStartedAt; }
   }
+  // Resume preflight occurs before claiming the run. Check again before loading execution context.
+  const resumeSkills = input.resume ? await verifiedResumeSkills(p, input.resume, chatScope(conv, opts)) : undefined;
   if (!isSub) {
     opts.hooks = await loadHooksForRun(p, { mode: guard.mode, rules: opts.permissionRules ?? conv.permissionRules, task: runId, scope: chatScope(conv, opts) ?? opts.context, signal }, opts.hooks);
   }
@@ -1173,16 +1161,27 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
   let memoryShown = memorySel;
   const fileAgents = !isSub ? await loadFileAgents(p, { mode: guard.mode, rules: opts.permissionRules ?? conv.permissionRules, task: runId, scope: runContext, signal }) : { roles: [], warnings: [] };
   for (const text of fileAgents.warnings) run.segments.push({ type: "notice", kind: "info", text: `Agent files: ${text}` });
-  let skills: SkillInfo[] = [];
-  // Skills are listed for the run's own workspace and project, so a project chat never sees another project's skills.
-  if (!isSub && offered.some((a) => a.id === "agent.skill.read.v1")) skills = await p.listSkills?.(runContext).catch(() => [] as SkillInfo[]) ?? [];
+  // Share the run's scoped snapshot with delegation, even if that snapshot was empty.
+  const listRunSkills = async () => await p.listSkills?.(runContext).catch(() => [] as SkillInfo[]) ?? [];
+  let skillCatalog = resumeSkills ? Promise.resolve(resumeSkills) : undefined;
+  const runSkillCatalog = () => {
+    skillCatalog ??= listRunSkills();
+    return skillCatalog;
+  };
+  const skills = !isSub && offered.some(a => a.id === "agent.skill.read.v1")
+    ? await runSkillCatalog() : [];
   if (runContext?.workspace || runContext?.project) run.skillsContext = { ...runContext };
   for (const s of promptSkills(skills)) noteSkill(run, s, "listed");
   for (const a of input.attachments ?? []) if (a.kind === "skill" && a.skill) noteSkill(run, a.skill, "invoked");
   // Skills a bot always works with, read in full (bounded) into its system prompt.
   const roleSkills = opts.roleSpec?.skills ?? (!isSub && conv.bot ? conv.botSkills : undefined);
   // Listed and read in the run's own workspace and project (the same helper the context preview uses).
-  let botSkills = await readBotSkills(p, roleSkills, skills, runContext);
+  const botCatalog = roleSkills?.length ? await runSkillCatalog() : undefined;
+  const botLoad = await readBotSkills(p, roleSkills, botCatalog, runContext);
+  let botSkills = botLoad.skills;
+  if (resumeSkills && botLoad.unverified.length) {
+    throw new Error("A team skill changed during resume. Start a new run with current skills.");
+  }
   // Workspace instruction files (`AGENTS.md`, `.mini/AGENT.md`) of a chat in a workspace or project, cached on the chat.
   const projectScoped = !!(conv.projectId || opts.context?.project || opts.context?.workspace);
   const loadedProjectInfo = opts.hooks?.inheritedProjectInstructions ?? (!isSub && projectScoped
@@ -1192,11 +1191,13 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
   // Prompt 35: a reviewed run collects its context the same way the preview did and keeps only what the person approved.
   // Anything changed, missing or denied blocks the run (or, if the review says so, is left out); nothing unreviewed is
   // added; secrets are redacted. The record is kept on the run either way.
-  let contextBlocked: string | undefined;
+  let contextBlocked = !review && botLoad.unverified.length
+    ? "Mini could not verify a team skill configured for this bot. Check its current skills and start a new run."
+    : undefined;
   let projectInfo = loadedProjectInfo;
   let pinnedSent = pinnedSource;
   if (review) {
-    const sources = { scope: reviewScope, attachments: input.attachments, pinned: pinnedSource, project: loadedProjectInfo, memoryCore: memorySel.coreItems, memoryRecalled: memorySel.recalledItems, memoryProfile: memorySel.profileItems, memoryPages: memorySel.profilePages, skills: botSkills };
+    const sources = { scope: reviewScope, attachments: input.attachments, pinned: pinnedSource, project: loadedProjectInfo, memoryCore: memorySel.coreItems, memoryRecalled: memorySel.recalledItems, memoryProfile: memorySel.profileItems, memoryPages: memorySel.profilePages, skills: botSkills, unverifiedSkills: botLoad.unverified };
     const destination = { provider: opts.provider, model: opts.model, fallbackModel: opts.fallbackModel };
     const gate = gateContext(review, await contextItems(sources), { scope: reviewScope, destination, denied: deniedItems(sources), now: now() });
     run.consumedContext = gate.consumed;
@@ -1208,7 +1209,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
     ({ core, recalled } = memoryShown);
   }
   // A bot skill counts as read once it is going into the prompt: a reviewed run only records the skills it kept.
-  for (const s of botSkills) if (s.skill) noteSkill(run, s.skill, "read");
+  if (!contextBlocked) for (const s of botSkills) if (s.skill) noteSkill(run, s.skill, "read");
   /** What the context meter reports beyond tokens: the loaded instruction files and the bot's skills. */
   const contextExtras = (): Partial<ContextUse> => ({
     ...(projectInfo?.files.length ? { projectTokens: projectTokens(projectInfo), projectFiles: projectInfo.files.map((f) => ({ path: f.path, bytes: f.bytes })) } : {}),
@@ -1981,9 +1982,13 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
     let childTask = inp.task;
     if (inp.skill) {
       const name = inp.skill.replace(/^\/+/, "");
-      const available = (skills.length ? skills : await p.listSkills?.(runContext).catch(() => []) ?? []).find((s) => s.name === name || s.id === name);
+      const listed = await runSkillCatalog();
+      const available = listed.find(s => s.id === name) ?? listed.find(s => !s.shadowed && s.name === name);
       const body = available ? await p.readSkill?.(available.id, runContext).catch(() => undefined) : undefined;
       if (!body) return err(`No readable skill named ${name} is available.`);
+      if (!matchesRunSkillRead({ name: available?.id }, body, listed)) {
+        return err("The delegated team skill changed or could not be verified. Start a new run with current skills.");
+      }
       noteSkill(run, body, "read");
       childTask = `${inp.task}\n\nFollow this skill guidance (${body.name}):\n${body.body.slice(0, 60_000)}`;
     }
@@ -2482,6 +2487,12 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
 
     step.endedAt = now();
     if (res.status === "ok") {
+      if (!isSub && action.id === "agent.skill.read.v1" && !matchesRunSkillRead(input, withoutEnvelope(res.output), skills)) {
+        step.status = "error";
+        step.error = "Mini could not verify the team skill version listed for this run. No changed instructions were used. Start a new run for the current version.";
+        await saveRun();
+        return { type: "tool_result", toolUseId: tu.id, content: step.error, isError: true };
+      }
       step.status = "ok";
       step.summary = summarize(res.output);
       if (action.id === "agent.memory.remember.v1" && run.memory && res.output && typeof res.output === "object") {
@@ -3130,13 +3141,6 @@ function wordCount(s: string): number {
   return s.trim() ? s.trim().split(/\s+/).length : 0;
 }
 
-export function errMessage(e: unknown): string {
-  if (!e) return "Something went wrong.";
-  if (typeof e === "string") return e;
-  const o = e as { message?: string; error?: { message?: string } };
-  return o.error?.message ?? o.message ?? String(e);
-}
-
 function structuredCopy<T>(v: T): T {
   return JSON.parse(JSON.stringify(v)) as T;
 }
@@ -3252,510 +3256,4 @@ export async function compactChat(p: AgentPlatform, input: CompactChatInput): Pr
   return { replaced: r.replaced, shrunk: r.shrunk, tokens: r.tokens };
 }
 
-// ---------------------------------------------------------------- session with a follow-up queue
-
-export interface Queued {
-  id: string;
-  text: string;
-  attachments?: ContextAttachment[];
-  /** A journaled bot message only: the run that admitted it, written under the bot's claim before that run starts
-   *  (`admitJournal`). Once set it never goes back: its outcome is that run's, so nothing may cancel or send it again. */
-  admitted?: string;
-  /** A journaled bot message only: it is being moved into the shared unsent list (a restore) by operation `transfer`,
-   *  written under the bot's claim. No run admits it and no view cancels or clears it while it is marked: only that
-   *  operation (or its recovery, `Controller.recoverTransfers`) takes it out, or takes the mark off again. */
-  transfer?: string;
-  /** How it was sent: waiting its turn, or meant to steer a run that had not started yet. */
-  how?: FollowUp;
-  /** The mode captured when the message was sent, if provided by the session. */
-  interactionMode?: InteractionMode;
-  /** Explicitly addressed modes always start a separate turn. */
-  explicitInteractionMode?: boolean;
-  /** A bot that answers this message (with its instructions and limits) instead of the chat's own agent. */
-  targetBotId?: string;
-  /** The context the person reviewed for this message (Prompt 35): its run reads only that, or does not start. */
-  contextReview?: ContextReview;
-  queuedAt?: number;
-}
-
-/** Per-message options for `AgentSession.send`. */
-export interface SendOptions {
-  /** A stable id for the message (e.g. the durable outbox entry it was saved as). */
-  id?: string;
-  /** Mode captured before an asynchronous send was journaled, without forcing a separate turn. */
-  snapshotInteractionMode?: InteractionMode;
-  interactionMode?: InteractionMode;
-  targetBotId?: string;
-  /** The context the person reviewed before launching (Prompt 35). A reviewed message always starts a run of its own. */
-  contextReview?: ContextReview;
-  /** Asked right before the message joins a run (`Admit`). */
-  admit?: Admit;
-}
-
-export interface SessionState {
-  conversationId?: string;
-  /** A turn is going or waiting for a slot. */
-  running: boolean;
-  runId?: string;
-  queue: Queued[];
-  /** The turn waits for a free slot (the limit on runs at once, H3). */
-  waiting?: boolean;
-  /** The person asked to pause; the run stops at its next step. */
-  pauseRequested?: boolean;
-  /** The message the current turn answers (for the Tasks view while it waits for a slot). */
-  text?: string;
-  error?: string;
-  /** Messages sent to steer the current run, by id, until they are known to be saved with the chat (the run ended well):
-   *  being admitted (`Admit`), or handed to the run. Their sender keeps its durable copy of each meanwhile. */
-  steered?: string[];
-  /** Steering messages a run took and then failed without confirming it saved them: they may or may not be in the chat.
-   *  Also the turn's own message when the chat was saved with it but its run could not be (`TurnInput.onSaved`). */
-  uncertain?: string[];
-}
-
-/**
- * Asked right before a message joins a run (its turn came, or it steers a run going): false means it must not go, and it
- * is dropped (its sender, who supplied this, already dealt with it). The sender's receiver-side fence: whatever happened
- * between sending and now (a suspended page, a stale view, any clock), the message goes only if this still holds.
- */
-export type Admit = () => Promise<boolean>;
-
-export type FollowUp = "queue" | "steer";
-
-/**
- * One conversation's driver. `send` starts a run, or, if one is running, queues the message (sent in order after the
- * current turn) or steers the run with it (the reply stops at once and the run goes on with the new message). `stop`
- * ends the current run and holds the queue. With `slots`, a turn waits its turn when too many runs are going.
- */
-export class AgentSession {
-  private controller: AbortController | undefined;
-  private ctl: Control | undefined;
-  private state: SessionState;
-  private drainP: Promise<void> | undefined;
-  private seq = 0;
-  private halt = false;
-  private failed = false;
-  /** Admission checks of queued messages, by id (`Admit`). */
-  private admits = new Map<string, Admit>();
-  /** Steering messages being admitted, and those handed to the current run (`SessionState.steered`). */
-  private admitting = new Set<string>();
-  private inRun: string[] = [];
-  /** Each steering message handed to a run, to its id (a run hands back the ones it never took, `takeSteers`). */
-  private steerIds = new WeakMap<Steer, string>();
-  /** Counts `stop` calls: an admission answered after a stop it was asked before holds its message, never starts a run. */
-  private stops = 0;
-  private runningInteractionMode: InteractionMode | undefined;
-
-  constructor(
-    private p: AgentPlatform,
-    private options: () => RunOptions,
-    conversationId?: string,
-    private onState: (s: SessionState) => void = () => {},
-    private slots?: RunSlots,
-    private followUp: () => FollowUp = () => "queue",
-    private onFailed: (q: Queued, conversationId: string | undefined) => Promise<void> = async () => {},
-    /** A message delivered (its run done and, for a bot, acknowledged), with the id of the run that delivered it. */
-    private onDone: (q: Queued, conversationId: string | undefined, runId: string) => Promise<void> = async () => {},
-  ) {
-    this.state = { conversationId, running: false, queue: [] };
-  }
-
-  get snapshot(): SessionState {
-    return { ...this.state, queue: [...this.state.queue] };
-  }
-
-  private set(patch: Partial<SessionState>) {
-    const before = this.state;
-    this.state = { ...this.state, ...patch };
-    this.onState(this.snapshot);
-    // The composer shows what waits behind the run: tell it whenever that changes (or the chat it belongs to is known).
-    const convId = this.state.conversationId;
-    if (convId && (before.queue !== this.state.queue || (before.conversationId !== convId && this.state.queue.length))) {
-      this.p.emit({ type: "queue", conversationId: convId, items: this.queuedItems() });
-    }
-  }
-
-  /** The messages waiting behind the current run, oldest first. */
-  queuedItems(): QueuedMessage[] {
-    return this.state.queue.map((q) => ({
-      id: q.id,
-      text: q.text,
-      how: q.how ?? "queue",
-      ...(q.attachments?.length ? { attachments: q.attachments } : {}),
-      ...(q.interactionMode ? { interactionMode: q.interactionMode } : {}),
-      ...(q.targetBotId ? { targetBotId: q.targetBotId } : {}),
-      queuedAt: q.queuedAt ?? 0,
-    }));
-  }
-
-  /** Switch to another conversation (only while idle). */
-  open(conversationId: string | undefined) {
-    if (this.state.running) return false;
-    this.admits.clear();
-    this.set({ conversationId, queue: [] });
-    return true;
-  }
-
-  /**
-   * `how` defaults to the setting; steering needs a run that has started, otherwise the message queues. The fourth
-   * argument is the message's id, or options (id, interaction mode, a bot to answer it, `admit`). `admit` is asked
-   * right before the message joins a run (`Admit`): a steering message waits for it, and queues instead if the run it
-   * was meant for ended meanwhile (already admitted then). A stop made while it waits holds it queued: it never starts a
-   * run on its own (`stops`), only the next send or `resume` does.
-   */
-  send(text: string, attachments?: ContextAttachment[], how: FollowUp = this.followUp(), idOrOptions?: string | SendOptions, admitCheck?: Admit): Queued {
-    const o: SendOptions = typeof idOrOptions === "string" ? { id: idOrOptions } : idOrOptions ?? {};
-    const admit = admitCheck ?? o.admit;
-    const interactionMode = o.interactionMode ?? o.snapshotInteractionMode ?? this.options().interactionMode;
-    const q: Queued = {
-      id: o.id ?? `q${++this.seq}`,
-      text,
-      attachments,
-      how,
-      ...(interactionMode ? { interactionMode } : {}),
-      ...(o.interactionMode ? { explicitInteractionMode: true } : {}),
-      ...(o.targetBotId ? { targetBotId: o.targetBotId } : {}),
-      ...(o.contextReview ? { contextReview: o.contextReview } : {}),
-      queuedAt: this.p.now ? this.p.now() : Date.now(),
-    };
-    // A message for another mode or another bot is a turn of its own: it never steers the running one.
-    if (how === "steer" && !o.interactionMode && !o.targetBotId && !o.contextReview && interactionMode === this.runningInteractionMode && this.canSteer()) {
-      if (admit) this.steerAdmitted(q, admit);
-      else this.steer(q);
-      return q;
-    }
-    if (admit) this.admits.set(q.id, admit);
-    this.enqueue(q);
-    return q;
-  }
-
-  private canSteer(): boolean {
-    return !!this.ctl && this.state.running && !this.state.waiting && !this.halt;
-  }
-
-  private steeredIds(): string[] {
-    return [...this.admitting, ...this.inRun];
-  }
-
-  /** Hand an admitted message to the run going, as a steer it keeps the id of. */
-  private steer(q: Queued) {
-    const s: Steer = { text: q.text, attachments: q.attachments };
-    this.steerIds.set(s, q.id);
-    this.inRun.push(q.id);
-    this.set({ steered: this.steeredIds() });
-    this.ctl!.steer(s);
-  }
-
-  /** Hand a message to the run going once its sender's admission check allows it; queue it instead if the run ended meanwhile. */
-  private steerAdmitted(q: Queued, admit: Admit) {
-    const ctl = this.ctl;
-    const stops = this.stops;
-    this.admitting.add(q.id);
-    this.set({ steered: this.steeredIds() });
-    void admit().catch(() => false).then((ok) => {
-      this.admitting.delete(q.id);
-      if (!ok) this.set({ steered: this.steeredIds() });
-      else if (this.stops !== stops) this.enqueue(q, false);
-      else if (this.ctl === ctl && this.canSteer()) this.steer(q);
-      else this.enqueue(q);
-    });
-  }
-
-  /** Add to the queue (and, in the same state change, take it out of the steering ones) and start sending, unless `go`
-   *  is false (a stop came first: it waits for the next send or `resume`). */
-  private enqueue(q: Queued, go = true) {
-    this.set({ queue: [...this.state.queue, q], steered: this.steeredIds() });
-    if (go && !this.drainP && !this.failed) this.drainP = this.drain().finally(() => (this.drainP = undefined));
-  }
-
-  remove(id: string) {
-    this.removeQueued(id);
-  }
-
-  /** Take a waiting message out of the queue. False when it is not there (already sent, or never queued). */
-  removeQueued(id: string): boolean {
-    this.admits.delete(id);
-    if (!this.state.queue.some((q) => q.id === id)) return false;
-    this.set({ queue: this.state.queue.filter((q) => q.id !== id) });
-    return true;
-  }
-
-  /**
-   * Edit a waiting message, or switch how it goes: switched to `steer` while a run is going, it joins that run now (after
-   * its sender's admission check, if it has one). False when it is not in the queue.
-   */
-  updateQueued(id: string, patch: { text?: string; how?: FollowUp }): boolean {
-    const at = this.state.queue.findIndex((q) => q.id === id);
-    if (at < 0) return false;
-    const current = this.state.queue[at];
-    const next: Queued = { ...current, ...(typeof patch.text === "string" && patch.text.trim() ? { text: patch.text } : {}), ...(patch.how ? { how: patch.how } : {}) };
-    if (next.how === "steer" && !next.explicitInteractionMode && !next.targetBotId && !next.contextReview && next.interactionMode === this.runningInteractionMode && this.canSteer()) {
-      const admit = this.admits.get(id);
-      this.admits.delete(id);
-      this.set({ queue: this.state.queue.filter((q) => q.id !== id) });
-      if (admit) this.steerAdmitted(next, admit);
-      else this.steer(next);
-      return true;
-    }
-    const queue = [...this.state.queue];
-    queue[at] = next;
-    this.set({ queue });
-    return true;
-  }
-
-  /**
-   * Reorder the queue: put a waiting message at index `to` (clamped). The queue goes out from the front, so this decides
-   * which follow-up runs next. False when the message is not queued or nothing moved.
-   */
-  moveQueued(id: string, to: number): boolean {
-    const at = this.state.queue.findIndex((q) => q.id === id);
-    if (at < 0) return false;
-    const dest = Math.max(0, Math.min(this.state.queue.length - 1, Math.trunc(to)));
-    if (dest === at) return false;
-    const queue = [...this.state.queue];
-    const [q] = queue.splice(at, 1);
-    queue.splice(dest, 0, q!);
-    this.set({ queue });
-    return true;
-  }
-
-  /**
-   * Stop the current run. Queued messages stay queued until the next send (or `resume`), unless `returnQueued`: then they
-   * leave the queue and are returned (for the composer to put back).
-   */
-  stop(opts: { returnQueued?: boolean } = {}): QueuedMessage[] {
-    this.stops++;
-    const returned = opts.returnQueued ? this.queuedItems() : [];
-    if (opts.returnQueued && this.state.queue.length) {
-      for (const q of this.state.queue) this.admits.delete(q.id);
-      this.set({ queue: [] });
-    }
-    if (!this.controller) return returned;
-    this.halt = true;
-    this.ctl?.resume(); // a paused run must wake up to stop
-    this.controller.abort();
-    return returned;
-  }
-
-  /** Pause at the run's next step; `resumeRun` carries on. */
-  pause() {
-    if (!this.ctl || !this.state.running) return;
-    this.ctl.pause();
-    this.set({ pauseRequested: true });
-  }
-
-  /** Continue an interrupted run under the same session and slot as a normal turn. */
-  resumeInterrupted(runId: string): Promise<void> {
-    if (this.state.running || this.drainP) return Promise.reject(new Error("This chat already has a run in progress."));
-    this.controller = new AbortController();
-    const signal = this.controller.signal;
-    const ctl = new Control();
-    this.ctl = ctl;
-    this.halt = false;
-    this.failed = false;
-    this.runningInteractionMode = undefined;
-    this.set({ running: true, waiting: !!this.slots, runId, error: undefined, uncertain: undefined, pauseRequested: false });
-    const work = async () => {
-      const release = this.slots ? await this.slots.acquire(runId, signal) : () => {};
-      if (!release) { this.controller = undefined; this.ctl = undefined; this.halt = false; this.set({ running: false, waiting: false }); return; }
-      this.set({ waiting: false });
-      let saved = false;
-      try {
-        const result = await resumeInterruptedRun(this.p, runId, { options: { control: ctl }, signal, onRun: (run, conv) => {
-          this.runningInteractionMode = run.interactionMode ?? "act";
-          this.set({ runId: run.id, conversationId: conv.id });
-        } });
-        saved = result.run.status !== "error";
-      } catch (e) {
-        this.failed = true;
-        this.set({ error: errMessage(e) });
-        throw e;
-      } finally {
-        release();
-        const late = ctl.takeSteers().map((st): Queued => ({ id: this.steerIds.get(st) ?? `q${++this.seq}`, text: st.text, attachments: st.attachments, how: "queue", interactionMode: this.runningInteractionMode, queuedAt: this.p.now ? this.p.now() : Date.now() }));
-        const back = new Set(late.map((q) => q.id));
-        const uncertain = saved ? [] : this.inRun.filter((id) => !back.has(id));
-        this.inRun = [];
-        this.controller = undefined;
-        this.ctl = undefined;
-        this.set({ running: false, waiting: false, pauseRequested: false, steered: this.steeredIds(), ...(late.length ? { queue: [...late, ...this.state.queue] } : {}), ...(uncertain.length ? { uncertain } : {}) });
-      }
-      if (!this.halt && this.state.queue.length) await this.drain();
-      this.halt = false;
-    };
-    this.drainP = work().finally(() => { this.drainP = undefined; });
-    return this.drainP;
-  }
-
-  resumeRun() {
-    this.ctl?.resume();
-    if (this.state.pauseRequested) this.set({ pauseRequested: false });
-  }
-
-  /** Take the run over (H8): it pauses at its next step and the page it works on is the person's until `handBack`. */
-  takeOver() {
-    if (!this.ctl || !this.state.running) return;
-    this.ctl.takeOver();
-    this.set({ pauseRequested: true });
-  }
-
-  /** Give the run back: it carries on from where it paused. */
-  handBack() {
-    this.ctl?.handBack();
-    if (this.state.pauseRequested) this.set({ pauseRequested: false });
-  }
-
-  /** Permit a new send after a failure only if no older messages would be replayed. */
-  clearFailure() { if (!this.state.queue.length) this.failed = false; }
-
-  /** Send queued messages now (after a stop). */
-  resume() {
-    this.failed = false;
-    if (!this.drainP && this.state.queue.length) this.drainP = this.drain().finally(() => (this.drainP = undefined));
-  }
-
-  /** Resolves when the current run and all queued messages are done. */
-  idle(): Promise<void> {
-    return this.drainP ?? Promise.resolve();
-  }
-
-  /** The run options for one message: the session's, with the message's own mode and, for a bot, that bot's role. */
-  private async optionsFor(q: Queued): Promise<RunOptions> {
-    const base = this.options();
-    let o: RunOptions = q.interactionMode ? { ...base, interactionMode: q.interactionMode } : base;
-    if (q.targetBotId) {
-      const bot = await new AgentStore(this.p.store).getConversation(q.targetBotId).catch(() => undefined);
-      if (!bot?.bot) throw Object.assign(new Error("That bot no longer exists."), { code: "not_found", detail: { conversation: q.targetBotId } });
-      const roleSpec = roleFromBot(bot);
-      const own = bot.botAllowedActions?.length ? bot.botAllowedActions : undefined;
-      const actions = own && o.allowedActions !== undefined ? await this.p.listTools().catch(() => []) : [];
-      const allowedActions = intersectActions(actions, o.allowedActions, own);
-      const budget = bot.botTokenBudget && bot.botTokenBudget > 0 ? bot.botTokenBudget : undefined;
-      o = {
-        ...o,
-        roleSpec,
-        allowedActions,
-        mode: stricterMode(o.mode, bot.botMode ?? "read"),
-        ...(roleSpec.thinking ? { thinking: roleSpec.thinking } : {}),
-        ...(roleSpec.maxSteps ? { maxSteps: Math.min(o.maxSteps || 25, roleSpec.maxSteps) } : {}),
-        ...(budget ? { tokenBudget: o.tokenBudget && o.tokenBudget > 0 ? Math.min(o.tokenBudget, budget) : budget } : {}),
-        ...(bot.botModel ? parseModelKey(bot.botModel) : {}),
-      };
-    }
-    return o;
-  }
-
-  private async drain() {
-    while (this.state.queue.length) {
-      const [next, ...rest] = this.state.queue;
-      this.runningInteractionMode = next.interactionMode;
-      this.controller = new AbortController();
-      const signal = this.controller.signal;
-      this.ctl = undefined;
-      this.set({ queue: rest, running: true, runId: undefined, waiting: !!this.slots, pauseRequested: false, text: next.text, error: undefined, uncertain: undefined });
-      const release = this.slots ? await this.slots.acquire(next.id, signal) : () => {};
-      if (!release) {
-        // Stopped while waiting for a slot: it never started, so it is held first in line with the rest of the queue
-        // (its sender keeps its durable copy while it is queued) until the next send or `resume`. A bot's journaled
-        // message is its journal's to keep (`onFailed`).
-        this.controller = undefined;
-        this.halt = false;
-        if (next.id.startsWith("out_")) {
-          this.admits.delete(next.id);
-          await this.onFailed(next, this.state.conversationId);
-          this.set({ running: false, waiting: false });
-        } else this.set({ running: false, waiting: false, queue: [next, ...this.state.queue] });
-        break;
-      }
-      // Its sender's last word, right before it joins a run: refused, it never goes (and the queue goes on).
-      const admit = this.admits.get(next.id);
-      this.admits.delete(next.id);
-      const admitted = !admit || await admit().catch(() => false);
-      if (this.halt || signal.aborted) {
-        // Stopped while its sender was asked: nothing starts. An admitted message is held first in line (asked again
-        // when its turn comes, which its sender answers the same while it still holds it) until the next send or `resume`.
-        release();
-        this.controller = undefined;
-        this.halt = false;
-        if (admitted && admit) this.admits.set(next.id, admit);
-        this.set({ running: false, waiting: false, ...(admitted ? { queue: [next, ...this.state.queue] } : {}) });
-        break;
-      }
-      if (!admitted) {
-        release();
-        this.controller = undefined;
-        this.set({ running: false, waiting: false });
-        continue;
-      }
-      const ctl = new Control();
-      this.ctl = ctl;
-      this.set({ waiting: false });
-      let started = false;
-      /** The chat was saved with this message (`onSaved`): it is in the chat even if its run is never saved after it. */
-      let inChat = false;
-      /** The run came back and said it saved what it took (steering messages included). */
-      let saved = false;
-      /** It is not known whether the chat was saved with this message (`onUncertain`): possibly in it. */
-      let maybeInChat = false;
-      /** Saved (or possibly saved) in the chat but its run never reported: neither sent nor unsent, only possibly. */
-      let partial = false;
-      try {
-        const result = await runTurn(this.p, {
-          text: next.text,
-          attachments: next.attachments,
-          ...(next.contextReview ? { contextReview: next.contextReview } : {}),
-          conversationId: this.state.conversationId,
-          mustExist: !!this.state.conversationId,
-          journalId: next.id.startsWith("out_") ? next.id : undefined,
-          options: { ...(await this.optionsFor(next)), control: ctl },
-          signal,
-          // The chat's identity is known from its first save: a new chat's session is that chat's from here on, so a
-          // run save that fails next never leaves its message looking like one of no chat.
-          onSaved: (conv) => { inChat = true; if (this.state.conversationId !== conv.id) this.set({ conversationId: conv.id }); },
-          // The session is not bound to a chat that may not exist: a chat that did get the record is listed by its
-          // repair marker, and the message is kept as possibly sent (`uncertain`) for the person to check.
-          onUncertain: () => { maybeInChat = true; },
-          onRun: (run, conv) => { started = true; this.set({ runId: run.id, conversationId: conv.id }); },
-        });
-        saved = result.run.status !== "error";
-        if (result.run.status === "done" && result.botAcknowledged !== false) await this.onDone(next, this.state.conversationId, result.run.id);
-        else await this.onFailed(next, this.state.conversationId);
-      } catch (e) {
-        // In the chat already (its first save landed), though its run was never saved: never handed back as unsent (that
-        // would invite sending it twice). It is reported uncertain, under the chat it is in, for its sender to keep as
-        // possibly sent. A bot's journaled message stays its journal's to settle, as before.
-        partial = !started && (inChat || maybeInChat) && !next.id.startsWith("out_");
-        if (partial && !inChat) this.set({ error: `${errMessage(e)} It is not known whether the message was saved in the chat, so it was kept as possibly sent: check the chat before sending it again.` });
-        else if (partial) this.set({ error: `${errMessage(e)} The message was saved in the chat, but its run could not be recorded, so it may not have been answered.` });
-        else if (!started || next.id.startsWith("out_")) {
-          try { await this.onFailed(next, this.state.conversationId); }
-          catch (saveError) { this.set({ queue: [next, ...this.state.queue], error: `Could not save unsent message: ${errMessage(saveError)}` }); }
-        }
-        this.set({ error: this.state.error || errMessage(e) });
-        this.halt = true;
-        // (A message kept as possibly sent leaves nothing to replay: the chat takes new messages unless some are queued.)
-        this.failed = !partial || this.state.queue.length > 0;
-      } finally {
-        release();
-      }
-      // Steering messages that arrived as the run ended go out as ordinary messages, first in line, under their own ids
-      // (already admitted). Those it took are saved with the chat if it ended well; otherwise it is not known.
-      const late = ctl.takeSteers().map((st): Queued => ({ id: this.steerIds.get(st) ?? `q${++this.seq}`, text: st.text, attachments: st.attachments, how: "queue", interactionMode: next.interactionMode, queuedAt: this.p.now ? this.p.now() : Date.now() }));
-      const back = new Set(late.map((q) => q.id));
-      const taken = this.inRun.filter((id) => !back.has(id));
-      this.inRun = [];
-      this.controller = undefined;
-      this.ctl = undefined;
-      const uncertain = [...(partial ? [next.id] : []), ...(!saved ? taken : [])];
-      this.set({
-        running: false, pauseRequested: false, steered: this.steeredIds(),
-        ...(late.length ? { queue: [...late, ...this.state.queue] } : {}),
-        ...(uncertain.length ? { uncertain } : {}),
-      });
-      if (this.halt) {
-        this.halt = false;
-        break;
-      }
-    }
-  }
-}
+provideEngine({ compactChat, runTurn });

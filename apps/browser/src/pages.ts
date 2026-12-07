@@ -6,16 +6,19 @@
 import { computed, effect, signal, untracked } from "@preact/signals";
 import { audible, forgetPageAudio, handleAudible, handleMuteState, mutePage, muteStatus, pollPageAudio, syncPageAudio, type MuteStatus } from "./pageAudio";
 export { audible, muteStatus } from "./pageAudio";
+import { createProgressGate } from "./progressGate";
 import { findCountScript, clearFindScript } from "./core/scripts";
 import { READER_FETCH_SCRIPT, extractFromHtml, type Article } from "./core/reader";
 import { OWNER_TTL, canPlace, claim, heartbeat, lostTabs, ownerOf, supersedes, type Owners } from "./core/ownership";
-import { parsePrompt, permissionPhrase, type Prompt } from "./core/prompts";
+import { dueAt, parsePrompt, permissionPhrase, type Prompt } from "./core/prompts";
+import { FORM_DIRTY_SCRIPT, createTabManager, pressureLevelOf, type LifeView } from "./tabManager";
 import { hostOf, isInternal, isWebUrl } from "./core/url";
+import { createLasso, cropBox, type LassoState } from "./lasso";
 import { KV, type Tab } from "./core/types";
 import { MiniApiError, type Bounds } from "@mini/sdk";
 import { dropThumbs, maybeCapture } from "./thumbs";
 import { fetchIcon } from "./icons";
-import { dropExpiredPrompts, dropTabPrompts, noteDownload, permitFor, queuePrompt, quietToast, rememberedAnswer } from "./live";
+import { dropExpiredPrompts, dropTabPrompts, noteDownload, permitFor, prompts, queuePrompt, quietToast, rememberedAnswer } from "./live";
 import { forgetNotes, noteForAgent } from "./agentNotes";
 import * as miniEnv from "./mini";
 import { hostRole, iframeRect, isVisible, mini, refreshRect, standalone, viewInstance } from "./mini";
@@ -45,6 +48,8 @@ export interface PageInfo {
   canForward?: boolean;
   /** When the current load began (ms) and the host's own progress 0..1 when it reports one. */
   loadStart?: number;
+  /** Local sequence for observed document load completions, separate from timing and address changes. */
+  loadCompletion?: number;
   progress?: number;
   /** The engine this page runs in (`"system"` or a pack id) and how it reaches the screen. Absent: the host's default, a native view. */
   engine?: string;
@@ -78,7 +83,12 @@ const creating = new Map<string, Promise<void>>();
 const closing = new Map<string, Promise<void>>();
 const frames = new Map<string, HTMLIFrameElement>();
 const loads = new PageLoads();
+// A tab's page generation: bumped when its page is closed or detached, so a create still in flight knows it is stale. Every value
+// comes from one rising counter and a tab's first is taken when read, so dropping a closed tab's entry can never make an old one match.
 const pageEpoch = new Map<string, number>();
+let epochSeq = 0;
+const bumpEpoch = (tabId: string) => { pageEpoch.set(tabId, ++epochSeq); };
+const epochOf = (tabId: string) => { let e = pageEpoch.get(tabId); if (e === undefined) { e = ++epochSeq; pageEpoch.set(tabId, e); } return e; };
 const earlyEvents = new Map<string, WebviewEvent[]>();
 let pendingCreates = 0;
 export const inspectedTabs = new Set<string>();
@@ -101,14 +111,38 @@ const dpr = () => Math.min(2, (typeof window !== "undefined" && window.devicePix
 const sentBounds = new Map<string, string>();
 const sentVis = new Map<string, boolean>();
 
-const setPage = (tabId: string, patch: Partial<PageInfo>) => {
+/** Shallow field equality (a missing field equals `undefined`): a patch that changes nothing must not replace `pages`,
+ *  since every subscriber would re-run. */
+export function samePageInfo(a: PageInfo, b: PageInfo): boolean {
+  const differs = (from: PageInfo, to: PageInfo) => (Object.keys(from) as (keyof PageInfo)[]).some((k) => !Object.is(from[k], to[k]));
+  return !differs(a, b) && !differs(b, a);
+}
+
+const writePage = (tabId: string, patch: Partial<PageInfo>) => {
   if (patch.loading === true && !pages.value[tabId]?.loading) loads.begin(tabId);
-  pages.value = { ...pages.value, [tabId]: { ...pages.value[tabId], loading: pages.value[tabId]?.loading ?? false, ...patch } };
+  const prev = pages.value[tabId];
+  const next: PageInfo = { ...prev, loading: prev?.loading ?? false, ...patch };
+  if (!prev || !samePageInfo(prev, next)) pages.value = { ...pages.value, [tabId]: next };
   const current = pages.value[tabId];
   if (patch.loading === false || (current && !current.loading && (current.wvId || iframeSrc.value[tabId]))) {
     loads.finish(tabId, false);
   }
 };
+
+/** Host progress ticks are quantised and written at most once per frame per tab; see progressGate.ts. */
+const progressGate = createProgressGate((tabId, progress) => { if (pages.value[tabId]) writePage(tabId, { progress }); });
+
+const setPage = (tabId: string, patch: Partial<PageInfo>) => {
+  // Any other writer of `progress` (a load starting, ending, a host snapshot) supersedes a pending tick.
+  if ("progress" in patch) progressGate.cancel(tabId);
+  writePage(tabId, patch);
+};
+
+function completeDocumentLoad(tabId: string) {
+  // Some adapters can report completion alone. Even the same URL and unchanged loadStart
+  // do not make an earlier extraction current. A fragment navigation is not a completion.
+  setPage(tabId, { loading: false, progress: undefined, loadCompletion: (pages.value[tabId]?.loadCompletion ?? 0) + 1 });
+}
 
 export const frameRef = (tabId: string) => (el: HTMLIFrameElement | null) => { if (el) frames.set(tabId, el); else frames.delete(tabId); };
 /** Each frame tab's own back/forward list (see core/trail). Kept across snooze and restore while the tab is still at its address; gone when the tab is. */
@@ -629,6 +663,7 @@ export function setSettleDelaysForTests(d?: { waiting: number[]; background: num
 const settling = new Map<string, Transition>();
 /** Tests: the tabs whose uncertain commit is still being settled in the background. */
 export function settlingTabsForTests(): string[] { return [...settling.keys()]; }
+export function epochTabsForTests(): number { return pageEpoch.size; }
 
 /**
  * Commit `txn`; an outcome storage did not tell is resolved against the record the commit meant to write
@@ -678,7 +713,7 @@ function settleInBackground(tabId: string, txn: Transition, after: { then: () =>
 /** Relinquish only this pane's binding. The adopted host page must keep running. */
 export function detachPage(tabId: string) {
   recordGen.delete(tabId);
-  pageEpoch.set(tabId, (pageEpoch.get(tabId) ?? 0) + 1);
+  bumpEpoch(tabId);
   const id = pages.value[tabId]?.wvId;
   if (id) { wvToTab.delete(id); forgetPageAudio(id); sentBounds.delete(id); sentVis.delete(id); closeSurface(id); }
   const { [tabId]: _src, ...src } = iframeSrc.value; iframeSrc.value = src;
@@ -924,7 +959,7 @@ export function ensurePage(tab: Tab): Promise<void> {
 const GRANT_HINT = "Mini hasn't allowed the Browser to show web pages. Open Settings, then Apps, then Browser, and allow “Show web pages”.";
 
 async function createNative(tab: Tab, target: Target = targetFor(tab), replacing?: PageInfo, optsEngine?: string | null): Promise<CreateOutcome> {
-  const epoch = pageEpoch.get(tab.id) ?? 0;
+  const epoch = epochOf(tab.id);
   const off = target.kind === "offscreen";
   let b = off ? (measureBox() ?? lastLocal) : ((await measure()) ?? lastBounds);
   // A hidden view (agent work with no window open) measures ~0: give the page a normal-sized viewport.
@@ -1035,7 +1070,13 @@ async function createNative(tab: Tab, target: Target = targetFor(tab), replacing
         iframeSrc.value = { ...iframeSrc.value, [tab.id]: tab.url };
         setPage(tab.id, { loading: true, loadStart: Date.now(), failed: undefined, starting: undefined, ...trailState(trailOf(tab)) });
       }
-      for (const t of tabs.value.tabs) if (t.id !== tab.id && !t.sleeping && !t.snoozedUntil && isWebUrl(t.url)) void ensurePage(t);
+      // Lazy restore: only tabs that already asked for a page (the active one, a page an agent or a link opened) move to
+      // frames now. Restored background tabs stay records (title, favicon, thumbnail) until they are first activated.
+      const act = activeTab.value?.id;
+      for (const t of tabs.value.tabs) {
+        if (t.id === tab.id || t.sleeping || t.snoozedUntil || !isWebUrl(t.url)) continue;
+        if (t.id === act || pages.value[t.id]) void ensurePage(t);
+      }
     } else {
       const grant = code === "capability_not_granted" || code === "capability_not_declared" || code === "forbidden";
       // A page that cannot open says why, in the page area, with a way forward: never an empty page.
@@ -1095,7 +1136,7 @@ export function closePage(tabId: string, opts: { keepClaim?: boolean } = {}): Pr
 async function closeOwnedPage(tabId: string, opts: { keepClaim?: boolean }) {
   // Off the screen first, before anything is awaited: a closed tab must never stay visible while the close runs.
   hidePageNow(tabId);
-  pageEpoch.set(tabId, (pageEpoch.get(tabId) ?? 0) + 1);
+  bumpEpoch(tabId);
   inspectedTabs.delete(tabId);
   const pending = pendingCommits.get(tabId);
   if (pending) {
@@ -1120,6 +1161,8 @@ async function closeOwnedPage(tabId: string, opts: { keepClaim?: boolean }) {
   const { [tabId]: _s, ...rest2 } = iframeSrc.value; iframeSrc.value = rest2;
   loads.drop(tabId);
   scrollRestore.delete(tabId);
+  recordGen.delete(tabId);
+  progressGate.cancel(tabId);
   forgetTab(tabId);
   forgetNotes(tabId);
   dropTabPrompts(tabId);
@@ -1249,6 +1292,28 @@ let ownersChannel: BroadcastChannel | undefined;
 /** How often, and after how long, a page that still says "loading" is checked against the host. */
 export const LOADING_CHECK_MS = 2500;
 export const LOADING_STALE_MS = 4000;
+/** Slow backstop for a lost layout message (the shell pushes `rect`; the container and window are observed). */
+export const BOUNDS_BACKSTOP_MS = 30_000;
+/** Ownership lease renewal; must stay well under OWNER_TTL (8 s) so a live view never looks gone to the others. */
+export const OWNERSHIP_BEAT_MS = 3500;
+/** Sound check for engines without `audible` events, while the indicator can be seen. */
+export const AUDIO_POLL_MS = 5000;
+
+/** What the tab manager needs to know about this view's pages (tabManager.ts). */
+function lifeView(): LifeView {
+  const p = pages.value, frames = iframeSrc.value;
+  return {
+    tabs: tabs.value,
+    hasPage: (id) => !!p[id]?.wvId || !!frames[id],
+    audible: audible.value,
+    // Pages only this module knows are busy: inspected, internal, mid hand-off, being made or closed, or held by a profile wait.
+    protect: (id) => {
+      const t = tabs.value.tabs.find((x) => x.id === id);
+      return !t || isInternal(t.url) || inspectedTabs.has(id) || creating.has(id) || closing.has(id) || taking.has(id)
+        || pendingCommits.has(id) || pendingTransferOwners.has(id) || !!p[id]?.starting;
+    },
+  };
+}
 
 /**
  * A page shows its spinner until a `loaded` (or `loading: false`) event says it finished. When that event is lost (it
@@ -1279,21 +1344,132 @@ export function startPageEffects() {
     }
   } catch { /* opaque-origin sandboxes may disallow BroadcastChannel; the ownership timer remains active */ }
   const timers: ReturnType<typeof setInterval>[] = [];
-  // Layout safety net: the shell pushes `rect` on layout changes and the container is observed, but a missed message
-  // would leave the page misplaced, so re-ask now and then (only costs a call when something changed).
-  timers.push(setInterval(() => { if ((mode.value === "native" || isOff((activeTab.value && pages.value[activeTab.value.id]) || undefined)) && visible.value) void applyBounds(true); }, 2000));
-  timers.push(setInterval(() => { void ownershipBeat().catch(() => {}); }, 2500));
-  timers.push(setInterval(() => { void pollAudible(); }, 5000));
-  timers.push(setInterval(() => sweepPrompts(), 5000));
-  timers.push(setInterval(() => { void reconcileLoading(); }, LOADING_CHECK_MS));
+  // UI-only timers run only while the shell shows this frame (`activeInterval`); the rest also work for a parked Browser.
+  const uiTimers: (() => void)[] = [];
+  // A mini without `activeInterval` (a test double) gets a plain timer; the callbacks below also check visibility themselves.
+  const sdkInterval = mini.activeInterval as typeof mini.activeInterval | undefined;
+  const whileShown: typeof mini.activeInterval = (fn, ms, opts) => {
+    if (sdkInterval) return sdkInterval(fn, ms, opts);
+    const t = setInterval(fn, ms);
+    return () => clearInterval(t);
+  };
+  const docHidden = () => typeof document !== "undefined" && document.visibilityState === "hidden";
+  const checkBounds = () => {
+    if (!visible.value || docHidden()) return;
+    if (mode.value === "native" || isOff((activeTab.value && pages.value[activeTab.value.id]) || undefined)) void applyBounds(true);
+  };
+  // Layout safety net: the shell pushes `rect` on layout changes and the container and window are observed, so this is
+  // only a slow backstop for a lost message. It runs at once when the frame is shown or the document comes back.
+  uiTimers.push(whileShown(checkBounds, BOUNDS_BACKSTOP_MS));
+  // Not a poll: ownership claims are leases (OWNER_TTL) that other views and devices read, so a view that holds pages
+  // renews them. With nothing held and nothing shown it stays asleep. Other views' changes arrive on `ownersChannel`.
+  timers.push(setInterval(() => {
+    if (!visible.value && docHidden() && heldTabs().length === 0 && !pendingCommits.size && !pendingTransferOwners.size && !taking.size) return;
+    void ownershipBeat().catch(() => {});
+  }, OWNERSHIP_BEAT_MS));
+  // Chromium reports sound with `audible` events (pageAudio.ts skips its pages); other engines are asked, but only while
+  // someone can see the indicator or an agent tab may be making sound. The tab manager asks once more before a discard.
+  timers.push(setInterval(() => {
+    if ((!visible.value || docHidden()) && !tabs.value.tabs.some((t) => t.agent)) return;
+    const curPages = pages.value;
+    const hasUnmuted = tabs.value.tabs.some((t) => !t.muted && !!curPages[t.id]?.wvId);
+    if (!hasUnmuted && audible.value.size === 0) return;
+    void pollAudible();
+  }, AUDIO_POLL_MS));
+  // Prompts expire at known times: one timer for the next expiry, none while there are no prompts.
+  let promptTimer: ReturnType<typeof setTimeout> | undefined;
+  const stopPromptTimer = () => { if (promptTimer !== undefined) clearTimeout(promptTimer); promptTimer = undefined; };
+  // A page that says "loading" is checked once it has been loading for LOADING_STALE_MS, then every LOADING_CHECK_MS
+  // until it finishes; with nothing loading there is no timer at all (the `loaded` event normally ends the spinner).
+  let loadTimer: ReturnType<typeof setTimeout> | undefined;
+  const armLoading = () => {
+    if (loadTimer !== undefined) return;
+    const starts = Object.values(pages.value).filter((p) => p.wvId && p.loading).map((p) => p.loadStart ?? 0);
+    if (!starts.length) return;
+    const wait = Math.max(LOADING_CHECK_MS, Math.min(...starts) + LOADING_STALE_MS - Date.now());
+    loadTimer = setTimeout(() => { loadTimer = undefined; void reconcileLoading().catch(() => {}).finally(armLoading); }, wait);
+  };
+  // Coming back to a hidden document: catch up on what the paused timers would have done.
+  const onDocVisible = () => { if (!docHidden()) { checkBounds(); sweepPrompts(); } };
+  if (typeof document !== "undefined") document.addEventListener("visibilitychange", onDocVisible);
+  let lastOpen = 0, lastMax = settings.value.maxLiveTabs;
+  const lifecycle = createTabManager({
+    view: lifeView,
+    settings: () => settings.value,
+    discard: sleepTab,
+    formDirty: (id) => evalIn<boolean>(id, FORM_DIRTY_SCRIPT).then((v) => v === true),
+    refreshAudio: pollAudible,
+    onPressure: (cb) => {
+      // The host broadcasts `memoryPressure` ({ level }) from the desktop's pressure monitor. A host that does not send
+      // it to apps (or a test double without an event stream) simply never calls back.
+      try { return mini.on("memoryPressure", (e: unknown) => { const l = pressureLevelOf(e); if (l) cb(l); }); } catch { return () => {}; }
+    },
+  });
   setLocalOcclusion(occludeOwnPage);
-  timers.push(setInterval(() => { const t = activeTab.value; if (t) scheduleThumb(t.id, 0); }, 60_000));
+  uiTimers.push(whileShown(() => {
+    if (!visible.value || docHidden() || cover.value) return;
+    const t = activeTab.value;
+    if (t && !t.private && pages.value[t.id]?.wvId) scheduleThumb(t.id, 0);
+  }, 60_000, { resume: "never" }));
+  const lassoState = (): LassoState => {
+    const t = activeTab.value, info = t ? pages.value[t.id] : undefined;
+    return { tab: t, appVisible: visible.value, pageShown: !!info?.wvId && !info.loading && !info.failed && !info.askEngine && !cover.value && occlusionHolders().length === 0 };
+  };
+  const lasso = createLasso({ state: lassoState, evalIn, container: () => container?.getBoundingClientRect() ?? null, report: (s) => mini.ui.reportSelection(s) });
+  // Lasso area picker: the shell sends the frame a dragged area; answer with a picture of that part of the page. A private tab, an agent
+  // tab, a sleeping or covered page and a page that cannot be captured all answer null (the shell says so); no private pixels leave.
+  // A host without the area picker (an older shell bridge, or a test double) simply never asks; starting the Browser must not depend on it.
+  const unCaptureArea = (mini.ui.onCaptureArea as typeof mini.ui.onCaptureArea | undefined)?.(async (rect) => {
+    const st = lassoState(), t = st.tab, info = t ? pages.value[t.id] : undefined;
+    const c = container?.getBoundingClientRect();
+    if (!t || !c || !info?.wvId || t.private || t.agent || t.sleeping || !st.appVisible || isOff(info)) return null;
+    const shot = await wv.capture(info.wvId).catch(() => undefined);
+    const src = shot?.dataUrl ?? (shot?.png ? `data:image/png;base64,${shot.png}` : null);
+    if (!src || typeof document === "undefined") return null;
+    const img = new Image();
+    img.src = src;
+    await img.decode().catch(() => undefined);
+    const box = cropBox(rect, c, img.naturalWidth, img.naturalHeight);
+    if (!box) return null;
+    const cv = document.createElement("canvas");
+    cv.width = box.w; cv.height = box.h;
+    cv.getContext("2d")?.drawImage(img, box.x, box.y, box.w, box.h, 0, 0, box.w, box.h);
+    const data = cv.toDataURL("image/png").replace(/^data:image\/png;base64,/, "");
+    return data ? { mediaType: "image/png" as const, data } : null;
+  });
   const onHide = () => hideAllPages();
   if (typeof window !== "undefined") window.addEventListener("pagehide", onHide);
-  const timersStop = () => { setLocalOcclusion(null); ownersChannel?.close(); ownersChannel = undefined; timers.forEach(clearInterval); if (typeof window !== "undefined") window.removeEventListener("pagehide", onHide); };
+  const timersStop = () => {
+    lasso.stop(); unCaptureArea?.(); setLocalOcclusion(null); ownersChannel?.close(); ownersChannel = undefined;
+    timers.forEach(clearInterval); for (const stop of uiTimers) stop();
+    stopPromptTimer(); if (loadTimer !== undefined) clearTimeout(loadTimer); loadTimer = undefined; lifecycle.stop();
+    if (typeof window !== "undefined") window.removeEventListener("pagehide", onHide);
+    if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onDocVisible);
+  };
   return [
     timersStop,
+    effect(() => {
+      const q = prompts.value;
+      untracked(() => {
+        stopPromptTimer();
+        if (!q.length) return;
+        const next = Math.min(...q.map(dueAt));
+        promptTimer = setTimeout(() => { promptTimer = undefined; sweepPrompts(); }, Math.max(0, next - Date.now()) + 50);
+      });
+    }),
+    effect(() => { void pages.value; untracked(armLoading); }),
+    // A new open page (any engine, or an iframe) may take the count past the budget.
+    effect(() => {
+      const open = Object.values(pages.value).filter((p) => p.wvId).length + Object.keys(iframeSrc.value).length;
+      const max = settings.value.maxLiveTabs;
+      untracked(() => {
+        if (open > lastOpen || max !== lastMax) lifecycle.pageOpened();
+        lastOpen = open; lastMax = max;
+      });
+    }),
     effect(() => { const p = pages.value, t = tabs.value.tabs; untracked(() => syncPageAudio(p, t)); }),
+    // The page's text selection is read on a timer only while it can matter (see lasso.ts); this starts and stops it.
+    effect(() => { void lassoState(); untracked(() => lasso.sync()); }),
     // The third-party cookie setting reaches the engine's stores when it is read at boot and whenever the person changes it.
     effect(() => { const v = cookiePolicy(); untracked(() => void applyStorePolicy(v)); }),
     effect(() => {
@@ -1317,7 +1493,9 @@ export function startPageEffects() {
       for (const id of Object.keys(iframeSrc.value)) if (!live.has(id)) void closePage(id);
       for (const id of [...trails.keys()]) if (!tabs.value.tabs.some((t) => t.id === id)) trails.delete(id);
       for (const id of Object.keys(blockedTabs.value)) if (!tabs.value.tabs.some((t) => t.id === id)) forgetBlocked(id);
-      dropThumbs(new Set(tabs.value.tabs.map((t) => t.id)));
+      const open = new Set(tabs.value.tabs.map((t) => t.id));
+      dropThumbs(open);
+      for (const id of [...pageEpoch.keys()]) if (!open.has(id)) pageEpoch.delete(id);
     }),
     // The organization changed its policy (or the person moved to another org's workspace): open tabs are checked again. A page that is
     // now blocked is closed; a tab that was blocked and no longer is gets its page.
@@ -1767,8 +1945,22 @@ export const tabMuteStatus = computed<Readonly<Record<string, MuteStatus>>>(() =
   const own = muteStatus.value, o = owners.value, p = pages.value, me = viewInstance(), now = Date.now();
   const out: Record<string, MuteStatus> = {};
   for (const [id, e] of Object.entries(o)) if (e.mute && e.instance !== me && !p[id]?.wvId && ownerOf(o, id, now) === e.instance) out[id] = e.mute;
-  return { ...out, ...own };
+  const next = { ...out, ...own };
+  // `pages` changes on every load event; keep the previous record while the statuses are the same, so subscribers
+  // (the sidebar publisher, the tab strip) are not woken by a progress tick (perf plan #3/#4).
+  if (lastMuteStatus && sameMuteStatus(lastMuteStatus, next)) return lastMuteStatus;
+  lastMuteStatus = next;
+  return next;
 });
+let lastMuteStatus: Readonly<Record<string, MuteStatus>> | null = null;
+function sameMuteStatus(a: Readonly<Record<string, MuteStatus>>, b: Readonly<Record<string, MuteStatus>>): boolean {
+  const ak = Object.keys(a);
+  if (ak.length !== Object.keys(b).length) return false;
+  return ak.every((k) => {
+    const x = a[k], y = b[k];
+    return x === y || (!!x && !!y && x.muted === y.muted && x.state === y.state && x.error === y.error);
+  });
+}
 
 const thumbTimers = new Map<string, ReturnType<typeof setTimeout>>();
 /** Capture the tab's thumbnail a moment from now, if it is still the one on screen. A host without `capture` makes this a no-op. */
@@ -1780,8 +1972,9 @@ export function scheduleThumb(tabId: string, delay = 1800) {
     const t = tabs.value.tabs.find((x) => x.id === tabId);
     const id = pages.value[tabId]?.wvId;
     if (!t || !id || t.private || tabId !== activeTab.value?.id || !visible.value || cover.value || occlusionHolders().length > 0) return;
-    // An off-screen page is already a canvas here: no round trip to the host.
-    const cap = isOff(pages.value[tabId]) ? async () => ({ dataUrl: surfaceOf(id)?.canvas?.toDataURL("image/png") }) : () => wv.capture(id);
+    // An off-screen page is already a canvas here: no round trip to the host, and no full-size PNG (thumbs.ts scales the
+    // canvas straight down to the small JPEG it keeps).
+    const cap = isOff(pages.value[tabId]) ? async () => ({ source: surfaceOf(id)?.canvas ?? null }) : () => wv.capture(id);
     void maybeCapture(tabId, cap);
   }, delay));
 }
@@ -1847,12 +2040,12 @@ function onEvent(e: WebviewEvent) {
       setPage(tabId, on ? { loading: true, loadStart: pages.value[tabId]?.loading ? pages.value[tabId]?.loadStart : Date.now(), progress: undefined } : { loading: false, progress: undefined });
       break;
     }
-    case "progress": if (typeof e.progress === "number") setPage(tabId, { progress: Math.max(0, Math.min(1, e.progress)) }); break;
+    case "progress": if (typeof e.progress === "number") progressGate.offer(tabId, Math.max(0, Math.min(1, e.progress)), pages.value[tabId]?.progress); break;
     case "loaded": {
       bumpLoad(e.id);
       pendingLoads.delete(e.id);
       fire(tabId);
-      setPage(tabId, { loading: false, progress: undefined });
+      completeDocumentLoad(tabId);
       afterLoad(tabId);
       restorePageScroll(tabId);
       refreshFrame(e.id);
@@ -1918,7 +2111,7 @@ function onEvent(e: WebviewEvent) {
 function autoAnswer(p: Prompt, tab: Tab): boolean {
   const quiet = (what: Promise<unknown>) => { void what.catch(() => {}); };
   if (p.kind === "permission" && !tab.private && !tab.agent) {
-    const known = rememberedAnswer(p.origin, p.permission);
+    const known = rememberedAnswer(p.origin, p.permission, tab.profile);
     if (known) { quiet(wv.answerPermission(p.wvId, p.requestId, known === "allow")); return true; }
   }
   if (p.kind === "permission" && tab.agent && permitFor(tab.id, p.origin, p.permission)) {
@@ -1934,7 +2127,7 @@ export function onFrameLoad(tabId: string) {
   if (pendingCommits.get(tabId)?.kind === "switch") return;
   const tab = tabs.value.tabs.find((t) => t.id === tabId);
   fire(tabId);
-  setPage(tabId, { loading: false });
+  completeDocumentLoad(tabId);
   let title = "";
   try { title = frame(tabId)?.contentDocument?.title ?? ""; } catch { /* cross-origin */ }
   if (tab && title && title !== tab.title) { void dispatch({ type: "update", id: tabId, patch: { title } }); noteTitle(tab, tab.url, title); }

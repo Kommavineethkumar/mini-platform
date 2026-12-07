@@ -521,7 +521,7 @@ pub fn write_level(
             continue;
         }
         let v = validate_value(def, &raw)?;
-        let v = normalize_setting(&schema.app_id, &key, v)?;
+        let v = normalize_setting(&schema.app_id, &key, v, current.get(&key))?;
         if next.get(&key) != Some(&v) {
             next.insert(key.clone(), v);
             changed.push(key);
@@ -532,6 +532,9 @@ pub fn write_level(
     }
     if next.len() > MAX_SETTINGS {
         return Err(MiniError::invalid("Too many settings at one level."));
+    }
+    if schema.app_id == boardcfg::TEAMBOARD_ID {
+        boardcfg::validate_review_write(tx, scope, &current, &next)?;
     }
     if check_impact {
         guard(tx, scope, &schema.app_id, level, &next)?;
@@ -572,9 +575,9 @@ pub fn store_level(tx: &mut dyn Tx, user: &User, app_id: &str, scope: &ScopeIds,
 // ---------------------------------------------------------------- app hooks
 
 /// App-specific normalisation of an already type-checked value (assigns ids, trims names, rejects nonsense).
-fn normalize_setting(app_id: &str, key: &str, v: Value) -> MiniResult<Value> {
+fn normalize_setting(app_id: &str, key: &str, v: Value, previous: Option<&Value>) -> MiniResult<Value> {
     if app_id == boardcfg::TEAMBOARD_ID {
-        return boardcfg::normalize_setting(key, v);
+        return boardcfg::normalize_setting(key, v, previous);
     }
     if app_id == DASHBOARD_ID && key == DASHBOARD_LAYOUT_KEY {
         return dashboard_layout(v);
@@ -650,7 +653,7 @@ mod dashboard_tests {
         let shell = defs.iter().find(|d| d.key == SHELL_LAYOUT_KEY).unwrap();
         let bundle = json!({"format": "mini.layout", "v": 7, "name": "Release week", "parts": {"shell": {"shell": {"shell.sidebar": {"gap": 4}}, "anything": [1, 2]}}});
         let v = validate_value(shell, &bundle).unwrap();
-        assert_eq!(normalize_setting(DASHBOARD_ID, SHELL_LAYOUT_KEY, v).unwrap(), bundle, "not rewritten, not checked");
+        assert_eq!(normalize_setting(DASHBOARD_ID, SHELL_LAYOUT_KEY, v, None).unwrap(), bundle, "not rewritten, not checked");
         assert!(validate_value(shell, &json!({"x": "y".repeat(MAX_VALUE_BYTES)})).is_err(), "64 KB at most");
         assert!(validate_value(shell, &Value::Null).is_err());
         let mode = defs.iter().find(|d| d.key == "shellLayoutMode").unwrap();

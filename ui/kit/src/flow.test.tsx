@@ -2,7 +2,7 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { CodeInput, ConnectionPill, StatePanel, Stepper, fitStepper, latencyText, normalizeCode, stepState } from "./index";
+import { CodeInput, ConnectionPill, OFFLINE_QUEUE_NOTE, StatePanel, Stepper, fitStepper, latencyText, normalizeCode, stepState } from "./index";
 
 const root = document.createElement("div");
 document.body.appendChild(root);
@@ -137,5 +137,55 @@ describe("Stepper", () => {
     expect(q("ol").getAttribute("data-fit")).toBe("full");
     spy.mockRestore();
     cw.mockRestore();
+  });
+});
+
+describe("CodeInput valid and help", () => {
+  it("shows a written confirmation and marks the cells when valid is a message, and nothing when it is not set", () => {
+    act(() => render(<CodeInput label="Code" length={4} onChange={() => {}} valid="Code looks right" />, root));
+    expect(q(".code-ok").textContent).toContain("Code looks right");
+    expect(q(".code-input").getAttribute("data-valid")).toBe("");
+    act(() => render(<CodeInput label="Code" length={4} onChange={() => {}} />, root));
+    expect(root.querySelector(".code-ok")).toBeNull();
+    expect(q(".code-input").hasAttribute("data-valid")).toBe(false);
+  });
+  it("does not say valid while an error is shown", () => {
+    act(() => render(<CodeInput label="Code" length={4} onChange={() => {}} valid="Code looks right" error="That code did not match" />, root));
+    expect(root.querySelector(".code-ok")).toBeNull();
+    expect(cells()[0]?.getAttribute("aria-invalid")).toBe("true");
+  });
+  it("renders a help slot under the cells", () => {
+    act(() => render(<CodeInput label="Code" length={4} onChange={() => {}} help={<button type="button">Get a new code</button>} />, root));
+    expect(q(".code-help button").textContent).toBe("Get a new code");
+  });
+});
+
+describe("ConnectionPill note", () => {
+  it("offers the offline-queue sentence and shows a note only when the link is not live", () => {
+    expect(OFFLINE_QUEUE_NOTE).toBe("Saved on this device, will sync when you reconnect");
+    act(() => render(<ConnectionPill state="offline" note={OFFLINE_QUEUE_NOTE} />, root));
+    expect(q(".conn-note").textContent).toContain(OFFLINE_QUEUE_NOTE);
+    act(() => render(<ConnectionPill state="live" note={OFFLINE_QUEUE_NOTE} />, root));
+    expect(root.querySelector(".conn-note")).toBeNull();
+  });
+});
+
+describe("Stepper vertical", () => {
+  const steps = ["Workspace", "Team", "Your organisation", "Browser"];
+  it("lists every name in full, keeps aria-current, and never sets a fit", () => {
+    act(() => render(<Stepper steps={steps} current={1} orientation="vertical" />, root));
+    const ol = q<HTMLOListElement>("ol");
+    expect(ol.getAttribute("data-orientation")).toBe("vertical");
+    expect(ol.hasAttribute("data-fit")).toBe(false);
+    const li = [...root.querySelectorAll("li")];
+    expect(li.map((l) => l.getAttribute("data-state"))).toEqual(["done", "current", "upcoming", "upcoming"]);
+    expect(li.filter((l) => l.getAttribute("aria-current") === "step")).toHaveLength(1);
+    expect(root.textContent).toContain("Your organisation, not started");
+  });
+  it("drops the fit left from a row when it turns into a column", () => {
+    act(() => render(<Stepper steps={steps} current={1} />, root));
+    q<HTMLOListElement>("ol").dataset.fit = "dots";
+    act(() => render(<Stepper steps={steps} current={1} orientation="vertical" />, root));
+    expect(q<HTMLOListElement>("ol").hasAttribute("data-fit")).toBe(false);
   });
 });
