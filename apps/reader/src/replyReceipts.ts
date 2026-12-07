@@ -1,14 +1,14 @@
 import type { DraftKv } from "./reviewDrafts";
 import type { ReplyReceipt } from "./review";
 
-export type PendingReply = Omit<ReplyReceipt, "replyId"> & { reviewId: string; body: string };
+export type PendingReply = Omit<ReplyReceipt, "replyId"> & { reviewId: string; body: string; savedDraftId?: string };
 
 const MAX_PENDING_REPLIES = 16;
 const validId = (id: unknown): id is string => typeof id === "string" && /^[A-Za-z0-9_-]{1,80}$/.test(id);
 const sameThread = (a: PendingReply, b: PendingReply) => a.reviewId === b.reviewId && a.commentId === b.commentId;
 const positiveInt = (n: unknown) => typeof n === "number" && Number.isSafeInteger(n) && n > 0;
 
-export type ReplyDraft = Omit<PendingReply, "requestId">;
+export type ReplyDraft = Omit<PendingReply, "requestId" | "savedDraftId">;
 export type SavedReply = ReplyDraft & { id: string };
 
 function isDraft(value: unknown): value is ReplyDraft {
@@ -21,8 +21,8 @@ function isDraft(value: unknown): value is ReplyDraft {
 
 function isPending(value: unknown): value is PendingReply {
   if (!isDraft(value)) return false;
-  const id = (value as Partial<PendingReply>).requestId;
-  return validId(id) && id.length >= 16;
+  const { requestId, savedDraftId } = value as Partial<PendingReply>;
+  return validId(requestId) && requestId.length >= 16 && (savedDraftId === undefined || validId(savedDraftId));
 }
 
 export const matchesReplyDraft = (a: ReplyDraft, b: Omit<ReplyDraft, "body">) =>
@@ -54,7 +54,8 @@ export function savedReplyStore(kv: DraftKv, account: string, workspace: string)
     },
     async remove(draft: SavedReply) {
       const before = await read();
-      if (before?.some(row => row.id === draft.id)) await replace(before, before.filter(row => row.id !== draft.id));
+      const exact = before?.find(row => row.id === draft.id && matchesReplyDraft(row, draft) && row.body === draft.body);
+      if (before && exact) await replace(before, before.filter(row => row !== exact));
     },
   };
 }

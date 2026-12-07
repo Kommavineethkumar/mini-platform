@@ -192,16 +192,29 @@ function ReviewPane(p: ReviewPanelProps) {
     if (scopeCurrent() && visibleKey.current) setSavedReplies(await savedReplyStorage.list());
   });
 
+  const clearSentDraft = async (draft: SavedReply | undefined) => {
+    if (!draft || !savedReplyStorage || !scopeCurrent()) return;
+    try {
+      await savedReplyStorage.remove(draft);
+      const rows = await savedReplyStorage.list();
+      if (scopeCurrent() && visibleKey.current) setSavedReplies(rows);
+    } catch {
+      if (scopeCurrent() && visibleKey.current === key) setError("Your reply was confirmed, but Reader couldn't clear its private saved copy.");
+    }
+  };
+
   const replyStatusKey = (id: string) => replyKey(reviewId, id);
   const [replyStatus, setReplyStatus] = useState<{ key: string; message: string }>();
   const sendReply = (note: Note) => run(async () => {
     const client = p.client, body = getReply(note.id);
     if (!client || !body.trim() || !mayEditReply(note.id)) return;
     setReplyStatus(undefined);
+    const saved = savedReply(note);
+    const sentDraft = saved?.body === body ? saved : undefined;
     if (keyedReplies) {
       if (!replyStorage || !scopeCurrent() || visibleKey.current !== key) return;
       const pending: PendingReply = { reviewId, commentId:note.id, revision:note.revision, contentHash:note.contentHash,
-        page:note.anchor.page, requestId:crypto.randomUUID(), body };
+        page:note.anchor.page, requestId:crypto.randomUUID(), body, ...(sentDraft ? { savedDraftId:sentDraft.id } : {}) };
       await replyStorage.begin(pending);
       if (scopeCurrent()) setPendingReplies(await replyStorage.list());
       if (!scopeCurrent() || visibleKey.current !== key) return;
@@ -215,6 +228,7 @@ function ReviewPane(p: ReviewPanelProps) {
     } else {
       await client.reply(reviewId, note.id, body);
     }
+    await clearSentDraft(sentDraft);
     editReply(note.id, "");
     const fresh = await client.view(reviewId);
     if (visibleKey.current === key) p.onChanged(fresh);
@@ -235,6 +249,7 @@ function ReviewPane(p: ReviewPanelProps) {
     }
     if (!scopeCurrent() || visibleKey.current !== key) return;
     await replyStorage.confirm(pending, receipt);
+    if (pending.savedDraftId) await clearSentDraft({ ...pending, id:pending.savedDraftId });
     if (!scopeCurrent()) return;
     setPendingReplies(await replyStorage.list());
     editReply(pending.commentId, "");

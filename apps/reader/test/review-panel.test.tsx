@@ -4,6 +4,7 @@
 import { MiniApiError, type Kv } from "@mini/sdk";
 import { guardedHostFixture } from "../../../tools/e2e/guarded-host-fixture";
 import { reviewDraftStore } from "../src/reviewDrafts";
+import { savedReplyStore } from "../src/replyReceipts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
@@ -304,7 +305,7 @@ describe("review panel", () => {
     expect(request).not.toHaveBeenCalled();
   });
 
-  it("P164 checks one exact saved reply after reopening and never posts it again", async () => {
+  it.each([false, true])("P164 checks one exact saved reply after reopening and never posts it again (replacement: %s)", async (replacement) => {
     const hash = "a".repeat(64);
     const note: Note = { id:"note_receipt", revision:1, contentHash:hash, body:"Original figures", author:meta.createdBy, createdAt:1,
       anchor:{ kind:"page", page:2, quote:null, prefix:null, suffix:null }, outdated:false,
@@ -338,6 +339,10 @@ describe("review panel", () => {
     await show();
     await vi.waitFor(() => expect(field().readOnly).toBe(false));
     await type(field(), "Private exact reply");
+    await press("Keep reply draft");
+    await vi.waitFor(() => expect(control("Restore saved reply")?.disabled).toBe(false));
+    await press("Restore saved reply");
+    await vi.waitFor(() => expect(field().value).toBe("Private exact reply"));
     await submit(must(field().form, "reply form"));
     expect(id).toMatch(/^[a-f0-9-]{36}$/);
     expect(postCount()).toBe(1);
@@ -359,6 +364,13 @@ describe("review panel", () => {
     await press("Check reply in Portal");
     await vi.waitFor(() => expect(host.textContent).toContain("no record of this reply yet"));
     expect(postCount()).toBe(1);
+    if (replacement) {
+      const drafts = savedReplyStore(device, "acct", "workspace");
+      const old = must((await drafts.list())[0], "saved original");
+      await drafts.remove(old);
+      const { id: _id, ...sameWords } = old;
+      await drafts.keep(sameWords);
+    }
     outcome = "exact";
     await press("Check reply in Portal");
     await vi.waitFor(() => expect(host.textContent).toContain("Portal confirmed this reply"));
@@ -366,6 +378,12 @@ describe("review panel", () => {
     await show();
     await vi.waitFor(() => expect(field().readOnly).toBe(false));
     expect(control("Check reply in Portal")).toBeUndefined();
+    if (replacement) {
+      await press("Restore saved reply");
+      await vi.waitFor(() => expect(field().value).toBe("Private exact reply"));
+    } else {
+      expect(control("Restore saved reply")).toBeUndefined();
+    }
     expect(postCount()).toBe(1);
   });
 
