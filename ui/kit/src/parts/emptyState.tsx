@@ -67,6 +67,8 @@ export interface EmptyPanelProps {
   announce?: boolean;
   /** Move focus to the first action when the panel appears (use after something the person did emptied the region). */
   focusAction?: boolean;
+  /** Grow to fill a flex parent (a widget tile, a pane) and centre the content in it, top to bottom. */
+  fill?: boolean;
   class?: string;
   /** Attributes for the panel's element. A role given here stays on it; the live role is on an inner node. */
   attrs?: JSX.HTMLAttributes<HTMLDivElement> & Record<string, unknown>;
@@ -131,7 +133,7 @@ export function EmptyPanel(p: EmptyPanelProps) {
       {...attrs}
       ref={box}
       class={`mini-empty-panel${p.class ? ` ${p.class}` : ""}${extraClass ? ` ${extraClass as string}` : ""}`}
-      data-size={size} data-kind={kind}
+      data-size={size} data-kind={kind} data-fill={p.fill ? "" : undefined}
       aria-labelledby={labelledBy}
     >
       {art}

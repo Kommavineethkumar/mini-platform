@@ -19,6 +19,13 @@ const panel = () => q(".mini-empty-panel")!;
 const buttons = () => [...root.querySelectorAll<HTMLButtonElement>(".mini-empty-panel-actions button")];
 
 describe("EmptyPanel: rendering", () => {
+  it("marks the panel to fill its parent only with fill", () => {
+    show(<EmptyPanel title="Nothing here" size="compact" />);
+    expect(panel().hasAttribute("data-fill")).toBe(false);
+    show(<EmptyPanel title="Nothing here" size="compact" fill />);
+    expect(panel().hasAttribute("data-fill")).toBe(true);
+  });
+
   it("draws an icon tile, title, body and no action row by default (full size, empty kind)", () => {
     show(<EmptyPanel title="No tasks yet" body="Add the first task for your team." />);
     expect(panel().getAttribute("data-size")).toBe("full");
@@ -312,6 +319,10 @@ describe("emptyState.css", () => {
     for (const d of ["font-weight: var(--fw-medium)", "color: var(--ink2)"]) expect(title).toContain(d);
     expect(rule(".mini-empty-panel-art[data-picture]")).toContain("color: var(--muted)");
     expect(css).toMatch(/:is\(\[data-size="compact"\], \[data-size="inline"\]\)\[data-kind="error"\] \.mini-empty-panel-art\[data-icon\] \{ background: transparent; \}/);
+  });
+
+  it("fills a flex parent and centres its content only when asked", () => {
+    expect(css).toContain(".mini-empty-panel[data-fill] { flex: auto; min-height: 0; justify-content: center; }");
   });
 
   it("styles every size the component writes", () => {

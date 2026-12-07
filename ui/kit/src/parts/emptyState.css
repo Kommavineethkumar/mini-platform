@@ -33,6 +33,9 @@
 .mini-empty-panel[data-size="compact"] .mini-empty-panel-actions { gap: var(--sp-15); margin-top: var(--sp-1); }
 .mini-empty-panel[data-size="compact"] .mini-empty-panel-extra { margin-top: var(--sp-1); }
 
+/* fill: take the rest of a flex parent (a widget tile, a pane) and sit in its middle. */
+.mini-empty-panel[data-fill] { flex: auto; min-height: 0; justify-content: center; }
+
 /* Inline: one line where a list would be ("No chats yet. New bot"). Starts at the reading edge, no tile, no entrance. */
 .mini-empty-panel[data-size="inline"] { flex-direction: row; flex-wrap: wrap; align-items: center; text-align: start; gap: var(--sp-1) var(--sp-2); padding: var(--sp-2) var(--sp-3); animation: none; }
 .mini-empty-panel[data-size="inline"] .mini-empty-panel-art { min-height: 0; }
