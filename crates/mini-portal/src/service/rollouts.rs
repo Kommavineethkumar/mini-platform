@@ -303,6 +303,37 @@ pub struct StageIn {
     pub note: Option<String>,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PromotionReceiptQuery {
+    pub expected_review: String,
+}
+
+fn promotion_receipt_view(r: &Rollout, review: &str, version: &str, at: i64) -> Value {
+    json!({"rolloutId":r.id,"orgId":r.org_id,"subject":r.subject,"expectedReview":review,
+        "toVersion":version,"promotedAt":at})
+}
+
+pub fn read_promotion_receipt(
+    tx: &mut dyn Tx, user: &User, id: &str, query: PromotionReceiptQuery,
+) -> MiniResult<Value> {
+    let missing = || MiniError::not_found("This exact promotion receipt is unavailable.");
+    let (r, view) = find(tx, user, id).map_err(|error| {
+        if error.code == ErrorCode::NotFound { missing() } else { error }
+    })?;
+    let expected = query.expected_review;
+    if !matches!(view, View::Manage) || expected.len() != 64
+        || !expected.bytes().all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f'))
+    {
+        return Err(missing());
+    }
+    let (actor, review, version, at) = tx.rollout_promotion_receipt(&r.id)?.ok_or_else(missing)?;
+    if actor != user.id || review != expected {
+        return Err(missing());
+    }
+    Ok(json!({"promotionReceipt":promotion_receipt_view(&r, &review, &version, at)}))
+}
+
 /// The stage changes an approver may make: `promote`, `pause`, `resume`, `stop`, `rollback`.
 pub fn change_stage(tx: &mut dyn Tx, user: &User, id: &str, action: &str, input: StageIn) -> MiniResult<Value> {
     let (mut r, _) = find(tx, user, id)?;
@@ -349,7 +380,12 @@ pub fn change_stage(tx: &mut dyn Tx, user: &User, id: &str, action: &str, input:
     r.updated_at = now;
     tx.put_rollout(&r)?;
     audit(tx, Some(&r.org_id), Some(user), &format!("rollout.{action}"), "rollout", &r.id, json!({"stage": next}))?;
-    Ok(json!({"rollout": rollout_json(tx, user, &r, &View::Manage)?}))
+    let mut reply = json!({"rollout": rollout_json(tx, user, &r, &View::Manage)?});
+    if let Some(review) = input.expected_review.as_deref().filter(|_| action == "promote") {
+        tx.insert_rollout_promotion_receipt(&r.id, &user.id, review, &r.to_version, now)?;
+        reply["promotionReceipt"] = promotion_receipt_view(&r, review, &r.to_version, now);
+    }
+    Ok(reply)
 }
 
 // ---------------------------------------------------------------- gating

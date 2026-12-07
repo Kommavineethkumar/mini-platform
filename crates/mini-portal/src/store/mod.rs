@@ -205,6 +205,9 @@ pub trait Tx: escalation::EscalationTx + check_digest::CheckDigestTx + external_
     fn rollouts_of_subject(&mut self, subject_id: &str) -> MiniResult<Vec<Rollout>>;
     /// Inserts or replaces the whole rollout record.
     fn put_rollout(&mut self, r: &Rollout) -> MiniResult<()>;
+    /// actor, reviewed binding, offered version, promotion time. Not part of public rollout history.
+    fn rollout_promotion_receipt(&mut self, id: &str) -> MiniResult<Option<(String, String, String, i64)>>;
+    fn insert_rollout_promotion_receipt(&mut self, id: &str, actor: &str, review: &str, version: &str, at: i64) -> MiniResult<()>;
     fn all_orgs(&mut self) -> MiniResult<Vec<Org>>;
     fn orgs_for_user(&mut self, user_id: &str) -> MiniResult<Vec<(Org, OrgMember)>>;
     fn upsert_org_member(&mut self, m: &OrgMember) -> MiniResult<()>;

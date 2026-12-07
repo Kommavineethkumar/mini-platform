@@ -1793,7 +1793,8 @@ fn rendered_portal_workflow_rollout() {
 }
 
 fn portal_workflow_rollout(render: bool) {
-    let p = start();
+    let dir = tempfile::tempdir().unwrap();
+    let p = start_at(dir.path(), false, vec![]);
     let w = world(&p);
     let (dev, _) = p.join(&w.op, &w.org, "pilot-dev@acme.test", "developer", &[&w.eng]);
     let (pilot, _) = p.join(&w.op, &w.org, "pilot-reviewer@acme.test", "member", &[&w.eng]);
@@ -1908,7 +1909,29 @@ fn portal_workflow_rollout(render: bool) {
             .status().unwrap();
         assert!(status.success());
     } else {
-        assert_eq!(promote().0, 200);
+        let manager = p.join(&w.op, &w.org, "other-rollout-manager@acme.test", "admin", &[]).0;
+        let expected = p.ok(p.get(&route, &w.op))["rollout"]["promotionReview"].as_str().unwrap().to_owned();
+        let receipt = format!("{route}/promotion-receipt?expectedReview={expected}");
+        assert_eq!(p.get(&receipt, &w.op).0, 404, "an unrecorded review cannot be inferred");
+        // Lose the response from the exact reviewed write; every later check is only a read.
+        assert_eq!(p.post(&format!("{route}/promote"), &w.op, json!({"expectedReview":expected})).0, 200);
+        assert_eq!(p.ok(p.get(&route, &manager))["rollout"]["stage"], "broad");
+        assert_eq!(p.get(&receipt, &manager).0, 404);
+        assert_eq!(p.get(&receipt, &pilot).0, 404);
+        assert_eq!(p.get(&format!("{route}/promotion-receipt?expectedReview={previous_review}"), &w.op).0, 404);
+        let recovered = p.ok(p.get(&receipt, &w.op));
+        assert_eq!(recovered["promotionReceipt"]["toVersion"], "2.0.0");
+        assert_eq!(recovered["promotionReceipt"]["expectedReview"], expected);
+        assert_eq!(p.ok(p.get(&receipt, &w.op)), recovered);
+        assert_eq!(catalog_entry(&p, &other, &outside, id).unwrap()["version"], "2.0.0");
+        p.ok(p.post(&format!("{route}/rollback"), &w.op, json!({})));
+        drop(p);
+        let p = start_at(dir.path(), false, vec![]);
+        assert_eq!(p.ok(p.get(&receipt, &w.op)), recovered);
+        assert_eq!(catalog_entry(&p, &other, &outside, id).unwrap()["version"], "1.0.0");
+        let db = rusqlite::Connection::open(dir.path().join("portal.db")).unwrap();
+        assert_eq!(db.query_row("SELECT COUNT(*) FROM rollout_reviewed_promotion_receipts", [], |r| r.get::<_,i64>(0)).unwrap(), 1);
+        return;
     }
     assert_eq!(catalog_entry(&p, &other, &outside, id).unwrap()["version"], "2.0.0");
 }

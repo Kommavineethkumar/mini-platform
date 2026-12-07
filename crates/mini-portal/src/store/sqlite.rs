@@ -1454,6 +1454,15 @@ CREATE TRIGGER IF NOT EXISTS research_packet_correction_follow_up_closure_immuta
 BEFORE UPDATE ON research_packet_correction_follow_up_closures
 BEGIN SELECT RAISE(ABORT, 'packet correction follow-up closure is immutable'); END;
 "# },
+    Migration { name: "rollout_reviewed_promotion_receipts", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS rollout_reviewed_promotion_receipts (
+    rollout_id TEXT PRIMARY KEY NOT NULL REFERENCES rollouts(id) ON DELETE CASCADE,
+    actor_id TEXT NOT NULL, expected_review TEXT NOT NULL, offered_version TEXT NOT NULL, promoted_at INTEGER NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS rollout_reviewed_promotion_receipt_immutable
+BEFORE UPDATE ON rollout_reviewed_promotion_receipts
+BEGIN SELECT RAISE(ABORT, 'reviewed rollout promotion receipt is immutable'); END;
+"# },
 ];
 
 fn rehearsal_decision_feedback_column(c: &Connection) -> MiniResult<()> {
@@ -3367,6 +3376,17 @@ impl Tx for SqliteTx<'_> {
         let row: Option<String> = self.one("SELECT body FROM rollouts WHERE id = ?1", [id], |r| r.get(0))?;
         row.as_deref().map(rollout_from).transpose()
     }
+    fn rollout_promotion_receipt(&mut self, id: &str) -> MiniResult<Option<(String, String, String, i64)>> {
+        self.one("SELECT actor_id,expected_review,offered_version,promoted_at FROM rollout_reviewed_promotion_receipts WHERE rollout_id=?1",
+            params![id], |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?)))
+    }
+
+    fn insert_rollout_promotion_receipt(&mut self, id: &str, actor: &str, review: &str, version: &str, at: i64) -> MiniResult<()> {
+        self.exec("INSERT INTO rollout_reviewed_promotion_receipts(rollout_id,actor_id,expected_review,offered_version,promoted_at) VALUES (?1,?2,?3,?4,?5)",
+            params![id,actor,review,version,at])?;
+        Ok(())
+    }
+
     fn put_rollout(&mut self, r: &Rollout) -> MiniResult<()> {
         let body = serde_json::to_string(r).map_err(|e| MiniError::internal(e.to_string()))?;
         self.exec(

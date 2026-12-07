@@ -530,6 +530,7 @@ pub fn router(state: PortalState) -> Router {
         .route("/orgs/{org}/rollouts", get(list_rollouts).post(create_rollout))
         .route("/rollouts/{id}", get(get_rollout))
         .route("/rollouts/{id}/checks", post(report_rollout_check))
+        .route("/rollouts/{id}/promotion-receipt", get(read_rollout_promotion_receipt))
         .route("/rollouts/{id}/{action}", post(change_rollout_stage))
         .route(
             "/orgs/{org}/templates",
@@ -2406,6 +2407,13 @@ async fn report_rollout_check(
     JsonIn(b): JsonIn<rollouts::CheckIn>,
 ) -> ApiResult {
     write!(s, c, |tx, u| rollouts::report_check(tx, u, &id, b))
+}
+
+async fn read_rollout_promotion_receipt(
+    State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>,
+    Q(query): Q<rollouts::PromotionReceiptQuery>,
+) -> Response {
+    private_json_response(s.store.read(move |tx| rollouts::read_promotion_receipt(tx, &c.user, &id, query)).await)
 }
 
 /// `promote`, `pause`, `resume`, `stop` or `rollback`, with an optional `{"note": ...}`.
