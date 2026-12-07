@@ -19,7 +19,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .range { margin: 0 var(--sp-1); font: inherit; font-size: var(--fs-head); font-weight: var(--fw-semibold); letter-spacing: var(--tracking-tight); white-space: nowrap; }
 .schedule-app .notice { flex: none; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-15) var(--sp-25); border-bottom: 1px solid var(--hair); }
 .schedule-app .notice > :first-child { flex: 1; min-width: 0; }
-.schedule-app .hint, .schedule-app .empty { flex: none; margin: 0; padding: var(--sp-2) var(--sp-35); color: var(--muted); font-size: var(--fs-sm); }
+.schedule-app .hint { flex: none; margin: 0; padding: var(--sp-2) var(--sp-35); color: var(--muted); font-size: var(--fs-sm); }
 
 /* ---------------------------------------------------------------- up next */
 .schedule-app .next { flex: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: var(--sp-2); padding: var(--sp-25); border-bottom: 1px solid var(--hair); }
@@ -69,7 +69,6 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 
 /* ---------------------------------------------------------------- agenda */
 .schedule-app .agenda { flex: 1; min-height: 0; overflow-y: auto; padding: var(--sp-1) var(--sp-35) var(--sp-5); }
-.schedule-app .agenda .empty { padding-inline: 0; }
 .schedule-app .agenda-day h2 { margin: var(--sp-35) 0 var(--sp-1); font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
 .schedule-app .agenda-day ul { margin: 0; padding: 0; list-style: none; }
 .schedule-app .row { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-05) var(--sp-15) var(--sp-05) 0; border-left: 3px solid var(--k); border-bottom: 1px solid var(--hair); }

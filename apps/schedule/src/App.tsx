@@ -5,7 +5,7 @@
 // into the days it falls on), with other apps' dates beside them.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabConflictError, mini, type CollabRoom, type MiniCollab } from "@mini/sdk";
-import { Button, CollabStatusPill, ErrorNote, Field, Icon, IconButton, Pill, PresenceStack, Segmented, Spinner, useCollabRoom } from "@mini/kit";
+import { Button, CollabStatusPill, EmptyPanel, ErrorNote, Field, Icon, IconButton, Pill, PresenceStack, Segmented, Spinner, useCollabRoom } from "@mini/kit";
 import { EventDialog } from "./EventDialog";
 import { WeekGrid } from "./WeekGrid";
 import { draftOf, newDraft, type Draft, type Visibility } from "./form";
@@ -430,7 +430,7 @@ export function App() {
 
       {view === "agenda" ? (
         <section class="agenda" aria-label="Agenda">
-          {agenda.length === 0 && <p class="empty">{q ? `Nothing this week matches “${query.trim()}”.` : "Nothing is planned this week."}</p>}
+          {agenda.length === 0 && <EmptyPanel size="compact" icon={null} title={q ? `Nothing this week matches “${query.trim()}”.` : "Nothing is planned this week."} />}
           {agenda.map((g) => (
             <div key={g.day} class="agenda-day">
               <h2>{dayWord(g.day, now)}{startOfDay(now) === g.day || startOfDay(now) + DAY_MS === g.day ? ` · ${new Date(g.day).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}` : ""}</h2>
