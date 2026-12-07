@@ -1,7 +1,7 @@
 import { useEffect, useState } from "preact/hooks";
 import { Button, Dialog, Field, Icon, Pill, Segmented, Select, Sheet, Table, Tabs, TextArea, Tile, Who, ago } from "@mini/kit";
 import * as api from "../portal";
-import { publishPackage, uploadPackage } from "../host";
+import { mini, publishPackage, uploadPackage } from "../host";
 import { Async, EmptyState, ErrorState, Note, Page, StatusPill, confirmDialog, run, toast, useBusy, useResource, PageHead } from "../kitx";
 import { can, mayTry } from "../perms";
 import { useSession } from "../session";
@@ -41,7 +41,7 @@ export function Catalog() {
         </Async>
       )}
       {active === "templates" && <Templates />}
-      {active === "rollouts" && <StagedRollouts key={JSON.stringify([s.account, org])} org={org} account={s.account} />}
+      {active === "rollouts" && <StagedRollouts key={JSON.stringify([s.account, org, mini.context?.workspace])} org={org} account={s.account} />}
       {open && <ReviewSheet listing={open} onClose={() => setOpen(null)} onDecided={async () => { setOpen(null); await refresh(); }} />}
       {publishing && <PublishDialog onClose={() => setPublishing(false)} onDone={refresh} />}
     </Page>

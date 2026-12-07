@@ -1040,6 +1040,7 @@ export interface StagedRollout {
   toVersion: string;
   readyToPromote: boolean;
   promotionReview?: string;
+  promotionReceiptSupported?: boolean;
   portalRequirement?: string;
   pilots: { workspaceId: string; name?: string | null; canReport?: boolean; check: { ok: boolean; note?: string | null; revision?: number;
     portalObservation?: { capability: string; status: "supported" | "unsupported"; portalVersion: string };
@@ -1079,13 +1080,30 @@ export async function reportPilotCheck(accountId: string, org: string, rolloutId
   }
 }
 
+export type PromotionCheck = { rolloutId: string; expectedReview: string; toVersion: string };
+type PromotionReceipt = PromotionCheck & { orgId: string; promotedAt: number };
+const exactPromotionReceipt = (org: string, check: PromotionCheck, receipt?: PromotionReceipt) =>
+  receipt?.orgId === org && receipt.rolloutId === check.rolloutId &&
+  receipt.expectedReview === check.expectedReview && receipt.toVersion === check.toVersion &&
+  Number.isSafeInteger(receipt.promotedAt) && receipt.promotedAt > 0;
+
+export async function checkRecordedPromotion(accountId: string, org: string, check: PromotionCheck) {
+  if (getAccount() !== accountId) throw new Error("The Portal account changed.");
+  const result = await req<{ promotionReceipt?: PromotionReceipt }>("GET",
+    `/rollouts/${enc(check.rolloutId)}/promotion-receipt?expectedReview=${enc(check.expectedReview)}`, undefined, accountId);
+  if (!exactPromotionReceipt(org, check, result?.promotionReceipt)) throw new Error("Portal did not confirm this exact promotion.");
+}
+
 export async function promoteReviewedRollout(accountId: string, org: string, rollout: StagedRollout) {
   if (!rollout.promotionReview || !rollout.readyToPromote || getAccount() !== accountId) {
     throw new Error("Review the current pilot checks before promoting.");
   }
-  const result = (await req<{ rollout: StagedRollout }>("POST", `/rollouts/${enc(rollout.id)}/promote`,
-    { expectedReview: rollout.promotionReview }, accountId))?.rollout;
-  if (result?.id !== rollout.id || result.orgId !== org || result.toVersion !== rollout.toVersion || result.stage !== "broad") {
+  const reply = await req<{ rollout: StagedRollout; promotionReceipt?: PromotionReceipt }>("POST", `/rollouts/${enc(rollout.id)}/promote`,
+    { expectedReview: rollout.promotionReview }, accountId);
+  const result = reply?.rollout;
+  if (result?.id !== rollout.id || result.orgId !== org || result.toVersion !== rollout.toVersion || result.stage !== "broad" ||
+    (rollout.promotionReceiptSupported === true && !exactPromotionReceipt(org,
+      { rolloutId: rollout.id, expectedReview: rollout.promotionReview, toVersion: rollout.toVersion }, reply?.promotionReceipt))) {
     throw new Error("Portal did not confirm promotion. Refresh to see the current offer.");
   }
 }

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, ErrorNote, Pill, Section, Table } from "@mini/kit";
-import { getAccount, promoteReviewedRollout, setRolloutPaused, stagedRollouts, type StagedRollout } from "../portal";
+import { checkRecordedPromotion, getAccount, promoteReviewedRollout, setRolloutPaused, stagedRollouts, type PromotionCheck, type StagedRollout } from "../portal";
 import { mini, toPortalError } from "../host";
 import { Async, EmptyState, Note, useResource } from "../kitx";
 
@@ -17,6 +17,14 @@ const PORTAL_WORKFLOW = new Map([
   ["browserPacketRevisionsV1", "Browser research packet revision history"],
 ]);
 
+const usableCheck = (check: unknown): check is PromotionCheck => {
+  const x = check as PromotionCheck | undefined;
+  return !!x && Object.keys(x).length === 3 &&
+    typeof x.rolloutId === "string" && /^[a-zA-Z0-9_-]{1,128}$/.test(x.rolloutId) &&
+    typeof x.expectedReview === "string" && /^[a-f0-9]{64}$/.test(x.expectedReview) &&
+    typeof x.toVersion === "string" && x.toVersion.length > 0 && x.toVersion.length <= 128;
+};
+
 export function StagedRollouts({ org, account }: { org: string; account: string }) {
   const res = useResource(() => stagedRollouts(org, account), [org, account]);
   const [promotion, reviewPromotion] = useState<StagedRollout>();
@@ -29,6 +37,56 @@ export function StagedRollouts({ org, account }: { org: string; account: string 
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const sending = useRef(false);
+  const [pending, setPending] = useState<PromotionCheck>();
+  const [journalReady, setJournalReady] = useState(false);
+  const key = async () => {
+    if (!activeWorkspace) throw new Error("Open a Mini workspace before promoting.");
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify([account, org, activeWorkspace])));
+    return "rollout-promotion:v1:" + Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
+  };
+  const readPending = async () => {
+    const saved = await mini.kv.get<PromotionCheck>(await key(), activeWorkspace);
+    if (saved !== undefined && !usableCheck(saved)) throw new Error("Mini could not verify the private promotion check.");
+    return saved;
+  };
+  const exchange = async (before?: PromotionCheck, after?: PromotionCheck) =>
+    mini.kv.compareExchange?.(await key(), before, after, activeWorkspace);
+  const supported = res.data?.some(r => r.orgId === org && r.promotionReceiptSupported === true);
+  useEffect(() => {
+    if (!supported || !active()) return;
+    let stopped = false;
+    readPending().then(saved => {
+      if (!stopped && active()) {
+        setPending(saved);
+        setJournalReady(true);
+      }
+    }).catch(() => {
+      if (!stopped && active()) setError("Mini could not open the private promotion check. Reopen Staged rollouts.");
+    });
+    return () => { stopped = true; };
+  }, [supported]);
+  const check = async () => {
+    if (!active() || !pending || sending.current || !supported) return;
+    const saved = pending;
+    sending.current = true;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      await checkRecordedPromotion(account, org, saved);
+      if (!active()) return;
+      await exchange(saved, undefined);
+      if (!active()) return;
+      const stillPending = await readPending();
+      if (active()) {
+        setPending(stillPending);
+        setNotice(`Promotion to ${saved.toVersion} was recorded. See the rollout below for the current offer.`);
+      }
+    } catch {
+      if (active()) setError("Portal hasn’t confirmed this exact promotion. You can check again without resending.");
+    } finally {
+      sending.current = false;
+      if (active()) setBusy(false);
+    }
+  };
   const pause = choice?.stage === "pilot";
   const latest = choice && res.data?.find((r) => r.id === choice.id);
   const stillCurrent = latest && latest.stage === choice?.stage && latest.toVersion === choice?.toVersion;
@@ -53,14 +111,55 @@ export function StagedRollouts({ org, account }: { org: string; account: string 
   const currentPromotion = promotion && res.data?.find(row => row.id === promotion.id && row.orgId === org
     && row.stage === "pilot" && row.readyToPromote && row.promotionReview === promotion.promotionReview);
   const promote = async () => {
-    if (!active() || !promotion || !currentPromotion || !hasFreshList || sending.current) return;
+    if (!active() || !promotion || !currentPromotion || !hasFreshList || sending.current ||
+      (currentPromotion.promotionReceiptSupported === true && (!journalReady || pending))) return;
     sending.current = true;
     setBusy(true); setError(""); setNotice("");
+    let marker: PromotionCheck | undefined;
+    let posting = false;
     try {
-      await promoteReviewedRollout(account, org, promotion);
-      if (active()) setNotice("Rollout promoted. The new version is now offered organisation-wide.");
+      if (currentPromotion.promotionReceiptSupported === true) {
+        const next = { rolloutId: promotion.id, expectedReview: promotion.promotionReview, toVersion: promotion.toVersion };
+        if (!usableCheck(next)) throw new Error("Mini could not verify this promotion review.");
+        if (!await exchange(undefined, next)) {
+          if (active()) {
+            const saved = await readPending();
+            if (active()) setPending(saved);
+          }
+          throw new Error("Mini could not save a private confirmation check. Nothing was sent from this view.");
+        }
+        marker = next;
+        if (!active()) return;
+        setPending(marker);
+      }
+      posting = true;
+      await promoteReviewedRollout(account, org, currentPromotion);
+      posting = false;
+      if (!active()) return;
+      if (marker) {
+        await exchange(marker, undefined);
+        if (!active()) return;
+        const saved = await readPending();
+        if (active()) setPending(saved);
+      }
+      if (active()) setNotice("Rollout promoted. Refreshing the current offer.");
     } catch (e) {
-      if (active()) setError(toPortalError(e).message);
+      if (!active()) return;
+      const error = toPortalError(e);
+      if (posting && marker && error.code === "conflict" && error.status === 409) {
+        try {
+          await exchange(marker, undefined);
+          const saved = await readPending();
+          if (active()) {
+            setPending(saved);
+            setError(error.message);
+          }
+        } catch {
+          if (active()) setError("Portal refused this promotion, but Mini couldn’t clear the private check.");
+        }
+      } else {
+        setError(marker ? "Portal hasn’t confirmed this exact promotion. Check the recorded decision without resending." : error.message);
+      }
     } finally {
       if (active()) { reviewPromotion(undefined); await res.reload(); }
       sending.current = false;
@@ -71,7 +170,11 @@ export function StagedRollouts({ org, account }: { org: string; account: string 
     <Section title="Staged rollouts" sub="Version offers and pilot checks. Pausing or resuming does not change installed copies."
       right={<Button size="sm" disabled={res.loading} onClick={() => void res.reload()}>Refresh rollouts</Button>}>
       <ErrorNote error={error} />
-      {notice && <p role="status">{notice}</p>}
+      {active() && notice && <p role="status">{notice}</p>}
+      {active() && supported && pending && <>
+        <p role="status">Promotion to {pending.toVersion} is awaiting confirmation.</p>
+        <Button size="sm" disabled={busy} onClick={() => void check()}>Check recorded promotion</Button>
+      </>}
       {res.error && res.data?.length ? <p role="status">Showing the last known rollout state. Refresh before changing a pilot.</p> : null}
       <Async res={res}>
         {(rows) => rows === null ? <Note>This Portal does not support staged rollouts.</Note>
@@ -88,7 +191,7 @@ export function StagedRollouts({ org, account }: { org: string; account: string 
                   <Button size="sm" disabled={busy || !hasFreshList} onClick={() => choose(r)}>{r.stage === "pilot" ? "Pause pilot…" : "Resume pilot…"}</Button>
                 )}
                 {r.stage === "pilot" && r.orgId === org && r.readyToPromote && r.promotionReview && (
-                  <Button size="sm" disabled={busy || !hasFreshList} onClick={() => {
+                  <Button size="sm" disabled={busy || !hasFreshList || (r.promotionReceiptSupported === true && (!journalReady || !!pending))} onClick={() => {
                     if (active() && !sending.current && hasFreshList) reviewPromotion(r);
                   }}>Review promotion…</Button>
                 )}

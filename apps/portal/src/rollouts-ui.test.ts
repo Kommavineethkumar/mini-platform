@@ -6,9 +6,16 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { setAccount } from "./portal";
 import { Catalog } from "./sections/Catalog";
 
-const fx = vi.hoisted(() => ({ request: vi.fn(), tab: "rollouts", older: false, org: "org-1", contextListeners: new Set<() => void>() }));
-vi.mock("./session", () => ({ useSession: () => ({ account: "fixture", org: { id: fx.org }, role: "approver", isAdmin: false, nav: { params: { tab: fx.tab } } }) }));
-vi.mock("@mini/sdk", async (orig) => ({ ...(await orig<typeof import("@mini/sdk")>()), mini: { portal: { request: fx.request }, on: (_name: string, fn: () => void) => {
+const fx = vi.hoisted(() => ({ request: vi.fn(), tab: "rollouts", older: false, org: "org-1", account: "fixture", contextListeners: new Set<() => void>(), workspace: undefined as string | undefined, kv: new Map<string, unknown>() }));
+vi.mock("./session", () => ({ useSession: () => ({ account: fx.account, org: { id: fx.org }, role: "approver", isAdmin: false, nav: { params: { tab: fx.tab } } }) }));
+vi.mock("@mini/sdk", async (orig) => ({ ...(await orig<typeof import("@mini/sdk")>()), mini: { get context() { return { workspace: fx.workspace }; }, kv: {
+  get: async (key: string) => fx.kv.get(key),
+  compareExchange: async (key: string, before: unknown, after: unknown) => {
+    if (JSON.stringify(fx.kv.get(key)) !== JSON.stringify(before)) return false;
+    if (after === undefined) fx.kv.delete(key); else fx.kv.set(key, after);
+    return true;
+  },
+}, portal: { request: fx.request }, on: (_name: string, fn: () => void) => {
   fx.contextListeners.add(fn); return () => { fx.contextListeners.delete(fn); };
 } } }));
 
@@ -17,7 +24,8 @@ const path = "/orgs/org-1/rollouts";
 let refreshFailed: boolean;
 let ready: boolean, stage: "pilot" | "paused" | "stopped", refuse: boolean;
 beforeEach(() => {
-  setAccount("fixture");
+  setAccount("fixture"); fx.account = "fixture";
+  fx.workspace = undefined; fx.kv.clear();
   refreshFailed = false;
   fx.tab = "rollouts"; fx.older = false; fx.org = "org-1"; ready = false; stage = "pilot"; refuse = false;
   fx.request.mockReset().mockImplementation(async (_account: string, method: string, url: string) => {
@@ -352,13 +360,128 @@ it("requires a fresh promotion review when a pilot replaces even a passing repor
   expect(posts()).toHaveLength(1);
 });
 
+it("recovers an exact promotion after reopen and rollback without replaying the write", async () => {
+  fx.workspace = "acct/eng";
+  const binding = "a".repeat(64);
+  let offer = "pilot", wrongVersion = true, reads = 0;
+  fx.request.mockImplementation(async (_account, method, target, body) => {
+    expect(_account).toBe("fixture");
+    if (target === "/rollouts/fixture/promote") {
+      expect(method).toBe("POST");
+      expect(body).toEqual({ expectedReview: binding });
+      expect(fx.kv.size).toBe(1);
+      offer = "broad";
+      throw new Error("Confirmation response was lost.");
+    }
+    if (target === `/rollouts/fixture/promotion-receipt?expectedReview=${binding}`) {
+      expect(method).toBe("GET"); expect(body).toBeUndefined(); reads++;
+      return { promotionReceipt: { rolloutId: "fixture", orgId: "org-1", expectedReview: binding,
+        toVersion: wrongVersion ? "9.0.0" : "2.0.0", promotedAt: 42 } };
+    }
+    if (target !== path) return { listings: [] };
+    return { rollouts: [{ id: "fixture", orgId: "org-1", subject: { id: "fixture.canvas" }, toVersion: "2.0.0",
+      stage: offer, promotionReceiptSupported: true, readyToPromote: offer === "pilot",
+      promotionReview: offer === "pilot" ? binding : undefined, pilots: [] }] };
+  });
+  await mount();
+  await vi.waitFor(() => expect(button("Review promotion…")?.disabled).toBe(false));
+  await act(async () => { button("Review promotion…").click(); });
+  await act(async () => { button("Offer to everyone").click(); });
+  await vi.waitFor(() => expect(root.textContent).toContain("Organisation-wide"));
+  expect(root.textContent).not.toContain("promotion to 2.0.0 was recorded");
+  expect(posts()).toHaveLength(1);
+  expect(reads).toBe(0);
+  await act(async () => { render(null, root); });
+  offer = "rolledBack";
+  await mount();
+  await vi.waitFor(() => expect(button("Check recorded promotion")?.disabled).toBe(false));
+  expect(reads).toBe(0);
+  await act(async () => { button("Check recorded promotion").click(); });
+  await vi.waitFor(() => expect(root.textContent).toContain("hasn’t confirmed"));
+  expect(root.textContent).not.toContain("Promotion to 2.0.0 was recorded");
+  expect(fx.kv.size).toBe(1);
+  wrongVersion = false;
+  await act(async () => { button("Check recorded promotion").click(); });
+  await vi.waitFor(() => expect(root.textContent).toContain("Promotion to 2.0.0 was recorded"));
+  expect(root.textContent).toContain("Rolled back");
+  expect(reads).toBe(2);
+  expect(posts()).toHaveLength(1);
+  expect(fx.kv.size).toBe(0);
+});
+
+it("hides a pending promotion and drops a late receipt when the account changes", async () => {
+  fx.workspace = "acct/eng";
+  const binding = "b".repeat(64);
+  const receipt = { rolloutId: "fixture", orgId: "org-1", expectedReview: binding, toVersion: "2.0.0", promotedAt: 42 };
+  let finishCheck: ((value: { promotionReceipt: typeof receipt }) => void) | undefined;
+  let offer = "pilot";
+  fx.request.mockImplementation(async (account, method, target) => {
+    if (method === "POST") {
+      expect(account).toBe("fixture");
+      offer = "broad";
+      throw new Error("Lost reply.");
+    }
+    if (target === `/rollouts/fixture/promotion-receipt?expectedReview=${binding}`) {
+      expect(account).toBe("fixture");
+      return new Promise<{ promotionReceipt: typeof receipt }>(resolve => { finishCheck = resolve; });
+    }
+    if (target !== path) return { listings: [] };
+    return { rollouts: [{ id: "fixture", orgId: "org-1", subject: { id: "fixture.canvas" }, toVersion: "2.0.0",
+      stage: offer, promotionReceiptSupported: true, readyToPromote: offer === "pilot",
+      promotionReview: offer === "pilot" ? binding : undefined, pilots: [] }] };
+  });
+  await mount();
+  await vi.waitFor(() => expect(button("Review promotion…")?.disabled).toBe(false));
+  await act(async () => { button("Review promotion…").click(); });
+  await act(async () => { button("Offer to everyone").click(); });
+  await vi.waitFor(() => expect(button("Check recorded promotion")?.disabled).toBe(false));
+  await act(async () => { button("Check recorded promotion").click(); });
+  await vi.waitFor(() => expect(finishCheck).toBeTypeOf("function"));
+  fx.account = "other"; setAccount(fx.account);
+  await mount();
+  await act(async () => { finishCheck?.({ promotionReceipt: receipt }); });
+  expect([...root.querySelectorAll("button")].some(b => b.textContent?.trim() === "Check recorded promotion")).toBe(false);
+  expect(root.textContent).not.toContain("was recorded");
+  expect(fx.kv.size).toBe(1);
+  fx.account = "fixture"; setAccount(fx.account);
+  await mount();
+  await vi.waitFor(() => expect(button("Check recorded promotion")?.disabled).toBe(false));
+  expect(posts()).toHaveLength(1);
+});
+
+it("clears a refused review without automatically promoting the refreshed one", async () => {
+  fx.workspace = "acct/eng";
+  let binding = "c".repeat(64);
+  fx.request.mockImplementation(async (_account, method, target) => {
+    if (method === "POST") {
+      expect(target).toBe("/rollouts/fixture/promote");
+      binding = "d".repeat(64);
+      throw { code: "conflict", status: 409, message: "Pilot checks changed. Review the latest checks." };
+    }
+    if (target !== path) return { listings: [] };
+    return { rollouts: [{ id: "fixture", orgId: "org-1", subject: { id: "fixture.canvas" }, toVersion: "2.0.0",
+      stage: "pilot", promotionReceiptSupported: true, readyToPromote: true, promotionReview: binding, pilots: [] }] };
+  });
+  await mount();
+  await vi.waitFor(() => expect(button("Review promotion…")?.disabled).toBe(false));
+  await act(async () => { button("Review promotion…").click(); });
+  await act(async () => { button("Offer to everyone").click(); });
+  await vi.waitFor(() => expect(root.textContent).toContain("Pilot checks changed"));
+  await vi.waitFor(() => expect(button("Review promotion…")?.disabled).toBe(false));
+  expect(fx.kv.size).toBe(0);
+  expect(posts()).toHaveLength(1);
+});
+
 if (process.env.MINI_P89_PROMOTE_PORTAL) it("promotes the reviewed checks through real Portal Catalog", async () => {
   const url = new URL(process.env.MINI_P89_PROMOTE_PORTAL!);
   const { MINI_P89_ROLLOUT_TOKEN: token, MINI_P89_ROLLOUT_ORG: org } = process.env;
   if (!token || !org || url.protocol !== "http:" || url.hostname !== "127.0.0.1" || !url.port) throw new Error("Expected disposable Portal.");
-  fx.org = org;
+  fx.org = org; fx.workspace = "fixture/account-workspace";
+  let reads = 0;
   fx.request.mockImplementation((_account, method, path: string, body) => new Promise((resolve, reject) => {
-    if (method === "GET" && path !== `/orgs/${encodeURIComponent(org)}/rollouts`) { resolve({ listings: [] }); return; }
+    const receipt = method === "GET" && /^\/rollouts\/[a-zA-Z0-9_-]+\/promotion-receipt\?expectedReview=[a-f0-9]{64}$/.test(path);
+    if (method === "GET" && !receipt && path !== `/orgs/${encodeURIComponent(org)}/rollouts`) { resolve({ listings: [] }); return; }
+    if (receipt) reads++;
     const req = httpRequest(url.origin + url.pathname.replace(/\/$/, "") + path, { method,
       headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
     }, res => {
@@ -367,7 +490,9 @@ if (process.env.MINI_P89_PROMOTE_PORTAL) it("promotes the reviewed checks throug
       res.on("end", () => {
         try {
           const data = JSON.parse(bytes);
-          (res.statusCode ?? 500) < 400 ? resolve(data) : reject({ ...data.error, status: res.statusCode });
+          if ((res.statusCode ?? 500) >= 400) reject({ ...data.error, status: res.statusCode });
+          else if (method === "POST" && path.endsWith("/promote")) reject(new Error("Fixture dropped confirmation."));
+          else resolve(data);
         } catch (e) { reject(e); }
       });
     });
@@ -375,12 +500,20 @@ if (process.env.MINI_P89_PROMOTE_PORTAL) it("promotes the reviewed checks throug
     req.on("error", reject); req.end(body === undefined ? undefined : JSON.stringify(body));
   }));
   await mount();
-  await vi.waitFor(() => expect(button("Review promotion…")).toBeDefined());
+  await vi.waitFor(() => expect(button("Review promotion…")?.disabled).toBe(false));
   await act(async () => { button("Review promotion…").click(); });
   expect(dialog().textContent).toContain("Canvas workshop publishing");
   expect(dialog().textContent).toContain("check 9");
   expect(posts()).toHaveLength(0);
   await act(async () => { button("Offer to everyone").click(); });
-  await vi.waitFor(() => expect(root.textContent).toContain("Rollout promoted."));
+  await vi.waitFor(() => expect(root.textContent).toContain("Organisation-wide"));
+  expect(reads).toBe(0);
+  await act(async () => { render(null, root); });
+  await mount();
+  await vi.waitFor(() => expect(button("Check recorded promotion")?.disabled).toBe(false));
+  expect(reads).toBe(0);
+  await act(async () => { button("Check recorded promotion").click(); });
+  await vi.waitFor(() => expect(root.textContent).toContain("Promotion to 2.0.0 was recorded"));
+  expect(reads).toBe(1);
   expect(posts()).toHaveLength(1);
 });

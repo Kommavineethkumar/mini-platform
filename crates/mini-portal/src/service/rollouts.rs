@@ -77,6 +77,9 @@ fn rollout_json(tx: &mut dyn Tx, user: &User, r: &Rollout, view: &View) -> MiniR
         report["portalRequirement"] = json!(requirement);
         report["portalWaitingOn"] = json!(portal_waiting(r).into_iter().filter(|w| shown(w)).collect::<Vec<_>>());
     }
+    if matches!(view, View::Manage) {
+        report["promotionReceiptSupported"] = json!(true);
+    }
     if ready && matches!(view, View::Manage) {
         if let Some(binding) = promotion_review(r) {
             report["promotionReview"] = json!(binding);
