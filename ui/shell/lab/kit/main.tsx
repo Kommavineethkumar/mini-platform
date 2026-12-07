@@ -22,6 +22,8 @@ import {
   SetupChecklistCard, SettingRow, Sheet, Shimmer, Skeleton, Spinner, Stat, StatePanel, StepsBar, Stepper, SubNav, SvgIcon,
   Table, Tabs, TextArea, Thinking, Ticks, Tile, Toast, ToastStack, Toggle, WidgetBody, WidgetCard, WidgetDetail,
   WidgetSkeleton, WidgetStateLine, WidgetSummary, Who,
+  ApprovalCard, Banner, BecauseLine, ButtonLink, Chip, ChipGroup, EmptyPanel, FailureCard, LinkButton, ListRow, PaneMark,
+  PermissionMark, Toolbar, ToolbarButton, ToolbarGroup, ToolbarSeparator,
   type CollabPeerLike, type CollabScopeLike, type LiveSessionLike, type WgData,
 } from "@mini/kit";
 import "./gallery.css";
@@ -351,6 +353,79 @@ function App() {
         <Cell id="kit-widgets--redacted" half col><RedactedBody lines={[{ text: "A hidden line" }, {}, {}]} note="Hidden by your organisation" /></Cell>
         <Cell id="kit-widgets--hidden" half col><HiddenBody text="This widget is hidden" /></Cell>
         <Cell id="kit-widgets--state-line" half col><WidgetStateLine tone="danger" text="Could not refresh" role="alert" /><WidgetStateLine tone="muted" text="Updated 5 minutes ago" /></Cell>
+      </Sec>
+
+      <Sec id="parts-banner" title="Banner">
+        {(["info", "ok", "warn", "danger"] as const).map((t) => (
+          <Cell id={`kit-parts-banner--${t}`} wide key={t}><Banner tone={t} title="Heads up" action={<Button size="sm">Review</Button>} onDismiss={noop}>Three files changed while you were away.</Banner></Cell>
+        ))}
+        <Cell id="kit-parts-banner--bleed" wide><Banner tone="warn" layout="bleed">You are offline. Changes will sync later.</Banner></Cell>
+      </Sec>
+
+      <Sec id="parts-chip" title="Chip, ChipGroup">
+        <Cell id="kit-parts-chip--tones" wide><ChipGroup label="Tones">
+          {(["neutral", "ok", "agent", "warn", "danger", "progress", "private"] as const).map((t) => <Chip tone={t} key={t}>{t}</Chip>)}
+        </ChipGroup></Cell>
+        <Cell id="kit-parts-chip--sizes"><Chip size="sm">Small</Chip><Chip size="md">Medium</Chip></Cell>
+      </Sec>
+
+      <Sec id="parts-empty" title="EmptyPanel">
+        <Cell id="kit-parts-empty--full" half col><EmptyPanel title="No notes yet" body="Notes you write show up here." icon="doc" action={{ label: "New note", onClick: noop }} /></Cell>
+        <Cell id="kit-parts-empty--compact" half col><EmptyPanel size="compact" title="Nothing matches" body="Try another word." /></Cell>
+        <Cell id="kit-parts-empty--inline" half col><EmptyPanel size="inline" title="No items" /></Cell>
+        <Cell id="kit-parts-empty--error" half col><EmptyPanel kind="error" title="Couldn't load" body="Check your connection." /></Cell>
+      </Sec>
+
+      <Sec id="parts-link" title="LinkButton, ButtonLink">
+        {(["accent", "muted", "danger", "inherit"] as const).map((t) => (
+          <Cell id={`kit-parts-link--${t}`} key={t}><LinkButton tone={t} onClick={noop}>Show details</LinkButton></Cell>
+        ))}
+        <Cell id="kit-parts-link--icon"><LinkButton icon="plus" onClick={noop}>Add</LinkButton></Cell>
+        <Cell id="kit-parts-link--hover"><Force state="hover"><LinkButton underline="hover" onClick={noop}>Hovered</LinkButton></Force></Cell>
+        <Cell id="kit-parts-link--focus"><Force state="focus-visible"><LinkButton onClick={noop}>Focused</LinkButton></Force></Cell>
+        <Cell id="kit-parts-link--disabled"><LinkButton disabled onClick={noop}>Disabled</LinkButton></Cell>
+        <Cell id="kit-parts-link--anchor"><ButtonLink href="#docs">Open docs</ButtonLink></Cell>
+      </Sec>
+
+      <Sec id="parts-toolbar" title="Toolbar, ToolbarButton, ToolbarGroup">
+        <Cell id="kit-parts-toolbar--horizontal" wide><Toolbar label="Format">
+          <ToolbarButton icon="plus" label="Add" />
+          <ToolbarSeparator />
+          <ToolbarGroup label="View"><ToolbarButton icon="check" label="Done" /><ToolbarButton icon="trash" label="Delete" kind="danger" /></ToolbarGroup>
+        </Toolbar></Cell>
+        <Cell id="kit-parts-toolbar--surface" wide><Toolbar label="Actions" surface><ToolbarButton icon="plus" label="Add" /><ToolbarButton icon="check" label="Done" kind="primary" /></Toolbar></Cell>
+      </Sec>
+
+      <Sec id="parts-listrow" title="ListRow">
+        <Cell id="kit-parts-listrow--plain" half col><ListRow title="Launch plan" sub="Edited 5 minutes ago" icon="doc" meta="3 KB" /></Cell>
+        <Cell id="kit-parts-listrow--button" half col><ListRow title="Open inbox" onClick={noop} icon="check" /></Cell>
+        <Cell id="kit-parts-listrow--selected" half col><ListRow title="Selected row" onClick={noop} selected /></Cell>
+        <Cell id="kit-parts-listrow--link" half col><ListRow title="Docs" sub="Link row" href="#docs" /></Cell>
+      </Sec>
+
+      <Sec id="parts-marks" title="PaneMark, PermissionMark, BecauseLine">
+        {(["you", "agent", "guest", "private"] as const).map((o) => (
+          <Cell id={`kit-parts-marks--pane-${o}`} key={o}><PaneMark label="Notes" owner={o} /></Cell>
+        ))}
+        {(["lit", "dim", "held", "wait"] as const).map((s) => (
+          <Cell id={`kit-parts-marks--pane-state-${s}`} key={s}><PaneMark label="Notes" owner="agent" state={s} /></Cell>
+        ))}
+        {(["granted", "once", "limited", "denied", "expiring"] as const).map((s) => (
+          <Cell id={`kit-parts-marks--perm-${s}`} key={s}><PermissionMark state={s} label="Camera" /></Cell>
+        ))}
+        {(["you", "work", "agent", "org"] as const).map((s) => (
+          <Cell id={`kit-parts-marks--because-${s}`} half key={s}><BecauseLine source={s}>Dana asked twice and your calendar is free.</BecauseLine></Cell>
+        ))}
+      </Sec>
+
+      <Sec id="parts-cards" title="ApprovalCard, FailureCard">
+        {(["low", "medium", "high"] as const).map((r) => (
+          <Cell id={`kit-parts-cards--approval-${r}`} half col key={r}><ApprovalCard who="agent" source="Mini" title="Move 12 files to Archive" because="Because you asked it to tidy the launch folder." what="Move 12 files" where="Files, Atlas folder" cost="Free" undo="Undo for 30 days" alwaysScope="this folder" risk={r} onDecide={noop} /></Cell>
+        ))}
+        <Cell id="kit-parts-cards--approval-guest" half col><ApprovalCard who="guest" source="Dana" title="Read the Q3 sheet" kind="read" what="Read one sheet" where="Sheets, Q3" cost="Free" undo="Nothing to undo" undoState="readonly" onDecide={noop} /></Cell>
+        {(["error", "warn", "blocked"] as const).map((t) => (
+          <Cell id={`kit-parts-cards--failure-${t}`} half col key={t}><FailureCard tone={t} title="Can't reach the server" happened="Your connection dropped at 3:12 PM." safe="Your edits are kept here and will sync." todo="Check the Wi-Fi, then press Retry." /></Cell>
+        ))}
       </Sec>
     </div>
   );
