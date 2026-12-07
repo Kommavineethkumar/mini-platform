@@ -467,6 +467,8 @@ pub trait Tx: escalation::EscalationTx + check_digest::CheckDigestTx + external_
     fn delete_bot_member(&mut self, org_id: &str, address: &Address) -> MiniResult<bool>;
     /// Moves a task to `(column, position)` without touching its other fields.
     fn set_task_position(&mut self, id: &str, column: &str, position: i64) -> MiniResult<()>;
+    /// Private fingerprint inputs for records a task removal detaches. Do not return them to clients.
+    fn task_delete_links(&mut self, id: &str) -> MiniResult<Vec<(String, String)>>;
     fn delete_task(&mut self, id: &str) -> MiniResult<()>;
     fn discussion_meta(&mut self, comment: &str) -> MiniResult<serde_json::Value>;
     fn discussion_thread(&mut self, comment: &str, parent: &str) -> MiniResult<()>;

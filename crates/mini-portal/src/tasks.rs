@@ -3481,7 +3481,7 @@ pub fn move_task(tx: &mut dyn Tx, user: &User, id: &str, m: MoveIn) -> MiniResul
 }
 
 /// Creator or workspace admin (org owners/admins included), and never a guest.
-pub fn delete_task(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
+fn task_allowed_for_delete(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<TaskRow> {
     let t = find_task(tx, id)?;
     let sc = Scope::of_task(&t);
     require(tx, user, Perm::WriteTasks, &sc)?;
@@ -3491,6 +3491,50 @@ pub fn delete_task(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> 
         ));
     }
     crate::service::decisions::guard_delete(tx, &t)?;
+    Ok(t)
+}
+
+fn delete_review(tx: &mut dyn Tx, user: &User, t: &TaskRow) -> MiniResult<(String, usize)> {
+    let cfg = boardcfg::load_board_config(tx, &t.org_id, &t.workspace_id, t.project_id.as_deref())?;
+    let comments = tx.task_comments(&t.id)?;
+    let mut comments_at: Vec<_> = comments.iter().map(|c| (&c.id, c.created_at)).collect();
+    comments_at.sort_unstable();
+    let card = task_json(tx, user, &mut Names::default(), t, comments_at.len() as i64, &cfg.fields)?;
+    let links = tx.task_delete_links(&t.id)?;
+    let binding = json!(["task-delete-review-v1", user.id, card, comments_at, links]);
+    Ok((crate::service::hash_token(&binding.to_string()), comments.len()))
+}
+
+pub fn preview_task_delete(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
+    let task = task_allowed_for_delete(tx, user, id)?;
+    let (review, count) = delete_review(tx, user, &task)?;
+    Ok(json!({"taskId":task.id,"title":task.title,"commentCount":count,"reviewedDeletion":review}))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ReviewedTaskDelete {
+    pub reviewed_deletion: String,
+}
+
+pub fn delete_reviewed_task(tx: &mut dyn Tx, user: &User, id: &str, input: ReviewedTaskDelete) -> MiniResult<Value> {
+    let task = task_allowed_for_delete(tx, user, id)?;
+    if input.reviewed_deletion.len() != 64 || !input.reviewed_deletion.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(MiniError::invalid("Review the current task before deleting it."));
+    }
+    if delete_review(tx, user, &task)?.0 != input.reviewed_deletion {
+        return Err(MiniError::new(ErrorCode::Conflict, "The task or its shared records changed. Review it again before deleting."));
+    }
+    delete_task_row(tx, user, task)
+}
+
+pub fn delete_task(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
+    let task = task_allowed_for_delete(tx, user, id)?;
+    delete_task_row(tx, user, task)
+}
+
+fn delete_task_row(tx: &mut dyn Tx, user: &User, t: TaskRow) -> MiniResult<Value> {
+    let sc = Scope::of_task(&t);
     let board = board_or_default(tx, &sc)?;
     tx.delete_task(&t.id)?;
     compact(tx, &board, &t.column_id)?;

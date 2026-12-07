@@ -4727,6 +4727,15 @@ impl Tx for SqliteTx<'_> {
         )?;
         Ok(())
     }
+    fn task_delete_links(&mut self, id: &str) -> MiniResult<Vec<(String, String)>> {
+        self.many(
+            "SELECT 'blocks' AS side, task_id AS related FROM task_dependencies WHERE depends_on_task_id=?1
+             UNION ALL SELECT 'needs', depends_on_task_id FROM task_dependencies WHERE task_id=?1
+             UNION ALL SELECT 'parent-of', id FROM tasks WHERE parent_task_id=?1
+             ORDER BY 1, 2",
+            [id], |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+    }
     fn delete_task(&mut self, id: &str) -> MiniResult<()> {
         self.exec("DELETE FROM tasks WHERE id = ?1", [id])?;
         Ok(())

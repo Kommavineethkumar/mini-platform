@@ -785,6 +785,73 @@ fn empty_board_has_default_columns_and_tasks_flow_through_columns() {
 }
 
 #[test]
+fn reviewed_deletion_refuses_changed_comments_links_or_card_and_never_reuses_another_members_preview() {
+    let p = start();
+    let c = crew(&p);
+    let ws = format!("/workspaces/{}", c.w.eng);
+    let t = p.ok(p.post(&format!("{ws}/tasks"), &c.rahul, json!({"title": "Original task"})));
+    let id = t["task"]["id"].as_str().unwrap();
+    let other = p.ok(p.post(&format!("{ws}/tasks"), &c.priya, json!({"title": "Dependent task"})));
+    let other_id = other["task"]["id"].as_str().unwrap();
+    let card = format!("/tasks/{id}");
+    let route = format!("{card}/deletion-review");
+    let deletes = || p.ok(p.get(&format!("/orgs/{}/audit?action=task.delete", c.w.org), &c.w.op))["audit"]
+        .as_array().unwrap().iter().filter(|row| row["targetId"] == id).count();
+    let preview = |token: &str| p.ok(p.get(&route, token));
+    let remove = |token: &str, reviewed: &Value| p.post(&route, token, json!({"reviewedDeletion":reviewed["reviewedDeletion"]}));
+    let before = deletes();
+    assert_eq!(p.get(&route, &c.lena).0, 403);
+    assert_eq!(p.get(&route, &c.outsider).0, 404);
+    let one = preview(&c.rahul);
+    assert_eq!(one["taskId"], id);
+    assert_eq!(one["title"], "Original task");
+    assert_eq!(one["commentCount"], 0);
+    assert_eq!(preview(&c.rahul), one, "unchanged read has a stable review and no side effects");
+    assert_eq!(deletes(), before);
+    assert_eq!(remove(&c.priya, &one).0, 409, "another authorized member cannot reuse the preview");
+    p.ok(p.post(&format!("{card}/comments"), &c.priya, json!({"body":"Do not lose this conversation"})));
+    assert_eq!(remove(&c.rahul, &one).0, 409);
+    let two = preview(&c.rahul);
+    assert_eq!(two["commentCount"], 1);
+    assert!(!two.to_string().contains("Do not lose this conversation"));
+    p.ok(p.post(&format!("/tasks/{other_id}/dependencies"), &c.priya, json!({"dependsOnTaskId":id})));
+    assert_eq!(remove(&c.rahul, &two).0, 409);
+    let three = preview(&c.rahul);
+    assert!(!three.to_string().contains(other_id));
+    p.ok(p.patch(&card, &c.priya, json!({"notes":"Reviewed by teammate"})));
+    assert_eq!(remove(&c.rahul, &three).0, 409);
+    let unchanged = p.ok(p.get(&card, &c.rahul));
+    assert_eq!(unchanged["task"]["notes"], "Reviewed by teammate");
+    assert_eq!(unchanged["comments"].as_array().unwrap().len(), 1);
+    assert_eq!(p.ok(p.get(&format!("/tasks/{other_id}"), &c.priya))["task"]["blocked"], true);
+    assert_eq!(deletes(), before);
+
+    let fresh = preview(&c.rahul);
+    assert_eq!(remove(&c.rahul, &fresh).0, 200);
+    assert_eq!(p.get(&card, &c.priya).0, 404);
+    assert_eq!(p.ok(p.get(&format!("/tasks/{other_id}"), &c.priya))["task"]["id"], other_id);
+    assert_eq!(remove(&c.rahul, &fresh).0, 404);
+    assert_eq!(deletes(), before + 1);
+}
+
+#[test]
+fn reviewed_task_delete_keeps_decisions_with_recorded_versions_protected() {
+    let p = start();
+    let c = crew(&p);
+    let task = p.ok(p.post(&format!("/projects/{}/tasks", c.w.project), &c.rahul,
+        json!({"title":"Keep the decision history","labels":["decision"]})));
+    let id = task["task"]["id"].as_str().unwrap();
+    let reviewer = task["task"]["createdBy"]["id"].as_str().unwrap();
+    let route = format!("/tasks/{id}/deletion-review");
+    let old = p.ok(p.get(&route, &c.rahul));
+    p.ok(p.post(&format!("/tasks/{id}/decision/versions"), &c.rahul,
+        json!({"ownerId":reviewer,"outcome":"Retain it","rationale":"History matters."})));
+    assert_eq!(p.get(&route, &c.rahul).0, 409);
+    assert_eq!(p.post(&route, &c.rahul, json!({"reviewedDeletion":old["reviewedDeletion"]})).0, 409);
+    assert_eq!(p.get(&format!("/tasks/{id}"), &c.rahul).0, 200);
+}
+
+#[test]
 fn permissions_member_guest_outsider_and_delete_rules() {
     let p = start();
     let c = crew(&p);

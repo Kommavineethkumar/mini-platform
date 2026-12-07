@@ -846,6 +846,7 @@ pub fn router(state: PortalState) -> Router {
             "/tasks/{id}",
             get(get_task).patch(patch_task).delete(delete_task),
         )
+        .route("/tasks/{id}/deletion-review", get(preview_task_delete).post(delete_reviewed_task))
         .route("/tasks/{id}/edit-proposals", get(list_task_text_proposals).post(propose_task_text))
         .route("/tasks/{id}/edit-proposals/preview", post(preview_task_text))
         .route("/tasks/{id}/edit-proposals/apply", post(apply_task_text))
@@ -3766,6 +3767,16 @@ async fn delete_task(
     Path(id): Path<String>,
 ) -> ApiResult {
     write!(s, c, |tx, u| tasks::delete_task(tx, u, &id))
+}
+
+async fn preview_task_delete(State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>) -> Response {
+    private_json_response(s.store.read(move |tx| tasks::preview_task_delete(tx, &c.user, &id)).await)
+}
+
+async fn delete_reviewed_task(
+    State(s): State<PortalState>, Auth(c): Auth, Path(id): Path<String>, JsonIn(b): JsonIn<tasks::ReviewedTaskDelete>,
+) -> Response {
+    private_json_response(s.store.write(move |tx| tasks::delete_reviewed_task(tx, &c.user, &id, b)).await)
 }
 
 async fn move_task(
