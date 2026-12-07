@@ -1,18 +1,19 @@
 // Shared, pure selectors every theme frame reads, so a frame draws chrome without re-deriving what is open, current or busy.
 import { computed, type ReadonlySignal } from "@preact/signals";
-import type { ContextsTree, InstalledApp } from "@mini/types";
+import type { ContextsTree } from "@mini/types";
 import type { StripModel, TopbarAction } from "@mini/types/topbar";
+import type { ShellApp } from "../../api/client";
 import type { IslandMap } from "../../state/island";
 import type { Mode, ShellLayout, ViewItem } from "../../state/layout";
 import { entries } from "../../state/sidebar";
 import type { SbEntry } from "../../state/sidebarModel";
 import { appById, apps, badges, contexts, focused, islands, itemTitle, layout, titles } from "../../state/store";
 
-export interface ChromeApp { app: InstalledApp; open: boolean; current: boolean; working: boolean; badge: number }
+export interface ChromeApp { app: ShellApp; open: boolean; current: boolean; working: boolean; badge: number }
 export interface ChromeList { kind: SbEntry["kind"]; title: string; entries: readonly SbEntry[] }
 
 /** One row per installed app: open (has a view), current (the focused view's app), working (island says busy), badge count. */
-export function chromeApps(apps: readonly InstalledApp[], layout: ShellLayout, focused: ViewItem | null, islands: IslandMap, badges: Readonly<Record<string, number>>): ChromeApp[] {
+export function chromeApps(apps: readonly ShellApp[], layout: ShellLayout, focused: ViewItem | null, islands: IslandMap, badges: Readonly<Record<string, number>>): ChromeApp[] {
   const open = new Set(layout.items.map((v) => v.appId));
   // Busy means kind "working", as the sidebar's `data-working` does; "done" fades, "needs"/"listening" are not busy.
   const working = new Set(Object.values(islands).filter((e) => e.kind === "working").map((e) => e.appId));

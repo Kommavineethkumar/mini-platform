@@ -15,11 +15,11 @@ describe("built-in theme packs", () => {
     expect(packs.themePackPref.value).toBeNull();
     expect(packs.packById(null)).toBeNull();
     expect(packs.packNarrowRule.value).toBeNull();
-    expect(packs.packFieldPlace.value).toBeNull();
+    expect(packs.packFrame.value).toBe("classic");
   });
   it("each keep to their own file: a pack is checked when it is read, once", async () => {
     const { BUILTIN_PACKS } = await import("./themePack");
-    expect(BUILTIN_PACKS).toHaveLength(7);
+    expect(BUILTIN_PACKS).toHaveLength(9);
     expect(() => BUILTIN_PACKS[0]).toThrow(/themes\/night\/theme\.json/);
     expect(BUILTIN_PACKS[1]?.id).toBe("shapes");
     expect(BUILTIN_PACKS[1]).toBe(BUILTIN_PACKS[1]);

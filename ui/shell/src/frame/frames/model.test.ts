@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import type { ContextsTree, InstalledApp } from "@mini/types";
+import type { ContextsTree } from "@mini/types";
+import type { ShellApp } from "../../api/client";
 import type { IslandMap } from "../../state/island";
 import type { ShellLayout, ViewItem } from "../../state/layout";
 import type { SbEntry } from "../../state/sidebarModel";
@@ -16,7 +17,7 @@ vi.mock("../../state/store", async () => {
 });
 vi.mock("../../state/sidebar", async () => ({ entries: (await import("@preact/signals")).signal([]) }));
 
-const app = (id: string, name = id) => ({ id, manifest: { name } }) as unknown as InstalledApp;
+const app = (id: string, name = id) => ({ id, manifest: { name } }) as unknown as ShellApp;
 const view = (id: string, appId: string) => ({ id, appId }) as unknown as ViewItem;
 const layoutOf = (...items: ViewItem[]) => ({ mode: 1, items }) as unknown as ShellLayout;
 const entry = (appId: string, kind: SbEntry["kind"], id = `${appId}-${kind}`) => ({ appId, id, kind, title: id }) as SbEntry;

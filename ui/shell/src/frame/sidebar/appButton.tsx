@@ -4,7 +4,7 @@
 // registry), so this lives here, beside the sidebar's other leaf pieces.
 import type { JSX } from "preact";
 import { useState } from "preact/hooks";
-import type { InstalledApp } from "@mini/types";
+import type { ShellApp } from "../../api/client";
 import { openApp } from "../../state/launcher";
 import { badges, islands } from "../../state/store";
 import { AppSurfaceMenu } from "../AppSurfaceMenu";
@@ -20,7 +20,7 @@ export interface AppButtonHandlers {
 }
 
 /** The handlers for an app button and the context menu they open (render `menu` beside the button). */
-export function useAppButton(a: InstalledApp): { props: AppButtonHandlers; menu: JSX.Element | null } {
+export function useAppButton(a: ShellApp): { props: AppButtonHandlers; menu: JSX.Element | null } {
   const [ctx, setCtx] = useState<{ x: number; y: number } | null>(null);
   return {
     props: {
