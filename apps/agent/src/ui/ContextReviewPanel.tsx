@@ -103,7 +103,7 @@ function ItemRow({ c, item, removed, state, capture }: {
           {removed && <Pill kind="neutral">Removed</Pill>}
         </div>
         <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>
-          {item.reason} · revision <code>{item.revision.slice(0, 8)}</code> · {where(item.scope)}
+          {item.reason}{item.bytes > 0 ? ` · ${sizeText(item.bytes)}` : ""} · revision <code>{item.revision.slice(0, 8)}</code> · {where(item.scope)}
         </div>
         {!bad && capture?.revision === item.revision && <details style={{ marginBlockStart: "var(--sp-1)" }}>
           <summary>Captured page{capture.source ? `: ${capture.source}` : ""}</summary>
@@ -119,6 +119,13 @@ function ItemRow({ c, item, removed, state, capture }: {
   );
 }
 
+/** An item's size as measured (bytes), never an estimated token count. */
+export function sizeText(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(bytes < 10 * 1024 ? 1 : 0)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 /** The review of what the next run will read, shown above the composer while a review is open. */
 export function ContextReviewPanel({ c, s, onLaunched }: { c: Controller; s: UiState; onLaunched?: (text: string) => void }) {
   const r = s.contextReview;
@@ -129,6 +136,7 @@ export function ContextReviewPanel({ c, s, onLaunched }: { c: Controller; s: UiS
     ? r.recheck.items.map((x) => ({ item: x.item, state: x.state, removed: removed.has(x.item.id) }))
     : r.preview.items.map((item) => ({ item, state: undefined as DraftItemState | undefined, removed: removed.has(item.id) }));
   const kept = rows.filter((x) => !x.removed).length;
+  const keptBytes = rows.reduce((n, x) => (x.removed ? n : n + Math.max(0, x.item.bytes || 0)), 0);
   const stale = !!r.recheck && !r.recheck.clean;
   return (
     <section role="region" aria-label="Context review: what this run will read" class="ag-context-review"
@@ -136,7 +144,7 @@ export function ContextReviewPanel({ c, s, onLaunched }: { c: Controller; s: UiS
       <header style={{ display: "flex", gap: "var(--sp-2)", alignItems: "baseline", flexWrap: "wrap" }}>
         <strong>What this run will read</strong>
         <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>
-          {kept} of {rows.length} item{rows.length === 1 ? "" : "s"} · from {where(r.preview.scope)} · to {destinationText(r.preview.destination)}
+          {kept} of {rows.length} item{rows.length === 1 ? "" : "s"}{keptBytes > 0 ? ` · ${sizeText(keptBytes)}` : ""} · from {where(r.preview.scope)} · to {destinationText(r.preview.destination)}
         </span>
       </header>
       {r.notice && <p role="status" style={{ margin: "var(--sp-15) 0" }}>{r.notice}</p>}

@@ -61,11 +61,12 @@ export interface ApprovalCardProps {
   riskLabel?: string;
   /** One sentence that starts with "Because". */
   because?: ComponentChildren;
-  /** The four cells, always in this order. Each may carry a muted `sub` line. */
-  what: ApprovalCell;
-  where: ApprovalCell;
-  cost: ApprovalCell;
-  undo: ApprovalCell;
+  /** The four cells, always in this order. Each may carry a muted `sub` line. A cell the host has no data for is left
+   * out (null or undefined) rather than filled with a guess; the others keep their order. */
+  what?: ApprovalCell;
+  where?: ApprovalCell;
+  cost?: ApprovalCell;
+  undo?: ApprovalCell;
   /** What undo means here, drawn as a glyph next to the words. "no" turns the cell to danger and offers only once/deny. */
   undoState?: ApprovalUndoState;
   /** The thing "Always" covers ("this sheet", "this folder"). Without it there is no Always button. */
@@ -237,7 +238,7 @@ export function ApprovalCard(props: ApprovalCardProps) {
     onReview();
   };
 
-  const cell = (label: string, value: ApprovalCell) => (
+  const cell = (label: string, value: ApprovalCell) => value == null ? null : (
     <div class="mini-approval-cell"><dt class="cap">{label}</dt><dd><CellValue value={value} sub={!compact} /></dd></div>
   );
 
@@ -257,19 +258,19 @@ export function ApprovalCard(props: ApprovalCardProps) {
         <span>{title}</span>
       </h3>
       {because && !compact && <p class="mini-approval-because" id={`${id}-b`}>{because}</p>}
-      <dl class="mini-approval-cells">
+      {(what ?? where ?? cost ?? undo) != null && <dl class="mini-approval-cells">
         {cell("What", what)}
         {cell("Where", where)}
         {cell("Cost", cost)}
-        <div class="mini-approval-cell" data-undo={undoState}>
+        {undo != null && <div class="mini-approval-cell" data-undo={undoState}>
           <dt class="cap">Undo</dt>
           <dd>
             <Icon name={UNDO_ICON[undoState]} size={12} />
             <span class="sr-only">{UNDO_WORD[undoState]}: </span>
             <CellValue value={undo} sub={!compact} />
           </dd>
-        </div>
-      </dl>
+        </div>}
+      </dl>}
       {children && !compact && <div class="mini-approval-preview">{children}</div>}
       {live && (verbs.length > 0 || onReview || actions) ? (
         <div class="mini-approval-verbs" role="group" aria-label="Your answer">
