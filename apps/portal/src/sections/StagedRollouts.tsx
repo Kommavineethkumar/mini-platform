@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, ErrorNote, Pill, Section, Table } from "@mini/kit";
-import { checkRecordedPromotion, getAccount, promoteReviewedRollout, setRolloutPaused, stagedRollouts, type PromotionCheck, type StagedRollout } from "../portal";
+import { checkRecordedPromotion, getAccount, promoteReviewedRollout, promotionAttemptState, setRolloutPaused, stagedRollouts, type PromotionAttempt, type PromotionCheck, type StagedRollout } from "../portal";
 import { mini, toPortalError } from "../host";
 import { Async, EmptyState, Note, useResource } from "../kitx";
 
@@ -25,6 +25,15 @@ const usableCheck = (check: unknown): check is PromotionCheck => {
     typeof x.toVersion === "string" && x.toVersion.length > 0 && x.toVersion.length <= 128;
 };
 
+const usableAttempt = (value: unknown): value is PromotionAttempt => {
+  if (!value || typeof value !== "object") return false;
+  const { attemptId, ...binding } = value as PromotionAttempt;
+  return typeof attemptId === "string" && /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(attemptId) && usableCheck(binding);
+};
+const sameAttempt = (a: PromotionAttempt, b: PromotionAttempt) =>
+  a.rolloutId === b.rolloutId && a.attemptId === b.attemptId && a.expectedReview === b.expectedReview && a.toVersion === b.toVersion;
+const attemptLimit = 32;
+
 export function StagedRollouts({ org, account }: { org: string; account: string }) {
   const res = useResource(() => stagedRollouts(org, account), [org, account]);
   const [promotion, reviewPromotion] = useState<StagedRollout>();
@@ -39,10 +48,14 @@ export function StagedRollouts({ org, account }: { org: string; account: string 
   const sending = useRef(false);
   const [pending, setPending] = useState<PromotionCheck>();
   const [journalReady, setJournalReady] = useState(false);
-  const key = async () => {
+  const [attempts, setAttempts] = useState<PromotionAttempt[]>([]);
+  const [attemptsReady, setAttemptsReady] = useState(false);
+  const [unknown, setUnknown] = useState<PromotionAttempt>();
+  const [closeReview, setCloseReview] = useState<PromotionAttempt>();
+  const key = async (v = 1) => {
     if (!activeWorkspace) throw new Error("Open a Mini workspace before promoting.");
     const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify([account, org, activeWorkspace])));
-    return "rollout-promotion:v1:" + Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
+    return `rollout-promotion:v${v}:` + Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
   };
   const readPending = async () => {
     const saved = await mini.kv.get<PromotionCheck>(await key(), activeWorkspace);
@@ -51,6 +64,68 @@ export function StagedRollouts({ org, account }: { org: string; account: string 
   };
   const exchange = async (before?: PromotionCheck, after?: PromotionCheck) =>
     mini.kv.compareExchange?.(await key(), before, after, activeWorkspace);
+  const readAttempts = async () => {
+    const list = await mini.kv.get<PromotionAttempt[]>(await key(2), activeWorkspace);
+    if (list !== undefined && (!Array.isArray(list) || list.length > attemptLimit || !list.every(usableAttempt)
+      || new Set(list.map(row => row.rolloutId)).size !== list.length)) {
+      throw new Error("Mini could not verify the private promotion attempts.");
+    }
+    return list;
+  };
+  const saveAttempt = async (marker: PromotionAttempt, insert: boolean) => {
+    const raw = await readAttempts();
+    if (!active()) return false;
+    const list = raw ?? [];
+    const current = list.find(row => row.rolloutId === marker.rolloutId);
+    if (insert ? current || list.length >= attemptLimit : !current || !sameAttempt(current, marker)) {
+      setAttempts(list);
+      return false;
+    }
+    const next = insert ? [...list, marker] : list.filter(row => !sameAttempt(row, marker));
+    const ok = await mini.kv.compareExchange?.(await key(2), raw, next, activeWorkspace);
+    const latest = await readAttempts();
+    if (active()) setAttempts(latest ?? []);
+    return ok === true;
+  };
+  const supportsAttempt = (row: StagedRollout) => row.orgId === org && row.promotionAttemptClosureSupported === true;
+  const modern = res.data?.some(supportsAttempt);
+  const blocked = (row: StagedRollout) => (row.promotionReceiptSupported === true && (!journalReady || (!!pending && (!supportsAttempt(row) || pending.rolloutId === row.id)))) ||
+    (supportsAttempt(row) && (!attemptsReady || attempts.some(marker => marker.rolloutId === row.id)));
+  useEffect(() => {
+    if (!modern || !active()) return;
+    let stopped = false;
+    readAttempts().then(saved => {
+      if (!stopped && active()) { setAttempts(saved ?? []); setAttemptsReady(true); }
+    }).catch(() => {
+      if (!stopped && active()) setError("Mini could not open the private promotion attempts. Reopen Staged rollouts.");
+    });
+    return () => { stopped = true; };
+  }, [modern]);
+  const resolveAttempt = async (marker: PromotionAttempt, close: boolean) => {
+    if (!active() || sending.current || !res.data?.some(r => r.id === marker.rolloutId && supportsAttempt(r)) ||
+      (close && (!unknown || !sameAttempt(marker, unknown) || !closeReview || !sameAttempt(marker, closeReview)))) return;
+    sending.current = true;
+    setBusy(true); setError(""); setNotice(""); setUnknown(undefined); setCloseReview(undefined);
+    try {
+      if (close && !(await readAttempts())?.some(row => sameAttempt(row, marker))) throw new Error("This pending attempt changed.");
+      if (!active()) return;
+      const result = await promotionAttemptState(account, org, marker, close);
+      if (!active()) return;
+      if (result === "unknown") {
+        setUnknown(marker);
+        return;
+      }
+      await saveAttempt(marker, false);
+      if (active()) setNotice(result === "closed"
+        ? `Unconfirmed promotion to ${marker.toVersion} was closed. The offer did not change.`
+        : `Promotion to ${marker.toVersion} was recorded. See the rollout below for the current offer.`);
+    } catch {
+      if (active()) setError("Portal hasn’t confirmed this exact attempt. Check its outcome without resending.");
+    } finally {
+      sending.current = false;
+      if (active()) setBusy(false);
+    }
+  };
   const supported = res.data?.some(r => r.orgId === org && r.promotionReceiptSupported === true);
   useEffect(() => {
     if (!supported || !active()) return;
@@ -112,30 +187,39 @@ export function StagedRollouts({ org, account }: { org: string; account: string 
     && row.stage === "pilot" && row.readyToPromote && row.promotionReview === promotion.promotionReview);
   const promote = async () => {
     if (!active() || !promotion || !currentPromotion || !hasFreshList || sending.current ||
-      (currentPromotion.promotionReceiptSupported === true && (!journalReady || pending))) return;
+      blocked(currentPromotion)) return;
     sending.current = true;
     setBusy(true); setError(""); setNotice("");
     let marker: PromotionCheck | undefined;
+    let attempt: PromotionAttempt | undefined;
     let posting = false;
     try {
       if (currentPromotion.promotionReceiptSupported === true) {
         const next = { rolloutId: promotion.id, expectedReview: promotion.promotionReview, toVersion: promotion.toVersion };
         if (!usableCheck(next)) throw new Error("Mini could not verify this promotion review.");
-        if (!await exchange(undefined, next)) {
-          if (active()) {
-            const saved = await readPending();
-            if (active()) setPending(saved);
+        if (supportsAttempt(currentPromotion)) {
+          const candidate = { ...next, attemptId: crypto.randomUUID() };
+          if (!await saveAttempt(candidate, true)) throw new Error("Mini could not save a private attempt. Nothing was sent from this view.");
+          attempt = candidate;
+          if (!active()) return;
+        } else {
+          if (!await exchange(undefined, next)) {
+            if (active()) {
+              const saved = await readPending();
+              if (active()) setPending(saved);
+            }
+            throw new Error("Mini could not save a private confirmation check. Nothing was sent from this view.");
           }
-          throw new Error("Mini could not save a private confirmation check. Nothing was sent from this view.");
+          marker = next;
+          if (!active()) return;
+          setPending(marker);
         }
-        marker = next;
-        if (!active()) return;
-        setPending(marker);
       }
       posting = true;
-      await promoteReviewedRollout(account, org, currentPromotion);
+      await promoteReviewedRollout(account, org, currentPromotion, attempt?.attemptId);
       posting = false;
       if (!active()) return;
+      if (attempt) await saveAttempt(attempt, false);
       if (marker) {
         await exchange(marker, undefined);
         if (!active()) return;
@@ -158,7 +242,7 @@ export function StagedRollouts({ org, account }: { org: string; account: string 
           if (active()) setError("Portal refused this promotion, but Mini couldn’t clear the private check.");
         }
       } else {
-        setError(marker ? "Portal hasn’t confirmed this exact promotion. Check the recorded decision without resending." : error.message);
+        setError(marker || attempt ? "Portal hasn’t confirmed this exact promotion. Check the recorded decision without resending." : error.message);
       }
     } finally {
       if (active()) { reviewPromotion(undefined); await res.reload(); }
@@ -191,10 +275,19 @@ export function StagedRollouts({ org, account }: { org: string; account: string 
                   <Button size="sm" disabled={busy || !hasFreshList} onClick={() => choose(r)}>{r.stage === "pilot" ? "Pause pilot…" : "Resume pilot…"}</Button>
                 )}
                 {r.stage === "pilot" && r.orgId === org && r.readyToPromote && r.promotionReview && (
-                  <Button size="sm" disabled={busy || !hasFreshList || (r.promotionReceiptSupported === true && (!journalReady || !!pending))} onClick={() => {
-                    if (active() && !sending.current && hasFreshList) reviewPromotion(r);
+                  <Button size="sm" disabled={busy || !hasFreshList || blocked(r)} onClick={() => {
+                    if (active() && !sending.current && hasFreshList && !blocked(r)) reviewPromotion(r);
                   }}>Review promotion…</Button>
                 )}
+                {active() && supportsAttempt(r) && attempts.filter(row => row.rolloutId === r.id).map(marker =>
+                  <div key={marker.attemptId}>
+                    <p role="status">{unknown && sameAttempt(unknown, marker)
+                      ? `Portal has no recorded outcome for promotion to ${marker.toVersion} yet.`
+                      : `Promotion to ${marker.toVersion} is awaiting confirmation.`}</p>
+                    <Button size="sm" disabled={busy} onClick={() => void resolveAttempt(marker, false)}>Check promotion attempt</Button>
+                    {unknown && sameAttempt(unknown, marker) && <Button size="sm" disabled={busy}
+                      onClick={() => setCloseReview(marker)}>Review closing this attempt…</Button>}
+                  </div>)}
                 <Table rows={r.pilots.map((p) => ({ ...p, key: p.workspaceId }))} columns={[
                   { key: "workspace", title: "Pilot workspace", render: (p) => p.name ?? p.workspaceId },
                   { key: "check", title: "Latest check", render: (p) => p.check
@@ -226,10 +319,18 @@ export function StagedRollouts({ org, account }: { org: string; account: string 
             : !stillCurrent && <p role="alert">This rollout changed. Close this dialog and check the new state before continuing.</p>}
         </Dialog>
       )}
+      {active() && closeReview && (
+        <Dialog title="Close this unconfirmed promotion?" width={440} onClose={() => { if (!sending.current) setCloseReview(undefined); }}
+          footer={<><Button disabled={busy} onClick={() => setCloseReview(undefined)}>Cancel</Button>
+            <Button kind="primary" disabled={busy} onClick={() => void resolveAttempt(closeReview, true)}>Close pending promotion</Button></>}>
+          <p>Close the pending promotion to {closeReview.toVersion}. If Portal already recorded it, that promotion stays in place.</p>
+          <p>This does not install, promote, or roll back any version.</p>
+        </Dialog>
+      )}
       {promotion && (
         <Dialog title="Promote this rollout?" width={480} onClose={() => { if (!sending.current) reviewPromotion(undefined); }}
           footer={<><Button disabled={busy} onClick={() => reviewPromotion(undefined)}>Cancel</Button>
-            <Button kind="primary" disabled={busy || !active() || !hasFreshList || !currentPromotion}
+            <Button kind="primary" disabled={busy || !active() || !hasFreshList || !currentPromotion || blocked(currentPromotion)}
               onClick={() => void promote()}>Offer to everyone</Button></>}>
           <p><strong>{promotion.subject.id}</strong> · {promotion.toVersion}</p>
           <p>This offers the new version to all eligible workspaces. It does not change any installed copies.</p>

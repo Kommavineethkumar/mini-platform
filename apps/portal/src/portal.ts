@@ -1041,6 +1041,7 @@ export interface StagedRollout {
   readyToPromote: boolean;
   promotionReview?: string;
   promotionReceiptSupported?: boolean;
+  promotionAttemptClosureSupported?: boolean;
   portalRequirement?: string;
   pilots: { workspaceId: string; name?: string | null; canReport?: boolean; check: { ok: boolean; note?: string | null; revision?: number;
     portalObservation?: { capability: string; status: "supported" | "unsupported"; portalVersion: string };
@@ -1081,6 +1082,8 @@ export async function reportPilotCheck(accountId: string, org: string, rolloutId
 }
 
 export type PromotionCheck = { rolloutId: string; expectedReview: string; toVersion: string };
+export type PromotionAttempt = PromotionCheck & { attemptId: string };
+export type PromotionAttemptState = "unknown" | "closed" | "recorded";
 type PromotionReceipt = PromotionCheck & { orgId: string; promotedAt: number };
 const exactPromotionReceipt = (org: string, check: PromotionCheck, receipt?: PromotionReceipt) =>
   receipt?.orgId === org && receipt.rolloutId === check.rolloutId &&
@@ -1094,12 +1097,30 @@ export async function checkRecordedPromotion(accountId: string, org: string, che
   if (!exactPromotionReceipt(org, check, result?.promotionReceipt)) throw new Error("Portal did not confirm this exact promotion.");
 }
 
-export async function promoteReviewedRollout(accountId: string, org: string, rollout: StagedRollout) {
+export async function promotionAttemptState(accountId: string, org: string, marker: PromotionAttempt, close: boolean): Promise<PromotionAttemptState> {
+  if (getAccount() !== accountId) throw new Error("The Portal account changed.");
+  const { attemptId, expectedReview, toVersion } = marker;
+  const input = { attemptId, expectedReview, toVersion };
+  const route = `/rollouts/${enc(marker.rolloutId)}/promotion-attempt`;
+  const query = close ? "" : `?${new URLSearchParams(input)}`;
+  const result = await req<{ attempt?: PromotionAttempt & { orgId: string; state: PromotionAttemptState; decidedAt: number | null } }>(
+    close ? "POST" : "GET", route + query, close ? input : undefined, accountId);
+  const row = result?.attempt;
+  if (row?.rolloutId !== marker.rolloutId || row.orgId !== org || row.attemptId !== attemptId ||
+    row.expectedReview !== expectedReview || row.toVersion !== toVersion ||
+    (row.state === "unknown" ? close || row.decidedAt !== null :
+      (row.state !== "recorded" && row.state !== "closed") || !Number.isSafeInteger(row.decidedAt) || (row.decidedAt ?? 0) <= 0)) {
+    throw new Error("Portal did not confirm this exact promotion attempt.");
+  }
+  return row.state;
+}
+
+export async function promoteReviewedRollout(accountId: string, org: string, rollout: StagedRollout, attemptId?: string) {
   if (!rollout.promotionReview || !rollout.readyToPromote || getAccount() !== accountId) {
     throw new Error("Review the current pilot checks before promoting.");
   }
   const reply = await req<{ rollout: StagedRollout; promotionReceipt?: PromotionReceipt }>("POST", `/rollouts/${enc(rollout.id)}/promote`,
-    { expectedReview: rollout.promotionReview }, accountId);
+    { expectedReview: rollout.promotionReview, ...(attemptId ? {attemptId} : {}) }, accountId);
   const result = reply?.rollout;
   if (result?.id !== rollout.id || result.orgId !== org || result.toVersion !== rollout.toVersion || result.stage !== "broad" ||
     (rollout.promotionReceiptSupported === true && !exactPromotionReceipt(org,

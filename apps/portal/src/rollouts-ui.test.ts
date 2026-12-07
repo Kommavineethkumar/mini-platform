@@ -472,16 +472,101 @@ it("clears a refused review without automatically promoting the refreshed one", 
   expect(posts()).toHaveLength(1);
 });
 
+it("closes only the reviewed pending attempt after reopen without blocking another rollout", async () => {
+  fx.workspace = "acct/eng";
+  const expectedReview = "a".repeat(64);
+  const toVersion = "2.0.0";
+  const orgId = "org-1";
+  let firstAttempt = "", freshAttempt = "", closes = 0, firstClosed = false, secondBroad = false;
+  const witnesses: string[] = [];
+  const row = (rollout: string) => [...root.querySelectorAll(".portal-list > li")].find(r => r.querySelector("h3")?.textContent === rollout)!;
+  fx.request.mockImplementation(async (_account, method, target, body) => {
+    if (target === path) return { rollouts: ["first", "second"].map(id => ({
+      id, orgId, subject: { id }, toVersion, promotionReceiptSupported: true, promotionAttemptClosureSupported: true,
+      stage: id === "second" && secondBroad ? "broad" : "pilot", readyToPromote: true, promotionReview: expectedReview, pilots: [],
+    })) };
+    if (target === "/rollouts/first/promote") {
+      expect(method).toBe("POST"); expect(body.expectedReview).toBe(expectedReview);
+      if (!firstAttempt) firstAttempt = body.attemptId; else freshAttempt = body.attemptId;
+      throw new Error("Fixture dropped promotion before delivery.");
+    }
+    if (target === "/rollouts/second/promote") {
+      expect(method).toBe("POST"); expect(body.attemptId).not.toBe(firstAttempt);
+      secondBroad = true;
+      return { rollout: { id: "second", orgId, toVersion, stage: "broad" },
+        promotionReceipt: { rolloutId: "second", orgId, toVersion, expectedReview, promotedAt: 42 } };
+    }
+    if (target.startsWith("/rollouts/first/promotion-attempt")) {
+      const id = method === "POST" ? body.attemptId : new URL(target, "http://127.0.0.1").searchParams.get("attemptId");
+      expect(id).toBe(firstAttempt); witnesses.push(method);
+      if (method === "POST") {
+        expect(body).toEqual({ attemptId: firstAttempt, expectedReview, toVersion });
+        closes++; firstClosed = true; throw new Error("Fixture dropped closure reply.");
+      }
+      return { attempt: { rolloutId: "first", orgId, attemptId: firstAttempt, expectedReview, toVersion,
+        state: firstClosed ? "closed" : "unknown", decidedAt: firstClosed ? 43 : null } };
+    }
+    return { listings: [] };
+  });
+  await mount();
+  await vi.waitFor(() => expect(button("Review promotion…", row("first"))?.disabled).toBe(false));
+  await act(async () => { button("Review promotion…", row("first")).click(); });
+  await act(async () => { button("Offer to everyone").click(); });
+  await vi.waitFor(() => expect(button("Check promotion attempt", row("first"))?.disabled).toBe(false));
+  expect(button("Review promotion…", row("first")).disabled).toBe(true);
+  await act(async () => { button("Review promotion…", row("second")).click(); });
+  await act(async () => { button("Offer to everyone").click(); });
+  await vi.waitFor(() => expect(row("second").textContent).toContain("Organisation-wide"));
+  await act(async () => { render(null, root); });
+  await mount();
+  await vi.waitFor(() => expect(button("Check promotion attempt", row("first"))?.disabled).toBe(false));
+  expect(witnesses).toEqual([]);
+  await act(async () => { button("Check promotion attempt", row("first")).click(); });
+  await vi.waitFor(() => expect(button("Review closing this attempt…", row("first"))?.disabled).toBe(false));
+  await act(async () => { button("Review closing this attempt…", row("first")).click(); });
+  expect(closes).toBe(0);
+  expect(dialog().textContent).toContain("2.0.0");
+  await act(async () => { button("Close pending promotion").click(); });
+  await vi.waitFor(() => expect(root.textContent).toContain("hasn’t confirmed"));
+  expect(witnesses).toEqual(["GET", "POST"]);
+  await act(async () => { render(null, root); });
+  await mount();
+  await vi.waitFor(() => expect(button("Check promotion attempt", row("first"))?.disabled).toBe(false));
+  await act(async () => { button("Check promotion attempt", row("first")).click(); });
+  await vi.waitFor(() => expect(root.textContent).toContain("The offer did not change"));
+  expect(witnesses).toEqual(["GET", "POST", "GET"]);
+  expect(closes).toBe(1);
+  expect(posts()).toHaveLength(3);
+  await act(async () => { button("Review promotion…", row("first")).click(); });
+  await act(async () => { button("Offer to everyone").click(); });
+  await vi.waitFor(() => expect(freshAttempt).toMatch(/[a-f0-9-]{36}/));
+  expect(freshAttempt).not.toBe(firstAttempt);
+  expect(row("second").textContent).toContain("Organisation-wide");
+});
+
 if (process.env.MINI_P89_PROMOTE_PORTAL) it("promotes the reviewed checks through real Portal Catalog", async () => {
   const url = new URL(process.env.MINI_P89_PROMOTE_PORTAL!);
   const { MINI_P89_ROLLOUT_TOKEN: token, MINI_P89_ROLLOUT_ORG: org } = process.env;
   if (!token || !org || url.protocol !== "http:" || url.hostname !== "127.0.0.1" || !url.port) throw new Error("Expected disposable Portal.");
   fx.org = org; fx.workspace = "fixture/account-workspace";
-  let reads = 0;
+  let reads = 0, forwardedPromotions = 0, closeWrites = 0;
+  let firstAttempt: string | undefined;
   fx.request.mockImplementation((_account, method, path: string, body) => new Promise((resolve, reject) => {
-    const receipt = method === "GET" && /^\/rollouts\/[a-zA-Z0-9_-]+\/promotion-receipt\?expectedReview=[a-f0-9]{64}$/.test(path);
-    if (method === "GET" && !receipt && path !== `/orgs/${encodeURIComponent(org)}/rollouts`) { resolve({ listings: [] }); return; }
-    if (receipt) reads++;
+    const attempt = /^\/rollouts\/[a-zA-Z0-9_-]+\/promotion-attempt(?:\?|$)/.test(path);
+    const promote = method === "POST" && /^\/rollouts\/[a-zA-Z0-9_-]+\/promote$/.test(path);
+    if (method === "GET" && !attempt && path !== `/orgs/${encodeURIComponent(org)}/rollouts`) { resolve({ listings: [] }); return; }
+    if (method === "POST" && !attempt && !promote) { reject(new Error("Unexpected fixture mutation.")); return; }
+    if (method === "GET" && attempt) reads++;
+    if (promote) {
+      if (!body.attemptId) { reject(new Error("Expected an exact promotion attempt.")); return; }
+      if (!firstAttempt) { firstAttempt = body.attemptId; reject(new Error("Fixture withheld the first promotion.")); return; }
+      if (firstAttempt === body.attemptId) { reject(new Error("Unexpected replay of closed attempt.")); return; }
+      forwardedPromotions++;
+    }
+    if (method === "POST" && attempt) {
+      if (firstAttempt !== body.attemptId) { reject(new Error("Unexpected close target.")); return; }
+      closeWrites++;
+    }
     const req = httpRequest(url.origin + url.pathname.replace(/\/$/, "") + path, { method,
       headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
     }, res => {
@@ -491,7 +576,7 @@ if (process.env.MINI_P89_PROMOTE_PORTAL) it("promotes the reviewed checks throug
         try {
           const data = JSON.parse(bytes);
           if ((res.statusCode ?? 500) >= 400) reject({ ...data.error, status: res.statusCode });
-          else if (method === "POST" && path.endsWith("/promote")) reject(new Error("Fixture dropped confirmation."));
+          else if (method === "POST") reject(new Error("Fixture dropped confirmation."));
           else resolve(data);
         } catch (e) { reject(e); }
       });
@@ -506,14 +591,33 @@ if (process.env.MINI_P89_PROMOTE_PORTAL) it("promotes the reviewed checks throug
   expect(dialog().textContent).toContain("check 9");
   expect(posts()).toHaveLength(0);
   await act(async () => { button("Offer to everyone").click(); });
-  await vi.waitFor(() => expect(root.textContent).toContain("Organisation-wide"));
+  await vi.waitFor(() => expect(button("Check promotion attempt")?.disabled).toBe(false));
+  expect(root.textContent).not.toContain("Organisation-wide");
   expect(reads).toBe(0);
+  await act(async () => { button("Check promotion attempt").click(); });
+  await vi.waitFor(() => expect(button("Review closing this attempt…")?.disabled).toBe(false));
+  await act(async () => { button("Review closing this attempt…").click(); });
+  await act(async () => { button("Close pending promotion").click(); });
+  await vi.waitFor(() => expect(root.textContent).toContain("hasn’t confirmed"));
+  expect(closeWrites).toBe(1);
   await act(async () => { render(null, root); });
   await mount();
-  await vi.waitFor(() => expect(button("Check recorded promotion")?.disabled).toBe(false));
-  expect(reads).toBe(0);
-  await act(async () => { button("Check recorded promotion").click(); });
-  await vi.waitFor(() => expect(root.textContent).toContain("Promotion to 2.0.0 was recorded"));
+  await vi.waitFor(() => expect(button("Check promotion attempt")?.disabled).toBe(false));
   expect(reads).toBe(1);
-  expect(posts()).toHaveLength(1);
+  await act(async () => { button("Check promotion attempt").click(); });
+  await vi.waitFor(() => expect(root.textContent).toContain("The offer did not change"));
+  expect(forwardedPromotions).toBe(0);
+  await act(async () => { button("Review promotion…").click(); });
+  await act(async () => { button("Offer to everyone").click(); });
+  await vi.waitFor(() => expect(root.textContent).toContain("Organisation-wide"));
+  await act(async () => { render(null, root); });
+  await mount();
+  await vi.waitFor(() => expect(button("Check promotion attempt")?.disabled).toBe(false));
+  expect(reads).toBe(2);
+  await act(async () => { button("Check promotion attempt").click(); });
+  await vi.waitFor(() => expect(root.textContent).toContain("Promotion to 2.0.0 was recorded"));
+  expect(reads).toBe(3);
+  expect(posts()).toHaveLength(3);
+  expect(forwardedPromotions).toBe(1);
+  expect(closeWrites).toBe(1);
 });
