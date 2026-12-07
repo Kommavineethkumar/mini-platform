@@ -493,9 +493,9 @@
     },
     "apps/vault/src/styles.css": {
       "color": 1,
-      "fontSize": 17,
+      "fontSize": 16,
       "radius": 10,
-      "spacing": 13,
+      "spacing": 12,
       "shadow": 2
     },
     "apps/voice/src/styles.css": {

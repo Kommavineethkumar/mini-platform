@@ -1,5 +1,5 @@
 import "@mini/kit";
-import { Icon, IconSwapButton, ProgressRing, inShell } from "@mini/kit";
+import { EmptyPanel, Icon, IconSwapButton, ProgressRing, inShell } from "@mini/kit";
 import { mini, type VaultItemMeta } from "@mini/sdk";
 import { render } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -440,12 +440,10 @@ export function App() {
                 <Icon name="right" size={13} />
               </button>
             </div>)}
-          </div> : <div class="empty">
-            <span class="empty-icon" aria-hidden="true"><Icon name={vault.items.length ? "search" : "lock"} size={18} /></span>
-            <strong>{vault.items.length ? "No matches found" : "Your vault is ready for its first item"}</strong>
-            <p>{vault.items.length ? "Try another search or filter." : "Save logins, API keys, and secure notes in your encrypted vault."}</p>
-            {!vault.items.length && <button type="button" class="secondary-button" onClick={startCreate}><Icon name="plus" size={13} /> Add first item</button>}
-          </div>)}
+          </div> : <EmptyPanel size="compact" icon={vault.items.length ? "search" : "lock"}
+            title={vault.items.length ? "No matches found" : "Your vault is ready for its first item"}
+            body={vault.items.length ? "Try another search or filter." : "Save logins, API keys, and secure notes in your encrypted vault."}
+            action={vault.items.length ? undefined : { label: "Add first item", icon: "plus", onClick: startCreate }} />)}
 
           {detail && <section class="detail" aria-label="Item details">
             <span class="sr-only">ITEM DETAILS</span>
