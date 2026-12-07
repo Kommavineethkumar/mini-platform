@@ -732,6 +732,8 @@ pub struct Native {
     island_on: bool,
     /// The island shows its expanded card (the pointer is over it).
     island_expanded: bool,
+    /// A disposable desktop rehearsal leaves system services alone.
+    desktop_services: bool,
     /// In-memory clipboard history (cleared immediately when locked).
     clipboard: crate::clipboard::ClipboardHistory,
     /// Cached list of installed OS applications and when it was last refreshed.
@@ -816,6 +818,7 @@ pub struct MainView<'a> {
     pub window: Rc<Window>,
     pub profile: &'a Path,
     pub dev_tools: bool,
+    pub desktop_services: bool,
     pub make_ipc: MakeIpc,
     pub notify: Notify,
     /// The window is glass: the shell keeps its chrome transparent (macOS vibrancy, Windows Mica or Acrylic).
@@ -838,6 +841,7 @@ struct ShellSpec {
     setup: ShellSetup,
     host_url: String,
     dev_tools: bool,
+    desktop_services: bool,
     vibrant: bool,
     ipc: Box<dyn Fn(String) + 'static>,
     /// The per-window secret the shell's init script adds to every IPC message.
@@ -921,7 +925,7 @@ pub fn confine_download(downloads: &Path, wanted: &Path) -> PathBuf {
 
 impl Native {
     pub fn new(view: MainView<'_>, registry: Registry, sink: Arc<dyn EventSink>) -> anyhow::Result<Native> {
-        let MainView { window, profile, dev_tools, make_ipc, notify, vibrant, environments, environment, #[cfg(windows)] backdrop } = view;
+        let MainView { window, profile, dev_tools, desktop_services, make_ipc, notify, vibrant, environments, environment, #[cfg(windows)] backdrop } = view;
         #[allow(unused_mut)]
         let mut contexts = Contexts::new(profile);
 
@@ -947,6 +951,7 @@ impl Native {
             ),
             host_url: binding.url.clone(),
             dev_tools,
+            desktop_services,
             vibrant,
             ipc: make_ipc(main_sender.clone(), Rc::downgrade(&window)),
             ipc_nonce,
@@ -978,6 +983,7 @@ impl Native {
             island: None,
             island_on: false,
             island_expanded: false,
+            desktop_services,
             clipboard: crate::clipboard::ClipboardHistory::default(),
             system_apps: Vec::new(),
             system_apps_scanned_at: None,
@@ -1157,7 +1163,7 @@ impl Native {
             .with_incognito(true)
             .with_devtools(true)
             .with_bounds(full.to_rect())
-            .with_clipboard(true)
+            .with_clipboard(self.desktop_services)
             .with_accept_first_mouse(true)
             .with_navigation_handler(move |u| inspector_navigation_allowed(&u, navigation_port.load(std::sync::atomic::Ordering::Relaxed)))
             .with_new_window_req_handler(|_, _| NewWindowResponse::Deny);
@@ -1586,6 +1592,7 @@ impl Native {
             ),
             host_url: binding.url.clone(),
             dev_tools: self.dev_tools,
+            desktop_services: self.desktop_services,
             vibrant: self.vibrant,
             ipc: (self.make_ipc)(sender.clone(), Rc::downgrade(&window)),
             ipc_nonce,
@@ -2432,6 +2439,7 @@ impl Native {
             ),
             host_url: binding.url.clone(),
             dev_tools: self.dev_tools,
+            desktop_services: self.desktop_services,
             vibrant: self.vibrant,
             ipc: (self.make_ipc)(sender.clone(), Rc::downgrade(&window)),
             ipc_nonce,
@@ -2598,6 +2606,7 @@ impl Native {
             ),
             host_url: self.environments.local.url.clone(),
             dev_tools: self.dev_tools,
+            desktop_services: self.desktop_services,
             vibrant: self.vibrant,
             ipc: (self.make_ipc)(sender.clone(), Rc::downgrade(&window)),
             ipc_nonce,
@@ -2628,6 +2637,7 @@ impl Native {
     /// reads `/Applications` and friends on a background thread, never on the main thread, and only one runs at a time;
     /// its result comes back as [`NativeNote::SystemAppsScanned`]. Until then the cached list is what is shown.
     pub fn refresh_system_apps(&mut self, force: bool) {
+        if !self.desktop_services { return; }
         use std::sync::atomic::Ordering;
         let stale = self.system_apps_scanned_at.is_none_or(|at| at.elapsed() > std::time::Duration::from_secs(60));
         if !(force || stale) || self.system_apps_scanning.swap(true, Ordering::AcqRel) {
@@ -2922,7 +2932,7 @@ impl Native {
     }
 
     pub fn sync_background_snapshot(&mut self, snap: &mini_host::background::Snapshot) {
-        self.island_on = snap.prefs.island;
+        self.island_on = self.desktop_services && snap.prefs.island;
         let locked = snap.glance.locked;
         self.locked = locked;
         self.last_snapshot = if locked {
@@ -2965,7 +2975,7 @@ impl Native {
     pub fn clear_clipboard(&mut self) {
         self.clipboard.clear();
         #[cfg(target_os = "macos")]
-        crate::macos::clear_pasteboard();
+        if self.desktop_services { crate::macos::clear_pasteboard(); }
         let empty_cb = scripts::clipboard_history_script(&json!([]));
         if let Some(p) = &self.palette {
             let _ = p.view.evaluate_script(&empty_cb);
@@ -2977,6 +2987,7 @@ impl Native {
     /// window on screen. A hidden, minimized, covered or background Mini does not wake the main thread for it; it looks
     /// at once when the app becomes active ([`Native::poll_clipboard_now`]) or a window shows.
     fn clipboard_watched(&self) -> bool {
+        if !self.desktop_services { return false; }
         clipboard_watch_needed(
             cfg!(target_os = "macos") && !self.locked,
             self.palette.as_ref().is_some_and(|p| p.shown),
@@ -3006,7 +3017,7 @@ impl Native {
     }
 
     fn poll_clipboard(&mut self) {
-        if self.locked {
+        if !self.desktop_services || self.locked {
             return;
         }
         #[cfg(target_os = "macos")]
@@ -3380,6 +3391,10 @@ impl Native {
                 let r = self.child(&id).and_then(|_| self.shared.hold(&id, &request_id));
                 answer(&slot, r);
             }
+            NativeCmd::PickFiles { .. } | NativeCmd::CookiesExport { .. } | NativeCmd::ClearStore { .. } | NativeCmd::CookiesImport { .. }
+                if !self.desktop_services => {
+                    answer(&slot, Err(MiniError::forbidden("Access to system files or persistent website data is unavailable in a desktop rehearsal.")));
+                }
             NativeCmd::PickFiles { window, multiple, accept } => match self.windows.get(&window) {
                 Some(w) => {
                     let slot = slot.clone();
@@ -3569,6 +3584,9 @@ impl Native {
                 Ok(json!({ "closed": self.close_inspectors_for_page(&page_id) }))
             }
             NativeCmd::Navigate { id, url } => {
+                if !self.desktop_services && !crate::ops::allow_shell_navigation(&self.environments.local.url, &url) {
+                    return Err(MiniError::forbidden("Desktop rehearsals can open only fixture pages."));
+                }
                 let c = self.child(&id)?;
                 c.view.load_url(&url).map_err(to_mini)?;
                 self.registry.set_loading(&id, true);
@@ -3751,6 +3769,10 @@ impl Native {
         let window = w.window.clone();
         #[cfg(target_os = "linux")]
         let layer = w.layer.clone();
+        let fixture_origin = (!self.desktop_services).then(|| self.environments.local.url.clone());
+        if fixture_origin.as_deref().is_some_and(|origin| !crate::ops::allow_shell_navigation(origin, url)) {
+            return Err(MiniError::forbidden("Desktop rehearsals can open only fixture pages."));
+        }
 
         // While its window is occluded a new page starts hidden; it appears when the overlay closes.
         let shown = visible && !w.occlusion.hiding();
@@ -3761,14 +3783,15 @@ impl Native {
         #[cfg(target_os = "macos")]
         let first = Bounds { x: 0.0, y: 0.0, ..first };
         // The builder borrows `self.contexts` (Linux); everything else is a clone or a disjoint field.
-        let builder = builder_for(&mut self.contexts, store)
+        let builder = builder_for(&mut self.contexts, if self.desktop_services { store } else { Store::Private })
             .with_url(url)
             .with_bounds(first.to_rect())
             .with_visible(shown)
             .with_focused(false)
             .with_accept_first_mouse(true)
             .with_back_forward_navigation_gestures(true)
-            .with_navigation_handler(|url| allow_child_navigation(&url))
+            .with_navigation_handler(move |url| fixture_origin.as_deref()
+                .map_or_else(|| allow_child_navigation(&url), |origin| crate::ops::allow_shell_navigation(origin, &url)))
             .with_on_page_load_handler({
                 let (em, reg, active, id) = (em.clone(), reg.clone(), active.clone(), id.to_string());
                 move |event, url| match event {
@@ -3999,9 +4022,10 @@ fn clipboard_history_windows<'a>(windows: impl IntoIterator<Item = (&'a str, Opt
 /// The shell webview of a window (the main one, or a pop-out's): token injection, the IPC nonce, navigation
 /// limited to the host's origin, links out to the system browser. Linux also gets the overlay for pages.
 fn build_shell(contexts: &mut Contexts, window: &Window, spec: ShellSpec) -> anyhow::Result<(WebView, Layer)> {
-    let ShellSpec { window_id, env, url, setup, host_url, dev_tools, vibrant, ipc, ipc_nonce, notify } = spec;
+    let ShellSpec { window_id, env, url, mut setup, host_url, dev_tools, desktop_services, vibrant, ipc, ipc_nonce, notify } = spec;
     // Another computer's shell: no programmatic clipboard, and only plain web links leave for the system browser.
     let remote = env.is_some();
+    setup.engine_clipboard_off |= !desktop_services;
     let steps = setup.build_steps();
     #[cfg(not(target_os = "macos"))]
     let _ = env;
@@ -4021,7 +4045,11 @@ fn build_shell(contexts: &mut Contexts, window: &Window, spec: ShellSpec) -> any
             // A remote environment's shell is served from `127.0.0.1:<port>`, and ports are reused: its storage
             // (localStorage, IndexedDB, cookies) lives in a store of its own environment, never the local shell's
             // nor a removed environment's that had the same port.
-            WebViewBuilder::new().with_data_store_identifier(env.map_or(SHELL_STORE_ID, |env| environment_store_id(env.as_str())))
+            if desktop_services {
+                WebViewBuilder::new().with_data_store_identifier(env.map_or(SHELL_STORE_ID, |env| environment_store_id(env.as_str())))
+            } else {
+                WebViewBuilder::new().with_incognito(true)
+            }
         };
         // The shell is a page of Mini, not a browser: no F5, Ctrl+F, Ctrl+P or F12 of Edge's own. Every window's
         // shell shares the first one's environment (one set of browser processes) once there is one.
@@ -4047,7 +4075,7 @@ fn build_shell(contexts: &mut Contexts, window: &Window, spec: ShellSpec) -> any
             reload_note(NativeNote::ShellLoading { win: window_id.clone() });
         }
     })
-    .with_clipboard(!remote)
+    .with_clipboard(desktop_services && !remote)
     .with_accept_first_mouse(true)
     .with_bounds(full.to_rect())
     .with_ipc_handler({
@@ -4067,6 +4095,7 @@ fn build_shell(contexts: &mut Contexts, window: &Window, spec: ShellSpec) -> any
     // system browser instead (the same rule as its links), so it can never show anything but its endpoint.
     .with_navigation_handler(move |url| match crate::ipc::shell_navigation(&nav_host, &url, remote) {
         crate::ipc::Navigation::Allow => true,
+        crate::ipc::Navigation::OpenOutside if !desktop_services => false,
         crate::ipc::Navigation::OpenOutside => {
             if let Err(e) = crate::ipc::open_external(&url) {
                 tracing::debug!("not opening a link from the shell: {}", e.message);
@@ -4081,7 +4110,7 @@ fn build_shell(contexts: &mut Contexts, window: &Window, spec: ShellSpec) -> any
     })
     .with_new_window_req_handler(move |url, _features| {
         // `target="_blank"` links in the shell open in the system browser.
-        if url.starts_with(&ext_host) {
+        if !desktop_services || url.starts_with(&ext_host) {
             return NewWindowResponse::Deny;
         }
         if remote && !crate::ipc::remote_link_allowed(&url) {
@@ -4107,6 +4136,9 @@ fn build_shell(contexts: &mut Contexts, window: &Window, spec: ShellSpec) -> any
                 // Once per window that lacks a switch (no page data), so no such remote window is silent.
                 let off = crate::macos::switch_off_script_clipboard(view);
                 if !off.all() {
+                    if !desktop_services {
+                        anyhow::bail!("This WebKit cannot isolate script clipboard access for a desktop rehearsal.");
+                    }
                     tracing::warn!(?off, "this WebKit lacks an engine clipboard switch: a remote window is then only script-guarded");
                 }
             }

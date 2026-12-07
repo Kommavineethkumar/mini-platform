@@ -371,6 +371,35 @@ pub fn run(builder: HostBuilder, opts: DesktopOptions) -> anyhow::Result<()> {
 
 /// Like [`run`], with a callback that runs on the main thread right before the event loop starts.
 pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(Ready)) -> anyhow::Result<()> {
+    run_inner(builder, opts, on_ready, true)
+}
+
+/// Opt-in entry for a native smoke fixture. Never takes a caller's Mini profile.
+/// This isolates the desktop's OS services, not arbitrary fixture code or web content.
+#[cfg(all(feature = "desktop-rehearsal", target_os = "macos"))]
+pub fn run_rehearsal(on_ready: impl FnOnce(Ready)) -> anyhow::Result<()> {
+    let (profile, builder) = new_rehearsal_host()?;
+    let result = run_inner(builder, DesktopOptions {
+        title: format!("Mini desktop rehearsal {}", std::process::id()),
+        dev_tools: false,
+    }, on_ready, false);
+    drop(profile);
+    result
+}
+
+#[cfg(all(feature = "desktop-rehearsal", target_os = "macos"))]
+fn new_rehearsal_host() -> anyhow::Result<(tempfile::TempDir, HostBuilder)> {
+    let profile = tempfile::Builder::new().prefix("mini-desktop-rehearsal-").tempdir()?;
+    let mut builder = HostBuilder::new(profile.path()).port(0).ui_dir(None)
+        .memory_keystore().detect_agents(false).write_runtime_file(false)
+        .capabilities(mini_host::default_capabilities().into_iter()
+            .filter(|cap| cap.id() == "storage.kv")
+            .collect());
+    builder.model_discovery_targets.clear();
+    Ok((profile, builder))
+}
+
+fn run_inner(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnce(Ready), desktop_services: bool) -> anyhow::Result<()> {
     // Startup milestones (debug log): window created, host up, shell URL loading, window shown.
     let started = Instant::now();
     let since = |what: &str| tracing::debug!(ms = started.elapsed().as_millis() as u64, "startup: {what}");
@@ -415,10 +444,10 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
     // What the OS can do for background Mini (the login item's status asks SMAppService / launchd, the tray host may ask
     // D-Bus) is read on another thread while the host starts; the window needs it only after.
     let bg_paths = bgrun::paths(&profile);
-    let facts_probe = {
+    let facts_probe = desktop_services.then(|| {
         let paths = bg_paths.clone();
         std::thread::Builder::new().name("mini-bg-facts".into()).spawn(move || bgrun::initial_facts(&paths))
-    };
+    });
     // The host comes up on its own thread (profile lock, store, app readiness, then the listener) while this thread opens
     // the window hidden; nothing is shown, and no shell URL or token exists here, until it is up. A host that fails
     // ends the launch with the window never shown.
@@ -511,13 +540,17 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
     // login item (`--background`) with the setting on opens without a window.
     let bg_handle = running.background();
     let delivery = running.delivery();
-    let facts = facts_probe.ok().and_then(|t| t.join().ok()).unwrap_or_else(|| bgrun::initial_facts(&bg_paths));
+    let facts = if desktop_services {
+        facts_probe.and_then(Result::ok).and_then(|t| t.join().ok()).unwrap_or_else(|| bgrun::initial_facts(&bg_paths))
+    } else {
+        bgrun::Facts { tray: Err("Unavailable in a desktop rehearsal.".into()), login: None }
+    };
     let facts: bgrun::SharedFacts = Arc::new(Mutex::new(facts));
     facts.lock().unwrap_or_else(|e| e.into_inner()).report(&bg_handle);
     // Settings only: the counts are SQLite reads the first window does not need; the watcher sends them at once.
-    let initial = bgrun::startup_snapshot(&bg_handle);
+    let initial = if desktop_services { bgrun::startup_snapshot(&bg_handle) } else { bg_handle.snapshot() };
     let icon_possible = facts.lock().unwrap_or_else(|e| e.into_inner()).tray.is_ok();
-    let login_launch = background::background_flag(std::env::args()) || crate::bgrun::launched_by_login_item(&facts);
+    let login_launch = desktop_services && (background::background_flag(std::env::args()) || crate::bgrun::launched_by_login_item(&facts));
     let start_hidden = background::start_hidden(login_launch, &initial.prefs, icon_possible);
 
     // Requests from a shell page: one handler per webview, carrying the identity of the page it was built for
@@ -587,7 +620,7 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
             window,
             profile: &profile,
             environments: Environments {
-                manager: running.environments(),
+                manager: if desktop_services { running.environments() } else { None },
                 runtime: rt.handle().clone(),
                 local: Binding::local(&host_url, &running.shell_token),
                 opened: {
@@ -599,6 +632,7 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
             },
             environment: saved.environment,
             dev_tools: opts.dev_tools,
+            desktop_services,
             make_ipc,
             notify,
             vibrant,
@@ -645,7 +679,15 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
             bgrt.started_without_dock();
         }
     }
-    rt.spawn(bgrun::watch(bg_handle.clone(), proxy.clone(), facts, bg_paths, bgrt.shown_watch()));
+    if desktop_services {
+        rt.spawn(bgrun::watch(bg_handle.clone(), proxy.clone(), facts, bg_paths, bgrt.shown_watch()));
+    } else {
+        let quit = Mutex::new(proxy.clone());
+        rt.spawn(async move {
+            tokio::time::sleep(Duration::from_secs(60)).await;
+            let _ = quit.lock().unwrap_or_else(|e| e.into_inner()).send_event(UserEvent::Quit);
+        });
+    }
     // Native OS notifications (P3d): the host decides, this draws; the window events below tell the host when Mini is focused.
     // A desktop that is the client of remote environments also draws their notices; a click on one comes back here.
     let remote_notices = running.environments().map(|manager| {
@@ -657,7 +699,9 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
             }),
         }
     });
-    crate::notifications::start(delivery.clone(), remote_notices, rt.handle());
+    if desktop_services {
+        crate::notifications::start(delivery.clone(), remote_notices, rt.handle());
+    }
     let rt_handle = rt.handle().clone();
     // Pop-out windows are kept per workspace: the one active now picks the set that comes back at launch, and a switch
     // later swaps the sets.
@@ -698,14 +742,16 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
                 }
                 native.sync_background_snapshot(bgrt.snapshot());
                 native.sync_island(target);
-                let s = shortcuts.get_or_insert_with(|| {
-                    let sp = Mutex::new(proxy.clone());
-                    crate::shortcuts::Shortcuts::for_session(Arc::new(move |note| {
-                        let _ = sp.lock().unwrap_or_else(|e| e.into_inner()).send_event(UserEvent::Shortcut(note));
-                    }))
-                });
-                let palette_accel = if cfg!(target_os = "macos") { "Super+Shift+KeyK" } else { "Control+Shift+KeyK" };
-                s.register("palette", palette_accel);
+                if desktop_services {
+                    let s = shortcuts.get_or_insert_with(|| {
+                        let sp = Mutex::new(proxy.clone());
+                        crate::shortcuts::Shortcuts::for_session(Arc::new(move |note| {
+                            let _ = sp.lock().unwrap_or_else(|e| e.into_inner()).send_event(UserEvent::Shortcut(note));
+                        }))
+                    });
+                    let palette_accel = if cfg!(target_os = "macos") { "Super+Shift+KeyK" } else { "Control+Shift+KeyK" };
+                    s.register("palette", palette_accel);
+                }
                 native.resize_main();
                 // The pop-outs that were open in this workspace at the last quit come back.
                 let reopen = finisher.running.as_ref().is_some_and(|host| host.reopen_windows_and_tabs());
@@ -716,11 +762,13 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
                 // The main window (on local until then) goes back to its remembered environment in the background.
                 native.start_main_restore();
                 // The installed apps are scanned in the background now, so the first palette already lists them.
-                native.refresh_system_apps(true);
+                if desktop_services {
+                    native.refresh_system_apps(true);
+                }
                 // The default engine's personal browser is started a few seconds from now, off the startup path, so the
                 // first page skips the cold start. Not for a background launch (no window to open pages in) and not
                 // under memory pressure or in Low Power Mode (checked when the time comes).
-                if crate::engine_warmup::should_prewarm(native.main_visible(), crate::memory_pressure::PressureLevel::Normal, false) {
+                if desktop_services && crate::engine_warmup::should_prewarm(native.main_visible(), crate::memory_pressure::PressureLevel::Normal, false) {
                     let engines = mini_host::engines::WebviewRouter(engines.0.clone());
                     rt_handle.spawn(async move {
                         tokio::time::sleep(crate::engine_warmup::PREWARM_AFTER).await;
@@ -748,6 +796,7 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
                 ipc::Verdict::Run(msg) => {
                     let win = sender.window().to_string();
                     match msg {
+                        ShellIpc::OpenExternal(_) | ShellIpc::LaunchSystemApp { .. } | ShellIpc::Shortcut(_) if !desktop_services => {}
                         ShellIpc::OpenExternal(url) => {
                             if let Err(e) = ipc::open_external(&url) {
                                 tracing::debug!("could not open a link: {}", e.message);
@@ -1154,7 +1203,9 @@ pub fn run_with(builder: HostBuilder, opts: DesktopOptions, on_ready: impl FnOnc
             Event::UserEvent(UserEvent::Background(snap)) => {
                 native.sync_background_snapshot(&snap);
                 native.sync_island(target);
-                bgrt.apply(snap);
+                if desktop_services {
+                    bgrt.apply(snap);
+                }
             }
             Event::UserEvent(UserEvent::WorkspaceChanged(ws)) => native.set_pop_workspace(target, &ws, finisher.running.as_ref().is_some_and(|host| host.reopen_windows_and_tabs())),
             Event::UserEvent(UserEvent::MemoryPressure(level)) => native.release_hidden_aux_now(level),
@@ -1643,4 +1694,30 @@ mod move_tests {
         eprintln!("launch snapshot work on the main thread: before {before:?} (2 full reads), after {after:?} (settings only)");
         rt.block_on(running.stop()).unwrap();
     }
+}
+
+#[cfg(all(test, feature = "desktop-rehearsal", target_os = "macos"))]
+#[tokio::test]
+async fn rehearsal_hosts_have_private_temporary_profiles_and_no_system_providers() -> anyhow::Result<()> {
+    let (first, builder) = new_rehearsal_host()?;
+    let (second, _) = new_rehearsal_host()?;
+    assert_ne!(first.path(), second.path());
+    assert_eq!(builder.profile_dir, first.path());
+    assert_eq!(builder.port, 0);
+    assert!(!builder.detect_agents);
+    assert!(builder.model_discovery_targets.is_empty());
+    assert!(builder.os_keystore.is_some());
+    assert!(!builder.write_runtime_file);
+    assert!(builder.ui_dir.is_none());
+    assert_eq!(builder.capabilities.iter().map(|cap| cap.id()).collect::<Vec<_>>(), ["storage.kv"]);
+    let running = builder.build()?.serve().await?;
+    assert!(running.url().starts_with("http://127.0.0.1:"));
+    assert!(!first.path().join("runtime.json").exists());
+    running.shutdown.shutdown();
+    running.wait().await?;
+    let first_path = first.path().to_path_buf();
+    drop(first);
+    assert!(!first_path.exists());
+    assert!(second.path().exists());
+    Ok(())
 }

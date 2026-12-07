@@ -72,6 +72,9 @@ mod second_launch;
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 pub use app::{run, run_with, Ready};
 
+#[cfg(all(feature = "desktop-rehearsal", target_os = "macos"))]
+pub use app::run_rehearsal;
+
 #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
 pub fn run(_builder: mini_host::HostBuilder, _opts: DesktopOptions) -> anyhow::Result<()> {
     anyhow::bail!("The Mini desktop window supports macOS, Linux and Windows. Use `mini serve` and open the shell in a browser.")

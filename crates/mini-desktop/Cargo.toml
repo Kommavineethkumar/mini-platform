@@ -6,6 +6,9 @@ license.workspace = true
 publish = false
 description = "Mini desktop window (WRY/Tao) and native webviews for host.webview."
 
+[features]
+desktop-rehearsal = ["dep:tempfile"]
+
 [dependencies]
 mini-contract = { workspace = true }
 mini-host = { workspace = true }
@@ -14,6 +17,7 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
+tempfile = { workspace = true, optional = true }
 wry = { workspace = true }
 tao = { workspace = true }
 # System-wide shortcuts (macOS Carbon, Windows RegisterHotKey, X11 XGrabKey; press and release). Wayland uses the GlobalShortcuts portal over zbus below.
