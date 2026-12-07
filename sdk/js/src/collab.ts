@@ -30,6 +30,8 @@ export interface CollabRoomOptions<_T = unknown> {
   policy?: CollabRoomPolicy;
   /** Presence heartbeat. Default 20 s; 0 disables presence. */
   presenceMs?: number;
+  /** Announce confirmation of optimistic exact sets, even when only the sequence and pending status changed. */
+  notifySetConfirmation?: boolean;
   /** Max serialized entry size. Default 32 KB (hard cap 64 KB). */
   maxEntryBytes?: number;
   /** Verify an exact existing team room without presence, shared writes, or automatic recovery. */
@@ -1671,8 +1673,9 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
         const next = pending.get(k);
         if (next && next !== op) rebase(next);
         const won = applyOp(doc, op, me);
-        // Show theirs when someone's later write already landed, and the portal's merge when it merged ours.
-        if (isMine) { pending.delete(k); if (!won || accepted?.value !== undefined) stale.push(k); }
+        // An exact set also changes visible metadata from tentative to a confirmed sequence even when its value is identical.
+        // Merged writes retain the older notification behavior; this matters for strict reviewed changes.
+        if (isMine) { pending.delete(k); if (!won || accepted?.value !== undefined || (opts.notifySetConfirmation && op.op === "set" && op.base === undefined)) stale.push(k); }
         return;
       }
       const r = rejected.get(i);
