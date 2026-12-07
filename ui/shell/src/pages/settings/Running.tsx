@@ -2,7 +2,7 @@
 // what it uses, plus Pause, Resume, Run now and Turn off. A third-party service stays off until it is turned on here. The page
 // follows `running.changed` and checks again every few seconds so "next run" stays honest.
 import { useEffect, useState } from "preact/hooks";
-import { Button, ErrorNote, Pill, textPx } from "@mini/kit";
+import { Button, EmptyPanel, ErrorNote, Pill, textPx } from "@mini/kit";
 import type { RunningRow } from "@mini/types";
 import { api } from "../../api/client";
 import { eventTaps, runningTick, scheduleTick } from "../../state/store";
@@ -51,7 +51,7 @@ export function Running(props: { toast: PageProps["toast"] }) {
       <SettingGroup id="running-list" title="Services and tasks" sub={summaryLine(list)}>
         <Setting id="running-how" title="When they run" sub="While Mini is running. Apps from outside Mini stay off until you turn them on."
           help="They run while Mini is running, even with no window open when you keep Mini in the background, and stop when you quit Mini." />
-        {rows.length === 0 && <div class="muted" style={{ fontSize: "var(--fs-sm)", padding: "var(--sp-1) 0 var(--sp-35)" }}>{list ? "Nothing here works in the background yet. An app that does shows up here after you install it." : "Loading..."}</div>}
+        {rows.length === 0 && <EmptyPanel size="compact" icon={null} title={list ? "Nothing here works in the background yet." : "Loading..."} body={list ? "An app that does shows up here after you install it." : undefined} />}
         <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)", padding: "var(--sp-1) 0 var(--sp-35)" }}>
           {rows.map((r) => <Row key={r.appId} r={r} now={now} paused={paused} busy={act.busy} onPress={(id) => void press(r, id)} />)}
         </div>

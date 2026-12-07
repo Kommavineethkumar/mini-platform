@@ -1,7 +1,7 @@
 // About: version and Licences (docs/LICENSING.md "About > Licences", PL-36, PL-37).
 // The notices are embedded in the host binary and served at /licenses/*, so this works in the desktop window and in `mini serve`.
 import { useState } from "preact/hooks";
-import { Button, ErrorNote, Field, textPx } from "@mini/kit";
+import { Button, EmptyPanel, ErrorNote, Field, textPx } from "@mini/kit";
 import { hostUrl } from "../../api/client";
 import { status as statusSignal } from "../../state";
 import { useLoad } from "../common/hooks";
@@ -84,7 +84,7 @@ export function Licences({ data }: { data: Licenses }) {
           <div class="muted" style={{ fontSize: "var(--fs-sm)" }} role="status">{hits.length === data.components.length ? `${hits.length} packages` : `${hits.length} of ${data.components.length} packages`}</div>
           <div>{hits.slice(0, shown).map((c) => <Row key={`${c.kind}:${c.name}@${c.version}`} c={c} texts={data.texts} />)}</div>
           {hits.length > shown && <div><Button onClick={() => setShown(shown + PAGE)}>Show more</Button></div>}
-          {!hits.length && <div class="muted">No package matches "{q}".</div>}
+          {!hits.length && <EmptyPanel size="compact" icon={null} title={<>No package matches "{q}".</>} />}
         </div>
       </SettingGroup>
       <SettingGroup id="engine-packs" title="Engine packs">
