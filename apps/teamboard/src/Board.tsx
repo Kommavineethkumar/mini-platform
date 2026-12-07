@@ -786,6 +786,11 @@ export function Board({ ctx }: { ctx: Ctx }) {
     else if (intent === "view") chooseView(nextView(view));
     else if (intent === "undo") undoMove();
     else if (intent === "help") setHelpOpen(true);
+    else if (intent === "edit") {
+      // e opens the focused card's sheet, where its fields are edited; with nothing focused it does nothing
+      const id = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>("[data-task]")?.dataset.task;
+      if (id) setOpenId(id);
+    }
     else if (intent === "next" || intent === "prev") {
       const els = [...document.querySelectorAll<HTMLElement>("[data-task]")];
       const cur = els.findIndex((n) => n === document.activeElement || n.contains(document.activeElement));

@@ -35,6 +35,8 @@ export class Store {
   /** Last thing announced to screen readers (moves, resizes, adds). */
   readonly announce = signal("");
   readonly toastText = signal<string | undefined>(undefined);
+  /** The layout from before the last preset, while its toast still offers Undo. */
+  readonly presetUndo = signal<Doc | undefined>(undefined);
   /** The instance whose keyboard focus must survive a re-render. */
   focusId: string | null = null;
   /** The organization's published Dashboard policy (D4). Absent outside an org. */
@@ -315,7 +317,7 @@ export class Store {
     this.sync();
     this.saveSoon();
   }
-  say(text: string): void { this.toastText.value = text; this.announce.value = text; }
+  say(text: string): void { this.presetUndo.value = undefined; this.toastText.value = text; this.announce.value = text; }
 
   add(inst: Omit<Instance, "id">, custom?: CustomWidget): string {
     const id = uid();
@@ -371,10 +373,21 @@ export class Store {
     const preset = presetOf(id);
     if (!preset || !this.doc.value) return;
     if (this.fixed.value) { this.say("Your organization sets this dashboard, so it can't be changed here."); return; }
-    if (id === "default") { this.resetToDefault(); this.say("Switched to the Default layout."); return; }
-    const { doc, missing } = presetDoc(id, this.decls.value);
-    this.replaceDoc(doc);
-    this.say(missing.length ? `Switched to ${preset.title}. Left out, because the app is not installed: ${missing.join(", ")}.` : `Switched to ${preset.title}.`);
+    const before = structuredClone(this.doc.value);
+    if (id === "default") { this.resetToDefault(); this.say("Switched to the Default layout."); }
+    else {
+      const { doc, missing } = presetDoc(id, this.decls.value);
+      this.replaceDoc(doc);
+      this.say(missing.length ? `Switched to ${preset.title}. Left out, because the app is not installed: ${missing.join(", ")}.` : `Switched to ${preset.title}.`);
+    }
+    this.presetUndo.value = before;
+  }
+  /** Put back the layout from before the last preset (the Undo on its toast). */
+  undoPreset(): void {
+    const before = this.presetUndo.value;
+    if (!before || this.fixed.value) return;
+    this.replaceDoc(before);
+    this.say("Back to your old layout.");
   }
   /** Add the Today briefing and the Bot fleet to this dashboard, keeping everything already on it. */
   addCommandCenter(): void {

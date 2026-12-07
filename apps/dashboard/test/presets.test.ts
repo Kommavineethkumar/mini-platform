@@ -123,6 +123,21 @@ describe("Store: presets and the Today briefing", () => {
     s.dispose();
   });
 
+  it("undoes a preset back to the layout from before it", async () => {
+    const s = new Store({ host: host(ALL), kv: memory() }); await s.load();
+    const before = keys(s.doc.value!);
+    s.applyPreset("minimal");
+    expect(keys(s.doc.value!)).toEqual(["greeting", "needs-you", "clock"]);
+    expect(s.presetUndo.value).toBeDefined();
+    s.undoPreset();
+    expect(keys(s.doc.value!)).toEqual(before);
+    expect(s.toastText.value).toBe("Back to your old layout.");
+    expect(s.presetUndo.value).toBeUndefined();
+    s.undoPreset(); // nothing left to undo
+    expect(keys(s.doc.value!)).toEqual(before);
+    s.dispose();
+  });
+
   it("adds the command center cards once", async () => {
     const s = new Store({ host: host(ALL), kv: memory() }); await s.load();
     const before = s.doc.value!.items.length;
