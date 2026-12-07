@@ -82,7 +82,7 @@
     },
     "apps/agent/src/ui/agent.css": {
       "color": 35,
-      "fontSize": 53,
+      "fontSize": 52,
       "radius": 11,
       "spacing": 75,
       "shadow": 28,
