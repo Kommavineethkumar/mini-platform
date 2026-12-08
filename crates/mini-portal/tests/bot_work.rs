@@ -981,3 +981,37 @@ fn a_blocked_task_does_not_start_until_its_blocker_is_done_and_then_waits_for_a_
     // the next claim takes it
     p.ok(work(&p, &c.rahul, &id, "queued", "claimed", "host-a"));
 }
+
+#[test]
+#[ignore = "requires offline-installed Agent UI dependencies and Corepack"]
+fn rendered_agent_reviews_the_exact_held_report_before_posting() {
+    use sha2::{Digest, Sha256};
+    let p = start();
+    let t = team(&p);
+    let c = &t.c;
+    let task = p.ok(p.post(&t.tasks, &c.priya, json!({"title": "Fixture work review", "assignee": t.triage})));
+    let id = task["task"]["id"].as_str().unwrap();
+    let report = "Synthetic held report.";
+    let hash = format!("{:x}", Sha256::digest(report.as_bytes()));
+    p.ok(work(&p, &c.rahul, id, "queued", "claimed", "fixture-host"));
+    p.ok(work(&p, &c.rahul, id, "claimed", "running", "fixture-host"));
+    p.ok(p.post(&format!("/tasks/{id}/work"), &c.rahul, json!({
+        "from": "running", "to": "waiting_owner", "host": "fixture-host", "wait": "result",
+        "run": "fixture_a", "reportHash": hash, "report": {"body": report, "via": "Triage"}
+    })));
+    let status = std::process::Command::new("corepack")
+        .args(["pnpm", "--filter", "@mini-app/agent", "exec", "vitest", "run", "test/held-report-portal.test.tsx"])
+        .current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+        .env("MINI_P211_BASE", &p.base)
+        .env("MINI_P211_OWNER", &c.rahul)
+        .env("MINI_P211_READER", &c.priya)
+        .env("MINI_P211_ORG", &t.org)
+        .env("MINI_P211_WORKSPACE", &c.w.eng)
+        .env("MINI_P211_TASK", id)
+        .status().unwrap();
+    assert!(status.success());
+    let comments = p.ok(p.get(&format!("/tasks/{id}/comments"), &c.priya));
+    let rows = comments["comments"].as_array().unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["body"], "Edited and reviewed fixture B.");
+}
