@@ -5,7 +5,7 @@ import type { MetricsDiskCategory, MetricsGroup } from "../core/types";
 import { appName, ago, bytes, clock, cpu as pct, duration, plural } from "../core/format";
 import { groupName, seriesFor, type Series } from "../core/model";
 import { buildReport } from "../core/report";
-import { EmptyPanel } from "@mini/kit";
+import { Banner, EmptyPanel } from "@mini/kit";
 import type { Live } from "../live";
 import { Bars, type BarRow } from "./Bars";
 import { Legend, LineChart } from "./LineChart";
@@ -112,7 +112,7 @@ export function Diagnostics({ live, actions, appVersion }: { live: Live; actions
   }, [hist, snap, live.colors]);
 
   if (!snap || !derived) {
-    return <main class="sm page">{live.error ? <p class="banner" role="alert">{live.error}</p> : <EmptyPanel size="compact" icon={null} announce title="Reading how much Mini uses…" />}</main>;
+    return <main class="sm page">{live.error ? <Banner tone="warn" role="alert">{live.error}</Banner> : <EmptyPanel size="compact" icon={null} announce title="Reading how much Mini uses…" />}</main>;
   }
   const { times, cpuSeries, memSeries, cpuSpark, memSpark, memRows } = derived;
   const disk = snap.disk;
@@ -144,8 +144,8 @@ export function Diagnostics({ live, actions, appVersion }: { live: Live; actions
         </div>
       </header>
 
-      {live.error && <p class="banner" role="alert">{live.error}</p>}
-      {msg && <p class="banner ok" role="status">{msg}</p>}
+      {live.error && <Banner tone="warn" role="alert">{live.error}</Banner>}
+      {msg && <Banner tone="ok">{msg}</Banner>}
       {manual !== null && (
         <section class="card" aria-label="Diagnostics text">
           <p class="muted">Your system did not allow copying from here. Select the text below and copy it.</p>
