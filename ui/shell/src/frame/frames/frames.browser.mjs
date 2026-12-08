@@ -163,13 +163,16 @@ async function assertIndicatorFollows(page, { markSel, itemSel, labelSel = '', m
   return problems;
 }
 
+/** Where two columns do not fit, the shared pane grid shows one view and its switcher holds a tab per view (no pane tags). */
+const switcherTabs = (page) => page.evaluate(() => document.querySelectorAll('.pane-switch [role="tab"]').length);
+
 /** A pane tag (`tagSel`) is drawn on each pane when two are open and on none when one is (the lab's `panes` parameter). */
 async function assertTagSplit(page, tagSel) {
   const problems = [];
   const count = () => page.evaluate((s) => window.__chrome(s).length, tagSel);
   await reopen(page, { panes: 2 });
-  const two = await count();
-  if (two !== 2) problems.push(`${two} pane tags with two panes open, not 2`);
+  const two = await count(), tabs = await switcherTabs(page);
+  if (tabs ? tabs !== 2 || two !== 0 : two !== 2) problems.push(tabs ? `one view of two shows ${tabs} switcher tabs and ${two} pane tags, not 2 and 0` : `${two} pane tags with two panes open, not 2`);
   await reopen(page, { panes: 1 });
   const one = await count();
   if (one !== 0) problems.push(`${one} pane tags with one pane open, not 0`);
@@ -1152,7 +1155,8 @@ CASES.island = async (page, width) => {
     const r = el.getBoundingClientRect(), p = el.closest('.pane')?.getBoundingClientRect();
     return { h: r.height, mid: r.left + r.width / 2, top: r.top, paneMid: p ? p.left + p.width / 2 : null, paneTop: p?.top ?? null };
   }));
-  if (tags.length !== 2) problems.push(`${tags.length} pane tags with two panes, not 2`);
+  const tabs = await switcherTabs(page);
+  if (tabs ? tabs !== 2 || tags.length !== 0 : tags.length !== 2) problems.push(tabs ? `one view of two shows ${tabs} switcher tabs and ${tags.length} pane tags, not 2 and 0` : `${tags.length} pane tags with two panes, not 2`);
   for (const t of coarse ? [] : tags) {
     if (!near(t.h, ISLAND.tag)) problems.push(`a pane tag is ${Math.round(t.h)}px tall, not ${ISLAND.tag}`);
     if (t.paneMid === null || !near(t.mid, t.paneMid)) problems.push('a pane tag is not centred on its pane');
