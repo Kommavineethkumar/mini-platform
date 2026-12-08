@@ -115,6 +115,28 @@ describe("PrintDialog: choosing", () => {
     expect(printBtn().disabled).toBe(false);
   });
 
+  it("leaves composition Enter alone and prints only on a separate deliberate keypress", async () => {
+    await type("2-3");
+    const input = field();
+    input.focus();
+    const enter = async (init: KeyboardEventInit, fallback = false) => {
+      const event = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, ...init });
+      if (fallback) Object.defineProperty(event, "keyCode", { value: 229 });
+      await act(async () => { input.dispatchEvent(event); });
+      return event;
+    };
+    expect((await enter({ isComposing: true })).defaultPrevented).toBe(false);
+    expect(onPrint).not.toHaveBeenCalled();
+    expect((await enter({}, true)).defaultPrevented).toBe(false);
+    expect(onPrint).not.toHaveBeenCalled();
+    expect((await enter({ repeat: true })).defaultPrevented).toBe(true);
+    expect(onPrint).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(input);
+    expect(input.value).toBe("2-3");
+    await enter({});
+    expect(onPrint).toHaveBeenCalledExactlyOnceWith([2, 3]);
+  });
+
   it("Enter in the field prints when valid and not when invalid", async () => {
     await type("2-3");
     await key("Enter", field());
