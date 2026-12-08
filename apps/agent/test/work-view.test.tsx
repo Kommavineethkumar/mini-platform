@@ -70,6 +70,24 @@ describe("the Work page's scheduled runs", () => {
     expect(dismissScheduledRun).toHaveBeenCalledExactlyOnceWith("b1", run.id);
   });
 
+  it.each(["Start", "Dismiss"])("explains an unconfirmed %s even if the run leaves the waiting list", async (action) => {
+    const due = Date.now() - 60_000;
+    const run: ScheduledRun = { id: `daily@${due}`, botId: "b1", triggerId: "daily", label: "Daily check", scheduledAt: due, queuedAt: due };
+    const { root, startScheduledRun, dismissScheduledRun } = page(task(), undefined, [run]);
+    const actOnRun = action === "Start" ? startScheduledRun : dismissScheduledRun;
+    const removeFromQueue = actOnRun.getMockImplementation()!;
+    actOnRun.mockImplementationOnce(async (bot, id) => {
+      await removeFromQueue(bot, id);
+      return false;
+    });
+    await vi.waitFor(() => expect(button(root, action)).toBeDefined());
+    await act(() => { button(root, action)!.click(); });
+    await vi.waitFor(() => expect(root.querySelector('[role="alert"]')?.textContent ?? "").toContain(`Could not confirm ${action.toLowerCase()} for “Daily check”`));
+    expect(button(root, "Start")).toBeUndefined();
+    expect(button(root, "Dismiss")).toBeUndefined();
+    expect(actOnRun).toHaveBeenCalledExactlyOnceWith("b1", run.id);
+  });
+
   it("lists a bot's schedules that wait for the owner, and starts or drops each from there", async () => {
     const due = Date.now() - 60_000;
     const runs: ScheduledRun[] = [

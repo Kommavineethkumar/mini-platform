@@ -252,25 +252,27 @@ export function ScheduledRunsList({ c, bots }: { c: Controller; bots: number }) 
   const [runs, setRuns] = useState<ScheduledRun[]>([]);
   const [busy, setBusy] = useState(false);
   const acting = useRef(false);
-  const [failure, setFailure] = useState<{ id: string; text: string } | undefined>();
+  const [failure, setFailure] = useState<string>();
   const load = () => c.scheduledRuns().then(setRuns, () => setRuns([]));
   useEffect(() => { void load(); }, [bots]);
-  if (!runs.length) return null;
+  if (!runs.length && !failure) return null;
   const act = async (r: ScheduledRun, start: boolean) => {
     if (acting.current) return;
     acting.current = true;
     setBusy(true);
     setFailure(undefined);
     try {
-      await (start ? c.startScheduledRun(r.botId, r.id) : c.dismissScheduledRun(r.botId, r.id));
+      const confirmed = await (start ? c.startScheduledRun(r.botId, r.id) : c.dismissScheduledRun(r.botId, r.id));
+      if (!confirmed) setFailure(`Could not confirm ${start ? "start" : "dismiss"} for “${r.label}”.`);
     } catch (e) {
-      setFailure({ id: r.id, text: `${start ? "Could not start" : "Could not dismiss"} “${r.label}”: ${e instanceof Error ? e.message : String(e)}` });
+      setFailure(`${start ? "Could not start" : "Could not dismiss"} “${r.label}”: ${e instanceof Error ? e.message : String(e)}`);
     } finally { await load(); acting.current = false; setBusy(false); }
   };
   return (
     <section class="ag-mail-bot" aria-label="Scheduled runs waiting for you">
       <header><h3><Icon name="clock" size={14} /> Scheduled runs waiting for you</h3><Pill kind="agent">{runs.length}</Pill></header>
-      <ul class="ag-mail-list">
+      {failure && <p class="bs-error" role="alert">{failure}</p>}
+      {!!runs.length && <ul class="ag-mail-list">
         {runs.map((r) => (
           <li key={`${r.botId}:${r.id}`}>
             <span class="ag-mail-from">{c.state.convs.find((x) => x.id === r.botId)?.title ?? "A bot"}</span>
@@ -279,10 +281,9 @@ export function ScheduledRunsList({ c, bots }: { c: Controller; bots: number }) 
             <span class="muted">due {ago(r.scheduledAt)}</span>
             <Button size="sm" kind="primary" disabled={busy} onClick={() => void act(r, true)}>Start</Button>
             <Button size="sm" kind="ghost" disabled={busy} onClick={() => void act(r, false)}>Dismiss</Button>
-            {failure?.id === r.id && <span class="bs-error" role="alert">{failure.text}</span>}
           </li>
         ))}
-      </ul>
+      </ul>}
     </section>
   );
 }
