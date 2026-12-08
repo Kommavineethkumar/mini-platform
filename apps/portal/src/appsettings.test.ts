@@ -131,6 +131,26 @@ describe("Portal app settings form", () => {
     expect(field(3).value).toBe("Before");
   });
 
+  it("does not refresh another settings view when the old save completes", async () => {
+    await mount(true);
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    ui.put.mockReturnValue(gate);
+    await act(() => { field(3).value = "Only in the old org"; field(3).dispatchEvent(new Event("input", { bubbles:true })); });
+    await act(() => button("Save for Fixture org").click());
+    expect(ui.put.mock.calls).toEqual([["org", "org_fixture", "dev.example.app", { message:"Only in the old org" }]]);
+    ui.org = "org_other";
+    await draw();
+    await vi.waitFor(() => expect(ui.config).toHaveBeenCalledWith("org_other", "dev.example.app", {}));
+    const before = ui.apps.mock.calls.length;
+    const reads = ui.config.mock.calls.length;
+    await act(async () => { release(); await new Promise(resolve => setTimeout(resolve, 0)); });
+    expect(ui.apps.mock.calls).toHaveLength(before);
+    expect(ui.config.mock.calls).toHaveLength(reads);
+    expect(field(3).value).toBe("Before");
+    expect(ui.put).toHaveBeenCalledTimes(1);
+  });
+
   it("does not let a read-only user type a setting that cannot be saved", async () => {
     await mount(false);
     expect(field(3).disabled).toBe(true);

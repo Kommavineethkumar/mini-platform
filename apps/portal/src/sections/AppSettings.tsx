@@ -99,7 +99,13 @@ function ScopedConfig({ app, level, wsId, projectId, scopeName, targetId, onChan
   const org = bare(s.org.id);
   const scope = level === "org" ? {} : level === "workspace" ? { workspace: wsId } : { workspace: wsId, project: projectId };
   const res = useResource(() => api.appConfig(org, app.appId, scope), [org, app.appId, level, wsId, projectId]);
-  const refresh = async () => { await res.reload(); onChanged(); };
+  const active = useRef(false);
+  useLayoutEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
+  const refresh = async () => {
+    if (!active.current) return;
+    await res.reload();
+    if (active.current) onChanged();
+  };
   return <Async res={res} rows={5}>{(cfg) => <ConfigForm app={app} cfg={cfg} scopeName={scopeName} targetId={targetId} onSaved={refresh} />}</Async>;
 }
 
@@ -118,10 +124,22 @@ function ConfigForm({ app, cfg, scopeName, targetId, onSaved }: { app: AppWithSe
   const canWrite = useRef(writable);
   canWrite.current = writable;
   useLayoutEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
-  const commit = async (work: () => Promise<unknown>) => {
+  const commit = async (values: Record<string, unknown>, done: string, clearEdit: () => void) => {
     if (!active.current || !canWrite.current || writing.current) return;
     writing.current = true;
-    try { await wrap(work); } finally { writing.current = false; }
+    try {
+      await wrap(async () => {
+        try { await api.putAppConfig(level, targetId, app.appId, values); }
+        catch (e) {
+          if (active.current) toast(toPortalError(e).message, "error");
+          return;
+        }
+        if (!active.current) return;
+        toast(done);
+        clearEdit();
+        await onSaved();
+      });
+    } finally { writing.current = false; }
   };
   const pending = changedEdits(cfg, edits);
   const dirty = Object.keys(pending).length > 0;
@@ -140,7 +158,7 @@ function ConfigForm({ app, cfg, scopeName, targetId, onSaved }: { app: AppWithSe
     }
     setProblems(bad);
     if (Object.keys(bad).length) { toast("Fix the highlighted settings first.", "error"); return; }
-    await commit(() => run({ done: `Saved for ${scopeName ?? "this scope"}` }, () => api.putAppConfig(level, targetId, app.appId, out), async () => { setEdits({}); await onSaved(); }));
+    await commit(out, `Saved for ${scopeName ?? "this scope"}`, () => setEdits({}));
   };
   const reset = async (def: OrgSetting) => {
     if (!writable || writing.current) return;
@@ -150,7 +168,7 @@ function ConfigForm({ app, cfg, scopeName, targetId, onSaved }: { app: AppWithSe
       toast("The settings view or your access changed. Nothing was reset.", "error");
       return;
     }
-    await commit(() => run({ done: "Reset to inherited" }, () => api.putAppConfig(level, targetId, app.appId, { [def.key]: null }), async () => { dropEdit(def.key); await onSaved(); }));
+    await commit({ [def.key]: null }, "Reset to inherited", () => dropEdit(def.key));
   };
 
   const teamBoard = isTeamBoard(app.appId);
