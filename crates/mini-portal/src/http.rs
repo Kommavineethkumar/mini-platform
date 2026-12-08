@@ -650,6 +650,10 @@ pub fn router(state: PortalState) -> Router {
             post(collab_walkthrough_share).layer(DefaultBodyLimit::max(16 * 1024)),
         )
         .route(
+            "/orgs/{org}/collab/{scope_kind}/{scope_id}/{app_id}/{room}/walkthrough-share-receipt",
+            get(collab_walkthrough_share_receipt),
+        )
+        .route(
             "/orgs/{org}/collab/{scope_kind}/{scope_id}/{app_id}/{room}/walkthrough-remove-guest",
             post(collab_walkthrough_remove_guest).layer(DefaultBodyLimit::max(4 * 1024)),
         )
@@ -4261,6 +4265,16 @@ async fn collab_walkthrough_share(
         },
     ).await?;
     Ok(Json(answer))
+}
+
+async fn collab_walkthrough_share_receipt(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path(p): Path<collab::RoomPath>,
+    Query(q): Query<collab::WalkthroughShareReceiptQuery>,
+) -> Response {
+    private_json_response(s.store.read(move |tx|
+        collab::read_walkthrough_share_receipt(tx, &c.user, &p, &q.operation_id)).await)
 }
 
 async fn collab_walkthrough_remove_guest(

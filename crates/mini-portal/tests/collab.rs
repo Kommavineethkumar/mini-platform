@@ -541,6 +541,77 @@ fn walkthrough_end_requires_a_fresh_portal_run_after_restart() {
 }
 
 #[test]
+fn walkthrough_share_receipt_is_exact_private_and_restart_safe() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = start_at(dir.path(), false, vec![]);
+    let c = crew(&p);
+    let room = project_room(&c, "walkthrough-share-receipts").replace(APP, "dev.mini.browser");
+    let action = format!("{room}/walkthrough-share");
+    let receipt_path = |id: &str| format!("{room}/walkthrough-share-receipt?operationId={id}");
+    let original_id = "test-walkthrough-first";
+    let later_id = "test-walkthrough-later";
+    let missing = "test-walkthrough-missing";
+    p.ok(ops(&p, &room, &c.rahul, json!([
+        {"op":"set","id":"meta","value":{"title":"Review","started":12}},
+        {"op":"set","id":"access","value":{"guests":[]}},
+    ])));
+    let snapshot = tempfile::tempdir().unwrap();
+    rusqlite::Connection::open(dir.path().join("portal.db")).unwrap()
+        .execute("VACUUM INTO ?1", [snapshot.path().join("portal.db").to_str().unwrap()]).unwrap();
+    let before = p.ok(p.get(&room, &c.rahul));
+    let epoch = before["walkthroughEpoch"].as_i64().unwrap();
+    let share = |head: i64, id: &str, url: &str| json!({"expectedEpoch":epoch,"expectedHead":head,
+        "started":12,"url":url,"title":"Page text is not a receipt","highlight":"Selection is not a receipt","operationId":id});
+    assert_eq!(p.get(&receipt_path(original_id), &c.rahul).0, 404);
+    let first = p.ok(p.post(&action, &c.rahul, share(2, original_id, "https://example.test/first")));
+    let second_token = p.ok(p.call("POST", "/auth/login", None,
+        Some(json!({"email":"rahul@acme.test","password":"correct horse"}))))["token"].as_str().unwrap().to_owned();
+    assert_ne!(c.rahul, second_token);
+    // The same presenter in a second window cannot publish again under the first operation.
+    assert_eq!(p.post(&action, &second_token, share(3, original_id, "https://example.test/other")).0, 409);
+    assert_eq!(p.post(&action, &second_token, share(2, missing, "https://example.test/stale")).0, 409);
+    let last = p.ok(p.post(&action, &second_token, share(3, later_id, "https://example.test/later")));
+    assert_eq!(last["stepSeq"], 2);
+    let exact = p.ok(p.get(&receipt_path(original_id), &c.rahul));
+    assert_eq!(first["shareReceipt"], exact);
+    assert_eq!(exact, json!({"operationId":original_id,"started":12,"expectedEpoch":epoch,
+        "head":3,"stepSeq":1,"expiresAt":exact["expiresAt"]}));
+    assert!(exact["expiresAt"].as_i64().is_some_and(|n| n > 0));
+    assert_eq!(p.get(&receipt_path(original_id), &c.priya).0, 404);
+    assert_eq!(p.get(&receipt_path(missing), &c.rahul).0, 404);
+    let peer = p.ok(p.get(&room, &c.priya));
+    assert_eq!(peer["head"], 4);
+    assert_eq!(peer["entries"]["step"]["value"]["url"], "https://example.test/later");
+    assert!(!peer.to_string().contains(original_id));
+    drop(p);
+
+    let p = start_at(dir.path(), false, vec![]);
+    let reopened = p.ok(p.get(&room, &c.rahul));
+    assert_ne!(reopened["walkthroughEpoch"], epoch);
+    assert_eq!(p.ok(p.get(&receipt_path(original_id), &c.rahul)), exact);
+    assert_eq!(p.ok(p.get(&receipt_path(later_id), &c.rahul))["stepSeq"], 2);
+    assert_eq!(p.ok(p.get(&room, &c.priya))["head"], 4);
+    // Only the exact historical acknowledgement expires; checking it does not touch the room.
+    rusqlite::Connection::open(dir.path().join("portal.db")).unwrap()
+        .execute("UPDATE walkthrough_share_receipts SET expires_at = 0 WHERE operation_id = ?1", [original_id]).unwrap();
+    assert_eq!(p.get(&receipt_path(original_id), &c.rahul).0, 404);
+    assert_eq!(p.ok(p.get(&receipt_path(later_id), &c.rahul))["stepSeq"], 2);
+    assert_eq!(p.ok(p.get(&room, &c.priya))["head"], 4);
+    p.ok(ops(&p, &room, &c.rahul, json!([
+        {"op":"set","id":"meta","value":{"title":"Replacement","started":42}},
+    ])));
+    assert_eq!(p.get(&receipt_path(later_id), &c.rahul).0, 404);
+
+    // A restored copy taken before the share cannot claim the operation or publish anything.
+    let restored = start_at(snapshot.path(), false, vec![]);
+    assert_eq!(restored.get(&receipt_path(original_id), &c.rahul).0, 404);
+    assert_eq!(restored.get(&receipt_path(later_id), &c.rahul).0, 404);
+    let before_share = restored.ok(restored.get(&room, &c.priya));
+    assert_eq!(before_share["head"], 2);
+    assert!(before_share["entries"].get("step").is_none());
+}
+
+#[test]
 fn walkthrough_share_fences_competing_windows_and_numbers_only_confirmed_steps() {
     let p = start();
     let c = crew(&p);

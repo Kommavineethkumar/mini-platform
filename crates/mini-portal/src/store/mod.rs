@@ -149,6 +149,15 @@ pub struct OrgTaskQuery {
 }
 
 
+/// Private metadata proving a single saved-presenter page share. No page content is kept here.
+pub struct WalkthroughShareReceipt {
+    pub started: i64,
+    pub epoch: i64,
+    pub revision: i64,
+    pub step: i64,
+    pub expires_at: i64,
+}
+
 /// One unit of work inside a database transaction. All methods are synchronous; [`Store`] runs them
 /// on the blocking thread pool so the async runtime is never blocked.
 pub trait Tx: escalation::EscalationTx + check_digest::CheckDigestTx + external_review::ExternalReviewTx + doc_review::DocReviewTx + knowledge::KnowledgeTx + review_coverage::ReviewCoverageTx {
@@ -939,6 +948,9 @@ pub trait Tx: escalation::EscalationTx + check_digest::CheckDigestTx + external_
     fn collab_delete_room(&mut self, room: &CollabRoomKey) -> MiniResult<bool>;
     /// Drops every room of a deleted workspace or project (all apps).
     fn collab_delete_scope(&mut self, scope_kind: &str, scope_id: &str) -> MiniResult<()>;
+
+    fn walkthrough_share_receipt(&mut self, room: &CollabRoomKey, actor: &str, operation: &str) -> MiniResult<Option<WalkthroughShareReceipt>>;
+    fn insert_walkthrough_share_receipt(&mut self, room: &CollabRoomKey, actor: &str, operation: &str, receipt: &WalkthroughShareReceipt, now: i64) -> MiniResult<()>;
 
     // Portal-owned workshop close proofs are never generic collab entries.
     fn canvas_workshop_live_entries(&mut self, room: &CollabRoomKey) -> MiniResult<Vec<CollabEntryRow>>;
