@@ -11,6 +11,8 @@
   /* The column's top drags the window like the band and pane head beside it: the disclosure starts below them. */
   --ruler-grip: calc(var(--frame-top, 0px) + var(--ruler-head-h));
   --ruler-ease: cubic-bezier(.2, .8, .2, 1);
+  /* The mock's open-ruler shadow is black at 20% in light and dark alike (no kit shadow colour is that); and its size is the mock's, 15px, for the address. */
+  --ruler-shade: rgba(0, 0, 0, .2); /* style-ok: the mock's open-ruler shadow is black in light and dark; no kit shadow colour */ --ruler-field-fs: calc(15px * var(--text-scale, 1));
   /* frames.css: the stage starts after the closed ruler (the open one goes over the page); the seam is the mock's line. */
   --frame-left: var(--ruler-w); --frame-top: 0px;
   --frame-seam: var(--hair, var(--line)); --frame-seam-held: var(--sys-accent); --frame-seam-inset: 0px;
@@ -24,11 +26,12 @@
 :root[data-frame="ruler"] .ruler {
   position: absolute; z-index: 5; left: var(--safe-left, 0px); top: var(--safe-top, 0px); bottom: var(--safe-bottom, 0px);
   display: flex; flex-direction: column; width: var(--ruler-w); overflow: hidden; background: var(--ground);
-  transition: width .28s var(--ruler-ease) .06s, box-shadow .28s;
+  transition: width .28s var(--ruler-ease) .06s, box-shadow .28s, background .3s;
+  letter-spacing: normal; /* the mock sets no tracking on its chrome */
 }
 :root[data-frame="ruler"] .ruler[data-open] {
   width: var(--ruler-open);
-  box-shadow: 1px 0 0 var(--hair, var(--line)), 40px 0 80px -40px color-mix(in srgb, var(--ink) 20%, transparent);
+  box-shadow: 1px 0 0 var(--hair, var(--line)), 40px 0 80px -40px var(--ruler-shade);
 }
 /* The disclosure: a button over the closed ruler below its grip (bare ground that drags the window); behind the rows once it
    is open, still the place focus returns to. */
@@ -42,12 +45,12 @@
 :root[data-frame="ruler"] .ruler[data-open] .ruler-in { pointer-events: auto; }
 :root[data-frame="ruler"] .ruler-run { flex: 1; min-height: 0; padding-top: calc(6px + var(--frame-traffic-top, 0px)); overflow-y: auto; scrollbar-width: none; }
 :root[data-frame="ruler"] .ruler-run::-webkit-scrollbar { display: none; }
-:root[data-frame="ruler"] .ruler-base { padding-bottom: var(--sp-2); }
+:root[data-frame="ruler"] .ruler-base { padding-bottom: 0; }
 :root[data-frame="ruler"] .ruler-sec ul { margin: 0; padding: 0; list-style: none; }
 
 :root[data-frame="ruler"] .ruler-h {
   display: flex; align-items: center; justify-content: space-between; height: 28px; margin: var(--sp-2) 0 0; padding: 0 var(--sp-2) 0 var(--ruler-w);
-  font-size: calc(12px * var(--text-scale, 1)); font-weight: var(--fw-medium); color: var(--faint); opacity: 0; transition: opacity .2s;
+  font-size: calc(12px * var(--text-scale, 1)); font-weight: var(--fw-medium); letter-spacing: normal; color: var(--faint); opacity: 0; transition: opacity .2s;
 }
 :root[data-frame="ruler"] .ruler-add { --hit: 28px; --draw: 28px; flex: none; color: var(--faint); transition: color .15s; }
 :root[data-frame="ruler"][data-pointer="coarse"] .ruler-add { --hit: 44px; }
@@ -75,18 +78,18 @@
 :root[data-frame="ruler"] .ruler-upd { flex: none; margin-right: var(--sp-2); }
 
 /* The foot: the person (the account menu) and the palette's key. */
-:root[data-frame="ruler"] .ruler-foot { display: flex; align-items: center; justify-content: space-between; height: 44px; margin-top: var(--sp-15); padding-right: var(--sp-35); }
+:root[data-frame="ruler"] .ruler-foot { box-sizing: border-box; display: flex; align-items: center; justify-content: space-between; height: 44px; margin: var(--sp-15) 0 var(--sp-2); padding-right: var(--sp-35); }
 :root[data-frame="ruler"] .ruler-me { --hit: 44px; display: flex; align-items: center; width: auto; min-width: 0; text-align: left; }
 :root[data-frame="ruler"] .ruler-av {
   flex: none; display: grid; place-items: center; width: 28px; height: 28px; margin: 0 calc((var(--ruler-w) - 28px) / 2);
   border-radius: var(--r-round); box-shadow: inset 0 0 0 1.5px var(--ruler-pale); font-size: calc(13px * var(--text-scale, 1)); font-weight: var(--fw-semibold); font-style: normal; line-height: 1;
   transition: box-shadow .15s;
 }
-:root[data-frame="ruler"] .ruler-me .ruler-lb { font-size: calc(13.5px * var(--text-scale, 1)); font-weight: var(--fw-medium); color: var(--ink); }
+:root[data-frame="ruler"] .ruler-me .ruler-lb { font-size: calc(13.5px * var(--text-scale, 1)); font-weight: var(--fw-medium); letter-spacing: inherit; color: var(--ink); }
 :root[data-frame="ruler"] .ruler-key { --hit: 32px; display: flex; align-items: center; gap: var(--sp-15); width: auto; font-size: calc(12.5px * var(--text-scale, 1)); color: var(--faint); transition: color .15s; }
 :root[data-frame="ruler"] .ruler-key > svg { display: none; }
 :root[data-frame="ruler"][data-pointer="coarse"] .ruler-key { --hit: 44px; min-width: var(--hit); justify-content: center; }
-:root[data-frame="ruler"] .ruler-key .ruler-lb { flex: none; color: inherit; font-size: inherit; font-weight: inherit; }
+:root[data-frame="ruler"] .ruler-key .ruler-lb { flex: none; color: inherit; font-size: inherit; font-weight: inherit; letter-spacing: inherit; }
 
 /* ───────────── open: the names show ───────────── */
 :root[data-frame="ruler"] .ruler[data-open] .ruler-h { opacity: 1; }
@@ -110,19 +113,20 @@
 /* ───────────── a pane head: title, the field's line, tools ───────────── */
 :root[data-frame="ruler"] .ruler-head {
   container: ruler-head / inline-size; display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--sp-4);
-  min-width: 0; min-height: var(--ruler-head-h); background: var(--ground);
+  min-width: 0; min-height: var(--ruler-head-h); background: var(--ground); letter-spacing: normal;
 }
 :root[data-frame="ruler"] .ruler-ttl {
-  flex: 1 1 0; display: flex; align-items: baseline; min-width: 0; height: var(--ruler-head-h); margin: 0 0 0 var(--sp-6);
+  flex: 1 1 0; display: flex; align-items: baseline; gap: var(--sp-2); min-width: 0; height: var(--ruler-head-h); margin: 0 0 0 var(--sp-6);
   /* The line is the head's height, so the title sits on the head's middle with the crumb on its baseline. */
-  font-size: calc(14px * var(--text-scale, 1)); font-weight: var(--fw-semibold); line-height: var(--ruler-head-h); white-space: nowrap; color: var(--muted);
+  font-size: calc(14px * var(--text-scale, 1)); font-weight: var(--fw-semibold); line-height: var(--ruler-head-h); letter-spacing: normal; white-space: nowrap; color: var(--ink);
 }
 :root[data-frame="ruler"] .ruler-ttl > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-:root[data-frame="ruler"] .pane[data-focus] .ruler-ttl { color: var(--ink); }
+:root[data-frame="ruler"] .ruler-ttl > [data-crumb] { flex: none; font-weight: var(--fw-regular); color: var(--faint); }
+:root[data-frame="ruler"] .ruler-sl { flex: none; font-weight: var(--fw-regular); color: var(--ruler-pale); }
 :root[data-frame="ruler"] .ruler-head[data-app="browser"] .ruler-ttl { display: none; }
 /* The one place you type: a line, not a box, at most 420px beside a title and 620px in the Browser. */
 :root[data-frame="ruler"] .ruler-field {
-  flex: 0 1 420px; display: flex; align-items: center; gap: var(--sp-05); min-width: 0; height: 36px;
+  box-sizing: border-box; flex: 0 1 420px; display: flex; font-size: var(--ruler-field-fs); align-items: center; gap: var(--sp-05); min-width: 0; height: 36px;
   border-bottom: 1px solid var(--hair, var(--line)); transition: border-color .15s, box-shadow .15s;
 }
 :root[data-frame="ruler"] .ruler-head[data-app="browser"] .ruler-field { flex: 1 1 0; max-width: 620px; margin-left: var(--sp-3); }
@@ -142,6 +146,7 @@
 :root[data-frame="ruler"] .ruler-caret { flex: none; width: 7px; height: 15px; background: var(--sys-accent); animation: ruler-blink 1.1s steps(1) infinite; }
 /* A narrow pane: the status goes, the buttons keep the first row and the Browser's address takes the next, at full width. */
 @container ruler-head (max-width: 540px) {
+  :root[data-frame="ruler"] .ruler-ttl > [data-crumb], :root[data-frame="ruler"] .ruler-sl { display: none; }
   :root[data-frame="ruler"] .ruler-status { display: none; }
   :root[data-frame="ruler"] .ruler-head[data-app="browser"] .ruler-field { order: 1; flex: 1 0 100%; max-width: none; margin: 0 var(--sp-4) var(--sp-2); }
   :root[data-frame="ruler"] .ruler-head[data-app="browser"] .ruler-tools { margin-left: auto; }

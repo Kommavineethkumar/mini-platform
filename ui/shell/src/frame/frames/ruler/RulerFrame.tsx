@@ -246,13 +246,16 @@ function WorkingStatus({ item }: { item: PaneHeadProps["item"] }) {
 
 export function RulerPaneHead({ item, focusedPane, onPointerDown }: PaneHeadProps) {
   const app = itemTitle(item).app;
-  const title = viewTitle(item) || app;
+  const title = viewTitle(item);
   const split = useSplit();
   const kind = item.appId === BROWSER ? "browser" : item.appId === AGENT ? "agent" : "app";
   return (
     <div class="ruler-head" data-app={kind} onPointerDown={onPointerDown} title="Drag to move this view"
       data-mini-region="shell.pane-header" data-mini-region-label="Pane header">
-      <h2 class="ruler-ttl"><span data-crumb="">{title}</span></h2>
+      <h2 class="ruler-ttl">
+        <span data-crumb="">{app}</span>
+        {title && title !== app && <><span class="ruler-sl" aria-hidden="true">/</span><span data-ttl="">{title}</span></>}
+      </h2>
       {kind !== "agent" && <FrameField item={item} class="ruler-field" variant="bare" />}
       <div class="ruler-tools">
         {focusedPane && <WorkingStatus item={item} />}

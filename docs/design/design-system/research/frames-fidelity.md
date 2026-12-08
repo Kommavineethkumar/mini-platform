@@ -350,3 +350,55 @@ None needed. Leaf has no border-radius values of its own; the mock radius (--m-r
 ## Verified vs inferred
 Verified by measurement: every row in the Measured table (light, dark, 1280); narrow drawer rects and shadow (390, opened by click).
 Inferred: wave position (matched label box; not pixel-diffed), hover/focus states (read from CSS, not triggered), coarse-pointer sizes, split (panes=2) seam, status/scrawl. Style lint, tests and typecheck not run (brief forbids).
+
+
+---
+
+# Ruler (Spine)
+
+# Ruler (Spine pack) fidelity report
+
+Mock files used: ui/mock/designs/spine.html, spine.css, spine.js; ui/mock/core/core.css (body 15px/1.55, border-box reset, button/input reset). Research doc and THEME-FORMAT/TOKEN-MAP were not opened (values came from the mock CSS and measurement). Edited: ui/shell/src/frame/frames/ruler/ruler.css, and RulerFrame.tsx (one minimal edit, see Fixes). Kept: resume-strip clamp, .ruler-cover data-window-drag, --frame-traffic-* padding.
+
+## Measured (headless Chrome-for-Testing, 1280x800, light + dark open/closed shadow checked; scripts in scratchpad/ruler/)
+Rails (ruler, h3, add, row, hit, mark, ::before mark 16/9px x 2px at left 18, current mark 3px, x, av 28px, key, tools, ib 36, status/caret CSS) already matched; width/height/rect of those equal.
+
+| property | element | mock | frame before | after | status |
+|---|---|---|---|---|---|
+| foot position | .foot / .ruler-foot | y 748 (8px under foot; base padding-bottom wraps the foot) | y 756 (flush bottom; the 8px sat above the foot) | y 748; rows unchanged at the same y (margin 6 0 8, base padding 0) | fixed |
+| foot width | .ruler-foot | 300 (border-box, padding-right 14) | 314 content-box, key right edge 300 | 300, key right edge 286 | fixed (box-sizing) |
+| field height | .line / .ruler-field | 36 incl. 1px border, y 10 | 37, y 9.5 (content-box) | 36, y 10 | fixed (box-sizing) |
+| open shadow colour | .spine:hover | rgba(0,0,0,.2) both modes | color-mix(ink 20%) = pale glow in dark | rgba(0,0,0,.2) | fixed |
+| transition | .spine | width, box-shadow, background .3s | no background | + background .3s | fixed |
+| tracking | chrome text (h3, ttl, me, key, status, field) | normal (only .hit span -.01em) | -.004em body / -.011em h2,h3 inherited | letter-spacing: normal on .ruler, .ruler-head, .ruler-h, .ruler-ttl; me/key labels inherit | fixed |
+| title colour / weight | .ttl | crumb (app) 400 faint, "/" pale, title 600 ink (ink even unfocused) | one span 600, muted (ink only when pane focused) | same as mock | fixed (TSX) |
+| title gap | .ttl | 8px | none | var(--sp-2) | fixed |
+| crumb at narrow pane | .crumb, .sl | hidden at <=540px | n/a | hidden in the ruler-head container query | fixed |
+| address size | .line input | 15px | 13px | calc(15px * --text-scale) | fixed (see new property) |
+
+## Fixes
+TSX: RulerPaneHead now renders `<span data-crumb>{app}</span>` and, when the view has a different title, `<span class="ruler-sl">/</span><span data-ttl>{title}</span>` (before: one span with title || app). Needed because the mock colours the app crumb and the title differently; CSS cannot split one span. No tests reference data-crumb/ruler-ttl (grep).
+
+## New custom properties (declared in :root[data-frame="ruler"])
+- --ruler-shade = rgba(0, 0, 0, .2): mock's open-ruler shadow is black in both modes; no kit shadow/colour token is that.
+- --ruler-field-fs = calc(15px * var(--text-scale, 1)): mock's address is 15px (core.css inherited); no --fs-* is 15px.
+
+## Radius-scalar decisions
+Spine radius = 0.5. ruler.css uses no scaled radius token: avatar uses --r-round (not scaled, mock 50%); marks use the literal 1px (mock 1px, a drawn line, must not scale); mock --m-r (6px, toast) is not chrome here. Nothing to change.
+
+## Pack changes proposed
+None. theme.json colours equal the mock's (verified: ink/faint/hair/pale/accent computed values match).
+
+## Shared-file changes proposed
+None needed. frames.browser.mjs CASES for ruler: I did not open them; if one pins the foot rect (y 756 / height) or the title colour (muted unfocused), update to foot y 748 and title colour var(--ink). Unverified.
+
+## Remaining differences
+- Foot: mock "Vinny" + small profile line (two-line grid, line-height 1.25) and "Search ⌘K" text; frame shows name and "Search" only (content/structure in TSX).
+- Row labels: mock line-height is core.css 1.55 (20.15px) vs shipped 1.45 (18.85px): sub-pixel 0.7px label offset; left (13px body/shipped lh stays).
+- Mock rows carry a hint (<em>) text and the frame's Apps rows carry app icons; frame lens/rows otherwise identical.
+- Mock Agent pane has its own composer line (52px, 16px, clip/model/go); the frame's Agent head has no field (structure).
+- Mock nav (back/forward/reload) and star live in the head; the frame places those inside FrameField.
+- Frame keeps visibility:hidden on closed labels and focus/forced-colors rules (accessibility); mock lacks them.
+
+## Verified vs inferred
+Verified by measurement: foot, field, key, shadow (dark computed value), tracking, title rects/colours (mock agent pane vs lab), and a dark open screenshot (scratchpad/ruler/after-dark-open.png). Inferred by reading: status/caret, transitions of rows, coarse-pointer sizes, container-query crumb hiding, forced-colors. Not measured: 390px width, working-status state (lab did not show it).
