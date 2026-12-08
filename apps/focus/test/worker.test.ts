@@ -39,3 +39,28 @@ it("claims an idle Focus session once across concurrent worker callers", async (
   expect(c.store.get("focus.session")).toEqual((winner?.value as { session: unknown }).session);
   expect(c.notifications).toHaveLength(1);
 });
+
+it.each(["pause", "resume", "cancel"] as const)("does not apply a delayed %s to a replaced Focus block", async (action) => {
+  const c = fake();
+  await worker["focus.session.start.v1"]({ title: "Old block" }, c);
+  if (action === "resume") await worker["focus.session.pause.v1"]({}, c);
+  const newer = {
+    title: "New block", startedAt: new Date(Date.now() + 1000).toISOString(),
+    endsAt: new Date(Date.now() + 26 * 60000).toISOString(), durationMin: 25, status: "active",
+  };
+  const original = c.cap.bind(c);
+  let replaced = false;
+  const spy = vi.spyOn(c, "cap").mockImplementation(async (id, op, args) => {
+    const snapshot = await original(id, op, args);
+    if (!replaced && id === "storage.kv" && op === "get" && (args as { key?: string }).key === "focus.session") {
+      c.store.set("focus.session", newer);
+      replaced = true;
+    }
+    return snapshot;
+  });
+  await expect(worker[`focus.session.${action}.v1`]({ expectedWorkspace: "local:one" }, c))
+    .rejects.toMatchObject({ code: "conflict", message: "The focus block changed. Check the timer and try again." });
+  expect(replaced).toBe(true);
+  expect(c.store.get("focus.session")).toEqual(newer);
+  expect(spy.mock.calls.filter(([id]) => id === "schedule" || id === "notify")).toHaveLength(0);
+});
