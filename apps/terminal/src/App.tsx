@@ -108,7 +108,16 @@ export function App() {
   const [width, setWidth] = useState(9999);
   const [find, setFind] = useState<FindState>(FIND_CLOSED);
   const [findTick, setFindTick] = useState(0);
-  const [pasteAsk, setPasteAsk] = useState<{ text: string; done(ok: boolean): void } | null>(null);
+  type PasteAsk = { text: string; valid(): boolean; done(ok: boolean): void };
+  const [pasteAsk, setPasteAsk] = useState<PasteAsk | null>(null);
+  const pendingPaste = useRef<PasteAsk | null>(null);
+  const cancelPaste = () => {
+    const previous = pendingPaste.current;
+    if (!previous) return;
+    pendingPaste.current = null;
+    previous.done(false);
+    setPasteAsk(null);
+  };
   const [neverAsk, setNeverAsk] = useState(false);
   const [histOpen, setHistOpen] = useState(false);
   const [snipOpen, setSnipOpen] = useState<{ draft?: string } | null>(null);
@@ -126,6 +135,7 @@ export function App() {
   const live = useRef(new Map<string, LiveSession>());
   const opening = useRef(new Set<LiveSession>());
   const activeRef = useRef<string | null>(null);
+  const pasteScope = useRef(0);
   const tabsRef = useRef<Tab[]>([]);
   const activeTabRef = useRef<string | null>(null);
   const schemes = useRef<Record<string, SchemeId>>({});
@@ -181,7 +191,18 @@ export function App() {
     onFind: () => openFind(),
     onFindStep: (d) => stepFind(d),
     onZoom: (step) => zoom(step),
-    onConfirmPaste: (text) => new Promise<boolean>((done) => { setNeverAsk(false); setPasteAsk({ text, done }); }),
+    onConfirmPaste: (text, valid) => new Promise<boolean>((done) => {
+      cancelPaste();
+      const next = { text, valid, done };
+      pendingPaste.current = next;
+      setNeverAsk(false);
+      setPasteAsk(next);
+    }),
+    capturePasteScope: (id) => {
+      const epoch = pasteScope.current;
+      const target = live.current.get(id);
+      return () => Boolean(target) && live.current.get(id) === target && activeRef.current === id && lookingRef.current && pasteScope.current === epoch;
+    },
     onLink: (uri) => { void mini.intents.send({ intent: "open.url", data: { url: uri } }).then((r) => { if (!r.ok && r.status === "error" && r.error) mini.ui.toast(r.error.message); }).catch(() => {}); },
     onFindResults: (index, count) => setFind((f) => (f.open ? { ...f, index, count } : f)),
     onHistory: () => openHistory(),
@@ -226,6 +247,7 @@ export function App() {
     const t = tabsRef.current.find((x) => x.key === activeTabRef.current);
     const where = t ? rects(t.layout) : new Map();
     const focus = t?.focus ?? null;
+    if (activeRef.current !== focus) { pasteScope.current++; cancelPaste(); }
     activeRef.current = focus;
     setActiveId(focus);
     // Not before the first session list: restored tabs can name sessions that ended or were closed while this view was away
@@ -691,6 +713,7 @@ export function App() {
       poll ??= setInterval(() => { if (lookingRef.current) void update(); }, 30_000);
     };
     const offVis = mini.onActive((v) => {
+      if (lookingRef.current !== v) { pasteScope.current++; cancelPaste(); }
       lookingRef.current = v;
       if (v) { startPoll(); void update(); arrange(); }
       else {
@@ -765,9 +788,22 @@ export function App() {
   const doCopy = async () => { setMenu(null); const t = selectionRef.current || (activeId ? live.current.get(activeId)?.term.getSelection() : "") || ""; if (t) mini.ui.toast((await copyToClipboard(t)) ? "Copied" : "Could not copy"); };
   const doPaste = async () => {
     setMenu(null);
-    try { const t = await navigator.clipboard.readText(); if (t && activeId) await live.current.get(activeId)?.pasteText(t); }
-    catch { mini.ui.toast(OS === "mac" ? "Press ⌘V to paste" : "Press Ctrl+Shift+V to paste"); }
-    if (activeId) live.current.get(activeId)?.focus();
+    const target = activeLive();
+    if (!target) return;
+    const epoch = pasteScope.current;
+    const samePane = () => pasteScope.current === epoch && target === activeLive();
+    try { await target.pasteFromClipboard(); }
+    catch { if (samePane()) mini.ui.toast(OS === "mac" ? "Press ⌘V to paste" : "Press Ctrl+Shift+V to paste"); }
+    if (samePane()) target.focus();
+  };
+  const finishPaste = (review: PasteAsk, approved: boolean) => {
+    if (pendingPaste.current !== review) return;
+    const current = review.valid();
+    pendingPaste.current = null;
+    setPasteAsk(null);
+    if (current && approved && neverAsk) void mini.updateSettings({ pasteGuard: false }).catch(() => {});
+    review.done(current && approved);
+    if (current) activeLive()?.focus();
   };
   const sk = (sc: Shortcut) => shortcutLabel(sc, OS);
 
@@ -887,13 +923,13 @@ export function App() {
           title={`Paste ${lineCount(pasteAsk.text)} lines?`}
           sub="This shell runs each line as soon as it arrives. Check it first."
           width={520}
-          onClose={() => { pasteAsk.done(false); setPasteAsk(null); }}
+          onClose={() => finishPaste(pasteAsk, false)}
           footer={(
             <>
               <Checkbox checked={neverAsk} onChange={setNeverAsk} label="Don't ask again" />
               <span style={{ flex: 1 }} />
-              <Button onClick={() => { pasteAsk.done(false); setPasteAsk(null); activeLive()?.focus(); }}>Cancel</Button>
-              <Button kind="primary" onClick={() => { const p = pasteAsk; setPasteAsk(null); if (neverAsk) void mini.updateSettings({ pasteGuard: false }).catch(() => {}); p.done(true); activeLive()?.focus(); }}>Paste</Button>
+              <Button onClick={() => finishPaste(pasteAsk, false)}>Cancel</Button>
+              <Button kind="primary" onClick={() => finishPaste(pasteAsk, true)}>Paste</Button>
             </>
           )}
         >
