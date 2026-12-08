@@ -678,15 +678,63 @@ const replyFixture = process.env.MINI_P164_REPLY_FIXTURE;
 it.skipIf(!replyFixture)("P164 real Portal confirms a lost reply on its original thread after Reader reopens", async () => {
   const f = JSON.parse(must(replyFixture, "reply fixture")) as {
     base: string; reviewId: string; parentId: string; author: string; authorId: string; teammate: string;
+    authorEmail: string; teammateEmail: string; password: string; org: string; workspace: string;
   };
   const origin = new URL(f.base);
   expect(origin.origin).toBe(`http://127.0.0.1:${origin.port}`);
+  const binary = process.env.MINI_P164_HOST;
+  const checksum = process.env.MINI_P164_READER_SHA256;
+  if (binary || checksum) {
+    expect(binary).toBeTruthy();
+    expect(checksum).toMatch(/^[a-f0-9]{64}$/);
+  }
+  const fixture = () => guardedHostFixture(must(binary, "fixture Host"), "dev.mini.reader", (code, message, status) =>
+    new MiniApiError(code as MiniApiError["code"], message, status));
+  type Host = Awaited<ReturnType<Awaited<ReturnType<typeof fixture>>["open"]>>;
+  const authorHost = binary ? await fixture() : undefined;
+  let teammateHost: typeof authorHost;
+  type Participant = { runtime: Host; account: string; workspace: string };
+  async function verify(runtime: Host) {
+    expect(await runtime.shell("GET", "/models/providers")).toEqual([]);
+    expect(await runtime.shell("GET", "/apps/dev.mini.reader")).toMatchObject({
+      id:"dev.mini.reader", firstParty:true, enabled:true, sha256:checksum,
+    });
+  }
+  async function connect(runtime: Host, email: string): Promise<Participant> {
+    const { id:account } = await runtime.shell("POST", "/accounts", { portalUrl:origin.origin, email, password:f.password });
+    const workspace = `${account}/${f.workspace}`;
+    await runtime.shell("PUT", "/contexts/active", { account, workspace, org:f.org });
+    const install = await runtime.shell("POST", "/apps/install", {
+      source:{ kind:"catalog", from:"local", packageId:"dev.mini.reader" },
+    });
+    if (install.status === "review") {
+      await runtime.shell("POST", "/apps/install/confirm", { reviewId:install.review.id, grants:["storage.kv", "portal.api"] });
+    }
+    await verify(runtime);
+    return { runtime, account, workspace };
+  }
+  let authorDevice: Participant | undefined;
+  let teammateDevice: Participant | undefined;
+  async function restartAuthor() {
+    if (!authorDevice || !authorHost) return;
+    const pid = authorDevice.runtime.pid;
+    const runtime = await authorHost.restart();
+    expect(runtime.pid).not.toBe(pid);
+    await verify(runtime);
+    expect((await runtime.shell("GET", "/contexts")).active).toMatchObject({
+      account:authorDevice.account, workspace:authorDevice.workspace,
+    });
+    authorDevice.runtime = runtime;
+  }
+
   const attempts: string[] = [];
   const checks: string[] = [];
   let loseReply = true;
   const request: PortalApi["request"] = async <T,>(account: string, method: string, path: string, body?: unknown): Promise<T> => {
-    if (account !== "author" && account !== "teammate") throw new Error("Unexpected fixture account");
-    const token = account === "author" ? f.author : f.teammate;
+    const isAuthor = account === (authorDevice?.account ?? "author");
+    if (!isAuthor && account !== (teammateDevice?.account ?? "teammate")) throw new Error("Unexpected fixture account");
+    const token = isAuthor ? f.author : f.teammate;
+    const participant = isAuthor ? authorDevice : teammateDevice;
     if (method === "POST") {
       expect(path).toBe(`/document-reviews/${f.reviewId}/comments/${f.parentId}/replies`);
       const id = must((body as { requestId?: string }).requestId, "reply request ID");
@@ -694,70 +742,88 @@ it.skipIf(!replyFixture)("P164 real Portal confirms a lost reply on its original
       attempts.push(id);
     }
     if (path.includes("/reply-requests/")) checks.push(path);
-    const response = await fetch(`${origin.origin}/portal/v1${path}`, { method, headers:{
-      Authorization:`Bearer ${token}`, "Content-Type":"application/json",
-    }, signal:AbortSignal.timeout(4000), ...(body === undefined ? {} : { body:JSON.stringify(body) }) });
-    const data = await response.json();
-    if (!response.ok) throw new MiniApiError(data.error.code, data.error.message, response.status);
+    let data: T;
+    if (participant) data = await participant.runtime.appRequest<T>(method, `/portal/${account}${path}`, body);
+    else {
+      const response = await fetch(`${origin.origin}/portal/v1${path}`, { method, headers:{
+        Authorization:`Bearer ${token}`, "Content-Type":"application/json",
+      }, signal:AbortSignal.timeout(4000), ...(body === undefined ? {} : { body:JSON.stringify(body) }) });
+      const value = await response.json();
+      if (!response.ok) throw new MiniApiError(value.error.code, value.error.message, response.status);
+      data = value;
+    }
     if (method === "POST" && loseReply) {
       loseReply = false;
       throw new Error("Fixture dropped the response after Portal saved it");
     }
     return data;
   };
-  const author = new ReviewClient({ request }, "author");
-  const teammate = new ReviewClient({ request }, "teammate");
-  const device = draftDevice();
-  const display = async (client: ReviewClient, revision: number) => {
-    const [v, copy] = await Promise.all([client.view(f.reviewId), client.revision(f.reviewId, revision)]);
-    expect(v.replyReceipts).toBe(1);
-    await act(() => render(<ReviewPanel {...base} client={client} page={revision === 1 ? 2 : 1}
-      active={active({ view:v, revision, pages:copy.pages, textLayer:copy.textLayer })}
-      selection={() => ""} draftKv={device} draftWorkspace="fixture-workspace" />, host));
-  };
-  const field = () => must(host.querySelector<HTMLInputElement>(".note input"), "reply field");
-  const thread = async () => must((await teammate.view(f.reviewId)).comments.find(n => n.id === f.parentId), "original review thread");
-  await display(author, 1);
-  await vi.waitFor(() => expect(field().readOnly).toBe(false));
-  const body = "Confirmed the figures in the reviewed revision.";
-  await type(field(), body);
-  await press("Keep reply draft");
-  await vi.waitFor(() => expect(control("Restore saved reply")?.disabled).toBe(false));
-  expect((await thread()).replies).toEqual([]);
-  expect(attempts).toHaveLength(0);
-  await act(() => render(null, host));
-  await display(teammate, 2);
-  await vi.waitFor(() => expect(field().readOnly).toBe(false));
-  expect(control("Restore saved reply")).toBeUndefined();
-  expect(field().value).toBe("");
+  try {
+    if (authorHost) {
+      teammateHost = await fixture();
+      authorDevice = await connect(await authorHost.open(), f.authorEmail);
+      teammateDevice = await connect(await teammateHost.open(), f.teammateEmail);
+    }
+    const author = new ReviewClient({ request }, authorDevice?.account ?? "author");
+    const teammate = new ReviewClient({ request }, teammateDevice?.account ?? "teammate");
+    const device = draftDevice();
+    const display = async (client: ReviewClient, revision: number) => {
+      const [v, copy] = await Promise.all([client.view(f.reviewId), client.revision(f.reviewId, revision)]);
+      expect(v.replyReceipts).toBe(1);
+      const current = client === author ? authorDevice : teammateDevice;
+      const kv = current ? await current.runtime.appKv() : device;
+      await act(() => render(<ReviewPanel {...base} client={client} page={revision === 1 ? 2 : 1}
+        active={active({ view:v, revision, pages:copy.pages, textLayer:copy.textLayer })}
+        selection={() => ""} draftKv={kv} draftWorkspace={current?.workspace ?? "fixture-workspace"} />, host));
+    };
+    const field = () => must(host.querySelector<HTMLInputElement>(".note input"), "reply field");
+    const thread = async () => must((await teammate.view(f.reviewId)).comments.find(n => n.id === f.parentId), "original review thread");
+    await display(author, 1);
+    await vi.waitFor(() => expect(field().readOnly).toBe(false));
+    const body = "Confirmed the figures in the reviewed revision.";
+    await type(field(), body);
+    await press("Keep reply draft");
+    await vi.waitFor(() => expect(control("Restore saved reply")?.disabled).toBe(false));
+    expect((await thread()).replies).toEqual([]);
+    expect(attempts).toHaveLength(0);
+    await act(() => render(null, host));
+    await restartAuthor();
+    await display(teammate, 2);
+    await vi.waitFor(() => expect(field().readOnly).toBe(false));
+    expect(control("Restore saved reply")).toBeUndefined();
+    expect(field().value).toBe("");
 
-  await display(author, 2);
-  await vi.waitFor(() => expect(control("Restore saved reply")?.disabled).toBe(false));
-  await press("Restore saved reply");
-  await vi.waitFor(() => expect(field().value).toBe(body));
-  expect(attempts).toHaveLength(0);
-  expect((await thread()).replies).toEqual([]);
-  await submit(must(field().form, "reply form"));
-  await vi.waitFor(() => expect(control("Check reply in Portal")?.disabled).toBe(false));
-  const original = await author.revision(f.reviewId, 1);
-  const first = await thread();
-  expect(first.replies).toMatchObject([{ body, author:{id:f.authorId}, cites:{
-    revision:1, contentHash:original.revision.sha256, page:2, quote:"two percent",
-  } }]);
-  await act(() => render(null, host));
-  await display(teammate, 2);
-  await vi.waitFor(() => expect(field().readOnly).toBe(false));
-  expect(control("Check reply in Portal")).toBeUndefined();
-  await display(author, 2);
-  await press("Check reply in Portal");
-  await vi.waitFor(() => expect(host.textContent).toContain("Portal confirmed this reply"));
-  expect(attempts).toHaveLength(1);
-  expect(checks).toEqual([`/document-reviews/${f.reviewId}/reply-requests/${attempts[0]}`]);
-  expect((await thread()).replies.map(r => r.id)).toEqual(first.replies.map(r => r.id));
-  await act(() => render(null, host));
-  await display(author, 2);
-  await vi.waitFor(() => expect(field().readOnly).toBe(false));
-  expect(control("Check reply in Portal")).toBeUndefined();
-  expect(control("Restore saved reply")).toBeUndefined();
-  expect(attempts).toHaveLength(1);
-}, 15_000);
+    await display(author, 2);
+    await vi.waitFor(() => expect(control("Restore saved reply")?.disabled).toBe(false));
+    await press("Restore saved reply");
+    await vi.waitFor(() => expect(field().value).toBe(body));
+    expect(attempts).toHaveLength(0);
+    expect((await thread()).replies).toEqual([]);
+    await submit(must(field().form, "reply form"));
+    await vi.waitFor(() => expect(control("Check reply in Portal")?.disabled).toBe(false));
+    const original = await author.revision(f.reviewId, 1);
+    const first = await thread();
+    expect(first.replies).toMatchObject([{ body, author:{id:f.authorId}, cites:{
+      revision:1, contentHash:original.revision.sha256, page:2, quote:"two percent",
+    } }]);
+    await act(() => render(null, host));
+    await restartAuthor();
+    await display(teammate, 2);
+    await vi.waitFor(() => expect(field().readOnly).toBe(false));
+    expect(control("Check reply in Portal")).toBeUndefined();
+    await display(author, 2);
+    await press("Check reply in Portal");
+    await vi.waitFor(() => expect(host.textContent).toContain("Portal confirmed this reply"));
+    expect(attempts).toHaveLength(1);
+    expect(checks).toEqual([`/document-reviews/${f.reviewId}/reply-requests/${attempts[0]}`]);
+    expect((await thread()).replies.map(r => r.id)).toEqual(first.replies.map(r => r.id));
+    await act(() => render(null, host));
+    await display(author, 2);
+    await vi.waitFor(() => expect(field().readOnly).toBe(false));
+    expect(control("Check reply in Portal")).toBeUndefined();
+    expect(control("Restore saved reply")).toBeUndefined();
+    expect(attempts).toHaveLength(1);
+  } finally {
+    await Promise.all([authorHost?.close(), teammateHost?.close()]);
+  }
+}, 35_000);

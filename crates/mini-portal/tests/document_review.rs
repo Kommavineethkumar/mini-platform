@@ -262,7 +262,9 @@ fn rendered_reader_checks_a_saved_reply_without_reposting() {
     next["baseRevision"] = json!(1);
     p.ok(p.post(&format!("/document-reviews/{id}/revisions"), &c.rahul, next));
     let input = json!({"base":p.base,"reviewId":id,"parentId":note["comment"]["id"],
-        "author":c.priya,"authorId":p.ok(p.get("/me", &c.priya))["user"]["id"],"teammate":c.rahul});
+        "author":c.priya,"authorId":p.ok(p.get("/me", &c.priya))["user"]["id"],"teammate":c.rahul,
+        "authorEmail":"priya@acme.test","teammateEmail":"rahul@acme.test","password":"correct horse",
+        "org":c.w.org,"workspace":c.w.eng});
     rendered_reader_fixture("MINI_P164_REPLY_FIXTURE", "P164 real Portal", input);
 }
 
