@@ -12,11 +12,13 @@ import { AppIcon, Icon, formatShortcut } from "@mini/kit";
 import { api } from "../../../api/client";
 import { categoryIcon, openApp } from "../../../state/launcher";
 import { keyOf, type SbEntry } from "../../../state/sidebarModel";
-import { focused, focusView, itemTitle } from "../../../state/store";
+import { focused, focusView, itemTitle, setMode } from "../../../state/store";
+import { layoutMode } from "../../../state/layoutMode";
+import { resumeShown } from "../../ResumeStrip";
 import { packById, themePackPref } from "../../../state/themePack";
 import { UpdateButton } from "../../UpdateButton";
 import { WindowCaption } from "../../WindowCaption";
-import { AccountMenuButton, attention, closeEntry, MoreActionsButton, openPalette, useAppButton, useNewActionOf, useSplit, WindowBand } from "../actions";
+import { AccountMenuButton, attention, closeEntry, MoreActionsButton, openPalette, useAppButton, useNewActionOf, trafficProps, useSplit, WindowBand } from "../actions";
 import { FrameMenuButton } from "../FrameMenu";
 import { FrameField } from "../FrameField";
 import { focusedRows, frameApps, frameContextName, frameLists, frameUserName, rowState, viewTitle, type ChromeApp, type ChromeList } from "../model";
@@ -280,6 +282,11 @@ function Dial() {
       <b aria-hidden="true">{name.trim().charAt(0).toUpperCase() || "?"}</b>
     </AccountMenuButton>
   ) });
+  // The workspace menu (Library, Settings, layout) also rests in the dial: a pane head carries it only for the focused pane, so with
+  // no pane on the stage (all closed) there would be no way to it. Here it is always one press from the hub.
+  actions.push({ key: "menu", button: (
+    <DialMenu class="frame-hit dl-b" />
+  ) });
   const appAt = appSpots(apps.length, ARCS_WIDE, right);
   const actionAt = actionSpots(actions.length, ARCS_WIDE, right);
   const hubLabel = open ? "Close the dial" : here ? `Open the dial. In ${here.manifest.name}` : "Open the dial";
@@ -319,6 +326,11 @@ function Dial() {
   );
 }
 
+/** The workspace menu's button, the same 18px layers glyph in the pane head and in the dial. */
+function DialMenu({ class: cls }: { class: string }) {
+  return <FrameMenuButton class={cls}><Icon name="layers" size={18} stroke={1.6} /></FrameMenuButton>;
+}
+
 export function DialChrome() {
   return <><Dial /><WindowCaption /></>;
 }
@@ -341,14 +353,16 @@ function WorkingStatus({ item }: { item: PaneHeadProps["item"] }) {
   );
 }
 
-export function DialPaneHead({ item, focusedPane, multi, onPointerDown }: PaneHeadProps) {
+export function DialPaneHead({ item, focusedPane, multi, pos, onPointerDown }: PaneHeadProps) {
   const app = itemTitle(item).app;
   const title = viewTitle(item) || app;
-  const split = useSplit();
+  // The shared toggle reads the mode the window's width allows; panes can still be on screen past it (a window narrowed under a
+  // split, or `layoutColumns.2` at 1000px), and then the way back to one pane has to stay on every head.
+  const split = useSplit() ?? (multi ? { on: true, label: "One pane", press: () => setMode(1) } : null);
   const entry = frameApps.value.find((a) => a.app.id === item.appId);
   const kind = item.appId === BROWSER ? "browser" : item.appId === AGENT ? "agent" : "app";
   return (
-    <div class="dl-head" data-window-drag="" data-app={kind} data-focused={multi && focusedPane ? "" : undefined} data-mini-region="shell.pane-header" data-mini-region-label="Pane header">
+    <div class="dl-head" data-window-drag="" {...(pos === "first" || !pos ? trafficProps() : {})} data-app={kind} data-focused={multi && focusedPane ? "" : undefined} data-mini-region="shell.pane-header" data-mini-region-label="Pane header">
       {multi && (
         <button type="button" class="frame-hit dl-side" aria-current={focusedPane ? "true" : undefined} aria-label={title && title !== app ? `${app}, ${title}` : app}
           title="Drag to move this view" onPointerDown={onPointerDown} onClick={() => focusView(item.id)}>
@@ -363,7 +377,7 @@ export function DialPaneHead({ item, focusedPane, multi, onPointerDown }: PaneHe
             <Icon name="split" size={18} stroke={1.6} />
           </button>
         )}
-        {focusedPane && <FrameMenuButton class="frame-hit dl-ib"><Icon name="layers" size={17} stroke={1.6} /></FrameMenuButton>}
+        {(focusedPane || !multi) && <DialMenu class="frame-hit dl-ib" />}
         <MoreActionsButton class="frame-hit dl-ib">
           <Icon name="more" size={18} stroke={1.6} />
         </MoreActionsButton>
@@ -372,9 +386,14 @@ export function DialPaneHead({ item, focusedPane, multi, onPointerDown }: PaneHe
   );
 }
 
-/** No top bar: the window drags from the band above the stage, which also keeps the stage clear of the window buttons. */
+/**
+ * No top bar: the window drags from the first pane's head, which keeps clear of the window buttons, so the stage starts at the
+ * window's top as the mock's does. Where there is no head to do that (no pane on the stage, a single-surface layout mode) or a
+ * strip would sit at the buttons (the restored-layout strip), the window band returns and drops the stage below them.
+ */
 function DialFrameChrome() {
-  return <><WindowBand /><DialChrome /></>;
+  const band = !focused.value || layoutMode.value !== "shell" || resumeShown.value;
+  return <>{band && <WindowBand />}<DialChrome /></>;
 }
 
 export const dial: FrameDef = { id: "dial", Chrome: DialFrameChrome, PaneHead: DialPaneHead, field: "pane" };

@@ -149,9 +149,17 @@
 
 /* ───────────── a pane head: the slim line ───────────── */
 :root[data-frame="dial"] .dl-head {
-  container: dl-head / inline-size; position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); padding: var(--sp-2) var(--sp-25);
+  container: dl-head / inline-size; position: relative; display: flex; flex-wrap: nowrap; align-items: center; gap: var(--sp-15); padding: var(--sp-2) var(--sp-25);
+  /* one height at every pane count and width: the well (34px) between the head's own padding; nothing wraps below it */
+  box-sizing: border-box; block-size: calc(34px + var(--sp-2) * 2);
   background: var(--ground); color: var(--ink);
 }
+/* the first pane's head sits at the window's top-left: under macOS's window buttons it keeps clear of them (0px elsewhere), so the
+   stage can start at the window's top as the mock's does */
+:root[data-frame="dial"] .dl-head[data-traffic] { padding-left: max(var(--sp-25), var(--frame-traffic-left, 0px)); }
+:root[data-frame="dial"] .dl-head > :is(.dl-side, .dl-nav, .dl-tools) { flex: none; }
+/* with the window band back (it drops the stage below the buttons) the head is no longer beside them */
+:root[data-frame="dial"]:has(.frame-band[data-traffic]) .dl-head[data-traffic] { padding-left: var(--sp-25); }
 /* the focused pane of a split: a 2px accent bar across the top of its line, 10px off each end */
 :root[data-frame="dial"] .dl-head[data-focused]::before { content: ""; position: absolute; left: 10px; right: 10px; top: 0; height: 2px; background: var(--sys-accent); }
 :root[data-frame="dial"] .dl-side { --hit: 32px; --draw: 32px; color: var(--muted); cursor: grab; }
@@ -166,7 +174,7 @@
 :root[data-frame="dial"] .dl-nav .bb-left > button { width: 32px; height: 32px; border-radius: var(--r-round); color: var(--muted); }
 /* the well: the address on the pack's fill, or the view's title for a pane with no field */
 :root[data-frame="dial"] .dl-well {
-  flex: 1 1 240px; display: flex; align-items: center; gap: var(--sp-1); min-width: 0; max-width: 680px; height: 34px; padding: 0 var(--sp-15) 0 var(--sp-35);
+  flex: 1 1 240px; display: flex; align-items: center; gap: var(--sp-1); min-width: 0; box-sizing: border-box; max-width: 680px; height: 34px; padding: 0 var(--sp-15) 0 var(--sp-3);
   border-radius: 17px; background: var(--field); --frame-field-grow: 1; box-shadow: inset 0 0 0 1px transparent; transition: box-shadow var(--dl-fade);
 }
 :root[data-frame="dial"] .dl-well:focus-within { box-shadow: inset 0 0 0 1.5px var(--sys-accent); }
@@ -179,7 +187,7 @@
   display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; align-content: center; font-size: calc(14px * var(--text-scale, 1));
   color: var(--muted);
 }
-:root[data-frame="dial"] .dl-tools { display: flex; align-items: center; gap: var(--sp-1); margin-left: auto; }
+:root[data-frame="dial"] .dl-tools { display: flex; align-items: center; gap: var(--sp-05); margin-left: auto; }
 :root[data-frame="dial"] .dl-ib { --hit: 32px; color: var(--muted); }
 :root[data-frame="dial"] .dl-ib::after { border-radius: var(--r-round); }
 :root[data-frame="dial"] .dl-ib:is(:hover, :focus-visible):not(:disabled) { color: var(--ink); }
@@ -194,10 +202,20 @@
 :root[data-frame="dial"] .dl-status:is(:hover, :focus-visible)::after { background: var(--field); }
 :root[data-frame="dial"] .dl-status i { flex: none; width: 7px; height: 7px; border-radius: var(--r-round); background: var(--sys-accent); animation: dl-pulse 1.2s ease-in-out infinite; }
 @container dl-head (max-width: 520px) {
-  :root[data-frame="dial"] .dl-head .dl-well { order: 5; flex: 1 0 100%; max-width: none; }
   :root[data-frame="dial"] .dl-status span { display: none; }
   :root[data-frame="dial"] .dl-status { padding: 0 var(--sp-2); }
 }
+/* the head's round controls: the focus outline follows their circle, not the square of the hit box */
+:root[data-frame="dial"] .dl-head :is(.dl-ib, .dl-side, .dl-nav .bb-left > button) { border-radius: var(--r-round); }
+:root[data-frame="dial"] .dl-head .dl-status { border-radius: var(--r-3xl); }
+/* a narrow pane keeps its one line: tighter gaps leave the well its room between the controls */
+@container dl-head (max-width: 400px) {
+  :root[data-frame="dial"] .dl-head { gap: var(--sp-1); padding-inline: var(--sp-2); }
+  :root[data-frame="dial"] .dl-head[data-traffic] { padding-left: max(var(--sp-2), var(--frame-traffic-left, 0px)); }
+  :root[data-frame="dial"]:has(.frame-band[data-traffic]) .dl-head[data-traffic] { padding-left: var(--sp-2); }
+}
+/* an empty slot is flat ground like a pane: the seam between slots is the one hairline (no ring of its own, no corners) */
+:root[data-frame="dial"] .shell .panes > .slot-empty { box-shadow: none; border-radius: 0; }
 
 /* the mock eases a control's colour and fill in together (.15s) */
 :root[data-frame="dial"] :is(.dl-side, .dl-ib, .dl-x, .dl-add) { transition: color var(--dl-fade); }
