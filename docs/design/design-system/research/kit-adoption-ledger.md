@@ -270,3 +270,36 @@ Kit change (commit 4b978d74): `Toolbar` takes `roving={false}`. The bar keeps th
 ### Eyeball
 - Dashboard edit row, editor selection chip, builder canvas bar (padding and wrapping), moldable Run row.
 
+
+## ListRow
+
+No kit change: ListRow already passes `id`, `role`, `tabIndex`, `data-*`, `onMouseMove`/`onMouseEnter`, `aria-label` and `disabled` through. The family is mostly not list rows: of the ~107 `*-row` class names, nearly all are button groups, form-field rows, key-value rows, toolbar rows or rows with several inline buttons inside an `<li>`. Only the clearest clickable single-target rows were converted.
+
+### Replaced
+- ui/shell menubar: `MenuBarPopover.tsx:105,106,142-145` (6 Shortcut/Quick-action rows, Kbd as `meta`), `GlanceSections.tsx:62` ("N more…") and `:111` (widget rows, text as `meta`): 8 rows. Dead `.mb-row`, `.mb-val` removed.
+- ui/shell `frame/BrowserBand.tsx:220` address suggestions (`role="option"`, `onMouseMove`, alt-click commit kept): 1 row. Dead `.bb-row*` removed.
+- ui/shell `frame/Lasso.tsx:115` shortcut options (`role="option"`, roving `tabIndex`, `data-i`, `onMouseEnter`): 1 row. Dead `.ls-row/.ls-ic/.ls-t` removed; `tools/e2e/lasso.e2e.mjs` now clicks `[role="option"]`.
+- apps/browser `Omnibox.tsx:118` suggestions (1 row; test now reads `[role="option"] .mini-lr-title > span:first-child`) and `Identity.tsx:40` profile picker options (1 row, number key hint as `meta`, current-profile check as `trail`). Dead `.sug-row*`, `.id-opt*` removed.
+- apps/builder `ui/PreviewPane.tsx:94` simulated palette row (1 row, `aria-label` and `disabled` kept). Dead `.pal-row*` removed.
+Total 12 rows.
+
+### Left, by reason
+- Option with inline buttons (a listbox option may not hold `actions`): shell `RuntimeSwitcher.tsx:89,96` (2).
+- Own key handler or ref wiring or density test tied to the old element: shell `IntentChooser.tsx:156` (native button options, `rows` refs, `density.ui.test.ts` asserts `.ic-row`), `Palette.tsx:790` (`aria-setsize/posinset`, rich content), `pages/settings/index.tsx:73` (`set-hit`); moldable `BasicViews.tsx:37` (`press()` + roving helper would double-fire Enter/Space).
+- Native button option the kit would turn into a div: apps/files `App.tsx:319` (`file-row`, columns).
+- `<li>` rows with inline buttons or badges (list semantics would change): remote `Deck.tsx` run/sess/rout/act/opt rows (5), creative `Home.tsx:62`, shell `Inbox.tsx:132`, `MoreActions.tsx:76`, dashboard `builtins.tsx:61`, agent `MemorySheet.tsx:44`.
+- Button groups, form-field, key-value, timeline or table-like rows (agent `bs-row`/`bsx-*` ~25, teamboard `*-row` ~15, schedule `EventDialog`/`show-row`, reader `pop-row`, shell `set-row`/`tb-cust-row`/`lp-row` pickers, sysmon `c-row`, recipes `rc-*`, voice): about 150 sites, not audited one by one.
+- Excluded: `sidebar/Thread.tsx`, thread.css, `components.tsx:409`, frames/, pages/library/, apps/portal.
+
+### Behaviour
+- No keyboard change. Lasso options and the listbox options keep their roving/`aria-activedescendant` handling; they are now `div role="option"` (Lasso was a `button role="option"`): Enter/Space still activate via ListRow, but Space on the old button fired on key-up, now on key-down. INFERRED, e2e not run.
+- Hover now draws the ListRow wash on all converted rows (Omnibox/Browser band had none).
+
+### Checks (serial, shared machine)
+- apps/browser: tc ok; 90 files passed, 1 skipped; 1342 tests passed, 2 skipped.
+- apps/builder: tc ok; 23 files, 297 tests passed.
+- ui/shell: tc ok; 287 files passed, 2 skipped; 3174 tests passed, 10 skipped.
+- `node tools/lint-style.mjs`: ok after `--update` (browser styles.css fontSize 18→17 and spacing 29→28, menubar.css spacing 6→5).
+
+### Eyeball
+- Menu bar popover rows (height and Kbd placement), Browser address and band suggestion rows (height now `--menu-row`/`--row`, label and sub spacing), profile picker (kbd lost its mono styling), Lasso list, Builder preview command row.

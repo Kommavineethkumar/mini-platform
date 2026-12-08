@@ -125,9 +125,9 @@
     },
     "apps/browser/src/ui/styles.css": {
       "color": 12,
-      "fontSize": 18,
+      "fontSize": 17,
       "radius": 15,
-      "spacing": 29,
+      "spacing": 28,
       "shadow": 11,
       "zIndex": 6
     },
@@ -788,7 +788,7 @@
       "shadow": 1
     },
     "ui/shell/src/pages/menubar/menubar.css": {
-      "spacing": 6
+      "spacing": 5
     },
     "ui/shell/src/pages/onboarding/EngineStep.tsx": {
       "spacing": 2
