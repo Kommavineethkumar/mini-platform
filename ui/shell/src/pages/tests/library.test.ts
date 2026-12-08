@@ -41,6 +41,10 @@ describe("catalog", () => {
     expect(entryStatus(list[2]!, tree)?.text).toBe("Update available");
     expect(entryStatus(list[0]!, tree)).toBeUndefined();
     expect(entryStatus(e({ installed: true }), tree)?.text).toBe("Installed");
+    const blocked = { version: "1.0.0", blockedAt: 5 };
+    expect(entryStatus({ ...e({ installed: true, updateAvailable: true }), blocked }, tree)).toEqual({ kind: "danger", text: "Blocked" });
+    expect(entryStatus({ ...e({ installed: false }), blocked }, tree)).toBeUndefined();
+    expect(entryStatus({ ...e({ installed: true }), blocked: null }, tree)?.text).toBe("Installed");
     expect(entryByline(list[0]!, tree)).toBe("Mini · first party");
     expect(entryByline(list[1]!, tree)).toBe("Acme · org");
   });

@@ -21,6 +21,8 @@ export type RichEntry = CatalogEntry & {
   updatePolicy?: { value: string; source?: string; locked?: boolean };
   updateError?: { message?: string } | null;
   pinned?: string | null;
+  /** The installed copy's version was blocked by the portal operator (host `updates::blocked_installed`). Who blocked it and why are never sent. */
+  blocked?: { version: string; blockedAt?: number | null } | null;
 };
 export interface Screenshot { file: string; alt: string; surface?: string | null; url: string }
 
@@ -120,9 +122,11 @@ export function filterCatalog(entries: CatalogEntry[], o: { tab: LibTab; scope: 
 
 // ---------------------------------------------------------------- card text
 
-export interface Status { kind: "ok" | "progress" | "warn" | "neutral"; text: string }
+export interface Status { kind: "ok" | "progress" | "warn" | "neutral" | "danger"; text: string }
 
-export function entryStatus(e: CatalogEntry, tree: ContextsTree | undefined): Status | undefined {
+export function entryStatus(e: RichEntry, tree: ContextsTree | undefined): Status | undefined {
+  // the copy installed here is a blocked version: it keeps working, but the card says so before anything else
+  if (e.installed && e.blocked) return { kind: "danger", text: "Blocked" };
   if (e.updateAvailable) return { kind: "progress", text: "Update available" };
   if (e.availability === "required") {
     const o = e.scopeKind === "org" ? orgName(tree, e.scopeId) : undefined;
