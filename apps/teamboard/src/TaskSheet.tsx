@@ -504,7 +504,7 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
               <Button size="sm" onClick={() => { setCommentLoadError(null); setCommentRefresh(value => value + 1); }}>Retry comments</Button>
             </div>}
             {comments === null && !commentLoadError && <div class="cm"><Skeleton width="60%" height={11} /><div style={{ height: 6 }} /><Skeleton width="90%" height={10} /></div>}
-            {comments?.length === 0 && <EmptyPanel size="inline" icon={null} title="No comments yet." />}
+            {comments?.length === 0 && <EmptyPanel size="inline" icon={null} class="tb-flush" title="No comments yet." />}
             {comments?.map((c) => (
               <div class="cm" key={c.id}>
                 <Avatar name={c.author.name} size={22} />

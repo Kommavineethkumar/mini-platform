@@ -69,7 +69,7 @@ export function DecisionRecordPanel({ task, api, meId, people, tasks }: { task: 
       <div class="cap">Decision record</div>
       {cur
         ? <div class={`approval ok${cur.reviewDue ? " due" : ""}`} role="status"><span class="approval-note">Applies now · version {cur.version}</span><VersionBody v={cur} />{cur.reviewDue && <span>Review date {cur.reviewDate} has passed. Revisit this decision.</span>}</div>
-        : <EmptyPanel size="inline" icon={null} title="No version has been approved yet." />}
+        : <EmptyPanel size="inline" icon={null} class="tb-flush" title="No version has been approved yet." />}
 
       {rec.versions.length > 0 && (
         <details class="dr-history" open={rec.versions.some((v) => v.status === "suggested")}>
