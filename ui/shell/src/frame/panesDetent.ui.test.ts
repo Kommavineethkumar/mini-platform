@@ -41,7 +41,15 @@ const ptr = (type: string, x: number, o: PointerEventInit = {}) => act(() => { g
 const key = (k: string, o: KeyboardEventInit = {}, sel?: string) => act(() => { grip(sel).dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...o })); });
 const sizes = () => columns(layout.value).map((c) => c.size);
 /** The column widths on the grid right now: what a drag shows before its release writes them to the layout. */
-const drawn = () => [...root.querySelector<HTMLElement>(".panes")!.style.gridTemplateColumns.matchAll(/(\d+)fr/g)].map((m) => Number(m[1]));
+const drawn = () => {
+  const cols = root.querySelector<HTMLElement>(".panes")!.style.gridTemplateColumns;
+  // At rest the shell writes whole-pixel tracks (pixelTracks): every column in px but the last, which takes the rest of the row.
+  if (/^\d+px /.test(cols)) {
+    const px = cols.split(" 1px ").slice(0, -1).map((t) => Number.parseInt(t, 10));
+    return [...px, ROW - px.reduce((a, b) => a + b, 0) - px.length];
+  }
+  return [...cols.matchAll(/(\d+)fr/g)].map((m) => Number(m[1]));
+};
 const two = (): ShellLayout => ({ mode: 2, items: [item("a"), item("b")] });
 
 describe("dragging a grip", () => {
@@ -190,7 +198,7 @@ describe("dragging a grip", () => {
     ptr("pointerup", 760);
     expect(writes).toHaveBeenCalledTimes(1);
     expect(sizes()).toEqual([760, 440]);
-    expect(drawn()).toEqual([760, 440]);
+    expect(drawn()).toEqual([760, 440]); // happy-dom has no layout width (clientWidth 0), so the tracks stay in fr here
     expect(resizing.value).toBe(false);
     stop();
   });

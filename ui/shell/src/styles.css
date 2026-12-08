@@ -106,6 +106,18 @@ button { -webkit-tap-highlight-color: transparent; }
 .main { position: absolute; left: var(--sbw); right: 0; top: var(--band-h); bottom: 0; }
 .shell.nosb .main { left: 0; }
 .panes { position: absolute; inset: 0; display: grid; }
+/* One pane of several (Panes.tsx, columnsFit): the switcher takes a strip at the stage's top and the grid starts under it.
+   Frames may skin it: --pane-switch-h (strip height), --pane-switch-bg, --pane-switch-on (selected tab), --pane-switch-r. */
+.panes[data-switch] { top: calc(var(--pane-switch-h, 34px) + var(--sp-1)); }
+.pane-switch { position: absolute; left: 0; right: 0; top: 0; height: var(--pane-switch-h, 34px); box-sizing: border-box; display: flex; gap: 2px; padding: 3px; overflow-x: auto; scrollbar-width: none;
+  border-radius: var(--pane-switch-r, var(--r-lg)); background: var(--pane-switch-bg, color-mix(in srgb, var(--ink) 6%, transparent)); }
+.pane-switch::-webkit-scrollbar { display: none; }
+.pane-switch button { flex: 1 1 0; min-width: 72px; border: 0; border-radius: calc(var(--pane-switch-r, var(--r-lg)) - 3px); background: transparent; color: var(--ink2); font: inherit;
+  font-size: calc(12.5px * var(--text-scale)); font-weight: var(--fw-medium); padding: 0 var(--sp-2); cursor: default; overflow: hidden; }
+.pane-switch button .ps-title { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pane-switch button:hover { background: var(--hover); }
+.pane-switch button[aria-selected="true"] { background: var(--pane-switch-on, var(--raised)); color: var(--ink); box-shadow: var(--pill-shadow); }
+.pane-switch button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .pane { position: relative; background: var(--ground); border-radius: 11px; box-shadow: var(--canvas-shadow); display: flex; flex-direction: column; overflow: hidden; min-width: 0; min-height: 0; transition: opacity var(--dur-base) var(--ease), box-shadow var(--dur-base) var(--ease); }
 .pane[data-focus="1"] { box-shadow: 0 0 0 1px var(--hair3), 0 1px 3px color-mix(in srgb, var(--ink) 6%, transparent); }
 .phead { cursor: default; touch-action: none; user-select: none; -webkit-user-select: none; white-space: nowrap; min-width: 0; }
@@ -141,35 +153,19 @@ button { -webkit-tap-highlight-color: transparent; }
 .shell.is-resizing .panes { transition: none !important; }
 :root[data-motion="reduced"] .shell .panes { transition: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .shell .panes { transition: none; } }
-/* Reflow (WCAG 1.4.10, 1.4.4): the columns are minmax(MIN_PANE = 280 px, ...), so n panes need n x 280 px plus the docked
-   sidebar's 252 px, and a narrower window (or 200% zoom, which halves the CSS-px viewport) clipped the rest behind the
-   shell's overflow:hidden. Below those widths the panes stack in one column that scrolls, each at least 70% of the
-   viewport tall. CSS only: Panes.tsx keeps the same elements, so no pane remounts and no state, scroll or focus is lost;
-   the inline tracks and cells it writes are overridden with !important. The grips go (a stacked pane has nothing to
-   resize), the dock stays in its DOM position. Thresholds are in reflow.ui.test.ts, which checks them against MIN_PANE. */
-@media (max-width: 1110px) {
-  .shell:not(.nosb) .panes[data-cols="3"] { overflow-x: hidden; overflow-y: auto; align-content: start; row-gap: var(--sp-2); grid-template-columns: minmax(0, 1fr) !important; grid-template-rows: none !important; grid-auto-rows: max(calc(70 * var(--dvh)), 320px); }
-  .shell:not(.nosb) .panes[data-cols="3"] > :is(.pane, .slot-empty) { grid-column: 1 !important; grid-row: auto !important; }
-  .shell:not(.nosb) .panes[data-cols="3"] > .grip { display: none; }
-}
-@media (max-width: 830px) {
-  .shell:not(.nosb) .panes[data-cols="2"] { overflow-x: hidden; overflow-y: auto; align-content: start; row-gap: var(--sp-2); grid-template-columns: minmax(0, 1fr) !important; grid-template-rows: none !important; grid-auto-rows: max(calc(70 * var(--dvh)), 320px); }
-  .shell:not(.nosb) .panes[data-cols="2"] > :is(.pane, .slot-empty) { grid-column: 1 !important; grid-row: auto !important; }
-  .shell:not(.nosb) .panes[data-cols="2"] > .grip { display: none; }
-}
-@media (max-width: 870px) {
-  .shell.nosb .panes[data-cols="3"] { overflow-x: hidden; overflow-y: auto; align-content: start; row-gap: var(--sp-2); grid-template-columns: minmax(0, 1fr) !important; grid-template-rows: none !important; grid-auto-rows: max(calc(70 * var(--dvh)), 320px); }
-  .shell.nosb .panes[data-cols="3"] > :is(.pane, .slot-empty) { grid-column: 1 !important; grid-row: auto !important; }
-  .shell.nosb .panes[data-cols="3"] > .grip { display: none; }
-}
-@media (max-width: 600px) {
-  .shell.nosb .panes[data-cols="2"] { overflow-x: hidden; overflow-y: auto; align-content: start; row-gap: var(--sp-2); grid-template-columns: minmax(0, 1fr) !important; grid-template-rows: none !important; grid-auto-rows: max(calc(70 * var(--dvh)), 320px); }
-  .shell.nosb .panes[data-cols="2"] > :is(.pane, .slot-empty) { grid-column: 1 !important; grid-row: auto !important; }
-  .shell.nosb .panes[data-cols="2"] > .grip { display: none; }
-}
+/* Reflow (WCAG 1.4.10, 1.4.4): the columns are minmax(MIN_PANE = 280 px, ...). When the stage (measured, so the
+   sidebar, a frame's chrome and zoom all count) cannot give each stored column 280 px, Panes.tsx shows one pane at a time,
+   the focused one, with a switcher strip (.pane-switch) above it, and no empty slots. The stored layout is not changed, so
+   it returns when the stage is wide enough. App frames live in the frame layer, so switching never reloads an app. */
 .zone { z-index: 45; border-radius: 11px; display: flex; align-items: center; justify-content: center; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--progress-ink); background: var(--progress-wash); box-shadow: inset 0 0 0 1.5px var(--progress); opacity: .5; animation: mini-fade var(--t-quick) var(--e-quick); }
 .zone.hot { opacity: 1; background: color-mix(in srgb, var(--progress) 22%, transparent); }
-.slot-empty { border-radius: 11px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-3); text-align: center; padding: var(--sp-5); color: var(--muted); box-shadow: inset 0 0 0 1.5px var(--hair2); background: transparent; min-width: 0; }
+.slot-empty { border-radius: 11px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-3); text-align: center; padding: var(--sp-5); color: var(--muted); box-shadow: inset var(--slot-ring-w, 1.5px) 0 0 0 var(--slot-ring, var(--hair2)), inset 0 var(--slot-ring-w, 1.5px) 0 0 var(--slot-ring, var(--hair2)), inset 0 calc(-1 * var(--slot-ring-w, 1.5px)) 0 0 var(--slot-ring, var(--hair2)), inset calc(-1 * var(--slot-ring-w, 1.5px)) 0 0 0 var(--slot-ring, var(--hair2)); background: transparent; min-width: 0; }
+/* Two empty slots side by side share one line: each drops its ring on the shared side and its corners there, so the
+   seam's own 1px line (the grip, which every pair of columns has) is the only line between them, never two rings.
+   Frames skin the ring with --slot-ring and --slot-ring-w, and its corners with --pane-r. */
+.panes > .slot-empty[data-join-right] { border-top-right-radius: 0 !important; border-bottom-right-radius: 0 !important; box-shadow: inset var(--slot-ring-w, 1.5px) 0 0 0 var(--slot-ring, var(--hair2)), inset 0 var(--slot-ring-w, 1.5px) 0 0 var(--slot-ring, var(--hair2)), inset 0 calc(-1 * var(--slot-ring-w, 1.5px)) 0 0 var(--slot-ring, var(--hair2)); }
+.panes > .slot-empty[data-join-left] { border-top-left-radius: 0 !important; border-bottom-left-radius: 0 !important; box-shadow: inset 0 var(--slot-ring-w, 1.5px) 0 0 var(--slot-ring, var(--hair2)), inset 0 calc(-1 * var(--slot-ring-w, 1.5px)) 0 0 var(--slot-ring, var(--hair2)), inset calc(-1 * var(--slot-ring-w, 1.5px)) 0 0 0 var(--slot-ring, var(--hair2)); }
+.panes > .slot-empty[data-join-left][data-join-right] { box-shadow: inset 0 var(--slot-ring-w, 1.5px) 0 0 var(--slot-ring, var(--hair2)), inset 0 calc(-1 * var(--slot-ring-w, 1.5px)) 0 0 var(--slot-ring, var(--hair2)); }
 .slot-empty .apps { display: flex; flex-wrap: wrap; gap: var(--sp-2); justify-content: center; max-width: 320px; }
 .frame-note { position: absolute; inset: 0; display: flex; flex-direction: column; gap: var(--sp-25); align-items: center; justify-content: center; text-align: center; color: var(--muted); padding: var(--sp-6); background: var(--ground); }
 .pop { position: fixed; inset: 0; background: var(--ground); display: flex; flex-direction: column; }
