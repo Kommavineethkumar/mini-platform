@@ -28,7 +28,7 @@
 
 /* Play */
 .mo-play { display: flex; flex-direction: column; gap: var(--sp-25); padding: var(--sp-3); min-height: 100%; }
-.mo-toolbar { display: flex; gap: var(--sp-2); flex-wrap: wrap; align-items: center; }
+.mo-toolbar { flex-wrap: wrap; }
 .mo-editor { display: flex; min-height: 240px; border-radius: var(--r-lg); background: var(--raised); box-shadow: var(--card-shadow); overflow: hidden; }
 .mo-editor-gutter, .mo-editor-input { font: 12.5px/20px var(--mono); padding: var(--sp-2) 0; margin: 0; }
 .mo-editor-gutter { flex: none; width: 44px; overflow: hidden; text-align: right; color: var(--muted); border-right: 1px solid var(--hair); user-select: none; }
