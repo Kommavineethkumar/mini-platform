@@ -1,6 +1,6 @@
 import { useEffect } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Button, EmptyPanel, Icon, Toast, inShell } from "@mini/kit";
+import { Button, EmptyPanel, Icon, Toast, Toolbar as KitToolbar, ToolbarButton, inShell } from "@mini/kit";
 import { signal } from "@preact/signals";
 import { StoreCtx, catalogDrag, editing as editSignal, modal } from "./ctx";
 import { Grid } from "./Grid";
@@ -30,19 +30,19 @@ function Toolbar({ store, embedded }: { store: Store; embedded: boolean }) {
       {!fixed && startsHere && <span class="muted org-note" role="note"><Icon name="info" size={13} /> Your organization opens Mini here</span>}
       <span class="grow" />
       {editing && !fixed ? (
-        <div class="bar-btns" role="toolbar" aria-label="Edit dashboard">
-          <Button kind="primary" icon="plus" pressed={catalogOpen.value} onClick={() => (catalogOpen.value = !catalogOpen.value)}>Add widget</Button>
-          <Button icon="wand" onClick={() => (modal.value = { t: "builder" })}>Build widget</Button>
-          <Button icon="layers" onClick={() => (modal.value = { t: "presets" })}>Layouts</Button>
-          <Button kind="ghost" icon="download" onClick={() => (modal.value = { t: "io" })}>Export or import</Button>
-          <Button kind="ghost" icon="refresh" onClick={() => (modal.value = { t: "reset" })}>Reset</Button>
-          <Button onClick={() => { store.editing.value = false; void store.flush(); }}>Done</Button>
-        </div>
+        <KitToolbar roving={false} role="toolbar" label="Edit dashboard" class="bar-btns">
+          <ToolbarButton kind="primary" icon="plus" pressed={catalogOpen.value} onClick={() => (catalogOpen.value = !catalogOpen.value)}>Add widget</ToolbarButton>
+          <ToolbarButton kind="plain" icon="wand" onClick={() => (modal.value = { t: "builder" })}>Build widget</ToolbarButton>
+          <ToolbarButton kind="plain" icon="layers" onClick={() => (modal.value = { t: "presets" })}>Layouts</ToolbarButton>
+          <ToolbarButton kind="ghost" icon="download" onClick={() => (modal.value = { t: "io" })}>Export or import</ToolbarButton>
+          <ToolbarButton kind="ghost" icon="refresh" onClick={() => (modal.value = { t: "reset" })}>Reset</ToolbarButton>
+          <ToolbarButton kind="plain" onClick={() => { store.editing.value = false; void store.flush(); }}>Done</ToolbarButton>
+        </KitToolbar>
       ) : (
-        <div class="bar-btns">
-          <Button kind="ghost" icon="refresh" label="Refresh all widgets" onClick={() => { store.refreshAll(); void store.loadPulse(); }}>Refresh</Button>
-          {!fixed && <Button icon="edit" onClick={() => { store.editing.value = true; }}>Edit</Button>}
-        </div>
+        <KitToolbar roving={false} label="Dashboard actions" class="bar-btns">
+          <ToolbarButton kind="ghost" icon="refresh" label="Refresh all widgets" onClick={() => { store.refreshAll(); void store.loadPulse(); }}>Refresh</ToolbarButton>
+          {!fixed && <ToolbarButton kind="plain" icon="edit" onClick={() => { store.editing.value = true; }}>Edit</ToolbarButton>}
+        </KitToolbar>
       )}
     </header>
   );
