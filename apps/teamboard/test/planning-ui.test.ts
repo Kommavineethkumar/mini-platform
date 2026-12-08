@@ -258,6 +258,13 @@ describe("milestones", () => {
     expect(attempts).toBe(1);
     expect(done.disabled).toBe(true);
     expect(input.isConnected).toBe(true);
+    await click(byLabel("Add a task to Doing", host));
+    expect(host.querySelector('input[aria-label="New task in Doing"]')).toBeNull();
+    expect(input.isConnected).toBe(true);
+    await click(button("Table", host));
+    expect(host.querySelector('[aria-label="Board columns"]')).not.toBeNull();
+    expect(input.isConnected).toBe(true);
+    expect(host.querySelector("[aria-live]")?.textContent).toContain("Wait for the task creation");
     await act(async () => { refuse(new Error("Fixture declined the first create")); });
     await vi.waitFor(() => expect(add.disabled).toBe(false));
     expect(input.value).toBe("確認する");
@@ -268,6 +275,10 @@ describe("milestones", () => {
     expect(titles().filter(title => title === "確認する")).toHaveLength(1);
     expect(input.value).toBe("");
     expect(document.activeElement).toBe(input);
+    await click(byLabel("Add a task to Doing", host));
+    expect(host.querySelector('input[aria-label="New task in Doing"]')).not.toBeNull();
+    await click(button("Table", host));
+    expect(host.querySelector('[aria-label="Board columns"]')).toBeNull();
   });
 
   it("manages milestones in a sheet: add one, change one, delete one", async () => {
