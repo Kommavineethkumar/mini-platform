@@ -93,7 +93,7 @@ describe("join step: focus and keyboard", () => {
     expect(document.querySelector('[role="alert"]')?.textContent).toMatch(/your name/i);
   });
 
-  it("Enter in any field sends a valid form", async () => {
+  it("rapid Enter presses in a field send a valid form only once", async () => {
     mockHost();
     const connect = vi.spyOn(api, "connectAccount").mockImplementation(() => new Promise(() => {}));
     await openJoin();
@@ -101,7 +101,9 @@ describe("join step: focus and keyboard", () => {
     await fill("name", "Sam");
     await fill("email", "sam@example.test");
     await fill("password", "hunter2-hunter2");
-    await key(input("email"), "Enter");
+    await act(() => {
+      for (let i = 0; i < 2; i++) input("email").dispatchEvent(new KeyboardEvent("keydown", { key:"Enter", bubbles:true, cancelable:true }));
+    });
     expect(connect).toHaveBeenCalledTimes(1);
     expect(connect.mock.calls[0]?.[0]).toMatchObject({ portalUrl: "https://team.example.test", inviteToken: "abcdefghijklmnop1234" });
   });
@@ -164,6 +166,51 @@ describe("join step: focus and keyboard", () => {
     expect(text()).toContain("Join your organisation");
     expect(input("password").value).toBe("hunter2-hunter2");
     expect(connect).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["sign-in reply", "workspace check"] as const)("Back fences a late %s without switching workspaces", async (phase) => {
+    mockHost();
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (String(url).includes("/api/v1/apps?")) return new Response("[]", { headers: { "Content-Type": "application/json" } });
+      throw new TypeError("Failed to fetch");
+    }));
+    const workspace = { account:"acct_late", org:"late", workspace:"acct_late/ws_team" };
+    const previous = { workspace:"local:ws_1" };
+    const local = [{ id:previous.workspace, name:"Personal" }];
+    const account = { id:workspace.account, status:"online", portalUrl:"https://team.example.test",
+      user:{ id:"u_joined", email:"sam@example.test", name:"Sam" },
+      orgs:[{ id:workspace.org, name:"Team", role:"member", workspaces:[{ id:workspace.workspace, name:"Work" }] }] };
+    let connected = false;
+    let waitingForContexts = false;
+    const settled = () => ({ local, accounts:connected ? [account] : [], active:previous }) as Awaited<ReturnType<typeof api.contexts>>;
+    let release!: () => void;
+    const gate = new Promise<void>(r => { release = r; });
+    vi.mocked(api.contexts).mockImplementation(async () => {
+      if (phase === "workspace check" && connected) { waitingForContexts = true; await gate; }
+      return settled();
+    });
+    const connect = vi.spyOn(api, "connectAccount").mockImplementation(async () => {
+      if (phase === "sign-in reply") await gate;
+      connected = true; return { id:account.id };
+    });
+    const change = vi.spyOn(api, "setActive").mockResolvedValue(workspace);
+    const rules = vi.spyOn(api, "rules").mockResolvedValue([]);
+    await act(async () => { await refreshContexts(); });
+    await openJoin();
+    await fill("invite", INVITE); await fill("name", "Sam"); await fill("email", "sam@example.test"); await fill("password", "hunter2-hunter2");
+    await click(button("Join and register"));
+    if (phase === "workspace check") await vi.waitFor(() => expect(waitingForContexts).toBe(true));
+    expect(connect).toHaveBeenCalledTimes(1);
+    await click(button("Back"));
+    expect(root.querySelector("h1")?.textContent).not.toContain("Join your organisation");
+    const aborted = connect.mock.calls[0]?.[1]?.signal?.aborted;
+    release();
+    await settle();
+    expect(change).not.toHaveBeenCalled();
+    if (phase === "sign-in reply") expect(aborted).toBe(true);
+    expect(rules).not.toHaveBeenCalled();
+    expect(JSON.parse(localStorage.getItem(PROGRESS_KEY) ?? "{}")).toMatchObject({ step:"team" });
+    expect(localStorage.getItem(PROGRESS_KEY)).not.toContain(account.id);
   });
 
   it("Escape does nothing when no check is in flight", async () => {
