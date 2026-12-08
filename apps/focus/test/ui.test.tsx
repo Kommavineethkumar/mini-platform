@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 
-const mocks = vi.hoisted(() => ({ setTitle: vi.fn(), status: { status: "idle", remainingSeconds: 0, progress: 0, todayCount: 2 } as Record<string, unknown>, context: { workspace: "local:one" }, listeners: new Map<string, (event: any) => void>(), drive: (_visible: boolean): void => {}, calls: [] as string[], digests: [] as object[], delayed: undefined as Promise<Record<string, unknown>> | undefined, refusals: new Map<string, Error>() }));
+const mocks = vi.hoisted(() => ({ setTitle: vi.fn(), status: { status: "idle", remainingSeconds: 0, progress: 0, todayCount: 2 } as Record<string, unknown>, context: { workspace: "local:one" }, listeners: new Map<string, (event: any) => void>(), drive: (_visible: boolean): void => {}, calls: [] as string[], inputs: [] as {name:string; input:unknown}[], digests: [] as object[], presets: [{ title:"Deep work", minutes:50 }], delayed: undefined as Promise<Record<string, unknown>> | undefined, refusals: new Map<string, Error>() }));
 vi.mock("@mini/sdk", async (orig) => {
   // The real `activeInterval` on a mini whose shell is this test: `emit("visibility", v)` reaches it as a shell message.
   const { createMini } = await orig<typeof import("@mini/sdk")>();
@@ -29,7 +29,7 @@ vi.mock("@mini/sdk", async (orig) => {
     context: mocks.context,
     on: (name: string, fn: (event: any) => void) => { mocks.listeners.set(name, fn); return () => mocks.listeners.delete(name); },
     ui: { setTitle: mocks.setTitle, openView: vi.fn() },
-    call: async (name: string) => { mocks.calls.push(name); const refusal = mocks.refusals.get(name); if (refusal) throw refusal; if (name === "focus.session.status.v1" && mocks.delayed) { const result = mocks.delayed; mocks.delayed = undefined; return result; } return name === "focus.presets.list.v1" ? { presets: [{ title: "Deep work", minutes: 50 }] } : name === "focus.digest.list.v1" ? { digests: mocks.digests } : mocks.status; },
+    call: async (name: string, input: unknown) => { mocks.calls.push(name); mocks.inputs.push({name, input}); const refusal = mocks.refusals.get(name); if (refusal) throw refusal; if (name === "focus.session.status.v1" && mocks.delayed) { const result = mocks.delayed; mocks.delayed = undefined; return result; } return name === "focus.presets.list.v1" ? { presets: mocks.presets } : name === "focus.digest.list.v1" ? { digests: mocks.digests } : mocks.status; },
   } };
 });
 import { App, focusTitle } from "../src/App";
@@ -39,7 +39,7 @@ const realParent = Object.getOwnPropertyDescriptor(window, "parent");
 const hostInShell = (on: boolean) => Object.defineProperty(window, "parent", { configurable: true, get: () => (on ? ({} as Window) : window) });
 async function mount() { await act(async () => { render(<App />, host); }); for (let i = 0; i < 3; i++) await act(async () => { await Promise.resolve(); }); }
 
-afterEach(() => { render(null, host); mocks.drive(true); vi.useRealTimers(); mocks.calls = []; mocks.digests = []; mocks.delayed = undefined; mocks.refusals.clear(); mocks.context.workspace = "local:one"; mocks.status = { status: "idle", remainingSeconds: 0, progress: 0, todayCount: 2 }; vi.clearAllMocks(); if (realParent) Object.defineProperty(window, "parent", realParent); else hostInShell(false); });
+afterEach(() => { render(null, host); mocks.drive(true); vi.useRealTimers(); mocks.calls = []; mocks.inputs = []; mocks.digests = []; mocks.presets = [{ title:"Deep work", minutes:50 }]; mocks.delayed = undefined; mocks.refusals.clear(); mocks.context.workspace = "local:one"; mocks.status = { status: "idle", remainingSeconds: 0, progress: 0, todayCount: 2 }; vi.clearAllMocks(); if (realParent) Object.defineProperty(window, "parent", realParent); else hostInShell(false); });
 
 describe("Focus chrome", () => {
   it("standalone keeps the Focus masthead", async () => {
@@ -201,4 +201,63 @@ it.each([-3_600_000, 3_600_000])("counts down correctly when the host clock diff
   await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
   expect(host.querySelector(".time")?.textContent).toBe("0:59");
   expect(statusCalls()).toBe(initial);
+});
+
+
+it("keeps unsent setup and preset drafts with their original workspace", async () => {
+  await mount();
+  const title = () => host.querySelector<HTMLInputElement>(".intention input")!;
+  const preset = () => host.querySelector<HTMLInputElement>('.custom input[type="text"], .custom input[placeholder]')!;
+  const minutes = () => host.querySelector<HTMLInputElement>('.custom input[type="number"]')!;
+  const fill = async (input: HTMLInputElement, value: string) => {
+    await act(() => { input.value = value; input.dispatchEvent(new Event("input", { bubbles:true })); });
+  };
+  await fill(title(), "Draft only for first workspace");
+  await fill(preset(), "Original preset draft");
+  await fill(minutes(), "65");
+  mocks.context.workspace = "local:two";
+  await emit("context");
+  expect([title().value, preset().value, minutes().value]).toEqual(["", "", "25"]);
+  await fill(title(), "Second workspace task");
+  await act(async () => host.querySelector<HTMLButtonElement>(".cta")!.click());
+  expect(mocks.inputs.filter(call => call.name === "focus.session.start.v1")).toEqual([
+    { name:"focus.session.start.v1", input:{ title:"Second workspace task", minutes:50, expectedWorkspace:"local:two" } },
+  ]);
+  mocks.context.workspace = "local:one";
+  await emit("context");
+  expect([title().value, preset().value, minutes().value]).toEqual(["Draft only for first workspace", "Original preset draft", "65"]);
+});
+
+
+it("keeps a chosen preset when the list order changes", async () => {
+  const selected = { title:"Long review", minutes:70 };
+  const defaultPreset = { title:"Quick review", minutes:25 };
+  mocks.presets = [defaultPreset, selected];
+  await mount();
+  const chosen = () => host.querySelector<HTMLButtonElement>(".duration[aria-pressed=true]")?.title;
+  await act(() => host.querySelector<HTMLButtonElement>('.duration[title="Long review"]')!.click());
+  expect(chosen()).toBe(selected.title);
+  mocks.presets = [selected, defaultPreset];
+  await emit("storage.changed", changed("focus.presets"));
+  expect(chosen()).toBe(selected.title);
+  expect(host.querySelector(".cta")?.textContent).toContain("Start 70m focus");
+});
+
+it("does not announce an old workspace's delayed completion", async () => {
+  mocks.status = { status:"active", remainingSeconds:60, progress:0, todayCount:0,
+    session:{ title:"Original block", status:"active" } };
+  await mount();
+  let finish!: (status:Record<string, unknown>) => void;
+  mocks.delayed = new Promise(resolve => { finish = resolve; });
+  await emit("storage.changed", changed("focus.session"));
+  mocks.context.workspace = "local:two";
+  mocks.status = { status:"idle", remainingSeconds:0, progress:0, todayCount:0 };
+  await emit("context");
+  await act(async () => {
+    finish({ status:"idle", remainingSeconds:0, progress:1, todayCount:1,
+      session:{ title:"Original block", status:"completed" }, lastDigest:{ summary:"Old block finished" } });
+  });
+  await vi.waitFor(() => expect(host.querySelector(".cta")?.textContent).toContain("Start 50m focus"));
+  expect(host.textContent).not.toContain("Old block finished");
+  expect(host.querySelector(".done")).toBeNull();
 });

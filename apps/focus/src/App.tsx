@@ -80,12 +80,21 @@ function TimerDial(props: {
   </>;
 }
 
+type SetupDraft = { title: string; presetTitle: string; presetMinutes: string; chosen?: Preset };
+const emptySetup: SetupDraft = { title: "", presetTitle: "", presetMinutes: "25" };
+
 export function App() {
-  const [state, setState] = useState<Status>(), [title, setTitleInput] = useState(""), [error, setError] = useState(""), [announcement, setAnnouncement] = useState("");
-  const [presets, setPresets] = useState<Preset[]>([]), [presetTitle, setPresetTitle] = useState(""), [presetMinutes, setPresetMinutes] = useState("25");
+  const [state, setState] = useState<Status>(), [error, setError] = useState(""), [announcement, setAnnouncement] = useState("");
+  const [presets, setPresets] = useState<Preset[]>([]);
+  const [drafts, setDrafts] = useState(() => new Map<string | undefined, SetupDraft>());
   const [recent, setRecent] = useState<Digest[]>([]), [celebration, setCelebration] = useState("");
-  const [chosen, setChosen] = useState<number>();
   const workspace = useRef(mini.context?.workspace);
+  const draftWorkspace = workspace.current;
+  const { title, presetTitle, presetMinutes, chosen } = drafts.get(draftWorkspace) ?? emptySetup;
+  const updateDraft = (patch: Partial<SetupDraft>) => {
+    if (draftWorkspace !== workspace.current || draftWorkspace !== mini.context?.workspace) return;
+    setDrafts(current => new Map(current).set(draftWorkspace, { ...(current.get(draftWorkspace) ?? emptySetup), ...patch }));
+  };
   const shell = inShell();
   const [syncedAt, setSyncedAt] = useState(() => Date.now());
   const [deadline, setDeadline] = useState<number>();
@@ -124,12 +133,14 @@ export function App() {
   async function savePreset() {
     const version = generation.current;
     try {
+      if (draftWorkspace !== workspace.current || draftWorkspace !== mini.context?.workspace) return;
       const minutes = Number(presetMinutes);
       if (!presetTitle.trim() || !Number.isInteger(minutes) || minutes < 15 || minutes > 180) throw new Error("Enter a name and 15–180 minutes.");
-      const next = [...presets, { title: presetTitle.trim(), minutes }];
+      const added = { title: presetTitle.trim(), minutes };
+      const next = [...presets, added];
       await mini.call("focus.presets.save.v1", { presets: next, expectedWorkspace: workspace.current });
       if (!alive.current || version !== generation.current) return;
-      setPresets(next); setChosen(next.length - 1); setPresetTitle(""); setError("");
+      setPresets(next); updateDraft({ chosen: added, presetTitle: "" }); setError("");
     } catch (e) { if (alive.current && version === generation.current) setError(errorText(e)); }
   }
   async function act(name: string, input: object = {}) {
@@ -186,7 +197,8 @@ export function App() {
     const offContext = mini.on("context", () => {
       if (workspace.current !== mini.context?.workspace) {
         workspace.current = mini.context?.workspace; generation.current++;
-        setState(undefined); setDeadline(undefined); setRecent([]); setPresets([]); setError(""); request();
+        setState(undefined); setDeadline(undefined); setRecent([]); setPresets([]);
+        setAnnouncement(""); setCelebration(""); setError(""); request();
       }
     });
     const onVisibility = () => { if (!document.hidden) request(); };
@@ -206,10 +218,13 @@ export function App() {
 
   const paused = state?.status === "paused", active = state?.status === "active" || paused;
   const preferred = presets.findIndex(p => p.minutes === 25);
-  const index = chosen !== undefined && chosen < presets.length ? chosen : preferred >= 0 ? preferred : 0;
+  const selected = chosen ? presets.findIndex(p => p.title === chosen.title && p.minutes === chosen.minutes) : -1;
+  const index = selected >= 0 ? selected : preferred >= 0 ? preferred : 0;
   const preset = presets[index];
   const minutes = preset?.minutes ?? 25;
-  const start = () => void act("start", { title: title.trim() || preset?.title || "", minutes });
+  const start = () => {
+    if (draftWorkspace === workspace.current && draftWorkspace === mini.context?.workspace) void act("start", { title: title.trim() || preset?.title || "", minutes });
+  };
   const toggle = () => void act(paused ? "resume" : "pause");
   const completed = !active && state?.session?.status === "completed";
   const today = state?.todayCount ?? 0;
@@ -242,10 +257,10 @@ export function App() {
       <Dial state="idle" fraction={Math.min(1, minutes / 60)} time={clock(minutes * 60)} caption={completed ? "Block complete" : preset?.title || "Ready"} />
       <label class="intention">
         <span class="sr-only">Intention (optional)</span>
-        <input value={title} placeholder="Task or intention (optional)" onInput={e => setTitleInput(e.currentTarget.value)} onKeyDown={e => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); start(); } }} />
+        <input value={title} placeholder="Task or intention (optional)" onInput={e => updateDraft({ title: e.currentTarget.value })} onKeyDown={e => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); start(); } }} />
       </label>
       {presets.length > 0 && <div class="durations" role="group" aria-label="Duration">
-        {presets.map((p, i) => <button type="button" class="duration" aria-pressed={i === index} title={p.title} onClick={() => setChosen(i)}>
+        {presets.map((p, i) => <button type="button" class="duration" aria-pressed={i === index} title={p.title} onClick={() => updateDraft({ chosen: p })}>
           <span class="num">{p.minutes}m</span>
         </button>)}
       </div>}
@@ -253,8 +268,8 @@ export function App() {
       <details class="custom">
         <summary><Icon name="plus" size={12} />Custom preset</summary>
         <div class="custom-row">
-          <label>Name<input value={presetTitle} onInput={e => setPresetTitle(e.currentTarget.value)} placeholder="e.g. Writing" /></label>
-          <label class="mins">Minutes<input type="number" min="15" max="180" value={presetMinutes} onInput={e => setPresetMinutes(e.currentTarget.value)} /></label>
+          <label>Name<input value={presetTitle} onInput={e => updateDraft({ presetTitle: e.currentTarget.value })} placeholder="e.g. Writing" /></label>
+          <label class="mins">Minutes<input type="number" min="15" max="180" value={presetMinutes} onInput={e => updateDraft({ presetMinutes: e.currentTarget.value })} /></label>
           <button type="button" class="sec-btn" onClick={() => void savePreset()}>Save</button>
         </div>
       </details>
