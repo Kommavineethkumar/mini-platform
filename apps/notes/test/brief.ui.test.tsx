@@ -319,6 +319,29 @@ describe("brief screen", () => {
     expect(host.querySelector(".brief-editor")).toBeNull();
   });
 
+  it("does not imply a dispatched personal-note share can still be cancelled", async () => {
+    const portal = briefPortal();
+    const ada = portal.user("usr_ada", "Ada", "member");
+    const ben = portal.user("usr_ben", "Ben", "member");
+    const done = vi.fn();
+    await mount(ada, { share: { title: "Plan", text: "# Goal\nShare once." }, onShareDone: done });
+    const peer = await mount(ben);
+    const dialog = must(document.querySelector<HTMLElement>('[role="dialog"]'), "share dialog");
+    let release!: () => void;
+    ada.holdNextSend(new Promise<void>(resolve => { release = resolve; }));
+    try {
+      await act(() => { const submit = button(dialog, "Share with Launch"); submit.click(); submit.click(); });
+      await act(() => { button(dialog, "Keep it personal").click(); });
+      await key(dialog, "Escape");
+      expect(done).not.toHaveBeenCalled();
+      expect(dialog.textContent).toContain("Sharing this note");
+      expect(orderedSections(peer.room())).toEqual([]);
+    } finally { release(); }
+    await settle();
+    expect(done).toHaveBeenCalledExactlyOnceWith(true);
+    expect(orderedSections(peer.room()).map(s => s.body)).toEqual(["Share once."]);
+  });
+
   it("shares a personal note only after the person confirms", async () => {
     const portal = briefPortal();
     const ada = portal.user("usr_ada", "Ada", "member");
