@@ -83,7 +83,7 @@ export function ThemesPage({ toast }: PageProps) {
         <span id="themes-used" class="th-sr">In use</span>
         <div id="themes-panel" role="tabpanel" class="th-panel" aria-labelledby={cur.tabId}>
           <p class="th-idea">{cur.idea}</p>
-          <p class="th-meta">{[cur.frame, isUsed && "In use"].filter(Boolean).join(" · ")}</p>
+          <p class="th-meta">{[cur.frame && cur.frame[0].toUpperCase() + cur.frame.slice(1), isUsed && "In use"].filter(Boolean).join(" · ")}</p>
           <button type="button" class="th-use" disabled={isUsed} onClick={use}>{isUsed ? "In use" : `Use ${cur.name}`}</button>
         </div>
       </div>
