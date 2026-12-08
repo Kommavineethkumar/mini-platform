@@ -155,6 +155,15 @@ describe("Appearance: sidebar options follow the theme frame (D-08)", () => {
     expect(root.querySelector('select[aria-label="Sidebar color"]')).not.toBeNull();
     expect(text()).toContain("only Sidebar colour applies, the other sidebar options apply to the Classic look");
   });
+  it("Tint keeps only Sidebar colour (its frame honours it), and says why the rest are gone", async () => {
+    vi.spyOn(api, "coreSettings").mockResolvedValue({});
+    themePackPref.value = "tint";
+    await mount(Appearance);
+    for (const l of ["Sidebar layout", "Sidebar", "Sidebar hover reveal"]) expect(root.querySelector(`[role="tablist"][aria-label="${l}"]`), l).toBeNull();
+    expect(root.querySelector('[aria-label="Sidebar transparency"]')).toBeNull();
+    expect(root.querySelector('select[aria-label="Sidebar color"]')).not.toBeNull();
+    expect(text()).toContain("only Sidebar colour applies");
+  });
   it("Shapes has no sidebar at all", async () => {
     vi.spyOn(api, "coreSettings").mockResolvedValue({});
     themePackPref.value = "shapes";
