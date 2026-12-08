@@ -2,7 +2,7 @@
 // lives in the `session` view, reached through `voice.session`.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { BotAvatar, Button, Empty, Icon, IconButton, Kbd, Listbox, type ListboxOption, Pill, Select, SettingRow, Spinner, Toggle, ago, inShell } from "@mini/kit";
+import { Banner, BotAvatar, Button, Empty, Icon, IconButton, Kbd, Listbox, type ListboxOption, Pill, Select, SettingRow, Spinner, Toggle, ago, inShell } from "@mini/kit";
 import { detectPlatform, isDown, isUp, shortcutLabel } from "@mini/sdk/shortcut";
 import type { VoiceSessionState } from "@mini/sdk/voice-session";
 import { LANGUAGES, RATES, readSettings } from "../core/settings";
@@ -49,7 +49,7 @@ function LazyDebrief() {
     return () => { live = false; };
   }, []);
   const platform = useMemo(() => (mod ? mod.createDebriefPlatform(mini) : null), [mod]);
-  if (err) return <div class="vbody"><div class="note warn" role="alert"><Icon name="warn" size={14} /><span>{err}</span></div></div>;
+  if (err) return <div class="vbody"><Banner tone="warn" role="alert">{err}</Banner></div>;
   if (!mod || !platform) return <div class="vbody"><div class="note" role="status"><Spinner size={14} /><span>Loading debrief…</span></div></div>;
   const DebriefView = mod.Debrief;
   return <DebriefView platform={platform} />;
@@ -201,10 +201,10 @@ function Live({ v, cfg, platform, agentOk, bots, pictures, target, onTarget, onS
   return (
     <div class="vbody">
       {idle && agentOk === false && (
-        <div class="note warn" role="status"><Icon name="warn" size={14} /><span>The Agent app is not installed, so there is nobody to hand your words to.</span><Button size="sm" onClick={() => mini.ui.openView({ app: "core", view: "library" })}>Open Library</Button></div>
+        <Banner tone="warn" role="status" action={<Button size="sm" onClick={() => mini.ui.openView({ app: "core", view: "library" })}>Open Library</Button>}>The Agent app is not installed, so there is nobody to hand your words to.</Banner>
       )}
       {!s.shortcut.supported && (
-        <div class="note warn" role="status"><Icon name="warn" size={14} /><span>{s.shortcut.reason || "System-wide shortcuts do not work in this session."} The shortcut works while Mini is the active window.</span></div>
+        <Banner tone="warn" role="status">{s.shortcut.reason || "System-wide shortcuts do not work in this session."} The shortcut works while Mini is the active window.</Banner>
       )}
 
       <div class="caprow">
@@ -358,11 +358,11 @@ function SettingsView({ v, host, cfg, save, err, onDone }: { v: VoiceView; host:
     <div class="vbody settings">
       <div class="caprow"><h2 class="h2">{inShell() ? "Settings" : "Voice"}</h2><Button size="sm" kind="ghost" icon="left" onClick={onDone}>Done</Button></div>
       <p class="muted lead">Talk to Mini and hear confirmations.</p>
-      {err && <div class="note warn" role="alert"><Icon name="warn" size={14} /><span>{err}</span></div>}
+      {err && <Banner tone="warn" role="alert">{err}</Banner>}
       <div>
         <SettingRow first title="Talk shortcut" sub="Hold to talk, let go to send. A quick press keeps listening. Works wherever Mini has the keyboard; on the desktop it works from other apps too."
           control={<ShortcutRecorder value={cfg.shortcut} onChange={(shortcut) => save({ shortcut })} />} />
-        {!sc.supported && <div class="note warn" role="status"><Icon name="warn" size={14} /><span>{sc.reason || "System-wide shortcuts do not work in this session."} The shortcut works while Mini is the active window.</span></div>}
+        {!sc.supported && <Banner tone="warn" role="status">{sc.reason || "System-wide shortcuts do not work in this session."} The shortcut works while Mini is the active window.</Banner>}
         <SettingRow title="When a session starts" sub="Listen at once, or wait until you tap the orb." control={<Select label="When a session starts" width={150} value={cfg.wake} options={[{ value: "listen", label: "Listen at once" }, { value: "tap", label: "Wait for a tap" }]} onChange={(x) => save({ wake: x as VoiceSettings["wake"] })} />} />
         <SettingRow title="After Mini answers" sub="Close, or keep listening for a follow-up." control={<Select label="After Mini answers" width={150} value={cfg.afterReply} options={[{ value: "close", label: "Close" }, { value: "listen", label: "Keep listening" }]} onChange={(x) => save({ afterReply: x as VoiceSettings["afterReply"] })} />} />
         <SettingRow title="Send after I stop talking" sub="Send what you said after two seconds of silence." control={<Toggle on={cfg.autoSend} label="Send after I stop talking" onChange={(x) => save({ autoSend: x })} />} />
@@ -374,7 +374,7 @@ function SettingsView({ v, host, cfg, save, err, onDone }: { v: VoiceView; host:
           <section class="packs" aria-label="Speech on this device">
             <h3 class="packs-h">Speech on this device</h3>
             <p class="muted">Download a model and your voice never leaves this computer. Nothing else to set up.</p>
-            {packErr && <div class="note warn" role="alert"><Icon name="warn" size={14} /><span>{packErr}</span></div>}
+            {packErr && <Banner tone="warn" role="alert">{packErr}</Banner>}
             <ul class="packlist">{packs.items.map((p) => <PackRow key={p.id} p={p} act={packDo} />)}</ul>
           </section>
         )}

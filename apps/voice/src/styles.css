@@ -142,7 +142,6 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
   color: var(--muted);
 }
 .voice .note strong { color: var(--ink); font-weight: var(--fw-semibold); }
-.voice .note.warn { background: var(--warn-wash); box-shadow: none; color: var(--warn-ink); }
 .voice .note > span { flex: 1 1 140px; min-width: 0; }
 
 .voice .history { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-15); }
