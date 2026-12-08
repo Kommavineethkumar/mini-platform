@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { Button, Checkbox, ErrorNote, Field, inShell, Pill, Segmented, Select, TextArea } from "@mini/kit";
 import { bare, composeDraft, mergeDraft, selectedByDefault, type Bucket, explain, sourceLabel, type Candidate, type SourceId, healthLabel, markdown, personal, readiness, type Context, type Draft, type Health, type Milestone, type Signoff, type Task, type Update } from "./core";
@@ -167,7 +167,22 @@ export function App() {
     });
   };
 
-  const saveSigns = async (next: Signoff[]) => { await client.set(key(ctx, `signoffs:${selected}`), next); setChecklist(next); };
+  const signView = useRef({ mode, selected });
+  useLayoutEffect(() => { signView.current = { mode, selected }; }, [mode, selected]);
+  const signScope = contextRevision.current;
+  const saveSigns = async (next: Signoff[], onSaved?: () => void) => {
+    const isCurrent = () => signScope === contextRevision.current && signView.current.mode === "gates" && signView.current.selected === selected;
+    if (!isCurrent()) return;
+    try {
+      await client.set(key(ctx, `signoffs:${selected}`), next);
+    } catch (error) {
+      if (isCurrent()) throw error;
+      return;
+    }
+    if (!isCurrent()) return;
+    setChecklist(next);
+    onSaved?.();
+  };
   const viewerName = async () => {
     if (personal(ctx)) return "You";
     if (meCache.current && meCache.current.account === ctx.account) return meCache.current.name;
@@ -306,7 +321,7 @@ export function App() {
         <ul class="checks"><li><span class="num">{ready.done} / {ready.total}</span> tasks complete</li><li><span class="num">{ready.blocked}</span> blocked tasks</li><li><span class="num">{ready.overdue}</span> overdue tasks</li><li><span class="num">{ready.unapproved}</span> unapproved high-risk tasks</li></ul>
         <p class="muted">High-risk tasks require human approval on the Team board before release.</p>
         <h2>Sign-offs</h2>{checklist.map(s => <div class="signoff" key={s.id}><Checkbox checked={!!s.reviewedAt} label={s.title} sub={s.reviewedAt ? `Reviewed by ${s.reviewer} · ${new Date(s.reviewedAt).toLocaleString()}` : undefined} onChange={v => void run(async () => { const reviewer = v ? await viewerName() : undefined; await saveSigns(checklist.map(x => x.id === s.id ? { ...x, reviewedAt: v ? Date.now() : null, reviewer } : x)); })} /><Button size="sm" disabled={busy} onClick={() => void run(() => saveSigns(checklist.filter(x => x.id !== s.id)))}>Remove {s.title}</Button></div>)}
-        <div class="actions"><Field label="Sign-off item" value={newItem} onInput={setNewItem} placeholder="QA smoke pass" /><Button disabled={busy || loadingSigns || !signsLoaded || !newItem.trim()} onClick={() => void run(async () => { await saveSigns([...checklist, { id: crypto.randomUUID(), title: newItem.trim(), reviewedAt: null }]); setNewItem(""); })}>Add sign-off</Button></div>
+        <div class="actions"><Field label="Sign-off item" value={newItem} onInput={setNewItem} placeholder="QA smoke pass" /><Button disabled={busy || loadingSigns || !signsLoaded || !newItem.trim()} onClick={() => void run(async () => { await saveSigns([...checklist, { id: crypto.randomUUID(), title: newItem.trim(), reviewedAt: null }], () => setNewItem(current => current === newItem ? "" : current)); })}>Add sign-off</Button></div>
         {!personal(ctx) && ctx.org && <Button kind="primary" disabled={busy || loadingSigns || !gatesLoaded || !signsLoaded} onClick={() => void run(async () => { const title = `Release · ${chosen.title}`; await snapshot(client, ctx, "report", title, [
           ready.ready ? "Ready for release" : "Not ready",
           ready.done + " / " + ready.total + " tasks complete",

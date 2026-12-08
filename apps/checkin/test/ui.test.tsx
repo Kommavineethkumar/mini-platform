@@ -96,6 +96,51 @@ it.each(["pending", "failed"])("protects saved release sign-offs when the checkl
   expect(mocks.beforeSet).toHaveBeenCalledTimes(1);
 });
 
+it("does not paint a completed sign-off save onto a different release checklist", async () => {
+  const workspace = { workspace: "local:one" };
+  const a = key(workspace, "signoffs:release-a"), b = key(workspace, "signoffs:release-b");
+  const first = { id: "qa-a", title: "Original A", reviewedAt: null };
+  const second = { id: "qa-b", title: "Original B", reviewedAt: null };
+  mocks.store.set(key(workspace, "milestones"), [{ id: "release-a", title: "Release A" }, { id: "release-b", title: "Release B" }]);
+  mocks.store.set(a, [first]);
+  mocks.store.set(b, [second]);
+  let finish!: () => void;
+  mocks.beforeSet.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  await act(async () => { render(<App />, host); });
+  const gates = [...host.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(b => b.textContent?.trim() === "Release gates")!;
+  await act(() => gates.click());
+  await vi.waitFor(() => expect(host.textContent).toContain("Original A"));
+  const write = (title: string) => act(() => {
+    const field = host.querySelector<HTMLInputElement>('input[placeholder="QA smoke pass"]')!;
+    field.value = title;
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const pick = (id: string) => act(() => {
+    const chosen = host.querySelector("select")!;
+    chosen.value = id;
+    chosen.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  const add = () => [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Add sign-off")!;
+  await write("Saved for A");
+  await act(() => add().click());
+  await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
+  await pick("release-b");
+  await vi.waitFor(() => expect(host.textContent).toContain("Original B"));
+  await write("Draft for B");
+  await act(() => finish());
+  await vi.waitFor(() => expect(add().disabled).toBe(false));
+
+  expect(host.textContent).toContain("Original B");
+  expect(host.textContent).not.toContain("Saved for A");
+  expect(host.querySelector<HTMLInputElement>('input[placeholder="QA smoke pass"]')?.value).toBe("Draft for B");
+  expect(mocks.store.get(b)).toEqual([second]);
+  expect(mocks.store.get(a)).toEqual([first, expect.objectContaining({ title: "Saved for A" })]);
+  expect(mocks.beforeSet).toHaveBeenCalledTimes(1);
+
+  await pick("release-a");
+  await vi.waitFor(() => expect(host.textContent).toContain("Saved for A"));
+});
+
 it("keeps newer typing when a requested task draft arrives late", async () => {
   await act(async () => { render(<App />, host); });
   const board = await mocks.call();
