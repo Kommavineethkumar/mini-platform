@@ -10,6 +10,7 @@ const state = vi.hoisted(() => ({
   requests: [] as { path: string; method: string; body: unknown }[],
   hold: new Map<string, (value: unknown) => void>(),
   roles: new Map<string, string>(),
+  inviteStates: new Map<string, string>(),
 }));
 
 vi.mock("./host", async (orig) => {
@@ -33,6 +34,10 @@ vi.mock("./host", async (orig) => {
           ] };
           const u = new URL(path, "https://test.invalid");
           if (u.pathname.endsWith("/members/home-author")) return { member: { ...row("home-author"), name: "Resolved author" } };
+          if (method === "GET" && u.pathname.endsWith("/invites")) {
+            const org = u.pathname.split("/")[2];
+            return { invites: [{ id: `${org}-invite`, email: "guest@example.test", role: "member", state: state.inviteStates.get(org) ?? "pending" }] };
+          }
           if (method === "GET" && u.pathname.endsWith("/members")) {
             const q = u.searchParams.get("q") ?? "";
             const org = u.pathname.split("/")[2];
@@ -79,6 +84,7 @@ beforeEach(() => {
   state.requests.length = 0;
   state.hold.clear();
   state.roles.clear();
+  state.inviteStates.clear();
   document.body.append(root);
   act(() => render(h(Harness, {}), root));
 });
@@ -195,4 +201,38 @@ it.each(["role refresh", "leaving Members"])("does not submit a removal after %s
   await act(async () => { old.click(); });
   expect(confirm()).toBeUndefined();
   expect(state.requests.filter(r => r.method === "DELETE")).toEqual([]);
+});
+
+it.each(["switch org", "invite accepted"])("discards an invitation revocation review after %s", async (transition) => {
+  await findText("Open members");
+  await click("Open members");
+  const openInvites = async () => {
+    const tab = () => [...root.querySelectorAll("button")].find(el => (el.textContent ?? "").startsWith("Invited"));
+    await vi.waitFor(() => expect(tab()).toBeDefined());
+    await act(() => tab()!.click());
+    await findText("guest@example.test");
+  };
+  const confirm = () => [...document.querySelectorAll("button")].find(el => el.textContent === "Revoke invite");
+  await openInvites();
+  await click("Revoke");
+  await vi.waitFor(() => expect(confirm()).toBeDefined());
+  const old = confirm()!;
+  if (transition === "switch org") {
+    await click("Switch org");
+    await vi.waitFor(() => expect(state.requests.some(r => r.path === "/orgs/beta/invites")).toBe(true));
+    await openInvites();
+  } else {
+    state.inviteStates.set("alpha", "accepted");
+    await act(() => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate", { detail: ["members"] })); });
+    await vi.waitFor(() => expect(button("Revoke")).toBeUndefined());
+  }
+  await act(async () => { old.click(); });
+  expect(confirm()).toBeUndefined();
+  expect(state.requests.filter(r => r.method === "DELETE")).toEqual([]);
+  if (transition === "switch org") {
+    await click("Revoke");
+    await vi.waitFor(() => expect(confirm()).toBeDefined());
+    await act(async () => { const fresh = confirm()!; fresh.click(); fresh.click(); });
+    expect(state.requests.filter(r => r.method === "DELETE").map(r => r.path)).toEqual(["/orgs/beta/invites/beta-invite"]);
+  }
 });

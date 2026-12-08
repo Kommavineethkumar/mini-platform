@@ -74,10 +74,28 @@ export function Members() {
     const review = removalReview.current;
     if (review && !canSubmitRemoval(review)) review.controller.abort();
   }, [reviewKey, rows]);
-  const inv = useResource(() => api.invites(org), [org], !manage);
+  const inviteScope = JSON.stringify([s.account, org, s.me.user.id, manage]);
+  const inviteScopeRef = useRef({ key: inviteScope });
+  if (inviteScopeRef.current.key !== inviteScope) inviteScopeRef.current = { key: inviteScope };
+  const inviteGeneration = inviteScopeRef.current;
+  const invitations = useResource(async () => ({ generation: inviteGeneration, rows: await api.invites(org) }), [inviteGeneration], !manage, ["members"]);
+  const inv = { ...invitations, data: invitations.data?.generation === inviteGeneration ? invitations.data : undefined };
+  const inviteReview = useRef<{ controller: AbortController; generation: typeof inviteGeneration; invite: Invite } | null>(null);
+  const currentInvites = useRef({ generation: inviteGeneration, rows: inv.data?.rows, tab });
+  currentInvites.current = { generation: inviteGeneration, rows: inv.data?.rows, tab };
+  const canRevoke = (review: NonNullable<typeof inviteReview.current>) => {
+    const current = currentInvites.current;
+    return current.tab === "invited" && current.generation === review.generation && current.rows?.some(i =>
+      i.id === review.invite.id && i.email === review.invite.email && i.state === "pending");
+  };
+  useLayoutEffect(() => () => { inviteReview.current?.controller.abort(); }, []);
+  useLayoutEffect(() => {
+    const review = inviteReview.current;
+    if (review && !canRevoke(review)) review.controller.abort();
+  }, [inviteGeneration, inv.data, tab]);
   useEffect(() => { if (s.nav.params.invite === "1") setInviting(true); }, [s.nav.params.invite]);
 
-  const pendingInvites = (inv.data ?? []).filter((i) => i.state === "pending");
+  const pendingInvites = (inv.data?.rows ?? []).filter((i) => i.state === "pending");
   const refresh = async () => {
     await Promise.all([(tab === "active" || removedTab) && !waiting ? list.reload() : undefined, inv.reload(), s.refreshBadges()]);
   };
@@ -124,7 +142,14 @@ export function Members() {
   const daysLeftText = (m: Member) => m.daysLeft === undefined ? "" : m.daysLeft === 1 ? "1 day left" : `${m.daysLeft} days left`;
   const restoreButton = (m: Member) => <Button size="sm" disabled={busy} onClick={() => wrap(() => restore(m))}>Restore</Button>;
   const revokeButton = (i: Invite) => i.state === "pending" ? <Button size="sm" kind="danger" onClick={async () => {
-    if (!(await confirmDialog({ title: `Revoke the invitation for ${i.email}?`, body: "The link stops working immediately.", confirmLabel: "Revoke invite" }))) return;
+    const review = { controller: new AbortController(), generation: inviteGeneration, invite: i };
+    if (!canRevoke(review)) return;
+    inviteReview.current?.controller.abort();
+    inviteReview.current = review;
+    const confirmed = await confirmDialog({ signal: review.controller.signal, title: `Revoke the invitation for ${i.email}?`, body: "The link stops working immediately.", confirmLabel: "Revoke invite" });
+    if (inviteReview.current !== review) return;
+    inviteReview.current = null;
+    if (!confirmed || review.controller.signal.aborted || !canRevoke(review)) return;
     await run({ done: `Invitation for ${i.email} revoked` }, () => api.revokeInvite(org, i.id), refresh);
   }}>Revoke</Button> : null;
 
@@ -194,8 +219,8 @@ export function Members() {
           )}
         </Async>
       ) : (
-        <Async res={inv} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="mail" title="No invitations" sub="People you invite show up here until they join." action={<Button kind="primary" onClick={() => setInviting(true)}>Invite people</Button>} />}>
-          {(rowsI) => (
+        <Async res={inv} isEmpty={(d) => d.rows.length === 0} empty={<EmptyState icon="mail" title="No invitations" sub="People you invite show up here until they join." action={<Button kind="primary" onClick={() => setInviting(true)}>Invite people</Button>} />}>
+          {({ rows: rowsI }) => (
             <Table rows={rowsI} label="Invitations" columns={narrow ? [
               { key: "email", title: "Email", render: (i: Invite) => (
                 <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", minWidth: 0, padding: "var(--sp-05) 0" }}>
