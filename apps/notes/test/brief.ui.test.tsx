@@ -491,7 +491,8 @@ it.skipIf(!deletionFixture)("P31 real Portal leaves a deleted section gone until
 }, 12_000);
 
 const saveFixture = process.env.MINI_P163_SAVE_FIXTURE;
-it.skipIf(!saveFixture)("P163 real Portal preserves the submitted text when a teammate wins the same-line edit", async () => {
+const addOnceFixture = process.env.MINI_P241_VERIFY_ADD === "1" ? saveFixture : undefined;
+it.skipIf(!saveFixture || !!addOnceFixture)("P163 real Portal preserves the submitted text when a teammate wins the same-line edit", async () => {
   const f = JSON.parse(need(saveFixture, "saveFixture")) as PortalBriefFixture;
   let release!: () => void;
   const gate = new Promise<void>((resolve) => { release = resolve; });
@@ -627,3 +628,29 @@ it("adds one shared brief section when Add section is clicked twice quickly", as
   const mine = orderedSections(a.room()).filter(s => !before.includes(s.id));
   expect(mine.map(s => s.id)).toEqual(sent.map(s => s.id));
 });
+
+it.skipIf(!addOnceFixture)("P163 real Portal fixture: P241 double click adds just one section in the shared brief", async () => {
+  const f = JSON.parse(must(addOnceFixture, "joined Add section fixture")) as PortalBriefFixture;
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  let writes = 0;
+  const { user, read } = realBrief(f, async () => { writes++; await held; });
+  const before = await read();
+  const a = await mount(user);
+  try {
+    const add = button(a.host, "Add section");
+    await act(() => { add.click(); add.click(); });
+    await vi.waitFor(() => expect(writes).toBe(1));
+    expect(await read()).toEqual(before);
+    await act(async () => { release(); await held; });
+    await vi.waitFor(() => expect(a.host.querySelector('.brief-editor[aria-label="Editing New section"]')).not.toBeNull());
+    const saved = await read();
+    expect(writes).toBe(1);
+    const added = Object.keys(saved.entries).filter(id => !(id in before.entries));
+    expect(added).toHaveLength(1);
+    const id = must(added[0], "single shared section");
+    expect(saved.entries[id]?.value).toEqual({ id, heading: "New section", body: "" });
+    for (const [original, row] of Object.entries(before.entries)) expect(saved.entries[original]).toEqual(row);
+    expect(orderedSections(a.room()).filter(row => row.heading === "New section").map(row => row.id)).toEqual(added);
+  } finally { release(); }
+}, 12_000);
