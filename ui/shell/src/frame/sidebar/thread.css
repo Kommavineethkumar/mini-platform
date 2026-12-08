@@ -48,11 +48,13 @@
 /* Now: the marker on top of the spine. A button when there is a ribbon to open. */
 .th-day .th-now { width: 100%; height: auto; min-height: var(--hit-sm, 24px); padding: 0; border: 0; background: transparent; color: inherit; text-align: left; }
 .th-day .th-now:is(button):hover .ln { opacity: .75; }
-.th-day .th-now .tm { color: var(--th-accent, var(--sb-accent)); }
-.th-day .th-now .ln { background: var(--th-accent, var(--sb-accent)); }
-.th-day .th-now .ln::before { background: var(--th-accent, var(--sb-accent)); }
+/* The Now marker is red in every sidebar layout, as in Day (.sb-now, sidebar.css) and the vision (TAB-10); the open
+   app's accent stays on its own rows. */
+.th-day .th-now .tm { color: var(--sb-red); }
+.th-day .th-now .ln { background: var(--sb-red); }
+.th-day .th-now .ln::before { background: var(--sb-red); }
 .th-day .th-now .ln::after { content: ""; position: absolute; right: 0; top: 50%; width: 5px; height: 5px; margin-top: -2.5px; border-radius: var(--r-round); background: var(--sb-fill3); transition: transform var(--dur-base) var(--ease); }
-.th-day .th-now[aria-expanded="true"] .ln::after { transform: scale(1.6); background: var(--th-accent, var(--sb-accent)); }
+.th-day .th-now[aria-expanded="true"] .ln::after { transform: scale(1.6); background: var(--sb-red); }
 
 /* The ribbon behind Now: tabs touched per hour, coloured by stack. */
 .th-ribbon { display: flex; align-items: flex-end; gap: var(--sp-05); height: 58px; box-sizing: border-box; margin: var(--sp-05) var(--sp-3) var(--sp-2) 50px; padding-bottom: var(--sp-35); }
