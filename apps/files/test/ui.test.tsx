@@ -232,6 +232,35 @@ describe("Checkpoints rewind", () => {
     expect(host.textContent).toContain("Discard unsaved changes?");
   });
 
+  it("keeps a pending file name open and sends one create for a rapid shortcut and click", async () => {
+    apiMocks.create.mockClear();
+    let refuse!: (reason: Error) => void;
+    apiMocks.create.mockImplementationOnce(() => new Promise((_resolve, reject) => { refuse = reject; }));
+    await mount();
+    await click(host.querySelector('[aria-label="New file"]'));
+    const name = host.querySelector<HTMLInputElement>('input[aria-label="Name"]')!;
+    await type(name, "pending.txt");
+    await act(() => {
+      name.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+      byText("Create file")?.click();
+    });
+    try {
+      expect(apiMocks.create).toHaveBeenCalledExactlyOnceWith("pending.txt");
+      expect(name.readOnly).toBe(true);
+      await act(() => {
+        byText("Cancel")?.click();
+        document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      });
+      expect(host.querySelector('input[aria-label="Name"]')).toBe(name);
+    } finally {
+      await act(async () => { refuse(new Error("Fixture refused the create")); await Promise.resolve(); });
+      apiMocks.create.mockClear();
+    }
+    expect(host.querySelector('[role="alert"]')?.textContent ?? "").toContain("Fixture refused");
+    expect(name.value).toBe("pending.txt");
+    expect(name.readOnly).toBe(false);
+  });
+
   it("creates a new file from the dialog and shows the validation error for a bad name", async () => {
     await mount();
     await click(host.querySelector('[aria-label="New file"]'));
