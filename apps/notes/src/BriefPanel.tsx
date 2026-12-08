@@ -35,6 +35,7 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose, initialEdit,
   const [busy, setBusy] = useState(false);
   const sharing = useRef(false);
   const adding = useRef(false);
+  const savingEdit = useRef(false);
   const [sharePending, setSharePending] = useState(false);
   const [deletion, setDeletion] = useState<DeleteReview | null>(null);
   const [comparing, setComparing] = useState<string | null>(null);
@@ -84,7 +85,7 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose, initialEdit,
   }, [room, session, state.status]);
 
   const updateEdit = (next: BriefEdit) => {
-    if (!edit || busy) return;
+    if (!edit || busy || savingEdit.current) return;
     onEditChange?.(edit, next);
     setEdit(next);
   };
@@ -107,7 +108,8 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose, initialEdit,
   };
 
   async function save() {
-    if (!session || !edit || busy) return;
+    if (!session || !edit || busy || savingEdit.current) return;
+    savingEdit.current = true;
     setBusy(true);
     try {
       if (deletedEdit) {
@@ -121,7 +123,7 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose, initialEdit,
         else announce("Not saved: someone changed the same lines. Your text is kept as a draft; compare it below.");
       }
       stopEdit(edit.id);
-    } catch (e) { setError(msg(e)); } finally { setBusy(false); }
+    } catch (e) { setError(msg(e)); } finally { savingEdit.current = false; setBusy(false); }
   }
 
   async function add() {
@@ -210,7 +212,7 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose, initialEdit,
   }
 
   function onEditorKey(e: KeyboardEvent) {
-    if (e.key === "Escape" && !busy) { e.preventDefault(); announce("Edit cancelled; nothing was saved."); stopEdit(); }
+    if (e.key === "Escape" && !busy && !savingEdit.current) { e.preventDefault(); announce("Edit cancelled; nothing was saved."); stopEdit(); }
     else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void save(); }
   }
 
@@ -262,7 +264,7 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose, initialEdit,
                   {!deletedEdit && editing.length ? <p class="brief-note" role="note">{names(editing)} {editing.length === 1 ? "is" : "are"} editing this section too. Edits to the same lines will not overwrite each other: the later one is kept as a draft.</p> : null}
                   <div class="brief-actions">
                     <Button size="sm" kind="primary" disabled={busy} onClick={() => void save()} title="Ctrl/⌘+Enter">{deletedEdit ? "Keep local draft" : "Save"}</Button>
-                    <Button size="sm" disabled={busy} onClick={() => stopEdit()} title="Escape">Cancel</Button>
+                    <Button size="sm" disabled={busy} onClick={() => { if (!savingEdit.current) stopEdit(); }} title="Escape">Cancel</Button>
                   </div>
                 </div>
               ) : (

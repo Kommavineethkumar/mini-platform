@@ -654,3 +654,35 @@ it.skipIf(!addOnceFixture)("P163 real Portal fixture: P241 double click adds jus
     expect(orderedSections(a.room()).filter(row => row.heading === "New section").map(row => row.id)).toEqual(added);
   } finally { release(); }
 }, 12_000);
+
+it.each(["Save", "Escape"])("keeps the brief editor open during a save followed by rapid %s", async (second) => {
+  const { portal, ada, ben } = await team();
+  const a = await mount(ada);
+  const b = await mount(ben);
+  await act(() => { button(a.host, "Edit Goal").click(); });
+  const area = must(a.host.querySelector<HTMLTextAreaElement>(".brief-editor textarea"), "brief editor");
+  const body = "Wait for the shared save to be confirmed.";
+  await type(area, body);
+  const oldWrites = portal.log.length;
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  ada.holdNextSend(held);
+  try {
+    const save = button(a.host, "Save");
+    await act(() => {
+      area.dispatchEvent(new KeyboardEvent("keydown", { key:"Enter", ctrlKey:true, bubbles:true, cancelable:true }));
+      if (second === "Save") save.click();
+      else area.dispatchEvent(new KeyboardEvent("keydown", { key:"Escape", bubbles:true, cancelable:true }));
+    });
+    await settle();
+    expect(a.host.querySelector(".brief-editor")).not.toBeNull();
+    expect(area.readOnly).toBe(true);
+    expect(a.host.textContent).toContain("Saving this version");
+    expect(a.host.textContent).not.toContain("Edit cancelled");
+    expect(orderedSections(b.room()).find(row => row.heading === "Goal")?.body).toBe("Ship the beta.");
+    expect(portal.log).toHaveLength(oldWrites);
+  } finally { release(); }
+  await vi.waitFor(() => expect(a.host.querySelector(".brief-editor")).toBeNull());
+  expect(orderedSections(b.room()).find(row => row.heading === "Goal")?.body).toBe(body);
+  expect(portal.log.slice(oldWrites).filter(op => op.op === "set")).toHaveLength(1);
+});
