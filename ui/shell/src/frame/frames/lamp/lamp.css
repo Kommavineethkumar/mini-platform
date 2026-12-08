@@ -59,9 +59,6 @@
 :root[data-frame="lamp"] :is(.lamp-rb, .lamp-ib):focus-visible { outline: none; }
 :root[data-frame="lamp"] :is(.lamp-rb, .lamp-ib):focus-visible::after { outline: 2px solid var(--focus-ring, var(--x-lamp)); outline-offset: -2px; }
 :root[data-frame="lamp"] :is(.lamp-rb[aria-current="true"], .lamp-ib[aria-pressed="true"]) { color: var(--ink); }
-/* App icons are pictures, not strokes: they rest dimmed and wake with the button. */
-:root[data-frame="lamp"] .lamp-apps .lamp-rb > :not(.lamp-bz, .lamp-at) { opacity: .62; transition: opacity .2s; }
-:root[data-frame="lamp"] .lamp-apps .lamp-rb:is(:hover, :focus-visible, [aria-current="true"]) > :not(.lamp-bz, .lamp-at) { opacity: 1; }
 :root[data-frame="lamp"] .lamp-rb[data-open]::before { content: ""; position: absolute; left: calc(3px + var(--lamp-rb-in)); top: 50%; width: 3px; height: 3px; margin-top: -1.5px; border-radius: var(--r-round); background: var(--x-dim); }
 /* The rail's marks, at the drawn square's top right: working (the mock's breathing light), else needs attention (an island that
    is not at rest, or a badge: the mock has none, so a still dot in the pack's --find). */
@@ -192,3 +189,28 @@
 
 /* Sidebar colour (Appearance): the shell's tint (styles.css --shell-tint) washes this frame's own rail, not the whole window. */
 :root[data-frame="lamp"] .lamp-rail { background-image: linear-gradient(var(--shell-tint), var(--shell-tint)); }
+/* An empty slot is flat like a pane (the mock has no ring round a pane): the seam between two slots, or a pane and a slot, is the
+   frame's one hairline (frames.css .grip), not that line plus each slot's own ring and rounded corners. */
+:root[data-frame="lamp"] .shell .panes > .slot-empty { box-shadow: none; border-radius: 0; background: none; }
+/* (Night's slots sit on the ground as the mock's panes do: a fill would show the 1px gap between two slots as a dark notch
+   where the seam stays 12px off the ends.) */
+/* Toasts (kit .mini-toasts, styles.css defaults): in a narrow window they start the stage's 16px inside the rail, the same
+   inset they keep from the right edge, instead of 4px off the rail's icons. */
+:root[data-frame="lamp"] { --toast-left: calc(var(--lamp-rail) + var(--sp-4)); }
+
+/* Menus, the palette, sheets and toasts are drawn solid in the pack's own raised colour, as in the mock (designs/night.css
+   --m-pop): the kit's neutral 94-97% tint read grey against Night's surfaces and let the page behind ghost through. */
+:root[data-frame="lamp"], :root[data-frame="lamp"] .mini {
+  --pop: var(--raised); --sheet: var(--raised);
+  --mat-thin: var(--raised); --mat-regular: var(--raised); --mat-chrome: var(--raised);
+  --mat-thin-filter: none; --mat-regular-filter: none; --mat-chrome-filter: none;
+}
+/* ...including over live pages on macOS, where native.css would tint them again from --pop at 94-97%. */
+:root[data-frame="lamp"][data-overlays-lifted]:not([data-transparency="reduced"]):not([data-contrast="more"]) :is(.mini-menu, .mini-toast, .palette, .collab-pop, .mini-dialog, .mini-sheet) {
+  --mat-thin: var(--raised); --mat-regular: var(--raised); --mat-chrome: var(--raised); --menu-bg: var(--raised);
+}
+
+/* Pressed (mouse down, finger down) reads one step past hover: the drawn square darkens to the hairline colour. */
+:root[data-frame="lamp"] :is(.lamp-rb, .lamp-ib, .lamp-x):active::after { background: color-mix(in srgb, var(--ink) 16%, var(--field)); }
+:root[data-frame="lamp"] .lamp-hit:active { color: var(--muted); }
+:root[data-frame="lamp"] .lamp-me:active .lamp-av { background: color-mix(in srgb, var(--ink) 16%, var(--lamp-line)); }

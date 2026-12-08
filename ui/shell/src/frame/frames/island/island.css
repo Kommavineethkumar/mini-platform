@@ -120,6 +120,9 @@
 }
 :root[data-frame="island"] .is-field .bb-right > button, :root[data-frame="island"] .is-field .bb-right .bb-btn { width: 32px; height: 32px; border-radius: var(--r-round); }
 :root[data-frame="island"] .is-field .bb-right svg { width: 18px; height: 18px; }
+/* The island's tools are round icons: a labelled chip (the Browser's profile) shows its icon only; its name stays in the label and tip. */
+:root[data-frame="island"] .is-field .bb-right .bb-btn.chip .num { display: none; }
+:root[data-frame="island"] .is-field .bb-right .bb-btn.chip { padding: 0; justify-content: center; }
 
 /* ───────────── the shelf: tabs, chats, the app's lists and apps, folded into the island until the pearl opens it ───────────── */
 :root[data-frame="island"] .is-shelf {
@@ -280,3 +283,26 @@
 
 /* Sidebar colour (Appearance): the shell's tint (styles.css --shell-tint) washes this frame's own island, not the whole window. */
 :root[data-frame="island"] .is-isle { background-image: linear-gradient(var(--shell-tint), var(--shell-tint)); }
+/* An empty slot is flat like a pane (the mock has no ring round a pane): the seam between two slots, or a pane and a slot, is the
+   frame's one hairline (frames.css .grip), not that line plus each slot's own ring and rounded corners. */
+:root[data-frame="island"] .shell .panes > .slot-empty { box-shadow: none; border-radius: 0; }
+/* Toasts (kit .mini-toasts, styles.css defaults) stand on the stage's floor: the island, its gap and the clearance above it
+   (--frame-bottom), so they never sit on the island's split button or orb at any width. */
+:root[data-frame="island"] { --toast-bottom: var(--frame-bottom); }
+
+/* Menus, the palette, sheets and toasts are drawn solid in the pack's own raised colour, as in the mock (designs/pearl.css
+   --m-pop): the kit's neutral 94-97% tint read grey against Pearl's surfaces and let the page behind ghost through. */
+:root[data-frame="island"], :root[data-frame="island"] .mini {
+  --pop: var(--raised); --sheet: var(--raised);
+  --mat-thin: var(--raised); --mat-regular: var(--raised); --mat-chrome: var(--raised);
+  --mat-thin-filter: none; --mat-regular-filter: none; --mat-chrome-filter: none;
+}
+/* ...including over live pages on macOS, where native.css would tint them again from --pop at 94-97%. */
+:root[data-frame="island"][data-overlays-lifted]:not([data-transparency="reduced"]):not([data-contrast="more"]) :is(.mini-menu, .mini-toast, .palette, .collab-pop, .mini-dialog, .mini-sheet) {
+  --mat-thin: var(--raised); --mat-regular: var(--raised); --mat-chrome: var(--raised); --menu-bg: var(--raised);
+}
+
+/* Pressed reads one step past hover: the round fill doubles. */
+:root[data-frame="island"] { --is-press: color-mix(in srgb, var(--ink) 14%, transparent); }
+:root[data-frame="island"] :is(.is-ib:not(:disabled), .is-add, .is-x):active::after { background: var(--is-press); }
+:root[data-frame="island"] :is(.is-pl, .is-me, .is-key):active { background: var(--is-press); }

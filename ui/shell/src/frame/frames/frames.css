@@ -67,7 +67,9 @@
 }
 :root[data-frame]:not([data-frame="classic"]) .shell .panes > .pane,
 :root[data-frame]:not([data-frame="classic"])[data-material] .shell .panes[data-cols] > .pane,
-:root[data-frame]:not([data-frame="classic"]).mini-vibrant .shell .panes[data-cols] > .pane { background: var(--frame-ground, var(--ground)); border-radius: 0; box-shadow: none; }
+:root[data-frame]:not([data-frame="classic"]).mini-vibrant .shell .panes[data-cols] > .pane,
+/* liquid.css rounds a lone pane (data-cols="1", which a narrow stage now uses for two panes too); frames keep it square. */
+:root[data-frame]:not([data-frame="classic"])[data-material="liquid"] .shell:not([data-stage="full-skin"]) .panes[data-cols="1"] > .pane:not([data-dock]) { background: var(--frame-ground, var(--ground)); border-radius: 0; box-shadow: none; }
 /* The panes' group: the same selectors as styles.css's own rounding (.panes:not([data-cols="1"]), .panes[data-dock]; a
    full-skin stage stays square), with the shell's --pane-r as the fallback, so a frame that leaves --frame-pane-radius unset
    renders exactly as before. */
