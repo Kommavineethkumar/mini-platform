@@ -352,6 +352,34 @@ it("does not share a release report without a confirmed board", async () => {
   expect(mocks.portalRequest.mock.calls.filter(([, method]) => method === "POST")).toHaveLength(0);
 });
 
+it("captures one release snapshot for two rapid clicks", async () => {
+  const project = { account: "fixture", org: "org", workspace: "workspace", project: "release" };
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  mocks.portalRequest.mockImplementation(async (_account, method, path) => {
+    if (method === "GET" && path.endsWith("/updates")) return { updates: [] };
+    if (method === "GET" && path.endsWith("/milestones")) return { milestones: [{ id: "m1", title: "Fixture release" }] };
+    if (method === "GET" && path.endsWith("/board")) return { board: { columns: [{ id: "done" }] }, tasks: [] };
+    if (method === "POST" && path === "orgs/org/snapshots") { await pending; return {}; }
+    if (method === "POST" && path === "projects/release/updates") return {};
+    throw new Error("Unexpected request");
+  });
+  const posts = () => mocks.portalRequest.mock.calls.filter(([, method]) => method === "POST");
+  await act(async () => { render(<App />, host); });
+  await act(() => { listeners.get("context")?.(project); });
+  const gates = [...host.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(el => el.textContent?.trim() === "Release gates")!;
+  await act(() => gates.click());
+  const capture = () => [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Capture release snapshot")!;
+  await vi.waitFor(() => expect(capture()?.disabled).toBe(false));
+  await act(() => { capture().click(); capture().click(); });
+  try {
+    expect(posts()).toEqual([["fixture", "POST", "orgs/org/snapshots", expect.objectContaining({ projectId: "release", title: "Release · Fixture release" })]]);
+    expect(capture().disabled).toBe(true);
+  } finally { await act(() => release()); }
+  await vi.waitFor(() => expect(capture().disabled).toBe(false));
+  expect(posts().map(([, , path]) => path)).toEqual(["orgs/org/snapshots", "projects/release/updates"]);
+});
+
 it.each(["project", "account"])("hides the old check-in feed immediately after switching %s", async kind => {
   const first = { account: "fixture-a", org: "org-a", workspace: "workspace-a", project: "project-a" };
   const second = kind === "project" ? { ...first, project: "project-b" } : { ...first, account: "fixture-b" };
