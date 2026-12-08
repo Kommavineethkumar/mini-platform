@@ -2,7 +2,7 @@
 // a scrollable scrubber in the middle, and the top bar, deck and pairing controls on the right. In the dock a
 // control's details replace the strip (like a Touch Bar's expanded control); elsewhere they open below it.
 import { useCallback, useState } from "preact/hooks";
-import { EmptyPanel, Icon } from "@mini/kit";
+import { Chip, EmptyPanel, Icon } from "@mini/kit";
 import type { RemoteActionSchema, RemoteAgentRun, RemoteAppDescriptor } from "../protocol";
 import { AGENT_APP_ID, controllableApps, fmtCountdown, liveStatus, needsConfirm, prettyAction, requiredKeys, type Layout } from "../model";
 import { ActionSheet } from "./ActionSheet";
@@ -92,15 +92,12 @@ export function AppSwitcher({ ctl, onPick, compact }: { ctl: RemoteCtl; onPick?:
           <button type="button" role="option" aria-selected={ctl.target.following && ctl.target.source === "relay"} class={`chip follow${ctl.target.following && ctl.target.source === "relay" ? " on" : ""}`} onClick={() => pickSource("relay")}>
             <Icon name="globe" size={14} />Follow Relay
           </button>
-          <button
-            type="button"
-            aria-pressed={relay.followHostApps}
-            class={`chip sync-follow${relay.followHostApps ? " on" : ""}`}
+          <Chip
+            pressed={relay.followHostApps}
             title="When on, Mini Relay opens or switches apps whenever the host machine changes apps"
+            lead={<FeedbackIcon state={ctl.feedback["relay:follow"]} icon="sync" size={14} />}
             onClick={() => { void ctl.setRelayFollowHostApps(!relay.followHostApps); }}
-          >
-            <FeedbackIcon state={ctl.feedback["relay:follow"]} icon="sync" size={14} />Follow App Opens
-          </button>
+          >Follow App Opens</Chip>
         </>
       ) : (
         <button type="button" role="option" aria-selected={ctl.target.following} class={`chip follow${ctl.target.following ? " on" : ""}`} onClick={() => pick(null)}>
@@ -171,7 +168,7 @@ export function TouchBar({ ctl, layout, onPair, onExpand, expandLabel, onDetach 
           <button type="button" class="tb-pill app-pill" data-panel-toggle aria-haspopup="dialog" aria-expanded={open === "apps"} aria-label={`Focused app: ${app?.name ?? "none"}. Change`} onClick={() => toggle("apps")}>
             <AppGlyph app={app} size={16} via={ctl.via} />
             <span class="app-name">{app?.name ?? "No app"}</span>
-            {ctl.target.following ? <span class="tag auto">{autoLabel}</span> : <span class="tag pinned"><Icon name="pin" size={10} />Pinned</span>}
+            {ctl.target.following ? <Chip tone="ok" size="sm">{autoLabel}</Chip> : <Chip tone="progress" size="sm" icon="pin">Pinned</Chip>}
             <Icon name="down" size={11} />
           </button>
           <FollowToggle ctl={ctl} />

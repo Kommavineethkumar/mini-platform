@@ -1,6 +1,6 @@
 // Needs You: approvals and questions, decided from Remote.
 import { useState } from "preact/hooks";
-import { Badge, Button, EmptyPanel, Icon } from "@mini/kit";
+import { Badge, Button, Chip, EmptyPanel, Icon } from "@mini/kit";
 import type { RemotePendingRequest, RemoteRequestDecision } from "../protocol";
 import { fmtCountdown } from "../model";
 import { FeedbackIcon, riskKind, useNow } from "./bits";
@@ -71,9 +71,7 @@ export function RequestCard({ ctl, req, compact }: { ctl: RemoteCtl; req: Remote
           {req.choices?.length ? (
             <div class="chips">
               {req.choices.map((c) => (
-                <button type="button" class="chip" title={c.description} onClick={() => void decide(ctl, req, "answer", { choiceId: c.id })}>
-                  <FeedbackIcon state={fb(`answer:${c.id}`)} />{c.label}
-                </button>
+                <Chip title={c.description} lead={<FeedbackIcon state={fb(`answer:${c.id}`)} />} onClick={() => void decide(ctl, req, "answer", { choiceId: c.id })}>{c.label}</Chip>
               ))}
             </div>
           ) : null}
