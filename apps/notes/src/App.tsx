@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini, type MiniCollab } from "@mini/sdk";
 import type { CollabScope } from "@mini/types";
-import { Badge, CollabStatusPill, PresenceStack, Segmented, useCollabRoom, Button, Dialog, Empty, EmptyPanel, ErrorNote, Field, Icon, IconButton, IconSwapButton, RewindScrubber, Skeleton, Spinner, Kbd, ago, inShell } from "@mini/kit";
+import { Badge, Banner, CollabStatusPill, PresenceStack, Segmented, useCollabRoom, Button, Dialog, Empty, EmptyPanel, ErrorNote, Field, Icon, IconButton, IconSwapButton, RewindScrubber, Skeleton, Spinner, Kbd, ago, inShell } from "@mini/kit";
 import { api, explain } from "./api";
 import { COPY_ROOM, NOTES_ROOM, NOTE_ENTRY_BYTES, arrangeNotes, askWhom, deniedSentence, modeSentence, roomStore, scopeName, validNote, type NotesArrangement, type NotesRoom, type NotesStore } from "./collab";
 import { CURRENT_REVISION, Note, NoteView, RevisionView, SearchHit, backlinksFor, buildAgentActionPrompt, extractActionItems, findNoteByTitle, hasTag, revisionTimeline, sortNotes, tagCounts, titleOf, toggleTaskLine } from "./core";
@@ -930,11 +930,7 @@ export function App() {
         </header>
       )}
       {readOnly && !noteHidden && (
-        <div class="view-only" role="note">
-          <Icon name="lock" size={12} />
-          <span class="grow">View only. You can still arrange your own view.</span>
-          <button type="button" class="btn sm ghost" aria-label="Dismiss the view-only note" onClick={() => setNoteHidden(true)}>Dismiss</button>
-        </div>
+        <Banner class="view-only" layout="bleed" role="note" dismissLabel="Dismiss the view-only note" onDismiss={() => setNoteHidden(true)}>View only. You can still arrange your own view.</Banner>
       )}
       {team && briefOpen && briefMod && (
         <briefMod.BriefPanel open={openBrief} kv={mini.kv} share={briefShare}

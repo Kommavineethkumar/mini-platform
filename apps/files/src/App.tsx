@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { JSX } from "preact";
 import { mini } from "@mini/sdk";
-import { Badge, Button, Dialog, EmptyPanel, Icon, IconButton, IconSwapButton, inShell, Pill, RewindScrubber, Sheet, Spinner } from "@mini/kit";
+import { Badge, Banner, Button, Dialog, EmptyPanel, Icon, IconButton, IconSwapButton, inShell, Pill, RewindScrubber, Sheet, Spinner } from "@mini/kit";
 import type { RewindItem } from "@mini/kit";
 import { api, explain } from "./api";
 import { fileIcon, fileTone, formatBytes, handOffPdf, previewOf, type Checkpoint, type FileEntry, type Preview } from "./core";
@@ -310,7 +310,7 @@ export function App() {
       <section class={`file-column ${narrow && showPreview ? "hidden-narrow" : ""}`} aria-label="Workspace files" data-mini-region="file-column" data-mini-region-label="Files">
         <div class="search-row" data-mini-region="file-column/search" data-mini-region-label="Filter"><Icon name="search" size={14}/><input ref={filterRef} value={query} onInput={(e) => setQuery(e.currentTarget.value)} onKeyDown={onListKey} placeholder="Filter files…" aria-label="Filter and search workspace files"/><kbd>⌘P</kbd></div>
         <div class="quick-filters" role="group" aria-label="Quick filters" data-mini-region="file-column/filters" data-mini-region-label="Quick filters">{(["all", "files", "folders", "recent", "blocked"] as Filter[]).map((f) => <button key={f} type="button" class={`filter-chip${filter === f ? " active" : ""}`} aria-pressed={filter === f} onClick={() => { setFilter(f); setQuery(""); }}>{f === "all" ? "All" : f[0]!.toUpperCase() + f.slice(1)}</button>)}</div>
-        {error && <div class="error-note" role="alert"><Icon name="warn" size={13}/>{error}<IconButton icon="x" label="Dismiss message" onClick={() => setError("")} /></div>}
+        {error && <Banner class="error-note" tone="danger" dismissLabel="Dismiss message" onDismiss={() => setError("")}>{error}</Banner>}
         {busy && !entries.length ? <div class="loading"><Spinner/> Loading workspace</div> : <div class="file-list" role="listbox" aria-label="Files and folders" data-mini-region="file-column/list" data-mini-region-label="File list" tabIndex={0} onKeyDown={onListKey}>
           {shown.map((entry) => {
             const name = entry.path.split("/").at(-1) || entry.path;

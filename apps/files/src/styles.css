@@ -250,18 +250,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   color: var(--muted);
 }
 
-.error-note {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-15);
-  margin: 0 var(--sp-2) var(--sp-15);
-  border-radius: 7px;
-  padding: 5px var(--sp-2);
-  background: var(--danger-wash);
-  color: var(--danger-ink);
-  font-size: var(--fs-sm);
-}
-.error-note > :nth-child(2) { flex: 1; min-width: 0; }
+.error-note { margin: 0 var(--sp-2) var(--sp-15); }
 
 /* Preview column */
 .preview-column {
