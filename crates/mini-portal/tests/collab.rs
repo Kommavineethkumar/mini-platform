@@ -450,7 +450,7 @@ fn packaged_canvas_feedback_drafts_survive_host_restart() {
     let status = std::process::Command::new("corepack")
         .args(["pnpm", "--filter", "@mini-app/canvas", "exec", "vitest", "run", "test/collab.ui.test.tsx",
             "-t", "recovers private feedback drafts across a packaged Canvas host restart"])
-        .current_dir(std::env::current_dir().unwrap().join("../.."))
+        .current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
         .env("MINI_P81_PACKAGED_PORTAL", &p.base)
         .env("MINI_P81_ORG", &c.w.org)
         .env("MINI_P81_WORKSPACE", &c.w.eng)

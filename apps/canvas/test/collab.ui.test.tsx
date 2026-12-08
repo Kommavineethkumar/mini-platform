@@ -1859,8 +1859,10 @@ describe("Comments on frames", () => {
       new MiniApiError(code as MiniApiError["code"], message, status, detail));
     const authorFixture = await make(), readerFixture = await make();
     type Runtime = Awaited<ReturnType<typeof authorFixture.open>>;
-    const verify = async (runtime: Runtime) => expect(await runtime.shell("GET", `/apps/${app}`))
-      .toMatchObject({ id: app, firstParty: true, enabled: true, sha256: appHash });
+    const verify = async (runtime: Runtime) => {
+      expect(await runtime.shell("GET", `/apps/${app}`)).toMatchObject({ id: app, firstParty: true, enabled: true, sha256: appHash });
+      expect(await runtime.shell("GET", "/models/providers")).toEqual([]);
+    };
     const connect = async (fixture: typeof authorFixture, email: string, id: string, name: string) => {
       const runtime = await fixture.open();
       const { id: account } = await runtime.shell("POST", "/accounts", { portalUrl: url.origin, email, password: "correct horse" });
@@ -1968,6 +1970,44 @@ describe("Comments on frames", () => {
       ]));
       await screen(author, 2, true);
       await vi.waitFor(() => expect(field("Comment on Frame 2")?.value).toBe("Newer private frame draft"));
+      expect(await replies()).toHaveLength(1);
+      expect(authorWrites).toBe(1);
+
+      // A teammate deletes the second frame while the author is away. The local draft must remain copyable only by its owner.
+      await act(async () => render(null, host));
+      await drain();
+      const deleted = must(shapes.get("asha1:2"), "second frame");
+      await shapes.remove("asha1:2", { ifSeq: deleted.seq });
+      const beforeSecondRestart = author.runtime.pid;
+      author.runtime = await authorFixture.restart();
+      expect(author.runtime.pid).not.toBe(beforeSecondRestart);
+      await verify(author.runtime);
+      expect((await author.runtime.shell("GET", "/contexts")).active).toEqual(author.active);
+      const removedDraft = () => field("Saved comment for a removed frame");
+      const showRemoved = async (profile: Awaited<ReturnType<typeof connect>>, count = false) => {
+        await act(async () => render(null, host));
+        await drain();
+        const data = await device(profile, count);
+        mocks.workspace = profile.active.workspace; mocks.collab = data.collab; mocks.kv = data.kv;
+        await act(async () => { render(<App />, host); });
+        await vi.waitFor(() => expect(canvas().getAttribute("aria-label")).toContain("Canvas with 1 shape"));
+        const commentsToggle = () => host.querySelector<HTMLButtonElement>('.bar button[aria-label^="Comments"]');
+        await vi.waitFor(() => expect(commentsToggle()).toBeTruthy());
+        await click(commentsToggle());
+        await vi.waitFor(() => expect(button("View drafts for removed frames")).toBeTruthy());
+        await click(button("View drafts for removed frames"));
+      };
+      await showRemoved(reader);
+      await vi.waitFor(() => expect(host.textContent).toContain("No saved drafts for removed frames."));
+      expect(removedDraft()).toBeNull();
+      await showRemoved(author, true);
+      await vi.waitFor(() => expect(removedDraft()?.value).toBe("Newer private frame draft"));
+      expect(removedDraft()?.readOnly).toBe(true);
+      const current = await companion.collab.room<Note, never>(FEEDBACK_ROOM, { validate: validNote, presenceMs: 0 });
+      try {
+        expect(current.entries()).toHaveLength(2); // original thread and deliberate reply only
+        expect(JSON.stringify(current.entries())).not.toContain("Newer private frame draft");
+      } finally { current.close(); }
       expect(await replies()).toHaveLength(1);
       expect(authorWrites).toBe(1);
     } finally {
