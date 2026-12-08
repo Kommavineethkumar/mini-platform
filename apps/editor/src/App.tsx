@@ -870,7 +870,7 @@ export function App() {
           )}
 
           {tab && shown === "preview" && (
-            <div class="pane">
+            <div class="ed-pane">
               <div class="pane-body" role="region" aria-label={`Preview of ${tab.name}`} tabIndex={0}>
                 {bufferText.trim() ? <div class="md"><LazyMarkdown text={bufferText} onLink={openLink} /></div> : <div class="center"><Empty icon="doc" title="Nothing to preview" sub="This file is empty." /></div>}
               </div>
@@ -878,7 +878,7 @@ export function App() {
           )}
 
           {tab && shown === "diff" && (
-            <div class="pane">
+            <div class="ed-pane">
               <div class="pane-bar">
                 <Segmented label="Compare with" items={[{ value: "saved", label: "Unsaved changes" }, { value: "checkpoint", label: "Last checkpoint" }]} value={diffBase} onChange={setDiffBase} />
                 <span class="what">{diffBase === "saved" ? "Saved file → your edits" : cp && "rows" in cp ? `${cp.label} → file on disk` : ""}</span>

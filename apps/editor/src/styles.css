@@ -278,7 +278,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .asking { display: flex; align-items: center; gap: var(--sp-2); color: var(--muted); font-size: var(--fs-body); }
 
 /* Preview and Diff take the editor's place */
-.ed .pane { position: absolute; inset: 0; display: flex; flex-direction: column; min-height: 0; background: var(--ground); }
+.ed .ed-pane { position: absolute; inset: 0; display: flex; flex-direction: column; min-height: 0; background: var(--ground); }
 .ed .pane-bar { flex: none; display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-15) var(--sp-3); border-bottom: 1px solid var(--hair); font-size: var(--fs-sm); color: var(--muted); }
 .ed .pane-bar .grow { flex: 1; }
 .ed .pane-bar .what { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
