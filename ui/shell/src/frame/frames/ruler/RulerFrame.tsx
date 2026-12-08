@@ -156,12 +156,21 @@ function Ruler() {
 
   useIndicator(run, noMark, '.ruler-hit[aria-current="true"]', currentKey, { axis: "y", scrollMargin: SCROLL_MARGIN });
 
-  // While open: a press outside closes it.
+  // While open: a press outside closes it, and so does focus landing outside it, except in a menu its own keys opened
+  // (the Layout and account menus are drawn in the overlay layer, not inside the ruler: the ruler stays open under them).
   useEffect(() => {
     if (!open) return;
-    const down = (e: PointerEvent) => { if (nav.current && !nav.current.contains(e.target as Node)) send({ type: "close" }); };
+    const outside = (t: EventTarget | null) => !!nav.current && !nav.current.contains(t as Node) && !inMenu(t);
+    const down = (e: PointerEvent) => { if (outside(e.target)) send({ type: "close" }); };
+    const focus = (e: FocusEvent) => { if (outside(e.target)) { send({ type: "blur" }); if (!pointerOver.current) lens(null); } };
+    // The pointer that went from the ruler into one of its menus leaves when it reaches anything else.
+    const over = (e: PointerEvent) => { if (pointerOver.current && outside(e.target)) onPointerLeave(); };
     document.addEventListener("pointerdown", down, true);
-    return () => document.removeEventListener("pointerdown", down, true);
+    document.addEventListener("focusin", focus, true);
+    document.addEventListener("pointerover", over, true);
+    return () => {
+      document.removeEventListener("pointerdown", down, true); document.removeEventListener("focusin", focus, true); document.removeEventListener("pointerover", over, true);
+    };
   }, [open]);
   // Crossing the narrow width (the shell's breakpoint, ../narrow.ts) closes an open ruler.
   useNarrow(() => send({ type: "close" }));
@@ -174,8 +183,8 @@ function Ruler() {
     pointerOver.current = true;
     send({ type: "hover", on: true });
   };
-  const onPointerLeave = () => {
-    if (!pointerOver.current) return;
+  const onPointerLeave = (e?: PointerEvent) => {
+    if (!pointerOver.current || inMenu(e?.relatedTarget ?? null)) return;
     pointerOver.current = false;
     send({ type: "hover", on: false });
     lens(null);
@@ -191,7 +200,7 @@ function Ruler() {
     }
   };
   const onFocusOut = (e: FocusEvent) => {
-    if (nav.current?.contains(e.relatedTarget as Node | null)) return;
+    if (nav.current?.contains(e.relatedTarget as Node | null) || inMenu(e.relatedTarget)) return;
     send({ type: "blur" });
     if (!pointerOver.current) lens(null);
   };
@@ -260,6 +269,11 @@ function WorkingStatus({ item }: { item: PaneHeadProps["item"] }) {
       <i class="ruler-caret" aria-hidden="true" /><span>{label}</span>
     </button>
   );
+}
+
+/** In an open menu or on its click-catching backdrop (overlay layer): it belongs to the ruler key that opened it. */
+function inMenu(t: EventTarget | null): boolean {
+  return t instanceof Element && !!t.closest(".mini-menu, .mini-menu-backdrop");
 }
 
 export function RulerPaneHead({ item, focusedPane, onPointerDown }: PaneHeadProps) {
