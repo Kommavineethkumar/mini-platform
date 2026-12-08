@@ -42,4 +42,8 @@ describe("Agent release layout", () => {
     expect(composer).toContain('class="pick-label"');
     expect(rule(".composer:not(.hero) .bar")).toContain("flex-wrap: nowrap");
   });
+  it("lets the top bar grow when its buttons wrap in a narrow pane (the fixed 40px head left the second row over the thread)", () => {
+    const narrow = css.slice(css.indexOf("@container ag-workspace (max-width: 520px)"));
+    expect(narrow.slice(0, narrow.indexOf("\n}"))).toMatch(/\.ag-topbar \{[^}]*flex-wrap: wrap;[^}]*height: auto;/);
+  });
 });
