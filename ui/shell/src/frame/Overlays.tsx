@@ -23,7 +23,7 @@ import { ApprovalCardBody, ApprovalCardButtons, ScopeSheet, useClickGuard } from
  *  Above the panes, below every overlay; never takes clicks. */
 export function OcclusionLayer() {
   const s = snapshots.value;
-  if (!s || !s.pages.length) return null;
+  if (!s?.pages.length) return null;
   return (
     <div class="occlusion-layer" aria-hidden="true">
       {s.pages.map((p) => (
@@ -240,7 +240,7 @@ export function RequestReview({ id }: { id: string }) {
 
 /** Where the host can bind a lasting yes: the request's own place (`limits.where: "site"`). Without one, Always is not offered. */
 const placeOf = (r: ApprovalRequest): string | undefined => {
-  const w = (r.detail ?? {}).where;
+  const w = r.detail?.where;
   return typeof w === "string" && w && w !== "*" ? w : undefined;
 };
 
@@ -264,7 +264,7 @@ function ActionReview({ r, close }: { r: ApprovalRequest; close: () => void }) {
     const later = setTimeout(() => {
       if (card.risk === "high") return;
       const a = document.activeElement as HTMLElement | null;
-      if (!a || !a.closest(".trust-offer, .ac-sheet, details")) q(".trust-primary")?.focus();
+      if (!a?.closest(".trust-offer, .ac-sheet, details")) q(".trust-primary")?.focus();
     }, CLICK_GUARD_MS + 30);
     return () => { clearTimeout(first); clearTimeout(later); };
   }, [key]);

@@ -75,11 +75,11 @@
 /* ---- what the room holds, and the hallway --------------------------------------------------------------------------------- */
 .rm-tabs { display: flex; flex-direction: column; }
 .rm-hall-head { display: flex; align-items: center; margin: 0 var(--sp-2); border-radius: var(--r-md); }
-.rm-hall-head .t { flex: 1; display: flex; align-items: center; gap: var(--sp-15); min-height: var(--hit-sm, 24px); padding: 0 var(--sp-1); border: 0; background: none; color: var(--sb-label2); font-weight: 600; text-align: left; }
+.rm-body .rm-hall-head .t { flex: 1; display: flex; align-items: center; gap: var(--sp-15); min-height: var(--hit-sm, 24px); padding: 0 var(--sp-1); border: 0; background: none; color: var(--sb-label2); font-weight: 600; text-align: left; }
 .rm-hall-head[data-over] { background: var(--sb-fill2); box-shadow: inset 0 0 0 var(--bw-md) var(--sb-accent); }
 .rm-pile { display: flex; align-items: center; gap: var(--sp-15); margin: 0 var(--sp-2); padding: var(--sp-05) var(--sp-1); min-height: var(--hit-sm, 24px); color: var(--sb-label2); }
 .rm-pile .dot { width: 8px; height: 8px; border-radius: var(--r-2xs); }
-.rm-pile .t { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.rm-body .rm-pile .t { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 
 /* Entering a room: the big miniature settles in. Reduced motion turns it off unless the person chose full motion. */
 .rm-here .rm-mini.big { animation: rm-in var(--rm-dur) var(--ease) both; }

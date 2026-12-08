@@ -441,11 +441,13 @@ export function addMember(s: RoomsState, roomId: string, e: SbEntry, now: number
 }
 function dropRef(r: Room, k: string, now: number): Room {
   let changed = false;
-  const members = r.members.filter((m) => (refKey(m) === k ? ((changed = true), false) : true));
+  const members = r.members.filter((m) => { if (refKey(m) !== k) return true; changed = true; return false; });
   const tabs: Partial<Record<PaneKey, PaneTabs>> = {};
   for (const [key, t] of Object.entries(r.tabs) as [PaneKey, PaneTabs][]) {
-    const active = t.active && refKey(t.active) === k ? ((changed = true), null) : t.active;
-    const recent = t.recent.filter((x) => (refKey(x) === k ? ((changed = true), false) : true));
+    const drop = !!t.active && refKey(t.active) === k;
+    if (drop) changed = true;
+    const active = drop ? null : t.active;
+    const recent = t.recent.filter((x) => { if (refKey(x) !== k) return true; changed = true; return false; });
     tabs[key] = { active, recent };
   }
   return changed ? { ...r, members, tabs, updatedAt: now } : r;
@@ -470,11 +472,11 @@ export function roomRows(room: Room, entries: readonly SbEntry[], piles: readonl
     if (!t) continue;
     const act = t.active ? byKey.get(refKey(t.active)) : undefined;
     push(act, k);
-    newest(t.recent.flatMap((r) => { const e = byKey.get(refKey(r)); return e ? [e] : []; })).forEach((e) => push(e, k));
+    newest(t.recent.flatMap((r) => { const e = byKey.get(refKey(r)); return e ? [e] : []; })).forEach((e) => { push(e, k); });
   }
   const pile = room.stack ? piles.find((p) => p.id === room.stack) : undefined;
-  if (pile) newest([...pile.entries]).forEach((e) => push(e, null));
-  newest(room.members.flatMap((r) => { const e = byKey.get(refKey(r)); return e ? [e] : []; })).forEach((e) => push(e, null));
+  if (pile) newest([...pile.entries]).forEach((e) => { push(e, null); });
+  newest(room.members.flatMap((r) => { const e = byKey.get(refKey(r)); return e ? [e] : []; })).forEach((e) => { push(e, null); });
   return out;
 }
 
@@ -506,7 +508,7 @@ export function noteArrangement(s: RoomsState, l: ShellLayout, maxCols: Mode, no
     : { n: 1, firstAt: now, lastAt: now, ms: Math.max(0, ms), days: [day] };
   const seen = { ...s.seen, [sig]: next };
   const keys = Object.keys(seen);
-  if (keys.length > MAX_SEEN) keys.sort((a, b) => seen[a]!.lastAt - seen[b]!.lastAt).slice(0, keys.length - MAX_SEEN).forEach((k) => delete seen[k]);
+  if (keys.length > MAX_SEEN) keys.sort((a, b) => seen[a]!.lastAt - seen[b]!.lastAt).slice(0, keys.length - MAX_SEEN).forEach((k) => { delete seen[k]; });
   return { ...s, seen };
 }
 /** Add time on screen to an arrangement already seen (the timer ticks while the window shows it). */

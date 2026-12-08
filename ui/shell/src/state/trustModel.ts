@@ -91,7 +91,7 @@ export function commandRisk(command: string | undefined): Risk {
 
 // ---------------------------------------------------------------- kind (spec 5.3, "ActionKind is chosen in this order")
 
-const isRecord = (v: unknown): v is Record<string, any> => typeof v === "object" && v !== null && !Array.isArray(v);
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 function wordsOf(action: string): string[] {
   return action.replace(/([a-z])([A-Z])/g, "$1_$2").toLowerCase().split(/[^a-z0-9]+/).filter((w) => w && !/^v\d+$/.test(w));
@@ -260,13 +260,13 @@ export const safeText = (text: string): string => (looksLikeSecret(text) ? SECRE
 export function isMixedScript(host: string): boolean {
   if (/(^|\.)xn--/i.test(host)) return true;
   const latin = /[a-z]/i.test(host);
-  const other = /[^\x00-\x7F]/.test(host);
+  const other = /[^\p{ASCII}]/u.test(host);
   return latin && other;
 }
 
 /** Control characters made visible, so a command in the preview is the exact thing (spec 5.5 rule 6). */
 export const visibleControls = (s: string): string =>
-  s.replace(/[\x00-\x08\x0b-\x1f\x7f]/g, (c) => (c === "\x1b" ? "␛" : `^${String.fromCharCode((c.charCodeAt(0) + 64) & 0x7f)}`));
+  s.replace(/(?![\t\n\u0080-\u009f])\p{Cc}/gu, (c) => (c === "\x1b" ? "␛" : `^${String.fromCharCode((c.charCodeAt(0) + 64) & 0x7f)}`));
 
 export const UNDO_GLYPH: Record<UndoState, string> = { undoable: "↺", partly: "◐", no: "⚠", readonly: "·" };
 export const UNDO_TONE: Record<UndoState, "ok" | "warn" | "danger" | "neutral"> = { undoable: "ok", partly: "warn", no: "danger", readonly: "neutral" };
@@ -346,7 +346,7 @@ export function hostCard(r: Pick<ApprovalRequest, "detail">): ApprovalCard | und
   const c = isRecord(r.detail) ? r.detail.card : undefined;
   if (!isRecord(c) || c.v !== 1 || !isActionKind(c.kind) || !Array.isArray(c.offers)) return undefined;
   for (const k of ["what", "where", "cost", "undo"]) if (!isRecord(c[k]) || typeof c[k].text !== "string") return undefined;
-  return c as ApprovalCard;
+  return c as unknown as ApprovalCard; // the shape was checked field by field above
 }
 
 /**
@@ -595,7 +595,7 @@ export function statusOf(expiresAt: number | null, now: number, revokedAt?: numb
 export function lineFromRule(rule: Rule, now: number, opts: { orgNameOf?: (id: string) => string | undefined; expiresAt?: number | null; revokedAt?: number } = {}): TrustLine {
   const org = rule.source !== "local";
   const orgId = rule.source.replace(/^org:/, "");
-  const kind = kindOf({ kind: "action", action: rule.actionPattern.replace(/\*/g, ""), detail: {} } as any);
+  const kind = kindOf({ kind: "action", action: rule.actionPattern.replace(/\*/g, ""), detail: {} } as Parameters<typeof kindOf>[0]);
   const whereLabel = !rule.where || rule.where === "*" ? "Anywhere" : rule.where;
   const who = WHO_NAME[rule.actorKind] ?? "the agent";
   const expiresAt = opts.expiresAt === undefined ? null : opts.expiresAt;
