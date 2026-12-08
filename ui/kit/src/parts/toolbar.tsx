@@ -10,7 +10,8 @@
 //                  handled (`preventDefault`, e.g. a Segmented inside the bar), keys with ⌘ / Ctrl / Alt, and keys in a text
 //                  field or a value control (a range slider, a spin button) are left alone; keys the bar uses stop there.
 //                  `surface` draws the bar on the regular material (a floating bar); without it the bar is bare (a strip in
-//                  chrome).
+//                  chrome). `roving={false}` keeps the look but every item in its native Tab order, with no arrow keys; `role`
+//                  keeps an existing role ("toolbar") on a row that never roved.
 //   ToolbarButton  An icon-only button (`icon` or a `glyph` of your own, + `label`, which is required and is its name and
 //                  tooltip) or a text one (`children`, with an optional leading icon). `pressed` makes it a toggle
 //                  (aria-pressed); `checked` a radio of a radio group; `selected` marks the current one of a set
@@ -81,13 +82,42 @@ export interface ToolbarProps extends Omit<JSX.HTMLAttributes<HTMLDivElement>, "
   loop?: boolean;
   /** Draw the bar on a raised panel (a floating bar). */
   surface?: boolean;
+  /**
+   * One Tab stop with arrow keys (default true). `false` keeps every item in the native Tab order, adds no keys and
+   * no role of its own: pass `role` to keep one (see PlainToolbar).
+   */
+  roving?: boolean;
+  /** Only with `roving={false}`: the role to give the row. A roving bar is always role="toolbar". */
+  role?: "toolbar" | "group";
   /** The bar's element, e.g. for useToolbarOverflow. */
   toolbarRef?: Ref<HTMLDivElement>;
   /** Runs before the bar's own keys; call `preventDefault()` to keep a key from moving the focus. */
   onKeyDown?: (e: KeyboardEvent) => void;
 }
 
-export function Toolbar({ children, label, labelledBy, orientation = "horizontal", loop = true, surface, toolbarRef, onKeyDown, class: cls, ...rest }: ToolbarProps) {
+export function Toolbar(props: ToolbarProps) {
+  return props.roving === false ? <PlainToolbar {...props} /> : <RovingToolbar {...props} />;
+}
+
+/**
+ * `roving={false}`: the bar's look and spacing only. Every item keeps its native Tab stop and no arrow keys are added; the
+ * bar's own `onKeyDown` and any other attribute pass through. For a row that is visually a toolbar but was never one
+ * keyboard-wise, or that already moves focus with its own keys. `role` ("toolbar" to keep an existing role, "group" for a
+ * named row, none for a bare one) names the row for assistive tech; `label` is only spoken when there is a role.
+ */
+function PlainToolbar({ children, label, labelledBy, orientation = "horizontal", surface, toolbarRef, role, class: cls, loop: _loop, roving: _roving, ...rest }: ToolbarProps) {
+  return (
+    <Ctx.Provider value={null}>
+      <div {...rest} ref={(node) => assignRef(toolbarRef, node)} role={role} class={["mini-toolbar", cls].filter(Boolean).join(" ")}
+        aria-label={role ? label : undefined} aria-labelledby={role ? labelledBy : undefined} aria-orientation={role === "toolbar" ? orientation : undefined}
+        data-orientation={orientation} data-surface={surface ? "" : undefined}>
+        {children}
+      </div>
+    </Ctx.Provider>
+  );
+}
+
+function RovingToolbar({ children, label, labelledBy, orientation = "horizontal", loop = true, surface, toolbarRef, onKeyDown, class: cls, role: _role, roving: _roving, ...rest }: ToolbarProps) {
   const root = useRef<HTMLDivElement | null>(null);
   const [cur, setCur] = useState<string | null>(null);
   const [, setTick] = useState(0);
