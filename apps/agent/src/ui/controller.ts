@@ -2517,19 +2517,27 @@ export class Controller {
     }
     const nav = this.navSeq;
     const left = () => this.disposed || nav !== this.navSeq || this.state.conv?.id !== conv.id;
+    const transcript = (chat: Conversation) => JSON.stringify([chat.items, chat.history, chat.lastRunId, chat.lastStatus, chat.executionOwner]);
+    const reviewed = transcript(conv);
+    const check = (current: Conversation | undefined) => {
+      if (!current || transcript(current) !== reviewed) throw new Error("This chat changed in the meantime. Look at it again, then retry.");
+    };
     let attachments: ContextAttachment[];
     try {
       // Cut the stored copy (under the bot's claim for a bot), and only if it is still the thread the person sees.
       const saved = await this.store.withBotLock(conv.id, async () => {
         const cur = await this.store.getConversation(conv.id);
         if (left()) return undefined;
-        if (!cur || cur.items.length !== conv.items.length || cur.items[cur.items.length - 1]?.id !== conv.items[conv.items.length - 1]?.id) throw new Error("This chat changed in the meantime. Look at it again, then retry.");
+        if (!cur) throw new Error("This chat is no longer available.");
+        check(cur);
         const r = rewindTo(cur, itemId, this.state.runs);
         if (!r.ok) throw new Error(r.reason);
         attachments = r.rewind.attachments;
         const next: Conversation = { ...cur, ...r.rewind.patch, updatedAt: Date.now() };
-        await this.store.saveConversation(next);
-        return next;
+        return this.store.saveConversation(next, { admit: async current => {
+          if (left()) throw new Error("The chat changed before the edit was saved. Nothing was replaced or sent.");
+          check(current);
+        } });
       }, true);
       if (!saved) {
         if (!this.disposed) this.note("The chat changed before the edit was saved. Nothing was replaced or sent.");
@@ -2539,7 +2547,7 @@ export class Controller {
       for (const it of conv.items) if (it.kind === "run" && !saved.items.some((x) => x.kind === "run" && x.runId === it.runId)) delete runs[it.runId];
       this.set({ conv: saved, runs, convs: this.state.convs.map((x) => (x.id === saved.id ? { ...x, ...convSummary(saved) } : x)), error: undefined });
     } catch (e) {
-      this.set({ error: errMessage(e) });
+      if (!this.disposed) this.set({ error: errMessage(e) });
       return false;
     }
     return (await this.send(text, { literal, attachments: attachments! })) === true;

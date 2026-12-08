@@ -859,6 +859,39 @@ describe("6 · Continue, Retry and Edit & resend", () => {
     expect((data.get("conv:conv_other") as Conversation).items).toEqual(other.items);
   });
 
+  it.each(["switch", "changed history"])("does not replace chat history at the Edit & resend write boundary (%s)", async change => {
+    const { c, data } = await setup();
+    const original = chat([user("m1", "Original"), runItem("i1", "r1")],
+      [{ role: "user", content: "Original" }, assistant("Reply of r1.")], { lastRunId: "r1", lastStatus: "done" });
+    const other = chat([user("other-message", "Second chat")],
+      [{ role: "user", content: "Second chat" }], { id: "conv_other", title: "Other" });
+    await seed(c, other);
+    await seed(c, original, [run("r1", { prompt: "Original" })]);
+    const actual = c.store.saveConversation.bind(c.store);
+    let entered!: () => void, release!: () => void;
+    const aboutToSave = new Promise<void>(resolve => { entered = resolve; });
+    const hold = new Promise<void>(resolve => { release = resolve; });
+    vi.spyOn(c.store, "saveConversation").mockImplementationOnce(async (value, opts) => {
+      entered();
+      await hold;
+      return actual(value, opts);
+    });
+    const sent = vi.spyOn(c, "send");
+    const editing = c.editAndResend("m1", "Attempted revised text");
+    await aboutToSave;
+    const newerHistory = [original.history[0]!, assistant("Another view compacted this reply.")];
+    if (change === "switch") expect(await c.open(other.id)).toBe(true);
+    else await actual({ ...original, history: newerHistory });
+    release();
+    expect(await editing).toBe(false);
+    expect(c.state.conv?.id).toBe(change === "switch" ? other.id : original.id);
+    expect(sent).not.toHaveBeenCalled();
+    const stored = data.get("conv:conv_1") as Conversation;
+    expect(stored.items).toEqual(original.items);
+    expect(stored.history).toEqual(change === "switch" ? original.history : newerHistory);
+    expect((data.get("conv:conv_other") as Conversation).items).toEqual(other.items);
+  });
+
   it("Edit & resend works on a chat whose images storage let go of, and leaves no placeholder behind", async () => {
     const { c, data } = await setup();
     await seed(c, chat([user("m1", "Look at this", [{ kind: "image", label: "shot.png" }]), runItem("i1", "r1"), user("m2", "And now?"), runItem("i2", "r2")], [
