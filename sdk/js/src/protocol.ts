@@ -37,6 +37,10 @@ export interface InitBundle {
   lifecycle?: "active" | "hidden" | "discarding";
   /** The `motion` message's `motion`. */
   motion?: "system" | "full" | "reduced";
+  /** The `appearance` message's `textScale`, `density` and `transparency`. */
+  textScale?: number | null;
+  density?: "compact" | null;
+  transparency?: "reduced" | null;
   /** The `layoutEdit.apply` message's `overrides`. */
   layoutOverrides?: unknown;
 }
@@ -84,6 +88,30 @@ export function parseAccentColor(v: unknown): string | null {
  */
 export function parseContrast(v: unknown): "more" | null | undefined {
   return v === "more" ? "more" : v === null ? null : undefined;
+}
+
+/** The range a text size multiplier may take (Mini offers 0.9, 1, 1.15 and 1.3). */
+export const TEXT_SCALE_MIN = 0.75;
+export const TEXT_SCALE_MAX = 1.6;
+
+/**
+ * The `appearance` message's `textScale` (CONTRACT § 5): Text size as chosen in Mini, a finite number from 0.75 to 1.6
+ * (rounded to 3 places), or `null` for the design size. Anything else is undefined: that field is ignored.
+ */
+export function parseTextScale(v: unknown): number | null | undefined {
+  if (v === null) return null;
+  if (typeof v !== "number" || !Number.isFinite(v) || v < TEXT_SCALE_MIN || v > TEXT_SCALE_MAX) return undefined;
+  return Math.round(v * 1000) / 1000;
+}
+
+/** The `appearance` message's `density`: `"compact"`, or `null` for comfortable. Anything else is undefined (ignored). */
+export function parseDensity(v: unknown): "compact" | null | undefined {
+  return v === "compact" ? "compact" : v === null ? null : undefined;
+}
+
+/** The `appearance` message's `transparency`: `"reduced"`, or `null` to follow the system. Anything else is undefined (ignored). */
+export function parseTransparency(v: unknown): "reduced" | null | undefined {
+  return v === "reduced" ? "reduced" : v === null ? null : undefined;
 }
 
 /** The kit's tokens a theme pack may set in an app: surfaces and text (colours), the six radii (lengths), and a pack's own `x-` colours. */
