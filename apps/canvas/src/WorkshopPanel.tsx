@@ -46,6 +46,10 @@ export const canFacilitate = (room: WorkshopRoom | null, session: Session | null
   canStart(room) && !!session && session.facilitator.id === me.id;
 
 export function WorkshopPanel(p: WorkshopProps) {
+  return <WorkshopPane key={JSON.stringify([p.room?.scope.key, p.storageWorkspace, p.me.id])} {...p} />;
+}
+
+function WorkshopPane(p: WorkshopProps) {
   const { room, state, me } = p;
   const session = readSession(state.entries);
   const localDraftKey = session && room?.scope.self?.id === me.id ? draftKey(session.id, room.scope.key, me.id) : undefined;
@@ -54,9 +58,8 @@ export function WorkshopPanel(p: WorkshopProps) {
   const readOnly = !room || state.readOnly;
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [startDraft, setStartDraft] = useState<{ key: string; title: string }>();
+  const [startDraft, setStartDraft] = useState("");
   const starting = useRef(false);
-  const startKey = JSON.stringify([room?.scope.key, me.id]);
 
   /** Write my own workshop entry: a refusal is said, never swallowed. */
   const save = async (next: Session, what: string): Promise<boolean> => {
@@ -67,18 +70,17 @@ export function WorkshopPanel(p: WorkshopProps) {
     finally { setBusy(false); }
   };
   const start = async () => {
-    if (starting.current || busy || readOnly || !starter || startDraft?.key !== startKey || !startDraft.title.trim()) return;
+    if (starting.current || busy || readOnly || !starter || !startDraft.trim()) return;
     starting.current = true;
     try {
-      if (await save(newSession(newId(), startDraft.title, me, Date.now()), "start a workshop")) {
-        setStartDraft(d => d === startDraft ? undefined : d);
+      if (await save(newSession(newId(), startDraft, me, Date.now()), "start a workshop")) {
+        setStartDraft(d => d === startDraft ? "" : d);
       }
     } finally { starting.current = false; }
   };
   const startForm = {
     allowed: starter && !readOnly, busy,
-    title: startDraft?.key === startKey ? startDraft.title : "",
-    onTitle: (title: string) => setStartDraft({ key: startKey, title }),
+    title: startDraft, onTitle: setStartDraft,
     onStart: start,
   };
 

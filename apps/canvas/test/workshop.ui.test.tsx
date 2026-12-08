@@ -1515,3 +1515,33 @@ it("keeps a private workshop title when the optimistic start is refused", async 
     expect(workshop.log).toHaveLength(1);
   } finally { workshop.resume(); }
 });
+
+it("does not carry a pending workshop start or its refusal to another workspace", async () => {
+  const oldNet = relay();
+  const newNet = relay();
+  const a = await join(oldNet, "admin", asha);
+  const b = await join(newNet, "admin", asha, undefined, undefined, { workspace: "ws_2", people: PEOPLE });
+  const oldRoom = oldNet.room(WORKSHOP_ROOM);
+  const newTitle = "New board's own workshop title";
+  const field = () => a.host.querySelector<HTMLInputElement>(".wk-form input");
+  await a.type(".wk-form input", "Private idea for the old board");
+  oldRoom.pause();
+  oldRoom.refuseAfter(0);
+  try {
+    await a.click("Start workshop");
+    await vi.waitFor(() => expect(oldRoom.waiting).toBe(1));
+    await act(() => { render(<Harness room={b.room} me={asha} kv={b.kv} />, a.host); });
+    expect(field()?.value).toBe("");
+    expect(a.button("Start workshop")?.disabled).toBe(true);
+    await a.type(".wk-form input", newTitle);
+    expect(a.button("Start workshop")?.disabled).toBe(false);
+    await act(async () => { oldRoom.resume(); await new Promise(resolve => setTimeout(resolve, 0)); });
+    expect(a.text()).not.toContain("Could not start a workshop");
+    expect(field()?.value).toBe(newTitle);
+    expect(sessionIn(oldNet)).toBeNull();
+    expect(sessionIn(newNet)).toBeNull();
+    await a.click("Start workshop");
+    await vi.waitFor(() => expect(sessionIn(newNet)?.title).toBe(newTitle));
+    expect(newNet.room(WORKSHOP_ROOM).log).toHaveLength(1);
+  } finally { oldRoom.resume(); }
+});
