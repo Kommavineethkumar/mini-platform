@@ -57,7 +57,9 @@
 :root[data-frame="wall"] .wall-field .bb-pill :focus-visible { outline: none; }
 
 :root[data-frame="wall"] .wall-apps {
-  display: grid; grid-template-columns: repeat(6, 1fr); flex: none; margin: 0 0 var(--sp-35); padding: 0 var(--sp-35); list-style: none;
+  /* Six whole-pixel 40px cells (the mock's 1fr over the 272px wall gives 40.67px cells and blurred icons); the side
+     inset grows to 16px to absorb the difference. */
+  display: grid; grid-template-columns: repeat(6, 40px); justify-content: space-between; flex: none; margin: 0 0 var(--sp-35); padding: 0 var(--sp-4); list-style: none;
 }
 /* Under a finger every cell is 44 wide, so the grid gives up its side padding and wraps if the wall is too narrow for six. */
 :root[data-frame="wall"][data-pointer="coarse"] .wall-apps { grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); padding: 0 var(--sp-1); }
