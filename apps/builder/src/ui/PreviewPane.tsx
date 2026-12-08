@@ -10,9 +10,10 @@ import { WidgetSimulator } from "./WidgetTile";
 
 const TAB_LABEL: Record<PreviewTab, string> = { view: "View", widget: "Widget Preview", command: "Command", alert: "Alert", skill: "Skill", simulator: "Bot conversation & flow simulator" };
 
-export function PreviewPane({ draft, theme, onTheme, active = true }: { draft: Draft; theme: "light" | "dark"; onTheme: (t: "light" | "dark") => void; active?: boolean }) {
+/** `only` shows that one tab and no tab bar: the Widget and Bot sections of the side nav each own one stage of the preview. */
+export function PreviewPane({ draft, theme, onTheme, active = true, only }: { draft: Draft; theme: "light" | "dark"; onTheme: (t: "light" | "dark") => void; active?: boolean; only?: PreviewTab }) {
   const [endpointUp, setEndpointUp] = useState(true);
-  const tabs = previewTabs(draft);
+  const tabs = previewTabs(draft).filter((t) => !only || t === only);
   const [tab, setTab] = useState<PreviewTab>(tabs[0] ?? "skill");
   useEffect(() => { if (!tabs.includes(tab)) setTab(tabs[0] ?? "skill"); }, [tabs.join(",")]);
   const p = usePreview(draft, theme, endpointUp, active);
@@ -27,7 +28,7 @@ export function PreviewPane({ draft, theme, onTheme, active = true }: { draft: D
   return (
     <section class="preview" aria-label="Live preview">
       <div class="pv-bar">
-        {tabs.length > 0 ? <Tabs label="Preview" items={tabs.map((t) => ({ value: t, label: TAB_LABEL[t] }))} value={tab} onChange={setTab} /> : <span class="muted">Turn on a surface to preview it.</span>}
+        {only ? <b class="pv-name">{TAB_LABEL[only]}</b> : tabs.length > 0 ? <Tabs label="Preview" items={tabs.map((t) => ({ value: t, label: TAB_LABEL[t] }))} value={tab} onChange={setTab} /> : <span class="muted">Turn on a surface to preview it.</span>}
         <span class="grow" />
         <Segmented label="Theme" value={theme} onChange={onTheme} items={[{ value: "light", label: "Light" }, { value: "dark", label: "Dark" }]} />
         <IconButton icon="refresh" label="Reload preview" onClick={p.reload} />

@@ -41,7 +41,7 @@ async function open(draft = draftOf("focus"), store = new Store(null)) {
   document.body.append(root);
   const host: Host = { store, fs: null, fsState: Promise.resolve("standalone"), theme: () => "light", onTheme: () => {}, setTitle: () => {} };
   await act(async () => { render(h(App, { initial: draft, host }), need(root, "root")); });
-  await click("Code / Advanced");
+  await click("Code");
   await vi.waitFor(() => {
     expect(need(root, "root").querySelector("textarea.code")).toBeTruthy();
     expect(need(root, "root").querySelector("iframe")).toBeTruthy();
@@ -100,7 +100,7 @@ describe("typing, with the preview, the problems, the save and undo", () => {
     expect(need(root, "root").querySelector(".ed-issues")).toBeNull();
     await type(css, ".x {\n  color: #ff0000;\n}\n" + css.value);
     expect(need(root, "root").querySelector(".ed-issues")?.textContent).toContain("src/styles.css line 2 writes the colour #ff0000");
-    await click("Check");
+    await click("Readiness");
     expect(need(root, "root").textContent).toContain("Line 2: color uses #ff0000");
   });
 });

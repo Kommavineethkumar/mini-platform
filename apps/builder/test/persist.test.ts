@@ -311,7 +311,7 @@ describe("App surfaces storage failure reactively and clears it on recovery", ()
     await act(async () => { render(h(App, { initial: draftOf("focus"), host }), container); });
     expect(container.querySelector(".strip")).toBeNull();
 
-    const codeBtn = [...container.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Code / Advanced");
+    const codeBtn = [...container.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Code");
     if (!(codeBtn instanceof HTMLButtonElement)) throw new Error("missing code button");
     await act(async () => { codeBtn.click(); });
     await vi.waitFor(() => { expect(container.querySelector("textarea.code")).toBeInstanceOf(HTMLTextAreaElement); });
