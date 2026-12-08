@@ -386,6 +386,23 @@ select.inp { cursor: default; }
 .dark { --sys-accent: #0a84ff; --focus-ring: var(--sys-accent); }
 @supports (color: AccentColor) { :root, .dark { --sys-accent: AccentColor; --focus-ring: AccentColor; } }
 @supports (color: -apple-system-control-accent) { :root, .dark { --sys-accent: -apple-system-control-accent; --focus-ring: -apple-system-control-accent; } }
+/* The system accent as a mark (D-33): a theme pack whose side, desk or raised surfaces sit close to it writes
+   --accent-mark-max (light) or --accent-mark-min (dark), and the accent is drawn at that OKLab lightness at most / at least,
+   hue and chroma kept (shell state/themePack.ts systemAccentBound keeps the system blue at 3:1 on the pack's surfaces).
+   Unset, the bounds are 1 and 0 and the accent is exactly the system's. An accent a person picked is set by the shell over
+   this and checked per pack there. */
+@supports (color: oklch(from #007aff l c h)) {
+  :root { --sys-accent: oklch(from #007aff min(l, var(--accent-mark-max, 1)) c h); }
+  .dark { --sys-accent: oklch(from #0a84ff max(l, var(--accent-mark-min, 0)) c h); }
+}
+@supports (color: oklch(from AccentColor l c h)) {
+  :root { --sys-accent: oklch(from AccentColor min(l, var(--accent-mark-max, 1)) c h); }
+  .dark { --sys-accent: oklch(from AccentColor max(l, var(--accent-mark-min, 0)) c h); }
+}
+@supports (color: oklch(from -apple-system-control-accent l c h)) {
+  :root { --sys-accent: oklch(from -apple-system-control-accent min(l, var(--accent-mark-max, 1)) c h); }
+  .dark { --sys-accent: oklch(from -apple-system-control-accent max(l, var(--accent-mark-min, 0)) c h); }
+}
 /* Any other accent keeps 3:1 as well: the ring keeps the accent's hue and chroma but caps its OKLab lightness at .59 on
    the light grounds (pink, orange, yellow, green and graphite otherwise fall to 1.4-2.9:1) and floors it at .6 on the dark
    ones. Only where the engine can derive a colour from the accent it actually uses, so an unsupported form never drops the

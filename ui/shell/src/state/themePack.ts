@@ -12,7 +12,8 @@
 import { computed, signal } from "@preact/signals";
 import { FRAME_OPTIONS, PACK_FRAMES, frameOptionAttrs, frameOptionCss, parseFrameOptions, type FrameOptions, type PackFrame } from "./frameOptions";
 export { PACK_FRAMES, type PackFrame };
-import { blendOver, contrastRatio, parseColor, relativeLuminance, type Rgb } from "@mini/kit";
+import { blendOver, clampLightness, contrastRatio, oklabLightness, parseColor, relativeLuminance, type Rgb } from "@mini/kit";
+import { ACCENTS } from "./appearance";
 import { sanitizePackStyle } from "./packStyle";
 import { accentTextBound } from "./accentText";
 import dial from "../themes/dial/theme.json";
@@ -234,6 +235,62 @@ export function packAccent(pack: ThemePack, mode: PackMode): { accent: string; o
   return p.accent && p.onAccent ? { accent: p.accent, onAccent: p.onAccent } : null;
 }
 
+const WHITE: Rgb = [1, 1, 1], BLACK: Rgb = [0, 0, 0];
+/** White or black, whichever reads better on this colour (the kit's --on-accent rule). */
+const onColour = (c: Rgb): string => (contrastRatio(WHITE, c) >= contrastRatio(BLACK, c) ? "#ffffff" : "#000000"); // style-ok: text on the accent is plain white or black
+/**
+ * An accent moved just far enough in OKLab lightness (hue and chroma kept; lighter on dark, darker on light) to keep 3:1 on
+ * every one of these surfaces, or null when it already does.
+ */
+function liftAccent(given: Rgb, surf: readonly Rgb[], mode: PackMode): Rgb | null {
+  const worst = (a: Rgb) => Math.min(...surf.map((s) => contrastRatio(a, s)));
+  if (worst(given) >= PACK_MARK_MIN) return null;
+  let L = oklabLightness(given), lifted = given;
+  const step = mode === "dark" ? 0.005 : -0.005;
+  while (worst(lifted) < PACK_MARK_MIN + 0.05 && L > 0.05 && L < 0.98) {
+    L += step;
+    lifted = clampLightness(given, mode === "dark" ? { min: L } : { max: L });
+  }
+  return lifted;
+}
+const surfaceRgbs = (p: PackPalette): Rgb[] => Object.values(surfaces(p)).map((c) => parseColor(c)?.rgb).filter((c): c is Rgb => !!c);
+
+/**
+ * The picker's accents (appearance.ts) are chosen against Classic's surfaces; a pack whose own surfaces sit closer to them
+ * (Pencil, Matte and Tint's raised in dark, D-33) would leave a selected tab, a toggle or a focus ring under 3:1. Such an
+ * accent is moved (liftAccent) just far enough, and text on it is white or black by contrast. Accents that pass are left
+ * exactly as they are. `own` is the pack's own accent, held to the same 3:1 on all of its surfaces, not only ground and raised.
+ */
+export function packAccentLifts(p: PackPalette, mode: PackMode): { id: string; accent: string; onAccent: string }[] {
+  const surf = surfaceRgbs(p);
+  const out: { id: string; accent: string; onAccent: string }[] = [];
+  const picks: [string, string][] = ACCENTS.filter((a) => a[mode]).map((a) => [a.id, a[mode]]);
+  if (p.accent) picks.push(["own", p.accent]);
+  for (const [id, c] of picks) {
+    const given = parseColor(c)?.rgb;
+    const lifted = given ? liftAccent(given, surf, mode) : null;
+    if (lifted) out.push({ id, accent: hex(lifted), onAccent: onColour(lifted) });
+  }
+  return out;
+}
+
+/**
+ * The system accent cannot be listed ahead (macOS hands over whichever colour the person chose), so it is bounded instead: the
+ * kit draws it at an OKLab lightness capped at --accent-mark-max on light and floored at --accent-mark-min on dark
+ * (tokens.css), and this is the loosest bound that keeps the system blue at 3:1 on the pack's surfaces (macOS's other
+ * accents sit at or past its lightness, so the same bound carries them). Returns null when the system blue needs no bound here (nothing is written; the kit leaves it alone).
+ */
+export function systemAccentBound(p: PackPalette, mode: PackMode): number | null {
+  const surf = surfaceRgbs(p);
+  const blue = parseColor(mode === "light" ? "#007aff" : "#0a84ff")!.rgb; // style-ok: the system blues the bound is measured on
+  if (!liftAccent(blue, surf, mode)) return null;
+  let bound = mode === "light" ? 0.7 : 0.4;
+  const step = mode === "light" ? -0.01 : 0.01;
+  const holds = (b: number) => [blue].every((c) => Math.min(...surf.map((s) => contrastRatio(clampLightness(c, mode === "light" ? { max: b } : { min: b }), s))) >= PACK_MARK_MIN + 0.02);
+  while (!holds(bound) && bound > 0.2 && bound < 0.95) bound = Math.round((bound + step) * 100) / 100;
+  return bound;
+}
+
 /**
  * The stylesheet for a pack. Every rule is keyed on `data-theme-pack` on the root, so it does nothing until the pack is on,
  * and each rule out-ranks the kit's own (`:root`, `.dark`) without `!important`.
@@ -253,6 +310,12 @@ export function themePackCss(pack: ThemePack): string {
     rules.push(`${root}{${decl({ ink: p.ink, ink2: p.ink2, ...accentBound(p, mode), ...extra, ...p.x })}}`);
     rules.push(`${root}:not([data-contrast="more"]){${decl({ muted: p.muted, faint: p.faint })}}`);
     if (p.accent && p.onAccent) rules.push(`${root}:not([data-accent]){${decl({ "sys-accent": p.accent, "on-accent": p.onAccent })}}`);
+    for (const l of packAccentLifts(p, mode)) {
+      const on = l.id === "own" ? `${root}:not([data-accent])` : `${root}[data-accent="${l.id}"]`;
+      rules.push(`${on}{${decl({ "sys-accent": l.accent, "focus-ring": l.accent, "on-accent": l.onAccent })}}`);
+    }
+    const sys = systemAccentBound(p, mode);
+    if (sys !== null) rules.push(`${root}{${decl({ [mode === "light" ? "accent-mark-max" : "accent-mark-min"]: String(sys) })}}`);
   }
   // The pack’s own rules last, rebuilt from part names (state/packStyle.ts). Checked when the pack was read; a pack whose
   // text no longer passes (the dialect narrowed since it was saved) keeps its colours and loses its rules.
