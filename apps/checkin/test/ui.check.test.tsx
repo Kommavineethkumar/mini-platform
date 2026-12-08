@@ -56,6 +56,41 @@ it("previews the inputs and audience before scheduling with the previewed scope"
   expect(mocks.call).toHaveBeenCalledWith("checkin.check.save.v1", expect.objectContaining({ weekday: 1, time: "09:00", previewHash: "h1" }));
 });
 
+it("discards an old preview if the schedule is edited while it loads", async () => {
+  const previewFor = (time: string) => ({ check, gathered, digest: { title: "Weekly check", body: "## Overdue", health: "at_risk" },
+    audience: check.scope.audience, scopeHash: "reviewed", when: { rule: `Every Monday at ${time}`, next: "Mon 30 Nov" }, definitions: {} });
+  let finish!: (value: ReturnType<typeof previewFor>) => void;
+  mocks.call.mockImplementation(async (action: string, input?: { time: string }) => {
+    if (action === "checkin.check.list.v1") return { checks: [] };
+    if (action === "checkin.check.preview.v1") {
+      if (input?.time === "09:00") return new Promise(resolve => { finish = resolve; });
+      return previewFor(input!.time);
+    }
+    return {};
+  });
+  await act(async () => { render(<CheckPanel ctx={ctx} />, host); });
+  await flush();
+  await act(() => { button("Preview").click(); });
+  const time = host.querySelector<HTMLInputElement>('input[placeholder="09:00"]')!;
+  await act(() => {
+    time.value = "11:30";
+    time.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => { finish(previewFor("09:00")); });
+  await flush();
+  expect(button("Preview").disabled).toBe(false);
+  expect(button("Schedule")).toBeUndefined();
+  expect(host.textContent).not.toContain("Every Monday at 09:00");
+  expect(time.value).toBe("11:30");
+  await act(async () => { button("Preview").click(); });
+  await flush();
+  expect(host.textContent).toContain("Every Monday at 11:30");
+  await act(async () => { button("Schedule").click(); });
+  expect(mocks.call.mock.calls.filter(([action]) => action === "checkin.check.save.v1")).toEqual([
+    ["checkin.check.save.v1", expect.objectContaining({ time: "11:30", previewHash: "reviewed" })],
+  ]);
+});
+
 it("asks for a project outside one", async () => {
   await act(async () => { render(<CheckPanel ctx={{ workspace: "local:me" }} />, host); });
   expect(host.textContent).toContain("needs a project");

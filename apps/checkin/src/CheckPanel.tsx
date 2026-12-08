@@ -1,6 +1,6 @@
 // Prompt 34: the owner's view of a recurring project check. Preview what it gathers and who reads it, schedule or pause
 // it, and inspect each run: when it ran, what it gathered, what failed, whether it waits for approval, and who saw it.
-import { useCallback, useEffect, useState } from "preact/hooks";
+import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { Button, ErrorNote, Field, Pill, Select } from "@mini/kit";
 import { explain, personal, type Context } from "./core";
@@ -29,11 +29,15 @@ function Gathered({ g }: { g: GatheredInputs }) {
 
 export function CheckPanel({ ctx }: { ctx: Context }) {
   const [list, setList] = useState<Listed[]>([]), [error, setError] = useState<string | null>(null), [busy, setBusy] = useState(false), [notice, setNotice] = useState("");
-  const [weekday, setWeekday] = useState("1"), [time, setTime] = useState("09:00"), [tz, setTz] = useState(zone()), [preview, setPreview] = useState<Preview | null>(null);
+  const [weekday, setWeekday] = useState("1"), [time, setTime] = useState("09:00"), [tz, setTz] = useState(zone()), [review, setReview] = useState<{ preview: Preview; revision: number; input: { weekday: number; time: string; timeZone: string } } | null>(null);
+  const edits = useRef(0);
+  const invalidateReview = () => { edits.current++; setReview(null); };
+  const preview = review?.preview;
   const reload = useCallback(async () => { try { setList((await call<{ checks: Listed[] }>("checkin.check.list.v1", {})).checks); setError(null); } catch (e) { setError(explain(e)); } }, []);
   useEffect(() => { void reload(); }, [reload, ctx.workspace, ctx.project]);
   const run = async (fn: () => Promise<unknown>, done?: string) => { setBusy(true); setError(null); setNotice(""); try { const said = await fn(); const text = typeof said === "string" ? said : done; if (text) setNotice(text); await reload(); } catch (e) { setError(explain(e)); } finally { setBusy(false); } };
   if (personal(ctx) || !ctx.project) return <section class="stack"><p class="muted">A recurring check needs a project in an organisation workspace. Open a project first.</p></section>;
+  const renderedRevision = edits.current;
   const input = { weekday: Number(weekday), time, timeZone: tz.trim() };
   const mine = list.filter(l => l.check.scope.project === (ctx.project ?? "").split("/").pop());
   return <section class="stack" aria-label="Recurring project check">
@@ -68,17 +72,32 @@ export function CheckPanel({ ctx }: { ctx: Context }) {
     {!mine.length && <div class="composer stack" aria-label="New recurring check">
       <h3>Weekly test and review check</h3>
       <p class="muted">Once a week, gathers this project's overdue test tasks and stale reviews into a digest for you. It is published only as a project update inside Mini, and the first one waits for your approval.</p>
-      <Select label="Day" value={weekday} onChange={v => { setWeekday(v); setPreview(null); }} options={DAYS.map((d, i) => ({ value: String(i), label: d }))} />
-      <Field label="Time (24-hour)" value={time} onInput={v => { setTime(v); setPreview(null); }} placeholder="09:00" />
-      <Field label="Time zone" value={tz} onInput={v => { setTz(v); setPreview(null); }} placeholder="Europe/Berlin" />
-      <div class="actions"><Button disabled={busy} onClick={() => void run(async () => setPreview(await call<Preview>("checkin.check.preview.v1", input)))}>Preview</Button></div>
+      <Select label="Day" value={weekday} onChange={v => { setWeekday(v); invalidateReview(); }} options={DAYS.map((d, i) => ({ value: String(i), label: d }))} />
+      <Field label="Time (24-hour)" value={time} onInput={v => { setTime(v); invalidateReview(); }} placeholder="09:00" />
+      <Field label="Time zone" value={tz} onInput={v => { setTz(v); invalidateReview(); }} placeholder="Europe/Berlin" />
+      <div class="actions"><Button disabled={busy} onClick={() => {
+        const revision = renderedRevision;
+        if (edits.current !== revision) return;
+        void run(async () => {
+          try {
+            const result = await call<Preview>("checkin.check.preview.v1", input);
+            if (edits.current === revision) setReview({ preview: result, revision, input });
+          } catch (e) { if (edits.current === revision) throw e; }
+        });
+      }}>Preview</Button></div>
       {preview ? <section class="stack" aria-label="Preview">
         <p><strong>When:</strong> {preview.when.rule}. First run: <span class="num">{preview.when.next}</span>.</p>
         <p><strong>Who reads it:</strong> {preview.audience.map(m => m.name).join(", ")}. <span class="muted">{preview.definitions.audience}</span></p>
         <p class="muted">{preview.definitions.testTask} {preview.definitions.staleReview} {preview.definitions.delivery}</p>
         <Gathered g={preview.gathered} />
         <pre class="body">{preview.digest.title}{"\n\n"}{preview.digest.body}</pre>
-        <Button kind="primary" disabled={busy} onClick={() => void run(async () => { await call("checkin.check.save.v1", { ...input, previewHash: preview.scopeHash }); setPreview(null); }, "Scheduled. The first digest will wait for your approval.")}>Schedule</Button>
+        <Button kind="primary" disabled={busy} onClick={() => {
+          if (!review || review.revision !== edits.current) return;
+          void run(async () => {
+            await call("checkin.check.save.v1", { ...review.input, previewHash: review.preview.scopeHash });
+            setReview((current) => current === review ? null : current);
+          }, "Scheduled. The first digest will wait for your approval.");
+        }}>Schedule</Button>
       </section> : null}
     </div>}
   </section>;
