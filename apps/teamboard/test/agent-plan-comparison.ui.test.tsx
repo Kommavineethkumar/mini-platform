@@ -48,3 +48,26 @@ it("does not show a late comparison if you close while retrying", async () => {
   expect(root.textContent).not.toContain("Later plan");
   expect(load).toHaveBeenCalledTimes(2);
 });
+
+it("moves focus into the comparison and returns it on explicit close", async () => {
+  const load = vi.fn<() => Promise<readonly [string, string]>>().mockResolvedValue(["Original", "Revised"]);
+  await act(() => render(<AgentPlanComparison from={2} to={3} current={() => true} load={load} />, root));
+  button("Compare versions 2 and 3")?.focus();
+  await click("Compare versions 2 and 3");
+  const panel = root.querySelector('[aria-label="Plan comparison: versions 2 and 3"]');
+  expect(panel).not.toBeNull();
+  expect(document.activeElement).toBe(panel);
+  await click("Close plan comparison");
+  expect(document.activeElement).toBe(button("Compare versions 2 and 3"));
+});
+
+it("does not take focus from elsewhere when returning to the window clears the comparison", async () => {
+  const load = vi.fn<() => Promise<readonly [string, string]>>().mockResolvedValue(["Original", "Revised"]);
+  await act(() => render(<><button>Other action</button><AgentPlanComparison from={2} to={3} current={() => true} load={load} /></>, root));
+  await click("Compare versions 2 and 3");
+  const other = button("Other action");
+  other?.focus();
+  await act(() => { window.dispatchEvent(new Event("focus")); });
+  expect(button("Compare versions 2 and 3")).toBeDefined();
+  expect(document.activeElement).toBe(other);
+});
