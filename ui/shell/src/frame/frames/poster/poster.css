@@ -154,6 +154,10 @@
 :root[data-frame="poster"] .po-work:hover span { text-decoration: underline; text-underline-offset: 3px; }
 :root[data-frame="poster"] .po-blk:hover span { text-decoration: underline; text-underline-offset: 3px; }
 :root[data-frame="poster"] :is(.po-me:hover span, .po-key:hover, .po-inbox:hover) { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
+/* Pressed (the mock has none): a tile swaps its pair, ink ground and field-colour type, at once rather than over the .35s fade; text keys and icon keys press 1px down. */
+:root[data-frame="poster"] .po-field .po-blk:active { background: var(--k); color: var(--c); transition: none; }
+:root[data-frame="poster"] :is(.po-me, .po-pick, .po-work, .po-lbtn, .po-ib, .po-x):active > *,
+:root[data-frame="poster"] :is(.po-key, .po-inbox):active { transform: translateY(1px); }
 :root[data-frame="poster"] :is(.po-field, .po-band) :focus-visible { outline: 3px solid var(--k); outline-offset: 2px; }
 :root[data-frame="poster"] .po-field .po-blk:focus-visible { outline-offset: -5px; }
 /* The tab list scrolls and clips at its edges, so its rows draw the ring inside; the current row is the field's ink, so its ring takes the field colour. */
