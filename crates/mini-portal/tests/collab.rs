@@ -384,6 +384,41 @@ fn rendered_notes_rechecks_shared_section_before_delete() {
     rendered_notes_fixture("MINI_P183_DELETE_FIXTURE", "P183 real Portal");
 }
 
+#[test]
+#[ignore = "requires a pinned provider-disabled Host, a Browser package and offline JS dependencies"]
+fn rendered_browser_recovers_walkthrough_share_after_restart() {
+    let p = start();
+    let w = world(&p);
+    let join = |role: &str, name: &str| {
+        let email = format!("{role}-p120@fixture.test");
+        let invite = p.ok(p.post(&format!("/orgs/{}/invites", w.org), &w.op,
+            json!({"email":email,"role":"member","workspaceIds":[&w.eng]})));
+        let (token, user) = p.register(&email, name, invite["token"].as_str());
+        let id = user["user"]["id"].as_str().unwrap().to_owned();
+        p.ok(p.post(&format!("/projects/{}/members", w.project), &w.op, json!({"userId":id,"role":"member"})));
+        (token, id)
+    };
+    let (_, guide) = join("guide", "Guide");
+    let (guest_token, guest) = join("guest", "Guest");
+    let mut command = std::process::Command::new("corepack");
+    for (target, source) in [("MINI_P120_HOST", "MINI_P184_HOST"), ("MINI_P120_HOST_SHA256", "MINI_P184_HOST_SHA256"),
+        ("MINI_P120_APP", "MINI_P184_APP"), ("MINI_P120_APP_SHA256", "MINI_P184_APP_SHA256")] {
+        command.env(target, std::env::var_os(source).unwrap_or_else(|| panic!("missing {source}")));
+    }
+    let status = command
+        .args(["pnpm", "--filter", "@mini-app/browser", "exec", "vitest", "run", "src/ui/Walkthrough.test.tsx",
+            "-t", "reopens the installed Browser profiles"])
+        .current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+        .env("MINI_P120_PORTAL", p.base.strip_suffix("/portal/v1").unwrap())
+        .env("MINI_P120_ORG", &w.org).env("MINI_P120_WORKSPACE", &w.eng).env("MINI_P120_PROJECT", &w.project)
+        .env("MINI_P120_PRESENTER", guide).env("MINI_P120_FOLLOWER", guest)
+        .env("MINI_P120_FOLLOWER_EVENTS_TOKEN", guest_token)
+        .env("MINI_P120_REQUIRE_FENCED_SHARE", "1").env("MINI_P120_REQUIRE_FENCED_END", "1")
+        .env("MINI_P184_REQUIRE_RECEIPT_RESTART", "1")
+        .status().unwrap();
+    assert!(status.success(), "installed Browser share recovery rehearsal failed");
+}
+
 fn rendered_notes_fixture(fixture_env: &str, filter: &str) {
     let p = start();
     let c = crew(&p);
