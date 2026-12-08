@@ -108,8 +108,10 @@ button { -webkit-tap-highlight-color: transparent; }
 .panes { position: absolute; inset: 0; display: grid; }
 /* One pane of several (Panes.tsx, columnsFit): the switcher takes a strip at the stage's top and the grid starts under it.
    Frames may skin it: --pane-switch-h (strip height), --pane-switch-bg, --pane-switch-on (selected tab), --pane-switch-r. */
-.panes[data-switch] { top: calc(var(--pane-switch-h, 34px) + var(--sp-1)); }
-.pane-switch { position: absolute; left: 0; right: 0; top: 0; height: var(--pane-switch-h, 34px); box-sizing: border-box; display: flex; gap: var(--sp-05); padding: var(--sp-05); overflow-x: auto; scrollbar-width: none;
+/* Never shorter than a target plus its padding: 44px tabs under a finger, whatever height a frame asks for. */
+.panes[data-switch], .pane-switch { --ps-h: max(var(--pane-switch-h, 34px), calc(var(--hit) + 2 * var(--sp-05))); }
+.panes[data-switch] { top: calc(var(--ps-h) + var(--sp-1)); }
+.pane-switch { position: absolute; left: 0; right: 0; top: 0; height: var(--ps-h); box-sizing: border-box; display: flex; gap: var(--sp-05); padding: var(--sp-05); overflow-x: auto; scrollbar-width: none;
   border-radius: var(--pane-switch-r, var(--r-lg)); background: var(--pane-switch-bg, color-mix(in srgb, var(--ink) 6%, transparent)); }
 .pane-switch::-webkit-scrollbar { display: none; }
 .pane-switch button { flex: 1 1 0; min-width: 72px; border: 0; border-radius: calc(var(--pane-switch-r, var(--r-lg)) - var(--sp-05)); background: transparent; color: var(--ink2); font: inherit;
