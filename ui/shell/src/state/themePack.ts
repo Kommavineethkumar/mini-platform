@@ -14,6 +14,7 @@ import { FRAME_OPTIONS, PACK_FRAMES, frameOptionAttrs, frameOptionCss, parseFram
 export { PACK_FRAMES, type PackFrame };
 import { blendOver, contrastRatio, parseColor, relativeLuminance, type Rgb } from "@mini/kit";
 import { sanitizePackStyle } from "./packStyle";
+import { accentTextBound } from "./accentText";
 import dial from "../themes/dial/theme.json";
 import matte from "../themes/matte/theme.json";
 import night from "../themes/night/theme.json";
@@ -207,6 +208,9 @@ const radii = (pack: ThemePack): Record<string, string> =>
   Object.fromEntries(RADII.map(([k, px]) => [`r-${k}`, `${Math.round(px * pack.radius * 100) / 100}px`]));
 const surfaces = (p: PackPalette): Record<string, string> =>
   ({ ground: p.ground, raised: p.raised, raised2: p.raised2, desk: p.desk, side: p.side, wash: p.wash, field: p.field });
+/** How light or dark the accent is drawn when it is text on this pack's surfaces (kit `--accent-text`; state/accentText.ts). */
+const accentBound = (p: PackPalette, mode: PackMode): Record<string, string> =>
+  ({ [mode === "light" ? "accent-text-max" : "accent-text-min"]: String(accentTextBound(mode, Object.values(surfaces(p)), p.accent)) });
 
 /**
  * A pack's tokens for one app frame (the `pack` message, CONTRACT § 5), under the same three rules as the stylesheet below:
@@ -218,7 +222,7 @@ export function packTokens(pack: ThemePack, mode: PackMode, opts: { liquid: bool
   return {
     ...radii(pack),
     ...(opts.liquid && pack.material === "any" ? {} : surfaces(p)),
-    ink: p.ink, ink2: p.ink2,
+    ink: p.ink, ink2: p.ink2, ...accentBound(p, mode),
     ...(opts.contrastMore ? {} : { muted: p.muted, faint: p.faint }),
     ...p.x,
   };
@@ -246,7 +250,7 @@ export function themePackCss(pack: ThemePack): string {
     const extra: Record<string, string> = {};
     if (p.hair) extra.hair = p.hair;
     if (p.find && p.onFind) { extra.find = p.find; extra["on-find"] = p.onFind; }
-    rules.push(`${root}{${decl({ ink: p.ink, ink2: p.ink2, ...extra, ...p.x })}}`);
+    rules.push(`${root}{${decl({ ink: p.ink, ink2: p.ink2, ...accentBound(p, mode), ...extra, ...p.x })}}`);
     rules.push(`${root}:not([data-contrast="more"]){${decl({ muted: p.muted, faint: p.faint })}}`);
     if (p.accent && p.onAccent) rules.push(`${root}:not([data-accent]){${decl({ "sys-accent": p.accent, "on-accent": p.onAccent })}}`);
   }
