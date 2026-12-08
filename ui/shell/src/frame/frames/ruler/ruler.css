@@ -7,7 +7,7 @@
 :root[data-frame="ruler"] {
   /* The frame options (state/frameOptions.ts) arrive as --fo-width and --fo-open. */
   --ruler-w: var(--fo-width, 56px); --ruler-open: var(--fo-open, 300px);
-  --ruler-row: 28px; --ruler-pale: var(--x-pale, var(--faint)); --ruler-head-h: 56px;
+  --ruler-row: 28px; --ruler-pale: var(--x-pale, var(--faint)); --ruler-tick: var(--x-tick, var(--faint)); --ruler-head-h: 56px;
   /* The column's top drags the window like the band and pane head beside it: the disclosure starts below them. */
   --ruler-grip: calc(var(--frame-top, 0px) + var(--ruler-head-h));
   --ruler-ease: cubic-bezier(.2, .8, .2, 1);
@@ -65,7 +65,7 @@
 :root[data-frame="ruler"] .ruler-mark { position: relative; flex: none; align-self: stretch; width: var(--ruler-w); }
 :root[data-frame="ruler"] .ruler-mark::before {
   content: ""; position: absolute; left: 18px; top: calc(50% - 1px); width: calc(var(--w) + 12px * var(--m, 0)); height: 2px;
-  border-radius: 1px; background: var(--ruler-pale); transition: background .2s;
+  border-radius: 1px; background: var(--ruler-tick); transition: background .2s;
 }
 :root[data-frame="ruler"] .ruler-lb {
   flex: 1; display: flex; align-items: center; gap: var(--sp-2); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -86,6 +86,7 @@
   transition: box-shadow .15s;
 }
 :root[data-frame="ruler"] .ruler-me .ruler-lb { font-size: calc(13.5px * var(--text-scale, 1)); font-weight: var(--fw-medium); letter-spacing: inherit; color: var(--ink); }
+:root[data-frame="ruler"] .ruler-me:focus-visible { outline: 2px solid var(--focus-ring, var(--sys-accent)); outline-offset: -2px; border-radius: var(--r-round); }
 :root[data-frame="ruler"] .ruler-key { --hit: 32px; display: flex; align-items: center; gap: var(--sp-15); width: auto; font-size: calc(12.5px * var(--text-scale, 1)); color: var(--faint); transition: color .15s; }
 :root[data-frame="ruler"] .ruler-key > svg { display: none; }
 :root[data-frame="ruler"][data-pointer="coarse"] .ruler-key { --hit: 44px; min-width: var(--hit); justify-content: center; }
@@ -120,6 +121,7 @@
   /* The line is the head's height, so the title sits on the head's middle with the crumb on its baseline. */
   font-size: calc(14px * var(--text-scale, 1)); font-weight: var(--fw-semibold); line-height: var(--ruler-head-h); letter-spacing: normal; white-space: nowrap; color: var(--ink);
 }
+:root[data-frame="ruler"] .ruler-lb > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 :root[data-frame="ruler"] .ruler-ttl > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 :root[data-frame="ruler"] .ruler-ttl > [data-crumb] { flex: none; font-weight: var(--fw-regular); color: var(--faint); }
 :root[data-frame="ruler"] .ruler-sl { flex: none; font-weight: var(--fw-regular); color: var(--ruler-pale); }

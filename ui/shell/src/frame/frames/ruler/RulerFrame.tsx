@@ -66,7 +66,7 @@ function ListRow({ e, current, onPick }: { e: SbEntry; current: boolean; onPick:
     <li class="ruler-row" data-st={rowState(e)}>
       <button type="button" class="ruler-hit" title={hint} aria-current={current ? "true" : undefined} onClick={() => onPick(e)}>
         <i class="ruler-mark" aria-hidden="true" />
-        <span class="ruler-lb">{e.title}</span>
+        <span class="ruler-lb"><span>{e.title}</span></span>
       </button>
       {e.kind === "tab" && (
         <button type="button" class="frame-hit ruler-x" aria-label={`Close ${e.title}`} title="Close tab" onClick={() => void closeEntry(e)}>
@@ -90,7 +90,7 @@ function AppRow({ entry, onPick }: { entry: ChromeApp; onPick: () => void }) {
         data-open={open && !current ? "" : undefined} {...props}
         onClick={() => { click?.(); onPick(); }}>
         <i class="ruler-mark" aria-hidden="true" />
-        <span class="ruler-lb"><AppIcon src={api.iconUrl(app.id)} size={14} fallback={categoryIcon(app)} />{app.manifest.name}</span>
+        <span class="ruler-lb"><AppIcon src={api.iconUrl(app.id)} size={14} fallback={categoryIcon(app)} /><span>{app.manifest.name}</span></span>
       </button>
       <UpdateButton appId={app.id} class="ruler-upd" />
       {menu}
@@ -104,7 +104,7 @@ function CoreRow({ page, label, icon, onPick }: { page: "library" | "settings"; 
     <li class="ruler-row">
       <button type="button" class="ruler-hit" aria-label={label} title={label} onClick={() => { openCore(page); onPick(); }}>
         <i class="ruler-mark" aria-hidden="true" />
-        <span class="ruler-lb"><Icon name={icon} size={14} stroke={1.6} />{label}</span>
+        <span class="ruler-lb"><Icon name={icon} size={14} stroke={1.6} /><span>{label}</span></span>
       </button>
     </li>
   );
@@ -226,14 +226,14 @@ function Ruler() {
       <div class="ruler-foot">
         <AccountMenuButton class="frame-hit ruler-me" label={`${name}. Account and organisation`} title={name}>
           <i class="ruler-av" aria-hidden="true">{name.trim().charAt(0).toUpperCase()}</i>
-          <span class="ruler-lb">{name}</span>
+          <span class="ruler-lb"><span>{name}</span></span>
         </AccountMenuButton>
         <button type="button" class="frame-hit ruler-key" aria-label="Search everything" title="Search everything" onClick={openPalette}>
           <Icon name="search" size={14} stroke={1.8} />
-          <span class="ruler-lb">Search</span>
+          <span class="ruler-lb"><span>Search</span></span>
         </button>
         <FrameMenuButton class="frame-hit ruler-key" omit={["library", "settings"]}>
-          <span class="ruler-lb">Layout</span>
+          <span class="ruler-lb"><span>Layout</span></span>
         </FrameMenuButton>
       </div>
     </nav>

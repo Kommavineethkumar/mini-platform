@@ -151,6 +151,19 @@ function Field() {
   // No sliding mark (the current row is inverted); the hook only scrolls the current row into view when it changes.
   useIndicator(run, noMark, '.po-pick[aria-current="true"]', currentKey, { axis: "y", scrollMargin: SCROLL_MARGIN });
 
+  // Rows hidden below the list's end mark the list (data-more), so poster.css can say "More" instead of cutting a row silently.
+  useEffect(() => {
+    const el = run.current;
+    if (!el) return;
+    const mark = () => el.toggleAttribute("data-more", el.scrollTop + el.clientHeight < el.scrollHeight - 1);
+    mark();
+    const ro = new ResizeObserver(mark);
+    ro.observe(el);
+    for (const c of el.children) ro.observe(c);
+    el.addEventListener("scroll", mark, { passive: true });
+    return () => { ro.disconnect(); el.removeEventListener("scroll", mark); };
+  }, [sharedLists, appLists]);
+
   // Leaving or reaching the narrow width closes the drop-down.
   useEffect(() => { send({ type: "resize", width: window.innerWidth }); }, [narrow]);
 
@@ -194,7 +207,8 @@ function Field() {
       data-open={narrow && open ? "" : undefined} onFocusOut={focusOut}>
       <span class="po-num" aria-hidden="true">{n === null ? "" : twoDigit(n)}</span>
       <div class="po-head">
-        <h2 class="po-name">{appName}</h2>
+        {/* --po-len lets the narrow band fit the name to its box (poster.css): the mock's clamp alone cut "Dashboard" to "Dashb…". */}
+        <h2 class="po-name" style={{ "--po-len": String([...appName].length) }}><span class="po-nm">{appName}</span></h2>
         <button ref={btn} type="button" class="po-lbtn" aria-expanded={narrow ? open : undefined} aria-controls={bodyId}
           aria-label={open ? "Close the lists" : "Open the lists"} onClick={() => send({ type: "toggle" })}>
           {open ? "Close" : "Lists"}
