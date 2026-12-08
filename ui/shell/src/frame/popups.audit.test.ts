@@ -37,6 +37,7 @@ const FIXED: Record<string, { holder: string; matches: RegExp } | { why: string 
   "pages/themes/themes.css": { holder: "pages/themes/index.tsx", matches: /useOverlayHold\("themes"\)/ }, // the gallery covers the whole window
   "frame/lasso.css": { holder: "frame/Lasso.tsx", matches: /useOverlayHold\("lasso"\)/ }, // the Lasso card beside a selection
   "frame/lassoCapture.css": { holder: "frame/LassoCapture.tsx", matches: /useOverlayHold\("lasso-capture"\)/ }, // the Lasso area-picking layer
+  "frame/frames/lamp/lamp.css": { holder: "frame/frames/lamp/LampFrame.tsx", matches: /useOverlayHold\("lamp-rail-tip"/ }, // the rail's tip, over the pane beside it
   "frame/native.css": { why: "the occlusion pictures themselves" },
   "frame/pop.css": { why: "the root of a pop-out window, which is the whole window" },
   "frame/voice/voice.css": { holder: "frame/voice/modeController.ts", matches: /occlude\(OCCLUSION_REASON\)/ },

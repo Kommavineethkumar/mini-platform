@@ -41,7 +41,16 @@
 :root[data-frame="lamp"] .lamp-apps { display: flex; flex-direction: column; gap: var(--sp-05); min-height: 0; margin-bottom: var(--sp-25); overflow-y: auto; scrollbar-width: none; }
 :root[data-frame="lamp"] .lamp-apps::-webkit-scrollbar { display: none; }
 :root[data-frame="lamp"] .lamp-rw { position: relative; display: grid; flex: none; }
-:root[data-frame="lamp"] .lamp-pal { margin-top: auto; }
+:root[data-frame="lamp"] .lamp-lib { margin-top: auto; }
+:root[data-frame="lamp"] .lamp-mew { display: grid; }
+/* The rail's tip (LampFrame useRailTip): the mock's core tip, opening to the right of the rail, fixed so the scrolling app list
+   cannot clip it. */
+:root[data-frame="lamp"] .lamp-tip {
+  position: fixed; z-index: 30; /* style-ok: above the rail and the panes, under menus */ left: calc(var(--safe-left, 0px) + var(--lamp-rail) + var(--sp-2)); translate: 0 -50%; padding: var(--sp-1) var(--sp-25); border-radius: var(--r-md);
+  background: var(--ink); color: var(--ground); font-size: var(--fs-meta); font-weight: var(--fw-medium, 500); line-height: 1.4; white-space: nowrap;
+  pointer-events: none; animation: lamp-tip-in .15s ease-out;
+}
+@keyframes lamp-tip-in { from { opacity: 0; translate: -4px -50%; } }
 /* The rail's and the strip's icon buttons (the mock's .rb and .ib): the button is the hit box, its ::after the drawn square. */
 :root[data-frame="lamp"] :is(.lamp-rb, .lamp-ib) { --hit: var(--lamp-rb); --draw: var(--lamp-rb-draw); color: var(--x-dim); transition: color .2s; }
 :root[data-frame="lamp"] :is(.lamp-rb, .lamp-ib)::after { border-radius: 9px; background: none; transition: background .2s; }
@@ -160,17 +169,20 @@
 :root[data-frame="lamp"][data-motion="reduced"] .lamp-field::after,
 :root[data-frame="lamp"][data-motion="reduced"] .pane::before { transition: none; animation: none; }
 :root[data-frame="lamp"][data-motion="reduced"] .lamp-bz,
+:root[data-frame="lamp"][data-motion="reduced"] .lamp-tip,
 :root[data-frame="lamp"][data-motion="reduced"] .lamp-tb::before { animation: none; }
 @media (prefers-reduced-motion: reduce) {
   :root[data-frame="lamp"]:not([data-motion="full"]) .lamp-tabs > .lamp-light,
   :root[data-frame="lamp"]:not([data-motion="full"]) .lamp-field::after,
   :root[data-frame="lamp"]:not([data-motion="full"]) .pane::before { transition: none; animation: none; }
   :root[data-frame="lamp"]:not([data-motion="full"]) .lamp-bz,
+  :root[data-frame="lamp"]:not([data-motion="full"]) .lamp-tip,
   :root[data-frame="lamp"]:not([data-motion="full"]) .lamp-tb::before { animation: none; }
 }
 
 /* ───────────── forced colours: the light, the dots and the current title in system colours ───────────── */
 @media (forced-colors: active) {
+  :root[data-frame="lamp"] .lamp-tip { border: 1px solid CanvasText; }
   :root[data-frame="lamp"] .lamp-light, :root[data-frame="lamp"] .lamp-field::after, :root[data-frame="lamp"] .pane::before,
   :root[data-frame="lamp"] :is(.lamp-bz, .lamp-at), :root[data-frame="lamp"] .lamp-tb[data-st]::before { background: Highlight; box-shadow: none; forced-color-adjust: none; }
   :root[data-frame="lamp"] .lamp-field::before { background: CanvasText; }

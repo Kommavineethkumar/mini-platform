@@ -4,9 +4,11 @@
 .set-group-head { padding: var(--sp-3) 0 var(--sp-05); }
 .set-group-head .t { font-size: var(--fs-body); font-weight: var(--fw-semibold); }
 .set-group-head .s { font-size: var(--fs-sm); color: var(--muted); margin-top: var(--sp-05); }
-.set-row { display: flex; align-items: center; gap: var(--sp-4); padding: var(--sp-3) 0; border-top: 1px solid var(--hair); border-radius: var(--r-sm); transition: background-color var(--dur-layout) var(--ease); }
+.set-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-4); padding: var(--sp-3) 0; border-top: 1px solid var(--hair); border-radius: var(--r-sm); transition: background-color var(--dur-layout) var(--ease); }
 .set-row:first-child, .set-group-head + .set-row { border-top: 0; }
-.set-row .tx { flex: 1; min-width: 0; }
+/* The words keep at least 200px: a control too wide to sit beside them (Theme pack's picker and buttons in a half-width pane)
+   moves under them, as in a narrow Settings (styles.css @container), instead of squeezing the title to one word per line. */
+.set-row .tx { flex: 1 1 200px; min-width: 0; }
 .set-row .ti { display: flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-body); font-weight: var(--fw-medium); }
 .set-row .su { font-size: var(--fs-sm); color: var(--muted); margin-top: var(--sp-05); }
 .set-help-btn { width: 18px; height: 18px; flex: none; padding: 0; border: 0; border-radius: var(--r-round); display: inline-grid; place-items: center; background: var(--fill2); color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-semibold); line-height: 1; }

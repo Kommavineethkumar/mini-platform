@@ -18,7 +18,7 @@ import { PtyLink } from "./ptylink";
 import { SessionView, dotState, endedAlert, explainIntent, orderSessions, sidebarEntries, subline } from "./sessions";
 import { fontStack, osOf, readSettings, zoomFont, type TermSettings } from "./settings";
 import { resolvePath, type FileLink } from "./shellint";
-import { SCHEME_IDS, type SchemeId } from "./theme";
+import { SCHEME_IDS, followPackGround, type SchemeId } from "./theme";
 
 const FIND_CLOSED: FindState = { open: false, query: "", caseSensitive: false, regex: false, index: -1, count: 0 };
 
@@ -666,6 +666,11 @@ export function App() {
     })();
     mini.actions.list().then((l) => setAgent(l.some((a: any) => a.appId === AGENT_APP))).catch(() => setAgent(null));
     const offTheme = mini.on("theme", (t) => live.current.forEach((s) => s.setTheme(t === "dark")));
+    // A theme pack arrives as tokens on the root's style (sdk `pack`), not as a theme change: follow it, then repaint.
+    const followPack = () => { if (followPackGround(document.documentElement.style)) live.current.forEach((s) => s.refreshTheme()); };
+    followPack();
+    const packWatch = typeof MutationObserver === "undefined" ? null : new MutationObserver(followPack);
+    packWatch?.observe(document.documentElement, { attributes: true, attributeFilter: ["style"] });
     const offSettings = mini.on("settings", () => {
       const next = readSettings(mini.settings);
       const prev = settingsRef.current;
@@ -725,7 +730,7 @@ export function App() {
     };
     window.addEventListener("keydown", key);
     return () => {
-      dead = true; offTheme(); offSettings(); offParams(); offDpr(); saveFont.flush(); saveLayout.flush(); saveHistory.flush(); offVis(); offStart(); offClear(); offOut();
+      dead = true; offTheme(); packWatch?.disconnect(); offSettings(); offParams(); offDpr(); saveFont.flush(); saveLayout.flush(); saveHistory.flush(); offVis(); offStart(); offClear(); offOut();
       clearInterval(poll); ro.disconnect(); window.removeEventListener("keydown", key);
       for (const session of new Set([...live.current.values(), ...opening.current])) session.dispose();
       live.current.clear();
