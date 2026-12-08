@@ -12,6 +12,7 @@ import { scopeLabel } from "./common";
 import { dueText, isOverdue, isoDay, myWork } from "../projects";
 import { memberNews, snapshotIcon, snapshotLabel, snapshotWhere } from "../collab";
 import { AccessNotices } from "./AccessNotices";
+import { HomeSummary } from "./HomeSummary";
 import { CollaborationInbox } from "./CollaborationInbox";
 import { OutsideMail } from "./FederationSettings";
 import { openBoard } from "./Projects";
@@ -50,6 +51,14 @@ export function Home() {
   const skills = useResource(() => api.skills(org).catch(() => [] as Awaited<ReturnType<typeof api.skills>>), [org], false, ["policy"]);
   const tasks = useResource(() => api.orgTasks(org, { assignee: "me" }), [org], false, ["tasks"]);
   const shared = useResource(() => api.snapshots(org, { limit: 5 }), [org], false, ["snapshots"]);
+  // People and approvals are counted only where the role may see them: a member without a directory or an Approvals section sees neither number.
+  const headcount = useResource(async () => (await api.people(org).catch(() => null))?.length, [org], false, ["tree"]);
+  const canApprove = canOpenSection("approvals", s.role, s.isOperator);
+  const waiting = useResource(async () => {
+    if (!canApprove) return undefined;
+    const [agent, listings] = await Promise.all([api.agentRequests(org, "pending"), api.pendingListings(org)]);
+    return agent.length + listings.length;
+  }, [org, canApprove], false, ["catalog"]);
   const effective = useResource(() => api.effectiveTemplate(org, wsId || undefined), [org, wsId], false, ["catalog"]);
   const catalog = useResource(() => api.catalog({ org, workspace: wsId || undefined }), [org, wsId], false, ["catalog"]);
 
@@ -68,6 +77,8 @@ export function Home() {
         <div class="muted" style={{ fontSize: 12.5, marginTop: 3 }}>{s.org.name}{ws ? ` · ${ws.name}` : ""} · {ROLE_LABEL[s.role as keyof typeof ROLE_LABEL] ?? s.role}</div>
       </div>
 
+      <HomeSummary orgName={s.org.name} people={headcount.data ?? undefined} workspaces={wsList.length} role={ROLE_LABEL[s.role as keyof typeof ROLE_LABEL] ?? s.role}
+        approvals={canApprove ? waiting.data : undefined} onApprovals={canApprove ? () => s.go("approvals") : undefined} />
       <AccessNotices />
       {news.length > 0 && (
         <ul class="portal-list gap" aria-label="News from your organisation">
