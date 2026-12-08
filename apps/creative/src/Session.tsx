@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { liveSession, mini, type LiveSession } from "@mini/sdk";
 import {
-  Button, CollabStatusPill, ErrorNote, Field, Icon, IconButton, LiveBar, LivePeople, liveRefusalText, Pill, PresenceStack, Segmented, Select, Spinner,
+  Banner, Button, Chip, CollabStatusPill, EmptyPanel, ErrorNote, Field, Icon, IconButton, LiveBar, LivePeople, liveRefusalText, Pill, PresenceStack, Segmented, Select, Spinner,
   useCollabRoom, useLiveSession,
 } from "@mini/kit";
 import {
@@ -96,7 +96,7 @@ function LaneColumn({ view, laneOptions, readonly, spot, canShow, act, onAdd }: 
   return (
     <section class="lane" aria-label={lane.title}>
       <h2>{lane.title}<span class="count">{cards.length}</span></h2>
-      {cards.length === 0 ? <p class="lane-empty">Nothing here yet.</p> : (
+      {cards.length === 0 ? <EmptyPanel size="compact" fill icon={null} title="Nothing here yet." /> : (
         <ul>
           {cards.map((c) => <CardItem key={c.id} view={c} laneOptions={laneOptions} lane={lane} readonly={readonly} onScreen={spot === c.id} canShow={canShow} act={act} />)}
         </ul>
@@ -261,9 +261,7 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
 
       {error && <ErrorNote error={error} />}
       {notice && (
-        <p class={`notice ${notice.tone}`} role={notice.tone === "error" ? "alert" : "status"}>
-          {notice.text}<IconButton icon="x" label="Dismiss" onClick={() => setNotice(null)} />
-        </p>
+        <Banner class="creative-notice" tone={notice.tone === "error" ? "danger" : "ok"} role={notice.tone === "error" ? "alert" : "status"} onDismiss={() => setNotice(null)}>{notice.text}</Banner>
       )}
       {!room && !error && <p class="hint"><Spinner /> Opening the session…</p>}
 
@@ -272,7 +270,7 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
           <LiveHeader live={live} onPeople={() => setPeople(true)} onStart={start} />
           {shown && (
             <section class="stage" aria-label="On screen for everyone" aria-live="polite">
-              <span class="stage-tag"><Icon name="eye" size={12} />On screen</span>
+              <Chip icon="eye">On screen</Chip>
               <p class="stage-text">{shown.card.text}</p>
               <span class="muted">{laneOf(shown.card, kind).title} · {shown.card.by.name}</span>
               {canShow && <Button size="sm" onClick={() => act.show(null)}>Take off screen</Button>}

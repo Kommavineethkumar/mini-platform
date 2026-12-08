@@ -123,6 +123,42 @@ describe("Store: presets and the Today briefing", () => {
     s.dispose();
   });
 
+  it("undoes a preset back to the layout from before it", async () => {
+    const s = new Store({ host: host(ALL), kv: memory() }); await s.load();
+    const before = keys(s.doc.value!);
+    s.applyPreset("minimal");
+    expect(keys(s.doc.value!)).toEqual(["greeting", "needs-you", "clock"]);
+    expect(s.presetUndo.value).toBeDefined();
+    s.undoPreset();
+    expect(keys(s.doc.value!)).toEqual(before);
+    expect(s.toastText.value).toBe("Back to your old layout.");
+    expect(s.presetUndo.value).toBeUndefined();
+    s.undoPreset(); // nothing left to undo
+    expect(keys(s.doc.value!)).toEqual(before);
+    s.dispose();
+  });
+
+  it("opens Settings at Diagnostics for a paused or failing widget", async () => {
+    const h = host(ALL);
+    const s = new Store({ host: h, kv: memory() }); await s.load();
+    s.openDiagnostics();
+    expect(h.openView).toHaveBeenCalledWith({ app: "core", view: "settings", params: { section: "diagnostics" } });
+    s.dispose();
+  });
+
+  it("installs an app and adds its widget from the install prompt, or says where to get it outside Mini", async () => {
+    const s = new Store({ host: host(ALL), kv: memory() }); await s.load();
+    const e = { appId: "dev.mini.moldable", appName: "Moldable", widget: "recent", title: "Recent" };
+    expect(s.installAndAdd(e, "m")).toBe(false);
+    expect(s.toastText.value).toBe("Install Moldable from Mini's Library first.");
+    const sent: unknown[] = [];
+    s.toShell = (m) => { sent.push(m); };
+    expect(s.installAndAdd(e, "m")).toBe(true);
+    expect(sent).toEqual([{ target: "gallery", app: "dev.mini.moldable", widget: "recent", size: "m" }]);
+    expect(s.toastText.value).toBe('Installing Moldable. "Recent" goes on your Dashboard when it is ready.');
+    s.dispose();
+  });
+
   it("adds the command center cards once", async () => {
     const s = new Store({ host: host(ALL), kv: memory() }); await s.load();
     const before = s.doc.value!.items.length;

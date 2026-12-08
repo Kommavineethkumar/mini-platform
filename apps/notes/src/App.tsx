@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini, type MiniCollab } from "@mini/sdk";
 import type { CollabScope } from "@mini/types";
-import { Badge, CollabStatusPill, PresenceStack, Segmented, useCollabRoom, Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, IconSwapButton, RewindScrubber, Skeleton, Spinner, Kbd, ago, inShell } from "@mini/kit";
+import { Badge, Banner, Chip, CollabStatusPill, PresenceStack, Segmented, useCollabRoom, Button, Dialog, Empty, EmptyPanel, ErrorNote, Field, Icon, IconButton, IconSwapButton, RewindScrubber, Skeleton, Spinner, Kbd, ago, inShell } from "@mini/kit";
 import { api, explain } from "./api";
 import { COPY_ROOM, NOTES_ROOM, NOTE_ENTRY_BYTES, arrangeNotes, askWhom, deniedSentence, modeSentence, roomStore, scopeName, validNote, type NotesArrangement, type NotesRoom, type NotesStore } from "./collab";
 import { CURRENT_REVISION, Note, NoteView, RevisionView, SearchHit, backlinksFor, buildAgentActionPrompt, extractActionItems, findNoteByTitle, hasTag, revisionTimeline, sortNotes, tagCounts, titleOf, toggleTaskLine } from "./core";
@@ -941,11 +941,7 @@ export function App() {
         </header>
       )}
       {readOnly && !noteHidden && (
-        <div class="view-only" role="note">
-          <Icon name="lock" size={12} />
-          <span class="grow">View only. You can still arrange your own view.</span>
-          <button type="button" class="btn sm ghost" aria-label="Dismiss the view-only note" onClick={() => setNoteHidden(true)}>Dismiss</button>
-        </div>
+        <Banner class="view-only" layout="bleed" role="note" dismissLabel="Dismiss the view-only note" onDismiss={() => setNoteHidden(true)}>View only. You can still arrange your own view.</Banner>
       )}
       {team && briefOpen && briefMod && (
         <briefMod.BriefPanel open={openBrief} kv={mini.kv} share={briefShare}
@@ -976,14 +972,12 @@ export function App() {
           {!inTrash && tags.length > 0 && (
             <div class="tags" role="group" aria-label="Filter by tag" data-mini-region="note-list/tags" data-mini-region-label="Tag filters">
               {tags.map((t) => (
-                <button key={t.tag} type="button" class={`chip tag-pill${tag === t.tag ? " on" : ""}`} aria-pressed={tag === t.tag} onClick={() => pickTag(t.tag)}>
-                  #{t.tag}{t.count > 0 && <span class="num tag-n">{t.count}</span>}
-                </button>
+                <Chip key={t.tag} pressed={tag === t.tag} count={t.count > 0 ? t.count : undefined} onClick={() => pickTag(t.tag)}>#{t.tag}</Chip>
               ))}
-              {tag && <button type="button" class="chip tag-clear" onClick={() => setTag(null)}><Icon name="x" size={10} /> Clear filter</button>}
+              {tag && <Chip icon="x" onClick={() => setTag(null)}>Clear filter</Chip>}
             </div>
           )}
-          {error && <div class="pad"><ErrorNote error={error} /><div style={{ marginTop: 8 }}><Button size="sm" icon="refresh" onClick={() => { setError(null); void load(); void loadTrash(inTrash); }}>Try again</Button></div></div>}
+          {error && <div class="pad"><ErrorNote error={error} /><div style={{ marginTop: "var(--sp-2)" }}><Button size="sm" icon="refresh" onClick={() => { setError(null); void load(); void loadTrash(inTrash); }}>Try again</Button></div></div>}
           <div class="scroll" data-mini-region="note-list/items" data-mini-region-label="Notes">
             {shown === null || notes === null ? (
               <div class="skel" aria-busy="true" aria-label="Loading notes">{[0, 1, 2, 3].map((i) => <div key={i}><Skeleton width={i % 2 ? "70%" : "55%"} height={11} /><div style={{ height: 6 }} /><Skeleton height={9} /></div>)}</div>
@@ -1036,18 +1030,15 @@ export function App() {
               {inTrash ? (
                 <span class="muted">Pick a deleted note to look at it, restore it, or delete it for good.</span>
               ) : (
-                <div class="studio-empty">
-                  <span class="se-icon" aria-hidden="true"><Icon name="note" size={20} /></span>
-                  <h2 class="se-title">{readOnly ? (notes?.length ? "Pick a note to read" : "No notes here yet") : "Capture a thought"}</h2>
-                  <p class="se-sub">{readOnly ? "Notes in this space are view only." : notes?.length ? "Open a note from the sidebar, or start from a template." : "Write in Markdown, or start from a template."}</p>
-                  {!readOnly && (
-                    <div class="se-actions">
-                      <button type="button" class="se-btn primary" onClick={() => void startNew()}><Icon name="plus" size={13} />New note<Kbd>⌘N</Kbd></button>
-                      {STARTERS.map((t) => <button key={t.label} type="button" class="se-btn" onClick={() => void startFrom(t.text)}><Icon name={t.icon} size={13} />{t.label}</button>)}
-                    </div>
-                  )}
-                  {!!notes?.length && <button type="button" class="se-link" onClick={focusSearch}><Icon name="search" size={12} />Search {notes.length} {notes.length === 1 ? "note" : "notes"}</button>}
-                </div>
+                <EmptyPanel fill icon="note" level={2}
+                  title={readOnly ? (notes?.length ? "Pick a note to read" : "No notes here yet") : "Capture a thought"}
+                  body={readOnly ? "Notes in this space are view only." : notes?.length ? "Open a note from the sidebar, or start from a template." : "Write in Markdown, or start from a template."}
+                  actions={!readOnly && (<>
+                    <Button kind="primary" icon="plus" onClick={() => void startNew()}>New note<Kbd>⌘N</Kbd></Button>
+                    {STARTERS.map((t) => <Button key={t.label} icon={t.icon} onClick={() => void startFrom(t.text)}>{t.label}</Button>)}
+                  </>)}>
+                  {!!notes?.length && <Button kind="ghost" size="sm" icon="search" onClick={focusSearch}>Search {notes.length} {notes.length === 1 ? "note" : "notes"}</Button>}
+                </EmptyPanel>
               )}
             </div>
           ) : (
@@ -1079,7 +1070,7 @@ export function App() {
               {historyOpen && (
                 <div class="history" id="note-history" aria-label="Note history" data-mini-region="editor/history" data-mini-region-label="Note history">
                   {revisions === null ? <div class="history-load"><Spinner /> Loading earlier versions…</div>
-                    : revisions.length === 0 ? <div class="history-empty"><Icon name="history" size={13} /> No earlier versions yet. Notes keeps one each time you come back and change this note, up to 10.</div>
+                    : revisions.length === 0 ? <EmptyPanel size="compact" icon="history" title="No earlier versions yet." body="Notes keeps one each time you come back and change this note, up to 10." />
                     : <RewindScrubber items={timeline} value={revSel} onChange={setRevSel} onRestore={(id) => void restoreRevision(id)} label="Note versions" restoreLabel={restoring ? "Restoring…" : "Restore"} />}
                 </div>
               )}
@@ -1101,7 +1092,7 @@ export function App() {
               {!previewing && backlinks.length > 0 && (
                 <nav class="backlinks" aria-label="Linked from" data-mini-region="editor/backlinks" data-mini-region-label="Backlinks">
                   <span class="backlinks-label"><Icon name="link" size={11} /> Linked from</span>
-                  {backlinks.map((n) => <button key={n.id} type="button" class="chip backlink" title={`Open “${n.title}”`} onClick={() => void openNote(n.id)}>{n.title}</button>)}
+                  {backlinks.map((n) => <Chip key={n.id} class="backlink" title={`Open “${n.title}”`} onClick={() => void openNote(n.id)}>{n.title}</Chip>)}
                 </nav>
               )}
               <div class="foot" role="status" data-mini-region="editor/status-bar" data-mini-region-label="Status bar">

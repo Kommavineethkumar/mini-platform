@@ -18,7 +18,7 @@ export function BotSharing({ editable }: { editable: boolean }) {
   const save = (choice: boolean | null) => wrap(() => run({ done: choice === null ? "Bot sharing follows the portal's default" : choice ? "Colleagues can give work to each other's bots" : "Each person's bots are theirs alone" }, () => api.patchOrg(org, { sharedBots: choice }), () => s.reloadOrg()));
   return (
     <Section title="Bots" sub={sharingChoiceText(sharing)} right={editable && sharing.choice !== null ? <Button size="sm" kind="ghost" disabled={busy} onClick={() => save(null)}>Use the portal's default</Button> : undefined}>
-      <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+      <div style={{ display: "flex", gap: "var(--sp-25)", alignItems: "center" }}>
         <Toggle label="Colleagues can see and give work to each other's bots" on={sharing.on} disabled={!editable || busy} onChange={(x) => save(x)} />
         <span>Colleagues can see and give work to each other's bots</span>
       </div>

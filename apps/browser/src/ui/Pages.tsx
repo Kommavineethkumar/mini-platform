@@ -194,12 +194,12 @@ export function StartPage({ onOpen, privateTab }: { onOpen(url: string): void; p
       </div>
       {privateTab && <PrivateShield />}
       {quick.length > 0 && (
-        <section aria-label="Bookmarks"><div class="start-sec" style={{ marginBottom: 8 }}>Bookmarks</div>
+        <section aria-label="Bookmarks"><div class="start-sec" style={{ marginBottom: "var(--sp-2)" }}>Bookmarks</div>
           <div class="qgrid">{quick.map((b) => <button type="button" class="qtile" onClick={() => onOpen(b.url)} title={b.url}><SiteBadge url={b.url} title={b.title} /><span class="tx"><span class="n">{b.title || hostOf(b.url)}</span><span class="d">{hostOf(b.url) || b.url}</span></span></button>)}</div>
         </section>
       )}
       {!privateTab && recent.length > 0 && (
-        <section aria-label="Recently visited"><div class="start-sec" style={{ marginBottom: 8 }}>Recently visited</div>
+        <section aria-label="Recently visited"><div class="start-sec" style={{ marginBottom: "var(--sp-2)" }}>Recently visited</div>
           <div class="qgrid">{recent.map((h) => <button type="button" class="qtile" onClick={() => onOpen(h.url)} title={h.url}><SiteBadge url={h.url} title={h.title} /><span class="tx"><span class="n">{h.title || hostOf(h.url)}</span><span class="d">{hostOf(h.url) || h.url}</span></span></button>)}</div>
         </section>
       )}
@@ -256,17 +256,17 @@ export function HistoryPage({ onOpen }: { onOpen(url: string, profile?: string):
   return (
     <div class="int"><div class="int-in">
       <PageHead icon="history" title="History" sub={`mini://history · ${allHistory.value.length.toLocaleString()} pages`}
-        right={confirm ? <span style={{ display: "flex", gap: 6, alignItems: "center" }}><span class="muted">Delete all history?</span><Button size="sm" kind="danger" disabled={busy} onClick={() => void remove()}>Delete</Button><Button size="sm" disabled={busy} onClick={() => setConfirm(false)}>Cancel</Button></span> : <Button size="sm" icon="trash" onClick={() => setConfirm(true)} disabled={busy || !allHistory.value.length}>Clear history</Button>} />
+        right={confirm ? <span style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }}><span class="muted">Delete all history?</span><Button size="sm" kind="danger" disabled={busy} onClick={() => void remove()}>Delete</Button><Button size="sm" disabled={busy} onClick={() => setConfirm(false)}>Cancel</Button></span> : <Button size="sm" icon="trash" onClick={() => setConfirm(true)} disabled={busy || !allHistory.value.length}>Clear history</Button>} />
       {busy && <p role="status">Deleting history…</p>}
       {deleteProblem && <p role="alert">Browser couldn’t confirm the deletion. Reopen History to check what remains before retrying.</p>}
-      <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+      <div style={{ display: "flex", gap: "var(--sp-25)", alignItems: "center" }}>
         <div style={{ flex: 1, maxWidth: 320 }}><Field icon="search" value={q} onInput={setQ} placeholder="Search history" /></div>
         <Segmented label="Who opened it" value={by} onChange={setBy} items={[{ value: "all", label: "All" }, { value: "you", label: "You" }, { value: "agent", label: "Agent" }]} />
       </div>
       {!rows.length && <Empty icon="history" title={q || by !== "all" ? "No matching pages" : "No history yet"} sub={q ? "Try fewer words." : "Pages you visit are listed here. Private tabs never appear."} />}
       {groups.map((g) => (
         <section key={g.label} aria-label={g.label}>
-          <div class="start-sec" style={{ margin: "6px 0" }}>{g.label}</div>
+          <div class="start-sec" style={{ margin: "var(--sp-15) 0" }}>{g.label}</div>
           {g.entries.map((h) => (
             <div class="hist-row" key={h.id ?? h.url + h.visitedAt}>
               <span class="time num">{time(h.visitedAt)}</span>
@@ -327,8 +327,8 @@ export function BookmarksPage({ onOpen }: { onOpen(url: string): void }) {
   return (
     <div class="int"><div class="int-in" style={{ maxWidth: 960 }}>
       <PageHead icon="bookmark" title="Bookmarks" count={b.items.length} sub="mini://bookmarks" right={<ImportBookmarksButton />} />
-      <div style={{ display: "flex", gap: 24, alignItems: "flex-start" }}>
-        <nav aria-label="Folders" style={{ width: 200, flex: "none", display: "flex", flexDirection: "column", gap: 2 }}>
+      <div style={{ display: "flex", gap: "var(--sp-6)", alignItems: "flex-start" }}>
+        <nav aria-label="Folders" style={{ width: 200, flex: "none", display: "flex", flexDirection: "column", gap: "var(--sp-05)" }}>
           {nav("all", "All bookmarks", b.items.length)}
           {nav("none", "Unfiled", b.items.filter((x) => !x.folder).length)}
           {b.folders.map((f) => (
@@ -337,7 +337,7 @@ export function BookmarksPage({ onOpen }: { onOpen(url: string): void }) {
               <IconButton icon="trash" label={`Delete folder ${f.name}`} size={13} disabled={creating || deletingFolder} onClick={() => void removeFolder(f.id)} />
             </div>
           ))}
-          <div style={{ marginTop: 8 }}>
+          <div style={{ marginTop: "var(--sp-2)" }}>
             <Field value={name} onInput={setName} placeholder="New folder" disabled={creating}
               onEnter={() => void addFolder()} trailing={<IconButton icon="plus" label="Add folder" disabled={creating || deletingFolder || !name.trim()} onClick={() => void addFolder()} />} />
             {creating && <p role="status">Saving folder…</p>}

@@ -4,7 +4,7 @@
 // Supports both in-window modal (`Palette`) and standalone floating native window (`<Palette standalone />`).
 // WAI-ARIA combobox + listbox (Z1).
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { BotAvatar, Button, Icon, Kbd, Pill, Segmented, Tile, formatShortcut, useFocusScope, textPx } from "@mini/kit";
+import { Banner, BotAvatar, Button, Icon, Kbd, Pill, Segmented, Tile, formatShortcut, useFocusScope, textPx } from "@mini/kit";
 import type { ActionInfo } from "@mini/types";
 import { loadUsage, recordAction, usageInfo } from "../state/usage";
 import { api, explain } from "../api/client";
@@ -12,7 +12,7 @@ import { framesOf, post } from "./bridge";
 import { KIND_TITLE, groupByKind, pinCommandTitleMatch, rankItems, recentItems, usageCounts, type PaletteItem, type Scope } from "../state/rank";
 import { coerceInput, initialValues, isReady, schemaToFields, type Field, type FormValues } from "../state/schema";
 import { getPages } from "../state/pages";
-import { activeWorkspaceId, agentApp, appById, catalogVersion, contexts, launchable, navigate, openView, paletteOpen, paletteSeed, refreshRequests, reviewRequestId, toast, apps } from "../state/store";
+import { activeWorkspaceId, agentApp, appById, catalogVersion, contexts, focused, itemTitle, launchable, navigate, openView, paletteOpen, paletteSeed, refreshRequests, reviewRequestId, toast, apps } from "../state/store";
 import { isPinned, launcherApps, togglePin } from "../state/launcher";
 import { occlude } from "../state/occlusion";
 import { paletteCommands, runCommand } from "./commands";
@@ -166,7 +166,7 @@ function FieldInput({ f, value, error, onChange, onEnter, inputRef }: { f: Field
     <div>
       <label class="lbl" for={id}>{f.label}{f.required && <span aria-hidden="true" style={{ color: "var(--danger-ink)" }}> *</span>}</label>
       {f.type === "boolean" ? (
-        <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: "var(--fs-body)" }}>
+        <label style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", fontSize: "var(--fs-body)" }}>
           <input id={id} ref={inputRef as any} type="checkbox" checked={value === true} onChange={(e) => onChange((e.target as HTMLInputElement).checked)} />
           <span class="muted">{f.description ?? "Yes"}</span>
         </label>
@@ -177,7 +177,7 @@ function FieldInput({ f, value, error, onChange, onEnter, inputRef }: { f: Field
         </select>
       ) : f.multiline || f.type === "json" ? (
         <textarea id={id} ref={inputRef as any} class="inp" rows={3} value={String(value)} aria-invalid={!!error} onInput={(e) => onChange((e.target as HTMLTextAreaElement).value)}
-          style={{ height: "auto", padding: "8px 10px", resize: "vertical", fontFamily: f.type === "json" ? "ui-monospace,Menlo,monospace" : undefined, fontSize: f.type === "json" ? "var(--fs-sm)" : undefined }} />
+          style={{ height: "auto", padding: "var(--sp-2) var(--sp-25)", resize: "vertical", fontFamily: f.type === "json" ? "ui-monospace,Menlo,monospace" : undefined, fontSize: f.type === "json" ? "var(--fs-sm)" : undefined }} />
       ) : (
         <input id={id} ref={inputRef as any} class="inp" type={f.type === "number" || f.type === "integer" ? "number" : "text"} step={f.type === "integer" ? 1 : "any"} min={f.min} max={f.max}
           value={String(value)} aria-invalid={!!error} onInput={(e) => onChange((e.target as HTMLInputElement).value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); onEnter(); } }} />
@@ -628,10 +628,10 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
 
   const detail = cur && (
     <div class="pal-detail">
-      <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+      <div style={{ display: "flex", gap: "var(--sp-25)", alignItems: "center" }}>
         <ItemMark it={cur} size={34} radius={10} />
         <div style={{ minWidth: 0 }}>
-          <div style={{ fontWeight: 600, fontSize: textPx(13.5) }}>{cur.title}</div>
+          <div style={{ fontWeight: "var(--fw-semibold)", fontSize: textPx(13.5) }}>{cur.title}</div>
           <div class="mono muted" style={{ fontSize: textPx(11.5), overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{cur.sub}</div>
         </div>
       </div>
@@ -639,15 +639,15 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         const a = cur.data as ActionInfo;
         return (
           <>
-            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}><Pill kind={SIDE_KIND[a.sideEffect] ?? "neutral"}>{SIDE_LABEL[a.sideEffect] ?? a.sideEffect}</Pill>{a.appName && <Pill>{a.appName}</Pill>}</div>
+            <div style={{ display: "flex", gap: "var(--sp-15)", flexWrap: "wrap" }}><Pill kind={SIDE_KIND[a.sideEffect] ?? "neutral"}>{SIDE_LABEL[a.sideEffect] ?? a.sideEffect}</Pill>{a.appName && <Pill>{a.appName}</Pill>}</div>
             {a.description && <div class="muted" style={{ fontSize: textPx(12.5) }}>{a.description}</div>}
-            <form onSubmit={(e) => { e.preventDefault(); run(cur); }} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            <form onSubmit={(e) => { e.preventDefault(); run(cur); }} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
               {fields.map((f, i) => (
                 <FieldInput key={`${cur.id}:${f.key}`} f={f} value={values[f.key] ?? ""} error={errors[f.key]} inputRef={i === 0 ? (el) => { firstField.current = el; } : undefined}
                   onChange={(v) => { setValues((p) => ({ ...p, [f.key]: v })); if (errors[f.key]) setErrors((p) => { const { [f.key]: _x, ...r } = p; return r; }); }} onEnter={() => run(cur)} />
               ))}
               {!fields.length && <div class="muted" style={{ fontSize: textPx(12.5) }}>This action takes no input.</div>}
-              <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+              <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}>
                 <Button type="submit" kind="primary" size="sm">Run</Button>
                 <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{a.sideEffect === "none" ? "Runs as you." : "Runs as you; the agent sees this action with the same limits."}</span>
               </div>
@@ -670,7 +670,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         return (
           <>
             <div class="mono-box">{entry.text}</div>
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
               <Button kind="primary" size="sm" icon="copy" onClick={() => run(cur)}>Copy to clipboard</Button>
               <Button size="sm" icon="trash" onClick={() => clearClipboardHistory()}>Clear history</Button>
             </div>
@@ -742,22 +742,25 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     </div>
   );
 
+  // The palette is a lens on the focused pane (vision, command screen 07): the head names the pane it acts on.
+  const pane = standalone ? null : focused.value;
+  const anchor = pane ? itemTitle(pane).app : "";
+
   return (
     <>
       {!standalone && <div class="pal-scrim" aria-hidden="true" onClick={close} />}
       <div ref={root} class={`palette${standalone ? " standalone" : ""}`} role="dialog" aria-modal="true" aria-label="Command palette">
         <div class="pal-head">
           <Icon name="search" size={17} color="var(--muted)" />
+          {anchor && <span class="pal-anchor" title={`Acts on the focused pane: ${anchor}`}>in {anchor}</span>}
           <input ref={input} value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} onKeyDown={onKey as any} placeholder="Search apps, actions, clipboard, or ask" aria-label="Search, open or ask"
             role="combobox" aria-haspopup="listbox" aria-expanded={flat.length > 0} aria-controls="pal-list" aria-activedescendant={cur ? optionId(cur.id) : undefined} aria-autocomplete="list" aria-describedby="pal-hints" autocomplete="off" spellcheck={false} />
           <div class="scopes"><Segmented items={SCOPES} value={scope} onChange={setScope} label="Scope" /></div>
         </div>
         {locked && (
-          <div class="pal-lock-banner" role="status">
-            <Icon name="lock" size={14} />
-            <span style={{ flex: 1 }}>Mini is locked. Clipboard history and workspace data are hidden.</span>
-            <Button size="sm" onClick={() => { close(); sendMenubarAction("open"); }}>Unlock Mini</Button>
-          </div>
+          <Banner layout="bleed" icon="lock" role="status" action={<Button size="sm" onClick={() => { close(); sendMenubarAction("open"); }}>Unlock Mini</Button>}>
+            Mini is locked. Clipboard history and workspace data are hidden.
+          </Banner>
         )}
         {scope === "clipboard" && !locked && clipEntries.length > 0 && (
           <div class="pal-extra-actions">
@@ -795,8 +798,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
                 })}
               </div>
             ))}
-            {notice && <div class="pal-notice muted" role="status" style={{ fontSize: textPx(12), padding: "6px 12px" }}>{notice}</div>}
-            {!flat.length && <div class="pal-empty" role="status">{q ? `Nothing matches "${q}".` : "Nothing to show yet."}{agent && q ? <div style={{ marginTop: 8 }}><Button size="sm" onClick={() => { const text = q; close(); if (standalone) dispatchPalettePayload({ kind: "agent", text }); else askAgent(text); }}>Ask the agent instead</Button></div> : null}</div>}
+            {notice && <div class="pal-notice muted" role="status" style={{ fontSize: textPx(12), padding: "var(--sp-15) var(--sp-3)" }}>{notice}</div>}
+            {!flat.length && <div class="pal-empty" role="status">{q ? `Nothing matches "${q}".` : "Nothing to show yet."}{agent && q ? <div style={{ marginTop: "var(--sp-2)" }}><Button size="sm" onClick={() => { const text = q; close(); if (standalone) dispatchPalettePayload({ kind: "agent", text }); else askAgent(text); }}>Ask the agent instead</Button></div> : null}</div>}
           </div>
           {detail}
         </div>

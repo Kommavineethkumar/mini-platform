@@ -41,14 +41,14 @@ export function Models(props: PageProps) {
         <Setting id="add-provider" title="Add provider" sub="Connect a model so the agent can think."
           help="You can use several providers and route tasks between them. Gateways set by an organisation appear here, locked, when you join one."
           control={<Button size="sm" icon="plus" onClick={() => setAdding(true)}>Add provider</Button>} />
-        <div style={{ padding: "4px 0 14px" }}>
+        <div style={{ padding: "var(--sp-1) 0 var(--sp-35)" }}>
           {providers.error && !providers.data ? <ErrorState error={providers.error} onRetry={providers.reload} title="Mini cannot load providers" />
             : providers.loading && !providers.data ? <Loading rows={3} />
             : (
               <Table<ModelProvider> rows={providers.data ?? []}
                 empty={<Empty icon="cpu" title="No model connected" sub="Add a provider so the agent can think. You can use several and route tasks between them." action={<Button kind="primary" onClick={() => setAdding(true)}>Add provider</Button>} />}
                 columns={[
-                  { key: "p", title: "Provider", render: (p) => <b style={{ fontWeight: 600 }}>{kindLabel(p.kind)}</b> },
+                  { key: "p", title: "Provider", render: (p) => <b style={{ fontWeight: "var(--fw-semibold)" }}>{kindLabel(p.kind)}</b> },
                   { key: "s", title: "Sign-in", render: (p) => p.kind === "ollama" ? <span>Local <span class="muted">{p.baseUrl?.replace(/^https?:\/\//, "")}</span></span>
                     : p.apiKeyItem ? <span>API key <Pill kind="ok" dot>Connected</Pill></span>
                     : <span>{p.baseUrl?.replace(/^https?:\/\//, "") ?? "No key"} {p.kind === "openai_compatible" ? <Pill>No key</Pill> : <Pill kind="warn">Key missing</Pill>}</span> },
@@ -110,7 +110,7 @@ export function ProviderDialog({ onClose, onSaved, initialKind = "anthropic" }: 
   return (
     <Dialog title="Add provider" sub="The key goes to the vault. Mini never shows it again." width={520} onClose={onClose}
       footer={<><Button onClick={onClose} disabled={act.busy}>Cancel</Button><Button kind="primary" onClick={save} disabled={act.busy}>{act.busy ? "Adding..." : "Add provider"}</Button></>}>
-      <div role="radiogroup" aria-label="Provider" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+      <div role="radiogroup" aria-label="Provider" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--sp-2)" }}>
         {PROVIDER_KINDS.map((p) => <Choice selected={f.kind === p.value} title={p.label} sub={p.sub} onClick={() => { setF(init(p.value)); setErrs({}); }} />)}
       </div>
       {(f.kind === "ollama" || f.kind === "openai_compatible") && <Field label="Address" value={f.baseUrl} onInput={(v) => setF({ ...f, baseUrl: v })} mono placeholder="http://localhost:11434" error={errs.baseUrl} />}
@@ -174,7 +174,7 @@ export function DetectedAgents({ openApp, toast, onChanged }: Pick<PageProps, "o
       control={<Button size="sm" icon="refresh" disabled={action.busy || view?.locked} onClick={async () => apply(await action.run(api.rescanDetected))}>Rescan</Button>} />
     {detected.error && !view ? <ErrorState error={detected.error} onRetry={detected.reload} title="Mini cannot look for agents" />
       : detected.loading && !view ? <Loading rows={2} />
-      : !view?.agents.length && !view?.envProviders.length ? <p class="muted" style={{ margin: "4px 0 12px" }}>No coding agents or API keys found.</p>
+      : !view?.agents.length && !view?.envProviders.length ? <p class="muted" style={{ margin: "var(--sp-1) 0 var(--sp-3)" }}>No coding agents or API keys found.</p>
       : <>
         {view.agents.map((a) => {
           const chip = detectedChip(a);
@@ -270,7 +270,7 @@ function AcpRegistrations({ registrations, openApp, toast }: Pick<PageProps, "op
             if (await action.run(() => api.removeAcp(row.id)) !== undefined) await registrations.reload();
           }}>Remove</Button>
         </>} />
-      {row.status && <details style={{ margin: "0 0 12px 16px" }}>
+      {row.status && <details style={{ margin: "0 0 var(--sp-3) var(--sp-4)" }}>
         <summary>Models and usage</summary>
         {row.status.authMethodsOffered && !row.canSignIn && <p>Use the agent’s own sign-in flow on the runtime host.</p>}
         {!!row.status.models.length && <p>{row.status.models.join(", ")}</p>}

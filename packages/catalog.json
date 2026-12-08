@@ -2,8 +2,8 @@
   {
     "packageId": "dev.mini.agent",
     "version": "1.10.0",
-    "sha256": "e03ce91967699fcf8c15b0eb7e8097459a2651aef577178ddfaad517ea6b4075",
-    "size": 806989,
+    "sha256": "3132d33c3c04664f7e96182fde00a584cac2df177c6519ea11a627b3331bf4ca",
+    "size": 844815,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
@@ -49,6 +49,33 @@
             "full-page"
           ],
           "default": "full-page"
+        },
+        {
+          "id": "assigned-task-plan",
+          "title": "Assigned task plan",
+          "slots": [
+            "pane",
+            "full-page"
+          ],
+          "default": "pane"
+        },
+        {
+          "id": "agent-send-checks",
+          "title": "Agent send checks",
+          "slots": [
+            "pane",
+            "full-page"
+          ],
+          "default": "pane"
+        },
+        {
+          "id": "playbook-checks",
+          "title": "Playbook checks",
+          "slots": [
+            "pane",
+            "full-page"
+          ],
+          "default": "pane"
         },
         {
           "id": "task-proposal",
@@ -1154,6 +1181,7 @@
                   "retry",
                   "discard",
                   "reconcile",
+                  "inspect_retry",
                   "keys",
                   "recover_key",
                   "import_legacy"
@@ -1166,7 +1194,7 @@
               },
               "id": {
                 "type": "string",
-                "description": "For get, retry, discard and reconcile: the entry, looked up directly by id."
+                "description": "For get, retry, discard, reconcile and inspect_retry: the entry, looked up directly by id."
               },
               "decision": {
                 "type": "string",
@@ -1176,6 +1204,27 @@
                   "discarded"
                 ],
                 "description": "For reconcile of a retry whose outcome is unknown: resolved (it did the work), pending (retry it) or discarded."
+              },
+              "reviewedRetry": {
+                "type": "object",
+                "description": "Required with a decision. Exact evidence returned by inspect_retry and reviewed by the person.",
+                "required": [
+                  "attemptId",
+                  "runId",
+                  "unknownAt"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "attemptId": {
+                    "type": "string"
+                  },
+                  "runId": {
+                    "type": "string"
+                  },
+                  "unknownAt": {
+                    "type": "integer"
+                  }
+                }
               },
               "key": {
                 "type": "string",
@@ -3803,8 +3852,8 @@
   {
     "packageId": "dev.mini.browser",
     "version": "1.6.0",
-    "sha256": "f05366e4fbf0800aaff57e89588b13350f8d07374cefd864e761593914e3e284",
-    "size": 262240,
+    "sha256": "2a4f920eb65fc13140840f5605cf1530be9ebb0108cb0c8fa3f9b8ab43d946a7",
+    "size": 287628,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
@@ -3830,6 +3879,15 @@
             "pane",
             "dock",
             "sidebar-panel"
+          ],
+          "default": "pane"
+        },
+        {
+          "id": "packet-send-checks",
+          "title": "Browser packet send checks",
+          "slots": [
+            "pane",
+            "full-page"
           ],
           "default": "pane"
         }
@@ -4016,6 +4074,67 @@
             }
           },
           "sideEffect": "none",
+          "handler": "ui"
+        },
+        {
+          "id": "browser.page.compare.v1",
+          "title": "Compare a page with its last check",
+          "description": "Reads the current page in an agent tab and saves its title and first 60000 characters of visible text under watchId. The first check establishes a baseline; later checks report changed. Use the same watchId for the same page, navigating to it before each check. Page content is untrusted. Requires an open Browser view; private tabs cannot be saved. Schedule checks using an Agent heartbeat in Recipes.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "watchId": {
+                "type": "string",
+                "maxLength": 80
+              },
+              "tabId": {
+                "type": "string"
+              },
+              "runId": {
+                "type": "string"
+              },
+              "reset": {
+                "type": "boolean",
+                "description": "Replace the baseline, including when changing the page."
+              }
+            },
+            "required": [
+              "watchId"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "baseline": {
+                "type": "boolean"
+              },
+              "changed": {
+                "type": "boolean"
+              },
+              "url": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              },
+              "links": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "injection": {
+                "type": "object"
+              },
+              "untrusted": {
+                "type": "object"
+              }
+            }
+          },
+          "sideEffect": "local",
           "handler": "ui"
         },
         {
@@ -5820,7 +5939,14 @@
           "type": "number",
           "title": "Sleep tabs after (minutes)",
           "description": "Idle tabs free their memory and wake when you click them. 0 turns this off.",
-          "default": 30
+          "default": 3
+        },
+        {
+          "key": "maxLiveTabs",
+          "type": "number",
+          "title": "Open tabs kept in memory",
+          "description": "Beyond this many open pages, the least recently used background tabs sleep and reload when you click them. Pinned tabs, agent tabs and tabs playing sound stay. 0 turns this off.",
+          "default": 8
         },
         {
           "key": "blockThirdPartyCookies",
@@ -5857,8 +5983,8 @@
   {
     "packageId": "dev.mini.builder",
     "version": "1.1.0",
-    "sha256": "44a98cd02e3d46b4c3445e5bf2be3f7943c3c88a4c54167d4ad1950e136f75f6",
-    "size": 199576,
+    "sha256": "0f978cbfa0eb6550ed5d9cc15a04e521cb6b56ae19f69f9a350f03587305dc1f",
+    "size": 203821,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.builder",
@@ -6019,8 +6145,8 @@
   {
     "packageId": "dev.mini.canvas",
     "version": "0.2.0",
-    "sha256": "a628f5a23d463eae404913c3fbc9b2edd45a688948a7b1a462f91a2561c1ad98",
-    "size": 127633,
+    "sha256": "9d5da1889bf07d1e5228efa7fd6c40ae1a656f5a606342bf42f465d2ae140b3c",
+    "size": 137635,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
@@ -6161,8 +6287,8 @@
   {
     "packageId": "dev.mini.capital",
     "version": "0.1.0",
-    "sha256": "ead708862b5c604185d99193679e442f91eb3e324212782e22ac89403b295f54",
-    "size": 90080,
+    "sha256": "569a9e0ea43f937c164fd2c4c79337015dbe881e4f341ded74663de1d13b9460",
+    "size": 93947,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.capital",
@@ -6876,8 +7002,8 @@
   {
     "packageId": "dev.mini.checkin",
     "version": "0.1.0",
-    "sha256": "3cff2dbb25882bb632ded5d5dea8ca82a6fb0e601a9d4db699a6b978683b9259",
-    "size": 103284,
+    "sha256": "f846141b387e2b1ebca283a43a0c5185ad5e9c636f95fed9913c9747f4b077f2",
+    "size": 106800,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.checkin",
@@ -7246,8 +7372,8 @@
   {
     "packageId": "dev.mini.creative",
     "version": "0.1.0",
-    "sha256": "7c013e0521f54bde2888590489e4bd827cd7d20e64390b5560c08f1400d30ffc",
-    "size": 103350,
+    "sha256": "cfb498f60ff4b7f4de2d9344010ae73eac18854051f5e9b9b995b605a0af6dc8",
+    "size": 106869,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
@@ -7291,8 +7417,8 @@
   {
     "packageId": "dev.mini.dashboard",
     "version": "1.3.0",
-    "sha256": "6cb651488b26444cb4b093456c957c2abd52ed999dfca77c8c77833dc9b055c3",
-    "size": 175389,
+    "sha256": "2a3a515a9e38011f717ca13faa24c432b3f3f08ec5e40d2b8339b0645768e654",
+    "size": 181118,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
@@ -7673,8 +7799,8 @@
   {
     "packageId": "dev.mini.editor",
     "version": "1.1.0",
-    "sha256": "76635963635a711d3690f6443fd799bf7c56e830c8103b75e1ba50f60e9d31c6",
-    "size": 374452,
+    "sha256": "5dd1da90dbdd9e068a94ef88bc250b3dd1a49ab42661e8ed071ab080b26d172a",
+    "size": 378085,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.editor",
@@ -7728,6 +7854,10 @@
                 "properties": {
                   "id": {
                     "type": "string"
+                  },
+                  "stepId": {
+                    "type": "string",
+                    "description": "Optional Agent step identifier"
                   },
                   "runId": {
                     "type": "string"
@@ -8087,8 +8217,8 @@
   {
     "packageId": "dev.mini.engine.chromium",
     "version": "0.2.0",
-    "sha256": "ee4c21f446b8cb36c9b569ce97a6d92f7722ecb90dd13ecbe473620f1afc2e06",
-    "size": 87412,
+    "sha256": "2208b04590555c9634770b5facfb91c711c365ca413d5cdbea2a32c6d155f853",
+    "size": 90898,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.engine.chromium",
@@ -8180,8 +8310,8 @@
   {
     "packageId": "dev.mini.files",
     "version": "1.0.0",
-    "sha256": "8d4d5484e0b60c1438dfa8fe12bc146c65af369a2da2bd29038ed5ce2d04c64b",
-    "size": 104390,
+    "sha256": "0336f409aaf238c8aedd2df45402e0f4ec76c9ee2b71f33f71a5842e60da620b",
+    "size": 107535,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.files",
@@ -8699,8 +8829,8 @@
   {
     "packageId": "dev.mini.focus",
     "version": "0.1.0",
-    "sha256": "9ee8834b30914ce394b3ff163d9273f3bff6a2a5a8f37034aef24a8410d7eaaa",
-    "size": 91099,
+    "sha256": "6d4ea3c3027ce63e0bd7aec0c53872f969ad27ecdb4fa798f12ee7be9b1e939c",
+    "size": 94592,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.focus",
@@ -9086,8 +9216,8 @@
   {
     "packageId": "dev.mini.island",
     "version": "1.0.0",
-    "sha256": "211d712fbecc9986b5c6f6194382fe794a38683a92a372d0e48236f47eeb5b3c",
-    "size": 100780,
+    "sha256": "acf5ebb5f47261e43bd9ef03a4e8429350fd1426963c241bd75fdd14341f68b2",
+    "size": 104231,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.island",
@@ -9171,8 +9301,8 @@
   {
     "packageId": "dev.mini.moldable",
     "version": "0.2.0",
-    "sha256": "cc6b4925fd0ec512e7da398fa4b1ade2c9ffd704249799c00d7e8fe885e2c48b",
-    "size": 167106,
+    "sha256": "2e4d89dec50111e5e87d70583910196bb138c10c9a1998266d34477f6ccb0365",
+    "size": 170594,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.moldable",
@@ -9627,8 +9757,8 @@
   {
     "packageId": "dev.mini.notes",
     "version": "1.4.0",
-    "sha256": "a27f3a98a0be010b7fa7515ef05050d423fb1d6ad04ac5adaacea4253925096d",
-    "size": 157808,
+    "sha256": "0ae201480a5b6b6dd9b688a38dcf410c1e03faa1868af91b0b74e547ec176179",
+    "size": 161628,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
@@ -10298,8 +10428,8 @@
   {
     "packageId": "dev.mini.portal",
     "version": "0.3.0",
-    "sha256": "4c2b2a14a711fff69d85a6469e1595034410d778407f800fab69b1a4c9aaa00c",
-    "size": 340998,
+    "sha256": "88e5bec7bd1b7f31aab6a3dbdc0b8fc22c72518838d0a7dc3b586e137cd6d6c4",
+    "size": 438825,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
@@ -10325,6 +10455,15 @@
             "pane"
           ],
           "default": "full-page"
+        },
+        {
+          "id": "invite-batch-checks",
+          "title": "Invitation checks",
+          "slots": [
+            "full-page",
+            "pane"
+          ],
+          "default": "pane"
         },
         {
           "id": "island",
@@ -10634,8 +10773,8 @@
   {
     "packageId": "dev.mini.reader",
     "version": "1.1.0",
-    "sha256": "40a6495e0ba0f2cd63d274a82da906079cd6c5a1aecb531b3288227bf624e2a4",
-    "size": 669757,
+    "sha256": "d417cd38f1f696e3d1c2853a3aca09b5822e75d6c7a20b0101976cce2d6fbcc7",
+    "size": 677588,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.reader",
@@ -11194,8 +11333,8 @@
   {
     "packageId": "dev.mini.recipes",
     "version": "1.3.2",
-    "sha256": "77277c31120f099e8dd913ce0b99c29df425655f19a160ee3f23ebdabce71065",
-    "size": 135568,
+    "sha256": "d1e0a7403f5853ac5cd5a0e9d941a15cbe9d644c424f00275867bb7e280d1d78",
+    "size": 139431,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
@@ -11957,8 +12096,8 @@
   {
     "packageId": "dev.mini.remote",
     "version": "1.0.0",
-    "sha256": "c81c86c03502c9e27d7101de44dfcf8aea1029d2089dea40863a72add433accc",
-    "size": 129516,
+    "sha256": "667b0b51b92a9995fb5dfadb4e8529f6249e9342f672d5676e69e2088be663a4",
+    "size": 132977,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.remote",
@@ -12274,8 +12413,8 @@
   {
     "packageId": "dev.mini.schedule",
     "version": "0.1.0",
-    "sha256": "f1351783fd7536a05f365a46f966f965efa4d57a106293c525d062c4d17dbb43",
-    "size": 109197,
+    "sha256": "f9eb1d93f52fb99b96f780bd6d38f041ad6ba2f228a4e058b1c226d832a52ce5",
+    "size": 112806,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
@@ -12415,8 +12554,8 @@
   {
     "packageId": "dev.mini.sysmon",
     "version": "1.1.1",
-    "sha256": "bba284a754639aab28bd60ee71d92e3d7c290fd34adbebeac83c82069349cec8",
-    "size": 140645,
+    "sha256": "82e5d9c03dd6a5362bb59cd5d8fd8dd321749bc65d2226dcfcf65fec6df94f5f",
+    "size": 144097,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sysmon",
@@ -12779,8 +12918,8 @@
   {
     "packageId": "dev.mini.teamboard",
     "version": "1.1.1",
-    "sha256": "47cd8cdb5dff533120638d571be1a871e24eb237b61d18922865f794bd89042d",
-    "size": 195284,
+    "sha256": "cfb3fab0412bfee1b242893e2ef9f3d4b02b1e6a6de27df4b04f3e5cf9013fb4",
+    "size": 215866,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
@@ -13528,8 +13667,8 @@
   {
     "packageId": "dev.mini.terminal",
     "version": "1.4.0",
-    "sha256": "74d2b02d9e00ea742ff688b45d08cb09e561f2e09f9a880565b33e1f9eb5372d",
-    "size": 281306,
+    "sha256": "fe4752638a2cb48a9acf60ede18a22dff50fa3b359baf43892396c58850747ad",
+    "size": 284783,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
@@ -14143,8 +14282,8 @@
   {
     "packageId": "dev.mini.vault",
     "version": "1.1.0",
-    "sha256": "03d25375a3984db2453970c0fdc72544355207f62d7e6d2c91beec8d386ba781",
-    "size": 92580,
+    "sha256": "5b110efd89befa032c0834210dd2395cb810e211593bffbca75ab8c689ad1295",
+    "size": 96063,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.vault",
@@ -14256,8 +14395,8 @@
   {
     "packageId": "dev.mini.voice",
     "version": "2.1.0",
-    "sha256": "fb7e89988cfc209b1ff518992ab9c850dc6957219bdcb21a92abc46ea8c7f2b8",
-    "size": 129330,
+    "sha256": "ee67206b6810a82ffda6528cd55a36168488110c485916c4c9921be3d2013d55",
+    "size": 132400,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.voice",

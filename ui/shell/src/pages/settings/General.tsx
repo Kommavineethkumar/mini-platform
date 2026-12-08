@@ -34,7 +34,7 @@ export function General(props: PageProps) {
         <SettingGroup>
           <Setting id="start-page" title="Start page" sub={startLocked ? "Your organization decides what Mini shows when it opens in its workspaces." : "What Mini shows when it opens."}
             control={startLocked
-              ? <span style={{ display: "inline-flex", alignItems: "center", gap: 10, fontSize: "var(--fs-body)" }}><span>{startLabel}</span><Locked text="Set by your organization" /></span>
+              ? <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-25)", fontSize: "var(--fs-body)" }}><span>{startLabel}</span><Locked text="Set by your organization" /></span>
               : <Select width={240} value={start} onChange={(v) => void act.run(() => cs.save("general.startPage", v))} options={startChoices} />} />
           <Setting id="reopen-windows" title="Reopen windows and tabs" control={
             <Toggle label="Reopen windows and tabs" on={cs.get("general.reopenWindowsAndTabs", true)} disabled={act.busy}
@@ -45,18 +45,18 @@ export function General(props: PageProps) {
               options={LAYOUT_MODES.filter((m) => m.id === "shell" || m.id === layoutMode.value || surfaceAppFor(m.id, installedApps.value)).map((m) => ({ value: m.id, label: m.label }))} />} />
           <Setting id="my-layout" title="My layout" sub={!hasSavedEdits.value ? "Change spacing, sizes, order and what shows, anywhere in Mini." : layoutEditSaved.value.enabled ? "On: your edited layout is in use." : "Off: Mini uses its original layout. Your edits are kept."}
             help={`Press ${formatShortcut("Mod+Shift+E")} anywhere, or the layout button in the top bar.`}
-            control={<span style={{ display: "inline-flex", gap: 8, flexWrap: "wrap" }}>
+            control={<span style={{ display: "inline-flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
               <Button onClick={() => startEdit()}>Edit layout…</Button>
               {hasSavedEdits.value && (layoutEditSaved.value.enabled
                 ? <Button kind="ghost" onClick={() => void revertToOriginal()}>Revert to original</Button>
                 : <Button kind="ghost" onClick={() => void setLayoutEnabled(true)}>Use my layout</Button>)}
             </span>} />
-          <Setting id="welcome-tour" title="Welcome tour" sub="Run first-time setup again." control={<Button onClick={() => props.navigate("onboarding")}>Open</Button>} />
+          <Setting id="welcome-tour" title="Welcome tour" sub="Run first-time setup again." control={<Button kind="primary" onClick={() => props.navigate("onboarding")}>Replay</Button>} />
         </SettingGroup>
       )}
       {!loading && (
         <SettingGroup>
-          <div class="set-row" data-setting="quicklinks" style={{ flexDirection: "column", alignItems: "stretch", gap: 10, borderTop: 0 }}>
+          <div class="set-row" data-setting="quicklinks" style={{ flexDirection: "column", alignItems: "stretch", gap: "var(--sp-25)", borderTop: 0 }}>
             <div>
               <div class="ti">Quicklinks</div>
               <div class="su">Open a site from {formatShortcut("Mod+K")} by name; {"{query}"} searches it.</div>

@@ -1,7 +1,7 @@
 // The Dashboard's own widgets. They draw from the same state as any other widget (`WState`), but their data is not WidgetData.
 import { mini } from "@mini/sdk";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Icon, Pill, Stat, ago } from "@mini/kit";
+import { Button, Chip, EmptyPanel, Icon, LinkButton, Pill, Stat, ago } from "@mini/kit";
 import type { RequestsResult, ActivityRow, AppSummary } from "../client";
 import { activityTitle, asDashError } from "../client";
 import type { QuickLink } from "../core/builtins";
@@ -21,7 +21,7 @@ export function BuiltinView({ inst, state, id, preview }: { inst: Instance; stat
     case "links": return <Links inst={inst} />;
     case "clock": return <ClockView />;
     case "summary": return <Summary state={state} />;
-    default: return <div class="empty"><div class="e-tx">This built-in widget is not available in this version.</div></div>;
+    default: return <EmptyPanel size="compact" fill icon={null} title="This built-in widget is not available in this version." />;
   }
 }
 
@@ -129,7 +129,7 @@ function Greeting({ inst, preview }: { inst: Instance; preview?: boolean }) {
         <input class="c-in" value={text} placeholder="Ask the agent anything…" aria-label="Ask the agent anything" onInput={(e) => { edit.current++; setText(e.currentTarget.value); }} maxLength={4000} />
         <div class="c-bar">
           <div class="chips" role="group" aria-label="Suggestions">
-            {SUGGESTIONS.map((s) => <button key={s} type="button" class="btn-chip" disabled={preview || busy} onClick={() => void send(s)}>{s}</button>)}
+            {SUGGESTIONS.map((s) => <Chip key={s} disabled={preview || busy} onClick={() => void send(s)}>{s}</Chip>)}
           </div>
           <span class="g-status" role="status" aria-live="polite">{status}</span>
           <span class="c-spacer" />
@@ -178,8 +178,8 @@ function NeedsYou({ state, preview }: { state: WState; preview?: boolean }) {
   }, [preview, selected, count, requests, runs, inline.on]);
   if (!data) return null;
   return <div class="wv" aria-label="Smart Inbox">
-    {!data.ok && <div class="empty"><div class="e-tx">{data.reason === "forbidden" ? "Dashboard can't list your waiting requests yet. Open Requests to see them." : data.message}</div><Button size="sm" onClick={() => openRequests()}>Open Requests</Button></div>}
-    {!count && data.ok && <div class="empty"><span class="e-ic ok"><Icon name="check" size={16} /></span><div class="e-tx">All clear. Nothing is waiting for you.</div></div>}
+    {!data.ok && <EmptyPanel size="compact" fill icon={null} title={data.reason === "forbidden" ? "Dashboard can't list your waiting requests yet. Open Requests to see them." : data.message} action={{ label: "Open Requests", onClick: () => openRequests() }} />}
+    {!count && data.ok && <EmptyPanel size="compact" fill icon="check" title="All clear. Nothing is waiting for you." />}
     {count > 0 && <ul class="list ny" role="list">
       {requests.map((r, i) => <li class={`li ny-i${selected === i ? " inbox-selected" : ""}`} key={r.id} onClick={() => setSelected(i)}>
         <span class="li-dot" style={{ background: r.risk === "high" ? "var(--danger)" : "var(--agent)" }} aria-hidden="true" />
@@ -191,7 +191,7 @@ function NeedsYou({ state, preview }: { state: WState; preview?: boolean }) {
     </ul>}
     {count > 0 && <p class="muted org-note">j/k or ↑/↓ select · a allow · d deny · Enter/o open</p>}
     {!inline.on && requests.length > 0 && <p class="muted org-note ny-note" role="note">{inline.lockedByOrg ? "Your organization asks you to decide requests in Requests, where you see the whole request." : "You chose to decide requests in Requests."}</p>}
-    <button type="button" class="wv-foot link" onClick={() => openRequests()}>Open Requests<Icon name="right" size={12} /></button>
+    <div class="wv-foot"><LinkButton tone="muted" trailingIcon="right" onClick={() => openRequests()}>Open Requests</LinkButton></div>
   </div>;
 }
 
@@ -201,7 +201,7 @@ function Activity({ state }: { state: WState }) {
   const store = useStore();
   const rows = (state.data as ActivityRow[] | undefined) ?? [];
   if (!state.data) return null;
-  if (!rows.length) return <div class="empty"><span class="e-ic"><Icon name="history" size={16} /></span><div class="e-tx">Nothing has happened yet. Activity appears here as you and your agents use Mini.</div></div>;
+  if (!rows.length) return <EmptyPanel size="compact" fill icon="history" title="Nothing has happened yet." body="Activity appears here as you and your agents use Mini." />;
   return (
     <div class="wv">
       <ul class="list" role="list">
@@ -215,7 +215,7 @@ function Activity({ state }: { state: WState }) {
           </li>
         ))}
       </ul>
-      <button type="button" class="wv-foot link" onClick={() => store.open({ app: "core", view: "activity" })}>All activity<Icon name="right" size={12} /></button>
+      <div class="wv-foot"><LinkButton tone="muted" trailingIcon="right" onClick={() => store.open({ app: "core", view: "activity" })}>All activity</LinkButton></div>
     </div>
   );
 }
@@ -238,7 +238,7 @@ export async function openLink(store: Store, l: QuickLink) {
 function Links({ inst }: { inst: Instance }) {
   const store = useStore();
   const links = (Array.isArray(inst.input?.links) ? inst.input!.links : []) as QuickLink[];
-  if (!links.length) return <div class="empty"><span class="e-ic"><Icon name="link" size={16} /></span><div class="e-tx">No links yet. Choose Edit, then the gear on this widget, to add some.</div></div>;
+  if (!links.length) return <EmptyPanel size="compact" fill icon="link" title="No links yet." body="Choose Edit, then the gear on this widget, to add some." />;
   return (
     <div class="links" role="list">
       {links.map((l) => (

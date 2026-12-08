@@ -1,5 +1,5 @@
 import { useEffect } from "preact/hooks";
-import { Button, Icon, IconButton } from "@mini/kit";
+import { Button, EmptyPanel, Icon, IconButton } from "@mini/kit";
 import { canOpenInReader, inProgress, statusLine } from "../core/downloads";
 import { quietToast, cancelDownload, clearDownloads, downloads, downloadsUnseen, loadDownloads, removeDownload } from "../live";
 import { copyText } from "../tabActions";
@@ -16,7 +16,7 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
         <span style={{ fontWeight: 650, flex: 1 }}>Downloads</span>
         {list.some((d) => d.state !== "started") && <Button size="sm" kind="ghost" onClick={clearDownloads}>Clear</Button>}
       </div>
-      {list.length === 0 && <div class="dl-empty"><Icon name="download" size={18} /><span>No downloads yet</span><span class="muted">Files you download show up here.</span></div>}
+      {list.length === 0 && <EmptyPanel size="compact" icon="download" title="No downloads yet" body="Files you download show up here." />}
       {list.map((d) => (
         <div class="dl-row" key={d.id}>
           <span class="dl-file" aria-hidden="true"><Icon name={d.state === "failed" ? "warn" : "file"} size={16} /></span>

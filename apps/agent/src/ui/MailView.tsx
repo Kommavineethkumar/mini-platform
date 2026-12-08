@@ -1,7 +1,7 @@
 // Bot mail in the Agent view: a bot's address to share and whose mail it accepts (Bot Studio), and the Mail page listing
 // what each bot was mailed, who sent it, whether the bot answered, and the mail that waits for its owner to start it.
 import type { Address } from "@mini/types";
-import { Button, Empty, Icon, IconSwapButton, Pill, Skeleton, ago } from "@mini/kit";
+import { Button, Empty, EmptyPanel, Icon, IconSwapButton, Pill, Skeleton, ago } from "@mini/kit";
 import { BotFaceOf } from "./BotFace";
 import { useEffect, useState } from "preact/hooks";
 import { MAIL_OFF_TEXT, mailRecordLine, parseMailAllow, type BotMailRecord } from "../core/mail";
@@ -135,7 +135,7 @@ export function MailView({ c, s, onNewBot }: { c: Controller; s: UiState; onNewB
                       </li>
                     ))}
                   </ul>
-                ) : <div class="muted">No mail yet.</div>}
+                ) : <EmptyPanel size="inline" icon={null} title="No mail yet." />}
             </section>
           );
         })}

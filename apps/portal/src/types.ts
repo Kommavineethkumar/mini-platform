@@ -57,6 +57,8 @@ export interface Listing {
   decidedBy?: string | null; decidedByName?: string; decidedAt?: number | null; note?: string | null;
   name?: string; description?: string; icon?: string | null;
   sha256?: string; size?: number; scan?: { ok?: boolean; findings?: ScanFinding[] } | null; capabilities?: any[];
+  /** Set when the portal operator blocked this version everywhere (who did it is only in the audit log). */
+  versionBlockedAt?: number | null;
 }
 export interface ScanFinding { level: "info" | "warn" | "block" | string; code: string; message: string }
 export interface PackageInfo { id: string; name: string; description?: string; category?: string; iconSvg?: string | null; publisherUserId?: string }
@@ -276,4 +278,6 @@ export interface AccessApplied { preview: AccessPreview; verification: AccessVer
 export interface AccessNotice {
   id: string; orgId: string; scopeKind: "project" | "workspace"; scopeId: string; scopeName: string;
   removedBy: (Brief & { email: string }) | null; via: "members" | "access_review"; at: number; message: string;
+  /** Their own pending request to be let back in, if any (older portals leave it out). */
+  request?: { id: string; status: string; createdAt: number } | null;
 }

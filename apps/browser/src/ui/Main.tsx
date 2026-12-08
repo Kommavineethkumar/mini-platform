@@ -1,6 +1,6 @@
 import { computed, effect, signal, untracked, useComputed } from "@preact/signals";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Icon, IconButton, MenuItem, MenuSep, Pill, Spinner } from "@mini/kit";
+import { Banner, Button, Chip, Icon, IconButton, MenuItem, MenuSep, Pill, Spinner } from "@mini/kit";
 import { isReadable, type Article } from "../core/reader";
 import { findBookmark } from "../core/bookmarks";
 
@@ -22,6 +22,7 @@ import { activeTab, bm, bookmarks, dispatch, history, homeUrl, instanceId, mutat
 import { dropWakeScheduleIfIdle, handleSidebarCommand, registerSidebarCommands, startSidebarPublisher } from "../sidebar";
 import { activate, closeTab, closedCount, copyText, loadClosed, newTab, openTab, reopenClosedTab } from "../tabActions";
 import { elementView } from "../elementView";
+import { BookmarkDialog, bookmarkedToast, type BookmarkChoice } from "./BookmarkDialog";
 import { BookmarksPage, HistoryPage, StartPage } from "./Pages";
 import { IdentityChip } from "./IdentityChip";
 import { historyFor, identityOf, labelOf, linkOfIntent, type LinkPlan } from "../core/identity";
@@ -120,6 +121,7 @@ export function Main() {
   const shortcutRef = useRef<(e: KeyboardEvent) => void>(() => {});
   const [menu, setMenu] = useState<Menu>(null);
   const [pageMenu, setPageMenu] = useState<PageMenu | null>(null);
+  const [bookmarkAsk, setBookmarkAsk] = useState<{ url: string; title: string } | null>(null);
   const [packetOpen, setPacketOpen] = useState(false);
   const [packetChecksOpen, setPacketChecksOpen] = useState(false);
   const packetRevision = incomingPacketRevision.value;
@@ -368,8 +370,15 @@ export function Main() {
     const t = activeTab.value;
     if (!t || !isWebUrl(t.url)) return;
     const ex = findBookmark(bookmarks.value, t.url);
-    await mutateBookmarks((s) => (ex ? bm.remove(s, ex.id) : bm.add(s, { id: uid("b"), url: t.url, title: t.title || hostOf(t.url), at: Date.now() })));
-    mini.ui.toast(ex ? "Bookmark removed" : "Bookmarked");
+    if (!ex) { setBookmarkAsk({ url: t.url, title: t.title || hostOf(t.url) }); return; }
+    await mutateBookmarks((s) => bm.remove(s, ex.id));
+    mini.ui.toast("Bookmark removed");
+  }
+  async function saveBookmark(url: string, choice: BookmarkChoice) {
+    setBookmarkAsk(null);
+    await mutateBookmarks((s) => bm.add(s, { id: uid("b"), url, title: choice.title, folder: choice.folder, at: Date.now() }));
+    const folder = choice.folder ? bookmarks.value.folders.find((f) => f.id === choice.folder)?.name ?? null : null;
+    mini.ui.toast(bookmarkedToast(choice.title, folder));
   }
 
   async function toggleReader() {
@@ -546,10 +555,10 @@ export function Main() {
         <IconButton icon={info?.loading ? "x" : "refresh"} label={info?.loading ? "Stop loading" : "Reload"} onClick={() => tab && control(tab.id, info?.loading ? "stop" : "reload").catch(toastErr)} disabled={!web} />
         <IdentityChip tab={tab ?? undefined} active={menu?.kind === "identity"} onOpen={(el) => open("identity", el, 300)} />
         <Omnibox tab={tab} engineBadge={badge?.label} apiRef={omni} onGo={go} onBeside={beside} onAsk={ask} onSwitch={(id) => void activate(id)} onSite={(el) => open("site", el, 300)} />
-        <button type="button" class="chip eng-chip" aria-label={`${shortName(engInfo)}. Engine options`} title="Engine options" onClick={(e) => open("engine", e.currentTarget as Element, 280)}>{engineList.value.some(engineBusy) || info?.starting ? <Spinner /> : <Icon name="cpu" size={12} />}{shortName(engInfo)}</button>
-        {agentDriving && !narrow && <span class="agent-pill" title="The agent is using this tab"><Icon name="agent" size={11} />Agent</span>}
-        {web && zoomed !== 1 && <button type="button" class="chip zoom-chip" aria-label={`Zoom ${Math.round(zoomed * 100)} percent. Reset zoom`} title="Reset zoom" onClick={() => tab && void setZoom(tab.id, 1)}><Icon name="search" size={12} /><span class="num">{Math.round(zoomed * 100)}%</span></button>}
-        {rd?.state === "ready" && <button type="button" class="chip" aria-label="Reader settings" onClick={(e) => open("reader", e.currentTarget, 280)} style={{ border: 0 }}><Icon name="reader" size={12} />Reader</button>}
+        <Chip class="eng-chip" label={`${shortName(engInfo)}. Engine options`} title="Engine options" lead={engineList.value.some(engineBusy) || info?.starting ? <Spinner /> : <Icon name="cpu" size={12} />} onClick={(e) => open("engine", e.currentTarget as Element, 280)}>{shortName(engInfo)}</Chip>
+        {agentDriving && !narrow && <Chip tone="agent" size="sm" icon="agent" title="The agent is using this tab">Agent</Chip>}
+        {web && zoomed !== 1 && <Chip class="zoom-chip" icon="search" label={`Zoom ${Math.round(zoomed * 100)} percent. Reset zoom`} title="Reset zoom" onClick={() => tab && void setZoom(tab.id, 1)}>{Math.round(zoomed * 100)}%</Chip>}
+        {rd?.state === "ready" && <Chip icon="reader" label="Reader settings" onClick={(e) => open("reader", e.currentTarget as Element, 280)}>Reader</Chip>}
         <IconButton icon="reader" label={rd ? "Leave reader mode" : "Reader mode"} active={!!rd} onClick={() => void toggleReader()} disabled={!web} />
         <IconButton icon="star" label={bookmarked ? "Remove bookmark" : "Bookmark this page"} active={!!bookmarked} color={bookmarked ? "var(--agent)" : undefined} onClick={() => void toggleBookmark()} disabled={!web} />
         <span class="tb-dl">
@@ -595,7 +604,7 @@ export function Main() {
           {internal === "history" && <HistoryPage onOpen={(u, profile) => void openTab(u, { after: tab?.id, profile: profile ?? null })} />}
           {internal === "bookmarks" && <BookmarksPage onOpen={(u) => void openTab(u, { after: tab?.id })} />}
           {rd?.state === "ready" && !internal && <LazyReaderView article={rd.article} prefs={prefs} />}
-          {rd?.state === "loading" && <div class="int" style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}><Spinner color="var(--muted)" /> <span class="muted">Simplifying the page</span></div>}
+          {rd?.state === "loading" && <div class="int" style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "var(--sp-2)" }}><Spinner color="var(--muted)" /> <span class="muted">Simplifying the page</span></div>}
           {tab && profileHeld.value[tab.id] && !covered && (
             <PageNote icon="folder" title="This tab is waiting for its project profile"
               action={{ label: "Open in Personal", run: () => { void openIn(tab.url, { kind: "personal" }, { after: tab.id }); void closeTab(tab.id); } }}
@@ -636,23 +645,19 @@ export function Main() {
       {mode.value === "iframe" && web && !standalone && !offscreenTab && (() => {
         const alt = engineList.value.find((e) => e.available && !e.builtIn);
         return (
-          <div class="br-note">
-            <Icon name="info" size={13} />
-            <span style={{ flex: 1 }}>
-              Preview mode: pages open in a frame. Some sites refuse to be embedded, and the page can't be read or searched.{alt ? ` Switch to ${shortName(alt)} for full browsing here.` : " The Mini desktop app shows them natively."}
-            </span>
-            {alt && tab && (!tab.agent || tab.control === "person") && (
-              <Button size="sm" kind="ghost" onClick={() => void requestEngine(tab.id, alt.id).catch((e) => quietToast((e as Error).message))}>
-                {usable(alt) ? `Switch to ${shortName(alt)}` : `Download ${shortName(alt)}`}
-              </Button>
-            )}
-          </div>
+          <Banner class="br-note" layout="bleed" role="note" action={alt && tab && (!tab.agent || tab.control === "person") ? (
+            <Button size="sm" kind="ghost" onClick={() => void requestEngine(tab.id, alt.id).catch((e) => quietToast((e as Error).message))}>
+              {usable(alt) ? `Switch to ${shortName(alt)}` : `Download ${shortName(alt)}`}
+            </Button>
+          ) : undefined}>
+            Preview mode: pages open in a frame. Some sites refuse to be embedded, and the page can't be read or searched.{alt ? ` Switch to ${shortName(alt)} for full browsing here.` : " The Mini desktop app shows them natively."}
+          </Banner>
         );
       })()}
       {mode.value === "iframe" && web && standalone && (
-        <div class="br-note"><Icon name="info" size={13} />Dev preview: some sites block embedding in a frame.</div>
+        <Banner class="br-note" layout="bleed" role="note">Dev preview: some sites block embedding in a frame.</Banner>
       )}
-      {note && <div class="br-note" role="status"><Icon name="info" size={13} /><span style={{ flex: 1 }}>{note}</span><IconButton icon="x" label="Dismiss" size={12} onClick={() => setNote(null)} /></div>}
+      {note && <Banner class="br-note" layout="bleed" role="status" onDismiss={() => setNote(null)}>{note}</Banner>}
 
       {tab?.agent && <ControlBar tab={tab} />}
       {tab && !tab.agent && <PersonalTabBar tab={tab} />}
@@ -662,6 +667,7 @@ export function Main() {
       {profileDialog?.kind === "clear" && <LazyClearProfileDialog profileKey={profileDialog.key} onClose={() => setProfileDialog(null)} />}
       {profileDialog?.kind === "ask" && <LazyLinkAskDialog ask={profileDialog.ask} url={profileDialog.url} onClose={() => setProfileDialog(null)} />}
       {packetChecksOpen && !packetOpen && !packetRevision && <LazyPacketSendChecks onClose={() => setPacketChecksOpen(false)} />}
+      {bookmarkAsk && <BookmarkDialog title={bookmarkAsk.title} folders={bookmarks.value.folders} onSave={(c) => void saveBookmark(bookmarkAsk.url, c).catch(toastErr)} onClose={() => setBookmarkAsk(null)} />}
       {(packetOpen || packetRevision) && <LazyPacketDialog key={packetRevision?.snapshotId ?? "new-packet"} revisionLink={packetRevision ?? undefined}
         excerptOf={(id) => readerExcerpt(id, 1200)} onClose={() => { setPacketOpen(false); incomingPacketRevision.value = null; }} />}
       {walkthroughOpen && !walkthroughOn() && <LazyWalkthroughDialog onClose={() => setWalkthroughOpen(false)} />}
@@ -682,7 +688,7 @@ export function Main() {
               <span style={{ display: "flex", color: "var(--muted)" }}><Icon name="search" size={14} /></span>
               <span class="t">Zoom</span>
               <IconButton icon="minus" label="Zoom out" onClick={() => tab && void setZoom(tab.id, zoomed - 0.1)} />
-              <button type="button" class="num" aria-label="Reset zoom" onClick={() => tab && void setZoom(tab.id, 1)} style={{ border: 0, background: "transparent", minWidth: 42, fontSize: 12 }}>{Math.round(zoomed * 100)}%</button>
+              <button type="button" class="num" aria-label="Reset zoom" onClick={() => tab && void setZoom(tab.id, 1)} style={{ border: 0, background: "transparent", minWidth: 42, fontSize: "var(--fs-sm)" }}>{Math.round(zoomed * 100)}%</button>
               <IconButton icon="plus" label="Zoom in" onClick={() => tab && void setZoom(tab.id, zoomed + 0.1)} />
             </div>
           )}
@@ -794,18 +800,18 @@ function SitePanel({ tab, x, y, onClose }: { tab: { id: string; url: string; tit
   const status = sec === "secure" ? "Connection is secure" : sec === "insecure" ? "Connection is not secure" : sec === "local" ? "Local address on this device" : "Built-in page";
   return (
     <Popup label="Site information" x={x} y={y} width={300} onClose={onClose}>
-      <div style={{ display: "flex", gap: 10, alignItems: "center", padding: "8px 8px 10px" }}>
+      <div style={{ display: "flex", gap: "var(--sp-25)", alignItems: "center", padding: "var(--sp-2) var(--sp-2) var(--sp-25)" }}>
         <SiteTile url={tab.url} title={tab.title} size={24} />
-        <div style={{ minWidth: 0 }}><div style={{ fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis" }}>{host}</div>
-          <div style={{ fontSize: 12, color: sec === "secure" ? "var(--ok-ink)" : sec === "insecure" ? "var(--warn-ink)" : "var(--muted)" }}>{status}</div></div>
+        <div style={{ minWidth: 0 }}><div style={{ fontWeight: "var(--fw-semibold)", overflow: "hidden", textOverflow: "ellipsis" }}>{host}</div>
+          <div style={{ fontSize: "var(--fs-sm)", color: sec === "secure" ? "var(--ok-ink)" : sec === "insecure" ? "var(--warn-ink)" : "var(--muted)" }}>{status}</div></div>
       </div>
-      <div style={{ borderTop: "1px solid var(--hair)", padding: "10px 8px", display: "flex", flexDirection: "column", gap: 6 }}>
+      <div style={{ borderTop: "1px solid var(--hair)", padding: "var(--sp-25) var(--sp-2)", display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
         <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5 }}><span>Third-party cookies</span><Pill kind={settings.value.blockThirdPartyCookies ? "ok" : "warn"}>{settings.value.blockThirdPartyCookies ? "Blocked" : "Allowed"}</Pill></div>
-        <div class="muted" style={{ fontSize: 12 }}>Change this in the Browser's settings.{tab.private ? " This private tab keeps no cookies after it closes." : ""}</div>
+        <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Change this in the Browser's settings.{tab.private ? " This private tab keeps no cookies after it closes." : ""}</div>
       </div>
       {remembered.length > 0 && (
-        <div style={{ borderTop: "1px solid var(--hair)", padding: "8px 8px 6px" }}>
-          <div class="sec-title" style={{ padding: "0 0 4px" }}>Permissions you answered</div>
+        <div style={{ borderTop: "1px solid var(--hair)", padding: "var(--sp-2) var(--sp-2) var(--sp-15)" }}>
+          <div class="sec-title" style={{ padding: "0 0 var(--sp-1)" }}>Permissions you answered</div>
           {remembered.map(([p, d]) => (
             <div key={p} class="perm-row">
               <span class="t">{permissionName(p)}</span>
@@ -813,27 +819,27 @@ function SitePanel({ tab, x, y, onClose }: { tab: { id: string; url: string; tit
               <Button size="sm" kind="ghost" label={`Ask again for ${permissionName(p)}`} onClick={() => forgetAnswer(origin, p, tab.profile)}>Ask again</Button>
             </div>
           ))}
-          <div class="muted" style={{ fontSize: 11.5, paddingTop: 4 }}>Mini asks again the next time this site wants it.</div>
+          <div class="muted" style={{ fontSize: 11.5, paddingTop: "var(--sp-1)" }}>Mini asks again the next time this site wants it.</div>
         </div>
       )}
       {native && (
-        <div style={{ borderTop: "1px solid var(--hair)", padding: "8px 0 6px" }}>
+        <div style={{ borderTop: "1px solid var(--hair)", padding: "var(--sp-2) 0 var(--sp-15)" }}>
           <div class="sec-title">Saved logins</div>
-          {logins === null && <div class="muted" style={{ padding: "4px 8px", fontSize: 12.5 }}>Looking…</div>}
-          {logins?.length === 0 && <div class="muted" style={{ padding: "4px 8px", fontSize: 12.5 }}>No saved login for {host}.</div>}
+          {logins === null && <div class="muted" style={{ padding: "var(--sp-1) var(--sp-2)", fontSize: 12.5 }}>Looking…</div>}
+          {logins?.length === 0 && <div class="muted" style={{ padding: "var(--sp-1) var(--sp-2)", fontSize: 12.5 }}>No saved login for {host}.</div>}
           {logins?.map((l) => <MenuItem key={l.id} icon="key" sub={l.username} onClick={() => void fill(l.id)}>{l.title}</MenuItem>)}
-          {msg && <div style={{ padding: "4px 8px", fontSize: 12, color: "var(--danger-ink)" }}>{msg}</div>}
+          {msg && <div style={{ padding: "var(--sp-1) var(--sp-2)", fontSize: "var(--fs-sm)", color: "var(--danger-ink)" }}>{msg}</div>}
         </div>
       )}
       {!tab.private && !tab.agent && !!siteOf(tab.url) && engineList.value.filter((e) => e.available).length > 1 && (
-        <div style={{ borderTop: "1px solid var(--hair)", padding: "8px 0 6px" }}>
+        <div style={{ borderTop: "1px solid var(--hair)", padding: "var(--sp-2) 0 var(--sp-15)" }}>
           <div class="sec-title">Engine</div>
           <EngineItems tab={tab} onDone={onClose} />
         </div>
       )}
-      <div style={{ borderTop: "1px solid var(--hair)", padding: "4px 0 0" }}>
+      <div style={{ borderTop: "1px solid var(--hair)", padding: "var(--sp-1) 0 0" }}>
         <MenuItem icon="link" onClick={async () => { onClose(); mini.ui.toast((await copyText(tab.url)) ? "Link copied" : "Couldn't copy the link"); }}>Copy link</MenuItem>
-        <div class="muted" style={{ padding: "4px 8px 6px", fontSize: 11.5, wordBreak: "break-all" }} title={tab.url}>{displayUrl(tab.url)}</div>
+        <div class="muted" style={{ padding: "var(--sp-1) var(--sp-2) var(--sp-15)", fontSize: 11.5, wordBreak: "break-all" }} title={tab.url}>{displayUrl(tab.url)}</div>
       </div>
     </Popup>
   );

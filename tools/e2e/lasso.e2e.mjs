@@ -74,7 +74,7 @@ try {
   });
 
   await step("Copy puts the selected text on the clipboard", async () => {
-    await page.locator(`${PANEL} .ls-row`, { hasText: "Copy" }).first().click();
+    await page.locator(`${PANEL} [role="option"]`, { hasText: "Copy" }).first().click();
     await page.waitForTimeout(400);
     assert.equal(await page.evaluate(() => navigator.clipboard.readText()), "Hello");
   });

@@ -36,7 +36,7 @@ function ShortcutField({ value, onChange }: { value: string; onChange: (v: strin
     return () => window.removeEventListener("keydown", down, true);
   }, [rec]);
   return (
-    <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
+    <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap", justifyContent: "flex-end" }}>
       {rec ? <span class="muted" role="status" aria-live="polite">Press the keys… Esc cancels</span> : <Kbd>{shortcutLabel(value, platform)}</Kbd>}
       <Button size="sm" onClick={() => { setNote(""); setRec((r) => !r); }}>{rec ? "Cancel" : "Change"}</Button>
       {value !== DEFAULT_SHORTCUT && !rec && <Button size="sm" kind="ghost" onClick={() => { setNote(""); onChange(DEFAULT_SHORTCUT); }}>Reset</Button>}
@@ -116,7 +116,7 @@ export function VoiceSettings(props: PageProps) {
         <Setting id="voice-voice" title="Voice" sub="The voice Mini speaks with."
           control={<Select label="Voice" width={220} value={prefs.voice} options={voiceOptions} disabled={!canSpeak} onChange={(voice) => save({ voice })} />} />
         <Setting id="voice-rate" title="Speaking rate" sub="1× is normal speed."
-          control={<div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+          control={<div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}>
             <Select label="Speaking rate" width={100} value={String(VOICE_RATES.includes(prefs.rate) ? prefs.rate : 1)} options={VOICE_RATES.map((r) => ({ value: String(r), label: `${r}×` }))} disabled={!canSpeak} onChange={(r) => save({ rate: Number(r) })} />
             <Button size="sm" icon="play" disabled={!canSpeak} onClick={preview}>Preview</Button>
           </div>} />

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Empty, Spinner } from "@mini/kit";
+import { Banner, Button, Empty, Spinner } from "@mini/kit";
 import { findPage, newPage, type Page } from "../core/notebook";
 import { deletePage, listPages, savePage } from "../pages";
 import type { Store, SurfaceProps } from "../services";
@@ -85,11 +85,10 @@ export function Notebook(p: SurfaceProps) {
       <PageList pages={pages} selectedId={page?.id} query={query} onQuery={setQuery} onSelect={select} onNew={() => add(newPage("Untitled"))} />
       <main class="sf-main">
         {missing && (
-          <div role="alert" class="sf-banner">
-            <span>Page '{missing}' does not exist. Create it?</span>
+          <Banner tone="warn" layout="bleed" role="alert" action={<>
             <Button kind="primary" size="sm" onClick={() => add(newPage(missing))}>Create page</Button>
             <Button size="sm" onClick={() => setMissing(undefined)}>Not now</Button>
-          </div>
+          </>}>Page '{missing}' does not exist. Create it?</Banner>
         )}
         {page && (
           <NotebookPage key={page.id} page={page} pages={pages} services={p.services} inspect={p.inspect} onChange={change}

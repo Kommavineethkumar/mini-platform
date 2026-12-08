@@ -475,7 +475,7 @@ describe("4 · Images in the composer and in the thread", () => {
     const img = root.querySelector<HTMLImageElement>(".msg-user img.att-img")!;
     expect(img.getAttribute("src")).toBe(`data:image/png;base64,${B64}`);
     expect(img.alt).toBe("chart.png");
-    expect(root.querySelector(".msg-user .att .chip")!.textContent).toBe("Docs");
+    expect(root.querySelector(".msg-user .att .mini-chip")!.textContent).toBe("Docs");
   });
 
   it("readImage keeps small images as they are, and scales big ones down until they are light", async () => {

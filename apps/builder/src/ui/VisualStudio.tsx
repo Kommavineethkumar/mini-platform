@@ -1,5 +1,6 @@
 import { Inspector } from "./Inspector";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { Toolbar, ToolbarButton } from "@mini/kit";
 import {
   applyVisual,
   block,
@@ -265,7 +266,7 @@ export function VisualStudio({
           </ol>
         </aside>
         <div class="studio-center">
-          <div class="canvas-toolbar">
+          <Toolbar roving={false} class="canvas-toolbar">
             <b>
               {visual.intent === "bot"
                 ? "Flow canvas"
@@ -276,36 +277,36 @@ export function VisualStudio({
                     : "App screen"}
             </b>
             <span class="grow" />
-            <button class="btn" onClick={() => setPan(!pan)} aria-pressed={pan}>
+            <ToolbarButton kind="plain" onClick={() => setPan(!pan)} pressed={pan}>
               Pan
-            </button>
-            <button
-              class="btn"
-              aria-label="Zoom out"
+            </ToolbarButton>
+            <ToolbarButton
+              kind="plain"
+              label="Zoom out"
               onClick={() => setZoom(Math.max(25, zoom - 10))}
             >
               −
-            </button>
-            <button class="btn" onClick={() => setZoom(100)}>
+            </ToolbarButton>
+            <ToolbarButton kind="plain" onClick={() => setZoom(100)}>
               {zoom}%
-            </button>
-            <button
-              class="btn"
-              aria-label="Zoom in"
+            </ToolbarButton>
+            <ToolbarButton
+              kind="plain"
+              label="Zoom in"
               onClick={() => setZoom(Math.min(200, zoom + 10))}
             >
               +
-            </button>
-            <button
-              class="btn primary"
+            </ToolbarButton>
+            <ToolbarButton
+              kind="primary"
               onClick={() => {
                 if (!draft.visual) set(applyVisual(draft, visual));
                 onPreview();
               }}
             >
               Live interactive preview
-            </button>
-          </div>
+            </ToolbarButton>
+          </Toolbar>
           <div
             class={`canvas-viewport${pan ? " panning" : ""}`}
             ref={viewport}

@@ -63,8 +63,8 @@ export function IconButton({ icon, label, onClick, active, color, size = 16, dis
 export function Pill({ children, kind = "neutral", dot, icon }: { children?: ComponentChildren; kind?: Kind; dot?: boolean; icon?: IconName | string }) {
   const [bg, fg] = KIND[kind];
   return (
-    <span style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: textPx(11.5), lineHeight: 1, padding: "4px 8px", borderRadius: 999, background: bg, color: fg, whiteSpace: "nowrap", flex: "none", fontWeight: 500 }}>
-      {dot && <span style={{ width: 6, height: 6, borderRadius: "50%", background: fg }} />}
+    <span style={{ display: "inline-flex", alignItems: "center", gap: 5, fontSize: "var(--fs-meta)", lineHeight: 1, padding: "var(--sp-1) var(--sp-2)", borderRadius: "var(--r-pill)", background: bg, color: fg, boxShadow: kind === "neutral" ? "inset 0 0 0 var(--bw) var(--hair)" : undefined, whiteSpace: "nowrap", flex: "none", fontWeight: "var(--fw-semibold)" }}>
+      {dot && <span style={{ width: 6, height: 6, borderRadius: "var(--r-round)", background: fg }} />}
       {icon && <Icon name={icon} size={11} />}
       {children}
     </span>
@@ -73,7 +73,7 @@ export function Pill({ children, kind = "neutral", dot, icon }: { children?: Com
 
 export function Badge({ children, kind = "neutral" }: { children?: ComponentChildren; kind?: Kind }) {
   const [bg, fg] = KIND[kind];
-  return <span class="num" style={{ fontSize: "var(--fs-meta)", lineHeight: 1, padding: "3px 6px", borderRadius: 6, background: bg, color: fg, flex: "none" }}>{children}</span>;
+  return <span class="num" style={{ fontSize: "var(--fs-meta)", lineHeight: 1, padding: "3px var(--sp-15)", borderRadius: "var(--r-sm)", background: bg, color: fg, flex: "none" }}>{children}</span>;
 }
 
 export const Kbd = ({ children }: { children?: ComponentChildren }) => <span class="kbd">{children}</span>;
@@ -82,16 +82,16 @@ export function Toggle({ on, onChange, label, disabled }: { on: boolean; onChang
   return (
     <button type="button" role="switch" class="mini-switch" aria-checked={on} aria-label={label} disabled={disabled} onClick={() => onChange?.(!on)}
       style={{ position: "relative", width: 30, height: 18, flex: "none", border: 0, borderRadius: 9, background: on ? "var(--ok)" : "var(--fill2)", padding: 0, boxShadow: "inset 0 0 0 1px var(--hair)", opacity: disabled ? 0.45 : 1, transition: "background-color var(--dur-base) var(--ease)", boxSizing: "content-box", outlineOffset: 2 }}>
-      <span style={{ position: "absolute", left: 2, top: 2, width: 14, height: 14, borderRadius: "50%", background: "#fff", boxShadow: "0 0 0 .5px rgba(0,0,0,.12), 0 1px 2px rgba(0,0,0,.25)", transform: on ? "translateX(12px)" : "none", transition: "transform var(--dur-base) var(--ease)" }} />
+      <span style={{ position: "absolute", left: 2, top: 2, width: 14, height: 14, borderRadius: "var(--r-round)", background: "#fff", boxShadow: "0 0 0 .5px rgba(0,0,0,.12), 0 1px 2px rgba(0,0,0,.25)", transform: on ? "translateX(12px)" : "none", transition: "transform var(--dur-base) var(--ease)" }} />
     </button>
   );
 }
 
 export function Checkbox({ checked, onChange, label, sub, disabled }: { checked: boolean; onChange?: (v: boolean) => void; label: ComponentChildren; sub?: ComponentChildren; disabled?: boolean }) {
   return (
-    <label class="mini-check" style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: "var(--fs-body)", opacity: disabled ? 0.5 : 1, position: "relative" }}>
+    <label class="mini-check" style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", fontSize: "var(--fs-body)", opacity: disabled ? 0.5 : 1, position: "relative" }}>
       <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange?.((e.target as HTMLInputElement).checked)} style={{ position: "absolute", opacity: 0, width: 1, height: 1 }} />
-      <span class="box" aria-hidden="true" style={{ width: 16, height: 16, flex: "none", borderRadius: 4, marginTop: 1, display: "inline-flex", alignItems: "center", justifyContent: "center", transition: "background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease)", ...(checked ? { background: "var(--accent)", color: "var(--on-accent)" } : { boxShadow: "inset 0 0 0 1.5px var(--hair3)" }) }}>
+      <span class="box" aria-hidden="true" style={{ width: 16, height: 16, flex: "none", borderRadius: "var(--r-xs)", marginTop: 1, display: "inline-flex", alignItems: "center", justifyContent: "center", transition: "background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease)", ...(checked ? { background: "var(--accent)", color: "var(--on-accent)" } : { boxShadow: "inset 0 0 0 1.5px var(--hair3)" }) }}>
         {checked && <Icon name="check" size={11} />}
       </span>
       <span>{label}{sub && <span class="muted" style={{ display: "block", fontSize: "var(--fs-sm)" }}>{sub}</span>}</span>
@@ -101,9 +101,9 @@ export function Checkbox({ checked, onChange, label, sub, disabled }: { checked:
 
 export function Radio({ checked, onChange, label, sub, name }: { checked: boolean; onChange?: () => void; label: ComponentChildren; sub?: ComponentChildren; name?: string }) {
   return (
-    <label class="mini-radio" style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: "var(--fs-body)", position: "relative" }}>
+    <label class="mini-radio" style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", fontSize: "var(--fs-body)", position: "relative" }}>
       <input type="radio" name={name} checked={checked} onChange={() => onChange?.()} style={{ position: "absolute", opacity: 0, width: 1, height: 1 }} />
-      <span class="box" aria-hidden="true" style={{ width: 16, height: 16, flex: "none", marginTop: 1, borderRadius: "50%", boxShadow: `inset 0 0 0 ${checked ? "5px var(--accent)" : "1.5px var(--hair3)"}`, transition: "box-shadow var(--dur-base) var(--ease)" }} />
+      <span class="box" aria-hidden="true" style={{ width: 16, height: 16, flex: "none", marginTop: 1, borderRadius: "var(--r-round)", boxShadow: `inset 0 0 0 ${checked ? "5px var(--accent)" : "1.5px var(--hair3)"}`, transition: "box-shadow var(--dur-base) var(--ease)" }} />
       <span>{label}{sub && <span class="muted" style={{ display: "block", fontSize: "var(--fs-sm)" }}>{sub}</span>}</span>
     </label>
   );
@@ -193,7 +193,7 @@ export function Field(props: { label?: string; ariaLabel?: string; value: string
           onInput={(e) => props.onInput?.((e.target as HTMLInputElement).value)}
           onKeyDown={(e) => { if (e.key === "Enter") props.onEnter?.(); }}
           style={{ paddingLeft: props.icon ? 30 : undefined, fontFamily: props.mono ? "var(--mono)" : undefined, fontSize: props.mono ? 12 : undefined, boxShadow: props.error || props.invalid ? "0 0 0 1.5px var(--danger)" : undefined, opacity: props.disabled ? 0.55 : 1 }} />
-        {props.trailing && <span style={{ position: "absolute", right: 6, top: 0, bottom: 0, display: "flex", gap: 6, alignItems: "center" }}>{props.trailing}</span>}
+        {props.trailing && <span style={{ position: "absolute", right: 6, top: 0, bottom: 0, display: "flex", gap: "var(--sp-15)", alignItems: "center" }}>{props.trailing}</span>}
       </div>
       {props.error ? <div id={`${id}-d`} class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>{props.error}</div> : props.hint && <div id={`${id}-d`} class="hint">{props.hint}</div>}
     </div>
@@ -208,7 +208,7 @@ export function TextArea(props: { label?: string; ariaLabel?: string; value: str
       <textarea id={id} class="inp" rows={props.rows ?? 4} value={props.value} placeholder={props.placeholder} aria-label={props.label ? undefined : props.ariaLabel ?? props.placeholder} maxLength={props.maxLength} disabled={props.disabled}
         aria-describedby={props.hint ? `${id}-d` : undefined}
         onInput={(e) => props.onInput?.((e.target as HTMLTextAreaElement).value)}
-        style={{ height: "auto", padding: "8px 10px", resize: "vertical", fontFamily: props.mono ? "var(--mono)" : undefined }} />
+        style={{ height: "auto", padding: "var(--sp-2) var(--sp-25)", resize: "vertical", fontFamily: props.mono ? "var(--mono)" : undefined }} />
       {props.hint && <div id={`${id}-d`} class="hint">{props.hint}</div>}
     </div>
   );
@@ -286,11 +286,11 @@ const AVATAR_COLORS = ["#5b6cf0", "#d9822b", "#2c9f6b", "#c2477d", "#2b8fbd", "#
 export function Avatar({ name, size = 24, color }: { name: string; size?: number; color?: string }) {
   const initials = name.split(/\s+|@/).filter(Boolean).slice(0, 2).map((p) => p[0]!.toUpperCase()).join("") || "?";
   const c = color ?? AVATAR_COLORS[[...name].reduce((a, ch) => a + ch.charCodeAt(0), 0) % AVATAR_COLORS.length];
-  return <span aria-hidden="true" style={{ width: size, height: size, flex: "none", borderRadius: "50%", background: c, color: "#fff", fontSize: Math.round(size * 0.42), fontWeight: 600, display: "inline-flex", alignItems: "center", justifyContent: "center" }}>{initials}</span>;
+  return <span aria-hidden="true" style={{ width: size, height: size, flex: "none", borderRadius: "var(--r-round)", background: c, color: "#fff", fontSize: Math.round(size * 0.42), fontWeight: "var(--fw-semibold)", display: "inline-flex", alignItems: "center", justifyContent: "center" }}>{initials}</span>;
 }
 
 export function Who({ name, sub, size = 24 }: { name: string; sub?: ComponentChildren; size?: number }) {
-  return <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}><Avatar name={name} size={size} /><span style={{ lineHeight: 1.25 }}>{name}{sub && <span class="muted" style={{ fontSize: textPx(11.5), display: "block", lineHeight: 1.2 }}>{sub}</span>}</span></span>;
+  return <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-2)" }}><Avatar name={name} size={size} /><span style={{ lineHeight: 1.25 }}>{name}{sub && <span class="muted" style={{ fontSize: textPx(11.5), display: "block", lineHeight: 1.2 }}>{sub}</span>}</span></span>;
 }
 
 export function Tile({ icon, size = 28, color = "var(--ink)", bg = "var(--raised)", radius = 8, svg }: { icon?: IconName | string; size?: number; color?: string; bg?: string; radius?: number; svg?: string }) {
@@ -302,23 +302,23 @@ export function Tile({ icon, size = 28, color = "var(--ink)", bg = "var(--raised
 }
 
 export function Spinner({ size = 11, color = "var(--agent)" }: { size?: number; color?: string }) {
-  return <span class="mini-spin" role="progressbar" aria-label="Working" style={{ width: size, height: size, flex: "none", borderRadius: "50%", border: `1.6px solid var(--hair2)`, borderTopColor: color, boxSizing: "border-box", display: "inline-block" }} />;
+  return <span class="mini-spin" role="progressbar" aria-label="Working" style={{ width: size, height: size, flex: "none", borderRadius: "var(--r-round)", border: `1.6px solid var(--hair2)`, borderTopColor: color, boxSizing: "border-box", display: "inline-block" }} />;
 }
 
-export const Dot = ({ color = "var(--agent)", size = 7 }: { color?: string; size?: number }) => <span style={{ width: size, height: size, flex: "none", borderRadius: "50%", background: color, display: "inline-block" }} />;
+export const Dot = ({ color = "var(--agent)", size = 7 }: { color?: string; size?: number }) => <span style={{ width: size, height: size, flex: "none", borderRadius: "var(--r-round)", background: color, display: "inline-block" }} />;
 
 export function Stat({ n, unit, label, size = 30 }: { n: ComponentChildren; unit?: string; label?: ComponentChildren; size?: number }) {
   return (
     <div>
-      <div class="num" style={{ fontSize: textPx(size), fontWeight: 600, lineHeight: 1.05 }}>{n}{unit && <span style={{ fontSize: textPx(Math.round(size * 0.45)), color: "var(--muted)", fontWeight: 500 }}> {unit}</span>}</div>
-      {label && <div style={{ fontSize: "var(--fs-sm)", color: "var(--muted)", marginTop: 4 }}>{label}</div>}
+      <div class="num" style={{ fontSize: textPx(size), fontWeight: "var(--fw-semibold)", lineHeight: 1.05 }}>{n}{unit && <span style={{ fontSize: textPx(Math.round(size * 0.45)), color: "var(--muted)", fontWeight: "var(--fw-medium)" }}> {unit}</span>}</div>
+      {label && <div style={{ fontSize: "var(--fs-sm)", color: "var(--muted)", marginTop: "var(--sp-1)" }}>{label}</div>}
     </div>
   );
 }
 
 export function StepsBar({ done, total, current, height = 6 }: { done: number; total: number; current?: number; height?: number }) {
   return (
-    <div style={{ display: "flex", gap: 4 }} role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done}>
+    <div style={{ display: "flex", gap: "var(--sp-1)" }} role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done}>
       {Array.from({ length: total }, (_, i) => <span style={{ flex: 1, height, borderRadius: height / 2, background: i < done ? "var(--ink)" : i === current ? "var(--agent)" : "var(--hair2)", transition: "background-color var(--dur-layout) var(--ease)" }} />)}
     </div>
   );
@@ -345,8 +345,8 @@ export function HeatGrid({ days, cell = 11, gap = 3 }: { days: number[]; cell?: 
 export function Bars({ values, width = 200, height = 60, highlight }: { values: number[]; width?: number; height?: number; highlight?: number }) {
   const max = Math.max(1, ...values);
   return (
-    <div style={{ display: "flex", alignItems: "flex-end", gap: 2, height, width }} role="img" aria-label="Bar chart">
-      {values.map((v, i) => <span style={{ flex: 1, height: Math.max(2, Math.round((v / max) * height)), borderRadius: "2px 2px 1px 1px", background: highlight === i ? "var(--agent)" : "var(--ink)", opacity: highlight === undefined || highlight === i ? 1 : 0.55 }} />)}
+    <div style={{ display: "flex", alignItems: "flex-end", gap: "var(--sp-05)", height, width }} role="img" aria-label="Bar chart">
+      {values.map((v, i) => <span style={{ flex: 1, height: Math.max(2, Math.round((v / max) * height)), borderRadius: "var(--r-2xs) var(--r-2xs) 1px 1px", background: highlight === i ? "var(--agent)" : "var(--ink)", opacity: highlight === undefined || highlight === i ? 1 : 0.55 }} />)}
     </div>
   );
 }
@@ -374,14 +374,14 @@ export function Card({ children, style, onClick, selected }: { children?: Compon
   return (
     <div ref={ref} class="card" role={button ? "button" : undefined} tabIndex={button ? 0 : undefined} aria-current={button && selected ? "true" : undefined}
       onClick={onClick} onKeyDown={button ? press : undefined}
-      style={{ padding: 14, boxShadow: selected ? "0 0 0 1.5px var(--sys-accent), var(--card-shadow)" : undefined, ...style }}>{children}</div>
+      style={{ padding: "var(--sp-35)", boxShadow: selected ? "0 0 0 1.5px var(--sys-accent), var(--card-shadow)" : undefined, ...style }}>{children}</div>
   );
 }
 
 export function Section({ title, sub, right, children, gap = 10 }: { title: ComponentChildren; sub?: ComponentChildren; right?: ComponentChildren; children?: ComponentChildren; gap?: number }) {
   return (
     <section style={{ display: "flex", flexDirection: "column", gap }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
         <h3 style={{ margin: 0, fontSize: "var(--fs-title)", fontWeight: 650, lineHeight: 1.3 }}>{title}</h3>
         {sub && <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{sub}</span>}
         <span style={{ flex: 1 }} />
@@ -394,26 +394,28 @@ export function Section({ title, sub, right, children, gap = 10 }: { title: Comp
 
 export function SettingRow({ title, sub, control, first }: { title: ComponentChildren; sub?: ComponentChildren; control?: ComponentChildren; first?: boolean }) {
   return (
-    <div style={{ display: "flex", alignItems: "center", gap: 16, padding: "12px 0", borderTop: first ? "none" : "1px solid var(--hair)" }}>
+    <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-4)", padding: "var(--sp-3) 0", borderTop: first ? "none" : "1px solid var(--hair)" }}>
       <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ fontSize: "var(--fs-body)", fontWeight: 500 }}>{title}</div>
-        {sub && <div class="muted" style={{ fontSize: "var(--fs-sm)", marginTop: 2 }}>{sub}</div>}
+        <div style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-medium)" }}>{title}</div>
+        {sub && <div class="muted" style={{ fontSize: "var(--fs-sm)", marginTop: "var(--sp-05)" }}>{sub}</div>}
       </div>
       {control}
     </div>
   );
 }
 
+/** A page's title row. In a narrow pane `right` (its buttons) wraps under the title instead of squeezing the title and
+ *  subtitle to a word per line: the title block asks for at least about 16 characters' room before it shares the row. */
 export function PageHead({ title, sub, right, icon, count }: { title: ComponentChildren; sub?: ComponentChildren; right?: ComponentChildren; icon?: IconName | string; count?: ComponentChildren }) {
   return (
-    <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+    <div class="mini-pagehead" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-3)" }}>
       {icon && <Tile icon={icon} size={34} radius={10} />}
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+      <div class="mini-pagehead-title" style={{ flex: "1 1 16em", minWidth: 0 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
           <h1 class="t-head" style={{ margin: 0 }}>{title}</h1>
           {count !== undefined && <Badge>{count}</Badge>}
         </div>
-        {sub && <div class="muted" style={{ fontSize: textPx(12.5), marginTop: 2 }}>{sub}</div>}
+        {sub && <div class="muted" style={{ fontSize: textPx(12.5), marginTop: "var(--sp-05)" }}>{sub}</div>}
       </div>
       {right}
     </div>
@@ -422,19 +424,19 @@ export function PageHead({ title, sub, right, icon, count }: { title: ComponentC
 
 export function SubNav<T extends string>({ title, items, value, onChange, header, footer, width = 224 }: { title?: string; items: ({ group: string } | { value: T; label: string; icon: IconName | string; right?: ComponentChildren })[]; value: T; onChange: (v: T) => void; header?: ComponentChildren; footer?: ComponentChildren; width?: number }) {
   return (
-    <nav aria-label={title ?? "Sections"} style={{ width, flex: "none", borderRight: "1px solid var(--hair)", display: "flex", flexDirection: "column", paddingBottom: 8, overflow: "auto" }}>
+    <nav aria-label={title ?? "Sections"} style={{ width, flex: "none", borderRight: "var(--bw) solid var(--hair)", background: "var(--wash)", display: "flex", flexDirection: "column", paddingBottom: "var(--sp-2)", overflow: "auto" }}>
       {header}
-      {title && <div style={{ padding: "25px 14px 8px", fontWeight: 650, fontSize: "var(--fs-title)", letterSpacing: "var(--track-title)" }}>{title}</div>}
+      {title && <div style={{ padding: "25px var(--sp-35) var(--sp-2)", fontWeight: 650, fontSize: "var(--fs-title)", letterSpacing: "var(--track-title)" }}>{title}</div>}
       <div style={{ flex: 1 }}>
         {items.map((it) =>
           "group" in it ? (
-            <div class="sec" style={{ padding: "12px 12px 4px" }}>{it.group}</div>
+            <div class="sec" style={{ padding: "var(--sp-3) var(--sp-3) var(--sp-1)" }}>{it.group}</div>
           ) : (
             <button type="button" class="row" onClick={() => onChange(it.value)} aria-current={it.value === value ? "page" : undefined}
-              style={{ margin: "0 6px", width: "calc(100% - 12px)", border: 0, textAlign: "left", background: it.value === value ? "var(--sel)" : "transparent", fontWeight: it.value === value ? 600 : 400 }}>
-              <span style={{ color: it.value === value ? "var(--ink)" : "var(--muted)", display: "flex" }}><Icon name={it.icon} size={14} /></span>
+              style={{ margin: "0 var(--sp-15)", width: "calc(100% - 12px)", border: 0, textAlign: "left", fontSize: "var(--fs-sm)", background: it.value === value ? "var(--info-wash)" : "transparent", color: it.value === value ? "var(--accent)" : undefined, fontWeight: it.value === value ? "var(--fw-semibold)" : "var(--fw-regular)" }}>
+              <span style={{ color: it.value === value ? "var(--accent)" : "var(--muted)", display: "flex" }}><Icon name={it.icon} size={14} /></span>
               <span class="t">{it.label}</span>
-              {it.right !== undefined && <span style={{ fontSize: textPx(11.5), color: "var(--muted)" }}>{it.right}</span>}
+              {it.right !== undefined && <span class="num" style={{ fontSize: "var(--fs-micro)", fontWeight: "var(--fw-semibold)", lineHeight: "var(--lh-flat)", padding: "0 var(--sp-15)", borderRadius: "var(--r-pill)", background: "var(--accent)", color: "var(--on-accent)" }}>{it.right}</span>}
             </button>
           ),
         )}
@@ -500,7 +502,7 @@ export const Skeleton = ({ width = "100%", height = 10, radius = 5 }: { width?: 
 export function ErrorNote({ error, id }: { error: { message?: string; code?: string } | string | null | undefined; id?: string }) {
   if (!error) return null;
   const msg = typeof error === "string" ? error : error.message ?? String(error.code);
-  return <div id={id} role="alert" style={{ display: "flex", gap: 8, alignItems: "flex-start", padding: "9px 12px", borderRadius: 10, background: "var(--danger-wash)", color: "var(--danger-ink)", fontSize: textPx(12.5) }}><Icon name="warn" size={14} />{msg}</div>;
+  return <div id={id} role="alert" style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", padding: "9px var(--sp-3)", borderRadius: "var(--r-lg)", background: "var(--danger-wash)", color: "var(--danger-ink)", fontSize: textPx(12.5) }}><Icon name="warn" size={14} />{msg}</div>;
 }
 
 // ---------------------------------------------------------------- overlays
@@ -823,7 +825,7 @@ export function Locked({ text = "Managed by your organisation" }: { text?: strin
 
 export function KV({ rows, keyWidth = 140 }: { rows: [ComponentChildren, ComponentChildren][]; keyWidth?: number }) {
   return (
-    <div style={{ display: "grid", gridTemplateColumns: `${keyWidth}px 1fr`, rowGap: 9, columnGap: 12, fontSize: textPx(12.5) }}>
+    <div style={{ display: "grid", gridTemplateColumns: `${keyWidth}px 1fr`, rowGap: 9, columnGap: "var(--sp-3)", fontSize: textPx(12.5) }}>
       {rows.map(([k, v]) => <><span class="muted">{k}</span><span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{v}</span></>)}
     </div>
   );

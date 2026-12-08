@@ -5,7 +5,7 @@
 // retries with anyone else's credentials. Cookies, page contents, form values, private tabs and keystrokes never leave.
 import { signal } from "@preact/signals";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Dialog, Field, Icon } from "@mini/kit";
+import { Banner, Button, Dialog, Field, Icon } from "@mini/kit";
 import { inspectTeamRoomRecovery, type TeamRoomRecoveryState } from "@mini/sdk";
 import { followPhase, followTarget, landingProblem, stepFrom, walkthroughProblem, type FollowState, type WalkthroughMeta, type WalkthroughPerson, type WalkthroughStep } from "../core/walkthrough";
 import { hostOf } from "../core/url";
@@ -756,16 +756,16 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
   return (
     <Dialog title="Live walkthrough" sub="Share pages with teammates in your project. They open each page in their own Browser, with their own sign-in." width={480} onClose={dismiss}
       footer={<Button onClick={dismiss}>Cancel</Button>}>
-      <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-        <section aria-label="Start a walkthrough" style={{ display: "flex", gap: 8, alignItems: "flex-end" }}>
+      <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)" }}>
+        <section aria-label="Start a walkthrough" style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-end" }}>
           <div style={{ flex: 1 }}><Field label="Start a walkthrough" value={title} onInput={setTitle} placeholder="Walkthrough title" disabled={busy || savedBusy} onEnter={() => void start()} /></div>
           <Button kind="primary" disabled={busy || savedBusy} onClick={() => void start()}>Start</Button>
         </section>
-        <section aria-label="Join a walkthrough" style={{ display: "flex", gap: 8, alignItems: "flex-end" }}>
+        <section aria-label="Join a walkthrough" style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-end" }}>
           <div style={{ flex: 1 }}><Field label="Join with an invite code" value={code} onInput={setCode} placeholder="walkthrough:…" mono disabled={busy || savedBusy} onEnter={() => void join()} /></div>
           <Button disabled={busy || savedBusy || !code.trim()} onClick={() => void join()}>Join</Button>
         </section>
-        {saved && <section aria-label="Saved walkthrough" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+        {saved && <section aria-label="Saved walkthrough" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-2)" }}>
           <span>Saved walkthrough from this project</span>
           <Button disabled={savedBusy || busy} onClick={() => void doSaved("check")}>Check saved walkthrough</Button>
           {canResume && <Button kind="primary" disabled={savedBusy || busy} onClick={() => void doSaved("resume")}>Resume paused</Button>}
@@ -774,7 +774,7 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
         {pendingShare && <section aria-label="Unconfirmed walkthrough share">
           <Button disabled={savedBusy || busy} onClick={() => void checkPendingShare()}>Check recorded share</Button>
         </section>}
-        {presentation && <section aria-label="Saved presentation" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+        {presentation && <section aria-label="Saved presentation" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-2)" }}>
           <span>Saved presentation from this project</span>
           <Button disabled={savedBusy || busy} onClick={() => void doPresentation("check")}>Check saved presentation</Button>
           <Button disabled={savedBusy || busy} onClick={() => void doPresentation("forget")}>Forget saved presentation</Button>
@@ -842,7 +842,7 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
         </section>}
         {presentationNote && <p role="status">{presentationNote}</p>}
         {savedNote && <p role="status">{savedNote}</p>}
-        {error && <div role="alert" style={{ fontSize: 12, color: "var(--danger-ink)" }}>{error}</div>}
+        {error && <div role="alert" style={{ fontSize: "var(--fs-sm)", color: "var(--danger-ink)" }}>{error}</div>}
       </div>
     </Dialog>
   );
@@ -983,17 +983,17 @@ function PresenterBar({ s }: { s: PresenterSession }) {
         {ownBinding?.person === presenter.self.id && <Button size="sm" disabled={ending || queuedEnd || endRefused || s.room.status !== "live"} onClick={() => void remember()}>Remember as presenter</Button>}
         <Button size="sm" disabled={ending || queuedEnd} onClick={() => void end()}>{queuedEnd ? "End queued" : ending ? "Ending…" : "End"}</Button>
       </div>
-      {note && <div class="br-note" role="status"><Icon name="info" size={13} /><span style={{ flex: 1 }}>{note}</span></div>}
+      {note && <Banner class="br-note" layout="bleed" role="status">{note}</Banner>}
       {(waiting.length > 0 || followers.length > 0) && (
         <ul aria-label="People in this walkthrough" class="prompt-bar" style={{ listStyle: "none", flexWrap: "wrap" }}>
           {waiting.map((p) => (
-            <li key={p.id} style={{ display: "flex", gap: 6, alignItems: "center" }}>
+            <li key={p.id} style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }}>
               <span>{p.name} <span class="muted">wants to join</span></span>
               <Button size="sm" disabled={ending || queuedEnd || endRefused} label={`Invite ${p.name}`} onClick={() => { if (isCurrent()) void presenter.invite([p]).catch((e: Error) => setNote(e.message)); }}>Invite</Button>
             </li>
           ))}
           {followers.map((f) => (
-            <li key={f.id} style={{ display: "flex", gap: 6, alignItems: "center" }}>
+            <li key={f.id} style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }}>
               <span>{f.name} <span class="muted">{followerText(f)}</span></span>
               <Button size="sm" label={`Remove ${f.name}`} onClick={() => { if (isCurrent()) void presenter.revoke(f.id).catch((e: Error) => setNote(e.message)); }}>Remove</Button>
             </li>
@@ -1048,11 +1048,10 @@ function TeammateBar({ s }: { s: TeammateSession }) {
         <Button size="sm" onClick={leave}>{over ? "Close" : "Leave"}</Button>
       </div>
       {state.blocked && !over && (
-        <div class="br-note" role="alert">
-          <Icon name="warn" size={13} />
-          <span style={{ flex: 1 }}>You can't open step {state.blocked.seq} ({hostOf(state.blocked.url)}) with your own sign-in: {state.blocked.reason}. It was not opened with the presenter's.</span>
-          {state.mode === "following" && <Button size="sm" onClick={() => { if (following(follower)) follower.rejoin(); }}>Try again</Button>}
-        </div>
+        <Banner class="br-note" layout="bleed" tone="warn" role="alert"
+          action={state.mode === "following" ? <Button size="sm" onClick={() => { if (following(follower)) follower.rejoin(); }}>Try again</Button> : undefined}>
+          You can't open step {state.blocked.seq} ({hostOf(state.blocked.url)}) with your own sign-in: {state.blocked.reason}. It was not opened with the presenter's.
+        </Banner>
       )}
     </section>
   );

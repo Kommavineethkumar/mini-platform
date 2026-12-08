@@ -2,7 +2,7 @@
 // send one direct message; too large for a message, it offers the layout as a file instead. Team: pick the workspace or project
 // (only those the person manages), suggested or fixed, and the parts. The Portal enforces both again.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { useOverlayHold } from "@mini/kit";
+import { Banner, useOverlayHold } from "@mini/kit";
 import "./shareLayout.css";
 import { PART_LABEL, fits, partsOf, pickParts, type PartName } from "@mini/types/layoutBundle";
 import { findPeople, layoutFile, manageable, publishTeam, shareDialog, shareTo, sharingBusy, type Mode, type Person } from "../state/sharedLayouts";
@@ -111,8 +111,8 @@ function Dialog() {
           ))}
         </div>
 
-        {!fit.ok && parts.length > 0 && <div class="sl-msg warn" role="alert">{fit.message}</div>}
-        {msg && <div class={`sl-msg${msg.warn ? " warn" : ""}`} role="status">{msg.text}</div>}
+        {!fit.ok && parts.length > 0 && <Banner tone="danger">{fit.message}</Banner>}
+        {msg && <Banner tone={msg.warn ? "danger" : "info"} role="status">{msg.text}</Banner>}
         <div class="sl-ft">
           {d.mode === "person" && !fit.ok && parts.length > 0 && <button type="button" class="sl-btn" onClick={asFile}>Save as a file instead</button>}
           <span class="grow" />

@@ -66,7 +66,7 @@ export function Detail({ recipe, presetInputs, installed, onClose, onEdit, onRou
         <Button icon="clock" onClick={() => onRoutine(values)}>Make it a routine</Button>
         <Button kind="primary" icon="play" onClick={run} disabled={busy || missing.length > 0}>{busy ? "Running…" : "Run"}</Button>
       </>}>
-      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
         <AppTiles recipe={recipe} installed={installed} />
         <span style={{ flex: 1 }} />
         <Pill icon="shield" kind={recipe.mode === "full" ? "warn" : "neutral"}>{MODE_INFO[recipe.mode].label} mode</Pill>
@@ -97,7 +97,7 @@ export function Detail({ recipe, presetInputs, installed, onClose, onEdit, onRou
         <div>
           <div class="lbl">Prompt for the agent</div>
           <div class="rc-prompt" aria-label="Prompt preview">{preview}</div>
-          <div class="rc-sub" style={{ marginTop: 6 }}>{MODE_INFO[recipe.mode].sub}{agentMissing ? " Install the Agent app to run this part." : ""}</div>
+          <div class="rc-sub" style={{ marginTop: "var(--sp-15)" }}>{MODE_INFO[recipe.mode].sub}{agentMissing ? " Install the Agent app to run this part." : ""}</div>
         </div>
       )}
       {preview && !agentMissing && (

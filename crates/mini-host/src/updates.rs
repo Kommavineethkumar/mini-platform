@@ -397,6 +397,19 @@ pub fn decorate(state: &HostState, eff: &policy::Effective, visible: &[Installed
     flatten_listing(&mut v);
     decorate_flat(state, eff, visible, suggested, v, &Known::default())
 }
+/// `{version, blockedAt}` when the installed copy is a version this entry's portal names in `blockedVersions` (the portal
+/// operator blocked it everywhere), else `null`. Only an installed copy from that same portal counts: a bundled or dev copy
+/// with the same number is not the blocked package. The Library card shows it as Blocked; who blocked it is never sent.
+fn blocked_installed(v: &Value, installed: Option<&InstalledApp>) -> Value {
+    let Some(app) = installed else { return Value::Null };
+    if v["source"].as_str() != Some(app.source.as_str()) {
+        return Value::Null;
+    }
+    v["blockedVersions"].as_array().into_iter().flatten()
+        .find(|b| b["version"].as_str() == Some(app.version.as_str()))
+        .map(|b| json!({"version": app.version, "blockedAt": b["blockedAt"]}))
+        .unwrap_or(Value::Null)
+}
 /// [`decorate`] for an entry that `flatten_listing` already ran on (a clone of a cached local entry, or a portal entry).
 fn decorate_flat(state: &HostState, eff: &policy::Effective, visible: &[InstalledApp], suggested: bool, mut v: Value, known: &Known) -> Value {
     #[cfg(test)]
@@ -405,6 +418,7 @@ fn decorate_flat(state: &HostState, eff: &policy::Effective, visible: &[Installe
     let installed = visible.iter().find(|a| a.id == pid);
     v["installed"] = json!(installed.is_some());
     v["installedVersion"] = json!(installed.map(|a| a.version.clone()));
+    v["blocked"] = blocked_installed(&v, installed);
     v["suggested"] = json!(suggested);
     let pin = pin_of(eff, &pid);
     let mut version = v["version"].as_str().unwrap_or_default().to_string();
@@ -1420,6 +1434,36 @@ mod tests {
         old.manifest.version = "0.0.1".into();
         state.store.app_upsert(&old).unwrap();
         ids
+    }
+
+    /// The Library card's Blocked pill: an entry is `blocked` only when the copy installed here is a version that same portal
+    /// names in `blockedVersions`; the newest allowed version on offer is not an update of a newer blocked copy.
+    #[test]
+    fn decorate_marks_an_installed_copy_whose_version_the_portal_blocked() {
+        let (_dir, state) = host();
+        let ids = install_some(&state, 1);
+        let user = Scope { kind: mini_contract::ScopeKind::User, id: None };
+        let mut app = state.store.app_get(&ids[0], &user).unwrap().unwrap();
+        app.source = "portal:acct".into();
+        app.version = "1.0.0".into();
+        let ctx = state.current_context().unwrap();
+        let eff = policy::effective(&state, &ctx);
+        let entry = |source: &str, blocked: Value| json!({
+            "packageId": ids[0], "version": "0.9.2", "name": "Term", "source": source, "manifest": {"id": ids[0], "version": "0.9.2"},
+            "blockedVersions": blocked,
+        });
+        let on = decorate(&state, &eff, std::slice::from_ref(&app), false, entry("portal:acct", json!([{"version": "1.0.0", "blockedAt": 5}, {"version": "0.8.0", "blockedAt": 2}])));
+        assert_eq!(on["blocked"], json!({"version": "1.0.0", "blockedAt": 5}));
+        assert_eq!(on["installedVersion"], "1.0.0");
+        assert_eq!(on["updateAvailable"], false);
+        // another blocked version, another portal, or nothing installed: not blocked
+        let other = decorate(&state, &eff, std::slice::from_ref(&app), false, entry("portal:acct", json!([{"version": "0.8.0", "blockedAt": 2}])));
+        assert_eq!(other["blocked"], Value::Null);
+        let elsewhere = decorate(&state, &eff, std::slice::from_ref(&app), false, entry("portal:other", json!([{"version": "1.0.0", "blockedAt": 5}])));
+        assert_eq!(elsewhere["blocked"], Value::Null);
+        let none = decorate(&state, &eff, &[], false, entry("portal:acct", json!([{"version": "1.0.0", "blockedAt": 5}])));
+        assert_eq!(none["blocked"], Value::Null);
+        assert_eq!(none["installed"], false);
     }
 
     /// `CATALOG_SNAPSHOT=<file> cargo test -p mini-host --lib snapshot_catalogue -- --ignored`: writes what `/catalog`, `/updates`

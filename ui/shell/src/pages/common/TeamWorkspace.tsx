@@ -46,8 +46,8 @@ export function TeamWorkspace({ gap, onDone }: { gap: TeamGap; onDone?: () => vo
   };
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 12, minWidth: 0 }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)", minWidth: 0 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", minWidth: 0 }}>
         <Pill kind="ok" dot>Connected</Pill>
         <span class="muted ell" style={{ fontSize: textPx(12.5) }}>{gap.account.user.email} · {where}</span>
       </div>

@@ -44,7 +44,7 @@ export function CodeEditor({ draft, set, issues, file, onFile }: { draft: Draft;
       </div>
       <textarea class="code mono" spellcheck={false} autocapitalize="off" autocomplete="off" wrap="off" value={text} aria-label={`Edit ${cur.path} (${cur.lang})`}
         aria-describedby="ed-help" onInput={(e) => set(setFile(draft, cur.key, (e.target as HTMLTextAreaElement).value))} />
-      <p id="ed-help" class="muted small">Tab moves to the next control. The preview updates as you type.</p>
+      <p id="ed-help" class="muted small">Tab moves to the next control. The preview updates as you type, or at once with ⌘S.</p>
       {mine.length > 0 && (
         <ul class="ed-issues" aria-label="Problems in this file">
           {mine.map((i, k) => <li key={k}><b>{i.severity === "error" ? "Error" : "Check"}</b> {i.message}</li>)}

@@ -118,7 +118,7 @@ describe("the Catalog panel", () => {
     await act(async () => { input.value = "runs widget"; input.dispatchEvent(new Event("input", { bubbles: true })); });
     expect([...root.querySelectorAll<HTMLElement>(".cat-card")].map((c) => c.dataset.entry)).toEqual(["a:dev.mini.agent:runs"]);
     await act(async () => { input.value = ""; input.dispatchEvent(new Event("input", { bubbles: true })); });
-    await act(async () => { [...root.querySelectorAll<HTMLButtonElement>(".cat-chip")].find((b) => b.textContent === "notes")!.click(); });
+    await act(async () => { [...root.querySelectorAll<HTMLButtonElement>('[aria-label="Show widgets from"] button')].find((b) => b.textContent === "notes")!.click(); });
     expect([...root.querySelectorAll<HTMLElement>(".cat-card")].map((c) => c.dataset.entry)).toEqual(["a:dev.mini.notes:pinned"]);
   });
 

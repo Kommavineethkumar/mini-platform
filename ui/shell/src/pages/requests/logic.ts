@@ -254,3 +254,12 @@ export function rowTitle(r: ApprovalRequest, apps: AppNames): string {
 
 /** Whether the person can decide: only when routed to them and still waiting. */
 export const decidable = (r: ApprovalRequest, now: number) => r.status === "pending" && r.routedTo === "user" && r.expiresAt > now;
+
+/** The request a route points at: `request` (sent by the Dashboard; the island and toast open Requests without one), then `id`, then the `sub` path segment. */
+export function routeRequestId(params: Record<string, unknown> | undefined): string | undefined {
+  for (const k of ["request", "id", "sub"]) {
+    const v = params?.[k];
+    if (typeof v === "string" && v) return v;
+  }
+  return undefined;
+}

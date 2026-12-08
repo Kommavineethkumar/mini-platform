@@ -47,7 +47,7 @@ export function QuicklinksEditor({ value, save }: QuicklinksProps) {
           </div>
         );
       })}
-      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)" }}>
         <Button size="sm" icon="plus" onClick={() => setRows((r) => [...r, { title: "", url: "" }])}>Add quicklink</Button>
         <span class="muted" style={{ fontSize: "var(--fs-sm)" }} role="status" aria-live="polite">{status}</span>
       </div>

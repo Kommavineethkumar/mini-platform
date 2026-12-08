@@ -1,3 +1,4 @@
+import { Chip } from "@mini/kit";
 import { useState } from "preact/hooks";
 import { AGENT_APP_ID, isObj } from "../model";
 import type { RemoteCtl } from "./state";
@@ -90,7 +91,7 @@ export function LiveOutput({ ctl }: { ctl: RemoteCtl }) {
             maxHeight: 220,
             overflow: "auto",
             whiteSpace: "pre-wrap",
-            fontSize: 12,
+            fontSize: "var(--fs-sm)",
           }}
           aria-label="Recent session output"
         >
@@ -98,15 +99,12 @@ export function LiveOutput({ ctl }: { ctl: RemoteCtl }) {
         </pre>
       )}
       {!terminal && (
-        <button
-          type="button"
-          class={`chip follow lo-follow${follow ? " on" : ""}`}
-          aria-pressed={follow}
+        <Chip
+          class="lo-follow"
+          pressed={follow}
           title={follow ? "Following: your desktop shows the chat you prompt. Tap to stop" : "Not following: prompts run without switching your desktop. Tap to follow"}
           onClick={() => setFollow(!follow)}
-        >
-          {follow ? "Following on desktop" : "Follow on desktop"}
-        </button>
+        >{follow ? "Following on desktop" : "Follow on desktop"}</Chip>
       )}
       <label class="field">
         {chosen?.kind === "terminal"

@@ -56,7 +56,7 @@ function PolicyForm({ v, onSaved }: { v: OrgFederation; onSaved: (v: OrgFederati
     <Section title="Mail outside the organisation" sub={v.portal.host ? `this portal is ${v.portal.host}` : "only this portal's own organisations"}
       right={<Button kind="primary" disabled={busy || !dirty || !!errors.allow || !!errors.deny} onClick={save}>Save federation settings</Button>}>
       <Toggle label="Exchange mail and direct messages with the portals and organisations below" on={d.enabled} onChange={(x) => set("enabled", x)} />
-      <div style={{ maxWidth: 560, display: "flex", flexDirection: "column", gap: 12 }}>
+      <div style={{ maxWidth: 560, display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
         <div>
           <TextArea label="Allow" rows={3} mono value={d.allow} onInput={(x) => set("allow", x)} placeholder={"partner.example.com\nlocal/research"} />
           <div class="hint">{errors.allow ? <Problem text={errors.allow} /> : ENTRY_HINT}</div>
@@ -67,7 +67,7 @@ function PolicyForm({ v, onSaved }: { v: OrgFederation; onSaved: (v: OrgFederati
         </div>
         <Note icon="info">Both sides have to allow each other. Mail from another portal never starts a bot on its own: it waits for the bot's owner. Channels stay inside the organisation.</Note>
       </div>
-      {v.policy.updatedAt ? <div class="muted" style={{ fontSize: 12 }}>Last changed {fmtTime(v.policy.updatedAt)}.</div> : null}
+      {v.policy.updatedAt ? <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Last changed {fmtTime(v.policy.updatedAt)}.</div> : null}
     </Section>
   );
 }

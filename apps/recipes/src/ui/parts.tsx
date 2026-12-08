@@ -118,7 +118,7 @@ export const StatusPill = ({ status }: { status?: string | null }) => {
 function stepLine(s: StepResult) {
   const icon = s.status === "ok" ? "check" : s.status === "skipped" ? "minus" : "warn";
   return (
-    <div style={{ display: "flex", gap: 6, alignItems: "baseline" }}>
+    <div style={{ display: "flex", gap: "var(--sp-15)", alignItems: "baseline" }}>
       <Icon name={icon} size={11} color={s.status === "ok" ? "var(--ok-ink)" : s.status === "skipped" ? "var(--muted)" : "var(--danger-ink)"} />
       <span style={{ flex: 1, minWidth: 0 }}>{s.label ?? s.action}{s.error ? <span class="rc-sub"> · {s.error}</span> : null}{s.note ? <span class="rc-sub"> · {s.note}</span> : null}</span>
       <span class="rc-mono">{s.ms} ms</span>
@@ -130,7 +130,7 @@ export function RunResult({ run }: { run: RunRecord }) {
   const tone = run.status === "ok" || run.status === "handoff" ? "good" : run.status === "skipped" ? "" : "bad";
   return (
     <div class={`rc-result ${tone}`} role="status">
-      <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+      <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}>
         <StatusPill status={run.status} />
         <span style={{ flex: 1 }}>{run.summary}</span>
         <span class="rc-sub">{formatWhen(run.at, deviceTzOffset(), Date.now())}</span>
@@ -138,7 +138,7 @@ export function RunResult({ run }: { run: RunRecord }) {
       {run.steps.map((s, i) => <div key={i}>{stepLine(s)}</div>)}
       {run.text && <div style={{ whiteSpace: "pre-wrap" }}>{run.text}</div>}
       {run.status === "handoff" && run.prompt && (
-        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+        <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}>
           <span class="rc-sub" style={{ flex: 1 }}>The prompt went to the Agent panel. If it did not open, copy the prompt into the Agent.</span>
           <Button size="sm" icon="copy" onClick={() => copyText(run.prompt!)}>Copy prompt</Button>
         </div>

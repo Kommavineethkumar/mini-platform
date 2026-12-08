@@ -1,7 +1,7 @@
 // The sandbox Test Bench: fire a bot once against a copy of its world and read what it would do. Which trigger took
 // the event (or why none did), the prompt it was given, the writes it would make, how its working memory would change,
 // the handoffs that would follow, and whether a saved test case's expectations held. Nothing real changes.
-import { Button, Checkbox, Icon, IconButton, Select, Spinner } from "@mini/kit";
+import { Button, Checkbox, Chip, EmptyPanel, Icon, IconButton, Select, Spinner } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { BOT_LIMITS } from "../../core/bot-limits";
 import { MAX_BOT_TEST_CASES } from "../../core/bot-pack";
@@ -27,7 +27,7 @@ export function BenchOutput({ out }: { out: BotTestOutput }) {
         <span>{out.triggerMatched
           ? <>Trigger matched{out.triggerLabel ? <>: <b>{out.triggerLabel}</b></> : " (ad-hoc firing)"}</>
           : <>Skipped{out.triggerLabel ? <> <b>{out.triggerLabel}</b></> : ""}: {out.filterReason ?? "no trigger took this firing"}</>}</span>
-        <span class="bs-badge">Sandbox</span>
+        <Chip>Sandbox</Chip>
       </div>
       {out.error && <div class="bs-error" role="alert">{out.error}</div>}
       <dl class="bsx-metrics" aria-label="Test metrics">
@@ -40,7 +40,7 @@ export function BenchOutput({ out }: { out: BotTestOutput }) {
       {out.triage?.escalated && <div class="hint">Escalated from {out.triage.triageModel ?? "the check-in model"}{out.triage.reason ? `: ${out.triage.reason}` : ""}.</div>}
       {out.assertions && (
         <section class="bsx-sec" aria-label="Assertions" data-passed={String(out.assertions.passed)}>
-          <div class="bs-card-title">Expectations<span class={`bs-badge ${out.assertions.passed ? "ok" : "danger"}`}>{out.assertions.passed ? "Passed" : "Failed"}</span></div>
+          <div class="bs-card-title">Expectations<Chip tone={out.assertions.passed ? "ok" : "danger"}>{out.assertions.passed ? "Passed" : "Failed"}</Chip></div>
           <ul class="bsx-checks">
             {out.assertions.checks.map((k, i) => <li key={i} class={k.ok ? "ok" : "bad"}><Icon name={k.ok ? "check" : "x"} size={12} />{k.label}{k.detail ? <span class="muted"> — {k.detail}</span> : null}</li>)}
           </ul>
@@ -59,7 +59,7 @@ export function BenchOutput({ out }: { out: BotTestOutput }) {
         </section>
       )}
       <section class="bsx-sec" aria-label="Simulated writes">
-        <div class="bs-card-title">Simulated writes{out.proposedMutations.length ? <span class="bs-badge warn">{out.proposedMutations.length}</span> : null}</div>
+        <div class="bs-card-title">Simulated writes{out.proposedMutations.length ? <Chip tone="warn">{out.proposedMutations.length}</Chip> : null}</div>
         {out.proposedMutations.length ? (
           <ul class="bsx-list">
             {out.proposedMutations.map((m) => (
@@ -88,7 +88,7 @@ export function BenchOutput({ out }: { out: BotTestOutput }) {
           <ul class="bsx-list">
             {out.handoffPreview.map((h) => (
               <li key={h.ruleId} class="bsx-handoff" data-fire={String(h.wouldFire)}>
-                <span class={`bs-badge ${h.wouldFire ? "ok" : ""}`}>{h.wouldFire ? "Would fire" : "Would not fire"}</span>
+                <Chip tone={h.wouldFire ? "ok" : "neutral"}>{h.wouldFire ? "Would fire" : "Would not fire"}</Chip>
                 <span>to {h.targetBotTitle ?? "a bot that is gone"}{h.reason ? <span class="muted"> — {h.reason}</span> : null}</span>
                 {h.wouldFire && h.renderedPrompt && <pre class="bsx-mem-value">{h.renderedPrompt}</pre>}
               </li>
@@ -278,13 +278,13 @@ export function TestBench({ c, s, conv, seed, onChanged }: { c: Controller; s: U
                     t.expect?.noMutations ? "no writes" : "",
                   ].filter(Boolean).join(" · ")}</span>
                 </span>
-                {t.id in results && <span class={`bs-badge ${results[t.id] ? "ok" : "danger"}`}>{results[t.id] ? "Passed" : "Failed"}</span>}
+                {t.id in results && <Chip tone={results[t.id] ? "ok" : "danger"}>{results[t.id] ? "Passed" : "Failed"}</Chip>}
                 <Button size="sm" icon="play" label={`Run test case: ${t.label}`} disabled={busy} onClick={() => void runCase(t)}>Run case</Button>
                 <IconButton icon="trash" label={`Delete test case: ${t.label}`} disabled={busy} onClick={() => setAsking(t)} />
               </li>
             ))}
           </ul>
-        ) : <div class="muted">No test cases yet. Run a test, then save it to check {conv.title} the same way after every change.</div>}
+        ) : <EmptyPanel size="compact" icon={null} title="No test cases yet." body={<>Run a test, then save it to check {conv.title} the same way after every change.</>} />}
       </section>
       {asking && (
         <Confirm

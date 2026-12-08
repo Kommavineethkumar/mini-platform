@@ -92,7 +92,7 @@ function Snapshots() {
   };
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)" }}>
       <div class="portal-toolbar">
         <Segmented<KindFilter> label="Kind" value={kind} onChange={setKind} items={[{ value: "", label: "All" }, ...SNAPSHOT_KINDS.map((k) => ({ value: k, label: snapshotLabel(k) }))]} />
         {whereOptions.length > 1 && <Select label="" width={200} value={where} options={whereOptions} onChange={setWhere} />}
@@ -108,7 +108,7 @@ function Snapshots() {
                   <button type="button" class="portal-rowbtn" onClick={() => setOpenId(m.id)} aria-label={`${m.title}, ${snapshotLabel(m.kind)} shared by ${m.authorName ?? s.nameOf(m.authorId)}`}>
                     <Tile icon={snapshotIcon(m.kind)} size={28} />
                     <span style={{ flex: 1, minWidth: 0 }}>
-                      <span class="ell" style={{ display: "block", fontSize: 13, fontWeight: 600 }}>{m.title}</span>
+                      <span class="ell" style={{ display: "block", fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>{m.title}</span>
                       <span class="muted ell" style={{ display: "block", fontSize: 11.5 }}>{snapshotLabel(m.kind)} · {m.authorName ?? s.nameOf(m.authorId)} · {snapshotWhere(m, s.org)} · {ago(m.createdAt)}</span>
                     </span>
                     {m.size ? <span class="num muted portal-hide-narrow" style={{ fontSize: 11.5 }}>{fmtBytes(m.size)}</span> : null}
@@ -176,26 +176,26 @@ export function SnapshotBody({ view, reviews }: { view: SnapshotView; reviews?: 
   switch (view.kind) {
     case "text": return <p class="portal-prose">{view.text}</p>;
     case "columns": return (
-      <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+      <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
         {view.columns.map((c) => (
           <Section key={c.name} title={c.name} sub={`${c.items.length}`} gap={4}>
-            {c.items.length ? <ul class="portal-list">{c.items.map((t, i) => <li key={i} class="portal-row" style={{ fontSize: 13, padding: "6px 0" }}>{t}</li>)}</ul> : <div class="muted" style={{ fontSize: 12 }}>Empty</div>}
+            {c.items.length ? <ul class="portal-list">{c.items.map((t, i) => <li key={i} class="portal-row" style={{ fontSize: "var(--fs-body)", padding: "var(--sp-15) 0" }}>{t}</li>)}</ul> : <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Empty</div>}
           </Section>
         ))}
       </div>
     );
-    case "list": return <ul class="portal-list">{view.items.map((t, i) => <li key={i} class="portal-row" style={{ fontSize: 13, padding: "6px 0" }}>{t}</li>)}</ul>;
+    case "list": return <ul class="portal-list">{view.items.map((t, i) => <li key={i} class="portal-row" style={{ fontSize: "var(--fs-body)", padding: "var(--sp-15) 0" }}>{t}</li>)}</ul>;
     case "pairs": return <KV keyWidth={140} rows={view.rows.map(([k, v]) => [<span class="mono">{k}</span>, v])} />;
     case "json": return <pre class="mono portal-pre">{view.text}</pre>;
     case "packet": return (
       <Section title={view.title} sub={`${view.entries.length} ${view.entries.length === 1 ? "page" : "pages"} · version ${view.revision}`} gap={8}>
-        <ol class="portal-list" aria-label="Pages in this packet" style={{ margin: 0, paddingLeft: 20 }}>
+        <ol class="portal-list" aria-label="Pages in this packet" style={{ margin: 0, paddingLeft: "var(--sp-5)" }}>
           {view.entries.map((e, i) => (
-            <li key={i} style={{ padding: "6px 0", fontSize: 13 }}>
+            <li key={i} style={{ padding: "var(--sp-15) 0", fontSize: "var(--fs-body)" }}>
               {e.href ? <a href={e.href} target="_blank" rel="noopener noreferrer">{e.title}</a> : <span>{e.title}</span>}
               <div class="muted ell" style={{ fontSize: 11.5 }}>{e.url}</div>
-              {e.note && <div style={{ marginTop: 2 }}>{e.note}</div>}
-              {e.excerpt && <blockquote class="muted" style={{ margin: "4px 0 0", fontSize: 12.5 }}>{e.excerpt}</blockquote>}
+              {e.note && <div style={{ marginTop: "var(--sp-05)" }}>{e.note}</div>}
+              {e.excerpt && <blockquote class="muted" style={{ margin: "var(--sp-1) 0 0", fontSize: 12.5 }}>{e.excerpt}</blockquote>}
               <EvidenceLine entry={e} reviews={reviews?.get(i) ?? []} />
             </li>
           ))}
@@ -215,16 +215,16 @@ function EvidenceLine({ entry, reviews }: { entry: PacketView; reviews: ReviewVi
   const status = entryStatus(reviews);
   const [tone, label] = STATUS_PILL[status];
   return (
-    <div style={{ marginTop: 4, display: "flex", flexDirection: "column", gap: 2, fontSize: 12 }}>
-      <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+    <div style={{ marginTop: "var(--sp-1)", display: "flex", flexDirection: "column", gap: "var(--sp-05)", fontSize: "var(--fs-sm)" }}>
+      <div style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center", flexWrap: "wrap" }}>
         {entry.evidence && <Pill kind="neutral">{EVIDENCE_LABEL[entry.evidence]}{entry.by ? ` · ${entry.by}` : ""}</Pill>}
         <Pill kind={tone}>{label}</Pill>
         {entry.capturedAt && <span class="muted">Captured {fmtTime(entry.capturedAt)}</span>}
       </div>
       {reviews.length > 0 && (
-        <ul class="portal-list" aria-label="Reviews of this entry" style={{ margin: 0, paddingLeft: 16 }}>
+        <ul class="portal-list" aria-label="Reviews of this entry" style={{ margin: 0, paddingLeft: "var(--sp-4)" }}>
           {reviews.map((r) => (
-            <li key={r.reviewerId} style={{ padding: "2px 0" }}>
+            <li key={r.reviewerId} style={{ padding: "var(--sp-05) 0" }}>
               <b>{r.reviewerName}</b> {r.verdict === "verified" ? "verified" : "disputed"} · {CHECK_TEXT[r.check]}{r.checkedAt ? ` · ${fmtTime(r.checkedAt)}` : ""}
               {r.note && <span class="muted"> — {r.note}</span>}
             </li>
@@ -272,7 +272,7 @@ function Skills() {
     : s.org.workspaces.flatMap((w) => w.projects.map((p) => ({ value: bare(p.id), label: `${w.name} › ${p.name}` })));
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)" }}>
       <div class="portal-toolbar">
         <Segmented<ScopeKind> label="Skills for" value={kind} onChange={changeKind} items={SCOPE_ITEMS} />
         {kind !== "org" && targets.length > 0 && <Select label="" width={220} value={scopeId} options={targets} onChange={setScopeId} />}
@@ -294,8 +294,8 @@ function Skills() {
                     <button type="button" class="portal-rowbtn" onClick={() => setOpenName(k.name)}>
                       <Tile icon="book" size={28} />
                       <span style={{ flex: 1, minWidth: 0 }}>
-                        <span style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
-                          <span class="mono ell" style={{ fontSize: "var(--fs-sm)", fontWeight: 600 }}>{k.name}</span>
+                        <span style={{ display: "flex", alignItems: "center", gap: "var(--sp-15)", minWidth: 0 }}>
+                          <span class="mono ell" style={{ fontSize: "var(--fs-sm)", fontWeight: "var(--fw-semibold)" }}>{k.name}</span>
                           <Pill kind="neutral">v{k.version}</Pill>
                           <Pill kind={k.scope?.kind && k.scope.kind !== "org" ? "progress" : "neutral"}>{skillScopeLabel(k.scope, s.org)}</Pill>
                         </span>
@@ -357,7 +357,7 @@ function SkillSheet({ skill, scope, onClose, onEdit, onRetracted }: { skill: Ski
                 {vs.map((v) => (
                   <li key={v.version} class="portal-row">
                     <button type="button" class="portal-rowbtn" aria-pressed={v.version === version} onClick={() => setVersion(v.version)}>
-                      <span class="num" style={{ fontWeight: 600, width: 34 }}>v{v.version}</span>
+                      <span class="num" style={{ fontWeight: "var(--fw-semibold)", width: 34 }}>v{v.version}</span>
                       <span style={{ flex: 1, minWidth: 0 }} class="ell">{v.description || "No description"}</span>
                       <span class="muted portal-hide-narrow" style={{ fontSize: "var(--fs-meta)" }}>{v.publishedBy?.name ?? ""} · {ago(v.publishedAt)}</span>
                     </button>
@@ -408,7 +408,7 @@ function SkillEditor({ scope, existing, all, onClose, onPublished }: { scope: Sk
       <Field label="Description" value={description} placeholder="One line on when an agent should use it" error={show ? errors.description : undefined} onInput={setDescription} />
       <div>
         <TextArea label="Instructions (Markdown)" mono rows={14} value={body} onInput={setBody} placeholder={"# Release notes\n\nWrite in the past tense. Group changes under Added, Changed and Fixed."} />
-        <div class="hint" style={{ display: "flex", gap: 8 }}>
+        <div class="hint" style={{ display: "flex", gap: "var(--sp-2)" }}>
           {show && errors.body ? <span role="alert" style={{ color: "var(--danger-ink)" }}>{errors.body}</span> : <span>Never put passwords, tokens or keys in a skill.</span>}
           <span class="num" style={{ marginLeft: "auto", color: bytes > SKILL_MAX_BYTES ? "var(--danger-ink)" : undefined }}>{fmtBytes(bytes)} of 64 KB</span>
         </div>

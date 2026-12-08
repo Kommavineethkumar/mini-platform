@@ -1,6 +1,6 @@
 import { historyFor } from "../core/identity";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Icon, Kbd } from "@mini/kit";
+import { Chip, Icon, Kbd, ListRow } from "@mini/kit";
 import { completion, suggest, type Suggestion } from "../core/suggest";
 import { displayUrl, fieldText, securityOf } from "../core/url";
 import { enterPick, resolveCommit } from "../core/omnibox";
@@ -109,19 +109,16 @@ export function Omnibox({ tab, engineBadge, apiRef, onGo, onBeside, onAsk, onSwi
           onBlur={() => { setTimeout(() => { setFocused(false); setEdited(false); }, 120); }}
           onInput={(e) => { setText((e.target as HTMLInputElement).value); setEdited(true); }}
           onKeyDown={onKey} />
-        {tab?.private && !focused && <span class="omni-tag">Private</span>}
+        {tab?.private && !focused && <Chip tone="private" size="sm" class="omni-tag">Private</Chip>}
         {engineBadge && !focused && <span class="omni-eng" title={`Opened in ${engineBadge}`}>{engineBadge}</span>}
       </div>
       {open && (
         <div class="sug" id="omni-list" role="listbox" aria-label="Suggestions" onMouseDown={(e) => e.preventDefault()}>
           {rows.map((r, i) => (
-            <div key={r.kind + r.url + i} id={`sug-${i}`} class="sug-row" role="option" aria-selected={i === sel} onMouseMove={() => setSel(i)} onClick={(e) => commit(r, { alt: e.altKey })}>
-              <span style={{ display: "flex", color: "var(--muted)" }}>
-                {r.kind === "search" ? <Icon name="search" size={14} /> : r.kind === "history" ? <Icon name="history" size={14} /> : r.kind === "bookmark" ? <Icon name="bookmark" size={14} /> : r.kind === "tab" ? <SiteTile url={r.url} title={r.title} /> : r.top ? <Icon name="star" size={14} /> : <Icon name="globe" size={14} />}
-              </span>
-              <span class="t"><span style={{ fontWeight: r.top ? 600 : 450 }}>{r.title}</span>{r.sub && r.kind !== "search" && <span class="muted" style={{ marginLeft: 6 }}>{r.kind === "url" ? "" : r.sub}</span>}</span>
-              <span class="l">{r.label}</span>
-            </div>
+            <ListRow key={r.kind + r.url + i} id={`sug-${i}`} role="option" size="sm" selected={i === sel} onMouseMove={() => setSel(i)} onClick={(e) => commit(r, { alt: e.altKey })}
+              lead={r.kind === "search" ? <Icon name="search" size={14} /> : r.kind === "history" ? <Icon name="history" size={14} /> : r.kind === "bookmark" ? <Icon name="bookmark" size={14} /> : r.kind === "tab" ? <SiteTile url={r.url} title={r.title} /> : r.top ? <Icon name="star" size={14} /> : <Icon name="globe" size={14} />}
+              title={<><span style={{ fontWeight: r.top ? 600 : 450 }}>{r.title}</span>{r.sub && r.kind !== "search" && <span class="muted" style={{ marginLeft: "var(--sp-15)" }}>{r.kind === "url" ? "" : r.sub}</span>}</>}
+              meta={r.label} />
           ))}
           <div class="sug-foot"><span><Kbd>⇥</Kbd> complete</span><span><Kbd>↵</Kbd> go</span><span><Kbd>⌥↵</Kbd> open beside</span><span><Kbd>⌘↵</Kbd> ask the agent</span></div>
         </div>

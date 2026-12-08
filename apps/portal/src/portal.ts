@@ -1165,6 +1165,11 @@ export async function orgListings(o: string, status?: string): Promise<Listing[]
 }
 export const decideListing = (id: string, body: { decision: "approve" | "reject" | "block"; note?: string; availability?: "available" | "required" }) => req("POST", `/listings/${enc(id)}/decide`, body);
 export const withdrawListing = (id: string) => req("POST", `/listings/${enc(id)}/withdraw`);
+/** Operator only: block or unblock one package version in every scope. The note goes to the audit log. */
+export const blockVersion = (packageId: string, version: string, note?: string) =>
+  req("POST", `/admin/packages/${enc(packageId)}/versions/${enc(version)}/block`, { note: note?.trim() || undefined });
+export const unblockVersion = (packageId: string, version: string, note?: string) =>
+  req("POST", `/admin/packages/${enc(packageId)}/versions/${enc(version)}/unblock`, { note: note?.trim() || undefined });
 
 // ---------------------------------------------------------------- staged app rollouts
 
@@ -1518,6 +1523,35 @@ export const previewProjectAccess = (p: string, change: AccessChange) => req<Acc
 export const applyProjectAccess = (p: string, change: AccessChange, fingerprint: string) => req<AccessApplied>("POST", `/projects/${enc(p)}/access/apply`, { change, fingerprint });
 /** Projects and workspaces the signed-in person lost and still cannot see; none from a portal without the route. */
 export const accessNotices = async (): Promise<AccessNotice[]> => asList<AccessNotice>(await orMissing(req("GET", "/me/access-notices")), "notices");
+/** Put a notice away for this person; it stays away after a reload (`POST /me/access-notices/{id}/dismiss`). */
+export const dismissAccessNotice = async (id: string): Promise<void> => { await req("POST", `/me/access-notices/${enc(id)}/dismiss`, {}); };
+const noticeBase = (n: Pick<AccessNotice, "scopeKind" | "scopeId">): string => `/${n.scopeKind === "project" ? "projects" : "workspaces"}/${enc(n.scopeId)}/access-requests`;
+/** Ask to be let back into the project or workspace a notice is about. Asking again while one is pending answers with it. */
+export const requestNoticeAccess = async (n: Pick<AccessNotice, "scopeKind" | "scopeId">): Promise<{ id: string }> => {
+  const r = await req<{ request?: { id?: string } }>("POST", noticeBase(n), {});
+  return { id: String(r?.request?.id ?? "") };
+};
+/** Take back one's own pending request to be let back in. */
+export const withdrawNoticeAccess = async (n: Pick<AccessNotice, "scopeKind" | "scopeId">, request: string): Promise<void> => {
+  await req("POST", `${noticeBase(n)}/${enc(request)}/withdraw`, {});
+};
+/** One pending request to be let back into a project the viewer manages (`toDecide` of `GET /orgs/{org}/project-access-requests`). */
+export interface ProjectAccessToDecide { id: string; projectId: string; projectName: string; requester: string; requesterId: string; createdAt: number | null }
+export function normProjectAccessToDecide(raw: unknown): ProjectAccessToDecide[] {
+  const list = Array.isArray((raw as any)?.toDecide) ? (raw as any).toDecide as any[] : [];
+  return list.filter((r) => typeof r?.id === "string" && r.id && typeof r?.projectId === "string").map((r) => ({
+    id: r.id, projectId: r.projectId, projectName: typeof r.projectName === "string" && r.projectName ? r.projectName : "a project",
+    requester: String(r.requester?.name || r.requester?.email || "Someone"), requesterId: String(r.requester?.userId ?? ""),
+    createdAt: typeof r.createdAt === "number" ? r.createdAt : null,
+  }));
+}
+/** Pending project access requests the viewer can decide; none from a portal without the route. */
+export const projectAccessToDecide = async (o: string): Promise<ProjectAccessToDecide[]> =>
+  normProjectAccessToDecide(await orMissing(req("GET", `/orgs/${enc(o)}/project-access-requests`)));
+/** Approve (adds them back as a member) or deny one request; the portal keeps no reason for either. */
+export const decideProjectAccess = async (project: string, id: string, decision: "approve" | "deny"): Promise<void> => {
+  await req("POST", `/projects/${enc(project)}/access-requests/${enc(id)}/decision`, { decision });
+};
 
 // ---------------------------------------------------------------- org model gateway, team bots, org access
 

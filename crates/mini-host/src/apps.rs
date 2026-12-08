@@ -742,9 +742,9 @@ pub(crate) fn background_new_or_changed(prev: Option<&Manifest>, next: &Manifest
     next.background.is_some() && prev.is_none_or(|p| p.background != next.background)
 }
 
-pub fn review_json(r: &PendingReview) -> Value {
-    let m = &r.manifest;
-    let caps: Vec<Value> = m
+/// The permission lines of a manifest as the review and `POST /packages/inspect` show them.
+pub fn capability_lines(m: &Manifest, source: &str) -> Vec<Value> {
+    let mut caps: Vec<Value> = m
         .capabilities
         .iter()
         .map(|c| {
@@ -759,11 +759,16 @@ pub fn review_json(r: &PendingReview) -> Value {
             })
         })
         .collect();
-    let mut caps = caps;
     // AK18: proactive alerts are consent-gated; the line is derived from `topbar.activities`, not declared as a capability.
-    if let Some(line) = alerts_line(m, &r.source) {
+    if let Some(line) = alerts_line(m, source) {
         caps.push(line);
     }
+    caps
+}
+
+pub fn review_json(r: &PendingReview) -> Value {
+    let m = &r.manifest;
+    let caps = capability_lines(m, &r.source);
     let mut out = json!({
         "id": r.id,
         "appId": m.id,

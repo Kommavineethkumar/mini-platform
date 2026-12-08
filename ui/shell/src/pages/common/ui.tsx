@@ -1,7 +1,7 @@
 // Shared page chrome: states from X1 (loading, error, empty), icons, copy, confirm.
 import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Dialog, ErrorNote, Icon, Skeleton, Tile, textPx } from "@mini/kit";
+import { Button, Chip, Dialog, ErrorNote, Icon, Skeleton, Tile, textPx } from "@mini/kit";
 import { api } from "../../api/client";
 import { fallbackIcon, iconSource, svgDataUrl } from "./svg";
 
@@ -21,7 +21,7 @@ export function Body({ children, max = 1120, pad = "22px 28px 32px", gap = 18 }:
 
 export function Loading({ rows = 4 }: { rows?: number }) {
   return (
-    <div role="status" aria-label="Loading" style={{ display: "flex", flexDirection: "column", gap: 12, padding: "6px 0" }}>
+    <div role="status" aria-label="Loading" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)", padding: "var(--sp-15) 0" }}>
       <Skeleton width={120} height={12} />
       {Array.from({ length: rows }, (_, i) => <Skeleton width={i % 2 ? "82%" : "96%"} height={10} />)}
       <Skeleton height={64} radius={10} />
@@ -32,9 +32,9 @@ export function Loading({ rows = 4 }: { rows?: number }) {
 /** X1 "Page failed to load": icon tile, what happened, one sentence of why, one primary action. */
 export function ErrorState({ error, onRetry, title = "Mini cannot load this" }: { error: string; onRetry?: () => void; title?: string }) {
   return (
-    <div role="alert" style={{ display: "flex", flexDirection: "column", alignItems: "center", textAlign: "center", gap: 10, padding: 36 }}>
+    <div role="alert" style={{ display: "flex", flexDirection: "column", alignItems: "center", textAlign: "center", gap: "var(--sp-25)", padding: 36 }}>
       <Tile icon="warn" size={40} color="var(--muted)" bg="var(--wash)" radius={12} />
-      <div style={{ fontSize: "var(--fs-title)", fontWeight: 600 }}>{title}</div>
+      <div style={{ fontSize: "var(--fs-title)", fontWeight: "var(--fw-semibold)" }}>{title}</div>
       <div class="muted" style={{ fontSize: textPx(12.5), maxWidth: 380 }}>{error}</div>
       {onRetry && <Button icon="refresh" onClick={onRetry}>Try again</Button>}
     </div>
@@ -97,7 +97,7 @@ export function CopyButton({ text, label = "Copy", onCopied }: { text: string; l
 /** Monospace block for commands and JSON. */
 export function Code({ children, copy }: { children: string; copy?: boolean }) {
   return (
-    <div style={{ display: "flex", gap: 8, alignItems: "flex-start", background: "var(--field)", borderRadius: 8, boxShadow: "var(--pill-shadow)", padding: "8px 10px" }}>
+    <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", background: "var(--field)", borderRadius: "var(--r-md)", boxShadow: "var(--pill-shadow)", padding: "var(--sp-2) var(--sp-25)" }}>
       <pre class="mono" style={{ margin: 0, flex: 1, minWidth: 0, fontSize: "var(--fs-sm)", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{children}</pre>
       {copy && <CopyButton text={children} />}
     </div>
@@ -105,12 +105,12 @@ export function Code({ children, copy }: { children: string; copy?: boolean }) {
 }
 
 export function Chips({ items }: { items: string[] }) {
-  return <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>{items.map((s) => <span class="chip">{s}</span>)}</div>;
+  return <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-15)" }}>{items.map((s) => <Chip>{s}</Chip>)}</div>;
 }
 
 /** Caption row used above grouped lists. */
 export function Cap({ children }: { children?: ComponentChildren }) {
-  return <div class="cap" style={{ marginBottom: 2 }}>{children}</div>;
+  return <div class="cap" style={{ marginBottom: "var(--sp-05)" }}>{children}</div>;
 }
 
 export function ConfirmDialog(props: {
@@ -146,5 +146,5 @@ export function ListRow({ lead, title, sub, right, onClick, selected }: { lead?:
 }
 
 export function BackLink({ label, onClick }: { label: string; onClick: () => void }) {
-  return <button type="button" onClick={onClick} style={{ border: 0, background: "transparent", color: "var(--muted)", display: "inline-flex", alignItems: "center", gap: 4, padding: 0, fontSize: textPx(12.5), alignSelf: "flex-start" }}><Icon name="left" size={13} />{label}</button>;
+  return <button type="button" onClick={onClick} style={{ border: 0, background: "transparent", color: "var(--muted)", display: "inline-flex", alignItems: "center", gap: "var(--sp-1)", padding: 0, fontSize: textPx(12.5), alignSelf: "flex-start" }}><Icon name="left" size={13} />{label}</button>;
 }

@@ -5,7 +5,7 @@
 //  - `CapturePlaybook`: from a finished run, choose its inputs and review points, preview the method and publish it.
 //  - `PlaybookRunPanel`: on a run, the playbook revision it used, how it went, and what changed if a newer one is out;
 //    on a finished run that is not a playbook run, "Save as playbook" for people who may publish.
-import { Button, Checkbox, Empty, ErrorNote, Field, Pill, Section, Select, Spinner, TextArea, ago } from "@mini/kit";
+import { Banner, Button, Checkbox, Empty, ErrorNote, Field, Pill, Section, Select, Spinner, TextArea, ago } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { Mini } from "@mini/sdk";
 import { attachSharedAction, type PlaybookDraft, type PlaybookIndex, type PlaybookInputValue, type PlaybookParamType, type PlaybookProblem, type PlaybookReview, type PlaybookRevision, type PreparedPlaybookRun } from "../core/playbooks";
@@ -101,7 +101,7 @@ export function PlaybooksPage({ c, onOpenChat }: { c: PlaybookHost; onOpenChat?:
   if (ui) return <PlaybooksPageBody key={JSON.stringify([scopeEpoch, ui.playbooks.libraryScopeKey()])}
     c={ui} {...(onOpenChat ? { onOpenChat } : {})} />;
   return (
-    <div class="pb-page" style={{ padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
+    <div class="pb-page" style={{ padding: "var(--sp-4)", display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
       {loadError ? <LoadFailed error={loadError} retry={retry} /> : <Spinner />}
     </div>
   );
@@ -121,17 +121,17 @@ function PlaybooksPageBody({ c, onOpenChat }: { c: PlaybookUi; onOpenChat?: () =
   if (!who.projectId) return <div class="pb-page"><Empty icon="book" title="Playbooks belong to a project" sub="Open the Agent in a project to use its playbooks." /></div>;
   if (picked) return <div class="pb-page"><PlaybookRunForm c={c} index={picked} onBack={() => setPicked(undefined)} {...(onOpenChat ? { onStarted: onOpenChat } : {})} /></div>;
   return (
-    <div class="pb-page" style={{ padding: 16, display: "flex", flexDirection: "column", gap: 12, overflowY: "auto" }}>
+    <div class="pb-page" style={{ padding: "var(--sp-4)", display: "flex", flexDirection: "column", gap: "var(--sp-3)", overflowY: "auto" }}>
       <Section title="Playbooks" sub={`Methods saved on this device for ${who.projectName ?? "this project"}. Each run uses a pinned revision and your own access.`}>
         <ErrorNote error={error} />
         {list === undefined ? <Spinner /> : list.length === 0 ? (
           <Empty icon="book" title="No playbooks yet" sub={c.playbooks.canPublish(who) ? "Open a finished run and choose Save as playbook." : "Someone who can publish in this project can save a finished run as one."} />
         ) : (
-          <ul class="pb-list" aria-label="Playbooks" style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 8 }}>
+          <ul class="pb-list" aria-label="Playbooks" style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
             {list.map((p) => (
-              <li key={p.id} style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              <li key={p.id} style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)" }}>
                 <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontWeight: 600 }}>{p.title}</div>
+                  <div style={{ fontWeight: "var(--fw-semibold)" }}>{p.title}</div>
                   <div class="muted" style={{ fontSize: 12.5 }}>Revision {p.latest} · updated {ago(p.updatedAt)}</div>
                 </div>
                 <Button size="sm" kind="primary" label={`Use ${p.title}`} onClick={() => setPicked(p)}>Use</Button>
@@ -349,7 +349,7 @@ function PortalProjectLibrary({ c, target, onStarted, archive, switchView }: Por
   return <Section title={archive ? "My retired revisions" : "Shared through Portal"}
     sub={archive ? `Retired revisions you published for ${target.projectName}. They cannot be run.`
       : `Published methods for ${target.projectName}. Opening one does not run it.`}
-    right={<div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+    right={<div style={{ display: "flex", gap: "var(--sp-15)", flexWrap: "wrap" }}>
       {switchView && <Button size="sm" kind="ghost" disabled={retiring} onClick={switchView}>
         {archive ? "Active shared playbooks" : "My retired revisions"}
       </Button>}
@@ -379,7 +379,7 @@ function PortalProjectLibrary({ c, target, onStarted, archive, switchView }: Por
         })}
       </ul>)}
     {library?.hasMore && !library.nextCursor && <p>Showing the first 100 {query ? "matching revisions. Narrow the title to find more." : "active revisions. Search by title to find older revisions."}</p>}
-    {(cursor || nextCursor) && <section aria-label="Playbook pages" style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+    {(cursor || nextCursor) && <section aria-label="Playbook pages" style={{ display: "flex", gap: "var(--sp-15)", flexWrap: "wrap" }}>
       {cursor && <Button size="sm" kind="ghost" disabled={retiring} onClick={() => setPages([])}>First page</Button>}
       {pages.length > 1 && <Button size="sm" kind="ghost" disabled={retiring} onClick={() => setPages((trail) => trail.slice(0, -1))}>Previous page</Button>}
       {nextCursor && <Button size="sm" disabled={retiring} onClick={() => setPages((trail) => trail.includes(nextCursor) ? trail : [...trail, nextCursor])}>Next page</Button>}
@@ -574,10 +574,10 @@ export function PlaybookRunForm({ c, index, onBack, onStarted, shared }: {
 
   const revisions = shared ? [] : Array.from({ length: index.latest }, (_, i) => index.latest - i).map((n) => ({ value: String(n), label: n === index.latest ? `Revision ${n} (latest)` : `Revision ${n}` }));
   return (
-    <section style={{ padding: 16, display: "flex", flexDirection: "column", gap: 12, overflowY: "auto" }} aria-label="Run a playbook">
-      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+    <section style={{ padding: "var(--sp-4)", display: "flex", flexDirection: "column", gap: "var(--sp-3)", overflowY: "auto" }} aria-label="Run a playbook">
+      <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
         {onBack && <Button size="sm" kind="ghost" icon="left" onClick={onBack}>Playbooks</Button>}
-        <div style={{ flex: 1, fontWeight: 600 }}>{index.title}</div>
+        <div style={{ flex: 1, fontWeight: "var(--fw-semibold)" }}>{index.title}</div>
         {!shared && <Select ariaLabel="Revision" value={String(revision)} options={revisions} onChange={(v) => setRevision(Number(v))} width={170} />}
       </div>
       <ErrorNote error={error} />
@@ -594,7 +594,7 @@ export function PlaybookRunForm({ c, index, onBack, onStarted, shared }: {
           {rev.sharedAction && shared && <SharedActionRehearsal key={JSON.stringify([shared.target.key, shared.target.author, shared.entry.publisherId, rev.hash])}
             actions={c.playbooks} shared={shared} revision={rev} />}
           <Section title="Steps">
-            <ol style={{ margin: 0, paddingLeft: 20 }}>
+            <ol style={{ margin: 0, paddingLeft: "var(--sp-5)" }}>
               {rev.steps.map((s) => (
                 <li key={s.id}>
                   {s.text}
@@ -611,8 +611,8 @@ export function PlaybookRunForm({ c, index, onBack, onStarted, shared }: {
               if (p.type === "brief") {
                 const b = (typeof v === "object" ? v : { title: "", body: "" });
                 return (
-                  <fieldset key={p.name} style={{ border: 0, padding: 0, margin: 0, display: "flex", flexDirection: "column", gap: 6 }}>
-                    <legend style={{ fontWeight: 600, fontSize: 13 }}>{label}</legend>
+                  <fieldset key={p.name} style={{ border: 0, padding: 0, margin: 0, display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
+                    <legend style={{ fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)" }}>{label}</legend>
                     <Field disabled={busy} label="Title" value={b.title} onInput={(t) => setBrief(p.name, "title", t)} />
                     <TextArea disabled={busy} label="Brief" rows={4} value={b.body} onInput={(t) => setBrief(p.name, "body", t)} />
                   </fieldset>
@@ -626,10 +626,9 @@ export function PlaybookRunForm({ c, index, onBack, onStarted, shared }: {
             })}
           </Section>
           {problems.length > 0 && (
-            <div class="notice" role="alert" data-pb="problems">
-              <div style={{ fontWeight: 600 }}>This playbook cannot start yet</div>
-              <ul style={{ margin: "4px 0 0", paddingLeft: 18 }}>{problems.map((p, i) => <li key={i}>{problemWords(p)}</li>)}</ul>
-            </div>
+            <Banner tone="warn" role="alert" title="This playbook cannot start yet" attrs={{ "data-pb": "problems" }}>
+              <ul style={{ margin: 0, paddingLeft: 18 }}>{problems.map((p, i) => <li key={i}>{problemWords(p)}</li>)}</ul>
+            </Banner>
           )}
           {ready && (
             <Section title={shared ? "Inputs and access checked" : "Ready to start"} sub={`Runs in ${ready.mode === "full" ? "full" : ready.mode === "ask" ? "ask" : "read-only"} mode under your own access. Nothing the author was allowed carries over.`}>
@@ -643,7 +642,7 @@ export function PlaybookRunForm({ c, index, onBack, onStarted, shared }: {
               )}
             </Section>
           )}
-          <div style={{ display: "flex", gap: 8 }}>
+          <div style={{ display: "flex", gap: "var(--sp-2)" }}>
             {!ready ? <Button kind="primary" disabled={busy} onClick={() => void check()}>{busy ? "Checking…" : "Check"}</Button> : <Button kind="primary" icon="play" disabled={busy} onClick={() => void start()}>{busy ? "Starting…" : "Start run"}</Button>}
           </div>
         </>
@@ -777,13 +776,13 @@ export function CapturePlaybook({ c, run, onDone }: { c: PlaybookUi; run: Run; o
 
   if (published) {
     return <>
-      <div class="notice" role="status" data-pb="published">Saved "{published.title}" as revision {published.revision} on this device.</div>
+      <Banner tone="ok" role="status" attrs={{ "data-pb": "published" }}>Saved "{published.title}" as revision {published.revision} on this device.</Banner>
       {savedIn && <PortalPlaybookShare c={c} rev={published} savedIn={savedIn} />}
     </>;
   }
   const stepOpts = steps.map((s, i) => ({ value: s.id, label: `After step ${i + 1}: ${s.text.slice(0, 50)}` }));
   return (
-    <section aria-label="Save as playbook" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+    <section aria-label="Save as playbook" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
       <Section title="Save as playbook" sub="Only the method is kept: the approved plan, the inputs you mark, the tools it used and its review points. Not your chat, files or permissions.">
         <Field label="Title" value={title} onInput={(v) => { setTitle(v); setDraft(undefined); }} />
         <TextArea label="Summary" rows={2} value={summary} onInput={(v) => { setSummary(v); setDraft(undefined); }} />
@@ -791,8 +790,8 @@ export function CapturePlaybook({ c, run, onDone }: { c: PlaybookUi; run: Run; o
       </Section>
       <Section title="Inputs" sub="Name each value someone should supply fresh. Where this run's value appears in a step it becomes a placeholder." right={<Button size="sm" icon="plus" onClick={() => { setParams((x) => [...x, blankParam()]); setDraft(undefined); }}>Add input</Button>}>
         {params.map((p, i) => (
-          <fieldset key={i} aria-label={`Input ${i + 1}`} style={{ border: "1px solid var(--line)", borderRadius: 8, padding: 8, display: "flex", flexDirection: "column", gap: 6 }}>
-            <div style={{ display: "flex", gap: 6 }}>
+          <fieldset key={i} aria-label={`Input ${i + 1}`} style={{ border: "1px solid var(--line)", borderRadius: "var(--r-md)", padding: "var(--sp-2)", display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
+            <div style={{ display: "flex", gap: "var(--sp-15)" }}>
               <Field ariaLabel={`Input ${i + 1} name`} placeholder="name (brief_a)" value={p.name} onInput={(v) => edit(setParams, i, { name: v })} />
               <Select<PlaybookParamType> ariaLabel={`Input ${i + 1} type`} value={p.type} options={[{ value: "brief", label: "Brief" }, { value: "text", label: "Text" }, { value: "choice", label: "Choice" }]} onChange={(v) => edit(setParams, i, { type: v })} width={110} />
               <Button size="sm" kind="ghost" icon="trash" label={`Remove input ${i + 1}`} onClick={() => { setParams((x) => x.filter((_, j) => j !== i)); setDraft(undefined); }} />
@@ -814,13 +813,13 @@ export function CapturePlaybook({ c, run, onDone }: { c: PlaybookUi; run: Run; o
       <Section title="Review points" sub="The run stops for the runner's approval here before any later step that changes something." right={steps.length > 0 && <Button size="sm" icon="plus" onClick={() => { setPoints((x) => [...x, { name: "", afterStep: steps[0]?.id ?? "", holds: ["external", "destructive"] }]); setDraft(undefined); }}>Add review point</Button>}>
         {points.length === 0 && <div class="muted" style={{ fontSize: 12.5 }}>None. Add one after the step whose result someone should check.</div>}
         {points.map((p, i) => (
-          <fieldset key={i} aria-label={`Review point ${i + 1}`} style={{ border: "1px solid var(--line)", borderRadius: 8, padding: 8, display: "flex", flexDirection: "column", gap: 6 }}>
-            <div style={{ display: "flex", gap: 6 }}>
+          <fieldset key={i} aria-label={`Review point ${i + 1}`} style={{ border: "1px solid var(--line)", borderRadius: "var(--r-md)", padding: "var(--sp-2)", display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
+            <div style={{ display: "flex", gap: "var(--sp-15)" }}>
               <Field ariaLabel={`Review point ${i + 1} name`} placeholder="Review the decision note" value={p.name} onInput={(v) => edit(setPoints, i, { name: v })} />
               <Button size="sm" kind="ghost" icon="trash" label={`Remove review point ${i + 1}`} onClick={() => { setPoints((x) => x.filter((_, j) => j !== i)); setDraft(undefined); }} />
             </div>
             <Select ariaLabel={`Review point ${i + 1} step`} value={p.afterStep} options={stepOpts} onChange={(v) => edit(setPoints, i, { afterStep: v })} />
-            <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
+            <div style={{ display: "flex", gap: "var(--sp-3)", flexWrap: "wrap" }}>
               {(["local", "external", "destructive"] as const).map((h) => (
                 <Checkbox key={h} checked={p.holds.includes(h)} label={`Hold: ${HOLD_WORDS[h]}`} onChange={(on) => edit(setPoints, i, { holds: on ? [...p.holds, h] : p.holds.filter((x) => x !== h) })} />
               ))}
@@ -848,14 +847,14 @@ export function CapturePlaybook({ c, run, onDone }: { c: PlaybookUi; run: Run; o
       <ErrorNote error={error} />
       {draft && (
         <Section title="Preview" sub="Review this method before saving it locally. Portal sharing is a separate step.">
-          <ol style={{ margin: 0, paddingLeft: 20 }} data-pb="draft-steps">{draft.steps.map((s) => <li key={s.id}>{s.text}</li>)}</ol>
+          <ol style={{ margin: 0, paddingLeft: "var(--sp-5)" }} data-pb="draft-steps">{draft.steps.map((s) => <li key={s.id}>{s.text}</li>)}</ol>
           <div class="muted" style={{ fontSize: 12.5 }}>Tools pinned: {draft.tools.map((t) => t.action).join(", ") || "none"}</div>
           {draft.sharedAction && <div>Shared action pinned: {selected?.option.ownerTeamName} · revision {draft.sharedAction.revision} · {draft.sharedAction.contractHash.slice(0, 8)}.</div>}
           <Select ariaLabel="Save as" value={target} options={[{ value: "", label: "A new playbook" }, ...existing.map((p) => ({ value: p.id, label: `Revision ${p.latest + 1} of ${p.title}` }))]} onChange={setTarget} />
           <Field label="What changed (optional)" value={note} onInput={setNote} />
         </Section>
       )}
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", gap: "var(--sp-2)" }}>
         <Button disabled={busy} onClick={() => void preview()}>Preview</Button>
         {draft && <Button kind="primary" disabled={busy} onClick={() => void publish()}>Save locally</Button>}
       </div>
@@ -891,7 +890,7 @@ function PlaybookChecksScope({ mini }: { mini: Mini }) {
   const [c] = useState(() => ({ playbooks }));
   if (!mini.context?.workspace || !playbooks.portalTarget(false)) return <Empty icon="clock" title="Open a Portal project"
     sub="Playbook checks are saved for the original project and account." />;
-  return <div class="pb-page" style={{ padding: 16, display: "flex", flexDirection: "column", gap: 12, overflowY: "auto" }}>
+  return <div class="pb-page" style={{ padding: "var(--sp-4)", display: "flex", flexDirection: "column", gap: "var(--sp-3)", overflowY: "auto" }}>
     <Section title="Playbook checks" sub="Check original results without sharing or running anything again." />
     <PendingPortalPublication c={c} checkOnly />
     <PendingFixtureChecks c={c} showEmpty />
@@ -1052,7 +1051,7 @@ function PortalPlaybookShare({ c, rev, savedIn, pendingReview }: {
             try { c.playbooks.requirePortalTarget(review.target); setResult("ready"); }
             catch (e) { setResult("uncertain"); setProblem(msg(e)); }
           }}>Review sharing again</Button>
-        </> : <div style={{ display: "flex", gap: 8 }}>
+        </> : <div style={{ display: "flex", gap: "var(--sp-2)" }}>
           <Button kind="ghost" disabled={busy} onClick={() => {
             if (pendingReview || retryAttempt) { setResult("uncertain"); setRetryAttempt(undefined); }
             else setReview(undefined);
@@ -1155,7 +1154,7 @@ export function PlaybookRunPanel({ c: host, run }: { c: PlaybookHost; run: Run }
     <section class="run-side" aria-label="Playbook" data-pb="run-panel">
       <div class="cap">{ref.portalPublisherId ? "Shared Portal playbook" : "Playbook"}</div>
       {ref.portalPublisherId && <div class="muted">Publisher ID: {ref.portalPublisherId}</div>}
-      <div style={{ fontWeight: 600 }}>{ref.title}</div>
+      <div style={{ fontWeight: "var(--fw-semibold)" }}>{ref.title}</div>
       <div class="muted" style={{ fontSize: 12.5 }}>Revision {ref.revision} (pinned) · {ref.hash.slice(0, 8)}</div>
       {c && ref.portalPublisherId && <PinnedPortalRevision c={c} reference={ref} />}
       <ErrorNote error={error} />
@@ -1163,18 +1162,18 @@ export function PlaybookRunPanel({ c: host, run }: { c: PlaybookHost; run: Run }
       {review && (
         <>
           {review.reviewPoints.length > 0 && (
-            <ul style={{ margin: "6px 0 0", paddingLeft: 18 }} aria-label="Review points">
+            <ul style={{ margin: "var(--sp-15) 0 0", paddingLeft: 18 }} aria-label="Review points">
               {review.reviewPoints.map((r) => <li key={r.id}>{r.name} <Pill kind={r.reached ? "ok" : "neutral"}>{r.reached ? "Reached" : "Not reached"}</Pill></li>)}
             </ul>
           )}
           {review.drafts.length > 0 && <div style={{ fontSize: 12.5 }}>Drafts: {review.drafts.join(", ")}</div>}
-          {review.sentOrPublished.length > 0 && <div class="notice" role="alert">Sent or published: {review.sentOrPublished.join(", ")}</div>}
-          {review.offPlaybook.length > 0 && <div class="notice" role="alert">Used tools outside the playbook: {review.offPlaybook.join(", ")}</div>}
+          {review.sentOrPublished.length > 0 && <Banner tone="warn" role="alert">Sent or published: {review.sentOrPublished.join(", ")}</Banner>}
+          {review.offPlaybook.length > 0 && <Banner tone="warn" role="alert">Used tools outside the playbook: {review.offPlaybook.join(", ")}</Banner>}
           {review.upgradeAvailable && (
-            <div data-pb="upgrade" style={{ marginTop: 6 }}>
+            <div data-pb="upgrade" style={{ marginTop: "var(--sp-15)" }}>
               <Pill kind="agent" icon="up">Revision {review.upgradeAvailable.latest} is out</Pill>
-              <ul style={{ margin: "4px 0 0", paddingLeft: 18, fontSize: 12.5 }}>{review.upgradeAvailable.changes.map((x, i) => <li key={i}>{x}</li>)}</ul>
-              <div class="muted" style={{ fontSize: 12 }}>This run stays on revision {ref.revision}. Start a new run from Playbooks to use the latest.</div>
+              <ul style={{ margin: "var(--sp-1) 0 0", paddingLeft: 18, fontSize: 12.5 }}>{review.upgradeAvailable.changes.map((x, i) => <li key={i}>{x}</li>)}</ul>
+              <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>This run stays on revision {ref.revision}. Start a new run from Playbooks to use the latest.</div>
             </div>
           )}
         </>

@@ -496,7 +496,7 @@ export function AgentRehearsalReview({ account, person, workspace, workspaceName
   return <Dialog title="Rehearsal reviews" sub={`${workspaceName} · Decisions do not run models, change Gateway, or deploy a service.`} width={740}
     onClose={onClose} footer={<Button onClick={onClose}>Close</Button>}>
     {followUp && renderFollowUp ? renderFollowUp(followUp, () => setFollowUp(undefined)) : <>
-    <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+    <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2)" }}>
       <Button size="sm" disabled={busy} onClick={() => load("sent")}>Sent rehearsals</Button>
       {canReceive && <Button size="sm" disabled={busy} onClick={() => load("received")}>Received rehearsals</Button>}
     </div>
@@ -553,14 +553,14 @@ export function AgentRehearsalReview({ account, person, workspace, workspaceName
             {" "}in saved review {opened.publication.id.slice(-8)}? You cannot change the recorded decision.</p>
           {choice === "request_changes" && opened.feedbackVersion !== 1 &&
             <p class="muted">This Portal supports a decision without a feedback note.</p>}
-          {choice === "request_changes" && opened.feedbackVersion === 1 && <label style={{ display: "grid", gap: 4, marginBlock: 8 }}>
+          {choice === "request_changes" && opened.feedbackVersion === 1 && <label style={{ display: "grid", gap: "var(--sp-1)", marginBlock: "var(--sp-2)" }}>
             <span>Feedback (optional)</span>
             <textarea rows={3} maxLength={1000} value={feedback} disabled={busy} onInput={e => setFeedback(e.currentTarget.value)} />
             <span class="muted">Only the author and named reviewer can read this note. Don’t include secrets. {feedbackLength(feedbackText(feedback))}/500 characters.</span>
           </label>}
           <Button kind="primary" disabled={busy || !validFeedback(feedbackText(feedback))} onClick={submit}>Confirm decision</Button>{" "}
           <Button disabled={busy} onClick={() => editChoice()}>Cancel decision</Button>
-        </fieldset> : <div style={{ display: "flex", gap: 8 }}>
+        </fieldset> : <div style={{ display: "flex", gap: "var(--sp-2)" }}>
           <Button disabled={busy} onClick={() => editChoice("acknowledge")}>Acknowledge</Button>
           <Button disabled={busy} onClick={() => editChoice("request_changes")}>Request changes</Button>
         </div>)}

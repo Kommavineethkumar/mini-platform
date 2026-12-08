@@ -6,13 +6,15 @@ const LABEL = { error: "Error", warn: "Warning", hint: "Tip" } as const;
 const ICON = { error: "x", warn: "warn", hint: "info" } as const;
 
 /** The live contract check. Every row says what is wrong in words and, where a repair is safe, offers it as a button. */
-export function Problems({ issues, onFix }: { issues: Issue[]; onFix: (f: Fix) => void }) {
+export function Problems({ issues, onFix, onFixAll }: { issues: Issue[]; onFix: (f: Fix) => void; onFixAll?: (f: Fix[]) => void }) {
   const c = counts(issues);
+  // Every repair here is already marked safe, so one button can take them all (BLD-07).
+  const repairs = issues.flatMap((i) => (i.fix ? [i.fix] : []));
   const clean = issues.length === 0;
   return (
     <section class="problems" aria-label="Manifest check">
       <div class="pb-h">
-        <h3 class="cap-t">Check</h3>
+        <h3 class="cap-t">Problems · {issues.length}</h3>
         <span class={`pb-sum ${c.error ? "bad" : "good"}`} role="status" aria-live="polite">
           <Icon name={c.error ? "x" : "check"} size={13} />
           {c.error ? `${c.error} to fix` : "Valid manifest"}
@@ -20,6 +22,7 @@ export function Problems({ issues, onFix }: { issues: Issue[]; onFix: (f: Fix) =
           {c.hint > 0 && <span class="muted"> · {c.hint} tip{c.hint === 1 ? "" : "s"}</span>}
         </span>
       </div>
+      {onFixAll && repairs.length > 1 && <div class="pb-all"><button type="button" class="btn primary sm" onClick={() => onFixAll(repairs)}>Repair all safe ones</button></div>}
       {clean ? <p class="muted small">Everything the host checks at install passes, and every permission has a reason.</p> : (
         <ul class="issues">
           {issues.map((i, k) => (

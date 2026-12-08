@@ -1,15 +1,30 @@
-// Publish (L4, UF8): pick a connected portal account and a scope; says who must approve; shows the result.
-import { useState } from "preact/hooks";
+// Publish (BLD-13): four steps, then the status. Package, then account and scope, then who must approve, then a confirm.
+import { useRef, useState } from "preact/hooks";
 import type { ContextsTree } from "@mini/types";
-import { Button, Dialog, Empty, ErrorNote, Field, Icon, Pill, Select, textPx } from "@mini/kit";
-import { api } from "../../api/client";
+import { Banner, Button, Chip, Dialog, EmptyPanel, ErrorNote, Field, ListRow, Select } from "@mini/kit";
+import { api, type InstallReview, type PackageInspect } from "../../api/client";
 import { useAction } from "../common/hooks";
 import { approverFor, canSelfApprove, publishScopes } from "../common/scopes";
 import { validatePackagePath } from "./paths";
+import { PermissionLines } from "./InstallFlow";
+import { ScopeCards } from "./ScopeCards";
+import { reviewLines } from "./logic";
 import { publishOutcome, type PublishOutcome } from "./publish";
 
-export function PublishDialog(props: { tree: ContextsTree | undefined; initialPath?: string; onClose: () => void; goAccounts: () => void }) {
+type Step = "package" | "target" | "approver" | "confirm";
+const STEPS: Step[] = ["package", "target", "approver", "confirm"];
+const fileName = (p: string) => p.trim().split(/[\\/]/).pop() ?? p.trim();
+
+/** What step 1 learned about the package: its name, version and permissions (host `POST /packages/inspect`), read once per path. */
+type Inspected = { path: string; state: "loading" } | { path: string; state: "ok"; info: PackageInspect } | { path: string; state: "error"; error: string };
+
+export function PublishDialog(props: {
+  tree: ContextsTree | undefined; initialPath?: string; onClose: () => void; goAccounts: () => void;
+  /** After a submit: the host closes this dialog and shows My listings with the outcome. Without it the outcome shows here. */
+  onSubmitted?: (account: string, outcome: PublishOutcome) => void;
+}) {
   const accounts = props.tree?.accounts ?? [];
+  const [step, setStep] = useState<Step>("package");
   const [path, setPath] = useState(props.initialPath ?? "");
   const [pathErr, setPathErr] = useState<string | undefined>();
   const [account, setAccount] = useState(accounts[0]?.id ?? "");
@@ -19,55 +34,123 @@ export function PublishDialog(props: { tree: ContextsTree | undefined; initialPa
   const scope = scopes.find((s) => s.value === scopeKey) ?? scopes[0]!;
   const [outcome, setOutcome] = useState<PublishOutcome | undefined>();
   const act = useAction();
+  const [inspected, setInspected] = useState<Inspected | undefined>();
+  const asked = useRef("");
 
   if (!accounts.length) {
     return (
       <Dialog title="Publish" width={460} onClose={props.onClose} footer={<Button onClick={props.onClose}>Close</Button>}>
-        <Empty icon="cloud" title="Connect a portal first" sub="Publishing sends your package to a portal account. Add one in Settings under Accounts and organisations."
-          action={<Button kind="primary" onClick={() => { props.onClose(); props.goAccounts(); }}>Open Accounts</Button>} />
+        <EmptyPanel size="compact" icon="cloud" title="Connect a portal first" body="Publishing sends your package to a portal account. Add one in Settings under Accounts and organisations."
+          action={{ label: "Open Accounts", onClick: () => { props.onClose(); props.goAccounts(); } }} />
       </Dialog>
     );
   }
 
   const approver = approverFor(scope.scope.kind);
   const self = canSelfApprove(acct, scope);
+  const acctLabel = acct ? `${acct.user.email} · ${acct.portalUrl.replace(/^https?:\/\//, "")}` : "";
+  const goStep = (s: Step) => setStep(s);
 
-  const go = async () => {
+  const next = () => {
+    if (step === "package") {
+      const e = validatePackagePath(path);
+      if (e) return setPathErr(e);
+    }
+    if (step === "package") inspect(path.trim());
+    goStep(STEPS[STEPS.indexOf(step) + 1]!);
+  };
+  // Read the package once per path. A host that cannot read it (older, or the file moved) does not stop the flow: step 3 says so.
+  const inspect = (p: string) => {
+    if (asked.current === p) return;
+    asked.current = p;
+    setInspected({ path: p, state: "loading" });
+    api.inspectPackage(p).then(
+      (info) => asked.current === p && setInspected({ path: p, state: "ok", info }),
+      (e) => asked.current === p && setInspected({ path: p, state: "error", error: e instanceof Error ? e.message : String(e) }),
+    );
+  };
+  const info = inspected?.path === path.trim() && inspected.state === "ok" ? inspected.info : undefined;
+  const back = () => goStep(STEPS[STEPS.indexOf(step) - 1]!);
+
+  const submit = async () => {
     const e = validatePackagePath(path);
-    if (e) return setPathErr(e);
+    if (e) { setPathErr(e); return setStep("package"); }
     const res = await act.run(() => api.publish({ path: path.trim(), account, scope: scope.scope }));
-    if (res !== undefined) setOutcome(publishOutcome(res));
+    if (res === undefined) return;
+    const out = publishOutcome(res);
+    if (props.onSubmitted) { props.onClose(); props.onSubmitted(account, out); } else setOutcome(out);
   };
 
   if (outcome) {
-    const kind = outcome.status === "approved" ? "ok" : outcome.status === "rejected" ? "danger" : "warn";
+    const tone = outcome.status === "approved" ? "ok" : outcome.status === "rejected" ? "danger" : "warn";
     return (
       <Dialog title="Publish" width={480} onClose={props.onClose} footer={<Button kind="primary" onClick={props.onClose}>Done</Button>}>
-        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-          <div><Pill kind={kind} dot>{outcome.status === "unknown" ? "Published" : outcome.status[0]!.toUpperCase() + outcome.status.slice(1)}</Pill></div>
-          <div style={{ fontSize: "var(--fs-body)" }}>{outcome.text}</div>
-          <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Scope: {scope.label}. {outcome.status === "pending" && `Who decides: ${approver.who}`}</div>
+        <div class="pub-stack">
+          <div><Chip tone={tone}>{outcome.status === "unknown" ? "Published" : outcome.status[0]!.toUpperCase() + outcome.status.slice(1)}</Chip></div>
+          <div class="pub-text">{outcome.text}</div>
+          <div class="muted pub-small">Scope: {scope.label}. {outcome.status === "pending" && `Who decides: ${approver.who}`}</div>
+        </div>
+      </Dialog>
+    );
+  }
+
+  const n = STEPS.indexOf(step) + 1;
+  const sub = `Step ${n} of ${STEPS.length}`;
+  const cancel = <Button onClick={props.onClose} disabled={act.busy}>Cancel</Button>;
+  const backBtn = <Button onClick={back} disabled={act.busy}>Back</Button>;
+
+  if (step === "package") {
+    return (
+      <Dialog title="Publish" sub={sub} width={520} onClose={props.onClose}
+        footer={<>{cancel}<Button kind="primary" onClick={next}>Continue</Button></>}>
+        <Field label="Package path" value={path} onInput={(v) => { setPath(v); setPathErr(undefined); }} placeholder="/Users/you/builds/notes-1.1.0.minipkg" mono error={pathErr} autoFocus onEnter={next}
+          hint="Choose a package to publish. Build one with `mini app pack <folder>`." />
+      </Dialog>
+    );
+  }
+
+  if (step === "target") {
+    return (
+      <Dialog title="Publish to…" sub={sub} width={520} onClose={props.onClose}
+        footer={<>{backBtn}<Button kind="primary" onClick={next}>Continue</Button></>}>
+        <Select label="Portal account" value={account} onChange={(v) => { setAccount(v); setScopeKey("user"); }}
+          options={accounts.map((a) => ({ value: a.id, label: `${a.user.email} · ${a.portalUrl.replace(/^https?:\/\//, "")}` }))} />
+        <ScopeCards scopes={scopes} value={scope.value} onChange={setScopeKey} />
+      </Dialog>
+    );
+  }
+
+  if (step === "approver") {
+    return (
+      <Dialog title="Who must approve" sub={sub} width={520} onClose={props.onClose}
+        footer={<>{backBtn}<Button kind="primary" onClick={next}>Looks right</Button></>}>
+        <div class="pub-stack">
+          <Banner tone={approver.needsApproval && !self ? "warn" : "ok"} icon={approver.needsApproval && !self ? "clock" : "check"} role="note"
+            title={!approver.needsApproval ? "No approval needed." : self ? "You can approve this yourself." : "Needs approval."}>
+            {!approver.needsApproval ? "It is private to you and available at once." : self ? `It goes live at once. Normally: ${approver.who}` : `Who decides: ${approver.who} It shows as pending until then.`}
+          </Banner>
+          <div class="muted pub-small">Publishing as {scope.label}. You'll see the status in My listings.</div>
+          {inspected?.path === path.trim() && inspected.state === "loading" && <div class="muted pub-small" role="status">Reading what the package can use...</div>}
+          {inspected?.path === path.trim() && inspected.state === "error" && <div class="muted pub-small" role="status">Mini could not read the package's permissions ({inspected.error}). Publishing will check the file again.</div>}
+          {info && <section aria-label="What it can use">
+            <div class="pub-text"><b>What {info.name} can use</b></div>
+            {info.capabilities.length ? <PermissionLines lines={reviewLines({ capabilities: info.capabilities } as InstallReview)} /> : <div class="muted pub-small">It asks for no permissions.</div>}
+          </section>}
         </div>
       </Dialog>
     );
   }
 
   return (
-    <Dialog title="Publish" sub="Send a package to a portal so others can install it." width={520} onClose={props.onClose}
-      footer={<><Button onClick={props.onClose} disabled={act.busy}>Cancel</Button><Button kind="primary" icon="upload" onClick={go} disabled={act.busy}>{act.busy ? "Publishing..." : self ? "Publish" : "Submit for approval"}</Button></>}>
-      <Field label="Package path" value={path} onInput={(v) => { setPath(v); setPathErr(undefined); }} placeholder="/Users/you/builds/notes-1.1.0.minipkg" mono error={pathErr} autoFocus
-        hint="Build one with `mini app pack <folder>`." />
-      <Select label="Portal account" value={account} onChange={(v) => { setAccount(v); setScopeKey("user"); }}
-        options={accounts.map((a) => ({ value: a.id, label: `${a.user.email} · ${a.portalUrl.replace(/^https?:\/\//, "")}` }))} />
-      <Select label="Who can install it" value={scope.value} onChange={setScopeKey} options={scopes.map((s) => ({ value: s.value, label: s.label }))} hint={scope.hint} />
-      <div style={{ display: "flex", gap: 8, padding: "10px 12px", borderRadius: 10, background: "var(--fill)", fontSize: textPx(12.5) }}>
-        <span style={{ color: "var(--muted)", paddingTop: 1 }}><Icon name={approver.needsApproval && !self ? "clock" : "check"} size={14} /></span>
-        <div>
-          <b style={{ fontWeight: 600 }}>{!approver.needsApproval ? "No approval needed." : self ? "You can approve this yourself." : "Needs approval."}</b>{" "}
-          <span class="muted">{!approver.needsApproval ? "It is private to you and available at once." : self ? `It goes live at once. Normally: ${approver.who}` : `Who decides: ${approver.who} It shows as pending until then.`}</span>
-        </div>
+    <Dialog title={info ? `Submit ${info.name} ${info.version}?` : `Submit ${fileName(path)}?`} sub={sub} width={520} onClose={props.onClose}
+      footer={<>{backBtn}<Button kind="primary" icon="upload" onClick={submit} disabled={act.busy}>{act.busy ? "Publishing..." : self ? "Publish" : "Submit for approval"}</Button></>}>
+      <div class="pub-stack">
+        <ListRow title="Package" sub={path.trim()} />
+        <ListRow title="Account" sub={acctLabel} />
+        <ListRow title="Scope" sub={scope.label} />
+        <ListRow title="Approval" sub={!approver.needsApproval ? "None needed." : self ? "You can approve it yourself." : approver.who} />
+        <ErrorNote error={act.error} />
       </div>
-      <ErrorNote error={act.error} />
     </Dialog>
   );
 }

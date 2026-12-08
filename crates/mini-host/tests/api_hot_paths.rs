@@ -160,6 +160,16 @@ async fn package_file_paths_stay_capped_and_confined() {
         assert_eq!(st, want, "publish {path}: {r}");
         assert!(r["error"]["message"].as_str().unwrap().contains(msg), "publish {path}: {r}");
     }
+    // inspect: the same path rules
+    for (path, want, msg) in [
+        (json!("relative/pkg.minipkg"), 400, "absolute"),
+        (json!(huge), 400, "larger than 50 MB"),
+        (json!(missing), 404, "not found"),
+    ] {
+        let (st, r) = t.call("POST", "/api/v1/packages/inspect", Some(json!({ "path": path }))).await;
+        assert_eq!(st, want, "inspect {path}: {r}");
+        assert!(r["error"]["message"].as_str().unwrap().contains(msg), "inspect {path}: {r}");
+    }
     t.host.stop().await.unwrap();
 }
 

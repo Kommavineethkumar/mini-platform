@@ -5,6 +5,8 @@ pub mod doc_review;
 pub mod knowledge;
 pub mod check_digest;
 pub mod escalation;
+pub mod workspace_access;
+pub mod project_access_request;
 pub mod external_review;
 pub mod review_coverage;
 pub mod sqlite;
@@ -160,7 +162,7 @@ pub struct WalkthroughShareReceipt {
 
 /// One unit of work inside a database transaction. All methods are synchronous; [`Store`] runs them
 /// on the blocking thread pool so the async runtime is never blocked.
-pub trait Tx: escalation::EscalationTx + check_digest::CheckDigestTx + external_review::ExternalReviewTx + doc_review::DocReviewTx + knowledge::KnowledgeTx + review_coverage::ReviewCoverageTx {
+pub trait Tx: escalation::EscalationTx + check_digest::CheckDigestTx + external_review::ExternalReviewTx + doc_review::DocReviewTx + knowledge::KnowledgeTx + review_coverage::ReviewCoverageTx + workspace_access::WorkspaceAccessTx + project_access_request::ProjectAccessTx {
     // users
     fn user_count(&mut self) -> MiniResult<i64>;
     fn insert_user(&mut self, u: &User, password_hash: &str) -> MiniResult<()>;

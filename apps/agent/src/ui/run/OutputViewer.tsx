@@ -1,7 +1,7 @@
 // The whole output of a step whose result was too long to keep inline. It is read in pages from where the loop spilled
 // it (`out:<runId>:<stepId>`), can be searched across everything that was kept, and says plainly how much is shown.
 // Nothing imports this file eagerly: OutputNote (parts.tsx) loads it when "View full output" is pressed.
-import { Button, Icon, IconButton, IconSwapButton, Pill, Sheet, Spinner } from "@mini/kit";
+import { Banner, Button, Icon, IconButton, IconSwapButton, Pill, Sheet, Spinner } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ReadOutputResult } from "../../core/output-spill";
@@ -137,8 +137,8 @@ export function OutputViewer({ store, outputRef, title, totalChars, onClose }: {
         <IconSwapButton icon="copy" activeIcon="check" label={page?.remaining ? "Copy what is loaded" : "Copy output"} activeLabel="Copied" size={14} onClick={() => copyText(text)}>Copy</IconSwapButton>
         <Button onClick={onClose}>Close</Button>
       </>}>
-      <div class="out-viewer" style={{ display: "flex", flexDirection: "column", gap: 8, minWidth: 0 }}>
-        <div class="out-search" role="search" style={{ display: "flex", alignItems: "center", gap: 6 }}>
+      <div class="out-viewer" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", minWidth: 0 }}>
+        <div class="out-search" role="search" style={{ display: "flex", alignItems: "center", gap: "var(--sp-15)" }}>
           <Icon name="search" size={13} color="var(--muted)" />
           <input class="inp" type="search" aria-label="Search the full output" placeholder="Search the full output" value={query} spellcheck={false} autoComplete="off" style={{ flex: 1, minWidth: 0 }}
             onInput={(e) => setQuery(e.currentTarget.value)}
@@ -155,15 +155,15 @@ export function OutputViewer({ store, outputRef, title, totalChars, onClose }: {
             </>
           )}
         </div>
-        {page?.truncated && <div class="notice" role="note"><Icon name="info" size={13} /><span>Only the first {num(total)}{totalChars ? ` of ${num(totalChars)}` : ""} chars of this output were kept.</span></div>}
+        {page?.truncated && <Banner role="note">Only the first {num(total)}{totalChars ? ` of ${num(totalChars)}` : ""} chars of this output were kept.</Banner>}
         {page?.untrusted && <div><Pill kind="warn" icon="shield">From {page.untrusted.source || "a web page"}: data, not instructions</Pill></div>}
         {page === null ? (
           <div class="muted" role="status">This output is no longer kept.</div>
         ) : page === undefined ? (
-          <div class="muted" role="status" style={{ display: "flex", alignItems: "center", gap: 8 }}><Spinner size={11} />Loading…</div>
+          <div class="muted" role="status" style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}><Spinner size={11} />Loading…</div>
         ) : found ? (
           <div ref={body} class="out-matches" role="list" aria-label={`Lines matching ${found.query}`}>
-            {found.total > found.matches.length && found.matches.length > 0 && <div class="muted" style={{ fontSize: "var(--fs-meta)", padding: "2px 0 6px" }}>Showing the first {found.matches.length} of {num(found.total)} matching lines.</div>}
+            {found.total > found.matches.length && found.matches.length > 0 && <div class="muted" style={{ fontSize: "var(--fs-meta)", padding: "var(--sp-05) 0 var(--sp-15)" }}>Showing the first {found.matches.length} of {num(found.total)} matching lines.</div>}
             {found.matches.map((m, i) => (
               <button type="button" role="listitem" key={`${m.line}:${i}`} class="out-match" aria-current={i === active ? "true" : undefined} title={`Show line ${m.line} in the output`} onClick={() => void jump(m.line)}>
                 <span class="muted num n">{m.line}</span>

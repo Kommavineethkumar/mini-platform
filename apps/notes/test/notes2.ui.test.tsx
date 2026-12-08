@@ -85,11 +85,11 @@ describe("Write / Split / Preview", () => {
 describe("tags and backlinks", () => {
   it("lists tag pills that filter the list", async () => {
     await mount();
-    const pills = [...host.querySelectorAll(".tag-pill")];
+    const pills = [...host.querySelectorAll('[aria-label="Filter by tag"] button[aria-pressed]')];
     expect(pills.map((p) => p.textContent)).toEqual(["#home1", "#work1"]);
     expect(host.querySelectorAll(".item").length).toBe(2);
     await click(pills[1]);
-    expect(host.querySelector(".tag-pill.on")?.getAttribute("aria-pressed")).toBe("true");
+    expect(host.querySelector('[aria-label="Filter by tag"] button[aria-pressed="true"]')).toBe(pills[1]);
     expect([...host.querySelectorAll(".item .title")].map((t) => t.textContent)).toEqual(["Plan"]);
     await click(buttons(/Clear filter/)[0]);
     expect(host.querySelectorAll(".item").length).toBe(2);
@@ -122,7 +122,7 @@ describe("tags and backlinks", () => {
   it("view params open a tag filter and a mode", async () => {
     sdk.params = { tag: "#Home", mode: "split" };
     await mount();
-    expect(host.querySelector(".tag-pill.on")?.textContent).toBe("#home1");
+    expect(host.querySelector('[aria-label="Filter by tag"] button[aria-pressed="true"]')?.textContent).toBe("#home1");
     expect([...host.querySelectorAll(".item .title")].map((t) => t.textContent)).toEqual(["Roadmap"]);
     await act(async () => { sdk.listeners.get("command")!({ name: "view.params", args: { noteId: "n_1" } }); }); await tick();
     expect(host.querySelector("textarea")).toBeTruthy();

@@ -119,7 +119,7 @@ export async function runFixtureInFrame(config: PreviewConfig, fixture: Fixture,
 }
 
 /** Owns the preview iframe's document and talks to it: rebuilds after a short pause in typing, runs actions, keeps the call log. */
-export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: boolean, active = true) {
+export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: boolean, active = true, saves = 0) {
   const frame = useRef<HTMLIFrameElement>(null);
   const connection = useRef<ReturnType<typeof connectPreview> | null>(null);
   const [calls, setCalls] = useState<Call[]>([]);
@@ -128,7 +128,16 @@ export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: bo
   const [toast, setToast] = useState("");
   const [nonce, setNonce] = useState(0);
   const seq = useRef(0);
-
+  // How long the last rebuild took to show: from the moment the document was swapped to the frame's load.
+  const swappedAt = useRef(0);
+  const [reloadMs, setReloadMs] = useState<number | null>(null);
+  const loaded = useCallback(() => {
+    if (!swappedAt.current) return;
+    setReloadMs(Math.max(1, Math.round(performance.now() - swappedAt.current)));
+    swappedAt.current = 0;
+  }, []);
+  const swap = () => { swappedAt.current = performance.now(); setDoc(buildDoc()); };
+  const lastSaves = useRef(saves);
   const buildDoc = () => {
     const channel = previewChannel();
     return { channel, html: buildPreviewDoc(draft, { theme, endpointUp }, channel) };
@@ -150,18 +159,21 @@ export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: bo
       dirty.current = true;
       return;
     }
-    if (dirty.current) {
+    // Save (⌘S) does not wait for the pause in typing.
+    const saved = saves !== lastSaves.current;
+    lastSaves.current = saves;
+    if (dirty.current || saved) {
       dirty.current = false;
       setCalls([]); setErrors([]); setTitle(""); setToast("");
-      setDoc(buildDoc());
+      swap();
       return;
     }
     const t = setTimeout(() => {
       setCalls([]); setErrors([]); setTitle(""); setToast("");
-      setDoc(buildDoc());
+      swap();
     }, 260);
     return () => clearTimeout(t);
-  }, [draft.id, draft.version, draft.surfaces, draft.capabilities, draft.blueprint, draft.tailor, draft.visual, draft.files.view, draft.files.worker, draft.files.styles, theme, endpointUp, nonce, active]);
+  }, [draft.id, draft.version, draft.surfaces, draft.capabilities, draft.blueprint, draft.tailor, draft.visual, draft.files.view, draft.files.worker, draft.files.styles, theme, endpointUp, nonce, active, saves]);
 
   useLayoutEffect(() => {
     const element = frame.current;
@@ -181,5 +193,5 @@ export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: bo
 
   const run = useCallback((action: string, input?: unknown) => connection.current?.run(action, input) ?? Promise.resolve(closed), []);
 
-  return { frame, doc: doc.html, calls, errors, title, toast, clearToast: () => setToast(""), run, reload: () => setNonce((n) => n + 1) };
+  return { frame, doc: doc.html, reloadMs, loaded, calls, errors, title, toast, clearToast: () => setToast(""), run, reload: () => setNonce((n) => n + 1) };
 }

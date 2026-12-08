@@ -2,11 +2,19 @@
 import { Button, Dialog, KV } from "@mini/kit";
 import { InstallFlow } from "../pages/library/InstallFlow";
 import { builderInstallRequest } from "../state/builderHook";
-import { builderCommand, builderRequest, builderInstalled, closeBuilder, openBuilder } from "../state/builderHook";
+import { builderCommand, builderRequest, builderInstalled, builderLaunch, closeBuilder, closeBuilderLaunch, launchBuilder, openBuilder } from "../state/builderHook";
 import { openView } from "../state/store";
 import { shellToast } from "../pages/common/shell";
 
 export function BuilderDialog() {
+  if (builderLaunch.value) {
+    return (
+      <Dialog title="Open the Builder" width={420} onClose={closeBuilderLaunch}
+        footer={<><Button kind="ghost" onClick={closeBuilderLaunch}>Cancel</Button><Button kind="primary" onClick={() => { if (!launchBuilder()) shellToast("The Builder could not be opened."); }}>Open</Button></>}>
+        <p data-testid="builder-launch">Launch the Builder in a new pane.</p>
+      </Dialog>
+    );
+  }
   const install = builderInstallRequest.value;
   if (install) return <InstallFlow target={{name:install.name,source:{kind:"bytes",base64:install.base64}}} tree={undefined} toast={shellToast} onClose={()=>{builderInstallRequest.value=null;}} onDone={()=>{builderInstallRequest.value=null;}}/>;
   const r = builderRequest.value;
@@ -20,9 +28,9 @@ export function BuilderDialog() {
       footer={<><Button kind="ghost" onClick={closeBuilder}>Close</Button><Button onClick={() => void copy()}>Copy scaffold command</Button><Button kind="primary" onClick={() => {if(builderInstalled())openBuilder(r);else{closeBuilder();openView({appId:"core",viewId:"library",params:{q:"Builder"}});}}}>{builderInstalled()?"Open Builder":"Find Builder in Library"}</Button></>}>
       <div data-testid="builder-prefill">
         <KV keyWidth={96} rows={[["App", r.appName], ["Action", r.action ? (r.actionTitle ? `${r.actionTitle} (${r.action})` : r.action) : "Choose one in the Builder"]]} />
-        <p class="muted" style={{ margin: "12px 0 6px", fontSize: "var(--fs-sm)" }}>Run this in a terminal:</p>
-        <pre class="code" tabIndex={0} aria-label="Command" style={{ margin: 0, padding: "8px 10px", borderRadius: 8, overflowX: "auto", userSelect: "all", fontSize: "var(--fs-sm)" }}>{cmd}</pre>
-        <p class="muted" style={{ margin: "10px 0 0", fontSize: "var(--fs-sm)" }}>It creates a small app with a widget. Point the widget at {r.action ? "that action" : `an action of ${r.appName} that only reads`}, then install it from Library.</p>
+        <p class="muted" style={{ margin: "var(--sp-3) 0 var(--sp-15)", fontSize: "var(--fs-sm)" }}>Run this in a terminal:</p>
+        <pre class="code" tabIndex={0} aria-label="Command" style={{ margin: 0, padding: "var(--sp-2) var(--sp-25)", borderRadius: "var(--r-md)", overflowX: "auto", userSelect: "all", fontSize: "var(--fs-sm)" }}>{cmd}</pre>
+        <p class="muted" style={{ margin: "var(--sp-25) 0 0", fontSize: "var(--fs-sm)" }}>It creates a small app with a widget. Point the widget at {r.action ? "that action" : `an action of ${r.appName} that only reads`}, then install it from Library.</p>
       </div>
     </Dialog>
   );

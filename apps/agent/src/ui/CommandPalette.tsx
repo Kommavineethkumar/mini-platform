@@ -169,7 +169,7 @@ function PaletteDialog({ c, s, onTasks }: { c: Controller; s: UiState; onTasks?:
             else if (e.key === "Enter") { e.preventDefault(); run(list[active]); }
           }} />
         <div id="ag-palette-list" class="ag-palette-list" role="listbox" aria-label="Commands">
-          {list.length === 0 && <div class="muted" role="status" style={{ padding: "10px 12px", fontSize: "var(--fs-sm)" }}>Nothing matches “{q}”.</div>}
+          {list.length === 0 && <div class="muted" role="status" style={{ padding: "var(--sp-25) var(--sp-3)", fontSize: "var(--fs-sm)" }}>Nothing matches “{q}”.</div>}
           {list.map((cmd, i) => {
             const head = cmd.group !== group ? (group = cmd.group) : "";
             return (
@@ -198,18 +198,18 @@ function ShortcutsDialog({ c }: { c: Controller }) {
   return (
     <div class="ag-palette-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
       <div ref={ref} class="ag-palette" role="dialog" aria-modal="true" aria-label="Keyboard shortcuts">
-        <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "10px 12px" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", padding: "var(--sp-25) var(--sp-3)" }}>
           <Icon name="keyboard" size={14} color="var(--agent)" />
           <b style={{ flex: 1, fontSize: "var(--fs-body)" }}>Keyboard shortcuts</b>
           <IconButton icon="x" label="Close keyboard shortcuts" size={13} onClick={close} />
         </div>
-        <div style={{ overflow: "auto", padding: "0 12px 12px" }}>
+        <div style={{ overflow: "auto", padding: "0 var(--sp-3) var(--sp-3)" }}>
           {groups.map((g) => (
             <section aria-label={g}>
               <div class="menu-head" style={{ paddingLeft: 0 }}>{g}</div>
               <dl class="ag-shortcuts-grid" style={{ margin: 0 }}>
                 {SHORTCUTS.filter((x) => x.group === g).map((x) => (
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, minWidth: 0 }}>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "var(--sp-25)", minWidth: 0 }}>
                     <dt style={{ fontSize: "var(--fs-sm)", minWidth: 0 }}>{x.label}</dt>
                     <dd style={{ margin: 0, flex: "none" }}><Kbd>{keyLabel(x.keys)}</Kbd></dd>
                   </div>

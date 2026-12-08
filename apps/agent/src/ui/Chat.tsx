@@ -1,5 +1,5 @@
 // A1 · Agent chat (full page / pane): conversation list, thread, composer.
-import { Button, Checkbox, Icon, IconButton, Pill, Popover, Skeleton, ago } from "@mini/kit";
+import { Button, Checkbox, Chip, EmptyPanel, FailureCard, Icon, IconButton, Pill, Popover, Skeleton, ago } from "@mini/kit";
 import { createPortal, memo } from "preact/compat";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { Conversation, ConversationSummary, ConvItem, RunCheckpoint } from "../core/types";
@@ -101,7 +101,7 @@ function RewindPanel({ c, cp, locked }: { c: Controller; cp: RunCheckpoint; lock
         </>
       )}
       {note && <div role="status">{note}</div>}
-      <div style={{ display: "flex", gap: 6, justifyContent: "flex-end" }}>
+      <div style={{ display: "flex", gap: "var(--sp-15)", justifyContent: "flex-end" }}>
         <Button size="sm" kind="primary" disabled={!plan || busy || locked || doable === 0} onClick={() => void run()}>{busy ? "Restoring…" : "Restore files"}</Button>
       </div>
       {locked && <div class="muted">Wait for the run to finish first.</div>}
@@ -184,7 +184,7 @@ const UserMessage = memo(function UserMessage({ c, it, canEdit, versions, busy: 
           <div class="att-imgs">{images.map((a) => <img class="att-img" src={imageSrc(a)} alt={a.label} title={a.label} loading="lazy" />)}</div>
         )}
         {others.length > 0 && (
-          <div class="att">{others.map((a) => <span class="chip"><Icon name={attIcon(a.kind)} size={11} />{a.label}</span>)}</div>
+          <div class="att">{others.map((a) => <Chip size="sm" icon={attIcon(a.kind)}>{a.label}</Chip>)}</div>
         )}
         {it.text}
       </div>
@@ -295,14 +295,14 @@ function RowMenu({ c, s, cv, kind, onKind, onClose, running, anchor }: { c: Cont
           </>
         )}
         {kind === "project" && (
-          <div style={{ display: "flex", flexDirection: "column", gap: 2, padding: 6, maxHeight: 300, overflowY: "auto" }}>
-            <div class="menu-head" style={{ padding: "0 2px" }}>Project</div>
-            <div class="muted" style={{ fontSize: 11.5, padding: "0 2px 4px" }}>The chat's tools and memory use the project you pick.</div>
-            {s.contexts === null && <div class="muted" style={{ fontSize: 12, padding: 4 }}>Projects are not available on this host.</div>}
-            {choices.length === 0 && s.contexts !== null && <div class="muted" style={{ fontSize: 12, padding: 4 }}>There are no projects yet. Make one in Mini's sidebar.</div>}
+          <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-05)", padding: "var(--sp-15)", maxHeight: 300, overflowY: "auto" }}>
+            <div class="menu-head" style={{ padding: "0 var(--sp-05)" }}>Project</div>
+            <div class="muted" style={{ fontSize: 11.5, padding: "0 var(--sp-05) var(--sp-1)" }}>The chat's tools and memory use the project you pick.</div>
+            {s.contexts === null && <div class="muted" style={{ fontSize: "var(--fs-sm)", padding: "var(--sp-1)" }}>Projects are not available on this host.</div>}
+            {choices.length === 0 && s.contexts !== null && <div class="muted" style={{ fontSize: "var(--fs-sm)", padding: "var(--sp-1)" }}>There are no projects yet. Make one in Mini's sidebar.</div>}
             {choices.map((w) => (
               <div key={w.workspace}>
-                <div class="menu-head" style={{ padding: "4px 2px 0", fontSize: 11 }}>{w.workspaceName}{w.org ? " · organization" : ""}</div>
+                <div class="menu-head" style={{ padding: "var(--sp-1) var(--sp-05) 0", fontSize: "var(--fs-meta)" }}>{w.workspaceName}{w.org ? " · organization" : ""}</div>
                 {w.projects.map((p) => (
                   <button key={p.id} type="button" role="menuitemradio" aria-checked={cv.projectId === p.id} class="mrow" onClick={done(() => c.setProject(cv.id, { workspace: w.workspace, project: p.id, name: p.name }))}>
                     <span class="l"><Icon name="folder" size={13} />{p.name}</span>{cv.projectId === p.id && <Icon name="check" size={12} />}
@@ -342,11 +342,11 @@ const ConvRow = memo(function ConvRow({ c, s, cv, onPicked }: { c: Controller; s
   return (
     <div ref={row} class={`row${unread ? " unread" : ""}`} aria-current={current ? "page" : undefined} style={{ padding: 0, position: "relative" }} onContextMenu={(e) => { e.preventDefault(); setMenu({ id: cv.id, kind: "menu" }); }}>
       {renaming ? (
-        <form style={{ flex: 1, display: "flex", padding: "0 6px" }} onSubmit={(e) => { e.preventDefault(); finish(true); }}>
+        <form style={{ flex: 1, display: "flex", padding: "0 var(--sp-15)" }} onSubmit={(e) => { e.preventDefault(); finish(true); }}>
           <input class="inp" aria-label="Chat name" value={name} autoFocus onInput={(e) => setName((e.target as HTMLInputElement).value)} onBlur={() => finish(true)} onKeyDown={(e) => { if (e.key === "Escape") finish(false); }} style={{ height: 24, width: "100%" }} />
         </form>
       ) : (
-        <button type="button" class="conv-open" onClick={() => { void c.open(cv.id); onPicked?.(); }} style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: 8, border: 0, background: "transparent", padding: "0 0 0 8px", textAlign: "left" }}>
+        <button type="button" class="conv-open" onClick={() => { void c.open(cv.id); onPicked?.(); }} style={{ flex: 1, minWidth: 0, display: "flex", alignItems: "center", gap: "var(--sp-2)", border: 0, background: "transparent", padding: "0 0 0 var(--sp-2)", textAlign: "left" }}>
           {cv.bot ? <BotFace s={s} bot={cv} /> : cv.pinned ? <Icon name="pin" size={12} color="var(--muted)" /> : <Icon name="agent" size={13} color="var(--agent)" />}
           <span class="t">{cv.title}</span>
           {cv.forkOf && <span class="ag-fork-badge" role="img" aria-label={`Forked from ${cv.forkOf.title}${cv.worktree ? " · shares worktree" : ""}`} title={`Forked from ${cv.forkOf.title}${cv.worktree ? " · shares worktree" : ""}`}><Icon name="split" size={10} /></span>}
@@ -452,34 +452,34 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
     );
   return (
     <nav class="ag-list" aria-label="Chats" data-mini-region="chat-list" data-mini-region-label="Chat list">
-      <div style={{ display: "flex", alignItems: "center", padding: "10px 8px 6px 14px" }}>
-        <span style={{ fontWeight: 650, fontSize: 13 }}>Chats</span>
+      <div style={{ display: "flex", alignItems: "center", padding: "var(--sp-25) var(--sp-2) var(--sp-15) var(--sp-35)" }}>
+        <span style={{ fontWeight: 650, fontSize: "var(--fs-body)" }}>Chats</span>
         <span style={{ flex: 1 }} />
         {onTasks && <IconButton icon="list" label={running > 1 ? `Tasks (${running} running)` : "Tasks"} active={tasksOpen} pressed={!!tasksOpen} onClick={onTasks} />}
         {onNewBot && <Button size="sm" icon="agent" haspopup="dialog" onClick={onNewBot}>New bot</Button>}
         {onNewWorktree && c.mini.git && <IconButton icon="branch" label="New worktree thread: its own branch and folder" haspopup="dialog" onClick={onNewWorktree} />}
         <IconButton icon="plus" label="New chat" onClick={() => { c.newChat(); onPicked?.(); }} />
       </div>
-      <div style={{ padding: "0 8px 6px" }}>
+      <div style={{ padding: "0 var(--sp-2) var(--sp-15)" }}>
         <input class="inp" type="search" aria-label="Search chats" placeholder="Search chats" value={q} onInput={(e) => onSearch((e.target as HTMLInputElement).value)} style={{ width: "100%", height: 26 }} />
         {projects.length > 0 && (
-          <select class="inp" aria-label="Project" value={project} onChange={(e) => setProject((e.target as HTMLSelectElement).value)} style={{ width: "100%", height: 26, marginTop: 4 }}>
+          <select class="inp" aria-label="Project" value={project} onChange={(e) => setProject((e.target as HTMLSelectElement).value)} style={{ width: "100%", height: 26, marginTop: "var(--sp-1)" }}>
             <option value="">All projects</option>
             {projects.map(([key, label]) => <option value={key}>{label}</option>)}
           </select>
         )}
         {canFilter && (
-          <div class="ag-filter-bar" role="group" aria-label="Filter chats" style={{ marginTop: 6 }}>
+          <div class="ag-filter-bar" role="group" aria-label="Filter chats" style={{ marginTop: "var(--sp-15)" }}>
             {CHAT_FILTERS.map(([f, label]) => <button key={f} type="button" aria-pressed={filter === f} onClick={() => c.setChatFilter(f)}>{label}</button>)}
           </div>
         )}
       </div>
-      <div style={{ flex: 1, overflow: "auto", display: "flex", flexDirection: "column", gap: 1, paddingBottom: 8 }}>
+      <div style={{ flex: 1, overflow: "auto", display: "flex", flexDirection: "column", gap: 1, paddingBottom: "var(--sp-2)" }}>
         {searching ? (
           s.search.hits === null ? (
-            <div class="muted" style={{ fontSize: 12.5, padding: "6px 14px" }}>Searching…</div>
+            <div class="muted" style={{ fontSize: 12.5, padding: "var(--sp-15) var(--sp-35)" }}>Searching…</div>
           ) : s.search.hits.length === 0 ? (
-            <div class="muted" style={{ fontSize: 12.5, padding: "6px 14px" }}>No chat matches “{s.search.query}”.</div>
+            <div class="muted" style={{ fontSize: 12.5, padding: "var(--sp-15) var(--sp-35)" }}>No chat matches “{s.search.query}”.</div>
           ) : (
             s.search.hits.filter((h) => eligible.includes(h.id)).map((h) => (
               <button type="button" class="hit" onClick={() => { void c.open(h.id); onPicked?.(); }}>
@@ -490,13 +490,12 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
           )
         ) : (
           <>
-            {s.convs.length === 0 && filter !== "bots" && <div class="muted ag-list-empty">No chats yet.</div>}
+            {s.convs.length === 0 && filter !== "bots" && <EmptyPanel size="inline" icon={null} title="No chats yet." />}
             {filter !== "all" && active.length + archived.length === 0 && (s.convs.length > 0 || filter === "bots") && (
-              <div class="muted ag-list-empty" role="status">
-                {filter === "bots" ? "No bots yet." : filter === "running" ? "Nothing is running." : "Nothing unread."}{" "}
-                {filter === "bots" && onNewBot && <><button type="button" class="lnk" aria-haspopup="dialog" onClick={onNewBot}>New bot</button>{" "}</>}
-                {s.convs.length > 0 && <button type="button" class="lnk" onClick={() => c.setChatFilter("all")}>Show all chats</button>}
-              </div>
+              <EmptyPanel size="compact" icon={null} announce
+                title={filter === "bots" ? "No bots yet." : filter === "running" ? "Nothing is running." : "Nothing unread."}
+                action={filter === "bots" && onNewBot ? { label: "New bot", haspopup: "dialog", onClick: onNewBot } : s.convs.length > 0 ? { label: "Show all chats", onClick: () => c.setChatFilter("all") } : undefined}
+                secondary={filter === "bots" && onNewBot && s.convs.length > 0 ? { label: "Show all chats", onClick: () => c.setChatFilter("all") } : undefined} />
             )}
             {section("Pinned", pinned)}
             {section("Bots", bots)}
@@ -699,7 +698,9 @@ export function Chat({ c }: { c: Controller }) {
         {conv?.bot && <BotWorking key={`work-${conv.id}`} c={c} s={s} conv={conv} />}
         {conv?.bot && <LazyRecoveryBanner key={`rec-${conv.id}`} c={c} s={s} conv={conv} />}
         {conv?.bot && <LazyResponsibilities c={c} s={s} conv={conv} />}
-        {s.session.error && <div role="alert" class="ag-session-error" data-mini-region="session-error" data-mini-region-label="Run error">{s.session.error} Check the run before resending: {s.session.text}</div>}
+        {s.session.error && <FailureCard class="ag-session-error" title="The run stopped" happened={s.session.error}
+          safe={s.session.text ? <>Your message is kept: “{s.session.text}”</> : "Nothing more runs until you send again."}
+          todo="Check the run before resending." attrs={{ "data-mini-region": "session-error", "data-mini-region-label": "Run error" }} />}
         <div class="ag-scroll" ref={scroll} data-mini-region="thread" data-mini-region-label="Conversation">
           {!s.ready ? (
             <div class="ag-thread"><Skeleton width="60%" /><Skeleton width="80%" /><Skeleton width="40%" /></div>

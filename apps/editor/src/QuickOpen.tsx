@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Icon, Kbd } from "@mini/kit";
+import { EmptyPanel, Icon, Kbd } from "@mini/kit";
 import { rankFiles } from "./fuzzy";
 import { basename, dirname } from "./paths";
 
@@ -49,8 +49,8 @@ export function QuickOpen({ files, open, truncated, loading, onPick, onClose }: 
               </div>
             );
           })}
-          {!results.length && <div class="qo-empty">{loading ? "Indexing files…" : `No file matches “${q}”.`}</div>}
-          {truncated && <div class="qo-empty">Only the first {files.length.toLocaleString()} files are indexed.</div>}
+          {!results.length && <EmptyPanel size="inline" icon={null} title={loading ? "Indexing files…" : `No file matches “${q}”.`} />}
+          {truncated && <EmptyPanel size="inline" icon={null} title={`Only the first ${files.length.toLocaleString()} files are indexed.`} />}
         </div>
         <div class="qo-foot"><Kbd>↑↓</Kbd> move <Kbd>↵</Kbd> open <Kbd>esc</Kbd> close · <Kbd>⌘G</Kbd> go to line · <Kbd>⌘F</Kbd> find</div>
       </div>

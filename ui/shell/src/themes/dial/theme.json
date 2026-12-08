@@ -5,10 +5,9 @@
     "name": "Dial",
     "material": "solid",
     "radius": 0.85,
+    "frame": "dial",
     "layout": {
-      "sidebar": "rail",
-      "switcher": "fan",
-      "lists": "card"
+      "sidebar": "rail"
     },
     "tokens": {
       "light": {
@@ -18,7 +17,11 @@
         "muted": "#54565b",
         "faint": "#6c6e74",
         "accent": "#c2410c",
-        "on-accent": "#ffffff"
+        "on-accent": "#ffffff",
+        "field": "#e9e9e6",
+        "hair": "#14141821",
+        "x-pop-ring": "#1414181a",
+        "x-pop-drop": "#14141829"
       },
       "dark": {
         "ground": "#131314",
@@ -27,7 +30,11 @@
         "muted": "#a5a6aa",
         "faint": "#8c8d92",
         "accent": "#ff8a4c",
-        "on-accent": "#1a0d05"
+        "on-accent": "#1a0d05",
+        "field": "#212123",
+        "hair": "#ffffff24",
+        "x-pop-ring": "#ffffff1a",
+        "x-pop-drop": "#0000008c"
       }
     }
   }

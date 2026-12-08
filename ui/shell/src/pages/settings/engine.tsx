@@ -1,6 +1,6 @@
 // Settings › Browser engine: which engine the Browser uses, downloads, and a seamless switch (CONTRACT § 3.6).
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Dialog, ErrorNote, Icon, Pill, Tile, Toggle, textPx } from "@mini/kit";
+import { Banner, Button, Dialog, ErrorNote, Icon, Pill, Tile, Toggle, textPx } from "@mini/kit";
 import { api, type EngineInfo, type EngineProgress } from "../../api/client";
 import { bytes } from "../common/format";
 import { useAction, useLoad } from "../common/hooks";
@@ -100,9 +100,9 @@ export function Engine(props: PageProps) {
                 control={now && startProblem(now) ? <Pill kind="warn">Cannot start</Pill> : <Pill kind="ok" dot>Active</Pill>} />
             </SettingGroup>
             {now && startProblem(now) && (
-              <div class="card" role="alert" data-testid="engine-current-problem" style={{ padding: "12px 16px", display: "flex", flexDirection: "column", gap: 8, borderColor: "var(--warn-ink)" }}>
-                <div style={{ display: "flex", gap: 8, alignItems: "flex-start", fontSize: "var(--fs-body)" }}><Icon name="warn" size={14} /><span>{shortName(now)} is selected, but it cannot start. {startProblem(now)}</span></div>
-                <div style={{ display: "flex", gap: 8 }}>
+              <div class="card" role="alert" data-testid="engine-current-problem" style={{ padding: "var(--sp-3) var(--sp-4)", display: "flex", flexDirection: "column", gap: "var(--sp-2)", borderColor: "var(--warn-ink)" }}>
+                <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", fontSize: "var(--fs-body)" }}><Icon name="warn" size={14} /><span>{shortName(now)} is selected, but it cannot start. {startProblem(now)}</span></div>
+                <div style={{ display: "flex", gap: "var(--sp-2)" }}>
                   <Button size="sm" onClick={() => void check(now)} disabled={act.busy || sw.busy}>Try again</Button>
                   <Button size="sm" kind="primary" onClick={() => void useBuiltIn()} disabled={act.busy || sw.busy}>Use Built-in</Button>
                 </div>
@@ -110,7 +110,7 @@ export function Engine(props: PageProps) {
             )}
 
             <SettingGroup id="engines-list" title="Engines on this computer" sub="Only engines this computer can run are listed">
-              <div style={{ display: "flex", flexDirection: "column", gap: 10, padding: "8px 0 14px" }}>
+              <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)", padding: "var(--sp-2) 0 var(--sp-35)" }}>
                 {ordered.map((e) => {
                   const pr = progress[e.id] ?? (e.download?.phase ? ({ id: e.id, ...e.download } as EngineProgress) : undefined);
                   return (
@@ -164,20 +164,20 @@ export function EngineRow(p: {
   const pill = PILL[status];
   const facts = [e.version ? `Version ${e.version}` : undefined, e.builtIn ? "0 MB to download" : e.diskBytes ? `${bytes(e.diskBytes)} on disk` : `Download ${sizeText(e)}`].filter(Boolean).join(" · ");
   return (
-    <div class="card" data-engine={e.id} data-status={status} style={{ padding: "14px 16px", display: "flex", flexDirection: "column", gap: 10, opacity: grey ? 0.62 : 1 }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+    <div class="card" data-engine={e.id} data-status={status} style={{ padding: "var(--sp-35) var(--sp-4)", display: "flex", flexDirection: "column", gap: "var(--sp-25)", opacity: grey ? 0.62 : 1 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)" }}>
         <Tile icon={e.builtIn ? "globe" : e.family === "chromium" ? "puzzle" : "cpu"} size={34} radius={10} />
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-            <span style={{ fontSize: textPx(13.5), fontWeight: 600 }}>{engineTitle(e, platform())}</span>
+          <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap" }}>
+            <span style={{ fontSize: textPx(13.5), fontWeight: "var(--fw-semibold)" }}>{engineTitle(e, platform())}</span>
             {pill && <Pill kind={pill.kind} dot={status === "current"}>{pill.text}</Pill>}
           </div>
-          <div class="muted" style={{ fontSize: "var(--fs-sm)", marginTop: 2 }}>{facts}</div>
+          <div class="muted" style={{ fontSize: "var(--fs-sm)", marginTop: "var(--sp-05)" }}>{facts}</div>
         </div>
         <RowActions {...p} />
       </div>
 
-      <div style={{ display: "flex", flexWrap: "wrap", gap: "4px 18px", fontSize: "var(--fs-sm)" }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-1) 18px", fontSize: "var(--fs-sm)" }}>
         {featureRows(e).map((f) => (
           <span key={f.label} style={{ display: "inline-flex", gap: 5, alignItems: "center", color: f.on ? "var(--ink)" : "var(--muted)" }}>
             <Icon name={f.on ? "check" : "minus"} size={12} />{f.label}: {f.value}
@@ -188,7 +188,7 @@ export function EngineRow(p: {
       {previewNote(e) && <div style={{ fontSize: "var(--fs-sm)" }}>{previewNote(e)}</div>}
       <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{ramNote(e)}</div>
 
-      {grey && p.e.reason && <div role="note" style={{ display: "flex", gap: 8, alignItems: "center", fontSize: textPx(12.5) }}><Icon name="info" size={13} />{p.e.reason}</div>}
+      {grey && p.e.reason && <div role="note" style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", fontSize: textPx(12.5) }}><Icon name="info" size={13} />{p.e.reason}</div>}
       {status === "downloading" && (
         <div>
           <div role="progressbar" aria-label={`Downloading ${shortName(e)}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={frac === undefined ? undefined : Math.round(frac * 100)}
@@ -200,13 +200,13 @@ export function EngineRow(p: {
       )}
       {status === "error" && <div class="muted" style={{ fontSize: textPx(12.5) }}>{progressText(p.progress)}</div>}
       {startProblem(e) && (
-        <div role="alert" data-testid="engine-start-problem" style={{ display: "flex", flexDirection: "column", gap: 8, padding: "10px 12px", borderRadius: 10, background: "var(--warn-wash)", color: "var(--warn-ink)", fontSize: textPx(12.5) }}>
-          <div style={{ display: "flex", gap: 8, alignItems: "flex-start" }}><Icon name="warn" size={14} /><span>{shortName(e)} could not start. {startProblem(e)}</span></div>
-          <div style={{ display: "flex", gap: 8 }}>
+        <Banner tone="warn" role="alert" attrs={{ "data-testid": "engine-start-problem" }}
+          action={p.onCheck || (p.inUse && p.onBuiltIn) ? <>
             {p.onCheck && <Button size="sm" onClick={p.onCheck} disabled={p.busy}>Try again</Button>}
             {p.inUse && p.onBuiltIn && <Button size="sm" kind="primary" onClick={p.onBuiltIn} disabled={p.busy}>Use Built-in</Button>}
-          </div>
-        </div>
+          </> : undefined}>
+          {shortName(e)} could not start. {startProblem(e)}
+        </Banner>
       )}
     </div>
   );
@@ -243,20 +243,18 @@ export function SwitchDialog({ from, to, busy, error, onClose, onConfirm }: { fr
     <Dialog title={c.title} sub={c.lead} width={500} onClose={onClose} label="Switch engine"
       footer={<><Button onClick={onClose} disabled={busy}>Cancel</Button><Button kind="primary" onClick={onConfirm} disabled={busy}>{busy ? "Switching..." : c.confirm}</Button></>}>
       <div>
-        <div class="cap" style={{ marginBottom: 6 }}>Comes with you</div>
-        <ul style={{ margin: 0, padding: 0, listStyle: "none", display: "grid", gridTemplateColumns: "1fr 1fr", gap: "6px 12px", fontSize: "var(--fs-body)" }}>
+        <div class="cap" style={{ marginBottom: "var(--sp-15)" }}>Comes with you</div>
+        <ul style={{ margin: 0, padding: 0, listStyle: "none", display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--sp-15) var(--sp-3)", fontSize: "var(--fs-body)" }}>
           {c.carries.map((t) => <li key={t} style={{ display: "flex", gap: 7, alignItems: "center" }}><span style={{ color: "var(--ok-ink)", display: "flex" }}><Icon name="check" size={13} /></span>{t}</li>)}
         </ul>
       </div>
       <div>
-        <div class="cap" style={{ marginBottom: 6 }}>May not come with you</div>
-        <ul style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: 6, fontSize: "var(--fs-body)" }}>
-          {c.mayNot.map((t) => <li key={t} style={{ display: "flex", gap: 7, alignItems: "flex-start" }}><span style={{ color: "var(--warn-ink)", display: "flex", paddingTop: 2 }}><Icon name="warn" size={13} /></span>{t}</li>)}
+        <div class="cap" style={{ marginBottom: "var(--sp-15)" }}>May not come with you</div>
+        <ul style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: "var(--sp-15)", fontSize: "var(--fs-body)" }}>
+          {c.mayNot.map((t) => <li key={t} style={{ display: "flex", gap: 7, alignItems: "flex-start" }}><span style={{ color: "var(--warn-ink)", display: "flex", paddingTop: "var(--sp-05)" }}><Icon name="warn" size={13} /></span>{t}</li>)}
         </ul>
       </div>
-      <div role="note" style={{ display: "flex", gap: 9, padding: "10px 12px", borderRadius: 10, background: "var(--warn-wash)", color: "var(--warn-ink)", fontSize: textPx(12.5) }}>
-        <Icon name="info" size={14} /><span>{c.warning}</span>
-      </div>
+      <Banner tone="warn" role="note">{c.warning}</Banner>
       <ErrorNote error={error} />
     </Dialog>
   );

@@ -9,7 +9,7 @@ import { Screenshots } from "./Screenshots";
 import { AppWidgets } from "../widgets/Gallery";
 import { entryByline, entryStatus, insideApp, kindLabel, sourceFrom, worksWith, type RichEntry } from "./logic";
 
-interface VersionRow { version: string; createdAt?: number; sha256?: string }
+interface VersionRow { version: string; createdAt?: number; sha256?: string; blockedAt?: number }
 
 function useVersions(e: RichEntry) {
   return useLoad<VersionRow[]>(async () => {
@@ -17,7 +17,7 @@ function useVersions(e: RichEntry) {
     try {
       const v = await api.portal<any>(sourceFrom(e.source), "GET", `/packages/${encodeURIComponent(e.packageId)}/versions`);
       const arr: any[] = Array.isArray(v) ? v : Array.isArray(v?.versions) ? v.versions : [];
-      const rows = arr.map((x) => ({ version: String(x.version), createdAt: x.createdAt ?? x.created_at, sha256: x.sha256 })).filter((x) => x.version);
+      const rows = arr.map((x) => ({ version: String(x.version), createdAt: x.createdAt ?? x.created_at, sha256: x.sha256, blockedAt: typeof x.blockedAt === "number" ? x.blockedAt : undefined })).filter((x) => x.version);
       return rows.length ? rows : [{ version: e.version }];
     } catch {
       return [{ version: e.version }];
@@ -31,6 +31,11 @@ export function AppDetail(props: {
   const e = props.entry;
   const status = entryStatus(e, props.tree);
   const versions = useVersions(e);
+  // Once installed, the version that matters is the copy on this Mac: after the operator blocks it, the catalog falls back
+  // to an older listed version, which is not what is installed.
+  const ownVersion = e.installed && e.installedVersion ? e.installedVersion : e.version;
+  const blockedHere = (versions.data ?? []).find((v) => v.version === ownVersion && v.blockedAt !== undefined);
+  const updateNotes = e.updateAvailable && Boolean(e.whatsNew || (e.permissionsAdded?.length ?? 0) > 0);
   const caps = e.capabilities ?? [];
   const rel = worksWith(e, props.all ?? []);
   const manifest = (e as { manifest?: Parameters<typeof insideApp>[0] }).manifest;
@@ -40,18 +45,21 @@ export function AppDetail(props: {
       footer={<>
         {e.installed && <Button onClick={props.onSettings}>Settings</Button>}
         {e.updateAvailable && <Button kind="primary" onClick={props.onUpdate}>Update to {e.version}</Button>}
-        {!e.installed && <Button kind="primary" onClick={props.onGet}>Get</Button>}
+        {!e.installed && !blockedHere && <Button kind="primary" onClick={props.onGet}>Install</Button>}
       </>}>
-      <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
+      {blockedHere && <div role="status" style={{ display: "flex", gap: "var(--sp-2)", padding: "var(--sp-2) var(--sp-3)", borderRadius: "var(--r-lg)", background: "var(--danger-wash)", fontSize: "var(--fs-sm)" }}>
+        Version {blockedHere.version} was blocked by the portal operator{blockedHere.blockedAt ? ` on ${new Date(blockedHere.blockedAt).toLocaleDateString()}` : ""}. {e.installed ? "Your copy keeps working, but it can’t be reinstalled or updated to this version." : "It can’t be installed."} Ask your admin for the reason.
+      </div>}
+      <div style={{ display: "flex", gap: "var(--sp-3)", alignItems: "center" }}>
         <AppIcon icon={e.icon} appId={e.installed ? e.packageId : undefined} name={e.name} category={e.category} size={48} />
         <div style={{ flex: 1 }}>
-          <div style={{ fontSize: "var(--fs-body)", color: "var(--muted)" }}><Pill>{kindLabel(e)}</Pill> <span>Version {e.version}</span></div>
-          {status && <div style={{ marginTop: 4 }}><Pill kind={status.kind} dot={status.kind === "ok"}>{status.text}</Pill></div>}
+          <div style={{ fontSize: "var(--fs-body)", color: "var(--muted)" }}><Pill>{kindLabel(e)}</Pill> <span>Version {ownVersion}</span></div>
+          {status && <div style={{ marginTop: "var(--sp-1)" }}><Pill kind={status.kind} dot={status.kind === "ok"}>{status.text}</Pill></div>}
         </div>
       </div>
       <p style={{ margin: 0, fontSize: "var(--fs-body)" }}>{e.summary || e.description || "No description."}</p>
       {e.screenshots && e.screenshots.length > 0 && <Screenshots shots={e.screenshots} />}
-      {e.updateAvailable && (e.whatsNew || (e.permissionsAdded?.length ?? 0) > 0) && (
+      {updateNotes && (
         <div data-testid="whats-new">
           <Cap>What is new in {e.version}</Cap>
           {e.whatsNew && <div style={{ fontSize: textPx(12.5), whiteSpace: "pre-wrap" }}>{e.whatsNew}</div>}
@@ -67,22 +75,22 @@ export function AppDetail(props: {
       {(rel.needs.length > 0 || rel.addOns.length > 0) && (
         <div data-testid="works-with">
           <Cap>Works with</Cap>
-          <ul style={{ margin: "4px 0 0", padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: 4, fontSize: textPx(12.5) }}>
-            {rel.needs.map((n) => <li>Needs <b style={{ fontWeight: 600 }}>{n.name}</b><span class="muted"> · {n.point}{n.installed ? "" : " · not installed"}</span></li>)}
-            {rel.addOns.map((a) => <li>Add-on: <b style={{ fontWeight: 600 }}>{a.name}</b><span class="muted"> · {kindLabel(a)}{a.installed ? " · installed" : ""}</span></li>)}
+          <ul style={{ margin: "var(--sp-1) 0 0", padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: "var(--sp-1)", fontSize: textPx(12.5) }}>
+            {rel.needs.map((n) => <li>Needs <b style={{ fontWeight: "var(--fw-semibold)" }}>{n.name}</b><span class="muted"> · {n.point}{n.installed ? "" : " · not installed"}</span></li>)}
+            {rel.addOns.map((a) => <li>Add-on: <b style={{ fontWeight: "var(--fw-semibold)" }}>{a.name}</b><span class="muted"> · {kindLabel(a)}{a.installed ? " · installed" : ""}</span></li>)}
           </ul>
         </div>
       )}
       {inside.length > 0 && (
         <div data-testid="inside-app">
           <Cap>Inside this app</Cap>
-          <ul style={{ margin: "4px 0 0", paddingLeft: 18, fontSize: textPx(12.5) }}>{inside.map((t) => <li>{t}</li>)}</ul>
+          <ul style={{ margin: "var(--sp-1) 0 0", paddingLeft: 18, fontSize: textPx(12.5) }}>{inside.map((t) => <li>{t}</li>)}</ul>
         </div>
       )}
       {(e.widgets?.length ?? 0) > 0 && (
         <div data-testid="app-widgets">
           <Cap>Widgets</Cap>
-          <div style={{ marginTop: 6 }}><AppWidgets appId={e.packageId} tree={props.tree} /></div>
+          <div style={{ marginTop: "var(--sp-15)" }}><AppWidgets appId={e.packageId} tree={props.tree} /></div>
         </div>
       )}
       {e.slots && e.slots.length > 0 && <div><Cap>Where it can appear</Cap><Chips items={e.slots} /></div>}
@@ -90,19 +98,24 @@ export function AppDetail(props: {
         <Cap>What it can do</Cap>
         {caps.length === 0
           ? <div class="muted" style={{ fontSize: textPx(12.5) }}>{e.capabilities ? "It asks for no permissions." : "Its permissions are listed before it installs. You choose what to allow."}</div>
-          : <ul style={{ margin: "4px 0 0", padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: 6 }}>
-              {caps.map((c) => { const i = capabilityInfo(c.id, c); return <li style={{ fontSize: textPx(12.5) }}><span class="mono" style={{ fontWeight: 600 }}>{c.id}</span><span class="muted"> · {i.sentence}</span></li>; })}
+          : <ul style={{ margin: "var(--sp-1) 0 0", padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
+              {caps.map((c) => { const i = capabilityInfo(c.id, c); return <li style={{ fontSize: textPx(12.5) }}><span class="mono" style={{ fontWeight: "var(--fw-semibold)" }}>{c.id}</span><span class="muted"> · {i.sentence}</span></li>; })}
             </ul>}
       </div>
       <div>
         <Cap>Versions</Cap>
         {versions.loading && !versions.data ? <div class="muted" style={{ fontSize: textPx(12.5) }}>Loading...</div>
-          : <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+          : <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
               {(versions.data ?? []).map((v) => (
-                <div style={{ display: "flex", gap: 8, fontSize: textPx(12.5) }}>
-                  <span class="num" style={{ fontWeight: 600 }}>{v.version}</span>
-                  {v.version === e.version && <span class="muted">latest</span>}
-                  {v.createdAt && <span class="muted" style={{ marginLeft: "auto" }}>{new Date(v.createdAt).toLocaleDateString()}</span>}
+                <div>
+                  <div style={{ display: "flex", gap: "var(--sp-2)", fontSize: textPx(12.5) }}>
+                    <span class="num" style={{ fontWeight: "var(--fw-semibold)" }}>{v.version}</span>
+                    {v.version === e.version && <span class="muted">latest</span>}
+                    {v.blockedAt !== undefined && <Pill kind="danger">Blocked</Pill>}
+                    {v.createdAt && <span class="muted" style={{ marginLeft: "auto" }}>{new Date(v.createdAt).toLocaleDateString()}</span>}
+                  </div>
+                  {/* Only the catalogue's current version carries notes (the portal keeps none per version), and the block above already shows them for an update. */}
+                  {v.version === e.version && e.whatsNew && !updateNotes && <div class="muted" data-testid="version-notes" style={{ fontSize: textPx(12.5), whiteSpace: "pre-wrap" }}>{e.whatsNew}</div>}
                 </div>
               ))}
             </div>}

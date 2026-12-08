@@ -30,6 +30,9 @@ import { Panes, isInteracting } from "./Panes";
 import { FrameLayer } from "./layer/FrameLayer";
 import { sidebarWidthPx, useSidebarWidthVar } from "./sidebar/widthVar";
 import { Sidebar } from "./Sidebar";
+import { frameDef } from "./frames/registry";
+import { trafficLights, trafficRoom } from "./frames/actions";
+import { packFrame } from "../state/themePack";
 import { SIDEBAR_DRAG } from "./sidebar/dnd";
 import { TopBand, toggleSidebar } from "./TopBand";
 import { BandDock, bandDockHeight } from "./BandDock";
@@ -56,8 +59,9 @@ import { LayoutEditHost } from "./layoutEdit/LayoutEditHost";
 
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 const desktop = !!(window as any).__MINI__?.token;
-/** macOS draws its traffic lights over the top-left corner of the window; Windows and Linux keep a native title bar. */
-const traffic = desktop && (window as any).__MINI__?.platform === "macos";
+/** macOS draws its traffic lights over the top-left corner of the window; Windows and Linux keep a native title bar. The room
+ * kept for them (`.traffic`) is trafficRoom(), read at render: it is released in full screen, where they are hidden. */
+const traffic = trafficLights();
 /** Windows draws no native frame: the shell draws the caption buttons (WindowCaption.tsx). */
 const frameless = desktop && (window as any).__MINI__?.platform === "windows";
 
@@ -221,7 +225,9 @@ export function Frame() {
   // moment, so the app on screen has the main thread and the connections first.
   useEffect(() => whenIdle(wireSharedLayouts), []);
   const lm = layoutMode.value;
-  const mode = stagedSidebarMode.value;
+  // A frame draws its own chrome and owns the stage inset, so the sidebar's mode does not apply.
+  const def = frameDef(packFrame.value);
+  const mode = def ? "hidden" : stagedSidebarMode.value;
   const stage = shellStageMode.value;
   const cols = columns(layout.value);
   const shell = useRef<HTMLDivElement>(null);
@@ -272,16 +278,20 @@ export function Frame() {
   }), []);
 
   return (
-    <div ref={shell} class={`shell ${mode === "rail" ? "rail" : mode === "hidden" ? "nosb" : ""}${desktop ? " desktop" : ""}${traffic ? " traffic" : ""}${frameless ? " frameless" : ""}${dragging.value ? " is-dragging" : ""}${dragging.value?.startsWith(SIDEBAR_DRAG) ? " sb-dragging" : ""}${(interacting && !dragging.value) || bandDockResizing.value ? " is-resizing" : ""}${lm !== "shell" ? " focus-mode" : ""}${sidebarResizing.value ? " sb-live" : ""}${stageHostResize.value ? " host-stage" : ""}${soloPane.value ? " solo-pane" : ""}`} data-tint={sidebarTint.value} data-layout-mode={lm} data-stage={stage} data-skin={shellSkin.value} data-focus-col={focusCol}
-      style={{ "--sbw": mode === "full" ? sidebarWidthPx() : mode === "rail" ? "68px" : "0px" }}>
+    <div ref={shell} class={`shell ${mode === "rail" ? "rail" : mode === "hidden" ? "nosb" : ""}${desktop ? " desktop" : ""}${trafficRoom() ? " traffic" : ""}${frameless ? " frameless" : ""}${dragging.value ? " is-dragging" : ""}${dragging.value?.startsWith(SIDEBAR_DRAG) ? " sb-dragging" : ""}${(interacting && !dragging.value) || bandDockResizing.value ? " is-resizing" : ""}${lm !== "shell" ? " focus-mode" : ""}${sidebarResizing.value ? " sb-live" : ""}${stageHostResize.value ? " host-stage" : ""}${soloPane.value ? " solo-pane" : ""}`} data-tint={sidebarTint.value} data-layout-mode={lm} data-stage={stage} data-skin={shellSkin.value} data-focus-col={focusCol}
+      style={def ? undefined : { "--sbw": mode === "full" ? sidebarWidthPx() : mode === "rail" ? "68px" : "0px" }}>
       <a class="skip" href="#main" onClick={(e) => { e.preventDefault(); const id = focused.value?.id; (document.querySelector<HTMLElement>(id ? `iframe[data-item="${CSS.escape(id)}"]` : ".pane") ?? document.querySelector<HTMLElement>(".pane"))?.focus(); }}>Skip to content</a>
-      {mode !== "hidden" && <Sidebar onPeekEnter={startPeek} onPeekCancel={cancelPeek} onPeekLeave={leavePeek} />}
-      {mode === "hidden" && lm === "shell" && sidebarHidden.value && sidebarHoverReveal.value && <div class="sb-edge" onMouseEnter={startPeek} onMouseLeave={leavePeek} />}
-      <TopBand />
+      {def ? <def.Chrome /> : (
+        <>
+          {mode !== "hidden" && <Sidebar onPeekEnter={startPeek} onPeekCancel={cancelPeek} onPeekLeave={leavePeek} />}
+          {mode === "hidden" && lm === "shell" && sidebarHidden.value && sidebarHoverReveal.value && <div class="sb-edge" onMouseEnter={startPeek} onMouseLeave={leavePeek} />}
+          <TopBand />
+        </>
+      )}
       <main id="main" class={`main${resumeShown.value ? " has-resume" : ""}${bandDockHeight() ? " has-banddock" : ""}`} style={bandDockHeight() ? { "--bdock-h": `${bandDockHeight()}px` } : undefined} data-glass="" data-glass-id="stage" data-glass-tint="content"><ResumeStrip /><BandDock /><Panes />{firstRunChoice.value && <FirstRunChoice />}</main>
       {/* Every app iframe of the window: placed over the slots above, never re-parented (frame/layer/). */}
       <FrameLayer />
-      {sidebarSheet.value && (mode !== "full") && (
+      {!def && sidebarSheet.value && (mode !== "full") && (
         <>
           {!peek && <div class="sb-scrim" aria-hidden="true" onClick={() => { sidebarSheet.value = false; }} />}
           <Sidebar sheet peek={peek} onPeekEnter={() => { peekHovered.current = true; }} onPeekLeave={leavePeek} onPeekBlur={blurPeek} />
@@ -304,7 +314,7 @@ export function Frame() {
  *  so their text gets the same legibility floor (glassBridge.ts) instead of sitting on the bare wallpaper. */
 export function Gate() {
   return (
-    <div class={`shell setup${desktop ? " desktop" : ""}${traffic ? " traffic" : ""}${frameless ? " frameless" : ""}`} data-tint={sidebarTint.value}
+    <div class={`shell setup${desktop ? " desktop" : ""}${trafficRoom() ? " traffic" : ""}${frameless ? " frameless" : ""}`} data-tint={sidebarTint.value}
       style={{ "--sbw": `${sidebarWidth.value}px` }}>
       <Sidebar locked />
       {/* The locked sidebar takes no pointer, so this strip over its header drags the window in its place. */}

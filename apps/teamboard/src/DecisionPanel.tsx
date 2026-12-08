@@ -5,7 +5,7 @@
 // The portal enforces every rule (who may suggest, approve or decline, which evidence a reader may open); the
 // panel only hides buttons the reader cannot use.
 import { useEffect, useState } from "preact/hooks";
-import { Button, ErrorNote, Pill, ago } from "@mini/kit";
+import { Button, EmptyPanel, ErrorNote, Pill, ago } from "@mini/kit";
 import { explain } from "./core";
 import type { Person, Task } from "./core";
 import type { BoardApi } from "./portal";
@@ -69,7 +69,7 @@ export function DecisionRecordPanel({ task, api, meId, people, tasks }: { task: 
       <div class="cap">Decision record</div>
       {cur
         ? <div class={`approval ok${cur.reviewDue ? " due" : ""}`} role="status"><span class="approval-note">Applies now · version {cur.version}</span><VersionBody v={cur} />{cur.reviewDue && <span>Review date {cur.reviewDate} has passed. Revisit this decision.</span>}</div>
-        : <div class="muted">No version has been approved yet.</div>}
+        : <EmptyPanel size="inline" icon={null} title="No version has been approved yet." />}
 
       {rec.versions.length > 0 && (
         <details class="dr-history" open={rec.versions.some((v) => v.status === "suggested")}>

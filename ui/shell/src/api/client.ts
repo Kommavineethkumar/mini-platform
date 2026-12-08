@@ -6,6 +6,7 @@ import type {
 } from "@mini/types";
 import type { McpServer, McpServersResponse } from "../pages/settings/mcpServersModel";
 import { RelayRpc } from "@mini/sdk/relay-rpc";
+import { PREVIEW } from "../state/packPreview";
 import type { RelayConfig, RelayDevice, RelayLink, RelayPair, RelayScope, RelaySession, RelaySnapshot, RelayTest, RelayWarpTest } from "../pages/relay/model";
 
 /** `GET /usage`: Mini's own suggestion counters, and whether suggestions are allowed at all (`proactive`: the organization's `dashboard.proactive`). */
@@ -91,6 +92,8 @@ export const hostUrl = () => base;
 export const shellToken = () => token;
 
 export async function req<T>(method: string, path: string, body?: unknown, init?: RequestInit): Promise<T> {
+  // A pack preview (state/packPreview.ts) draws fixtures: it asks the host for nothing and so can change nothing there.
+  if (PREVIEW) throw new Error("a pack preview makes no request");
   const http = () => fetch(`${base}${path}`, {
     method,
     headers: { Authorization: `Bearer ${token}`, ...(body !== undefined ? { "Content-Type": "application/json" } : {}) },
@@ -117,6 +120,9 @@ const q = (o: Record<string, string | number | undefined>) => {
   const s = Object.entries(o).filter(([, v]) => v !== undefined && v !== "").map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`).join("&");
   return s ? `?${s}` : "";
 };
+
+/** `POST /packages/inspect`: the package's identity and permission lines (same lines as an install review). */
+export interface PackageInspect { appId: string; name: string; version: string; publisher: string; sha256: string; capabilities: InstallReview["capabilities"] }
 
 /** An install review as the shell uses it. The host sends it flat (`{id, appId, name, …}`); `normalizeReview` reshapes it. */
 export interface InstallReview {
@@ -576,6 +582,8 @@ export const api = {
     if (!r.ok) { const d = await r.json().catch(() => null); throw new HostError(r.status, d?.error ?? { code: "forbidden", message: r.statusText }); }
   },
   iconUrl: (id: string) => `${base}/api/v1/apps/${id}/icon`,
+  /** What a .minipkg on this computer is and asks for (host `POST /packages/inspect`); nothing is installed. */
+  inspectPackage: (path: string) => req<PackageInspect>("POST", "/api/v1/packages/inspect", { path }),
   publish: (b: { path?: string; base64?: string; account: string; scope: { kind: string; id?: string } }) => req<any>("POST", "/api/v1/packages/publish", b),
   devLink: (path: string) => req<any>("POST", "/api/v1/dev/link", { path }),
 

@@ -9,6 +9,8 @@ Build, pack and test helpers for Mini apps. Everything here is plain Node (ESM, 
 | `dev-host/` | A stand-in host plus a fake shell page, for developing and testing apps without the Rust host |
 | `terminal-bench.mjs` | Terminal throughput and frame-time benchmark against the real `mini` binary (see below) |
 | `e2e/` | Headless-Chrome checks of Notes, Terminal, Editor and Reader against the dev host (also take screenshots); `e2e/gate-list.txt` names the scripts the merge gate runs and records those it does not yet |
+| `shots/` | Deterministic screenshot check, no committed PNGs: `node tools/shots/run.mjs vs <base-rev> [--matrix quick|full]` captures the base commit (temporary worktree) and the current tree on this machine, then compares them pixel by pixel (identical/different counts, diff images). `run.mjs determinism` captures the tree twice and must show 0 differences. Pages: the kit gallery (`ui/shell/lab/kit`), `lab/band`, `lab/widgets`; matrix scheme x density x look. Needs an installed Chrome (see `chrome-path.mjs`) and `playwright-core`. Scripts: `pnpm shots:vs`, `pnpm shots:determinism`, `pnpm shots:capture`; tests `pnpm test:shots` |
+| `lint-style.mjs` | `pnpm lint:style`: hard-coded colour, font-size, radius, spacing, shadow and z-index literals that bypass the design tokens, counted per file and rule in `ui/shell/src`, `ui/kit/src` and `apps/*` against `tools/lint-style-baseline.json`. A rise or a new file with literals fails; a fall passes and asks for `pnpm lint:style --update`. `--update` refuses to raise a number unless `--allow-raise --reason "<why>"`. Allowlist: `tools/lint-style-allow.json` (`ui/kit/src/tokens.css` first); per-line opt-out `/* style-ok: <reason> */`. Rules and counting decisions: header comment of the script. Tests: `pnpm test:lint-style` (not run by the gate) |
 | `gate.sh` | The merge gate: runs every check (case, typecheck, lint ratchet for Biome and clippy, tests, builds, `cargo deny check bans licenses sources`) and exits non-zero if any step failed, timed out or could not run |
 | `lint-ratchet.mjs` | `pnpm lint`: Biome and clippy counts per rule may fall but never rise (`tools/lint-baseline.json`). Any difference fails: a rise or new rule is a regression to fix; a fall fails until you run `pnpm lint --update` and commit the baseline, so the freed room cannot be refilled. A malformed baseline fails with one line saying how to regenerate it. Clippy is compared per lint on macOS only, since the baseline is recorded there; other platforms still run clippy and fail on errors but skip the comparison |
 
@@ -162,6 +164,7 @@ Every step runs even after a failure. One line per step (`PASS|FAIL|MISSING <ste
 | `check-case` | `node tools/check-case.mjs` | `--fast` and default |
 | `typecheck` | `pnpm typecheck` | `--fast` and default |
 | `lint` | `pnpm lint` | `--fast` and default |
+| `lint-style` | `pnpm lint:style` | `--fast` and default |
 | `test` | `pnpm -r --no-bail test` | `--fast` and default |
 | `browser-test` | `pnpm test:browser`: every app's browser suites against a mock host, one app at a time, stopping at the first failing app; served from source by Vite, so no build first; about a minute or a little over (58 to 61 s on an M-series Mac), so not in `--fast` | default |
 | `cargo-test` | `cargo test --workspace --locked` | `--fast` and default |

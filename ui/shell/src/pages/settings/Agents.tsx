@@ -18,14 +18,14 @@ export function Agents(props: PageProps) {
       <SectionHead title="Connected agents" sub="Outside agents that can use Mini, under the same rules as the built-in one" />
       <SettingGroup id="connected-agents" title="Connected">
         <Setting id="agent-requests" title="Requests" sub="Each new agent asks you once." control={<Button size="sm" onClick={() => props.navigate("requests")}>Open requests</Button>} />
-        <div style={{ padding: "4px 0 14px" }}>
+        <div style={{ padding: "var(--sp-1) 0 var(--sp-35)" }}>
           {agents.error && !agents.data ? <ErrorState error={agents.error} onRetry={agents.reload} title="Mini cannot load connected agents" />
             : agents.loading && !agents.data ? <Loading rows={2} />
             : (
               <Table<ExternalAgent> rows={agents.data ?? []}
                 empty={<Empty icon="link" title="No outside agents connected" sub="Connect Claude Code or any MCP client below. Each new agent asks you once, in Requests." />}
                 columns={[
-                  { key: "n", title: "Agent", render: (a) => <b style={{ fontWeight: 600 }}>{a.name}</b> },
+                  { key: "n", title: "Agent", render: (a) => <b style={{ fontWeight: "var(--fw-semibold)" }}>{a.name}</b> },
                   { key: "k", title: "Kind", render: (a) => a.kind },
                   { key: "s", title: "Status", render: (a) => <Pill kind={a.status === "active" || a.status === "connected" ? "ok" : a.status === "pending" ? "warn" : "neutral"} dot>{a.status[0]!.toUpperCase() + a.status.slice(1)}</Pill> },
                   { key: "l", title: "Last seen", render: (a) => (a.lastSeenAt ? ago(a.lastSeenAt) : "Never") },
@@ -38,11 +38,11 @@ export function Agents(props: PageProps) {
       <SettingGroup id="connect-agent" title="Connect an agent" sub="Runs on this Mac. Nothing leaves it.">
         <Setting id="connect-claude-code" title="Claude Code" sub="Run this once in a terminal."
           help="The first call from a new agent creates a request here. Allow it once and it gets its own token. Revoke it any time." />
-        <div style={{ padding: "0 0 14px" }}><Code copy>{help.claudeCode}</Code></div>
+        <div style={{ padding: "0 0 var(--sp-35)" }}><Code copy>{help.claudeCode}</Code></div>
         <Setting id="connect-mcp-stdio" title="Any MCP client (stdio)" sub={<>Command <span class="mono">{help.stdio}</span>, or this JSON config.</>} />
-        <div style={{ padding: "0 0 14px" }}><Code copy>{help.json}</Code></div>
+        <div style={{ padding: "0 0 var(--sp-35)" }}><Code copy>{help.json}</Code></div>
         <Setting id="connect-mcp-http" title="Streamable HTTP" sub="For clients that connect over HTTP." help="Mini lists the endpoint while it is running." />
-        <div style={{ padding: "0 0 14px" }}><Code copy>{help.http}</Code></div>
+        <div style={{ padding: "0 0 var(--sp-35)" }}><Code copy>{help.http}</Code></div>
       </SettingGroup>
 
       {revoking && (

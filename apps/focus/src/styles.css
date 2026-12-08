@@ -19,10 +19,10 @@ body {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 20px;
-  padding: 24px 16px calc(28px + var(--safe-bottom, 0px));
+  gap: var(--sp-5);
+  padding: var(--sp-6) var(--sp-4) calc(28px + var(--safe-bottom, 0px));
 }
-.focus.in-shell { padding-top: 20px; }
+.focus.in-shell { padding-top: var(--sp-5); }
 .focus > * { width: 100%; max-width: 380px; }
 
 .masthead {
@@ -32,8 +32,8 @@ body {
   gap: 3px;
 }
 .masthead h1 {
-  font-size: 16px;
-  font-weight: 600;
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-semibold);
   margin: 0;
   letter-spacing: -0.015em;
   color: var(--ink);
@@ -49,13 +49,13 @@ body {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 16px;
-  padding: 8px 0;
+  gap: var(--sp-4);
+  padding: var(--sp-2) 0;
 }
 .intent {
   margin: 0;
   font-size: 13.5px;
-  font-weight: 500;
+  font-weight: var(--fw-medium);
   letter-spacing: -0.01em;
   text-align: center;
   color: var(--ink2);
@@ -107,13 +107,13 @@ body {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 4px;
+  gap: var(--sp-1);
 }
 .time {
   margin: 0;
   font-family: var(--mono);
   font-size: 48px;
-  font-weight: 400;
+  font-weight: var(--fw-regular);
   letter-spacing: -0.03em;
   line-height: 1;
   font-variant-numeric: tabular-nums;
@@ -138,7 +138,7 @@ body {
   display: flex;
   align-items: center;
   padding: 0 11px;
-  border-radius: 8px;
+  border-radius: var(--r-md);
   background: var(--raised);
   box-shadow: 0 0 0 1px var(--hair2);
   cursor: text;
@@ -152,7 +152,7 @@ body {
   background: transparent;
   padding: 0;
   font: inherit;
-  font-size: 13px;
+  font-size: var(--fs-body);
   color: var(--ink);
   outline: none;
 }
@@ -162,9 +162,9 @@ body {
 .durations {
   display: inline-flex;
   align-items: center;
-  padding: 2px;
-  gap: 2px;
-  border-radius: 8px;
+  padding: var(--sp-05);
+  gap: var(--sp-05);
+  border-radius: var(--r-md);
   background: var(--fill);
   box-shadow: inset 0 0 0 1px var(--hair);
 }
@@ -172,12 +172,12 @@ body {
   height: 26px;
   padding: 0 11px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   background: transparent;
   color: var(--muted);
   font-family: var(--mono);
-  font-size: 12px;
-  font-weight: 500;
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
   font-variant-numeric: tabular-nums;
   cursor: pointer;
 }
@@ -195,13 +195,13 @@ body {
   justify-content: center;
   gap: 7px;
   height: 34px;
-  padding: 0 20px;
+  padding: 0 var(--sp-5);
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--r-md);
   cursor: pointer;
   font: inherit;
-  font-size: 13px;
-  font-weight: 500;
+  font-size: var(--fs-body);
+  font-weight: var(--fw-medium);
   color: var(--on-ink);
   background: var(--ink-fill);
   transition: opacity 120ms ease;
@@ -215,13 +215,13 @@ body {
   justify-content: center;
   gap: 5px;
   height: 32px;
-  padding: 0 12px;
+  padding: 0 var(--sp-3);
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--r-md);
   cursor: pointer;
   font: inherit;
   font-size: 12.5px;
-  font-weight: 500;
+  font-weight: var(--fw-medium);
   color: var(--ink);
   background: var(--fill2);
   box-shadow: inset 0 0 0 1px var(--hair2);
@@ -242,7 +242,7 @@ body {
   flex-wrap: wrap;
   justify-content: center;
   align-items: center;
-  gap: 6px;
+  gap: var(--sp-15);
 }
 .hint {
   margin: 0;
@@ -251,18 +251,18 @@ body {
 }
 .hint kbd {
   padding: 1px 5px;
-  border-radius: 4px;
+  border-radius: var(--r-xs);
   background: var(--fill);
   box-shadow: inset 0 0 0 1px var(--hair2);
   font-family: var(--mono);
-  font-size: 10.5px;
+  font-size: var(--fs-micro);
 }
 
 /* Custom preset disclosure */
 .custom {
   width: 100%;
   max-width: 320px;
-  padding-top: 4px;
+  padding-top: var(--sp-1);
   text-align: center;
 }
 .custom summary {
@@ -271,10 +271,10 @@ body {
   gap: 5px;
   cursor: pointer;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   list-style: none;
-  border-radius: 6px;
-  padding: 3px 6px;
+  border-radius: var(--r-sm);
+  padding: 3px var(--sp-15);
 }
 .custom summary::-webkit-details-marker { display: none; }
 .custom summary:hover { color: var(--ink); background: var(--hover); }
@@ -282,14 +282,14 @@ body {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
-  gap: 8px;
-  margin-top: 10px;
+  gap: var(--sp-2);
+  margin-top: var(--sp-25);
   text-align: left;
 }
 .custom-row label {
   flex: 1 1 120px;
   display: grid;
-  gap: 4px;
+  gap: var(--sp-1);
   font-size: 11.5px;
   color: var(--muted);
 }
@@ -313,14 +313,14 @@ body {
   display: flex;
   justify-content: center;
   align-items: center;
-  gap: 8px;
+  gap: var(--sp-2);
   margin: 0;
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 .stat b {
   font-family: var(--mono);
-  font-weight: 500;
+  font-weight: var(--fw-medium);
   color: var(--ink2);
   font-variant-numeric: tabular-nums;
 }
@@ -328,16 +328,16 @@ body {
 
 .recent {
   display: grid;
-  gap: 6px;
-  padding-top: 8px;
+  gap: var(--sp-15);
+  padding-top: var(--sp-2);
   border-top: 1px solid var(--hair);
-  font-size: 12px;
+  font-size: var(--fs-sm);
   color: var(--muted);
 }
 .recent h2 {
   margin: 0;
-  font-size: 11px;
-  font-weight: 600;
+  font-size: var(--fs-meta);
+  font-weight: var(--fw-semibold);
   letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--faint);
@@ -347,14 +347,14 @@ body {
   padding: 0;
   list-style: none;
   display: grid;
-  gap: 4px;
+  gap: var(--sp-1);
 }
-.recent li strong { font-weight: 500; color: var(--ink2); }
+.recent li strong { font-weight: var(--fw-medium); color: var(--ink2); }
 
 .error {
   margin: 0;
-  padding: 8px 12px;
-  border-radius: 8px;
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--r-md);
   font-size: 12.5px;
   color: var(--danger-ink);
   background: var(--danger-wash);

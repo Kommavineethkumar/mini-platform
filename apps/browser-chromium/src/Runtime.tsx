@@ -1,7 +1,7 @@
 import "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { mini, type EngineActionRequest } from "@mini/sdk";
-import { Button, ErrorNote, Spinner, inShell } from "@mini/kit";
+import { Button, Chip, ErrorNote, Spinner, inShell } from "@mini/kit";
 import { formatBytes, problemOf, statusLine, statusTone, phaseLabel, downloadActive, type Status } from "./status";
 import "./runtime.css";
 
@@ -108,7 +108,7 @@ export function App() {
   return <main class="runtime">
     {!hosted && <header class="runtime-header"><div class="runtime-mark" aria-hidden="true">C</div><div><div class="runtime-eyebrow">BROWSER ENGINE</div><h1>Chromium Engine Runtime</h1><p>Chromium compatibility, managed by Mini.</p></div></header>}
     <section class="runtime-card" aria-label="Runtime controls">
-      <div class="runtime-heading"><h2>{active ? phaseLabel(d?.phase ?? "downloading") : engine.downloaded ? "Your runtime" : "Ready when you are"}</h2><div class="runtime-pills"><span class={`runtime-pill ${tone.tone}`}><span class="dot" aria-hidden="true" />{tone.label}</span>{engine.selected && <span class="runtime-badge">Active default engine</span>}</div></div>
+      <div class="runtime-heading"><h2>{active ? phaseLabel(d?.phase ?? "downloading") : engine.downloaded ? "Your runtime" : "Ready when you are"}</h2><div class="runtime-pills"><Chip tone={tone.tone === "idle" ? "neutral" : tone.tone}>{tone.label}</Chip>{engine.selected && <Chip tone="ok">Active default engine</Chip>}</div></div>
       <p class="runtime-status" aria-live="polite">{statusLine(engine)}</p>
       {error && <ErrorNote error={error} />}
       {loadError && loadError !== error && <ErrorNote error={loadError} />}

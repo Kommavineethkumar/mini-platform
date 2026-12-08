@@ -1091,6 +1091,41 @@ Reusable bot blueprints published across an organisation or scoped to one worksp
 * `GET /orgs/{o}/access` → `{access: {joinMode: "invite_only"|"domain_auto_join"|"domain_request", allowedDomains: [string], ssoProvider: {kind: "oidc"|"saml", issuerUrl, clientId, enforceSso}|null}, canEdit}`. Any active member.
 * `PUT /orgs/{o}/access` → `{access, canEdit}` (org owner/admin). `domain_auto_join` requires at least one corporate domain and rejects common consumer email domains (`gmail.com`, `outlook.com`, `yahoo.com`, `icloud.com`, `proton.me`, etc.); matching accounts registering via `POST /auth/register` automatically join as `member` (audit `member.auto_join`). `ssoProvider.issuerUrl` must use `https://`; `ssoProvider: null` clears SSO. Audit `access.update`.
 
+## Workspace access requests
+
+A member asks to join a workspace they are not in; its admins decide. A workspace is invisible to org members outside it
+(404), so this is the one narrow window onto it: `GET …/workspace-access` gives a non-guest, non-admin member the *names*
+of the workspaces they are not in and the display names (no ids, no emails; at most three) of who would decide, the
+workspace's admins or, with none, the org's admins. Counts, projects and members stay hidden.
+
+| Call | Who | Does |
+|---|---|---|
+| `GET /orgs/{org}/workspace-access` | any org member | `{available:[{workspaceId,name,slug,approvers,request}], mine:[…own requests, newest first], toDecide:[…pending ones for workspaces the caller manages]}`; `available` is empty for guests and org admins |
+| `POST /workspaces/{ws}/access-requests` | active non-guest org member | `{request, approvers}`. 409 when already a member or an org admin; asking again while one is pending returns it (idempotent); 403 for a guest; 404 outside the org |
+| `GET /workspaces/{ws}/access-requests` | workspace admin, org admin | `{requests:[…pending, each with requester {userId,name,email}]}`; 403 for members, 404 for non-members |
+| `POST /workspaces/{ws}/access-requests/{id}/decision` `{decision:"approve"\|"deny"}` | workspace admin, org admin | approve adds the person as a workspace `member`; audit `workspace.access_request.decide`; 409 once decided or if the requester left the org |
+| `POST /workspaces/{ws}/access-requests/{id}/withdraw` | the requester only | `{withdrawn:true, id}`; removes the pending request from every queue; audit `workspace.access_request.withdraw`. Anyone else's request (workspace and org admins included; they deny instead), or a wrong workspace in the path, is 404; a decided request is 409 and its outcome stays |
+
+A request is audited as `workspace.access_request`. A denied person may ask again, and so may one who withdrew. The
+requester's own list (`mine`) never says who decided: `decidedBy` is kept for the audit log only.
+
+## Project access requests
+
+Someone removed from a project (they hold a project removal notice, see § Project access review) may ask to be let back
+in, or put the notice away. Nobody else learns the project exists: for anyone without that notice every call below
+answers the same `404` as an unknown project. The requester is never told who would decide or who decided.
+
+| Call | Who | Does |
+|---|---|---|
+| `POST /projects/{p}/access-requests` | an active org member removed from the project who still cannot open it | `{request:{id,projectId,status,createdAt,decidedAt}}`; asking again while one is pending answers with it; audit `project.access_request` |
+| `GET /projects/{p}/access-requests` | project manager, workspace admin, org admin | `{requests:[…pending, each with requester {userId,name,email}]}` |
+| `POST /projects/{p}/access-requests/{id}/decision` `{decision:"approve"\|"deny", role?}` | project manager, workspace admin, org admin | approve adds them back through the member list (as `member` unless `role` is given), which drops their notice; 409 when already decided; audit `project.access_request.decide` |
+| `POST /projects/{p}/access-requests/{id}/withdraw` | the requester only | `{withdrawn:true, id}`; 404 for anyone else, 409 once decided |
+| `GET /orgs/{org}/project-access-requests` | any org member | `{mine:[…own requests with the projectName their notice gave], toDecide:[…pending in projects they manage]}` |
+| `POST /me/access-notices/{id}/dismiss` | the notice's owner only | `{dismissed:true, id}`; puts that notice (and older ones for the same scope) away for this person only, across reloads; `GET /me/access-notices` stops listing it, while the project's `404` keeps its `access_removed` explanation. 404 for anyone else's notice |
+
+`GET /me/access-notices` also gives each notice its own pending `request` to be let back in (project or workspace access request), or `null`.
+
 ## Workspace kits (Prompt 26)
 
 A kit is a versioned starting point for a workspace: required and optional apps, a layout, entry links and optional team instructions. Org level, published by someone with `EditTemplates` (owner/admin); every member reads the latest. It reuses the shell's saved-recipe shape, so there is no second layout format.

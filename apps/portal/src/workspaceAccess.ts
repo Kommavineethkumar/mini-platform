@@ -1,0 +1,67 @@
+// Asking to join a workspace you are not in, and deciding those requests (docs/PORTAL_API.md § Workspace access
+// requests). One small module so portal.ts stays untouched; the Workspaces page and Approvals share it.
+import { mini, toPortalError } from "./host";
+
+const enc = encodeURIComponent;
+
+/** A workspace the member may ask to join. Names only: the server shows no counts or member lists for it. */
+export interface AccessOption { workspaceId: string; name: string; approvers: string[]; requested: boolean }
+/** One request waiting for a workspace admin. */
+export interface AccessRequest { id: string; workspaceId: string; workspaceName: string; requesterId: string; requester: string; createdAt: number }
+/** One of the caller's own requests. It never says who decided: the portal keeps that for the audit log. */
+export interface MyAccessRequest { id: string; workspaceId: string; workspaceName: string; status: string; createdAt: number }
+export interface WorkspaceAccess { available: AccessOption[]; mine: MyAccessRequest[]; toDecide: AccessRequest[] }
+
+const str = (v: unknown): string => (typeof v === "string" ? v : "");
+
+async function req(account: string, method: string, path: string, body?: unknown): Promise<any> {
+  try {
+    return await mini.portal.request<unknown>(account, method, path, body);
+  } catch (e) {
+    throw toPortalError(e);
+  }
+}
+
+/** Tolerates a portal that does not know the endpoint or leaves fields out: nothing to ask, asked or decide. */
+export function normWorkspaceAccess(raw: any): WorkspaceAccess {
+  const list = (v: unknown): any[] => (Array.isArray(v) ? v : []);
+  return {
+    available: list(raw?.available).filter((a) => str(a?.workspaceId)).map((a) => ({
+      workspaceId: str(a.workspaceId), name: str(a.name) || str(a.workspaceId),
+      approvers: list(a.approvers).map(str).filter(Boolean), requested: a.request?.status === "pending",
+    })),
+    mine: list(raw?.mine).filter((r) => str(r?.id)).map((r) => ({
+      id: str(r.id), workspaceId: str(r.workspaceId), workspaceName: str(r.workspaceName) || "a workspace",
+      status: str(r.status) || "pending", createdAt: Number(r.createdAt) || 0,
+    })),
+    toDecide: list(raw?.toDecide).filter((r) => str(r?.id)).map((r) => ({
+      id: str(r.id), workspaceId: str(r.workspaceId), workspaceName: str(r.workspaceName) || "a workspace",
+      requesterId: str(r.requester?.userId), requester: str(r.requester?.name) || str(r.requester?.email) || "Someone",
+      createdAt: Number(r.createdAt) || 0,
+    })),
+  };
+}
+
+export async function workspaceAccess(account: string, org: string): Promise<WorkspaceAccess> {
+  return normWorkspaceAccess(await req(account, "GET", `/orgs/${enc(org)}/workspace-access`));
+}
+
+/** Ask to join. Asking again while a request is pending answers with it, so a retry is safe. */
+export async function requestWorkspaceAccess(account: string, workspace: string): Promise<{ approvers: string[] }> {
+  const r = await req(account, "POST", `/workspaces/${enc(workspace)}/access-requests`, {});
+  return { approvers: Array.isArray(r?.approvers) ? r.approvers.map(str).filter(Boolean) : [] };
+}
+
+export async function decideWorkspaceAccess(account: string, workspace: string, request: string, decision: "approve" | "deny"): Promise<void> {
+  await req(account, "POST", `/workspaces/${enc(workspace)}/access-requests/${enc(request)}/decision`, { decision });
+}
+
+/** "Request goes to Priya Nair", "… Priya Nair and Marcus Lee", "… Priya Nair, Marcus Lee and Aiko Tanaka". */
+export function approverWords(names: string[]): string {
+  if (!names.length) return "Ask a workspace admin to add you";
+  const who = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+  return `Request goes to ${who}`;
+}
+
+/** Who a toast names: the first approver, as in "Request sent to Priya Nair". */
+export const sentWords = (names: string[]): string => (names.length ? `Request sent to ${names[0]}` : "Request sent");

@@ -37,9 +37,9 @@
 :root[data-material="liquid"] .topband { --isl-h: max(32px, var(--hit)); padding-left: var(--lg-gap); padding-right: var(--lg-gap); }
 :root[data-material="liquid"] .topband[aria-hidden="true"] { visibility: hidden; }
 :root[data-material="liquid"] .tb-lead,
-:root[data-material="liquid"] .tb-right { display: flex; align-items: center; min-width: 0; min-height: var(--isl-h); padding: 0 4px; border-radius: 999px; }
-:root[data-material="liquid"] .tb-lead { flex: 0 1 auto; gap: 2px; }
-:root[data-material="liquid"] .tb-lead .tb-title { padding-right: 8px; }
+:root[data-material="liquid"] .tb-right { display: flex; align-items: center; min-width: 0; min-height: var(--isl-h); padding: 0 var(--sp-1); border-radius: var(--r-pill); }
+:root[data-material="liquid"] .tb-lead { flex: 0 1 auto; gap: var(--sp-05); }
+:root[data-material="liquid"] .tb-lead .tb-title { padding-right: var(--sp-2); }
 :root[data-material="liquid"] .tb-right:empty { display: none; }
 :root[data-material="liquid"] .island-wrap[data-glass],
 :root[data-material="liquid"] .island.rest[data-glass] { background: transparent; }
@@ -50,11 +50,11 @@
 :root[data-material="liquid"] .island-wrap[data-glass] .voice,
 :root[data-material="liquid"] .island.rest[data-glass] { color: var(--ink); }
 :root[data-material="liquid"] .island-wrap[data-glass] .island .isl-idle-t,
-:root[data-material="liquid"] .island-wrap[data-glass] .voice { font-weight: 600; }
+:root[data-material="liquid"] .island-wrap[data-glass] .voice { font-weight: var(--fw-semibold); }
 :root[data-material="liquid"] .island-wrap[data-glass] .island:hover,
 :root[data-material="liquid"] .island-wrap[data-glass] .voice:hover,
 :root[data-material="liquid"] .island.rest[data-glass]:hover { background: var(--hover); }
-:root[data-material="liquid"] .island-wrap[data-glass] .island:not(:only-child) { border-radius: 999px 0 0 999px; }
+:root[data-material="liquid"] .island-wrap[data-glass] .island:not(:only-child) { border-radius: var(--r-pill) 0 0 var(--r-pill); }
 
 /* The edge: every glass panel of the shell is outlined by the same hairline, drawn here because the glass's own edge
    light is white only and so vanishes where a light panel meets a bright wallpaper (and a dark one a dark wallpaper).
@@ -72,7 +72,7 @@
 /* A Voice session's bar is not glass: the app paints its own dark surface, in both themes. It floats as one capsule across the
    band (the clip in voice/geometry.ts, same gap, same height as the capsules it replaces), and gets the dark panels' edge so it
    does not melt into a dark wallpaper. Inside the capsule, because the clip cuts anything outside it. */
-:root[data-material="liquid"] .vi-host[data-box="band"]::after { content: ""; position: absolute; inset: var(--lg-gap); border-radius: 999px; pointer-events: none; box-shadow: inset 0 0 0 .5px rgba(255,255,255,.3); }
+:root[data-material="liquid"] .vi-host[data-box="band"]::after { content: ""; position: absolute; inset: var(--lg-gap); border-radius: var(--r-pill); pointer-events: none; box-shadow: inset 0 0 0 .5px rgba(255,255,255,.3); }
 @media (prefers-contrast: more) { :root[data-material="liquid"] .vi-host[data-box="band"]::after { box-shadow: inset 0 0 0 1px rgba(255,255,255,.6); } }
 :root[data-material="liquid"][data-contrast="more"] .vi-host[data-box="band"]::after { box-shadow: inset 0 0 0 1px rgba(255,255,255,.6); }
 

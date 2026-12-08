@@ -37,7 +37,7 @@ export function AgentAccess(props: PageProps) {
     <>
       <SectionHead title="Agent and access" sub="How the agent acts, where, and what it needs to ask first" />
       <SettingGroup id="agent-mode" title="Default mode" sub="The composer can switch per task.">
-        <div role="radiogroup" aria-label="Default agent mode" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: 10, padding: "8px 0 14px" }}>
+        <div role="radiogroup" aria-label="Default agent mode" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: "var(--sp-25)", padding: "var(--sp-2) 0 var(--sp-35)" }}>
           {AGENT_MODES.map((m) => (
             <Choice name={m.value} selected={mode === m.value} title={m.title} sub={m.sub} onClick={() => void modeAct.run(() => cs.save("agent.mode", m.value as AgentMode))} />
           ))}
@@ -49,7 +49,7 @@ export function AgentAccess(props: PageProps) {
         <Setting id="add-rule" title="Add rule" sub="Always allow, ask or deny a kind of action."
           help={<>The first matching rule wins. Use * as a wildcard, like <span class="mono">terminal.*</span>.</>}
           control={<Button size="sm" icon="plus" onClick={() => setEditing({ draft: emptyDraft() })}>Add rule</Button>} />
-        <div style={{ padding: "4px 0 14px" }}>
+        <div style={{ padding: "var(--sp-1) 0 var(--sp-35)" }}>
           {rules.error && !rules.data ? <ErrorState error={rules.error} onRetry={rules.reload} title="Mini cannot load the rules" />
             : rules.loading && !rules.data ? <Loading rows={3} />
             : (

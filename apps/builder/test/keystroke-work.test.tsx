@@ -76,8 +76,8 @@ async function mount(draft: Draft, over: Partial<Host> = {}) {
 
 async function open(draft: Draft, over: Partial<Host> = {}) {
   const el = await mount(draft, over);
-  await click("Code / Advanced");
-  await vi.waitFor(() => { editor(); frame(); expect(el.querySelector(".ship")).toBeTruthy(); });
+  await click("Code");
+  await vi.waitFor(() => { editor(); frame(); });
   await wait(400); // let the first preview build and every lazy pane settle
   reset();
 }
@@ -160,13 +160,15 @@ describe("export in the middle of a burst of typing", () => {
     await open(draftOf("focus"), { fs, fsState: Promise.resolve("ready") });
     await type(editor(), `${editor().value}\n// first`);
     await type(editor(), `${editor().value}\n// second`); // inside the burst: the list has not caught up yet
+    await click("Ship");
+    await vi.waitFor(() => expect(root?.querySelector(".ship")).toBeTruthy());
     const write = Array.from(root?.querySelectorAll(".ship button") ?? []).find((b) => b.textContent?.includes("Write to workspace"));
     if (!(write instanceof HTMLElement)) throw new Error("no write button");
     await act(async () => { write.click(); });
     await vi.waitFor(() => expect(written.size).toBeGreaterThan(0));
     expect(written.get("exports/focus/src/main.tsx")).toContain("// second");
     await wait(200);
-    expect(root?.querySelector(".ship .ok")?.textContent).toContain(`Wrote ${written.size} files`);
+    expect(root?.querySelector(".ship [data-tone=\"ok\"]")?.textContent).toContain(`Wrote ${written.size} files`);
   });
 });
 
@@ -182,6 +184,7 @@ describe("typing the project name", () => {
     const store = new Store(null);
     const setTitle = vi.fn();
     await mount(draftOf("focus"), { store, setTitle });
+    await click("Visual");
     await vi.waitFor(() => nameInput());
     await wait(350);
     const projects = vi.spyOn(store, "projects");
@@ -198,6 +201,7 @@ describe("typing the project name", () => {
   it("posts a single rename at once", async () => {
     const setTitle = vi.fn();
     await mount(draftOf("focus"), { setTitle });
+    await click("Visual");
     await vi.waitFor(() => nameInput());
     await wait(350);
     await typeName("Standup notes");

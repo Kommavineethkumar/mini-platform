@@ -1,6 +1,6 @@
 // One object in the inspector: a tab per view that applies to it, and the selected view's content.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { ErrorNote, Icon, IconButton, Pill, Skeleton } from "@mini/kit";
+import { Banner, ErrorNote, Icon, IconButton, Pill, Skeleton } from "@mini/kit";
 import { RAW_ID, typeName, type ViewDef, type ViewSpec } from "../core/views";
 import type { Services } from "../services";
 import type { Inspect } from "./BasicViews";
@@ -93,7 +93,7 @@ export function Pane({ pane, index, count, services, rev, onInspect, onPin, onCl
         ))}
       </div>
       <div class="mo-panel" role="tabpanel" id={`mo-${pane.id}-panel`} aria-labelledby={shown && tabId(shown)} aria-busy={!built}>
-        {notice && <p class="mo-notice" role="alert"><Icon name="warn" size={14} /> This view failed. Showing Raw instead.</p>}
+        {notice && <Banner tone="warn" role="alert">This view failed. Showing Raw instead.</Banner>}
         {!built ? <Skeleton height={48} /> : "error" in built ? <ErrorNote error={built.error} />
           : <ViewHost key={shown?.id} spec={built.spec} onInspect={onInspect} raw={shown?.id === RAW_ID} />}
       </div>

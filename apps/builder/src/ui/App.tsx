@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Icon, Segmented } from "@mini/kit";
+import { Chip, EmptyPanel, Icon, Kbd, ListRow, Segmented } from "@mini/kit";
 import { blueprint } from "../core/blueprints";
 import { manifestJson } from "../core/generate";
+import { toggleSurface } from "../core/edit";
+import { previewTabs } from "../core/preview";
 import { applyFix, validateDraft } from "../core/validate";
 import type { Fix, FileKey, Draft } from "../core/types";
 import { History, type Store } from "../core/persist";
@@ -15,7 +17,10 @@ import { DraftBar, type Ask } from "./DraftBar";
 import { readiness } from "../core/readiness";
 import type { FsApi, FsState } from "./Ship";
 
-type Pane = "visual" | "compose" | "code" | "preview" | "ship" | "workshop";
+/** The Builder's tools, in the order of the side nav. */
+export const PANES = ["compose", "code", "widget", "visual", "problems", "readiness", "bot", "ship", "workshop"] as const;
+export type Pane = (typeof PANES)[number];
+const PANE_LABEL: Record<Pane, string> = { compose: "Compose", code: "Code", widget: "Widget", visual: "Visual", problems: "Problems", readiness: "Readiness", bot: "Bot", ship: "Ship", workshop: "Workshop" };
 type Lens = "build" | "manifest";
 
 const loadWorkshopUI = () => import("./Workshop");
@@ -23,6 +28,8 @@ const loadCompose = () => import("./Compose");
 const loadCodeEditor = () => import("./CodeEditor");
 const loadPreviewPane = () => import("./PreviewPane");
 const loadShip = () => import("./Ship");
+/** Builder has no installed state to read; a project in the Builder is always a draft. */
+const DRAFT_STATUS = "Draft";
 
 const moduleCache = new WeakMap<() => Promise<unknown>, unknown>();
 const inflightCache = new WeakMap<() => Promise<unknown>, Promise<unknown>>();
@@ -44,23 +51,6 @@ function useLazy<T>(load: () => Promise<T>, active: boolean): T | null {
     return () => { cancelled = true; };
   }, [active, load, mod]);
   return cached ?? mod;
-}
-
-function useNarrow(): boolean {
-  const [narrow, setNarrow] = useState(() =>
-    typeof window !== "undefined" && typeof window.matchMedia === "function"
-      ? window.matchMedia("(max-width: 960px)").matches
-      : false,
-  );
-  useEffect(() => {
-    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
-    const mq = window.matchMedia("(max-width: 960px)");
-    const onChange = () => setNarrow(mq.matches);
-    onChange();
-    mq.addEventListener?.("change", onChange);
-    return () => mq.removeEventListener?.("change", onChange);
-  }, []);
-  return narrow;
 }
 
 /**
@@ -106,7 +96,7 @@ export interface Host {
 /** The studio. It is alive from the first frame: a blueprint is already open, the preview is running, and nothing waits on a permission. */
 export function App({ initial, host }: { initial: Draft; host: Host }) {
   const [draft, setDraft] = useState<Draft>(initial);
-  const [pane, setPane] = useState<Pane>("visual");
+  const [pane, setPane] = useState<Pane>("compose");
   const [lens, setLens] = useState<Lens>("build");
   const [file, setFile] = useState<FileKey>("view");
   const [theme, setTheme] = useState<"light" | "dark">(host.theme());
@@ -116,12 +106,14 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
     error: host.store.persistenceError,
   }));
   const [workshopStore, setWorkshopStore] = useState<WorkshopStore | null>(() => host.workshop ?? null);
-  const narrow = useNarrow();
   const history = useRef(new History(initial));
   const edited = useRef(false);
   const currentDraft = useRef<Draft | null>(initial);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const switchSeq = useRef(0);
+  // ⌘S: keep the draft now (not after the pause in typing) and rebuild the preview now. `saved` is the draft that was kept.
+  const [saves, setSaves] = useState(0);
+  const [saved, setSaved] = useState<Draft | null>(null);
 
   useEffect(() => { host.onTheme(setTheme); host.fsState.then(setFsState); }, []);
   useEffect(() => {
@@ -153,6 +145,18 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
     return cancelPendingSave;
   }, [draft, host.store, cancelPendingSave]);
 
+  const save = useCallback(() => {
+    const d = currentDraft.current;
+    if (!d) return;
+    cancelPendingSave();
+    void host.store.save(d);
+    setSaved(d);
+    setSaves((n) => n + 1);
+  }, [host.store, cancelPendingSave]);
+  const onCodeKey = (e: KeyboardEvent) => {
+    if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "s") { e.preventDefault(); save(); }
+  };
+
   const update = useCallback((d: Draft) => {
     switchSeq.current += 1;
     if (currentDraft.current?.projectId !== d.projectId) history.current.reset(d);
@@ -169,11 +173,13 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
     return () => { cancelled = true; };
   }, [pane, host.workshop, host.loadWorkshop, workshopStore]);
 
-  const showCols = pane !== "visual" && pane !== "workshop";
-  const showCompose = showCols && (!narrow || pane === "compose");
-  const showCode = showCols && (!narrow || pane === "code");
-  const showPreview = showCols && (!narrow || pane === "preview");
-  const showShip = showCols && (!narrow || pane === "ship");
+  const showCompose = pane === "compose";
+  const showCode = pane === "code";
+  const showWidget = pane === "widget";
+  const showBot = pane === "bot";
+  const showPreview = showCompose || showCode || showWidget || showBot;
+  const showReadiness = pane === "readiness";
+  const showShip = pane === "ship";
 
   const workshopMod = useLazy(loadWorkshopUI, pane === "workshop");
   const composeMod = useLazy(loadCompose, showCompose);
@@ -186,10 +192,16 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
   const fixed = useRef<Draft | null>(null);
   const settled = useSettled(draft, 150, (shown, next) => next === fixed.current || shown.projectId !== next.projectId || shown.blueprint !== next.blueprint);
   const issues = useMemo(() => validateDraft(settled), [settled]);
-  const ready = useMemo(() => (showShip ? readiness(settled) : null), [settled, showShip]);
+  const ready = useMemo(() => (showReadiness ? readiness(settled) : null), [settled, showReadiness]);
+  const offered = useMemo(() => (showWidget || showBot ? previewTabs(settled) : []), [settled, showWidget, showBot]);
   const manifestText = useMemo(() => (showCode && lens === "manifest" ? manifestJson(settled) : ""), [settled, showCode, lens]);
   const onFix = useCallback((f: Fix) => {
     const next = applyFix(draft, f);
+    fixed.current = next;
+    update(next);
+  }, [draft, update]);
+  const onFixAll = useCallback((fs: Fix[]) => {
+    const next = fs.reduce(applyFix, draft);
     fixed.current = next;
     update(next);
   }, [draft, update]);
@@ -227,52 +239,93 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
   const shownTitle = useSettled(activeTitle, 300, () => false);
   useEffect(() => { host.setTitle(shownTitle, "Builder"); }, [shownTitle]);
 
+  const problems = useMemo(() => issues.filter((i) => i.severity !== "hint").length, [issues]);
+  const undo = () => { switchSeq.current += 1; const d = history.current.undo(); currentDraft.current = d; edited.current = true; setDraft(d); };
+  const redo = () => { switchSeq.current += 1; const d = history.current.redo(); currentDraft.current = d; edited.current = true; setDraft(d); };
+  const tools = PANES.filter((p) => p !== "workshop" || hasWorkshop);
+
   return (
     <div class={`bd${embedded ? " embedded" : ""}`}>
-      <header class="bd-top">
-        {!embedded && <div class="brand"><span class="logo"><Icon name="box" size={15} /></span><h1>Builder</h1><span class="muted ell">{b.title}</span></div>}
-        <nav class="panes" aria-label="Sections">
-          <Segmented<Pane> label="Section" value={pane} onChange={setPane} items={[
-            { value: "visual", label: "Visual studio" }, { value: "compose", label: "Compose" }, { value: "code", label: "Code" }, { value: "preview", label: "Preview" },
-            ...(hasWorkshop ? [{ value: "workshop" as const, label: "Workshop" }] : []),
-            { value: "ship", label: <>Check{errors > 0 ? <span class="badge-n num" aria-label={`${errors} errors`}>{errors}</span> : null}</> },
-          ]} />
-        </nav>
-      </header>
-      <div class="row-gap" style={{padding:"8px 16px"}}><button class="btn" disabled={!history.current.canUndo} onClick={() => { switchSeq.current += 1; const d=history.current.undo();currentDraft.current=d;edited.current=true;setDraft(d); }}>Undo</button><button class="btn" disabled={!history.current.canRedo} onClick={() => { switchSeq.current += 1; const d=history.current.redo();currentDraft.current=d;edited.current=true;setDraft(d); }}>Redo</button><button class="btn" onClick={() => setPane(pane==="code"?"visual":"code")}>Code / Advanced</button></div>
-      {pane === "visual" && <VisualStudio draft={draft} set={update} store={host.store} actions={host.actions} onPreview={() => setPane("preview")} />}
-      <DraftBar draft={draft} ask={host.ask ?? null} onApply={applyDrafted} />
-      {!storage.durable && (
-        <p class="strip" role="status">
-          {storage.error
-            ? `Could not save to storage (${storage.error}). Drafts are kept for this session only until a save succeeds.`
-            : "Drafts are kept for this session only: storage is not available here."}
-        </p>
-      )}
+      <nav class="bd-side" aria-label="Builder tools">
+        <div class="bd-org"><span class="bd-av" aria-hidden="true">{(activeTitle[0] ?? "B").toUpperCase()}</span><b class="ell">{activeTitle}</b></div>
+        {tools.map((p) => (
+          <ListRow
+            key={p}
+            class="bd-n"
+            size="sm"
+            title={PANE_LABEL[p]}
+            selected={pane === p}
+            current="page"
+            onClick={() => setPane(p)}
+            meta={p === "problems" && problems > 0 ? <span class="badge-n num">{problems}</span> : undefined}
+            aria-label={p === "problems" && problems > 0 ? `Problems, ${problems} open` : undefined}
+          />
+        ))}
+        <div class="bd-me"><span>{DRAFT_STATUS}<small class="num ell">{draft.id} {draft.version}</small></span></div>
+      </nav>
+      <div class="bd-main">
+        <header class="bd-head">
+          <div>
+            <div class="bd-eye">Builder › {PANE_LABEL[pane]}</div>
+            <h2 class="bd-title">{PANE_LABEL[pane]}</h2>
+          </div>
+          <div class="bd-act">
+            {pane === "code" && lens === "build" && (
+              <>
+                {saved === draft && <span role="status"><Chip tone="ok" size="sm">Saved <Kbd>⌘S</Kbd></Chip></span>}
+                <button type="button" class="btn" onClick={save}>Save</button>
+              </>
+            )}
+            <button type="button" class="btn" disabled={!history.current.canUndo} onClick={undo}>Undo</button>
+            <button type="button" class="btn" disabled={!history.current.canRedo} onClick={redo}>Redo</button>
+          </div>
+        </header>
+        <div class="bd-body">
+          <DraftBar draft={draft} ask={host.ask ?? null} onApply={applyDrafted} />
+          {!storage.durable && (
+            <p class="strip" role="status">
+              {storage.error
+                ? `Could not save to storage (${storage.error}). Drafts are kept for this session only until a save succeeds.`
+                : "Drafts are kept for this session only: storage is not available here."}
+            </p>
+          )}
 
-      {pane === "workshop" && hasWorkshop && (
-        workshopMod && workshopStore
-          ? <workshopMod.Workshop store={workshopStore} />
-          : <p class="muted pad" role="status">Loading workshop…</p>
-      )}
+          {pane === "visual" && <VisualStudio draft={draft} set={update} store={host.store} actions={host.actions} onPreview={() => setPane("code")} />}
 
-      {showCols && (
-        <div class="cols">
+          {pane === "workshop" && hasWorkshop && (
+            workshopMod && workshopStore
+              ? <workshopMod.Workshop store={workshopStore} />
+              : <p class="muted pad" role="status">Loading workshop…</p>
+          )}
+
           {showCompose && (
-            <section class="col" data-pane="compose" data-active={pane === "compose"} aria-label="Compose">
+            <section class="bd-cols" aria-label="Compose">
               {composeMod ? (
                 <>
-                  <div class="panel">
-                    <h2 class="cap-t">Blueprint</h2>
-                    <composeMod.BlueprintPicker current={draft.blueprint} onPick={pick} />
-                    <ul class="hl" aria-label="What this blueprint does">{b.highlights.map((h) => <li key={h}><Icon name="check" size={12} />{h}</li>)}</ul>
+                  <div class="bd-col">
+                    <div class="panel">
+                      <h2 class="cap-t">Blueprint</h2>
+                      <composeMod.BlueprintPicker current={draft.blueprint} onPick={pick} />
+                      <ul class="hl" aria-label="What this blueprint does">{b.highlights.map((h) => <li key={h}><Icon name="check" size={12} />{h}</li>)}</ul>
+                    </div>
+                    <div class="panel"><h2 class="cap-t">App</h2><composeMod.Details draft={draft} set={update} issues={issues} /></div>
+                    <div class="panel"><h2 class="cap-t">Surfaces</h2><composeMod.Surfaces draft={draft} set={update} /></div>
                   </div>
-                  <div class="panel"><h2 class="cap-t">App</h2><composeMod.Details draft={draft} set={update} issues={issues} /></div>
-                  <div class="panel"><h2 class="cap-t">Surfaces</h2><composeMod.Surfaces draft={draft} set={update} /></div>
-                  <div class="panel">
-                    <div class="ph"><h2 class="cap-t">Permissions</h2></div>
-                    <composeMod.Permissions draft={draft} set={update} />
-                    <composeMod.ReviewCard draft={draft} />
+                  <div class="bd-col">
+                    <div class="panel">
+                      <div class="ph"><h2 class="cap-t">Preview</h2><span class="grow" /><span class="muted small bd-ver">{draft.version} · draft</span></div>
+                      {previewMod
+                        ? <previewMod.PreviewPane draft={draft} theme={theme} onTheme={setTheme} active saves={saves} />
+                        : <p class="muted pad" role="status">Loading preview…</p>}
+                    </div>
+                  </div>
+                  <div class="bd-col">
+                    <div class="panel">
+                      <div class="ph"><h2 class="cap-t">What it will be able to touch</h2></div>
+                      <composeMod.Permissions draft={draft} set={update} />
+                      <composeMod.ReviewCard draft={draft} />
+                    </div>
+                    <div class="row-gap"><span class="grow" /><button type="button" class="btn sm" onClick={() => setPane("ship")}>Publish…</button></div>
                   </div>
                 </>
               ) : <div class="panel"><p class="muted pad" role="status">Loading composer…</p></div>}
@@ -280,8 +333,8 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
           )}
 
           {showCode && (
-            <section class="col" data-pane="code" data-active={pane === "code"} aria-label="Code">
-              <div class="panel grow-p">
+            <div class="bd-split" onKeyDown={onCodeKey}>
+              <section class="panel grow-p" aria-label="Code">
                 <div class="ph">
                   <h2 class="cap-t">{lens === "build" ? "Code" : "manifest.json"}</h2>
                   <span class="grow" />
@@ -297,32 +350,36 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
                       <pre class="code mono ro" tabIndex={0} aria-label="manifest.json, read only">{manifestText}</pre>
                     </div>
                   )}
+              </section>
+              <div class="panel">
+                {previewMod
+                  ? <previewMod.PreviewPane draft={draft} theme={theme} onTheme={setTheme} active saves={saves} />
+                  : <p class="muted pad" role="status">Loading preview…</p>}
               </div>
-            </section>
+            </div>
           )}
 
-          {(showPreview || showShip) && (
-            <div class="col right" data-pane="preview" data-active={pane === "preview" || pane === "ship"}>
-              {showPreview && (
-                <div class="panel" data-sub="preview" data-on={pane === "preview"}>
-                  {previewMod
-                    ? <previewMod.PreviewPane draft={draft} theme={theme} onTheme={setTheme} active={showPreview} />
-                    : <p class="muted pad" role="status">Loading preview…</p>}
-                </div>
-              )}
-              {showShip && (
-                <div class="panel" data-sub="ship" data-on={pane === "ship"}>
-                  {ready && <ReadinessCard result={ready} onFix={onFix} />}
-                  <Problems issues={issues} onFix={onFix} />
-                  {shipMod
-                    ? <shipMod.Ship draft={draft} settled={settled} issues={issues} fs={host.fs} fsState={fsState} />
-                    : <p class="muted pad" role="status">Loading export…</p>}
-                </div>
-              )}
+          {showWidget && (offered.includes("widget")
+            ? <div class="panel">{previewMod ? <previewMod.PreviewPane draft={draft} theme={theme} onTheme={setTheme} active only="widget" /> : <p class="muted pad" role="status">Loading preview…</p>}</div>
+            : <EmptyPanel title="This app has no widget yet" body={b.offers.includes("widget") ? "A widget is the small tile the Dashboard draws from your app's data." : `${b.title} does not offer a widget. Pick a blueprint that does in Compose.`} action={b.offers.includes("widget") ? { label: "Add a widget", onClick: () => update(toggleSurface(draft, "widget", true)) } : undefined} />)}
+
+          {showBot && (offered.includes("simulator")
+            ? <div class="panel">{previewMod ? <previewMod.PreviewPane draft={draft} theme={theme} onTheme={setTheme} active only="simulator" /> : <p class="muted pad" role="status">Loading preview…</p>}</div>
+            : <EmptyPanel title="This app has no bot yet" body={b.offers.includes("bot") ? "Turn on the Bot surface to try its conversation here." : `${b.title} does not offer a bot. Pick a blueprint that does in Compose.`} action={b.offers.includes("bot") ? { label: "Add a bot", onClick: () => update(toggleSurface(draft, "bot", true)) } : undefined} />)}
+
+          {pane === "problems" && <div class="panel"><Problems issues={issues} onFix={onFix} onFixAll={onFixAll} /></div>}
+
+          {showReadiness && <div class="panel">{ready && <ReadinessCard result={ready} onFix={onFix} />}</div>}
+
+          {showShip && (
+            <div class="panel">
+              {shipMod
+                ? <shipMod.Ship draft={draft} settled={settled} issues={issues} fs={host.fs} fsState={fsState} />
+                : <p class="muted pad" role="status">Loading export…</p>}
             </div>
           )}
         </div>
-      )}
+      </div>
     </div>
   );
 }

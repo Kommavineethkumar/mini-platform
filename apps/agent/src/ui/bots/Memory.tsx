@@ -1,5 +1,5 @@
 // A bot's working memory (`bot-mem:<id>`), key by key: see what it keeps, correct it, add to it, remove from it.
-import { Button, IconButton, Select } from "@mini/kit";
+import { Button, Chip, IconButton, Select } from "@mini/kit";
 import { useEffect, useState } from "preact/hooks";
 import type { BotMemoryDoc, BotMemoryEntry, Conversation } from "../../core/types";
 import type { Controller } from "../controller";
@@ -66,7 +66,7 @@ export function MemoryInspector({ c, conv, running, rev = 0, onChanged }: { c: C
             <li class="bsx-mem-row" key={k} data-key={k}>
               <div class="bsx-mem-head">
                 <code class="bsx-mem-key">{k}</code>
-                {e.kind && <span class="bs-badge">{KINDS.find((x) => x.value === e.kind)?.label ?? e.kind}</span>}
+                {e.kind && <Chip>{KINDS.find((x) => x.value === e.kind)?.label ?? e.kind}</Chip>}
                 <span class="muted bsx-mem-when">{when(e.updatedAt)}</span>
                 <IconButton icon="edit" label={named(`Edit memory key: ${k}`)} disabled={lock} onClick={() => { setEditing(k); setDraft(show(e.value)); setNote(undefined); }} />
                 <IconButton icon="trash" label={named(`Delete memory key: ${k}`)} disabled={lock} onClick={() => setAsking(k)} />

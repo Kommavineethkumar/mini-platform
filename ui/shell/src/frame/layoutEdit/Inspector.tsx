@@ -175,7 +175,7 @@ export function Inspector() {
                 {sel.owner === "app" ? "App content, edited through its layout runtime" : sel.owner === "site" ? "Web page in this browser pane, saved for the whole site" : topbar ? "Hides and moves through the app's top-bar settings" : "Shell chrome"}
               </div>
             </>
-          ) : <b style={{ fontWeight: 600 }}>Inspector</b>}
+          ) : <b style={{ fontWeight: "var(--fw-semibold)" }}>Inspector</b>}
         </div>
         {sel && <button type="button" class="ed-ib" aria-label="Select parent" title="Select parent (Esc)" onClick={() => { if (!hooks.selectParent()) { if (sel.owner !== "shell") hooks.select(sel.itemId, null, sel.owner === "site"); selection.value = null; } }}><EdIcon name="parent" /></button>}
         <button type="button" class="ed-ib" aria-label={dock === "floating" ? "Dock the inspector" : "Float the inspector"} title={dock === "floating" ? "Dock to the side" : "Float over the stage"}
@@ -190,7 +190,7 @@ export function Inspector() {
                   <Num sel={sel} k="w" label="W" value={valueOf(info, ov, "w")} disabled={owned} />
                   <Num sel={sel} k="h" label="H" value={valueOf(info, ov, "h")} disabled={owned} />
                 </div>
-                {owned && <div style={{ color: "var(--faint)", fontSize: "var(--fs-meta)", marginTop: 4 }}>{noMargin ? "The top bar keeps its size and place, so the layout button always stays in reach." : "Its size follows the window's layout: drag the sidebar or pane grips."}</div>}
+                {owned && <div style={{ color: "var(--faint)", fontSize: "var(--fs-meta)", marginTop: "var(--sp-1)" }}>{noMargin ? "The top bar keeps its size and place, so the layout button always stays in reach." : "Its size follows the window's layout: drag the sidebar or pane grips."}</div>}
               </fieldset>
               <fieldset class="sec"><legend class="t">Spacing</legend>
                 <div class="ed-row"><span class="lab">Padding</span><div class="ed-grid g4">{(["pt", "pr", "pb", "pl"] as const).map((k) => <Num key={k} sel={sel} k={k} label={k[1]!.toUpperCase()} value={valueOf(info, ov, k)} />)}</div></div>

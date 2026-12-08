@@ -75,6 +75,26 @@ describe("onboarding: recovery key step", () => {
 });
 
 describe("Settings: Privacy and data", () => {
+  it("deletes browsing data only as far back as the chosen time range", async () => {
+    vi.spyOn(api, "dpStatus").mockResolvedValue(ready({ recovery: { acknowledged: true }, recoveryPending: false }));
+    vi.spyOn(api, "coreSettings").mockResolvedValue({});
+    vi.spyOn(api, "dpRetention").mockResolvedValue(retention);
+    vi.spyOn(api, "dpSealed").mockResolvedValue({ sealed: [], visible: [], notProtected: [] });
+    const clear = vi.spyOn(api, "clearBrowsingHistory").mockResolvedValue({ cleared: 12 });
+    await act(() => { render(h(Privacy, { navigate: () => {}, toast: () => {} } as never), root); });
+    await settle();
+    await click(button("Last hour"));
+    await click(button("Delete history"));
+    expect(document.body.textContent).toContain("Delete browsing history from the last hour?");
+    const before = Date.now();
+    await click([...document.querySelectorAll("button")].filter((b) => b.textContent === "Delete history").at(-1));
+    await settle();
+    const since = (clear.mock.calls[0]![0] as { since: number }).since;
+    expect(since).toBeGreaterThanOrEqual(before - 3_600_000 - 1000);
+    expect(since).toBeLessThanOrEqual(Date.now() - 3_600_000);
+    expect(text()).toContain("Cleared 12 visits.");
+  });
+
   it("shows status, recovery key, passphrase, release gates, retention with the org lock, what is sealed and export", async () => {
     vi.spyOn(api, "dpStatus").mockResolvedValue(ready({ recovery: { acknowledged: true, fingerprint: "8F2A-61C0" }, recoveryPending: false }));
     vi.spyOn(api, "coreSettings").mockResolvedValue({ "privacy.release.mcp": "deny" });

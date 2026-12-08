@@ -31,7 +31,7 @@ export function Workspaces(props: PageProps) {
         <Setting id="new-workspace" title="New workspace" sub="Keep a set of apps and layout together."
           help="A folder lets apps like the Editor and Terminal start there. Organisation workspaces are managed in Accounts and organisations."
           control={<Button icon="plus" onClick={() => setEdit({})}>New workspace</Button>} />
-        {t.local.length === 0 ? <div style={{ padding: "8px 0 14px" }}><Empty icon="layers" title="No local workspaces" sub="Create one to keep a set of apps and layout together." action={<Button kind="primary" onClick={() => setEdit({})}>New workspace</Button>} /></div> : (
+        {t.local.length === 0 ? <div style={{ padding: "var(--sp-2) 0 var(--sp-35)" }}><Empty icon="layers" title="No local workspaces" sub="Create one to keep a set of apps and layout together." action={<Button kind="primary" onClick={() => setEdit({})}>New workspace</Button>} /></div> : (
           t.local.map((w) => (
             <div class="set-row" data-setting={`workspace-${w.id}`}>
               <span style={{ color: "var(--muted)", display: "flex" }}><Icon name="layers" size={16} /></span>
@@ -50,7 +50,7 @@ export function Workspaces(props: PageProps) {
       </SettingGroup>
       {teamGaps(t).map((g) => (
         <SettingGroup id={`team-${g.account.id}-${g.kind === "no-org" ? "org" : g.org.id}`} title={g.kind === "no-org" ? `Team on ${g.account.portalUrl.replace(/^https?:\/\//, "")}` : g.org.name}>
-          <div style={{ padding: "8px 0 14px" }}><TeamWorkspace gap={g} onDone={() => props.toast("Team workspace created")} /></div>
+          <div style={{ padding: "var(--sp-2) 0 var(--sp-35)" }}><TeamWorkspace gap={g} onDone={() => props.toast("Team workspace created")} /></div>
         </SettingGroup>
       ))}
 

@@ -3,7 +3,7 @@
 // bar (backdrop-filter), `.lg-overlay` tints it, `.lg-specular` draws the lit rim. The controls sit above at z-index 3.
 import type { ComponentChildren, Ref } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Icon } from "@mini/kit";
+import { EmptyPanel, Icon } from "@mini/kit";
 import { FONT_MAX, FONT_MIN, FONT_STEP, LINE_STEPS, ZOOM_MAX, ZOOM_MIN, type Fit, type Prefs, type ReadingMode, type ScrollMode, type SpreadMode } from "./core";
 import { ariaKeys, shownKeys, type CommandId } from "./keys";
 import type { OutlineItem } from "./reading/queries";
@@ -288,9 +288,9 @@ export function Sidebar<H extends ResultHit>(p: SidebarProps<H>) {
                 </li>
               ))}
             </ul>
-          ) : <p class="empty">{p.textReady ? "This PDF has no outline and no headings could be found." : p.progress}</p>
-        ) : !p.query ? <p class="empty">Search the PDF with Find (Ctrl+F).</p>
-          : !p.textReady ? <p class="empty">{p.progress}</p>
+          ) : <EmptyPanel size="compact" icon={null} title={p.textReady ? "This PDF has no outline and no headings could be found." : p.progress} />
+        ) : !p.query ? <EmptyPanel size="compact" icon={null} title="Search the PDF with Find (Ctrl+F)." />
+          : !p.textReady ? <EmptyPanel size="compact" icon={null} title={p.progress} />
           : p.hits.length ? (
             <ul class="results">
               {p.hits.map((h, i) => <li key={i}><button type="button" onClick={() => p.onHit(h)}><span class="pg">p. {h.label}</span><span class="sn">{h.snippet}</span></button></li>)}
@@ -298,7 +298,7 @@ export function Sidebar<H extends ResultHit>(p: SidebarProps<H>) {
                 : p.atLeast ? <li class="more">Showing the first {p.hits.length}.</li>
                 : p.totalHits > p.hits.length && <li class="more">Showing the first {p.hits.length} of {p.totalHits}.</li>}
             </ul>
-          ) : <p class="empty">{p.searching || `No matches for “${p.query}”.`}</p>}
+          ) : <EmptyPanel size="compact" icon={null} title={p.searching || `No matches for “${p.query}”.`} />}
       </div>
     </aside>
   );

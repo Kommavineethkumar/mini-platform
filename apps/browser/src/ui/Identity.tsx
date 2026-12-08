@@ -3,7 +3,7 @@
 // site state is kept, lets the person pick (mouse or keyboard) the profile new tabs open in, add a profile for a Portal
 // project, and clear one project profile alone. The deep-link dialog asks when a link names a project with no profile here.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Dialog, Icon, MenuItem, MenuSep } from "@mini/kit";
+import { Button, Dialog, Icon, ListRow, MenuItem, MenuSep } from "@mini/kit";
 import { Popup } from "./common";
 import { identityOf, labelOf, pickerChoices, pickerKey, sameIdentity, storeOf, type Identity, type PickerState } from "../core/identity";
 import type { Tab } from "../core/types";
@@ -37,10 +37,9 @@ export function ProfilePicker({ onChose }: { onChose: (id: Identity) => void }) 
       {choices.map((c, i) => {
         const l = labelOf(c, profiles.value);
         return (
-          <div id={`id-opt-${i}`} key={storeOf(c)} role="option" aria-selected={i === s.index} class={`id-opt${i === s.index ? " on" : ""}`} onClick={() => onChose(c)}>
-            <Icon name={ICON[l.kind]} size={12} /><span>{l.label}</span>{i < 9 && <kbd>{i + 1}</kbd>}
-            {sameIdentity(c, newTabIdentity.value) && <Icon name="check" size={12} />}
-          </div>
+          <ListRow id={`id-opt-${i}`} key={storeOf(c)} role="option" size="sm" selected={i === s.index} onClick={() => onChose(c)}
+            lead={<Icon name={ICON[l.kind]} size={12} />} title={l.label} meta={i < 9 ? <kbd>{i + 1}</kbd> : undefined}
+            trail={sameIdentity(c, newTabIdentity.value) ? <Icon name="check" size={12} /> : undefined} />
         );
       })}
     </div>

@@ -2,7 +2,7 @@ import type { ComponentType } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { userAddress } from "@mini/types";
-import { Badge, Button, Dialog, Empty, ErrorNote, Icon, IconButton, Kbd, PageHead, Pill, Segmented, Skeleton, inShell } from "@mini/kit";
+import { Badge, Button, Chip, ChipGroup, Dialog, Empty, EmptyPanel, ErrorNote, Icon, IconButton, Kbd, PageHead, Pill, Segmented, Skeleton, inShell } from "@mini/kit";
 import { FILTERABLE, GROUPABLE, agentNames, assignedUserId, assigneeName, bare, canForce, inOrganisation, isBotTask, applyFieldFilter, applyFilter, cardFieldDefs, dayString, dueInfo, explain, fieldChoices, fieldsPatch, groupByColumn, groupTasks, indexFromY, isEmptyValue, labelKind, missingRequired, moveLocal, valueWords, visibleFields } from "./core";
 import type { BlockedBy, BoardData, Column, Ctx, FieldDef, FieldValues, Filter, Milestone, Person, Task, TaskGroup } from "./core";
 import { apiFor, whoAmI } from "./api";
@@ -19,7 +19,7 @@ import { runPersonalTask, stopPersonalTask } from "./bots";
 import type { KvStore } from "./personal";
 import { agentHandoff, runBlockedReason, sharedHandoffReason } from "./handoff";
 import type { HandoffContext } from "./handoff";
-import { adjustProgress, agentGate, applyMilestone, blockedGate, canApproveRuns, leavesFirstColumnBlocked, milestoneOption, milestoneProgress, orderMilestones } from "./plan";
+import { adjustProgress, agentGate, applyMilestone, blockedGate, canApproveRuns, leavesFirstColumnBlocked, milestoneOption, milestoneProgress, orderMilestones, shortDay } from "./plan";
 import type { AgentGate } from "./plan";
 import { POLL_LIVE_MS, POLL_PLAIN_MS, useLiveSync } from "./live";
 import { QUICK_FILTERS, applyQuick, blockedByServer, openBlockers, quickCounts, searchTasks, toggleQuick } from "./triage";
@@ -429,6 +429,15 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const open = openId ? tasks.find((t) => t.id === openId) ?? null : null;
 
   const reloadMilestones = () => { api.milestones().then(setMilestones).catch(() => {}); };
+  /** A timeline bar dragged to another day: the task's due date moves there. */
+  const reschedule = async (t: Task, due: string) => {
+    if (!data || t.due === due) return;
+    try {
+      const fresh = await api.updateTask(t.id, { due, ...(!data.board.personal ? { base: t } : {}) });
+      replaceTask(fresh);
+      say(`${t.title}: ${t.due ? shortDay(t.due) : "no date"} → ${shortDay(due)}`);
+    } catch (e) { setError(explain(e)); }
+  };
   const afterSave = (t: Task) => {
     const old = tasks.find((x) => x.id === t.id);
     replaceTask(t);
@@ -786,6 +795,11 @@ export function Board({ ctx }: { ctx: Ctx }) {
     else if (intent === "view") chooseView(nextView(view));
     else if (intent === "undo") undoMove();
     else if (intent === "help") setHelpOpen(true);
+    else if (intent === "edit") {
+      // e opens the focused card's sheet, where its fields are edited; with nothing focused it does nothing
+      const id = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>("[data-task]")?.dataset.task;
+      if (id) setOpenId(id);
+    }
     else if (intent === "next" || intent === "prev") {
       const els = [...document.querySelectorAll<HTMLElement>("[data-task]")];
       const cur = els.findIndex((n) => n === document.activeElement || n.contains(document.activeElement));
@@ -906,13 +920,11 @@ export function Board({ ctx }: { ctx: Ctx }) {
               onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); if (query) setQuery(""); else (e.target as HTMLInputElement).blur(); } }} />
             {query && <IconButton icon="x" label="Clear search" size={12} onClick={() => { setQuery(""); searchRef.current?.focus(); }} />}
           </span>
-          <span class="tb-chips" role="group" aria-label="Quick filters">
+          <ChipGroup label="Quick filters">
             {QUICK_FILTERS.map((q) => (
-              <button type="button" key={q.id} class={`tb-chip${quick.includes(q.id) ? " on" : ""}`} aria-pressed={quick.includes(q.id)} title={q.hint} onClick={() => setQuick((c) => toggleQuick(c, q.id))}>
-                {q.label} <span class="num">{counts[q.id]}</span>
-              </button>
+              <Chip key={q.id} pressed={quick.includes(q.id)} title={q.hint} count={counts[q.id]} onClick={() => setQuick((c) => toggleQuick(c, q.id))}>{q.label}</Chip>
             ))}
-          </span>
+          </ChipGroup>
           <span class="grow" />
           {data && filtering && <span class="muted num tb-count">{shown.length} of {tasks.length} {tasks.length === 1 ? "task" : "tasks"}</span>}
           {data && !personal && <span class="faint tb-sync num" title={live ? "Changes from your team appear as they happen" : "Checking for changes every few seconds"}>{live ? "Live" : "Auto-refresh"}{syncedAt ? ` · ${new Date(syncedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : ""}</span>}
@@ -925,7 +937,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       </div>
 
       {error && !data && (
-        <div class="tb-pad"><ErrorNote error={error} /><div style={{ marginTop: 10 }}><Button icon="refresh" onClick={() => { setError(null); void load(); }}>Try again</Button></div></div>
+        <div class="tb-pad"><ErrorNote error={error} /><div style={{ marginTop: "var(--sp-25)" }}><Button icon="refresh" onClick={() => { setError(null); void load(); }}>Try again</Button></div></div>
       )}
 
       {data && data.board.onboarded === false && canConfigure && (
@@ -955,7 +967,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
 
       {data && !empty && view === "timeline" && (
         <TimelineView doneColumn={doneColumn} tasks={shown} milestones={timelineMs} columns={columns} today={today} selected={openId} filtered={filtering} total={tasks.length}
-          onOpen={(t) => setOpenId(t.id)} onOpenMilestone={(m) => setMsManager({ focus: m.id })} />
+          onOpen={(t) => setOpenId(t.id)} onOpenMilestone={(m) => setMsManager({ focus: m.id })} onReschedule={can.write ? (t, due) => void reschedule(t, due) : undefined} />
       )}
 
       {data && !empty && view === "board" && (
@@ -1166,7 +1178,7 @@ function ColumnView(p: {
       </div>
       <div class="col-body">
         {items}
-        {p.tasks.length === 0 && p.dropIndex === null && !p.adding && <div class="col-empty">{p.filtered && p.total > 0 ? "None match the filter" : "No tasks"}</div>}
+        {p.tasks.length === 0 && p.dropIndex === null && !p.adding && <EmptyPanel size="inline" icon={null} title={p.filtered && p.total > 0 ? "None match the filter" : "No tasks"} />}
         {p.adding && <QuickAdd column={p.column.name} defs={p.requiredDefs} people={p.people} agents={p.agents} meId={p.meId} onSubmit={p.onQuickAdd} onClose={p.onCloseAdd} />}
       </div>
     </section>

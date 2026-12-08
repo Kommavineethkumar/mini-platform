@@ -63,20 +63,20 @@ export function Audit() {
         <Button icon="refresh" onClick={() => res.reload()}>Refresh</Button>
         <Button icon="download" disabled={!rows.length || exporting} onClick={exportCsv} title={`Saves up to ${AUDIT_EXPORT_MAX.toLocaleString()} events with the same filters`}>{exporting ? "Exporting…" : "Export CSV"}</Button>
       </div>
-      <Card style={{ padding: "12px 16px", display: "flex", alignItems: "center", gap: "8px 18px", flexWrap: "wrap" }}>
+      <Card style={{ padding: "var(--sp-3) var(--sp-4)", display: "flex", alignItems: "center", gap: "var(--sp-2) 18px", flexWrap: "wrap" }}>
         <div class="cap" style={{ width: 90 }}>Events per hour</div>
         <div style={{ flex: "1 1 200px", minWidth: 0, maxWidth: 360, overflow: "hidden" }}><Bars values={hourly} width={360} height={44} highlight={peak > 0 ? peakAt : undefined} /></div>
-        <div class="muted" style={{ fontSize: 12 }}>{peak > 0 ? `Peak ${peak} at ${peakHour.getHours().toString().padStart(2, "0")}:00` : "No events in the last 24 hours"}</div>
+        <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{peak > 0 ? `Peak ${peak} at ${peakHour.getHours().toString().padStart(2, "0")}:00` : "No events in the last 24 hours"}</div>
       </Card>
       {cutOff && <Note icon="info">Showing the latest <span class="num">{AUDIT_LIMIT}</span> events. Older ones match too: narrow the time range or the filters to reach them.</Note>}
       <Async res={res} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="history" title="No events match" sub="Widen the time range or clear the filters." />}>
         {() => rows.length === 0 ? <EmptyState icon="filter" title="No events about that target" sub={`None of the ${res.data?.length ?? 0} events loaded mention “${dTarget}”.`} action={<Button onClick={() => setTarget("")}>Clear target filter</Button>} /> : (
           <div class="portal-table portal-audit">
-          <div class="muted" aria-live="polite" style={{ fontSize: 11.5, marginBottom: 6 }}><span class="num">{rows.length}</span> event{rows.length === 1 ? "" : "s"}{dTarget.trim() ? ` about “${dTarget.trim()}”` : ""}. Select a row for its details.</div>
+          <div class="muted" aria-live="polite" style={{ fontSize: 11.5, marginBottom: "var(--sp-15)" }}><span class="num">{rows.length}</span> event{rows.length === 1 ? "" : "s"}{dTarget.trim() ? ` about “${dTarget.trim()}”` : ""}. Select a row for its details.</div>
           <Table rows={rows} onRowClick={setOpen} selected={(r) => r.id === open?.id} columns={[
             { key: "t", title: "Time", width: 130, render: (r) => <span class="num muted">{fmtTime(r.at)}</span> },
             { key: "a", title: "Actor", width: 200, render: (r) => r.actorKind === "user" && r.actorUserId ? <Who name={r.actor?.name ?? s.nameOf(r.actorUserId)} size={22} /> : <Pill kind={r.actorKind === "agent" ? "agent" : "neutral"}>{r.actorKind === "agent" ? "Agent" : "System"}</Pill> },
-            { key: "d", title: "Did", render: (r) => <span class="mono" style={{ fontSize: 12 }}>{r.action}</span> },
+            { key: "d", title: "Did", render: (r) => <span class="mono" style={{ fontSize: "var(--fs-sm)" }}>{r.action}</span> },
             { key: "w", title: "What", render: (r) => <span class="muted">{targetText(r)}</span> },
             { key: "o", title: <span style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)" }}>Details</span>, width: 44, render: (r) => <IconButton icon="right" label={`Details of ${r.action} at ${fmtTime(r.at)}`} onClick={(e) => { e.stopPropagation(); setOpen(r); }} /> },
           ]} />
@@ -86,8 +86,8 @@ export function Audit() {
       {open && (
         <Sheet title={`Event ${open.id.slice(0, 12)}`} sub={`${open.action} · ${fmtTime(open.at)}`} onClose={() => setOpen(null)}
           footer={<CopyButton text={JSON.stringify(open, null, 2)} label="Copy JSON" />}>
-          <pre class="mono" style={{ margin: 0, padding: "12px 14px", borderRadius: 10, background: "var(--wash)", fontSize: 12, overflow: "auto", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{JSON.stringify(open, null, 2)}</pre>
-          <div class="muted" style={{ fontSize: 12 }}><Icon name="lock" size={12} /> Secret values are never written to the audit log.</div>
+          <pre class="mono" style={{ margin: 0, padding: "var(--sp-3) var(--sp-35)", borderRadius: "var(--r-lg)", background: "var(--wash)", fontSize: "var(--fs-sm)", overflow: "auto", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{JSON.stringify(open, null, 2)}</pre>
+          <div class="muted" style={{ fontSize: "var(--fs-sm)" }}><Icon name="lock" size={12} /> Secret values are never written to the audit log.</div>
         </Sheet>
       )}
     </Page>

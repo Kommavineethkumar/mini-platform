@@ -1,5 +1,5 @@
 // H3 · Tasks: every run the agent has going (several at once), those waiting for a free slot, recent runs and 7-day usage.
-import { Bars, Button, Card, Empty, Icon, Pill, Section, Skeleton, ago } from "@mini/kit";
+import { Bars, Button, Card, Empty, Icon, LinkButton, Pill, Section, Skeleton, ago } from "@mini/kit";
 import { useEffect } from "preact/hooks";
 import type { RunSummary } from "../core/types";
 import type { Controller, UiState } from "./controller";
@@ -13,16 +13,16 @@ function Usage({ s }: { s: UiState }) {
   const { days, totals } = s.tasks;
   const today = days.length - 1;
   return (
-    <Card style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-      <div style={{ display: "flex", alignItems: "baseline", gap: 10 }}>
-        <b style={{ fontSize: 13 }}>Last 7 days</b>
+    <Card style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
+      <div style={{ display: "flex", alignItems: "baseline", gap: "var(--sp-25)" }}>
+        <b style={{ fontSize: "var(--fs-body)" }}>Last 7 days</b>
         <span class="muted" style={{ fontSize: 12.5 }}>
           {totals.runs} run{totals.runs === 1 ? "" : "s"} · {kTokens(totals.input + totals.output)} tokens ({kTokens(totals.input)} in, {kTokens(totals.output)} out)
         </span>
       </div>
       <Bars values={days.map((d) => d.runs)} width={280} height={54} highlight={today} />
-      <div style={{ display: "flex", gap: 2, width: 280 }} aria-hidden="true">
-        {days.map((d) => <span class="muted" style={{ flex: 1, textAlign: "center", fontSize: 10.5 }}>{dayLabel(d.day)}</span>)}
+      <div style={{ display: "flex", gap: "var(--sp-05)", width: 280 }} aria-hidden="true">
+        {days.map((d) => <span class="muted" style={{ flex: 1, textAlign: "center", fontSize: "var(--fs-micro)" }}>{dayLabel(d.day)}</span>)}
       </div>
       <table class="visually-hidden">
         <caption>Runs and tokens per day</caption>
@@ -41,12 +41,12 @@ function RunRow({ c, r, onOpenChat }: { c: Controller; r: RunSummary; onOpenChat
     onOpenChat();
   };
   return (
-    <div class="trow" style={{ flexWrap: "wrap", rowGap: 6 }}>
+    <div class="trow" style={{ flexWrap: "wrap", rowGap: "var(--sp-15)" }}>
       <div style={{ flex: "1 1 180px", minWidth: 0 }}>
         <div class="t" title={r.title}>{r.title}</div>
         {(bot || (r.interactionMode && r.interactionMode !== "act") || r.dryRun || r.triggerSource) && (
-          <div class="chips" style={{ margin: "2px 0", alignItems: "center" }}>
-            {bot && <button type="button" class="lnk" aria-label={`Open bot ${bot.title}`} onClick={() => void open()}>{bot.title}</button>}
+          <div class="chips" style={{ margin: "var(--sp-05) 0", alignItems: "center" }}>
+            {bot && <LinkButton label={`Open bot ${bot.title}`} onClick={() => void open()}>{bot.title}</LinkButton>}
             {r.interactionMode && r.interactionMode !== "act" && <Pill kind="agent">{r.interactionMode === "plan" ? "Plan" : "Review"}</Pill>}
             {r.dryRun && <Pill kind="warn">Dry run</Pill>}
             {r.triggerSource && <Pill kind="neutral" icon="zap">{r.triggerSource}</Pill>}
@@ -107,7 +107,7 @@ export function Tasks({ c, onOpenChat }: { c: Controller; onOpenChat: () => void
             {t.queued.length > 0 && (
               <Section title="Waiting for a free slot" sub={`${running} of ${limit} slots in use`}>
                 {t.queued.map((q) => (
-                  <div class="trow" key={q.id} style={{ flexWrap: "wrap", rowGap: 6 }}>
+                  <div class="trow" key={q.id} style={{ flexWrap: "wrap", rowGap: "var(--sp-15)" }}>
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div class="t" title={q.title}>{q.title}</div>
                       <div class="s muted">Starts when a run ends. Queued {ago(q.at)}.</div>

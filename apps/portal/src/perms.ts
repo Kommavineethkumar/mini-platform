@@ -52,7 +52,7 @@ const ALL_SECTIONS: SectionDef[] = [
   { id: "teambots", label: "Team bots", icon: "zap", group: "org" },
   { id: "compute", label: "Shared compute", icon: "cpu", group: "org" },
   { id: "requests", label: "My requests", icon: "flag", group: "org" },
-  { id: "controlroom", label: "Control room", icon: "zap", group: "org" },
+  { id: "controlroom", label: "Run desk", icon: "zap", group: "org" },
   { id: "jointruns", label: "Joint runs", icon: "layers", group: "org" },
   { id: "overview", label: "Overview", icon: "grid", group: "admin" },
   { id: "members", label: "Members", icon: "user", group: "admin" },

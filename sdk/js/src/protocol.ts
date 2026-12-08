@@ -93,17 +93,27 @@ export const PACK_TOKENS_MAX = 48;
 
 /**
  * Where a theme pack places an app's main field (the `pack` message's `layout.field`): above the content, under it, or
- * under it as a floating capsule (`island`).
+ * under it as a floating capsule (`island`). The shell no longer sends it; it is read for third-party apps on older shells,
+ * and Mini's own apps no longer follow it.
  */
 export const PACK_FIELDS = ["top", "bottom", "island"] as const;
 export type PackField = (typeof PACK_FIELDS)[number];
 /**
- * The `layout` of the shell's `pack` message (CONTRACT § 5): what the pack places inside an app. Only `field` today. A
- * missing or null `layout`, or a word that is not on the list, places nothing, so the app keeps its own layout.
+ * The `layout` of the shell's `pack` message (CONTRACT § 5): what the pack places inside an app. Only `field`, which the
+ * shell no longer sends (kept for third-party apps on older shells). A missing or null `layout`, or a word that is not on
+ * the list, places nothing, so the app keeps its own layout.
  */
 export function parsePackLayout(v: unknown): { field?: PackField } {
   if (!isRecord(v)) return {};
   return (PACK_FIELDS as readonly unknown[]).includes(v.field) ? { field: v.field as PackField } : {};
+}
+
+/**
+ * The frame a theme pack draws the shell in (the `pack` message's `frame`): a lowercase word, and only that, so nothing
+ * arbitrary reaches an attribute. Null for no frame, for `"classic"` (the plain one) and for anything that is not a word.
+ */
+export function parsePackFrame(v: unknown): string | null {
+  return typeof v === "string" && v !== "classic" && /^[a-z][a-z0-9-]{0,30}$/.test(v) ? v : null;
 }
 
 /**

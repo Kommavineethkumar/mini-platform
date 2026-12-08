@@ -1,7 +1,7 @@
 // Smaller shell-level overlays: toasts, shortcuts sheet, request review, move-to-workspace, new workspace, confirm, app context menu.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ComponentType } from "preact";
-import { Button, Dialog, ErrorNote, Field, Kbd, KV, MenuItem, MenuSep, Pill, Popover, ToastStack, formatShortcut, type StackToast, textPx } from "@mini/kit";
+import { Banner, Button, Dialog, ErrorNote, Field, Kbd, KV, MenuItem, MenuSep, Pill, Popover, ToastStack, formatShortcut, type StackToast, textPx } from "@mini/kit";
 import type { ApprovalRequest, Actor, Decision, QuestionAnswer } from "@mini/types";
 import { api, explain } from "../api/client";
 import { PASSWORD_NOTE, QUESTION_TEXT_MAX, buildAnswer, looksSecret, questionOf } from "../pages/requests/logic";
@@ -127,11 +127,21 @@ export const SHORTCUTS: [string, [string, Keys][]][] = [
   ["Palette", [["Move through results", ["↑", "↓"]], ["Run", sc("Enter")], ["Edit fields", sc("Tab")], ["Ask the agent instead", sc("Mod+Enter")]]],
   ["Arrange", [["Move a view", "Drag its header"], ["Cancel a move", sc("Esc")], ["Resize panes", "Drag a grip, or press ← → on it"], ["Reset sizes", "Double-click a grip"]]],
 ];
+/** The groups whose rows name `query` (case-insensitive); groups with no match drop out. Exported for tests. */
+export function findShortcuts(query: string): [string, [string, Keys][]][] {
+  const q = query.trim().toLowerCase();
+  if (!q) return SHORTCUTS;
+  return SHORTCUTS.map(([g, rows]): [string, [string, Keys][]] => [g, rows.filter(([n]) => n.toLowerCase().includes(q))]).filter(([, rows]) => rows.length > 0);
+}
 export function ShortcutsSheet() {
+  const [query, setQuery] = useState("");
+  const groups = findShortcuts(query);
   return (
     <Dialog title="Keyboard shortcuts" width={520} onClose={() => { shortcutsOpen.value = false; }}>
+      <Field ariaLabel="Find a binding" placeholder="Find a binding" icon="search" value={query} onInput={setQuery} autoFocus />
+      {groups.length === 0 && <p class="muted" role="status">No binding matches. Try “pane” or “sidebar”.</p>}
       <div class="sc-grid">
-        {SHORTCUTS.flatMap(([g, rows]) => [
+        {groups.flatMap(([g, rows]) => [
           <h4 key={g}>{g}</h4>,
           ...rows.flatMap(([n, k]) => [<span key={`${g}${n}`}>{n}</span>, <span key={`${g}${n}k`} class="k">{Array.isArray(k) ? k.map((p) => <Kbd>{p}</Kbd>) : typeof k === "object" ? <Kbd>{formatShortcut(k.sc)}</Kbd> : <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{k}</span>}</span>]),
         ])}
@@ -186,18 +196,18 @@ function QuestionReview({ r, close }: { r: ApprovalRequest; close: () => void })
         <Button disabled={locked} onClick={() => void decide("deny")}>{handoff ? "Cancel" : "Cancel the question"}</Button>
         <Button kind="primary" disabled={locked} onClick={send}>{handoff ? "Done" : "Send answer"}</Button>
       </>}>
-      {!canAnswer && <div style={{ display: "flex", gap: 6 }}><Pill kind="private" icon="org">Routed to your organisation</Pill></div>}
-      <div style={{ fontSize: "var(--fs-title)", fontWeight: 600, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{q.prompt}</div>
+      {!canAnswer && <div style={{ display: "flex", gap: "var(--sp-15)" }}><Pill kind="private" icon="org">Routed to your organisation</Pill></div>}
+      <div style={{ fontSize: "var(--fs-title)", fontWeight: "var(--fw-semibold)", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{q.prompt}</div>
       {q.waitFor && (
-        <div role="status" style={{ display: "flex", gap: 10, padding: "10px 12px", borderRadius: 10, background: "var(--progress-wash)", fontSize: "var(--fs-body)" }}>
+        <Banner role="status">
           {q.waitFor.label} in the tab{q.waitFor.tabId ? "" : " the agent opened"}, then press Done. The agent waits until you do.
-        </div>
+        </Banner>
       )}
       {q.choices.length > 0 && (
-        <div role="radiogroup" aria-label="Choices" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+        <div role="radiogroup" aria-label="Choices" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
           {q.choices.map((c) => (
             <button type="button" role="radio" aria-checked={choice === c.id} disabled={locked} onClick={() => { setChoice(c.id); setErr(""); }}
-              style={{ textAlign: "left", padding: "9px 12px", border: 0, borderRadius: 10, background: "var(--raised)", fontSize: textPx(13.5), boxShadow: choice === c.id ? "0 0 0 1.5px var(--sys-accent), var(--card-shadow)" : "var(--card-shadow)" }}>
+              style={{ textAlign: "left", padding: "9px var(--sp-3)", border: 0, borderRadius: "var(--r-lg)", background: "var(--raised)", fontSize: textPx(13.5), boxShadow: choice === c.id ? "0 0 0 1.5px var(--sys-accent), var(--card-shadow)" : "var(--card-shadow)" }}>
               {c.label}
             </button>
           ))}
@@ -239,7 +249,7 @@ export function RequestReview({ id }: { id: string }) {
         {r.task && <Button disabled={busy} onClick={() => decide("allow_task")}>Allow for this task</Button>}
         {r.kind !== "install" && r.kind !== "agent_connect" && <Button kind="primary" disabled={busy} onClick={() => decide("allow_always")}>Always allow</Button>}
       </>}>
-      <div style={{ display: "flex", gap: 6 }}><Pill kind={r.risk === "high" ? "danger" : r.risk === "medium" ? "warn" : "ok"}>{r.risk} risk</Pill>{org && <Pill kind="private" icon="org">Routed to your organisation</Pill>}</div>
+      <div style={{ display: "flex", gap: "var(--sp-15)" }}><Pill kind={r.risk === "high" ? "danger" : r.risk === "medium" ? "warn" : "ok"}>{r.risk} risk</Pill>{org && <Pill kind="private" icon="org">Routed to your organisation</Pill>}</div>
       <KV keyWidth={110} rows={[
         ["Asked by", actorName(r.actor)],
         ...(r.action ? [["Action", <span class="mono">{r.action}</span>] as [string, any]] : []),
@@ -264,9 +274,9 @@ export function MoveDialog({ id }: { id: string }) {
   const here = t?.active?.workspace;
   return (
     <Dialog title="Move to workspace" sub={item ? `${appById.value.get(item.appId)?.manifest.name ?? "This view"} moves to the workspace you choose. It leaves this one.` : undefined} width={420} onClose={close}>
-      <div role="menu" aria-label="Workspaces" style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+      <div role="menu" aria-label="Workspaces" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-05)" }}>
         {targets.filter((x) => x.id !== here).map((x) => <MenuItem key={x.id} icon="layers" sub={x.sub} onClick={() => { close(); void moveToWorkspace(id, x.id, x.name); }}>{x.name}</MenuItem>)}
-        {!targets.some((x) => x.id !== here) && <div class="muted" style={{ padding: 8 }}>There is no other workspace yet. Create one from the sidebar.</div>}
+        {!targets.some((x) => x.id !== here) && <div class="muted" style={{ padding: "var(--sp-2)" }}>There is no other workspace yet. Create one from the sidebar.</div>}
       </div>
     </Dialog>
   );

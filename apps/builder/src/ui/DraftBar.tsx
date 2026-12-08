@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Icon } from "@mini/kit";
+import { Banner, Icon } from "@mini/kit";
 import { blueprint } from "../core/blueprints";
 import { readiness } from "../core/readiness";
 import { agentPrompt, applyPlan, diffDrafts, parseAgentPlan, planFromPrompt, type DraftDiff, type Plan } from "../core/scaffold";
@@ -94,14 +94,14 @@ export function DraftBar({ draft, ask, onApply }: { draft: Draft; ask: Ask | nul
               )}
             </>
           )}
-          <p class="note warn">
+          <Banner class="note" tone="warn" role="note">
             {p.diff.replaces
               ? `Applying opens ${target} and replaces any earlier draft of it. Your current project stays saved under its own blueprint.`
               : "Applying replaces the code and details of the project you have open."}
-          </p>
-          {stale && <p role="status" class="note warn">The project changed since this proposal was requested. Draft again and review the new proposal.</p>}
+          </Banner>
+          {stale && <Banner class="note" tone="warn" role="status">The project changed since this proposal was requested. Draft again and review the new proposal.</Banner>}
           <div class="row-gap">
-            <button type="button" class="btn primary" disabled={stale || applying} onClick={apply}>Apply to project</button>
+            <button type="button" class="btn primary" disabled={stale || applying} onClick={apply}>Accept</button>
             <button type="button" class="btn" disabled={applying} onClick={close}>Discard</button>
           </div>
         </section>

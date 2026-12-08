@@ -64,18 +64,18 @@ export function ShareWithPartner({ snap, onClose }: { snap: SnapshotMeta; onClos
 function PreviewBody({ p }: { p: SharePreview }) {
   const each = p.leavesOnEachOpen;
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 12 }} aria-label="What will leave">
+    <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }} aria-label="What will leave">
       <KV keyWidth={120} rows={[
         ["Recipient", <span class="mono">{p.recipient.address}</span>],
         ["Their portal", <span class="mono">{p.recipient.portal}</span>],
       ]} />
       {p.blockers.length > 0 && (
-        <div role="alert" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+        <div role="alert" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
           {p.blockers.map((b) => <Note key={b.code} icon="lock">{b.message}</Note>)}
         </div>
       )}
       <Section title="Leaves now" sub="One direct message, through the usual mail path.">
-        <pre class="mono" style={{ whiteSpace: "pre-wrap", margin: 0, fontSize: 12, padding: 10, borderRadius: 8, background: "var(--wash)" }}>{p.leavesNow.body}</pre>
+        <pre class="mono" style={{ whiteSpace: "pre-wrap", margin: 0, fontSize: "var(--fs-sm)", padding: "var(--sp-25)", borderRadius: "var(--r-md)", background: "var(--wash)" }}>{p.leavesNow.body}</pre>
       </Section>
       <Section title="Leaves on each open" sub="Sent only when they open it, and only while it is not revoked.">
         <KV keyWidth={120} rows={[
@@ -110,11 +110,11 @@ export function PartnerShares() {
   return (
     <Async res={res}>
       {(d) => d && (
-        <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)" }}>
           <Section title="Partner review" sub="Share one read-only project snapshot with one named person on another portal. The organisation's federation policy still applies."
             right={<Toggle label="Partner review for this organisation" on={d.pilot.enabled} disabled={busy || !d.pilot.canEdit} onChange={pilot} />}>
             {!d.pilot.canEdit && <Note icon="lock">Only owners and admins can turn partner review on or off.</Note>}
-            {d.pilot.updatedAt && <div class="muted" style={{ fontSize: 12 }}>{d.pilot.enabled ? "Turned on" : "Turned off"} {ago(d.pilot.updatedAt)}</div>}
+            {d.pilot.updatedAt && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{d.pilot.enabled ? "Turned on" : "Turned off"} {ago(d.pilot.updatedAt)}</div>}
           </Section>
           <Section title="Sharing record" sub="Everything this organisation shared with partners that you can see, with every open counted.">
             {d.shares.length === 0
@@ -132,15 +132,15 @@ function RecordRow({ r, busy, onRevoke }: { r: ShareRecord; busy: boolean; onRev
   const st = STATE_LABEL[r.state];
   const dl = deliveryLabel(r.delivery);
   return (
-    <li class="portal-row" style={{ display: "flex", gap: 12, alignItems: "center", padding: "10px 0" }}>
+    <li class="portal-row" style={{ display: "flex", gap: "var(--sp-3)", alignItems: "center", padding: "var(--sp-25) 0" }}>
       <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ fontWeight: 600 }}>{r.title}</div>
-        <div class="muted" style={{ fontSize: 12 }}>
+        <div style={{ fontWeight: "var(--fw-semibold)" }}>{r.title}</div>
+        <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>
           To <span class="mono">{r.recipient}</span> · by {r.createdBy.name ?? "Someone"} · {fmtTime(r.createdAt)}
           {" · "}{r.openCount === 1 ? "opened once" : `opened ${r.openCount} times`}{r.lastOpenedAt ? `, last ${ago(r.lastOpenedAt)}` : ""}
           {r.revokedAt ? ` · revoked ${fmtTime(r.revokedAt)}` : ""}
         </div>
-        {r.delivery.error && r.delivery.state !== "delivered" && <div class="muted" style={{ fontSize: 12 }}>{r.delivery.error}</div>}
+        {r.delivery.error && r.delivery.state !== "delivered" && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{r.delivery.error}</div>}
       </div>
       <Pill kind={dl.kind}>{dl.label}</Pill>
       <Pill kind={st.kind}>{st.label}</Pill>
@@ -166,9 +166,9 @@ export function OpenPartnerShare({ initial, Body }: { initial?: string; Body: Bo
   useEffect(() => { if (initial) { setRef(initial); void open(initial); } }, [initial]);
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)" }}>
       <Section title="Open a partner share" sub="Paste the reference from the message. The sender's portal checks it each time you open it.">
-        <div style={{ display: "flex", gap: 8, alignItems: "flex-end" }}>
+        <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-end" }}>
           <div style={{ flex: 1 }}><Field ariaLabel="Share reference" value={ref} onInput={setRef} mono placeholder="mini-share:portal.example.com/psh_…" /></div>
           <Button kind="primary" disabled={busy || !ref.trim()} onClick={() => open(ref)}>{opened ? "Open again" : "Open"}</Button>
         </div>

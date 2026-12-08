@@ -125,6 +125,21 @@ export function restoreSummary(r: RestoreReport): string {
   return skipped > 0 ? `${added} ${skipped} already here and left as they are.` : added;
 }
 
+/** The restore report as Added / Skipped / Changed rows. Restore never overwrites, so Changed is always 0. */
+export function restoreRows(r: RestoreReport): { label: "Added" | "Skipped" | "Changed"; detail: string; count: string }[] {
+  const n = (k: keyof RestoreReport) => r[k]?.restored ?? 0;
+  const keys = ["kv", "activity", "requests", "history", "vault"] as const;
+  const added = keys.reduce((t, k) => t + n(k), 0);
+  const skipped = keys.reduce((t, k) => t + (r[k]?.skipped ?? 0), 0);
+  const parts = [[n("kv"), "items"], [n("history"), "history entries"], [n("activity"), "activity entries"], [n("requests"), "requests"], [n("vault"), "vault items"]]
+    .filter(([c]) => (c as number) > 0).map(([c, w]) => `${c} ${w}`);
+  return [
+    { label: "Added", detail: parts.length ? parts.join(", ") : "Nothing new", count: added > 0 ? `+${added}` : "0" },
+    { label: "Skipped", detail: "Already here with the same id", count: String(skipped) },
+    { label: "Changed", detail: "Nothing was overwritten", count: "0" },
+  ];
+}
+
 // ---------------------------------------------------------------- bytes <-> base64 (no big strings in one call)
 
 export function bytesToBase64(bytes: Uint8Array): string {
@@ -137,4 +152,23 @@ export function base64ToBytes(b64: string): Uint8Array {
   const out = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
   return out;
+}
+
+// ---------------------------------------------------------------- Delete browsing data
+export type ClearRange = "hour" | "day" | "week" | "all";
+export const CLEAR_RANGES: { value: ClearRange; label: string; ms?: number }[] = [
+  { value: "hour", label: "Last hour", ms: 3_600_000 },
+  { value: "day", label: "Last day", ms: 86_400_000 },
+  { value: "week", label: "Last 7 days", ms: 7 * 86_400_000 },
+  { value: "all", label: "All time" },
+];
+/** The `since` (ms since epoch) to send for a range; undefined clears everything. */
+export function clearSince(range: ClearRange, now: number): number | undefined {
+  const ms = CLEAR_RANGES.find((r) => r.value === range)?.ms;
+  return ms === undefined ? undefined : now - ms;
+}
+/** The confirm question for a range. */
+export function clearTitle(range: ClearRange): string {
+  if (range === "all") return "Delete all browsing history?";
+  return `Delete browsing history from the ${CLEAR_RANGES.find((r) => r.value === range)!.label.toLowerCase()}?`;
 }

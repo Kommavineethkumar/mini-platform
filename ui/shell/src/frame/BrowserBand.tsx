@@ -4,9 +4,9 @@
 // suggestions; the shell holds occlusion while it is open, so it drops over native pages like any other shell overlay.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { RefObject } from "preact";
-import { Button, Checkbox, Dialog, Icon, IconButton, MenuItem, MenuSep, Popover, formatShortcut } from "@mini/kit";
+import { Button, Checkbox, Chip, Dialog, Icon, IconButton, ListRow, MenuItem, MenuSep, Popover, formatShortcut } from "@mini/kit";
 import { PILL_ICON_ONLY, fitBand, parseSuggestions, type Fit, type Placement, type ToolbarItem, type ToolbarMenuEntry, type ToolbarSuggestion } from "@mini/types/toolbar";
-import { addressRequest, bandItems, hasToolbarItemChoices, moveToolbarItem, multipane, placeToolbarItem, resetToolbarItems, setMultipane, toolbarAppName, toolbarCall, type BandView } from "../state/toolbar";
+import { addressRequest, placedFor, hasToolbarItemChoices, moveToolbarItem, multipane, placeToolbarItem, resetToolbarItems, setMultipane, toolbarAppName, toolbarCall, type BandView } from "../state/toolbar";
 import { entries } from "../state/sidebar";
 import { occlude } from "../state/occlusion";
 import { frameById } from "./bridge";
@@ -60,10 +60,15 @@ export function useBandRooms(header: RefObject<HTMLElement>, on: boolean): { lef
 }
 
 /** The fit for this band: which controls show, from the measured room and the person's placement of the items. */
-export function useBandFit(view: BandView | null, room: { left: number; right: number }): Fit | null {
-  const placed = bandItems.value;
+export function useBandFit(view: BandView | null, room: { left: number; right: number }, itemsTier?: BandView["tier"]): Fit | null {
+  const placed = view ? placedFor(view) : null;
   if (!view || !placed) return null;
-  return fitBand({ tier: view.tier, leftRoom: room.left, rightRoom: room.right, band: placed.band, tabChip: view.tabChip });
+  const input = { tier: view.tier, leftRoom: room.left, rightRoom: room.right, band: placed.band, tabChip: view.tabChip };
+  const fit = fitBand(input);
+  // `itemsTier`: the page items fit as at that tier (a frame whose field has the room keeps them at a narrow width); the rest stays.
+  if (!itemsTier || itemsTier === view.tier) return fit;
+  const { shown, overflow } = fitBand({ ...input, tier: itemsTier });
+  return { ...fit, shown, overflow };
 }
 
 // ---------------------------------------------------------------- presses
@@ -77,7 +82,7 @@ function anchorFor(el: Element | null | undefined, itemId: string) {
   const ox = fr?.left ?? 0, oy = fr?.top ?? 0;
   return { left: r.left - ox, top: r.top - oy, right: r.right - ox, bottom: r.bottom - oy };
 }
-const press = (view: BandView, id: string, el?: Element | null) => void toolbarCall("toolbar.item", { id, anchor: anchorFor(el, view.itemId) });
+const press = (view: BandView, id: string, el?: Element | null) => void toolbarCall(view.itemId, "toolbar.item", { id, anchor: anchorFor(el, view.itemId) });
 
 // ---------------------------------------------------------------- the left: navigation and the address pill
 
@@ -86,13 +91,27 @@ function secIcon(s: BandView["state"]): string {
   return s.security === "secure" ? "lock" : s.security === "insecure" ? "warn" : !s.url || s.url === "mini://newtab" ? "search" : "globe";
 }
 
-export function BandLeft({ view, fit, hidden }: { view: BandView; fit: Fit | null; hidden: boolean }) {
+/** How the address pill is drawn: "filled" (the band's own rounded box) or "bare" (no box: a host such as a theme frame draws the line under it). */
+export type BandVariant = "filled" | "bare";
+
+/**
+ * Which part of the left group BandLeft draws: "all" (default: navigation and the address in one box), or only "nav" (back, forward,
+ * reload) or only "address" (the pill and its panel), so a host can place the two in different spots, both driven by the same view.
+ */
+export type BandPart = "all" | "nav" | "address";
+
+export function BandLeft({ view, fit, hidden, variant = "filled", part = "all" }: { view: BandView; fit: Fit | null; hidden: boolean; variant?: BandVariant; part?: BandPart }) {
   const s = view.state;
   const [open, setOpen] = useState(false);
   const pillRef = useRef<HTMLDivElement>(null);
   const seen = useRef(addressRequest.peek());
   const req = addressRequest.value;
-  useEffect(() => { if (req !== seen.current) { seen.current = req; setOpen(true); } }, [req]);
+  useEffect(() => {
+    // The navigation alone has no address panel to open (and would keep `open` set); the address instance answers the request.
+    if (part === "nav" || req === seen.current) return;
+    seen.current = req;
+    if (req.itemId === null || req.itemId === view.itemId) setOpen(true);
+  }, [req]);
   const forward = fit?.forward ?? true;
   const pillW = fit?.pill ?? 260;
   const iconOnly = pillW <= PILL_ICON_ONLY + 6;
@@ -101,11 +120,15 @@ export function BandLeft({ view, fit, hidden }: { view: BandView; fit: Fit | nul
   const showLock = !blank && s.security !== "none" && !s.private;
   return (
     <>
-      <div class="bb-left nodrag" role="group" aria-label="Navigation" aria-hidden={hidden ? "true" : undefined} {...({ inert: hidden } as object)}>
-        <IconButton icon="left" label="Back" onClick={() => press(view, "back")} disabled={!s.web || !s.canBack} />
-        {forward && <IconButton icon="right" label="Forward" onClick={() => press(view, "forward")} disabled={!s.web || !s.canForward} />}
-        <IconButton icon={s.loading ? "x" : "refresh"} label={s.loading ? "Stop loading" : "Reload"} onClick={() => press(view, s.loading ? "stop" : "reload")} disabled={!s.web} />
-        <div ref={pillRef} class={`bb-pill${s.private ? " private" : ""}${s.agent ? " agent" : ""}${open ? " open" : ""}`} style={{ width: iconOnly ? undefined : pillW }} data-testid="band-pill">
+      <div class={part === "all" ? "bb-left nodrag" : `bb-left bb-${part} nodrag`} role="group" aria-label={part === "address" ? "Address" : "Navigation"} aria-hidden={hidden ? "true" : undefined} {...({ inert: hidden } as object)}>
+        {part !== "address" && (
+          <>
+            <IconButton icon="left" label="Back" onClick={() => press(view, "back")} disabled={!s.web || !s.canBack} />
+            {forward && <IconButton icon="right" label="Forward" onClick={() => press(view, "forward")} disabled={!s.web || !s.canForward} />}
+            <IconButton icon={s.loading ? "x" : "refresh"} label={s.loading ? "Stop loading" : "Reload"} onClick={() => press(view, s.loading ? "stop" : "reload")} disabled={!s.web} />
+          </>
+        )}
+        {part !== "nav" && <div ref={pillRef} class={`bb-pill${s.private ? " private" : ""}${s.agent ? " agent" : ""}${open ? " open" : ""}${variant === "bare" ? " bare" : ""}`} style={{ width: iconOnly ? undefined : pillW }} data-testid="band-pill">
           {showLock
             ? <button type="button" class={`bb-lock sec-${s.security}`} aria-label={s.security === "secure" ? "Connection is secure. Site information" : s.security === "insecure" ? "Connection is not secure. Site information" : "Site information"} title="Site information" onClick={(e) => press(view, "site", e.currentTarget as Element)}>
                 <Icon name={secIcon(s)} size={13} />
@@ -114,13 +137,13 @@ export function BandLeft({ view, fit, hidden }: { view: BandView; fit: Fit | nul
           <button type="button" class="bb-text" aria-label={`Address: ${label}. Search or type an address`} aria-haspopup="dialog" aria-expanded={open} title={s.url || undefined} onClick={() => setOpen(true)}>
             {!showLock && <span class="bb-ic" aria-hidden="true"><Icon name={secIcon(s)} size={13} /></span>}
             {!iconOnly && <span class={`bb-t${blank ? " ph" : ""}`}>{label}</span>}
-            {!iconOnly && s.private && <span class="bb-tag">Private</span>}
-            {!iconOnly && s.agent && <span class="bb-tag agent"><Icon name="agent" size={10} />Agent</span>}
-            {!iconOnly && s.engine && pillW > 200 && <span class="bb-tag" title={`Opened in ${s.engine}`}>{s.engine}</span>}
+            {!iconOnly && s.private && <Chip size="sm" tone="private" class="bb-tag">Private</Chip>}
+            {!iconOnly && s.agent && <Chip size="sm" tone="agent" icon="agent" class="bb-tag">Agent</Chip>}
+            {!iconOnly && s.engine && pillW > 200 && <Chip size="sm" class="bb-tag" title={`Opened in ${s.engine}`}>{s.engine}</Chip>}
           </button>
-        </div>
+        </div>}
       </div>
-      {open && <AddressPanel view={view} pill={pillRef} onClose={(focusPage) => { setOpen(false); if (focusPage) void toolbarCall("toolbar.item", { id: "focusPage" }); }} />}
+      {open && part !== "nav" && <AddressPanel view={view} pill={pillRef} onClose={(focusPage) => { setOpen(false); if (focusPage) void toolbarCall(view.itemId, "toolbar.item", { id: "focusPage" }); }} />}
     </>
   );
 }
@@ -158,7 +181,7 @@ function AddressPanel({ view, pill, onClose }: { view: BandView; pill: RefObject
     if (!edited || !text.trim()) { seq.current++; setRows([]); return; }
     const n = ++seq.current;
     const t = setTimeout(async () => {
-      const out = await toolbarCall("toolbar.suggest", { text });
+      const out = await toolbarCall(view.itemId, "toolbar.suggest", { text });
       if (n === seq.current) { setRows(parseSuggestions(out)); setSel(0); moved.current = false; }
     }, 50);
     return () => clearTimeout(t);
@@ -171,7 +194,7 @@ function AddressPanel({ view, pill, onClose }: { view: BandView; pill: RefObject
 
   const commit = (row: ToolbarSuggestion | null, mods: { alt?: boolean; meta?: boolean }) => {
     onClose(false);
-    void toolbarCall("toolbar.commit", { text, row, alt: !!mods.alt, meta: !!mods.meta });
+    void toolbarCall(view.itemId, "toolbar.commit", { text, row, alt: !!mods.alt, meta: !!mods.meta });
   };
   const onKey = (e: KeyboardEvent) => {
     if (e.key === "ArrowDown") { e.preventDefault(); moved.current = true; setSel((i) => (rows.length ? (i + 1) % rows.length : 0)); }
@@ -194,11 +217,10 @@ function AddressPanel({ view, pill, onClose }: { view: BandView; pill: RefObject
       {rows.length > 0 && (
         <div class="bb-sug" id="bb-list" role="listbox" aria-label="Suggestions" onMouseDown={(e) => e.preventDefault()}>
           {rows.map((r, i) => (
-            <div key={r.kind + r.url + i} id={`bb-sug-${i}`} class="bb-row" role="option" aria-selected={i === sel} onMouseMove={() => setSel(i)} onClick={(e) => commit(r, { alt: e.altKey })}>
-              <span class="bb-ic" aria-hidden="true"><Icon name={r.top && r.kind !== "search" ? "star" : ROW_ICON[r.kind] ?? "globe"} size={14} /></span>
-              <span class="t"><span style={{ fontWeight: r.top ? 600 : 450 }}>{r.title}</span>{r.sub && r.kind !== "search" && r.kind !== "url" && <span class="sub">{r.sub}</span>}</span>
-              <span class="l">{r.label}</span>
-            </div>
+            <ListRow key={r.kind + r.url + i} id={`bb-sug-${i}`} role="option" selected={i === sel} onMouseMove={() => setSel(i)} onClick={(e) => commit(r, { alt: e.altKey })}
+              lead={<span aria-hidden="true"><Icon name={r.top && r.kind !== "search" ? "star" : ROW_ICON[r.kind] ?? "globe"} size={14} /></span>}
+              title={<><span style={{ fontWeight: r.top ? 600 : 450 }}>{r.title}</span>{r.sub && r.kind !== "search" && r.kind !== "url" && <span class="muted" style={{ marginLeft: "var(--sp-15)" }}>{r.sub}</span>}</>}
+              meta={r.label} />
           ))}
           <div class="bb-foot"><span>⇥ complete</span><span>↵ go</span><span>⌥↵ open beside</span><span>⌘↵ ask the agent</span></div>
         </div>
@@ -270,7 +292,7 @@ function Entry({ e, view, anchor, close }: { e: ToolbarMenuEntry; view: BandView
 /** `pane`: the view when it is alone on the stage, so its pane has no header and its own controls (pop out, view options) live in More. */
 export function BandRight({ view, fit, hidden, pane }: { view: BandView; fit: Fit | null; hidden: boolean; pane: ViewItem | null }) {
   const s = view.state;
-  const placed = bandItems.value;
+  const placed = placedFor(view);
   const more = useRef<HTMLButtonElement>(null);
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   const [customize, setCustomize] = useState(false);
@@ -322,7 +344,7 @@ const PLACES: { id: Placement; label: string }[] = [{ id: "band", label: "Top ba
 
 function Customize({ view, fit, onClose }: { view: BandView; fit: Fit | null; onClose: () => void }) {
   const appId = view.appId, name = toolbarAppName(appId);
-  const placed = bandItems.value;
+  const placed = placedFor(view);
   const all = placed?.all ?? [];
   const wanted = placed?.band.length ?? 0;
   const fits = fit ? fit.shown.length : wanted;

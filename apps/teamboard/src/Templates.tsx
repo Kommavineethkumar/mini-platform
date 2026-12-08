@@ -1,7 +1,7 @@
 // Board templates: choosing one for the organisation, a workspace or a board, and saving a board's setup as a new one.
 import { useEffect, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Button, Checkbox, Dialog, ErrorNote, Icon, Select, Skeleton } from "@mini/kit";
+import { Button, Checkbox, Chip, Dialog, ErrorNote, Icon, Select, Skeleton } from "@mini/kit";
 import { explain } from "./core";
 import type { Board, BoardCan, SettingsLevel, Template } from "./core";
 import { columnsInUse } from "./portal";
@@ -50,7 +50,7 @@ function Tile({ t, selected, onPick, busy }: { t: Template; selected: boolean; o
       {t.description && <div class="tpl-desc">{t.description}</div>}
       <div class="tpl-cols" aria-label="Columns">{t.columns.map((c, i) => <span key={c.id}>{i > 0 && <Icon name="right" size={10} />}{c.name}</span>)}</div>
       <div class="tpl-fields" aria-label="Fields">
-        {t.fields.length === 0 ? <span class="muted">No custom fields</span> : t.fields.map((f) => <span class="tag" key={f.id}>{f.name}</span>)}
+        {t.fields.length === 0 ? <span class="muted">No custom fields</span> : t.fields.map((f) => <Chip key={f.id}>{f.name}</Chip>)}
       </div>
       <Button size="sm" kind={selected ? "primary" : ""} onClick={onPick} disabled={busy}>{busy ? "Applying…" : "Use this template"}</Button>
     </div>

@@ -1,3 +1,4 @@
+import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { Button, Dialog, IconButton, Section, Select, Sheet, TextArea, Tile, Who } from "@mini/kit";
 import * as api from "../portal";
@@ -22,7 +23,7 @@ type Dlg = { kind: "newWs" } | { kind: "renameWs"; ws: Workspace } | { kind: "te
 export const TEAM_DESCRIPTION_MAX = 2000;
 
 /** Workspaces list with projects and members. `manage` adds the admin controls (rename, delete, edit members). */
-export function Workspaces({ manage }: { manage: boolean }) {
+export function Workspaces({ manage, back }: { manage: boolean; back?: ComponentChildren }) {
   const s = useSession();
   const org = bare(s.org.id);
   const list = useResource(() => api.workspaces(org), [org]);
@@ -58,6 +59,7 @@ export function Workspaces({ manage }: { manage: boolean }) {
 
   return (
     <Page>
+      {back}
       <PageHead title={manage ? "Workspaces & projects" : "Workspaces"} sub={manage ? "Create, rename and remove workspaces and projects, and choose who is in them." : "Where your organisation works together."}
         right={canCreateWs ? <Button kind="primary" icon="plus" onClick={() => setDlg({ kind: "newWs" })}>New workspace</Button> : undefined} />
       <Async res={list} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="layers" title="No workspaces yet" sub={canCreateWs ? "Create the first workspace for your team." : "An admin has not created a workspace you can see."} action={canCreateWs ? <Button kind="primary" onClick={() => setDlg({ kind: "newWs" })}>New workspace</Button> : undefined} />}>
@@ -68,9 +70,9 @@ export function Workspaces({ manage }: { manage: boolean }) {
               {items.map((w) => (
                 <li key={w.id}>
                   <button type="button" class="portal-cardbtn" aria-current={bare(w.id) === sel ? "true" : undefined} onClick={() => setSel(bare(w.id))}
-                    style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                    style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)" }}>
                     <Tile icon="layers" size={28} />
-                    <span style={{ flex: 1, minWidth: 0 }}><span class="ell" style={{ display: "block", fontWeight: 600, fontSize: 13 }}>{w.name}</span><span class="muted mono ell" style={{ display: "block", fontSize: 11 }}>{w.slug}</span></span>
+                    <span style={{ flex: 1, minWidth: 0 }}><span class="ell" style={{ display: "block", fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)" }}>{w.name}</span><span class="muted mono ell" style={{ display: "block", fontSize: "var(--fs-meta)" }}>{w.slug}</span></span>
                   </button>
                 </li>
               ))}
@@ -78,10 +80,10 @@ export function Workspaces({ manage }: { manage: boolean }) {
 
             {ws && (
               <div style={{ display: "flex", flexDirection: "column", gap: 22, minWidth: 0 }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)", flexWrap: "wrap" }}>
                   <div style={{ flex: "1 1 180px", minWidth: 0 }}>
                     <div style={{ fontSize: 17, fontWeight: 650 }}>{ws.name}</div>
-                    <div class="muted" style={{ fontSize: 12 }}>{myRole(ws.id) ? <>You are {myRole(ws.id) === "admin" ? "a workspace admin" : myRole(ws.id) === "viewer" ? "a viewer" : "a member"}</> : s.isAdmin ? "You can manage this as an organisation admin" : "You are not a member of this workspace"}</div>
+                    <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{myRole(ws.id) ? <>You are {myRole(ws.id) === "admin" ? "a workspace admin" : myRole(ws.id) === "viewer" ? "a viewer" : "a member"}</> : s.isAdmin ? "You can manage this as an organisation admin" : "You are not a member of this workspace"}</div>
                   </div>
                   {(s.isAdmin || (s.role !== "guest" && (myRole(ws.id) === "admin" || myRole(ws.id) === "member"))) &&
                     <Button icon="agent" onClick={() => setDirectory({ account: s.account, person: s.me.user.id, org, workspace: bare(ws.id) })}>Agent services</Button>}
@@ -107,9 +109,9 @@ export function Workspaces({ manage }: { manage: boolean }) {
                 </div>
 
                 {(ws.description || ws.leadUserId) && (
-                  <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: -10 }}>
+                  <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", marginTop: -10 }}>
                     {ws.description && <p class="portal-prose" style={{ margin: 0 }}>{ws.description}</p>}
-                    {ws.leadUserId && <div style={{ display: "flex", alignItems: "center", gap: 8 }}><span class="muted" style={{ fontSize: "var(--fs-sm)" }}>Lead</span><Who name={s.nameOf(ws.leadUserId)} size={20} /></div>}
+                    {ws.leadUserId && <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}><span class="muted" style={{ fontSize: "var(--fs-sm)" }}>Lead</span><Who name={s.nameOf(ws.leadUserId)} size={20} /></div>}
                   </div>
                 )}
 
@@ -213,9 +215,9 @@ function ProjectsList({ ws, manage, editable, onOpen, onRename, onChanged }: { w
       {(items) => (
         <div style={{ display: "flex", flexDirection: "column" }}>
           {items.map((p) => (
-            <div key={p.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "9px 0", borderTop: "1px solid var(--hair)", flexWrap: "wrap" }}>
+            <div key={p.id} style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", padding: "9px 0", borderTop: "1px solid var(--hair)", flexWrap: "wrap" }}>
               <Tile icon="folder" size={26} />
-              <div style={{ flex: "1 1 120px", minWidth: 0 }}><div class="ell" style={{ fontSize: 13, fontWeight: 600 }}>{p.name}</div><div class="muted mono ell" style={{ fontSize: 11 }}>{p.slug}</div></div>
+              <div style={{ flex: "1 1 120px", minWidth: 0 }}><div class="ell" style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>{p.name}</div><div class="muted mono ell" style={{ fontSize: "var(--fs-meta)" }}>{p.slug}</div></div>
               <Button size="sm" kind="ghost" icon="kanban" onClick={() => openBoard(s, { workspaceId: bare(ws.id), projectId: bare(p.id) })}>Board</Button>
               <Button size="sm" onClick={() => onOpen(p)}>Members</Button>
               {editable && <>

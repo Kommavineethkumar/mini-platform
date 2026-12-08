@@ -1,12 +1,12 @@
 html, body, #app { height: 100%; }
 body { margin: 0; overflow: hidden; background: var(--ground); }
-.boot-error { margin: 24px; color: var(--muted); max-width: 420px; }
+.boot-error { margin: var(--sp-6); color: var(--muted); max-width: 420px; }
 
 .canvas-app { position: relative; display: flex; flex-direction: column; height: 100%; min-width: 0; background: var(--ground); color: var(--ink); }
-.canvas-app .bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 6px 10px; border-bottom: 1px solid var(--hair); background: var(--side); }
-.canvas-app .bar .group { display: inline-flex; align-items: center; gap: 2px; }
+.canvas-app .bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15) var(--sp-25); padding: var(--sp-15) var(--sp-25); border-bottom: 1px solid var(--hair); background: var(--side); }
+.canvas-app .bar .group { display: inline-flex; align-items: center; gap: var(--sp-05); }
 .canvas-app .bar .grow { flex: 1; }
-.canvas-app .cap-note { flex: none; margin: 0; padding: 6px 12px; border-bottom: 1px solid var(--hair); background: var(--warn-wash); color: var(--ink2); font-size: var(--fs-sm); }
+.canvas-app .cap-note { flex: none; margin: 0; padding: var(--sp-15) var(--sp-3); border-bottom: 1px solid var(--hair); background: var(--warn-wash); color: var(--ink2); font-size: var(--fs-sm); }
 
 .canvas-app .main { flex: 1; display: flex; min-height: 0; }
 .canvas-app .stage { position: relative; flex: 1; min-width: 0; overflow: hidden; touch-action: none; }
@@ -17,12 +17,12 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app:not([data-readonly])[data-tool="frame"] canvas { cursor: crosshair; }
 .canvas-app:not([data-readonly])[data-tool="text"] canvas { cursor: text; }
 
-.canvas-app .hint { position: absolute; left: 50%; top: 45%; transform: translate(-50%, -50%); display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: var(--fs-body); pointer-events: none; text-align: center; }
+.canvas-app .hint { position: absolute; left: 50%; top: 45%; transform: translate(-50%, -50%); display: inline-flex; align-items: center; gap: var(--sp-2); color: var(--muted); font-size: var(--fs-body); pointer-events: none; text-align: center; }
 
 .canvas-app .text-edit { position: absolute; box-sizing: border-box; margin: 0; padding: 0; border: 0; resize: none; overflow: hidden; background: transparent; color: var(--ink); font-family: var(--font); line-height: 1.3; outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 
-.canvas-app .layers { flex: none; width: 220px; max-width: 45%; margin: 0; padding: 6px 0; overflow: auto; list-style: none; border-left: 1px solid var(--hair); background: var(--side); }
-.canvas-app .layers button { display: block; width: calc(100% - 8px); min-height: max(28px, var(--row)); padding: 4px 8px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.canvas-app .layers { flex: none; width: 220px; max-width: 45%; margin: 0; padding: var(--sp-15) 0; overflow: auto; list-style: none; border-left: 1px solid var(--hair); background: var(--side); }
+.canvas-app .layers button { display: block; width: calc(100% - 8px); min-height: max(28px, var(--row)); padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .canvas-app .layers button:hover { background: var(--hover); }
 .canvas-app .layers button[aria-pressed="true"] { background: var(--sel); }
 .canvas-app .layers button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
@@ -30,39 +30,39 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .toast-wrap { position: absolute; left: 50%; bottom: calc(16px + var(--bottom-inset, 0px)); transform: translateX(-50%); max-width: calc(100% - 24px); z-index: 10; }
 
 .canvas-app .chat { flex: none; display: flex; flex-direction: column; width: 300px; max-width: 50%; min-height: 0; border-left: 1px solid var(--hair); background: var(--side); }
-.canvas-app .chat-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 6px 4px 12px; border-bottom: 1px solid var(--hair); }
-.canvas-app .chat-title { font-size: var(--fs-title); font-weight: 600; }
-.canvas-app .chat-note { margin: 0; padding: 10px 12px; color: var(--muted); font-size: var(--fs-sm); display: flex; align-items: center; gap: 8px; }
+.canvas-app .chat-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-1) var(--sp-15) var(--sp-1) var(--sp-3); border-bottom: 1px solid var(--hair); }
+.canvas-app .chat-title { font-size: var(--fs-title); font-weight: var(--fw-semibold); }
+.canvas-app .chat-note { margin: 0; padding: var(--sp-25) var(--sp-3); color: var(--muted); font-size: var(--fs-sm); display: flex; align-items: center; gap: var(--sp-2); }
 .canvas-app .chat-log { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.canvas-app .chat-log ol { flex: 1; min-height: 0; overflow: auto; margin: 0; padding: 6px 0; list-style: none; }
-.canvas-app .chat-msg { padding: 6px 12px; }
+.canvas-app .chat-log ol { flex: 1; min-height: 0; overflow: auto; margin: 0; padding: var(--sp-15) 0; list-style: none; }
+.canvas-app .chat-msg { padding: var(--sp-15) var(--sp-3); }
 .canvas-app .chat-msg[data-pending] .chat-body { color: var(--muted); }
-.canvas-app .chat-meta { display: flex; align-items: baseline; gap: 8px; font-size: var(--fs-meta); color: var(--muted); }
-.canvas-app .chat-who { color: var(--ink); font-weight: 600; font-size: var(--fs-sm); }
-.canvas-app .chat-state { display: inline-flex; align-items: center; gap: 4px; }
-.canvas-app .chat-body { margin: 2px 0 0; font-size: var(--fs-body); color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
-.canvas-app .mention { color: var(--progress-ink); background: var(--progress-wash); border-radius: var(--r-xs); padding: 0 2px; font-weight: 500; }
+.canvas-app .chat-meta { display: flex; align-items: baseline; gap: var(--sp-2); font-size: var(--fs-meta); color: var(--muted); }
+.canvas-app .chat-who { color: var(--ink); font-weight: var(--fw-semibold); font-size: var(--fs-sm); }
+.canvas-app .chat-state { display: inline-flex; align-items: center; gap: var(--sp-1); }
+.canvas-app .chat-body { margin: var(--sp-05) 0 0; font-size: var(--fs-body); color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.canvas-app .mention { color: var(--progress-ink); background: var(--progress-wash); border-radius: var(--r-xs); padding: 0 var(--sp-05); font-weight: var(--fw-medium); }
 .canvas-app .mention[data-me] { outline: 1px solid var(--progress); }
-.canvas-app .chat-compose { flex: none; display: flex; align-items: flex-end; gap: 6px; padding: 8px; padding-bottom: calc(8px + var(--safe-bottom, 0px)); border-top: 1px solid var(--hair); }
+.canvas-app .chat-compose { flex: none; display: flex; align-items: flex-end; gap: var(--sp-15); padding: var(--sp-2); padding-bottom: calc(8px + var(--safe-bottom, 0px)); border-top: 1px solid var(--hair); }
 .canvas-app .chat-input { position: relative; flex: 1; min-width: 0; }
-.canvas-app .chat-input textarea { display: block; width: 100%; height: auto; padding: 6px 10px; box-sizing: border-box; resize: none; min-height: calc(2 * var(--row)); font: inherit; font-size: var(--field-fs); }
+.canvas-app .chat-input textarea { display: block; width: 100%; height: auto; padding: var(--sp-15) var(--sp-25); box-sizing: border-box; resize: none; min-height: calc(2 * var(--row)); font: inherit; font-size: var(--field-fs); }
 .canvas-app .chat-input textarea:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-.canvas-app .chat-people { position: absolute; left: 0; right: 0; bottom: calc(100% + 4px); z-index: 5; margin: 0; padding: 4px; list-style: none; background: var(--mat-thin, var(--pop)); -webkit-backdrop-filter: var(--mat-thin-filter); backdrop-filter: var(--mat-thin-filter); box-shadow: var(--mat-rim), var(--pop-shadow); border-radius: var(--r-md); }
-.canvas-app .chat-people li { min-height: max(26px, var(--menu-row)); display: flex; align-items: center; padding: 0 8px; border-radius: var(--r-sm); font-size: var(--fs-body); cursor: default; }
+.canvas-app .chat-people { position: absolute; left: 0; right: 0; bottom: calc(100% + 4px); z-index: 5; margin: 0; padding: var(--sp-1); list-style: none; background: var(--mat-thin, var(--pop)); -webkit-backdrop-filter: var(--mat-thin-filter); backdrop-filter: var(--mat-thin-filter); box-shadow: var(--mat-rim), var(--pop-shadow); border-radius: var(--r-md); }
+.canvas-app .chat-people li { min-height: max(26px, var(--menu-row)); display: flex; align-items: center; padding: 0 var(--sp-2); border-radius: var(--r-sm); font-size: var(--fs-body); cursor: default; }
 .canvas-app .chat-people li[aria-selected="true"] { background: var(--sel); }
 /* Comments: one marker per frame with threads, on its top-right corner; placed by the paint loop (App.tsx). */
 .canvas-app .fb-pins { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 2; }
-.canvas-app .fb-pin { position: absolute; left: 0; top: 0; pointer-events: auto; min-width: 24px; height: 24px; padding: 0 6px; border: 2px solid var(--ground); border-radius: 12px 12px 12px 3px; background: var(--accent); color: var(--on-accent); font: inherit; font-size: var(--fs-meta); font-weight: 600; font-variant-numeric: tabular-nums; cursor: pointer; box-shadow: var(--pop-shadow); }
+.canvas-app .fb-pin { position: absolute; left: 0; top: 0; pointer-events: auto; min-width: 24px; height: 24px; padding: 0 var(--sp-15); border: 2px solid var(--ground); border-radius: var(--r-xl) var(--r-xl) var(--r-xl) 3px; background: var(--accent); color: var(--on-accent); font: inherit; font-size: var(--fs-meta); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; cursor: pointer; box-shadow: var(--pop-shadow); }
 .canvas-app .fb-pin[data-resolved] { background: var(--ok-wash); color: var(--ok-ink); border-color: var(--ok); }
 .canvas-app .fb-pin[aria-pressed="true"] { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .canvas-app .fb-pin:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-.canvas-app .fb-thread { padding: 4px 0 8px; border-bottom: 1px solid var(--hair); }
+.canvas-app .fb-thread { padding: var(--sp-1) 0 var(--sp-2); border-bottom: 1px solid var(--hair); }
 .canvas-app .fb-thread[data-resolved] .chat-body { color: var(--muted); }
-.canvas-app .fb-frame { padding: 2px 8px 0; }
-.canvas-app .chat-log ol.fb-replies { flex: none; overflow: visible; margin: 0 0 0 16px; padding: 0; border-left: 2px solid var(--hair); }
-.canvas-app .fb-resolved { margin: 2px 12px; }
-.canvas-app .fb-actions { display: flex; gap: 4px; padding: 0 8px; }
-.canvas-app .fb-thread .chat-compose { border-top: 0; padding-bottom: 8px; }
+.canvas-app .fb-frame { padding: var(--sp-05) var(--sp-2) 0; }
+.canvas-app .chat-log ol.fb-replies { flex: none; overflow: visible; margin: 0 0 0 var(--sp-4); padding: 0; border-left: 2px solid var(--hair); }
+.canvas-app .fb-resolved { margin: var(--sp-05) var(--sp-3); }
+.canvas-app .fb-actions { display: flex; gap: var(--sp-1); padding: 0 var(--sp-2); }
+.canvas-app .fb-thread .chat-compose { border-top: 0; padding-bottom: var(--sp-2); }
 /* A narrow pane has no room beside the board: the chat covers it. */
 @media (max-width: 560px) {
   .canvas-app .main { position: relative; }
@@ -72,25 +72,25 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* Workshop: one facilitated flow as a list beside the board (WorkshopPanel.tsx); it reuses the chat panel's frame. */
 .canvas-app .workshop { width: 340px; }
 .canvas-app .wk-body { flex: 1; min-height: 0; overflow: auto; padding-bottom: calc(8px + var(--safe-bottom, 0px)); }
-.canvas-app .wk-title { margin: 0; padding: 10px 12px 0; font-size: var(--fs-title); font-weight: 600; overflow-wrap: anywhere; }
-.canvas-app .wk-by { padding-top: 2px; }
-.canvas-app .wk-steps { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 0 12px 8px; list-style: none; font-size: var(--fs-meta); color: var(--muted); }
-.canvas-app .wk-steps li { padding: 2px 8px; border-radius: var(--r-sm); border: 1px solid var(--hair); }
+.canvas-app .wk-title { margin: 0; padding: var(--sp-25) var(--sp-3) 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+.canvas-app .wk-by { padding-top: var(--sp-05); }
+.canvas-app .wk-steps { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin: 0; padding: 0 var(--sp-3) var(--sp-2); list-style: none; font-size: var(--fs-meta); color: var(--muted); }
+.canvas-app .wk-steps li { padding: var(--sp-05) var(--sp-2); border-radius: var(--r-sm); border: 1px solid var(--hair); }
 .canvas-app .wk-steps li[data-done] { color: var(--ok-ink); border-color: var(--ok); }
-.canvas-app .wk-steps li[aria-current="step"] { color: var(--ink); font-weight: 600; border-color: var(--focus-ring); }
-.canvas-app .wk-section { padding: 4px 0 8px; border-top: 1px solid var(--hair); }
-.canvas-app .wk-section h3 { margin: 0; padding: 8px 12px 0; font-size: var(--fs-sm); font-weight: 600; }
+.canvas-app .wk-steps li[aria-current="step"] { color: var(--ink); font-weight: var(--fw-semibold); border-color: var(--focus-ring); }
+.canvas-app .wk-section { padding: var(--sp-1) 0 var(--sp-2); border-top: 1px solid var(--hair); }
+.canvas-app .wk-section h3 { margin: 0; padding: var(--sp-2) var(--sp-3) 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 .canvas-app .wk-list { margin: 0; padding: 0; list-style: none; }
-.canvas-app .wk-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 12px; }
+.canvas-app .wk-item { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: var(--sp-15) var(--sp-3); }
 .canvas-app .wk-item[data-chosen] { background: var(--ok-wash); }
 .canvas-app .wk-item[data-draft] .chat-body { color: var(--muted); }
 .canvas-app .wk-idea { display: flex; flex-direction: column; min-width: 0; }
-.canvas-app .wk-form { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 8px 12px; }
-.canvas-app .wk-field { display: flex; flex-direction: column; gap: 4px; width: 100%; margin: 0; padding: 0; border: 0; font-size: var(--fs-sm); }
-.canvas-app .wk-field legend { padding: 0; margin-bottom: 4px; }
+.canvas-app .wk-form { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); }
+.canvas-app .wk-field { display: flex; flex-direction: column; gap: var(--sp-1); width: 100%; margin: 0; padding: 0; border: 0; font-size: var(--fs-sm); }
+.canvas-app .wk-field legend { padding: 0; margin-bottom: var(--sp-1); }
 .canvas-app .wk-field input, .canvas-app .wk-field textarea, .canvas-app .wk-field select { width: 100%; box-sizing: border-box; font: inherit; font-size: var(--field-fs); }
 .canvas-app .wk-field :focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-.canvas-app .wk-choice { display: flex; align-items: flex-start; gap: 6px; }
+.canvas-app .wk-choice { display: flex; align-items: flex-start; gap: var(--sp-15); }
 .canvas-app .wk-choice input { width: auto; }
-.canvas-app .wk-row { display: grid; grid-template-columns: 1fr; gap: 4px; padding-bottom: 6px; border-bottom: 1px dashed var(--hair); }
-.canvas-app .wk-facilitate { display: flex; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--hair); }
+.canvas-app .wk-row { display: grid; grid-template-columns: 1fr; gap: var(--sp-1); padding-bottom: var(--sp-15); border-bottom: 1px dashed var(--hair); }
+.canvas-app .wk-facilitate { display: flex; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border-top: 1px solid var(--hair); }

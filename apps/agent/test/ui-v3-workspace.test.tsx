@@ -203,7 +203,7 @@ describe("3 · Full output viewer", () => {
     const step = tool("c1", "terminal.run.v1", { title: "Run tests", input: { command: "pnpm test" }, output: { stdout: "line 1\nline 2" }, outputRef: "out:r1:c1", outputChars: chars });
     await act(() => render(<StepRow step={step} c={c} />, root));
     await click(root.querySelector("button.step"));
-    return root.querySelector<HTMLButtonElement>(".out-full")!;
+    return root.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!;
   }
   afterEach(() => { vi.doUnmock(VIEWER); });
 
@@ -218,7 +218,7 @@ describe("3 · Full output viewer", () => {
     await until(() => sheet.querySelector(".out-text"));
     expect(sheet.querySelector(".out-text")!.textContent!.startsWith("line 1\nline 2\n")).toBe(true);
     expect(sheet.querySelector(".out-count")!.textContent).toBe("Showing first 20,000 of 400,000 chars");
-    expect(sheet.querySelector(".notice")!.textContent).toBe(`Only the first ${text.length.toLocaleString("en-US")} of 400,000 chars of this output were kept.`);
+    expect(sheet.querySelector(".mini-banner[role='note']")!.textContent).toBe(`Only the first ${text.length.toLocaleString("en-US")} of 400,000 chars of this output were kept.`);
     // The needle is beyond the first page: search still finds it.
     expect(sheet.querySelector(".out-text")!.textContent).not.toContain("needle");
     await type(byLabel<HTMLInputElement>("Search the full output", sheet)!, "NEEDLE");
@@ -250,9 +250,9 @@ describe("3 · Full output viewer", () => {
     arrive();
     const sheet = await until(viewer);
     expect(document.querySelectorAll('[role="dialog"]').length).toBe(1);
-    expect(root.querySelector(".out-full")).toBe(open);
+    expect(root.querySelector('button[aria-haspopup="dialog"]')).toBe(open);
     expect(open.textContent).toBe("View full output");
-    expect(open.getAttribute("aria-busy")).toBe("false");
+    expect(open.getAttribute("aria-busy")).not.toBe("true"); // LinkButton omits aria-busy when idle
     expect(sheet.contains(document.activeElement)).toBe(true);
     expect((await until(() => sheet.querySelector(".out-text"))).textContent).toBe("all of it");
     await click(btn("Close", sheet));
@@ -274,9 +274,9 @@ describe("3 · Full output viewer", () => {
     const alert = await until(() => root.querySelector('[role="alert"]'));
     expect(alert.textContent).toBe("The full output could not be opened. Try again.");
     expect(viewer()).toBeNull();
-    expect(root.querySelector(".out-full")).toBe(open);
+    expect(root.querySelector('button[aria-haspopup="dialog"]')).toBe(open);
     expect(open.textContent).toBe("View full output");
-    expect(open.getAttribute("aria-busy")).toBe("false");
+    expect(open.getAttribute("aria-busy")).not.toBe("true"); // LinkButton omits aria-busy when idle
     expect(document.activeElement).toBe(open);
     vi.doUnmock(VIEWER);
     await click(open);

@@ -21,6 +21,10 @@ export type RichEntry = CatalogEntry & {
   updatePolicy?: { value: string; source?: string; locked?: boolean };
   updateError?: { message?: string } | null;
   pinned?: string | null;
+  /** The installed copy's version was blocked by the portal operator (host `updates::blocked_installed`). Who blocked it and why are never sent. */
+  blocked?: { version: string; blockedAt?: number | null } | null;
+  /** The org's staged rollout of this package as the Portal reports it (mini-portal `rollouts::note`); `rollBack` once it was rolled back. */
+  rollout?: { id?: string; stage?: string; fromVersion?: string; toVersion?: string; pilot?: boolean; rollBack?: boolean } | null;
 };
 export interface Screenshot { file: string; alt: string; surface?: string | null; url: string }
 
@@ -120,9 +124,11 @@ export function filterCatalog(entries: CatalogEntry[], o: { tab: LibTab; scope: 
 
 // ---------------------------------------------------------------- card text
 
-export interface Status { kind: "ok" | "progress" | "warn" | "neutral"; text: string }
+export interface Status { kind: "ok" | "progress" | "warn" | "neutral" | "danger"; text: string }
 
-export function entryStatus(e: CatalogEntry, tree: ContextsTree | undefined): Status | undefined {
+export function entryStatus(e: RichEntry, tree: ContextsTree | undefined): Status | undefined {
+  // the copy installed here is a blocked version: it keeps working, but the card says so before anything else
+  if (e.installed && e.blocked) return { kind: "danger", text: "Blocked" };
   if (e.updateAvailable) return { kind: "progress", text: "Update available" };
   if (e.availability === "required") {
     const o = e.scopeKind === "org" ? orgName(tree, e.scopeId) : undefined;
@@ -152,10 +158,35 @@ export const noticesOf = (a: ShellApp): NamespaceNotice[] => ((a as { notices?: 
 export function installedStatus(a: ShellApp): Status {
   if (blockedHostNotice(a)) return { kind: "warn", text: "Incompatible Mini version" };
   if (noticesOf(a).some(n => n.kind === "reserved_namespace")) return { kind: "warn", text: "Turned off: reserved name" };
-  if (a.source === "dev") return { kind: "warn", text: "Dev build" };
+  if (a.source === "dev") return { kind: "progress", text: "Dev" };
   if (!a.enabled) return { kind: "neutral", text: "Disabled" };
   if (a.required) return { kind: "progress", text: "Required" };
   return { kind: "ok", text: "On" };
+}
+
+/** The line under a turned-off app in the Installed tab (LIB-13): it is stopped and its widgets are paused, not gone. */
+export function installedOffLine(a: ShellApp): string | undefined {
+  if (a.enabled || a.required || a.source === "dev" || blockedHostNotice(a)) return undefined;
+  if (noticesOf(a).some(n => n.kind === "reserved_namespace")) return undefined;
+  return "Off · stopped, widgets paused";
+}
+
+/**
+ * What the Installed tab says about a copy beyond on/off (LIB-23): its version was blocked by the portal operator, or the
+ * Portal rolled the org's rollout back and this copy is on the version it went back to. `entry` is the catalogue entry for
+ * the same package, from the same source. Who blocked a version and why are not known here, so neither is said.
+ */
+export function installedNote(a: ShellApp, entry: RichEntry | undefined): { status: Status; line: string } | undefined {
+  if (!entry || entry.packageId !== a.id || (entry.source !== undefined && entry.source !== a.source)) return undefined;
+  if (entry.blocked && entry.blocked.version === a.version) {
+    const on = entry.blocked.blockedAt ? ` on ${new Date(entry.blocked.blockedAt).toLocaleDateString()}` : "";
+    return { status: { kind: "danger", text: "Blocked" }, line: `${a.version} was blocked by the portal operator${on}. It keeps working, but can’t be reinstalled. Ask your admin for the reason.` };
+  }
+  const r = entry.rollout;
+  if (r?.rollBack && r.stage === "rolledBack" && r.fromVersion && r.fromVersion === a.version) {
+    return { status: { kind: "warn", text: `Rolled back to ${r.fromVersion}` }, line: r.toVersion ? `Stopped. ${r.toVersion} was rolled back by your organisation. You can stay on ${r.fromVersion} until an admin allows it.` : `Stopped. Your organisation rolled this app back. You can stay on ${r.fromVersion} until an admin allows it.` };
+  }
+  return undefined;
 }
 
 export const slotsOf = (a: ShellApp): Slot[] => [...new Set(a.manifest.views.flatMap((v) => v.slots))];
@@ -298,4 +329,11 @@ export function uninstallSub(a: Pick<InstalledApp, "scope" | "installs">, tree?:
   const others = (a.installs ?? []).filter((i) => !same(i.scope)).map((i) => badgeLabel(i.scope, tree));
   const base = `This removes it from ${scopeLabel(a.scope, tree)} only.`;
   return others.length ? `${base} Your other install${others.length > 1 ? "s" : ""} (${others.join(", ")}) ${others.length > 1 ? "stay" : "stays"} and ${others.length > 1 ? "take" : "takes"} over here.` : base;
+}
+
+/** A stable hue (0-359) for an app, so its card's awning keeps one colour from visit to visit. */
+export function appHue(packageId: string): number {
+  let h = 0;
+  for (let i = 0; i < packageId.length; i++) h = (h * 31 + packageId.charCodeAt(i)) % 360;
+  return h;
 }

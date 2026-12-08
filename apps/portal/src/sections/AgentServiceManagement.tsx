@@ -282,7 +282,7 @@ export function AgentServiceManagement({ account, person, workspace, rows, teams
     {!editor && !retiring && !steward && !prepare && <>
       <Button kind="primary" disabled={busy || needsReload} onClick={() => edit("new")}>New service listing</Button>
       {rows.length === 0 && <p>No listings published by this team.</p>}
-      {rows.map(row => <article key={row.id} style={{ borderTop: "1px solid var(--hair)", marginTop: 12, paddingTop: 8 }}>
+      {rows.map(row => <article key={row.id} style={{ borderTop: "1px solid var(--hair)", marginTop: "var(--sp-3)", paddingTop: "var(--sp-2)" }}>
         <h4>{row.name}</h4>
         <p>{row.owner.name} · revision {row.revision} {row.retired && <Pill kind="neutral">Retired</Pill>}</p>
         {!row.retired && <>
@@ -300,7 +300,7 @@ export function AgentServiceManagement({ account, person, workspace, rows, teams
           account={account} person={person} workspace={workspace} service={prepareRow} teams={teams}
           onClose={() => setPrepare(undefined)} />
       : <p>The listing changed. <Button onClick={() => setPrepare(undefined)}>Back to listings</Button></p>)}
-    {editor && <form onSubmit={e => { e.preventDefault(); void publish(); }} style={{ display: "grid", gap: 10 }}>
+    {editor && <form onSubmit={e => { e.preventDefault(); void publish(); }} style={{ display: "grid", gap: "var(--sp-25)" }}>
       <h4>{editor === "new" ? "New listing" : `Edit revision ${editor.revision}`}</h4>
       <Field label="Service name" value={draft.name} disabled={busy || needsReload} onInput={v => set("name", v)} />
       <TextArea label="Required inputs" rows={2} value={draft.requiredInputs} disabled={busy || needsReload} onInput={v => set("requiredInputs", v)} />
@@ -322,7 +322,7 @@ export function AgentServiceManagement({ account, person, workspace, rows, teams
         </label>)}
       </fieldset>
       <p>Only selected teams see this listing. Publishing does not submit a request or start an Agent.</p>
-      <div style={{ display: "flex", gap: 8 }}>
+      <div style={{ display: "flex", gap: "var(--sp-2)" }}>
         <Button disabled={busy} onClick={() => setEditor(false)}>Cancel</Button>
         <Button kind="primary" type="submit" disabled={busy || needsReload || !valid}>{editor === "new" ? "Publish listing" : "Publish new revision"}</Button>
       </div>

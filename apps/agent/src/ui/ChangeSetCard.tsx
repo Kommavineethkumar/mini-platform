@@ -1,6 +1,6 @@
 // Prompt 27: a dry run's proposed writes as one change set — the exact write set, the per-file outcome, and that it is
 // not atomic. Approve/reject/revert go through the controller (Editor review, `editor.write.v1`, checked restore).
-import { Button, ErrorNote, Icon, Pill } from "@mini/kit";
+import { Banner, Button, ErrorNote, Pill } from "@mini/kit";
 import { useState } from "preact/hooks";
 import { changeSetClaim, type ChangeSetOutcome } from "../core/change-set";
 import type { Run } from "../core/types";
@@ -47,8 +47,8 @@ export function ChangeSetCard({ c, run }: { c: Controller; run: Run }) {
   const states = new Map(rec?.files.map((f) => [f.path, f]) ?? []);
 
   return (
-    <section class="card" aria-label="Change set" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+    <section class="card" aria-label="Change set" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
         <div class="cap" style={{ flex: 1 }}>Change set</div>
         <Pill kind="warn">Not atomic</Pill>
       </div>
@@ -57,18 +57,18 @@ export function ChangeSetCard({ c, run }: { c: Controller; run: Run }) {
       </div>
 
       {!cs && (
-        <div style={{ display: "flex", gap: 8 }}>
+        <div style={{ display: "flex", gap: "var(--sp-2)" }}>
           <Button size="sm" icon="eye" disabled={working} onClick={() => void act(() => c.proposeRunChangeSet(run.id))}>Review the change set</Button>
         </div>
       )}
 
       {cs && (
-        <ul aria-label="Write set" style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 4 }}>
+        <ul aria-label="Write set" style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
           {cs.proposal.files.map((f) => {
             const st = states.get(f.path);
             const o = st ? OUTCOME[st.outcome] : undefined;
             return (
-              <li key={f.path} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12.5 }}>
+              <li key={f.path} style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", fontSize: 12.5 }}>
                 <code style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{f.path}</code>
                 <span class="muted">{f.existed ? "edit" : "new"} +{f.diff.additions} −{f.diff.deletions}</span>
                 {o && <Pill kind={o.kind}>{o.label}</Pill>}
@@ -80,15 +80,15 @@ export function ChangeSetCard({ c, run }: { c: Controller; run: Run }) {
       )}
 
       {cutOff && (
-        <div class="notice" role="alert"><Icon name="alert" size={13} /><span>An apply or revert was cut off. Which files it reached is not known; check them before going on. Going on checks every file first and leaves any it already reached alone.</span></div>
+        <Banner tone="warn" role="alert">An apply or revert was cut off. Which files it reached is not known; check them before going on. Going on checks every file first and leaves any it already reached alone.</Banner>
       )}
       {elsewhere && (
-        <div class="notice" role="status"><Icon name="clock" size={13} /><span>{HELD_ELSEWHERE}</span></div>
+        <Banner role="status" icon="clock">{HELD_ELSEWHERE}</Banner>
       )}
       {rec && <div class="muted" role="status" style={{ fontSize: 12.5 }}>{rec.summary}</div>}
 
       {cs && (
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+        <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
           {!decided && (
             <>
               <Button size="sm" icon="eye" disabled={working} onClick={() => void act(() => c.proposeRunChangeSet(run.id))}>Show in Editor</Button>

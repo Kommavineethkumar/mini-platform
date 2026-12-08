@@ -5,6 +5,9 @@ import { describe, expect, it } from "vitest";
 const css = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 
 describe("styles.css", () => {
+  it("does not style the bare .ready class: the kit puts it on every tab list and switch once it has measured", () => {
+    expect(css).not.toMatch(/(^|[\s,}])\.ready\b/m);
+  });
   it("writes no colour: only tokens", () => {
     expect(css).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
     expect(css).not.toMatch(/\b(rgb|rgba|hsl|hsla)\(/);
@@ -33,8 +36,9 @@ describe("styles.css", () => {
     expect(css).toMatch(/\.copy \.swap \{[^}]*grid-area: 1 \/ 1/);
     expect(css).toMatch(/\.copy \.swap\[data-on="false"\] \{[^}]*opacity: 0/);
   });
-  it("holds up in a narrow pane: one section at a time, no fixed widths over 300px", () => {
-    expect(css).toMatch(/@media \(max-width: 1039px\)/);
-    expect(css).toMatch(/\.col\[data-active="true"\]/);
+  it("holds up in a narrow pane: the side nav lies down as a row, code and preview stack", () => {
+    expect(css).toMatch(/@media \(max-width: 1039px\) \{ \.bd-split \{ grid-template-columns: minmax\(0, 1fr\)/);
+    expect(css).toMatch(/@media \(max-width: 720px\) \{[^@]*\.bd-side \{[^}]*flex-direction: row/);
+    expect(css).toMatch(/\.bd-side \{ width: var\(--nav-w\)/);
   });
 });

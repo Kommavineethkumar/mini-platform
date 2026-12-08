@@ -146,3 +146,13 @@ describe("first load", () => {
     expect(reads("sidebar")).toBe(1);
   });
 });
+
+describe("restored panes", () => {
+  it("name a core page by its title, not \"core\"", async () => {
+    const layout = { mode: "2", panes: [{ id: "v_a", appId: "core", viewId: "settings", slot: "pane" }, { id: "v_b", appId: "dev.mini.notes", viewId: "main", slot: "pane" }], dock: null, sidebarPanel: null };
+    responses["/api/v1/bootstrap"] = { ...BOOTSTRAP, layout };
+    const { s } = await boot();
+    expect(s.layout.value.items.map((i) => `${i.appId}/${i.viewId}`)).toEqual(["core/settings", "dev.mini.notes/main"]);
+    expect(s.resumeInfo.value?.paneNames).toEqual(["Settings", "dev.mini.notes"]);
+  });
+});

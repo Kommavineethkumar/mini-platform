@@ -72,13 +72,13 @@ function Review({ account, person, org, onClose, onPublished }: Props) {
         <Button disabled={busy} onClick={load}>{preview ? "Run preview again" : "Run preview"}</Button>
         <Button kind="primary" disabled={busy || !canPublishThrough(preview)} onClick={publish} title={stale ? "Run the preview again first" : undefined}>Publish this draft</Button>
       </>}>
-      <div style={{ display: "flex", flexDirection: "column", gap: 12 }} aria-busy={busy}>
+      <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }} aria-busy={busy}>
         {busy && !preview && <div class="muted" style={{ fontSize: 12.5 }}>Running the preview…</div>}
         {error && <div role="alert" class="hint" style={{ color: "var(--danger-ink)" }}>{error}</div>}
         {notice && <div role="alert" class="hint" style={{ color: "var(--danger-ink)" }}>{notice}</div>}
         {preview && stale && <Note icon="warn">{FRESHNESS_TEXT[preview.preview.freshness === "fresh" ? "draft_changed" : preview.preview.freshness]}</Note>}
         {view && preview && <>
-          <div style={{ fontSize: 13, fontWeight: 500 }}>{summarize(view)}</div>
+          <div style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-medium)" }}>{summarize(view)}</div>
           {view.warnings.map((w, i) => <Note key={i} icon="warn">{w.message}</Note>)}
           {view.unevaluated.length > 0 && <Note icon="warn">Not evaluated: {view.unevaluated.join(", ")}.</Note>}
 
@@ -90,12 +90,12 @@ function Review({ account, person, org, onClose, onPublished }: Props) {
           )}
 
           <div>
-            <div style={{ fontSize: 12.5, fontWeight: 500, marginBottom: 6 }}>Effective rules per team</div>
+            <div style={{ fontSize: 12.5, fontWeight: "var(--fw-medium)", marginBottom: "var(--sp-15)" }}>Effective rules per team</div>
             {preview.report.teams.map((t) => (
-              <div key={t.teamId} style={{ borderTop: "1px solid var(--hair)", padding: "8px 0" }}>
-                <div style={{ fontSize: 12.5, fontWeight: 500 }}>{t.label}{t.role ? <span class="muted"> · {t.role}</span> : null}</div>
-                <div class="muted" style={{ fontSize: 12 }}>In force: {t.current.length ? t.current.map((r) => `${r.action} → ${describeDecision(r.decision)} (${r.source})`).join("; ") : "no rules"}</div>
-                <div class="muted" style={{ fontSize: 12 }}>Draft: {t.proposed.length ? t.proposed.map((r) => `${r.action} → ${describeDecision(r.decision)} (${r.source})`).join("; ") : "no rules"}</div>
+              <div key={t.teamId} style={{ borderTop: "1px solid var(--hair)", padding: "var(--sp-2) 0" }}>
+                <div style={{ fontSize: 12.5, fontWeight: "var(--fw-medium)" }}>{t.label}{t.role ? <span class="muted"> · {t.role}</span> : null}</div>
+                <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>In force: {t.current.length ? t.current.map((r) => `${r.action} → ${describeDecision(r.decision)} (${r.source})`).join("; ") : "no rules"}</div>
+                <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Draft: {t.proposed.length ? t.proposed.map((r) => `${r.action} → ${describeDecision(r.decision)} (${r.source})`).join("; ") : "no rules"}</div>
               </div>
             ))}
           </div>
@@ -108,13 +108,13 @@ function Review({ account, person, org, onClose, onPublished }: Props) {
 function CaseSection({ title, help, groups }: { title: string; help: string; groups: ImpactGroup[] }) {
   return (
     <section aria-label={title}>
-      <div style={{ fontSize: 12.5, fontWeight: 500 }}>{title}</div>
-      <div class="muted" style={{ fontSize: 12, marginBottom: 6 }}>{help}</div>
-      {groups.length === 0 && <div class="muted" style={{ fontSize: 12 }}>None.</div>}
+      <div style={{ fontSize: 12.5, fontWeight: "var(--fw-medium)" }}>{title}</div>
+      <div class="muted" style={{ fontSize: "var(--fs-sm)", marginBottom: "var(--sp-15)" }}>{help}</div>
+      {groups.length === 0 && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>None.</div>}
       {groups.map((g) => (
-        <div key={g.change} style={{ marginBottom: 8 }}>
+        <div key={g.change} style={{ marginBottom: "var(--sp-2)" }}>
           <Pill kind={KIND[g.change]}>{CHANGE_LABEL[g.change]} · {g.cases.length}</Pill>
-          <table style={{ width: "100%", marginTop: 4, fontSize: 12 }}>
+          <table style={{ width: "100%", marginTop: "var(--sp-1)", fontSize: "var(--fs-sm)" }}>
             <tbody>{g.cases.map((c) => <CaseRow key={c.orderId} c={c} />)}</tbody>
           </table>
         </div>
@@ -126,10 +126,10 @@ function CaseSection({ title, help, groups }: { title: string; help: string; gro
 function CaseRow({ c }: { c: ImpactCase }) {
   return (
     <tr>
-      <td style={{ padding: "3px 6px 3px 0", whiteSpace: "nowrap" }}><span class="mono">{c.orderId}</span> · {c.teamId}</td>
-      <td style={{ padding: "3px 6px" }}><span class="mono">{c.action}</span></td>
-      <td style={{ padding: "3px 6px" }}>{describeDecision(c.current.decision)} → <b>{describeDecision(c.proposed.decision)}</b></td>
-      <td class="muted" style={{ padding: "3px 0 3px 6px" }}>{c.change === "unchanged" ? describeDeciding(c.proposed) : `${describeDeciding(c.proposed)}${c.proposed.conflict ? ` — ${c.proposed.conflict}` : ""}`}</td>
+      <td style={{ padding: "3px var(--sp-15) 3px 0", whiteSpace: "nowrap" }}><span class="mono">{c.orderId}</span> · {c.teamId}</td>
+      <td style={{ padding: "3px var(--sp-15)" }}><span class="mono">{c.action}</span></td>
+      <td style={{ padding: "3px var(--sp-15)" }}>{describeDecision(c.current.decision)} → <b>{describeDecision(c.proposed.decision)}</b></td>
+      <td class="muted" style={{ padding: "3px 0 3px var(--sp-15)" }}>{c.change === "unchanged" ? describeDeciding(c.proposed) : `${describeDeciding(c.proposed)}${c.proposed.conflict ? ` — ${c.proposed.conflict}` : ""}`}</td>
     </tr>
   );
 }

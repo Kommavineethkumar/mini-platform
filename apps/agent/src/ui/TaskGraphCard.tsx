@@ -9,10 +9,10 @@ import { canInspectGraphRecovery, canRetryNode, describeNode, handoffReview, rea
 
 type PillKind = "ok" | "agent" | "warn" | "danger" | "progress" | "neutral";
 
-const card: JSX.CSSProperties = { border: "1px solid var(--agent-line)", borderRadius: 12, background: "var(--raised)", padding: "12px 14px", display: "flex", flexDirection: "column", gap: 10, minWidth: 0 };
+const card: JSX.CSSProperties = { border: "1px solid var(--agent-line)", borderRadius: "var(--r-xl)", background: "var(--raised)", padding: "var(--sp-3) var(--sp-35)", display: "flex", flexDirection: "column", gap: "var(--sp-25)", minWidth: 0 };
 const titleStyle: JSX.CSSProperties = { flex: 1, minWidth: 0, fontWeight: 650, fontSize: "var(--fs-body)", overflowWrap: "anywhere" };
 const meta: JSX.CSSProperties = { fontSize: "var(--fs-meta)", color: "var(--muted)", overflowWrap: "anywhere" };
-const row: JSX.CSSProperties = { display: "flex", flexDirection: "column", gap: 4, padding: "8px 0", borderTop: "1px solid var(--hair)", minWidth: 0 };
+const row: JSX.CSSProperties = { display: "flex", flexDirection: "column", gap: "var(--sp-1)", padding: "var(--sp-2) 0", borderTop: "1px solid var(--hair)", minWidth: 0 };
 
 const STATUS_KIND: Record<NodeStatus, PillKind> = {
   pending: "neutral", running: "progress", done: "ok", error: "danger", stopped: "warn", interrupted: "warn", outcome_unknown: "warn",
@@ -54,7 +54,7 @@ export function TaskGraphCard({ graph, running, busy, onRun, onStop, onInspect, 
   ];
   return (
     <section style={card} aria-label={`Task graph: ${graph.title}`} data-mini-region="task-graph">
-      <div style={{ display: "flex", alignItems: "flex-start", gap: 8, minWidth: 0 }}>
+      <div style={{ display: "flex", alignItems: "flex-start", gap: "var(--sp-2)", minWidth: 0 }}>
         <div style={titleStyle}>{graph.title}</div>
         <Pill kind={running ? "progress" : "neutral"} dot={running}>{running ? "Running" : "Task graph"}</Pill>
       </div>
@@ -67,7 +67,7 @@ export function TaskGraphCard({ graph, running, busy, onRun, onStop, onInspect, 
         ? "The previous pane stopped reporting. Check what it did before starting any new work."
         : "Running in another pane. You can follow its progress here."}</p>}
       {inspectable && onInspect && <RecoveryCheck key={JSON.stringify([graph.id, graph.owner?.token, graph.updatedAt])} inspect={onInspect} />}
-      <dl style={{ margin: 0, display: "grid", gridTemplateColumns: "auto 1fr", gap: "2px 10px", fontSize: "var(--fs-meta)" }}>
+      <dl style={{ margin: 0, display: "grid", gridTemplateColumns: "auto 1fr", gap: "var(--sp-05) var(--sp-25)", fontSize: "var(--fs-meta)" }}>
         {glance.filter(([, nodes]) => nodes.length > 0).map(([label, nodes]) => (
           <Fragment key={label}>
             <dt style={{ color: "var(--muted)" }}>{label}</dt>
@@ -78,15 +78,15 @@ export function TaskGraphCard({ graph, running, busy, onRun, onStop, onInspect, 
       <ol style={{ listStyle: "none", margin: 0, padding: 0 }}>
         {graph.nodes.map((n) => (
           <li key={n.id} style={row} aria-label={`${n.title}: ${statusWord(n.status)}`}>
-            <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
-              <span style={{ flex: 1, minWidth: 0, fontWeight: 600, overflowWrap: "anywhere" }}>{n.title}</span>
+            <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-15)", minWidth: 0 }}>
+              <span style={{ flex: 1, minWidth: 0, fontWeight: "var(--fw-semibold)", overflowWrap: "anywhere" }}>{n.title}</span>
               <Pill kind="neutral">{KIND_WORD[n.kind]}</Pill>
               <Pill kind={STATUS_KIND[n.status]} dot={n.status === "running"}>{statusWord(n.status)}</Pill>
             </div>
             <div style={meta}>{describeNode(graph, n)}</div>
             {n.result && n.status === "done" && <div style={{ ...meta, whiteSpace: "pre-wrap", maxHeight: 120, overflow: "auto" }}>{n.result}</div>}
             {n.status === "awaiting_decision" && onDecide && (
-              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              <div style={{ display: "flex", gap: "var(--sp-15)", flexWrap: "wrap" }}>
                 <Button size="sm" kind="primary" disabled={locked} onClick={() => onDecide(n.id, "approve")}>Approve</Button>
                 <Button size="sm" kind="ghost" disabled={locked} onClick={() => onDecide(n.id, "reject")}>Reject</Button>
                 {onPark && review?.id === n.id && <Button size="sm" kind="ghost" disabled={locked} onClick={() => onPark(n.id)}>Park for handoff</Button>}
@@ -99,7 +99,7 @@ export function TaskGraphCard({ graph, running, busy, onRun, onStop, onInspect, 
         ))}
       </ol>
       {(onRun || onStop) && (
-        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+        <div style={{ display: "flex", gap: "var(--sp-15)", flexWrap: "wrap" }}>
           {onRun && !running && <Button size="sm" kind="primary" icon="play" disabled={!canRun} onClick={() => onRun()}>Run ready steps</Button>}
           {onStop && running && <Button size="sm" kind="danger" onClick={() => onStop()}>Stop</Button>}
         </div>

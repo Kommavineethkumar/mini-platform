@@ -91,6 +91,7 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/apps/{id}/update-policy", get(get_update_policy).put(put_update_policy))
         .route("/apps/{id}/started", post(app_started))
         .route("/packages/publish", post(publish))
+        .route("/packages/inspect", post(inspect_package))
         .route("/dev/link", post(dev_link))
         .route("/dev/shell-token", get(dev_shell_token))
         .route("/layout", get(get_layout).put(put_layout))
@@ -1287,6 +1288,27 @@ async fn app_started(State(s): State<S>, c: Caller, Path(id): Path<String>, Json
     // Off the async runtime: a rollback can wait seconds for the failed version's terminals to exit.
     let s2 = s.clone();
     ok(blocking(move || updates::report_started(&s2, &id, &scope, &sha256, installed_at, b.ok, msg.as_deref())).await?)
+}
+
+/// `POST /api/v1/packages/inspect {path}`: what a .minipkg on disk is and asks for, so Publish can show it before sending.
+/// Reads nothing but the package (same absolute-path and 50 MB rules as publish); nothing is installed or kept.
+async fn inspect_package(State(_s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
+    c.need_sc()?;
+    let p = b["path"].as_str().ok_or_else(|| err(ErrorCode::InvalidInput, "path is required"))?;
+    if !std::path::Path::new(p).is_absolute() {
+        return Err(err(ErrorCode::InvalidInput, "path must be absolute"));
+    }
+    let meta = tokio::fs::metadata(p).await.map_err(|_| err(ErrorCode::NotFound, "Package file not found."))?;
+    if meta.len() as usize > apps::MAX_PACKAGE_BYTES {
+        return Err(err(ErrorCode::InvalidInput, "Package is larger than 50 MB."));
+    }
+    let bytes = tokio::fs::read(p).await.map_err(|_| err(ErrorCode::NotFound, "Package file not found."))?;
+    let pkg = apps::parse_package(bytes)?;
+    let m = &pkg.manifest;
+    Ok(Json(json!({
+        "appId": m.id, "name": m.name, "version": m.version, "publisher": m.publisher.name, "sha256": pkg.sha256,
+        "capabilities": apps::capability_lines(m, "file"),
+    })))
 }
 
 async fn publish(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {

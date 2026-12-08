@@ -1,7 +1,7 @@
 // A bot's past chats on its profile: the chats "Start fresh" filed, newest first, each one opened to read and deleted
 // on its own. A filed chat is read-only: it shows what was said and never a way to send, retry or change anything.
 // A read that fails says so; it is never drawn as a bot with no past chats.
-import { Button, Dialog, IconButton, Spinner, useFieldId } from "@mini/kit";
+import { Button, Dialog, EmptyPanel, IconButton, Spinner, useFieldId } from "@mini/kit";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import type { BotPastChat, BotPastChatSummary, ConvItem, Conversation, Run } from "../../core/types";
 import { stampText } from "../bot";
@@ -117,7 +117,7 @@ export function PastChats({ c, s, conv }: { c: Controller; s: UiState; conv: Con
       <div class="bs-card-title">Past chats</div>
       {failed ? <LoadFailed what="its past chats" reason={failed} onRetry={() => void load()} />
         : !list ? <div class="muted bs-note" role="status">Loading…</div>
-        : !list.length ? <div class="muted bs-note">None yet. “Start fresh” in {name}’s menu files its chat here and gives it an empty one.</div>
+        : !list.length ? <EmptyPanel size="compact" icon={null} title="None yet." body={<>“Start fresh” in {name}’s menu files its chat here and gives it an empty one.</>} />
         : (
           <ol class="bot-past-list">
             {list.map((p) => {

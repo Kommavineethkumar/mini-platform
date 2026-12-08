@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from "preact/hooks";
-import { Icon, Pill, Segmented } from "@mini/kit";
+import { EmptyPanel, Icon, Pill, Segmented } from "@mini/kit";
 import { dueInfo } from "./core";
 import type { Column, Milestone, Task } from "./core";
-import { buildAgenda, buildTimeline, isDay, milestoneProgress, shortDay } from "./plan";
+import { addDays, buildAgenda, buildTimeline, dragDays, isDay, milestoneProgress, shortDay } from "./plan";
 import type { TimelineGroup } from "./plan";
 import { BlockedPill, RiskPills } from "./parts";
 import { ProgressMark } from "./Milestones";
@@ -34,6 +34,8 @@ export function TimelineView(p: {
   onOpen: (t: Task) => void; onOpenMilestone: (m: Milestone) => void;
   /** Forces the narrow (list) or wide (grid) layout; by default the pane's width decides. */
   narrow?: boolean; group?: TimelineGroup; onGroup?: (g: TimelineGroup) => void;
+  /** Drag a bar along the days to move its due date; absent on a board you can only view. */
+  onReschedule?: (t: Task, due: string) => void;
 }) {
   const [ownGroup, setOwnGroup] = useState<TimelineGroup>("milestone");
   const group = p.group ?? ownGroup;
@@ -54,13 +56,13 @@ export function TimelineView(p: {
         <span class="muted num tl-sum">{scheduled} scheduled · {tl.unscheduled.length} unscheduled</span>
       </div>
 
-      {nothing && <div class="tv-none">{p.filtered && (p.total ?? 0) > 0 ? "No tasks match the filters." : "No tasks yet."}</div>}
+      {nothing && <EmptyPanel size="compact" icon={null} title={p.filtered && (p.total ?? 0) > 0 ? "No tasks match the filters." : "No tasks yet."} />}
 
-      {!nothing && !narrow && <Grid tl={tl} group={group} milestones={p.milestones} tasks={p.tasks} doneColumn={doneColumn} today={p.today} selected={p.selected} onOpen={p.onOpen} onOpenMilestone={p.onOpenMilestone} />}
+      {!nothing && !narrow && <Grid tl={tl} group={group} milestones={p.milestones} tasks={p.tasks} doneColumn={doneColumn} today={p.today} selected={p.selected} onOpen={p.onOpen} onOpenMilestone={p.onOpenMilestone} onReschedule={p.onReschedule} />}
 
       {!nothing && narrow && (
         <div class="tl-agenda" role="list" aria-label="Schedule, in date order">
-          {agenda.length === 0 && <div class="tv-none">Nothing is scheduled yet.</div>}
+          {agenda.length === 0 && <EmptyPanel size="compact" icon={null} title="Nothing is scheduled yet." />}
           {agenda.map((s) => (
             <section key={s.key} class={`tl-day ${s.tone}`} role="listitem" aria-label={s.label}>
               <h3 class="tl-day-h">{s.label}</h3>
@@ -93,10 +95,25 @@ export function TimelineView(p: {
   );
 }
 
-function Grid({ tl, group, milestones, tasks, doneColumn, today, selected, onOpen, onOpenMilestone }: {
+function Grid({ tl, group, milestones, tasks, doneColumn, today, selected, onOpen, onOpenMilestone, onReschedule }: {
   tl: ReturnType<typeof buildTimeline>; group: TimelineGroup; milestones: Milestone[]; tasks: Task[]; doneColumn: string | undefined; today: string; selected: string | null;
-  onOpen: (t: Task) => void; onOpenMilestone: (m: Milestone) => void;
+  onOpen: (t: Task) => void; onOpenMilestone: (m: Milestone) => void; onReschedule?: (t: Task, due: string) => void;
 }) {
+  // a bar being dragged: where the pointer went down, a day's width, and how many days it has moved so far
+  const [drag, setDrag] = useState<{ id: string; x: number; dayPx: number; days: number; moved: boolean } | null>(null);
+  const down = (e: PointerEvent, t: Task) => {
+    if (!onReschedule || !isDay(t.due) || e.button !== 0) return;
+    const track = (e.currentTarget as HTMLElement).parentElement;
+    const dayPx = track ? track.getBoundingClientRect().width / Math.max(1, tl.days) : 0;
+    (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+    setDrag({ id: t.id, x: e.clientX, dayPx, days: 0, moved: false });
+  };
+  const move = (e: PointerEvent) => { if (drag) setDrag({ ...drag, days: dragDays(e.clientX - drag.x, drag.dayPx), moved: drag.moved || Math.abs(e.clientX - drag.x) > 3 }); };
+  const up = (t: Task) => {
+    if (!drag) return;
+    if (drag.days !== 0 && isDay(t.due)) onReschedule?.(t, addDays(t.due!, drag.days));
+    window.setTimeout(() => setDrag(null), 0); // after the click that ends the press, so a drag does not also open the task
+  };
   return (
     <div class="tl-scroll">
       <div class="tl-grid" style={{ "--days": tl.days } as never} role="group" aria-label={`Schedule from ${shortDay(tl.start)} to ${shortDay(tl.end)}`}>
@@ -134,11 +151,15 @@ function Grid({ tl, group, milestones, tasks, doneColumn, today, selected, onOpe
                 {r.marker && <Marker milestone={r.marker.milestone} offset={r.marker.offset} onOpen={onOpenMilestone} bare />}
                 {r.items.map((it) => {
                   const due = dueInfo(it.task.due, today);
+                  const dragged = drag?.id === it.task.id ? drag : null;
                   return (
                     <button key={it.task.id} type="button" data-task={it.task.id}
-                      class={`tl-pill${it.done ? " done" : ""}${it.overdue ? " overdue" : ""}${selected === it.task.id ? " sel" : ""}${blockedByServer(it.task) ? " blocked" : ""}`}
-                      style={{ left: `calc(${it.offset} * var(--day))`, top: `calc(${it.lane} * var(--lane))` }}
-                      title={`${it.task.title}${due ? `. ${due.label}` : ""}`} aria-label={`${it.task.title}${due ? `, ${due.label}` : ""}`} onClick={() => onOpen(it.task)}>
+                      class={`tl-pill${it.done ? " done" : ""}${it.overdue ? " overdue" : ""}${selected === it.task.id ? " sel" : ""}${blockedByServer(it.task) ? " blocked" : ""}${dragged?.moved ? " dragging" : ""}`}
+                      style={{ left: `calc(${it.offset + (dragged?.days ?? 0)} * var(--day))`, top: `calc(${it.lane} * var(--lane))` }}
+                      title={dragged?.days && it.task.due ? `${shortDay(it.task.due)} → ${shortDay(addDays(it.task.due, dragged.days))}` : `${it.task.title}${due ? `. ${due.label}` : ""}`}
+                      aria-label={`${it.task.title}${due ? `, ${due.label}` : ""}`}
+                      onPointerDown={(e) => down(e, it.task)} onPointerMove={move} onPointerUp={() => up(it.task)} onPointerCancel={() => setDrag(null)}
+                      onClick={() => { if (!dragged?.moved) onOpen(it.task); }}>
                       <span class="ell">{it.task.title}</span>
                     </button>
                   );

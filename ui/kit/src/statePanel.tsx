@@ -4,6 +4,7 @@
 // Roles: error is an alert, loading and offline are polite status, empty is static. CSS in flow.css (.flow-state*).
 import { useEffect, useRef } from "preact/hooks";
 import { Button, Empty, Skeleton } from "./components";
+import type { IconName } from "./icons";
 import "./flow.css";
 
 export type StateKind = "loading" | "empty" | "error" | "offline";
@@ -14,8 +15,10 @@ export interface StateAction {
   icon?: string;
 }
 
-const ICON: Record<Exclude<StateKind, "loading">, string> = { empty: "box", error: "warn", offline: "cloudoff" };
-const ROLE: Record<StateKind, "status" | "alert" | undefined> = { loading: "status", empty: undefined, error: "alert", offline: "status" };
+/** The glyph each still state draws. Shared with EmptyState (parts/emptyState.tsx). */
+export const STATE_ICON: Record<Exclude<StateKind, "loading">, IconName> = { empty: "box", error: "warn", offline: "cloudoff" };
+/** The live-region role each state takes. Shared with EmptyState. */
+export const STATE_ROLE: Record<StateKind, "status" | "alert" | undefined> = { loading: "status", empty: undefined, error: "alert", offline: "status" };
 
 export interface StatePanelProps {
   kind: StateKind;
@@ -43,7 +46,7 @@ export function StatePanel({ kind, title, message, action, focusAction, rows = 3
   ) : undefined;
 
   return (
-    <div class="flow-state" data-kind={kind} role={ROLE[kind]} ref={box} aria-busy={kind === "loading" ? "true" : undefined}>
+    <div class="flow-state" data-kind={kind} role={STATE_ROLE[kind]} ref={box} aria-busy={kind === "loading" ? "true" : undefined}>
       {kind === "loading" ? (
         <div class="flow-state-load">
           <div class="et">{title}</div>
@@ -53,7 +56,7 @@ export function StatePanel({ kind, title, message, action, focusAction, rows = 3
           ))}
         </div>
       ) : (
-        <Empty icon={ICON[kind]} title={title} sub={message} action={button} />
+        <Empty icon={STATE_ICON[kind]} title={title} sub={message} action={button} />
       )}
     </div>
   );

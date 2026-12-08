@@ -2,7 +2,7 @@
 // stack of teammates who are online. State is in state/inbox.ts, the rules in state/inboxLogic.ts.
 
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Avatar, Button, Icon, Popover } from "@mini/kit";
+import { Avatar, Banner, Button, Icon, Popover } from "@mini/kit";
 import { badgeText, flatten, group, inboxLabel, presenceLabel } from "../state/inboxLogic";
 import { connectToTeam, inboxError, inboxItems, inboxLoading, inboxOpen, inboxTeam, inboxUnread, markInboxRead, openInboxItem, refreshInbox, teammatesOnline, wireInbox } from "../state/inbox";
 import { contexts } from "../state/store";
@@ -123,7 +123,7 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
         <div class="inbox-note"><p>{inboxLoading.value ? "Loading your inbox…" : "Nothing yet. Mentions, assignments and requests for you will show up here."}</p></div>
       ) : (
         <>
-          {inboxError.value && <div class="inbox-warn" role="alert">{inboxError.value} <button type="button" class="link" onClick={() => { void refreshInbox(); }}>Try again</button></div>}
+          {inboxError.value && <Banner layout="bleed" tone="warn" role="alert" action={<Button size="sm" onClick={() => { void refreshInbox(); }}>Try again</Button>}>{inboxError.value}</Banner>}
           {groups.map((g) => (
             <section key={g.id} aria-label={g.label}>
               <h3 class="inbox-group">{g.label}</h3>

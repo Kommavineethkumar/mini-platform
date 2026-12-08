@@ -30,7 +30,7 @@ const show = async (url: string, onGo: (url: string) => void = noop) => {
   await act(async () => render(h(Omnibox, { tab: { id: "a", url, title: "A", lastActive: 1 } as unknown as Tab, onGo, onBeside: noop, onAsk: noop, onSwitch: noop, onSite: noop }), root));
 };
 const type = async (text: string) => { await act(async () => { input().value = text; input().dispatchEvent(new Event("input", { bubbles: true })); }); };
-const shownRows = () => [...root.querySelectorAll(".sug-row .t > span:first-child")].map((e) => e.textContent);
+const shownRows = () => [...root.querySelectorAll('[role="option"] .mini-lr-title > span:first-child')].map((e) => e.textContent);
 
 beforeEach(() => { root = document.createElement("div"); document.body.append(root); });
 afterEach(() => { render(null, root); root.remove(); });

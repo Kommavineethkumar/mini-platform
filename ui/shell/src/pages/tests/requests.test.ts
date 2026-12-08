@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ApprovalRequest } from "@mini/types";
-import { buildLimits, chain, decidable, decidedGroups, decisionLabel, decisionsFor, detailView, rowTitle, siteOf, statusPill, waiting } from "../requests/logic";
+import { buildLimits, chain, decidable, decidedGroups, decisionLabel, decisionsFor, detailView, rowTitle, routeRequestId, siteOf, statusPill, waiting } from "../requests/logic";
 
 const req = (o: Partial<ApprovalRequest> = {}): ApprovalRequest => ({
   id: "req_1", kind: "action", actor: { kind: "agent", runId: "run_42", appId: "dev.mini.agent" }, summary: "Type a comment", detail: {}, risk: "medium", status: "pending", limits: {},
@@ -103,5 +103,16 @@ describe("lists", () => {
     expect(g[0]!.heading).toBe("Today");
     expect(g[0]!.items.map((r) => r.id)).toEqual(["c"]);
     expect(g).toHaveLength(2);
+  });
+});
+
+describe("routeRequestId", () => {
+  it("prefers the request param the Dashboard sends, then id, then sub", () => {
+    expect(routeRequestId({ request: "req_9", decision: "allow" })).toBe("req_9");
+    expect(routeRequestId({ id: "req_2" })).toBe("req_2");
+    expect(routeRequestId({ sub: "req_3" })).toBe("req_3");
+    expect(routeRequestId({ request: "", id: "req_4" })).toBe("req_4");
+    expect(routeRequestId({ request: 5 })).toBeUndefined();
+    expect(routeRequestId(undefined)).toBeUndefined();
   });
 });

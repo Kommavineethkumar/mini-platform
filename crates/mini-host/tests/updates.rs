@@ -32,6 +32,8 @@ struct PortalState {
     policy: Mutex<Value>,
     rollout: Mutex<Value>,
     bad_rollback_hash: Mutex<bool>,
+    /// Versions the portal operator blocked, with `blockedAt`: left out of the catalogue's newest and named in `blockedVersions`.
+    blocked: Mutex<Vec<(String, i64)>>,
 }
 
 fn manifest(version: &str, caps: Value) -> Value {
@@ -105,7 +107,8 @@ async fn fake_portal(state: Arc<PortalState>) -> (String, tokio::sync::oneshot::
         // Like a real portal, the catalogue lists the newest version of each package.
         .route("/portal/v1/catalog", get(move || { let s = s_cat.clone(); async move {
             let pkgs = s.packages.lock().unwrap();
-            let newest = pkgs.iter().max_by(|a, b| semver_cmp(&a.version, &b.version));
+            let blocked = s.blocked.lock().unwrap().clone();
+            let newest = pkgs.iter().filter(|p| !blocked.iter().any(|(v, _)| *v == p.version)).max_by(|a, b| semver_cmp(&a.version, &b.version));
             let rollout = s.rollout.lock().unwrap().clone();
             Json(Value::Array(newest.into_iter().map(|p| {
                 let mut entry = json!({
@@ -114,6 +117,9 @@ async fn fake_portal(state: Arc<PortalState>) -> (String, tokio::sync::oneshot::
                     "sha256": hex::encode(Sha256::digest(&p.bytes)), "manifest": p.manifest,
                 });
                 if !rollout.is_null() { entry["rollout"] = rollout.clone(); }
+                if !blocked.is_empty() {
+                    entry["blockedVersions"] = json!(blocked.iter().map(|(v, at)| json!({"version": v, "blockedAt": at})).collect::<Vec<_>>());
+                }
                 entry
             }).collect()))
         }}))
@@ -569,6 +575,34 @@ async fn portal_rollback_restores_an_older_installed_version() {
     assert_eq!(T::grant(&app, "net.fetch").as_deref(), Some("allow"));
     assert_eq!(app["updateHistory"][0]["from"], "1.0.2");
     assert_eq!(app["updateHistory"][0]["to"], "1.0.0");
+}
+
+/// The Library card's Blocked pill: the catalogue marks the installed copy as `blocked` once the portal operator blocks its
+/// version, offers no "update" to the older allowed one, and clears the mark after the unblock.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_catalogue_marks_an_installed_copy_whose_version_the_portal_operator_blocked() {
+    let t = T::start().await;
+    t.publish(package("1.0.1", fetch_caps(), "export default {};", &[]));
+    t.install("1.0.1").await;
+    let entry = || async {
+        let (st, cat) = t.sh("GET", "/api/v1/catalog?context=current", None).await;
+        assert_eq!(st, 200, "{cat}");
+        cat.as_array().unwrap().iter().find(|e| e["packageId"] == ID && e["source"] == format!("portal:{}", t.acct)).cloned().unwrap()
+    };
+    let before = entry().await;
+    assert_eq!(before["blocked"], Value::Null, "{before}");
+    assert_eq!(before["installedVersion"], "1.0.1");
+
+    t.portal.blocked.lock().unwrap().push(("1.0.1".into(), 1_700_000_000_000));
+    let after = entry().await;
+    assert_eq!(after["version"], "1.0.0", "the catalogue offers the newest allowed version");
+    assert_eq!(after["blocked"], json!({"version": "1.0.1", "blockedAt": 1_700_000_000_000_i64}));
+    assert_eq!(after["installedVersion"], "1.0.1");
+    assert_eq!(after["updateAvailable"], false, "an older allowed version is not an update");
+    assert!(after["blocked"].get("blockedBy").is_none() && after["blocked"].get("note").is_none());
+
+    t.portal.blocked.lock().unwrap().clear();
+    assert_eq!(entry().await["blocked"], Value::Null, "cleared after the unblock");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

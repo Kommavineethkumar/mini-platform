@@ -2,7 +2,7 @@ import { costLabel } from "../core/pricing";
 // Shared pieces of the Agent UI: run bodies (steps, requests, streaming text, sources, retry and continue). The composer
 // lives in Composer.tsx, the question and request cards in AskCard.tsx, the small helpers in common.tsx; all are
 // re-exported here so older imports keep working.
-import { Button, Empty, ErrorNote, Icon, IconButton, IconSwapButton, Pill, Spinner } from "@mini/kit";
+import { Banner, Button, Chip, Empty, ErrorNote, Icon, IconButton, IconSwapButton, LinkButton, Pill, Spinner } from "@mini/kit";
 import { BotFaceOf } from "./BotFace";
 import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useReducer, useState } from "preact/hooks";
@@ -39,7 +39,7 @@ export function StatusPill({ status }: { status: string }) {
 
 export function StepIcon({ s }: { s: Step["status"] }) {
   if (s === "running") return <span class="sicon"><Spinner size={11} /></span>;
-  if (s === "waiting") return <span class="sicon"><span style={{ width: 7, height: 7, borderRadius: "50%", background: "var(--agent)" }} /></span>;
+  if (s === "waiting") return <span class="sicon"><span style={{ width: 7, height: 7, borderRadius: "var(--r-round)", background: "var(--agent)" }} /></span>;
   if (s === "ok") return <span class="sicon" style={{ color: "var(--ok)" }}><Icon name="check" size={13} /></span>;
   if (s === "denied") return <span class="sicon" style={{ color: "var(--danger)" }}><Icon name="x" size={13} /></span>;
   if (s === "error") return <span class="sicon" style={{ color: "var(--danger)" }}><Icon name="warn" size={13} /></span>;
@@ -76,7 +76,7 @@ const truncNote = (shown: number, total: number) => <div class="out-trunc muted"
 export function ResultView({ value }: { value: unknown }) {
   if (value === undefined || value === null) return null;
   const img = isImage(value);
-  if (img) return <img src={img} alt="Result" style={{ maxWidth: 240, maxHeight: 140, borderRadius: 8, boxShadow: "var(--canvas-shadow)" }} />;
+  if (img) return <img src={img} alt="Result" style={{ maxWidth: 240, maxHeight: 140, borderRadius: "var(--r-md)", boxShadow: "var(--canvas-shadow)" }} />;
   if (typeof value === "string") {
     const cut = value.length > RESULT_TEXT_CHARS;
     return <div class="result"><pre>{cut ? value.slice(0, RESULT_TEXT_CHARS) + "…" : value}</pre>{cut && truncNote(RESULT_TEXT_CHARS, value.length)}</div>;
@@ -92,7 +92,7 @@ export function ResultView({ value }: { value: unknown }) {
   const cut = json.length > RESULT_JSON_CHARS;
   return (
     <div class="result">
-      {url && <div style={{ marginBottom: 4 }}><a href={url} target="_blank" rel="noopener noreferrer">{typeof o.title === "string" ? o.title : url}</a></div>}
+      {url && <div style={{ marginBottom: "var(--sp-1)" }}><a href={url} target="_blank" rel="noopener noreferrer">{typeof o.title === "string" ? o.title : url}</a></div>}
       <pre>{cut ? json.slice(0, RESULT_JSON_CHARS) + "\n…" : json}</pre>
       {cut && truncNote(RESULT_JSON_CHARS, json.length)}
     </div>
@@ -100,7 +100,6 @@ export function ResultView({ value }: { value: unknown }) {
 }
 
 const CLIP_CHARS = 20_000;
-const clipBtn: JSX.CSSProperties = { border: 0, background: "transparent", padding: "2px 0", color: "inherit", fontSize: "var(--fs-meta)", textDecoration: "underline", cursor: "pointer", alignSelf: "flex-start" };
 
 /** Long text cut to a few lines, with a way to see the rest. */
 function Clip({ text, lines, more = "Show more", term }: { text: string; lines: number; more?: string; term?: boolean }) {
@@ -114,7 +113,7 @@ function Clip({ text, lines, more = "Show more", term }: { text: string; lines: 
   return (
     <>
       <pre style={pre}>{cut && !all ? rows.slice(0, lines).join("\n") : body}</pre>
-      {cut && <button type="button" class="clip-more" aria-expanded={all} style={clipBtn} onClick={() => setAll(!all)}>{all ? "Show less" : `${more} (${rows.length - lines} more line${rows.length - lines === 1 ? "" : "s"})`}</button>}
+      {cut && <LinkButton tone="muted" expanded={all} style={{ alignSelf: "flex-start" }} onClick={() => setAll(!all)}>{all ? "Show less" : `${more} (${rows.length - lines} more line${rows.length - lines === 1 ? "" : "s"})`}</LinkButton>}
     </>
   );
 }
@@ -138,9 +137,9 @@ export function OutputNote({ step, shown, c }: { step: Step; shown: number; c?: 
     import("./run/OutputViewer").then((m) => setView({ Viewer: m.OutputViewer }), () => setView("failed"));
   };
   return (
-    <div class="out-note" style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 8, fontSize: "var(--fs-meta)" }}>
-      {label && <span class="out-trunc muted" role="note" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}><Icon name="info" size={11} />{label}</span>}
-      {ref && <button type="button" class="lnk out-full" aria-haspopup="dialog" aria-busy={view === "loading"} onClick={open}>{view === "loading" ? "Opening…" : "View full output"}</button>}
+    <div class="out-note" style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "var(--sp-2)", fontSize: "var(--fs-meta)" }}>
+      {label && <span class="out-trunc muted" role="note" style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-1)" }}><Icon name="info" size={11} />{label}</span>}
+      {ref && <LinkButton size="inline" haspopup="dialog" busy={view === "loading"} onClick={open}>{view === "loading" ? "Opening…" : "View full output"}</LinkButton>}
       {view === "failed" && <span role="alert" style={{ color: "var(--danger)" }}>The full output could not be opened. Try again.</span>}
       {typeof view === "object" && ref && kv && <view.Viewer store={kv} outputRef={ref} title={step.title} totalChars={step.outputChars} onClose={() => setView(undefined)} />}
     </div>
@@ -164,8 +163,8 @@ function TerminalView({ step }: { step: Step }) {
   const out = terminalOut(step);
   const code = [o.exitCode, o.exit_code, o.code].find((x) => typeof x === "number") as number | undefined;
   return (
-    <div class="term-view" style={{ borderRadius: 8, background: "var(--term-bg)", color: "var(--term-ink)", padding: "8px 10px", display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }}>
-      <div style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
+    <div class="term-view" style={{ borderRadius: "var(--r-md)", background: "var(--term-bg)", color: "var(--term-ink)", padding: "var(--sp-2) var(--sp-25)", display: "flex", flexDirection: "column", gap: "var(--sp-15)", minWidth: 0 }}>
+      <div style={{ display: "flex", alignItems: "flex-start", gap: "var(--sp-2)" }}>
         <code style={{ flex: 1, minWidth: 0, fontSize: "var(--fs-meta)", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}><span aria-hidden="true" style={{ opacity: 0.6 }}>$ </span>{command || shortAction(step.action)}</code>
         {code !== undefined && <Pill kind={code === 0 ? "ok" : "danger"}>exit {code}</Pill>}
         {(command || out) && <IconSwapButton icon="copy" activeIcon="check" label={out ? "Copy command and output" : "Copy command"} activeLabel="Copied" size={13} onClick={() => copyText([command && `$ ${command}`, out].filter(Boolean).join("\n"))} />}
@@ -195,9 +194,9 @@ function ReadView({ step }: { step: Step }) {
   const count = countOf(step.output);
   const img = isImage(step.output);
   return (
-    <div class="read-view" style={{ display: "flex", flexDirection: "column", gap: 4, minWidth: 0 }}>
+    <div class="read-view" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)", minWidth: 0 }}>
       {(target || count) && (
-        <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: "var(--fs-meta)", color: "var(--muted)", minWidth: 0 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", fontSize: "var(--fs-meta)", color: "var(--muted)", minWidth: 0 }}>
           <Icon name="search" size={12} />
           {target && <span style={{ fontFamily: "var(--mono)", color: "var(--ink)", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={target}>{target}</span>}
           {count && <span style={{ flex: "none" }}>{count}</span>}
@@ -212,13 +211,13 @@ function McpView({ step }: { step: Step }) {
   const [, server = "", ...rest] = shortAction(step.action).split(".");
   const args = Object.entries(rec(step.input)).filter(([, v]) => v !== undefined && v !== null && v !== "");
   return (
-    <div class="mcp-view" style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
+    <div class="mcp-view" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)", minWidth: 0 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-15)", minWidth: 0 }}>
         {server && <Pill kind="agent" icon="server">{server}</Pill>}
         <span style={{ fontFamily: "var(--mono)", fontSize: "var(--fs-meta)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{rest.join(".") || step.title}</span>
       </div>
       {args.length > 0 && (
-        <dl style={{ margin: 0, display: "grid", gridTemplateColumns: "minmax(60px, max-content) 1fr", columnGap: 10, rowGap: 2, fontSize: "var(--fs-meta)" }}>
+        <dl style={{ margin: 0, display: "grid", gridTemplateColumns: "minmax(60px, max-content) 1fr", columnGap: "var(--sp-25)", rowGap: "var(--sp-05)", fontSize: "var(--fs-meta)" }}>
           {args.slice(0, 12).map(([k, v]) => {
             const s = (typeof v === "string" ? v : asText(v)).replace(/\s+/g, " ");
             return (
@@ -292,20 +291,20 @@ export function SubagentCard({ step, sub, c, all }: { step: Step; sub?: Run; c?:
   const t = sub?.tokens;
   return (
     <div class="sub-card" role="group" aria-label={`${step.virtual === "handoff" ? "Handed to" : "Sub-task"}: ${step.subBotTitle ?? name}`}
-      style={{ margin: "2px 0 6px 26px", padding: "8px 10px", borderRadius: 10, border: "1px solid var(--agent-line)", background: "var(--raised)", display: "flex", flexDirection: "column", gap: 6, minWidth: 0 }}>
-      <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 6, minWidth: 0, fontSize: "var(--fs-meta)" }}>
+      style={{ margin: "var(--sp-05) 0 var(--sp-15) 26px", padding: "var(--sp-2) var(--sp-25)", borderRadius: "var(--r-lg)", border: "1px solid var(--agent-line)", background: "var(--raised)", display: "flex", flexDirection: "column", gap: "var(--sp-15)", minWidth: 0 }}>
+      <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "var(--sp-15)", minWidth: 0, fontSize: "var(--fs-meta)" }}>
         {step.virtual === "handoff" && c
           ? <BotFaceOf s={c.state} id={step.subBotId} otherwise={<Icon name="agent" size={13} color="var(--agent)" />} />
           : <Icon name={step.virtual === "handoff" ? "agent" : "users"} size={13} color="var(--agent)" />}
         {step.subRole && <Pill kind="agent">{step.subRole}</Pill>}
-        {step.subBotTitle && <b style={{ fontWeight: 600 }}>{step.subBotTitle}</b>}
+        {step.subBotTitle && <b style={{ fontWeight: "var(--fw-semibold)" }}>{step.subBotTitle}</b>}
         {state === "lost" ? <Pill kind="danger">Lost</Pill> : <StatusPill status={SUB_PILL[state]} />}
         <span class="muted"><LiveDur from={sub?.startedAt ?? step.startedAt} to={sub?.endedAt ?? step.endedAt ?? (going ? undefined : starter?.endedAt)} live={going} /></span>
         {steps.length > 0 && <span class="muted num">{steps.length} step{steps.length === 1 ? "" : "s"}</span>}
         {t && t.inputTokens + t.outputTokens > 0 && <span class="muted num">{kTokens(t.inputTokens + t.outputTokens)} tokens</span>}
         <span style={{ flex: 1 }} />
-        {step.subRunId && c && going && <button type="button" class="lnk" onClick={() => void c.requestStop(step.subRunId!)}>Cancel child</button>}
-        {step.subRunId && c && <button type="button" class="lnk" aria-label={`Open trace of ${name}`} onClick={() => openRun(c, step.subRunId!)}>Open trace</button>}
+        {step.subRunId && c && going && <LinkButton onClick={() => void c.requestStop(step.subRunId!)}>Cancel child</LinkButton>}
+        {step.subRunId && c && <LinkButton label={`Open trace of ${name}`} onClick={() => openRun(c, step.subRunId!)}>Open trace</LinkButton>}
       </div>
       {state === "lost" && <div class="muted sub-lost" style={{ fontSize: "var(--fs-meta)" }}>{SUB_LOST}</div>}
       {steps.length > shown.length && <div class="muted" style={{ fontSize: "var(--fs-meta)" }}>{steps.length - shown.length} earlier step{steps.length - shown.length === 1 ? "" : "s"}</div>}
@@ -337,7 +336,7 @@ function FanoutChildCard({ child, c }: { child: FanoutChild; c?: Controller }) {
         {child.role && <Pill kind="agent">{child.role}</Pill>}
         <span class="fan-status">{CHILD_LABEL[child.status] ?? child.status}</span>
         <span style={{ flex: 1 }} />
-        {child.subRunId && c && <button type="button" class="lnk" aria-label={`Open trace of sub-agent ${child.id}`} onClick={() => openRun(c, child.subRunId)}>Open trace</button>}
+        {child.subRunId && c && <LinkButton label={`Open trace of sub-agent ${child.id}`} onClick={() => openRun(c, child.subRunId)}>Open trace</LinkButton>}
       </div>
       <div class="fan-task" title={child.task}>{child.task}</div>
       <div class="fan-meta muted num">
@@ -449,7 +448,7 @@ export function StepList({ steps, groups, c, compact, trace }: { steps: Step[]; 
   );
 }
 
-const headToggle: JSX.CSSProperties = { display: "inline-flex", alignItems: "center", gap: 6, border: 0, background: "transparent", padding: 0, font: "inherit", color: "inherit", cursor: "pointer", minWidth: 0, textAlign: "left" };
+const headToggle: JSX.CSSProperties = { display: "inline-flex", alignItems: "center", gap: "var(--sp-15)", border: 0, background: "transparent", padding: 0, font: "inherit", color: "inherit", cursor: "pointer", minWidth: 0, textAlign: "left" };
 
 export function StepsBlock({ steps, groups, run, c, compact }: { steps: Step[]; groups?: StepGroup[]; run: Run; c: Controller; compact?: boolean }) {
   // Open from the start: reads fold into their own batches, so what is left on show is what matters (edits, commands,
@@ -468,7 +467,7 @@ export function StepsBlock({ steps, groups, run, c, compact }: { steps: Step[]; 
             <span>· {families}{families ? " · " : ""}{live ? <LiveDur from={Math.min(...steps.map((s) => s.startedAt))} live /> : dur(stepsSpan(steps, Date.now()))}</span>
           </button>
           <span style={{ flex: 1 }} />
-          <button type="button" class="lnk" onClick={() => openRun(c, run.id)}>Open run</button>
+          <LinkButton onClick={() => openRun(c, run.id)}>Open run</LinkButton>
         </div>
       )}
       {open
@@ -491,10 +490,7 @@ export function ThreadNote({ kind, text }: { kind: "steer" | "guard" | "info"; t
     );
   }
   return (
-    <div class={`notice ${kind}`} role={kind === "guard" ? "alert" : "note"}>
-      <Icon name={kind === "guard" ? "shield" : "info"} size={13} />
-      <span>{text}</span>
-    </div>
+    <Banner tone={kind === "guard" ? "warn" : "info"} role={kind === "guard" ? "alert" : "note"} icon={kind === "guard" ? "shield" : "info"}>{text}</Banner>
   );
 }
 
@@ -502,7 +498,7 @@ export function Sources({ sources }: { sources: Source[] }) {
   if (!sources.length) return null;
   return (
     <div class="chips" aria-label="Sources">
-      <span class="chip"><Icon name="book" size={12} />Sources · {sources.length}</span>
+      <Chip icon="book">Sources · {sources.length}</Chip>
       {sources.slice(0, 8).map((s) => {
         let host = s.url;
         try {
@@ -568,13 +564,13 @@ function RunFooter({ run, c, onForkFromRun }: { run: Run; c: Controller; onForkF
     run.model ?? "",
   ].filter(Boolean);
   return (
-    <div class="run-foot" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, fontSize: "var(--fs-meta)", color: "var(--muted)" }}>
+    <div class="run-foot" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-2)", fontSize: "var(--fs-meta)", color: "var(--muted)" }}>
       {meta.length > 0 && <span class="num">{meta.join(" · ")}</span>}
       {run.dryRun && <Pill kind="warn">Dry run</Pill>}
       {run.escalatedAt && <span class="run-escalated" title={run.escalationReason ? `Escalated to the primary model: ${run.escalationReason}` : "Escalated to the primary model"}><Pill kind="agent" icon="zap">Escalated</Pill></span>}
       {tries > 1 && <Pill kind="neutral" icon="refresh">{tries} attempts</Pill>}
-      <button type="button" class="lnk" style={{ fontSize: "inherit" }} onClick={() => openRun(c, run.id)}>Open trace</button>
-      {onForkFromRun && <button type="button" class="lnk" style={{ fontSize: "inherit" }} onClick={() => onForkFromRun(run)}>Fork from here</button>}
+      <LinkButton size="inline" onClick={() => openRun(c, run.id)}>Open trace</LinkButton>
+      {onForkFromRun && <LinkButton size="inline" onClick={() => onForkFromRun(run)}>Fork from here</LinkButton>}
     </div>
   );
 }
@@ -628,7 +624,7 @@ export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onAp
       {run.status === "running" && !lastIsText && (
         <div class="run-working" role="status">{by ? by.face : <Spinner />} {by ? `${by.line}…` : groups.length ? "Working…" : "Thinking…"}{!compact && <RunClock run={run} />}</div>
       )}
-      {!compact && run.status === "waiting" && <div class="run-waiting muted" role="status" style={{ display: "flex", alignItems: "center", gap: 8, fontSize: "var(--fs-meta)" }}><Icon name="clock" size={12} />Waiting for you<RunClock run={run} /></div>}
+      {!compact && run.status === "waiting" && <div class="run-waiting muted" role="status" style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", fontSize: "var(--fs-meta)" }}><Icon name="clock" size={12} />Waiting for you<RunClock run={run} /></div>}
       {run.status === "interrupted" && (
         <div class="run-stopped" role="status">
           <span>Interrupted. Resume from the last saved step?</span>
@@ -682,7 +678,7 @@ export function NoModels({ c }: { c: Controller }) {
 export function ChildJobCards({ run, c }: { run?: Run; c: Controller }) {
   return <div aria-label="Child jobs">{run?.childJobs?.map((job) => <div class="sub-card" key={job.id}>
     <span>{job.id} · {job.state}</span>
-    {job.runId && <button type="button" class="lnk" onClick={() => openRun(c, job.runId)}>Open trace</button>}
-    {job.runId && job.state === "running" && <button type="button" class="lnk" onClick={() => void c.requestStop(job.runId)}>Cancel child</button>}
+    {job.runId && <LinkButton onClick={() => openRun(c, job.runId)}>Open trace</LinkButton>}
+    {job.runId && job.state === "running" && <LinkButton onClick={() => void c.requestStop(job.runId)}>Cancel child</LinkButton>}
   </div>)}</div>;
 }

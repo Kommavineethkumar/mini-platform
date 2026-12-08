@@ -77,14 +77,14 @@ export function AuthDialog({ prompt }: { prompt: AuthPrompt }) {
     <Dialog width={400} title={`Sign in to ${what}`} sub={prompt.waiting ? `${sub} ${prompt.waiting.label} is waiting for your answer.` : sub} onClose={() => void send(true)} label="Sign in"
       footer={<><Button onClick={() => void send(true)}>Cancel</Button><Button kind="primary" onClick={() => void send(false)} disabled={!user || busy}>Sign in</Button></>}>
       {logins.length > 0 && (
-        <div style={{ margin: "0 -8px 8px" }}>
+        <div style={{ margin: "0 -8px var(--sp-2)" }}>
           <div class="sec-title">Saved logins</div>
           {logins.map((l) => <MenuItem key={l.id} icon="key" sub={l.username} disabled={busy} onClick={() => void useLogin(l)}>{l.title}</MenuItem>)}
         </div>
       )}
       <Field label="User name" value={user} onInput={setUser} autoFocus onEnter={() => user && void send(false)} />
       <Field label="Password" type="password" value={pass} onInput={setPass} onEnter={() => user && void send(false)} hint="Sent only to this site. The Browser doesn't keep it." />
-      {msg && <div role="status" style={{ fontSize: 12, color: "var(--danger-ink)", marginTop: 6 }}>{msg}</div>}
+      {msg && <div role="status" style={{ fontSize: "var(--fs-sm)", color: "var(--danger-ink)", marginTop: "var(--sp-15)" }}>{msg}</div>}
     </Dialog>
   );
 }
@@ -109,8 +109,8 @@ export function PageDialog({ prompt, host }: { prompt: DialogPrompt; host: strin
   return (
     <Dialog width={400} title={words.title(host || "This page")} sub={prompt.waiting ? `${prompt.waiting.label} is waiting for your answer.` : undefined} onClose={() => void send(false)} label="Page message"
       footer={<>{words.cancel && <Button onClick={() => void send(false)}>{words.cancel}</Button>}<Button kind={prompt.dialog === "beforeunload" ? "danger" : "primary"} onClick={() => void send(true)}>{words.ok}</Button></>}>
-      <div style={{ whiteSpace: "pre-wrap", wordBreak: "break-word", fontSize: 13, maxHeight: 240, overflow: "auto" }}>{message}</div>
-      {prompt.dialog === "prompt" && <div style={{ marginTop: 10 }}><Field label="Your answer" value={text} onInput={setText} autoFocus onEnter={() => void send(true)} /></div>}
+      <div style={{ whiteSpace: "pre-wrap", wordBreak: "break-word", fontSize: "var(--fs-body)", maxHeight: 240, overflow: "auto" }}>{message}</div>
+      {prompt.dialog === "prompt" && <div style={{ marginTop: "var(--sp-25)" }}><Field label="Your answer" value={text} onInput={setText} autoFocus onEnter={() => void send(true)} /></div>}
     </Dialog>
   );
 }

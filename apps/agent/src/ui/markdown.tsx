@@ -95,7 +95,7 @@ const startsBlock = (lines: string[], i: number) =>
 
 interface Item { text: string; task?: boolean; children: ComponentChildren[] }
 
-const taskBox: JSX.CSSProperties = { display: "inline-flex", alignItems: "center", justifyContent: "center", width: 13, height: 13, marginRight: 7, borderRadius: 4, border: "1.5px solid var(--muted)", verticalAlign: "-2px", flex: "none" };
+const taskBox: JSX.CSSProperties = { display: "inline-flex", alignItems: "center", justifyContent: "center", width: 13, height: 13, marginRight: 7, borderRadius: "var(--r-xs)", border: "1.5px solid var(--muted)", verticalAlign: "-2px", flex: "none" };
 
 /** A list from line `i`: items at its indent, deeper ones nested under the item before them. */
 function list(lines: string[], start: number, depth: number, key: number): { node: ComponentChildren; next: number } {
@@ -162,7 +162,7 @@ function list(lines: string[], start: number, depth: number, key: number): { nod
 
 // ---------------------------------------------------------------- blocks
 
-const cell: JSX.CSSProperties = { padding: "5px 10px", borderBottom: "1px solid var(--hair)", verticalAlign: "top" };
+const cell: JSX.CSSProperties = { padding: "5px var(--sp-25)", borderBottom: "1px solid var(--hair)", verticalAlign: "top" };
 const badge: JSX.CSSProperties = { position: "absolute", top: 10, right: 40, fontFamily: "var(--mono)", fontSize: "var(--fs-micro)", letterSpacing: ".04em", textTransform: "uppercase", color: "var(--term-ink)", opacity: 0.6, pointerEvents: "none", userSelect: "none" };
 
 function blocksOf(lines: string[], depth = 0): ComponentChildren[] {
@@ -197,7 +197,7 @@ function blocksOf(lines: string[], depth = 0): ComponentChildren[] {
       continue;
     }
     if (RULE.test(line)) {
-      blocks.push(<hr key={k++} class="md-hr" style={{ border: 0, borderTop: "1px solid var(--hair)", margin: "10px 0" }} />);
+      blocks.push(<hr key={k++} class="md-hr" style={{ border: 0, borderTop: "1px solid var(--hair)", margin: "var(--sp-25) 0" }} />);
       i++;
       continue;
     }
@@ -205,7 +205,7 @@ function blocksOf(lines: string[], depth = 0): ComponentChildren[] {
       const body: string[] = [];
       while (i < lines.length && QUOTE.test(lines[i])) body.push(lines[i++].replace(QUOTE, ""));
       blocks.push(
-        <blockquote key={k++} class="md-quote" style={{ margin: "0 0 8px", padding: "2px 0 2px 12px", borderLeft: "3px solid var(--hair)", color: "var(--muted)" }}>
+        <blockquote key={k++} class="md-quote" style={{ margin: "0 0 var(--sp-2)", padding: "var(--sp-05) 0 var(--sp-05) var(--sp-3)", borderLeft: "3px solid var(--hair)", color: "var(--muted)" }}>
           {blocksOf(body, depth + 1)}
         </blockquote>,
       );
@@ -218,7 +218,7 @@ function blocksOf(lines: string[], depth = 0): ComponentChildren[] {
       while (i < lines.length && lines[i].trim() && lines[i].includes("|")) rows.push(cells(lines[i++]));
       const align = (c: number): JSX.CSSProperties => ({ ...cell, textAlign: table.aligns[c] ?? "left" });
       blocks.push(
-        <div key={k++} class="md-table-wrap" tabIndex={0} role="region" aria-label="Table" style={{ overflowX: "auto", margin: "0 0 8px", border: "1px solid var(--hair)", borderRadius: 8 }}>
+        <div key={k++} class="md-table-wrap" tabIndex={0} role="region" aria-label="Table" style={{ overflowX: "auto", margin: "0 0 var(--sp-2)", border: "1px solid var(--hair)", borderRadius: "var(--r-md)" }}>
           <table class="md-table" style={{ borderCollapse: "collapse", width: "100%", fontSize: "var(--fs-meta)" }}>
             <thead>
               <tr>{table.head.map((c, j) => <th key={j} scope="col" style={{ ...align(j), fontWeight: 650, background: "var(--wash)", whiteSpace: "nowrap" }}>{inline(c)}</th>)}</tr>

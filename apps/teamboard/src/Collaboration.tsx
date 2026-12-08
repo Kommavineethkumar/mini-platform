@@ -105,7 +105,7 @@ export function BoardCollaboration({
     <div
       style={{
         display: "flex",
-        gap: 10,
+        gap: "var(--sp-25)",
         alignItems: "center",
         flexWrap: "wrap",
       }}

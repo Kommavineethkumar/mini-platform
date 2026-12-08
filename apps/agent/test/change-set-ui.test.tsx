@@ -62,7 +62,7 @@ describe("ChangeSetCard", () => {
 
   it("warns when an apply was cut off, and lets the person go on once they have checked", () => {
     show({ proposal, applyingSince: 3 });
-    expect(root.querySelector("[role='alert']")?.textContent).toContain("cut off");
+    expect(root.querySelector('.mini-banner-text[aria-live="assertive"]')?.textContent).toContain("cut off");
     const approve = [...root.querySelectorAll("button")].find((b) => b.textContent?.includes("Approve")) as HTMLButtonElement;
     expect(approve.disabled).toBe(false); // the claim has expired; going on re-checks every file
   });
@@ -79,6 +79,6 @@ describe("ChangeSetCard", () => {
   it("treats a claim whose window stopped refreshing it as cut off", () => {
     show({ proposal, applyingSince: 1, applyingOwner: "other", applyingHeartbeat: 1 });
     expect(root.textContent).not.toContain("Another window is applying");
-    expect(root.querySelector("[role='alert']")?.textContent).toMatch(/cut off/);
+    expect(root.querySelector('.mini-banner-text[aria-live="assertive"]')?.textContent).toMatch(/cut off/);
   });
 });

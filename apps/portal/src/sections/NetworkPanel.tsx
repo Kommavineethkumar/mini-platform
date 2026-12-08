@@ -78,13 +78,13 @@ export function worksWith(data: NetworkData, address: string): { bot: NetBot; ha
 }
 
 function Orb({ id, size }: { id: string; size: number }) {
-  return <span aria-hidden="true" style={{ width: size, height: size, flex: "none", borderRadius: "50%", background: orbGradient(id) }} />;
+  return <span aria-hidden="true" style={{ width: size, height: size, flex: "none", borderRadius: "var(--r-round)", background: orbGradient(id) }} />;
 }
 
 function TierPill({ tier }: { tier: NetTier }) {
   return (
     <span class="chip" style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
-      <span aria-hidden="true" style={{ width: 7, height: 7, borderRadius: "50%", background: tierColorVar(tier) }} />
+      <span aria-hidden="true" style={{ width: 7, height: 7, borderRadius: "var(--r-round)", background: tierColorVar(tier) }} />
       {TIER_LABEL[tier]}
     </span>
   );
@@ -151,7 +151,7 @@ function ScoreCard({ bot }: { bot: NetBot }) {
       {score.parts.length > 0 && <div style={S.divider} />}
       {score.parts.map((p) => (
         <div key={p.label} style={{ ...S.between, fontSize: textPx(12.5) }}>
-          <span style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
+          <span style={{ display: "flex", alignItems: "center", gap: "var(--sp-15)", minWidth: 0 }}>
             <Icon name={p.points < 0 ? "warn" : "check"} size={13} color={p.points < 0 ? "var(--danger-ink)" : "var(--muted)"} />
             <span style={S.grow}>{p.label}</span>
           </span>
@@ -160,7 +160,7 @@ function ScoreCard({ bot }: { bot: NetBot }) {
           </span>
         </div>
       ))}
-      {score.explain && <p style={{ ...S.small, margin: "4px 0 0" }}>{score.explain}</p>}
+      {score.explain && <p style={{ ...S.small, margin: "var(--sp-1) 0 0" }}>{score.explain}</p>}
     </div>
   );
 }
@@ -216,7 +216,7 @@ function BotDetail({ data, bot, onSelect, onOpenTask, onAssign, onBotSettings }:
           {bot.work.running > 0 && <Pill kind="progress" dot>Working now</Pill>}
         </div>
         {(onAssign || onBotSettings) && (
-          <div style={{ ...S.row, marginTop: 4 }}>
+          <div style={{ ...S.row, marginTop: "var(--sp-1)" }}>
             {onAssign && <Button size="sm" icon="plus" onClick={() => onAssign({ botAddress: bot.address, workspaceId: bot.workspaceId })}>Assign task</Button>}
             {onBotSettings && <Button size="sm" icon="gear" onClick={() => onBotSettings(bot)}>Bot settings</Button>}
           </div>
@@ -232,7 +232,7 @@ function BotDetail({ data, bot, onSelect, onOpenTask, onAssign, onBotSettings }:
         <Section title="Works with">
           {peers.slice(0, 6).map(({ bot: b, handoffs }, i) => (
             <BotRow key={b.address} b={b} onSelect={onSelect} meta={
-              <span style={{ ...S.row, flex: "none", gap: 6 }}>
+              <span style={{ ...S.row, flex: "none", gap: "var(--sp-15)" }}>
                 {i === 0 && <span class="chip">Closest</span>}
                 <span style={S.meta}>{plural(handoffs, "handoff")}</span>
               </span>
@@ -244,7 +244,7 @@ function BotDetail({ data, bot, onSelect, onOpenTask, onAssign, onBotSettings }:
         <Section title="Works on">
           {bot.worksOn.map((w) => (
             <div key={`${w.kind}:${w.id}`} style={{ ...S.between, minHeight: 28, fontSize: textPx(12.5) }}>
-              <span style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+              <span style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)", minWidth: 0 }}>
                 <span style={{ color: "var(--muted)", width: 56, flex: "none" }}>{w.kind === "project" ? "Project" : "Team"}</span>
                 <span class="chip" style={S.grow}>{w.name}</span>
               </span>
@@ -305,7 +305,7 @@ function PersonDetail({ data, person, onSelect, onChangeManager, onMessage, onAs
     <>
       <div style={S.hero}>
         <Orb id={person.userId} size={40} />
-        <div style={S.name}>{person.name}{self && <span style={{ ...S.meta, fontWeight: 400 }}> (you)</span>}</div>
+        <div style={S.name}>{person.name}{self && <span style={{ ...S.meta, fontWeight: "var(--fw-regular)" }}> (you)</span>}</div>
         <div style={S.meta}>{[person.title, person.teams[0]?.name].filter(Boolean).join(" · ") || person.email}</div>
         <div style={S.row}>
           <span class="chip">{ROLE_LABEL[person.role as keyof typeof ROLE_LABEL] ?? person.role}</span>
@@ -313,7 +313,7 @@ function PersonDetail({ data, person, onSelect, onChangeManager, onMessage, onAs
           {bots.length > 0 && <span class="chip">{plural(bots.length, "bot")}</span>}
         </div>
         {(onMessage && !self) || onAssign || data.canManage ? (
-          <div style={{ ...S.row, marginTop: 4 }}>
+          <div style={{ ...S.row, marginTop: "var(--sp-1)" }}>
             {onMessage && !self && <Button size="sm" icon="mail" onClick={() => onMessage(person.userId)}>Message</Button>}
             {onAssign && <Button size="sm" icon="plus" onClick={() => onAssign({ userId: person.userId })}>Assign task</Button>}
             {data.canManage && <Button size="sm" icon="org" onClick={() => onChangeManager(person.userId)}>Change manager</Button>}

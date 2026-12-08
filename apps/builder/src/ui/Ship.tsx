@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "preact/hooks";
-import { ErrorNote, Icon } from "@mini/kit";
+import { Banner, ErrorNote, Icon } from "@mini/kit";
 import { LIMITS, bundleText, byteLength, scaffoldFiles, slugify, totalBytes } from "../core/generate";
 import { zipFiles } from "../core/zip";
 import { canExport, validateDraft } from "../core/validate";
@@ -88,7 +88,7 @@ export function Ship({ draft, settled = draft, issues, fs, fsState }: { draft: D
             <button type="button" class="btn" onClick={downloadZip} disabled={!ok} aria-describedby={why ? "ship-why" : undefined}>Download .zip</button>
             <CopyButton text={copyAll} label="Copy all files as text" word="Copy all files" />
           </div>
-          {replace && <p class="note warn" role="alert">{clean}/ already has a manifest.json. Press the button again to replace the files in it.</p>}
+          {replace && <Banner class="note" tone="warn" role="alert">{clean}/ already has a manifest.json. Press the button again to replace the files in it.</Banner>}
         </div>
       ) : (
         <div class="stack">
@@ -100,7 +100,7 @@ export function Ship({ draft, settled = draft, issues, fs, fsState }: { draft: D
         </div>
       )}
       {why && <p id="ship-why" class="muted small">{why}</p>}
-      {done && <p class="ok" role="status"><Icon name="check" size={13} /> Wrote {done.n} files to {done.folder}/. Next: <code>pnpm install</code> then build it (see README.md).</p>}
+      {done && <Banner tone="ok">Wrote {done.n} files to {done.folder}/. Next: <code>pnpm install</code> then build it (see README.md).</Banner>}
       <ErrorNote error={error} />
       <ul class="files" aria-label="Files in the export">
         {Object.entries(files).map(([p, t]) => <li key={p}><span class="mono ell">{p}</span><span class="muted num">{(byteLength(t) / 1024).toFixed(1)} KB</span></li>)}

@@ -1,6 +1,6 @@
 // Manage profiles: what a new terminal runs, where it starts, extra environment and its colour scheme.
 import { useState } from "preact/hooks";
-import { Button, Dialog } from "@mini/kit";
+import { Button, Dialog, LinkButton } from "@mini/kit";
 import { DEFAULT_PROFILE, readProfile, splitArgs, type Profile } from "./profiles";
 import { SCHEME_IDS, SCHEME_NAMES } from "./theme";
 
@@ -58,8 +58,8 @@ export function ProfileDialog(props: { profiles: Profile[]; onSave(next: Profile
             <div class="prow" key={p.id}>
               <b>{p.name}</b><span class="muted">{[p.shell || "login shell", p.args.join(" "), p.cwd && `in ${p.cwd}`, p.scheme && SCHEME_NAMES[p.scheme]].filter(Boolean).join(" · ")}</span>
               <span style={{ flex: 1 }} />
-              <button type="button" class="linkbtn" onClick={() => setEdit(toDraft(p))}>Edit</button>
-              <button type="button" class="linkbtn" onClick={() => setList((l) => l.filter((x) => x.id !== p.id))}>Delete</button>
+              <LinkButton onClick={() => setEdit(toDraft(p))}>Edit</LinkButton>
+              <LinkButton tone="danger" onClick={() => setList((l) => l.filter((x) => x.id !== p.id))}>Delete</LinkButton>
             </div>
           ))}
           {!list.length && <p class="muted" style={{ fontSize: "12.5px" }}>No custom profiles yet.</p>}

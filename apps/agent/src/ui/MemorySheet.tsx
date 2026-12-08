@@ -3,7 +3,7 @@
 // a yes. Finished tasks are listed with how long they stay. Everything can be exported.
 // Files shows the same notes laid out as the folder the agent reads; History shows what changed and when, with a tidy
 // pass taken back as a whole.
-import { Button, Empty, ErrorNote, Field, Icon, IconButton, Pill, Select, Sheet, Spinner, Tabs, ago } from "@mini/kit";
+import { Banner, Button, Empty, ErrorNote, Field, Icon, IconButton, Pill, Select, Sheet, Spinner, Tabs, ago } from "@mini/kit";
 import { useEffect, useState } from "preact/hooks";
 import { scopeWords, showCommit, sourceLine, typeWords, type Commit, type MemoryFile, type MemoryItem, type MemoryType, type ScopeKind } from "../core/memory";
 import { readSettings } from "../core/settings";
@@ -109,7 +109,7 @@ function Files({ files, open, onOpen }: { files: MemoryFile[]; open?: string; on
   if (!files.length) return <Empty icon="file" title="No files yet" sub="What the agent remembers is also laid out as a folder of files it can list, read and search. They appear once something is remembered." />;
   return (
     <div>
-      <div class="muted" style={{ fontSize: 12.5, padding: "8px 0 2px" }}>The same notes, laid out the way the agent reads them. To change one, edit it under Remembered.</div>
+      <div class="muted" style={{ fontSize: 12.5, padding: "var(--sp-2) 0 var(--sp-05)" }}>The same notes, laid out the way the agent reads them. To change one, edit it under Remembered.</div>
       <ul class="mem-list" aria-label="Memory files">
         {files.map((x) => (
           <li key={x.path}>
@@ -132,7 +132,7 @@ function Files({ files, open, onOpen }: { files: MemoryFile[]; open?: string; on
 function History({ c, commits, tidying, why, open, onOpen }: { c: Controller; commits: Commit[]; tidying: boolean; why: { line: string; can: boolean }; open?: string; onOpen: (id?: string) => void }) {
   return (
     <div>
-      <div class="tasks-head" style={{ padding: "8px 0 2px" }}>
+      <div class="tasks-head" style={{ padding: "var(--sp-2) 0 var(--sp-05)" }}>
         <span class="muted" style={{ fontSize: 12.5, flex: 1, minWidth: 0 }}>{why.line}</span>
         <Button size="sm" icon="wand" disabled={!why.can || tidying} onClick={() => void c.tidyMemory()}>{tidying ? "Tidying…" : "Tidy now"}</Button>
       </div>
@@ -205,7 +205,7 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
           const part = items.filter((i) => i.scope === g);
           return part.length ? (
             <section key={g}>
-              <div class="menu-head" style={{ padding: "8px 0 2px" }}>{scopeWords(g)}</div>
+              <div class="menu-head" style={{ padding: "var(--sp-2) 0 var(--sp-05)" }}>{scopeWords(g)}</div>
               <ul class="mem-list">{part.map((i) => <Row key={i.id} c={c} s={s} it={i} />)}</ul>
             </section>
           ) : null;
@@ -230,25 +230,17 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
       />
       {m.error && <ErrorNote error={m.error} />}
       {m.notice && (
-        <div class="notice" role="status">
-          <Icon name="check" size={13} />
-          <span style={{ flex: 1 }}>{m.notice}</span>
-          {m.undo && <Button size="sm" kind="ghost" onClick={() => void c.undoMemory()}>Undo</Button>}
-        </div>
+        <Banner tone="ok" role="status" action={m.undo ? <Button size="sm" kind="ghost" onClick={() => void c.undoMemory()}>Undo</Button> : undefined}>{m.notice}</Banner>
       )}
       {!m.notice && m.undo && (
-        <div class="notice" role="status">
-          <Icon name="check" size={13} />
-          <span style={{ flex: 1 }}>Saved.</span>
-          <Button size="sm" kind="ghost" onClick={() => void c.undoMemory()}>Undo</Button>
-        </div>
+        <Banner tone="ok" role="status" action={<Button size="sm" kind="ghost" onClick={() => void c.undoMemory()}>Undo</Button>}>Saved.</Banner>
       )}
       {m.loading ? (
-        <div style={{ display: "flex", justifyContent: "center", padding: 24 }}><Spinner size={16} /></div>
+        <div style={{ display: "flex", justifyContent: "center", padding: "var(--sp-6)" }}><Spinner size={16} /></div>
       ) : tab === "items" ? (
         <>
           <Field label="Add something" value={note} onInput={setNote} placeholder="I prefer short answers" onEnter={() => void add()} trailing={<Button size="sm" onClick={() => void add()} disabled={!note.trim()}>Add</Button>} hint="One short line. Passwords and keys are refused." />
-          <div style={{ display: "flex", gap: 8 }}>
+          <div style={{ display: "flex", gap: "var(--sp-2)" }}>
             <Select<MemoryType> value={type} onChange={setType} options={[{ value: "fact", label: "A fact" }, { value: "preference", label: "A preference" }, { value: "procedure", label: "A how-to" }]} width={150} />
             <Select<ScopeKind> value={scope} onChange={setScope} options={scopes} width={190} />
           </div>
@@ -265,8 +257,8 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
       ) : (
         list(faded, "Faded", { title: "Nothing has faded", sub: "Items nobody uses fade out of the agent's view before they are deleted. They come back when you pin or edit them." })
       )}
-      <div style={{ display: "flex", gap: 8, alignItems: "center", paddingTop: 4 }}>
-        <span class="muted" style={{ fontSize: 12, flex: 1 }}>
+      <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", paddingTop: "var(--sp-1)" }}>
+        <span class="muted" style={{ fontSize: "var(--fs-sm)", flex: 1 }}>
           {m.personWide ? "Preferences you set in personal workspaces follow you. Organizations never see them." : "Memory stays in this workspace."}
         </span>
         <Button size="sm" kind="ghost" icon="download" onClick={() => void c.exportMemory("markdown").then((t) => download("mini-memory.md", t, "text/markdown"))}>Export</Button>

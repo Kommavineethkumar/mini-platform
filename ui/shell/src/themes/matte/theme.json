@@ -1,0 +1,49 @@
+{
+  "kind": "pack",
+  "theme": {
+    "id": "matte",
+    "name": "Matte",
+    "material": "solid",
+    "radius": 1.5,
+    "frame": "sheet",
+    "layout": {
+      "sidebar": "rail"
+    },
+    "tokens": {
+      "light": {
+        "ground": "#f2f2ef",
+        "raised": "#fdfdfc",
+        "desk": "#dcdcd8",
+        "side": "#dcdcd8",
+        "field": "#e7e7e3",
+        "ink": "#1a1b1d",
+        "muted": "#45474a",
+        "faint": "#5c5e62",
+        "accent": "#0978d1",
+        "on-accent": "#ffffff",
+        "x-lit": "#0a84e6",
+        "x-tray": "#cfcfcb",
+        "x-dash": "#00000042",
+        "x-hover": "#0000000d",
+        "x-grip": "#8b8d90"
+      },
+      "dark": {
+        "ground": "#1e1f21",
+        "raised": "#2c2e30",
+        "desk": "#131415",
+        "side": "#131415",
+        "field": "#17181a",
+        "ink": "#f3f3f1",
+        "muted": "#a6a8ab",
+        "faint": "#9a9ca0",
+        "accent": "#087acb",
+        "on-accent": "#ffffff",
+        "x-lit": "#0a93f5",
+        "x-tray": "#111213",
+        "x-dash": "#ffffff3d",
+        "x-hover": "#ffffff0f",
+        "x-grip": "#7d7f83"
+      }
+    }
+  }
+}
