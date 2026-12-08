@@ -73,6 +73,7 @@ describe("Draft with Agent", () => {
     expect(sheet()!.querySelector(".note.warn")!.textContent).toContain("replaces any earlier draft");
     expect(await pickedNow()).toContain(blueprint("focus").title); // nothing applied yet
     await go("Code");
+    await vi.waitFor(() => expect(root.querySelector("textarea.code")).toBeTruthy());
     expect((root.querySelector("textarea.code") as HTMLTextAreaElement).value).not.toContain("release.");
   });
 
@@ -86,6 +87,7 @@ describe("Draft with Agent", () => {
     expect(sheet()).toBeNull();
     expect(await pickedNow()).toContain(blueprint("live").title);
     await go("Code");
+    await vi.waitFor(() => expect(root.querySelector("textarea.code")).toBeTruthy());
     expect((root.querySelector("textarea.code") as HTMLTextAreaElement).value).toContain("release.items.list.v1");
     expect(root.querySelector('.draftbar [role="status"]')!.textContent).toBe("Applied: Release checklist tracker.");
     expect(input().value).toBe("");
@@ -164,6 +166,7 @@ describe("Draft with Agent", () => {
     await act(async () => { button("Accept").click(); });
     await settle();
     await go("Code");
+    await vi.waitFor(() => expect(root.querySelector("textarea.code")).toBeTruthy());
     expect((root.querySelector("textarea.code") as HTMLTextAreaElement).value).toContain("ship.items.list.v1");
   });
 
