@@ -29,9 +29,9 @@
 }
 
 /* More tabs past an edge (paletteFit.ts marks it): that edge fades, so a cut tab reads as "scroll for more". */
-.pal-head .scopes[data-more-end] { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent); }
-.pal-head .scopes[data-more-start] { -webkit-mask-image: linear-gradient(to right, transparent, #000 32px); mask-image: linear-gradient(to right, transparent, #000 32px); }
-.pal-head .scopes[data-more-start][data-more-end] { -webkit-mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent); mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent); }
+/* style-ok: #000 is mask alpha, not a colour */ .pal-head .scopes[data-more-end] { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent); }
+/* style-ok: #000 is mask alpha, not a colour */ .pal-head .scopes[data-more-start] { -webkit-mask-image: linear-gradient(to right, transparent, #000 32px); mask-image: linear-gradient(to right, transparent, #000 32px); }
+/* style-ok: #000 is mask alpha, not a colour */ .pal-head .scopes[data-more-start][data-more-end] { -webkit-mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent); mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent); }
 
 /* Narrow windows: the tabs take their own row under the field, which keeps the whole width for the query. */
 @media (max-width: 720px) {
