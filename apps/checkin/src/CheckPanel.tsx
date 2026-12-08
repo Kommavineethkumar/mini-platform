@@ -51,8 +51,10 @@ function ScopedCheckPanel({ project }: { project: string }) {
     } catch (e) { if (active.current) setError(explain(e)); }
   }, []);
   useEffect(() => { void reload(); }, [reload]);
+  const inFlight = useRef(false);
   const run = async (fn: () => Promise<unknown>, done?: string) => {
-    if (!active.current) return;
+    if (!active.current || inFlight.current) return;
+    inFlight.current = true;
     setBusy(true); setError(null); setNotice("");
     try {
       const said = await fn();
@@ -61,7 +63,7 @@ function ScopedCheckPanel({ project }: { project: string }) {
       if (text) setNotice(text);
       await reload();
     } catch (e) { if (active.current) setError(explain(e)); }
-    finally { if (active.current) setBusy(false); }
+    finally { inFlight.current = false; if (active.current) setBusy(false); }
   };
   const renderedRevision = edits.current;
   const input = { weekday: Number(weekday), time, timeZone: tz.trim() };

@@ -137,3 +137,25 @@ it("does not carry a Weekly Check or a late approval into another signed-in acco
   expect(host.textContent).not.toContain("Published to the project.");
   expect(mocks.call.mock.calls.filter(([action]) => action === "checkin.check.list.v1")).toHaveLength(2);
 });
+
+it("accepts one Weekly Check decision when Approve and Remove arrive before repaint", async () => {
+  let finish!: (value: unknown) => void;
+  mocks.call.mockImplementation(async (action: string) => {
+    if (action === "checkin.check.list.v1") return listed;
+    if (action === "checkin.check.approve.v1") return new Promise(resolve => { finish = resolve; });
+    return {};
+  });
+  await act(async () => { render(<CheckPanel ctx={ctx} />, host); });
+  await flush();
+  const actions = () => mocks.call.mock.calls.filter(([action]) => action !== "checkin.check.list.v1");
+  try {
+    await act(() => { button("Approve and publish").click(); button("Approve and publish").click(); button("Remove").click(); });
+    expect(actions()).toEqual([["checkin.check.approve.v1", { checkId: "chk1", period: "2026-W48" }]]);
+    expect(button("Remove").disabled).toBe(true);
+    await act(async () => { finish({ run: { period: "2026-W48", status: "publishing" } }); });
+    await flush();
+    expect(host.textContent).toContain("Publication is not confirmed yet.");
+    expect(button("Remove").disabled).toBe(false);
+    expect(actions()).toHaveLength(1);
+  } finally { await act(async () => { finish?.({}); }); }
+});
