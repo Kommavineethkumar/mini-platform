@@ -254,10 +254,14 @@ export async function loadHistory() {
   await loadHostHistory();
 }
 
+let hostHistoryRead = 0;
+
 /** The host's list, newest 400 (what the page can list). Left as it was when the host cannot answer. */
 export async function loadHostHistory() {
+  const read = ++hostHistoryRead;
   try {
     const r = await mini.request<{ entries?: HostHistoryRow[] }>("GET", "/api/v1/history?limit=400");
+    if (read !== hostHistoryRead) return;
     hostHistory.value = (r?.entries ?? []).map(fromHost).sort((a, b) => a.visitedAt - b.visitedAt);
   } catch { /* standalone, locked or an older host */ }
 }
@@ -273,15 +277,22 @@ export function clearHistory(pred?: (h: HistoryEntry) => boolean) {
     history.value = next;
     await mini.kv.set(KV.history, next);
     if (!pred) {
-      try { await mini.request("POST", "/api/v1/data/clear-browsing", {}); hostHistory.value = []; } catch { /* the host list stays; the page still shows it */ }
+      try {
+        await mini.request("POST", "/api/v1/data/clear-browsing", {});
+        hostHistoryRead++;
+        hostHistory.value = [];
+      } catch { /* the host list stays; the page still shows it */ }
       return;
     }
     const gone = hostHistory.value.filter(pred);
     for (const g of gone) {
       if (!g.id) continue;
-      try { await mini.request("DELETE", `/api/v1/history?id=${encodeURIComponent(g.id)}`); } catch { return; }
+      try {
+        await mini.request("DELETE", `/api/v1/history?id=${encodeURIComponent(g.id)}`);
+        hostHistoryRead++;
+        hostHistory.value = hostHistory.value.filter(h => h.id !== g.id);
+      } catch { return; }
     }
-    if (gone.length) { const ids = new Set(gone.map((g) => g.id)); hostHistory.value = hostHistory.value.filter((h) => !ids.has(h.id)); }
   });
 }
 

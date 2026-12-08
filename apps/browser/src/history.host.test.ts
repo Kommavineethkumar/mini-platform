@@ -143,6 +143,33 @@ describe("the History page", () => {
     expect(text()).toContain("No history yet");
   });
 
+  it.each(["all history", "one entry"] as const)("does not bring back %s from a read started before confirmed deletion", async (kind) => {
+    await seed();
+    const before = [...hostRows];
+    let release!: () => void;
+    request.mockImplementationOnce(async (method, path) => {
+      expect([method, path]).toEqual(["GET", "/api/v1/history?limit=400"]);
+      await new Promise<void>(resolve => { release = resolve; });
+      return { entries:before };
+    });
+    const stale = S.loadHostHistory();
+    if (kind === "all history") {
+      await act(() => { buttons().find(b => /Clear history/.test(b.textContent ?? ""))?.click(); });
+      await act(() => { buttons().find(b => b.textContent === "Delete")?.click(); });
+    } else {
+      await act(() => { root.querySelector<HTMLButtonElement>('button[aria-label="Remove Fares from history"]')!.click(); });
+    }
+    await settle();
+    expect(text()).not.toContain("Fares");
+    await act(async () => { release(); await stale; });
+    expect(text()).not.toContain("Fares");
+    expect(text().includes("Mine")).toBe(kind === "one entry");
+    hostRows.push({ id:"new_after_clear", url:"https://new.example/", title:"New after deletion", visitedAt:Date.now(), actor:{ kind:"person" } });
+    await act(async () => { await S.loadHostHistory(); });
+    expect(text()).toContain("New after deletion");
+    expect(text()).not.toContain("Fares");
+  });
+
   it("removing one row deletes that row on the host too", async () => {
     await seed();
     await act(() => { (root.querySelector('button[aria-label="Remove Fares from history"]') as HTMLButtonElement).click(); });
