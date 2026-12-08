@@ -427,3 +427,31 @@ describe("importSummary", () => {
     expect(P.importSummary(1000, 0, 0, 20)).toBe("Imported 1,000 bookmarks · 20 more skipped (limit 1,000)");
   });
 });
+
+it("finishes the selected bookmarks import before accepting another file", async () => {
+  await mount();
+  let finish!: (html: string) => void;
+  const held = new Promise<string>(resolve => { finish = resolve; });
+  const first = new File([], "first.html");
+  const second = new File(['<!DOCTYPE NETSCAPE-Bookmark-file-1><DL><DT><A HREF="https://fixture.test/second">Second</A></DL>'], "second.html");
+  const readFirst = vi.spyOn(first, "text").mockReturnValue(held);
+  const readSecond = vi.spyOn(second, "text");
+  const input = q<HTMLInputElement>('input[type="file"]')!;
+  const pick = (file: File) => {
+    Object.defineProperty(input, "files", { value: [file], configurable: true });
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+  try {
+    await act(() => { pick(first); pick(second); });
+    expect(readFirst).toHaveBeenCalledTimes(1);
+    expect(readSecond).not.toHaveBeenCalled();
+    expect(btn("Import bookmarks…")?.disabled).toBe(true);
+    expect(q(".imp-status")?.textContent).toBe("Importing bookmarks…");
+    expect(S.bookmarks.value.items).toEqual([]);
+  } finally { await act(async () => { finish(CHROME); await held; }); }
+  await vi.waitFor(() => expect(q(".imp-status")?.textContent).toBe("Imported 4 bookmarks into 2 new folders"));
+  expect(S.bookmarks.value.items.some(row => row.url === "https://fixture.test/second")).toBe(false);
+  await act(() => { pick(second); });
+  await vi.waitFor(() => expect(S.bookmarks.value.items.some(row => row.url === "https://fixture.test/second")).toBe(true));
+  expect(readSecond).toHaveBeenCalledTimes(1);
+});

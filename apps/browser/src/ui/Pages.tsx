@@ -115,12 +115,14 @@ function PrivateShield() {
 /** "Import bookmarks…": pick an exported bookmarks file (Safari, Chrome, Arc, Edge, Firefox) and merge it in. */
 export function ImportBookmarksButton({ size = "sm", kind }: { size?: "" | "sm"; kind?: "" | "ghost" | "primary" }) {
   const input = useRef<HTMLInputElement>(null);
+  const importing = useRef(false);
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
   const onFile = async (e: Event) => {
     const el = e.currentTarget as HTMLInputElement;
     const file = el.files?.[0];
-    if (!file) return;
+    if (!file || importing.current) return;
+    importing.current = true;
     setBusy(true);
     try {
       const html = await file.text();
@@ -134,6 +136,7 @@ export function ImportBookmarksButton({ size = "sm", kind }: { size?: "" | "sm";
     } catch {
       setStatus("Couldn't import that file");
     } finally {
+      importing.current = false;
       setBusy(false);
       el.value = "";
     }
@@ -142,7 +145,7 @@ export function ImportBookmarksButton({ size = "sm", kind }: { size?: "" | "sm";
     <span class="imp">
       <Button size={size} kind={kind} icon="upload" disabled={busy} onClick={() => input.current?.click()}>Import bookmarks…</Button>
       <input ref={input} type="file" accept=".html,.htm,text/html" class="imp-file" tabIndex={-1} aria-hidden="true" onChange={onFile} />
-      <span class="imp-status" role="status" aria-live="polite">{status}</span>
+      <span class="imp-status" role="status" aria-live="polite">{busy ? "Importing bookmarks…" : status}</span>
     </span>
   );
 }
