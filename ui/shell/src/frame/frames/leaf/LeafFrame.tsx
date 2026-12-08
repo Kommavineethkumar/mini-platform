@@ -14,6 +14,7 @@ import { focused, itemTitle, openCore } from "../../../state/store";
 import { UpdateButton } from "../../UpdateButton";
 import { WindowCaption } from "../../WindowCaption";
 import { AccountMenuButton, attention, closeEntry, MoreActionsButton, openPalette, trafficProps, useAppButton, useNewActionOf, useSplit } from "../actions";
+import { FrameMenuButton } from "../FrameMenu";
 import { FrameField } from "../FrameField";
 import { useIndicator } from "../indicator";
 import { focusedRows, frameApps, frameContextName, frameLists, frameUserName, rowState, viewTitle, type ChromeApp, type ChromeList } from "../model";
@@ -242,6 +243,7 @@ function Leaf() {
               {context && <span class="leaf-ctx">{context}</span>}
             </span>
           </AccountMenuButton>
+          <FrameMenuButton class="frame-hit leaf-ib" omit={["library", "settings"]}><Icon name="layers" size={17} stroke={1.6} /></FrameMenuButton>
         </div>
       </nav>
     </>

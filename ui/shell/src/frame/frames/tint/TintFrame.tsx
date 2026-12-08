@@ -14,6 +14,7 @@ import { AppSurfaceMenu } from "../../AppSurfaceMenu";
 import { UpdateButton } from "../../UpdateButton";
 import { WindowCaption } from "../../WindowCaption";
 import { AccountMenuButton, attention, closeEntry, MoreActionsButton, openPalette, trafficProps, useAppButton, useNewActionOf, useSplit } from "../actions";
+import { FrameMenuButton } from "../FrameMenu";
 import { FrameField } from "../FrameField";
 import { InboxButton } from "../../Inbox";
 import { focusedRows, frameApps, frameContextName, frameLists, frameUserName, rowState, viewTitle, type ChromeApp, type ChromeList } from "../model";
@@ -300,6 +301,10 @@ function Side() {
             <button type="button" class="frame-hit tint-tile tint-all" aria-label="All apps" title={`All apps (${formatShortcut("Mod+Shift+A")})`} onClick={() => { send({ type: "pick" }); openLauncher(); }}>
               <Icon name="grid" size={16} stroke={1.6} />
             </button>
+          </li>
+          {/* Beside it, the workspace and layout menu (Classic's sidebar and top-bar buttons); Settings is in the foot. */}
+          <li class="tint-cell">
+            <FrameMenuButton class="frame-hit tint-tile tint-all" omit={["settings"]}><Icon name="layers" size={16} stroke={1.6} /></FrameMenuButton>
           </li>
         </ul>
         <div class="tint-foot">
