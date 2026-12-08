@@ -352,7 +352,30 @@ describe("Trash", () => {
     expect(apiMocks.remove.mock.calls).toEqual([
       [newer.id, "local:ws_1", true], [GONE.id, "local:ws_1", true],
     ]);
-    expect(sdk.toast).toHaveBeenLastCalledWith("Trash emptied");
+    expect(sdk.toast).toHaveBeenLastCalledWith("2 reviewed notes deleted permanently");
+  });
+
+  it("stops Empty Trash at an unconfirmed delete and rechecks without removing anything else", async () => {
+    const second = { ...GONE, id: "n_8", title: "Unconfirmed note" };
+    const third = { ...GONE, id: "n_7", title: "Unattempted note" };
+    apiMocks.trash.mockResolvedValue([GONE, second, third]);
+    apiMocks.remove.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    sdk.params = { trash: true };
+    await mount();
+    await click(buttons(/^Empty Trash$/)[0]);
+    await click(buttons(/^Empty Trash$/).pop());
+    expect(apiMocks.remove.mock.calls).toEqual([[GONE.id, "local:ws_1", true], [second.id, "local:ws_1", true]]);
+    expect([...host.querySelectorAll(".item .title")].map(row => row.textContent)).toEqual(["Unconfirmed note", "Unattempted note"]);
+    expect(host.textContent).toContain("Confirmed 1 of 3 permanent deletions");
+    expect(buttons(/^Empty Trash$/)[0]?.disabled).toBe(true);
+    expect(sdk.toast).not.toHaveBeenCalled();
+
+    apiMocks.trash.mockResolvedValue([third]);
+    await click(buttons(/^Retry Trash$/)[0]);
+    expect(apiMocks.remove).toHaveBeenCalledTimes(2);
+    expect(host.querySelector(".item .title")?.textContent).toBe("Unattempted note");
+    expect(host.textContent).not.toContain("Confirmed 1 of 3");
+    expect(buttons(/^Empty Trash$/)[0]?.disabled).toBe(false);
   });
 
   it("restores from Trash, and Empty Trash deletes everything in it for good", async () => {
@@ -369,6 +392,6 @@ describe("Trash", () => {
     await click(buttons(/^Empty Trash$/)[0]);
     await click(buttons(/^Empty Trash$/).pop());
     expect(apiMocks.remove).toHaveBeenCalledWith("n_8", "local:ws_1", true);
-    expect(sdk.toast).toHaveBeenLastCalledWith("Trash emptied");
+    expect(sdk.toast).toHaveBeenLastCalledWith("1 reviewed note deleted permanently");
   });
 });

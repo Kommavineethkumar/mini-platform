@@ -617,9 +617,23 @@ export function App() {
     setError(null);
     setPurging(true);
     try {
-      for (const id of ids) { await api.remove(id, ws, true); gone.push(id); }
-      if (ws === workspace.current) mini.ui.toast(target.kind === "all" ? "Trash emptied" : "Note deleted permanently");
-    } catch (e) { if (ws === workspace.current) setError(explain(e)); }
+      for (const id of ids) {
+        if (ws !== workspace.current || ws !== mini.context?.workspace) return;
+        const deleted = await api.remove(id, ws, true);
+        if (deleted !== true) throw new Error("The next deletion was not confirmed.");
+        gone.push(id);
+      }
+      if (ws === workspace.current && ws === mini.context?.workspace) {
+        mini.ui.toast(target.kind === "all"
+          ? `${gone.length} reviewed ${gone.length === 1 ? "note" : "notes"} deleted permanently`
+          : "Note deleted permanently");
+      }
+    } catch {
+      if (ws === workspace.current && ws === mini.context?.workspace) {
+        trashRequest.current++;
+        setTrashError(`Confirmed ${gone.length} of ${ids.length} permanent deletions. Check Trash before trying again.`);
+      }
+    }
     finally {
       purgeFlight.current = false;
       setPurging(false);
