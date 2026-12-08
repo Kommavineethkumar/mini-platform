@@ -71,7 +71,7 @@ describe("Notebook", () => {
     await typeInto(t.ui.q("textarea")!, "see [[Ghost]]");
     await act(async () => { (t.ui.q("textarea") as HTMLElement).blur(); });
     await click(t.ui.byText("button.sf-wiki", "Ghost"));
-    expect(t.ui.q('[role="alert"]')!.textContent).toContain("Page 'Ghost' does not exist. Create it?");
+    expect(t.ui.q('[aria-live="assertive"]')!.textContent).toContain("Page 'Ghost' does not exist. Create it?");
     await click(t.ui.byText("button", "Create page"));
     await settle();
     expect(t.ui.q("article")!.getAttribute("aria-label")).toBe("Ghost");

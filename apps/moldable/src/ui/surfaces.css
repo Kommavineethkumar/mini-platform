@@ -14,7 +14,6 @@
 .sf-switch { display: inline-flex; align-items: center; gap: var(--sp-2); min-height: 28px; }
 .sf-error { display: flex; gap: var(--sp-15); align-items: center; margin: var(--sp-1) 0; padding: var(--sp-1) var(--sp-2); border-radius: var(--r-sm); background: var(--danger-wash); color: var(--danger-ink); }
 .sf-error-text { color: var(--danger-ink); font-size: var(--fs-meta); margin: var(--sp-05) 0; }
-.sf-banner { display: flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; padding: var(--sp-2) var(--sp-3); background: var(--warn-wash); color: var(--warn-ink); }
 .sf mark { background: var(--mark-wash); color: var(--ink); border-radius: var(--r-2xs); text-decoration: underline; }
 .sf-printed, .sf-fence { font-family: var(--mono); font-size: var(--fs-meta); background: var(--fill); padding: var(--sp-15) var(--sp-2); border-radius: var(--r-sm); margin: var(--sp-1) 0; white-space: pre-wrap; overflow: auto; }
 .sf-value { display: flex; gap: var(--sp-2); align-items: center; margin: var(--sp-1) 0; }

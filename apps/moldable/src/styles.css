@@ -75,7 +75,6 @@
 .mo-tabs [role="tab"]:hover { background: var(--hover); }
 .mo-tabs [role="tab"][aria-selected="true"] { background: var(--sel); color: var(--ink); font-weight: var(--fw-semibold); }
 .mo-panel { padding: var(--sp-2); display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
-.mo-notice { display: flex; align-items: center; gap: var(--sp-15); padding: var(--sp-15) var(--sp-25); border-radius: var(--r-md); background: var(--warn-wash); color: var(--ink); }
 
 /* views */
 .mo-scroll { overflow-x: auto; }
