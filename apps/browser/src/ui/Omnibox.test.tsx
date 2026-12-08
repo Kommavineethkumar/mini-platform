@@ -72,3 +72,36 @@ describe("Omnibox typing", () => {
     expect(onGo).toHaveBeenCalledWith("https://github.com/org/repo49");
   });
 });
+
+it("keeps typing after immediately returning focus to the address bar", async () => {
+  vi.useFakeTimers();
+  try {
+    await show("https://example.com/path");
+    await act(async () => { input().focus(); input().blur(); input().focus(); });
+    await type("A new search");
+    await act(async () => { vi.advanceTimersByTime(150); });
+    expect(document.activeElement).toBe(input());
+    expect(input().value).toBe("A new search");
+    expect(input().getAttribute("aria-expanded")).toBe("true");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("commits only the new address after a fast refocus, and still closes normally on blur", async () => {
+  vi.useFakeTimers();
+  try {
+    const onGo = vi.fn();
+    await show("https://example.com/old", onGo);
+    await act(async () => { input().focus(); input().blur(); input().focus(); });
+    await type("https://example.org/new");
+    await act(async () => { vi.advanceTimersByTime(150); });
+    await act(async () => { input().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+    expect(onGo.mock.calls).toEqual([["https://example.org/new"]]);
+    await act(async () => { vi.advanceTimersByTime(150); });
+    expect(input().value).toBe("example.com");
+    expect(input().getAttribute("aria-expanded")).toBe("false");
+  } finally {
+    vi.useRealTimers();
+  }
+});
