@@ -2515,11 +2515,14 @@ export class Controller {
       if (slash.kind === "command") { this.set({ error: "Commands like /compact can't be sent as an edit. Send them from the composer." }); return false; }
       if (slash.kind === "unknown") { this.set({ error: `There is no skill or command called /${slash.name}.` }); return false; }
     }
+    const nav = this.navSeq;
+    const left = () => this.disposed || nav !== this.navSeq || this.state.conv?.id !== conv.id;
     let attachments: ContextAttachment[];
     try {
       // Cut the stored copy (under the bot's claim for a bot), and only if it is still the thread the person sees.
       const saved = await this.store.withBotLock(conv.id, async () => {
         const cur = await this.store.getConversation(conv.id);
+        if (left()) return undefined;
         if (!cur || cur.items.length !== conv.items.length || cur.items[cur.items.length - 1]?.id !== conv.items[conv.items.length - 1]?.id) throw new Error("This chat changed in the meantime. Look at it again, then retry.");
         const r = rewindTo(cur, itemId, this.state.runs);
         if (!r.ok) throw new Error(r.reason);
@@ -2528,6 +2531,10 @@ export class Controller {
         await this.store.saveConversation(next);
         return next;
       }, true);
+      if (!saved) {
+        if (!this.disposed) this.note("The chat changed before the edit was saved. Nothing was replaced or sent.");
+        return false;
+      }
       const runs = { ...this.state.runs };
       for (const it of conv.items) if (it.kind === "run" && !saved.items.some((x) => x.kind === "run" && x.runId === it.runId)) delete runs[it.runId];
       this.set({ conv: saved, runs, convs: this.state.convs.map((x) => (x.id === saved.id ? { ...x, ...convSummary(saved) } : x)), error: undefined });

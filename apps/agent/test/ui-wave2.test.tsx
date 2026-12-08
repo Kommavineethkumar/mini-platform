@@ -831,6 +831,32 @@ describe("6 · Continue, Retry and Edit & resend", () => {
     expect(saved.items.filter(i => i.kind === "user").map(i => i.text)).toEqual(["候補を確認"]);
   });
 
+  it.each([false, true])("leaves both transcripts intact after navigation during Edit & resend (return: %s)", async back => {
+    const { c, data } = await setup();
+    const original = chat([user("m1", "Original"), runItem("i1", "r1")],
+      [{ role: "user", content: "Original" }, assistant("Reply of r1.")], { lastRunId: "r1", lastStatus: "done" });
+    const other = chat([user("other-message", "Second chat")],
+      [{ role: "user", content: "Second chat" }], { id: "conv_other", title: "Other" });
+    await seed(c, other);
+    await seed(c, original, [run("r1", { prompt: "Original" })]);
+    const actual = c.store.getConversation.bind(c.store);
+    let entered!: () => void, release!: () => void;
+    const loading = new Promise<void>(resolve => { entered = resolve; });
+    const hold = new Promise<void>(resolve => { release = resolve; });
+    vi.spyOn(c.store, "getConversation").mockImplementationOnce(async id => { entered(); await hold; return actual(id); });
+    const sent = vi.spyOn(c, "send");
+    const editing = c.editAndResend("m1", "Attempted revised text");
+    await loading;
+    expect(await c.open(other.id)).toBe(true);
+    if (back) expect(await c.open(original.id)).toBe(true);
+    release();
+    expect(await editing).toBe(false);
+    expect(c.state.conv?.id).toBe(back ? original.id : other.id);
+    expect(sent).not.toHaveBeenCalled();
+    expect((data.get("conv:conv_1") as Conversation).items).toEqual(original.items);
+    expect((data.get("conv:conv_other") as Conversation).items).toEqual(other.items);
+  });
+
   it("Edit & resend works on a chat whose images storage let go of, and leaves no placeholder behind", async () => {
     const { c, data } = await setup();
     await seed(c, chat([user("m1", "Look at this", [{ kind: "image", label: "shot.png" }]), runItem("i1", "r1"), user("m2", "And now?"), runItem("i2", "r2")], [
