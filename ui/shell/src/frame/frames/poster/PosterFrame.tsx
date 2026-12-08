@@ -221,7 +221,7 @@ function Field() {
           <button type="button" class="po-key" aria-label="Search everything" title={`Search everything (${palette})`} onClick={openPalette}>
             Search {palette}
           </button>
-          <InboxButton class="po-key po-inbox" size={16}>Inbox</InboxButton>
+          <InboxButton class="po-inbox" size={16}>Inbox</InboxButton>
         </div>
       </div>
     </nav>
