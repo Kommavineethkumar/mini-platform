@@ -949,7 +949,10 @@ export function App() {
       )}
       {team && briefOpen && briefMod && (
         <briefMod.BriefPanel open={openBrief} kv={mini.kv} share={briefShare}
-          onShareDone={(shared) => { setBriefShare(null); if (!shared) announce("Not shared. The note is still personal."); }}
+          onShareDone={(outcome) => {
+            setBriefShare(current => current === briefShare ? null : current);
+            if (outcome === "cancelled") announce("Not shared. The note is still personal.");
+          }}
           onClose={() => { setBriefOpen(false); setBriefShare(null); }} />
       )}
       <div class="notes-main" style={team && briefOpen ? { display: "none" } : undefined}>

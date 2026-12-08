@@ -298,7 +298,7 @@ export function briefSession(room: BriefRoom, drafts: DraftStore, now = () => Da
 export type BriefSession = ReturnType<typeof briefSession>;
 
 /** Make a personal note's text the project brief. Only on an empty brief: sharing never overwrites shared text. */
-export async function shareAsBrief(room: BriefRoom, text: string, now = () => Date.now()): Promise<number> {
+export async function shareAsBrief(room: BriefRoom, text: string, now = () => Date.now()): Promise<{ count: number; confirmed: boolean }> {
   if (!room.capabilities.canWrite) throw new Error("You cannot write to this project's brief.");
   if (room.entries().length) throw new Error("This project already has a brief. Open it and add your text there.");
   const parts = splitSections(text).slice(0, MAX_SECTIONS);
@@ -309,5 +309,10 @@ export async function shareAsBrief(room: BriefRoom, text: string, now = () => Da
     ...parts.map((p, i) => ({ op: "set" as const, id: ids[i]!, value: { id: ids[i]!, heading: p.heading, body: p.body }, ifSeq: 0 })),
     ...(room.capabilities.canArrange ? [{ op: "arr" as const, key: "order", value: ids }] : []),
   ]);
-  return parts.length;
+  // The collaboration room can resolve a batch after queuing it locally, before the project can see it.
+  const confirmed = ids.every((id, i) => {
+    const entry = room.get(id);
+    return entry && !entry.pending && sameText(entry.value, parts[i]!);
+  });
+  return { count: parts.length, confirmed };
 }

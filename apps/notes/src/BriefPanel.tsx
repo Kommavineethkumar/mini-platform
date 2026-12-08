@@ -12,7 +12,7 @@ export interface BriefPanelProps {
   kv: DraftKv;
   /** A personal note the person asked to share as the brief: the panel asks them to confirm before anything is sent. */
   share?: { title: string; text: string } | null;
-  onShareDone?: (shared: boolean) => void;
+  onShareDone?: (outcome: "cancelled" | "shared" | "pending" | "unconfirmed") => void;
   onClose?: () => void;
 }
 
@@ -31,6 +31,7 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose }: BriefPanel
   const [edit, setEdit] = useState<Editing | null>(null);
   const [busy, setBusy] = useState(false);
   const sharing = useRef(false);
+  const [sharePending, setSharePending] = useState(false);
   const [deletion, setDeletion] = useState<DeleteReview | null>(null);
   const [comparing, setComparing] = useState<string | null>(null);
   const [said, setSaid] = useState("");
@@ -40,6 +41,7 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose }: BriefPanel
 
   useEffect(() => {
     setDeletion(null);
+    setSharePending(false);
     let r: BriefRoom | null = null, s: BriefSession | null = null, gone = false, off = () => {};
     open().then((opened) => {
       if (gone) { opened.close(); return; }
@@ -146,13 +148,23 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose }: BriefPanel
     } catch (e) { setError(msg(e)); } finally { setBusy(false); }
   }
 
-  const keepPersonal = () => { if (!sharing.current) onShareDone?.(false); };
+  const keepPersonal = () => { if (!sharing.current) onShareDone?.("cancelled"); };
   async function confirmShare() {
     if (!room || !share || busy || sharing.current) return;
     sharing.current = true;
     setBusy(true);
-    try { const n = await shareAsBrief(room, share.text); announce(`Shared as the project brief: ${n} section${n === 1 ? "" : "s"}.`); onShareDone?.(true); }
-    catch (e) { setError(msg(e)); onShareDone?.(false); }
+    setError(null);
+    setSharePending(false);
+    announce("");
+    try {
+      const { count, confirmed } = await shareAsBrief(room, share.text);
+      if (confirmed) announce(`Shared as the project brief: ${count} section${count === 1 ? "" : "s"}.`);
+      else setSharePending(true);
+      onShareDone?.(confirmed ? "shared" : "pending");
+    } catch (e) {
+      setError(`Could not confirm sharing. Check the project brief before trying again. ${msg(e)}`);
+      onShareDone?.("unconfirmed");
+    }
     finally { sharing.current = false; setBusy(false); }
   }
 
@@ -195,6 +207,7 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose }: BriefPanel
       </header>
       <div class="sr-only" role="status" aria-live="polite">{said}</div>
       <ErrorNote error={error} />
+      {sharePending && <p class="brief-note" role="status">Sharing is not confirmed yet. Check the project brief before trying again.</p>}
       {room && readOnly ? <p class="brief-note" role="note">You can read this brief but not edit it ({room.scope.role}).</p> : null}
 
       {drafts.length ? (

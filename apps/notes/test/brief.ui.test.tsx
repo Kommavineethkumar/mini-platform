@@ -338,8 +338,55 @@ describe("brief screen", () => {
       expect(orderedSections(peer.room())).toEqual([]);
     } finally { release(); }
     await settle();
-    expect(done).toHaveBeenCalledExactlyOnceWith(true);
+    expect(done).toHaveBeenCalledExactlyOnceWith("shared");
     expect(orderedSections(peer.room()).map(s => s.body)).toEqual(["Share once."]);
+  });
+
+  it("does not say an offline brief share reached the project", async () => {
+    const portal = briefPortal();
+    const ada = portal.user("usr_ada", "Ada", "member");
+    const ben = portal.user("usr_ben", "Ben", "member");
+    const done = vi.fn();
+    const author = await mount(ada, { share: { title: "Plan", text: "# Goal\nQueued share." }, onShareDone: done });
+    const peer = await mount(ben);
+    ada.offline();
+    await settle();
+    const dialog = must(author.host.querySelector<HTMLElement>('[role="dialog"]'), "share dialog");
+    await act(() => { button(dialog, "Share with Launch").click(); });
+    await settle();
+    expect(orderedSections(peer.room())).toEqual([]);
+    expect(portal.log).toHaveLength(0);
+    expect(done).toHaveBeenCalledExactlyOnceWith("pending");
+    expect(author.host.textContent).toContain("Sharing is not confirmed yet");
+    expect(author.host.textContent).not.toContain("Shared as the project brief");
+    await ada.online();
+    await settle();
+    expect(orderedSections(peer.room()).map(s => s.body)).toEqual(["Queued share."]);
+    expect(portal.log.filter(op => op.op === "set")).toHaveLength(1);
+  });
+
+  it("does not report cancellation if the brief was stored but the response failed", async () => {
+    const portal = briefPortal();
+    const ada = portal.user("usr_ada", "Ada", "member");
+    const ben = portal.user("usr_ben", "Ben", "member");
+    const done = vi.fn();
+    const author = await mount({ kv: ada.kv, open: async () => {
+      const room = await ada.open();
+      const batch = room.batch.bind(room);
+      room.batch = async (ops) => {
+        await batch(ops);
+        throw new Error("Connection closed before confirmation.");
+      };
+      return room;
+    } }, { share: { title: "Plan", text: "# Goal\nStored before the reply." }, onShareDone: done });
+    const peer = await mount(ben);
+    const dialog = must(author.host.querySelector<HTMLElement>('[role="dialog"]'), "share dialog");
+    await act(() => { button(dialog, "Share with Launch").click(); });
+    await settle();
+    expect(orderedSections(peer.room()).map(s => s.body)).toEqual(["Stored before the reply."]);
+    expect(portal.log.filter(op => op.op === "set")).toHaveLength(1);
+    expect(done).toHaveBeenCalledExactlyOnceWith("unconfirmed");
+    expect(author.host.textContent).toContain("Could not confirm sharing");
   });
 
   it("shares a personal note only after the person confirms", async () => {
@@ -351,13 +398,13 @@ describe("brief screen", () => {
     const dialog = need(document.querySelector<HTMLElement>('[role="dialog"]'), "document.querySelector<HTMLElement>('[role='dialog");
     expect(dialog.textContent).toContain("“Plan” is a personal note: only you can see it.");
     await act(async () => { button(dialog, "Keep it personal").click(); });
-    expect(done).toHaveBeenCalledWith(false);
+    expect(done).toHaveBeenCalledWith("cancelled");
     expect(orderedSections(first.room())).toEqual([]);
     expect(portal.log.length).toBe(0);
 
     await act(async () => { button(dialog, "Share with Launch").click(); });
     await settle();
-    expect(done).toHaveBeenLastCalledWith(true);
+    expect(done).toHaveBeenLastCalledWith("shared");
     expect(orderedSections(first.room()).map((s) => s.heading)).toEqual(["Goal"]);
   });
 });
