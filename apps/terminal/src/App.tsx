@@ -123,6 +123,14 @@ export function App() {
   findRef.current = find;
   const screen = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
+  const tabStripRef = useRef<HTMLDivElement>(null);
+  /** Marks which edges of the tab strip hide more tabs, so the strip can fade there (CSS) and show that it scrolls. */
+  const edgeCue = useCallback(() => {
+    const el = tabStripRef.current;
+    if (!el) return;
+    el.toggleAttribute("data-more-start", el.scrollLeft > 1);
+    el.toggleAttribute("data-more-end", el.scrollLeft + el.clientWidth < el.scrollWidth - 1);
+  }, []);
   const live = useRef(new Map<string, LiveSession>());
   const opening = useRef(new Set<LiveSession>());
   const activeRef = useRef<string | null>(null);
@@ -242,6 +250,24 @@ export function App() {
     updateSelection("");
   }, [attach, updateSelection]);
   useEffect(() => { arrange(); }, [tabs, activeTab, arrange]);
+  // The selected tab is always in view: scroll the strip (only the strip) to it when it changes or the strip resizes.
+  useEffect(() => {
+    const el = tabStripRef.current;
+    if (!el) return;
+    const show = () => {
+      const tab = el.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+      if (tab) {
+        const l = tab.offsetLeft - el.offsetLeft, r = l + tab.offsetWidth;
+        if (l < el.scrollLeft) el.scrollLeft = Math.max(0, l - 24);
+        else if (r > el.scrollLeft + el.clientWidth) el.scrollLeft = r - el.clientWidth + 24;
+      }
+      edgeCue();
+    };
+    show();
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(show);
+    ro?.observe(el);
+    return () => ro?.disconnect();
+  }, [tabs, activeTab, edgeCue]);
 
   const refresh = useCallback(async (prefetched?: Promise<PtySession[]>) => {
     // Refreshes overlap (events, the poll, actions), and their answers can arrive out of order: one asked before a session
@@ -783,9 +809,19 @@ export function App() {
     </>
   );
 
+  // Tabs with the same name get their place in the row after it ("shell 2"), so 19 restored shells are told apart.
+  const labelSeen = new Map<string, number>();
+  const labelTotal = new Map<string, number>();
+  for (const t of tabs) labelTotal.set(tabLabel(t), (labelTotal.get(tabLabel(t)) ?? 0) + 1);
   const tabBar = (
-    <div class="tabs" role="tablist" aria-label="Terminal tabs" data-mini-region="tab-bar" data-mini-region-label="Tab bar">
+    <div class="tabs" data-mini-region="tab-bar" data-mini-region-label="Tab bar">
+      <div ref={tabStripRef} class="tab-strip" role="tablist" aria-label="Terminal tabs" onScroll={edgeCue}
+        onWheel={(e) => { const el = e.currentTarget as HTMLElement; if (!e.deltaX && e.deltaY && el.scrollWidth > el.clientWidth) { el.scrollLeft += e.deltaY; e.preventDefault(); } }}>
       {tabs.map((t, i) => {
+        const name = tabLabel(t);
+        const nth = (labelSeen.get(name) ?? 0) + 1;
+        labelSeen.set(name, nth);
+        const dup = (labelTotal.get(name) ?? 0) > 1 ? nth : 0;
         const ids = panes(t.layout);
         const views = ids.map((id) => sessions?.find((s) => s.id === id));
         const state = views.some((v) => dotState(v) === "failed") ? "failed" : views.some((v) => dotState(v) === "busy") ? "busy" : views.every((v) => dotState(v) === "ended") ? "ended" : "idle";
@@ -810,12 +846,13 @@ export function App() {
                 onInput={(e) => setRenaming({ key: t.key, value: (e.target as HTMLInputElement).value })}
                 onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter") void commitRename(); if (e.key === "Escape") { setRenaming(null); activeLive()?.focus(); } }}
                 onBlur={() => void commitRename()} />
-            ) : <span class="tlabel">{tabLabel(t)}</span>}
+            ) : <span class="tlabel">{name}{dup > 0 && <span class="tdup"> {dup}</span>}</span>}
             {ids.length > 1 && <span class="tcount">{ids.length}</span>}
             <button type="button" class="tclose" aria-label={`Close ${tabLabel(t)}`} onClick={(e) => { e.stopPropagation(); void closeTab(t.key); }}><Icon name="x" size={11} /></button>
           </div>
         );
       })}
+      </div>
       <IconButton icon="plus" label={`New tab (${sk("newTab")})`} onClick={() => void newSession()} disabled={busy} />
       <IconButton icon="down" label="New tab from a profile" onClick={(e: MouseEvent) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setNewMenu({ x: r.left, y: r.bottom + 4 }); }} disabled={busy} />
       {busy && <Spinner />}
