@@ -22,6 +22,8 @@ import {
   isRuntimeWindow, layout, maxPanes, motionPref, openCore, replaceLayout, resolvedTheme, setSidebarTint, setSidebarTransparency, setTheme, sidebarCollapsed, sidebarHidden, sidebarTint,
   sidebarTransparency, themePref, type ThemePref,
 } from "../state/store";
+import { frameOptionNote, frameSupports, type SidebarOption } from "./frames/capabilities";
+import { packById, themePackPref } from "../state/themePack";
 import { setSidebarLayout, sidebarLayout } from "../state/sidebar";
 import { LAYOUTS, type SidebarLayout } from "../state/sidebarModel";
 import type { SidebarTint } from "../state/sidebarTint";
@@ -234,6 +236,11 @@ export function QuickStylePanel() {
 
   const pref = motionPref.value;
   const vibrantMac = document.documentElement.classList.contains("mini-vibrant") && document.documentElement.classList.contains("mini-macos");
+  // A theme pack's frame draws its own side surface: the sidebar options it ignores are left out, and one line says
+  // why, as in Settings › Appearance (frame/frames/capabilities.ts, audit D-08).
+  const frame = packById(themePackPref.value)?.frame ?? "classic";
+  const can = (o: SidebarOption) => frameSupports(frame, o);
+  const sidebarNote = frameOptionNote(frame);
   const transparency = sidebarTransparency.value ?? 100;
   const collapsed = sidebarCollapsed.value || sidebarHidden.value;
   const sbItems = [...SIDEBAR_LAYOUTS, ...(SIDEBAR_LAYOUTS.includes(sidebarLayout.value) ? [] : [sidebarLayout.value])].map((id) => ({ value: id, label: LAYOUTS.find((x) => x.id === id)?.label ?? id }));
@@ -283,13 +290,14 @@ export function QuickStylePanel() {
           <ThisAppSection />
 
           <Section title="Sidebar" id="sidebar">
-            <Row label="Layout"><Segmented<SidebarLayout> label="Sidebar layout" value={sidebarLayout.value} onChange={(v) => setSidebarLayout(v, "default")} items={sbItems} /></Row>
-            <Row label="Width"><Segmented<"full" | "rail"> label="Sidebar" value={collapsed ? "rail" : "full"} onChange={(v) => { sidebarHidden.value = false; sidebarCollapsed.value = v === "rail"; }} items={[{ value: "full", label: "Expanded" }, { value: "rail", label: "Collapsed" }]} /></Row>
-            <Row label="Tint">
+            {sidebarNote && <p class="qs-note">{sidebarNote}</p>}
+            {can("layout") && <Row label="Layout"><Segmented<SidebarLayout> label="Sidebar layout" value={sidebarLayout.value} onChange={(v) => setSidebarLayout(v, "default")} items={sbItems} /></Row>}
+            {can("collapse") && <Row label="Width"><Segmented<"full" | "rail"> label="Sidebar" value={collapsed ? "rail" : "full"} onChange={(v) => { sidebarHidden.value = false; sidebarCollapsed.value = v === "rail"; }} items={[{ value: "full", label: "Expanded" }, { value: "rail", label: "Collapsed" }]} /></Row>}
+            {can("colour") && <Row label="Tint">
               <RadioRow<SidebarTint> class="qs-swatches tint" label="Sidebar colour" value={sidebarTint.value} items={TINTS} onChange={setSidebarTint}
                 render={(it) => <span class={`qs-sw${it.value === "clear" ? " clear" : ""}`} aria-hidden="true" style={it.value === "clear" ? undefined : { background: TINTS.find((t) => t.value === it.value)!.color }} />} />
-            </Row>
-            {vibrantMac && (
+            </Row>}
+            {vibrantMac && can("transparency") && (
               <Row label="Glass">
                 <input class="qs-range" type="range" min="0" max="100" step="1" aria-label="Sidebar transparency" value={transparency} onInput={(e) => setSidebarTransparency(Number(e.currentTarget.value))} />
                 <span class="qs-val">{transparency}%</span>

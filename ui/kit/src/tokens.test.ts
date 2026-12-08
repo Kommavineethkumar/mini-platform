@@ -189,18 +189,29 @@ describe("materials (NU9)", () => {
     expect(code).not.toMatch(/filter:\s*url\(/);
   });
 
-  it("keeps text readable over any page: 4.5:1 for ink on thin, for muted text on regular and chrome", () => {
+  // No blur is assumed: the blur may not be painted (native page views, headless WebKit), so the worst case behind a
+  // glyph is a sharp black glyph on white or the reverse.
+  it("keeps text readable over any page with no blur: 4.5:1 for ink and muted text on every level", () => {
     const fails: string[] = [];
     for (const theme of ["light", "dark"] as const) {
       const ink = solid(theme, "--ink"), muted = solid(theme, "--muted");
-      for (const [level, text, name] of [["--mat-thin", ink, "ink"], ["--mat-regular", muted, "muted"], ["--mat-chrome", muted, "muted"]] as const) {
+      for (const level of LEVELS) for (const [text, name] of [[ink, "ink"], [muted, "muted"]] as const) {
         const tint = parseColor(token(theme, level))!;
         for (const page of [BLACK, WHITE]) {
-          const surface = blendOver(tint.rgb, tint.alpha, page); // the blur of a flat page is the page
-          const r = contrastRatio(text, surface);
+          const r = contrastRatio(text, blendOver(tint.rgb, tint.alpha, page));
           if (r < 4.5) fails.push(`${theme} ${name} on ${level} over ${hex(page)}: ${round(r)}:1`);
         }
       }
+    }
+    expect(fails).toEqual([]);
+  });
+
+  it("keeps the page from reading through with no blur: black-on-white behind a material shows at most 1.2:1", () => {
+    const fails: string[] = [];
+    for (const theme of ["light", "dark"] as const) for (const level of LEVELS) {
+      const tint = parseColor(token(theme, level))!;
+      const ghost = contrastRatio(blendOver(tint.rgb, tint.alpha, BLACK), blendOver(tint.rgb, tint.alpha, WHITE));
+      if (ghost > 1.2) fails.push(`${theme} ${level}: page text behind reads at ${round(ghost)}:1`);
     }
     expect(fails).toEqual([]);
   });
@@ -471,5 +482,11 @@ describe("menu rows under the pointer", () => {
     const coloured = rules.filter((r) => /(^|[;\s])color\s*:/.test(r) && !/HighlightText/.test(r));
     expect(coloured.length).toBeGreaterThanOrEqual(2);
     for (const r of coloured) expect(r).toMatch(/color\s*:\s*var\(--on-accent,\s*#fff\)/);
+  });
+});
+
+describe("shortcut chip on a filled button", () => {
+  it("takes the button's own label colour, not muted ink on the accent fill", () => {
+    expect(css).toMatch(/\.btn\.primary \.kbd, \.btn\.danger \.kbd\{color:inherit;/);
   });
 });

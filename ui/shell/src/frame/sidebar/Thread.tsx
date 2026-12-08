@@ -139,8 +139,13 @@ export function ThreadHeader() {
   const s = strip.value;
   const acts = v.appId && s && !s.preview && s.appId === v.appId ? [...s.model.visible, ...s.model.more].slice(0, 3) : [];
   const name = v.appId ? appById.value.get(v.appId)?.manifest.name ?? appName(v.appId) : "";
+  const f = focused.value;
+  const corePage = !v.appId && f && f.appId === CORE ? pageTitle(f.viewId) : "";
   return (
     <div class="th-head" style={{ "--th-accent": accentVar(v.appId) }}>
+      {/* The row is always there, so the list below never jumps when focus moves to a core page or is still settling:
+          the app (icon, name, quick actions), else the core page's title, else an empty row of the same height. */}
+      {!v.appId && <div class="th-app" aria-hidden={corePage ? undefined : "true"}>{corePage && <span class="nm">{corePage}</span>}</div>}
       {v.appId && (
         <div class="th-app">
           <AppIcon src={api.iconUrl(v.appId)} size={16} fallback="box" />

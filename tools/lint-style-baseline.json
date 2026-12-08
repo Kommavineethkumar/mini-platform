@@ -879,9 +879,9 @@
     "ui/shell/src/styles.css": {
       "color": 42,
       "fontSize": 12,
-      "radius": 5,
+      "radius": 4,
       "spacing": 19,
-      "shadow": 11,
+      "shadow": 10,
       "zIndex": 18
     }
   },

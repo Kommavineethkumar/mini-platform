@@ -144,21 +144,35 @@ export function rankItems(items: PaletteItem[], query: string, scope: Scope = "a
  * Settings, not an agent action that mentions settings; "Revert layout to original", which the layout editor tells people to
  * type, must never run an agent action). An exact title wins at any length; a beginning needs 4+ characters. Exact beats a
  * beginning, a command beats a page, and among pages the shortest title wins ("Settings" before "Settings · Appearance").
- * A command whose title ends with the query as a whole word counts as a beginning ("inbox" leads with "Open inbox").
+ * A command whose title ends with the query as a whole word counts as a beginning ("inbox" leads with "Open inbox"), and
+ * so does a command (shell or system) whose title words the query names in any order ("toggle theme"). An app ranks like
+ * a page: typing its name opens it ("Vault" opens Vault, not the "Vault status widget" action).
  * Otherwise the groups are returned unchanged.
  */
 export function pinCommandTitleMatch<G extends { items: PaletteItem[] }>(groups: G[], query: string): G[] {
   const q = norm(query).trim().replace(/\s+/g, " ");
   if (!q) return groups;
-  const pinnable = (i: PaletteItem) => i.id.startsWith("command:") || i.id.startsWith("page:");
+  const command = (i: PaletteItem) => i.id.startsWith("command:") || i.id.startsWith("system:");
+  const tokens = q.split(" ");
   const rank = (i: PaletteItem): number => {
-    if (!pinnable(i)) return 0;
-    const t = norm(i.title).trim().replace(/\s+/g, " ");
     const page = i.id.startsWith("page:");
-    if (t === q) return page ? 3 : 4;
-    if (q.length >= 4 && t.startsWith(q)) return page ? 1 : 2;
+    // an app named in full ("Vault", "Notes") opens the app, not an action that mentions it
+    const app = i.kind === "app" && i.id.startsWith("app:");
+    if (!page && !app && !command(i)) return 0;
+    const t = norm(i.title).trim().replace(/\s+/g, " ");
+    if (t === q) return page || app ? 3 : 4;
+    if (q.length >= 4 && t.startsWith(q)) return page || app ? 1 : 2;
+    if (app) return 0;
     // a command named by its object ("inbox" for "Open inbox"): frames without a top bar reach it only from here
     if (!page && q.length >= 4 && t.endsWith(` ${q}`)) return 2;
+    // a command named in its own words, in any order ("toggle theme" for "Toggle Light / Dark Appearance", whose
+    // keywords say "theme"): every word starts a title word or is one of its keywords, and at least one is in the title
+    if (!page && tokens.length >= 2 && tokens.every((w) => w.length >= 3)) {
+      const words = t.split(/[\s./_\-:]+/).filter(Boolean);
+      const keys = new Set((i.keywords ?? []).map((k) => norm(k)));
+      const inTitle = (w: string) => words.some((x) => x.startsWith(w));
+      if (tokens.some(inTitle) && tokens.every((w) => inTitle(w) || keys.has(w))) return 2;
+    }
     return 0;
   };
   let best: { gi: number; hit: PaletteItem; r: number } | null = null;
