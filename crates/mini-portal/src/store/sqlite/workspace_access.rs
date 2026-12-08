@@ -80,4 +80,10 @@ impl WorkspaceAccessTx for SqliteTx<'_> {
             params![id, status, by, at],
         )? > 0)
     }
+    fn access_request_withdraw(&mut self, id: &str, user_id: &str) -> MiniResult<bool> {
+        Ok(self.exec(
+            "DELETE FROM workspace_access_requests WHERE id = ?1 AND user_id = ?2 AND status = 'pending'",
+            params![id, user_id],
+        )? > 0)
+    }
 }

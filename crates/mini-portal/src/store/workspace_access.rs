@@ -32,4 +32,7 @@ pub trait WorkspaceAccessTx {
     fn access_requests_for_user(&mut self, org_id: &str, user_id: &str) -> MiniResult<Vec<WorkspaceAccessRequest>>;
     /// Records the decision on a request that is still pending; `false` when it already had one.
     fn access_request_decide(&mut self, id: &str, status: &str, by: &str, at: i64) -> MiniResult<bool>;
+    /// Removes the person's own request while it is still pending; `false` when it is not theirs or was decided.
+    /// The audit log keeps the record that it was asked and withdrawn.
+    fn access_request_withdraw(&mut self, id: &str, user_id: &str) -> MiniResult<bool>;
 }

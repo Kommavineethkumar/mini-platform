@@ -12,6 +12,12 @@ pub(super) fn routes() -> Router<PortalState> {
         .route("/orgs/{org}/workspace-access", get(overview))
         .route("/workspaces/{ws}/access-requests", get(list_pending).post(request))
         .route("/workspaces/{ws}/access-requests/{id}/decision", post(decide))
+        .route("/workspaces/{ws}/access-requests/{id}/withdraw", post(withdraw))
+}
+
+async fn withdraw(State(s): State<PortalState>, Auth(c): Auth, Path((ws, id)): Path<(String, String)>) -> ApiResult {
+    let user = c.user.clone();
+    Ok(Json(s.store.write(move |tx| svc::withdraw(tx, &user, &ws, &id)).await?))
 }
 
 async fn overview(State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>) -> ApiResult {

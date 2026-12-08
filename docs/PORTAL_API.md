@@ -1104,8 +1104,10 @@ workspace's admins or, with none, the org's admins. Counts, projects and members
 | `POST /workspaces/{ws}/access-requests` | active non-guest org member | `{request, approvers}`. 409 when already a member or an org admin; asking again while one is pending returns it (idempotent); 403 for a guest; 404 outside the org |
 | `GET /workspaces/{ws}/access-requests` | workspace admin, org admin | `{requests:[…pending, each with requester {userId,name,email}]}`; 403 for members, 404 for non-members |
 | `POST /workspaces/{ws}/access-requests/{id}/decision` `{decision:"approve"\|"deny"}` | workspace admin, org admin | approve adds the person as a workspace `member`; audit `workspace.access_request.decide`; 409 once decided or if the requester left the org |
+| `POST /workspaces/{ws}/access-requests/{id}/withdraw` | the requester only | `{withdrawn:true, id}`; removes the pending request from every queue; audit `workspace.access_request.withdraw`. Anyone else's request (workspace and org admins included; they deny instead), or a wrong workspace in the path, is 404; a decided request is 409 and its outcome stays |
 
-A request is audited as `workspace.access_request`. A denied person may ask again.
+A request is audited as `workspace.access_request`. A denied person may ask again, and so may one who withdrew. The
+requester's own list (`mine`) never says who decided: `decidedBy` is kept for the audit log only.
 
 ## Workspace kits (Prompt 26)
 

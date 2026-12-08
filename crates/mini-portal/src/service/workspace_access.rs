@@ -176,3 +176,23 @@ pub fn decide(tx: &mut dyn Tx, user: &User, ws: &str, id: &str, input: DecisionI
     done.decided_at = Some(at);
     Ok(json!({"request": request_json(&done)}))
 }
+
+/// `POST /workspaces/{ws}/access-requests/{id}/withdraw`: the requester takes back their own pending request. Anyone
+/// else's request answers `404`, as if it were not there (workspace admins deny instead); a decided one is `409`.
+pub fn withdraw(tx: &mut dyn Tx, user: &User, ws: &str, id: &str) -> MiniResult<Value> {
+    let w = super::orgs::find_ws(tx, ws)?;
+    perm::require(tx, user, Perm::ReadOrg, &Target::Org(w.org_id.clone()))?;
+    let r = tx
+        .access_request_by_id(id)?
+        .filter(|r| r.workspace_id == w.id && r.user_id == user.id)
+        .ok_or_else(|| MiniError::not_found("Access request not found."))?;
+    if r.status != "pending" {
+        return Err(conflict(format!("This request was already {}.", r.status)));
+    }
+    if !tx.access_request_withdraw(&r.id, &user.id)? {
+        return Err(conflict("This request was already decided."));
+    }
+    audit(tx, Some(&w.org_id), Some(user), "workspace.access_request.withdraw", "workspace", &w.id,
+          json!({"requestId": r.id, "workspaceId": w.id}))?;
+    Ok(json!({"withdrawn": true, "id": r.id}))
+}

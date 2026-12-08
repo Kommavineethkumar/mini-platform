@@ -153,3 +153,62 @@ fn with_no_workspace_admin_the_org_admins_are_named() {
     let support = v["available"].as_array().unwrap().iter().find(|a| a["name"] == "Support").unwrap();
     assert_eq!(support["approvers"], json!(["Admin"]));
 }
+
+fn withdraw(ws: &str, id: &str) -> String {
+    format!("/workspaces/{ws}/access-requests/{id}/withdraw")
+}
+
+#[test]
+fn the_requester_withdraws_their_own_pending_request_and_can_ask_again() {
+    let p = start();
+    let c = crew(&p);
+    let r = p.ok(p.post(&ask(&c.w.eng), &c.outsider, json!({})));
+    let id = r["request"]["id"].as_str().unwrap().to_string();
+    let done = p.ok(p.post(&withdraw(&c.w.eng, &id), &c.outsider, json!({})));
+    assert_eq!(done["withdrawn"], true);
+    // It leaves the admin's queue and the requester's own list; the workspace is askable again.
+    assert!(p.ok(p.get(&ask(&c.w.eng), &c.priya))["requests"].as_array().unwrap().is_empty());
+    assert!(overview(&p, &c.w.org, &c.priya)["toDecide"].as_array().unwrap().is_empty());
+    let v = overview(&p, &c.w.org, &c.outsider);
+    assert!(v["mine"].as_array().unwrap().is_empty(), "{v}");
+    assert_eq!(v["available"][0]["request"], Value::Null);
+    let audit = p.ok(p.get(&format!("/orgs/{}/audit?action=workspace.access_request.withdraw&limit=10", c.w.org), &c.w.op));
+    assert_eq!(audit["audit"][0]["detail"]["requestId"], json!(id));
+    // Withdrawing twice finds nothing; asking again makes a new request.
+    assert_eq!(p.post(&withdraw(&c.w.eng, &id), &c.outsider, json!({})).0, 404);
+    let again = p.ok(p.post(&ask(&c.w.eng), &c.outsider, json!({})));
+    assert_ne!(again["request"]["id"], json!(id));
+}
+
+#[test]
+fn nobody_else_can_withdraw_a_request_and_a_decided_one_stays() {
+    let p = start();
+    let c = crew(&p);
+    let r = p.ok(p.post(&ask(&c.w.eng), &c.outsider, json!({})));
+    let id = r["request"]["id"].as_str().unwrap().to_string();
+    // Not the requester: not found, whether a plain member or the people who decide (they deny instead).
+    for who in [&c.rahul, &c.priya, &c.w.op] {
+        assert_eq!(p.post(&withdraw(&c.w.eng, &id), who, json!({})).0, 404);
+    }
+    // The wrong workspace in the path does not find it either.
+    assert_eq!(p.post(&withdraw(&c.w.support, &id), &c.outsider, json!({})).0, 404);
+    assert_eq!(overview(&p, &c.w.org, &c.outsider)["mine"][0]["status"], "pending");
+    // Once approved, withdrawing is refused and the membership stays.
+    p.ok(p.post(&decide(&c.w.eng, &id), &c.priya, json!({"decision": "approve"})));
+    assert_eq!(p.post(&withdraw(&c.w.eng, &id), &c.outsider, json!({})).0, 409);
+    assert_eq!(p.get(&format!("/workspaces/{}", c.w.eng), &c.outsider).0, 200);
+    assert_eq!(overview(&p, &c.w.org, &c.outsider)["mine"][0]["status"], "approved");
+}
+
+#[test]
+fn the_requester_never_learns_who_decided_their_workspace_request() {
+    let p = start();
+    let c = crew(&p);
+    let r = p.ok(p.post(&ask(&c.w.eng), &c.outsider, json!({})));
+    let id = r["request"]["id"].as_str().unwrap().to_string();
+    p.ok(p.post(&decide(&c.w.eng, &id), &c.priya, json!({"decision": "deny"})));
+    let mine = &overview(&p, &c.w.org, &c.outsider)["mine"][0];
+    assert_eq!(mine["status"], "denied");
+    assert!(mine.get("decidedBy").is_none(), "{mine}");
+    assert!(!mine.to_string().contains("priya"), "{mine}");
+}
