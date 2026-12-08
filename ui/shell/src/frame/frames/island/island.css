@@ -22,6 +22,11 @@
   --is-fill: color-mix(in srgb, var(--ink) 6%, transparent);
   /* The island: its distance from the window's bottom, its height closed (6 + 44 + 6), and the room the stage keeps under it. */
   --is-gap: 16px; --is-h: 56px; --is-clear: 12px;
+  /* The mock's chrome type is core.css's body: 15px/1.55 with no tracking. The line height and tracking are the mock's (the shell's body is 1.45
+     with a little negative tracking, which no token undoes); 15px is the well's text, its input inheriting the body. */
+  --is-lh: 1.55; --is-well-fs: calc(15px * var(--text-scale, 1));
+  /* The tag is a pill of half its 28px height: a fixed shape, not the pack's radius (--r-2xl is 14px x the pack's scalar). */
+  --is-tag-r: 14px;
   /* frames.css: no sidebar and no top bar; the stage ends above the island, the page gradient shows behind both. */
   --frame-left: 0px; --frame-top: 0px; --frame-bottom: calc(var(--is-gap) + var(--is-h) + var(--is-clear));
   --frame-ground: transparent; --frame-pane-radius: 0; --frame-field-grow: 1;
@@ -43,6 +48,7 @@
 :root[data-frame="island"] .shell { background: var(--is-back); }
 
 /* ───────────── the island ───────────── */
+:root[data-frame="island"] :is(.is-isle, .is-tag, .is-row h3) { line-height: var(--is-lh); letter-spacing: normal; }
 :root[data-frame="island"] .is-isle {
   position: absolute; z-index: 6; left: 50%; bottom: calc(var(--is-gap) + var(--safe-bottom, 0px)); translate: -50% 0;
   display: flex; flex-direction: column; width: min(100% - 24px, 760px); border-radius: 28px; color: var(--ink);
@@ -94,24 +100,26 @@
 }
 :root[data-frame="island"] .is-well[data-hosted] { display: contents; }
 :root[data-frame="island"] .is-ttl {
-  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(14px * var(--text-scale, 1)); color: var(--faint);
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--is-well-fs); color: var(--faint);
 }
 /* back, forward and reload: round, beside the well and outside its fill */
 :root[data-frame="island"] .is-nav { grid-area: nav; display: flex; align-items: center; }
-:root[data-frame="island"] .is-nav .bb-left { gap: var(--sp-1); }
+:root[data-frame="island"] .is-nav .bb-left { gap: 0; margin: 0; }
 :root[data-frame="island"] .is-nav .bb-left > button { width: 36px; height: 36px; border-radius: var(--r-round); color: var(--faint); }
+:root[data-frame="island"] .is-nav .bb-left > button svg { width: 18px; height: 18px; }
 /* The hosted well: one filled pill 44px tall with the mock's padding, holding the address and, at its right end, the page items
    (the star); its focus is worn by the fill. The address inside is bare and takes the free width. */
 :root[data-frame="island"] .is-field {
-  grid-area: well; display: flex; align-items: center; gap: var(--sp-1); min-width: 0; height: 44px; padding: 0 var(--sp-15) 0 18px; border-radius: 22px;
+  grid-area: well; display: flex; align-items: center; gap: var(--sp-05); min-width: 0; height: 44px; padding: 0 var(--sp-15) 0 18px; border-radius: 22px;
   background: var(--is-fill); --frame-field-grow: 1;
 }
 :root[data-frame="island"] .is-field:focus-within { box-shadow: inset 0 0 0 1.5px var(--ink); }
 :root[data-frame="island"] .is-field .bb-left { min-width: 0; }
 :root[data-frame="island"] .is-field .bb-pill {
-  max-width: none; height: 44px; margin-left: 0; padding: 0; color: var(--ink); font-size: calc(14px * var(--text-scale, 1));
+  max-width: none; height: 44px; margin-left: 0; padding: 0; color: var(--ink); font-size: var(--is-well-fs);
 }
-:root[data-frame="island"] .is-field .bb-right > button, :root[data-frame="island"] .is-field .bb-right .bb-btn { border-radius: var(--r-round); }
+:root[data-frame="island"] .is-field .bb-right > button, :root[data-frame="island"] .is-field .bb-right .bb-btn { width: 32px; height: 32px; border-radius: var(--r-round); }
+:root[data-frame="island"] .is-field .bb-right svg { width: 18px; height: 18px; }
 
 /* ───────────── the shelf: tabs, chats, the app's lists and apps, folded into the island until the pearl opens it ───────────── */
 :root[data-frame="island"] .is-shelf {
@@ -183,13 +191,13 @@
 :root[data-frame="island"] .is-key {
   flex: none; display: flex; align-items: center; gap: var(--sp-2); height: 36px; padding: 0 var(--sp-3); border-radius: 18px; font-size: calc(13px * var(--text-scale, 1)); color: var(--muted);
 }
-:root[data-frame="island"] .is-key kbd { font-family: inherit; font-size: calc(12px * var(--text-scale, 1)); font-weight: var(--fw-medium); color: var(--faint); }
+:root[data-frame="island"] .is-key kbd { font-family: inherit; font-size: calc(12px * var(--text-scale, 1)); font-weight: var(--fw-medium); line-height: var(--lh-flat); color: var(--faint); }
 
 /* ───────────── a pane head: the tag, on its own row of the page gradient ───────────── */
 :root[data-frame="island"] .is-head { display: grid; place-items: center; height: 52px; min-width: 0; }
 :root[data-frame="island"] .is-tag {
   position: relative; display: flex; align-items: center; gap: var(--sp-2); max-width: calc(100% - 32px); height: 28px; margin: 0; padding: 0 var(--sp-3);
-  border: 0; border-radius: var(--r-2xl); background: var(--is-glass); -webkit-backdrop-filter: blur(22px) saturate(1.7); backdrop-filter: blur(22px) saturate(1.7);
+  border: 0; border-radius: var(--is-tag-r); background: var(--is-glass); -webkit-backdrop-filter: blur(22px) saturate(1.7); backdrop-filter: blur(22px) saturate(1.7);
   box-shadow: var(--is-edge); font: inherit; font-size: calc(12px * var(--text-scale, 1)); font-weight: var(--fw-medium); white-space: nowrap; color: var(--faint);
 }
 :root[data-frame="island"] button.is-tag { cursor: pointer; }
@@ -209,12 +217,13 @@
 :root[data-frame="island"][data-pointer="coarse"] .is-row { grid-template-columns: 84px minmax(0, 1fr) 44px; }
 :root[data-frame="island"][data-pointer="coarse"] :is(.is-me, .is-key) { height: 44px; }
 :root[data-frame="island"][data-pointer="coarse"] .is-nav .bb-left > button { width: 44px; height: 44px; }
+:root[data-frame="island"][data-pointer="coarse"] .is-field .bb-right > button, :root[data-frame="island"][data-pointer="coarse"] .is-field .bb-right .bb-btn { width: 44px; height: 44px; }
 /* The tag's button is 44px tall for a finger and its 28px glass pill is drawn inside it, centred where the pill sits for a mouse. */
 :root[data-frame="island"][data-pointer="coarse"] .is-tag {
   height: 44px; isolation: isolate; background: none; -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none;
 }
 :root[data-frame="island"][data-pointer="coarse"] .is-tag::before {
-  content: ""; position: absolute; inset: 8px 0; z-index: -1; border-radius: var(--r-2xl); background: var(--is-glass);
+  content: ""; position: absolute; inset: 8px 0; z-index: -1; border-radius: var(--is-tag-r); background: var(--is-glass);
   -webkit-backdrop-filter: blur(22px) saturate(1.7); backdrop-filter: blur(22px) saturate(1.7); box-shadow: var(--is-edge);
 }
 :root[data-frame="island"][data-pointer="coarse"][data-fo-glass="false"] .is-tag::before {

@@ -155,3 +155,69 @@ Measured (Playwright, 1280/390, light/dark, closed/open): borderRadius diffs 54 
 - Not run: lint/tests. r-xl still used at line 121 (.mt-add), unchecked.
 
 Tools: sheet/cmp.mjs (fixed PROPS arg bug); diff in sheet/after-diff.txt.
+
+
+---
+
+# Island (Pearl)
+
+# Island (Pearl) — frame fidelity report
+
+Edited only `ui/shell/src/frame/frames/island/island.css`. Not committed. Scripts and screenshots are in `scratchpad/island/`.
+
+## Mock files used
+`ui/mock/designs/pearl.html`, `pearl.css`, `pearl.js`, on `ui/mock/core/core.css` (body `15px/1.55`, `button, input { font: inherit }`). Light/dark is set through `localStorage['mini.core.theme']`, which is the default branch of `mockPage()`. The pack is `ui/shell/src/themes/pearl/theme.json` (`radius` 1.35). The research doc was not read separately. I measured against the mock instead.
+
+## Measured
+`measure.mjs` loads the mock and the lab at 1280 and 390 (light and dark, shelf open), dumps computed style and box for about 30 mapped pairs, and prints the differences. Colours are normalised from `color(srgb …)` to `rgba`.
+- Already equal before my edits: the island (width, 56px height, radius 28, glass, edge, blur), the bar padding and grid, the orb and pearl, the tools, the shelf, rows, run padding and mask, pills, dot, x, foot, avatar, and the tag's geometry, type and colour.
+- Dark and 390 show the same set of differences as light, plus those listed under Remaining.
+
+## Fixes
+| property | element | mock | frame before | after | status |
+|---|---|---|---|---|---|
+| gap between nav buttons | `.is-nav .bb-left` | 0 (3×36 = 108 wide) | `--sp-1` (4px) plus the Browser's own 2px left margin, so 118 | `gap: 0; margin: 0` → 108 | fixed |
+| nav icon size | `.is-nav .bb-left > button svg` | 18px | 16px | 18px | fixed |
+| gap inside the well | `.is-field` | 2px | 4px | `--sp-05` | fixed |
+| well text size | `.is-field .bb-pill`, `.is-ttl` | 15px (input inherits the body) | 14px | `--is-well-fs` (15px × text-scale) | fixed |
+| field's right-hand buttons | `.is-field .bb-right` buttons | 32×32, svg 18 (`.in`) | 26×26, svg 15 | 32, svg 18 (44 under coarse pointer) | fixed |
+| `kbd` line height | `.is-key kbd` | `font: 500 12px/1` | 1.45 (17.4px) | `--lh-flat` | fixed |
+| chrome tracking | `.is-isle`, `.is-tag`, `.is-row h3` | normal | -0.004em inherited (h3 -0.011em) | `letter-spacing: normal` | fixed |
+| chrome line height | same | 1.55 | 1.45 | `--is-lh` | fixed (inherited, so invisible except `row h3`'s position, which moved 0.6px) |
+| tag radius | `.is-tag`, coarse `.is-tag::before` | 14px | `var(--r-2xl)` = 18.9px at 1.35 | `--is-tag-r` = 14px | fixed |
+
+After the edits, the field box is 428/508×44 against the mock's well at 428/508×44. The nav is 108 wide in both.
+
+## New custom properties
+All in `:root[data-frame="island"]`, with comments.
+- `--is-lh: 1.55` — mock body line height. `--lh` is 1.45 and `--lh-loose` 1.65.
+- `--is-well-fs: calc(15px * var(--text-scale, 1))` — no `--fs-*` token is 15px (token sizes are 13, 14 and 16).
+- `--is-tag-r: 14px` — see below.
+
+## Radius-scalar decisions
+Pearl's `radius` is 1.35, so `--r-xs` through `--r-2xl` scale and `--r-3xl`, `--r-round` and `--r-pill` do not.
+- Tag (and its coarse `::before`) used `--r-2xl` (14px × 1.35 = 18.9px). The mock's 14px is half the tag's 28px height, a fixed pill and not `--m-r`. Now a named fixed property. This was a computed-value difference only, because CSS clamps 18.9px to 14px at a 28px height.
+- `--r-3xl` (16px, unscaled) is kept for the pill and hit (`border-radius` 16px in the mock), and `--r-round` for the circles.
+- The 28px island, 22px well, 20px `me` and 18px `key` radii are still literals. They are fixed shapes (half of each height) and are correctly not scaled. I did not rename them.
+- The mock's `--m-r: 16px` is unused by the chrome.
+
+## Pack changes proposed
+- None needed for the chrome. The dark `--is-edge` is built from `--ink` and `--ground`, so it comes out as `rgba(241,242,244,…)` and `rgba(11,12,14,.85)` against the mock's white and black. This is sub-perceptible. If exactness is wanted, a pack `x-` token for the edge colour would be needed.
+
+## Shared-file changes proposed
+- None. The `ISLAND` constants in `frames.browser.mjs` (760, 56, 16, 28, 12, 28, 12) are unchanged by my edits. The 390 `heightNarrow` is also unchanged.
+
+## Remaining differences
+- The mock's well is an `<input>` with a star. The frame hosts the real Browser field, which has a lock button (24px) and text padding `0 9px 0 7px`, so the address text starts about 28px further right. This is structure (the shell's Browser).
+- Frame pills have no 16px icon where the mock has one (`.hit svg`), so the pills are 24px narrower. This is content.
+- `key` label is "Search⌘K" in the frame and "Search ⌘ K" in the mock, in a different font stack, so it is 2.8px narrower. This is content.
+- `ib`, `add` and `x` have `border-radius` 0 on the element and the circle on `::after`, because the shell's hit-box mechanism draws them that way. The drawn sizes (36, 32, 24) match.
+- A title-only well (non-hosted) has padding `0 18px`. The mock has `0 6px 0 18px`, because buttons sit at its right. No buttons are there, so symmetrical padding is kept.
+- The `me` container's font size is 15px in the mock and 13px in the frame, but its children set their own sizes. Not visible.
+- At 390 the `.nav` container is stretched in the mock and content-sized in the frame. Not visible.
+
+## Verified vs inferred
+- Verified by measurement: every row under Fixes (before and after, 1280 light; the dark and 390-light runs after the edits).
+- Verified by screenshot: `scratchpad/island/a1280lo.frame.png` looks right with the shelf open.
+- Inferred by reading only: the coarse-pointer 44px rule for the field buttons (I did not emulate a touch device). I added it because the shell's own rule was losing to my 32px at higher specificity. Run the harness (`frames.browser.mjs` coarse checks) to confirm.
+- Not run (forbidden): vitest, the style-lint baseline, the frames harness.
