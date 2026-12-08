@@ -805,6 +805,32 @@ describe("6 · Continue, Retry and Edit & resend", () => {
     expect(root.textContent).toContain("On it.");
   });
 
+  it("does not close or resend an edited message while the input method is composing", async () => {
+    const { c, data } = await setup();
+    const original = chat([user("m1", "Original"), runItem("i1", "r1")],
+      [{ role: "user", content: "Original" }, assistant("Reply of r1.")], { lastRunId: "r1", lastStatus: "done" });
+    await seed(c, original, [run("r1", { prompt: "Original" })]);
+    await show(c);
+    await act(() => { root.querySelector<HTMLButtonElement>('button[aria-label="Edit and resend this message"]')!.click(); });
+    const box = root.querySelector<HTMLTextAreaElement>(".msg-user-edit textarea")!;
+    await type(box, "候補を確認");
+    const press = async (options: KeyboardEventInit) => {
+      const event = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...options });
+      await act(() => { box.dispatchEvent(event); });
+      return event.defaultPrevented;
+    };
+    expect(await press({ key: "Escape", isComposing: true })).toBe(false);
+    expect(await press({ key: "Enter", metaKey: true, keyCode: 229 })).toBe(false);
+    expect(await press({ key: "Enter", ctrlKey: true, repeat: true })).toBe(true);
+    expect(root.querySelector(".msg-user-edit textarea")).toBe(box);
+    expect(box.value).toBe("候補を確認");
+    expect((data.get("conv:conv_1") as Conversation).items).toEqual(original.items);
+    expect(await press({ key: "Enter", ctrlKey: true })).toBe(true);
+    await idle(c);
+    const saved = data.get("conv:conv_1") as Conversation;
+    expect(saved.items.filter(i => i.kind === "user").map(i => i.text)).toEqual(["候補を確認"]);
+  });
+
   it("Edit & resend works on a chat whose images storage let go of, and leaves no placeholder behind", async () => {
     const { c, data } = await setup();
     await seed(c, chat([user("m1", "Look at this", [{ kind: "image", label: "shot.png" }]), runItem("i1", "r1"), user("m2", "And now?"), runItem("i2", "r2")], [

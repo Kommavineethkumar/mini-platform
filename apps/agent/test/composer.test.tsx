@@ -297,3 +297,32 @@ describe("an unsent message whose outcome is unknown", () => {
     expect(c.discardRecovered).toHaveBeenCalledWith("kept_1", { resolve: true, unresponsive: true });
   });
 });
+
+it("leaves composing shortcut keys to the input method and sends only on a separate Enter", async () => {
+  const send = vi.fn(async () => true);
+  const c = {
+    followUpDefault: () => "queue", todoItems: () => [], attachSources: () => [], contextMeter: () => null,
+    loadSkills: async () => {}, draftOf: async () => "", saveDraft: () => {}, send,
+  };
+  const state = { conv: { id: "a" }, session: { running: false, queue: [] }, skills: [], models: [], modelsLoaded: false, attachments: [], mode: "ask", thinking: "off" };
+  await act(async () => { render(<Composer c={c as never} s={state as never} />, root); });
+  const input = root.querySelector("textarea")!;
+  const draft = (value: string) => act(() => {
+    input.value = value; input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const press = async (key: string, init: KeyboardEventInit = {}) => {
+    const event = new KeyboardEvent("keydown", { key, ...init, bubbles: true, cancelable: true });
+    await act(() => { input.dispatchEvent(event); });
+    return event.defaultPrevented;
+  };
+  await draft("/com");
+  expect(await press("Tab", { isComposing: true })).toBe(false);
+  expect(input.value).toBe("/com");
+  await draft("候補を確認");
+  expect(await press("Enter", { keyCode: 229 })).toBe(false);
+  expect(await press("Enter", { repeat: true })).toBe(true);
+  expect(send).not.toHaveBeenCalled();
+  expect(input.value).toBe("候補を確認");
+  await press("Enter");
+  expect(send).toHaveBeenCalledExactlyOnceWith("候補を確認", expect.any(Object));
+});

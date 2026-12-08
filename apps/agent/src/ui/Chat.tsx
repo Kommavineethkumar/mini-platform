@@ -153,8 +153,9 @@ const UserMessage = memo(function UserMessage({ c, it, canEdit, versions, busy: 
         <textarea ref={ta} class="inp" autoCorrect="off" aria-label="Edit your message" rows={3} value={text} disabled={busy}
           onInput={(e) => setText(e.currentTarget.value)}
           onKeyDown={(e) => {
+            if (e.isComposing || e.keyCode === 229) return;
             if (e.key === "Escape") { e.preventDefault(); setEditing(false); }
-            else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void save(); }
+            else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); if (!e.repeat) void save(); }
           }} />
         <div class="msg-edit-acts">
           <span class="muted">Sends it again from here: the replies after it are replaced.</span>
