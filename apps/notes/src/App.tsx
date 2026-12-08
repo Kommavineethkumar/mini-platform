@@ -31,7 +31,7 @@ function useBriefPanel(open: boolean) {
 }
 
 /** `trash` is a note in Trash, shown read-only until it is restored. */
-type PurgeChoice = { kind: "all"; reviewed: Pick<NoteView, "id" | "trashedAt">[] } | { kind: "one"; id: string; title: string };
+type PurgeChoice = { kind: "all"; reviewed: Pick<NoteView, "id" | "trashedAt">[] } | ({ kind: "one"; title: string } & Pick<NoteView, "id" | "trashedAt">);
 type Sel = { kind: "none" } | { kind: "new" } | { kind: "note"; id: string } | { kind: "trash"; id: string };
 type Mode = "write" | "split" | "preview";
 const MODES: { value: Mode; label: string }[] = [{ value: "write", label: "Write" }, { value: "split", label: "Split" }, { value: "preview", label: "Preview" }];
@@ -611,16 +611,19 @@ export function App() {
         return;
       }
     }
-    const ids = target.kind === "all" ? target.reviewed.map(note => note.id) : [target.id];
+    const reviewed = target.kind === "all" ? target.reviewed : [target];
     const gone: string[] = [];
     purgeFlight.current = true;
     setError(null);
     setPurging(true);
     try {
-      for (const id of ids) {
+      for (const { id, trashedAt } of reviewed) {
         if (ws !== workspace.current || ws !== mini.context?.workspace) return;
-        const deleted = await api.remove(id, ws, true);
-        if (deleted !== true) throw new Error("The next deletion was not confirmed.");
+        if (typeof trashedAt !== "number" || !Number.isSafeInteger(trashedAt) || trashedAt < 0) {
+          throw new Error("Retry Trash to reload the reviewed timestamp.");
+        }
+        const deleted = await api.remove(id, ws, true, trashedAt);
+        if (deleted !== true) throw new Error("Check Trash before trying again.");
         gone.push(id);
       }
       if (ws === workspace.current && ws === mini.context?.workspace) {
@@ -628,10 +631,10 @@ export function App() {
           ? `${gone.length} reviewed ${gone.length === 1 ? "note" : "notes"} deleted permanently`
           : "Note deleted permanently");
       }
-    } catch {
+    } catch (e) {
       if (ws === workspace.current && ws === mini.context?.workspace) {
         trashRequest.current++;
-        setTrashError(`Confirmed ${gone.length} of ${ids.length} permanent deletions. Check Trash before trying again.`);
+        setTrashError(`Confirmed ${gone.length} of ${reviewed.length} permanent deletions. ${explain(e)}`);
       }
     }
     finally {
@@ -1074,7 +1077,7 @@ export function App() {
                 {compact && <IconButton icon="left" label="Back to notes" onClick={back} />}
                 <span class="grow">{trashed?.title ?? "Deleted note"}</span>
                 <Button size="sm" icon="history" onClick={() => void restoreNote(sel.id)} disabled={!trashed || purging}>Restore</Button>
-                <Button size="sm" kind="danger" icon="trash" onClick={() => trashed && setConfirmPurge({ kind: "one", id: trashed.id, title: trashed.title })} disabled={!trashed || purging}>Delete permanently</Button>
+                <Button size="sm" kind="danger" icon="trash" onClick={() => trashed && setConfirmPurge({ kind: "one", id: trashed.id, title: trashed.title, trashedAt: trashed.trashedAt })} disabled={!trashed || purging}>Delete permanently</Button>
               </div>
               {trashed ? (
                 <div class="preview solo" role="document" aria-label={`Deleted note: ${trashed.title}`} tabIndex={0}><Markdown text={trashed.text} readOnly /></div>
