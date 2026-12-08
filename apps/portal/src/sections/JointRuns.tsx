@@ -33,7 +33,7 @@ function JointRunsView({ account, person, org }: { account: string; person: stri
         right={<Button kind="primary" disabled={proposal.busy || !!proposal.pending} onClick={() => setStarting(true)}>Propose who pays</Button>} />
       {proposal.pending && <Card>
         <p>Saved check for work order {proposal.pending.order} · ceiling {money(proposal.pending.ceiling)}.</p>
-        <Button disabled={proposal.busy} onClick={() => void proposal.check().then(ok => { if (ok) void res.reload(); })}>Check proposal receipt</Button>
+        <Button disabled={proposal.busy} onClick={() => void proposal.check().then(ok => { if (ok) { setStarting(false); void res.reload(); } })}>Check proposal receipt</Button>
       </Card>}
       {proposal.error && <div role="alert">{proposal.error}</div>}
       {proposal.receipt && <p role="status">Proposal recorded for {proposal.receipt.workOrder.id} · ceiling {money(proposal.receipt.ceilingMicros)}.</p>}

@@ -92,10 +92,23 @@ it("does not show or submit a delayed order from a workspace the requester left"
 
 it("keeps the submitted proposal fixed while its confirmation is delayed or unconfirmed", async () => {
   let loseReply!: (reason: Error) => void;
+  let proposalId = "";
+  const checks: string[] = [];
   const pendingReply = new Promise((_, reject) => { loseReply = reject; });
   const workspace = (id: string) => ({ id, name: id, slug: id });
-  fx.request.mockImplementation(async (_account, method, path) => {
-    if (method === "POST") return pendingReply;
+  fx.request.mockImplementation(async (_account, method, path, body) => {
+    if (method === "POST") {
+      proposalId = body.requestId;
+      return pendingReply;
+    }
+    if (path.includes("/joint-runs/")) {
+      checks.push(path);
+      return { jointRun: { id: proposalId, workOrder: { id: "accepted-order" },
+        requestingWorkspace: workspace("first"), producingWorkspace: workspace("producing"), sponsorWorkspace: workspace("sponsor"),
+        ceilingMicros: checks.length === 1 ? 99_000 : 50_000, roles: { requester: true },
+        events: [{ kind: "proposed", by: "asker" }], estimate: { basis: { model: "fixture-model" } },
+      } };
+    }
     if (path.endsWith("/workspaces")) return { workspaces: ["first", "producing", "sponsor"].map(workspace) };
     if (path.endsWith("/joint-runs")) return { jointRuns: [] };
     expect(path).toBe("/workspaces/first/work-orders");
@@ -119,7 +132,7 @@ it("keeps the submitted proposal fixed while its confirmation is delayed or unco
     expect(field<HTMLInputElement | HTMLSelectElement>(name)?.disabled, name).toBe(true);
   }
   expect(button("Cancel")?.disabled).toBe(true);
-  expect(root.getElementsByTagName("main")[0]?.textContent ?? root.textContent).toContain("Sending the reviewed proposal");
+  expect(root.textContent).toContain("Sending the reviewed proposal");
   await act(async () => { button("Cancel")?.click(); button("Propose")?.click(); });
   expect(field<HTMLInputElement>("Cost ceiling (USD)")?.value).toBe("0.05");
   expect(submitted()[0]?.[3]).toMatchObject({ ceilingMicros: 50_000, sponsorWorkspaceId: "sponsor",
@@ -130,9 +143,23 @@ it("keeps the submitted proposal fixed while its confirmation is delayed or unco
   expect(field<HTMLInputElement>("Cost ceiling (USD)")?.value).toBe("0.05");
   expect(button("Propose")?.disabled).toBe(true);
   expect(submitted()).toHaveLength(1);
-  await click("Cancel");
+  await click("Check proposal receipt");
+  await vi.waitFor(() => expect(checks).toHaveLength(1));
+  await vi.waitFor(() => expect(button("Check proposal receipt")?.disabled).toBe(false));
+  expect(field<HTMLInputElement>("Cost ceiling (USD)")?.disabled).toBe(true);
+  expect(root.textContent).not.toContain("Proposal recorded for");
   expect(button("Propose who pays")?.disabled).toBe(true);
-  expect(button("Check proposal receipt")?.disabled).toBe(false);
+
+  await click("Check proposal receipt");
+  await vi.waitFor(() => expect(root.textContent).toContain("Proposal recorded for accepted-order"));
+  expect(field<HTMLInputElement>("Cost ceiling (USD)")).toBeNull();
+  expect(button("Check proposal receipt")).toBeUndefined();
+  expect(checks).toEqual([0, 1].map(() => `/orgs/org/joint-runs/${proposalId}`));
+  expect(submitted()).toHaveLength(1);
+
+  await click("Propose who pays");
+  expect(field<HTMLInputElement>("Cost ceiling (USD)")?.value).toBe("");
+  expect(button("Propose")?.disabled).toBe(true);
 });
 
 if (process.env.MINI_P58_PORTAL) it("recovers proposal, approval and reviewed settlement on a real Portal", async () => {
