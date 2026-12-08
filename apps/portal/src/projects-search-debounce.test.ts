@@ -4,7 +4,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-const spy = vi.hoisted(() => ({ filterRows: vi.fn(), postCheckIn:vi.fn() }));
+const spy = vi.hoisted(() => ({ filterRows: vi.fn(), postCheckIn:vi.fn(), getUpdates:vi.fn(async ():Promise<unknown[]> => []), getMilestones:vi.fn(async ():Promise<unknown[]> => []), deleteUpdate:vi.fn(), deleteMilestone:vi.fn() }));
 vi.mock("./projects", async (orig) => {
   const real = await orig<typeof import("./projects")>();
   spy.filterRows.mockImplementation(real.filterRows);
@@ -13,7 +13,8 @@ vi.mock("./projects", async (orig) => {
 vi.mock("./portal", async (orig) => ({
   ...(await orig<typeof import("./portal")>()),
   orgTasks: async () => [], projects: async () => [], projectSummaries: async () => null,
-  projectUpdates:async () => [], postProjectUpdate:spy.postCheckIn,
+  projectUpdates:spy.getUpdates, postProjectUpdate:spy.postCheckIn, deleteProjectUpdate:spy.deleteUpdate,
+  milestones:spy.getMilestones, deleteMilestone:spy.deleteMilestone,
 }));
 vi.mock("./session", async (orig) => ({
   ...(await orig<typeof import("./session")>()),
@@ -26,6 +27,7 @@ const session = {
 } as never;
 
 const { Projects } = await import("./sections/Projects");
+const { ConfirmHost } = await import("./kitx");
 const { ProjectSheet } = await import("./sections/ProjectSheet");
 const { rollupProjects } = await import("./projects");
 import type { MeWorkspace } from "./types";
@@ -38,7 +40,7 @@ const type = async (value: string) => {
   await act(async () => { input.value = value; input.dispatchEvent(new Event("input", { bubbles: true })); });
 };
 
-beforeEach(() => { vi.useFakeTimers(); });
+beforeEach(() => { vi.useFakeTimers(); spy.getUpdates.mockResolvedValue([]); spy.getMilestones.mockResolvedValue([]); });
 afterEach(() => { render(null, root); vi.useRealTimers(); vi.clearAllMocks(); });
 
 it("filters once for a burst of keystrokes, after the pause", async () => {
@@ -166,4 +168,38 @@ it.skipIf(!process.env.MINI_P196_URL)("keeps a delayed check-in on its disposabl
     expect(root.querySelector("textarea")?.value).toBe(update);
     expect(spy.postCheckIn).toHaveBeenCalledExactlyOnceWith(primary, expect.objectContaining({ body:update }));
   } finally { release(); }
+});
+
+it.each(["updates", "milestones"] as const)("cancels the old %s delete when the project changes", async (tab) => {
+  const rows = rollupProjects({ workspaces:[
+    { id:"eng", name:"Engineering", role:"admin", projects:[{ id:"p1", name:"Release", role:"manager" }] },
+    { id:"support", name:"Support", role:"admin", projects:[{ id:"p2", name:"Release", role:"manager" }] },
+  ], tasks:[], meId:"u1", today:"2026-12-08", orgAdmin:true });
+  spy.getUpdates.mockImplementation(async (projectId?: string) => [{ id:`update-${projectId}`, author:{ id:"u1", name:"Uma" }, body:"Update", health:"on_track", createdAt:Date.now() }]);
+  spy.getMilestones.mockImplementation(async (projectId?: string) => [{ id:`milestone-${projectId}`, title:"Milestone", status:"open", totalTasks:0, doneTasks:0 }]);
+  const remove = tab === "updates" ? spy.deleteUpdate : spy.deleteMilestone;
+  remove.mockResolvedValue(undefined);
+  const draw = async (projectId: string) => {
+    await act(() => render(h("div", {}, h(ProjectSheet, { row:rows.find(r => r.projectId === projectId)!,
+      initialTab:tab, tasks:[], today:"2026-12-08", onClose:() => {}, onChanged:async () => {} }), h(ConfirmHost, {})), root));
+    await advance(0);
+  };
+  const choose = () => act(() => root.querySelector<HTMLButtonElement>('button[aria-label^="Delete "]')!.click());
+  const confirm = () => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === (tab === "updates" ? "Delete check-in" : "Delete milestone"));
+  await draw("p1");
+  try {
+    await choose();
+    expect(confirm()).toBeTruthy();
+    await draw("p2");
+    expect(confirm()).toBeUndefined();
+    expect(remove).not.toHaveBeenCalled();
+
+    await choose();
+    expect(confirm()).toBeTruthy();
+    await act(() => confirm()!.click());
+    expect(remove).toHaveBeenCalledExactlyOnceWith(tab === "updates" ? "update-p2" : "milestone-p2");
+  } finally {
+    const cancel = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Cancel");
+    if (cancel) await act(() => cancel.click());
+  }
 });

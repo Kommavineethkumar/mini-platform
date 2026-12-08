@@ -1,6 +1,6 @@
 // One project in a sheet: overview (progress, open tasks, members), check-ins and milestones, plus the header editor
 // for project managers, workspace admins and org admins (PORTAL_API § Project management, migration 9).
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Field, IconButton, KV, Pill, Section, SegBar, Select, Sheet, Tabs, TextArea, Who, ago } from "@mini/kit";
 import * as api from "../portal";
 import { Async, EmptyState, Note, confirmDialog, run, toast, useBusy, useResource } from "../kitx";
@@ -179,15 +179,22 @@ function UpdateBody({ u }: { u: ProjectUpdate }) {
   );
 }
 
+function useProjectConfirmationScope() {
+  const [scope] = useState(() => new AbortController());
+  useLayoutEffect(() => () => scope.abort(), [scope]);
+  return scope.signal;
+}
+
 function CheckIns({ row, onChanged }: { row: ProjectRow; onChanged: () => Promise<void> }) {
   const s = useSession();
   const res = useResource(() => api.projectUpdates(row.projectId!), [row.projectId], false, ["tasks", "tree"]);
   const [writing, setWriting] = useState(false);
+  const signal = useProjectConfirmationScope();
   const may = canPostUpdate(row, s.role);
   const missing = res.error && api.isMissingRoute(res.error);
 
   const remove = async (u: ProjectUpdate) => {
-    if (!(await confirmDialog({ title: "Delete this check-in?", body: `${u.title || "The update"} from ${fmtTime(u.createdAt)} is removed for everyone. This cannot be undone.`, confirmLabel: "Delete check-in" }))) return;
+    if (!(await confirmDialog({ title: "Delete this check-in?", body: `${u.title || "The update"} from ${fmtTime(u.createdAt)} is removed for everyone. This cannot be undone.`, confirmLabel: "Delete check-in", signal })) || signal.aborted) return;
     await run({ done: "Check-in deleted" }, () => api.deleteProjectUpdate(u.id), async () => { await res.reload(); await onChanged(); });
   };
 
@@ -302,12 +309,13 @@ function Milestones({ row, today, onChanged }: { row: ProjectRow; today: string;
   const [editing, setEditing] = useState<{ m?: Milestone } | null>(null);
   const [busy, wrap] = useBusy();
   const may = row.manages;
+  const signal = useProjectConfirmationScope();
   const missing = res.error && api.isMissingRoute(res.error);
   const after = async () => { await res.reload(); await onChanged(); };
 
   const toggle = (m: Milestone) => wrap(() => run({ done: m.status === "closed" ? `Reopened ${m.title}` : `Closed ${m.title}` }, () => api.patchMilestone(m.id, { status: m.status === "closed" ? "open" : "closed" }), after));
   const remove = async (m: Milestone) => {
-    if (!(await confirmDialog({ title: `Delete ${m.title}?`, body: `${m.totalTasks ? `Its ${plural(m.totalTasks, "task")} stay on the board without a milestone. ` : ""}This cannot be undone.`, confirmLabel: "Delete milestone" }))) return;
+    if (!(await confirmDialog({ title: `Delete ${m.title}?`, body: `${m.totalTasks ? `Its ${plural(m.totalTasks, "task")} stay on the board without a milestone. ` : ""}This cannot be undone.`, confirmLabel: "Delete milestone", signal })) || signal.aborted) return;
     await run({ done: `Deleted ${m.title}` }, () => api.deleteMilestone(m.id), after);
   };
 
