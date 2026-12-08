@@ -147,7 +147,7 @@ describe("organisation board", () => {
 
   it("quick filters show overdue, due soon and blocked, and a Blocked pill on the card", async () => {
     await mount();
-    const chip = (name: string) => [...host.querySelectorAll(".tb-chip")].find((c) => c.textContent?.startsWith(name)) as HTMLButtonElement;
+    const chip = (name: string) => [...host.querySelectorAll('[aria-label="Quick filters"] button')].find((c) => c.textContent?.startsWith(name)) as HTMLButtonElement;
     expect(chip("Overdue").textContent).toContain("1"); // the done one is not counted
     await act(async () => { chip("Overdue").click(); });
     expect(titles()).toEqual(["Fix login redirect"]);
@@ -600,7 +600,7 @@ describe("organisation board", () => {
 
   it("shares a snapshot of the filtered board through the portal", async () => {
     await mount();
-    await act(async () => { ([...host.querySelectorAll(".tb-chip")].find((c) => c.textContent?.startsWith("Overdue")) as HTMLButtonElement).click(); });
+    await act(async () => { ([...host.querySelectorAll('[aria-label="Quick filters"] button')].find((c) => c.textContent?.startsWith("Overdue")) as HTMLButtonElement).click(); });
     await act(async () => { button("Share snapshot", host).click(); });
     const dialog = must(document.querySelector('[role="dialog"]'), "document.querySelector('[role=\"dialog\"]'");
     expect(dialog.textContent).toContain("1 of 4 tasks, filtered by Overdue");
