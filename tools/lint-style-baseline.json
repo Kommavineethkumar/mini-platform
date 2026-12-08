@@ -179,8 +179,8 @@
     },
     "apps/dashboard/src/styles.css": {
       "color": 8,
-      "fontSize": 38,
-      "radius": 21,
+      "fontSize": 37,
+      "radius": 20,
       "spacing": 21,
       "shadow": 15,
       "zIndex": 11

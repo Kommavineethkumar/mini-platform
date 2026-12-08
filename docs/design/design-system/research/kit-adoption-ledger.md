@@ -239,3 +239,34 @@ Replaced 1: ui/RichText.tsx `[[wiki]]` link (`size="inline"`). Tests ui-notebook
 - voice: tc ok; 18 files, 134 tests passed.
 - moldable: tc ok; 19 files, 216 tests passed.
 - `node tools/lint-style.mjs`: ok; dashboard styles.css spacing 22→21, baseline lowered with `--update`.
+
+## Toolbar
+
+Kit change (commit 4b978d74): `Toolbar` takes `roving={false}`. The bar keeps the look and spacing, every item stays in the native Tab order, no arrow-key handling is added, and `role="toolbar"` is off unless the caller passes `role`. Tests are in `ui/kit/src/parts/toolbar.test.tsx`.
+
+### Replaced
+- apps/dashboard `ui/App.tsx:33` "Edit dashboard" (kept `role="toolbar"` and its label) and `:42` the Refresh/Edit pair, now `Toolbar roving={false}` with `ToolbarButton` (2 rows, 8 buttons). `.bar-btns .btn*` rules deleted from styles.css. The second row had no role and gets none; its `aria-label` is now "Dashboard actions" on a plain group (INFERRED: a label on a roleless div had no effect before).
+- apps/editor `App.tsx:901` selection actions chip: `Toolbar roving={false} surface role="toolbar"` (1 row, 3 buttons). The `.sel-actions` rule is now placement only.
+- apps/builder `ui/VisualStudio.tsx:268` canvas toolbar: Pan, zoom out, zoom %, zoom in, Live interactive preview (1 row, 5 buttons). Pan keeps `aria-pressed`, zoom buttons keep their `aria-label`.
+- apps/moldable `ui/Playground.tsx:63` "Script actions" (kept `role="group"`, class `mo-toolbar` kept for tests): 1 row, 5 buttons.
+
+### Left, by reason
+- Own roving, keys differ from the kit (kit also has Home/End): shell `TopbarWidgets.tsx:54`, `TopbarActions.tsx:49`, layoutEdit `Toolbar.tsx:58,98` (radio group inside), `launcher/ArrangeBar.tsx:26`.
+- ArrangeBar also: focusable `aria-disabled` targets still announce a reason on press; the kit's disabled ignores presses. No kit prop added, by decision.
+- `role="toolbar"` with plain Tab order and no arrow keys: reader `Chrome.tsx:142` (own Liquid Glass bar with menus and overflow), dashboard `Grid.tsx:98`, remote `TouchBar.tsx:142,150,166`, shell `Sidebar.tsx:318,334,364`, `PinnedLayouts.tsx:40`, `BrowserBand.tsx:308` (own overflow fitting). Converting them to the roving kit bar would change the Tab order, and `roving={false}` would drop a role they currently claim. Not changed.
+- Mixed content rows (fields, segmented controls, selects, menus): moldable `sf-toolbar` x5 (Coder, ToolEditor, Examples, NotebookPage, ImportsTab), creative `card-tools`, agent `hero-tools`, builder `selection-tools` (arrow glyph buttons).
+- Excluded paths: `sidebar/Thread.tsx` `th-map` (role="toolbar"), thread.css.
+- Not audited one by one: the roughly 100 remaining raw `.tb-btn`/`.ib` rows in remote, notes, files and similar apps (INFERRED to be mostly list-row actions or mixed rows).
+
+### Behaviour
+- No keyboard change: all converted rows keep every button as its own Tab stop. No arrow keys added, no role added.
+- The editor chip and builder bar now use the kit's button sizes and states.
+
+### Checks (serial, shared machine)
+- ui/kit: tc ok; 34 files, 783 tests passed.
+- dashboard: tc ok; 31 files, 315 tests passed. editor: 18 files, 152 passed. builder: 23 files, 297 passed. moldable: 19 files, 216 passed.
+- `node tools/lint-style.mjs`: ok; dashboard styles.css fontSize 38→37 and radius 21→20, baseline lowered with `--update`.
+
+### Eyeball
+- Dashboard edit row, editor selection chip, builder canvas bar (padding and wrapping), moldable Run row.
+
