@@ -1,6 +1,6 @@
 // Saved commands: search, insert or run, add and delete. Placeholders (`{{name}}`) are asked for before the text is typed.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Chip, Kbd } from "@mini/kit";
+import { Chip, Kbd, LinkButton } from "@mini/kit";
 import { expandSnippet, placeholders, searchSnippets, type Snippet } from "./profiles";
 
 export function SnippetPicker(props: {
@@ -79,8 +79,8 @@ export function SnippetPicker(props: {
                 <span class="snipname">{s.name}{s.run && <Chip size="sm">runs</Chip>}</span>
                 <code class="cmd">{s.text.split("\n")[0]}</code>
                 <span class="snipedit">
-                  <button type="button" class="linkbtn" onClick={(e) => { e.stopPropagation(); setAdding(s); }}>Edit</button>
-                  <button type="button" class="linkbtn" onClick={(e) => { e.stopPropagation(); props.onSave(props.snippets.filter((x) => x.id !== s.id)); }}>Delete</button>
+                  <LinkButton onClick={(e) => { e.stopPropagation(); setAdding(s); }}>Edit</LinkButton>
+                  <LinkButton tone="danger" onClick={(e) => { e.stopPropagation(); props.onSave(props.snippets.filter((x) => x.id !== s.id)); }}>Delete</LinkButton>
                 </span>
               </div>
             ))}

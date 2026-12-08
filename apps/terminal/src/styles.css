@@ -253,8 +253,6 @@ body { overflow: hidden; }
 .term :is(.snipfield, .pfield) .inp { font-family: var(--mono); font-size: 12.5px; }
 .term .snipcheck { font-size: 12.5px; color: var(--ink2); display: inline-flex; gap: var(--sp-15); align-items: center; }
 .term .snipacts { display: flex; justify-content: flex-end; gap: var(--sp-2); }
-.linkbtn { border: 0; background: transparent; color: var(--accent, #3b82f6); font-size: var(--fs-sm); cursor: pointer; padding: var(--sp-05) var(--sp-1); border-radius: var(--r-xs); }
-.linkbtn:hover { background: var(--hover); }
 .pform { display: flex; flex-direction: column; gap: var(--sp-25); }
 .pform .pfield { display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-sm); color: var(--muted); }
 .pform .inp { font-family: var(--mono); font-size: 12.5px; }
