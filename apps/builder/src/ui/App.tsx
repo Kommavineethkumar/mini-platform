@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { EmptyPanel, Icon, ListRow, Segmented } from "@mini/kit";
+import { Chip, EmptyPanel, Icon, Kbd, ListRow, Segmented } from "@mini/kit";
 import { blueprint } from "../core/blueprints";
 import { manifestJson } from "../core/generate";
 import { toggleSurface } from "../core/edit";
@@ -111,6 +111,9 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
   const currentDraft = useRef<Draft | null>(initial);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const switchSeq = useRef(0);
+  // ⌘S: keep the draft now (not after the pause in typing) and rebuild the preview now. `saved` is the draft that was kept.
+  const [saves, setSaves] = useState(0);
+  const [saved, setSaved] = useState<Draft | null>(null);
 
   useEffect(() => { host.onTheme(setTheme); host.fsState.then(setFsState); }, []);
   useEffect(() => {
@@ -141,6 +144,18 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
     }, 400);
     return cancelPendingSave;
   }, [draft, host.store, cancelPendingSave]);
+
+  const save = useCallback(() => {
+    const d = currentDraft.current;
+    if (!d) return;
+    cancelPendingSave();
+    void host.store.save(d);
+    setSaved(d);
+    setSaves((n) => n + 1);
+  }, [host.store, cancelPendingSave]);
+  const onCodeKey = (e: KeyboardEvent) => {
+    if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "s") { e.preventDefault(); save(); }
+  };
 
   const update = useCallback((d: Draft) => {
     switchSeq.current += 1;
@@ -250,6 +265,12 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
             <h2 class="bd-title">{PANE_LABEL[pane]}</h2>
           </div>
           <div class="bd-act">
+            {pane === "code" && lens === "build" && (
+              <>
+                {saved === draft && <span role="status"><Chip tone="ok" size="sm">Saved <Kbd>⌘S</Kbd></Chip></span>}
+                <button type="button" class="btn" onClick={save}>Save</button>
+              </>
+            )}
             <button type="button" class="btn" disabled={!history.current.canUndo} onClick={undo}>Undo</button>
             <button type="button" class="btn" disabled={!history.current.canRedo} onClick={redo}>Redo</button>
           </div>
@@ -294,7 +315,7 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
           )}
 
           {showCode && (
-            <div class="bd-split">
+            <div class="bd-split" onKeyDown={onCodeKey}>
               <section class="panel grow-p" aria-label="Code">
                 <div class="ph">
                   <h2 class="cap-t">{lens === "build" ? "Code" : "manifest.json"}</h2>
@@ -314,7 +335,7 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
               </section>
               <div class="panel">
                 {previewMod
-                  ? <previewMod.PreviewPane draft={draft} theme={theme} onTheme={setTheme} active />
+                  ? <previewMod.PreviewPane draft={draft} theme={theme} onTheme={setTheme} active saves={saves} />
                   : <p class="muted pad" role="status">Loading preview…</p>}
               </div>
             </div>
