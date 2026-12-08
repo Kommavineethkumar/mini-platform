@@ -22,7 +22,7 @@ export type NotesActions = {
   "notes.list.v1": { input: { pinned?: boolean; limit?: number } | undefined; output: { notes: NoteView[] } };
   "notes.search.v1": { input: { query: string; limit?: number }; output: { notes: SearchHit[] } };
   "notes.update.v1": { input: { id: string; text?: string; pinned?: boolean; expectedWorkspace?: string }; output: { note: NoteView } };
-  "notes.delete.v1": { input: { id: string; permanent?: boolean; expectedWorkspace?: string }; output: { deleted: boolean } };
+  "notes.delete.v1": { input: { id: string; permanent?: boolean; expectedWorkspace?: string; expectedTrashedAt?: number }; output: { deleted: boolean } };
   "notes.restore.v1": { input: { id: string; expectedWorkspace?: string }; output: { note: NoteView; restored: boolean } };
   "notes.trash.list.v1": { input: { limit?: number } | undefined; output: { notes: NoteView[] } };
   "notes.widget.pinned.v1": { input: { limit?: number } | undefined; output: PinnedWidget };
