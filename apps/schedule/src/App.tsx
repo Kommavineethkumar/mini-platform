@@ -133,8 +133,13 @@ export function App() {
       if (!c) { setError("This version of Mini cannot open a shared schedule. Update Mini and try again."); return; }
       roomRef.current?.close();
       privateRef.current?.close();
+      roomRef.current = null;
       privateRef.current = null;
+      setRoom(null);
       setPrivateRoom(null);
+      setOpen(null);
+      setError(null);
+      setNotice(null);
       const ctx = mini.context as { account?: string; workspace?: string } | undefined;
       const expectTeam = scopeKind ? scopeKind !== "personal" : !!(ctx?.account && ctx.workspace && !ctx.workspace.startsWith("local:"));
       const privatePromise = expectTeam
@@ -150,7 +155,6 @@ export function App() {
         }
         roomRef.current = r;
         setError(null);
-        setOpen(null);
         setRoom(r);
         try { mini.ui.setTitle("Schedule", r.scope.label.project ?? r.scope.label.workspace); } catch { /* a host without titles */ }
         // In a personal workspace everything is already only yours: there is nothing to keep apart.
@@ -273,7 +277,10 @@ export function App() {
   const everyone = scope.kind === "personal" ? "Only you, on this device" : `Everyone in ${place}`;
   const audienceOf = (v: Visibility) => (v === "me" ? "Only you, on this device" : everyone);
   const chooseVisibility = privateRoom !== null;
-  const roomFor = (isPrivate: boolean): Room | null => (isPrivate ? privateRoom : room);
+  const roomFor = (isPrivate: boolean): Room | null => {
+    const reviewed = isPrivate ? privateRoom : room;
+    return reviewed === (isPrivate ? privateRef.current : roomRef.current) ? reviewed : null;
+  };
   // A shared schedule this role cannot change still lets the person keep their own events beside it.
   const canCreate = !rs.readOnly || (privateRoom !== null && !ps.readOnly);
   const defaultVisibility: Visibility = rs.readOnly && privateRoom ? "me" : "everyone";
@@ -309,15 +316,18 @@ export function App() {
   /** Save over the event. Changing who can see it moves it to the other room: written there first, so a failure loses nothing. */
   const saveEdit = async (s: Stored, value: ScheduleEvent, visibility: Visibility) => {
     const toPrivate = chooseVisibility ? visibility === "me" : s.private;
-    if (toPrivate === s.private) { await roomFor(s.private)!.update(s.id, value); return; }
+    const source = roomFor(s.private);
+    if (!source) throw new Error("This schedule changed. Reopen the event.");
+    if (toPrivate === s.private) { await source.update(s.id, value); return; }
     const destination = roomFor(toPrivate);
     if (!destination) throw new Error("Your Only me events are not available right now.");
     await destination.update(s.id, value);
-    try { await roomFor(s.private)!.remove(s.id); } catch (e) { throw new Error(`The event was copied, but the old one could not be removed: ${explain(e)}`); }
+    try { await source.remove(s.id); } catch (e) { throw new Error(`The event was copied, but the old one could not be removed: ${explain(e)}`); }
   };
 
   const removeEvent = async (s: Stored, which: "one" | "all", day: string) => {
-    const source = roomFor(s.private)!;
+    const source = roomFor(s.private);
+    if (!source) throw new Error("This schedule changed. Reopen the event.");
     if (which === "one" && (s.value.repeat ?? "none") !== "none") {
       const skipped = skipDay(s.value, day);
       if (!skipped) throw new Error("Too many days were deleted one at a time. Delete all of them instead.");
