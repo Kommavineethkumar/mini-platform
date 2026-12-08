@@ -186,11 +186,12 @@
 :root[data-frame="wall"] .wall-head[data-aside] .wall-ttl .wall-sh { fill: none; }
 /* the pane's app is working: its title mark turns coral and spins */
 :root[data-frame="wall"] .wall-head[data-working] .wall-ttl .wall-sh { fill: var(--wall-coral); stroke: var(--wall-coral); animation: var(--wall-turn); }
-/* Browser's head is its field: no title, Back and Forward lead, the address well in the middle. */
-:root[data-frame="wall"] .wall-head[data-app="browser"] .wall-ttl { display: none; }
+/* Browser's head is its field: no title, Back and Forward lead, the address well in the middle. Until the field is filled
+   (the page draws its own toolbar, as in preview) the head keeps the title, so it is never a blank band. */
+:root[data-frame="wall"] .wall-head[data-app="browser"]:has(.wall-field:not(:empty)) .wall-ttl { display: none; }
 
 :root[data-frame="wall"] .wall-field { display: flex; align-items: center; justify-content: center; gap: var(--sp-05); flex: 1 1 0; min-width: 0; }
-:root[data-frame="wall"] .wall-head:not([data-app="browser"]) .wall-field:empty { display: none; }
+:root[data-frame="wall"] .wall-field:empty { display: none; }
 /* the one place you type: the band's address pill drawn as the mock's well */
 :root[data-frame="wall"] .wall-field .bb-pill {
   box-sizing: border-box; height: 44px; max-width: 560px; padding: 0 var(--sp-15) 0 var(--sp-4); border: 0; border-radius: var(--r-pill);
@@ -224,7 +225,7 @@
   :root[data-frame="wall"] .wall-head[data-app="browser"] .wall-field .bb-pill { flex: 1 1 auto; max-width: none; }
 }
 @container wall-head (max-width: 520px) {
-  :root[data-frame="wall"] .wall-head:not([data-app="agent"]) .wall-ttl { display: none; }
+  :root[data-frame="wall"] .wall-head:not([data-app="agent"]):has(.wall-field:not(:empty)) .wall-ttl { display: none; }
 }
 
 /* ───────────── reduced motion: nothing turns or springs; a working shape stays coral ───────────── */
