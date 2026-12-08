@@ -24,3 +24,8 @@
 /* The vision's .lb-t: the selected section tab is underlined in the accent colour and set at weight 600. */
 .lib-bar .mini-tabs .bar { background: var(--accent); }
 .lib-bar .mini-tabs > button[aria-selected="true"] { font-weight: var(--fw-semibold); }
+
+/* Publish steps: a stacked column, body text at the body size, small print at the small size. */
+.pub-stack { display: flex; flex-direction: column; gap: var(--sp-25); }
+.pub-text { font-size: var(--fs-body); }
+.pub-small { font-size: var(--fs-meta); }
