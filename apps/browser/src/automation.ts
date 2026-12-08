@@ -188,7 +188,7 @@ async function announce(t: Target, ref: string | undefined, verb: string) {
   const text = node ? `${verb} ${describeNode(node)}` : ref ? `${verb} element ${ref}` : verb;
   setAgentStep(t.tab.id, text);
   const visibleToPerson = pages.value[t.tab.id] && !pages.value[t.tab.id]!.loading;
-  await pointAt(t.wvId, { ref, label: node ? `${verb}: ${node.name || node.role}` : verb, cursor: centerOf(node?.bounds) });
+  await pointAt(t.wvId, { ref, label: node ? `${verb}: ${node.name || node.role}` : verb, cursor: centerOf(node?.bounds), box: node?.bounds });
   if (tuning.overlayLeadMs > 0 && visibleToPerson) await sleep(tuning.overlayLeadMs);
   return node;
 }
