@@ -2510,17 +2510,45 @@ export class Controller {
     if (!first.ok) { this.set({ error: first.reason }); return false; }
     const same = text === (conv.items.find((i) => i.id === itemId) as { text?: string } | undefined)?.text;
     const literal = same ? first.rewind.literal : false;
-    if (!literal && text.startsWith("/")) {
-      // Check the command before anything is taken out: a typo must not cost the person their turn.
-      const slash = parseSlash(text, this.state.skills);
-      if (slash.kind === "command") { this.set({ error: "Commands like /compact can't be sent as an edit. Send them from the composer." }); return false; }
-      if (slash.kind === "unknown") { this.set({ error: `There is no skill or command called /${slash.name}.` }); return false; }
+    const slash = literal ? undefined : parseSlash(text, this.state.skills);
+    if (!literal && (slash?.kind === "command" || /^\/schedule(?:\s|$)/i.test(text) ||
+        /^\/resume(?:\s|$)/i.test(text) || parseGoalCommand(text))) {
+      this.set({ error: "Commands like /compact can't be sent as an edit. Send them from the composer." });
+      return false;
+    }
+    if (slash?.kind === "unknown") {
+      this.set({ error: `There is no skill or command called /${slash.name}.` });
+      return false;
     }
     const nav = this.navSeq;
     const left = () => this.disposed || nav !== this.navSeq || this.state.conv?.id !== conv.id;
     const reviewed = editTranscript(conv);
-    if (!text.startsWith("team:") && (literal || !text.startsWith("/"))) {
-      return this.session.startReviewedEdit(text, first.rewind.attachments, {
+    const template = !literal && expandSlashTemplate(text, this.state.templates);
+    if (!text.startsWith("team:") && !template) {
+      let attachments = first.rewind.attachments;
+      if (slash?.kind === "skill") {
+        const skill = slash.skill;
+        const context = this.composerSkillContext(conv);
+        try {
+          const body = await this.platform.readSkill?.(skill.id, context);
+          if (!body) throw new Error("The skill is no longer available.");
+          if (body.id !== skill.id || !matchesRunSkillRead({ name: skill.id }, body, [skill]) ||
+              body.scope !== skill.scope || body.scopeId !== skill.scopeId) {
+            throw new Error("The skill changed. Refresh the slash list before sending again.");
+          }
+          if (left()) return false;
+          if (!this.sameSkillContext(context, this.composerSkillContext(this.state.conv))) {
+            throw new Error("The chat's project changed. Review the draft before sending again.");
+          }
+          const blocked = this.turnBlocked(conv.id);
+          if (blocked) throw new Error(blocked);
+          attachments = [...attachments.filter(a => a.kind !== "skill" || a.label !== body.name), skillAttachment(body)];
+        } catch (e) {
+          if (!left()) this.set({ error: `Could not read the skill /${skill.name}: ${errMessage(e)}` });
+          return false;
+        }
+      }
+      return this.session.startReviewedEdit(text, attachments, {
         conversationId: conv.id, transcript: reviewed, prefix: first.rewind.patch, stillHere: () => !left(),
       });
     }

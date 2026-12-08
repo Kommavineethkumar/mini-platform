@@ -975,6 +975,51 @@ describe("6 · Continue, Retry and Edit & resend", () => {
     expect(c.state.failedSend).toBeUndefined();
   });
 
+  it.each(["changed", "switch", "accepted"])("prepares a slash skill before changing an Edit & resend transcript (%s)", async scenario => {
+    const skill = { id: "team:acme:project:p_alpha:report", name: "report", description: "", source: "team:acme", version: 1,
+      scope: "project", scopeId: "p_alpha" };
+    const { c, mini, data } = await setup({ skills: [skill] });
+    const original = chat([user("m1", "Original"), runItem("i1", "r1")],
+      [{ role: "user", content: "Original" }, assistant("Reply of r1.")],
+      { lastRunId: "r1", lastStatus: "done", projectId: "p_alpha", projectWorkspace: "acct/ws_alpha" });
+    const other = chat([user("other-message", "Second chat")],
+      [{ role: "user", content: "Second chat" }], { id: "conv_other", title: "Other" });
+    await seed(c, other);
+    await seed(c, original, [run("r1", { prompt: "Original" })]);
+    await c.loadSkills();
+    const originalSession = c.session;
+    const cap = mini.cap;
+    let entered!: () => void, release!: () => void;
+    const reading = new Promise<void>(resolve => { entered = resolve; });
+    const hold = new Promise<void>(resolve => { release = resolve; });
+    mini.cap = async (name, op, arg) => {
+      if (name !== "actions.invoke" || op !== "skill") return cap(name, op, arg);
+      expect(arg).toMatchObject({ id: skill.id, context: { workspace: "acct/ws_alpha", project: "p_alpha" } });
+      entered();
+      await hold;
+      return { ...skill, version: scenario === "changed" ? 2 : 1, body: "Read the board without editing it." };
+    };
+    const editing = c.editAndResend("m1", "/report Q3");
+    await Promise.race([reading, editing]);
+    const before = (data.get("conv:conv_1") as Conversation).items;
+    if (scenario === "switch") expect(await c.open(other.id)).toBe(true);
+    release();
+    expect(await editing).toBe(scenario === "accepted");
+    await originalSession.idle();
+    expect(before).toEqual(original.items);
+    expect((data.get("conv:conv_other") as Conversation).items).toEqual(other.items);
+    expect(c.state.conv?.id).toBe(scenario === "switch" ? other.id : original.id);
+    const saved = data.get("conv:conv_1") as Conversation;
+    if (scenario === "accepted") {
+      expect(saved.items.filter(i => i.kind === "user")).toEqual([expect.objectContaining({ text: "/report Q3",
+        attachments: [{ kind: "skill", label: "report" }] })]);
+      const result = saved.items.find(i => i.kind === "run");
+      expect(result?.kind === "run" && (await c.store.getRun(result.runId))?.skills).toEqual(expect.arrayContaining([
+        expect.objectContaining({ id: skill.id, version: 1, uses: expect.arrayContaining(["invoked"]) }),
+      ]));
+    } else expect(saved.items).toEqual(original.items);
+  });
+
   it("Edit & resend works on a chat whose images storage let go of, and leaves no placeholder behind", async () => {
     const { c, data } = await setup();
     await seed(c, chat([user("m1", "Look at this", [{ kind: "image", label: "shot.png" }]), runItem("i1", "r1"), user("m2", "And now?"), runItem("i2", "r2")], [
