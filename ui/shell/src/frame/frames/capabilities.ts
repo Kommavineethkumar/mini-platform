@@ -29,8 +29,8 @@ export const FRAME_SIDEBAR_OPTIONS: Record<PackFrame, FrameSidebarOptions> = {
   poster: { supports: [], note: "Poster has no sidebar; these options apply to the Classic look." },
   island: { supports: ["colour"], note: own("Pearl") },
   dial: { supports: ["colour"], note: own("Dial") },
-  sheet: { supports: ["colour"], note: own("Matte") },
-  tint: { supports: ["colour"], note: own("Tint") },
+  sheet: { supports: [], note: "Matte draws its own sidebar; these options apply to the Classic look." },
+  tint: { supports: [], note: "Tint draws its own sidebar; these options apply to the Classic look." },
 };
 
 export function frameSupports(frame: PackFrame, option: SidebarOption): boolean {

@@ -233,3 +233,7 @@
   :root[data-frame="dial"] .dl-tk[data-on] { stroke: Highlight; }
   :root[data-frame="dial"] :is(li[data-on] .dl-pd, .dl-head[data-focused]::before) { background: Highlight; }
 }
+
+/* Sidebar colour (Appearance): the shell's tint washes the hub's list card; the window ground keeps the pack's own colour. */
+:root[data-frame="dial"] .shell { background: var(--shell-glass); }
+:root[data-frame="dial"] .dl-card { background-image: linear-gradient(var(--shell-tint), var(--shell-tint)); }
