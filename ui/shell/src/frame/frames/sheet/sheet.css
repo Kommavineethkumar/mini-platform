@@ -76,12 +76,24 @@
 /* Under the traffic lights the strip starts level with the sheet, as it would below a 36px title row (50px; `--frame-traffic-top`
    would add the bar's height when it docks top). */
 :root[data-frame="sheet"] .shell.traffic .mt-strip { padding-top: calc(var(--mt-top) + 14px); }
-:root[data-frame="sheet"] .mt-apps { position: relative; display: flex; flex-direction: column; gap: var(--sp-2); margin-top: var(--sp-2); }
+/* The apps are the strip's only part that gives way: when the window is too short for all of them they scroll inside the strip
+   (no bar, a fade at the cut edge) so the pin, frame menu, search and profile keys always stay on screen. The side padding
+   keeps the keys' focus rings from being clipped by the scroll box. */
+:root[data-frame="sheet"] .mt-apps {
+  --mt-apps-pad: calc((var(--mt-strip) - 44px) / 2);
+  position: relative; display: flex; flex-direction: column; flex: 0 1 auto; gap: var(--sp-2); box-sizing: border-box; width: var(--mt-strip); min-height: 0;
+  margin: calc(var(--sp-2) - 4px) 0 -4px; padding: 4px var(--mt-apps-pad); overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none;
+}
+:root[data-frame="sheet"] .mt-apps::-webkit-scrollbar { display: none; }
+:root[data-frame="sheet"] .mt-apps > * { flex: none; }
+:root[data-frame="sheet"] .mt-apps[data-fade="end"] { mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent); }
+:root[data-frame="sheet"] .mt-apps[data-fade="start"] { mask-image: linear-gradient(to bottom, transparent, #000 28px); }
+:root[data-frame="sheet"] .mt-apps[data-fade="both"] { mask-image: linear-gradient(to bottom, transparent, #000 28px, #000 calc(100% - 28px), transparent); }
 :root[data-frame="sheet"] .mt-grow { flex: 1; }
 :root[data-frame="sheet"] .mt-aw { position: relative; display: block; }
 /* The lit squircle: one element that slides to the current app's key; that key's glyph turns white. */
 :root[data-frame="sheet"] .mt-lit {
-  position: absolute; left: 0; top: 0; z-index: 0; width: 44px; height: var(--i-size, 0); border-radius: var(--frame-key-radius); background: var(--x-lit);
+  position: absolute; left: var(--mt-apps-pad); top: 0; z-index: 0; width: 44px; height: var(--i-size, 0); border-radius: var(--frame-key-radius); background: var(--x-lit);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .22); pointer-events: none; transform: translateY(var(--i-pos, 0));
   transition: transform .55s var(--mt-spring);
 }
@@ -251,7 +263,6 @@
 /* ───────────── the narrow width: the bar leaves room for the strip's edge ───────────── */
 @media (max-width: 760px) {
   :root[data-frame="sheet"] .mt-bar { width: calc(100% - 76px); margin-left: var(--sp-35); }
-  :root[data-frame="sheet"] .mt-field, :root[data-frame="sheet"] .mt-well { display: none; }
 }
 
 /* ───────────── a coarse pointer: every control is a finger's width ───────────── */
