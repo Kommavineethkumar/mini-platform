@@ -90,3 +90,22 @@
 }
 :root[data-motion="reduced"] .rm-here .rm-mini.big { animation: none; }
 :root[data-motion="reduced"] .rm-cell, :root[data-motion="reduced"] .rm-grip::after { transition: none; }
+
+/* ---- Kin (lab; ROOMS-SPEC.md 3.8): a quiet mark on rows that have kin, and a tab's thread listed under its row ---------- */
+.rm-kin-mark { display: inline-flex; align-items: center; color: var(--sb-label3); }
+.rm-kin-rel { color: var(--sb-accent); font-size: var(--fs-meta); white-space: nowrap; }
+/* While a thread is shown, the rows that are not part of it step back; nothing is hidden or moved. */
+.rm-body[data-kin] .sb-item.dim { opacity: .5; transition: opacity var(--dur-fast) var(--ease); }
+.rm-kin { margin: var(--sp-05) var(--sp-2) var(--sp-1) var(--sp-4); padding: var(--sp-1); border-radius: var(--r-md); background: var(--sb-fill); box-shadow: inset 0 0 0 1px var(--sb-sep); }
+.rm-kin-head { display: flex; align-items: center; gap: var(--sp-15); padding: 0 var(--sp-1); min-height: var(--hit-sm, 24px); color: var(--sb-label2); font-size: var(--fs-meta); }
+.rm-kin-head .t { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.rm-kin-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.rm-kin-item { display: flex; align-items: center; gap: var(--sp-15); width: 100%; min-height: var(--hit-sm, 24px); padding: var(--sp-05) var(--sp-1); border: 0; border-radius: var(--r-sm); background: none; color: var(--sb-label); text-align: left; }
+.rm-kin-item:hover, .rm-kin-item:focus-visible { background: var(--sb-fill2); outline: none; }
+.rm-kin-item:focus-visible { box-shadow: inset 0 0 0 var(--bw-md) var(--sb-accent); }
+.rm-kin-item[aria-disabled="true"] { color: var(--sb-label2); }
+.rm-kin-item .w { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.rm-kin-item .t { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.rm-kin-item .sb-meta { color: var(--sb-label3); font-size: var(--fs-meta); }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .rm-body[data-kin] .sb-item.dim { transition: none; } }
+:root[data-motion="reduced"] .rm-body[data-kin] .sb-item.dim { transition: none; }

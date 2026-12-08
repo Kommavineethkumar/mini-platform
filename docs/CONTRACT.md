@@ -405,8 +405,11 @@ type Entry = {
   order?: number;
   actions?: { id: string; label: string; destructive?: boolean }[];   // context menu
   spark?: { values: number[]; max?: number; tint?: "accent" | "ok" | "warn" | "danger"; label?: string };   // a tiny live line on the row
+  from?: { rel: "opened" | "found" | "cites"; id: string; appId?: string }[];   // Kin: where it came from, at most 3
 };
 ```
+
+`from` (Kin, added 2026-12-08, additive: older shells ignore it; ROOMS-SPEC.md 3.8) says where an entry came from: `opened` (a tab opened from another tab, published by the Browser), `found` (a page an Agent run found) and `cites` (a note that cites a tab). `id` is the other entry's `id`; `appId` names the app that published it when that is not this app. Ids only, never the other entry's title or address. At most 3 links, newest first; more are cut to the first 3, an unknown `rel`, a link to the entry itself and a repeat are dropped, and a row marked `private: true` keeps none. A wrong shape is `invalid_input`. `checkEntryKin` in `sdk/types/sidebar.ts` is the rule, with its cases in `sdk/js/contract/sidebar-kin.cases.json`. The shell draws kin only while the Kin lab is on (Settings › Labs, `labs.kin`).
 
 `spark` (added 2026-11-08 for System Monitor, additive: older shells ignore it) draws a small trend line on the row, for live status. `values` are 2 to 60 finite numbers that are not negative (the host rounds them to two decimals), `max` (above zero) is the top of the scale (default: the largest value), `tint` picks `accent` (default), `ok`, `warn` or `danger`, and `label` (at most 60 characters) is the words for assistive technology, such as "Processor use, last minute". Anything else is `invalid_input`. The line is decoration with the numbers already in `title` and `subtitle`; nothing depends on seeing it.
 

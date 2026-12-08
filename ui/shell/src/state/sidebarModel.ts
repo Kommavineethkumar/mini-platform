@@ -12,6 +12,8 @@
 //
 // Times are local (Date), like the clock the person sees.
 
+import type { KinLink as PublishedKin } from "@mini/types";
+
 export type SidebarLayout = "thread" | "rooms" | "browser" | "day" | "stacks" | "zero" | "sites";
 export const LAYOUTS: { id: SidebarLayout; label: string; hint: string }[] = [
   { id: "thread", label: "Classic (Thread + Lens)", hint: "Today's stacks on a timeline; Day, Stacks or Tabs in one tap" },
@@ -55,6 +57,8 @@ export interface SbEntry {
   redacted?: boolean;
   /** App-local active state qualified by the shell's focused view. */
   selected?: boolean;
+  /** Kin (CONTRACT § 3.4 `from`): where the entry came from, as the app published it. Drawn only by Rooms with the Kin lab on. */
+  from?: PublishedKin[];
 }
 
 /** A stable key across apps. */
