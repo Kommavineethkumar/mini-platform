@@ -53,6 +53,8 @@ export function Builder({ edit, seedAction }: { edit?: { custom: CustomWidget; i
   const [ask, setAsk] = useState(false);
   const [desc, setDesc] = useState("");
   const [asked, setAsked] = useState<string | null>(null);
+  const [asking, setAsking] = useState(false);
+  const askingNow = useRef(false);
 
   useEffect(() => { store.host.actions().then((a) => { setActions(a); const want = edit?.custom.source.action ?? seedAction; if (want) { const f = a.find((x) => x.id === want); if (f) pick(f, edit?.custom.source.input); } }).catch((e) => setLoadErr(asDashError(e).message)); }, []);
 
@@ -109,12 +111,17 @@ export function Builder({ edit, seedAction }: { edit?: { custom: CustomWidget; i
     modal.value = null;
   };
   const sendAsk = async () => {
+    if (askingNow.current) return;
+    askingNow.current = true;
+    setAsking(true);
+    setAsked("Asking the Agent…");
     const { prompt, actionsText } = buildWidgetRequest(desc, actions ?? []);
     try {
       const how = await store.host.askAgent(prompt, [{ kind: "text", title: "Actions a widget can read", label: "Actions a widget can read", text: actionsText }]);
       if (how !== "cancelled") store.noteSetup("asked");
       setAsked(how === "cancelled" ? null : how === "pending" ? "Waiting for your approval in Requests." : how === "intent" ? "Sent to the Agent. When it finishes, the widget appears on your dashboard." : "Opened the Agent with your request. When it finishes, the widget appears on your dashboard.");
     } catch (e) { setAsked(asDashError(e).message); }
+    finally { askingNow.current = false; setAsking(false); }
   };
 
   const prevInst: Instance = { id: "preview", ref: { t: "custom", id: "preview" }, size };
@@ -137,7 +144,7 @@ export function Builder({ edit, seedAction }: { edit?: { custom: CustomWidget; i
                 <div class="bd-ask-b">
                   <TextArea label="What should it show?" rows={3} value={desc} onInput={setDesc} placeholder="e.g. my pinned notes, newest first, with when they changed" />
                   <p class="muted">The Agent gets the list of read-only actions below and finishes by adding the widget to this dashboard (it asks you first, as it does for any change). Prefer to do it yourself? Use the steps here.</p>
-                  <div class="row-r"><Button kind="primary" icon="send" onClick={sendAsk}>Ask the agent</Button></div>
+                  <div class="row-r"><Button kind="primary" icon="send" disabled={asking} onClick={sendAsk}>Ask the agent</Button></div>
                   {asked && <p role="status" class="bd-asked">{asked}</p>}
                 </div>
               )}

@@ -293,8 +293,8 @@ describe("custom widget preview", () => {
     const option = [...root.querySelectorAll<HTMLButtonElement>('[role="option"]')].find(el => el.textContent?.includes(name))!;
     option.click();
   });
-  const openBuilder = async (invokeRead: HostApi["invokeRead"]) => {
-    const s = new Store({ host:host({ actions:async () => actions,
+  const openBuilder = async (invokeRead: HostApi["invokeRead"], askAgent?: HostApi["askAgent"]) => {
+    const s = new Store({ host:host({ actions:async () => actions, ...(askAgent ? { askAgent } : {}),
       invokeRead:(id, value) => actions.some(action => action.id === id) ? invokeRead(id, value) : Promise.resolve({}) }),
       kv:{ async get() { return null; }, async set() {} } });
     await s.load();
@@ -303,6 +303,24 @@ describe("custom widget preview", () => {
     return s;
   };
   const read = () => act(() => btn("Run and see the output")!.click());
+
+  it("sends a widget-building request to the Agent only once while the chooser waits", async () => {
+    let finish!: (value: "pending") => void;
+    const ask = vi.fn((_prompt: string) => new Promise<"pending">(resolve => { finish = resolve; }));
+    const s = await openBuilder(async () => ({}), ask);
+    try {
+      await act(() => btn("Ask the agent to build this widget")!.click());
+      const input = root.querySelector("textarea")!;
+      await act(() => { input.value = "List the pinned notes"; input.dispatchEvent(new Event("input", { bubbles:true })); });
+      try {
+        await act(() => { const button = btn("Ask the agent")!; button.click(); button.click(); });
+        expect(ask).toHaveBeenCalledTimes(1);
+        expect(root.textContent).toContain("Asking the Agent");
+      } finally { await act(async () => { finish("pending"); await Promise.resolve(); }); }
+      expect(ask.mock.calls[0]?.[0]).toContain("List the pinned notes");
+      expect(root.textContent).toContain("Waiting for your approval in Requests");
+    } finally { s.dispose(); }
+  });
 
   it("does not show a completed preview for a previously selected action", async () => {
     let finish!: (value: unknown) => void;
