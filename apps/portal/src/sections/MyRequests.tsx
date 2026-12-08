@@ -1,16 +1,18 @@
 import { useState } from "preact/hooks";
-import { Button, Pill, Segmented, Table, ago } from "@mini/kit";
+import { Button, Chip, ChipGroup, Pill, Segmented, Table, ago } from "@mini/kit";
 import * as api from "../portal";
 import { Async, EmptyState, Page, RiskPill, StatusPill, confirmDialog, run, useResource, PageHead } from "../kitx";
 import { useSession } from "../session";
 import { bare } from "../util";
 import { scopeLabel, usePackageNames } from "./common";
 import { RunHandoffs } from "./RunHandoffs";
+import { SUBMISSION_FILTERS, filterSubmissions, submissionCounts, type SubmissionFilter } from "../submissionfilter";
 
 export function MyRequests() {
   const s = useSession();
   const org = bare(s.org.id);
   const [tab, setTab] = useState<"submissions" | "agent" | "handoffs">("submissions");
+  const [filter, setFilter] = useState<SubmissionFilter>("all");
   const subs = useResource(async () => (await api.orgListings(org)).filter((l) => l.requestedBy === s.me.user.id).sort((a, b) => b.requestedAt - a.requestedAt), [org]);
   const agent = useResource(async () => (await api.agentRequests(org)).filter((r) => r.userId === s.me.user.id).sort((a, b) => b.createdAt - a.createdAt), [org]);
   const nameOf = usePackageNames((subs.data ?? []).filter((l) => !l.name).map((l) => l.packageId));
@@ -22,8 +24,11 @@ export function MyRequests() {
         right={<Segmented label="Kind" value={tab} onChange={setTab} items={[{ value: "submissions", label: "My submissions" }, { value: "agent", label: "Agent requests" }, { value: "handoffs", label: "Run handoffs" }]} />} />
       {tab === "submissions" ? (
         <Async res={subs} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="upload" title="No submissions" sub="Apps you publish to a project, workspace or the organisation wait here for an approver." />}>
-          {(rows) => (
-            <Table rows={rows} columns={[
+          {(all) => { const counts = submissionCounts(all); const rows = filterSubmissions(all, filter); return (<>
+            <ChipGroup label="Status">
+              {SUBMISSION_FILTERS.map((f) => <Chip key={f.value} pressed={filter === f.value} onClick={() => setFilter(f.value)}>{f.label} {counts[f.value]}</Chip>)}
+            </ChipGroup>
+            <Table rows={rows} empty={<EmptyState icon="upload" title="Nothing here" sub="No submission has this status." />} columns={[
               { key: "app", title: "App", render: (l) => <b style={{ fontWeight: "var(--fw-semibold)" }}>{l.name ?? nameOf(l.packageId)}</b> },
               { key: "v", title: "Version", width: 90, render: (l) => <span class="mono">{l.version}</span> },
               { key: "scope", title: "For", render: (l) => scopeLabel(s, l.scopeKind, l.scopeId) },
@@ -35,7 +40,7 @@ export function MyRequests() {
                 await run({ done: "Submission withdrawn" }, () => api.withdrawListing(l.id), subs.reload);
               }}>Withdraw</Button> : null },
             ]} />
-          )}
+          </>); }}
         </Async>
       ) : tab === "handoffs" ? (
         <RunHandoffs key={JSON.stringify([s.account, org])} account={s.account} org={org} />
