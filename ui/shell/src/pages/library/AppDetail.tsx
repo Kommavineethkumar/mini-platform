@@ -35,6 +35,7 @@ export function AppDetail(props: {
   // to an older listed version, which is not what is installed.
   const ownVersion = e.installed && e.installedVersion ? e.installedVersion : e.version;
   const blockedHere = (versions.data ?? []).find((v) => v.version === ownVersion && v.blockedAt !== undefined);
+  const updateNotes = e.updateAvailable && Boolean(e.whatsNew || (e.permissionsAdded?.length ?? 0) > 0);
   const caps = e.capabilities ?? [];
   const rel = worksWith(e, props.all ?? []);
   const manifest = (e as { manifest?: Parameters<typeof insideApp>[0] }).manifest;
@@ -58,7 +59,7 @@ export function AppDetail(props: {
       </div>
       <p style={{ margin: 0, fontSize: "var(--fs-body)" }}>{e.summary || e.description || "No description."}</p>
       {e.screenshots && e.screenshots.length > 0 && <Screenshots shots={e.screenshots} />}
-      {e.updateAvailable && (e.whatsNew || (e.permissionsAdded?.length ?? 0) > 0) && (
+      {updateNotes && (
         <div data-testid="whats-new">
           <Cap>What is new in {e.version}</Cap>
           {e.whatsNew && <div style={{ fontSize: textPx(12.5), whiteSpace: "pre-wrap" }}>{e.whatsNew}</div>}
@@ -106,11 +107,15 @@ export function AppDetail(props: {
         {versions.loading && !versions.data ? <div class="muted" style={{ fontSize: textPx(12.5) }}>Loading...</div>
           : <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
               {(versions.data ?? []).map((v) => (
-                <div style={{ display: "flex", gap: "var(--sp-2)", fontSize: textPx(12.5) }}>
-                  <span class="num" style={{ fontWeight: "var(--fw-semibold)" }}>{v.version}</span>
-                  {v.version === e.version && <span class="muted">latest</span>}
-                  {v.blockedAt !== undefined && <Pill kind="danger">Blocked</Pill>}
-                  {v.createdAt && <span class="muted" style={{ marginLeft: "auto" }}>{new Date(v.createdAt).toLocaleDateString()}</span>}
+                <div>
+                  <div style={{ display: "flex", gap: "var(--sp-2)", fontSize: textPx(12.5) }}>
+                    <span class="num" style={{ fontWeight: "var(--fw-semibold)" }}>{v.version}</span>
+                    {v.version === e.version && <span class="muted">latest</span>}
+                    {v.blockedAt !== undefined && <Pill kind="danger">Blocked</Pill>}
+                    {v.createdAt && <span class="muted" style={{ marginLeft: "auto" }}>{new Date(v.createdAt).toLocaleDateString()}</span>}
+                  </div>
+                  {/* Only the catalogue's current version carries notes (the portal keeps none per version), and the block above already shows them for an update. */}
+                  {v.version === e.version && e.whatsNew && !updateNotes && <div class="muted" data-testid="version-notes" style={{ fontSize: textPx(12.5), whiteSpace: "pre-wrap" }}>{e.whatsNew}</div>}
                 </div>
               ))}
             </div>}
