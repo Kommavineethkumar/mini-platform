@@ -484,3 +484,9 @@ describe("menu rows under the pointer", () => {
     for (const r of coloured) expect(r).toMatch(/color\s*:\s*var\(--on-accent,\s*#fff\)/);
   });
 });
+
+describe("shortcut chip on a filled button", () => {
+  it("takes the button's own label colour, not muted ink on the accent fill", () => {
+    expect(css).toMatch(/\.btn\.primary \.kbd, \.btn\.danger \.kbd\{color:inherit;/);
+  });
+});

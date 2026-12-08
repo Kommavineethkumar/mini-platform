@@ -232,6 +232,10 @@
   :root:not([data-pointer="fine"]) { --hit: 44px; --hit-sm: 40px; --hit-lg: 48px; --icon-hit: 40px; --row: 40px; --field-h: 44px; --menu-row: 40px; --seg-h: 40px; --field-fs: max(16px, var(--fs-body)); --code-cell-w: 44px; --code-cell-h: 56px; }
 }
 :root[data-pointer="coarse"] { --hit: 44px; --hit-sm: 40px; --hit-lg: 48px; --icon-hit: 40px; --row: 40px; --field-h: 44px; --menu-row: 40px; --seg-h: 40px; --field-fs: max(16px, var(--fs-body)); --code-cell-w: 44px; --code-cell-h: 56px; }
+/* Compact (Settings › Appearance › Density, html[data-density], also sent to apps): a mouse's targets and rows a clear
+   step tighter (28 → 24 px rows and buttons, 30 → 26 px fields), never under the kit's 24 px floor. Fine pointer only:
+   a finger keeps the 40-48 px targets above whatever is chosen. */
+:root[data-density="compact"][data-pointer="fine"] { --hit: 24px; --hit-sm: 24px; --hit-lg: 28px; --icon-hit: 24px; --row: 24px; --field-h: 26px; --menu-row: 24px; --seg-h: 24px; }
 html, body { margin: 0; height: 100%; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; text-rendering: auto; font-optical-sizing: auto; }
 body, .mini-root {
   font-family: var(--font); font-size: var(--fs-body); line-height: var(--lh); letter-spacing: var(--track-body);
@@ -329,6 +333,7 @@ button, input, textarea, select {
 .btn:disabled{opacity:.45}
 .chip{height:22px;min-height:calc(var(--lh) * 1em);padding:0 8px;border-radius:var(--r-sm);background:var(--fill2);font-size:calc(11.5px * var(--text-scale));display:inline-flex;align-items:center;gap:5px;color:var(--ink);white-space:nowrap;flex:none}
 .kbd{font-family:var(--font);font-size:var(--fs-meta);color:var(--muted);box-shadow:inset 0 0 0 1px var(--hair2);border-radius:var(--r-xs);padding:0 4px;line-height:calc(16px * var(--text-scale));min-width:16px;box-sizing:border-box;text-align:center;display:inline-block}
+.btn.primary .kbd, .btn.danger .kbd{color:inherit;box-shadow:inset 0 0 0 1px color-mix(in srgb, currentColor 45%, transparent)}
 .inp{height:var(--field-h);min-height:calc(var(--lh) * 1em + 6px);box-sizing:border-box;border:0;border-radius:var(--r-md);background:var(--field);box-shadow:0 0 0 .5px var(--hair3),inset 0 1px 1px rgba(0,0,0,.03);padding:0 10px;font-size:var(--field-fs);width:100%;color:var(--ink);letter-spacing:var(--track-body);transition:box-shadow var(--dur-fast) var(--ease)}
 .dark .inp{box-shadow:0 0 0 1px var(--hair2),inset 0 1px 0 rgba(0,0,0,.25)}
 .inp::placeholder{color:var(--faint)}
@@ -425,6 +430,8 @@ button, [role="button"], [role="tab"], [role="menuitem"], [role="switch"], .btn,
 .mini-menu.up { transform-origin: bottom left; }
 /* Not yet shown: the native pages are still being swapped for pictures. Focusable, so keys work at once. */
 .mini-menu[data-ready="0"] { opacity: 0 !important; pointer-events: none; animation: none !important; }
+/* An invisible menu never swallows a click: its backdrop lets presses through until the menu shows (overlay.ts). */
+.mini-menu-backdrop[data-ready="0"] { pointer-events: none; }
 @keyframes mini-menu-in { from { opacity: 0; transform: scale(.97) translateY(-2px) } to { opacity: 1; transform: none } }
 .mini-menu .sb-sec, .mini-menu .sec { padding: 4px 10px 2px; font-size: var(--fs-meta); }
 .mi { min-height: var(--menu-row); flex: none; width: 100%; box-sizing: border-box; border: 0; background: transparent; text-align: left; display: flex; align-items: center; gap: 7px; padding: 0 10px 0 8px;
@@ -521,7 +528,9 @@ button, [role="button"], [role="tab"], [role="menuitem"], [role="switch"], .btn,
 
 /* ---------------------------------------------------------------- toasts: a stack of up to three, the rest folded behind
    Collapsed: each one behind is 8 px lower and 4 % smaller; on hover or focus the stack fans out. Transforms only. */
-.mini-toasts { position: fixed; right: 16px; bottom: 16px; z-index: 80; width: min(420px, calc(100vw - 32px)); pointer-events: none; }
+/* Where toasts stack: a frame moves them clear of its own controls with --toast-right / --toast-bottom / --toast-left
+   (its safe area, default Classic's 16px from the corner and edges) and may narrow them with --toast-width. */
+.mini-toasts { position: fixed; right: var(--toast-right, 16px); bottom: var(--toast-bottom, 16px); z-index: 80; width: min(var(--toast-width, 420px), calc(100vw - var(--toast-right, 16px) - var(--toast-left, 16px))); pointer-events: none; }
 .mini-toasts.center { right: auto; left: 50%; transform: translateX(-50%); }
 .mini-toasts > .mini-toast { position: absolute; right: 0; bottom: 0; width: 100%; pointer-events: auto;
   transform: translateY(calc(var(--i) * -10px)) scale(calc(1 - var(--i) * .05)); opacity: var(--o, 1); transform-origin: bottom center;
