@@ -407,7 +407,7 @@ export function VisualStudio({
                     tabIndex={0}
                     role="group"
                     aria-label={`${b.kind}: ${b.text}`}
-                    class={`canvas-block ${b.kind.toLowerCase().replace(/ /g, "-")}${selected === b.id ? " selected" : ""}`}
+                    class={`canvas-block kind-${b.kind.toLowerCase().replace(/ /g, "-")}${selected === b.id ? " selected" : ""}`}
                     style={{
                       padding: b.padding,
                       textAlign: b.align,
