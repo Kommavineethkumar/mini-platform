@@ -70,6 +70,19 @@ describe("palette ranking", () => {
     expect(pinCommandTitleMatch(other, "agent")).toBe(other);
   });
 
+  it("leads with a command named by its object (\"inbox\" opens the inbox)", () => {
+    const items: PaletteItem[] = [
+      { id: "action:agent.bot.test.v1", kind: "action", title: "Test a bot in a sandbox", sub: "agent.bot.test.v1" },
+      { id: "command:openInbox", kind: "view", title: "Open inbox", sub: "Mentions, assignments and requests", keywords: ["inbox"] },
+    ];
+    const first = (q: string) => pinCommandTitleMatch(groupByKind(rankItems(items, q)), q).flatMap((g) => g.items)[0]?.id;
+    expect(first("inbox")).toBe("command:openInbox");
+    expect(first("Inbox")).toBe("command:openInbox");
+    // a fragment of the word is not the object
+    const part = groupByKind(rankItems(items, "box"));
+    expect(pinCommandTitleMatch(part, "box")).toBe(part);
+  });
+
   describe("puts a Mini page whose name the query spells out first", () => {
     // Shaped like the running app: agent actions whose descriptions mention the page, app views, and the pages themselves.
     const items: PaletteItem[] = [

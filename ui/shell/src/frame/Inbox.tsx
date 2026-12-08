@@ -2,6 +2,7 @@
 // stack of teammates who are online. State is in state/inbox.ts, the rules in state/inboxLogic.ts.
 
 import { signal } from "@preact/signals";
+import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Avatar, Banner, Button, Icon, Popover } from "@mini/kit";
 import { badgeText, flatten, group, inboxLabel, presenceLabel } from "../state/inboxLogic";
@@ -28,7 +29,7 @@ export function PresenceStack() {
 /** How many inbox buttons are on screen; with none, FrameInbox shows the panel by itself. */
 const buttons = signal(0);
 
-export function InboxButton({ class: cls = "ib tb-inbox nodrag", size = 15 }: { class?: string; size?: number }) {
+export function InboxButton({ class: cls = "ib tb-inbox nodrag", size = 15, children }: { class?: string; size?: number; children?: ComponentChildren }) {
   const btn = useRef<HTMLButtonElement>(null);
   useEffect(() => { buttons.value += 1; return () => { buttons.value -= 1; }; }, []);
   const opener = useRef<HTMLElement | null>(null);
@@ -54,6 +55,7 @@ export function InboxButton({ class: cls = "ib tb-inbox nodrag", size = 15 }: { 
     <>
       <button ref={btn} type="button" class={`${cls} tb-inbox`} aria-label={inboxLabel(unread)} aria-haspopup="dialog" aria-expanded={open} title="Inbox" onClick={() => (open ? close() : (inboxOpen.value = true))}>
         <Icon name="bell" size={size} />
+        {children}
         {badge && <span class="tb-inbox-badge" aria-hidden="true">{badge}</span>}
       </button>
       {open && <Popover x={at.x} y={at.y} up={at.up} width={380} label="Inbox" onClose={close}><InboxPanel onClose={close} /></Popover>}

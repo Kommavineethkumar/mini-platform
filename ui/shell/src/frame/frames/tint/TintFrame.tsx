@@ -7,7 +7,7 @@ import { signal } from "@preact/signals";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { AppIcon, Icon, formatShortcut } from "@mini/kit";
 import { api } from "../../../api/client";
-import { categoryIcon } from "../../../state/launcher";
+import { categoryIcon, openLauncher } from "../../../state/launcher";
 import { keyOf, type SbEntry } from "../../../state/sidebarModel";
 import { focused, layout, openCore } from "../../../state/store";
 import { AppSurfaceMenu } from "../../AppSurfaceMenu";
@@ -295,6 +295,12 @@ function Side() {
         </div>
         <ul class="tint-tiles" aria-label="Apps">
           {apps.map((a) => <Tile key={a.app.id} entry={a} />)}
+          {/* The mock's grid button under the tiles: every installed app (the "All apps" launcher, also ⌘⇧A). */}
+          <li class="tint-cell">
+            <button type="button" class="frame-hit tint-tile tint-all" aria-label="All apps" title={`All apps (${formatShortcut("Mod+Shift+A")})`} onClick={() => { send({ type: "pick" }); openLauncher(); }}>
+              <Icon name="grid" size={16} stroke={1.6} />
+            </button>
+          </li>
         </ul>
         <div class="tint-foot">
           <AccountMenuButton class="tint-item tint-me" label={`${name}${context ? `, ${context}` : ""}. Account and organisation`} title={name}>
@@ -373,7 +379,7 @@ export function TintPaneHead({ item, focusedPane, multi, pos, onPointerDown }: P
         <Lead item={item} title={name} aside={aside} onPointerDown={onPointerDown} />
       </div>
       <FrameField item={item} class="tint-field" nav="tint-nav" items="tint-tools" itemsEnd={tools}
-        fallback={<>{title && title !== name ? <span class="tint-ttl" title={title}>{title}</span> : null}<div class="tint-tools">{tools}</div></>} />
+        fallback={<>{/* always named: the lead's label only shows on hover, so a view titled like its app (Notes, Settings) would read as a bare glyph */}{title ? <span class="tint-ttl" title={title}>{title}</span> : null}<div class="tint-tools">{tools}</div></>} />
     </div>
   );
 }

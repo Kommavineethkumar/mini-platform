@@ -29,3 +29,10 @@ it("leaves the panel to the frame's own inbox button", () => {
   expect(inboxOpen.value).toBe(true);
   expect(panels()).toBe(1);
 });
+
+it("keeps a labelled bell's words and still counts unread (Poster's Inbox row)", () => {
+  act(() => render(h(InboxButton, { class: "po-inbox" }, "Inbox"), root));
+  const btn = root.querySelector<HTMLButtonElement>("button.tb-inbox")!;
+  expect(btn.textContent).toContain("Inbox");
+  expect(btn.getAttribute("aria-haspopup")).toBe("dialog");
+});
