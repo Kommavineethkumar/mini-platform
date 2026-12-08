@@ -67,8 +67,6 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .sheet-title:focus { outline: none; box-shadow: 0 0 0 2px var(--progress); background: transparent; }
 .sheet-sub { display: inline-flex; align-items: center; gap: var(--sp-15); }
 .sheet-body { display: flex; flex-direction: column; gap: var(--sp-4); }
-/* With nobody else here the presence stack and field lock are empty: they take no row (and no gap) at the top of the sheet. */
-.sheet-body > .presence-stack:empty, .sheet-body > .collab-field-lock:empty { display: none; }
 /* The decision buttons, the Notes label and its box are spaced like every other field. */
 .notes-field { display: flex; flex-direction: column; gap: var(--sp-15); }
 .notes-field > .lbl { margin: var(--sp-1) 0 0; }

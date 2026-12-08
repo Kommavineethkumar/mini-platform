@@ -29,8 +29,8 @@ body { overflow: hidden; background: var(--ground); }
 .notes .item { position: relative; display: block; width: calc(100% - 12px); margin: 0 var(--sp-15) 1px; padding: var(--sp-2) var(--sp-25); border-radius: 7px; border: 0; background: transparent; box-shadow: none; text-align: left; color: var(--ink); transition: background-color var(--dur-fast) var(--ease); }
 .notes .item:hover { background: var(--hover); }
 .notes .item[aria-current="true"] { background: var(--sel); }
-/* --faint on the selection fill drops under 4.5:1 in some light packs (Dial, Pearl, Shapes: 4.27). */
-.notes .item[aria-current="true"] .when { color: var(--muted); }
+/* On the selection fill --faint drops to 4.27:1 and --muted to 4.2:1 in Dial, Pearl and Shapes light (measured); --ink2 clears AA. */
+.notes .item[aria-current="true"] .when { color: var(--ink2); }
 .notes .item:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .notes .item .top { display: flex; align-items: center; gap: var(--sp-15); }
 .notes .item .title { flex: 1; min-width: 0; font-weight: 550; font-size: var(--fs-body); letter-spacing: -0.008em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

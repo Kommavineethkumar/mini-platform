@@ -326,6 +326,9 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .files .btn.primary:hover:not(:disabled) { filter: none; opacity: 0.9; box-shadow: none; }
 
 @media (min-width: 900px) { .file-column { flex-basis: 320px; } }
+/* Under 480px the toolbar can't hold the item count and the workspace select's full name ("Active worl" was cut: a
+   native select can't take an ellipsis). The count leaves the row but stays for screen readers. */
+@media (max-width: 480px) { .toolbar.unified .location-count { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } }
 @media (max-width: 420px) { .root-switch select { max-width: 150px; } .file-column { flex-basis: 100%; } .preview-title strong { max-width: 120px; } .preview-path { display: none; } .outline { width: 110px; } }
 @media (prefers-reduced-motion: reduce) { .files * { scroll-behavior: auto !important; transition-duration: 1ms !important; } }
 @media (forced-colors: active) {

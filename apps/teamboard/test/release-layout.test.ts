@@ -19,7 +19,7 @@ describe("Team board release layout", () => {
     for (const f of ["../src/Blocked.tsx", "../src/TaskSheet.tsx"]) expect(read(f)).toContain('class="tb-flush"');
     expect(css).toContain('.mini-empty-panel.tb-flush[data-size="inline"] { padding-inline: 0; }');
   });
-  it("gives the empty presence stack and field lock no row in the sheet", () => {
-    expect(css).toContain(".sheet-body > .presence-stack:empty, .sheet-body > .collab-field-lock:empty { display: none; }");
+  it("leaves an absent presence stack and field lock to the kit (it renders nothing; ui/kit/src/collab.test.tsx), with no app-side :empty patch", () => {
+    expect(css).not.toMatch(/presence-stack:empty|collab-field-lock:empty/);
   });
 });

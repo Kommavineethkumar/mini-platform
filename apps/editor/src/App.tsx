@@ -11,7 +11,7 @@ import { explain, fsx, indexFiles, isNoWorkspace, isNotText, sortEntries, walkFi
 import { Flights } from "./flights";
 import { loadLang } from "./lang";
 import { lazyModule } from "./lazy";
-import { LANG_LABEL, type Lang, MAX_OPEN_BYTES, WORKSPACE, basename, dirname, extname, fileUrlPath, isMarkdownPath, join, langOf, looksBinary, relCandidates, relPath, toHostPath } from "./paths";
+import { LANG_LABEL, type Lang, MAX_OPEN_BYTES, WORKSPACE, basename, dirname, extname, fileUrlPath, isMarkdownPath, join, langOf, looksBinary, relCandidates, relPath, toHostPath, wrapsLines } from "./paths";
 import { Reviews, parseReview, wrongProject, type Review } from "./review";
 import type { ResultTarget, SearchOptions } from "./search";
 import { SessionStore, toSession } from "./session";
@@ -180,7 +180,7 @@ export function App() {
 
   const newState = (core: EditorCore, doc: string | Text, lang: Lang, path: string): EditorState => {
     const seq = contextSeq.current;
-    const st = core.EditorState.create({ doc, extensions: core.baseExtensions({ ...cbs.current, onSave: () => void save(), onQuickOpen: () => void openQuick() }) });
+    const st = core.EditorState.create({ doc, extensions: core.baseExtensions({ ...cbs.current, onSave: () => void save(), onQuickOpen: () => void openQuick() }, { wrap: wrapsLines(path) }) });
     void loadLang(lang).then((ext) => {
       if (!ext || !live(seq)) return;
       const eff = core.langCompartment.reconfigure(ext);
