@@ -342,3 +342,31 @@ it("sends the displayed Focus block with Cancel and refreshes if it changed", as
   await vi.waitFor(() => expect(host.querySelector(".intent")?.textContent).toBe("New block"));
   expect(host.querySelector('[role="alert"]')?.textContent).toContain("The focus block changed.");
 });
+
+it("keeps a typed preset private until saving can build on a verified list", async () => {
+  mocks.refusals.set("focus.presets.list.v1", new Error("Fixture read refused"));
+  await mount();
+  const presetName = host.querySelector<HTMLInputElement>('.custom input[placeholder]')!;
+  const save = host.querySelector<HTMLButtonElement>(".custom .sec-btn")!;
+  await act(() => {
+    presetName.value = "My new preset";
+    presetName.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(save.disabled).toBe(true);
+  expect(host.textContent).toContain("Could not load presets");
+  await act(() => { save.click(); });
+  const writes = () => mocks.inputs.filter(call => call.name === "focus.presets.save.v1");
+  expect(writes()).toEqual([]);
+
+  mocks.refusals.delete("focus.presets.list.v1");
+  const initialCalls = mocks.calls.length;
+  const retry = [...host.querySelectorAll("button")].find(button => button.textContent === "Retry presets")!;
+  await act(() => { retry.click(); });
+  await vi.waitFor(() => expect(save.disabled).toBe(false));
+  expect(mocks.calls.slice(initialCalls)).toEqual(["focus.presets.list.v1"]);
+  expect(presetName.value).toBe("My new preset");
+  await act(() => { save.click(); save.click(); });
+  expect(writes()).toEqual([{ name: "focus.presets.save.v1", input: {
+    expectedWorkspace: "local:one", presets: [{ title: "Deep work", minutes: 50 }, { title: "My new preset", minutes: 25 }],
+  } }]);
+});
