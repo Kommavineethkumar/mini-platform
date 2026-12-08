@@ -1,0 +1,297 @@
+// Stain (Labs, off by default; design hub moonshots.html#stain, BUILD.md queue row 1).
+//
+// Text the agent read from a web page keeps a mark of where it came from. When a call that leaves Mini (a message, a
+// request, a form fill, a navigation) carries such text, the guard puts a "stained" flag on the call, naming the page's
+// site and where the text would go. The flag says so; it blocks nothing.
+//
+// The table holds two kinds of spans per origin: value-like tokens (addresses, URLs, ids, long words) for an O(1) lookup,
+// and whole strings, so a value the agent copies verbatim (a sentence, a subject line) is found again. Matching is exact
+// after normalising (invisible characters dropped, NFKC, whitespace collapsed); email addresses are matched case-blind.
+// Everything is bounded: the table keeps the newest text and forgets the oldest. Pure, no I/O.
+import type { RiskClass } from "./types";
+
+/** The shortest span that counts as a stained value: shorter text is too likely to appear anywhere. */
+export const MIN_SPAN = 12;
+/** Email addresses count from this length: a recipient is the value that matters most. */
+export const MIN_ADDRESS = 6;
+/** Distinct value-like tokens the table keeps. */
+export const MAX_TOKENS = 20_000;
+/** Characters of whole strings the table keeps (for verbatim copies). */
+export const MAX_TEXT_CHARS = 400_000;
+/** Characters read from one result. */
+const MAX_RECORD_CHARS = 200_000;
+/** Outgoing strings longer than this are not checked as a whole (their tokens still are). */
+const MAX_WHOLE_CHECK = 4_000;
+
+export interface StainMatch {
+  /** Where the text came from (a site host). */
+  origin: string;
+  /** The stained value as it appears in the call (normalised, at most 80 characters). */
+  value: string;
+  /** Where in the call's input it sits (`to`, `body`, `recipients.0`). */
+  field: string;
+}
+
+/** The flag a call gets when it would send stained text. Plain words in `text`; the rest is for a card that shows more. */
+export interface StainFlag {
+  flag: "stained";
+  /** The sites the text came from (hosts only), at most 3. */
+  from: string[];
+  /** Where it would go, in words: a site host, a recipient, or an app. */
+  to: string;
+  /** "Has text from example.com that would be sent to mail.google.com." */
+  text: string;
+  /** The input fields that hold stained text, at most 5. */
+  fields: string[];
+  /** The stained values as they appear in the call, at most 3, each at most 80 characters. */
+  values: string[];
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+
+const INVISIBLE = /­|͏|؜|ᅟ|ᅠ|឴|឵|᠎|[​-‏]|[‪-‮]|[⁠-⁯]|ㅤ|[︀-️]|﻿|ﾠ/g;
+const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
+const SPLIT = /[\s<>"'`()[\]{},;|]+/;
+const TRIM = /^[.:!?*#]+|[.:!?*,]+$/g;
+
+/** Text as the matcher sees it: invisible characters gone, compatibility forms folded, whitespace collapsed. */
+export function normalizeStain(text: string): string {
+  let t = String(text ?? "").replace(INVISIBLE, "");
+  try {
+    t = t.normalize("NFKC");
+  } catch {
+    /* keep as is */
+  }
+  return t.replace(/\s+/g, " ").trim();
+}
+
+/** The value-like tokens of normalised text: email addresses (lower-cased) and tokens of at least MIN_SPAN characters. */
+export function stainTokens(text: string): string[] {
+  const out = new Set<string>();
+  for (const m of text.matchAll(EMAIL)) if (m[0].length >= MIN_ADDRESS) out.add(m[0].toLowerCase());
+  for (const raw of text.split(SPLIT)) {
+    const t = raw.replace(TRIM, "");
+    if (t.length >= MIN_SPAN) out.add(t.includes("@") && EMAIL.test(t) ? t.toLowerCase() : t);
+    EMAIL.lastIndex = 0;
+  }
+  return [...out];
+}
+
+/** Every string in a value with its path, bounded in depth and count. Keys the Browser uses for bookkeeping are skipped. */
+function stringsWithPaths(v: unknown, out: [string, string][], path = "", depth = 0): void {
+  if (out.length >= 400 || depth > 6) return;
+  if (typeof v === "string") out.push([path, v]);
+  else if (Array.isArray(v)) {
+    v.slice(0, 200).forEach((x, i) => {
+      stringsWithPaths(x, out, path ? `${path}.${i}` : String(i), depth + 1);
+    });
+  }
+  else if (isRecord(v)) {
+    for (const [k, x] of Object.entries(v)) if (k !== "untrusted" && k !== "injection") stringsWithPaths(x, out, path ? `${path}.${k}` : k, depth + 1);
+  }
+}
+
+const short = (s: string) => (s.length > 80 ? `${s.slice(0, 79)}…` : s);
+const isUrl = (s: string) => /^https?:\/\//i.test(s);
+
+function hostOf(url: string): string {
+  try {
+    return new URL(url).host.replace(/^www\./, "").toLowerCase();
+  } catch {
+    return "";
+  }
+}
+
+/** The origin as a host: the Browser sends a host, a search sends an action name, a fetch may send a URL. */
+function originOf(source: string): string {
+  const s = String(source ?? "").trim();
+  return (isUrl(s) ? hostOf(s) : s.replace(/^www\./, "").toLowerCase()) || "a web page";
+}
+
+export interface FindOptions {
+  /**
+   * A URL that is itself stained text is a link the page offered: following it carries nothing from anywhere else, so it
+   * is not a match (for navigation). Its parts are still checked when the URL as a whole is not from a page.
+   */
+  linksOk?: boolean;
+}
+
+/** The stained text of one task: what the agent read from web pages, with the site each piece came from. */
+export class StainTable {
+  private tokens = new Map<string, string>();
+  private texts: { origin: string; text: string }[] = [];
+  private textChars = 0;
+
+  /** Distinct value-like tokens held. */
+  get size(): number {
+    return this.tokens.size;
+  }
+
+  /** Remember the text of a web result (any shape: a string, or an object whose strings are page content). Returns the spans added. */
+  record(source: string, content: unknown): number {
+    const origin = originOf(source);
+    const strings: [string, string][] = [];
+    stringsWithPaths(content, strings);
+    let budget = MAX_RECORD_CHARS;
+    let added = 0;
+    for (const [, raw] of strings) {
+      if (budget <= 0) break;
+      const t = normalizeStain(raw.length > budget ? raw.slice(0, budget) : raw);
+      budget -= t.length;
+      if (t.length < MIN_ADDRESS) continue;
+      for (const tok of stainTokens(t)) {
+        if (this.tokens.has(tok)) continue;
+        this.tokens.set(tok, origin);
+        added++;
+      }
+      if (t.length >= MIN_SPAN) {
+        this.texts.push({ origin, text: t });
+        this.textChars += t.length;
+        added++;
+      }
+    }
+    // Forget the oldest first.
+    while (this.tokens.size > MAX_TOKENS) this.tokens.delete(this.tokens.keys().next().value as string);
+    while (this.textChars > MAX_TEXT_CHARS) {
+      const gone = this.texts.shift();
+      if (!gone) break;
+      this.textChars -= gone.text.length;
+    }
+    return added;
+  }
+
+  /** The origin of a normalised value, if it is stained: a known token, or (MIN_SPAN and up) a verbatim part of page text. */
+  private originOfValue(n: string): string | undefined {
+    const tok = this.tokens.get(n) ?? (n.includes("@") ? this.tokens.get(n.toLowerCase()) : undefined);
+    if (tok) return tok;
+    if (n.length < MIN_SPAN || n.length > MAX_WHOLE_CHECK) return undefined;
+    for (const t of this.texts) if (t.text.includes(n)) return t.origin;
+    return undefined;
+  }
+
+  /** Stained values inside a call's input. At most one match per field and value, at most 20 in all. */
+  find(input: unknown, opts: FindOptions = {}): StainMatch[] {
+    if (!this.tokens.size && !this.texts.length) return [];
+    const strings: [string, string][] = [];
+    stringsWithPaths(input, strings);
+    const out: StainMatch[] = [];
+    const seen = new Set<string>();
+    const hit = (field: string, value: string, origin: string) => {
+      const k = `${field}\n${value}`;
+      if (seen.has(k) || out.length >= 20) return;
+      seen.add(k);
+      out.push({ origin, value: short(value), field: field || "input" });
+    };
+    const check = (field: string, n: string, depth: number): void => {
+      if (n.length < MIN_ADDRESS) return;
+      const whole = this.originOfValue(n);
+      // A stained URL under `linksOk` is a link the page offered: no match, and nothing inside it to check.
+      if (whole) {
+        if (!(opts.linksOk && isUrl(n))) hit(field, n, whole);
+        return;
+      }
+      for (const tok of stainTokens(n)) {
+        if (isUrl(tok)) {
+          const o = this.originOfValue(tok);
+          if (o) {
+            if (!opts.linksOk) hit(field, tok, o);
+            continue;
+          }
+          // A URL that is not from a page can still carry page text in its path, query or fragment.
+          if (depth < 1) for (const part of urlParts(tok)) check(field, part, depth + 1);
+          continue;
+        }
+        if (tok === n) continue;
+        const o = this.originOfValue(tok);
+        if (o) hit(field, tok, o);
+      }
+    };
+    for (const [field, raw] of strings) {
+      const n = normalizeStain(raw.length > 20_000 ? raw.slice(0, 20_000) : raw);
+      check(field, n, 0);
+      if (out.length >= 20) break;
+    }
+    return out;
+  }
+}
+
+/** The decoded parts of a URL that can carry a value: path segments, query values and the fragment. */
+export function urlParts(url: string): string[] {
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return [];
+  }
+  const dec = (s: string) => {
+    try {
+      return decodeURIComponent(s.replace(/\+/g, " "));
+    } catch {
+      return s;
+    }
+  };
+  const parts = u.pathname.split("/").filter(Boolean).map(dec);
+  for (const [, v] of u.searchParams) parts.push(v);
+  if (u.hash.length > 1) parts.push(dec(u.hash.slice(1)));
+  return parts.map(normalizeStain).filter((p) => p.length >= MIN_ADDRESS).slice(0, 40);
+}
+
+// ---------------------------------------------------------------- which calls send, and where
+
+/** Actions that go to the web by themselves (a request, a fetch); a search is left out (its query goes to a search provider). */
+const REQUEST_ACTION = /^(web|net|http|fetch|webhook)\./;
+
+/**
+ * Does this call send what it carries out of Mini? Navigation (the URL may carry text), anything classed as sending or as
+ * a change outside Mini (messages, posts, browser fills and clicks, MCP tools), and a request to an http(s) address.
+ */
+export function sendsOut(actionId: string, risk: RiskClass | undefined, input: unknown): boolean {
+  if (/^browser\.navigate\./.test(actionId)) return true;
+  if (risk === "send_publish" || risk === "write_external") return true;
+  const url = isRecord(input) ? input.url ?? input.endpoint : undefined;
+  return REQUEST_ACTION.test(actionId) && typeof url === "string" && isUrl(url);
+}
+
+/** Where the call would send it, in words, and whether that is a site (text going back to the site it came from is no flag). */
+export function destinationOf(actionId: string, input: unknown, currentHost?: string): { to: string; site?: string } {
+  const i = isRecord(input) ? input : {};
+  const url = typeof i.url === "string" ? i.url : typeof i.endpoint === "string" ? i.endpoint : "";
+  if (/^browser\.navigate\./.test(actionId) && hostOf(url)) return { to: hostOf(url), site: hostOf(url) };
+  if (/^browser\./.test(actionId) && currentHost) return { to: currentHost, site: currentHost.toLowerCase() };
+  const rawTo = i.to ?? i.recipients ?? i.recipient ?? i.email;
+  const to = (Array.isArray(rawTo) ? rawTo : [rawTo])
+    .map((x) => (typeof x === "string" ? x : isRecord(x) && typeof x.email === "string" ? x.email : isRecord(x) && typeof x.address === "string" ? x.address : ""))
+    .filter(Boolean);
+  if (to.length) return { to: to.length > 1 ? `${to[0]} and ${to.length - 1} more` : to[0] };
+  if (hostOf(url)) return { to: hostOf(url), site: hostOf(url) };
+  const app = actionId.split(".")[0] || "";
+  if (app === "browser" || !app) return { to: "a web page" };
+  return { to: app === "mcp" ? "an outside tool" : app.charAt(0).toUpperCase() + app.slice(1) };
+}
+
+const listOf = (xs: string[]) => (xs.length <= 1 ? xs[0] ?? "a web page" : xs.length === 2 ? `${xs[0]} and ${xs[1]}` : `${xs[0]}, ${xs[1]} and others`);
+
+/** The flag's sentence: "Has text from example.com that would be sent to mail.google.com." */
+export function stainSentence(from: string[], to: string): string {
+  return `Has text from ${listOf(from)} that would be sent to ${to}.`;
+}
+
+/**
+ * The stained flag for a call, or undefined: the call must send out of Mini and carry stained text that is not going
+ * back to the site it came from.
+ */
+export function stainFlag(table: StainTable, actionId: string, input: unknown, risk: RiskClass | undefined, currentHost?: string): StainFlag | undefined {
+  if (!sendsOut(actionId, risk, input)) return undefined;
+  const dest = destinationOf(actionId, input, currentHost);
+  const matches = table.find(input, { linksOk: /^browser\.navigate\./.test(actionId) }).filter((m) => !dest.site || m.origin !== dest.site);
+  if (!matches.length) return undefined;
+  const from = [...new Set(matches.map((m) => m.origin))];
+  return {
+    flag: "stained",
+    from: from.slice(0, 3),
+    to: dest.to,
+    text: stainSentence(from, dest.to),
+    fields: [...new Set(matches.map((m) => m.field))].slice(0, 5),
+    values: [...new Set(matches.map((m) => m.value))].slice(0, 3),
+  };
+}

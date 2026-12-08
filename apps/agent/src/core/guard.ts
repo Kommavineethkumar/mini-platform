@@ -6,10 +6,13 @@
 //      `browser.read/snapshot/console/network`, see apps/browser/src/core/injection.ts); a flagged result drops the run to
 //      Ask for the rest of the task, even from Full, through the host's mode downgrade (`mode` on invoke, CR A4);
 //   3. a sensitive action (submit, buy, send, delete, credentials) on a site other than the one the task began on asks the
-//      person first, once per site.
+//      person first, once per site;
+//   4. Labs, off by default (`labsStain`): text read from web pages keeps the site it came from, and a call that would send
+//      it out of Mini gets a "stained" flag naming both ends (./stain.ts).
 //
 // The host stays the enforcer: this file only decides which `mode` the run sends and when to ask. Pure, no I/O.
-import type { ActionInfo, Mode } from "./types";
+import { StainTable, stainFlag, type StainFlag } from "./stain";
+import type { ActionInfo, Mode, RiskClass } from "./types";
 
 /** The stricter of the current mode and a requested mode; callers cannot make a run less restrictive. */
 export function stricterMode(current: Mode, requested: unknown): Mode {
@@ -235,6 +238,8 @@ interface Shared {
   downgradedFrom?: Mode;
   sites: Sites;
   listeners: Set<() => void>;
+  /** Labs: the task's stained text (Stain), when the switch is on. Shared with every guard of the task. */
+  stains?: StainTable;
   /** For a stricter sub-agent: the guard it was forked from. Its mode caps this one and a flag here reaches it too. */
   parent?: RunGuard;
 }
@@ -275,6 +280,7 @@ export class RunGuard {
       reasons: [],
       sites: this.s.sites,
       listeners: new Set(),
+      ...(this.s.stains ? { stains: this.s.stains } : {}),
       parent: this,
     });
   }
@@ -364,6 +370,32 @@ export class RunGuard {
       this.refs.clear();
       for (const [k, v] of parseOutline(output.outline)) this.refs.set(k, v);
     }
+  }
+
+  /** Labs (Stain): start keeping the task's stained text. One table for the whole task, a stricter sub-agent's included. */
+  enableStain(): void {
+    if (this.s.stains) return;
+    const up = this.s.parent;
+    if (up) {
+      up.enableStain();
+      this.s.stains = up.s.stains;
+    } else this.s.stains = new StainTable();
+  }
+  get stainOn(): boolean {
+    return !!this.s.stains;
+  }
+
+  /** Labs (Stain): remember the text of a web result and the site it came from. Does nothing with the switch off. */
+  recordStain(source: string, content: unknown): number {
+    return this.s.stains?.record(source, content) ?? 0;
+  }
+
+  /**
+   * Labs (Stain): the "stained" flag for a call that would send text read from a web page out of Mini, or undefined.
+   * Always undefined with the switch off.
+   */
+  stainFor(actionId: string, input: unknown, risk: RiskClass | undefined): StainFlag | undefined {
+    return this.s.stains ? stainFlag(this.s.stains, actionId, input, risk, this.current) : undefined;
   }
 
   /** A navigate to `url` is about to happen: before the page loads it defines the site when the task has none yet. */
