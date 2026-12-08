@@ -27,6 +27,7 @@ import type { LayoutEditToApp } from "@mini/types/layoutEdit";
 import type { LayoutEditConnection } from "./layoutEdit";
 import { notifyLifecycle, setLifecycle } from "./lifecycle";
 import { installSelection } from "./selection";
+import { installShellKeys } from "./shellKeys";
 import { makeCaptureArea, type CaptureAreaUi } from "./capture";
 
 export interface MiniEventMap {
@@ -169,6 +170,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
   /** The layout editor wired to this document's bridge (none in standalone mode or without a DOM). */
   let layoutEdit: LayoutEditConnection | null = null;
   let stopSelection: (() => void) | null = null;
+  let stopShellKeys: (() => void) | null = null;
   /** Settles the first time `ready()` succeeds: what waits for the host without starting the handshake itself. */
   let markReady!: () => void;
   const readied = new Promise<void>((r) => { markReady = r; });
@@ -539,6 +541,8 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       }
       // The Lasso panel (docs/superpowers/specs/2026-11-26-lasso-design.md) needs to know what is selected in any app frame.
       if (!opts.standalone && e.document?.defaultView && !stopSelection) stopSelection = installSelection(bridge, e.document);
+      // The shell's global shortcuts (⌘K and friends) still work while keyboard focus is in this frame.
+      if (!opts.standalone && e.document?.defaultView && !stopShellKeys) stopShellKeys = installShellKeys(bridge, e.document);
       let init: InitInfo;
       if (opts.standalone) {
         const s = opts.standalone;
@@ -579,7 +583,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       return init;
     })();
     readyPromise = p;
-    p.catch(() => { readyPromise = null; layoutEdit?.dispose(); layoutEdit = null; stopSelection?.(); stopSelection = null; bridge?.dispose(); bridge = null; });
+    p.catch(() => { readyPromise = null; layoutEdit?.dispose(); layoutEdit = null; stopSelection?.(); stopSelection = null; stopShellKeys?.(); stopShellKeys = null; bridge?.dispose(); bridge = null; });
     return p;
   }
 
