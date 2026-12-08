@@ -2,6 +2,8 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
+import { MiniApiError } from "@mini/sdk";
+import { boardApi, type PortalClient } from "../src/portal";
 import { personalApi } from "../src/personal";
 import { TaskSheet } from "../src/TaskSheet";
 import type { Task } from "../src/core";
@@ -62,4 +64,70 @@ it.each(["success", "refusal"])("locks Task Sheet Save and Cancel until storage 
     expect(input.value).toBe("Exactly this reviewed title");
     expect(button("Save")?.disabled).toBe(false);
   }
+});
+
+it.skipIf(!process.env.MINI_TASK_SHEET_PORTAL)("keeps one exact shared edit pending against disposable Portal", async () => {
+  const { MINI_TASK_SHEET_PORTAL: url, MINI_TASK_SHEET_WRITER: writer, MINI_TASK_SHEET_PEER: peer,
+    MINI_TASK_SHEET_ORG: org, MINI_TASK_SHEET_WS: workspace, MINI_TASK_SHEET_PROJECT: project,
+    MINI_TASK_SHEET_TASK: id, MINI_TASK_SHEET_CONFLICT: conflict } = process.env;
+  const base = new URL(url!);
+  expect(base.protocol).toBe("http:");
+  expect(base.hostname).toBe("127.0.0.1");
+  expect(base.port).not.toBe("");
+  expect(Boolean(writer && peer && org && workspace && project && id)).toBe(true);
+  const ctx = { account: "fixture", org, workspace: workspace!, project };
+  async function call<T>(token: string, method: string, path: string, body?: unknown): Promise<T> {
+    const target = new URL(base.href.replace(/\/$/, "") + path);
+    expect(target.origin).toBe(base.origin);
+    const res = await fetch(target, {
+      method, headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body), redirect: "error", signal: AbortSignal.timeout(3000),
+    });
+    const value = await res.json();
+    if (!res.ok) throw new MiniApiError(value.error?.code, value.error?.message, res.status, value.error?.detail);
+    return value;
+  }
+  let release!: () => void;
+  const sent = vi.fn();
+  const request: PortalClient["request"] = async (method, path, body) => {
+    if (method === "PATCH") {
+      expect(path).toBe(`/tasks/${id}`);
+      sent(body);
+      await new Promise<void>(resolve => { release = resolve; });
+    } else expect(method).toBe("GET");
+    return call(writer!, method, path, body);
+  };
+  const api = boardApi({ request }, ctx);
+  const other = boardApi({ request: (method, path, body) => call(peer!, method, path, body) }, ctx);
+  const data = await api.board();
+  const task = data.tasks.find(row => row.id === id)!;
+  const me = await call<{ user: { id: string } }>(writer!, "GET", "/me");
+  const close = vi.fn();
+  const saved = vi.fn();
+  document.body.append(root);
+  await act(async () => {
+    render(<TaskSheet task={task} data={data} api={api} today="2026-12-08" meId={me.user.id} agents={[]}
+      onClose={close} onSaved={saved} onCommented={() => {}} onDeleted={() => {}} />, root);
+  });
+  const title = document.querySelector<HTMLInputElement>('input[aria-label="Task title"]')!;
+  await act(() => { title.value = "Exact shared edit"; title.dispatchEvent(new Event("input", { bubbles: true })); });
+  await act(() => { const save = button("Save")!; save.click(); save.click(); });
+  expect(sent).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ title: "Exact shared edit", base: expect.objectContaining({ id }) }));
+  expect(button("Cancel")?.disabled).toBe(true);
+  expect((await other.board()).tasks.find(row => row.id === id)?.title).toBe("Shared fixture task");
+  if (conflict === "1") await other.updateTask(id!, { title: "Teammate edited first" });
+  await act(() => release());
+  if (conflict === "1") {
+    await vi.waitFor(() => expect(button("Save")?.disabled).toBe(false));
+    expect(document.querySelector(".mini-sheet [role=alert]")?.textContent).toContain("A teammate changed title.");
+    expect(title.value).toBe("Exact shared edit");
+    expect(saved).not.toHaveBeenCalled();
+    expect(close).not.toHaveBeenCalled();
+    expect((await other.board()).tasks.find(row => row.id === id)?.title).toBe("Teammate edited first");
+  } else {
+    await vi.waitFor(() => expect(close).toHaveBeenCalledTimes(1));
+    expect(saved).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id, title: "Exact shared edit" }));
+    expect((await other.board()).tasks.find(row => row.id === id)?.title).toBe("Exact shared edit");
+  }
+  expect(sent).toHaveBeenCalledTimes(1);
 });
