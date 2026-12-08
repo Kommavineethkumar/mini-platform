@@ -65,6 +65,8 @@ it("splits the member's workspaces into Mine and Available with people and proje
   expect(root.textContent).toContain("Ask a workspace admin to add you");
   expect(root.textContent).not.toContain("Request access");
   expect(root.textContent).not.toContain("New workspace");
+  // only the workspace the member is in can be opened
+  expect([...root.querySelectorAll("button")].map((b) => b.getAttribute("aria-label") ?? b.textContent?.trim()).filter((t) => t?.startsWith("Open"))).toEqual(["Open Product"]);
 });
 
 it("opens a workspace from its row and offers a way back", async () => {

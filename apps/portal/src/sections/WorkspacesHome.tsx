@@ -61,8 +61,8 @@ function MemberWorkspaces() {
         <li key={r.ws.id}>
           <ListRow icon="layers" title={r.ws.name} sub={r.ws.role ? workspaceSub(r) : [workspaceSub(r), "Ask a workspace admin to add you"].filter(Boolean).join(" · ")}
             trail={<Chip tone={r.ws.role ? roleTone(r.ws.role) : "neutral"}>{r.ws.role ? roleLabel(r.ws.role) : "Needs access"}</Chip>}
-            actions={<LinkButton label={`Open ${r.ws.name}`} onClick={() => open(r.ws)}>Open</LinkButton>}
-            onClick={() => open(r.ws)} />
+            actions={r.ws.role ? <LinkButton label={`Open ${r.ws.name}`} onClick={() => open(r.ws)}>Open</LinkButton> : undefined}
+            onClick={r.ws.role ? () => open(r.ws) : undefined} />
         </li>
       ))}
     </ul>
