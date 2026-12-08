@@ -17,6 +17,7 @@ import { packById, themePackPref } from "../../../state/themePack";
 import { UpdateButton } from "../../UpdateButton";
 import { WindowCaption } from "../../WindowCaption";
 import { AccountMenuButton, attention, closeEntry, MoreActionsButton, openPalette, useAppButton, useNewActionOf, useSplit, WindowBand } from "../actions";
+import { FrameMenuButton } from "../FrameMenu";
 import { FrameField } from "../FrameField";
 import { focusedRows, frameApps, frameContextName, frameLists, frameUserName, rowState, viewTitle, type ChromeApp, type ChromeList } from "../model";
 import type { FrameDef, PaneHeadProps } from "../registry";
@@ -362,6 +363,7 @@ export function DialPaneHead({ item, focusedPane, multi, onPointerDown }: PaneHe
             <Icon name="split" size={18} stroke={1.6} />
           </button>
         )}
+        {focusedPane && <FrameMenuButton class="frame-hit dl-ib"><Icon name="layers" size={17} stroke={1.6} /></FrameMenuButton>}
         <MoreActionsButton class="frame-hit dl-ib">
           <Icon name="more" size={18} stroke={1.6} />
         </MoreActionsButton>

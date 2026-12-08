@@ -15,6 +15,7 @@ import { focused, itemTitle, openCore } from "../../../state/store";
 import { UpdateButton } from "../../UpdateButton";
 import { WindowCaption } from "../../WindowCaption";
 import { AccountMenuButton, attention, closeEntry, MoreActionsButton, openPalette, trafficProps, useAppButton, useNewAction, useSplit, WindowBand } from "../actions";
+import { FrameMenuButton } from "../FrameMenu";
 import { FrameField } from "../FrameField";
 import { useIndicator } from "../indicator";
 import { focusedRows, frameApps, frameLists, frameUserName, rowState, viewTitle, type ChromeApp, type ChromeList } from "../model";
@@ -231,6 +232,9 @@ function Ruler() {
           <Icon name="search" size={14} stroke={1.8} />
           <span class="ruler-lb">Search</span>
         </button>
+        <FrameMenuButton class="frame-hit ruler-key" omit={["library", "settings"]}>
+          <span class="ruler-lb">Layout</span>
+        </FrameMenuButton>
       </div>
     </nav>
   );

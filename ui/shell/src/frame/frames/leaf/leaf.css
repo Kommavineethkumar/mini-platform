@@ -132,6 +132,9 @@
   color: var(--ink); font: inherit; font-size: var(--fs-title); text-align: left; cursor: pointer;
 }
 :root[data-frame="leaf"] .leaf-me svg { flex: none; width: 18px; height: 18px; color: var(--muted); }
+/* The person takes the foot's width less the workspace and layout menu after it. */
+:root[data-frame="leaf"] .leaf-foot .leaf-me { flex: 1; width: auto; min-width: 0; }
+:root[data-frame="leaf"] .leaf-foot .leaf-ib { flex: none; align-self: center; }
 /* The name, and under it the active organisation or workspace, smaller. */
 :root[data-frame="leaf"] .leaf-who { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
 :root[data-frame="leaf"] .leaf-ctx {

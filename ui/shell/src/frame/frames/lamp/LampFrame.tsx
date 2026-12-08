@@ -13,7 +13,9 @@ import { focused, itemTitle, openCore } from "../../../state/store";
 import { UpdateButton } from "../../UpdateButton";
 import { WindowCaption } from "../../WindowCaption";
 import { AccountMenuButton, attention, closeEntry, DragRegion, MoreActionsButton, openPalette, trafficProps, useAppButton, useNewAction, useSplit } from "../actions";
+import { InboxButton } from "../../Inbox";
 import { FrameField } from "../FrameField";
+import { FrameMenuButton } from "../FrameMenu";
 import { useIndicator } from "../indicator";
 import { focusedRows, frameApps, frameLists, frameUserName, rowState, viewTitle, type ChromeApp } from "../model";
 import type { FrameDef, PaneHeadProps } from "../registry";
@@ -97,6 +99,12 @@ function Rail() {
       <button type="button" class="frame-hit lamp-rb" aria-label="Settings" data-tip="Settings" onClick={() => openCore("settings")}>
         <Icon name="gear" size={17} stroke={1.6} />
       </button>
+      <FrameMenuButton class="frame-hit lamp-rb" omit={["library", "settings"]} tip>
+        <Icon name="layers" size={17} stroke={1.6} />
+      </FrameMenuButton>
+      <span class="lamp-mew" data-tip="Inbox">
+        <InboxButton class="frame-hit lamp-rb lamp-bell" size={17} />
+      </span>
       <button type="button" class="frame-hit lamp-rb lamp-pal" aria-label="Search everything" data-tip={`Search everything (${formatShortcut("Mod+K")})`} onClick={openPalette}>
         <Icon name="search" size={17} stroke={1.6} />
       </button>

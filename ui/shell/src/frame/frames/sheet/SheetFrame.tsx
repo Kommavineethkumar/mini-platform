@@ -20,6 +20,7 @@ import { hostedBands } from "../../../state/toolbar";
 import { UpdateButton } from "../../UpdateButton";
 import { WindowCaption } from "../../WindowCaption";
 import { AccountMenuButton, attention, closeEntry, MoreActionsButton, openPalette, trafficProps, useAppButton, useNewActionOf, useSplit } from "../actions";
+import { FrameMenuButton } from "../FrameMenu";
 import { FrameField } from "../FrameField";
 import { useIndicator } from "../indicator";
 import { focusedRows, frameApps, frameLists, frameUserName, rowState, viewTitle, type ChromeApp, type ChromeList } from "../model";
@@ -383,6 +384,7 @@ function Sheet() {
             {apps.map((a) => <AppKey key={a.app.id} entry={a} />)}
           </div>
           <span class="mt-grow window-drag-space" />
+          <FrameMenuButton class="mt-key"><Icon name="layers" size={22} stroke={1.6} /></FrameMenuButton>
           <button type="button" class="mt-key mt-pal" aria-label="Search everything" title={`Search everything (${palette})`} onClick={openPalette}>
             <Icon name="search" size={22} />
           </button>
