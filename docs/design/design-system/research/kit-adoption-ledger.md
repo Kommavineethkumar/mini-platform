@@ -189,7 +189,7 @@ None.
 ## LinkButton
 
 Kit: no prop or variant added; no ui/kit change, so no new kit test. Mapping: `aria-label`→`label`, `aria-expanded`→`expanded`, `aria-haspopup`→`haspopup`, `aria-busy`→`busy`, trailing `<Icon>`→`trailingIcon`. Link text inside a sentence or a meta line uses `size="inline"`; row actions use the default `sm`.
-Scope: ui/shell had no hand-rolled link buttons outside the excluded areas (one candidate left, see below). 25 buttons replaced in 6 apps (counts below).
+Scope: ui/shell had no hand-rolled link buttons outside the excluded areas (one candidate left, see below). 40 buttons replaced in 6 apps (counts below).
 
 ### apps/reader (2ef7cbdb)
 Replaced 9, all in ReviewPanel.tsx (pre-edit lines :292, :295, :296, :299, :304, :342, :348, :355, :383), all `size="inline"`. The old `.review .link` gave a left padding for the one that follows a sentence (:342); it is now a `{" "}` text space. Removed `.review .link`.
@@ -205,7 +205,7 @@ Removed `.link`, `.link:hover`, `.bd-ask-t`, and the dead `.stale .link` (no `.s
 Look change: the Builder toggle is medium weight, not semibold; footers pick up the kit muted link colour.
 
 ### apps/agent (ef901c2b, then test fix)
-Replaced 21: BotStudio.tsx:1354, :1368 (`class="bd-more"` kept for `align-self`), :1376; bots/Working.tsx:71 (`class="bot-working-more"` kept for `align-self` and its tests); Tasks.tsx:49 (label kept); Panel.tsx:154; parts.tsx:143 (`size="inline"`, `haspopup="dialog"`, `busy`), :307, :308, :340, :471, :573, :574 (both `size="inline"`), :682, :683, :117 (`Clip` "Show more/less", `tone="muted"`, replaces `.clip-more` and the `clipBtn` style); RunView.tsx:353, :378; AskCard.tsx:346, :373. Removed `.out-full`, `.clip-more` (css and focus rule), the font-size of `.bd-more`.
+Replaced 20: BotStudio.tsx:1354, :1368 (`class="bd-more"` kept for `align-self`), :1376; bots/Working.tsx:71 (`class="bot-working-more"` kept for `align-self` and its tests); Tasks.tsx:49 (label kept); Panel.tsx:154; parts.tsx:143 (`size="inline"`, `haspopup="dialog"`, `busy`), :307, :308, :340, :471, :573, :574 (both `size="inline"`), :682, :683, :117 (`Clip` "Show more/less", `tone="muted"`, replaces `.clip-more` and the `clipBtn` style); RunView.tsx:353, :378; AskCard.tsx:346, :373. Removed `.out-full`, `.clip-more` (css and focus rule), the font-size of `.bd-more`.
 Tests: ui-v3-workspace.test.tsx used `.out-full`; it now selects `button[aria-haspopup="dialog"]`. Three `aria-busy` asserts of `"false"` became `.not.toBe("true")` (see behaviour).
 Look change: output/trace links are the kit accent at the kit size; `Clip` toggle is muted with hover underline instead of always-underlined inherit colour.
 
