@@ -1485,6 +1485,33 @@ if (portalUrl) it("recovers one committed Canvas workshop through two sessions o
   expect(sessionIn(net)?.publication).toMatchObject({ state: "published", decisionTask: { id: decision.id }, tasks: [{ id: follow.id }] });
 });
 
+it("refuses a stale facilitator pane reopening voting after a newer stage", async () => {
+  const net = relay();
+  const a = await join(net, "admin", asha);
+  const member = await join(net, "member", ben);
+  await a.type(".wk-form input", "Fixture workshop");
+  await a.click("Start workshop");
+  await a.addIdea("Keep release notes");
+  const oldPane = await join(net, "admin", asha);
+  const workshop = net.room(WORKSHOP_ROOM);
+  workshop.hold(asha.id);
+  try {
+    await a.click("Open review and vote");
+    await vi.waitFor(() => expect(a.ideas()).toContain("Keep release notes"));
+    await a.click("Close voting");
+    await vi.waitFor(() => expect(sessionIn(net)?.stage).toBe("decide"));
+    const saved = sessionIn(net);
+    const writes = workshop.log.length;
+    expect(oldPane.button("Open review and vote")).toBeTruthy();
+
+    await oldPane.click("Open review and vote");
+    await vi.waitFor(() => expect(oldPane.text()).toContain("Could not move the workshop on"));
+    expect(sessionIn(net)).toEqual(saved);
+    expect(workshop.log).toHaveLength(writes);
+    expect(member.button("Vote for: Keep release notes")).toBeFalsy();
+  } finally { workshop.release(asha.id); }
+});
+
 it("keeps a private workshop title when the optimistic start is refused", async () => {
   const net = relay();
   const a = await join(net, "admin", asha);
