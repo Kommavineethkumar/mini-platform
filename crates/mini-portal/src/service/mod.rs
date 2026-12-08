@@ -51,6 +51,7 @@ pub mod shared_action_fixture;
 pub mod work_orders;
 pub mod p107_fixture_dispatch;
 pub mod workspace_access;
+pub mod project_access_request;
 
 pub use crate::crypto::hmac_sha256;
 

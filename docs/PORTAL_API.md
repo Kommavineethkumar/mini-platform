@@ -1109,6 +1109,23 @@ workspace's admins or, with none, the org's admins. Counts, projects and members
 A request is audited as `workspace.access_request`. A denied person may ask again, and so may one who withdrew. The
 requester's own list (`mine`) never says who decided: `decidedBy` is kept for the audit log only.
 
+## Project access requests
+
+Someone removed from a project (they hold a project removal notice, see § Project access review) may ask to be let back
+in, or put the notice away. Nobody else learns the project exists: for anyone without that notice every call below
+answers the same `404` as an unknown project. The requester is never told who would decide or who decided.
+
+| Call | Who | Does |
+|---|---|---|
+| `POST /projects/{p}/access-requests` | an active org member removed from the project who still cannot open it | `{request:{id,projectId,status,createdAt,decidedAt}}`; asking again while one is pending answers with it; audit `project.access_request` |
+| `GET /projects/{p}/access-requests` | project manager, workspace admin, org admin | `{requests:[…pending, each with requester {userId,name,email}]}` |
+| `POST /projects/{p}/access-requests/{id}/decision` `{decision:"approve"\|"deny", role?}` | project manager, workspace admin, org admin | approve adds them back through the member list (as `member` unless `role` is given), which drops their notice; 409 when already decided; audit `project.access_request.decide` |
+| `POST /projects/{p}/access-requests/{id}/withdraw` | the requester only | `{withdrawn:true, id}`; 404 for anyone else, 409 once decided |
+| `GET /orgs/{org}/project-access-requests` | any org member | `{mine:[…own requests with the projectName their notice gave], toDecide:[…pending in projects they manage]}` |
+| `POST /me/access-notices/{id}/dismiss` | the notice's owner only | `{dismissed:true, id}`; puts that notice (and older ones for the same scope) away for this person only, across reloads; `GET /me/access-notices` stops listing it, while the project's `404` keeps its `access_removed` explanation. 404 for anyone else's notice |
+
+`GET /me/access-notices` also gives each notice its own pending `request` to be let back in (project or workspace access request), or `null`.
+
 ## Workspace kits (Prompt 26)
 
 A kit is a versioned starting point for a workspace: required and optional apps, a layout, entry links and optional team instructions. Org level, published by someone with `EditTemplates` (owner/admin); every member reads the latest. It reuses the shell's saved-recipe shape, so there is no second layout format.
