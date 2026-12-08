@@ -519,6 +519,7 @@ export function App() {
       listVersion.current++;
       setNotes((c) => (c ?? []).filter((n) => n.id !== id));
       if (!inRoom) {
+        trashRequest.current++;
         // It is in Trash now, not gone: show it there and let the toast take the delete back.
         if (gone) setTrash((c) => [{ ...gone, trashedAt: Date.now() }, ...(c ?? []).filter((n) => n.id !== id)]);
         lastTrashed.current = { id, ws };
@@ -552,6 +553,7 @@ export function App() {
       const note = await api.restore(id, ws);
       if (ws !== workspace.current || ws !== mini.context?.workspace) return;
       upsert(note);
+      trashRequest.current++;
       setTrash((c) => (c ? c.filter((n) => n.id !== id) : c));
       if (lastTrashed.current?.id === id) lastTrashed.current = null;
       // Show it again when nothing else is open (or it was being looked at in Trash); never over a note being written.
@@ -584,7 +586,8 @@ export function App() {
     } catch (e) { if (ws === workspace.current) setError(explain(e)); }
     finally {
       setPurging(false);
-      if (ws === workspace.current) {
+      if (gone.length && ws === workspace.current && ws === mini.context?.workspace) {
+        trashRequest.current++;
         setTrash((c) => (c ? c.filter((n) => !gone.includes(n.id)) : c));
         if (lastTrashed.current && gone.includes(lastTrashed.current.id)) lastTrashed.current = null;
         const s = selRef.current;
