@@ -19,7 +19,7 @@ import {
 } from "../state/appearance";
 import { activeLook, allLooks, applyLookById, chooseMotion, resetAppearance, saveCurrentLook, textSizePref } from "../state/looks";
 import {
-  isRuntimeWindow, layout, maxPanes, motionPref, openCore, replaceLayout, resolvedTheme, setSidebarTint, setSidebarTransparency, setTheme, sidebarCollapsed, sidebarHidden, sidebarTint,
+  isRuntimeWindow, layout, maxPanes, motionPref, openCore, paletteOpen, replaceLayout, resolvedTheme, setSidebarTint, setSidebarTransparency, setTheme, sidebarCollapsed, sidebarHidden, sidebarTint,
   sidebarTransparency, themePref, type ThemePref,
 } from "../state/store";
 import { frameOptionNote, frameSupports, type SidebarOption } from "./frames/capabilities";
@@ -219,7 +219,8 @@ export function QuickStylePanel() {
     const register = () => {
       if (!m || !el) return;
       off = m.open({ el, label: "Appearance and layout", close: (r) => {
-        if (r === "navigation" || r === "resize") { off?.("blur" as never); register(); return; }
+        // The palette opening is "navigation" too, but the two never share the screen (D-30): that one closes the panel.
+        if ((r === "navigation" || r === "resize") && !paletteOpen.peek()) { off?.("blur" as never); register(); return; }
         why = r;
         closeQuickStyle();
       } }) as (r?: never) => void;
