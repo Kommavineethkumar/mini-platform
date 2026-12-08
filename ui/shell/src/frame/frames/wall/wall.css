@@ -86,6 +86,8 @@
 :root[data-frame="wall"] .wall-h {
   display: flex; align-items: center; justify-content: space-between; height: 36px; margin: 0; padding: 0 var(--sp-1) 0 var(--sp-3);
   font-size: var(--fs-body); font-weight: var(--fw-medium); color: rgba(255, 255, 255, .72);
+  /* a long list (Terminal's sessions) scrolls its current row into view: the heading stays, so the list keeps its name */
+  position: sticky; top: 0; z-index: 1; /* style-ok: above the rows it heads, inside the wall only */ background: var(--wall-ultra); transition: background .3s;
 }
 :root[data-frame="wall"] .wall-add { --hit: 28px; --draw: 28px; color: #fff; }
 :root[data-frame="wall"][data-pointer="coarse"] .wall-add { --hit: 44px; }
