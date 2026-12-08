@@ -4,13 +4,13 @@
 // Under the rooms: what the current room holds, then the hallway (tabs in no room). The model is state/rooms.ts, the
 // store state/roomsStore.ts, the miniature Miniature.tsx. Styles: rooms.css.
 import "./rooms.css";
-import { useState } from "preact/hooks";
-import { Icon, ago } from "@mini/kit";
+import { useEffect, useState } from "preact/hooks";
+import { Icon, MenuItem, MenuSep, Popover, ago } from "@mini/kit";
 import { CORE, type Mode } from "../../state/layout";
 import { pageTitle } from "../../state/pages";
 import { hallway, paneKeyOf, roomFromArrangement, roomRows, LIST_ROWS, type PaneKey, type Room } from "../../state/rooms";
 import {
-  acceptSuggestion, currentRoom, deleteRoomWithUndo, dismissRoomSuggestion, enterRoom, leaveRoom, moveEntryToHallway, moveEntryToRoom, placeRoom, renameRoomTo, roomFromStack, rooms,
+  acceptSuggestion, armRooms, currentRoom, deleteRoomWithUndo, dismissRoomSuggestion, enterRoom, leaveRoom, moveEntryToHallway, moveEntryToRoom, placeRoom, renameRoomTo, roomFromStack, rooms,
   saveAsRoom, suggestion, unplaceRoom,
 } from "../../state/roomsStore";
 import { appName, entries, folded, toggleFold } from "../../state/sidebar";
@@ -45,6 +45,7 @@ function paneMark(k: PaneKey | null, cols: number): PaneName | null {
 }
 
 export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
+  useEffect(armRooms, []);
   const cur = currentRoom.value;
   const list = rooms.value;
   const others = list.filter((r) => r.id !== cur?.id);
@@ -197,13 +198,17 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
 
 function RoomRow({ r, meta, tab, editing, onDone, onKey, onRename }: { r: Room; meta: string; tab: number; editing: boolean; onDone: () => void; onKey: (ev: KeyboardEvent) => void; onRename: () => void }) {
   const [over, setOver] = useState(false);
-  const [menu, setMenu] = useState(false);
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const run = (f: () => void) => () => { setMenu(null); f(); };
   return (
     <div class="rm-row" role="option" aria-selected="false" aria-label={`${r.name}, ${meta}`} tabIndex={tab} data-room-row={r.id} data-over={over ? "" : undefined}
       style={{ "--rm-color": roomColor(r) }}
-      onClick={(ev) => { if (!editing && !(ev.target as HTMLElement).closest(".rm-menu")) enterRoom(r.id); }}
-      onKeyDown={(ev) => { if (ev.key === "ContextMenu" || (ev.shiftKey && ev.key === "F10")) { ev.preventDefault(); setMenu(true); return; } onKey(ev); }}
-      onContextMenu={(ev) => { ev.preventDefault(); setMenu(true); }}
+      onClick={() => { if (!editing && !menu) enterRoom(r.id); }}
+      onKeyDown={(ev) => {
+        if (ev.key === "ContextMenu" || (ev.shiftKey && ev.key === "F10")) { ev.preventDefault(); const b = (ev.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: b.left, y: b.bottom }); return; }
+        onKey(ev);
+      }}
+      onContextMenu={(ev) => { ev.preventDefault(); setMenu({ x: ev.clientX, y: ev.clientY }); }}
       onDragOver={(ev: DragEvent) => { if (!sbDrag.value) return; ev.preventDefault(); if (!over) setOver(true); }}
       onDragLeave={() => setOver(false)}
       onDrop={(ev: DragEvent) => { const src = sbDrag.value; setOver(false); if (!src) return; ev.preventDefault(); endDrag(); moveEntryToRoom(src, r.id); }}>
@@ -213,12 +218,13 @@ function RoomRow({ r, meta, tab, editing, onDone, onKey, onRename }: { r: Room; 
         <span class="meta">{meta}</span>
       </span>
       {menu && (
-        <span class="rm-menu" role="menu" aria-label={`${r.name} menu`} onKeyDown={(ev) => { if (ev.key === "Escape") { ev.stopPropagation(); setMenu(false); } }}>
-          <button type="button" role="menuitem" autoFocus onClick={() => { setMenu(false); enterRoom(r.id); }}>Enter</button>
-          <button type="button" role="menuitem" onClick={() => { setMenu(false); onRename(); }}>Rename</button>
-          {r.pinned && <button type="button" role="menuitem" onClick={() => { setMenu(false); unplaceRoom(r.id); }}>Back to recent order</button>}
-          <button type="button" role="menuitem" class="danger" onClick={() => { setMenu(false); deleteRoomWithUndo(r.id); }}>Delete room</button>
-        </span>
+        <Popover x={menu.x} y={menu.y} width={220} onClose={() => setMenu(null)} label={`${r.name} menu`}>
+          <MenuItem icon="columns" onClick={run(() => enterRoom(r.id))}>Enter</MenuItem>
+          <MenuItem icon="edit" onClick={run(onRename)}>Rename</MenuItem>
+          {r.pinned && <MenuItem icon="pin" onClick={run(() => unplaceRoom(r.id))}>Back to recent order</MenuItem>}
+          <MenuSep />
+          <MenuItem icon="trash" danger onClick={run(() => deleteRoomWithUndo(r.id))}>Delete room</MenuItem>
+        </Popover>
       )}
     </div>
   );

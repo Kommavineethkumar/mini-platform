@@ -71,8 +71,9 @@ function commit(next: RoomsState) {
   if (next === roomsState.peek()) return;
   roomsState.value = next;
   writeWs = loadedWs;
-  clearTimeout(writeTimer);
-  writeTimer = setTimeout(flushRooms, SAVE_DELAY);
+  // One write at most SAVE_DELAY after the first change: later changes ride along (the write reads the state then),
+  // so the detector settling on the same arrangement can't keep pushing the write back.
+  if (!writeTimer) writeTimer = setTimeout(flushRooms, SAVE_DELAY);
 }
 function setCurrent(id: string | null) {
   currentRoomId.value = id;
@@ -148,14 +149,25 @@ function refreshSuggestion() {
   if (lastSig) { s = creditArrangement(s, lastSig, now - lastSigAt); lastSigAt = now; if (s !== roomsState.peek()) commit(s); }
   suggestion.value = !currentRoomId.peek() && shouldSuggest(s, l, maxCols, now) ? suggestionText(l, appName, maxCols) : null;
 }
-effect(() => {
-  // Re-arm on any change to what is on screen, the focus or the rows the panes hold.
-  void layout.value; void focusedId.value; void entries.value; void roomResizing.value;
-  clearTimeout(autoTimer);
-  autoTimer = setTimeout(settle, SAVE_DELAY);
-});
-// The ten-minute rule needs time to pass with nothing changing: look again every minute.
-if (typeof window !== "undefined") setInterval(() => { if (!applying) refreshSuggestion(); }, 60_000);
+/**
+ * The detector and autosave start on first use, not at import: the sidebar's rows (`entries`) read the installed apps,
+ * which other modules may still be loading, and a person who never uses Rooms pays nothing for them. First use is the
+ * Rooms list drawing, any room action, or saved rooms being there when the shell starts (armed after load).
+ */
+let armed = false;
+export function armRooms() {
+  if (armed) return;
+  armed = true;
+  effect(() => {
+    // Re-arm on any change to what is on screen, the focus or the rows the panes hold.
+    void layout.value; void focusedId.value; void entries.value; void roomResizing.value;
+    clearTimeout(autoTimer);
+    autoTimer = setTimeout(settle, SAVE_DELAY);
+  });
+  // The ten-minute rule needs time to pass with nothing changing: look again every minute.
+  if (typeof window !== "undefined") setInterval(() => { if (!applying) refreshSuggestion(); }, 60_000);
+}
+if (typeof window !== "undefined" && (roomsState.peek().rooms.length || currentRoomId.peek())) setTimeout(armRooms, 0);
 
 // ---------------------------------------------------------------- actions
 
@@ -166,6 +178,7 @@ const NAME_OF = (r: Room) => `“${r.name}”`;
  * the old arrangement had are parked, not closed (`[]` goes to `replaceLayout`), so going back is instant.
  */
 export function enterRoom(id: string): boolean {
+  armRooms();
   if (applying) return false; // one switch at a time
   const room = roomsState.peek().rooms.find((r) => r.id === id);
   if (!room) return false;
@@ -201,6 +214,7 @@ export function leaveRoom() {
 
 /** Save the arrangement on screen as a new room and make it current. Null when the list is full. */
 export function saveAsRoom(o: { name?: string; origin?: RoomOrigin; stack?: string } = {}): Room | null {
+  armRooms();
   const s = roomsState.peek();
   if (s.rooms.length >= MAX_ROOMS) {
     const oldest = [...s.rooms].sort((a, b) => a.visitedAt - b.visitedAt)[0];
@@ -325,6 +339,7 @@ export function stepRoom(dir: 1 | -1): boolean {
 
 /** Tests only: forget timers and state between cases. */
 export function __resetRoomsForTests(ws = activeWorkspaceId.peek()) {
+  armRooms();
   clearTimeout(writeTimer); writeTimer = undefined;
   clearTimeout(autoTimer); autoTimer = undefined;
   applying = false; lastSig = ""; lastSigAt = 0; loadedWs = ws;

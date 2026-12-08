@@ -17,5 +17,5 @@
 .tl-chip.end.expiring, .tl-chip.end.never { background: var(--warn-wash); color: var(--warn-ink); box-shadow: none; }
 .tl-chip.end.expired, .tl-chip.end.revoked { color: var(--muted); }
 .tl-act { flex: none; }
-.tl-lock { display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-meta); color: var(--muted); }
+.tl-lock { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-meta); color: var(--muted); }
 .tl-said:empty { display: none; }

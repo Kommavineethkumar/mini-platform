@@ -18,7 +18,7 @@ export const SECTION_KEYWORDS: Record<string, string[]> = {
   diagnostics: ["System Monitor", "Memory", "Processor", "CPU", "Disk space", "Logs", "Verbose logs", "Reveal log folder", "Copy logs", "Widget costs", "Services and background tasks"],
   running: ["Services", "Background tasks", "Keep running", "Stop", "Pause", "Resume", "Run now"],
   about: ["Version", "Licence", "Notice", "Third-party software", "Engine packs", "System components", "Updates"],
-  agent: ["Default mode", "Ask mode", "Rules", "Add rule", "Approvals", "Permissions"],
+  agent: ["Default mode", "Ask mode", "Trust", "Ledger", "Lasting yes", "Strike a yes", "Rules", "Add rule", "Approvals", "Permissions"],
   models: ["Detected", "Rescan", "Detected on this Mac", "Coding agents", "Environment key", "Agent providers", "Local runtime", "ACP Registry", "Codex", "ChatGPT", "Claude", "Antigravity", "Pi", "OpenCode", "Hermes", "Providers", "API key", "Routing", "Ollama", "Anthropic", "OpenAI", "Add provider", "Chat model", "Agent model", "Code model", "Private model"],
   agents: ["Connected agents", "Outside agents", "MCP clients", "Connect an agent", "CLI", "Claude Code", "Streamable HTTP", "Requests", "Revoke"],
   "mcp-servers": ["MCP servers", "Tools", "Servers", "Add server", "Keys and tokens"],

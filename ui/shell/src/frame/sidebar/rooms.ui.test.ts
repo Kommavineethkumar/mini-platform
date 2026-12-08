@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ViewItem } from "../../state/layout";
 import { roomFromArrangement } from "../../state/rooms";
@@ -41,7 +42,8 @@ describe("the Rooms sidebar", () => {
     draw();
     expect(root.querySelector('[role="group"][aria-label="Loose arrangement"]')).not.toBeNull();
     expect(root.textContent).toContain("Rooms remember how you arrange your panes.");
-    const save = [...root.querySelectorAll("button")].find((b) => b.textContent === "Save this as a room")!;
+    const save = root.querySelector<HTMLButtonElement>(".rm-here.loose .rm-save")!;
+    expect(save.textContent).toBe("Save as room");
     act(() => save.click());
     expect(rooms.value).toHaveLength(1);
     expect(root.querySelector('[role="group"][aria-label^="Current room: "]')).not.toBeNull();
@@ -69,7 +71,7 @@ describe("the Rooms sidebar", () => {
     expect(opts).toHaveLength(1);
     expect(opts[0]!.getAttribute("aria-label")).toMatch(/^Write, 2 panes: Browser, Editor\. Last here /);
     expect(opts[0]!.querySelector(".rm-mini.small")?.getAttribute("aria-hidden")).toBe("true");
-    act(() => opts[0]!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
+    act(() => { opts[0]!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
     expect(rooms.value.find((r) => r.id === currentRoomId.value)?.name).toBe("Write");
   });
 
@@ -115,7 +117,7 @@ describe("the miniature", () => {
   });
 
   it("turns its motion off under reduced motion unless the person chose full motion", () => {
-    const css = readFileSync(fileURLToPath(new URL("./rooms.css", import.meta.url)), "utf8");
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "rooms.css"), "utf8");
     expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\) \{\s*:root:not\(\[data-motion="full"\]\) \.rm-here \.rm-mini\.big \{ animation: none; \}/);
   });
 });
