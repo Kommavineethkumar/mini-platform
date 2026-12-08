@@ -7,9 +7,9 @@ import { act } from "preact/test-utils";
 import { AppSettings } from "./sections/AppSettings";
 import { ConfirmHost } from "./kitx";
 
-const ui = vi.hoisted(() => ({ apps:vi.fn(), config:vi.fn(), put:vi.fn(), org:"org_fixture" }));
+const ui = vi.hoisted(() => ({ apps:vi.fn(), config:vi.fn(), put:vi.fn(), org:"org_fixture", account:"fixture", workspaces:[] as {id:string; name:string; projects:{id:string; name:string}[]}[] }));
 vi.mock("./portal", () => ({ orgApps:ui.apps, appConfig:ui.config, putAppConfig:ui.put }));
-vi.mock("./session", () => ({ useSession:() => ({ org:{ id:ui.org, name:"Fixture org", workspaces:[] }, nav:{ params:{} } }) }));
+vi.mock("./session", () => ({ useSession:() => ({ account:ui.account, org:{ id:ui.org, name:"Fixture org", workspaces:ui.workspaces }, nav:{ params:{} } }) }));
 
 const def = (p: Partial<OrgSetting> & { key: string }): OrgSetting => ({ type: "string", title: p.key, ...p });
 const cfg = (p: Partial<AppConfig> = {}): AppConfig => ({
@@ -105,7 +105,7 @@ describe("template names", () => {
 describe("Portal app settings form", () => {
   const root = document.createElement("div");
   document.body.append(root);
-  afterEach(() => { render(null, root); ui.org = "org_fixture"; ui.apps.mockReset(); ui.config.mockReset(); ui.put.mockReset(); });
+  afterEach(() => { render(null, root); ui.org = "org_fixture"; ui.account = "fixture"; ui.workspaces = []; ui.apps.mockReset(); ui.config.mockReset(); ui.put.mockReset(); });
   const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label)!;
   const field = (rows: number) => root.querySelector<HTMLTextAreaElement>(`textarea[rows="${rows}"]`)!;
   const draw = () => act(() => render(h("div", {}, h(AppSettings, {}), h(ConfirmHost, {})), root));
@@ -150,6 +150,87 @@ describe("Portal app settings form", () => {
     expect(field(3).value).toBe("Before");
     expect(ui.put).toHaveBeenCalledTimes(1);
   });
+
+  it.skipIf(!process.env.MINI_P193_URL)("keeps same-named projects on a disposable Portal separate", async () => {
+    const base = new URL(process.env.MINI_P193_URL!);
+    expect(base.origin).toBe(`http://127.0.0.1:${base.port}`);
+    expect(base.pathname).toBe("/portal/v1");
+    const { MINI_P193_ADMIN:admin, MINI_P193_VIEWER:viewer, MINI_P193_ORG:org, MINI_P193_ENG:eng,
+      MINI_P193_SUPPORT:support, MINI_P193_PROJECT:project, MINI_P193_OTHER:other } = process.env;
+    if (!admin || !viewer || !org || !eng || !support || !project || !other) throw new Error("Missing disposable Portal fixture values");
+    const app = "dev.test.sample";
+    ui.org = org;
+    const projects = [{ id:eng, name:"Engineering", projects:[{ id:project, name:"Mini 1.4" }] },
+      { id:support, name:"Support", projects:[{ id:other, name:"Mini 1.4" }] }];
+    ui.workspaces = projects;
+    const request = async (path: string, method = "GET", body?: unknown, token = ui.account === "fixture" ? admin : viewer) => {
+      if (!path.startsWith("/") || path.startsWith("//")) throw new Error("Unexpected fixture route");
+      const response = await fetch(base.origin + base.pathname + path, { method, headers:{
+        Authorization:`Bearer ${token}`, "Content-Type":"application/json",
+      }, signal:AbortSignal.timeout(4000), ...(body === undefined ? {} : { body:JSON.stringify(body) }) });
+      const result = await response.json();
+      if (!response.ok) throw new Error(`Fixture settings request failed: ${response.status} ${result.error?.code}`);
+      return result;
+    };
+    const configPath = `/orgs/${org}/apps/${app}/config`;
+    const config = (ws: string, prj: string, token = admin) =>
+      request(`${configPath}?workspace=${ws}&project=${prj}`, "GET", undefined, token);
+    ui.apps.mockImplementation(async (id: string) => (await request(`/orgs/${id}/apps`)).apps);
+    ui.config.mockImplementation((id: string, appId: string, scope: Record<string, string>) =>
+      request(`/orgs/${id}/apps/${appId}/config?${new URLSearchParams(scope)}`));
+    let release!: () => void, committed = false;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    ui.put.mockImplementation(async (level: string, id: string, appId: string, values: unknown) => {
+      expect([level, id, appId]).toEqual(["project", project, app]);
+      const result = await request(`/projects/${id}/apps/${appId}/config`, "PUT", { values });
+      committed = true;
+      await gate;
+      return result;
+    });
+    const workspace = (id: string) => act(() => {
+      const dropdown = [...root.querySelectorAll("select")].find(node => [...node.options].some(option => option.value === eng))!;
+      dropdown.value = id; dropdown.dispatchEvent(new Event("change", { bubbles:true }));
+    });
+    try {
+      await draw();
+      await vi.waitFor(() => expect(field(3)?.value).toBe("Organisation message"));
+      await act(() => button("Project").click());
+      await vi.waitFor(() => expect(field(3)?.value).toBe("Engineering override"));
+      await act(() => button("Reset to inherited").click());
+      await vi.waitFor(() => expect(button("Reset")).toBeTruthy());
+      await workspace(support);
+      await vi.waitFor(() => expect(field(3)?.value).toBe("Support override"));
+      await act(() => button("Reset").click());
+      expect(ui.put).not.toHaveBeenCalled();
+      expect((await config(eng, project)).values.motd).toBe("Engineering override");
+
+      await workspace(eng);
+      await vi.waitFor(() => expect(field(3)?.value).toBe("Engineering override"));
+      await act(() => { field(3).value = "One confirmed engineering save"; field(3).dispatchEvent(new Event("input", { bubbles:true })); });
+      await act(() => { const save = button("Save for Mini 1.4"); save.click(); save.click(); });
+      await vi.waitFor(() => expect(committed).toBe(true));
+      expect(field(3).disabled).toBe(true);
+      expect(ui.put).toHaveBeenCalledTimes(1);
+      await workspace(support);
+      await vi.waitFor(() => expect(field(3)?.value).toBe("Support override"));
+      const reads = ui.config.mock.calls.length;
+      await act(async () => { release(); await new Promise(resolve => setTimeout(resolve, 0)); });
+      expect(ui.config.mock.calls).toHaveLength(reads);
+      expect(field(3).value).toBe("Support override");
+      expect((await config(support, other)).values.motd).toBe("Support override");
+
+      ui.account = "viewer";
+      ui.workspaces = [projects[0]];
+      await act(() => render(null, root));
+      await draw();
+      await vi.waitFor(() => expect(field(3)?.value).toBe("Organisation message"));
+      await act(() => button("Project").click());
+      await vi.waitFor(() => expect(field(3)?.value).toBe("One confirmed engineering save"));
+      expect(field(3).disabled).toBe(true);
+      expect((await config(eng, project, viewer)).can.project).toBe(false);
+      expect(ui.put).toHaveBeenCalledTimes(1);
+    } finally { release(); }
+  }, 12000);
 
   it("does not let a read-only user type a setting that cannot be saved", async () => {
     await mount(false);
