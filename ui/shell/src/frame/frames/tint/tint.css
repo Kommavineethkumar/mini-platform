@@ -232,6 +232,9 @@
 :root[data-frame="tint"] { --tint-nav-w: calc(3 * var(--tint-btn) + 3 * 2px); }
 /* the strip's own buttons (the band's back, forward, reload and the tools) are the mock's 30px, not the density's --icon-hit */
 :root[data-frame="tint"] .tint-strip { --icon-hit: var(--tint-btn); }
+/* The narrow stage's pane switcher (styles.css .pane-switch) takes the stage's top-left in place of the first strip, so it clears
+   the window buttons the same way: its first tab starts where the strip's content would. */
+:root[data-frame="tint"] .pane-switch { padding-left: max(var(--sp-05), calc(var(--frame-traffic-left, 0px) - var(--frame-left, 0px))); }
 :root[data-frame="tint"] .tint-strip .ib { border-radius: var(--tint-r-md); }
 /* a finger: the strip's buttons are 44px at least, and the nav's width follows them from the same variable */
 :root[data-frame="tint"][data-pointer="coarse"] { --tint-btn: 44px; }
