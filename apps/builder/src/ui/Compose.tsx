@@ -97,7 +97,7 @@ export function Permissions({ draft, set }: { draft: Draft; set: Set }) {
     const r = review(c ?? { id });
     const on = !!c;
     return (
-      <li key={id} class={`cap ${on ? "on" : ""}`}>
+      <li key={id} class={`bd-cap${on ? " on" : ""}`}>
         <div class="cap-h">
           <span class="txt">
             <b class="mono">{id}</b>
