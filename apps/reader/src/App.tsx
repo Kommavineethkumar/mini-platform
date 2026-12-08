@@ -379,6 +379,7 @@ export function App() {
   // ---- reviews (Prompt 32) -----------------------------------------------------------------------------------
   /** Open the revision a review link names, its bytes checked against the recorded hash, at the page and passage. */
   async function openReview(ref: ReviewRef) {
+    reviewVisit.current += 1;
     const request = Symbol();
     pendingReview.current = request;
     const account = mini.context?.account;
