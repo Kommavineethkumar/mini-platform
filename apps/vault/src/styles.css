@@ -592,6 +592,8 @@ h1, h2, h3, p { margin: 0; }
 @media (max-width: 640px) {
   .browse.with-detail { grid-template-columns: 1fr; }
   .secret-box { height: auto; flex-wrap: wrap; padding: var(--sp-15) var(--sp-2); }
-  .secret-box input { height: 28px; }
+  /* With min-width 0 the field shrank to one dot (Spine, 334px) and the buttons never wrapped; now the buttons go to a
+     second line before the password gets narrower than 12 characters. */
+  .secret-box input { height: 28px; flex: 1 1 12ch; min-width: 12ch; }
   .input-action { flex-direction: column; align-items: stretch; }
 }
