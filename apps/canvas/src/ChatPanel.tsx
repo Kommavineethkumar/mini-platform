@@ -49,7 +49,7 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
   const [problem, setProblem] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [dismissing, setDismissing] = useState(false);
-  const live = useRef(false), writing = useRef(false);
+  const live = useRef(false), writing = useRef(false), dismissal = useRef(false);
   const { kv, workspace, key } = draftStorage ?? {};
 
   const holdKey = key && `${key}:sending`;
@@ -104,7 +104,8 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
   });
   const close = () => { if (!writing.current) onClose(); };
   const dismissRefusal = async (clientId: string) => {
-    if (dismissing || !live.current) return;
+    if (dismissal.current || writing.current || !loaded || !live.current) return;
+    dismissal.current = true;
     setDismissing(true); setProblem(undefined);
     try {
       if (!await chat.dismissRefusal(clientId)) {
@@ -114,7 +115,7 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
       }
     } catch {
       if (live.current) setProblem("Mini couldn't dismiss this refusal. Reopen chat to check it.");
-    } finally { if (live.current) setDismissing(false); }
+    } finally { dismissal.current = false; if (live.current) setDismissing(false); }
   };
   const editable = loaded && !busy;
   const useSavedDraft = () => {
@@ -284,7 +285,7 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
           <p>Not sent. Portal refused this message because the chat was read-only. Only you can copy this text on this device.</p>
           <textarea class="inp" aria-label="Refused message text" rows={2} readOnly
             value={segments(row.body).map(s => "mention" in s ? `@${chat.names[s.mention] ?? s.mention}` : s.text).join("")} />
-          <Button type="button" size="sm" disabled={dismissing} onClick={() => void dismissRefusal(row.clientId)}>Dismiss refused message</Button>
+          <Button type="button" size="sm" disabled={dismissing || !editable} onClick={() => void dismissRefusal(row.clientId)}>Dismiss refused message</Button>
         </div>)}
       </section>}
       {chat.status === "ready" && chat.canWrite && availableDraft && draft !== availableDraft.text &&

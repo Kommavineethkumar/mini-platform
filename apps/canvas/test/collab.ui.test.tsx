@@ -188,6 +188,8 @@ function fakeCollab(scope: CollabScope, net: ReturnType<typeof relay>) {
   return { collab, kv, setScope(s: CollabScope) { cur = s; [...subs].forEach((cb) => cb(s)); } };
 }
 
+import { ChatPanel, type CanvasChat } from "../src/ChatPanel";
+
 const host = document.createElement("div");
 document.body.append(host);
 const opened: { close(): void }[] = [];
@@ -2629,3 +2631,34 @@ function need<T>(v: T | null | undefined, what: string): T {
   if (v == null) throw new Error(`missing ${what}`);
   return v;
 }
+
+it("dismisses just one Canvas refused message before the panel repaint", async () => {
+  let finish!: (ok: boolean) => void;
+  const pending = new Promise<boolean>(resolve => { finish = resolve; });
+  const dismiss = vi.fn(() => pending);
+  const send = vi.fn(async () => undefined);
+  const chat: CanvasChat = {
+    identity: "fixture", status: "ready", error: null, conversation: null, canWrite: true,
+    items: [], failed: {}, refusals: [
+      { clientId: "original", from: "user:usr_me", conversation: "fixture", body: "First refused draft", at: 1 },
+      { clientId: "neighbor", from: "user:usr_me", conversation: "fixture", body: "Other refused draft", at: 2 },
+    ], dismissRefusal: dismiss, me: "user:usr_me", names: {}, unread: 0, send,
+    async readSendReceipt() { return undefined; }, markRead() {},
+  };
+  const paint = async (visible: CanvasChat) => {
+    await act(async () => { render(<ChatPanel chat={visible} peers={[]} onClose={() => {}} />, host); });
+  };
+  const buttons = () => [...host.querySelectorAll("button")].filter(b => b.textContent === "Dismiss refused message");
+  await paint(chat);
+  try {
+    const [one, two] = buttons();
+    await act(() => { one.click(); one.click(); two.click(); });
+    expect(dismiss.mock.calls).toEqual([["original"]]);
+    expect(buttons().every(b => b.disabled)).toBe(true);
+    await act(async () => { finish(true); });
+    await paint({ ...chat, refusals: chat.refusals.slice(1) });
+    expect((host.querySelector('textarea[aria-label="Refused message text"]') as HTMLTextAreaElement)?.value).toBe("Other refused draft");
+    expect(buttons()[0]?.disabled).toBe(false);
+    expect(send).not.toHaveBeenCalled();
+  } finally { await act(async () => { finish(true); }); }
+});
