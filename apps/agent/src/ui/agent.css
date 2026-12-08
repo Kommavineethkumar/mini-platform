@@ -370,7 +370,7 @@ button.bot-working-open:hover { background: var(--wash); }
 .bd-s { flex: none; max-width: 55%; color: var(--muted); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
 .bd-note { font-size: var(--fs-sm); color: var(--muted); }
 .bd-note.err { color: var(--danger-ink); }
-.bd-more { align-self: flex-start; font-size: var(--fs-sm); }
+.bd-more { align-self: flex-start; }
 .quiet-pill { align-self: center; margin: 0 auto var(--sp-15); max-width: min(760px, calc(100% - 48px)); display: inline-flex; align-items: center; gap: var(--sp-15); padding: var(--sp-1) 11px; border-radius: var(--r-pill); background: var(--fill); box-shadow: inset 0 0 0 1px var(--hair); color: var(--muted); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
 .quiet-pill svg { color: var(--ok); flex: none; }
 .ag-session-error { margin: var(--sp-2) var(--sp-35) 0; }
@@ -577,8 +577,8 @@ button.bot-working-open:hover { background: var(--wash); }
 .term-view, .read-view, .mcp-view { margin: var(--sp-1) 0; padding: var(--sp-2) var(--sp-25); max-height: 260px; overflow: auto; border-radius: var(--r-md); font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 11.5px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .term-view { background: var(--term-bg); color: var(--term-ink); box-shadow: inset 0 0 0 1px var(--hair); }
 .read-view, .mcp-view { background: var(--wash); color: var(--ink2); }
-.clip-more, .steps-toggle { border: 0; background: transparent; padding: var(--sp-05) 0; color: var(--muted); font: inherit; font-size: var(--fs-meta); }
-.clip-more:hover, .steps-toggle:hover, .plan-risks-toggle:hover, .diff-more:hover { color: var(--ink); }
+.steps-toggle { border: 0; background: transparent; padding: var(--sp-05) 0; color: var(--muted); font: inherit; font-size: var(--fs-meta); }
+.steps-toggle:hover, .plan-risks-toggle:hover, .diff-more:hover { color: var(--ink); }
 .subagent-card, .sub-card { padding: var(--sp-2) var(--sp-25); font-size: var(--fs-sm); box-shadow: var(--card-shadow), inset 2px 0 0 var(--agent-line); }
 .run-foot { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; margin-top: var(--sp-15); font-size: var(--fs-meta); color: var(--muted); font-variant-numeric: tabular-nums; }
 .run-step-detail { margin: var(--sp-1) 0 var(--sp-2); padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); background: var(--wash); font-size: var(--fs-meta); color: var(--ink2); overflow-wrap: anywhere; }
@@ -681,7 +681,7 @@ button.bot-working-open:hover { background: var(--wash); }
 
 /* focus rings: one look for everything new */
 .ag-filter-bar button:focus-visible, .ag-turn-actions button:focus-visible, .ag-imode-seg button:focus-visible, .ag-plus-menu button:focus-visible, .ag-mention-menu button:focus-visible,
-.ag-queue-chip button:focus-visible, .ag-palette-item:focus-visible, .diff-more:focus-visible, .plan-risks-toggle:focus-visible, .clip-more:focus-visible, .steps-toggle:focus-visible,
+.ag-queue-chip button:focus-visible, .ag-palette-item:focus-visible, .diff-more:focus-visible, .plan-risks-toggle:focus-visible, .steps-toggle:focus-visible,
 .bot-create-template:focus-visible, .bots-template:focus-visible, .bots-card-open:focus-visible, .bot-advanced-summary:focus-visible, .bs-bot:focus-visible, .bs-tpl:focus-visible, .bs-day:focus-visible, .bs-table-wrap:focus-visible, .bs-state-json:focus-visible, .diff-scroll:focus-visible { outline: 2px solid var(--agent); outline-offset: 1px; }
 .ag-palette-input:focus-visible { box-shadow: inset 0 -2px 0 var(--agent); }
 
@@ -776,7 +776,6 @@ button.bot-working-open:hover { background: var(--wash); }
 /* output: honest truncation and the full viewer */
 .out-note { margin-top: var(--sp-1); }
 .out-trunc { font-size: var(--fs-meta); }
-.out-full { font-size: var(--fs-meta); cursor: pointer; }
 .out-viewer { min-height: 0; }
 .out-search .inp { flex: 1; min-width: 0; }
 .out-count { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

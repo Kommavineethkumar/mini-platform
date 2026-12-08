@@ -1,5 +1,5 @@
 // H3 · Tasks: every run the agent has going (several at once), those waiting for a free slot, recent runs and 7-day usage.
-import { Bars, Button, Card, Empty, Icon, Pill, Section, Skeleton, ago } from "@mini/kit";
+import { Bars, Button, Card, Empty, Icon, LinkButton, Pill, Section, Skeleton, ago } from "@mini/kit";
 import { useEffect } from "preact/hooks";
 import type { RunSummary } from "../core/types";
 import type { Controller, UiState } from "./controller";
@@ -46,7 +46,7 @@ function RunRow({ c, r, onOpenChat }: { c: Controller; r: RunSummary; onOpenChat
         <div class="t" title={r.title}>{r.title}</div>
         {(bot || (r.interactionMode && r.interactionMode !== "act") || r.dryRun || r.triggerSource) && (
           <div class="chips" style={{ margin: "var(--sp-05) 0", alignItems: "center" }}>
-            {bot && <button type="button" class="lnk" aria-label={`Open bot ${bot.title}`} onClick={() => void open()}>{bot.title}</button>}
+            {bot && <LinkButton label={`Open bot ${bot.title}`} onClick={() => void open()}>{bot.title}</LinkButton>}
             {r.interactionMode && r.interactionMode !== "act" && <Pill kind="agent">{r.interactionMode === "plan" ? "Plan" : "Review"}</Pill>}
             {r.dryRun && <Pill kind="warn">Dry run</Pill>}
             {r.triggerSource && <Pill kind="neutral" icon="zap">{r.triggerSource}</Pill>}

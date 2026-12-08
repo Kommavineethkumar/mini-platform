@@ -1,6 +1,6 @@
 // What a run waits on, in the thread: a question the agent asked (answered right here) or a request to allow something
 // (reviewed in the shell's dialog over this pane, without losing your place). The shell does the answering: see askBridge.
-import { ApprovalCard, Button, Icon, Pill, Spinner, type ApprovalCell, type ApprovalKind, type ApprovalRisk, type ApprovalUndoState } from "@mini/kit";
+import { ApprovalCard, Button, Icon, LinkButton, Pill, Spinner, type ApprovalCell, type ApprovalKind, type ApprovalRisk, type ApprovalUndoState } from "@mini/kit";
 import type { JSX } from "preact";
 import { useState } from "preact/hooks";
 import type { AskQuestionPart, RiskClass, Step } from "../core/types";
@@ -343,7 +343,7 @@ export function AskCard({ step, c }: { step: Step; c: Controller }) {
               <Button size="sm" kind="ghost" disabled={busy} onClick={() => void send("deny", {}, "deny")}>{state.busy === "deny" ? "Cancelling…" : "Cancel"}</Button>
               {parts.length > 1 && <span class="muted num" style={{ fontSize: "var(--fs-meta)" }}>{parts.length - missing.length} of {parts.length} answered</span>}
               <span style={{ flex: 1 }} />
-              <button type="button" class="lnk" onClick={() => openRequests(c, step.request)}>Open in Requests</button>
+              <LinkButton onClick={() => openRequests(c, step.request)}>Open in Requests</LinkButton>
             </div>
           </form>
         )}
@@ -370,7 +370,7 @@ export function AskCard({ step, c }: { step: Step; c: Controller }) {
               {handoff && <Button size="sm" kind="primary" disabled={busy} onClick={() => void send("answer", { done: true }, "done")}>{state.busy === "done" ? "Sending…" : "Done"}</Button>}
               <Button size="sm" kind="ghost" disabled={busy} onClick={() => void send("deny", {}, "deny")}>{state.busy === "deny" ? "Cancelling…" : "Cancel"}</Button>
               <span style={{ flex: 1 }} />
-              <button type="button" class="lnk" onClick={() => openRequests(c, step.request)}>Open in Requests</button>
+              <LinkButton onClick={() => openRequests(c, step.request)}>Open in Requests</LinkButton>
             </div>
           </>
         )}

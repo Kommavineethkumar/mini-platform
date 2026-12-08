@@ -2,7 +2,7 @@ import { costLabel } from "../core/pricing";
 // Shared pieces of the Agent UI: run bodies (steps, requests, streaming text, sources, retry and continue). The composer
 // lives in Composer.tsx, the question and request cards in AskCard.tsx, the small helpers in common.tsx; all are
 // re-exported here so older imports keep working.
-import { Banner, Button, Chip, Empty, ErrorNote, Icon, IconButton, IconSwapButton, Pill, Spinner } from "@mini/kit";
+import { Banner, Button, Chip, Empty, ErrorNote, Icon, IconButton, IconSwapButton, LinkButton, Pill, Spinner } from "@mini/kit";
 import { BotFaceOf } from "./BotFace";
 import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useReducer, useState } from "preact/hooks";
@@ -100,7 +100,6 @@ export function ResultView({ value }: { value: unknown }) {
 }
 
 const CLIP_CHARS = 20_000;
-const clipBtn: JSX.CSSProperties = { border: 0, background: "transparent", padding: "var(--sp-05) 0", color: "inherit", fontSize: "var(--fs-meta)", textDecoration: "underline", cursor: "pointer", alignSelf: "flex-start" };
 
 /** Long text cut to a few lines, with a way to see the rest. */
 function Clip({ text, lines, more = "Show more", term }: { text: string; lines: number; more?: string; term?: boolean }) {
@@ -114,7 +113,7 @@ function Clip({ text, lines, more = "Show more", term }: { text: string; lines: 
   return (
     <>
       <pre style={pre}>{cut && !all ? rows.slice(0, lines).join("\n") : body}</pre>
-      {cut && <button type="button" class="clip-more" aria-expanded={all} style={clipBtn} onClick={() => setAll(!all)}>{all ? "Show less" : `${more} (${rows.length - lines} more line${rows.length - lines === 1 ? "" : "s"})`}</button>}
+      {cut && <LinkButton tone="muted" expanded={all} style={{ alignSelf: "flex-start" }} onClick={() => setAll(!all)}>{all ? "Show less" : `${more} (${rows.length - lines} more line${rows.length - lines === 1 ? "" : "s"})`}</LinkButton>}
     </>
   );
 }
@@ -140,7 +139,7 @@ export function OutputNote({ step, shown, c }: { step: Step; shown: number; c?: 
   return (
     <div class="out-note" style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "var(--sp-2)", fontSize: "var(--fs-meta)" }}>
       {label && <span class="out-trunc muted" role="note" style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-1)" }}><Icon name="info" size={11} />{label}</span>}
-      {ref && <button type="button" class="lnk out-full" aria-haspopup="dialog" aria-busy={view === "loading"} onClick={open}>{view === "loading" ? "Opening…" : "View full output"}</button>}
+      {ref && <LinkButton size="inline" haspopup="dialog" busy={view === "loading"} onClick={open}>{view === "loading" ? "Opening…" : "View full output"}</LinkButton>}
       {view === "failed" && <span role="alert" style={{ color: "var(--danger)" }}>The full output could not be opened. Try again.</span>}
       {typeof view === "object" && ref && kv && <view.Viewer store={kv} outputRef={ref} title={step.title} totalChars={step.outputChars} onClose={() => setView(undefined)} />}
     </div>
@@ -304,8 +303,8 @@ export function SubagentCard({ step, sub, c, all }: { step: Step; sub?: Run; c?:
         {steps.length > 0 && <span class="muted num">{steps.length} step{steps.length === 1 ? "" : "s"}</span>}
         {t && t.inputTokens + t.outputTokens > 0 && <span class="muted num">{kTokens(t.inputTokens + t.outputTokens)} tokens</span>}
         <span style={{ flex: 1 }} />
-        {step.subRunId && c && going && <button type="button" class="lnk" onClick={() => void c.requestStop(step.subRunId!)}>Cancel child</button>}
-        {step.subRunId && c && <button type="button" class="lnk" aria-label={`Open trace of ${name}`} onClick={() => openRun(c, step.subRunId!)}>Open trace</button>}
+        {step.subRunId && c && going && <LinkButton onClick={() => void c.requestStop(step.subRunId!)}>Cancel child</LinkButton>}
+        {step.subRunId && c && <LinkButton label={`Open trace of ${name}`} onClick={() => openRun(c, step.subRunId!)}>Open trace</LinkButton>}
       </div>
       {state === "lost" && <div class="muted sub-lost" style={{ fontSize: "var(--fs-meta)" }}>{SUB_LOST}</div>}
       {steps.length > shown.length && <div class="muted" style={{ fontSize: "var(--fs-meta)" }}>{steps.length - shown.length} earlier step{steps.length - shown.length === 1 ? "" : "s"}</div>}
@@ -337,7 +336,7 @@ function FanoutChildCard({ child, c }: { child: FanoutChild; c?: Controller }) {
         {child.role && <Pill kind="agent">{child.role}</Pill>}
         <span class="fan-status">{CHILD_LABEL[child.status] ?? child.status}</span>
         <span style={{ flex: 1 }} />
-        {child.subRunId && c && <button type="button" class="lnk" aria-label={`Open trace of sub-agent ${child.id}`} onClick={() => openRun(c, child.subRunId)}>Open trace</button>}
+        {child.subRunId && c && <LinkButton label={`Open trace of sub-agent ${child.id}`} onClick={() => openRun(c, child.subRunId)}>Open trace</LinkButton>}
       </div>
       <div class="fan-task" title={child.task}>{child.task}</div>
       <div class="fan-meta muted num">
@@ -468,7 +467,7 @@ export function StepsBlock({ steps, groups, run, c, compact }: { steps: Step[]; 
             <span>· {families}{families ? " · " : ""}{live ? <LiveDur from={Math.min(...steps.map((s) => s.startedAt))} live /> : dur(stepsSpan(steps, Date.now()))}</span>
           </button>
           <span style={{ flex: 1 }} />
-          <button type="button" class="lnk" onClick={() => openRun(c, run.id)}>Open run</button>
+          <LinkButton onClick={() => openRun(c, run.id)}>Open run</LinkButton>
         </div>
       )}
       {open
@@ -570,8 +569,8 @@ function RunFooter({ run, c, onForkFromRun }: { run: Run; c: Controller; onForkF
       {run.dryRun && <Pill kind="warn">Dry run</Pill>}
       {run.escalatedAt && <span class="run-escalated" title={run.escalationReason ? `Escalated to the primary model: ${run.escalationReason}` : "Escalated to the primary model"}><Pill kind="agent" icon="zap">Escalated</Pill></span>}
       {tries > 1 && <Pill kind="neutral" icon="refresh">{tries} attempts</Pill>}
-      <button type="button" class="lnk" style={{ fontSize: "inherit" }} onClick={() => openRun(c, run.id)}>Open trace</button>
-      {onForkFromRun && <button type="button" class="lnk" style={{ fontSize: "inherit" }} onClick={() => onForkFromRun(run)}>Fork from here</button>}
+      <LinkButton size="inline" onClick={() => openRun(c, run.id)}>Open trace</LinkButton>
+      {onForkFromRun && <LinkButton size="inline" onClick={() => onForkFromRun(run)}>Fork from here</LinkButton>}
     </div>
   );
 }
@@ -679,7 +678,7 @@ export function NoModels({ c }: { c: Controller }) {
 export function ChildJobCards({ run, c }: { run?: Run; c: Controller }) {
   return <div aria-label="Child jobs">{run?.childJobs?.map((job) => <div class="sub-card" key={job.id}>
     <span>{job.id} · {job.state}</span>
-    {job.runId && <button type="button" class="lnk" onClick={() => openRun(c, job.runId)}>Open trace</button>}
-    {job.runId && job.state === "running" && <button type="button" class="lnk" onClick={() => void c.requestStop(job.runId)}>Cancel child</button>}
+    {job.runId && <LinkButton onClick={() => openRun(c, job.runId)}>Open trace</LinkButton>}
+    {job.runId && job.state === "running" && <LinkButton onClick={() => void c.requestStop(job.runId)}>Cancel child</LinkButton>}
   </div>)}</div>;
 }

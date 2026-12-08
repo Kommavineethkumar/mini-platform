@@ -1,7 +1,7 @@
 import { costLabel } from "../core/pricing";
 // A4 · Run inspector: big step count, step list, trace on a shared time axis, what it can touch, receipt.
 import type { ActivityEvent } from "@mini/types";
-import { Banner, Button, Chip, Empty, EmptyPanel, ErrorNote, Icon, IconSwapButton, Pill, Skeleton, StepsBar, Tile } from "@mini/kit";
+import { Banner, Button, Chip, Empty, EmptyPanel, ErrorNote, Icon, IconSwapButton, LinkButton, Pill, Skeleton, StepsBar, Tile } from "@mini/kit";
 import { useEffect, useState } from "preact/hooks";
 import { accessFor } from "../core/access";
 import type { ActionInfo, ErrorClass, Run, RunAttempt, RunSkill, SkillInfo } from "../core/types";
@@ -350,7 +350,7 @@ export function RunView({ c, runId }: { c: Controller; runId?: string }) {
             );
           })}
           {run.grantsUsed.length > 0 && (
-            <button type="button" class="lnk" style={{ marginTop: "var(--sp-2)" }} onClick={() => openView(c, { app: "core", view: "settings", params: { section: "permissions" } })}>Manage rules</button>
+            <LinkButton style={{ marginTop: "var(--sp-2)" }} onClick={() => openView(c, { app: "core", view: "settings", params: { section: "permissions" } })}>Manage rules</LinkButton>
           )}
         </div>
         {apps.length > 0 && (
@@ -375,7 +375,7 @@ export function RunView({ c, runId }: { c: Controller; runId?: string }) {
                 <Pill kind={e.result === "ok" ? "ok" : e.result === "denied" || e.result === "error" ? "danger" : "agent"}>{e.result}</Pill>
               </div>
             ))}
-            <button type="button" class="lnk" style={{ alignSelf: "flex-start" }} onClick={() => openView(c, { app: "core", view: "activity", params: { task: run.id } })}>Open in Activity</button>
+            <LinkButton style={{ alignSelf: "flex-start" }} onClick={() => openView(c, { app: "core", view: "activity", params: { task: run.id } })}>Open in Activity</LinkButton>
           </div>
         )}
         <span style={{ flex: 1 }} />

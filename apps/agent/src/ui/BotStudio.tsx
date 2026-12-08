@@ -2,7 +2,7 @@
 // found nothing, and the calm banner that shows only when something is stuck. Kit sheets, plain words, safe defaults.
 // The Studio itself is a master-detail view: every bot on the left, the picked bot's Profile, Behaviour, Automation,
 // Test and Activity on the right.
-import { Banner, Button, Checkbox, Chip, EmptyPanel, Icon, IconButton, Radio, Segmented, Select, Sheet, Spinner, Tabs, Tile, Toggle, useFieldId } from "@mini/kit";
+import { Banner, Button, Checkbox, Chip, EmptyPanel, Icon, IconButton, LinkButton, Radio, Segmented, Select, Sheet, Spinner, Tabs, Tile, Toggle, useFieldId } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { BOT_BOUNDS, BOT_LIMITS, DEFAULT_CIRCUIT_THRESHOLD, type BotBound } from "../core/bot-limits";
 import { personaPrompt } from "../core/prompt";
@@ -1351,7 +1351,7 @@ export function Responsibilities({ c, s, conv }: { c: Controller; s: UiState; co
         {list.length > 0 && <span class="muted">{active} of {list.length} on</span>}
         {r?.loading && <Spinner size={10} />}
         <span style={{ flex: 1 }} />
-        {list.length > 0 && <button type="button" class="lnk" onClick={manage}>Manage</button>}
+        {list.length > 0 && <LinkButton onClick={manage}>Manage</LinkButton>}
         <Button size="sm" icon="plus" onClick={add}>Add responsibility</Button>
       </div>
       {shown.map((x) => (
@@ -1365,7 +1365,7 @@ export function Responsibilities({ c, s, conv }: { c: Controller; s: UiState; co
           <Button size="sm" kind="ghost" label={`${x.enabled ? "Pause" : "Resume"}: ${x.label}`} disabled={!!r?.busy} onClick={() => void c.setRoutineEnabled(x.id, !x.enabled)}>{x.enabled ? "Pause" : "Resume"}</Button>
         </div>
       ))}
-      {list.length > shown.length && <button type="button" class="lnk bd-more" onClick={manage}>{list.length - shown.length} more in Recipes</button>}
+      {list.length > shown.length && <LinkButton class="bd-more" onClick={manage}>{list.length - shown.length} more in Recipes</LinkButton>}
       {!list.length && !r?.loading && (
         suggestion ? (
           <div class="bd-suggest" role="group" aria-label="Suggested schedule">
@@ -1373,7 +1373,7 @@ export function Responsibilities({ c, s, conv }: { c: Controller; s: UiState; co
             <span class="bd-suggest-acts">
               {suggestion.args && <Button size="sm" kind="primary" icon="clock" disabled={!!r?.busy} onClick={() => void c.turnOnSchedule(conv.id)}>{r?.busy === "schedule" ? "Turning on…" : "Turn on schedule"}</Button>}
               <Button size="sm" kind={suggestion.args ? "ghost" : "primary"} disabled={!!r?.busy} onClick={customize}>Customize…</Button>
-              <button type="button" class="lnk" onClick={() => c.dismissSuggestion(conv.id)}>Not now</button>
+              <LinkButton onClick={() => c.dismissSuggestion(conv.id)}>Not now</LinkButton>
             </span>
           </div>
         ) : (

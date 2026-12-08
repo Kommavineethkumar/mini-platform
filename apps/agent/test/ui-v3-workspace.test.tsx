@@ -203,7 +203,7 @@ describe("3 · Full output viewer", () => {
     const step = tool("c1", "terminal.run.v1", { title: "Run tests", input: { command: "pnpm test" }, output: { stdout: "line 1\nline 2" }, outputRef: "out:r1:c1", outputChars: chars });
     await act(() => render(<StepRow step={step} c={c} />, root));
     await click(root.querySelector("button.step"));
-    return root.querySelector<HTMLButtonElement>(".out-full")!;
+    return root.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!;
   }
   afterEach(() => { vi.doUnmock(VIEWER); });
 
@@ -250,7 +250,7 @@ describe("3 · Full output viewer", () => {
     arrive();
     const sheet = await until(viewer);
     expect(document.querySelectorAll('[role="dialog"]').length).toBe(1);
-    expect(root.querySelector(".out-full")).toBe(open);
+    expect(root.querySelector('button[aria-haspopup="dialog"]')).toBe(open);
     expect(open.textContent).toBe("View full output");
     expect(open.getAttribute("aria-busy")).toBe("false");
     expect(sheet.contains(document.activeElement)).toBe(true);
@@ -274,7 +274,7 @@ describe("3 · Full output viewer", () => {
     const alert = await until(() => root.querySelector('[role="alert"]'));
     expect(alert.textContent).toBe("The full output could not be opened. Try again.");
     expect(viewer()).toBeNull();
-    expect(root.querySelector(".out-full")).toBe(open);
+    expect(root.querySelector('button[aria-haspopup="dialog"]')).toBe(open);
     expect(open.textContent).toBe("View full output");
     expect(open.getAttribute("aria-busy")).toBe("false");
     expect(document.activeElement).toBe(open);
