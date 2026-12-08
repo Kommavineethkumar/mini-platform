@@ -1,3 +1,4 @@
+import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { Button, Dialog, IconButton, Section, Select, Sheet, TextArea, Tile, Who } from "@mini/kit";
 import * as api from "../portal";
@@ -22,7 +23,7 @@ type Dlg = { kind: "newWs" } | { kind: "renameWs"; ws: Workspace } | { kind: "te
 export const TEAM_DESCRIPTION_MAX = 2000;
 
 /** Workspaces list with projects and members. `manage` adds the admin controls (rename, delete, edit members). */
-export function Workspaces({ manage }: { manage: boolean }) {
+export function Workspaces({ manage, back }: { manage: boolean; back?: ComponentChildren }) {
   const s = useSession();
   const org = bare(s.org.id);
   const list = useResource(() => api.workspaces(org), [org]);
@@ -58,6 +59,7 @@ export function Workspaces({ manage }: { manage: boolean }) {
 
   return (
     <Page>
+      {back}
       <PageHead title={manage ? "Workspaces & projects" : "Workspaces"} sub={manage ? "Create, rename and remove workspaces and projects, and choose who is in them." : "Where your organisation works together."}
         right={canCreateWs ? <Button kind="primary" icon="plus" onClick={() => setDlg({ kind: "newWs" })}>New workspace</Button> : undefined} />
       <Async res={list} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="layers" title="No workspaces yet" sub={canCreateWs ? "Create the first workspace for your team." : "An admin has not created a workspace you can see."} action={canCreateWs ? <Button kind="primary" onClick={() => setDlg({ kind: "newWs" })}>New workspace</Button> : undefined} />}>
