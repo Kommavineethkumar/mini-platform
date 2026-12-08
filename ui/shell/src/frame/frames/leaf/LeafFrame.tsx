@@ -10,7 +10,7 @@ import { useEffect, useId, useLayoutEffect, useReducer, useRef } from "preact/ho
 import { Icon, formatShortcut } from "@mini/kit";
 import { keyOf, type SbEntry } from "../../../state/sidebarModel";
 import { openApp } from "../../../state/launcher";
-import { focused, itemTitle } from "../../../state/store";
+import { focused, itemTitle, openCore } from "../../../state/store";
 import { UpdateButton } from "../../UpdateButton";
 import { WindowCaption } from "../../WindowCaption";
 import { AccountMenuButton, attention, closeEntry, MoreActionsButton, openPalette, trafficProps, useAppButton, useNewActionOf, useSplit } from "../actions";
@@ -72,6 +72,19 @@ function AppRow({ entry, onPick }: { entry: ChromeApp; onPick: () => void }) {
       </button>
       <UpdateButton appId={app.id} class="leaf-upd" />
       {menu}
+    </li>
+  );
+}
+
+/** Library and Settings, at the foot of the apps with the dot the mock writes anything else with: the default sidebar's footer
+ *  buttons, which the mock has no place for. */
+function CoreRow({ page, label, onPick }: { page: "library" | "settings"; label: string; onPick: () => void }) {
+  return (
+    <li class="leaf-row">
+      <button type="button" class="leaf-hit" aria-label={label} title={label} onClick={() => { openCore(page); onPick(); }}>
+        <Mark kind="mark" />
+        <span class="leaf-lb">{label}</span>
+      </button>
     </li>
   );
 }
@@ -215,6 +228,8 @@ function Leaf() {
             <h3 class="leaf-h"><span>Apps</span></h3>
             <ul aria-label="Apps">
               {apps.map((a) => <AppRow key={a.app.id} entry={a} onPick={() => send({ type: "pick" })} />)}
+              <CoreRow page="library" label="Library" onPick={() => send({ type: "pick" })} />
+              <CoreRow page="settings" label="Settings" onPick={() => send({ type: "pick" })} />
             </ul>
           </section>
           {ownLists.map(section)}
