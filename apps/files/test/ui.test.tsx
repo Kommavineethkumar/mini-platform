@@ -216,6 +216,27 @@ describe("Checkpoints rewind", () => {
     expect(apiMocks.restore).toHaveBeenCalledWith("cp_a", { path: "README.md", currentHash: "reviewed-cp_a" });
   });
 
+  it("keeps newer typing in the Files editor after an earlier save confirms", async () => {
+    apiMocks.write.mockClear();
+    let finish!: (saved: { path: string; bytes: number }) => void;
+    apiMocks.write.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    await mount();
+    await click(byText("Edit"));
+    const editor = host.querySelector<HTMLTextAreaElement>("textarea")!;
+    await type(editor, "# Submitted edit");
+    await click(byText("Save file"));
+    await type(editor, "# Newer unsaved edit");
+    await act(async () => { finish({ path: "README.md", bytes: 16 }); await Promise.resolve(); });
+    expect(host.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe("# Newer unsaved edit");
+    expect(byText("Save file")).toBeTruthy();
+    expect(apiMocks.write).toHaveBeenCalledExactlyOnceWith("README.md", "# Submitted edit");
+
+    await click(byText("Save file"));
+    expect(apiMocks.write).toHaveBeenLastCalledWith("README.md", "# Newer unsaved edit");
+    expect(host.querySelector("textarea")).toBeNull();
+    apiMocks.write.mockClear();
+  });
+
   it("renames the open file without losing the unsaved text or the dirty state", async () => {
     await mount();
     await click(byText("Edit"));
