@@ -31,6 +31,7 @@ function useBriefPanel(open: boolean) {
 }
 
 /** `trash` is a note in Trash, shown read-only until it is restored. */
+type PurgeChoice = { kind: "all"; reviewed: Pick<NoteView, "id" | "trashedAt">[] } | { kind: "one"; id: string; title: string };
 type Sel = { kind: "none" } | { kind: "new" } | { kind: "note"; id: string } | { kind: "trash"; id: string };
 type Mode = "write" | "split" | "preview";
 const MODES: { value: Mode; label: string }[] = [{ value: "write", label: "Write" }, { value: "split", label: "Split" }, { value: "preview", label: "Preview" }];
@@ -102,8 +103,9 @@ export function App() {
   const [viewScope, setViewScope] = useState<"notes" | "trash">("notes");
   const [trash, setTrash] = useState<NoteView[] | null>(null);
   const [trashError, setTrashError] = useState<string | null>(null);
-  const [confirmPurge, setConfirmPurge] = useState<{ id: string; title: string } | "all" | null>(null);
+  const [confirmPurge, setConfirmPurge] = useState<PurgeChoice | null>(null);
   const [purging, setPurging] = useState(false);
+  const purgeFlight = useRef(false);
   const [createLink, setCreateLink] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const taRef = useRef<HTMLTextAreaElement>(null);
@@ -596,19 +598,30 @@ export function App() {
     lastTrashed.current = null;
     await restoreNote(last.id);
   };
-  const purge = async (target: { id: string } | "all") => {
+  const purge = async (target: PurgeChoice) => {
+    if (purgeFlight.current) return;
     const ws = workspace.current;
     setConfirmPurge(null);
-    if (purging || (target === "all" && trashError)) return;
     if (ws !== mini.context?.workspace) { setError(WS_CHANGED); return; }
-    const ids = target === "all" ? (trash ?? []).map((n) => n.id) : [target.id];
+    if (target.kind === "all") {
+      const current = new Map((trash ?? []).map(note => [note.id, note.trashedAt]));
+      if (trashError !== null || !target.reviewed.length || current.size !== target.reviewed.length ||
+          target.reviewed.some(note => !current.has(note.id) || current.get(note.id) !== note.trashedAt)) {
+        setError("Trash changed. Review the updated list before emptying it.");
+        return;
+      }
+    }
+    const ids = target.kind === "all" ? target.reviewed.map(note => note.id) : [target.id];
     const gone: string[] = [];
+    purgeFlight.current = true;
+    setError(null);
     setPurging(true);
     try {
       for (const id of ids) { await api.remove(id, ws, true); gone.push(id); }
-      if (ws === workspace.current) mini.ui.toast(target === "all" ? "Trash emptied" : "Note deleted permanently");
+      if (ws === workspace.current) mini.ui.toast(target.kind === "all" ? "Trash emptied" : "Note deleted permanently");
     } catch (e) { if (ws === workspace.current) setError(explain(e)); }
     finally {
+      purgeFlight.current = false;
       setPurging(false);
       if (gone.length && ws === workspace.current && ws === mini.context?.workspace) {
         trashRequest.current++;
@@ -983,7 +996,7 @@ export function App() {
             <div class="list-head trash-head" data-mini-region="note-list/header" data-mini-region-label="Notes list header">
               <IconButton icon="left" label="Show all notes" onClick={closeTrash} />
               <span class="grow trash-title"><Icon name="trash" size={13} /> Trash</span>
-              <Button size="sm" kind="danger" onClick={() => setConfirmPurge("all")} disabled={!trashCount || purging || !!trashError}>Empty Trash</Button>
+              <Button size="sm" kind="danger" onClick={() => setConfirmPurge({ kind: "all", reviewed: (trash ?? []).map(({ id, trashedAt }) => ({ id, trashedAt })) })} disabled={!trashCount || purging || !!trashError}>Empty Trash</Button>
             </div>
           ) : (
             <div class="list-head" data-mini-region="note-list/header" data-mini-region-label="Notes list header">
@@ -1047,7 +1060,7 @@ export function App() {
                 {compact && <IconButton icon="left" label="Back to notes" onClick={back} />}
                 <span class="grow">{trashed?.title ?? "Deleted note"}</span>
                 <Button size="sm" icon="history" onClick={() => void restoreNote(sel.id)} disabled={!trashed || purging}>Restore</Button>
-                <Button size="sm" kind="danger" icon="trash" onClick={() => trashed && setConfirmPurge({ id: trashed.id, title: trashed.title })} disabled={!trashed || purging}>Delete permanently</Button>
+                <Button size="sm" kind="danger" icon="trash" onClick={() => trashed && setConfirmPurge({ kind: "one", id: trashed.id, title: trashed.title })} disabled={!trashed || purging}>Delete permanently</Button>
               </div>
               {trashed ? (
                 <div class="preview solo" role="document" aria-label={`Deleted note: ${trashed.title}`} tabIndex={0}><Markdown text={trashed.text} readOnly /></div>
@@ -1147,9 +1160,9 @@ export function App() {
         </Dialog>
       )}
       {confirmPurge && (
-        <Dialog title={confirmPurge === "all" ? "Empty Trash?" : "Delete permanently?"} sub={confirmPurge === "all" ? `${trashCount} ${trashCount === 1 ? "note" : "notes"}` : confirmPurge.title} width={380} onClose={() => setConfirmPurge(null)}
-          footer={<><Button onClick={() => setConfirmPurge(null)}>Cancel</Button><Button kind="danger" icon="trash" onClick={() => void purge(confirmPurge)}>{confirmPurge === "all" ? "Empty Trash" : "Delete permanently"}</Button></>}>
-          <span class="muted">{confirmPurge === "all" ? "Every note in Trash and its history" : "This note and its history"} will be removed from this device and cannot be recovered.</span>
+        <Dialog title={confirmPurge.kind === "all" ? "Empty Trash?" : "Delete permanently?"} sub={confirmPurge.kind === "all" ? `${confirmPurge.reviewed.length} ${confirmPurge.reviewed.length === 1 ? "note" : "notes"}` : confirmPurge.title} width={380} onClose={() => setConfirmPurge(null)}
+          footer={<><Button onClick={() => setConfirmPurge(null)}>Cancel</Button><Button kind="danger" icon="trash" onClick={() => void purge(confirmPurge)}>{confirmPurge.kind === "all" ? "Empty Trash" : "Delete permanently"}</Button></>}>
+          <span class="muted">{confirmPurge.kind === "all" ? "The reviewed notes and their history" : "This note and its history"} will be removed from this device and cannot be recovered.</span>
         </Dialog>
       )}
       {createLink && (

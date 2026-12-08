@@ -329,6 +329,32 @@ describe("Trash", () => {
     expect(host.querySelector(".trash-open")?.textContent).toBe("Trash");
   });
 
+  it("requires a fresh Empty Trash review if another note arrives before confirmation", async () => {
+    const newer = { ...GONE, id: "n_8", title: "Another deleted note", text: "Another deleted note", trashedAt: 2_000 };
+    apiMocks.trash.mockResolvedValue([GONE]);
+    sdk.params = { trash: true };
+    await mount();
+    const dialog = () => document.querySelector('[role="dialog"]');
+    await click(buttons(/^Empty Trash$/)[0]);
+    expect(dialog()?.textContent).toContain("1 note");
+
+    apiMocks.trash.mockResolvedValue([newer, GONE]);
+    await act(() => { window.dispatchEvent(new Event("focus")); }); await tick();
+    expect(host.querySelectorAll(".item")).toHaveLength(2);
+    expect(dialog()?.textContent).toContain("1 note");
+    await click(buttons(/^Empty Trash$/).pop());
+    expect(apiMocks.remove).not.toHaveBeenCalled();
+    expect(host.textContent).toContain("Trash changed. Review the updated list before emptying it.");
+
+    await click(buttons(/^Empty Trash$/)[0]);
+    expect(dialog()?.textContent).toContain("2 notes");
+    await click(buttons(/^Empty Trash$/).pop());
+    expect(apiMocks.remove.mock.calls).toEqual([
+      [newer.id, "local:ws_1", true], [GONE.id, "local:ws_1", true],
+    ]);
+    expect(sdk.toast).toHaveBeenLastCalledWith("Trash emptied");
+  });
+
   it("restores from Trash, and Empty Trash deletes everything in it for good", async () => {
     apiMocks.trash.mockResolvedValue([GONE, { ...GONE, id: "n_8", title: "Older", text: "Older" }]);
     sdk.params = { trash: true };
@@ -338,8 +364,8 @@ describe("Trash", () => {
     await click(buttons(/^Restore$/)[0]);
     expect(apiMocks.restore).toHaveBeenCalledWith("n_9", "local:ws_1");
     expect(host.querySelector("textarea")).toBeTruthy();
-    await click(host.querySelector(".trash-open")!);
     apiMocks.trash.mockResolvedValue([{ ...GONE, id: "n_8", title: "Older", text: "Older" }]);
+    await click(host.querySelector(".trash-open")!);
     await click(buttons(/^Empty Trash$/)[0]);
     await click(buttons(/^Empty Trash$/).pop());
     expect(apiMocks.remove).toHaveBeenCalledWith("n_8", "local:ws_1", true);
