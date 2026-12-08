@@ -12,6 +12,7 @@ import type { PageProps } from "../common/shell";
 import { AGENT_MODES, asMode, useCoreSettings, type AgentMode } from "./core";
 import { ACTOR_KINDS, DECISIONS, draftOf, emptyDraft, isOrgRule, normalise, orderRules, ruleSource, scopeText, validateRule, type RuleDraft } from "./rules";
 import { Choice, RowMenu, SectionHead, Setting, SettingGroup } from "./SettingsUi";
+import { TrustLedger } from "./TrustLedger";
 
 const PILL: Record<RuleDecision, "ok" | "warn" | "danger"> = { allow: "ok", ask: "warn", deny: "danger" };
 const DLABEL: Record<RuleDecision, string> = { allow: "Allow", ask: "Ask", deny: "Deny" };
@@ -45,7 +46,9 @@ export function AgentAccess(props: PageProps) {
         <ErrorNote error={modeAct.error ?? cs.error} />
       </SettingGroup>
 
-      <SettingGroup id="rules" title="Rules" sub="Checked before every action. Org rules win and are locked.">
+      {rules.data && <TrustLedger rules={rules.data} orgNameOf={(id) => orgName(tree.data, id)} reload={() => void rules.reload()} toast={props.toast} />}
+
+      <SettingGroup id="rules" title="Advanced: rules" sub="The patterns behind the ledger, checked before every action. Org rules win and are locked.">
         <Setting id="add-rule" title="Add rule" sub="Always allow, ask or deny a kind of action."
           help={<>The first matching rule wins. Use * as a wildcard, like <span class="mono">terminal.*</span>.</>}
           control={<Button size="sm" icon="plus" onClick={() => setEditing({ draft: emptyDraft() })}>Add rule</Button>} />

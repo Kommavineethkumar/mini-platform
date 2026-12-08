@@ -1,0 +1,21 @@
+/* The Trust ledger (TRUST-SPEC.md 6.11). */
+.tl-bar { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; padding: var(--sp-2) 0; }
+.tl-bar > :nth-child(2) { flex: 1; min-width: 160px; }
+.tl-summary { font-size: var(--fs-sm); padding-bottom: var(--sp-2); }
+.tl-banner { font-size: var(--fs-sm); padding: var(--sp-15) var(--sp-25); border-radius: var(--r-md); background: var(--warn-wash); color: var(--warn-ink); margin-bottom: var(--sp-2); }
+.tl-groups { display: flex; flex-direction: column; gap: var(--sp-3); padding-bottom: var(--sp-2); }
+.tl-who { margin: 0 0 var(--sp-15); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
+.tl-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-15); }
+.tl-row { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); box-shadow: inset 0 0 0 var(--bw) var(--hair); }
+.tl-row.locked { background: var(--fill); }
+.tl-row.revoked .tl-sentence { text-decoration: line-through; color: var(--muted); }
+.tl-row.expired { opacity: .6; }
+.tl-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.tl-sentence { font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+.tl-chips { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.tl-chip { font-size: var(--fs-meta); padding: 1px var(--sp-2); border-radius: var(--r-pill); box-shadow: inset 0 0 0 var(--bw) var(--hair); color: var(--muted); }
+.tl-chip.end.expiring, .tl-chip.end.never { background: var(--warn-wash); color: var(--warn-ink); box-shadow: none; }
+.tl-chip.end.expired, .tl-chip.end.revoked { color: var(--muted); }
+.tl-act { flex: none; }
+.tl-lock { display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-meta); color: var(--muted); }
+.tl-said:empty { display: none; }

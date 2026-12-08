@@ -1,7 +1,7 @@
 // Smaller shell-level overlays: toasts, shortcuts sheet, request review, move-to-workspace, new workspace, confirm, app context menu.
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ComponentType } from "preact";
-import { Banner, Button, Dialog, ErrorNote, Field, Kbd, KV, MenuItem, MenuSep, Pill, Popover, ToastStack, formatShortcut, type StackToast, textPx } from "@mini/kit";
+import { Banner, Button, Dialog, ErrorNote, Field, Kbd, MenuItem, MenuSep, Pill, Popover, ToastStack, formatShortcut, type StackToast, textPx } from "@mini/kit";
 import type { ApprovalRequest, Actor, Decision, QuestionAnswer } from "@mini/types";
 import { api, explain } from "../api/client";
 import { PASSWORD_NOTE, QUESTION_TEXT_MAX, buildAnswer, looksSecret, questionOf } from "../pages/requests/logic";
@@ -14,6 +14,9 @@ import { findItem } from "../state/layout";
 import { occlude, snapshotSrc, snapshots } from "../state/occlusion";
 import { intersects, toWindowRect } from "./rect";
 import { quickStyleOpen } from "../state/quickStyle";
+import { CLICK_GUARD_MS, KIND_TITLE, alwaysLimits, cardFor, cardKey, inPlace, type Offer } from "../state/trustModel";
+import { redactSecrets } from "../pages/common/redact";
+import { ApprovalCardBody, ApprovalCardButtons, ScopeSheet, useClickGuard } from "./ApprovalCard";
 
 // ---------------------------------------------------------------- occlusion snapshots (CONTRACT § 5)
 /** Pictures of the native pages, painted exactly where the pages are while an overlay holds occlusion.
@@ -73,8 +76,11 @@ function requestToasts(): StackToast[] {
       };
       const review = () => { reviewRequestId.value = r.id; };
       // High-risk requests and installs are only answered from the full review; a question is answered, never approved.
+      // A toast cannot show the four cells, so it allows in place only when every cell is known and the risk is below high
+      // (TRUST-SPEC.md 5.11, "Line" form).
       const question = r.kind === "question";
-      const quick = !question && r.risk !== "high" && r.kind !== "install" && r.kind !== "update";
+      const card = question ? undefined : cardFor(r);
+      const quick = !!card && inPlace(card) && r.kind !== "install" && r.kind !== "update";
       return {
         id: `req:${r.id}`, kind: "needs", icon: r.kind === "agent_connect" ? "link" : "agent", attention: true,
         text: r.summary, sub: `${actorName(r.actor)} · ${KIND_LABEL[r.kind] ?? r.kind}${r.risk !== "low" ? ` · ${r.risk} risk` : ""}`,
@@ -223,40 +229,73 @@ function QuestionReview({ r, close }: { r: ApprovalRequest; close: () => void })
 }
 
 export function RequestReview({ id }: { id: string }) {
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState("");
   const r: ApprovalRequest | undefined = pendingRequests.value.find((x) => x.id === id);
   const close = () => { reviewRequestId.value = null; };
   if (!r) {
     return <Dialog title="Request" width={440} onClose={close} footer={<Button onClick={close}>Close</Button>}><div class="muted">This request has already been answered or has expired.</div></Dialog>;
   }
   if (r.kind === "question" && questionOf(r)) return <QuestionReview key={r.id} r={r} close={close} />;
-  const decide = async (d: Decision) => {
+  return <ActionReview key={r.id} r={r} close={close} />;
+}
+
+/** Where the host can bind a lasting yes: the request's own place (`limits.where: "site"`). Without one, Always is not offered. */
+const placeOf = (r: ApprovalRequest): string | undefined => {
+  const w = (r.detail ?? {}).where;
+  return typeof w === "string" && w && w !== "*" ? w : undefined;
+};
+
+/**
+ * Every request but a question, as one approval card (TRUST-SPEC.md 5): the four cells, the preview, and the buttons the
+ * matrix allows for the action's kind and risk. Esc closes without deciding; the request keeps waiting.
+ */
+function ActionReview({ r, close }: { r: ApprovalRequest; close: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [sheet, setSheet] = useState<Offer | undefined>();
+  const base = useMemo(() => cardFor(r), [r]);
+  const place = placeOf(r);
+  const card = useMemo(() => ({ ...base, offers: base.offers.filter((o) => o.id !== "always" || !!place) }), [base, place]);
+  const armed = useClickGuard(card);
+  const key = cardKey(card);
+  // Initial focus (spec 5.10): Don't allow at high risk; the primary button at low and medium, once the guard lets it be pressed.
+  useEffect(() => {
+    const q = (sel: string) => document.querySelector<HTMLElement>(`.mini-dialog ${sel}`);
+    const first = setTimeout(() => { if (card.risk === "high") q(".trust-deny")?.focus(); }, 0);
+    const later = setTimeout(() => {
+      if (card.risk === "high") return;
+      const a = document.activeElement as HTMLElement | null;
+      if (!a || !a.closest(".trust-offer, .ac-sheet, details")) q(".trust-primary")?.focus();
+    }, CLICK_GUARD_MS + 30);
+    return () => { clearTimeout(first); clearTimeout(later); };
+  }, [key]);
+  const decide = async (d: Decision, limits?: Record<string, unknown>) => {
     setBusy(true); setErr("");
-    try { await api.decide(r.id, d); await refreshRequests(); toast(d === "deny" ? "Declined." : "Allowed.", { icon: d === "deny" ? "x" : "check" }); close(); }
-    catch (e) { setErr(explain(e)); setBusy(false); }
+    try {
+      await api.decide(r.id, d, limits); await refreshRequests();
+      toast(d === "deny" ? `Denied. ${card.who.name} was told no.` : d === "allow_always" ? "Allowed for a while. You can strike it in Settings." : "Allowed.", { icon: d === "deny" ? "x" : "check" });
+      close();
+    } catch (e) { setErr(explain(e)); setBusy(false); }
   };
+  const pick = (o: Offer) => { if (o.id === "always") setSheet(o); else void decide(o.decision); };
   const org = r.routedTo.startsWith("org:");
-  const detail = r.detail && (typeof r.detail === "string" ? r.detail : JSON.stringify(r.detail, null, 2));
+  const raw = r.detail && (typeof r.detail === "string" ? r.detail : JSON.stringify(redactSecrets(r.detail), null, 2));
   const hasPage = getPages().some((p) => p.id === "requests");
   return (
-    <Dialog title={r.summary} sub={`${KIND_LABEL[r.kind] ?? r.kind} request`} width={520} onClose={close}
+    <Dialog title={card.title} sub={`${KIND_TITLE[card.kind]} · asked by ${actorName(r.actor)}`} label={`Review: ${card.title}`} width={600} onClose={close}
       footer={<>
         {hasPage && <Button kind="ghost" size="sm" onClick={() => { close(); navigate("requests"); }}>All requests</Button>}
         <span style={{ flex: 1 }} />
-        <Button kind="danger" disabled={busy} onClick={() => decide("deny")}>Deny</Button>
-        <Button disabled={busy} onClick={() => decide("allow_once")}>Allow once</Button>
-        {r.task && <Button disabled={busy} onClick={() => decide("allow_task")}>Allow for this task</Button>}
-        {r.kind !== "install" && r.kind !== "agent_connect" && <Button kind="primary" disabled={busy} onClick={() => decide("allow_always")}>Always allow</Button>}
+        {!sheet && <ApprovalCardButtons card={card} busy={busy} armed={armed} onPick={pick} />}
       </>}>
-      <div style={{ display: "flex", gap: "var(--sp-15)" }}><Pill kind={r.risk === "high" ? "danger" : r.risk === "medium" ? "warn" : "ok"}>{r.risk} risk</Pill>{org && <Pill kind="private" icon="org">Routed to your organisation</Pill>}</div>
-      <KV keyWidth={110} rows={[
-        ["Asked by", actorName(r.actor)],
-        ...(r.action ? [["Action", <span class="mono">{r.action}</span>] as [string, any]] : []),
-        ...(r.capability ? [["Permission", <span class="mono">{r.capability}</span>] as [string, any]] : []),
-        ["Expires", new Date(r.expiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })],
-      ]} />
-      {detail && <div class="mono-box" tabIndex={0} aria-label="Request details">{detail}</div>}
+      <ApprovalCardBody card={card}
+        extra={sheet && place ? <ScopeSheet card={card} offer={sheet} action={r.action ?? r.capability ?? ""} place={place} busy={busy}
+          onCancel={() => setSheet(undefined)} onConfirm={(ms) => void decide("allow_always", alwaysLimits(sheet, ms, true))} /> : null} />
+      <div class="muted" style={{ fontSize: textPx(12.5), display: "flex", gap: "var(--sp-2)", flexWrap: "wrap", alignItems: "center" }}>
+        {org && <Pill kind="private" icon="org">Routed to your organisation</Pill>}
+        <span>Waits until <time dateTime={new Date(r.expiresAt).toISOString()}>{new Date(r.expiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</time>.</span>
+        {r.action && <span class="mono">{r.action}</span>}
+      </div>
+      {raw && <details class="ac-raw"><summary>Request details</summary><div class="mono-box" tabIndex={0} aria-label="Request details">{raw}</div></details>}
       {org && <div class="muted" style={{ fontSize: textPx(12.5) }}>Your organisation's rules send this to its admins. You can still answer for your own device if your role allows it.</div>}
       <ErrorNote error={err} />
     </Dialog>
