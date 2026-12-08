@@ -73,7 +73,10 @@ export function AgentPlanComparison(p: {
     {result === undefined && <Button onClick={() => void open()}>Compare versions {p.from} and {p.to}</Button>}
     {result !== undefined && <section aria-label={`Plan comparison: versions ${p.from} and ${p.to}`}>
       {result === "loading" && <p role="status">Checking both published plans…</p>}
-      {result === "unavailable" && <p role="alert">Mini couldn’t verify both exact versions. No comparison was shown.</p>}
+      {result === "unavailable" && <>
+        <p role="alert">Mini couldn’t verify both exact versions. No comparison was shown.</p>
+        <Button onClick={() => void open()}>Retry comparison</Button>
+      </>}
       {result === "too_large" && <p role="status">These plans are too long for a line comparison. Read both published plans above.</p>}
       {typeof result === "object" && <>
         <p>Text changes only. This does not sign off on either plan or move the task.</p>
