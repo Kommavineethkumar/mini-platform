@@ -25,6 +25,7 @@ const DENY_COMMANDS = new Set(["lockMini", "closeWindow", "closeView", "detachPa
 export async function dispatch(page, payload) {
   return page.evaluate((p) => { const s = window.__MINI_SHELL__; if (!s || !s.paletteDispatch) return false; return s.paletteDispatch(p); }, payload);
 }
+const PRESET = { 1: "solo", 2: "split-even", 3: "triple-even" };
 export async function command(page, name) {
   if (DENY_COMMANDS.has(name)) throw new Error(`command ${name} is on the deny-list`);
   return page.evaluate((n) => window.__MINI_SHELL__?.command?.(n) ?? false, name);
@@ -36,7 +37,10 @@ async function nameOf(loc) {
 export async function safeClick(loc, { button = "left", timeout = 3000 } = {}) {
   const n = await nameOf(loc);
   if (DENY.test(n)) throw new Error(`refused to press "${n}" (deny-list)`);
-  await loc.click({ button, timeout });
+  // A control the product disables at this size/state (e.g. "2 panes" below the multi-pane width, maxPanesFor in
+  // state/store.ts) makes the state not applicable here; say so instead of timing out as an unreached state.
+  if (await loc.isDisabled({ timeout: 1500 }).catch(() => false)) throw new Error(`n/a: "${n}" is disabled here`);
+  try { await loc.click({ button, timeout }); } catch (e) { if (process.env.GATE_DEBUG) console.log("CLICKDBG", n, String(e.message).split("\n").slice(0, 12).join(" | ").slice(0, 900)); throw e; }
   return n;
 }
 
@@ -74,11 +78,26 @@ export async function step(page, s, ctx) {
   if (s.route) { const ok = await dispatch(page, { kind: "route", route: s.route }); if (!ok) throw new Error(`route ${s.route} not dispatched`); await page.waitForTimeout(s.wait ?? 700); return `route ${s.route}`; }
   if (s.view) { const ok = await dispatch(page, { kind: "view", appId: s.view, ...(s.viewId ? { viewId: s.viewId } : {}) }); if (!ok) throw new Error(`view ${s.view} not dispatched`); await page.waitForTimeout(s.wait ?? 2500); return `view ${s.view}`; }
   if (s.command) { await command(page, s.command); await page.waitForTimeout(s.wait ?? 600); return `command ${s.command}`; }
-  if (s.panes) { const lab = s.panes === 1 ? "1 pane" : `${s.panes} panes`; await safeClick(byName(page, lab, { exact: true })); await page.waitForTimeout(s.wait ?? 900); return lab; }
+  if (s.panes) {
+    // Classic has 1/2/3-pane buttons in the top band; the other frames arrange panes through the palette command, so
+    // the real control is pressed when the frame has one and the shell's own arrange.* command is dispatched otherwise.
+    const lab = s.panes === 1 ? "1 pane" : `${s.panes} panes`;
+    const btn = byName(page, lab, { exact: true });
+    if (await btn.count()) await safeClick(btn);
+    else {
+      // mirrors maxPanesFor in ui/shell/src/state/layout.ts (>=1280: 3, >=1100: 2, else 1)
+      const max = await page.evaluate(() => (innerWidth >= 1280 ? 3 : innerWidth >= 1100 ? 2 : 1)).catch(() => null);
+      if (typeof max === "number" && s.panes > max) throw new Error(`n/a: ${lab} do not fit at this width (max ${max})`);
+      if (!(await command(page, `arrange.${PRESET[s.panes]}`))) throw new Error(`n/a: arrange.${PRESET[s.panes]} not available here`);
+    }
+    await page.waitForTimeout(s.wait ?? 900); return lab;
+  }
+  if (s.arrange) { if (!(await command(page, `arrange.${s.arrange}`))) throw new Error(`n/a: arrange.${s.arrange} not available here`); await page.waitForTimeout(s.wait ?? 900); return `arrange ${s.arrange}`; }
+  if (s.click && s.optional && !(await byName(page, s.click, { exact: !!s.exact }).isVisible().catch(() => false))) throw new Error(`n/a: no "${s.click}" control in this frame`);
   if (s.click) { const loc = byName(page, s.click, { exact: !!s.exact, scope: s.scope }); await safeClick(loc); await page.waitForTimeout(s.wait ?? 600); return `click ${s.click}`; }
-  if (s.clickText) { const loc = (s.scope ? page.locator(s.scope) : page).getByText(s.clickText, { exact: !!s.exact }).locator("visible=true").first(); await safeClick(loc); await page.waitForTimeout(s.wait ?? 600); return `clickText ${s.clickText}`; }
+  if (s.clickText) { const loc = (s.scope ? page.locator(s.scope) : page).getByText(s.clickText, { exact: !!s.exact }).locator("visible=true").first(); if (s.scope && await page.locator(s.scope).count() && !(await loc.count())) throw new Error(`n/a: ${s.scope} has no "${s.clickText}" here`); await safeClick(loc); await page.waitForTimeout(s.wait ?? 600); return `clickText ${s.clickText}`; }
   if (s.clickSel) { const loc = page.locator(s.clickSel).locator("visible=true").nth(s.nth || 0); await safeClick(loc); await page.waitForTimeout(s.wait ?? 600); return `clickSel ${s.clickSel}`; }
-  if (s.rclick) { const loc = page.locator(s.rclick).locator("visible=true").nth(s.nth || 0); await safeClick(loc, { button: "right" }); await page.waitForTimeout(s.wait ?? 600); return `rclick ${s.rclick}`; }
+  if (s.rclick) { const loc = page.locator(s.rclick).locator("visible=true").nth(s.nth || 0); if (s.optional && !(await loc.count())) throw new Error(`n/a: nothing matching ${s.rclick.slice(0, 60)} in this frame/size`); await safeClick(loc, { button: "right" }); await page.waitForTimeout(s.wait ?? 600); return `rclick ${s.rclick}`; }
   if (s.hover) { await page.locator(s.hover).locator("visible=true").first().hover({ timeout: 3000 }); await page.waitForTimeout(s.wait ?? 500); return `hover ${s.hover}`; }
   if (s.key) { await page.keyboard.press(s.key); await page.waitForTimeout(s.wait ?? 400); return `key ${s.key}`; }
   if (s.type !== undefined) { await page.keyboard.type(s.type, { delay: 8 }); await page.waitForTimeout(s.wait ?? 700); return `type ${s.type.slice(0, 20)}`; }

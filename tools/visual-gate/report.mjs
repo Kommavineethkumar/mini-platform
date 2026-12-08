@@ -236,18 +236,19 @@ w(`- groups seen in Chromium: ${chrom.length}; only in Chromium: ${chromOnly.len
 for (const g of chromOnly.slice(0, 25)) w(`  - [${g.sev}] ${g.check} ${g.rule} \`${g.sig.slice(0, 110)}\` (${[...g.packs].join(", ")})`);
 w();
 // coverage
+const NA = (r) => /^n\/a:/.test(String(r.error || ""));
 w(`## Coverage`);
 w();
-w(`| pass | planned cells | planned base states | cells with records | base states reached | opened sub-states reached | unreached | readback mismatch |`);
-w(`|---|---:|---:|---:|---:|---:|---:|---:|`);
+w(`| pass | planned cells | planned base states | cells with records | base states reached | opened sub-states reached | not applicable (control disabled/absent at this size) | unreached | readback mismatch |`);
+w(`|---|---:|---:|---:|---:|---:|---:|---:|---:|`);
 for (const p of planned()) {
   const st = states.filter((r) => r.pass === p.pass);
   const cellIds = new Set([...st.map((r) => r.cellId), ...lives.filter((l) => l.pass === p.pass).map((l) => l.cellId)]);
-  if (p.live) { const lv = lives.filter((l) => l.pass === p.pass); w(`| ${p.pass} | ${p.cells} | ${p.cells} (live+reload pairs) | ${cellIds.size} | ${lv.filter((l) => !l.error).length} | – | ${lv.filter((l) => l.error).length} | – |`); continue; }
-  w(`| ${p.pass} | ${p.cells} | ${p.base} | ${cellIds.size} | ${st.filter((r) => reachedOk(r) && !r.parent).length} | ${st.filter((r) => reachedOk(r) && r.parent).length} | ${st.filter((r) => !r.reached).length} | ${st.filter((r) => r.reached && r.mismatch?.length).length} |`);
+  if (p.live) { const lv = lives.filter((l) => l.pass === p.pass); w(`| ${p.pass} | ${p.cells} | ${p.cells} (live+reload pairs) | ${cellIds.size} | ${lv.filter((l) => !l.error).length} | – | – | ${lv.filter((l) => l.error).length} | – |`); continue; }
+  w(`| ${p.pass} | ${p.cells} | ${p.base} | ${cellIds.size} | ${st.filter((r) => reachedOk(r) && !r.parent).length} | ${st.filter((r) => reachedOk(r) && r.parent).length} | ${st.filter((r) => !r.reached && NA(r)).length} | ${st.filter((r) => !r.reached && !NA(r)).length} | ${st.filter((r) => r.reached && r.mismatch?.length).length} |`);
 }
 w();
-const unreach = {}; for (const r of states.filter((x) => !x.reached)) { const k = `${r.surface.split("~")[0]}${r.parent ? " (opened)" : ""}: ${String(r.error || "").slice(0, 90)}`; unreach[k] = (unreach[k] || 0) + 1; }
+const unreach = {}; for (const r of states.filter((x) => !x.reached && !NA(x))) { const k = `${r.surface.split("~")[0]}${r.parent ? " (opened)" : ""}: ${String(r.error || "").slice(0, 90)}`; unreach[k] = (unreach[k] || 0) + 1; }
 if (Object.keys(unreach).length) { w(`Unreached states by cause:`); w(); for (const [k, n] of Object.entries(unreach).sort((a, b) => b[1] - a[1]).slice(0, 40)) w(`- ${n}× ${k}`); w(); }
 const mism = {}; for (const r of states.filter((x) => x.reached && x.mismatch?.length)) for (const m of r.mismatch) { const k = `${r.cell.config}: ${m.replace(/got .*/, "got …")}`; mism[k] = (mism[k] || 0) + 1; }
 if (Object.keys(mism).length) { w(`Configuration readback mismatches (states excluded from coverage and findings):`); w(); for (const [k, n] of Object.entries(mism).sort((a, b) => b[1] - a[1])) w(`- ${n}× ${k}`); w(); }
