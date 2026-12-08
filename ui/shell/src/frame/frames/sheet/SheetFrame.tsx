@@ -16,7 +16,7 @@ import { categoryIcon } from "../../../state/launcher";
 import { findItem } from "../../../state/layout";
 import { keyOf, type SbEntry } from "../../../state/sidebarModel";
 import { focused, focusView, itemTitle, layout } from "../../../state/store";
-import { hostedBands } from "../../../state/toolbar";
+import { hostedBands, wireToolbar } from "../../../state/toolbar";
 import { UpdateButton } from "../../UpdateButton";
 import { WindowCaption } from "../../WindowCaption";
 import { AccountMenuButton, attention, closeEntry, MoreActionsButton, openPalette, trafficProps, useAppButton, useNewActionOf, useSplit } from "../actions";
@@ -191,6 +191,10 @@ function Sheet() {
     const a = newOf(owner);
     if (a) adds.set(l.kind, a);
   }
+  // The bar draws the field only once a view is hosted, and views are hosted only once the toolbar's messages are wired
+  // (Classic's TopBand or a FrameField does it): a window that starts in Matte must wire them here or the Browser keeps its own
+  // address bar and tab row under the bar's.
+  useLayoutEffect(() => { wireToolbar(); }, []);
   // The bar hosts the pane whose field is hosted (the Browser), focused or not; with none hosted it names the focused view.
   const [band] = hostedBands.value.values();
   const hosted = band ? findItem(layout.value, band.itemId) ?? null : null;
@@ -256,6 +260,22 @@ function Sheet() {
     if (active === pinKey.current || active === document.body) appsBox.current?.querySelector<HTMLElement>("button")?.focus();
   }, [narrow]);
   useIndicator(appsBox, lit, '.mt-app[aria-current="true"]', `app:${appId ?? ""}`, { axis: "y" });
+  // Too many apps for the window's height: they scroll inside the strip, and the cut edge fades so that reads as "more".
+  useEffect(() => {
+    const box = appsBox.current;
+    if (!box) return;
+    const fade = () => {
+      const more = box.scrollHeight - box.clientHeight > 1;
+      const start = more && box.scrollTop > 1, end = more && box.scrollTop + box.clientHeight < box.scrollHeight - 1;
+      if (start && end) box.dataset.fade = "both"; else if (end) box.dataset.fade = "end"; else if (start) box.dataset.fade = "start"; else delete box.dataset.fade;
+    };
+    fade();
+    box.addEventListener("scroll", fade, { passive: true });
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(fade);
+    ro?.observe(box);
+    for (const k of Array.from(box.children)) ro?.observe(k);
+    return () => { box.removeEventListener("scroll", fade); ro?.disconnect(); };
+  }, [apps.length]);
 
   // Choosing a row (or a "+") in an overlay closes it; beside the sheet it stays, as the mock's does.
   // A listener on the element rather than onClick, as the island's shelf does: the list is a container, not a control.
@@ -384,7 +404,7 @@ function Sheet() {
             {apps.map((a) => <AppKey key={a.app.id} entry={a} />)}
           </div>
           <span class="mt-grow window-drag-space" />
-          <FrameMenuButton class="mt-key"><Icon name="layers" size={22} stroke={1.6} /></FrameMenuButton>
+          <FrameMenuButton class="mt-key"><Icon name="layers" size={22} /></FrameMenuButton>
           <button type="button" class="mt-key mt-pal" aria-label="Search everything" title={`Search everything (${palette})`} onClick={openPalette}>
             <Icon name="search" size={22} />
           </button>

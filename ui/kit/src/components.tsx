@@ -18,7 +18,7 @@ const KIND: Record<Kind, [string, string]> = {
   progress: ["var(--progress-wash)", "var(--progress-ink)"],
   neutral: ["var(--fill2)", "var(--muted)"],
   private: ["var(--private-wash)", "var(--private)"],
-  ink: ["var(--accent)", "var(--on-accent)"],
+  ink: ["var(--accent-fill)", "var(--on-accent)"],
 };
 
 export function Icon({ name, size = 16, color = "currentColor", stroke = 1.4, style }: { name: IconName | string; size?: number; color?: string; stroke?: number; style?: JSX.CSSProperties }) {
@@ -436,7 +436,7 @@ export function SubNav<T extends string>({ title, items, value, onChange, header
               style={{ margin: "0 var(--sp-15)", width: "calc(100% - 12px)", border: 0, textAlign: "left", fontSize: "var(--fs-sm)", background: it.value === value ? "var(--info-wash)" : "transparent", color: it.value === value ? "var(--accent)" : undefined, fontWeight: it.value === value ? "var(--fw-semibold)" : "var(--fw-regular)" }}>
               <span style={{ color: it.value === value ? "var(--accent)" : "var(--muted)", display: "flex" }}><Icon name={it.icon} size={14} /></span>
               <span class="t">{it.label}</span>
-              {it.right !== undefined && <span class="num" style={{ fontSize: "var(--fs-micro)", fontWeight: "var(--fw-semibold)", lineHeight: "var(--lh-flat)", padding: "0 var(--sp-15)", borderRadius: "var(--r-pill)", background: "var(--accent)", color: "var(--on-accent)" }}>{it.right}</span>}
+              {it.right !== undefined && <span class="num" style={{ fontSize: "var(--fs-micro)", fontWeight: "var(--fw-semibold)", lineHeight: "var(--lh-flat)", padding: "0 var(--sp-15)", borderRadius: "var(--r-pill)", background: "var(--accent-fill)", color: "var(--on-accent)" }}>{it.right}</span>}
             </button>
           ),
         )}
@@ -783,9 +783,17 @@ function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up,
     observer?.observe(el);
     return () => { window.removeEventListener("resize", align); vv?.removeEventListener("resize", align); observer?.disconnect(); };
   }, [x, y, width, up]);
+  // Not shown yet (waiting for the host, at most OVERLAY_READY_CAP_MS): the menu and its backdrop let clicks through, and
+  // a press anywhere else means the person has moved on, so the menu closes without eating that press.
+  useEffect(() => {
+    if (ready) return;
+    const away = (e: PointerEvent) => { if (!ref.current?.contains(e.target as Node)) closeRef.current?.(); };
+    document.addEventListener("pointerdown", away, true);
+    return () => document.removeEventListener("pointerdown", away, true);
+  }, [ready]);
   return (
     <>
-      {onClose && <div class="mini-menu-backdrop" data-mini-backdrop="" aria-hidden="true" onContextMenu={(e) => e.preventDefault()} />}
+      {onClose && <div class="mini-menu-backdrop" data-mini-backdrop="" data-ready={ready ? "1" : "0"} aria-hidden="true" onContextMenu={(e) => e.preventDefault()} />}
       {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: the role is "menu" or "listbox" and both take a label; the check cannot read a role held in a variable */}
       <div ref={ref} role={role} aria-label={label} class={`mini-menu${up ? " up" : ""}`} data-ready={ready ? "1" : "0"} style={{ left: pos.left, top: pos.top, width }}>{children}</div>
     </>

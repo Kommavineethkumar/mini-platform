@@ -11,6 +11,8 @@ export interface LookPayloads {
 
 export interface InitBundleInput {
   look: LookPayloads;
+  /** The `appearance` payload (state/appLooks.ts `appearanceMessage`). Optional for callers that predate it. */
+  appearance?: { textScale: number | null; density: "compact" | null; transparency: "reduced" | null };
   visible: boolean;
   lifecycle: "active" | "hidden";
   motion: string;
@@ -38,6 +40,7 @@ export function initBundle(i: InitBundleInput): Record<string, unknown> {
     eventsConnected: i.eventsConnected,
     lifecycle: i.lifecycle,
   };
+  if (i.appearance) { out.textScale = i.appearance.textScale; out.density = i.appearance.density; out.transparency = i.appearance.transparency; }
   if (i.look.pack.layout) out.packLayout = i.look.pack.layout;
   if (i.motion === "system" || i.motion === "full" || i.motion === "reduced") out.motion = i.motion;
   if (i.layoutOverrides && Object.keys(i.layoutOverrides).length > 0) out.layoutOverrides = i.layoutOverrides;

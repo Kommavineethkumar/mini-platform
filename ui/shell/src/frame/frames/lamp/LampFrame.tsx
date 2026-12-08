@@ -5,8 +5,7 @@
 // Everything it presses is an action the default chrome already offers (../actions.tsx), and everything it reads is a shared
 // selector (../model.ts); the light is ../indicator.ts and the optimistic current title ../useCurrent.ts.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { AppIcon, formatShortcut, Icon, useOverlayHold } from "@mini/kit";
-import { api } from "../../../api/client";
+import { formatShortcut, Icon, useOverlayHold } from "@mini/kit";
 import { keyOf } from "../../../state/sidebarModel";
 import { categoryIcon } from "../../../state/launcher";
 import { focused, itemTitle, openCore } from "../../../state/store";
@@ -26,6 +25,18 @@ const SCROLL_MARGIN = 24;
 
 // ───────────── the rail: dim icons that wake up on hover and focus ─────────────
 
+/**
+ * The mock's rail draws every app as a 17px line glyph in the rail's ink, never a coloured picture. Mini's own apps have a
+ * glyph from the kit's set; any other app gets the glyph of its category (the one the launcher shows before an icon loads), so
+ * the rail stays one family of strokes whatever is installed.
+ */
+const RAIL_GLYPH: Record<string, string> = {
+  "dev.mini.dashboard": "chart", "dev.mini.browser": "globe", "dev.mini.agent": "agent", "dev.mini.notes": "doc",
+  "dev.mini.files": "folder", "dev.mini.terminal": "term", "dev.mini.editor": "code", "dev.mini.recipes": "wand",
+  "dev.mini.sysmon": "cpu", "dev.mini.vault": "key", "dev.mini.builder": "puzzle", "dev.mini.teamboard": "kanban",
+};
+export const railGlyph = (app: ChromeApp["app"]): string => RAIL_GLYPH[app.id] ?? categoryIcon(app);
+
 /** An app on the rail: the sidebar's app button (open, drag to a pane, context menu) drawn as a dim icon with Lamp's marks. */
 function RailApp({ entry }: { entry: ChromeApp }) {
   const { app, open, current, working } = entry;
@@ -36,7 +47,7 @@ function RailApp({ entry }: { entry: ChromeApp }) {
     <span class="lamp-rw">
       <button type="button" class="frame-hit lamp-rb" aria-label={label} data-tip={label} aria-current={current ? "true" : undefined}
         data-open={open && !current ? "" : undefined} {...props}>
-        <AppIcon src={api.iconUrl(app.id)} size={20} fallback={categoryIcon(app)} />
+        <Icon name={railGlyph(app)} size={17} stroke={1.6} />
         {working ? <i class="lamp-bz" aria-hidden="true" /> : needs && <i class="lamp-at" aria-hidden="true" />}
       </button>
       <UpdateButton appId={app.id} class="lamp-upd" />
@@ -103,7 +114,7 @@ function Rail() {
         <Icon name="layers" size={17} stroke={1.6} />
       </FrameMenuButton>
       <span class="lamp-mew" data-tip="Inbox">
-        <InboxButton class="frame-hit lamp-rb lamp-bell" size={17} />
+        <InboxButton class="frame-hit lamp-rb lamp-bell" size={17} stroke={1.6} />
       </span>
       <button type="button" class="frame-hit lamp-rb lamp-pal" aria-label="Search everything" data-tip={`Search everything (${formatShortcut("Mod+K")})`} onClick={openPalette}>
         <Icon name="search" size={17} stroke={1.6} />
@@ -200,7 +211,7 @@ export function LampPaneHead({ item, multi, onPointerDown }: PaneHeadProps) {
           {title && title !== app && <span>{title}</span>}
         </div>
       )}
-      <FrameField item={item} class="lamp-field" variant="bare" />
+      <FrameField item={item} class="lamp-field" variant="bare" tabChip={false} />
     </>
   );
 }

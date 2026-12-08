@@ -3,8 +3,8 @@
    narrow window. The --ns-* glass tokens come from @mini/kit and turn opaque when transparency is reduced. */
 .qs { position: fixed; z-index: 66; top: var(--qs-top, 56px); right: calc(10px + var(--safe-right)); width: min(352px, calc(100vw - 20px)); box-sizing: border-box;
   max-height: calc(100 * var(--dvh) - var(--qs-top, 56px) - 12px - var(--bottom-inset)); display: flex; flex-direction: column; overflow: hidden; outline: none;
-  border-radius: var(--r-2xl); border: 1px solid var(--ns-glass-border, var(--hair)); background: var(--ns-glass, var(--sheet));
-  -webkit-backdrop-filter: var(--ns-glass-filter, none); backdrop-filter: var(--ns-glass-filter, none); box-shadow: var(--mat-rim), var(--pop-shadow);
+  border-radius: var(--r-2xl); border: 1px solid var(--ns-glass-border, var(--hair)); background: var(--mat-regular);
+  -webkit-backdrop-filter: var(--mat-regular-filter); backdrop-filter: var(--mat-regular-filter); box-shadow: var(--mat-rim), var(--pop-shadow);
   color: var(--ink); font-size: var(--fs-sm); -webkit-app-region: no-drag; transform-origin: top right; animation: qs-in var(--dur-fast) var(--ease); }
 /* Not shown until the native pages are pictures (a panel must never be seen behind one); focusable at once. */
 .qs[data-ready="0"] { opacity: 0 !important; pointer-events: none; animation: none !important; }
@@ -80,13 +80,13 @@
 .qs-presets { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; }
 .qs-preset { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 5px var(--sp-05) var(--sp-1); border: 0; border-radius: var(--r-md); background: transparent; color: var(--muted); font: inherit; cursor: default; }
 .qs-preset:hover:not(:disabled) { background: var(--ns-row-active, var(--hover)); color: var(--ink); }
-.qs-preset.on { background: color-mix(in srgb, var(--sys-accent) 14%, transparent); color: var(--sys-accent); }
+.qs-preset.on { background: color-mix(in srgb, var(--sys-accent) 14%, transparent); color: var(--accent-text); }
 .qs-preset:disabled { opacity: .35; }
 .qs-chips { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
 .qs-saved { display: flex; flex-direction: column; gap: 1px; max-height: 132px; overflow-y: auto; }
 .qs-sl { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--menu-row); padding: 0 var(--sp-15); border: 0; border-radius: var(--r-md); background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: default; }
 .qs-sl:hover { background: var(--ns-row-active, var(--hover)); }
-.qs-sl.on { color: var(--sys-accent); }
+.qs-sl.on { color: var(--accent-text); }
 .qs-sl-n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .qs-range { flex: 1; min-width: 0; accent-color: var(--sys-accent); }
 .qs-val { font-variant-numeric: tabular-nums; color: var(--muted); min-width: 4ch; text-align: right; }
@@ -95,7 +95,7 @@
 .qs-foot { flex: none; display: flex; flex-wrap: wrap; gap: var(--sp-1); padding: var(--sp-2) var(--sp-25) var(--sp-25); border-top: 1px solid var(--ns-glass-border, var(--hair)); }
 .qs-btn { display: inline-flex; align-items: center; gap: var(--sp-15); min-height: var(--hit-sm); padding: 0 var(--sp-25); border: 0; border-radius: 7px; background: var(--fill2, var(--hover)); color: var(--ink); font: inherit; cursor: default; }
 .qs-btn:hover { background: var(--ns-row-active, var(--hover)); }
-.qs-btn.primary { background: var(--sys-accent); color: var(--on-accent, #fff); font-weight: var(--fw-semibold); }
+.qs-btn.primary { background: var(--accent-fill); color: var(--on-accent, #fff); font-weight: var(--fw-semibold); }
 
 .qs :is(button, input):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 

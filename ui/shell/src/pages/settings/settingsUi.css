@@ -4,7 +4,7 @@
 .set-group-head { padding: var(--sp-3) 0 var(--sp-05); }
 .set-group-head .t { font-size: var(--fs-body); font-weight: var(--fw-semibold); }
 .set-group-head .s { font-size: var(--fs-sm); color: var(--muted); margin-top: var(--sp-05); }
-.set-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-4); padding: var(--sp-3) 0; border-top: 1px solid var(--hair); border-radius: var(--r-sm); transition: background-color var(--dur-layout) var(--ease); }
+.set-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-4); padding: var(--sp-3) 0; border-top: 1px solid var(--hair); transition: background-color var(--dur-layout) var(--ease); }
 .set-row:first-child, .set-group-head + .set-row { border-top: 0; }
 /* The words keep at least 200px: a control too wide to sit beside them (Theme pack's picker and buttons in a half-width pane)
    moves under them, as in a narrow Settings (styles.css @container), instead of squeezing the title to one word per line. */
@@ -14,8 +14,45 @@
 .set-help-btn { width: 18px; height: 18px; flex: none; padding: 0; border: 0; border-radius: var(--r-round); display: inline-grid; place-items: center; background: var(--fill2); color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-semibold); line-height: 1; }
 .set-help-btn:hover, .set-help-btn[aria-expanded="true"] { background: var(--sel); color: var(--ink); }
 .set-help { margin: -4px 0 var(--sp-25); padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair); font-size: var(--fs-sm); color: var(--ink2); line-height: var(--lh); }
-/* A setting found by search: the row lights up with the accent for a moment, then settles. */
+/* A setting found by search: the row lights up with the accent for a moment, then settles. Only the lit row is rounded: a
+   radius on every row would bend its top hairline up at both ends. */
+.set-row.set-flash { border-radius: var(--r-sm); }
 .set-row.set-flash, .set-group.set-flash { animation: set-flash 1.8s var(--ease) 1; }
 @keyframes set-flash { 0%, 55% { background: color-mix(in srgb, var(--sys-accent) 14%, transparent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--sys-accent) 40%, transparent); } 100% { background: transparent; box-shadow: 0 0 0 2px transparent; } }
 :root[data-motion="reduced"] .set-row.set-flash { animation: none; background: color-mix(in srgb, var(--sys-accent) 14%, transparent); }
 @media (forced-colors: active) { .set-row.set-flash { outline: 2px solid Highlight; } }
+/* The section list says when it has more than it shows (index.tsx useNavScrollCue): the cut edge fades out. */
+.set-layout > nav[data-more="below"] { -webkit-mask-image: linear-gradient(to bottom, black calc(100% - var(--sp-8)), transparent); mask-image: linear-gradient(to bottom, black calc(100% - var(--sp-8)), transparent); }
+.set-layout > nav[data-more="above"] { -webkit-mask-image: linear-gradient(to top, black calc(100% - var(--sp-8)), transparent); mask-image: linear-gradient(to top, black calc(100% - var(--sp-8)), transparent); }
+.set-layout > nav[data-more="both"] { -webkit-mask-image: linear-gradient(to bottom, transparent, black var(--sp-8), black calc(100% - var(--sp-8)), transparent); mask-image: linear-gradient(to bottom, transparent, black var(--sp-8), black calc(100% - var(--sp-8)), transparent); }
+/* The search field's edge lines up with the "Settings" heading and the section icons (the kit's SubNav insets both by
+   --sp-35), and keeps the same inset on the right, in every pack (PEARL-6). */
+.set-layout > nav .set-search { padding-left: var(--sp-35); padding-right: var(--sp-35); }
+/* A titled part of a section (SettingsSubsection): title over its line, then the cards. */
+.set-sub { display: flex; flex-direction: column; gap: var(--sp-25); }
+.set-sub-head { display: flex; align-items: flex-end; gap: var(--sp-3); padding: var(--sp-1) 0 0; }
+.set-sub-head .t { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); }
+.set-sub-head .s { font-size: var(--fs-sm); color: var(--muted); margin-top: var(--sp-05); }
+/* Disclosures in Settings (Models › Models and usage, Relay › Advanced connection settings, licence texts): the kit's chevron,
+   aligned with the row text, not the browser's black triangle. */
+.set-layout details > summary, .set-disc > summary { list-style: none; display: flex; align-items: center; gap: var(--sp-15); cursor: pointer; min-height: var(--row); color: var(--ink2); font-size: var(--fs-sm); font-weight: var(--fw-medium); border-radius: var(--r-xs); }
+.set-layout details > summary::-webkit-details-marker, .set-disc > summary::-webkit-details-marker { display: none; }
+.set-layout details > summary::before, .set-disc > summary::before { content: ""; flex: none; width: 5px; height: 5px; margin: 0 var(--sp-05) 0 var(--sp-05); border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: rotate(-45deg); transition: transform var(--dur-fast) var(--ease); }
+.set-layout details[open] > summary::before, .set-disc[open] > summary::before { transform: rotate(45deg); }
+.set-layout details > summary:hover, .set-disc > summary:hover { color: var(--ink); }
+.set-layout details > summary:focus-visible, .set-disc > summary:focus-visible { outline: 2px solid var(--sys-accent); outline-offset: 2px; }
+/* A narrow Settings (a half or third pane; styles.css puts the section list on top and each control under its words): every
+   control starts at the left edge under its words, and a control wider than the pane (Sidebar layout's six choices) tightens,
+   then scrolls inside the row instead of pushing the page wider than its pane. */
+@container (max-width: 620px) {
+  .set-layout .set-row > :last-child { max-width: 100%; justify-content: flex-start !important; }
+  .set-layout .set-row .mini-seg { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+  .set-layout .set-row .mini-seg::-webkit-scrollbar { display: none; }
+  .set-layout .set-row .mini-seg > button { padding: 0 var(--sp-2); }
+}
+/* Compact density (html[data-density="compact"], a fine pointer only; styles.css tightens the kit's control tokens): Settings
+   rows, card heads and the section list get a step tighter too, so the choice shows on the page and not only in the controls. */
+:root[data-density="compact"][data-pointer="fine"] .set-row { padding: var(--sp-2) 0; }
+:root[data-density="compact"][data-pointer="fine"] .set-group-head { padding: var(--sp-25) 0 0; }
+:root[data-density="compact"][data-pointer="fine"] .set-layout > nav .row { min-height: max(28px, var(--row)); }
+:root[data-density="compact"][data-pointer="fine"] .set-sub { gap: var(--sp-2); }

@@ -49,8 +49,14 @@ body { overflow: hidden; }
 .term .acts .ib { width: 26px; height: 26px; min-width: 26px; min-height: 26px; border-radius: var(--r-sm); }
 .term .acts .ib:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
 
-.term .tabs { gap: var(--sp-05); padding: 0 var(--sp-15); box-sizing: border-box; overflow-x: auto; scrollbar-width: none; }
-.term .tabs::-webkit-scrollbar { display: none; }
+.term .tabs { gap: var(--sp-05); padding: 0 var(--sp-15); box-sizing: border-box; min-width: 0; }
+/* The tabs scroll on their own; New tab and the bar's actions stay put. Where more tabs are hidden, that edge fades. */
+.term .tab-strip { display: flex; align-items: center; gap: var(--sp-05); min-width: 0; flex: 0 1 auto; overflow-x: auto; scrollbar-width: none; }
+.term .tab-strip::-webkit-scrollbar { display: none; }
+.term .tab-strip[data-more-end] { -webkit-mask-image: linear-gradient(to left, transparent, var(--ink) var(--sp-6)); mask-image: linear-gradient(to left, transparent, var(--ink) var(--sp-6)); }
+.term .tab-strip[data-more-start] { -webkit-mask-image: linear-gradient(to right, transparent, var(--ink) var(--sp-6)); mask-image: linear-gradient(to right, transparent, var(--ink) var(--sp-6)); }
+.term .tab-strip[data-more-start][data-more-end] { -webkit-mask-image: linear-gradient(to right, transparent, var(--ink) var(--sp-6), var(--ink) calc(100% - var(--sp-6)), transparent); mask-image: linear-gradient(to right, transparent, var(--ink) var(--sp-6), var(--ink) calc(100% - var(--sp-6)), transparent); }
+.term .tab .tdup { color: var(--muted); font-variant-numeric: tabular-nums; }
 .term .tab {
   display: inline-flex;
   align-items: center;
@@ -70,6 +76,8 @@ body { overflow: hidden; }
 }
 .term .tab:hover { background: var(--hover); color: var(--ink2); }
 .term .tab[aria-selected="true"] { color: var(--ink); font-weight: var(--fw-medium); background: var(--sel); }
+/* On the selected tab's --sel fill, --muted drops to 4.21:1 in Tint light; the duplicate number reads in --ink2 there. */
+.term .tab[aria-selected="true"] .tdup { color: var(--ink2); }
 .term .tab:focus-visible, .term .srow:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 
 /* Edge-to-edge terminal canvas without outer margin or rounded card inset. */

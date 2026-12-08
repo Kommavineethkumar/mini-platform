@@ -7,7 +7,7 @@ import { MiniApiError, toMiniError } from "./errors";
 import { FetchLike, HostClient, errorFrom, isHostPath, readJson } from "./http";
 import { makePty } from "./pty";
 import { makeGit } from "./git";
-import { Envelope, InitInfo, Material, SLOTS, Theme, isRecord, parseAccentColor, parseContrast, parsePackFrame, parsePackLayout, parsePackTokens } from "./protocol";
+import { Envelope, InitInfo, Material, SLOTS, Theme, isRecord, parseAccentColor, parseContrast, parseDensity, parsePackFrame, parsePackLayout, parsePackTokens, parseTextScale, parseTransparency } from "./protocol";
 import type { ActionMap } from "./worker";
 import { sseEvents } from "./sse";
 import { makeUi, MiniUi } from "./ui";
@@ -214,12 +214,15 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
   function applyAccent(m: Envelope) {
     const style = getEnv().root?.style;
     if (!style || typeof style.setProperty !== "function") return;
-    if (m.accent === null) { for (const p of [...ACCENT_PROPS, "--on-accent"]) style.removeProperty(p); return; }
+    if (m.accent === null) { for (const p of [...ACCENT_PROPS, "--on-accent", "--accent-fill"]) style.removeProperty(p); return; }
     const c = parseAccentColor(m.accent);
     if (!c) return;
     for (const p of ACCENT_PROPS) style.setProperty(p, c);
+    // An accent sent with its ink is a pair the shell checked (4.5:1), so text sits on that accent as it is. Without one,
+    // the kit works out both: white ink on the accent deepened as far as white needs (tokens.css --accent-fill).
     const on = parseAccentColor(m.onAccent);
-    if (on) style.setProperty("--on-accent", on); else style.removeProperty("--on-accent");
+    if (on) { style.setProperty("--on-accent", on); style.setProperty("--accent-fill", c); }
+    else { style.removeProperty("--on-accent"); style.removeProperty("--accent-fill"); }
   }
 
   /**
@@ -232,6 +235,28 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     const c = parseContrast(m.contrast);
     if (!root || c === undefined || typeof root.setAttribute !== "function" || typeof root.removeAttribute !== "function") return;
     if (c === "more") root.setAttribute("data-contrast", "more"); else root.removeAttribute("data-contrast");
+  }
+
+  /**
+   * Text size, density and Reduce transparency chosen in the shell (CONTRACT § 5 `appearance`): `textScale` is written as
+   * `--text-scale` on the root (the kit's type tokens are multiples of it), `density: "compact"` as `data-density="compact"`
+   * and `transparency: "reduced"` as `data-transparency="reduced"`, the attributes the kit reads; null removes each, so the
+   * design size, comfortable density and the system's own transparency setting stand. A field that is absent or not one of
+   * those values leaves what the root has.
+   */
+  function applyAppearance(m: Envelope) {
+    const root = getEnv().root;
+    if (!root) return;
+    const style = root.style;
+    const scale = parseTextScale(m.textScale);
+    if (scale !== undefined && style && typeof style.setProperty === "function") {
+      if (scale === null || scale === 1) style.removeProperty("--text-scale"); else style.setProperty("--text-scale", String(scale));
+    }
+    if (typeof root.setAttribute !== "function" || typeof root.removeAttribute !== "function") return;
+    const d = parseDensity(m.density);
+    if (d === "compact") root.setAttribute("data-density", "compact"); else if (d === null) root.removeAttribute("data-density");
+    const t = parseTransparency(m.transparency);
+    if (t === "reduced") root.setAttribute("data-transparency", "reduced"); else if (t === null) root.removeAttribute("data-transparency");
   }
 
   /**
@@ -278,6 +303,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
   function applyInitBundle(m: Envelope) {
     if ("accent" in m) applyAccent(m);
     if ("contrast" in m) applyContrast(m);
+    if ("textScale" in m || "density" in m || "transparency" in m) applyAppearance(m);
     if ("packTokens" in m) applyPack({ ...m, tokens: m.packTokens, layout: m.packLayout });
     // The kit reads these two attributes (`data-motion`, `data-frame`); it sets them itself from `motion` and `visibility` messages.
     const root = getEnv().root;
@@ -533,6 +559,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       // On before the handshake: a shell that does not bundle them into `init` posts `accent`, `contrast` and `pack` right behind it, and they need nothing from `init`.
       bridge.on("accent", applyAccent);
       bridge.on("contrast", applyContrast);
+      bridge.on("appearance", applyAppearance);
       bridge.on("pack", applyPack);
       // The layout editor's runtime (docs/design/layout-editor/DESIGN.md): every SDK app supports it, no opt-in. Its handlers go
       // on before the handshake so an `apply` right behind `init` is never dropped; `layoutEdit.ready` goes out after `init`.

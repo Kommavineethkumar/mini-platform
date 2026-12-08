@@ -66,6 +66,8 @@ export function createPopupManager(env: PopupEnv) {
   /** Where the keyboard was while a menu is open (the menu's item, or the opener). */
   let lastFocus: FocusableLike | null = null;
   const closing = new Set<Entry>();
+  /** Told about every pop-up as it opens (the shell closes its command palette unless the palette opened it). */
+  const openers = new Set<(info: { label?: string; trigger: FocusableLike | null }) => void>();
 
   const insideAny = (n: unknown) => entries.some((e) => e.el.contains(n));
   const asNode = (t: unknown) => t;
@@ -213,6 +215,7 @@ export function createPopupManager(env: PopupEnv) {
       const entry: Entry = { ...spec, trigger };
       entries.push(entry);
       attach();
+      for (const f of [...openers]) f({ label: spec.label, trigger });
       return (reason?: PopupReason) => {
         const i = entries.indexOf(entry);
         if (i >= 0) { entries.splice(i, 1); if (!entries.length) detach(); }
@@ -228,6 +231,8 @@ export function createPopupManager(env: PopupEnv) {
     },
     /** Close every open pop-up (navigation, locking, a native click, opening the palette). */
     closeAll,
+    /** Hear every pop-up that opens, with what opened it. Returns the unsubscribe. */
+    onOpen(f: (info: { label?: string; trigger: FocusableLike | null }) => void): () => void { openers.add(f); return () => { openers.delete(f); }; },
     /** The desktop saw a click on a native page. The shell never gets a DOM event for it. */
     nativeClick() { closeAll("native-click"); },
     get count() { return entries.length; },

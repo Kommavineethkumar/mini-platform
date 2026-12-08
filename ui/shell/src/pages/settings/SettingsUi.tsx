@@ -16,6 +16,26 @@ export function SectionHead({ title, sub, right }: { title: string; sub?: string
   );
 }
 
+/**
+ * A titled part of a section below its page title (General › Background, Privacy › Widgets): the title, its line under it,
+ * then the cards, as the vision draws it (41). Settings' own stand-in for kit `Section`, whose one-line heading looked like
+ * a second, smaller page title.
+ */
+export function SettingsSubsection({ title, sub, right, children }: { title: string; sub?: ComponentChildren; right?: ComponentChildren; children?: ComponentChildren }) {
+  return (
+    <section class="set-sub">
+      <div class="set-sub-head">
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <h2 class="t">{title}</h2>
+          {sub && <div class="s">{sub}</div>}
+        </div>
+        {right}
+      </div>
+      {children}
+    </section>
+  );
+}
+
 /** "..." menu for a table row. */
 export function RowMenu({ label, items }: { label: string; items: { text: string; icon?: string; danger?: boolean; run: () => void }[] }) {
   const [at, setAt] = useState<{ x: number; y: number } | undefined>();

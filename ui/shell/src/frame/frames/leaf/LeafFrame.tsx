@@ -243,7 +243,7 @@ function Leaf() {
               {context && <span class="leaf-ctx">{context}</span>}
             </span>
           </AccountMenuButton>
-          <FrameMenuButton class="frame-hit leaf-ib" omit={["library", "settings"]}><Icon name="layers" size={17} stroke={1.6} /></FrameMenuButton>
+          <FrameMenuButton class="frame-hit leaf-ib" omit={["library", "settings"]}><Icon name="layers" size={18} stroke={1.6} /></FrameMenuButton>
         </div>
       </nav>
     </>
@@ -291,11 +291,11 @@ export function LeafPaneHead({ item, focusedPane, multi, onPointerDown }: PaneHe
           {focusedPane && <WorkingStatus item={item} />}
           {split && (
             <button type="button" class="frame-hit leaf-ib" aria-label={split.label} title={split.label} aria-pressed={split.on} onClick={split.press}>
-              <Icon name="split" size={17} stroke={1.6} />
+              <Icon name="split" size={18} stroke={1.6} />
             </button>
           )}
           <MoreActionsButton class="frame-hit leaf-ib">
-            <Icon name="more" size={17} stroke={1.6} />
+            <Icon name="more" size={18} stroke={1.6} />
           </MoreActionsButton>
         </div>
       </div>

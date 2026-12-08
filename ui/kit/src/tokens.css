@@ -36,17 +36,20 @@
   --win-shadow:0 0 0 .5px rgba(0,0,0,.15),0 4px 12px rgba(0,0,0,.05),0 30px 70px -20px rgba(0,0,0,.28);
   --canvas-shadow:0 0 0 .5px rgba(0,0,0,.16),0 1px 3px rgba(0,0,0,.06);
   /* Materials (NU9): a translucent tint over a blurred, saturated backdrop, with a specular rim. Thin for menus and
-     toasts, regular for the palette, the island card and sheets, chrome for toolbars over content. Each tint keeps text
-     readable over any page (tokens.test.ts), and all of them turn opaque when transparency is reduced (the end of this
-     file). Use: background: var(--mat-regular); backdrop-filter: var(--mat-regular-filter); box-shadow: var(--mat-rim), var(--pop-shadow). */
-  --mat-thin:rgba(250,250,252,.8); --mat-regular:rgba(250,250,252,.88); --mat-chrome:rgba(250,250,252,.92);
+     toasts, regular for the palette, the island card and sheets, chrome for toolbars over content. Each tint is legible
+     with NO blur at all: CSS cannot tell whether a blur was actually painted (native page views on macOS sit outside it,
+     headless WebKit reports support and draws none), so the tint alone keeps text 4.5:1 over black or white and keeps
+     the page behind from reading through (tokens.test.ts). These are the levels the macOS app already used when lifted.
+     All of them turn opaque when transparency is reduced (the end of this file).
+     Use: background: var(--mat-regular); backdrop-filter: var(--mat-regular-filter); box-shadow: var(--mat-rim), var(--pop-shadow). */
+  --mat-thin:rgba(250,250,252,.94); --mat-regular:rgba(250,250,252,.96); --mat-chrome:rgba(250,250,252,.97);
   --mat-thin-filter:blur(14px) saturate(1.5); --mat-regular-filter:blur(16px) saturate(1.6); --mat-chrome-filter:blur(12px) saturate(1.3);
   --mat-rim:inset 0 1px 0 var(--highlight),inset 0 0 0 .5px rgba(255,255,255,.4);
   --float-bg:var(--mat-thin);
   --accent:var(--sys-accent); --on-accent:#ffffff; --link:#1f5fd1; --ink-fill:#111216; --on-ink:#ffffff;
   /* Strong selection pill and its rim, a quiet focus/keyline, and the update tooltip (sidebar.css, native.css read these). */
   --sel-strong:rgba(0,0,0,.08); --sel-strong-line:rgba(0,0,0,.11); --focus-line:rgba(0,0,0,.14); --upd-tip:#1d1e24; --on-upd-tip:#ffffff; --on-badge:#ffffff; --badge-red:#d92d20;
-  --agent:#db660f; --agent-ink:#a84d09; --agent-wash:rgba(219,102,15,.10); --agent-line:rgba(219,102,15,.38);
+  --agent:#db660f; --agent-ink:#9a4508; --agent-wash:rgba(219,102,15,.10); --agent-line:rgba(219,102,15,.38);
   --progress:#2f6fe4; --progress-ink:#1d55c4; --progress-wash:rgba(47,111,228,.10);
   --ok:#178542; --ok-ink:#146c37; --ok-wash:rgba(23,133,66,.10);
   --warn-ink:#7f5300; --warn-wash:rgba(196,140,0,.14); --danger:#cc292e; --danger-ink:#b4232a; --danger-wash:rgba(204,41,46,.09);
@@ -95,7 +98,7 @@
   --pop-shadow:0 0 0 1px rgba(255,255,255,.11),0 0 0 1.5px rgba(0,0,0,.55),inset 0 1px 0 var(--highlight),0 22px 56px -16px rgba(0,0,0,.8);
   --win-shadow:0 0 0 1px rgba(255,255,255,.11),0 0 0 1.5px rgba(0,0,0,.6),inset 0 1px 0 var(--highlight),0 30px 70px -18px rgba(0,0,0,.85);
   --canvas-shadow:0 0 0 1px rgba(255,255,255,.09),inset 0 1px 0 rgba(255,255,255,.04);
-  --mat-thin:rgba(20,20,23,.72); --mat-regular:rgba(20,20,23,.88); --mat-chrome:rgba(20,20,23,.92);
+  --mat-thin:rgba(20,20,23,.94); --mat-regular:rgba(20,20,23,.96); --mat-chrome:rgba(20,20,23,.97);
   --mat-rim:inset 0 1px 0 var(--highlight),inset 0 0 0 .5px rgba(255,255,255,.05);
   --float-bg:var(--mat-thin);
   --accent:var(--sys-accent); --on-accent:#ffffff; --link:#7aa7ff; --ink-fill:#f5f5f7; --on-ink:#111216;
@@ -229,6 +232,10 @@
   :root:not([data-pointer="fine"]) { --hit: 44px; --hit-sm: 40px; --hit-lg: 48px; --icon-hit: 40px; --row: 40px; --field-h: 44px; --menu-row: 40px; --seg-h: 40px; --field-fs: max(16px, var(--fs-body)); --code-cell-w: 44px; --code-cell-h: 56px; }
 }
 :root[data-pointer="coarse"] { --hit: 44px; --hit-sm: 40px; --hit-lg: 48px; --icon-hit: 40px; --row: 40px; --field-h: 44px; --menu-row: 40px; --seg-h: 40px; --field-fs: max(16px, var(--fs-body)); --code-cell-w: 44px; --code-cell-h: 56px; }
+/* Compact (Settings › Appearance › Density, html[data-density], also sent to apps): a mouse's targets and rows a clear
+   step tighter (28 → 24 px rows and buttons, 30 → 26 px fields), never under the kit's 24 px floor. Fine pointer only:
+   a finger keeps the 40-48 px targets above whatever is chosen. */
+:root[data-density="compact"][data-pointer="fine"] { --hit: 24px; --hit-sm: 24px; --hit-lg: 28px; --icon-hit: 24px; --row: 24px; --field-h: 26px; --menu-row: 24px; --seg-h: 24px; }
 html, body { margin: 0; height: 100%; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; text-rendering: auto; font-optical-sizing: auto; }
 body, .mini-root {
   font-family: var(--font); font-size: var(--fs-body); line-height: var(--lh); letter-spacing: var(--track-body);
@@ -318,7 +325,7 @@ button, input, textarea, select {
 .pane{position:relative;background:var(--ground);border-radius:11px;box-shadow:var(--canvas-shadow);display:flex;flex-direction:column;overflow:hidden;min-width:0;min-height:0}
 .phead{min-height:max(36px, var(--hit));flex:none;display:flex;align-items:center;gap:8px;padding:0 6px 0 12px;border-bottom:1px solid var(--hair);font-size:calc(12.5px * var(--text-scale))}
 .btn{min-height:var(--hit);min-width:var(--hit);padding:0 12px;border-radius:7px;border:0;background:var(--pill);box-shadow:var(--pill-shadow);font-size:var(--fs-body);font-weight:500;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;flex:none;color:var(--ink);letter-spacing:var(--track-body)}
-.btn.primary{background:var(--accent);color:var(--on-accent);box-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 0 0 .5px rgba(0,0,0,.12),0 1px 2px rgba(0,0,0,.12)}
+.btn.primary{background:var(--accent-fill);color:var(--on-accent);box-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 0 0 .5px rgba(0,0,0,.12),0 1px 2px rgba(0,0,0,.12)}
 .btn.ghost{background:transparent;box-shadow:none}
 .btn.danger{background:var(--danger-wash);color:var(--danger-ink);box-shadow:none}
 .btn.sm{min-height:var(--hit-sm);min-width:var(--hit-sm);padding:0 9px;font-size:var(--fs-sm);border-radius:var(--r-sm)}
@@ -326,6 +333,7 @@ button, input, textarea, select {
 .btn:disabled{opacity:.45}
 .chip{height:22px;min-height:calc(var(--lh) * 1em);padding:0 8px;border-radius:var(--r-sm);background:var(--fill2);font-size:calc(11.5px * var(--text-scale));display:inline-flex;align-items:center;gap:5px;color:var(--ink);white-space:nowrap;flex:none}
 .kbd{font-family:var(--font);font-size:var(--fs-meta);color:var(--muted);box-shadow:inset 0 0 0 1px var(--hair2);border-radius:var(--r-xs);padding:0 4px;line-height:calc(16px * var(--text-scale));min-width:16px;box-sizing:border-box;text-align:center;display:inline-block}
+.btn.primary .kbd, .btn.danger .kbd{color:inherit;box-shadow:inset 0 0 0 1px color-mix(in srgb, currentColor 45%, transparent)}
 .inp{height:var(--field-h);min-height:calc(var(--lh) * 1em + 6px);box-sizing:border-box;border:0;border-radius:var(--r-md);background:var(--field);box-shadow:0 0 0 .5px var(--hair3),inset 0 1px 1px rgba(0,0,0,.03);padding:0 10px;font-size:var(--field-fs);width:100%;color:var(--ink);letter-spacing:var(--track-body);transition:box-shadow var(--dur-fast) var(--ease)}
 .dark .inp{box-shadow:0 0 0 1px var(--hair2),inset 0 1px 0 rgba(0,0,0,.25)}
 .inp::placeholder{color:var(--faint)}
@@ -378,6 +386,23 @@ select.inp { cursor: default; }
 .dark { --sys-accent: #0a84ff; --focus-ring: var(--sys-accent); }
 @supports (color: AccentColor) { :root, .dark { --sys-accent: AccentColor; --focus-ring: AccentColor; } }
 @supports (color: -apple-system-control-accent) { :root, .dark { --sys-accent: -apple-system-control-accent; --focus-ring: -apple-system-control-accent; } }
+/* The system accent as a mark (D-33): a theme pack whose side, desk or raised surfaces sit close to it writes
+   --accent-mark-max (light) or --accent-mark-min (dark), and the accent is drawn at that OKLab lightness at most / at least,
+   hue and chroma kept (shell state/themePack.ts systemAccentBound keeps the system blue at 3:1 on the pack's surfaces).
+   Unset, the bounds are 1 and 0 and the accent is exactly the system's. An accent a person picked is set by the shell over
+   this and checked per pack there. */
+@supports (color: oklch(from #007aff l c h)) {
+  :root { --sys-accent: oklch(from #007aff min(l, var(--accent-mark-max, 1)) c h); }
+  .dark { --sys-accent: oklch(from #0a84ff max(l, var(--accent-mark-min, 0)) c h); }
+}
+@supports (color: oklch(from AccentColor l c h)) {
+  :root { --sys-accent: oklch(from AccentColor min(l, var(--accent-mark-max, 1)) c h); }
+  .dark { --sys-accent: oklch(from AccentColor max(l, var(--accent-mark-min, 0)) c h); }
+}
+@supports (color: oklch(from -apple-system-control-accent l c h)) {
+  :root { --sys-accent: oklch(from -apple-system-control-accent min(l, var(--accent-mark-max, 1)) c h); }
+  .dark { --sys-accent: oklch(from -apple-system-control-accent max(l, var(--accent-mark-min, 0)) c h); }
+}
 /* Any other accent keeps 3:1 as well: the ring keeps the accent's hue and chroma but caps its OKLab lightness at .59 on
    the light grounds (pink, orange, yellow, green and graphite otherwise fall to 1.4-2.9:1) and floors it at .6 on the dark
    ones. Only where the engine can derive a colour from the accent it actually uses, so an unsupported form never drops the
@@ -385,6 +410,37 @@ select.inp { cursor: default; }
 @supports (color: oklch(from #000 min(l, .59) c h)) and ((not (color: AccentColor)) or (color: oklch(from AccentColor l c h))) and ((not (color: -apple-system-control-accent)) or (color: oklch(from -apple-system-control-accent l c h))) {
   :root { --focus-ring: oklch(from var(--sys-accent) min(l, .59) c h); }
   .dark { --focus-ring: oklch(from var(--sys-accent) max(l, .6) c h); }
+}
+/* Accent as text, and text on the accent (D-07, D-15; WCAG 1.4.3). The accent is chosen as a fill and a mark (3:1), so it
+   is not text-safe on its own: dark accents measure 3.99-4.34:1 on the dark grounds, and white on the system blue is 4.03:1.
+   --accent-text is the accent's hue and chroma at a lightness that reads at 4.5:1 on every ground, side, raised, field and
+   accent-tinted selected row: OKLab lightness capped at --accent-text-max on light and floored at --accent-text-min on
+   dark. The values here are Classic's; a pack's are worked out from its own surfaces (shell state/accentText.ts).
+   Text on the accent keeps the platform's white ink. The fill behind that text is --accent-fill: the accent itself
+   wherever white already reads at 4.5:1 on it, else the accent deepened (its linear RGB scaled, so hue and saturation
+   stay) just far enough that its luminance is .175, where white reads 4.69:1. #007aff becomes about #0071ec. The pure
+   accent stays for marks that are not text (rings, ticks, icons, the selected tab's line: 3:1). Only an accent so light
+   that deepening would turn it another colour (luminance over .5: yellows, a person's pale custom accent) keeps its own
+   fill and takes black ink instead (at least 11:1 there). A pack that declares its own accent and ink pair keeps that
+   pair (themePack.ts). accentFill.test.ts measures the picker's accents, the system's and every pack's.
+   Without relative colours: white ink on the plain accent, as before. */
+:root, .mini { --accent-text-max: .43; --accent-text-min: .73; --accent-text: color-mix(in oklab, var(--accent) 66%, #000); --accent-fill: var(--accent); }
+.dark, .mini.dark { --accent-text: color-mix(in oklab, var(--accent) 40%, #fff); }
+@supports (color: color(from #000 srgb-linear calc(r + g + b) g b)) and (color: oklch(from #000 min(l, .5) c h)) and ((not (color: AccentColor)) or (color: color(from AccentColor srgb-linear r g b))) and ((not (color: -apple-system-control-accent)) or (color: color(from -apple-system-control-accent srgb-linear r g b))) {
+  :root, .mini, .dark, .mini.dark {
+    /* light = 1 when the accent's luminance is over .5 (black ink on the accent as it is), else 0 */
+    --on-accent: color(from var(--accent) srgb-linear
+      calc(1 - clamp(0, ((.2126 * r + .7152 * g + .0722 * b) - .5) * 1000000, 1))
+      calc(1 - clamp(0, ((.2126 * r + .7152 * g + .0722 * b) - .5) * 1000000, 1))
+      calc(1 - clamp(0, ((.2126 * r + .7152 * g + .0722 * b) - .5) * 1000000, 1)));
+    /* scale = min(1, .175 / luminance), and 1 for a light accent */
+    --accent-fill: color(from var(--accent) srgb-linear
+      calc(r * max(min(1, .175 / max(.2126 * r + .7152 * g + .0722 * b, .0001)), clamp(0, ((.2126 * r + .7152 * g + .0722 * b) - .5) * 1000000, 1)))
+      calc(g * max(min(1, .175 / max(.2126 * r + .7152 * g + .0722 * b, .0001)), clamp(0, ((.2126 * r + .7152 * g + .0722 * b) - .5) * 1000000, 1)))
+      calc(b * max(min(1, .175 / max(.2126 * r + .7152 * g + .0722 * b, .0001)), clamp(0, ((.2126 * r + .7152 * g + .0722 * b) - .5) * 1000000, 1))));
+  }
+  :root, .mini { --accent-text: oklch(from var(--accent) min(l, var(--accent-text-max)) c h); }
+  .dark, .mini.dark { --accent-text: oklch(from var(--accent) max(l, var(--accent-text-min)) c h); }
 }
 /* Forced colours (Windows contrast themes; NU3): the ring is the system's Highlight, and rings drawn with a box shadow
    (fields, app chrome), which forced colours remove, become outlines. */
@@ -402,7 +458,7 @@ button, [role="button"], [role="tab"], [role="menuitem"], [role="switch"], selec
 button, [role="button"], [role="tab"], [role="menuitem"], [role="switch"], .btn, .ib, .chip, .kbd, .cap, .sec, .phead, [role="menu"], [role="tablist"] { -webkit-user-select: none; user-select: none; }
 .btn, .ib, [role="tab"], [role="switch"] { transition: transform var(--t-release) var(--e-press), background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), filter var(--dur-fast) var(--ease); }
 .btn:active:not(:disabled), .ib:active:not(:disabled), [role="tab"]:active { transition-duration: var(--t-press); }
-.btn.primary { background: var(--sys-accent); color: var(--on-accent); }
+.btn.primary { background: var(--accent-fill); color: var(--on-accent); }
 .btn.primary:active:not(:disabled) { filter: brightness(.92); }
 .btn.danger:active:not(:disabled) { filter: brightness(.96); }
 .ib:hover:not(:disabled) { background: var(--fill2); }
@@ -422,6 +478,8 @@ button, [role="button"], [role="tab"], [role="menuitem"], [role="switch"], .btn,
 .mini-menu.up { transform-origin: bottom left; }
 /* Not yet shown: the native pages are still being swapped for pictures. Focusable, so keys work at once. */
 .mini-menu[data-ready="0"] { opacity: 0 !important; pointer-events: none; animation: none !important; }
+/* An invisible menu never swallows a click: its backdrop lets presses through until the menu shows (overlay.ts). */
+.mini-menu-backdrop[data-ready="0"] { pointer-events: none; }
 @keyframes mini-menu-in { from { opacity: 0; transform: scale(.97) translateY(-2px) } to { opacity: 1; transform: none } }
 .mini-menu .sb-sec, .mini-menu .sec { padding: 4px 10px 2px; font-size: var(--fs-meta); }
 .mi { min-height: var(--menu-row); flex: none; width: 100%; box-sizing: border-box; border: 0; background: transparent; text-align: left; display: flex; align-items: center; gap: 7px; padding: 0 10px 0 8px;
@@ -431,7 +489,7 @@ button, [role="button"], [role="tab"], [role="menuitem"], [role="switch"], .btn,
 .mi .mi-sub { color: var(--muted); font-size: calc(11.5px * var(--text-scale)); margin-left: 6px; }
 .mi .mi-k { margin-left: 16px; color: var(--faint); font-size: var(--fs-sm); letter-spacing: .02em; font-variant-numeric: tabular-nums; }
 .mi.sel { background: var(--sel); }
-.mi:hover:not(:disabled), .mi:focus-visible { background: var(--sys-accent); color: var(--on-accent, #fff) !important; outline: none; }
+.mi:hover:not(:disabled), .mi:focus-visible { background: var(--accent-fill); color: var(--on-accent, #fff) !important; outline: none; }
 /* A row under the pointer takes the accent's own text colour (white, but dark on a pack whose accent is light, as Pearl's is in dark). What a listbox row leads with (a face) is left alone: its mark, ring and badge each have a colour chosen against the disc. */
 .mi:hover:not(:disabled) :not(.mini-opt-lead, .mini-opt-lead *), .mi:focus-visible :not(.mini-opt-lead, .mini-opt-lead *) { color: var(--on-accent, #fff) !important; }
 .mi:disabled { opacity: .4; }
@@ -518,7 +576,9 @@ button, [role="button"], [role="tab"], [role="menuitem"], [role="switch"], .btn,
 
 /* ---------------------------------------------------------------- toasts: a stack of up to three, the rest folded behind
    Collapsed: each one behind is 8 px lower and 4 % smaller; on hover or focus the stack fans out. Transforms only. */
-.mini-toasts { position: fixed; right: 16px; bottom: 16px; z-index: 80; width: min(420px, calc(100vw - 32px)); pointer-events: none; }
+/* Where toasts stack: a frame moves them clear of its own controls with --toast-right / --toast-bottom / --toast-left
+   (its safe area, default Classic's 16px from the corner and edges) and may narrow them with --toast-width. */
+.mini-toasts { position: fixed; right: var(--toast-right, 16px); bottom: var(--toast-bottom, 16px); z-index: 80; width: min(var(--toast-width, 420px), calc(100vw - var(--toast-right, 16px) - var(--toast-left, 16px))); pointer-events: none; }
 .mini-toasts.center { right: auto; left: 50%; transform: translateX(-50%); }
 .mini-toasts > .mini-toast { position: absolute; right: 0; bottom: 0; width: 100%; pointer-events: auto;
   transform: translateY(calc(var(--i) * -10px)) scale(calc(1 - var(--i) * .05)); opacity: var(--o, 1); transform-origin: bottom center;

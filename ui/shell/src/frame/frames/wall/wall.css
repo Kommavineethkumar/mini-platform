@@ -7,7 +7,7 @@
 
 :root[data-frame="wall"] {
   /* The frame option (state/frameOptions.ts) arrives as --fo-width. */
-  --wall-w: var(--fo-width, 272px); --wall-rail: 64px; --wall-row: 40px;
+  --wall-w: round(up, calc(var(--fo-width, 272px) + 90px * max(var(--text-scale, 1) - 1, 0)), 1px); --wall-rail: 64px; --wall-row: 40px;
   --wall-ultra: var(--x-ultra, var(--sys-accent)); --wall-coral: var(--x-coral, #ff6a48);
   --wall-butter: var(--x-butter, #ffd84d); --wall-navy: var(--x-navy, #12133a);
   --wall-key-ink: #fff; --wall-key-bg: rgba(255, 255, 255, .14); --wall-key-bg-hover: rgba(255, 255, 255, .24);
@@ -57,7 +57,11 @@
 :root[data-frame="wall"] .wall-field .bb-pill :focus-visible { outline: none; }
 
 :root[data-frame="wall"] .wall-apps {
-  display: grid; grid-template-columns: repeat(6, 1fr); flex: none; margin: 0 0 var(--sp-35); padding: 0 var(--sp-35); list-style: none;
+  /* Six whole-pixel 40px cells (the mock's 1fr over the 272px wall gives 40.67px cells and blurred icons); the side
+     inset grows to 16px to absorb the difference. */
+  display: grid; grid-template-columns: repeat(6, 40px); justify-content: start;
+  /* When larger text widens the wall, the spare width becomes whole-pixel gaps (any remainder stays at the end). */
+  column-gap: round(down, calc((100% - 240px) / 5), 1px); /* style-ok: the spare width after six 40px cells, rounded down */ flex: none; margin: 0 0 var(--sp-35); padding: 0 var(--sp-4); list-style: none;
 }
 /* Under a finger every cell is 44 wide, so the grid gives up its side padding and wraps if the wall is too narrow for six. */
 :root[data-frame="wall"][data-pointer="coarse"] .wall-apps { grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); padding: 0 var(--sp-1); }
@@ -81,6 +85,10 @@
 :root[data-frame="wall"] .wall-upd { position: absolute; top: 0; right: 0; }
 
 :root[data-frame="wall"] .wall-run { flex: 1; min-height: 0; padding: 0 var(--sp-25) var(--sp-3); overflow-y: auto; scrollbar-width: none; }
+:root[data-frame="wall"] .wall-run[data-more="true"] {
+  -webkit-mask-image: linear-gradient(to bottom, currentColor calc(100% - var(--wall-row)), transparent);
+  mask-image: linear-gradient(to bottom, currentColor calc(100% - var(--wall-row)), transparent);
+}
 :root[data-frame="wall"] .wall-run::-webkit-scrollbar { display: none; }
 :root[data-frame="wall"] .wall-sec + .wall-sec { margin-top: var(--sp-4); }
 :root[data-frame="wall"] .wall-h {
@@ -137,7 +145,10 @@
 :root[data-frame="wall"] .wall-ctx { font-size: var(--fs-sm); font-weight: var(--fw-regular); color: rgba(255, 255, 255, .72); }
 /* The "⌘ K" key: a 30px pill drawn inside a hit box that grows to 44 under a finger. */
 :root[data-frame="wall"] .wall-key {
-  --hit: 30px; --draw: 30px; width: auto; padding: 0 calc(11px + (var(--hit) - var(--draw)) / 2); color: var(--wall-key-ink);
+  --hit: 30px; --draw: 30px; padding: 0 calc(11px + (var(--hit) - var(--draw)) / 2); color: var(--wall-key-ink);
+  /* As wide as the mock's text-sized key ("⌘K" is about 1.6em), rounded up to a whole pixel so the footer's buttons
+     and the account row that fills the rest all land on whole pixels. */
+  width: auto; width: round(up, calc(1.65em + 22px + var(--hit) - var(--draw)), 1px); justify-content: center;
 }
 :root[data-frame="wall"][data-pointer="coarse"] .wall-key { --hit: 44px; }
 :root[data-frame="wall"] .wall-key::after { border-radius: var(--r-pill); background: var(--wall-key-bg); transition: background .15s; }
@@ -230,11 +241,11 @@
 
 /* ───────────── reduced motion: nothing turns or springs; a working shape stays coral ───────────── */
 :root[data-frame="wall"][data-motion="reduced"] { --wall-turn: none; }
-:root[data-frame="wall"][data-motion="reduced"] :is(.wall-app, .wall-row):is(:hover, :focus-visible, :focus-within) .wall-sh { transform: none; }
+:root[data-frame="wall"][data-motion="reduced"] :is(.wall-app, .wall-row):is(:hover, :focus-visible, :focus-within, :active) .wall-sh { transform: none; }
 @media (prefers-reduced-motion: reduce) {
   :root[data-frame="wall"]:not([data-motion="full"]) { --wall-turn: none; }
   :root[data-frame="wall"]:not([data-motion="full"]) .wall-sh { transition: none; }
-  :root[data-frame="wall"]:not([data-motion="full"]) :is(.wall-app, .wall-row):is(:hover, :focus-visible, :focus-within) .wall-sh { transform: none; }
+  :root[data-frame="wall"]:not([data-motion="full"]) :is(.wall-app, .wall-row):is(:hover, :focus-visible, :focus-within, :active) .wall-sh { transform: none; }
 }
 
 /* ───────────── forced colours: shapes are system colours, the current and open ones filled ───────────── */
@@ -245,3 +256,27 @@
   :root[data-frame="wall"] :is(.wall-row[data-st], .wall-head[data-working]) .wall-sh { fill: Highlight; stroke: Highlight; }
   :root[data-frame="wall"] .wall-row:has(.wall-hit[aria-current="true"]) { outline: 2px solid Highlight; }
 }
+/* An empty slot is flat like a pane (the mock has no ring round a pane): the seam between two slots, or a pane and a slot, is the
+   frame's one hairline (frames.css .grip), not that line plus each slot's own ring and rounded corners. */
+:root[data-frame="wall"] .shell .panes > .slot-empty { box-shadow: none; border-radius: 0; }
+/* Toasts (kit .mini-toasts, styles.css defaults): beside the narrow wall's button column they start 16px inside it, the same
+   inset they keep from the right edge. */
+@media (max-width: 860px) { :root[data-frame="wall"] { --toast-left: calc(var(--wall-rail) + var(--sp-4)); } }
+
+/* Menus, the palette, sheets and toasts are drawn solid in the pack's own raised colour, as in the mock (designs/shapes.css
+   --m-pop): the kit's neutral 94-97% tint read grey against Shapes's surfaces and let the page behind ghost through. */
+:root[data-frame="wall"], :root[data-frame="wall"] .mini {
+  --pop: var(--raised); --sheet: var(--raised);
+  --mat-thin: var(--raised); --mat-regular: var(--raised); --mat-chrome: var(--raised);
+  --mat-thin-filter: none; --mat-regular-filter: none; --mat-chrome-filter: none;
+}
+/* ...including over live pages on macOS, where native.css would tint them again from --pop at 94-97%. */
+:root[data-frame="wall"][data-overlays-lifted]:not([data-transparency="reduced"]):not([data-contrast="more"]) :is(.mini-menu, .mini-toast, .palette, .collab-pop, .mini-dialog, .mini-sheet) {
+  --mat-thin: var(--raised); --mat-regular: var(--raised); --mat-chrome: var(--raised); --menu-bg: var(--raised);
+}
+
+/* Pressed reads one step past hover on the navy wall: the light wash grows (drawn from the row's own ink). */
+:root[data-frame="wall"] { --wall-press: color-mix(in srgb, currentColor 20%, transparent); }
+:root[data-frame="wall"] .wall-row:not(:has([aria-current="true"])):has(.wall-hit:active), :root[data-frame="wall"] .wall-me:active { background: var(--wall-press); }
+:root[data-frame="wall"] :is(.wall-add, .wall-x):active::after { background: var(--wall-press); }
+:root[data-frame="wall"] .wall-key:active::after { background: color-mix(in srgb, var(--wall-key-ink) 32%, transparent); }

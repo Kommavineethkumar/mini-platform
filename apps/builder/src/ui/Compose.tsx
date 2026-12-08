@@ -34,7 +34,7 @@ export function BlueprintPicker({ current, onPick }: { current: string; onPick: 
       {BLUEPRINTS.map((b) => (
         <button key={b.id} type="button" role="radio" aria-checked={b.id === current} tabIndex={b.id === current ? 0 : -1} class="bp" onClick={() => onPick(b.id)}>
           <span class="bp-tile"><Icon name={b.icon} size={16} /></span>
-          <span class="bp-text"><b class="ell">{b.title}</b><span class="muted ell">{b.tagline}</span></span>
+          <span class="bp-text"><b class="ell">{b.title}</b><span class="muted bp-tag">{b.tagline}</span></span>
         </button>
       ))}
     </div>
@@ -97,7 +97,7 @@ export function Permissions({ draft, set }: { draft: Draft; set: Set }) {
     const r = review(c ?? { id });
     const on = !!c;
     return (
-      <li key={id} class={`cap ${on ? "on" : ""}`}>
+      <li key={id} class={`bd-cap${on ? " on" : ""}`}>
         <div class="cap-h">
           <span class="txt">
             <b class="mono">{id}</b>

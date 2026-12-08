@@ -16,7 +16,7 @@ button { -webkit-tap-highlight-color: transparent; }
   --band-h: 48px; --seam-fade: 24px; --canvas-recess: inset 1px 0 0 var(--hair); --sb-sel-ground: var(--ground); --detent-tick: var(--sys-accent); }
 .shell.rail { --sbw: 68px; }
 .shell.nosb { --sbw: 0px; }
-.skip { position: absolute; left: 8px; top: -40px; z-index: 100; background: var(--accent); color: var(--on-accent); padding: var(--sp-15) var(--sp-25); border-radius: var(--r-md); }
+.skip { position: absolute; left: 8px; top: -40px; z-index: 100; background: var(--accent-fill); color: var(--on-accent); padding: var(--sp-15) var(--sp-25); border-radius: var(--r-md); }
 .skip:focus { top: 8px; }
 
 /* sidebar: see sidebar.css (owned by the sidebar) */
@@ -106,6 +106,20 @@ button { -webkit-tap-highlight-color: transparent; }
 .main { position: absolute; left: var(--sbw); right: 0; top: var(--band-h); bottom: 0; }
 .shell.nosb .main { left: 0; }
 .panes { position: absolute; inset: 0; display: grid; }
+/* One pane of several (Panes.tsx, columnsFit): the switcher takes a strip at the stage's top and the grid starts under it.
+   Frames may skin it: --pane-switch-h (strip height), --pane-switch-bg, --pane-switch-on (selected tab), --pane-switch-r. */
+/* Never shorter than a target plus its padding: 44px tabs under a finger, whatever height a frame asks for. */
+.panes[data-switch], .pane-switch { --ps-h: max(var(--pane-switch-h, 34px), calc(var(--hit) + 2 * var(--sp-05))); }
+.panes[data-switch] { top: calc(var(--ps-h) + var(--sp-1)); }
+.pane-switch { position: absolute; left: 0; right: 0; top: 0; height: var(--ps-h); box-sizing: border-box; display: flex; gap: var(--sp-05); padding: var(--sp-05); overflow-x: auto; scrollbar-width: none;
+  border-radius: var(--pane-switch-r, var(--r-lg)); background: var(--pane-switch-bg, color-mix(in srgb, var(--ink) 6%, transparent)); }
+.pane-switch::-webkit-scrollbar { display: none; }
+.pane-switch button { flex: 1 1 0; min-width: 72px; border: 0; border-radius: calc(var(--pane-switch-r, var(--r-lg)) - var(--sp-05)); background: transparent; color: var(--ink2); font: inherit;
+  font-size: var(--fs-sm); font-weight: var(--fw-medium); padding: 0 var(--sp-2); cursor: default; overflow: hidden; }
+.pane-switch button .ps-title { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pane-switch button:hover { background: var(--hover); }
+.pane-switch button[aria-selected="true"] { background: var(--pane-switch-on, var(--raised)); color: var(--ink); box-shadow: var(--pill-shadow); }
+.pane-switch button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .pane { position: relative; background: var(--ground); border-radius: 11px; box-shadow: var(--canvas-shadow); display: flex; flex-direction: column; overflow: hidden; min-width: 0; min-height: 0; transition: opacity var(--dur-base) var(--ease), box-shadow var(--dur-base) var(--ease); }
 .pane[data-focus="1"] { box-shadow: 0 0 0 1px var(--hair3), 0 1px 3px color-mix(in srgb, var(--ink) 6%, transparent); }
 .phead { cursor: default; touch-action: none; user-select: none; -webkit-user-select: none; white-space: nowrap; min-width: 0; }
@@ -141,35 +155,19 @@ button { -webkit-tap-highlight-color: transparent; }
 .shell.is-resizing .panes { transition: none !important; }
 :root[data-motion="reduced"] .shell .panes { transition: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .shell .panes { transition: none; } }
-/* Reflow (WCAG 1.4.10, 1.4.4): the columns are minmax(MIN_PANE = 280 px, ...), so n panes need n x 280 px plus the docked
-   sidebar's 252 px, and a narrower window (or 200% zoom, which halves the CSS-px viewport) clipped the rest behind the
-   shell's overflow:hidden. Below those widths the panes stack in one column that scrolls, each at least 70% of the
-   viewport tall. CSS only: Panes.tsx keeps the same elements, so no pane remounts and no state, scroll or focus is lost;
-   the inline tracks and cells it writes are overridden with !important. The grips go (a stacked pane has nothing to
-   resize), the dock stays in its DOM position. Thresholds are in reflow.ui.test.ts, which checks them against MIN_PANE. */
-@media (max-width: 1110px) {
-  .shell:not(.nosb) .panes[data-cols="3"] { overflow-x: hidden; overflow-y: auto; align-content: start; row-gap: var(--sp-2); grid-template-columns: minmax(0, 1fr) !important; grid-template-rows: none !important; grid-auto-rows: max(calc(70 * var(--dvh)), 320px); }
-  .shell:not(.nosb) .panes[data-cols="3"] > :is(.pane, .slot-empty) { grid-column: 1 !important; grid-row: auto !important; }
-  .shell:not(.nosb) .panes[data-cols="3"] > .grip { display: none; }
-}
-@media (max-width: 830px) {
-  .shell:not(.nosb) .panes[data-cols="2"] { overflow-x: hidden; overflow-y: auto; align-content: start; row-gap: var(--sp-2); grid-template-columns: minmax(0, 1fr) !important; grid-template-rows: none !important; grid-auto-rows: max(calc(70 * var(--dvh)), 320px); }
-  .shell:not(.nosb) .panes[data-cols="2"] > :is(.pane, .slot-empty) { grid-column: 1 !important; grid-row: auto !important; }
-  .shell:not(.nosb) .panes[data-cols="2"] > .grip { display: none; }
-}
-@media (max-width: 870px) {
-  .shell.nosb .panes[data-cols="3"] { overflow-x: hidden; overflow-y: auto; align-content: start; row-gap: var(--sp-2); grid-template-columns: minmax(0, 1fr) !important; grid-template-rows: none !important; grid-auto-rows: max(calc(70 * var(--dvh)), 320px); }
-  .shell.nosb .panes[data-cols="3"] > :is(.pane, .slot-empty) { grid-column: 1 !important; grid-row: auto !important; }
-  .shell.nosb .panes[data-cols="3"] > .grip { display: none; }
-}
-@media (max-width: 600px) {
-  .shell.nosb .panes[data-cols="2"] { overflow-x: hidden; overflow-y: auto; align-content: start; row-gap: var(--sp-2); grid-template-columns: minmax(0, 1fr) !important; grid-template-rows: none !important; grid-auto-rows: max(calc(70 * var(--dvh)), 320px); }
-  .shell.nosb .panes[data-cols="2"] > :is(.pane, .slot-empty) { grid-column: 1 !important; grid-row: auto !important; }
-  .shell.nosb .panes[data-cols="2"] > .grip { display: none; }
-}
+/* Reflow (WCAG 1.4.10, 1.4.4): the columns are minmax(MIN_PANE = 280 px, ...). When the stage (measured, so the
+   sidebar, a frame's chrome and zoom all count) cannot give each stored column 280 px, Panes.tsx shows one pane at a time,
+   the focused one, with a switcher strip (.pane-switch) above it, and no empty slots. The stored layout is not changed, so
+   it returns when the stage is wide enough. App frames live in the frame layer, so switching never reloads an app. */
 .zone { z-index: 45; border-radius: 11px; display: flex; align-items: center; justify-content: center; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--progress-ink); background: var(--progress-wash); box-shadow: inset 0 0 0 1.5px var(--progress); opacity: .5; animation: mini-fade var(--t-quick) var(--e-quick); }
 .zone.hot { opacity: 1; background: color-mix(in srgb, var(--progress) 22%, transparent); }
-.slot-empty { border-radius: 11px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-3); text-align: center; padding: var(--sp-5); color: var(--muted); box-shadow: inset 0 0 0 1.5px var(--hair2); background: transparent; min-width: 0; }
+.slot-empty { border-radius: var(--slot-r, var(--r-xl)); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-3); text-align: center; padding: var(--sp-5); color: var(--muted); box-shadow: inset var(--slot-ring-w, 1.5px) 0 0 0 var(--slot-ring, var(--hair2)), inset 0 var(--slot-ring-w, 1.5px) 0 0 var(--slot-ring, var(--hair2)), inset 0 calc(-1 * var(--slot-ring-w, 1.5px)) 0 0 var(--slot-ring, var(--hair2)), inset calc(-1 * var(--slot-ring-w, 1.5px)) 0 0 0 var(--slot-ring, var(--hair2)); background: transparent; min-width: 0; }
+/* Two empty slots side by side share one line: each drops its ring on the shared side and its corners there, so the
+   seam's own 1px line (the grip, which every pair of columns has) is the only line between them, never two rings.
+   Frames skin the ring with --slot-ring and --slot-ring-w, and its corners with --pane-r. */
+.panes > .slot-empty[data-join-right] { border-top-right-radius: 0 !important; border-bottom-right-radius: 0 !important; box-shadow: inset var(--slot-ring-w, 1.5px) 0 0 0 var(--slot-ring, var(--hair2)), inset 0 var(--slot-ring-w, 1.5px) 0 0 var(--slot-ring, var(--hair2)), inset 0 calc(-1 * var(--slot-ring-w, 1.5px)) 0 0 var(--slot-ring, var(--hair2)); }
+.panes > .slot-empty[data-join-left] { border-top-left-radius: 0 !important; border-bottom-left-radius: 0 !important; box-shadow: inset 0 var(--slot-ring-w, 1.5px) 0 0 var(--slot-ring, var(--hair2)), inset 0 calc(-1 * var(--slot-ring-w, 1.5px)) 0 0 var(--slot-ring, var(--hair2)), inset calc(-1 * var(--slot-ring-w, 1.5px)) 0 0 0 var(--slot-ring, var(--hair2)); }
+.panes > .slot-empty[data-join-left][data-join-right] { box-shadow: inset 0 var(--slot-ring-w, 1.5px) 0 0 var(--slot-ring, var(--hair2)), inset 0 calc(-1 * var(--slot-ring-w, 1.5px)) 0 0 var(--slot-ring, var(--hair2)); }
 .slot-empty .apps { display: flex; flex-wrap: wrap; gap: var(--sp-2); justify-content: center; max-width: 320px; }
 .frame-note { position: absolute; inset: 0; display: flex; flex-direction: column; gap: var(--sp-25); align-items: center; justify-content: center; text-align: center; color: var(--muted); padding: var(--sp-6); background: var(--ground); }
 .pop { position: fixed; inset: 0; background: var(--ground); display: flex; flex-direction: column; }
@@ -180,7 +178,11 @@ button { -webkit-tap-highlight-color: transparent; }
    --pal-top: its top edge, clear of the notch; its height keeps 12 px clear of whatever covers the bottom (the home
    indicator, the on-screen keyboard: --bottom-inset), so the results stay above the keyboard while typing. */
 .pal-scrim { position: fixed; inset: 0; background: var(--scrim-dark); z-index: 60; animation: mini-fade var(--dur-base) var(--ease); }
-.palette { --pal-top: max(calc(14 * var(--dvh)), calc(var(--safe-top) + 12px)); position: fixed; left: 50%; top: var(--pal-top); width: min(740px, calc(100vw - 32px));
+/* Under macOS's window buttons (.shell.traffic) the palette's top keeps 8px below the frame's reservation for them
+   (--frame-traffic-top, frames.css; Classic has none of its own, so the buttons' height): at narrow widths the palette
+   spans the window and its search icon would otherwise sit under the buttons. */
+.shell.traffic { --pal-traffic-top: var(--frame-traffic-top, var(--traffic-h)); }
+.palette { --pal-top: max(calc(14 * var(--dvh)), calc(var(--safe-top) + 12px), calc(var(--pal-traffic-top, 0px) + 8px)); position: fixed; left: 50%; top: var(--pal-top); width: min(740px, calc(100vw - 32px));
   max-height: min(520px, calc(76 * var(--dvh)), calc(100 * var(--dvh) - var(--pal-top) - 12px - var(--bottom-inset))); transform: translateX(-50%); border-radius: var(--r-3xl); background: var(--sheet); box-shadow: var(--pop-shadow); display: flex; flex-direction: column; overflow: hidden; z-index: 61; animation: pal-in var(--dur-layout) var(--ease); transform-origin: top center; }
 @keyframes pal-in { from { opacity: 0; transform: translateX(-50%) translateY(-6px) scale(.98) } to { opacity: 1; transform: translateX(-50%) scale(1) } }
 .pal-head { display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-3) var(--sp-4); border-bottom: 1px solid var(--hair); }
@@ -337,10 +339,14 @@ button { -webkit-tap-highlight-color: transparent; }
 .set-responsive { flex: 1; min-width: 0; min-height: 0; display: flex; container-type: inline-size; }
 @container (max-width: 620px) {
   .set-layout { flex-direction: column; }
-  .set-layout > nav { width: 100% !important; max-height: min(190px, max(96px, 45%)); border-right: 0 !important; border-bottom: 1px solid var(--hair); }
+  .set-layout > nav { width: 100% !important; max-height: min(240px, max(96px, 45%)); border-right: 0 !important; border-bottom: 1px solid var(--hair); }
   .set-layout .set-hits { max-height: 84px; overflow-y: auto; }
   .set-layout > nav:has(.set-hits) .set-title { display: none; }
   .set-layout .set-row { flex-wrap: wrap; gap: var(--sp-2); }
+}
+/* Only a really narrow Settings (third pane, phone) puts every control under its title. At half width a row wraps
+   only when its control does not fit beside the title, so a 180px dropdown stays on its row (D-31). */
+@container (max-width: 440px) {
   .set-layout .set-row .tx { flex-basis: 100%; }
 }
 .set-layout > nav { background: var(--fill); }
@@ -351,6 +357,8 @@ button { -webkit-tap-highlight-color: transparent; }
 .set-layout > nav .sec { letter-spacing: .04em; }
 .set-layout > nav .row { min-height: max(32px, var(--row)); border-radius: 7px; cursor: pointer; }
 .set-layout > nav .row:hover:not([aria-current]) { background: var(--hover) !important; }
+/* D-07: the selected section's label is text, and every dark accent is under 4.5:1 on the selected fill, so it uses the ink colour; the icon keeps the accent (non-text, 3:1 is enough). */
+.set-layout > nav .row[aria-current] { color: var(--ink) !important; }
 .set-layout > nav .row:active { background: var(--press) !important; }
 .set-layout > nav .row:focus-visible { outline: 2px solid var(--sys-accent); outline-offset: -2px; }
 .set-title { margin: 0; padding: 25px var(--sp-35) var(--sp-3); font-weight: 650; font-size: var(--fs-title); letter-spacing: var(--track-title); }
@@ -401,7 +409,7 @@ body { overscroll-behavior: none; }
   .main { right: calc(6px + var(--safe-right)); bottom: calc(6px + var(--safe-bottom)); }
   .shell.nosb .main { left: calc(6px + var(--safe-left)); }
   .pane { border-radius: var(--r-lg); }
-  .palette { --pal-top: calc(var(--safe-top) + 8px); width: calc(100vw - 16px - var(--safe-left) - var(--safe-right)); max-height: calc(100 * var(--dvh) - var(--pal-top) - 8px - var(--bottom-inset)); border-radius: var(--r-2xl); }
+  .palette { --pal-top: max(calc(var(--safe-top) + 8px), calc(var(--pal-traffic-top, 0px) + 8px)); width: calc(100vw - 16px - var(--safe-left) - var(--safe-right)); max-height: calc(100 * var(--dvh) - var(--pal-top) - 8px - var(--bottom-inset)); border-radius: var(--r-2xl); }
   .pal-detail { display: none; }
 }
 
@@ -525,10 +533,9 @@ body { overscroll-behavior: none; }
 :root.dark[data-accent="green"] { --sys-accent: #23833c; --focus-ring: #23833c; }
 :root.dark[data-accent="graphite"] { --sys-accent: #6e7179; --focus-ring: #6e7179; }
 @media (forced-colors: active) { :root[data-accent], :root.dark[data-accent] { --focus-ring: Highlight; } }
-/* Compact: a mouse's targets a step tighter, never under the kit's 24 px floor. Only for a fine pointer (html[data-pointer],
-   written by the kit): a finger keeps the kit's 40-48 px targets whatever is chosen. */
-:root[data-density="compact"][data-pointer="fine"] { --hit: 26px; --hit-sm: 24px; --hit-lg: 30px; --icon-hit: 24px; --row: 26px; --field-h: 28px; --menu-row: 24px; --seg-h: 24px; }
-:root[data-density="compact"][data-pointer="fine"] .sb-item { min-height: max(28px, var(--row)); }
+/* Compact: the token step lives in the kit (tokens.css) so apps tighten with the shell; the sidebar's rows follow it. */
+:root[data-density="compact"][data-pointer="fine"] .sb-item { min-height: var(--row); }
+:root[data-density="compact"][data-pointer="fine"] .search-pill { min-height: var(--field-h); }
 
 /* Resume strip (frame/ResumeStrip.tsx): sits in the strip of height --resume-h that .main gives up under the top bar. */
 .main.has-resume { top: calc(var(--band-h) + var(--resume-h, 36px)); }
@@ -557,3 +564,17 @@ body { overscroll-behavior: none; }
 .first-run-choices { display: flex; gap: var(--sp-25); flex-wrap: wrap; justify-content: center; margin-top: var(--sp-2); }
 .first-run-btn { min-width: 120px; min-height: var(--hit, 36px); padding: var(--sp-2) 18px; border-radius: var(--r-lg); border: 1px solid var(--hair2); background: var(--ground); color: var(--ink); font: inherit; cursor: pointer; }
 .first-run-btn:hover { background: var(--sel); }
+
+/* Toasts clear each frame's own controls (kit .mini-toasts reads --toast-right / --toast-bottom / --toast-width).
+   Defaults measured from where each frame keeps controls along the bottom edge; a frame may override them in its folder. */
+:root[data-frame="island"] { --toast-bottom: 72px; } /* the island's split button and orb row sit centred on the bottom edge */
+@media (max-width: 700px) {
+  /* A narrow window: toasts start right of a frame's rail instead of covering its icons. */
+  :root[data-frame="lamp"] { --toast-left: 48px; }    /* the rail's icon column */
+  :root[data-frame="wall"] { --toast-left: 68px; }    /* the wall's button column */
+  :root[data-frame="ruler"] { --toast-left: 84px; }   /* the ruler's ticks and the avatar button's 79px hit area */
+  :root[data-frame="leaf"] { --toast-left: 36px; }    /* the leaf's peeking tab */
+  :root[data-frame="sheet"] { --toast-left: 64px; --toast-bottom: 96px; } /* the side rail and the bottom bar */
+  :root[data-frame="island"] { --toast-bottom: 112px; } /* tab strip and orb row above the bottom edge */
+  :root[data-frame="dial"] { --toast-bottom: 84px; }   /* the dial hub, bottom left */
+}

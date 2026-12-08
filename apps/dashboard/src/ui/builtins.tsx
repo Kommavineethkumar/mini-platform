@@ -1,4 +1,5 @@
 // The Dashboard's own widgets. They draw from the same state as any other widget (`WState`), but their data is not WidgetData.
+import { runsNeedingYou } from "../core/needs";
 import { mini } from "@mini/sdk";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Chip, EmptyPanel, Icon, LinkButton, Pill, Stat, ago } from "@mini/kit";
@@ -142,13 +143,17 @@ function Greeting({ inst, preview }: { inst: Instance; preview?: boolean }) {
 
 interface InboxRun { id: string; conversationId: string; title: string; status: string; startedAt: number }
 interface InboxData { runs?: InboxRun[]; conversations?: { id: string; title: string; bot?: boolean }[] }
+// A run that failed or stopped needs a look, so its dot must not read as done.
+const runDot = (status: string | undefined) => status === "running" ? "var(--agent)" : status === "error" || status === "interrupted" ? "var(--danger)" : status === "waiting" ? "var(--warn)" : "var(--ok)";
 const validRuns = (data: InboxData | undefined) => (data?.runs ?? []).filter((r) => r && typeof r.id === "string" && typeof r.conversationId === "string");
 
 /** How many things a built-in widget has waiting (shown as the count pill in its header), or undefined when it has no count. */
 export function waitingCount(id: string, data: unknown): number | undefined {
   if (id !== "needs-you" || !data || typeof data !== "object") return undefined;
   const d = data as RequestsResult & InboxData;
-  return (d.ok && Array.isArray(d.requests) ? d.requests.length : 0) + validRuns(d).length;
+  // The inbox also lists recent runs and bot reports to read, but "waiting" counts only what needs you: requests plus
+  // runs waiting, failed or interrupted. The pulse chip counts the same (core/needs.ts), so the two never disagree.
+  return (d.ok && Array.isArray(d.requests) ? d.requests.length : 0) + runsNeedingYou(d.runs).length;
 }
 
 function NeedsYou({ state, preview }: { state: WState; preview?: boolean }) {
@@ -176,23 +181,40 @@ function NeedsYou({ state, preview }: { state: WState; preview?: boolean }) {
     };
     window.addEventListener("keydown", key); return () => window.removeEventListener("keydown", key);
   }, [preview, selected, count, requests, runs, inline.on]);
+  const inboxScroller = useScrollCue<HTMLDivElement>([count]);
   if (!data) return null;
   return <div class="wv" aria-label="Smart Inbox">
     {!data.ok && <EmptyPanel size="compact" fill icon={null} title={data.reason === "forbidden" ? "Dashboard can't list your waiting requests yet. Open Requests to see them." : data.message} action={{ label: "Open Requests", onClick: () => openRequests() }} />}
     {!count && data.ok && <EmptyPanel size="compact" fill icon="check" title="All clear. Nothing is waiting for you." />}
-    {count > 0 && <ul class="list ny" role="list">
+    {count > 0 && <div class="wv-main dash-scroll" ref={inboxScroller}><ul class="list ny" role="list">
       {requests.map((r, i) => <li class={`li ny-i${selected === i ? " inbox-selected" : ""}`} key={r.id} onClick={() => setSelected(i)}>
         <span class="li-dot" style={{ background: r.risk === "high" ? "var(--danger)" : "var(--agent)" }} aria-hidden="true" />
         <span class="li-tx"><span class="li-t wrap">{r.summary}</span><span class="li-s">{[r.actorName, r.kind.replace("_", " "), ago(r.createdAt)].filter(Boolean).join(" · ")}</span></span>
         {r.risk !== "low" && <Pill kind={r.risk === "high" ? "danger" : "warn"}>{r.risk} risk</Pill>}
         <span class="ny-btns">{inline.on ? <><Button size="sm" kind="danger" label={`Deny: ${r.summary}`} onClick={() => openRequests(r.id, "deny")}>Deny</Button><Button size="sm" kind="primary" label={`Approve: ${r.summary}`} onClick={() => openRequests(r.id, "approve")}>Approve</Button></> : <Button size="sm" label={`Review: ${r.summary}`} onClick={() => openRequests(r.id)}>Review</Button>}</span>
       </li>)}
-      {runs.map((r, i) => { const conversation = data.conversations?.find((c) => c.id === r.conversationId); return <li class={`li ny-i${selected === requests.length + i ? " inbox-selected" : ""}`} key={r.id} onClick={() => setSelected(requests.length + i)}><button type="button" class="li-main" aria-label={`Open run: ${r.title}`} onClick={() => openRun(r)}><span class="li-dot" style={{ background: r.status === "running" ? "var(--agent)" : "var(--ok)" }} aria-hidden="true" /><span class="li-tx"><span class="li-t">{r.title || "Agent run"}</span><span class="li-s">{conversation?.bot ? "Bot" : "Agent"}{conversation?.title ? ` · ${conversation.title}` : ""} · {r.status}{r.startedAt ? ` · ${ago(r.startedAt)}` : ""}</span></span></button></li>; })}
-    </ul>}
+      {runs.map((r, i) => { const conversation = data.conversations?.find((c) => c.id === r.conversationId); return <li class={`li ny-i${selected === requests.length + i ? " inbox-selected" : ""}`} key={r.id} onClick={() => setSelected(requests.length + i)}><button type="button" class="li-main" aria-label={`Open run: ${r.title}`} onClick={() => openRun(r)}><span class="li-dot" style={{ background: runDot(r.status) }} aria-hidden="true" /><span class="li-tx"><span class="li-t">{r.title || "Agent run"}</span><span class="li-s">{conversation?.bot ? "Bot" : "Agent"}{conversation?.title ? ` · ${conversation.title}` : ""} · {r.status}{r.startedAt ? ` · ${ago(r.startedAt)}` : ""}</span></span></button></li>; })}
+    </ul></div>}
     {count > 0 && <p class="muted org-note">j/k or ↑/↓ select · a allow · d deny · Enter/o open</p>}
     {!inline.on && requests.length > 0 && <p class="muted org-note ny-note" role="note">{inline.lockedByOrg ? "Your organization asks you to decide requests in Requests, where you see the whole request." : "You chose to decide requests in Requests."}</p>}
     <div class="wv-foot"><LinkButton tone="muted" trailingIcon="right" onClick={() => openRequests()}>Open Requests</LinkButton></div>
   </div>;
+}
+
+/** Marks a scrolling list whose rows continue below (or above), so the widget can fade that edge. */
+function useScrollCue<T extends HTMLElement>(deps: unknown[]) {
+  const ref = useRef<T>(null);
+  useEffect(() => {
+    const el = ref.current; if (!el) return;
+    const cue = () => {
+      el.toggleAttribute("data-more-start", el.scrollTop > 1);
+      el.toggleAttribute("data-more-end", el.scrollTop + el.clientHeight < el.scrollHeight - 1);
+    };
+    cue(); el.addEventListener("scroll", cue, { passive: true });
+    const ro = typeof ResizeObserver === "function" ? new ResizeObserver(cue) : null; ro?.observe(el);
+    return () => { el.removeEventListener("scroll", cue); ro?.disconnect(); };
+  }, deps);
+  return ref;
 }
 
 const ACTOR_ICON: Record<string, string> = { agent: "agent", user: "user", external: "link", app: "box", system: "gear" };
@@ -200,10 +222,12 @@ const ACTOR_ICON: Record<string, string> = { agent: "agent", user: "user", exter
 function Activity({ state }: { state: WState }) {
   const store = useStore();
   const rows = (state.data as ActivityRow[] | undefined) ?? [];
+  const scroller = useScrollCue<HTMLDivElement>([rows.length]);
   if (!state.data) return null;
   if (!rows.length) return <EmptyPanel size="compact" fill icon="history" title="Nothing has happened yet." body="Activity appears here as you and your agents use Mini." />;
   return (
     <div class="wv">
+      <div class="wv-main dash-scroll" ref={scroller}>
       <ul class="list" role="list">
         {rows.map((r) => (
           <li class="li" key={r.id}>
@@ -215,6 +239,7 @@ function Activity({ state }: { state: WState }) {
           </li>
         ))}
       </ul>
+      </div>
       <div class="wv-foot"><LinkButton tone="muted" trailingIcon="right" onClick={() => store.open({ app: "core", view: "activity" })}>All activity</LinkButton></div>
     </div>
   );

@@ -5,7 +5,7 @@
 // so a frame added there without a drag region or a traffic inset fails here. The drawn geometry (that the room really clears
 // the buttons) is the browser suites' (frames*.browser.mjs); happy-dom applies no stylesheet.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { h, render } from "preact";
+import { Fragment, h, render } from "preact";
 import { act } from "preact/test-utils";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -23,7 +23,11 @@ function mount(def: FrameDef, mini: { desktop: boolean; platform: string; token:
   el.className = `shell desktop${mini?.platform === "macos" ? " traffic" : ""}`;
   document.body.append(el);
   root = el;
-  act(() => render(h(def.Chrome, {}), el));
+  // Dial draws no top bar and no band: the window's drag and its buttons' room belong to the first pane's head.
+  const head = def.id === "dial" && def.PaneHead
+    ? h(def.PaneHead, { item: { id: "v1", appId: "dev.mini.dashboard", slot: "pane" } as never, focusedPane: true, multi: false, pos: "first", onPointerDown: () => {} })
+    : null;
+  act(() => render(h(Fragment, {}, h(def.Chrome, {}), head), el));
   postMessage.mockClear();
   return el;
 }

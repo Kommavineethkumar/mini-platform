@@ -4,7 +4,7 @@
 // Supports both in-window modal (`Palette`) and standalone floating native window (`<Palette standalone />`).
 // WAI-ARIA combobox + listbox (Z1).
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Banner, BotAvatar, Button, Icon, Kbd, Pill, Segmented, Tile, formatShortcut, useFocusScope, textPx } from "@mini/kit";
+import { Banner, BotAvatar, Button, Icon, Kbd, Pill, Segmented, Tile, formatShortcut, popups, useFocusScope, textPx } from "@mini/kit";
 import type { ActionInfo } from "@mini/types";
 import { loadUsage, recordAction, usageInfo } from "../state/usage";
 import { api, explain } from "../api/client";
@@ -15,6 +15,7 @@ import { getPages } from "../state/pages";
 import { activeWorkspaceId, agentApp, appById, catalogVersion, contexts, focused, itemTitle, launchable, navigate, openView, paletteOpen, paletteSeed, refreshRequests, reviewRequestId, toast, apps } from "../state/store";
 import { isPinned, launcherApps, togglePin } from "../state/launcher";
 import { occlude } from "../state/occlusion";
+import { useFittingPlaceholder, useScrollCue } from "./paletteFit";
 import { paletteCommands, runCommand } from "./commands";
 import { focusFrontView, focusOrigin, returnFocus } from "./focusReturn";
 import { calculate, type CalcResult } from "../state/calc";
@@ -37,6 +38,9 @@ import { isDesktop } from "../state/popWindows";
 import "./palette.css";
 
 type PaletteScope = Scope | "clipboard" | "windows" | "snippets" | "emoji";
+/** The field's placeholder, longest first: the longest that fits the field is shown (paletteFit.ts). */
+const PLACEHOLDERS = ["Search apps, actions, clipboard, or ask", "Search apps, actions, or ask", "Search or ask"] as const;
+
 const SCOPES: { value: PaletteScope; label: string }[] = [
   { value: "all", label: "All" },
   { value: "actions", label: "Actions" },
@@ -232,6 +236,9 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const [errors, setErrors] = useState<Record<string, string>>({});
   const root = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
+  const scopesRef = useRef<HTMLDivElement>(null);
+  const placeholder = useFittingPlaceholder(input, PLACEHOLDERS);
+  useScrollCue(scopesRef, 'button[aria-selected="true"]', scope);
   const firstField = useRef<HTMLElement | null>(null);
 
   const session = paletteSession.value;
@@ -309,7 +316,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   useLayoutEffect(() => {
     const opener = standalone ? null : focusOrigin();
     input.current?.focus();
-    return () => { returnFocus(opener); };
+    // A pop-up that replaced the palette (D-30: the two never share the screen) has the keyboard now: leave it there.
+    return () => { if (!popups()?.count) returnFocus(opener); };
   }, []);
   // The one in-flight (or last) full-list request: a slim row picked before the list lands waits on it instead of asking again.
   const fullList = useRef<Promise<ActionInfo[]> | null>(null);
@@ -753,9 +761,9 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         <div class="pal-head">
           <Icon name="search" size={17} color="var(--muted)" />
           {anchor && <span class="pal-anchor" title={`Acts on the focused pane: ${anchor}`}>in {anchor}</span>}
-          <input ref={input} value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} onKeyDown={onKey as any} placeholder="Search apps, actions, clipboard, or ask" aria-label="Search, open or ask"
+          <input ref={input} value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} onKeyDown={onKey as any} placeholder={placeholder} aria-label="Search, open or ask"
             role="combobox" aria-haspopup="listbox" aria-expanded={flat.length > 0} aria-controls="pal-list" aria-activedescendant={cur ? optionId(cur.id) : undefined} aria-autocomplete="list" aria-describedby="pal-hints" autocomplete="off" spellcheck={false} />
-          <div class="scopes"><Segmented items={SCOPES} value={scope} onChange={setScope} label="Scope" /></div>
+          <div class="scopes" ref={scopesRef}><Segmented items={SCOPES} value={scope} onChange={setScope} label="Scope" /></div>
         </div>
         {locked && (
           <Banner layout="bleed" icon="lock" role="status" action={<Button size="sm" onClick={() => { close(); sendMenubarAction("open"); }}>Unlock Mini</Button>}>

@@ -6,12 +6,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { setMotion, setTextSize } from "@mini/kit";
+import { Popover, setMotion, setTextSize } from "@mini/kit";
 import { textSizePref } from "../state/looks";
 import { Frame } from "./Frame";
 import { COMMANDS, PALETTE_COMMANDS, runCommand } from "./commands";
 import { api } from "../api/client";
-import { apps, contexts, layout, motionPref, openView, resolvedTheme, setTheme, shortcutsOpen, sidebarCollapsed, sidebarTint, themePref, winW } from "../state/store";
+import { apps, contexts, layout, motionPref, openView, paletteOpen, resolvedTheme, setTheme, shortcutsOpen, sidebarCollapsed, sidebarTint, themePref, winW } from "../state/store";
 import { phase, resetLayoutEditForTests } from "../state/layoutEdit";
 import { protection } from "../state/lock";
 import { occlusionReasons } from "../state/occlusion";
@@ -19,6 +19,7 @@ import { quickStyleOpen } from "../state/quickStyle";
 import { accentPref, contrastPref, densityPref, setAppearanceDepsForTests, transparencyPref, userLooks } from "../state/appearance";
 import { sidebarLayout } from "../state/sidebar";
 import { emptyLayout } from "../state/layout";
+import { themePackPref } from "../state/themePack";
 
 vi.mock("./sidebar/commands", () => ({ sidebarCommand: vi.fn() }));
 vi.mock("./Panes", () => ({ Panes: () => null, isInteracting: () => false, ViewBody: () => null, PaneHeader: () => null, dropHoverSignal: { value: null } }));
@@ -52,11 +53,11 @@ beforeEach(() => {
   act(() => render(h(Frame, {}), root));
 });
 afterEach(() => {
-  act(() => { quickStyleOpen.value = false; resetLayoutEditForTests(); protection.value = null; });
+  act(() => { quickStyleOpen.value = false; paletteOpen.value = false; resetLayoutEditForTests(); protection.value = null; });
   act(() => render(null, root)); root.remove(); opener.remove();
   accentPref.value = "system"; densityPref.value = "comfortable"; transparencyPref.value = "system"; contrastPref.value = "system"; userLooks.value = [];
   document.documentElement.removeAttribute("data-contrast"); document.documentElement.removeAttribute("data-transparency");
-  setTextSize("default"); setMotion("system"); sidebarTint.value = "clear"; layout.value = emptyLayout(); shortcutsOpen.value = false;
+  setTextSize("default"); setMotion("system"); sidebarTint.value = "clear"; themePackPref.value = null; layout.value = emptyLayout(); shortcutsOpen.value = false;
   vi.unstubAllGlobals(); vi.clearAllMocks(); save.mockClear();
 });
 
@@ -269,5 +270,54 @@ describe("the footer", () => {
     expect(panel()).toBeNull();
     expect(phase.value).toBe("scope");
     expect(vi.mocked(api.saveCoreSettings)).toBeDefined();
+  });
+});
+
+describe("the sidebar section follows the theme frame (audit D-08)", () => {
+  it("offers every sidebar option in Classic, and only what a pack's frame honours, with one line saying why", async () => {
+    await open();
+    expect(panel()!.querySelector('[aria-label="Sidebar layout"]')).not.toBeNull();
+    expect(panel()!.querySelector('#qs-h-sidebar')!.parentElement!.querySelector(".qs-note")).toBeNull();
+    act(() => { quickStyleOpen.value = false; });
+    act(() => { themePackPref.value = "night"; });
+    await open();
+    const sec = panel()!.querySelector('#qs-h-sidebar')!.parentElement!;
+    expect(sec.querySelector('[aria-label="Sidebar layout"]')).toBeNull();
+    expect(sec.querySelector('[aria-label="Sidebar"]')).toBeNull();
+    expect(sec.querySelector('[aria-label="Sidebar colour"]')).not.toBeNull();
+    expect(sec.querySelector(".qs-note")!.textContent).toContain("Night has its own side surface");
+  });
+});
+
+describe("never open with the command palette (D-30)", () => {
+  it("closes when the palette opens, and the palette stays open", async () => {
+    await open();
+    act(() => { paletteOpen.value = true; });
+    await settle();
+    expect(quickStyleOpen.value).toBe(false);
+    expect(panel()).toBeNull();
+    expect(paletteOpen.value).toBe(true);
+  });
+
+  it("opening it (⌘⇧L) closes the palette", async () => {
+    act(() => { paletteOpen.value = true; });
+    await settle();
+    modShiftL(); await settle();
+    expect(panel()).not.toBeNull();
+    expect(paletteOpen.value).toBe(false);
+  });
+
+  it("any menu or popover opening (layout, account, a frame's menu, the inbox) closes the palette", async () => {
+    act(() => { paletteOpen.value = true; });
+    await settle();
+    const host = document.createElement("div"); document.body.appendChild(host);
+    const onClose = vi.fn();
+    act(() => render(h(Popover, { x: 10, y: 10, label: "Inbox", onClose }, "x"), host));
+    await settle();
+    expect(paletteOpen.value).toBe(false);
+    // ...and the menu that replaced it stays: the palette closing is not navigation that ends it.
+    expect(onClose).not.toHaveBeenCalled();
+    expect(document.querySelector('[aria-label="Inbox"]')).not.toBeNull();
+    act(() => render(null, host)); host.remove();
   });
 });

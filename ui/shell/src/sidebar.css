@@ -244,7 +244,10 @@
 /* Full-skin, sidebar: the sidebar is the window, capped at 420 px and centred above that. */
 .shell[data-stage="full-skin"][data-skin="sidebar"] .sidebar:not(.sheet) { width: min(100%, 420px); left: max(0px, calc(50% - 210px)); }
 .shell[data-stage="full-skin"][data-skin="sidebar"] .sb-grip { display: none; }
-.sidebar.sheet { position: fixed; left: 8px; top: 8px; bottom: 8px; width: 252px; border-radius: var(--r-2xl); background: linear-gradient(var(--sb-tint, transparent), var(--sb-tint, transparent)), color-mix(in srgb, var(--sb-bg) 88%, var(--sb-ring)); -webkit-backdrop-filter: blur(18px) saturate(1.5); backdrop-filter: blur(18px) saturate(1.5); box-shadow: var(--pop-shadow); z-index: 45; animation: sb-in var(--dur-layout) var(--ease); }
+.sidebar.sheet { position: fixed; left: 8px; top: 8px; bottom: 8px; width: 252px; border-radius: var(--r-2xl); background: linear-gradient(var(--sb-tint, transparent), var(--sb-tint, transparent)), color-mix(in srgb, var(--sb-ring) 70%, var(--pop)); -webkit-backdrop-filter: blur(18px) saturate(1.5); backdrop-filter: blur(18px) saturate(1.5); box-shadow: var(--pop-shadow); z-index: 45; animation: sb-in var(--dur-layout) var(--ease); }
+/* The slide-over sheet hides what is beneath it: the collapsed rail's icons and status ("This Mac / connecting…") must
+   not read through it as a faded second column, so the rail's contents step out while a sheet is shown. */
+.shell:has(> .sidebar.sheet) > .sidebar.rail > * { visibility: hidden; }
 @keyframes sb-in { from { opacity: 0; transform: translateX(-16px) } to { opacity: 1; transform: none } }
 .sb-scrim { position: fixed; inset: 0; background: var(--scrim-dark); z-index: 44; animation: mini-fade var(--t-quick) var(--e-quick); }
 
@@ -279,7 +282,7 @@
 .app-wrap { position: relative; display: flex; flex: none; }
 .sb-pins .app-wrap { min-width: 0; }
 .sb-pins .app-wrap > .app-btn { flex: 1; min-width: 0; }
-.upd-btn { position: relative; width: 16px; height: 16px; padding: 0; border: 0; border-radius: var(--r-round); display: inline-flex; align-items: center; justify-content: center; flex: none; background: var(--accent); color: var(--on-accent, #fff); cursor: default; transition: transform var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
+.upd-btn { position: relative; width: 16px; height: 16px; padding: 0; border: 0; border-radius: var(--r-round); display: inline-flex; align-items: center; justify-content: center; flex: none; background: var(--accent-fill); color: var(--on-accent, #fff); cursor: default; transition: transform var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
 /* The 16 px badge takes a 24 px press (WCAG 2.5.8), a ring that reaches little into its neighbours. Under a finger it stays
    24 px rather than cover the app button it sits on: the same update is a full-size button in the Library and the app's settings. */
 .upd-btn::before { content: ""; position: absolute; inset: -4px; border-radius: var(--r-round); }
@@ -345,9 +348,13 @@
 
 /* Docked .sidebar.glass stays transparent so .shell paints one unified plane across sidebar, top band and gutter;
    only the floating slide-over .sheet paints its own card surface. */
+/* The slide-over floats over page text and must hide it, so it is solid (even 5% lets a page ghost through): the
+   transparency slider tunes the docked sidebar fully and the sheet only within that floor. */
 html.mini-vibrant.mini-macos[data-sidebar-transparency] .sidebar.sheet {
-  background: linear-gradient(var(--sb-tint, transparent), var(--sb-tint, transparent)), color-mix(in srgb, var(--sb-ring) calc(100% - var(--sidebar-transparency)), transparent);
+  background: linear-gradient(var(--sb-tint, transparent), var(--sb-tint, transparent)), color-mix(in srgb, var(--sb-ring) 70%, var(--pop));
 }
+/* Above live native pages (lifted) no blur reaches them: the sheet is solid there, like every other overlay. */
+:root[data-overlays-lifted] .sidebar.sheet { background: linear-gradient(var(--sb-tint, transparent), var(--sb-tint, transparent)), color-mix(in srgb, var(--sb-ring) 70%, var(--pop)); }
 
 /* ---- direct manipulation (B2): lifted row, insertion hairline, folder and pile drop targets ---- */
 .sb-item[draggable="true"] { -webkit-user-drag: element; }
@@ -467,6 +474,10 @@ html:root[data-motion="reduced"][data-pack-narrow="sheet"] .sidebar.sheet { anim
 .sb-env.rail { padding: var(--sp-1) var(--sp-05); align-items: center; text-align: center; }
 .sb-env-line { display: flex; gap: var(--sp-15); min-width: 0; }
 .sb-env.rail .sb-env-line { flex-direction: column; gap: 0; }
+/* In the 68px rail each line truncates on one line and the full status is the badge's tooltip (EnvironmentMenu.tsx). */
+.sb-env.rail { max-width: 100%; box-sizing: border-box; }
+.sb-env.rail .sb-env-line { max-width: 100%; }
+.sb-env.rail .sb-env-line > * { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sb-env-name { font-weight: var(--fw-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .sb-env-state { flex: none; }
 .sb-env[data-state="revoked"] .sb-env-state, .sb-env[data-state="mismatch"] .sb-env-state, .sb-env[data-state="port-in-use"] .sb-env-state { color: var(--warn-ink); }

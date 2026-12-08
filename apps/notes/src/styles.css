@@ -29,6 +29,8 @@ body { overflow: hidden; background: var(--ground); }
 .notes .item { position: relative; display: block; width: calc(100% - 12px); margin: 0 var(--sp-15) 1px; padding: var(--sp-2) var(--sp-25); border-radius: 7px; border: 0; background: transparent; box-shadow: none; text-align: left; color: var(--ink); transition: background-color var(--dur-fast) var(--ease); }
 .notes .item:hover { background: var(--hover); }
 .notes .item[aria-current="true"] { background: var(--sel); }
+/* On the selection fill --faint drops to 4.27:1 and --muted to 4.2:1 in Dial, Pearl and Shapes light (measured); --ink2 clears AA. */
+.notes .item[aria-current="true"] .when { color: var(--ink2); }
 .notes .item:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .notes .item .top { display: flex; align-items: center; gap: var(--sp-15); }
 .notes .item .title { flex: 1; min-width: 0; font-weight: 550; font-size: var(--fs-body); letter-spacing: -0.008em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -41,8 +43,10 @@ body { overflow: hidden; background: var(--ground); }
 .notes .editor { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; background: var(--ground); }
 .notes .bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05); min-height: 38px; padding: var(--sp-05) var(--sp-2) var(--sp-05) var(--sp-35); border-bottom: 1px solid var(--hair); background: var(--ground); font-size: 12.5px; }
 .notes .bar .grow { flex: 1; min-width: 0; color: var(--ink); font-weight: var(--fw-semibold); font-size: var(--fs-body); letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.notes .bar .ib { width: 28px; height: 28px; border-radius: var(--r-sm); }
-.notes .bar .ib:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
+.notes .bar .ib, .notes .bar .mk-swap-ib { width: var(--hit); min-width: var(--hit); height: var(--hit); border-radius: var(--r-sm); }
+.notes .bar .ib:hover:not(:disabled), .notes .bar .mk-swap-ib:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
+/* History sits in the same row as the icon actions: same height and corner, so every hover plate matches. */
+.notes .bar .hist-toggle { height: var(--hit); min-height: var(--hit); }
 .notes .editor-actions { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: var(--sp-05); max-width: 100%; }
 .notes.in-shell .bar { padding-left: var(--sp-2); }
 

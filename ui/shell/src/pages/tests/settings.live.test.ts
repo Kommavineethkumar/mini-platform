@@ -12,6 +12,7 @@ import { AgentAccess } from "../settings/AgentAccess";
 import { General } from "../settings/General";
 import { Appearance } from "../settings/Appearance";
 import { accountStatus } from "../settings/accountsLogic";
+import { themePackPref } from "../../state/themePack";
 import type { PageProps } from "../common/shell";
 
 const props = { navigate: () => {}, openApp: () => {}, toast: () => {} };
@@ -102,8 +103,8 @@ describe("Appearance: sidebar color", () => {
     vi.spyOn(api, "coreSettings").mockResolvedValue({ appearance: "dark" });
     const save = vi.spyOn(api, "saveCoreSettings").mockResolvedValue({} as never);
     await mount(Appearance);
-    const label = [...root.querySelectorAll("label")].find((l) => l.textContent === "Sidebar color")!;
-    const select = root.querySelector(`#${label.htmlFor}`) as HTMLSelectElement;
+    // One title per row: the select is named by aria-label, not by a second visible label (B02).
+    const select = root.querySelector('select[aria-label="Sidebar color"]') as HTMLSelectElement;
     expect([...select.options].map((o) => o.value)).toEqual(["clear", "orange", "green", "blue"]);
     await act(async () => { select.value = "green"; select.dispatchEvent(new Event("change", { bubbles: true })); });
     await settle();
@@ -117,6 +118,23 @@ describe("Appearance: sidebar transparency", () => {
     vi.spyOn(api, "coreSettings").mockResolvedValue({});
     await mount(Appearance);
     expect(root.querySelector('input[aria-label="Sidebar transparency"]')).toBeNull();
+  });
+  it("shows the slider only where the frame honours it (D-24): Classic yes, the nine theme packs no", async () => {
+    vi.spyOn(api, "coreSettings").mockResolvedValue({});
+    document.documentElement.classList.add("mini-vibrant", "mini-macos");
+    try {
+      for (const pack of [null, "night", "shapes", "spine", "pearl", "dial", "pencil", "poster", "matte", "tint"]) {
+        themePackPref.value = pack;
+        await mount(Appearance);
+        const slider = root.querySelector('input[aria-label="Sidebar transparency"]');
+        if (pack === null) expect(slider, "classic").not.toBeNull();
+        else expect(slider, pack).toBeNull();
+        act(() => render(null, root));
+      }
+    } finally {
+      themePackPref.value = null;
+      document.documentElement.classList.remove("mini-vibrant", "mini-macos");
+    }
   });
   it("exposes a 0–100 slider and saves only its setting", async () => {
     vi.spyOn(api, "coreSettings").mockResolvedValue({ "appearance.sidebarTransparency": 60 });
@@ -135,3 +153,40 @@ describe("Appearance: sidebar transparency", () => {
     expect(text()).toContain("60%");
   });
 });
+
+describe("Appearance: sidebar options follow the theme frame (D-08)", () => {
+  afterEach(() => { themePackPref.value = null; });
+  it("Classic shows every sidebar option and no note", async () => {
+    vi.spyOn(api, "coreSettings").mockResolvedValue({});
+    themePackPref.value = null;
+    await mount(Appearance);
+    for (const l of ["Sidebar layout", "Sidebar", "Sidebar hover reveal"]) expect(root.querySelector(`[role="tablist"][aria-label="${l}"]`), l).not.toBeNull();
+    expect(root.querySelector('select[aria-label="Sidebar color"]')).not.toBeNull();
+    expect(text()).not.toContain("apply to the Classic look");
+  });
+  it("Pearl keeps only Sidebar colour, and says why the rest are gone", async () => {
+    vi.spyOn(api, "coreSettings").mockResolvedValue({});
+    themePackPref.value = "pearl";
+    await mount(Appearance);
+    for (const l of ["Sidebar layout", "Sidebar", "Sidebar hover reveal"]) expect(root.querySelector(`[role="tablist"][aria-label="${l}"]`), l).toBeNull();
+    expect(root.querySelector('select[aria-label="Sidebar color"]')).not.toBeNull();
+    expect(text()).toContain("only Sidebar colour applies, the other sidebar options apply to the Classic look");
+  });
+  it("Tint keeps only Sidebar colour (its frame honours it), and says why the rest are gone", async () => {
+    vi.spyOn(api, "coreSettings").mockResolvedValue({});
+    themePackPref.value = "tint";
+    await mount(Appearance);
+    for (const l of ["Sidebar layout", "Sidebar", "Sidebar hover reveal"]) expect(root.querySelector(`[role="tablist"][aria-label="${l}"]`), l).toBeNull();
+    expect(root.querySelector('[aria-label="Sidebar transparency"]')).toBeNull();
+    expect(root.querySelector('select[aria-label="Sidebar color"]')).not.toBeNull();
+    expect(text()).toContain("only Sidebar colour applies");
+  });
+  it("Shapes has no sidebar at all", async () => {
+    vi.spyOn(api, "coreSettings").mockResolvedValue({});
+    themePackPref.value = "shapes";
+    await mount(Appearance);
+    expect(root.querySelector('select[aria-label="Sidebar color"]')).toBeNull();
+    expect(text()).toContain("Shapes has no sidebar");
+  });
+});
+

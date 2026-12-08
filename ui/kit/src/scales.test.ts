@@ -119,14 +119,27 @@ describe("nothing declared before the scales has changed", () => {
   it.skipIf(before === null)("every earlier name:value declaration is still there, as many times", () => {
     const old = tally(before!, ([n, v]) => `${n}: ${v}`);
     const now = tally(code, ([n, v]) => `${n}: ${v}`);
-    const lost = [...old].filter(([k, c]) => (now.get(k) ?? 0) < c).map(([k]) => k);
+    // Deliberate changes since, each with its reason. The overlay materials were raised so text stays legible with no
+    // blur behind them (headless engines, native pages; tokens.test.ts "Materials" holds the contrast floor).
+    const changed = new Set(["--mat-thin: rgba(250,250,252,.8)", "--mat-regular: rgba(250,250,252,.88)", "--mat-chrome: rgba(250,250,252,.92)",
+      "--mat-thin: rgba(20,20,23,.72)", "--mat-regular: rgba(20,20,23,.88)", "--mat-chrome: rgba(20,20,23,.92)",
+      // The agent's light ink was 4.18-4.33:1 on its own wash (K-4; contrastMatrix.test.ts measures ink on the fills).
+      "--agent-ink: #a84d09"]);
+    const lost = [...old].filter(([k, c]) => !changed.has(k) && (now.get(k) ?? 0) < c).map(([k]) => k);
     expect(lost).toEqual([]);
   });
 
   it.skipIf(before === null)("no earlier token was redeclared (the same name is declared as often as before)", () => {
     const old = tally(before!, ([n]) => n);
     const now = tally(code, ([n]) => n);
-    const grown = [...old].filter(([k, c]) => (now.get(k) ?? 0) !== c).map(([k]) => k);
+    // Deliberate: the Compact density step moved here from the shell (styles.css) so apps tighten too; it redeclares the
+    // density tokens exactly once more. Text on the accent (D-15) is now worked out from the accent where the engine can
+    // (tokens.css @supports block), which redeclares --on-accent once more over its plain white fallback.
+    // The system accent is drawn through a theme pack's lightness bound where relative colour exists (D-33), which
+    // redeclares --sys-accent six times: light and dark, from the default blue, AccentColor and WebKit's keyword.
+    const more: Record<string, number> = { "--sys-accent": 6 };
+    for (const k of ["--row", "--hit", "--hit-sm", "--hit-lg", "--icon-hit", "--field-h", "--menu-row", "--seg-h", "--on-accent"]) more[k] = 1;
+    const grown = [...old].filter(([k, c]) => (now.get(k) ?? 0) !== c + (more[k] ?? 0)).map(([k]) => k);
     expect(grown).toEqual([]);
   });
 
