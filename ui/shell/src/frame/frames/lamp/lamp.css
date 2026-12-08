@@ -189,3 +189,6 @@
   :root[data-frame="lamp"] :is(.lamp-rb[aria-current="true"], .lamp-hit[aria-current="true"], .lamp-lone) { outline: 1px solid Highlight; outline-offset: -1px; }
   :root[data-frame="lamp"] .lamp-rb[data-open]::before { background: CanvasText; forced-color-adjust: none; }
 }
+
+/* Sidebar colour (Appearance): the shell's tint (styles.css --shell-tint) washes this frame's own rail, not the whole window. */
+:root[data-frame="lamp"] .lamp-rail { background-image: linear-gradient(var(--shell-tint), var(--shell-tint)); }

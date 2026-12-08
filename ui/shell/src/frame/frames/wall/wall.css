@@ -7,7 +7,7 @@
 
 :root[data-frame="wall"] {
   /* The frame option (state/frameOptions.ts) arrives as --fo-width. */
-  --wall-w: var(--fo-width, 272px); --wall-rail: 64px; --wall-row: 40px;
+  --wall-w: calc(var(--fo-width, 272px) + 90px * max(var(--text-scale, 1) - 1, 0)); --wall-rail: 64px; --wall-row: 40px;
   --wall-ultra: var(--x-ultra, var(--sys-accent)); --wall-coral: var(--x-coral, #ff6a48);
   --wall-butter: var(--x-butter, #ffd84d); --wall-navy: var(--x-navy, #12133a);
   --wall-key-ink: #fff; --wall-key-bg: rgba(255, 255, 255, .14); --wall-key-bg-hover: rgba(255, 255, 255, .24);

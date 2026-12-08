@@ -1,6 +1,7 @@
-import { Button, ErrorNote, Pill, Section } from "@mini/kit";
+import { Button, ErrorNote, Pill } from "@mini/kit";
 import { api } from "../../api/client";
 import { useAction, useLoad, useVisiblePoll } from "../common/hooks";
+import { Setting, SettingGroup } from "../settings/SettingsUi";
 
 export function RelaySessions({ count, onRevoke }: { count: number; onRevoke: () => Promise<void> }) {
   const load = useLoad(() => api.relaySessions(), [count]);
@@ -11,19 +12,15 @@ export function RelaySessions({ count, onRevoke }: { count: number; onRevoke: ()
     await load.reload();
     await onRevoke();
   });
-  return <Section title="Paired devices" sub="Revoking a session signs that device out, and forgets it if it was remembered. It must pair again to reconnect.">
-    <ErrorNote error={load.error} />
-    <ErrorNote error={action.error} />
-    {!load.data && !load.error && <div class="muted">Loading paired devices…</div>}
-    {load.data?.sessions.length === 0 && <div class="muted">No paired devices.</div>}
-    {load.data?.sessions.map((session) => <div key={session.id} style={{ display: "flex", gap: "var(--sp-3)", alignItems: "center", flexWrap: "wrap" }}>
-      <div style={{ flex: 1, minWidth: 180 }}>
-        <div>{session.label || "Unnamed device"} <Pill>{session.scope === "full" ? "Full access" : "Read-only"}</Pill>{session.remembered && <> <Pill kind="ok">Remembered</Pill></>}</div>
-        <div class="hint">Paired {new Date(session.createdAt).toLocaleString()} · Last seen {new Date(session.lastSeenAt).toLocaleString()}</div>
-        <div class="hint">Expires {new Date(session.expiresAt).toLocaleString()}</div>
-      </div>
-      <Button disabled={action.busy || !!load.error} onClick={() => void revoke(session.id)}>Revoke {session.label || "device"}</Button>
-    </div>)}
-    <div><Button disabled={load.loading || action.busy} onClick={() => void load.reload()}>Refresh devices</Button></div>
-  </Section>;
+  return <SettingGroup id="relay-sessions" title="Paired devices" sub="Revoking a session signs that device out, and forgets it if it was remembered. It must pair again to reconnect.">
+    {(load.error || action.error) && <div class="set-row" style={{ flexDirection: "column", alignItems: "stretch" }}><ErrorNote error={load.error} /><ErrorNote error={action.error} /></div>}
+    {!load.data && !load.error && <div class="set-row muted" style={{ fontSize: "var(--fs-sm)" }}>Loading paired devices…</div>}
+    {load.data?.sessions.length === 0 && <div class="set-row muted" style={{ fontSize: "var(--fs-sm)" }}>No paired devices.</div>}
+    {load.data?.sessions.map((session) => (
+      <Setting key={session.id} title={<>{session.label || "Unnamed device"} <Pill>{session.scope === "full" ? "Full access" : "Read-only"}</Pill>{session.remembered && <Pill kind="ok">Remembered</Pill>}</>}
+        sub={<>Paired {new Date(session.createdAt).toLocaleString()} · Last seen {new Date(session.lastSeenAt).toLocaleString()}<br />Expires {new Date(session.expiresAt).toLocaleString()}</>}
+        control={<Button disabled={action.busy || !!load.error} onClick={() => void revoke(session.id)}>Revoke {session.label || "device"}</Button>} />
+    ))}
+    <div class="set-row" style={{ justifyContent: "flex-end" }}><Button disabled={load.loading || action.busy} onClick={() => void load.reload()}>Refresh devices</Button></div>
+  </SettingGroup>;
 }

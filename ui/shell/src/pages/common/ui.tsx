@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Chip, Dialog, ErrorNote, Icon, Skeleton, Tile, textPx } from "@mini/kit";
 import { api } from "../../api/client";
 import { fallbackIcon, iconSource, svgDataUrl } from "./svg";
+import "./pages.css";
 
 /** Root of a page: fills the pane, positions sheets. */
 export function Page({ children }: { children?: ComponentChildren }) {
@@ -131,7 +132,7 @@ export function ConfirmDialog(props: {
 
 /** Row used by lists of things with an icon, text and trailing controls. */
 export function ListRow({ lead, title, sub, right, onClick, selected }: { lead?: ComponentChildren; title: ComponentChildren; sub?: ComponentChildren; right?: ComponentChildren; onClick?: () => void; selected?: boolean }) {
-  const common = { style: { display: "flex", alignItems: "center", gap: 12, padding: "10px 12px", borderRadius: 10, width: "100%", border: 0, textAlign: "left" as const, background: selected ? "var(--sel)" : "transparent" } };
+  const common = { class: "pg-row", style: { background: selected ? "var(--sel)" : "transparent" } };
   const body = (
     <>
       {lead}
@@ -142,7 +143,7 @@ export function ListRow({ lead, title, sub, right, onClick, selected }: { lead?:
       {right}
     </>
   );
-  return onClick ? <button type="button" class="row" onClick={onClick} {...common} style={{ ...common.style, height: "auto" }}>{body}</button> : <div {...common}>{body}</div>;
+  return onClick ? <button type="button" onClick={onClick} {...common} class="row pg-row" style={{ ...common.style, height: "auto" }}>{body}</button> : <div {...common}>{body}</div>;
 }
 
 export function BackLink({ label, onClick }: { label: string; onClick: () => void }) {

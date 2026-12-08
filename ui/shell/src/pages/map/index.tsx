@@ -67,7 +67,7 @@ export function MapPage(props: PageProps) {
             </div>
             <div style={{ display: "flex", gap: 22 }}>
               <Stat size={26} n={curTiles.length} label={curTiles.length === 1 ? "view" : "views"} />
-              <Stat size={26} n={curTiles.filter((t) => t.slot === "pane").length} label="panes" />
+              <Stat size={26} n={curTiles.filter((t) => t.slot === "pane").length} label={curTiles.filter((t) => t.slot === "pane").length === 1 ? "pane" : "panes"} />
               <Stat size={26} n={current.projects.length} label={current.projects.length === 1 ? "project" : "projects"} />
             </div>
             <div>

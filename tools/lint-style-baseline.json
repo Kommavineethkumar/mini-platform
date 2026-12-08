@@ -756,8 +756,7 @@
       "spacing": 1
     },
     "ui/shell/src/pages/common/ui.tsx": {
-      "radius": 1,
-      "spacing": 3
+      "spacing": 1
     },
     "ui/shell/src/pages/island/NotchIsland.tsx": {
       "color": 1

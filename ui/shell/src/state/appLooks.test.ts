@@ -4,9 +4,9 @@
 import { signal } from "@preact/signals";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { markReady, registerFrame } from "../frame/bridge";
-import { APP_LOOKS_KEY, APP_LOOKS_LS, APP_LOOKS_MAX, appLooks, appLooksFromSettings, effectiveLook, isAppId, lookMessages, parseAppLooks, resetAllAppLooks, resetAppLook, setAppLook, startAppLookBridge } from "./appLooks";
+import { APP_LOOKS_KEY, APP_LOOKS_LS, APP_LOOKS_MAX, appTextSize, appearanceMessage, appLooks, appLooksFromSettings, effectiveLook, isAppId, lookMessages, parseAppLooks, resetAllAppLooks, resetAppLook, setAppLook, startAppLookBridge } from "./appLooks";
 import { packById, setThemePack, userPacks } from "./themePack";
-import { ACCENTS, APPEARANCE_GRACE_MS, setAppearanceDepsForTests, syncAppearance } from "./appearance";
+import { ACCENTS, APPEARANCE_GRACE_MS, densityPref, setAppearanceDepsForTests, syncAppearance, transparencyPref } from "./appearance";
 
 let saved: [string, unknown][] = [];
 let clock = 1_000_000;
@@ -213,6 +213,38 @@ describe("the frame an app hears", () => {
       unregister();
       setThemePack(null);
       userPacks.value = [];
+    }
+  });
+});
+
+describe("Text size, density and Reduce transparency reach apps", () => {
+  it("appearanceMessage: null at the defaults, the multiplier and the two words otherwise", () => {
+    expect(appearanceMessage("default", "comfortable", "system")).toEqual({ textScale: null, density: null, transparency: null });
+    expect(appearanceMessage("larger", "compact", "reduced")).toEqual({ textScale: 1.3, density: "compact", transparency: "reduced" });
+    expect(appearanceMessage("small", "comfortable", "system").textScale).toBe(0.9);
+    expect(appearanceMessage("large", "comfortable", "system").textScale).toBe(1.15);
+  });
+
+  it("the bridge posts `appearance` when one of them changes, and only then", () => {
+    const posted: { type?: string; textScale?: unknown; density?: unknown; transparency?: unknown }[] = [];
+    const win = { postMessage: (m: (typeof posted)[number]) => { posted.push(m); } } as unknown as Window;
+    const { ctx, unregister } = registerFrame({ itemId: "i2", appId: "dev.d.app", win, hostOrigin: "", handler: () => {} });
+    const sent = () => posted.filter((m) => m.type === "appearance");
+    try {
+      startAppLookBridge(signal<"light" | "dark">("dark"));
+      markReady(ctx);
+      expect(sent()).toHaveLength(0);
+      appTextSize.value = "larger";
+      expect(sent().at(-1)).toMatchObject({ textScale: 1.3, density: null, transparency: null });
+      densityPref.value = "compact";
+      transparencyPref.value = "reduced";
+      expect(sent().at(-1)).toMatchObject({ textScale: 1.3, density: "compact", transparency: "reduced" });
+      const n = sent().length;
+      appLooks.value = { "dev.other.app": { accent: "pink" } };
+      expect(sent()).toHaveLength(n);
+    } finally {
+      unregister();
+      appTextSize.value = "default"; densityPref.value = "comfortable"; transparencyPref.value = "system"; appLooks.value = {};
     }
   });
 });

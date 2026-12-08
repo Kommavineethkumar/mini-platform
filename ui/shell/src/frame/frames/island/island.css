@@ -277,3 +277,6 @@
   :root[data-frame="island"] .is-pl[data-st="working"] .is-pd { background: CanvasText; outline: 2px dashed CanvasText; outline-offset: 1px; }
   :root[data-frame="island"] .is-well { border: 1px solid CanvasText; }
 }
+
+/* Sidebar colour (Appearance): the shell's tint (styles.css --shell-tint) washes this frame's own island, not the whole window. */
+:root[data-frame="island"] .is-isle { background-image: linear-gradient(var(--shell-tint), var(--shell-tint)); }

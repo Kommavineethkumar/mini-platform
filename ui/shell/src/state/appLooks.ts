@@ -8,12 +8,14 @@
 // (websites in the Browser never get either message), and an override never reaches another app.
 //
 // Theme stays global: a frame's theme also drives its `init`, the iframe's colour scheme and the shell-drawn pane chrome around
-// it, so a per-app theme would split one pane in two looks. Density has no shell → app message yet.
+// it, so a per-app theme would split one pane in two looks. Text size, density and Reduce transparency are global too and
+// ride the additive `appearance` message (and the `init` bundle), so every app built on the kit follows them.
 //
 // A theme pack (state/themePack.ts) rides the same bridge: every frame hears the pack's tokens in the additive `pack` message,
 // and the pack's accent in `accent` where the effective accent is the system's.
 import { effect, signal, type ReadonlySignal } from "@preact/signals";
-import { accentFor, accentPref, choose, contrastPref, isAccent, isContrast, onAppearanceSync, type Accent, type Contrast } from "./appearance";
+import { getTextSize, onTextSize, textScaleOf, type TextSize } from "@mini/kit";
+import { accentFor, accentPref, choose, contrastPref, densityPref, isAccent, isContrast, onAppearanceSync, transparencyPref, type Accent, type Contrast, type Density, type Transparency } from "./appearance";
 import { allFrames, onFrameReady, post, type FrameCtx } from "../frame/bridge";
 import { effectiveLook as glassLook } from "./glass";
 import { packAccent, packById, packTokens, themePackPref, type ThemePack } from "./themePack";
@@ -156,6 +158,22 @@ export function lookMessages(
   };
 }
 
+/** Text size as chosen on this device (kit `textScale.ts`), followed for the `appearance` message. */
+export const appTextSize = signal<TextSize>(getTextSize());
+onTextSize((s) => { appTextSize.value = s; });
+
+/**
+ * The additive `appearance` message for every app frame (CONTRACT § 5): Text size as a multiplier (null at the design size),
+ * Compact density and Reduce transparency (null for comfortable and for following the system).
+ */
+export function appearanceMessage(
+  size: TextSize = appTextSize.peek(), density: Density = densityPref.peek(), transparency: Transparency = transparencyPref.peek(),
+): { textScale: number | null; density: "compact" | null; transparency: "reduced" | null } {
+  const scale = textScaleOf(size);
+  return { textScale: scale === 1 ? null : scale, density: density === "compact" ? "compact" : null, transparency: transparency === "reduced" ? "reduced" : null };
+}
+const APPEARANCE_BASELINE = JSON.stringify({ textScale: null, density: null, transparency: null });
+
 let started = false;
 /**
  * Post each ready app frame its effective accent and contrast (store.ts starts it with the resolved theme). Per frame, a message
@@ -165,19 +183,22 @@ let started = false;
 export function startAppLookBridge(theme: ReadonlySignal<"light" | "dark">): void {
   if (started) return;
   started = true;
-  const sent = new WeakMap<FrameCtx, { accent: string; contrast: string; pack: string }>();
+  const sent = new WeakMap<FrameCtx, { accent: string; contrast: string; pack: string; appearance: string }>();
   const sendTo = (ctx: FrameCtx, t: "light" | "dark") => {
     const m = lookMessages(ctx.appId, t);
-    const prev = sent.get(ctx) ?? BASELINE;
-    const a = JSON.stringify(m.accent), c = JSON.stringify(m.contrast), p = JSON.stringify(m.pack);
+    const look = appearanceMessage();
+    const prev = sent.get(ctx) ?? { ...BASELINE, appearance: APPEARANCE_BASELINE };
+    const a = JSON.stringify(m.accent), c = JSON.stringify(m.contrast), p = JSON.stringify(m.pack), ap = JSON.stringify(look);
     if (p !== prev.pack) post(ctx, { type: "pack", ...m.pack });
     if (a !== prev.accent) post(ctx, { type: "accent", ...m.accent });
     if (c !== prev.contrast) post(ctx, { type: "contrast", ...m.contrast });
-    sent.set(ctx, { accent: a, contrast: c, pack: p });
+    if (ap !== prev.appearance) post(ctx, { type: "appearance", ...look });
+    sent.set(ctx, { accent: a, contrast: c, pack: p, appearance: ap });
   };
   effect(() => {
     // Subscribe to every input; the posts read them with peek.
     void accentPref.value; void contrastPref.value; void appLooks.value; void themePackPref.value; void glassLook.value;
+    void appTextSize.value; void densityPref.value; void transparencyPref.value;
     const t = theme.value;
     for (const ctx of allFrames()) if (ctx.ready) sendTo(ctx, t);
   });

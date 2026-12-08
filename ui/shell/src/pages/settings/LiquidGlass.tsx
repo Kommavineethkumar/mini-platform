@@ -72,7 +72,7 @@ export function LiquidGlassGroup() {
         <Setting id="glass-clarity" title="Clarity" sub="How much of what is behind the glass shows through." help="At 100% the glass is as clear as it can be while every text stays readable over any picture. Lower frosts it further. Increase Contrast in macOS tints the glass more."
           control={<Slider label="Clarity" value={glassClarity.value} max={100} unit="%" onInput={setGlassClarity} />} />
         <Setting id="glass-tint" title="Tint" sub="Color the glass."
-          control={<Select<GlassTint> label="Tint" width={180} value={tint} onChange={setGlassTint} options={[{ value: "none", label: "None" }, { value: "dark", label: "Dark" }, { value: "light", label: "Light" }, { value: "accent", label: "Accent" }]} />} />
+          control={<Select<GlassTint> ariaLabel="Tint" width={180} value={tint} onChange={setGlassTint} options={[{ value: "none", label: "None" }, { value: "dark", label: "Dark" }, { value: "light", label: "Light" }, { value: "accent", label: "Accent" }]} />} />
         {tint !== "none" && <Setting id="glass-tint-strength" title="Tint strength" sub="How much color the glass takes."
           control={<Slider label="Tint strength" value={glassTintStrength.value} max={100} unit="%" onInput={setGlassTintStrength} />} />}
         <Setting id="glass-motion" title="Glass motion" sub="Reduced stops springs and pulses on glass." help="Mini also stops them whenever your Motion setting or macOS asks for reduced motion."

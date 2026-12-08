@@ -170,3 +170,6 @@
   :root[data-frame="ruler"] .ruler-field:focus-within { border-color: Highlight; }
   :root[data-frame="ruler"] .ruler[data-open] { border-right: 1px solid CanvasText; }
 }
+
+/* Sidebar colour (Appearance): the shell's tint (styles.css --shell-tint) washes this frame's own ruler, not the whole window. */
+:root[data-frame="ruler"] .ruler { background-image: linear-gradient(var(--shell-tint), var(--shell-tint)); }
