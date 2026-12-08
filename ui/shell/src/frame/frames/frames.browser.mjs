@@ -28,7 +28,7 @@
 // the most that must fit in that. Each unit prints its seconds, and a WARN line when it passes 24.
 //
 // FRAME_PACKS=<id,id> visits only those packs (unset: all). The runner kills a file after 90 s, so package.json runs the harness
-// as three shards, frames.<shard>.browser.mjs, each setting FRAME_PACKS and importing this file; only the first keeps
+// as five shards, frames.<shard>.browser.mjs, each setting FRAME_PACKS and importing this file; only the first keeps
 // FRAME_SELFTEST's checks (the others set FRAME_SKIP_SELFTEST=1), so they run once. FRAME_SELFTEST=1 (exactly "1") also
 // runs two checks on the classic shell, then negative controls that must each find a planted fault (a 3000px-wide element, a
 // 10x10px button in the chrome, a selector matching no control, an inert chrome, focus lost when the window narrows); a control
@@ -2066,6 +2066,9 @@ async function openLab(page, opts) {
   });
   // A chrome with no control is a finding for the checks to report, so a timeout here is not an error of its own.
   await page.waitForFunction((sel) => window.__chrome(sel).length > 0, CONTROLS, { timeout: 5000 }).catch(() => {});
+  // The stage arrives with a 260ms slide and scale (magnet.css stage-magnet-in); measured before it ends, its edges are off by a
+  // few pixels. A stage that never settles is left for the checks to report.
+  await page.waitForFunction(() => (document.querySelector('.shell > .main')?.getAnimations() ?? []).every((a) => a.playState === 'finished'), undefined, { timeout: 3000 }).catch(() => {});
   await twoFrames(page);
 }
 
