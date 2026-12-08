@@ -100,30 +100,30 @@ export function VoiceSettings(props: PageProps) {
         <Setting id="voice-shortcut" title="Talk shortcut" sub="Hold to talk, let go to send." help="A quick press keeps listening. It works wherever Mini has the keyboard; on the desktop it works from other apps too."
           control={<ShortcutField value={prefs.shortcut} onChange={(shortcut) => save({ shortcut })} />} />
         <Setting id="voice-input" title="Input device" sub="The microphone to record from."
-          control={<Select label="Input device" width={220} value={prefs.inputDevice} options={inputOptions} onChange={(inputDevice) => save({ inputDevice })} />} />
+          control={<Select ariaLabel="Input device" width={220} value={prefs.inputDevice} options={inputOptions} onChange={(inputDevice) => save({ inputDevice })} />} />
         <Setting id="voice-engine" title="Speech engine" sub="Who turns your voice into words." help="Automatic picks a speech model from Settings › Models, else the browser's own recognition. Audio goes only to the provider you pick."
-          control={<Select label="Speech engine" width={220} value={prefs.provider} options={engineOptions(providers.data ?? [], prefs.provider)} onChange={(provider) => save({ provider })} />} />
+          control={<Select ariaLabel="Speech engine" width={220} value={prefs.provider} options={engineOptions(providers.data ?? [], prefs.provider)} onChange={(provider) => save({ provider })} />} />
         <Setting id="voice-noise" title="Ignore noise and echo" sub="A fan or Mini's own voice does not count as you." help="Voice learns the room's noise and raises its threshold while Mini speaks, so only you can start or interrupt a turn."
           control={<Toggle label="Ignore noise and echo" on={prefs.noiseGate} onChange={(noiseGate) => save({ noiseGate })} />} />
         <Setting id="voice-autosend" title="Send after I stop talking" sub="Sends after two seconds of silence."
           control={<Toggle label="Send after I stop talking" on={prefs.autoSend} onChange={(autoSend) => save({ autoSend })} />} />
         <Setting id="voice-wake" title="When a session starts" sub="Listen at once, or wait for a tap."
-          control={<Select label="When a session starts" width={160} value={prefs.wake} options={[{ value: "listen", label: "Listen at once" }, { value: "tap", label: "Wait for a tap" }]} onChange={(wake) => save({ wake: wake as VoicePrefs["wake"] })} />} />
+          control={<Select ariaLabel="When a session starts" width={160} value={prefs.wake} options={[{ value: "listen", label: "Listen at once" }, { value: "tap", label: "Wait for a tap" }]} onChange={(wake) => save({ wake: wake as VoicePrefs["wake"] })} />} />
       </SettingGroup>
       <SettingGroup title="Speaking">
         <Setting id="voice-speak" title="Speak replies" sub={canSpeak ? "Read confirmations and answers aloud." : "This window has no speech synthesis."}
           control={<Toggle label="Speak replies" on={prefs.speakReplies} disabled={!canSpeak} onChange={(speakReplies) => save({ speakReplies })} />} />
         <Setting id="voice-voice" title="Voice" sub="The voice Mini speaks with."
-          control={<Select label="Voice" width={220} value={prefs.voice} options={voiceOptions} disabled={!canSpeak} onChange={(voice) => save({ voice })} />} />
+          control={<Select ariaLabel="Voice" width={220} value={prefs.voice} options={voiceOptions} disabled={!canSpeak} onChange={(voice) => save({ voice })} />} />
         <Setting id="voice-rate" title="Speaking rate" sub="1× is normal speed."
           control={<div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}>
-            <Select label="Speaking rate" width={100} value={String(VOICE_RATES.includes(prefs.rate) ? prefs.rate : 1)} options={VOICE_RATES.map((r) => ({ value: String(r), label: `${r}×` }))} disabled={!canSpeak} onChange={(r) => save({ rate: Number(r) })} />
+            <Select ariaLabel="Speaking rate" width={100} value={String(VOICE_RATES.includes(prefs.rate) ? prefs.rate : 1)} options={VOICE_RATES.map((r) => ({ value: String(r), label: `${r}×` }))} disabled={!canSpeak} onChange={(r) => save({ rate: Number(r) })} />
             <Button size="sm" icon="play" disabled={!canSpeak} onClick={preview}>Preview</Button>
           </div>} />
         <Setting id="voice-narrate" title="Say what it is doing" sub="A short “On it.” while the agent works."
           control={<Toggle label="Say what it is doing" on={prefs.narrate} disabled={!canSpeak || !prefs.speakReplies} onChange={(narrate) => save({ narrate })} />} />
         <Setting id="voice-after" title="After Mini answers" sub="Close, or keep listening."
-          control={<Select label="After Mini answers" width={160} value={prefs.afterReply} options={[{ value: "close", label: "Close" }, { value: "listen", label: "Keep listening" }]} onChange={(afterReply) => save({ afterReply: afterReply as VoicePrefs["afterReply"] })} />} />
+          control={<Select ariaLabel="After Mini answers" width={160} value={prefs.afterReply} options={[{ value: "close", label: "Close" }, { value: "listen", label: "Keep listening" }]} onChange={(afterReply) => save({ afterReply: afterReply as VoicePrefs["afterReply"] })} />} />
       </SettingGroup>
       <ErrorNote error={act.error ?? load.error} />
     </>

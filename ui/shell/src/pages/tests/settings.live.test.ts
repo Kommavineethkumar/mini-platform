@@ -102,8 +102,8 @@ describe("Appearance: sidebar color", () => {
     vi.spyOn(api, "coreSettings").mockResolvedValue({ appearance: "dark" });
     const save = vi.spyOn(api, "saveCoreSettings").mockResolvedValue({} as never);
     await mount(Appearance);
-    const label = [...root.querySelectorAll("label")].find((l) => l.textContent === "Sidebar color")!;
-    const select = root.querySelector(`#${label.htmlFor}`) as HTMLSelectElement;
+    // One title per row: the select is named by aria-label, not by a second visible label (B02).
+    const select = root.querySelector('select[aria-label="Sidebar color"]') as HTMLSelectElement;
     expect([...select.options].map((o) => o.value)).toEqual(["clear", "orange", "green", "blue"]);
     await act(async () => { select.value = "green"; select.dispatchEvent(new Event("change", { bubbles: true })); });
     await settle();

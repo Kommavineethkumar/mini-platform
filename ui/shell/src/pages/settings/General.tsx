@@ -41,7 +41,7 @@ export function General(props: PageProps) {
               onChange={(on) => void act.run(() => cs.save("general.reopenWindowsAndTabs", on))} />} />
           <Setting id="layout-mode" title="Layout mode" sub={layoutMode.value === "shell" ? "Workspace shows everything." : `${mode?.hint ?? mode?.label}.`}
             help={layoutMode.value === "shell" ? `Workspace shows the sidebar, panes and every app. The others give one app the whole window; ${keys}` : `${mode?.hint}. ${keys}`}
-            control={<Select<LayoutMode> label="Layout mode" width={180} value={layoutMode.value} onChange={setLayoutMode}
+            control={<Select<LayoutMode> ariaLabel="Layout mode" width={180} value={layoutMode.value} onChange={setLayoutMode}
               options={LAYOUT_MODES.filter((m) => m.id === "shell" || m.id === layoutMode.value || surfaceAppFor(m.id, installedApps.value)).map((m) => ({ value: m.id, label: m.label }))} />} />
           <Setting id="my-layout" title="My layout" sub={!hasSavedEdits.value ? "Change spacing, sizes, order and what shows, anywhere in Mini." : layoutEditSaved.value.enabled ? "On: your edited layout is in use." : "Off: Mini uses its original layout. Your edits are kept."}
             help={`Press ${formatShortcut("Mod+Shift+E")} anywhere, or the layout button in the top bar.`}
@@ -51,7 +51,7 @@ export function General(props: PageProps) {
                 ? <Button kind="ghost" onClick={() => void revertToOriginal()}>Revert to original</Button>
                 : <Button kind="ghost" onClick={() => void setLayoutEnabled(true)}>Use my layout</Button>)}
             </span>} />
-          <Setting id="welcome-tour" title="Welcome tour" sub="Run first-time setup again." control={<Button kind="primary" onClick={() => props.navigate("onboarding")}>Replay</Button>} />
+          <Setting id="welcome-tour" title="Welcome tour" sub="Run first-time setup again." control={<Button onClick={() => props.navigate("onboarding")}>Replay</Button>} />
         </SettingGroup>
       )}
       {!loading && (
