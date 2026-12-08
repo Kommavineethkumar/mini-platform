@@ -367,7 +367,7 @@ function ReviewPane(p: ReviewPanelProps) {
             checkReply={checkReply} reply={sendReply} replyMessage={id => replyStatus?.key === replyStatusKey(id) ? replyStatus.message : undefined}
             savedReply={savedReply} keepReply={savedReplyReady ? keepReply : undefined} restoreReply={restoreReply} removeReply={removeReply}
             busy={busy} />
-          : p.local ? <Share {...p} local={p.local} client={p.client} busy={busy} run={run} />
+          : p.local ? <Share key={JSON.stringify([p.client.account, p.draftWorkspace])} {...p} local={p.local} client={p.client} busy={busy} run={run} />
           : <EmptyPanel size="compact" icon={null} title="Open a PDF to share it for review, or open a review link." />}
         {saved && <section aria-label="Saved review draft">
           {saved.state === "pending"
@@ -495,20 +495,28 @@ export function Fallback({ page, text, reason }: { page: number; text?: { text: 
 function Share(p: ReviewPanelProps & { local: NonNullable<ReviewPanelProps["local"]>; client: ReviewClient; busy: boolean; run: (fn: () => Promise<void>) => Promise<void> }) {
   const [projects, setProjects] = useState<ProjectChoice[] | null>(null);
   const [project, setProject] = useState("");
-  const [listing, setListing] = useState<{ project: string; reviews: { id: string; title: string; latestRevision: number }[] } | null>(null);
-  const reviews = listing?.project === project ? listing.reviews : [];
+  const [listing, setListing] = useState<{ project: string; reviews: { id: string; title: string; latestRevision: number }[] | null } | null>(null);
+  const [listAttempt, setListAttempt] = useState(0);
+  const currentList = listing?.project === project ? listing : null;
+  const reviews = currentList?.reviews ?? [];
   const [target, setTarget] = useState("new");
   const [title, setTitle] = useState(p.local.title);
-  useEffect(() => { void p.projects().then((c) => { setProjects(c); setProject(c[0]?.projectId ?? ""); }, () => setProjects([])); }, []);
+  useEffect(() => {
+    let current = true;
+    void p.projects().then((c) => {
+      if (current) { setProjects(c); setProject(c[0]?.projectId ?? ""); }
+    }, () => { if (current) setProjects([]); });
+    return () => { current = false; };
+  }, []);
   useEffect(() => {
     if (!project) return;
     let current = true;
     void p.client.list(project).then(
       ({ reviews }) => { if (current) setListing({ project, reviews }); },
-      () => { if (current) setListing(null); },
+      () => { if (current) setListing({ project, reviews: null }); },
     );
     return () => { current = false; };
-  }, [project]);
+  }, [project, listAttempt]);
   const changeProject = (next: string) => {
     if (next === project) return;
     setTarget("new");
@@ -520,7 +528,7 @@ function Share(p: ReviewPanelProps & { local: NonNullable<ReviewPanelProps["loca
   const bytes = p.local.bytes;
   const plan = sharePlan(p.local.name, bytes.length, p.local.texts);
   const existing = reviews.find((r) => r.id === target);
-  const canShare = !p.busy && !plan.tooBig && !!project && (target === "new" ? !!title.trim() : !!existing);
+  const canShare = !p.busy && !plan.tooBig && !!project && !!currentList?.reviews && (target === "new" ? !!title.trim() : !!existing);
   const send = () => p.run(async () => {
     const body = uploadBody(plan, bytes, p.local.texts);
     const view = existing ? await p.client.revise(existing.id, existing.latestRevision, body) : await p.client.share(project, title.trim(), body);
@@ -533,10 +541,15 @@ function Share(p: ReviewPanelProps & { local: NonNullable<ReviewPanelProps["loca
         {(projects ?? []).map((c) => <option key={c.projectId} value={c.projectId}>{c.label}</option>)}
       </select>
       <label for="share-target">Share as</label>
-      <select id="share-target" value={target} disabled={p.busy} onChange={(e) => setTarget((e.currentTarget as HTMLSelectElement).value)}>
+      <select id="share-target" value={target} disabled={p.busy || !currentList?.reviews} onChange={(e) => setTarget((e.currentTarget as HTMLSelectElement).value)}>
         <option value="new">A new review</option>
         {reviews.map((r) => <option key={r.id} value={r.id}>Revision {r.latestRevision + 1} of “{r.title}”</option>)}
       </select>
+      {project && !currentList && <p role="status">Checking reviews in this project…</p>}
+      {currentList?.reviews === null && <div>
+        <p role="alert">Could not verify reviews in this project.</p>
+        <LinkButton size="inline" disabled={p.busy} onClick={() => { setListing(null); setListAttempt(value => value + 1); }}>Retry reviews</LinkButton>
+      </div>}
       {target === "new" && <><label for="share-title">Title</label><input id="share-title" class="inp" value={title} maxLength={120} readOnly={p.busy} onInput={(e) => setTitle((e.currentTarget as HTMLInputElement).value)} /></>}
       <section class="leaves" aria-label="What leaves this device">
         <h3 class="notes-h">What leaves this device</h3>

@@ -499,9 +499,39 @@ describe("share a review to the selected project", () => {
       await choose("share-project", "beta");
       expect(select("share-target").value).toBe("new");
       expect(select("share-target").textContent).not.toContain("alpha existing review");
-      await submit(must(host.querySelector<HTMLFormElement>("form.share"), "element"));
+      const form = must(host.querySelector<HTMLFormElement>("form.share"), "element");
+      expect(host.textContent).toContain("Checking reviews in this project");
+      await submit(form);
+      expect(request.mock.calls.filter((c) => c[1] === "POST")).toEqual([]);
+      await act(async () => { resolveBeta(list("beta")); });
+      await vi.waitFor(() => expect(select("share-target").textContent).toContain("beta existing review"));
+      await submit(form);
       expect(request.mock.calls.filter((c) => c[1] === "POST").map((c) => c[2])).toEqual(["/projects/beta/document-reviews"]);
     } finally { resolveBeta(list("beta")); }
+  });
+
+  it("retries the exact project after a failed review list before allowing publication", async () => {
+    let checks = 0;
+    const request = vi.fn(async (_account: string, method: string, path: string, _body?: unknown) => {
+      if (method === "POST") return view;
+      expect(path).toBe("/projects/alpha/document-reviews");
+      if (++checks === 1) throw new Error("Fixture list unavailable");
+      return list("alpha");
+    });
+    await mount(request as unknown as PortalApi["request"]);
+    const form = must(host.querySelector<HTMLFormElement>("form.share"), "element");
+    await vi.waitFor(() => expect(host.textContent).toContain("Could not verify reviews in this project"));
+    expect(form.querySelector<HTMLButtonElement>('[type="submit"]')?.disabled).toBe(true);
+    await submit(form);
+    expect(request.mock.calls.filter(call => call[1] === "POST")).toEqual([]);
+    const retry = must([...form.querySelectorAll("button")].find(button => button.textContent === "Retry reviews"), "Retry reviews");
+    await act(async () => { retry.click(); });
+    await vi.waitFor(() => expect(select("share-target").textContent).toContain("alpha existing review"));
+    expect(checks).toBe(2);
+    expect(request.mock.calls.filter(call => call[1] === "POST")).toEqual([]);
+    await choose("share-target", "review_alpha");
+    await submit(form);
+    expect(request.mock.calls.filter(call => call[1] === "POST").map(call => call[2])).toEqual(["/document-reviews/review_alpha/revisions"]);
   });
 
   it("ignores a late project response and revises only the matching selected review", async () => {
