@@ -376,6 +376,7 @@ function EarlierDrafts(p: { kv: Kv; workspace: string; scope: string; author: st
   const [page, setPage] = useState<number | null>(null);
   const [result, setResult] = useState<Awaited<ReturnType<typeof loadEarlierDrafts>> | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const [readFailed, setReadFailed] = useState(false);
   const [review, setReview] = useState<{ session: string; draft: Draft } | null>(null);
   const [discarding, setDiscarding] = useState(false);
   const discardPending = useRef(false);
@@ -384,11 +385,11 @@ function EarlierDrafts(p: { kv: Kv; workspace: string; scope: string; author: st
     if (page === null) return;
     let live = true;
     loadEarlierDrafts(p.kv, p.workspace, p.scope, p.author, p.session, page).then(value => {
-      if (live) setResult(value);
-    }, () => { if (live) setProblem("Mini could not read your earlier drafts on this device."); });
+      if (live) { setResult(value); setReadFailed(false); }
+    }, () => { if (live) { setResult(null); setReadFailed(true); } });
     return () => { live = false; };
   }, [page, p.kv, p.workspace, p.scope, p.author, p.session, refresh]);
-  const changePage = (next: number | null) => { setReview(null); setResult(null); setProblem(null); setPage(next); };
+  const changePage = (next: number | null) => { setReview(null); setResult(null); setProblem(null); setReadFailed(false); setPage(next); };
   const confirmDiscard = async () => {
     if (!review || discardPending.current || review.session === p.session) return;
     discardPending.current = true;
@@ -401,6 +402,7 @@ function EarlierDrafts(p: { kv: Kv; workspace: string; scope: string; author: st
       setDiscarding(false);
       setReview(null);
       setResult(null);
+      setReadFailed(false);
       setRefresh(v => v + 1);
     }
   };
@@ -410,7 +412,13 @@ function EarlierDrafts(p: { kv: Kv; workspace: string; scope: string; author: st
     <h3>Earlier workshop drafts</h3>
     <p class="chat-note">These are local copies. You can copy the text or discard a local copy. Neither changes the shared workshop.</p>
     <ErrorNote error={problem} />
-    {!problem && !result && <p class="chat-note" role="status">Reading your earlier drafts…</p>}
+    {readFailed ? <>
+      <ErrorNote error="Mini could not read your earlier drafts on this device." />
+      <Button size="sm" kind="ghost" disabled={discarding} onClick={() => {
+        setReadFailed(false);
+        setRefresh(v => v + 1);
+      }}>Retry earlier drafts</Button>
+    </> : !result && <p class="chat-note" role="status">Reading your earlier drafts…</p>}
     {result && !result.groups.length && <p class="chat-note" role="status">No earlier drafts on this page.</p>}
     {result?.groups.map(({ session, drafts }) => <div key={session}>
       <h4>{titles.find(s => s.id === session)?.title ?? `Earlier workshop · ${new Date(drafts[0].at).toLocaleDateString()}`}</h4>
