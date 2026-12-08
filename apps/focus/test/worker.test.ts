@@ -4,7 +4,7 @@ import worker from "../src/worker";
 function fake(options: {legacy?: boolean; failGuard?: boolean} = {}) {
  const store=new Map<string,unknown>();
  const notifications: unknown[]=[];
- const ctx:WorkerCtx={actor:{kind:"user"},context:{workspace:"local:one"},settings:{},log(){},invoke:async()=>{throw new Error("unexpected")},async cap(cap,op,args: any):Promise<any>{ if(cap === "notify") { notifications.push(args); return {}; } if(op === "setGuarded" && options.legacy) throw new Error("Unknown capability op storage.kv/setGuarded"); if(op === "setGuarded" && options.failGuard) throw new Error("Workspace changed"); if(op === "compareExchange") { const swapped=JSON.stringify(store.get(args.key)) === JSON.stringify(args.expected.value); if(swapped) store.set(args.key,args.replacement.value); return {swapped}; } if(op === "get") return {value:store.get(args.key)}; if(op === "set" || op === "setGuarded") {store.set(args.key,args.value);return {}; } throw new Error("unexpected"); }};
+ const ctx:WorkerCtx={actor:{kind:"user"},context:{workspace:"local:one"},settings:{},log(){},invoke:async()=>{throw new Error("unexpected")},async cap(cap,op,args: any):Promise<any>{ if(cap === "notify") { notifications.push(args); return {}; } if(op === "setGuarded" && options.legacy) throw new Error("Unknown capability op storage.kv/setGuarded"); if(op === "setGuarded" && options.failGuard) throw new Error("Workspace changed"); if(op === "compareExchange" && options.legacy) throw new Error("Unknown capability op storage.kv/compareExchange"); if(op === "compareExchange" && options.failGuard) throw new Error("Workspace changed"); if(op === "compareExchange") { const swapped=JSON.stringify(store.get(args.key)) === JSON.stringify(args.expected.value); if(swapped) store.set(args.key,args.replacement.value); return {swapped}; } if(op === "get") return {value:store.get(args.key)}; if(op === "set" || op === "setGuarded") {store.set(args.key,args.value);return {}; } throw new Error("unexpected"); }};
  return Object.assign(ctx,{store,notifications});
 }
 describe("focus sessions",()=>{
@@ -22,4 +22,20 @@ describe("focus sessions",()=>{
  it("falls back when guarded storage is unsupported",async()=>{const c=fake({legacy:true});await worker["focus.session.start.v1"]({expectedWorkspace:"local:one"},c);expect(c.store.has("focus.session")).toBe(true);});
  it("does not fall back on a guarded storage failure",async()=>{const c=fake({failGuard:true});await expect(worker["focus.session.start.v1"]({expectedWorkspace:"local:one"},c)).rejects.toThrow("Workspace changed");expect(c.store.has("focus.session")).toBe(false);});
  it("cancels a session without a completion notification",async()=>{const c=fake();await worker["focus.session.start.v1"]({},c);await worker["focus.session.cancel.v1"]({},c);expect(await worker["focus.session.status.v1"]({},c)).toMatchObject({session:{status:"cancelled"},todayCount:0});expect(c.notifications).toHaveLength(1);});
+});
+
+it("claims an idle Focus session once across concurrent worker callers", async () => {
+  const c = fake();
+  const start = worker["focus.session.start.v1"];
+  const results = await Promise.allSettled([
+    start({ title: "First view's plan", minutes: 25, expectedWorkspace: "local:one" }, c),
+    start({ title: "Second view's plan", minutes: 50, expectedWorkspace: "local:one" }, c),
+  ]);
+  expect(results.filter(r => r.status === "fulfilled")).toHaveLength(1);
+  expect(results.filter(r => r.status === "rejected")).toEqual([
+    { status: "rejected", reason: expect.objectContaining({ code: "conflict", message: "A focus block is already active" }) },
+  ]);
+  const winner = results.find(r => r.status === "fulfilled");
+  expect(c.store.get("focus.session")).toEqual((winner?.value as { session: unknown }).session);
+  expect(c.notifications).toHaveLength(1);
 });
