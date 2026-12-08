@@ -2180,6 +2180,31 @@ describe("Comments on frames", () => {
     ]);
   });
 
+  it("submits one fallback Canvas comment for Enter and submit in the same tick", async () => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf();
+    await mount(teamScope("member"));
+    await tick(40);
+    await pickFrame(1);
+    await click(commentButton());
+    await fillFrame(1, "Exactly one comments submission");
+    const input = must(field("Comment on Frame 1"));
+    const form = must(input.closest("form"));
+    const room = net.room(FEEDBACK_ROOM);
+    room.pause();
+    try {
+      await act(() => {
+        input.dispatchEvent(new KeyboardEvent("keydown", { key:"Enter", bubbles:true, cancelable:true }));
+        form.dispatchEvent(new Event("submit", { bubbles:true, cancelable:true }));
+      });
+      expect(room.waiting).toBe(1);
+    } finally { room.resume(); }
+    await tick(70);
+    expect(notes.entries().map(x => x.value)).toMatchObject([{ frame:"asha1:1", text:"Exactly one comments submission" }]);
+    expect(room.log).toHaveLength(1);
+  });
+
   it("does not clear a different frame's draft when the first frame's send is acknowledged late", async () => {
     const asha = await teammate();
     await twoFrames(asha);

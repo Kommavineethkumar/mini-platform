@@ -342,14 +342,16 @@ function Composer(p: {
   readOnly?: boolean; onCancel?(): void; cancelLabel?: string; autoFocus?: boolean; inputRef?: { current: HTMLTextAreaElement | null };
 }) {
   const [busy, setBusy] = useState(false);
+  const submitting = useRef(false);
   const own = useRef<HTMLTextAreaElement>(null);
   const ref = p.inputRef ?? own;
   useEffect(() => { if (p.autoFocus) ref.current?.focus(); }, []);
   const go = async () => {
     const text = p.draft.trim();
-    if (p.readOnly || busy || textProblem(text)) return;
+    if (p.readOnly || submitting.current || textProblem(text)) return;
+    submitting.current = true;
     setBusy(true);
-    try { await p.onSubmit(text); } finally { setBusy(false); }
+    try { await p.onSubmit(text); } finally { submitting.current = false; setBusy(false); }
   };
   return (
     <form class="chat-compose" aria-label={p.label} onSubmit={(e) => { e.preventDefault(); void go(); }}>
