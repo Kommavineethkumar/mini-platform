@@ -1,4 +1,4 @@
-import { useMemo, useState } from "preact/hooks";
+import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Bars, Button, Card, Icon, IconButton, Pill, Select, Sheet, Table } from "@mini/kit";
 import * as api from "../portal";
 import { Async, CopyButton, EmptyState, Note, Page, SearchBox, copyText, downloadText, toast, useBusy, useDebounced, useResource, Who, PageHead } from "../kitx";
@@ -17,7 +17,16 @@ function targetText(r: AuditRow): string {
 
 export function Audit() {
   const s = useSession();
+  return <ScopedAudit key={JSON.stringify([s.account, s.org.id])} session={s} />;
+}
+
+function ScopedAudit({ session: s }: { session: ReturnType<typeof useSession> }) {
   const org = bare(s.org.id);
+  const active = useRef(false);
+  useLayoutEffect(() => {
+    active.current = true;
+    return () => { active.current = false; };
+  }, []);
   const [actor, setActor] = useState("");
   const [action, setAction] = useState("");
   const [range, setRange] = useState("24h");
@@ -35,14 +44,17 @@ export function Audit() {
 
   /** The portal's own export (up to AUDIT_EXPORT_MAX rows) when it has one, otherwise the rows shown. */
   const exportCsv = () => wrapExport(async () => {
+    if (!active.current) return;
     const name = csvFileName("audit", s.org.name);
     let csv: string | null = null, server = false;
     try { csv = await api.auditCsvExport(org, { ...filter(), limit: AUDIT_EXPORT_MAX }); server = csv !== null; } catch { /* fall back to the rows on screen */ }
+    if (!active.current) return;
     if (csv === null) csv = auditCsv(rows, s.nameOf);
     const count = server ? Math.max(0, csvRecords(csv) - 1) : rows.length;
     const what = `${count} event${count === 1 ? "" : "s"}`;
     if (downloadText(name, csv)) { toast(server ? `Exported ${what} to ${name}` : `Exported the ${what} shown to ${name}`); return; }
-    toast(await copyText(csv) ? "Downloads are blocked here. Copied the CSV instead." : "Could not export. Try again from a full-page Portal view.", "error");
+    const copied = await copyText(csv);
+    if (active.current) toast(copied ? "Downloads are blocked here. Copied the CSV instead." : "Could not export. Try again from a full-page Portal view.", "error");
   });
 
   const hourly = useMemo(() => hourlyBuckets(rows.map((r) => r.at)), [rows]);

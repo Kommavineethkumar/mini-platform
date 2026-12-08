@@ -1,0 +1,43 @@
+// @vitest-environment happy-dom
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, expect, it, vi } from "vitest";
+
+const fixture = vi.hoisted(() => ({ account: "first", list: vi.fn(), export: vi.fn(), download: vi.fn(), copy: vi.fn(), toast: vi.fn() }));
+vi.mock("./portal", async (orig) => ({
+  ...(await orig<typeof import("./portal")>()), audit: fixture.list, auditCsvExport: fixture.export,
+}));
+vi.mock("./session", () => ({
+  useSession: () => ({ account: fixture.account, org: { id: "org_fixture", name: "Fixture workspace" }, people: [], nameOf: () => "Fixture person" }),
+}));
+vi.mock("./kitx", async (orig) => ({
+  ...(await orig<typeof import("./kitx")>()), downloadText: fixture.download, copyText: fixture.copy, toast: fixture.toast,
+}));
+
+const { Audit } = await import("./sections/Audit");
+const root = document.createElement("div");
+document.body.append(root);
+afterEach(() => { render(null, root); vi.resetAllMocks(); });
+const paint = () => act(async () => { render(h(Audit, {}), root); });
+const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label)!;
+
+it("never downloads or copies an old account's export after switching accounts on the same organization ID", async () => {
+  fixture.account = "first";
+  const row = { id: "reviewed-event", action: "fixture.account.first", at: Date.now(), actorKind: "system", targetKind: "fixture", targetId: "one" };
+  fixture.list.mockImplementation(async () => fixture.account === "first" ? [row] : []);
+  let finish!: (s: string | null) => void;
+  fixture.export.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  fixture.download.mockReturnValue(true);
+  await paint();
+  await vi.waitFor(() => expect(button("Export CSV")?.disabled).toBe(false));
+  await act(() => { button("Export CSV").click(); });
+  expect(fixture.export).toHaveBeenCalledTimes(1);
+  fixture.account = "second";
+  await paint();
+  await act(async () => { finish("action\nfixture.account.first"); });
+  expect(fixture.download).not.toHaveBeenCalled();
+  expect(fixture.copy).not.toHaveBeenCalled();
+  expect(fixture.toast).not.toHaveBeenCalled();
+  expect(root.textContent).not.toContain("fixture.account.first");
+  expect(fixture.list).toHaveBeenCalledTimes(2);
+});
