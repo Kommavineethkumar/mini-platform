@@ -206,7 +206,7 @@ function CatalogCard({ entry: e, tree, installedApp, onOpen, onGet, onUpdate, se
       <div class="lib-top">
         <AppIcon icon={e.icon} appId={e.installed ? e.packageId : undefined} name={e.name} category={e.category} size={40} />
         <div class="lib-name">
-          <button type="button" class="lib-open" data-grid-focus tabIndex={tabIndex} title={e.name} aria-haspopup="dialog" aria-describedby={`${id}-by ${id}-sum`} onClick={onOpen}>{e.name}</button>
+          <button type="button" class="lib-open" data-grid-focus tabIndex={tabIndex} title={e.name} aria-haspopup="dialog" aria-describedby={`${id}-by ${id}-sum`} onClick={onOpen}><span class="lib-open-t">{e.name}</span></button>
           <div id={`${id}-by`} class="lib-by muted">{entryByline(e, tree)}</div>
         </div>
         <UpdateButton appId={e.packageId} offer={offerFromEntry(e)} tabIndex={tabIndex} />
