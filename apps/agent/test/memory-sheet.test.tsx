@@ -25,7 +25,7 @@ const commits: Commit[] = [
 ];
 
 function make(settings: Record<string, unknown> = {}, memory: Partial<UiState["memory"]> = {}) {
-  const c = { mini: { settings }, closeMemory: vi.fn(), tidyMemory: vi.fn(async () => {}), undoTidy: vi.fn(async () => {}) };
+  const c = { mini: { settings }, exportMemory: vi.fn<(format: "markdown" | "json") => Promise<string>>(), closeMemory: vi.fn(), tidyMemory: vi.fn(async () => {}), undoTidy: vi.fn(async () => {}) };
   const s = { memory: { open: true, loading: false, items: [], files, commits, personWide: false, ctx: {}, ...memory }, convs: [] };
   return { c, ui: <MemorySheet c={c as unknown as Controller} s={s as unknown as UiState} /> };
 }
@@ -45,6 +45,41 @@ describe("the Memory sheet's Files and History tabs", () => {
   const click = (el: Element | null | undefined) => act(() => (el as HTMLElement).click());
   const button = (name: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === name);
   const tab = (name: string) => [...document.querySelectorAll<HTMLElement>('[role="tab"]')].find((b) => b.textContent?.trim() === name);
+
+  it("drops the pending private Memory export after the sheet is closed", async () => {
+    const { c, ui } = make();
+    let finish!: (text: string) => void;
+    c.exportMemory.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const download = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    try {
+      await show(ui);
+      await click(button("Export"));
+      expect(c.exportMemory).toHaveBeenCalledExactlyOnceWith("markdown");
+      await show(null);
+      await act(async () => { finish("Synthetic private memory, not a real record"); });
+      expect(download).not.toHaveBeenCalled();
+    } finally { download.mockRestore(); }
+  });
+
+  it("allows only one Memory format in flight and a deliberate retry after refusal", async () => {
+    const { c, ui } = make();
+    let refuse!: (error: Error) => void;
+    c.exportMemory.mockImplementationOnce(() => new Promise((_resolve, reject) => { refuse = reject; }))
+      .mockResolvedValueOnce('{"fixture":true}');
+    const download = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    try {
+      await show(ui);
+      await act(() => { button("Export")!.click(); button("JSON")!.click(); });
+      expect(c.exportMemory).toHaveBeenCalledExactlyOnceWith("markdown");
+      expect(button("JSON")?.disabled).toBe(true);
+      await act(async () => { refuse(new Error("Fixture temporarily unavailable")); });
+      expect(root.textContent).toContain("Could not export memory");
+      expect(download).not.toHaveBeenCalled();
+      await click(button("JSON"));
+      expect(c.exportMemory.mock.calls).toEqual([["markdown"], ["json"]]);
+      expect(download).toHaveBeenCalledTimes(1);
+    } finally { download.mockRestore(); }
+  });
 
   it("marks a note the tidy pass wrote as Tidied, and no other", async () => {
     const note = (id: string, text: string, author: string) => ({
