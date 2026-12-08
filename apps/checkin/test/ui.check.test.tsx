@@ -112,3 +112,28 @@ it("asks for a project outside one", async () => {
   await act(async () => { render(<CheckPanel ctx={{ workspace: "local:me" }} />, host); });
   expect(host.textContent).toContain("needs a project");
 });
+
+it("does not carry a Weekly Check or a late approval into another signed-in account", async () => {
+  let nextAccount = false;
+  let finish!: (value: unknown) => void;
+  mocks.call.mockImplementation(async (action: string) => {
+    if (action === "checkin.check.list.v1") return nextAccount ? { checks: [] } : listed;
+    if (action === "checkin.check.approve.v1") return new Promise(resolve => { finish = resolve; });
+    throw new Error("Unexpected call: " + action);
+  });
+  await act(async () => { render(<CheckPanel ctx={ctx} />, host); });
+  await flush();
+  expect(host.textContent).toContain("New readers since your approval: Casey");
+  await act(() => { button("Approve and publish").click(); });
+  expect(finish).toBeTypeOf("function");
+  nextAccount = true;
+  await act(async () => { render(<CheckPanel ctx={{ ...ctx, account: "other-account" }} />, host); });
+  await flush();
+  expect(host.textContent).not.toContain("Casey");
+  expect(button("Approve and publish")).toBeUndefined();
+  expect(mocks.call.mock.calls.filter(([action]) => action === "checkin.check.list.v1")).toHaveLength(2);
+  await act(async () => { finish({ run: { period: "2026-W48", status: "published", publication: { updateId: "old-account-update" } } }); });
+  await flush();
+  expect(host.textContent).not.toContain("Published to the project.");
+  expect(mocks.call.mock.calls.filter(([action]) => action === "checkin.check.list.v1")).toHaveLength(2);
+});

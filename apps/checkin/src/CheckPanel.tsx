@@ -1,6 +1,6 @@
 // Prompt 34: the owner's view of a recurring project check. Preview what it gathers and who reads it, schedule or pause
 // it, and inspect each run: when it ran, what it gathered, what failed, whether it waits for approval, and who saw it.
-import { useCallback, useEffect, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { Button, ErrorNote, Field, Pill, Select } from "@mini/kit";
 import { explain, personal, type Context } from "./core";
@@ -28,18 +28,44 @@ function Gathered({ g }: { g: GatheredInputs }) {
 }
 
 export function CheckPanel({ ctx }: { ctx: Context }) {
+  if (personal(ctx) || !ctx.project) return <section class="stack"><p class="muted">A recurring check needs a project in an organisation workspace. Open a project first.</p></section>;
+  return <ScopedCheckPanel key={JSON.stringify([ctx.account, ctx.org, ctx.workspace, ctx.project])} project={ctx.project} />;
+}
+
+function ScopedCheckPanel({ project }: { project: string }) {
   const [list, setList] = useState<Listed[]>([]), [error, setError] = useState<string | null>(null), [busy, setBusy] = useState(false), [notice, setNotice] = useState("");
   const [weekday, setWeekday] = useState("1"), [time, setTime] = useState("09:00"), [tz, setTz] = useState(zone()), [review, setReview] = useState<{ preview: Preview; revision: number; input: { weekday: number; time: string; timeZone: string } } | null>(null);
   const edits = useRef(0);
   const invalidateReview = () => { edits.current++; setReview(null); };
   const preview = review?.preview;
-  const reload = useCallback(async () => { try { setList((await call<{ checks: Listed[] }>("checkin.check.list.v1", {})).checks); setError(null); } catch (e) { setError(explain(e)); } }, []);
-  useEffect(() => { void reload(); }, [reload, ctx.workspace, ctx.project]);
-  const run = async (fn: () => Promise<unknown>, done?: string) => { setBusy(true); setError(null); setNotice(""); try { const said = await fn(); const text = typeof said === "string" ? said : done; if (text) setNotice(text); await reload(); } catch (e) { setError(explain(e)); } finally { setBusy(false); } };
-  if (personal(ctx) || !ctx.project) return <section class="stack"><p class="muted">A recurring check needs a project in an organisation workspace. Open a project first.</p></section>;
+  const active = useRef(false);
+  useLayoutEffect(() => {
+    active.current = true;
+    return () => { active.current = false; };
+  }, []);
+  const reload = useCallback(async () => {
+    if (!active.current) return;
+    try {
+      const { checks } = await call<{ checks: Listed[] }>("checkin.check.list.v1", {});
+      if (active.current) { setList(checks); setError(null); }
+    } catch (e) { if (active.current) setError(explain(e)); }
+  }, []);
+  useEffect(() => { void reload(); }, [reload]);
+  const run = async (fn: () => Promise<unknown>, done?: string) => {
+    if (!active.current) return;
+    setBusy(true); setError(null); setNotice("");
+    try {
+      const said = await fn();
+      if (!active.current) return;
+      const text = typeof said === "string" ? said : done;
+      if (text) setNotice(text);
+      await reload();
+    } catch (e) { if (active.current) setError(explain(e)); }
+    finally { if (active.current) setBusy(false); }
+  };
   const renderedRevision = edits.current;
   const input = { weekday: Number(weekday), time, timeZone: tz.trim() };
-  const mine = list.filter(l => l.check.scope.project === (ctx.project ?? "").split("/").pop());
+  const mine = list.filter(l => l.check.scope.project === project.split("/").pop());
   return <section class="stack" aria-label="Recurring project check">
     <ErrorNote error={error} /><p aria-live="polite" class="muted">{notice}</p>
     {mine.map(({ check: c, when, runs, seen }) => <article class="entry stack" key={c.id} aria-label={c.title}>
@@ -91,7 +117,7 @@ export function CheckPanel({ ctx }: { ctx: Context }) {
         void run(async () => {
           try {
             const result = await call<Preview>("checkin.check.preview.v1", input);
-            if (edits.current === revision) setReview({ preview: result, revision, input });
+            if (active.current && edits.current === revision) setReview({ preview: result, revision, input });
           } catch (e) { if (edits.current === revision) throw e; }
         });
       }}>Preview</Button></div>
@@ -105,7 +131,7 @@ export function CheckPanel({ ctx }: { ctx: Context }) {
           if (!review || review.revision !== edits.current) return;
           void run(async () => {
             await call("checkin.check.save.v1", { ...review.input, previewHash: review.preview.scopeHash });
-            setReview((current) => current === review ? null : current);
+            if (active.current) setReview((current) => current === review ? null : current);
           }, "Scheduled. The first digest will wait for your approval.");
         }}>Schedule</Button>
       </section> : null}
