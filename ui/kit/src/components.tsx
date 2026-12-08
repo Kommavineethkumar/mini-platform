@@ -535,7 +535,10 @@ export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () =>
     const typeahead = o.menu ? createTypeahead() : null;
     const onKey = (e: KeyboardEvent) => {
       if (!el) return;
-      if (e.key === "Escape" && o.onEscape) { e.stopPropagation(); e.preventDefault(); o.onEscape(); return; }
+      if (e.key === "Escape" && o.onEscape) {
+        if (e.isComposing || e.keyCode === 229) return;
+        e.stopPropagation(); e.preventDefault(); o.onEscape(); return;
+      }
       if (o.menu && (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Home" || e.key === "End")) {
         const items = [...el.querySelectorAll<HTMLElement>(row)];
         if (!items.length) return;
