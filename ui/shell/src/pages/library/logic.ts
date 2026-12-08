@@ -23,6 +23,8 @@ export type RichEntry = CatalogEntry & {
   pinned?: string | null;
   /** The installed copy's version was blocked by the portal operator (host `updates::blocked_installed`). Who blocked it and why are never sent. */
   blocked?: { version: string; blockedAt?: number | null } | null;
+  /** The org's staged rollout of this package as the Portal reports it (mini-portal `rollouts::note`); `rollBack` once it was rolled back. */
+  rollout?: { id?: string; stage?: string; fromVersion?: string; toVersion?: string; pilot?: boolean; rollBack?: boolean } | null;
 };
 export interface Screenshot { file: string; alt: string; surface?: string | null; url: string }
 
@@ -160,6 +162,24 @@ export function installedStatus(a: ShellApp): Status {
   if (!a.enabled) return { kind: "neutral", text: "Disabled" };
   if (a.required) return { kind: "progress", text: "Required" };
   return { kind: "ok", text: "On" };
+}
+
+/**
+ * What the Installed tab says about a copy beyond on/off (LIB-23): its version was blocked by the portal operator, or the
+ * Portal rolled the org's rollout back and this copy is on the version it went back to. `entry` is the catalogue entry for
+ * the same package, from the same source. Who blocked a version and why are not known here, so neither is said.
+ */
+export function installedNote(a: ShellApp, entry: RichEntry | undefined): { status: Status; line: string } | undefined {
+  if (!entry || entry.packageId !== a.id || (entry.source !== undefined && entry.source !== a.source)) return undefined;
+  if (entry.blocked && entry.blocked.version === a.version) {
+    const on = entry.blocked.blockedAt ? ` on ${new Date(entry.blocked.blockedAt).toLocaleDateString()}` : "";
+    return { status: { kind: "danger", text: "Blocked" }, line: `${a.version} was blocked by the portal operator${on}. It keeps working, but can’t be reinstalled. Ask your admin for the reason.` };
+  }
+  const r = entry.rollout;
+  if (r?.rollBack && r.stage === "rolledBack" && r.fromVersion && r.fromVersion === a.version) {
+    return { status: { kind: "warn", text: `Rolled back to ${r.fromVersion}` }, line: r.toVersion ? `Stopped. ${r.toVersion} was rolled back by your organisation. You can stay on ${r.fromVersion} until an admin allows it.` : `Stopped. Your organisation rolled this app back. You can stay on ${r.fromVersion} until an admin allows it.` };
+  }
+  return undefined;
 }
 
 export const slotsOf = (a: ShellApp): Slot[] => [...new Set(a.manifest.views.flatMap((v) => v.slots))];

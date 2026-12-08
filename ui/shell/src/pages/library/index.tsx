@@ -19,7 +19,7 @@ import { AppSettings } from "./AppSettings";
 import { FileDialog } from "./FileDialog";
 import { InstallFlow, type InstallTarget } from "./InstallFlow";
 import { PublishDialog } from "./PublishDialog";
-import { KIND_CHIPS, kindCounts, catalogKey, entryByline, entryStatus, filterCatalog, installedStatus, installSource, kindLabel, noticesOf, scopeFilterOptions, slotsOf, type KindFilter, type LibTab, type RichEntry } from "./logic";
+import { KIND_CHIPS, kindCounts, catalogKey, entryByline, entryStatus, filterCatalog, installedNote, installedStatus, installSource, kindLabel, noticesOf, scopeFilterOptions, slotsOf, type KindFilter, type LibTab, type RichEntry } from "./logic";
 
 export function LibraryPage(props: PageProps) {
   const tree = useContexts();
@@ -64,6 +64,7 @@ export function LibraryPage(props: PageProps) {
   };
   const openSettings = (id: string) => { setSelected(undefined); props.navigate("library", { appId: id }); };
 
+  const noteOf = (a: ShellApp) => installedNote(a, entries.find((e) => e.packageId === a.id && e.installed));
   const installedAll = dedupedApps(tree.data);
   const installedApps = installedAll.filter(({ app: a }) => !query.trim() || [a.manifest.name, a.manifest.description, a.id].some((x) => x?.toLowerCase().includes(query.trim().toLowerCase())));
 
@@ -79,7 +80,7 @@ export function LibraryPage(props: PageProps) {
             empty={<Empty icon="grid" title={query ? "No installed apps match" : "No apps installed yet"} sub="Get an app from the Apps tab, or install one from a file." action={<Button onClick={() => setTab("apps")}>Browse apps</Button>} />}
             onRowClick={(e) => openSettings(e.id)}
             columns={[
-              { key: "app", title: "App", render: ({ app: a }) => <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-25)" }}><AppIcon appId={a.id} name={a.manifest.name} category={a.manifest.category} size={28} /><span><b style={{ fontWeight: "var(--fw-semibold)" }}>{a.manifest.name}</b><span class="muted" style={{ display: "block", fontSize: textPx(11.5) }}>{a.manifest.publisher.name}</span></span></span> },
+              { key: "app", title: "App", render: ({ app: a }) => <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-25)" }}><AppIcon appId={a.id} name={a.manifest.name} category={a.manifest.category} size={28} /><span><b style={{ fontWeight: "var(--fw-semibold)" }}>{a.manifest.name}</b><span class="muted" style={{ display: "block", fontSize: textPx(11.5) }}>{a.manifest.publisher.name}</span>{noteOf(a) && <span class="muted" data-installed-note style={{ display: "block", fontSize: textPx(11.5) }}>{noteOf(a)!.line}</span>}</span></span> },
               { key: "scope", title: "Installed for", render: (e) => <span style={{ display: "inline-flex", gap: "var(--sp-15)", flexWrap: "wrap" }}>{e.installs.map((i) => {
                 const blocked = i.active && !!blockedHostNotice(e.app);
                 return <span title={blocked ? "Selected, but incompatible with this Mini version" : e.installs.length > 1 ? (i.active && i.enabled ? "This one runs here" : "Installed, but not running here") : undefined}>
@@ -87,7 +88,7 @@ export function LibraryPage(props: PageProps) {
                 </span>;
               })}</span> },
               { key: "slots", title: "Appears as", render: ({ app: a }) => <span class="muted">{slotsOf(a).join(", ") || "Headless"}</span> },
-              { key: "status", title: "Status", render: ({ app: a }) => { const s = installedStatus(a); return <Pill kind={s.kind}>{s.text}</Pill>; } },
+              { key: "status", title: "Status", render: ({ app: a }) => { const s = blockedHostNotice(a) ? installedStatus(a) : noteOf(a)?.status ?? installedStatus(a); return <Pill kind={s.kind}>{s.text}</Pill>; } },
               { key: "on", title: "Enabled", width: 70, align: "center", render: ({ app: a }) => <span role="presentation" onClick={(e) => e.stopPropagation()}><Toggle label={`Enable ${a.manifest.name}`} on={a.enabled || !!blockedHostNotice(a)} disabled={a.required || toggle.busy} onChange={async (on) => { const ok = await toggle.run(() => api.enable(a.id, on)); if (ok !== undefined) refresh(); }} /></span> },
             ]} />
           {installedAll.some((e) => e.installs.length > 1) && <p class="muted" style={{ fontSize: "var(--fs-sm)", margin: 0 }}>Some apps are installed more than once. Mini selects the most specific copy that is turned on. An incompatible copy stays selected but cannot run. Removing one copy never removes the others.</p>}
