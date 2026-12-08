@@ -221,6 +221,55 @@ describe("milestones", () => {
     expect(must(sent("POST", /\/tasks$/)[0], "sent(\"POST\", /\\/tasks$/)[0]").body).toMatchObject({ title: "Brand new", milestoneId: "ms1" });
   });
 
+  it("column quick add keeps composing text private and claims one attempt until it settles", async () => {
+    await mount();
+    let refuse!: (error: Error) => void;
+    const first = new Promise((_, reject) => { refuse = reject; });
+    let attempts = 0;
+    const impl = must(sdk.mini.portal.request.getMockImplementation());
+    sdk.mini.portal.request.mockImplementation(async (account: string, method: string, path: string, body?: any) => {
+      if (method !== "POST" || !/\/tasks$/.test(path)) return impl(account, method, path, body);
+      if (++attempts === 1) return first;
+      const made = mk("n1", body.title, body.column, 9);
+      tasks.push(made);
+      return { task: made };
+    });
+    await click(byLabel("Add a task to To do", host));
+    const input = host.querySelector<HTMLInputElement>('input[aria-label="New task in To do"]')!;
+    const press = (init: KeyboardEventInit, keyCode?: number) => {
+      const event = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init });
+      if (keyCode !== undefined) Object.defineProperty(event, "keyCode", { value: keyCode });
+      input.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    await type(input, "確認する");
+    await act(() => {
+      expect(press({ key: "Enter", isComposing: true })).toBe(false);
+      expect(press({ key: "Escape" }, 229)).toBe(false);
+      expect(press({ key: "Enter", repeat: true })).toBe(true);
+    });
+    expect(input.value).toBe("確認する");
+    expect(input.isConnected).toBe(true);
+    expect(attempts).toBe(0);
+
+    const add = button("Add task", must(input.parentElement));
+    const done = button("Done", must(input.parentElement));
+    await act(() => { press({ key: "Enter" }); add.click(); done.click(); });
+    expect(attempts).toBe(1);
+    expect(done.disabled).toBe(true);
+    expect(input.isConnected).toBe(true);
+    await act(async () => { refuse(new Error("Fixture declined the first create")); });
+    await vi.waitFor(() => expect(add.disabled).toBe(false));
+    expect(input.value).toBe("確認する");
+    expect(titles()).not.toContain("確認する");
+    add.focus();
+    await click(add);
+    expect(attempts).toBe(2);
+    expect(titles().filter(title => title === "確認する")).toHaveLength(1);
+    expect(input.value).toBe("");
+    expect(document.activeElement).toBe(input);
+  });
+
   it("manages milestones in a sheet: add one, change one, delete one", async () => {
     await mount();
     await click(byLabel("Manage milestones", host));

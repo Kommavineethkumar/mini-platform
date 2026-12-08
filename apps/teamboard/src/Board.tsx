@@ -1191,22 +1191,37 @@ function QuickAdd({ column, defs, people, agents, meId, onSubmit, onClose }: {
   const [text, setText] = useState("");
   const [values, setValues] = useState<FieldValues>({});
   const [sending, setSending] = useState(false);
+  const submitting = useRef(false);
   const ref = useRef<HTMLInputElement>(null);
   useEffect(() => { ref.current?.focus(); ref.current?.scrollIntoView({ block: "nearest" }); }, []);
   const missing = missingRequired(defs, values);
   const ready = !!text.trim() && missing.length === 0;
   const submit = async () => {
-    if (!ready || sending) return;
+    if (!ready || submitting.current) return;
+    submitting.current = true;
     setSending(true);
-    const ok = await onSubmit(text, values);
-    setSending(false);
-    if (ok) { setText(""); setValues({}); ref.current?.focus(); }
+    try {
+      if (await onSubmit(text, values)) {
+        setText(""); setValues({});
+        const input = ref.current;
+        const focus = document.activeElement;
+        if (input && (focus === document.body || input.parentElement?.contains(focus))) input.focus();
+      }
+    } finally {
+      submitting.current = false;
+      setSending(false);
+    }
   };
+  const close = () => { if (!submitting.current) onClose(); };
   return (
     <div class="quick">
-      <input ref={ref} class="inp" value={text} aria-label={`New task in ${column}`} placeholder="Task title" maxLength={200} disabled={sending}
-        onInput={(e) => setText((e.target as HTMLInputElement).value)}
-        onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void submit(); } else if (e.key === "Escape") { e.stopPropagation(); onClose(); } }} />
+      <input ref={ref} class="inp" value={text} aria-label={`New task in ${column}`} placeholder="Task title" maxLength={200} readOnly={sending} aria-busy={sending}
+        onInput={(e) => { if (!submitting.current) setText(e.currentTarget.value); }}
+        onKeyDown={(e) => {
+          if (e.isComposing || e.keyCode === 229) return;
+          if (e.key === "Enter") { e.preventDefault(); if (!e.repeat) void submit(); }
+          else if (e.key === "Escape") { e.stopPropagation(); close(); }
+        }} />
       {defs.map((d) => {
         const id = `qa-${column}-${d.id}`.replace(/\s+/g, "_");
         return (
@@ -1218,7 +1233,7 @@ function QuickAdd({ column, defs, people, agents, meId, onSubmit, onClose }: {
       })}
       <div class="quick-actions">
         <Button kind="primary" size="sm" onClick={() => void submit()} disabled={!ready || sending} label={missing.length ? `Fill in ${missing.map((m) => m.name).join(", ")} first` : undefined}>Add task</Button>
-        <Button size="sm" kind="ghost" onClick={onClose}>Done</Button>
+        <Button size="sm" kind="ghost" disabled={sending} onClick={close}>Done</Button>
       </div>
     </div>
   );
