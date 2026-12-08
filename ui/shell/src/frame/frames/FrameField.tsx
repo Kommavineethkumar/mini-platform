@@ -2,7 +2,7 @@ import type { ComponentChildren, JSX } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { BTN, GAP } from "@mini/types/toolbar";
 import type { ViewItem } from "../../state/layout";
-import { hostedBands, type BandView } from "../../state/toolbar";
+import { hostedBands, wireToolbar, type BandView } from "../../state/toolbar";
 import { BandLeft, BandRight, useBandFit, type BandVariant } from "../BrowserBand";
 
 /** Shares of its own width the field gives the left group (navigation and address) and the right group (page items, tabs, more). */
@@ -32,6 +32,9 @@ export function FrameField({ item, fallback, class: cls, variant = "filled", nav
   item: ViewItem; fallback?: ComponentChildren; class?: string; variant?: BandVariant; nav?: string; between?: ComponentChildren;
   items?: string; itemsEnd?: ComponentChildren; tabChip?: boolean; keepItems?: boolean;
 }): JSX.Element {
+  // The toolbar's messages are wired by Classic's TopBand; a window that starts in a theme frame never mounts it, so the
+  // field wires them itself (once per window) or no view would ever be hosted here.
+  useLayoutEffect(() => { wireToolbar(); }, []);
   const hostedView = hostedBands.value.get(item.id) ?? null;
   const view = hostedView && !tabChip && hostedView.tabChip ? { ...hostedView, tabChip: false } : hostedView;
   const box = useRef<HTMLDivElement>(null);
