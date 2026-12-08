@@ -1,5 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
-import { Button, Dialog, Field, Icon, Pill, Segmented, Select, Sheet, Table, Tabs, TextArea, Tile, Who, ago } from "@mini/kit";
+import { Button, Dialog, Field, Icon, ListRow, Pill, Section, Segmented, Select, Sheet, Table, Tabs, TextArea, Tile, Who, ago } from "@mini/kit";
 import * as api from "../portal";
 import { mini, publishPackage, uploadPackage } from "../host";
 import { Async, EmptyState, ErrorState, Note, Page, StatusPill, confirmDialog, run, toast, useBusy, useResource, PageHead } from "../kitx";
@@ -8,6 +8,7 @@ import { useSession } from "../session";
 import { bare, fmtDate, plural } from "../util";
 import { scopeLabel, usePackageNames } from "./common";
 import { StagedRollouts } from "./StagedRollouts";
+import { templatePreview } from "../templatepreview";
 import { importSummary, originLine, type BundleStatus } from "../catalogbundle";
 import type { Listing, ScanFinding, Template, TemplateItem } from "../types";
 
@@ -247,7 +248,7 @@ function Templates() {
   );
 }
 
-function TemplateEditor({ target, targetName, existing, catalog, onSaved }: { target: string; targetName: string; existing?: Template; catalog: { id: string; name: string }[]; onSaved: () => Promise<void> }) {
+export function TemplateEditor({ target, targetName, existing, catalog, onSaved }: { target: string; targetName: string; existing?: Template; catalog: { id: string; name: string }[]; onSaved: () => Promise<void> }) {
   const s = useSession();
   const org = bare(s.org.id);
   const [items, setItems] = useState<TemplateItem[]>(existing?.items ?? []);
@@ -266,6 +267,15 @@ function TemplateEditor({ target, targetName, existing, catalog, onSaved }: { ta
           { key: "req", title: "Members get it", width: 210, render: (i) => <Segmented label={`${nameOf(i.packageId)} availability`} value={i.required ? "required" : "suggested"} onChange={(v) => setItems(items.map((x) => (x.packageId === i.packageId ? { ...x, required: v === "required" } : x)))} items={[{ value: "required", label: "Required" }, { value: "suggested", label: "Suggested" }]} /> },
           { key: "rm", title: "", width: 50, align: "right", render: (i) => <Button size="sm" kind="ghost" label={`Remove ${nameOf(i.packageId)}`} onClick={() => setItems(items.filter((x) => x.packageId !== i.packageId))}>Remove</Button> },
         ]} />
+      )}
+      {items.length > 0 && (
+        <Section title="A new member gets" sub="What this template installs or offers, as it is set above.">
+          <ul class="portal-list" aria-label="A new member gets">
+            {templatePreview(items, nameOf).map((r) => (
+              <li key={r.packageId}><ListRow icon="box" title={r.name} sub={r.line} trail={<Pill kind={r.required ? "progress" : "neutral"}>{r.pill}</Pill>} /></li>
+            ))}
+          </ul>
+        </Section>
       )}
       <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-end", flexWrap: "wrap" }}>
         <Select label="Add an app" width={260} value={add} disabled={!addable.length} options={[{ value: "", label: addable.length ? "Choose an app" : catalog.length ? "All approved apps are in" : "No approved apps yet" }, ...addable.map((c) => ({ value: c.id, label: c.name }))]} onChange={setAdd} />
