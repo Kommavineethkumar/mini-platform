@@ -948,6 +948,31 @@ describe("a facilitated workshop", () => {
 
   });
 
+  it("keeps two rapid votes and does not toggle off a repeated Add vote click", async () => {
+    const net = relay();
+    const { a, b } = await startWorkshop(net);
+    await a.addIdea("First rapid vote");
+    await a.addIdea("Second rapid vote");
+    await a.click("Open review and vote");
+    await vi.waitFor(() => expect(b.ideas()).toEqual(["First rapid vote", "Second rapid vote"]));
+    const voteA = must(b.button("Vote for: First rapid vote"), "first vote button");
+    const voteB = must(b.button("Vote for: Second rapid vote"), "second vote button");
+    const workshop = net.room(WORKSHOP_ROOM);
+    const s = must(sessionIn(net), "active workshop");
+    const id = ballotId(s.id, ben.id);
+    workshop.pause();
+    try {
+      await act(() => { voteA.click(); voteA.click(); voteB.click(); });
+      expect(workshop.waiting).toBe(1);
+    } finally { workshop.resume(); }
+    await vi.waitFor(() => expect(b.button("Remove your vote for: Second rapid vote")).not.toBeNull());
+    await vi.waitFor(() => expect(a.text()).toContain("1 teammate voted so far"));
+    expect(b.button("Remove your vote for: First rapid vote")).not.toBeNull();
+    const writes = workshop.log.filter(op => op.op === "set" && op.id === id);
+    expect(writes).toHaveLength(2);
+    expect((workshop.entries.get(id)?.value as { ideas: string[] }).ideas).toHaveLength(2);
+  });
+
   it("distinguishes my saved ballot from the frozen totals after a late change and reconnect", async () => {
     const net = relay();
     const { a, b, board } = await startWorkshop(net);

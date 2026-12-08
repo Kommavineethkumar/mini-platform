@@ -427,8 +427,16 @@ function Vote(p: { room: WorkshopRoom; state: WorkshopState; session: Session; m
     : ownPending ? "Waiting for Portal to confirm your ballot."
     : p.state.status !== "live" ? "Reconnect to see the current voting totals."
     : "Waiting for Portal to confirm pending workshop ideas.";
-  const vote = async (idea: string) => {
-    const next = toggleVote(mine, idea);
+  const vote = async (idea: string, select: boolean) => {
+    if (p.readOnly || p.room.readOnly) return;
+    const entries = p.room.entries();
+    const session = readSession(entries);
+    if (session?.id !== s.id || session.stage !== "vote") return;
+    const available = visibleIdeas(entries, session);
+    if (!available.some(i => i.id === idea)) return;
+    const current = ballots(entries, session, available).get(me.id) ?? [];
+    if (current.includes(idea) === select) return;
+    const next = toggleVote(current, idea);
     if (!next) { p.onProblem(`You have used your ${LIMITS.votes} votes. Take one back to vote for this.`); return; }
     p.onProblem(null);
     try { await p.room.update(ballotId(s.id, me.id), { kind: "ballot", session: s.id, ideas: next }); }
@@ -449,7 +457,7 @@ function Vote(p: { room: WorkshopRoom; state: WorkshopState; session: Session; m
                 <span class="chat-meta">{i.author.id === me.id ? "You" : i.author.name}{showTotals && <> · {plural(n, "vote")}</>}</span>
               </div>
               {!p.readOnly && <Button size="sm" kind={on ? "primary" : "ghost"} pressed={on} label={`${on ? "Remove your vote for" : "Vote for"}: ${i.text}`}
-                onClick={() => void vote(i.id)}>{on ? "Voted" : "Vote"}</Button>}
+                onClick={() => void vote(i.id, !on)}>{on ? "Voted" : "Vote"}</Button>}
             </li>
           );
         })}

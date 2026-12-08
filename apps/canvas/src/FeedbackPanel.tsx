@@ -155,7 +155,7 @@ export function FeedbackPanel(p: FeedbackProps) {
                 {...(draftStorage && room ? { localReply: { room, storage: draftStorage } } : {})}
                 resolutionPending={revisions.get(v.id)?.pending === true}
                 resolutionReady={state.status === "live" && revisions.get(v.id)?.pending !== true && Number.isSafeInteger(revisions.get(v.id)?.seq)}
-                onReplying={(on) => setReplying(on ? v.id : null)} onReply={(t) => addReply(v.id, t)}
+                onReplying={(on) => setReplying(current => on ? v.id : current === v.id ? null : current)} onReply={(t) => addReply(v.id, t)}
                 onResolve={(done) => setResolved(v, revisions.get(v.id)?.seq, done)} onShow={() => p.onShow(v.value.frame)} />
             ))}
           </ol>
@@ -290,6 +290,7 @@ function ThreadItem(p: {
 }) {
   const { view: v } = p;
   const [draft, setDraft] = useState("");
+  const draftEdit = useRef(0);
   const localKey = p.localReply && feedbackDraftKey(p.localReply.room, p.me.id, v.id, "reply");
   const editorKey = localKey && p.localReply && JSON.stringify([p.localReply.storage.workspace, localKey]);
   const showReply = !p.readOnly && p.replying && !v.value.resolved;
@@ -331,8 +332,12 @@ function ThreadItem(p: {
             storage={p.localReply.storage} room={p.localReply.room} target={{ kind: "reply", id: v.id }} me={p.me}
             visible={showReply || showSavedReply} label={`Reply to ${name(v.value.author)}`}
             copyLabel={showSavedReply ? `Saved reply to ${name(v.value.author)}` : undefined} onCancel={() => p.onReplying(false)} />
-        : showReply && <Composer label={`Reply to ${name(v.value.author)}`} draft={draft} setDraft={setDraft} submit="Reply" autoFocus
-            onCancel={() => p.onReplying(false)} onSubmit={async (t) => { if (await p.onReply(t)) { setDraft(""); p.onReplying(false); } }} />}
+        : showReply && <Composer label={`Reply to ${name(v.value.author)}`} draft={draft}
+            setDraft={text => { draftEdit.current++; setDraft(text); }} submit="Reply" autoFocus
+            onCancel={() => p.onReplying(false)} onSubmit={async (t) => {
+              const sentEdit = draftEdit.current;
+              if (await p.onReply(t) && draftEdit.current === sentEdit) { setDraft(""); p.onReplying(false); }
+            }} />}
     </li>
   );
 }
@@ -342,14 +347,16 @@ function Composer(p: {
   readOnly?: boolean; onCancel?(): void; cancelLabel?: string; autoFocus?: boolean; inputRef?: { current: HTMLTextAreaElement | null };
 }) {
   const [busy, setBusy] = useState(false);
+  const submitting = useRef(false);
   const own = useRef<HTMLTextAreaElement>(null);
   const ref = p.inputRef ?? own;
   useEffect(() => { if (p.autoFocus) ref.current?.focus(); }, []);
   const go = async () => {
     const text = p.draft.trim();
-    if (p.readOnly || busy || textProblem(text)) return;
+    if (p.readOnly || submitting.current || textProblem(text)) return;
+    submitting.current = true;
     setBusy(true);
-    try { await p.onSubmit(text); } finally { setBusy(false); }
+    try { await p.onSubmit(text); } finally { submitting.current = false; setBusy(false); }
   };
   return (
     <form class="chat-compose" aria-label={p.label} onSubmit={(e) => { e.preventDefault(); void go(); }}>

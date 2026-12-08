@@ -93,6 +93,27 @@ describe("a visit is saved at once, not after the flush delay", () => {
   });
 });
 
+describe("history deletion while visits are waiting to sync", () => {
+  it.each(["all history", "one entry"] as const)("does not send deleted visits after clearing %s", async (kind) => {
+    const gone = "https://cleared.example/";
+    const keep = "https://other.example/";
+    const fresh = "https://visited-after-clear.example/";
+    S.noteVisit(tab(), gone, "To delete");
+    S.noteVisit(tab({ id:"t2" }), keep, "Other prior visit");
+    await vi.waitFor(() => expect(S.history.value).toHaveLength(2));
+    expect(posts()).toHaveLength(0);
+    const removed = S.history.value.find(v => v.url === gone)!;
+    const clear = S.clearHistory(kind === "all history" ? undefined : h => h.url === removed.url && h.visitedAt === removed.visitedAt);
+    S.noteVisit(tab({ id:"t3" }), fresh, "After clear");
+    await clear;
+    await S.flushHistory();
+    const expected = kind === "all history" ? [fresh] : [keep, fresh];
+    expect(posts().map(c => c.body.url)).toEqual(expected);
+    expect(hostRows.map(row => row.url)).toEqual(expected);
+    expect(S.allHistory.value.map(row => row.url).sort()).toEqual([...expected].sort());
+  });
+});
+
 describe("the History page", () => {
   let root: HTMLDivElement;
   beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); });
@@ -141,6 +162,53 @@ describe("the History page", () => {
     expect(S.history.value).toEqual([]);
     expect(S.hostHistory.value).toEqual([]);
     expect(text()).toContain("No history yet");
+  });
+
+  it.each(["all history", "one entry"] as const)("does not bring back %s from a read started before confirmed deletion", async (kind) => {
+    await seed();
+    const before = [...hostRows];
+    let release!: () => void;
+    request.mockImplementationOnce(async (method, path) => {
+      expect([method, path]).toEqual(["GET", "/api/v1/history?limit=400"]);
+      await new Promise<void>(resolve => { release = resolve; });
+      return { entries:before };
+    });
+    const stale = S.loadHostHistory();
+    if (kind === "all history") {
+      await act(() => { buttons().find(b => /Clear history/.test(b.textContent ?? ""))?.click(); });
+      await act(() => { buttons().find(b => b.textContent === "Delete")?.click(); });
+    } else {
+      await act(() => { root.querySelector<HTMLButtonElement>('button[aria-label="Remove Fares from history"]')!.click(); });
+    }
+    await settle();
+    expect(text()).not.toContain("Fares");
+    await act(async () => { release(); await stale; });
+    expect(text()).not.toContain("Fares");
+    expect(text().includes("Mine")).toBe(kind === "one entry");
+    hostRows.push({ id:"new_after_clear", url:"https://new.example/", title:"New after deletion", visitedAt:Date.now(), actor:{ kind:"person" } });
+    await act(async () => { await S.loadHostHistory(); });
+    expect(text()).toContain("New after deletion");
+    expect(text()).not.toContain("Fares");
+  });
+
+  it("keeps one clear in progress until the host responds and explains an unconfirmed deletion", async () => {
+    await seed();
+    let reject!: (error: Error) => void;
+    request.mockImplementationOnce(async (method, path) => {
+      expect([method, path]).toEqual(["POST", "/api/v1/data/clear-browsing"]);
+      return await new Promise<never>((_resolve, fail) => { reject = fail; });
+    });
+    await act(() => { buttons().find(b => /Clear history/.test(b.textContent ?? ""))?.click(); });
+    const remove = buttons().find(b => b.textContent === "Delete")!;
+    await act(() => { remove.click(); remove.click(); });
+    await settle();
+    expect(text()).toContain("Deleting history");
+    expect(remove.disabled).toBe(true);
+    await act(async () => { reject(new Error("Lost confirmation")); });
+    await settle();
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain("couldn’t confirm the deletion");
+    expect(text()).toContain("Fares");
+    expect(request.mock.calls.filter(c => c[1] === "/api/v1/data/clear-browsing")).toHaveLength(1);
   });
 
   it("removing one row deletes that row on the host too", async () => {
