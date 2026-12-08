@@ -283,7 +283,7 @@ it("does not start a Focus block on IME confirmation or a repeated Enter", async
 });
 
 it("does not keep toggling a Focus timer when Space is held", async () => {
-  mocks.status = { status: "active", remainingSeconds: 600, progress: 0.2, todayCount: 1, session: { title: "Test block", status: "active" } };
+  mocks.status = { status: "active", remainingSeconds: 600, progress: 0.2, todayCount: 1, session: { title: "Test block", status: "active", startedAt: new Date().toISOString(), endsAt: new Date(Date.now() + 600000).toISOString() } };
   await mount();
   const timer = host.querySelector<HTMLElement>("[aria-label='Focus timer']")!;
   await act(() => {
@@ -325,4 +325,20 @@ it("submits one Focus start for rapid Enter and click, keeping the intention if 
   mocks.starting = undefined;
   await act(() => { currentStart().click(); });
   expect(count().map(x => x.input)).toEqual(Array(2).fill({ title: "Review deployment notes", minutes: 50, expectedWorkspace: "local:one" }));
+});
+
+it("sends the displayed Focus block with Cancel and refreshes if it changed", async () => {
+  const startedAt = "2026-12-08T14:00:00.000Z", endsAt = "2026-12-08T14:25:00.000Z";
+  mocks.status = { status: "active", remainingSeconds: 600, progress: 0.2, todayCount: 0,
+    session: { title: "Old block", status: "active", startedAt, endsAt } };
+  await mount();
+  mocks.status = { ...mocks.status, session: { title: "New block", status: "active", startedAt: "2026-12-08T14:00:01.000Z", endsAt } };
+  mocks.refusals.set("focus.session.cancel.v1", new Error("The focus block changed. Check the timer and try again."));
+  const cancel = [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Cancel")!;
+  await act(() => { cancel.click(); });
+  expect(mocks.inputs.filter(x => x.name === "focus.session.cancel.v1")).toEqual([
+    { name: "focus.session.cancel.v1", input: { expectedWorkspace: "local:one", expectedTimer: { startedAt, endsAt, status: "active" } } },
+  ]);
+  await vi.waitFor(() => expect(host.querySelector(".intent")?.textContent).toBe("New block"));
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain("The focus block changed.");
 });

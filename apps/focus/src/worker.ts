@@ -41,8 +41,18 @@ async function record(c: WorkerCtx, s: Session, completedAt: string, i: Input) {
 }
 async function digests(c: WorkerCtx) { return [...(await get<Digest[]>(c, LOG_KEY) ?? [])].sort((a, b) => Date.parse(b.completedAt) - Date.parse(a.completedAt)); }
 /** Complete an overdue active block exactly once; returns the current session and the completed session if this call settled it. */
-async function settle(c: WorkerCtx): Promise<{ session: Session | undefined; settled: Session | undefined }> {
+function requireTimer(s: Session | undefined, value: unknown) {
+  if (value === undefined) return;
+  const expected = value as Partial<Session> | null;
+  if (!s || !expected || s.startedAt !== expected.startedAt || s.endsAt !== expected.endsAt
+      || s.status !== expected.status || s.remainingMs !== expected.remainingMs) {
+    throw Object.assign(new Error("The focus block changed. Check the timer and try again."), { code: "conflict" });
+  }
+}
+
+async function settle(c: WorkerCtx, displayed?: unknown): Promise<{ session: Session | undefined; settled: Session | undefined }> {
   const s = await get<Session>(c, "focus.session");
+  requireTimer(s, displayed);
   if (s?.status === "active" && remaining(s) === 0) {
     const done = await finish(c, s, { expectedWorkspace: c.context.workspace });
     if (done) return { session: done, settled: done };
@@ -87,8 +97,9 @@ async function status(c: WorkerCtx, completeExpired = true) {
 async function update(i: Input,c: WorkerCtx, op: "pause"|"resume"|"complete"|"cancel") {
  guard(i,c);
  const target = { ...i, expectedWorkspace: c.context.workspace };
- const {session: s, settled}=await settle(c);
+ const {session: s, settled}=await settle(c, i.expectedTimer);
  if (settled) { if (op === "complete") return {session:settled}; throw new Error("No active focus block"); }
+ requireTimer(s, i.expectedTimer);
  if (!s || (s.status !== "active" && s.status !== "paused")) throw new Error("No active focus block");
  const ms=remaining(s); let next: Session;
  if(op === "pause") { if(s.status !== "active" || !ms) throw new Error("Cannot pause this block"); next={...s,status:"paused",remainingMs:ms}; }

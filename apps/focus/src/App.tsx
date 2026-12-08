@@ -8,7 +8,7 @@ const WORKSPACE_CHANGED = "Workspace changed; reopen Focus.";
 const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 type Preset = { title: string; minutes: number };
 type Digest = { id: string; title: string; category?: string; completedAt: string; focusedMin: number; summary: string };
-type Status = { status: string; remainingSeconds: number; progress: number; todayCount: number; session?: { title: string; linkedHourId?: string; status: string; durationMin?: number }; lastDigest?: Digest };
+type Status = { status: string; remainingSeconds: number; progress: number; todayCount: number; session?: { title: string; linkedHourId?: string; status: string; durationMin?: number; startedAt?: string; endsAt?: string; remainingMs?: number }; lastDigest?: Digest };
 
 /** What the shell's title band shows for the current timer state. */
 export function focusTitle(state: Status | undefined): string {
@@ -162,7 +162,10 @@ export function App() {
         setError("");
         invalidate.current();
         setAnnouncement("Your focus block already finished.");
-      } else setError(errorText(e));
+      } else {
+        setError(errorText(e));
+        if (errorText(e).startsWith("The focus block changed.")) invalidate.current();
+      }
     }
   }
   useEffect(() => {
@@ -237,7 +240,16 @@ export function App() {
       if (alive.current && generation.current === version) setStartingAt(undefined);
     });
   };
-  const toggle = () => void act(paused ? "resume" : "pause");
+  const controlTimer = (name: "pause" | "resume" | "cancel" | "complete") => {
+    if (draftWorkspace !== workspace.current || draftWorkspace !== mini.context?.workspace || !state?.session) return;
+    const { startedAt, endsAt, status, remainingMs } = state.session;
+    if (!startedAt || !endsAt) {
+      invalidate.current();
+      return;
+    }
+    void act(name, { expectedTimer: { startedAt, endsAt, status, ...(remainingMs === undefined ? {} : { remainingMs }) } });
+  };
+  const toggle = () => controlTimer(paused ? "resume" : "pause");
   const completed = !active && state?.session?.status === "completed";
   const today = state?.todayCount ?? 0;
 
@@ -260,8 +272,8 @@ export function App() {
       />
       <div class="actions">
         <button type="button" class="cta" onClick={toggle}><Icon name={paused ? "play" : "pause"} size={14} stroke={1.6} />{paused ? "Resume" : "Pause"}</button>
-        <button type="button" class="sec-btn" onClick={() => void act("complete")}><Icon name="check" size={13} />Finish early</button>
-        <button type="button" class="sec-btn quiet" onClick={() => void act("cancel")}><Icon name="x" size={13} />Cancel</button>
+        <button type="button" class="sec-btn" onClick={() => controlTimer("complete")}><Icon name="check" size={13} />Finish early</button>
+        <button type="button" class="sec-btn quiet" onClick={() => controlTimer("cancel")}><Icon name="x" size={13} />Cancel</button>
       </div>
       <p class="hint" aria-hidden="true">Press <kbd>Space</kbd> to {paused ? "resume" : "pause"}</p>
     </section> : <section class="stage-card setup" aria-labelledby="focus-setup-h" data-mini-region="session" data-mini-region-label="Focus session">

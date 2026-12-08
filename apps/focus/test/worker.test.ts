@@ -64,3 +64,18 @@ it.each(["pause", "resume", "cancel"] as const)("does not apply a delayed %s to 
   expect(c.store.get("focus.session")).toEqual(newer);
   expect(spy.mock.calls.filter(([id]) => id === "schedule" || id === "notify")).toHaveLength(0);
 });
+
+it.each(["pause", "resume", "cancel", "complete"] as const)("refuses %s from a view still showing a replaced block", async (action) => {
+  const c = fake();
+  await worker["focus.session.start.v1"]({ title: "Same title" }, c);
+  if (action === "resume") await worker["focus.session.pause.v1"]({}, c);
+  const reviewed = c.store.get("focus.session") as { startedAt: string; endsAt: string; status: string; remainingMs?: number };
+  const newer = { ...reviewed, startedAt: new Date(Date.parse(reviewed.startedAt) + 1).toISOString() };
+  c.store.set("focus.session", newer);
+  const spy = vi.spyOn(c, "cap");
+  await expect(worker[`focus.session.${action}.v1`]({ expectedWorkspace: "local:one",
+    expectedTimer: { startedAt: reviewed.startedAt, endsAt: reviewed.endsAt, status: reviewed.status, remainingMs: reviewed.remainingMs } }, c))
+    .rejects.toMatchObject({ code: "conflict", message: "The focus block changed. Check the timer and try again." });
+  expect(c.store.get("focus.session")).toEqual(newer);
+  expect(spy.mock.calls.filter(([id, op]) => id === "schedule" || id === "notify" || op === "compareExchange")).toHaveLength(0);
+});
