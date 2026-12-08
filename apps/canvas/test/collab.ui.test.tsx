@@ -2187,8 +2187,10 @@ describe("Comments on frames", () => {
     await mount(teamScope("member"));
     await tick(40);
     await pickFrame(1);
+    await vi.waitFor(() => expect(commentButton()?.disabled).toBe(false));
     await click(commentButton());
-    await fillFrame(1, "Exactly one comments submission");
+    await vi.waitFor(() => expect(field("Comment on Frame 1")).not.toBeNull());
+    await fillFrame(1, "Exactly one comment submission");
     const input = must(field("Comment on Frame 1"));
     const form = must(input.closest("form"));
     const room = net.room(FEEDBACK_ROOM);
@@ -2201,8 +2203,42 @@ describe("Comments on frames", () => {
       expect(room.waiting).toBe(1);
     } finally { room.resume(); }
     await tick(70);
-    expect(notes.entries().map(x => x.value)).toMatchObject([{ frame:"asha1:1", text:"Exactly one comments submission" }]);
+    expect(notes.entries().map(x => x.value)).toMatchObject([{ frame:"asha1:1", text:"Exactly one comment submission" }]);
     expect(room.log).toHaveLength(1);
+  });
+
+  it.each(["same thread", "other thread"] as const)("keeps the newer private fallback reply in the %s after a late confirmation", async (target) => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf();
+    const original = noteId("t");
+    const other = noteId("t");
+    await notes.update(original, newThread("asha1:1", ASHA, "First discussion", 1), { ifSeq:0 });
+    await notes.update(other, newThread("asha1:1", ASHA, "Second discussion", 2), { ifSeq:0 });
+    await mount(teamScope("member"));
+    await tick(40);
+    await click(must(pins()[0], "comments pin"));
+    const replies = () => [...host.querySelectorAll<HTMLButtonElement>(".fb-actions button")].filter(b => b.textContent?.trim() === "Reply");
+    await click(must(replies()[0], "reply to first discussion"));
+    const fill = async (value: string) => {
+      const input = must(field("Reply to Asha"), "reply input");
+      await act(() => { input.value = value; input.dispatchEvent(new Event("input", { bubbles:true })); });
+    };
+    await fill("Submitted reply");
+    const relay = net.room(FEEDBACK_ROOM);
+    relay.pause();
+    try {
+      await click(must(field("Reply to Asha")?.closest("form")?.querySelector('button[type="submit"]'), "submit reply"));
+      expect(relay.waiting).toBe(1);
+      if (target === "other thread") await click(must(replies()[0], "reply to second discussion"));
+      // On the same thread, typing the exact words again is still a fresh draft.
+      if (target === "same thread") await fill("Editing");
+      await fill(target === "same thread" ? "Submitted reply" : "Private second-thread draft");
+    } finally { relay.resume(); }
+    await tick(70);
+    expect(field("Reply to Asha")?.value).toBe(target === "same thread" ? "Submitted reply" : "Private second-thread draft");
+    expect(notes.entries().filter(e => e.value.kind === "reply").map(e => e.value))
+      .toMatchObject([{ thread:original, text:"Submitted reply" }]);
   });
 
   it("does not clear a different frame's draft when the first frame's send is acknowledged late", async () => {
