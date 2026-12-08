@@ -9,6 +9,7 @@ mod p39_external_review;
 mod p93_review_coverage;
 mod p106_service_rehearsals;
 mod p59_escalation;
+mod workspace_access;
 
 use super::{Backend, CountTable, OrgTaskQuery, PacketReservation, PacketRevision, PreparedPacket, PlaybookRef, PlaybookRow, PlaybookSuccessor, PortfolioDependency, PortfolioReview, PortfolioRow, PortfolioShare, RolloutPromotionOutcome, Tx};
 use crate::model::*;
@@ -1477,6 +1478,7 @@ CREATE TRIGGER IF NOT EXISTS rollout_promotion_attempt_outcome_immutable
 BEFORE UPDATE ON rollout_promotion_attempt_outcomes
 BEGIN SELECT RAISE(ABORT, 'rollout promotion attempt outcome is immutable'); END;
 "# },
+    Migration { name: "workspace_access_requests", hooks: &[], sql: workspace_access::SCHEMA },
 ];
 
 fn rehearsal_decision_feedback_column(c: &Connection) -> MiniResult<()> {
