@@ -16,7 +16,7 @@ button { -webkit-tap-highlight-color: transparent; }
   --band-h: 48px; --seam-fade: 24px; --canvas-recess: inset 1px 0 0 var(--hair); --sb-sel-ground: var(--ground); --detent-tick: var(--sys-accent); }
 .shell.rail { --sbw: 68px; }
 .shell.nosb { --sbw: 0px; }
-.skip { position: absolute; left: 8px; top: -40px; z-index: 100; background: var(--accent); color: var(--on-accent); padding: var(--sp-15) var(--sp-25); border-radius: var(--r-md); }
+.skip { position: absolute; left: 8px; top: -40px; z-index: 100; background: var(--accent-fill); color: var(--on-accent); padding: var(--sp-15) var(--sp-25); border-radius: var(--r-md); }
 .skip:focus { top: 8px; }
 
 /* sidebar: see sidebar.css (owned by the sidebar) */

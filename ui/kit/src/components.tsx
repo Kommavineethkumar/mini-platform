@@ -18,7 +18,7 @@ const KIND: Record<Kind, [string, string]> = {
   progress: ["var(--progress-wash)", "var(--progress-ink)"],
   neutral: ["var(--fill2)", "var(--muted)"],
   private: ["var(--private-wash)", "var(--private)"],
-  ink: ["var(--accent)", "var(--on-accent)"],
+  ink: ["var(--accent-fill)", "var(--on-accent)"],
 };
 
 export function Icon({ name, size = 16, color = "currentColor", stroke = 1.4, style }: { name: IconName | string; size?: number; color?: string; stroke?: number; style?: JSX.CSSProperties }) {
@@ -436,7 +436,7 @@ export function SubNav<T extends string>({ title, items, value, onChange, header
               style={{ margin: "0 var(--sp-15)", width: "calc(100% - 12px)", border: 0, textAlign: "left", fontSize: "var(--fs-sm)", background: it.value === value ? "var(--info-wash)" : "transparent", color: it.value === value ? "var(--accent)" : undefined, fontWeight: it.value === value ? "var(--fw-semibold)" : "var(--fw-regular)" }}>
               <span style={{ color: it.value === value ? "var(--accent)" : "var(--muted)", display: "flex" }}><Icon name={it.icon} size={14} /></span>
               <span class="t">{it.label}</span>
-              {it.right !== undefined && <span class="num" style={{ fontSize: "var(--fs-micro)", fontWeight: "var(--fw-semibold)", lineHeight: "var(--lh-flat)", padding: "0 var(--sp-15)", borderRadius: "var(--r-pill)", background: "var(--accent)", color: "var(--on-accent)" }}>{it.right}</span>}
+              {it.right !== undefined && <span class="num" style={{ fontSize: "var(--fs-micro)", fontWeight: "var(--fw-semibold)", lineHeight: "var(--lh-flat)", padding: "0 var(--sp-15)", borderRadius: "var(--r-pill)", background: "var(--accent-fill)", color: "var(--on-accent)" }}>{it.right}</span>}
             </button>
           ),
         )}

@@ -214,12 +214,15 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
   function applyAccent(m: Envelope) {
     const style = getEnv().root?.style;
     if (!style || typeof style.setProperty !== "function") return;
-    if (m.accent === null) { for (const p of [...ACCENT_PROPS, "--on-accent"]) style.removeProperty(p); return; }
+    if (m.accent === null) { for (const p of [...ACCENT_PROPS, "--on-accent", "--accent-fill"]) style.removeProperty(p); return; }
     const c = parseAccentColor(m.accent);
     if (!c) return;
     for (const p of ACCENT_PROPS) style.setProperty(p, c);
+    // An accent sent with its ink is a pair the shell checked (4.5:1), so text sits on that accent as it is. Without one,
+    // the kit works out both: white ink on the accent deepened as far as white needs (tokens.css --accent-fill).
     const on = parseAccentColor(m.onAccent);
-    if (on) style.setProperty("--on-accent", on); else style.removeProperty("--on-accent");
+    if (on) { style.setProperty("--on-accent", on); style.setProperty("--accent-fill", c); }
+    else { style.removeProperty("--on-accent"); style.removeProperty("--accent-fill"); }
   }
 
   /**

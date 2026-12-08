@@ -325,7 +325,7 @@ button, input, textarea, select {
 .pane{position:relative;background:var(--ground);border-radius:11px;box-shadow:var(--canvas-shadow);display:flex;flex-direction:column;overflow:hidden;min-width:0;min-height:0}
 .phead{min-height:max(36px, var(--hit));flex:none;display:flex;align-items:center;gap:8px;padding:0 6px 0 12px;border-bottom:1px solid var(--hair);font-size:calc(12.5px * var(--text-scale))}
 .btn{min-height:var(--hit);min-width:var(--hit);padding:0 12px;border-radius:7px;border:0;background:var(--pill);box-shadow:var(--pill-shadow);font-size:var(--fs-body);font-weight:500;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;flex:none;color:var(--ink);letter-spacing:var(--track-body)}
-.btn.primary{background:var(--accent);color:var(--on-accent);box-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 0 0 .5px rgba(0,0,0,.12),0 1px 2px rgba(0,0,0,.12)}
+.btn.primary{background:var(--accent-fill);color:var(--on-accent);box-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 0 0 .5px rgba(0,0,0,.12),0 1px 2px rgba(0,0,0,.12)}
 .btn.ghost{background:transparent;box-shadow:none}
 .btn.danger{background:var(--danger-wash);color:var(--danger-ink);box-shadow:none}
 .btn.sm{min-height:var(--hit-sm);min-width:var(--hit-sm);padding:0 9px;font-size:var(--fs-sm);border-radius:var(--r-sm)}
@@ -416,17 +416,28 @@ select.inp { cursor: default; }
    --accent-text is the accent's hue and chroma at a lightness that reads at 4.5:1 on every ground, side, raised, field and
    accent-tinted selected row: OKLab lightness capped at --accent-text-max on light and floored at --accent-text-min on
    dark. The values here are Classic's; a pack's are worked out from its own surfaces (shell state/accentText.ts).
-   --on-accent is white or black, whichever reads better on the accent, from its luminance: the two meet at Y = .1791,
-   so the chosen ink is 4.58:1 or more on any accent, the picker's seven, a pack's, the system's or one a person makes.
-   accentText.test.ts measures every accent x pack x scheme. Without relative colours: white ink as before, and a mix. */
-:root, .mini { --accent-text-max: .43; --accent-text-min: .73; --accent-text: color-mix(in oklab, var(--accent) 66%, #000); }
+   Text on the accent keeps the platform's white ink. The fill behind that text is --accent-fill: the accent itself
+   wherever white already reads at 4.5:1 on it, else the accent deepened (its linear RGB scaled, so hue and saturation
+   stay) just far enough that its luminance is .175, where white reads 4.69:1. #007aff becomes about #0071ec. The pure
+   accent stays for marks that are not text (rings, ticks, icons, the selected tab's line: 3:1). Only an accent so light
+   that deepening would turn it another colour (luminance over .5: yellows, a person's pale custom accent) keeps its own
+   fill and takes black ink instead (at least 11:1 there). A pack that declares its own accent and ink pair keeps that
+   pair (themePack.ts). accentFill.test.ts measures the picker's accents, the system's and every pack's.
+   Without relative colours: white ink on the plain accent, as before. */
+:root, .mini { --accent-text-max: .43; --accent-text-min: .73; --accent-text: color-mix(in oklab, var(--accent) 66%, #000); --accent-fill: var(--accent); }
 .dark, .mini.dark { --accent-text: color-mix(in oklab, var(--accent) 40%, #fff); }
 @supports (color: color(from #000 srgb-linear calc(r + g + b) g b)) and (color: oklch(from #000 min(l, .5) c h)) and ((not (color: AccentColor)) or (color: color(from AccentColor srgb-linear r g b))) and ((not (color: -apple-system-control-accent)) or (color: color(from -apple-system-control-accent srgb-linear r g b))) {
   :root, .mini, .dark, .mini.dark {
+    /* light = 1 when the accent's luminance is over .5 (black ink on the accent as it is), else 0 */
     --on-accent: color(from var(--accent) srgb-linear
-      clamp(0, (.1791 - (.2126 * r + .7152 * g + .0722 * b)) * 1000000, 1)
-      clamp(0, (.1791 - (.2126 * r + .7152 * g + .0722 * b)) * 1000000, 1)
-      clamp(0, (.1791 - (.2126 * r + .7152 * g + .0722 * b)) * 1000000, 1));
+      calc(1 - clamp(0, ((.2126 * r + .7152 * g + .0722 * b) - .5) * 1000000, 1))
+      calc(1 - clamp(0, ((.2126 * r + .7152 * g + .0722 * b) - .5) * 1000000, 1))
+      calc(1 - clamp(0, ((.2126 * r + .7152 * g + .0722 * b) - .5) * 1000000, 1)));
+    /* scale = min(1, .175 / luminance), and 1 for a light accent */
+    --accent-fill: color(from var(--accent) srgb-linear
+      calc(r * max(min(1, .175 / max(.2126 * r + .7152 * g + .0722 * b, .0001)), clamp(0, ((.2126 * r + .7152 * g + .0722 * b) - .5) * 1000000, 1)))
+      calc(g * max(min(1, .175 / max(.2126 * r + .7152 * g + .0722 * b, .0001)), clamp(0, ((.2126 * r + .7152 * g + .0722 * b) - .5) * 1000000, 1)))
+      calc(b * max(min(1, .175 / max(.2126 * r + .7152 * g + .0722 * b, .0001)), clamp(0, ((.2126 * r + .7152 * g + .0722 * b) - .5) * 1000000, 1))));
   }
   :root, .mini { --accent-text: oklch(from var(--accent) min(l, var(--accent-text-max)) c h); }
   .dark, .mini.dark { --accent-text: oklch(from var(--accent) max(l, var(--accent-text-min)) c h); }
@@ -447,7 +458,7 @@ button, [role="button"], [role="tab"], [role="menuitem"], [role="switch"], selec
 button, [role="button"], [role="tab"], [role="menuitem"], [role="switch"], .btn, .ib, .chip, .kbd, .cap, .sec, .phead, [role="menu"], [role="tablist"] { -webkit-user-select: none; user-select: none; }
 .btn, .ib, [role="tab"], [role="switch"] { transition: transform var(--t-release) var(--e-press), background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), filter var(--dur-fast) var(--ease); }
 .btn:active:not(:disabled), .ib:active:not(:disabled), [role="tab"]:active { transition-duration: var(--t-press); }
-.btn.primary { background: var(--sys-accent); color: var(--on-accent); }
+.btn.primary { background: var(--accent-fill); color: var(--on-accent); }
 .btn.primary:active:not(:disabled) { filter: brightness(.92); }
 .btn.danger:active:not(:disabled) { filter: brightness(.96); }
 .ib:hover:not(:disabled) { background: var(--fill2); }
@@ -478,7 +489,7 @@ button, [role="button"], [role="tab"], [role="menuitem"], [role="switch"], .btn,
 .mi .mi-sub { color: var(--muted); font-size: calc(11.5px * var(--text-scale)); margin-left: 6px; }
 .mi .mi-k { margin-left: 16px; color: var(--faint); font-size: var(--fs-sm); letter-spacing: .02em; font-variant-numeric: tabular-nums; }
 .mi.sel { background: var(--sel); }
-.mi:hover:not(:disabled), .mi:focus-visible { background: var(--sys-accent); color: var(--on-accent, #fff) !important; outline: none; }
+.mi:hover:not(:disabled), .mi:focus-visible { background: var(--accent-fill); color: var(--on-accent, #fff) !important; outline: none; }
 /* A row under the pointer takes the accent's own text colour (white, but dark on a pack whose accent is light, as Pearl's is in dark). What a listbox row leads with (a face) is left alone: its mark, ring and badge each have a colour chosen against the disc. */
 .mi:hover:not(:disabled) :not(.mini-opt-lead, .mini-opt-lead *), .mi:focus-visible :not(.mini-opt-lead, .mini-opt-lead *) { color: var(--on-accent, #fff) !important; }
 .mi:disabled { opacity: .4; }

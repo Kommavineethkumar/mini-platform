@@ -4,7 +4,7 @@
 // Supports both in-window modal (`Palette`) and standalone floating native window (`<Palette standalone />`).
 // WAI-ARIA combobox + listbox (Z1).
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Banner, BotAvatar, Button, Icon, Kbd, Pill, Segmented, Tile, formatShortcut, useFocusScope, textPx } from "@mini/kit";
+import { Banner, BotAvatar, Button, Icon, Kbd, Pill, Segmented, Tile, formatShortcut, popups, useFocusScope, textPx } from "@mini/kit";
 import type { ActionInfo } from "@mini/types";
 import { loadUsage, recordAction, usageInfo } from "../state/usage";
 import { api, explain } from "../api/client";
@@ -316,7 +316,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   useLayoutEffect(() => {
     const opener = standalone ? null : focusOrigin();
     input.current?.focus();
-    return () => { returnFocus(opener); };
+    // A pop-up that replaced the palette (D-30: the two never share the screen) has the keyboard now: leave it there.
+    return () => { if (!popups()?.count) returnFocus(opener); };
   }, []);
   // The one in-flight (or last) full-list request: a slim row picked before the list lands waits on it instead of asking again.
   const fullList = useRef<Promise<ActionInfo[]> | null>(null);

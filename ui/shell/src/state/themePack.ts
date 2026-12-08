@@ -235,9 +235,18 @@ export function packAccent(pack: ThemePack, mode: PackMode): { accent: string; o
   return p.accent && p.onAccent ? { accent: p.accent, onAccent: p.onAccent } : null;
 }
 
-const WHITE: Rgb = [1, 1, 1], BLACK: Rgb = [0, 0, 0];
-/** White or black, whichever reads better on this colour (the kit's --on-accent rule). */
-const onColour = (c: Rgb): string => (contrastRatio(WHITE, c) >= contrastRatio(BLACK, c) ? "#ffffff" : "#000000"); // style-ok: text on the accent is plain white or black
+const lin = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+const gam = (c: number) => (c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055);
+/**
+ * Text on this accent the way tokens.css works it out (--on-accent on --accent-fill): white ink on the accent deepened in
+ * linear light to luminance .175 when white needs it; black ink on the accent as it is only when it is light (over .5).
+ */
+export function accentTextPair(c: Rgb): { onAccent: string; fill: string } {
+  const y = relativeLuminance(c);
+  if (y > 0.5) return { onAccent: "#000000", fill: hex(c) }; // style-ok: black ink on a light accent
+  const k = Math.min(1, 0.175 / Math.max(y, 0.0001));
+  return { onAccent: "#ffffff", fill: hex(c.map((n) => Math.min(1, Math.max(0, gam(lin(n) * k)))) as unknown as Rgb) }; // style-ok: white ink
+}
 /**
  * An accent moved just far enough in OKLab lightness (hue and chroma kept; lighter on dark, darker on light) to keep 3:1 on
  * every one of these surfaces, or null when it already does.
@@ -269,7 +278,7 @@ export function packAccentLifts(p: PackPalette, mode: PackMode): { id: string; a
   for (const [id, c] of picks) {
     const given = parseColor(c)?.rgb;
     const lifted = given ? liftAccent(given, surf, mode) : null;
-    if (lifted) out.push({ id, accent: hex(lifted), onAccent: onColour(lifted) });
+    if (lifted) out.push({ id, accent: hex(lifted), onAccent: accentTextPair(lifted).onAccent });
   }
   return out;
 }
@@ -309,10 +318,17 @@ export function themePackCss(pack: ThemePack): string {
     if (p.find && p.onFind) { extra.find = p.find; extra["on-find"] = p.onFind; }
     rules.push(`${root}{${decl({ ink: p.ink, ink2: p.ink2, ...accentBound(p, mode), ...extra, ...p.x })}}`);
     rules.push(`${root}:not([data-contrast="more"]){${decl({ muted: p.muted, faint: p.faint })}}`);
-    if (p.accent && p.onAccent) rules.push(`${root}:not([data-accent]){${decl({ "sys-accent": p.accent, "on-accent": p.onAccent })}}`);
+    // A pack's own accent and ink are a pair checked together (4.5:1), so the fill behind text is that accent as it is.
+    if (p.accent && p.onAccent) rules.push(`${root}:not([data-accent]){${decl({ "sys-accent": p.accent, "on-accent": p.onAccent, "accent-fill": p.accent })}}`);
     for (const l of packAccentLifts(p, mode)) {
-      const on = l.id === "own" ? `${root}:not([data-accent])` : `${root}[data-accent="${l.id}"]`;
-      rules.push(`${on}{${decl({ "sys-accent": l.accent, "focus-ring": l.accent, "on-accent": l.onAccent })}}`);
+      // A picked accent moved for this pack's surfaces takes the kit's ink and text fill (white on a deepened fill, tokens.css).
+      if (l.id === "own") {
+        // The pack's own ink stays while it still reads on the moved accent; otherwise the kit's rule (white on a deepened fill).
+        const moved = parseColor(l.accent)!.rgb, declared = p.onAccent ? parseColor(p.onAccent)?.rgb : undefined;
+        const pair = declared && contrastRatio(declared, moved) >= PACK_TEXT_MIN ? { onAccent: p.onAccent!, fill: l.accent } : accentTextPair(moved);
+        rules.push(`${root}:not([data-accent]){${decl({ "sys-accent": l.accent, "focus-ring": l.accent, "on-accent": pair.onAccent, "accent-fill": pair.fill })}}`);
+      }
+      else rules.push(`${root}[data-accent="${l.id}"]{${decl({ "sys-accent": l.accent, "focus-ring": l.accent })}}`);
     }
     const sys = systemAccentBound(p, mode);
     if (sys !== null) rules.push(`${root}{${decl({ [mode === "light" ? "accent-mark-max" : "accent-mark-min"]: String(sys) })}}`);

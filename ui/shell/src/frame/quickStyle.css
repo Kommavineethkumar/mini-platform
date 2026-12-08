@@ -95,7 +95,7 @@
 .qs-foot { flex: none; display: flex; flex-wrap: wrap; gap: var(--sp-1); padding: var(--sp-2) var(--sp-25) var(--sp-25); border-top: 1px solid var(--ns-glass-border, var(--hair)); }
 .qs-btn { display: inline-flex; align-items: center; gap: var(--sp-15); min-height: var(--hit-sm); padding: 0 var(--sp-25); border: 0; border-radius: 7px; background: var(--fill2, var(--hover)); color: var(--ink); font: inherit; cursor: default; }
 .qs-btn:hover { background: var(--ns-row-active, var(--hover)); }
-.qs-btn.primary { background: var(--sys-accent); color: var(--on-accent, #fff); font-weight: var(--fw-semibold); }
+.qs-btn.primary { background: var(--accent-fill); color: var(--on-accent, #fff); font-weight: var(--fw-semibold); }
 
 .qs :is(button, input):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 

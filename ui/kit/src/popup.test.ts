@@ -377,3 +377,16 @@ describe("popup manager: callbacks", () => {
     expect(close).toHaveBeenCalledWith("native-click");
   });
 });
+
+describe("popup manager: hearing pop-ups open", () => {
+  it("tells onOpen listeners about each pop-up with its label, and stops after unsubscribing", () => {
+    const s = setup();
+    const heard: (string | undefined)[] = [];
+    const off = s.m.onOpen(({ label }) => heard.push(label));
+    s.open("layout");
+    s.open("account");
+    off();
+    s.open("inbox");
+    expect(heard).toEqual(["layout", "account"]);
+  });
+});
