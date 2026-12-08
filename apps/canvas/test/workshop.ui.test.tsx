@@ -1502,6 +1502,9 @@ it("keeps a private workshop title when the optimistic start is refused", async 
       form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
     });
     await vi.waitFor(() => expect(workshop.waiting).toBeGreaterThan(0));
+    expect(a.host.querySelector(".wk-title")).toBeNull();
+    expect(a.text()).toContain("Waiting for Portal to confirm the workshop");
+    expect(a.host.querySelector('textarea[placeholder="One idea, in a sentence"]')).toBeNull();
     expect(b.text()).not.toContain(title);
     workshop.resume();
     await vi.waitFor(() => expect(a.text()).toContain("Could not start a workshop"));

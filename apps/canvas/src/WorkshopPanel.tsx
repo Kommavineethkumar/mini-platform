@@ -60,6 +60,7 @@ function WorkshopPane(p: WorkshopProps) {
   const [busy, setBusy] = useState(false);
   const [startDraft, setStartDraft] = useState("");
   const starting = useRef(false);
+  const [waitingForStart, setWaitingForStart] = useState(false);
 
   /** Write my own workshop entry: a refusal is said, never swallowed. */
   const save = async (next: Session, what: string): Promise<boolean> => {
@@ -71,12 +72,14 @@ function WorkshopPane(p: WorkshopProps) {
   };
   const start = async () => {
     if (starting.current || busy || readOnly || !starter || !startDraft.trim()) return;
+    const draft = newSession(newId(), startDraft, me, Date.now());
     starting.current = true;
+    setWaitingForStart(true);
     try {
-      if (await save(newSession(newId(), startDraft, me, Date.now()), "start a workshop")) {
+      if (await save(draft, "start a workshop")) {
         setStartDraft(d => d === startDraft ? "" : d);
       }
-    } finally { starting.current = false; }
+    } finally { starting.current = false; setWaitingForStart(false); }
   };
   const startForm = {
     allowed: starter && !readOnly, busy,
@@ -89,7 +92,7 @@ function WorkshopPane(p: WorkshopProps) {
       <header class="chat-head">
         <span class="chat-title">Workshop</span>
         <span class="group">
-          {session && <Pill kind={session.stage === "published" ? "ok" : "progress"}>{STAGE_NAME[session.stage]}</Pill>}
+          {session && !waitingForStart && <Pill kind={session.stage === "published" ? "ok" : "progress"}>{STAGE_NAME[session.stage]}</Pill>}
           <IconButton icon="x" label="Close workshop" onClick={p.onClose} />
         </span>
       </header>
@@ -98,8 +101,9 @@ function WorkshopPane(p: WorkshopProps) {
       {room && state.status === "loading" && <p class="chat-note"><Spinner /> Loading the workshop…</p>}
       {room && state.status !== "loading" && (
         <div class="wk-body">
-          {!session && <Start {...startForm} />}
-          {session && (
+          {waitingForStart && <p class="chat-note" role="status"><Spinner /> Waiting for Portal to confirm the workshop…</p>}
+          {!waitingForStart && !session && <Start {...startForm} />}
+          {!waitingForStart && session && (
             <>
               <h2 class="wk-title">{session.title}</h2>
               <p class="chat-note wk-by">Facilitated by {session.facilitator.id === me.id ? "you" : session.facilitator.name}</p>
