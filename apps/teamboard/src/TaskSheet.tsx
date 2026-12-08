@@ -479,7 +479,7 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
             <span class="v">{task.createdBy.name}{task.via ? <> <Pill kind="agent" icon="agent">via {task.via}</Pill></> : null} <span class="muted">· {ago(task.createdAt)}</span></span>
           </div>
 
-          <div>
+          <div class="notes-field">
             {canEdit && (
               <div class="t-labels" role="group" aria-label="Decision record">
                 <Button size="sm" icon="check" aria-pressed={decision} onClick={toggleDecision}>{decision ? "Unmark decision" : "Mark as decision"}</Button>
