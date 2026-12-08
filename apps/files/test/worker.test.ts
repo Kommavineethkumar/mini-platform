@@ -294,3 +294,46 @@ it("does not restore over a file that appeared after reviewing it as missing", a
   expect(files.get(path)?.content).toBe("original checkpoint");
   expect(calls.filter(call => call.capability === "host.fs" && ["create", "write"].includes(call.op)).map(call => call.op)).toEqual(["create"]);
 });
+
+it("refuses a reviewed Files save if the text has changed or the file is missing", async () => {
+  const path = "notes.txt";
+  const { ctx, files, calls } = fakeCtx({ [path]: "version A" });
+  const read = await worker["files.read.v1"]({ path }, ctx);
+  expect(read.revision).toBe(contentHash("version A"));
+  calls.length = 0;
+
+  files.set(path, { kind: "file", mtime: 100, content: "version B" });
+  const input = { path, content: "new draft", expectedRevision: read.revision };
+  await expect(worker["files.write.v1"](input, ctx)).rejects.toThrow("changed since you opened it");
+  expect(files.get(path)?.content).toBe("version B");
+  expect(calls.some(c => c.op === "write" || c.op === "set")).toBe(false);
+
+  files.delete(path);
+  await expect(worker["files.write.v1"](input, ctx)).rejects.toThrow("changed since you opened it");
+  expect(files.has(path)).toBe(false);
+
+  files.set(path, { kind: "file", mtime: 100, content: "version A" });
+  const saved = await worker["files.write.v1"](input, ctx);
+  expect(saved.revision).toBe(contentHash("new draft"));
+  expect(files.get(path)?.content).toBe("new draft");
+  expect(calls.filter(c => c.op === "write")).toHaveLength(1);
+});
+
+it("rechecks a reviewed Files save after the safety checkpoint", async () => {
+  const path = "notes.txt";
+  const checkpointing = deferred(), release = deferred();
+  const { ctx, files, calls } = fakeCtx({ [path]: "version A" }, async (key) => {
+    if (!key.startsWith(SNAPSHOT_PREFIX)) return;
+    checkpointing.resolve();
+    await release.promise;
+  });
+  const read = await worker["files.read.v1"]({ path }, ctx);
+  const pending = worker["files.write.v1"]({ path, content: "own draft", expectedRevision: read.revision }, ctx);
+  try {
+    await checkpointing.promise;
+    files.set(path, { kind: "file", mtime: 100, content: "version C" });
+  } finally { release.resolve(); }
+  await expect(pending).rejects.toThrow("changed since you opened it");
+  expect(files.get(path)?.content).toBe("version C");
+  expect(calls.some(c => c.op === "write")).toBe(false);
+});
