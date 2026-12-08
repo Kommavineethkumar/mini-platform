@@ -189,3 +189,6 @@
 
 /* Sidebar colour (Appearance): the shell's tint (styles.css --shell-tint) washes this frame's own rail, not the whole window. */
 :root[data-frame="lamp"] .lamp-rail { background-image: linear-gradient(var(--shell-tint), var(--shell-tint)); }
+/* An empty slot is flat like a pane (the mock has no ring round a pane): the seam between two slots, or a pane and a slot, is the
+   frame's one hairline (frames.css .grip), not that line plus each slot's own ring and rounded corners. */
+:root[data-frame="lamp"] .shell .panes > .slot-empty { box-shadow: none; border-radius: 0; }

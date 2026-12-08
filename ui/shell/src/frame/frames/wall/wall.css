@@ -245,3 +245,6 @@
   :root[data-frame="wall"] :is(.wall-row[data-st], .wall-head[data-working]) .wall-sh { fill: Highlight; stroke: Highlight; }
   :root[data-frame="wall"] .wall-row:has(.wall-hit[aria-current="true"]) { outline: 2px solid Highlight; }
 }
+/* An empty slot is flat like a pane (the mock has no ring round a pane): the seam between two slots, or a pane and a slot, is the
+   frame's one hairline (frames.css .grip), not that line plus each slot's own ring and rounded corners. */
+:root[data-frame="wall"] .shell .panes > .slot-empty { box-shadow: none; border-radius: 0; }
