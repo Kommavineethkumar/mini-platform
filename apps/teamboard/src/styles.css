@@ -16,7 +16,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .tb-empty { flex: 1; display: flex; align-items: center; justify-content: center; }
 
 .tb-cols { flex: 1; min-height: 0; overflow: auto; padding: var(--sp-35) var(--sp-4) 18px; display: flex; gap: var(--sp-3); align-items: flex-start; scroll-padding: 16px; }
-.col { width: 272px; flex: none; max-height: 100%; display: flex; flex-direction: column; background: var(--wash); border-radius: var(--r-lg); box-shadow: inset 0 0 0 1px var(--hair); transition: box-shadow 120ms ease, background-color 120ms ease; }
+.col { width: 272px; flex: 0 1 272px; min-width: 200px; max-height: 100%; display: flex; flex-direction: column; background: var(--wash); border-radius: var(--r-lg); box-shadow: inset 0 0 0 1px var(--hair); transition: box-shadow 120ms ease, background-color 120ms ease; }
 .col.over { box-shadow: inset 0 0 0 1.5px var(--progress); background: var(--progress-wash); }
 .col-head { flex: none; display: flex; align-items: center; gap: 7px; padding: var(--sp-2) var(--sp-15) var(--sp-1) var(--sp-25); min-height: 32px; }
 .col-dot { --hue: var(--faint); width: 7px; height: 7px; border-radius: var(--r-round); flex: none; background: var(--hue); }
@@ -30,6 +30,10 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 /* An empty column says so quietly, centred under its heading (not where a task title would start). */
 .col-body > .col-empty.mini-empty-panel[data-size="inline"] { justify-content: center; text-align: center; }
 .col-body > .col-empty.mini-empty-panel[data-size="inline"] .mini-empty-panel-text { justify-content: center; }
+/* Columns give way down to 200px before the board scrolls; when it does, the edge with hidden columns fades. */
+.tb-cols[data-more-end] { -webkit-mask-image: linear-gradient(to left, transparent, var(--ink) var(--sp-8)); mask-image: linear-gradient(to left, transparent, var(--ink) var(--sp-8)); }
+.tb-cols[data-more-start] { -webkit-mask-image: linear-gradient(to right, transparent, var(--ink) var(--sp-8)); mask-image: linear-gradient(to right, transparent, var(--ink) var(--sp-8)); }
+.tb-cols[data-more-start][data-more-end] { -webkit-mask-image: linear-gradient(to right, transparent, var(--ink) var(--sp-8), var(--ink) calc(100% - var(--sp-8)), transparent); mask-image: linear-gradient(to right, transparent, var(--ink) var(--sp-8), var(--ink) calc(100% - var(--sp-8)), transparent); }
 .drop-line { height: 2px; border-radius: 1px; background: var(--progress); margin: -2px var(--sp-05); flex: none; }
 
 .task { display: flex; flex-direction: column; gap: 7px; width: 100%; box-sizing: border-box; text-align: left; border: 0; border-radius: var(--r-md); padding: 9px 11px; background: var(--raised); box-shadow: 0 0 0 1px var(--hair); transition: box-shadow 120ms ease, opacity 120ms ease; flex: none; cursor: default; }

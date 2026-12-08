@@ -186,6 +186,23 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const [wantTick, setWantTick] = useState(0);
   const [quick, setQuick] = useState<Quick[]>([]);
   const [view, setView] = useState<ViewMode>(DEFAULT_PREFS.view);
+  // Where columns are hidden past an edge of the board, that edge fades (CSS), so a cut-off column reads as "scroll".
+  const colsRef = useRef<HTMLDivElement>(null);
+  const colsCue = useCallback(() => {
+    const el = colsRef.current;
+    if (!el) return;
+    el.toggleAttribute("data-more-start", el.scrollLeft > 1);
+    el.toggleAttribute("data-more-end", el.scrollLeft + el.clientWidth < el.scrollWidth - 1);
+  }, []);
+  useEffect(() => {
+    const el = colsRef.current;
+    colsCue();
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(colsCue);
+    ro.observe(el);
+    for (const c of el.children) ro.observe(c);
+    return () => ro.disconnect();
+  }, [view, data, colsCue]);
   const [sort, setSort] = useState<Sort | null>(DEFAULT_PREFS.sort);
   const [undo, setUndo] = useState<UndoMove | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
@@ -971,7 +988,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       )}
 
       {data && !empty && view === "board" && (
-        <div class="tb-cols" role="list" aria-label="Board columns" data-mini-region="columns" data-mini-region-label="Board columns">
+        <div ref={colsRef} class="tb-cols" role="list" aria-label="Board columns" data-mini-region="columns" data-mini-region-label="Board columns" onScroll={colsCue}>
           {columns.map((c) => (
             <ColumnView key={c.id} column={c} tasks={groups[c.id] ?? []} total={(totalByColumn[c.id] ?? []).length}
               heads={heads} cardDefs={cardDefs} people={people} msTitles={msTitles} personal={personal} requiredDefs={requiredDefs} agents={allAgents} meId={meId}
