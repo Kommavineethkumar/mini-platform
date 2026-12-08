@@ -1530,6 +1530,23 @@ export const requestNoticeAccess = async (n: Pick<AccessNotice, "scopeKind" | "s
 export const withdrawNoticeAccess = async (n: Pick<AccessNotice, "scopeKind" | "scopeId">, request: string): Promise<void> => {
   await req("POST", `${noticeBase(n)}/${enc(request)}/withdraw`, {});
 };
+/** One pending request to be let back into a project the viewer manages (`toDecide` of `GET /orgs/{org}/project-access-requests`). */
+export interface ProjectAccessToDecide { id: string; projectId: string; projectName: string; requester: string; requesterId: string; createdAt: number | null }
+export function normProjectAccessToDecide(raw: unknown): ProjectAccessToDecide[] {
+  const list = Array.isArray((raw as any)?.toDecide) ? (raw as any).toDecide as any[] : [];
+  return list.filter((r) => typeof r?.id === "string" && r.id && typeof r?.projectId === "string").map((r) => ({
+    id: r.id, projectId: r.projectId, projectName: typeof r.projectName === "string" && r.projectName ? r.projectName : "a project",
+    requester: String(r.requester?.name || r.requester?.email || "Someone"), requesterId: String(r.requester?.userId ?? ""),
+    createdAt: typeof r.createdAt === "number" ? r.createdAt : null,
+  }));
+}
+/** Pending project access requests the viewer can decide; none from a portal without the route. */
+export const projectAccessToDecide = async (o: string): Promise<ProjectAccessToDecide[]> =>
+  normProjectAccessToDecide(await orMissing(req("GET", `/orgs/${enc(o)}/project-access-requests`)));
+/** Approve (adds them back as a member) or deny one request; the portal keeps no reason for either. */
+export const decideProjectAccess = async (project: string, id: string, decision: "approve" | "deny"): Promise<void> => {
+  await req("POST", `/projects/${enc(project)}/access-requests/${enc(id)}/decision`, { decision });
+};
 
 // ---------------------------------------------------------------- org model gateway, team bots, org access
 

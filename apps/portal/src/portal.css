@@ -562,3 +562,27 @@
 .pt-notice-actions { display: flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; margin-top: var(--sp-1); }
 .pt-notice-row { display: flex; flex-direction: column; gap: var(--sp-2); }
 .portal-cards > .pt-notice-item { grid-column: 1 / -1; }
+
+/* PTL-37: the Approvals queue — chips per kind, the rows under each, and a listing's scan and permissions cards. */
+:root {
+  --pt-facts-small-size: 12.5px; /* between --fs-sm and --fs-body */
+  --pt-facts-hash-size: 11.5px; /* between --fs-meta and --fs-sm */
+}
+.pt-queue-head { display: flex; flex-direction: column; gap: var(--sp-2); }
+.pt-queue-chips { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+.pt-queue-list { display: flex; flex-direction: column; gap: var(--sp-1); padding: 0 var(--sp-2) var(--sp-3); margin: 0; list-style: none; }
+.pt-queue-detail { padding: var(--sp-5); display: flex; flex-direction: column; gap: var(--sp-4); }
+.pt-queue-split { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-3); }
+.pt-queue-acts { display: flex; gap: var(--sp-2); justify-content: flex-end; align-items: center; }
+.pt-queue-hint { font-size: var(--fs-sm); margin-right: auto; }
+.pt-facts-card { border: 1px solid var(--hair); border-radius: var(--r-lg); padding: var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
+.pt-facts-small { font-size: var(--pt-facts-small-size); }
+.pt-facts-hash { font-size: var(--pt-facts-hash-size); }
+.pt-facts-caps { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+.pt-finding { display: flex; gap: var(--sp-2); font-size: var(--pt-facts-small-size); align-items: flex-start; }
+.pt-finding-mark { display: flex; padding-top: 1px; }
+.pt-finding-ok { color: var(--ok); }
+.pt-finding-warn { color: var(--warn-ink); }
+.pt-finding-err { color: var(--danger); }
+.pt-finding-text { min-width: 0; overflow-wrap: anywhere; }
+.pt-queue-count { margin: 0; }

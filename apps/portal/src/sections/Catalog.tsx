@@ -1,5 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
-import { Button, Dialog, Field, Icon, ListRow, Pill, Section, Segmented, Select, Sheet, Table, Tabs, TextArea, Tile, Who, ago } from "@mini/kit";
+import { Button, Dialog, Field, ListRow, Pill, Section, Segmented, Select, Sheet, Table, Tabs, TextArea, Tile, Who, ago } from "@mini/kit";
 import * as api from "../portal";
 import { mini, publishPackage, uploadPackage } from "../host";
 import { Async, EmptyState, ErrorState, Note, Page, StatusPill, confirmDialog, run, toast, useBusy, useResource, PageHead } from "../kitx";
@@ -8,9 +8,10 @@ import { useSession } from "../session";
 import { bare, fmtDate, plural } from "../util";
 import { scopeLabel, usePackageNames } from "./common";
 import { StagedRollouts } from "./StagedRollouts";
+import { CapabilitiesCard, ScanCard } from "./ListingFacts";
 import { templatePreview } from "../templatepreview";
 import { importSummary, originLine, type BundleStatus } from "../catalogbundle";
-import type { Listing, ScanFinding, Template, TemplateItem } from "../types";
+import type { Listing, Template, TemplateItem } from "../types";
 
 type Tab = "listings" | "review" | "templates" | "rollouts";
 const STATUSES = ["", "approved", "pending", "rejected", "blocked", "withdrawn"] as const;
@@ -88,10 +89,6 @@ function Listings({ onOpen }: { onOpen: (l: Listing) => void }) {
 
 // ---------------------------------------------------------------- review sheet (PA6 right side)
 
-function FindingRow({ f }: { f: ScanFinding }) {
-  const color = f.level === "block" ? "var(--danger)" : f.level === "warn" ? "var(--warn-ink)" : "var(--ok)";
-  return <div style={{ display: "flex", gap: "var(--sp-2)", fontSize: 12.5, alignItems: "flex-start" }}><span style={{ color, display: "flex", paddingTop: 1 }}><Icon name={f.level === "info" ? "check" : "warn"} size={13} /></span><span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{f.message.replace(/,?\s*sha256 [0-9a-f]{16,}/i, "")}</span></div>;
-}
 
 export function ReviewSheet({ listing, onClose, onDecided }: { listing: Listing; onClose: () => void; onDecided: () => unknown }) {
   const s = useSession();
@@ -100,8 +97,6 @@ export function ReviewSheet({ listing, onClose, onDecided }: { listing: Listing;
   const [busy, wrap] = useBusy();
   const pending = listing.status === "pending";
   const name = listing.name ?? listing.packageId;
-  const caps: any[] = Array.isArray(listing.capabilities) ? listing.capabilities : [];
-  const findings = listing.scan?.findings ?? [];
   const canRequire = listing.scopeKind === "org" || listing.scopeKind === "workspace";
   const scopeName = scopeLabel(s, listing.scopeKind, listing.scopeId);
 
@@ -134,19 +129,8 @@ export function ReviewSheet({ listing, onClose, onDecided }: { listing: Listing;
       </div>
       {listing.description && <div style={{ fontSize: "var(--fs-body)" }}>{listing.description}</div>}
 
-      <div style={{ border: "1px solid var(--hair)", borderRadius: "var(--r-lg)", padding: "var(--sp-3)", display: "flex", flexDirection: "column", gap: 7 }}>
-        <div class="cap">Scan</div>
-        {listing.scan ? (findings.length === 0 ? <FindingRow f={{ level: "info", code: "ok", message: "No findings" }} /> : findings.map((f, i) => <FindingRow key={i} f={f} />)) : <div class="muted" style={{ fontSize: 12.5 }}>Scan details for this version are not available.</div>}
-        {listing.sha256 && <div class="muted mono" style={{ fontSize: 11.5 }}>sha256 {listing.sha256.slice(0, 12)}…{listing.sha256.slice(-4)}{listing.size ? ` · ${(listing.size / 1024).toFixed(1)} KB` : ""}</div>}
-      </div>
-      <div style={{ border: "1px solid var(--hair)", borderRadius: "var(--r-lg)", padding: "var(--sp-3)", display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
-        <div class="cap">Permissions it asks for</div>
-        {caps.length === 0 ? <div class="muted" style={{ fontSize: 12.5 }}>No capabilities beyond the basics.</div> : (
-          <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-15)" }}>
-            {caps.map((c, i) => <span key={i} class="chip mono" title={c.reason}>{c.id}{Array.isArray(c.hosts) && c.hosts.length ? `: ${c.hosts.join(", ")}` : ""}{c.mode ? ` (${c.mode})` : ""}</span>)}
-          </div>
-        )}
-      </div>
+      <ScanCard listing={listing} />
+      <CapabilitiesCard listing={listing} />
 
       {pending && canRequire && <Select label="Make it" value={availability} options={[{ value: "available", label: "Suggested (members choose)" }, { value: "required", label: "Required (installed for everyone it covers)" }]} onChange={(v) => setAvailability(v as any)} />}
       {!pending && <div class="muted" style={{ fontSize: 12.5 }}>Members get it as: {listing.availability === "required" ? "required" : "available"}.</div>}

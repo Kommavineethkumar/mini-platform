@@ -1,0 +1,161 @@
+// @vitest-environment happy-dom
+// PTL-37: the Approvals queue counts every kind the approver can decide, and sending back needs a reason.
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Approvals } from "./sections/Approvals";
+import { ConfirmHost, ToastHost } from "./kitx";
+import { SessionProvider, useBoot } from "./session";
+import { defaultKind, jointToDecide, listingSub, listingTitle, pendingDevices, reasonError, totalWaiting, waitingLine } from "./approvalsQueue";
+import type { Device } from "./types";
+import type { JointRun } from "./jointRun";
+
+const state = vi.hoisted(() => ({
+  listings: [] as unknown[], devices: [] as unknown[], agent: [] as unknown[], project: [] as unknown[],
+  posts: [] as { path: string; body: unknown }[], failListings: false,
+}));
+
+vi.mock("./host", async (orig) => {
+  const real = await orig<typeof import("./host")>();
+  return {
+    ...real,
+    hostStatus: async () => ({ portals: [] }),
+    mini: {
+      on: () => () => {},
+      visible: true,
+      onActive: (cb: (active: boolean) => void) => { cb(true); return () => {}; },
+      activeInterval: () => () => {},
+      ui: { island: () => {} },
+      portal: {
+        async request(_: string, method: string, path: string, body: unknown) {
+          if (path === "/me") return { user: { id: "me", name: "Me" }, orgs: [{ id: "acme", name: "Acme", role: "admin", workspaces: [] }] };
+          if (method === "POST") {
+            state.posts.push({ path, body });
+            if (path.startsWith("/listings/")) state.listings = state.listings.filter((l: any) => !path.includes(`/${l.id}/`));
+            return {};
+          }
+          if (path.startsWith("/listings/pending")) { if (state.failListings) throw { status: 500, message: "down" }; return { listings: state.listings }; }
+          if (path.startsWith("/orgs/acme/agent-requests")) return { requests: state.agent };
+          if (path === "/orgs/acme/devices") return { devices: state.devices };
+          if (path.startsWith("/orgs/acme/joint-runs")) return { jointRuns: [] };
+          if (path === "/orgs/acme/project-access-requests") return { mine: [], toDecide: state.project };
+          if (path === "/orgs/acme/workspace-access") return { available: [], toDecide: [] };
+          return {};
+        },
+      },
+    },
+  };
+});
+
+const root = document.createElement("div");
+const findText = (t: string) => vi.waitFor(() => expect(root.textContent).toContain(t));
+const buttons = (label: string) => [...root.querySelectorAll<HTMLElement>("button")].filter((b) => b.textContent?.trim() === label);
+const press = (label: string) => act(() => { buttons(label).at(-1)?.click(); });
+function Harness() {
+  const { boot } = useBoot("acct", "acme", { section: "approvals", params: {} }, () => {});
+  if (boot.state !== "ready") return null;
+  return h(SessionProvider, { session: boot.session }, h(Approvals, {}), h(ConfirmHost, {}), h(ToastHost, {}));
+}
+const listing = (id: string, name: string) => ({
+  id, packageId: `pkg_${id}`, version: "0.1.0", name, status: "pending", availability: "available", requestedAt: Date.now() - 60_000,
+  requestedBy: { id: "u_tom", name: "Tomasz Wren" }, scope: { kind: "workspace", id: "ws_p", name: "Platform" },
+  scan: { ok: true, findings: [] }, sha256: "a".repeat(64), size: 2048, capabilities: [{ id: "net.fetch", hosts: ["api.example.com"] }],
+});
+beforeEach(() => {
+  state.listings = [listing("l1", "Focus timer"), listing("l2", "Notes")];
+  state.devices = [{ id: "d1", name: "Linux box", userId: "u_k", ownerName: "Kofi", os: "Linux", status: "pending", createdAt: 1 }, { id: "d2", name: "Old mac", userId: "u_k", status: "approved", createdAt: 1 }];
+  state.agent = [{ id: "ar1", userId: "u_p", summary: "Send email", risk: "low", status: "pending", createdAt: Date.now(), expiresAt: Date.now() + 3_600_000 }];
+  state.project = [];
+  state.posts.length = 0; state.failListings = false;
+  document.body.append(root);
+});
+afterEach(() => { act(() => render(null, root)); root.remove(); });
+const mount = () => act(() => render(h(Harness, {}), root));
+
+describe("Approvals queue", () => {
+  it("counts every kind and opens the first listing with its scan and permissions", async () => {
+    mount();
+    await findText("4 waiting.");
+    for (const t of ["Listings2", "Agent requests1", "Devices1", "Joint runs0"]) expect(root.textContent?.replace(/\s+/g, "")).toContain(t.replace(/\s+/g, ""));
+    await findText("Focus timer 0.1.0");
+    expect(root.textContent).toContain("Tomasz Wren · Platform");
+    expect(root.textContent).toContain("api.example.com");
+  });
+
+  it("will not send a listing back without a reason, and sends the reason when given", async () => {
+    mount();
+    await findText("Focus timer 0.1.0");
+    press("Send back");
+    await findText("Say why, so they know what to change.");
+    expect(state.posts).toHaveLength(0);
+    const input = root.querySelector<HTMLInputElement>('input[placeholder="Required when sending back"]')!;
+    act(() => { input.value = "Needs a privacy note"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    press("Send back");
+    await vi.waitFor(() => expect(state.posts).toHaveLength(1));
+    expect(state.posts[0]).toEqual({ path: "/listings/l1/decide", body: { decision: "reject", note: "Needs a privacy note" } });
+  });
+
+  it("approves a listing without a reason", async () => {
+    mount();
+    await findText("Focus timer 0.1.0");
+    press("Approve");
+    await vi.waitFor(() => expect(state.posts).toEqual([{ path: "/listings/l1/decide", body: { decision: "approve" } }]));
+  });
+
+  it("will not deny an agent request without a reason", async () => {
+    state.listings = [];
+    mount();
+    await findText("Send email");
+    press("Deny");
+    await findText("Say why, so they know what to change.");
+    expect(state.posts).toHaveLength(0);
+  });
+
+  it("shows project access requests the manager can decide, with a count", async () => {
+    state.listings = []; state.devices = []; state.agent = [];
+    state.project = [{ id: "par1", projectId: "p1", projectName: "Mini 1.4", requester: { userId: "u_d", name: "Dana" }, createdAt: Date.now() }];
+    mount();
+    await findText("1 waiting.");
+    await findText("Dana wants back into Mini 1.4");
+  });
+
+  it("still counts the other kinds when the listings source fails", async () => {
+    state.failListings = true;
+    mount();
+    await findText("2 waiting.");
+  });
+});
+
+describe("queue helpers", () => {
+  const c = { listings: 2, agent: 1, devices: 1, joint: 0, project: 0 };
+  it("totals and words the waiting count", () => {
+    expect(totalWaiting(c)).toBe(4);
+    expect(waitingLine(c)).toBe("4 waiting.");
+    expect(waitingLine({ listings: 0, agent: 0, devices: 0, joint: 0, project: 0 })).toBe("Nothing waiting.");
+  });
+  it("opens a deep-linked agent request first, else the first kind with something waiting", () => {
+    expect(defaultKind(c, true)).toBe("agent");
+    expect(defaultKind({ ...c, listings: 0, agent: 0 }, false)).toBe("devices");
+    expect(defaultKind({ listings: 0, agent: 0, devices: 0, joint: 0, project: 0 }, false)).toBe("listings");
+  });
+  it("requires a reason only when sending back", () => {
+    expect(reasonError("sendBack", "  ")).toMatch(/Say why/);
+    expect(reasonError("sendBack", "fix it")).toBeNull();
+    expect(reasonError("approve", "")).toBeNull();
+  });
+  it("only counts pending devices for managers, and only joint runs waiting on this sponsor", () => {
+    const ds = [{ status: "pending" }, { status: "approved" }] as Device[];
+    expect(pendingDevices(ds, true)).toHaveLength(1);
+    expect(pendingDevices(ds, false)).toHaveLength(0);
+    const runs = [
+      { state: "proposed", roles: { sponsor: true, requester: false } },
+      { state: "proposed", roles: { sponsor: false, requester: true } },
+      { state: "approved", roles: { sponsor: true, requester: false } },
+    ] as unknown as JointRun[];
+    expect(jointToDecide(runs)).toHaveLength(1);
+  });
+  it("titles a listing like the vision row", () => {
+    expect(listingTitle({ name: "Focus timer", packageId: "p", version: "0.1.0" })).toBe("Focus timer 0.1.0");
+    expect(listingSub({ requestedBy: "u", requestedByName: "Tomasz Wren", scopeName: "Platform" }, () => "?")).toBe("Tomasz Wren · Platform");
+  });
+});
