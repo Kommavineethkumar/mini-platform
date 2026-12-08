@@ -121,8 +121,6 @@ it("keeps a private edit when an external save changes the opened file", async (
       worker["files.write.v1"]({ path, content, expectedRevision }, ctx));
     wired.checkpoints.mockImplementation((path?: string) => worker["files.checkpoint.list.v1"]({ path }, ctx));
     await act(async () => { render(<App />, rootEl); });
-    await vi.waitFor(() => expect(rootEl.querySelector(".file-row")).toBeTruthy());
-    await act(async () => { rootEl.querySelector<HTMLElement>(".file-row")!.click(); });
     await vi.waitFor(() => expect(rootEl.textContent).toContain("original A"));
     await press("Edit");
     const area = rootEl.querySelector<HTMLTextAreaElement>("textarea")!;
@@ -140,7 +138,25 @@ it("keeps a private edit when an external save changes the opened file", async (
     expect(await readFile(f, "utf8")).toBe("external B");
     expect(writes).toEqual([]);
     expect((await worker["files.checkpoint.list.v1"]({ path: "fixture.txt" }, ctx)).checkpoints).toEqual([]);
-    expect(wired.toast).not.toHaveBeenCalledWith("Saved");
+    expect(wired.toast).not.toHaveBeenCalledWith("File saved");
+
+    expect(wired.read).toHaveBeenCalledTimes(1);
+    await press("Compare with disk");
+    const comparison = () => rootEl.querySelector('[aria-label="Disk comparison"]')?.textContent;
+    await vi.waitFor(() => expect(comparison()).toContain("+external B"));
+    expect(comparison()).toContain("-original A");
+    expect(comparison()).not.toContain("my private draft");
+    await press("Close comparison");
+
+    expect(rootEl.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe("my private draft");
+    expect(wired.read).toHaveBeenCalledTimes(2);
+    expect(wired.write).toHaveBeenCalledTimes(1);
+    await press("Save file");
+    await vi.waitFor(() => expect(rootEl.textContent).toContain("changed since you opened"));
+    expect(wired.write).toHaveBeenCalledTimes(2);
+    expect(wired.write.mock.calls[0]).toEqual(wired.write.mock.calls[1]);
+    expect(await readFile(f, "utf8")).toBe("external B");
+    expect(writes).toEqual([]);
   } finally {
     await cleanup();
   }
