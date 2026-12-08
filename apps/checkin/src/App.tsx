@@ -3,6 +3,8 @@ import { mini } from "@mini/sdk";
 import { Button, Checkbox, ErrorNote, Field, inShell, Pill, Segmented, Select, TextArea } from "@mini/kit";
 import { bare, composeDraft, mergeDraft, selectedByDefault, type Bucket, explain, sourceLabel, type Candidate, type SourceId, healthLabel, markdown, personal, readiness, type Context, type Draft, type Health, type Milestone, type Signoff, type Task, type Update } from "./core";
 import { CheckPanel } from "./CheckPanel";
+import { checkReceipt, postReceipt, probeReceipt, receiptScope, type ReceiptScope } from "./checkinReceipt";
+import { checkinJournal, type PendingCheckin } from "./checkinJournal";
 import { board, gather, guardedInvoke, key, makeDraft, type Gathered, milestones, post, signs, snapshot, updates, type Client } from "./service";
 
 function clientFor(account?: string): Client {
@@ -32,6 +34,8 @@ export function App() {
   const [newItem, setNewItem] = useState(""), [newMilestone, setNewMilestone] = useState("");
   const [error, setError] = useState<string | null>(null), [notice, setNotice] = useState(""), [busy, setBusy] = useState(false);
   const draftRevision = useRef(0), contextRevision = useRef(0);
+  const [heldCheckin, setHeldCheckin] = useState<{ scope: ReceiptScope; entry: PendingCheckin; canRetry?: boolean } | null>(null);
+  const posting = useRef(false);
   const seenSent = useRef(new Set<string>()), generation = useRef(0), visible = useRef(true), meCache = useRef<{ account?: string; name: string } | null>(null);
   const client = useMemo(() => clientFor(ctx.account), [ctx.account]);
   const reload = useCallback(async () => {
@@ -63,7 +67,7 @@ export function App() {
   }, [client, ctx.org, ctx.workspace, ctx.project, mode]);
   useEffect(() => { void reload(); return () => { generation.current++; }; }, [reload]);
   useEffect(() => {
-    const a = mini.on("context", c => { contextRevision.current++; generation.current++; setShare(false); setForm(empty); setHealth("on_track"); setSelected(""); setList([]); setTasks([]); setGatesLoaded(false); setSignsLoaded(false); setChecklist([]); setGathered(null); setPicked(new Set()); setMoved({}); setHealthTouched(false); setCtx(c as Context); });
+    const a = mini.on("context", c => { contextRevision.current++; generation.current++; setHeldCheckin(null); setShare(false); setForm(empty); setHealth("on_track"); setSelected(""); setList([]); setTasks([]); setGatesLoaded(false); setSignsLoaded(false); setChecklist([]); setGathered(null); setPicked(new Set()); setMoved({}); setHealthTouched(false); setCtx(c as Context); });
     const b = mini.on("visibility", v => { visible.current = v; if (v) void reload(); });
     const d = mini.on("portal.invalidate", () => { if (visible.current) void reload(); });
     return () => { a(); b(); d(); };
@@ -80,6 +84,76 @@ export function App() {
     return () => { active = false; };
   }, [client, mode, selected, ctx.workspace, ctx.project]);
   const run = async (fn: () => Promise<void>) => { setBusy(true); setError(null); setNotice(""); try { await fn(); } catch (e) { setError(explain(e)); } finally { setBusy(false); } };
+  const sharedProject = !personal(ctx) && !!ctx.project && !!ctx.org;
+  const getScope = useCallback(async () => {
+    if (!sharedProject || !mini.kv) return undefined;
+    const me = await client.request<{ user?: { id?: string } }>("GET", "me");
+    const scope = receiptScope(ctx, me.user?.id ?? "");
+    if (!scope) throw new Error("Mini could not verify who is signed in to this Portal.");
+    return scope;
+  }, [client, sharedProject, ctx]);
+  useEffect(() => {
+    if (mode !== "checkins" || !sharedProject || !mini.kv) return;
+    let live = true;
+    const revision = contextRevision.current;
+    void getScope().then(async scope => {
+      if (!scope) return;
+      const entry = await checkinJournal(mini.kv, scope).read();
+      if (live && !posting.current && revision === contextRevision.current) setHeldCheckin(entry ? { scope, entry } : null);
+    }, () => {}).catch(() => {});
+    return () => { live = false; };
+  }, [getScope, mode, sharedProject]);
+
+  const checkSavedCheckin = (retry = false) => {
+    const pending = heldCheckin, revision = contextRevision.current;
+    if (!pending || posting.current || (retry && !pending.canRetry)) return;
+    if (retry) setHeldCheckin({ ...pending, canRetry: false });
+    posting.current = true;
+    void run(async () => {
+      try {
+        const scope = await getScope();
+        if (!scope || revision !== contextRevision.current) return;
+        if (scope.author !== pending.scope.author) {
+          setHeldCheckin(null);
+          throw new Error("The signed-in person changed. The earlier check-in was left untouched.");
+        }
+        const journal = checkinJournal(mini.kv, scope);
+        const entry = await journal.read();
+        if (revision !== contextRevision.current) return;
+        if (!entry || entry.operation !== pending.entry.operation) {
+          setHeldCheckin(entry ? { scope, entry } : null);
+          return;
+        }
+        let receipt = await checkReceipt(client, scope, entry.operation);
+        if (revision !== contextRevision.current) return;
+        let sent = false;
+        if (receipt.state === "not_recorded") {
+          if (!retry) {
+            setHeldCheckin({ scope, entry, canRetry: true });
+            setNotice("Portal has not recorded this check-in. No new post was sent.");
+            return;
+          }
+          if (entry.payload.body !== pending.entry.payload.body || entry.payload.health !== pending.entry.payload.health) {
+            setHeldCheckin({ scope, entry });
+            throw new Error("The saved check-in changed. Check it again before retrying.");
+          }
+          receipt = await postReceipt(client, scope, entry.operation, entry.payload);
+          sent = true;
+        }
+        if (revision !== contextRevision.current || receipt.state === "not_recorded") return;
+        if (!await journal.clear(entry) || revision !== contextRevision.current) return;
+        setHeldCheckin(null);
+        if (receipt.state === "recorded") {
+          const u = receipt.update;
+          setFeed(f => f.some(x => x.id === u.id) ? f : [u, ...f]);
+          setNotice(sent ? "The reviewed check-in is recorded." : "Portal confirmed the original check-in. Nothing was sent again.");
+        } else setNotice("Portal recorded this check-in, but it was removed. Nothing was posted again.");
+      } catch (e) {
+        if (revision === contextRevision.current) throw e;
+      } finally { posting.current = false; }
+    });
+  };
+
   const saveSigns = async (next: Signoff[]) => { await client.set(key(ctx, `signoffs:${selected}`), next); setChecklist(next); };
   const viewerName = async () => {
     if (personal(ctx)) return "You";
@@ -133,12 +207,57 @@ export function App() {
       <TextArea label="Blockers" value={form.blockers} onInput={v => patch("blockers", v)} rows={3} />
       <Select<Health> label="Health" value={health} onChange={v => { draftRevision.current++; setHealthTouched(true); setHealth(v); }} options={(["on_track", "at_risk", "off_track"] as Health[]).map(value => ({ value, label: healthLabel(value) }))} />
       {!personal(ctx) && ctx.org && <Checkbox checked={share} onChange={setShare} label="Also share as snapshot" />}
-      <Button kind="primary" disabled={busy} onClick={() => {
+      {heldCheckin && <div class="stack">
+        <p class="muted">A check-in is waiting to be verified. Checking it will not post again.</p>
+        <Button disabled={busy} onClick={() => checkSavedCheckin()}>Check saved check-in</Button>
+        {heldCheckin.canRetry && <>
+          <p class="muted">Review the saved text before trying this same check-in again. Your new draft won't be used.</p>
+          <p class="body">{heldCheckin.entry.payload.body}</p>
+          <Button disabled={busy} onClick={() => checkSavedCheckin(true)}>Retry reviewed check-in</Button>
+        </>}
+      </div>}
+      <Button kind="primary" disabled={busy || !!heldCheckin} onClick={() => {
+        if (posting.current) return;
+        posting.current = true;
         const revision = draftRevision.current, scope = contextRevision.current;
         const isCurrent = () => scope === contextRevision.current;
         void run(async () => {
           try {
-            const u = await post(client, ctx, { ...form, health });
+            const identity = await getScope();
+            if (!isCurrent()) return;
+            let u: Update;
+            if (!identity) {
+              u = await post(client, ctx, { ...form, health });
+            } else {
+              const journal = checkinJournal(mini.kv, identity);
+              const held = await journal.read();
+              if (!isCurrent()) return;
+              if (held) { setHeldCheckin({ scope: identity, entry: held }); return; }
+              const operation = crypto.randomUUID();
+              const capability = await probeReceipt(client, identity, operation);
+              if (!isCurrent()) return;
+              if (capability.state === "unsupported") {
+                try { u = await post(client, ctx, { ...form, health }); }
+                catch (e) { throw new Error(`Could not confirm the check-in. Review recent posts before trying again. ${explain(e)}`); }
+              } else {
+                if (capability.state !== "not_recorded") throw new Error("Portal has already seen this check-in operation.");
+                const payload = { body: markdown(form), health };
+                const saved = await journal.hold(operation, payload);
+                if (!isCurrent()) return;
+                if (!saved) {
+                  const winning = await journal.read();
+                  if (isCurrent() && winning) setHeldCheckin({ scope: identity, entry: winning });
+                  return;
+                }
+                setHeldCheckin({ scope: identity, entry: saved });
+                const activeIdentity = await getScope();
+                if (!isCurrent() || activeIdentity?.author !== identity.author) return;
+                const savedReceipt = await postReceipt(client, identity, operation, payload);
+                if (savedReceipt.state !== "recorded") throw new Error("Portal did not confirm the reviewed check-in.");
+                u = savedReceipt.update;
+                if (await journal.clear(saved) && isCurrent()) setHeldCheckin(null);
+              }
+            }
             if (isCurrent()) {
               setFeed(f => f.some(x => x.id === u.id) ? f : [u, ...f]);
               if (revision === draftRevision.current) setForm(empty);
@@ -150,7 +269,7 @@ export function App() {
             if (isCurrent()) setNotice("Check-in posted.");
           } catch (e) {
             if (isCurrent()) throw e;
-          }
+          } finally { posting.current = false; }
         });
       }}>Post check-in</Button>
       </div>
