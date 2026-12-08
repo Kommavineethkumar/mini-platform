@@ -7,6 +7,7 @@ import { useSession } from "../session";
 import { slaCountdown, waited } from "../sla";
 import { bare, fmtTime } from "../util";
 import { BlockedEscalation } from "./BlockedEscalation";
+import { WorkspaceAccessRequests } from "./WorkspaceAccessRequests";
 import type { AgentRequest } from "../types";
 
 export function Approvals() {
@@ -53,7 +54,7 @@ export function Approvals() {
         </Async>
       </div>
       <div style={{ flex: 1, minWidth: 0, overflow: "auto" }}>
-        <div style={{ padding: "var(--sp-5) var(--sp-5) 0" }}><BlockedEscalation org={org} /></div>
+        <div style={{ padding: "var(--sp-5) var(--sp-5) 0" }}><WorkspaceAccessRequests org={org} /><BlockedEscalation org={org} /></div>
         {cur ? <Detail key={cur.id} r={cur} now={now} onDecided={refresh} /> : (
           <div style={{ height: "100%", display: "grid", placeItems: "center" }}><EmptyState icon="hand" title="Select a request" sub="Pick one from the list to see what the agent wants to do." /></div>
         )}
