@@ -254,7 +254,7 @@ export function ScheduledRunsList({ c, bots }: { c: Controller; bots: number }) 
   const acting = useRef(false);
   const [failure, setFailure] = useState<string>();
   const [loadFailed, setLoadFailed] = useState(false);
-  const [checking, setChecking] = useState(false);
+  const [checking, setChecking] = useState(true);
   const readRevision = useRef(0);
   const load = async () => {
     const revision = ++readRevision.current;
@@ -273,7 +273,7 @@ export function ScheduledRunsList({ c, bots }: { c: Controller; bots: number }) 
     }
   };
   useEffect(() => { void load(); return () => { readRevision.current++; }; }, [bots]);
-  if (!runs.length && !failure && !loadFailed) return null;
+  if (!bots && !runs.length && !failure && !loadFailed) return null;
   const act = async (r: ScheduledRun, start: boolean) => {
     if (acting.current || loadFailed || checking) return;
     acting.current = true;
@@ -288,7 +288,13 @@ export function ScheduledRunsList({ c, bots }: { c: Controller; bots: number }) 
   };
   return (
     <section class="ag-mail-bot" aria-label="Scheduled runs waiting for you">
-      <header><h3><Icon name="clock" size={14} /> Scheduled runs waiting for you</h3>{!loadFailed && <Pill kind="agent">{runs.length}</Pill>}</header>
+      <header>
+        <h3><Icon name="clock" size={14} /> Scheduled runs waiting for you</h3>
+        {!loadFailed && !checking && <Pill kind="agent">{runs.length}</Pill>}
+        {!loadFailed && <Button size="sm" disabled={busy || checking} onClick={() => void load()}>Check scheduled runs</Button>}
+      </header>
+      {checking && <p role="status">Checking scheduled runs…</p>}
+      {!checking && !loadFailed && !runs.length && <p>No scheduled runs are waiting.</p>}
       {failure && <p class="bs-error" role="alert">{failure}</p>}
       {loadFailed && <div class="bs-row">
         <p class="bs-error" role="alert">Could not load scheduled runs.</p>
