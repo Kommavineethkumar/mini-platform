@@ -15,7 +15,7 @@
   --tint-view: 0 0 0 1px rgba(44, 34, 100, .05), 0 1px 2px rgba(44, 34, 100, .05), 0 14px 34px -18px rgba(44, 34, 100, .26);
   --tint-pop: 0 0 0 1px rgba(26, 25, 34, .07), 0 4px 12px rgba(34, 26, 80, .07), 0 24px 56px -14px rgba(34, 26, 80, .3);
   --tint-card: rgba(255, 255, 255, .94);
-  --tint-sbw: 256px; --tint-bar: 44px; --tint-gap: 8px; --tint-row: 32px; --tint-tap: 34px;
+  --tint-sbw: calc(256px + 130px * max(var(--text-scale, 1) - 1, 0)); /* grows with Text size so labels keep their room */ --tint-bar: 44px; --tint-gap: 8px; --tint-row: 32px; --tint-tap: 34px;
   --tint-ease: cubic-bezier(.2, .8, .2, 1);
   /* the mock's own type steps (its --fs-meta/-sm/-body: 11.5/12.5/14); the kit's are 11/12/13, so no --fs-* token has these values */
   --tint-fs-meta: calc(11.5px * var(--text-scale, 1)); --tint-fs-sm: calc(12.5px * var(--text-scale, 1)); --tint-fs-body: calc(14px * var(--text-scale, 1));

@@ -50,7 +50,8 @@
   font: inherit; font-size: var(--fs-lead); text-align: left; cursor: pointer; transition: color .15s, border-color .15s;
 }
 :root[data-frame="leaf"] .leaf-key:is(:hover, :focus-visible) { color: var(--ink); border-bottom-color: var(--sys-accent); outline: none; }
-:root[data-frame="leaf"] .leaf-key kbd { margin-left: auto; font-family: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--faint); }
+:root[data-frame="leaf"] .leaf-key > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } /* one line at any text size */
+:root[data-frame="leaf"] .leaf-key kbd { flex: none; margin-left: auto; font-family: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--faint); }
 
 :root[data-frame="leaf"] .leaf-run { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; }
 :root[data-frame="leaf"] .leaf-run::-webkit-scrollbar { display: none; }
@@ -223,3 +224,6 @@
   :root[data-frame="leaf"] .leaf-mk { color: CanvasText; }
   :root[data-frame="leaf"] :is(.leaf-hit:is(:hover, :focus-visible, [aria-current="true"]) .leaf-mk, .leaf-mk-tick) { color: Highlight; stroke: Highlight; }
 }
+
+/* Sidebar colour (Appearance): the shell's tint (styles.css --shell-tint) washes this frame's own page, not the whole window. */
+:root[data-frame="leaf"] .leaf { background-image: linear-gradient(var(--shell-tint), var(--shell-tint)); }

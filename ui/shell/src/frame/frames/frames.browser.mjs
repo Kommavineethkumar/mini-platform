@@ -1420,6 +1420,24 @@ CASES.dial = async (page, width) => {
     if (h2.currentSides !== 1) problems.push(`${h2.currentSides} side buttons are aria-current, not 1`);
     if (h2.bars !== 1) problems.push(`${h2.bars} pane heads draw the focus bar, not 1`);
   }
+  // Every head is one height, however many panes and however narrow; its well and its tools lie inside it (well clear of the
+  // tools, both caps inside the head's own padding); the head's own top is the window's (no band above the stage).
+  const fit = await page.evaluate(() => {
+    const heads = [...document.querySelectorAll('.dl-head')].filter((h) => h.getClientRects().length > 0);
+    return heads.map((h) => {
+      const hb = h.getBoundingClientRect();
+      const well = h.querySelector('.dl-well')?.getBoundingClientRect();
+      const tools = h.querySelector('.dl-tools')?.getBoundingClientRect();
+      const out = [...h.querySelectorAll('.dl-side, .dl-nav button, .dl-well, .dl-tools > *')].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && (r.left < hb.left - 0.5 || r.right > hb.right + 0.5); }).length;
+      return { h: hb.height, top: hb.top, out, wellPastTools: !!(well && tools && well.right > tools.left + 0.5), wellPastEdge: !!(well && well.right > hb.right - 4) };
+    });
+  });
+  if (new Set(fit.map((f) => Math.round(f.h))).size > 1) problems.push(`pane heads differ in height: ${fit.map((f) => Math.round(f.h)).join(', ')}px`);
+  for (const f of fit) {
+    if (f.out) problems.push(`${f.out} head control(s) lie outside their pane head`);
+    if (f.wellPastTools) problems.push("a head's well runs under its tools");
+    if (f.wellPastEdge) problems.push("a head's well reaches the head's edge, its cap is not inside the padding");
+  }
   await reopen(page, { panes: 1 });
   const h1 = await head();
   if (h1.sides || h1.currentSides || h1.bars) problems.push(`a single pane draws ${h1.sides} side buttons and ${h1.bars} focus bars`);
@@ -2659,7 +2677,8 @@ async function cornerProblems(page, label) {
     const el = document.elementFromPoint(6, 25);
     if (!el) return 'nothing at 6,25';
     const ctl = el.closest('button, input, select, textarea, a, [role], [tabindex], [contenteditable], .nodrag');
-    if (ctl) return `${ctl.tagName.toLowerCase()}.${String(ctl.className).split(' ')[0]} sits at 6,25, beside the window buttons, where the chrome should be bare`;
+    // The stage's own group role (`.panes`) is not a control: a pane head under the buttons (Dial) is bare drag ground inside it.
+    if (ctl && !ctl.matches('.shell, .main, .panes')) return `${ctl.tagName.toLowerCase()}.${String(ctl.className).split(' ')[0]} sits at 6,25, beside the window buttons, where the chrome should be bare`;
     // Bare window ground (the shell or the stage itself, e.g. Tint's 8px margin) neither drags nor takes a press; anything else must drag.
     if (el.matches('.shell, .main, .panes')) return '';
     return el.closest('[data-window-drag], .frame-band, .pop-bar, .tb') ? '' : `${el.tagName.toLowerCase()}.${String(el.className).split(' ')[0]} at 6,25 does not drag the window`;
