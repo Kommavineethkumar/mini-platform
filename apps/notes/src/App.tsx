@@ -118,6 +118,7 @@ export function App() {
   const listVersion = useRef(0);
   const listRequest = useRef(0);
   const trashRequest = useRef(0);
+  const restoringTrash = useRef(new Set<string>());
   /** A return to the app (focus, visibility) is already reading the list; its twin signal joins it instead of reading again. */
   const returning = useRef<symbol | null>(null);
   const deletingRef = useRef<{ id: string; ws: string | undefined } | null>(null);
@@ -549,6 +550,9 @@ export function App() {
   const restoreNote = async (id: string) => {
     const ws = workspace.current;
     if (ws !== mini.context?.workspace) { setError(WS_CHANGED); return; }
+    const key = JSON.stringify([ws, id]);
+    if (restoringTrash.current.has(key)) return;
+    restoringTrash.current.add(key);
     try {
       const note = await api.restore(id, ws);
       if (ws !== workspace.current || ws !== mini.context?.workspace) return;
@@ -564,7 +568,9 @@ export function App() {
         const next: Sel = { kind: "note", id }; selRef.current = next; setSel(next); setViewScope("notes");
       }
       mini.ui.toast("Note restored");
-    } catch (e) { setError(explain(e)); }
+    } catch (e) {
+      if (ws === workspace.current && ws === mini.context?.workspace) setError(explain(e));
+    } finally { restoringTrash.current.delete(key); }
   };
   const undoDelete = async () => {
     const last = lastTrashed.current;

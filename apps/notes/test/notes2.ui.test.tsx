@@ -29,6 +29,8 @@ vi.mock("@mini/sdk", () => ({
   },
 }));
 import { App } from "../src/App";
+import worker from "../src/worker";
+import { fakeCtx } from "./fake-ctx";
 
 if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as any;
 const host = document.createElement("div");
@@ -194,6 +196,98 @@ describe("Trash", () => {
     else expect(host.textContent).toContain("Trash is empty");
     expect(apiMocks.restore).toHaveBeenCalledTimes(action === "restore" ? 1 : 0);
     expect(apiMocks.remove).toHaveBeenCalledTimes(action === "permanent delete" ? 1 : 0);
+  });
+
+  it("sends one restore while a double click waits for confirmation", async () => {
+    apiMocks.trash.mockResolvedValue([GONE]);
+    sdk.params = { trash: true };
+    await mount();
+    await click(host.querySelector(".item")!);
+    let finish!: (note: typeof PLAN) => void;
+    const pending = new Promise<typeof PLAN>(resolve => { finish = resolve; });
+    apiMocks.restore.mockImplementationOnce(() => pending);
+    const restore = buttons(/^Restore$/)[0]!;
+    await act(() => { restore.click(); restore.click(); });
+    const callsWhileWaiting = apiMocks.restore.mock.calls.length;
+    await act(async () => { finish({ ...PLAN, id: GONE.id, text: GONE.text }); await pending; });
+    await tick();
+    expect(callsWhileWaiting).toBe(1);
+    expect(sdk.toast.mock.calls.filter(([message]) => message === "Note restored")).toHaveLength(1);
+    expect(host.querySelector("textarea")?.value).toBe(GONE.text);
+  });
+
+  it("restores one exact note through the worker while the reply is held", async () => {
+    const { ctx, calls } = fakeCtx();
+    const created = await worker["notes.create.v1"]({ text: GONE.text }, ctx);
+    await worker["notes.delete.v1"]({ id: created.id }, ctx);
+    const before = (await worker["notes.trash.list.v1"](undefined, ctx)).notes;
+    const start = calls.length;
+    apiMocks.list.mockResolvedValue([]);
+    apiMocks.trash.mockResolvedValue(before);
+    sdk.params = { trash: true };
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    apiMocks.restore.mockImplementationOnce(async (id, expectedWorkspace) => {
+      const result = await worker["notes.restore.v1"]({ id, expectedWorkspace }, ctx);
+      await held;
+      return result.note;
+    });
+    await mount();
+    await click(host.querySelector(".item")!);
+    const restore = buttons(/^Restore$/)[0]!;
+    await act(() => { restore.click(); restore.click(); });
+    await tick();
+    expect(apiMocks.restore.mock.calls).toEqual([[created.id, "local:ws_1"]]);
+    expect(sdk.toast).not.toHaveBeenCalledWith("Note restored");
+    expect((await worker["notes.trash.list.v1"](undefined, ctx)).notes).toEqual([]);
+    const writes = calls.slice(start).filter(call => call.op === "setGuarded" && call.args.key === `note:${created.id}`);
+    expect(writes).toHaveLength(1);
+    const { notes } = await worker["notes.list.v1"](undefined, ctx);
+    expect(notes).toEqual([created.note]);
+
+    await act(async () => { release(); await held; });
+    await tick();
+    expect(sdk.toast).toHaveBeenCalledExactlyOnceWith("Note restored");
+    expect(host.querySelector("textarea")?.value).toBe(GONE.text);
+  });
+
+  it("lets the user retry a refused restore without retrying automatically", async () => {
+    apiMocks.trash.mockResolvedValue([GONE]);
+    sdk.params = { trash: true };
+    apiMocks.restore.mockRejectedValueOnce(new Error("Could not restore note"));
+    await mount();
+    await click(host.querySelector(".item")!);
+    await click(buttons(/^Restore$/)[0]);
+    expect(apiMocks.restore).toHaveBeenCalledTimes(1);
+    expect(host.textContent).toContain("Could not restore note");
+    expect(sdk.toast).not.toHaveBeenCalledWith("Note restored");
+
+    await click(buttons(/^Restore$/)[0]);
+    expect(apiMocks.restore.mock.calls).toEqual([[GONE.id, "local:ws_1"], [GONE.id, "local:ws_1"]]);
+    expect(sdk.toast).toHaveBeenCalledWith("Note restored");
+  });
+
+  it("lets a second note restore while the first waits, without replacing the editor", async () => {
+    const other = { ...GONE, id: "n_8", title: "Other draft", text: "Other draft" };
+    apiMocks.trash.mockResolvedValue([GONE, other]);
+    sdk.params = { trash: true };
+    let finish!: (value: typeof PLAN) => void;
+    const pending = new Promise<typeof PLAN>(resolve => { finish = resolve; });
+    apiMocks.restore.mockImplementationOnce(() => pending);
+    apiMocks.restore.mockResolvedValueOnce({ ...PLAN, ...other });
+    await mount();
+    const select = (title: string) => [...host.querySelectorAll(".item")].find(row => row.textContent?.includes(title));
+    await click(select(GONE.title));
+    await click(buttons(/^Restore$/)[0]);
+    await click(select(other.title));
+    await click(buttons(/^Restore$/)[0]);
+    expect(apiMocks.restore.mock.calls).toEqual([[GONE.id, "local:ws_1"], [other.id, "local:ws_1"]]);
+    expect(host.querySelector("textarea")?.value).toBe(other.text);
+
+    await act(async () => { finish({ ...PLAN, ...GONE }); await pending; });
+    await tick();
+    expect(host.querySelector("textarea")?.value).toBe(other.text);
+    expect(host.querySelector(".trash-open")?.textContent).toBe("Trash");
   });
 
   it("restores from Trash, and Empty Trash deletes everything in it for good", async () => {
