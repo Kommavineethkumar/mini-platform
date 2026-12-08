@@ -41,7 +41,19 @@ export function AgentPlanComparison(p: {
   const busy = useRef(false);
   const guard = useRef(0);
   const mounted = useRef(true);
-  const close = () => { guard.current++; busy.current = false; setResult(undefined); };
+  const trigger = useRef<HTMLSpanElement>(null);
+  const panel = useRef<HTMLElement>(null);
+  const focusNext = useRef<"trigger" | "panel">();
+  const close = (restoreFocus = false) => {
+    focusNext.current = restoreFocus ? "trigger" : undefined;
+    guard.current++; busy.current = false; setResult(undefined);
+  };
+  useLayoutEffect(() => {
+    const next = focusNext.current;
+    focusNext.current = undefined;
+    if (next === "panel") panel.current?.focus();
+    if (next === "trigger") trigger.current?.querySelector("button")?.focus();
+  }, [result]);
   useLayoutEffect(() => {
     mounted.current = true;
     const recheck = () => close();
@@ -58,6 +70,7 @@ export function AgentPlanComparison(p: {
     if (!p.current() || busy.current) return;
     const ticket = ++guard.current;
     const active = () => mounted.current && p.current() && guard.current === ticket;
+    focusNext.current = "panel";
     busy.current = true; setResult("loading");
     try {
       const [before, after] = await p.load();
@@ -70,10 +83,13 @@ export function AgentPlanComparison(p: {
   };
   if (!p.current()) return null;
   return <>
-    {result === undefined && <Button onClick={() => void open()}>Compare versions {p.from} and {p.to}</Button>}
-    {result !== undefined && <section aria-label={`Plan comparison: versions ${p.from} and ${p.to}`}>
+    {result === undefined && <span ref={trigger}><Button onClick={() => void open()}>Compare versions {p.from} and {p.to}</Button></span>}
+    {result !== undefined && <section ref={panel} tabIndex={-1} aria-label={`Plan comparison: versions ${p.from} and ${p.to}`}>
       {result === "loading" && <p role="status">Checking both published plans…</p>}
-      {result === "unavailable" && <p role="alert">Mini couldn’t verify both exact versions. No comparison was shown.</p>}
+      {result === "unavailable" && <>
+        <p role="alert">Mini couldn’t verify both exact versions. No comparison was shown.</p>
+        <Button onClick={() => void open()}>Retry comparison</Button>
+      </>}
       {result === "too_large" && <p role="status">These plans are too long for a line comparison. Read both published plans above.</p>}
       {typeof result === "object" && <>
         <p>Text changes only. This does not sign off on either plan or move the task.</p>
@@ -86,7 +102,7 @@ export function AgentPlanComparison(p: {
             </li>)}</ol>
           </section>)}
       </>}
-      <Button onClick={close}>Close plan comparison</Button>
+      <Button onClick={() => close(true)}>Close plan comparison</Button>
     </section>}
   </>;
 }

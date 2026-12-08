@@ -154,6 +154,32 @@ describe("task sheet comments", () => {
     expect(root.querySelectorAll('.cm')[1]?.querySelector('[aria-label="React 👍"]')?.textContent).toContain("1");
   });
 
+  it.each([
+    { keyCode: 0, isComposing: true, repeat: false, prevented: false },
+    { keyCode: 229, isComposing: false, repeat: false, prevented: false },
+    { keyCode: 0, isComposing: false, repeat: true, prevented: true },
+  ])("posts only on a fresh comment Enter (IME=$isComposing, keyCode=$keyCode, repeat=$repeat)", async ({ keyCode, isComposing, repeat, prevented }) => {
+    const post: Comment = { id: "comment", taskId: task.id, author: task.createdBy, via: null, body: "確認しました", createdAt: 1 };
+    const request = await show(false, async (method, path) => path.endsWith("/comments")
+      ? method === "POST" ? { comment: post } : { comments: [] } : { members: [] });
+    const input = root.querySelector<HTMLInputElement>('input[aria-label="Write a comment"]')!;
+    await act(() => { input.focus(); input.value = post.body; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    const enter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, isComposing, repeat });
+    Object.defineProperty(enter, "keyCode", { value: keyCode });
+    await act(() => { input.dispatchEvent(enter); });
+    expect(enter.defaultPrevented).toBe(prevented);
+    expect(request.mock.calls.filter(c => c[0] === "POST")).toEqual([]);
+    expect(input.value).toBe(post.body);
+    expect(document.activeElement).toBe(input);
+
+    await act(async () => {
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(request.mock.calls.filter(c => c[0] === "POST")).toEqual([["POST", "/tasks/t1/comments", { body: post.body, via: undefined, parentId: undefined }]]);
+    expect(root.querySelector(".cm-body")?.textContent).toBe(post.body);
+  });
+
   it("locks all comment composition while sending and refuses a duplicate Enter", async () => {
     const post: Comment = { id: "comment", taskId: task.id, author: task.createdBy, via: null, body: "One new comment", createdAt: 1 };
     let finish!: (result: { comment: Comment }) => void;

@@ -216,6 +216,27 @@ describe("Checkpoints rewind", () => {
     expect(apiMocks.restore).toHaveBeenCalledWith("cp_a", { path: "README.md", currentHash: "reviewed-cp_a" });
   });
 
+  it("keeps newer typing in the Files editor after an earlier save confirms", async () => {
+    apiMocks.write.mockClear();
+    let finish!: (saved: { path: string; bytes: number }) => void;
+    apiMocks.write.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    await mount();
+    await click(byText("Edit"));
+    const editor = host.querySelector<HTMLTextAreaElement>("textarea")!;
+    await type(editor, "# Submitted edit");
+    await click(byText("Save file"));
+    await type(editor, "# Newer unsaved edit");
+    await act(async () => { finish({ path: "README.md", bytes: 16 }); await Promise.resolve(); });
+    expect(host.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe("# Newer unsaved edit");
+    expect(byText("Save file")).toBeTruthy();
+    expect(apiMocks.write).toHaveBeenCalledExactlyOnceWith("README.md", "# Submitted edit");
+
+    await click(byText("Save file"));
+    expect(apiMocks.write).toHaveBeenLastCalledWith("README.md", "# Newer unsaved edit");
+    expect(host.querySelector("textarea")).toBeNull();
+    apiMocks.write.mockClear();
+  });
+
   it("renames the open file without losing the unsaved text or the dirty state", async () => {
     await mount();
     await click(byText("Edit"));
@@ -230,6 +251,35 @@ describe("Checkpoints rewind", () => {
     expect((host.querySelector("textarea") as HTMLTextAreaElement).value).toBe("# unsaved");
     await click([...host.querySelectorAll(".file-row")][0]);
     expect(host.textContent).toContain("Discard unsaved changes?");
+  });
+
+  it("keeps a pending file name open and sends one create for a rapid shortcut and click", async () => {
+    apiMocks.create.mockClear();
+    let refuse!: (reason: Error) => void;
+    apiMocks.create.mockImplementationOnce(() => new Promise((_resolve, reject) => { refuse = reject; }));
+    await mount();
+    await click(host.querySelector('[aria-label="New file"]'));
+    const name = host.querySelector<HTMLInputElement>('input[aria-label="Name"]')!;
+    await type(name, "pending.txt");
+    await act(() => {
+      name.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+      byText("Create file")?.click();
+    });
+    try {
+      expect(apiMocks.create).toHaveBeenCalledExactlyOnceWith("pending.txt");
+      expect(name.readOnly).toBe(true);
+      await act(() => {
+        byText("Cancel")?.click();
+        document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      });
+      expect(host.querySelector('input[aria-label="Name"]')).toBe(name);
+    } finally {
+      await act(async () => { refuse(new Error("Fixture refused the create")); await Promise.resolve(); });
+      apiMocks.create.mockClear();
+    }
+    expect(host.querySelector('[role="alert"]')?.textContent ?? "").toContain("Fixture refused");
+    expect(name.value).toBe("pending.txt");
+    expect(name.readOnly).toBe(false);
   });
 
   it("creates a new file from the dialog and shows the validation error for a bad name", async () => {
