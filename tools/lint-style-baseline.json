@@ -194,9 +194,9 @@
       "shadow": 1
     },
     "apps/editor/src/styles.css": {
-      "fontSize": 19,
+      "fontSize": 18,
       "radius": 3,
-      "spacing": 18,
+      "spacing": 17,
       "zIndex": 5
     },
     "apps/files/src/styles.css": {

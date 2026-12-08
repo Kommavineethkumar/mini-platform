@@ -86,7 +86,7 @@ it("reloads a clean file changed outside and flags a dirty one without touching 
   act(() => { view().dispatch({ changes: { from: 1, insert: "!" } }); }); await flush();
   disk["a.txt"] = { text: "theirs", mtime: 2 }; disk["b.txt"] = { text: "bee", mtime: 2 };
   await comeBack();
-  await vi.waitFor(() => expect(root.querySelector(".ext[role=alert]")?.textContent).toContain("changed on disk"));
+  await vi.waitFor(() => expect(root.querySelector('.ed-ext[data-tone="warn"]')?.textContent).toContain("changed on disk"));
   expect(view().state.doc.toString()).toBe("a!");
   await click('.trow[title="b.txt"]');
   await vi.waitFor(() => expect(view().state.doc.toString()).toBe("bee"));

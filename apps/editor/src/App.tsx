@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks"
 import type { EditorState, Text } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { type FsEntry, mini } from "@mini/sdk";
-import { Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, inShell, Kbd, MenuItem, Popover, Segmented, Spinner } from "@mini/kit";
+import { Banner, Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, inShell, Kbd, MenuItem, Popover, Segmented, Spinner } from "@mini/kit";
 import { ASK_KINDS, askIntent, askPrompt, lineRange, selectionOf, type AskKind, type CodeSelection } from "./ask";
 import { collapse, diffLines, diffStats, parseUnified, type DiffRow } from "./diff";
 import { DraftSaver, DraftStore, browserStorage, shouldRestore } from "./drafts";
@@ -836,16 +836,22 @@ export function App() {
 
         {error && <div style={{ padding: "var(--sp-2) var(--sp-3) 0" }}><ErrorNote error={error} /></div>}
         {review && <div style={{ maxHeight: "50%", overflow: "auto", flexShrink: 0 }}><LazyReviewPanel review={review} onOpenFile={() => void openFile(review.path).catch((e) => setError(String(e)))} onClose={() => setReview(null)} /></div>}
-        {tab?.sourceUrl && <div class="ext"><Icon name="link" size={14} /><span style={{ minWidth: 0, overflowWrap: "anywhere" }}>Source: <bdi>{tab.sourceUrl}</bdi></span></div>}
+        {tab?.sourceUrl && <Banner class="ed-ext" layout="bleed" role="note" icon="link">Source: <bdi>{tab.sourceUrl}</bdi></Banner>}
         {tab?.external && (
-          <div class="ext" role="alert"><Icon name="warn" size={14} /><span style={{ flex: 1 }}>{tab.name} changed on disk while you have unsaved edits.</span>
-            <Button size="sm" onClick={() => void reload(tab.path)}>Load disk version</Button><Button size="sm" kind="ghost" onClick={() => patchTab(tab.path, { external: false })}>Keep mine</Button></div>
+          <Banner class="ed-ext" layout="bleed" tone="warn" role="alert"
+            action={<><Button size="sm" onClick={() => void reload(tab.path)}>Load disk version</Button><Button size="sm" kind="ghost" onClick={() => patchTab(tab.path, { external: false })}>Keep mine</Button></>}>
+            {tab.name} changed on disk while you have unsaved edits.
+          </Banner>
         )}
         {tab?.restored !== undefined && tab.dirty && !tab.external && (
-          <div class="ext draft" role="status"><Icon name="history" size={14} /><span style={{ flex: 1 }}>Restored unsaved draft from {clock(tab.restored)}. The file on disk is unchanged until you save.</span>
-            <Button size="sm" onClick={() => { setDiffBase("saved"); setMode("diff"); }}>See changes</Button>
-            <Button size="sm" onClick={() => void reload(tab.path)}>Discard draft</Button>
-            <Button size="sm" kind="ghost" onClick={() => patchTab(tab.path, { restored: undefined })}>Keep</Button></div>
+          <Banner class="ed-ext" layout="bleed" role="status" icon="history"
+            action={<>
+              <Button size="sm" onClick={() => { setDiffBase("saved"); setMode("diff"); }}>See changes</Button>
+              <Button size="sm" onClick={() => void reload(tab.path)}>Discard draft</Button>
+              <Button size="sm" kind="ghost" onClick={() => patchTab(tab.path, { restored: undefined })}>Keep</Button>
+            </>}>
+            Restored unsaved draft from {clock(tab.restored)}. The file on disk is unchanged until you save.
+          </Banner>
         )}
 
         <div class="body" data-mini-region="editor-area" data-mini-region-label="Editor area">

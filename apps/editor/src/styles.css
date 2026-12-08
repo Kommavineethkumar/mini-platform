@@ -171,17 +171,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .cm-editor .cm-scroller { font-family: var(--mono); }
 .ed .center { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
 .ed .ed-blocker { z-index: 50; background: var(--ground); }
-.ed .ext {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-25);
-  padding: 7px var(--sp-3);
-  font-size: 12.5px;
-  background: var(--warn-wash);
-  color: var(--warn-ink);
-  border-bottom: 1px solid var(--hair);
-  flex: none;
-}
+.ed .ed-ext { flex: none; }
 
 /* Calm borderless welcome prompt */
 .ed .welcome {
@@ -280,8 +270,6 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .fif-hit mark { background: var(--agent-wash); color: var(--agent-ink); border-radius: 3px; font-weight: var(--fw-semibold); }
 .ed .fif [aria-selected="true"] { background: var(--sel); }
 
-/* Restored draft */
-.ed .ext.draft { background: var(--agent-wash); color: var(--agent-ink); }
 .ed .phead .mini-seg { flex: none; }
 
 /* Ask Agent about the selection */
