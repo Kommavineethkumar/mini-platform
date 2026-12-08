@@ -376,7 +376,12 @@ export function Main() {
     mini.ui.toast("Bookmark removed");
   }
   async function saveBookmark(ask: NonNullable<typeof bookmarkAsk>, choice: BookmarkChoice) {
-    await mutateBookmarks((s) => bm.add(s, { id: uid("b"), url: ask.url, title: choice.title, folder: choice.folder, at: Date.now() }));
+    let missing = false;
+    await mutateBookmarks((s) => {
+      missing = choice.folder !== null && !s.folders.some((folder) => folder.id === choice.folder);
+      return missing ? s : bm.add(s, { id: uid("b"), url: ask.url, title: choice.title, folder: choice.folder, at: Date.now() });
+    });
+    if (missing) return "folder-missing" as const;
     const folder = choice.folder ? bookmarks.value.folders.find((f) => f.id === choice.folder)?.name ?? null : null;
     setBookmarkAsk((current) => current === ask ? null : current);
     mini.ui.toast(bookmarkedToast(choice.title, folder));

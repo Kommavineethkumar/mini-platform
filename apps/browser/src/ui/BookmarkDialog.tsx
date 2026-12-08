@@ -16,22 +16,24 @@ export function bookmarkedToast(title: string, folderName: string | null): strin
   return folderName ? `Bookmarked “${name}” in ${folderName}` : `Bookmarked “${name}”`;
 }
 
-export function BookmarkDialog(props: { title: string; folders: BookmarkFolder[]; onSave: (choice: BookmarkChoice) => void | Promise<void>; onClose: () => void }) {
+export function BookmarkDialog(props: { title: string; folders: BookmarkFolder[]; onSave: (choice: BookmarkChoice) => void | Promise<void | "folder-missing">; onClose: () => void }) {
   useOcclusion(true, "bookmark");
   const [name, setName] = useState(props.title);
   const [folder, setFolder] = useState<string>(NO_FOLDER);
+  const folderMissing = folder !== NO_FOLDER && !props.folders.some((f) => f.id === folder);
   const saving = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const close = () => { if (!saving.current) props.onClose(); };
   const save = async () => {
-    if (saving.current) return;
+    if (saving.current || folderMissing) return;
     saving.current = true;
     setBusy(true);
     setError("");
     const title = name.trim() || props.title;
     try {
-      await props.onSave({ title, folder: folder === NO_FOLDER ? null : folder });
+      const result = await props.onSave({ title, folder: folder === NO_FOLDER ? null : folder });
+      if (result === "folder-missing") setError("That bookmark folder no longer exists. Choose a current folder.");
     } catch {
       setError("Could not confirm this bookmark. Check Bookmarks before trying again.");
     } finally {
@@ -41,10 +43,10 @@ export function BookmarkDialog(props: { title: string; folders: BookmarkFolder[]
   };
   return (
     <Dialog title="Add bookmark" width={360} onClose={close}
-      footer={<><Button onClick={close} disabled={busy}>Cancel</Button><Button kind="primary" onClick={save} disabled={busy}>{busy ? "Saving…" : "Save"}</Button></>}>
+      footer={<><Button onClick={close} disabled={busy}>Cancel</Button><Button kind="primary" onClick={save} disabled={busy || folderMissing}>{busy ? "Saving…" : "Save"}</Button></>}>
       <Field label="Name" value={name} onInput={setName} onEnter={save} disabled={busy} autoFocus />
-      <Select label="Folder" value={folder} onChange={setFolder} disabled={busy}
-        options={[{ value: NO_FOLDER, label: "No folder" }, ...props.folders.map((f) => ({ value: f.id, label: f.name }))]} />
+      <Select label="Folder" value={folder} onChange={(next) => { setFolder(next); setError(""); }} disabled={busy}
+        options={[{ value: NO_FOLDER, label: "No folder" }, ...(folderMissing ? [{ value: folder, label: "Previous folder unavailable" }] : []), ...props.folders.map((f) => ({ value: f.id, label: f.name }))]} />
       {error && <ErrorNote error={error} />}
     </Dialog>
   );
