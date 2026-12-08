@@ -367,6 +367,52 @@ describe("StartPage", () => {
     } finally { saving.mockRestore(); }
   });
 
+  it("keeps the selected bookmark folder until deletion is saved", async () => {
+    const saved = {
+      folders:[{ id:"folder1", name:"Current folder" }, { id:"folder2", name:"Other folder" }],
+      items:[{ id:"stay", url:"https://stay.example/", title:"Keep this bookmark", folder:"folder1", addedAt:1 }],
+    };
+    S.bookmarks.value = saved;
+    await act(() => { render(<P.BookmarksPage onOpen={onOpen} />, root); });
+    const nav = (name: string) => [...root.querySelectorAll<HTMLButtonElement>('nav[aria-label="Folders"] button')]
+      .find(b => b.querySelector(".t")?.textContent === name)!;
+    await act(() => nav("Current folder").click());
+    await mini.kv.set("browser.bookmarks", saved);
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const originalSet = mini.kv.set;
+    const saving = vi.spyOn(mini.kv, "set").mockImplementation(async (key, value) => { await gate; await originalSet(key, value); });
+    try {
+      await act(() => { const remove = byLabel("Delete folder Current folder")!; remove.click(); remove.click(); });
+      await vi.waitFor(() => expect(saving).toHaveBeenCalledTimes(1));
+      expect(nav("Current folder").getAttribute("aria-current")).toBe("page");
+      await act(() => nav("Other folder").click());
+    } finally {
+      await act(async () => { release(); await gate; });
+      saving.mockRestore();
+    }
+    await vi.waitFor(() => expect(byLabel("Delete folder Current folder")).toBeNull());
+    expect(nav("Other folder").getAttribute("aria-current")).toBe("page");
+    expect(S.bookmarks.value.items).toMatchObject([{ id:"stay", folder:null }]);
+  });
+
+  it("does not leave a selected bookmark folder when deletion fails", async () => {
+    const saved = { folders:[{ id:"folder1", name:"Current folder" }], items:[] };
+    S.bookmarks.value = saved;
+    await mini.kv.set("browser.bookmarks", saved);
+    await act(() => { render(<P.BookmarksPage onOpen={onOpen} />, root); });
+    const folder = [...root.querySelectorAll<HTMLButtonElement>('nav button')].find(b => b.querySelector(".t")?.textContent === "Current folder")!;
+    await act(() => folder.click());
+    const saving = vi.spyOn(mini.kv, "set").mockRejectedValueOnce(new Error("Could not write"));
+    try {
+      await act(() => byLabel("Delete folder Current folder")!.click());
+      await vi.waitFor(() => expect(q('[role="alert"]')?.textContent).toContain("Couldn’t delete the folder"));
+      expect(folder.getAttribute("aria-current")).toBe("page");
+      expect(S.bookmarks.value).toEqual(saved);
+      expect(saving).toHaveBeenCalledTimes(1);
+    } finally { saving.mockRestore(); }
+  });
+
   it("puts Import bookmarks… in the Bookmarks page header", async () => {
     await act(() => { render(<P.BookmarksPage onOpen={onOpen} />, root); });
     expect(btn("Import bookmarks…")).toBeTruthy();
