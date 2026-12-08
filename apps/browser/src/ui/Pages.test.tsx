@@ -455,3 +455,24 @@ it("finishes the selected bookmarks import before accepting another file", async
   await vi.waitFor(() => expect(S.bookmarks.value.items.some(row => row.url === "https://fixture.test/second")).toBe(true));
   expect(readSecond).toHaveBeenCalledTimes(1);
 });
+
+it("does not overwrite saved bookmarks from the cached list when storage cannot be read", async () => {
+  const key = "browser.bookmarks";
+  const saved = { folders: [], items: [{ id: "other-pane", url: "https://fixture.test/keep", title: "Another pane saved this", folder: null, addedAt: 1 }] };
+  await mini.kv.set(key, saved);
+  await mount();
+  const read = mini.kv.get.bind(mini.kv);
+  const spy = vi.spyOn(mini.kv, "get").mockImplementation((k, scope) => {
+    if (k === key) return Promise.reject(new Error("Fixture could not read bookmarks"));
+    return read(k, scope);
+  });
+  try {
+    const input = q<HTMLInputElement>('input[type="file"]')!;
+    const file = new File([CHROME], "bookmarks.html");
+    Object.defineProperty(input, "files", { value: [file], configurable: true });
+    await act(() => { input.dispatchEvent(new Event("change", { bubbles: true })); });
+    await vi.waitFor(() => expect(btn("Import bookmarks…")?.disabled).toBe(false));
+    expect(store.get(key)).toEqual(saved);
+    expect(q(".imp-status")?.textContent).toBe("Couldn't import that file");
+  } finally { spy.mockRestore(); }
+});

@@ -311,8 +311,7 @@ export async function loadBookmarks() {
 
 export function mutateBookmarks(fn: (s: BookmarksState) => BookmarksState) {
   return enqueue(async () => {
-    let cur: BookmarksState;
-    try { cur = (await mini.kv.get<BookmarksState>(KV.bookmarks)) ?? emptyBookmarks(); } catch { cur = bookmarks.value; }
+    const cur = (await mini.kv.get<BookmarksState>(KV.bookmarks)) ?? emptyBookmarks();
     const next = fn(cur);
     await mini.kv.set(KV.bookmarks, next);
     bookmarks.value = next;
