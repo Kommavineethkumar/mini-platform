@@ -1,6 +1,14 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment happy-dom
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { changedEdits, checkInput, columnsInUse, isSetHere, settingsAt, shownValue, sourceWords, summarize, templateName } from "./appsettings";
 import type { AppConfig, OrgSetting } from "./types";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { AppSettings } from "./sections/AppSettings";
+
+const ui = vi.hoisted(() => ({ apps:vi.fn(), config:vi.fn(), put:vi.fn() }));
+vi.mock("./portal", () => ({ orgApps:ui.apps, appConfig:ui.config, putAppConfig:ui.put }));
+vi.mock("./session", () => ({ useSession:() => ({ org:{ id:"org_fixture", name:"Fixture org", workspaces:[] }, nav:{ params:{} } }) }));
 
 const def = (p: Partial<OrgSetting> & { key: string }): OrgSetting => ({ type: "string", title: p.key, ...p });
 const cfg = (p: Partial<AppConfig> = {}): AppConfig => ({
@@ -89,5 +97,45 @@ describe("template names", () => {
   it("names the shipped templates and leaves custom ids alone", () => {
     expect(templateName("support")).toBe("Support desk");
     expect(templateName("tpl_abc")).toBe("tpl_abc");
+  });
+});
+
+
+describe("Portal app settings form", () => {
+  const root = document.createElement("div");
+  document.body.append(root);
+  afterEach(() => { render(null, root); ui.apps.mockReset(); ui.config.mockReset(); ui.put.mockReset(); });
+  const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label)!;
+  const field = (rows: number) => root.querySelector<HTMLTextAreaElement>(`textarea[rows="${rows}"]`)!;
+  async function mount(writable: boolean) {
+    const schema = [def({ key:"message", title:"Notice", type:"text" }), def({ key:"rules", title:"Rules", type:"json" })];
+    ui.apps.mockResolvedValue([{ appId:"dev.example.app", name:"Example", version:"1", schema, configured:{ org:0, workspaces:0, projects:0 } }]);
+    ui.config.mockResolvedValue(cfg({ appId:"dev.example.app", orgId:"org_fixture", level:"org", schema, values:{ message:"Before", rules:[] },
+      can:{ org:writable, workspace:false, project:null } }));
+    await act(() => render(h(AppSettings, {}), root));
+    await vi.waitFor(() => expect(field(3)?.value).toBe("Before"));
+  }
+
+  it("does not let a read-only user type a setting that cannot be saved", async () => {
+    await mount(false);
+    expect(field(3).disabled).toBe(true);
+    expect(button("Advanced: edit JSON").disabled).toBe(true);
+  });
+
+  it("locks text and open JSON controls while sending one set of app settings", async () => {
+    await mount(true);
+    await act(() => button("Advanced: edit JSON").click());
+    await act(() => { field(3).value = "Save this exact message"; field(3).dispatchEvent(new Event("input", { bubbles:true })); });
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    ui.put.mockReturnValue(gate);
+    const save = button("Save for Fixture org");
+    try {
+      await act(() => { save.click(); save.click(); });
+      expect(field(3).disabled).toBe(true);
+      expect(field(10).disabled).toBe(true);
+      expect(button("Use this JSON").disabled).toBe(true);
+      expect(ui.put.mock.calls).toEqual([["org", "org_fixture", "dev.example.app", { message:"Save this exact message" }]]);
+    } finally { await act(async () => { release(); await gate; }); }
   });
 });

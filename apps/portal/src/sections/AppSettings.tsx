@@ -1,6 +1,6 @@
 // Admin > App settings: the settings an app declares in its manifest (`orgSettings`), set for the whole organisation and
 // overridden per workspace or project. Every value shows where it comes from; "Reset to inherited" removes an override.
-import { useEffect, useMemo, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, Empty, ErrorNote, Icon, Pill, Segmented, Select, TextArea, Toggle } from "@mini/kit";
 import * as api from "../portal";
 import { Async, Note, Page, confirmDialog, run, toast, useBusy, useResource, PageHead } from "../kitx";
@@ -113,13 +113,20 @@ function ConfigForm({ app, cfg, scopeName, targetId, onSaved }: { app: AppWithSe
   const [edits, setEdits] = useState<Record<string, unknown>>({});
   const [problems, setProblems] = useState<Record<string, string>>({});
   const [busy, wrap] = useBusy();
+  const writing = useRef(false);
+  const commit = async (work: () => Promise<unknown>) => {
+    if (!writable || writing.current) return;
+    writing.current = true;
+    try { await wrap(work); } finally { writing.current = false; }
+  };
   const pending = changedEdits(cfg, edits);
   const dirty = Object.keys(pending).length > 0;
 
-  const setEdit = (key: string, v: unknown) => { setEdits((e) => ({ ...e, [key]: v })); setProblems((p) => { const { [key]: _, ...rest } = p; return rest; }); };
+  const setEdit = (key: string, v: unknown) => { if (!writable || writing.current) return; setEdits((e) => ({ ...e, [key]: v })); setProblems((p) => { const { [key]: _, ...rest } = p; return rest; }); };
   const dropEdit = (key: string) => setEdits((e) => { const { [key]: _, ...rest } = e; return rest; });
 
   const save = async () => {
+    if (!writable || writing.current || !dirty) return;
     const out: Record<string, unknown> = {};
     const bad: Record<string, string> = {};
     for (const [k, raw] of Object.entries(pending)) {
@@ -129,12 +136,13 @@ function ConfigForm({ app, cfg, scopeName, targetId, onSaved }: { app: AppWithSe
     }
     setProblems(bad);
     if (Object.keys(bad).length) { toast("Fix the highlighted settings first.", "error"); return; }
-    await wrap(() => run({ done: `Saved for ${scopeName ?? "this scope"}` }, () => api.putAppConfig(level, targetId, app.appId, out), async () => { setEdits({}); await onSaved(); }));
+    await commit(() => run({ done: `Saved for ${scopeName ?? "this scope"}` }, () => api.putAppConfig(level, targetId, app.appId, out), async () => { setEdits({}); await onSaved(); }));
   };
   const reset = async (def: OrgSetting) => {
+    if (!writable || writing.current) return;
     const ok = await confirmDialog({ title: `Reset "${def.title}" to inherited?`, body: `${scopeName ?? "This scope"} will use the value it inherits again. The value set here is removed.`, confirmLabel: "Reset", danger: false });
     if (!ok) return;
-    await wrap(() => run({ done: "Reset to inherited" }, () => api.putAppConfig(level, targetId, app.appId, { [def.key]: null }), async () => { dropEdit(def.key); await onSaved(); }));
+    await commit(() => run({ done: "Reset to inherited" }, () => api.putAppConfig(level, targetId, app.appId, { [def.key]: null }), async () => { dropEdit(def.key); await onSaved(); }));
   };
 
   const teamBoard = isTeamBoard(app.appId);
@@ -203,7 +211,7 @@ function SettingControl({ def, value, disabled, problem, onChange }: { def: OrgS
       return <input id={id} class="inp" type="number" step={def.type === "integer" ? 1 : "any"} min={def.min} max={def.max} disabled={disabled} aria-invalid={!!problem}
         value={value === undefined || value === null ? "" : String(value)} onInput={(e) => onChange((e.target as HTMLInputElement).value)} />;
     case "text":
-      return <TextArea value={String(value ?? "")} rows={3} onInput={onChange} />;
+      return <TextArea ariaLabel={def.title} value={String(value ?? "")} rows={3} disabled={disabled} onInput={onChange} />;
     case "json":
       return <JsonControl def={def} value={value} disabled={disabled} onChange={onChange} />;
     default:
@@ -218,6 +226,7 @@ function JsonControl({ def, value, disabled, onChange }: { def: OrgSetting; valu
   const [problem, setProblem] = useState<string | null>(null);
   const show = () => { setText(JSON.stringify(value ?? null, null, 2)); setProblem(null); setOpen(true); };
   const apply = () => {
+    if (disabled) return;
     const r = checkInput(def, text);
     if (!r.ok) { setProblem(r.problem); return; }
     onChange(r.value);
@@ -229,9 +238,9 @@ function JsonControl({ def, value, disabled, onChange }: { def: OrgSetting; valu
       {!open && <div><Button size="sm" kind="ghost" icon="code" disabled={disabled} onClick={show}>Advanced: edit JSON</Button></div>}
       {open && (
         <>
-          <TextArea mono rows={10} value={text} onInput={(v) => { setText(v); setProblem(null); }} />
+          <TextArea ariaLabel={`${def.title} JSON`} mono rows={10} value={text} disabled={disabled} onInput={(v) => { if (!disabled) { setText(v); setProblem(null); } }} />
           {problem && <div class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>{problem}</div>}
-          <div style={{ display: "flex", gap: 6 }}><Button size="sm" kind="primary" onClick={apply}>Use this JSON</Button><Button size="sm" onClick={() => setOpen(false)}>Cancel</Button></div>
+          <div style={{ display: "flex", gap: 6 }}><Button size="sm" kind="primary" disabled={disabled} onClick={apply}>Use this JSON</Button><Button size="sm" disabled={disabled} onClick={() => setOpen(false)}>Cancel</Button></div>
         </>
       )}
     </div>
