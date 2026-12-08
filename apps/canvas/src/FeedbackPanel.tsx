@@ -367,7 +367,8 @@ function Composer(p: {
         <textarea ref={ref} rows={2} aria-label={p.label} placeholder={p.label} value={p.draft} readOnly={p.readOnly} maxLength={MAX_COMMENT}
           onInput={(e) => p.setDraft((e.currentTarget as HTMLTextAreaElement).value)}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); void go(); }
+            if (e.isComposing || e.keyCode === 229) return;
+            if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void go(); }
             else if (e.key === "Escape" && p.onCancel) { e.preventDefault(); e.stopPropagation(); p.onCancel(); }
           }} />
       </div>

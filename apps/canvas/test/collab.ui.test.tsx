@@ -1515,6 +1515,46 @@ describe("Comments on frames", () => {
     await act(async () => { input.value = value; input.dispatchEvent(new Event("input", { bubbles: true })); });
   };
 
+  it.each([
+    { eventKey: "Escape", isComposing: true, keyCode: 0 },
+    { eventKey: "Enter", isComposing: false, keyCode: 229 },
+  ])("leaves reply composition $eventKey to the input method", async ({ eventKey, isComposing, keyCode }) => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf();
+    const thread = noteId("t") as ThreadId;
+    await notes.update(thread, newThread("asha1:1", ASHA, "Fixture review", 1));
+    mocks.kv = fakeKv();
+    await mount(teamScope("member"));
+    await tick(40);
+    await pickFrame(1);
+    await click(commentButton());
+    await vi.waitFor(() => expect(button("Reply")).not.toBeNull());
+    await click(button("Reply"));
+    await vi.waitFor(() => expect(field("Reply to Asha")?.readOnly).toBe(false));
+    const area = must(field("Reply to Asha"), "reply editor");
+    const text = "確認しました";
+    await act(() => {
+      area.focus();
+      area.value = text;
+      area.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+
+    const composing = new KeyboardEvent("keydown", { key: eventKey, isComposing, bubbles: true, cancelable: true });
+    Object.defineProperty(composing, "keyCode", { value: keyCode });
+    await act(() => { area.dispatchEvent(composing); });
+    await tick(40);
+    expect(composing.defaultPrevented).toBe(false);
+    expect(field("Reply to Asha")).toBe(area);
+    expect(area.value).toBe(text);
+    expect(document.activeElement).toBe(area);
+    const replies = () => notes.entries().filter(entry => entry.value.kind === "reply").map(entry => entry.value);
+    expect(replies()).toEqual([]);
+
+    await act(() => { area.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+    await vi.waitFor(() => expect(replies()).toMatchObject([{ thread, text }]));
+  });
+
   it("restores a local unsent draft on reopen, only for the same stable frame, board and writer", async () => {
     const asha = await teammate();
     await twoFrames(asha);
