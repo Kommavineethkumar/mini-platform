@@ -129,3 +129,59 @@ Escape-to-dismiss is a behaviour addition on every banner here that has a dismis
 - Checks never failed alone except the three Agent tests above; no timeout needed a re-run.
 Left, different pattern (this run's additions): apps/reader App.tsx:744-749 (floating bottom pill, toast); apps/remote App.tsx:148 `notice` (toast); apps/terminal App.tsx:828 (already an ErrorNote); BotStudio.tsx:1223 `bot-recovery` card (checkboxes, Release hold: a form card) and :1383 `bd-note`; MailView.tsx:123 `ag-mail-notice` (a list row); agent `bs-error`/`ag-changes-warn`/`ask-warn`/`ask-error` (one-line text under a control or a run); teamboard `.approval` gate cards and `bs-problems`; notes BriefPanel `brief-note` (helper paragraphs) and ConflictBanner (decision card); dashboard `.stale` (one-line widget row) and `bad-t` lines; capital App.tsx:69 `.error` (one-line ErrorNote pattern); frame/Palette.tsx:803 `pal-notice` (transient line in the result list); frame/LayoutPicker.tsx:50 `lp-note` (one line in a menu); frame/MagnetOverlay.tsx:111 (drag overlay pill); inbox-note (empty-region state).
 Places where the look changes noticeably: Vault state strip, Agent guard/thread notes, Voice warnings, Editor draft strip, Builder warning notes (now tinted cards with a glyph), Remote Retry height (see above), Schedule strips (rounded flat strips -> kit bleed strips).
+
+## Chip
+Replaced 78 hand-rolled chip/tag/pill/badge elements with the kit `Chip` (static, toggle `pressed`, action `onClick`, removable `onRemove`). No kit change was needed.
+
+### Replaced, per area
+- apps/agent (6e850e3d, eda1c06d test quoting fix): 24. BotStudio.tsx:468 trigger kind, :722 Dry run, :785 undelivered count, :789 Older version, :978 held keys count, :1023 Dry run (`bs-run-chip` margin only); Fleet.tsx:149 New bot/Updates, :195 health tone (`"" -> neutral`); History.tsx:85 Current; Ledger.tsx:65-67 Dry run/Escalated/Undelivered; TestBench.tsx:30, :43, :62, :91, :281; Memory.tsx:69; Chat.tsx:187 attachment; Composer.tsx:376 image attachment (thumbnail in `lead`, removable), :378 text attachment (removable, same "Remove <name>" name); RunView.tsx:359 apps; parts.tsx:502 Sources; TimelinePane.tsx:46 cause (title kept). Test: `.bs-badge.danger` -> `.mini-chip[data-tone="danger"]`; `.msg-user .att .chip` -> `.mini-chip`.
+- apps/teamboard (7788daf2): 4. Board.tsx:923-925 quick filters (ChipGroup "Quick filters", toggles with title and count), Templates.tsx:53 tag, fields.tsx:111 removable tag, :138 tag. Tests: `.tb-chip` -> `[aria-label="Quick filters"] button`.
+- apps/dashboard (7445d1ae): 3. Catalog.tsx:75-77 widget filters (ChipGroup, toggles, count), builtins.tsx:110 suggestions. Test: `.cat-chip` -> group button.
+- apps/browser + browser-chromium (9cf97c6d, plus a cast fix): 7. Main.tsx:558 engine, :559 Agent, :560 zoom, :561 Reader settings (label/title kept; `eng-chip`/`zoom-chip` kept as placement hooks), Omnibox.tsx:112 Private; Runtime.tsx:111 status (idle -> neutral, dot dropped) and Active default engine. tools/e2e/browser-chromium.e2e.mjs selectors `.runtime-pill` -> `.runtime-pills .mini-chip`.
+- apps/builder (859e1fcc): 3. Workshop.tsx:38 status, :319 change, :322 removed (approved/unchanged ok, rejected/removed danger, pending/new/changed warn).
+- apps/vault (1876f5c4): 5. main.tsx:213 strength, :386 filters (ChipGroup), :437 and :469 2FA, :464 Protected (private). tools/e2e/vault.e2e.mjs `.strength-badge` -> `.strength .mini-chip`.
+- apps/creative (c00763c6): 1. Session.tsx:273 On screen.
+- apps/notes (e48e3df9): 3. App.tsx:961 tag filters (toggles with count), :963 Clear filter, :1081 backlinks (`backlink` max-width only). Tests: `.tag-pill` -> group `button[aria-pressed]`.
+- apps/remote (b6372407): 7. Requests.tsx:74 answer choices; Deck.tsx:43 Follow App Opens (toggle), :291 top-bar actions; TouchBar.tsx:95 Follow App Opens, :171 Auto/Pinned tags; LiveOutput.tsx:102 Follow on desktop (toggle). The old `.chip` CSS is now scoped to the remaining `[role="option"]` chips.
+- apps/files (71ecbc29): 1. App.tsx:312 quick filters (toggles).
+- apps/terminal (02f7d6f0): 1. SnippetPicker.tsx:79 "runs".
+- ui/shell (d4a2284d): 19. frame/BrowserBand.tsx:140-142 Private/Agent/engine tags; LayoutPicker.tsx:58 and :176 badges (ok tone for apps/fixed), :65-67 and :220-221 action chips; QuickStyle.tsx:180 Swap panes; launcher/Tile.tsx:49-51 badges (org -> progress, required -> warn, inactive dimmed by `lc-badge-off`); sidebar/rows.tsx:97 engine badge; pages/common/ui.tsx:108 Chips; pages/map/index.tsx:80; pages/menubar/GlanceSections.tsx:108 and :132. tools/shell-shots.mjs `.lc-badge` -> `.lc-badges .mini-chip`; quickStyle test `.qs-chip` -> `.qs-chips button`.
+
+### Left, with reasons
+- Needs `role`/`data-*` the part cannot pass: agent Chat.tsx:352-354 fork/worktree badges (`role="img"` + aria-label); browser IdentityChip.tsx:13 (`data-identity`); shell TopBand.tsx:103 and :108 (`data-testid="dnd-switch"`, icon-only collapse); onboarding index.tsx:964 RecoveryPill (`data-recovery`); remote TouchBar.tsx:81, :89, :92, :106 and Deck.tsx:37, :40, :54, :59 (`role="option"`/`aria-selected` listbox); remote TouchBar.tsx:171/:180/:199 `tb-pill` (`data-panel-toggle`); shell LayoutPicker.tsx:155 and :158 (`role="menuitem"`).
+- User-chosen colour: teamboard fields.tsx OptionChip (`--hue`).
+- Different pattern: tab (browser TabStrip.tsx:47 `role="tab"`); calendar/timeline items (schedule WeekGrid.tsx:295 `ov-chip`, teamboard TimelineView.tsx:86 `tl-chip`, :124 `tl-today-tag`); nav counts (agent Sidebar/Arc `sb-badge`, shell Inbox.tsx:50, Sidebar.tsx:157, builder App.tsx:238, remote Mobile.tsx:75); editor overlays (shell layoutEdit ShellEditor/ScopeOverlay `ed-tag`, `ed-badge`, `sc-chip`); drag ghost (Panes.tsx:686 `tear-chip`); summary line (Lasso.tsx:107 `ls-chip`); island dock pills; reader `doc-badge` icon; notes markdown `md-tag` (inline in prose) and BriefPanel `d-tag` (text prefix); search-pill (Sidebar.tsx:328); site-badge icon (browser common.tsx:30); unread dots (`ubadge`).
+- Notes/strips, not chips: agent `bs-badge warn` BotStudio.tsx:77, :713 and Fleet.tsx:155 (sentences, `role="status"`), `quiet-pill`, `ensemble-badge` (`role="status"`).
+- Large glass suggestion buttons: agent `hero-chip` (Composer.tsx:1012, bots/Home.tsx:122, :129); queue items `ag-queue-chip` (Composer.tsx:464, :481: drag, edit form, controls); `ag-wt-pill` and `ag-fork-badge` buttons (Chat.tsx:547, :667); source link `<a class="chip">` (parts.tsx:511).
+- Already kit Pill: agent MemorySheet, teamboard BlockedPill/RiskPills/table labels.
+- Unconverted containers: `.chips`, `.tags`, `.qs-chips`, `.quick-filters`, `.lc-badges` stay as plain flex rows where they carry `data-mini-region` attributes, scroll or placement rules; ChipGroup is used where the row had only a role and a name (Teamboard, Dashboard, Vault).
+
+### Kit props added
+None.
+
+### Checks (check.sh, serial; typecheck then vitest per package)
+- apps/agent: tc 0; 174 files passed, 5 skipped; 2843 tests passed, 13 skipped.
+- apps/teamboard: tc 0; 24 files, 1 skipped; 347 passed, 5 skipped.
+- apps/dashboard: tc 0; 31 files; 315 passed.
+- apps/browser: first run tc failed (Reader chip's `e.currentTarget` is nullable); fixed by a cast and tc now 0; vitest 90 files, 1 skipped; 1342 passed, 2 skipped (run before the one-line cast, not repeated).
+- apps/browser-chromium: tc 0; 3 files; 25 passed. apps/builder: tc 0; 23 files; 297 passed. apps/vault: tc 0; 5 files; 30 passed. apps/creative: tc 0; 1 file; 20 passed. apps/notes: tc 0; 19 files; 193 passed, 2 skipped. apps/remote: tc 0; 8 files; 77 passed. apps/files: tc 0; 6 files; 64 passed. apps/terminal: tc 0; 18 files; 174 passed.
+- ui/shell: tc 0; 287 files, 2 skipped; 3174 passed, 10 skipped.
+- First agent run failed only through my own quoting slip in ui-v3-bot-studio.test.tsx (fixed in eda1c06d; that file passes alone 14/14); full agent re-run is clean above.
+- `node tools/lint-style.mjs`: ok; baseline lowered with `--update` (browserBand, launcher, quickStyle, menubar, sidebar and others), never raised.
+
+### Look changes worth eyeballing
+- Browser toolbar: engine, zoom and Reader chips and the Agent tag take the kit's interactive height (`--hit-sm`) and padding instead of 24px; Omnibox "Private" now has a private wash; Runtime status pill lost its coloured dot (the tone wash and the word carry it).
+- Toggle chips (Teamboard quick filters, Dashboard filters, Notes tag filters, Files and Vault filters, Remote follow toggles) now show the kit's check mark when pressed, and a count slot instead of a mono number.
+- Agent attachments: image chip thumbnail sits in the `lead` slot (34px image inside a kit chip); the remove control is the kit ×.
+- Teamboard tags are removable kit chips (the × is no longer an IconButton).
+- Launcher badges, layout picker badges, Vault strength and Builder review words use status washes (ok/warn/danger/progress) rather than the old custom tints; Creative's "On screen" label is now a chip.
+- Remote's answer choices and top-bar action chips are kit chips; its option chips keep the old look.
+
+### Behaviour notes
+- Removable chips gain Delete/Backspace-to-remove on the chip, with focus moving to the next control (Agent attachments, Teamboard tags).
+- No live announcements added or removed.
+
+### INFERRED
+- None of the look changes were eyeballed in the running app, and the edited e2e/browser scripts (browser-chromium.e2e.mjs, vault.e2e.mjs, shell-shots.mjs) were not run.
+- That the Chip's `label` on an action button gives the same accessible name as the old `aria-label` (Browser engine, zoom and Reader chips) comes from reading chip.tsx, not from a test.
+- Menubar status chips with no text stay unnamed, as before.
