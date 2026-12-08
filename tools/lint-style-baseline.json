@@ -269,9 +269,6 @@
       "shadow": 10,
       "zIndex": 5
     },
-    "apps/portal/src/sections/AccessNotices.tsx": {
-      "fontSize": 2
-    },
     "apps/portal/src/sections/AccessSettings.tsx": {
       "fontSize": 1,
       "spacing": 2

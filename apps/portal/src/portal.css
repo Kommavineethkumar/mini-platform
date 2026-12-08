@@ -16,6 +16,7 @@
   --pt-chip-pad-x: calc(var(--sp-25) + var(--sp-05) / 2); /* 11px */
   --pt-btn-radius: 9px; /* between --r-md and --r-lg */
   --pt-notice-meta-size: 11.5px; /* between --fs-xs and --fs-sm */
+  --pt-notice-name-size: 13.5px; /* between --fs-sm and --fs-body */
   --pt-btn-weight: 550; /* between --fw-medium and --fw-semibold */
 }
 /* Buttons at the vision's size: 34px, a hairline border, 14px of side padding. Small and large keep the kit's sizes. */
@@ -551,3 +552,13 @@
 .portal-stacked .tbl { table-layout: fixed; width: 100%; }
 .portal-stacked .tbl thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .portal-stacked .tbl td { min-width: 0; max-width: none; height: auto; padding-top: var(--sp-15); padding-bottom: var(--sp-15); white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+
+/* PTL-23: a lost project as a row in the project list, opening to its removal notice. */
+.pt-notice { display: flex; flex-direction: column; gap: var(--sp-1); }
+.pt-notice-head { display: flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; }
+.pt-notice-name { font-size: var(--pt-notice-name-size); }
+.pt-notice-meta { font-size: var(--pt-notice-meta-size); }
+.pt-notice-body { font-size: var(--fs-body); }
+.pt-notice-actions { display: flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; margin-top: var(--sp-1); }
+.pt-notice-row { display: flex; flex-direction: column; gap: var(--sp-2); }
+.portal-cards > .pt-notice-item { grid-column: 1 / -1; }

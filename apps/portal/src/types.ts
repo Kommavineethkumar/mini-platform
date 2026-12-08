@@ -278,4 +278,6 @@ export interface AccessApplied { preview: AccessPreview; verification: AccessVer
 export interface AccessNotice {
   id: string; orgId: string; scopeKind: "project" | "workspace"; scopeId: string; scopeName: string;
   removedBy: (Brief & { email: string }) | null; via: "members" | "access_review"; at: number; message: string;
+  /** Their own pending request to be let back in, if any (older portals leave it out). */
+  request?: { id: string; status: string; createdAt: number } | null;
 }
