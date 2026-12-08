@@ -96,6 +96,8 @@ export function App() {
   const [measuredZoom, setMeasuredZoom] = useState<{ gen: number; zoom: number } | null>(null);
   const [recent, setRecent] = useState<DocRecord[]>([]);
   const [notice, setNotice] = useState("");
+  const notesPending = useRef(false);
+  const [savingToNotes, setSavingToNotes] = useState(false);
   const [announce, setAnnounce] = useState("");
   const [dragging, setDragging] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
@@ -519,12 +521,28 @@ export function App() {
     setPopover(""); if (r && !r.ok) setNotice("No Agent is installed to send this to.");
   };
   const sendToNotes = async () => {
-    if (!model) return;
+    if (!model || notesPending.current || s.generation !== session.state.generation) return;
     const sel = selectionText().trim();
     const c = citation(s.title, model, s.page, sel || undefined);
     const body = sel ? `${c.text}` : `${c.text}\n\n${(model.pages[s.page - 1]?.text ?? "").slice(0, 1500)}`;
-    const r = await mini.intents.send({ intent: "create.note", data: { title: `Reader: ${s.title}`, text: body } }).catch(() => null);
-    setPopover(""); if (r?.ok) mini.ui.toast("Saved to Notes"); else if (r) setNotice("No Notes app is installed to save this to.");
+    notesPending.current = true;
+    setSavingToNotes(true);
+    setPopover("");
+    setNotice("");
+    const unconfirmed = "Could not confirm the save. Check Notes before trying again.";
+    try {
+      const r = await mini.intents.send({ intent: "create.note", data: { title: `Reader: ${s.title}`, text: body } });
+      if (s.generation !== session.state.generation) return;
+      if (r.ok) mini.ui.toast("Saved to Notes");
+      else if (r.status === "pending") setNotice("Saving to Notes is waiting for approval in Requests.");
+      else if (r.status === "none") setNotice("No Notes app is installed to save this to.");
+      else if (r.status !== "cancelled") setNotice(unconfirmed);
+    } catch {
+      if (s.generation === session.state.generation) setNotice(unconfirmed);
+    } finally {
+      notesPending.current = false;
+      setSavingToNotes(false);
+    }
   };
   const copyCitation = async () => {
     if (!model) return;
@@ -697,7 +715,7 @@ export function App() {
         <Menu name="more" label="More" opener='button[aria-label="More"]'>
           <button type="button" role="menuitem" onClick={() => { setPopover(""); fileInput.current?.click(); }}><Icon name="folder" size={14} />Open file…</button>
           <button type="button" role="menuitem" disabled={!model} onClick={() => void sendToAgent()}><Icon name="agent" size={14} />Ask the Agent about this {selectionText().trim() ? "selection" : "page"}</button>
-          <button type="button" role="menuitem" disabled={!model} onClick={() => void sendToNotes()}><Icon name="note" size={14} />Save {selectionText().trim() ? "selection" : "page"} to Notes</button>
+          <button type="button" role="menuitem" disabled={!model || savingToNotes} onClick={() => void sendToNotes()}><Icon name="note" size={14} />Save {selectionText().trim() ? "selection" : "page"} to Notes</button>
           <button type="button" role="menuitem" disabled={!model} onClick={() => void copyCitation()}><Icon name="copy" size={14} />Copy citation</button>
           {view === "page" && <button type="button" role="menuitem" aria-keyshortcuts={ariaKeys("present")} onClick={() => present("more")}><Icon name="play" size={14} />Present</button>}
           <button type="button" role="menuitem" aria-keyshortcuts={ariaKeys("properties")} onClick={openProperties}><Icon name="info" size={14} />Properties</button>

@@ -11,6 +11,7 @@ import type { ReaderSession } from "../src/session";
 import type { PageScrollerHandle } from "../src/view/PageScroller";
 import type { LinkTarget } from "../src/view/links";
 import type { PdfDocument } from "../src/pdf";
+import { buildModel } from "../src/reading/model";
 
 const h = vi.hoisted(() => ({
   sessions: [] as ReaderSession[],
@@ -23,7 +24,7 @@ const h = vi.hoisted(() => ({
   /** Every toast the shell was asked to show. */
   toasts: [] as string[],
   /** What sending an intent gives back; a test may replace it. */
-  send: (async () => ({ ok: true })) as () => Promise<unknown>,
+  send: (async () => ({ ok: true })) as (_input?: unknown) => Promise<unknown>,
   /** Every page the page view reported, in order. */
   reports: [] as number[],
   /** The page view's `onLink`, as the App last passed it: how a test follows a link. */
@@ -40,7 +41,7 @@ vi.mock("@mini/sdk", () => ({
     },
     handle: () => () => {},
     ui: { setTitle: () => {}, toast: (t: string) => { h.toasts.push(t); } },
-    intents: { initial: () => null, send: () => h.send() },
+    intents: { initial: () => null, send: (input: unknown) => h.send(input) },
     typed: () => ({ call: () => new Promise(() => {}) }),
   },
 }));
@@ -310,6 +311,80 @@ describe("a link to a destination", () => {
     expect(h.jumps).toEqual([1, 1]);
     expect(h.points).toEqual([{ x: 100 / 612, y: 92 / 792 }, { x: 700 / 792, y: 100 / 612 }]);
   });
+});
+
+const prepareNotesPage = async () => {
+  const model = buildModel([{ pageNumber: 1, width: 612, height: 792, items: [
+    { str: "A synthetic passage", width: 90, transform: [12, 0, 0, 12, 20, 700] },
+  ] }]);
+  await act(() => {
+    session().state = { ...session().state, model };
+    session().goto(1);
+  });
+};
+const more = () => host.querySelector<HTMLButtonElement>('button[aria-label="More"]')!;
+const saveToNotes = () => [...host.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(b => b.textContent?.includes("to Notes"))!;
+
+it("sends Save to Notes once and does not close a reopened menu when it finishes", async () => {
+  await prepareNotesPage();
+  let finish!: (value: { ok: boolean }) => void;
+  const pending = new Promise<{ ok: boolean }>(resolve => { finish = resolve; });
+  const send = vi.fn(() => pending);
+  h.send = send;
+  await act(() => more().click());
+  expect(saveToNotes().disabled).toBe(false);
+  await act(() => { const item = saveToNotes(); item.click(); item.click(); });
+  expect(send).toHaveBeenCalledExactlyOnceWith({ intent: "create.note", data: { title: "Reader: Long", text: "[Long, p. 1]\n\nA synthetic passage" } });
+  expect(saveToNotes()).toBeUndefined();
+
+  await act(() => more().click());
+  expect(saveToNotes().disabled).toBe(true);
+  await act(async () => { finish({ ok: true }); await pending; });
+  expect(saveToNotes().disabled).toBe(false);
+  expect(h.toasts).toEqual(["Saved to Notes"]);
+});
+
+it.each([false, true])("does not claim a save or retry when its reply is lost (new document: %s)", async (replace) => {
+  await prepareNotesPage();
+  let fail!: (e: Error) => void;
+  const send = vi.fn(() => new Promise((_, reject) => { fail = reject; }));
+  h.send = send;
+  await act(() => more().click());
+  await act(() => saveToNotes().click());
+  if (replace) {
+    await act(() => {
+      session().state = { ...session().state, title: "Next PDF", generation: session().state.generation + 1 };
+      session().goto(2);
+    });
+  }
+  await act(() => more().click());
+  await act(async () => { fail(new Error("reply dropped")); });
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(h.toasts).toEqual([]);
+  const warning = "Could not confirm the save. Check Notes before trying again.";
+  if (replace) expect(host.textContent).not.toContain(warning);
+  else expect(host.textContent).toContain(warning);
+  expect(saveToNotes().disabled).toBe(false);
+});
+
+it.each([
+  ["cancelled", ""],
+  ["pending", "Saving to Notes is waiting for approval in Requests."],
+  ["none", "No Notes app is installed to save this to."],
+  ["error", "Could not confirm the save. Check Notes before trying again."],
+])("uses the Shell's %s outcome without claiming that Notes saved", async (status, message) => {
+  await prepareNotesPage();
+  const response = Promise.resolve({ ok: false, status });
+  const send = vi.fn(() => response);
+  h.send = send;
+  await act(() => more().click());
+  await act(async () => { saveToNotes().click(); await response; });
+  await act(async () => {});
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(h.toasts).toEqual([]);
+  if (message) expect(host.textContent).toContain(message);
+  if (status !== "none") expect(host.textContent).not.toContain("No Notes app is installed");
+  if (status === "cancelled") expect(host.textContent).not.toContain("Could not confirm the save");
 });
 
 describe("a web link", () => {
