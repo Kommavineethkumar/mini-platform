@@ -101,6 +101,7 @@ export function App() {
   const [tag, setTag] = useState<string | null>(null);
   const [viewScope, setViewScope] = useState<"notes" | "trash">("notes");
   const [trash, setTrash] = useState<NoteView[] | null>(null);
+  const [trashError, setTrashError] = useState<string | null>(null);
   const [confirmPurge, setConfirmPurge] = useState<{ id: string; title: string } | "all" | null>(null);
   const [purging, setPurging] = useState(false);
   const [createLink, setCreateLink] = useState<string | null>(null);
@@ -216,7 +217,7 @@ export function App() {
     navigation.current++; listVersion.current++;
     window.clearTimeout(timer.current); pending.current = null;
     setNotes(null); setError(null); setSave("idle"); setSaveErr(null); clearConflict(); baseRef.current = null;
-    setTrash(null); setViewScope("notes"); setTag(null); setConfirmPurge(null); setCreateLink(null); lastTrashed.current = null;
+    setTrash(null); setTrashError(null); setViewScope("notes"); setTag(null); setConfirmPurge(null); setCreateLink(null); lastTrashed.current = null;
     selRef.current = { kind: "none" }; setSel({ kind: "none" }); setDraft(""); setQuery(""); setHits(null); setConfirmDelete(false);
   };
 
@@ -235,8 +236,8 @@ export function App() {
     } catch (e) { if (request === listRequest.current && ws === mini.context?.workspace && ws === workspace.current) { setError(explain(e)); setNotes((c) => c ?? []); } }
   }, []);
 
-  /** What is in Trash. Quiet in the background (the count is a nicety); `loud` when the person opened Trash and is waiting. */
-  const loadTrash = useCallback(async (loud = false) => {
+  /** Read Trash separately from notes; a failed read is not an empty list. */
+  const loadTrash = useCallback(async () => {
     if (roomRef.current || connecting.current || typeof api.trash !== "function") return;
     const request = ++trashRequest.current;
     const ws = workspace.current;
@@ -244,8 +245,10 @@ export function App() {
       const list = await api.trash();
       if (request !== trashRequest.current || ws !== workspace.current || ws !== mini.context?.workspace || roomRef.current) return;
       if (!Array.isArray(list)) throw new Error("Trash could not be read.");
-      setTrash(list);
-    } catch (e) { if (request === trashRequest.current && ws === workspace.current && ws === mini.context?.workspace) { if (loud) setError(explain(e)); setTrash((c) => c ?? (loud ? [] : c)); } }
+      setTrash(list); setTrashError(null);
+    } catch (e) {
+      if (request === trashRequest.current && ws === workspace.current && ws === mini.context?.workspace && !roomRef.current) setTrashError(explain(e));
+    }
   }, []);
 
   /** The app is back in front: read the list and Trash, once however many signals announce it. A later return reads again (nothing is cached). */
@@ -381,7 +384,7 @@ export function App() {
       window.clearTimeout(timer.current);
       if (pending.current !== null || saving.current) { setSave("error"); setSaveErr(WS_CHANGED); return; }
       workspace.current = mini.context?.workspace;
-      setNotes(null); setError(null); setTrash(null); setViewScope("notes"); setTag(null); setConfirmPurge(null); setCreateLink(null); lastTrashed.current = null;
+      setNotes(null); setError(null); setTrash(null); setTrashError(null); setViewScope("notes"); setTag(null); setConfirmPurge(null); setCreateLink(null); lastTrashed.current = null;
       selRef.current = { kind: "none" }; setSel({ kind: "none" }); setDraft(""); setQuery(""); setHits(null); setConfirmDelete(false); void load(); void loadTrash();
     });
     const offVis = mini.on("visibility", (v) => { if (v) refreshOnReturn(); else { returning.current = null; void flush(); } });
@@ -550,7 +553,7 @@ export function App() {
   };
 
   // ---- trash: deleted notes wait here until they are restored or deleted for good
-  const openTrash = useCallback(async () => { if (roomRef.current) return; setViewScope("trash"); setTag(null); await loadTrash(true); }, [loadTrash]);
+  const openTrash = useCallback(async () => { if (roomRef.current) return; setViewScope("trash"); setTag(null); await loadTrash(); }, [loadTrash]);
   const closeTrash = () => {
     setViewScope("notes");
     if (selRef.current.kind === "trash") { selRef.current = { kind: "none" }; setSel({ kind: "none" }); setDraft(""); }
@@ -596,7 +599,7 @@ export function App() {
   const purge = async (target: { id: string } | "all") => {
     const ws = workspace.current;
     setConfirmPurge(null);
-    if (purging) return;
+    if (purging || (target === "all" && trashError)) return;
     if (ws !== mini.context?.workspace) { setError(WS_CHANGED); return; }
     const ids = target === "all" ? (trash ?? []).map((n) => n.id) : [target.id];
     const gone: string[] = [];
@@ -980,7 +983,7 @@ export function App() {
             <div class="list-head trash-head" data-mini-region="note-list/header" data-mini-region-label="Notes list header">
               <IconButton icon="left" label="Show all notes" onClick={closeTrash} />
               <span class="grow trash-title"><Icon name="trash" size={13} /> Trash</span>
-              <Button size="sm" kind="danger" onClick={() => setConfirmPurge("all")} disabled={!trashCount || purging}>Empty Trash</Button>
+              <Button size="sm" kind="danger" onClick={() => setConfirmPurge("all")} disabled={!trashCount || purging || !!trashError}>Empty Trash</Button>
             </div>
           ) : (
             <div class="list-head" data-mini-region="note-list/header" data-mini-region-label="Notes list header">
@@ -999,9 +1002,13 @@ export function App() {
               {tag && <Chip icon="x" onClick={() => setTag(null)}>Clear filter</Chip>}
             </div>
           )}
-          {error && <div class="pad"><ErrorNote error={error} /><div style={{ marginTop: "var(--sp-2)" }}><Button size="sm" icon="refresh" onClick={() => { setError(null); void load(); void loadTrash(inTrash); }}>Try again</Button></div></div>}
+          {error && <div class="pad"><ErrorNote error={error} /><div style={{ marginTop: "var(--sp-2)" }}><Button size="sm" icon="refresh" onClick={() => { setError(null); void load(); void loadTrash(); }}>Try again</Button></div></div>}
+          {inTrash && trashError !== null && <div class="pad">
+            <ErrorNote error={`Could not verify Trash: ${trashError}`} />
+            <Button size="sm" icon="refresh" onClick={() => void loadTrash()}>Retry Trash</Button>
+          </div>}
           <div class="scroll" data-mini-region="note-list/items" data-mini-region-label="Notes">
-            {shown === null || notes === null ? (
+            {inTrash && trashError !== null && !shown?.length ? null : shown === null || notes === null ? (
               <div class="skel" aria-busy="true" aria-label="Loading notes">{[0, 1, 2, 3].map((i) => <div key={i}><Skeleton width={i % 2 ? "70%" : "55%"} height={11} /><div style={{ height: 6 }} /><Skeleton height={9} /></div>)}</div>
             ) : inTrash && shown.length === 0 ? (
               <Empty icon="trash" title="Trash is empty" sub="Deleted notes wait here until you restore them or delete them for good." />

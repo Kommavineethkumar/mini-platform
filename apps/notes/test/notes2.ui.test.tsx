@@ -133,6 +133,45 @@ describe("tags and backlinks", () => {
 });
 
 describe("Trash", () => {
+  it("does not call Trash empty when its read failed and retries only that list", async () => {
+    sdk.params = {};
+    apiMocks.trash.mockRejectedValue(new Error("Fixture Trash unavailable"));
+    await mount();
+    await click(host.querySelector(".trash-open")!);
+    expect(host.textContent).toContain("Could not verify Trash");
+    expect(host.textContent).not.toContain("Trash is empty");
+    expect(buttons(/^Empty Trash$/)[0]?.disabled).toBe(true);
+    const listReads = apiMocks.list.mock.calls.length;
+    const trashReads = apiMocks.trash.mock.calls.length;
+    apiMocks.trash.mockResolvedValue([GONE]);
+    await click(buttons(/^Retry Trash$/)[0]);
+    expect(apiMocks.list).toHaveBeenCalledTimes(listReads);
+    expect(apiMocks.trash).toHaveBeenCalledTimes(trashReads + 1);
+    expect(host.textContent).not.toContain("Could not verify Trash");
+    expect(host.querySelector(".item .title")?.textContent).toBe("Old idea");
+    expect(apiMocks.restore).not.toHaveBeenCalled();
+    expect(apiMocks.remove).not.toHaveBeenCalled();
+  });
+
+  it("keeps last confirmed Trash rows but blocks Empty Trash after a failed refresh", async () => {
+    sdk.params = {};
+    apiMocks.trash.mockResolvedValue([GONE]);
+    await mount();
+    await click(host.querySelector(".trash-open")!);
+    expect(host.querySelector(".item .title")?.textContent).toBe("Old idea");
+    expect(buttons(/^Empty Trash$/)[0]?.disabled).toBe(false);
+    apiMocks.trash.mockRejectedValueOnce(new Error("Fixture refresh unavailable"));
+    await act(() => { window.dispatchEvent(new Event("focus")); }); await tick();
+    expect(host.textContent).toContain("Could not verify Trash");
+    expect(host.querySelector(".item .title")?.textContent).toBe("Old idea");
+    expect(buttons(/^Empty Trash$/)[0]?.disabled).toBe(true);
+    apiMocks.trash.mockResolvedValue([]);
+    await click(buttons(/^Retry Trash$/)[0]);
+    expect(host.textContent).toContain("Trash is empty");
+    expect(host.textContent).not.toContain("Could not verify Trash");
+    expect(apiMocks.remove).not.toHaveBeenCalled();
+  });
+
   it("delete moves the note to Trash and the toast's Undo restores it", async () => {
     await mount();
     await click(buttons(/^Delete note$/)[0]);
