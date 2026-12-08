@@ -7,7 +7,7 @@
 
 :root[data-frame="wall"] {
   /* The frame option (state/frameOptions.ts) arrives as --fo-width. */
-  --wall-w: calc(var(--fo-width, 272px) + 90px * max(var(--text-scale, 1) - 1, 0)); --wall-rail: 64px; --wall-row: 40px;
+  --wall-w: round(up, calc(var(--fo-width, 272px) + 90px * max(var(--text-scale, 1) - 1, 0)), 1px); --wall-rail: 64px; --wall-row: 40px;
   --wall-ultra: var(--x-ultra, var(--sys-accent)); --wall-coral: var(--x-coral, #ff6a48);
   --wall-butter: var(--x-butter, #ffd84d); --wall-navy: var(--x-navy, #12133a);
   --wall-key-ink: #fff; --wall-key-bg: rgba(255, 255, 255, .14); --wall-key-bg-hover: rgba(255, 255, 255, .24);
@@ -59,7 +59,9 @@
 :root[data-frame="wall"] .wall-apps {
   /* Six whole-pixel 40px cells (the mock's 1fr over the 272px wall gives 40.67px cells and blurred icons); the side
      inset grows to 16px to absorb the difference. */
-  display: grid; grid-template-columns: repeat(6, 40px); justify-content: space-between; flex: none; margin: 0 0 var(--sp-35); padding: 0 var(--sp-4); list-style: none;
+  display: grid; grid-template-columns: repeat(6, 40px); justify-content: start;
+  /* When larger text widens the wall, the spare width becomes whole-pixel gaps (any remainder stays at the end). */
+  column-gap: round(down, calc((100% - 240px) / 5), 1px); flex: none; margin: 0 0 var(--sp-35); padding: 0 var(--sp-4); list-style: none;
 }
 /* Under a finger every cell is 44 wide, so the grid gives up its side padding and wraps if the wall is too narrow for six. */
 :root[data-frame="wall"][data-pointer="coarse"] .wall-apps { grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); padding: 0 var(--sp-1); }
