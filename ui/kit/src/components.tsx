@@ -783,9 +783,17 @@ function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up,
     observer?.observe(el);
     return () => { window.removeEventListener("resize", align); vv?.removeEventListener("resize", align); observer?.disconnect(); };
   }, [x, y, width, up]);
+  // Not shown yet (waiting for the host, at most OVERLAY_READY_CAP_MS): the menu and its backdrop let clicks through, and
+  // a press anywhere else means the person has moved on, so the menu closes without eating that press.
+  useEffect(() => {
+    if (ready) return;
+    const away = (e: PointerEvent) => { if (!ref.current?.contains(e.target as Node)) closeRef.current?.(); };
+    document.addEventListener("pointerdown", away, true);
+    return () => document.removeEventListener("pointerdown", away, true);
+  }, [ready]);
   return (
     <>
-      {onClose && <div class="mini-menu-backdrop" data-mini-backdrop="" aria-hidden="true" onContextMenu={(e) => e.preventDefault()} />}
+      {onClose && <div class="mini-menu-backdrop" data-mini-backdrop="" data-ready={ready ? "1" : "0"} aria-hidden="true" onContextMenu={(e) => e.preventDefault()} />}
       {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: the role is "menu" or "listbox" and both take a label; the check cannot read a role held in a variable */}
       <div ref={ref} role={role} aria-label={label} class={`mini-menu${up ? " up" : ""}`} data-ready={ready ? "1" : "0"} style={{ left: pos.left, top: pos.top, width }}>{children}</div>
     </>

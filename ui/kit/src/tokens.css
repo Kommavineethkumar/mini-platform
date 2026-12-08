@@ -425,6 +425,8 @@ button, [role="button"], [role="tab"], [role="menuitem"], [role="switch"], .btn,
 .mini-menu.up { transform-origin: bottom left; }
 /* Not yet shown: the native pages are still being swapped for pictures. Focusable, so keys work at once. */
 .mini-menu[data-ready="0"] { opacity: 0 !important; pointer-events: none; animation: none !important; }
+/* An invisible menu never swallows a click: its backdrop lets presses through until the menu shows (overlay.ts). */
+.mini-menu-backdrop[data-ready="0"] { pointer-events: none; }
 @keyframes mini-menu-in { from { opacity: 0; transform: scale(.97) translateY(-2px) } to { opacity: 1; transform: none } }
 .mini-menu .sb-sec, .mini-menu .sec { padding: 4px 10px 2px; font-size: var(--fs-meta); }
 .mi { min-height: var(--menu-row); flex: none; width: 100%; box-sizing: border-box; border: 0; background: transparent; text-align: left; display: flex; align-items: center; gap: 7px; padding: 0 10px 0 8px;

@@ -44,7 +44,9 @@
 
 /* save current layout */
 .lp-save { display: flex; flex-direction: column; gap: var(--sp-15); margin-top: var(--sp-05); padding: var(--sp-2) var(--sp-1) var(--sp-05); border-top: 1px solid var(--line, var(--hair)); }
-.lp-save-row { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.lp-save-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); min-width: 0; }
+/* The two checks and the two buttons do not fit one 328px row: the buttons wrap onto their own line, kept right. */
+.lp-save-row .lp-savebtn.ghost { margin-left: auto; }
 .lp-save-glyph { color: var(--muted); display: flex; }
 .lp-input { flex: 1; min-width: 0; min-height: var(--hit-sm, 26px); padding: 0 var(--sp-2); border: 1px solid var(--ns-glass-border, var(--hair2)); border-radius: 7px; background: var(--field, var(--raised)); color: var(--ink); font: inherit; font-size: max(var(--field-fs, 13px), var(--fs-sm)); }
 .lp-input:focus { outline: 2px solid var(--focus-ring); outline-offset: -1px; }

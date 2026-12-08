@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { useState } from "preact/hooks";
 import { act } from "preact/test-utils";
-import { Dialog, MenuItem, Popover, Sheet, closeAllPopups, setOverlayHold, setOverlayReady } from "./index";
+import { Dialog, MenuItem, OVERLAY_READY_CAP_MS, Popover, Sheet, closeAllPopups, setOverlayHold, setOverlayReady } from "./index";
 
 let root: HTMLElement;
 let tick = 0;
@@ -202,7 +202,8 @@ describe("occlusion: every kit pop-up takes part", () => {
     act(() => { render(<Host open onClose={() => {}} />, root); });
     const menu = document.querySelector<HTMLElement>('[role="menu"]')!;
     expect(menu.dataset.ready).toBe("0");
-    expect(document.querySelector("[data-mini-backdrop]")).toBeTruthy(); // clicks are already caught
+    // Present, but it lets presses through while invisible (tokens.css), so nothing is swallowed.
+    expect(document.querySelector<HTMLElement>("[data-mini-backdrop]")!.dataset.ready).toBe("0");
     expect(document.activeElement).toBe(menu.querySelector('[role="menuitem"]'));
     await act(async () => { done(); await Promise.resolve(); });
     expect(menu.dataset.ready).toBe("1");
@@ -212,5 +213,27 @@ describe("occlusion: every kit pop-up takes part", () => {
     setOverlayReady(() => null);
     act(() => { render(<Host open onClose={() => {}} />, root); });
     expect(document.querySelector<HTMLElement>('[role="menu"]')!.dataset.ready).toBe("1");
+  });
+
+  it("a slow host cannot keep a menu invisible past the cap", async () => {
+    vi.useRealTimers();
+    setOverlayReady(() => new Promise<void>(() => {}));
+    act(() => { render(<Host open onClose={() => {}} />, root); });
+    const menu = document.querySelector<HTMLElement>('[role="menu"]')!;
+    expect(menu.dataset.ready).toBe("0");
+    await act(async () => { await new Promise((ok) => setTimeout(ok, OVERLAY_READY_CAP_MS + 20)); });
+    expect(menu.dataset.ready).toBe("1");
+    expect(document.querySelector<HTMLElement>("[data-mini-backdrop]")!.dataset.ready).toBe("1");
+  });
+
+  it("a press elsewhere while the menu is still invisible closes it and is not eaten", () => {
+    setOverlayReady(() => new Promise<void>(() => {}));
+    const onClose = vi.fn();
+    act(() => { render(<Host open onClose={onClose} />, root); });
+    const opener = document.getElementById("opener")!;
+    const ev = new MouseEvent("pointerdown", { bubbles: true, cancelable: true });
+    opener.dispatchEvent(ev);
+    expect(onClose).toHaveBeenCalled();
+    expect(ev.defaultPrevented).toBe(false);
   });
 });
