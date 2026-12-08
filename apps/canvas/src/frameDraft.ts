@@ -1,13 +1,50 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { Kv } from "@mini/sdk";
 import type { FeedbackRoom } from "./FeedbackPanel";
+import { MAX_COMMENT } from "./feedback";
+import { isShapeId, type ShapeId } from "./model";
 
 type Draft = { text: string; sending?: string; refused?: true };
+const feedbackDraftPrefix = "canvas-feedback-draft:";
 
 export function feedbackDraftKey(room: FeedbackRoom, author: string, target: string, kind: "frame" | "reply"): string {
   const parts = [room.scope.key, author, room.name, target];
   // Keep the original frame keys; a thread and a frame cannot share a draft, even with identical IDs.
-  return `canvas-feedback-draft:${JSON.stringify(kind === "reply" ? [...parts, "reply"] : parts)}`;
+  return feedbackDraftPrefix + JSON.stringify(kind === "reply" ? [...parts, "reply"] : parts);
+}
+
+const removedDraftPageSize = 24;
+
+export function frameDraftPrefix(room: FeedbackRoom, author: string): string {
+  return feedbackDraftPrefix + JSON.stringify([room.scope.key, author, room.name]).slice(0, -1) + ",";
+}
+
+export interface RemovedFrameDrafts {
+  drafts: { frame: ShapeId; text: string; pending: boolean }[];
+  nextOffset?: number;
+}
+
+/** Copy-only: enumerate frame drafts within this exact owner scope, never thread replies or another board. */
+export async function readRemovedFrameDrafts(
+  kv: Kv, workspace: string, prefix: string, frameExists: (id: ShapeId) => boolean, offset = 0,
+): Promise<RemovedFrameDrafts> {
+  const keys = (await kv.list(prefix, workspace)).sort();
+  const missing = keys.flatMap(key => {
+    if (!key.startsWith(prefix)) return [];
+    const encoded = key.slice(prefix.length);
+    let parts: unknown;
+    try { parts = JSON.parse("[" + encoded) as unknown; } catch { return []; }
+    if (!Array.isArray(parts) || parts.length !== 1 || !isShapeId(parts[0]) || frameExists(parts[0])) return [];
+    return [{ frame: parts[0], key }];
+  });
+  const page = missing.slice(offset, offset + removedDraftPageSize);
+  const values = await Promise.all(page.map(async ({ frame, key }) => {
+    const value = await kv.get<Draft>(key, workspace);
+    if (!value || typeof value.text !== "string" || !value.text.trim() || value.text.length > MAX_COMMENT || frameExists(frame)) return [];
+    return [{ frame, text: value.text, pending: typeof value.sending === "string" }];
+  }));
+  const nextOffset = offset + page.length;
+  return { drafts: values.flat(), ...(nextOffset < missing.length ? { nextOffset } : {}) };
 }
 
 /** The component using this hook is keyed by the exact draft target. In-flight storage work stays with that key. */

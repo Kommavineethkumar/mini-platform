@@ -1555,6 +1555,102 @@ describe("Comments on frames", () => {
     expect(notes.entries()).toHaveLength(1);
   });
 
+  it("lets only the author copy a private draft after its frame is removed and Canvas reopens", async () => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf();
+    const local = fakeKv();
+    mocks.kv = local;
+    const self = teamScope("member");
+    await mount(self);
+    await tick(40);
+    await pickFrame(1);
+    await click(commentButton());
+    await vi.waitFor(() => expect(field("Comment on Frame 1")?.readOnly).toBe(false));
+    await fillFrame(1, "Private review for the removed frame");
+    await tick();
+    await pickFrame(2);
+    await vi.waitFor(() => expect(field("Comment on Frame 2")?.readOnly).toBe(false));
+    await fillFrame(2, "Private review for the surviving frame");
+    await tick();
+    const old = must(asha.get("asha1:1"), "original frame");
+    await asha.remove("asha1:1", { ifSeq: old.seq });
+
+    const openRemoved = async (scope: CollabScope) => {
+      await act(async () => render(null, host));
+      await mount(scope);
+      await tick(40);
+      await click(button("Comments"));
+      await vi.waitFor(() => expect(button("View drafts for removed frames")).toBeTruthy());
+      await click(button("View drafts for removed frames"));
+    };
+    await openRemoved(teamScope("member", { id: "usr_other", name: "Other" }));
+    await vi.waitFor(() => expect(host.textContent).toContain("No saved drafts for removed frames."));
+    expect(field("Saved comment for a removed frame")).toBeNull();
+
+    await openRemoved(self);
+    await vi.waitFor(() => expect(field("Saved comment for a removed frame")?.value).toBe("Private review for the removed frame"));
+    expect(field("Saved comment for a removed frame")?.readOnly).toBe(true);
+    expect(host.querySelector(".feedback")?.textContent).not.toContain("Private review for the surviving frame");
+    expect(notes.entries()).toEqual([]);
+    const keys = [...local.store.keys()].filter(key => key.startsWith("canvas-feedback-draft:"));
+    expect(keys).toHaveLength(2);
+
+    // An unresolved local submission is copyable, but never represented as definitely unsent or retried.
+    const removedKey = must(keys.find(key => key.includes("asha1:1")), "removed frame draft key");
+    const originalDraft = local.store.get(removedKey);
+    await local.set(removedKey, { text:"Private review for the removed frame", sending:"test-pending-comment" });
+    await click(button("Hide drafts for removed frames"));
+    await click(button("View drafts for removed frames"));
+    await vi.waitFor(() => expect(field("Saved comment for a removed frame")?.parentElement?.textContent).toContain("Delivery not confirmed"));
+    expect(notes.entries()).toEqual([]);
+    expect(local.store.get(removedKey)).toMatchObject({ sending:"test-pending-comment" });
+    await local.set(removedKey, originalDraft);
+
+    await asha.update("asha1:1", old.value, { ifSeq: 0 });
+    await vi.waitFor(() => expect(field("Saved comment for a removed frame")).toBeNull());
+    expect(notes.entries()).toEqual([]);
+    expect(local.store.get(removedKey)).toEqual(originalDraft);
+  });
+
+  it("keeps the private draft instead of posting if its frame is removed while the send is reserved", async () => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf();
+    const local = fakeKv();
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    let claimed = false;
+    const exchange = local.compareExchange;
+    local.compareExchange = async (...args) => {
+      if ((args[2] as { sending?: string } | undefined)?.sending) {
+        claimed = true;
+        await held;
+      }
+      return exchange(...args);
+    };
+    mocks.kv = local;
+    await mount(teamScope("member"));
+    await pickFrame(1);
+    await click(commentButton());
+    await vi.waitFor(() => expect(field("Comment on Frame 1")?.readOnly).toBe(false));
+    await fillFrame(1, "Keep the exact private review");
+    await vi.waitFor(() => expect(host.textContent).toContain("Draft saved on this device only."));
+    const frameKey = must([...local.store.keys()].find(key => key.startsWith("canvas-feedback-draft:")), "frame draft key");
+    await click(must(field("Comment on Frame 1"), "frame draft").closest("form")?.querySelector('button[type="submit"]') ?? null);
+    try {
+      await vi.waitFor(() => expect(claimed).toBe(true));
+      const old = must(asha.get("asha1:1"), "original frame");
+      await asha.remove("asha1:1", { ifSeq: old.seq });
+      await vi.waitFor(() => expect(field("Comment on Frame 1")).toBeNull());
+    } finally { release(); }
+    await tick(60);
+    expect(notes.entries()).toEqual([]);
+    expect(local.store.get(frameKey)).toEqual({ text: "Keep the exact private review" });
+    await click(button("View drafts for removed frames"));
+    await vi.waitFor(() => expect(field("Saved comment for a removed frame")?.value).toBe("Keep the exact private review"));
+  });
+
   it("lets the original reviewer copy an unsent frame draft after becoming view-only", async () => {
     const asha = await teammate();
     await twoFrames(asha);
