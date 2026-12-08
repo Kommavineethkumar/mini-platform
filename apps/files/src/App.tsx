@@ -85,9 +85,11 @@ export function App() {
   const [busy, setBusy] = useState(false);
   const [edit, setEdit] = useState(false);
   const [draft, setDraft] = useState("");
+  const [openedRevision, setOpenedRevision] = useState<string>();
   const draftRevision = useRef(0);
   const writingFile = useRef(false);
   const [savingFile, setSavingFile] = useState(false);
+  const [saveError, setSaveError] = useState("");
   const [checkpointOpen, setCheckpointOpen] = useState(initial?.checkpoints === true);
   const [checkpointRows, setCheckpointRows] = useState<Checkpoint[]>([]);
   const [diffText, setDiffText] = useState("");
@@ -129,11 +131,11 @@ export function App() {
   const openFile = useCallback(async (file: string, force = false) => {
     if (!force && dirtyRef.current) { guard(() => void openFile(file, true)); return; }
     const request = ++previewRequest.current;
-    setSelection(file); setPreview(null); setShowPreview(true); setEdit(false); setError(""); setRecent((paths) => [file, ...paths.filter((p) => p !== file)].slice(0, 50));
+    setSelection(file); setPreview(null); setOpenedRevision(undefined); setSaveError(""); setShowPreview(true); setEdit(false); setError(""); setRecent((paths) => [file, ...paths.filter((p) => p !== file)].slice(0, 50));
     try {
       const value = await api.read(file);
       if (request !== previewRequest.current) return;
-      setPreview(value.preview); setDraft(rawText(value.preview) ?? "");
+      setPreview(value.preview); setOpenedRevision(value.revision); setDraft(rawText(value.preview) ?? "");
     } catch (e) { if (request === previewRequest.current) { setPreview(null); setError(explain(e)); } }
   }, [guard]);
   const loadCheckpointList = useCallback(async (filePath?: string) => {
@@ -279,19 +281,25 @@ export function App() {
   };
   const saveEdit = async () => {
     if (!selection || writingFile.current) return;
+    if (!openedRevision || !/^[0-9a-f]{16}$/.test(openedRevision)) {
+      setSaveError("Files could not verify the opened file version. Your draft is still here; copy it before reopening the file.");
+      return;
+    }
     const revision = draftRevision.current;
     const view = previewRequest.current;
     writingFile.current = true;
     setSavingFile(true);
+    setSaveError("");
     try {
-      const saved = await api.write(selection, draft);
+      const saved = await api.write(selection, draft, openedRevision);
       if (view !== previewRequest.current) return;
+      setOpenedRevision(saved.revision);
       setPreview((old) => old ? { ...previewOf(selection, draft, saved.bytes), hint: old.hint } : old);
       const unchanged = revision === draftRevision.current;
       if (unchanged) setEdit(false);
       setError("");
       mini.ui.toast(unchanged ? (saved.checkpointId ? "Saved with a checkpoint" : "File saved") : "Earlier edit saved. Newer typing is still unsaved.");
-    } catch (e) { if (view === previewRequest.current) setError(explain(e)); }
+    } catch (e) { if (view === previewRequest.current) setSaveError(explain(e)); }
     finally { writingFile.current = false; setSavingFile(false); }
   };
   const inspectCheckpoint = async (id: string, forRestore = false) => {
@@ -397,6 +405,7 @@ export function App() {
       </section>
       <section class={`preview-column ${narrow && !showPreview ? "hidden-narrow" : ""}`} aria-label="File preview" data-mini-region="preview" data-mini-region-label="Preview">
         <div class="preview-head" data-mini-region="preview/header" data-mini-region-label="Preview header">{narrow && <IconButton icon="chevron-left" label="Back to files" onClick={() => setShowPreview(false)} />}<div class="preview-title"><span class="ficon" aria-hidden="true"><Icon name={selection ? "file" : "reader"} size={14}/></span><strong>{selection ? basename(selection) : "Preview"}</strong>{selection && <span class="preview-path">{selection}</span>}{selection && <IconSwapButton icon="copy" activeIcon="check" label="Copy path" activeLabel="Copied path" size={14} onClick={copyPath} />}</div><span class="toolbar-grow" />{selection && rawText(preview) !== undefined && <>{edit ? <><Button size="sm" onClick={cancelEdit}>Cancel</Button><Button size="sm" kind="primary" disabled={savingFile} onClick={() => void saveEdit()}>{savingFile ? "Saving file…" : "Save file"}</Button></> : <Button size="sm" onClick={() => setEdit(true)}>Edit</Button>}</>}</div>
+        {edit && saveError && <Banner class="error-note" tone="danger" role="alert" dismissLabel="Dismiss save error" onDismiss={() => setSaveError("")}>{saveError}</Banner>}
         {preview?.size !== undefined && <div class="preview-meta"><Pill icon={preview.kind === "markdown" ? "note" : preview.kind === "csv" ? "grid" : preview.kind === "pdf" ? "doc" : "code"}>{preview.kind}</Pill><span class="mono">{formatBytes(preview.size)}</span>{preview.language && <span class="mono">{preview.language}</span>}</div>}
         <div class="preview-content" data-mini-region="preview/content" data-mini-region-label="Preview content">{renderPreview()}</div>
         {selection && <footer class="preview-footer" data-mini-region="preview/footer" data-mini-region-label="Preview footer"><span>Workspace preview</span><Button size="sm" icon="history" onClick={openCheckpoints}>Checkpoints</Button></footer>}

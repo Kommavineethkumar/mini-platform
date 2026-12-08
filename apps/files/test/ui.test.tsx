@@ -3,16 +3,17 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { App, CURRENT_ID, filesTitle, rewindItems } from "../src/App";
+import { contentHash } from "../src/core";
 
 const apiMocks = vi.hoisted(() => ({
   list: vi.fn(async () => ({ path: "", entries: [{ path: "README.md", name: "README.md", kind: "file", size: 11, mtime: 1, hidden: false, blocked: false }] })),
   recent: vi.fn(async () => ({ items: [] })), bookmarks: vi.fn(async () => ({ bookmarks: [] })),
-  read: vi.fn(async (): Promise<{ preview: Record<string, unknown> }> => ({ preview: { kind: "markdown", content: "# Welcome", outline: ["Welcome"], size: 9 } })),
+  read: vi.fn(async (): Promise<{ preview: Record<string, unknown>; revision?: string }> => ({ preview: { kind: "markdown", content: "# Welcome", outline: ["Welcome"], size: 9 }, revision: contentHash("# Welcome") })),
   checkpoints: vi.fn(async (_path?: string) => ({ checkpoints: [] as any[] })), search: vi.fn(async () => ({ results: [] })),
   diff: vi.fn(async (id: string) => ({ diff: `--- checkpoint\n+++ current\n-old line from ${id}\n+# Welcome`, checkpoint: {}, currentExists: true, review: { path: "README.md", currentHash: "reviewed-" + id } })),
   restore: vi.fn(async (id: string) => ({ restored: true, path: "README.md", checkpointId: id })),
   createCheckpoint: vi.fn(async () => ({})),
-  write: vi.fn(async (_path: string, content: string) => ({ path: "README.md", bytes: content.length })),
+  write: vi.fn(async (_path: string, content: string, _expectedRevision: string): Promise<{ path: string; bytes: number; revision?: string }> => ({ path: "README.md", bytes: content.length, revision: contentHash(content) })),
   create: vi.fn(async (path: string) => ({ path, bytes: 0 })),
   rename: vi.fn(async (path: string, name: string) => ({ path: name, from: path })),
 }));
@@ -140,14 +141,14 @@ describe("Checkpoints rewind", () => {
   it("edits JSON as the file's own text and saves it byte for byte", async () => {
     await mount();
     const raw = '{"a":1,\n  "b":[1,2]}';
-    apiMocks.read.mockResolvedValueOnce({ preview: { kind: "json", tree: { a: 1, b: [1, 2] }, content: JSON.stringify({ a: 1, b: [1, 2] }, null, 2), source: raw, size: 20 } });
+    apiMocks.read.mockResolvedValueOnce({ preview: { kind: "json", tree: { a: 1, b: [1, 2] }, content: JSON.stringify({ a: 1, b: [1, 2] }, null, 2), source: raw, size: 20 }, revision: contentHash(raw) });
     await click(host.querySelector(".file-row"));
     await click(byText("Edit"));
     const area = host.querySelector("textarea") as HTMLTextAreaElement;
     expect(area.value).toBe(raw);
     await type(area, `${raw} `);
     await click(byText("Save file"));
-    expect(apiMocks.write).toHaveBeenCalledWith("README.md", `${raw} `);
+    expect(apiMocks.write).toHaveBeenCalledWith("README.md", `${raw} `, contentHash(raw));
   });
 
   it("asks before dropping unsaved edits when another file is opened, and keeps them on request", async () => {
@@ -216,9 +217,37 @@ describe("Checkpoints rewind", () => {
     expect(apiMocks.restore).toHaveBeenCalledWith("cp_a", { path: "README.md", currentHash: "reviewed-cp_a" });
   });
 
+  it("submits the opened revision and keeps an edit private when disk changed", async () => {
+    apiMocks.write.mockClear();
+    apiMocks.write.mockRejectedValueOnce(new Error("The file changed since you opened it. Review the current file before saving again."));
+    await mount();
+    await click(byText("Edit"));
+    const editor = host.querySelector<HTMLTextAreaElement>("textarea")!;
+    await type(editor, "# Own unsaved changes");
+    await click(byText("Save file"));
+    try {
+      expect(apiMocks.write).toHaveBeenCalledExactlyOnceWith("README.md", "# Own unsaved changes", contentHash("# Welcome"));
+      await vi.waitFor(() => expect(host.querySelector('.preview-column [aria-live="assertive"]')?.textContent ?? "").toContain("changed since you opened it"));
+      expect(host.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe("# Own unsaved changes");
+    } finally { apiMocks.write.mockClear(); }
+  });
+
+  it("does not send an unchecked write when the worker gives no revision", async () => {
+    apiMocks.write.mockClear();
+    apiMocks.read.mockResolvedValueOnce({ preview: { kind: "markdown", content: "# Legacy read", size: 13 } });
+    await mount();
+    await click(byText("Edit"));
+    const editor = host.querySelector<HTMLTextAreaElement>("textarea")!;
+    await type(editor, "# Keep this draft");
+    await click(byText("Save file"));
+    expect(apiMocks.write).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(host.querySelector('.preview-column [aria-live="assertive"]')?.textContent ?? "").toContain("could not verify the opened file version"));
+    expect(editor.value).toBe("# Keep this draft");
+  });
+
   it("keeps newer typing in the Files editor after an earlier save confirms", async () => {
     apiMocks.write.mockClear();
-    let finish!: (saved: { path: string; bytes: number }) => void;
+    let finish!: (saved: { path: string; bytes: number; revision?: string }) => void;
     apiMocks.write.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
     await mount();
     await click(byText("Edit"));
@@ -226,13 +255,13 @@ describe("Checkpoints rewind", () => {
     await type(editor, "# Submitted edit");
     await click(byText("Save file"));
     await type(editor, "# Newer unsaved edit");
-    await act(async () => { finish({ path: "README.md", bytes: 16 }); await Promise.resolve(); });
+    await act(async () => { finish({ path: "README.md", bytes: 16, revision: contentHash("# Submitted edit") }); await Promise.resolve(); });
     expect(host.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe("# Newer unsaved edit");
     expect(byText("Save file")).toBeTruthy();
-    expect(apiMocks.write).toHaveBeenCalledExactlyOnceWith("README.md", "# Submitted edit");
+    expect(apiMocks.write).toHaveBeenCalledExactlyOnceWith("README.md", "# Submitted edit", contentHash("# Welcome"));
 
     await click(byText("Save file"));
-    expect(apiMocks.write).toHaveBeenLastCalledWith("README.md", "# Newer unsaved edit");
+    expect(apiMocks.write).toHaveBeenLastCalledWith("README.md", "# Newer unsaved edit", contentHash("# Submitted edit"));
     expect(host.querySelector("textarea")).toBeNull();
     apiMocks.write.mockClear();
   });
@@ -266,7 +295,7 @@ describe("Checkpoints rewind", () => {
     expect(host.querySelector("textarea")).toBe(later);
     expect(later.value).toBe("# Next private draft");
     expect(host.textContent).not.toContain("Old file save refused");
-    expect(apiMocks.write).toHaveBeenCalledExactlyOnceWith("README.md", "# Original submission");
+    expect(apiMocks.write).toHaveBeenCalledExactlyOnceWith("README.md", "# Original submission", contentHash("# Welcome"));
     apiMocks.write.mockClear();
   });
 
