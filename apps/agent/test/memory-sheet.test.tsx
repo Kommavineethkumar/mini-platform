@@ -25,7 +25,7 @@ const commits: Commit[] = [
 ];
 
 function make(settings: Record<string, unknown> = {}, memory: Partial<UiState["memory"]> = {}) {
-  const c = { mini: { settings }, addMemory: vi.fn<(text: string, opts: unknown) => Promise<boolean>>(), exportMemory: vi.fn<(format: "markdown" | "json") => Promise<string>>(), closeMemory: vi.fn(), tidyMemory: vi.fn(async () => {}), undoTidy: vi.fn(async () => {}) };
+  const c = { mini: { settings }, editMemory: vi.fn<(id: string, text: string) => Promise<boolean>>(), addMemory: vi.fn<(text: string, opts: unknown) => Promise<boolean>>(), exportMemory: vi.fn<(format: "markdown" | "json") => Promise<string>>(), closeMemory: vi.fn(), tidyMemory: vi.fn(async () => {}), undoTidy: vi.fn(async () => {}) };
   const s = { memory: { open: true, loading: false, items: [], files, commits, personWide: false, ctx: {}, ...memory }, convs: [] };
   return { c, ui: <MemorySheet c={c as unknown as Controller} s={s as unknown as UiState} /> };
 }
@@ -100,6 +100,34 @@ describe("the Memory sheet's Files and History tabs", () => {
       expect(field.value).toBe("New private draft");
       expect(button("Add")?.disabled).toBe(false);
     } finally { await act(async () => { finish?.(false); }); }
+  });
+
+  it("saves one existing Memory edit and keeps newer text in that editor", async () => {
+    const item = { id: "fixture", text: "Original synthetic note", type: "fact", scope: "workspace", status: "active",
+      author: "person", importance: 0.5, uses: 0, createdAt: T0, updatedAt: T0, source: { kind: "run" }, origin: {} };
+    const { c, ui } = make({}, { items: [item] } as unknown as Partial<UiState["memory"]>);
+    let finish!: (ok: boolean) => void;
+    const pending = new Promise<boolean>(resolve => { finish = resolve; });
+    c.editMemory.mockReturnValueOnce(pending).mockResolvedValueOnce(true);
+    await show(ui);
+    await click(root.querySelector('button[aria-label="Edit: Original synthetic note"]'));
+    const field = root.querySelector<HTMLInputElement>(".mem-item input")!;
+    const type = (text: string) => act(() => { field.value = text; field.dispatchEvent(new Event("input", { bubbles: true })); });
+    await type("Reviewed replacement");
+    try {
+      await act(() => {
+        field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+        button("Save")!.click();
+      });
+      expect(c.editMemory).toHaveBeenCalledExactlyOnceWith("fixture", "Reviewed replacement");
+      expect(button("Cancel")?.disabled).toBe(true);
+      await type("Newer revision still private");
+      await act(async () => { finish(true); });
+      expect(root.querySelector(".mem-item input")).toBe(field);
+      expect(field.value).toBe("Newer revision still private");
+      await click(button("Save"));
+      expect(c.editMemory.mock.calls).toEqual([["fixture", "Reviewed replacement"], ["fixture", "Newer revision still private"]]);
+    } finally { await act(async () => { finish(false); }); }
   });
 
   it("marks a note the tidy pass wrote as Tidied, and no other", async () => {

@@ -31,6 +31,31 @@ function download(name: string, text: string, mime: string) {
 
 function Row({ c, s, it }: { c: Controller; s: UiState; it: MemoryItem }) {
   const [edit, setEdit] = useState<string | undefined>();
+  const [saving, setSaving] = useState(false);
+  const [editError, setEditError] = useState<string>();
+  const savingEdit = useRef(false);
+  const revision = useRef(0);
+  const changeEdit = (text: string | undefined) => {
+    revision.current++;
+    setEdit(text);
+    setEditError(undefined);
+  };
+  const saveEdit = async () => {
+    if (edit === undefined || savingEdit.current) return;
+    const reviewed = revision.current;
+    savingEdit.current = true;
+    setSaving(true);
+    setEditError(undefined);
+    try {
+      if (await c.editMemory(it.id, edit) && revision.current === reviewed) changeEdit(undefined);
+    } catch {
+      setEditError("Could not save this note. Your edit is still here.");
+    } finally {
+      savingEdit.current = false;
+      setSaving(false);
+    }
+  };
+  const cancelEdit = () => { if (!savingEdit.current) changeEdit(undefined); };
   const chat = it.source.chatId ? s.convs.find((x) => x.id === it.source.chatId)?.title : undefined;
   const m = s.memory;
   const moves: { value: ScopeKind | ""; label: string }[] = [
@@ -46,7 +71,8 @@ function Row({ c, s, it }: { c: Controller; s: UiState; it: MemoryItem }) {
         {edit === undefined ? (
           <div class="mem-text">{it.text}</div>
         ) : (
-          <Field value={edit} onInput={setEdit} autoFocus onEnter={() => void c.editMemory(it.id, edit).then((ok) => ok && setEdit(undefined))} trailing={<><Button size="sm" kind="primary" onClick={() => void c.editMemory(it.id, edit).then((ok) => ok && setEdit(undefined))}>Save</Button><Button size="sm" onClick={() => setEdit(undefined)}>Cancel</Button></>} />
+          <Field value={edit} onInput={changeEdit} autoFocus onEnter={() => void saveEdit()} error={editError}
+            trailing={<><Button size="sm" kind="primary" onClick={() => void saveEdit()} disabled={saving}>{saving ? "Saving…" : "Save"}</Button><Button size="sm" onClick={cancelEdit} disabled={saving}>Cancel</Button></>} />
         )}
         {it.type === "episode" && it.detail && <div class="mem-sub">{it.detail.slice(0, 160)}</div>}
         <div class="mem-chips">
@@ -78,7 +104,7 @@ function Row({ c, s, it }: { c: Controller; s: UiState; it: MemoryItem }) {
             ) : (
               <IconButton icon="pin" size={13} label={it.pinned ? `Unpin: ${it.text}` : `Pin: ${it.text}`} active={it.pinned} onClick={() => void c.pinMemory(it.id, !it.pinned)} />
             )}
-            {it.type !== "episode" && it.status !== "superseded" && <IconButton icon="edit" size={13} label={`Edit: ${it.text}`} onClick={() => setEdit(it.text)} />}
+            {it.type !== "episode" && it.status !== "superseded" && <IconButton icon="edit" size={13} label={`Edit: ${it.text}`} onClick={() => { if (!savingEdit.current) changeEdit(it.text); }} />}
             {moves.length > 1 && it.type !== "episode" && it.status !== "superseded" && <Select<ScopeKind | ""> value="" options={moves} onChange={(v) => v && void c.moveMemory(it.id, v)} width={112} />}
             <IconButton icon="trash" size={13} label={`Forget: ${it.text}`} onClick={() => void c.forgetMemory(it.id)} />
           </>
