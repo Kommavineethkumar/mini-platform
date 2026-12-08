@@ -16,7 +16,7 @@ import { categoryIcon } from "../../../state/launcher";
 import { findItem } from "../../../state/layout";
 import { keyOf, type SbEntry } from "../../../state/sidebarModel";
 import { focused, focusView, itemTitle, layout } from "../../../state/store";
-import { hostedBands } from "../../../state/toolbar";
+import { hostedBands, wireToolbar } from "../../../state/toolbar";
 import { UpdateButton } from "../../UpdateButton";
 import { WindowCaption } from "../../WindowCaption";
 import { AccountMenuButton, attention, closeEntry, MoreActionsButton, openPalette, trafficProps, useAppButton, useNewActionOf, useSplit } from "../actions";
@@ -191,6 +191,10 @@ function Sheet() {
     const a = newOf(owner);
     if (a) adds.set(l.kind, a);
   }
+  // The bar draws the field only once a view is hosted, and views are hosted only once the toolbar's messages are wired
+  // (Classic's TopBand or a FrameField does it): a window that starts in Matte must wire them here or the Browser keeps its own
+  // address bar and tab row under the bar's.
+  useLayoutEffect(() => { wireToolbar(); }, []);
   // The bar hosts the pane whose field is hosted (the Browser), focused or not; with none hosted it names the focused view.
   const [band] = hostedBands.value.values();
   const hosted = band ? findItem(layout.value, band.itemId) ?? null : null;
