@@ -138,7 +138,7 @@ it("keeps the draft and disk contents when saving after an external edit", async
   await flush();
   disk["a.txt"] = { text:"newer disk version", mtime:2 };
   await comeBack();
-  await vi.waitFor(() => expect(root.querySelector(".ed-ext[role=alert]")?.textContent).toContain("changed on disk"));
+  await vi.waitFor(() => expect(root.querySelector('.ed-ext[data-tone="warn"]')?.textContent).toContain("changed on disk"));
   const save = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Save")!;
   await act(async () => save.click());
   await flush();
