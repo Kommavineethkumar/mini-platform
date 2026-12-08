@@ -31,7 +31,10 @@ export function AppDetail(props: {
   const e = props.entry;
   const status = entryStatus(e, props.tree);
   const versions = useVersions(e);
-  const blockedHere = (versions.data ?? []).find((v) => v.version === e.version && v.blockedAt !== undefined);
+  // Once installed, the version that matters is the copy on this Mac: after the operator blocks it, the catalog falls back
+  // to an older listed version, which is not what is installed.
+  const ownVersion = e.installed && e.installedVersion ? e.installedVersion : e.version;
+  const blockedHere = (versions.data ?? []).find((v) => v.version === ownVersion && v.blockedAt !== undefined);
   const caps = e.capabilities ?? [];
   const rel = worksWith(e, props.all ?? []);
   const manifest = (e as { manifest?: Parameters<typeof insideApp>[0] }).manifest;
@@ -49,7 +52,7 @@ export function AppDetail(props: {
       <div style={{ display: "flex", gap: "var(--sp-3)", alignItems: "center" }}>
         <AppIcon icon={e.icon} appId={e.installed ? e.packageId : undefined} name={e.name} category={e.category} size={48} />
         <div style={{ flex: 1 }}>
-          <div style={{ fontSize: "var(--fs-body)", color: "var(--muted)" }}><Pill>{kindLabel(e)}</Pill> <span>Version {e.version}</span></div>
+          <div style={{ fontSize: "var(--fs-body)", color: "var(--muted)" }}><Pill>{kindLabel(e)}</Pill> <span>Version {ownVersion}</span></div>
           {status && <div style={{ marginTop: "var(--sp-1)" }}><Pill kind={status.kind} dot={status.kind === "ok"}>{status.text}</Pill></div>}
         </div>
       </div>

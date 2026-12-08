@@ -153,6 +153,10 @@ it("filters the Tabs lens by typing, keeping recency order and counting the matc
   act(() => render(h(Both, {}), root));
   const input = root.querySelector<HTMLInputElement>('input[aria-label="Filter tabs"]')!;
   expect(input.placeholder).toBe("Filter tabs");
+  // The kit's search field (the same box as Library and Settings search), not a bare browser input.
+  expect(input.type).toBe("search");
+  expect(input.classList.contains("inp")).toBe(true);
+  expect(input.closest(".sb-filter")?.querySelector("svg")).not.toBeNull();
   act(() => { input.value = "s"; input.dispatchEvent(new Event("input", { bubbles: true })); });
   expect(rowOf("Mail")).toBeUndefined();
   expect(rowOf("Docs")).toBeDefined();

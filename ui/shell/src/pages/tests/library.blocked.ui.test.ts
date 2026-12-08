@@ -52,6 +52,15 @@ describe("a blocked version in the Library detail", () => {
     expect(document.body.querySelector("[role=status]")?.textContent).toContain("Your copy keeps working");
   });
 
+  it("names the installed version, and its block, after the catalog falls back to an older listed version", async () => {
+    // Seen on screen: 0.2.0 installed, operator blocks 0.2.0, the portal now lists 0.1.0 as the entry's version.
+    await open(entry({ installed: true, version: "0.1.0", installedVersion: "0.2.0" }), [{ version: "0.2.0", blockedAt: 5 }, { version: "0.1.0" }]);
+    expect(document.body.textContent).toContain("Version 0.2.0");
+    expect(document.body.textContent).not.toContain("Version 0.1.0");
+    expect(document.body.querySelector("[role=status]")?.textContent).toContain("Version 0.2.0 was blocked by the portal operator");
+    expect(document.body.querySelector("[role=status]")?.textContent).toContain("Your copy keeps working");
+  });
+
   it("shows no notice when the versions cannot be loaded", async () => {
     vi.spyOn(api, "portal").mockRejectedValue(new Error("offline"));
     await act(async () => { render(h(AppDetail, { entry: entry(), tree: undefined, onClose: () => {}, onGet: () => {}, onUpdate: () => {}, onSettings: () => {} }), root); });

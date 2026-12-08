@@ -139,17 +139,35 @@ export function rankItems(items: PaletteItem[], query: string, scope: Scope = "a
 }
 
 /**
- * A shell command whose title the query spells out (exactly, or its beginning, 4+ characters) is what the person asked for: its
- * section moves first and it leads it, so Enter runs it rather than a fuzzy action match ("Revert layout to original", which the
- * layout editor tells people to type, must never run an agent action). Otherwise the groups are returned unchanged.
+ * A shell command or a Mini page (Settings, Library, Requests …) whose title the query spells out is what the person asked
+ * for: its section moves first and it leads it, so Enter opens it rather than a fuzzy action match ("Settings" must open
+ * Settings, not an agent action that mentions settings; "Revert layout to original", which the layout editor tells people to
+ * type, must never run an agent action). An exact title wins at any length; a beginning needs 4+ characters. Exact beats a
+ * beginning, a command beats a page, and among pages the shortest title wins ("Settings" before "Settings · Appearance").
+ * Otherwise the groups are returned unchanged.
  */
 export function pinCommandTitleMatch<G extends { items: PaletteItem[] }>(groups: G[], query: string): G[] {
   const q = norm(query).trim().replace(/\s+/g, " ");
-  if (q.length < 4) return groups;
-  const gi = groups.findIndex((g) => g.items.some((i) => i.id.startsWith("command:") && norm(i.title).startsWith(q)));
-  if (gi < 0) return groups;
+  if (!q) return groups;
+  const pinnable = (i: PaletteItem) => i.id.startsWith("command:") || i.id.startsWith("page:");
+  const rank = (i: PaletteItem): number => {
+    if (!pinnable(i)) return 0;
+    const t = norm(i.title).trim().replace(/\s+/g, " ");
+    const page = i.id.startsWith("page:");
+    if (t === q) return page ? 3 : 4;
+    if (q.length >= 4 && t.startsWith(q)) return page ? 1 : 2;
+    return 0;
+  };
+  let best: { gi: number; hit: PaletteItem; r: number } | null = null;
+  groups.forEach((g, gi) => {
+    for (const i of g.items) {
+      const r = rank(i);
+      if (r && (!best || r > best.r || (r === best.r && r === 1 && i.title.length < best.hit.title.length))) best = { gi, hit: i, r };
+    }
+  });
+  if (!best) return groups;
+  const { gi, hit } = best as { gi: number; hit: PaletteItem };
   const g = groups[gi]!;
-  const hit = g.items.find((i) => i.id.startsWith("command:") && norm(i.title).startsWith(q))!;
   const lead = { ...g, items: [hit, ...g.items.filter((i) => i !== hit)] };
   return [lead, ...groups.filter((_, j) => j !== gi)];
 }

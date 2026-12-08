@@ -189,17 +189,19 @@ function RetentionSection() {
   );
 }
 
-function ClearHistory() {
+/** Delete browsing data: the time range, then the button that deletes. Exported for its test. */
+export function ClearHistory() {
   const [open, setOpen] = useState(false);
   const [done, setDone] = useState<number | undefined>();
   const [range, setRange] = useState<ClearRange>("all");
   const act = useAction();
   return (
     <>
-      <Setting id="delete-history" title="Delete browsing data" sub={`Clears your browsing history everywhere Mini keeps it. Passwords and bookmarks are never part of this.${done !== undefined ? ` Cleared ${done} visits.` : ""}`}
-        control={<Button kind="danger" onClick={() => setOpen(true)}>Delete history</Button>} />
+      {/* The range comes first: it is chosen before the button that acts on it. */}
       <Setting id="delete-history-range" title="Time range" sub="How far back to delete."
         control={<Segmented label="Time range" items={CLEAR_RANGES.map(({ value, label }) => ({ value, label }))} value={range} onChange={setRange} />} />
+      <Setting id="delete-history" title="Delete browsing data" sub={`Clears your browsing history everywhere Mini keeps it. Passwords and bookmarks are never part of this.${done !== undefined ? ` Cleared ${done} visits.` : ""}`}
+        control={<Button kind="danger" onClick={() => setOpen(true)}>Delete history</Button>} />
       {open && <ConfirmDialog title={clearTitle(range)} sub="Visits by you and by the agent are deleted. This cannot be undone." confirm="Delete history" danger busy={act.busy} error={act.error}
         onConfirm={async () => { const since = clearSince(range, Date.now()); const r = await act.run(() => api.clearBrowsingHistory(since === undefined ? {} : { since })); if (r) { setDone(r.cleared); setOpen(false); } }} onClose={() => setOpen(false)} />}
     </>

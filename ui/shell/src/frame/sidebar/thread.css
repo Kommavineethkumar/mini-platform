@@ -98,4 +98,4 @@
 .th-list .sb-loose .t[aria-expanded] { cursor: pointer; }
 
 /* Tabs lens: filter by typing (TAB-14). */
-.sb-filter { box-sizing: border-box; width: calc(100% - 2 * var(--sp-4)); margin: var(--sp-1) var(--sp-4); }
+.sb-filter { margin: var(--sp-1) var(--sp-4); }
