@@ -218,6 +218,34 @@ describe("task sheet comments", () => {
     expect(request.mock.calls.every(c => c[0] === "GET")).toBe(true);
   });
 
+  it("does not remove a confirmed comment when an older read finally returns", async () => {
+    const original: Comment = { id:"root", taskId:task.id, author:task.createdBy, via:null, body:"Before send", createdAt:10 };
+    const sent: Comment = { ...original, id:"sent", body:"My confirmed comment", createdAt:20 };
+    const peer: Comment = { ...original, id:"peer", body:"New teammate comment", createdAt:30 };
+    let finish!: (r: { comments: Comment[] }) => void;
+    const earlier = new Promise<{ comments: Comment[] }>(resolve => { finish = resolve; });
+    let gets = 0;
+    const request = await show(false, async (method, path) => {
+      if (!path.endsWith("/comments")) return { members:[] };
+      if (method === "POST") return { comment:sent };
+      return ++gets === 1 ? { comments:[original] } : gets === 2 ? earlier : { comments:[original, sent, peer] };
+    });
+    await burst();
+    expect(reads(request)).toBe(2);
+    const input = root.querySelector<HTMLInputElement>('input[aria-label="Write a comment"]')!;
+    await act(() => { input.value = sent.body; input.dispatchEvent(new Event("input", { bubbles:true })); });
+    await act(async () => {
+      input.dispatchEvent(new KeyboardEvent("keydown", { key:"Enter", bubbles:true }));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    const rows = () => [...root.querySelectorAll(".cm-body")].map(el => el.textContent);
+    expect(rows()).toEqual([original.body, sent.body]);
+    await act(async () => { finish({ comments:[original] }); await vi.advanceTimersByTimeAsync(0); });
+    expect(rows()).toEqual([original.body, sent.body, peer.body]);
+    expect(reads(request)).toBe(3);
+    expect(request.mock.calls.filter(c => c[0] === "POST")).toHaveLength(1);
+  });
+
   it("does not refetch on a personal board", async () => {
     const request = await show(true);
     await burst();

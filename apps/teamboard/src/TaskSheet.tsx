@@ -124,6 +124,7 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
   const [text, setText] = useState("");
   const [posting, setPosting] = useState(false);
   const postingComment = useRef(false);
+  const confirmedComments = useRef(0);
   const listEnd = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -147,14 +148,17 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
     let latest = 0;
     const refresh = async () => {
       const request = ++latest;
-      try {
-        const rows = await api.comments(task.id);
-        if (!live || request !== latest) return;
-        setComments(rows);
-        setCommentLoadError(null);
-      } catch (e) {
-        if (live && request === latest) setCommentLoadError(explain(e));
+      const confirmed = confirmedComments.current;
+      const result = await api.comments(task.id).then(rows => ({ rows }), e => ({ error:explain(e) }));
+      if (!live || request !== latest) return;
+      if (confirmed !== confirmedComments.current) {
+        void refresh();
+        return;
       }
+      if ("rows" in result) {
+        setComments(result.rows);
+        setCommentLoadError(null);
+      } else setCommentLoadError(result.error);
     };
     void refresh();
     const off = data.board.personal ? undefined : onTaskChanges(() => void refresh());
@@ -285,6 +289,7 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
     setPosting(true);
     try {
       const c = await api.addComment(task.id, body, undefined, replyTo ?? undefined);
+      confirmedComments.current++;
       // A Portal refresh may already show this comment, with newer thread details.
       setComments((cur) => cur?.some(row => row.id === c.id) ? cur : [...(cur ?? []), c]);
       setText(""); setReplyTo(null); onCommented(task.id);
