@@ -318,8 +318,10 @@ it("leaves composing shortcut keys to the input method and sends only on a separ
   await draft("/com");
   expect(await press("Tab", { isComposing: true })).toBe(false);
   expect(input.value).toBe("/com");
+  await act(() => { input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })); });
   await draft("候補を確認");
-  expect(await press("Enter", { keyCode: 229 })).toBe(false);
+  await act(() => { input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: input.value })); });
+  expect(await press("Enter", { isComposing: false, keyCode: 229 })).toBe(false);
   expect(await press("Enter", { repeat: true })).toBe(true);
   expect(send).not.toHaveBeenCalled();
   expect(input.value).toBe("候補を確認");

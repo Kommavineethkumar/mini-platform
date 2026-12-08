@@ -819,8 +819,10 @@ describe("6 · Continue, Retry and Edit & resend", () => {
       await act(() => { box.dispatchEvent(event); });
       return event.defaultPrevented;
     };
+    await act(() => { box.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })); });
     expect(await press({ key: "Escape", isComposing: true })).toBe(false);
-    expect(await press({ key: "Enter", metaKey: true, keyCode: 229 })).toBe(false);
+    await act(() => { box.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: box.value })); });
+    expect(await press({ key: "Enter", metaKey: true, isComposing: false, keyCode: 229 })).toBe(false);
     expect(await press({ key: "Enter", ctrlKey: true, repeat: true })).toBe(true);
     expect(root.querySelector(".msg-user-edit textarea")).toBe(box);
     expect(box.value).toBe("候補を確認");
