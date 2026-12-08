@@ -1,5 +1,5 @@
 import "@mini/kit";
-import { Banner, Button, EmptyPanel, Icon, IconSwapButton, ProgressRing, inShell } from "@mini/kit";
+import { Banner, Button, Chip, ChipGroup, EmptyPanel, Icon, IconSwapButton, ProgressRing, inShell } from "@mini/kit";
 import { mini, type VaultItemMeta } from "@mini/sdk";
 import { render } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -210,7 +210,7 @@ function PasswordGenerator({ store, hideSignal, onCopy, onMessage }: {
 
       <div class="strength">
         <span class="mono">{bits.toFixed(1)} bits</span>
-        <span class={`strength-badge${rating === "Excellent" || rating === "Strong" ? " ok" : ""}`}>{rating}</span>
+        <Chip tone={rating === "Excellent" || rating === "Strong" ? "ok" : "neutral"}>{rating}</Chip>
       </div>
     </div>
   </aside>;
@@ -383,9 +383,9 @@ export function App() {
             <span class="sr-only">Search vault</span>
             <input type="search" placeholder="Search items…" value={query} onInput={e => setQuery(e.currentTarget.value)} />
           </label>
-          <div class="filters" role="group" aria-label="Filter vault items">
-            {filters.map(([value, label]) => <button key={value} type="button" class={`filter-chip${filter === value ? " active" : ""}`} aria-pressed={filter === value} onClick={() => setFilter(value)}>{label}</button>)}
-          </div>
+          <ChipGroup label="Filter vault items">
+            {filters.map(([value, label]) => <Chip key={value} pressed={filter === value} onClick={() => setFilter(value)}>{label}</Chip>)}
+          </ChipGroup>
         </div>
 
         {formOpen && <section class="create-card" aria-labelledby="create-title">
@@ -434,7 +434,7 @@ export function App() {
                   <strong>{item.name}</strong>
                   <small>{item.site || item.username || item.kind.replace("_", " ")}</small>
                 </span>
-                {item.hasTotp && <span class="tag"><Icon name="clock" size={11} />2FA</span>}
+                {item.hasTotp && <Chip size="sm" icon="clock">2FA</Chip>}
                 <Icon name="right" size={13} />
               </button>
             </div>)}
@@ -461,12 +461,12 @@ export function App() {
                 <dd class="mono masked">
                   <span class="sr-only">Hidden; stored in the vault</span>
                   <span aria-hidden="true">••••••••••••</span>
-                  <span class="lock-pill"><Icon name="lock" size={11} />Protected</span>
+                  <Chip tone="private" size="sm" icon="lock">Protected</Chip>
                 </dd>
               </div>
               <div>
                 <dt>Type</dt>
-                <dd>{detail.kind === "api_key" ? "API key" : detail.kind === "note" ? "Secure note" : "Login"}{detail.hasTotp && <span class="tag"><Icon name="clock" size={11} />2FA</span>}</dd>
+                <dd>{detail.kind === "api_key" ? "API key" : detail.kind === "note" ? "Secure note" : "Login"}{detail.hasTotp && <Chip size="sm" icon="clock">2FA</Chip>}</dd>
               </div>
             </dl>
             <p class="metadata-note"><Icon name="shield" size={13} /> Secrets stay in the vault; only metadata and short-lived 2FA codes are read here.</p>
