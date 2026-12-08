@@ -329,6 +329,7 @@ button, input, textarea, select {
 .btn:disabled{opacity:.45}
 .chip{height:22px;min-height:calc(var(--lh) * 1em);padding:0 8px;border-radius:var(--r-sm);background:var(--fill2);font-size:calc(11.5px * var(--text-scale));display:inline-flex;align-items:center;gap:5px;color:var(--ink);white-space:nowrap;flex:none}
 .kbd{font-family:var(--font);font-size:var(--fs-meta);color:var(--muted);box-shadow:inset 0 0 0 1px var(--hair2);border-radius:var(--r-xs);padding:0 4px;line-height:calc(16px * var(--text-scale));min-width:16px;box-sizing:border-box;text-align:center;display:inline-block}
+.btn.primary .kbd, .btn.danger .kbd{color:inherit;box-shadow:inset 0 0 0 1px color-mix(in srgb, currentColor 45%, transparent)}
 .inp{height:var(--field-h);min-height:calc(var(--lh) * 1em + 6px);box-sizing:border-box;border:0;border-radius:var(--r-md);background:var(--field);box-shadow:0 0 0 .5px var(--hair3),inset 0 1px 1px rgba(0,0,0,.03);padding:0 10px;font-size:var(--field-fs);width:100%;color:var(--ink);letter-spacing:var(--track-body);transition:box-shadow var(--dur-fast) var(--ease)}
 .dark .inp{box-shadow:0 0 0 1px var(--hair2),inset 0 1px 0 rgba(0,0,0,.25)}
 .inp::placeholder{color:var(--faint)}
