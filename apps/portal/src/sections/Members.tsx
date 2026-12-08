@@ -14,6 +14,7 @@ import { inviteBatchJournal, type InviteBatch } from "../inviteBatchJournal";
 /** What a restore brings back, said the same way in the confirmation, the toast, the Removed tab and the success message. */
 const RESTORE_SCOPE = "Restoring brings back their membership and role only. Workspace and project seats, devices and the reporting line do not come back, and they sign in again.";
 const INVITE_ROLES = ORG_ROLES.filter((r) => r !== "owner");
+const memberLabel = ({ name, email }: Member) => name && email && name !== email ? `${name} (${email})` : name || email;
 
 export type Tab = "active" | "invited" | "removed" | "reviews";
 /** The tab named in the page location, or Members when it names none we have. */
@@ -128,18 +129,18 @@ export function Members() {
 
   const changeRole = async (m: Member, next: string) => {
     if (next === m.role) return;
-    if ((m.role === "owner" || next === "owner") && !(await confirmMember(m, { title: `Change ${m.name}'s role to ${ROLE_LABEL[next as OrgRole] ?? next}?`, body: next === "owner" ? "Owners have full control of the organisation." : "They lose owner rights straight away.", confirmLabel: "Change role", danger: false }))) return;
+    if ((m.role === "owner" || next === "owner") && !(await confirmMember(m, { title: `Change ${memberLabel(m)}'s role to ${ROLE_LABEL[next as OrgRole] ?? next}?`, body: next === "owner" ? "Owners have full control of the organisation." : "They lose owner rights straight away.", confirmLabel: "Change role", danger: false }))) return;
     await wrap(() => run({ done: `${m.name} is now ${ROLE_LABEL[next as OrgRole] ?? next}` }, () => api.setMemberRole(org, m.userId, next), refresh));
   };
 
   const roleCell = (m: Member) => manage && m.status === "active" && m.userId !== s.me.user.id
-    ? <Select label="" value={m.role as string} disabled={busy} options={ORG_ROLES.map((r) => ({ value: r, label: ROLE_LABEL[r] }))} onChange={(r) => changeRole(m, r)} />
+    ? <Select ariaLabel={`Role for ${memberLabel(m)}`} value={m.role as string} disabled={busy} options={ORG_ROLES.map((r) => ({ value: r, label: ROLE_LABEL[r] }))} onChange={(r) => changeRole(m, r)} />
     : <span>{ROLE_LABEL[m.role as OrgRole] ?? m.role}{m.userId === s.me.user.id ? <span class="muted"> · you</span> : ""}</span>;
   const actions = (m: Member) => m.userId === s.me.user.id ? null : (
     <span style={{ display: "inline-flex", gap: "var(--sp-1)" }}>
       {m.status === "active" && <Button size="sm" onClick={() => setOffboard(m)}>Offboard</Button>}
       <IconButton icon="trash" label={`Remove ${m.name}`} onClick={async () => {
-        if (!(await confirmMember(m, { title: `Remove ${m.name} now?`, body: "They lose access straight away. For 30 days you can restore them from the Removed tab. Restoring brings back their membership and role only. Workspace and project seats, sign-ins, devices and the reporting line do not come back. To move their work to someone first, use Offboard instead.", confirmLabel: "Remove now" }))) return;
+        if (!(await confirmMember(m, { title: `Remove ${memberLabel(m)} now?`, body: "They lose access straight away. For 30 days you can restore them from the Removed tab. Restoring brings back their membership and role only. Workspace and project seats, sign-ins, devices and the reporting line do not come back. To move their work to someone first, use Offboard instead.", confirmLabel: "Remove now" }))) return;
         await run({ done: `${m.name} removed. Undo brings back their membership and role only.`, undo: { label: "Undo", run: () => restore(m) } }, () => api.removeMember(org, m.userId), refresh);
       }} />
     </span>);
@@ -166,7 +167,7 @@ export function Members() {
         {manage && <Segmented label="Members, invitations, removed people or access reviews" value={tab} onChange={pickTab} items={[{ value: "active", label: "Members" }, { value: "invited", label: <>Invited{pendingInvites.length > 0 && <span class="num muted"> {pendingInvites.length}</span>}</> }, { value: "removed", label: "Removed" }, { value: "reviews", label: width > 0 && width < 420 ? "Reviews" : "Access reviews" }]} />}
         {tab === "active" && <>
           <SearchBox value={q} onInput={setQ} placeholder="Search by name or email" />
-          <Select label="" width={160} value={role} options={[{ value: "", label: "All roles" }, ...ORG_ROLES.map((r) => ({ value: r, label: ROLE_LABEL[r] }))]} onChange={setRole} />
+          <Select ariaLabel="Filter members by role" width={160} value={role} options={[{ value: "", label: "All roles" }, ...ORG_ROLES.map((r) => ({ value: r, label: ROLE_LABEL[r] }))]} onChange={setRole} />
           <IconButton icon="info" label="What each role can do" pressed={roleHelp} expanded={roleHelp} onClick={() => setRoleHelp(!roleHelp)} />
         </>}
       </div>

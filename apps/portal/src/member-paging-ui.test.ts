@@ -262,3 +262,20 @@ it("dismisses the Owner role confirmation on page change and requires a new revi
     { path: "/orgs/alpha/members/alpha-second", method: "PATCH", body: { role: "owner" } },
   ]);
 });
+
+it("puts the same-name member's email in the role control and confirmation", async () => {
+  await findText("Open members");
+  await click("Open members");
+  await findText("alpha-first@example.test");
+  const select = () => need(root.querySelector<HTMLSelectElement>("tbody select"), "role selector");
+  expect(select().getAttribute("aria-label")).toBe("Role for Same Name (alpha-first@example.test)");
+  await click("Next page");
+  await findText("alpha-second@example.test");
+  expect(select().getAttribute("aria-label")).toBe("Role for Same Name (alpha-second@example.test)");
+  await act(() => {
+    select().value = "owner";
+    select().dispatchEvent(new Event("change"));
+  });
+  await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')?.textContent).toContain("alpha-second@example.test"));
+  expect(document.querySelector('[role="dialog"]')?.textContent).not.toContain("alpha-first@example.test");
+});
