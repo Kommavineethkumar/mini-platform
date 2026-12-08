@@ -327,6 +327,19 @@ export function BookmarksPage({ onOpen }: { onOpen(url: string): void }) {
     catch { setFolderProblem("Couldn’t delete the folder. Check that it’s still there before retrying."); }
     finally { folderWrite.current = false; setDeletingFolder(false); }
   };
+  const moveToFolder = async (id: string, destination: string | null) => {
+    let missing = false;
+    setFolderProblem("");
+    try {
+      await mutateBookmarks(current => {
+        missing = destination !== null && !current.folders.some(f => f.id === destination);
+        return missing ? current : bm.move(current, id, destination);
+      });
+      if (missing) setFolderProblem("That bookmark folder no longer exists. Choose a current folder.");
+    } catch {
+      setFolderProblem("Couldn’t move the bookmark. Check where it is before retrying.");
+    }
+  };
   return (
     <div class="int"><div class="int-in" style={{ maxWidth: 960 }}>
       <PageHead icon="bookmark" title="Bookmarks" count={b.items.length} sub="mini://bookmarks" right={<ImportBookmarksButton />} />
@@ -355,7 +368,7 @@ export function BookmarksPage({ onOpen }: { onOpen(url: string): void }) {
               <SiteTile url={x.url} title={x.title} />
               <button type="button" class="lnk" onClick={() => onOpen(x.url)} title={x.url}><span class="ti">{x.title}</span><span class="ho">{hostOf(x.url)}</span></button>
               {b.folders.length > 0 && (
-                <div style={{ width: 130 }}><Select value={x.folder ?? ""} onChange={(v) => void mutateBookmarks((s) => bm.move(s, x.id, v || null))} options={[{ value: "", label: "Unfiled" }, ...b.folders.map((f) => ({ value: f.id, label: f.name }))]} /></div>
+                <div style={{ width: 130 }}><Select value={x.folder ?? ""} onChange={(v) => void moveToFolder(x.id, v || null)} options={[{ value: "", label: "Unfiled" }, ...b.folders.map((f) => ({ value: f.id, label: f.name }))]} /></div>
               )}
               <IconButton icon="trash" label={`Remove bookmark ${x.title}`} size={13} onClick={() => void mutateBookmarks((s) => bm.remove(s, x.id))} />
             </div>

@@ -509,3 +509,29 @@ it("merges an import with a bookmark saved after the first storage read", async 
     expect(S.bookmarks.value.items).toContainEqual(concurrent.items[0]);
   } finally { useAtomicBookmarks = false; spy.mockRestore(); }
 });
+
+it("does not move a bookmark into a folder another view already deleted", async () => {
+  const key = "browser.bookmarks";
+  const bookmark = { id: "fixture-bookmark", url: "https://fixture.test/keep", title: "Keep me", folder: null, addedAt: 1 };
+  const folder = { id: "removed-folder", name: "Deleted elsewhere" };
+  const other = { id: "current-folder", name: "Still available" };
+  S.bookmarks.value = { folders: [folder, other], items: [bookmark] };
+  const current = { folders: [other], items: [bookmark] };
+  store.set(key, current);
+  await act(() => { render(<P.BookmarksPage onOpen={onOpen} />, root); });
+  const select = () => q<HTMLSelectElement>(".hist-row select")!;
+  const choose = (id: string) => act(async () => {
+    select().value = id;
+    select().dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  expect([...select().options].map(o => o.value)).toContain(folder.id);
+  await choose(folder.id);
+  await flush();
+  expect(store.get(key)).toEqual(current);
+  await vi.waitFor(() => expect(q('[role="alert"]')?.textContent).toContain("That bookmark folder no longer exists"));
+  expect([...select().options].map(o => o.value)).not.toContain(folder.id);
+  expect(select().value).toBe("");
+  await choose(other.id);
+  await vi.waitFor(() => expect(store.get(key)).toEqual({ folders:[other], items:[{ ...bookmark, folder: other.id }] }));
+  expect(q('[role="alert"]')).toBeNull();
+});
