@@ -564,7 +564,7 @@ body { overscroll-behavior: none; }
   /* A narrow window: toasts start right of a frame's rail instead of covering its icons. */
   :root[data-frame="lamp"] { --toast-left: 48px; }    /* the rail's icon column */
   :root[data-frame="wall"] { --toast-left: 68px; }    /* the wall's button column */
-  :root[data-frame="ruler"] { --toast-left: 60px; }   /* the ruler's ticks and avatar */
+  :root[data-frame="ruler"] { --toast-left: 84px; }   /* the ruler's ticks and the avatar button's 79px hit area */
   :root[data-frame="leaf"] { --toast-left: 36px; }    /* the leaf's peeking tab */
   :root[data-frame="sheet"] { --toast-left: 64px; --toast-bottom: 96px; } /* the side rail and the bottom bar */
   :root[data-frame="island"] { --toast-bottom: 112px; } /* tab strip and orb row above the bottom edge */
