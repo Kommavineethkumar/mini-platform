@@ -6,7 +6,7 @@
 
 :root[data-frame="poster"] {
   --po-font: "Helvetica Neue", Helvetica, Arial, sans-serif;
-  --po-w: clamp(240px, 21vw, 340px); --po-band: 72px; --po-row: 32px; --po-traffic: 0px;
+  --po-w: round(clamp(240px, 21vw, 340px), 1px);  /* whole pixels: 21vw is 302.4px at 1440, which put every pane edge on .4px */ --po-band: 72px; --po-row: 32px; --po-traffic: 0px;
   /* The mock's body line height (core.css: 400 15px/1.55). The kit's steps are 1.25, 1.45 (--lh) and 1.65; none is 1.55. */
   --po-lh: 1.55;
   /* frames.css: the stage starts where the field ends, flush, square; the seam is the mock's 10px bar of ink. */
@@ -14,9 +14,21 @@
   --frame-seam: var(--ink); --frame-seam-held: var(--ink); --frame-seam-inset: 0px; --frame-seam-width: 10px;
   /* The mock's panes are square at every width; the hosted field's address takes the line's free width. */
   --frame-pane-radius: 0; --frame-field-grow: 1;
+  /* Empty pane slots (styles.css .slot-empty) are square and ringless like every Poster pane; the 4px rules between panes divide them. */
+  --pane-r: 0px; --slot-r: 0px; --slot-ring-w: 0px;
 }
 /* The mock's popovers: square, with a 3px ring of ink instead of a soft shadow (the pack's radius 0 already squares them). */
 :root[data-frame="poster"], :root[data-frame="poster"] .mini { --pop-shadow: 0 0 0 3px var(--ink); }
+/* The mock's palette, menus and toasts are flat paper, not glass (POSTER-2): the kit's materials are opaque in this frame, no blur and no rim. */
+:root[data-frame="poster"], :root[data-frame="poster"] .mini {
+  --mat-thin: var(--raised); --mat-regular: var(--raised); --mat-chrome: var(--raised);
+  --mat-thin-filter: none; --mat-regular-filter: none; --mat-chrome-filter: none;
+  --mat-rim: 0 0 0 0 transparent;
+}
+/* The lifted-overlay tint (native.css) is restated on the surfaces themselves; restate Poster's paper there too. */
+:root[data-frame="poster"][data-overlays-lifted]:not([data-transparency="reduced"]):not([data-contrast="more"]) :is(.mini-menu, .mini-toast, .palette, .collab-pop, .mini-dialog, .mini-sheet) {
+  --mat-thin: var(--raised); --mat-regular: var(--raised); --mat-chrome: var(--raised); --menu-bg: var(--raised);
+}
 /* A finger needs more room than a pointer. */
 :root[data-frame="poster"][data-pointer="coarse"] { --po-row: 44px; }
 /* Under macOS's window buttons the number starts below them. */
@@ -57,6 +69,12 @@
 :root[data-frame="poster"] .po-body { display: flex; flex-direction: column; flex: 1; min-height: 0; margin-top: var(--sp-6); }
 :root[data-frame="poster"] .po-run { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; }
 :root[data-frame="poster"] .po-run::-webkit-scrollbar { display: none; }
+/* More rows below (data-more, PosterFrame.tsx): a flat block of the field's colour stands on the foot's rule and says so, in place of
+   a row cut through by the rule. No gradient: the mock's only marks are flat colour and heavy rules. */
+:root[data-frame="poster"] .po-run[data-more]::after {
+  content: "More \2193" / ""; position: sticky; bottom: 0; display: block; padding: var(--sp-1) var(--sp-1) var(--sp-15); background: var(--c); color: var(--k);
+  font-size: var(--fs-meta); font-weight: 800; letter-spacing: .08em; text-transform: uppercase; pointer-events: none;
+}
 :root[data-frame="poster"] .po-grp { margin-bottom: var(--sp-5); }
 :root[data-frame="poster"] .po-h {
   margin: 0; padding: var(--sp-15) 0 var(--sp-1); border-top: 4px solid var(--k);
@@ -104,14 +122,21 @@
 :root[data-frame="poster"] .po-blk b { font-size: calc(12px * var(--text-scale, 1)); font-weight: 800; }
 :root[data-frame="poster"] .po-blk span { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(15px * var(--text-scale, 1)); font-weight: 800; letter-spacing: -.02em; }
 :root[data-frame="poster"] .po-field .po-blk[aria-current="true"] { border-bottom-width: 10px; }
+/* With more than six apps the pairs cycle, so a tile can wear the field's own colour and float in it (the 7th when the 1st is
+   current). The mock's only edges are heavy rules: such a tile gets a 3px frame in its ink, the weight of the mock's popover ring. */
+:root[data-frame="poster"] :is(.po-field[data-pair="1"] .po-blk[data-pair="1"], .po-field[data-pair="2"] .po-blk[data-pair="2"], .po-field[data-pair="3"] .po-blk[data-pair="3"],
+  .po-field[data-pair="4"] .po-blk[data-pair="4"], .po-field[data-pair="5"] .po-blk[data-pair="5"], .po-field[data-pair="6"] .po-blk[data-pair="6"]):not([aria-current="true"]) {
+  box-shadow: inset 0 0 0 3px var(--k); /* style-ok: a flat 3px rule in the tile's ink (the mock's ring weight), not a shadow */
+}
 :root[data-frame="poster"] .po-blk:is([data-st="open"], [data-working], [data-new])::after {
   content: ""; position: absolute; top: 8px; right: 8px; width: 10px; height: 10px; background: var(--k);
 }
 :root[data-frame="poster"] .po-blk:is([data-working], [data-new])::after { animation: po-blink 1s steps(1) infinite; }
 :root[data-frame="poster"] .po-upd { position: absolute; top: 0; right: 0; }
 
-:root[data-frame="poster"] .po-foot { display: grid; grid-template-columns: 1fr auto; gap: 0 var(--sp-3); padding: var(--sp-3) 0; border-top: 4px solid var(--k); }
-/* the person spans the row; "Search ⌘K" and the inbox share the next, so the inbox costs the lists no height */
+:root[data-frame="poster"] .po-foot { display: grid; grid-template-columns: repeat(3, auto); justify-content: space-between; gap: 0 var(--sp-2); padding: var(--sp-3) 0; border-top: 4px solid var(--k); }
+/* the person spans the row; the three keys (Search, Inbox, Layout) share the next as one group, edge to edge, so they cost the
+   lists one row and none sits alone (Layout used to wrap onto a row of its own) */
 :root[data-frame="poster"] .po-foot .po-me { grid-column: 1 / -1; }
 :root[data-frame="poster"] .po-field :is(.po-me, .po-key, .po-inbox) {
   display: flex; align-items: center; gap: var(--sp-25); height: 40px; padding: 0 var(--sp-1); text-align: left;
@@ -195,7 +220,10 @@
   }
   :root[data-frame="poster"] .po-num { display: none; }
   :root[data-frame="poster"] .po-head { margin-top: 0; align-items: center; }
-  :root[data-frame="poster"] .po-name { font-size: var(--po-name); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; }
+  :root[data-frame="poster"] .po-name { flex: 1; container-type: inline-size; font-size: var(--po-name); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; }
+  /* The name fits the room beside the window buttons and LISTS: the mock's clamp, down to what --po-len characters need at the face's
+     ~.54em average advance, never under 28px (a longer name keeps the ellipsis). */
+  :root[data-frame="poster"] .po-nm { display: block; overflow: hidden; text-overflow: ellipsis; font-size: min(var(--po-name), max(28px, calc(100cqi / (var(--po-len, 8) * .54)))); /* style-ok: a fit to the box, bounded by the mock's own clamp */ }
   :root[data-frame="poster"] .po-field .po-lbtn {
     display: block; flex: none; height: var(--po-tap); padding: 0 var(--sp-35); background: var(--k); color: var(--c);
     font-size: calc(14px * var(--text-scale, 1)); font-weight: 800; text-transform: uppercase;
