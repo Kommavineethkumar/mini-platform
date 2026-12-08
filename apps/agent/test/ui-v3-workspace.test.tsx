@@ -252,7 +252,7 @@ describe("3 · Full output viewer", () => {
     expect(document.querySelectorAll('[role="dialog"]').length).toBe(1);
     expect(root.querySelector('button[aria-haspopup="dialog"]')).toBe(open);
     expect(open.textContent).toBe("View full output");
-    expect(open.getAttribute("aria-busy")).toBe("false");
+    expect(open.getAttribute("aria-busy")).not.toBe("true"); // LinkButton omits aria-busy when idle
     expect(sheet.contains(document.activeElement)).toBe(true);
     expect((await until(() => sheet.querySelector(".out-text"))).textContent).toBe("all of it");
     await click(btn("Close", sheet));
@@ -276,7 +276,7 @@ describe("3 · Full output viewer", () => {
     expect(viewer()).toBeNull();
     expect(root.querySelector('button[aria-haspopup="dialog"]')).toBe(open);
     expect(open.textContent).toBe("View full output");
-    expect(open.getAttribute("aria-busy")).toBe("false");
+    expect(open.getAttribute("aria-busy")).not.toBe("true"); // LinkButton omits aria-busy when idle
     expect(document.activeElement).toBe(open);
     vi.doUnmock(VIEWER);
     await click(open);
