@@ -1,0 +1,613 @@
+// Trust (TRUST-SPEC.md): the approval card's model and the ledger's sentences. Pure, no I/O, unit tested.
+//
+// One card for every request: four cells (What, Where, Cost, Undo) that Mini states, and the buttons the matrix in
+// section 5.4 allows for the action's kind and risk. The host will build `detail.card` (spec step 2); until it does, the
+// shell builds the same card from what the request already carries, and is pessimistic wherever it cannot see.
+import type { ApprovalRequest, Decision, Risk, Rule } from "@mini/types";
+
+// ---------------------------------------------------------------- types (spec 5.2)
+
+export type ActionKind =
+  | "send" | "pay" | "delete" | "edit" | "run" | "site" | "share" | "install" | "guest"
+  | "credential" | "connect" | "update" | "other";
+export type UndoState = "undoable" | "partly" | "no" | "readonly";
+export type RiskClass = "read" | "write_local" | "write_external" | "send_publish" | "destructive" | "credential";
+export type CardFlag = "injection" | "outside_org" | "public" | "sudo" | "new_site" | "mixed_script" | "legacy_expired";
+
+export interface CardCell { text: string; sub?: string; source: "mini" | "agent"; unknown?: boolean }
+export interface UndoCell extends CardCell { state: UndoState; until?: number }
+export type OfferId = "once" | "task" | "always" | "deny";
+export interface Offer {
+  id: OfferId;
+  decision: Decision;
+  label: string;
+  bound?: string;
+  primary?: boolean;
+  defaultExpiryMs?: number;
+  maxExpiryMs?: number;
+}
+export interface ApprovalCard {
+  v: 1;
+  kind: ActionKind;
+  risk: Risk;
+  riskClass?: RiskClass;
+  title: string;
+  because?: { text: string; by: "you" | "run" | "agent" | "org" };
+  who: { kind: "agent" | "external" | "harness" | "app"; name: string; harness?: "claude" | "codex" | "acp" };
+  what: CardCell; where: CardCell; cost: CardCell; undo: UndoCell;
+  preview?: { kind: "text" | "diff" | "command" | "list" | "capabilities"; text: string; more?: number };
+  offers: Offer[];
+  blocked?: string;
+  flags: CardFlag[];
+  via?: "mcp" | "cli" | "integration" | "phone";
+  routedTo: string;
+  expiresAt: number;
+}
+
+// ---------------------------------------------------------------- risk (spec 5.3)
+
+const RANK: Record<Risk, number> = { low: 0, medium: 1, high: 2 };
+export const maxRisk = (a: Risk, b: Risk): Risk => (RANK[a] >= RANK[b] ? a : b);
+
+/** The host's risk for one of the Agent app's six labels, before anything raises it. */
+export const RISK_OF_CLASS: Record<RiskClass, Risk> = {
+  read: "low", write_local: "low", write_external: "medium", send_publish: "medium", destructive: "high", credential: "high",
+};
+
+export const RISK_CLASS_LABEL: Record<RiskClass, string> = {
+  read: "Reads", write_local: "Changes in Mini", write_external: "Changes outside Mini",
+  send_publish: "Sends or publishes", destructive: "Deletes", credential: "Uses credentials",
+};
+
+/** Displayed risk: never lower than what the host said, pay is always high, credential is always high. */
+export function displayedRisk(kind: ActionKind, requestRisk: Risk, mapped?: Risk): Risk {
+  if (kind === "pay" || kind === "credential") return "high";
+  return mapped ? maxRisk(requestRisk, mapped) : requestRisk;
+}
+
+const READ_ONLY_CMDS = new Set(["ls", "cat", "pwd", "rg", "head", "tail", "wc"]);
+const READ_ONLY_GIT = new Set(["status", "log", "diff", "show"]);
+const PROJECT_CMDS: RegExp[] = [
+  /^(npm|pnpm|yarn|bun) (run )?(test|lint|build|typecheck|check)\b/,
+  /^cargo (test|check|build|clippy|fmt --check)\b/,
+  /^(go test|go vet|pytest|make test|make check)\b/,
+];
+const META = /[|;&<>`$()\\\n\r{}*?!]/;
+
+/** Command risk (spec 5.3): low only for one read-only command, medium for a project test or build, high otherwise. */
+export function commandRisk(command: string | undefined): Risk {
+  const c = (command ?? "").trim().replace(/\s+/g, " ");
+  if (!c) return "high";
+  if (!META.test(c)) {
+    const [head, sub] = c.split(" ");
+    if (READ_ONLY_CMDS.has(head)) return "low";
+    if (head === "git" && sub && READ_ONLY_GIT.has(sub)) return "low";
+  }
+  // `&&` is the only joiner a project command may use; every part must be on the project list.
+  const parts = c.split(" && ");
+  if (parts.every((p) => !META.test(p) && PROJECT_CMDS.some((re) => re.test(p)))) return "medium";
+  return "high";
+}
+
+// ---------------------------------------------------------------- kind (spec 5.3, "ActionKind is chosen in this order")
+
+const isRecord = (v: unknown): v is Record<string, any> => typeof v === "object" && v !== null && !Array.isArray(v);
+
+function wordsOf(action: string): string[] {
+  return action.replace(/([a-z])([A-Z])/g, "$1_$2").toLowerCase().split(/[^a-z0-9]+/).filter((w) => w && !/^v\d+$/.test(w));
+}
+
+const W_CREDENTIAL = new Set(["vault", "secret", "secrets", "credential", "credentials", "password", "passwords", "token", "tokens", "apikey", "keychain"]);
+const W_DELETE = new Set(["delete", "remove", "rm", "drop", "destroy", "wipe", "purge", "erase", "truncate"]);
+const W_PAY = new Set(["pay", "payment", "purchase", "buy", "checkout", "charge", "transfer", "tip"]);
+const W_SHARE = new Set(["share", "upload", "publish", "export", "release"]);
+const W_SEND = new Set(["send", "post", "email", "mail", "reply", "notify", "broadcast", "invite", "webhook", "tweet", "message"]);
+const W_RUN = new Set(["run", "exec", "execute", "shell", "command", "spawn", "terminal", "bash"]);
+const W_SITE = new Set(["open", "navigate", "click", "type", "fill", "submit", "goto", "browse", "tab"]);
+const W_EDIT = new Set(["write", "edit", "create", "update", "save", "rename", "move", "append", "replace", "set", "patch"]);
+const W_READ = new Set(["read", "get", "list", "search", "find", "query", "show", "view", "fetch", "lookup", "snapshot", "status", "describe", "count", "stat", "inspect"]);
+
+const KINDS: ActionKind[] = ["send", "pay", "delete", "edit", "run", "site", "share", "install", "guest", "credential", "connect", "update", "other"];
+export const isActionKind = (v: unknown): v is ActionKind => typeof v === "string" && (KINDS as string[]).includes(v);
+
+/** The action's kind from what the request carries: a declared hint, the request kind, then the words of the action id. */
+export function kindOf(r: Pick<ApprovalRequest, "kind" | "action" | "capability" | "detail" | "via">): ActionKind {
+  const d = isRecord(r.detail) ? r.detail : {};
+  if (isActionKind(d.cardKind)) return d.cardKind;
+  switch (r.kind) {
+    case "install": return "install";
+    case "update": return "update";
+    case "credential": return "credential";
+    case "agent_connect": return "connect";
+    default: break;
+  }
+  const words = wordsOf(r.action ?? r.capability ?? "");
+  const app = words[0];
+  const verbs = words.slice(1);
+  const has = (set: Set<string>) => verbs.some((w) => set.has(w));
+  if (words.some((w) => W_CREDENTIAL.has(w))) return "credential";
+  if (has(W_PAY) || app === "pay" || app === "wallet") return "pay";
+  if (has(W_DELETE)) return "delete";
+  if (has(W_SHARE)) return "share";
+  if (has(W_SEND) || app === "webhook") return "send";
+  if (app === "terminal" || app === "shell" || has(W_RUN)) return "run";
+  if (app === "browser" || has(W_SITE)) return r.via === "mcp" && app !== "browser" ? "guest" : "site";
+  if (r.via === "mcp" && (has(W_READ) || has(W_EDIT))) return "guest";
+  if (has(W_EDIT) || app === "editor" || app === "files" || app === "notes") return "edit";
+  return "other";
+}
+
+/** The Agent app's label for the header, mapped from the kind (the host will send its own). */
+export function riskClassOf(kind: ActionKind, actionWords: string[] = []): RiskClass | undefined {
+  switch (kind) {
+    case "send": case "share": return "send_publish";
+    case "pay": case "credential": return "credential";
+    case "delete": return "destructive";
+    case "edit": return actionWords.slice(1).some((w) => W_READ.has(w)) ? "read" : "write_local";
+    case "run": case "site": case "install": case "update": return "write_external";
+    default: return undefined;
+  }
+}
+
+// ---------------------------------------------------------------- offers (spec 5.4)
+
+/** One cell of the matrix: which offers exist. `T*` is the task yes bound to the Where place. */
+type Cell = "" | "O D" | "O T* D" | "O T A D" | "O T* A D";
+const MATRIX: Record<ActionKind, Record<Risk, Cell>> = {
+  send:       { low: "",        medium: "O T* D",   high: "O D" },
+  pay:        { low: "",        medium: "",         high: "O D" },
+  delete:     { low: "",        medium: "O T* D",   high: "O D" },
+  edit:       { low: "O T A D", medium: "O T* A D", high: "O D" },
+  run:        { low: "O T A D", medium: "O T* D",   high: "O D" },
+  site:       { low: "O T* A D", medium: "O T* D",  high: "O D" },
+  share:      { low: "",        medium: "O T* D",   high: "O D" },
+  install:    { low: "",        medium: "O D",      high: "O D" },
+  guest:      { low: "O T A D", medium: "O T* A D", high: "O D" },
+  credential: { low: "O T* D",  medium: "O T* D",   high: "O T* D" },
+  connect:    { low: "O D",     medium: "O D",      high: "O D" },
+  update:     { low: "O D",     medium: "O D",      high: "O D" },
+  other:      { low: "O D",     medium: "O D",      high: "O D" },
+};
+
+/** The matrix as text, for the table test and for docs: "O T· D" or "-" when the risk cannot occur for the kind. */
+export function matrixCell(kind: ActionKind, risk: Risk): string {
+  const c = MATRIX[kind][risk];
+  return c ? c.replace("T*", "T·") : "-";
+}
+
+/** A risk the kind cannot have is raised to the nearest one it can (pay is always high; send is never low). */
+export function riskForKind(kind: ActionKind, risk: Risk): Risk {
+  if (MATRIX[kind][risk]) return risk;
+  const order: Risk[] = ["low", "medium", "high"];
+  for (let i = RANK[risk] + 1; i < order.length; i++) if (MATRIX[kind][order[i]]) return order[i];
+  return "high";
+}
+
+const DAY = 86_400_000;
+/** Default and longest expiry of an Always line made from a card (spec 6.4). High risk has none from a card. */
+export function expiryFor(risk: Risk): { defaultMs: number; maxMs: number } | undefined {
+  if (risk === "low") return { defaultMs: 90 * DAY, maxMs: 90 * DAY };
+  if (risk === "medium") return { defaultMs: 30 * DAY, maxMs: 30 * DAY };
+  return undefined;
+}
+export const EXPIRY_CHOICES = [1, 7, 30, 90].map((d) => d * DAY);
+
+export interface OfferOpts {
+  flags?: CardFlag[];
+  blocked?: boolean;
+  /** The place the task yes is bound to, in words ("northwind.example", "~/Downloads/old"). */
+  bound?: string;
+  /** The bound place is a site host (label "Allow {host} for this task" and decision allow_task_site). */
+  boundIsSite?: boolean;
+  /** A harness card ("Allow for this conversation"). */
+  harness?: boolean;
+  /** The request belongs to a task; without one there is no task yes to give. */
+  task?: boolean;
+}
+
+/**
+ * The buttons for a card, in tab order (Don't allow first, the safest first). Once and Deny are always there unless the card
+ * is blocked. High risk never offers a task or a lasting yes; pay and install never do; send, pay, delete, share and install
+ * never offer Always. `injection` leaves Once and Deny; `blocked` leaves Deny.
+ */
+export function offersFor(kind: ActionKind, risk: Risk, opts: OfferOpts = {}): Offer[] {
+  const deny: Offer = { id: "deny", decision: "deny", label: kind === "connect" ? "Don't connect" : "Don't allow" };
+  if (opts.blocked) return [deny];
+  risk = riskForKind(kind, risk);
+  const cell = MATRIX[kind][risk];
+  const out: Offer[] = [deny, { id: "once", decision: "allow_once", label: kind === "connect" ? "Connect" : "Allow once" }];
+  const flagged = (opts.flags ?? []).includes("injection");
+  if (!flagged && (opts.task ?? true)) {
+    if (cell.includes("T*")) {
+      // A bound task yes needs a place to bind to; without one there is no task yes (never an unbound one in its stead).
+      if (opts.bound) {
+        const label = opts.harness ? "Allow for this conversation"
+          : opts.boundIsSite ? `Allow ${opts.bound} for this task` : `Allow for this task, ${opts.bound} only`;
+        out.push({ id: "task", decision: opts.boundIsSite ? "allow_task_site" : "allow_task", label, bound: opts.bound });
+      }
+    } else if (cell.includes("T")) {
+      out.push({ id: "task", decision: "allow_task", label: opts.harness ? "Allow for this conversation" : "Allow for this task" });
+    }
+  }
+  const exp = expiryFor(risk);
+  if (!flagged && cell.includes("A") && exp && !opts.harness) {
+    out.push({ id: "always", decision: "allow_always", label: "Always for this…", defaultExpiryMs: exp.defaultMs, maxExpiryMs: exp.maxMs });
+  }
+  // Primary: the task yes at low risk, once at medium and high. Deny is never primary.
+  const primary = risk === "low" ? out.find((o) => o.id === "task") ?? out.find((o) => o.id === "once") : out.find((o) => o.id === "once");
+  if (primary) primary.primary = true;
+  return out;
+}
+
+// ---------------------------------------------------------------- copy helpers (spec 5.5)
+
+/** Middle ellipsis so a path keeps its file name and an address keeps its domain. */
+export function middleEllipsis(s: string, max = 40): string {
+  const t = String(s ?? "");
+  if (t.length <= max) return t;
+  const keep = max - 1;
+  const tail = Math.ceil(keep * 0.6);
+  return `${t.slice(0, keep - tail)}…${t.slice(t.length - tail)}`;
+}
+
+const SECRET_RE = /\b(?:sk-[A-Za-z0-9_-]{16,}|sk_(?:live|test)_[A-Za-z0-9]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|xox[abprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{35}|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,})|-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:pass(?:word|code)?|pin|otp|2fa|secret|token|api[ _-]?key)\b\s*[:=]/i;
+export const looksLikeSecret = (text: string): boolean => SECRET_RE.test(text);
+export const SECRET_HIDDEN = "(looks like a secret, hidden)";
+/** A value for a cell or a preview: never a secret. */
+export const safeText = (text: string): string => (looksLikeSecret(text) ? SECRET_HIDDEN : text);
+
+/** A name with mixed scripts or a punycode label: shown raw and flagged (spec 5.5 rule 4). */
+export function isMixedScript(host: string): boolean {
+  if (/(^|\.)xn--/i.test(host)) return true;
+  const latin = /[a-z]/i.test(host);
+  const other = /[^\x00-\x7F]/.test(host);
+  return latin && other;
+}
+
+/** Control characters made visible, so a command in the preview is the exact thing (spec 5.5 rule 6). */
+export const visibleControls = (s: string): string =>
+  s.replace(/[\x00-\x08\x0b-\x1f\x7f]/g, (c) => (c === "\x1b" ? "␛" : `^${String.fromCharCode((c.charCodeAt(0) + 64) & 0x7f)}`));
+
+export const UNDO_GLYPH: Record<UndoState, string> = { undoable: "↺", partly: "◐", no: "⚠", readonly: "·" };
+export const UNDO_TONE: Record<UndoState, "ok" | "warn" | "danger" | "neutral"> = { undoable: "ok", partly: "warn", no: "danger", readonly: "neutral" };
+
+// ---------------------------------------------------------------- the card from a request
+
+export const KIND_TITLE: Record<ActionKind, string> = {
+  send: "Send message", pay: "Pay", delete: "Delete", edit: "Edit file", run: "Run command", site: "Open site", share: "Share data",
+  install: "Install", guest: "Guest enters a pane", credential: "Use a saved login", connect: "Connect an agent", update: "Update", other: "Action",
+};
+
+interface Seen { where?: string; whereKind?: string; app?: string; command?: string; cwd?: string; url?: string; host?: string; path?: string; to?: string[]; amount?: string; count?: number; title?: string }
+
+const str = (v: unknown): string | undefined => (typeof v === "string" && v.trim() ? v.trim() : undefined);
+
+function hostOf(v: string | undefined): string | undefined {
+  if (!v) return undefined;
+  try { return new URL(v.includes("://") ? v : `https://${v}`).hostname || undefined; } catch { return undefined; }
+}
+
+/** What the shell can see in a request's detail, read only from known keys. */
+export function seenOf(r: Pick<ApprovalRequest, "detail">): Seen {
+  const d = isRecord(r.detail) ? r.detail : {};
+  const input = isRecord(d.input) ? d.input : isRecord(d.args) ? d.args : {};
+  const url = str(input.url) ?? str(d.url);
+  const site = str(d.site) ?? str(d.host) ?? str(d.domain) ?? (isRecord(d.item) ? str(d.item.site) : undefined);
+  const toRaw = input.to ?? input.recipients ?? input.recipient ?? d.to;
+  const to = Array.isArray(toRaw) ? toRaw.filter((x): x is string => typeof x === "string" && !!x) : str(toRaw) ? [str(toRaw)!] : undefined;
+  const amount = typeof input.amount === "number" || typeof input.amount === "string" ? String(input.amount) : undefined;
+  const currency = str(input.currency);
+  return {
+    where: str(d.where), whereKind: str(d.whereKind), app: str(d.appName),
+    command: str(input.command) ?? str(input.cmd), cwd: str(input.cwd) ?? str(input.dir),
+    url, host: hostOf(site) ?? hostOf(url) ?? (str(d.whereKind) === "site" ? str(d.where) : undefined),
+    path: str(input.path) ?? str(input.filePath) ?? str(input.file),
+    to, amount: amount && currency ? `${amount} ${currency}` : undefined,
+    count: Array.isArray(input.paths) ? input.paths.length : Array.isArray(input.ids) ? input.ids.length : undefined,
+    title: str(input.title) ?? str(input.name),
+  };
+}
+
+const cell = (text: string, sub?: string, extra: Partial<CardCell> = {}, max = 40): CardCell => ({ text: middleEllipsis(safeText(text), max), ...(sub ? { sub: middleEllipsis(safeText(sub), 80) } : {}), source: "mini", ...extra });
+const undoCell = (state: UndoState, text: string, sub?: string, extra: Partial<UndoCell> = {}): UndoCell => ({ ...cell(text, sub), state, ...extra });
+const NO_UNDO = (sub = "Mini can't tell what this changes"): UndoCell => undoCell("no", "Can't be undone", sub, { unknown: true });
+
+function whoOf(r: Pick<ApprovalRequest, "actor" | "via">, appName?: string): ApprovalCard["who"] {
+  const a = (r.actor ?? { kind: "system" }) as ApprovalRequest["actor"];
+  if (a.kind === "external") return { kind: "external", name: a.name || "An external agent" };
+  if (a.kind === "agent") return { kind: r.via === "mcp" ? "external" : "agent", name: "Agent" };
+  if (a.kind === "app") return { kind: "app", name: appName ?? a.appId };
+  if (a.kind === "user") return { kind: "app", name: "You" };
+  return { kind: "app", name: appName ?? "Mini" };
+}
+
+/**
+ * The card for a request that carries none (spec 5.2 "Old rows"): kind other, cells from the summary and the detail's where,
+ * Undo "Can't be undone" marked unknown, offers Once and Deny only.
+ */
+export function cardFromLegacy(r: ApprovalRequest): ApprovalCard {
+  const s = seenOf(r);
+  const place = s.where && s.where !== "*" ? s.where : undefined;
+  return {
+    v: 1, kind: "other", risk: r.risk, title: middleEllipsis(r.summary || "Allow an action", 60),
+    who: whoOf(r, s.app),
+    what: cell(r.summary || "An action", undefined, { unknown: !r.summary }),
+    where: place ? cell(s.app ? `${s.app} · ${place}` : place) : cell(s.app ?? "Not shown", undefined, { unknown: true }),
+    cost: cell("Not stated", "Mini can't see what this costs", { unknown: true }),
+    undo: NO_UNDO(),
+    offers: offersFor("other", r.risk, { task: !!r.task }),
+    flags: [], routedTo: r.routedTo, expiresAt: r.expiresAt,
+    ...(r.via ? { via: r.via } : {}),
+  };
+}
+
+/** A host-built card under `detail.card`, if it has the shape this version knows. */
+export function hostCard(r: Pick<ApprovalRequest, "detail">): ApprovalCard | undefined {
+  const c = isRecord(r.detail) ? r.detail.card : undefined;
+  if (!isRecord(c) || c.v !== 1 || !isActionKind(c.kind) || !Array.isArray(c.offers)) return undefined;
+  for (const k of ["what", "where", "cost", "undo"]) if (!isRecord(c[k]) || typeof c[k].text !== "string") return undefined;
+  return c as ApprovalCard;
+}
+
+/**
+ * The card to show. A host card is used as the host built it, except that offers are never wider than the matrix allows
+ * for its kind and risk (the shell can only narrow). Without one, the shell builds a card from what the request carries for
+ * the kinds whose cells it can state, and falls back to `cardFromLegacy` for the rest.
+ */
+export function cardFor(r: ApprovalRequest): ApprovalCard {
+  const host = hostCard(r);
+  if (host) {
+    const risk = displayedRisk(host.kind, maxRisk(host.risk, r.risk));
+    const allowed = new Set(offersFor(host.kind, risk, { flags: host.flags, blocked: !!host.blocked, bound: "x", task: true }).map((o) => o.id));
+    return { ...host, risk, offers: host.offers.filter((o) => allowed.has(o.id)) };
+  }
+  const kind = kindOf(r);
+  if (kind === "other") return cardFromLegacy(r);
+  return buildCard(r, kind);
+}
+
+function buildCard(r: ApprovalRequest, kind: ActionKind): ApprovalCard {
+  const s = seenOf(r);
+  const app = s.app ?? (r.action ? r.action.split(".")[0] : undefined);
+  const App = app ? app.charAt(0).toUpperCase() + app.slice(1) : "Mini";
+  const flags: CardFlag[] = [];
+  let blocked: string | undefined;
+  let mapped: Risk | undefined;
+  let what = cell(r.summary || KIND_TITLE[kind]);
+  let where: CardCell = cell(s.where && s.where !== "*" ? `${App} · ${s.where}` : App, undefined, s.where ? {} : { unknown: true });
+  let cost = cell("Free");
+  let undo: UndoCell = NO_UNDO();
+  let bound: string | undefined;
+  let boundIsSite = false;
+  let preview: ApprovalCard["preview"];
+  let narrow = false; // an unknown cell that limits offers to once
+
+  switch (kind) {
+    case "send": {
+      const n = s.to?.length ?? 0;
+      if (n) {
+        const first = s.to![0];
+        where = cell(`${App} · ${middleEllipsis(first, 32)}${n > 1 ? ` +${n - 1} others` : ""}`, undefined, {}, 60);
+        if (n > 1) preview = { kind: "list", text: s.to!.map(safeText).join("\n") };
+      } else { where = cell("Recipient not shown", undefined, { unknown: true }); narrow = true; }
+      undo = undoCell("no", "Can't be undone", "It leaves your Mac");
+      mapped = "medium";
+      break;
+    }
+    case "pay": {
+      if (!s.amount) { blocked = "Mini won't let anything spend without a stated amount."; cost = cell("Amount not stated", undefined, { unknown: true }); }
+      else cost = cell(s.amount);
+      what = cell(s.amount ? `Pay ${s.amount}` : "Pay");
+      where = cell(s.host ? `${App} · ${s.host}` : App, undefined, s.host ? {} : { unknown: true });
+      undo = undoCell("partly", "Refund request only");
+      mapped = "high";
+      break;
+    }
+    case "delete": {
+      what = cell(s.count !== undefined ? `Delete ${s.count} ${s.count === 1 ? "item" : "items"}` : r.summary || "Delete");
+      const place = s.path ?? (s.where && s.where !== "*" ? s.where : undefined);
+      if (place) where = cell(`${App} · ${middleEllipsis(place, 40)}`, undefined, {}, 60);
+      else { where = cell(`${App} · place not shown`, undefined, { unknown: true }); narrow = true; }
+      if (s.count === undefined && !s.path) narrow = true;
+      undo = undoCell("no", "Can't be undone");
+      // Recoverability is not visible from the shell, so delete stays high (spec 5.3: medium only for one recoverable item).
+      mapped = "high";
+      break;
+    }
+    case "edit": {
+      const place = s.path ? s.path.replace(/\/[^/]*$/, "") || s.path : s.where && s.where !== "*" ? s.where : undefined;
+      if (place) where = cell(`${App} · ${middleEllipsis(place, 40)}`, undefined, {}, 60);
+      undo = undoCell("partly", "Rewind may restore it", "Mini can't see a checkpoint from here");
+      const readish = riskClassOf("edit", wordsOf(r.action ?? "")) === "read";
+      if (readish) undo = undoCell("readonly", "Read only");
+      mapped = "low";
+      break;
+    }
+    case "run": {
+      mapped = commandRisk(s.command);
+      what = cell(s.command ? `Run: ${s.command}` : "Run a command", undefined, s.command ? {} : { unknown: true });
+      if (s.command) preview = { kind: "command", text: visibleControls(safeText(s.command)) };
+      if (/(^|\s|;|&&|\|)sudo\s/.test(` ${s.command ?? ""}`)) flags.push("sudo");
+      where = cell(`Terminal · ${s.cwd ?? "folder not shown"}`, "On this Mac", s.cwd ? {} : { unknown: true });
+      if (!s.command) narrow = true;
+      undo = mapped === "low" ? undoCell("readonly", "Read only") : undoCell("no", "Can't be undone", "Commands can change anything on this Mac");
+      break;
+    }
+    case "site": {
+      const host = s.host;
+      if (host) {
+        if (isMixedScript(host)) flags.push("mixed_script");
+        where = cell(`Browser · ${host}`, undefined, {}, 60);
+        // The host binds a task yes to a site only for an action whose `where` is that site (allow_task_site, H6b).
+        if (s.whereKind === "site" && s.where) { bound = s.where; boundIsSite = true; }
+      } else { where = cell("Browser · site not shown", undefined, { unknown: true }); narrow = true; }
+      const verbs = wordsOf(r.action ?? "").slice(1);
+      const submits = verbs.some((w) => w === "submit" || w === "click" || w === "type" || w === "fill");
+      undo = submits ? undoCell("no", "Can't be undone") : undoCell("undoable", "Close the tab");
+      mapped = submits ? "medium" : "low";
+      break;
+    }
+    case "share": {
+      const target = s.host ?? s.to?.[0] ?? (s.where && s.where !== "*" ? s.where : undefined);
+      if (target) where = cell(`${App} · ${middleEllipsis(target, 40)}`, undefined, {}, 60);
+      else { where = cell("Recipient not shown", undefined, { unknown: true }); narrow = true; }
+      cost = cell("Size not stated", "Sends data off this Mac", { unknown: true });
+      narrow = true; // size is never known from the shell, so once only (spec 5.6 Share, "Unknown size")
+      undo = undoCell("no", "Can't be undone");
+      mapped = "medium";
+      break;
+    }
+    case "install":
+    case "update": {
+      where = cell("Library · this workspace");
+      undo = undoCell("undoable", kind === "install" ? "Uninstall removes it" : "Roll back in Library", kind === "install" ? "and its data too" : undefined);
+      mapped = "medium";
+      break;
+    }
+    case "guest": {
+      const place = s.where && s.where !== "*" ? s.where : undefined;
+      where = cell(place ? `${App} · ${place}` : App, undefined, place ? {} : { unknown: true }, 60);
+      undo = undoCell("undoable", "Closes when the task ends", "Revoke any time");
+      break;
+    }
+    case "credential": {
+      const host = s.host;
+      what = cell(r.summary || "Fill a saved login");
+      where = cell(host ? `Vault · ${host}` : "Vault · site not shown", "The agent never sees the value", host ? {} : { unknown: true });
+      if (host && isMixedScript(host)) flags.push("mixed_script");
+      undo = undoCell("no", "Can't be undone", "The site receives the login");
+      break;
+    }
+    case "connect": {
+      what = cell(`Connect ${whoOf(r).name} as a guest`);
+      where = cell("Mini · through MCP");
+      undo = undoCell("undoable", "Disconnect any time");
+      break;
+    }
+    default: break;
+  }
+
+  const risk = riskForKind(kind, displayedRisk(kind, r.risk, mapped));
+  const offers = offersFor(kind, risk, { flags, blocked: !!blocked, bound: narrow ? undefined : bound, boundIsSite, task: !!r.task && !narrow });
+  return {
+    v: 1, kind, risk, riskClass: riskClassOf(kind, wordsOf(r.action ?? "")),
+    title: middleEllipsis(safeText(r.summary || KIND_TITLE[kind]), 60),
+    who: whoOf(r, s.app), what, where, cost, undo,
+    ...(preview ? { preview } : {}),
+    offers: narrow ? offers.filter((o) => o.id === "once" || o.id === "deny") : offers,
+    ...(blocked ? { blocked } : {}),
+    flags, routedTo: r.routedTo, expiresAt: r.expiresAt,
+    ...(r.via ? { via: r.via } : {}),
+  };
+}
+
+/**
+ * Whether a compact surface (a toast, the island, the menu bar) may allow once in place: a card whose cells are all known,
+ * risk below high, a once offer, nothing blocked or flagged (spec 5.11).
+ */
+export function inPlace(c: ApprovalCard): boolean {
+  if (c.risk === "high" || c.blocked || c.flags.length) return false;
+  if ([c.what, c.where, c.cost, c.undo].some((x) => x.unknown)) return false;
+  return c.offers.some((o) => o.id === "once");
+}
+
+/** Cells as a screen reader hears them (spec 5.10). */
+export function spokenCells(c: ApprovalCard): string {
+  const part = (k: string, x: CardCell) => `${k}: ${x.text}${x.sub ? `, ${x.sub}` : ""}.`;
+  return [part("What", c.what), part("Where", c.where), part("Cost", c.cost), part("Undo", c.undo)].join(" ");
+}
+
+export const RISK_WORD: Record<Risk, string> = { low: "Low risk", medium: "Medium risk", high: "High risk" };
+
+/** The milliseconds during which grant buttons stay disabled after the card mounts or changes (spec 5.10). */
+export const CLICK_GUARD_MS = 500;
+/** What identifies a card's content: when it changes under the pointer, the guard starts again. */
+export const cardKey = (c: ApprovalCard): string => [c.title, c.what.text, c.where.text, c.cost.text, c.undo.text, c.offers.map((o) => o.id).join(",")].join("|");
+
+/**
+ * The limits sent with an Always yes from the scope sheet (spec 5.9), in the host's current shape: `expiresInMs`, clamped to
+ * the offer's longest, and `where: "site"` to bind the rule to the request's own place. The host clamps again (spec step 5).
+ */
+export function alwaysLimits(o: Offer, expiresInMs: number, bindToPlace: boolean): Record<string, unknown> {
+  const ms = Math.min(expiresInMs, o.maxExpiryMs ?? expiresInMs);
+  return { expiresInMs: ms, ...(bindToPlace ? { where: "site" } : {}) };
+}
+
+// ---------------------------------------------------------------- the ledger (spec 6)
+
+export type TrustSource = "you" | "task" | "harness" | "guest" | "org" | "app";
+export type TrustStatus = "active" | "expiring" | "expired" | "revoked" | "ended" | "overridden";
+
+export interface TrustLine {
+  id: string;
+  ref: { store: "rule" | "grant" | "request"; id: string };
+  source: TrustSource;
+  decision: "allow" | "ask" | "deny";
+  who: { kind: "agent" | "external" | "harness" | "any" | "user"; name: string };
+  kind: ActionKind;
+  action: string;
+  sentence: string;
+  where: string;
+  whereLabel: string;
+  givenAt: number;
+  expiresAt: number | null;
+  revocable: "now" | "admin-only";
+  locked?: { orgId: string; orgName: string };
+  status: TrustStatus;
+  revokedAt?: number;
+}
+
+const VERB: Record<ActionKind, string> = {
+  send: "send messages", pay: "pay", delete: "delete", edit: "edit", run: "run commands", site: "use sites", share: "share data",
+  install: "install apps", guest: "work", credential: "fill saved logins", connect: "connect", update: "update apps", other: "use",
+};
+const WHO_NAME: Record<Rule["actorKind"], string> = { agent: "the agent", external: "external agents", user: "you", any: "anyone" };
+
+/** The object of a rule's action, in words: `notes.*` → "anything in Notes", `mail.send.v1` → "mail.send". */
+function objectOf(action: string): string {
+  const a = action.replace(/\.v\d+$/, "");
+  if (a === "*") return "anything";
+  if (a.endsWith(".*")) { const app = a.slice(0, -2); return `anything in ${app.charAt(0).toUpperCase()}${app.slice(1)}`; }
+  return a;
+}
+
+/** One sentence for a line, the same words on the scope sheet and in the ledger (spec 6.2 `sentenceFor`). */
+export function sentenceFor(l: { decision: TrustLine["decision"]; who: string; kind: ActionKind; action: string; whereLabel: string }): string {
+  const lead = l.decision === "allow" ? "Let" : l.decision === "ask" ? "Ask before" : "Never let";
+  const obj = objectOf(l.action);
+  const verb = l.kind === "other" || obj.startsWith("anything") ? (obj.startsWith("anything") ? `do ${obj}` : `use ${obj}`) : `${VERB[l.kind]} (${obj})`;
+  // "Anywhere" is said by the place chip beside the sentence; the sentence names a place only when there is one.
+  const where = l.whereLabel === "Anywhere" ? "" : ` in ${l.whereLabel}`;
+  if (l.decision === "ask") return `${lead} ${l.who} can ${verb}${where}`;
+  return `${lead} ${l.who} ${verb}${where}`;
+}
+
+const DAYS_3 = 3 * DAY;
+export function statusOf(expiresAt: number | null, now: number, revokedAt?: number): TrustStatus {
+  if (revokedAt) return "revoked";
+  if (expiresAt === null) return "active";
+  if (expiresAt <= now) return "expired";
+  if (expiresAt - now <= DAYS_3) return "expiring";
+  return "active";
+}
+
+/** A ledger line from a rule the host already keeps. `expiries` is the kv `core:rule-expiry` map when the shell has it. */
+export function lineFromRule(rule: Rule, now: number, opts: { orgNameOf?: (id: string) => string | undefined; expiresAt?: number | null; revokedAt?: number } = {}): TrustLine {
+  const org = rule.source !== "local";
+  const orgId = rule.source.replace(/^org:/, "");
+  const kind = kindOf({ kind: "action", action: rule.actionPattern.replace(/\*/g, ""), detail: {} } as any);
+  const whereLabel = !rule.where || rule.where === "*" ? "Anywhere" : rule.where;
+  const who = WHO_NAME[rule.actorKind] ?? "the agent";
+  const expiresAt = opts.expiresAt === undefined ? null : opts.expiresAt;
+  return {
+    id: `rule:${rule.id}`, ref: { store: "rule", id: rule.id },
+    source: org ? "org" : rule.actorKind === "external" ? "guest" : "you",
+    decision: rule.decision, who: { kind: rule.actorKind, name: who }, kind, action: rule.actionPattern,
+    sentence: sentenceFor({ decision: rule.decision, who, kind, action: rule.actionPattern, whereLabel }),
+    where: rule.where || "*", whereLabel, givenAt: rule.createdAt, expiresAt,
+    revocable: org ? "admin-only" : "now",
+    ...(org ? { locked: { orgId, orgName: opts.orgNameOf?.(orgId) ?? "your organisation" } } : {}),
+    status: statusOf(expiresAt, now, opts.revokedAt),
+    ...(opts.revokedAt ? { revokedAt: opts.revokedAt } : {}),
+  };
+}
