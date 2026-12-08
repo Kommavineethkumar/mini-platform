@@ -69,3 +69,5 @@ Tests rewritten: one. apps/agent/test/bot-entry.test.tsx: the `listNote` helper 
 check.sh over kit, shell, agent, reader, files, notes, terminal, teamboard, schedule, sysmon, vault, remote, editor, creative, browser, dashboard: all tc=0 vt=0 (see fam1.txt); lint-style ok. Pushed 61491060, remote matches.
 Main-session fix: browser PageNote buttons restored to old order and kinds via the `actions` slot (commit below). Files preview "Reading X" now kind=loading, which adds a polite status announcement.
 - e4819f8a Browser PageNote: buttons back to the old order and kinds through the actions slot. browser 90 files/1342 tests pass, typecheck ok, lint-style ok.
+
+- Coordinator decision: keep the Files preview "Reading X" polite status announcement (accessibility gain).
