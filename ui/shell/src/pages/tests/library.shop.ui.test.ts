@@ -41,6 +41,16 @@ describe("the Library card's awning", () => {
   });
 });
 
+describe("the Library card name", () => {
+  it("gets a card wide enough for the icon, the name and the Get button, and wraps to two lines before it is cut", () => {
+    const css = readFileSync(`${process.cwd()}/src/pages/library/library.css`, "utf8");
+    const min = Number(/--lb-card-min:\s*(\d+)px/.exec(css)?.[1]);
+    expect(min).toBeGreaterThanOrEqual(200);
+    expect(css).toMatch(/\.lib-grid\[role="list"\]\s*\{[^}]*grid-template-columns:\s*repeat\(auto-fill, minmax\(var\(--lb-card-min\), 1fr\)\)/);
+    expect(css).toMatch(/\.lib-grid \.lib-open\s*\{[^}]*white-space:\s*normal[^}]*-webkit-line-clamp:\s*2/);
+  });
+});
+
 describe("the Library section tabs", () => {
   it("underline the selected tab in the accent colour at weight 600, as the vision's .lb-t does, only inside the Library bar", () => {
     const css = readFileSync(`${process.cwd()}/src/pages/library/library.css`, "utf8");

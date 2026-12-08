@@ -177,7 +177,7 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
   const showCode = pane === "code";
   const showWidget = pane === "widget";
   const showBot = pane === "bot";
-  const showPreview = showCode || showWidget || showBot;
+  const showPreview = showCompose || showCode || showWidget || showBot;
   const showReadiness = pane === "readiness";
   const showShip = pane === "ship";
 
@@ -299,20 +299,33 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
           )}
 
           {showCompose && (
-            <section class="bd-grid" aria-label="Compose">
+            <section class="bd-cols" aria-label="Compose">
               {composeMod ? (
                 <>
-                  <div class="panel">
-                    <h2 class="cap-t">Blueprint</h2>
-                    <composeMod.BlueprintPicker current={draft.blueprint} onPick={pick} />
-                    <ul class="hl" aria-label="What this blueprint does">{b.highlights.map((h) => <li key={h}><Icon name="check" size={12} />{h}</li>)}</ul>
+                  <div class="bd-col">
+                    <div class="panel">
+                      <h2 class="cap-t">Blueprint</h2>
+                      <composeMod.BlueprintPicker current={draft.blueprint} onPick={pick} />
+                      <ul class="hl" aria-label="What this blueprint does">{b.highlights.map((h) => <li key={h}><Icon name="check" size={12} />{h}</li>)}</ul>
+                    </div>
+                    <div class="panel"><h2 class="cap-t">App</h2><composeMod.Details draft={draft} set={update} issues={issues} /></div>
+                    <div class="panel"><h2 class="cap-t">Surfaces</h2><composeMod.Surfaces draft={draft} set={update} /></div>
                   </div>
-                  <div class="panel"><h2 class="cap-t">App</h2><composeMod.Details draft={draft} set={update} issues={issues} /></div>
-                  <div class="panel"><h2 class="cap-t">Surfaces</h2><composeMod.Surfaces draft={draft} set={update} /></div>
-                  <div class="panel">
-                    <div class="ph"><h2 class="cap-t">Permissions</h2></div>
-                    <composeMod.Permissions draft={draft} set={update} />
-                    <composeMod.ReviewCard draft={draft} />
+                  <div class="bd-col">
+                    <div class="panel">
+                      <div class="ph"><h2 class="cap-t">Preview</h2><span class="grow" /><span class="muted small bd-ver">{draft.version} · draft</span></div>
+                      {previewMod
+                        ? <previewMod.PreviewPane draft={draft} theme={theme} onTheme={setTheme} active saves={saves} />
+                        : <p class="muted pad" role="status">Loading preview…</p>}
+                    </div>
+                  </div>
+                  <div class="bd-col">
+                    <div class="panel">
+                      <div class="ph"><h2 class="cap-t">What it will be able to touch</h2></div>
+                      <composeMod.Permissions draft={draft} set={update} />
+                      <composeMod.ReviewCard draft={draft} />
+                    </div>
+                    <div class="row-gap"><span class="grow" /><button type="button" class="btn sm" onClick={() => setPane("ship")}>Publish…</button></div>
                   </div>
                 </>
               ) : <div class="panel"><p class="muted pad" role="status">Loading composer…</p></div>}

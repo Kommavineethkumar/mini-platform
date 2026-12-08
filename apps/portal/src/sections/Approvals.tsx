@@ -1,5 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
-import { Button, Icon, Pill, Segmented, TextArea, Tile, Badge, ago } from "@mini/kit";
+import { Button, Field, Icon, Pill, Segmented, Tile, Badge, ago } from "@mini/kit";
 import * as api from "../portal";
 import { Async, EmptyState, Note, Page, RiskPill, StatusPill, Who, confirmDialog, run, useBusy, useNow, useResource, PageHead } from "../kitx";
 import { can } from "../perms";
@@ -7,15 +7,26 @@ import { useSession } from "../session";
 import { slaCountdown, waited } from "../sla";
 import { bare, fmtTime } from "../util";
 import { BlockedEscalation } from "./BlockedEscalation";
-import type { AgentRequest } from "../types";
+import { WorkspaceAccessRequests } from "./WorkspaceAccessRequests";
+import type { AgentRequest, Device } from "../types";
+import { defaultKind, jointToDecide, reasonError, pendingDevices, totalWaiting, waitingLine, type QueueCounts, type QueueKind } from "../approvalsQueue";
+import { DeviceRows, JointRows, ListingDecision, ListingRows, ProjectAccessRows, QueueChips } from "./ApprovalsQueue";
 
 export function Approvals() {
   const s = useSession();
   const org = bare(s.org.id);
+  const manage = can(s.role, "members.manage");
   const [tab, setTab] = useState<"waiting" | "decided">("waiting");
   // Raised and decided requests arrive live: the host maps `agent_request.*` to `members` (as the badge does).
   const res = useResource(() => api.agentRequests(org), [org], false, ["members"]);
+  // The other kinds come from what this approver can already read; a source that fails counts 0 and the rest still show.
+  const listings = useResource(() => api.pendingListings(org), [org]);
+  const devices = useResource(() => (manage ? api.devices(org) : Promise.resolve([] as Device[])), [org, manage]);
+  const joint = useResource(() => api.jointRuns(s.account, org), [s.account, org]);
+  const project = useResource(() => api.projectAccessToDecide(org), [org], false, ["members"]);
   const [sel, setSel] = useState<string>(s.nav.params.id ?? "");
+  const [listingSel, setListingSel] = useState("");
+  const [picked, setPicked] = useState<QueueKind | null>(s.nav.params.id ? "agent" : null);
   const now = useNow(30_000);
 
   const all = res.data ?? [];
@@ -25,16 +36,30 @@ export function Approvals() {
   const cur = all.find((r) => r.id === sel) ?? list[0];
   useEffect(() => { if (sel && all.find((r) => r.id === sel)?.status !== "pending" && tab === "waiting" && all.length) setSel(""); }, [all.length]);
 
-  const refresh = async () => { await res.reload(); await s.refreshBadges(); };
+  const listingList = listings.data ?? [];
+  const deviceList = pendingDevices(devices.data, manage);
+  const jointList = jointToDecide(joint.data);
+  const projectList = project.data ?? [];
+  const counts: QueueCounts = { listings: listingList.length, agent: waiting.length, devices: deviceList.length, joint: jointList.length, project: projectList.length };
+  const kind = picked ?? defaultKind(counts, false);
+  const curListing = listingList.find((l) => l.id === listingSel) ?? listingList[0];
+
+  const after = (r: { reload: () => Promise<unknown> }) => async () => { await r.reload(); await s.refreshBadges(); };
+  const refresh = after(res);
 
   return (
     <div style={{ display: "flex", height: "100%", minHeight: 480 }}>
       <div style={{ width: 340, flex: "none", borderRight: "1px solid var(--hair)", overflow: "auto", display: "flex", flexDirection: "column" }}>
         <div style={{ padding: "var(--sp-5) var(--sp-4) var(--sp-3)", display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
-          <PageHead title="Approvals" count={waiting.length} />
-          <Segmented label="Queue" value={tab} onChange={(t) => { setTab(t); setSel(""); }} items={[{ value: "waiting", label: "Waiting" }, { value: "decided", label: "Decided" }]} />
+          <div class="pt-queue-head">
+            <PageHead title="Approvals" count={totalWaiting(counts)} />
+            <p class="muted pt-queue-count">{waitingLine(counts)}</p>
+            <QueueChips counts={counts} kind={kind} onPick={setPicked} />
+          </div>
+          {kind === "agent" && <Segmented label="Queue" value={tab} onChange={(t) => { setTab(t); setSel(""); }} items={[{ value: "waiting", label: "Waiting" }, { value: "decided", label: "Decided" }]} />}
         </div>
-        <Async res={res} rows={4} isEmpty={() => list.length === 0} empty={<EmptyState icon={tab === "waiting" ? "check" : "history"} title={tab === "waiting" ? "Nothing waiting" : "Nothing decided yet"} sub={tab === "waiting" ? "Requests your policies route to admins appear here. Catalog requests are under Catalog › Review queue." : "Decisions you and other approvers make appear here."} />}>
+        {kind === "agent" ? (
+        <Async res={res} rows={4} isEmpty={() => list.length === 0} empty={<EmptyState icon={tab === "waiting" ? "check" : "history"} title={tab === "waiting" ? "Nothing waiting" : "Nothing decided yet"} sub={tab === "waiting" ? "Requests your policies route to admins appear here." : "Decisions you and other approvers make appear here."} />}>
           {() => (
             <div role="list" aria-label="Requests" style={{ display: "flex", flexDirection: "column", padding: "0 var(--sp-2) var(--sp-3)" }}>
               {list.map((r) => (
@@ -51,12 +76,16 @@ export function Approvals() {
             </div>
           )}
         </Async>
+        ) : kind === "listings" ? <ListingRows list={listingList} selected={curListing?.id ?? ""} onSelect={setListingSel} />
+          : kind === "devices" ? <DeviceRows list={deviceList} onDecided={after(devices)} />
+          : kind === "joint" ? <JointRows list={jointList} />
+          : <ProjectAccessRows list={projectList} onDecided={after(project)} />}
       </div>
       <div style={{ flex: 1, minWidth: 0, overflow: "auto" }}>
-        <div style={{ padding: "var(--sp-5) var(--sp-5) 0" }}><BlockedEscalation org={org} /></div>
-        {cur ? <Detail key={cur.id} r={cur} now={now} onDecided={refresh} /> : (
+        <div style={{ padding: "var(--sp-5) var(--sp-5) 0" }}><WorkspaceAccessRequests org={org} /><BlockedEscalation org={org} /></div>
+        {kind === "agent" ? (cur ? <Detail key={cur.id} r={cur} now={now} onDecided={refresh} /> : (
           <div style={{ height: "100%", display: "grid", placeItems: "center" }}><EmptyState icon="hand" title="Select a request" sub="Pick one from the list to see what the agent wants to do." /></div>
-        )}
+        )) : kind === "listings" && curListing ? <ListingDecision key={curListing.id} listing={curListing} onDecided={after(listings)} /> : null}
       </div>
     </div>
   );
@@ -72,7 +101,12 @@ function Detail({ r, now, onDecided }: { r: AgentRequest; now: number; onDecided
   const who = r.user?.name ?? s.nameOf(r.userId);
   const detail = r.detail && typeof r.detail === "object" && Object.keys(r.detail).length ? JSON.stringify(r.detail, null, 2) : "";
 
+  const [err, setErr] = useState<string | null>(null);
   const decide = (decision: "allow" | "deny") => wrap(async () => {
+    // Denying needs a reason the requester will read (the portal stores it as the decision's note); approving does not.
+    const e = reasonError(decision === "deny" ? "sendBack" : "approve", note);
+    setErr(e);
+    if (e) return;
     if (decision === "allow" && r.risk === "high" && !(await confirmDialog({ title: "Approve a high-risk action?", body: `${who}'s agent will be allowed to: ${r.summary}`, confirmLabel: "Approve", danger: false }))) return;
     await run({ done: decision === "allow" ? `Approved for ${who}` : `Denied for ${who}` }, () => api.decideAgentRequest(r.id, { decision, note: note.trim() || undefined }), onDecided);
   });
@@ -111,7 +145,7 @@ function Detail({ r, now, onDecided }: { r: AgentRequest; now: number; onDecided
       {pending ? (
         <>
           {needsAdmin && <Note icon="lock">This request is routed to admins. An owner or admin needs to decide it.</Note>}
-          <TextArea label={`Note to ${who} (optional)`} rows={2} value={note} onInput={setNote} placeholder="They will see your decision and this note." />
+          <Field label="Reason" value={note} onInput={(v) => { setNote(v); if (err) setErr(null); }} placeholder="Required when denying" error={err ?? undefined} hint={`${who} sees your decision and this reason.`} />
           <div style={{ display: "flex", gap: "var(--sp-2)", justifyContent: "flex-end", alignItems: "center", marginTop: "auto" }}>
             <span class="muted" style={{ fontSize: "var(--fs-sm)", marginRight: "auto" }}>Decided by you · written to the audit log</span>
             <Button disabled={busy || needsAdmin} onClick={() => decide("deny")}>Deny</Button>

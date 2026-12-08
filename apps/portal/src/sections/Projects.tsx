@@ -10,10 +10,10 @@ import { EmptyState, LoadingRows, Note, Page, SearchBox, toast, useDebounced, us
 import { useSession, type Session } from "../session";
 import { HEALTH_KIND, HEALTH_LABEL, STATUS_KIND, STATUS_LABEL, boardContext, dueText, filterRows, isoDay, rollupProjects, sortRows, summaryMap, tasksOf, totals, type ProjectRow, type RowScope, type RowSort } from "../projects";
 import { bare, fmtDate, plural } from "../util";
-import { AccessNotices, ProjectUnavailable } from "./AccessNotices";
+import { NoticeItems, ProjectUnavailable, useAccessNotices } from "./AccessNotices";
 import { ProjectSheet } from "./ProjectSheet";
 import { Roadmap } from "./Roadmap";
-import type { Project, ProjectSummary } from "../types";
+import type { AccessNotice, Project, ProjectSummary } from "../types";
 
 export const TEAMBOARD_APP = "dev.mini.teamboard";
 
@@ -70,12 +70,16 @@ export function Projects() {
   const open = all.find((r) => r.key === openKey?.key) ?? null;
   const loadingCounts = tasks.data === undefined && !tasks.error && summaries.data === undefined;
   const reloadAll = () => Promise.all([tasks.reload(), extra.reload(), summaries.reload(), s.reloadMe()]).then(() => undefined);
+  // Projects (and workspaces) this person lost sit in the list as "Removed" rows until they dismiss them (PTL-23).
+  const notices = useAccessNotices();
+  const lost = scope === "all" && !ws ? lostMatching(notices.list, typed) : [];
+  const inCards = view === "cards" && rows.length > 0;
 
   return (
     <Page>
       <PageHead title="Projects" sub="Progress, overdue work and what is yours, across every project you can see." count={all.filter((r) => r.kind === "project").length || undefined}
         right={s.isAdmin ? <><Button icon="upload" onClick={() => setImporting(true)}>Import project</Button><Button icon="plus" onClick={() => s.go("adminws")}>New project</Button></> : undefined} />
-      {s.nav.params.project && !open ? <ProjectUnavailable id={s.nav.params.project} /> : <AccessNotices />}
+      {s.nav.params.project && !open && <ProjectUnavailable id={s.nav.params.project} onChanged={notices.reload} />}
 
       <div class="portal-stats" aria-live="polite">
         <StatCard n={sum.open} label="Open tasks" loading={loadingCounts} />
@@ -94,6 +98,9 @@ export function Projects() {
         {view === "cards" && <Select<RowSort> label="" width={190} value={sort} options={SORTS} onChange={setSort} />}
       </div>
 
+      {!inCards && lost.length > 0 && (
+        <ul class="portal-list" aria-label="Projects you lost access to"><NoticeItems list={lost} onChanged={notices.reload} /></ul>
+      )}
       {loadingCounts && all.length === 0 ? <LoadingRows rows={4} /> : all.length === 0 ? (
         <EmptyState icon="kanban" title="No projects yet" sub={s.isAdmin ? "Create a workspace and a project, then add the people who work on it." : "You have not been added to a project. A workspace admin can add you."}
           action={s.isAdmin ? <Button kind="primary" onClick={() => s.go("adminws")}>Create a project</Button> : undefined} />
@@ -103,6 +110,7 @@ export function Projects() {
         <Roadmap rows={rows} today={today} onOpen={(key, tab) => setOpenKey({ key, tab })} />
       ) : (
         <ul class="portal-cards portal-list" aria-label="Projects">
+          <NoticeItems list={lost} onChanged={notices.reload} />
           {rows.map((r) => <li key={r.key}><ProjectCard row={r} today={today} loading={loadingCounts} onOpen={() => setOpenKey({ key: r.key })} onBoard={() => openBoard(s, r)} /></li>)}
         </ul>
       )}
@@ -111,6 +119,12 @@ export function Projects() {
       {open && <ProjectSheet row={open} tasks={tasksOf(open, tasks.data ?? [])} today={today} initialTab={openKey?.tab} onClose={() => setOpenKey(null)} onChanged={reloadAll} />}
     </Page>
   );
+}
+
+/** The notices a search still matches: by the project or workspace name, as the project rows are. */
+export function lostMatching(list: AccessNotice[], q: string): AccessNotice[] {
+  const t = q.trim().toLowerCase();
+  return t ? list.filter((n) => n.scopeName.toLowerCase().includes(t)) : list;
 }
 
 function StatCard({ n, label, loading, tone }: { n: number; label: string; loading: boolean; tone?: "danger" | "warn" }) {

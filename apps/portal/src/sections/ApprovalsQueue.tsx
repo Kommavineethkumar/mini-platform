@@ -1,0 +1,139 @@
+// PTL-37: the kinds of request the Approvals queue gathers beside agent requests — listings, devices, joint runs and
+// project access — as chips with counts, the rows under each, and the decision for a listing. Each kind is decided
+// through the endpoint its own page already uses; joint runs open on the Joint runs page, which holds the money check.
+import { useState } from "preact/hooks";
+import { Button, Chip, ChipGroup, Field, ListRow, ago } from "@mini/kit";
+import * as api from "../portal";
+import { EmptyState, confirmDialog, run, useBusy } from "../kitx";
+import { useSession } from "../session";
+import { bare } from "../util";
+import { KIND_LABEL, QUEUE_KINDS, jointTitle, listingSub, listingTitle, reasonError, type QueueCounts, type QueueKind } from "../approvalsQueue";
+import { sponsorLine, type JointRun } from "../jointRun";
+import { CapabilitiesCard, ScanCard } from "./ListingFacts";
+import type { Device, Listing } from "../types";
+
+export function QueueChips({ counts, kind, onPick }: { counts: QueueCounts; kind: QueueKind; onPick: (k: QueueKind) => void }) {
+  return (
+    <ChipGroup label="Kind of request" class="pt-queue-chips">
+      {QUEUE_KINDS.map((k) => <Chip key={k} pressed={kind === k} count={counts[k]} onClick={() => onPick(k)}>{KIND_LABEL[k]}</Chip>)}
+    </ChipGroup>
+  );
+}
+
+const EMPTY: Record<Exclude<QueueKind, "agent">, string> = {
+  listings: "Requests to list an app where you approve appear here.",
+  devices: "New devices waiting for an admin appear here.",
+  joint: "Joint runs waiting for you as sponsor appear here.",
+  project: "People asking to be let back into a project you manage appear here.",
+};
+
+export function QueueEmpty({ kind }: { kind: Exclude<QueueKind, "agent"> }) {
+  return <EmptyState icon="check" title="Nothing waiting" sub={EMPTY[kind]} />;
+}
+
+export function ListingRows({ list, selected, onSelect }: { list: Listing[]; selected: string; onSelect: (id: string) => void }) {
+  const s = useSession();
+  if (!list.length) return <QueueEmpty kind="listings" />;
+  return (
+    <ul class="pt-queue-list" role="list" aria-label="Listings">
+      {list.map((l) => (
+        <li key={l.id}>
+          <ListRow icon="box" title={listingTitle(l)} sub={listingSub(l, s.nameOf)} selected={selected === l.id} onClick={() => onSelect(l.id)} />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Scan and permissions side by side, then a reason that sending back requires. No Block here: blocking keeps no reason. */
+export function ListingDecision({ listing, onDecided }: { listing: Listing; onDecided: () => unknown }) {
+  const s = useSession();
+  const [reason, setReason] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, wrap] = useBusy();
+  const title = listingTitle(listing);
+  const decide = (d: "approve" | "sendBack") => {
+    const e = reasonError(d, reason);
+    setErr(e);
+    if (e) return;
+    const note = reason.trim() || undefined;
+    return wrap(() => run({ done: d === "approve" ? `${title} approved` : `${title} sent back` },
+      () => api.decideListing(listing.id, { decision: d === "approve" ? "approve" : "reject", note }), onDecided));
+  };
+  return (
+    <div class="pt-queue-detail">
+      <ListRow icon="box" title={title} sub={`${listingSub(listing, s.nameOf)} · asked ${ago(listing.requestedAt)}`} />
+      <div class="pt-queue-split">
+        <ScanCard listing={listing} />
+        <CapabilitiesCard listing={listing} />
+      </div>
+      <Field label="Reason" value={reason} onInput={(v) => { setReason(v); if (err) setErr(null); }} placeholder="Required when sending back" error={err ?? undefined} />
+      <div class="pt-queue-acts">
+        <span class="muted pt-queue-hint">They see your reason when you send it back</span>
+        <Button disabled={busy} onClick={() => void decide("sendBack")}>Send back</Button>
+        <Button kind="primary" disabled={busy} onClick={() => void decide("approve")}>Approve</Button>
+      </div>
+    </div>
+  );
+}
+
+export function DeviceRows({ list, onDecided }: { list: Device[]; onDecided: () => unknown }) {
+  const s = useSession();
+  const org = bare(s.org.id);
+  const [busy, wrap] = useBusy();
+  if (!list.length) return <QueueEmpty kind="devices" />;
+  const approve = (d: Device) => wrap(() => run({ done: `${d.name} approved` }, () => api.approveDevice(org, d.id), onDecided));
+  return (
+    <ul class="pt-queue-list" role="list" aria-label="Devices">
+      {list.map((d) => (
+        <li key={d.id}>
+          <ListRow icon="laptop" title={d.name} sub={[d.ownerName ?? s.nameOf(d.userId), d.os].filter(Boolean).join(" · ")}
+            actions={<Button size="sm" kind="primary" disabled={busy} onClick={() => void approve(d)}>Approve</Button>} />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export function JointRows({ list }: { list: JointRun[] }) {
+  const s = useSession();
+  if (!list.length) return <QueueEmpty kind="joint" />;
+  return (
+    <ul class="pt-queue-list" role="list" aria-label="Joint runs">
+      {list.map((r) => (
+        <li key={r.id}>
+          <ListRow icon="layers" title={jointTitle(r)} sub={sponsorLine(r)} onClick={() => s.go("jointruns")} tip="Decide on the Joint runs page" />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export function ProjectAccessRows({ list, onDecided }: { list: api.ProjectAccessToDecide[]; onDecided: () => unknown }) {
+  const [busy, wrap] = useBusy();
+  if (!list.length) return <QueueEmpty kind="project" />;
+  const decide = async (r: api.ProjectAccessToDecide, decision: "approve" | "deny") => {
+    const approve = decision === "approve";
+    const ok = await confirmDialog({
+      title: approve ? `Let ${r.requester} back into ${r.projectName}?` : `Deny ${r.requester}'s request?`,
+      body: approve ? `${r.requester} rejoins ${r.projectName} as a member.` : `${r.requester} stays out of ${r.projectName}. They can ask again.`,
+      confirmLabel: approve ? "Approve" : "Deny", danger: !approve,
+    });
+    if (!ok) return;
+    await wrap(() => run({ done: approve ? `${r.requester} is back in ${r.projectName}` : `Request from ${r.requester} denied` },
+      () => api.decideProjectAccess(r.projectId, r.id, decision), onDecided));
+  };
+  return (
+    <ul class="pt-queue-list" role="list" aria-label="Project access">
+      {list.map((r) => (
+        <li key={r.id}>
+          <ListRow icon="folder" title={`${r.requester} wants back into ${r.projectName}`} sub={r.createdAt ? `Asked ${ago(r.createdAt)}` : undefined}
+            actions={<>
+              <Button size="sm" disabled={busy} onClick={() => void decide(r, "deny")}>Deny</Button>
+              <Button size="sm" kind="primary" disabled={busy} onClick={() => void decide(r, "approve")}>Approve</Button>
+            </>} />
+        </li>
+      ))}
+    </ul>
+  );
+}

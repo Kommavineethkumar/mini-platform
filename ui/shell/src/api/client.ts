@@ -121,6 +121,9 @@ const q = (o: Record<string, string | number | undefined>) => {
   return s ? `?${s}` : "";
 };
 
+/** `POST /packages/inspect`: the package's identity and permission lines (same lines as an install review). */
+export interface PackageInspect { appId: string; name: string; version: string; publisher: string; sha256: string; capabilities: InstallReview["capabilities"] }
+
 /** An install review as the shell uses it. The host sends it flat (`{id, appId, name, …}`); `normalizeReview` reshapes it. */
 export interface InstallReview {
   /** The host's review id: pass it to `confirmInstall`. */
@@ -579,6 +582,8 @@ export const api = {
     if (!r.ok) { const d = await r.json().catch(() => null); throw new HostError(r.status, d?.error ?? { code: "forbidden", message: r.statusText }); }
   },
   iconUrl: (id: string) => `${base}/api/v1/apps/${id}/icon`,
+  /** What a .minipkg on this computer is and asks for (host `POST /packages/inspect`); nothing is installed. */
+  inspectPackage: (path: string) => req<PackageInspect>("POST", "/api/v1/packages/inspect", { path }),
   publish: (b: { path?: string; base64?: string; account: string; scope: { kind: string; id?: string } }) => req<any>("POST", "/api/v1/packages/publish", b),
   devLink: (path: string) => req<any>("POST", "/api/v1/dev/link", { path }),
 

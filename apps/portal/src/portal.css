@@ -16,6 +16,7 @@
   --pt-chip-pad-x: calc(var(--sp-25) + var(--sp-05) / 2); /* 11px */
   --pt-btn-radius: 9px; /* between --r-md and --r-lg */
   --pt-notice-meta-size: 11.5px; /* between --fs-xs and --fs-sm */
+  --pt-notice-name-size: 13.5px; /* between --fs-sm and --fs-body */
   --pt-btn-weight: 550; /* between --fw-medium and --fw-semibold */
 }
 /* Buttons at the vision's size: 34px, a hairline border, 14px of side padding. Small and large keep the kit's sizes. */
@@ -76,6 +77,8 @@
 }
 
 .portal-list.gap { gap: var(--sp-15); }
+/* A row you must decide on keeps Approve and Deny in view; the kit shows row actions only on hover. */
+.portal-list .decide-row .mini-lr-actions { opacity: 1; }
 
 /* A card that is a button: one real <button>, no nested controls. */
 .portal-cardbtn {
@@ -551,3 +554,37 @@
 .portal-stacked .tbl { table-layout: fixed; width: 100%; }
 .portal-stacked .tbl thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .portal-stacked .tbl td { min-width: 0; max-width: none; height: auto; padding-top: var(--sp-15); padding-bottom: var(--sp-15); white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
+
+/* PTL-23: a lost project as a row in the project list, opening to its removal notice. */
+.pt-notice { display: flex; flex-direction: column; gap: var(--sp-1); }
+.pt-notice-head { display: flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; }
+.pt-notice-name { font-size: var(--pt-notice-name-size); }
+.pt-notice-meta { font-size: var(--pt-notice-meta-size); }
+.pt-notice-body { font-size: var(--fs-body); }
+.pt-notice-actions { display: flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; margin-top: var(--sp-1); }
+.pt-notice-row { display: flex; flex-direction: column; gap: var(--sp-2); }
+.portal-cards > .pt-notice-item { grid-column: 1 / -1; }
+
+/* PTL-37: the Approvals queue — chips per kind, the rows under each, and a listing's scan and permissions cards. */
+:root {
+  --pt-facts-small-size: 12.5px; /* between --fs-sm and --fs-body */
+  --pt-facts-hash-size: 11.5px; /* between --fs-meta and --fs-sm */
+}
+.pt-queue-head { display: flex; flex-direction: column; gap: var(--sp-2); }
+.pt-queue-chips { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+.pt-queue-list { display: flex; flex-direction: column; gap: var(--sp-1); padding: 0 var(--sp-2) var(--sp-3); margin: 0; list-style: none; }
+.pt-queue-detail { padding: var(--sp-5); display: flex; flex-direction: column; gap: var(--sp-4); }
+.pt-queue-split { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-3); }
+.pt-queue-acts { display: flex; gap: var(--sp-2); justify-content: flex-end; align-items: center; }
+.pt-queue-hint { font-size: var(--fs-sm); margin-right: auto; }
+.pt-facts-card { border: 1px solid var(--hair); border-radius: var(--r-lg); padding: var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
+.pt-facts-small { font-size: var(--pt-facts-small-size); }
+.pt-facts-hash { font-size: var(--pt-facts-hash-size); }
+.pt-facts-caps { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+.pt-finding { display: flex; gap: var(--sp-2); font-size: var(--pt-facts-small-size); align-items: flex-start; }
+.pt-finding-mark { display: flex; padding-top: 1px; }
+.pt-finding-ok { color: var(--ok); }
+.pt-finding-warn { color: var(--warn-ink); }
+.pt-finding-err { color: var(--danger); }
+.pt-finding-text { min-width: 0; overflow-wrap: anywhere; }
+.pt-queue-count { margin: 0; }

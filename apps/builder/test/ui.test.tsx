@@ -296,3 +296,26 @@ describe("in Mini's shell", () => {
     expect(setTitle).toHaveBeenLastCalledWith(draftOf("focus").name || expect.any(String), "Builder");
   });
 });
+
+
+describe("Compose layout (screens/38-builder.html)", () => {
+  it("is three columns: choices, the live preview, what it will be able to touch, then Publish…", async () => {
+    await open();
+    const cols = [...root.querySelectorAll('section[aria-label="Compose"] > .bd-col')];
+    expect(cols).toHaveLength(3);
+    const caps = (c: Element) => [...c.querySelectorAll(":scope > .panel > h2.cap-t, :scope > .panel > .ph > h2.cap-t")].map((x) => x.textContent);
+    expect(caps(cols[0]!)).toEqual(["Blueprint", "App", "Surfaces"]);
+    expect(caps(cols[1]!)).toEqual(["Preview"]);
+    expect(caps(cols[2]!)).toEqual(["What it will be able to touch"]);
+    await vi.waitFor(() => expect(cols[1]!.querySelector("iframe, .pv, [role=tablist]")).toBeTruthy());
+    expect(cols[1]!.querySelector(".bd-ver")!.textContent).toBe(`${draftOf("focus").version} · draft`);
+  });
+  it("Publish… leads to Ship", async () => {
+    await open();
+    const pub = [...root.querySelectorAll('section[aria-label="Compose"] .bd-col:last-child button')].find((b) => b.textContent === "Publish…") as HTMLElement;
+    expect(pub).toBeTruthy();
+    await act(async () => { pub.click(); });
+    await settle();
+    expect(root.querySelector(".bd-eye")!.textContent).toBe("Builder › Ship");
+  });
+});

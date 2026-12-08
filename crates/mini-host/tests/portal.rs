@@ -224,6 +224,15 @@ async fn connect_tree_templates_catalog_proxy_publish_offline() {
     assert_eq!(r["listing"]["status"], "pending");
     assert!(seen.lock().unwrap().published.is_some());
 
+    // inspect: what the package is and asks for, before it is sent (BLD-13 step 3); the file is not installed
+    let (st, r) = call("POST", u("/api/v1/packages/inspect"), &sh, Some(json!({"path": path}))).await;
+    assert_eq!(st, 200, "{r}");
+    assert_eq!(r["appId"], "dev.acme.board");
+    assert!(r["name"].is_string() && r["version"].is_string(), "{r}");
+    assert!(r["capabilities"].as_array().unwrap().iter().all(|c| c["id"].is_string() && c["label"].is_string()), "{r}");
+    let (st, _) = call("POST", u("/api/v1/packages/inspect"), &sh, Some(json!({"path": dir.path().join("nope.minipkg")}))).await;
+    assert_eq!(st, 404);
+
     // an app token can publish only with the portal.api grant (CR A1)
     let mut tokens = Vec::new();
     for (id, caps) in [("dev.acme.plain", json!([{"id": "storage.kv"}])), ("dev.acme.portalapp", json!([{"id": "storage.kv"}, {"id": "portal.api", "reason": "Publish"}]))] {

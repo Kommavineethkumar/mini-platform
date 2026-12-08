@@ -12,6 +12,9 @@
   --lb-aw-b: light-dark(hsl(var(--h) 70% 90%), hsl(var(--h) 25% 24%));
 }
 .lib-grid .lib-open::after { border-radius: inherit; }
+/* Room for the name: the icon and the Get button share the top row, so a card narrower than --lb-card-min left the name a few letters ("Ag…"). A long name wraps to two lines before it is cut; the full name is the button's title. */
+.lib-grid[role="list"] { --lb-card-min: 220px; grid-template-columns: repeat(auto-fill, minmax(var(--lb-card-min), 1fr)); }
+.lib-grid .lib-open { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 .lib-aw {
   position: absolute;
   inset: 0 0 auto 0;
@@ -29,3 +32,14 @@
 .pub-stack { display: flex; flex-direction: column; gap: var(--sp-25); }
 .pub-text { font-size: var(--fs-body); }
 .pub-small { font-size: var(--fs-meta); }
+
+/* Publish to…: scope option cards (the vision's .opt): a bordered card per place, the chosen one in the accent. */
+.pub-scopes {
+  --pub-card-line: var(--line);
+  --pub-card-line-on: var(--accent);
+  display: flex; flex-direction: column; gap: var(--sp-15);
+}
+.pub-scopes .pub-card { border: var(--bw) solid var(--pub-card-line); border-radius: var(--r-md); }
+.pub-scopes .pub-card[aria-checked="true"] { border-color: var(--pub-card-line-on); background: var(--sel); }
+.pub-scopes .pub-card[aria-disabled="true"] { opacity: var(--op-disabled); }
+.pub-list { display: flex; flex-direction: column; gap: var(--sp-05); }

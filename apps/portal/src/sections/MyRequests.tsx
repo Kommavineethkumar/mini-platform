@@ -1,9 +1,12 @@
+import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
-import { Button, Chip, ChipGroup, Pill, Segmented, Table, ago } from "@mini/kit";
+import { Button, Chip, ChipGroup, KV, ListRow, Pill, Section, Segmented, Table, ago } from "@mini/kit";
 import * as api from "../portal";
 import { Async, EmptyState, Page, RiskPill, StatusPill, confirmDialog, run, useResource, PageHead } from "../kitx";
 import { useSession } from "../session";
-import { bare } from "../util";
+import { bare, fmtDate } from "../util";
+import { KIND_ICON, KIND_LABEL, STATE_LABEL, STATE_TONE, fromAccess, fromDevices, fromListings, myDevices, newestFirst, withdrawWorkspaceAccess, type MyRequest } from "../myRequests";
+import { workspaceAccess } from "../workspaceAccess";
 import { scopeLabel, usePackageNames } from "./common";
 import { RunHandoffs } from "./RunHandoffs";
 import { SUBMISSION_FILTERS, filterSubmissions, submissionCounts, type SubmissionFilter } from "../submissionfilter";
@@ -11,18 +14,34 @@ import { SUBMISSION_FILTERS, filterSubmissions, submissionCounts, type Submissio
 export function MyRequests() {
   const s = useSession();
   const org = bare(s.org.id);
-  const [tab, setTab] = useState<"submissions" | "agent" | "handoffs">("submissions");
+  const [tab, setTab] = useState<"all" | "submissions" | "agent" | "handoffs">("all");
   const [filter, setFilter] = useState<SubmissionFilter>("all");
   const subs = useResource(async () => (await api.orgListings(org)).filter((l) => l.requestedBy === s.me.user.id).sort((a, b) => b.requestedAt - a.requestedAt), [org]);
   const agent = useResource(async () => (await api.agentRequests(org)).filter((r) => r.userId === s.me.user.id).sort((a, b) => b.createdAt - a.createdAt), [org]);
+  // Each source may fail on its own (an older portal, a signed-out device list) without blanking the rest.
+  const asked = useResource(async () => {
+    const [access, devices] = await Promise.all([workspaceAccess(s.account, org).catch(() => undefined), myDevices(s.account).catch(() => [])]);
+    return { access, devices };
+  }, [s.account, org], false, ["members"]);
   const nameOf = usePackageNames((subs.data ?? []).filter((l) => !l.name).map((l) => l.packageId));
-  const waiting = (subs.data ?? []).filter((l) => l.status === "pending").length + (agent.data ?? []).filter((r) => r.status === "pending").length;
+  const accessWaiting = (asked.data?.access?.mine ?? []).filter((r) => r.status === "pending").length;
+  const waiting = (subs.data ?? []).filter((l) => l.status === "pending").length + (agent.data ?? []).filter((r) => r.status === "pending").length + accessWaiting;
+  const everything = (d: NonNullable<typeof asked.data>): MyRequest[] => newestFirst([
+    ...fromAccess(d.access?.mine ?? [], (id) => d.access?.available.find((a) => a.workspaceId === id)?.approvers ?? []),
+    ...fromListings(subs.data ?? [], (l) => l.name ?? nameOf(l.packageId)),
+    ...fromDevices(d.devices),
+  ]);
+  const reloadAll = async () => { await Promise.all([asked.reload(), subs.reload()]); };
 
   return (
     <Page>
       <PageHead title="My requests" sub={waiting ? `${waiting} waiting on an admin` : "What you have sent to your organisation, and what came of it."}
-        right={<Segmented label="Kind" value={tab} onChange={setTab} items={[{ value: "submissions", label: "My submissions" }, { value: "agent", label: "Agent requests" }, { value: "handoffs", label: "Run handoffs" }]} />} />
-      {tab === "submissions" ? (
+        right={<Segmented label="Kind" value={tab} onChange={setTab} items={[{ value: "all", label: "All requests" }, { value: "submissions", label: "My submissions" }, { value: "agent", label: "Agent requests" }, { value: "handoffs", label: "Run handoffs" }]} />} />
+      {tab === "all" ? (
+        <Async res={asked} isEmpty={(d) => everything(d).length === 0} empty={<EmptyState icon="send" title="Nothing asked yet" sub="Requests to join a workspace, apps you submit and devices waiting for approval show up here." />}>
+          {(d) => <AllRequests rows={everything(d)} account={s.account} onChanged={reloadAll} />}
+        </Async>
+      ) : tab === "submissions" ? (
         <Async res={subs} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="upload" title="No submissions" sub="Apps you publish to a project, workspace or the organisation wait here for an approver." />}>
           {(all) => { const counts = submissionCounts(all); const rows = filterSubmissions(all, filter); return (<>
             <ChipGroup label="Status">
@@ -58,5 +77,41 @@ export function MyRequests() {
         </Async>
       )}
     </Page>
+  );
+}
+
+/** Everything the person asked, newest first; choosing one shows what is known about it and what they can do. */
+function AllRequests({ rows, account, onChanged }: { rows: MyRequest[]; account: string; onChanged: () => Promise<void> }) {
+  const [open, setOpen] = useState<string | null>(null);
+  const chosen = rows.find((r) => r.key === open);
+  return (<>
+    <ul class="portal-list gap" role="list" aria-label="My requests">
+      {rows.map((r) => (
+        <li key={r.key}>
+          <ListRow icon={KIND_ICON[r.kind]} title={r.title} sub={[KIND_LABEL[r.kind], r.askedAt ? ago(r.askedAt) : ""].filter(Boolean).join(" · ")}
+            trail={<Pill kind={STATE_TONE[r.state]} dot>{STATE_LABEL[r.state]}</Pill>}
+            selected={r.key === open} onClick={() => setOpen(r.key === open ? null : r.key)} />
+        </li>
+      ))}
+    </ul>
+    {chosen && <RequestDetail key={chosen.key} r={chosen} account={account} onChanged={async () => { setOpen(null); await onChanged(); }} />}
+  </>);
+}
+
+function RequestDetail({ r, account, onChanged }: { r: MyRequest; account: string; onChanged: () => Promise<void> }) {
+  const facts: [string, ComponentChildren][] = [["Asked", fmtDate(r.askedAt) || "—"]];
+  if (r.decider) facts.push([r.state === "pending" ? "Decider" : "Decided by", r.decider]);
+  facts.push(["Status", <Pill kind={STATE_TONE[r.state]} dot>{STATE_LABEL[r.state]}</Pill>]);
+  if (r.note) facts.push(["Note", r.note]);
+  const w = r.withdraw;
+  const withdraw = w && (async () => {
+    if (!(await confirmDialog({ title: `Withdraw ${r.title}?`, body: "It leaves the queue. You can ask again later.", confirmLabel: "Withdraw" }))) return;
+    await run({ done: "Request withdrawn" }, () => (w.kind === "workspace" ? withdrawWorkspaceAccess(account, bare(w.workspaceId), w.id) : api.withdrawListing(w.id)), onChanged);
+  });
+  return (
+    <Section title={r.title} right={withdraw ? <Button size="sm" onClick={() => void withdraw()}>Withdraw</Button> : undefined}>
+      <KV keyWidth={96} rows={facts} />
+      {r.state === "pending" && <p class="muted">The portal does not send reminders. {r.decider ? `If it is urgent, ask ${r.decider} directly.` : "If it is urgent, ask an admin directly."}</p>}
+    </Section>
   );
 }

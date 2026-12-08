@@ -1,10 +1,12 @@
+import { useState } from "preact/hooks";
 import { Banner, Chip, LinkButton, ListRow, Section } from "@mini/kit";
 import type { ChipTone } from "@mini/kit";
 import * as api from "../portal";
-import { Async, EmptyState, Page, PageHead, useResource } from "../kitx";
+import { Async, EmptyState, Page, PageHead, run, useResource } from "../kitx";
 import { useSession } from "../session";
 import { bare, plural } from "../util";
 import type { Workspace } from "../types";
+import { approverWords, requestWorkspaceAccess, sentWords, workspaceAccess, type AccessOption } from "../workspaceAccess";
 import { Workspaces } from "./Workspaces";
 
 /** One workspace as the member's list shows it. Counts are `undefined` when the server would not say. */
@@ -43,6 +45,15 @@ export function WorkspacesHome() {
 function MemberWorkspaces() {
   const s = useSession();
   const org = bare(s.org.id);
+  // Workspaces this member is not in are invisible to the server's list; the access endpoint names the ones they may ask for.
+  const asks = useResource<AccessOption[]>(async () => (await workspaceAccess(s.account, org).catch(() => undefined))?.available ?? [], [s.account, org]);
+  const [sent, setSent] = useState<Record<string, string[]>>({});
+  const request = (o: AccessOption) => run({ done: (r: { approvers: string[] }) => sentWords(r.approvers.length ? r.approvers : o.approvers) },
+    async () => {
+      const r = await requestWorkspaceAccess(s.account, o.workspaceId);
+      setSent((m) => ({ ...m, [o.workspaceId]: r.approvers.length ? r.approvers : o.approvers }));
+      return r;
+    }, () => asks.reload());
   const res = useResource<WorkspaceRow[]>(async () => {
     const list = await api.workspaces(org);
     return Promise.all(list.map(async (ws) => {
@@ -67,10 +78,23 @@ function MemberWorkspaces() {
       ))}
     </ul>
   );
+  const asked = (o: AccessOption) => o.requested || o.workspaceId in sent;
+  const askRows = (items: AccessOption[]) => (
+    <ul class="portal-list gap" role="list">
+      {items.map((o) => (
+        <li key={o.workspaceId}>
+          <ListRow icon="layers" title={o.name} sub={approverWords(sent[o.workspaceId] ?? o.approvers)}
+            trail={<Chip tone={asked(o) ? "ok" : "neutral"}>{asked(o) ? "Requested" : "Needs access"}</Chip>}
+            actions={asked(o) ? undefined : <LinkButton label={`Request access to ${o.name}`} onClick={() => void request(o)}>Request access</LinkButton>} />
+        </li>
+      ))}
+    </ul>
+  );
+  const askable = (asks.data ?? []).filter((o) => !res.data?.some((r) => bare(r.ws.id) === bare(o.workspaceId)));
   return (
     <Page>
       <PageHead title="Workspaces" sub="Where your organisation works together." />
-      <Async res={res} isEmpty={(d) => d.length === 0}
+      <Async res={res} isEmpty={(d) => d.length === 0 && askable.length === 0}
         empty={<EmptyState icon="layers" title="No workspaces yet" sub="You are not in a workspace yet. An admin can add you to one." />}>
         {(items) => {
           const { mine, available } = splitWorkspaces(items);
@@ -79,7 +103,7 @@ function MemberWorkspaces() {
               <Section title="Mine">
                 {mine.length ? rows(mine) : <Banner tone="info">You are not a member of any workspace yet. Ask a workspace admin to add you.</Banner>}
               </Section>
-              {available.length > 0 && <Section title="Available">{rows(available)}</Section>}
+              {(available.length > 0 || askable.length > 0) && <Section title="Available">{rows(available)}{askRows(askable)}</Section>}
             </>
           );
         }}

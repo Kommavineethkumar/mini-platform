@@ -675,11 +675,31 @@ fn notice_json(tx: &mut dyn Tx, n: &AccessNotice) -> MiniResult<Value> {
     let by = n.removed_by.as_deref().map(|id| user_brief(tx, id)).transpose()?;
     let who = by.as_ref().and_then(|b| b["name"].as_str()).unwrap_or("An administrator").to_string();
     let how = if n.via == "access_review" { " in an access review" } else { "" };
+    // Their own pending request to be let back in, so "Request access again" reads as asked after a reload.
+    let request = if n.scope_kind == "project" {
+        tx.project_access_request_pending(&n.scope_id, &n.user_id)?
+            .map(|r| json!({"id": r.id, "status": r.status, "createdAt": r.created_at}))
+    } else {
+        tx.access_request_pending(&n.scope_id, &n.user_id)?
+            .map(|r| json!({"id": r.id, "status": r.status, "createdAt": r.created_at}))
+    };
     Ok(json!({
         "id": n.id, "orgId": n.org_id, "scopeKind": n.scope_kind, "scopeId": n.scope_id, "scopeName": n.scope_name,
-        "removedBy": by, "via": n.via, "at": n.at,
+        "removedBy": by, "via": n.via, "at": n.at, "request": request,
         "message": format!("{who} removed you from the {} “{}”{how}. What you wrote there stays, under your name. Ask a project manager or workspace admin if you need access again.", n.scope_kind, n.scope_name),
     }))
+}
+
+/// `POST /me/access-notices/{id}/dismiss`: the caller puts away their own notice (and any older one about the same
+/// project or workspace), so it leaves their list for good. Anyone else's notice, or an unknown id, is `404`.
+pub fn dismiss_notice(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
+    let n = tx
+        .access_notices_for_user(&user.id)?
+        .into_iter()
+        .find(|n| n.id == id)
+        .ok_or_else(|| MiniError::not_found("Notice not found."))?;
+    tx.access_notices_dismiss(&user.id, &n.scope_kind, &n.scope_id, now_ms())?;
+    Ok(json!({"dismissed": true, "id": n.id, "scopeKind": n.scope_kind, "scopeId": n.scope_id}))
 }
 
 /// Why `user` cannot see `target` when they once could: the notice left when they were removed from it, or from the
@@ -706,12 +726,15 @@ pub fn removal_notice(tx: &mut dyn Tx, user: &User, target: &Target) -> MiniResu
     found.map(|n| notice_json(tx, &n)).transpose()
 }
 
-/// `GET /me/access-notices`: the newest notice per project or workspace the caller still cannot see.
+/// `GET /me/access-notices`: the newest notice per project or workspace the caller still cannot see and has not put
+/// away. A put-away notice still explains the `404` of that project or workspace ([`removal_notice`]).
 pub fn my_notices(tx: &mut dyn Tx, user: &User) -> MiniResult<Value> {
     let mut seen = HashSet::new();
     let mut out = Vec::new();
+    let dismissed: HashSet<String> = tx.access_notices_dismissed(&user.id)?.into_iter().collect();
     for n in tx.access_notices_for_user(&user.id)? {
-        if !seen.insert((n.scope_kind.clone(), n.scope_id.clone())) {
+        // the newest one decides: putting it away puts away the older ones about the same place too
+        if !seen.insert((n.scope_kind.clone(), n.scope_id.clone())) || dismissed.contains(&n.id) {
             continue;
         }
         let (view, target) = if n.scope_kind == "workspace" {

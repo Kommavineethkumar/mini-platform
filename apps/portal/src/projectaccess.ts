@@ -130,6 +130,20 @@ export function noticeFromError(e: unknown): AccessNotice | null {
   return isAccessRemoved(e) && n && typeof n.message === "string" ? (n as AccessNotice) : null;
 }
 
+/** "Priya Nair removed you from Harbor on 2 Dec at 16:20." The one line a removal notice opens with. */
+export function noticeHeadline(n: AccessNotice): string {
+  const who = n.removedBy ? n.removedBy.name || n.removedBy.email : "An administrator";
+  const how = n.via === "access_review" ? " in an access review" : "";
+  const d = new Date(n.at);
+  const when = Number.isFinite(n.at) && n.at > 946_684_800_000
+    ? ` on ${d.toLocaleDateString(undefined, { day: "numeric", month: "short" })} at ${d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}`
+    : "";
+  return `${who} removed you from ${n.scopeName}${how}${when}.`;
+}
+
+/** Whether they already asked to be let back in and are waiting. */
+export const noticeRequested = (n: AccessNotice): boolean => n.request?.status === "pending";
+
 /** Who removed them, how and when, for the line under the notice's message. */
 export function noticeMeta(n: AccessNotice): string {
   const by = n.removedBy ? `Removed by ${n.removedBy.name || n.removedBy.email}` : "Removed";

@@ -9,7 +9,7 @@ const WORD: Record<CheckStatus, string> = { pass: "Passed", warn: "To check", fa
 export function ReadinessCard({ result, onFix }: { result: Readiness; onFix: (f: Fix) => void }) {
   const tone = result.score >= 90 ? "good" : result.score >= 70 ? "mid" : "bad";
   return (
-    <section class="ready" aria-label="Readiness and least privilege">
+    <section class="rd-ready" aria-label="Readiness and least privilege">
       <div class="pb-h">
         <h3 class="cap-t">Readiness and least privilege</h3>
         <span class={`rd-score ${tone}`} role="status" aria-live="polite"><b class="num">{result.score}</b><span class="muted"> of 100 · </span>{result.label}</span>

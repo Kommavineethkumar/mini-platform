@@ -4,8 +4,9 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { WorkspacesHome, roleLabel, splitWorkspaces, workspaceSub } from "./sections/WorkspacesHome";
 import { SessionProvider, useBoot } from "./session";
+import { ToastHost } from "./kitx";
 
-const state = vi.hoisted(() => ({ role: "member", workspaces: [] as unknown[], failCounts: false, requests: [] as string[] }));
+const state = vi.hoisted(() => ({ role: "member", workspaces: [] as unknown[], failCounts: false, requests: [] as string[], asked: false, askFails: false, offer: false }));
 
 vi.mock("./host", async (orig) => {
   const real = await orig<typeof import("./host")>();
@@ -24,6 +25,14 @@ vi.mock("./host", async (orig) => {
           if (path === "/me") return { user: { id: "me", name: "Me" }, orgs: [{ id: "acme", name: "Acme", role: state.role, workspaces: [] }] };
           const u = new URL(path, "https://test.invalid").pathname;
           if (u === "/orgs/acme/workspaces") return { workspaces: state.workspaces };
+          if (u === "/orgs/acme/workspace-access") {
+            return { available: !state.offer ? [] : [{ workspaceId: "platform", name: "Platform", slug: "platform", approvers: ["Priya Nair"], request: state.asked ? { id: "war_1", status: "pending" } : null }] };
+          }
+          if (method === "POST" && u === "/workspaces/platform/access-requests") {
+            if (state.askFails) throw { status: 503, message: "down" };
+            state.asked = true;
+            return { request: { id: "war_1", status: "pending" }, approvers: ["Priya Nair"] };
+          }
           if (u.endsWith("/members")) {
             if (state.failCounts) throw { status: 503, message: "down" };
             return { members: Array.from({ length: u.includes("product") ? 22 : 1 }, (_, i) => ({ userId: `u${i}`, name: `U${i}`, role: "member" })) };
@@ -46,10 +55,10 @@ function Harness() {
   const { boot } = useBoot("acct", "acme", { section: "workspaces", params: {} }, () => {});
   if (boot.state !== "ready") return null;
   const s = boot.session;
-  return h(SessionProvider, { session: s }, h("span", {}, `at:${s.nav.section}:${s.nav.params.workspace ?? ""}`), h(WorkspacesHome, {}));
+  return h(SessionProvider, { session: s }, h("span", {}, `at:${s.nav.section}:${s.nav.params.workspace ?? ""}`), h(WorkspacesHome, {}), h(ToastHost, {}));
 }
 const ws = (id: string, name: string, role?: string) => ({ id, slug: id, name, ...(role ? { role } : {}) });
-beforeEach(() => { state.role = "member"; state.failCounts = false; state.requests.length = 0; document.body.append(root); });
+beforeEach(() => { state.role = "member"; state.failCounts = false; state.asked = false; state.askFails = false; state.offer = false; state.requests.length = 0; document.body.append(root); });
 afterEach(() => { act(() => render(null, root)); root.remove(); });
 const mount = () => act(() => render(h(Harness, {}), root));
 
@@ -112,4 +121,38 @@ it("helpers: role labels, sub line, split", () => {
   expect(workspaceSub({ ws: ws("a", "A", "member") })).toBe("");
   const { mine, available } = splitWorkspaces([{ ws: ws("a", "A", "member") }, { ws: ws("b", "B") }]);
   expect([mine.length, available.length]).toEqual([1, 1]);
+});
+
+it("offers Request access on a workspace the member is not in, names who it goes to, and shows Requested afterwards", async () => {
+  state.workspaces = [ws("product", "Product", "member")];
+  state.offer = true;
+  mount();
+  await findText("Available");
+  await findText("Request goes to Priya Nair");
+  expect(root.textContent).toContain("Needs access");
+  click("Request access");
+  await findText("Request sent to Priya Nair");
+  await findText("Requested");
+  expect(root.textContent).not.toContain("Needs access");
+  expect([...root.querySelectorAll("button,a")].some((b) => b.textContent === "Request access")).toBe(false);
+  expect(state.requests).toContain("POST /workspaces/platform/access-requests");
+});
+
+it("still shows Requested after a reload, from the server's pending request", async () => {
+  state.workspaces = [ws("product", "Product", "member")];
+  state.asked = true; state.offer = true;
+  mount();
+  await findText("Requested");
+  expect(root.textContent).not.toContain("Request access");
+});
+
+it("keeps the button and says why when the request fails", async () => {
+  state.workspaces = [ws("product", "Product", "member")];
+  state.askFails = true; state.offer = true;
+  mount();
+  await findText("Request goes to Priya Nair");
+  click("Request access");
+  await findText("down");
+  expect(root.textContent).toContain("Needs access");
+  expect(root.textContent).not.toContain("Requested");
 });
