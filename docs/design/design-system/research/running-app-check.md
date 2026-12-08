@@ -98,3 +98,35 @@ Kit gallery (`ui/shell/lab/kit/main.tsx:423-425`), shots `08-approval-card-high.
 8. Palette buries exact page names. Seen.
 9. Ruler column can't drag the window (`RulerFrame.tsx` cover button). Emulated.
 10. `lab/band` favicon 404 (`lab/band/index.html`). Seen.
+
+## After fixes
+
+Branch `design-system/app-check-fixes`. I drove the app the same way as above: an isolated `mini --dev` with `MINI_DEV_UI=1` serving a rebuilt `ui/shell/dist`, plus headless Chrome with `__MINI__` injected, and a throwaway data dir. Screenshots are in `running-app-shots/after-fixes/`.
+
+| # | Defect | Before | After | How verified |
+|---|---|---|---|---|
+| 1 | Library selected-chip count | `before-1-chip-light.png`, `before-1-chip-dark.png` | `after-1-chip-light.png`, `after-1-chip-dark.png` | On screen. The pressed chip now uses the ink fill: white on `rgb(17,18,22)` in light, `rgb(17,18,22)` on `rgb(245,245,247)` in dark. Both are above 17:1 (it was 1.9:1). `kindChips.test.ts` covers this. |
+| 2 | Sidebar Filter tabs box | `before-2-filter-tabs.png` | `after-2-filter-tabs.png` | On screen: the kit search field, with a pill radius and no inset border. `thread.ui.test.ts` covers this. |
+| 3 | Header subtitle squeezed | `before-3-split-settings-library.png` | `after-3-split-settings-library.png`, `-activity`, `-widgets` | On screen in half-width panes, where the subtitle now sits on one line. `pageHead.test.tsx` covers this. |
+| 4 | "core" as a pane name | `before-4-restored.png` | `after-4-restored.png` | On screen: "Restored 2 panes: Settings, Library", and the pane map says "Library". `threadModel.test.ts` and `storeBootstrap.test.ts` cover this. |
+| 5 | Palette ranking | `before-5-palette-settings.png` | `after-5-palette-settings.png` | On screen: "Settings", "Requests", "Library" and "Activity" each rank first. `rank.test.ts` covers this. |
+| 6 | Lab favicon 404 | `before-6-lab-band.png` | `after-6-lab-band.png` | On screen: none of the 5 lab pages logs a favicon 404. `labIcons.test.ts` covers this. |
+| 7 | Privacy time range order | `../12-privacy-time-range.png` | `after-7-privacy.png` | On screen: the range control now sits above "Delete history" (range at 40px, button at 84px). `clearHistoryOrder.ui.test.ts` covers this. |
+
+### A. Portal blocked version in the Library (`mini portal --seed-demo`)
+
+1. **Fixed: the detail sheet showed the wrong version and no block notice once the installed version was blocked.** I installed third-party `com.acme.hello` 0.2.0 from the Portal, then blocked 0.2.0 as operator. The sheet said "Version 0.1.0 · Installed", and its versions list marked 0.1.0 as "latest". The block notice was missing because the catalog falls back to the older listed version, and `blockedHere` compared against that version, not the installed copy. The fix is in `ui/shell/src/pages/library/AppDetail.tsx:34-37`: the sheet now names the installed version and shows "Version 0.2.0 was blocked … Your copy keeps working". Before: `A-before-blocked-installed-detail.png`. After: `A-after-blocked-installed-detail.png`. After unblocking, the notice goes away: `A-after-unblocked-detail.png`. A new case in `pages/tests/library.blocked.ui.test.ts` fails without the fix.
+2. **Not changed: blocking a seeded `dev.mini.*` package has no visible effect.** The seeded Portal only lists `dev.mini.*` packages. These are first-party mirrors of the bundled apps (`crates/mini-host/src/updates.rs:421-427`, `apps.rs:1124`). Blocking Recipes 1.3.2 or Canvas 0.2.0 removes the Portal copy from the catalog, and the Library goes on showing the built-in copy ("From Built into Mini"). Through the host API, Canvas 0.2.0 still installs from the bundled catalog (`source: "local"`). This looks like the documented first-party design, so I left it alone. That is inferred from the code, not confirmed with the owners.
+3. The block was set through the operator endpoint the Portal app's block form calls (`POST /portal/v1/admin/packages/{id}/versions/{v}/block`). I did not click the form itself, because the Portal app is not installed in the isolated instance.
+
+### B. Kit gallery lab page: the 11 new parts
+
+I checked the parts in light, dark, compact, Liquid Glass light and Liquid Glass dark. On every page there were no console errors, no failed requests and no missing sections. Keyboard: 35 Tab stops through the parts sections in each mode, and every one has a visible ring (`B-focus-light.png`).
+
+1. **Fixed (lab only): ApprovalCard was drawn about twice its real height, with large gaps.** In the light gallery the card measured 542px; its real height is 256px. The gallery's `.gal-stage.col` wraps, and a wrapping column measures the card (an inline-size container) at zero width, so its grid rows keep the narrow-width heights. The fix is `flex-wrap: nowrap` in `ui/shell/lab/kit/gallery.css:11-13`. Before: `B-before-cards-light.png`. After: `B-after-cards-light.png`, `B-after-cards-liquid-dark.png`. One shipped call site, `apps/agent/src/ui/AskCard.tsx:142`, would stretch the same way if its parent were a wrapping column flex. I did not check that on screen.
+2. **BecauseLine "you" contrast, measured from screenshot pixels.** The lead word "Because" uses `--ink`, not the accent: 17.94:1 in light, 17.95:1 in dark, 18.72:1 in Liquid light, 17.21:1 in Liquid dark. Only the icon carries the accent, `rgb(0,117,255)`: 4.04:1 in light, 4.64:1 in dark, 4.21:1 and 4.45:1 in Liquid. All of these pass the 3:1 rule for non-text marks (`B-marks-dark.png`). An earlier CSS-only measurement gave 1.09:1 in Liquid dark. That was wrong: the Liquid surface is translucent, and the measurement fell back to white.
+3. Compact density (`B-listrow-compact.png`): nothing wrong seen.
+
+### Lab page consoles (rechecked after the fixes)
+
+There are no favicon 404s on any lab page. `band` logs 5 errors and `frames` logs 13, all from before this work and none about the favicon. They are 401s from `/api/v1/*`, because the lab pages call the host without a token, and on `frames` also 404s from `/_grant/masset_*`. `kit`, `themes` and `widgets` log nothing.
