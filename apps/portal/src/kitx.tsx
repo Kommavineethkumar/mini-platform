@@ -40,11 +40,27 @@ interface ConfirmReq { title: string; body?: ComponentChildren; confirmLabel: st
 let confirmReq: ConfirmReq | null = null;
 const confirmSubs = new Set<() => void>();
 
-/** Ask before a destructive action. Resolves true when the person confirms. */
-export function confirmDialog(o: { title: string; body?: ComponentChildren; confirmLabel?: string; danger?: boolean }): Promise<boolean> {
+/** Ask before a destructive action. An aborted scope dismisses only its own confirmation. */
+export function confirmDialog(o: { title: string; body?: ComponentChildren; confirmLabel?: string; danger?: boolean; signal?: AbortSignal }): Promise<boolean> {
+  const signal = o.signal;
+  if (signal?.aborted) return Promise.resolve(false);
   return new Promise((resolve) => {
+    const request: ConfirmReq = {
+      title: o.title, body: o.body, confirmLabel: o.confirmLabel ?? "Confirm", danger: o.danger ?? true,
+      resolve: (ok) => {
+        signal?.removeEventListener("abort", dismiss);
+        resolve(ok);
+      },
+    };
+    const dismiss = () => {
+      if (confirmReq !== request) return;
+      confirmReq = null;
+      request.resolve(false);
+      confirmSubs.forEach((f) => f());
+    };
     confirmReq?.resolve(false);
-    confirmReq = { title: o.title, body: o.body, confirmLabel: o.confirmLabel ?? "Confirm", danger: o.danger ?? true, resolve };
+    confirmReq = request;
+    signal?.addEventListener("abort", dismiss, { once: true });
     confirmSubs.forEach((f) => f());
   });
 }
@@ -54,7 +70,7 @@ export function ConfirmHost() {
   useEffect(() => { const f = () => tick((n) => n + 1); confirmSubs.add(f); return () => { confirmSubs.delete(f); }; }, []);
   const r = confirmReq;
   if (!r) return null;
-  const done = (ok: boolean) => { confirmReq = null; r.resolve(ok); tick((n) => n + 1); };
+  const done = (ok: boolean) => { if (confirmReq !== r) return; confirmReq = null; r.resolve(ok); tick((n) => n + 1); };
   return (
     <Dialog title={r.title} width={440} onClose={() => done(false)}
       footer={<><Button onClick={() => done(false)}>Cancel</Button><Button kind={r.danger ? "danger" : "primary"} onClick={() => done(true)}>{r.confirmLabel}</Button></>}>
