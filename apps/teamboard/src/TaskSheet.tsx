@@ -96,6 +96,7 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
   const shownFields = visibleFields(defs);
   const [values, setValues] = useState<FieldValues>({ ...(task.fields ?? {}) });
   const [saving, setSaving] = useState(false);
+  const savingTask = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [deletion, setDeletion] = useState<{
     scope: string; phase: "loading" | "ready" | "sending" | "expired" | "unknown"; review?: TaskDeletionReview;
@@ -199,11 +200,12 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
   const invalid = !!moveReason || !title.trim() || (assignee === NEW_AGENT && !agentName.trim()) || cleared.length > 0;
 
   const save = async (force = false) => {
-    if (!dirty || invalid || saving || reviewDraft || showProposals) return;
+    if (!dirty || invalid || savingTask.current || reviewDraft || showProposals) return;
     if (completingReview) {
       if (!unsavedCompletionEdits && doneColumn !== undefined) onReviewCompletion?.(doneColumn);
       return;
     }
+    savingTask.current = true;
     setSaving(true); setError(null); setHeld(null);
     try {
       const t = await api.updateTask(task.id, { ...patch, ...(patch.column ? { workflowRevision } : {}), ...(!data.board.personal ? {base:baseTask}:{}), ...(force?{force:true}:{}) });
@@ -216,7 +218,7 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
       const gate = blockedGate(e);
       if (gate) { setHeld(gate.blockers); setForceRefused(force); } else setError(explain(e));
       setSaving(false);
-    }
+    } finally { savingTask.current = false; }
   };
 
   const personal = !!data.board.personal;
@@ -232,14 +234,14 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
     } catch (e) { setError(approvalError(e, step)); }
     finally { setDeciding(false); }
   };
-  const close = () => { if (reviewDraft || showProposals) return; if (dirty && canEdit && !discard) setDiscard(true); else onClose(); };
+  const close = () => { if (savingTask.current || reviewDraft || showProposals) return; if (dirty && canEdit && !discard) setDiscard(true); else onClose(); };
   const cancelDelete = () => {
     if (sendingDelete.current) return;
     deleteRequest.current++;
     setDeletion(undefined);
   };
   const beginDelete = async () => {
-    if (!canDelete || saving || sendingDelete.current) return;
+    if (!canDelete || savingTask.current || sendingDelete.current) return;
     const generation = ++deleteRequest.current;
     setError(null);
     if (personal) { setDeletion({ scope: deleteScope, phase: "ready" }); return; }
@@ -355,7 +357,7 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
               {canDelete && <Button kind="danger" icon="trash" disabled={saving || !!deletionHere} onClick={() => void beginDelete()}>Delete</Button>}
               <span class="grow" />
               {run}
-              <Button onClick={close}>{dirty ? "Cancel" : "Close"}</Button>
+              <Button disabled={saving} onClick={close}>{dirty ? "Cancel" : "Close"}</Button>
               {canReview && <Button size="sm" disabled={invalid || saving || !!reviewDraft} onClick={() => setReviewDraft({ title: patch.title, notes: patch.notes })}>Review edits</Button>}
               <Button kind="primary" onClick={() => void save()} disabled={!dirty || invalid || saving || !!reviewDraft || unsavedCompletionEdits || (completingReview && !onReviewCompletion)}>
                 {saving ? "Saving…" : completingReview ? "Review completion" : "Save"}</Button>
