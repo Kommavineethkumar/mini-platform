@@ -3,20 +3,21 @@ import { afterEach, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 const listeners = vi.hoisted(() => new Map<string, (event: unknown) => void>());
-const mocks = vi.hoisted(() => ({ openView: vi.fn(), setTitle: vi.fn(), store: new Map<string, unknown>(), beforeSet: vi.fn<() => Promise<void>>(), portalRequest: vi.fn<(account: string, method: string, path: string, body?: unknown) => Promise<unknown>>(), call: vi.fn(async () => ({ board: { columns: [{ id: "todo" }, { id: "done" }] }, tasks: [{ id: "1", title: "Done work", columnId: "done", column: "Done" }] })) }));
+const mocks = vi.hoisted(() => ({ openView: vi.fn(), setTitle: vi.fn(), store: new Map<string, unknown>(), beforeSet: vi.fn<() => Promise<void>>(), beforeGet: vi.fn<(key: string) => Promise<void>>(), portalRequest: vi.fn<(account: string, method: string, path: string, body?: unknown) => Promise<unknown>>(), call: vi.fn(async () => ({ board: { columns: [{ id: "todo" }, { id: "done" }] }, tasks: [{ id: "1", title: "Done work", columnId: "done", column: "Done" }] })) }));
 vi.mock("@mini/sdk", () => ({ mini: { context: { workspace: "local:one" }, on: (name: string, listener: (event: unknown) => void) => { listeners.set(name, listener); return () => { listeners.delete(name); }; }, ui: { setTitle: mocks.setTitle, openView: mocks.openView }, cap: async (capability: string, op: string, a: { key: string; value?: unknown }) => {
   if (capability === "actions.invoke" && op === "list") return { actions: [{ id: "teamboard.tasks.list.v1" }] };
   if (capability !== "storage.kv") throw new Error("Unexpected capability: " + capability);
-  if (op === "get") return { value: mocks.store.get(a.key) };
+  if (op === "get") { await mocks.beforeGet(a.key); return { value: mocks.store.get(a.key) }; }
   if (op === "set") { await mocks.beforeSet(); mocks.store.set(a.key, a.value); return {}; }
   throw new Error("Unexpected storage operation: " + op);
 }, call: mocks.call, portal: { request: mocks.portalRequest } } }));
 import { App } from "../src/App";
+import { key } from "../src/service";
 if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as typeof ResizeObserver;
 const host = document.createElement("div"); document.body.append(host);
 const realParent = Object.getOwnPropertyDescriptor(window, "parent");
 const hostInShell = (on: boolean) => Object.defineProperty(window, "parent", { configurable: true, get: () => (on ? ({} as Window) : window) });
-afterEach(() => { render(null, host); mocks.store.clear(); mocks.portalRequest.mockReset(); vi.clearAllMocks(); if (realParent) Object.defineProperty(window, "parent", realParent); else hostInShell(false); });
+afterEach(() => { render(null, host); mocks.store.clear(); mocks.portalRequest.mockReset(); mocks.beforeGet.mockReset(); vi.clearAllMocks(); if (realParent) Object.defineProperty(window, "parent", realParent); else hostInShell(false); });
 it("drafts and hands the live text to the Agent", async () => {
   await act(async () => { render(<App />, host); });
   await act(async () => { await Promise.resolve(); });
@@ -47,6 +48,52 @@ it("in the shell hides the duplicate heading and retitles when switching to rele
   await act(async () => { gates.click(); });
   expect(mocks.setTitle).toHaveBeenLastCalledWith(expect.stringMatching(/^Release gates/), "Check-ins");
   expect(host.querySelector("h1")?.textContent).toMatch(/^Release gates/);
+});
+
+it.each(["pending", "failed"])("protects saved release sign-offs when the checklist read is %s", async (outcome) => {
+  const workspace = { workspace: "local:one" };
+  const signs = key(workspace, "signoffs:release");
+  const existing = { id: "qa", title: "Existing QA sign-off", reviewedAt: 17, reviewer: "QA" };
+  mocks.store.set(key(workspace, "milestones"), [{ id: "release", title: "Launch" }]);
+  mocks.store.set(signs, [existing]);
+  let finish: (() => void) | undefined;
+  mocks.beforeGet.mockImplementation(async (asked) => {
+    if (asked !== signs) return;
+    await new Promise<void>((resolve, reject) => {
+      finish = outcome === "pending" ? resolve : () => reject(new Error("Checklist read failed"));
+    });
+  });
+
+  await act(async () => { render(<App />, host); });
+  const mode = (name: string) => [...host.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(b => b.textContent?.trim() === name)!;
+  const add = () => [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Add sign-off")!;
+  await act(() => mode("Release gates").click());
+  await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
+  const field = host.querySelector<HTMLInputElement>('input[placeholder="QA smoke pass"]')!;
+  await act(() => {
+    field.value = "New smoke check";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  if (outcome === "failed") {
+    await act(() => finish!());
+    await vi.waitFor(() => expect(host.textContent).toContain("Checklist read failed"));
+  }
+  expect(add().disabled).toBe(true);
+  await act(() => add().click());
+  expect(mocks.beforeSet).not.toHaveBeenCalled();
+  expect(mocks.store.get(signs)).toEqual([existing]);
+  expect(field.value).toBe("New smoke check");
+
+  if (outcome === "pending") await act(() => finish!());
+  else {
+    mocks.beforeGet.mockResolvedValue(undefined);
+    await act(() => mode("Check-ins").click());
+    await act(() => mode("Release gates").click());
+  }
+  await vi.waitFor(() => expect(add().disabled).toBe(false));
+  await act(() => add().click());
+  expect(mocks.store.get(signs)).toEqual([existing, expect.objectContaining({ title: "New smoke check", reviewedAt: null })]);
+  expect(mocks.beforeSet).toHaveBeenCalledTimes(1);
 });
 
 it("keeps newer typing when a requested task draft arrives late", async () => {
