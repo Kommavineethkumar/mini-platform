@@ -244,7 +244,8 @@ function Island() {
           </div>
         </div>
       </div>
-      <div class="is-bar">
+      {/* The island's bare ground drags the window: off macOS a lone Browser has no pane tag, so it is the one surface always there. */}
+      <div class="is-bar" data-window-drag="">
         <button ref={orb} type="button" class="frame-hit is-orb" aria-expanded={shown} aria-controls={shelfId}
           aria-label={shown ? "Close tabs, chats and apps" : "Open tabs, chats and apps"} title="Everything open"
           onClick={toggle} onPointerEnter={rest} onPointerLeave={stopTimer}>
