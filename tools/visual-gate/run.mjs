@@ -235,6 +235,8 @@ async function runCell(cell) {
   const dir = path.join(OUT, passId, engine, cell.id);
   const todo = surfaces.filter((s) => args.fresh || !fs.existsSync(path.join(dir, `${s.id}.json`)));
   if (!todo.length) { console.log(`skip ${cell.id} (done)`); return; }
+  // --fresh drops the whole cell, so sub-states from an older run that this run does not reopen cannot linger.
+  if (args.fresh) fs.rmSync(dir, { recursive: true, force: true });
   fs.mkdirSync(dir, { recursive: true });
   await ensureHost(cell.id);
   const cfg = M.configs[cell.config] || {};
