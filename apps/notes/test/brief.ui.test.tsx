@@ -380,7 +380,7 @@ function realBrief(f: PortalBriefFixture, beforeAuthorWrite?: () => Promise<void
     },
   };
   const user = { kv, open:() => createCollabRoom<Section, BriefArrangement>(driverHost, BRIEF_ROOM) };
-  const read = () => ask<{head:number; entries:Record<string, {tomb?:boolean; value?:Section}>}>(f.teammate);
+  const read = () => ask<{head:number; entries:Record<string, {tomb?:boolean; value?:Section}>; arrangement:Record<string, unknown>}>(f.teammate);
   return { user, ask, read, catchUp: () => must(catchUp, "SDK catch-up callback")() };
 }
 
@@ -389,6 +389,7 @@ it.skipIf(!deletionFixture)("P31 real Portal leaves a deleted section gone until
   const f = JSON.parse(need(deletionFixture, "deletionFixture")) as PortalBriefFixture;
   const { user, ask, read, catchUp } = realBrief(f);
   const a = await mount(user);
+  await vi.waitFor(() => expect(button(a.host, "Edit Goal").disabled).toBe(false), {timeout: 5000});
   const text = "Visible only after I choose to restore.";
   await act(async () => { button(a.host, "Edit Goal").click(); });
   const area = must(a.host.querySelector("textarea"), "editor");
@@ -409,6 +410,7 @@ it.skipIf(!deletionFixture)("P31 real Portal leaves a deleted section gone until
   expect(JSON.stringify(keptPrivate)).not.toContain(text);
   await act(async () => render(null, a.host));
   const reopened = await mount(user);
+  await vi.waitFor(() => expect(button(reopened.host, "Compare…").disabled).toBe(false), {timeout: 5000});
   await act(async () => { button(reopened.host, "Compare…").click(); });
   const dialog = must(reopened.host.querySelector<HTMLElement>('[role="dialog"]'), "draft dialog");
   expect(dialog.textContent).toContain(text);
@@ -426,6 +428,7 @@ it.skipIf(!saveFixture)("P163 real Portal preserves the submitted text when a te
   let pendingWrites = 0;
   const { user, ask, read } = realBrief(f, async () => { pendingWrites++; await gate; });
   const a = await mount(user);
+  await vi.waitFor(() => expect(button(a.host, "Edit Goal").disabled).toBe(false), {timeout: 5000});
   await act(() => { button(a.host, "Edit Goal").click(); });
   const area = must(a.host.querySelector("textarea"), "editor");
   const mine = "Author's submitted text.";
@@ -454,6 +457,7 @@ it.skipIf(!saveFixture)("P163 real Portal preserves the submitted text when a te
   expect(dialog.textContent).toContain(theirs);
   await act(() => render(null, a.host));
   const reopened = await mount(user);
+  await vi.waitFor(() => expect(button(reopened.host, "Compare…").disabled).toBe(false), {timeout: 5000});
   await act(() => { button(reopened.host, "Compare…").click(); });
   expect(must(reopened.host.querySelector('[role="dialog"]'), "reopened draft comparison").textContent).toContain(mine);
   const final = await read();
@@ -462,6 +466,74 @@ it.skipIf(!saveFixture)("P163 real Portal preserves the submitted text when a te
   expect(JSON.stringify(final)).not.toContain(mine);
   expect(pendingWrites).toBe(1);
 }, 12_000);
+
+const deleteReviewFixture = process.env.MINI_P183_DELETE_FIXTURE;
+it.skipIf(!deleteReviewFixture)("P183 real Portal keeps a teammate's latest brief section until fresh confirmation", async () => {
+  const f = JSON.parse(need(deleteReviewFixture, "deleteReviewFixture")) as PortalBriefFixture;
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  let writes = 0;
+  const { user, ask, read, catchUp } = realBrief(f, async () => { if (++writes === 1) await gate; });
+  const neighbor = "sec_fixture_risks";
+  const post = (op: unknown) => ask<{ head: number; applied: {seq:number}[] }>(f.teammate, "POST", "/ops", {
+    session: "s_fixture_teammate", ops: [op],
+  });
+  const update = async (ifSeq: number, body: string) => {
+    const result = await post({ op:"set", id:f.sectionId, ifSeq, value:{id:f.sectionId, heading:"Goal", body} });
+    expect(result.applied).toHaveLength(1);
+    return result;
+  };
+  expect((await post({ op:"arr", key:"order", value:[f.sectionId, neighbor] })).applied).toHaveLength(1);
+  const before = await read();
+  const a = await mount(user);
+  await vi.waitFor(() => expect(button(a.host, "Edit Goal").disabled).toBe(false), {timeout: 5000});
+  const dialog = () => must(a.host.querySelector<HTMLElement>('[role="alertdialog"]'), "delete review");
+  const review = () => act(() => { button(a.host, "Delete Goal").click(); });
+  const confirm = () => act(() => { button(dialog(), "Delete section").click(); });
+  const initial = must(a.room().get(f.sectionId), "original section");
+  const updated = "Teammate changed the project plan.";
+  const finalText = "Teammate saved another revision before the delete arrived.";
+
+  await review();
+  expect(dialog().textContent).toContain(initial.value.body);
+  const peer = await update(initial.seq, updated);
+  await act(() => { catchUp(); });
+  await vi.waitFor(() => expect(a.room().get(f.sectionId)?.value.body).toBe(updated));
+  expect(dialog().textContent).not.toContain(updated);
+  await confirm();
+  await vi.waitFor(() => expect(a.host.textContent).toContain("Review the section again"));
+  expect(writes).toBe(0);
+  expect((await read()).head).toBe(peer.head);
+
+  await review();
+  expect(dialog().textContent).toContain(updated);
+  await confirm();
+  let peerHead = -1;
+  try {
+    await vi.waitFor(() => expect(writes).toBe(1));
+    expect(button(dialog(), "Delete section").disabled).toBe(true);
+    peerHead = (await update(must(peer.applied[0], "peer receipt").seq, finalText)).head;
+  } finally { release(); }
+  await vi.waitFor(() => expect(a.host.textContent).toContain("Delete not confirmed"));
+  const retained = await read();
+  expect(retained.head).toBe(peerHead);
+  expect(retained.entries[f.sectionId]?.value?.body).toBe(finalText);
+  expect(retained.entries[neighbor]).toEqual(before.entries[neighbor]);
+  expect(retained.arrangement).toEqual(before.arrangement);
+  expect(writes).toBe(1);
+
+  await act(() => { catchUp(); });
+  await vi.waitFor(() => expect(a.room().get(f.sectionId)?.value.body).toBe(finalText));
+  await review();
+  expect(dialog().textContent).toContain(finalText);
+  await confirm();
+  await vi.waitFor(async () => expect((await read()).entries[f.sectionId]?.tomb).toBe(true));
+  const done = await read();
+  expect(done.head).toBe(peerHead + 1);
+  expect(done.entries[neighbor]).toEqual(before.entries[neighbor]);
+  expect(done.arrangement).toEqual(before.arrangement);
+  expect(writes).toBe(2);
+}, 15_000);
 
 function need<T>(v: T | null | undefined, what: string): T {
   if (v == null) throw new Error(`missing ${what}`);

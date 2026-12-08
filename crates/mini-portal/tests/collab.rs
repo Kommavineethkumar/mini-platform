@@ -378,6 +378,12 @@ fn rendered_notes_keeps_delayed_conflict_private() {
     rendered_notes_fixture("MINI_P163_SAVE_FIXTURE", "P163 real Portal");
 }
 
+#[test]
+#[ignore = "requires offline Notes JS test dependencies"]
+fn rendered_notes_rechecks_shared_section_before_delete() {
+    rendered_notes_fixture("MINI_P183_DELETE_FIXTURE", "P183 real Portal");
+}
+
 fn rendered_notes_fixture(fixture_env: &str, filter: &str) {
     let p = start();
     let c = crew(&p);
