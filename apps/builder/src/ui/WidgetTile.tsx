@@ -1,5 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
-import { BotAvatar, Icon, IconButton, Segmented } from "@mini/kit";
+import { Banner, BotAvatar, Icon, IconButton, Segmented } from "@mini/kit";
 import { firstGrapheme } from "@mini/types";
 import { checkWidgetData, checkWidgetDef, sparkPath, tileModel, widgetDataOk, type TileSize, type WidgetData, type WidgetDef, type WidgetDiagnostic, type WidgetItem } from "../core/widget";
 import type { RunResult } from "./usePreview";
@@ -57,7 +57,7 @@ export function WidgetTile({ title, data, size }: { title: string; data: unknown
 
 /** The problems with a widget's data, each naming the field. Announced, because they change when the code does. */
 export function WidgetDiagnostics({ list }: { list: WidgetDiagnostic[] }) {
-  if (!list.length) return <p class="ok" role="status"><Icon name="check" size={13} /> Valid widget data: the Dashboard will draw it.</p>;
+  if (!list.length) return <Banner tone="ok">Valid widget data: the Dashboard will draw it.</Banner>;
   return (
     <ul class="issues" role="status" aria-label="Widget data problems">
       {list.map((d, k) => (

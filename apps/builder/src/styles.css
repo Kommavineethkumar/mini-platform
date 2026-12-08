@@ -190,7 +190,7 @@ select.inp { padding-right: var(--sp-2); }
 .files li + li { border-top: 1px solid var(--hair); }
 .budget { display: grid; gap: var(--sp-1); padding: 0 var(--sp-25); font-variant-numeric: tabular-nums; }
 .budget progress { width: 100%; height: 6px; }
-.ship > .muted, .ship > .ok { padding: 0 var(--sp-25); }
+.ship > .muted { padding: 0 var(--sp-25); }
 
 /* ---- readiness */
 .ready { display: grid; gap: var(--sp-2); }

@@ -2,7 +2,7 @@
 // maintainers review and decide; everyone on the project can see the catalog. The gate lives in core/workshop.ts
 // and core/workshopStore.ts; this screen only asks and shows the answer in plain words.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { ErrorNote, Icon } from "@mini/kit";
+import { Banner, ErrorNote, Icon } from "@mini/kit";
 import { patchCapability, toggleCapability } from "../core/edit";
 import { fixturePreviewConfig, freezeDraft, type FixtureRun, type FrozenDraft, type ReviewView } from "../core/workshop";
 import { explain, type CatalogItem, type InstallResult, type SubmissionRow, type WorkshopStore } from "../core/workshopStore";
@@ -104,7 +104,7 @@ export function Workshop({ store, onInstall }: { store: WorkshopStore; onInstall
         </p>
       )}
       <ErrorNote error={error} />
-      {notice && <p class="ok" role="status">{notice}</p>}
+      {notice && <Banner tone="ok">{notice}</Banner>}
 
       {canAuthor && (
         <Author

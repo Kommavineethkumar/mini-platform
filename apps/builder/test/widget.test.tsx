@@ -175,7 +175,7 @@ describe("the tile and the simulator", () => {
     expect([...tile.querySelectorAll(".wl li")].map((l) => l.querySelector(".ell")!.textContent)).toEqual(["Live 1", "Live 2", "Live 3"]);
     expect(tile.textContent).not.toContain("detail 1"); // subtitles need the wider tile
     expect(tile.querySelector(".tile-f")!.textContent).toBe("5 open of 8");
-    expect(root.querySelector('.ok[role="status"]')!.textContent).toContain("Valid widget data");
+    expect(root.querySelector('[data-tone="ok"]')!.textContent).toContain("Valid widget data");
     expect(root.textContent).toContain("every 90 seconds");
   });
 
@@ -199,7 +199,7 @@ describe("the tile and the simulator", () => {
     const issue = root.querySelector('[aria-label="Widget data problems"] .issue.error')!;
     expect(issue.textContent).toContain("kind");
     expect(issue.textContent).toContain('Use "metric"');
-    expect(root.querySelector('.ok[role="status"]')).toBeNull();
+    expect(root.querySelector('[data-tone="ok"]')).toBeNull();
   });
 
   it("Sample feeds the tile from the manifest preview without running the action again", async () => {

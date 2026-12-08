@@ -171,7 +171,7 @@ describe("export", () => {
     await press("Write to workspace");
     expect([...written.keys()].sort()).toEqual(["exports/focus/README.md", "exports/focus/icon.svg", "exports/focus/index.html", "exports/focus/manifest.json", "exports/focus/package.json", "exports/focus/src/main.tsx", "exports/focus/src/styles.css", "exports/focus/src/worker.ts", "exports/focus/tsconfig.json", "exports/focus/vite.config.ts"]);
     expect(JSON.parse(written.get("exports/focus/manifest.json")!).id).toBe("com.acme.focus");
-    expect(root.querySelector(".ship .ok")!.textContent).toContain("Wrote 10 files to exports/focus/");
+    expect(root.querySelector(".ship [data-tone=\"ok\"]")!.textContent).toContain("Wrote 10 files to exports/focus/");
   });
 
   it("asks before it replaces a folder that already has an app", async () => {
