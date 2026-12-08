@@ -121,6 +121,7 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
   const [replyTo,setReplyTo] = useState<string | null>(null);
   const [text, setText] = useState("");
   const [posting, setPosting] = useState(false);
+  const postingComment = useRef(false);
   const listEnd = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -266,15 +267,17 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
   };
   const post = async () => {
     const body = text.trim();
-    if (!body || posting) return;
+    if (!body || postingComment.current) return;
+    postingComment.current = true;
     setPosting(true);
     try {
       const c = await api.addComment(task.id, body, undefined, replyTo ?? undefined);
-      setComments((cur) => [...(cur ?? []), c]);
+      // A Portal refresh may already show this comment, with newer thread details.
+      setComments((cur) => cur?.some(row => row.id === c.id) ? cur : [...(cur ?? []), c]);
       setText(""); setReplyTo(null); onCommented(task.id);
       requestAnimationFrame(() => listEnd.current?.scrollIntoView({ block: "nearest" }));
     } catch (e) { setError(explain(e)); }
-    finally { setPosting(false); }
+    finally { postingComment.current = false; setPosting(false); }
   };
 
   const people = data.people;

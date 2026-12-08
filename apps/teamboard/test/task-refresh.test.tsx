@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BoardMentions } from "../src/Collaboration";
 import { TaskSheet } from "../src/TaskSheet";
 import { TASK_REFRESH_MS, onTaskChanges } from "../src/taskRefresh";
-import type { BoardData, Task } from "../src/core";
+import type { BoardData, Comment, Task } from "../src/core";
 import { boardApi, type PortalClient } from "../src/portal";
 
 const sdk = vi.hoisted(() => {
@@ -110,8 +110,8 @@ describe("onTaskChanges", () => {
 
 describe("task sheet comments", () => {
   const reads = (request: ReturnType<typeof vi.fn>) => request.mock.calls.filter((c) => c[0] === "GET" && String(c[1]).endsWith("/comments")).length;
-  async function show(personal = false) {
-    const request = vi.fn(async (_method: string, path: string) => (path.endsWith("/comments") ? { comments: [] } : path.endsWith("/bots/members") ? { members: [] } : {}));
+  async function show(personal = false, handle?: (method: string, path: string, body?: unknown) => Promise<unknown>) {
+    const request = vi.fn(handle ?? (async (_method: string, path: string) => (path.endsWith("/comments") ? { comments: [] } : path.endsWith("/bots/members") ? { members: [] } : {})));
     const api = boardApi({ request: request as PortalClient["request"] }, { account: "acct", org: "org_1", workspace: "w1" });
     await act(async () => { render(<TaskSheet task={task} data={data(personal)} meId="p" api={api} today="2026-12-03" agents={[]}
       onClose={() => {}} onSaved={() => {}} onCommented={() => {}} onDeleted={() => {}} />, root); });
@@ -124,6 +124,49 @@ describe("task sheet comments", () => {
     expect(reads(request)).toBe(1);
     await burst();
     expect(reads(request)).toBe(2);
+  });
+
+  it("renders the committed reply only once when refresh wins the race against the post response", async () => {
+    const original: Comment = { id: "root", taskId: task.id, author: task.createdBy, via: null, body: "Original comment", createdAt: 10 };
+    const sent: Comment = { ...original, id: "reply", body: "One reply", createdAt: 20, thread: { parentId: original.id, reactions: [] } };
+    const fresh = { ...sent, thread: { ...sent.thread!, reactions: [{ emoji: "👍", userId: "another" }] } };
+    let shared = [original];
+    let finish!: (result: { comment: Comment }) => void;
+    const delayed = new Promise<{ comment: Comment }>(resolve => { finish = resolve; });
+    const request = await show(false, async (method, path) => {
+      if (method === "GET" && path.endsWith("/comments")) return { comments: shared };
+      if (method === "POST" && path.endsWith("/comments")) { shared = [original, fresh]; return delayed; }
+      return { members: [] };
+    });
+    const named = (text: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === text)!;
+    await act(() => { named("Reply").click(); });
+    const input = root.querySelector<HTMLInputElement>('input[aria-label="Write a comment"]')!;
+    await act(() => { input.value = sent.body; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+    expect(request.mock.calls.filter(c => c[0] === "POST")).toEqual([["POST", "/tasks/t1/comments", { body: sent.body, via: undefined, parentId: original.id }]]);
+    await burst();
+    expect([...root.querySelectorAll(".cm-body")].map(el => el.textContent)).toEqual([original.body, sent.body]);
+    await act(async () => { finish({ comment: sent }); await vi.advanceTimersByTimeAsync(0); });
+    expect([...root.querySelectorAll(".cm-body")].map(el => el.textContent)).toEqual([original.body, sent.body]);
+    expect(root.querySelectorAll('.cm')[1]?.querySelector('[aria-label="React 👍"]')?.textContent).toContain("1");
+  });
+
+  it("does not submit twice for two Enter events before the composer rerenders", async () => {
+    const post: Comment = { id: "comment", taskId: task.id, author: task.createdBy, via: null, body: "One new comment", createdAt: 1 };
+    let finish!: (result: { comment: Comment }) => void;
+    const delayed = new Promise<{ comment: Comment }>(resolve => { finish = resolve; });
+    const request = await show(false, async (method, path) => path.endsWith("/comments")
+      ? method === "POST" ? delayed : { comments: [] } : { members: [] });
+    const input = root.querySelector<HTMLInputElement>('input[aria-label="Write a comment"]')!;
+    await act(() => { input.value = post.body; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(() => {
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+    expect(request.mock.calls.filter(c => c[0] === "POST")).toHaveLength(1);
+    await act(async () => { finish({ comment: post }); await vi.advanceTimersByTimeAsync(0); });
+    expect(root.querySelector(".cm-body")?.textContent).toBe(post.body);
+    expect(input.value).toBe("");
   });
 
   it("does not refetch on a personal board", async () => {
