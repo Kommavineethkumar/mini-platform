@@ -9,12 +9,13 @@ import type { RevisionPages, ReviewView } from "../src/review";
 import { synthPdf } from "./synth-pdf";
 
 const fx = vi.hoisted(() => ({
+  context: { account: "fixture", workspace: "fixture/work" },
   request: vi.fn(),
   commands: new Map<string, (data: { name: string; args: unknown }) => void>(),
 }));
 vi.mock("@mini/sdk", () => ({
   mini: {
-    context: { account: "fixture", workspace: "fixture/work" },
+    context: fx.context,
     theme: "light", view: { params: {}, slot: "full-page" },
     on: (name: string, cb: (data: { name: string; args: unknown }) => void) => {
       fx.commands.set(name, cb);
@@ -113,7 +114,7 @@ it("keeps a newly opened local PDF when a previous review fetch completes", asyn
   expect(host.querySelector(".rev-line")).toBeNull();
 });
 
-it("does not reopen the shared PDF when its upload finishes after opening another PDF", async () => {
+it.each(["document", "account", "workspace", "closed panel", "unchanged"] as const)("handles an acknowledged PDF share after %s", async (changed) => {
   let finish!: (value: ReviewView) => void;
   const held = new Promise<ReviewView>(resolve => { finish = resolve; });
   fx.request.mockImplementation(async (_account: string, method: string, path: string) => {
@@ -142,10 +143,27 @@ it("does not reopen the shared PDF when its upload finishes after opening anothe
     await vi.waitFor(() => expect(button("Share for review")?.disabled).toBe(false));
     await act(() => button("Share for review")!.click());
     await vi.waitFor(() => expect(fx.request.mock.calls.filter(c => c[1] === "POST")).toHaveLength(1));
-    await loadPdf("replacement.pdf");
+    if (changed === "document") await loadPdf("replacement.pdf");
+    if (changed === "closed panel") {
+      await act(() => host.querySelector<HTMLButtonElement>('button[aria-label="Close review"]')!.click());
+      expect(host.querySelector("aside.review")).toBeNull();
+    }
+    if (changed === "account") fx.context.account = "replacement-account";
+    if (changed === "workspace") fx.context.workspace = "replacement/work";
     await act(async () => { finish(view); await held; });
-    expect(fx.request.mock.calls.filter(c => c[2] === "/document-reviews/review")).toHaveLength(0);
-    expect(host.querySelector("main.stage")?.getAttribute("aria-label")).toContain("replacement");
+    const reads = fx.request.mock.calls.filter(c => c[2] === "/document-reviews/review");
+    expect(reads).toHaveLength(changed === "unchanged" ? 1 : 0);
+    if (changed === "unchanged") {
+      expect(reads[0]?.[0]).toBe("fixture");
+      await vi.waitFor(() => expect(host.querySelector(".rev-line")?.textContent).toContain("Revision 2 of 2"));
+    } else {
+      expect(host.querySelector("main.stage")?.getAttribute("aria-label")).toContain(changed === "document" ? "replacement" : "original");
+      if (changed === "closed panel") expect(host.querySelector("aside.review")).toBeNull();
+    }
     expect(fx.request.mock.calls.filter(c => c[1] === "POST")).toHaveLength(1);
-  } finally { finish(view); }
+  } finally {
+    finish(view);
+    fx.context.account = "fixture";
+    fx.context.workspace = "fixture/work";
+  }
 });

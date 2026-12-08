@@ -103,6 +103,7 @@ export function App() {
   const [announce, setAnnounce] = useState("");
   const [dragging, setDragging] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
+  const reviewVisit = useRef(0);
   /** The document generation the Properties sheet was opened for: another document, or closing the PDF, closes it. */
   const [propertiesFor, setPropertiesFor] = useState<number | null>(null);
   const [printFor, setPrintFor] = useState<number | null>(null);
@@ -435,8 +436,9 @@ export function App() {
   const reviewChanged = (view: ReviewView) => setReview((r) => (r && r.view.review.id === view.review.id ? { ...r, view } : null) ?? null);
   const shareAccount = mini.context?.account;
   const shareWorkspace = mini.context?.workspace;
+  const shareVisit = reviewVisit.current;
   const sharedNow = (view: ReviewView) => {
-    if (session.state.generation !== s.generation
+    if (reviewVisit.current !== shareVisit || session.state.generation !== s.generation
         || mini.context?.account !== shareAccount || mini.context?.workspace !== shareWorkspace) return;
     setReview(null);
     mini.ui.toast?.(`Shared as revision ${view.review.latestRevision} of “${view.review.title}”`);
@@ -761,7 +763,7 @@ export function App() {
           isDraftScopeCurrent={(account, workspace) => mini.context?.account === account && mini.context?.workspace === workspace}
           local={ready && !activeReview ? { name: s.name, bytes: session.wholeBytes(), texts: pageTexts(model, s.pages), title: s.title, textReady } : null}
           projects={projectChoices} selection={() => picked} onOpen={(r) => void openReview(r)} onGoto={gotoNote}
-          onChanged={(v) => (activeReview ? reviewChanged(v) : sharedNow(v))} onClose={() => setReviewOpen(false)} />
+          onChanged={(v) => (activeReview ? reviewChanged(v) : sharedNow(v))} onClose={() => { reviewVisit.current += 1; setReviewOpen(false); }} />
       )}
       {propertiesOpen && (
         <Properties name={s.name} size={session.size()} pages={s.pages} page={s.page}
