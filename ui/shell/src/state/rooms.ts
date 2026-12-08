@@ -509,6 +509,11 @@ export function noteArrangement(s: RoomsState, l: ShellLayout, maxCols: Mode, no
   if (keys.length > MAX_SEEN) keys.sort((a, b) => seen[a]!.lastAt - seen[b]!.lastAt).slice(0, keys.length - MAX_SEEN).forEach((k) => delete seen[k]);
   return { ...s, seen };
 }
+/** Add time on screen to an arrangement already seen (the timer ticks while the window shows it). */
+export function creditArrangement(s: RoomsState, sig: string, ms: number): RoomsState {
+  const was = s.seen[sig];
+  return was && ms > 0 ? { ...s, seen: { ...s.seen, [sig]: { ...was, ms: was.ms + ms } } } : s;
+}
 /** Offer "Save as a room?" for what is on screen: seen on two days or ten minutes in all, not dismissed, not a room yet, none in the last day. */
 export function shouldSuggest(s: RoomsState, l: ShellLayout, maxCols: Mode, now: number): boolean {
   if (!isSplit(l) || s.rooms.length >= MAX_ROOMS) return false;
