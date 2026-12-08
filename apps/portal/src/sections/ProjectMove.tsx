@@ -3,7 +3,7 @@
 // dialog makes the owner decide, per person, who they become here, then shows
 // the receipt: what moved, what stayed, and who has access now. All rules live
 // in the server; ../projectmove holds the pure helpers and the wire types.
-import { useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, Field, Pill, Section, Select } from "@mini/kit";
 import * as api from "../portal";
 import { Async, Note, downloadText, run, useBusy, useResource } from "../kitx";
@@ -82,17 +82,30 @@ export function ImportProjectDialog({ org, workspaces, onClose, onImported }: { 
   const [workspaceId, setWorkspaceId] = useState(workspaces[0]?.id ?? "");
   const [bundle, setBundle] = useState<MoveBundle | null>(null);
   const [fileErr, setFileErr] = useState("");
+  const [reading, setReading] = useState(false);
+  const [fileName, setFileName] = useState("");
+  const fileRead = useRef(0);
   const [choice, setChoice] = useState<IdentityChoice>({});
   const [name, setName] = useState("");
   const [receipt, setReceipt] = useState<ImportReceipt | null>(null);
   const [busy, wrap] = useBusy();
 
+  useEffect(() => () => { fileRead.current++; }, []);
   const pick = async (f: File | null | undefined) => {
-    setBundle(null); setFileErr("");
+    const read = ++fileRead.current;
+    setBundle(null); setFileErr(""); setReading(!!f); setFileName(f?.name ?? "");
     if (!f) return;
-    const r = parseBundle(await f.text());
-    if ("error" in r) return setFileErr(r.error);
-    setBundle(r.bundle); setChoice(initialChoice(r.bundle.manifest.identities));
+    try {
+      const text = await f.text();
+      if (read !== fileRead.current) return;
+      const r = parseBundle(text);
+      if ("error" in r) { setFileErr(r.error); return; }
+      setBundle(r.bundle); setChoice(initialChoice(r.bundle.manifest.identities));
+    } catch {
+      if (read === fileRead.current) setFileErr("Could not read the selected project file. Choose it again or select another file.");
+    } finally {
+      if (read === fileRead.current) setReading(false);
+    }
   };
 
   if (receipt) return <ImportReceiptDialog receipt={receipt} onClose={onClose} />;
@@ -102,7 +115,7 @@ export function ImportProjectDialog({ org, workspaces, onClose, onImported }: { 
   const deciders = mustBeMapped(ids, choice);
   const map = identityMap(ids, choice);
   const shared = sharedTargets(choice);
-  const submit = () => map && bundle && workspaceId && wrap(() => run(
+  const submit = () => !reading && map && bundle && workspaceId && wrap(() => run(
     { done: (r: ImportReceipt) => r.alreadyImported ? "Already imported; nothing new was created." : `Imported ${r.project.name}` },
     async () => { const r = await api.importProject(workspaceId, { bundle, identityMap: map, name: name.trim() || undefined }); setReceipt(r); return r; },
     onImported,
@@ -111,10 +124,16 @@ export function ImportProjectDialog({ org, workspaces, onClose, onImported }: { 
 
   return (
     <Dialog title="Import project" sub="Nothing is shared until you say who each person becomes here." width={600} onClose={onClose}
-      footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={busy || !map} onClick={submit}>{busy ? "Importing…" : "Import"}</Button></>}>
+      footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={busy || reading || !bundle || !map || !workspaceId} onClick={submit}>{busy ? "Importing…" : "Import"}</Button></>}>
       <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-35)" }}>
         <label class="lbl" for="pm-bundle">Project file (.miniproject.json)</label>
-        <input id="pm-bundle" class="inp" type="file" accept=".json,application/json" onChange={(e) => pick((e.target as HTMLInputElement).files?.[0])} />
+        <input id="pm-bundle" class="inp" type="file" accept=".json,application/json" onChange={(e) => {
+          const file = e.currentTarget.files?.[0];
+          e.currentTarget.value = "";
+          void pick(file);
+        }} />
+        {reading && <p role="status">Reading the selected project file…</p>}
+        {bundle && <span class="muted">Selected file: {fileName}</span>}
         {fileErr && <div role="alert" style={{ color: "var(--danger-ink)" }}>{fileErr}</div>}
         {bundle && (
           <>
