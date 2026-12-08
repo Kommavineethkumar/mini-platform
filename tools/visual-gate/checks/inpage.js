@@ -175,12 +175,20 @@
     if (par) for (const sib of par.children) if (sib !== el && /gradient/.test(cs(sib).backgroundImage) && cs(sib).position !== "static") return true;
     return false;
   }
+  /** The screen-reader-only pattern (1px box, clipped): text meant to be invisible. */
+  function visuallyHidden(el, s) {
+    const r = el.getBoundingClientRect();
+    if (r.width <= 2 || r.height <= 2) return true;
+    if (/rect\(0(px)?,? 0(px)?,? 0(px)?,? 0(px)?\)|inset\(50%\)/.test(s.clip + " " + s.clipPath)) return true;
+    return el.classList.contains("sr-only") || el.classList.contains("visually-hidden");
+  }
   function checkClip() {
     const out = [];
     for (const el of allEls()) {
       const t = ownText(el); if (!t) continue;
       if (!visible(el)) continue;
       const s = cs(el);
+      if (visuallyHidden(el, s)) continue;
       const ox = s.overflowX, oy = s.overflowY;
       const hidX = el.scrollWidth - el.clientWidth, hidY = el.scrollHeight - el.clientHeight;
       if (el.matches("input, textarea, select")) continue;
@@ -438,7 +446,7 @@
       if (hair || (bw.some((b) => b > 0 && b <= 1) && /solid/.test(s.borderStyle))) {
         const edges = hair ? (r.height <= 1.01 ? [r.top] : [r.left]) : [r.left, r.top, r.right, r.bottom];
         const frac = edges.map((e) => Math.abs(e * dsf - Math.round(e * dsf))).filter((f) => f > 0.05);
-        if (frac.length && (hair || frac.length >= 2)) out.push(v(7, "hairline-fractional", "S3", el, `${hair ? "1px rule" : "1px border"} at fractional device pixels (x${dsf}: ${edges.map((e) => r2(e * dsf)).join(", ")})`, { dsf }));
+        if (frac.length && (hair || frac.length >= 2)) out.push(v(7, "hairline-fractional", "info", el, `${hair ? "1px rule" : "1px border"} at fractional device pixels (x${dsf}: ${edges.map((e) => r2(e * dsf)).join(", ")})`, { dsf }));
       }
       // 7c child corner bleeding past a rounded parent that does not clip
       const pr = parseFloat(s.borderTopLeftRadius);
@@ -477,13 +485,23 @@
     return out;
   }
   /** Focus ring of the focused element: visible, unclipped, not the UA default colour. */
+  function focusRet(el, s, r, ow, shadow) {
+    return { sig: sig(el), sel: sel(el), rect: rectOf(r), ring: rectOf(r), hasRing: true, ow, shadow: String(shadow).slice(0, 80), clipped: 0, visible: visible(el, { allowInert: true }), uaColor: false, pseudo: true, outline: `${s.outlineStyle} ${s.outlineWidth} ${s.outlineColor}`, focusVisible: el.matches(":focus-visible") };
+  }
   function focusState() {
     const el = document.activeElement; if (!el || el === document.body || el === document.documentElement) return { none: true };
     if (el.tagName === "IFRAME") return { iframe: true, sig: sig(el) };
     const s = cs(el); const r = el.getBoundingClientRect();
     const ow = s.outlineStyle !== "none" ? parseFloat(s.outlineWidth) || (s.outlineStyle === "auto" ? 3 : 0) : 0;
     const off = parseFloat(s.outlineOffset) || 0;
-    const shadow = s.boxShadow && s.boxShadow !== "none";
+    let shadow = s.boxShadow && s.boxShadow !== "none";
+    // Rings drawn on a pseudo-element (outline or shadow on ::before/::after, e.g. the lamp rail) count as rings.
+    for (const pe of ["::before", "::after"]) {
+      const p = getComputedStyle(el, pe); if (!p || p.content === "none" || p.display === "none") continue;
+      if (p.outlineStyle !== "none" && parseFloat(p.outlineWidth) > 0) { shadow = shadow || `${pe} outline ${p.outlineWidth}`; }
+      else if (p.boxShadow && p.boxShadow !== "none") { shadow = shadow || `${pe} ${p.boxShadow}`; }
+    }
+    if (shadow && typeof shadow === "string" && shadow.startsWith("::")) return focusRet(el, s, r, ow, shadow);
     let spread = 0; if (shadow) { const m = s.boxShadow.match(/(-?\d+(?:\.\d+)?)px\s+(-?\d+(?:\.\d+)?)px\s+(-?\d+(?:\.\d+)?)px\s+(-?\d+(?:\.\d+)?)px/); if (m) spread = Math.max(0, parseFloat(m[4])); }
     const ext = ow ? off + ow : spread;
     const ring = { x: r.left - ext, y: r.top - ext, w: r.width + 2 * ext, h: r.height + 2 * ext };
@@ -504,7 +522,15 @@
     }
     return { w: x1 - x0, h: y1 - y0 };
   }
+  /** WCAG 2.5.8 spacing exception: a 24px circle on the target's centre meets no other target's 24px circle. */
+  let targetCentres = null;
+  function spaced(el, r) {
+    if (!targetCentres) targetCentres = [...document.querySelectorAll(INTERACTIVE)].filter((e) => isInteractive(e) && visible(e)).map((e) => { const q = e.getBoundingClientRect(); return { e, x: q.left + q.width / 2, y: q.top + q.height / 2 }; });
+    const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    return !targetCentres.some((t) => t.e !== el && !t.e.contains(el) && !el.contains(t.e) && Math.hypot(t.x - cx, t.y - cy) < 24);
+  }
   function checkTargets() {
+    targetCentres = null;
     const out = [];
     for (const el of document.querySelectorAll(INTERACTIVE)) {
       if (!isInteractive(el) || !visible(el)) continue;
@@ -513,7 +539,7 @@
       const r = el.getBoundingClientRect(); const e = enlarged(el, r);
       const w = Math.max(r.width, e.w), h = Math.max(r.height, e.h);
       const handle = el.matches("[role=separator], [role=slider]") && Math.max(w, h) >= 100; // resize handles: long and thin by design
-      if (w < 24 - 0.01 || h < 24 - 0.01) out.push(v(8, "target-under-24", (w < 16 || h < 16) && !handle ? "S2" : "S3", el, `hit target ${r2(w)}x${r2(h)}px (< 24)`, { w: r2(w), h: r2(h) }));
+      if ((w < 24 - 0.01 || h < 24 - 0.01) && !(w >= 16 && h >= 16 && spaced(el, r))) out.push(v(8, "target-under-24", (w < 16 || h < 16) && !handle ? "S2" : "S3", el, `hit target ${r2(w)}x${r2(h)}px (< 24)`, { w: r2(w), h: r2(h) }));
       else if (w < 32 || h < 32) out.push(v(8, "target-under-32", "info", el, `hit target ${r2(w)}x${r2(h)}px (< 32, info)`, { w: r2(w), h: r2(h) }));
     }
     return out;

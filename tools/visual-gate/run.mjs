@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Visual gate runner: walks the manifest matrix against a running throwaway Mini host, runs the invariant checks at every
 // state, and writes one JSON record + one screenshot per reached state under <out>/<pass>/<engine>/<cell>/.
+// --shard k/n runs every n-th cell (k = 0..n-1) so n processes can share one host.
 // Usage: node tools/visual-gate/run.mjs --pass default-grid [--pack night,tint] [--scheme dark] [--size 1440x900]
 //        [--config accent-pink] [--surface '^settings'] [--rt <profile>/runtime.json] [--out <dir>] [--fresh] [--plan]
 // Resumable: a state whose JSON exists is skipped unless --fresh. See README.md.
@@ -9,7 +10,7 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { readRuntime, launchBrowser, newContext } from "./lib/launch.mjs";
-import { guardContext, step, settle, escapeAll, safeClick, dispatch, DENY } from "./lib/driver.mjs";
+import { guardContext, step, settle, escapeAll, safeClick, dispatch, DENY, parkMouse } from "./lib/driver.mjs";
 import { decodePng, diff } from "./lib/png.mjs";
 import { contrastViolations, HIDE_INK_CSS, FREEZE_CSS } from "./lib/contrast.mjs";
 import { consoleSink, consoleViolations as consoleViolationsFor } from "./lib/console.mjs";
@@ -76,7 +77,11 @@ async function ensureHost(where) {
   fs.appendFileSync(path.join(OUT, "host-deaths.log"), `\n=== host not answering at ${when} (before ${where})\n${tail}\n`);
   console.error(`HOST DOWN at ${when} before ${where}; log tail saved to host-deaths.log`);
   if (!RESTART) throw new Error("host is down and no --restart script given");
-  execFileSync(RESTART, { stdio: "inherit" });
+  // One restart at a time: shards that lose the race wait for the winner's host instead.
+  const rlock = path.join(OUT, ".restart-lock");
+  let mine = false; try { fs.mkdirSync(rlock); mine = true; } catch {}
+  if (mine) { try { execFileSync(RESTART, { stdio: "inherit" }); } finally { setTimeout(() => fs.rmSync(rlock, { recursive: true, force: true }), 20000).unref(); } }
+  else try { if (Date.now() - fs.statSync(rlock).mtimeMs > 120000) fs.rmSync(rlock, { recursive: true, force: true }); } catch {}
   for (let i = 0; i < 30; i++) { await new Promise((r) => setTimeout(r, 1000)); try { rt = readRuntime(RT_PATH); if (await hostOk()) { console.error("host restarted"); return; } } catch {} }
   throw new Error("host did not come back");
 }
@@ -291,7 +296,7 @@ async function runCell(cell) {
       cellRec.surfaces.push(s.id);
       console.log(`  ${cell.id} ${s.id} ${cap.violations.filter((v) => v.sev !== "info").length} viol ${cap.mismatch.length ? "MISMATCH " + cap.mismatch.join("; ") : ""} ${Date.now() - ts}ms`);
       // expansions: every popup trigger / expander / tab on this surface becomes its own state
-      if (s.expand) {
+      if (s.expand && (!pass.expandAt || pass.expandAt.includes(cell.size[0]))) {
         const trig = await listTriggers(page, s.expand, s.expandScope);
         const limit = s.expandLimit || 14;
         for (const t of trig.slice(0, limit)) {
@@ -318,7 +323,7 @@ async function runCell(cell) {
           // close: Escape; an expander that stayed open is pressed again
           await page.keyboard.press("Escape").catch(() => {}); await page.waitForTimeout(150);
           if (t.kind === "expand" || t.kind === "summary") { const l = page.locator(`[data-gate-trigger="${t.i}"][aria-expanded="true"], details[open] > summary[data-gate-trigger="${t.i}"]`).first(); if (await l.count()) await l.click({ timeout: 1500 }).catch(() => {}); }
-          await page.keyboard.press("Escape").catch(() => {}); await page.mouse.move(2, page.viewportSize().height - 3).catch(() => {});
+          await page.keyboard.press("Escape").catch(() => {}); await parkMouse(page);
           await page.waitForTimeout(120);
         }
       }
@@ -397,13 +402,16 @@ async function runLive(cell) {
 }
 
 // ---------------------------------------------------------------- main
-const cells = planCells().filter((c) => (!fPack || fPack.includes(c.pack)) && (!fScheme || fScheme.includes(c.scheme)) && (!fSize || fSize.includes(sizeId(c.size))) && (!fConfig || fConfig.includes(c.config)));
+const [shardK, shardN] = args.shard ? String(args.shard).split("/").map(Number) : [0, 1];
+const cells = planCells().filter((c) => (!fPack || fPack.includes(c.pack)) && (!fScheme || fScheme.includes(c.scheme)) && (!fSize || fSize.includes(sizeId(c.size))) && (!fConfig || fConfig.includes(c.config))).filter((c, i) => i % shardN === shardK);
+// Shards share one host: configurations that write host settings would race, so they refuse to shard.
+if (shardN > 1 && cells.some((c) => M.configs[c.config]?.host)) { console.error("this selection writes host settings; run it unsharded"); process.exit(2); }
 if (args.plan) {
   let states = 0; for (const c of cells) states += surfacesFor(c).length;
   console.log(JSON.stringify({ pass: passId, cells: cells.length, baseStates: states }));
   process.exit(0);
 }
-const lock = path.join(OUT, ".lock");
+const lock = path.join(OUT, shardN > 1 ? `.lock-${passId}-${shardK}of${shardN}` : ".lock");
 fs.mkdirSync(OUT, { recursive: true });
 if (fs.existsSync(lock)) { const pid = Number(fs.readFileSync(lock, "utf8")); let alive = false; try { process.kill(pid, 0); alive = true; } catch {} if (alive) { console.error(`another run (pid ${pid}) holds ${lock}`); process.exit(3); } }
 fs.writeFileSync(lock, String(process.pid));

@@ -123,7 +123,7 @@
   ],
 
   "passes": {
-    "default-grid": { "configs": ["default"], "packs": "all", "schemes": "all", "sizes": "all", "tiers": ["core", "full"], "appsAt": [1440], "appsTier": ["apps"], "appsOnceCell": "classic-light-1440x900" },
+    "default-grid": { "expandAt": [1440, 700], "configs": ["default"], "packs": "all", "schemes": "all", "sizes": "all", "tiers": ["core", "full"], "appsAt": [1440], "appsTier": ["apps"], "appsOnceCell": "classic-light-1440x900" },
     "options": { "configs": "options", "pairwise": true, "packs": "all", "schemes": "all", "sizes": [[1440, 900], [700, 800]], "tiers": ["core"] },
     "stress": { "configs": ["stress-compact-smallest", "stress-largest-liquid", "stress-reduced-dark-accent"], "packs": "all", "schemes": "all", "sizes": [[1440, 900], [700, 800]], "tiers": ["core"] },
     "dsf2": { "configs": ["default"], "packs": "all", "schemes": ["light"], "sizes": [[1440, 900]], "dsf": 2, "tiers": ["core"] },

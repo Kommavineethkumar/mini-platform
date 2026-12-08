@@ -66,7 +66,7 @@ export async function settle(page, { max = 1500, extra = 250 } = {}) {
 
 export async function escapeAll(page, n = 2) {
   for (let i = 0; i < n; i++) { await page.keyboard.press("Escape").catch(() => {}); await page.waitForTimeout(80); }
-  await page.mouse.move(2, Math.max(2, (page.viewportSize()?.height || 800) - 3)).catch(() => {});
+  await parkMouse(page);
 }
 
 /** Run one manifest step. Returns a short note. */
@@ -115,3 +115,10 @@ export const SYNTHETIC = {
   },
 };
 export { LONG };
+
+/** Park the pointer outside the window so nothing is hovered (a corner inside the window sits on the sidebar or ruler
+ *  and opens its hover-reveal panel over the content, which the checks then report as covered text). */
+export async function parkMouse(page) {
+  const vp = page.viewportSize() || { width: 1440, height: 900 };
+  await page.mouse.move(vp.width + 40, vp.height + 40).catch(() => {});
+}
