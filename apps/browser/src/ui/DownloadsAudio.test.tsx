@@ -1,3 +1,6 @@
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { guardedHostFixture } from "../../../../tools/e2e/guarded-host-fixture";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
@@ -116,3 +119,95 @@ it("calls the host audio and download operations with their exact contracts", as
     ["host.webview", "cancelDownload", { id: "page", downloadId: "download" }],
   ]);
 });
+
+// Render current source while a pinned package supplies app identity and real profile storage.
+it.skipIf(!process.env.MINI_P188_HOST)("keeps dismissed Browser history out of a restarted on-disk profile", async () => {
+  const { MINI_P188_HOST: binary, MINI_P188_HOST_SHA256: hostHash, MINI_P188_APP_SHA256: appHash } = process.env;
+  if (!binary || !/^[0-9a-f]{64}$/.test(appHash ?? "") ||
+    createHash("sha256").update(await readFile(binary)).digest("hex") !== hostHash) {
+    throw new Error("Expected a checksum-pinned disposable Host and Browser package.");
+  }
+  const app = "dev.mini.browser", key = "browser.downloads";
+  const fixture = await guardedHostFixture(binary, app, (code, message, status) => Object.assign(new Error(message), { code, status }));
+  type Running = Awaited<ReturnType<typeof fixture.open>>;
+  const verify = async (host: Running) => {
+    expect(await host.shell("GET", `/apps/${app}`)).toMatchObject({ id: app, sha256: appHash, firstParty: true, enabled: true });
+    expect(await host.shell("GET", "/models/providers")).toEqual([]);
+  };
+  const row = (id: string, state: Download["state"], secret = false): Download => ({
+    id, name: `${id}.pdf`, url: `https://fixture.invalid/${id}`, state, startedAt: 1, ...(secret ? { private: true } : {}),
+  });
+  const old = row("remove-me", "completed"), keep = row("keep-until-clear", "completed");
+  const running = row("ongoing-public", "started"), hidden = row("ongoing-private", "started", true);
+  let releaseRead: () => void = () => {}, releaseWrite: () => void = () => {};
+  const mount = () => act(async () => { render(<DownloadsPopover x={0} y={0} onClose={() => {}} />, root); });
+  const button = (label: string) => [...document.body.querySelectorAll<HTMLButtonElement>("button")]
+    .find(b => b.getAttribute("aria-label") === label || b.textContent?.trim() === label)!;
+  const ids = () => live.downloads.value.map(r => r.id);
+  try {
+    const first = await fixture.open();
+    const install = await first.shell("POST", "/apps/install", {
+      source: { kind: "catalog", from: "local", packageId: app }, trustFirstParty: true,
+    });
+    if (install.status === "review") {
+      await first.shell("POST", "/apps/install/confirm", { reviewId: install.review.id, grants: ["storage.kv"] });
+    }
+    await verify(first);
+    const workspace = (await first.shell("GET", "/contexts")).active.workspace as string;
+    expect(workspace.startsWith("local:")).toBe(true);
+    let host = first, kv = await host.appKv();
+    const read = () => kv.get<Download[]>(key, workspace);
+    const write = async (value: unknown) => {
+      await host.appRequest("POST", "/cap/storage.kv/setGuarded", { key, value, expectedWorkspace: workspace });
+    };
+    await write([old, keep]);
+    const readSpy = vi.spyOn(mini.kv, "get").mockImplementation(k => k === key ? read() : Promise.resolve(undefined));
+    const writeSpy = vi.spyOn(mini.kv, "set").mockImplementation((k, value) => k === key ? write(value) : Promise.resolve());
+    await act(async () => { await live.loadDownloads(); });
+    expect(ids()).toEqual([old.id, keep.id]);
+    // Synthetic download rows only: no webview, download request or filesystem path.
+    live.downloads.value = [hidden, running, ...live.downloads.value];
+    const readGate = new Promise<void>(resolve => { releaseRead = resolve; });
+    let snapshot: Download[] | undefined;
+    readSpy.mockImplementationOnce(async () => { snapshot = await read(); await readGate; return snapshot; });
+    await mount();
+    await vi.waitFor(() => expect(snapshot?.map(r => r.id)).toEqual([old.id, keep.id]));
+    await act(() => { button("Remove remove-me.pdf from the list").click(); });
+    await vi.waitFor(async () => expect((await read())?.map(r => r.id)).toEqual([running.id, keep.id]));
+    await act(async () => { releaseRead(); await readGate; });
+    expect(ids()).toEqual([hidden.id, running.id, keep.id]);
+
+    const writeGate = new Promise<void>(resolve => { releaseWrite = resolve; });
+    let heldWrite: Promise<void> | undefined;
+    writeSpy.mockImplementationOnce((_key, value) => {
+      heldWrite = writeGate.then(() => write(value));
+      return heldWrite;
+    });
+    await act(() => { button("Clear").click(); });
+    expect(heldWrite).toBeDefined();
+    expect(ids()).toEqual([hidden.id, running.id]);
+    await act(() => render(null, root));
+    readSpy.mockClear();
+    await mount();
+    expect(readSpy).not.toHaveBeenCalled();
+    await act(async () => { releaseWrite(); await heldWrite; });
+    await vi.waitFor(() => expect(readSpy).toHaveBeenCalledWith(key));
+    expect(ids()).toEqual([hidden.id, running.id]);
+    expect(await read()).toEqual([{ ...running, state: "failed", endedAt: running.startedAt }]);
+
+    await act(() => render(null, root));
+    host = await fixture.restart();
+    expect(host.pid).not.toBe(first.pid);
+    await verify(host);
+    kv = await host.appKv();
+    live.downloads.value = [];
+    await mount();
+    await vi.waitFor(() => expect(ids()).toEqual([running.id]));
+    expect(await read()).toEqual([{ ...running, state: "failed", endedAt: running.startedAt }]);
+    expect(document.body.textContent).not.toContain(hidden.name);
+  } finally {
+    releaseRead();
+    releaseWrite();
+    try { await act(() => render(null, root)); } finally { await fixture.close(); }
+  }
+}, 14000);
