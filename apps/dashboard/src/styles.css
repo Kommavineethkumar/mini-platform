@@ -106,7 +106,6 @@ body { overflow: hidden; background: var(--ground); }
 .e-tx { font-size: 12.5px; color: var(--muted); max-width: 280px; line-height: 1.45; }
 .stale { display: flex; align-items: center; gap: var(--sp-15); margin-top: var(--sp-15); padding: 5px var(--sp-2); border-radius: 7px; background: var(--warn-wash); color: var(--warn-ink); font-size: 11.5px; flex: none; }
 .stale span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.stale .link { color: inherit; font-weight: var(--fw-semibold); }
 
 /* ---- rows of the built-in widgets (the app widgets' rows are the kit's .wv-list) */
 .list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
