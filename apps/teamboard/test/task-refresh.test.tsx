@@ -246,6 +246,32 @@ describe("task sheet comments", () => {
     expect(request.mock.calls.filter(c => c[0] === "POST")).toHaveLength(1);
   });
 
+  it("keeps a newer teammate reply when the reaction refresh finishes late", async () => {
+    const original: Comment = { id:"root", taskId:task.id, author:task.createdBy, via:null, body:"React to this", createdAt:10 };
+    const reacted: Comment = { ...original, thread:{ parentId:null, reactions:[{ emoji:"👍", userId:"p" }] } };
+    const peer: Comment = { ...original, id:"peer", body:"Teammate replied during the refresh", createdAt:20 };
+    let finish!: (r: { comments: Comment[] }) => void;
+    const earlier = new Promise<{ comments: Comment[] }>(resolve => { finish = resolve; });
+    const react = sdk.mini.portal.request.mockResolvedValue({});
+    let gets = 0;
+    const request = await show(false, async (method, path) => {
+      if (method !== "GET" || !path.endsWith("/comments")) return { members:[] };
+      return ++gets === 1 ? { comments:[original] } : gets === 2 ? earlier : { comments:[reacted, peer] };
+    });
+    await act(async () => {
+      root.querySelector<HTMLButtonElement>('[aria-label="React 👍"]')!.click();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(reads(request)).toBe(2);
+    await burst();
+    expect(root.textContent).toContain(peer.body);
+    await act(async () => { finish({ comments:[reacted] }); await vi.advanceTimersByTimeAsync(0); });
+    expect(root.textContent).toContain(peer.body);
+    expect(root.querySelector('[aria-label="React 👍"]')?.getAttribute("aria-pressed")).toBe("true");
+    expect(react.mock.calls).toEqual([["acct", "POST", "tasks/t1/comments/root/reactions", { emoji:"👍" }]]);
+    expect(reads(request)).toBe(3);
+  });
+
   it("does not refetch on a personal board", async () => {
     const request = await show(true);
     await burst();

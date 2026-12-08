@@ -119,12 +119,12 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
   useEffect(() => { if (!canEdit) setReviewDraft(undefined); }, [canEdit]);
   const [comments, setComments] = useState<Comment[] | null>(null);
   const [commentLoadError, setCommentLoadError] = useState<string | null>(null);
-  const [commentRetry, setCommentRetry] = useState(0);
+  const [commentRefresh, setCommentRefresh] = useState(0);
   const [replyTo,setReplyTo] = useState<string | null>(null);
   const [text, setText] = useState("");
   const [posting, setPosting] = useState(false);
   const postingComment = useRef(false);
-  const confirmedComments = useRef(0);
+  const commentWrites = useRef(0);
   const listEnd = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -148,10 +148,10 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
     let latest = 0;
     const refresh = async () => {
       const request = ++latest;
-      const confirmed = confirmedComments.current;
+      const confirmed = commentWrites.current;
       const result = await api.comments(task.id).then(rows => ({ rows }), e => ({ error:explain(e) }));
       if (!live || request !== latest) return;
-      if (confirmed !== confirmedComments.current) {
+      if (confirmed !== commentWrites.current) {
         void refresh();
         return;
       }
@@ -163,7 +163,7 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
     void refresh();
     const off = data.board.personal ? undefined : onTaskChanges(() => void refresh());
     return () => { live = false; off?.(); };
-  }, [api, task.id, task.commentCount, data.board.personal, commentRetry]);
+  }, [api, task.id, task.commentCount, data.board.personal, commentRefresh]);
 
   // everything that is not "unchanged" goes into one patch
   const patch = useMemo(() => {
@@ -289,13 +289,21 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
     setPosting(true);
     try {
       const c = await api.addComment(task.id, body, undefined, replyTo ?? undefined);
-      confirmedComments.current++;
+      commentWrites.current++;
       // A Portal refresh may already show this comment, with newer thread details.
       setComments((cur) => cur?.some(row => row.id === c.id) ? cur : [...(cur ?? []), c]);
       setText(""); setReplyTo(null); onCommented(task.id);
       requestAnimationFrame(() => listEnd.current?.scrollIntoView({ block: "nearest" }));
     } catch (e) { setError(explain(e)); }
     finally { postingComment.current = false; setPosting(false); }
+  };
+
+  const reactToComment = async (id: string, emoji: string) => {
+    try {
+      await viewClient(account ?? "").request("POST", `/tasks/${encodeURIComponent(task.id)}/comments/${encodeURIComponent(id)}/reactions`, { emoji });
+      commentWrites.current++;
+      setCommentRefresh(value => value + 1);
+    } catch (e) { setError(explain(e)); }
   };
 
   const people = data.people;
@@ -493,7 +501,7 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
             <div class="cap">Comments{comments && comments.length > 0 ? ` · ${comments.length}` : ""}</div>
             {commentLoadError && <div class="cm">
               <div role="status">Could not load comments. {comments ? "Showing the last loaded comments. " : ""}{commentLoadError}</div>
-              <Button size="sm" onClick={() => { setCommentLoadError(null); setCommentRetry(value => value + 1); }}>Retry comments</Button>
+              <Button size="sm" onClick={() => { setCommentLoadError(null); setCommentRefresh(value => value + 1); }}>Retry comments</Button>
             </div>}
             {comments === null && !commentLoadError && <div class="cm"><Skeleton width="60%" height={11} /><div style={{ height: 6 }} /><Skeleton width="90%" height={10} /></div>}
             {comments?.length === 0 && <EmptyPanel size="inline" icon={null} title="No comments yet." />}
@@ -504,7 +512,7 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
                   <div class="cm-head">{c.from && c.fromName ? <><b>{c.fromName}</b><span class="muted">bot of {c.author.name}</span></> : <b>{c.author.name}</b>}{c.via && <Pill kind="agent" icon="agent">via {c.via}</Pill>}<span class="muted">{ago(c.createdAt)}</span></div>
                   {c.thread?.parentId && <small class="muted">Reply to {comments?.find(parent=>parent.id===c.thread?.parentId)?.author.name ?? "a comment"}</small>}
                   <div class="cm-body">{c.body.replace(/@\{([^}]+)\}/g,(_,id)=>`@${data.people.find(p=>p.id===id)?.name??id}`)}</div>
-                  {!personal && canEdit && <div style={{display:"flex",gap:"var(--sp-1)"}}><button class="btn ghost sm" disabled={posting} onClick={() => { if (!postingComment.current) setReplyTo(c.id); }}>Reply</button>{["👍","❤️","🎉","👀","✅"].map(emoji=><button class="btn ghost sm" aria-label={`React ${emoji}`} aria-pressed={c.thread?.reactions.some(r=>r.emoji===emoji&&r.userId===meId)} onClick={()=>{void viewClient(mini.context.account??"").request("POST",`/tasks/${encodeURIComponent(task.id)}/comments/${encodeURIComponent(c.id)}/reactions`,{emoji}).then(()=>api.comments(task.id)).then(setComments).catch(e=>setError(explain(e)));}}>{emoji} {c.thread?.reactions.filter(r=>r.emoji===emoji).length||""}</button>)}</div>}
+                  {!personal && canEdit && <div style={{display:"flex",gap:"var(--sp-1)"}}><button class="btn ghost sm" disabled={posting} onClick={() => { if (!postingComment.current) setReplyTo(c.id); }}>Reply</button>{["👍","❤️","🎉","👀","✅"].map(emoji=><button class="btn ghost sm" aria-label={`React ${emoji}`} aria-pressed={c.thread?.reactions.some(r=>r.emoji===emoji&&r.userId===meId)} onClick={() => void reactToComment(c.id, emoji)}>{emoji} {c.thread?.reactions.filter(r=>r.emoji===emoji).length||""}</button>)}</div>}
                 </div>
               </div>
             ))}
