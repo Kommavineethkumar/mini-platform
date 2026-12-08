@@ -404,11 +404,13 @@ export function SettingRow({ title, sub, control, first }: { title: ComponentChi
   );
 }
 
+/** A page's title row. In a narrow pane `right` (its buttons) wraps under the title instead of squeezing the title and
+ *  subtitle to a word per line: the title block asks for at least about 16 characters' room before it shares the row. */
 export function PageHead({ title, sub, right, icon, count }: { title: ComponentChildren; sub?: ComponentChildren; right?: ComponentChildren; icon?: IconName | string; count?: ComponentChildren }) {
   return (
-    <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)" }}>
+    <div class="mini-pagehead" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-3)" }}>
       {icon && <Tile icon={icon} size={34} radius={10} />}
-      <div style={{ flex: 1, minWidth: 0 }}>
+      <div class="mini-pagehead-title" style={{ flex: "1 1 16em", minWidth: 0 }}>
         <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
           <h1 class="t-head" style={{ margin: 0 }}>{title}</h1>
           {count !== undefined && <Badge>{count}</Badge>}
