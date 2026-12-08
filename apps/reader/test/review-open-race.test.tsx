@@ -112,3 +112,40 @@ it("keeps a newly opened local PDF when a previous review fetch completes", asyn
   expect(host.querySelector('main.stage')?.getAttribute("aria-label")).toContain("local-fixture");
   expect(host.querySelector(".rev-line")).toBeNull();
 });
+
+it("does not reopen the shared PDF when its upload finishes after opening another PDF", async () => {
+  let finish!: (value: ReviewView) => void;
+  const held = new Promise<ReviewView>(resolve => { finish = resolve; });
+  fx.request.mockImplementation(async (_account: string, method: string, path: string) => {
+    if (method === "POST" && path === "/projects/project/document-reviews") return held;
+    if (method === "GET" && path === "/me") return { orgs: [{ name: "Fixture", workspaces: [{ name: "Team", projects: [{ id: "project", name: "Project" }] }] }] };
+    if (method === "GET" && path === "/projects/project/document-reviews") return { reviews: [] };
+    if (method === "GET" && path === "/document-reviews/review") return view;
+    if (method === "GET" && path.endsWith("/revisions/2?pdf=1")) return second;
+    throw new Error(`Unexpected route ${method} ${path}`);
+  });
+  const loadPdf = async (name: string) => {
+    const input = host.querySelector<HTMLInputElement>('input[type="file"]')!;
+    const file = new File([new Uint8Array(synthPdf([{ lines: [`Fixture for ${name}.`] }]))], name, { type: "application/pdf" });
+    await act(async () => {
+      Object.defineProperty(input, "files", { value: [file], configurable: true });
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await vi.waitFor(() => expect(host.querySelector("main.stage")?.getAttribute("aria-label")).toContain(name.replace(/\.pdf$/, "")));
+  };
+  const button = (text: string) => [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === text);
+  await act(async () => { render(<App />, host); });
+  try {
+    await loadPdf("original.pdf");
+    await act(() => host.querySelector<HTMLButtonElement>('button[aria-label="More"]')!.click());
+    await act(() => button("Share for review…")!.click());
+    await vi.waitFor(() => expect(button("Share for review")?.disabled).toBe(false));
+    await act(() => button("Share for review")!.click());
+    await vi.waitFor(() => expect(fx.request.mock.calls.filter(c => c[1] === "POST")).toHaveLength(1));
+    await loadPdf("replacement.pdf");
+    await act(async () => { finish(view); await held; });
+    expect(fx.request.mock.calls.filter(c => c[2] === "/document-reviews/review")).toHaveLength(0);
+    expect(host.querySelector("main.stage")?.getAttribute("aria-label")).toContain("replacement");
+    expect(fx.request.mock.calls.filter(c => c[1] === "POST")).toHaveLength(1);
+  } finally { finish(view); }
+});

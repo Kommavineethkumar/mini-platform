@@ -433,7 +433,11 @@ export function App() {
     } else void openReview(n.reference);
   };
   const reviewChanged = (view: ReviewView) => setReview((r) => (r && r.view.review.id === view.review.id ? { ...r, view } : null) ?? null);
+  const shareAccount = mini.context?.account;
+  const shareWorkspace = mini.context?.workspace;
   const sharedNow = (view: ReviewView) => {
+    if (session.state.generation !== s.generation
+        || mini.context?.account !== shareAccount || mini.context?.workspace !== shareWorkspace) return;
     setReview(null);
     mini.ui.toast?.(`Shared as revision ${view.review.latestRevision} of “${view.review.title}”`);
     void openReview({ reviewId: view.review.id, revision: view.review.latestRevision, page: session.state.page });
