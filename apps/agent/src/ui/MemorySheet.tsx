@@ -162,6 +162,9 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
   const m = s.memory;
   const [tab, setTab] = useState<Tab>("items");
   const [note, setNote] = useState("");
+  const noteRevision = useRef(0);
+  const savingNote = useRef(false);
+  const [adding, setAdding] = useState(false);
   const [type, setType] = useState<MemoryType>("fact");
   const [scope, setScope] = useState<ScopeKind>("workspace");
   const [file, setFile] = useState<string | undefined>();
@@ -214,8 +217,16 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
   const tasks = m.items.filter((i) => i.type === "episode" && i.status !== "proposed");
   const faded = m.items.filter((i) => i.status === "dormant" || i.status === "superseded");
   const add = async () => {
-    if (!note.trim()) return;
-    if (await c.addMemory(note, { type, scope })) setNote("");
+    if (!note.trim() || savingNote.current) return;
+    const revision = noteRevision.current;
+    savingNote.current = true;
+    setAdding(true);
+    try {
+      if (await c.addMemory(note, { type, scope }) && noteRevision.current === revision) setNote("");
+    } finally {
+      savingNote.current = false;
+      setAdding(false);
+    }
   };
   const scopes: { value: ScopeKind; label: string }[] = [
     ...(m.personWide ? [{ value: "person" as const, label: "Follows me everywhere" }] : []),
@@ -268,10 +279,10 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
         <div style={{ display: "flex", justifyContent: "center", padding: "var(--sp-6)" }}><Spinner size={16} /></div>
       ) : tab === "items" ? (
         <>
-          <Field label="Add something" value={note} onInput={setNote} placeholder="I prefer short answers" onEnter={() => void add()} trailing={<Button size="sm" onClick={() => void add()} disabled={!note.trim()}>Add</Button>} hint="One short line. Passwords and keys are refused." />
+          <Field label="Add something" value={note} onInput={value => { noteRevision.current++; setNote(value); }} placeholder="I prefer short answers" onEnter={() => void add()} trailing={<Button size="sm" onClick={() => void add()} disabled={adding || !note.trim()}>{adding ? "Adding…" : "Add"}</Button>} hint="One short line. Passwords and keys are refused." />
           <div style={{ display: "flex", gap: "var(--sp-2)" }}>
-            <Select<MemoryType> value={type} onChange={setType} options={[{ value: "fact", label: "A fact" }, { value: "preference", label: "A preference" }, { value: "procedure", label: "A how-to" }]} width={150} />
-            <Select<ScopeKind> value={scope} onChange={setScope} options={scopes} width={190} />
+            <Select<MemoryType> value={type} onChange={value => { noteRevision.current++; setType(value); }} options={[{ value: "fact", label: "A fact" }, { value: "preference", label: "A preference" }, { value: "procedure", label: "A how-to" }]} width={150} />
+            <Select<ScopeKind> value={scope} onChange={value => { noteRevision.current++; setScope(value); }} options={scopes} width={190} />
           </div>
           {list(live, "Remembered", { title: "Nothing remembered yet", sub: "Tell the agent “remember that I prefer…”, or add something above." })}
         </>

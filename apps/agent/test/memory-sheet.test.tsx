@@ -25,7 +25,7 @@ const commits: Commit[] = [
 ];
 
 function make(settings: Record<string, unknown> = {}, memory: Partial<UiState["memory"]> = {}) {
-  const c = { mini: { settings }, exportMemory: vi.fn<(format: "markdown" | "json") => Promise<string>>(), closeMemory: vi.fn(), tidyMemory: vi.fn(async () => {}), undoTidy: vi.fn(async () => {}) };
+  const c = { mini: { settings }, addMemory: vi.fn<(text: string, opts: unknown) => Promise<boolean>>(), exportMemory: vi.fn<(format: "markdown" | "json") => Promise<string>>(), closeMemory: vi.fn(), tidyMemory: vi.fn(async () => {}), undoTidy: vi.fn(async () => {}) };
   const s = { memory: { open: true, loading: false, items: [], files, commits, personWide: false, ctx: {}, ...memory }, convs: [] };
   return { c, ui: <MemorySheet c={c as unknown as Controller} s={s as unknown as UiState} /> };
 }
@@ -79,6 +79,27 @@ describe("the Memory sheet's Files and History tabs", () => {
       expect(c.exportMemory.mock.calls).toEqual([["markdown"], ["json"]]);
       expect(download).toHaveBeenCalledTimes(1);
     } finally { download.mockRestore(); }
+  });
+
+  it("adds one reviewed Memory note and does not clear later typing on confirmation", async () => {
+    const { c, ui } = make();
+    let finish!: (ok: boolean) => void;
+    c.addMemory.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+    await show(ui);
+    const field = root.querySelector<HTMLInputElement>('input[placeholder="I prefer short answers"]')!;
+    const type = (text: string) => act(() => { field.value = text; field.dispatchEvent(new Event("input", { bubbles: true })); });
+    await type("First synthetic preference");
+    try {
+      await act(() => {
+        field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+        button("Add")!.click();
+      });
+      expect(c.addMemory).toHaveBeenCalledExactlyOnceWith("First synthetic preference", { type: "fact", scope: "workspace" });
+      await type("New private draft");
+      await act(async () => { finish(true); });
+      expect(field.value).toBe("New private draft");
+      expect(button("Add")?.disabled).toBe(false);
+    } finally { await act(async () => { finish?.(false); }); }
   });
 
   it("marks a note the tidy pass wrote as Tidied, and no other", async () => {
