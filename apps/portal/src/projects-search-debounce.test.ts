@@ -4,7 +4,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-const spy = vi.hoisted(() => ({ filterRows: vi.fn() }));
+const spy = vi.hoisted(() => ({ filterRows: vi.fn(), postCheckIn:vi.fn() }));
 vi.mock("./projects", async (orig) => {
   const real = await orig<typeof import("./projects")>();
   spy.filterRows.mockImplementation(real.filterRows);
@@ -13,6 +13,7 @@ vi.mock("./projects", async (orig) => {
 vi.mock("./portal", async (orig) => ({
   ...(await orig<typeof import("./portal")>()),
   orgTasks: async () => [], projects: async () => [], projectSummaries: async () => null,
+  projectUpdates:async () => [], postProjectUpdate:spy.postCheckIn,
 }));
 vi.mock("./session", async (orig) => ({
   ...(await orig<typeof import("./session")>()),
@@ -25,6 +26,9 @@ const session = {
 } as never;
 
 const { Projects } = await import("./sections/Projects");
+const { ProjectSheet } = await import("./sections/ProjectSheet");
+const { rollupProjects } = await import("./projects");
+import type { MeWorkspace } from "./types";
 const root = document.createElement("div");
 document.body.append(root);
 const advance = async (ms: number) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); };
@@ -47,4 +51,31 @@ it("filters once for a burst of keystrokes, after the pause", async () => {
   const after = spy.filterRows.mock.calls.slice(atMount);
   expect(after).toHaveLength(1);
   expect(after[0][1]).toMatchObject({ q: "payme" });
+});
+
+
+it("posts a project check-in only once and locks its reviewed contents until the reply", async () => {
+  const workspaces: MeWorkspace[] = [{ id:"ws_1", name:"Engineering", role:"admin", projects:[{ id:"p1", name:"Payments", role:"manager" }] }];
+  const row = rollupProjects({ workspaces, tasks:[], meId:"u1", today:"2026-12-08", orgAdmin:true })[0]!;
+  let finish!: () => void;
+  const gate = new Promise<void>(resolve => { finish = resolve; });
+  spy.postCheckIn.mockReturnValue(gate);
+  const onChanged = vi.fn(async () => {});
+  await act(() => render(h(ProjectSheet, { row, initialTab:"updates", tasks:[], today:"2026-12-08", onClose:() => {}, onChanged }), root));
+  const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label)!;
+  await advance(0);
+  await act(() => button("Post the first check-in").click());
+  const input = root.querySelector("textarea")!;
+  await act(() => { input.value = "Finished the synthetic review."; input.dispatchEvent(new Event("input", { bubbles:true })); });
+  try {
+    await act(() => {
+      const dialog = root.querySelector('[aria-modal="true"].dialog') ?? [...root.querySelectorAll('[role="dialog"]')].at(-1)!;
+      const post = [...dialog.querySelectorAll("button")].find(b => b.textContent?.trim() === "Post check-in")!;
+      post.click(); post.click();
+    });
+    expect(spy.postCheckIn.mock.calls).toEqual([["p1", { body:"Finished the synthetic review.", health:row.health }]]);
+    expect(input.disabled).toBe(true);
+  } finally { await act(async () => { finish(); await gate; }); }
+  await advance(0);
+  expect(onChanged).toHaveBeenCalledTimes(1);
 });
