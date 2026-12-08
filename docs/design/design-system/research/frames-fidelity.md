@@ -402,3 +402,7 @@ None needed. frames.browser.mjs CASES for ruler: I did not open them; if one pin
 
 ## Verified vs inferred
 Verified by measurement: foot, field, key, shadow (dark computed value), tracking, title rects/colours (mock agent pane vs lab), and a dark open screenshot (scratchpad/ruler/after-dark-open.png). Inferred by reading: status/caret, transitions of rows, coarse-pointer sizes, container-query crumb hiding, forced-colors. Not measured: 390px width, working-status state (lab did not show it).
+
+## Sheet: the `show` radius (mock 0, ours 24px), resolved
+
+This is a pairing error in the measuring script, not a styling difference. `scratchpad/sheet/cmp.mjs` paired the mock's `.bar .show` with the lab's `.mt-field`. In the mock, `.show` is a transparent title span *inside* the well (no fill, radius 0, 476.5×26). The lab's `.mt-field` is the well itself: it measures 555.5,718 492.5×48 with radius 24px and fill `--field`. That is exactly the mock's `.well` box (`matte.css:145`: height 48px, border-radius 24px, background var(--well)). The lab has no element that matches the mock's `.show`, because the hosted Browser field puts its title in `.bb-pill`, and that measures 15px/500 like the mock's `.show b`. The `well` row of the same diff reported 13px text because it measured `.mt-well[data-hosted]`, which has `display: contents`. The rendered text is in `.mt-field .bb-pill` at 15px. Nothing changed. The 24px literal is half of the 48px well height (a fixed pill shape), so it stays a literal and does not use the pack radius scalar.
