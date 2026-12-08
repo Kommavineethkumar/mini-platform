@@ -200,6 +200,11 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
     fixed.current = next;
     update(next);
   }, [draft, update]);
+  const onFixAll = useCallback((fs: Fix[]) => {
+    const next = fs.reduce(applyFix, draft);
+    fixed.current = next;
+    update(next);
+  }, [draft, update]);
   // A drafted project opens as its blueprint's draft. What was open is saved first, under its own blueprint.
   const applyDrafted = async (next: Draft, base: Draft): Promise<boolean> => {
     if (currentDraft.current !== base) return false;
@@ -349,7 +354,7 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
             ? <div class="panel">{previewMod ? <previewMod.PreviewPane draft={draft} theme={theme} onTheme={setTheme} active only="simulator" /> : <p class="muted pad" role="status">Loading preview…</p>}</div>
             : <EmptyPanel title="This app has no bot yet" body={b.offers.includes("bot") ? "Turn on the Bot surface to try its conversation here." : `${b.title} does not offer a bot. Pick a blueprint that does in Compose.`} action={b.offers.includes("bot") ? { label: "Add a bot", onClick: () => update(toggleSurface(draft, "bot", true)) } : undefined} />)}
 
-          {pane === "problems" && <div class="panel"><Problems issues={issues} onFix={onFix} /></div>}
+          {pane === "problems" && <div class="panel"><Problems issues={issues} onFix={onFix} onFixAll={onFixAll} /></div>}
 
           {showReadiness && <div class="panel">{ready && <ReadinessCard result={ready} onFix={onFix} />}</div>}
 

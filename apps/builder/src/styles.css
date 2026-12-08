@@ -177,6 +177,7 @@ select.inp { padding-right: var(--sp-2); }
 .problems, .ship { display: grid; gap: var(--sp-2); }
 .problems .cap-t, .ship .cap-t { padding: var(--sp-1) var(--sp-25) 0; }
 .pb-h { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); flex-wrap: wrap; }
+.pb-all { display: flex; }
 .pb-sum { display: inline-flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-sm); font-weight: var(--fw-semibold); padding-right: var(--sp-25); font-variant-numeric: tabular-nums; }
 .pb-sum.bad { color: var(--danger-ink); }
 .pb-sum.good { color: var(--ok-ink); }
