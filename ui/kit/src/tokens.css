@@ -523,7 +523,9 @@ button, [role="button"], [role="tab"], [role="menuitem"], [role="switch"], .btn,
 
 /* ---------------------------------------------------------------- toasts: a stack of up to three, the rest folded behind
    Collapsed: each one behind is 8 px lower and 4 % smaller; on hover or focus the stack fans out. Transforms only. */
-.mini-toasts { position: fixed; right: 16px; bottom: 16px; z-index: 80; width: min(420px, calc(100vw - 32px)); pointer-events: none; }
+/* Where toasts stack: a frame moves them clear of its own controls with --toast-right / --toast-bottom / --toast-left
+   (its safe area, default Classic's 16px from the corner and edges) and may narrow them with --toast-width. */
+.mini-toasts { position: fixed; right: var(--toast-right, 16px); bottom: var(--toast-bottom, 16px); z-index: 80; width: min(var(--toast-width, 420px), calc(100vw - var(--toast-right, 16px) - var(--toast-left, 16px))); pointer-events: none; }
 .mini-toasts.center { right: auto; left: 50%; transform: translateX(-50%); }
 .mini-toasts > .mini-toast { position: absolute; right: 0; bottom: 0; width: 100%; pointer-events: auto;
   transform: translateY(calc(var(--i) * -10px)) scale(calc(1 - var(--i) * .05)); opacity: var(--o, 1); transform-origin: bottom center;

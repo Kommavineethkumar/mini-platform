@@ -557,3 +557,17 @@ body { overscroll-behavior: none; }
 .first-run-choices { display: flex; gap: var(--sp-25); flex-wrap: wrap; justify-content: center; margin-top: var(--sp-2); }
 .first-run-btn { min-width: 120px; min-height: var(--hit, 36px); padding: var(--sp-2) 18px; border-radius: var(--r-lg); border: 1px solid var(--hair2); background: var(--ground); color: var(--ink); font: inherit; cursor: pointer; }
 .first-run-btn:hover { background: var(--sel); }
+
+/* Toasts clear each frame's own controls (kit .mini-toasts reads --toast-right / --toast-bottom / --toast-width).
+   Defaults measured from where each frame keeps controls along the bottom edge; a frame may override them in its folder. */
+:root[data-frame="island"] { --toast-bottom: 72px; } /* the island's split button and orb row sit centred on the bottom edge */
+@media (max-width: 700px) {
+  /* A narrow window: toasts start right of a frame's rail instead of covering its icons. */
+  :root[data-frame="lamp"] { --toast-left: 48px; }    /* the rail's icon column */
+  :root[data-frame="wall"] { --toast-left: 68px; }    /* the wall's button column */
+  :root[data-frame="ruler"] { --toast-left: 60px; }   /* the ruler's ticks and avatar */
+  :root[data-frame="leaf"] { --toast-left: 36px; }    /* the leaf's peeking tab */
+  :root[data-frame="sheet"] { --toast-left: 64px; --toast-bottom: 96px; } /* the side rail and the bottom bar */
+  :root[data-frame="island"] { --toast-bottom: 112px; } /* tab strip and orb row above the bottom edge */
+  :root[data-frame="dial"] { --toast-bottom: 84px; }   /* the dial hub, bottom left */
+}
