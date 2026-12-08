@@ -134,8 +134,14 @@ export function App() {
   const [focused, setFocused] = useState(false);
   const [pillOpen, setPillOpen] = useState(false);
   /** The project brief replaces the notes view while open; `briefShare` is a personal note waiting for the share confirmation. */
-  const [briefOpen, setBriefOpen] = useState(false);
+  const briefIdentity = JSON.stringify([ctx?.account, ctx?.org, ctx?.workspace, ctx?.project, scope?.key]);
+  const [briefOwner, setBriefOwner] = useState<string | null>(null);
+  const briefOpen = briefOwner === briefIdentity;
   const [briefShare, setBriefShare] = useState<{ title: string; text: string } | null>(null);
+  const closeBrief = () => { setBriefOwner(null); setBriefShare(null); };
+  useEffect(() => {
+    if (briefOwner !== null && !briefOpen) closeBrief();
+  }, [briefOwner, briefOpen]);
   const openBrief = useCallback(async () => {
     const c = collabApi();
     if (!c) throw new Error("The project brief needs a team workspace or project.");
@@ -941,7 +947,7 @@ export function App() {
             editingLabel={(id) => notes?.find((n) => n.id === id)?.title}
             open={pillOpen} onOpenChange={setPillOpen} />
           {team && !personalCopy && rs.peers.length > 0 && <PresenceStack peers={rs.peers} onOverflow={() => setPillOpen(true)} />}
-          {team && <Button size="sm" kind="ghost" icon="note" pressed={briefOpen} onClick={() => { setBriefShare(null); setBriefOpen(!briefOpen); }}>Project brief</Button>}
+          {team && <Button size="sm" kind="ghost" icon="note" pressed={briefOpen} onClick={() => { setBriefShare(null); setBriefOwner(briefOpen ? null : briefIdentity); }}>Project brief</Button>}
           <div class="sr-only" role="status" aria-live="polite">{said.polite}</div>
           <div class="sr-only" role="alert" aria-live="assertive">{said.assertive}</div>
         </header>
@@ -955,7 +961,7 @@ export function App() {
             setBriefShare(current => current === briefShare ? null : current);
             if (outcome === "cancelled") announce("Not shared. The note is still personal.");
           }}
-          onClose={() => { setBriefOpen(false); setBriefShare(null); }} />
+          onClose={closeBrief} />
       )}
       <div class="notes-main" style={team && briefOpen ? { display: "none" } : undefined}>
       {showList && (
@@ -1062,7 +1068,7 @@ export function App() {
                   </button>
                   <IconSwapButton icon="copy" activeIcon="check" label="Copy note Markdown" activeLabel="Copied note Markdown" onClick={copy} disabled={!draft} />
                   {team && personalCopy && current && (
-                    <Button size="sm" kind="ghost" haspopup="dialog" disabled={!draft.trim()} onClick={() => { setBriefShare({ title: draftTitle || "Untitled", text: draft }); setBriefOpen(true); }}>Share as project brief…</Button>
+                    <Button size="sm" kind="ghost" haspopup="dialog" disabled={!draft.trim()} onClick={() => { setBriefShare({ title: draftTitle || "Untitled", text: draft }); setBriefOwner(briefIdentity); }}>Share as project brief…</Button>
                   )}
                   {!readOnly && <IconButton icon="trash" label="Delete note" onClick={() => setConfirmDelete(true)} disabled={!current || deleting !== null} />}
                 </div>
