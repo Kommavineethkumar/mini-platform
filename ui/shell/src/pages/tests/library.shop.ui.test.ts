@@ -33,7 +33,7 @@ describe("the Library card's awning", () => {
   });
 
   it("shapes the card and its awning from named properties", () => {
-    const css = readFileSync(new URL("../library/library.css", import.meta.url), "utf8");
+    const css = readFileSync(`${process.cwd()}/src/pages/library/library.css`, "utf8");
     expect(css).toMatch(/\.lib-grid \.lib-card\s*\{[^}]*padding:\s*var\(--lb-pad-top\) var\(--lb-pad-x\) var\(--sp-25\)/);
     expect(css).toMatch(/border-radius:\s*var\(--r-md\) var\(--r-md\) var\(--r-lg\) var\(--r-lg\)/);
     expect(css).toMatch(/--lb-aw-height:\s*16px/);
