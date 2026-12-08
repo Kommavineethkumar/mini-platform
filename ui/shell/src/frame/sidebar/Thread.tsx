@@ -7,7 +7,7 @@
 import "./thread.css";
 import type { ComponentChildren } from "preact";
 import { useRef, useState } from "preact/hooks";
-import { AppIcon, Icon, rovingNext, shortcutTitle, useFlip } from "@mini/kit";
+import { AppIcon, Field, Icon, rovingNext, shortcutTitle, useFlip } from "@mini/kit";
 import { api } from "../../api/client";
 import { accentFor, accentPref, contrastPref } from "../../state/appearance";
 import { appLooks, effectiveLook } from "../../state/appLooks";
@@ -346,8 +346,7 @@ export function ThreadList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
     const hits = q ? m.rows.filter((r) => r.entry.title.toLowerCase().includes(q)) : m.rows;
     return (
       <>
-        <input type="search" class="sb-filter" aria-label="Filter tabs" placeholder="Filter tabs" value={tabQuery}
-          onInput={(e) => setTabQuery(e.currentTarget.value)} />
+        <div class="sb-filter"><Field type="search" icon="search" ariaLabel="Filter tabs" placeholder="Filter tabs" value={tabQuery} onInput={setTabQuery} /></div>
         {q && <div class="sb-sechead" role="status">{hits.length} of {m.rows.length} tabs match</div>}
         {hits.map((r) => rowOf(r.entry, "thread:tabs", dot(r)))}
         {m.earlier && (
