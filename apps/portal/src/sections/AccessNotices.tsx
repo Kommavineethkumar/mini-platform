@@ -14,9 +14,9 @@ export function NoticeCard({ n }: { n: AccessNotice }) {
         <b style={{ fontSize: 13.5 }}>{n.scopeName}</b>
         <Pill kind="danger">Removed</Pill>
       </div>
-      <div class="muted" style={{ fontSize: 11.5 }}>{n.scopeKind === "project" ? "Project" : "Workspace"} · You lost access</div>
+      <div class="muted" style={{ fontSize: "var(--pt-notice-meta-size)" }}>{n.scopeKind === "project" ? "Project" : "Workspace"} · You lost access</div>
       <div style={{ fontSize: "var(--fs-body)" }}>{n.message}</div>
-      <div class="muted" style={{ fontSize: 11.5 }}>{noticeMeta(n)}</div>
+      <div class="muted" style={{ fontSize: "var(--pt-notice-meta-size)" }}>{noticeMeta(n)}</div>
     </Card>
   );
 }

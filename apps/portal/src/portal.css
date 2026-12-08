@@ -15,6 +15,7 @@
 .portal-page {
   --pt-chip-pad-x: calc(var(--sp-25) + var(--sp-05) / 2); /* 11px */
   --pt-btn-radius: 9px; /* between --r-md and --r-lg */
+  --pt-notice-meta-size: 11.5px; /* between --fs-xs and --fs-sm */
   --pt-btn-weight: 550; /* between --fw-medium and --fw-semibold */
 }
 /* Buttons at the vision's size: 34px, a hairline border, 14px of side padding. Small and large keep the kit's sizes. */
