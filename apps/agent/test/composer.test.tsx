@@ -190,6 +190,50 @@ describe("hero starters go through the composer's own submission", () => {
     expect(t.drafts.get(undefined)).toBe("");
   });
 
+  it.each(["same words", "reopened chat", "unchanged", "failed command"] as const)("clears only the draft used for a delayed slash command (%s)", async (scenario) => {
+    const t = setup();
+    const versions = new Map<string | undefined, number>();
+    let revision = 0;
+    let finish!: (ok: boolean) => void;
+    const c = {
+      ...t.c,
+      setInteractionMode: vi.fn(),
+      draftRevision: (id?: string) => versions.get(id),
+      saveDraft: (id: string | undefined, text: string) => {
+        versions.set(id, ++revision);
+        t.drafts.set(id, text);
+      },
+      goalCommand: vi.fn(() => new Promise<boolean>((resolve) => { finish = resolve; })),
+    };
+    const open = (id: string) => act(async () => {
+      render(<Composer key={id} c={c as never} s={{ ...t.s, conv: { id } } as never} />, root);
+    });
+    await open("a");
+    await type("/goal show");
+    await act(() => { root.querySelector("textarea")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+    expect(c.goalCommand).toHaveBeenCalledExactlyOnceWith("show");
+    if (scenario === "same words") {
+      await type("");
+      await type("/goal show");
+    }
+    if (scenario === "reopened chat") {
+      await open("b");
+      await type("Another chat's words");
+      await open("a");
+      await type("Keep this newer draft");
+    }
+    await act(async () => { finish(scenario !== "failed command"); await Promise.resolve(); await Promise.resolve(); });
+    const expected = scenario === "unchanged" ? "" : scenario === "reopened chat" ? "Keep this newer draft" : "/goal show";
+    expect(root.querySelector("textarea")!.value).toBe(expected);
+    expect(t.drafts.get("a")).toBe(expected);
+    if (scenario === "reopened chat") expect(t.drafts.get("b")).toBe("Another chat's words");
+    await open("b");
+    await open("a");
+    await act(async () => { await Promise.resolve(); });
+    expect(root.querySelector("textarea")!.value).toBe(expected);
+    expect(t.c.send).not.toHaveBeenCalled();
+  });
+
   it("queues a starter behind a running turn instead of bypassing the follow-up choice", async () => {
     const t = setup({ ensemble: true, session: { running: true, queue: [] } });
     await show(t);
