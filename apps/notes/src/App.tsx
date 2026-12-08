@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini, type MiniCollab } from "@mini/sdk";
 import type { CollabScope } from "@mini/types";
-import { Badge, Banner, CollabStatusPill, PresenceStack, Segmented, useCollabRoom, Button, Dialog, Empty, EmptyPanel, ErrorNote, Field, Icon, IconButton, IconSwapButton, RewindScrubber, Skeleton, Spinner, Kbd, ago, inShell } from "@mini/kit";
+import { Badge, Banner, Chip, CollabStatusPill, PresenceStack, Segmented, useCollabRoom, Button, Dialog, Empty, EmptyPanel, ErrorNote, Field, Icon, IconButton, IconSwapButton, RewindScrubber, Skeleton, Spinner, Kbd, ago, inShell } from "@mini/kit";
 import { api, explain } from "./api";
 import { COPY_ROOM, NOTES_ROOM, NOTE_ENTRY_BYTES, arrangeNotes, askWhom, deniedSentence, modeSentence, roomStore, scopeName, validNote, type NotesArrangement, type NotesRoom, type NotesStore } from "./collab";
 import { CURRENT_REVISION, Note, NoteView, RevisionView, SearchHit, backlinksFor, buildAgentActionPrompt, extractActionItems, findNoteByTitle, hasTag, revisionTimeline, sortNotes, tagCounts, titleOf, toggleTaskLine } from "./core";
@@ -958,11 +958,9 @@ export function App() {
           {!inTrash && tags.length > 0 && (
             <div class="tags" role="group" aria-label="Filter by tag" data-mini-region="note-list/tags" data-mini-region-label="Tag filters">
               {tags.map((t) => (
-                <button key={t.tag} type="button" class={`chip tag-pill${tag === t.tag ? " on" : ""}`} aria-pressed={tag === t.tag} onClick={() => pickTag(t.tag)}>
-                  #{t.tag}{t.count > 0 && <span class="num tag-n">{t.count}</span>}
-                </button>
+                <Chip key={t.tag} pressed={tag === t.tag} count={t.count > 0 ? t.count : undefined} onClick={() => pickTag(t.tag)}>#{t.tag}</Chip>
               ))}
-              {tag && <button type="button" class="chip tag-clear" onClick={() => setTag(null)}><Icon name="x" size={10} /> Clear filter</button>}
+              {tag && <Chip icon="x" onClick={() => setTag(null)}>Clear filter</Chip>}
             </div>
           )}
           {error && <div class="pad"><ErrorNote error={error} /><div style={{ marginTop: "var(--sp-2)" }}><Button size="sm" icon="refresh" onClick={() => { setError(null); void load(); void loadTrash(inTrash); }}>Try again</Button></div></div>}
@@ -1080,7 +1078,7 @@ export function App() {
               {!previewing && backlinks.length > 0 && (
                 <nav class="backlinks" aria-label="Linked from" data-mini-region="editor/backlinks" data-mini-region-label="Backlinks">
                   <span class="backlinks-label"><Icon name="link" size={11} /> Linked from</span>
-                  {backlinks.map((n) => <button key={n.id} type="button" class="chip backlink" title={`Open “${n.title}”`} onClick={() => void openNote(n.id)}>{n.title}</button>)}
+                  {backlinks.map((n) => <Chip key={n.id} class="backlink" title={`Open “${n.title}”`} onClick={() => void openNote(n.id)}>{n.title}</Chip>)}
                 </nav>
               )}
               <div class="foot" role="status" data-mini-region="editor/status-bar" data-mini-region-label="Status bar">

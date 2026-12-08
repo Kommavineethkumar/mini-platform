@@ -86,11 +86,6 @@ body { overflow: hidden; background: var(--ground); }
 
 /* ---- Notes 2.0: tag pills, Trash, Write / Split / Preview, rendered Markdown, backlinks */
 .notes .tags { flex: none; display: flex; flex-wrap: wrap; gap: var(--sp-1); padding: 0 var(--sp-25) var(--sp-2); max-height: 84px; overflow: auto; }
-.notes .tag-pill, .notes .tag-clear, .notes .backlink { border: 0; display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--ink2); max-width: 100%; }
-.notes .tag-pill:hover, .notes .tag-clear:hover, .notes .backlink:hover { background: var(--hover); }
-.notes .tag-pill.on { background: var(--agent-wash); color: var(--ink); font-weight: var(--fw-semibold); }
-.notes .tag-n { color: var(--faint); font-size: var(--fs-micro); }
-.notes .tag-clear { background: transparent; color: var(--muted); }
 .notes .list-foot { flex: none; display: flex; padding: var(--sp-15) var(--sp-2); border-top: 1px solid var(--hair); }
 .notes .trash-open { gap: var(--sp-15); color: var(--muted); }
 .notes .trash-title { display: flex; align-items: center; gap: var(--sp-15); font-weight: var(--fw-semibold); font-size: var(--fs-body); }
@@ -136,7 +131,7 @@ body { overflow: hidden; background: var(--ground); }
 
 .notes .backlinks { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); padding: var(--sp-15) var(--sp-3); border-top: 1px solid var(--hair); max-height: 72px; overflow: auto; }
 .notes .backlinks-label { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--faint); margin-right: var(--sp-1); }
-.notes .backlink { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
+.notes .backlink { max-width: 220px; }
 
 /* Edit conflict banner: tokens only, so it follows the light and dark themes. */
 .notes .conflict { margin: var(--sp-2) var(--sp-3) 0; padding: var(--sp-25) var(--sp-3); border: 1px solid var(--danger-ink, var(--hair)); border-radius: var(--r-md); background: var(--wash); color: var(--ink); display: flex; flex-direction: column; gap: var(--sp-15); }
