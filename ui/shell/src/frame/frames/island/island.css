@@ -212,6 +212,12 @@
 }
 
 /* ───────────── a finger: every control in the island and the shelf is at least 44 by 44 ───────────── */
+/* Compact density (Settings › Appearance): the nav keys, the field's buttons and the shelf rows give up the 2px the kit's --hit and --row do;
+   the 44px well keeps its pill shape */
+:root[data-frame="island"][data-density="compact"][data-pointer="fine"] .is-nav .bb-left > button { width: calc(var(--hit) + 8px); height: calc(var(--hit) + 8px); }
+:root[data-frame="island"][data-density="compact"][data-pointer="fine"] .is-field .bb-right > button,
+:root[data-frame="island"][data-density="compact"][data-pointer="fine"] .is-field .bb-right .bb-btn { width: calc(var(--hit) + 4px); height: calc(var(--hit) + 4px); }
+:root[data-frame="island"][data-density="compact"][data-pointer="fine"] .is-row { height: calc(var(--row) + 16px); }
 :root[data-frame="island"][data-pointer="coarse"] :is(.is-ib, .is-x) { --hit: 44px; --is-x-margin: 0 -6px 0 -16px; }
 :root[data-frame="island"][data-pointer="coarse"] .is-add { --hit: 44px; }
 :root[data-frame="island"][data-pointer="coarse"] .is-row { grid-template-columns: 84px minmax(0, 1fr) 44px; }

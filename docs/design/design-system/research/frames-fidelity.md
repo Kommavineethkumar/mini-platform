@@ -406,3 +406,23 @@ Verified by measurement: foot, field, key, shadow (dark computed value), trackin
 ## Sheet: the `show` radius (mock 0, ours 24px), resolved
 
 This is a pairing error in the measuring script, not a styling difference. `scratchpad/sheet/cmp.mjs` paired the mock's `.bar .show` with the lab's `.mt-field`. In the mock, `.show` is a transparent title span *inside* the well (no fill, radius 0, 476.5×26). The lab's `.mt-field` is the well itself: it measures 555.5,718 492.5×48 with radius 24px and fill `--field`. That is exactly the mock's `.well` box (`matte.css:145`: height 48px, border-radius 24px, background var(--well)). The lab has no element that matches the mock's `.show`, because the hosted Browser field puts its title in `.bb-pill`, and that measures 15px/500 like the mock's `.show b`. The `well` row of the same diff reported 13px text because it measured `.mt-well[data-hosted]`, which has `display: contents`. The rendered text is in `.mt-field .bb-pill` at 15px. Nothing changed. The 24px literal is half of the 48px well height (a fixed pill shape), so it stays a literal and does not use the pack radius scalar.
+
+---
+
+# Theme customisation under each frame (rendered, not CSS review)
+
+Script: `scratchpad/custom.mjs`. For each pack it renders the frames lab at 1280×800, first in the default light state, then in dark (`dark=1`) with `data-accent="orange"` and `data-density="compact"` set on `<html>`. These are the attributes `state/appearance.ts` applies. I set them directly, because the lab page does not read the `mini.*` localStorage copies. Readings come from computed styles. Screenshots are `scratchpad/custom/<pack>-default-light.png` and `<pack>-dark-orange-compact.png`. I looked at the Tint and Spine renders myself.
+
+| Pack (frame) | `--accent` → orange | ground light → dark | `--row`/`--hit` | chrome button heights (sum) | chrome elements painted in the accent |
+|---|---|---|---|---|---|
+| night (lamp) | #1d4ed8 → #c2570a | #eaeff5 → #07080c | 28 → 26 | 798 → 788 | skip link only (no accent-coloured chrome at rest) |
+| tint (tint) | #5b4bdb → #c2570a | #ffffff → #1b1a21 | 28 → 26 | 1218 → 1172 (was unchanged before the fix below) | 16 |
+| shapes (wall) | #2a33c9 → #c2570a | #fbfaf5 → #0c0d1f | 28 → 26 | 1268 → 1258 | 7 |
+| poster (poster) | #0a0a0a → #c2570a | #ffffff → #0a0a0a | 28 → 26 | 1368 → 1360 | skip link only |
+| matte (sheet) | #0978d1 → #c2570a | #f2f2ef → #1e1f21 | 28 → 26 | 1630 → 1626 | skip link only |
+| spine (ruler) | #1c2cff → #c2570a | #ffffff → #0b0b0c | 28 → 26 | 1698 → 1688 | 12 |
+| pencil (leaf) | #c6302a → #c2570a | #f8f3e8 → #252624 | 28 → 26 | 1185 → 1175 | 13 |
+| pearl (island) | #16171a → #c2570a | #eceef2 → #0b0c0e | 28 → 26 | 1348 → 1338 (was unchanged before the fix below) | skip link only |
+| dial (dial) | #c2410c → #c2570a | #f4f4f2 → #131314 | 28 → 26 | 1228 → 1224 | 16 |
+
+Accent and light/dark reach every frame. In Night, Poster, Matte and Pearl, no chrome uses the accent at rest. Their mocks use ink for the selected state, so this matches the mocks (inferred from the mocks' CSS; not re-checked by hover or focus). **Defect found and fixed:** Tint and Pearl sized their chrome with the mock's fixed pixel values, so compact density changed nothing in them. Both now have compact-only rules (fine pointer) that take the kit's 2px off: `--tint-row: calc(var(--row) + 4px)`, `--tint-btn: calc(var(--icon-hit) + 4px)`, and for Island the nav keys, the field buttons and the shelf rows. The comfortable values and the coarse-pointer values are unchanged; the frames harness for both packs still passes. In the other frames, compact shrinks only the controls that use the kit's density tokens (about 4 to 10px in total), because their bar heights are the mock's fixed geometry. Text size and Classic vs Liquid Glass were not rendered.

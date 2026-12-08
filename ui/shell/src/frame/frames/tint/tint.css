@@ -213,6 +213,8 @@
 :root[data-frame="tint"] .tint-strip .ib { border-radius: var(--tint-r-md); }
 /* a finger: the strip's buttons are 44px at least, and the nav's width follows them from the same variable */
 :root[data-frame="tint"][data-pointer="coarse"] { --tint-btn: 44px; }
+/* Compact density (Settings › Appearance): rows and strip buttons give up the same 2px the kit's --row and --icon-hit do, keeping the mock's 4px over them */
+:root[data-frame="tint"][data-density="compact"][data-pointer="fine"] { --tint-row: calc(var(--row) + 4px); --tint-btn: calc(var(--icon-hit) + 4px); }
 :root[data-frame="tint"] .tint-nav { flex: none; display: flex; align-items: center; }
 /* one field: Browser's address, or the view's title */
 :root[data-frame="tint"] .tint-field {
