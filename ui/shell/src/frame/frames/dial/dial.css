@@ -4,10 +4,12 @@
      --m-ink3 → --faint, --m-accent → --sys-accent, --m-on-accent → --on-accent,
      --m-pop-shadow → 0 0 0 1px --x-pop-ring, 0 12px 34px --x-pop-drop (the pack's own two layers).
    The stage keeps the whole window, as the mock's does: the hub floats over the page's bottom-left corner. The mock gives its
-   pages 120px of bottom padding to keep clear of it, which the shell cannot impose on an app's page; so --frame-bottom stays 0. */
+   pages 120px of bottom padding to keep clear of it, which the shell cannot impose on an app's page; so the stage ends above the hub
+   instead (--frame-bottom: twice the hub's centre from the corner), else the hub covers what a page keeps at its bottom-left
+   (Settings' last nav rows, the Dashboard's composer). */
 
 :root[data-frame="dial"] {
-  --frame-left: 0px; --frame-top: 0px;
+  --frame-left: 0px; --frame-top: 0px; --frame-bottom: calc(var(--dl-c) * 2);
   --frame-seam: var(--hair); --frame-seam-held: var(--sys-accent); --frame-seam-inset: 0px; --frame-seam-width: 1px;
   --dl-pop: 0 0 0 1px var(--x-pop-ring), 0 12px 34px var(--x-pop-drop);
   --dl-ease: cubic-bezier(.2, .8, .2, 1);
