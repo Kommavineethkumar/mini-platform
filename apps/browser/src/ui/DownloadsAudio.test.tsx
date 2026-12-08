@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
+import type { Download } from "../core/downloads";
 
 const storage = new Map<string, unknown>();
 const cap = vi.fn(async () => ({}));
@@ -51,6 +52,41 @@ it("offers Reader for a completed PDF with a UUID path and handles unsupported c
   const d = live.noteDownload({ downloadId: "old", state: "started" }, { wvId: "old-page" });
   await expect(live.cancelDownload(d.id)).resolves.toBeUndefined();
   expect(live.downloads.value.find((row) => row.id === d.id)?.state).toBe("cancelled");
+});
+
+it.each(["Clear", "Remove old.pdf from the list"])("does not restore dismissed download history after a slow read (%s)", async (action) => {
+  const old = live.noteDownload({ downloadId: "old", state: "completed", suggestedFilename: "old.pdf" }, { wvId: "cr" });
+  const active = live.noteDownload({ downloadId: "running", state: "started", suggestedFilename: "ongoing.pdf" }, { wvId: "cr" });
+  const privateRow = live.noteDownload({ downloadId: "private", state: "started", suggestedFilename: "private.pdf" }, { wvId: "cr", private: true });
+  let finish!: (rows: Download[]) => void;
+  const slow = new Promise<Download[]>(resolve => { finish = resolve; });
+  const read = vi.spyOn(mini.kv, "get").mockImplementationOnce(() => slow);
+  await act(async () => { render(<DownloadsPopover x={0} y={0} onClose={() => {}} />, root); });
+  expect(read).toHaveBeenCalledWith("browser.downloads");
+  const control = [...document.body.querySelectorAll<HTMLButtonElement>("button")].find(b => b.getAttribute("aria-label") === action || b.textContent?.trim() === action)!;
+  await act(() => { control.click(); });
+  expect(live.downloads.value.map(r => r.id)).toEqual([privateRow.id, active.id]);
+  await act(async () => { finish([old]); await Promise.resolve(); });
+  expect(live.downloads.value.map(r => r.id)).toEqual([privateRow.id, active.id]);
+  expect(document.body.textContent).not.toContain("old.pdf");
+  const saved = storage.get("browser.downloads") as { id: string }[];
+  expect(saved.map(r => r.id)).toEqual([active.id]);
+});
+
+it("waits for a dismissal already saving when Downloads reopens", async () => {
+  const completed = live.noteDownload({ downloadId: "old", state: "completed", suggestedFilename: "old.pdf" }, {});
+  storage.set("browser.downloads", [completed]);
+  let finish!: () => void;
+  const delayed = new Promise<void>(resolve => { finish = resolve; });
+  vi.spyOn(mini.kv, "set").mockImplementationOnce(async (key, value) => { await delayed; storage.set(key, value); });
+  const read = vi.spyOn(mini.kv, "get");
+  live.removeDownload(completed.id);
+  await act(async () => { render(<DownloadsPopover x={0} y={0} onClose={() => {}} />, root); });
+  expect(read).not.toHaveBeenCalledWith("browser.downloads");
+  await act(async () => { finish(); await delayed; });
+  await vi.waitFor(() => expect(read).toHaveBeenCalledWith("browser.downloads"));
+  expect(live.downloads.value).toEqual([]);
+  expect(storage.get("browser.downloads")).toEqual([]);
 });
 
 it("toggles tab-strip audio, persists state, and exposes mute through the shared context/sidebar commands", async () => {
