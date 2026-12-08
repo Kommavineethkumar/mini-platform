@@ -1,6 +1,6 @@
 import { historyFor } from "../core/identity";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Icon, Kbd } from "@mini/kit";
+import { Chip, Icon, Kbd } from "@mini/kit";
 import { completion, suggest, type Suggestion } from "../core/suggest";
 import { displayUrl, fieldText, securityOf } from "../core/url";
 import { enterPick, resolveCommit } from "../core/omnibox";
@@ -109,7 +109,7 @@ export function Omnibox({ tab, engineBadge, apiRef, onGo, onBeside, onAsk, onSwi
           onBlur={() => { setTimeout(() => { setFocused(false); setEdited(false); }, 120); }}
           onInput={(e) => { setText((e.target as HTMLInputElement).value); setEdited(true); }}
           onKeyDown={onKey} />
-        {tab?.private && !focused && <span class="omni-tag">Private</span>}
+        {tab?.private && !focused && <Chip tone="private" size="sm" class="omni-tag">Private</Chip>}
         {engineBadge && !focused && <span class="omni-eng" title={`Opened in ${engineBadge}`}>{engineBadge}</span>}
       </div>
       {open && (
