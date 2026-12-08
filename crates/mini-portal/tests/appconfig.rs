@@ -289,3 +289,45 @@ fn a_team_shell_layout_is_written_per_workspace_and_project_and_stored_opaque() 
     assert_eq!(st, 400, "{e}");
     assert!(e["error"]["message"].as_str().unwrap().contains("is not a setting of Dashboard"), "{e}");
 }
+
+#[test]
+#[ignore = "requires offline-installed Portal UI dependencies and Corepack"]
+fn rendered_app_settings_keep_two_disposable_project_scopes_separate() {
+    let s = setup();
+    let (p, c, w) = (&s.p, &s.c, &s.c.w);
+    let other = p.ok(p.post(
+        &format!("/workspaces/{}/projects", w.support),
+        &w.op,
+        json!({"name": "Mini 1.4"}),
+    ));
+    let other_id = other["project"]["id"].as_str().unwrap();
+    let routes = [
+        (format!("/orgs/{}/apps/{APP}/config", w.org), "Organisation message"),
+        (format!("/projects/{}/apps/{APP}/config", w.project), "Engineering override"),
+        (format!("/projects/{other_id}/apps/{APP}/config"), "Support override"),
+    ];
+    for (route, message) in &routes {
+        p.ok(p.put(route, &w.op, json!({"values": {"motd": message}})));
+    }
+    let status = std::process::Command::new("corepack")
+        .args(["pnpm", "--filter", "@mini-app/portal", "exec", "vitest", "run",
+            "src/appsettings.test.ts", "-t", "same-named projects on a disposable Portal"])
+        .current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+        .env("MINI_P193_URL", &p.base).env("MINI_P193_ADMIN", &w.op)
+        .env("MINI_P193_VIEWER", &c.lena).env("MINI_P193_ORG", &w.org)
+        .env("MINI_P193_ENG", &w.eng).env("MINI_P193_SUPPORT", &w.support)
+        .env("MINI_P193_PROJECT", &w.project).env("MINI_P193_OTHER", other_id)
+        .status().unwrap();
+    assert!(status.success());
+    for (q, message) in [
+        ("".into(), "Organisation message"),
+        (format!("?workspace={}&project={}", w.eng, w.project), "One confirmed engineering save"),
+        (format!("?workspace={}&project={other_id}", w.support), "Support override"),
+    ] {
+        assert_eq!(cfg(&s, &w.op, &q)["values"]["motd"], message);
+    }
+    let audit = p.ok(p.get(&format!("/orgs/{}/audit?action=appconfig.update", w.org), &w.op));
+    let rows = audit["audit"].as_array().unwrap();
+    assert_eq!(rows.len(), 4);
+    assert_eq!(rows[0]["detail"]["scopeId"], w.project.as_str());
+}

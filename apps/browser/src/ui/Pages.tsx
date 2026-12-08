@@ -284,16 +284,46 @@ export function HistoryPage({ onOpen }: { onOpen(url: string, profile?: string):
 }
 
 export function BookmarksPage({ onOpen }: { onOpen(url: string): void }) {
-  const [folder, setFolder] = useState<string | "all" | "none">("all");
+  const [selectedFolder, setFolder] = useState("all");
   const [name, setName] = useState("");
+  const [creating, setCreating] = useState(false);
+  const [folderProblem, setFolderProblem] = useState("");
+  const [deletingFolder, setDeletingFolder] = useState(false);
+  const folderWrite = useRef(false);
   const b = bookmarks.value;
+  const folder = selectedFolder === "none" || b.folders.some(f => f.id === selectedFolder) ? selectedFolder : "all";
   const items = b.items.filter((x) => folder === "all" || (folder === "none" ? !x.folder : x.folder === folder));
   const nav = (id: string | "all" | "none", label: string, count: number) => (
     <button type="button" class="row" aria-current={folder === id ? "page" : undefined} onClick={() => setFolder(id)} style={{ border: 0, textAlign: "left", width: "100%", background: folder === id ? "var(--sel)" : "transparent", fontWeight: folder === id ? 600 : 400 }}>
       <Icon name={id === "all" ? "bookmark" : "folder"} size={14} /><span class="t">{label}</span><span class="muted" style={{ fontSize: 11.5 }}>{count}</span>
     </button>
   );
-  const addFolder = () => { if (!name.trim()) return; const n = name; setName(""); void mutateBookmarks((s) => bm.addFolder(s, uid("f"), n)); };
+  const addFolder = async () => {
+    if (folderWrite.current || !name.trim()) return;
+    folderWrite.current = true;
+    setCreating(true);
+    setFolderProblem("");
+    const id = uid("f");
+    try {
+      const next = await mutateBookmarks(s => bm.addFolder(s, id, name));
+      if (next.folders.some(f => f.id === id)) setName("");
+      else setFolderProblem("A folder with that name already exists.");
+    } catch {
+      setFolderProblem("Couldn’t save the folder. The name is still in the field.");
+    } finally {
+      folderWrite.current = false;
+      setCreating(false);
+    }
+  };
+  const removeFolder = async (id: string) => {
+    if (folderWrite.current) return;
+    folderWrite.current = true;
+    setDeletingFolder(true);
+    setFolderProblem("");
+    try { await mutateBookmarks(s => bm.removeFolder(s, id)); }
+    catch { setFolderProblem("Couldn’t delete the folder. Check that it’s still there before retrying."); }
+    finally { folderWrite.current = false; setDeletingFolder(false); }
+  };
   return (
     <div class="int"><div class="int-in" style={{ maxWidth: 960 }}>
       <PageHead icon="bookmark" title="Bookmarks" count={b.items.length} sub="mini://bookmarks" right={<ImportBookmarksButton />} />
@@ -304,10 +334,16 @@ export function BookmarksPage({ onOpen }: { onOpen(url: string): void }) {
           {b.folders.map((f) => (
             <div style={{ display: "flex", alignItems: "center" }} key={f.id}>
               <div style={{ flex: 1, minWidth: 0 }}>{nav(f.id, f.name, b.items.filter((x) => x.folder === f.id).length)}</div>
-              <IconButton icon="trash" label={`Delete folder ${f.name}`} size={13} onClick={() => { if (folder === f.id) setFolder("all"); void mutateBookmarks((s) => bm.removeFolder(s, f.id)); }} />
+              <IconButton icon="trash" label={`Delete folder ${f.name}`} size={13} disabled={creating || deletingFolder} onClick={() => void removeFolder(f.id)} />
             </div>
           ))}
-          <div style={{ marginTop: "var(--sp-2)" }}><Field value={name} onInput={setName} placeholder="New folder" onEnter={addFolder} trailing={<IconButton icon="plus" label="Add folder" onClick={addFolder} />} /></div>
+          <div style={{ marginTop: "var(--sp-2)" }}>
+            <Field value={name} onInput={setName} placeholder="New folder" disabled={creating}
+              onEnter={() => void addFolder()} trailing={<IconButton icon="plus" label="Add folder" disabled={creating || deletingFolder || !name.trim()} onClick={() => void addFolder()} />} />
+            {creating && <p role="status">Saving folder…</p>}
+            {deletingFolder && <p role="status">Deleting folder…</p>}
+            {folderProblem && <p role="alert">{folderProblem}</p>}
+          </div>
         </nav>
         <div style={{ flex: 1, minWidth: 0 }}>
           {!items.length && <Empty icon="bookmark" title="No bookmarks here" sub="Use the star in the address bar to bookmark the page you're on." />}

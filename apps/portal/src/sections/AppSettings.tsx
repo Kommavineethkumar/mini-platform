@@ -1,6 +1,6 @@
 // Admin > App settings: the settings an app declares in its manifest (`orgSettings`), set for the whole organisation and
 // overridden per workspace or project. Every value shows where it comes from; "Reset to inherited" removes an override.
-import { useEffect, useMemo, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, Empty, ErrorNote, Icon, Pill, Segmented, Select, TextArea, Toggle } from "@mini/kit";
 import * as api from "../portal";
 import { Async, Note, Page, confirmDialog, run, toast, useBusy, useResource, PageHead } from "../kitx";
@@ -88,7 +88,7 @@ function AppEditor({ app, onChanged }: { app: AppWithSettings; onChanged: () => 
       )}
       {!ready ? <Note>Choose a project to see its settings.</Note> : (
         // keyed by scope, so a scope never shows another scope's values while it loads
-        <ScopedConfig key={`${app.appId}:${level}:${targetId}`} app={app} level={level} wsId={wsId} projectId={projectId} scopeName={scopeName} targetId={targetId} onChanged={onChanged} />
+        <ScopedConfig key={JSON.stringify([s.account, org, app.appId, level, targetId, level === "project" ? wsId : null])} app={app} level={level} wsId={wsId} projectId={projectId} scopeName={scopeName} targetId={targetId} onChanged={onChanged} />
       )}
     </div>
   );
@@ -99,7 +99,13 @@ function ScopedConfig({ app, level, wsId, projectId, scopeName, targetId, onChan
   const org = bare(s.org.id);
   const scope = level === "org" ? {} : level === "workspace" ? { workspace: wsId } : { workspace: wsId, project: projectId };
   const res = useResource(() => api.appConfig(org, app.appId, scope), [org, app.appId, level, wsId, projectId]);
-  const refresh = async () => { await res.reload(); onChanged(); };
+  const active = useRef(false);
+  useLayoutEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
+  const refresh = async () => {
+    if (!active.current) return;
+    await res.reload();
+    if (active.current) onChanged();
+  };
   return <Async res={res} rows={5}>{(cfg) => <ConfigForm app={app} cfg={cfg} scopeName={scopeName} targetId={targetId} onSaved={refresh} />}</Async>;
 }
 
@@ -113,13 +119,36 @@ function ConfigForm({ app, cfg, scopeName, targetId, onSaved }: { app: AppWithSe
   const [edits, setEdits] = useState<Record<string, unknown>>({});
   const [problems, setProblems] = useState<Record<string, string>>({});
   const [busy, wrap] = useBusy();
+  const writing = useRef(false);
+  const active = useRef(false);
+  const canWrite = useRef(writable);
+  canWrite.current = writable;
+  useLayoutEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
+  const commit = async (values: Record<string, unknown>, done: string, clearEdit: () => void) => {
+    if (!active.current || !canWrite.current || writing.current) return;
+    writing.current = true;
+    try {
+      await wrap(async () => {
+        try { await api.putAppConfig(level, targetId, app.appId, values); }
+        catch (e) {
+          if (active.current) toast(toPortalError(e).message, "error");
+          return;
+        }
+        if (!active.current) return;
+        toast(done);
+        clearEdit();
+        await onSaved();
+      });
+    } finally { writing.current = false; }
+  };
   const pending = changedEdits(cfg, edits);
   const dirty = Object.keys(pending).length > 0;
 
-  const setEdit = (key: string, v: unknown) => { setEdits((e) => ({ ...e, [key]: v })); setProblems((p) => { const { [key]: _, ...rest } = p; return rest; }); };
+  const setEdit = (key: string, v: unknown) => { if (!writable || writing.current) return; setEdits((e) => ({ ...e, [key]: v })); setProblems((p) => { const { [key]: _, ...rest } = p; return rest; }); };
   const dropEdit = (key: string) => setEdits((e) => { const { [key]: _, ...rest } = e; return rest; });
 
   const save = async () => {
+    if (!writable || writing.current || !dirty) return;
     const out: Record<string, unknown> = {};
     const bad: Record<string, string> = {};
     for (const [k, raw] of Object.entries(pending)) {
@@ -129,12 +158,17 @@ function ConfigForm({ app, cfg, scopeName, targetId, onSaved }: { app: AppWithSe
     }
     setProblems(bad);
     if (Object.keys(bad).length) { toast("Fix the highlighted settings first.", "error"); return; }
-    await wrap(() => run({ done: `Saved for ${scopeName ?? "this scope"}` }, () => api.putAppConfig(level, targetId, app.appId, out), async () => { setEdits({}); await onSaved(); }));
+    await commit(out, `Saved for ${scopeName ?? "this scope"}`, () => setEdits({}));
   };
   const reset = async (def: OrgSetting) => {
+    if (!writable || writing.current) return;
     const ok = await confirmDialog({ title: `Reset "${def.title}" to inherited?`, body: `${scopeName ?? "This scope"} will use the value it inherits again. The value set here is removed.`, confirmLabel: "Reset", danger: false });
     if (!ok) return;
-    await wrap(() => run({ done: "Reset to inherited" }, () => api.putAppConfig(level, targetId, app.appId, { [def.key]: null }), async () => { dropEdit(def.key); await onSaved(); }));
+    if (!active.current || !canWrite.current) {
+      toast("The settings view or your access changed. Nothing was reset.", "error");
+      return;
+    }
+    await commit({ [def.key]: null }, "Reset to inherited", () => dropEdit(def.key));
   };
 
   const teamBoard = isTeamBoard(app.appId);
@@ -203,7 +237,7 @@ function SettingControl({ def, value, disabled, problem, onChange }: { def: OrgS
       return <input id={id} class="inp" type="number" step={def.type === "integer" ? 1 : "any"} min={def.min} max={def.max} disabled={disabled} aria-invalid={!!problem}
         value={value === undefined || value === null ? "" : String(value)} onInput={(e) => onChange((e.target as HTMLInputElement).value)} />;
     case "text":
-      return <TextArea value={String(value ?? "")} rows={3} onInput={onChange} />;
+      return <TextArea ariaLabel={def.title} value={String(value ?? "")} rows={3} disabled={disabled} onInput={onChange} />;
     case "json":
       return <JsonControl def={def} value={value} disabled={disabled} onChange={onChange} />;
     default:
@@ -218,6 +252,7 @@ function JsonControl({ def, value, disabled, onChange }: { def: OrgSetting; valu
   const [problem, setProblem] = useState<string | null>(null);
   const show = () => { setText(JSON.stringify(value ?? null, null, 2)); setProblem(null); setOpen(true); };
   const apply = () => {
+    if (disabled) return;
     const r = checkInput(def, text);
     if (!r.ok) { setProblem(r.problem); return; }
     onChange(r.value);
@@ -229,9 +264,9 @@ function JsonControl({ def, value, disabled, onChange }: { def: OrgSetting; valu
       {!open && <div><Button size="sm" kind="ghost" icon="code" disabled={disabled} onClick={show}>Advanced: edit JSON</Button></div>}
       {open && (
         <>
-          <TextArea mono rows={10} value={text} onInput={(v) => { setText(v); setProblem(null); }} />
+          <TextArea ariaLabel={`${def.title} JSON`} mono rows={10} value={text} disabled={disabled} onInput={(v) => { if (!disabled) { setText(v); setProblem(null); } }} />
           {problem && <div class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>{problem}</div>}
-          <div style={{ display: "flex", gap: "var(--sp-15)" }}><Button size="sm" kind="primary" onClick={apply}>Use this JSON</Button><Button size="sm" onClick={() => setOpen(false)}>Cancel</Button></div>
+          <div style={{ display: "flex", gap: "var(--sp-15)" }}><Button size="sm" kind="primary" disabled={disabled} onClick={apply}>Use this JSON</Button><Button size="sm" disabled={disabled} onClick={() => setOpen(false)}>Cancel</Button></div>
         </>
       )}
     </div>

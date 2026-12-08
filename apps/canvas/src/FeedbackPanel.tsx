@@ -46,6 +46,8 @@ export function FeedbackPanel(p: FeedbackProps) {
   const [problem, setProblem] = useState<string | null>(null);
   const liveRoom = useRef(room);
   liveRoom.current = room;
+  const liveFocus = useRef(focus);
+  liveFocus.current = focus;
   const [drafts, setDrafts] = useState<{ room: FeedbackRoom; frames: Map<ShapeId, string> } | null>(null);
   const draft = room && drafts?.room === room && focus ? drafts.frames.get(focus) ?? "" : "";
   const setDraft = (text: string, sentDraft?: string) => {
@@ -94,6 +96,7 @@ export function FeedbackPanel(p: FeedbackProps) {
     if (!room) return false;
     setProblem(null);
     try { await go(room); return true; } catch (e) {
+      if (liveRoom.current !== room || liveFocus.current !== focus) return false;
       setProblem(isCollabPermissionError(e) ? "Your access to this canvas is view only, so the comment was not saved." : explain(e));
       return false;
     }

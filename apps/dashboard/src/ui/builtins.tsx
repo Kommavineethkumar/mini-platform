@@ -3,7 +3,7 @@ import { mini } from "@mini/sdk";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Chip, EmptyPanel, Icon, LinkButton, Pill, Stat, ago } from "@mini/kit";
 import type { RequestsResult, ActivityRow, AppSummary } from "../client";
-import { activityTitle } from "../client";
+import { activityTitle, asDashError } from "../client";
 import type { QuickLink } from "../core/builtins";
 import { clock } from "../core/format";
 import type { Instance } from "../core/types";
@@ -83,19 +83,41 @@ function Greeting({ inst, preview }: { inst: Instance; preview?: boolean }) {
   const [text, setText] = useState("");
   const [status, setStatus] = useState<string | null>(null);
   const timer = useRef<number>();
-  const send = async (prompt: string) => {
+  const edit = useRef(0);
+  const sending = useRef(false);
+  const active = useRef(true);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    active.current = true;
+    return () => { active.current = false; window.clearTimeout(timer.current); };
+  }, []);
+  const send = async (prompt: string, typed = false) => {
     const p = prompt.trim();
-    if (!p || preview) return;
-    setText("");
+    if (!p || preview || sending.current) return;
+    sending.current = true;
+    setBusy(true);
+    window.clearTimeout(timer.current);
+    const sentEdit = edit.current;
+    const restore = () => { if (typed && edit.current === sentEdit) setText(prompt); };
+    if (typed) setText("");
     setStatus("Asking the Agent…");
     try {
       const how = await store.host.askAgent(p);
-      if (how === "cancelled") setText(p);
+      if (!active.current) return;
+      if (how === "cancelled") restore();
       else store.noteSetup("asked");
       setStatus(how === "intent" ? "Sent to the Agent." : how === "cancelled" ? null : how === "pending" ? "Waiting for your approval in Requests." : "Opened the Agent with your question.");
+    } catch (e) {
+      if (!active.current) return;
+      const error = asDashError(e);
+      setStatus(error.code === "not_found" ? "The Agent isn't installed. Install it from the Library to ask."
+        : error.code === "handoff_unconfirmed" ? error.message
+        : error.code === "request_denied" ? "The Agent request wasn’t approved." : "Couldn't reach the Agent. Try again.");
+      restore();
+    } finally {
+      sending.current = false;
+      if (active.current) { setBusy(false); timer.current = window.setTimeout(() => setStatus(null), 5000); }
     }
-    catch (e) { setStatus((e as { code?: string })?.code === "not_found" ? "The Agent isn't installed. Install it from the Library to ask." : "Couldn't reach the Agent. Try again."); setText(p); }
-    window.clearTimeout(timer.current); timer.current = window.setTimeout(() => setStatus(null), 5000);
   };
   return (
     <div class="greet">
@@ -103,15 +125,15 @@ function Greeting({ inst, preview }: { inst: Instance; preview?: boolean }) {
         <h2 class="g-hello">Good {c.part}{name ? `, ${name}` : ""}</h2>
         <span class="g-date num">{c.date} · {c.time}</span>
       </div>
-      <form class="composer" onSubmit={(e) => { e.preventDefault(); void send(text); }}>
-        <input class="c-in" value={text} placeholder="Ask the agent anything…" aria-label="Ask the agent anything" onInput={(e) => setText((e.target as HTMLInputElement).value)} maxLength={4000} />
+      <form class="composer" onSubmit={(e) => { e.preventDefault(); void send(text, true); }}>
+        <input class="c-in" value={text} placeholder="Ask the agent anything…" aria-label="Ask the agent anything" onInput={(e) => { edit.current++; setText(e.currentTarget.value); }} maxLength={4000} />
         <div class="c-bar">
           <div class="chips" role="group" aria-label="Suggestions">
-            {SUGGESTIONS.map((s) => <Chip key={s} onClick={() => void send(s)}>{s}</Chip>)}
+            {SUGGESTIONS.map((s) => <Chip key={s} disabled={preview || busy} onClick={() => void send(s)}>{s}</Chip>)}
           </div>
           <span class="g-status" role="status" aria-live="polite">{status}</span>
           <span class="c-spacer" />
-          <button type="submit" class="c-send" aria-label="Send to the agent" disabled={!text.trim()}><Icon name="up" size={14} stroke={1.8} /></button>
+          <button type="submit" class="c-send" aria-label="Send to the agent" disabled={preview || busy || !text.trim()}><Icon name="up" size={14} stroke={1.8} /></button>
         </div>
       </form>
     </div>

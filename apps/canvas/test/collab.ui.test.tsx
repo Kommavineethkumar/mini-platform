@@ -84,7 +84,7 @@ function merge(base: any, mine: any, theirs: any): unknown | null {
 /** One portal for every team room: numbers ops with its ifSeq and merge rules, and passes ops and presence on. */
 type Stored = { value?: unknown; seq: number; by: string; tomb?: true };
 /** Another room in the same workspace (the canvas's comments): its own entries, log and seq. */
-interface OtherRoom { log: WireOp[]; entries: Map<string, Stored>; driver: (ctx: CollabDriverContext) => CollabDriver; pause(): void; resume(): void; hold(user: string): void; release(user: string): void; status(status: "live" | "offline"): void; readonly waiting: number }
+interface OtherRoom { log: WireOp[]; entries: Map<string, Stored>; driver: (ctx: CollabDriverContext) => CollabDriver; pause(): void; resume(): void; refuseAfter(n: number): void; hold(user: string): void; release(user: string): void; status(status: "live" | "offline"): void; readonly waiting: number }
 function relay(name = "canvas") {
   let head = 0, paused = false, allowed = Infinity;
   const rooms = new Map<string, OtherRoom>();
@@ -2239,6 +2239,40 @@ describe("Comments on frames", () => {
     expect(field("Reply to Asha")?.value).toBe(target === "same thread" ? "Submitted reply" : "Private second-thread draft");
     expect(notes.entries().filter(e => e.value.kind === "reply").map(e => e.value))
       .toMatchObject([{ thread:original, text:"Submitted reply" }]);
+  });
+
+  it("keeps a delayed Canvas comment error off a different frame", async () => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf();
+    await mount(teamScope("member"));
+    await tick(40);
+    await pickFrame(1);
+    await vi.waitFor(() => expect(commentButton()?.disabled).toBe(false));
+    await click(commentButton());
+    await vi.waitFor(() => expect(field("Comment on Frame 1")).not.toBeNull());
+    await fillFrame(1, "First private draft");
+    const room = net.room(FEEDBACK_ROOM);
+    const send = (n: number) => click(must(field(`Comment on Frame ${n}`)?.closest("form")?.querySelector('button[type="submit"]'), "comment button"));
+    room.pause(); room.refuseAfter(0);
+    try {
+      await send(1);
+      expect(room.waiting).toBe(1);
+      await pickFrame(2);
+      await vi.waitFor(() => expect(field("Comment on Frame 2")).not.toBeNull());
+      await fillFrame(2, "Second private draft");
+    } finally { room.resume(); }
+    await tick(80);
+    expect(field("Comment on Frame 2")?.value).toBe("Second private draft");
+    expect(host.textContent).not.toContain("The portal refused these ops.");
+    expect(notes.entries()).toEqual([]);
+    await pickFrame(1);
+    expect(field("Comment on Frame 1")?.value).toBe("First private draft");
+    try {
+      await send(1);
+      await vi.waitFor(() => expect(host.textContent).toContain("The portal refused these ops."));
+      expect(notes.entries()).toEqual([]);
+    } finally { room.refuseAfter(Infinity); }
   });
 
   it("does not clear a different frame's draft when the first frame's send is acknowledged late", async () => {

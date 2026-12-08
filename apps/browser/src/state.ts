@@ -314,8 +314,8 @@ export function mutateBookmarks(fn: (s: BookmarksState) => BookmarksState) {
     let cur: BookmarksState;
     try { cur = (await mini.kv.get<BookmarksState>(KV.bookmarks)) ?? emptyBookmarks(); } catch { cur = bookmarks.value; }
     const next = fn(cur);
-    bookmarks.value = next;
     await mini.kv.set(KV.bookmarks, next);
+    bookmarks.value = next;
     return next;
   });
 }

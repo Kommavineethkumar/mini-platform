@@ -53,6 +53,45 @@ const draw = (s: InstanceType<typeof Store>, d: BriefingInput | undefined = data
 const button = (re: RegExp) => [...root.querySelectorAll("button")].find((b) => re.test(b.getAttribute("aria-label") ?? b.textContent ?? "")) as HTMLButtonElement | undefined;
 const row = (id: string) => [...root.querySelectorAll(".td-i")].find((li) => li.querySelector(".li-t")?.textContent === id)!;
 
+describe("Dashboard Ask the Agent", () => {
+  const input = () => root.querySelector<HTMLInputElement>('[aria-label="Ask the agent anything"]')!;
+  const type = (value: string) => act(() => { const el = input(); el.value = value; el.dispatchEvent(new Event("input", { bubbles:true })); });
+  const submit = () => input().form!.dispatchEvent(new Event("submit", { bubbles:true, cancelable:true }));
+  const mountAsk = async (askAgent: HostApi["askAgent"]) => {
+    const s = new Store({ host:host({ askAgent }), kv });
+    await s.load();
+    await act(() => render(<StoreCtx.Provider value={s}><BuiltinView inst={{ id:"g", ref:{ t:"builtin", id:"greeting" }, size:"xl" }}
+      id="greeting" state={{ status:"ok" }} /></StoreCtx.Provider>, root));
+    return s;
+  };
+
+  it("sends only one request and does not replace a newer draft when the old handoff is cancelled", async () => {
+    let finish!: (v: "cancelled") => void;
+    const ask = vi.fn(() => new Promise<"cancelled">(resolve => { finish = resolve; }));
+    const s = await mountAsk(ask);
+    try {
+      await type("My first question");
+      await act(() => { submit(); submit(); });
+      expect(ask.mock.calls).toEqual([["My first question"]]);
+      await type("My next private question");
+      await act(async () => { finish("cancelled"); await Promise.resolve(); });
+      expect(input().value).toBe("My next private question");
+      expect(ask).toHaveBeenCalledTimes(1);
+    } finally { s.dispose(); }
+  });
+
+  it("does not discard a typed draft when a suggestion is selected", async () => {
+    const ask = vi.fn(async () => "intent" as const);
+    const s = await mountAsk(ask);
+    try {
+      await type("Leave this draft here");
+      await act(() => button(/^What needs my attention today/)!.click());
+      expect(input().value).toBe("Leave this draft here");
+      expect(ask.mock.calls).toEqual([["What needs my attention today?"]]);
+    } finally { s.dispose(); }
+  });
+});
+
 describe("Today card", () => {
   it("draws six labelled lines with a status badge each", async () => {
     const s = new Store({ host: host(), kv }); await s.load();
