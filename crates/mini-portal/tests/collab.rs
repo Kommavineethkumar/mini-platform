@@ -548,6 +548,7 @@ fn walkthrough_share_receipt_is_exact_private_and_restart_safe() {
     let room = project_room(&c, "walkthrough-share-receipts").replace(APP, "dev.mini.browser");
     let action = format!("{room}/walkthrough-share");
     let receipt_path = |id: &str| format!("{room}/walkthrough-share-receipt?operationId={id}");
+    let probe = format!("{room}/walkthrough-share-receipt?probe=1");
     let original_id = "test-walkthrough-first";
     let later_id = "test-walkthrough-later";
     let missing = "test-walkthrough-missing";
@@ -563,6 +564,11 @@ fn walkthrough_share_receipt_is_exact_private_and_restart_safe() {
     let share = |head: i64, id: &str, url: &str| json!({"expectedEpoch":epoch,"expectedHead":head,
         "started":12,"url":url,"title":"Page text is not a receipt","highlight":"Selection is not a receipt","operationId":id});
     assert_eq!(p.get(&receipt_path(original_id), &c.rahul).0, 404);
+    assert_eq!(p.ok(p.get(&probe, &c.rahul)), json!({"walkthroughShareReceiptVersion":1,"started":12,"expectedEpoch":epoch,"head":2}));
+    assert_eq!(p.get(&probe, &c.priya).0, 404);
+    assert_eq!(p.get(&format!("{probe}&operationId={original_id}"), &c.rahul).0, 400);
+    assert_eq!(p.get(&probe.replace("probe=1", "probe=2"), &c.rahul).0, 400);
+    assert_eq!(p.ok(p.get(&room, &c.priya))["head"], 2);
     let first = p.ok(p.post(&action, &c.rahul, share(2, original_id, "https://example.test/first")));
     let second_token = p.ok(p.call("POST", "/auth/login", None,
         Some(json!({"email":"rahul@acme.test","password":"correct horse"}))))["token"].as_str().unwrap().to_owned();
@@ -590,6 +596,8 @@ fn walkthrough_share_receipt_is_exact_private_and_restart_safe() {
     assert_ne!(reopened["walkthroughEpoch"], epoch);
     assert_eq!(p.ok(p.get(&receipt_path(original_id), &c.rahul)), exact);
     assert_eq!(p.ok(p.get(&receipt_path(later_id), &c.rahul))["stepSeq"], 2);
+    assert_eq!(p.ok(p.get(&probe, &c.rahul)), json!({"walkthroughShareReceiptVersion":1,"started":12,
+        "expectedEpoch":reopened["walkthroughEpoch"],"head":4}));
     assert_eq!(p.ok(p.get(&room, &c.priya))["head"], 4);
     // Only the exact historical acknowledgement expires; checking it does not touch the room.
     rusqlite::Connection::open(dir.path().join("portal.db")).unwrap()
@@ -603,6 +611,10 @@ fn walkthrough_share_receipt_is_exact_private_and_restart_safe() {
     assert_eq!(p.get(&receipt_path(later_id), &c.rahul).0, 404);
 
     // A restored copy taken before the share cannot claim the operation or publish anything.
+    let end = format!("{room}/walkthrough-end");
+    p.ok(p.post(&end, &c.rahul, json!({"expectedEpoch":reopened["walkthroughEpoch"],"expectedHead":5,"started":42})));
+    assert_eq!(p.get(&probe, &c.rahul).0, 404);
+
     let restored = start_at(snapshot.path(), false, vec![]);
     assert_eq!(restored.get(&receipt_path(original_id), &c.rahul).0, 404);
     assert_eq!(restored.get(&receipt_path(later_id), &c.rahul).0, 404);

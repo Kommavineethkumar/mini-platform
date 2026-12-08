@@ -607,11 +607,15 @@ async fn collab_forward(
             path.push_str(&format!("/{a}/{}?seal={}", enc(workshop), enc(seal)));
         }
         Some(a) if a == "walkthrough-share-receipt" => {
-            // Match Portal's opaque operation ID format. Forward only this query field.
-            let operation = text("operationId").filter(|s| (16..=80).contains(&s.len())
-                && s.bytes().all(|c| c.is_ascii_alphanumeric() || b"_-".contains(&c)))
-                .ok_or_else(|| err(ErrorCode::InvalidInput, "A valid walkthrough share operation id is required."))?;
-            path.push_str(&format!("/{a}?operationId={}", enc(operation)));
+            // Forward one exact query mode, never a room write or arbitrary user-supplied query fields.
+            match (q.get("operationId"), q.get("probe").map(String::as_str)) {
+                (Some(operation), None) if (16..=80).contains(&operation.len())
+                    && operation.bytes().all(|c| c.is_ascii_alphanumeric() || b"_-".contains(&c)) => {
+                    path.push_str(&format!("/{a}?operationId={}", enc(operation)));
+                }
+                (None, Some("1")) => path.push_str(&format!("/{a}?probe=1")),
+                _ => return Err(err(ErrorCode::InvalidInput, "Use a walkthrough share operation id or a capability probe, not both.")),
+            }
         }
         Some(a) => path.push_str(&format!("/{a}")),
         None => {
@@ -3078,6 +3082,15 @@ mod tests {
         assert_eq!(forwarded, json!({"method":"GET",
             "path":"/portal/v1/orgs/org_1/collab/project/prj_1/dev.mini.browser/walkthrough-review/walkthrough-share-receipt?operationId=p184_first_exact_step",
             "auth":"Bearer ptok","body":null}));
+        let probe = format!("{receipt_path}?{identity}&probe=1&title=private");
+        let (status, forwarded) = call("GET", probe.clone(), browser.clone(), None).await;
+        assert_eq!(status, 200);
+        assert_eq!(forwarded, json!({"method":"GET",
+            "path":"/portal/v1/orgs/org_1/collab/project/prj_1/dev.mini.browser/walkthrough-review/walkthrough-share-receipt?probe=1",
+            "auth":"Bearer ptok","body":null}));
+        assert_eq!(call("GET", format!("{probe}&operationId=p184_first_exact_step"), browser.clone(), None).await.0, 400);
+        assert_eq!(call("GET", probe.replace("probe=1", "probe=0"), browser.clone(), None).await.0, 400);
+        assert_eq!(call("GET", format!("{probe}&app_id=dev.mini.browser"), app.clone(), None).await.0, 404);
         let (browser_runner, _) = host.state.mint_token(TokenKind::AgentRun, Some("dev.mini.browser"), None, json!({}), None).unwrap();
         for wrong in [browser_runner, app.clone(), shell.clone()] {
             assert_eq!(call("GET", format!("{receipt}&app_id=dev.mini.browser"), wrong, None).await.0, 404);

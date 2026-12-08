@@ -4273,8 +4273,9 @@ async fn collab_walkthrough_share_receipt(
     Path(p): Path<collab::RoomPath>,
     Query(q): Query<collab::WalkthroughShareReceiptQuery>,
 ) -> Response {
+    let epoch = s.events().epoch();
     private_json_response(s.store.read(move |tx|
-        collab::read_walkthrough_share_receipt(tx, &c.user, &p, &q.operation_id)).await)
+        collab::read_walkthrough_share_receipt(tx, &c.user, &p, q, epoch)).await)
 }
 
 async fn collab_walkthrough_remove_guest(
