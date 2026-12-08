@@ -857,11 +857,16 @@ async fn browser_with_logins(t: &T) -> (String, String, String) {
 }
 
 /// Answers the first request the shell sees (the person allows the fill, like any credential use).
+/// A credential use is high risk, so the request can only allow it once (TRUST-HOST); a lasting yes
+/// is a rule the person makes in Settings.
 async fn approve_when_asked(t: &T) -> Value {
     for _ in 0..100 {
         let (_, list) = t.sh("GET", "/api/v1/requests?status=pending", None).await;
         if let Some(r) = list.as_array().and_then(|a| a.first()) {
-            let (st, d) = t.decide(r["id"].as_str().unwrap(), json!({"decision": "allow_always"})).await;
+            let id = r["id"].as_str().unwrap();
+            let (st, d) = t.decide(id, json!({"decision": "allow_always"})).await;
+            assert_eq!((st, d["error"]["detail"]["reason"].as_str()), (400, Some("lasting_needs_ledger")), "{d}");
+            let (st, d) = t.decide(id, json!({"decision": "allow_once"})).await;
             assert_eq!(st, 200, "{d}");
             return r.clone();
         }
@@ -880,6 +885,9 @@ async fn http_auth_fill_checks_the_site_and_the_item_before_anything_is_sent() {
     assert_eq!(asked["kind"], "credential", "{asked}");
     assert_eq!(st, 403, "{r}");
     assert_eq!(r["error"]["detail"]["reason"], "site_mismatch", "a login for another site is refused: {r}");
+    // The lasting yes, made in Settings, so the checks below are not asked again.
+    let (st, rule) = t.sh("POST", "/api/v1/rules", Some(json!({"actorKind": "any", "actionPattern": "cap:vault.fill", "where": "*", "decision": "allow"}))).await;
+    assert_eq!(st, 200, "{rule}");
     let (st, r) = fill(&item, "intranet.example.evil.test").await;
     assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (403, Some("site_mismatch")), "{r}");
     let (st, _) = fill(&item, "evil.test").await;
@@ -909,6 +917,9 @@ async fn http_auth_prompt_is_answered_by_the_host_without_the_app_seeing_the_pas
         assert_eq!(seen[0].1["requestId"], "auth_7");
         assert_eq!((seen[0].1["username"].as_str(), seen[0].1["password"].as_str(), seen[0].1["appId"].as_str()), (Some("ada"), Some("hunter2-correct-horse"), Some("dev.test.browser")));
     }
+    // The lasting yes, made in Settings: later fills are not asked.
+    let (st, rule) = t.sh("POST", "/api/v1/rules", Some(json!({"actorKind": "any", "actionPattern": "cap:vault.fill", "where": "*", "decision": "allow"}))).await;
+    assert_eq!(st, 200, "{rule}");
     let (st, _) = fill("wiki.intranet.example").await;
     assert_eq!(st, 200, "subdomains of the login's site are fine");
     let (_, act) = t.sh("GET", "/api/v1/activity?limit=100", None).await;

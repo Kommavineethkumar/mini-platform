@@ -252,6 +252,7 @@ fn notes_pkg(dir: &Path) -> PathBuf {
             {"id": "notes.list.v1", "title": "List notes", "sideEffect": "none", "handler": "worker"},
             {"id": "notes.purge.v1", "title": "Delete all notes", "input": {"type": "object", "properties": {"url": {"type": "string"}}}, "sideEffect": "destructive", "handler": "worker"},
             {"id": "notes.share.v1", "title": "Share a note", "input": {"type": "object", "properties": {"url": {"type": "string"}}}, "sideEffect": "external", "handler": "worker"},
+            {"id": "notes.sync.v1", "title": "Sync notes", "input": {"type": "object", "properties": {"url": {"type": "string"}}}, "sideEffect": "external", "handler": "worker"},
             {"id": "notes.focus.v1", "title": "Focus a note", "sideEffect": "none", "handler": "ui"}
         ],
         "capabilities": [
@@ -715,23 +716,35 @@ async fn agents_rules_modes_requests() {
     assert_eq!(st, 200);
     let (st, _) = t.post("/api/v1/actions/invoke", &t.shell, json!({ "action": "notes.purge.v1" })).await;
     assert_eq!(st, 403);
-    // allow_always creates a rule
+    // Share and delete never get a lasting yes from a decision (Trust: `lasting_needs_ledger`); the request stays open.
     let (_, r) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "notes.share.v1", "input": {} })).await;
     let rid = r["request"].as_str().unwrap().to_string();
-    t.post(&format!("/api/v1/requests/{rid}/decide"), &t.shell, json!({ "decision": "allow_always" })).await;
+    let (st, e) = t.post(&format!("/api/v1/requests/{rid}/decide"), &t.shell, json!({ "decision": "allow_always" })).await;
+    assert_eq!((st, e["error"]["detail"]["reason"].as_str()), (400, Some("lasting_needs_ledger")), "{e}");
     let (_, rules) = t.get("/api/v1/rules", &t.shell).await;
-    assert!(rules.as_array().unwrap().iter().any(|r| r["actionPattern"] == "notes.share.v1" && r["decision"] == "allow" && r["actorKind"] == "external"));
-    let (st, _) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "notes.share.v1", "input": {} })).await;
-    assert_eq!(st, 200);
-    // limits {where: "site"} narrows the allow_always rule to the request's site (S3)
-    let (st, r) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "notes.purge.v1", "input": { "url": "https://ok.example.net/a" } })).await;
+    assert!(!rules.as_array().unwrap().iter().any(|r| r["actionPattern"] == "notes.share.v1" && r["decision"] == "allow"));
+    // limits {where: "site"} narrows the allow_always rule to the request's site (S3), and the rule ends
+    let (st, r) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "notes.sync.v1", "input": { "url": "https://ok.example.net/a" } })).await;
     assert_eq!(st, 202, "{r}");
     let rid = r["request"].as_str().unwrap().to_string();
-    t.post(&format!("/api/v1/requests/{rid}/decide"), &t.shell, json!({ "decision": "allow_always", "limits": { "where": "site", "expiresInMs": 3600000 } })).await;
-    let (st, _) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "notes.purge.v1", "input": { "url": "https://ok.example.net/b" } })).await;
+    let (st, d) = t.post(&format!("/api/v1/requests/{rid}/decide"), &t.shell, json!({ "decision": "allow_always", "limits": { "where": "site", "expiresInMs": 3600000 } })).await;
+    assert_eq!(st, 200, "{d}");
+    let (st, _) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "notes.sync.v1", "input": { "url": "https://ok.example.net/b" } })).await;
     assert_eq!(st, 200);
-    let (st, _) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "notes.purge.v1", "input": { "url": "https://other.example.net/b" } })).await;
+    let (st, r) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "notes.sync.v1", "input": { "url": "https://other.example.net/b" } })).await;
     assert_eq!(st, 202);
+    // allow_always creates a rule, anywhere, that ends (30 days for a medium edit) and says where it came from
+    let rid = r["request"].as_str().unwrap().to_string();
+    let (st, d) = t.post(&format!("/api/v1/requests/{rid}/decide"), &t.shell, json!({ "decision": "allow_always" })).await;
+    assert_eq!(st, 200, "{d}");
+    let (_, rules) = t.get("/api/v1/rules", &t.shell).await;
+    let made = rules.as_array().unwrap().iter().find(|r| r["actionPattern"] == "notes.sync.v1" && r["where"] == "*").cloned().expect("a rule");
+    assert_eq!((made["decision"].as_str(), made["actorKind"].as_str(), made["kind"].as_str()), (Some("allow"), Some("external"), Some("edit")), "{made}");
+    assert_eq!(made["createdFrom"]["requestId"], rid.as_str());
+    let month = 30 * 86_400_000i64;
+    assert!((made["expiresAt"].as_i64().unwrap() - mini_contract::now_ms() - month).abs() < 60_000, "{made}");
+    let (st, _) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "notes.sync.v1", "input": { "url": "https://any.example.org/b" } })).await;
+    assert_eq!(st, 200);
     // rule editing
     let rule_id = rule["id"].as_str().unwrap();
     let (st, r) = call("PATCH", t.url(&format!("/api/v1/rules/{rule_id}")), Some(t.shell.clone()), Some(json!({ "decision": "deny" }))).await;

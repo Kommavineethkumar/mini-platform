@@ -74,6 +74,8 @@ pub mod sidebar;
 pub mod skills;
 pub mod state;
 pub mod surfaces; // AK7: the person's surface picker, status data, surface tokens
+pub mod trust; // Trust ledger: read model, revoke and restore (TRUST-HOST.md)
+pub mod trust_model; // Trust: kind, risk and how long a yes lasts
 pub mod sysread; // AK7b: `system.read`
 pub mod updates;
 pub mod usage; // AK10: local usage counters for widget suggestions

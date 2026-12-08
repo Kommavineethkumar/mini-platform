@@ -120,6 +120,9 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/grants/{id}", delete(delete_grant))
         .route("/rules", get(list_rules).post(create_rule))
         .route("/rules/{id}", patch(update_rule).delete(delete_rule))
+        .route("/trust", get(list_trust))
+        .route("/trust/{id}/revoke", post(revoke_trust))
+        .route("/trust/{id}/restore", post(restore_trust))
         .route("/requests", get(list_requests))
         .route("/requests/{id}", get(get_request))
         .route("/requests/{id}/wait", get(wait_request))
@@ -1758,11 +1761,22 @@ fn check_rule_fields(actor_kind: &str, pattern: &str) -> Result<(), ApiError> {
     Ok(())
 }
 
+/// `rules.changed` and, alongside it, `trust.changed` (every rule is a Trust line).
+fn rules_changed(s: &S, id: &str) {
+    s.emit(Event::new("rules.changed", json!({ "rule": id })));
+    s.emit(Event::new("trust.changed", json!({ "line": format!("rule:{id}") })));
+}
+
 async fn create_rule(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
     c.need_shell()?;
     let actor_kind = b["actorKind"].as_str().unwrap_or("agent").to_string();
     let pattern = b["actionPattern"].as_str().unwrap_or_default().to_string();
     check_rule_fields(&actor_kind, &pattern)?;
+    let now = now_ms();
+    let expires_at = match &b["expiresAt"] {
+        Value::Null => None,
+        v => Some(v.as_i64().filter(|at| *at > now).ok_or_else(|| err(ErrorCode::InvalidInput, "expiresAt must be a time in the future (ms)"))?),
+    };
     let rule = Rule {
         id: new_id("rule"),
         actor_kind,
@@ -1771,11 +1785,14 @@ async fn create_rule(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>
         decision: parse_rule_decision(&b["decision"])?,
         scope: serde_json::from_value(b["scope"].clone()).ok(),
         source: "local".into(),
-        created_at: now_ms(),
+        created_at: now,
+        expires_at,
+        created_from: Some(mini_contract::RuleOrigin { request_id: None, via: Some("settings".into()) }),
+        kind: None,
     };
     s.store.rule_insert(&rule)?;
     s.log(&Actor::User, None, "rule.created", Some(&rule.action_pattern), format!("Rule: {} {} → {:?}", rule.actor_kind, rule.action_pattern, rule.decision).to_lowercase(), "ok", to_value(&rule), None, None);
-    s.emit(Event::new("rules.changed", json!({ "rule": rule.id })));
+    rules_changed(&s, &rule.id);
     ok(to_value(&rule))
 }
 
@@ -1802,7 +1819,7 @@ async fn update_rule(State(s): State<S>, c: Caller, Path(id): Path<String>, Json
     }
     check_rule_fields(&rule.actor_kind, &rule.action_pattern)?;
     s.store.rule_update(&rule)?;
-    s.emit(Event::new("rules.changed", json!({ "rule": rule.id })));
+    rules_changed(&s, &rule.id);
     ok(to_value(&rule))
 }
 
@@ -1813,8 +1830,26 @@ async fn delete_rule(State(s): State<S>, c: Caller, Path(id): Path<String>) -> A
         return Err(forbidden("This rule comes from your organization and cannot be removed here."));
     }
     s.store.rule_delete(&id)?;
-    s.emit(Event::new("rules.changed", json!({ "rule": id })));
+    rules_changed(&s, &id);
     ok(json!({}))
+}
+
+// ---------------------------------------------------------------- trust (TRUST-HOST.md)
+
+async fn list_trust(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    let blocks = q.get("include").is_some_and(|v| v.split(',').any(|x| x.trim() == "blocks"));
+    ok(off_worker(move || Ok(json!({ "lines": to_value(&crate::trust::lines(&s, blocks)?) }))).await?)
+}
+
+async fn revoke_trust(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    ok(off_worker(move || Ok(json!({ "line": to_value(&crate::trust::revoke(&s, &id)?) }))).await?)
+}
+
+async fn restore_trust(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    ok(off_worker(move || Ok(json!({ "line": to_value(&crate::trust::restore(&s, &id)?) }))).await?)
 }
 
 // ---------------------------------------------------------------- requests

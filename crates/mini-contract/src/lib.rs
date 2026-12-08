@@ -1030,7 +1030,69 @@ pub struct Rule {
     /// `local` or `org:<orgId>` (locked)
     pub source: String,
     pub created_at: i64,
+    /// When the rule stops applying (ms epoch). `None`: no end (a legacy local rule, or an org rule).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<i64>,
+    /// Where the rule came from: the request it was made from and the surface it was decided on, or `settings`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_from: Option<RuleOrigin>,
+    /// The kind the host worked out when the rule was made from a request.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<ActionKind>,
 }
+
+/// Where a rule was made (Trust, TRUST-HOST.md).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct RuleOrigin {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request_id: Option<String>,
+    /// A decide surface (`menubar`, `island`), or `settings` for the rules API.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub via: Option<String>,
+}
+
+/// What an action does, in the approval card's vocabulary (TRUST-SPEC.md 5.3).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "snake_case")]
+pub enum ActionKind {
+    Send,
+    Pay,
+    Delete,
+    Edit,
+    Run,
+    Site,
+    Share,
+    Install,
+    Guest,
+    Credential,
+    Connect,
+    Update,
+    Other,
+}
+
+impl ActionKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ActionKind::Send => "send",
+            ActionKind::Pay => "pay",
+            ActionKind::Delete => "delete",
+            ActionKind::Edit => "edit",
+            ActionKind::Run => "run",
+            ActionKind::Site => "site",
+            ActionKind::Share => "share",
+            ActionKind::Install => "install",
+            ActionKind::Guest => "guest",
+            ActionKind::Credential => "credential",
+            ActionKind::Connect => "connect",
+            ActionKind::Update => "update",
+            ActionKind::Other => "other",
+        }
+    }
+}
+
+/// The longest a task yes (`allow_task`, `allow_task_site`, `allow_task_where`) lives: 8 hours from the decision.
+pub const TASK_YES_MAX_MS: i64 = 8 * 60 * 60 * 1000;
 
 fn star() -> String {
     "*".into()
@@ -1063,8 +1125,12 @@ pub enum RequestStatus {
 pub enum Decision {
     AllowOnce,
     AllowTask,
-    /// Allow the action for the rest of the task on the request's site only (CONTRACT § 4, H6b).
+    /// Allow the action for the rest of the task on the request's site only (CONTRACT § 4, H6b). An alias of
+    /// `allow_task_where` that only binds to a site.
     AllowTaskSite,
+    /// Allow the action for the rest of the task at the request's place only (`detail.bind`: a site, a folder or one
+    /// recipient).
+    AllowTaskWhere,
     AllowAlways,
     /// The person's answer to a `question` request (stored at `detail.answer`).
     Answer,

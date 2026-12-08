@@ -1,0 +1,95 @@
+# Trust: the host contract (spec steps 5 to 8)
+
+This is the contract between the Rust host and the shell for the host half of [TRUST-SPEC.md](TRUST-SPEC.md). It covers spec steps 5 (lasting yeses with ends), 6 (bound task yeses and caps), 7 (the read model) and 8 (revoke and restore). It does not cover step 2 (`card.rs`), 8's "Add a line", 9b/9c (earned leash), 10 (harness), 11 (guests) or 12 (phone, Portal, Dashboard). Defaults for the open questions are those in [DECISIONS.md](DECISIONS.md) (T1 to T13).
+
+## Types (mini-contract and sdk/types)
+
+- `Decision` gains `allow_task_where`: a task yes bound to the request's place (`detail.bind`). `allow_task_site` stays as an alias that only binds to a site.
+- `Rule` gains optional fields, all skipped when absent so old rows and org policy rules parse unchanged:
+  - `expiresAt?: number` (ms epoch). Replaces kv `core:rule-expiry/<ruleId>`, which is migrated into it once and then removed.
+  - `createdFrom?: { requestId?: string; via?: string }` (`via` is a decide surface, or `"settings"` for the rules API).
+  - `kind?: ActionKind` (the kind the host worked out when the rule was made from a request).
+- The store keeps these in two new `rules` columns: `expires_at INTEGER` and `meta_json TEXT` (created-from and kind).
+
+## The host's model (crates/mini-host/src/trust_model.rs)
+
+- `kind_of(request)`: the same order and word sets as `kindOf` in `ui/shell/src/state/trustModel.ts`.
+- `command_risk(cmd)`: the same lists as `commandRisk` there. Unknown is high.
+- `effective_risk(request, kind)`: `max(request.risk, floor)`, where pay and credential are high, and run uses `command_risk` of the command it can see (`detail.input.command` or `cmd`), high when none.
+- `expiry_for(risk)`: low 90 days default and longest, medium 30 days, high none (a lasting yes at high risk is never made from a decision).
+- `TASK_YES_MAX_MS` = 8 hours.
+
+## Request detail on an action that asks
+
+`detail.bind = { kind: "site" | "path" | "recipient", value: string }` when the host can name the place:
+- `site`: `site_for_action` (lower-case host).
+- `path`: the declared `path` or `cwd` input, as given.
+- `recipient`: a declared `to`, `recipient` or `email` input that is exactly one address (a string, or a list of one), lower-cased. More than one recipient, or none, means no bind.
+
+## Decide
+
+`POST /api/v1/requests/{id}/decide` keeps its shape. `limits` is now `{ expiresInMs?, where?: "site" | "any", whereValue? }`.
+
+`allow_always`:
+- Refused with `invalid_input`, `detail.reason = "lasting_needs_ledger"`, when the kind is send, pay, delete, share or install, or the effective risk is high.
+- The rule always ends: `expiresInMs` is clamped to the longest for the risk, and a missing one takes the default. Capability grants made from a request end the same way.
+- `whereValue` binds the rule to a place: it must equal the request's `detail.where` or be a parent of it (an ancestor folder of a path; a parent domain of a host), otherwise `invalid_input` with `reason = "where_not_a_parent"`. `where: "site"` keeps binding to the request's own place.
+- An org admin's decision (`by = "org:<id>"`) decides the one request and creates no local rule (T7).
+- The rule records `createdFrom { requestId, via }` and `kind`.
+
+Task yeses (`allow_task`, `allow_task_site`, `allow_task_where`), for requests other than a harness's own permission asks (those wait for spec step 10):
+- Refused with `reason = "task_yes_not_offered"` at high effective risk, and for pay and install.
+- An unbound `allow_task` is refused for send, delete and share with `reason = "task_yes_needs_place"`.
+- `allow_task_where` needs an action in a task with `detail.bind`, otherwise `reason = "no_place_to_bind"`.
+
+## Enforcement
+
+- `live_rules` drops a rule once `expiresAt` has passed. It writes a tombstone (kv `core:trust-ended/<lineId>`, kept 30 days), logs an activity row `trust.expired` and emits `trust.changed`. It never deletes silently.
+- An `allow_task_where` covers a later call by the same actor, for the same action, in the same task, whose place matches: a site exactly (case-insensitive, `shop.example` never covers `www.shop.example`); a path equal to the bound path or inside it (`bound + "/"`); a recipient exactly, and only a call with that single recipient.
+- Every task yes ends 8 hours after it was given, at its own `expiresInMs` if sooner, when its task ends, or when it is struck (`detail.revokedAt`).
+- A call allowed by a rule notes `approvedBy: "rule:<id>"` in its activity detail, and kv `core:trust-use/<lineId>` keeps `{ uses, lastUsedAt }`.
+
+## The read model
+
+`GET /api/v1/trust?include=blocks` returns `{ lines: TrustLine[] }`, at most 500 lines. Without `include=blocks` only allow lines are listed.
+
+```ts
+interface TrustLine {
+  id: string;                         // "rule:<id>" | "req:<id>" | "grant:<id>"
+  ref: { store: "rule" | "request" | "grant"; id: string };
+  source: "you" | "task" | "guest" | "org" | "app";
+  decision: "allow" | "ask" | "deny";
+  who: { kind: "agent" | "external" | "any" | "user" | "app"; name: string; id?: string };
+  kind: ActionKind;
+  action: string;                     // "mail.send.v1", "notes.*", "cap:vault.fill"
+  where: string;                      // "*" or the place
+  whereLabel: string;                 // the place, or "Anywhere"
+  scope: { kind: "everywhere" | "workspace" | "project" | "task"; id?: string; label: string };
+  risk: Risk;
+  givenAt: number;
+  givenVia?: string;
+  expiresAt: number | null;           // null: no end (only legacy local rules and org lines)
+  endsWith?: "task" | "time";
+  legacy?: boolean;                   // a local allow rule made before yeses had an end
+  revocable: "now" | "admin-only";
+  locked?: { orgId: string };
+  status: "active" | "expiring" | "revoked";  // expiring: ends within 3 days
+  revokedAt?: number;
+  createdFrom?: { requestId?: string; via?: string };
+  uses?: number;
+  lastUsedAt?: number;
+}
+```
+
+- Rules: `org:<id>` source is `org`, locked, `admin-only`; actor kind `external` is `guest`; the rest is `you`.
+- Allowed task yeses that are still alive are `task` lines, with `endsWith: "task"` and `expiresAt` = the sooner of the 8-hour cap and their own limit.
+- Grants made from a request (`grantedBy: "request"`) are `app` lines.
+- Lines struck within the last 30 days are listed with `status: "revoked"`.
+- Order: org lines first, then the soonest end (no end last), then the newest.
+- `trust.changed` is emitted whenever a line appears, ends, is struck or restored, and alongside every `rules.changed`.
+
+## Revoke and restore
+
+- `POST /api/v1/trust/{lineId}/revoke`: for a rule or grant, deletes it and keeps a tombstone in kv `core:trust-revoked/<lineId>` for 30 days; for a task yes, sets `detail.revokedAt`. Org lines are refused (`forbidden`). Logs `trust.revoked`. Returns `{ line }`.
+- `POST /api/v1/trust/{lineId}/restore`: within 30 days, puts the rule or grant back with its original id and end. If it ended while struck, refused with `conflict`, `reason = "expired_while_struck"`. A task yes is restored while its task lives. Logs `trust.restored`. Returns `{ line }`.
+- Only the person (the shell, with the same authority as the rules API) may call these.
