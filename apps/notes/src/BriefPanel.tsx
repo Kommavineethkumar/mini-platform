@@ -217,6 +217,7 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose, initialEdit,
   }
 
   function onEditorKey(e: KeyboardEvent) {
+    if (e.isComposing || e.keyCode === 229) return;
     if (e.key === "Escape" && !busy && !savingEdit.current) { e.preventDefault(); announce("Edit cancelled; nothing was saved."); stopEdit(); }
     else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void save(); }
   }

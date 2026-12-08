@@ -80,6 +80,37 @@ describe("brief screen", () => {
     expect(host.textContent).toContain("Edit cancelled");
   });
 
+  it.each([
+    { eventKey: "Escape", isComposing: true, keyCode: 0 },
+    { eventKey: "Enter", isComposing: true, keyCode: 0 },
+    { eventKey: "Enter", isComposing: false, keyCode: 229 },
+  ])("leaves $eventKey to the input method (composing=$isComposing, keyCode=$keyCode)", async ({ eventKey, isComposing, keyCode }) => {
+    const { ada, ben, portal } = await team();
+    const a = await mount(ada);
+    const b = await mount(ben);
+    await act(() => { button(a.host, "Edit Goal").click(); });
+    const area = must(a.host.querySelector<HTMLTextAreaElement>(".brief-editor textarea"));
+    area.focus();
+    await type(area, "更新した目標");
+    const before = portal.log.length;
+    const composing = new KeyboardEvent("keydown", { key: eventKey, ctrlKey: eventKey === "Enter", isComposing, bubbles: true, cancelable: true });
+    Object.defineProperty(composing, "keyCode", { value: keyCode });
+    await act(() => { area.dispatchEvent(composing); });
+    await settle();
+
+    expect(composing.defaultPrevented).toBe(false);
+    expect(a.host.querySelector(".brief-editor textarea")).toBe(area);
+    expect(document.activeElement).toBe(area);
+    expect(area.value).toBe("更新した目標");
+    expect(portal.log).toHaveLength(before);
+    expect(orderedSections(b.room())[0]?.body).toBe("Ship the beta.");
+
+    await key(area, "Enter", { ctrlKey: true });
+    await settle();
+    expect(portal.log).toHaveLength(before + 1);
+    expect(orderedSections(b.room())[0]?.body).toBe("更新した目標");
+  });
+
   it("does not announce a boundary shortcut as a moved shared section", async () => {
     const { portal, ada, ben } = await team();
     const a = await mount(ada);
