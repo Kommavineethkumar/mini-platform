@@ -54,6 +54,9 @@ export function WorkshopPanel(p: WorkshopProps) {
   const readOnly = !room || state.readOnly;
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [startDraft, setStartDraft] = useState<{ key: string; title: string }>();
+  const starting = useRef(false);
+  const startKey = JSON.stringify([room?.scope.key, me.id]);
 
   /** Write my own workshop entry: a refusal is said, never swallowed. */
   const save = async (next: Session, what: string): Promise<boolean> => {
@@ -63,7 +66,21 @@ export function WorkshopPanel(p: WorkshopProps) {
     catch (e) { setProblem(isCollabPermissionError(e) ? `Your role on this board is view-only, so you cannot ${what}.` : `Could not ${what}: ${explain(e)}`); return false; }
     finally { setBusy(false); }
   };
-  const start = (title: string) => save(newSession(newId(), title, me, Date.now()), "start a workshop");
+  const start = async () => {
+    if (starting.current || busy || readOnly || !starter || startDraft?.key !== startKey || !startDraft.title.trim()) return;
+    starting.current = true;
+    try {
+      if (await save(newSession(newId(), startDraft.title, me, Date.now()), "start a workshop")) {
+        setStartDraft(d => d === startDraft ? undefined : d);
+      }
+    } finally { starting.current = false; }
+  };
+  const startForm = {
+    allowed: starter && !readOnly, busy,
+    title: startDraft?.key === startKey ? startDraft.title : "",
+    onTitle: (title: string) => setStartDraft({ key: startKey, title }),
+    onStart: start,
+  };
 
   return (
     <aside class="chat workshop" aria-label="Workshop" data-mini-region="inspector" data-mini-region-label="Workshop">
@@ -79,7 +96,7 @@ export function WorkshopPanel(p: WorkshopProps) {
       {room && state.status === "loading" && <p class="chat-note"><Spinner /> Loading the workshop…</p>}
       {room && state.status !== "loading" && (
         <div class="wk-body">
-          {!session && <Start allowed={starter} busy={busy} onStart={start} />}
+          {!session && <Start {...startForm} />}
           {session && (
             <>
               <h2 class="wk-title">{session.title}</h2>
@@ -119,7 +136,7 @@ export function WorkshopPanel(p: WorkshopProps) {
                   try { void save(advance(current, entries, Date.now()), "move the workshop on"); }
                   catch (e) { setProblem(explain(e)); }
                 }} />}
-              {session.stage === "published" && starter && <Start allowed again busy={busy} onStart={start} />}
+              {session.stage === "published" && starter && <Start {...startForm} again />}
             </>
           )}
         </div>
@@ -128,13 +145,13 @@ export function WorkshopPanel(p: WorkshopProps) {
   );
 }
 
-function Start(p: { allowed: boolean; again?: boolean; busy: boolean; onStart(title: string): Promise<boolean> }) {
-  const [title, setTitle] = useState("");
+function Start(p: { allowed: boolean; again?: boolean; busy: boolean; title: string; onTitle(title: string): void; onStart(): Promise<void> }) {
+  const { title } = p;
   if (!p.allowed) return <p class="chat-note" role="status">No workshop is running on this board. A teammate who can edit the board can start one.</p>;
   return (
-    <form class="wk-form" onSubmit={(e) => { e.preventDefault(); if (title.trim()) void p.onStart(title).then((ok) => ok && setTitle("")); }}>
+    <form class="wk-form" onSubmit={(e) => { e.preventDefault(); if (!p.busy && title.trim()) void p.onStart(); }}>
       <label class="wk-field"><span>What should the team decide?</span>
-        <input value={title} maxLength={LIMITS.title} placeholder="Which onboarding fix do we ship first?" onInput={(e) => setTitle(e.currentTarget.value)} />
+        <input value={title} maxLength={LIMITS.title} placeholder="Which onboarding fix do we ship first?" readOnly={p.busy} onInput={(e) => { if (!p.busy) p.onTitle(e.currentTarget.value); }} />
       </label>
       <Button type="submit" kind="primary" size="sm" disabled={p.busy || !title.trim()}>{p.again ? "Start a new workshop" : "Start workshop"}</Button>
     </form>

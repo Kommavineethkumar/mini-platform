@@ -1484,3 +1484,34 @@ if (portalUrl) it("recovers one committed Canvas workshop through two sessions o
   expect(decision.notes).toContain(`(task ${follow.id})`);
   expect(sessionIn(net)?.publication).toMatchObject({ state: "published", decisionTask: { id: decision.id }, tasks: [{ id: follow.id }] });
 });
+
+it("keeps a private workshop title when the optimistic start is refused", async () => {
+  const net = relay();
+  const a = await join(net, "admin", asha);
+  const b = await join(net, "member", ben);
+  const workshop = net.room(WORKSHOP_ROOM);
+  const title = "Can we improve onboarding without more setup?";
+  const input = () => a.host.querySelector<HTMLInputElement>(".wk-form input");
+  await a.type(".wk-form input", title);
+  workshop.pause();
+  workshop.refuseAfter(0);
+  try {
+    const form = must(input()?.form, "start workshop form");
+    await act(() => {
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+    await vi.waitFor(() => expect(workshop.waiting).toBeGreaterThan(0));
+    expect(b.text()).not.toContain(title);
+    workshop.resume();
+    await vi.waitFor(() => expect(a.text()).toContain("Could not start a workshop"));
+    expect(sessionIn(net)).toBeNull();
+    expect(input()?.value).toBe(title);
+    expect(b.text()).not.toContain(title);
+    workshop.refuseAfter(Infinity);
+    await a.click("Start workshop");
+    await vi.waitFor(() => expect(b.text()).toContain(title));
+    expect(sessionIn(net)?.title).toBe(title);
+    expect(workshop.log).toHaveLength(1);
+  } finally { workshop.resume(); }
+});
