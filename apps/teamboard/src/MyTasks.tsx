@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { Badge, Button, Empty, ErrorNote, Icon, IconButton, Skeleton, inShell } from "@mini/kit";
 import { userAddress } from "@mini/types";
@@ -23,23 +23,43 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
   const [adding, setAdding] = useState(false);
   const submission = useRef(false);
 
+  const scope = useMemo(() => ({ active: false, ticket: 0, loaded: false }), [api]);
+  useLayoutEffect(() => {
+    scope.active = true;
+    return () => { scope.active = false; scope.ticket++; };
+  }, [scope]);
+
   const load = useCallback(async (silent = false) => {
-    try { const list = await api.orgTasks({ assignee: "me" }); setTasks(list); setError(null); void publishSidebar(list, ctx); }
-    catch (e) { if (!silent) { setError(explain(e)); setTasks((t) => t ?? []); } }
-  }, [api]);
+    if (!scope.active) return;
+    const ticket = ++scope.ticket;
+    const current = () => scope.active && ticket === scope.ticket;
+    try {
+      const list = await api.orgTasks({ assignee: "me" });
+      if (!current()) return;
+      scope.loaded = true;
+      setTasks(list);
+      setError(null);
+      void publishSidebar(list, ctx);
+    } catch (e) {
+      if (current() && (!silent || !scope.loaded)) {
+        setError(explain(e));
+        setTasks((t) => t ?? []);
+      }
+    }
+  }, [api, scope]);
 
   // a task assigned to me, moved or finished anywhere in the organisation shows up as it happens
   const live = useLiveSync({ enabled: true, scope: { account: ctx.account, orgId: bare(ctx.org) }, onChange: () => void load(true) });
 
   useEffect(() => {
     void load();
-    whoAmI(ctx.account ?? "").then((u) => setMeId(u.id)).catch(() => {});
-    api.board({ assignee: "me" }).then((b) => setCanWrite(b.can.write)).catch(() => {});
+    whoAmI(ctx.account ?? "").then((u) => { if (scope.active) setMeId(u.id); }).catch(() => {});
+    api.board({ assignee: "me" }).then((b) => { if (scope.active) setCanWrite(b.can.write); }).catch(() => {});
     const onFocus = () => void load(true);
     window.addEventListener("focus", onFocus);
     const offVis = mini.on("visibility", (v) => { if (v) void load(true); });
     return () => { window.removeEventListener("focus", onFocus); offVis(); };
-  }, [load]);
+  }, [load, scope]);
   // polling stays as the safety net: slower while live events flow, and idle while the panel is hidden
   useEffect(() => {
     // No timer at all while the shell has this pane parked; the resume handlers above reload once when it is shown, then the cadence resumes.
@@ -65,14 +85,15 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
 
   const add = async () => {
     const title = text.trim();
-    if (!title || submission.current || !meId || !canWrite) return;
+    if (!scope.active || !title || submission.current || !meId || !canWrite) return;
     submission.current = true;
     setAdding(true);
     try {
       await api.createTask({ title, assignee: userAddress(meId) });
+      if (!scope.active) return;
       setText("");
       await load(true);
-    } catch (e) { mini.ui.toast(explain(e)); }
+    } catch (e) { if (scope.active) mini.ui.toast(explain(e)); }
     finally { submission.current = false; setAdding(false); }
   };
 
