@@ -58,7 +58,7 @@ export const LABS: readonly Lab[] = [
   },
 ];
 
-export const labById = (id: LabId): Lab => LABS.find((l) => l.id === id)!;
+export const labById = (id: LabId): Lab | undefined => LABS.find((l) => l.id === id);
 
 /** A switch value as stored: only `true` is on. */
 export const labOn = (v: unknown): boolean => v === true;
