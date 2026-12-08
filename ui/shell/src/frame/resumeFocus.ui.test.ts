@@ -9,7 +9,7 @@ import { PALETTE_COMMANDS, COMMANDS } from "./commands";
 import { SHORTCUTS } from "./Overlays";
 import { politeText } from "../state/announce";
 import { noteRestore } from "../state/restoreFocus";
-import { apps, firstRunChoice, layout, resumeInfo, resumeStripEnabled, sidebarHidden, sidebarSheet } from "../state/store";
+import { apps, firstRunChoice, focusedId, layout, resumeInfo, resumeStripEnabled, sidebarHidden, sidebarSheet } from "../state/store";
 import { emptyLayout } from "../state/layout";
 
 vi.mock("./layer/FrameLayer", () => ({ FrameLayer: () => null }));
@@ -86,7 +86,7 @@ it("is off when the setting is off", () => {
 
 it("announces a restore once and not again on re-render", async () => {
   act(() => render(h(ResumeStrip, {}), root));
-  act(() => { noteRestore("Restored 3 panes: Browser, Editor, Agent. Focus is on the active pane."); });
+  act(() => { noteRestore("Restored 3 panes: Browser, Editor, Agent."); });
   act(() => { vi.advanceTimersByTime(400); });
   await Promise.resolve();
   expect(politeText.value).toContain("Restored 3 panes");
@@ -95,6 +95,48 @@ it("announces a restore once and not again on re-render", async () => {
   act(() => { vi.advanceTimersByTime(400); });
   await Promise.resolve();
   expect(politeText.value).toBe("");
+});
+
+it.each(["before announcement", "while waiting for the pane", "after focus left a field"])("preserves a user-focused field after a restore (%s)", async (when) => {
+  const view = { id: "restored-view", appId: "dev.mini.browser", viewId: "main", slot: "pane" as const };
+  layout.value = { ...emptyLayout(), items: [view] };
+  focusedId.value = view.id;
+  const pane = document.createElement("iframe");
+  pane.srcdoc = "";
+  pane.dataset.item = view.id;
+  const field = document.createElement("input");
+  root.after(field);
+  try {
+    act(() => render(h(ResumeStrip, {}), root));
+    act(() => { noteRestore("Restored 1 pane: Browser."); });
+    if (when === "while waiting for the pane") act(() => { vi.advanceTimersByTime(350); });
+    field.focus();
+    field.value = "keep typing here";
+    if (when === "after focus left a field") field.blur();
+    root.after(pane);
+    act(() => { vi.advanceTimersByTime(350); });
+    await Promise.resolve();
+    expect(politeText.value).toContain("Restored 1 pane");
+    expect(document.activeElement).toBe(when === "after focus left a field" ? document.body : field);
+    expect(field.value).toBe("keep typing here");
+  } finally { pane.remove(); field.remove(); layout.value = emptyLayout(); focusedId.value = null; }
+});
+
+it("still focuses an untouched restored pane when its frame appears", () => {
+  const view = { id: "restored-view", appId: "dev.mini.browser", viewId: "main", slot: "pane" as const };
+  layout.value = { ...emptyLayout(), items: [view] };
+  focusedId.value = view.id;
+  const pane = document.createElement("iframe");
+  pane.srcdoc = "";
+  pane.dataset.item = view.id;
+  try {
+    act(() => render(h(ResumeStrip, {}), root));
+    act(() => { noteRestore("Restored 1 pane: Browser."); });
+    act(() => { vi.advanceTimersByTime(350); });
+    root.after(pane);
+    act(() => { vi.advanceTimersByTime(150); });
+    expect(document.activeElement).toBe(pane);
+  } finally { pane.remove(); layout.value = emptyLayout(); focusedId.value = null; }
 });
 
 it("first run offers three buttons with the first focused", () => {
