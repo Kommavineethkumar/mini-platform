@@ -563,11 +563,13 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
     {sendError && <p role="status">{sendError}</p>}
   </>;
   if (attempts) {
+    const batchSize = batch.current?.entries.length ?? attempts.length;
     const hasLink = attempts.some(entry => entry.issued?.token && entry.issued.url);
     const hasCodeOnly = attempts.some(entry => entry.issued?.token && !entry.issued.url);
     return (
       <Dialog title="Invitation status" sub="Codes are shown once. Check an uncertain invitation without sending it again." width={620} onClose={close}
         footer={<><Button disabled={busy} onClick={() => void forget(batch.current, true)}>Forget and close</Button><Button kind="primary" disabled={busy} onClick={close}>Done</Button></>}>
+        {batchSize > 1 && <p class="hint" role="status">Processed {attempts.length} of {batchSize} recipients.</p>}
         {attempts.map((entry) => {
           const c = entry.issued;
           const email = entry.reviewed.email;
