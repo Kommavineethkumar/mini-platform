@@ -1,5 +1,5 @@
 import { mini } from "./mini";
-import { evalIn } from "./pages";
+import { evalIn, pages } from "./pages";
 import { tabs } from "./state";
 import { clipText } from "./core/share";
 import { quietToast } from "./live";
@@ -14,9 +14,22 @@ export async function sharePageAction(tabId: string, action: PageAction, selecte
   if (tab.private) { quietToast("Private pages are not shared with other apps."); return; }
   try {
     if (action === "recipe") { mini.ui.openView({ app: "dev.mini.recipes", view: "main", slot: "pane", params: { recipeId: "summarise-page", inputs: { url: tab.url } } }); return; }
+    const page = pages.value[tabId];
+    if (page?.loading) { quietToast("Wait for this page to finish loading before sharing."); return; }
+    const { account, workspace, project } = mini.context ?? {};
     const title = tab.title || tab.url;
     const text = action === "askPage" || action === "notePage"
       ? await evalIn<string>(tabId, 'String(document.body?.innerText ?? "").slice(0, 4000)').catch(() => "") : selected ?? await readPageSelection(tabId).catch(() => "");
+    const current = tabs.value.tabs.find(t => t.id === tabId);
+    const now = pages.value[tabId];
+    const context = mini.context;
+    // A reload may preserve both the URL and webview ID but replaces the document behind the pending read.
+    if (!current || current.private || current.url !== tab.url ||
+      now?.loading || now?.wvId !== page?.wvId || now?.loadStart !== page?.loadStart || now?.loadCompletion !== page?.loadCompletion ||
+      context?.account !== account || context?.workspace !== workspace || context?.project !== project) {
+      quietToast("The page or workspace changed. Select the content again.");
+      return;
+    }
     if (["askSelection", "noteSelection", "editor", "speak"].includes(action) && !text) { quietToast("Select some text on the page first."); return; }
     if (action === "speak") {
       if (text.length > 2000) { quietToast("Select up to 2,000 characters to read aloud."); return; }

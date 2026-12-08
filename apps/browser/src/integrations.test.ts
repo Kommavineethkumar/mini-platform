@@ -2,13 +2,21 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { signal } from "@preact/signals";
 
 const tabs = signal({ tabs: [{ id: "a", url: "https://source.example/", title: "Source" }] });
+const pages = signal<Record<string, { wvId?: string; loading?: boolean; loadStart?: number; loadCompletion?: number }>>({});
+const scope = { account: "fixture", workspace: "fixture/engineering", project: "fixture/project" };
 const send = vi.fn(), openView = vi.fn(), call = vi.fn(), evalIn = vi.fn(), quietToast = vi.fn();
-vi.mock("./mini", () => ({ mini: { intents: { send }, ui: { openView }, call } }));
-vi.mock("./pages", () => ({ evalIn }));
+vi.mock("./mini", () => ({ mini: { context: scope, intents: { send }, ui: { openView }, call } }));
+vi.mock("./pages", () => ({ evalIn, pages }));
 vi.mock("./state", () => ({ tabs }));
 vi.mock("./live", () => ({ quietToast }));
 const { sharePageAction } = await import("./integrations");
-beforeEach(() => { vi.resetAllMocks(); send.mockResolvedValue({ ok: true }); evalIn.mockResolvedValue("Page text"); });
+beforeEach(() => {
+  vi.resetAllMocks();
+  tabs.value = { tabs: [{ id: "a", url: "https://source.example/", title: "Source" }] };
+  pages.value = { a: { wvId: "view-a", loading: false, loadStart: 1, loadCompletion: 1 } };
+  scope.workspace = "fixture/engineering";
+  send.mockResolvedValue({ ok: true }); evalIn.mockResolvedValue("Page text");
+});
 
 it("attaches page context when asking the Agent", async () => {
   await sharePageAction("a", "askPage");
@@ -35,4 +43,42 @@ it("limits Voice requests and reports an unavailable Voice app quietly", async (
   await sharePageAction("a", "speak", "Read this");
   expect(call).toHaveBeenCalledWith("voice.speak.v1", { text: "Read this" });
   expect(quietToast).toHaveBeenLastCalledWith("Voice is unavailable right now.");
+});
+
+it.each([
+  ["askPage", "same-address reload"],
+  ["askSelection", "new address"],
+  ["notePage", "workspace switch"],
+  ["editor", "replaced view"],
+] as const)("does not send stale page evidence to another app (%s, %s)", async (action, change) => {
+  let finish!: (text: string) => void;
+  evalIn.mockReturnValueOnce(new Promise<string>(resolve => { finish = resolve; }));
+  const sharing = sharePageAction("a", action);
+  expect(evalIn).toHaveBeenCalledOnce();
+  if (change === "same-address reload") pages.value = { a: { ...pages.value.a, loadCompletion: 2 } };
+  else if (change === "new address") tabs.value = { tabs: [{ id: "a", title: "Different", url: "https://other.example/" }] };
+  else if (change === "workspace switch") scope.workspace = "fixture/operations";
+  else pages.value = { a: { ...pages.value.a, wvId: "view-replacement" } };
+  finish("Text from an abandoned page visit");
+  await sharing;
+  expect(send).not.toHaveBeenCalled();
+  expect(openView).not.toHaveBeenCalled();
+  expect(call).not.toHaveBeenCalled();
+  expect(quietToast).toHaveBeenCalledWith("The page or workspace changed. Select the content again.");
+});
+
+it("does not read page text while the document is loading", async () => {
+  pages.value = { a: { ...pages.value.a, loading: true } };
+  await sharePageAction("a", "askPage");
+  expect(evalIn).not.toHaveBeenCalled();
+  expect(send).not.toHaveBeenCalled();
+  expect(quietToast).toHaveBeenCalledWith("Wait for this page to finish loading before sharing.");
+});
+
+it("can hand off a fresh selection after a same-address reload", async () => {
+  pages.value = { a: { ...pages.value.a, loadCompletion: 2 } };
+  evalIn.mockResolvedValue("Exact words from the second visit");
+  await sharePageAction("a", "askSelection");
+  expect(send).toHaveBeenCalledExactlyOnceWith({ intent: "ask.agent", data: { prompt: "Explain this selection from Source",
+    attachments: [{ kind: "page", title: "Source", url: "https://source.example/", text: "Exact words from the second visit" }] } });
 });
