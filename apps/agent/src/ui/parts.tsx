@@ -2,7 +2,7 @@ import { costLabel } from "../core/pricing";
 // Shared pieces of the Agent UI: run bodies (steps, requests, streaming text, sources, retry and continue). The composer
 // lives in Composer.tsx, the question and request cards in AskCard.tsx, the small helpers in common.tsx; all are
 // re-exported here so older imports keep working.
-import { Button, Empty, ErrorNote, Icon, IconButton, IconSwapButton, Pill, Spinner } from "@mini/kit";
+import { Banner, Button, Empty, ErrorNote, Icon, IconButton, IconSwapButton, Pill, Spinner } from "@mini/kit";
 import { BotFaceOf } from "./BotFace";
 import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useReducer, useState } from "preact/hooks";
@@ -491,10 +491,7 @@ export function ThreadNote({ kind, text }: { kind: "steer" | "guard" | "info"; t
     );
   }
   return (
-    <div class={`notice ${kind}`} role={kind === "guard" ? "alert" : "note"}>
-      <Icon name={kind === "guard" ? "shield" : "info"} size={13} />
-      <span>{text}</span>
-    </div>
+    <Banner tone={kind === "guard" ? "warn" : "info"} role={kind === "guard" ? "alert" : "note"} icon={kind === "guard" ? "shield" : "info"}>{text}</Banner>
   );
 }
 

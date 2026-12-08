@@ -218,7 +218,7 @@ describe("3 · Full output viewer", () => {
     await until(() => sheet.querySelector(".out-text"));
     expect(sheet.querySelector(".out-text")!.textContent!.startsWith("line 1\nline 2\n")).toBe(true);
     expect(sheet.querySelector(".out-count")!.textContent).toBe("Showing first 20,000 of 400,000 chars");
-    expect(sheet.querySelector(".notice")!.textContent).toBe(`Only the first ${text.length.toLocaleString("en-US")} of 400,000 chars of this output were kept.`);
+    expect(sheet.querySelector(".mini-banner[role='note']")!.textContent).toBe(`Only the first ${text.length.toLocaleString("en-US")} of 400,000 chars of this output were kept.`);
     // The needle is beyond the first page: search still finds it.
     expect(sheet.querySelector(".out-text")!.textContent).not.toContain("needle");
     await type(byLabel<HTMLInputElement>("Search the full output", sheet)!, "NEEDLE");

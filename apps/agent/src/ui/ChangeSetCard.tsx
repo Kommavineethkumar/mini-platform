@@ -1,6 +1,6 @@
 // Prompt 27: a dry run's proposed writes as one change set — the exact write set, the per-file outcome, and that it is
 // not atomic. Approve/reject/revert go through the controller (Editor review, `editor.write.v1`, checked restore).
-import { Button, ErrorNote, Icon, Pill } from "@mini/kit";
+import { Banner, Button, ErrorNote, Pill } from "@mini/kit";
 import { useState } from "preact/hooks";
 import { changeSetClaim, type ChangeSetOutcome } from "../core/change-set";
 import type { Run } from "../core/types";
@@ -80,10 +80,10 @@ export function ChangeSetCard({ c, run }: { c: Controller; run: Run }) {
       )}
 
       {cutOff && (
-        <div class="notice" role="alert"><Icon name="alert" size={13} /><span>An apply or revert was cut off. Which files it reached is not known; check them before going on. Going on checks every file first and leaves any it already reached alone.</span></div>
+        <Banner tone="warn" role="alert">An apply or revert was cut off. Which files it reached is not known; check them before going on. Going on checks every file first and leaves any it already reached alone.</Banner>
       )}
       {elsewhere && (
-        <div class="notice" role="status"><Icon name="clock" size={13} /><span>{HELD_ELSEWHERE}</span></div>
+        <Banner role="status" icon="clock">{HELD_ELSEWHERE}</Banner>
       )}
       {rec && <div class="muted" role="status" style={{ fontSize: 12.5 }}>{rec.summary}</div>}
 

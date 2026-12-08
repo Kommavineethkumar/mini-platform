@@ -180,8 +180,6 @@ a.chip:hover { background: var(--sel); color: var(--ink); }
 /* thread notes: steering messages, guard notices (H2, H7) */
 .steer-note { align-self: flex-end; max-width: 80%; display: flex; align-items: center; gap: var(--sp-15); font-size: 12.5px; padding: 5px var(--sp-25); border-radius: var(--r-lg); background: var(--fill2); }
 .steer-note .t { overflow-wrap: anywhere; }
-.notice { display: flex; align-items: flex-start; gap: var(--sp-2); font-size: 12.5px; line-height: 1.45; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-lg); background: var(--wash); box-shadow: var(--canvas-shadow); }
-.notice.guard { background: var(--agent-wash); box-shadow: inset 0 0 0 1px var(--agent-line); color: var(--agent-ink); }
 
 /* sub-agent steps grouped under their step (H19) */
 .sub-steps { margin: 0 0 var(--sp-1) var(--sp-3); padding-left: var(--sp-25); border-left: 2px solid var(--hair2); display: flex; flex-direction: column; gap: 1px; }
@@ -888,7 +886,7 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-art-thread .composer:not(.hero) { background: var(--ns-glass); -webkit-backdrop-filter: var(--ns-glass-filter); backdrop-filter: var(--ns-glass-filter); box-shadow: 0 0 0 1px var(--ns-glass-border), var(--pill-shadow); }
 .ag-art-thread .composer:not(.hero):focus-within { box-shadow: 0 0 0 2px var(--progress), var(--pill-shadow); }
 .ag-art-thread .composer:not(.hero).drag { background: var(--agent-wash); box-shadow: 0 0 0 2px var(--agent), var(--pill-shadow); }
-.ag-art-thread :is(.todo, .notice:not(.guard)) { box-shadow: 0 0 0 1px var(--cushion-rim); }
+.ag-art-thread .todo { box-shadow: 0 0 0 1px var(--cushion-rim); }
 @media (max-width: 719px) {
   .ag-art-thread .msg-agent { margin-inline: -8px; padding: 9px var(--sp-25); }
 }
