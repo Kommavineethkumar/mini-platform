@@ -5,6 +5,8 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 
 const posted: Record<string, unknown>[] = [];
+const findIn = vi.hoisted(() => vi.fn(async () => ({ count: 2, index: 1 })));
+vi.mock("../pages", async (orig) => ({ ...(await orig<typeof import("../pages")>()), findIn }));
 vi.mock("../shell", async (orig) => ({ ...(await orig<typeof import("../shell")>()), postShell: (m: Record<string, unknown>) => { posted.push(m); } }));
 
 import { Main } from "./Main";
@@ -84,4 +86,64 @@ it("publishes its state for the band once it is ready, and takes it back when it
   // (Outside the shell the app is standalone and publishes nothing; the message shape is covered by core/toolbar.test.ts.)
   render(null, root);
   expect(posted.some((m) => m.type === "toolbar.state" && m.state === null)).toBe(true);
+});
+
+it("does not find after the user closes Find during the debounce delay", async () => {
+  await call("toolbar.commit", { text: "https://fixture.example/", row: null, alt: false, meta: false });
+  await call("toolbar.item", { id: "menu:find" });
+  const input = root.querySelector<HTMLInputElement>('input[aria-label="Find in page"]')!;
+  expect(input).toBeTruthy();
+  findIn.mockClear();
+  await act(async () => {
+    input.value = "obsolete fixture search";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    root.querySelector<HTMLButtonElement>('[aria-label="Close find"]')!.click();
+  });
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 220)); });
+  expect(root.querySelector('input[aria-label="Find in page"]')).toBeNull();
+  expect(findIn.mock.calls.map((args: unknown[]) => args[1])).toEqual([""]);
+});
+
+it("ignores a late Find error and runs a new query once when Enter beats debounce", async () => {
+  await call("toolbar.commit", { text: "https://fixture.example/", row: null, alt: false, meta: false });
+  await call("toolbar.item", { id: "menu:find" });
+  const field = root.querySelector<HTMLInputElement>('input[aria-label="Find in page"]')!;
+  findIn.mockClear();
+  let reject!: (reason: Error) => void;
+  findIn.mockImplementationOnce(() => new Promise((_resolve, fail) => { reject = fail; }));
+  const type = (value: string) => act(async () => {
+    field.value = value;
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const enter = () => act(async () => { field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+  await type("old fixture");
+  await enter();
+  await type("new fixture");
+  expect(root.querySelector(".find-count")?.textContent).toBe("Searching…");
+  await act(async () => { reject(new Error("Obsolete fixture error")); });
+  expect(root.textContent).not.toContain("Obsolete fixture error");
+  await enter();
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 220)); });
+  expect(findIn.mock.calls.map((args: unknown[]) => args[1])).toEqual(["old fixture", "new fixture"]);
+  expect(root.querySelector(".find-count")?.textContent).toBe("1 of 2");
+});
+
+it("closes Find when switching tabs and never carries the old search into the next tab", async () => {
+  await call("toolbar.commit", { text: "https://fixture.example/", row: null, alt: false, meta: false });
+  await call("toolbar.item", { id: "menu:find" });
+  findIn.mockClear();
+  let finish!: (value: { count: number; index: number }) => void;
+  findIn.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  const field = root.querySelector<HTMLInputElement>('input[aria-label="Find in page"]')!;
+  await act(async () => {
+    field.value = "from the original tab";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => { field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+  const [original] = findIn.mock.calls[0] as unknown[];
+  await call("toolbar.item", { id: "menu:newTab" });
+  expect(root.querySelector('input[aria-label="Find in page"]')).toBeNull();
+  await act(async () => { finish({ count: 7, index: 1 }); });
+  expect(root.querySelector(".find-count")).toBeNull();
+  expect(findIn.mock.calls.map((args: unknown[]) => args.slice(0, 2))).toEqual([[original, "from the original tab"], [original, ""]]);
 });

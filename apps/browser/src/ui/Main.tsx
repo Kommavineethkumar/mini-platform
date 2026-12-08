@@ -128,7 +128,7 @@ export function Main() {
   // Prompt 33: add a project profile, clear one, or ask where a project link should open.
   const [profileDialog, setProfileDialog] = useState<null | { kind: "add" } | { kind: "clear"; key: string } | { kind: "ask"; url: string; ask: Extract<LinkPlan, { ask: unknown }>["ask"] }>(null);
   const [walkthroughOpen, setWalkthroughOpen] = useState(false);
-  const [find, setFind] = useState<{ open: boolean; text: string; idx: number; count: number; msg?: string }>({ open: false, text: "", idx: 0, count: 0 });
+  const [find, setFind] = useState<{ open: boolean; text: string; idx: number; count: number; pending?: boolean; msg?: string }>({ open: false, text: "", idx: 0, count: 0 });
   const [prefs, setPrefsState] = useState<ReaderPrefs>(DEFAULT_READER);
   const setPrefs = (p: ReaderPrefs) => { setPrefsState(p); void mini.kv.set(KV.readerPrefs, p).catch(() => {}); };
   const [narrow, setNarrow] = useState(false);
@@ -409,27 +409,57 @@ export function Main() {
   }
   const findSeq = useRef(0);
   const findTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const findTab = useRef(tab?.id);
   function typeFind(text: string) {
-    setFind((f) => ({ ...f, text }));
+    findSeq.current++;
+    setFind((f) => ({ ...f, text, idx: 0, count: 0, pending: !!text, msg: undefined }));
     if (findTimer.current) clearTimeout(findTimer.current);
     findTimer.current = setTimeout(() => void runFind(text, false, true), 140);
   }
   async function runFind(text: string, backwards = false, fresh = false) {
-    if (!tab) return;
+    if (!tab || activeTab.peek()?.id !== tab.id) return;
+    fresh = fresh || findTimer.current !== null;
+    if (findTimer.current) clearTimeout(findTimer.current);
+    findTimer.current = null;
     const seq = ++findSeq.current;
     try {
       const r = await findIn(tab.id, text, backwards);
-      if (seq !== findSeq.current) return; // a newer search superseded this one
+      if (seq !== findSeq.current || activeTab.peek()?.id !== tab.id) return;
       // Selecting a match can pull keyboard focus into the page; keep typing in the find field.
       if (document.activeElement !== findInput.current) findInput.current?.focus({ preventScroll: true });
       setFind((f) => {
         let idx = r.count === 0 ? 0 : typeof r.index === "number" ? r.index : fresh ? 1 : backwards ? (f.idx <= 1 ? r.count : f.idx - 1) : f.idx >= r.count ? 1 : f.idx + 1;
         if (r.count === 0) idx = 0;
-        return { ...f, count: r.count, idx, msg: undefined };
+        return { ...f, count: r.count, idx, pending: false, msg: undefined };
       });
-    } catch (e) { setFind((f) => ({ ...f, msg: (e as MiniApiError).message, count: 0, idx: 0 })); }
+    } catch (e) { if (seq === findSeq.current && activeTab.peek()?.id === tab.id) setFind((f) => ({ ...f, msg: (e as MiniApiError).message, count: 0, idx: 0, pending: false })); }
   }
-  function closeFind() { setFind({ open: false, text: "", idx: 0, count: 0 }); if (tab) { void findIn(tab.id, "").catch(() => {}); setTimeout(() => focusSurface(pages.value[tab.id]?.wvId), 0); } }
+  function clearFind() {
+    findSeq.current++;
+    if (findTimer.current) clearTimeout(findTimer.current);
+    findTimer.current = null;
+    setFind({ open: false, text: "", idx: 0, count: 0 });
+  }
+  useEffect(() => () => {
+    findSeq.current++;
+    if (findTimer.current) clearTimeout(findTimer.current);
+  }, []);
+  useEffect(() => {
+    const previous = findTab.current;
+    findTab.current = tab?.id;
+    if (previous && previous !== tab?.id && find.open) {
+      clearFind();
+      void findIn(previous, "").catch(() => {});
+    }
+  }, [tab?.id]);
+  function closeFind() {
+    clearFind();
+    if (!tab) return;
+    void findIn(tab.id, "").catch(() => {});
+    setTimeout(() => {
+      if (activeTab.peek()?.id === tab.id) focusSurface(pages.value[tab.id]?.wvId);
+    }, 0);
+  }
 
   function go(url: string) {
     const t = activeTab.value;
@@ -577,7 +607,7 @@ export function Main() {
           <input ref={findInput} class="find-inp" aria-label="Find in page" placeholder="Find in page" value={find.text}
             onInput={(e) => typeFind((e.target as HTMLInputElement).value)}
             onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void runFind(find.text, e.shiftKey); } else if (e.key === "Escape") { e.stopPropagation(); closeFind(); } }} />
-          <span class="num muted find-count" aria-live="polite">{find.msg ? "" : find.text ? (find.count ? `${find.idx} of ${find.count}` : "No matches") : ""}</span>
+          <span class="num muted find-count" aria-live="polite">{find.msg ? "" : find.pending ? "Searching…" : find.text ? (find.count ? `${find.idx} of ${find.count}` : "No matches") : ""}</span>
           <IconButton icon="up" label="Previous match" onClick={() => void runFind(find.text, true)} disabled={!find.count} />
           <IconButton icon="down" label="Next match" onClick={() => void runFind(find.text)} disabled={!find.count} />
           {find.msg && <span class="muted find-msg">{find.msg}</span>}
