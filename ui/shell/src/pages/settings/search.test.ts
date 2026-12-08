@@ -67,7 +67,7 @@ describe("searchSettings", () => {
 // exists in those files. Rows whose ids are built from data (`release-${key}`) are listed by hand.
 const FILES: Record<string, string[]> = {
   appearance: ["Appearance", "../../frame/AutoLookSettings", "AppLooks", "LiquidGlass", "ThemePacks"], general: ["General", "Background"], notifications: ["Notifications", "TopbarAlerts"], voice: ["Voice"],
-  workspaces: ["Workspaces"], engine: ["engine"], diagnostics: ["Diagnostics"], running: ["Running"], about: ["About"], agent: ["AgentAccess"],
+  workspaces: ["Workspaces"], engine: ["engine"], diagnostics: ["Diagnostics"], running: ["Running"], about: ["About"], agent: ["AgentAccess", "TrustLedger"],
   models: ["Models"], agents: ["Agents"], "mcp-servers": ["McpServers"], vault: ["Vault"], accounts: ["Accounts"], developer: ["Developer"],
   privacy: ["Privacy", "PrivacyLock", "PrivacyWidgets", "PrivacyBackup"],
 };
