@@ -197,7 +197,12 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose, initialEdit,
     if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown") && session && room?.capabilities.canArrange) {
       e.preventDefault();
       const by = e.key === "ArrowUp" ? -1 : 1;
-      void session.move(sections[i].id, by).then(() => announce(`Moved ${sections[i].heading || "section"} ${by < 0 ? "up" : "down"}.`), (err) => setError(msg(err)));
+      const section = sections[i];
+      void session.move(section.id, by).then((result) => {
+        if (result === "moved") announce(`Moved ${section.heading || "section"} ${by < 0 ? "up" : "down"}.`);
+        else if (result === "boundary") announce(`Section is already ${by < 0 ? "first" : "last"}.`);
+        else announce("Section is no longer in the brief.");
+      }, (err) => setError(msg(err)));
       return;
     }
     if (e.key === "ArrowDown") next = Math.min(sections.length - 1, i + 1);

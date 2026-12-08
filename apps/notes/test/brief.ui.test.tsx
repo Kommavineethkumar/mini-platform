@@ -80,6 +80,34 @@ describe("brief screen", () => {
     expect(host.textContent).toContain("Edit cancelled");
   });
 
+  it("does not announce a boundary shortcut as a moved shared section", async () => {
+    const { portal, ada, ben } = await team();
+    const a = await mount(ada);
+    const b = await mount(ben);
+    const selected = must(a.host.querySelector<HTMLElement>("[data-section]"));
+    const status = must(a.host.querySelector('[aria-live="polite"]'));
+    selected.focus();
+    const before = portal.log.length;
+
+    await key(selected, "ArrowUp", { altKey: true });
+    await settle();
+    expect(status.textContent).toBe("Section is already first.");
+    expect(portal.log).toHaveLength(before);
+    expect(orderedSections(b.room()).map((s) => s.heading)).toEqual(["Goal", "Risks"]);
+    expect(document.activeElement).toBe(selected);
+
+    await key(selected, "ArrowDown", { altKey: true });
+    await settle();
+    expect(status.textContent).toBe("Moved Goal down.");
+    expect(portal.log).toHaveLength(before + 1);
+    expect(orderedSections(b.room()).map((s) => s.heading)).toEqual(["Risks", "Goal"]);
+
+    await key(selected, "ArrowDown", { altKey: true });
+    await settle();
+    expect(status.textContent).toBe("Section is already last.");
+    expect(portal.log).toHaveLength(before + 1);
+  });
+
   it("shows that an in-flight save cannot take more typing and opens fresh editing when it settles", async () => {
     const { ada, ben } = await team();
     const a = await mount(ada);
