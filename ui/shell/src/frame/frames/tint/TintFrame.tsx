@@ -284,6 +284,7 @@ function Side() {
         <AccountMenuButton class="tint-item tint-ws" label={`${context || "Workspace"}. Account and organisation`} title={context || name}>
           <Icon name="layers" size={16} stroke={1.6} />
           <span class="tint-lb">{context || name}</span>
+          <span class="tint-chev" aria-hidden="true"><Icon name="down" size={12} stroke={1.6} /></span>
         </AccountMenuButton>
         <button ref={search} type="button" class="tint-item tint-search" aria-label="Search everything" title={`Search everything (${palette})`} onClick={openPalette}>
           <Icon name="search" size={16} stroke={1.6} />

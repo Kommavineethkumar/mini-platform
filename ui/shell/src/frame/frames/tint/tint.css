@@ -15,7 +15,7 @@
   --tint-view: 0 0 0 1px rgba(44, 34, 100, .05), 0 1px 2px rgba(44, 34, 100, .05), 0 14px 34px -18px rgba(44, 34, 100, .26);
   --tint-pop: 0 0 0 1px rgba(26, 25, 34, .07), 0 4px 12px rgba(34, 26, 80, .07), 0 24px 56px -14px rgba(34, 26, 80, .3);
   --tint-card: rgba(255, 255, 255, .94);
-  --tint-sbw: calc(256px + 130px * max(var(--text-scale, 1) - 1, 0)); /* grows with Text size so labels keep their room */ --tint-bar: 44px; --tint-gap: 8px; --tint-row: 32px; --tint-tap: 34px;
+  --tint-sbw: calc(256px + 130px * max(var(--text-scale, 1) - 1, 0)); /* grows with Text size so labels keep their room */ --tint-bar: 44px; --tint-gap: 8px; --tint-seam: 5px; /* style-ok: half the grip box between two cards */ --tint-row: 32px; --tint-tap: 34px;
   --tint-ease: cubic-bezier(.2, .8, .2, 1);
   /* the mock's own type steps (its --fs-meta/-sm/-body: 11.5/12.5/14); the kit's are 11/12/13, so no --fs-* token has these values */
   --tint-fs-meta: calc(11.5px * var(--text-scale, 1)); --tint-fs-sm: calc(12.5px * var(--text-scale, 1)); --tint-fs-body: calc(14px * var(--text-scale, 1));
@@ -73,6 +73,15 @@
 /* ───────────── the stage: cards on the tint ───────────── */
 /* each pane is transparent: its strip sits on the tint; its body is the card */
 :root[data-frame="tint"] .pbody { background: var(--ground); border-radius: var(--tint-r-view); box-shadow: var(--tint-view); overflow: hidden; }
+/* a framed app lives in the frame layer, above the card, and takes its corners from the pane: give the pane the card's, so the app is clipped to them */
+:root[data-frame="tint"] .shell .panes[data-cols] > .pane { border-radius: var(--tint-r-view) !important; } /* over the shell's per-position corners and the frame skeleton's zero */
+/* an empty slot is a card too: below the strip row, the same corners and lift, the same 5px each side of a seam */
+:root[data-frame="tint"] .shell .panes > .slot-empty { margin-top: var(--tint-bar); border-radius: var(--tint-r-view); background: var(--ground); box-shadow: var(--tint-view); }
+@media (min-width: 721px) {
+  :root[data-frame="tint"] .shell .panes:not([data-cols="1"]) > .slot-empty:not([data-slot="0"]) { margin-left: var(--tint-seam); }
+  :root[data-frame="tint"] .shell .panes[data-cols="2"] > .slot-empty[data-slot="0"],
+  :root[data-frame="tint"] .shell .panes[data-cols="3"] > .slot-empty:not([data-slot="2"]) { margin-right: var(--tint-seam); }
+}
 /* between cards the gap is the shell's grip box (a transparent seam): the grid track is a hairline and the grip reaches 5px each
    side of it, so each pane keeps 5px clear of it. Side by side only: stacked panes have no gap to share. */
 @media (min-width: 721px) {
@@ -130,7 +139,7 @@
 :root[data-frame="tint"] .tint-sec ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-05); }
 :root[data-frame="tint"] .tint-h {
   display: flex; align-items: center; justify-content: space-between; gap: var(--sp-15); margin: 0; padding: var(--sp-3) var(--sp-25) var(--sp-1);
-  color: var(--faint); font-size: var(--tint-fs-meta); font-weight: var(--fw-medium); letter-spacing: .02em;
+  color: var(--faint); font-size: var(--tint-fs-meta); font-weight: var(--fw-medium); letter-spacing: .04em; text-transform: uppercase; /* the mock's small-caps list heading (.br-th) */
 }
 :root[data-frame="tint"] .tint-h > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* a row: the app's icon and the title; a tab also has a close button */
@@ -151,7 +160,7 @@
 :root[data-frame="tint"] .tint-hint { flex: none; max-width: 84px; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-style: normal; font-size: var(--tint-fs-meta); color: var(--faint); }
 :root[data-frame="tint"] .tint-row[data-st="working"] .tint-hint { color: var(--sys-accent); }
 :root[data-frame="tint"] .tint-row[data-st="new"] .tint-lb { font-weight: var(--fw-semibold); color: var(--ink); }
-:root[data-frame="tint"] .tint-item kbd { flex: none; margin-left: auto; font: inherit; font-size: var(--tint-fs-meta); font-weight: var(--fw-medium); line-height: 1; color: var(--faint); letter-spacing: .03em; }
+:root[data-frame="tint"] .tint-item kbd { flex: none; margin-left: auto; font: inherit; font-size: var(--tint-fs-meta); font-weight: var(--fw-medium); line-height: round(up, 1em, calc(1px * var(--text-scale, 1))); min-width: 20px; text-align: right; color: var(--faint); letter-spacing: .03em; } /* whole-pixel box at the usual text size */
 /* search, in the mock a pill: opens the palette */
 :root[data-frame="tint"] .tint-search { flex: none; height: var(--tint-row); background: var(--tint-strip); box-shadow: inset 0 0 0 1px var(--tint-strip-edge); color: var(--muted); }
 :root[data-frame="tint"] .tint-search:hover { background: var(--tint-strip-on); }
@@ -239,6 +248,7 @@
 :root[data-frame="tint"] .tint-tools .tint-ib { transition: color .14s, opacity .22s; }
 /* state and per-area overrides sit after the base rules they refine (specificity ascends down the file) */
 :root[data-frame="tint"] .tint-ws { flex: none; }
+:root[data-frame="tint"] .tint-chev { flex: none; display: inline-flex; margin-left: auto; color: var(--muted); }
 :root[data-frame="tint"] .tint-row:has(.tint-hit[aria-current="true"]) { background: var(--tint-strip-on); color: var(--ink); box-shadow: inset 0 0 0 1px var(--tint-strip-edge), 0 1px 2px rgba(44, 34, 100, .07); }
 :root[data-frame="tint"] .tint-hit[aria-current="true"] { color: var(--ink); font-weight: var(--fw-medium); }
 :root[data-frame="tint"] .tint-hit[aria-current="true"] .tint-ic { color: var(--sys-accent); }
