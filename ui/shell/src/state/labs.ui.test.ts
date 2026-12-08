@@ -10,17 +10,18 @@ describe("labs", () => {
     expect(labOn("true")).toBe(false);
     expect(labOn(1)).toBe(false);
     expect(labOn(true)).toBe(true);
-    expect(coreLabsFrom(undefined)).toEqual({ kin: false, point: false });
-    expect(coreLabsFrom({})).toEqual({ kin: false, point: false });
+    const off = { kin: false, point: false, paper: false, customs: false, touch: false, bar: false };
+    expect(coreLabsFrom(undefined)).toEqual(off);
+    expect(coreLabsFrom({})).toEqual(off);
   });
 
   it("reads core switches flat or nested", () => {
-    expect(coreLabsFrom({ "labs.kin": true })).toEqual({ kin: true, point: false });
-    expect(coreLabsFrom({ labs: { point: true } })).toEqual({ kin: false, point: true });
+    expect(coreLabsFrom({ "labs.kin": true })).toMatchObject({ kin: true, point: false, bar: false });
+    expect(coreLabsFrom({ labs: { point: true } })).toMatchObject({ kin: false, point: true, paper: false });
   });
 
   it("has unique ids and switch keys in the hub's ranking order", () => {
-    expect(LABS.map((l) => l.id)).toEqual(["stain", "hands", "kin", "point"]);
+    expect(LABS.map((l) => l.id)).toEqual(["stain", "hands", "kin", "point", "paper", "customs", "touch", "bar"]);
     const keys = LABS.map((l) => (l.switch.kind === "core" ? l.switch.key : `${l.switch.app}:${l.switch.key}`));
     expect(new Set(keys).size).toBe(keys.length);
   });

@@ -6,7 +6,7 @@ import { signal } from "@preact/signals";
 import { api } from "../api/client";
 import { eventTaps, readSetting } from "./store";
 
-export type LabId = "stain" | "hands" | "kin" | "point";
+export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -56,6 +56,34 @@ export const LABS: readonly Lab[] = [
     where: "Palette: \"Change it by pointing\"",
     switch: { kind: "core", key: "labs.point" },
   },
+  {
+    id: "paper",
+    name: "Passing paper",
+    sentence: "Lend, give or copy a pane to someone, see what crossed, and end a lend at any time.",
+    where: "A pane's menu: \"Pass this pane\"",
+    switch: { kind: "core", key: "labs.paper" },
+  },
+  {
+    id: "customs",
+    name: "Customs",
+    sentence: "What the Agent remembers in one room stays in that room, so a run in another room cannot read it.",
+    where: "Agent memory, in Rooms",
+    switch: { kind: "core", key: "labs.customs" },
+  },
+  {
+    id: "touch",
+    name: "What it can touch",
+    sentence: "Before you install an app, see a map of what it can reach, with anything sensitive lit in amber.",
+    where: "Installing an app",
+    switch: { kind: "core", key: "labs.touch" },
+  },
+  {
+    id: "bar",
+    name: "The bar knows the pane",
+    sentence: "The command bar opens over the pane you are working in and lists that app's own commands first.",
+    where: "Command bar (⌘K)",
+    switch: { kind: "core", key: "labs.bar" },
+  },
 ];
 
 export const labById = (id: LabId): Lab | undefined => LABS.find((l) => l.id === id);
@@ -66,8 +94,12 @@ export const labOn = (v: unknown): boolean => v === true;
 /** Shell-side lab switches, followed from core settings. */
 export const labKin = signal(false);
 export const labPoint = signal(false);
+export const labPaper = signal(false);
+export const labCustoms = signal(false);
+export const labTouch = signal(false);
+export const labBar = signal(false);
 
-const CORE_SIGNALS: Partial<Record<LabId, typeof labKin>> = { kin: labKin, point: labPoint };
+const CORE_SIGNALS: Partial<Record<LabId, typeof labKin>> = { kin: labKin, point: labPoint, paper: labPaper, customs: labCustoms, touch: labTouch, bar: labBar };
 
 /** Read every core lab switch from a core settings object. */
 export function coreLabsFrom(settings: Record<string, unknown> | undefined): Partial<Record<LabId, boolean>> {
