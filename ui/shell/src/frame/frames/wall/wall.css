@@ -83,6 +83,10 @@
 :root[data-frame="wall"] .wall-upd { position: absolute; top: 0; right: 0; }
 
 :root[data-frame="wall"] .wall-run { flex: 1; min-height: 0; padding: 0 var(--sp-25) var(--sp-3); overflow-y: auto; scrollbar-width: none; }
+:root[data-frame="wall"] .wall-run[data-more="true"] {
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - var(--wall-row)), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - var(--wall-row)), transparent);
+}
 :root[data-frame="wall"] .wall-run::-webkit-scrollbar { display: none; }
 :root[data-frame="wall"] .wall-sec + .wall-sec { margin-top: var(--sp-4); }
 :root[data-frame="wall"] .wall-h {
