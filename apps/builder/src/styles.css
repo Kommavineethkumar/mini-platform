@@ -11,9 +11,12 @@
   --r-panel: calc(var(--r-in) + var(--pad));
   --r-tile: calc(var(--r-in) - var(--pad-in));
   --gap: 10px;
+  --nav-w: 178px;
+  --nav-avatar: 24px;
+  --split-side-min: 300px;
   min-height: 100%;
-  display: flex; flex-direction: column; gap: var(--gap);
-  padding: var(--sp-3); box-sizing: border-box;
+  display: flex; flex-direction: row;
+  box-sizing: border-box;
   background: var(--ground); color: var(--ink);
 }
 .bd .btn, .bd .inp, .bd select.inp { border-radius: var(--r-in); }
@@ -34,36 +37,36 @@
 .stack { display: flex; flex-direction: column; gap: var(--gap); }
 .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-2); }
 
-/* ---- top */
-.bd-top { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); flex-wrap: wrap; padding: 0 var(--sp-1); }
-.brand { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
-.brand h1 { font-size: var(--fs-lead); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); }
-.logo { width: 24px; height: 24px; border-radius: var(--r-tile); background: var(--ink-fill); color: var(--on-ink); display: inline-flex; align-items: center; justify-content: center; }
+/* ---- side nav: one tool at a time, at every width. Under 720px it lies down as a row along the top. */
+.bd-side { width: var(--nav-w); flex: none; box-sizing: border-box; display: flex; flex-direction: column; gap: var(--sp-05); padding: var(--sp-25) var(--sp-2); border-right: 1px solid var(--hair); background: var(--raised); }
+.bd-org { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-05) var(--sp-15) var(--sp-25); min-width: 0; font-size: var(--fs-sm); }
+.bd-av { width: var(--nav-avatar); height: var(--nav-avatar); flex: none; border-radius: var(--r-tile); background: var(--ink-fill); color: var(--on-ink); display: inline-flex; align-items: center; justify-content: center; font-weight: var(--fw-semibold); }
+.bd-me { margin-top: auto; padding: var(--sp-2) var(--sp-15) var(--sp-05); border-top: 1px solid var(--hair); font-size: var(--fs-sm); min-width: 0; }
+.bd-me small { display: block; color: var(--muted); }
+.bd-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--gap); padding: var(--sp-3); box-sizing: border-box; }
+.bd-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--sp-2) var(--sp-3); padding: 0 var(--sp-1); }
+.bd-eye { font-size: var(--fs-meta); letter-spacing: var(--track-body); text-transform: uppercase; color: var(--muted); margin-bottom: var(--sp-1); }
+.bd-title { font-size: var(--fs-lead); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); }
+.bd-act { display: flex; gap: var(--sp-2); }
+.bd-body { display: flex; flex-direction: column; gap: var(--gap); flex: 1; min-width: 0; }
+.bd-grid { display: grid; gap: var(--gap); grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); align-items: start; }
+.bd-split { display: grid; gap: var(--gap); grid-template-columns: minmax(0, 1fr) minmax(var(--split-side-min), 0.8fr); align-items: start; }
+@media (max-width: 1039px) { .bd-split { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 720px) {
+  .bd { flex-direction: column; }
+  .bd-side { width: auto; flex-direction: row; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--hair); padding: var(--sp-1) var(--sp-2); }
+  .bd-side .bd-n { flex: none; width: auto; }
+  .bd-org, .bd-me { display: none; }
+}
 .badge-n { margin-left: var(--sp-15); min-width: 16px; height: 16px; padding: 0 var(--sp-1); box-sizing: border-box; border-radius: var(--r-xs); background: var(--danger); color: var(--on-accent); font-size: var(--fs-meta); line-height: 16px; display: inline-block; text-align: center; font-variant-numeric: tabular-nums; }
-/* In Mini's shell the header names the app; on a wide window the section switcher is hidden too, so the bar goes. */
-@media (min-width: 1040px) { .bd.embedded .bd-top { display: none; } }
-.bd.embedded .bd-top { justify-content: flex-start; }
 .strip { padding: var(--sp-15) var(--sp-25); border-radius: var(--r-in); background: var(--warn-wash); border: 1px solid var(--hair); color: var(--ink); font-size: var(--fs-sm); }
 
-/* ---- columns: three on a wide window, one section at a time on a narrow one */
-.cols { display: grid; gap: var(--gap); grid-template-columns: minmax(280px, 340px) minmax(0, 1fr) minmax(300px, 400px); align-items: start; flex: 1; }
-.col { display: flex; flex-direction: column; gap: var(--gap); min-width: 0; }
+/* ---- panels */
 .panel { background: var(--raised); border: 1px solid var(--hair); border-radius: var(--r-panel); padding: var(--pad); display: flex; flex-direction: column; gap: var(--sp-25); min-width: 0; }
 .panel > .cap-t, .ph .cap-t { padding: var(--sp-1) var(--sp-25) 0; }
 .ph { display: flex; align-items: center; gap: var(--sp-2); }
 .ph > .mini-seg { margin-right: var(--sp-05); }
 .cap-t { font-size: var(--fs-sm); line-height: 16px; letter-spacing: var(--track-body); font-weight: var(--fw-semibold); color: var(--muted); }
-.panes { display: none; }
-@media (max-width: 1039px) {
-  .cols { grid-template-columns: minmax(0, 1fr); }
-  .col { display: none; }
-  .col[data-active="true"] { display: flex; }
-  .right .panel[data-on="false"] { display: none; }
-  .panes { display: block; }
-}
-@media (min-width: 1040px) {
-  .col.right { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow: auto; }
-}
 
 /* ---- blueprint picker */
 .bp-list { display: grid; gap: var(--sp-05); }
@@ -174,6 +177,7 @@ select.inp { padding-right: var(--sp-2); }
 .problems, .ship { display: grid; gap: var(--sp-2); }
 .problems .cap-t, .ship .cap-t { padding: var(--sp-1) var(--sp-25) 0; }
 .pb-h { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); flex-wrap: wrap; }
+.pb-all { display: flex; }
 .pb-sum { display: inline-flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-sm); font-weight: var(--fw-semibold); padding-right: var(--sp-25); font-variant-numeric: tabular-nums; }
 .pb-sum.bad { color: var(--danger-ink); }
 .pb-sum.good { color: var(--ok-ink); }

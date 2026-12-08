@@ -1335,6 +1335,46 @@ fn scoped_block_affects_only_its_listing_and_global_block_is_operator_only() {
     assert_eq!(p.catalog_ids(&bea, &format!("?org={beta}")), vec![id.to_string()]);
 }
 
+/// The Library card marks an installed copy whose version the operator blocked: the catalogue entry offers the newest
+/// version still allowed and names the blocked ones with only `blockedAt` (never who blocked it, nor a note).
+#[test]
+fn catalog_entry_names_the_operator_blocked_versions_without_who_or_why() {
+    let p = start();
+    let w = world(&p);
+    let acme = w.org.clone();
+    let (vinny, _) = p.join(&w.op, &acme, "vinny@acme.test", "developer", &[]);
+    let (rahul, _) = p.join(&w.op, &acme, "rahul@acme.test", "member", &[]);
+    let id = "dev.vinny.term";
+    for v in ["0.9.2", "1.0.0"] {
+        let r = p.ok(p.upload(&vinny, &package(id, v, &[]), &[("scopeKind", "org"), ("scopeId", &acme)]));
+        let l = r["listing"]["id"].as_str().unwrap().to_string();
+        p.ok(p.post(&format!("/listings/{l}/decide"), &w.op, json!({"decision": "approve"})));
+    }
+    let entry = |tok: &str| p.ok(p.get(&format!("/catalog?org={acme}"), tok))["items"].as_array().unwrap().iter().find(|x| x["packageId"] == id).cloned();
+    let before = entry(&rahul).expect("listed");
+    assert_eq!(before["version"], "1.0.0");
+    assert!(before.get("blockedVersions").is_none(), "no field while nothing is blocked: {before}");
+
+    p.ok(p.post(&format!("/admin/packages/{id}/versions/1.0.0/block"), &w.op, json!({"note": "security review SR-14"})));
+    let after = entry(&rahul).expect("still listed through 0.9.2");
+    assert_eq!(after["version"], "0.9.2", "the blocked version is not offered");
+    let blocked = after["blockedVersions"].as_array().expect("blockedVersions");
+    assert_eq!(blocked.len(), 1);
+    assert_eq!(blocked[0]["version"], "1.0.0");
+    assert!(blocked[0]["blockedAt"].is_number());
+    let keys: Vec<&String> = blocked[0].as_object().unwrap().keys().collect();
+    assert_eq!(keys, vec!["blockedAt", "version"], "only the version and when: {}", blocked[0]);
+    assert!(!after.to_string().contains("SR-14"), "the note is never in the catalogue");
+
+    // once every listed version is blocked the package leaves the catalogue, as before
+    p.ok(p.post(&format!("/admin/packages/{id}/versions/0.9.2/block"), &w.op, json!({})));
+    assert!(entry(&rahul).is_none());
+    p.ok(p.post(&format!("/admin/packages/{id}/versions/1.0.0/unblock"), &w.op, json!({})));
+    let back = entry(&rahul).expect("listed again");
+    assert_eq!(back["version"], "1.0.0");
+    assert_eq!(back["blockedVersions"][0]["version"], "0.9.2", "an older blocked version is still named");
+}
+
 /// "Also check": package ids belong to their first publisher; org-owned packages to the org.
 #[test]
 fn package_ids_cannot_be_taken_over_but_org_members_may_continue_org_packages() {

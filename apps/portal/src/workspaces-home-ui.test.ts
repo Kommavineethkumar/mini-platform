@@ -1,0 +1,115 @@
+// @vitest-environment happy-dom
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { WorkspacesHome, roleLabel, splitWorkspaces, workspaceSub } from "./sections/WorkspacesHome";
+import { SessionProvider, useBoot } from "./session";
+
+const state = vi.hoisted(() => ({ role: "member", workspaces: [] as unknown[], failCounts: false, requests: [] as string[] }));
+
+vi.mock("./host", async (orig) => {
+  const real = await orig<typeof import("./host")>();
+  return {
+    ...real,
+    hostStatus: async () => ({ portals: [] }),
+    mini: {
+      on: () => () => {},
+      visible: true,
+      onActive: (cb: (active: boolean) => void) => { cb(true); return () => {}; },
+      activeInterval: () => () => {},
+      ui: { island: () => {} },
+      portal: {
+        async request(_: string, method: string, path: string) {
+          state.requests.push(`${method} ${path}`);
+          if (path === "/me") return { user: { id: "me", name: "Me" }, orgs: [{ id: "acme", name: "Acme", role: state.role, workspaces: [] }] };
+          const u = new URL(path, "https://test.invalid").pathname;
+          if (u === "/orgs/acme/workspaces") return { workspaces: state.workspaces };
+          if (u.endsWith("/members")) {
+            if (state.failCounts) throw { status: 503, message: "down" };
+            return { members: Array.from({ length: u.includes("product") ? 22 : 1 }, (_, i) => ({ userId: `u${i}`, name: `U${i}`, role: "member" })) };
+          }
+          if (u.endsWith("/projects")) {
+            if (state.failCounts) throw { status: 503, message: "down" };
+            return { projects: [{ id: "p1", slug: "p1", name: "P1" }] };
+          }
+          return {};
+        },
+      },
+    },
+  };
+});
+
+const root = document.createElement("div");
+const findText = (t: string) => vi.waitFor(() => expect(root.textContent).toContain(t));
+const click = (label: string) => act(() => { [...root.querySelectorAll<HTMLElement>("button,a")].find((b) => b.textContent === label)?.click(); });
+function Harness() {
+  const { boot } = useBoot("acct", "acme", { section: "workspaces", params: {} }, () => {});
+  if (boot.state !== "ready") return null;
+  const s = boot.session;
+  return h(SessionProvider, { session: s }, h("span", {}, `at:${s.nav.section}:${s.nav.params.workspace ?? ""}`), h(WorkspacesHome, {}));
+}
+const ws = (id: string, name: string, role?: string) => ({ id, slug: id, name, ...(role ? { role } : {}) });
+beforeEach(() => { state.role = "member"; state.failCounts = false; state.requests.length = 0; document.body.append(root); });
+afterEach(() => { act(() => render(null, root)); root.remove(); });
+const mount = () => act(() => render(h(Harness, {}), root));
+
+it("splits the member's workspaces into Mine and Available with people and project counts", async () => {
+  state.workspaces = [ws("product", "Product", "member"), ws("platform", "Platform")];
+  mount();
+  await findText("Product");
+  await findText("22 people · 1 project");
+  expect(root.textContent).toContain("Mine");
+  expect(root.textContent).toContain("Available");
+  expect(root.textContent).toContain("Member");
+  expect(root.textContent).toContain("Needs access");
+  expect(root.textContent).toContain("Ask a workspace admin to add you");
+  expect(root.textContent).not.toContain("Request access");
+  expect(root.textContent).not.toContain("New workspace");
+  // only the workspace the member is in can be opened
+  expect([...root.querySelectorAll("button")].map((b) => b.getAttribute("aria-label") ?? b.textContent?.trim()).filter((t) => t?.startsWith("Open"))).toEqual(["Open Product"]);
+});
+
+it("opens a workspace from its row and offers a way back", async () => {
+  state.workspaces = [ws("product", "Product", "member")];
+  mount();
+  await findText("Product");
+  click("Open");
+  await findText("at:workspaces:product");
+  await findText("All your workspaces");
+  click("All your workspaces");
+  await findText("at:workspaces:");
+});
+
+it("still lists a workspace when its counts cannot be read, and omits Available when empty", async () => {
+  state.failCounts = true;
+  state.workspaces = [ws("product", "Product", "viewer")];
+  mount();
+  await findText("Product");
+  await findText("Viewer");
+  expect(root.textContent).not.toContain("people");
+  expect(root.textContent).not.toContain("Available");
+});
+
+it("says so when the member is in no workspace", async () => {
+  state.workspaces = [];
+  mount();
+  await findText("No workspaces yet");
+});
+
+it("keeps the working view for organisation admins", async () => {
+  state.role = "admin";
+  state.workspaces = [ws("product", "Product", "admin")];
+  mount();
+  await findText("Product");
+  expect(root.textContent).not.toContain("Mine");
+  expect(root.textContent).toContain("New workspace");
+});
+
+it("helpers: role labels, sub line, split", () => {
+  expect(roleLabel("admin")).toBe("Admin");
+  expect(roleLabel("odd")).toBe("odd");
+  expect(workspaceSub({ ws: ws("a", "A", "member"), people: 1, projects: 0 })).toBe("1 person · 0 projects");
+  expect(workspaceSub({ ws: ws("a", "A", "member") })).toBe("");
+  const { mine, available } = splitWorkspaces([{ ws: ws("a", "A", "member") }, { ws: ws("b", "B") }]);
+  expect([mine.length, available.length]).toEqual([1, 1]);
+});

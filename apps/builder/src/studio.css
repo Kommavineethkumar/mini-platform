@@ -279,10 +279,6 @@
   }
 }
 
-.bd .cols[hidden] {
-  display: none !important;
-}
-
 /* ---- Workshop (Prompt 46) ---- */
 .ws { padding: var(--sp-2) var(--sp-4) var(--sp-6); max-width: 880px; }
 .ws-head { display: flex; gap: var(--sp-3); align-items: baseline; flex-wrap: wrap; }

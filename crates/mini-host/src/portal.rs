@@ -1211,6 +1211,13 @@ async fn catalog_entries(state: &S, ctx: &Context, q: Option<&str>, only_account
             if let Some(rollout) = it.get("rollout") {
                 entry["rollout"] = rollout.clone();
             }
+            // versions the portal operator blocked (version and `blockedAt` only); `updates::decorate` marks an installed copy on one
+            let blocked: Vec<Value> = it["blockedVersions"].as_array().into_iter().flatten()
+                .filter_map(|b| Some(json!({"version": b["version"].as_str()?, "blockedAt": b["blockedAt"].as_i64()})))
+                .collect();
+            if !blocked.is_empty() {
+                entry["blockedVersions"] = json!(blocked);
+            }
             out.entries.push(entry);
         }
     }

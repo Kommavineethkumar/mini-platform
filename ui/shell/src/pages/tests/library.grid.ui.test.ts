@@ -60,6 +60,25 @@ describe("the Library's catalogue grid", () => {
     expect(described).toEqual([entryByline(ENTRIES[0]!, undefined), "Agent does one thing"]);
   });
 
+  it("marks an installed copy of a blocked version Blocked, with Update still offered when a newer allowed version exists", () => {
+    const blocked = { version: "1.0.0", blockedAt: 1_700_000_000_000 };
+    mount([
+      entry("Term", { installed: true, blocked } as Partial<RichEntry>),
+      entry("Notes", { installed: true, updateAvailable: true, blocked } as Partial<RichEntry>),
+      entry("Reader", { blocked } as Partial<RichEntry>),
+    ]);
+    const card = (name: string) => open(name).closest<HTMLElement>(".lib-card")!;
+    const pills = (name: string) => [...card(name).querySelectorAll(".lib-top > span")].map((p) => p.textContent).filter(Boolean);
+    expect(pills("Term")).toEqual(["Blocked"]);
+    expect(card("Term").querySelector(".lib-top .btn")).toBeNull();
+    expect(pills("Notes")).toEqual(["Blocked"]);
+    expect(card("Notes").querySelector('[aria-label="Update Notes"]')).not.toBeNull();
+    // not installed here: nothing of yours is blocked, so the card offers Get as usual
+    expect(pills("Reader")).toEqual([]);
+    expect(card("Reader").querySelector('[aria-label="Get Reader"]')).not.toBeNull();
+    expect(root.textContent).not.toMatch(/blocked by/i);
+  });
+
   it("takes one Tab stop: the first card and its own Get button", () => {
     mount();
     expect(tabStops()).toEqual(["Agent", "Get Agent"]);

@@ -2,11 +2,19 @@
 import { Button, Dialog, KV } from "@mini/kit";
 import { InstallFlow } from "../pages/library/InstallFlow";
 import { builderInstallRequest } from "../state/builderHook";
-import { builderCommand, builderRequest, builderInstalled, closeBuilder, openBuilder } from "../state/builderHook";
+import { builderCommand, builderRequest, builderInstalled, builderLaunch, closeBuilder, closeBuilderLaunch, launchBuilder, openBuilder } from "../state/builderHook";
 import { openView } from "../state/store";
 import { shellToast } from "../pages/common/shell";
 
 export function BuilderDialog() {
+  if (builderLaunch.value) {
+    return (
+      <Dialog title="Open the Builder" width={420} onClose={closeBuilderLaunch}
+        footer={<><Button kind="ghost" onClick={closeBuilderLaunch}>Cancel</Button><Button kind="primary" onClick={() => { if (!launchBuilder()) shellToast("The Builder could not be opened."); }}>Open</Button></>}>
+        <p data-testid="builder-launch">Launch the Builder in a new pane.</p>
+      </Dialog>
+    );
+  }
   const install = builderInstallRequest.value;
   if (install) return <InstallFlow target={{name:install.name,source:{kind:"bytes",base64:install.base64}}} tree={undefined} toast={shellToast} onClose={()=>{builderInstallRequest.value=null;}} onDone={()=>{builderInstallRequest.value=null;}}/>;
   const r = builderRequest.value;

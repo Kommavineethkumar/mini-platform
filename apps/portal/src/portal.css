@@ -14,7 +14,19 @@
    Values with no token of their own are derived from the nearest ones. */
 .portal-page {
   --pt-chip-pad-x: calc(var(--sp-25) + var(--sp-05) / 2); /* 11px */
+  --pt-btn-radius: 9px; /* between --r-md and --r-lg */
+  --pt-notice-meta-size: 11.5px; /* between --fs-xs and --fs-sm */
+  --pt-btn-weight: 550; /* between --fw-medium and --fw-semibold */
 }
+/* Buttons at the vision's size: 34px, a hairline border, 14px of side padding. Small and large keep the kit's sizes. */
+.portal-page .btn:not(.sm):not(.lg) {
+  min-height: var(--hit-lg);
+  padding: 0 var(--sp-35);
+  border: var(--bw) solid var(--hair2);
+  border-radius: var(--pt-btn-radius);
+  font-weight: var(--pt-btn-weight);
+}
+.portal-page .btn.primary:not(.sm):not(.lg), .portal-page .btn.danger:not(.sm):not(.lg) { border-color: transparent; }
 .portal-page .card { border-radius: var(--r-2xl); box-shadow: inset 0 0 0 1px var(--hair), var(--card-shadow); }
 .portal-page .chip { border-radius: var(--r-pill); font-size: var(--fs-sm); padding: 0 var(--pt-chip-pad-x); }
 .portal-page .tbl th { font-family: var(--mono); font-size: var(--fs-micro); height: auto; padding: var(--sp-2) var(--sp-25); }

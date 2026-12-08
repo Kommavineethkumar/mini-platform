@@ -7,15 +7,16 @@ import { Note, useResource } from "../kitx";
 import { noticeFromError, noticeMeta } from "../projectaccess";
 import type { AccessNotice } from "../types";
 
-function NoticeCard({ n }: { n: AccessNotice }) {
+export function NoticeCard({ n }: { n: AccessNotice }) {
   return (
     <Card style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
       <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", flexWrap: "wrap" }}>
         <b style={{ fontSize: 13.5 }}>{n.scopeName}</b>
-        <Pill kind="warn">{n.scopeKind === "project" ? "Project" : "Workspace"}</Pill>
+        <Pill kind="danger">Removed</Pill>
       </div>
+      <div class="muted" style={{ fontSize: "var(--pt-notice-meta-size)" }}>{n.scopeKind === "project" ? "Project" : "Workspace"} · You lost access</div>
       <div style={{ fontSize: "var(--fs-body)" }}>{n.message}</div>
-      <div class="muted" style={{ fontSize: 11.5 }}>{noticeMeta(n)}</div>
+      <div class="muted" style={{ fontSize: "var(--pt-notice-meta-size)" }}>{noticeMeta(n)}</div>
     </Card>
   );
 }

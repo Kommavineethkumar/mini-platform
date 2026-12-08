@@ -73,7 +73,7 @@ export function InstallFlow(props: {
   }
 
   return (
-    <Dialog title={`${target.updating ? "Update" : "Install"} ${target.name}`} sub={fixed ? `Stays installed for ${scopeLabel(fixed, tree)}.` : "Choose who gets it. You see its permissions next."} width={480} onClose={props.onClose}
+    <Dialog title={fixed || target.updating ? `${target.updating ? "Update" : "Install"} ${target.name}` : "Who is this for?"} sub={fixed ? `Stays installed for ${scopeLabel(fixed, tree)}.` : target.updating ? "Choose who gets it. You see its permissions next." : `Pick where ${target.name} lives. You see its permissions next.`} width={480} onClose={props.onClose}
       footer={<>
         <Button onClick={props.onClose} disabled={act.busy && !fixed}>Cancel</Button>
         {fixed ? act.error && <Button kind="primary" onClick={() => start()}>Try again</Button>

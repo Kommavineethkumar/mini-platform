@@ -49,6 +49,17 @@ export function openBuilder(p: BuilderPrefill): "app" | "dialog" {
 }
 export const closeBuilder = () => { builderRequest.value = null; };
 
+/** The "Open the Builder" dialog the palette command asks for. Nothing is prepared for it: it only launches the Builder app. */
+export const builderLaunch = signal(false);
+export const askToOpenBuilder = () => { if (builderInstalled()) builderLaunch.value = true; };
+export const closeBuilderLaunch = () => { builderLaunch.value = false; };
+/** Open the Builder in a pane of its own, on a draft of its own (no widget prefill). Says whether it opened. */
+export function launchBuilder(): boolean {
+  builderLaunch.value = false;
+  if (!builderInstalled()) return false;
+  return openView({ appId: BUILDER_APP, params: { source: "palette" } }) !== null;
+}
+
 
 /** The Builder can request the shell's normal install review, never grant itself permissions. */
 export const builderInstallRequest = signal<{name:string;base64:string}|null>(null);

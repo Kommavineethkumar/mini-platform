@@ -4,7 +4,7 @@ import { render, h } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { blueprint, draftOf } from "../src/core/blueprints";
-import { toggleCapability } from "../src/core/edit";
+import { toggleCapability, toggleSurface } from "../src/core/edit";
 import { Store } from "../src/core/persist";
 import { readiness } from "../src/core/readiness";
 import { App, type Host } from "../src/ui/App";
@@ -17,16 +17,18 @@ afterEach(() => { render(null, root); root.remove(); vi.restoreAllMocks(); });
 const settle = async () => { await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
 const PROMPT = "Release checklist tracker with a dashboard widget";
 
-async function open(id = "focus", over: Partial<Host> = {}) {
+async function go(tool: string) {
+  const b = [...root.querySelectorAll(".bd-side button")].find((x) => x.textContent?.trim().startsWith(tool));
+  if (!b) throw new Error(`no ${tool} in the side nav`);
+  if (b.getAttribute("aria-current") !== "page") await act(async () => { (b as HTMLElement).click(); });
+  await settle();
+}
+/** The studio lands on Compose; `tool` is the side-nav button to press next. */
+async function open(id = "focus", over: Partial<Host> = {}, tool = "Compose") {
   const host: Host = { store: new Store(null), fs: null, fsState: Promise.resolve("standalone"), theme: () => "light", onTheme: () => {}, setTitle: () => {}, ...over };
   await act(async () => { render(h(App, { initial: draftOf(id), host }), root); });
-  const codeBtn = [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Code / Advanced");
-  if (codeBtn) await act(async () => { codeBtn.click(); });
-  await vi.waitFor(() => {
-    expect(root.querySelector("textarea.code")).toBeTruthy();
-    expect(root.querySelector('[role="radiogroup"]')).toBeTruthy();
-    expect(root.querySelector('section[aria-label="Live preview"]')).toBeTruthy();
-  });
+  await vi.waitFor(() => expect(root.querySelector('[role="radiogroup"]')).toBeTruthy());
+  if (tool !== "Compose") await go(tool);
   await settle();
 }
 const input = () => root.querySelector("#db-in") as HTMLInputElement;
@@ -36,10 +38,13 @@ async function describeIt(words: string) {
   await settle();
 }
 const button = (word: string) => [...root.querySelectorAll("button")].find((b) => b.textContent === word) as HTMLButtonElement;
+const pickedNow = async () => { await go("Compose"); return picked(); };
 const picked = () => root.querySelector('[role="radio"][aria-checked="true"]')!.textContent ?? "";
 const sheet = () => root.querySelector(".db-sheet");
 const code = () => root.querySelector("textarea.code") as HTMLTextAreaElement;
 async function editCode(value: string) {
+  await go("Code");
+  await vi.waitFor(() => expect(root.querySelector("textarea.code")).toBeTruthy());
   await act(async () => { code().value = value; code().dispatchEvent(new Event("input", { bubbles: true })); });
 }
 
@@ -66,7 +71,9 @@ describe("Draft with Agent", () => {
     expect(fields).toEqual(expect.arrayContaining(["Blueprint", "id", "name", "actions", "widgets", "capabilities"]));
     expect(sheet()!.querySelector('[aria-label="Files that change"]')!.textContent).toContain("src/worker.ts");
     expect(sheet()!.querySelector(".note.warn")!.textContent).toContain("replaces any earlier draft");
-    expect(picked()).toContain(blueprint("focus").title); // nothing applied yet
+    expect(await pickedNow()).toContain(blueprint("focus").title); // nothing applied yet
+    await go("Code");
+    await vi.waitFor(() => expect(root.querySelector("textarea.code")).toBeTruthy());
     expect((root.querySelector("textarea.code") as HTMLTextAreaElement).value).not.toContain("release.");
   });
 
@@ -78,7 +85,9 @@ describe("Draft with Agent", () => {
     await act(async () => { button("Accept").click(); });
     await settle();
     expect(sheet()).toBeNull();
-    expect(picked()).toContain(blueprint("live").title);
+    expect(await pickedNow()).toContain(blueprint("live").title);
+    await go("Code");
+    await vi.waitFor(() => expect(root.querySelector("textarea.code")).toBeTruthy());
     expect((root.querySelector("textarea.code") as HTMLTextAreaElement).value).toContain("release.items.list.v1");
     expect(root.querySelector('.draftbar [role="status"]')!.textContent).toBe("Applied: Release checklist tracker.");
     expect(input().value).toBe("");
@@ -113,7 +122,7 @@ describe("Draft with Agent", () => {
     expect(button("Accept").disabled).toBe(true);
     button("Accept").click();
     expect(code().value).toBe("edited after the proposal");
-    expect(picked()).toContain(blueprint("focus").title);
+    expect(await pickedNow()).toContain(blueprint("focus").title);
   });
 
   it("preserves edits made while Apply waits for the current project to save", async () => {
@@ -126,7 +135,7 @@ describe("Draft with Agent", () => {
     await editCode("edited while saving");
     await act(async () => { finishSave(); });
     expect(code().value).toBe("edited while saving");
-    expect(picked()).toContain(blueprint("focus").title);
+    expect(await pickedNow()).toContain(blueprint("focus").title);
     expect(button("Accept").disabled).toBe(true);
     expect(sheet()!.textContent).toContain("Draft again and review");
   });
@@ -141,7 +150,7 @@ describe("Draft with Agent", () => {
     await describeIt(PROMPT);
     await act(async () => { sheet()!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
     expect(sheet()).toBeNull();
-    expect(picked()).toContain(blueprint("focus").title);
+    expect(await pickedNow()).toContain(blueprint("focus").title);
   });
 
   it("uses the agent's plan when Agent answers with one", async () => {
@@ -156,6 +165,8 @@ describe("Draft with Agent", () => {
     expect(sheet()!.querySelector(".db-title")!.textContent).toContain("Ship list");
     await act(async () => { button("Accept").click(); });
     await settle();
+    await go("Code");
+    await vi.waitFor(() => expect(root.querySelector("textarea.code")).toBeTruthy());
     expect((root.querySelector("textarea.code") as HTMLTextAreaElement).value).toContain("ship.items.list.v1");
   });
 
@@ -175,7 +186,7 @@ describe("Draft with Agent", () => {
 
 describe("readiness card", () => {
   it("is in the studio with a named score and meter", async () => {
-    await open("live");
+    await open("live", {}, "Readiness");
     const card = root.querySelector('section[aria-label="Readiness and least privilege"]')!;
     expect(card.querySelector(".rd-score")!.textContent).toContain("100 of 100 · Ready");
     expect(card.querySelector("progress")!.getAttribute("aria-label")).toBe("Readiness score");
@@ -201,7 +212,8 @@ describe("Widget Preview tab", () => {
   const tabEls = () => [...root.querySelectorAll('[role="tablist"][aria-label="Preview"] [role="tab"]')] as HTMLElement[];
   const tabs = () => tabEls().map((t) => (t.textContent ?? "").trim());
   it("sits beside the app view when the manifest declares widgets, with the size toggle", async () => {
-    await open("live");
+    await open("live", {}, "Code");
+    await vi.waitFor(() => expect(tabs().length).toBeGreaterThan(0));
     expect(tabs()).toEqual(expect.arrayContaining(["Widget Preview"]));
     expect(tabs().slice(0, 2)).toEqual(["View", "Widget Preview"]);
     const tab = tabEls().find((t) => t.textContent!.trim() === "Widget Preview")!;
@@ -211,7 +223,45 @@ describe("Widget Preview tab", () => {
     expect([...root.querySelectorAll('[aria-label="Widget data"] button')].map((b) => b.textContent)).toEqual(["Live", "Sample"]);
   });
   it("is absent when there are no widgets", async () => {
-    await open("botpack");
+    await open("botpack", {}, "Code");
+    await vi.waitFor(() => expect(tabs().length).toBeGreaterThan(0));
     expect(tabs()).not.toContain("Widget Preview");
+  });
+});
+
+describe("Widget tool", () => {
+  it("is its own tool: the tile simulator without the other preview tabs", async () => {
+    await open("live", {}, "Widget");
+    await vi.waitFor(() => expect(root.querySelector("[data-widget-sim]")).toBeTruthy());
+    expect(root.querySelector('[role="tablist"][aria-label="Preview"]')).toBeNull();
+    expect(root.querySelector(".bd-eye")!.textContent).toBe("Builder › Widget");
+    expect([...root.querySelectorAll('[aria-label="Tile size"] button')].map((b) => b.textContent)).toEqual(["sm", "md"]);
+  });
+  it("says there is no widget yet and offers to add one when the blueprint can have one", async () => {
+    const host: Host = { store: new Store(null), fs: null, fsState: Promise.resolve("standalone"), theme: () => "light", onTheme: () => {}, setTitle: () => {} };
+    await act(async () => { render(h(App, { initial: toggleSurface(draftOf("focus"), "widget", false), host }), root); });
+    await go("Widget");
+    expect(root.textContent).toContain("This app has no widget yet");
+    expect(root.querySelector("[data-widget-sim]")).toBeNull();
+    const add = [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Add a widget")!;
+    expect(add).toBeTruthy();
+    await act(async () => { add.click(); });
+    await vi.waitFor(() => expect(root.querySelector("[data-widget-sim]")).toBeTruthy());
+  });
+  it("does not offer a widget to a blueprint that cannot have one", async () => {
+    await open("botpack", {}, "Widget");
+    expect(root.textContent).toContain("This app has no widget yet");
+    expect(root.textContent).toContain("does not offer a widget");
+    expect([...root.querySelectorAll("button")].some((b) => b.textContent?.trim() === "Add a widget")).toBe(false);
+  });
+});
+
+describe("Bot tool", () => {
+  it("shows the bot simulator on its own, or says there is no bot yet", async () => {
+    await open("botpack", {}, "Bot");
+    await vi.waitFor(() => expect(root.querySelector('section[aria-label="Live preview"]')).toBeTruthy());
+    expect(root.querySelector('[role="tablist"][aria-label="Preview"]')).toBeNull();
+    await go("Widget");
+    expect(root.textContent).toContain("This app has no widget yet");
   });
 });
