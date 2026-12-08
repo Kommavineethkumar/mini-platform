@@ -18,9 +18,10 @@ import "./library.css";
 import { AppDetail } from "./AppDetail";
 import { AppSettings } from "./AppSettings";
 import { FileDialog } from "./FileDialog";
+import { OfflineNote } from "./OfflineNote";
 import { InstallFlow, type InstallTarget } from "./InstallFlow";
 import { PublishDialog } from "./PublishDialog";
-import { KIND_CHIPS, kindCounts, catalogKey, entryByline, entryStatus, filterCatalog, installedNote, installedStatus, installSource, kindLabel, appHue, noticesOf, scopeFilterOptions, slotsOf, type KindFilter, type LibTab, type RichEntry } from "./logic";
+import { KIND_CHIPS, kindCounts, catalogKey, entryByline, entryStatus, filterCatalog, installedNote, installedOffLine, installedStatus, installSource, kindLabel, appHue, noticesOf, scopeFilterOptions, slotsOf, type KindFilter, type LibTab, type RichEntry } from "./logic";
 
 export function LibraryPage(props: PageProps) {
   const tree = useContexts();
@@ -81,7 +82,7 @@ export function LibraryPage(props: PageProps) {
             empty={<Empty icon="grid" title={query ? "No installed apps match" : "No apps installed yet"} sub="Get an app from the Apps tab, or install one from a file." action={<Button onClick={() => setTab("apps")}>Browse apps</Button>} />}
             onRowClick={(e) => openSettings(e.id)}
             columns={[
-              { key: "app", title: "App", render: ({ app: a }) => <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-25)" }}><AppIcon appId={a.id} name={a.manifest.name} category={a.manifest.category} size={28} /><span><b style={{ fontWeight: "var(--fw-semibold)" }}>{a.manifest.name}</b><span class="muted" style={{ display: "block", fontSize: textPx(11.5) }}>{a.manifest.publisher.name}</span>{noteOf(a) && <span class="muted" data-installed-note style={{ display: "block", fontSize: textPx(11.5) }}>{noteOf(a)!.line}</span>}</span></span> },
+              { key: "app", title: "App", render: ({ app: a }) => <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-25)" }}><AppIcon appId={a.id} name={a.manifest.name} category={a.manifest.category} size={28} /><span><b style={{ fontWeight: "var(--fw-semibold)" }}>{a.manifest.name}</b><span class="muted" style={{ display: "block", fontSize: textPx(11.5) }}>{a.manifest.publisher.name}</span>{noteOf(a) && <span class="muted" data-installed-note style={{ display: "block", fontSize: textPx(11.5) }}>{noteOf(a)!.line}</span>}{installedOffLine(a) && !noteOf(a) && <span class="muted" data-installed-off style={{ display: "block", fontSize: textPx(11.5) }}>{installedOffLine(a)}</span>}</span></span> },
               { key: "scope", title: "Installed for", render: (e) => <span style={{ display: "inline-flex", gap: "var(--sp-15)", flexWrap: "wrap" }}>{e.installs.map((i) => {
                 const blocked = i.active && !!blockedHostNotice(e.app);
                 return <span title={blocked ? "Selected, but incompatible with this Mini version" : e.installs.length > 1 ? (i.active && i.enabled ? "This one runs here" : "Installed, but not running here") : undefined}>
@@ -140,6 +141,7 @@ export function LibraryPage(props: PageProps) {
           <span style={{ flex: 1 }} />
           <Button size="sm" onClick={() => openSettings(a.id)}>Open</Button>
         </div>))}
+        {tab === "apps" && <OfflineNote />}
         {tab === "apps" && updates.length > 0 && (
           <div role="status" style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)", padding: "var(--sp-25) var(--sp-35)", borderRadius: "var(--r-lg)", background: "var(--progress-wash)", color: "var(--ink)", fontSize: "var(--fs-body)" }}>
             <span style={{ color: "var(--progress)", display: "flex" }}><Icon name="refresh" size={15} /></span>

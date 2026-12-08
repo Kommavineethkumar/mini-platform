@@ -164,6 +164,13 @@ export function installedStatus(a: ShellApp): Status {
   return { kind: "ok", text: "On" };
 }
 
+/** The line under a turned-off app in the Installed tab (LIB-13): it is stopped and its widgets are paused, not gone. */
+export function installedOffLine(a: ShellApp): string | undefined {
+  if (a.enabled || a.required || a.source === "dev" || blockedHostNotice(a)) return undefined;
+  if (noticesOf(a).some(n => n.kind === "reserved_namespace")) return undefined;
+  return "Off · stopped, widgets paused";
+}
+
 /**
  * What the Installed tab says about a copy beyond on/off (LIB-23): its version was blocked by the portal operator, or the
  * Portal rolled the org's rollout back and this copy is on the version it went back to. `entry` is the catalogue entry for
