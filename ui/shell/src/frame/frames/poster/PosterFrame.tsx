@@ -22,6 +22,7 @@ import { useNarrow } from "../narrow";
 import type { FrameDef, PaneHeadProps } from "../registry";
 import { useOptimisticCurrent } from "../useCurrent";
 import { pairOf, positionOf, twoDigit } from "./pairs";
+import { InboxButton } from "../../Inbox";
 
 const AGENT = "dev.mini.agent";
 const BROWSER = "dev.mini.browser";
@@ -220,6 +221,7 @@ function Field() {
           <button type="button" class="po-key" aria-label="Search everything" title={`Search everything (${palette})`} onClick={openPalette}>
             Search {palette}
           </button>
+          <InboxButton class="po-key po-inbox" size={16}>Inbox</InboxButton>
         </div>
       </div>
     </nav>

@@ -10,6 +10,7 @@
   --wall-w: var(--fo-width, 272px); --wall-rail: 64px; --wall-row: 40px;
   --wall-ultra: var(--x-ultra, var(--sys-accent)); --wall-coral: var(--x-coral, #ff6a48);
   --wall-butter: var(--x-butter, #ffd84d); --wall-navy: var(--x-navy, #12133a);
+  --wall-key-ink: #fff; --wall-key-bg: rgba(255, 255, 255, .14); --wall-key-bg-hover: rgba(255, 255, 255, .24);
   --wall-spring: cubic-bezier(.34, 1.56, .64, 1);
   /* The mock's app cell is a fixed 14px shape (shapes.css .app), not its --m-r, so it must not scale with the pack radius (--r-2xl would give 21px). */
   --wall-app-r: 14px;
@@ -133,11 +134,17 @@
 :root[data-frame="wall"] .wall-ctx { font-size: var(--fs-sm); font-weight: var(--fw-regular); color: rgba(255, 255, 255, .72); }
 /* The "⌘ K" key: a 30px pill drawn inside a hit box that grows to 44 under a finger. */
 :root[data-frame="wall"] .wall-key {
-  --hit: 30px; --draw: 30px; width: auto; padding: 0 calc(11px + (var(--hit) - var(--draw)) / 2); color: #fff;
+  --hit: 30px; --draw: 30px; width: auto; padding: 0 calc(11px + (var(--hit) - var(--draw)) / 2); color: var(--wall-key-ink);
 }
 :root[data-frame="wall"][data-pointer="coarse"] .wall-key { --hit: 44px; }
-:root[data-frame="wall"] .wall-key::after { border-radius: var(--r-pill); background: rgba(255, 255, 255, .14); transition: background .15s; }
-:root[data-frame="wall"] .wall-key:is(:hover, :focus-visible)::after { background: rgba(255, 255, 255, .24); }
+:root[data-frame="wall"] .wall-key::after { border-radius: var(--r-pill); background: var(--wall-key-bg); transition: background .15s; }
+:root[data-frame="wall"] .wall-key:is(:hover, :focus-visible)::after { background: var(--wall-key-bg-hover); }
+/* The inbox bell (Wall has no top bar): a round 30px key beside "⌘ K" that shares the key's white-on-wall treatment. */
+:root[data-frame="wall"] .wall-bell { --hit: 30px; --draw: 30px; flex: none; color: var(--wall-key-ink); }
+:root[data-frame="wall"][data-pointer="coarse"] .wall-bell { --hit: 44px; }
+:root[data-frame="wall"] .wall-bell::after { border-radius: var(--r-round); background: var(--wall-key-bg); transition: background .15s; }
+:root[data-frame="wall"] .wall-bell:is(:hover, :focus-visible)::after { background: var(--wall-key-bg-hover); }
+:root[data-frame="wall"] .wall-bell .tb-inbox-badge { background: var(--wall-butter); color: var(--wall-navy); }
 :root[data-frame="wall"] .wall-key kbd { font-family: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); }
 
 /* ───────────── a narrow window: the wall folds to a rail of shapes, names become tooltips ───────────── */

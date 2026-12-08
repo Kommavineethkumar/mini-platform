@@ -116,6 +116,9 @@
   font-size: calc(13px * var(--text-scale, 1)); font-weight: var(--fw-bold);
 }
 :root[data-frame="poster"][data-pointer="coarse"] .po-field :is(.po-me, .po-key) { height: 44px; }
+/* The inbox row (Poster has no top bar): bell, the word, and the unread count set inline in ink, not a floating dot. */
+:root[data-frame="poster"] .po-inbox { width: 100%; color: inherit; background: none; }
+:root[data-frame="poster"] .po-inbox .tb-inbox-badge { position: static; margin-left: auto; background: var(--k); color: var(--c); border-radius: 0; }
 :root[data-frame="poster"] .po-me b { display: grid; place-items: center; flex: none; width: 28px; height: 28px; background: var(--k); color: var(--c); font-size: calc(13px * var(--text-scale, 1)); }
 :root[data-frame="poster"] .po-me span { min-width: 0; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 :root[data-frame="poster"] .po-me small { display: block; font-size: calc(11px * var(--text-scale, 1)); font-weight: var(--fw-medium); overflow: hidden; text-overflow: ellipsis; }
