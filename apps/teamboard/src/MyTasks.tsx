@@ -88,7 +88,8 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
       await api.createTask({ title, assignee: userAddress(meId) });
       if (!scope.active) return;
       setText("");
-      await load();
+      mini.ui.toast("Task added.");
+      void load();
     } catch (e) { if (scope.active) mini.ui.toast(explain(e)); }
     finally { submission.current = false; setAdding(false); }
   };
