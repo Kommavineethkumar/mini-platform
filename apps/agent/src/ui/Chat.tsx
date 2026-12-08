@@ -136,7 +136,7 @@ const UserMessage = memo(function UserMessage({ c, it, canEdit, versions, busy: 
       el.setSelectionRange(el.value.length, el.value.length);
     }
   }, [editing]);
-  useEffect(() => { if (!canEdit) setEditing(false); }, [canEdit]);
+  useEffect(() => { if (!canEdit && !busy) setEditing(false); }, [canEdit, busy]);
   const all = it.attachments ?? [];
   const images = all.filter((a) => !!imageSrc(a));
   const others = all.filter((a) => !imageSrc(a));

@@ -2,6 +2,7 @@
 // opening the app to read a chat does not load the engine: the engine is imported the first time a turn runs.
 import { Control, type RunSlots, type Steer } from "./control";
 import type { ContextReview } from "./context-review";
+import type { ReviewedEdit } from "./reviewed-edit";
 import { stricterMode } from "./guard";
 import { roleFromBot } from "./roles";
 import { AgentStore } from "./store";
@@ -453,9 +454,23 @@ export class AgentSession {
       : o;
   }
 
-  private async drain() {
-    while (this.state.queue.length) {
-      const [next, ...rest] = this.state.queue;
+  /** A one-shot reviewed edit is never entered into the replayable message queue. */
+  startReviewedEdit(text: string, attachments: ContextAttachment[], edit: ReviewedEdit): Promise<boolean> {
+    if (this.drainP || this.state.running || this.state.queue.length || this.state.conversationId !== edit.conversationId || !edit.stillHere()) return Promise.resolve(false);
+    const options = this.options();
+    const message: Queued = { id: `edit_${globalThis.crypto.randomUUID()}`, text, attachments, interactionMode: options.interactionMode };
+    this.failed = false;
+    return new Promise(resolve => {
+      this.drainP = this.drain({ message, edit, options, finish: resolve }).finally(() => (this.drainP = undefined));
+    });
+  }
+
+  private async drain(first?: { message: Queued; edit: ReviewedEdit; options: RunOptions; finish: (saved: boolean) => void }) {
+    while (first || this.state.queue.length) {
+      const editing = first;
+      first = undefined;
+      const next = editing?.message ?? this.state.queue[0]!;
+      const rest = editing ? this.state.queue : this.state.queue.slice(1);
       this.runningInteractionMode = next.interactionMode;
       this.controller = new AbortController();
       const signal = this.controller.signal;
@@ -468,7 +483,10 @@ export class AgentSession {
         // message is its journal's to keep (`onFailed`).
         this.controller = undefined;
         this.halt = false;
-        if (next.id.startsWith("out_")) {
+        if (editing) {
+          this.set({ running: false, waiting: false });
+          editing.finish(false);
+        } else if (next.id.startsWith("out_")) {
           this.admits.delete(next.id);
           await this.onFailed(next, this.state.conversationId);
           this.set({ running: false, waiting: false });
@@ -486,7 +504,8 @@ export class AgentSession {
         this.controller = undefined;
         this.halt = false;
         if (admitted && admit) this.admits.set(next.id, admit);
-        this.set({ running: false, waiting: false, ...(admitted ? { queue: [next, ...this.state.queue] } : {}) });
+        this.set({ running: false, waiting: false, ...(!editing && admitted ? { queue: [next, ...this.state.queue] } : {}) });
+        editing?.finish(false);
         break;
       }
       if (!admitted) {
@@ -515,36 +534,41 @@ export class AgentSession {
           conversationId: this.state.conversationId,
           mustExist: !!this.state.conversationId,
           journalId: next.id.startsWith("out_") ? next.id : undefined,
-          options: { ...(await this.optionsFor(next)), control: ctl },
+          options: { ...(editing?.options ?? await this.optionsFor(next)), control: ctl },
+          ...(editing ? { reviewedEdit: { ...editing.edit, stillHere: () => !signal.aborted && editing.edit.stillHere() } } : {}),
           signal,
           // The chat's identity is known from its first save: a new chat's session is that chat's from here on, so a
           // run save that fails next never leaves its message looking like one of no chat.
-          onSaved: (conv) => { inChat = true; if (this.state.conversationId !== conv.id) this.set({ conversationId: conv.id }); },
+          onSaved: (conv) => { inChat = true; editing?.finish(true); if (this.state.conversationId !== conv.id) this.set({ conversationId: conv.id }); },
           // The session is not bound to a chat that may not exist: a chat that did get the record is listed by its
           // repair marker, and the message is kept as possibly sent (`uncertain`) for the person to check.
           onUncertain: () => { maybeInChat = true; },
           onRun: (run, conv) => { started = true; this.set({ runId: run.id, conversationId: conv.id }); },
         });
         saved = result.run.status !== "error";
-        if (result.run.status === "done" && result.botAcknowledged !== false) await this.onDone(next, this.state.conversationId, result.run.id);
-        else await this.onFailed(next, this.state.conversationId);
+        if (!editing) {
+          if (result.run.status === "done" && result.botAcknowledged !== false) await this.onDone(next, this.state.conversationId, result.run.id);
+          else await this.onFailed(next, this.state.conversationId);
+        }
       } catch (e) {
         // In the chat already (its first save landed), though its run was never saved: never handed back as unsent (that
         // would invite sending it twice). It is reported uncertain, under the chat it is in, for its sender to keep as
         // possibly sent. A bot's journaled message stays its journal's to settle, as before.
         partial = !started && (inChat || maybeInChat) && !next.id.startsWith("out_");
-        if (partial && !inChat) this.set({ error: `${errMessage(e)} It is not known whether the message was saved in the chat, so it was kept as possibly sent: check the chat before sending it again.` });
+        if (editing && maybeInChat) this.set({ error: "Storage did not confirm the edit. Open the original chat and check before trying again." });
+        else if (partial && !inChat) this.set({ error: `${errMessage(e)} It is not known whether the message was saved in the chat, so it was kept as possibly sent: check the chat before sending it again.` });
         else if (partial) this.set({ error: `${errMessage(e)} The message was saved in the chat, but its run could not be recorded, so it may not have been answered.` });
-        else if (!started || next.id.startsWith("out_")) {
+        else if (!editing && (!started || next.id.startsWith("out_"))) {
           try { await this.onFailed(next, this.state.conversationId); }
           catch (saveError) { this.set({ queue: [next, ...this.state.queue], error: `Could not save unsent message: ${errMessage(saveError)}` }); }
         }
         this.set({ error: this.state.error || errMessage(e) });
         this.halt = true;
         // (A message kept as possibly sent leaves nothing to replay: the chat takes new messages unless some are queued.)
-        this.failed = !partial || this.state.queue.length > 0;
+        this.failed = !editing && (!partial || this.state.queue.length > 0);
       } finally {
         release();
+        editing?.finish(inChat);
       }
       // Steering messages that arrived as the run ended go out as ordinary messages, first in line, under their own ids
       // (already admitted). Those it took are saved with the chat if it ended well; otherwise it is not known.

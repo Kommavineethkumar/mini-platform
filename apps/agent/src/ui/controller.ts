@@ -43,6 +43,7 @@ import { readSettings } from "../core/settings";
 import { parseSlash, skillAttachment } from "../core/skills";
 import { matchesRunSkillRead } from "../core/skillUse";
 import { AgentStore, K, QUEUED_FRESH_MS, convSummary, titleFrom } from "../core/store";
+import { editTranscript } from "../core/reviewed-edit";
 import { parseGoalCommand } from "../core/templates";
 import { INTERACTION_MODES, type ActionInfo, type AgentEvent, type AgentPlatform, type BudgetQuestion, type ChatSchedule, type ContextAttachment, type Conversation, type ConversationSummary, type InteractionMode, type Mode, type PermissionRule, type PinnedContextItem, type PromptTemplate, type RewindFilesResult, type RewindPlanStep, type Run, type RunOptions, type RunSummary, type Thinking, type TodoItem, type RunContext, type SkillInfo } from "../core/types";
 import { asActions, asModels, asProviderGroups, modelKey, parseModelKey, windowFor } from "../platform/common";
@@ -2517,10 +2518,14 @@ export class Controller {
     }
     const nav = this.navSeq;
     const left = () => this.disposed || nav !== this.navSeq || this.state.conv?.id !== conv.id;
-    const transcript = (chat: Conversation) => JSON.stringify([chat.items, chat.history, chat.lastRunId, chat.lastStatus, chat.executionOwner]);
-    const reviewed = transcript(conv);
+    const reviewed = editTranscript(conv);
+    if (!conv.bot && !conv.mailOf && !conv.workOf && !text.startsWith("team:") && (literal || !text.startsWith("/"))) {
+      return this.session.startReviewedEdit(text, first.rewind.attachments, {
+        conversationId: conv.id, transcript: reviewed, prefix: first.rewind.patch, stillHere: () => !left(),
+      });
+    }
     const check = (current: Conversation | undefined) => {
-      if (!current || transcript(current) !== reviewed) throw new Error("This chat changed in the meantime. Look at it again, then retry.");
+      if (!current || editTranscript(current) !== reviewed) throw new Error("This chat changed in the meantime. Look at it again, then retry.");
     };
     let attachments: ContextAttachment[];
     try {

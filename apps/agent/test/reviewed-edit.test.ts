@@ -1,5 +1,6 @@
 import { expect, it, vi } from "vitest";
-import { runTurn } from "../src/core/loop";
+import { AgentSession, runTurn } from "../src/core/loop";
+import { RunSlots } from "../src/core/control";
 import { editTranscript, type ReviewedEdit } from "../src/core/reviewed-edit";
 import { AgentStore, K } from "../src/core/store";
 import type { Conversation } from "../src/core/types";
@@ -25,7 +26,7 @@ async function fixture() {
     text: "Reviewed replacement", conversationId: original.id, mustExist: true,
     reviewedEdit: edit, options: opts(),
   });
-  return { p, store, original, other, active, turn };
+  return { p, store, original, other, active, edit, turn };
 }
 
 it("stores the edited turn and replacement user item together before calling the model", async () => {
@@ -94,4 +95,25 @@ it("recognizes a committed edit with a lost write reply and refuses a replay of 
   await expect(turn()).rejects.toThrow("This chat changed in the meantime.");
   expect((await store.getConversation(original.id))?.items.filter(item => item.kind === "user").map(item => item.text)).toEqual(["Reviewed replacement"]);
   expect(p.requests).toHaveLength(1);
+});
+
+it("stops a waiting reviewed edit without turning it into an ordinary queued message", async () => {
+  const { p, store, original, edit } = await fixture();
+  const slots = new RunSlots(() => 1);
+  const release = await slots.acquire("other-run");
+  const failed = vi.fn(async () => {});
+  const session = new AgentSession(p, () => opts(), original.id, undefined, slots, undefined, failed);
+  const editing = session.startReviewedEdit("Reviewed replacement", [], edit);
+  expect(session.snapshot.waiting).toBe(true);
+  expect(session.queuedItems()).toEqual([]);
+  expect(session.stop({ returnQueued: true })).toEqual([]);
+  expect(await editing).toBe(false);
+  release!();
+  await session.idle();
+  session.resume();
+  expect(session.queuedItems()).toEqual([]);
+  expect(session.snapshot.running).toBe(false);
+  expect(failed).not.toHaveBeenCalled();
+  expect(p.requests).toHaveLength(0);
+  expect((await store.getConversation(original.id))?.items).toEqual(original.items);
 });
