@@ -426,3 +426,15 @@ Script: `scratchpad/custom.mjs`. For each pack it renders the frames lab at 1280
 | dial (dial) | #c2410c → #c2570a | #f4f4f2 → #131314 | 28 → 26 | 1228 → 1224 | 16 |
 
 Accent and light/dark reach every frame. In Night, Poster, Matte and Pearl, no chrome uses the accent at rest. Their mocks use ink for the selected state, so this matches the mocks (inferred from the mocks' CSS; not re-checked by hover or focus). **Defect found and fixed:** Tint and Pearl sized their chrome with the mock's fixed pixel values, so compact density changed nothing in them. Both now have compact-only rules (fine pointer) that take the kit's 2px off: `--tint-row: calc(var(--row) + 4px)`, `--tint-btn: calc(var(--icon-hit) + 4px)`, and for Island the nav keys, the field buttons and the shelf rows. The comfortable values and the coarse-pointer values are unchanged; the frames harness for both packs still passes. In the other frames, compact shrinks only the controls that use the kit's density tokens (about 4 to 10px in total), because their bar heights are the mock's fixed geometry. Text size and Classic vs Liquid Glass were not rendered.
+
+---
+
+# Re-capture after the fixes: before / after / mock
+
+All nine packs were re-captured in light and dark at 1280 and 390 with `FRAME_SHOTS=<dir>` through `ui/shell/src/frame/frames/frames.browser.mjs`, one pack per browser run. All 9 runs passed (430 checks, screenshots included). Contact sheets (before | after | mock) are in `scratchpad/compare/{1280,390}-{light,dark}.png`. I looked at both 1280 sheets. At that scale the chrome of every frame matches its mock in both modes. The differences that remain are:
+
+- **Content, all frames.** The mock panes show a page. The lab panes are empty or show "could not start", because the lab does not serve the apps. The mock's sidebar items, the "Agent is working" chip and the profile sublines are mock data, not frame styling.
+- **Structural, listed per frame above.** Tint: hosted field with a lock and a split in the strip. Island: real Browser field with a lock, and pills without icons. Dial: 24px card header for the "+" button. Leaf: narrow drawer opens beside the strip so it stays clear of the macOS buttons. Ruler: no foot profile line, Agent composer line. Sheet: well icons.
+- **Matte dark, after shot.** The split seam's dashed line and app loading glyphs show in the panes. This is pane state at capture time, not chrome (inferred from the shot; not re-run).
+
+**Capture path.** The frames were not added to `tools/shots/`. `frames.browser.mjs` already captures every pack in light and dark at both widths, together with the mock render (`FRAME_SHOTS=<dir> FRAME_PACKS=<pack> node ../../apps/editor/test/run-browser.mjs src/frame/frames/frames.browser.mjs` from `ui/shell`). `tools/shots` is a lab-page matrix with its own determinism compare (`compare.mjs`). Adding nine packs × 2 modes there would duplicate that capture path without the mock pairing, so I left it out.
