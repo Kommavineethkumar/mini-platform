@@ -506,11 +506,19 @@ it.skipIf(!saveFixture || !!addOnceFixture)("P163 real Portal preserves the subm
   const theirs = "Teammate changed the same line.";
   const previousSeq = must(a.room().get(f.sectionId), "shared section").seq;
   await type(area, mine);
-  await key(area, "Enter", { ctrlKey: true });
+  const save = button(a.host, "Save");
+  await act(() => {
+    area.dispatchEvent(new KeyboardEvent("keydown", { key:"Enter", ctrlKey:true, bubbles:true, cancelable:true }));
+    save.click();
+    area.dispatchEvent(new KeyboardEvent("keydown", { key:"Escape", bubbles:true, cancelable:true }));
+  });
   let peerHead = -1;
   try {
     expect(area.readOnly).toBe(true);
     expect(a.host.textContent).toContain("Saving this version");
+    expect(a.host.querySelector(".brief-editor textarea")).toBe(area);
+    expect(area.value).toBe(mine);
+    expect(a.host.textContent).not.toContain("Edit cancelled");
     await vi.waitFor(() => expect(pendingWrites).toBe(1));
     await key(area, "Enter", { ctrlKey: true });
     expect(pendingWrites).toBe(1);
