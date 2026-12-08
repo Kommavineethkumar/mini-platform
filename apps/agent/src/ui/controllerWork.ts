@@ -7,7 +7,7 @@ import { loadEngine } from "../core/session";
 import type { AgentStore } from "../core/store";
 import type { AgentPlatform, BotMemberInfo, Conversation, RunOptions } from "../core/types";
 import { resolveRules, syncWorkSettings, workChat, workChatId, type AcceptsFrom, type WorkTask } from "../core/work";
-import { declineWaiting, detailKey, heldReport, postHeld, startWaiting, type WorkDetail, type WorkHost, type WorkOutcome } from "../core/work-run";
+import { declineWaiting, detailKey, heldReport, postHeld, startWaiting, type HeldReportReview, type WorkDetail, type WorkHost, type WorkOutcome } from "../core/work-run";
 import { assignPort, membersOf, mirrorColleagues, registerBot, unregisterBot, workPortal, type PortalCall } from "../platform/work";
 import type { UiState, WorkViewState } from "./uiState";
 import { teamScope, type TeamScope } from "./workScope";
@@ -135,7 +135,7 @@ export class ControllerWork {
   }
 
   /** Start, post or turn down one task that waits for the owner, then show the queue again. `text`: the report to post, as shown. */
-  async act(op: "start" | "post" | "decline" | "retry", task: Pick<WorkTask, "id">, text?: string): Promise<WorkOutcome | { outcome: "retried" }> {
+  async act(op: "start" | "post" | "decline" | "retry", task: Pick<WorkTask, "id">, text?: string, reviewed?: HeldReportReview): Promise<WorkOutcome | { outcome: "retried" }> {
     const sc = this.scope();
     if (!sc) throw new Error("Bot work needs a team workspace.");
     const host = await this.hostId();
@@ -145,8 +145,8 @@ export class ControllerWork {
         await wh.portal.move(task.id, { from: "failed", to: "queued", host });
         return { outcome: "retried" };
       }
-      if (op === "post" && typeof text !== "string") throw new Error("Post the report as it is shown.");
-      return op === "start" ? await startWaiting(wh, task.id, host) : op === "post" ? await postHeld(wh, task.id, host, text!) : await declineWaiting(wh, task.id, host);
+      if (op === "post" && (typeof text !== "string" || !reviewed)) throw new Error("Post the report as it is shown.");
+      return op === "start" ? await startWaiting(wh, task.id, host) : op === "post" ? await postHeld(wh, task.id, host, text!, reviewed) : await declineWaiting(wh, task.id, host);
     } finally {
       void this.load();
     }

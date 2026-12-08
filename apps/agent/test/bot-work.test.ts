@@ -727,3 +727,16 @@ describe("agent.bot.work.v1 mail, headless", () => {
 
 const _types: Address[] = [];
 void _types;
+
+it("keeps the current held report waiting when the supplied review names another run", async () => {
+  const x = host(wt({ trust: "trusted" }), { runId: "current_run" });
+  expect(await runTask(x.h, "t1", "h1")).toMatchObject({ outcome: "waiting", wait: "result" });
+  const current = x.task.work!.held!;
+  const history = [...x.log];
+  const outcome = await postHeld(x.h, "t1", "h1", "Reviewed draft", { run: "earlier_run", hash: current.hash });
+  expect(outcome).toMatchObject({ outcome: "skipped", reason: expect.stringContaining("held report changed") });
+  expect(x.log).toEqual(history);
+  expect(x.comments).toEqual([]);
+  expect(x.task.work?.held).toEqual(current);
+  expect(x.held.has(heldKey("t1"))).toBe(true);
+});

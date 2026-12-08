@@ -1,3 +1,4 @@
+import type { HeldReportReview } from "../core/work-run";
 import { Scheduler, nextRun, parseScheduleCommand } from "../core/scheduler";
 import { registerBotSchedules, startControllerScheduler } from "./controllerSchedules";
 import type * as reviews from "./controllerContextReview";
@@ -3701,8 +3702,8 @@ export class Controller {
    * Start, post, turn down or retry one task of the Work page. Start runs it here, where Mini can ask about each action; post
    * posts `text`, the report as the Work page shows it (and the owner perhaps edited it).
    */
-  workAct(op: "start" | "post" | "decline" | "retry", taskId: string, text?: string) {
-    return this.withWork((work) => work.act(op, { id: taskId }, text));
+  workAct(op: "start" | "post" | "decline" | "retry", taskId: string, text?: string, reviewed?: HeldReportReview) {
+    return this.withWork((work) => work.act(op, { id: taskId }, text, reviewed));
   }
 
   /** Whether bot work is possible here (a team workspace, signed in). Read on every render: it loads and starts nothing. */

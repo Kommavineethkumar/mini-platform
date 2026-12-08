@@ -37,7 +37,12 @@ function page(t: WorkTask, held?: string, scheduled: ScheduledRun[] = []) {
     work: { loading: false, team: true, bots: [{ id: "b1", title: "Triage", address: BOT, registered: true, tasks: [t], ...(held !== undefined ? { held: { [t.id]: held } } : {}) }] },
   } as unknown as UiState;
   act(() => render(<WorkView c={c} s={s} />, root));
-  return { root, workAct, startScheduledRun, dismissScheduledRun };
+  const recover = (next: WorkTask, body: string) => {
+    const row = s.work!.bots[0]!;
+    const nextState = { ...s, work: { ...s.work!, bots: [{ ...row, tasks: [next], held: { [next.id]: body } }] } };
+    act(() => render(<WorkView c={c} s={nextState} />, root));
+  };
+  return { root, workAct, startScheduledRun, dismissScheduledRun, recover };
 }
 
 const button = (root: HTMLElement, label: string) => [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === label);
@@ -73,7 +78,7 @@ describe("the Work page's held report", () => {
     expect(box.maxLength).toBe(4000);
     // as shown
     await act(async () => { button(root, "Post report")!.click(); });
-    expect(workAct).toHaveBeenLastCalledWith("post", "t1", report);
+    expect(workAct).toHaveBeenLastCalledWith("post", "t1", report, { run: "run_1", hash: "x" });
     // edited by the owner first
     const edited = "Checked: the notes are fine.";
     await act(async () => {
@@ -81,7 +86,7 @@ describe("the Work page's held report", () => {
       box.dispatchEvent(new Event("input", { bubbles: true }));
     });
     await act(async () => { button(root, "Post report")!.click(); });
-    expect(workAct).toHaveBeenLastCalledWith("post", "t1", edited);
+    expect(workAct).toHaveBeenLastCalledWith("post", "t1", edited, { run: "run_1", hash: "x" });
   });
 
   it("offers no Post report for a report it cannot show (it is on another device, or no longer the one waiting)", () => {
@@ -145,4 +150,32 @@ describe("Bot Studio's work rules", () => {
     expect(setBotWorkRules).toHaveBeenLastCalledWith("b1", expect.objectContaining({ rows: expect.objectContaining({ federated: { start: "start", results: "post" } }) }), { confirm: true });
     expect(root.querySelector("[role=alert]")).toBeNull();
   });
+});
+
+it("keeps edited held report text private when a same-text replacement run arrives", async () => {
+  const original = task();
+  const { root, workAct, recover } = page(original, "Same report text");
+  await act(async () => {
+    const box = root.querySelector("textarea")!;
+    box.value = "My unpublished change";
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const replacement = task({ work: { ...original.work!, held: { run: "run_2", hash: "x" } } });
+  recover(replacement, "Same report text");
+  expect(root.querySelector("textarea")?.value).toBe("Same report text");
+  expect(root.querySelector<HTMLTextAreaElement>('textarea[id$="-private"]')?.value).toBe("My unpublished change");
+  expect(button(root, "Post report")?.disabled).toBe(true);
+  expect(workAct).not.toHaveBeenCalled();
+  await act(async () => { button(root, "Review current report")!.click(); });
+  expect(workAct).not.toHaveBeenCalled();
+  expect(root.querySelector<HTMLTextAreaElement>('textarea[id$="-private"]')?.value).toBe("My unpublished change");
+  await act(async () => { button(root, "Post report")!.click(); });
+  expect(workAct.mock.calls).toEqual([["post", "t1", "Same report text", { run: "run_2", hash: "x" }]]);
+});
+
+it("sends one reviewed report when Post is clicked twice before repaint", async () => {
+  const { root, workAct } = page(task(), "Reviewed report");
+  const post = button(root, "Post report")!;
+  await act(async () => { post.click(); post.click(); });
+  expect(workAct.mock.calls).toEqual([["post", "t1", "Reviewed report", { run: "run_1", hash: "x" }]]);
 });
