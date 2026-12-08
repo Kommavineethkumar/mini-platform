@@ -45,11 +45,13 @@ import { Grip, type GripProps } from "./sidebar/Grip";
 import { sidebarDetent } from "../state/sidebarDetents";
 import { PinnedLayouts } from "./sidebar/PinnedLayouts";
 import { WorkspaceMenuItem, WorkspaceMosaic } from "./sidebar/WorkspaceMosaic";
+import { fullScreen } from "../state/fullScreen";
 import { attachStage, enterSkin, enterStrip, exitSkin, openOnStage, shellSkin, shellStageMode, stagedSidebarMode, wireStageMode } from "../state/stageMode";
 
 const MINI = (window as unknown as { __MINI__?: { desktop?: boolean; platform?: string } }).__MINI__;
 /** The desktop window provides vibrancy on macOS: the sidebar is then transparent. */
 const GLASS = !!(MINI?.desktop && MINI.platform === "macos");
+/** macOS draws its window buttons over the header; the room for them is released in full screen, where they are hidden. */
 const TRAFFIC = !!MINI?.desktop && MINI.platform === "macos";
 
 
@@ -299,7 +301,7 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
   return (
     <aside ref={root} data-mini-region="shell.sidebar" data-mini-region-label="Sidebar" onWheel={onWheel} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} onTouchCancel={() => { swipe.current.touchId = null; }} onMouseEnter={rail || peek ? onPeekEnter : undefined} onMouseDown={rail ? onPeekCancel : undefined} onMouseLeave={rail || peek ? (event) => onPeekLeave?.(event, !!((menu || entryMenu) && document.activeElement?.closest('[role=menu]'))) : undefined} onFocusOut={peek ? (event) => { if (!((menu || entryMenu) && event.relatedTarget instanceof Element && event.relatedTarget.closest('[role=menu]'))) onPeekBlur?.(event); } : undefined} tabIndex={sheet ? -1 : undefined} data-tint={sidebarTint.value} class={`sidebar l-${lay}${sheet ? " sheet" : ""}${rail ? " rail" : ""}${GLASS && !sheet ? " glass" : ""}`} aria-label="Sidebar"
       data-glass={sheet ? undefined : ""} data-glass-id={sheet ? undefined : "sidebar"} data-glass-depth={sheet ? undefined : "1"} inert={locked || undefined} data-locked={locked ? "" : undefined}>
-      <div class={`drag${TRAFFIC ? " traffic" : ""}`} onMouseDown={windowDrag} data-mini-region="shell.sidebar.header" data-mini-region-label="Workspace header">
+      <div class={`drag${TRAFFIC && !fullScreen.value ? " traffic" : ""}`} onMouseDown={windowDrag} data-mini-region="shell.sidebar.header" data-mini-region-label="Workspace header">
         {!rail && (
           <>
             <button type="button" class="ctx-btn" aria-haspopup="menu" aria-expanded={menu?.kind === "ctx"} aria-label={`Workspace: ${workspaceName}. Switch workspace`} onClick={(e) => setMenu({ kind: "ctx", ...at(e as any) })}>

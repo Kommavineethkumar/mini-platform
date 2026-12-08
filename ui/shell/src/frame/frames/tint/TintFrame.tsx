@@ -365,7 +365,7 @@ export function TintPaneHead({ item, focusedPane, multi, pos, onPointerDown }: P
     </>
   );
   return (
-    <div class="tint-strip" data-app={kind} data-lead-btn={lead ? "" : undefined} data-aside={aside ? "" : undefined} data-mini-region="shell.pane-header" data-mini-region-label="Pane header">
+    <div class="tint-strip" data-window-drag="" data-app={kind} data-lead-btn={lead ? "" : undefined} data-aside={aside ? "" : undefined} data-mini-region="shell.pane-header" data-mini-region-label="Pane header">
       <div class="tint-start">
         {lead && <SideButton mode={mode} cls="tint-ib tint-sbtn" />}
         <Lead item={item} title={name} aside={aside} onPointerDown={onPointerDown} />

@@ -6,6 +6,7 @@ import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { topbarSettingKey, topbarStripModel } from "@mini/types/topbar";
 import type { SbEntry } from "../../state/sidebarModel";
+import { fullScreen } from "../../state/fullScreen";
 import { appById, layout, maxPanes, paletteOpen, setMode, winW } from "../../state/store";
 import { pressTopbarAction, storedSettings, strip, wireTopbarActions } from "../../state/topbarActions";
 import { stripCapacity } from "../../state/topbarActionsModel";
@@ -105,18 +106,28 @@ export function DragRegion({ as = "header", label, class: cls, children, ...rest
   return <Tag class={cls} aria-label={label} {...{ [WINDOW_DRAG_ATTR]: "" }} {...rest}>{children}</Tag>;
 }
 
-/** Whether macOS draws its window buttons over the shell's top-left corner (Frame.tsx's `.shell.traffic`; not Windows, Linux or a browser). */
+/** Whether macOS draws its window buttons over the shell's top-left corner (not Windows, Linux or a browser), full screen or not. */
 export function trafficLights(): boolean {
   const mini = (window as Window & { __MINI__?: { token?: string; platform?: string } }).__MINI__;
   return !!mini?.token && mini.platform === "macos";
 }
 
 /**
- * Spread on the element a frame puts at the window's top-left: `data-traffic` on macOS, nothing elsewhere. The room itself is
- * `--traffic-w`/`--traffic-h` (styles.css), read through `--frame-traffic-left`/`--frame-traffic-top` (frames.css).
+ * Whether the shell keeps room for those buttons now (Frame.tsx's `.shell.traffic`): on macOS, except in full screen, where
+ * they are hidden (state/fullScreen.ts). Reads a signal, so a component calling it re-renders when the window enters or leaves
+ * full screen.
+ */
+export function trafficRoom(): boolean {
+  return trafficLights() && !fullScreen.value;
+}
+
+/**
+ * Spread on the element a frame puts at the window's top-left: `data-traffic` while the room is kept (trafficRoom), nothing
+ * elsewhere. The room itself is `--traffic-w`/`--traffic-h` (styles.css), read through `--frame-traffic-left`/`--frame-traffic-top`
+ * (frames.css).
  */
 export function trafficProps(): { "data-traffic"?: "" } {
-  return trafficLights() ? { "data-traffic": "" } : {};
+  return trafficRoom() ? { "data-traffic": "" } : {};
 }
 
 /**

@@ -25,6 +25,7 @@ import { FRAMES } from "../../src/frame/frames/registry";
 import type { Mode, ViewItem } from "../../src/state/layout";
 import { lookPref, setGlassSupported } from "../../src/state/glass";
 import type { SbEntry } from "../../src/state/sidebarModel";
+import { receiveFullScreen } from "../../src/state/fullScreen";
 import * as sidebar from "../../src/state/sidebar";
 import * as store from "../../src/state/store";
 import { BUILTIN_PACKS, setThemePack } from "../../src/state/themePack";
@@ -83,6 +84,8 @@ store.contexts.value = {
   active: { workspace: "w1" },
 };
 store.themePref.value = params.get("dark") === "1" ? "dark" : "light";
+// resume=1: the shell has just restored two panes, so the "Restored 2 panes" strip shows above the stage.
+if (params.get("resume") === "1") store.resumeInfo.value = { paneNames: ["Browser", "Notes"], pendingRequests: 0 };
 if (params.get("working") === "1") store.islands.value = { [AGENT]: { appId: AGENT, kind: "working", text: "Reading the repository", at: Date.now() } };
 const pack = params.get("pack");
 if (pack) setThemePack(pack);
@@ -123,10 +126,12 @@ if (panes > 0 && BROWSER_STATE) { fake("b1", browserCommand); toolbar.toolbarSta
 const frames = BUILTIN_PACKS.filter((p) => p.frame !== "classic" && p.frame in FRAMES).map((p) => ({ pack: p.id, frame: p.frame }));
 
 // No native host: the shell is told it has one at this page's own origin, so a pane can build its frame's address.
-Object.assign(window, { __MINI__: { token: "lab", hostUrl: location.origin } });
+// `mac=1`: as if in the macOS desktop, which draws its window buttons over the window's top-left (the shell keeps their room,
+// actions.tsx trafficRoom); `__lab.fullScreen(on)` is what the desktop calls when the window enters or leaves full screen.
+Object.assign(window, { __MINI__: { token: "lab", hostUrl: location.origin, ...(params.get("mac") === "1" ? { platform: "macos" } : {}) } });
 await bootstrap();
 // After bootstrap, which reads the saved look. `material=liquid`: Liquid Glass as the person's look, as if the host said glass is supported.
 if (params.get("material") === "liquid") { setGlassSupported(true); lookPref.value = "liquid"; }
-Object.assign(window, { __lab: { store, toolbar, parseToolbarState, fake, frames } });
+Object.assign(window, { __lab: { store, toolbar, parseToolbarState, fake, frames, fullScreen: receiveFullScreen } });
 const root = document.getElementById("root");
 if (root) render(<Frame />, root);

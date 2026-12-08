@@ -649,6 +649,12 @@ pub fn vibrancy_view(content: &NSView) -> Option<Retained<NSView>> {
     content.subviews().iter().find(|v| v.identifier().is_some_and(|id| id.isEqualToString(ns_string!(VIBRANCY_ID))))
 }
 
+/// Whether `window` is in macOS full screen (its own Space, the title bar and its buttons hidden until the pointer
+/// reaches the top edge).
+pub fn is_full_screen(window: &Window) -> bool {
+    ns_window(window).is_some_and(|win| win.styleMask().contains(NSWindowStyleMask::FullScreen))
+}
+
 /// Put the traffic lights on the sidebar's first row (`pop`: on a pop-out's slim title bar): grow the title bar
 /// container to twice the centre line and move the three buttons to it. AppKit resets them on some changes, so
 /// this runs again on every resize. Skipped in full screen (the title bar lives in its own window there).

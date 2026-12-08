@@ -43,11 +43,13 @@ function RailApp({ entry }: { entry: ChromeApp }) {
   );
 }
 
+/** The rail runs up to the window's top-left, beside macOS's window buttons: its bare ground drags the window like the strip
+ *  next to it (windowDrag.ts); its app buttons keep their presses. */
 function Rail() {
   const apps = frameApps.value.filter((a) => a.app.enabled);
   const name = frameUserName.value;
   return (
-    <nav class="lamp-rail" {...trafficProps()} aria-label="Apps" data-mini-region="shell.sidebar" data-mini-region-label="Apps">
+    <nav class="lamp-rail" data-window-drag="" {...trafficProps()} aria-label="Apps" data-mini-region="shell.sidebar" data-mini-region-label="Apps">
       <div class="lamp-apps">
         {apps.map((a) => <RailApp key={a.app.id} entry={a} />)}
       </div>

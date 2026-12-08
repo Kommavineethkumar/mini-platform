@@ -507,6 +507,8 @@ struct WinCtx {
     generation: Generation,
     /// The kinds of message refused to this window's shell, so each is logged once.
     refused: HashSet<&'static str>,
+    /// Whether the window was in full screen when its shell was last told (see [`Native::push_full_screen`]).
+    full_screen: bool,
 }
 
 impl WinCtx {
@@ -971,7 +973,7 @@ impl Native {
         let mut windows = BTreeMap::new();
         windows.insert(
             MAIN_WINDOW.to_string(),
-            WinCtx { glass: Default::default(), main, layer, window, kind: WinKind::Main, occlusion: Occlusion::with_mode(window_occlusion_mode()), viewport: Viewport::default(), full_width: None, binding, remembered: Remembered::new(environment), generation: Generation::default(), refused: HashSet::new() },
+            WinCtx { glass: Default::default(), main, layer, window, kind: WinKind::Main, occlusion: Occlusion::with_mode(window_occlusion_mode()), viewport: Viewport::default(), full_width: None, binding, remembered: Remembered::new(environment), generation: Generation::default(), refused: HashSet::new(), full_screen: false },
         );
 
         let shared = Shared::new(profile, registry.clone(), sink.clone());
@@ -1629,7 +1631,7 @@ impl Native {
             state: geometry,
             dirty: false,
         };
-        self.windows.insert(id.clone(), WinCtx { glass: Default::default(), main, layer, window, kind: WinKind::Pop(pop), occlusion: Occlusion::with_mode(window_occlusion_mode()), viewport: Viewport::default(), full_width: None, binding, remembered, generation: Generation::default(), refused: HashSet::new() });
+        self.windows.insert(id.clone(), WinCtx { glass: Default::default(), main, layer, window, kind: WinKind::Pop(pop), occlusion: Occlusion::with_mode(window_occlusion_mode()), viewport: Viewport::default(), full_width: None, binding, remembered, generation: Generation::default(), refused: HashSet::new(), full_screen: false });
         // A new window opens in front.
         self.focused(&id);
         tracing::debug!(window = %id, app = %req.app_id, view = %req.view_id, "pop-out window opened");
@@ -1817,7 +1819,25 @@ impl Native {
         crate::macos::place_traffic_lights(&w.window, matches!(w.kind, WinKind::Pop(_)));
         #[cfg(target_os = "linux")]
         let _ = w;
+        // Entering and leaving full screen both resize the window.
+        self.push_full_screen(id, false);
         self.replace_all(id);
+    }
+
+    /// Tell window `id`'s shell whether the window is in full screen, when that changed since it was last told
+    /// (`force`: tell it anyway, for a shell that has just loaded). The shell releases the room it keeps for macOS's
+    /// window buttons while they are hidden there.
+    pub fn push_full_screen(&mut self, id: &str, force: bool) {
+        let Some(w) = self.windows.get_mut(id) else { return };
+        #[cfg(target_os = "macos")]
+        let on = crate::macos::is_full_screen(&w.window);
+        #[cfg(not(target_os = "macos"))]
+        let on = w.window.fullscreen().is_some();
+        if on == w.full_screen && !force {
+            return;
+        }
+        w.full_screen = on;
+        let _ = w.main.evaluate_script(&scripts::full_screen_script(on));
     }
 
     pub fn resize_main(&mut self) {

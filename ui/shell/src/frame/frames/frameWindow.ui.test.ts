@@ -1,11 +1,16 @@
 // @vitest-environment happy-dom
 // Every registered frame (registry.ts) drags the window from its bare chrome and leaves macOS's window buttons their room
-// (actions.tsx: DragRegion, WindowBand, trafficProps; windowDrag.ts's data-window-drag delegate). Parameterised over FRAMES,
+// (actions.tsx: DragRegion, WindowBand, trafficProps; windowDrag.ts's data-window-drag delegate), and releases that room in full
+// screen (state/fullScreen.ts), where macOS hides the buttons. Parameterised over FRAMES,
 // so a frame added there without a drag region or a traffic inset fails here. The drawn geometry (that the room really clears
 // the buttons) is the browser suites' (frames*.browser.mjs); happy-dom applies no stylesheet.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { fullScreen, receiveFullScreen } from "../../state/fullScreen";
 import { FRAMES } from "./registry";
 import type { FrameDef } from "./registry";
 
@@ -95,5 +100,40 @@ describe.each(frames.map((def) => [def.id, def] as const))("%s frame", (_id, def
     act(() => render(null, el)); el.remove();
     el = mount(def, undefined);
     expect(el.querySelectorAll("[data-traffic]")).toHaveLength(0);
+  });
+
+  it("releases the traffic inset in full screen, where macOS hides the buttons, and takes it back after", () => {
+    const el = mount(def, mac);
+    const marked = el.querySelectorAll("[data-traffic]").length;
+    expect(marked).toBeGreaterThan(0);
+    act(() => { expect(receiveFullScreen(true)).toBe(true); });
+    expect(el.querySelectorAll("[data-traffic]"), "no data-traffic in full screen").toHaveLength(0);
+    act(() => { receiveFullScreen(false); });
+    expect(el.querySelectorAll("[data-traffic]")).toHaveLength(marked);
+  });
+});
+
+describe("full screen (state/fullScreen.ts)", () => {
+  afterEach(() => { act(() => { receiveFullScreen(false); }); });
+
+  it("takes only a boolean from the desktop, and marks <html> for the CSS keyed there", () => {
+    expect(receiveFullScreen("yes")).toBe(false);
+    expect(receiveFullScreen(1)).toBe(false);
+    expect(fullScreen.value).toBe(false);
+    expect(receiveFullScreen(true)).toBe(true);
+    expect(fullScreen.value).toBe(true);
+    expect(document.documentElement.classList.contains("mini-fullscreen")).toBe(true);
+    receiveFullScreen(false);
+    expect(document.documentElement.classList.contains("mini-fullscreen")).toBe(false);
+  });
+
+  it("keeps a pop-out's title bar room only outside full screen", () => {
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "pop.css"), "utf8");
+    expect(css).toContain("html.mini-macos.mini-fullscreen .pop-bar { padding-left: var(--sp-3); }");
+  });
+
+  it("is wired to the desktop's call, window.__MINI_SHELL__.fullScreen", () => {
+    const main = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "..", "main.tsx"), "utf8");
+    expect(main).toContain("fullScreen: receiveFullScreen,");
   });
 });

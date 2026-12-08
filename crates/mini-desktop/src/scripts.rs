@@ -409,6 +409,11 @@ pub fn glance_watch_script(open: bool, resend: bool) -> String {
     format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.glanceWatch && window.__MINI_SHELL__.glanceWatch({})", js_json(&msg))
 }
 
+/// The window entered (`true`) or left full screen: `window.__MINI_SHELL__.fullScreen(on)`.
+pub fn full_screen_script(on: bool) -> String {
+    format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.fullScreen && window.__MINI_SHELL__.fullScreen({on})")
+}
+
 /// Tell the island page its shape: whether it sits in a notch, how tall the notch is, and whether it is expanded.
 /// `window.__MINI_SHELL__.islandShape({notch, safeTop, expanded})`.
 pub fn island_shape_script(notch: bool, safe_top: f64, expanded: bool) -> String {
@@ -862,6 +867,12 @@ console.log(JSON.stringify({ src: swept(() => { f.src = "about:blank"; }), srcdo
             assert!(script.ends_with(&format!("window.__MINI_SHELL__.{name}())")), "{script}");
             assert_eq!(script.matches(&format!("{name}(")).count(), 1, "one call: {script}");
         }
+    }
+
+    #[test]
+    fn full_screen_is_a_guarded_call_with_a_boolean() {
+        assert_eq!(full_screen_script(true), "window.__MINI_SHELL__ && window.__MINI_SHELL__.fullScreen && window.__MINI_SHELL__.fullScreen(true)");
+        assert_eq!(full_screen_script(false), "window.__MINI_SHELL__ && window.__MINI_SHELL__.fullScreen && window.__MINI_SHELL__.fullScreen(false)");
     }
 
     #[test]
