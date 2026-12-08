@@ -83,6 +83,37 @@ describe("palette ranking", () => {
     expect(pinCommandTitleMatch(part, "box")).toBe(part);
   });
 
+  describe("opens the app or command the query names (C-17)", () => {
+    // Shaped like the audit's running app: actions whose titles start with or contain the app's name.
+    const items: PaletteItem[] = [
+      { id: "action:vault.status.widget", kind: "action", title: "Vault status widget", sub: "vault.status.widget" },
+      { id: "action:notes.list.v1", kind: "action", title: "List notes", sub: "notes.list.v1", keywords: ["notes"] },
+      { id: "action:agent.memory.files.v1", kind: "action", title: "Read memory as files", sub: "agent.memory.files.v1" },
+      { id: "action:terminal.session.open.v1", kind: "action", title: "Open a terminal session", sub: "terminal.session.open.v1" },
+      { id: "action:recipes.list.v1", kind: "action", title: "List recipes", sub: "recipes.list.v1" },
+      { id: "action:teamboard.theme.toggle.v1", kind: "action", title: "Toggle board theme colours", sub: "teamboard.theme.v1" },
+      { id: "action:browser.theme.v1", kind: "action", title: "Toggle page dark theme", sub: "browser.theme.v1" },
+      { id: "app:dev.mini.vault", kind: "app", title: "Vault", keywords: ["dev.mini.vault"] },
+      { id: "app:dev.mini.notes", kind: "app", title: "Notes", keywords: ["dev.mini.notes"] },
+      { id: "app:dev.mini.files", kind: "app", title: "Files", keywords: ["dev.mini.files"] },
+      { id: "app:dev.mini.terminal", kind: "app", title: "Terminal", keywords: ["dev.mini.terminal"] },
+      { id: "app:dev.mini.recipes", kind: "app", title: "Recipes", keywords: ["dev.mini.recipes"] },
+      { id: "system:toggleTheme", kind: "system", title: "Toggle Light / Dark Appearance", keywords: ["system", "theme", "dark", "light", "appearance"] },
+    ];
+    const first = (q: string) => pinCommandTitleMatch(groupByKind(rankItems(items, q)), q).flatMap((g) => g.items)[0]?.id;
+    it.each([
+      ["Vault", "app:dev.mini.vault"], ["Notes", "app:dev.mini.notes"], ["Files", "app:dev.mini.files"],
+      ["Terminal", "app:dev.mini.terminal"], ["Recipes", "app:dev.mini.recipes"], ["vault", "app:dev.mini.vault"], ["Term", "app:dev.mini.terminal"],
+    ])("%s opens %s", (q, id) => { expect(first(q)).toBe(id); });
+    it.each([["toggle theme"], ["theme toggle"], ["Toggle Light"], ["toggle dark"]])("%s leads with the Toggle theme command", (q) => {
+      expect(first(q)).toBe("system:toggleTheme");
+    });
+    it("leaves a query that names no app or command alone", () => {
+      const plain = groupByKind(rankItems(items, "status widget"));
+      expect(pinCommandTitleMatch(plain, "status widget")).toBe(plain);
+    });
+  });
+
   describe("puts a Mini page whose name the query spells out first", () => {
     // Shaped like the running app: agent actions whose descriptions mention the page, app views, and the pages themselves.
     const items: PaletteItem[] = [

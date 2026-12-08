@@ -131,9 +131,13 @@ describe("nothing declared before the scales has changed", () => {
     const old = tally(before!, ([n]) => n);
     const now = tally(code, ([n]) => n);
     // Deliberate: the Compact density step moved here from the shell (styles.css) so apps tighten too; it redeclares the
-    // density tokens exactly once more.
-    const compact = new Set(["--row", "--hit", "--hit-sm", "--hit-lg", "--icon-hit", "--field-h", "--menu-row", "--seg-h"]);
-    const grown = [...old].filter(([k, c]) => (now.get(k) ?? 0) !== c + (compact.has(k) ? 1 : 0)).map(([k]) => k);
+    // density tokens exactly once more. Text on the accent (D-15) is now worked out from the accent where the engine can
+    // (tokens.css @supports block), which redeclares --on-accent once more over its plain white fallback.
+    // The system accent is drawn through a theme pack's lightness bound where relative colour exists (D-33), which
+    // redeclares --sys-accent six times: light and dark, from the default blue, AccentColor and WebKit's keyword.
+    const more: Record<string, number> = { "--sys-accent": 6 };
+    for (const k of ["--row", "--hit", "--hit-sm", "--hit-lg", "--icon-hit", "--field-h", "--menu-row", "--seg-h", "--on-accent"]) more[k] = 1;
+    const grown = [...old].filter(([k, c]) => (now.get(k) ?? 0) !== c + (more[k] ?? 0)).map(([k]) => k);
     expect(grown).toEqual([]);
   });
 
