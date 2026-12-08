@@ -120,6 +120,9 @@
 }
 :root[data-frame="island"] .is-field .bb-right > button, :root[data-frame="island"] .is-field .bb-right .bb-btn { width: 32px; height: 32px; border-radius: var(--r-round); }
 :root[data-frame="island"] .is-field .bb-right svg { width: 18px; height: 18px; }
+/* The island's tools are round icons: a labelled chip (the Browser's profile) shows its icon only; its name stays in the label and tip. */
+:root[data-frame="island"] .is-field .bb-right .bb-btn.chip .num { display: none; }
+:root[data-frame="island"] .is-field .bb-right .bb-btn.chip { padding: 0; justify-content: center; }
 
 /* ───────────── the shelf: tabs, chats, the app's lists and apps, folded into the island until the pearl opens it ───────────── */
 :root[data-frame="island"] .is-shelf {

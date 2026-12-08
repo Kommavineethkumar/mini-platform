@@ -12,7 +12,7 @@ import { Icon, formatShortcut } from "@mini/kit";
 import { keyOf, type SbEntry } from "../../../state/sidebarModel";
 import { findItem } from "../../../state/layout";
 import { focused, focusView, itemTitle, layout } from "../../../state/store";
-import { hostedBands } from "../../../state/toolbar";
+import { hostedBands, wireToolbar } from "../../../state/toolbar";
 import { UpdateButton } from "../../UpdateButton";
 import { WindowCaption } from "../../WindowCaption";
 import { AccountMenuButton, attention, closeEntry, MoreActionsButton, openPalette, useAppButton, useNewActionOf, useSplit, WindowBand } from "../actions";
@@ -125,6 +125,9 @@ function Island() {
   const working = apps.some((a) => a.working);
   // The well hosts the pane whose field is hosted (the Browser), focused or not: under "focused" that is the last pane with a bar
   // (at most one), so another pane taking focus leaves the Browser's address in place. With none hosted it shows the focused title.
+  // The well mounts its field only once a band is hosted, and bands are hosted only after the toolbar's messages are
+  // wired, so the island wires them itself (FrameField does the same in the other frames).
+  useLayoutEffect(() => { wireToolbar(); }, []);
   const [band] = hostedBands.value.values();
   const hosted = band ? findItem(layout.value, band.itemId) ?? null : null;
   const loading = !!band?.state.loading;
