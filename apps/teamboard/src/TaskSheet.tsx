@@ -482,7 +482,7 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
                   <div class="cm-head">{c.from && c.fromName ? <><b>{c.fromName}</b><span class="muted">bot of {c.author.name}</span></> : <b>{c.author.name}</b>}{c.via && <Pill kind="agent" icon="agent">via {c.via}</Pill>}<span class="muted">{ago(c.createdAt)}</span></div>
                   {c.thread?.parentId && <small class="muted">Reply to {comments?.find(parent=>parent.id===c.thread?.parentId)?.author.name ?? "a comment"}</small>}
                   <div class="cm-body">{c.body.replace(/@\{([^}]+)\}/g,(_,id)=>`@${data.people.find(p=>p.id===id)?.name??id}`)}</div>
-                  {!personal && canEdit && <div style={{display:"flex",gap:4}}><button class="btn ghost sm" onClick={()=>setReplyTo(c.id)}>Reply</button>{["👍","❤️","🎉","👀","✅"].map(emoji=><button class="btn ghost sm" aria-label={`React ${emoji}`} aria-pressed={c.thread?.reactions.some(r=>r.emoji===emoji&&r.userId===meId)} onClick={()=>{void viewClient(mini.context.account??"").request("POST",`/tasks/${encodeURIComponent(task.id)}/comments/${encodeURIComponent(c.id)}/reactions`,{emoji}).then(()=>api.comments(task.id)).then(setComments).catch(e=>setError(explain(e)));}}>{emoji} {c.thread?.reactions.filter(r=>r.emoji===emoji).length||""}</button>)}</div>}
+                  {!personal && canEdit && <div style={{display:"flex",gap:4}}><button class="btn ghost sm" disabled={posting} onClick={() => { if (!postingComment.current) setReplyTo(c.id); }}>Reply</button>{["👍","❤️","🎉","👀","✅"].map(emoji=><button class="btn ghost sm" aria-label={`React ${emoji}`} aria-pressed={c.thread?.reactions.some(r=>r.emoji===emoji&&r.userId===meId)} onClick={()=>{void viewClient(mini.context.account??"").request("POST",`/tasks/${encodeURIComponent(task.id)}/comments/${encodeURIComponent(c.id)}/reactions`,{emoji}).then(()=>api.comments(task.id)).then(setComments).catch(e=>setError(explain(e)));}}>{emoji} {c.thread?.reactions.filter(r=>r.emoji===emoji).length||""}</button>)}</div>}
                 </div>
               </div>
             ))}
@@ -490,9 +490,9 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
             {canEdit && (
               <div><div class="cm-new">
                 <input class="inp" aria-label="Write a comment" placeholder="Write a comment" value={text} maxLength={4000} disabled={posting}
-                  onInput={(e) => setText((e.target as HTMLInputElement).value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void post(); } }} />
+                  onInput={(e) => { if (!postingComment.current) setText(e.currentTarget.value); }} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void post(); } }} />
                 <Button size="sm" icon="send" label="Post comment" onClick={() => void post()} disabled={!text.trim() || posting} />
-              </div>{replyTo&&<p role="status">Replying to a comment <button class="btn ghost sm" onClick={()=>setReplyTo(null)}>Cancel reply</button></p>}{!personal&&<label class="muted">Mention a teammate <select aria-label="Mention teammate" value="" onChange={e=>{if(e.currentTarget.value)setText(value=>`${value} @{${e.currentTarget.value}} `);}}><option value="">Choose a person…</option>{data.people.map(person=><option value={person.id}>{person.name}</option>)}</select></label>}</div>
+              </div>{replyTo&&<p role="status">Replying to a comment <button class="btn ghost sm" disabled={posting} onClick={() => { if (!postingComment.current) setReplyTo(null); }}>Cancel reply</button></p>}{!personal&&<label class="muted">Mention a teammate <select aria-label="Mention teammate" value="" disabled={posting} onChange={e => { const id = e.currentTarget.value; if (!postingComment.current && id) setText(value => `${value} @{${id}} `); }}><option value="">Choose a person…</option>{data.people.map(person=><option value={person.id}>{person.name}</option>)}</select></label>}</div>
             )}
           </div>
         </div>

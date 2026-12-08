@@ -145,6 +145,8 @@ describe("task sheet comments", () => {
     await act(() => { input.value = sent.body; input.dispatchEvent(new Event("input", { bubbles: true })); });
     await act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
     expect(request.mock.calls.filter(c => c[0] === "POST")).toEqual([["POST", "/tasks/t1/comments", { body: sent.body, via: undefined, parentId: original.id }]]);
+    expect(named("Reply").disabled).toBe(true);
+    expect(named("Cancel reply").disabled).toBe(true);
     await burst();
     expect([...root.querySelectorAll(".cm-body")].map(el => el.textContent)).toEqual([original.body, sent.body]);
     await act(async () => { finish({ comment: sent }); await vi.advanceTimersByTimeAsync(0); });
@@ -152,7 +154,7 @@ describe("task sheet comments", () => {
     expect(root.querySelectorAll('.cm')[1]?.querySelector('[aria-label="React 👍"]')?.textContent).toContain("1");
   });
 
-  it("does not submit twice for two Enter events before the composer rerenders", async () => {
+  it("locks all comment composition while sending and refuses a duplicate Enter", async () => {
     const post: Comment = { id: "comment", taskId: task.id, author: task.createdBy, via: null, body: "One new comment", createdAt: 1 };
     let finish!: (result: { comment: Comment }) => void;
     const delayed = new Promise<{ comment: Comment }>(resolve => { finish = resolve; });
@@ -165,9 +167,12 @@ describe("task sheet comments", () => {
       input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     });
     expect(request.mock.calls.filter(c => c[0] === "POST")).toHaveLength(1);
+    const mention = root.querySelector<HTMLSelectElement>('[aria-label="Mention teammate"]')!;
+    expect(mention.disabled).toBe(true);
     await act(async () => { finish({ comment: post }); await vi.advanceTimersByTimeAsync(0); });
     expect(root.querySelector(".cm-body")?.textContent).toBe(post.body);
     expect(input.value).toBe("");
+    expect(mention.disabled).toBe(false);
   });
 
   it("does not refetch on a personal board", async () => {
