@@ -1,0 +1,109 @@
+// @vitest-environment happy-dom
+// PTL-18: one list of what I asked (workspace access, listings, devices), a detail per request, and Withdraw where the portal allows it.
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { MyRequests } from "./sections/MyRequests";
+import { ConfirmHost, ToastHost } from "./kitx";
+import { SessionProvider, useBoot } from "./session";
+import { eitherOf, fromAccess, fromDevices, fromListings, listingState, newestFirst, normDevices } from "./myRequests";
+import type { Listing } from "./types";
+
+const DAY = 86_400_000;
+const state = vi.hoisted(() => ({ mine: [] as any[], devices: [] as any[], listings: [] as any[], posts: [] as string[] }));
+vi.mock("./host", async (orig) => ({
+  ...(await orig<typeof import("./host")>()),
+  hostStatus: async () => ({ portals: [] }),
+  mini: {
+    on: () => () => {}, visible: true, ui: { island: () => {} },
+    onActive: (cb: (a: boolean) => void) => { cb(true); return () => {}; }, activeInterval: () => () => {},
+    portal: {
+      async request(_: string, method: string, path: string) {
+        if (path === "/me") return { user: { id: "me", name: "Me" }, orgs: [{ id: "acme", name: "Acme", role: "member", workspaces: [] }] };
+        if (path === "/orgs/acme/workspace-access") return { available: [{ workspaceId: "ws_p", name: "Platform", approvers: ["Priya Nair"] }], mine: state.mine, toDecide: [] };
+        if (path === "/me/devices") return { devices: state.devices };
+        if (method === "POST") { state.posts.push(path); state.mine = state.mine.filter((r) => !path.includes(r.id)); return { withdrawn: true }; }
+        return {};
+      },
+    },
+  },
+}));
+vi.mock("./portal", async (orig) => ({ ...(await orig<typeof import("./portal")>()), orgListings: async () => state.listings, agentRequests: async () => [] }));
+
+const listing = (o: Partial<Listing>): Listing => ({ id: "l1", packageId: "p1", name: "Ledger", version: "1.0.0", scopeKind: "org", scopeId: "acme", status: "pending", requestedBy: "me", requestedAt: Date.now() - DAY, ...o } as Listing);
+
+describe("building the rows", () => {
+  it("names who may decide a pending access request, never who decided it", () => {
+    const rows = fromAccess([
+      { id: "a1", workspaceId: "ws_p", workspaceName: "Platform", status: "pending", createdAt: 5 },
+      { id: "a2", workspaceId: "ws_q", workspaceName: "Quality", status: "denied", createdAt: 4 },
+    ], (id) => (id === "ws_p" ? ["Priya Nair", "Marcus Lee"] : ["Aiko Tanaka"]));
+    expect(rows[0]).toMatchObject({ title: "Access to Platform", state: "pending", decider: "Priya Nair or Marcus Lee", note: "No reason needed", withdraw: { kind: "workspace", id: "a1" } });
+    expect(rows[1]).toMatchObject({ state: "denied", decider: "", withdraw: undefined });
+  });
+  it("never says who blocked a version, nor any note on it", () => {
+    expect(listingState("approved", true)).toBe("blocked");
+    const [r] = fromListings([listing({ status: "approved", versionBlockedAt: 9, decidedByName: "Priya Nair", note: "fine" } as Partial<Listing>)], (l) => l.name ?? "");
+    expect(r).toMatchObject({ state: "blocked", decider: "", note: "" });
+    const [ok] = fromListings([listing({ status: "approved", decidedByName: "Priya Nair" } as Partial<Listing>)], (l) => l.name ?? "");
+    expect(ok).toMatchObject({ state: "approved", decider: "Priya Nair", withdraw: undefined });
+    expect(fromListings([listing({ status: "rejected" })], () => "x")[0].state).toBe("denied");
+  });
+  it("shows devices without a decider and orders newest first", () => {
+    const d = fromDevices(normDevices({ devices: [{ id: "d1", name: "New laptop", status: "approved", createdAt: 3 }, { name: "no id" }] }));
+    expect(d).toHaveLength(1);
+    expect(d[0]).toMatchObject({ kind: "device", title: "New laptop", state: "approved", decider: "" });
+    expect(d[0].withdraw).toBeUndefined();
+    expect(newestFirst([{ askedAt: 1 }, { askedAt: 3 }] as any).map((r: any) => r.askedAt)).toEqual([3, 1]);
+    expect(eitherOf([])).toBe("");
+    expect(eitherOf(["A", "B", "C"])).toBe("A, B or C");
+  });
+});
+
+const root = document.createElement("div");
+const findText = (t: string) => vi.waitFor(() => expect(root.textContent).toContain(t));
+const press = (label: string) => act(() => { [...root.querySelectorAll<HTMLElement>("button")].filter((b) => b.textContent?.includes(label)).at(-1)?.click(); });
+function Harness() {
+  const { boot } = useBoot("acct", "acme", { section: "requests", params: {} }, () => {});
+  if (boot.state !== "ready") return null;
+  return h(SessionProvider, { session: boot.session }, h(MyRequests, {}), h(ConfirmHost, {}), h(ToastHost, {}));
+}
+beforeEach(() => {
+  state.mine = [{ id: "war_1", workspaceId: "ws_p", workspaceName: "Platform", status: "pending", createdAt: Date.now() - 2 * DAY }];
+  state.devices = [{ id: "d1", name: "New laptop", status: "approved", createdAt: Date.now() - 3 * DAY }];
+  state.listings = [listing({})];
+  state.posts.length = 0;
+  document.body.append(root);
+});
+afterEach(() => { act(() => render(null, root)); root.remove(); });
+
+describe("All requests", () => {
+  it("mixes workspace access, listings and devices in one list", async () => {
+    act(() => render(h(Harness, {}), root));
+    await findText("Access to Platform");
+    expect(root.textContent).toContain("Ledger listing");
+    expect(root.textContent).toContain("New laptop");
+    expect(root.textContent).toContain("Workspace ·");
+    expect(root.textContent).toContain("Device ·");
+  });
+  it("opens a detail with who may decide, and withdraws the request after a confirmation", async () => {
+    act(() => render(h(Harness, {}), root));
+    await findText("Access to Platform");
+    press("Access to Platform");
+    await findText("Priya Nair");
+    expect(root.textContent).toContain("No reason needed");
+    expect(root.textContent).toContain("does not send reminders");
+    press("Withdraw");
+    await findText("It leaves the queue");
+    press("Withdraw");
+    await vi.waitFor(() => expect(state.posts).toEqual(["/workspaces/ws_p/access-requests/war_1/withdraw"]));
+    await vi.waitFor(() => expect(root.textContent).not.toContain("Access to Platform"));
+  });
+  it("offers no Withdraw on a device", async () => {
+    act(() => render(h(Harness, {}), root));
+    await findText("New laptop");
+    press("New laptop");
+    await findText("Asked");
+    expect([...root.querySelectorAll("button")].some((b) => b.textContent === "Withdraw")).toBe(false);
+  });
+});

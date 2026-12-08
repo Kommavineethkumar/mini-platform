@@ -105,5 +105,5 @@ it("words who the request goes to, and copes with a portal that does not know th
   expect(approverWords(["A", "B", "C"])).toBe("Request goes to A, B and C");
   expect(approverWords([])).toBe("Ask a workspace admin to add you");
   expect(sentWords(["Priya Nair", "B"])).toBe("Request sent to Priya Nair");
-  expect(normWorkspaceAccess({})).toEqual({ available: [], toDecide: [] });
+  expect(normWorkspaceAccess({})).toEqual({ available: [], mine: [], toDecide: [] });
 });

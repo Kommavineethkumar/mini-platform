@@ -23,6 +23,8 @@ describe("submission status filter", () => {
     const session = { org: { id: "org/one", name: "Org" }, role: "member", isOperator: false, me: { user: { id: "u1" } }, account: "a" } as unknown as Session;
     document.body.append(root);
     act(() => render(h(SessionProvider, { session }, h(MyRequests, {})), root));
+    await vi.waitFor(() => expect([...root.querySelectorAll("button")].some((b) => b.textContent === "My submissions")).toBe(true));
+    await act(async () => { ([...root.querySelectorAll("button")].find((b) => b.textContent === "My submissions") as HTMLElement).click(); });
     await vi.waitFor(() => expect(root.textContent).toContain("App a"));
     const chips = [...root.querySelectorAll('[aria-label="Status"] button')].map((b) => b.textContent);
     expect(chips).toEqual(["All 4", "Pending 1", "Sent back 1", "Approved 2"]);

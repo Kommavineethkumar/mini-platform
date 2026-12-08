@@ -8,7 +8,9 @@ const enc = encodeURIComponent;
 export interface AccessOption { workspaceId: string; name: string; approvers: string[]; requested: boolean }
 /** One request waiting for a workspace admin. */
 export interface AccessRequest { id: string; workspaceId: string; workspaceName: string; requesterId: string; requester: string; createdAt: number }
-export interface WorkspaceAccess { available: AccessOption[]; toDecide: AccessRequest[] }
+/** One of the caller's own requests. It never says who decided: the portal keeps that for the audit log. */
+export interface MyAccessRequest { id: string; workspaceId: string; workspaceName: string; status: string; createdAt: number }
+export interface WorkspaceAccess { available: AccessOption[]; mine: MyAccessRequest[]; toDecide: AccessRequest[] }
 
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
 
@@ -20,13 +22,17 @@ async function req(account: string, method: string, path: string, body?: unknown
   }
 }
 
-/** Tolerates a portal that does not know the endpoint or leaves fields out: nothing to ask, nothing to decide. */
+/** Tolerates a portal that does not know the endpoint or leaves fields out: nothing to ask, asked or decide. */
 export function normWorkspaceAccess(raw: any): WorkspaceAccess {
   const list = (v: unknown): any[] => (Array.isArray(v) ? v : []);
   return {
     available: list(raw?.available).filter((a) => str(a?.workspaceId)).map((a) => ({
       workspaceId: str(a.workspaceId), name: str(a.name) || str(a.workspaceId),
       approvers: list(a.approvers).map(str).filter(Boolean), requested: a.request?.status === "pending",
+    })),
+    mine: list(raw?.mine).filter((r) => str(r?.id)).map((r) => ({
+      id: str(r.id), workspaceId: str(r.workspaceId), workspaceName: str(r.workspaceName) || "a workspace",
+      status: str(r.status) || "pending", createdAt: Number(r.createdAt) || 0,
     })),
     toDecide: list(raw?.toDecide).filter((r) => str(r?.id)).map((r) => ({
       id: str(r.id), workspaceId: str(r.workspaceId), workspaceName: str(r.workspaceName) || "a workspace",
