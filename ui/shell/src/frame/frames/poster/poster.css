@@ -156,6 +156,9 @@
 :root[data-frame="poster"] :is(.po-me:hover span, .po-key:hover, .po-inbox:hover) { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
 :root[data-frame="poster"] :is(.po-field, .po-band) :focus-visible { outline: 3px solid var(--k); outline-offset: 2px; }
 :root[data-frame="poster"] .po-field .po-blk:focus-visible { outline-offset: -5px; }
+/* The tab list scrolls and clips at its edges, so its rows draw the ring inside; the current row is the field's ink, so its ring takes the field colour. */
+:root[data-frame="poster"] .po-run :focus-visible { outline-offset: -3px; }
+:root[data-frame="poster"] .po-run .po-pick[aria-current="true"]:focus-visible { outline-color: var(--c); }
 
 /* ───────────── a pane head: a band in the pane app's colour ───────────── */
 :root[data-frame="poster"] .po-band {
