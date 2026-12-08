@@ -4,7 +4,7 @@
 // state/sharedLayouts.ts): the team layout of the workspace or project, layouts people shared with me, proposals to managers,
 // and Share… / Make team layout… / Propose on each saved layout.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Icon, Popover } from "@mini/kit";
+import { Chip, Icon, Popover } from "@mini/kit";
 import "./layoutPicker.css";
 import "./shareLayout.css";
 import { PART_LABEL, partsOf } from "@mini/types/layoutBundle";
@@ -55,16 +55,16 @@ function TeamSection({ run }: { run: (f: () => void) => () => void }) {
       <div class="lp-team">
         <div class="lp-team-row">
           <Icon name="users" size={13} /><span class="lp-name">{t.bundle.name}</span>
-          <span class={`lp-badge${t.mode === "fixed" ? " apps" : ""}`}>{t.mode === "fixed" ? "Fixed" : follow ? "Following" : "Suggested"}</span>
+          <Chip size="sm" class="lp-badge" tone={t.mode === "fixed" ? "ok" : "neutral"}>{t.mode === "fixed" ? "Fixed" : follow ? "Following" : "Suggested"}</Chip>
         </div>
         <div class="lp-note">{t.mode === "fixed"
           ? "Set by your team: the parts it covers cannot be changed here."
           : follow ? "You are using the team layout. Your own edits take over once you save them." : "Your own layout is in use. Switch to the team's any time."}</div>
         <div class="lp-team-row">
           {t.mode === "suggested" && (follow
-            ? <button type="button" class="lp-chip" onClick={run(keepMine)}>Use my layout</button>
-            : <button type="button" class="lp-chip" onClick={run(followTeam)}>Use team layout</button>)}
-          <button type="button" class="lp-chip" onClick={() => cloneTeam()}><Icon name="copy" size={12} />Make my own copy</button>
+            ? <Chip onClick={run(keepMine)}>Use my layout</Chip>
+            : <Chip onClick={run(followTeam)}>Use team layout</Chip>)}
+          <Chip icon="copy" onClick={() => cloneTeam()}>Make my own copy</Chip>
         </div>
       </div>
     </>
@@ -173,7 +173,7 @@ export function LayoutPicker({ x, y, onClose }: { x: number; y: number; onClose:
                 <button type="button" role="menuitem" class="lp-apply" aria-current={on ? "true" : undefined} aria-label={`${s.kind === "recipe" ? "Launch" : "Apply"} ${s.name}`} title={layoutHint(s)} onClick={run(() => applySavedLayout(s.id))}>
                   <SavedGlyph s={s} w={26} h={18} />
                   <span class="lp-name">{s.name}</span>
-                  <span class={`lp-badge${s.kind !== "structure" ? " apps" : ""}`}>{s.kind === "recipe" ? "Recipe" : s.kind === "bundle" ? "Apps" : "Layout"}</span>
+                  <Chip size="sm" class="lp-badge" tone={s.kind !== "structure" ? "ok" : "neutral"}>{s.kind === "recipe" ? "Recipe" : s.kind === "bundle" ? "Apps" : "Layout"}</Chip>
                 </button>
                 <button type="button" role="menuitem" class={`lp-ib${s.pinned ? " pinned" : ""}`} aria-label={s.pinned ? `Unpin ${s.name} from sidebar` : `Pin ${s.name} to sidebar`} title={s.pinned ? "Unpin from sidebar" : "Pin to sidebar"} onClick={() => togglePinLayout(s.id)}>
                   <Icon name="pin" size={13} />
@@ -217,8 +217,8 @@ export function LayoutPicker({ x, y, onClose }: { x: number; y: number; onClose:
           </>
         )}
         <div class="lp-quick">
-          {portal && <button type="button" class="lp-chip" onClick={run(() => void captureCurrent(placeholder).then((b) => openShare(b)))}><Icon name="send" size={12} />Share what's on screen…</button>}
-          <button type="button" class="lp-chip" onClick={() => file.current?.click()}><Icon name="file" size={12} />Open a layout file…</button>
+          {portal && <Chip icon="send" onClick={run(() => void captureCurrent(placeholder).then((b) => openShare(b)))}>Share what's on screen…</Chip>}
+          <Chip icon="file" onClick={() => file.current?.click()}>Open a layout file…</Chip>
           <input ref={file} class="lp-file" type="file" accept=".json,application/json" aria-label="Open a layout file" onChange={(e) => { const el = e.currentTarget as HTMLInputElement; void openFile(el.files?.[0]); el.value = ""; }} />
         </div>
 

@@ -367,7 +367,6 @@ button { -webkit-tap-highlight-color: transparent; }
 .set-hit .tl { display: flex; flex-direction: column; min-width: 0; }
 .set-hit .tl .a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .set-hit .tl .b { font-size: var(--fs-meta); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.set-none { padding: var(--sp-2); font-size: var(--fs-sm); color: var(--muted); }
 
 /* ---- quicklinks editor (P5) ---- */
 .ql-ed { display: flex; flex-direction: column; gap: var(--sp-2); }

@@ -672,3 +672,49 @@ describe("toolbar.css", () => {
     expect(css).not.toMatch(/\b(transition|animation)\s*:/);
   });
 });
+
+describe("Toolbar roving={false}", () => {
+  const plain = (node: preact.ComponentChild) => { act(() => { render(node, root); }); return root.firstElementChild as HTMLElement; };
+
+  it("keeps every item in the native Tab order and moves nothing on arrow keys", () => {
+    const bar = plain(
+      <Toolbar roving={false} role="toolbar" label="Edit">
+        <ToolbarButton icon="undo" label="Undo" />
+        <ToolbarButton icon="redo" label="Redo" />
+        <ToolbarButton icon="trash" label="Delete" />
+      </Toolbar>,
+    );
+    const all = buttons(bar);
+    expect(all.map((b) => b.getAttribute("tabindex"))).toEqual([null, null, null]);
+    all[0]!.focus();
+    for (const k of ["ArrowRight", "ArrowDown", "End"]) expect(key(all[0]!, k).defaultPrevented).toBe(false);
+    expect(active()).toBe(all[0]);
+  });
+
+  it("keeps the role and name it is given, or has none", () => {
+    const named = plain(<Toolbar roving={false} role="toolbar" label="Edit dashboard" class="bar-btns" id="b1"><ToolbarButton icon="undo" label="Undo" /></Toolbar>);
+    expect(named.getAttribute("role")).toBe("toolbar");
+    expect(named.getAttribute("aria-label")).toBe("Edit dashboard");
+    expect(named.classList.contains("mini-toolbar") && named.classList.contains("bar-btns") && named.id === "b1").toBe(true);
+    const bare = plain(<Toolbar roving={false} label="Ignored"><ToolbarButton icon="undo" label="Undo" /></Toolbar>);
+    expect(bare.getAttribute("role")).toBeNull();
+    expect(bare.getAttribute("aria-label")).toBeNull();
+    expect(bare.classList.contains("mini-toolbar")).toBe(true);
+    const group = plain(<Toolbar roving={false} role="group" label="Actions"><ToolbarButton icon="undo" label="Undo" /></Toolbar>);
+    expect(group.getAttribute("role")).toBe("group");
+    expect(group.getAttribute("aria-orientation")).toBeNull();
+  });
+
+  it("passes the bar's own onKeyDown through and still draws the surface", () => {
+    const seen: string[] = [];
+    const bar = plain(<Toolbar roving={false} role="toolbar" label="Keys" surface onKeyDown={(e) => seen.push(e.key)}><ToolbarButton icon="undo" label="Undo" /></Toolbar>);
+    key(buttons(bar)[0]!, "x");
+    expect(seen).toEqual(["x"]);
+    expect(bar.hasAttribute("data-surface")).toBe(true);
+  });
+
+  it("does not make items inside a roving bar roving when nested in it", () => {
+    act(() => { render(<Toolbar label="Outer"><ToolbarButton icon="undo" label="Undo" /><Toolbar roving={false} label="Inner"><ToolbarButton icon="redo" label="Redo" /></Toolbar></Toolbar>, root); });
+    expect(buttons().find((b) => b.getAttribute("aria-label") === "Redo")!.hasAttribute("tabindex")).toBe(false);
+  });
+});

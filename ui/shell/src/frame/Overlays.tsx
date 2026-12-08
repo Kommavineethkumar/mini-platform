@@ -1,7 +1,7 @@
 // Smaller shell-level overlays: toasts, shortcuts sheet, request review, move-to-workspace, new workspace, confirm, app context menu.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ComponentType } from "preact";
-import { Button, Dialog, ErrorNote, Field, Kbd, KV, MenuItem, MenuSep, Pill, Popover, ToastStack, formatShortcut, type StackToast, textPx } from "@mini/kit";
+import { Banner, Button, Dialog, ErrorNote, Field, Kbd, KV, MenuItem, MenuSep, Pill, Popover, ToastStack, formatShortcut, type StackToast, textPx } from "@mini/kit";
 import type { ApprovalRequest, Actor, Decision, QuestionAnswer } from "@mini/types";
 import { api, explain } from "../api/client";
 import { PASSWORD_NOTE, QUESTION_TEXT_MAX, buildAnswer, looksSecret, questionOf } from "../pages/requests/logic";
@@ -199,9 +199,9 @@ function QuestionReview({ r, close }: { r: ApprovalRequest; close: () => void })
       {!canAnswer && <div style={{ display: "flex", gap: "var(--sp-15)" }}><Pill kind="private" icon="org">Routed to your organisation</Pill></div>}
       <div style={{ fontSize: "var(--fs-title)", fontWeight: "var(--fw-semibold)", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{q.prompt}</div>
       {q.waitFor && (
-        <div role="status" style={{ display: "flex", gap: "var(--sp-25)", padding: "var(--sp-25) var(--sp-3)", borderRadius: "var(--r-lg)", background: "var(--progress-wash)", fontSize: "var(--fs-body)" }}>
+        <Banner role="status">
           {q.waitFor.label} in the tab{q.waitFor.tabId ? "" : " the agent opened"}, then press Done. The agent waits until you do.
-        </div>
+        </Banner>
       )}
       {q.choices.length > 0 && (
         <div role="radiogroup" aria-label="Choices" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>

@@ -1,6 +1,6 @@
 // The sessions of this workspace or project, and the form that starts a new one.
 import { useMemo, useState } from "preact/hooks";
-import { Button, CollabStatusPill, Empty, ErrorNote, Field, Icon, IconButton, Segmented, Spinner, type CollabRoomState } from "@mini/kit";
+import { Banner, Button, CollabStatusPill, Empty, ErrorNote, Field, Icon, IconButton, Segmented, Spinner, type CollabRoomState } from "@mini/kit";
 import { KIND_ICON, KIND_LABEL, KINDS, LIMITS, listSessions, newSessionId, type Kind, type Listed, type Opening, type SessionInfo } from "./model";
 import { explain, ME, type Room } from "./rooms";
 
@@ -83,7 +83,7 @@ export function Home({ room, state: rs, error, now, onOpen }: HomeProps) {
       </header>
 
       {error && <ErrorNote error={error} />}
-      {notice && <p class="notice" role="alert">{notice}<IconButton icon="x" label="Dismiss" onClick={() => setNotice(null)} /></p>}
+      {notice && <Banner class="creative-notice" tone="danger" role="alert" onDismiss={() => setNotice(null)}>{notice}</Banner>}
 
       {room && (rs.readOnly ? (
         <p class="hint">You can join the sessions here. Your role cannot start one.</p>

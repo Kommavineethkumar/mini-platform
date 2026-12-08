@@ -4,7 +4,7 @@
 // suggestions; the shell holds occlusion while it is open, so it drops over native pages like any other shell overlay.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { RefObject } from "preact";
-import { Button, Checkbox, Dialog, Icon, IconButton, MenuItem, MenuSep, Popover, formatShortcut } from "@mini/kit";
+import { Button, Checkbox, Chip, Dialog, Icon, IconButton, ListRow, MenuItem, MenuSep, Popover, formatShortcut } from "@mini/kit";
 import { PILL_ICON_ONLY, fitBand, parseSuggestions, type Fit, type Placement, type ToolbarItem, type ToolbarMenuEntry, type ToolbarSuggestion } from "@mini/types/toolbar";
 import { addressRequest, placedFor, hasToolbarItemChoices, moveToolbarItem, multipane, placeToolbarItem, resetToolbarItems, setMultipane, toolbarAppName, toolbarCall, type BandView } from "../state/toolbar";
 import { entries } from "../state/sidebar";
@@ -137,9 +137,9 @@ export function BandLeft({ view, fit, hidden, variant = "filled", part = "all" }
           <button type="button" class="bb-text" aria-label={`Address: ${label}. Search or type an address`} aria-haspopup="dialog" aria-expanded={open} title={s.url || undefined} onClick={() => setOpen(true)}>
             {!showLock && <span class="bb-ic" aria-hidden="true"><Icon name={secIcon(s)} size={13} /></span>}
             {!iconOnly && <span class={`bb-t${blank ? " ph" : ""}`}>{label}</span>}
-            {!iconOnly && s.private && <span class="bb-tag">Private</span>}
-            {!iconOnly && s.agent && <span class="bb-tag agent"><Icon name="agent" size={10} />Agent</span>}
-            {!iconOnly && s.engine && pillW > 200 && <span class="bb-tag" title={`Opened in ${s.engine}`}>{s.engine}</span>}
+            {!iconOnly && s.private && <Chip size="sm" tone="private" class="bb-tag">Private</Chip>}
+            {!iconOnly && s.agent && <Chip size="sm" tone="agent" icon="agent" class="bb-tag">Agent</Chip>}
+            {!iconOnly && s.engine && pillW > 200 && <Chip size="sm" class="bb-tag" title={`Opened in ${s.engine}`}>{s.engine}</Chip>}
           </button>
         </div>}
       </div>
@@ -217,11 +217,10 @@ function AddressPanel({ view, pill, onClose }: { view: BandView; pill: RefObject
       {rows.length > 0 && (
         <div class="bb-sug" id="bb-list" role="listbox" aria-label="Suggestions" onMouseDown={(e) => e.preventDefault()}>
           {rows.map((r, i) => (
-            <div key={r.kind + r.url + i} id={`bb-sug-${i}`} class="bb-row" role="option" aria-selected={i === sel} onMouseMove={() => setSel(i)} onClick={(e) => commit(r, { alt: e.altKey })}>
-              <span class="bb-ic" aria-hidden="true"><Icon name={r.top && r.kind !== "search" ? "star" : ROW_ICON[r.kind] ?? "globe"} size={14} /></span>
-              <span class="t"><span style={{ fontWeight: r.top ? 600 : 450 }}>{r.title}</span>{r.sub && r.kind !== "search" && r.kind !== "url" && <span class="sub">{r.sub}</span>}</span>
-              <span class="l">{r.label}</span>
-            </div>
+            <ListRow key={r.kind + r.url + i} id={`bb-sug-${i}`} role="option" selected={i === sel} onMouseMove={() => setSel(i)} onClick={(e) => commit(r, { alt: e.altKey })}
+              lead={<span aria-hidden="true"><Icon name={r.top && r.kind !== "search" ? "star" : ROW_ICON[r.kind] ?? "globe"} size={14} /></span>}
+              title={<><span style={{ fontWeight: r.top ? 600 : 450 }}>{r.title}</span>{r.sub && r.kind !== "search" && r.kind !== "url" && <span class="muted" style={{ marginLeft: "var(--sp-15)" }}>{r.sub}</span>}</>}
+              meta={r.label} />
           ))}
           <div class="bb-foot"><span>⇥ complete</span><span>↵ go</span><span>⌥↵ open beside</span><span>⌘↵ ask the agent</span></div>
         </div>

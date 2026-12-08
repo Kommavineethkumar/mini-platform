@@ -10,8 +10,6 @@
 .sl-opt:hover { background: var(--hover); }
 .sl-opt input { margin: 0; accent-color: var(--sys-accent); }
 .sl-opt small { color: var(--muted); margin-left: auto; }
-.sl-msg { padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); background: var(--fill, var(--hover)); line-height: 1.4; }
-.sl-msg.warn { color: var(--danger-ink); }
 .sl-ft { display: flex; align-items: center; gap: var(--sp-2); }
 .sl-ft .grow { flex: 1; }
 .sl-btn { min-height: 28px; padding: 0 var(--sp-3); border: 0; border-radius: 7px; background: transparent; color: var(--ink); font: inherit; box-shadow: inset 0 0 0 1px var(--hair2, var(--hair)); cursor: default; }

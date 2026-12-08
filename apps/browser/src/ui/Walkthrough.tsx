@@ -5,7 +5,7 @@
 // retries with anyone else's credentials. Cookies, page contents, form values, private tabs and keystrokes never leave.
 import { signal } from "@preact/signals";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Dialog, Field, Icon } from "@mini/kit";
+import { Banner, Button, Dialog, Field, Icon } from "@mini/kit";
 import { inspectTeamRoomRecovery, type TeamRoomRecoveryState } from "@mini/sdk";
 import { followPhase, followTarget, landingProblem, stepFrom, walkthroughProblem, type FollowState, type WalkthroughMeta, type WalkthroughPerson, type WalkthroughStep } from "../core/walkthrough";
 import { hostOf } from "../core/url";
@@ -898,7 +898,7 @@ function PresenterBar({ s }: { s: PresenterSession }) {
         {ownBinding?.person === presenter.self.id && <Button size="sm" disabled={ending || queuedEnd || endRefused || s.room.status !== "live"} onClick={() => void remember()}>Remember as presenter</Button>}
         <Button size="sm" disabled={ending || queuedEnd} onClick={() => void end()}>{queuedEnd ? "End queued" : ending ? "Ending…" : "End"}</Button>
       </div>
-      {note && <div class="br-note" role="status"><Icon name="info" size={13} /><span style={{ flex: 1 }}>{note}</span></div>}
+      {note && <Banner class="br-note" layout="bleed" role="status">{note}</Banner>}
       {(waiting.length > 0 || followers.length > 0) && (
         <ul aria-label="People in this walkthrough" class="prompt-bar" style={{ listStyle: "none", flexWrap: "wrap" }}>
           {waiting.map((p) => (
@@ -963,11 +963,10 @@ function TeammateBar({ s }: { s: TeammateSession }) {
         <Button size="sm" onClick={leave}>{over ? "Close" : "Leave"}</Button>
       </div>
       {state.blocked && !over && (
-        <div class="br-note" role="alert">
-          <Icon name="warn" size={13} />
-          <span style={{ flex: 1 }}>You can't open step {state.blocked.seq} ({hostOf(state.blocked.url)}) with your own sign-in: {state.blocked.reason}. It was not opened with the presenter's.</span>
-          {state.mode === "following" && <Button size="sm" onClick={() => { if (following(follower)) follower.rejoin(); }}>Try again</Button>}
-        </div>
+        <Banner class="br-note" layout="bleed" tone="warn" role="alert"
+          action={state.mode === "following" ? <Button size="sm" onClick={() => { if (following(follower)) follower.rejoin(); }}>Try again</Button> : undefined}>
+          You can't open step {state.blocked.seq} ({hostOf(state.blocked.url)}) with your own sign-in: {state.blocked.reason}. It was not opened with the presenter's.
+        </Banner>
       )}
     </section>
   );

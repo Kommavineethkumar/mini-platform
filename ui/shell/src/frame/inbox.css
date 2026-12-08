@@ -7,7 +7,7 @@
 .tb-presence-more { margin-left: var(--sp-1); font-size: calc(11px * var(--text-scale)); color: var(--muted, #6b7280); }
 .inbox { max-height: min(calc(70 * var(--dvh)), 520px); overflow: auto; padding: var(--sp-15) 0; }
 .inbox-head { display: flex; align-items: baseline; justify-content: space-between; padding: var(--sp-15) var(--sp-3); }
-.inbox-note, .inbox-warn { padding: var(--sp-25) var(--sp-3); font-size: calc(13px * var(--text-scale)); }
+.inbox-note { padding: var(--sp-25) var(--sp-3); font-size: calc(13px * var(--text-scale)); }
 .inbox-note p { margin: 0 0 var(--sp-25); }
 .inbox-group { margin: var(--sp-2) var(--sp-3) var(--sp-05); font-size: calc(11px * var(--text-scale)); letter-spacing: .04em; text-transform: uppercase; color: var(--muted, #6b7280); }
 .inbox-list { list-style: none; margin: 0; padding: 0; }

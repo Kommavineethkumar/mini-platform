@@ -1,7 +1,7 @@
 // The strip under a bot's header: the work the bot has going somewhere other than this chat (a sub-task, a parallel
 // child, a background helper, a run it handed to another bot). Each piece says what it is, who is doing it, its state
 // in words and how long it has run, and opens its run. Pieces that ended fold into a count that opens.
-import { Icon } from "@mini/kit";
+import { Icon, LinkButton } from "@mini/kit";
 import { useEffect, useState } from "preact/hooks";
 import type { Conversation } from "../../core/types";
 import { BotFaceOf } from "../BotFace";
@@ -68,9 +68,9 @@ export function BotWorking({ c, s, conv }: { c: Controller; s: UiState; conv: Co
       {anyGoing && <div class="bot-working-head">Working on</div>}
       {anyGoing && <ul class="bot-working-list">{going.map((p) => <Piece key={p.id} c={c} s={s} piece={p} />)}</ul>}
       {ended.length > 0 && (
-        <button type="button" class="lnk bot-working-more" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <LinkButton class="bot-working-more" expanded={open} onClick={() => setOpen(!open)}>
           {ended.length} ended{unfinished ? ` · ${unfinished} did not finish` : ""}
-        </button>
+        </LinkButton>
       )}
       {open && ended.length > 0 && (
         <ul class="bot-working-list">

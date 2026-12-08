@@ -1,6 +1,6 @@
 // The chat's timeline in the inspector: messages, runs, requests and questions, failures, checkpoints, branches and forks
 // in time order, grouped by day. A row scrolls the thread to where it happened; a waiting request opens its review.
-import { Button, Icon } from "@mini/kit";
+import { Button, Chip, EmptyPanel, Icon } from "@mini/kit";
 import { useMemo } from "preact/hooks";
 import type { Controller, UiState } from "./controller";
 import { openRun } from "./common";
@@ -16,8 +16,8 @@ export { REVEAL_ITEM, scrollToItem } from "./scrollItem";
 export function TimelinePane({ c, s }: { c: Controller; s: UiState }) {
   const conv = s.conv;
   const events = useMemo(() => (conv ? chatTimeline(conv, s.runs) : []), [conv, s.runs]);
-  if (!conv) return <div class="muted" role="status">Open a chat to see its timeline.</div>;
-  if (!events.length) return <div class="muted" role="status">Nothing has happened in this chat yet.</div>;
+  if (!conv) return <EmptyPanel size="inline" icon={null} announce title="Open a chat to see its timeline." />;
+  if (!events.length) return <EmptyPanel size="inline" icon={null} announce title="Nothing has happened in this chat yet." />;
   const waiting = waitingEvents(events);
   let day = "";
   const time = (at: number) => new Date(at).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
@@ -43,7 +43,7 @@ export function TimelinePane({ c, s }: { c: Controller; s: UiState }) {
                 <button type="button" class="ag-timeline-body" disabled={!e.itemId && !e.runId}
                   onClick={() => { if (!(e.itemId && scrollToItem(e.itemId)) && e.runId) openRun(c, e.runId); }}>
                   <span class="l">{e.label}</span>
-                  {e.cause && <span class="pill" title={[e.cause.ref, e.cause.text].filter(Boolean).join(": ") || e.cause.kind}>{e.cause.kind.replace(/_/g, " ")}</span>}
+                  {e.cause && <Chip title={[e.cause.ref, e.cause.text].filter(Boolean).join(": ") || e.cause.kind}>{e.cause.kind.replace(/_/g, " ")}</Chip>}
                   {e.detail && <span class="d muted">{e.detail}</span>}
                 </button>
                 <time class="muted" dateTime={new Date(e.at).toISOString()}>{time(e.at)}</time>

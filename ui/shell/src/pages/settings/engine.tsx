@@ -1,6 +1,6 @@
 // Settings › Browser engine: which engine the Browser uses, downloads, and a seamless switch (CONTRACT § 3.6).
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Dialog, ErrorNote, Icon, Pill, Tile, Toggle, textPx } from "@mini/kit";
+import { Banner, Button, Dialog, ErrorNote, Icon, Pill, Tile, Toggle, textPx } from "@mini/kit";
 import { api, type EngineInfo, type EngineProgress } from "../../api/client";
 import { bytes } from "../common/format";
 import { useAction, useLoad } from "../common/hooks";
@@ -200,13 +200,13 @@ export function EngineRow(p: {
       )}
       {status === "error" && <div class="muted" style={{ fontSize: textPx(12.5) }}>{progressText(p.progress)}</div>}
       {startProblem(e) && (
-        <div role="alert" data-testid="engine-start-problem" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", padding: "var(--sp-25) var(--sp-3)", borderRadius: "var(--r-lg)", background: "var(--warn-wash)", color: "var(--warn-ink)", fontSize: textPx(12.5) }}>
-          <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start" }}><Icon name="warn" size={14} /><span>{shortName(e)} could not start. {startProblem(e)}</span></div>
-          <div style={{ display: "flex", gap: "var(--sp-2)" }}>
+        <Banner tone="warn" role="alert" attrs={{ "data-testid": "engine-start-problem" }}
+          action={p.onCheck || (p.inUse && p.onBuiltIn) ? <>
             {p.onCheck && <Button size="sm" onClick={p.onCheck} disabled={p.busy}>Try again</Button>}
             {p.inUse && p.onBuiltIn && <Button size="sm" kind="primary" onClick={p.onBuiltIn} disabled={p.busy}>Use Built-in</Button>}
-          </div>
-        </div>
+          </> : undefined}>
+          {shortName(e)} could not start. {startProblem(e)}
+        </Banner>
       )}
     </div>
   );
@@ -254,9 +254,7 @@ export function SwitchDialog({ from, to, busy, error, onClose, onConfirm }: { fr
           {c.mayNot.map((t) => <li key={t} style={{ display: "flex", gap: 7, alignItems: "flex-start" }}><span style={{ color: "var(--warn-ink)", display: "flex", paddingTop: "var(--sp-05)" }}><Icon name="warn" size={13} /></span>{t}</li>)}
         </ul>
       </div>
-      <div role="note" style={{ display: "flex", gap: 9, padding: "var(--sp-25) var(--sp-3)", borderRadius: "var(--r-lg)", background: "var(--warn-wash)", color: "var(--warn-ink)", fontSize: textPx(12.5) }}>
-        <Icon name="info" size={14} /><span>{c.warning}</span>
-      </div>
+      <Banner tone="warn" role="note">{c.warning}</Banner>
       <ErrorNote error={error} />
     </Dialog>
   );

@@ -2,7 +2,7 @@
 // person's controls over them: Do Not Disturb, mute an app, allow its urgent alerts, switch single triggers off. The host enforces all of
 // it (crates/mini-host/src/proactive.rs); this page reads `GET /api/v1/proactive` and writes the core settings.
 import { useEffect } from "preact/hooks";
-import { Locked, Toggle, textPx } from "@mini/kit";
+import { EmptyPanel, Locked, Toggle, textPx } from "@mini/kit";
 import { Setting, SettingGroup } from "./SettingsUi";
 import { dnd, overview, refreshOverview, setAppAlerts, setDnd, setTrigger, wireProactive } from "../../state/proactive";
 import { describeTrigger, droppedLine } from "../../state/proactiveModel";
@@ -20,7 +20,7 @@ export function TopbarAlerts() {
       {o && !o.policyAllowed && (
         <div class="muted" style={{ padding: "var(--sp-15) 0 var(--sp-3)", fontSize: textPx(12.5) }}><Locked text="Your organization has turned alerts from apps off" /></div>
       )}
-      {o && o.apps.length === 0 && <div class="muted" style={{ padding: "var(--sp-25) 0 var(--sp-35)", fontSize: textPx(12.5) }}>No app asks to show alerts yet.</div>}
+      {o && o.apps.length === 0 && <EmptyPanel size="compact" icon={null} title="No app asks to show alerts yet." />}
       {o?.apps.map((a) => {
         const held = droppedLine(a.dropped);
         return (

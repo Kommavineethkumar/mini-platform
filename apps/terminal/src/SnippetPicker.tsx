@@ -1,6 +1,6 @@
 // Saved commands: search, insert or run, add and delete. Placeholders (`{{name}}`) are asked for before the text is typed.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Kbd } from "@mini/kit";
+import { Chip, Kbd, LinkButton } from "@mini/kit";
 import { expandSnippet, placeholders, searchSnippets, type Snippet } from "./profiles";
 
 export function SnippetPicker(props: {
@@ -76,11 +76,11 @@ export function SnippetPicker(props: {
           <div class="histlist" id="snip-list" role="listbox" aria-label="Snippets">
             {results.map((s, n) => (
               <div key={s.id} id={`snip-o-${n}`} class="hrow sniprow" role="option" aria-selected={n === i} onMouseMove={() => setI(n)} onClick={() => choose(s)}>
-                <span class="snipname">{s.name}{s.run && <span class="snipbadge">runs</span>}</span>
+                <span class="snipname">{s.name}{s.run && <Chip size="sm">runs</Chip>}</span>
                 <code class="cmd">{s.text.split("\n")[0]}</code>
                 <span class="snipedit">
-                  <button type="button" class="linkbtn" onClick={(e) => { e.stopPropagation(); setAdding(s); }}>Edit</button>
-                  <button type="button" class="linkbtn" onClick={(e) => { e.stopPropagation(); props.onSave(props.snippets.filter((x) => x.id !== s.id)); }}>Delete</button>
+                  <LinkButton onClick={(e) => { e.stopPropagation(); setAdding(s); }}>Edit</LinkButton>
+                  <LinkButton tone="danger" onClick={(e) => { e.stopPropagation(); props.onSave(props.snippets.filter((x) => x.id !== s.id)); }}>Delete</LinkButton>
                 </span>
               </div>
             ))}

@@ -1,5 +1,5 @@
 import { useState } from "preact/hooks";
-import { Button, Dialog, ErrorNote, Icon, Pill, Sheet } from "@mini/kit";
+import { Button, Dialog, EmptyPanel, ErrorNote, Icon, Pill, Sheet } from "@mini/kit";
 import { explain } from "./core";
 import type { Milestone, Task } from "./core";
 import type { BoardApi } from "./portal";
@@ -29,7 +29,7 @@ export function MilestoneManager({ milestones, tasks, doneColumn, api, canWrite,
     <Sheet label="Milestones" title="Milestones" sub="Group tasks by what they are for, with a target date." width={440} onClose={onClose}
       footer={<><span class="grow" />{canWrite && <Button icon="plus" onClick={() => setEditing("new")}>New milestone</Button>}<Button onClick={onClose}>Close</Button></>}>
       <div class="sheet-body">
-        {list.length === 0 && <div class="muted">No milestones yet.{canWrite ? " Add one to group tasks and see how far along they are." : ""}</div>}
+        {list.length === 0 && <EmptyPanel size="compact" icon={null} title="No milestones yet." body={canWrite ? "Add one to group tasks and see how far along they are." : undefined} />}
         <ul class="ms-list">
           {list.map((m) => {
             const p = milestoneProgress(m, tasks, doneColumn);
@@ -128,7 +128,7 @@ function MilestoneForm({ milestone, tasks, doneColumn, api, canWrite, onBack, on
           {milestone && (
             <div class="blockers">
               <div class="cap">Tasks on this board · {mine.length}</div>
-              {mine.length === 0 && <div class="muted">No task on this board counts towards it yet. Set the milestone in a task to add it.</div>}
+              {mine.length === 0 && <EmptyPanel size="compact" icon={null} title="No task on this board counts towards it yet." body="Set the milestone in a task to add it." />}
               <ul class="ms-tasks">{mine.map((t) => (
                 <li key={t.id}><button type="button" class={`ms-task${t.column === doneColumn ? " done" : ""}`} onClick={() => onOpenTask(t)}>{t.title}</button></li>
               ))}</ul>

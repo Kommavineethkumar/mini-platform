@@ -1,5 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
-import { BotAvatar, Icon, IconButton, Segmented } from "@mini/kit";
+import { Banner, BotAvatar, Icon, IconButton, Segmented } from "@mini/kit";
 import { firstGrapheme } from "@mini/types";
 import { checkWidgetData, checkWidgetDef, sparkPath, tileModel, widgetDataOk, type TileSize, type WidgetData, type WidgetDef, type WidgetDiagnostic, type WidgetItem } from "../core/widget";
 import type { RunResult } from "./usePreview";
@@ -57,7 +57,7 @@ export function WidgetTile({ title, data, size }: { title: string; data: unknown
 
 /** The problems with a widget's data, each naming the field. Announced, because they change when the code does. */
 export function WidgetDiagnostics({ list }: { list: WidgetDiagnostic[] }) {
-  if (!list.length) return <p class="ok" role="status"><Icon name="check" size={13} /> Valid widget data: the Dashboard will draw it.</p>;
+  if (!list.length) return <Banner tone="ok">Valid widget data: the Dashboard will draw it.</Banner>;
   return (
     <ul class="issues" role="status" aria-label="Widget data problems">
       {list.map((d, k) => (
@@ -100,7 +100,7 @@ export function WidgetSimulator({ widgets, run }: { widgets: WidgetDef[]; run: (
           : failed ? <p class="danger" role="alert">{w.action} failed: {res!.error?.message}</p>
           : <WidgetTile title={(widgetDataOk(checkWidgetData(data)) && (data as WidgetData).title) || w.title} data={data} size={size} />}
       </div>
-      {!offered && <p class="note warn" role="status">This widget does not offer the {SIZE_NAME[size]} size. Add "{size}" to its sizes to allow it.</p>}
+      {!offered && <Banner class="note" tone="warn" role="status">This widget does not offer the {SIZE_NAME[size]} size. Add "{size}" to its sizes to allow it.</Banner>}
       {!waiting && !failed && <WidgetDiagnostics list={diagnostics} />}
       <p class="muted small">
         {live ? `Live runs ${w.action} in the preview's worker, with its pretend storage.` : "Sample is the preview in manifest.json: what the Widget Gallery shows before the widget is added."}

@@ -3,7 +3,7 @@
 import { LiveOutput } from "./LiveOutput";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Badge, Icon, Toggle, ago } from "@mini/kit";
+import { Badge, Chip, EmptyPanel, Icon, Toggle, ago } from "@mini/kit";
 import type { RemoteAppDescriptor, RemoteSettingField } from "../protocol";
 import { AGENT_APP_ID, activeRuns, isFeedAction, isObj, isZeroInput, plural } from "../model";
 import { AppGlyph, FeedbackIcon } from "./bits";
@@ -40,15 +40,12 @@ export function AppRail({ ctl }: { ctl: RemoteCtl }) {
             <button type="button" role="option" aria-selected={ctl.target.following && ctl.target.source === "relay"} class={`chip follow${ctl.target.following && ctl.target.source === "relay" ? " on" : ""}`} onClick={() => { ctl.haptic(); ctl.setFollowSource("relay"); }}>
               <Icon name="globe" size={14} />Follow Relay
             </button>
-            <button
-              type="button"
-              aria-pressed={relay.followHostApps}
-              class={`chip sync-follow${relay.followHostApps ? " on" : ""}`}
+            <Chip
+              pressed={relay.followHostApps}
               title="When on, Mini Relay opens or switches apps whenever the host machine changes apps"
+              lead={<FeedbackIcon state={ctl.feedback["relay:follow"]} icon="sync" size={14} />}
               onClick={() => { void ctl.setRelayFollowHostApps(!relay.followHostApps); }}
-            >
-              <FeedbackIcon state={ctl.feedback["relay:follow"]} icon="sync" size={14} />Follow App Opens
-            </button>
+            >Follow App Opens</Chip>
           </>
         ) : (
           <button type="button" role="option" aria-selected={ctl.target.following} class={`chip follow${ctl.target.following ? " on" : ""}`} onClick={() => { ctl.haptic(); ctl.focusOn(null); }}>
@@ -88,7 +85,7 @@ export function AppRail({ ctl }: { ctl: RemoteCtl }) {
 export function FocusedApp({ ctl, askOpen: askOpenInit = false }: { ctl: RemoteCtl; askOpen?: boolean }) {
   const app = ctl.target.app;
   const [askOpen, setAskOpen] = useState(askOpenInit);
-  if (!app) return <p class="muted empty-line">No app to control yet. Open one in Mini.</p>;
+  if (!app) return <EmptyPanel size="inline" icon={null} title="No app to control yet. Open one in Mini." />;
   const s = ctl.snapshot;
   const relay = s.relayShell ?? null;
   const inRelayMode = ctl.target.source === "relay" && !!relay;
@@ -273,10 +270,8 @@ export function WidgetBody({ ctl, app, d }: { ctl: RemoteCtl; app: RemoteAppDesc
     case "empty":
     default:
       return (
-        <div class="w-empty">
-          <span class="muted">{d.empty?.text ?? "Nothing to show."}</span>
-          {isObj(d.empty?.action) && <button type="button" class="tb-btn sm" onClick={() => launch(ctl, app, d.empty.action.id, { ...(isObj(d.empty.action.input) ? { preset: d.empty.action.input } : {}), title: d.empty.action.label })}>{d.empty.action.label}</button>}
-        </div>
+        <EmptyPanel size="compact" icon={null} title={d.empty?.text ?? "Nothing to show."}
+          action={isObj(d.empty?.action) ? { label: d.empty.action.label, onClick: () => launch(ctl, app, d.empty.action.id, { ...(isObj(d.empty.action.input) ? { preset: d.empty.action.input } : {}), title: d.empty.action.label }) } : undefined} />
       );
   }
 }
@@ -293,9 +288,7 @@ export function ActionsList({ ctl }: { ctl: RemoteCtl }) {
       {topbar.length > 0 && (
         <div class="chips" aria-label="Top-bar actions">
           {topbar.map(({ topbar: t, action }) => (
-            <button key={t.id} type="button" class="chip" onClick={() => launch(ctl, app, t.action, { ...(action ? { action } : {}), ...(t.input ? { preset: t.input } : {}), ...(t.confirm ? { confirm: t.confirm } : {}), title: t.title, key: `tb:${t.id}` })}>
-              <FeedbackIcon state={ctl.feedback[`tb:${t.id}`]} icon={t.icon} size={13} />{t.title}
-            </button>
+            <Chip key={t.id} lead={<FeedbackIcon state={ctl.feedback[`tb:${t.id}`]} icon={t.icon} size={13} />} onClick={() => launch(ctl, app, t.action, { ...(action ? { action } : {}), ...(t.input ? { preset: t.input } : {}), ...(t.confirm ? { confirm: t.confirm } : {}), title: t.title, key: `tb:${t.id}` })}>{t.title}</Chip>
           ))}
         </div>
       )}

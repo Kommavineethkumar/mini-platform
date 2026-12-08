@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "preact/hooks";
-import { Chip, Icon, IconButton, Segmented, Tabs } from "@mini/kit";
+import { Chip, Icon, IconButton, ListRow, Segmented, Tabs } from "@mini/kit";
 import { draftToManifest, skillName } from "../core/generate";
 import { previewTabs, type PreviewTab } from "../core/preview";
 import type { Draft } from "../core/types";
@@ -93,9 +93,7 @@ function CommandStage({ manifest, run, view }: { manifest: Manifest; run: Run; v
     <div class="stage pad">
       <div class="palette" role="group" aria-label="Command palette">
         <div class="pal-in"><Icon name="search" size={14} /><span class="muted">Type a command</span></div>
-        <button type="button" class="pal-row" onClick={go} disabled={busy || !view} aria-label={`Run ${a.title}`}>
-          <Icon name="zap" size={14} /><span class="ell">{a.title}</span><span class="muted mono ell">{a.id}</span><kbd class="kbd">↵</kbd>
-        </button>
+        <ListRow icon="zap" title={a.title} meta={<><span class="mono">{a.id}</span> <kbd class="kbd">↵</kbd></>} onClick={go} disabled={busy || !view} aria-label={`Run ${a.title}`} />
       </div>
       {!view && <p class="muted">The command runs in the main view, which is off.</p>}
       {res && (res.ok ? <p class="ok" role="status"><Icon name="check" size={13} /> {JSON.stringify(res.output)}</p> : <p class="danger" role="alert">{res.error?.message}</p>)}

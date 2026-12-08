@@ -1,7 +1,7 @@
 import type { ComponentType } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { PtySession, mini } from "@mini/sdk";
-import { Button, Checkbox, Dialog, ErrorNote, Icon, IconButton, MenuItem, MenuSep, Popover, Spinner } from "@mini/kit";
+import { Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Icon, Kbd, IconButton, MenuItem, MenuSep, Popover, Spinner } from "@mini/kit";
 import type { FindState } from "./FindBar";
 import { CommandHistory, HISTORY_KEY } from "./history";
 import { watchDpr } from "./dpr";
@@ -842,28 +842,20 @@ export function App() {
             // Placed like a live pane (live.ts `place`); the card sits on the terminal surface where the shell was.
             <section key={`ended-${id}`} class="overlay" aria-label="Session ended" data-ended-pane={id}
               style={{ zIndex: 1, inset: "auto", left: `calc(${r.x * 100}% + ${r.x > 0 ? GAP : 0}px)`, top: `calc(${r.y * 100}% + ${r.y > 0 ? GAP : 0}px)`, width: `calc(${r.w * 100}% - ${r.x > 0 ? GAP : 0}px)`, height: `calc(${r.h * 100}% - ${r.y > 0 ? GAP : 0}px)` }}>
-              <div class="studio-empty">
-                <div class="se-icon" aria-hidden="true"><Icon name="term" size={20} /></div>
-                <h2 class="se-title">Session ended</h2>
-                <p class="se-sub">This shell stopped when Mini quit or while Terminal was closed. Nothing was restarted.</p>
-                <div class="se-actions">
-                  <button type="button" class="se-btn primary" onClick={() => void newSession({ into: id })} disabled={busy}><Icon name="plus" size={14} />New session</button>
-                  <button type="button" class="se-btn" onClick={() => void close(id)} disabled={busy}>Close pane</button>
-                </div>
-              </div>
+              <EmptyPanel icon="term" level={2} title="Session ended" body="This shell stopped when Mini quit or while Terminal was closed. Nothing was restarted."
+                actions={<>
+                  <Button kind="primary" icon="plus" disabled={busy} onClick={() => void newSession({ into: id })}>New session</Button>
+                  <Button disabled={busy} onClick={() => void close(id)}>Close pane</Button>
+                </>} />
             </section>
           ))}
           {(empty || (sessions !== null && !activeId && !busy)) && !(tab && panes(tab.layout).some((id) => ended.has(id))) && (
             <div class="overlay" style={{ zIndex: 2 }}>
-              <div class="studio-empty">
-                <div class="se-icon" aria-hidden="true"><Icon name="term" size={20} /></div>
-                <h2 class="se-title">{error ? "Terminal can't start" : "No terminal sessions"}</h2>
-                {!error && <p class="se-sub">Start a shell in your workspace folder. It keeps running if you close this view.</p>}
-                <div class="se-actions">
-                  <button type="button" class="se-btn primary" onClick={() => void newSession()} disabled={busy}><Icon name="plus" size={14} />New session</button>
-                </div>
-                {!error && <p class="se-keys"><span class="kbd">{sk("newTab")}</span> tab <span class="kbd">{sk("splitRight")}</span> split <span class="kbd">{MOD}F</span> find <span class="kbd">{sk("snippets")}</span> snippets <span class="kbd">{sk("askAgent")}</span> ask the agent</p>}
-              </div>
+              <EmptyPanel icon="term" level={2} title={error ? "Terminal can't start" : "No terminal sessions"}
+                body={error ? undefined : "Start a shell in your workspace folder. It keeps running if you close this view."}
+                actions={<Button kind="primary" icon="plus" disabled={busy} onClick={() => void newSession()}>New session</Button>}>
+                {!error && <><Kbd>{sk("newTab")}</Kbd> tab <Kbd>{sk("splitRight")}</Kbd> split <Kbd>{MOD}F</Kbd> find <Kbd>{sk("snippets")}</Kbd> snippets <Kbd>{sk("askAgent")}</Kbd> ask the agent</>}
+              </EmptyPanel>
             </div>
           )}
         </div>

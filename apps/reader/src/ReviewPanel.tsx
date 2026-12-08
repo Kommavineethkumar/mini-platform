@@ -2,7 +2,7 @@
 // accessible page-text fallback, and — for a PDF from this device — the explicit "share for review" step that shows what
 // leaves before anything is sent. All Portal calls go through `ReviewClient` (review.ts).
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Icon } from "@mini/kit";
+import { EmptyPanel, Icon, LinkButton } from "@mini/kit";
 import { MiniApiError } from "@mini/sdk";
 import { anchorFor, explainReview, noteStatus, sharePlan, uploadBody, type Note, type ReviewClient, type ReviewRef, type ReviewView, type RevisionPages } from "./review";
 import { draftKey, reviewDraftStore, samePassage, type Draft, type DraftKv } from "./reviewDrafts";
@@ -278,32 +278,32 @@ function ReviewPane(p: ReviewPanelProps) {
         <button type="button" class="tool plain" aria-label="Close review" onClick={p.onClose}><Icon name="x" size={14} /></button>
       </div>
       <div class="side-body">
-        {!p.client ? <p class="empty" role="note">{p.unavailable}</p>
+        {!p.client ? <EmptyPanel size="compact" icon={null} title={p.unavailable} attrs={{ role: "note" }} />
           : active && meta ? <Thread key={key} {...p} active={active} meta={meta} draft={draft} mayDraft={mayDraft} setDraft={setDraft}
             keep={storage && ready ? saveLocal : undefined} hasSaved={!!saved} submit={submitComment}
             getReply={getReply} mayEditReply={mayEditReply} editReply={editReply} pendingReply={pendingReply} replyBlock={replyBlock}
             checkReply={checkReply} reply={sendReply} replyMessage={id => replyStatus?.key === replyStatusKey(id) ? replyStatus.message : undefined}
             busy={busy} />
           : p.local ? <Share {...p} local={p.local} client={p.client} busy={busy} run={run} />
-          : <p class="empty">Open a PDF to share it for review, or open a review link.</p>}
+          : <EmptyPanel size="compact" icon={null} title="Open a PDF to share it for review, or open a review link." />}
         {saved && <section aria-label="Saved review draft">
           {saved.state === "pending"
             ? <><p class="note-status" role="status">{busy ? "Waiting for Portal to confirm the send." : "A send was not confirmed. Reader will not send this saved draft again."}</p>
-              {saved.requestId && <button type="button" class="link" disabled={busy} onClick={() => void checkReceipt()}>Check Portal</button>}
+              {saved.requestId && <LinkButton size="inline" disabled={busy} onClick={() => void checkReceipt()}>Check Portal</LinkButton>}
               {!busy && <details><summary>View private copy</summary><p class="note-body">{saved.draft.body}</p></details>}</>
             : saved.draft.ref.page !== p.page
-              ? <button type="button" class="link" disabled={busy} onClick={() => p.onOpen(saved.draft.ref)}>Return to saved draft page {saved.draft.ref.page}</button>
-              : <button type="button" class="link" disabled={busy || !!draft} onClick={() => void restore()}>Restore saved draft</button>}
+              ? <LinkButton size="inline" disabled={busy} onClick={() => p.onOpen(saved.draft.ref)}>Return to saved draft page {saved.draft.ref.page}</LinkButton>
+              : <LinkButton size="inline" disabled={busy || !!draft} onClick={() => void restore()}>Restore saved draft</LinkButton>}
         </section>}
         {storedElsewhere.map(x => <p key={x.id} class="note-status">
-          <button type="button" class="link" disabled={busy} onClick={() => p.onOpen(x.draft.ref)}>
+          <LinkButton size="inline" disabled={busy} onClick={() => p.onOpen(x.draft.ref)}>
             Return to saved draft on revision {x.draft.ref.revision}, page {x.draft.ref.page}
-          </button>
+          </LinkButton>
         </p>)}
         {otherDrafts.map(([k, d]) => <p key={k} class="note-status">
-          <button type="button" class="link" disabled={busy} onClick={() => p.onOpen(d.ref)}>
+          <LinkButton size="inline" disabled={busy} onClick={() => p.onOpen(d.ref)}>
             Return to draft on revision {d.ref.revision}, page {d.ref.page}
-          </button>
+          </LinkButton>
         </p>)}
         {receiptNote?.key === key && <p class="note-status" role="status">{receiptNote.message}</p>}
         {error && <p class="err-line" role="alert">{error}</p>}
@@ -338,22 +338,22 @@ function Thread(p: ReviewPanelProps & ReplyDrafts & { active: ActiveReview; meta
     <>
       <p class="rev-line">Revision {revision} of {latest} · {p.meta.fileName}</p>
       {revision < latest && (
-        <p class="rev-newer" role="note">A newer revision exists. Notes stay on the revision they were written on.
-          <button type="button" class="link" onClick={() => p.onOpen({ reviewId: view.review.id, revision: latest, page: 1 })}>Open revision {latest}</button></p>
+        <p class="rev-newer" role="note">A newer revision exists. Notes stay on the revision they were written on.{" "}
+          <LinkButton size="inline" onClick={() => p.onOpen({ reviewId: view.review.id, revision: latest, page: 1 })}>Open revision {latest}</LinkButton></p>
       )}
       {(p.active.inexact || !p.active.textLayer) && <Fallback page={p.page} text={pageText} reason={p.active.inexact?.reason ?? "no_text"} />}
       <form class="note-form" onSubmit={(e) => { e.preventDefault(); void add(); }}>
         <label for="note-body">Comment on {passage ? "the selected passage" : `page ${draft?.ref.page ?? p.page}`}</label>
         {draft && <p class="note-status" role="status">Draft is on revision {draft.ref.revision}, page {draft.ref.page}.{away ? " Return there before sending." : ""}</p>}
-        {away && <button type="button" class="link" disabled={p.busy} onClick={() => p.onOpen(draft.ref)}>Return to draft page</button>}
+        {away && <LinkButton size="inline" disabled={p.busy} onClick={() => p.onOpen(draft.ref)}>Return to draft page</LinkButton>}
         {passage && <blockquote class="note-quote">“{passage.quote}”</blockquote>}
         {!draft && !passage && p.selection() && <p class="note-status">The selection is not on page {p.page}'s text, so this comment applies to the whole page.</p>}
         {!p.mayDraft && <p class="note-status">Finish an open draft before starting another.</p>}
         <textarea id="note-body" rows={3} value={draft?.body ?? ""} maxLength={4000} readOnly={p.busy || away || !p.mayDraft}
           onInput={(e) => edit((e.currentTarget as HTMLTextAreaElement).value)} />
         <button type="submit" class="open-primary" disabled={p.busy || away || !draft?.body.trim()}>Add comment</button>
-        {p.keep && <button type="button" class="link" disabled={p.busy || p.hasSaved || !draft?.body.trim()}
-          onClick={() => { if (draft) void p.keep?.(draft); }}>Keep draft on device</button>}
+        {p.keep && <LinkButton size="inline" disabled={p.busy || p.hasSaved || !draft?.body.trim()}
+          onClick={() => { if (draft) void p.keep?.(draft); }}>Keep draft on device</LinkButton>}
       </form>
       <h3 class="notes-h">On this revision ({mine.length})</h3>
       <NoteList notes={mine} {...p} />
@@ -363,7 +363,7 @@ function Thread(p: ReviewPanelProps & ReplyDrafts & { active: ActiveReview; meta
 }
 
 function NoteList(p: ReviewPanelProps & ReplyDrafts & { notes: Note[]; busy: boolean; reply: (n: Note) => void; replyMessage: (id: string) => string | undefined }) {
-  if (!p.notes.length) return <p class="empty">No comments yet.</p>;
+  if (!p.notes.length) return <EmptyPanel size="compact" icon={null} title="No comments yet." />;
   return (
     <ul class="notes">
       {p.notes.map((n) => {
@@ -380,7 +380,7 @@ function NoteList(p: ReviewPanelProps & ReplyDrafts & { notes: Note[]; busy: boo
             </form>
             {pending ? <div aria-label="Unconfirmed reply">
               <p class="note-status" role="status">Reply not confirmed. Reader will not send it again.</p>
-              <button type="button" class="link" disabled={p.busy} onClick={() => p.checkReply(pending)}>Check reply in Portal</button>
+              <LinkButton size="inline" disabled={p.busy} onClick={() => p.checkReply(pending)}>Check reply in Portal</LinkButton>
               <details><summary>View private reply</summary><p class="note-body">{pending.body}</p></details>
             </div> : !p.mayEditReply(n.id) && <p class="note-status">{p.replyBlock || "Finish an open reply before starting another."}</p>}
             {message && <p class="note-status" role="status">{message}</p>}
@@ -424,8 +424,8 @@ function Share(p: ReviewPanelProps & { local: NonNullable<ReviewPanelProps["loca
     setListing(null);
     setProject(next);
   };
-  if (!p.local.textReady) return <p class="empty" role="status">Reading the PDF's text first, so teammates can quote it…</p>;
-  if (!p.local.bytes) return <p class="empty">This PDF was read in slices because it is large, so it cannot be shared for review.</p>;
+  if (!p.local.textReady) return <EmptyPanel size="compact" icon={null} announce title="Reading the PDF's text first, so teammates can quote it…" />;
+  if (!p.local.bytes) return <EmptyPanel size="compact" icon={null} title="This PDF was read in slices because it is large, so it cannot be shared for review." />;
   const bytes = p.local.bytes;
   const plan = sharePlan(p.local.name, bytes.length, p.local.texts);
   const existing = reviews.find((r) => r.id === target);

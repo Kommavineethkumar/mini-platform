@@ -1,6 +1,6 @@
 // A bot's run ledger: what fired it, what it cost and how it ended, newest first. Any run can be replayed (as a dry
 // run, or for real) or put on the Test Bench with the payload it was fired with.
-import { Button, Spinner } from "@mini/kit";
+import { Button, Chip, Spinner } from "@mini/kit";
 import { useEffect, useState } from "preact/hooks";
 import type { BotRunEntry, Conversation } from "../../core/types";
 import { stampText } from "../bot";
@@ -62,9 +62,9 @@ export function RunLedger({ c, s, conv, onLoad }: { c: Controller; s: UiState; c
               <div class="bs-row">
                 <StatusPill status={e.status} />
                 <b>{e.source}</b>
-                {e.dryRun && <span class="bs-badge">Dry run</span>}
-                {e.escalated && <span class="bs-badge warn">Escalated</span>}
-                {e.deadLetterId && <span class="bs-badge danger">Undelivered</span>}
+                {e.dryRun && <Chip>Dry run</Chip>}
+                {e.escalated && <Chip tone="warn">Escalated</Chip>}
+                {e.deadLetterId && <Chip tone="danger">Undelivered</Chip>}
                 <span class="muted">{[stampText(e.at), e.durationMs !== undefined ? dur(e.durationMs) : "", `${e.steps} step${e.steps === 1 ? "" : "s"}`, `${kTokens(e.tokens.inputTokens + e.tokens.outputTokens)} tokens`, e.model ?? ""].filter(Boolean).join(" · ")}</span>
               </div>
               {(e.error || e.summary) && <div class={e.error ? "bs-dlq-err" : "muted"}>{(e.error ?? e.summary)!.slice(0, 240)}</div>}

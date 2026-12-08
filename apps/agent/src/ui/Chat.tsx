@@ -1,5 +1,5 @@
 // A1 · Agent chat (full page / pane): conversation list, thread, composer.
-import { Button, Checkbox, FailureCard, Icon, IconButton, Pill, Popover, Skeleton, ago } from "@mini/kit";
+import { Button, Checkbox, Chip, EmptyPanel, FailureCard, Icon, IconButton, Pill, Popover, Skeleton, ago } from "@mini/kit";
 import { createPortal, memo } from "preact/compat";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { Conversation, ConversationSummary, ConvItem, RunCheckpoint } from "../core/types";
@@ -184,7 +184,7 @@ const UserMessage = memo(function UserMessage({ c, it, canEdit, versions, busy: 
           <div class="att-imgs">{images.map((a) => <img class="att-img" src={imageSrc(a)} alt={a.label} title={a.label} loading="lazy" />)}</div>
         )}
         {others.length > 0 && (
-          <div class="att">{others.map((a) => <span class="chip"><Icon name={attIcon(a.kind)} size={11} />{a.label}</span>)}</div>
+          <div class="att">{others.map((a) => <Chip size="sm" icon={attIcon(a.kind)}>{a.label}</Chip>)}</div>
         )}
         {it.text}
       </div>
@@ -490,13 +490,12 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
           )
         ) : (
           <>
-            {s.convs.length === 0 && filter !== "bots" && <div class="muted ag-list-empty">No chats yet.</div>}
+            {s.convs.length === 0 && filter !== "bots" && <EmptyPanel size="inline" icon={null} title="No chats yet." />}
             {filter !== "all" && active.length + archived.length === 0 && (s.convs.length > 0 || filter === "bots") && (
-              <div class="muted ag-list-empty" role="status">
-                {filter === "bots" ? "No bots yet." : filter === "running" ? "Nothing is running." : "Nothing unread."}{" "}
-                {filter === "bots" && onNewBot && <><button type="button" class="lnk" aria-haspopup="dialog" onClick={onNewBot}>New bot</button>{" "}</>}
-                {s.convs.length > 0 && <button type="button" class="lnk" onClick={() => c.setChatFilter("all")}>Show all chats</button>}
-              </div>
+              <EmptyPanel size="compact" icon={null} announce
+                title={filter === "bots" ? "No bots yet." : filter === "running" ? "Nothing is running." : "Nothing unread."}
+                action={filter === "bots" && onNewBot ? { label: "New bot", haspopup: "dialog", onClick: onNewBot } : s.convs.length > 0 ? { label: "Show all chats", onClick: () => c.setChatFilter("all") } : undefined}
+                secondary={filter === "bots" && onNewBot && s.convs.length > 0 ? { label: "Show all chats", onClick: () => c.setChatFilter("all") } : undefined} />
             )}
             {section("Pinned", pinned)}
             {section("Bots", bots)}

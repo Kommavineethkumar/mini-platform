@@ -1,6 +1,6 @@
 // A2 · Side panel: the current task's steps, what it was allowed for this task, and a compact composer to steer it. Its
 // header switches between your bots and recent chats without opening the full Agent.
-import { Card, Empty, Icon, IconButton, Pill } from "@mini/kit";
+import { Card, Empty, EmptyPanel, Icon, IconButton, LinkButton, Pill } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { ConversationSummary } from "../core/types";
 import { reviewRequest } from "./askBridge";
@@ -85,7 +85,7 @@ export function PanelSwitcher({ c, s }: { c: Controller; s: UiState }) {
             {bots.map(row)}
             {chats.length > 0 && <div class="menu-head">Recent chats</div>}
             {chats.map(row)}
-            {!bots.length && !chats.length && <div class="muted ag-switch-empty">No chats yet.</div>}
+            {!bots.length && !chats.length && <EmptyPanel size="inline" icon={null} title="No chats yet." />}
             <button type="button" role="menuitem" class="mrow" onClick={() => { setOpen(false); openView(c, { view: "main", slot: "full-page", params: cur ? { conversationId: cur.id } : undefined }); }}><span class="l"><Icon name="popout" size={13} />Open in full view</span><span class="s">All chats, branches, the inspector and Bot Studio</span></button>
           </div>
         </>
@@ -151,7 +151,7 @@ export function Panel({ c }: { c: Controller }) {
                 ) : (
                   <div class="muted" style={{ fontSize: 12.5 }}>Nothing extra yet. {run.mode === "read" ? "Read mode: it can only read." : "Anything external or destructive asks you first."}</div>
                 )}
-                <button type="button" class="lnk" style={{ alignSelf: "flex-start" }} onClick={() => reviewRequest(c, waiting?.request)}>Review requests</button>
+                <LinkButton style={{ alignSelf: "flex-start" }} onClick={() => reviewRequest(c, waiting?.request)}>Review requests</LinkButton>
               </Card>
               {lastText && (run.status !== "running" || !tools.length) && (
                 <div class="msg-agent" style={{ fontSize: "var(--fs-body)" }}><Markdown text={lastText} caret={run.status === "running"} /></div>

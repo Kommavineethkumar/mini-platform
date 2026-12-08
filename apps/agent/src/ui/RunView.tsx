@@ -1,7 +1,7 @@
 import { costLabel } from "../core/pricing";
 // A4 · Run inspector: big step count, step list, trace on a shared time axis, what it can touch, receipt.
 import type { ActivityEvent } from "@mini/types";
-import { Button, Empty, ErrorNote, Icon, IconSwapButton, Pill, Skeleton, StepsBar, Tile } from "@mini/kit";
+import { Banner, Button, Chip, Empty, EmptyPanel, ErrorNote, Icon, IconSwapButton, LinkButton, Pill, Skeleton, StepsBar, Tile } from "@mini/kit";
 import { useEffect, useState } from "preact/hooks";
 import { accessFor } from "../core/access";
 import type { ActionInfo, ErrorClass, Run, RunAttempt, RunSkill, SkillInfo } from "../core/types";
@@ -27,7 +27,7 @@ function Trace({ run }: { run: Run }) {
   const end = run.endedAt ?? Math.max(Date.now(), ...run.steps.map((s) => s.endedAt ?? s.startedAt));
   const span = Math.max(1, end - t0);
   const rows = run.steps.filter((s) => s.kind === "tool" || (s.endedAt ?? 0) - s.startedAt > 0 || s.status === "running");
-  if (!rows.length) return <div class="muted" style={{ fontSize: 12.5 }}>Nothing to trace yet.</div>;
+  if (!rows.length) return <EmptyPanel size="inline" icon={null} title="Nothing to trace yet." />;
   // A real table for assistive tech: each row wraps its cells (`display: contents` keeps the shared grid), and what the
   // bar shows (when, how long, how many tokens) is also there as text.
   return (
@@ -298,16 +298,13 @@ export function RunView({ c, runId }: { c: Controller; runId?: string }) {
         </div>
         {run.dryRun && <div class="muted" style={{ fontSize: 12.5 }}>A dry run: actions that change things were recorded, not carried out.</div>}
 
-        {pausing && <div class="notice" role="status"><Icon name="clock" size={13} /><span>Pausing. The run holds at its next step; a step that is already going finishes first.</span></div>}
-        {run.paused && live && <div class="notice" role="status"><Icon name="pause" size={13} /><span>{run.takenOver ? "You took this run over. It holds until you hand it back." : "Paused. The run holds at its next step until you resume it."}</span></div>}
-        {run.escalatedAt && <div class="notice info" role="note"><Icon name="zap" size={13} /><span>Escalated to the primary model{run.escalationReason ? `: ${run.escalationReason}` : "."}</span></div>}
+        {pausing && <Banner role="status" icon="clock">Pausing. The run holds at its next step; a step that is already going finishes first.</Banner>}
+        {run.paused && live && <Banner role="status" icon="pause">{run.takenOver ? "You took this run over. It holds until you hand it back." : "Paused. The run holds at its next step until you resume it."}</Banner>}
+        {run.escalatedAt && <Banner role="note" icon="zap">Escalated to the primary model{run.escalationReason ? `: ${run.escalationReason}` : "."}</Banner>}
         {run.guard?.flagged && (
-          <div class="notice guard" role="alert">
-            <Icon name="shield" size={13} />
-            <span>
-              {run.guard.source ? `A page from ${run.guard.source}` : "A page"} tried to give the agent instructions ({run.guard.reasons.slice(0, 3).join(", ") || "flagged"}). The run went from {run.guard.downgradedFrom ?? "its mode"} to Ask for the rest of the task.
-            </span>
-          </div>
+          <Banner tone="warn" role="alert" icon="shield">
+            {run.guard.source ? `A page from ${run.guard.source}` : "A page"} tried to give the agent instructions ({run.guard.reasons.slice(0, 3).join(", ") || "flagged"}). The run went from {run.guard.downgradedFrom ?? "its mode"} to Ask for the rest of the task.
+          </Banner>
         )}
         {run.todo && run.todo.length > 0 && <TodoList items={run.todo} expanded />}
         {run.error && <ErrorNote error={run.error} />}
@@ -353,13 +350,13 @@ export function RunView({ c, runId }: { c: Controller; runId?: string }) {
             );
           })}
           {run.grantsUsed.length > 0 && (
-            <button type="button" class="lnk" style={{ marginTop: "var(--sp-2)" }} onClick={() => openView(c, { app: "core", view: "settings", params: { section: "permissions" } })}>Manage rules</button>
+            <LinkButton style={{ marginTop: "var(--sp-2)" }} onClick={() => openView(c, { app: "core", view: "settings", params: { section: "permissions" } })}>Manage rules</LinkButton>
           )}
         </div>
         {apps.length > 0 && (
           <>
             <div class="cap">It can see</div>
-            <div class="chips">{apps.map((a) => <span class="chip"><Icon name="box" size={12} />{a}</span>)}</div>
+            <div class="chips">{apps.map((a) => <Chip icon="box">{a}</Chip>)}</div>
           </>
         )}
         {(run.skills?.length ?? 0) > 0 && <RunSkills key={run.id} c={c} run={run} />}
@@ -378,7 +375,7 @@ export function RunView({ c, runId }: { c: Controller; runId?: string }) {
                 <Pill kind={e.result === "ok" ? "ok" : e.result === "denied" || e.result === "error" ? "danger" : "agent"}>{e.result}</Pill>
               </div>
             ))}
-            <button type="button" class="lnk" style={{ alignSelf: "flex-start" }} onClick={() => openView(c, { app: "core", view: "activity", params: { task: run.id } })}>Open in Activity</button>
+            <LinkButton style={{ alignSelf: "flex-start" }} onClick={() => openView(c, { app: "core", view: "activity", params: { task: run.id } })}>Open in Activity</LinkButton>
           </div>
         )}
         <span style={{ flex: 1 }} />

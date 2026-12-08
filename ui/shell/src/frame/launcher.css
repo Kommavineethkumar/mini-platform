@@ -44,8 +44,7 @@
 .lc-n { font-size: var(--fs-body); line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lc-s { display: flex; align-items: center; gap: var(--sp-15); font-size: calc(11.5px * var(--text-scale)); color: var(--muted); line-height: 1.3; white-space: nowrap; overflow: hidden; }
 .lc-s .d { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.lc-badge { flex: none; font-size: var(--fs-micro); line-height: 1; padding: 3px var(--sp-15); border-radius: var(--r-pill); background: var(--fill); color: var(--muted); font-weight: var(--fw-medium); }
-.lc-badge[data-origin="org"] { background: var(--progress-wash); color: var(--progress-ink); }
+.lc-badge { flex: none; }
 .lc-pin { flex: none; width: var(--hit); height: var(--hit); margin-right: var(--sp-15); border: 0; padding: 0; border-radius: var(--r-sm); background: transparent; color: var(--faint); display: grid; place-items: center; opacity: 0; transition: opacity var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
 .lc-row:hover .lc-pin, .lc-row:focus-within .lc-pin, .lc-pin[aria-pressed="true"], .lc-pin:focus-visible { opacity: 1; }
 /* The arrange button: the same box as the pin, beside it. */
@@ -82,9 +81,8 @@
 .lc-foot { display: flex; align-items: center; gap: var(--sp-35); padding: var(--sp-2) var(--sp-4); border-top: 1px solid var(--hair); font-size: var(--fs-sm); color: var(--muted); flex-wrap: wrap; }
 .lc-foot span { display: inline-flex; align-items: center; gap: 5px; }
 .lc-badges { flex: none; display: flex; align-items: center; gap: var(--sp-1); max-width: 46%; overflow: hidden; }
-.lc-badges .lc-badge { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.lc-badge[data-active="0"] { opacity: .7; }
-.lc-badge[data-required="1"] { background: var(--warn-wash); color: var(--warn-ink); }
+.lc-badges .lc-badge { min-width: 0; }
+.lc-badge-off { opacity: var(--op-soft); }
 .lc-upd { margin-right: var(--sp-15); }
 /* Phones and narrow windows: the launcher fits the visible screen (notch, home indicator and keyboard included). */
 @media (max-width: 720px) {

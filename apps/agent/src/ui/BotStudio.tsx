@@ -2,7 +2,7 @@
 // found nothing, and the calm banner that shows only when something is stuck. Kit sheets, plain words, safe defaults.
 // The Studio itself is a master-detail view: every bot on the left, the picked bot's Profile, Behaviour, Automation,
 // Test and Activity on the right.
-import { Button, Checkbox, Icon, IconButton, Radio, Segmented, Select, Sheet, Spinner, Tabs, Tile, Toggle, useFieldId } from "@mini/kit";
+import { Banner, Button, Checkbox, Chip, EmptyPanel, Icon, IconButton, LinkButton, Radio, Segmented, Select, Sheet, Spinner, Tabs, Tile, Toggle, useFieldId } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { BOT_BOUNDS, BOT_LIMITS, DEFAULT_CIRCUIT_THRESHOLD, type BotBound } from "../core/bot-limits";
 import { personaPrompt } from "../core/prompt";
@@ -159,7 +159,7 @@ function BotState({ c, conv, running }: { c: Controller; conv: Conversation; run
             <Button size="sm" kind="ghost" icon="trash" disabled={running} title={running ? "Wait for the current run to finish" : undefined} onClick={() => setAsking(true)}>Clear state</Button>
           </div>
         </>
-      ) : <div class="muted">No saved check-in state yet.</div>}
+      ) : <EmptyPanel size="inline" icon={null} title="No saved check-in state yet." />}
       {asking && (
         <Confirm
           title={`Clear what ${conv.title} keeps between runs?`}
@@ -336,7 +336,7 @@ function BuilderTab({ c, s, conv, onSaved, onDirty }: { c: Controller; s: UiStat
           <fieldset class="bs-group">
             <legend class="lbl">Skills</legend>
             {skills.length ? <div class="bs-scopes">{skills.map((k) => <Checkbox key={k.name} checked={picked.includes(k.name)} onChange={(on) => toggleSkill(k.name, on)} label={<span class="bs-scope"><Icon name="puzzle" size={13} /><code>/{k.name}</code></span>} sub={k.sub} />)}</div>
-              : <div class="muted">No skills installed yet.</div>}
+              : <EmptyPanel size="inline" icon={null} title="No skills installed yet." />}
             <div class="hint">{picked.length ? "The bot loads only these skills." : "None ticked: every skill the Agent has."}</div>
           </fieldset>
         </section>
@@ -465,7 +465,7 @@ function TriggerRow({ t, conv, busy, edit }: { t: BotTrigger; conv: Conversation
   return (
     <div class="bsx-trigger">
       <div class={`bs-trigger-card${t.enabled ? "" : " off"}`}>
-        <span class="bs-badge">{TRIGGER_KIND[t.kind]}</span>
+        <Chip>{TRIGGER_KIND[t.kind]}</Chip>
         <span class="bd-text">
           <span class="bd-t">{t.label}</span>
           <span class="bd-s">{[
@@ -517,7 +517,7 @@ function TriggersCard({ conv, list, busy, edit }: { conv: Conversation; list: Bo
       <div class="bs-card-title">Event, webhook, check-in &amp; @mention triggers</div>
       {others.length ? others.map((t) => (
         <TriggerRow key={t.id} t={t} conv={conv} busy={busy} edit={edit} />
-      )) : <div class="muted">No triggers yet. Add one so {conv.title} reacts to events, webhooks, a regular check-in or an @mention.</div>}
+      )) : <EmptyPanel size="compact" icon={null} title="No triggers yet." body={<>Add one so {conv.title} reacts to events, webhooks, a regular check-in or an @mention.</>} />}
       <fieldset class="bs-group bs-add">
         <legend class="lbl">Add a trigger</legend>
         <div class="bs-fields">
@@ -545,7 +545,7 @@ function SchedulesCard({ conv, list, busy, edit }: { conv: Conversation; list: B
       <div class="bs-card-title">Schedules</div>
       {schedules.length
         ? schedules.map((t) => <TriggerRow key={t.id} t={t} conv={conv} busy={busy} edit={edit} />)
-        : <div class="muted">No schedules yet. Add one above so {conv.title} checks in on its own.</div>}
+        : <EmptyPanel size="compact" icon={null} title="No schedules yet." body={<>Add one above so {conv.title} checks in on its own.</>} />}
     </section>
   );
 }
@@ -590,7 +590,7 @@ function HandoffsCard({ s, conv, list, busy, edit }: { s: UiState; conv: Convers
           </span>
           <IconButton icon="trash" label={`Delete handoff to ${nameOf(r)}`} disabled={busy} onClick={() => edit((now) => now.filter((x) => x.id !== r.id))} />
         </div>
-      )) : <div class="muted">No handoffs yet. {conv.title} keeps its work to itself.</div>}
+      )) : <EmptyPanel size="compact" icon={null} title="No handoffs yet." body={<>{conv.title} keeps its work to itself.</>} />}
       {others.length ? (
         <fieldset class="bs-group bs-add">
           <legend class="lbl">Add a handoff</legend>
@@ -719,7 +719,7 @@ function PlaygroundTab({ c, s, conv, seed, onChanged }: { c: Controller; s: UiSt
         {error && <div class="bs-error" role="alert">{error}</div>}
       </section>
       <section class="bs-card bs-play-out" aria-label="Test output" aria-live="polite">
-        <div class="bs-card-title">Output &amp; step trace{mine?.dryRun ? <span class="bs-badge">Dry run</span> : null}</div>
+        <div class="bs-card-title">Output &amp; step trace{mine?.dryRun ? <Chip>Dry run</Chip> : null}</div>
         {mine ? <RunBody run={mine} c={c} compact /> : <div class="muted">{going ? "Starting…" : "Run a test to watch every step, simulated write and answer here."}</div>}
       </section>
     </div>
@@ -782,11 +782,11 @@ function DeadLetters({ c, s, conv }: { c: Controller; s: UiState; conv: Conversa
   };
   return (
     <section class="bs-card" aria-label="Undelivered runs">
-      <div class="bs-card-title">Undelivered runs{list.length ? <span class="bs-badge danger">{list.length}</span> : null}</div>
+      <div class="bs-card-title">Undelivered runs{list.length ? <Chip tone="danger">{list.length}</Chip> : null}</div>
       {s.deadLettersError !== undefined ? <LoadFailed what="undelivered runs" reason={s.deadLettersError} onRetry={() => void c.loadDeadLetters(conv.id).catch(() => undefined)} /> : list.length ? list.map((d) => (
         <div class="bs-dlq-row" key={d.id} data-legacy={d.legacy ? "true" : undefined}>
           <span class="bd-text">
-            <span class="bd-t">{d.prompt.replace(/\s+/g, " ").slice(0, 140)}{d.legacy && <span class="bs-badge">Older version</span>}</span>
+            <span class="bd-t">{d.prompt.replace(/\s+/g, " ").slice(0, 140)}{d.legacy && <Chip>Older version</Chip>}</span>
             <span class="bs-dlq-err">{d.error}</span>
             <span class="bd-s">{[d.source, `${d.attempts} attempt${d.attempts === 1 ? "" : "s"}`, `failed ${stampText(d.failedAt)}`, d.outcomeUnknown ? "retry outcome unknown" : d.status === "retrying" ? "retrying…" : ""].filter(Boolean).join(" · ")}</span>
             {d.outcomeUnknown && <span class="bs-dlq-err">{d.outcomeUnknown.error} Check what the run did before deciding.</span>}
@@ -975,7 +975,7 @@ function HeldKeys({ c, conv }: { c: Controller; conv: Conversation }) {
   };
   return (
     <section class="bs-card" aria-label="Held trigger keys">
-      <div class="bs-card-title">Held trigger keys{keys.length ? <span class="bs-badge">{keys.length}</span> : null}</div>
+      <div class="bs-card-title">Held trigger keys{keys.length ? <Chip>{keys.length}</Chip> : null}</div>
       {failed !== undefined ? <LoadFailed what="held trigger keys" reason={failed} onRetry={() => void load()} /> : keys.length ? keys.map((k) => {
         const decide = !!(deciding[k.key] || k.unknownSince);
         return (
@@ -1020,7 +1020,7 @@ function RunsTab({ c, s, conv, onLoad }: { c: Controller; s: UiState; conv: Conv
                 {runs.map((r) => (
                   <tr key={r.id}>
                     <td><StatusPill status={r.status} /></td>
-                    <td>{runSource(r)}{r.dryRun && <span class="bs-badge">Dry run</span>}</td>
+                    <td>{runSource(r)}{r.dryRun && <Chip class="bs-run-chip">Dry run</Chip>}</td>
                     <td>{stampText(r.startedAt)}</td>
                     <td>{r.endedAt ? dur(r.endedAt - r.startedAt) : "—"}</td>
                     <td>{r.steps}</td>
@@ -1098,7 +1098,7 @@ function BotStudioShell({ c, s, botId, tab, given, onSelect, onTab }: { c: Contr
               );
             })}
           </ul>
-        ) : <div class="muted bs-side-empty">No bots yet. Start from a template below.</div>}
+        ) : <EmptyPanel size="compact" icon={null} title="No bots yet." body="Start from a template below." />}
         <div class="lbl bs-tpl-lbl" id="bs-tpl-lbl">Template gallery</div>
         <div class="bs-templates" role="group" aria-labelledby="bs-tpl-lbl">
           {ALL_BLUEPRINTS.map((b) => (
@@ -1182,7 +1182,7 @@ export function RecoveryBanner({ c, s, conv }: { c: Controller; s: UiState; conv
   const logView = log.length ? <ReconcileLog log={log} /> : null;
   if (!v.lock && !v.send && v.deletion === "none") {
     if (!note && !logView) return null;
-    return <>{note && <div class="bot-recovery ok" role="status"><Icon name="check" size={13} />{note}</div>}{logView}</>;
+    return <>{note && <Banner class="bot-recovery-note" tone="ok" role="status">{note}</Banner>}{logView}</>;
   }
   const name = conv.title;
   const act = async (fn: () => Promise<unknown>) => {
@@ -1351,7 +1351,7 @@ export function Responsibilities({ c, s, conv }: { c: Controller; s: UiState; co
         {list.length > 0 && <span class="muted">{active} of {list.length} on</span>}
         {r?.loading && <Spinner size={10} />}
         <span style={{ flex: 1 }} />
-        {list.length > 0 && <button type="button" class="lnk" onClick={manage}>Manage</button>}
+        {list.length > 0 && <LinkButton onClick={manage}>Manage</LinkButton>}
         <Button size="sm" icon="plus" onClick={add}>Add responsibility</Button>
       </div>
       {shown.map((x) => (
@@ -1365,7 +1365,7 @@ export function Responsibilities({ c, s, conv }: { c: Controller; s: UiState; co
           <Button size="sm" kind="ghost" label={`${x.enabled ? "Pause" : "Resume"}: ${x.label}`} disabled={!!r?.busy} onClick={() => void c.setRoutineEnabled(x.id, !x.enabled)}>{x.enabled ? "Pause" : "Resume"}</Button>
         </div>
       ))}
-      {list.length > shown.length && <button type="button" class="lnk bd-more" onClick={manage}>{list.length - shown.length} more in Recipes</button>}
+      {list.length > shown.length && <LinkButton class="bd-more" onClick={manage}>{list.length - shown.length} more in Recipes</LinkButton>}
       {!list.length && !r?.loading && (
         suggestion ? (
           <div class="bd-suggest" role="group" aria-label="Suggested schedule">
@@ -1373,11 +1373,11 @@ export function Responsibilities({ c, s, conv }: { c: Controller; s: UiState; co
             <span class="bd-suggest-acts">
               {suggestion.args && <Button size="sm" kind="primary" icon="clock" disabled={!!r?.busy} onClick={() => void c.turnOnSchedule(conv.id)}>{r?.busy === "schedule" ? "Turning on…" : "Turn on schedule"}</Button>}
               <Button size="sm" kind={suggestion.args ? "ghost" : "primary"} disabled={!!r?.busy} onClick={customize}>Customize…</Button>
-              <button type="button" class="lnk" onClick={() => c.dismissSuggestion(conv.id)}>Not now</button>
+              <LinkButton onClick={() => c.dismissSuggestion(conv.id)}>Not now</LinkButton>
             </span>
           </div>
         ) : (
-          <div class="bd-empty muted">{r && !r.available ? `Install Recipes to give ${conv.title} a schedule.` : `None yet. Give ${conv.title} a schedule so it checks in on its own.`}</div>
+          <EmptyPanel size="inline" icon={null} title={r && !r.available ? `Install Recipes to give ${conv.title} a schedule.` : `None yet. Give ${conv.title} a schedule so it checks in on its own.`} />
         )
       )}
       {r?.notice && <div class="bd-note" role="status">{r.notice}</div>}

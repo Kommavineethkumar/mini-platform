@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "preact/hooks";
-import { Icon, Pill, Segmented } from "@mini/kit";
+import { EmptyPanel, Icon, Pill, Segmented } from "@mini/kit";
 import { dueInfo } from "./core";
 import type { Column, Milestone, Task } from "./core";
 import { addDays, buildAgenda, buildTimeline, dragDays, isDay, milestoneProgress, shortDay } from "./plan";
@@ -56,13 +56,13 @@ export function TimelineView(p: {
         <span class="muted num tl-sum">{scheduled} scheduled · {tl.unscheduled.length} unscheduled</span>
       </div>
 
-      {nothing && <div class="tv-none">{p.filtered && (p.total ?? 0) > 0 ? "No tasks match the filters." : "No tasks yet."}</div>}
+      {nothing && <EmptyPanel size="compact" icon={null} title={p.filtered && (p.total ?? 0) > 0 ? "No tasks match the filters." : "No tasks yet."} />}
 
       {!nothing && !narrow && <Grid tl={tl} group={group} milestones={p.milestones} tasks={p.tasks} doneColumn={doneColumn} today={p.today} selected={p.selected} onOpen={p.onOpen} onOpenMilestone={p.onOpenMilestone} onReschedule={p.onReschedule} />}
 
       {!nothing && narrow && (
         <div class="tl-agenda" role="list" aria-label="Schedule, in date order">
-          {agenda.length === 0 && <div class="tv-none">Nothing is scheduled yet.</div>}
+          {agenda.length === 0 && <EmptyPanel size="compact" icon={null} title="Nothing is scheduled yet." />}
           {agenda.map((s) => (
             <section key={s.key} class={`tl-day ${s.tone}`} role="listitem" aria-label={s.label}>
               <h3 class="tl-day-h">{s.label}</h3>

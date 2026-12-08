@@ -6,7 +6,7 @@
    uses --sel-strong, as a list row does, since --sel barely shows on glass. Tokens only. */
 
 .mini-toolbar { display: flex; align-items: center; gap: var(--sp-05); min-width: 0; }
-.mini-toolbar[aria-orientation="vertical"] { flex-direction: column; align-items: stretch; min-width: auto; min-height: 0; }
+.mini-toolbar:is([aria-orientation="vertical"], [data-orientation="vertical"]) { flex-direction: column; align-items: stretch; min-width: auto; min-height: 0; }
 /* A floating bar sits over page content, which the native glass cannot cover: the regular material, as menus and the layout
    editor's bar use, which turns solid on its own under Reduce Transparency, more contrast and forced colours. */
 .mini-toolbar[data-surface] {

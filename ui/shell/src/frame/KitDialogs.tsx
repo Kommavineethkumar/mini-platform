@@ -3,7 +3,7 @@
 // Each is a Dialog over the kit's actions (state/kitActions.ts); nothing is installed, run or rearranged before the person
 // presses the button that says so, and what a kit never carries is stated where it is published.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Checkbox, Dialog, ErrorNote, Field, Select, Spinner, TextArea } from "@mini/kit";
+import { Banner, Button, Checkbox, Dialog, ErrorNote, Field, Select, Spinner, TextArea } from "@mini/kit";
 import { explain } from "../api/client";
 import { captureLayout, type SavedLayout } from "../state/savedLayouts";
 import { activeWorkspaceId, appById, layout, maxPanes, toast } from "../state/store";
@@ -181,10 +181,9 @@ export function KitBrowseDialog() {
       footer={<><Button kind="ghost" disabled={busy} onClick={() => { setKit(null); setErr(""); }}>Back</Button><Button kind="primary" disabled={busy || plan.status === "blocked"} onClick={() => void create()}>Create workspace</Button></>}>
       <Field label="New workspace name" value={workspace} onInput={setWorkspace} onEnter={() => plan.status === "ready" && void create()} />
       {plan.status === "blocked" && (
-        <div role="alert" style={{ display: "grid", gap: "var(--sp-1)" }}>
-          <b>This kit cannot be applied yet.</b>
+        <Banner tone="danger" title="This kit cannot be applied yet.">
           {plan.problems.map((p) => <div key={p}>{p}</div>)}
-        </div>
+        </Banner>
       )}
       <Section title="Apps">
         <ul style={{ margin: 0, paddingLeft: "18px", display: "grid", gap: "var(--sp-1)" }}>
@@ -306,10 +305,9 @@ function UpdateBody({ update, workspace }: { update: KitUpdate; workspace: strin
       {stays.length > 0 && <div role="note">Still left out, as you chose: {stays.join(", ")}.</div>}
       {plan && plan.missingOptional.length > 0 && <div role="note">Not installed here, left out: {names(plan.missingOptional)}.</div>}
       {plan?.status === "blocked" && (
-        <div role="alert" style={{ display: "grid", gap: "var(--sp-1)" }}>
-          <b>This update cannot be applied yet.</b>
+        <Banner tone="danger" title="This update cannot be applied yet.">
           {plan.problems.map((p) => <div key={p}>{p}</div>)}
-        </div>
+        </Banner>
       )}
     </>
   );

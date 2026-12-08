@@ -84,7 +84,7 @@ describe("a view that fails", () => {
     await services.session.saveTool({ id: "bad", title: "Bad", enabled: true, source: 'defineView({ title: "Bad", build: (v) => v.nope.deeper })' });
     showPane(services, [1]);
     await settle();
-    expect(current!.q('[role="alert"]')!.textContent).toContain("This view failed. Showing Raw instead.");
+    expect(current!.q('[aria-live="assertive"]')!.textContent).toContain("This view failed. Showing Raw instead.");
     expect(selectedTab()).toBe("Raw");
     expect(current!.q('[role="treegrid"]')).not.toBeNull();
     expect(services.session.listTools()[0]!.enabled).toBe(false);

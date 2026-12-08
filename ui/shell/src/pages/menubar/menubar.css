@@ -97,42 +97,6 @@ button.mb-stat:hover {
   overflow-y: auto;
 }
 
-.mb-row {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  width: 100%;
-  min-height: 34px;
-  padding: var(--sp-15) var(--sp-2);
-  border: 0;
-  border-radius: var(--r-md);
-  background: transparent;
-  color: var(--ink);
-  font: inherit;
-  font-size: var(--fs-body);
-  text-align: left;
-  cursor: pointer;
-}
-
-.mb-row:hover,
-.mb-row:focus-visible {
-  background: var(--hover);
-  outline: none;
-}
-
-.mb-row:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: -2px;
-}
-
-.mb-row .lbl {
-  flex: 1;
-  min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 .mb-locked-card {
   flex: 1;
   display: flex;
@@ -268,8 +232,7 @@ button.mb-stat:hover {
   cursor: pointer;
 }
 
-.mb-act-main:focus-visible,
-.mb-chip:focus-visible {
+.mb-act-main:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
@@ -306,35 +269,9 @@ button.mb-stat:hover {
   gap: var(--sp-15);
 }
 
-.mb-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  max-width: 100%;
-  padding: var(--sp-1) 9px;
-  border: 1px solid var(--hair);
-  border-radius: var(--r-pill);
-  background: var(--fill);
-  color: var(--ink);
-  font: inherit;
-  font-size: var(--fs-sm);
-  cursor: pointer;
-}
-
-.mb-chip:hover {
-  background: var(--hover);
-}
-
-.mb-chip:disabled,
 .mb-req-acts .btn:disabled {
   opacity: 0.5;
   cursor: default;
-}
-
-.mb-val {
-  font-size: var(--fs-sm);
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
 }
 
 .mb-shortcuts {

@@ -1,6 +1,6 @@
 // Controls and read-outs for the board's custom fields. One control per field type; the same file draws the chips on cards.
 import { useState } from "preact/hooks";
-import { Checkbox, Icon, IconButton } from "@mini/kit";
+import { Checkbox, Chip, Icon } from "@mini/kit";
 import { colorHue, dueInfo, hostOf, isEmptyValue, isWebUrl, optionById, valueWords } from "./core";
 import type { FieldDef, FieldOption, FieldValue, Person } from "./core";
 
@@ -108,7 +108,7 @@ function TagsInput({ id, value, onChange, disabled }: { id: string; value: strin
   return (
     <div class="tags">
       {value.map((t) => (
-        <span class="tag" key={t}>{t}{!disabled && <IconButton icon="x" size={10} label={`Remove ${t}`} onClick={() => onChange(value.filter((x) => x !== t))} />}</span>
+        <Chip key={t} onRemove={disabled ? undefined : () => onChange(value.filter((x) => x !== t))}>{t}</Chip>
       ))}
       {!disabled && (
         <input id={id} class="tag-in" value={text} placeholder={value.length ? "" : "Add a tag"} maxLength={40} aria-label="Add a tag"
@@ -135,7 +135,7 @@ export function FieldReadout({ def, value, people, today }: { def: FieldDef; val
     case "multiselect":
       return <span class="chips">{(Array.isArray(value) ? value : []).flatMap((v) => optionById(def, v) ?? []).map((o) => <OptionChip key={o.id} option={o} />)}</span>;
     case "tags":
-      return <span class="tags">{(Array.isArray(value) ? value : []).map((t) => <span class="tag" key={t}>{t}</span>)}</span>;
+      return <span class="tags">{(Array.isArray(value) ? value : []).map((t) => <Chip key={t}>{t}</Chip>)}</span>;
     case "url":
       return typeof value === "string" && isWebUrl(value) ? <a href={value} target="_blank" rel="noopener noreferrer">{hostOf(value)}</a> : <span>{String(value)}</span>;
     case "date": {

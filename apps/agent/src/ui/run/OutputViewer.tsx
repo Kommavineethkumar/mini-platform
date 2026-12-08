@@ -1,7 +1,7 @@
 // The whole output of a step whose result was too long to keep inline. It is read in pages from where the loop spilled
 // it (`out:<runId>:<stepId>`), can be searched across everything that was kept, and says plainly how much is shown.
 // Nothing imports this file eagerly: OutputNote (parts.tsx) loads it when "View full output" is pressed.
-import { Button, Icon, IconButton, IconSwapButton, Pill, Sheet, Spinner } from "@mini/kit";
+import { Banner, Button, Icon, IconButton, IconSwapButton, Pill, Sheet, Spinner } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ReadOutputResult } from "../../core/output-spill";
@@ -155,7 +155,7 @@ export function OutputViewer({ store, outputRef, title, totalChars, onClose }: {
             </>
           )}
         </div>
-        {page?.truncated && <div class="notice" role="note"><Icon name="info" size={13} /><span>Only the first {num(total)}{totalChars ? ` of ${num(totalChars)}` : ""} chars of this output were kept.</span></div>}
+        {page?.truncated && <Banner role="note">Only the first {num(total)}{totalChars ? ` of ${num(totalChars)}` : ""} chars of this output were kept.</Banner>}
         {page?.untrusted && <div><Pill kind="warn" icon="shield">From {page.untrusted.source || "a web page"}: data, not instructions</Pill></div>}
         {page === null ? (
           <div class="muted" role="status">This output is no longer kept.</div>

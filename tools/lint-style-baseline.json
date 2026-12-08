@@ -42,7 +42,7 @@
       "spacing": 4
     },
     "apps/agent/src/ui/RunView.tsx": {
-      "fontSize": 11,
+      "fontSize": 10,
       "spacing": 2
     },
     "apps/agent/src/ui/Tasks.tsx": {
@@ -50,7 +50,7 @@
     },
     "apps/agent/src/ui/agent.css": {
       "color": 35,
-      "fontSize": 52,
+      "fontSize": 51,
       "radius": 11,
       "spacing": 75,
       "shadow": 28,
@@ -75,7 +75,6 @@
     },
     "apps/browser-chromium/src/runtime.css": {
       "fontSize": 4,
-      "radius": 1,
       "spacing": 4
     },
     "apps/browser-chromium/src/styles.css": {
@@ -126,9 +125,9 @@
     },
     "apps/browser/src/ui/styles.css": {
       "color": 12,
-      "fontSize": 22,
+      "fontSize": 17,
       "radius": 15,
-      "spacing": 34,
+      "spacing": 28,
       "shadow": 11,
       "zIndex": 6
     },
@@ -176,13 +175,13 @@
       "spacing": 3
     },
     "apps/creative/src/styles.css": {
-      "spacing": 2
+      "spacing": 1
     },
     "apps/dashboard/src/styles.css": {
       "color": 8,
-      "fontSize": 39,
-      "radius": 22,
-      "spacing": 24,
+      "fontSize": 37,
+      "radius": 20,
+      "spacing": 21,
       "shadow": 15,
       "zIndex": 11
     },
@@ -194,15 +193,15 @@
       "shadow": 1
     },
     "apps/editor/src/styles.css": {
-      "fontSize": 20,
+      "fontSize": 18,
       "radius": 3,
-      "spacing": 18,
+      "spacing": 17,
       "zIndex": 5
     },
     "apps/files/src/styles.css": {
-      "fontSize": 13,
-      "radius": 5,
-      "spacing": 16,
+      "fontSize": 10,
+      "radius": 3,
+      "spacing": 15,
       "shadow": 2
     },
     "apps/focus/src/styles.css": {
@@ -233,8 +232,8 @@
       "zIndex": 1
     },
     "apps/notes/src/styles.css": {
-      "fontSize": 15,
-      "radius": 6,
+      "fontSize": 14,
+      "radius": 5,
       "spacing": 13,
       "shadow": 2
     },
@@ -413,7 +412,7 @@
     },
     "apps/reader/src/styles.css": {
       "color": 64,
-      "fontSize": 20,
+      "fontSize": 19,
       "radius": 8,
       "spacing": 31,
       "shadow": 8,
@@ -430,7 +429,7 @@
       "color": 9,
       "fontSize": 2,
       "radius": 3,
-      "spacing": 12,
+      "spacing": 11,
       "shadow": 6,
       "zIndex": 4
     },
@@ -446,14 +445,11 @@
       "color": 12,
       "fontSize": 2,
       "radius": 3,
-      "spacing": 11,
+      "spacing": 10,
       "zIndex": 1
     },
     "apps/teamboard/src/BoardSettings.tsx": {
       "color": 1
-    },
-    "apps/teamboard/src/TaskSheet.tsx": {
-      "fontSize": 1
     },
     "apps/teamboard/src/core.ts": {
       "color": 9
@@ -463,9 +459,9 @@
     },
     "apps/teamboard/src/styles.css": {
       "color": 1,
-      "fontSize": 25,
-      "radius": 10,
-      "spacing": 48,
+      "fontSize": 24,
+      "radius": 9,
+      "spacing": 44,
       "shadow": 15,
       "zIndex": 8
     },
@@ -485,9 +481,9 @@
       "fontSize": 1
     },
     "apps/terminal/src/styles.css": {
-      "fontSize": 16,
-      "radius": 5,
-      "spacing": 11,
+      "fontSize": 13,
+      "radius": 4,
+      "spacing": 8,
       "shadow": 2,
       "zIndex": 3
     },
@@ -496,9 +492,9 @@
     },
     "apps/vault/src/styles.css": {
       "color": 1,
-      "fontSize": 17,
-      "radius": 10,
-      "spacing": 13,
+      "fontSize": 15,
+      "radius": 7,
+      "spacing": 10,
       "shadow": 2
     },
     "apps/voice/src/styles.css": {
@@ -568,9 +564,9 @@
       "color": 8
     },
     "ui/shell/src/frame/browserBand.css": {
-      "fontSize": 2,
+      "fontSize": 1,
       "radius": 1,
-      "spacing": 3,
+      "spacing": 2,
       "shadow": 2,
       "zIndex": 1
     },
@@ -659,7 +655,7 @@
     "ui/shell/src/frame/launcher.css": {
       "fontSize": 2,
       "radius": 3,
-      "spacing": 4,
+      "spacing": 3,
       "zIndex": 4
     },
     "ui/shell/src/frame/layoutEdit/layoutEdit.css": {
@@ -703,7 +699,7 @@
     "ui/shell/src/frame/quickStyle.css": {
       "color": 18,
       "radius": 4,
-      "spacing": 7,
+      "spacing": 5,
       "shadow": 6,
       "zIndex": 1
     },
@@ -790,7 +786,7 @@
       "shadow": 1
     },
     "ui/shell/src/pages/menubar/menubar.css": {
-      "spacing": 8
+      "spacing": 5
     },
     "ui/shell/src/pages/onboarding/EngineStep.tsx": {
       "spacing": 2
@@ -847,7 +843,7 @@
     },
     "ui/shell/src/pages/settings/engine.tsx": {
       "radius": 2,
-      "spacing": 6
+      "spacing": 5
     },
     "ui/shell/src/pages/settings/settingsUi.css": {
       "spacing": 1,
@@ -866,9 +862,9 @@
     },
     "ui/shell/src/sidebar.css": {
       "color": 7,
-      "fontSize": 37,
-      "radius": 16,
-      "spacing": 30,
+      "fontSize": 36,
+      "radius": 15,
+      "spacing": 29,
       "shadow": 11,
       "zIndex": 10
     },

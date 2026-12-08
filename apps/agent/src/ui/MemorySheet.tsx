@@ -3,7 +3,7 @@
 // a yes. Finished tasks are listed with how long they stay. Everything can be exported.
 // Files shows the same notes laid out as the folder the agent reads; History shows what changed and when, with a tidy
 // pass taken back as a whole.
-import { Button, Empty, ErrorNote, Field, Icon, IconButton, Pill, Select, Sheet, Spinner, Tabs, ago } from "@mini/kit";
+import { Banner, Button, Empty, ErrorNote, Field, Icon, IconButton, Pill, Select, Sheet, Spinner, Tabs, ago } from "@mini/kit";
 import { useEffect, useState } from "preact/hooks";
 import { scopeWords, showCommit, sourceLine, typeWords, type Commit, type MemoryFile, type MemoryItem, type MemoryType, type ScopeKind } from "../core/memory";
 import { readSettings } from "../core/settings";
@@ -230,18 +230,10 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
       />
       {m.error && <ErrorNote error={m.error} />}
       {m.notice && (
-        <div class="notice" role="status">
-          <Icon name="check" size={13} />
-          <span style={{ flex: 1 }}>{m.notice}</span>
-          {m.undo && <Button size="sm" kind="ghost" onClick={() => void c.undoMemory()}>Undo</Button>}
-        </div>
+        <Banner tone="ok" role="status" action={m.undo ? <Button size="sm" kind="ghost" onClick={() => void c.undoMemory()}>Undo</Button> : undefined}>{m.notice}</Banner>
       )}
       {!m.notice && m.undo && (
-        <div class="notice" role="status">
-          <Icon name="check" size={13} />
-          <span style={{ flex: 1 }}>Saved.</span>
-          <Button size="sm" kind="ghost" onClick={() => void c.undoMemory()}>Undo</Button>
-        </div>
+        <Banner tone="ok" role="status" action={<Button size="sm" kind="ghost" onClick={() => void c.undoMemory()}>Undo</Button>}>Saved.</Banner>
       )}
       {m.loading ? (
         <div style={{ display: "flex", justifyContent: "center", padding: "var(--sp-6)" }}><Spinner size={16} /></div>

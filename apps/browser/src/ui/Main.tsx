@@ -1,6 +1,6 @@
 import { computed, effect, signal, untracked, useComputed } from "@preact/signals";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Icon, IconButton, MenuItem, MenuSep, Pill, Spinner } from "@mini/kit";
+import { Banner, Button, Chip, Icon, IconButton, MenuItem, MenuSep, Pill, Spinner } from "@mini/kit";
 import { isReadable, type Article } from "../core/reader";
 import { findBookmark } from "../core/bookmarks";
 
@@ -555,10 +555,10 @@ export function Main() {
         <IconButton icon={info?.loading ? "x" : "refresh"} label={info?.loading ? "Stop loading" : "Reload"} onClick={() => tab && control(tab.id, info?.loading ? "stop" : "reload").catch(toastErr)} disabled={!web} />
         <IdentityChip tab={tab ?? undefined} active={menu?.kind === "identity"} onOpen={(el) => open("identity", el, 300)} />
         <Omnibox tab={tab} engineBadge={badge?.label} apiRef={omni} onGo={go} onBeside={beside} onAsk={ask} onSwitch={(id) => void activate(id)} onSite={(el) => open("site", el, 300)} />
-        <button type="button" class="chip eng-chip" aria-label={`${shortName(engInfo)}. Engine options`} title="Engine options" onClick={(e) => open("engine", e.currentTarget as Element, 280)}>{engineList.value.some(engineBusy) || info?.starting ? <Spinner /> : <Icon name="cpu" size={12} />}{shortName(engInfo)}</button>
-        {agentDriving && !narrow && <span class="agent-pill" title="The agent is using this tab"><Icon name="agent" size={11} />Agent</span>}
-        {web && zoomed !== 1 && <button type="button" class="chip zoom-chip" aria-label={`Zoom ${Math.round(zoomed * 100)} percent. Reset zoom`} title="Reset zoom" onClick={() => tab && void setZoom(tab.id, 1)}><Icon name="search" size={12} /><span class="num">{Math.round(zoomed * 100)}%</span></button>}
-        {rd?.state === "ready" && <button type="button" class="chip" aria-label="Reader settings" onClick={(e) => open("reader", e.currentTarget, 280)} style={{ border: 0 }}><Icon name="reader" size={12} />Reader</button>}
+        <Chip class="eng-chip" label={`${shortName(engInfo)}. Engine options`} title="Engine options" lead={engineList.value.some(engineBusy) || info?.starting ? <Spinner /> : <Icon name="cpu" size={12} />} onClick={(e) => open("engine", e.currentTarget as Element, 280)}>{shortName(engInfo)}</Chip>
+        {agentDriving && !narrow && <Chip tone="agent" size="sm" icon="agent" title="The agent is using this tab">Agent</Chip>}
+        {web && zoomed !== 1 && <Chip class="zoom-chip" icon="search" label={`Zoom ${Math.round(zoomed * 100)} percent. Reset zoom`} title="Reset zoom" onClick={() => tab && void setZoom(tab.id, 1)}>{Math.round(zoomed * 100)}%</Chip>}
+        {rd?.state === "ready" && <Chip icon="reader" label="Reader settings" onClick={(e) => open("reader", e.currentTarget as Element, 280)}>Reader</Chip>}
         <IconButton icon="reader" label={rd ? "Leave reader mode" : "Reader mode"} active={!!rd} onClick={() => void toggleReader()} disabled={!web} />
         <IconButton icon="star" label={bookmarked ? "Remove bookmark" : "Bookmark this page"} active={!!bookmarked} color={bookmarked ? "var(--agent)" : undefined} onClick={() => void toggleBookmark()} disabled={!web} />
         <span class="tb-dl">
@@ -645,23 +645,19 @@ export function Main() {
       {mode.value === "iframe" && web && !standalone && !offscreenTab && (() => {
         const alt = engineList.value.find((e) => e.available && !e.builtIn);
         return (
-          <div class="br-note">
-            <Icon name="info" size={13} />
-            <span style={{ flex: 1 }}>
-              Preview mode: pages open in a frame. Some sites refuse to be embedded, and the page can't be read or searched.{alt ? ` Switch to ${shortName(alt)} for full browsing here.` : " The Mini desktop app shows them natively."}
-            </span>
-            {alt && tab && (!tab.agent || tab.control === "person") && (
-              <Button size="sm" kind="ghost" onClick={() => void requestEngine(tab.id, alt.id).catch((e) => quietToast((e as Error).message))}>
-                {usable(alt) ? `Switch to ${shortName(alt)}` : `Download ${shortName(alt)}`}
-              </Button>
-            )}
-          </div>
+          <Banner class="br-note" layout="bleed" role="note" action={alt && tab && (!tab.agent || tab.control === "person") ? (
+            <Button size="sm" kind="ghost" onClick={() => void requestEngine(tab.id, alt.id).catch((e) => quietToast((e as Error).message))}>
+              {usable(alt) ? `Switch to ${shortName(alt)}` : `Download ${shortName(alt)}`}
+            </Button>
+          ) : undefined}>
+            Preview mode: pages open in a frame. Some sites refuse to be embedded, and the page can't be read or searched.{alt ? ` Switch to ${shortName(alt)} for full browsing here.` : " The Mini desktop app shows them natively."}
+          </Banner>
         );
       })()}
       {mode.value === "iframe" && web && standalone && (
-        <div class="br-note"><Icon name="info" size={13} />Dev preview: some sites block embedding in a frame.</div>
+        <Banner class="br-note" layout="bleed" role="note">Dev preview: some sites block embedding in a frame.</Banner>
       )}
-      {note && <div class="br-note" role="status"><Icon name="info" size={13} /><span style={{ flex: 1 }}>{note}</span><IconButton icon="x" label="Dismiss" size={12} onClick={() => setNote(null)} /></div>}
+      {note && <Banner class="br-note" layout="bleed" role="status" onDismiss={() => setNote(null)}>{note}</Banner>}
 
       {tab?.agent && <ControlBar tab={tab} />}
       {tab && !tab.agent && <PersonalTabBar tab={tab} />}

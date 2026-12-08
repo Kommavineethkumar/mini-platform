@@ -9,7 +9,7 @@
 // Loaded on first use (frame/Overlays.tsx `QuickStyleMount`).
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
-import { Icon, IconButton, Portal, Segmented, TEXT_SIZES, formatShortcut, popups, setTextSize, textPx, useFocusScope, useOverlayReady, type MotionPref, type TextSize } from "@mini/kit";
+import { Chip, Icon, IconButton, Portal, Segmented, TEXT_SIZES, formatShortcut, popups, setTextSize, textPx, useFocusScope, useOverlayReady, type MotionPref, type TextSize } from "@mini/kit";
 import "./quickStyle.css";
 import { LayoutGlyph, SavedGlyph } from "./LayoutPicker";
 import { occlude } from "../state/occlusion";
@@ -177,7 +177,7 @@ function LayoutSection() {
         })}
       </div>
       {n > 1 && cols.length > 1 && (
-        <div class="qs-chips"><button type="button" class="qs-chip" onClick={() => replaceLayout(swapColumns(l, 0, Math.min(n, cols.length) - 1))}><Icon name="columns" size={12} />Swap panes</button></div>
+        <div class="qs-chips"><Chip icon="columns" onClick={() => replaceLayout(swapColumns(l, 0, Math.min(n, cols.length) - 1))}>Swap panes</Chip></div>
       )}
       {saved.length > 0 && (
         <div class="qs-saved" role="group" aria-label="Saved layouts">

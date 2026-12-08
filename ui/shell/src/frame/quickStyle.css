@@ -83,8 +83,6 @@
 .qs-preset.on { background: color-mix(in srgb, var(--sys-accent) 14%, transparent); color: var(--sys-accent); }
 .qs-preset:disabled { opacity: .35; }
 .qs-chips { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
-.qs-chip { display: inline-flex; align-items: center; gap: 5px; min-height: var(--hit-sm); padding: 0 9px; border: 1px solid var(--ns-glass-border, var(--hair)); border-radius: var(--r-pill); background: transparent; color: var(--ink); font: inherit; cursor: default; }
-.qs-chip:hover { background: var(--ns-row-active, var(--hover)); }
 .qs-saved { display: flex; flex-direction: column; gap: 1px; max-height: 132px; overflow-y: auto; }
 .qs-sl { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--menu-row); padding: 0 var(--sp-15); border: 0; border-radius: var(--r-md); background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: default; }
 .qs-sl:hover { background: var(--ns-row-active, var(--hover)); }

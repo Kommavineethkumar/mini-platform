@@ -5,7 +5,7 @@
 //  - `CapturePlaybook`: from a finished run, choose its inputs and review points, preview the method and publish it.
 //  - `PlaybookRunPanel`: on a run, the playbook revision it used, how it went, and what changed if a newer one is out;
 //    on a finished run that is not a playbook run, "Save as playbook" for people who may publish.
-import { Button, Checkbox, Empty, ErrorNote, Field, Pill, Section, Select, Spinner, TextArea, ago } from "@mini/kit";
+import { Banner, Button, Checkbox, Empty, ErrorNote, Field, Pill, Section, Select, Spinner, TextArea, ago } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { Mini } from "@mini/sdk";
 import { attachSharedAction, type PlaybookDraft, type PlaybookIndex, type PlaybookInputValue, type PlaybookParamType, type PlaybookProblem, type PlaybookReview, type PlaybookRevision, type PreparedPlaybookRun } from "../core/playbooks";
@@ -626,10 +626,9 @@ export function PlaybookRunForm({ c, index, onBack, onStarted, shared }: {
             })}
           </Section>
           {problems.length > 0 && (
-            <div class="notice" role="alert" data-pb="problems">
-              <div style={{ fontWeight: "var(--fw-semibold)" }}>This playbook cannot start yet</div>
-              <ul style={{ margin: "var(--sp-1) 0 0", paddingLeft: 18 }}>{problems.map((p, i) => <li key={i}>{problemWords(p)}</li>)}</ul>
-            </div>
+            <Banner tone="warn" role="alert" title="This playbook cannot start yet" attrs={{ "data-pb": "problems" }}>
+              <ul style={{ margin: 0, paddingLeft: 18 }}>{problems.map((p, i) => <li key={i}>{problemWords(p)}</li>)}</ul>
+            </Banner>
           )}
           {ready && (
             <Section title={shared ? "Inputs and access checked" : "Ready to start"} sub={`Runs in ${ready.mode === "full" ? "full" : ready.mode === "ask" ? "ask" : "read-only"} mode under your own access. Nothing the author was allowed carries over.`}>
@@ -777,7 +776,7 @@ export function CapturePlaybook({ c, run, onDone }: { c: PlaybookUi; run: Run; o
 
   if (published) {
     return <>
-      <div class="notice" role="status" data-pb="published">Saved "{published.title}" as revision {published.revision} on this device.</div>
+      <Banner tone="ok" role="status" attrs={{ "data-pb": "published" }}>Saved "{published.title}" as revision {published.revision} on this device.</Banner>
       {savedIn && <PortalPlaybookShare c={c} rev={published} savedIn={savedIn} />}
     </>;
   }
@@ -1168,8 +1167,8 @@ export function PlaybookRunPanel({ c: host, run }: { c: PlaybookHost; run: Run }
             </ul>
           )}
           {review.drafts.length > 0 && <div style={{ fontSize: 12.5 }}>Drafts: {review.drafts.join(", ")}</div>}
-          {review.sentOrPublished.length > 0 && <div class="notice" role="alert">Sent or published: {review.sentOrPublished.join(", ")}</div>}
-          {review.offPlaybook.length > 0 && <div class="notice" role="alert">Used tools outside the playbook: {review.offPlaybook.join(", ")}</div>}
+          {review.sentOrPublished.length > 0 && <Banner tone="warn" role="alert">Sent or published: {review.sentOrPublished.join(", ")}</Banner>}
+          {review.offPlaybook.length > 0 && <Banner tone="warn" role="alert">Used tools outside the playbook: {review.offPlaybook.join(", ")}</Banner>}
           {review.upgradeAvailable && (
             <div data-pb="upgrade" style={{ marginTop: "var(--sp-15)" }}>
               <Pill kind="agent" icon="up">Revision {review.upgradeAvailable.latest} is out</Pill>

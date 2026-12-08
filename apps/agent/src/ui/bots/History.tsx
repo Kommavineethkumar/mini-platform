@@ -1,7 +1,7 @@
 // A bot's version history on the Studio's Profile tab: the last saves of who it is and how it behaves, newest first,
 // each with what changed in plain words and a way to put it back. Restoring is itself a new version, so it can be
 // undone from the same list. A read that fails says so; it is never drawn as a bot with no history.
-import { Button, useFieldId } from "@mini/kit";
+import { Button, Chip, EmptyPanel, useFieldId } from "@mini/kit";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { type BotVersion, botVersionOf, sameBotVersion, versionChanges, versionChangesLine } from "../../core/bot-history";
 import type { Conversation } from "../../core/types";
@@ -69,7 +69,7 @@ export function BotHistory({ c, conv, versions, running }: { c: Controller; conv
       <div class="hint">The last saves of who {conv.title} is and how it behaves. Its picture, schedules, triggers and handoffs are not kept here.</div>
       {failed ? <LoadFailed what="its history" reason={failed} onRetry={() => void load()} />
         : !list ? <div class="muted bs-note">Loading…</div>
-        : !list.length ? <div class="muted bs-note">No earlier versions yet. Each save adds one, and you can go back to any of the last ten.</div>
+        : !list.length ? <EmptyPanel size="compact" icon={null} title="No earlier versions yet." body="Each save adds one, and you can go back to any of the last ten." />
         : (
           <ol class="bs-history">
             {list.map((v, i) => {
@@ -82,7 +82,7 @@ export function BotHistory({ c, conv, versions, running }: { c: Controller; conv
                     <span class="bd-s bs-history-what">{whatChanged(v, list[i + 1])}</span>
                   </div>
                   {isCurrent
-                    ? <span class="bs-badge ok">Current</span>
+                    ? <Chip tone="ok">Current</Chip>
                     : <Button size="sm" disabled={running || busy !== undefined} describedBy={running ? `${rowId} ${waitId}` : rowId} onClick={() => void restore(v)}>{busy === v.at ? "Restoring…" : "Restore"}</Button>}
                 </li>
               );

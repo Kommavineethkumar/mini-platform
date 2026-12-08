@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { GoalChangeProposal } from "./GoalChangeProposal";
 import { mini } from "@mini/sdk";
-import { Button, Empty, ErrorNote, Icon, Pill, Skeleton } from "@mini/kit";
+import { Button, Empty, EmptyPanel, ErrorNote, Icon, Pill, Skeleton } from "@mini/kit";
 import { dayString, explain } from "./core";
 import type { Ctx } from "./core";
 import { viewClient } from "./api";
@@ -171,7 +171,7 @@ function PortfolioTable({ data, rows, lead, selected, onSelect }: { data: Portfo
     next.focus();
     onSelect(next.dataset.key ?? "");
   };
-  if (!rows.length) return <p class="tv-none">Nothing is shared into this portfolio yet.</p>;
+  if (!rows.length) return <EmptyPanel size="compact" icon={null} title="Nothing is shared into this portfolio yet." />;
   return (
     <div class="pf-table-wrap" onKeyDown={onKeyDown as never}>
       <table class="tv pf-table">

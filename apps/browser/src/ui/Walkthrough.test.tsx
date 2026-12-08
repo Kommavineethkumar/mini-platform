@@ -632,7 +632,7 @@ describe("presenter", () => {
     await act(async () => { press("Share this page"); });
     await flush();
     expect(presenter.share).toHaveBeenCalledWith({ url: "https://docs.example/guide", title: "Guide", private: false }, "Step two");
-    expect(need(root.querySelector('[role="status"]'), "root.querySelector('[role='status']')").textContent).toContain("Shared docs.example and the selected text.");
+    expect(need(root.querySelector('[data-layout="bleed"] [aria-live="polite"]'), "root.querySelector('[role='status']')").textContent).toContain("Shared docs.example and the selected text.");
     await act(async () => { press("Copy invite code"); });
     expect(copyText).toHaveBeenCalledWith("walkthrough:walkthrough-abc/u-asha");
   });
@@ -685,7 +685,7 @@ describe("presenter", () => {
     await act(async () => { press("Share this page"); });
     await flush();
     expect(evalIn).not.toHaveBeenCalled();
-    expect(need(root.querySelector('[role="status"]'), "root.querySelector('[role='status']')").textContent).toContain("Private tabs are never shared");
+    expect(need(root.querySelector('[data-layout="bleed"] [aria-live="polite"]'), "root.querySelector('[role='status']')").textContent).toContain("Private tabs are never shared");
   });
 
   it("keeps the presenter bar open when End fails so End can be attempted again", async () => {
@@ -1437,7 +1437,7 @@ describe("teammate", () => {
     follower.apply({ type: "step", step: step(1, "https://intranet.example/x") });
     await flush(); await rerender();
     expect(follower.failed).toHaveBeenCalledWith(1, "403 Forbidden");
-    expect(need(root.querySelector('.br-note[role="alert"]'), "root.querySelector('.br-note[role='alert']')").textContent).toContain("can't open step 1 (intranet.example) with your own sign-in: 403 Forbidden");
+    expect(need(root.querySelector('[data-tone="warn"] [aria-live="assertive"]'), "root.querySelector('[data-tone=warn] [aria-live=assertive]')").textContent).toContain("can't open step 1 (intranet.example) with your own sign-in: 403 Forbidden");
     expect(openTab).toHaveBeenCalledTimes(1);
 
     pages.value = {};

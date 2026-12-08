@@ -4,7 +4,7 @@
 // Supports both in-window modal (`Palette`) and standalone floating native window (`<Palette standalone />`).
 // WAI-ARIA combobox + listbox (Z1).
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { BotAvatar, Button, Icon, Kbd, Pill, Segmented, Tile, formatShortcut, useFocusScope, textPx } from "@mini/kit";
+import { Banner, BotAvatar, Button, Icon, Kbd, Pill, Segmented, Tile, formatShortcut, useFocusScope, textPx } from "@mini/kit";
 import type { ActionInfo } from "@mini/types";
 import { loadUsage, recordAction, usageInfo } from "../state/usage";
 import { api, explain } from "../api/client";
@@ -758,11 +758,9 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
           <div class="scopes"><Segmented items={SCOPES} value={scope} onChange={setScope} label="Scope" /></div>
         </div>
         {locked && (
-          <div class="pal-lock-banner" role="status">
-            <Icon name="lock" size={14} />
-            <span style={{ flex: 1 }}>Mini is locked. Clipboard history and workspace data are hidden.</span>
-            <Button size="sm" onClick={() => { close(); sendMenubarAction("open"); }}>Unlock Mini</Button>
-          </div>
+          <Banner layout="bleed" icon="lock" role="status" action={<Button size="sm" onClick={() => { close(); sendMenubarAction("open"); }}>Unlock Mini</Button>}>
+            Mini is locked. Clipboard history and workspace data are hidden.
+          </Banner>
         )}
         {scope === "clipboard" && !locked && clipEntries.length > 0 && (
           <div class="pal-extra-actions">

@@ -5,6 +5,7 @@ import type { MetricsDiskCategory, MetricsGroup } from "../core/types";
 import { appName, ago, bytes, clock, cpu as pct, duration, plural } from "../core/format";
 import { groupName, seriesFor, type Series } from "../core/model";
 import { buildReport } from "../core/report";
+import { Banner, EmptyPanel } from "@mini/kit";
 import type { Live } from "../live";
 import { Bars, type BarRow } from "./Bars";
 import { Legend, LineChart } from "./LineChart";
@@ -54,7 +55,7 @@ function ChartCard({ title, sub, times, series, format, floor, label }: { title:
         <div><h2>{title}</h2><p class="muted">{sub}</p></div>
         <button type="button" class="btn sm ghost" aria-pressed={table} onClick={() => setTable(!table)}>{table ? "Show chart" : "Show as table"}</button>
       </header>
-      {times.length < 2 ? <p class="empty muted">Collecting samples. The chart fills in as Mini is measured.</p>
+      {times.length < 2 ? <EmptyPanel size="compact" icon={null} title="Collecting samples." body="The chart fills in as Mini is measured." />
         : table ? <SeriesTable times={times} series={series} format={format} />
         : <><LineChart times={times} series={series} format={format} floor={floor} label={label} /><Legend series={series} format={format} /></>}
     </section>
@@ -111,7 +112,7 @@ export function Diagnostics({ live, actions, appVersion }: { live: Live; actions
   }, [hist, snap, live.colors]);
 
   if (!snap || !derived) {
-    return <main class="sm page">{live.error ? <p class="banner" role="alert">{live.error}</p> : <p class="empty muted" role="status">Reading how much Mini uses…</p>}</main>;
+    return <main class="sm page">{live.error ? <Banner tone="warn" role="alert">{live.error}</Banner> : <EmptyPanel size="compact" icon={null} announce title="Reading how much Mini uses…" />}</main>;
   }
   const { times, cpuSeries, memSeries, cpuSpark, memSpark, memRows } = derived;
   const disk = snap.disk;
@@ -143,8 +144,8 @@ export function Diagnostics({ live, actions, appVersion }: { live: Live; actions
         </div>
       </header>
 
-      {live.error && <p class="banner" role="alert">{live.error}</p>}
-      {msg && <p class="banner ok" role="status">{msg}</p>}
+      {live.error && <Banner tone="warn" role="alert">{live.error}</Banner>}
+      {msg && <Banner tone="ok">{msg}</Banner>}
       {manual !== null && (
         <section class="card" aria-label="Diagnostics text">
           <p class="muted">Your system did not allow copying from here. Select the text below and copy it.</p>
@@ -173,7 +174,7 @@ export function Diagnostics({ live, actions, appVersion }: { live: Live; actions
           <div><h2>Disk</h2><p class="muted">{disk.scannedAt ? `Counted ${ago(disk.scannedAt, snap.t)}${disk.partial ? ". Partly: there are very many files." : "."}` : "Adding up Mini's folders…"}{disk.scanning && disk.scannedAt ? " Counting again…" : ""}</p></div>
           <button type="button" class="btn sm ghost" disabled={live.busy || disk.scanning} onClick={() => void live.refreshDisk()}>Measure again</button>
         </header>
-        {disk.scannedAt ? <Bars rows={diskRows(disk.categories, busy, disk.scanning, { open: () => void run(async () => { await actions.openCacheFolder(); return "Opened the cache folder."; }), clear: () => setConfirm(true) })} label="Disk use by folder" /> : <p class="empty muted">This takes a moment the first time.</p>}
+        {disk.scannedAt ? <Bars rows={diskRows(disk.categories, busy, disk.scanning, { open: () => void run(async () => { await actions.openCacheFolder(); return "Opened the cache folder."; }), clear: () => setConfirm(true) })} label="Disk use by folder" /> : <EmptyPanel size="compact" icon={null} title="This takes a moment the first time." />}
         {confirm && caches && (
           <div class="confirm" role="alertdialog" aria-labelledby="clr-t" aria-describedby="clr-d">
             <b id="clr-t">Clear {bytes(caches.clearableBytes)} of caches?</b>

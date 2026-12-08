@@ -168,7 +168,7 @@ describe("export in the middle of a burst of typing", () => {
     await vi.waitFor(() => expect(written.size).toBeGreaterThan(0));
     expect(written.get("exports/focus/src/main.tsx")).toContain("// second");
     await wait(200);
-    expect(root?.querySelector(".ship .ok")?.textContent).toContain(`Wrote ${written.size} files`);
+    expect(root?.querySelector(".ship [data-tone=\"ok\"]")?.textContent).toContain(`Wrote ${written.size} files`);
   });
 });
 

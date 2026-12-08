@@ -23,10 +23,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .kind-item { display: inline-flex; align-items: center; gap: 5px; }
 .creative-app.session .heading .kind-item { color: var(--k-ink); }
 
-.creative-app .notice, .creative-app.notice { flex: none; display: flex; align-items: center; gap: var(--sp-2); margin: var(--sp-2) var(--sp-3) 0; padding: var(--sp-15) var(--sp-25); border-radius: var(--r-sm); background: var(--ok-wash); color: var(--ok-ink); font-size: var(--fs-sm); }
-.creative-app .notice.error, .creative-app.notice.error, .creative-app.home .notice { background: var(--danger-wash); color: var(--danger-ink); }
-.creative-app.notice { height: auto; }
-.creative-app .notice > :last-child { margin-left: auto; }
+.creative-notice { flex: none; margin: var(--sp-2) var(--sp-3) 0; }
 .creative-app .hint { display: flex; align-items: center; gap: var(--sp-2); margin: var(--sp-3); color: var(--muted); font-size: var(--fs-sm); }
 
 /* ---------------------------------------------------------------- the list of sessions */
@@ -51,7 +48,6 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 
 /* The card the host put on screen: the one thing everyone is asked to look at. */
 .creative-app .stage { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15) var(--sp-3); margin: var(--sp-25) var(--sp-3) 0; padding: var(--sp-3) var(--sp-35); border: 1px solid var(--k); border-radius: var(--r-md); background: var(--k-wash); }
-.creative-app .stage-tag { display: inline-flex; align-items: center; gap: 5px; color: var(--k-ink); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 .creative-app .stage-text { flex: 1 1 100%; font-size: var(--fs-lead, 15px); font-weight: var(--fw-semibold); white-space: pre-wrap; overflow-wrap: anywhere; }
 .creative-app .stage .muted { flex: 1; font-size: var(--fs-sm); }
 
@@ -62,7 +58,6 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .lane h2, .creative-app .people h2 { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 .creative-app .lane .count { color: var(--muted); font-weight: var(--fw-regular); font-variant-numeric: tabular-nums; }
 .creative-app .lane > ul { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--sp-15); }
-.creative-app .lane-empty { flex: 1; color: var(--muted); font-size: var(--fs-sm); }
 .creative-app .lane-add { flex: none; display: flex; align-items: center; gap: var(--sp-1); }
 .creative-app .lane-add > :first-child { flex: 1; min-width: 0; }
 

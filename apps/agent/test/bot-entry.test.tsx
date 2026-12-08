@@ -56,7 +56,7 @@ const click = async (el: Element | null | undefined) => {
 const header = (label: string) => one<HTMLButtonElement>(`header button[aria-label="${label}"]`);
 const pageButton = (name: string) => [...root.querySelectorAll<HTMLButtonElement>(".mini-empty button")].find((b) => b.textContent?.trim() === name);
 const filter = (name: string) => [...root.querySelectorAll<HTMLButtonElement>("button[aria-pressed]")].find((b) => b.textContent?.trim() === name && !b.closest("header"));
-const listNote = () => one(".ag-list-empty");
+const listNote = () => one(".ag-list .mini-empty-panel");
 
 async function start() {
   const c = new Controller(stub().mini as never, init);

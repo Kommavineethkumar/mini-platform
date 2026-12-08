@@ -14,7 +14,6 @@
 .sf-switch { display: inline-flex; align-items: center; gap: var(--sp-2); min-height: 28px; }
 .sf-error { display: flex; gap: var(--sp-15); align-items: center; margin: var(--sp-1) 0; padding: var(--sp-1) var(--sp-2); border-radius: var(--r-sm); background: var(--danger-wash); color: var(--danger-ink); }
 .sf-error-text { color: var(--danger-ink); font-size: var(--fs-meta); margin: var(--sp-05) 0; }
-.sf-banner { display: flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; padding: var(--sp-2) var(--sp-3); background: var(--warn-wash); color: var(--warn-ink); }
 .sf mark { background: var(--mark-wash); color: var(--ink); border-radius: var(--r-2xs); text-decoration: underline; }
 .sf-printed, .sf-fence { font-family: var(--mono); font-size: var(--fs-meta); background: var(--fill); padding: var(--sp-15) var(--sp-2); border-radius: var(--r-sm); margin: var(--sp-1) 0; white-space: pre-wrap; overflow: auto; }
 .sf-value { display: flex; gap: var(--sp-2); align-items: center; margin: var(--sp-1) 0; }
@@ -41,7 +40,6 @@
 .sf-prose p, .sf-prose ul, .sf-prose ol, .sf-prose blockquote { margin: var(--sp-1) 0; }
 .sf-prose blockquote { border-left: 2px solid var(--hair3); padding-left: var(--sp-2); color: var(--ink2); }
 .sf-edit { height: auto; padding: var(--sp-15) var(--sp-2); font-family: var(--mono); font-size: var(--fs-sm); resize: vertical; }
-.sf-wiki { border: 0; background: none; padding: 0 var(--sp-05); min-height: 22px; color: var(--link); text-decoration: underline; font: inherit; }
 .sf-ex-list { list-style: none; margin: var(--sp-15) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
 .sf-ex-list li { display: flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; }
 .sf-back { padding: var(--sp-2) var(--sp-3) var(--sp-4); display: flex; flex-wrap: wrap; gap: var(--sp-1); align-items: center; border-top: 1px solid var(--hair); }

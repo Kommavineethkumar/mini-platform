@@ -28,17 +28,6 @@
   display: none;
 }
 
-.pal-lock-banner {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-  padding: var(--sp-2) var(--sp-35);
-  background: var(--fill);
-  border-bottom: 1px solid var(--hair);
-  font-size: var(--fs-sm);
-  color: var(--muted);
-}
-
 .pal-extra-actions {
   display: flex;
   gap: var(--sp-2);
