@@ -9,7 +9,7 @@ import { act } from "preact/test-utils";
 import type { CatalogEntry, InstalledApp } from "@mini/types";
 import { CatalogGrid, LibraryPage } from "../library";
 import { api, HostError } from "../../api/client";
-import { apps } from "../../state";
+import { apps, catalogVersion } from "../../state";
 import { entryByline, type RichEntry } from "../library/logic";
 
 const entry = (name: string, o: Partial<CatalogEntry> = {}): RichEntry => ({
@@ -158,6 +158,27 @@ describe("Library update accuracy", () => {
     expect(root.textContent).toContain("Everything is up to date");
   });
 
+  it("hides a cached update after a failed refresh and does not bring it back once withdrawn", async () => {
+    const offer = entry("Calendar", { version:"1.1.0", installed:true, updateAvailable:true });
+    const read = vi.spyOn(api, "catalogWithStatus")
+      .mockResolvedValueOnce({ ...verified, entries:[offer] })
+      .mockRejectedValueOnce(new HostError(503, { code:"internal", message:"The disposable catalogue is offline." }))
+      .mockResolvedValueOnce(verified);
+    const install = vi.spyOn(api, "updateApp");
+    await show();
+    expect(root.querySelector('[aria-label="Update Calendar"]')).not.toBeNull();
+    await act(async () => { catalogVersion.value += 1; });
+    expect(read).toHaveBeenCalledTimes(2);
+    await vi.waitFor(() => expect(root.textContent).toContain("Mini couldn’t check for updates"));
+    expect(root.querySelector('[aria-label="Update Calendar"]')).toBeNull();
+    expect(root.textContent).not.toContain("Everything is up to date");
+    await click("Try again");
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(root.querySelector('[aria-label="Update Calendar"]')).toBeNull();
+    expect(root.textContent).toContain("Everything is up to date");
+    expect(install).not.toHaveBeenCalled();
+  });
+
   it("keeps a confirmed update usable when another installed app cannot be checked", async () => {
     const checked = entry("Calendar", { installed: true, updateAvailable: true });
     vi.spyOn(api, "catalogWithStatus").mockResolvedValue({ ...pending, entries: [checked] });
@@ -268,4 +289,44 @@ describe("Library update accuracy", () => {
     expect(root.textContent).not.toContain("Couldn’t check updates");
     expect(root.querySelector('[aria-label="Update Private notes"]')).not.toBeNull();
   });
+});
+
+
+it("keeps installed inventory visible independently of a failed catalogue read", async () => {
+  const app: InstalledApp = { id:"dev.test.calendar", source:"local", enabled:true, scope:{kind:"user"},
+    version:"1.0.0", sha256:"a".repeat(64), installedAt:1, dir:"/fixture", required:false,
+    manifest:{ schema:"mini.app/v1", id:"dev.test.calendar", version:"1.0.0", entry:{ui:"index.html"},
+      name:"Fixture Calendar", publisher:{id:"fixture",name:"Fixture"}, views:[], actions:[], capabilities:[] } };
+  const root = document.createElement("div");
+  document.body.append(root);
+  const previous = apps.peek();
+  vi.stubGlobal("fetch", async () => new Response("", { status:404 }));
+  let failCatalogue!: (reason: Error) => void;
+  const pendingCatalogue = new Promise<never>((_, reject) => { failCatalogue = reject; });
+  const read = vi.spyOn(api, "catalogWithStatus").mockReturnValueOnce(pendingCatalogue)
+    .mockResolvedValueOnce({ entries:[], uncheckedUpdates:[] });
+  const navigate = vi.fn();
+  apps.value = [app];
+  try {
+    await act(async () => render(h(LibraryPage, { params:{tab:"installed"}, navigate, openApp:vi.fn(), toast:vi.fn() }), root));
+    expect(read).toHaveBeenCalled();
+    expect(apps.peek()[0]?.manifest.name).toBe("Fixture Calendar");
+    expect(root.textContent).toContain("Fixture Calendar");
+    await act(async () => failCatalogue(new HostError(503, { code:"internal", message:"The disposable catalogue is offline." })));
+    await vi.waitFor(() => expect(root.textContent).toContain("Mini could not check the catalogue"));
+    expect(root.textContent).toContain("Fixture Calendar");
+    const retry = [...root.querySelectorAll("button")].find(button => button.textContent?.trim() === "Check catalogue again")!;
+    await act(async () => retry.click());
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(root.textContent).not.toContain("Mini could not check the catalogue");
+    const installedApp = [...root.querySelectorAll("tr")].find(row => row.textContent?.includes("Fixture Calendar"))!;
+    await act(() => installedApp.click());
+    expect(navigate).toHaveBeenCalledWith("library", { appId: app.id });
+  } finally {
+    await act(async () => render(null, root));
+    apps.value = previous;
+    root.remove();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  }
 });
