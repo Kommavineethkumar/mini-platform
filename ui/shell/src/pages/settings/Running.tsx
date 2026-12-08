@@ -2,7 +2,7 @@
 // what it uses, plus Pause, Resume, Run now and Turn off. A third-party service stays off until it is turned on here. The page
 // follows `running.changed` and checks again every few seconds so "next run" stays honest.
 import { useEffect, useState } from "preact/hooks";
-import { Button, EmptyPanel, ErrorNote, Pill, textPx } from "@mini/kit";
+import { Banner, Button, EmptyPanel, ErrorNote, Pill, textPx } from "@mini/kit";
 import type { RunningRow } from "@mini/types";
 import { api } from "../../api/client";
 import { eventTaps, runningTick, scheduleTick } from "../../state/store";
@@ -46,8 +46,8 @@ export function Running(props: { toast: PageProps["toast"] }) {
   return (
     <>
       <SectionHead title="Running" sub="Services and background tasks, and what they use." />
-      {banner && <div role="status" data-testid="running-paused" style={{ borderRadius: "var(--r-lg)", background: "var(--warn-wash)", padding: "var(--sp-25) var(--sp-3)", fontSize: textPx(12.5) }}>{banner}</div>}
-      {list && !list.policy.allowThirdParty && <div role="status" data-testid="running-blocked" style={{ borderRadius: "var(--r-lg)", background: "var(--warn-wash)", padding: "var(--sp-25) var(--sp-3)", fontSize: textPx(12.5) }}>Your organization does not allow services from outside Mini.</div>}
+      {banner && <Banner tone="warn" role="status" attrs={{ "data-testid": "running-paused" }}>{banner}</Banner>}
+      {list && !list.policy.allowThirdParty && <Banner tone="warn" role="status" attrs={{ "data-testid": "running-blocked" }}>Your organization does not allow services from outside Mini.</Banner>}
       <SettingGroup id="running-list" title="Services and tasks" sub={summaryLine(list)}>
         <Setting id="running-how" title="When they run" sub="While Mini is running. Apps from outside Mini stay off until you turn them on."
           help="They run while Mini is running, even with no window open when you keep Mini in the background, and stop when you quit Mini." />
