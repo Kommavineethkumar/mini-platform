@@ -318,7 +318,7 @@ const prepareNotesPage = async () => {
     { str: "A synthetic passage", width: 90, transform: [12, 0, 0, 12, 20, 700] },
   ] }]);
   await act(() => {
-    session().state = { ...session().state, model };
+    session().state = { ...session().state, model, title: "Long" };
     session().goto(1);
   });
 };
@@ -385,6 +385,37 @@ it.each([
   if (message) expect(host.textContent).toContain(message);
   if (status !== "none") expect(host.textContent).not.toContain("No Notes app is installed");
   if (status === "cancelled") expect(host.textContent).not.toContain("Could not confirm the save");
+});
+
+const askFromPage = () => [...host.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(b => b.textContent?.includes("Ask the Agent"))!;
+
+it.each([false, true])("hands the original PDF passage to Agent once (new PDF: %s)", async replace => {
+  await prepareNotesPage();
+  let finish!: (value: { ok: boolean; status: string }) => void;
+  const pending = new Promise<{ ok: boolean; status: string }>(resolve => { finish = resolve; });
+  const send = vi.fn(() => pending);
+  h.send = send;
+  await act(() => more().click());
+  await act(() => { const item = askFromPage(); item.click(); item.click(); });
+  expect(send).toHaveBeenCalledExactlyOnceWith({ intent: "ask.agent", data: {
+    prompt: "Summarize page 1 of “Long”.",
+    attachments: [{ kind: "text", title: "Long, p. 1", text: "A synthetic passage" }],
+  } });
+  if (replace) {
+    await act(() => {
+      session().state = { ...session().state, title: "Next PDF", generation: session().state.generation + 1 };
+      session().goto(2);
+    });
+  }
+  await act(() => more().click());
+  expect(askFromPage().disabled).toBe(true);
+  expect(saveToNotes().disabled).toBe(false);
+  await act(async () => { finish({ ok: false, status: "pending" }); await pending; });
+  expect(askFromPage().disabled).toBe(false);
+  const waiting = "Sending to Agent is waiting for approval in Requests.";
+  if (replace) expect(host.textContent).not.toContain(waiting);
+  else expect(host.textContent).toContain(waiting);
+  expect(host.textContent).not.toContain("No Agent is installed");
 });
 
 describe("a web link", () => {

@@ -96,6 +96,8 @@ export function App() {
   const [measuredZoom, setMeasuredZoom] = useState<{ gen: number; zoom: number } | null>(null);
   const [recent, setRecent] = useState<DocRecord[]>([]);
   const [notice, setNotice] = useState("");
+  const agentPending = useRef(false);
+  const [sendingToAgent, setSendingToAgent] = useState(false);
   const notesPending = useRef(false);
   const [savingToNotes, setSavingToNotes] = useState(false);
   const [announce, setAnnounce] = useState("");
@@ -513,12 +515,27 @@ export function App() {
   const openByPath = async (path: string) => { setNotice(""); try { await session.openPath(path); } catch (e) { setNotice(explain(e)); } };
 
   const sendToAgent = async () => {
-    if (!model) return;
+    if (!model || agentPending.current || s.generation !== session.state.generation) return;
     const page = model.pages[s.page - 1];
     const sel = selectionText().trim();
     const text = sel || page?.text || "";
-    const r = await mini.intents.send({ intent: "ask.agent", data: { prompt: sel ? `Explain this passage from “${s.title}” (page ${s.page}).` : `Summarize page ${s.page} of “${s.title}”.`, attachments: [{ kind: "text", title: `${s.title}, p. ${s.page}`, text: text.slice(0, 12_000) }] } }).catch(() => null);
-    setPopover(""); if (r && !r.ok) setNotice("No Agent is installed to send this to.");
+    agentPending.current = true;
+    setSendingToAgent(true);
+    setPopover("");
+    setNotice("");
+    const unconfirmed = "Could not confirm the handoff. Check Agent before trying again.";
+    try {
+      const r = await mini.intents.send({ intent: "ask.agent", data: { prompt: sel ? `Explain this passage from “${s.title}” (page ${s.page}).` : `Summarize page ${s.page} of “${s.title}”.`, attachments: [{ kind: "text", title: `${s.title}, p. ${s.page}`, text: text.slice(0, 12_000) }] } });
+      if (s.generation !== session.state.generation || r.ok) return;
+      if (r.status === "pending") setNotice("Sending to Agent is waiting for approval in Requests.");
+      else if (r.status === "none") setNotice("No Agent is installed to send this to.");
+      else if (r.status !== "cancelled") setNotice(unconfirmed);
+    } catch {
+      if (s.generation === session.state.generation) setNotice(unconfirmed);
+    } finally {
+      agentPending.current = false;
+      setSendingToAgent(false);
+    }
   };
   const sendToNotes = async () => {
     if (!model || notesPending.current || s.generation !== session.state.generation) return;
@@ -714,7 +731,7 @@ export function App() {
       {ready && !presenting && popover === "more" && (
         <Menu name="more" label="More" opener='button[aria-label="More"]'>
           <button type="button" role="menuitem" onClick={() => { setPopover(""); fileInput.current?.click(); }}><Icon name="folder" size={14} />Open file…</button>
-          <button type="button" role="menuitem" disabled={!model} onClick={() => void sendToAgent()}><Icon name="agent" size={14} />Ask the Agent about this {selectionText().trim() ? "selection" : "page"}</button>
+          <button type="button" role="menuitem" disabled={!model || sendingToAgent} onClick={() => void sendToAgent()}><Icon name="agent" size={14} />Ask the Agent about this {selectionText().trim() ? "selection" : "page"}</button>
           <button type="button" role="menuitem" disabled={!model || savingToNotes} onClick={() => void sendToNotes()}><Icon name="note" size={14} />Save {selectionText().trim() ? "selection" : "page"} to Notes</button>
           <button type="button" role="menuitem" disabled={!model} onClick={() => void copyCitation()}><Icon name="copy" size={14} />Copy citation</button>
           {view === "page" && <button type="button" role="menuitem" aria-keyshortcuts={ariaKeys("present")} onClick={() => present("more")}><Icon name="play" size={14} />Present</button>}
