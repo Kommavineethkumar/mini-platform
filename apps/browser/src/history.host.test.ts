@@ -93,6 +93,27 @@ describe("a visit is saved at once, not after the flush delay", () => {
   });
 });
 
+describe("history deletion while visits are waiting to sync", () => {
+  it.each(["all history", "one entry"] as const)("does not send deleted visits after clearing %s", async (kind) => {
+    const gone = "https://cleared.example/";
+    const keep = "https://other.example/";
+    const fresh = "https://visited-after-clear.example/";
+    S.noteVisit(tab(), gone, "To delete");
+    S.noteVisit(tab({ id:"t2" }), keep, "Other prior visit");
+    await vi.waitFor(() => expect(S.history.value).toHaveLength(2));
+    expect(posts()).toHaveLength(0);
+    const removed = S.history.value.find(v => v.url === gone)!;
+    const clear = S.clearHistory(kind === "all history" ? undefined : h => h.url === removed.url && h.visitedAt === removed.visitedAt);
+    S.noteVisit(tab({ id:"t3" }), fresh, "After clear");
+    await clear;
+    await S.flushHistory();
+    const expected = kind === "all history" ? [fresh] : [keep, fresh];
+    expect(posts().map(c => c.body.url)).toEqual(expected);
+    expect(hostRows.map(row => row.url)).toEqual(expected);
+    expect(S.allHistory.value.map(row => row.url).sort()).toEqual([...expected].sort());
+  });
+});
+
 describe("the History page", () => {
   let root: HTMLDivElement;
   beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); });

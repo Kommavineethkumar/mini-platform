@@ -271,6 +271,12 @@ export async function loadHostHistory() {
  * data, Delete Browsing Data); with one, the matching entries of the Browser's own list and the host's rows with those ids.
  */
 export function clearHistory(pred?: (h: HistoryEntry) => boolean) {
+  // Visits still waiting locally must not be sent to the host after the deletion.
+  const keep = ({ at, title, ...visit }: PendingVisit) =>
+    !!pred && !pred({ ...visit, title: title ?? "", visitedAt: at });
+  unsavedVisits = unsavedVisits.filter(keep);
+  pendingVisits = pendingVisits.filter(keep);
+  if (!pred) pendingTitles = [];
   return enqueue(async () => {
     const cur = (await mini.kv.get<HistoryEntry[]>(KV.history)) ?? [];
     const next = pred ? cur.filter((h) => !pred(h)) : [];
