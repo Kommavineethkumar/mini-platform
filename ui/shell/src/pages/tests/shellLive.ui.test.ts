@@ -39,7 +39,7 @@ describe("motion follows the profile (PL-20)", () => {
     await act(() => { render(h(Appearance as never, props as never), root); });
     await settle();
     const selected = () => root.querySelector('[role="tablist"][aria-label="Motion"] [aria-selected="true"]')?.textContent;
-    expect(selected()).toBe("Full");
+    expect(selected()).toBe("System"); // nothing chosen yet: Motion follows the system (D-05)
     vi.spyOn(api, "coreSettings").mockResolvedValue({ "general.motion": "reduced" });
     handleEvent(ev("settings.changed"));
     await settle(250); // the store debounces settings reads
