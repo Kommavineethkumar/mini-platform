@@ -122,7 +122,9 @@ describe("nothing declared before the scales has changed", () => {
     // Deliberate changes since, each with its reason. The overlay materials were raised so text stays legible with no
     // blur behind them (headless engines, native pages; tokens.test.ts "Materials" holds the contrast floor).
     const changed = new Set(["--mat-thin: rgba(250,250,252,.8)", "--mat-regular: rgba(250,250,252,.88)", "--mat-chrome: rgba(250,250,252,.92)",
-      "--mat-thin: rgba(20,20,23,.72)", "--mat-regular: rgba(20,20,23,.88)", "--mat-chrome: rgba(20,20,23,.92)"]);
+      "--mat-thin: rgba(20,20,23,.72)", "--mat-regular: rgba(20,20,23,.88)", "--mat-chrome: rgba(20,20,23,.92)",
+      // The agent's light ink was 4.18-4.33:1 on its own wash (K-4; contrastMatrix.test.ts measures ink on the fills).
+      "--agent-ink: #a84d09"]);
     const lost = [...old].filter(([k, c]) => !changed.has(k) && (now.get(k) ?? 0) < c).map(([k]) => k);
     expect(lost).toEqual([]);
   });
