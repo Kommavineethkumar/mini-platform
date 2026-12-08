@@ -103,6 +103,8 @@
   font-size: var(--fs-meta);
   cursor: pointer;
 }
+.studio-layer { display: flex; align-items: center; gap: var(--sp-15); }
+.studio-layer > svg { color: var(--muted); }
 .studio-layer,
 .layer-tree button {
   width: 100%;

@@ -1,6 +1,6 @@
 import { Inspector } from "./Inspector";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Toolbar, ToolbarButton } from "@mini/kit";
+import { Icon, Toolbar, ToolbarButton } from "@mini/kit";
 import {
   applyVisual,
   block,
@@ -222,7 +222,8 @@ export function VisualStudio({
                   change({ blocks });
                 }}
               >
-                ▦ {title}
+                <Icon name="grid" size={14} />
+                {title}
               </button>
             ),
           )}
