@@ -1,7 +1,7 @@
 // Settings (A7, V1, V2, V3, PM4). Eight groups: Appearance, General, Notifications, Voice, Agent, Workspace, Privacy and security, System.
 // Every section keeps its id, so old links and aliases still land where the setting now lives.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { EmptyPanel, SubNav } from "@mini/kit";
+import { Banner, EmptyPanel, SubNav } from "@mini/kit";
 import { api } from "../../api/client";
 import { useLoad } from "../common/hooks";
 import { Body, Page } from "../common/ui";
@@ -176,9 +176,7 @@ export function SettingsPage(props: PageProps) {
           <div ref={body} style={{ flex: 1, minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column" }}>
             <Body max={920} gap={20}>
               {warnings.map((w) => (
-                <div role="status" style={{ display: "flex", gap: "var(--sp-25)", padding: "var(--sp-25) var(--sp-3)", borderRadius: "var(--r-lg)", background: "var(--progress-wash)", fontSize: "var(--fs-body)" }}>
-                  <Icon name="org" size={15} /><span>{w.message}</span>
-                </div>
+                <Banner role="status" icon="org">{w.message}</Banner>
               ))}
               {picked ? (page ? <SurfacePage key={section} page={page} /> : <div class="muted" style={{ fontSize: "var(--fs-body)" }}>That page is not available. The app may be off, or its page switched off in the Library.</div>) : <View key={section} {...props} />}
             </Body>

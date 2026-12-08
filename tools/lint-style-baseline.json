@@ -846,7 +846,7 @@
     },
     "ui/shell/src/pages/settings/engine.tsx": {
       "radius": 2,
-      "spacing": 6
+      "spacing": 5
     },
     "ui/shell/src/pages/settings/settingsUi.css": {
       "spacing": 1,

@@ -1,7 +1,7 @@
 // Requests (A3): one inbox for everything that needs a decision, with the who -> agent -> resource chain.
 import { useEffect, useMemo, useState } from "preact/hooks";
 import type { ApprovalRequest } from "@mini/types";
-import { Badge, Button, Empty, ErrorNote, Field, Icon, KV, Pill, Segmented, Select, Tile, textPx } from "@mini/kit";
+import { Badge, Banner, Button, Empty, ErrorNote, Field, Icon, KV, Pill, Segmented, Select, Tile, textPx } from "@mini/kit";
 import { api } from "../../api/client";
 import { actorLabel } from "../common/actors";
 import { appNames, useApps, useContexts } from "../common/data";
@@ -188,9 +188,7 @@ function Detail({ r, names, now, orgOf, onDecided }: { r: ApprovalRequest; names
           </div>
         )}
         {routed && r.status === "pending" && (
-          <div role="status" style={{ display: "flex", gap: "var(--sp-25)", padding: "var(--sp-25) var(--sp-3)", borderRadius: "var(--r-lg)", background: "var(--progress-wash)", fontSize: "var(--fs-body)" }}>
-            <Icon name="org" size={15} /><span>Waiting for {orgOf(r.routedTo) ?? "your organisation"}'s admins to decide. You will see the outcome here.</span>
-          </div>
+          <Banner role="status" icon="org">Waiting for {orgOf(r.routedTo) ?? "your organisation"}'s admins to decide. You will see the outcome here.</Banner>
         )}
         {r.status !== "pending" && (
           <KV keyWidth={160} rows={[
@@ -229,9 +227,7 @@ function QuestionForm({ q, busy, error, onAnswer, onCancel }: { q: NonNullable<R
     <div class="card" style={{ padding: "var(--sp-4)", display: "flex", flexDirection: "column", gap: "var(--sp-3)" }} role="group" aria-label="Answer the question">
       <div style={{ fontSize: "var(--fs-title)", fontWeight: "var(--fw-semibold)", whiteSpace: "pre-wrap" }}>{q.prompt}</div>
       {q.waitFor && (
-        <div role="status" style={{ display: "flex", gap: "var(--sp-25)", padding: "var(--sp-25) var(--sp-3)", borderRadius: "var(--r-lg)", background: "var(--progress-wash)", fontSize: "var(--fs-body)" }}>
-          <Icon name="globe" size={15} /><span>{q.waitFor.label} in the tab{q.waitFor.tabId ? "" : " the agent opened"}, then press Done. The agent waits until you do.</span>
-        </div>
+        <Banner role="status" icon="globe">{q.waitFor.label} in the tab{q.waitFor.tabId ? "" : " the agent opened"}, then press Done. The agent waits until you do.</Banner>
       )}
       {q.choices.length > 0 && (
         <div role="radiogroup" aria-label="Choices" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
