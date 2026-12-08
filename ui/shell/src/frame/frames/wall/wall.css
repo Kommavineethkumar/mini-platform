@@ -251,3 +251,15 @@
 /* Toasts (kit .mini-toasts, styles.css defaults): beside the narrow wall's button column they start 16px inside it, the same
    inset they keep from the right edge. */
 @media (max-width: 860px) { :root[data-frame="wall"] { --toast-left: calc(var(--wall-rail) + var(--sp-4)); } }
+
+/* Menus, the palette, sheets and toasts are drawn solid in the pack's own raised colour, as in the mock (designs/shapes.css
+   --m-pop): the kit's neutral 94-97% tint read grey against Shapes's surfaces and let the page behind ghost through. */
+:root[data-frame="wall"], :root[data-frame="wall"] .mini {
+  --pop: var(--raised); --sheet: var(--raised);
+  --mat-thin: var(--raised); --mat-regular: var(--raised); --mat-chrome: var(--raised);
+  --mat-thin-filter: none; --mat-regular-filter: none; --mat-chrome-filter: none;
+}
+/* ...including over live pages on macOS, where native.css would tint them again from --pop at 94-97%. */
+:root[data-frame="wall"][data-overlays-lifted]:not([data-transparency="reduced"]):not([data-contrast="more"]) :is(.mini-menu, .mini-toast, .palette, .collab-pop, .mini-dialog, .mini-sheet) {
+  --mat-thin: var(--raised); --mat-regular: var(--raised); --mat-chrome: var(--raised); --menu-bg: var(--raised);
+}
