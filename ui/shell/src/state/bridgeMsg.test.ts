@@ -7,6 +7,11 @@ const ev = (data: unknown, over: Partial<{ source: unknown; origin: string }> = 
 const ok = (data: unknown) => parseAppMessage(ev(data), win, "http://127.0.0.1:7410");
 
 describe("bridge message validation", () => {
+  it("accepts a forwarded shell shortcut only by its reserved name", () => {
+    expect(ok({ mini: 1, type: "shell.key", combo: "Mod+K" })).toEqual({ type: "shell.key", combo: "Mod+K" });
+    expect(ok({ mini: 1, type: "shell.key", combo: "Mod+W" })).toBeNull();
+    expect(ok({ mini: 1, type: "shell.key" })).toBeNull();
+  });
   it("accepts only the frame we created", () => {
     expect(parseAppMessage(ev({ mini: 1, type: "hello" }, { source: {} }), win)).toBeNull();
     expect(parseAppMessage(ev({ mini: 1, type: "hello" }, { source: null }), null)).toBeNull();

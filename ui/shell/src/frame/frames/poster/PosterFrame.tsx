@@ -14,6 +14,7 @@ import { focused, itemTitle } from "../../../state/store";
 import { UpdateButton } from "../../UpdateButton";
 import { WindowCaption } from "../../WindowCaption";
 import { AccountMenuButton, attention, closeEntry, MoreActionsButton, openPalette, trafficProps, useAppButton, useNewActionOf, useSplit } from "../actions";
+import { FrameMenuButton } from "../FrameMenu";
 import { reduceDrawer, type DrawerEvent } from "../drawer";
 import { FrameField } from "../FrameField";
 import { useIndicator } from "../indicator";
@@ -222,6 +223,7 @@ function Field() {
             Search {palette}
           </button>
           <InboxButton class="po-inbox" size={16}>Inbox</InboxButton>
+          <FrameMenuButton class="po-key">Layout</FrameMenuButton>
         </div>
       </div>
     </nav>

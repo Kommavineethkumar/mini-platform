@@ -25,6 +25,7 @@ import { Overlays } from "./FrameOverlays";
 import { AppFrame } from "./AppFrame";
 import { CorePage } from "./CorePage";
 import { launcherOpen, toggleLauncher } from "../state/launcher";
+import { shellKeyOf, type ShellKey } from "@mini/types/shellKeys";
 
 import { Panes, isInteracting } from "./Panes";
 import { FrameLayer } from "./layer/FrameLayer";
@@ -55,10 +56,23 @@ import { comboOf, handleLayoutEditKey, phase as layoutEditPhase, wireLayoutEdit 
 import { wireSharedLayouts } from "../state/sharedLayouts";
 import { whenIdle } from "../state/idle";
 import { wireFrameLink } from "./layoutEdit/frameLink";
+import { handleCentrally } from "./bridge";
 import { isQuickStyleKey, toggleQuickStyle } from "../state/quickStyle";
 import { LayoutEditHost } from "./layoutEdit/LayoutEditHost";
 
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+
+/** The shell's reserved global shortcuts (@mini/types/shellKeys): pressed in the shell, or in an app frame and forwarded as `shell.key`. */
+function runShellKey(k: ShellKey) {
+  if (k === "Mod+K") paletteOpen.value = !paletteOpen.value;
+  else if (k === "Mod+Shift+A") toggleLauncher();
+  else if (k === "Mod+,") openCore("settings");
+  else if (k === "Mod+/") shortcutsOpen.value = !shortcutsOpen.value;
+  else if (k === "Mod+\\") toggleSidebar();
+}
+// Keyboard focus in an app frame keeps keydown from the shell's window; the frame's SDK runtime forwards the reserved
+// combos instead. Not while the layout editor is on: its keys come first in the shell too.
+function wireShellKeys() { handleCentrally("shell.key", (_ctx, msg) => { if (layoutEditPhase.peek() === "off") runShellKey(msg.combo); }); }
 const desktop = !!(window as any).__MINI__?.token;
 /** macOS draws its traffic lights over the top-left corner of the window; Windows and Linux keep a native title bar. The room
  * kept for them (`.traffic`) is trafficRoom(), read at render: it is released in full screen, where they are hidden. */
@@ -195,15 +209,12 @@ function useGlobalKeys() {
       }
       if (!mod || e.altKey) return;
       const k = e.key;
-      if (k === "k" || k === "K") { stop(); paletteOpen.value = !paletteOpen.value; }
-      else if ((k === "a" || k === "A") && e.shiftKey) { stop(); toggleLauncher(); }
+      const shellKey = shellKeyOf(e, isMac);
+      if (shellKey) { stop(); runShellKey(shellKey); }
       else if ((k === "f" || k === "F") && e.shiftKey) { if (layoutMode.value === "shell") { stop(); toggleSkin(); } }
       // Not Backquote: ⌘` and ⌘~ cycle the app's windows on macOS and must stay the system's.
       else if ((k === "m" || k === "M") && e.shiftKey) { stop(); toggleRuntimeSwitcher(); }
-      else if (k === "\\") { stop(); toggleSidebar(); }
       else if (k === "1" || k === "2" || k === "3") { stop(); setMode(Number(k) as 1 | 2 | 3); }
-      else if (k === ",") { stop(); openCore("settings"); }
-      else if (k === "/") { stop(); shortcutsOpen.value = !shortcutsOpen.value; }
       else if ((k === "w" || k === "W") && e.shiftKey) { stop(); closeThisWindow(); }
       else if (k === "w" || k === "W") { stop(); runCommandSoon("closeView"); }
     };
@@ -221,7 +232,7 @@ function useGlobalKeys() {
 export { Overlays };
 export function Frame() {
   useGlobalKeys();
-  useEffect(() => { wireLayoutMode(); wireStageMode(); wireLayoutEdit(); wireFrameLink(); }, []);
+  useEffect(() => { wireLayoutMode(); wireStageMode(); wireLayoutEdit(); wireFrameLink(); wireShellKeys(); }, []);
   // The team's layout is read from the host and lands after the first screen either way: its wiring waits for a quiet
   // moment, so the app on screen has the main thread and the connections first.
   useEffect(() => whenIdle(wireSharedLayouts), []);

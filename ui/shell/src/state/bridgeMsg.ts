@@ -8,6 +8,7 @@ import { parseEngineAction } from "./engineActions";
 import { parseTabDrag } from "./tabDrop";
 import { parseMicMessage, type MicMessage } from "./mic";
 import { parseToolbarState, type ToolbarState } from "@mini/types/toolbar";
+import { isShellKey, type ShellKey } from "@mini/types/shellKeys";
 import { LAYOUT_EDIT_APP_TYPES, LAYOUT_EDIT_KEYS, LIMITS as EDIT_LIMITS, isAutoRegion, isRegionId, sanitizeOverride, type LayoutEditFromApp, type RegionInfo, type Sides } from "@mini/types/layoutEdit";
 import { isSiteKey, type SiteLayoutFromBrowser } from "./layoutEditSites";
 
@@ -35,6 +36,8 @@ export type AppMessage =
   | { type: "openView"; app?: string; view: string; slot?: Slot; params?: unknown; context?: Context; instance?: string; newInstance?: boolean }
   | { type: "toast"; text: string; action?: string }
   | { type: "focus" }
+  // One of the shell's reserved global shortcuts, pressed in the frame (@mini/types/shellKeys); the name only, never the key event.
+  | { type: "shell.key"; combo: ShellKey }
   | { type: "requestRect"; id?: string }
   | { type: "occlude"; on: boolean }
   | { type: "selection"; text: string; rect?: { x: number; y: number; w: number; h: number }; editable?: boolean; url?: string; title?: string; private?: boolean }
@@ -208,6 +211,8 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       return typeof d.complete === "boolean" ? { type: "handoff.mode", complete: d.complete } : null;
     case "focus":
       return { type: "focus" };
+    case "shell.key":
+      return isShellKey(d.combo) ? { type: "shell.key", combo: d.combo } : null;
     case "requestRect":
       return { type: "requestRect", id };
     case "occlude": // pop-up room over the app's native pages (CONTRACT § 5)

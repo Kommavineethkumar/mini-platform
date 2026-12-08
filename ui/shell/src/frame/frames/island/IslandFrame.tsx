@@ -16,6 +16,7 @@ import { hostedBands } from "../../../state/toolbar";
 import { UpdateButton } from "../../UpdateButton";
 import { WindowCaption } from "../../WindowCaption";
 import { AccountMenuButton, attention, closeEntry, MoreActionsButton, openPalette, useAppButton, useNewActionOf, useSplit, WindowBand } from "../actions";
+import { FrameMenuButton } from "../FrameMenu";
 import { FrameField } from "../FrameField";
 import { focusedRows, frameApps, frameContextName, frameLists, frameUserName, rowState, viewTitle, type ChromeApp, type ChromeList } from "../model";
 import type { FrameDef, PaneHeadProps } from "../registry";
@@ -259,6 +260,7 @@ function Island() {
               <Icon name="split" size={18} />
             </button>
           )}
+          <FrameMenuButton class="frame-hit is-ib"><Icon name="layers" size={18} /></FrameMenuButton>
           <MoreActionsButton class="frame-hit is-ib">
             <Icon name="more" size={18} />
           </MoreActionsButton>

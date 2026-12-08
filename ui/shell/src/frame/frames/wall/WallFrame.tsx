@@ -13,6 +13,7 @@ import { apps as installed, focused, itemTitle } from "../../../state/store";
 import { UpdateButton } from "../../UpdateButton";
 import { WindowCaption } from "../../WindowCaption";
 import { AccountMenuButton, attention, closeEntry, MoreActionsButton, openPalette, trafficProps, useAppButton, useNewActionOf, useSplit } from "../actions";
+import { FrameMenuButton } from "../FrameMenu";
 import { FrameField } from "../FrameField";
 import { InboxButton } from "../../Inbox";
 import { useIndicator } from "../indicator";
@@ -149,6 +150,7 @@ function Wall() {
           </span>
         </AccountMenuButton>
         <InboxButton class="frame-hit wall-bell" size={16} />
+        <FrameMenuButton class="frame-hit wall-bell"><Icon name="layers" size={16} stroke={1.6} /></FrameMenuButton>
         <button type="button" class="frame-hit wall-key" aria-label="Search everything" title={`Search everything (${palette})`} onClick={openPalette}>
           <kbd>{palette}</kbd>
         </button>

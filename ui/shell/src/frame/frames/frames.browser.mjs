@@ -923,7 +923,7 @@ CASES.poster = async (page, width) => {
   });
   problems.push(...await assertMoreActions(page, width, '.po-band[data-app="browser"]'));
   // The palette is square, as the mock's popovers are.
-  const key = page.locator('.po-field .po-key');
+  const key = page.locator('.po-field .po-key[aria-label="Search everything"]');
   if (await key.evaluate((el) => el.getClientRects().length > 0 && !el.closest('[inert]'))) await key.click();
   else await page.keyboard.press('ControlOrMeta+k');
   const pal = page.locator('.palette');
