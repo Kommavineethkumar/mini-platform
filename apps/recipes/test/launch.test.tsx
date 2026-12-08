@@ -7,6 +7,7 @@ import { BUILTIN } from "../src/core";
 import { api } from "../src/ui/api";
 import { App } from "../src/ui/App";
 import { Sidebar } from "../src/ui/Sidebar";
+import { RoutineSheet } from "../src/ui/RoutineSheet";
 
 const refresh = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock("../src/ui/parts", async (load) => {
@@ -150,5 +151,40 @@ it("lets the user retry a failed recipe without retrying it automatically", asyn
     expect(run.mock.calls[1]).toEqual(run.mock.calls[0]);
   } finally {
     await v.close();
+  }
+});
+
+
+it("claims one routine save before a same-turn Run now click", async () => {
+  let reject!: (cause: Error) => void;
+  const pending = new Promise<never>((_, no) => { reject = no; });
+  void pending.catch(() => {});
+  vi.spyOn(mini, "settings", "get").mockReturnValue({});
+  const save = vi.spyOn(api, "saveRoutine").mockReturnValue(pending);
+  const fire = vi.spyOn(api, "fire").mockRejectedValue(new Error("Fixture only; no routine ran"));
+  vi.spyOn(api, "bots").mockResolvedValue([]);
+  const onClose = vi.fn(), onSaved = vi.fn();
+  const root = document.createElement("div");
+  document.body.append(root);
+  const recipe = BUILTIN.find((r) => r.id === "summarise-page")!;
+  const button = (label: string) => [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === label)!;
+  try {
+    await act(() => render(<RoutineSheet recipe={recipe} presetInputs={{ url: "https://example.org/fixture" }}
+      actions={[]} installed={new Set()} onClose={onClose} onSaved={onSaved} />, root));
+    const name = root.querySelector<HTMLInputElement>('input[type="text"]')!;
+    await act(() => { name.value = "Fixture review"; name.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(() => { button("Save").click(); button("Run now").click(); });
+    expect(save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ label: "Fixture review" }));
+    expect(fire).not.toHaveBeenCalled();
+    await act(async () => { reject(new Error("Fixture refused the save")); });
+    expect(fire).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(name.value).toBe("Fixture review");
+    expect(root.textContent).toContain("Fixture refused the save");
+    expect(button("Save").disabled).toBe(false);
+  } finally {
+    await act(async () => { render(null, root); reject(new Error("Fixture cleanup")); });
+    root.remove();
   }
 });
