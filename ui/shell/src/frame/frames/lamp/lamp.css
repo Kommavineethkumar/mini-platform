@@ -209,3 +209,8 @@
 :root[data-frame="lamp"][data-overlays-lifted]:not([data-transparency="reduced"]):not([data-contrast="more"]) :is(.mini-menu, .mini-toast, .palette, .collab-pop, .mini-dialog, .mini-sheet) {
   --mat-thin: var(--raised); --mat-regular: var(--raised); --mat-chrome: var(--raised); --menu-bg: var(--raised);
 }
+
+/* Pressed (mouse down, finger down) reads one step past hover: the drawn square darkens to the hairline colour. */
+:root[data-frame="lamp"] :is(.lamp-rb, .lamp-ib, .lamp-x):active::after { background: color-mix(in srgb, var(--ink) 16%, var(--field)); }
+:root[data-frame="lamp"] .lamp-hit:active { color: var(--muted); }
+:root[data-frame="lamp"] .lamp-me:active .lamp-av { background: color-mix(in srgb, var(--ink) 16%, var(--lamp-line)); }

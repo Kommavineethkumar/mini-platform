@@ -301,3 +301,8 @@
 :root[data-frame="island"][data-overlays-lifted]:not([data-transparency="reduced"]):not([data-contrast="more"]) :is(.mini-menu, .mini-toast, .palette, .collab-pop, .mini-dialog, .mini-sheet) {
   --mat-thin: var(--raised); --mat-regular: var(--raised); --mat-chrome: var(--raised); --menu-bg: var(--raised);
 }
+
+/* Pressed reads one step past hover: the round fill doubles. */
+:root[data-frame="island"] { --is-press: color-mix(in srgb, var(--ink) 14%, transparent); }
+:root[data-frame="island"] :is(.is-ib:not(:disabled), .is-add, .is-x):active::after { background: var(--is-press); }
+:root[data-frame="island"] :is(.is-pl, .is-me, .is-key):active { background: var(--is-press); }
