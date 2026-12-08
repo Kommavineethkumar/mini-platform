@@ -5,8 +5,7 @@
   gap: var(--sp-35);
 }
 .studio-projects,
-.studio-helper > div,
-.canvas-toolbar {
+.studio-helper > div {
   display: flex;
   align-items: center;
   gap: var(--sp-2);
