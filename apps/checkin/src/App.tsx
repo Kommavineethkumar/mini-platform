@@ -192,6 +192,16 @@ export function App() {
       setHealth(draft.suggestedHealth);
     });
   };
+  const pullSources = () => {
+    const scope = contextRevision.current;
+    return run(async () => {
+      const sources = await gather(client, ctx);
+      if (scope !== contextRevision.current) return;
+      setGathered(sources);
+      setPicked(new Set(sources.items.filter(selectedByDefault).map(i => i.key)));
+      setMoved({});
+    });
+  };
   const shell = inShell();
   const viewTitle = mode === "gates" ? (chosen ? `Release gates · ${chosen.title}` : "Release gates") : mode === "check" ? "Weekly check" : APP_NAME;
   useEffect(() => { setTitle(viewTitle); }, [viewTitle]);
@@ -203,7 +213,7 @@ export function App() {
       <div class="composer stack" data-mini-region="composer" data-mini-region-label="Check-in form">
       <div class="actions"><Button disabled={busy} onClick={() => void draftFromTasks()}>Draft from my tasks</Button>
       <Button onClick={() => mini.ui.openView({ app: "dev.mini.agent", view: "panel", slot: "sidebar-panel", params: { prompt: `Refine this check-in while preserving its meaning:\n\n${markdown(form)}`, send: false, source: "checkin" } })}>Ask Agent to refine</Button></div>
-      <div class="actions"><Button disabled={busy} onClick={() => void run(async () => { const g = await gather(client, ctx); setGathered(g); setPicked(new Set(g.items.filter(selectedByDefault).map(i => i.key))); setMoved({}); })}>Pull from sources</Button></div>
+      <div class="actions"><Button disabled={busy} onClick={() => void pullSources()}>Pull from sources</Button></div>
       {gathered ? <section class="stack" aria-label="Draft sources">
         <p class="muted">Nothing is shared unless you pick it.</p>
         {(Object.keys(sourceLabel) as SourceId[]).map(id => { const items = gathered.items.filter((i: Candidate) => i.source === id), n = items.filter(i => picked.has(i.key)).length; return <div role="group" aria-label={`${sourceLabel[id]}, ${items.length} ${items.length === 1 ? "item" : "items"}, ${n} selected`} class="stack" key={id}>

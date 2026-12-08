@@ -92,6 +92,35 @@ it.each(["success", "failure"])("ignores task draft %s from the previous workspa
   expect(mocks.store.size).toBe(0);
 });
 
+it("ignores pulled draft sources that arrive after a workspace switch", async () => {
+  await act(async () => { render(<App />, host); });
+  const board = await mocks.call();
+  let finish!: (value: typeof board) => void;
+  mocks.call.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  const button = (text: string) => [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === text)!;
+  await act(() => button("Pull from sources").click());
+  await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
+
+  await act(() => { listeners.get("context")?.({ workspace: "local:two" }); });
+  const completed = host.querySelector("textarea")!;
+  await act(() => {
+    completed.value = "New workspace draft";
+    completed.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+
+  await act(async () => { finish({ ...board, tasks: [{ ...board.tasks[0]!, title: "Previous workspace source" }] }); });
+  await vi.waitFor(() => expect(button("Pull from sources").disabled).toBe(false));
+  expect(host.querySelector('[aria-label="Draft sources"]')).toBeNull();
+  expect(host.textContent).not.toContain("Previous workspace source");
+  expect(completed.value).toBe("New workspace draft");
+
+  await act(() => button("Pull from sources").click());
+  await vi.waitFor(() => expect(host.querySelector('[aria-label="Draft sources"]')?.textContent).toContain("Done work"));
+  expect(host.textContent).not.toContain("Previous workspace source");
+  expect(completed.value).toBe("New workspace draft");
+  expect(mocks.store.size).toBe(0);
+});
+
 it("keeps an explicitly chosen health when a task draft arrives late", async () => {
   await act(async () => { render(<App />, host); });
   const board = await mocks.call();
