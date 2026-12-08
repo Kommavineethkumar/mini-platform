@@ -56,7 +56,7 @@ function Row({ c, s, it }: { c: Controller; s: UiState; it: MemoryItem }) {
           {it.author === "dream" && <Pill kind="neutral">Tidied</Pill>}
           {it.status === "dormant" && <Pill kind="neutral" icon="clock">Faded</Pill>}
           {it.status === "superseded" && <Pill kind="neutral">Replaced</Pill>}
-          {it.conflictWith?.length ? <Pill kind="warn" icon="alert">May disagree with another note</Pill> : null}
+          {it.conflictWith?.length ? <Pill kind="warn" icon="warn">May disagree with another note</Pill> : null}
         </div>
         <div class="mem-sub">{sourceLine(it, chat)}{it.type === "episode" ? ` · ${daysLeft(it)}` : ""}</div>
         {it.why && <div class="mem-sub">{it.why}</div>}
