@@ -233,6 +233,19 @@ describe("Deleting from the chat list", () => {
     expect([...(dialog?.querySelectorAll("button") ?? [])].map((b) => b.textContent?.trim())).toEqual(["Delete chat", "Cancel"]);
   });
 
+  it("runs one explicit chat deletion for two confirm clicks in the same tick", async () => {
+    const { c } = await setup();
+    const cv: ConversationSummary = { id:"conv_fixture", title:"Synthetic chat", updatedAt:1 };
+    const remove = vi.spyOn(c, "remove").mockResolvedValue({ forgotten:0, filesDeleted:0, filesAsked:0, filesKept:0 });
+    const close = vi.fn();
+    await act(() => render(<DeleteConfirm c={c} cv={cv} running={false} onClose={close} />, root));
+    await settle();
+    const confirm = button("Delete chat")!;
+    await act(() => { confirm.click(); confirm.click(); });
+    expect(remove).toHaveBeenCalledExactlyOnceWith(cv.id, expect.any(Object));
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
   it("says a run is stopped first while one is going", async () => {
     const { c } = await setup();
     const cv: ConversationSummary = { id: "conv_plain", title: "Notes", updatedAt: 1 };
