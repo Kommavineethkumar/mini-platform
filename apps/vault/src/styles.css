@@ -157,39 +157,6 @@ h1, h2, h3, p { margin: 0; }
 .danger-text { color: var(--danger-ink); }
 .danger-text:hover { background: var(--danger-wash); color: var(--danger-ink); }
 
-/* Notices */
-.notice {
-  background: var(--raised);
-  box-shadow: 0 0 0 1px var(--hair);
-  padding: var(--sp-25) var(--sp-3);
-  border-radius: var(--r-md);
-  font-size: 12.5px;
-  color: var(--ink2);
-}
-.notice.state-notice {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--sp-25);
-  padding: var(--sp-35) var(--sp-4);
-}
-.notice.state-notice > svg {
-  color: var(--muted);
-  margin-top: 1px;
-  flex: none;
-}
-.notice.state-notice strong {
-  display: block;
-  font-size: var(--fs-body);
-  font-weight: var(--fw-semibold);
-  color: var(--ink);
-}
-.notice.state-notice p {
-  color: var(--muted);
-  font-size: var(--fs-sm);
-  line-height: 1.45;
-  margin-top: var(--sp-05);
-}
-
 /* Search + filter bar */
 .find {
   display: flex;

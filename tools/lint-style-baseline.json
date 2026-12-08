@@ -493,7 +493,7 @@
     },
     "apps/vault/src/styles.css": {
       "color": 1,
-      "fontSize": 16,
+      "fontSize": 15,
       "radius": 10,
       "spacing": 12,
       "shadow": 2

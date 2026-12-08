@@ -1,5 +1,5 @@
 import "@mini/kit";
-import { EmptyPanel, Icon, IconSwapButton, ProgressRing, inShell } from "@mini/kit";
+import { Banner, Button, EmptyPanel, Icon, IconSwapButton, ProgressRing, inShell } from "@mini/kit";
 import { mini, type VaultItemMeta } from "@mini/sdk";
 import { render } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -367,17 +367,15 @@ export function App() {
           </div>
         </div>
 
-        {vault.status !== "unlocked" && <div class={`notice state-notice ${vault.status}`} role="status">
-          <Icon name={vault.status === "locked" ? "lock" : "shield"} size={18} />
-          <div>
-            <strong>{notice.title}</strong>
-            <p>{notice.body}</p>
-            {vault.status === "declined" && <button type="button" class="secondary-button" onClick={() => { setVault({ status: "connecting", items: [] }); void refresh(); }}>Try again</button>}
-          </div>
-        </div>}
+        {vault.status !== "unlocked" && (
+          <Banner role="status" icon={vault.status === "locked" ? "lock" : "shield"} title={notice.title}
+            action={vault.status === "declined" ? <Button size="sm" onClick={() => { setVault({ status: "connecting", items: [] }); void refresh(); }}>Try again</Button> : undefined}>
+            {notice.body}
+          </Banner>
+        )}
 
-        {waiting && vault.status === "unlocked" && <div class="notice" role="status">Waiting for your approval in Mini. Open Requests in Mini and choose Allow.</div>}
-        {message && <div class="notice" role="status">{message}</div>}
+        {waiting && vault.status === "unlocked" && <Banner role="status">Waiting for your approval in Mini. Open Requests in Mini and choose Allow.</Banner>}
+        {message && <Banner role="status">{message}</Banner>}
 
         <div class="find">
           <label class="search">
