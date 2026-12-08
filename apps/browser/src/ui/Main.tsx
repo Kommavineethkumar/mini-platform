@@ -1,6 +1,6 @@
 import { computed, effect, signal, untracked, useComputed } from "@preact/signals";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Icon, IconButton, MenuItem, MenuSep, Pill, Spinner } from "@mini/kit";
+import { Banner, Button, Icon, IconButton, MenuItem, MenuSep, Pill, Spinner } from "@mini/kit";
 import { isReadable, type Article } from "../core/reader";
 import { findBookmark } from "../core/bookmarks";
 
@@ -645,23 +645,19 @@ export function Main() {
       {mode.value === "iframe" && web && !standalone && !offscreenTab && (() => {
         const alt = engineList.value.find((e) => e.available && !e.builtIn);
         return (
-          <div class="br-note">
-            <Icon name="info" size={13} />
-            <span style={{ flex: 1 }}>
-              Preview mode: pages open in a frame. Some sites refuse to be embedded, and the page can't be read or searched.{alt ? ` Switch to ${shortName(alt)} for full browsing here.` : " The Mini desktop app shows them natively."}
-            </span>
-            {alt && tab && (!tab.agent || tab.control === "person") && (
-              <Button size="sm" kind="ghost" onClick={() => void requestEngine(tab.id, alt.id).catch((e) => quietToast((e as Error).message))}>
-                {usable(alt) ? `Switch to ${shortName(alt)}` : `Download ${shortName(alt)}`}
-              </Button>
-            )}
-          </div>
+          <Banner class="br-note" layout="bleed" role="note" action={alt && tab && (!tab.agent || tab.control === "person") ? (
+            <Button size="sm" kind="ghost" onClick={() => void requestEngine(tab.id, alt.id).catch((e) => quietToast((e as Error).message))}>
+              {usable(alt) ? `Switch to ${shortName(alt)}` : `Download ${shortName(alt)}`}
+            </Button>
+          ) : undefined}>
+            Preview mode: pages open in a frame. Some sites refuse to be embedded, and the page can't be read or searched.{alt ? ` Switch to ${shortName(alt)} for full browsing here.` : " The Mini desktop app shows them natively."}
+          </Banner>
         );
       })()}
       {mode.value === "iframe" && web && standalone && (
-        <div class="br-note"><Icon name="info" size={13} />Dev preview: some sites block embedding in a frame.</div>
+        <Banner class="br-note" layout="bleed" role="note">Dev preview: some sites block embedding in a frame.</Banner>
       )}
-      {note && <div class="br-note" role="status"><Icon name="info" size={13} /><span style={{ flex: 1 }}>{note}</span><IconButton icon="x" label="Dismiss" size={12} onClick={() => setNote(null)} /></div>}
+      {note && <Banner class="br-note" layout="bleed" role="status" onDismiss={() => setNote(null)}>{note}</Banner>}
 
       {tab?.agent && <ControlBar tab={tab} />}
       {tab && !tab.agent && <PersonalTabBar tab={tab} />}
