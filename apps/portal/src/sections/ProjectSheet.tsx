@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Field, IconButton, KV, Pill, Section, SegBar, Select, Sheet, Tabs, TextArea, Who, ago } from "@mini/kit";
 import * as api from "../portal";
+import { toPortalError } from "../host";
 import { Async, EmptyState, Note, confirmDialog, run, toast, useBusy, useResource } from "../kitx";
 import { useSession } from "../session";
 import {
@@ -233,25 +234,44 @@ function CheckInDialog({ row, onClose, onPosted }: { row: ProjectRow; onClose: (
   const [show, setShow] = useState(false);
   const [secret, setSecret] = useState(false);
   const [busy, wrap] = useBusy();
+  const [confirmation, setConfirmation] = useState<{ recent?: ProjectUpdate[]; error?: boolean } | null>(null);
   const posting = useRef(false);
   const active = useRef(true);
-  useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
+  useLayoutEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
   const errors = updateErrors({ health, title, body });
   const dismiss = () => { if (!posting.current) onClose(); };
+  const checkRecent = async () => {
+    if (posting.current || !confirmation) return;
+    posting.current = true;
+    setConfirmation({});
+    try {
+      await wrap(async () => {
+        try {
+          const recent = await api.projectUpdates(row.projectId!);
+          if (active.current) setConfirmation({ recent: recent.slice(0, 3) });
+        } catch {
+          if (active.current) setConfirmation({ error: true });
+        }
+      });
+    } finally { posting.current = false; }
+  };
   const post = async () => {
-    if (posting.current) return;
+    if (posting.current || (confirmation && !confirmation.recent)) return;
     setShow(true);
     setSecret(false);
     if (Object.keys(errors).length) return;
     posting.current = true;
+    setConfirmation(null);
     try {
       await wrap(async () => {
         try {
           await api.postProjectUpdate(row.projectId!, { health, body: body.trim(), ...(title.trim() ? { title: title.trim() } : {}) });
         } catch (e) {
           if (!active.current) return;
+          const error = toPortalError(e);
           if (api.isSecretDetected(e)) setSecret(true);
-          else toast((e as Error).message, "error");
+          else if (!error.status || error.status === 408 || error.status >= 500 || error.code === "timeout") setConfirmation({});
+          else toast(error.message, "error");
           return;
         }
         if (!active.current) return;
@@ -263,7 +283,17 @@ function CheckInDialog({ row, onClose, onPosted }: { row: ProjectRow; onClose: (
 
   return (
     <Dialog title={`Check in on ${row.name}`} sub="Everyone in the project sees it. It sets the project's health unless a manager set it directly." width={540} onClose={dismiss}
-      footer={<><Button disabled={busy} onClick={dismiss}>Cancel</Button><Button kind="primary" disabled={busy} onClick={() => void post()}>{busy ? "Posting…" : "Post check-in"}</Button></>}>
+      footer={<><Button disabled={busy} onClick={dismiss}>Cancel</Button><Button kind="primary" disabled={busy || (!!confirmation && !confirmation.recent)} onClick={() => void post()}>{confirmation?.recent ? "Post again" : busy && !confirmation ? "Posting…" : "Post check-in"}</Button></>}>
+      {confirmation && <div class="portal-fieldset">
+        <p role="status">Portal did not confirm this check-in. Your draft is still here. Check recent posts before trying again.</p>
+        <Button disabled={busy} onClick={() => void checkRecent()}>{busy ? "Checking…" : "Check recent posts"}</Button>
+        {confirmation.error && <p role="alert">Could not load recent check-ins. Your draft has not been resent.</p>}
+        {confirmation.recent && (confirmation.recent.length ? <>
+          <p>These are recent posts, not a receipt. Posting again could create a duplicate.</p>
+          <ul aria-label="Recent check-ins">{confirmation.recent.map((update) =>
+            <li key={update.id}><UpdateBody u={update} /><small>{fmtTime(update.createdAt)}</small></li>)}</ul>
+        </> : <p>No recent check-ins were returned. That doesn't prove this post wasn't recorded.</p>)}
+      </div>}
       <fieldset class="portal-fieldset" disabled={busy}>
         <legend class="lbl">Health</legend>
         <div class="portal-toolbar" role="radiogroup" aria-label="Health">
