@@ -205,7 +205,7 @@ function Leaf() {
       <nav ref={nav} id={leafId} class="leaf" data-window-drag="" {...trafficProps()} aria-label="Apps and lists" data-mini-region="shell.sidebar" data-mini-region-label="Apps"
         data-open={narrow && open ? "" : undefined} inert={shut} onFocusOut={focusOut}>
         <button type="button" class="leaf-key" aria-label="Search everything" title={`Search everything (${palette})`} onClick={openPalette}>
-          <Icon name="search" size={15} stroke={1.8} />
+          <Icon name="search" size={18} stroke={1.7} />
           <span>Search everything</span>
           <kbd>{palette}</kbd>
         </button>
@@ -221,7 +221,7 @@ function Leaf() {
         </div>
         <div class="leaf-foot">
           <AccountMenuButton class="frame-hit leaf-me" label={`${name}${context ? `, ${context}` : ""}. Account and organisation`} title={name}>
-            <Icon name="user" size={18} stroke={1.6} />
+            <Icon name="user" size={18} stroke={1.7} />
             <span class="leaf-who">
               <span class="leaf-lb">{name}</span>
               {context && <span class="leaf-ctx">{context}</span>}

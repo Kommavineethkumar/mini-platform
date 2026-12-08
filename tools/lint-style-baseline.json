@@ -585,7 +585,7 @@
       "zIndex": 2
     },
     "ui/shell/src/frame/frames/island/island.css": {
-      "fontSize": 10,
+      "fontSize": 8,
       "radius": 5,
       "spacing": 7,
       "shadow": 4,
@@ -599,9 +599,8 @@
       "zIndex": 3
     },
     "ui/shell/src/frame/frames/leaf/leaf.css": {
-      "fontSize": 9,
-      "spacing": 3,
-      "shadow": 1,
+      "fontSize": 6,
+      "spacing": 1,
       "zIndex": 4
     },
     "ui/shell/src/frame/frames/poster/poster.css": {

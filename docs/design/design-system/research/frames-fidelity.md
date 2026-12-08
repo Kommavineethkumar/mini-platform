@@ -283,3 +283,70 @@ None. No CASES entry pins a number I changed (row height 36 and hit sizes are un
 
 ## Verified vs inferred
 Verified by measurement (Playwright, computed style and rects): every row in the table except as noted below; dark-mode hub/card/row colours and shadows; 390px card/arc/row geometry. The status chip was verified on a chip injected into the lab head with the real classes (the lab cannot make Browser "working" without code). Inferred by reading CSS only: hover fills for `.side` and `.x`, the .15s colour/fill eases (the transition lists show in computed style, hover itself not triggered), reduced-motion and forced-colours rules (unchanged), coarse-pointer status chip (`inset: calc((var(--hit) - 32px)/2) 0` keeps the drawn chip at 32px).
+
+
+---
+
+# Leaf (Pencil)
+
+# Leaf frame vs Pencil mock — fidelity report
+Files edited: ui/shell/src/frame/frames/leaf/leaf.css, LeafFrame.tsx (icon sizes only). Not committed. The leaf-strip ::before margin line (from --frame-traffic-top) is kept.
+Method: Playwright, getBoundingClientRect/getComputedStyle on mapped elements, mock (file://ui/mock/designs/pencil.html, localStorage mini.core.theme) vs lab (?pack=pencil&panes=1), 1280 light+dark, and 390 narrow. Scripts: scratchpad/leafm/{m,d,n}.mjs.
+
+## Measured (before -> after; mock value)
+| Property | Element | Before | After | Mock |
+|---|---|---|---|---|
+| width | key / rows / foot | 196 | 200 | 200 |
+| y | search key | 30 | 14 | 14 |
+| icon | key svg | 15 | 18 | 18 |
+| colour | section h3 | --faint (110,103,93) | --muted (88,82,74) | ink2 |
+| margin-right | .leaf-add | -6 | -4 | -4 |
+| gap | .leaf-hit | 8 | 10 | 10 |
+| label | .leaf-lb | block, no padding, h 26.3 | 2/0/4 padding, as wide as words, h 27.69 | 27.69 |
+| foot | .leaf-me | h 44 in 53 foot | 51 inside 52 foot (border incl.) | 52 |
+| name size | .leaf-me | 13.5 | 14 | 14 |
+| head height | .leaf-head | 54 | 48 | 48 |
+| ttl y / line-height | .leaf-ttl | 19.13 / 21.75 | 15.38 / 23.25 | 15.38 / 23.25 |
+| title gap | .leaf-ttl | 6 | 10 | 10 |
+| crumb colour | | muted | faint | ink3 |
+| tools gap | .leaf-tools | 2 | 0 | 0 |
+| bar | .leaf-bar | y54 h51, field 680 centred | y48 h44, field full width | y48 h44 |
+| drawer shadow (narrow) | .leaf | 40px 0 80px -40px | none | none |
+Dark mode: all colours equal after the fixes.
+
+## Fixes
+- Leaf padding: 16px extra top removed (now only --frame-traffic-top); right inset 16 (--sp-4) instead of per-item 20 margins (key margin, .leaf-run padding-right, .leaf-foot margin-right removed).
+- Key text --fs-lead (15), kbd --fs-sm, foot name --fs-title; Icon search 18/1.7, user 18/1.7 (mock stroke 1.7).
+- h3 colour muted; add margin calc(var(--sp-1) * -1); hit gap --sp-25.
+- .leaf-hit .leaf-lb: flex 0 1 auto, padding var(--sp-05) 0 var(--sp-1), line-height --leaf-lh, so the wave under it sits where the mock's does.
+- Foot: border-box, me stretches (height:auto; frame-hit sets a fixed --hit height otherwise).
+- Head: border-box (the mock's min-height 48 includes the 6px top padding); ttl gap --sp-25, line-height --leaf-lh; crumb faint; tools gap 0.
+- Bar: no bottom padding; field flex:1 full width, border-box, focus = ink underline + 0 var(--bw) 0 var(--ink) shadow (mock .rule:focus-within; was accent), transitions .15s.
+- --leaf-ease now var(--ease) (identical curve).
+- Narrow drawer shadow removed (mock has none) — net shadow count in leaf.css is down 1, up 1 (field focus), so budget unchanged.
+
+## New custom properties
+- --leaf-lh: 1.55 (in :root[data-frame="leaf"]). Why no token: mock body line-height 1.55; kit steps are 1.45/1.65.
+
+## Radius-scalar decisions
+None needed. Leaf has no border-radius values of its own; the mock radius (--m-r 4px) is used only on buttons by core. Measured .model/.go radius 2.1px in lab comes from the shared FrameField/frame-hit (pencil scalar 0.35 × 6px) — left alone.
+
+## Pack changes proposed (pencil/theme.json, not made)
+- Tracking: the shell base sets --track-body: -.004em (letter-spacing -0.052px at 13px); the mock has letter-spacing normal everywhere. Set --track-body: 0 for pencil (affects all text width by ~1%).
+- Body line height: mock 1.55 vs kit --lh 1.45 for the whole page (stage/app text too). Could be a pack --lh: 1.55; I only applied it to the leaf's labels and title.
+
+## Shared-file changes proposed
+- None required. tools/lint-baseline.json: no leaf entry found; nothing to change.
+
+## Remaining differences
+- Narrow drawer: mock opens at x=0 over the strip (300 wide); lab opens at x=44 beside the strip, so two margin lines show (44 and 344). Deliberate (macOS window buttons); left.
+- Browser pane chrome: mock has nav buttons (back/forward/reload) outside the field and star inside; lab FrameField puts buttons inside the field (shared FrameField, structure not CSS). Agent bar (bottom, 680 centred) not rendered by this frame.
+- Head background is --ground (opaque), mock transparent; same colour on the paper.
+- Transitions .15s have no kit duration token (nearest --dur-layout 140ms); left as literals.
+- kbd box height 17.4 vs 15 (line-height 1.45 vs normal); no visual difference.
+- Lab sample content differs from mock (label text, widths), so widths of labels/crumb differ; heights match.
+- Strip (narrow) vs mock .strip: mock icon at y8 only, lab strip full-height with background; not changed.
+
+## Verified vs inferred
+Verified by measurement: every row in the Measured table (light, dark, 1280); narrow drawer rects and shadow (390, opened by click).
+Inferred: wave position (matched label box; not pixel-diffed), hover/focus states (read from CSS, not triggered), coarse-pointer sizes, split (panes=2) seam, status/scrawl. Style lint, tests and typecheck not run (brief forbids).

@@ -8,7 +8,9 @@
 :root[data-frame="leaf"] {
   /* The frame option (state/frameOptions.ts) arrives as --fo-width. */
   --leaf-w: var(--fo-width, 236px); --leaf-row: 32px; --leaf-strip: 44px; --leaf-drawer: min(300px, calc(100vw - 44px));
-  --leaf-rule: var(--x-rule, var(--faint)); --leaf-ease: cubic-bezier(.2, .8, .2, 1);
+  --leaf-rule: var(--x-rule, var(--faint)); --leaf-ease: var(--ease);
+  /* The mock's body line height (1.55; the kit's steps are 1.45 and 1.65): sets how tall a label is, so where the wave under it sits. */
+  --leaf-lh: 1.55;
   --leaf-wave: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 6' preserveAspectRatio='none'%3E%3Cpath d='M1 3.4 C25 1.2 45 5 75 3 S125 4.6 155 2.6 S188 4 199 2.8' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E");
   --leaf-scrawl: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 60 8' preserveAspectRatio='none'%3E%3Cpath d='M1 6 L9 2 L15 6.5 L23 1.5 L30 6 L38 2.5 L45 6.5 L53 2 L59 5' fill='none' stroke='black' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E");
   --leaf-tick: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 14'%3E%3Cpath d='M1.5 7.8 L5.6 12 L14.6 2' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
@@ -31,7 +33,7 @@
 /* ───────────── the leaf: a column with a red margin line at its right edge ───────────── */
 :root[data-frame="leaf"] .leaf {
   position: absolute; z-index: 5; left: var(--safe-left, 0px); top: var(--safe-top, 0px); bottom: var(--safe-bottom, 0px);
-  display: flex; flex-direction: column; box-sizing: border-box; width: var(--leaf-w); padding: calc(16px + var(--frame-traffic-top, 0px)) 0 0 var(--sp-5);
+  display: flex; flex-direction: column; box-sizing: border-box; width: var(--leaf-w); padding: var(--frame-traffic-top, 0px) var(--sp-4) 0 var(--sp-5);
   background: var(--ground);
 }
 /* The mock's .shell::after: the margin line, full height, 1.5px, a little faded, from 1px left of the leaf's edge (left: leaf - 1px),
@@ -43,21 +45,21 @@
 :root[data-frame="leaf"] .leaf-strip { display: none; }
 
 :root[data-frame="leaf"] .leaf-key {
-  display: flex; align-items: center; gap: var(--sp-25); flex: none; height: 48px; margin: var(--sp-35) var(--sp-5) var(--sp-15) 0; padding: 0;
+  display: flex; align-items: center; gap: var(--sp-25); flex: none; height: 48px; margin: var(--sp-35) 0 var(--sp-15); padding: 0;
   border: 0; border-bottom: 1px solid var(--leaf-rule); background: none; color: var(--muted);
-  font: inherit; font-size: calc(13px * var(--text-scale, 1)); text-align: left; cursor: pointer; transition: color .15s, border-color .15s;
+  font: inherit; font-size: var(--fs-lead); text-align: left; cursor: pointer; transition: color .15s, border-color .15s;
 }
 :root[data-frame="leaf"] .leaf-key:is(:hover, :focus-visible) { color: var(--ink); border-bottom-color: var(--sys-accent); outline: none; }
-:root[data-frame="leaf"] .leaf-key kbd { margin-left: auto; font-family: inherit; font-size: calc(12px * var(--text-scale, 1)); font-weight: var(--fw-medium); color: var(--faint); }
+:root[data-frame="leaf"] .leaf-key kbd { margin-left: auto; font-family: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--faint); }
 
-:root[data-frame="leaf"] .leaf-run { flex: 1; min-height: 0; padding-right: var(--sp-5); overflow-y: auto; scrollbar-width: none; }
+:root[data-frame="leaf"] .leaf-run { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; }
 :root[data-frame="leaf"] .leaf-run::-webkit-scrollbar { display: none; }
 :root[data-frame="leaf"] .leaf-sec ul { margin: 0; padding: 0; list-style: none; }
 :root[data-frame="leaf"] .leaf-h {
   display: flex; align-items: center; justify-content: space-between; height: 32px; margin: var(--sp-25) 0 0;
-  font-size: calc(12.5px * var(--text-scale, 1)); font-weight: var(--fw-semibold); letter-spacing: .02em; color: var(--faint);
+  font-size: calc(12.5px * var(--text-scale, 1)); font-weight: var(--fw-semibold); letter-spacing: .02em; color: var(--muted);
 }
-:root[data-frame="leaf"] .leaf-add { width: var(--hit, 28px); height: 28px; margin-right: -6px; color: var(--muted); }
+:root[data-frame="leaf"] .leaf-add { width: var(--hit, 28px); height: 28px; margin-right: calc(var(--sp-1) * -1); color: var(--muted); }
 :root[data-frame="leaf"] .leaf-add:is(:hover, :focus-visible) { color: var(--ink); }
 
 /* ───────────── the list: one ruled line each ───────────── */
@@ -65,7 +67,7 @@
   position: relative; display: flex; align-items: center; min-height: var(--leaf-row); border-bottom: 1px solid var(--hair, var(--line));
 }
 :root[data-frame="leaf"] .leaf-hit {
-  flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-2); height: var(--leaf-row); padding: 0;
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-25); height: var(--leaf-row); padding: 0;
   border: 0; background: none; color: var(--ink); font: inherit; font-size: calc(14px * var(--text-scale, 1)); text-align: left; cursor: pointer;
 }
 :root[data-frame="leaf"] .leaf-hit:focus-visible { outline: 2px solid var(--focus-ring, var(--sys-accent)); outline-offset: -2px; }
@@ -73,6 +75,8 @@
   position: relative; display: block; min-width: 0;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
+/* The label is as wide as its words (the wave under it is as wide as they are) and has room below for the wave. */
+:root[data-frame="leaf"] .leaf-hit .leaf-lb { flex: 0 1 auto; padding: var(--sp-05) 0 var(--sp-1); line-height: var(--leaf-lh); }
 :root[data-frame="leaf"] .leaf-hit:hover .leaf-lb { text-decoration: underline; text-decoration-color: var(--sys-accent); text-underline-offset: 4px; }
 :root[data-frame="leaf"] .leaf-row[data-st="new"] .leaf-lb { font-weight: var(--fw-semibold); }
 /* A chat's second text (when, or "Working"/"New reply"), written small at the right end of its line. */
@@ -120,12 +124,12 @@
 
 /* ───────────── the foot: the person ───────────── */
 :root[data-frame="leaf"] .leaf-foot {
-  flex: none; display: flex; align-items: center; min-height: 52px; margin-right: var(--sp-5); border-top: 1px solid var(--leaf-rule);
+  flex: none; display: flex; align-items: stretch; box-sizing: border-box; min-height: 52px; border-top: 1px solid var(--leaf-rule);
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 :root[data-frame="leaf"] .leaf-me {
-  display: flex; align-items: center; gap: var(--sp-25); width: 100%; height: 44px; padding: 0; border: 0; background: none;
-  color: var(--ink); font: inherit; font-size: calc(13.5px * var(--text-scale, 1)); text-align: left; cursor: pointer;
+  display: flex; align-items: center; gap: var(--sp-25); width: 100%; height: auto; padding: 0; border: 0; background: none;
+  color: var(--ink); font: inherit; font-size: var(--fs-title); text-align: left; cursor: pointer;
 }
 :root[data-frame="leaf"] .leaf-me svg { flex: none; width: 18px; height: 18px; color: var(--muted); }
 /* The name, and under it the active organisation or workspace, smaller. */
@@ -151,7 +155,6 @@
   :root[data-frame="leaf"] .leaf-cover[aria-expanded="true"] { color: var(--sys-accent); }
   :root[data-frame="leaf"] .leaf {
     left: calc(var(--safe-left, 0px) + var(--leaf-strip)); z-index: 7; width: var(--leaf-drawer);
-    box-shadow: 40px 0 80px -40px color-mix(in srgb, var(--ink) 22%, transparent);
     transform: translateX(-100%); visibility: hidden;
     transition: transform .28s var(--leaf-ease), visibility 0s .28s;
   }
@@ -162,16 +165,16 @@
 
 /* ───────────── a pane head: crumb and title, then the field's ruled line ───────────── */
 :root[data-frame="leaf"] .leaf-head {
-  display: flex; align-items: center; gap: var(--sp-3); min-height: 48px; padding: var(--sp-15) var(--sp-4) 0 var(--sp-6); background: var(--ground);
+  display: flex; align-items: center; gap: var(--sp-3); box-sizing: border-box; min-height: 48px; padding: var(--sp-15) var(--sp-4) 0 var(--sp-6); background: var(--ground);
 }
 :root[data-frame="leaf"] .leaf-ttl {
-  position: relative; display: flex; align-items: baseline; gap: var(--sp-15); min-width: 0; margin: 0;
-  font-size: calc(15px * var(--text-scale, 1)); font-weight: var(--fw-semibold); color: var(--ink); overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  position: relative; display: flex; align-items: baseline; gap: var(--sp-25); min-width: 0; margin: 0;
+  font-size: calc(15px * var(--text-scale, 1)); line-height: var(--leaf-lh); font-weight: var(--fw-semibold); color: var(--ink); overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
 }
-:root[data-frame="leaf"] .leaf-ttl [data-crumb] { font-weight: var(--fw-regular); color: var(--muted); }
+:root[data-frame="leaf"] .leaf-ttl [data-crumb] { font-weight: var(--fw-regular); color: var(--faint); }
 :root[data-frame="leaf"] .leaf-sl { color: var(--faint); font-weight: var(--fw-regular); }
 :root[data-frame="leaf"] .leaf-ttl .leaf-tick { align-self: center; margin: 0 var(--sp-05) 0 0; }
-:root[data-frame="leaf"] .leaf-tools { flex: none; display: flex; align-items: center; gap: var(--sp-05); margin-left: auto; }
+:root[data-frame="leaf"] .leaf-tools { flex: none; display: flex; align-items: center; margin-left: auto; }
 :root[data-frame="leaf"] .leaf-ib { --hit: 36px; --draw: 36px; color: var(--muted); }
 :root[data-frame="leaf"][data-pointer="coarse"] .leaf-ib { --hit: 44px; }
 :root[data-frame="leaf"] .leaf-ib:is(:hover, :focus-visible) { color: var(--ink); }
@@ -186,9 +189,9 @@
   -webkit-mask: var(--leaf-scrawl) center / 100% 100% no-repeat; mask: var(--leaf-scrawl) center / 100% 100% no-repeat;
   animation: leaf-scrawl 1.8s linear infinite;
 }
-:root[data-frame="leaf"] .leaf-bar { display: flex; justify-content: center; margin: 0 var(--sp-6); padding: 0 0 var(--sp-15); }
-:root[data-frame="leaf"] .leaf-field { display: flex; align-items: center; gap: var(--sp-05); min-width: 0; width: min(100%, 680px); height: 44px; border-bottom: 1px solid var(--leaf-rule); }
-:root[data-frame="leaf"] .leaf-field:focus-within { border-bottom-color: var(--sys-accent); }
+:root[data-frame="leaf"] .leaf-bar { display: flex; margin: 0 var(--sp-6); }
+:root[data-frame="leaf"] .leaf-field { display: flex; align-items: center; gap: var(--sp-05); box-sizing: border-box; min-width: 0; flex: 1; height: 44px; border-bottom: 1px solid var(--leaf-rule); transition: border-color .15s, box-shadow .15s; }
+:root[data-frame="leaf"] .leaf-field:focus-within { border-bottom-color: var(--ink); box-shadow: 0 var(--bw) 0 var(--ink); }
 
 @media (max-width: 390px) {
   :root[data-frame="leaf"] .leaf-head { padding-left: var(--sp-4); padding-right: var(--sp-2); }
