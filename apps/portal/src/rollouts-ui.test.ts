@@ -32,7 +32,7 @@ beforeEach(() => {
     if (method === "POST" && /\/rollouts\/pilot-1\/(pause|resume)$/.test(url)) {
       if (refuse) { stage = "stopped"; throw { code: "conflict", status: 409, message: "Another approver stopped this rollout." }; }
       stage = url.endsWith("/pause") ? "paused" : "pilot";
-      return {};
+      return { rollout: { id: "pilot-1", orgId: "org-1", subject: { kind: "app", id: "fixture.notes" }, toVersion: "2.0.0", stage } };
     }
     if (method !== "GET") throw new Error("Unexpected fixture mutation");
     if (url !== path) return { listings: [] };
@@ -135,6 +135,64 @@ it("requires confirmation for pause and resume and never promotes from these con
     ["fixture", "POST", "/rollouts/pilot-1/pause", {}],
     ["fixture", "POST", "/rollouts/pilot-1/resume", {}],
   ]);
+});
+
+it.each(["another rollout", "another version", "unchanged stage"])("does not claim a pause from an unmatched response (%s)", async (mismatch) => {
+  const original = fx.request.getMockImplementation()!;
+  fx.request.mockImplementation(async (account, method, target, body) => {
+    if (method !== "POST") return original(account, method, target, body);
+    return { rollout: { id: mismatch === "another rollout" ? "pilot-2" : "pilot-1", orgId: "org-1",
+      subject: { kind: "app", id: "fixture.notes" }, toVersion: mismatch === "another version" ? "3.0.0" : "2.0.0",
+      stage: mismatch === "unchanged stage" ? "pilot" : "paused" } };
+  });
+  await mount();
+  await vi.waitFor(() => expect(root.textContent).toContain("Pilot only"));
+  await act(async () => { button("Pause pilot…").click(); });
+  await act(async () => { button("Pause pilot", dialog()).click(); });
+  await vi.waitFor(() => expect(root.querySelector('[role="dialog"]')).toBeNull());
+  expect(root.textContent).not.toContain("Pilot paused.");
+  expect(root.textContent).toContain("Portal did not confirm this pilot change.");
+  expect(root.textContent).toContain("Pilot only");
+  expect(posts()).toHaveLength(1);
+});
+
+it("does not submit an open pause dialog after the workspace changes", async () => {
+  fx.workspace = "fixture/engineering";
+  await mount();
+  await vi.waitFor(() => expect(root.textContent).toContain("Pilot only"));
+  await act(async () => { button("Pause pilot…").click(); });
+  const confirm = button("Pause pilot", dialog());
+  // The host context changes before this frame receives its next render.
+  fx.workspace = "fixture/operations";
+  await act(async () => { confirm.click(); });
+  expect(posts()).toHaveLength(0);
+  await mount();
+  await vi.waitFor(() => expect(root.querySelector('[role="dialog"]')).toBeNull());
+  expect(root.textContent).not.toContain("Pilot paused.");
+});
+
+it("does not refresh from a departed workspace after a late pause response", async () => {
+  fx.workspace = "fixture/engineering";
+  const original = fx.request.getMockImplementation()!;
+  let complete!: (result: unknown) => void;
+  const held = new Promise(resolve => { complete = resolve; });
+  fx.request.mockImplementation(async (account, method, target, body) => method === "POST"
+    ? held : original(account, method, target, body));
+  await mount();
+  await vi.waitFor(() => expect(root.textContent).toContain("Pilot only"));
+  await act(async () => { button("Pause pilot…").click(); });
+  await act(async () => { button("Pause pilot", dialog()).click(); });
+  expect(posts()).toHaveLength(1);
+  fx.account = "other"; setAccount(fx.account); fx.workspace = "other/engineering";
+  await mount();
+  await vi.waitFor(() => expect(fx.request).toHaveBeenCalledWith("other", "GET", path, undefined));
+  const before = fx.request.mock.calls.length;
+  await act(async () => {
+    complete({ rollout: { id: "pilot-1", orgId: "org-1", subject: { kind: "app", id: "fixture.notes" }, toVersion: "2.0.0", stage: "paused" } });
+    await held;
+  });
+  expect(fx.request.mock.calls).toHaveLength(before);
+  expect(root.textContent).not.toContain("Pilot paused.");
 });
 
 it("reloads a conflict without retrying the rollout action", async () => {

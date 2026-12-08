@@ -164,23 +164,24 @@ export function StagedRollouts({ org, account }: { org: string; account: string 
   };
   const pause = choice?.stage === "pilot";
   const latest = choice && res.data?.find((r) => r.id === choice.id);
-  const stillCurrent = latest && latest.stage === choice?.stage && latest.toVersion === choice?.toVersion;
+  const stillCurrent = choice && latest && latest.stage === choice.stage && latest.toVersion === choice.toVersion
+    && latest.subject.id === choice.subject.id && latest.subject.kind === choice.subject.kind
+    && (latest.orgId === undefined || latest.orgId === org);
   // The last successful list is useful to read, but cannot confirm an action after a failed refresh.
   const hasFreshList = !res.loading && !res.error;
   const submit = async () => {
-    if (!choice || !stillCurrent || !hasFreshList || sending.current) return;
+    if (!active() || !choice || !stillCurrent || !hasFreshList || sending.current) return;
     sending.current = true;
     setBusy(true); setError(""); setNotice("");
     try {
-      await setRolloutPaused(account, choice.id, pause);
-      setNotice(pause ? "Pilot paused." : "Pilot resumed.");
+      await setRolloutPaused(account, org, choice, pause);
+      if (active()) setNotice(pause ? "Pilot paused." : "Pilot resumed.");
     } catch (e) {
-      setError(toPortalError(e).message);
+      if (active()) setError(toPortalError(e).message);
     } finally {
-      choose(null);
-      await res.reload();
+      if (active()) { choose(null); await res.reload(); }
       sending.current = false;
-      setBusy(false);
+      if (active()) setBusy(false);
     }
   };
   const currentPromotion = promotion && res.data?.find(row => row.id === promotion.id && row.orgId === org
@@ -272,7 +273,7 @@ export function StagedRollouts({ org, account }: { org: string; account: string 
                 {r.portalRequirement && <p>Required Portal workflow: {PORTAL_WORKFLOW.get(r.portalRequirement) ?? "Unrecognized feature"}</p>}
                 {r.stage === "pilot" && <Pill kind={r.readyToPromote ? "ok" : "warn"}>{r.readyToPromote ? "Ready for promotion" : "Promotion blocked"}</Pill>}
                 {(r.stage === "pilot" || r.stage === "paused") && (
-                  <Button size="sm" disabled={busy || !hasFreshList} onClick={() => choose(r)}>{r.stage === "pilot" ? "Pause pilot…" : "Resume pilot…"}</Button>
+                  <Button size="sm" disabled={busy || !hasFreshList || !active()} onClick={() => { if (active()) choose(r); }}>{r.stage === "pilot" ? "Pause pilot…" : "Resume pilot…"}</Button>
                 )}
                 {r.stage === "pilot" && r.orgId === org && r.readyToPromote && r.promotionReview && (
                   <Button size="sm" disabled={busy || !hasFreshList || blocked(r)} onClick={() => {
@@ -308,7 +309,7 @@ export function StagedRollouts({ org, account }: { org: string; account: string 
             ))}
           </ul>}
       </Async>
-      {choice && (
+      {active() && choice && (
         <Dialog title={pause ? "Pause the pilot?" : "Resume the pilot?"} width={440} onClose={() => { if (!sending.current) choose(null); }}
           footer={<><Button disabled={busy} onClick={() => { if (!sending.current) choose(null); }}>Cancel</Button>
             <Button kind="primary" disabled={busy || !hasFreshList || !stillCurrent} onClick={() => void submit()}>{pause ? "Pause pilot" : "Resume pilot"}</Button></>}>
