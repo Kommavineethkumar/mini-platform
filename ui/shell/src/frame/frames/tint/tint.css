@@ -15,6 +15,8 @@
   --tint-view: 0 0 0 1px rgba(44, 34, 100, .05), 0 1px 2px rgba(44, 34, 100, .05), 0 14px 34px -18px rgba(44, 34, 100, .26);
   --tint-pop: 0 0 0 1px rgba(26, 25, 34, .07), 0 4px 12px rgba(34, 26, 80, .07), 0 24px 56px -14px rgba(34, 26, 80, .3);
   --tint-card: rgba(255, 255, 255, .94);
+  /* secondary text in the sidebar: the Sidebar colour wash lowers the contrast of the theme's muted/faint, so the sidebar reads a deeper step (>=4.5:1 on every wash) */
+  --tint-side-muted: color-mix(in srgb, var(--muted) 68%, var(--ink)); --tint-side-faint: color-mix(in srgb, var(--faint) 68%, var(--ink));
   --tint-sbw: calc(256px + 130px * max(var(--text-scale, 1) - 1, 0)); /* grows with Text size so labels keep their room */ --tint-bar: 44px; --tint-gap: 8px; --tint-seam: 5px; /* style-ok: half the grip box between two cards */ --tint-row: 32px; --tint-tap: 34px;
   --tint-ease: cubic-bezier(.2, .8, .2, 1);
   /* the mock's own type steps (its --fs-meta/-sm/-body: 11.5/12.5/14); the kit's are 11/12/13, so no --fs-* token has these values */
@@ -60,6 +62,7 @@
 :root[data-frame="tint"] .shell {
   background:
     var(--tint-grain),
+    linear-gradient(var(--shell-tint), var(--shell-tint)), /* Sidebar colour (Appearance): washes the window the sidebar's rows sit on */
     radial-gradient(95% 75% at 0% 0%, var(--x-tint-a), transparent 72%),
     radial-gradient(80% 70% at 100% 0%, var(--x-tint-b), transparent 72%),
     radial-gradient(100% 80% at 55% 100%, var(--x-tint-c), transparent 72%),
@@ -67,7 +70,7 @@
 }
 @media (forced-colors: active) { :root[data-frame="tint"] .shell { background: Canvas; } }
 @media (prefers-reduced-transparency: reduce) {
-  :root[data-frame="tint"] .shell { background: radial-gradient(95% 75% at 0% 0%, var(--x-tint-a), transparent 72%), radial-gradient(80% 70% at 100% 0%, var(--x-tint-b), transparent 72%), radial-gradient(100% 80% at 55% 100%, var(--x-tint-c), transparent 72%), var(--x-desk); }
+  :root[data-frame="tint"] .shell { background: linear-gradient(var(--shell-tint), var(--shell-tint)), radial-gradient(95% 75% at 0% 0%, var(--x-tint-a), transparent 72%), radial-gradient(80% 70% at 100% 0%, var(--x-tint-b), transparent 72%), radial-gradient(100% 80% at 55% 100%, var(--x-tint-c), transparent 72%), var(--x-desk); }
 }
 
 /* ───────────── the stage: cards on the tint ───────────── */
@@ -124,6 +127,7 @@
 
 /* ───────────── the sidebar: rows on the tint, no panel ───────────── */
 :root[data-frame="tint"] .tint-side {
+  --muted: var(--tint-side-muted); --faint: var(--tint-side-faint);
   position: absolute; z-index: 30; left: var(--safe-left, 0px); top: var(--safe-top, 0px); bottom: var(--safe-bottom, 0px);
   box-sizing: border-box; width: var(--tint-sbw); min-height: 0; display: flex; flex-direction: column; gap: var(--sp-15);
   padding: var(--tint-bar) var(--sp-2) var(--sp-25) var(--sp-25);
@@ -259,7 +263,7 @@
 :root[data-frame="tint"][data-tint-side="hidden"] .tint-edge { display: block; position: absolute; z-index: 29; left: 0; top: var(--tint-bar); bottom: 0; width: 8px; }
 :root[data-frame="tint"][data-tint-side="hidden"] .tint-side {
   inset: 6px auto 6px 6px; padding-top: calc(var(--tint-bar) - 6px); border-radius: var(--tint-r-card);
-  background: var(--tint-card); -webkit-backdrop-filter: blur(24px) saturate(1.6); backdrop-filter: blur(24px) saturate(1.6);
+  background: linear-gradient(var(--shell-tint), var(--shell-tint)), var(--tint-card); -webkit-backdrop-filter: blur(24px) saturate(1.6); backdrop-filter: blur(24px) saturate(1.6);
   box-shadow: var(--tint-pop); transform: translateX(calc(-100% - 28px)); transition: transform .34s var(--tint-ease);
 }
 :root[data-frame="tint"][data-tint-side="hidden"] .tint-side[data-open] { transform: none; }
