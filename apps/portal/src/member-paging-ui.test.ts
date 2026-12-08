@@ -236,3 +236,29 @@ it.each(["switch org", "invite accepted"])("discards an invitation revocation re
     expect(state.requests.filter(r => r.method === "DELETE").map(r => r.path)).toEqual(["/orgs/beta/invites/beta-invite"]);
   }
 });
+
+it("dismisses the Owner role confirmation on page change and requires a new review", async () => {
+  await findText("Open members");
+  await click("Open members");
+  await findText("alpha-first@example.test");
+  const pickOwner = () => act(() => {
+    const select = need(root.querySelector<HTMLSelectElement>("tbody select"), "role selector");
+    select.value = "owner";
+    select.dispatchEvent(new Event("change"));
+  });
+  const confirm = () => [...document.querySelectorAll("button")].find(el => el.textContent === "Change role");
+  await pickOwner();
+  await vi.waitFor(() => expect(confirm()).toBeDefined());
+  const old = confirm()!;
+  await click("Next page");
+  await findText("alpha-second@example.test");
+  await act(async () => { old.click(); });
+  expect(confirm()).toBeUndefined();
+  expect(state.requests.filter(r => r.method === "PATCH")).toEqual([]);
+  await pickOwner();
+  await vi.waitFor(() => expect(confirm()).toBeDefined());
+  await act(async () => { const fresh = confirm()!; fresh.click(); fresh.click(); });
+  expect(state.requests.filter(r => r.method === "PATCH")).toEqual([
+    { path: "/orgs/alpha/members/alpha-second", method: "PATCH", body: { role: "owner" } },
+  ]);
+});

@@ -60,19 +60,19 @@ export function Members() {
   const page = list.data;
   const rows = page?.rows ?? [];
   const reviewKey = JSON.stringify([pageKey, s.me.user.id, manage]);
-  const removalReview = useRef<{ controller: AbortController; key: string; member: Member } | null>(null);
+  const memberReview = useRef<{ controller: AbortController; key: string; member: Member } | null>(null);
   const currentReview = useRef({ key: reviewKey, rows });
   currentReview.current = { key: reviewKey, rows };
-  const canSubmitRemoval = (review: NonNullable<typeof removalReview.current>) => {
+  const canSubmitMemberReview = (review: NonNullable<typeof memberReview.current>) => {
     const current = currentReview.current;
     return current.key === review.key && current.rows.some(row =>
       row.userId === review.member.userId && row.role === review.member.role && row.status === review.member.status
       && row.name === review.member.name && row.email === review.member.email);
   };
-  useLayoutEffect(() => () => { removalReview.current?.controller.abort(); }, []);
+  useLayoutEffect(() => () => { memberReview.current?.controller.abort(); }, []);
   useLayoutEffect(() => {
-    const review = removalReview.current;
-    if (review && !canSubmitRemoval(review)) review.controller.abort();
+    const review = memberReview.current;
+    if (review && !canSubmitMemberReview(review)) review.controller.abort();
   }, [reviewKey, rows]);
   const inviteScope = JSON.stringify([s.account, org, s.me.user.id, manage]);
   const inviteScopeRef = useRef({ key: inviteScope });
@@ -115,9 +115,20 @@ export function Members() {
     return ok;
   };
 
+  const confirmMember = async (member: Member, options: Omit<Parameters<typeof confirmDialog>[0], "signal">) => {
+    const review = { controller: new AbortController(), key: reviewKey, member };
+    if (!canSubmitMemberReview(review)) return false;
+    memberReview.current?.controller.abort();
+    memberReview.current = review;
+    const confirmed = await confirmDialog({ ...options, signal: review.controller.signal });
+    if (memberReview.current !== review) return false;
+    memberReview.current = null;
+    return confirmed && !review.controller.signal.aborted && canSubmitMemberReview(review);
+  };
+
   const changeRole = async (m: Member, next: string) => {
     if (next === m.role) return;
-    if ((m.role === "owner" || next === "owner") && !(await confirmDialog({ title: `Change ${m.name}'s role to ${ROLE_LABEL[next as OrgRole] ?? next}?`, body: next === "owner" ? "Owners have full control of the organisation." : "They lose owner rights straight away.", confirmLabel: "Change role", danger: false }))) return;
+    if ((m.role === "owner" || next === "owner") && !(await confirmMember(m, { title: `Change ${m.name}'s role to ${ROLE_LABEL[next as OrgRole] ?? next}?`, body: next === "owner" ? "Owners have full control of the organisation." : "They lose owner rights straight away.", confirmLabel: "Change role", danger: false }))) return;
     await wrap(() => run({ done: `${m.name} is now ${ROLE_LABEL[next as OrgRole] ?? next}` }, () => api.setMemberRole(org, m.userId, next), refresh));
   };
 
@@ -128,14 +139,7 @@ export function Members() {
     <span style={{ display: "inline-flex", gap: "var(--sp-1)" }}>
       {m.status === "active" && <Button size="sm" onClick={() => setOffboard(m)}>Offboard</Button>}
       <IconButton icon="trash" label={`Remove ${m.name}`} onClick={async () => {
-        const confirmation = new AbortController();
-        const review = { controller: confirmation, key: reviewKey, member: m };
-        removalReview.current?.controller.abort();
-        removalReview.current = review;
-        const confirmed = await confirmDialog({ signal: confirmation.signal, title: `Remove ${m.name} now?`, body: "They lose access straight away. For 30 days you can restore them from the Removed tab. Restoring brings back their membership and role only. Workspace and project seats, sign-ins, devices and the reporting line do not come back. To move their work to someone first, use Offboard instead.", confirmLabel: "Remove now" });
-        if (removalReview.current !== review) return;
-        removalReview.current = null;
-        if (!confirmed || confirmation.signal.aborted || !canSubmitRemoval(review)) return;
+        if (!(await confirmMember(m, { title: `Remove ${m.name} now?`, body: "They lose access straight away. For 30 days you can restore them from the Removed tab. Restoring brings back their membership and role only. Workspace and project seats, sign-ins, devices and the reporting line do not come back. To move their work to someone first, use Offboard instead.", confirmLabel: "Remove now" }))) return;
         await run({ done: `${m.name} removed. Undo brings back their membership and role only.`, undo: { label: "Undo", run: () => restore(m) } }, () => api.removeMember(org, m.userId), refresh);
       }} />
     </span>);
