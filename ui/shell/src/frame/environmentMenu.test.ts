@@ -235,12 +235,15 @@ describe("EnvironmentBadge", () => {
     expect(revoked.dataset.state).toBe("revoked");
     expect(revoked.classList.contains("rail")).toBe(true);
     expect(revoked.textContent).toContain("pair again");
-    expect(revoked.textContent).toContain("Pair this Mini again to reconnect.");
+    // The 68px rail has no room for the sentence: it rides in the tooltip, with the name and state.
+    expect(revoked.textContent).not.toContain("Pair this Mini again to reconnect.");
+    expect(revoked.title).toBe("Studio · pair again · Pair this Mini again to reconnect.");
 
     mock.environments.value = [LOCAL, remote("env_1", "Studio", { state: "mismatch", message: "Studio runs an older Mini." })];
     act(() => { render(null, root); });
     mount(h(EnvironmentBadge, { rail: false }));
     expect(root.textContent).toContain("Studio runs an older Mini.");
+    expect(root.querySelector<HTMLElement>(".sb-env")!.title).toBe("");
   });
 });
 

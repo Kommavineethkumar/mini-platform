@@ -200,10 +200,11 @@ export function EnvironmentBadge({ rail }: { rail?: boolean }) {
   if (now.kind === "local") return null;
   const link = currentLink.value;
   return (
-    <div class={`sb-env${rail ? " rail" : ""}`} data-state={link.state} role="status" data-testid="environment-badge">
+    <div class={`sb-env${rail ? " rail" : ""}`} data-state={link.state} role="status" data-testid="environment-badge"
+      title={rail ? [now.name, linkLabel(link), link.state === "revoked" ? "Pair this Mini again to reconnect." : link.state === "mismatch" ? link.message : ""].filter(Boolean).join(" · ") : undefined}>
       <span class="sb-env-line"><span class="sb-env-name">{now.name}</span><span class="sb-env-state">{linkLabel(link)}</span></span>
-      {link.state === "revoked" && <span class="sb-env-note">Pair this Mini again to reconnect.</span>}
-      {link.state === "mismatch" && <span class="sb-env-note">{link.message}</span>}
+      {!rail && link.state === "revoked" && <span class="sb-env-note">Pair this Mini again to reconnect.</span>}
+      {!rail && link.state === "mismatch" && <span class="sb-env-note">{link.message}</span>}
     </div>
   );
 }

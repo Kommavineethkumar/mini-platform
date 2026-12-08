@@ -474,6 +474,10 @@ html:root[data-motion="reduced"][data-pack-narrow="sheet"] .sidebar.sheet { anim
 .sb-env.rail { padding: var(--sp-1) var(--sp-05); align-items: center; text-align: center; }
 .sb-env-line { display: flex; gap: var(--sp-15); min-width: 0; }
 .sb-env.rail .sb-env-line { flex-direction: column; gap: 0; }
+/* In the 68px rail each line truncates on one line and the full status is the badge's tooltip (EnvironmentMenu.tsx). */
+.sb-env.rail { max-width: 100%; box-sizing: border-box; }
+.sb-env.rail .sb-env-line { max-width: 100%; }
+.sb-env.rail .sb-env-line > * { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sb-env-name { font-weight: var(--fw-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .sb-env-state { flex: none; }
 .sb-env[data-state="revoked"] .sb-env-state, .sb-env[data-state="mismatch"] .sb-env-state, .sb-env[data-state="port-in-use"] .sb-env-state { color: var(--warn-ink); }
