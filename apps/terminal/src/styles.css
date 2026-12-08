@@ -248,7 +248,6 @@ body { overflow: hidden; }
 .term .snippick .sniprow .cmd { grid-area: cmd; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .term .snippick .snipedit { grid-area: edit; display: inline-flex; gap: var(--sp-15); opacity: 0; }
 .term .snippick .sniprow:hover .snipedit, .term .snippick .sniprow[aria-selected="true"] .snipedit { opacity: 1; }
-.term .snippick .snipbadge { font-size: 10px; font-weight: var(--fw-semibold); color: var(--muted); background: var(--fill2); padding: 1px 5px; border-radius: var(--r-xs); }
 .term .snipform { display: flex; flex-direction: column; gap: var(--sp-2); }
 .term :is(.snipfield, .pfield) { display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-sm); color: var(--muted); }
 .term :is(.snipfield, .pfield) .inp { font-family: var(--mono); font-size: 12.5px; }
