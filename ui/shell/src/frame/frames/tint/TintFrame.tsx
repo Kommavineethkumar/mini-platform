@@ -15,6 +15,7 @@ import { UpdateButton } from "../../UpdateButton";
 import { WindowCaption } from "../../WindowCaption";
 import { AccountMenuButton, attention, closeEntry, MoreActionsButton, openPalette, trafficProps, useAppButton, useNewActionOf, useSplit } from "../actions";
 import { FrameField } from "../FrameField";
+import { InboxButton } from "../../Inbox";
 import { focusedRows, frameApps, frameContextName, frameLists, frameUserName, rowState, viewTitle, type ChromeApp, type ChromeList } from "../model";
 import type { FrameDef, PaneHeadProps } from "../registry";
 import { useNarrow } from "../narrow";
@@ -300,6 +301,7 @@ function Side() {
             <span class="tint-av" aria-hidden="true">{name.trim().charAt(0).toUpperCase() || "?"}</span>
             <span class="tint-lb">{name}</span>
           </AccountMenuButton>
+          <InboxButton class="frame-hit tint-ib tint-inbox" size={16} />
           <button type="button" class="tint-item tint-set" aria-label="Settings" title="Settings" onClick={() => { send({ type: "pick" }); openCore("settings"); }}>
             <Icon name="gear" size={16} stroke={1.6} />
             <span class="tint-lb">Settings</span>
