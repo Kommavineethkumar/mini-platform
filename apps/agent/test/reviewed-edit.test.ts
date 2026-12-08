@@ -6,11 +6,11 @@ import { AgentStore, K } from "../src/core/store";
 import type { Conversation } from "../src/core/types";
 import { done, FakePlatform, opts, text } from "./fake";
 
-async function fixture() {
+async function fixture(bot = false) {
   const p = new FakePlatform({ script: [[text("Replacement answer"), done()]] });
   const store = new AgentStore(p.store);
   const original: Conversation = {
-    id: "conv_original", title: "Reviewed chat", createdAt: 1, updatedAt: 2, lastStatus: "done",
+    id: "conv_original", title: "Reviewed chat", createdAt: 1, updatedAt: 2, lastStatus: "done", ...(bot ? { bot: true } : {}),
     items: [{ kind: "user", id: "reviewed", text: "Original question", at: 2 }],
     history: [{ role: "user", content: "Original question" }, { role: "assistant", content: "Original answer" }],
   };
@@ -116,4 +116,53 @@ it("stops a waiting reviewed edit without turning it into an ordinary queued mes
   expect(failed).not.toHaveBeenCalled();
   expect(p.requests).toHaveLength(0);
   expect((await store.getConversation(original.id))?.items).toEqual(original.items);
+});
+
+it("commits a bot's reviewed edit only under its claim, without replaying it through its outbox", async () => {
+  const { p, store, original, turn } = await fixture(true);
+  const actual = p.store.compareExchange.bind(p.store);
+  let saw = false;
+  vi.spyOn(p.store, "compareExchange").mockImplementation(async (key, expected, replacement) => {
+    if (!saw && key === K.conv(original.id)) {
+      saw = true;
+      expect(await p.store.get(K.lock(original.id))).toMatchObject({ initialRun: { conversationId: original.id } });
+      expect(p.requests).toHaveLength(0);
+    }
+    return actual(key, expected, replacement);
+  });
+  await expect(turn()).resolves.toMatchObject({ conversation: { id: original.id }, botAcknowledged: true });
+  expect(saw).toBe(true);
+  expect(await p.store.get(K.lock(original.id))).toBeUndefined();
+  expect(await p.store.get(K.outbox(original.id))).toBeUndefined();
+  expect((await store.getConversation(original.id))?.items.filter(item => item.kind === "user").map(item => item.text)).toEqual(["Reviewed replacement"]);
+  expect(p.requests).toHaveLength(1);
+});
+
+it("returns the bot claim without writing a cut when navigation interrupts prepared admission", async () => {
+  const { p, store, original, active, turn } = await fixture(true);
+  const actual = p.store.compareExchange.bind(p.store);
+  let staged = false;
+  vi.spyOn(p.store, "compareExchange").mockImplementation(async (key, expected, replacement) => {
+    if (!staged && key === K.lock(original.id) && (replacement as { initialRun?: unknown } | undefined)?.initialRun) {
+      staged = true;
+      active.value = false;
+    }
+    return actual(key, expected, replacement);
+  });
+  await expect(turn()).rejects.toThrow("Nothing was replaced or sent.");
+  expect(staged).toBe(true);
+  expect(await p.store.get(K.lock(original.id))).toBeUndefined();
+  expect(await p.store.get(K.outbox(original.id))).toBeUndefined();
+  expect((await store.getConversation(original.id))?.items).toEqual(original.items);
+  expect(p.requests).toHaveLength(0);
+});
+
+it("refuses a bot's old review after its allowed actions changed", async () => {
+  const { p, store, original, turn } = await fixture(true);
+  await store.saveConversation({ ...original, botAllowedActions: ["notes.list.v1"] }, { raw: true });
+  await expect(turn()).rejects.toThrow("This chat changed in the meantime.");
+  expect((await store.getConversation(original.id))?.items).toEqual(original.items);
+  expect((await store.getConversation(original.id))?.botAllowedActions).toEqual(["notes.list.v1"]);
+  expect(await p.store.get(K.lock(original.id))).toBeUndefined();
+  expect(p.requests).toHaveLength(0);
 });

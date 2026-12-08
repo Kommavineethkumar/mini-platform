@@ -14,7 +14,7 @@ import { boundedHook, StopHookRetries } from "./hooks";
 import { AUTO_SHRINK_AT, compactConversation, compactable, contextUse, contextUsed, cutIndex, estimateTokens, shouldCompact, shrinkToolResults, type BreakdownParts } from "./compact";
 import { botStateKey as stateKeyForConversation, botMemoryKey, flattenBotMemory, formatBotMemoryPrompt, readBotMemoryDoc } from "./bot-state";
 import { anySignal } from "./control";
-import { assertReviewedEdit, type ReviewedEdit } from "./reviewed-edit";
+import { assertReviewedEdit, ReviewedEditRejected, type ReviewedEdit } from "./reviewed-edit";
 import { capText, computeUnifiedDiff } from "./diff";
 import { addFile, fileRecord, writePath } from "./files";
 import { RunGuard, inspectResult, isBlockedByDialog, stricterMode, withoutEnvelope, wrapUntrusted } from "./guard";
@@ -461,7 +461,7 @@ export async function runTurn(p: AgentPlatform, input: TurnInput): Promise<TurnR
 async function dispatchTurn(p: AgentPlatform, input: TurnInput): Promise<TurnResult> {
   // Only bot chats are enabled behind the durable cross-context claim. Subagents use separate histories.
   const existing = !input.options.parent && input.conversationId ? await new AgentStore(p.store).getConversation(input.conversationId) : undefined;
-  if (input.reviewedEdit && (!existing || existing.bot || existing.workOf || existing.mailOf ||
+  if (input.reviewedEdit && (!existing || existing.workOf || existing.mailOf ||
       input.resume || input.admission || input.journalId || input.options.ephemeral || input.text.startsWith("team:"))) {
     throw new Error("This turn cannot replace an existing conversation.");
   }
@@ -705,6 +705,7 @@ async function dispatchTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     }
     // Last, under the claim: fence the admission (idempotency key, retry attempt) to this run. One revoked meanwhile
     // stops the turn here, before anything has run.
+    if (input.reviewedEdit) assertReviewedEdit(input.reviewedEdit, claimed);
     await input.admission?.checkAdmission(claimed);
     if (o.admission) await o.admission.admit(owner.id);
     // Admission is durable before anything runs, under the claim every cancel takes too: a cancel in any view or
@@ -732,13 +733,15 @@ async function dispatchTurn(p: AgentPlatform, input: TurnInput): Promise<TurnRes
     return initialRun ? { ...rest, initialRun } : rest;
   });
   const turnUnderClaim = (platform: AgentPlatform, turn: TurnInput) =>
-    ordinaryTurn(platform, turn, turn.admission?.runId === owner.id && !turn.resume ? stageInitialRun : undefined);
+    ordinaryTurn(platform, turn, (turn.reviewedEdit || turn.admission?.runId === owner.id) && !turn.resume ? stageInitialRun : undefined);
   let result: TurnResult;
   try {
     result = await (team ? teamTurn(platform, await teamInput(platform, { ...input, runId: owner.id }, claimed), turnUnderClaim) : turnUnderClaim(platform, { ...input, runId: owner.id }));
     await settleRequests();
   } catch (e) {
     await settleRequests();
+    if (input.reviewedEdit && e instanceof ReviewedEditRejected && !uncertain &&
+        await cas(key, current, undefined).catch(() => false)) throw e;
     // With `keepBotClaim` the caller owns the claim of a turn that threw too (`BotClaimThrown`): it writes what it keeps
     // about the run (dead letter, idempotency record) under the claim first, then seals or (outcome unknown) holds it.
     if (o.keepBotClaim) throw withKeptClaim(e, { runId: owner.id, ...(uncertain ? { outcomeUnknown: true } : {}) });

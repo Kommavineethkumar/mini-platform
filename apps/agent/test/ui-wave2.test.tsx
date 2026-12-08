@@ -6,7 +6,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { botLook } from "@mini/kit";
-import { AgentStore, convSummary } from "../src/core/store";
+import { AgentStore, K, convSummary } from "../src/core/store";
 import { ExecutionCheckpoint } from "../src/core/resume";
 import type { Queued } from "../src/core/loop";
 import type { Conversation, ConvItem, ModelMessage, Run } from "../src/core/types";
@@ -904,10 +904,10 @@ describe("6 · Continue, Retry and Edit & resend", () => {
     expect((data.get("conv:conv_other") as Conversation).items).toEqual(other.items);
   });
 
-  it("keeps the newly opened chat selected while an accepted Edit & resend reply is delayed", async () => {
+  it.each([false, true])("keeps the newly opened chat selected while an accepted Edit & resend reply is delayed (bot: %s)", async bot => {
     const { c, data } = await setup();
     const original = chat([user("m1", "Original"), runItem("i1", "r1")],
-      [{ role: "user", content: "Original" }, assistant("Reply of r1.")], { lastRunId: "r1", lastStatus: "done" });
+      [{ role: "user", content: "Original" }, assistant("Reply of r1.")], { lastRunId: "r1", lastStatus: "done", ...(bot ? { bot: true, botMode: "read" } : {}) });
     const other = chat([user("other-message", "Second chat")],
       [{ role: "user", content: "Second chat" }], { id: "conv_other", title: "Other" });
     await seed(c, other);
@@ -940,6 +940,10 @@ describe("6 · Continue, Retry and Edit & resend", () => {
     const saved = data.get("conv:conv_1") as Conversation;
     expect(saved.items.filter(i => i.kind === "user").map(i => i.text)).toEqual(["Accepted replacement"]);
     expect(saved.items.filter(i => i.kind === "run")).toHaveLength(1);
+    if (bot) {
+      expect(data.get(K.lock(original.id))).toBeUndefined();
+      expect(data.get(K.outbox(original.id))).toBeUndefined();
+    }
   });
 
   it("retains the ordinary Edit & resend draft after storage refuses the write", async () => {
