@@ -2,6 +2,7 @@
 // from that draft on every keystroke, so what is wrong is said next to the field before anything is written.
 import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { CollabConflictError } from "@mini/sdk";
 import { Button, Checkbox, Dialog, ErrorNote, Field, Icon, Segmented, Select, TextArea } from "@mini/kit";
 import { endsNextDay, eventOf, untilProblem, type Draft, type Visibility } from "./form";
 import { KINDS, KIND_ICON, KIND_LABEL, LIMITS, REPEATS, REPEAT_LABEL, eventProblem, isJoinLink, rangeLabel, type Person, type ScheduleEvent } from "./model";
@@ -77,7 +78,9 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
       if (active.current) onClose();
     } catch (e) {
       if (active.current) {
-        setFailure(`${explain(e)} Check the schedule before trying again.`);
+        setFailure(e instanceof CollabConflictError
+          ? "Someone else changed this event. Look at it again before trying again."
+          : `${explain(e)} Check the schedule before trying again.`);
         setConfirming(false);
       }
     } finally {

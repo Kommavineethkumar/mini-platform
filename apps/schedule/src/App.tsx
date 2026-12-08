@@ -23,7 +23,7 @@ import {
 type Room = CollabRoom<ScheduleEvent, never>;
 type View = "week" | "day" | "agenda";
 /** An edit names the stored event (and the room it is in) and the day that was opened, since a series has many. */
-type Open = { mode: "new"; draft: Draft } | { mode: "edit"; eventId: string; private: boolean; day: string; seq: number };
+type Open = { mode: "new"; draft: Draft } | { mode: "edit"; reviewed: Stored; day: string; seq: number };
 
 const VIEWS: { value: View; label: string }[] = [{ value: "week", label: "Week" }, { value: "day", label: "Day" }, { value: "agenda", label: "Agenda" }];
 const DAY_MS = 1440 * MINUTE;
@@ -285,7 +285,11 @@ export function App() {
   const canCreate = !rs.readOnly || (privateRoom !== null && !ps.readOnly);
   const defaultVisibility: Visibility = rs.readOnly && privateRoom ? "me" : "everyone";
   const step = view === "day" ? 1 : 7;
-  const editing = open?.mode === "edit" ? stored.find((s) => s.id === open.eventId && s.private === open.private) : undefined;
+  const viewingRoom = open?.mode === "edit" ? roomFor(open.reviewed.private) : null;
+  // The SDK temporarily hides a row while deletion awaits its reply. Keep the reviewed dialog to show any refusal.
+  const editing = open?.mode === "edit" && viewingRoom && viewingRoom.capabilities?.canRead !== false
+    ? { ...open.reviewed, readOnly: (open.reviewed.private ? ps : rs).readOnly }
+    : undefined;
   const occurrenceDay = open?.mode === "edit" ? dayFromKeyLabel(open.day) : "";
   const firstJoinable = next.find((o) => (o.value.link || o.value.live) && statusOf(o.value, now) !== "upcoming")?.id;
   const openOccurrence = (o: Occurrence) => {
@@ -296,7 +300,8 @@ export function App() {
       return;
     }
     setNotice(null);
-    setOpen({ mode: "edit", eventId: o.eventId, private: o.private, day: o.day, seq: entry.seq });
+    setOpen({ mode: "edit", day: o.day, seq: entry.seq,
+      reviewed: { id: entry.id, value: entry.value, private: o.private, readOnly: o.readOnly } });
   };
 
   /** An occurrence was moved or resized: a single event takes the change, a series shifts by the same amount. */
