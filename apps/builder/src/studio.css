@@ -293,10 +293,6 @@
 .ws-steps li.ok { color: var(--ok-ink); }
 .ws-steps li.bad { color: var(--danger-ink); }
 .ws-caps li { display: flex; gap: var(--sp-2); align-items: center; flex-wrap: wrap; font-size: var(--fs-sm); }
-.ws-chip { font-size: var(--fs-sm); padding: 1px var(--sp-2); border-radius: var(--r-pill); background: var(--wash); color: var(--ink2); }
-.ws-chip.ws-approved, .ws-chip.ws-unchanged { background: var(--ok-wash); color: var(--ok-ink); }
-.ws-chip.ws-rejected, .ws-chip.ws-removed { background: var(--danger-wash); color: var(--danger-ink); }
-.ws-chip.ws-pending, .ws-chip.ws-new, .ws-chip.ws-changed { background: var(--warn-wash); color: var(--warn-ink); }
 .ws-table { border-collapse: collapse; font-size: var(--fs-sm); }
 .ws-table th, .ws-table td { text-align: left; padding: var(--sp-05) var(--sp-3) var(--sp-05) 0; }
 .ws-review { gap: var(--sp-25); }

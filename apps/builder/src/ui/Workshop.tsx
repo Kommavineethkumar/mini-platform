@@ -2,7 +2,7 @@
 // maintainers review and decide; everyone on the project can see the catalog. The gate lives in core/workshop.ts
 // and core/workshopStore.ts; this screen only asks and shows the answer in plain words.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Banner, ErrorNote, Icon } from "@mini/kit";
+import { Banner, Chip, ErrorNote, Icon } from "@mini/kit";
 import { patchCapability, toggleCapability } from "../core/edit";
 import { fixturePreviewConfig, freezeDraft, type FixtureRun, type FrozenDraft, type ReviewView } from "../core/workshop";
 import { explain, type CatalogItem, type InstallResult, type SubmissionRow, type WorkshopStore } from "../core/workshopStore";
@@ -26,8 +26,16 @@ function Steps({ run, label }: { run: FixtureRun; label: string }) {
   );
 }
 
+/** A review status or a change kind as a chip: done and unchanged read green, rejected and removed red, waiting and new amber. */
+function changeTone(word: string): "ok" | "danger" | "warn" | "neutral" {
+  if (word === "approved" || word === "unchanged") return "ok";
+  if (word === "rejected" || word === "removed") return "danger";
+  if (word === "pending" || word === "new" || word === "changed") return "warn";
+  return "neutral";
+}
+
 function Status({ row }: { row: SubmissionRow }) {
-  return <span class={`ws-chip ws-${row.status}`}>{row.status}</span>;
+  return <Chip tone={changeTone(row.status)}>{row.status}</Chip>;
 }
 
 function useFixtureSession(store: WorkshopStore) {
@@ -308,10 +316,10 @@ function ReviewPanel({ store, row, own, onError, onDecided }: {
               : <label><input type="checkbox" checked={acked.has(c.id)} aria-label={`Acknowledge ${c.id}`} onChange={(e) => {
                   const next = new Set(acked); (e.target as HTMLInputElement).checked ? next.add(c.id) : next.delete(c.id); setAcked(next);
                 }} /> <span class="mono">{c.id}</span></label>}
-            <span class={`ws-chip ws-${c.change}`}>{c.change}</span> <span class="muted">{c.reason}</span>
+            <Chip tone={changeTone(c.change)}>{c.change}</Chip> <span class="muted">{c.reason}</span>
           </li>
         ))}
-        {view.removed.map((id) => <li key={`r-${id}`} data-change="removed"><span class="mono">{id}</span> <span class="ws-chip ws-removed">removed</span></li>)}
+        {view.removed.map((id) => <li key={`r-${id}`} data-change="removed"><span class="mono">{id}</span> <Chip tone="danger">removed</Chip></li>)}
       </ul>
       <p>Fixture: {view.fixtureRun.passed ? "passed" : "not passed"} · Readiness: {view.readiness.label} ({view.readiness.score})</p>
       <Steps run={view.fixtureRun} label="Fixture result" />
