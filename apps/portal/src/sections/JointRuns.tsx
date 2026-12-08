@@ -30,7 +30,7 @@ function JointRunsView({ account, person, org }: { account: string; person: stri
   return (
     <Page>
       <PageHead icon="layers" title="Joint runs" sub="One job shared by two teams: agree in advance which workspace pays, then reconcile the same work order once."
-        right={<Button kind="primary" onClick={() => setStarting(true)}>Propose who pays</Button>} />
+        right={<Button kind="primary" disabled={proposal.busy || !!proposal.pending} onClick={() => setStarting(true)}>Propose who pays</Button>} />
       {proposal.pending && <Card>
         <p>Saved check for work order {proposal.pending.order} · ceiling {money(proposal.pending.ceiling)}.</p>
         <Button disabled={proposal.busy} onClick={() => void proposal.check().then(ok => { if (ok) void res.reload(); })}>Check proposal receipt</Button>
@@ -38,6 +38,7 @@ function JointRunsView({ account, person, org }: { account: string; person: stri
       {proposal.error && <div role="alert">{proposal.error}</div>}
       {proposal.receipt && <p role="status">Proposal recorded for {proposal.receipt.workOrder.id} · ceiling {money(proposal.receipt.ceilingMicros)}.</p>}
       {starting && <Propose account={account} workspaces={wsRes.data ?? []} canSend={proposal.ready && !proposal.pending && !proposal.busy}
+        busy={proposal.busy} awaitingReceipt={!!proposal.pending}
         onSubmit={async body => { if (await proposal.send(body)) { setStarting(false); void res.reload(); } }} onCancel={() => setStarting(false)} />}
       <Async res={res} rows={3} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="layers" title="No joint runs" sub="Only the teams involved in a run see it." />}>
         {(list) => <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>{list.map((r) => <Run key={JSON.stringify([r.id, r.roles.sponsor, r.roles.requester])} account={account} person={person} org={org} r={r} onChanged={() => void res.reload()} />)}</div>}
@@ -46,12 +47,13 @@ function JointRunsView({ account, person, org }: { account: string; person: stri
   );
 }
 
-function Propose({ account, workspaces, canSend, onSubmit, onCancel }: {
-  account: string; workspaces: Workspace[]; canSend: boolean; onSubmit: (body: ReturnType<typeof proposeBody>) => Promise<void>; onCancel: () => void;
+function Propose({ account, workspaces, canSend, busy, awaitingReceipt, onSubmit, onCancel }: {
+  account: string; workspaces: Workspace[]; canSend: boolean; busy: boolean; awaitingReceipt: boolean; onSubmit: (body: ReturnType<typeof proposeBody>) => Promise<void>; onCancel: () => void;
 }) {
   const [d, setD] = useState<ProposeDraft>(blankPropose());
   const [requesting, setRequesting] = useState("");
   const [show, setShow] = useState(false);
+  const locked = busy || awaitingReceipt;
   const orderRes = useResource(async () => ({
     requesting, sent: (await api.workOrderHistory.list(account, requesting)).sent,
   }), [account, requesting], !requesting);
@@ -75,18 +77,18 @@ function Propose({ account, workspaces, canSend, onSubmit, onCancel }: {
   return (
     <Card>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: "var(--sp-35)" }}>
-        <Select label="Requesting workspace" value={requesting} options={options} onChange={value => {
+        <Select label="Requesting workspace" disabled={locked} value={requesting} options={options} onChange={value => {
           setRequesting(value); set("workOrderId")("");
         }} />
-        <Select label="Accepted work order" value={selected?.id ?? ""} disabled={!orders.length}
+        <Select label="Accepted work order" value={selected?.id ?? ""} disabled={locked || !orders.length}
           options={[{ value: "", label: orderRes.loading ? "Loading accepted work orders…" : "Choose the exact work order…" },
             ...orders.map(order => ({ value: order.id, label: `${order.objective} · ${order.to.name} (${order.id})` }))]}
           onChange={set("workOrderId")} />
-        <Select label="Sponsor (the one that pays)" value={d.sponsorId} options={options} onChange={set("sponsorId")} />
-        <Field label="Cost ceiling (USD)" value={d.ceilingUsd} onInput={set("ceilingUsd")} error={err("ceiling")} />
-        <Field label="Model (for the estimate)" mono value={d.model} onInput={set("model")} />
-        <Field label="Expected input tokens" value={d.inputTokens} onInput={set("inputTokens")} error={err("inputTokens")} />
-        <Field label="Expected output tokens" value={d.outputTokens} onInput={set("outputTokens")} error={err("outputTokens")} />
+        <Select label="Sponsor (the one that pays)" disabled={locked} value={d.sponsorId} options={options} onChange={set("sponsorId")} />
+        <Field label="Cost ceiling (USD)" disabled={locked} value={d.ceilingUsd} onInput={set("ceilingUsd")} error={err("ceiling")} />
+        <Field label="Model (for the estimate)" disabled={locked} mono value={d.model} onInput={set("model")} />
+        <Field label="Expected input tokens" disabled={locked} value={d.inputTokens} onInput={set("inputTokens")} error={err("inputTokens")} />
+        <Field label="Expected output tokens" disabled={locked} value={d.outputTokens} onInput={set("outputTokens")} error={err("outputTokens")} />
       </div>
       {requesting && orderRes.error && <div role="alert">Couldn’t verify work orders for this workspace.{" "}
         <Button size="sm" onClick={() => void orderRes.reload()}>Retry work orders</Button>
@@ -95,8 +97,9 @@ function Propose({ account, workspaces, canSend, onSubmit, onCancel }: {
         <p>No accepted work orders sent by this workspace.</p>}
       {show && (err("requesting") || err("workOrderId") || err("sponsorId")) && <Note icon="warn">{err("requesting") ?? err("workOrderId") ?? err("sponsorId")}</Note>}
       <Note icon="info">Only amounts and references go in. Prompts and customer inputs stay out of the receipt.</Note>
+      {locked && <p role="status">{busy ? "Sending the reviewed proposal or checking its receipt…" : "Check the saved receipt before proposing again."}</p>}
       <div style={{ display: "flex", gap: "var(--sp-2)", justifyContent: "flex-end" }}>
-        <Button onClick={onCancel}>Cancel</Button>
+        <Button disabled={busy} onClick={onCancel}>Cancel</Button>
         <Button kind="primary" disabled={!canSend || !selected} onClick={submit}>Propose</Button>
       </div>
     </Card>
