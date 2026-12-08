@@ -361,4 +361,17 @@ it("closes a project brief and its open editor when Notes changes project", asyn
   expect(host.textContent).not.toContain("Only this first project.");
   expect(host.querySelector("textarea")?.value).not.toBe(draft);
   expect(net.log.some(op => JSON.stringify(op).includes(draft))).toBe(false);
+  await click(byText("Project brief"));
+  await vi.waitFor(() => expect(host.querySelector(".brief h2")).not.toBeNull());
+  expect(host.querySelector(".brief-editor textarea")).toBeNull();
+  await act(() => { c.setScope(initial); });
+  await vi.waitFor(() => expect(host.querySelector(".brief")).toBeNull());
+  await click(byText("Project brief"));
+  await vi.waitFor(() => expect(host.querySelector<HTMLTextAreaElement>(".brief-editor textarea")?.value).toBe(draft));
+  expect(net.log.some(op => JSON.stringify(op).includes(draft))).toBe(false);
+  await click(byText("Cancel"));
+  await click(byText("Back to notes"));
+  await click(byText("Project brief"));
+  await vi.waitFor(() => expect(byLabel("Edit Original project plan")).toBeTruthy());
+  expect(host.querySelector(".brief-editor textarea")).toBeNull();
 });

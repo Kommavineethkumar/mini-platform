@@ -10,6 +10,7 @@ import { conflictSentence, detect, resolve, type Base, type Choice, type Remote 
 import { Markdown } from "./markdown";
 import { NoteRow } from "./NoteRow";
 import type { BriefArrangement, BriefRoom, Section } from "./brief";
+import type { BriefEdit } from "./BriefPanel";
 
 const loadBriefPanel = () => import("./BriefPanel");
 let cachedBriefMod: Awaited<ReturnType<typeof loadBriefPanel>> | null = null;
@@ -137,6 +138,14 @@ export function App() {
   const briefIdentity = JSON.stringify([ctx?.account, ctx?.org, ctx?.workspace, ctx?.project, scope?.key]);
   const [briefOwner, setBriefOwner] = useState<string | null>(null);
   const briefOpen = briefOwner === briefIdentity;
+  const briefEdits = useRef(new Map<string, BriefEdit>());
+  const rememberBriefEdit = (previous: BriefEdit, next: BriefEdit | null) => {
+    if (next && (next.heading !== next.base?.heading || next.body !== next.base?.body)) {
+      briefEdits.current.set(briefIdentity, next);
+    } else if (briefEdits.current.get(briefIdentity) === previous) {
+      briefEdits.current.delete(briefIdentity);
+    }
+  };
   const [briefShare, setBriefShare] = useState<{ title: string; text: string } | null>(null);
   const closeBrief = () => { setBriefOwner(null); setBriefShare(null); };
   useEffect(() => {
@@ -957,6 +966,7 @@ export function App() {
       )}
       {team && briefOpen && briefMod && (
         <briefMod.BriefPanel open={openBrief} kv={mini.kv} share={briefShare}
+          initialEdit={briefEdits.current.get(briefIdentity)} onEditChange={rememberBriefEdit}
           onShareDone={(outcome) => {
             setBriefShare(current => current === briefShare ? null : current);
             if (outcome === "cancelled") announce("Not shared. The note is still personal.");
