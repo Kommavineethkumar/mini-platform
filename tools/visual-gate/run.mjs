@@ -238,7 +238,9 @@ async function runCell(cell) {
   fs.mkdirSync(dir, { recursive: true });
   await ensureHost(cell.id);
   const cfg = M.configs[cell.config] || {};
-  if (cfg.host) await hostPut(cfg.host).catch((e) => console.error("host settings", e.message));
+  // The host-synced scheme ("appearance") is pinned back every cell: the live pass drives the real Theme control,
+  // which writes it, and a leftover value would override this cell's scheme.
+  await hostPut({ appearance: M.hostDefaults.appearance, ...(cfg.host || {}) }).catch((e) => console.error("host settings", e.message));
   const b = await getBrowser();
   const ls = { ...M.baseLs, "mini.theme": JSON.stringify(cell.scheme), ...(cell.pack !== "classic" ? { "mini.themePack": JSON.stringify(cell.pack) } : { "mini.themePack": null }), ...(cfg.ls || {}) };
   const ctx = await newContext(b, rt, { w: cell.size[0], h: cell.size[1], scheme: cell.scheme, dsf: cell.dsf, reducedMotion: cfg.reducedMotion || "no-preference", ls });
@@ -404,6 +406,7 @@ async function runLive(cell) {
   } catch (e) { rec.error = e.message.split("\n")[0]; }
   rec.net = netLog;
   fs.writeFileSync(path.join(dir, "live.json"), JSON.stringify(rec));
+  await hostPut({ appearance: M.hostDefaults.appearance }).catch((e) => console.error("host settings reset", e.message));
   await ctx.close().catch(() => {});
   if (engine === "chromium") { await browser?.close().catch(() => {}); browser = null; }
   console.log(`live ${cell.id}: ${rec.violations.length} viol ${rec.error || ""} diff ${(rec.diff?.frac * 100 || 0).toFixed(1)}%`);

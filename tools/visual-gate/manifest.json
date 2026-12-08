@@ -48,7 +48,7 @@
     "tab-style": "no tab style setting in ui/shell/src/pages/settings or state/",
     "material-native-glass": "Liquid Glass needs macOS 26 native glass; the gate simulates support only (see material-liquid)"
   },
-  "hostDefaults": { "appearance.look": "classic", "appearance.sidebarTint": "clear", "appearance.sidebarTransparency": 50 },
+  "hostDefaults": { "appearance": "system", "appearance.look": "classic", "appearance.sidebarTint": "clear", "appearance.sidebarTransparency": 50 },
 
   "surfaces": [
     { "id": "home", "tier": "core", "palette": true, "focusWalk": 30, "expand": "popups", "steps": [] },
