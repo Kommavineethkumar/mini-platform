@@ -1,4 +1,5 @@
 import { mini } from "@mini/sdk";
+import type { RestoreReview } from "./core";
 import type { FilesActions } from "./worker";
 
 const files = mini.typed<FilesActions>();
@@ -12,7 +13,7 @@ export const api = {
   createCheckpoint: (path: string, label?: string) => files.call("files.checkpoint.create.v1", { path, label }),
   checkpoints: (path?: string) => files.call("files.checkpoint.list.v1", path ? { path } : {}),
   diff: (id: string) => files.call("files.checkpoint.diff.v1", { id }),
-  restore: (id: string) => files.call("files.checkpoint.restore.v1", { id }),
+  restore: (id: string, review: RestoreReview) => files.call("files.checkpoint.restore.v1", { id, review }),
   recent: () => files.call("files.widget.recent.v1", { limit: 20 }),
   bookmarks: () => files.call("files.bookmark.list.v1", undefined),
   addBookmark: (path: string) => files.call("files.bookmark.add.v1", { path }),

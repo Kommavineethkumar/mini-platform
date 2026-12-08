@@ -274,3 +274,23 @@ describe("Files actions", () => {
     });
   });
 });
+
+it("does not restore over a file that appeared after reviewing it as missing", async () => {
+  const path = "fixture.txt";
+  const { ctx, files, calls } = fakeCtx({ [path]: "original checkpoint" });
+  const { checkpoint } = await worker["files.checkpoint.create.v1"]({ path }, ctx);
+  files.delete(path);
+  const comparison = await worker["files.checkpoint.diff.v1"]({ id: checkpoint.id }, ctx);
+  expect(comparison.review).toEqual({ path, currentHash: null });
+
+  files.set(path, { kind: "file", content: "created by another writer", mtime: 5 });
+  await expect(worker["files.checkpoint.restore.v1"]({ id: checkpoint.id, review: comparison.review }, ctx)).rejects.toThrow("changed since you reviewed");
+  expect(files.get(path)?.content).toBe("created by another writer");
+  expect(calls.filter(call => call.capability === "host.fs" && ["create", "write"].includes(call.op))).toEqual([]);
+
+  files.delete(path);
+  const fresh = await worker["files.checkpoint.diff.v1"]({ id: checkpoint.id }, ctx);
+  await worker["files.checkpoint.restore.v1"]({ id: checkpoint.id, review: fresh.review }, ctx);
+  expect(files.get(path)?.content).toBe("original checkpoint");
+  expect(calls.filter(call => call.capability === "host.fs" && ["create", "write"].includes(call.op)).map(call => call.op)).toEqual(["create"]);
+});

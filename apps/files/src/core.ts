@@ -55,6 +55,8 @@ export function parseDelimited(text: string, delimiter: string): string[][] {
   return rows;
 }
 
+export type RestoreReview = { path: string; currentHash: string | null };
+
 export function contentHash(text: string): string {
   let a = 0x811c9dc5, b = 0x9e3779b9;
   for (let i = 0; i < text.length; i++) { const c = text.charCodeAt(i); a = Math.imul(a ^ c, 0x01000193); b = Math.imul(b ^ c, 0x85ebca6b); }

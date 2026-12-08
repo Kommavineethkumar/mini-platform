@@ -9,7 +9,7 @@ const apiMocks = vi.hoisted(() => ({
   recent: vi.fn(async () => ({ items: [] })), bookmarks: vi.fn(async () => ({ bookmarks: [] })),
   read: vi.fn(async (): Promise<{ preview: Record<string, unknown> }> => ({ preview: { kind: "markdown", content: "# Welcome", outline: ["Welcome"], size: 9 } })),
   checkpoints: vi.fn(async (_path?: string) => ({ checkpoints: [] as any[] })), search: vi.fn(async () => ({ results: [] })),
-  diff: vi.fn(async (id: string) => ({ diff: `--- checkpoint\n+++ current\n-old line from ${id}\n+# Welcome`, checkpoint: {}, currentExists: true })),
+  diff: vi.fn(async (id: string) => ({ diff: `--- checkpoint\n+++ current\n-old line from ${id}\n+# Welcome`, checkpoint: {}, currentExists: true, review: { path: "README.md", currentHash: "reviewed-" + id } })),
   restore: vi.fn(async (id: string) => ({ restored: true, path: "README.md", checkpointId: id })),
   createCheckpoint: vi.fn(async () => ({})),
   write: vi.fn(async (_path: string, content: string) => ({ path: "README.md", bytes: content.length })),
@@ -119,7 +119,7 @@ describe("Checkpoints rewind", () => {
     expect(confirm).toBeTruthy();
     await act(async () => { confirm.click(); await Promise.resolve(); await Promise.resolve(); });
     await act(async () => { await Promise.resolve(); });
-    expect(apiMocks.restore).toHaveBeenCalledWith("cp_a");
+    expect(apiMocks.restore).toHaveBeenCalledWith("cp_a", { path: "README.md", currentHash: "reviewed-cp_a" });
     expect(slider.isConnected ? slider.getAttribute("aria-valuenow") : host.querySelector('.mk-rewind [role="slider"]')?.getAttribute("aria-valuenow")).toBe("2");
     apiMocks.checkpoints.mockResolvedValue({ checkpoints: [] });
   });
@@ -199,7 +199,7 @@ describe("Checkpoints rewind", () => {
     expect((host.querySelector("textarea") as HTMLTextAreaElement).value).toBe("# unsaved");
     await startRestore();
     await click(byText("Discard changes"));
-    expect(apiMocks.restore).toHaveBeenCalledWith("cp_a");
+    expect(apiMocks.restore).toHaveBeenCalledWith("cp_a", { path: "README.md", currentHash: "reviewed-cp_a" });
   });
 
   it("restores without a question when nothing is being edited", async () => {
@@ -213,7 +213,7 @@ describe("Checkpoints rewind", () => {
     await click([...host.querySelectorAll(".mk-rewind button")].find((b) => /Restore/.test(b.textContent ?? "")));
     await click(byText("Restore file"));
     expect(host.textContent).not.toContain("Discard unsaved changes?");
-    expect(apiMocks.restore).toHaveBeenCalledWith("cp_a");
+    expect(apiMocks.restore).toHaveBeenCalledWith("cp_a", { path: "README.md", currentHash: "reviewed-cp_a" });
   });
 
   it("renames the open file without losing the unsaved text or the dirty state", async () => {
@@ -346,7 +346,7 @@ it("does not replace the selected checkpoint comparison with a slower one", asyn
   await act(async () => { card("Before write").click(); });
   await act(async () => { card("Manual checkpoint").click(); });
   await vi.waitFor(() => expect(host.querySelector('[aria-label="Checkpoint difference"]')?.textContent).toContain("old line from cp_b"));
-  await act(async () => { release({ diff: "Outdated older comparison", checkpoint: {}, currentExists: true }); });
+  await act(async () => { release({ diff: "Outdated older comparison", checkpoint: {}, currentExists: true, review: { path: "README.md", currentHash: "reviewed-cp_a" } }); });
   expect(card("Manual checkpoint").getAttribute("aria-pressed")).toBe("true");
   expect(host.querySelector('[aria-label="Checkpoint difference"]')?.textContent).toContain("old line from cp_b");
   expect(host.textContent).not.toContain("Outdated older comparison");
@@ -388,4 +388,25 @@ it("keeps the reopened checkpoint list when the previous list arrives late", asy
   await act(async () => { finish({ checkpoints: [CPS[0]!] }); });
   expect(host.querySelector(".checkpoint-main")?.textContent).toContain("Manual checkpoint");
   expect(host.querySelector(".checkpoint-list")?.textContent).not.toContain("Before write");
+});
+
+it("restores a checkpoint once on repeated confirmation before repaint", async () => {
+  apiMocks.checkpoints.mockResolvedValueOnce({ checkpoints: CPS });
+  let finish!: (result: Awaited<ReturnType<typeof apiMocks.restore>>) => void;
+  apiMocks.restore.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  const calls = apiMocks.restore.mock.calls.length;
+  await mount();
+  await act(async () => { host.querySelector<HTMLButtonElement>('[aria-label="Open checkpoints"]')!.click(); });
+  const restore = host.querySelector<HTMLButtonElement>(".checkpoint-card .checkpoint-main")!.parentElement!.querySelectorAll("button")[1]!;
+  await act(async () => { restore.click(); });
+  const confirm = [...host.querySelectorAll("button")].find(b => b.textContent === "Restore file")!;
+  try {
+    await act(() => { confirm.click(); confirm.click(); });
+    expect(apiMocks.restore.mock.calls.slice(calls)).toEqual([["cp_a", { path: "README.md", currentHash: "reviewed-cp_a" }]]);
+    expect(confirm.disabled).toBe(true);
+  } finally {
+    await act(async () => { finish?.({ restored: true, path: "README.md", checkpointId: "cp_a" }); });
+  }
+  await vi.waitFor(() => expect(host.textContent).not.toContain("Restore this checkpoint?"));
+  await vi.waitFor(() => expect(sdkMocks.toast).toHaveBeenLastCalledWith("Checkpoint restored"));
 });
