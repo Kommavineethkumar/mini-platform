@@ -5,10 +5,11 @@ import type { AppConfig, OrgSetting } from "./types";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { AppSettings } from "./sections/AppSettings";
+import { ConfirmHost } from "./kitx";
 
-const ui = vi.hoisted(() => ({ apps:vi.fn(), config:vi.fn(), put:vi.fn() }));
+const ui = vi.hoisted(() => ({ apps:vi.fn(), config:vi.fn(), put:vi.fn(), org:"org_fixture" }));
 vi.mock("./portal", () => ({ orgApps:ui.apps, appConfig:ui.config, putAppConfig:ui.put }));
-vi.mock("./session", () => ({ useSession:() => ({ org:{ id:"org_fixture", name:"Fixture org", workspaces:[] }, nav:{ params:{} } }) }));
+vi.mock("./session", () => ({ useSession:() => ({ org:{ id:ui.org, name:"Fixture org", workspaces:[] }, nav:{ params:{} } }) }));
 
 const def = (p: Partial<OrgSetting> & { key: string }): OrgSetting => ({ type: "string", title: p.key, ...p });
 const cfg = (p: Partial<AppConfig> = {}): AppConfig => ({
@@ -104,17 +105,31 @@ describe("template names", () => {
 describe("Portal app settings form", () => {
   const root = document.createElement("div");
   document.body.append(root);
-  afterEach(() => { render(null, root); ui.apps.mockReset(); ui.config.mockReset(); ui.put.mockReset(); });
+  afterEach(() => { render(null, root); ui.org = "org_fixture"; ui.apps.mockReset(); ui.config.mockReset(); ui.put.mockReset(); });
   const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label)!;
   const field = (rows: number) => root.querySelector<HTMLTextAreaElement>(`textarea[rows="${rows}"]`)!;
+  const draw = () => act(() => render(h("div", {}, h(AppSettings, {}), h(ConfirmHost, {})), root));
   async function mount(writable: boolean) {
     const schema = [def({ key:"message", title:"Notice", type:"text" }), def({ key:"rules", title:"Rules", type:"json" })];
     ui.apps.mockResolvedValue([{ appId:"dev.example.app", name:"Example", version:"1", schema, configured:{ org:0, workspaces:0, projects:0 } }]);
     ui.config.mockResolvedValue(cfg({ appId:"dev.example.app", orgId:"org_fixture", level:"org", schema, values:{ message:"Before", rules:[] },
-      can:{ org:writable, workspace:false, project:null } }));
-    await act(() => render(h(AppSettings, {}), root));
+      can:{ org:writable, workspace:false, project:null }, layers:{ org:{ message:"Before" }, workspace:{}, project:{} } }));
+    await draw();
     await vi.waitFor(() => expect(field(3)?.value).toBe("Before"));
   }
+
+  it("does not reset a setting after its confirmation moves to another organisation", async () => {
+    await mount(true);
+    ui.put.mockResolvedValue({});
+    await act(() => button("Reset to inherited").click());
+    await vi.waitFor(() => expect(button("Reset")).toBeTruthy());
+    ui.org = "org_other";
+    await draw();
+    await vi.waitFor(() => expect(ui.config).toHaveBeenCalledWith("org_other", "dev.example.app", {}));
+    await act(async () => { button("Reset").click(); });
+    expect(ui.put).not.toHaveBeenCalled();
+    expect(field(3).value).toBe("Before");
+  });
 
   it("does not let a read-only user type a setting that cannot be saved", async () => {
     await mount(false);

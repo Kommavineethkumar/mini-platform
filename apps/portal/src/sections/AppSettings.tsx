@@ -1,6 +1,6 @@
 // Admin > App settings: the settings an app declares in its manifest (`orgSettings`), set for the whole organisation and
 // overridden per workspace or project. Every value shows where it comes from; "Reset to inherited" removes an override.
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, Empty, ErrorNote, Icon, Pill, Segmented, Select, TextArea, Toggle } from "@mini/kit";
 import * as api from "../portal";
 import { Async, Note, Page, confirmDialog, run, toast, useBusy, useResource, PageHead } from "../kitx";
@@ -88,7 +88,7 @@ function AppEditor({ app, onChanged }: { app: AppWithSettings; onChanged: () => 
       )}
       {!ready ? <Note>Choose a project to see its settings.</Note> : (
         // keyed by scope, so a scope never shows another scope's values while it loads
-        <ScopedConfig key={`${app.appId}:${level}:${targetId}`} app={app} level={level} wsId={wsId} projectId={projectId} scopeName={scopeName} targetId={targetId} onChanged={onChanged} />
+        <ScopedConfig key={JSON.stringify([s.account, org, app.appId, level, targetId, level === "project" ? wsId : null])} app={app} level={level} wsId={wsId} projectId={projectId} scopeName={scopeName} targetId={targetId} onChanged={onChanged} />
       )}
     </div>
   );
@@ -114,8 +114,12 @@ function ConfigForm({ app, cfg, scopeName, targetId, onSaved }: { app: AppWithSe
   const [problems, setProblems] = useState<Record<string, string>>({});
   const [busy, wrap] = useBusy();
   const writing = useRef(false);
+  const active = useRef(false);
+  const canWrite = useRef(writable);
+  canWrite.current = writable;
+  useLayoutEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
   const commit = async (work: () => Promise<unknown>) => {
-    if (!writable || writing.current) return;
+    if (!active.current || !canWrite.current || writing.current) return;
     writing.current = true;
     try { await wrap(work); } finally { writing.current = false; }
   };
@@ -142,6 +146,10 @@ function ConfigForm({ app, cfg, scopeName, targetId, onSaved }: { app: AppWithSe
     if (!writable || writing.current) return;
     const ok = await confirmDialog({ title: `Reset "${def.title}" to inherited?`, body: `${scopeName ?? "This scope"} will use the value it inherits again. The value set here is removed.`, confirmLabel: "Reset", danger: false });
     if (!ok) return;
+    if (!active.current || !canWrite.current) {
+      toast("The settings view or your access changed. Nothing was reset.", "error");
+      return;
+    }
     await commit(() => run({ done: "Reset to inherited" }, () => api.putAppConfig(level, targetId, app.appId, { [def.key]: null }), async () => { dropEdit(def.key); await onSaved(); }));
   };
 
