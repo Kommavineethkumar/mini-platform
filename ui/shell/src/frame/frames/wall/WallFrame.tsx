@@ -162,7 +162,7 @@ function Wall() {
             {context && <span class="wall-ctx">{context}</span>}
           </span>
         </AccountMenuButton>
-        <InboxButton class="frame-hit wall-bell" size={16} />
+        <InboxButton class="frame-hit wall-bell" size={16} stroke={1.6} />
         <FrameMenuButton class="frame-hit wall-bell"><Icon name="layers" size={16} stroke={1.6} /></FrameMenuButton>
         <button type="button" class="frame-hit wall-key" aria-label="Search everything" title={`Search everything (${palette})`} onClick={openPalette}>
           <kbd>{palette}</kbd>

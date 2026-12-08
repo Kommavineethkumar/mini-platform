@@ -29,7 +29,7 @@ export function PresenceStack() {
 /** How many inbox buttons are on screen; with none, FrameInbox shows the panel by itself. */
 const buttons = signal(0);
 
-export function InboxButton({ class: cls = "ib tb-inbox nodrag", size = 15, children }: { class?: string; size?: number; children?: ComponentChildren }) {
+export function InboxButton({ class: cls = "ib tb-inbox nodrag", size = 15, stroke, children }: { class?: string; size?: number; /** A frame whose own icons draw heavier passes its stroke so the bell matches them. */ stroke?: number; children?: ComponentChildren }) {
   const btn = useRef<HTMLButtonElement>(null);
   useEffect(() => { buttons.value += 1; return () => { buttons.value -= 1; }; }, []);
   const opener = useRef<HTMLElement | null>(null);
@@ -54,7 +54,7 @@ export function InboxButton({ class: cls = "ib tb-inbox nodrag", size = 15, chil
   return (
     <>
       <button ref={btn} type="button" class={`${cls} tb-inbox`} aria-label={inboxLabel(unread)} aria-haspopup="dialog" aria-expanded={open} title="Inbox" onClick={() => (open ? close() : (inboxOpen.value = true))}>
-        <Icon name="bell" size={size} />
+        <Icon name="bell" size={size} {...(stroke ? { stroke } : {})} />
         {children}
         {badge && <span class="tb-inbox-badge" aria-hidden="true">{badge}</span>}
       </button>

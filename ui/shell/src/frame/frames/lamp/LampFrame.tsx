@@ -114,7 +114,7 @@ function Rail() {
         <Icon name="layers" size={17} stroke={1.6} />
       </FrameMenuButton>
       <span class="lamp-mew" data-tip="Inbox">
-        <InboxButton class="frame-hit lamp-rb lamp-bell" size={17} />
+        <InboxButton class="frame-hit lamp-rb lamp-bell" size={17} stroke={1.6} />
       </span>
       <button type="button" class="frame-hit lamp-rb lamp-pal" aria-label="Search everything" data-tip={`Search everything (${formatShortcut("Mod+K")})`} onClick={openPalette}>
         <Icon name="search" size={17} stroke={1.6} />

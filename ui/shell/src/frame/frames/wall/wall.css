@@ -84,8 +84,8 @@
 
 :root[data-frame="wall"] .wall-run { flex: 1; min-height: 0; padding: 0 var(--sp-25) var(--sp-3); overflow-y: auto; scrollbar-width: none; }
 :root[data-frame="wall"] .wall-run[data-more="true"] {
-  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - var(--wall-row)), transparent);
-  mask-image: linear-gradient(to bottom, #000 calc(100% - var(--wall-row)), transparent);
+  -webkit-mask-image: linear-gradient(to bottom, currentColor calc(100% - var(--wall-row)), transparent);
+  mask-image: linear-gradient(to bottom, currentColor calc(100% - var(--wall-row)), transparent);
 }
 :root[data-frame="wall"] .wall-run::-webkit-scrollbar { display: none; }
 :root[data-frame="wall"] .wall-sec + .wall-sec { margin-top: var(--sp-4); }
@@ -143,7 +143,10 @@
 :root[data-frame="wall"] .wall-ctx { font-size: var(--fs-sm); font-weight: var(--fw-regular); color: rgba(255, 255, 255, .72); }
 /* The "⌘ K" key: a 30px pill drawn inside a hit box that grows to 44 under a finger. */
 :root[data-frame="wall"] .wall-key {
-  --hit: 30px; --draw: 30px; width: auto; padding: 0 calc(11px + (var(--hit) - var(--draw)) / 2); color: var(--wall-key-ink);
+  --hit: 30px; --draw: 30px; padding: 0 calc(11px + (var(--hit) - var(--draw)) / 2); color: var(--wall-key-ink);
+  /* As wide as the mock's text-sized key ("⌘K" is about 1.6em), rounded up to a whole pixel so the footer's buttons
+     and the account row that fills the rest all land on whole pixels. */
+  width: auto; width: round(up, calc(1.65em + 22px + var(--hit) - var(--draw)), 1px); justify-content: center;
 }
 :root[data-frame="wall"][data-pointer="coarse"] .wall-key { --hit: 44px; }
 :root[data-frame="wall"] .wall-key::after { border-radius: var(--r-pill); background: var(--wall-key-bg); transition: background .15s; }
