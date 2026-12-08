@@ -77,6 +77,7 @@ export function Omnibox({ tab, engineBadge, apiRef, onGo, onBeside, onAsk, onSwi
   };
 
   const onKey = (e: KeyboardEvent) => {
+    if (e.isComposing || e.keyCode === 229) return;
     if (e.key === "ArrowDown") { e.preventDefault(); moved.current = true; setSel((i) => (rows.length ? (i + 1) % rows.length : 0)); }
     else if (e.key === "ArrowUp") { e.preventDefault(); moved.current = true; setSel((i) => (rows.length ? (i - 1 + rows.length) % rows.length : 0)); }
     else if (e.key === "Tab" && open && !e.shiftKey) {

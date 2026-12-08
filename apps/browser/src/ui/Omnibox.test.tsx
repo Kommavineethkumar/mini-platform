@@ -105,3 +105,19 @@ it("commits only the new address after a fast refocus, and still closes normally
     vi.useRealTimers();
   }
 });
+
+it("does not navigate when Enter confirms a character combination", async () => {
+  const onGo = vi.fn();
+  await show("https://example.com/current", onGo);
+  await act(async () => { input().focus(); });
+  await type("https://example.org/composed");
+  const enter = (options: KeyboardEventInit) => new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, ...options });
+  for (const event of [enter({ isComposing: true }), enter({ keyCode: 229 })]) {
+    await act(async () => { input().dispatchEvent(event); });
+    expect(onGo).not.toHaveBeenCalled();
+    expect(event.defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(input());
+  }
+  await act(async () => { input().dispatchEvent(enter({})); });
+  expect(onGo.mock.calls).toEqual([["https://example.org/composed"]]);
+});
