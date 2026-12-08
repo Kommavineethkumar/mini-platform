@@ -32,7 +32,9 @@ import { focusedCollab, inTeamContext, setAppCollabMode } from "../state/collabS
 import { shellSkin, shellStageMode } from "../state/stageMode";
 import { openRuntimeSwitcher } from "./RuntimeSwitcher";
 import { useRelayStatus } from "../pages/relay/useRelayStatus";
-import { navigate } from "../state/store";
+import { navigate, toast } from "../state/store";
+import { packById, themePackPref } from "../state/themePack";
+import { frameSupports } from "./frames/capabilities";
 import { editShortcut, isEditing, toggleEditMode } from "../state/layoutEdit";
 import { EdIcon } from "./layoutEdit/icons";
 
@@ -157,6 +159,13 @@ function TopbarControls({ focusMode, others, relayIdle }: { focusMode: boolean; 
 const isMacKeys = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
 export function toggleSidebar() {
+  // A theme pack's frame draws its own side surface and has no hidden state (frames/capabilities.ts): say so rather
+  // than doing nothing, so Mod+\ and the palette command are never silent.
+  const pack = packById(themePackPref.value);
+  if (pack && pack.frame !== "classic" && !frameSupports(pack.frame, "collapse")) {
+    toast(`${pack.name} keeps its sidebar in view. Switch to the Classic look to hide it.`, { icon: "sidebar" });
+    return;
+  }
   if (sidebarHidden.value) { sidebarHidden.value = false; sidebarSheet.value = sidebarMode.value === "hidden"; }
   else if (sidebarMode.value === "full") sidebarCollapsed.value = true;
   else if (sidebarMode.value === "rail" && window.innerWidth >= 1100) sidebarCollapsed.value = false;

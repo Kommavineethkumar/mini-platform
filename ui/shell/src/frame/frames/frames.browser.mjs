@@ -99,6 +99,9 @@ async function assertSheet(page, { left, inset, radius, wall, paper, tol = 6 }) 
     const px = (x, y) => [...ctx.getImageData(Math.round(x * scale), Math.round(y * scale), 1, 1).data.slice(0, 3)];
     const vw = window.innerWidth, vh = window.innerHeight;
     const top = inset, right = vw - inset, bottom = vh - inset;
+    // A narrow stage showing one view of several puts the shared pane switcher at the sheet's top; the paper is sampled in the gap under it.
+    const sw = document.querySelector('.pane-switch')?.getBoundingClientRect();
+    const paperY = sw ? Math.max(top + 40, sw.bottom + 3) : top + 40;
     const w = resolve(wall), p = resolve(paper);
     return {
       wall: w,
@@ -109,7 +112,7 @@ async function assertSheet(page, { left, inset, radius, wall, paper, tol = 6 }) 
         { name: 'bottom-left corner', want: 'wall', at: [left + 4, bottom - 4] },
         { name: 'bottom-right corner', want: 'wall', at: [right - 4, bottom - 4] },
         { name: 'strip below the sheet', want: 'wall', at: [(left + right) / 2, bottom + inset / 2] },
-        { name: 'inside the sheet', want: 'paper', at: [left + 40, top + 40] },
+        { name: 'inside the sheet', want: 'paper', at: [left + 40, paperY] },
       ].map((pt) => ({ ...pt, got: px(...pt.at) })),
     };
   }, { shot, left, inset, wall, paper });
@@ -160,13 +163,16 @@ async function assertIndicatorFollows(page, { markSel, itemSel, labelSel = '', m
   return problems;
 }
 
+/** Where two columns do not fit, the shared pane grid shows one view and its switcher holds a tab per view (no pane tags). */
+const switcherTabs = (page) => page.evaluate(() => document.querySelectorAll('.pane-switch [role="tab"]').length);
+
 /** A pane tag (`tagSel`) is drawn on each pane when two are open and on none when one is (the lab's `panes` parameter). */
 async function assertTagSplit(page, tagSel) {
   const problems = [];
   const count = () => page.evaluate((s) => window.__chrome(s).length, tagSel);
   await reopen(page, { panes: 2 });
-  const two = await count();
-  if (two !== 2) problems.push(`${two} pane tags with two panes open, not 2`);
+  const two = await count(), tabs = await switcherTabs(page);
+  if (tabs ? tabs !== 2 || two !== 0 : two !== 2) problems.push(tabs ? `one view of two shows ${tabs} switcher tabs and ${two} pane tags, not 2 and 0` : `${two} pane tags with two panes open, not 2`);
   await reopen(page, { panes: 1 });
   const one = await count();
   if (one !== 0) problems.push(`${one} pane tags with one pane open, not 0`);
@@ -1149,7 +1155,8 @@ CASES.island = async (page, width) => {
     const r = el.getBoundingClientRect(), p = el.closest('.pane')?.getBoundingClientRect();
     return { h: r.height, mid: r.left + r.width / 2, top: r.top, paneMid: p ? p.left + p.width / 2 : null, paneTop: p?.top ?? null };
   }));
-  if (tags.length !== 2) problems.push(`${tags.length} pane tags with two panes, not 2`);
+  const tabs = await switcherTabs(page);
+  if (tabs ? tabs !== 2 || tags.length !== 0 : tags.length !== 2) problems.push(tabs ? `one view of two shows ${tabs} switcher tabs and ${tags.length} pane tags, not 2 and 0` : `${tags.length} pane tags with two panes, not 2`);
   for (const t of coarse ? [] : tags) {
     if (!near(t.h, ISLAND.tag)) problems.push(`a pane tag is ${Math.round(t.h)}px tall, not ${ISLAND.tag}`);
     if (t.paneMid === null || !near(t.mid, t.paneMid)) problems.push('a pane tag is not centred on its pane');
@@ -1593,8 +1600,16 @@ CASES.sheet = async (page, width) => {
       if (!grip.image.includes('repeating-linear-gradient')) problems.push(`the seam is not dashed: ${grip.image.slice(0, 60)}`);
       if (!near(grip.width, 1.5, 0.2)) problems.push(`the seam is ${grip.width}px wide, not 1.5`);
     }
-    const heads = await page.evaluate(() => [...document.querySelectorAll('.mt-head')].filter((el) => el.getClientRects().length > 0).length);
-    if (heads !== 2) problems.push(`${heads} pane heads with two panes, not 2`);
+    // Where the two columns do not fit, the stage shows one view and the shared switcher holds one tab per view instead of two heads.
+    const two = await page.evaluate(() => ({
+      heads: [...document.querySelectorAll('.mt-head')].filter((el) => el.getClientRects().length > 0).length,
+      tabs: document.querySelectorAll('.pane-switch [role="tab"]').length,
+      sw: (() => { const e = document.querySelector('.pane-switch'); if (!e) return null; const r = e.getBoundingClientRect(), s = document.querySelector('.mt-sheet')?.getBoundingClientRect(); return s ? { dx: r.left - s.left, dy: r.top - s.top, dr: s.right - r.right } : null; })(),
+    }));
+    if (two.tabs) {
+      if (two.tabs !== 2 || two.heads !== 0) problems.push(`one view of two shows ${two.tabs} switcher tabs and ${two.heads} heads, not 2 and 0`);
+      if (!two.sw || [two.sw.dx, two.sw.dy, two.sw.dr].some((d) => !near(d, 10, 1))) problems.push(`the pane switcher is not inset 10px in the sheet: ${JSON.stringify(two.sw)}`);
+    } else if (two.heads !== 2) problems.push(`${two.heads} pane heads with two panes, not 2`);
     await reopen(page, { panes: undefined });
   }
 
@@ -2449,19 +2464,24 @@ async function withBrowser(label, unit) {
 /** Frames whose mock draws the narrow width with one pane; they get a single-pane visit at 390 (see visitPack). */
 const SOLO = new Set(['poster', 'island']);
 
-/** One pack's visits: both widths, light and dark, a single pane at 390 for SOLO frames, then the touch pass. */
-async function visitPack(browser, { pack, frame }) {
+/**
+ * One pack's visits, in two parts so each runs in its own browser well under the ~30 s at which one may be closed from outside:
+ * 'wide' is full screen and 1280 light and dark; 'narrow' is 390 light and dark, a single pane at 390 for SOLO frames, then the
+ * touch pass.
+ */
+async function visitPack(browser, { pack, frame }, part) {
   const shots = process.env.FRAME_SHOTS;
   const extras = extraCasesOf(frame);
   if (!CASES[frame]) {
     failures.push(`${pack} ${frame}: no case registered for frame ${frame}`);
     console.log(`FAIL ${pack} ${frame} no case registered for frame ${frame}`);
   }
+  const wide = part === 'wide';
   const fsWhere = `${pack} 1280 light`;
-  await visit(fsWhere, browser, { width: 1280 }, async (page) => {
+  if (wide) await visit(fsWhere, browser, { width: 1280 }, async (page) => {
     await checksOn(fsWhere, page, { pack }, 1280)('full screen releases the window buttons\' room', (p) => fullScreenReleasesRoom(p, pack));
   });
-  for (const width of WIDTHS) {
+  for (const width of WIDTHS.filter((w) => (w >= 1000) === wide)) {
     for (const mode of ['light', 'dark']) {
       const where = `${pack} ${width} ${mode}`;
       const lab = { pack, dark: mode === 'dark' };
@@ -2492,6 +2512,11 @@ async function visitPack(browser, { pack, frame }) {
       });
     }
   }
+  if (wide) {
+    // Tint's strip under a finger at the wide width: see tintWideCoarse.
+    if (frame === 'tint') await tintWideCoarse(browser, pack);
+    return;
+  }
   // One pane at 390, light and dark, for frames whose mock draws the narrow width with a single pane (SOLO): the lab's default of
   // two stacked panes cannot be held against that mock. Its screenshots are <pack>-390-light-solo.png and <pack>-390-dark-solo.png.
   if (SOLO.has(frame)) {
@@ -2520,8 +2545,11 @@ async function visitPack(browser, { pack, frame }) {
     await check('targets big enough', async (p, w) => (await coarsePointer()).length ? ['skipped: the pointer is not coarse'] : targetsBigEnough(p, w));
     if (CASES[frame]) await check(`${frame} case`, CASES[frame]);
   });
-  // Tint's strip under a finger at the wide width: its buttons grow to 44px, and the nav box and the pill's balance must grow with them.
-  if (frame === 'tint') {
+}
+
+/** Tint's strip under a finger at the wide width: its buttons grow to 44px, and the nav box and the pill's balance must grow with them. */
+async function tintWideCoarse(browser, pack) {
+  {
     const wide = `${pack} 1280 coarse`;
     await visit(wide, browser, { width: 1280, coarse: true }, async (touch) => {
       await openLab(touch, { pack });
@@ -2737,7 +2765,8 @@ if (selftest) await withBrowser('negative controls', negativeControls);
 console.log(`${frames.length} frames`);
 if (process.env.FRAME_SHOTS) mkdirSync(process.env.FRAME_SHOTS, { recursive: true });
 for (const entry of frames) {
-  await withBrowser(`pack ${entry.pack}`, (browser) => visitPack(browser, entry));
+  await withBrowser(`pack ${entry.pack} wide`, (browser) => visitPack(browser, entry, 'wide'));
+  await withBrowser(`pack ${entry.pack} narrow`, (browser) => visitPack(browser, entry, 'narrow'));
   // Its own browser: the corner pass loads the lab four to six times, and a browser here may be closed from outside at about 30 s.
   await withBrowser(`corner ${entry.pack}`, (browser) => visit(`${entry.pack} 1280 light`, browser, { width: 1280 }, async (page) => {
     await checksOn(`${entry.pack} 1280 light`, page, { pack: entry.pack }, 1280)('nothing under the window buttons', (p) => nothingUnderWindowButtons(p, entry.pack, entry.frame));
