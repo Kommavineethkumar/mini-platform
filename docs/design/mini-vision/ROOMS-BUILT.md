@@ -36,4 +36,4 @@ This machine has no installed packages for the repository (no `node_modules`), n
 - A partial typecheck with the global TypeScript compiler showed no new errors beyond the kind every file already shows without the packages installed (missing `preact`, `@preact/signals` and `vitest` types).
 - Nothing was looked at in a running Mini: the miniature's look, the grip drag and the drop zones are unseen.
 
-To check it: `pnpm install`, then `pnpm --filter ./ui/shell test` (or `pnpm -C ui/shell vitest run src/state/rooms.test.ts src/state/roomsStore.test.ts src/frame/sidebar/rooms.ui.test.ts src/frame/sidebar/layouts.ui.test.ts src/state/threadModel.test.ts`), then run Mini and pick Rooms in the sidebar menu.
+To check it: `pnpm install`, then `pnpm --filter @mini/shell test` (or `pnpm -C ui/shell vitest run src/state/rooms.test.ts src/state/roomsStore.test.ts src/frame/sidebar/rooms.ui.test.ts src/frame/sidebar/layouts.ui.test.ts src/state/threadModel.test.ts`), then run Mini and pick Rooms in the sidebar menu.
