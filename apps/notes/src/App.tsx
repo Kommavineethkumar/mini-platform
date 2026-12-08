@@ -92,6 +92,7 @@ export function App() {
   const [deleting, setDeleting] = useState<string | null>(null);
   const [width, setWidth] = useState(9999);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const historyRequest = useRef(0);
   const [revisions, setRevisions] = useState<RevisionView[] | null>(null);
   const [revSel, setRevSel] = useState(CURRENT_REVISION);
   const [restoring, setRestoring] = useState(false);
@@ -805,21 +806,28 @@ export function App() {
   const peerEditing = selId ? editingByNote.get(selId) : undefined;
   const loadRevisions = useCallback(async (id: string) => {
     const ws = workspace.current;
+    if (ws !== mini.context?.workspace || selRef.current.kind !== "note" || selRef.current.id !== id) return;
+    const request = ++historyRequest.current;
+    const currentRequest = () => request === historyRequest.current && ws === workspace.current &&
+      ws === mini.context?.workspace && selRef.current.kind === "note" && selRef.current.id === id;
     try {
       const list = await api.revisions(id);
-      if (ws !== workspace.current || selRef.current.kind !== "note" || selRef.current.id !== id) return;
-      setRevisions(list);
-    } catch (e) { if (ws === workspace.current) { setRevisions((c) => c ?? []); setError(explain(e)); } }
+      if (currentRequest()) setRevisions(list);
+    } catch (e) { if (currentRequest()) { setRevisions((c) => c ?? []); setError(explain(e)); } }
   }, []);
-  useEffect(() => { setHistoryOpen(false); setRevisions(null); setRevSel(CURRENT_REVISION); }, [selId, sel.kind]);
+  useEffect(() => {
+    setHistoryOpen(false); setRevisions(null); setRevSel(CURRENT_REVISION);
+    return () => { historyRequest.current++; };
+  }, [selId, sel.kind]);
   // a save while the panel is open may have set a version aside: show it
   useEffect(() => { if (historyOpen && save === "saved" && selId) void loadRevisions(selId); }, [save, historyOpen, selId]);
   const toggleHistory = async () => {
+    const request = ++historyRequest.current;
     if (historyOpen) { setHistoryOpen(false); setRevSel(CURRENT_REVISION); return; }
     if (!selId) return;
     const ws = workspace.current;
     setHistoryOpen(true); setRevSel(CURRENT_REVISION);
-    if (!await flush() || ws !== workspace.current) return;
+    if (!await flush() || request !== historyRequest.current || ws !== workspace.current) return;
     await loadRevisions(selId);
   };
   const restoreRevision = async (revisionId: string) => {

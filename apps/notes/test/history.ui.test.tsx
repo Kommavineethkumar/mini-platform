@@ -83,6 +83,32 @@ describe("Notes history", () => {
     expect(apiMocks.update).toHaveBeenCalledWith("n_1", { text: "Plan\nunsaved words" }, "local:ws_1");
   });
 
+  it.each(["older result", "older error"])("does not replace a newer revision list after History reopens (%s)", async (late) => {
+    apiMocks.list.mockResolvedValue([NOTE]);
+    let finish!: (data: typeof REVS) => void, fail!: (err: Error) => void;
+    const old = new Promise<typeof REVS>((resolve, reject) => { finish = resolve; fail = reject; });
+    apiMocks.revisions.mockReset().mockReturnValueOnce(old).mockResolvedValue(REVS);
+    await act(async () => { render(<App />, host); });
+    await tick();
+    const toggle = button(/^History$/)!;
+    await act(async () => { toggle.click(); });
+    await tick();
+    expect(apiMocks.revisions).toHaveBeenCalledWith("n_1");
+    await act(async () => { toggle.click(); });
+    await act(async () => { toggle.click(); });
+    await tick();
+    const count = () => host.querySelector('.mk-rewind [role="slider"]')?.getAttribute("aria-valuemax");
+    expect(count()).toBe("2");
+    await act(async () => {
+      if (late === "older result") finish([REVS[1]!]);
+      else fail(new Error("The old History request failed."));
+      await old.catch(() => {});
+    });
+    await tick();
+    expect(count()).toBe("2");
+    expect(host.textContent).not.toContain("The old History request failed.");
+  });
+
   it("says so when a note has no earlier versions", async () => {
     apiMocks.list.mockResolvedValue([NOTE]);
     apiMocks.revisions.mockResolvedValue([]);
