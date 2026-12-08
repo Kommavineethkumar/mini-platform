@@ -145,15 +145,6 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   font-size: 12.5px;
 }
 .search-row input::placeholder { color: var(--faint); }
-.search-row kbd {
-  font-family: var(--mono);
-  font-size: var(--fs-micro);
-  color: var(--faint);
-  padding: 1px 5px;
-  border-radius: var(--r-xs);
-  background: var(--fill);
-  box-shadow: inset 0 0 0 1px var(--hair);
-}
 
 .quick-filters {
   display: flex;
