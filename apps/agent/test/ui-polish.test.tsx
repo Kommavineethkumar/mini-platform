@@ -210,7 +210,7 @@ describe("Bot Studio: settings and recovery", () => {
     // The person's check is their word that the holder stopped: the release goes through on it.
     await act(async () => { btn("Release hold")!.click(); await new Promise((r) => setTimeout(r, 20)); });
     expect(data.has(`conv-lock:${id}`)).toBe(false);
-    expect(root.querySelector(".bot-recovery")!.textContent).toContain("Hold released. Scout is ready.");
+    expect(root.querySelector(".bot-recovery-note")!.textContent).toContain("Hold released. Scout is ready.");
     // A hold its run sealed (it stopped writing, but did not end cleanly) asks only for a check of what it changed.
     data.set(`conv-lock:${id}`, { id: "run_failed", at: Date.now() - LOCK_QUIET_MS - 1000, sealed: { at: Date.now(), reason: "run_unfinished" } });
     await act(async () => { await c.refreshBotStatus(id); });
@@ -222,7 +222,7 @@ describe("Bot Studio: settings and recovery", () => {
     await act(() => { sealedCheck.click(); });
     await act(async () => { btn("Release hold")!.click(); await new Promise((r) => setTimeout(r, 20)); });
     expect(data.has(`conv-lock:${id}`)).toBe(false);
-    expect(root.querySelector(".bot-recovery")!.textContent).toContain("Hold released. Scout is ready.");
+    expect(root.querySelector(".bot-recovery-note")!.textContent).toContain("Hold released. Scout is ready.");
   });
 
   it("a hold with approval requests left open names each request id and is released only once every one is confirmed", async () => {

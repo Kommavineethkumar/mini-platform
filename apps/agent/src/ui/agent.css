@@ -345,7 +345,7 @@ button.bot-working-open:hover { background: var(--wash); }
 
 /* ---------------------------------------------------------------- recovery: only when something is stuck, in plain words */
 .bot-recovery { margin: var(--sp-2) var(--sp-35) 0; padding: var(--sp-25) var(--sp-3); border-radius: var(--r-xl); background: var(--warn-wash); display: flex; flex-direction: column; gap: var(--sp-25); font-size: 12.5px; }
-.bot-recovery.ok { flex-direction: row; align-items: center; gap: var(--sp-15); background: var(--ok-wash); color: var(--ok-ink); }
+.bot-recovery-note { margin: var(--sp-2) var(--sp-35) 0; }
 .br-part { display: flex; flex-direction: column; gap: 5px; }
 .br-part + .br-part { border-top: 1px solid var(--hair); padding-top: var(--sp-25); }
 .br-title { display: flex; align-items: center; gap: var(--sp-15); font-weight: 650; color: var(--ink); }
@@ -621,7 +621,7 @@ button.bot-working-open:hover { background: var(--wash); }
 .bs-panel { display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
 .bs-panel[hidden] { display: none; }
 .bs-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-3); align-items: start; }
-.bs-grid > .bot-recovery, .bs-grid > .bs-wide, .bs-grid > .bot-duties { grid-column: 1 / -1; }
+.bs-grid > .bot-recovery, .bs-grid > .bot-recovery-note, .bs-grid > .bs-wide, .bs-grid > .bot-duties { grid-column: 1 / -1; }
 .bs-card { display: flex; flex-direction: column; gap: var(--sp-25); min-width: 0; padding: var(--sp-3); border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--card-shadow); }
 .bs-card-title { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink); }
 .bs-card-title .muted { font-weight: var(--fw-regular); font-size: var(--fs-meta); }

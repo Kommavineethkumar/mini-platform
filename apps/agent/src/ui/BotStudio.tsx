@@ -2,7 +2,7 @@
 // found nothing, and the calm banner that shows only when something is stuck. Kit sheets, plain words, safe defaults.
 // The Studio itself is a master-detail view: every bot on the left, the picked bot's Profile, Behaviour, Automation,
 // Test and Activity on the right.
-import { Button, Checkbox, EmptyPanel, Icon, IconButton, Radio, Segmented, Select, Sheet, Spinner, Tabs, Tile, Toggle, useFieldId } from "@mini/kit";
+import { Banner, Button, Checkbox, EmptyPanel, Icon, IconButton, Radio, Segmented, Select, Sheet, Spinner, Tabs, Tile, Toggle, useFieldId } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { BOT_BOUNDS, BOT_LIMITS, DEFAULT_CIRCUIT_THRESHOLD, type BotBound } from "../core/bot-limits";
 import { personaPrompt } from "../core/prompt";
@@ -1182,7 +1182,7 @@ export function RecoveryBanner({ c, s, conv }: { c: Controller; s: UiState; conv
   const logView = log.length ? <ReconcileLog log={log} /> : null;
   if (!v.lock && !v.send && v.deletion === "none") {
     if (!note && !logView) return null;
-    return <>{note && <div class="bot-recovery ok" role="status"><Icon name="check" size={13} />{note}</div>}{logView}</>;
+    return <>{note && <Banner class="bot-recovery-note" tone="ok" role="status">{note}</Banner>}{logView}</>;
   }
   const name = conv.title;
   const act = async (fn: () => Promise<unknown>) => {
