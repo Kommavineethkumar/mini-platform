@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks"
 import type { EditorState, Text } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { type FsEntry, mini } from "@mini/sdk";
-import { Banner, Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, inShell, Kbd, MenuItem, Popover, Segmented, Spinner } from "@mini/kit";
+import { Banner, Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, inShell, Kbd, MenuItem, Popover, Segmented, Spinner, Toolbar, ToolbarButton } from "@mini/kit";
 import { ASK_KINDS, askIntent, askPrompt, lineRange, selectionOf, type AskKind, type CodeSelection } from "./ask";
 import { collapse, diffLines, diffStats, parseUnified, type DiffRow } from "./diff";
 import { DraftSaver, DraftStore, browserStorage, shouldRestore } from "./drafts";
@@ -898,10 +898,10 @@ export function App() {
           )}
 
           {showEditor && sel && !quick && find === null && (
-            <div class="sel-actions" role="toolbar" aria-label="Ask Agent about the selection" data-mini-region="selection-actions" data-mini-region-label="Selection actions">
+            <Toolbar roving={false} surface role="toolbar" label="Ask Agent about the selection" class="sel-actions" data-mini-region="selection-actions" data-mini-region-label="Selection actions">
               <Icon name="agent" size={13} /><span class="what">{sel.from === sel.to ? `Line ${sel.from}` : `Lines ${sel.from}–${sel.to}`}</span>
-              {ASK_KINDS.map((k) => <Button key={k.kind} size="sm" kind="ghost" title={k.hint} onClick={() => void ask(k.kind)}>{k.label}</Button>)}
-            </div>
+              {ASK_KINDS.map((k) => <ToolbarButton key={k.kind} size="sm" kind="ghost" title={k.hint} onClick={() => void ask(k.kind)}>{k.label}</ToolbarButton>)}
+            </Toolbar>
           )}
 
           {quick && <LazyQuickOpen files={index.files} open={tabs.map((t) => t.path)} truncated={index.truncated} loading={index.loading} onPick={(p) => void openFile(p).catch(() => {})} onClose={() => { setQuick(false); view.current?.focus(); }} />}
