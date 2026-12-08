@@ -514,10 +514,12 @@ describe("agent.bot.work.v1", () => {
     const id = await botIn(ctx);
     p.t = portalWith(id, { assignedBy: a("user:usr_c"), trust: "trusted" }).t;
     expect(await worker["agent.bot.work.v1"]({ op: "run", taskId: "t1", host: "h1" }, ctx as never)).toMatchObject({ outcome: "waiting", wait: "result" });
-    expect(await worker["agent.bot.work.v1"]({ op: "held", taskId: "t1", host: "h1" }, ctx as never)).toMatchObject({ held: { text: "Checked the notes." } });
-    await expect(worker["agent.bot.work.v1"]({ op: "post", taskId: "t1", host: "h1" }, ctx as never)).rejects.toMatchObject({ code: "invalid_input" });
+    const held = await worker["agent.bot.work.v1"]({ op: "held", taskId: "t1", host: "h1" }, ctx as never);
+    const reviewed = { run: p.t.work!.held!.run, hash: reportHash("Checked the notes.") };
+    expect(held).toMatchObject({ held: { text: "Checked the notes.", reviewed } });
+    await expect(worker["agent.bot.work.v1"]({ op: "post", taskId: "t1", host: "h1", text: "Checked." }, ctx as never)).rejects.toMatchObject({ code: "invalid_input" });
     expect(p.comments).toEqual([]);
-    expect(await worker["agent.bot.work.v1"]({ op: "post", taskId: "t1", host: "h1", text: "Checked." }, ctx as never)).toMatchObject({ outcome: "done" });
+    expect(await worker["agent.bot.work.v1"]({ op: "post", taskId: "t1", host: "h1", text: "Checked.", reviewed }, ctx as never)).toMatchObject({ outcome: "done" });
     expect(p.comments).toEqual([{ body: "Checked.", from: `bot:${ME}/${id}`, via: "Triage" }]);
   });
 

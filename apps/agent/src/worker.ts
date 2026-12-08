@@ -88,7 +88,7 @@ import { declinedRuns, finishQueuedRun, heartbeatMarkKey, markWindow, queuedFiri
 import { botScheduleId, syncBotSchedules, type ScheduleCap } from "./core/bot-schedules";
 import { MailWatcher } from "./core/mail-watch";
 import { checkRules, resolveRules, startsNow, syncWorkSettings, taskPrompt, workChat, workChatId, workGate, type WorkTask } from "./core/work";
-import { declineWaiting, heldReport, postHeld, runTask, startWaiting, type WorkHost } from "./core/work-run";
+import { declineWaiting, heldReport, postHeld, runTask, startWaiting, type HeldReportReview, type WorkHost } from "./core/work-run";
 import { assignPort, mirrorColleagues, portalMail, registerBot, workerPortal, workPortal, type PortalCall } from "./platform/work";
 
 interface AskInput {
@@ -1285,6 +1285,7 @@ async function fireBotTrigger(input: BotTriggerInput, ctx: WorkerCtx, o: { repla
 // ---------------------------------------------------------------- bot work (core/work.ts, core/work-run.ts)
 
 interface BotWorkInput {
+  reviewed?: HeldReportReview;
   op?: string;
   taskId?: string;
   host?: string;
@@ -1519,10 +1520,14 @@ async function botWork(input: BotWorkInput, ctx: WorkerCtx): Promise<Record<stri
   if (op === "held") {
     // what the owner reads before they let it go: the report waiting now, as it would be posted
     const held = await heldReport(h.kv, await h.portal.task(taskId));
-    return { taskId, held: held ? { runId: held.runId, text: held.text } : null };
+    return { taskId, held: held ? { runId: held.runId, text: held.text, reviewed: { run: held.runId, hash: held.hash } } : null };
   }
-  if (op === "post" && typeof input?.text !== "string") throw invalid("post takes text: the report as you read it (op held)");
-  const out = op === "run" ? await runTask(h, taskId, host) : op === "start" ? await startWaiting(h, taskId, host) : op === "post" ? await postHeld(h, taskId, host, input.text!) : await declineWaiting(h, taskId, host);
+  const reviewed = input?.reviewed;
+  if (op === "post" && (typeof input?.text !== "string" || typeof reviewed?.run !== "string" || !reviewed.run.trim()
+    || typeof reviewed.hash !== "string" || !/^[a-f0-9]{64}$/.test(reviewed.hash))) {
+    throw invalid("Read the current held report and provide its reviewed identity with the text.");
+  }
+  const out = op === "run" ? await runTask(h, taskId, host) : op === "start" ? await startWaiting(h, taskId, host) : op === "post" ? await postHeld(h, taskId, host, input.text!, reviewed) : await declineWaiting(h, taskId, host);
   return { taskId, ...out };
 }
 
