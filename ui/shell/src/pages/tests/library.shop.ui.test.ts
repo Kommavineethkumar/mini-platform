@@ -1,0 +1,42 @@
+// @vitest-environment happy-dom
+// A Library card is a shop in the vision: a striped awning over the top edge in the app's own hue.
+import { readFileSync } from "node:fs";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { CatalogGrid } from "../library";
+import { appHue, type RichEntry } from "../library/logic";
+
+const entry = (name: string): RichEntry => ({
+  packageId: `dev.test.${name.toLowerCase()}`, version: "1.0.0", name, publisher: "Test", description: `${name} does one thing`, category: "productivity",
+  scopeKind: "public", availability: "available", installed: false, updateAvailable: false, source: "local",
+});
+
+let root: HTMLElement;
+beforeEach(() => { vi.stubGlobal("fetch", async () => new Response("", { status: 404 })); root = document.createElement("div"); document.body.appendChild(root); });
+afterEach(() => { act(() => render(null, root)); root.remove(); vi.unstubAllGlobals(); });
+
+describe("the Library card's awning", () => {
+  it("gives every card an awning in its own hue, hidden from assistive tech", () => {
+    act(() => render(h(CatalogGrid, { entries: [entry("Agent"), entry("Browser")], tree: undefined, onOpen: () => {}, onGet: () => {}, onUpdate: () => {} }), root));
+    const cards = [...root.querySelectorAll<HTMLElement>(".lib-card")];
+    expect(cards).toHaveLength(2);
+    for (const [i, c] of cards.entries()) {
+      expect(c.querySelector(".lib-aw")?.getAttribute("aria-hidden")).toBe("true");
+      expect(c.style.getPropertyValue("--h")).toBe(String(appHue(["dev.test.agent", "dev.test.browser"][i]!)));
+    }
+  });
+
+  it("keeps an app's hue stable and inside the colour wheel", () => {
+    expect(appHue("dev.test.agent")).toBe(appHue("dev.test.agent"));
+    for (const id of ["a", "dev.mini.notes", "com.halcyon.focus", ""]) expect(appHue(id)).toBeGreaterThanOrEqual(0), expect(appHue(id)).toBeLessThan(360);
+  });
+
+  it("shapes the card and its awning from named properties", () => {
+    const css = readFileSync(new URL("../library/library.css", import.meta.url), "utf8");
+    expect(css).toMatch(/\.lib-grid \.lib-card\s*\{[^}]*padding:\s*var\(--lb-pad-top\) var\(--lb-pad-x\) var\(--sp-25\)/);
+    expect(css).toMatch(/border-radius:\s*var\(--r-md\) var\(--r-md\) var\(--r-lg\) var\(--r-lg\)/);
+    expect(css).toMatch(/--lb-aw-height:\s*16px/);
+    expect(css).toMatch(/repeating-linear-gradient\(90deg/);
+  });
+});

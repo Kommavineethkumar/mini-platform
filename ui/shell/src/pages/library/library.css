@@ -1,0 +1,22 @@
+/* Library cards as shops: a striped awning over the top edge, the vision's .shop. Scoped to the grid so other cards keep the kit's shape. */
+.lib-grid {
+  --lb-aw-height: 16px;
+  --lb-aw-stripe: 12px;
+  --lb-pad-x: calc(var(--sp-25) + var(--sp-05) / 2); /* 11px */
+  --lb-pad-top: calc(var(--lb-aw-height) + var(--sp-25)); /* 26px: the awning, then room to breathe */
+}
+.lib-grid .lib-card {
+  padding: var(--lb-pad-top) var(--lb-pad-x) var(--sp-25);
+  border-radius: var(--r-md) var(--r-md) var(--r-lg) var(--r-lg);
+  --lb-aw-a: light-dark(hsl(var(--h) 62% 55%), hsl(var(--h) 45% 40%));
+  --lb-aw-b: light-dark(hsl(var(--h) 70% 90%), hsl(var(--h) 25% 24%));
+}
+.lib-grid .lib-open::after { border-radius: inherit; }
+.lib-aw {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: var(--lb-aw-height);
+  border-radius: var(--r-md) var(--r-md) var(--r-2xl) var(--r-2xl) / var(--r-md) var(--r-md) var(--r-lg) var(--r-lg);
+  background: repeating-linear-gradient(90deg, var(--lb-aw-a) 0 var(--lb-aw-stripe), var(--lb-aw-b) var(--lb-aw-stripe) calc(var(--lb-aw-stripe) * 2));
+  pointer-events: none;
+}

@@ -323,3 +323,10 @@ export function uninstallSub(a: Pick<InstalledApp, "scope" | "installs">, tree?:
   const base = `This removes it from ${scopeLabel(a.scope, tree)} only.`;
   return others.length ? `${base} Your other install${others.length > 1 ? "s" : ""} (${others.join(", ")}) ${others.length > 1 ? "stay" : "stays"} and ${others.length > 1 ? "take" : "takes"} over here.` : base;
 }
+
+/** A stable hue (0-359) for an app, so its card's awning keeps one colour from visit to visit. */
+export function appHue(packageId: string): number {
+  let h = 0;
+  for (let i = 0; i < packageId.length; i++) h = (h * 31 + packageId.charCodeAt(i)) % 360;
+  return h;
+}
