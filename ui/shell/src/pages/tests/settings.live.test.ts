@@ -12,6 +12,7 @@ import { AgentAccess } from "../settings/AgentAccess";
 import { General } from "../settings/General";
 import { Appearance } from "../settings/Appearance";
 import { accountStatus } from "../settings/accountsLogic";
+import { themePackPref } from "../../state/themePack";
 import type { PageProps } from "../common/shell";
 
 const props = { navigate: () => {}, openApp: () => {}, toast: () => {} };
@@ -135,3 +136,31 @@ describe("Appearance: sidebar transparency", () => {
     expect(text()).toContain("60%");
   });
 });
+
+describe("Appearance: sidebar options follow the theme frame (D-08)", () => {
+  afterEach(() => { themePackPref.value = null; });
+  it("Classic shows every sidebar option and no note", async () => {
+    vi.spyOn(api, "coreSettings").mockResolvedValue({});
+    themePackPref.value = null;
+    await mount(Appearance);
+    for (const l of ["Sidebar layout", "Sidebar", "Sidebar hover reveal"]) expect(root.querySelector(`[role="tablist"][aria-label="${l}"]`), l).not.toBeNull();
+    expect(root.querySelector('select[aria-label="Sidebar color"]')).not.toBeNull();
+    expect(text()).not.toContain("apply to the Classic look");
+  });
+  it("Pearl keeps only Sidebar colour, and says why the rest are gone", async () => {
+    vi.spyOn(api, "coreSettings").mockResolvedValue({});
+    themePackPref.value = "pearl";
+    await mount(Appearance);
+    for (const l of ["Sidebar layout", "Sidebar", "Sidebar hover reveal"]) expect(root.querySelector(`[role="tablist"][aria-label="${l}"]`), l).toBeNull();
+    expect(root.querySelector('select[aria-label="Sidebar color"]')).not.toBeNull();
+    expect(text()).toContain("only Sidebar colour applies, the other sidebar options apply to the Classic look");
+  });
+  it("Shapes has no sidebar at all", async () => {
+    vi.spyOn(api, "coreSettings").mockResolvedValue({});
+    themePackPref.value = "shapes";
+    await mount(Appearance);
+    expect(root.querySelector('select[aria-label="Sidebar color"]')).toBeNull();
+    expect(text()).toContain("Shapes has no sidebar");
+  });
+});
+
