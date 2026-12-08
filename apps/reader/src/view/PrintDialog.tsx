@@ -78,7 +78,7 @@ export function PrintDialog({ page, pages, state, onPrint, onCancel, onClose, on
         <Radio name={RADIO_NAME} checked={kind === "current"} onChange={() => setKind("current")} label="Current page" sub={`Page ${page}`} />
         <div class="print-range">
           <Radio name={RADIO_NAME} checked={kind === "range"} onChange={() => setKind("range")} label="Pages" />
-          <Field ariaLabel="Page range" placeholder="e.g. 3-7" value={text} error={rangeError} onEnter={print}
+          <Field ariaLabel="Page range" placeholder="e.g. 3-7" value={text} error={rangeError} onEnter={kind === "range" ? print : undefined}
             onInput={(v) => { setText(v); setKind("range"); }} />
         </div>
       </div>

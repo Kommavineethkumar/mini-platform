@@ -137,6 +137,24 @@ describe("PrintDialog: choosing", () => {
     expect(onPrint).toHaveBeenCalledExactlyOnceWith([2, 3]);
   });
 
+  it("does not use an inactive page range field to print another selection", async () => {
+    field().focus();
+    await key("Enter", field());
+    expect(onPrint).not.toHaveBeenCalled();
+    await type("2-3");
+    await click(radios()[1]);
+    field().focus();
+    await key("Enter", field());
+    expect(onPrint).not.toHaveBeenCalled();
+    expect(field().value).toBe("2-3");
+    await click(printBtn());
+    expect(onPrint).toHaveBeenCalledExactlyOnceWith([4]);
+    onPrint.mockClear();
+    await click(radios()[2]);
+    await key("Enter", field());
+    expect(onPrint).toHaveBeenCalledExactlyOnceWith([2, 3]);
+  });
+
   it("Enter in the field prints when valid and not when invalid", async () => {
     await type("2-3");
     await key("Enter", field());
