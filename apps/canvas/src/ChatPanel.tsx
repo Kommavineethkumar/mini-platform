@@ -222,12 +222,14 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
     }).catch(() => { if (live.current && attempt) setProblem("Mini couldn't confirm this send. Check its status before sending again."); });
   });
   const onKey = (e: KeyboardEvent) => {
+    if (e.isComposing || e.keyCode === 229) return;
+    if (e.key === "Enter" && !e.shiftKey && e.repeat) { e.preventDefault(); return; }
     if (options.length) {
       if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); setActive((a) => (a + (e.key === "ArrowDown" ? 1 : options.length - 1)) % options.length); return; }
       if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); pick(options[active]!); return; }
       if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setQuery(null); return; }
     }
-    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); void submit(); }
+    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void submit(); }
     if (e.key === "Escape") { e.preventDefault(); close(); }
   };
 
