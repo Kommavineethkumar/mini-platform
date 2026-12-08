@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "preact/hooks";
+import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { Badge, Button, Empty, ErrorNote, Icon, IconButton, Skeleton, inShell } from "@mini/kit";
 import { userAddress } from "@mini/types";
@@ -21,6 +21,7 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
   const [meId, setMeId] = useState("");
   const [text, setText] = useState("");
   const [adding, setAdding] = useState(false);
+  const submission = useRef(false);
 
   const load = useCallback(async (silent = false) => {
     try { const list = await api.orgTasks({ assignee: "me" }); setTasks(list); setError(null); void publishSidebar(list, ctx); }
@@ -64,14 +65,15 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
 
   const add = async () => {
     const title = text.trim();
-    if (!title || adding || !meId) return;
+    if (!title || submission.current || !meId || !canWrite) return;
+    submission.current = true;
     setAdding(true);
     try {
       await api.createTask({ title, assignee: userAddress(meId) });
       setText("");
       await load(true);
     } catch (e) { mini.ui.toast(explain(e)); }
-    finally { setAdding(false); }
+    finally { submission.current = false; setAdding(false); }
   };
 
   const openTask = (t: MyTask) => mini.ui.openView({ view: "main", params: { task: t.id } });
@@ -89,8 +91,12 @@ export function MyTasks({ ctx }: { ctx: Ctx }) {
       </div>
       {canWrite && (
         <div class="panel-add">
-          <input class="inp" aria-label="Add a task for yourself" placeholder="Add a task for yourself" value={text} maxLength={200} disabled={adding}
-            onInput={(e) => setText((e.target as HTMLInputElement).value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void add(); } }} />
+          <input class="inp" aria-label="Add a task for yourself" placeholder="Add a task for yourself" value={text} maxLength={200} readOnly={adding} aria-busy={adding}
+            onInput={(e) => setText((e.target as HTMLInputElement).value)} onKeyDown={(e) => {
+              if (e.key !== "Enter" || e.isComposing || e.keyCode === 229 || e.repeat) return;
+              e.preventDefault();
+              void add();
+            }} />
         </div>
       )}
       <div class="panel-scroll">
