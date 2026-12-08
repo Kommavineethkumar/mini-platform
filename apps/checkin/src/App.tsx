@@ -24,9 +24,10 @@ function setTitle(title: string): void {
 }
 export function App() {
   const [ctx, setCtx] = useState<Context>(mini.context as Context);
+  const activeContext = useRef(ctx);
   const [mode, setMode] = useState<"checkins" | "gates" | "check">("checkins");
   const [form, setForm] = useState<Draft>(empty), [health, setHealth] = useState<Health>("on_track"), [share, setShare] = useState(false);
-  const [feed, setFeed] = useState<Update[]>([]), [list, setList] = useState<Milestone[]>([]), [selected, setSelected] = useState("");
+  const [feed, setFeed] = useState<Update[] | null>(null), [list, setList] = useState<Milestone[]>([]), [selected, setSelected] = useState("");
   const [tasks, setTasks] = useState<Task[]>([]), [doneColumn, setDoneColumn] = useState("done"), [checklist, setChecklist] = useState<Signoff[]>([]);
   const [loadingSigns, setLoadingSigns] = useState(false);
   const [gatesLoaded, setGatesLoaded] = useState(false), [signsLoaded, setSignsLoaded] = useState(false);
@@ -64,10 +65,22 @@ export function App() {
     const failed = [fm, fb].find((r): r is PromiseRejectedResult => r.status === "rejected");
     setGatesLoaded(!failed);
     setError(failed ? explain(failed.reason) : null);
-  }, [client, ctx.org, ctx.workspace, ctx.project, mode]);
+  }, [client, ctx, mode]);
   useEffect(() => { void reload(); return () => { generation.current++; }; }, [reload]);
   useEffect(() => {
-    const a = mini.on("context", c => { contextRevision.current++; generation.current++; setHeldCheckin(null); setShare(false); setForm(empty); setHealth("on_track"); setSelected(""); setList([]); setTasks([]); setGatesLoaded(false); setSignsLoaded(false); setChecklist([]); setGathered(null); setPicked(new Set()); setMoved({}); setHealthTouched(false); setCtx(c as Context); });
+    const a = mini.on("context", c => {
+      const next = c as Context, previous = activeContext.current;
+      if (next.account === previous.account && next.org === previous.org
+        && next.workspace === previous.workspace && next.project === previous.project) return;
+      activeContext.current = next;
+      contextRevision.current++;
+      generation.current++;
+      setFeed(null);
+      setError(null);
+      setNotice("");
+      setHeldCheckin(null); setShare(false); setForm(empty); setHealth("on_track"); setSelected(""); setList([]); setTasks([]); setGatesLoaded(false); setSignsLoaded(false); setChecklist([]); setGathered(null); setPicked(new Set()); setMoved({}); setHealthTouched(false);
+      setCtx(next);
+    });
     const b = mini.on("visibility", v => { visible.current = v; if (v) void reload(); });
     const d = mini.on("portal.invalidate", () => { if (visible.current) void reload(); });
     return () => { a(); b(); d(); };
@@ -145,7 +158,7 @@ export function App() {
         setHeldCheckin(null);
         if (receipt.state === "recorded") {
           const u = receipt.update;
-          setFeed(f => f.some(x => x.id === u.id) ? f : [u, ...f]);
+          setFeed(f => f?.some(x => x.id === u.id) ? f : [u, ...(f ?? [])]);
           setNotice(sent ? "The reviewed check-in is recorded." : "Portal confirmed the original check-in. Nothing was sent again.");
         } else setNotice("Portal recorded this check-in, but it was removed. Nothing was posted again.");
       } catch (e) {
@@ -259,7 +272,7 @@ export function App() {
               }
             }
             if (isCurrent()) {
-              setFeed(f => f.some(x => x.id === u.id) ? f : [u, ...f]);
+              setFeed(f => f?.some(x => x.id === u.id) ? f : [u, ...(f ?? [])]);
               if (revision === draftRevision.current) setForm(empty);
             }
             if (share && isCurrent()) {
@@ -273,8 +286,8 @@ export function App() {
         });
       }}>Post check-in</Button>
       </div>
-      <h2>Recent check-ins</h2>{!feed.length && <p class="muted">No check-ins yet.</p>}
-      {feed.map(u => <article class="entry" key={u.id}><div class="entry-head"><strong>{u.author?.name ?? u.title ?? "Check-in"}</strong><Pill kind={u.health === "on_track" ? "ok" : u.health === "at_risk" ? "warn" : "danger"}>{healthLabel(u.health)}</Pill></div><time class="muted num">{new Date(u.createdAt).toLocaleString()}</time><p class="body">{u.body}</p></article>)}
+      <h2>Recent check-ins</h2>{feed?.length === 0 && <p class="muted">No check-ins yet.</p>}{feed === null && !error && <p class="muted" role="status">Loading check-ins…</p>}
+      {feed?.map(u => <article class="entry" key={u.id}><div class="entry-head"><strong>{u.author?.name ?? u.title ?? "Check-in"}</strong><Pill kind={u.health === "on_track" ? "ok" : u.health === "at_risk" ? "warn" : "danger"}>{healthLabel(u.health)}</Pill></div><time class="muted num">{new Date(u.createdAt).toLocaleString()}</time><p class="body">{u.body}</p></article>)}
     </section> : <section class="stack">
       {personal(ctx) && <div class="actions"><Field label="Local milestone" value={newMilestone} onInput={setNewMilestone} /><Button disabled={busy || !newMilestone.trim()} onClick={() => void run(async () => { const m = { id: crypto.randomUUID(), title: newMilestone.trim() }; const next = [...list, m]; await client.set(key(ctx, "milestones"), next); setList(next); setSelected(m.id); setNewMilestone(""); })}>Add milestone</Button></div>}
       {list.length ? <Select label="Milestone" value={selected} onChange={value => { setSignsLoaded(false); setSelected(value); }} options={list.map(m => ({ value: m.id, label: m.title }))} /> : <p class="muted">No active milestones. {personal(ctx) ? "Add one above." : "Add one to this project or workspace first."}</p>}

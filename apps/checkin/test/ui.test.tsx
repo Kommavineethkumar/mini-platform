@@ -230,3 +230,43 @@ it("does not share a release report without a confirmed board", async () => {
   await act(async () => { capture()!.click(); });
   expect(mocks.portalRequest.mock.calls.filter(([, method]) => method === "POST")).toHaveLength(0);
 });
+
+it.each(["project", "account"])("hides the old check-in feed immediately after switching %s", async kind => {
+  const first = { account: "fixture-a", org: "org-a", workspace: "workspace-a", project: "project-a" };
+  const second = kind === "project" ? { ...first, project: "project-b" } : { ...first, account: "fixture-b" };
+  const stored = (id: string, body: string) => ({ updates: [{ id, body, createdAt: 100, health: "on_track", author: { name: id } }] });
+  const old = stored("first-author", "Seen only in the first view");
+  const newer = stored("second-author", "Current context check-in");
+  let answerOld!: (value: typeof old) => void;
+  let rejectNew!: (reason: Error) => void;
+  let firstReads = 0;
+  mocks.portalRequest.mockImplementation(async (account, method, path) => {
+    if (method === "POST" && path.endsWith("/seen")) return {};
+    if (account === first.account && path === "projects/project-a/updates") {
+      if (++firstReads === 1) return old;
+      return new Promise(resolve => { answerOld = resolve; });
+    }
+    if (account === second.account && path === `projects/${second.project}/updates`) {
+      if (!rejectNew) return new Promise((_resolve, reject) => { rejectNew = reject; });
+      return newer;
+    }
+    throw new Error("Unexpected fixture call");
+  });
+  await act(async () => { render(<App />, host); });
+  await act(async () => { listeners.get("context")?.(first); });
+  await vi.waitFor(() => expect(host.querySelector("article")?.textContent).toContain("Seen only in the first view"));
+  await act(async () => { listeners.get("context")?.({ ...first }); });
+  expect(host.querySelector("article")?.textContent).toContain("Seen only in the first view");
+  await act(async () => { listeners.get("portal.invalidate")?.({}); });
+  await vi.waitFor(() => expect(answerOld).toBeTypeOf("function"));
+  await act(async () => { listeners.get("context")?.(second); });
+  await vi.waitFor(() => expect(rejectNew).toBeTypeOf("function"));
+  expect(host.querySelector("article")).toBeNull();
+  expect(host.textContent).toContain("Loading check-ins");
+  await act(async () => { answerOld(old); rejectNew(new Error("Current project is offline")); });
+  await vi.waitFor(() => expect(host.textContent).toContain("Current project is offline"));
+  expect(host.querySelector("article")).toBeNull();
+  await act(async () => { listeners.get("portal.invalidate")?.({}); });
+  await vi.waitFor(() => expect(host.querySelector("article")?.textContent).toContain("Current context check-in"));
+  expect(host.textContent).not.toContain("Seen only in the first view");
+});
