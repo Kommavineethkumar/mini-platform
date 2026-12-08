@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { AppIcon, Button, Field, Icon, Segmented, Select, TextArea } from "@mini/kit";
 import { KIND_DEFAULT_SIZE } from "../core/builtins";
 import { buildWidgetRequest } from "../core/prompt";
@@ -61,19 +61,30 @@ export function Builder({ edit, seedAction }: { edit?: { custom: CustomWidget; i
   const fields = useMemo(() => fieldsOf(sel?.input), [sel?.id]);
   const built = useMemo(() => buildInput(fields, raw), [fields, raw]);
 
+  const readVersion = useRef(0);
+  useEffect(() => () => { readVersion.current++; }, []);
+  const resetPreview = () => {
+    readVersion.current++;
+    setSample(undefined); setRun("idle"); setRunErr(null);
+  };
   function pick(a: ActionDef, input?: Record<string, unknown>) {
-    setSel(a); setSample(undefined); setRun("idle"); setRunErr(null);
+    resetPreview();
+    setSel(a);
     setRaw(initialValues(fieldsOf(a.input), input));
     if (!edit) setTitle((t) => t || a.title);
   }
   const runIt = async () => {
     if (!sel || Object.keys(built.errors).length) return;
+    const version = ++readVersion.current;
     setRun("running"); setRunErr(null);
     try {
       const out = await store.host.invokeRead(sel.id, built.value);
+      if (readVersion.current !== version) return;
       setSample(out); setRun("ok");
-      if (!edit && !Object.keys(map).length) setMap(suggestMap(template, out));
-    } catch (e) { setRun("error"); setRunErr(asDashError(e).message); }
+      if (!edit) setMap(current => Object.keys(current).length ? current : suggestMap(template, out));
+    } catch (e) {
+      if (readVersion.current === version) { setRun("error"); setRunErr(asDashError(e).message); }
+    }
   };
   useEffect(() => { if (edit && sel && run === "idle") void runIt(); }, [sel?.id]);
 
@@ -153,7 +164,7 @@ export function Builder({ edit, seedAction }: { edit?: { custom: CustomWidget; i
             <section>
               <h4><span class="n">2</span>Fill in its input</h4>
               {sel.description && <p class="muted">{sel.description}</p>}
-              <SchemaForm fields={fields} raw={raw} errors={built.errors} onChange={setRaw} />
+              <SchemaForm fields={fields} raw={raw} errors={built.errors} onChange={next => { resetPreview(); setRaw(next); }} />
               <div class="row-r"><Button icon="play" disabled={run === "running" || Object.keys(built.errors).length > 0} onClick={runIt}>{run === "running" ? "Running…" : sample === undefined ? "Run and see the output" : "Run again"}</Button></div>
               {runErr && <p class="bad-t" role="alert">{runErr}</p>}
               {sample !== undefined && (
