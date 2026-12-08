@@ -169,7 +169,7 @@ function NeedsYou({ state, preview }: { state: WState; preview?: boolean }) {
     </ul>}
     {count > 0 && <p class="muted org-note">j/k or ↑/↓ select · a allow · d deny · Enter/o open</p>}
     {!inline.on && requests.length > 0 && <p class="muted org-note ny-note" role="note">{inline.lockedByOrg ? "Your organization asks you to decide requests in Requests, where you see the whole request." : "You chose to decide requests in Requests."}</p>}
-    <LinkButton tone="muted" trailingIcon="right" onClick={() => openRequests()}>Open Requests</LinkButton>
+    <div class="wv-foot"><LinkButton tone="muted" trailingIcon="right" onClick={() => openRequests()}>Open Requests</LinkButton></div>
   </div>;
 }
 
@@ -193,7 +193,7 @@ function Activity({ state }: { state: WState }) {
           </li>
         ))}
       </ul>
-      <LinkButton tone="muted" trailingIcon="right" onClick={() => store.open({ app: "core", view: "activity" })}>All activity</LinkButton>
+      <div class="wv-foot"><LinkButton tone="muted" trailingIcon="right" onClick={() => store.open({ app: "core", view: "activity" })}>All activity</LinkButton></div>
     </div>
   );
 }
