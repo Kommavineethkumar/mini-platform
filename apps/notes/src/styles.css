@@ -35,7 +35,7 @@ body { overflow: hidden; background: var(--ground); }
 .notes .item .top { display: flex; align-items: center; gap: var(--sp-15); }
 .notes .item .title { flex: 1; min-width: 0; font-weight: 550; font-size: var(--fs-body); letter-spacing: -0.008em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .notes .item .pin { display: inline-flex; color: var(--muted); flex: none; }
-.notes .item .when { font-size: var(--fs-meta); font-variant-numeric: tabular-nums; color: var(--faint); flex: none; }
+.notes .item .when { font-size: var(--fs-meta); font-variant-numeric: tabular-nums; color: var(--muted); flex: none; }
 .notes .item .sub { font-size: var(--fs-sm); line-height: 1.35; color: var(--muted); margin-top: var(--sp-05); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .notes .item mark { background: var(--sel); color: var(--ink); border-radius: 3px; font-weight: var(--fw-semibold); }
 

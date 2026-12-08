@@ -72,7 +72,7 @@ const Card = pure(function Card({ inst, ctl, index, total }: { inst: Instance; c
   return (
     <section
       class={`w${bare ? " bare" : ""}`} role="listitem" ref={(el) => ctl.register(inst.id, el)} data-id={inst.id} data-kind={inst.ref.t === "builtin" ? inst.ref.id : inst.ref.t}
-      aria-roledescription={editing ? "movable widget" : undefined} aria-label={label} tabIndex={editing ? 0 : -1}
+      aria-roledescription={editing ? "movable widget" : undefined} aria-label={label} tabIndex={editing ? 0 : undefined}
       onPointerDown={(e) => { if (editing && !(e.target as HTMLElement).closest("button,input,select,textarea,a,.rz")) ctl.beginDrag(e, inst.id); }}
       onKeyDown={(e) => {
         if (!editing || e.target !== e.currentTarget) return;
