@@ -41,3 +41,30 @@ it("never downloads or copies an old account's export after switching accounts o
   expect(root.textContent).not.toContain("fixture.account.first");
   expect(fixture.list).toHaveBeenCalledTimes(2);
 });
+
+it("does not export the previous audit rows while a changed filter is waiting to load", async () => {
+  fixture.account = "first";
+  const event = (name: string) => ({ id: name, action: name, at: Date.now(), actorKind: "system", targetKind: "fixture", targetId: name });
+  let release!: (rows: ReturnType<typeof event>[]) => void;
+  fixture.list.mockResolvedValueOnce([event("old.audit.event")])
+    .mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
+  fixture.export.mockResolvedValue(null);
+  fixture.download.mockReturnValue(true);
+  await paint();
+  await vi.waitFor(() => expect(button("Export CSV")?.disabled).toBe(false));
+  const input = root.querySelector<HTMLInputElement>('input[placeholder^="Action,"]')!;
+  await act(() => { input.value = "new.audit"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  expect(button("Export CSV").disabled).toBe(true);
+  await vi.waitFor(() => expect(release).toBeTypeOf("function"));
+  expect(button("Export CSV").disabled).toBe(true);
+  expect(root.textContent).not.toContain("old.audit.event");
+  expect(fixture.export).not.toHaveBeenCalled();
+  await act(async () => { release([event("new.audit.event")]); });
+  await vi.waitFor(() => expect(button("Export CSV").disabled).toBe(false));
+  await act(async () => { button("Export CSV").click(); });
+  expect(fixture.export).toHaveBeenCalledExactlyOnceWith("org_fixture", expect.objectContaining({ action: "new.audit" }));
+  expect(fixture.download).toHaveBeenCalledTimes(1);
+  const csv = fixture.download.mock.calls[0]?.[1];
+  expect(csv).toContain("new.audit.event");
+  expect(csv).not.toContain("old.audit.event");
+});
