@@ -57,6 +57,8 @@
     const r = el.getBoundingClientRect();
     if (r.width < 1 || r.height < 1) return false;
     const s = cs(el); if (s.visibility !== "visible") return false;
+    // WebKit gives the content of a closed <details> real boxes, but it is not painted or hit.
+    const dt = el.closest("details:not([open])"); if (dt && !el.closest("summary")) return false;
     if (!allowInert && hiddenByTree(el)) return false;
     if (effOpacity(el) < 0.05) return false;
     const c = clipRect(el); if (!c || c.w < 1 || c.h < 1) return false;
