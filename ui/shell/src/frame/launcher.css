@@ -73,7 +73,7 @@
 }
 @media (forced-colors: active) { .lc-drop { border-color: CanvasText; } .lc-drop.hot { border: 2px solid Highlight; } .lc-row[data-gap]::before { background: Highlight; } }
 .lc-pin:hover { background: var(--fill2); color: var(--ink); }
-.lc-pin[aria-pressed="true"] { color: var(--sys-accent); }
+.lc-pin[aria-pressed="true"] { color: var(--accent-text); }
 .lc-pin[aria-pressed="true"] svg { fill: currentColor; }
 @media (hover: none) { .lc-pin, .lc-arr, .lc-grid[data-group="pinned"] .lc-pin[aria-pressed="true"] { opacity: 1; } }
 
