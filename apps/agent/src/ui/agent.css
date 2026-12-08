@@ -427,7 +427,7 @@ button.bot-working-open:hover { background: var(--wash); }
 .ask-note.ask-warn { color: var(--warn-ink); }
 .run-limit { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-25) var(--sp-2) var(--sp-3); border-radius: var(--r-lg); background: var(--wash); box-shadow: var(--canvas-shadow); font-size: 12.5px; flex-wrap: wrap; }
 .run-limit > svg { color: var(--muted); flex: none; }
-.run-failed { display: flex; align-items: flex-start; gap: var(--sp-2); flex-wrap: wrap; }
+.run-failed { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
 .run-failed > :first-child { flex: 1; min-width: 0; }
 .run-stopped { display: flex; align-items: center; gap: var(--sp-2); font-size: 12.5px; }
 
@@ -886,7 +886,10 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-art-thread .think summary { background: var(--cushion); }
 .ag-art-thread .think summary:hover { background: color-mix(in srgb, var(--ground) 70%, var(--ink) 8%); }
 .ag-art-thread .think-body { background: var(--cushion); border-radius: 0 var(--r-lg) var(--r-lg) 0; padding-right: var(--sp-3); }
-.ag-art-thread :is(.run-stopped, .run-failed) { background: var(--cushion); border-radius: var(--r-lg); padding: var(--sp-1) var(--sp-25); }
+.ag-art-thread .run-stopped { background: var(--cushion); border-radius: var(--r-lg); padding: var(--sp-1) var(--sp-25); }
+/* A failed run is one danger box over the artwork: the cushion carries the danger tint, the note inside draws no second box. */
+.ag-art-thread .run-failed { background: linear-gradient(var(--danger-wash), var(--danger-wash)), var(--cushion); border-radius: var(--r-lg); padding: 0 var(--sp-15) 0 0; }
+.ag-art-thread .run-failed > [role="alert"] { background: transparent; }
 .ag-art-thread .run-stopped { align-self: flex-start; }
 .ag-art-thread :is(.bot-welcome-id, .bot-turn, .run-working) { background: var(--cushion); box-shadow: 0 0 0 1px var(--cushion-rim); }
 .ag-art-thread .bot-welcome-id { align-self: center; border-radius: var(--r-xl); padding: var(--sp-4) 22px; }
