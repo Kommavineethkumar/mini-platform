@@ -22,3 +22,9 @@ describe("soft wrap", () => {
     expect(wraps(false)).toBe(false);
   });
 });
+
+it("doesn't draw a toolbar path too narrow to read under 400px (the tab names the file)", async () => {
+  const { readFileSync } = await import("node:fs");
+  const css = readFileSync(`${__dirname}/../src/styles.css`, "utf8");
+  expect(css).toContain("@media (max-width: 400px) { .ed .phead .path { visibility: hidden; } }");
+});

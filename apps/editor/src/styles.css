@@ -103,6 +103,9 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   color: var(--ink2);
 }
 .ed .phead .path bdi { direction: ltr; unicode-bidi: isolate; }
+/* Under 400px the path had room for "…d" only; the open tab right below names the file, so the path keeps its
+   space (the bar's controls stay put) but is not drawn. */
+@media (max-width: 400px) { .ed .phead .path { visibility: hidden; } }
 
 /* Crisp 34px tab strip */
 .ed .tabs {
