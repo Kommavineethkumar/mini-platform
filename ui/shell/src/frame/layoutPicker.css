@@ -1,7 +1,7 @@
 /* Arrange and saved layouts (frame/LayoutPicker.tsx), and the layout glyph the sidebar's pinned layouts share. A Night
-   Shift smoked-glass popover over the kit's menu: --ns-* tokens come from @mini/kit (tokens.css) and turn opaque with
-   the materials setting. */
-.mini-menu:has(> .lp) { padding: var(--sp-2); background: var(--ns-glass, var(--sheet)); -webkit-backdrop-filter: var(--ns-glass-filter, none); backdrop-filter: var(--ns-glass-filter, none); border: 1px solid var(--ns-glass-border, var(--hair)); }
+   Shift popover over the kit's menu. Its surface is the kit's regular material (legible over live pages, opaque
+   when transparency is reduced); only the hairlines use the --ns-* tokens. */
+.mini-menu:has(> .lp) { padding: var(--sp-2); background: var(--mat-regular); -webkit-backdrop-filter: var(--mat-regular-filter); backdrop-filter: var(--mat-regular-filter); border: 1px solid var(--ns-glass-border, var(--hair)); }
 .lp { display: flex; flex-direction: column; gap: var(--sp-15); font-size: var(--fs-sm); }
 .lp-h { padding: var(--sp-1) var(--sp-1) 0; font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); letter-spacing: .01em; }
 .lp-empty { padding: var(--sp-05) var(--sp-1) var(--sp-1); color: var(--muted); line-height: 1.35; }
