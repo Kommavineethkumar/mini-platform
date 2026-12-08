@@ -129,6 +129,11 @@
 }
 :root[data-frame="sheet"] .mt-row:hover { background: var(--x-hover); color: var(--ink); }
 :root[data-frame="sheet"] .mt-row[aria-current="true"] { background: var(--raised); color: var(--ink); box-shadow: var(--mt-rim), var(--mt-lift); }
+/* The selected section of a page's own list (Settings, kit SubNav) is picked out the same way, not with blue text on a blue
+   wash (about 3.2:1 light, 2.7:1 dark): the blue is for the current app and the step in progress (ui/mock/matte/DESIGN.md).
+   !important: SubNav colours its rows inline. */
+:root[data-frame="sheet"] nav > div > .row[aria-current="page"] { background: var(--raised) !important; color: var(--ink) !important; box-shadow: var(--mt-rim), var(--mt-lift); }
+:root[data-frame="sheet"] nav > div > .row[aria-current="page"] > span:first-child { color: var(--ink) !important; }
 :root[data-frame="sheet"] .mt-row:focus-visible { outline: 2px solid var(--x-lit); outline-offset: 2px; }
 :root[data-frame="sheet"] .mt-tx { flex: 1; min-width: 0; }
 :root[data-frame="sheet"] .mt-tx b, :root[data-frame="sheet"] .mt-tx small { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -299,6 +304,7 @@
   :root[data-frame="sheet"] .mt-lit { background: Highlight; forced-color-adjust: none; }
   :root[data-frame="sheet"] .mt-app[aria-current="true"] { color: HighlightText; }
   :root[data-frame="sheet"] .mt-row[aria-current="true"] { border: 1px solid Highlight; box-shadow: none; }
+  :root[data-frame="sheet"] nav > div > .row[aria-current="page"] { border: 1px solid Highlight !important; box-shadow: none; }
   :root[data-frame="sheet"] .mt-tag[aria-current="true"] .mt-dot { background: Highlight; }
   :root[data-frame="sheet"] .mt-well, :root[data-frame="sheet"] .mt-field { border: 1px solid CanvasText; box-shadow: none; }
 }
