@@ -97,3 +97,30 @@ it("does not save an edited event while deciding whether to delete it", async ()
   expect(onSave).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ title: "Keep this draft" }), "everyone");
   expect(onDelete).not.toHaveBeenCalled();
 });
+
+it("Escape leaves delete review instead of dropping the draft, and returns focus to editing", async () => {
+  const onSave = vi.fn(async () => {});
+  const onDelete = vi.fn(async () => {});
+  const onClose = vi.fn();
+  await show({ mode: "edit", onSave, onDelete, onClose });
+  await act(() => {
+    title().value = "Unsent revised title";
+    title().dispatchEvent(new Event("input", { bubbles: true }));
+    button("Delete").click();
+  });
+  const focusedDuringReview = document.activeElement;
+  await act(() => {
+    document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+  });
+  expect(onClose).not.toHaveBeenCalled();
+  expect(onSave).not.toHaveBeenCalled();
+  expect(onDelete).not.toHaveBeenCalled();
+  expect(focusedDuringReview?.textContent).toBe("Keep it");
+  expect(button("Keep it")).toBeUndefined();
+  expect(title().value).toBe("Unsent revised title");
+  expect(document.activeElement).toBe(title());
+  await act(() => {
+    title().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+  });
+  expect(onClose).toHaveBeenCalledTimes(1);
+});

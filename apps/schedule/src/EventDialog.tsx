@@ -47,13 +47,26 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
   const [confirming, setConfirming] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const writing = useRef(false);
+  const form = useRef<HTMLFormElement>(null);
+  const keep = useRef<HTMLButtonElement>(null);
+  const reviewingDeletion = useRef(false);
+  useLayoutEffect(() => {
+    const wasReviewing = reviewingDeletion.current;
+    reviewingDeletion.current = confirming;
+    if (confirming) keep.current?.focus({ preventScroll: true });
+    else if (wasReviewing) form.current?.querySelector("input")?.focus({ preventScroll: true });
+  }, [confirming]);
   const active = useRef(true);
   useLayoutEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
   const patch = (p: Partial<Draft>) => {
     if (writing.current) return;
     setDraft((d) => ({ ...d, ...p })); setFailure(null);
   };
-  const dismiss = () => { if (!writing.current) onClose(); };
+  const dismiss = () => {
+    if (writing.current) return;
+    if (reviewingDeletion.current) setConfirming(false);
+    else onClose();
+  };
 
   const value = eventOf(draft, host, known, base);
   const linkProblem = draft.link.trim() && !isJoinLink(draft.link.trim()) ? "The join link must start with https://" : undefined;
@@ -113,7 +126,7 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
               {series ? `Delete only ${occurrence ?? "this one"}, or every time it happens?`
                 : wasPrivate ? "Delete this event from this device?" : "Delete this event for everyone who can see it?"}
             </span>
-            <Button onClick={() => setConfirming(false)} disabled={busy !== null}>Keep {series ? "them" : "it"}</Button>
+            <button ref={keep} type="button" class="btn" onClick={dismiss} disabled={busy !== null}>Keep {series ? "them" : "it"}</button>
             {series && <Button kind="danger" onClick={() => void remove("one")} disabled={busy !== null}>{busy === "delete" ? "Deleting…" : "This one"}</Button>}
             <Button kind="danger" onClick={() => void remove("all")} disabled={busy !== null}>{busy === "delete" ? "Deleting…" : series ? "All of them" : "Delete"}</Button>
           </>
@@ -127,7 +140,7 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
         )
       }
     >
-      <form class="event-form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+      <form ref={form} class="event-form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
         <fieldset disabled={confirming || busy !== null} style={{ display: "contents" }}>
           {/* No autofocus attribute: the kit's Dialog already focuses the first field, and browsers refuse the attribute
               inside an app's frame (it is cross-origin to the shell) with a console error. */}
