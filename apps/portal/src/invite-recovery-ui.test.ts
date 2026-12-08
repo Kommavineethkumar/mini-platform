@@ -108,6 +108,33 @@ it("checks an uncertain create without guessing after a 404 from an older Portal
   expect(codes()).toEqual([]);
 });
 
+it("locks the reviewed invitation fields while creation is pending", async () => {
+  let reply!: (value: unknown) => void;
+  fx.request.mockImplementation(async (_account: string, method: string, route: string) => {
+    if (method === "POST") return new Promise(resolve => { reply = resolve; });
+    return fallback(route);
+  });
+  await act(() => render(el(), root));
+  await fill("one@acme.test ");
+  await click("Create invite");
+  await vi.waitFor(() => expect(reply).toBeDefined());
+  try {
+    const fields = [
+      need(root.querySelector<HTMLInputElement>("#invite-emails"), "recipient field"),
+      need(root.querySelector<HTMLButtonElement>('[aria-label="Remove one@acme.test"]'), "remove recipient"),
+      ...root.querySelectorAll<HTMLButtonElement>(".portal-rolecards button"),
+      need(root.querySelector<HTMLSelectElement>("select"), "expiration"),
+      need(root.querySelector<HTMLTextAreaElement>("textarea"), "message"),
+    ];
+    expect(fields.every(field => field.disabled)).toBe(true);
+    expect(posts()).toEqual([["issuer-account", "POST", path(), expect.objectContaining({ email: "one@acme.test", role: "member" })]]);
+  } finally {
+    await act(() => reply({ invite: invite("first", "one@acme.test"), token: "fixture-one-time-code" }));
+  }
+  await text("Invitation status");
+  expect(posts()).toHaveLength(1);
+});
+
 it("stops the remaining batch and hides an old invite code on an account switch", async () => {
   let reply!: (value: unknown) => void;
   fx.request.mockImplementation(async (_account: string, method: string, route: string) => {

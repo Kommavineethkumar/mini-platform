@@ -355,6 +355,7 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
     && row.role === reviewed.role && sameIds(row.workspaceIds, reviewed.workspaceIds) && sameIds(row.projectIds, reviewed.projectIds);
 
   const commit = (text = draft) => {
+    if (running.current) return;
     const r = parseEmails(text, emails);
     if (r.emails.length) setEmails((e) => [...e, ...r.emails]);
     setBad(r.invalid);
@@ -608,8 +609,8 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
       <div>
         <label class="lbl" for="invite-emails">People</label>
         <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-15)", padding: "var(--sp-15)", borderRadius: "var(--r-md)", background: "var(--field)", boxShadow: bad.length ? "0 0 0 1.5px var(--danger)" : "var(--pill-shadow)" }}>
-          {emails.map((e) => <span key={e} class="chip">{e}<button type="button" aria-label={`Remove ${e}`} class="portal-chip-x" onClick={() => setEmails(emails.filter((x) => x !== e))}>×</button></span>)}
-          <input id="invite-emails" style={{ flex: 1, minWidth: 180, border: 0, background: "transparent", outline: "none", fontSize: "var(--fs-body)", height: 24 }} placeholder={emails.length ? "" : "Add email or paste a list"} value={draft}
+          {emails.map((e) => <span key={e} class="chip">{e}<button type="button" aria-label={`Remove ${e}`} disabled={busy} class="portal-chip-x" onClick={() => setEmails(emails.filter((x) => x !== e))}>×</button></span>)}
+          <input id="invite-emails" disabled={busy} style={{ flex: 1, minWidth: 180, border: 0, background: "transparent", outline: "none", fontSize: "var(--fs-body)", height: 24 }} placeholder={emails.length ? "" : "Add email or paste a list"} value={draft}
             onInput={(e) => { const v = (e.target as HTMLInputElement).value; if (/[\s,;]$/.test(v) || v.includes("\n")) commit(v); else setDraft(v); }}
             onPaste={(e) => { const t = e.clipboardData?.getData("text") ?? ""; if (/[\s,;]/.test(t.trim())) { e.preventDefault(); commit(`${draft} ${t}`); } }}
             onBlur={() => draft.trim() && commit()}
@@ -622,7 +623,7 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
         <legend class="lbl" style={{ padding: 0 }}>Role</legend>
         <div class="portal-rolecards">
           {INVITE_ROLES.map((r) => (
-            <button key={r} type="button" class="portal-cardbtn" aria-pressed={role === r} onClick={() => setRole(r)}>
+            <button key={r} type="button" class="portal-cardbtn" disabled={busy} aria-pressed={role === r} onClick={() => setRole(r)}>
               <b>{ROLE_LABEL[r]}</b>
               <span class="muted">{ROLE_BLURB[r]}</span>
             </button>
@@ -630,22 +631,22 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
         </div>
       </fieldset>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--sp-35)" }}>
-        <Select label="Invite expires" value={days} options={EXPIRY} onChange={setDays} />
+        <Select label="Invite expires" disabled={busy} value={days} options={EXPIRY} onChange={setDays} />
       </div>
       <div>
         <div class="lbl">Workspaces</div>
         {wsRes.loading && !wsRes.data ? <div class="muted" style={{ fontSize: 12.5 }}>Loading workspaces…</div> : wsRes.error ? <div class="hint" style={{ color: "var(--danger-ink)" }}>{plainReason(wsRes.error)}</div> : wsList.length === 0 ? <div class="muted" style={{ fontSize: 12.5 }}>No workspaces yet. They join the organisation only.</div> : (
-          <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2) 18px" }}>{wsList.map((w) => <Checkbox key={w.id} checked={wsIds.includes(bare(w.id))} label={w.name} onChange={(on) => setWsIds(on ? [...wsIds, bare(w.id)] : wsIds.filter((x) => x !== bare(w.id)))} />)}</div>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2) 18px" }}>{wsList.map((w) => <Checkbox key={w.id} disabled={busy} checked={wsIds.includes(bare(w.id))} label={w.name} onChange={(on) => setWsIds(on ? [...wsIds, bare(w.id)] : wsIds.filter((x) => x !== bare(w.id)))} />)}</div>
         )}
       </div>
       {offered.length > 0 && (
         <div>
           <div class="lbl">Projects</div>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2) 18px" }}>{offered.map((p) => <Checkbox key={p.id} checked={chosen.includes(p.id)} label={p.name} sub={wsIds.length > 1 ? p.ws : undefined} onChange={(on) => setProjectIds(on ? [...chosen, p.id] : chosen.filter((x) => x !== p.id))} />)}</div>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2) 18px" }}>{offered.map((p) => <Checkbox key={p.id} disabled={busy} checked={chosen.includes(p.id)} label={p.name} sub={wsIds.length > 1 ? p.ws : undefined} onChange={(on) => setProjectIds(on ? [...chosen, p.id] : chosen.filter((x) => x !== p.id))} />)}</div>
           <div class="hint">They join the projects you tick as a member when they accept.</div>
         </div>
       )}
-      <TextArea label="Message (optional)" rows={2} value={message} onInput={setMessage} placeholder="Welcome to the team. Start with the handbook." />
+      <TextArea label="Message (optional)" disabled={busy} rows={2} value={message} onInput={setMessage} placeholder="Welcome to the team. Start with the handbook." />
     </Dialog>
   );
 }
