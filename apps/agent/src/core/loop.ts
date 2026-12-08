@@ -14,6 +14,7 @@ import { boundedHook, StopHookRetries } from "./hooks";
 import { AUTO_SHRINK_AT, compactConversation, compactable, contextUse, contextUsed, cutIndex, estimateTokens, shouldCompact, shrinkToolResults, type BreakdownParts } from "./compact";
 import { botStateKey as stateKeyForConversation, botMemoryKey, flattenBotMemory, formatBotMemoryPrompt, readBotMemoryDoc } from "./bot-state";
 import { anySignal } from "./control";
+import { assertReviewedEdit, type ReviewedEdit } from "./reviewed-edit";
 import { capText, computeUnifiedDiff } from "./diff";
 import { addFile, fileRecord, writePath } from "./files";
 import { RunGuard, inspectResult, isBlockedByDialog, stricterMode, withoutEnvelope, wrapUntrusted } from "./guard";
@@ -131,6 +132,8 @@ export interface TurnInput {
   /** The context the person reviewed before launching (Prompt 35). The run sends only those items, at those revisions,
    *  to that destination, or does not start; see `core/context-review.ts`. */
   contextReview?: ContextReview;
+  /** A reviewed history replacement is saved only together with this turn's user message. */
+  reviewedEdit?: ReviewedEdit;
   options: RunOptions;
   signal?: AbortSignal;
   /** A worker firing's stable identity and checks under the bot claim or at the initial chat swap. */
@@ -458,6 +461,10 @@ export async function runTurn(p: AgentPlatform, input: TurnInput): Promise<TurnR
 async function dispatchTurn(p: AgentPlatform, input: TurnInput): Promise<TurnResult> {
   // Only bot chats are enabled behind the durable cross-context claim. Subagents use separate histories.
   const existing = !input.options.parent && input.conversationId ? await new AgentStore(p.store).getConversation(input.conversationId) : undefined;
+  if (input.reviewedEdit && (!existing || existing.bot || existing.workOf || existing.mailOf ||
+      input.resume || input.admission || input.journalId || input.options.ephemeral || input.text.startsWith("team:"))) {
+    throw new Error("This turn cannot replace an existing conversation.");
+  }
   // A task's or a mail thread's chat holds work: whatever started this run in it (a team task, a personal board's task, mail,
   // the owner typing there) and whatever it says it is, every action asks the owner first.
   if (input.options.mail || input.options.work || existing?.workOf || existing?.mailOf) input = { ...input, options: { ...input.options, mode: stricterMode(input.options.mode, "ask") } };
@@ -817,6 +824,11 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
   }
   const chatAdmission = !conv.bot && !input.resume ? input.admission : undefined;
   const before = { runId: conv.lastRunId, status: conv.lastStatus, owner: conv.executionOwner, itemId: conv.items.at(-1)?.id };
+  const edit = input.reviewedEdit;
+  if (edit) {
+    assertReviewedEdit(edit, conv);
+    conv = { ...conv, ...structuredCopy(edit.prefix) };
+  }
   // A work run: mail, a team task, or anything run in a task's or a mail thread's chat (a personal board's task too). Its work is
   // someone else's words or the owner's board: whatever the bot's mode, every action asks the owner first, the loop's own tools
   // included. One predicate for every decision that depends on it.
@@ -1023,7 +1035,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
   try { await stageInitialRun?.(structuredCopy(run)); }
   catch (e) { throw new InitialAdmissionError(runId, e); }
   try {
-    await saveConv(chatAdmission && (async (current) => {
+    await saveConv(edit ? async current => assertReviewedEdit(edit, current) : chatAdmission && (async (current) => {
       await chatAdmission.checkAdmission(current);
       // A different turn may have finished while this one prepared its prompt. Its transcript must stay.
       if (current.lastRunId !== before.runId || current.lastStatus !== before.status ||
