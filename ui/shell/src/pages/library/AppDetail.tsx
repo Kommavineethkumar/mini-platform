@@ -63,7 +63,7 @@ export function AppDetail(props: {
         <div data-testid="whats-new">
           <Cap>What is new in {e.version}</Cap>
           {e.whatsNew && <div style={{ fontSize: textPx(12.5), whiteSpace: "pre-wrap" }}>{e.whatsNew}</div>}
-          {(e.permissionsAdded?.length ?? 0) > 0 && <div class="muted" style={{ fontSize: textPx(12.5) }}>Asks for more: {e.permissionsAdded!.map((p) => p.id).join(", ")}. You review it before it installs.</div>}
+          {(e.permissionsAdded?.length ?? 0) > 0 && <div class="muted" style={{ fontSize: textPx(12.5) }}>Asks for more: {e.permissionsAdded!.map((p) => `${p.label || p.id}${p.change === "wider" ? " (wider)" : ""}`).join(", ")}. You review it before it installs.</div>}
         </div>
       )}
       <KV keyWidth={110} rows={[

@@ -45,4 +45,12 @@ describe("release notes in the versions list", () => {
     expect(document.body.querySelector("[data-testid=whats-new]")?.textContent).toContain("Faster cards.");
     expect(notes()).toHaveLength(0);
   });
+
+  it("names new permissions by their label, not the capability id", async () => {
+    await open(entry({ whatsNew: "Sync.", installed: true, installedVersion: "1.1.0", updateAvailable: true,
+      permissionsAdded: [{ id: "net", label: "Use the network", change: "new" }, { id: "fs", label: "Read your files", change: "wider" }] }));
+    const text = document.body.querySelector("[data-testid=whats-new]")?.textContent ?? "";
+    expect(text).toContain("Asks for more: Use the network, Read your files (wider).");
+    expect(text).not.toContain("net,");
+  });
 });
