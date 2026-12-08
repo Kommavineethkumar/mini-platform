@@ -2,7 +2,7 @@
 // found nothing, and the calm banner that shows only when something is stuck. Kit sheets, plain words, safe defaults.
 // The Studio itself is a master-detail view: every bot on the left, the picked bot's Profile, Behaviour, Automation,
 // Test and Activity on the right.
-import { Banner, Button, Checkbox, EmptyPanel, Icon, IconButton, Radio, Segmented, Select, Sheet, Spinner, Tabs, Tile, Toggle, useFieldId } from "@mini/kit";
+import { Banner, Button, Checkbox, Chip, EmptyPanel, Icon, IconButton, Radio, Segmented, Select, Sheet, Spinner, Tabs, Tile, Toggle, useFieldId } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { BOT_BOUNDS, BOT_LIMITS, DEFAULT_CIRCUIT_THRESHOLD, type BotBound } from "../core/bot-limits";
 import { personaPrompt } from "../core/prompt";
@@ -465,7 +465,7 @@ function TriggerRow({ t, conv, busy, edit }: { t: BotTrigger; conv: Conversation
   return (
     <div class="bsx-trigger">
       <div class={`bs-trigger-card${t.enabled ? "" : " off"}`}>
-        <span class="bs-badge">{TRIGGER_KIND[t.kind]}</span>
+        <Chip>{TRIGGER_KIND[t.kind]}</Chip>
         <span class="bd-text">
           <span class="bd-t">{t.label}</span>
           <span class="bd-s">{[
@@ -719,7 +719,7 @@ function PlaygroundTab({ c, s, conv, seed, onChanged }: { c: Controller; s: UiSt
         {error && <div class="bs-error" role="alert">{error}</div>}
       </section>
       <section class="bs-card bs-play-out" aria-label="Test output" aria-live="polite">
-        <div class="bs-card-title">Output &amp; step trace{mine?.dryRun ? <span class="bs-badge">Dry run</span> : null}</div>
+        <div class="bs-card-title">Output &amp; step trace{mine?.dryRun ? <Chip>Dry run</Chip> : null}</div>
         {mine ? <RunBody run={mine} c={c} compact /> : <div class="muted">{going ? "Starting…" : "Run a test to watch every step, simulated write and answer here."}</div>}
       </section>
     </div>
@@ -782,11 +782,11 @@ function DeadLetters({ c, s, conv }: { c: Controller; s: UiState; conv: Conversa
   };
   return (
     <section class="bs-card" aria-label="Undelivered runs">
-      <div class="bs-card-title">Undelivered runs{list.length ? <span class="bs-badge danger">{list.length}</span> : null}</div>
+      <div class="bs-card-title">Undelivered runs{list.length ? <Chip tone="danger">{list.length}</Chip> : null}</div>
       {s.deadLettersError !== undefined ? <LoadFailed what="undelivered runs" reason={s.deadLettersError} onRetry={() => void c.loadDeadLetters(conv.id).catch(() => undefined)} /> : list.length ? list.map((d) => (
         <div class="bs-dlq-row" key={d.id} data-legacy={d.legacy ? "true" : undefined}>
           <span class="bd-text">
-            <span class="bd-t">{d.prompt.replace(/\s+/g, " ").slice(0, 140)}{d.legacy && <span class="bs-badge">Older version</span>}</span>
+            <span class="bd-t">{d.prompt.replace(/\s+/g, " ").slice(0, 140)}{d.legacy && <Chip>Older version</Chip>}</span>
             <span class="bs-dlq-err">{d.error}</span>
             <span class="bd-s">{[d.source, `${d.attempts} attempt${d.attempts === 1 ? "" : "s"}`, `failed ${stampText(d.failedAt)}`, d.outcomeUnknown ? "retry outcome unknown" : d.status === "retrying" ? "retrying…" : ""].filter(Boolean).join(" · ")}</span>
             {d.outcomeUnknown && <span class="bs-dlq-err">{d.outcomeUnknown.error} Check what the run did before deciding.</span>}
@@ -975,7 +975,7 @@ function HeldKeys({ c, conv }: { c: Controller; conv: Conversation }) {
   };
   return (
     <section class="bs-card" aria-label="Held trigger keys">
-      <div class="bs-card-title">Held trigger keys{keys.length ? <span class="bs-badge">{keys.length}</span> : null}</div>
+      <div class="bs-card-title">Held trigger keys{keys.length ? <Chip>{keys.length}</Chip> : null}</div>
       {failed !== undefined ? <LoadFailed what="held trigger keys" reason={failed} onRetry={() => void load()} /> : keys.length ? keys.map((k) => {
         const decide = !!(deciding[k.key] || k.unknownSince);
         return (
@@ -1020,7 +1020,7 @@ function RunsTab({ c, s, conv, onLoad }: { c: Controller; s: UiState; conv: Conv
                 {runs.map((r) => (
                   <tr key={r.id}>
                     <td><StatusPill status={r.status} /></td>
-                    <td>{runSource(r)}{r.dryRun && <span class="bs-badge">Dry run</span>}</td>
+                    <td>{runSource(r)}{r.dryRun && <Chip class="bs-run-chip">Dry run</Chip>}</td>
                     <td>{stampText(r.startedAt)}</td>
                     <td>{r.endedAt ? dur(r.endedAt - r.startedAt) : "—"}</td>
                     <td>{r.steps}</td>

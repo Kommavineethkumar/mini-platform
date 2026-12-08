@@ -1,6 +1,6 @@
 // The chat's timeline in the inspector: messages, runs, requests and questions, failures, checkpoints, branches and forks
 // in time order, grouped by day. A row scrolls the thread to where it happened; a waiting request opens its review.
-import { Button, EmptyPanel, Icon } from "@mini/kit";
+import { Button, Chip, EmptyPanel, Icon } from "@mini/kit";
 import { useMemo } from "preact/hooks";
 import type { Controller, UiState } from "./controller";
 import { openRun } from "./common";
@@ -43,7 +43,7 @@ export function TimelinePane({ c, s }: { c: Controller; s: UiState }) {
                 <button type="button" class="ag-timeline-body" disabled={!e.itemId && !e.runId}
                   onClick={() => { if (!(e.itemId && scrollToItem(e.itemId)) && e.runId) openRun(c, e.runId); }}>
                   <span class="l">{e.label}</span>
-                  {e.cause && <span class="pill" title={[e.cause.ref, e.cause.text].filter(Boolean).join(": ") || e.cause.kind}>{e.cause.kind.replace(/_/g, " ")}</span>}
+                  {e.cause && <Chip title={[e.cause.ref, e.cause.text].filter(Boolean).join(": ") || e.cause.kind}>{e.cause.kind.replace(/_/g, " ")}</Chip>}
                   {e.detail && <span class="d muted">{e.detail}</span>}
                 </button>
                 <time class="muted" dateTime={new Date(e.at).toISOString()}>{time(e.at)}</time>

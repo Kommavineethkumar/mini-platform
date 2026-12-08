@@ -2,7 +2,7 @@ import { costLabel } from "../core/pricing";
 // Shared pieces of the Agent UI: run bodies (steps, requests, streaming text, sources, retry and continue). The composer
 // lives in Composer.tsx, the question and request cards in AskCard.tsx, the small helpers in common.tsx; all are
 // re-exported here so older imports keep working.
-import { Banner, Button, Empty, ErrorNote, Icon, IconButton, IconSwapButton, Pill, Spinner } from "@mini/kit";
+import { Banner, Button, Chip, Empty, ErrorNote, Icon, IconButton, IconSwapButton, Pill, Spinner } from "@mini/kit";
 import { BotFaceOf } from "./BotFace";
 import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useReducer, useState } from "preact/hooks";
@@ -499,7 +499,7 @@ export function Sources({ sources }: { sources: Source[] }) {
   if (!sources.length) return null;
   return (
     <div class="chips" aria-label="Sources">
-      <span class="chip"><Icon name="book" size={12} />Sources · {sources.length}</span>
+      <Chip icon="book">Sources · {sources.length}</Chip>
       {sources.slice(0, 8).map((s) => {
         let host = s.url;
         try {

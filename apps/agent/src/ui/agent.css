@@ -55,7 +55,6 @@ body { background: var(--ground); overflow: hidden; }
 .req .sub { color: var(--muted); font-size: 12.5px; margin-top: var(--sp-05); }
 
 .chips { display: flex; gap: var(--sp-15); flex-wrap: wrap; }
-.chip button { border: 0; background: transparent; padding: 0; color: var(--muted); display: inline-flex; }
 a.chip { text-decoration: none; }
 a.chip:hover { background: var(--sel); color: var(--ink); }
 
@@ -386,9 +385,8 @@ button.bot-working-open:hover { background: var(--wash); }
 /* ---------------------------------------------------------------- images: drop target, thumbnail chips, message thumbnails */
 .composer.drag { box-shadow: 0 0 0 2px var(--agent), var(--pill-shadow); background: var(--agent-wash); }
 .drop-hint { position: absolute; inset: 0; z-index: 2; display: flex; align-items: center; justify-content: center; gap: var(--sp-15); border-radius: var(--r-2xl); border: 1.5px dashed var(--agent-line); color: var(--agent-ink); font-size: 12.5px; font-weight: var(--fw-semibold); background: var(--agent-wash); pointer-events: none; }
-.chip.img-chip { padding: var(--sp-05) var(--sp-15) var(--sp-05) var(--sp-05); gap: var(--sp-15); max-width: 220px; }
+.img-chip { max-width: 220px; }
 .img-chip img { width: 34px; height: 34px; flex: none; object-fit: cover; border-radius: var(--r-sm); box-shadow: inset 0 0 0 1px var(--hair); background: var(--fill2); }
-.img-chip .img-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .msg-user-row { align-self: flex-end; max-width: 80%; min-width: 0; display: flex; align-items: center; gap: var(--sp-1); }
 .msg-user-row .msg-user { max-width: 100%; }
 .msg-user-acts { opacity: 0; transition: opacity var(--dur-fast) var(--ease); flex: none; }
@@ -630,9 +628,7 @@ button.bot-working-open:hover { background: var(--wash); }
 .bs-fields .lbl { display: block; }
 .bs-count { margin-top: var(--sp-05); text-align: right; font-size: var(--fs-micro); color: var(--faint); font-variant-numeric: tabular-nums; }
 .bs-badge { display: inline-flex; align-items: center; gap: 5px; padding: var(--sp-05) 7px; border-radius: var(--r-pill); background: var(--fill2); color: var(--ink2); font-size: var(--fs-micro); font-weight: var(--fw-medium); white-space: nowrap; align-self: flex-start; }
-.bs-badge.ok { background: var(--ok-wash); color: var(--ok-ink); }
 .bs-badge.warn { background: var(--warn-wash); color: var(--warn-ink); white-space: normal; border-radius: var(--r-md); }
-.bs-badge.danger { background: var(--danger-wash); color: var(--danger-ink); }
 .bs-health-strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-2); margin: 0; }
 .bs-stat { display: flex; flex-direction: column; gap: var(--sp-05); padding: var(--sp-2) var(--sp-25); border-radius: var(--r-lg); background: var(--wash); min-width: 0; }
 .bs-stat dt { font-size: var(--fs-micro); color: var(--muted); }
@@ -681,7 +677,7 @@ button.bot-working-open:hover { background: var(--wash); }
 .bs-runs th { background: var(--wash); color: var(--muted); font-weight: var(--fw-medium); }
 .bs-runs tbody tr:hover { background: var(--hover); }
 .bs-runs tbody tr:last-child td { border-bottom: 0; }
-.bs-runs .bs-badge { margin-left: var(--sp-15); }
+.bs-runs .bs-run-chip { margin-left: var(--sp-15); }
 
 /* focus rings: one look for everything new */
 .ag-filter-bar button:focus-visible, .ag-turn-actions button:focus-visible, .ag-imode-seg button:focus-visible, .ag-plus-menu button:focus-visible, .ag-mention-menu button:focus-visible,

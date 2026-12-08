@@ -1,7 +1,7 @@
 import { costLabel } from "../core/pricing";
 // A4 · Run inspector: big step count, step list, trace on a shared time axis, what it can touch, receipt.
 import type { ActivityEvent } from "@mini/types";
-import { Banner, Button, Empty, EmptyPanel, ErrorNote, Icon, IconSwapButton, Pill, Skeleton, StepsBar, Tile } from "@mini/kit";
+import { Banner, Button, Chip, Empty, EmptyPanel, ErrorNote, Icon, IconSwapButton, Pill, Skeleton, StepsBar, Tile } from "@mini/kit";
 import { useEffect, useState } from "preact/hooks";
 import { accessFor } from "../core/access";
 import type { ActionInfo, ErrorClass, Run, RunAttempt, RunSkill, SkillInfo } from "../core/types";
@@ -356,7 +356,7 @@ export function RunView({ c, runId }: { c: Controller; runId?: string }) {
         {apps.length > 0 && (
           <>
             <div class="cap">It can see</div>
-            <div class="chips">{apps.map((a) => <span class="chip"><Icon name="box" size={12} />{a}</span>)}</div>
+            <div class="chips">{apps.map((a) => <Chip icon="box">{a}</Chip>)}</div>
           </>
         )}
         {(run.skills?.length ?? 0) > 0 && <RunSkills key={run.id} c={c} run={run} />}

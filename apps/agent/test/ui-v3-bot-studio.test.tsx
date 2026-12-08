@@ -270,7 +270,7 @@ describe("Bot Studio 2.0: sandbox Test Bench", () => {
     expect(asserts.dataset.passed).toBe("false"); // it contains "urgent", but it proposed a write
     expect(asserts.querySelectorAll("li.ok").length).toBeGreaterThan(0);
     expect(asserts.querySelectorAll("li.bad").length).toBeGreaterThan(0);
-    expect(root.querySelector(".bsx-case .bs-badge.danger")!.textContent).toBe("Failed");
+    expect(root.querySelector(".bsx-case .mini-chip[data-tone="danger"]")!.textContent).toBe("Failed");
     await click("Delete test case: Opened PR", root, 120);
     await click("Delete test", document.body, 120);
     expect(stored(data, id).botTestCases).toBeUndefined();

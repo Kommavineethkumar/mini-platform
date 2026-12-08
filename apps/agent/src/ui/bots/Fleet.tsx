@@ -1,5 +1,5 @@
 // Fleet Home: every bot's state at a glance, ready-made bots in one click, and packs in and out as `.bot.json`.
-import { Button, Checkbox, EmptyPanel, Icon, Spinner } from "@mini/kit";
+import { Button, Checkbox, Chip, EmptyPanel, Icon, Spinner } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { BOT_ARCHETYPES } from "../../core/bot-pack";
 import type { BotPackV2 } from "../../core/types";
@@ -11,7 +11,7 @@ import { archetypeTemplate } from "./draft";
 import { LoadFailed } from "./LoadFailed";
 
 /** A bot's one-word state in the fleet, and the colour it is said in. */
-export interface FleetTone { tone: string; label: string }
+export interface FleetTone { tone: "" | "ok" | "warn" | "danger"; label: string }
 
 /**
  * What is wrong comes first (an open circuit, dead letters, failures it is recovering from); then whether it runs by
@@ -146,7 +146,7 @@ export function PackImport({ c, onImported }: { c: Controller; onImported?: (ids
           <ul class="bsx-list">
             {result.plan.map((p) => (
               <li class="bsx-plan-row" key={p.botId} data-action={p.action} data-slug={p.slug}>
-                <span class={`bs-badge ${p.action === "create" ? "ok" : "warn"}`}>{p.action === "create" ? "New bot" : "Updates"}</span>
+                <Chip tone={p.action === "create" ? "ok" : "warn"}>{p.action === "create" ? "New bot" : "Updates"}</Chip>
                 <b>{p.title}</b>
                 <span class="muted">{p.addedScopes.length ? `gains ${p.addedScopes.map((x) => `${scopeLabel(x)} (${x})`).join(", ")}` : p.action === "create" ? "may use any app the Agent may use" : "gains no new actions"}</span>
               </li>
@@ -192,7 +192,7 @@ export function FleetHome({ c, s, onSelect, onStart }: { c: Controller; s: UiSta
                   <button type="button" class="bsx-fleet-row" data-bot={b.id} data-circuit={b.circuitState} onClick={() => onSelect(b.id)}>
                     <span class={`bs-dot ${t.tone}`} aria-hidden="true" />
                     <span class="bd-text"><span class="bd-t">{b.title}</span><span class="bd-s">{[b.role, `${b.triggerCount} trigger${b.triggerCount === 1 ? "" : "s"} on`, b.consecutiveFailures ? `${b.consecutiveFailures} failure${b.consecutiveFailures === 1 ? "" : "s"} in a row` : "", b.deadLetterCount ? `${b.deadLetterCount} dead letter${b.deadLetterCount === 1 ? "" : "s"}` : ""].filter(Boolean).join(" · ")}</span></span>
-                    <span class={`bs-badge ${t.tone}`}>{t.label}</span>
+                    <Chip tone={t.tone || "neutral"}>{t.label}</Chip>
                   </button>
                 </li>
               );

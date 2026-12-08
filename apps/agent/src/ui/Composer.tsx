@@ -2,7 +2,7 @@ import { attachmentDisplayName } from "../core/launch";
 // The composer: the message box with its pickers (context and images, mode, model and effort, Research, Ensemble), the
 // context meter, the queue, the token-budget question and the model's checklist above it. A new chat shows it as the
 // hero card: smoked glass over the backdrop, its tools above it and the skills to run below it.
-import { Button, ErrorNote, Icon, IconButton, ModelEffortSelector, Spinner, type EffortLevel, type ModelOption } from "@mini/kit";
+import { Button, Chip, ErrorNote, Icon, IconButton, ModelEffortSelector, Spinner, type EffortLevel, type ModelOption } from "@mini/kit";
 import { BotFaceOf } from "./BotFace";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
@@ -373,13 +373,9 @@ function AttachmentChips({ c, s }: { c: Controller; s: UiState }) {
         const src = imageSrc(a);
         const name = attachmentDisplayName(s.attachments, i, true);
         return src ? (
-          <span class="chip img-chip" title={`${a.label} · image, sent with your next message`}>
-            <img src={src} alt={a.label} />
-            <span class="img-label">{a.label}</span>
-            <button type="button" aria-label={`Remove ${a.label}`} onClick={() => c.detach(i)}><Icon name="x" size={11} /></button>
-          </span>
+          <Chip class="img-chip" lead={<img src={src} alt={a.label} />} title={`${a.label} · image, sent with your next message`} onRemove={() => c.detach(i)}>{a.label}</Chip>
         ) : (
-          <span class="chip" title={`${name} · ${a.text.length.toLocaleString()} characters, sent with your next message`}><Icon name={attIcon(a.kind)} size={12} />{name}<button type="button" aria-label={`Remove ${name}`} onClick={() => c.detach(i)}><Icon name="x" size={11} /></button></span>
+          <Chip icon={attIcon(a.kind)} title={`${name} · ${a.text.length.toLocaleString()} characters, sent with your next message`} onRemove={() => c.detach(i)}>{name}</Chip>
         );
       })}
     </>
