@@ -182,6 +182,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 }
 .file-row:hover { background: var(--hover); }
 .file-row.selected { background: var(--sel); font-weight: var(--fw-medium); }
+.file-row.selected .row-meta { color: var(--ink2); }
 .file-row.blocked { color: var(--warn-ink); }
 .file-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 
