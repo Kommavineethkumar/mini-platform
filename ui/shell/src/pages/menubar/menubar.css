@@ -268,8 +268,7 @@ button.mb-stat:hover {
   cursor: pointer;
 }
 
-.mb-act-main:focus-visible,
-.mb-chip:focus-visible {
+.mb-act-main:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
@@ -306,26 +305,6 @@ button.mb-stat:hover {
   gap: var(--sp-15);
 }
 
-.mb-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  max-width: 100%;
-  padding: var(--sp-1) 9px;
-  border: 1px solid var(--hair);
-  border-radius: var(--r-pill);
-  background: var(--fill);
-  color: var(--ink);
-  font: inherit;
-  font-size: var(--fs-sm);
-  cursor: pointer;
-}
-
-.mb-chip:hover {
-  background: var(--hover);
-}
-
-.mb-chip:disabled,
 .mb-req-acts .btn:disabled {
   opacity: 0.5;
   cursor: default;

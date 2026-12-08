@@ -1,6 +1,6 @@
 // One app in the launcher: the tile that opens it, its update button, the arrange button and the pin toggle, and (while
 // arranging) the inline arrange bar. In the Pinned group the same markup is drawn as an icon tile (launcher.css).
-import { AppIcon, Icon } from "@mini/kit";
+import { AppIcon, Chip, Icon } from "@mini/kit";
 import { api } from "../../api/client";
 import type { LauncherApp } from "../../state/launcherModel";
 import type { ArrangeOption, ArrangeTarget } from "../../state/launcherArrange";
@@ -46,9 +46,9 @@ export function Tile({ row, group, index, arranging, options, lift, gap, onOpen,
             {what && <span class="lc-s"><span class="d">{what}</span></span>}
           </span>
           <span class="lc-badges">
-            {row.badges.slice(0, 2).map((b) => <span key={b.label} class="lc-badge" data-origin={b.origin} data-active={b.active ? "1" : "0"}>{b.label}</span>)}
-            {row.badges.length > 2 && <span class="lc-badge" title={row.badges.slice(2).map((b) => b.label).join(", ")}>+{row.badges.length - 2}</span>}
-            {row.required && <span class="lc-badge" data-required="1">Required</span>}
+            {row.badges.slice(0, 2).map((b) => <Chip key={b.label} size="sm" tone={b.origin === "org" ? "progress" : "neutral"} class={b.active ? "lc-badge" : "lc-badge lc-badge-off"}>{b.label}</Chip>)}
+            {row.badges.length > 2 && <Chip size="sm" class="lc-badge" title={row.badges.slice(2).map((b) => b.label).join(", ")}>+{row.badges.length - 2}</Chip>}
+            {row.required && <Chip size="sm" tone="warn" class="lc-badge">Required</Chip>}
           </span>
         </button>
         <UpdateButton appId={app.id} class="lc-upd" />

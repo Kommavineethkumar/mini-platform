@@ -1,7 +1,7 @@
 // Shared pieces of the core sidebar: entry icons, entry rows (with lineage), section headers and menus.
 import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
-import { AppIcon, Icon, MenuItem, MenuSep, Popover, Spinner } from "@mini/kit";
+import { AppIcon, Chip, Icon, MenuItem, MenuSep, Popover, Spinner } from "@mini/kit";
 import { api, hostUrl } from "../../api/client";
 import { folded, now, toggleFold } from "../../state/sidebar";
 import { domainOf, keyOf, snoozeChoices, type Node, type SbEntry } from "../../state/sidebarModel";
@@ -94,7 +94,7 @@ export function EntryRow({ node, level = 0, onMenu, snooze, meta, metaLabel, dim
           onClick={() => void sidebarCommand(e, "activate")}>
           <EntryIcon e={e} />
           <span class="t">{e.title}</span>
-          <span class="sb-right">{meta}{pane && <PaneGlyph pane={pane} />}{e.badge && <span class="sb-engine-badge" title={e.badge}>{e.badge}</span>}<Meta e={e} /></span>
+          <span class="sb-right">{meta}{pane && <PaneGlyph pane={pane} />}{e.badge && <Chip size="sm" class="sb-engine-badge" title={e.badge}>{e.badge}</Chip>}<Meta e={e} /></span>
         </button>
         <span class="sb-hov">
           {snooze && <button type="button" class="sb-x" aria-label={`Snooze ${e.title}`} title="Snooze" onClick={(ev) => { const r = (ev.currentTarget as HTMLElement).getBoundingClientRect(); onMenu({ e, x: r.left, y: r.bottom + 4, snooze: true }); }}><Moon size={12} /></button>}

@@ -1,7 +1,7 @@
 // Map (S3, first version): every workspace as a frame with its open views; click to switch context.
 import { useMemo } from "preact/hooks";
 import type { Layout } from "@mini/types";
-import { Button, Empty, Icon, PageHead, Pill, Stat, textPx } from "@mini/kit";
+import { Button, Chip, Empty, Icon, PageHead, Pill, Stat, textPx } from "@mini/kit";
 import { api } from "../../api/client";
 import { switchContext } from "../../state";
 import { useApps, useContexts } from "../common/data";
@@ -77,7 +77,7 @@ export function MapPage(props: PageProps) {
             {current.projects.length > 0 && (
               <div>
                 <div class="cap" style={{ marginBottom: "var(--sp-15)" }}>Projects</div>
-                <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-15)" }}>{current.projects.map((p) => <button type="button" class="chip" style={{ border: 0 }} onClick={() => void open(current, p.id)}>{p.name}</button>)}</div>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-15)" }}>{current.projects.map((p) => <Chip onClick={() => void open(current, p.id)}>{p.name}</Chip>)}</div>
               </div>
             )}
             <div style={{ flex: 1 }} />

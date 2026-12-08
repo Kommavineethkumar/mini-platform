@@ -18,8 +18,7 @@
 .bb-pill .bb-t { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bb-pill .bb-t.ph { color: var(--faint, var(--muted)); }
 .bb-ic { display: inline-flex; flex: none; color: var(--muted); }
-.bb-tag { flex: none; display: inline-flex; align-items: center; gap: 3px; height: 18px; padding: 0 var(--sp-15); border-radius: var(--r-pill); background: var(--hover); color: var(--muted); font-size: calc(10.5px * var(--text-scale)); font-weight: var(--fw-medium); }
-.bb-tag.agent { color: var(--agent-ink, var(--agent)); background: color-mix(in srgb, var(--agent) 14%, transparent); }
+.bb-tag { flex: none; }
 .bb-pill:focus-within { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .bb-pill button:focus-visible { outline: none; }
 /* variant "bare" (BandLeft, set by a theme frame's FrameField): the pill loses its box in every state, and the host draws the

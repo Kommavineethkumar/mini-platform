@@ -4,7 +4,7 @@
 // suggestions; the shell holds occlusion while it is open, so it drops over native pages like any other shell overlay.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { RefObject } from "preact";
-import { Button, Checkbox, Dialog, Icon, IconButton, MenuItem, MenuSep, Popover, formatShortcut } from "@mini/kit";
+import { Button, Checkbox, Chip, Dialog, Icon, IconButton, MenuItem, MenuSep, Popover, formatShortcut } from "@mini/kit";
 import { PILL_ICON_ONLY, fitBand, parseSuggestions, type Fit, type Placement, type ToolbarItem, type ToolbarMenuEntry, type ToolbarSuggestion } from "@mini/types/toolbar";
 import { addressRequest, placedFor, hasToolbarItemChoices, moveToolbarItem, multipane, placeToolbarItem, resetToolbarItems, setMultipane, toolbarAppName, toolbarCall, type BandView } from "../state/toolbar";
 import { entries } from "../state/sidebar";
@@ -137,9 +137,9 @@ export function BandLeft({ view, fit, hidden, variant = "filled", part = "all" }
           <button type="button" class="bb-text" aria-label={`Address: ${label}. Search or type an address`} aria-haspopup="dialog" aria-expanded={open} title={s.url || undefined} onClick={() => setOpen(true)}>
             {!showLock && <span class="bb-ic" aria-hidden="true"><Icon name={secIcon(s)} size={13} /></span>}
             {!iconOnly && <span class={`bb-t${blank ? " ph" : ""}`}>{label}</span>}
-            {!iconOnly && s.private && <span class="bb-tag">Private</span>}
-            {!iconOnly && s.agent && <span class="bb-tag agent"><Icon name="agent" size={10} />Agent</span>}
-            {!iconOnly && s.engine && pillW > 200 && <span class="bb-tag" title={`Opened in ${s.engine}`}>{s.engine}</span>}
+            {!iconOnly && s.private && <Chip size="sm" tone="private" class="bb-tag">Private</Chip>}
+            {!iconOnly && s.agent && <Chip size="sm" tone="agent" icon="agent" class="bb-tag">Agent</Chip>}
+            {!iconOnly && s.engine && pillW > 200 && <Chip size="sm" class="bb-tag" title={`Opened in ${s.engine}`}>{s.engine}</Chip>}
           </button>
         </div>}
       </div>

@@ -197,7 +197,7 @@ describe("the controls", () => {
     await settle();
     expect(layout.value.mode).toBe(2);
     const before = layout.value.items.map((i) => i.viewId);
-    const swap = panel()!.querySelector<HTMLButtonElement>(".qs-chip");
+    const swap = panel()!.querySelector<HTMLButtonElement>(".qs-chips button");
     if (swap) { act(() => swap.click()); expect(layout.value.items.map((i) => i.viewId)).not.toEqual(before); }
     expect(panel()).not.toBeNull(); // live: the panel stays open
   });

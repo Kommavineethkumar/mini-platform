@@ -1,7 +1,7 @@
 // The live sections of the menu bar popover, drawn from the glance model (state/glanceModel.ts). Each section draws
 // nothing when it has nothing. A press is sent to the main shell and the row waits for its answer.
 import { useState } from "preact/hooks";
-import { Icon } from "@mini/kit";
+import { Chip, Icon } from "@mini/kit";
 import type { GlanceAct, GlanceModel } from "../../state/glanceModel";
 import { sendGlanceAct } from "../../state/glancePresenter";
 
@@ -105,10 +105,7 @@ export function StatusRow({ model }: { model: GlanceModel }) {
       {model.status.length > 0 && (
         <div class="mb-chips">
           {model.status.map((s) => (
-            <button type="button" class="mb-chip" key={s.appId} onClick={() => open({ appId: s.appId })}>
-              <Icon name={s.icon} size={13} color={s.tint ? `var(--${s.tint})` : "var(--muted)"} />
-              {s.text && <span>{s.text}</span>}
-            </button>
+            <Chip key={s.appId} lead={<Icon name={s.icon} size={13} color={s.tint ? `var(--${s.tint})` : "var(--muted)"} />} onClick={() => open({ appId: s.appId })}>{s.text}</Chip>
           ))}
         </div>
       )}
@@ -132,10 +129,7 @@ export function QuickActions({ model }: { model: GlanceModel }) {
         {model.actions.map((a) => {
           const key = `${a.appId}/${a.id}`;
           return (
-            <button type="button" class="mb-chip" key={key} disabled={busy.has(key)} onClick={() => run(key, { kind: "action", appId: a.appId, id: a.id })}>
-              <Icon name={a.icon ?? "zap"} size={13} color="var(--muted)" />
-              <span>{a.label}</span>
-            </button>
+            <Chip key={key} icon={a.icon ?? "zap"} disabled={busy.has(key)} onClick={() => run(key, { kind: "action", appId: a.appId, id: a.id })}>{a.label}</Chip>
           );
         })}
       </div>

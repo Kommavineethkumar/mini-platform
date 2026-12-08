@@ -1,7 +1,7 @@
 // Shared page chrome: states from X1 (loading, error, empty), icons, copy, confirm.
 import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Dialog, ErrorNote, Icon, Skeleton, Tile, textPx } from "@mini/kit";
+import { Button, Chip, Dialog, ErrorNote, Icon, Skeleton, Tile, textPx } from "@mini/kit";
 import { api } from "../../api/client";
 import { fallbackIcon, iconSource, svgDataUrl } from "./svg";
 
@@ -105,7 +105,7 @@ export function Code({ children, copy }: { children: string; copy?: boolean }) {
 }
 
 export function Chips({ items }: { items: string[] }) {
-  return <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-15)" }}>{items.map((s) => <span class="chip">{s}</span>)}</div>;
+  return <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-15)" }}>{items.map((s) => <Chip>{s}</Chip>)}</div>;
 }
 
 /** Caption row used above grouped lists. */
