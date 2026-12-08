@@ -71,11 +71,12 @@ This is the shell (TypeScript) half of [TRUST-SPEC.md](TRUST-SPEC.md). The host 
 - The thread card in the Agent app, the island and the menu bar (the rest of step 4).
 - "Add a line" in the ledger, Renew, Export, Disconnect in the row menu, and the harness rows.
 
-## Not checked
+## Checked, and not checked
 
-- No test was run. Packages are not installed in this checkout, so vitest cannot start.
-- No screen was looked at in a browser.
-- What was checked:
-  - `tsc --strict` on the two pure files (`trustModel.ts`, `trustLogic.ts`), with `@mini/types` pointed at the SDK source, finds no errors.
-  - The full shell typecheck shows only the error kinds that missing packages already cause on `main`.
-  - The model and the ledger logic were compiled and run on sample requests in Node, and the printed matrix matches spec 5.4.
+- Packages were installed with `pnpm install --frozen-lockfile` (Dec 8, 2026) and the checks were run on this branch:
+  - `pnpm typecheck` passes in every package.
+  - `pnpm --filter @mini/shell test`: 3386 pass, 1 fails. The failing test, `storeRemoteLayout.test.ts` (moving a view to another workspace), fails the same way on the commit this branch starts from, so it is not from this work.
+  - `pnpm lint:style` passes.
+  - Other packages: Canvas, Reader, Portal, Teamboard and Agent each have one or two failing tests, and every one of those also fails on the base commit. Editor failed once and passed on a rerun.
+  - The Biome half of `pnpm lint` already fails on the base commit. This branch still adds non-null assertions and a few ARIA-role findings of the kinds the repo already has. The Rust half could not run here (no GTK libraries).
+- No screen was looked at in a running Mini.

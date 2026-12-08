@@ -28,12 +28,12 @@ Existing tests changed on purpose, as the spec asks: `state/threadModel.test.ts`
 - **Step 10 polish:** the crashed-pane mark (no signal exists, gap G3), pop-outs, the "also open in another window" flag.
 - **Step 11, the default.** New installs still get Classic. Open question Q1 is yours.
 
-## Not checked here
+## Checked, and not checked
 
-This machine has no installed packages for the repository (no `node_modules`), no Rust crates and no browser. So:
-
-- The new vitest files (`rooms.test.ts`, `roomsStore.test.ts`, `rooms.ui.test.ts`) and the two updated tests have **not been run**.
-- A partial typecheck with the global TypeScript compiler showed no new errors beyond the kind every file already shows without the packages installed (missing `preact`, `@preact/signals` and `vitest` types).
-- Nothing was looked at in a running Mini: the miniature's look, the grip drag and the drop zones are unseen.
-
-To check it: `pnpm install`, then `pnpm --filter @mini/shell test` (or `pnpm -C ui/shell vitest run src/state/rooms.test.ts src/state/roomsStore.test.ts src/frame/sidebar/rooms.ui.test.ts src/frame/sidebar/layouts.ui.test.ts src/state/threadModel.test.ts`), then run Mini and pick Rooms in the sidebar menu.
+- Packages were installed with `pnpm install --frozen-lockfile` (Dec 8, 2026) and the checks were run on this branch:
+  - `pnpm typecheck` passes in every package.
+  - `pnpm --filter @mini/shell test`: 3386 pass, 1 fails. The failing test, `storeRemoteLayout.test.ts` (moving a view to another workspace), fails the same way on the commit this branch starts from, so it is not from this work.
+  - `pnpm lint:style` passes.
+  - Other packages: Canvas, Reader, Portal, Teamboard and Agent each have one or two failing tests, and every one of those also fails on the base commit. Editor failed once and passed on a rerun.
+  - The Biome half of `pnpm lint` already fails on the base commit. This branch still adds non-null assertions and a few ARIA-role findings of the kinds the repo already has. The Rust half could not run here (no GTK libraries).
+- Nothing was looked at in a running Mini: the miniature's look, the grip drag and the drop zones are unseen. To look: run Mini and pick Rooms in the sidebar menu.
