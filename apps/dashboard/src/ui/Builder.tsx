@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "preact/hooks";
-import { AppIcon, Button, EmptyPanel, Field, Icon, Segmented, Select, TextArea } from "@mini/kit";
+import { AppIcon, Button, EmptyPanel, Field, Icon, LinkButton, Segmented, Select, TextArea } from "@mini/kit";
 import { KIND_DEFAULT_SIZE } from "../core/builtins";
 import { buildWidgetRequest } from "../core/prompt";
 import { applyMap, arrayPaths, getPath, listPaths, suggestMap, type PathInfo } from "../core/mapping";
@@ -121,7 +121,7 @@ export function Builder({ edit, seedAction }: { edit?: { custom: CustomWidget; i
         <div class="bd-steps" data-mini-region="builder/steps" data-mini-region-label="Builder steps">
           {!edit && (
             <section class="bd-ask">
-              <button type="button" class="link bd-ask-t" aria-expanded={ask} onClick={() => setAsk(!ask)}><Icon name="agent" size={14} />Ask the agent to build this widget<Icon name={ask ? "up" : "down"} size={12} /></button>
+              <LinkButton tone="inherit" size="md" icon="agent" trailingIcon={ask ? "up" : "down"} expanded={ask} onClick={() => setAsk(!ask)}>Ask the agent to build this widget</LinkButton>
               {ask && (
                 <div class="bd-ask-b">
                   <TextArea label="What should it show?" rows={3} value={desc} onInput={setDesc} placeholder="e.g. my pinned notes, newest first, with when they changed" />

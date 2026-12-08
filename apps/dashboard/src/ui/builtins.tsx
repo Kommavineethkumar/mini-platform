@@ -1,7 +1,7 @@
 // The Dashboard's own widgets. They draw from the same state as any other widget (`WState`), but their data is not WidgetData.
 import { mini } from "@mini/sdk";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Chip, EmptyPanel, Icon, Pill, Stat, ago } from "@mini/kit";
+import { Button, Chip, EmptyPanel, Icon, LinkButton, Pill, Stat, ago } from "@mini/kit";
 import type { RequestsResult, ActivityRow, AppSummary } from "../client";
 import { activityTitle } from "../client";
 import type { QuickLink } from "../core/builtins";
@@ -169,7 +169,7 @@ function NeedsYou({ state, preview }: { state: WState; preview?: boolean }) {
     </ul>}
     {count > 0 && <p class="muted org-note">j/k or ↑/↓ select · a allow · d deny · Enter/o open</p>}
     {!inline.on && requests.length > 0 && <p class="muted org-note ny-note" role="note">{inline.lockedByOrg ? "Your organization asks you to decide requests in Requests, where you see the whole request." : "You chose to decide requests in Requests."}</p>}
-    <button type="button" class="wv-foot link" onClick={() => openRequests()}>Open Requests<Icon name="right" size={12} /></button>
+    <LinkButton tone="muted" trailingIcon="right" onClick={() => openRequests()}>Open Requests</LinkButton>
   </div>;
 }
 
@@ -193,7 +193,7 @@ function Activity({ state }: { state: WState }) {
           </li>
         ))}
       </ul>
-      <button type="button" class="wv-foot link" onClick={() => store.open({ app: "core", view: "activity" })}>All activity<Icon name="right" size={12} /></button>
+      <LinkButton tone="muted" trailingIcon="right" onClick={() => store.open({ app: "core", view: "activity" })}>All activity</LinkButton>
     </div>
   );
 }
