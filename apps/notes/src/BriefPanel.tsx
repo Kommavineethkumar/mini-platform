@@ -31,6 +31,7 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose }: BriefPanel
   const [edit, setEdit] = useState<Editing | null>(null);
   const [busy, setBusy] = useState(false);
   const sharing = useRef(false);
+  const adding = useRef(false);
   const [sharePending, setSharePending] = useState(false);
   const [deletion, setDeletion] = useState<DeleteReview | null>(null);
   const [comparing, setComparing] = useState<string | null>(null);
@@ -106,10 +107,11 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose }: BriefPanel
   }
 
   async function add() {
-    if (!session || readOnly || edit || busy) return;
+    if (!session || readOnly || edit || busy || adding.current) return;
+    adding.current = true;
     setBusy(true);
     try { const id = await session.add("New section", sel ?? undefined); setSel(id); const s = room?.get(id)?.value; if (s) startEdit(s); }
-    catch (e) { setError(msg(e)); } finally { setBusy(false); }
+    catch (e) { setError(msg(e)); } finally { adding.current = false; setBusy(false); }
   }
 
   const review = deletion?.open === open && deletion.scopeKey === room?.scope.key ? deletion : null;

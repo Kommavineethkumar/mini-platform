@@ -609,3 +609,21 @@ function need<T>(v: T | null | undefined, what: string): T {
   if (v == null) throw new Error(`missing ${what}`);
   return v;
 }
+
+it("adds one shared brief section when Add section is clicked twice quickly", async () => {
+  const { ada, ben } = await team();
+  const a = await mount(ada);
+  const b = await mount(ben);
+  const before = orderedSections(b.room()).map(s => s.id);
+  const add = button(a.host, "Add section");
+  await act(() => { add.click(); add.click(); });
+  await vi.waitFor(() => expect(orderedSections(b.room()).length).toBeGreaterThan(before.length));
+  await settle();
+  const sent = orderedSections(b.room()).filter(s => !before.includes(s.id));
+  expect(sent).toHaveLength(1);
+  expect(sent[0]?.heading).toBe("New section");
+  const editor = a.host.querySelector('.brief-editor[aria-label="Editing New section"]');
+  expect(editor).not.toBeNull();
+  const mine = orderedSections(a.room()).filter(s => !before.includes(s.id));
+  expect(mine.map(s => s.id)).toEqual(sent.map(s => s.id));
+});
