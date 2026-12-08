@@ -91,6 +91,22 @@ try {
       assert.ok(inputVisible, 'clearing search in a short pane keeps the search input visible');
     } else {
       assert.equal(layout.direction, 'row', 'desktop keeps sidebar navigation');
+      // PEARL-6: the search field's left edge lines up with the "Settings" heading and the section icons, whatever the frame.
+      for (const frame of [null, 'island', 'dial', 'lamp']) {
+        const edges = await page.evaluate((f) => {
+          if (f) document.documentElement.setAttribute('data-frame', f); else document.documentElement.removeAttribute('data-frame');
+          const nav = document.querySelector('.set-layout > nav');
+          const input = nav.querySelector('.set-search-f .inp').getBoundingClientRect();
+          const head = nav.querySelector('.set-title');
+          const r = document.createRange(); r.selectNodeContents(head);
+          const icon = nav.querySelector('.row svg').getBoundingClientRect();
+          const n = nav.getBoundingClientRect();
+          return { input: input.left, head: r.getBoundingClientRect().left, icon: icon.left, rightInset: n.right - input.right, leftInset: input.left - n.left };
+        }, frame);
+        assert.ok(Math.abs(edges.input - edges.head) <= 1 && Math.abs(edges.input - edges.icon) <= 1, `search field lines up with heading and icons (${frame ?? 'classic'}): ${JSON.stringify(edges)}`);
+        assert.ok(Math.abs(edges.rightInset - edges.leftInset) <= 1, `search field keeps the same inset on both sides (${frame ?? 'classic'}): ${JSON.stringify(edges)}`);
+      }
+      await page.evaluate(() => document.documentElement.removeAttribute('data-frame'));
       // B01: row dividers are straight (no radius on the rows themselves).
       const curled = await page.locator('.set-row').evaluateAll((rows) => rows.filter((r) => !r.classList.contains('set-flash') && parseFloat(getComputedStyle(r).borderTopLeftRadius) > 0).length);
       assert.equal(curled, 0, 'Settings rows draw straight dividers');

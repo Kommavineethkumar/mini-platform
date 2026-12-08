@@ -25,9 +25,9 @@
 .set-layout > nav[data-more="below"] { -webkit-mask-image: linear-gradient(to bottom, black calc(100% - var(--sp-8)), transparent); mask-image: linear-gradient(to bottom, black calc(100% - var(--sp-8)), transparent); }
 .set-layout > nav[data-more="above"] { -webkit-mask-image: linear-gradient(to top, black calc(100% - var(--sp-8)), transparent); mask-image: linear-gradient(to top, black calc(100% - var(--sp-8)), transparent); }
 .set-layout > nav[data-more="both"] { -webkit-mask-image: linear-gradient(to bottom, transparent, black var(--sp-8), black calc(100% - var(--sp-8)), transparent); mask-image: linear-gradient(to bottom, transparent, black var(--sp-8), black calc(100% - var(--sp-8)), transparent); }
-/* Pearl: the search field lines up with the "Settings" heading and keeps the same inset on the right (PEARL-6). Classic keeps
-   the vision's (41) narrower inset. */
-:root[data-frame="island"] .set-layout > nav .set-search { padding-left: var(--sp-35); padding-right: var(--sp-35); }
+/* The search field's edge lines up with the "Settings" heading and the section icons (the kit's SubNav insets both by
+   --sp-35), and keeps the same inset on the right, in every pack (PEARL-6). */
+.set-layout > nav .set-search { padding-left: var(--sp-35); padding-right: var(--sp-35); }
 /* A titled part of a section (SettingsSubsection): title over its line, then the cards. */
 .set-sub { display: flex; flex-direction: column; gap: var(--sp-25); }
 .set-sub-head { display: flex; align-items: flex-end; gap: var(--sp-3); padding: var(--sp-1) 0 0; }
