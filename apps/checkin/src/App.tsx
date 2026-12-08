@@ -30,6 +30,7 @@ export function App() {
   const [gathered, setGathered] = useState<Gathered | null>(null), [picked, setPicked] = useState<Set<string>>(new Set()), [moved, setMoved] = useState<Record<string, Bucket>>({}), [healthTouched, setHealthTouched] = useState(false);
   const [newItem, setNewItem] = useState(""), [newMilestone, setNewMilestone] = useState("");
   const [error, setError] = useState<string | null>(null), [notice, setNotice] = useState(""), [busy, setBusy] = useState(false);
+  const draftRevision = useRef(0), contextRevision = useRef(0);
   const seenSent = useRef(new Set<string>()), generation = useRef(0), visible = useRef(true), meCache = useRef<{ account?: string; name: string } | null>(null);
   const client = useMemo(() => clientFor(ctx.account), [ctx.account]);
   const reload = useCallback(async () => {
@@ -59,7 +60,7 @@ export function App() {
   }, [client, ctx.org, ctx.workspace, ctx.project, mode]);
   useEffect(() => { void reload(); return () => { generation.current++; }; }, [reload]);
   useEffect(() => {
-    const a = mini.on("context", c => { setForm(empty); setHealth("on_track"); setSelected(""); setChecklist([]); setGathered(null); setPicked(new Set()); setMoved({}); setHealthTouched(false); setCtx(c as Context); });
+    const a = mini.on("context", c => { contextRevision.current++; setForm(empty); setHealth("on_track"); setSelected(""); setChecklist([]); setGathered(null); setPicked(new Set()); setMoved({}); setHealthTouched(false); setCtx(c as Context); });
     const b = mini.on("visibility", v => { visible.current = v; if (v) void reload(); });
     const d = mini.on("portal.invalidate", () => { if (visible.current) void reload(); });
     return () => { a(); b(); d(); };
@@ -86,7 +87,20 @@ export function App() {
   const chosen = list.find(m => m.id === selected);
   const milestoneTasks = personal(ctx) ? tasks : tasks.filter(t => t.milestoneId === selected);
   const ready = readiness(milestoneTasks, checklist, doneColumn);
-  const patch = (field: "done" | "next" | "blockers", value: string) => setForm(f => ({ ...f, [field]: value }));
+  const patch = (field: "done" | "next" | "blockers", value: string) => { draftRevision.current++; setForm(f => ({ ...f, [field]: value })); };
+  const draftFromTasks = () => {
+    const revision = draftRevision.current, scope = contextRevision.current;
+    return run(async () => {
+      const draft = await makeDraft(client, ctx).catch(error => {
+        if (scope === contextRevision.current) throw error;
+        return null;
+      });
+      if (!draft || scope !== contextRevision.current) return;
+      if (revision !== draftRevision.current) { setNotice("Your draft has changed. The task draft was not applied."); return; }
+      setForm(draft);
+      setHealth(draft.suggestedHealth);
+    });
+  };
   const shell = inShell();
   const viewTitle = mode === "gates" ? (chosen ? `Release gates · ${chosen.title}` : "Release gates") : mode === "check" ? "Weekly check" : APP_NAME;
   useEffect(() => { setTitle(viewTitle); }, [viewTitle]);
@@ -96,7 +110,7 @@ export function App() {
     <ErrorNote error={error} /><p aria-live="polite" class="muted">{notice}</p>
     {mode === "check" ? <CheckPanel ctx={ctx} /> : mode === "checkins" ? <section class="stack">
       <div class="composer stack" data-mini-region="composer" data-mini-region-label="Check-in form">
-      <div class="actions"><Button disabled={busy} onClick={() => void run(async () => { const d = await makeDraft(client, ctx); setForm(d); setHealth(d.suggestedHealth); })}>Draft from my tasks</Button>
+      <div class="actions"><Button disabled={busy} onClick={() => void draftFromTasks()}>Draft from my tasks</Button>
       <Button onClick={() => mini.ui.openView({ app: "dev.mini.agent", view: "panel", slot: "sidebar-panel", params: { prompt: `Refine this check-in while preserving its meaning:\n\n${markdown(form)}`, send: false, source: "checkin" } })}>Ask Agent to refine</Button></div>
       <div class="actions"><Button disabled={busy} onClick={() => void run(async () => { const g = await gather(client, ctx); setGathered(g); setPicked(new Set(g.items.filter(selectedByDefault).map(i => i.key))); setMoved({}); })}>Pull from sources</Button></div>
       {gathered ? <section class="stack" aria-label="Draft sources">
@@ -108,12 +122,12 @@ export function App() {
             {picked.has(i.key) ? <Select<Bucket> ariaLabel={`Move ${i.title} to`} value={moved[i.key] ?? i.bucket} onChange={v => setMoved(m => ({ ...m, [i.key]: v }))} options={[{ value: "done", label: "Done" }, { value: "today", label: "Today" }, { value: "blockers", label: "Blockers" }]} /> : null}
           </div>) : <p class="muted">Nothing to include.</p>}
         </div>; })}
-        <div class="actions"><Button disabled={picked.size === 0} onClick={() => { const chosen = gathered.items.filter((i: Candidate) => picked.has(i.key)).map((i: Candidate) => ({ ...i, bucket: moved[i.key] ?? i.bucket })); const d = composeDraft(chosen); setForm(f => ({ ...f, ...mergeDraft(f, d) })); if (!healthTouched) setHealth(d.suggestedHealth); setNotice("Selected items added to your draft."); }}>Build draft from selection</Button></div>
+        <div class="actions"><Button disabled={picked.size === 0} onClick={() => { draftRevision.current++; const chosen = gathered.items.filter((i: Candidate) => picked.has(i.key)).map((i: Candidate) => ({ ...i, bucket: moved[i.key] ?? i.bucket })); const d = composeDraft(chosen); setForm(f => ({ ...f, ...mergeDraft(f, d) })); if (!healthTouched) setHealth(d.suggestedHealth); setNotice("Selected items added to your draft."); }}>Build draft from selection</Button></div>
       </section> : null}
       <TextArea label="Completed" value={form.done} onInput={v => patch("done", v)} rows={3} />
       <TextArea label="Up next" value={form.next} onInput={v => patch("next", v)} rows={3} />
       <TextArea label="Blockers" value={form.blockers} onInput={v => patch("blockers", v)} rows={3} />
-      <Select<Health> label="Health" value={health} onChange={v => { setHealthTouched(true); setHealth(v); }} options={(["on_track", "at_risk", "off_track"] as Health[]).map(value => ({ value, label: healthLabel(value) }))} />
+      <Select<Health> label="Health" value={health} onChange={v => { draftRevision.current++; setHealthTouched(true); setHealth(v); }} options={(["on_track", "at_risk", "off_track"] as Health[]).map(value => ({ value, label: healthLabel(value) }))} />
       {!personal(ctx) && ctx.org && <Checkbox checked={share} onChange={setShare} label="Also share as snapshot" />}
       <Button kind="primary" disabled={busy} onClick={() => void run(async () => { const u = await post(client, ctx, { ...form, health }); setFeed(f => [u, ...f]); setForm(empty); if (share) { try { await snapshot(client, ctx, "note", "Project check-in", { health, body: u.body }); } catch (e) { throw new Error(`Check-in posted, but the snapshot was not shared. ${explain(e)}`); } } setNotice("Check-in posted."); })}>Post check-in</Button>
       </div>
