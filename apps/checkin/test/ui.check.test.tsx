@@ -91,6 +91,23 @@ it("discards an old preview if the schedule is edited while it loads", async () 
   ]);
 });
 
+it.each([
+  [{ period: "2026-W48", status: "publishing" }, "Publication is not confirmed yet."],
+  [{ period: "2026-W48", status: "blocked_access" }, "Not published: project access was lost."],
+  [{ period: "2026-W49", status: "published", publication: { updateId: "other" } }, "Could not confirm publication for this run."],
+  [{ period: "2026-W48", status: "published", publication: { updateId: "fixture-update" } }, "Published to the project."],
+])("reports the actual confirmation from the reviewed run: %o", async (run, message) => {
+  mocks.call.mockImplementation(async (action: string) => action === "checkin.check.list.v1" ? listed : { run });
+  await act(async () => { render(<CheckPanel ctx={ctx} />, host); });
+  await flush();
+  await act(async () => { button("Approve and publish").click(); });
+  await flush();
+  expect(host.querySelector('[aria-live="polite"]')?.textContent).toBe(message);
+  expect(mocks.call.mock.calls.filter(([action]) => action === "checkin.check.approve.v1")).toEqual([
+    ["checkin.check.approve.v1", { checkId: "chk1", period: "2026-W48" }],
+  ]);
+});
+
 it("asks for a project outside one", async () => {
   await act(async () => { render(<CheckPanel ctx={{ workspace: "local:me" }} />, host); });
   expect(host.textContent).toContain("needs a project");

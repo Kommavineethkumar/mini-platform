@@ -63,7 +63,17 @@ export function CheckPanel({ ctx }: { ctx: Context }) {
         {(r.status === "awaiting_approval" || r.status === "held_scope") && r.digest ? <div class="stack">
           <p>Would be published to the project for: {(r.audience ?? []).map(m => m.name).join(", ")}.</p>
           <pre class="body">{r.digest.title}{"\n\n"}{r.digest.body}</pre>
-          <Button kind="primary" disabled={busy} onClick={() => void run(() => call("checkin.check.approve.v1", { checkId: c.id, period: r.period }), "Published to the project.")}>Approve and publish</Button>
+          <Button kind="primary" disabled={busy} onClick={() => void run(async () => {
+            const result = await call<{ run?: CheckRun }>("checkin.check.approve.v1", { checkId: c.id, period: r.period });
+            const saved = result?.run;
+            if (saved?.period === r.period) {
+              if (saved.status === "published" && saved.publication?.updateId) return "Published to the project.";
+              if (saved.status === "publishing") return "Publication is not confirmed yet.";
+              if (saved.status === "blocked_access") return "Not published: project access was lost.";
+              if (saved.status === "failed") return "The check was not published.";
+            }
+            return "Could not confirm publication for this run.";
+          })}>Approve and publish</Button>
         </div> : null}
         {(r.status === "failed" || r.status === "publishing") && r.failure?.retryable ? <Button disabled={busy} onClick={() => void run(() => call("checkin.check.run.v1", { checkId: c.id, trigger: "retry" }), "Retried.")}>Retry</Button> : null}
         {r.publication ? <p class="muted">Published {new Date(r.publication.publishedAt).toLocaleString()}{r.publication.created ? "" : " (already published; not posted again)"}.</p> : null}
