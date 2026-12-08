@@ -714,3 +714,61 @@ fn rendered_checkin_retries_before_delayed_original_without_duplicate_or_snapsho
     let snapshots = portal.ok(portal.get(&format!("/orgs/{}/snapshots", w.org), &w.op));
     assert!(snapshots["snapshots"].as_array().unwrap().is_empty());
 }
+
+#[test]
+#[ignore = "requires pinned earlier Mini CLI and offline Check-ins UI dependencies"]
+fn rendered_checkin_uses_earlier_portal_without_automatically_reposting() {
+    use sha2::{Digest, Sha256};
+    use std::{path::Path, process::{Child, Command, Stdio}, time::{Duration, Instant}};
+    struct StopOnDrop(Child);
+    impl Drop for StopOnDrop {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    let binary = std::fs::canonicalize(std::env::var_os("MINI_P197_EARLIER_BINARY").expect("earlier Mini CLI path")).unwrap();
+    let mut digest = Sha256::new();
+    std::io::copy(&mut std::fs::File::open(&binary).unwrap(), &mut digest).unwrap();
+    assert_eq!(format!("{:x}", digest.finalize()), std::env::var("MINI_P197_EARLIER_SHA256").expect("earlier fixture digest"));
+    let dir = tempfile::tempdir().unwrap();
+    let banner = dir.path().join("startup");
+    let _process = StopOnDrop(Command::new(binary)
+        .args(["portal", "--listen", "127.0.0.1:0", "--data"]).arg(dir.path())
+        .env_clear().env("HOME", dir.path()).env("MINI_LOG_DIR", dir.path())
+        .stdout(std::fs::File::create(&banner).unwrap()).stderr(Stdio::null()).stdin(Stdio::null())
+        .spawn().unwrap());
+    let deadline = Instant::now() + Duration::from_secs(8);
+    let (url, code) = loop {
+        let out = std::fs::read_to_string(&banner).unwrap_or_default();
+        let url = out.lines().find_map(|line| line.strip_prefix("Mini portal running at ")).and_then(|rest| rest.split_whitespace().next());
+        let code = out.lines().find_map(|line| line.trim().strip_prefix("Setup code: "));
+        if let (Some(url), Some(code)) = (url, code) { break (url.to_owned(), code.to_owned()); }
+        assert!(Instant::now() < deadline, "earlier Portal must issue a disposable setup code and bind loopback");
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    assert!(url.starts_with("http://127.0.0.1:"));
+    std::fs::remove_file(&banner).unwrap();
+    let portal = TestPortal {
+        rt: tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap(),
+        portal: None,
+        base: format!("{url}/portal/v1"),
+        agent: ureq::Agent::config_builder().http_status_as_error(false).proxy(None).timeout_global(Some(Duration::from_secs(6))).build().into(),
+        _dir: None, setup_code: Some(code),
+    };
+    let crew = crew(&portal);
+    let w = &crew.w;
+    assert!(Command::new("corepack")
+        .args(["pnpm", "--filter", "@mini-app/checkin", "exec", "vitest", "run",
+            "test/receipt-recovery.ui.test.tsx", "-t", "against an earlier Portal"])
+        .current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+        .env("MINI_P197_EARLIER_LOOPBACK", &portal.base)
+        .env("MINI_P197_AUTHOR", &crew.rahul)
+        .env("MINI_P197_READER", &crew.priya)
+        .env("MINI_P197_ORG", &w.org)
+        .env("MINI_P197_WORKSPACE", &w.eng)
+        .env("MINI_P197_PROJECT", &w.project)
+        .status().unwrap().success());
+    let updates = portal.ok(portal.get(&format!("/projects/{}/updates", w.project), &crew.priya));
+    assert_eq!(updates["updates"].as_array().unwrap().len(), 1);
+}

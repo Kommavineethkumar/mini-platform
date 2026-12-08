@@ -150,6 +150,20 @@ it.each([false, true])("requires a reviewed retry and rechecks for late delivery
   expect(field().value).toBe("Different text reserved for a later check-in");
 });
 
+function fixtureCall(base: URL) {
+  return async (token: string, method: string, path: string, body?: unknown) => {
+    const target = new URL(base.toString().replace(/\/$/, "") + "/" + path);
+    if (target.origin !== base.origin) throw new Error("Unexpected fixture origin.");
+    const res = await fetch(target, {
+      method, headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body), redirect: "error", signal: AbortSignal.timeout(3000),
+    });
+    const value = await res.json();
+    if (!res.ok) throw { code: value.error?.code, message: value.error?.message, status: res.status };
+    return value;
+  };
+}
+
 it.skipIf(!process.env.MINI_P197_LOOPBACK)("joins a delayed original and explicit retry against disposable Portal storage", async () => {
   const base = new URL(process.env.MINI_P197_LOOPBACK!);
   expect(base.protocol).toBe("http:");
@@ -163,17 +177,7 @@ it.skipIf(!process.env.MINI_P197_LOOPBACK)("joins a delayed original and explici
   const updatesPath = `projects/${project}/updates`;
   const snapshotsPath = `orgs/${org}/snapshots`;
   const operationPath = new RegExp(`^projects/${project}/check-in-operations/[a-z0-9-]+$`);
-  async function call(token: string, method: string, path: string, body?: unknown) {
-    const target = new URL(base.toString().replace(/\/$/, "") + "/" + path);
-    if (target.origin !== base.origin) throw new Error("Unexpected fixture origin.");
-    const res = await fetch(target, {
-      method, headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
-      body: body === undefined ? undefined : JSON.stringify(body), redirect: "error", signal: AbortSignal.timeout(3000),
-    });
-    const value = await res.json();
-    if (!res.ok) throw { code: value.error?.code, message: value.error?.message, status: res.status };
-    return value;
-  }
+  const call = fixtureCall(base);
   let original: { path: string; body: unknown } | undefined;
   let retryResult: unknown;
   state.request.mockImplementation(async (account: string, method: string, path: string, body?: unknown) => {
@@ -221,4 +225,45 @@ it.skipIf(!process.env.MINI_P197_LOOPBACK)("joins a delayed original and explici
   expect((await call(reader, "GET", snapshotsPath)).snapshots).toEqual([]);
   expect(field().value).toBe("Newer private typing");
   expect(state.store.size).toBe(0);
+});
+
+it.skipIf(!process.env.MINI_P197_EARLIER_LOOPBACK)("shows a legacy post once after a lost reply against an earlier Portal", async () => {
+  const base = new URL(process.env.MINI_P197_EARLIER_LOOPBACK!);
+  expect(base.protocol).toBe("http:");
+  expect(base.hostname).toBe("127.0.0.1");
+  expect(base.port).not.toBe("");
+  const { MINI_P197_ORG: org, MINI_P197_WORKSPACE: workspace, MINI_P197_PROJECT: project, MINI_P197_AUTHOR: author, MINI_P197_READER: reader } = process.env;
+  expect(Boolean(author && reader && org && workspace && project)).toBe(true);
+  state.context = { account: "fixture", org: org!, workspace: workspace!, project: project! };
+  const updatesPath = `projects/${project}/updates`;
+  const operationPath = new RegExp(`^projects/${project}/check-in-operations/[a-z0-9-]+$`);
+  const call = fixtureCall(base);
+  state.request.mockImplementation(async (account: string, method: string, path: string, body?: unknown) => {
+    expect(account).toBe("fixture");
+    if (method === "POST" && /^project-updates\/[^/]+\/seen$/.test(path)) return {};
+    if (method === "GET" && (path === "me" || path === updatesPath || operationPath.test(path))) return call(author!, method, path);
+    if (method === "POST" && path === updatesPath) {
+      await call(author!, method, path, body);
+      throw new Error("Fixture lost the legacy confirmation");
+    }
+    throw new Error("Unexpected request in earlier Portal fixture");
+  });
+
+  await mount();
+  await draft("Reviewed legacy check-in");
+  await act(() => root.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click());
+  await click("Post check-in");
+  await vi.waitFor(() => expect(root.textContent).toContain("Review recent posts before trying again"));
+  expect(state.request.mock.calls.filter(([, method, path]) => method === "GET" && operationPath.test(path))).toHaveLength(1);
+  expect(writes().map(([, , path]) => path)).toEqual([updatesPath]);
+  await unmount();
+  await mount();
+  await vi.waitFor(() => expect(root.querySelector("article")?.textContent).toContain("Reviewed legacy check-in"));
+  expect(button("Retry reviewed check-in")).toBeUndefined();
+  expect(writes().map(([, , path]) => path)).toEqual([updatesPath]);
+  expect(state.store.size).toBe(0);
+  const { updates } = await call(reader!, "GET", updatesPath);
+  expect(updates).toHaveLength(1);
+  expect(updates[0].body).toContain("Reviewed legacy check-in");
+  expect((await call(reader!, "GET", `orgs/${org}/snapshots`)).snapshots).toEqual([]);
 });
