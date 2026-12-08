@@ -367,6 +367,7 @@ export function Main() {
   // --- page actions
   const bookmarked = tab ? findBookmark(bookmarks.value, tab.url) : undefined;
   async function toggleBookmark() {
+    if (bookmarkAsk) return;
     const t = activeTab.value;
     if (!t || !isWebUrl(t.url)) return;
     const ex = findBookmark(bookmarks.value, t.url);
@@ -374,10 +375,10 @@ export function Main() {
     await mutateBookmarks((s) => bm.remove(s, ex.id));
     mini.ui.toast("Bookmark removed");
   }
-  async function saveBookmark(url: string, choice: BookmarkChoice) {
-    setBookmarkAsk(null);
-    await mutateBookmarks((s) => bm.add(s, { id: uid("b"), url, title: choice.title, folder: choice.folder, at: Date.now() }));
+  async function saveBookmark(ask: NonNullable<typeof bookmarkAsk>, choice: BookmarkChoice) {
+    await mutateBookmarks((s) => bm.add(s, { id: uid("b"), url: ask.url, title: choice.title, folder: choice.folder, at: Date.now() }));
     const folder = choice.folder ? bookmarks.value.folders.find((f) => f.id === choice.folder)?.name ?? null : null;
+    setBookmarkAsk((current) => current === ask ? null : current);
     mini.ui.toast(bookmarkedToast(choice.title, folder));
   }
 
@@ -705,7 +706,7 @@ export function Main() {
       {profileDialog?.kind === "clear" && <LazyClearProfileDialog profileKey={profileDialog.key} onClose={() => setProfileDialog(null)} />}
       {profileDialog?.kind === "ask" && <LazyLinkAskDialog ask={profileDialog.ask} url={profileDialog.url} onClose={() => setProfileDialog(null)} />}
       {packetChecksOpen && !packetOpen && !packetRevision && <LazyPacketSendChecks onClose={() => setPacketChecksOpen(false)} />}
-      {bookmarkAsk && <BookmarkDialog title={bookmarkAsk.title} folders={bookmarks.value.folders} onSave={(c) => void saveBookmark(bookmarkAsk.url, c).catch(toastErr)} onClose={() => setBookmarkAsk(null)} />}
+      {bookmarkAsk && <BookmarkDialog title={bookmarkAsk.title} folders={bookmarks.value.folders} onSave={(c) => saveBookmark(bookmarkAsk, c)} onClose={() => setBookmarkAsk(null)} />}
       {(packetOpen || packetRevision) && <LazyPacketDialog key={packetRevision?.snapshotId ?? "new-packet"} revisionLink={packetRevision ?? undefined}
         excerptOf={(id) => readerExcerpt(id, 1200)} onClose={() => { setPacketOpen(false); incomingPacketRevision.value = null; }} />}
       {walkthroughOpen && !walkthroughOn() && <LazyWalkthroughDialog onClose={() => setWalkthroughOpen(false)} />}
