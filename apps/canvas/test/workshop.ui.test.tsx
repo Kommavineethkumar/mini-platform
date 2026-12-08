@@ -1512,6 +1512,29 @@ it("refuses a stale facilitator pane reopening voting after a newer stage", asyn
   } finally { workshop.release(asha.id); }
 });
 
+it("keeps an offline workshop title private until a fresh start", async () => {
+  const net = relay();
+  const a = await join(net, "admin", asha);
+  const b = await join(net, "member", ben);
+  const workshop = net.room(WORKSHOP_ROOM);
+  const title = "A private title typed while offline";
+  await act(() => workshop.status("offline"));
+  await a.type(".wk-form input", title);
+  expect(a.button("Start workshop")?.disabled).toBe(true);
+  expect(a.text()).toContain("Reconnect before starting the workshop");
+  const form = must(a.host.querySelector(".wk-form"), "workshop start form");
+  await act(() => { form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+  expect(workshop.log).toEqual([]);
+  expect(b.text()).not.toContain(title);
+
+  await act(() => workshop.status("live"));
+  expect(workshop.log).toEqual([]);
+  expect(a.host.querySelector<HTMLInputElement>(".wk-form input")?.value).toBe(title);
+  await a.click("Start workshop");
+  await vi.waitFor(() => expect(b.text()).toContain(title));
+  expect(workshop.log).toHaveLength(1);
+});
+
 it("keeps a private workshop title when the optimistic start is refused", async () => {
   const net = relay();
   const a = await join(net, "admin", asha);

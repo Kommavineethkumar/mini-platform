@@ -71,7 +71,7 @@ function WorkshopPane(p: WorkshopProps) {
     finally { setBusy(false); }
   };
   const start = async () => {
-    if (starting.current || busy || readOnly || !starter || !startDraft.trim()) return;
+    if (starting.current || busy || readOnly || !starter || room?.status !== "live" || !startDraft.trim()) return;
     const draft = newSession(newId(), startDraft, me, Date.now());
     starting.current = true;
     setWaitingForStart(true);
@@ -82,7 +82,7 @@ function WorkshopPane(p: WorkshopProps) {
     } finally { starting.current = false; setWaitingForStart(false); }
   };
   const startForm = {
-    allowed: starter && !readOnly, busy,
+    allowed: starter && !readOnly, busy, connected: state.status === "live",
     title: startDraft, onTitle: setStartDraft,
     onStart: start,
   };
@@ -151,15 +151,16 @@ function WorkshopPane(p: WorkshopProps) {
   );
 }
 
-function Start(p: { allowed: boolean; again?: boolean; busy: boolean; title: string; onTitle(title: string): void; onStart(): Promise<void> }) {
+function Start(p: { allowed: boolean; again?: boolean; busy: boolean; connected: boolean; title: string; onTitle(title: string): void; onStart(): Promise<void> }) {
   const { title } = p;
   if (!p.allowed) return <p class="chat-note" role="status">No workshop is running on this board. A teammate who can edit the board can start one.</p>;
   return (
-    <form class="wk-form" onSubmit={(e) => { e.preventDefault(); if (!p.busy && title.trim()) void p.onStart(); }}>
+    <form class="wk-form" onSubmit={(e) => { e.preventDefault(); if (p.connected && !p.busy && title.trim()) void p.onStart(); }}>
       <label class="wk-field"><span>What should the team decide?</span>
         <input value={title} maxLength={LIMITS.title} placeholder="Which onboarding fix do we ship first?" readOnly={p.busy} onInput={(e) => { if (!p.busy) p.onTitle(e.currentTarget.value); }} />
       </label>
-      <Button type="submit" kind="primary" size="sm" disabled={p.busy || !title.trim()}>{p.again ? "Start a new workshop" : "Start workshop"}</Button>
+      {!p.connected && <p class="chat-note" role="status">Reconnect before starting the workshop. Your title has not been shared.</p>}
+      <Button type="submit" kind="primary" size="sm" disabled={!p.connected || p.busy || !title.trim()}>{p.again ? "Start a new workshop" : "Start workshop"}</Button>
     </form>
   );
 }
