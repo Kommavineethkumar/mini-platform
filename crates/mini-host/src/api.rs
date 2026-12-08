@@ -552,12 +552,15 @@ async fn collab_action(
     Query(q): Q,
     req: Request,
 ) -> ApiResult<Response> {
-    let browser_walkthrough = method == Method::POST && matches!(action.as_str(), "walkthrough-end" | "walkthrough-share" | "walkthrough-remove-guest"
-        | "walkthrough-invite-candidates" | "walkthrough-invite" | "walkthrough-presence")
-        && c.kind == TokenKind::App
+    let browser_project_walkthrough = c.kind == TokenKind::App
         && c.app_id.as_deref() == Some("dev.mini.browser")
         && kind == "project"
         && room.starts_with("walkthrough-");
+    let walkthrough_receipt = browser_project_walkthrough
+        && method == Method::GET && action == "walkthrough-share-receipt";
+    let browser_walkthrough = browser_project_walkthrough
+        && method == Method::POST && matches!(action.as_str(), "walkthrough-end" | "walkthrough-share"
+            | "walkthrough-remove-guest" | "walkthrough-invite-candidates" | "walkthrough-invite" | "walkthrough-presence");
     let canvas = c.kind == TokenKind::App
         && c.app_id.as_deref() == Some("dev.mini.canvas")
         && matches!(kind.as_str(), "workspace" | "project")
@@ -565,11 +568,14 @@ async fn collab_action(
     let canvas_action = canvas && ((method == Method::POST && action == "workshop-close")
         || (method == Method::GET && action == "workshop-ballot-receipt"));
     let generic = method == Method::POST && matches!(action.as_str(), "ops" | "presence");
-    if !generic && !browser_walkthrough && !canvas_action {
+    if !generic && !browser_walkthrough && !walkthrough_receipt && !canvas_action {
         return Err(err(ErrorCode::NotFound, "No such endpoint."));
     }
     if canvas_action && !["account", "org"].iter().all(|key| q.get(*key).is_some_and(|v| !v.is_empty())) {
         return Err(err(ErrorCode::InvalidInput, "The Canvas workspace and account must be explicit."));
+    }
+    if walkthrough_receipt && !["account", "org"].iter().all(|key| q.get(*key).is_some_and(|v| !v.is_empty())) {
+        return Err(err(ErrorCode::InvalidInput, "The walkthrough receipt account and organization must be explicit."));
     }
     collab_forward(&s, &c, method, (kind, scope, room, Some(action)), q, req).await
 }
@@ -600,6 +606,13 @@ async fn collab_forward(
             };
             path.push_str(&format!("/{a}/{}?seal={}", enc(workshop), enc(seal)));
         }
+        Some(a) if a == "walkthrough-share-receipt" => {
+            // Match Portal's opaque operation ID format. Forward only this query field.
+            let operation = text("operationId").filter(|s| (16..=80).contains(&s.len())
+                && s.bytes().all(|c| c.is_ascii_alphanumeric() || b"_-".contains(&c)))
+                .ok_or_else(|| err(ErrorCode::InvalidInput, "A valid walkthrough share operation id is required."))?;
+            path.push_str(&format!("/{a}?operationId={}", enc(operation)));
+        }
         Some(a) => path.push_str(&format!("/{a}")),
         None => {
             if let Some(since) = text("since").and_then(|v| v.parse::<u64>().ok()).filter(|_| method == Method::GET) {
@@ -610,13 +623,16 @@ async fn collab_forward(
     let body = axum::body::to_bytes(req.into_body(), COLLAB_BODY_LIMIT)
         .await
         .map_err(|_| err(ErrorCode::InvalidInput, "Request body too large."))?;
+    if action.as_deref() == Some("walkthrough-share-receipt") && !body.is_empty() {
+        return Err(err(ErrorCode::InvalidInput, "Walkthrough receipt checks do not take a request body."));
+    }
     let body = if body.is_empty() { None } else { Some((body.to_vec(), "application/json".to_string())) };
     let mut r = portal::call(s, &acct, method.as_str(), &path, body).await?;
     if method == Method::GET && action.is_none() && r.status == 200 {
         add_restore_epoch(&mut r, portal::restore_epoch(s, &acct.id, &org));
     }
     let mut response = passthrough(r);
-    if action.as_deref() == Some("workshop-ballot-receipt") {
+    if matches!(action.as_deref(), Some("workshop-ballot-receipt" | "walkthrough-share-receipt")) {
         response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("private, no-store"));
     }
     Ok(response)
@@ -2947,6 +2963,9 @@ mod tests {
                 if !path.contains("/collab/") {
                     return StatusCode::NOT_FOUND.into_response();
                 }
+                if path.ends_with("walkthrough-share-receipt?operationId=unsupported_portal") {
+                    return (StatusCode::NOT_FOUND, Json(json!({"error": {"code": "not_found", "message": "No such endpoint."}}))).into_response();
+                }
                 if path.contains("/readonly/") {
                     return (StatusCode::FORBIDDEN, Json(json!({"error": {"code": "forbidden", "message": "You have read-only access to this room."}}))).into_response();
                 }
@@ -3048,6 +3067,36 @@ mod tests {
         assert_eq!(v["path"], "/portal/v1/orgs/org_1/collab/project/prj_1/dev.mini.browser/walkthrough-review/walkthrough-share");
         assert_eq!(v["body"], share);
         assert_eq!(call("POST", "/collab/project/prj_1/walkthrough-review/walkthrough-share?app_id=dev.mini.browser".into(), app.clone(), Some(share)).await.0, 404);
+
+        let receipt_path = "/collab/project/prj_1/walkthrough-review/walkthrough-share-receipt";
+        let receipt = format!("{receipt_path}?{identity}&operationId=p184_first_exact_step&since=123&title=private");
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let lookup = client.get(format!("{base}{receipt}")).bearer_auth(&browser).send().await.unwrap();
+        assert_eq!(lookup.status().as_u16(), 200);
+        assert_eq!(lookup.headers()["cache-control"], "private, no-store");
+        let forwarded: Value = lookup.json().await.unwrap();
+        assert_eq!(forwarded, json!({"method":"GET",
+            "path":"/portal/v1/orgs/org_1/collab/project/prj_1/dev.mini.browser/walkthrough-review/walkthrough-share-receipt?operationId=p184_first_exact_step",
+            "auth":"Bearer ptok","body":null}));
+        let (browser_runner, _) = host.state.mint_token(TokenKind::AgentRun, Some("dev.mini.browser"), None, json!({}), None).unwrap();
+        for wrong in [browser_runner, app.clone(), shell.clone()] {
+            assert_eq!(call("GET", format!("{receipt}&app_id=dev.mini.browser"), wrong, None).await.0, 404);
+        }
+        for wrong_path in [
+            receipt.replace("project/prj_1", "workspace/ws_1"),
+            receipt.replace("walkthrough-review", "other-room"),
+            receipt.replace("org_1", "org_2"),
+            receipt.replace(&account, "missing_account"),
+        ] {
+            assert_eq!(call("GET", wrong_path, browser.clone(), None).await.0, 404);
+        }
+        assert_eq!(call("GET", format!("{receipt_path}?operationId=p184_first_exact_step"), browser.clone(), None).await.0, 400);
+        assert_eq!(call("GET", receipt.replace("p184_first_exact_step", "bad%2Foperation"), browser.clone(), None).await.0, 400);
+        let body_read = client.get(format!("{base}{receipt}")).bearer_auth(&browser)
+            .json(&json!({"title":"private"})).send().await.unwrap();
+        assert_eq!(body_read.status().as_u16(), 400);
+        assert_eq!(call("POST", receipt.clone(), browser.clone(), Some(json!({}))).await.0, 404);
+        assert_eq!(call("GET", receipt.replace("p184_first_exact_step", "unsupported_portal"), browser.clone(), None).await.0, 404);
 
         let remove = json!({"expectedEpoch":5,"expectedHead":4,"started":12,"guestId":"u2"});
         let guest_action = "/collab/project/prj_1/walkthrough-review/walkthrough-remove-guest";
