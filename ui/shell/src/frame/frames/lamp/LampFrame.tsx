@@ -200,7 +200,7 @@ export function LampPaneHead({ item, multi, onPointerDown }: PaneHeadProps) {
           {title && title !== app && <span>{title}</span>}
         </div>
       )}
-      <FrameField item={item} class="lamp-field" variant="bare" />
+      <FrameField item={item} class="lamp-field" variant="bare" tabChip={false} />
     </>
   );
 }
