@@ -351,6 +351,8 @@ button { -webkit-tap-highlight-color: transparent; }
 .set-layout > nav .sec { letter-spacing: .04em; }
 .set-layout > nav .row { min-height: max(32px, var(--row)); border-radius: 7px; cursor: pointer; }
 .set-layout > nav .row:hover:not([aria-current]) { background: var(--hover) !important; }
+/* D-07: the selected section's label is text, and every dark accent is under 4.5:1 on the selected fill, so it uses the ink colour; the icon keeps the accent (non-text, 3:1 is enough). */
+.set-layout > nav .row[aria-current] { color: var(--ink) !important; }
 .set-layout > nav .row:active { background: var(--press) !important; }
 .set-layout > nav .row:focus-visible { outline: 2px solid var(--sys-accent); outline-offset: -2px; }
 .set-title { margin: 0; padding: 25px var(--sp-35) var(--sp-3); font-weight: 650; font-size: var(--fs-title); letter-spacing: var(--track-title); }

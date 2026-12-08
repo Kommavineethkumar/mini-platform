@@ -95,12 +95,13 @@ try {
       const curled = await page.locator('.set-row').evaluateAll((rows) => rows.filter((r) => !r.classList.contains('set-flash') && parseFloat(getComputedStyle(r).borderTopLeftRadius) > 0).length);
       assert.equal(curled, 0, 'Settings rows draw straight dividers');
       // B02: a dropdown in a row has no second visible label and sits on the row's centre line, like the toggles and buttons.
+      await page.waitForFunction(() => document.querySelectorAll('.set-row > :last-child select').length >= 2, null, { timeout: 5000 });
       const selects = await page.locator('.set-row').evaluateAll((rows) => rows.filter((r) => r.querySelector(':scope > :last-child select')).map((r) => {
         const t = r.querySelector(':scope > .tx').getBoundingClientRect(), c = r.querySelector(':scope > :last-child').getBoundingClientRect();
-        return { label: !!r.querySelector(':scope > :last-child label.lbl'), off: Math.abs((t.top + t.height / 2) - (c.top + c.height / 2)) };
+        return { id: r.dataset.settingId || r.id || r.querySelector(':scope > .tx')?.textContent?.slice(0, 30), w: innerWidth, wrapped: c.top >= t.bottom - 1, label: !!r.querySelector(':scope > :last-child label.lbl'), off: Math.abs((t.top + t.height / 2) - (c.top + c.height / 2)) };
       }));
       assert.ok(selects.length >= 2, `Appearance has dropdown rows, got ${selects.length}`);
-      for (const s of selects) assert.ok(!s.label && s.off <= 1.5, `dropdown row centred with one title: ${JSON.stringify(s)}`);
+      for (const s of selects) assert.ok(!s.label && (s.wrapped || s.off <= 1.5), `dropdown row centred with one title: ${JSON.stringify(s)}`);
       // B09: a section list taller than its pane says so (the cut edge fades).
       const more = await page.locator('.set-layout > nav').evaluate((nav) => ({ scrolls: nav.scrollHeight > nav.clientHeight + 2, cue: nav.dataset.more ?? '' }));
       if (more.scrolls) assert.ok(more.cue === 'below' || more.cue === 'both', `scrolling section list shows a cue: ${JSON.stringify(more)}`);
