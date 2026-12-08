@@ -80,15 +80,15 @@
    (no bar, a fade at the cut edge) so the pin, frame menu, search and profile keys always stay on screen. The side padding
    keeps the keys' focus rings from being clipped by the scroll box. */
 :root[data-frame="sheet"] .mt-apps {
-  --mt-apps-pad: calc((var(--mt-strip) - 44px) / 2);
+  --mt-apps-pad: calc((var(--mt-strip) - 44px) / 2); --mt-apps-room: 4px;
   position: relative; display: flex; flex-direction: column; flex: 0 1 auto; gap: var(--sp-2); box-sizing: border-box; width: var(--mt-strip); min-height: 0;
-  margin: calc(var(--sp-2) - 4px) 0 -4px; padding: 4px var(--mt-apps-pad); overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none;
+  margin: calc(var(--sp-2) - var(--mt-apps-room)) 0 calc(-1 * var(--mt-apps-room)); padding: var(--mt-apps-room) var(--mt-apps-pad); overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none;
 }
 :root[data-frame="sheet"] .mt-apps::-webkit-scrollbar { display: none; }
 :root[data-frame="sheet"] .mt-apps > * { flex: none; }
-:root[data-frame="sheet"] .mt-apps[data-fade="end"] { mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent); }
-:root[data-frame="sheet"] .mt-apps[data-fade="start"] { mask-image: linear-gradient(to bottom, transparent, #000 28px); }
-:root[data-frame="sheet"] .mt-apps[data-fade="both"] { mask-image: linear-gradient(to bottom, transparent, #000 28px, #000 calc(100% - 28px), transparent); }
+:root[data-frame="sheet"] .mt-apps[data-fade="end"] { mask-image: linear-gradient(to bottom, var(--ink) calc(100% - 28px), transparent); }
+:root[data-frame="sheet"] .mt-apps[data-fade="start"] { mask-image: linear-gradient(to bottom, transparent, var(--ink) 28px); }
+:root[data-frame="sheet"] .mt-apps[data-fade="both"] { mask-image: linear-gradient(to bottom, transparent, var(--ink) 28px, var(--ink) calc(100% - 28px), transparent); }
 :root[data-frame="sheet"] .mt-grow { flex: 1; }
 :root[data-frame="sheet"] .mt-aw { position: relative; display: block; }
 /* The lit squircle: one element that slides to the current app's key; that key's glyph turns white. */
@@ -260,9 +260,18 @@
 :root[data-frame="sheet"] .mt-an, :root[data-frame="sheet"] .mt-tt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 :root[data-frame="sheet"] .mt-tt { color: var(--muted); font-weight: var(--fw-regular); }
 
+/* ───────────── one view of several (narrow stage): the switcher stands in for the pane heads ─────────────
+   The shared strip (styles.css .pane-switch) sits flush at the stage's top-left, inside the sheet's 26px corner. Here it is inset
+   10px from the sheet's top and sides, concentric with the sheet (26 - 10 = 16px), on a faint well of the paper, and the shown tab is lifted like a selected row. */
+:root[data-frame="sheet"] { --pane-switch-h: 36px; --pane-switch-r: 16px; --pane-switch-bg: color-mix(in srgb, var(--ink) 5%, transparent); --pane-switch-on: var(--raised); }
+:root[data-frame="sheet"] .pane-switch { top: 2px; left: 10px; right: 10px; }  /* the stage already starts 8px inside the sheet's top */
+:root[data-frame="sheet"] .pane-switch button[aria-selected="true"] { box-shadow: var(--mt-rim), var(--mt-lift); }
+:root[data-frame="sheet"] .panes[data-switch] { top: calc(2px + var(--pane-switch-h) + var(--sp-2)); }
+
 /* ───────────── the narrow width: the bar leaves room for the strip's edge ───────────── */
 @media (max-width: 760px) {
-  :root[data-frame="sheet"] .mt-bar { width: calc(100% - 76px); margin-left: var(--sp-35); }
+  :root[data-frame="sheet"] .mt-bar { width: calc(100% - 76px); margin-left: var(--sp-35); }  /* A hosted pane's address field and browser keys do not fit the narrow bar; they stay hidden as before. */
+  :root[data-frame="sheet"] .mt-field, :root[data-frame="sheet"] .mt-well[data-hosted] { display: none; }
 }
 
 /* ───────────── a coarse pointer: every control is a finger's width ───────────── */
@@ -319,3 +328,6 @@
   :root[data-frame="sheet"] .mt-tag[aria-current="true"] .mt-dot { background: Highlight; }
   :root[data-frame="sheet"] .mt-well, :root[data-frame="sheet"] .mt-field { border: 1px solid CanvasText; box-shadow: none; }
 }
+
+/* An empty slot sits flat on the sheet: no inset outline or rounded corners, so only the dashed seam divides the panes (as Dial does). */
+:root[data-frame="sheet"] .shell .panes > .slot-empty { box-shadow: none; border-radius: 0; background: transparent; }
