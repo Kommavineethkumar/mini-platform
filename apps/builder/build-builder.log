@@ -1,0 +1,25 @@
+
+> @mini-app/builder@1.1.0 build /Users/vineeth-14679/Documents/Vinny/projects/mini-platform-fix-apps/apps/builder
+> vite build
+
+vite v7.3.7 building client environment for production...
+transforming...
+✓ 187 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/ui/index.html                              0.45 kB │ gzip:   0.28 kB
+dist/ui/assets/index-GLLj-b6l.css              42.35 kB │ gzip:   7.52 kB
+dist/ui/assets/workshopTemplates-D4v5PZTh.js    0.85 kB │ gzip:   0.53 kB
+dist/ui/assets/CodeEditor-Dh0bNFt-.js           2.10 kB │ gzip:   1.13 kB
+dist/ui/assets/usePreview-Bkljom1t.js           4.18 kB │ gzip:   2.05 kB
+dist/ui/assets/Ship-BDO95wo6.js                 4.22 kB │ gzip:   1.95 kB
+dist/ui/assets/Compose-CeriK4za.js              5.77 kB │ gzip:   2.36 kB
+dist/ui/assets/package-Q4D35rd3.js              6.20 kB │ gzip:   2.99 kB
+dist/ui/assets/workshop-yhI1KZW0.js             8.01 kB │ gzip:   3.40 kB
+dist/ui/assets/Workshop-B-ZPDKca.js            10.85 kB │ gzip:   3.78 kB
+dist/ui/assets/workshopStore-BJM8j9_5.js       12.91 kB │ gzip:   4.60 kB
+dist/ui/assets/PreviewPane-D34FA9dX.js         16.28 kB │ gzip:   6.41 kB
+dist/ui/assets/layoutEdit-C7qxs0b1.js          29.90 kB │ gzip:  11.35 kB
+dist/ui/assets/collab-Cg7vAIlK.js              50.94 kB │ gzip:  18.51 kB
+dist/ui/assets/index-2RxTiatp.js              416.89 kB │ gzip: 135.04 kB
+✓ built in 621ms

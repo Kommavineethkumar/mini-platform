@@ -76,6 +76,8 @@ body { overflow: hidden; }
 }
 .term .tab:hover { background: var(--hover); color: var(--ink2); }
 .term .tab[aria-selected="true"] { color: var(--ink); font-weight: var(--fw-medium); background: var(--sel); }
+/* On the selected tab's --sel fill, --muted drops to 4.21:1 in Tint light; the duplicate number reads in --ink2 there. */
+.term .tab[aria-selected="true"] .tdup { color: var(--ink2); }
 .term .tab:focus-visible, .term .srow:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 
 /* Edge-to-edge terminal canvas without outer margin or rounded card inset. */
