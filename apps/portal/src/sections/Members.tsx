@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, IconButton, Segmented, Select, Table, TextArea, ago } from "@mini/kit";
 import * as api from "../portal";
 import { Async, CopyButton, EmptyState, Note, Page, SearchBox, StatusPill, Who, confirmDialog, run, useBusy, useDebounced, useResource, useWidth, PageHead } from "../kitx";
@@ -59,6 +59,21 @@ export function Members() {
     error: waiting ? null : members.error };
   const page = list.data;
   const rows = page?.rows ?? [];
+  const reviewKey = JSON.stringify([pageKey, s.me.user.id, manage]);
+  const removalReview = useRef<{ controller: AbortController; key: string; member: Member } | null>(null);
+  const currentReview = useRef({ key: reviewKey, rows });
+  currentReview.current = { key: reviewKey, rows };
+  const canSubmitRemoval = (review: NonNullable<typeof removalReview.current>) => {
+    const current = currentReview.current;
+    return current.key === review.key && current.rows.some(row =>
+      row.userId === review.member.userId && row.role === review.member.role && row.status === review.member.status
+      && row.name === review.member.name && row.email === review.member.email);
+  };
+  useLayoutEffect(() => () => { removalReview.current?.controller.abort(); }, []);
+  useLayoutEffect(() => {
+    const review = removalReview.current;
+    if (review && !canSubmitRemoval(review)) review.controller.abort();
+  }, [reviewKey, rows]);
   const inv = useResource(() => api.invites(org), [org], !manage);
   useEffect(() => { if (s.nav.params.invite === "1") setInviting(true); }, [s.nav.params.invite]);
 
@@ -95,7 +110,14 @@ export function Members() {
     <span style={{ display: "inline-flex", gap: "var(--sp-1)" }}>
       {m.status === "active" && <Button size="sm" onClick={() => setOffboard(m)}>Offboard</Button>}
       <IconButton icon="trash" label={`Remove ${m.name}`} onClick={async () => {
-        if (!(await confirmDialog({ title: `Remove ${m.name} now?`, body: "They lose access straight away. For 30 days you can restore them from the Removed tab. Restoring brings back their membership and role only. Workspace and project seats, sign-ins, devices and the reporting line do not come back. To move their work to someone first, use Offboard instead.", confirmLabel: "Remove now" }))) return;
+        const confirmation = new AbortController();
+        const review = { controller: confirmation, key: reviewKey, member: m };
+        removalReview.current?.controller.abort();
+        removalReview.current = review;
+        const confirmed = await confirmDialog({ signal: confirmation.signal, title: `Remove ${m.name} now?`, body: "They lose access straight away. For 30 days you can restore them from the Removed tab. Restoring brings back their membership and role only. Workspace and project seats, sign-ins, devices and the reporting line do not come back. To move their work to someone first, use Offboard instead.", confirmLabel: "Remove now" });
+        if (removalReview.current !== review) return;
+        removalReview.current = null;
+        if (!confirmed || confirmation.signal.aborted || !canSubmitRemoval(review)) return;
         await run({ done: `${m.name} removed. Undo brings back their membership and role only.`, undo: { label: "Undo", run: () => restore(m) } }, () => api.removeMember(org, m.userId), refresh);
       }} />
     </span>);

@@ -3,16 +3,18 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Members } from "./sections/Members";
+import { ConfirmHost } from "./kitx";
 import { SessionProvider, useBoot } from "./session";
 
 const state = vi.hoisted(() => ({
   requests: [] as { path: string; method: string; body: unknown }[],
   hold: new Map<string, (value: unknown) => void>(),
+  roles: new Map<string, string>(),
 }));
 
 vi.mock("./host", async (orig) => {
   const real = await orig<typeof import("./host")>();
-  const row = (id: string) => ({ userId: id, email: `${id}@example.test`, name: "Same Name", role: "member", status: "active" });
+  const row = (id: string) => ({ userId: id, email: `${id}@example.test`, name: "Same Name", role: state.roles.get(id) ?? "member", status: "active" });
   return {
     ...real,
     hostStatus: async () => ({ portals: [] }),
@@ -65,6 +67,7 @@ function Harness() {
   if (boot.state !== "ready") return null;
   const s = boot.session;
   return h(SessionProvider, { session: s },
+    h(ConfirmHost, {}),
     h("button", { onClick: () => s.go("members") }, "Open members"),
     h("button", { onClick: () => { s.switchOrg("beta"); s.go("members"); } }, "Switch org"),
     h("button", { onClick: () => s.go("audit") }, "Open audit"),
@@ -75,6 +78,7 @@ function Harness() {
 beforeEach(() => {
   state.requests.length = 0;
   state.hold.clear();
+  state.roles.clear();
   document.body.append(root);
   act(() => render(h(Harness, {}), root));
 });
@@ -146,4 +150,49 @@ it("can go back to the previous member page while the next page is slow or unava
   expect(button("Previous page")?.disabled).toBe(false);
   await click("Previous page");
   await findText("alpha-broken-page@example.test");
+});
+
+it("dismisses a member removal when the organization changes, and requires a fresh review", async () => {
+  await findText("Open members");
+  await click("Open members");
+  await findText("alpha-first@example.test");
+  const remove = () => need(root.querySelector<HTMLButtonElement>('button[aria-label="Remove Same Name"]'), "remove member button");
+  const confirm = () => [...document.querySelectorAll("button")].find(el => el.textContent === "Remove now");
+  await act(() => remove().click());
+  await vi.waitFor(() => expect(confirm()).toBeDefined());
+  const old = confirm()!;
+  await click("Switch org");
+  await findText("beta-first@example.test");
+  await act(async () => { old.click(); });
+  expect(confirm()).toBeUndefined();
+  expect(state.requests.filter(r => r.method === "DELETE")).toEqual([]);
+
+  await act(() => remove().click());
+  await vi.waitFor(() => expect(confirm()).toBeDefined());
+  await act(async () => { const fresh = confirm()!; fresh.click(); fresh.click(); });
+  await vi.waitFor(() => expect(state.requests.filter(r => r.method === "DELETE")).toEqual([
+    { path: "/orgs/beta/members/beta-first", method: "DELETE", body: undefined },
+  ]));
+});
+
+it.each(["role refresh", "leaving Members"])("does not submit a removal after %s", async (transition) => {
+  await findText("Open members");
+  await click("Open members");
+  await findText("alpha-first@example.test");
+  const remove = need(root.querySelector<HTMLButtonElement>('button[aria-label="Remove Same Name"]'), "remove");
+  const confirm = () => [...document.querySelectorAll("button")].find(el => el.textContent === "Remove now");
+  await act(() => remove.click());
+  await vi.waitFor(() => expect(confirm()).toBeDefined());
+  const old = confirm()!;
+  if (transition === "role refresh") {
+    state.roles.set("alpha-first", "developer");
+    await act(() => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate", { detail: ["members"] })); });
+    await vi.waitFor(() => expect(root.querySelector<HTMLSelectElement>("tbody select")?.value).toBe("developer"));
+  } else {
+    await click("Open audit");
+    await findText("alpha-picker@example.test");
+  }
+  await act(async () => { old.click(); });
+  expect(confirm()).toBeUndefined();
+  expect(state.requests.filter(r => r.method === "DELETE")).toEqual([]);
 });
