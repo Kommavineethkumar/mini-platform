@@ -475,8 +475,8 @@ button.bot-working-open:hover { background: var(--wash); }
 .ag-workspace { display: flex; flex: 1; min-width: 0; min-height: 0; background: var(--ground); container-type: inline-size; container-name: ag-workspace; }
 .ag-topbar { display: flex; align-items: center; gap: var(--sp-2); min-height: 40px; padding: 0 var(--sp-3); border-bottom: 1px solid var(--hair); background: var(--ground); font-size: var(--fs-sm); color: var(--ink2); }
 .ag-topbar-badges { display: inline-flex; align-items: center; gap: var(--sp-15); flex-wrap: wrap; min-width: 0; }
-/* On: the agent ink on a solid raised plate with the agent line, readable on the glass header in every pack. */
 .ag-topbar .ag-follow { color: var(--muted); height: var(--icon-hit); min-height: var(--icon-hit); }
+/* On: the agent ink on a solid raised plate with the agent line, readable on the glass header in every pack. */
 .ag-topbar .ag-follow.on { color: var(--agent-ink); background: var(--raised); box-shadow: inset 0 0 0 1px var(--agent-line); }
 .ag-filter-bar { display: flex; align-items: center; gap: var(--sp-1); padding: var(--sp-15) var(--sp-2); overflow-x: auto; scrollbar-width: none; }
 .ag-filter-bar button { flex: none; height: 24px; padding: 0 9px; border: 0; border-radius: var(--r-pill); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-meta); }
@@ -899,6 +899,12 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-hero .ag-head > * { pointer-events: auto; }
 .ag-hero .ag-head .ib { background: rgba(8,10,6,.42); -webkit-backdrop-filter: var(--hero-glass-filter); backdrop-filter: var(--hero-glass-filter); }
 .ag-hero .ag-head .ib:hover:not(:disabled) { background: rgba(8,10,6,.62); }
+/* Following sits in the same row of glass buttons over the artwork: same plate and height, ink that reads on it. */
+.ag-hero .ag-head .ag-follow { color: var(--on-art-2); background: rgba(8,10,6,.42); -webkit-backdrop-filter: var(--hero-glass-filter); backdrop-filter: var(--hero-glass-filter); }
+/* On, it is a pressed toggle: the darker pressed plate the composer's toggles use, so its label stays readable on light artwork. */
+.ag-hero .ag-head .ag-follow.on { color: var(--on-art); background: rgba(8,10,6,.72); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--art-coral) 50%, transparent); }
+.ag-hero .ag-head .ag-follow.on .icon, .ag-hero .ag-head .ag-follow.on svg { color: var(--on-art-coral); }
+.ag-hero .ag-head .ag-follow:hover:not(:disabled) { background: rgba(8,10,6,.72); }
 .ag-hero .ag-head .crumb, .ag-hero .ag-head .crumb-sep, .ag-hero .ag-head .title { color: var(--on-art); text-shadow: 0 1px 2px rgba(0,0,0,.55); }
 .ag-hero .ag-session-error { margin-top: 56px; }
 .composer-wrap.hero { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; padding: var(--sp-6) var(--sp-6) calc(24px + var(--safe-bottom)); }
@@ -970,6 +976,8 @@ button.todo-strip:hover { background: var(--hover); }
   .ag-hero { --on-art: var(--ink); --on-art-2: var(--muted); }
   .pick.hero-ib, .hero-skills-h, .ag-hero .ag-head .crumb, .ag-hero .ag-head .crumb-sep, .ag-hero .ag-head .title { filter: none; text-shadow: none; }
   .ag-hero .ag-head .ib, .ag-hero .ag-head .ib:hover:not(:disabled) { background: transparent; }
+  .ag-hero .ag-head .ag-follow, .ag-hero .ag-head .ag-follow:hover:not(:disabled) { background: transparent; }
+  .ag-hero .ag-head .ag-follow.on { color: var(--agent-ink); }
 }
 /* Where transparency is reduced or cannot be drawn, the glass is the solid surface the kit's own glass becomes. */
 :root[data-transparency="reduced"] .ag-hero { --hero-glass: var(--sheet); --hero-glass-filter: none; --hero-chip: var(--raised); }
