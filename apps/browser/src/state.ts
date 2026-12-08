@@ -311,11 +311,16 @@ export async function loadBookmarks() {
 
 export function mutateBookmarks(fn: (s: BookmarksState) => BookmarksState) {
   return enqueue(async () => {
-    const cur = (await mini.kv.get<BookmarksState>(KV.bookmarks)) ?? emptyBookmarks();
-    const next = fn(cur);
-    await mini.kv.set(KV.bookmarks, next);
-    bookmarks.value = next;
-    return next;
+    const write = tabWriter((cap, op, args) => mini.cap?.(cap, op, args), (key, value) => mini.kv.set(key, value));
+    for (let attempt = 0; attempt < TAB_WRITE_ATTEMPTS; attempt++) {
+      const stored = await mini.kv.get<BookmarksState>(KV.bookmarks);
+      const cur = stored ?? emptyBookmarks();
+      const next = fn(cur);
+      if (next !== cur && !await write(KV.bookmarks, stored, next)) continue;
+      bookmarks.value = next;
+      return next;
+    }
+    throw new Error("Bookmarks kept changing while saving.");
   });
 }
 export const bm = { add: addBookmark, remove: removeBookmark, addFolder, removeFolder, move: moveBookmark };
