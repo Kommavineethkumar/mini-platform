@@ -283,3 +283,6 @@
 /* An empty slot is flat like a pane (the mock has no ring round a pane): the seam between two slots, or a pane and a slot, is the
    frame's one hairline (frames.css .grip), not that line plus each slot's own ring and rounded corners. */
 :root[data-frame="island"] .shell .panes > .slot-empty { box-shadow: none; border-radius: 0; }
+/* Toasts (kit .mini-toasts, styles.css defaults) stand on the stage's floor: the island, its gap and the clearance above it
+   (--frame-bottom), so they never sit on the island's split button or orb at any width. */
+:root[data-frame="island"] { --toast-bottom: var(--frame-bottom); }

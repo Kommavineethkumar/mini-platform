@@ -248,3 +248,6 @@
 /* An empty slot is flat like a pane (the mock has no ring round a pane): the seam between two slots, or a pane and a slot, is the
    frame's one hairline (frames.css .grip), not that line plus each slot's own ring and rounded corners. */
 :root[data-frame="wall"] .shell .panes > .slot-empty { box-shadow: none; border-radius: 0; }
+/* Toasts (kit .mini-toasts, styles.css defaults): beside the narrow wall's button column they start 16px inside it, the same
+   inset they keep from the right edge. */
+@media (max-width: 860px) { :root[data-frame="wall"] { --toast-left: calc(var(--wall-rail) + var(--sp-4)); } }

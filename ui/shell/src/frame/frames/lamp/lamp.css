@@ -194,3 +194,6 @@
 :root[data-frame="lamp"] .shell .panes > .slot-empty { box-shadow: none; border-radius: 0; background: none; }
 /* (Night's slots sit on the ground as the mock's panes do: a fill would show the 1px gap between two slots as a dark notch
    where the seam stays 12px off the ends.) */
+/* Toasts (kit .mini-toasts, styles.css defaults): in a narrow window they start the stage's 16px inside the rail, the same
+   inset they keep from the right edge, instead of 4px off the rail's icons. */
+:root[data-frame="lamp"] { --toast-left: calc(var(--lamp-rail) + var(--sp-4)); }
