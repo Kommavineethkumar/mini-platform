@@ -50,6 +50,26 @@ const button = (root: HTMLElement, label: string) => [...root.querySelectorAll("
 afterEach(() => { document.body.innerHTML = ""; });
 
 describe("the Work page's scheduled runs", () => {
+  it("does not dismiss a scheduled run while its Start action is pending", async () => {
+    const due = Date.now() - 60_000;
+    const run: ScheduledRun = { id: `daily@${due}`, botId: "b1", triggerId: "daily", label: "Daily check", scheduledAt: due, queuedAt: due };
+    const { root, startScheduledRun, dismissScheduledRun } = page(task(), undefined, [run]);
+    let release!: () => void;
+    startScheduledRun.mockImplementationOnce(() => new Promise<boolean>(resolve => { release = () => resolve(false); }));
+    await vi.waitFor(() => expect(button(root, "Start")).toBeDefined());
+    const start = button(root, "Start")!, dismiss = button(root, "Dismiss")!;
+    await act(() => { start.click(); dismiss.click(); start.click(); });
+    try {
+      expect(startScheduledRun).toHaveBeenCalledExactlyOnceWith("b1", run.id);
+      expect(dismissScheduledRun).not.toHaveBeenCalled();
+      expect(start.disabled).toBe(true);
+      expect(dismiss.disabled).toBe(true);
+    } finally { await act(() => release()); }
+    await vi.waitFor(() => expect(button(root, "Dismiss")?.disabled).toBe(false));
+    await act(() => { button(root, "Dismiss")!.click(); });
+    expect(dismissScheduledRun).toHaveBeenCalledExactlyOnceWith("b1", run.id);
+  });
+
   it("lists a bot's schedules that wait for the owner, and starts or drops each from there", async () => {
     const due = Date.now() - 60_000;
     const runs: ScheduledRun[] = [

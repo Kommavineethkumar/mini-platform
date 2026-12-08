@@ -250,19 +250,22 @@ function TaskActions({ c, t, held }: { c: Controller; t: WorkTask; held?: string
  */
 export function ScheduledRunsList({ c, bots }: { c: Controller; bots: number }) {
   const [runs, setRuns] = useState<ScheduledRun[]>([]);
-  const [busy, setBusy] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const acting = useRef(false);
   const [failure, setFailure] = useState<{ id: string; text: string } | undefined>();
   const load = () => c.scheduledRuns().then(setRuns, () => setRuns([]));
   useEffect(() => { void load(); }, [bots]);
   if (!runs.length) return null;
   const act = async (r: ScheduledRun, start: boolean) => {
-    setBusy(r.id);
+    if (acting.current) return;
+    acting.current = true;
+    setBusy(true);
     setFailure(undefined);
     try {
       await (start ? c.startScheduledRun(r.botId, r.id) : c.dismissScheduledRun(r.botId, r.id));
     } catch (e) {
       setFailure({ id: r.id, text: `${start ? "Could not start" : "Could not dismiss"} “${r.label}”: ${e instanceof Error ? e.message : String(e)}` });
-    } finally { setBusy(null); void load(); }
+    } finally { await load(); acting.current = false; setBusy(false); }
   };
   return (
     <section class="ag-mail-bot" aria-label="Scheduled runs waiting for you">
@@ -274,8 +277,8 @@ export function ScheduledRunsList({ c, bots }: { c: Controller; bots: number }) 
             <span class="ag-mail-subject">{r.label}</span>
             {r.source === "app" || r.source === "heartbeat" ? <span class="muted">{r.app ? `from ${r.app}` : "from an agent"}{r.results === "ask" ? " · its answer stays with you" : ""}</span> : null}
             <span class="muted">due {ago(r.scheduledAt)}</span>
-            <Button size="sm" kind="primary" disabled={busy === r.id} onClick={() => void act(r, true)}>Start</Button>
-            <Button size="sm" kind="ghost" disabled={busy === r.id} onClick={() => void act(r, false)}>Dismiss</Button>
+            <Button size="sm" kind="primary" disabled={busy} onClick={() => void act(r, true)}>Start</Button>
+            <Button size="sm" kind="ghost" disabled={busy} onClick={() => void act(r, false)}>Dismiss</Button>
             {failure?.id === r.id && <span class="bs-error" role="alert">{failure.text}</span>}
           </li>
         ))}
