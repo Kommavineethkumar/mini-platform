@@ -185,3 +185,57 @@ None.
 - None of the look changes were eyeballed in the running app, and the edited e2e/browser scripts (browser-chromium.e2e.mjs, vault.e2e.mjs, shell-shots.mjs) were not run.
 - That the Chip's `label` on an action button gives the same accessible name as the old `aria-label` (Browser engine, zoom and Reader chips) comes from reading chip.tsx, not from a test.
 - Menubar status chips with no text stay unnamed, as before.
+
+## LinkButton
+
+Kit: no prop or variant added; no ui/kit change, so no new kit test. Mapping: `aria-label`→`label`, `aria-expanded`→`expanded`, `aria-haspopup`→`haspopup`, `aria-busy`→`busy`, trailing `<Icon>`→`trailingIcon`. Link text inside a sentence or a meta line uses `size="inline"`; row actions use the default `sm`.
+Scope: ui/shell had no hand-rolled link buttons outside the excluded areas (one candidate left, see below). 25 buttons replaced in 6 apps (counts below).
+
+### apps/reader (2ef7cbdb)
+Replaced 9, all in ReviewPanel.tsx (pre-edit lines :292, :295, :296, :299, :304, :342, :348, :355, :383), all `size="inline"`. The old `.review .link` gave a left padding for the one that follows a sentence (:342); it is now a `{" "}` text space. Removed `.review .link`.
+Look change: they were inherit-coloured underlined text; they are now the kit accent link (hover underline per the part).
+
+### apps/terminal (9ec6ff35)
+Replaced 4: ProfileDialog.tsx:61, :62, SnippetPicker.tsx:82, :83 (Edit = accent, Delete = `tone="danger"`). Removed `.linkbtn`, `.linkbtn:hover`.
+Look change: Delete is now danger red (was accent); the Edit/Delete lost their hover wash box.
+
+### apps/dashboard (b8c88454, 26762be6, 9b5397c3)
+Replaced 3: ui/Builder.tsx:124 (the "Ask the agent to build this widget" disclosure: `tone="inherit" size="md"`, icon agent, trailing chevron, `expanded`), ui/builtins.tsx:172 and :196 (widget footers: `tone="muted"`, trailing chevron). The footers sit in a `<div class="wv-foot">` because the kit's widget `.wv-foot` rule (divider and spacing) was what positioned them; the first commit dropped that class by mistake and 9b5397c3 restores it.
+Removed `.link`, `.link:hover`, `.bd-ask-t`, and the dead `.stale .link` (no `.stale` markup exists).
+Look change: the Builder toggle is medium weight, not semibold; footers pick up the kit muted link colour.
+
+### apps/agent (ef901c2b, then test fix)
+Replaced 21: BotStudio.tsx:1354, :1368 (`class="bd-more"` kept for `align-self`), :1376; bots/Working.tsx:71 (`class="bot-working-more"` kept for `align-self` and its tests); Tasks.tsx:49 (label kept); Panel.tsx:154; parts.tsx:143 (`size="inline"`, `haspopup="dialog"`, `busy`), :307, :308, :340, :471, :573, :574 (both `size="inline"`), :682, :683, :117 (`Clip` "Show more/less", `tone="muted"`, replaces `.clip-more` and the `clipBtn` style); RunView.tsx:353, :378; AskCard.tsx:346, :373. Removed `.out-full`, `.clip-more` (css and focus rule), the font-size of `.bd-more`.
+Tests: ui-v3-workspace.test.tsx used `.out-full`; it now selects `button[aria-haspopup="dialog"]`. Three `aria-busy` asserts of `"false"` became `.not.toBe("true")` (see behaviour).
+Look change: output/trace links are the kit accent at the kit size; `Clip` toggle is muted with hover underline instead of always-underlined inherit colour.
+
+### apps/voice (4538a207)
+Replaced 3: ui/Main.tsx "Open Agent" meta link, and the two "Settings › Models" sentences (`size="inline"`). Removed `.voice .lnk`.
+
+### apps/moldable (23e889bc)
+Replaced 1: ui/RichText.tsx `[[wiki]]` link (`size="inline"`). Tests ui-notebook.test.tsx moved from `button.sf-wiki` to `button` + text. Removed `.sf-wiki` (was `min-height: 22px`, padding).
+
+### Left, different pattern
+- agent/DiffView.tsx:198 `lnk diff-more`: a full-width bordered "Show all N lines" row (list footer), still uses `.lnk` for its underline, so `.lnk` stays in agent.css.
+- agent/RunView.tsx:274 `lnk run-started`: back link whose content is a bot avatar plus words in an inline-flex; the part's inline size is not a flex box. Tests query `button.run-started`.
+- agent `.steps-toggle` (parts.tsx:465), `.plan-risks-toggle` (PlanReviewCards.tsx:108): disclosure headers holding icons and bold summary, not text links.
+- teamboard `tv-open` (TableView.tsx:60, Portfolio.tsx:191), `dep-open` (Blocked.tsx:74), `tl-name-btn` (TimelineView.tsx:143): table/list/timeline titles (ink colour, semibold), carry `data-task`/`data-key` hooks the part cannot pass.
+- agent DiffView.tsx:170 `diff-hunk-open`, notes markdown.tsx:57 `md-wiki` (has a `missing` state style).
+- shell pages/island/NotchIsland.tsx:89 `isl-more`: sits on the always-dark notch, hard-coded white-alpha text; kit tones follow the theme.
+- vault main.tsx:186, :187 `inline-btn`: boxed fill buttons (secondary Buttons).
+- schedule App.tsx:95, teamboard fields.tsx:88: anchors drawn as `btn ghost` (ButtonLink/Button family, not text links).
+- Notes `Chip class="backlink"`, browser Pages.tsx spans, reader `linkLayer` anchors (PDF link hotspots): not link buttons.
+
+### Behaviour
+- `aria-busy`: the old "View full output" rendered `aria-busy="false"` when idle; the part omits the attribute when idle. Same accessibility meaning, tests adjusted.
+- No keyboard behaviour added: the part is a plain `<button type="button">`; disabled uses the native attribute.
+- Tab order unchanged.
+
+### Checks (serial, shared machine)
+- `(cd apps/reader && pnpm -s typecheck && pnpm -s test)`: tc ok; 40 files passed, 1031 tests passed, 2 skipped.
+- terminal: tc ok; 18 files, 174 tests passed.
+- dashboard: tc ok; 31 files, 315 tests passed.
+- agent: first run 1 file failed (ui-v3-workspace, 2 tests, reproduced alone: `aria-busy`); after the test fix typecheck ok, 174 files passed, 5 skipped, 2843 tests passed, 13 skipped.
+- voice: tc ok; 18 files, 134 tests passed.
+- moldable: tc ok; 19 files, 216 tests passed.
+- `node tools/lint-style.mjs`: ok; dashboard styles.css spacing 22→21, baseline lowered with `--update`.
