@@ -1,4 +1,5 @@
 // The Dashboard's own widgets. They draw from the same state as any other widget (`WState`), but their data is not WidgetData.
+import { runsNeedingYou } from "../core/needs";
 import { mini } from "@mini/sdk";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Chip, EmptyPanel, Icon, LinkButton, Pill, Stat, ago } from "@mini/kit";
@@ -142,13 +143,17 @@ function Greeting({ inst, preview }: { inst: Instance; preview?: boolean }) {
 
 interface InboxRun { id: string; conversationId: string; title: string; status: string; startedAt: number }
 interface InboxData { runs?: InboxRun[]; conversations?: { id: string; title: string; bot?: boolean }[] }
+// A run that failed or stopped needs a look, so its dot must not read as done.
+const runDot = (status: string | undefined) => status === "running" ? "var(--agent)" : status === "error" || status === "interrupted" ? "var(--danger)" : status === "waiting" ? "var(--warn)" : "var(--ok)";
 const validRuns = (data: InboxData | undefined) => (data?.runs ?? []).filter((r) => r && typeof r.id === "string" && typeof r.conversationId === "string");
 
 /** How many things a built-in widget has waiting (shown as the count pill in its header), or undefined when it has no count. */
 export function waitingCount(id: string, data: unknown): number | undefined {
   if (id !== "needs-you" || !data || typeof data !== "object") return undefined;
   const d = data as RequestsResult & InboxData;
-  return (d.ok && Array.isArray(d.requests) ? d.requests.length : 0) + validRuns(d).length;
+  // The inbox also lists recent runs and bot reports to read, but "waiting" counts only what needs you: requests plus
+  // runs waiting, failed or interrupted. The pulse chip counts the same (core/needs.ts), so the two never disagree.
+  return (d.ok && Array.isArray(d.requests) ? d.requests.length : 0) + runsNeedingYou(d.runs).length;
 }
 
 function NeedsYou({ state, preview }: { state: WState; preview?: boolean }) {
@@ -187,7 +192,7 @@ function NeedsYou({ state, preview }: { state: WState; preview?: boolean }) {
         {r.risk !== "low" && <Pill kind={r.risk === "high" ? "danger" : "warn"}>{r.risk} risk</Pill>}
         <span class="ny-btns">{inline.on ? <><Button size="sm" kind="danger" label={`Deny: ${r.summary}`} onClick={() => openRequests(r.id, "deny")}>Deny</Button><Button size="sm" kind="primary" label={`Approve: ${r.summary}`} onClick={() => openRequests(r.id, "approve")}>Approve</Button></> : <Button size="sm" label={`Review: ${r.summary}`} onClick={() => openRequests(r.id)}>Review</Button>}</span>
       </li>)}
-      {runs.map((r, i) => { const conversation = data.conversations?.find((c) => c.id === r.conversationId); return <li class={`li ny-i${selected === requests.length + i ? " inbox-selected" : ""}`} key={r.id} onClick={() => setSelected(requests.length + i)}><button type="button" class="li-main" aria-label={`Open run: ${r.title}`} onClick={() => openRun(r)}><span class="li-dot" style={{ background: r.status === "running" ? "var(--agent)" : "var(--ok)" }} aria-hidden="true" /><span class="li-tx"><span class="li-t">{r.title || "Agent run"}</span><span class="li-s">{conversation?.bot ? "Bot" : "Agent"}{conversation?.title ? ` · ${conversation.title}` : ""} · {r.status}{r.startedAt ? ` · ${ago(r.startedAt)}` : ""}</span></span></button></li>; })}
+      {runs.map((r, i) => { const conversation = data.conversations?.find((c) => c.id === r.conversationId); return <li class={`li ny-i${selected === requests.length + i ? " inbox-selected" : ""}`} key={r.id} onClick={() => setSelected(requests.length + i)}><button type="button" class="li-main" aria-label={`Open run: ${r.title}`} onClick={() => openRun(r)}><span class="li-dot" style={{ background: runDot(r.status) }} aria-hidden="true" /><span class="li-tx"><span class="li-t">{r.title || "Agent run"}</span><span class="li-s">{conversation?.bot ? "Bot" : "Agent"}{conversation?.title ? ` · ${conversation.title}` : ""} · {r.status}{r.startedAt ? ` · ${ago(r.startedAt)}` : ""}</span></span></button></li>; })}
     </ul>}
     {count > 0 && <p class="muted org-note">j/k or ↑/↓ select · a allow · d deny · Enter/o open</p>}
     {!inline.on && requests.length > 0 && <p class="muted org-note ny-note" role="note">{inline.lockedByOrg ? "Your organization asks you to decide requests in Requests, where you see the whole request." : "You chose to decide requests in Requests."}</p>}
