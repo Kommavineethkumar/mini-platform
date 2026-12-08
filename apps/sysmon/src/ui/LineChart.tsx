@@ -2,7 +2,7 @@
 // ring, a crosshair that snaps to the nearest sample, ONE tooltip listing every series, and a keyboard path (arrow keys). Colours
 // come from the --s1..--s5 slots (validated palette) in a fixed order; "Everything else" is grey. The values are always also
 // available as a table (the card's "Show as table" switch).
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { areaPath, linePath, nearestIndex, niceMax, ticks, innerH, xAt, yAt, type Box } from "../core/chart";
 import { ago, clock } from "../core/format";
 import type { Series } from "../core/model";
@@ -20,7 +20,9 @@ interface Props {
   height?: number;
 }
 
-const BOX = (w: number, h: number): Box => ({ w, h, left: 44, right: 14, top: 10, bottom: 24 });
+/** The value axis needs at least this much room on the left; wider labels ("95.4 MB") widen it (see `gutter`). */
+const MIN_LEFT = 44;
+const BOX = (w: number, h: number, left = MIN_LEFT): Box => ({ w, h, left, right: 14, top: 10, bottom: 24 });
 
 export function LineChart({ times, series, format, floor, label, height = 180 }: Props) {
   const wrap = useRef<HTMLDivElement>(null);
@@ -44,8 +46,10 @@ export function LineChart({ times, series, format, floor, label, height = 180 }:
     window.addEventListener("resize", measure);
     return () => { observer?.disconnect(); window.removeEventListener("resize", measure); };
   }, []);
+  // The left gutter fits the widest value label as drawn (font, text size): a fixed 44px cut "95.4 MB" to "5.4 MB".
+  const [left, setLeft] = useState(MIN_LEFT);
   const n = times.length;
-  const b = useMemo(() => BOX(w, height), [w, height]);
+  const b = useMemo(() => BOX(w, height, left), [w, height, left]);
   const top = useMemo(() => {
     let maxVal = 0;
     for (const s of series) {
@@ -89,6 +93,13 @@ export function LineChart({ times, series, format, floor, label, height = 180 }:
       e.preventDefault();
     }
   };
+  useLayoutEffect(() => {
+    const labels = wrap.current?.querySelectorAll<SVGTextElement>("text.axis.y") ?? [];
+    let widest = 0;
+    for (const t of labels) widest = Math.max(widest, typeof t.getComputedTextLength === "function" ? t.getComputedTextLength() : 0);
+    const need = Math.max(MIN_LEFT, Math.ceil(widest) + 12);
+    if (need !== left) setLeft(need);
+  });
   const showTip = hover !== null && at !== null && n > 0;
   const tipX = at !== null && n > 0 ? xAt(b, at, n) : 0;
 
@@ -99,7 +110,7 @@ export function LineChart({ times, series, format, floor, label, height = 180 }:
         {grid.map((g, i) => (
           <g key={i}>
             <line class="grid" x1={b.left} x2={w - b.right} y1={yAt(b, g, top)} y2={yAt(b, g, top)} />
-            <text class="axis" x={b.left - 8} y={yAt(b, g, top) + 3.5} text-anchor="end">{format(g)}</text>
+            <text class="axis y" x={b.left - 8} y={yAt(b, g, top) + 3.5} text-anchor="end">{format(g)}</text>
           </g>
         ))}
         {xTicks.map((i, k) => (

@@ -102,6 +102,13 @@ describe("composer model + effort selector", () => {
   const show = async (c: unknown, s: unknown) => { await act(async () => { render(<Composer c={c as never} s={s as never} />, root); }); };
   const trigger = () => root.querySelector<HTMLButtonElement>('button[aria-label^="Model:"]')!;
 
+  it("keeps a long model name readable on hover when the composer bar shrinks it to an ellipsis", async () => {
+    const long = [{ id: "default", provider: "cc", name: "default · Claude Code · vineeth", default: true }];
+    await show(composerCtl(), composerState({ models: long, model: "cc::default" }));
+    expect(trigger().querySelector(".pick-label")!.textContent).toBe("default · Claude Code · vineeth");
+    expect(trigger().title).toBe("default · Claude Code · vineeth · effort Medium");
+  });
+
   it("names the model and effort on the trigger, and opens a dialog with the kit selector", async () => {
     const c = composerCtl();
     await show(c, composerState({ model: "p/m1" }));

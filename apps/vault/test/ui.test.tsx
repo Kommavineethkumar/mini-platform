@@ -154,7 +154,7 @@ it("shows locked-vault status and disables item creation", async () => {
   mock.locked = true;
   await act(async () => render(<App />, host)); await flush();
   expect(host.textContent).toContain("Your vault is locked");
-  expect(host.querySelector<HTMLButtonElement>(".heading-actions .primary-button")?.disabled).toBe(true);
+  expect(host.querySelector<HTMLButtonElement>(".heading-actions .btn.primary")?.disabled).toBe(true);
   expect(button("Save item")).toBeUndefined();
 });
 

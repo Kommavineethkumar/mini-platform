@@ -1,6 +1,6 @@
 import { Inspector } from "./Inspector";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Toolbar, ToolbarButton } from "@mini/kit";
+import { Icon, Toolbar, ToolbarButton } from "@mini/kit";
 import {
   applyVisual,
   block,
@@ -222,7 +222,8 @@ export function VisualStudio({
                   change({ blocks });
                 }}
               >
-                ▦ {title}
+                <Icon name="grid" size={14} />
+                {title}
               </button>
             ),
           )}
@@ -406,7 +407,7 @@ export function VisualStudio({
                     tabIndex={0}
                     role="group"
                     aria-label={`${b.kind}: ${b.text}`}
-                    class={`canvas-block ${b.kind.toLowerCase().replace(/ /g, "-")}${selected === b.id ? " selected" : ""}`}
+                    class={`canvas-block kind-${b.kind.toLowerCase().replace(/ /g, "-")}${selected === b.id ? " selected" : ""}`}
                     style={{
                       padding: b.padding,
                       textAlign: b.align,
