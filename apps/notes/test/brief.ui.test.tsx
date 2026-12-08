@@ -146,6 +146,7 @@ describe("brief screen", () => {
     await type(area, "Unsent text from this device.");
     area.focus();
     await act(async () => { button(b.host, "Delete Goal").click(); });
+    await act(async () => { button(b.host, "Delete section").click(); });
     await settle();
     expect(a.host.querySelector("textarea")).toBe(area);
     expect(document.activeElement).toBe(area);
@@ -169,6 +170,59 @@ describe("brief screen", () => {
     expect(button(dialog, "Restore as shared section")).toBeTruthy();
     expect(orderedSections(b.room()).map(s => s.heading)).toEqual(["Risks"]);
     expect(portal.log.length).toBe(before);
+  });
+
+  it("requires a fresh delete confirmation after a teammate edits the section", async () => {
+    const { portal, ada, ben } = await team();
+    const a = await mount(ada);
+    const b = await mount(ben);
+    const goal = () => orderedSections(b.room()).find(s => s.heading === "Goal");
+    await act(() => { button(a.host, "Delete Goal").click(); });
+    expect(a.host.querySelector('[role="alertdialog"]')?.textContent).toContain("Ship the beta.");
+    await act(() => { button(b.host, "Edit Goal").click(); });
+    await type(must(b.host.querySelector("textarea"), "section editor"), "New plan from Ben.");
+    await act(() => { button(b.host, "Save").click(); });
+    await settle();
+    const afterEdit = portal.log.length;
+    expect(a.host.querySelector('[role="alertdialog"]')?.textContent).not.toContain("New plan from Ben.");
+    await act(() => { button(a.host, "Delete section").click(); });
+    await settle();
+    expect(goal()?.body).toBe("New plan from Ben.");
+    expect(portal.log.length).toBe(afterEdit);
+    expect(a.host.textContent).toContain("Review the section again");
+
+    await act(() => { button(a.host, "Delete Goal").click(); });
+    expect(a.host.querySelector('[role="alertdialog"]')?.textContent).toContain("New plan from Ben.");
+    await act(() => { button(a.host, "Delete section").click(); });
+    await settle();
+    expect(goal()).toBeUndefined();
+    expect(portal.log.slice(afterEdit).map(op => op.op)).toEqual(["del"]);
+    expect(orderedSections(b.room()).map(s => s.heading)).toEqual(["Risks"]);
+  });
+
+  it("refuses a reviewed delete when an unseen teammate edit arrives at Portal first", async () => {
+    const { portal, ada, ben } = await team();
+    const a = await mount(ada);
+    const b = await mount(ben);
+    const goal = () => orderedSections(b.room()).find(s => s.heading === "Goal");
+    await act(() => { button(a.host, "Delete Goal").click(); });
+    const seen = must(goal(), "goal");
+    const seq = must(a.room().get(seen.id), "reviewed version").seq;
+    let release!: () => void;
+    ada.holdNextSend(new Promise<void>(resolve => { release = resolve; }));
+    await act(() => { button(a.host, "Delete section").click(); });
+    try {
+      expect(button(a.host, "Delete section").disabled).toBe(true);
+      await b.room().update(seen.id, { ...seen, body: "Ben wins the race." }, { ifSeq: seq });
+      expect(goal()?.body).toBe("Ben wins the race.");
+    } finally { release(); }
+    const afterEdit = portal.log.length;
+    await settle();
+    expect(goal()?.body).toBe("Ben wins the race.");
+    expect(portal.log.length).toBe(afterEdit);
+    expect(a.host.textContent).toContain("Delete not confirmed");
+    expect(a.host.querySelector('[role="alertdialog"]')).toBeNull();
+    expect(a.host.textContent).not.toContain("Kept drafts");
   });
 
   it("shows who is editing which section", async () => {

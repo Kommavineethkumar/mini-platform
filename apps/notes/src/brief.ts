@@ -233,12 +233,13 @@ export function briefSession(room: BriefRoom, drafts: DraftStore, now = () => Da
       return id;
     },
 
-    /** Delete a section, only if nobody changed it since this device last saw it. */
-    async remove(id: string): Promise<void> {
+    /** Delete only the shared revision the person reviewed. An unconditional order write could still apply on refusal. */
+    async remove(id: string, reviewedSeq: number): Promise<boolean> {
       const cur = room.get(id);
-      if (!cur) return;
-      const order = orderedSections(room).map((s) => s.id).filter((x) => x !== id);
-      await room.batch([{ op: "del", id, ifSeq: cur.seq }, ...(room.capabilities.canArrange ? [{ op: "arr" as const, key: "order", value: order.length ? order : null }] : [])]);
+      if (room.status !== "live" || !room.capabilities.canWrite || !cur || cur.pending || cur.seq !== reviewedSeq) return false;
+      // orderedSections ignores missing IDs. Leave the order alone; the next arrangement can omit the deleted ID.
+      await room.remove(id, { ifSeq: reviewedSeq });
+      return true;
     },
 
     async move(id: string, by: -1 | 1): Promise<void> {
