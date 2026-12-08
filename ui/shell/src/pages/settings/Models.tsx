@@ -67,7 +67,7 @@ export function Models(props: PageProps) {
       <SettingGroup id="routing" title="Routing" sub="Which model handles what. A chat can override it.">
         {routing.loading && !routing.data ? <Loading rows={3} /> : ROUTING_TASKS.map((t) => (
           <Setting id={`routing-${t.key}`} title={t.title} sub={t.sub}
-            control={<Select label={t.title} width={280} value={routing.data?.[t.key] ?? ""} disabled={!opts.length} onChange={(v) => void setRoute(t.key, v)}
+            control={<Select ariaLabel={t.title} width={280} value={routing.data?.[t.key] ?? ""} disabled={!opts.length} onChange={(v) => void setRoute(t.key, v)}
               options={[{ value: "", label: opts.length ? "Provider default" : "Add a provider first" }, ...opts]} />} />
         ))}
         <ErrorNote error={route.error ?? routing.error} />
@@ -270,7 +270,7 @@ function AcpRegistrations({ registrations, openApp, toast }: Pick<PageProps, "op
             if (await action.run(() => api.removeAcp(row.id)) !== undefined) await registrations.reload();
           }}>Remove</Button>
         </>} />
-      {row.status && <details style={{ margin: "0 0 var(--sp-3) var(--sp-4)" }}>
+      {row.status && <details style={{ margin: "0 0 var(--sp-3)" }}>
         <summary>Models and usage</summary>
         {row.status.authMethodsOffered && !row.canSignIn && <p>Use the agent’s own sign-in flow on the runtime host.</p>}
         {!!row.status.models.length && <p>{row.status.models.join(", ")}</p>}
