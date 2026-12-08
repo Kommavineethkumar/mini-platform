@@ -130,7 +130,10 @@ describe("nothing declared before the scales has changed", () => {
   it.skipIf(before === null)("no earlier token was redeclared (the same name is declared as often as before)", () => {
     const old = tally(before!, ([n]) => n);
     const now = tally(code, ([n]) => n);
-    const grown = [...old].filter(([k, c]) => (now.get(k) ?? 0) !== c).map(([k]) => k);
+    // Deliberate: the Compact density step moved here from the shell (styles.css) so apps tighten too; it redeclares the
+    // density tokens exactly once more.
+    const compact = new Set(["--row", "--hit", "--hit-sm", "--hit-lg", "--icon-hit", "--field-h", "--menu-row", "--seg-h"]);
+    const grown = [...old].filter(([k, c]) => (now.get(k) ?? 0) !== c + (compact.has(k) ? 1 : 0)).map(([k]) => k);
     expect(grown).toEqual([]);
   });
 

@@ -525,10 +525,9 @@ body { overscroll-behavior: none; }
 :root.dark[data-accent="green"] { --sys-accent: #23833c; --focus-ring: #23833c; }
 :root.dark[data-accent="graphite"] { --sys-accent: #6e7179; --focus-ring: #6e7179; }
 @media (forced-colors: active) { :root[data-accent], :root.dark[data-accent] { --focus-ring: Highlight; } }
-/* Compact: a mouse's targets a step tighter, never under the kit's 24 px floor. Only for a fine pointer (html[data-pointer],
-   written by the kit): a finger keeps the kit's 40-48 px targets whatever is chosen. */
-:root[data-density="compact"][data-pointer="fine"] { --hit: 26px; --hit-sm: 24px; --hit-lg: 30px; --icon-hit: 24px; --row: 26px; --field-h: 28px; --menu-row: 24px; --seg-h: 24px; }
-:root[data-density="compact"][data-pointer="fine"] .sb-item { min-height: max(28px, var(--row)); }
+/* Compact: the token step lives in the kit (tokens.css) so apps tighten with the shell; the sidebar's rows follow it. */
+:root[data-density="compact"][data-pointer="fine"] .sb-item { min-height: var(--row); }
+:root[data-density="compact"][data-pointer="fine"] .search-pill { min-height: var(--field-h); }
 
 /* Resume strip (frame/ResumeStrip.tsx): sits in the strip of height --resume-h that .main gives up under the top bar. */
 .main.has-resume { top: calc(var(--band-h) + var(--resume-h, 36px)); }
