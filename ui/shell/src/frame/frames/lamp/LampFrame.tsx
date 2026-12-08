@@ -4,12 +4,12 @@
 //
 // Everything it presses is an action the default chrome already offers (../actions.tsx), and everything it reads is a shared
 // selector (../model.ts); the light is ../indicator.ts and the optimistic current title ../useCurrent.ts.
-import { useRef } from "preact/hooks";
-import { AppIcon, Icon } from "@mini/kit";
+import { useEffect, useRef, useState } from "preact/hooks";
+import { AppIcon, formatShortcut, Icon, useOverlayHold } from "@mini/kit";
 import { api } from "../../../api/client";
 import { keyOf } from "../../../state/sidebarModel";
 import { categoryIcon } from "../../../state/launcher";
-import { focused, itemTitle } from "../../../state/store";
+import { focused, itemTitle, openCore } from "../../../state/store";
 import { UpdateButton } from "../../UpdateButton";
 import { WindowCaption } from "../../WindowCaption";
 import { AccountMenuButton, attention, closeEntry, DragRegion, MoreActionsButton, openPalette, trafficProps, useAppButton, useNewAction, useSplit } from "../actions";
@@ -32,9 +32,9 @@ function RailApp({ entry }: { entry: ChromeApp }) {
   const label = `${app.manifest.name}${working ? ", working" : needs ? ", needs attention" : ""}`;
   return (
     <span class="lamp-rw">
-      <button type="button" class="frame-hit lamp-rb" aria-label={label} title={label} aria-current={current ? "true" : undefined}
+      <button type="button" class="frame-hit lamp-rb" aria-label={label} data-tip={label} aria-current={current ? "true" : undefined}
         data-open={open && !current ? "" : undefined} {...props}>
-        <AppIcon src={api.iconUrl(app.id)} size={17} fallback={categoryIcon(app)} />
+        <AppIcon src={api.iconUrl(app.id)} size={20} fallback={categoryIcon(app)} />
         {working ? <i class="lamp-bz" aria-hidden="true" /> : needs && <i class="lamp-at" aria-hidden="true" />}
       </button>
       <UpdateButton appId={app.id} class="lamp-upd" />
@@ -43,22 +43,69 @@ function RailApp({ entry }: { entry: ChromeApp }) {
   );
 }
 
+/**
+ * The rail's tips, as the mock's: a label that opens to the right of the hovered (or keyboard-focused) button after a short
+ * wait. The mock draws them with CSS on the button; here the app list scrolls, which would clip a tip drawn inside it, so one
+ * tip is drawn for the whole rail, fixed beside the button it names (WKWebView does not show `title` tooltips either).
+ */
+function useRailTip() {
+  const [tip, setTip] = useState<{ text: string; y: number } | null>(null);
+  const on = useRef<HTMLElement | null>(null);
+  const timer = useRef(0);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  const show = (el: HTMLElement | null) => {
+    if (el === on.current) return;
+    on.current = el;
+    window.clearTimeout(timer.current);
+    setTip(null);
+    if (!el || el.getAttribute("aria-expanded") === "true") return;
+    timer.current = window.setTimeout(() => {
+      const r = el.getBoundingClientRect();
+      setTip({ text: el.dataset.tip ?? "", y: r.top + r.height / 2 });
+    }, 400);
+  };
+  const target = (e: Event) => (e.target as HTMLElement | null)?.closest?.<HTMLElement>("[data-tip]") ?? null;
+  const handlers = {
+    onPointerOver: (e: PointerEvent) => { if (e.pointerType !== "touch") show(target(e)); },
+    onPointerLeave: () => show(null),
+    // A press puts the tip away and keeps it away until the pointer moves to another button (as a native tooltip does).
+    onPointerDown: (e: PointerEvent) => { on.current = target(e); window.clearTimeout(timer.current); setTip(null); },
+    onFocusIn: (e: FocusEvent) => { const t = e.target as HTMLElement; if (t.matches(":focus-visible")) show(target(e)); },
+    onFocusOut: () => show(null),
+  };
+  // The tip reaches over the pane beside the rail, where a native page would draw on top of it.
+  useOverlayHold("lamp-rail-tip", !!tip?.text);
+  const element = tip && tip.text ? <span class="lamp-tip" role="presentation" aria-hidden="true" style={{ top: `${tip.y}px` }}>{tip.text}</span> : null;
+  return { handlers, element };
+}
+
 /** The rail runs up to the window's top-left, beside macOS's window buttons: its bare ground drags the window like the strip
- *  next to it (windowDrag.ts); its app buttons keep their presses. */
+ *  next to it (windowDrag.ts); its app buttons keep their presses. Below the apps: Library and Settings (the mock has no place
+ *  for them and the default sidebar's footer is gone, so they sit with the search and the account), then search and you. */
 function Rail() {
   const apps = frameApps.value.filter((a) => a.app.enabled);
   const name = frameUserName.value;
+  const tip = useRailTip();
   return (
-    <nav class="lamp-rail" data-window-drag="" {...trafficProps()} aria-label="Apps" data-mini-region="shell.sidebar" data-mini-region-label="Apps">
+    <nav class="lamp-rail" data-window-drag="" {...trafficProps()} aria-label="Apps" data-mini-region="shell.sidebar" data-mini-region-label="Apps" {...tip.handlers}>
       <div class="lamp-apps">
         {apps.map((a) => <RailApp key={a.app.id} entry={a} />)}
       </div>
-      <button type="button" class="frame-hit lamp-rb lamp-pal" aria-label="Search everything" title="Search everything" onClick={openPalette}>
+      <button type="button" class="frame-hit lamp-rb lamp-lib" aria-label="Library" data-tip="Library" onClick={() => openCore("library")}>
+        <Icon name="grid" size={17} stroke={1.6} />
+      </button>
+      <button type="button" class="frame-hit lamp-rb" aria-label="Settings" data-tip="Settings" onClick={() => openCore("settings")}>
+        <Icon name="gear" size={17} stroke={1.6} />
+      </button>
+      <button type="button" class="frame-hit lamp-rb lamp-pal" aria-label="Search everything" data-tip={`Search everything (${formatShortcut("Mod+K")})`} onClick={openPalette}>
         <Icon name="search" size={17} stroke={1.6} />
       </button>
-      <AccountMenuButton class="frame-hit lamp-rb lamp-me" label={`${name}. Account and organisation`} title={name}>
-        <i class="lamp-av" aria-hidden="true">{name.trim().charAt(0).toUpperCase()}</i>
-      </AccountMenuButton>
+      <span class="lamp-mew" data-tip={name}>
+        <AccountMenuButton class="frame-hit lamp-rb lamp-me" label={`${name}. Account and organisation`}>
+          <i class="lamp-av" aria-hidden="true">{name.trim().charAt(0).toUpperCase()}</i>
+        </AccountMenuButton>
+      </span>
+      {tip.element}
     </nav>
   );
 }

@@ -11,7 +11,7 @@ import { AppIcon, Icon } from "@mini/kit";
 import { api } from "../../../api/client";
 import { keyOf, type SbEntry } from "../../../state/sidebarModel";
 import { categoryIcon, openApp } from "../../../state/launcher";
-import { focused, itemTitle } from "../../../state/store";
+import { focused, itemTitle, openCore } from "../../../state/store";
 import { UpdateButton } from "../../UpdateButton";
 import { WindowCaption } from "../../WindowCaption";
 import { AccountMenuButton, attention, closeEntry, MoreActionsButton, openPalette, trafficProps, useAppButton, useNewAction, useSplit, WindowBand } from "../actions";
@@ -93,6 +93,18 @@ function AppRow({ entry, onPick }: { entry: ChromeApp; onPick: () => void }) {
       </button>
       <UpdateButton appId={app.id} class="ruler-upd" />
       {menu}
+    </li>
+  );
+}
+
+/** Library and Settings, at the foot of the apps: the default sidebar's footer buttons, which the mock has no place for. */
+function CoreRow({ page, label, icon, onPick }: { page: "library" | "settings"; label: string; icon: string; onPick: () => void }) {
+  return (
+    <li class="ruler-row">
+      <button type="button" class="ruler-hit" aria-label={label} title={label} onClick={() => { openCore(page); onPick(); }}>
+        <i class="ruler-mark" aria-hidden="true" />
+        <span class="ruler-lb"><Icon name={icon} size={14} stroke={1.6} />{label}</span>
+      </button>
     </li>
   );
 }
@@ -205,6 +217,8 @@ function Ruler() {
           <h3 class="ruler-h"><span>Apps</span></h3>
           <ul aria-label="Apps">
             {apps.map((a) => <AppRow key={a.app.id} entry={a} onPick={() => send({ type: "pick" })} />)}
+            <CoreRow page="library" label="Library" icon="grid" onPick={() => send({ type: "pick" })} />
+            <CoreRow page="settings" label="Settings" icon="gear" onPick={() => send({ type: "pick" })} />
           </ul>
         </section>
       </div>

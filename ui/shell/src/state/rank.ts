@@ -144,6 +144,7 @@ export function rankItems(items: PaletteItem[], query: string, scope: Scope = "a
  * Settings, not an agent action that mentions settings; "Revert layout to original", which the layout editor tells people to
  * type, must never run an agent action). An exact title wins at any length; a beginning needs 4+ characters. Exact beats a
  * beginning, a command beats a page, and among pages the shortest title wins ("Settings" before "Settings · Appearance").
+ * A command whose title ends with the query as a whole word counts as a beginning ("inbox" leads with "Open inbox").
  * Otherwise the groups are returned unchanged.
  */
 export function pinCommandTitleMatch<G extends { items: PaletteItem[] }>(groups: G[], query: string): G[] {
@@ -156,6 +157,8 @@ export function pinCommandTitleMatch<G extends { items: PaletteItem[] }>(groups:
     const page = i.id.startsWith("page:");
     if (t === q) return page ? 3 : 4;
     if (q.length >= 4 && t.startsWith(q)) return page ? 1 : 2;
+    // a command named by its object ("inbox" for "Open inbox"): frames without a top bar reach it only from here
+    if (!page && q.length >= 4 && t.endsWith(` ${q}`)) return 2;
     return 0;
   };
   let best: { gi: number; hit: PaletteItem; r: number } | null = null;

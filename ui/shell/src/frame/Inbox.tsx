@@ -1,6 +1,8 @@
 // The top-bar inbox: one button with the unread count, the panel of the team's Portal notifications, and the compact
 // stack of teammates who are online. State is in state/inbox.ts, the rules in state/inboxLogic.ts.
 
+import { signal } from "@preact/signals";
+import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Avatar, Banner, Button, Icon, Popover } from "@mini/kit";
 import { badgeText, flatten, group, inboxLabel, presenceLabel } from "../state/inboxLogic";
@@ -24,10 +26,14 @@ export function PresenceStack() {
   );
 }
 
-export function InboxButton() {
+/** How many inbox buttons are on screen; with none, FrameInbox shows the panel by itself. */
+const buttons = signal(0);
+
+export function InboxButton({ class: cls = "ib tb-inbox nodrag", size = 15, children }: { class?: string; size?: number; children?: ComponentChildren }) {
   const btn = useRef<HTMLButtonElement>(null);
+  useEffect(() => { buttons.value += 1; return () => { buttons.value -= 1; }; }, []);
   const opener = useRef<HTMLElement | null>(null);
-  const [at, setAt] = useState({ x: 0, y: 0 });
+  const [at, setAt] = useState({ x: 0, y: 0, up: false });
   const open = inboxOpen.value;
   const unread = inboxUnread.value;
   const badge = badgeText(unread);
@@ -37,7 +43,9 @@ export function InboxButton() {
     if (!open) return;
     opener.current = btn.current && btn.current.offsetParent !== null ? btn.current : focusOrigin();
     const r = btn.current?.getBoundingClientRect();
-    if (r) setAt({ x: Math.max(8, Math.min(r.right - 380, window.innerWidth - 388)), y: r.bottom + 6 });
+    // a button in the window's lower half (a sidebar's foot) opens the panel above it
+    const up = !!r && r.top > window.innerHeight / 2;
+    if (r) setAt({ x: Math.max(8, Math.min(up ? r.left : r.right - 380, window.innerWidth - 388)), y: up ? r.top - 6 : r.bottom + 6, up });
     void refreshInbox();
   }, [open]);
 
@@ -45,11 +53,12 @@ export function InboxButton() {
 
   return (
     <>
-      <button ref={btn} type="button" class="ib tb-inbox nodrag" aria-label={inboxLabel(unread)} aria-haspopup="dialog" aria-expanded={open} title="Inbox" onClick={() => (open ? close() : (inboxOpen.value = true))}>
-        <Icon name="bell" size={15} />
+      <button ref={btn} type="button" class={`${cls} tb-inbox`} aria-label={inboxLabel(unread)} aria-haspopup="dialog" aria-expanded={open} title="Inbox" onClick={() => (open ? close() : (inboxOpen.value = true))}>
+        <Icon name="bell" size={size} />
+        {children}
         {badge && <span class="tb-inbox-badge" aria-hidden="true">{badge}</span>}
       </button>
-      {open && <Popover x={at.x} y={at.y} width={380} label="Inbox" onClose={close}><InboxPanel onClose={close} /></Popover>}
+      {open && <Popover x={at.x} y={at.y} up={at.up} width={380} label="Inbox" onClose={close}><InboxPanel onClose={close} /></Popover>}
     </>
   );
 }
@@ -147,6 +156,21 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
       )}
     </div>
   );
+}
+
+/** The inbox under a theme frame, which has no top bar: it keeps the inbox fed, and when the frame shows no inbox button of
+ *  its own, "Open inbox" (palette) opens the panel at the window's top right. */
+export function FrameInbox() {
+  useEffect(() => { wireInbox(); }, []);
+  if (buttons.value > 0 || !inboxOpen.value) return null;
+  return <LoneInbox />;
+}
+
+function LoneInbox() {
+  const opener = useRef<HTMLElement | null>(null);
+  useEffect(() => { opener.current = focusOrigin(); void refreshInbox(); }, []);
+  const close = () => { inboxOpen.value = false; queueMicrotask(() => returnFocus(opener.current)); };
+  return <Popover x={Math.max(8, window.innerWidth - 388)} y={48} width={380} label="Inbox" onClose={close}><InboxPanel onClose={close} /></Popover>;
 }
 
 /** The one mount point in the top bar. */

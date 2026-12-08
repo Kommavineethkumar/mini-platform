@@ -10,6 +10,7 @@
   --wall-w: var(--fo-width, 272px); --wall-rail: 64px; --wall-row: 40px;
   --wall-ultra: var(--x-ultra, var(--sys-accent)); --wall-coral: var(--x-coral, #ff6a48);
   --wall-butter: var(--x-butter, #ffd84d); --wall-navy: var(--x-navy, #12133a);
+  --wall-key-ink: #fff; --wall-key-bg: rgba(255, 255, 255, .14); --wall-key-bg-hover: rgba(255, 255, 255, .24);
   --wall-spring: cubic-bezier(.34, 1.56, .64, 1);
   /* The mock's app cell is a fixed 14px shape (shapes.css .app), not its --m-r, so it must not scale with the pack radius (--r-2xl would give 21px). */
   --wall-app-r: 14px;
@@ -67,7 +68,8 @@
 }
 :root[data-frame="wall"] .wall-app > * { grid-area: 1 / 1; }
 :root[data-frame="wall"] .wall-app .wall-sh { width: 38px; height: 38px; stroke-width: 1.3; opacity: .5; }
-:root[data-frame="wall"] .wall-ic { display: grid; place-items: center; width: 15px; height: 15px; transition: color .2s; }
+/* position: the hovered shape turns (a transform), which paints it above static siblings; the icon must stay on top */
+:root[data-frame="wall"] .wall-ic { position: relative; display: grid; place-items: center; width: 15px; height: 15px; transition: color .2s; }
 :root[data-frame="wall"] .wall-app:is(:hover, :focus-visible) .wall-sh { transform: rotate(14deg) scale(1.08); opacity: 1; }
 :root[data-frame="wall"] .wall-app:active { transform: scale(.96); }
 :root[data-frame="wall"] .wall-app[data-open] .wall-sh { fill: rgba(255, 255, 255, .22); opacity: 1; }
@@ -84,6 +86,8 @@
 :root[data-frame="wall"] .wall-h {
   display: flex; align-items: center; justify-content: space-between; height: 36px; margin: 0; padding: 0 var(--sp-1) 0 var(--sp-3);
   font-size: var(--fs-body); font-weight: var(--fw-medium); color: rgba(255, 255, 255, .72);
+  /* a long list (Terminal's sessions) scrolls its current row into view: the heading stays, so the list keeps its name */
+  position: sticky; top: 0; z-index: 1; /* style-ok: above the rows it heads, inside the wall only */ background: var(--wall-ultra); transition: background .3s;
 }
 :root[data-frame="wall"] .wall-add { --hit: 28px; --draw: 28px; color: #fff; }
 :root[data-frame="wall"][data-pointer="coarse"] .wall-add { --hit: 44px; }
@@ -133,11 +137,17 @@
 :root[data-frame="wall"] .wall-ctx { font-size: var(--fs-sm); font-weight: var(--fw-regular); color: rgba(255, 255, 255, .72); }
 /* The "⌘ K" key: a 30px pill drawn inside a hit box that grows to 44 under a finger. */
 :root[data-frame="wall"] .wall-key {
-  --hit: 30px; --draw: 30px; width: auto; padding: 0 calc(11px + (var(--hit) - var(--draw)) / 2); color: #fff;
+  --hit: 30px; --draw: 30px; width: auto; padding: 0 calc(11px + (var(--hit) - var(--draw)) / 2); color: var(--wall-key-ink);
 }
 :root[data-frame="wall"][data-pointer="coarse"] .wall-key { --hit: 44px; }
-:root[data-frame="wall"] .wall-key::after { border-radius: var(--r-pill); background: rgba(255, 255, 255, .14); transition: background .15s; }
-:root[data-frame="wall"] .wall-key:is(:hover, :focus-visible)::after { background: rgba(255, 255, 255, .24); }
+:root[data-frame="wall"] .wall-key::after { border-radius: var(--r-pill); background: var(--wall-key-bg); transition: background .15s; }
+:root[data-frame="wall"] .wall-key:is(:hover, :focus-visible)::after { background: var(--wall-key-bg-hover); }
+/* The inbox bell (Wall has no top bar): a round 30px key beside "⌘ K" that shares the key's white-on-wall treatment. */
+:root[data-frame="wall"] .wall-bell { --hit: 30px; --draw: 30px; flex: none; color: var(--wall-key-ink); }
+:root[data-frame="wall"][data-pointer="coarse"] .wall-bell { --hit: 44px; }
+:root[data-frame="wall"] .wall-bell::after { border-radius: var(--r-round); background: var(--wall-key-bg); transition: background .15s; }
+:root[data-frame="wall"] .wall-bell:is(:hover, :focus-visible)::after { background: var(--wall-key-bg-hover); }
+:root[data-frame="wall"] .wall-bell .tb-inbox-badge { background: var(--wall-butter); color: var(--wall-navy); }
 :root[data-frame="wall"] .wall-key kbd { font-family: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); }
 
 /* ───────────── a narrow window: the wall folds to a rail of shapes, names become tooltips ───────────── */
@@ -176,11 +186,12 @@
 :root[data-frame="wall"] .wall-head[data-aside] .wall-ttl .wall-sh { fill: none; }
 /* the pane's app is working: its title mark turns coral and spins */
 :root[data-frame="wall"] .wall-head[data-working] .wall-ttl .wall-sh { fill: var(--wall-coral); stroke: var(--wall-coral); animation: var(--wall-turn); }
-/* Browser's head is its field: no title, Back and Forward lead, the address well in the middle. */
-:root[data-frame="wall"] .wall-head[data-app="browser"] .wall-ttl { display: none; }
+/* Browser's head is its field: no title, Back and Forward lead, the address well in the middle. Until the field is filled
+   (the page draws its own toolbar, as in preview) the head keeps the title, so it is never a blank band. */
+:root[data-frame="wall"] .wall-head[data-app="browser"]:has(.wall-field:not(:empty)) .wall-ttl { display: none; }
 
 :root[data-frame="wall"] .wall-field { display: flex; align-items: center; justify-content: center; gap: var(--sp-05); flex: 1 1 0; min-width: 0; }
-:root[data-frame="wall"] .wall-head:not([data-app="browser"]) .wall-field:empty { display: none; }
+:root[data-frame="wall"] .wall-field:empty { display: none; }
 /* the one place you type: the band's address pill drawn as the mock's well */
 :root[data-frame="wall"] .wall-field .bb-pill {
   box-sizing: border-box; height: 44px; max-width: 560px; padding: 0 var(--sp-15) 0 var(--sp-4); border: 0; border-radius: var(--r-pill);
@@ -214,7 +225,7 @@
   :root[data-frame="wall"] .wall-head[data-app="browser"] .wall-field .bb-pill { flex: 1 1 auto; max-width: none; }
 }
 @container wall-head (max-width: 520px) {
-  :root[data-frame="wall"] .wall-head:not([data-app="agent"]) .wall-ttl { display: none; }
+  :root[data-frame="wall"] .wall-head:not([data-app="agent"]):has(.wall-field:not(:empty)) .wall-ttl { display: none; }
 }
 
 /* ───────────── reduced motion: nothing turns or springs; a working shape stays coral ───────────── */

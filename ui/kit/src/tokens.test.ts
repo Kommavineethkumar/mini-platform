@@ -464,3 +464,12 @@ describe("Liquid Glass surfaces", () => {
     expect(more).toMatch(/--card-shadow:0 0 0 1px rgba\(255,255,255,\.4\)/);
   });
 });
+
+describe("menu rows under the pointer", () => {
+  it("take the accent's own text colour, so a pack with a light accent (Pearl in dark) keeps its row legible", () => {
+    const rules = [...code.matchAll(/\.mi:hover:not\(:disabled\)[^{]*\{([^}]*)\}/g)].map((m) => m[1]!);
+    const coloured = rules.filter((r) => /(^|[;\s])color\s*:/.test(r) && !/HighlightText/.test(r));
+    expect(coloured.length).toBeGreaterThanOrEqual(2);
+    for (const r of coloured) expect(r).toMatch(/color\s*:\s*var\(--on-accent,\s*#fff\)/);
+  });
+});

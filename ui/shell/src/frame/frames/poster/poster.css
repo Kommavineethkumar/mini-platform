@@ -110,12 +110,17 @@
 :root[data-frame="poster"] .po-blk:is([data-working], [data-new])::after { animation: po-blink 1s steps(1) infinite; }
 :root[data-frame="poster"] .po-upd { position: absolute; top: 0; right: 0; }
 
-:root[data-frame="poster"] .po-foot { display: grid; grid-template-columns: 1fr; gap: 0; padding: var(--sp-3) 0; border-top: 4px solid var(--k); }
-:root[data-frame="poster"] .po-field :is(.po-me, .po-key) {
+:root[data-frame="poster"] .po-foot { display: grid; grid-template-columns: 1fr auto; gap: 0 var(--sp-3); padding: var(--sp-3) 0; border-top: 4px solid var(--k); }
+/* the person spans the row; "Search ⌘K" and the inbox share the next, so the inbox costs the lists no height */
+:root[data-frame="poster"] .po-foot .po-me { grid-column: 1 / -1; }
+:root[data-frame="poster"] .po-field :is(.po-me, .po-key, .po-inbox) {
   display: flex; align-items: center; gap: var(--sp-25); height: 40px; padding: 0 var(--sp-1); text-align: left;
   font-size: calc(13px * var(--text-scale, 1)); font-weight: var(--fw-bold);
 }
-:root[data-frame="poster"][data-pointer="coarse"] .po-field :is(.po-me, .po-key) { height: 44px; }
+:root[data-frame="poster"][data-pointer="coarse"] .po-field :is(.po-me, .po-key, .po-inbox) { height: 44px; }
+/* The inbox row (Poster has no top bar): bell, the word, and the unread count set inline in ink, not a floating dot. */
+:root[data-frame="poster"] .po-inbox { width: auto; color: inherit; background: none; }
+:root[data-frame="poster"] .po-inbox .tb-inbox-badge { position: static; background: var(--k); color: var(--c); border-radius: 0; }
 :root[data-frame="poster"] .po-me b { display: grid; place-items: center; flex: none; width: 28px; height: 28px; background: var(--k); color: var(--c); font-size: calc(13px * var(--text-scale, 1)); }
 :root[data-frame="poster"] .po-me span { min-width: 0; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 :root[data-frame="poster"] .po-me small { display: block; font-size: calc(11px * var(--text-scale, 1)); font-weight: var(--fw-medium); overflow: hidden; text-overflow: ellipsis; }
@@ -123,7 +128,7 @@
 :root[data-frame="poster"] .po-pick:hover span { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
 :root[data-frame="poster"] .po-work:hover span { text-decoration: underline; text-underline-offset: 3px; }
 :root[data-frame="poster"] .po-blk:hover span { text-decoration: underline; text-underline-offset: 3px; }
-:root[data-frame="poster"] :is(.po-me:hover span, .po-key:hover) { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
+:root[data-frame="poster"] :is(.po-me:hover span, .po-key:hover, .po-inbox:hover) { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
 :root[data-frame="poster"] :is(.po-field, .po-band) :focus-visible { outline: 3px solid var(--k); outline-offset: 2px; }
 :root[data-frame="poster"] .po-field .po-blk:focus-visible { outline-offset: -5px; }
 
@@ -165,6 +170,14 @@
 }
 
 /* ───────────── narrow: the field becomes a short band above the page, the lists a drop-down ───────────── */
+/* a short window: the twelve-app grid keeps its height, so the field gives up its numeral and some of the name's size, which
+   leaves the lists rows to show (at 700px tall they were squeezed to nothing under the rule) */
+@media (min-width: 721px) and (max-height: 780px) {
+  :root[data-frame="poster"] .po-num { display: none; }
+  :root[data-frame="poster"] .po-name { font-size: 15cqi; }
+  :root[data-frame="poster"] .po-body { margin-top: var(--sp-3); }
+  :root[data-frame="poster"] .po-foot { padding: var(--sp-2) 0; }
+}
 @media (max-width: 720px) {
   :root[data-frame="poster"] {
     --po-band: 56px;

@@ -14,6 +14,7 @@ import { UpdateButton } from "../../UpdateButton";
 import { WindowCaption } from "../../WindowCaption";
 import { AccountMenuButton, attention, closeEntry, MoreActionsButton, openPalette, trafficProps, useAppButton, useNewActionOf, useSplit } from "../actions";
 import { FrameField } from "../FrameField";
+import { InboxButton } from "../../Inbox";
 import { useIndicator } from "../indicator";
 import { focusedRows, frameApps, frameContextName, frameLists, frameUserName, rowState, viewTitle, type ChromeApp, type ChromeList } from "../model";
 import type { FrameDef, PaneHeadProps } from "../registry";
@@ -147,6 +148,7 @@ function Wall() {
             {context && <span class="wall-ctx">{context}</span>}
           </span>
         </AccountMenuButton>
+        <InboxButton class="frame-hit wall-bell" size={16} />
         <button type="button" class="frame-hit wall-key" aria-label="Search everything" title={`Search everything (${palette})`} onClick={openPalette}>
           <kbd>{palette}</kbd>
         </button>

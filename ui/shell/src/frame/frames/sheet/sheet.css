@@ -164,6 +164,10 @@
 }
 /* The stage lies over the sheet's page (frames.css); the sheet itself takes no pointer, only its bar does. */
 :root[data-frame="sheet"] .mt-sheet > * { pointer-events: auto; }
+/* The stage must paint over the sheet's page. The sheet is z-index 1 and the stage (.main) comes after it, so the stage takes z-index 1
+   too; at auto, the sheet's opaque ground covered every page the shell renders itself (Library, Settings) and only hosted views,
+   which lie in the frame layer, showed. */
+:root[data-frame="sheet"] .shell .main { z-index: 1; /* style-ok: matches .mt-sheet's own z-index 1, so DOM order puts the stage over it */ }
 :root[data-frame="sheet"] .mt-scrim { position: absolute; z-index: 6; inset: 0; background: var(--mt-scrim); animation: mt-fade .2s both; }
 @keyframes mt-fade { from { opacity: 0; } }
 /* At the narrow width the list is an overlay over the sheet; the sheet does not move. */
