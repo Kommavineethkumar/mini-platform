@@ -494,6 +494,8 @@ export function Fallback({ page, text, reason }: { page: number; text?: { text: 
 
 function Share(p: ReviewPanelProps & { local: NonNullable<ReviewPanelProps["local"]>; client: ReviewClient; busy: boolean; run: (fn: () => Promise<void>) => Promise<void> }) {
   const [projects, setProjects] = useState<ProjectChoice[] | null>(null);
+  const [projectsFailed, setProjectsFailed] = useState(false);
+  const [projectsAttempt, setProjectsAttempt] = useState(0);
   const [project, setProject] = useState("");
   const [listing, setListing] = useState<{ project: string; reviews: { id: string; title: string; latestRevision: number }[] | null } | null>(null);
   const [listAttempt, setListAttempt] = useState(0);
@@ -505,9 +507,9 @@ function Share(p: ReviewPanelProps & { local: NonNullable<ReviewPanelProps["loca
     let current = true;
     void p.projects().then((c) => {
       if (current) { setProjects(c); setProject(c[0]?.projectId ?? ""); }
-    }, () => { if (current) setProjects([]); });
+    }, () => { if (current) setProjectsFailed(true); });
     return () => { current = false; };
-  }, []);
+  }, [projectsAttempt]);
   useEffect(() => {
     if (!project) return;
     let current = true;
@@ -540,6 +542,14 @@ function Share(p: ReviewPanelProps & { local: NonNullable<ReviewPanelProps["loca
       <select id="share-project" value={project} onChange={(e) => changeProject((e.currentTarget as HTMLSelectElement).value)} disabled={p.busy || !projects?.length}>
         {(projects ?? []).map((c) => <option key={c.projectId} value={c.projectId}>{c.label}</option>)}
       </select>
+      {projectsFailed ? <div>
+        <p role="alert">Could not load projects from Portal.</p>
+        <LinkButton size="inline" disabled={p.busy} onClick={() => {
+          setProjectsFailed(false);
+          setProjectsAttempt(value => value + 1);
+        }}>Retry projects</LinkButton>
+      </div> : projects === null ? <p role="status">Checking projects…</p>
+        : projects.length === 0 ? <p role="status">No projects available for sharing.</p> : null}
       <label for="share-target">Share as</label>
       <select id="share-target" value={target} disabled={p.busy || !currentList?.reviews} onChange={(e) => setTarget((e.currentTarget as HTMLSelectElement).value)}>
         <option value="new">A new review</option>
