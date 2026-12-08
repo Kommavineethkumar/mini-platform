@@ -12,9 +12,10 @@
 //
 // Times are local (Date), like the clock the person sees.
 
-export type SidebarLayout = "thread" | "browser" | "day" | "stacks" | "zero" | "sites";
+export type SidebarLayout = "thread" | "rooms" | "browser" | "day" | "stacks" | "zero" | "sites";
 export const LAYOUTS: { id: SidebarLayout; label: string; hint: string }[] = [
-  { id: "thread", label: "Thread", hint: "Today's stacks on a timeline; Day, Stacks or Tabs in one tap" },
+  { id: "thread", label: "Classic (Thread + Lens)", hint: "Today's stacks on a timeline; Day, Stacks or Tabs in one tap" },
+  { id: "rooms", label: "Rooms", hint: "Your pane arrangements as tiny screens; one click puts a whole room back" },
   { id: "browser", label: "Browser", hint: "Favourites, tabs and folders, then your apps' sections" },
   { id: "day", label: "Day", hint: "Today on a timeline, with snoozed items under Later" },
   { id: "stacks", label: "Stacks", hint: "One pile on screen, the rest waiting with thumbnails" },
