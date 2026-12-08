@@ -177,6 +177,10 @@
 }
 /* the sidebar's own button sits in the first strip only while the sidebar is a card: the strip steps clear of the window buttons */
 :root[data-frame="tint"] .tint-strip:has([data-tint-side-btn]) { padding-left: max(66px, calc(var(--frame-traffic-left, 0px) - var(--frame-left, 0px))); }
+/* At the narrow width there is no sidebar button, but the stage still starts 8px from the window's edge: the leftmost strip
+   steps clear of macOS's window buttons all the same (0px off macOS and in full screen). The leftmost pane is the first column
+   (Panes.tsx data-pos) or the only one; the DOM order is not the visual one. Below the rule above (0,3,0 < 0,4,0). */
+:root[data-frame="tint"] :where(.panes > .pane[data-pos="first"], .panes[data-cols="1"] > .pane:not([data-dock])) .tint-strip { padding-left: max(var(--sp-05), calc(var(--frame-traffic-left, 0px) - var(--frame-left, 0px))); }
 /* In a split the strip of the view you are not in is not faded with opacity (.55 takes muted and faint far below 4.5:1):
    only its lead icon goes quiet (the pressed fill, further down), so the title and the field keep their full colours. */
 /* where you are: the app of this view (its icon, lit with the accent) and its name */
@@ -224,7 +228,9 @@
 :root[data-frame="tint"] .tint-tools { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-05); margin-left: auto; }
 /* in a pane wide enough for it the two side groups share the room equally; narrower, the groups keep their own width */
 @container tint-pane (min-width: 480px) {
-  :root[data-frame="tint"] .tint-start { flex: 1 1 0; min-width: 0; }
+  /* The mock's .bar-l keeps its content's width (no min-width: 0): when the lead's name slides in, the field gives way
+     rather than the name running under the nav. */
+  :root[data-frame="tint"] .tint-start { flex: 1 1 0; }
   :root[data-frame="tint"] .tint-nav { width: var(--tint-nav-w); }
   :root[data-frame="tint"] .tint-tools { flex: 1 1 0; min-width: 0; padding-left: calc(var(--tint-nav-w) + 4px); }
 }

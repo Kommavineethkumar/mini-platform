@@ -7,7 +7,9 @@
 :root[data-frame="ruler"] {
   /* The frame options (state/frameOptions.ts) arrive as --fo-width and --fo-open. */
   --ruler-w: var(--fo-width, 56px); --ruler-open: var(--fo-open, 300px);
-  --ruler-row: 28px; --ruler-pale: var(--x-pale, var(--faint));
+  --ruler-row: 28px; --ruler-pale: var(--x-pale, var(--faint)); --ruler-head-h: 56px;
+  /* The column's top drags the window like the band and pane head beside it: the disclosure starts below them. */
+  --ruler-grip: calc(var(--frame-top, 0px) + var(--ruler-head-h));
   --ruler-ease: cubic-bezier(.2, .8, .2, 1);
   /* frames.css: the stage starts after the closed ruler (the open one goes over the page); the seam is the mock's line. */
   --frame-left: var(--ruler-w); --frame-top: 0px;
@@ -28,9 +30,10 @@
   width: var(--ruler-open);
   box-shadow: 1px 0 0 var(--hair, var(--line)), 40px 0 80px -40px color-mix(in srgb, var(--ink) 20%, transparent);
 }
-/* The disclosure: a button over the closed ruler; behind the rows once it is open, still the place focus returns to. */
+/* The disclosure: a button over the closed ruler below its grip (bare ground that drags the window); behind the rows once it
+   is open, still the place focus returns to. */
 :root[data-frame="ruler"] .ruler-cover {
-  position: absolute; z-index: 1; inset: 0 auto 0 0; width: var(--ruler-w); padding: 0; border: 0; background: none; cursor: pointer;
+  position: absolute; z-index: 1; inset: var(--ruler-grip) auto 0 0; width: var(--ruler-w); padding: 0; border: 0; background: none; cursor: pointer;
 }
 :root[data-frame="ruler"] .ruler[data-open] .ruler-cover { z-index: 0; cursor: default; }
 :root[data-frame="ruler"] .ruler-cover:focus-visible { outline: 2px solid var(--focus-ring, var(--sys-accent)); outline-offset: -2px; }
@@ -107,7 +110,7 @@
 /* ───────────── a pane head: title, the field's line, tools ───────────── */
 :root[data-frame="ruler"] .ruler-head {
   container: ruler-head / inline-size; display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--sp-4);
-  --ruler-head-h: 56px; min-width: 0; min-height: var(--ruler-head-h); background: var(--ground);
+  min-width: 0; min-height: var(--ruler-head-h); background: var(--ground);
 }
 :root[data-frame="ruler"] .ruler-ttl {
   flex: 1 1 0; display: flex; align-items: baseline; min-width: 0; height: var(--ruler-head-h); margin: 0 0 0 var(--sp-6);

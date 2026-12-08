@@ -139,7 +139,13 @@
   :root[data-frame="leaf"] .leaf-strip {
     position: absolute; z-index: 6; left: var(--safe-left, 0px); top: var(--safe-top, 0px); bottom: var(--safe-bottom, 0px);
     display: flex; justify-content: center; width: var(--leaf-strip); padding-top: calc(8px + var(--frame-traffic-top, 0px));
-    background: var(--ground); box-shadow: inset -1.5px 0 0 color-mix(in srgb, var(--sys-accent) 78%, transparent);
+    background: var(--ground);
+  }
+  /* The margin line at the strip's right edge, drawn from below macOS's window buttons: the 44px strip is narrower than their
+     room, so a full-height line would run through the yellow button (from the top elsewhere, as the mock). */
+  :root[data-frame="leaf"] .leaf-strip::before {
+    content: ""; position: absolute; top: var(--frame-traffic-top, 0px); bottom: 0; right: 0; width: 1.5px; pointer-events: none;
+    background: color-mix(in srgb, var(--sys-accent) 78%, transparent);
   }
   :root[data-frame="leaf"] .leaf-ib.leaf-cover { --hit: 44px; --draw: 44px; color: var(--muted); }
   :root[data-frame="leaf"] .leaf-cover[aria-expanded="true"] { color: var(--sys-accent); }

@@ -1724,16 +1724,24 @@ const tintPaneProblems = (p, i, ground) => {
   return problems;
 };
 
-/** The pill's centre against the strip's, one entry per drawn strip. */
+/** The pill's centre against the strip's, one entry per drawn strip, and whether the lead's group runs into the nav. The pill
+ *  is centred while the lead's group fits its half; when the group needs more (a finger's 44px lead and sidebar button in a
+ *  narrow pane), it keeps its content's width as the mock's .bar-l does and the field gives way to the right: `full` says so. */
 const tintPillsOff = (page) => page.evaluate(() => [...document.querySelectorAll('.shell .tint-strip')].filter((el) => el.getClientRects().length > 0).map((s) => {
   const f = s.querySelector('.tint-field .bb-pill');
   if (!f) return null;
   const a = s.getBoundingClientRect(); const b = f.getBoundingClientRect();
-  return { off: (b.left + b.right) / 2 - (a.left + a.right) / 2, w: b.width, strip: Math.round(a.width) };
+  const start = s.querySelector('.tint-start'); const nav = s.querySelector('.tint-nav button, .tint-nav .ib');
+  const sr = start?.getBoundingClientRect();
+  const full = !!sr && sr.width <= start.scrollWidth + 0.5;
+  const ends = start ? Math.max(...[...start.querySelectorAll('*')].map((e) => e.getBoundingClientRect()).filter((r) => r.width > 0).map((r) => r.right)) : -Infinity;
+  const spill = nav ? ends - nav.getBoundingClientRect().left : 0;
+  return { off: (b.left + b.right) / 2 - (a.left + a.right) / 2, w: b.width, strip: Math.round(a.width), full, spill };
 }).filter(Boolean));
 const tintPillProblems = (pills, where) => {
   if (!pills.length) return [`no strip has an address pill (${where})`];
-  return pills.filter((f) => Math.abs(f.off) > 2).map((f) => `a strip's address pill is ${Math.round(f.off)} px off the strip's centre (${where}; pill ${Math.round(f.w)} wide, strip ${f.strip})`);
+  const spills = pills.filter((f) => f.spill > 0.5).map((f) => `a strip's lead group runs ${Math.round(f.spill)} px under the nav (${where}; strip ${f.strip})`);
+  return [...spills, ...pills.filter((f) => Math.abs(f.off) > 2 && !(f.full && f.off > 0)).map((f) => `a strip's address pill is ${Math.round(f.off)} px off the strip's centre (${where}; pill ${Math.round(f.w)} wide, strip ${f.strip})`)];
 };
 /** The nav's width is its buttons' own (three, with their gaps and the band's 2 px margin), so the padding that balances the right group is exact:
  *  measured from the first button's left to the last one's right, because the band's own box shrinks to the nav and would hide a spill. */
@@ -2029,10 +2037,11 @@ const installChromeFinder = (chrome) => {
   });
 };
 
-const labUrl = ({ pack, dark = false, panes, working = false, material, mac = false }) => {
+const labUrl = ({ pack, dark = false, panes, working = false, material, mac = false, resume = false }) => {
   const q = new URLSearchParams();
   if (pack) q.set('pack', pack);
   if (mac) q.set('mac', '1');
+  if (resume) q.set('resume', '1');
   if (dark) q.set('dark', '1');
   if (panes !== undefined) q.set('panes', String(panes));
   if (working) q.set('working', '1');
@@ -2597,6 +2606,91 @@ async function fullScreenReleasesRoom(page, pack) {
   return problems;
 }
 
+/**
+ * Where macOS draws the window buttons (crates/mini-desktop/src/macos.rs place_traffic_lights: three 14px buttons from x 16,
+ * 20px apart, centred 25px down), so the rect 16..70 × 18..32 at the window's top-left. Under the lab's mac=1, in each state
+ * that moves the stage or the chrome next to that corner (the window wide and narrow, Tint's side panel hidden, the
+ * "Restored N panes" strip shown), nothing the page paints may meet it: no visible text, and no pixel that differs from the
+ * ground the corner shows (a rule, an icon, a field), which catches lines drawn by pseudo-elements and box-shadows. And the
+ * strip left of the buttons (x 6, y 25) must be bare: chrome that drags the window, or the window's own ground; never a
+ * control (Ruler's disclosure once covered its whole column, so the column could not drag the window).
+ */
+const LIGHTS = { x: 16, y: 18, w: 54, h: 14 };
+async function cornerProblems(page, label) {
+  const problems = [];
+  await twoFrames(page);
+  const words = await page.evaluate(({ x, y, w, h }) => {
+    const hit = [];
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      if (!n.textContent.trim() || n.parentElement?.closest('.lab-bar, [hidden], [inert], .vh, .sr-only')) continue;
+      const cs = getComputedStyle(n.parentElement);
+      if (cs.visibility !== 'visible' || Number(cs.opacity) === 0 || cs.color === 'rgba(0, 0, 0, 0)') continue;
+      const range = document.createRange(); range.selectNodeContents(n);
+      for (const r of range.getClientRects()) {
+        if (r.width && r.height && r.left < x + w && r.right > x && r.top < y + h && r.bottom > y) { hit.push(`"${n.textContent.trim().slice(0, 30)}" at ${Math.round(r.left)},${Math.round(r.top)}`); break; }
+      }
+    }
+    return hit;
+  }, LIGHTS);
+  if (words.length) problems.push(`${label}: text under the window buttons: ${words.slice(0, 3).join('; ')}`);
+  const png = await page.screenshot({ clip: { x: LIGHTS.x, y: LIGHTS.y, width: LIGHTS.w, height: LIGHTS.h }, animations: 'disabled', caret: 'hide' });
+  const odd = await page.evaluate(async (b64) => {
+    const img = new Image(); img.src = `data:image/png;base64,${b64}`; await img.decode();
+    const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+    const g = c.getContext('2d'); g.drawImage(img, 0, 0);
+    const d = g.getImageData(0, 0, c.width, c.height).data;
+    const count = new Map();
+    for (let i = 0; i < d.length; i += 4) { const k = `${d[i]},${d[i + 1]},${d[i + 2]}`; count.set(k, (count.get(k) ?? 0) + 1); }
+    const ground = [...count.entries()].sort((a, b) => b[1] - a[1])[0][0].split(',').map(Number);
+    let off = 0, first = null;
+    for (let i = 0; i < d.length; i += 4) {
+      if (Math.abs(d[i] - ground[0]) + Math.abs(d[i + 1] - ground[1]) + Math.abs(d[i + 2] - ground[2]) > 24) {
+        off++; if (!first) { const p = i / 4; first = `${p % c.width},${Math.floor(p / c.width)} rgb(${d[i]},${d[i + 1]},${d[i + 2]}) on rgb(${ground})`; }
+      }
+    }
+    return off ? `${off} px, first ${first}` : '';
+  }, png.toString('base64'));
+  if (odd) problems.push(`${label}: something is painted under the window buttons (${odd}, offsets inside the button rect)`);
+  const grip = await page.evaluate(() => {
+    const el = document.elementFromPoint(6, 25);
+    if (!el) return 'nothing at 6,25';
+    const ctl = el.closest('button, input, select, textarea, a, [role], [tabindex], [contenteditable], .nodrag');
+    if (ctl) return `${ctl.tagName.toLowerCase()}.${String(ctl.className).split(' ')[0]} sits at 6,25, beside the window buttons, where the chrome should be bare`;
+    // Bare window ground (the shell or the stage itself, e.g. Tint's 8px margin) neither drags nor takes a press; anything else must drag.
+    if (el.matches('.shell, .main, .panes')) return '';
+    return el.closest('[data-window-drag], .frame-band, .pop-bar, .tb') ? '' : `${el.tagName.toLowerCase()}.${String(el.className).split(' ')[0]} at 6,25 does not drag the window`;
+  });
+  if (grip) problems.push(`${label}: ${grip}`);
+  return problems;
+}
+
+async function nothingUnderWindowButtons(page, pack, frame) {
+  const problems = [];
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  for (const resume of [false, true]) {
+    await openLab(page, { pack, mac: true, resume });
+    if (resume && !(await page.evaluate(() => !!document.querySelector('.resume-strip')))) { problems.push('resume=1 did not show the resume strip'); continue; }
+    const tag = resume ? 'restored strip, ' : '';
+    for (const width of [1280, 640]) {
+      await resize(page, width);
+      problems.push(...await cornerProblems(page, `${tag}${width}`));
+      if (frame === 'tint' && width === 1280) {
+        const btn = page.locator('[data-tint-side-btn]').first();
+        if (await btn.count()) {
+          await btn.click();
+          await twoFrames(page);
+          if (await page.evaluate(() => document.documentElement.getAttribute('data-tint-side') !== 'hidden')) problems.push(`${tag}the Sidebar button did not hide Tint's side panel`);
+          else problems.push(...await cornerProblems(page, `${tag}${width} side panel hidden`));
+          await btn.click();
+          await twoFrames(page);
+        } else problems.push('no Tint Sidebar button ([data-tint-side-btn])');
+      }
+    }
+  }
+  return problems;
+}
+
 const selftest = process.env.FRAME_SELFTEST === '1' && process.env.FRAME_SKIP_SELFTEST !== '1';
 let frames = [];
 await withBrowser(selftest ? 'lab probe and classic self-test' : 'lab probe', async (browser) => {
@@ -2620,6 +2714,12 @@ if (selftest) await withBrowser('negative controls', negativeControls);
 
 console.log(`${frames.length} frames`);
 if (process.env.FRAME_SHOTS) mkdirSync(process.env.FRAME_SHOTS, { recursive: true });
-for (const entry of frames) await withBrowser(`pack ${entry.pack}`, (browser) => visitPack(browser, entry));
+for (const entry of frames) {
+  await withBrowser(`pack ${entry.pack}`, (browser) => visitPack(browser, entry));
+  // Its own browser: the corner pass loads the lab four to six times, and a browser here may be closed from outside at about 30 s.
+  await withBrowser(`corner ${entry.pack}`, (browser) => visit(`${entry.pack} 1280 light`, browser, { width: 1280 }, async (page) => {
+    await checksOn(`${entry.pack} 1280 light`, page, { pack: entry.pack }, 1280)('nothing under the window buttons', (p) => nothingUnderWindowButtons(p, entry.pack, entry.frame));
+  }));
+}
 console.log(`frames shard ${PACKS ? PACKS.join(',') : 'all packs'}: ${((Date.now() - STARTED) / 1000).toFixed(1)} seconds`);
 if (failures.length) { console.error(`\n${failures.length} failed:\n${failures.join('\n')}`); process.exit(1); }

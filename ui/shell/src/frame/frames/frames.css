@@ -39,8 +39,18 @@
 :root[data-frame]:not([data-frame="classic"]) .frame-band {
   position: absolute; top: 0; left: var(--frame-left, 0px); right: 0; height: var(--frame-top, 0px); z-index: 1;
 }
-/* The resume strip pushes the stage down by its own height. */
+/* The resume strip pushes the stage down by its own height. It sits at the stage's top-left, so where a frame starts the
+   stage above the bottom of macOS's window buttons (--traffic-h) and left of their room (--frame-traffic-left), e.g. Tint
+   with its side panel hidden or at the narrow width, the strip's text starts after the buttons. The clamp is the gate: 0px
+   when the stage starts below the buttons, off macOS and in full screen (--frame-traffic-left is 0px), or when the stage
+   starts right of the room; otherwise the room left of the stage's edge. */
 :root[data-frame]:not([data-frame="classic"]) .shell .main.has-resume { --frame-resume: var(--resume-h, 36px); }
+:root[data-frame]:not([data-frame="classic"]) .shell .main.has-resume .resume-strip {
+  --frame-resume-clear: clamp(0px,
+    (var(--traffic-h, 0px) - var(--frame-top, 0px) - var(--frame-inset, 0px) - var(--safe-top, 0px)) * 1000,
+    var(--frame-traffic-left, 0px) - var(--frame-left, 0px) - var(--safe-left, 0px));
+  padding-left: max(var(--sp-35), var(--frame-resume-clear));
+}
 /* Liquid Glass keeps its look under Classic only. Under a frame its stage rule (liquid.css, `:root[data-material="liquid"]
    .shell:not([data-stage="full-skin"]) .main`, 0,5,0) would offset the stage by the sidebar's width plus a gap and round it, and
    its pane rules (up to `… .panes[data-cols="1"] > .pane:not([data-dock])`, 0,7,0) would round and clear the panes; so would
