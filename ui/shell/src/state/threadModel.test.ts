@@ -276,6 +276,11 @@ describe("paneMap", () => {
     const rows = [own(BROWSER, "t1", "a", { title: "Docs", state: { active: true } }), own(BROWSER, "t2", "a", { title: "Other tab" }), own(BROWSER, "t3", "b", { title: "Not active" })];
     expect(paneMap(l, "a", rows, name).cells.map((c) => c.title)).toEqual(["Docs", "Browser"]);
   });
+  it("passes the view to the namer, so a core page can go by its own title instead of \"core\"", () => {
+    const l: ShellLayout = { mode: 2, items: [item("a", "core", { viewId: "settings" }), item("b", NOTES)] };
+    const namer = (appId: string, viewId: string) => (appId === "core" ? ({ settings: "Settings" })[viewId] ?? viewId : name(appId));
+    expect(paneMap(l, "a", [], namer).cells.map((c) => c.title)).toEqual(["Settings", "Notes"]);
+  });
 
   describe("paneOf", () => {
     const l: ShellLayout = { mode: 3, items: [item("a", BROWSER), item("b", NOTES), item("c", BROWSER), item("d", "dev.mini.term", { slot: "dock" }), item("h", AGENT)] };

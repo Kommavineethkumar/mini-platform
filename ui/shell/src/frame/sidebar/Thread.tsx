@@ -11,6 +11,7 @@ import { AppIcon, Field, Icon, rovingNext, shortcutTitle, useFlip } from "@mini/
 import { api } from "../../api/client";
 import { accentFor, accentPref, contrastPref } from "../../state/appearance";
 import { appLooks, effectiveLook } from "../../state/appLooks";
+import { pageTitle } from "../../state/pages";
 import { CORE } from "../../state/layout";
 import { appName, entries, folded, lensFor, lensIsAuto, now, setLens, toggleFold } from "../../state/sidebar";
 import { keyOf, pileSubtitle, type Pile, type SbEntry } from "../../state/sidebarModel";
@@ -34,12 +35,15 @@ interface View {
   map: PaneMap;
 }
 
+/** A pane's name in the pane map: a core page goes by its own title ("Settings"), never "core". */
+const paneName = (appId: string, viewId: string) => (appId === CORE ? pageTitle(viewId) : appName(appId));
+
 /** The focused app, which apps are in front and the split. Reads signals: call it while rendering. */
 function viewOf(): View {
   const f = focused.value;
   const appId = f && f.appId !== CORE ? f.appId : null;
   const list = entries.value;
-  return { appId, ctx: appContext(appId, onScreenApps(layout.value), list), map: paneMap(layout.value, f?.id, list, appName) };
+  return { appId, ctx: appContext(appId, onScreenApps(layout.value), list), map: paneMap(layout.value, f?.id, list, paneName) };
 }
 
 /** The app's accent for the Now marker and its bead (its own look, else the global accent); null for the system accent. */
@@ -91,7 +95,7 @@ function LensControl({ appId }: { appId: string | null }) {
 /** One cell of the pane map. Click focuses the pane; a sidebar row dropped on it opens there (the existing sidebar drag and drop). */
 function CellButton({ c, span }: { c: PaneCell; span: PaneMap["span"] }) {
   const [over, setOver] = useState(false);
-  const name = appName(c.appId);
+  const name = c.appId === CORE ? c.title : appName(c.appId);
   const label = [c.dock ? "Dock" : name, c.title !== name ? c.title : "", PANE_LABEL[c.pane]].filter(Boolean).join(", ");
   const drop = (ev: DragEvent) => {
     const src = sbDrag.value;
