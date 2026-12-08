@@ -23,7 +23,7 @@ const { TabStrip } = await import("./TabStrip");
 const { handleSidebarCommand } = await import("../sidebar");
 let root: HTMLElement;
 beforeEach(() => {
-  storage.clear(); cap.mockClear(); live.downloads.value = []; pages.pages.value = {}; pages.audible.value = new Set();
+  storage.clear(); cap.mockClear(); live.downloads.value = []; live.downloadsUnseen.value = 0; pages.pages.value = {}; pages.audible.value = new Set();
   state.tabs.value = { tabs: [], groups: [], activeId: null, rev: 0 };
   root = document.createElement("div"); document.body.append(root);
 });
@@ -90,6 +90,23 @@ it("waits for a dismissal already saving when Downloads reopens", async () => {
   await vi.waitFor(() => expect(read).toHaveBeenCalledWith("browser.downloads"));
   expect(live.downloads.value).toEqual([]);
   expect(storage.get("browser.downloads")).toEqual([]);
+});
+
+it("counts a new download after the closed popover's old history read finishes", async () => {
+  let finish!: (rows: Download[]) => void;
+  const delayed = new Promise<Download[]>(resolve => { finish = resolve; });
+  const read = vi.spyOn(mini.kv, "get").mockImplementationOnce(() => delayed);
+  live.downloadsUnseen.value = 2;
+  await act(async () => { render(<DownloadsPopover x={0} y={0} onClose={() => {}} />, root); });
+  expect(read).toHaveBeenCalledWith("browser.downloads");
+  expect(live.downloadsUnseen.value).toBe(0);
+  await act(() => render(null, root));
+  await act(() => { live.noteDownload({ downloadId: "fresh", state: "completed", suggestedFilename: "new.pdf" }, { private: true }); });
+  expect(live.downloadsUnseen.value).toBe(1);
+  await act(async () => { finish([]); await delayed; await Promise.resolve(); });
+  expect(live.downloadsUnseen.value).toBe(1);
+  await act(async () => { render(<DownloadsPopover x={0} y={0} onClose={() => {}} />, root); });
+  expect(live.downloadsUnseen.value).toBe(0);
 });
 
 it("toggles tab-strip audio, persists state, and exposes mute through the shared context/sidebar commands", async () => {
