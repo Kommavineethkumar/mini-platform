@@ -34,6 +34,7 @@ function parseTask(text: string): { task: string; constraints?: TextConstraints 
 }
 
 export async function teamTurn(p: AgentPlatform, input: TurnInput, ordinaryTurn: (p: AgentPlatform, input: TurnInput) => Promise<TurnResult>): Promise<TurnResult> {
+  const { task, constraints } = parseTask(input.text);
   input = { ...input, options: { ...input.options, hooks: await loadHooksForRun(p, { task: input.runId ?? "team", mode: "read", rules: input.options.permissionRules, scope: input.options.scope ?? input.options.context, signal: input.signal }, input.options.hooks) } };
   let facadeCalls = 0;
   let liveRun: Run | undefined;
@@ -72,7 +73,6 @@ export async function teamTurn(p: AgentPlatform, input: TurnInput, ordinaryTurn:
       let usage: Usage = { inputTokens: 0, outputTokens: 0 };
       let usageIncomplete = false;
       try {
-        const { task, constraints } = parseTask(input.text);
         // The same tools a read-only run of this chat gets (runTurn passes the chat's allowlist and scope): reads only,
         // never the Agent's own actions, and every call runs in the chat's project.
         const readActions = filterActions(await p.listTools(), { mode: "read", memory: false, allowedActions: input.options.allowedActions });

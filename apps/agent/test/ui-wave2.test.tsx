@@ -1020,6 +1020,78 @@ describe("6 · Continue, Retry and Edit & resend", () => {
     } else expect(saved.items).toEqual(original.items);
   });
 
+  it("uses template choices only for the replaced turn when Edit & resend is acknowledged late", async () => {
+    const { c, data } = await setup();
+    const original = chat([user("m1", "Original"), runItem("i1", "r1")],
+      [{ role: "user", content: "Original" }, assistant("Reply of r1.")], { lastRunId: "r1", lastStatus: "done" });
+    const other = chat([user("other-message", "Second chat")],
+      [{ role: "user", content: "Second chat" }], { id: "conv_other", title: "Other" });
+    await seed(c, other);
+    await seed(c, original, [run("r1", { prompt: "Original" })]);
+    c.set({ mode: "full", model: "fake", templates: [{ id: "fixture-template", name: "digest", description: "",
+      createdAt: 1, mode: "read", model: "deep", body: "Summarize the fixture board." }] });
+    const originalSession = c.session;
+    const actual = AgentStore.prototype.saveConversation;
+    let entered!: () => void, release!: () => void;
+    const written = new Promise<void>(resolve => { entered = resolve; });
+    const hold = new Promise<void>(resolve => { release = resolve; });
+    let first = true;
+    vi.spyOn(AgentStore.prototype, "saveConversation").mockImplementation(async function (this: AgentStore, conv, opts) {
+      const saved = await actual.call(this, conv, opts);
+      if (first && conv.id === original.id && conv.items.some(item => item.kind === "user" && item.text.startsWith("Summarize the fixture board."))) {
+        first = false; entered(); await hold;
+      }
+      return saved;
+    });
+    const editing = c.editAndResend("m1", "/digest current");
+    await Promise.race([written, editing]);
+    try {
+      expect((data.get("conv:conv_1") as Conversation).items.some(i => i.kind === "user" && i.text.startsWith("Summarize the fixture board."))).toBe(true);
+      expect(await c.open(other.id)).toBe(true);
+    } finally { release(); }
+    expect(await editing).toBe(true);
+    await originalSession.idle();
+    expect(c.state.conv?.id).toBe(other.id);
+    expect(c.state.mode).toBe("full");
+    expect(c.state.model).toBe("fake");
+    expect((data.get("conv:conv_other") as Conversation).items).toEqual(other.items);
+    const saved = (data.get("conv:conv_1") as Conversation).items.find(i => i.kind === "run");
+    expect(saved?.kind === "run" && await c.store.getRun(saved.runId)).toMatchObject({ mode: "read", model: "deep" });
+  });
+
+  it("leaves both chat and model choice intact if a resend template's model is unavailable", async () => {
+    const { c, data } = await setup();
+    const original = chat([user("m1", "Original"), runItem("i1", "r1")],
+      [{ role: "user", content: "Original" }, assistant("Reply of r1.")], { lastRunId: "r1", lastStatus: "done" });
+    await seed(c, original, [run("r1", { prompt: "Original" })]);
+    c.set({ model: "fake", templates: [{ id: "fixture-template", name: "digest", description: "",
+      createdAt: 1, model: "missing::model", body: "Summarize the fixture board." }] });
+    expect(await c.editAndResend("m1", "/digest")).toBe(false);
+    expect(c.state.error).toContain("model is not available");
+    expect(c.state.model).toBe("fake");
+    expect((data.get("conv:conv_1") as Conversation).items).toEqual(original.items);
+  });
+
+  it.each(["team:", "team: Compare the fixture notes"])("validates a team Edit & resend before touching the original (%s)", async prompt => {
+    const { c, data } = await setup();
+    const original = chat([user("m1", "Original"), runItem("i1", "r1")],
+      [{ role: "user", content: "Original" }, assistant("Reply of r1.")], { lastRunId: "r1", lastStatus: "done" });
+    await seed(c, original, [run("r1", { prompt: "Original" })]);
+    const sess = c.session;
+    const result = await c.editAndResend("m1", prompt);
+    await sess.idle();
+    const saved = data.get("conv:conv_1") as Conversation;
+    if (prompt === "team:") {
+      expect(result).toBe(false);
+      expect(saved.items).toEqual(original.items);
+    } else {
+      expect(result).toBe(true);
+      expect(saved.items.filter(i => i.kind === "user").map(i => i.text)).toEqual([prompt]);
+      const item = saved.items.find(i => i.kind === "run");
+      expect(item?.kind === "run" && await c.store.getRun(item.runId)).toMatchObject({ mode: "read", status: "done" });
+    }
+  });
+
   it("Edit & resend works on a chat whose images storage let go of, and leaves no placeholder behind", async () => {
     const { c, data } = await setup();
     await seed(c, chat([user("m1", "Look at this", [{ kind: "image", label: "shot.png" }]), runItem("i1", "r1"), user("m2", "And now?"), runItem("i2", "r2")], [

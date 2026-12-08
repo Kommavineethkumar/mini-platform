@@ -455,9 +455,8 @@ export class AgentSession {
   }
 
   /** A one-shot reviewed edit is never entered into the replayable message queue. */
-  startReviewedEdit(text: string, attachments: ContextAttachment[], edit: ReviewedEdit): Promise<boolean> {
+  startReviewedEdit(text: string, attachments: ContextAttachment[], edit: ReviewedEdit, options = this.options()): Promise<boolean> {
     if (this.drainP || this.state.running || this.state.queue.length || this.state.conversationId !== edit.conversationId || !edit.stillHere()) return Promise.resolve(false);
-    const options = this.options();
     const message: Queued = { id: `edit_${globalThis.crypto.randomUUID()}`, text, attachments, interactionMode: options.interactionMode };
     this.failed = false;
     return new Promise(resolve => {
