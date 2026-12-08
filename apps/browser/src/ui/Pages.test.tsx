@@ -18,6 +18,7 @@ vi.mock("../mini", () => ({
 
 const S = await import("../state");
 const P = await import("./Pages");
+const { mini } = await import("../mini");
 const { parseBookmarkHtml, mergeBookmarkImport, safeBookmarkUrl, IMPORT_MAX } = await import("../core/bookmarkImport");
 const { emptyBookmarks } = await import("../core/bookmarks");
 
@@ -320,6 +321,50 @@ describe("StartPage", () => {
     expect(btn("Import bookmarks…")).toBeUndefined();
     await type("example.org");
     expect(onOpen).toHaveBeenCalledWith("https://example.org/");
+  });
+
+  it("keeps the new folder name in the field until one bookmark write is confirmed", async () => {
+    await act(() => { render(<P.BookmarksPage onOpen={onOpen} />, root); });
+    const input = q<HTMLInputElement>('input[placeholder="New folder"]')!;
+    await act(() => { input.value = "Research backlog"; input.dispatchEvent(new Event("input", { bubbles:true })); });
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const originalSet = mini.kv.set;
+    const saving = vi.spyOn(mini.kv, "set").mockImplementation(async (key, value) => { await gate; await originalSet(key, value); });
+    try {
+      const add = byLabel("Add folder")!;
+      await act(() => {
+        input.dispatchEvent(new KeyboardEvent("keydown", { key:"Enter", bubbles:true }));
+        add.click();
+      });
+      await vi.waitFor(() => expect(saving).toHaveBeenCalledTimes(1));
+      expect(input.value).toBe("Research backlog");
+      expect(byLabel("Delete folder Research backlog")).toBeNull();
+    } finally {
+      await act(async () => { release(); await gate; });
+      saving.mockRestore();
+    }
+    await vi.waitFor(() => expect(input.value).toBe(""));
+    expect(byLabel("Delete folder Research backlog")).not.toBeNull();
+    expect(S.bookmarks.value.folders).toHaveLength(1);
+  });
+
+  it("does not show a folder that failed to save and lets the user retry its name", async () => {
+    await act(() => { render(<P.BookmarksPage onOpen={onOpen} />, root); });
+    const input = q<HTMLInputElement>('input[placeholder="New folder"]')!;
+    await act(() => { input.value = "Retry this folder"; input.dispatchEvent(new Event("input", { bubbles:true })); });
+    const saving = vi.spyOn(mini.kv, "set").mockRejectedValueOnce(new Error("Write denied"));
+    try {
+      await act(() => byLabel("Add folder")!.click());
+      await vi.waitFor(() => expect(q('[role="alert"]')?.textContent).toContain("Couldn’t save the folder"));
+      expect(S.bookmarks.value.folders).toEqual([]);
+      expect(input.value).toBe("Retry this folder");
+      expect(byLabel("Delete folder Retry this folder")).toBeNull();
+      await act(() => byLabel("Add folder")!.click());
+      await vi.waitFor(() => expect(byLabel("Delete folder Retry this folder")).not.toBeNull());
+      expect(input.value).toBe("");
+      expect(saving).toHaveBeenCalledTimes(2);
+    } finally { saving.mockRestore(); }
   });
 
   it("puts Import bookmarks… in the Bookmarks page header", async () => {

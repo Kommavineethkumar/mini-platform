@@ -286,6 +286,9 @@ export function HistoryPage({ onOpen }: { onOpen(url: string, profile?: string):
 export function BookmarksPage({ onOpen }: { onOpen(url: string): void }) {
   const [folder, setFolder] = useState<string | "all" | "none">("all");
   const [name, setName] = useState("");
+  const [creating, setCreating] = useState(false);
+  const [folderProblem, setFolderProblem] = useState("");
+  const creatingFolder = useRef(false);
   const b = bookmarks.value;
   const items = b.items.filter((x) => folder === "all" || (folder === "none" ? !x.folder : x.folder === folder));
   const nav = (id: string | "all" | "none", label: string, count: number) => (
@@ -293,7 +296,23 @@ export function BookmarksPage({ onOpen }: { onOpen(url: string): void }) {
       <Icon name={id === "all" ? "bookmark" : "folder"} size={14} /><span class="t">{label}</span><span class="muted" style={{ fontSize: 11.5 }}>{count}</span>
     </button>
   );
-  const addFolder = () => { if (!name.trim()) return; const n = name; setName(""); void mutateBookmarks((s) => bm.addFolder(s, uid("f"), n)); };
+  const addFolder = async () => {
+    if (creatingFolder.current || !name.trim()) return;
+    creatingFolder.current = true;
+    setCreating(true);
+    setFolderProblem("");
+    const id = uid("f");
+    try {
+      const next = await mutateBookmarks(s => bm.addFolder(s, id, name));
+      if (next.folders.some(f => f.id === id)) setName("");
+      else setFolderProblem("A folder with that name already exists.");
+    } catch {
+      setFolderProblem("Couldn’t save the folder. The name is still in the field.");
+    } finally {
+      creatingFolder.current = false;
+      setCreating(false);
+    }
+  };
   return (
     <div class="int"><div class="int-in" style={{ maxWidth: 960 }}>
       <PageHead icon="bookmark" title="Bookmarks" count={b.items.length} sub="mini://bookmarks" right={<ImportBookmarksButton />} />
@@ -307,7 +326,12 @@ export function BookmarksPage({ onOpen }: { onOpen(url: string): void }) {
               <IconButton icon="trash" label={`Delete folder ${f.name}`} size={13} onClick={() => { if (folder === f.id) setFolder("all"); void mutateBookmarks((s) => bm.removeFolder(s, f.id)); }} />
             </div>
           ))}
-          <div style={{ marginTop: 8 }}><Field value={name} onInput={setName} placeholder="New folder" onEnter={addFolder} trailing={<IconButton icon="plus" label="Add folder" onClick={addFolder} />} /></div>
+          <div style={{ marginTop: 8 }}>
+            <Field value={name} onInput={setName} placeholder="New folder" disabled={creating}
+              onEnter={() => void addFolder()} trailing={<IconButton icon="plus" label="Add folder" disabled={creating || !name.trim()} onClick={() => void addFolder()} />} />
+            {creating && <p role="status">Saving folder…</p>}
+            {folderProblem && <p role="alert">{folderProblem}</p>}
+          </div>
         </nav>
         <div style={{ flex: 1, minWidth: 0 }}>
           {!items.length && <Empty icon="bookmark" title="No bookmarks here" sub="Use the star in the address bar to bookmark the page you're on." />}
