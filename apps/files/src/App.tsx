@@ -101,6 +101,8 @@ export function App() {
   const rootRef = useRef<HTMLDivElement>(null);
   const checkpointAction = useRef<() => Promise<void>>(async () => {});
   const previewRequest = useRef(0);
+  const diffRequest = useRef(0);
+  const checkpointListRequest = useRef(0);
   const narrow = isNarrowWidth || mini.view.slot === "sidebar-panel";
 
   const dirty = edit && !!preview && draft !== (rawText(preview) ?? "");
@@ -125,9 +127,25 @@ export function App() {
     } catch (e) { if (request === previewRequest.current) { setPreview(null); setError(explain(e)); } }
   }, [guard]);
   const loadCheckpointList = useCallback(async (filePath?: string) => {
-    try { const result = await api.checkpoints(filePath); setCheckpointRows(result.checkpoints); setDiffText(""); setInspectId(CURRENT_ID); }
-    catch (e) { setError(explain(e)); }
+    const request = ++checkpointListRequest.current;
+    diffRequest.current++;
+    setCheckpointRows([]);
+    setDiffText("");
+    setInspectId(CURRENT_ID);
+    try {
+      const result = await api.checkpoints(filePath);
+      if (request === checkpointListRequest.current) setCheckpointRows(result.checkpoints);
+    } catch (e) {
+      if (request === checkpointListRequest.current) setError(explain(e));
+    }
   }, []);
+  const closeCheckpoints = () => {
+    checkpointListRequest.current++;
+    diffRequest.current++;
+    setDiffText("");
+    setInspectId(CURRENT_ID);
+    setCheckpointOpen(false);
+  };
 
   useEffect(() => {
     let initialFile = "";
@@ -245,9 +263,16 @@ export function App() {
     finally { setBusy(false); }
   };
   const inspectCheckpoint = async (id: string) => {
+    const request = ++diffRequest.current;
     setInspectId(id);
-    if (id === CURRENT_ID) { setDiffText(""); return; }
-    try { const d = await api.diff(id); setDiffText(d.diff); } catch (e) { setError(explain(e)); }
+    setDiffText("");
+    if (id === CURRENT_ID) return;
+    try {
+      const result = await api.diff(id);
+      if (request === diffRequest.current) setDiffText(result.diff);
+    } catch (e) {
+      if (request === diffRequest.current) setError(explain(e));
+    }
   };
   const askRestore = (id: string) => { const cp = checkpointRows.find((row) => row.id === id); if (cp) setRestoreTarget(cp); };
   const timeline = useMemo(() => rewindItems(checkpointRows, selection), [checkpointRows, selection]);
@@ -271,7 +296,7 @@ export function App() {
     const key = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "p") { event.preventDefault(); filterRef.current?.focus(); filterRef.current?.select(); }
       if ((event.metaKey || event.ctrlKey) && event.shiftKey && event.key.toLowerCase() === "z") { event.preventDefault(); openCheckpoints(); }
-      if (event.key === "Escape" && checkpointOpen) setCheckpointOpen(false);
+      if (event.key === "Escape" && checkpointOpen) closeCheckpoints();
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
@@ -332,7 +357,7 @@ export function App() {
     </div>
     {pendingNav && <Dialog title="Discard unsaved changes?" sub="You have edits that are not saved. Leaving now loses them." onClose={() => setPendingNav(null)} footer={<><Button onClick={() => setPendingNav(null)}>Keep editing</Button><Button kind="danger" onClick={discardAndGo}>Discard changes</Button></>} />}
     {nameDialog && <Dialog title={nameDialog.mode === "create" ? "New file" : `Rename ${nameDialog.target.split("/").at(-1)}`} sub={nameDialog.mode === "create" ? `Created in ${path || "the workspace root"}.` : "Enter a new name; it stays in the same folder."} onClose={() => setNameDialog(null)} footer={<><Button onClick={() => setNameDialog(null)}>Cancel</Button><Button kind="primary" onClick={() => void submitName()}>{nameDialog.mode === "create" ? "Create file" : "Rename"}</Button></>}><input class="name-input" aria-label="Name" value={nameValue} ref={nameRef} onInput={(e) => { setNameValue(e.currentTarget.value); setNameError(""); }} onKeyDown={(e) => { if (e.key === "Enter") void submitName(); }} />{nameError && <div class="error-note" role="alert"><Icon name="warn" size={13} />{nameError}</div>}</Dialog>}
-    {checkpointOpen && <Sheet title="Checkpoints / Rewind" sub={selection ? basename(selection) : "Workspace snapshots"} onClose={() => setCheckpointOpen(false)} footer={selection ? <Button kind="primary" icon="plus" onClick={() => void createCheckpoint()}>Create checkpoint</Button> : undefined}>
+    {checkpointOpen && <Sheet title="Checkpoints / Rewind" sub={selection ? basename(selection) : "Workspace snapshots"} onClose={closeCheckpoints} footer={selection ? <Button kind="primary" icon="plus" onClick={() => void createCheckpoint()}>Create checkpoint</Button> : undefined}>
       {timeline.length > 0 && <div class="rewind-wrap"><RewindScrubber items={timeline} value={inspectId} onChange={(id) => void inspectCheckpoint(id)} onRestore={askRestore} label={selection ? `Checkpoints of ${basename(selection)}` : "Workspace checkpoints"} restoreLabel="Restore" /></div>}
       <div class="checkpoint-list">{checkpointRows.map((cp) => <article key={cp.id} class={`checkpoint-card${inspectId === cp.id ? " inspected" : ""}`}><button class="checkpoint-main" aria-pressed={inspectId === cp.id} onClick={() => void inspectCheckpoint(cp.id)}><Icon name="history"/><span><strong>{cp.label}</strong><small>{cp.path} · {formatBytes(cp.size)} · {new Date(cp.createdAt).toLocaleString()}</small></span></button><Button size="sm" onClick={() => setRestoreTarget(cp)}>Restore</Button></article>)}{!checkpointRows.length && <div class="empty-list"><span class="empty-icon" aria-hidden="true"><Icon name="history" size={20}/></span><strong>No checkpoints yet</strong><span>Create one before changing a file. Files also checkpoints automatically before writes.</span></div>}</div>
       {diffText && <section class="diff-panel" aria-label="Checkpoint difference"><strong>Checkpoint comparison</strong><pre>{diffText}</pre></section>}

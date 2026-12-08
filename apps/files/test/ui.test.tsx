@@ -335,3 +335,57 @@ describe("Files chrome in and out of Mini's shell", () => {
     expect(bar.textContent).toContain("1 items");
   });
 });
+
+it("does not replace the selected checkpoint comparison with a slower one", async () => {
+  apiMocks.checkpoints.mockResolvedValueOnce({ checkpoints: CPS });
+  let release!: (result: Awaited<ReturnType<typeof apiMocks.diff>>) => void;
+  apiMocks.diff.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
+  await mount();
+  await act(async () => { host.querySelector<HTMLButtonElement>('[aria-label="Open checkpoints"]')!.click(); });
+  const card = (label: string) => [...host.querySelectorAll<HTMLButtonElement>(".checkpoint-main")].find(button => button.textContent?.includes(label))!;
+  await act(async () => { card("Before write").click(); });
+  await act(async () => { card("Manual checkpoint").click(); });
+  await vi.waitFor(() => expect(host.querySelector('[aria-label="Checkpoint difference"]')?.textContent).toContain("old line from cp_b"));
+  await act(async () => { release({ diff: "Outdated older comparison", checkpoint: {}, currentExists: true }); });
+  expect(card("Manual checkpoint").getAttribute("aria-pressed")).toBe("true");
+  expect(host.querySelector('[aria-label="Checkpoint difference"]')?.textContent).toContain("old line from cp_b");
+  expect(host.textContent).not.toContain("Outdated older comparison");
+});
+
+it.each(["Current file", "Close and reopen"])("discards an old checkpoint response after %s", async action => {
+  apiMocks.checkpoints.mockResolvedValueOnce({ checkpoints: CPS });
+  if (action === "Close and reopen") apiMocks.checkpoints.mockResolvedValueOnce({ checkpoints: CPS });
+  let reject!: (reason: Error) => void;
+  apiMocks.diff.mockImplementationOnce(() => new Promise((_resolve, fail) => { reject = fail; }));
+  await mount();
+  const open = () => host.querySelector<HTMLButtonElement>('[aria-label="Open checkpoints"]')!;
+  await act(async () => { open().click(); });
+  await act(async () => { host.querySelector<HTMLButtonElement>(".checkpoint-main")!.click(); });
+  if (action === "Current file") {
+    const slider = host.querySelector('.mk-rewind [role="slider"]')!;
+    await act(async () => { slider.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true })); });
+  } else {
+    const close = host.querySelector<HTMLButtonElement>('[role="dialog"] [aria-label="Close"]')!;
+    await act(async () => { close.click(); });
+    expect(host.querySelector(".mk-rewind")).toBeNull();
+    await act(async () => { open().click(); });
+  }
+  await act(async () => { reject(new Error("Outdated checkpoint error")); });
+  expect(host.querySelector('[aria-label="Checkpoint difference"]')).toBeNull();
+  expect(host.textContent).not.toContain("Outdated checkpoint error");
+});
+
+it("keeps the reopened checkpoint list when the previous list arrives late", async () => {
+  let finish!: (value: Awaited<ReturnType<typeof apiMocks.checkpoints>>) => void;
+  apiMocks.checkpoints.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+    .mockResolvedValueOnce({ checkpoints: [CPS[1]!] });
+  await mount();
+  const open = () => host.querySelector<HTMLButtonElement>('[aria-label="Open checkpoints"]')!;
+  await act(async () => { open().click(); });
+  await act(async () => { host.querySelector<HTMLButtonElement>('[role="dialog"] [aria-label="Close"]')!.click(); });
+  await act(async () => { open().click(); });
+  await vi.waitFor(() => expect(host.querySelector(".checkpoint-main")?.textContent).toContain("Manual checkpoint"));
+  await act(async () => { finish({ checkpoints: [CPS[0]!] }); });
+  expect(host.querySelector(".checkpoint-main")?.textContent).toContain("Manual checkpoint");
+  expect(host.querySelector(".checkpoint-list")?.textContent).not.toContain("Before write");
+});
