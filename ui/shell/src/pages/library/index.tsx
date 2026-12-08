@@ -118,7 +118,7 @@ export function LibraryPage(props: PageProps) {
     <Page>
       <Body max={1180}>
         <PageHead icon="grid" title="Library" sub="Apps you can add to Mini"
-          right={<div style={{ display: "flex", gap: "var(--sp-2)" }}>
+          right={<div class="lib-actions" style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2)", minWidth: 0, maxWidth: "100%" }}>
             <Button icon="upload" onClick={() => setFileDlg(true)}>Install from file...</Button>
             <Button icon="send" onClick={() => setPublishDlg(true)}>Publish...</Button>
             <Button icon="list" onClick={() => setListings({})}>My listings</Button>

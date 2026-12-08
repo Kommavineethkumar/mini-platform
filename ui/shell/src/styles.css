@@ -337,7 +337,7 @@ button { -webkit-tap-highlight-color: transparent; }
 .set-responsive { flex: 1; min-width: 0; min-height: 0; display: flex; container-type: inline-size; }
 @container (max-width: 620px) {
   .set-layout { flex-direction: column; }
-  .set-layout > nav { width: 100% !important; max-height: min(190px, max(96px, 45%)); border-right: 0 !important; border-bottom: 1px solid var(--hair); }
+  .set-layout > nav { width: 100% !important; max-height: min(240px, max(120px, 45%)); border-right: 0 !important; border-bottom: 1px solid var(--hair); }
   .set-layout .set-hits { max-height: 84px; overflow-y: auto; }
   .set-layout > nav:has(.set-hits) .set-title { display: none; }
   .set-layout .set-row { flex-wrap: wrap; gap: var(--sp-2); }

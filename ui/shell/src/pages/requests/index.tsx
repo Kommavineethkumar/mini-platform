@@ -1,5 +1,5 @@
 // Requests (A3): one inbox for everything that needs a decision, with the who -> agent -> resource chain.
-import { useEffect, useMemo, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ApprovalRequest } from "@mini/types";
 import { Badge, Banner, Button, Empty, ErrorNote, Field, Icon, KV, Pill, Segmented, Select, Tile, textPx } from "@mini/kit";
 import { api } from "../../api/client";
@@ -39,6 +39,12 @@ export function RequestsPage(props: PageProps) {
   const groups = useMemo(() => decidedGroups(all, now), [all, Math.floor(now / 60_000)]);
   const rows = tab === "waiting" ? pending : groups.flatMap((g) => g.items);
   const current = all.find((r) => r.id === sel) ?? rows[0];
+  // Below NARROW_PX (a third or half pane, a phone) there is no room for two columns: the page shows the list, and a
+  // picked request replaces it with a Back control (B13).
+  const box = useRef<HTMLDivElement>(null);
+  const narrow = useNarrow(box);
+  const showList = !narrow || sel === undefined;
+  const showDetail = !narrow || sel !== undefined;
 
   useEffect(() => {
     if (routeId) {
@@ -50,8 +56,8 @@ export function RequestsPage(props: PageProps) {
 
   return (
     <Page>
-      <div style={{ flex: 1, minHeight: 0, display: "flex" }}>
-        <div style={{ width: 360, flex: "none", borderRight: "1px solid var(--hair)", display: "flex", flexDirection: "column", minHeight: 0 }}>
+      <div ref={box} data-narrow={narrow ? "" : undefined} style={{ flex: 1, minHeight: 0, display: "flex" }}>
+        {showList && <div style={{ width: narrow ? "100%" : 360, flex: narrow ? 1 : "none", minWidth: 0, borderRight: narrow ? 0 : "1px solid var(--hair)", display: "flex", flexDirection: "column", minHeight: 0 }}>
           <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", padding: "var(--sp-4) var(--sp-4) var(--sp-25)" }}>
             <h1 class="t-head" style={{ margin: 0 }}>Requests</h1>
             <Badge>{String(pending.length).padStart(2, "0")}</Badge>
@@ -73,13 +79,14 @@ export function RequestsPage(props: PageProps) {
                 </div>
               ))}
           </div>
-        </div>
-        <div style={{ flex: 1, minWidth: 0, minHeight: 0, overflow: "auto" }}>
+        </div>}
+        {showDetail && <div style={{ flex: 1, minWidth: 0, minHeight: 0, overflow: "auto" }}>
+          {narrow && <div style={{ padding: "var(--sp-3) var(--sp-4) 0" }}><Button icon="left" onClick={() => setSel(undefined)}>Requests</Button></div>}
           {current
             ? <Detail key={current.id} r={current} names={names} now={now} orgOf={(id) => orgName(tree.data, id.replace(/^org:/, ""))}
                 onDecided={(msg) => { props.toast(msg); setSel(undefined); void list.reload(); }} />
-            : <div style={{ paddingTop: 80 }}><Empty icon="shield" title="Select a request" sub="Pick one on the left to see who is asking and what happens if you allow it." /></div>}
-        </div>
+            : <div style={{ paddingTop: "var(--req-empty-top, 58px)" }}><Empty icon="shield" title="Select a request" sub="Pick one on the left to see who is asking and what happens if you allow it." /></div>}
+        </div>}
       </div>
     </Page>
   );
@@ -250,4 +257,18 @@ function QuestionForm({ q, busy, error, onAnswer, onCancel }: { q: NonNullable<R
       {!q.allowText && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{PASSWORD_NOTE} Sign in on the page itself.</div>}
     </div>
   );
+}
+
+export const NARROW_PX = 640;
+/** True while the element is narrower than NARROW_PX. Starts from the window width so the first paint is close. */
+function useNarrow(ref: { current: HTMLElement | null }): boolean {
+  const [narrow, setNarrow] = useState(() => typeof window !== "undefined" && window.innerWidth < NARROW_PX);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => setNarrow(el.clientWidth > 0 && el.clientWidth < NARROW_PX));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return narrow;
 }

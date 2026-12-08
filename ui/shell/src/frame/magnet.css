@@ -125,3 +125,6 @@
   .sb-drag-ghost .hint { color: CanvasText; }
   .pane.attaching { animation: none; }
 }
+.lab-demo-wrap { margin: 0 0 18px; }
+.lab-demo-wrap > figcaption { font-size: var(--fs-sm); margin-bottom: var(--sp-15); }
+.lab-demo-wrap > .lab-demo { margin: 0; }

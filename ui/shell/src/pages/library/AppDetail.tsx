@@ -68,7 +68,7 @@ export function AppDetail(props: {
       )}
       <KV keyWidth={110} rows={[
         ["Publisher", e.publisher],
-        ["Category", e.category],
+        ["Category", e.category ? e.category[0].toUpperCase() + e.category.slice(1) : "Other"],
         ["From", e.source === "local" ? "Built into Mini" : "A connected portal"],
         ["Where", e.availability === "required" ? "Required here" : e.scopeKind === "public" ? "Everyone" : e.scopeKind],
       ]} />
