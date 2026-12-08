@@ -30,7 +30,13 @@ function assigneeName(t: OrgTask): string {
   return isBotTask(t) ? `${t.assigneeLabel ?? "A bot"} (bot)` : t.assigneeLabel || "Someone";
 }
 
-export function ProjectSheet({ row, tasks, today, initialTab, onClose, onChanged }: { row: ProjectRow; tasks: OrgTask[]; today: string; initialTab?: string; onClose: () => void; onChanged: () => Promise<void> }) {
+type ProjectSheetProps = { row: ProjectRow; tasks: OrgTask[]; today: string; initialTab?: string; onClose: () => void; onChanged: () => Promise<void> };
+export function ProjectSheet(props: ProjectSheetProps) {
+  const s = useSession();
+  return <ProjectView key={JSON.stringify([s.account, s.org.id, props.row.workspaceId, props.row.projectId])} {...props} />;
+}
+
+function ProjectView({ row, tasks, today, initialTab, onClose, onChanged }: ProjectSheetProps) {
   const s = useSession();
   const isProject = row.kind === "project" && !!row.projectId;
   const [tab, setTab] = useState<Tab>(isProject ? tabFrom(initialTab) ?? "home" : "overview");

@@ -79,3 +79,30 @@ it("posts a project check-in only once and locks its reviewed contents until the
   await advance(0);
   expect(onChanged).toHaveBeenCalledTimes(1);
 });
+
+it("requires a fresh check-in after the sheet switches to another project", async () => {
+  const sharedName = "Weekly review";
+  const workspaces: MeWorkspace[] = [
+    { id:"ws_1", name:"Engineering", role:"admin", projects:[{ id:"p1", name:sharedName, role:"manager" }] },
+    { id:"ws_2", name:"Support", role:"admin", projects:[{ id:"p2", name:sharedName, role:"manager" }] },
+  ];
+  const rows = rollupProjects({ workspaces, tasks:[], meId:"u1", today:"2026-12-08", orgAdmin:true });
+  const draw = (id: string) => act(() => render(h(ProjectSheet, { row:rows.find(row => row.projectId === id)!, initialTab:"updates",
+    tasks:[], today:"2026-12-08", onClose:() => {}, onChanged:async () => {} }), root));
+  const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label)!;
+  const begin = () => act(() => button("Post the first check-in").click());
+  const fill = (value: string) => act(() => { const input = root.querySelector("textarea")!; input.value = value; input.dispatchEvent(new Event("input", { bubbles:true })); });
+  await draw("p1"); await advance(0);
+  await begin();
+  await fill("Private draft for engineering");
+  await draw("p2"); await advance(0);
+  expect(root.textContent).not.toContain("Private draft for engineering");
+  expect(root.querySelector("textarea")).toBeNull();
+  expect(spy.postCheckIn).not.toHaveBeenCalled();
+  await begin();
+  expect(root.querySelector("textarea")?.value).toBe("");
+  await fill("Fresh update for support");
+  spy.postCheckIn.mockResolvedValue({});
+  await act(() => { [...root.querySelectorAll('[role="dialog"]')].at(-1)!.querySelector<HTMLButtonElement>("button.primary")!.click(); });
+  expect(spy.postCheckIn).toHaveBeenCalledExactlyOnceWith("p2", expect.objectContaining({ body:"Fresh update for support" }));
+});
