@@ -6,7 +6,7 @@
 // "Not available on the Dashboard" and the grid refuses it.
 import { useMemo, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
-import { AppIcon, Button, Dialog, Field, Icon, WG_SIZE_LABEL, WidgetCard, type WgData } from "@mini/kit";
+import { AppIcon, Button, Chip, ChipGroup, Dialog, Field, Icon, WG_SIZE_LABEL, WidgetCard, type WgData } from "@mini/kit";
 import { widgetPreset } from "@mini/types";
 import { BUILTINS } from "../core/builtins";
 import { cellsFor } from "../core/grid";
@@ -72,10 +72,10 @@ export function Catalog() {
         <span class="muted cat-sub">Drag one onto your dashboard, or press Add.</span>
       </div>
       <Field value={q} onInput={setQ} placeholder="Search widgets" icon="search" ariaLabel="Search widgets" />
-      <div class="cat-chips" role="group" aria-label="Show widgets from">
-        <button type="button" class="cat-chip" aria-pressed={app === "*"} onClick={() => setApp("*")}>All <span class="num">{all.length}</span></button>
-        {apps.map(([id, name]) => <button type="button" class="cat-chip" aria-pressed={app === id} onClick={() => setApp(app === id ? "*" : id)}>{name}</button>)}
-      </div>
+      <ChipGroup label="Show widgets from">
+        <Chip pressed={app === "*"} count={all.length} onClick={() => setApp("*")}>All</Chip>
+        {apps.map(([id, name]) => <Chip pressed={app === id} onClick={() => setApp(app === id ? "*" : id)}>{name}</Chip>)}
+      </ChipGroup>
       {drag && (
         <div ref={zone} class="cat-side" data-over={drag.over === "sidebar" ? "1" : undefined} data-ok={drag.sidebar ? "1" : "no"} role="status">
           <Icon name="sidebar" size={14} />{drag.sidebar ? "Drop here to add it to Mini's sidebar" : "Not available in the sidebar"}

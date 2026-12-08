@@ -1,7 +1,7 @@
 // The Dashboard's own widgets. They draw from the same state as any other widget (`WState`), but their data is not WidgetData.
 import { mini } from "@mini/sdk";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, EmptyPanel, Icon, Pill, Stat, ago } from "@mini/kit";
+import { Button, Chip, EmptyPanel, Icon, Pill, Stat, ago } from "@mini/kit";
 import type { RequestsResult, ActivityRow, AppSummary } from "../client";
 import { activityTitle } from "../client";
 import type { QuickLink } from "../core/builtins";
@@ -107,7 +107,7 @@ function Greeting({ inst, preview }: { inst: Instance; preview?: boolean }) {
         <input class="c-in" value={text} placeholder="Ask the agent anything…" aria-label="Ask the agent anything" onInput={(e) => setText((e.target as HTMLInputElement).value)} maxLength={4000} />
         <div class="c-bar">
           <div class="chips" role="group" aria-label="Suggestions">
-            {SUGGESTIONS.map((s) => <button key={s} type="button" class="btn-chip" onClick={() => void send(s)}>{s}</button>)}
+            {SUGGESTIONS.map((s) => <Chip key={s} onClick={() => void send(s)}>{s}</Chip>)}
           </div>
           <span class="g-status" role="status" aria-live="polite">{status}</span>
           <span class="c-spacer" />
