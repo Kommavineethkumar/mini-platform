@@ -12,8 +12,28 @@ export const readToken: TokenReader = (name, fallback) => {
 /** The two ANSI palettes. Tuned so every colour but black reads on its own background (>= 4.5:1) and bright black (comments, dim text) stays >= 3:1. */
 export const ANSI = {
   dark: { black: "#3a3a42", red: "#ff7b76", green: "#4ddb85", yellow: "#f2c14e", blue: "#7aa7ff", magenta: "#b295ff", cyan: "#5fd3e0", white: "#d0d0d6", brightBlack: "#8a8a94", brightRed: "#ff958f", brightGreen: "#7ae8a3", brightYellow: "#f7d27a", brightBlue: "#9dbfff", brightMagenta: "#c8b4ff", brightCyan: "#88e2eb", brightWhite: "#f5f5f7" },
-  light: { black: "#1d1d20", red: "#c4262b", green: "#13763a", yellow: "#8a5a00", blue: "#1b55c2", magenta: "#6a3fd0", cyan: "#0a6676", white: "#6e6e78", brightBlack: "#6a6a73", brightRed: "#d92f35", brightGreen: "#17803f", brightYellow: "#9a6500", brightBlue: "#2563d9", brightMagenta: "#7c4fd6", brightCyan: "#0b7285", brightWhite: "#141416" },
+  light: { black: "#1d1d20", red: "#c4262b", green: "#13763a", yellow: "#8a5a00", blue: "#1b55c2", magenta: "#6a3fd0", cyan: "#0a6676", white: "#66666f", brightBlack: "#6a6a73", brightRed: "#c42a2f", brightGreen: "#167c3d", brightYellow: "#946100", brightBlue: "#2563d9", brightMagenta: "#7c4fd6", brightCyan: "#0b7285", brightWhite: "#141416" },
 } as const;
+
+type InlineStyle = Pick<CSSStyleDeclaration, "getPropertyValue" | "setProperty" | "removeProperty">;
+/**
+ * A theme pack sets its surfaces on the root's own style (sdk `pack`), but the pack message carries no `--term-bg`, so the
+ * terminal would stay on the kit's near-black or near-white inside a pack's ground. While the pack's `--ground` is there
+ * (it is left out under Liquid Glass for packs that allow it) the terminal sits on it, in the pack's ink; otherwise the
+ * kit's own terminal tokens apply again. True when anything changed, so the caller repaints.
+ */
+export function followPackGround(style: InlineStyle): boolean {
+  const ground = style.getPropertyValue("--ground").trim();
+  const ink = style.getPropertyValue("--ink").trim();
+  const want: [string, string][] = [["--term-bg", ground && ink ? ground : ""], ["--term-ink", ground && ink ? ink : ""]];
+  let changed = false;
+  for (const [name, v] of want) {
+    if (style.getPropertyValue(name).trim() === v) continue;
+    if (v) style.setProperty(name, v); else style.removeProperty(name);
+    changed = true;
+  }
+  return changed;
+}
 
 export const FALLBACK = {
   dark: { bg: "#0c0d0e", fg: "#e6e6ea" },

@@ -631,6 +631,8 @@ export class LiveSession {
     this.renderer.suspend();
   }
   focus(): void { this.term.focus(); }
+  /** Read the colour tokens again: a theme pack rewrites `--term-bg`/`--term-ink` on the root without a theme change. */
+  refreshTheme(): void { this.setTheme(this.dark); }
   setTheme(dark: boolean): void { this.dark = dark; this.term.options.theme = schemeTheme(this.scheme, dark); this.renderer.refresh(); }
 
   /** Apply changed settings to the live terminal. */
