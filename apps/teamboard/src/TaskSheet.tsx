@@ -118,6 +118,8 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
   const [reviewDraft, setReviewDraft] = useState<Pick<TaskPatch, "title" | "notes">>();
   useEffect(() => { if (!canEdit) setReviewDraft(undefined); }, [canEdit]);
   const [comments, setComments] = useState<Comment[] | null>(null);
+  const [commentLoadError, setCommentLoadError] = useState<string | null>(null);
+  const [commentRetry, setCommentRetry] = useState(0);
   const [replyTo,setReplyTo] = useState<string | null>(null);
   const [text, setText] = useState("");
   const [posting, setPosting] = useState(false);
@@ -142,11 +144,22 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
 
   useEffect(() => {
     let live = true;
-    const refresh=()=>api.comments(task.id).then(c=>{if(live)setComments(c);}).catch(e=>{if(live){setComments([]);setError(explain(e));}});
+    let latest = 0;
+    const refresh = async () => {
+      const request = ++latest;
+      try {
+        const rows = await api.comments(task.id);
+        if (!live || request !== latest) return;
+        setComments(rows);
+        setCommentLoadError(null);
+      } catch (e) {
+        if (live && request === latest) setCommentLoadError(explain(e));
+      }
+    };
     void refresh();
-    const off=data.board.personal?undefined:onTaskChanges(()=>void refresh());
+    const off = data.board.personal ? undefined : onTaskChanges(() => void refresh());
     return () => { live = false; off?.(); };
-  }, [task.id,task.commentCount]);
+  }, [api, task.id, task.commentCount, data.board.personal, commentRetry]);
 
   // everything that is not "unchanged" goes into one patch
   const patch = useMemo(() => {
@@ -473,7 +486,11 @@ export function TaskSheet({ presenceRoom = null, task, data, meId, api, today, a
 
           <div class="comments">
             <div class="cap">Comments{comments && comments.length > 0 ? ` · ${comments.length}` : ""}</div>
-            {comments === null && <div class="cm"><Skeleton width="60%" height={11} /><div style={{ height: 6 }} /><Skeleton width="90%" height={10} /></div>}
+            {commentLoadError && <div class="cm">
+              <div role="status">Could not load comments. {comments ? "Showing the last loaded comments. " : ""}{commentLoadError}</div>
+              <Button size="sm" onClick={() => { setCommentLoadError(null); setCommentRetry(value => value + 1); }}>Retry comments</Button>
+            </div>}
+            {comments === null && !commentLoadError && <div class="cm"><Skeleton width="60%" height={11} /><div style={{ height: 6 }} /><Skeleton width="90%" height={10} /></div>}
             {comments?.length === 0 && <div class="muted" style={{ fontSize: 12.5 }}>No comments yet.</div>}
             {comments?.map((c) => (
               <div class="cm" key={c.id}>
