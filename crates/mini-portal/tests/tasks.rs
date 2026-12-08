@@ -786,6 +786,38 @@ fn empty_board_has_default_columns_and_tasks_flow_through_columns() {
 
 #[test]
 #[ignore = "requires offline-installed Team Board app dependencies and Corepack"]
+fn rendered_task_reply_live_refresh_on_disposable_portal() {
+    let p = start();
+    let c = crew(&p);
+    let task = p.ok(p.post(
+        &format!("/workspaces/{}/tasks", c.w.eng),
+        &c.rahul,
+        json!({"title": "Shared reply rehearsal"}),
+    ));
+    let id = task["task"]["id"].as_str().unwrap();
+    let path = format!("/tasks/{id}/comments");
+    let root = p.ok(p.post(&path, &c.priya, json!({"body": "Original teammate comment"})));
+    let parent = root["comment"]["id"].as_str().unwrap();
+    let status = std::process::Command::new("corepack")
+        .args(["pnpm", "--filter", "@mini-app/teamboard", "exec", "vitest", "run",
+            "test/task-refresh.test.tsx", "-t", "keeps one reply on a real Portal"])
+        .current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+        .env("MINI_P187_PORTAL", &p.base).env("MINI_P187_AUTHOR", &c.rahul)
+        .env("MINI_P187_PEER", &c.priya).env("MINI_P187_TASK", id)
+        .env("MINI_P187_PARENT", parent).env("MINI_P187_ORG", &c.w.org)
+        .status().unwrap();
+    assert!(status.success());
+    let result = p.ok(p.get(&path, &c.priya));
+    let comments = result["comments"].as_array().unwrap();
+    assert_eq!(comments.len(), 2);
+    let reply = comments.iter().find(|c| c["thread"]["parentId"] == parent).unwrap();
+    assert_eq!(reply["body"], "One live reply");
+    assert_eq!(reply["thread"]["reactions"].as_array().unwrap().len(), 1);
+    assert_eq!(reply["thread"]["reactions"][0]["emoji"], "👍");
+}
+
+#[test]
+#[ignore = "requires offline-installed Team Board app dependencies and Corepack"]
 fn rendered_reviewed_task_deletion_on_disposable_portal() {
     let p = start();
     let c = crew(&p);

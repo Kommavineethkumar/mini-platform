@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 // Comments (task sheet) and mentions (board) refetch on `portal.invalidate`: only for the `tasks` scope of this org, once per
 // burst, and not while the frame is parked. Counts are host reads for a burst of 20 events.
+import { request as http } from "node:http";
 import { act } from "preact/test-utils";
 import { render } from "preact";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -191,3 +192,91 @@ describe("board mentions", () => {
     expect(reads()).toBe(2);
   });
 });
+
+it.skipIf(!process.env.MINI_P187_PORTAL)("keeps one reply on a real Portal when a teammate reacts before confirmation arrives", async () => {
+  vi.useRealTimers();
+  const { MINI_P187_PORTAL: base, MINI_P187_AUTHOR: author, MINI_P187_PEER: peer, MINI_P187_TASK: id,
+    MINI_P187_PARENT: parent, MINI_P187_ORG: org } = process.env;
+  const url = new URL(base ?? "");
+  if (url.protocol !== "http:" || url.hostname !== "127.0.0.1" || !url.port ||
+    !author || !peer || !id || !parent || !org) throw new Error("Expected a disposable Portal and two fixture teammates.");
+  const card = `/tasks/${encodeURIComponent(id)}`;
+  const path = `${card}/comments`;
+  const send = <T,>(token: string, method: string, route: string, body?: unknown) => new Promise<T>((resolve, reject) => {
+    const conn = http(url.origin + url.pathname.replace(/\/$/, "") + route, {
+      method, headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    }, res => {
+      let raw = "";
+      res.setEncoding("utf8");
+      res.on("data", chunk => { raw += chunk; });
+      res.on("error", reject);
+      res.on("end", () => {
+        if ((res.statusCode ?? 500) >= 400) { reject(new Error(`Fixture request failed: ${res.statusCode}`)); return; }
+        try { resolve(JSON.parse(raw)); } catch (error) { reject(error); }
+      });
+    });
+    conn.setTimeout(3000, () => conn.destroy(new Error("Local Portal timed out")));
+    conn.on("error", reject);
+    conn.end(body === undefined ? undefined : JSON.stringify(body));
+  });
+  const initial = (await send<{ task: Task }>(author, "GET", card)).task;
+  let committed: Comment | undefined;
+  let release: () => void = () => {};
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const request = vi.fn(async (method: string, route: string, body?: unknown) => {
+    if (method === "GET" && route !== path) return { members: [] };
+    if (route !== path || (method !== "GET" && method !== "POST")) throw new Error("Unexpected comment fixture request.");
+    if (method === "GET") return send(author, method, route);
+    const result = await send<{ comment: Comment }>(author, method, route, body);
+    committed = result.comment;
+    await gate;
+    return result;
+  });
+  sdk.mini.context.org = `acct/${org}`;
+  const api = boardApi({ request: request as PortalClient["request"] }, { account: "acct", org, workspace: initial.workspaceId! });
+  const commented = vi.fn();
+  const open = () => act(async () => {
+    render(<TaskSheet task={initial} data={{ ...data(), tasks: [initial] }} meId={initial.createdBy.id} api={api}
+      today="2026-12-08" agents={[]} onClose={() => {}} onSaved={() => {}} onCommented={commented} onDeleted={() => {}} />, root);
+  });
+  const rows = () => [...root.querySelectorAll(".cm-body")].map(el => el.textContent);
+  const original = "Original teammate comment", reply = "One live reply";
+  const assertThread = () => {
+    expect(rows()).toEqual([original, reply]);
+    expect(root.querySelectorAll(".cm")[1]?.querySelector('[aria-label="React 👍"]')?.textContent).toContain("1");
+  };
+  try {
+    await open();
+    await vi.waitFor(() => expect(rows()).toEqual([original]));
+    const button = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Reply")!;
+    await act(() => { button.click(); });
+    const input = root.querySelector<HTMLInputElement>('input[aria-label="Write a comment"]')!;
+    await act(() => { input.value = reply; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(() => {
+      for (let i = 0; i < 2; i++) input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+    await vi.waitFor(() => expect(committed?.thread?.parentId).toBe(parent));
+    expect(commented).not.toHaveBeenCalled();
+    expect(request.mock.calls.filter(c => c[0] === "POST")).toHaveLength(1);
+    const before = (await send<{ comments: Comment[] }>(peer, "GET", path)).comments;
+    expect(before).toHaveLength(2);
+    expect(before[1]).toMatchObject({ id: committed!.id, author: initial.createdBy, thread: { parentId: parent } });
+    await send(peer, "POST", `${path}/${encodeURIComponent(committed!.id)}/reactions`, { emoji: "👍" });
+    invalidate(["tasks"], org);
+    await vi.waitFor(assertThread, { timeout: 2500 });
+    await act(async () => { release(); });
+    await vi.waitFor(() => expect(commented).toHaveBeenCalledExactlyOnceWith(id));
+    assertThread();
+
+    await act(() => render(null, root));
+    await open();
+    await vi.waitFor(assertThread);
+    const after = (await send<{ comments: Comment[] }>(peer, "GET", path)).comments;
+    expect(after.map(c => c.id)).toEqual(before.map(c => c.id));
+    expect(after[1]?.thread?.reactions.map(r => r.emoji)).toEqual(["👍"]);
+    expect(request.mock.calls.filter(c => c[0] === "POST")).toHaveLength(1);
+  } finally {
+    release();
+    sdk.mini.context.org = "acct/org_1";
+  }
+}, 12000);
