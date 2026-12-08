@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -55,6 +57,14 @@ it("lists who is asking to join which workspace", async () => {
   mount();
   await findText("Ines Ferreira wants to join Platform");
   expect(root.textContent).toContain("Workspace access");
+});
+
+it("keeps Approve and Deny visible without hover: the row is marked and the stylesheet shows its actions", async () => {
+  mount();
+  await findText("Ines Ferreira wants to join Platform");
+  expect(root.querySelector(".mini-lr.decide-row")).not.toBeNull();
+  const css = readFileSync(join(process.cwd(), "src/portal.css"), "utf8");
+  expect(css).toMatch(/\.portal-list \.decide-row \.mini-lr-actions\s*\{\s*opacity:\s*1;/);
 });
 
 it("renders nothing when no request is waiting", async () => {

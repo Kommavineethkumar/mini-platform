@@ -77,6 +77,8 @@
 }
 
 .portal-list.gap { gap: var(--sp-15); }
+/* A row you must decide on keeps Approve and Deny in view; the kit shows row actions only on hover. */
+.portal-list .decide-row .mini-lr-actions { opacity: 1; }
 
 /* A card that is a button: one real <button>, no nested controls. */
 .portal-cardbtn {

@@ -39,7 +39,7 @@ function AccessRow({ r, account, onDecided }: { r: AccessRequest; account: strin
       () => decideWorkspaceAccess(account, bare(r.workspaceId), r.id, decision), onDecided));
   };
   return (
-    <ListRow icon="layers" title={`${r.requester} wants to join ${r.workspaceName}`} sub={r.createdAt ? `Asked ${ago(r.createdAt)}` : undefined}
+    <ListRow class="decide-row" icon="layers" title={`${r.requester} wants to join ${r.workspaceName}`} sub={r.createdAt ? `Asked ${ago(r.createdAt)}` : undefined}
       actions={<>
         <Button disabled={busy} onClick={() => void decide("deny")}>Deny</Button>
         <Button kind="primary" disabled={busy} onClick={() => void decide("approve")}>Approve</Button>
