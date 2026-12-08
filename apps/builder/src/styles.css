@@ -205,8 +205,8 @@ select.inp { padding-right: var(--sp-2); }
 .ship > .muted, .ship > .ok { padding: 0 var(--sp-25); }
 
 /* ---- readiness */
-.ready { display: grid; gap: var(--sp-2); }
-.ready .cap-t { padding: var(--sp-1) var(--sp-25) 0; }
+.rd-ready { display: grid; gap: var(--sp-2); }
+.rd-ready .cap-t { padding: var(--sp-1) var(--sp-25) 0; }
 .rd-score { font-size: var(--fs-sm); font-weight: var(--fw-semibold); padding-right: var(--sp-25); }
 .rd-score.good { color: var(--ok-ink); } .rd-score.mid { color: var(--warn-ink); } .rd-score.bad { color: var(--danger-ink); }
 .rd-bar { width: 100%; height: 6px; }

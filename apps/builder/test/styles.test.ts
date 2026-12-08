@@ -5,6 +5,9 @@ import { describe, expect, it } from "vitest";
 const css = readFileSync(new URL("../src/styles.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 
 describe("styles.css", () => {
+  it("does not style the bare .ready class: the kit puts it on every tab list and switch once it has measured", () => {
+    expect(css).not.toMatch(/(^|[\s,}])\.ready\b/m);
+  });
   it("writes no colour: only tokens", () => {
     expect(css).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
     expect(css).not.toMatch(/\b(rgb|rgba|hsl|hsla)\(/);
