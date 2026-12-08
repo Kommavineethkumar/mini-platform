@@ -1,4 +1,5 @@
 // Renders parsed markdown blocks as elements (never as HTML strings).
+import { LinkButton } from "@mini/kit";
 import type { Block, Inline } from "../core/notebook";
 
 type OpenTitle = (title: string) => void;
@@ -13,7 +14,7 @@ function Inlines({ parts, onOpenTitle }: { parts: Inline[]; onOpenTitle: OpenTit
           case "italic": return <em>{x.text}</em>;
           case "code": return <code>{x.text}</code>;
           case "link": return <a href={x.href} target="_blank" rel="noopener noreferrer">{x.label}</a>;
-          case "wiki": return <button type="button" class="sf-wiki" onClick={() => onOpenTitle(x.title)}>{x.title}</button>;
+          case "wiki": return <LinkButton size="inline" onClick={() => onOpenTitle(x.title)}>{x.title}</LinkButton>;
         }
       })}
     </>
