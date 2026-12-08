@@ -44,3 +44,26 @@ it("keeps the reviewed name when the submit result is unconfirmed", async () => 
   expect(onClose).not.toHaveBeenCalled();
   expect(submit).toHaveBeenCalledTimes(1);
 });
+
+it.skipIf(!process.env.MINI_P196_URL)("creates one workspace on the disposable Portal", async () => {
+  const base = new URL(process.env.MINI_P196_URL!);
+  expect(base.origin).toBe(`http://127.0.0.1:${base.port}`);
+  expect(base.pathname).toBe("/portal/v1");
+  const { MINI_P196_ADMIN:admin, MINI_P196_ORG:org } = process.env;
+  if (!admin || !org) throw new Error("Missing disposable Portal fixture values");
+  const submit = vi.fn(async (value: {name:string; slug:string}) => {
+    const response = await fetch(`${base.href}/orgs/${encodeURIComponent(org)}/workspaces`, {
+      method:"POST", headers:{ Authorization:`Bearer ${admin}`, "Content-Type":"application/json" },
+      body:JSON.stringify(value), signal:AbortSignal.timeout(3000),
+    });
+    if (!response.ok) throw new Error(`Workspace fixture returned ${response.status}`);
+    return true;
+  });
+  const { name, onClose } = await mount(submit);
+  await act(() => {
+    name.dispatchEvent(new KeyboardEvent("keydown", { key:"Enter", bubbles:true }));
+    button("Create workspace").click();
+  });
+  await vi.waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  expect(submit).toHaveBeenCalledExactlyOnceWith({ name:"Design team", slug:"design-team" });
+});

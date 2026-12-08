@@ -584,3 +584,59 @@ fn only_project_managers_and_admins_can_force_past_blockers() {
     // a guest reads the board but neither writes nor forces
     assert_eq!(can_force(&c.lena), false);
 }
+
+#[test]
+#[ignore = "requires offline-installed Portal UI dependencies and Corepack"]
+fn rendered_workspace_and_check_in_each_post_once_to_a_disposable_portal() {
+    let p = start();
+    let c = crew(&p);
+    let w = &c.w;
+    let other = p.ok(p.post(
+        &format!("/workspaces/{}/projects", w.support),
+        &w.op,
+        json!({"name": "Mini 1.4"}),
+    ));
+    let other_id = other["project"]["id"].as_str().unwrap();
+    let status = std::process::Command::new("corepack")
+        .args([
+            "pnpm",
+            "--filter",
+            "@mini-app/portal",
+            "exec",
+            "vitest",
+            "run",
+            "src/name-dialog.test.ts",
+            "src/projects-search-debounce.test.ts",
+            "-t",
+            "disposable Portal",
+        ])
+        .current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+        .env("MINI_P196_URL", &p.base)
+        .env("MINI_P196_ADMIN", &w.op)
+        .env("MINI_P196_ORG", &w.org)
+        .env("MINI_P196_ENG", &w.eng)
+        .env("MINI_P196_SUPPORT", &w.support)
+        .env("MINI_P196_PROJECT", &w.project)
+        .env("MINI_P196_OTHER", other_id)
+        .status()
+        .unwrap();
+    assert!(status.success());
+
+    let list = p.ok(p.get(&format!("/orgs/{}/workspaces", w.org), &w.op));
+    assert_eq!(
+        list["workspaces"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|workspace| workspace["name"] == "Design team"
+                && workspace["slug"] == "design-team")
+            .count(),
+        1
+    );
+    let updates = p.ok(p.get(&format!("/projects/{}/updates", w.project), &w.op));
+    let updates = updates["updates"].as_array().unwrap();
+    assert_eq!(updates.len(), 1);
+    assert_eq!(updates[0]["body"], "One recorded synthetic check-in");
+    let neighbour = p.ok(p.get(&format!("/projects/{other_id}/updates"), &w.op));
+    assert!(neighbour["updates"].as_array().unwrap().is_empty());
+}
