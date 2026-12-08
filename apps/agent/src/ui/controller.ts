@@ -127,6 +127,10 @@ type BotSettings = Partial<Pick<Conversation, (typeof BOT_STUDIO_FIELDS)[number]
 type ChangeSetModule = typeof import("./changeSetActions");
 type ReviewModule = typeof reviews;
 type HeldDraft = { text: string; rev: number | undefined; chips: ContextAttachment[]; recId?: string };
+export type GoalModelReview = {
+  chatId: string; goalId: string; revision?: string; scope: string; navigation: number;
+  from: string; to: string; fromLabel: string; toLabel: string; limits: string;
+};
 type SendOptions = { literal?: boolean; how?: FollowUp; attachments?: ContextAttachment[]; fromDraft?: boolean; contextReview?: ContextReview };
 const sameSettings = (c: Conversation, edits: BotSettings) => (Object.keys(edits) as (keyof BotSettings)[]).every((k) => JSON.stringify(c[k] ?? null) === JSON.stringify(edits[k] ?? null));
 
@@ -2791,8 +2795,45 @@ export class Controller {
 
   // ---------------------------------------------------------------- v2: modes, plans and reviews
 
+  private goalWorkspaceScope() {
+    const c = this.mini.context;
+    return JSON.stringify([c?.account, c?.org, c?.workspace, c?.project]);
+  }
+
+  private async recordedGoalRoute(conv: Conversation) {
+    const goal = conv.goal;
+    if (!goal) throw new Error("There is no goal in this chat.");
+    const runs = Object.keys(goal.resumeTokens ?? {});
+    const runId = runs.at(-1) ?? conv.lastRunId;
+    const run = runId ? await this.store.getRun(runId) : undefined;
+    const options = run?.attempts?.at(-1) ?? run;
+    const associated = run?.conversationId === conv.id && (runs.includes(run.id) || run.resume?.goalState?.id === goal.id);
+    if (!associated || !options?.model) throw new Error("Could not verify the model this goal used. The goal has not resumed.");
+    return { model: options.model, provider: options.provider };
+  }
+
+  async previewGoalModelChange(): Promise<GoalModelReview> {
+    const chatId = this.state.conv?.id, scope = this.goalWorkspaceScope(), navigation = this.navSeq;
+    const conv = chatId ? await this.store.getConversation(chatId) : undefined;
+    if (!chatId || !conv?.goal || !["paused", "blocked"].includes(conv.goal.status)) throw new Error("Open a paused goal first.");
+    const prior = await this.recordedGoalRoute(conv);
+    if (this.disposed || this.state.conv?.id !== chatId || this.navSeq !== navigation || this.goalWorkspaceScope() !== scope) throw new Error("The goal changed before review.");
+    const selected = this.runOptions(chatId);
+    if (!selected.model) throw new Error("Select an eligible model first.");
+    const from = modelKey({ id: prior.model, provider: prior.provider });
+    const to = modelKey({ id: selected.model, provider: selected.provider });
+    if (from === to) throw new Error("The original model is selected. Use Resume.");
+    if (!this.state.models.some(m => modelKey(m) === to) || this.state.modelProviders?.some(p => p.id === selected.provider && !p.available)) {
+      throw new Error("The selected model is no longer available.");
+    }
+    const label = (key: string) => this.state.models.find(m => modelKey(m) === key)?.name
+      ? `${this.state.models.find(m => modelKey(m) === key)!.name} (${key})` : key;
+    return { chatId, goalId: conv.goal.id, revision: conv.goalRevision, scope, navigation, from, to,
+      fromLabel: label(from), toLabel: label(to), limits: JSON.stringify(conv.goal.limits) };
+  }
+
   /** Set, inspect or control the goal belonging to the open chat. */
-  async goalCommand(arg: string): Promise<boolean> {
+  async goalCommand(arg: string, replacement?: GoalModelReview): Promise<boolean> {
     const command = parseGoalCommand(`/goal${arg ? ` ${arg}` : ""}`);
     if (!command) return false;
     try {
@@ -2833,24 +2874,83 @@ export class Controller {
         return true;
       }
       if (!id) throw new Error("There is no goal in this chat.");
+      if (command.kind === "resume") {
+        const nav = this.navSeq, chatId = id;
+        const reviewedScope = this.goalWorkspaceScope();
+        const current = () => !this.disposed && this.navSeq === nav && this.state.conv?.id === chatId && this.goalWorkspaceScope() === reviewedScope;
+        const conv = await this.store.getConversation(chatId);
+        const goal = conv?.goal;
+        if (!goal) throw new Error("There is no goal in this chat.");
+        if (goal.status === "complete") throw new Error("A completed goal cannot be resumed. Set a new goal instead.");
+        const original = await this.recordedGoalRoute(conv);
+        const from = modelKey({ id: original.model, provider: original.provider });
+        const selected = this.runOptions(chatId);
+        const proposed = selected.model ? modelKey({ id: selected.model, provider: selected.provider }) : undefined;
+        if (replacement && (replacement.chatId !== chatId || replacement.goalId !== goal.id || replacement.revision !== conv.goalRevision
+          || replacement.scope !== reviewedScope || replacement.navigation !== nav || replacement.from !== from || replacement.to !== proposed
+          || replacement.limits !== JSON.stringify(goal.limits) || !["paused", "blocked"].includes(goal.status))) {
+          throw new Error("The goal or selected model changed. Open a fresh review.");
+        }
+        const reviewed = replacement && selected.model
+          ? { model: selected.model, provider: selected.provider, readOnly: true as const }
+          : original;
+        const route = modelKey({ id: reviewed.model, provider: reviewed.provider });
+        const stillSelected = () => {
+          const selected = this.runOptions(chatId);
+          return !!selected.model
+            && modelKey({ id: selected.model, provider: selected.provider }) === route
+            && this.state.models.some(m => modelKey(m) === route)
+            && !this.state.modelProviders?.some(p => p.id === reviewed.provider && !p.available);
+        };
+        if (!current()) return false;
+        if (this.state.session.running) throw new Error("Wait for the current turn before resuming this goal.");
+        if (!stillSelected()) throw new Error("This goal is still paused. Select its original model and provider before resuming.");
+        this.session.send("Continue working toward the goal.", [], "queue", {
+          reviewedGoalRoute: reviewed,
+          admit: async () => {
+            if (!current()) return false;
+            const admittedRevision = globalThis.crypto.randomUUID();
+            const saved = await this.store.modifyConversation(chatId, latest => {
+              const g = latest.goal;
+              if (!current() || !stillSelected() || !g || g.id !== goal.id || latest.goalRevision !== conv.goalRevision || g.status === "complete"
+                || (replacement && replacement.limits !== JSON.stringify(g.limits))) return false;
+              const { blockedReason: _blockedReason, stopReason: _stopReason, ...rest } = g;
+              latest.goal = { ...rest, status: "active", updatedAt: Date.now() };
+              latest.goalRevision = admittedRevision;
+            });
+            if (!saved || saved.goalRevision !== admittedRevision) {
+              if (current()) this.set({ error: "The model or goal changed before it could resume. Review it again." });
+              return false;
+            }
+            if (!current() || !stillSelected()) {
+              await this.store.modifyConversation(chatId, latest => {
+                if (latest.goalRevision !== admittedRevision || latest.goal?.id !== goal.id) return false;
+                latest.goal = { ...goal, updatedAt: Date.now() };
+                latest.goalRevision = globalThis.crypto.randomUUID();
+              });
+              if (current()) this.set({ error: "The model changed before this goal could start. Review it again." });
+              return false;
+            }
+            this.set({ conv: this.withListFields(saved), inspectorOpen: true, inspectorTab: "plan", info: "Goal resumed." });
+            this.announce();
+            return true;
+          },
+        });
+        return true;
+      }
       const saved = await this.store.modifyConversation(id, (conv) => {
         const goal = conv.goal;
         if (!goal) throw new Error("There is no goal in this chat.");
         if (command.kind === "clear") delete conv.goal;
-        else if (command.kind === "pause") {
+        else {
           if (goal.status !== "active" && goal.status !== "paused") throw new Error(`A ${goal.status} goal cannot be paused.`);
           conv.goal = { ...goal, status: "paused", updatedAt: Date.now(), stopReason: "paused" };
-        } else {
-          if (goal.status === "complete") throw new Error("A completed goal cannot be resumed. Set a new goal instead.");
-          const { blockedReason: _blockedReason, stopReason: _stopReason, ...rest } = goal;
-          conv.goal = { ...rest, status: "active", updatedAt: Date.now() };
         }
         conv.goalRevision = globalThis.crypto.randomUUID();
       });
       if (!saved) throw new Error("This chat no longer exists.");
-      if (this.state.conv?.id === id) this.set({ conv: this.withListFields(saved), inspectorOpen: true, inspectorTab: "plan", info: `Goal ${command.kind === "clear" ? "cleared" : command.kind === "pause" ? "paused" : "resumed"}.` });
+      if (this.state.conv?.id === id) this.set({ conv: this.withListFields(saved), inspectorOpen: true, inspectorTab: "plan", info: `Goal ${command.kind === "clear" ? "cleared" : "paused"}.` });
       this.announce();
-      if (command.kind === "resume" && this.state.conv?.id === id && !this.state.session.running && this.state.models.length) await this.send("Continue working toward the goal.", { literal: true, attachments: [] });
       return true;
     } catch (e) {
       this.set({ error: errMessage(e) });
