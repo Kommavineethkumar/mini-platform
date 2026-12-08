@@ -3,7 +3,7 @@ import { mini } from "@mini/sdk";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Icon, Pill, Stat, ago } from "@mini/kit";
 import type { RequestsResult, ActivityRow, AppSummary } from "../client";
-import { activityTitle } from "../client";
+import { activityTitle, asDashError } from "../client";
 import type { QuickLink } from "../core/builtins";
 import { clock } from "../core/format";
 import type { Instance } from "../core/types";
@@ -109,7 +109,10 @@ function Greeting({ inst, preview }: { inst: Instance; preview?: boolean }) {
       setStatus(how === "intent" ? "Sent to the Agent." : how === "cancelled" ? null : how === "pending" ? "Waiting for your approval in Requests." : "Opened the Agent with your question.");
     } catch (e) {
       if (!active.current) return;
-      setStatus((e as { code?: string })?.code === "not_found" ? "The Agent isn't installed. Install it from the Library to ask." : "Couldn't reach the Agent. Try again.");
+      const error = asDashError(e);
+      setStatus(error.code === "not_found" ? "The Agent isn't installed. Install it from the Library to ask."
+        : error.code === "handoff_unconfirmed" ? error.message
+        : error.code === "request_denied" ? "The Agent request wasn’t approved." : "Couldn't reach the Agent. Try again.");
       restore();
     } finally {
       sending.current = false;
