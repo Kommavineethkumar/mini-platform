@@ -89,7 +89,7 @@ export function App() {
   const [drafts, setDrafts] = useState(() => new Map<string | undefined, SetupDraft>());
   const [recent, setRecent] = useState<Digest[]>([]), [celebration, setCelebration] = useState("");
   const workspace = useRef(mini.context?.workspace);
-  const draftWorkspace = workspace.current;
+  const [draftWorkspace, setDraftWorkspace] = useState(workspace.current);
   const { title, presetTitle, presetMinutes, chosen } = drafts.get(draftWorkspace) ?? emptySetup;
   const updateDraft = (patch: Partial<SetupDraft>) => {
     if (draftWorkspace !== workspace.current || draftWorkspace !== mini.context?.workspace) return;
@@ -101,6 +101,9 @@ export function App() {
   const invalidate = useRef<() => void>(() => {});
   const alive = useRef(true);
   const generation = useRef(0);
+  const startInFlight = useRef<number>();
+  const [startingAt, setStartingAt] = useState<number>();
+  const starting = startingAt === generation.current;
   async function loadDigest() {
     const version = generation.current;
     try {
@@ -197,6 +200,7 @@ export function App() {
     const offContext = mini.on("context", () => {
       if (workspace.current !== mini.context?.workspace) {
         workspace.current = mini.context?.workspace; generation.current++;
+        setDraftWorkspace(workspace.current);
         setState(undefined); setDeadline(undefined); setRecent([]); setPresets([]);
         setAnnouncement(""); setCelebration(""); setError(""); request();
       }
@@ -223,7 +227,15 @@ export function App() {
   const preset = presets[index];
   const minutes = preset?.minutes ?? 25;
   const start = () => {
-    if (draftWorkspace === workspace.current && draftWorkspace === mini.context?.workspace) void act("start", { title: title.trim() || preset?.title || "", minutes });
+    const version = generation.current;
+    if (startInFlight.current === version || draftWorkspace !== workspace.current || draftWorkspace !== mini.context?.workspace) return;
+    startInFlight.current = version;
+    setStartingAt(version);
+    void act("start", { title: title.trim() || preset?.title || "", minutes }).finally(() => {
+      if (startInFlight.current !== version) return;
+      startInFlight.current = undefined;
+      if (alive.current && generation.current === version) setStartingAt(undefined);
+    });
   };
   const toggle = () => void act(paused ? "resume" : "pause");
   const completed = !active && state?.session?.status === "completed";
@@ -257,14 +269,14 @@ export function App() {
       <Dial state="idle" fraction={Math.min(1, minutes / 60)} time={clock(minutes * 60)} caption={completed ? "Block complete" : preset?.title || "Ready"} />
       <label class="intention">
         <span class="sr-only">Intention (optional)</span>
-        <input value={title} placeholder="Task or intention (optional)" onInput={e => updateDraft({ title: e.currentTarget.value })} onKeyDown={e => { if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); if (!e.repeat) start(); } }} />
+        <input value={title} placeholder="Task or intention (optional)" readOnly={starting} onInput={e => updateDraft({ title: e.currentTarget.value })} onKeyDown={e => { if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); if (!e.repeat) start(); } }} />
       </label>
       {presets.length > 0 && <div class="durations" role="group" aria-label="Duration">
-        {presets.map((p, i) => <button type="button" class="duration" aria-pressed={i === index} title={p.title} onClick={() => updateDraft({ chosen: p })}>
+        {presets.map((p, i) => <button type="button" class="duration" disabled={starting} aria-pressed={i === index} title={p.title} onClick={() => updateDraft({ chosen: p })}>
           <span class="num">{p.minutes}m</span>
         </button>)}
       </div>}
-      <button type="button" class="cta" onClick={start}><Icon name="play" size={14} stroke={1.6} />Start {minutes}m focus</button>
+      <button type="button" class="cta" onClick={start} disabled={starting}><Icon name="play" size={14} stroke={1.6} />{starting ? "Starting focus…" : `Start ${minutes}m focus`}</button>
       <details class="custom">
         <summary><Icon name="plus" size={12} />Custom preset</summary>
         <div class="custom-row">
