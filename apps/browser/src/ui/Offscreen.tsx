@@ -5,6 +5,7 @@ import { attachCanvas, bindInput, focusSurface, surfaceOf } from "../engines/off
 import { toPage } from "../engines/input";
 import { wv, type HitTest } from "../webview";
 import type { PageMenu } from "./PageContextMenu";
+import { capturePageActionSource, isCurrentPageActionSource } from "../integrations";
 import { pages } from "../pages";
 import { tabs } from "../state";
 import { titleOf } from "./common";
@@ -35,13 +36,15 @@ function OffscreenPage({ wvId, tabId, label, shown, interactive, onContextMenu }
     e.preventDefault();
     if (!shown || !interactive || !canvas.current || !onContextMenu) return;
     const sequence = ++contextSequence.current;
+    const source = capturePageActionSource(tabId);
+    if (!source || source.wvId !== wvId) return;
     const rect = canvas.current.getBoundingClientRect();
     const viewport = surfaceOf(wvId)?.viewport;
     const point = toPage(e.clientX, e.clientY, rect, viewport?.width && viewport.height ? viewport : { width: rect.width, height: rect.height });
     let timer: ReturnType<typeof setTimeout>;
     const hit = await Promise.race([wv.hitTest(wvId, point.x, point.y).catch((): HitTest => ({})), new Promise<HitTest>((resolve) => { timer = setTimeout(() => resolve({}), 250); })]);
     clearTimeout(timer!);
-    if (sequence === contextSequence.current) onContextMenu({ tabId, x: e.clientX, y: e.clientY, pageX: point.x, pageY: point.y, hit });
+    if (sequence === contextSequence.current && isCurrentPageActionSource(source)) onContextMenu({ tabId, source, x: e.clientX, y: e.clientY, pageX: point.x, pageY: point.y, hit });
   };
   return (
     <div class="eng-surface" data-wv={wvId} style={{ display: shown ? "block" : "none" }}>

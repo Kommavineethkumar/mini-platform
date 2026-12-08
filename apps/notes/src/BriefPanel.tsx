@@ -12,7 +12,7 @@ export interface BriefPanelProps {
   kv: DraftKv;
   /** A personal note the person asked to share as the brief: the panel asks them to confirm before anything is sent. */
   share?: { title: string; text: string } | null;
-  onShareDone?: (shared: boolean) => void;
+  onShareDone?: (outcome: "cancelled" | "shared" | "pending" | "unconfirmed") => void;
   onClose?: () => void;
 }
 
@@ -30,6 +30,8 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose }: BriefPanel
   const [sel, setSel] = useState<string | null>(null);
   const [edit, setEdit] = useState<Editing | null>(null);
   const [busy, setBusy] = useState(false);
+  const sharing = useRef(false);
+  const [sharePending, setSharePending] = useState(false);
   const [deletion, setDeletion] = useState<DeleteReview | null>(null);
   const [comparing, setComparing] = useState<string | null>(null);
   const [said, setSaid] = useState("");
@@ -39,6 +41,7 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose }: BriefPanel
 
   useEffect(() => {
     setDeletion(null);
+    setSharePending(false);
     let r: BriefRoom | null = null, s: BriefSession | null = null, gone = false, off = () => {};
     open().then((opened) => {
       if (gone) { opened.close(); return; }
@@ -145,11 +148,24 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose }: BriefPanel
     } catch (e) { setError(msg(e)); } finally { setBusy(false); }
   }
 
+  const keepPersonal = () => { if (!sharing.current) onShareDone?.("cancelled"); };
   async function confirmShare() {
-    if (!room || !share) return;
+    if (!room || !share || busy || sharing.current) return;
+    sharing.current = true;
     setBusy(true);
-    try { const n = await shareAsBrief(room, share.text); announce(`Shared as the project brief: ${n} section${n === 1 ? "" : "s"}.`); onShareDone?.(true); }
-    catch (e) { setError(msg(e)); onShareDone?.(false); } finally { setBusy(false); }
+    setError(null);
+    setSharePending(false);
+    announce("");
+    try {
+      const { count, confirmed } = await shareAsBrief(room, share.text);
+      if (confirmed) announce(`Shared as the project brief: ${count} section${count === 1 ? "" : "s"}.`);
+      else setSharePending(true);
+      onShareDone?.(confirmed ? "shared" : "pending");
+    } catch (e) {
+      setError(`Could not confirm sharing. Check the project brief before trying again. ${msg(e)}`);
+      onShareDone?.("unconfirmed");
+    }
+    finally { sharing.current = false; setBusy(false); }
   }
 
   function onListKey(e: KeyboardEvent) {
@@ -191,6 +207,7 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose }: BriefPanel
       </header>
       <div class="sr-only" role="status" aria-live="polite">{said}</div>
       <ErrorNote error={error} />
+      {sharePending && <p class="brief-note" role="status">Sharing is not confirmed yet. Check the project brief before trying again.</p>}
       {room && readOnly ? <p class="brief-note" role="note">You can read this brief but not edit it ({room.scope.role}).</p> : null}
 
       {drafts.length ? (
@@ -280,13 +297,14 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose }: BriefPanel
       ) : null}
 
       {share && room ? (
-        <Dialog title="Share this note as the project brief?" label="Share as brief" onClose={() => onShareDone?.(false)} width={480}
+        <Dialog title="Share this note as the project brief?" label="Share as brief" onClose={keepPersonal} width={480}
           footer={<>
-            <Button onClick={() => onShareDone?.(false)}>Keep it personal</Button>
+            <Button disabled={sharing.current} onClick={keepPersonal}>Keep it personal</Button>
             <Button kind="primary" disabled={busy || readOnly || sections.length > 0} onClick={() => void confirmShare()}>Share with {scopeLabel}</Button>
           </>}>
           <p>“{share.title}” is a personal note: only you can see it. Sharing copies it into the brief, where everyone in {scopeLabel} can read it{readOnly ? "" : " and members can edit it"}. Your personal note stays as it is.</p>
-          {sections.length ? <p class="brief-note" role="note">This project already has a brief, so nothing will be overwritten. Copy what you need into a section instead.</p> : null}
+          {sharing.current && <p role="status">Sharing this note. Wait for the result before closing.</p>}
+          {sections.length && !sharing.current ? <p class="brief-note" role="note">This project already has a brief, so nothing will be overwritten. Copy what you need into a section instead.</p> : null}
           {readOnly ? <p class="brief-note" role="note">You have view-only access here, so you cannot share into this brief.</p> : null}
         </Dialog>
       ) : null}

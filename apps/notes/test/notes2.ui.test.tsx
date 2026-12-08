@@ -168,6 +168,34 @@ describe("Trash", () => {
     expect(host.textContent).toContain("Trash is empty");
   });
 
+  it.each(["restore", "permanent delete"])("does not resurrect a Trash row from a read that predates %s", async (action) => {
+    apiMocks.trash.mockResolvedValue([GONE]);
+    sdk.params = {};
+    await mount();
+    await click(host.querySelector(".trash-open")!);
+    await click(host.querySelector(".item")!);
+    let finish!: (rows: typeof GONE[]) => void;
+    const delayed = new Promise<typeof GONE[]>(resolve => { finish = resolve; });
+    apiMocks.trash.mockImplementationOnce(() => delayed);
+    const reads = apiMocks.trash.mock.calls.length;
+    await act(() => { sdk.listeners.get("visibility")!(true); });
+    expect(apiMocks.trash).toHaveBeenCalledTimes(reads + 1);
+    if (action === "restore") {
+      await click(buttons(/^Restore$/)[0]);
+      expect(host.querySelector(".trash-open")?.textContent).toBe("Trash");
+    } else {
+      await click(buttons(/^Delete permanently$/)[0]);
+      await click(buttons(/^Delete permanently$/).pop());
+      expect(host.textContent).toContain("Trash is empty");
+    }
+    await act(async () => { finish([GONE]); await delayed; });
+    await tick();
+    if (action === "restore") expect(host.querySelector(".trash-open")?.textContent).toBe("Trash");
+    else expect(host.textContent).toContain("Trash is empty");
+    expect(apiMocks.restore).toHaveBeenCalledTimes(action === "restore" ? 1 : 0);
+    expect(apiMocks.remove).toHaveBeenCalledTimes(action === "permanent delete" ? 1 : 0);
+  });
+
   it("restores from Trash, and Empty Trash deletes everything in it for good", async () => {
     apiMocks.trash.mockResolvedValue([GONE, { ...GONE, id: "n_8", title: "Older", text: "Older" }]);
     sdk.params = { trash: true };

@@ -141,6 +141,8 @@ function ReviewPane(p: ReviewPanelProps) {
     return next;
   });
   const [error, setError] = useState("");
+  const [actionError, setActionError] = useState<{ key: string; message: string }>();
+  const visibleError = actionError?.key === key ? actionError.message : error;
   const [busy, setBusy] = useState(false);
   const [receiptNote, setReceiptNote] = useState<{ key: string; message: string }>();
   const submitting = useRef(false);
@@ -150,8 +152,9 @@ function ReviewPane(p: ReviewPanelProps) {
     submitting.current = true;
     setBusy(true);
     setError("");
+    setActionError(undefined);
     try { await fn(); }
-    catch (e) { setError(explainReview(e)); }
+    catch (e) { setActionError({ key, message:explainReview(e) }); }
     finally { submitting.current = false; setBusy(false); }
   };
 
@@ -203,6 +206,15 @@ function ReviewPane(p: ReviewPanelProps) {
     }
   };
 
+  const refreshAfterSend = async (client: ReviewClient, id: string, kind: "Comment" | "Reply") => {
+    if (visibleKey.current !== key) return;
+    setReceiptNote(undefined);
+    const fresh = await client.view(id).catch(() => null);
+    if (visibleKey.current !== key) return;
+    if (fresh) p.onChanged(fresh);
+    else setReceiptNote({ key, message:`${kind} sent. Reopen the review to refresh it.` });
+  };
+
   const replyStatusKey = (id: string) => replyKey(reviewId, id);
   const [replyStatus, setReplyStatus] = useState<{ key: string; message: string }>();
   const sendReply = (note: Note) => run(async () => {
@@ -230,8 +242,7 @@ function ReviewPane(p: ReviewPanelProps) {
     }
     await clearSentDraft(sentDraft);
     editReply(note.id, "");
-    const fresh = await client.view(reviewId);
-    if (visibleKey.current === key) p.onChanged(fresh);
+    await refreshAfterSend(client, reviewId, "Reply");
   });
   const checkReply = (pending: PendingReply) => run(async () => {
     const client = p.client;
@@ -313,8 +324,7 @@ function ReviewPane(p: ReviewPanelProps) {
       await storage.clearPending(d.savedId);
       if (scopeCurrent()) setStored(await storage.list());
     } else setDraft();
-    const view = await p.client.view(d.ref.reviewId);
-    if (visibleKey.current === key) p.onChanged(view);
+    await refreshAfterSend(p.client, d.ref.reviewId, "Comment");
   });
   const checkReceipt = () => run(async () => {
     if (!saved?.requestId || saved.state !== "pending" || !storage || !scopeCurrent() || !p.client) return;
@@ -379,7 +389,7 @@ function ReviewPane(p: ReviewPanelProps) {
           </LinkButton>
         </p>)}
         {receiptNote?.key === key && <p class="note-status" role="status">{receiptNote.message}</p>}
-        {error && <p class="err-line" role="alert">{error}</p>}
+        {visibleError && <p class="err-line" role="alert">{visibleError}</p>}
       </div>
     </aside>
   );

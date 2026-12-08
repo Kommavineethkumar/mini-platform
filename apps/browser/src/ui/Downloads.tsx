@@ -8,7 +8,7 @@ import { Popup } from "./common";
 
 export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onClose(): void }) {
   const list = downloads.value;
-  useEffect(() => { downloadsUnseen.value = 0; void loadDownloads().then(() => { downloadsUnseen.value = 0; }); }, []);
+  useEffect(() => { downloadsUnseen.value = 0; void loadDownloads(); }, []);
   const now = Date.now();
   return (
     <Popup label="Downloads" x={x} y={y} width={340} onClose={onClose}>

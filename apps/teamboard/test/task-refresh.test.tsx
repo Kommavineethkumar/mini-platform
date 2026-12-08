@@ -145,6 +145,8 @@ describe("task sheet comments", () => {
     await act(() => { input.value = sent.body; input.dispatchEvent(new Event("input", { bubbles: true })); });
     await act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
     expect(request.mock.calls.filter(c => c[0] === "POST")).toEqual([["POST", "/tasks/t1/comments", { body: sent.body, via: undefined, parentId: original.id }]]);
+    expect(named("Reply").disabled).toBe(true);
+    expect(named("Cancel reply").disabled).toBe(true);
     await burst();
     expect([...root.querySelectorAll(".cm-body")].map(el => el.textContent)).toEqual([original.body, sent.body]);
     await act(async () => { finish({ comment: sent }); await vi.advanceTimersByTimeAsync(0); });
@@ -152,7 +154,7 @@ describe("task sheet comments", () => {
     expect(root.querySelectorAll('.cm')[1]?.querySelector('[aria-label="React 👍"]')?.textContent).toContain("1");
   });
 
-  it("does not submit twice for two Enter events before the composer rerenders", async () => {
+  it("locks all comment composition while sending and refuses a duplicate Enter", async () => {
     const post: Comment = { id: "comment", taskId: task.id, author: task.createdBy, via: null, body: "One new comment", createdAt: 1 };
     let finish!: (result: { comment: Comment }) => void;
     const delayed = new Promise<{ comment: Comment }>(resolve => { finish = resolve; });
@@ -165,9 +167,83 @@ describe("task sheet comments", () => {
       input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
     });
     expect(request.mock.calls.filter(c => c[0] === "POST")).toHaveLength(1);
+    const mention = root.querySelector<HTMLSelectElement>('[aria-label="Mention teammate"]')!;
+    expect(mention.disabled).toBe(true);
     await act(async () => { finish({ comment: post }); await vi.advanceTimersByTimeAsync(0); });
     expect(root.querySelector(".cm-body")?.textContent).toBe(post.body);
     expect(input.value).toBe("");
+    expect(mention.disabled).toBe(false);
+  });
+
+  it.each(["old list", "old error"] as const)("does not let a stale %s replace newer comments", async (outcome) => {
+    const original: Comment = { id:"root", taskId:task.id, author:task.createdBy, via:null, body:"First comment", createdAt:10 };
+    const reply: Comment = { ...original, id:"next", body:"New teammate reply", createdAt:20 };
+    let finish!: (r: { comments: Comment[] }) => void;
+    let fail!: (err: Error) => void;
+    const earlier = new Promise<{ comments: Comment[] }>((resolve, reject) => { finish = resolve; fail = reject; });
+    let gets = 0;
+    const request = await show(false, async (method, path) => {
+      if (method !== "GET" || !path.endsWith("/comments")) return { members:[] };
+      return ++gets === 1 ? { comments:[original] } : gets === 2 ? earlier : { comments:[original, reply] };
+    });
+    await burst();
+    await burst();
+    expect(reads(request)).toBe(3);
+    expect(root.textContent).toContain(reply.body);
+    await act(async () => {
+      if (outcome === "old error") fail(new Error("Old connection timed out."));
+      else finish({ comments:[original] });
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(root.textContent).toContain(reply.body);
+    expect(root.textContent).not.toContain("Old connection timed out.");
+  });
+
+  it("keeps the last loaded comments when a refresh fails and retries with only a read", async () => {
+    const original: Comment = { id:"root", taskId:task.id, author:task.createdBy, via:null, body:"First comment", createdAt:10 };
+    let gets = 0;
+    const request = await show(false, async (method, path) => {
+      if (method !== "GET" || !path.endsWith("/comments")) return { members:[] };
+      if (++gets === 2) throw new Error("Temporary connection issue.");
+      return { comments:[original] };
+    });
+    await burst();
+    expect(root.textContent).toContain(original.body);
+    expect(root.textContent).not.toContain("No comments yet.");
+    const retry = [...root.querySelectorAll("button")].find(el => el.textContent?.trim() === "Retry comments")!;
+    await act(async () => { retry.click(); await vi.advanceTimersByTimeAsync(0); });
+    expect(root.textContent).toContain(original.body);
+    expect(root.textContent).not.toContain("Could not load comments");
+    expect(reads(request)).toBe(3);
+    expect(request.mock.calls.every(c => c[0] === "GET")).toBe(true);
+  });
+
+  it("does not remove a confirmed comment when an older read finally returns", async () => {
+    const original: Comment = { id:"root", taskId:task.id, author:task.createdBy, via:null, body:"Before send", createdAt:10 };
+    const sent: Comment = { ...original, id:"sent", body:"My confirmed comment", createdAt:20 };
+    const peer: Comment = { ...original, id:"peer", body:"New teammate comment", createdAt:30 };
+    let finish!: (r: { comments: Comment[] }) => void;
+    const earlier = new Promise<{ comments: Comment[] }>(resolve => { finish = resolve; });
+    let gets = 0;
+    const request = await show(false, async (method, path) => {
+      if (!path.endsWith("/comments")) return { members:[] };
+      if (method === "POST") return { comment:sent };
+      return ++gets === 1 ? { comments:[original] } : gets === 2 ? earlier : { comments:[original, sent, peer] };
+    });
+    await burst();
+    expect(reads(request)).toBe(2);
+    const input = root.querySelector<HTMLInputElement>('input[aria-label="Write a comment"]')!;
+    await act(() => { input.value = sent.body; input.dispatchEvent(new Event("input", { bubbles:true })); });
+    await act(async () => {
+      input.dispatchEvent(new KeyboardEvent("keydown", { key:"Enter", bubbles:true }));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    const rows = () => [...root.querySelectorAll(".cm-body")].map(el => el.textContent);
+    expect(rows()).toEqual([original.body, sent.body]);
+    await act(async () => { finish({ comments:[original] }); await vi.advanceTimersByTimeAsync(0); });
+    expect(rows()).toEqual([original.body, sent.body, peer.body]);
+    expect(reads(request)).toBe(3);
+    expect(request.mock.calls.filter(c => c[0] === "POST")).toHaveLength(1);
   });
 
   it("does not refetch on a personal board", async () => {
