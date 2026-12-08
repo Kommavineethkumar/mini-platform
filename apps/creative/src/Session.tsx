@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { liveSession, mini, type LiveSession } from "@mini/sdk";
 import {
-  Banner, Button, CollabStatusPill, EmptyPanel, ErrorNote, Field, Icon, IconButton, LiveBar, LivePeople, liveRefusalText, Pill, PresenceStack, Segmented, Select, Spinner,
+  Banner, Button, Chip, CollabStatusPill, EmptyPanel, ErrorNote, Field, Icon, IconButton, LiveBar, LivePeople, liveRefusalText, Pill, PresenceStack, Segmented, Select, Spinner,
   useCollabRoom, useLiveSession,
 } from "@mini/kit";
 import {
@@ -270,7 +270,7 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
           <LiveHeader live={live} onPeople={() => setPeople(true)} onStart={start} />
           {shown && (
             <section class="stage" aria-label="On screen for everyone" aria-live="polite">
-              <span class="stage-tag"><Icon name="eye" size={12} />On screen</span>
+              <Chip icon="eye">On screen</Chip>
               <p class="stage-text">{shown.card.text}</p>
               <span class="muted">{laneOf(shown.card, kind).title} · {shown.card.by.name}</span>
               {canShow && <Button size="sm" onClick={() => act.show(null)}>Take off screen</Button>}

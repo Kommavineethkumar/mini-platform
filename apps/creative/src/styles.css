@@ -48,7 +48,6 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 
 /* The card the host put on screen: the one thing everyone is asked to look at. */
 .creative-app .stage { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15) var(--sp-3); margin: var(--sp-25) var(--sp-3) 0; padding: var(--sp-3) var(--sp-35); border: 1px solid var(--k); border-radius: var(--r-md); background: var(--k-wash); }
-.creative-app .stage-tag { display: inline-flex; align-items: center; gap: 5px; color: var(--k-ink); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 .creative-app .stage-text { flex: 1 1 100%; font-size: var(--fs-lead, 15px); font-weight: var(--fw-semibold); white-space: pre-wrap; overflow-wrap: anywhere; }
 .creative-app .stage .muted { flex: 1; font-size: var(--fs-sm); }
 
