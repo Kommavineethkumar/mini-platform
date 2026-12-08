@@ -40,3 +40,13 @@ describe("the Library card's awning", () => {
     expect(css).toMatch(/repeating-linear-gradient\(90deg/);
   });
 });
+
+describe("the Library section tabs", () => {
+  it("underline the selected tab in the accent colour at weight 600, as the vision's .lb-t does, only inside the Library bar", () => {
+    const css = readFileSync(`${process.cwd()}/src/pages/library/library.css`, "utf8");
+    expect(css).toMatch(/\.lib-bar \.mini-tabs \.bar\s*\{\s*background:\s*var\(--accent\)/);
+    expect(css).toMatch(/\.lib-bar \.mini-tabs > button\[aria-selected="true"\]\s*\{\s*font-weight:\s*var\(--fw-semibold\)/);
+    const src = readFileSync(`${process.cwd()}/src/pages/library/index.tsx`, "utf8");
+    expect(src).toMatch(/<div class="lib-bar"[^>]*>\s*<Tabs<LibTab>/);
+  });
+});

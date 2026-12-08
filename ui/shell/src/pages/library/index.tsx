@@ -119,7 +119,7 @@ export function LibraryPage(props: PageProps) {
             <Button icon="send" onClick={() => setPublishDlg(true)}>Publish...</Button>
             <Button icon="code" onClick={() => props.navigate("settings", { section: "developer" })}>Developer</Button>
           </div>} />
-        <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)", flexWrap: "wrap" }}>
+        <div class="lib-bar" style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)", flexWrap: "wrap" }}>
           <Tabs<LibTab> label="Library sections" value={tab} onChange={setTab} items={[
             { value: "apps", label: "Apps" },
             { value: "installed", label: `Installed${apps.data ? ` · ${installedAll.length}` : ""}` },

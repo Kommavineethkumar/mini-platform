@@ -20,3 +20,7 @@
   background: repeating-linear-gradient(90deg, var(--lb-aw-a) 0 var(--lb-aw-stripe), var(--lb-aw-b) var(--lb-aw-stripe) calc(var(--lb-aw-stripe) * 2));
   pointer-events: none;
 }
+
+/* The vision's .lb-t: the selected section tab is underlined in the accent colour and set at weight 600. */
+.lib-bar .mini-tabs .bar { background: var(--accent); }
+.lib-bar .mini-tabs > button[aria-selected="true"] { font-weight: var(--fw-semibold); }
