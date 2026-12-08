@@ -35,11 +35,6 @@
 .bb-field input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-body); height: 28px; padding: 0; }
 .bb-field input::placeholder { color: var(--faint, var(--muted)); }
 .bb-sug { margin-top: var(--sp-15); padding: var(--sp-1); border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--pill-shadow), 0 0 0 1px var(--hair); max-height: min(calc(60 * var(--dvh)), 420px); overflow-y: auto; }
-.bb-row { display: flex; align-items: center; gap: var(--sp-25); min-height: 34px; padding: 0 var(--sp-25); border-radius: var(--r-md); font-size: var(--fs-body); cursor: default; }
-.bb-row[aria-selected="true"] { background: var(--sel); }
-.bb-row .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.bb-row .sub { margin-left: var(--sp-15); color: var(--muted); }
-.bb-row .l { flex: none; color: var(--faint, var(--muted)); font-size: var(--fs-sm); }
 .bb-foot { display: flex; gap: var(--sp-35); padding: var(--sp-15) var(--sp-25) var(--sp-1); color: var(--muted); font-size: calc(11px * var(--text-scale)); border-top: 1px solid var(--hair); margin-top: var(--sp-1); }
 
 /* Page items. A chip (zoom, reader) shows its text; a dot says something is in progress or unseen. */

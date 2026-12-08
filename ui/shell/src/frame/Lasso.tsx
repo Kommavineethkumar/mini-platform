@@ -2,7 +2,7 @@
 // person's shortcuts as icon + label rows, a text box, and the answer in place. Mounted once (App.tsx); state/lasso.ts does the work.
 // It must never take focus from the app or collapse the selection by appearing, and a press on a row must not blur first.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Icon, Portal, Spinner, useOverlayHold, useOverlayReady } from "@mini/kit";
+import { Button, Icon, ListRow, Portal, Spinner, useOverlayHold, useOverlayReady } from "@mini/kit";
 import { visibleActions, type LassoContext } from "../state/lassoActions";
 import {
   AGENT_APP, closeLasso, lassoImmediate, lassoPanelFocused, lassoPrefs, lassoRun, lassoSelection, placePanel, resetLassoRun, runLasso, type LassoSelection, type Side,
@@ -112,11 +112,8 @@ function LassoPanel({ sel }: { sel: LassoSelection }) {
           {rows.length > 0 && (
             <div class="ls-list" role="listbox" aria-label="Shortcuts">
               {rows.map((a, i) => (
-                <button key={a.id} type="button" role="option" data-i={i} aria-selected={i === active} tabIndex={i === active ? 0 : -1} class={`ls-row${i === active ? " sel" : ""}`}
-                  onMouseEnter={() => setActive(i)} onClick={() => void runLasso(a)}>
-                  <span class="ls-ic"><Icon name={a.icon} size={15} /></span>
-                  <span class="ls-t">{a.label}</span>
-                </button>
+                <ListRow key={a.id} role="option" data-i={i} selected={i === active} tabIndex={i === active ? 0 : -1} lead={<Icon name={a.icon} size={15} />}
+                  title={a.label} onMouseEnter={() => setActive(i)} onClick={() => void runLasso(a)} />
               ))}
             </div>
           )}

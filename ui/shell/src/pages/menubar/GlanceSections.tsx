@@ -1,7 +1,7 @@
 // The live sections of the menu bar popover, drawn from the glance model (state/glanceModel.ts). Each section draws
 // nothing when it has nothing. A press is sent to the main shell and the row waits for its answer.
 import { useState } from "preact/hooks";
-import { Chip, Icon } from "@mini/kit";
+import { Chip, Icon, ListRow } from "@mini/kit";
 import type { GlanceAct, GlanceModel } from "../../state/glanceModel";
 import { sendGlanceAct } from "../../state/glancePresenter";
 
@@ -59,9 +59,7 @@ export function NeedsYou({ model }: { model: GlanceModel }) {
         </div>
       ))}
       {model.requestsMore > 0 && model.requests.length > 0 && (
-        <button type="button" class="mb-row" onClick={() => open("requests")}>
-          <span class="lbl">{model.requestsMore} more…</span>
-        </button>
+        <ListRow title={`${model.requestsMore} more…`} onClick={() => open("requests")} />
       )}
     </section>
   );
@@ -110,10 +108,7 @@ export function StatusRow({ model }: { model: GlanceModel }) {
         </div>
       )}
       {model.widgets.map((w) => (
-        <button type="button" class="mb-row" key={`${w.appId}/${w.widget}`} onClick={() => open({ appId: w.appId })}>
-          <span class="lbl">{w.title}</span>
-          <span class="mb-val">{w.text}</span>
-        </button>
+        <ListRow key={`${w.appId}/${w.widget}`} title={w.title} meta={w.text} onClick={() => open({ appId: w.appId })} />
       ))}
     </section>
   );
