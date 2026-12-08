@@ -5,13 +5,17 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { PublishDialog } from "../library/PublishDialog";
 import { api } from "../../api/client";
+import { MyListings } from "../library/MyListings";
+import { myListingRows, listingCounts } from "../library/publish";
 
 const tree = { active: {}, local: [], accounts: [{ id: "acc1", portalUrl: "https://portal.example", user: { email: "me@x.test" }, orgs: [] }] } as never;
 let root: HTMLElement;
-beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); });
+const INFO = { appId: "dev.acme.notes", name: "Notes", version: "1.0.0", publisher: "Acme", sha256: "x", capabilities: [{ id: "storage.kv", label: "Keep its own data", autoGranted: true }, { id: "net.fetch", label: "Reach the internet", reason: "Sync", autoGranted: false }] };
+beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); vi.spyOn(api, "inspectPackage").mockResolvedValue(INFO as never); });
 afterEach(() => { act(() => render(null, root)); root.remove(); vi.restoreAllMocks(); });
 
 const mount = async (t: unknown = tree, onClose = () => {}) => act(async () => { render(h(PublishDialog, { tree: t as never, onClose, goAccounts: () => {} }), root); });
+const flush = async () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 const text = () => document.body.textContent ?? "";
 const btn = (label: string) => [...document.body.querySelectorAll("button")].find((b) => b.textContent?.trim() === label) as HTMLButtonElement | undefined;
 const click = async (label: string) => act(async () => { btn(label)!.click(); });
@@ -63,5 +67,103 @@ describe("publish flow", () => {
     await click("Publish");
     expect(text()).toContain("Step 4 of 4");
     expect(text()).toContain("portal refused");
+  });
+
+  const org = { id: "org1", name: "Acme", role: "owner", workspaces: [{ id: "ws1", name: "Platform", role: "admin", projects: [] }] };
+  const tree2 = { active: {}, local: [], accounts: [{ id: "acc1", portalUrl: "https://portal.example", user: { id: "u1", email: "me@x.test" }, orgs: [org] }] } as never;
+
+  it("offers the scopes as option cards and moves with the arrow keys", async () => {
+    await mount(tree2);
+    await type("/tmp/notes-1.0.0.minipkg");
+    await click("Continue");
+    const group = document.body.querySelector("[role=radiogroup]") as HTMLElement;
+    const cards = [...group.querySelectorAll("[role=radio]")] as HTMLElement[];
+    expect(cards.length).toBe(3);
+    expect(cards.map((c) => c.getAttribute("aria-checked"))).toEqual(["true", "false", "false"]);
+    expect(cards[0]!.textContent).toContain("Just me");
+    expect(cards[0]!.textContent).toContain("Only you can install it.");
+    await act(async () => { cards[0]!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); });
+    const now = [...group.querySelectorAll("[role=radio]")] as HTMLElement[];
+    expect(now.map((c) => c.getAttribute("aria-checked"))).toEqual(["false", "true", "false"]);
+    expect(now.map((c) => c.tabIndex)).toEqual([-1, 0, -1]);
+    await act(async () => { now[1]!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true })); });
+    expect((group.querySelectorAll("[role=radio]")[0] as HTMLElement).getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("shows what the package can use and names the submit after it", async () => {
+    await mount();
+    await type("/tmp/notes-1.0.0.minipkg");
+    await click("Continue"); await click("Continue");
+    expect(api.inspectPackage).toHaveBeenCalledWith("/tmp/notes-1.0.0.minipkg");
+    expect(text()).toContain("What Notes can use");
+    expect(text()).toContain("net.fetch");
+    expect(text()).toContain("You'll see the status in My listings.");
+    await click("Looks right");
+    expect(text()).toContain("Submit Notes 1.0.0?");
+  });
+
+  it("carries on when the package cannot be read", async () => {
+    vi.spyOn(api, "inspectPackage").mockRejectedValue(new Error("Package file not found."));
+    await mount();
+    await type("/tmp/notes-1.0.0.minipkg");
+    await click("Continue"); await click("Continue");
+    expect(text()).toContain("could not read the package's permissions");
+    await click("Looks right");
+    expect(text()).toContain("Submit notes-1.0.0.minipkg?");
+  });
+
+  it("hands over to My listings after a submit", async () => {
+    vi.spyOn(api, "publish").mockResolvedValue({ listing: { status: "pending" } });
+    const closed = vi.fn(); const sent = vi.fn();
+    await act(async () => { render(h(PublishDialog, { tree: tree as never, onClose: closed, goAccounts: () => {}, onSubmitted: sent }), root); });
+    await type("/tmp/notes-1.0.0.minipkg");
+    await click("Continue"); await click("Continue"); await click("Looks right");
+    await click("Publish");
+    expect(closed).toHaveBeenCalled();
+    expect(sent).toHaveBeenCalledWith("acc1", expect.objectContaining({ status: "pending" }));
+  });
+});
+
+describe("my listings", () => {
+  const raw = { listings: [
+    { id: "l1", packageId: "p1", name: "Focus timer", version: "0.1.0", scope: { kind: "workspace", id: "ws1" }, status: "pending", requestedBy: { id: "u1" }, requestedAt: 3 },
+    { id: "l2", packageId: "p2", name: "Quick commands", version: "0.1.0", scopeKind: "org", status: "rejected", requestedBy: "u1", requestedAt: 2, note: "Remove Run programs" },
+    { id: "l3", packageId: "p3", name: "Other", version: "1.0.0", scopeKind: "org", status: "approved", requestedBy: "u2", requestedAt: 5 },
+    { id: "l4", packageId: "p4", name: "Gradient charts", version: "0.7.0", scopeKind: "org", status: "approved", requestedBy: "u1", requestedAt: 1 },
+  ] };
+  const org = { id: "org1", name: "Acme", role: "owner", workspaces: [{ id: "ws1", name: "Platform", role: "admin", projects: [] }] };
+  const t = { active: {}, local: [], accounts: [{ id: "acc1", portalUrl: "https://portal.example", user: { id: "u1", email: "me@x.test" }, orgs: [org] }] } as never;
+
+  it("keeps only the caller's rows, newest first, and counts them by status", () => {
+    const rows = myListingRows(raw, "u1");
+    expect(rows.map((r) => r.id)).toEqual(["l1", "l2", "l4"]);
+    expect(listingCounts(rows)).toEqual({ pending: 1, approved: 1, rejected: 1, withdrawn: 0 });
+  });
+
+  it("shows chips with counts and rows, and filters by chip", async () => {
+    const call = vi.spyOn(api, "portal").mockResolvedValue(raw);
+    await act(async () => { render(h(MyListings, { tree: t, onClose: () => {} }), root); });
+    await flush();
+    expect(call).toHaveBeenCalledWith("acc1", "GET", "orgs/org1/listings");
+    const chips = [...document.body.querySelectorAll("button")].map((b) => b.textContent?.trim());
+    expect(chips).toEqual(expect.arrayContaining(["Pending 1", "Approved 1", "Sent back 1", "Withdrawn 0"]));
+    expect(text()).toContain("Focus timer 0.1.0");
+    expect(text()).not.toContain("Other 1.0.0");
+    expect(text()).toContain("Remove Run programs");
+    await click("Sent back 1");
+    expect(text()).toContain("Quick commands 0.1.0");
+    expect(text()).not.toContain("Focus timer 0.1.0");
+  });
+
+  it("says so when nothing was published, and when the portal fails", async () => {
+    vi.spyOn(api, "portal").mockResolvedValue({ listings: [] });
+    await act(async () => { render(h(MyListings, { tree: t, onClose: () => {} }), root); });
+    await flush();
+    expect(text()).toContain("Nothing published yet");
+    act(() => render(null, root));
+    vi.spyOn(api, "portal").mockRejectedValue(new Error("offline"));
+    await act(async () => { render(h(MyListings, { tree: t, onClose: () => {} }), root); });
+    await flush();
+    expect(text()).toContain("Mini cannot load your listings");
   });
 });

@@ -29,3 +29,14 @@
 .pub-stack { display: flex; flex-direction: column; gap: var(--sp-25); }
 .pub-text { font-size: var(--fs-body); }
 .pub-small { font-size: var(--fs-meta); }
+
+/* Publish to…: scope option cards (the vision's .opt): a bordered card per place, the chosen one in the accent. */
+.pub-scopes {
+  --pub-card-line: var(--line);
+  --pub-card-line-on: var(--accent);
+  display: flex; flex-direction: column; gap: var(--sp-15);
+}
+.pub-scopes .pub-card { border: var(--bw) solid var(--pub-card-line); border-radius: var(--r-md); }
+.pub-scopes .pub-card[aria-checked="true"] { border-color: var(--pub-card-line-on); background: var(--sel); }
+.pub-scopes .pub-card[aria-disabled="true"] { opacity: var(--op-disabled); }
+.pub-list { display: flex; flex-direction: column; gap: var(--sp-05); }

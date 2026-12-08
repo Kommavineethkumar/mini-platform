@@ -21,6 +21,8 @@ import { FileDialog } from "./FileDialog";
 import { OfflineNote } from "./OfflineNote";
 import { InstallFlow, type InstallTarget } from "./InstallFlow";
 import { PublishDialog } from "./PublishDialog";
+import { MyListings } from "./MyListings";
+import type { PublishOutcome } from "./publish";
 import { KIND_CHIPS, kindCounts, catalogKey, entryByline, entryStatus, filterCatalog, installedNote, installedOffLine, installedStatus, installSource, kindLabel, appHue, noticesOf, scopeFilterOptions, slotsOf, type KindFilter, type LibTab, type RichEntry } from "./logic";
 
 export function LibraryPage(props: PageProps) {
@@ -38,6 +40,7 @@ export function LibraryPage(props: PageProps) {
   const [flow, setFlow] = useState<InstallTarget | undefined>();
   const [fileDlg, setFileDlg] = useState(false);
   const [publishDlg, setPublishDlg] = useState(false);
+  const [listings, setListings] = useState<{ account?: string; outcome?: PublishOutcome } | undefined>();
   const toggle = useAction();
 
   const appId = typeof p.appId === "string" ? p.appId : sub.startsWith("app/") ? sub.slice(4) : undefined;
@@ -118,6 +121,7 @@ export function LibraryPage(props: PageProps) {
           right={<div style={{ display: "flex", gap: "var(--sp-2)" }}>
             <Button icon="upload" onClick={() => setFileDlg(true)}>Install from file...</Button>
             <Button icon="send" onClick={() => setPublishDlg(true)}>Publish...</Button>
+            <Button icon="list" onClick={() => setListings({})}>My listings</Button>
             <Button icon="code" onClick={() => props.navigate("settings", { section: "developer" })}>Developer</Button>
           </div>} />
         <div class="lib-bar" style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)", flexWrap: "wrap" }}>
@@ -162,7 +166,9 @@ export function LibraryPage(props: PageProps) {
       {entry && <AppDetail entry={entry} all={entries} tree={tree.data} onClose={() => setSelected(undefined)} onGet={() => { setSelected(undefined); get(entry); }} onUpdate={() => { setSelected(undefined); update(entry); }} onSettings={() => openSettings(entry.packageId)} />}
       {flow && <InstallFlow target={flow} tree={tree.data} toast={props.toast} onClose={() => setFlow(undefined)} onCheckUpdates={() => { setFlow(undefined); refresh(); }} onDone={() => { setFlow(undefined); refresh(); }} />}
       {fileDlg && <FileDialog onClose={() => setFileDlg(false)} onInstall={(path) => { setFileDlg(false); setFlow({ source: { kind: "file", path }, name: path.split(/[\\/]/).pop()?.replace(/\.minipkg$/i, "") || "package" }); }} />}
-      {publishDlg && <PublishDialog tree={tree.data} onClose={() => setPublishDlg(false)} goAccounts={() => props.navigate("settings", { section: "accounts" })} />}
+      {publishDlg && <PublishDialog tree={tree.data} onClose={() => setPublishDlg(false)} goAccounts={() => props.navigate("settings", { section: "accounts" })}
+        onSubmitted={(account, outcome) => setListings({ account, outcome })} />}
+      {listings && <MyListings tree={tree.data} account={listings.account} outcome={listings.outcome} onClose={() => setListings(undefined)} />}
     </Page>
   );
 }
