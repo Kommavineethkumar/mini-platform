@@ -203,6 +203,15 @@ function ReviewPane(p: ReviewPanelProps) {
     }
   };
 
+  const refreshAfterSend = async (client: ReviewClient, id: string, kind: "Comment" | "Reply") => {
+    if (visibleKey.current !== key) return;
+    setReceiptNote(undefined);
+    const fresh = await client.view(id).catch(() => null);
+    if (visibleKey.current !== key) return;
+    if (fresh) p.onChanged(fresh);
+    else setReceiptNote({ key, message:`${kind} sent. Reopen the review to refresh it.` });
+  };
+
   const replyStatusKey = (id: string) => replyKey(reviewId, id);
   const [replyStatus, setReplyStatus] = useState<{ key: string; message: string }>();
   const sendReply = (note: Note) => run(async () => {
@@ -230,8 +239,7 @@ function ReviewPane(p: ReviewPanelProps) {
     }
     await clearSentDraft(sentDraft);
     editReply(note.id, "");
-    const fresh = await client.view(reviewId);
-    if (visibleKey.current === key) p.onChanged(fresh);
+    await refreshAfterSend(client, reviewId, "Reply");
   });
   const checkReply = (pending: PendingReply) => run(async () => {
     const client = p.client;
@@ -313,8 +321,7 @@ function ReviewPane(p: ReviewPanelProps) {
       await storage.clearPending(d.savedId);
       if (scopeCurrent()) setStored(await storage.list());
     } else setDraft();
-    const view = await p.client.view(d.ref.reviewId);
-    if (visibleKey.current === key) p.onChanged(view);
+    await refreshAfterSend(p.client, d.ref.reviewId, "Comment");
   });
   const checkReceipt = () => run(async () => {
     if (!saved?.requestId || saved.state !== "pending" || !storage || !scopeCurrent() || !p.client) return;

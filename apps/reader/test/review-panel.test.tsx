@@ -162,6 +162,30 @@ describe("review panel", () => {
     expect(control("Restore saved draft")).toBeUndefined();
   });
 
+  it.each(["comment", "reply"] as const)("keeps a confirmed %s separate from a failed review refresh", async (kind) => {
+    const comment: Note = { id:"note_refresh", revision:1, contentHash:meta.sha256, body:"Original figures",
+      author:meta.createdBy, createdAt:1, anchor:{ kind:"page", page:2, quote:null, prefix:null, suffix:null },
+      outdated:false, onLatest:{ revision:2, state:"same_page", pages:[2] },
+      cites:{ revision:1, contentHash:meta.sha256, page:2, quote:null, text:"Revision 1, page 2" },
+      reference:{ reviewId:"drv_1", revision:1, page:2 }, replies:[] };
+    const request = vi.fn(async (_account: string, method: string, _path: string) => {
+      if (method === "POST") return kind === "comment" ? { comment } : { reply:{ id:"reply_refresh", cites:comment.cites } };
+      throw new Error("Fixture cannot reload the review");
+    });
+    const c = new ReviewClient({ request } as unknown as PortalApi, "acct");
+    await act(() => render(<ReviewPanel {...base} client={c} active={active({ view:{ ...view, comments:[comment] } })}
+      selection={() => ""} />, host));
+    const field = must(host.querySelector<HTMLTextAreaElement | HTMLInputElement>(
+      kind === "comment" ? "#note-body" : '[aria-label="Reply to Rahul"]'), "message field");
+    await type(field, "Saved before refresh.");
+    await submit(must(field.form, "message form"));
+    expect(request.mock.calls.map(call => call[1])).toEqual(["POST", "GET"]);
+    expect(field.value).toBe("");
+    expect(host.textContent).toContain(kind === "comment" ? "Comment sent." : "Reply sent.");
+    expect(host.textContent).toContain("Reopen the review to refresh it");
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+  });
+
   it("sends one review comment while its first submission is still pending", async () => {
     let release = () => {};
     const pending = new Promise<void>((resolve) => { release = resolve; });
