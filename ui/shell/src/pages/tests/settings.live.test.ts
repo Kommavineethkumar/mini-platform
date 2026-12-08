@@ -119,6 +119,23 @@ describe("Appearance: sidebar transparency", () => {
     await mount(Appearance);
     expect(root.querySelector('input[aria-label="Sidebar transparency"]')).toBeNull();
   });
+  it("shows the slider only where the frame honours it (D-24): Classic yes, the nine theme packs no", async () => {
+    vi.spyOn(api, "coreSettings").mockResolvedValue({});
+    document.documentElement.classList.add("mini-vibrant", "mini-macos");
+    try {
+      for (const pack of [null, "night", "shapes", "spine", "pearl", "dial", "pencil", "poster", "matte", "tint"]) {
+        themePackPref.value = pack;
+        await mount(Appearance);
+        const slider = root.querySelector('input[aria-label="Sidebar transparency"]');
+        if (pack === null) expect(slider, "classic").not.toBeNull();
+        else expect(slider, pack).toBeNull();
+        act(() => render(null, root));
+      }
+    } finally {
+      themePackPref.value = null;
+      document.documentElement.classList.remove("mini-vibrant", "mini-macos");
+    }
+  });
   it("exposes a 0–100 slider and saves only its setting", async () => {
     vi.spyOn(api, "coreSettings").mockResolvedValue({ "appearance.sidebarTransparency": 60 });
     const save = vi.spyOn(api, "saveCoreSettings").mockResolvedValue({} as never);
