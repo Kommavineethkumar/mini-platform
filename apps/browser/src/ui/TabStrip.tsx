@@ -47,7 +47,11 @@ const TabChip = memo(function TabChip({ tab: t, selected, group: g, onMenu }: { 
     <div role="tab" aria-selected={selected} class={`br-chip ${t.private ? "private" : ""}`} title={t.private ? "Private tab" : t.url} onClick={() => activate(t.id)} tabIndex={0} draggable={true}
       onDragStart={(e) => startTabDrag(e, t)} onDragEnd={endTabDrag} onDragOver={allowTabDrop} onDrop={(e) => void dropTab(e, t.id)}
       onContextMenu={(e: MouseEvent) => { e.preventDefault(); onMenu({ id: t.id, x: e.clientX, y: e.clientY }); }}
-      onKeyDown={(e) => { if (e.target !== e.currentTarget) return; if (e.key === "Enter" || e.key === " ") { e.preventDefault(); void activate(t.id); } }}
+      onKeyDown={(e) => {
+        if (e.target !== e.currentTarget || e.isComposing || e.keyCode === 229 || (e.key !== "Enter" && e.key !== " ")) return;
+        e.preventDefault();
+        if (!e.repeat) void activate(t.id);
+      }}
       onAuxClick={(e: MouseEvent) => { if (e.button === 1) void closeTab(t.id); }}>
       {g && <span class="br-chip-g" style={{ background: g.color }} title={g.name} />}
       {t.private ? <Icon name="eyeoff" size={12} /> : <SiteTile url={t.url} title={t.title} size={14} />}

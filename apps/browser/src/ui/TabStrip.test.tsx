@@ -34,6 +34,40 @@ beforeEach(() => {
 });
 afterEach(() => { render(null, root); root.remove(); });
 
+describe("TabStrip keyboard activation", () => {
+  it.each(["Enter", " "])("keeps the %j shortcut from reactivating a tab while held", async (key) => {
+    tabs.value = { tabs: [tab("a")], groups: [] };
+    await show();
+    const el = chip("a");
+    el.focus();
+    const press = (init: KeyboardEventInit) => {
+      const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init });
+      el.dispatchEvent(event);
+      return event;
+    };
+
+    await act(() => {
+      const composing = press({ isComposing: true });
+      expect(composing.defaultPrevented).toBe(false);
+      const fallback = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+      Object.defineProperty(fallback, "keyCode", { value: 229 });
+      el.dispatchEvent(fallback);
+      expect(fallback.defaultPrevented).toBe(false);
+    });
+    expect(activate).not.toHaveBeenCalled();
+
+    await act(() => {
+      const first = press({});
+      const held = press({ repeat: true });
+      expect(first.defaultPrevented).toBe(true);
+      expect(held.defaultPrevented).toBe(true);
+    });
+    expect(activate).toHaveBeenCalledTimes(1);
+    expect(activate).toHaveBeenCalledWith("a");
+    expect(document.activeElement).toBe(el);
+  });
+});
+
 describe("TabStrip sound control", () => {
   it("shows nothing for a quiet, unmuted tab and a mute control for an audible one", async () => {
     tabs.value = { tabs: [tab("a"), tab("b")], groups: [] };
