@@ -461,7 +461,7 @@ export async function runTurn(p: AgentPlatform, input: TurnInput): Promise<TurnR
 async function dispatchTurn(p: AgentPlatform, input: TurnInput): Promise<TurnResult> {
   // Only bot chats are enabled behind the durable cross-context claim. Subagents use separate histories.
   const existing = !input.options.parent && input.conversationId ? await new AgentStore(p.store).getConversation(input.conversationId) : undefined;
-  if (input.reviewedEdit && (!existing || existing.workOf || existing.mailOf ||
+  if (input.reviewedEdit && (!existing ||
       input.resume || input.admission || input.journalId || input.options.ephemeral || input.text.startsWith("team:"))) {
     throw new Error("This turn cannot replace an existing conversation.");
   }

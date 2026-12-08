@@ -6,11 +6,11 @@ import { AgentStore, K } from "../src/core/store";
 import type { Conversation } from "../src/core/types";
 import { done, FakePlatform, opts, text } from "./fake";
 
-async function fixture(bot = false) {
+async function fixture(bot = false, link: Pick<Conversation, "mailOf" | "workOf"> = {}) {
   const p = new FakePlatform({ script: [[text("Replacement answer"), done()]] });
   const store = new AgentStore(p.store);
   const original: Conversation = {
-    id: "conv_original", title: "Reviewed chat", createdAt: 1, updatedAt: 2, lastStatus: "done", ...(bot ? { bot: true } : {}),
+    id: "conv_original", title: "Reviewed chat", createdAt: 1, updatedAt: 2, lastStatus: "done", ...(bot ? { bot: true } : {}), ...link,
     items: [{ kind: "user", id: "reviewed", text: "Original question", at: 2 }],
     history: [{ role: "user", content: "Original question" }, { role: "assistant", content: "Original answer" }],
   };
@@ -22,9 +22,9 @@ async function fixture(bot = false) {
     conversationId: original.id, transcript: editTranscript(original), prefix: { items: [], history: [] },
     stillHere: () => active.value,
   };
-  const turn = () => runTurn(p, {
+  const turn = (mode?: "full") => runTurn(p, {
     text: "Reviewed replacement", conversationId: original.id, mustExist: true,
-    reviewedEdit: edit, options: opts(),
+    reviewedEdit: edit, options: opts(mode ? { mode } : {}),
   });
   return { p, store, original, other, active, edit, turn };
 }
@@ -163,6 +163,27 @@ it("refuses a bot's old review after its allowed actions changed", async () => {
   await expect(turn()).rejects.toThrow("This chat changed in the meantime.");
   expect((await store.getConversation(original.id))?.items).toEqual(original.items);
   expect((await store.getConversation(original.id))?.botAllowedActions).toEqual(["notes.list.v1"]);
+  expect(await p.store.get(K.lock(original.id))).toBeUndefined();
+  expect(p.requests).toHaveLength(0);
+});
+
+it.each(["workOf", "mailOf"] as const)("keeps the linked %s identity and caps the edited run at Ask", async link => {
+  const { p, store, original, turn } = await fixture(true, { [link]: "fixture-source" });
+  const result = await turn("full");
+  expect(result.run.mode).toBe("ask");
+  expect(result.conversation[link]).toBe("fixture-source");
+  expect((await store.getConversation(original.id))?.[link]).toBe("fixture-source");
+  expect((await store.getConversation(original.id))?.items.filter(item => item.kind === "user").map(item => item.text)).toEqual(["Reviewed replacement"]);
+  expect(p.requests).toHaveLength(1);
+  expect(p.invocations).toHaveLength(0);
+});
+
+it("does not apply a reviewed edit to a work thread after its linked source changes", async () => {
+  const { p, store, original, turn } = await fixture(true, { workOf: "original-task" });
+  await store.saveConversation({ ...original, workOf: "different-task" }, { raw: true });
+  await expect(turn()).rejects.toThrow("This chat changed in the meantime.");
+  expect((await store.getConversation(original.id))?.workOf).toBe("different-task");
+  expect((await store.getConversation(original.id))?.items).toEqual(original.items);
   expect(await p.store.get(K.lock(original.id))).toBeUndefined();
   expect(p.requests).toHaveLength(0);
 });

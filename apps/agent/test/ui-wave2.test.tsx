@@ -904,10 +904,15 @@ describe("6 · Continue, Retry and Edit & resend", () => {
     expect((data.get("conv:conv_other") as Conversation).items).toEqual(other.items);
   });
 
-  it.each([false, true])("keeps the newly opened chat selected while an accepted Edit & resend reply is delayed (bot: %s)", async bot => {
+  it.each([
+    { kind: "ordinary", meta: {} },
+    { kind: "bot", meta: { bot: true, botMode: "read" } },
+    { kind: "work", meta: { bot: true, workOf: "fixture-task" } },
+    { kind: "mail", meta: { bot: true, mailOf: "fixture-thread" } },
+  ] as const)("keeps the newly opened chat selected while a $kind Edit & resend reply is delayed", async ({ meta }) => {
     const { c, data } = await setup();
     const original = chat([user("m1", "Original"), runItem("i1", "r1")],
-      [{ role: "user", content: "Original" }, assistant("Reply of r1.")], { lastRunId: "r1", lastStatus: "done", ...(bot ? { bot: true, botMode: "read" } : {}) });
+      [{ role: "user", content: "Original" }, assistant("Reply of r1.")], { lastRunId: "r1", lastStatus: "done", ...meta });
     const other = chat([user("other-message", "Second chat")],
       [{ role: "user", content: "Second chat" }], { id: "conv_other", title: "Other" });
     await seed(c, other);
@@ -940,7 +945,8 @@ describe("6 · Continue, Retry and Edit & resend", () => {
     const saved = data.get("conv:conv_1") as Conversation;
     expect(saved.items.filter(i => i.kind === "user").map(i => i.text)).toEqual(["Accepted replacement"]);
     expect(saved.items.filter(i => i.kind === "run")).toHaveLength(1);
-    if (bot) {
+    expect(saved).toMatchObject(meta);
+    if ("bot" in meta) {
       expect(data.get(K.lock(original.id))).toBeUndefined();
       expect(data.get(K.outbox(original.id))).toBeUndefined();
     }

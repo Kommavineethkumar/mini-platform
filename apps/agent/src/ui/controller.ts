@@ -2519,7 +2519,7 @@ export class Controller {
     const nav = this.navSeq;
     const left = () => this.disposed || nav !== this.navSeq || this.state.conv?.id !== conv.id;
     const reviewed = editTranscript(conv);
-    if (!conv.mailOf && !conv.workOf && !text.startsWith("team:") && (literal || !text.startsWith("/"))) {
+    if (!text.startsWith("team:") && (literal || !text.startsWith("/"))) {
       return this.session.startReviewedEdit(text, first.rewind.attachments, {
         conversationId: conv.id, transcript: reviewed, prefix: first.rewind.patch, stillHere: () => !left(),
       });
