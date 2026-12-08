@@ -377,7 +377,12 @@ it("discards only the confirmed earlier local idea and leaves the shared worksho
   await b.click("Cancel discard");
   expect(await b.kv.get(key)).toEqual([first, sibling, waiting]);
   await b.click("Discard saved idea 1");
-  await b.click("Discard local copy");
+  const swap = vi.spyOn(b.kv, "compareExchange");
+  const confirm = must(b.button("Discard local copy"), "discard confirmation");
+  await act(async () => { confirm.click(); confirm.click(); });
+  await vi.waitFor(() => expect([...b.host.querySelectorAll<HTMLTextAreaElement>('[aria-label="Earlier workshop drafts"] textarea')].map(el => el.value)).toEqual([sibling.text, waiting.text]));
+  expect(swap).toHaveBeenCalledTimes(1);
+  expect(b.text()).not.toContain("The saved idea changed");
   expect(await b.kv.get(key)).toEqual([sibling, waiting]);
   await b.click("Hide earlier drafts");
   await b.click("View earlier drafts");

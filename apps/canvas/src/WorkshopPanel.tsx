@@ -354,6 +354,7 @@ function EarlierDrafts(p: { kv: Kv; workspace: string; scope: string; author: st
   const [problem, setProblem] = useState<string | null>(null);
   const [review, setReview] = useState<{ session: string; draft: Draft } | null>(null);
   const [discarding, setDiscarding] = useState(false);
+  const discardPending = useRef(false);
   const [refresh, setRefresh] = useState(0);
   useEffect(() => {
     if (page === null) return;
@@ -365,12 +366,14 @@ function EarlierDrafts(p: { kv: Kv; workspace: string; scope: string; author: st
   }, [page, p.kv, p.workspace, p.scope, p.author, p.session, refresh]);
   const changePage = (next: number | null) => { setReview(null); setResult(null); setProblem(null); setPage(next); };
   const confirmDiscard = async () => {
-    if (!review || discarding || review.session === p.session) return;
+    if (!review || discardPending.current || review.session === p.session) return;
+    discardPending.current = true;
     setDiscarding(true);
     setProblem(null);
     try { await discardEarlierDraft(p.kv, p.workspace, p.scope, p.author, review.session, review.draft); }
     catch (e) { setProblem(explain(e)); }
     finally {
+      discardPending.current = false;
       setDiscarding(false);
       setReview(null);
       setResult(null);
