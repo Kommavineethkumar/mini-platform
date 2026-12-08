@@ -1492,6 +1492,16 @@ CREATE INDEX IF NOT EXISTS walkthrough_share_receipt_expiry ON walkthrough_share
     Migration { name: "workspace_access_requests", hooks: &[], sql: workspace_access::SCHEMA },
     // A removed teammate asking to be let back into a project, and the notices they have put away (service::project_access).
     Migration { name: "project_access_requests", hooks: &[project_access_request::dismissed_column], sql: project_access_request::SCHEMA },
+    Migration { name: "manual_checkin_operations", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS project_checkin_operations(
+  org_id TEXT NOT NULL REFERENCES orgs(id) ON DELETE CASCADE,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  author_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  operation_id TEXT NOT NULL,
+  update_id TEXT UNIQUE REFERENCES project_updates(id) ON DELETE SET NULL,
+  PRIMARY KEY(org_id, project_id, author_id, operation_id));
+CREATE INDEX IF NOT EXISTS project_checkin_operations_project ON project_checkin_operations(project_id);
+"# },
 ];
 
 fn rehearsal_decision_feedback_column(c: &Connection) -> MiniResult<()> {
@@ -3881,6 +3891,15 @@ impl Tx for SqliteTx<'_> {
     }
     fn project_updates(&mut self, project_id: &str, limit: i64) -> MiniResult<Vec<ProjectUpdate>> {
         self.many(&format!("SELECT {PROJECT_UPDATE_COLS} FROM project_updates WHERE project_id = ?1 ORDER BY created_at DESC, id DESC LIMIT ?2"), params![project_id, limit], project_update_row)
+    }
+    fn checkin_operation(&mut self, org: &str, project: &str, author: &str, operation: &str) -> MiniResult<Option<Option<String>>> {
+        self.one("SELECT update_id FROM project_checkin_operations WHERE org_id=?1 AND project_id=?2 AND author_id=?3 AND operation_id=?4",
+            params![org, project, author, operation], |r| r.get(0))
+    }
+    fn insert_checkin_operation(&mut self, update: &ProjectUpdate, operation: &str) -> MiniResult<()> {
+        self.exec("INSERT INTO project_checkin_operations(org_id, project_id, author_id, operation_id, update_id) VALUES (?1,?2,?3,?4,?5)",
+            params![update.org_id, update.project_id, update.author_id, operation, update.id])?;
+        Ok(())
     }
     fn delete_project_update(&mut self, id: &str) -> MiniResult<()> {
         self.exec("DELETE FROM project_updates WHERE id = ?1", [id])?;
