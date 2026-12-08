@@ -221,3 +221,65 @@ Pearl's `radius` is 1.35, so `--r-xs` through `--r-2xl` scale and `--r-3xl`, `--
 - Verified by screenshot: `scratchpad/island/a1280lo.frame.png` looks right with the shelf open.
 - Inferred by reading only: the coarse-pointer 44px rule for the field buttons (I did not emulate a touch device). I added it because the shell's own rule was losing to my 32px at higher specificity. Run the harness (`frames.browser.mjs` coarse checks) to confirm.
 - Not run (forbidden): vitest, the style-lint baseline, the frames harness.
+
+
+---
+
+# Dial
+
+# Dial frame fidelity report
+
+Edited only `ui/shell/src/frame/frames/dial/dial.css` (no tsx, no shared files, no git writes).
+
+## Mock files used
+`ui/mock/designs/dial.html`, `dial.css`, `dial.js`; `ui/mock/core/core.css` (`--m-ease`, `--m-font`, body 15px: not chrome); research `themes-shapes-spine-pearl-dial.md` §2.4. Pack `ui/shell/src/themes/dial/theme.json` (radius 0.85). Mock at 1280/390, light and dark; split via the mock's `[data-do=split]`; open state via `.hub` / `.dl-hub`. Scripts and shots are in `scratchpad/dial/`.
+
+## Measured
+Table of what was compared (computed style and rects, mock vs lab, 1280 light; dark and 390 spot-checked).
+
+| property | element | mock | frame before | after | status |
+|---|---|---|---|---|---|
+| font-size | card row `.hit` / `.dl-row` | 14px | 13px | calc(14px × --text-scale) | fixed |
+| padding-inline | `.hit` / `.dl-row` | 8px | 10px | var(--sp-2) | fixed |
+| border-radius | `.hit` / `.dl-row`, `.card li` | 10px | var(--r-lg) = 8.5px under the pack | var(--dl-row-r) = 10px | fixed (see Radius) |
+| font-size | well text (`.well input` / `.bb-pill`, `.dl-ttl`) | 14px | 13px | calc(14px × --text-scale) | fixed |
+| box-shadow + transition | `.well` | inset 0 0 0 1px transparent; box-shadow .15s | none; none | same, via --dl-fade | fixed |
+| hover fill on `.x` | close x | var(--m-line) → --hair | --raised | --hair | fixed |
+| box-sizing | `.guide` arcs | border-box (296 / 424 px) | content-box (298 / 426 px) | border-box | fixed |
+| status chip | `.status` / `.dl-status` | no fill, colour ink2 → ink on hover, fill on hover, 500 12px, padding 0 8px, radius 16 | fill always, colour ink, 400, padding 0 12px | as mock (measured on an injected chip: only subpixel width left, from shell letter-spacing) | fixed |
+| pulse dip | `@keyframes pulse` | opacity .3 | .35 | .3 (--dl-pulse-dip) | fixed |
+| hover/focus | `.side` (split button) | fill --m-fill, colour ink | none | --field fill, --ink (current stays accent) | fixed |
+| colour/fill ease | `.ib`, `.side`, `.x` | .15s colour and background | none | .15s on colour and ::after background | fixed |
+
+Already equal, left as is: line padding 8/10 and gap 6, line height 50, focus bar (2px, 10px inset), well 34 high, radius 17, max 680, flex 1 1 240, hub 46 (shadow, bg, 22px icon, .15s scale), ring 68 at centre (50,50), item 36/32, radii 148/212 (276 third arc is a frame extra), item stagger 28ms, .26s/.18s transitions, card 300 / radius 18 / padding 8 / position, h3 (11px mono .08em), dot 7px, x 28, dark colours and shadows, 390px geometry of card, arcs, rows.
+
+## Fixes
+All in the table above.
+
+## New custom properties
+- `--dl-row-r: 10px`: list row and its li radius. No token fits: `--r-lg` is 10px only at scalar 1 and the pack scalar is 0.85.
+- `--dl-fade: .15s`: mock's own control fade (`dial.css` `.ib`, `.well`, `.side`); `--dur-*` has no 150ms (140 and 170 only).
+- `--dl-pulse-dip: .3`: pulse minimum opacity from the mock; no token.
+
+## Radius-scalar decisions
+- Row and li radius 10px: the mock writes a literal 10px (not `var(--m-r)`) on `.hit` and `.card li`, so it is a fixed shape and does not scale. Under radius 0.85 `--r-lg` rendered 8.5px (measured). Now a named property.
+- Well 17px, card 18px, status `--r-3xl` (16px, not scaled, equals the mock), `--r-round` circles: unchanged, none scale.
+
+## Pack changes proposed
+None required. Optional: `theme.json` `radius` 0.85 → 1 would make the kit's scaled radii (`--r-lg` etc.) equal the mock's `--m-r: 10px` for kit components inside the dial's pages; I did not touch it. Colours (light and dark, every token) already equal the mock's `--m-*` values, including `x-pop-ring`/`x-pop-drop`.
+
+## Shared-file changes proposed
+None. No CASES entry pins a number I changed (row height 36 and hit sizes are untouched).
+
+## Remaining differences
+- Card header row (`.dl-sec h3`) is 24px high vs the mock's 14px because the frame adds a 24px "+" button (`.dl-add`, no mock counterpart); rows sit 10px lower. Kept: negative margin would overlap row hit areas (more so under coarse pointer).
+- The unfocused split pane's view is 72% opacity in the mock; the lab has no such rule. It is pane content (`.pane .pbody`), and 72% opacity would lower text contrast, so not added. A shared change in frames.css or styles.css would be needed.
+- Seam hover (3px accent line, 14px grab area, .15s fade) lives in shared `frames.css`: not touched.
+- Well internals: lock icon and extra "more" button in the frame, mock has star and page icons; text starts 4px further in (lab 16px vs mock 12px from the well edge) because of the lock; mock shows no title-only well.
+- Head background is `--ground` (mock transparent over the same colour); no visual difference.
+- Shell body letter-spacing (-0.052px) and 13px body vs mock 15px/1.55: global, not chrome.
+- Colour fade is not disabled under reduced motion (it is not movement); the mock does the same.
+- Hover on back/forward buttons (`.bb-left`) is the app's own styling, unchanged.
+
+## Verified vs inferred
+Verified by measurement (Playwright, computed style and rects): every row in the table except as noted below; dark-mode hub/card/row colours and shadows; 390px card/arc/row geometry. The status chip was verified on a chip injected into the lab head with the real classes (the lab cannot make Browser "working" without code). Inferred by reading CSS only: hover fills for `.side` and `.x`, the .15s colour/fill eases (the transition lists show in computed style, hover itself not triggered), reduced-motion and forced-colours rules (unchanged), coarse-pointer status chip (`inset: calc((var(--hit) - 32px)/2) 0` keeps the drawn chip at 32px).

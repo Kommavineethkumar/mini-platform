@@ -13,6 +13,10 @@
   --dl-ease: cubic-bezier(.2, .8, .2, 1);
   /* the hub's centre from the corner; an item's size; the arcs' radii (the third holds apps past what the inner one fits) */
   --dl-c: 50px; --dl-s: 36px; --dl-r1: 148px; --dl-r2: 212px; --dl-r3: 276px;
+  /* the card's list row: the mock draws it 10px, a fixed shape of the design (not --r-lg, which the pack's radius scalar would shrink to 8.5px) */
+  --dl-row-r: 10px;
+  /* the mock's own timings: a control's colour and fill ease in .15s; the working pulse dips to .3 */
+  --dl-fade: .15s; --dl-pulse-dip: .3;
 }
 @media (max-width: 560px) {
   :root[data-frame="dial"] { --dl-s: 32px; --dl-r1: 128px; --dl-r2: 184px; --dl-r3: 240px; }
@@ -43,14 +47,14 @@
 :root[data-frame="dial"] .dl-tk[data-on] { stroke: var(--sys-accent); stroke-width: 1.8; }
 :root[data-frame="dial"] .dl[data-working] .dl-ring { animation: dl-turn 14s linear infinite; }
 @keyframes dl-turn { to { rotate: 360deg; } }
-@keyframes dl-pulse { 50% { opacity: .35; } }
+@keyframes dl-pulse { 50% { opacity: var(--dl-pulse-dip); } }
 
 /* ───────────── the fan: two arcs of round buttons and their guides ───────────── */
 :root[data-frame="dial"] .dl-fan { position: absolute; left: 0; top: 0; width: 0; height: 0; }
 :root[data-frame="dial"] .dl:not([data-open]) .dl-fan { pointer-events: none; }
 :root[data-frame="dial"] .dl-guide {
   position: absolute; left: calc(var(--dl-r1) * -1); top: calc(var(--dl-r1) * -1); width: calc(var(--dl-r1) * 2); aspect-ratio: 1;
-  border: 1px solid var(--hair); border-radius: var(--r-round); clip-path: inset(0 0 50% 50%); opacity: 0; transition: opacity .3s; pointer-events: none;
+  box-sizing: border-box; border: 1px solid var(--hair); border-radius: var(--r-round); clip-path: inset(0 0 50% 50%); opacity: 0; transition: opacity .3s; pointer-events: none;
 }
 :root[data-frame="dial"] .dl-guide.dl-wide { left: calc(var(--dl-r2) * -1); top: calc(var(--dl-r2) * -1); width: calc(var(--dl-r2) * 2); border-style: dotted; }
 :root[data-frame="dial"][data-fo-corner="bottom-right"] .dl-guide { clip-path: inset(0 50% 50% 0); }
@@ -119,11 +123,11 @@
 :root[data-frame="dial"] .dl-add:is(:hover, :focus-visible) { color: var(--ink); }
 :root[data-frame="dial"] .dl-add:is(:hover, :focus-visible)::after { background: var(--field); }
 :root[data-frame="dial"] .dl-sec ul { margin: 0; padding: 0; list-style: none; }
-:root[data-frame="dial"] .dl-sec li { display: flex; align-items: center; border-radius: var(--r-lg); }
+:root[data-frame="dial"] .dl-sec li { display: flex; align-items: center; border-radius: var(--dl-row-r); }
 :root[data-frame="dial"] .dl-sec li:is(:hover, :focus-within) { background: var(--field); }
 :root[data-frame="dial"] .dl-row {
-  flex: 1; display: flex; align-items: center; gap: var(--sp-25); min-width: 0; height: 36px; padding: 0 var(--sp-25); border: 0; border-radius: var(--r-lg);
-  background: none; color: var(--ink); font: inherit; font-size: calc(13px * var(--text-scale, 1)); text-align: left; cursor: pointer;
+  flex: 1; display: flex; align-items: center; gap: var(--sp-25); min-width: 0; height: 36px; padding: 0 var(--sp-2); border: 0; border-radius: var(--dl-row-r);
+  background: none; color: var(--ink); font: inherit; font-size: calc(14px * var(--text-scale, 1)); text-align: left; cursor: pointer;
 }
 :root[data-frame="dial"] .dl-row:focus-visible { outline: 2px solid var(--sys-accent); outline-offset: -2px; }
 :root[data-frame="dial"] .dl-rt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -139,7 +143,7 @@
 :root[data-frame="dial"] .dl-x { --hit: 28px; margin-right: var(--sp-1); color: var(--faint); }
 :root[data-frame="dial"] .dl-x::after { border-radius: var(--r-round); }
 :root[data-frame="dial"] .dl-x:is(:hover, :focus-visible) { color: var(--ink); }
-:root[data-frame="dial"] .dl-x:is(:hover, :focus-visible)::after { background: var(--raised); }
+:root[data-frame="dial"] .dl-x:is(:hover, :focus-visible)::after { background: var(--hair); }
 
 /* ───────────── a pane head: the slim line ───────────── */
 :root[data-frame="dial"] .dl-head {
@@ -150,6 +154,8 @@
 :root[data-frame="dial"] .dl-head[data-focused]::before { content: ""; position: absolute; left: 10px; right: 10px; top: 0; height: 2px; background: var(--sys-accent); }
 :root[data-frame="dial"] .dl-side { --hit: 32px; --draw: 32px; color: var(--muted); cursor: grab; }
 :root[data-frame="dial"] .dl-side::after { border-radius: var(--r-round); box-shadow: inset 0 0 0 1px var(--hair); }
+:root[data-frame="dial"] .dl-side:is(:hover, :focus-visible) { color: var(--ink); }
+:root[data-frame="dial"] .dl-side:is(:hover, :focus-visible)::after { background: var(--field); }
 :root[data-frame="dial"] .dl-side[aria-current="true"] { color: var(--sys-accent); }
 :root[data-frame="dial"] .dl-side[aria-current="true"]::after { box-shadow: inset 0 0 0 1.5px var(--sys-accent); }
 /* back, forward and reload, beside the well */
@@ -159,16 +165,16 @@
 /* the well: the address on the pack's fill, or the view's title for a pane with no field */
 :root[data-frame="dial"] .dl-well {
   flex: 1 1 240px; display: flex; align-items: center; gap: var(--sp-1); min-width: 0; max-width: 680px; height: 34px; padding: 0 var(--sp-15) 0 var(--sp-35);
-  border-radius: 17px; background: var(--field); --frame-field-grow: 1;
+  border-radius: 17px; background: var(--field); --frame-field-grow: 1; box-shadow: inset 0 0 0 1px transparent; transition: box-shadow var(--dl-fade);
 }
 :root[data-frame="dial"] .dl-well:focus-within { box-shadow: inset 0 0 0 1.5px var(--sys-accent); }
 :root[data-frame="dial"] .dl-well .bb-left { min-width: 0; }
 :root[data-frame="dial"] .dl-well .bb-pill {
-  max-width: none; height: 34px; margin-left: 0; padding: 0; color: var(--ink); font-size: calc(13px * var(--text-scale, 1));
+  max-width: none; height: 34px; margin-left: 0; padding: 0; color: var(--ink); font-size: calc(14px * var(--text-scale, 1));
 }
 :root[data-frame="dial"] .dl-well .bb-right > button, :root[data-frame="dial"] .dl-well .bb-right .bb-btn { border-radius: var(--r-round); }
 :root[data-frame="dial"] .dl-ttl {
-  display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; align-content: center; font-size: calc(13px * var(--text-scale, 1));
+  display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; align-content: center; font-size: calc(14px * var(--text-scale, 1));
   color: var(--muted);
 }
 :root[data-frame="dial"] .dl-tools { display: flex; align-items: center; gap: var(--sp-1); margin-left: auto; }
@@ -178,15 +184,22 @@
 :root[data-frame="dial"] .dl-ib:is(:hover, :focus-visible):not(:disabled)::after { background: var(--field); }
 :root[data-frame="dial"] .dl-ib[aria-pressed="true"] { color: var(--sys-accent); }
 :root[data-frame="dial"] .dl-status {
-  --hit: 32px; width: auto; display: flex; gap: var(--sp-2); padding: 0 var(--sp-3); border-radius: var(--r-3xl); background: var(--field); color: var(--ink);
-  font-size: calc(12px * var(--text-scale, 1)); white-space: nowrap;
+  --hit: 32px; width: auto; display: flex; gap: var(--sp-2); padding: 0 var(--sp-2); border-radius: var(--r-3xl); color: var(--muted);
+  font-size: calc(12px * var(--text-scale, 1)); font-weight: var(--fw-medium); white-space: nowrap;
 }
+:root[data-frame="dial"] .dl-status::after { border-radius: var(--r-3xl); inset: calc((var(--hit) - 32px) / 2) 0; }
+:root[data-frame="dial"] .dl-status:is(:hover, :focus-visible) { color: var(--ink); }
+:root[data-frame="dial"] .dl-status:is(:hover, :focus-visible)::after { background: var(--field); }
 :root[data-frame="dial"] .dl-status i { flex: none; width: 7px; height: 7px; border-radius: var(--r-round); background: var(--sys-accent); animation: dl-pulse 1.2s ease-in-out infinite; }
 @container dl-head (max-width: 520px) {
   :root[data-frame="dial"] .dl-head .dl-well { order: 5; flex: 1 0 100%; max-width: none; }
   :root[data-frame="dial"] .dl-status span { display: none; }
-  :root[data-frame="dial"] .dl-status { padding: 0 var(--sp-3); }
+  :root[data-frame="dial"] .dl-status { padding: 0 var(--sp-2); }
 }
+
+/* the mock eases a control's colour and fill in together (.15s) */
+:root[data-frame="dial"] :is(.dl-side, .dl-ib, .dl-x, .dl-add) { transition: color var(--dl-fade); }
+:root[data-frame="dial"] :is(.dl-side, .dl-ib, .dl-x, .dl-add)::after { transition: background-color var(--dl-fade); }
 
 /* ───────────── a finger: every control keeps its drawn size inside a 44px hit box ───────────── */
 :root[data-frame="dial"][data-pointer="coarse"] :is(.dl-b, .dl-side) { --hit: 44px; }
