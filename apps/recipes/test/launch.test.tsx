@@ -6,6 +6,7 @@ import { mini } from "@mini/sdk";
 import { BUILTIN } from "../src/core";
 import { api } from "../src/ui/api";
 import { App } from "../src/ui/App";
+import { Sidebar } from "../src/ui/Sidebar";
 
 const refresh = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock("../src/ui/parts", async (load) => {
@@ -22,7 +23,7 @@ async function open(params: Record<string, unknown>) {
   vi.spyOn(mini, "on").mockImplementation(((ev: string, cb: never) => { if (ev === "command") command = cb; return () => {}; }) as never);
   vi.spyOn(mini.kv, "set").mockResolvedValue();
   const oldUi = Object.getOwnPropertyDescriptor(mini, "ui")!;
-  Object.defineProperty(mini, "ui", { configurable: true, value: { setTitle() {} } });
+  Object.defineProperty(mini, "ui", { configurable: true, value: { setTitle() {}, toast() {} } });
   vi.spyOn(mini, "call").mockResolvedValue({ conversations: [{ id: "scout", title: "Scout", bot: true }] });
   const root = document.createElement("div"); document.body.append(root);
   await act(() => render(<App />, root));
@@ -80,4 +81,74 @@ it.each(["direct", "wrapped"])("updates Browser inputs on a %s warm handoff, inc
   expect(v.root.querySelector<HTMLInputElement>('input[type="url"]')?.value).toBe("https://example.org/inputs-only");
   expect(run).not.toHaveBeenCalled();
   await v.close();
+});
+
+it("starts a recipe only once when Run is clicked twice before repaint", async () => {
+  const out: Awaited<ReturnType<typeof api.run>> = { id: "fixture", recipeId: "summarise-page", at: 1, durationMs: 1, via: "manual", status: "ok", summary: "Fixture complete", steps: [] };
+  let finish!: () => void;
+  const run = vi.spyOn(api, "run").mockImplementation(() => new Promise(resolve => {
+    finish = () => resolve(out);
+  }));
+  const v = await open({ recipeId: "summarise-page", inputs: { url: "https://example.org/fixture" } });
+  try {
+    const button = [...v.root.querySelectorAll("button")].find(b => b.textContent === "Run")!;
+    await act(() => { button.click(); button.click(); });
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(run).toHaveBeenCalledWith("summarise-page", { url: "https://example.org/fixture" }, false);
+    expect([...v.root.querySelectorAll("button")].find(b => b.textContent === "Running…")?.disabled).toBe(true);
+    await act(async () => { finish(); });
+    expect(v.root.textContent).toContain("Fixture complete");
+  } finally {
+    await act(async () => { finish?.(); });
+    await v.close();
+  }
+});
+
+it("keeps each sidebar recipe busy until its own run finishes", async () => {
+  const oldUi = Object.getOwnPropertyDescriptor(mini, "ui")!;
+  Object.defineProperty(mini, "ui", { configurable: true, value: { toast() {} } });
+  const pending = new Map<string, () => void>();
+  const run = vi.spyOn(api, "run").mockImplementation(id => new Promise(resolve => {
+    pending.set(id, () => resolve({ id, recipeId: id, at: 1, durationMs: 1, via: "manual", status: "ok", summary: "Finished", steps: [] }));
+  }));
+  const root = document.createElement("div");
+  document.body.append(root);
+  try {
+    await act(() => render(<Sidebar />, root));
+    const notes = root.querySelector<HTMLButtonElement>('button[aria-label="Run Daily standup note"]')!;
+    const page = root.querySelector<HTMLButtonElement>('button[aria-label="Run Summarise this page into a note"]')!;
+    await act(() => { notes.click(); notes.click(); page.click(); });
+    expect(run.mock.calls.map(([id]) => id)).toEqual(["daily-standup", "summarise-page"]);
+    expect(notes.disabled).toBe(true);
+    expect(page.disabled).toBe(true);
+    await act(async () => { pending.get("summarise-page")!(); });
+    expect(page.disabled).toBe(false);
+    expect(notes.disabled).toBe(true);
+    await act(async () => { pending.get("daily-standup")!(); });
+    expect(notes.disabled).toBe(false);
+  } finally {
+    await act(async () => { for (const done of pending.values()) done(); render(null, root); });
+    root.remove();
+    Object.defineProperty(mini, "ui", oldUi);
+  }
+});
+
+it("lets the user retry a failed recipe without retrying it automatically", async () => {
+  const run = vi.spyOn(api, "run").mockRejectedValueOnce(new Error("Fixture failed")).mockResolvedValueOnce({
+    id: "retry", recipeId: "summarise-page", at: 1, durationMs: 1, via: "manual", status: "ok", summary: "Fixture worked on retry", steps: [],
+  });
+  const v = await open({ recipeId: "summarise-page", inputs: { url: "https://example.org/fixture" } });
+  const button = () => [...v.root.querySelectorAll("button")].find(b => b.textContent === "Run")!;
+  try {
+    await act(async () => { button().click(); });
+    await vi.waitFor(() => expect(v.root.querySelector('[role="alert"]')?.textContent).toBe("Fixture failed"));
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(button().disabled).toBe(false);
+    await act(async () => { button().click(); });
+    await vi.waitFor(() => expect(v.root.textContent).toContain("Fixture worked on retry"));
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(run.mock.calls[1]).toEqual(run.mock.calls[0]);
+  } finally {
+    await v.close();
+  }
 });
