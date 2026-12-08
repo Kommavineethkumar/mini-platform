@@ -86,7 +86,7 @@ const emptySetup: SetupDraft = { title: "", presetTitle: "", presetMinutes: "25"
 export function App() {
   const [state, setState] = useState<Status>(), [error, setError] = useState(""), [announcement, setAnnouncement] = useState("");
   const [presets, setPresets] = useState<Preset[]>([]);
-  const [presetStatus, setPresetStatus] = useState<"loading" | "loaded" | "unavailable">("loading");
+  const [presetStatus, setPresetStatus] = useState<"loading" | "loaded" | "unavailable" | "stale">("loading");
   const refreshPresets = useRef<() => void>(() => {});
   const savePresetFlight = useRef<number>();
   const [savingPresetAt, setSavingPresetAt] = useState<number>();
@@ -162,11 +162,16 @@ export function App() {
     savePresetFlight.current = version;
     setSavingPresetAt(version);
     try {
-      await mini.call("focus.presets.save.v1", { presets: next, expectedWorkspace: workspace.current });
+      await mini.call("focus.presets.save.v1", { presets: next, expectedPresets: presets, expectedWorkspace: workspace.current });
       if (!alive.current || version !== generation.current || draftWorkspace !== mini.context?.workspace) return;
       setPresets(next); updateDraft({ chosen: added, presetTitle: "" }); setError("");
-    } catch (e) { if (alive.current && version === generation.current) setError(errorText(e)); }
-    finally {
+    } catch (e) {
+      if (alive.current && version === generation.current && draftWorkspace === mini.context?.workspace) {
+        const message = errorText(e);
+        if (message.startsWith("Saved presets changed.")) setPresetStatus("stale");
+        else setError(message);
+      }
+    } finally {
       if (savePresetFlight.current === version) savePresetFlight.current = undefined;
       if (alive.current && version === generation.current) setSavingPresetAt(undefined);
     }
@@ -324,8 +329,8 @@ export function App() {
           <button type="button" class="sec-btn" disabled={savingPreset || presetStatus !== "loaded"} onClick={() => void savePreset()}>{savingPreset ? "Saving preset…" : "Save"}</button>
         </div>
         {presetStatus === "loading" && <p role="status">Checking focus presets…</p>}
-        {presetStatus === "unavailable" && <div>
-          <p role="alert">Could not load presets. Your draft is still here.</p>
+        {(presetStatus === "unavailable" || presetStatus === "stale") && <div>
+          <p role="alert">{presetStatus === "stale" ? "Saved presets changed. Your draft is still here." : "Could not load presets. Your draft is still here."}</p>
           <button type="button" class="sec-btn" onClick={() => refreshPresets.current()}>Retry presets</button>
         </div>}
       </details>

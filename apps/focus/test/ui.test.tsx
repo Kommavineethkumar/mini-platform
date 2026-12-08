@@ -367,6 +367,32 @@ it("keeps a typed preset private until saving can build on a verified list", asy
   expect(presetName.value).toBe("My new preset");
   await act(() => { save.click(); save.click(); });
   expect(writes()).toEqual([{ name: "focus.presets.save.v1", input: {
-    expectedWorkspace: "local:one", presets: [{ title: "Deep work", minutes: 50 }, { title: "My new preset", minutes: 25 }],
+    expectedWorkspace: "local:one", expectedPresets: [{ title: "Deep work", minutes: 50 }],
+    presets: [{ title: "Deep work", minutes: 50 }, { title: "My new preset", minutes: 25 }],
   } }]);
+});
+
+it("preserves the custom preset if another view changed the saved list", async () => {
+  await mount();
+  const title = host.querySelector<HTMLInputElement>('.custom input[placeholder]')!;
+  const save = () => host.querySelector<HTMLButtonElement>(".custom-row button")!;
+  await act(() => { title.value = "Keep my draft"; title.dispatchEvent(new Event("input", { bubbles: true })); });
+  mocks.refusals.set("focus.presets.save.v1", new Error("Saved presets changed. Check them before trying again."));
+  await act(() => { save().click(); });
+  await vi.waitFor(() => expect(host.textContent).toContain("Saved presets changed"));
+  expect(title.value).toBe("Keep my draft");
+  expect(save().disabled).toBe(true);
+  const requests = () => mocks.inputs.filter(call => call.name === "focus.presets.save.v1");
+  expect(requests()).toHaveLength(1);
+  mocks.refusals.delete("focus.presets.save.v1");
+  mocks.presets = [{ title: "Other view", minutes: 30 }];
+  const retry = [...host.querySelectorAll("button")].find(button => button.textContent === "Retry presets")!;
+  await act(() => { retry.click(); });
+  await vi.waitFor(() => expect(save().disabled).toBe(false));
+  expect(requests()).toHaveLength(1);
+  await act(() => { save().click(); });
+  expect(requests()[1]?.input).toEqual({
+    presets: [{ title: "Other view", minutes: 30 }, { title: "Keep my draft", minutes: 25 }],
+    expectedPresets: [{ title: "Other view", minutes: 30 }], expectedWorkspace: "local:one",
+  });
 });
