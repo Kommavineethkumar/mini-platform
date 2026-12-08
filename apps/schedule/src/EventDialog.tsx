@@ -47,6 +47,7 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
   const [confirming, setConfirming] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const writing = useRef(false);
+  const composing = useRef(false);
   const form = useRef<HTMLFormElement>(null);
   const keep = useRef<HTMLButtonElement>(null);
   const reviewingDeletion = useRef(false);
@@ -140,11 +141,22 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
         )
       }
     >
-      <form ref={form} class="event-form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+      <form ref={form} class="event-form"
+        onCompositionStart={() => { composing.current = true; }}
+        onCompositionEnd={() => { composing.current = false; }}
+        onKeyDown={(e) => {
+          if (e.defaultPrevented || e.key !== "Enter" || composing.current || e.isComposing || e.keyCode === 229) return;
+          if (!(e.target instanceof HTMLInputElement)) return;
+          if (e.repeat || e.target.name === "schedule-title") {
+            e.preventDefault();
+            if (!e.repeat) save();
+          }
+        }}
+        onSubmit={(e) => { e.preventDefault(); if (!composing.current) save(); }}>
         <fieldset disabled={confirming || busy !== null} style={{ display: "contents" }}>
           {/* No autofocus attribute: the kit's Dialog already focuses the first field, and browsers refuse the attribute
               inside an app's frame (it is cross-origin to the shell) with a console error. */}
-          <Field label="Title" value={draft.title} onInput={(title) => patch({ title })} placeholder="What is it?" error={titleProblem} disabled={readOnly} onEnter={() => void save()} />
+          <Field label="Title" value={draft.title} onInput={(title) => patch({ title })} placeholder="What is it?" error={titleProblem} disabled={readOnly} name="schedule-title" />
           <div class="kind-row">
             <span class="lbl" id="schedule-kind">Kind</span>
             {readOnly
