@@ -89,6 +89,7 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
     }
   };
   const save = () => {
+    if (confirming) return;
     setTried(true);
     if (value && !problem) void submit("save", () => onSave(value, draft.visibility));
   };
@@ -127,7 +128,7 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
       }
     >
       <form class="event-form" onSubmit={(e) => { e.preventDefault(); void save(); }}>
-        <fieldset disabled={busy !== null} style={{ display: "contents" }}>
+        <fieldset disabled={confirming || busy !== null} style={{ display: "contents" }}>
           {/* No autofocus attribute: the kit's Dialog already focuses the first field, and browsers refuse the attribute
               inside an app's frame (it is cross-origin to the shell) with a console error. */}
           <Field label="Title" value={draft.title} onInput={(title) => patch({ title })} placeholder="What is it?" error={titleProblem} disabled={readOnly} onEnter={() => void save()} />

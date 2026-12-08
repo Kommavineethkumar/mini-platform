@@ -70,3 +70,30 @@ it("keeps the original event and audience when its reply cannot be confirmed", a
   expect(root.textContent).toContain("Check the schedule before trying again.");
   expect(title().closest("fieldset")?.disabled).toBe(false);
 });
+
+it("does not save an edited event while deciding whether to delete it", async () => {
+  const onSave = vi.fn(async () => {});
+  const onDelete = vi.fn(async () => {});
+  const onClose = vi.fn();
+  await show({ mode: "edit", onSave, onDelete, onClose });
+  await act(() => {
+    title().value = "Keep this draft";
+    title().dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(() => button("Delete").click());
+  expect(button("Keep it")).toBeTruthy();
+  await act(() => {
+    title().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    title().form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  });
+  expect(onSave).not.toHaveBeenCalled();
+  expect(onDelete).not.toHaveBeenCalled();
+  expect(onClose).not.toHaveBeenCalled();
+  await act(() => button("Keep it").click());
+  expect(title().value).toBe("Keep this draft");
+  await act(() => {
+    title().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  });
+  expect(onSave).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ title: "Keep this draft" }), "everyone");
+  expect(onDelete).not.toHaveBeenCalled();
+});
