@@ -4,6 +4,7 @@
 import { toggleSidebar } from "./TopBand";
 import { RESUME_FOCUS_COMMANDS, RESUME_FOCUS_PALETTE_COMMANDS } from "./resumeFocusCommands";
 import { LASSO_COMMANDS, LASSO_PALETTE_COMMANDS } from "./lassoCommands";
+import { ROOMS_COMMANDS, ROOMS_PALETTE_COMMANDS } from "./roomsCommands";
 import { startVoice, voiceAvailable } from "./voice/start";
 import { openInbox } from "../state/inbox";
 import { askToOpenBuilder, builderInstalled } from "../state/builderHook";
@@ -147,6 +148,7 @@ export const COMMANDS: Record<string, () => void> = {
   ...RESUME_FOCUS_COMMANDS,
   // Lasso area capture (frame/lassoCommands.ts).
   ...LASSO_COMMANDS,
+  ...ROOMS_COMMANDS,
 };
 
 /** Commands the palette lists (title, keywords), when they can work now. */
@@ -199,6 +201,7 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   // Resume strip and focus mode (frame/resumeFocusCommands.ts).
   ...RESUME_FOCUS_PALETTE_COMMANDS,
   ...LASSO_PALETTE_COMMANDS,
+  ...ROOMS_PALETTE_COMMANDS,
 ];
 
 /** Everything the palette lists: the fixed commands, the other workspaces by name, then the person's saved layouts (a recipe launches through its confirm dialog). */

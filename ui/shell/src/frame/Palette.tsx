@@ -51,7 +51,7 @@ const SCOPES: { value: PaletteScope; label: string }[] = [
 const SETTINGS_SECTIONS: [string, string, string[]][] = [
   ["general", "General", ["theme", "appearance", "dark", "light", "sidebar", "start page"]],
   ["workspaces", "Workspaces", ["folders", "local"]],
-  ["agent", "Agent and access", ["rules", "approvals", "permissions", "ask mode"]],
+  ["agent", "Agent and access", ["rules", "approvals", "permissions", "ask mode", "trust", "ledger"]],
   ["models", "Models", ["providers", "api key", "ollama", "anthropic", "openai"]],
   ["agents", "Connected agents", ["mcp", "external", "cli"]],
   ["vault", "Vault", ["passwords", "secrets", "keys"]],
