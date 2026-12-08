@@ -129,7 +129,26 @@ export function App() {
       <TextArea label="Blockers" value={form.blockers} onInput={v => patch("blockers", v)} rows={3} />
       <Select<Health> label="Health" value={health} onChange={v => { draftRevision.current++; setHealthTouched(true); setHealth(v); }} options={(["on_track", "at_risk", "off_track"] as Health[]).map(value => ({ value, label: healthLabel(value) }))} />
       {!personal(ctx) && ctx.org && <Checkbox checked={share} onChange={setShare} label="Also share as snapshot" />}
-      <Button kind="primary" disabled={busy} onClick={() => void run(async () => { const u = await post(client, ctx, { ...form, health }); setFeed(f => [u, ...f]); setForm(empty); if (share) { try { await snapshot(client, ctx, "note", "Project check-in", { health, body: u.body }); } catch (e) { throw new Error(`Check-in posted, but the snapshot was not shared. ${explain(e)}`); } } setNotice("Check-in posted."); })}>Post check-in</Button>
+      <Button kind="primary" disabled={busy} onClick={() => {
+        const revision = draftRevision.current, scope = contextRevision.current;
+        const isCurrent = () => scope === contextRevision.current;
+        void run(async () => {
+          try {
+            const u = await post(client, ctx, { ...form, health });
+            if (isCurrent()) {
+              setFeed(f => f.some(x => x.id === u.id) ? f : [u, ...f]);
+              if (revision === draftRevision.current) setForm(empty);
+            }
+            if (share) {
+              try { await snapshot(client, ctx, "note", "Project check-in", { health, body: u.body }); }
+              catch (e) { throw new Error(`Check-in posted, but the snapshot was not shared. ${explain(e)}`); }
+            }
+            if (isCurrent()) setNotice("Check-in posted.");
+          } catch (e) {
+            if (isCurrent()) throw e;
+          }
+        });
+      }}>Post check-in</Button>
       </div>
       <h2>Recent check-ins</h2>{!feed.length && <p class="muted">No check-ins yet.</p>}
       {feed.map(u => <article class="entry" key={u.id}><div class="entry-head"><strong>{u.author?.name ?? u.title ?? "Check-in"}</strong><Pill kind={u.health === "on_track" ? "ok" : u.health === "at_risk" ? "warn" : "danger"}>{healthLabel(u.health)}</Pill></div><time class="muted num">{new Date(u.createdAt).toLocaleString()}</time><p class="body">{u.body}</p></article>)}
