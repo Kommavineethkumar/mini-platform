@@ -161,10 +161,10 @@ function ModelPicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean
   const info = EFFORT_INFO[effort];
   const options = modelOptions(s.models, s.modelProviders);
   return (
-    <span style={{ position: "relative" }}>
+    <span class="pick-model" style={{ position: "relative" }}>
       <button type="button" class="pick" aria-haspopup="dialog" aria-expanded={open} aria-label={`Model: ${cur ? modelLabel(cur) : "none"}, effort ${info.label}`} onClick={() => setOpen(!open)}>
         {hero && <Spark />}
-        {cur ? modelLabel(cur) : s.models.length ? "Model" : "No model"}
+        <span class="pick-label">{cur ? modelLabel(cur) : s.models.length ? "Model" : "No model"}</span>
         {hero ? <span class="pick-k">({info.label})</span> : <><span class="pick-sep" aria-hidden="true" /><Icon name="zap" size={12} />{info.label}</>}
         <Icon name="down" size={hero ? 13 : 11} />
       </button>
@@ -400,7 +400,7 @@ function EnsembleChip({ c, s, compact, hero }: { c: Controller; s: UiState; comp
     <button type="button" class={`pick ensemble${on ? " on" : ""}${hero ? " hero-ib" : ""}`} aria-pressed={on} aria-label={compact || hero ? "Ensemble (2×2 verify)" : undefined}
       title={`Ensemble (2×2 verify): ${ENSEMBLE_INFO}${s.session.running ? " Applies to a message that starts a new turn, not to steering this one." : ""}`}
       onClick={() => c.setEnsemble?.(!on)}>
-      {hero ? <Icon name="users" size={19} stroke={1.3} /> : <><Icon name="users" size={12} />{compact ? "2×2" : "Ensemble"}</>}
+      {hero ? <Icon name="users" size={19} stroke={1.3} /> : <><Icon name="users" size={12} />{compact ? "2×2" : <span class="pick-text">Ensemble</span>}</>}
     </button>
   );
 }
@@ -979,14 +979,14 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
           />
           <input ref={picker} type="file" accept={IMAGE_ACCEPT} multiple hidden aria-hidden="true" tabIndex={-1} class="visually-hidden" data-image-picker
             onChange={(e) => { const el = e.currentTarget; takeImages(imageFiles({ files: el.files }), "Image"); el.value = ""; }} />
-          <div class="bar" style={{ flexWrap: "wrap", rowGap: "var(--sp-1)" }} data-mini-region="composer/toolbar" data-mini-region-label="Message box toolbar">
+          <div class="bar" style={{ rowGap: "var(--sp-1)" }} data-mini-region="composer/toolbar" data-mini-region-label="Message box toolbar">
             {!compact && !hero && <AttachPicker c={c} s={s} sources={sources} onPickImages={pickImages} onInsert={insert} />}
             {!compact && <InteractionModeSeg c={c} s={s} />}
             <ModePicker c={c} s={s} hero={!!hero} />
             <ModelPicker c={c} s={s} hero={!!hero} />
             {!hero && (
               <button type="button" class="pick" aria-pressed={s.research} onClick={() => c.setResearch(!s.research)} title="Research: read more sources, cite them, allow more steps">
-                <Icon name="book" size={12} />Research
+                <Icon name="book" size={12} /><span class="pick-text">Research</span>
               </button>
             )}
             {!hero && <EnsembleChip c={c} s={s} compact={compact} />}
@@ -1001,7 +1001,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
               </button>
             )}
             <button type="button" class={`send${text.trim() ? "" : " empty"}`} aria-label={running ? (followUp === "steer" ? "Steer the run" : "Queue message") : "Send"} title={running ? (followUp === "steer" ? "Steer the run now (Alt+Enter queues)" : "Queue message (Alt+Enter steers)") : "Send"} disabled={!text.trim() || noModels || !!s.failedSend} onClick={() => submit()}>
-              <Icon name="up" size={14} />
+              <Icon name="send" size={14} />
             </button>
           </div>
         </div>
