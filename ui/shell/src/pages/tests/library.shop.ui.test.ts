@@ -60,3 +60,11 @@ describe("the Library section tabs", () => {
     expect(src).toMatch(/<div class="lib-bar"[^>]*>\s*<Tabs<LibTab>/);
   });
 });
+
+describe("the Installed tab notes", () => {
+  it("wrap the rolled-back and turned-off lines inside the App column instead of cutting them off at the kit table's nowrap cell", () => {
+    const src = readFileSync(`${process.cwd()}/src/pages/library/index.tsx`, "utf8");
+    expect(src).toMatch(/data-installed-note style=\{\{[^}]*whiteSpace: "normal"/);
+    expect(src).toMatch(/data-installed-off style=\{\{[^}]*whiteSpace: "normal"/);
+  });
+});
