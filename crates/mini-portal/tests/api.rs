@@ -1793,6 +1793,44 @@ fn rendered_portal_workflow_rollout() {
 }
 
 #[test]
+#[ignore = "requires Corepack and Portal JS dependencies"]
+fn rendered_catalog_pauses_and_resumes_one_disposable_pilot() {
+    let p = start();
+    let w = world(&p);
+    let (dev, _) = p.join(&w.op, &w.org, "fixture-app-dev@acme.test", "developer", &[&w.eng]);
+    let (pilot, _) = p.join(&w.op, &w.org, "fixture-pilot@acme.test", "member", &[&w.eng]);
+    let (other, _) = p.join(&w.op, &w.org, "fixture-nonpilot@acme.test", "member", &[&w.support]);
+    let app = "dev.fixture.pausablepilot";
+    let scope = [("scopeKind", "org"), ("scopeId", w.org.as_str())];
+    let upload = |version: &str| p.ok(p.upload(&dev, &package(app, version, &[]), &scope))["listing"]["id"].as_str().unwrap().to_owned();
+    let approve = |listing: &str| p.ok(p.post(&format!("/listings/{listing}/decide"), &w.op, json!({"decision":"approve"})));
+    approve(&upload("1.0.0"));
+    let newer = upload("2.0.0");
+    let rollout = p.ok(p.post(&format!("/orgs/{}/rollouts", w.org), &w.op, json!({
+        "subject":{"kind":"app","id":app}, "fromVersion":"1.0.0", "toVersion":"2.0.0",
+        "pilotWorkspaces":[w.eng],
+    })));
+    let id = rollout["rollout"]["id"].as_str().unwrap();
+    approve(&newer);
+    let status = std::process::Command::new("corepack")
+        .args(["pnpm", "--filter", "@mini-app/portal", "exec", "vitest", "run", "src/rollouts-ui.test.ts",
+            "-t", "pauses and resumes an exact pilot through real Portal Catalog"])
+        .current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+        .env("MINI_P189_PORTAL", &p.base).env("MINI_P189_ORG", &w.org)
+        .env("MINI_P189_MANAGER", &w.op).env("MINI_P189_PILOT", &pilot)
+        .env("MINI_P189_OUTSIDE", &other).env("MINI_P189_PILOT_WS", &w.eng)
+        .env("MINI_P189_OUTSIDE_WS", &w.support).env("MINI_P189_ROLLOUT", id)
+        .env("MINI_P189_APP", app)
+        .status().unwrap();
+    assert!(status.success());
+    let state = p.ok(p.get(&format!("/rollouts/{id}"), &w.op));
+    assert_eq!(state["rollout"]["stage"], "pilot");
+    assert_eq!(state["rollout"]["history"].as_array().unwrap().len(), 3, "only create, pause and resume");
+    assert_eq!(catalog_entry(&p, &pilot, &format!("?workspace={}", w.eng), app).unwrap()["version"], "2.0.0");
+    assert_eq!(catalog_entry(&p, &other, &format!("?workspace={}", w.support), app).unwrap()["version"], "1.0.0");
+}
+
+#[test]
 fn closes_an_exact_reviewed_rollout_attempt_without_changing_the_offer() {
     portal_workflow_rollout(false, true);
 }
