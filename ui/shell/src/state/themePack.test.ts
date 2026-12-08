@@ -232,14 +232,14 @@ describe("reading Tint", () => {
     for (const t of ["--x-ink-bg:#17161d", "--x-ink-fg:#f3f2f7", "--x-ink-faint:#f3f2f785", "--x-agent:#a94817"]) expect(light).toContain(t);
     for (const t of ["--x-ink-bg:#2b2a34", "--x-agent:#f0894e"]) expect(dark).toContain(t);
     // The greys sit in their own rule (they are left out under Increase contrast), the accent in another.
-    for (const t of ["--muted:#666474;--faint:#666374", "--sys-accent:#5b4bdb", "--muted:#9a98a7;--faint:#9795a2", "--sys-accent:#a99dff"]) expect(css).toContain(t);
+    for (const t of ["--muted:#5d5c6a;--faint:#5e5b6b", "--sys-accent:#5b4bdb", "--muted:#aeadb9;--faint:#aeadb7", "--sys-accent:#a99dff"]) expect(css).toContain(t);
   });
 
   it("keeps every pair readable: it is accepted by the contrast check in both modes", () => {
     const f = tintFile() as { theme: { tokens: Record<string, Record<string, string>> } };
     f.theme.tokens.light.faint = "#a09eac"; // the mock's own faint grey, 2.06:1 on the tint
     expect(errors(f).join(" ")).toMatch(/faint/);
-    f.theme.tokens.light.faint = "#666374";
+    f.theme.tokens.light.faint = "#5e5b6b";
     f.theme.tokens.dark.faint = "#6c6a79"; // 2.53:1 on the dark mint tint
     expect(errors(f).join(" ")).toMatch(/faint/);
   });

@@ -143,7 +143,11 @@
 :root[data-frame="ruler"] .ruler-ib { --hit: 36px; --draw: 36px; color: var(--faint); transition: color .15s; }
 :root[data-frame="ruler"][data-pointer="coarse"] .ruler-ib { --hit: 44px; }
 :root[data-frame="ruler"] .ruler-ib:is(:hover, :focus-visible):not(:disabled) { color: var(--ink); }
-:root[data-frame="ruler"] .ruler-ib[aria-pressed="true"] { color: var(--ink); } /* SPINE-6: the mock's tools are neutral, the accent is the rail's current tick; the split icon and label already say which state it is in */
+:root[data-frame="ruler"] .ruler-ib[aria-pressed="true"] { color: var(--ink); }
+/* Pressed: the mock's one press state (its send button's scale(.9)), on every rail and header key so a press reads before release. */
+:root[data-frame="ruler"] :is(.ruler-ib, .ruler-key, .ruler-add, .ruler-x):active:not(:disabled) svg,
+:root[data-frame="ruler"] .ruler-me:active .ruler-av { transform: scale(.9); }
+:root[data-frame="ruler"] :is(.ruler-ib, .ruler-key, .ruler-add, .ruler-x) svg, :root[data-frame="ruler"] .ruler-av { transition: transform .1s; } /* SPINE-6: the mock's tools are neutral, the accent is the rail's current tick; the split icon and label already say which state it is in */
 :root[data-frame="ruler"] .ruler-status {
   --hit: 36px; display: flex; align-items: center; gap: var(--sp-2); width: auto; margin-right: var(--sp-25);
   font-size: calc(13px * var(--text-scale, 1)); font-weight: var(--fw-medium); white-space: nowrap; color: var(--ink);

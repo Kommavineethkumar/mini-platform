@@ -112,6 +112,10 @@
   background: var(--field); box-shadow: var(--mt-well-shadow); color: var(--muted); font-size: calc(13px * var(--text-scale, 1)); font-weight: var(--fw-medium); line-height: 1; cursor: pointer;
 }
 :root[data-frame="sheet"] .mt-me b { font-weight: var(--fw-medium); }
+/* The mock's key states on the account well: ink on hover, the key's scale(.93) on press. */
+:root[data-frame="sheet"] .mt-me { transition: color .16s, transform .12s; }
+:root[data-frame="sheet"] .mt-me:hover { color: var(--ink); }
+:root[data-frame="sheet"] .mt-me:active { transform: scale(.93); }
 :root[data-frame="sheet"] .mt-me:focus-visible { outline: 2px solid var(--x-lit); outline-offset: 2px; }
 
 /* The list: tabs, chats, then the app's own; closed it is clear and a little to the left. */
