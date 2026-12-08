@@ -305,8 +305,16 @@ async function runCell(cell) {
           if (!args.fresh && fs.existsSync(`${sb}.json`)) continue;
           const ts2 = Date.now(); con.take();
           try {
+            // the previous sub-state's Escape can close the surface itself (the palette closes on Escape once focus left its
+            // field): open it again with the surface's own steps, then mark its triggers afresh
+            if (s.expandScope && !(await page.locator(s.expandScope).count())) {
+              for (const st of s.steps) await step(page, st).catch(() => {});
+              await settle(page, { max: 1000, extra: 150 });
+              await listTriggers(page, s.expand, s.expandScope);
+            }
             const before = await page.evaluate((O) => document.querySelectorAll(O).length, "[role=menu],[role=dialog],[role=listbox],.mini-menu,[role=tooltip]");
             const loc = page.locator(`[data-gate-trigger="${t.i}"]`).first();
+            if (process.env.GATE_DEBUG) console.log("TRIGDBG", t.i, t.name, JSON.stringify(await page.evaluate((sc) => ({ pal: [...document.querySelectorAll(sc)].map((e) => e.tagName + "." + e.className.toString().slice(0, 30)), marked: [...document.querySelectorAll("[data-gate-trigger]")].map((e) => e.getAttribute("data-gate-trigger") + ":" + e.textContent.trim().slice(0, 10)), active: document.activeElement?.tagName + "." + (document.activeElement?.className || "").toString().slice(0, 30) }), s.expandScope || "body")));
             if (!(await loc.count())) { // the surface re-rendered: list again
               await listTriggers(page, s.expand, s.expandScope);
             }
