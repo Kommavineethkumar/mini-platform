@@ -1,6 +1,7 @@
 // Accent as text and text on the accent (D-07, D-15): ui/kit/src/tokens.css derives `--accent-text` (the accent at an
 // OKLab lightness capped on light, floored on dark, by Classic's bound or the pack's own from state/accentText.ts) and
-// `--on-accent` (white or black from the accent's luminance). This recomputes both the way the engine does and measures
+// `--on-accent` with `--accent-fill` (white ink on the accent deepened as far as white needs; black only on a light accent).
+// This recomputes them the way the engine does and measures
 // them on every surface of Classic and every built-in pack, light and dark, for every accent the picker offers, each
 // pack's own, the system's blues and a grid of custom accents.
 import { readFileSync } from "node:fs";
@@ -17,11 +18,21 @@ const css = readFileSync(join(here, "../../../kit/src/tokens.css"), "utf8");
 const rgb = (c: string): Rgb => parseColor(c)!.rgb;
 const show = (c: Rgb) => c.map((n) => Math.round(n * 255)).join(",");
 
-// Classic's bounds and the ink switch point, read from the stylesheet so the test and the CSS cannot drift apart.
+// Classic's bounds, the fill's target luminance and the light-accent cut, read from the stylesheet so the test and the CSS
+// cannot drift apart.
 const CLASSIC_MAX = Number(/--accent-text-max:\s*([\d.]+)/.exec(css)![1]);
 const CLASSIC_MIN = Number(/--accent-text-min:\s*([\d.]+)/.exec(css)![1]);
-const MEET = Number(/clamp\(0, \(([\d.]+) - \(\.2126 \* r \+ \.7152 \* g \+ \.0722 \* b\)\)/.exec(css)![1]);
-const onAccent = (a: Rgb): Rgb => (relativeLuminance(a) < MEET ? [1, 1, 1] : [0, 0, 0]);
+const TARGET = Number(/min\(1, ([\d.]+) \/ max\(\.2126 \* r/.exec(css)![1]);
+const LIGHT = Number(/\(\.2126 \* r \+ \.7152 \* g \+ \.0722 \* b\) - ([\d.]+)\) \* 1000000/.exec(css)![1]);
+const lin = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+const gam = (c: number) => (c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055);
+const isLight = (a: Rgb) => relativeLuminance(a) > LIGHT;
+/** The engine's --accent-fill: the accent's linear RGB scaled to TARGET luminance when white needs it, the accent as it is when light. */
+const accentFill = (a: Rgb): Rgb => {
+  const y = relativeLuminance(a), k = isLight(a) ? 1 : Math.min(1, TARGET / Math.max(y, 0.0001));
+  return a.map((c) => gam(lin(c) * k)) as unknown as Rgb;
+};
+const onAccent = (a: Rgb): Rgb => (isLight(a) ? [0, 0, 0] : [1, 1, 1]);
 
 function classicSurfaces(mode: PackMode): string[] {
   const start = mode === "light" ? css.indexOf(":root, .mini {") : css.indexOf(".dark, .mini.dark {");
@@ -48,18 +59,54 @@ const accentsOf = (look: Look): Rgb[] => [
   ...CUSTOM,
 ];
 
-describe("--on-accent", () => {
-  it("switches where white and black read equally well", () => { expect(MEET).toBeCloseTo(0.1791, 4); });
+describe("--on-accent on --accent-fill", () => {
+  it("deepens to where white reads 4.69:1 and gives black ink only past luminance .5 (11:1 there)", () => {
+    expect(TARGET).toBeCloseTo(0.175, 3);
+    expect(LIGHT).toBeCloseTo(0.5, 3);
+    expect(contrastRatio([1, 1, 1], [TARGET, TARGET, TARGET].map(gam) as unknown as Rgb)).toBeGreaterThanOrEqual(4.6);
+  });
 
-  it("keeps 4.5:1 on every accent: the picker's, the system's, every pack's and custom ones", () => {
+  it("keeps 4.5:1 between ink and fill on every accent: the picker's, the system's, every pack's and custom ones", () => {
     const fails = [...new Map(looks.flatMap(accentsOf).map((a) => [show(a), a])).values()]
-      .map((a) => [show(a), contrastRatio(onAccent(a), a)] as const).filter(([, r]) => r < 4.5);
+      .map((a) => [show(a), contrastRatio(onAccent(a), accentFill(a))] as const).filter(([, r]) => r < 4.5);
     expect(fails).toEqual([]);
   });
 
-  it("is white on the picker's light accents and black on the system blue, where white is 4.02:1 (D-15)", () => {
-    for (const a of ACCENTS) if (a.light.startsWith("#")) expect(onAccent(rgb(a.light)), a.id).toEqual([1, 1, 1]);
-    expect(onAccent(rgb("#007aff"))).toEqual([0, 0, 0]);
+  it("keeps white ink on the system blues and every picker accent, light and dark; only the fill under the text deepens", () => {
+    for (const mode of ["light", "dark"] as const) {
+      for (const c of [mode === "light" ? "#007aff" : "#0a84ff", ...ACCENTS.map((a) => a[mode]).filter((x) => x.startsWith("#"))]) {
+        expect(onAccent(rgb(c)), `${mode} ${c}`).toEqual([1, 1, 1]);
+        expect(contrastRatio([1, 1, 1], accentFill(rgb(c))), `${mode} ${c}`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+    // #007aff (white 4.02:1) becomes #0071ec-ish: the same hue, a shade deeper.
+    expect(show(accentFill(rgb("#007aff")))).toMatch(/^0,11[2-4],23[5-7]$/);
+  });
+
+  it("leaves an accent white already reads on exactly as it is", () => {
+    for (const a of ACCENTS) if (a.light.startsWith("#") && contrastRatio([1, 1, 1], rgb(a.light)) >= 4.69) expect(show(accentFill(rgb(a.light))), a.id).toBe(show(rgb(a.light)));
+  });
+
+  it("keeps the hue: the fill's linear channels are the accent's, scaled", () => {
+    for (const a of CUSTOM.filter((c) => !isLight(c) && relativeLuminance(c) > TARGET)) {
+      const f = accentFill(a), [r, g, b] = a.map(lin), [fr, fg, fb] = f.map(lin);
+      const k = (fr! + fg! + fb!) / (r! + g! + b!);
+      expect(Math.abs(fr! - r! * k) + Math.abs(fg! - g! * k) + Math.abs(fb! - b! * k)).toBeLessThan(0.002);
+    }
+  });
+
+  it("gives black ink only to light accents (yellows, pale custom ones), never to the system or picker accents", () => {
+    const black = CUSTOM.filter((c) => onAccent(c)[0] === 0);
+    expect(black.length).toBeGreaterThan(0);
+    for (const c of black) expect(relativeLuminance(c)).toBeGreaterThan(0.5);
+  });
+
+  it("keeps a pack's own accent and ink pair as declared: its text fill is its accent", () => {
+    for (const p of BUILTIN_PACKS) for (const mode of ["light", "dark"] as const) {
+      const pal = p[mode];
+      if (!pal.accent || !pal.onAccent) continue;
+      expect(themePackCss(p), `${p.id} ${mode}`).toContain(`--on-accent:${pal.onAccent};--accent-fill:${pal.accent}`);
+    }
   });
 });
 
