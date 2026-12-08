@@ -81,7 +81,8 @@
   left: calc(var(--sbw) + var(--safe-left) + var(--lg-gap)); right: calc(var(--safe-right) + var(--lg-gap)); bottom: calc(var(--safe-bottom) + var(--lg-gap));
   border-radius: var(--lg-r);
 }
-:root[data-material="liquid"] .shell:not([data-stage="full-skin"]) .panes[data-cols="1"] > .pane:not([data-dock]) { border-radius: var(--pane-r); }
+/* Only the glass stage rounds a lone pane; a frame squares its panes (frames.css), also when a narrow window shows one of several. */
+:root[data-material="liquid"]:not([data-frame]:not([data-frame="classic"])) .shell:not([data-stage="full-skin"]) .panes[data-cols="1"] > .pane:not([data-dock]) { border-radius: var(--pane-r); }
 :root[data-material="liquid"] .shell .pane:not([data-bare]) { background: transparent; }
 :root[data-material="liquid"] .shell .pane:not([data-bare]) > .phead { background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; }
 :root[data-material="liquid"] .shell .pane:not([data-focus="1"]),

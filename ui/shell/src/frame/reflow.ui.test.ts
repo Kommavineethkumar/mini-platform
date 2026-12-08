@@ -30,6 +30,8 @@ describe("panes reflow below the width their columns need", () => {
 
   it("narrowed, the grid is one track wide and the switcher sits above it", () => {
     expect(panes).toMatch(/const templateCols = narrow \? "minmax\(0, 1fr\)"/);
-    expect(css).toMatch(/\.panes\[data-switch\] \{ top: calc\(var\(--pane-switch-h, 34px\)/);
+    expect(css).toMatch(/\.panes\[data-switch\] \{ top: calc\(var\(--ps-h\)/);
+    // The strip (and so each tab) is never shorter than a target plus its padding: 44px tabs under a finger.
+    expect(css).toMatch(/--ps-h: max\(var\(--pane-switch-h, 34px\), calc\(var\(--hit\) \+ 2 \* var\(--sp-05\)\)\)/);
   });
 });
