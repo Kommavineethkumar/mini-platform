@@ -18,7 +18,8 @@
   --cols-left-max: 330px;
   --cols-right-min: 280px;
   --cols-right-max: 340px;
-  min-height: 100%;
+  /* The page fills the frame: #app has no height of its own, so 100% stopped at the content (C-19). */
+  min-height: 100vh;
   display: flex; flex-direction: row;
   box-sizing: border-box;
   background: var(--ground); color: var(--ink);
