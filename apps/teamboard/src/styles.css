@@ -27,6 +27,9 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .col-head .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-semibold); font-size: 12.5px; color: var(--ink); }
 .col-count { font: 500 11.5px/1 var(--mono); font-variant-numeric: tabular-nums; color: var(--muted); flex: none; }
 .col-body { min-height: 0; overflow-y: auto; padding: var(--sp-1) var(--sp-2) var(--sp-2); display: flex; flex-direction: column; gap: var(--sp-15); }
+/* An empty column says so quietly, centred under its heading (not where a task title would start). */
+.col-body > .col-empty.mini-empty-panel[data-size="inline"] { justify-content: center; text-align: center; }
+.col-body > .col-empty.mini-empty-panel[data-size="inline"] .mini-empty-panel-text { justify-content: center; }
 .drop-line { height: 2px; border-radius: 1px; background: var(--progress); margin: -2px var(--sp-05); flex: none; }
 
 .task { display: flex; flex-direction: column; gap: 7px; width: 100%; box-sizing: border-box; text-align: left; border: 0; border-radius: var(--r-md); padding: 9px 11px; background: var(--raised); box-shadow: 0 0 0 1px var(--hair); transition: box-shadow 120ms ease, opacity 120ms ease; flex: none; cursor: default; }
