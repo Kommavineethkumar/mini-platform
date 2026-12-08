@@ -1,5 +1,5 @@
 import { useRef } from "preact/hooks";
-import { Field, Icon, Pill, TextArea, Toggle } from "@mini/kit";
+import { Banner, Button, Field, Icon, Pill, TextArea, Toggle } from "@mini/kit";
 import { BLUEPRINTS, blueprint } from "../core/blueprints";
 import { AUTO_GRANTED, CAPABILITY_IDS, COMMON, LEAST_PRIVILEGE, review, takesFolders, takesHosts, usedCapabilities } from "../core/capabilities";
 import { parseHosts, patchCapability, toggleCapability, toggleSurface } from "../core/edit";
@@ -51,11 +51,10 @@ export function Details({ draft, set, issues }: { draft: Draft; set: Set; issues
         <Field label="App id" value={draft.id} mono onInput={(v) => set({ ...draft, id: v.trim().toLowerCase() })} error={idIssue?.severity === "error" ? idIssue.message : undefined}
           hint={reserved ? undefined : `Your own reverse-DNS name, like ${suggestId(draft)}`} />
         {reserved && (
-          <div class="note warn" role="status">
-            <Pill kind="warn">Reserved</Pill>
-            <span>{idIssue?.message ?? "dev.mini.* belongs to Mini."}</span>
-            <button type="button" class="btn sm" onClick={() => set({ ...draft, id: suggestId(draft) })} aria-label={`Use ${suggestId(draft)} as the app id`}>Use {suggestId(draft)}</button>
-          </div>
+          <Banner class="note" tone="warn" role="status" title="Reserved"
+            action={<Button size="sm" label={`Use ${suggestId(draft)} as the app id`} onClick={() => set({ ...draft, id: suggestId(draft) })}>Use {suggestId(draft)}</Button>}>
+            {idIssue?.message ?? "dev.mini.* belongs to Mini."}
+          </Banner>
         )}
       </div>
       <div class="two">

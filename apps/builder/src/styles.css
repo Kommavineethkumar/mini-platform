@@ -80,8 +80,7 @@
 
 /* ---- fields and notes */
 .panel .stack > div > .lbl, .panel .stack .lbl, .panel .lbl { padding: 0 var(--sp-05); }
-.note { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; margin-top: var(--sp-15); padding: var(--sp-2) var(--sp-25); border-radius: var(--r-in); font-size: var(--fs-sm); }
-.note.warn { background: var(--warn-wash); }
+.note { margin-top: var(--sp-15); }
 .seg-l { display: block; }
 select.inp { padding-right: var(--sp-2); }
 

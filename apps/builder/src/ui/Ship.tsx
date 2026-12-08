@@ -88,7 +88,7 @@ export function Ship({ draft, settled = draft, issues, fs, fsState }: { draft: D
             <button type="button" class="btn" onClick={downloadZip} disabled={!ok} aria-describedby={why ? "ship-why" : undefined}>Download .zip</button>
             <CopyButton text={copyAll} label="Copy all files as text" word="Copy all files" />
           </div>
-          {replace && <p class="note warn" role="alert">{clean}/ already has a manifest.json. Press the button again to replace the files in it.</p>}
+          {replace && <Banner class="note" tone="warn" role="alert">{clean}/ already has a manifest.json. Press the button again to replace the files in it.</Banner>}
         </div>
       ) : (
         <div class="stack">

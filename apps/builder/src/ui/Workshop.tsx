@@ -99,9 +99,9 @@ export function Workshop({ store, onInstall }: { store: WorkshopStore; onInstall
         <span class="muted">{me.name} · {ROLE_WORDS[me.role]}{store.kind === "local" ? " · kept in this profile" : " · shared through the project"}</span>
       </header>
       {me.role === "viewer" && (
-        <p class="note" role="note">
+        <Banner class="note" role="note">
           You can look at the team's catalog and see where each submission stands. Submitting, reviewing and installing need the Member or Maintainer role on this project: ask a project manager if you need it.
-        </p>
+        </Banner>
       )}
       <ErrorNote error={error} />
       {notice && <Banner tone="ok">{notice}</Banner>}
@@ -121,7 +121,7 @@ export function Workshop({ store, onInstall }: { store: WorkshopStore; onInstall
           {mine.map((r) => (
             <li key={r.id} data-submission={r.id}>
               <span><strong>{r.name}</strong> <span class="mono">{r.version}</span></span> <Status row={r} />
-              {r.status === "rejected" && <p class="note warn" role="note">Rejected: {r.reason || "no reason was given"}</p>}
+              {r.status === "rejected" && <Banner class="note" tone="warn" role="note">Rejected: {r.reason || "no reason was given"}</Banner>}
               {r.status === "pending" && canAuthor && (
                 <button class="btn sm" disabled={busy} aria-label={`Withdraw ${r.name} ${r.version}`} onClick={() => run(() => store.withdraw(r.id))}>Withdraw</button>
               )}
@@ -315,7 +315,7 @@ function ReviewPanel({ store, row, own, onError, onDecided }: {
       </ul>
       <p>Fixture: {view.fixtureRun.passed ? "passed" : "not passed"} · Readiness: {view.readiness.label} ({view.readiness.score})</p>
       <Steps run={view.fixtureRun} label="Fixture result" />
-      {own && <p class="note warn" role="note">This is your own submission. Another maintainer has to review it.</p>}
+      {own && <Banner class="note" tone="warn" role="note">This is your own submission. Another maintainer has to review it.</Banner>}
       {!own && must.length > 0 && !allAcked && <p class="muted">Tick every new or changed permission to say you have read it.</p>}
       <div class="stack">
         <label class="lbl" for="ws-reason">Reason for rejecting</label>

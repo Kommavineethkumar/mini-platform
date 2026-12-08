@@ -65,7 +65,7 @@ describe("Draft with Agent", () => {
     const fields = [...sheet()!.querySelectorAll(".db-diff tbody th")].map((t) => t.textContent);
     expect(fields).toEqual(expect.arrayContaining(["Blueprint", "id", "name", "actions", "widgets", "capabilities"]));
     expect(sheet()!.querySelector('[aria-label="Files that change"]')!.textContent).toContain("src/worker.ts");
-    expect(sheet()!.querySelector(".note.warn")!.textContent).toContain("replaces any earlier draft");
+    expect(sheet()!.querySelector('[data-tone="warn"]')!.textContent).toContain("replaces any earlier draft");
     expect(picked()).toContain(blueprint("focus").title); // nothing applied yet
     expect((root.querySelector("textarea.code") as HTMLTextAreaElement).value).not.toContain("release.");
   });

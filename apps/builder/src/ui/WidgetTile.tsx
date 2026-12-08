@@ -100,7 +100,7 @@ export function WidgetSimulator({ widgets, run }: { widgets: WidgetDef[]; run: (
           : failed ? <p class="danger" role="alert">{w.action} failed: {res!.error?.message}</p>
           : <WidgetTile title={(widgetDataOk(checkWidgetData(data)) && (data as WidgetData).title) || w.title} data={data} size={size} />}
       </div>
-      {!offered && <p class="note warn" role="status">This widget does not offer the {SIZE_NAME[size]} size. Add "{size}" to its sizes to allow it.</p>}
+      {!offered && <Banner class="note" tone="warn" role="status">This widget does not offer the {SIZE_NAME[size]} size. Add "{size}" to its sizes to allow it.</Banner>}
       {!waiting && !failed && <WidgetDiagnostics list={diagnostics} />}
       <p class="muted small">
         {live ? `Live runs ${w.action} in the preview's worker, with its pretend storage.` : "Sample is the preview in manifest.json: what the Widget Gallery shows before the widget is added."}

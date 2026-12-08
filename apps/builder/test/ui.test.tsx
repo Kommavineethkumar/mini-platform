@@ -97,12 +97,12 @@ describe("the studio at work", () => {
     expect(field).toBeTruthy();
     await act(async () => { field.value = "dev.mini.focus"; field.dispatchEvent(new Event("input", { bubbles: true })); });
     await settle();
-    expect(root.querySelector(".note.warn")!.textContent).toContain("dev.mini.* belongs to Mini");
+    expect(root.querySelector('[data-tone="warn"]')!.textContent).toContain("dev.mini.* belongs to Mini");
     expect(root.textContent).toContain("Reserved");
     const use = [...root.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === "Use com.acme.focus as the app id")!;
     await act(async () => { use.click(); });
     await settle();
-    expect(root.querySelector(".note.warn")).toBeNull();
+    expect(root.querySelector('[data-tone="warn"]')).toBeNull();
     expect([...root.querySelectorAll("input")].some((i) => i.value === "com.acme.focus")).toBe(true);
   });
 
@@ -179,7 +179,7 @@ describe("export", () => {
     await open({ fs: api, fsState: Promise.resolve("ready") });
     await press("Write to workspace");
     expect(written.size).toBe(0);
-    expect(root.querySelector(".ship .note.warn")!.textContent).toContain("already has a manifest.json");
+    expect(root.querySelector('.ship [data-tone="warn"]')!.textContent).toContain("already has a manifest.json");
     await press("Replace the files");
     expect(written.size).toBe(10);
   });

@@ -187,9 +187,9 @@ describe("the tile and the simulator", () => {
     expect(tile.getAttribute("data-size")).toBe("m");
     expect(tile.querySelectorAll(".wl li")).toHaveLength(4);
     expect(tile.textContent).toContain("detail 1");
-    expect(root.querySelector(".note.warn")).toBeNull();
+    expect(root.querySelector('[data-tone="warn"]')).toBeNull();
     await press("Widget", "Done");
-    expect(root.querySelector(".note.warn")!.textContent).toContain("does not offer the medium size");
+    expect(root.querySelector('[data-tone="warn"]')!.textContent).toContain("does not offer the medium size");
   });
 
   it("shows clear diagnostics instead of a tile body when the handler returns a bad kind", async () => {
