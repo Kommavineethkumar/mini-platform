@@ -261,3 +261,34 @@ it("does not announce an old workspace's delayed completion", async () => {
   expect(host.textContent).not.toContain("Old block finished");
   expect(host.querySelector(".done")).toBeNull();
 });
+
+it("does not start a Focus block on IME confirmation or a repeated Enter", async () => {
+  await mount();
+  const input = host.querySelector<HTMLInputElement>("input[placeholder^='Task or intention']")!;
+  const count = () => mocks.inputs.filter(x => x.name === "focus.session.start.v1");
+  await act(() => {
+    input.value = "日本語で作業";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(() => {
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", isComposing: true, bubbles: true }));
+    const confirming = new KeyboardEvent("keydown", { key: "Enter", isComposing: false, bubbles: true });
+    Object.defineProperty(confirming, "keyCode", { value: 229 });
+    input.dispatchEvent(confirming);
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", repeat: true, bubbles: true }));
+  });
+  expect(count()).toHaveLength(0);
+  await act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+  expect(count()).toEqual([{ name: "focus.session.start.v1", input: { title: "日本語で作業", minutes: 50, expectedWorkspace: "local:one" } }]);
+});
+
+it("does not keep toggling a Focus timer when Space is held", async () => {
+  mocks.status = { status: "active", remainingSeconds: 600, progress: 0.2, todayCount: 1, session: { title: "Test block", status: "active" } };
+  await mount();
+  const timer = host.querySelector<HTMLElement>("[aria-label='Focus timer']")!;
+  await act(() => {
+    timer.dispatchEvent(new KeyboardEvent("keydown", { code: "Space", key: " ", bubbles: true, cancelable: true }));
+    timer.dispatchEvent(new KeyboardEvent("keydown", { code: "Space", key: " ", repeat: true, bubbles: true, cancelable: true }));
+  });
+  expect(mocks.calls.filter(name => name === "focus.session.pause.v1")).toHaveLength(1);
+});
