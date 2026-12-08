@@ -1,5 +1,5 @@
 import { MenuItem, MenuSep } from "@mini/kit";
-import { sharePageAction, type PageAction } from "../integrations";
+import { sharePageAction, type PageAction, type PageActionSource } from "../integrations";
 import { tabs } from "../state";
 import { siteKey, tabGetsLayout } from "../siteLayout";
 import { revertSite, siteEditCount } from "../siteLayoutLive";
@@ -17,8 +17,8 @@ export function PageLayoutItems({ tabId, onDone }: { tabId: string; onDone(): vo
   </>;
 }
 
-export function PageActions({ tabId, selection, onDone }: { tabId: string; selection?: string; onDone(): void }) {
-  const run = (action: PageAction) => { onDone(); void sharePageAction(tabId, action, selection); };
+export function PageActions({ tabId, selection, source, onDone }: { tabId: string; selection?: string; source?: PageActionSource; onDone(): void }) {
+  const run = (action: PageAction) => { onDone(); void sharePageAction(tabId, action, selection, source); };
   return <>
     <MenuItem icon="agent" onClick={() => run("askPage")}>Ask Agent about Page</MenuItem>
     <MenuItem icon="file" onClick={() => run("notePage")}>Save Page to Notes</MenuItem>

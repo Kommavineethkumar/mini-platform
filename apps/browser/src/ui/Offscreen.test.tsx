@@ -5,17 +5,29 @@ import { signal } from "@preact/signals";
 
 const pages = signal<any>({ a: { adapter: "offscreen", wvId: "wv1" } });
 const tabs = signal<any>({ tabs: [{ id: "a", url: "https://a.example/", title: "A" }] });
-const hitTest = vi.fn();
+const hitTest = vi.fn(), send = vi.fn(), quietToast = vi.fn(), copyText = vi.fn();
+const scope = { workspace: "fixture/engineering" };
 const surface = { viewport: { width: 800, height: 600 } };
 const bindInput = vi.fn(() => ({ unbind: vi.fn(), focus: vi.fn() }));
-vi.mock("../pages", () => ({ pages }));
+vi.mock("../pages", () => ({ pages, evalIn: vi.fn(), control: vi.fn(), inspectTab: vi.fn(), reopenTab: vi.fn() }));
 vi.mock("../state", () => ({ tabs }));
 vi.mock("../webview", () => ({ wv: { hitTest } }));
 vi.mock("../engines/offscreen", () => ({ attachCanvas: vi.fn(), bindInput, focusSurface: vi.fn(), surfaceOf: () => surface }));
-vi.mock("./common", () => ({ titleOf: (tab: any) => tab.title }));
+vi.mock("./common", () => ({ titleOf: (tab: any) => tab.title, Popup: ({ children }: { children: unknown }) => children }));
+vi.mock("../mini", () => ({ mini: { context: scope, intents: { send } } }));
+vi.mock("../live", () => ({ quietToast }));
+vi.mock("../tabActions", () => ({ copyText, openTab: vi.fn(), splitTab: vi.fn() }));
+vi.mock("../siteLayoutLive", () => ({ revertSite: vi.fn(), siteEditCount: () => 0 }));
+const { PageContextMenu } = await import("./PageContextMenu");
 const { OffscreenPages } = await import("./Offscreen");
 let root: HTMLDivElement;
-beforeEach(() => { root = document.createElement("div"); document.body.append(root); hitTest.mockReset(); });
+beforeEach(() => {
+  root = document.createElement("div"); document.body.append(root);
+  hitTest.mockReset(); send.mockReset().mockResolvedValue({ ok: true }); quietToast.mockClear(); copyText.mockClear();
+  pages.value = { a: { adapter: "offscreen", wvId: "wv1", loadCompletion: 1 } };
+  tabs.value = { tabs: [{ id: "a", url: "https://a.example/", title: "A" }] };
+  scope.workspace = "fixture/engineering";
+});
 afterEach(() => { render(null, root); root.remove(); });
 
 it("maps the context point to page pixels and includes the host hit result", async () => {
@@ -44,4 +56,41 @@ it("blocks context interactions and keyboard binding while the agent drives", as
   expect(menu).not.toHaveBeenCalled(); expect(hitTest).not.toHaveBeenCalled();
   expect(root.querySelector("textarea")!.disabled).toBe(true);
   expect(bindInput).toHaveBeenLastCalledWith(surface, expect.anything(), expect.anything(), false);
+});
+
+const dispatchMenu = (target: ParentNode) => {
+  target.querySelector("canvas")!.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+};
+
+it("drops a delayed hit test after the same-address document reloads", async () => {
+  const menu = vi.fn();
+  let finish!: (hit: { selectionText: string }) => void;
+  hitTest.mockReturnValue(new Promise(resolve => { finish = resolve; }));
+  await act(async () => render(h(OffscreenPages, { shownId: "a", onContextMenu: menu }), root));
+  await act(() => { dispatchMenu(root); });
+  expect(hitTest).toHaveBeenCalledOnce();
+  pages.value = { a: { ...pages.value.a, loadCompletion: 2 } };
+  await act(async () => { finish({ selectionText: "Old selection" }); await new Promise(r => setTimeout(r, 0)); });
+  expect(menu).not.toHaveBeenCalled();
+});
+
+it.each(["same-address reload", "workspace change", "current visit"])("keeps an open context menu's selection bound to its source (%s)", async (change) => {
+  const menu = vi.fn(), close = vi.fn();
+  hitTest.mockResolvedValue({ selectionText: "Deliberately selected text" });
+  await act(async () => render(h(OffscreenPages, { shownId: "a", onContextMenu: menu }), root));
+  await act(async () => { dispatchMenu(root); });
+  await vi.waitFor(() => expect(menu).toHaveBeenCalledOnce());
+  await act(async () => render(h(PageContextMenu, { menu: menu.mock.calls[0][0], onClose: close }), root));
+  const ask = [...root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === "Ask Agent about Selection")!;
+  if (change === "same-address reload") pages.value = { a: { ...pages.value.a, loadCompletion: 2 } };
+  if (change === "workspace change") scope.workspace = "fixture/design";
+  await act(async () => { ask.click(); });
+  expect(close).toHaveBeenCalledOnce();
+  if (change === "current visit") {
+    expect(send).toHaveBeenCalledExactlyOnceWith({ intent: "ask.agent", data: { prompt: "Explain this selection from A",
+      attachments: [{ kind: "page", title: "A", url: "https://a.example/", text: "Deliberately selected text" }] } });
+  } else {
+    expect(send).not.toHaveBeenCalled();
+    expect(quietToast).toHaveBeenCalledWith("The page or workspace changed. Select the content again.");
+  }
 });

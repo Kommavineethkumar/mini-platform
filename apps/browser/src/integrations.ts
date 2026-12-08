@@ -6,30 +6,39 @@ import { quietToast } from "./live";
 
 export const readPageSelection = (tabId: string) => evalIn<string>(tabId, 'String(window.getSelection?.() ?? "").trim().slice(0, 4000)');
 export type PageAction = "askPage" | "askSelection" | "notePage" | "noteSelection" | "editor" | "recipe" | "speak";
-export async function sharePageAction(tabId: string, action: PageAction, selected?: string) {
+export function capturePageActionSource(tabId: string) {
+  const tab = tabs.value.tabs.find(t => t.id === tabId);
+  if (!tab) return undefined;
+  const page = pages.value[tabId];
+  const { account, workspace, project } = mini.context ?? {};
+  return {
+    tabId, url: tab.url, private: !!tab.private, wvId: page?.wvId, loading: !!page?.loading,
+    loadStart: page?.loadStart, loadCompletion: page?.loadCompletion, account, workspace, project,
+  };
+}
+export type PageActionSource = NonNullable<ReturnType<typeof capturePageActionSource>>;
+export function isCurrentPageActionSource(source: PageActionSource) {
+  const now = capturePageActionSource(source.tabId);
+  // A reload can preserve both URL and webview ID while replacing the document.
+  return !!now && Object.keys(source).every(key => now[key as keyof PageActionSource] === source[key as keyof PageActionSource]);
+}
+export const pageActionChanged = "The page or workspace changed. Select the content again.";
+
+export async function sharePageAction(tabId: string, action: PageAction, selected?: string, captured?: PageActionSource) {
   const tab = tabs.value.tabs.find((t) => t.id === tabId);
   if (!tab) return;
   // A private page is never handed to another app: its address, title and text would outlive the private tab in the
   // Agent's chat, the Notes or the Editor's draft. Nothing is read from the page either.
   if (tab.private) { quietToast("Private pages are not shared with other apps."); return; }
+  const source = captured ?? capturePageActionSource(tabId);
+  if (!source || source.tabId !== tabId || !isCurrentPageActionSource(source)) { quietToast(pageActionChanged); return; }
   try {
     if (action === "recipe") { mini.ui.openView({ app: "dev.mini.recipes", view: "main", slot: "pane", params: { recipeId: "summarise-page", inputs: { url: tab.url } } }); return; }
-    const page = pages.value[tabId];
-    if (page?.loading) { quietToast("Wait for this page to finish loading before sharing."); return; }
-    const { account, workspace, project } = mini.context ?? {};
+    if (source.loading) { quietToast("Wait for this page to finish loading before sharing."); return; }
     const title = tab.title || tab.url;
     const text = action === "askPage" || action === "notePage"
       ? await evalIn<string>(tabId, 'String(document.body?.innerText ?? "").slice(0, 4000)').catch(() => "") : selected ?? await readPageSelection(tabId).catch(() => "");
-    const current = tabs.value.tabs.find(t => t.id === tabId);
-    const now = pages.value[tabId];
-    const context = mini.context;
-    // A reload may preserve both the URL and webview ID but replaces the document behind the pending read.
-    if (!current || current.private || current.url !== tab.url ||
-      now?.loading || now?.wvId !== page?.wvId || now?.loadStart !== page?.loadStart || now?.loadCompletion !== page?.loadCompletion ||
-      context?.account !== account || context?.workspace !== workspace || context?.project !== project) {
-      quietToast("The page or workspace changed. Select the content again.");
-      return;
-    }
+    if (!isCurrentPageActionSource(source)) { quietToast(pageActionChanged); return; }
     if (["askSelection", "noteSelection", "editor", "speak"].includes(action) && !text) { quietToast("Select some text on the page first."); return; }
     if (action === "speak") {
       if (text.length > 2000) { quietToast("Select up to 2,000 characters to read aloud."); return; }
