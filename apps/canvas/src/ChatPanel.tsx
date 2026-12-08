@@ -44,6 +44,8 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
   const [restored, setRestored] = useState(false);
   const savedHint = useId();
   const [loaded, setLoaded] = useState(!draftStorage);
+  const [readFailed, setReadFailed] = useState(false);
+  const [readAttempt, setReadAttempt] = useState(0);
   const [problem, setProblem] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [dismissing, setDismissing] = useState(false);
@@ -54,11 +56,12 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
 
   useEffect(() => {
     live.current = true;
+    let reading = true;
     if (kv && workspace && key && holdKey) {
       void (async () => {
         const pending = await kv.get<HeldSend>(holdKey, workspace);
         const value = await kv.get<SavedDraft>(key, workspace);
-        if (!live.current) return;
+        if (!reading) return;
         if (pending != null && (pending.v !== 1 || typeof pending.attemptId !== "string" ||
           typeof pending.original !== "string" || typeof pending.conversation !== "string" ||
           addressParts(pending.author)?.kind !== "user" || typeof pending.consumesDraft !== "boolean" ||
@@ -72,10 +75,10 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
           }
         }
         setLoaded(true);
-      })().catch(() => { if (live.current) setProblem("This device could not read the saved draft. Reopen chat to try again."); });
+      })().catch(() => { if (reading) setReadFailed(true); });
     }
-    return () => { live.current = false; };
-  }, [kv, workspace, key, holdKey]);
+    return () => { reading = false; live.current = false; };
+  }, [kv, workspace, key, holdKey, readAttempt]);
 
   const write = async (work: () => Promise<void>) => {
     if (!loaded || writing.current || !live.current) return;
@@ -241,6 +244,10 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
       </header>
       <ErrorNote error={chat.error} />
       {problem && <p role="alert" class="chat-note">{problem}</p>}
+      {readFailed && <div class="chat-note">
+        <p role="alert">This device could not read the saved draft.</p>
+        <Button type="button" size="sm" onClick={() => { setReadFailed(false); setReadAttempt(n => n + 1); }}>Retry reading draft</Button>
+      </div>}
       {held && !chat.refusals.some(row => row.clientId === held.attemptId) && <div class="chat-note" style={{ flexDirection: "column", alignItems: "stretch" }}>
         <p>This send is not confirmed. Copy your text or check Portal without sending again.</p>
         <textarea class="inp" aria-label="Unconfirmed chat send" rows={2} readOnly value={held.submitted.text} />

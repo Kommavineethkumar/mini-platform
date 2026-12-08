@@ -1288,6 +1288,43 @@ describe("Canvas chat", () => {
     expect(chat.posts).toHaveLength(1);
   });
 
+  it("retries reading the private chat draft without closing chat or writing a message", async () => {
+    const chat = chatNet(), device = fakeKv();
+    mocks.messages = chat.api("usr_me");
+    mocks.kv = device;
+    await mount(teamScope("member"));
+    await click(chatButton());
+    await vi.waitFor(() => expect(composer()?.disabled).toBe(false));
+    await typeIn("Private review thoughts");
+    await click(button("Save draft on this device"));
+    await vi.waitFor(() => expect(host.textContent).toContain("Draft saved on this device"));
+    const key = need([...device.store.keys()].find(k => k.includes("chat")), "chat draft key");
+    const saved = device.store.get(key);
+    await click(button("Close chat"));
+    const get = device.get.bind(device);
+    const reads: string[] = [];
+    let refuse = true;
+    const read = vi.spyOn(device, "get").mockImplementation(async (k) => {
+      if (k === key || k === `${key}:sending`) reads.push(k);
+      if (k === key && refuse) { refuse = false; throw new Error("Temporary private read failure"); }
+      return get(k);
+    });
+    const write = vi.spyOn(device, "compareExchange");
+    try {
+      await click(chatButton());
+      await vi.waitFor(() => expect(host.textContent).toContain("could not read the saved draft"));
+      expect(composer()?.disabled).toBe(true);
+      expect(button("Retry reading draft")).not.toBeNull();
+      await click(button("Retry reading draft"));
+      await vi.waitFor(() => expect(composer()?.value).toBe("Private review thoughts"));
+      expect(composer()?.disabled).toBe(false);
+      expect(reads).toEqual([`${key}:sending`, key, `${key}:sending`, key]);
+      expect(write).not.toHaveBeenCalled();
+      expect(device.store.get(key)).toEqual(saved);
+      expect(chat.posts).toEqual([]);
+    } finally { read.mockRestore(); write.mockRestore(); }
+  });
+
   it("holds a saved Canvas send after interruption and checks the exact receipt without resending", async () => {
     const chat = chatNet(), device = fakeKv();
     const original = teamScope("member");
