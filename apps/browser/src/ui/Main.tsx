@@ -128,7 +128,7 @@ export function Main() {
   // Prompt 33: add a project profile, clear one, or ask where a project link should open.
   const [profileDialog, setProfileDialog] = useState<null | { kind: "add" } | { kind: "clear"; key: string } | { kind: "ask"; url: string; ask: Extract<LinkPlan, { ask: unknown }>["ask"] }>(null);
   const [walkthroughOpen, setWalkthroughOpen] = useState(false);
-  const [find, setFind] = useState<{ open: boolean; text: string; idx: number; count: number; pending?: boolean; msg?: string }>({ open: false, text: "", idx: 0, count: 0 });
+  const [find, setFind] = useState<{ open: boolean; text: string; idx: number; count: number; pending?: boolean; composing?: boolean; msg?: string }>({ open: false, text: "", idx: 0, count: 0 });
   const [prefs, setPrefsState] = useState<ReaderPrefs>(DEFAULT_READER);
   const setPrefs = (p: ReaderPrefs) => { setPrefsState(p); void mini.kv.set(KV.readerPrefs, p).catch(() => {}); };
   const [narrow, setNarrow] = useState(false);
@@ -408,16 +408,17 @@ export function Main() {
     if (find.open) { findInput.current?.focus(); findInput.current?.select(); }
   }
   const findSeq = useRef(0);
+  const findComposing = useRef(false);
   const findTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const findTab = useRef(tab?.id);
-  function typeFind(text: string) {
+  function typeFind(text: string, composing = findComposing.current) {
     findSeq.current++;
-    setFind((f) => ({ ...f, text, idx: 0, count: 0, pending: !!text, msg: undefined }));
+    setFind((f) => ({ ...f, text, idx: 0, count: 0, pending: !composing && !!text, composing, msg: undefined }));
     if (findTimer.current) clearTimeout(findTimer.current);
-    findTimer.current = setTimeout(() => void runFind(text, false, true), 140);
+    findTimer.current = composing ? null : setTimeout(() => void runFind(text, false, true), 140);
   }
   async function runFind(text: string, backwards = false, fresh = false) {
-    if (!tab || activeTab.peek()?.id !== tab.id) return;
+    if (findComposing.current || !tab || activeTab.peek()?.id !== tab.id) return;
     fresh = fresh || findTimer.current !== null;
     if (findTimer.current) clearTimeout(findTimer.current);
     findTimer.current = null;
@@ -435,6 +436,7 @@ export function Main() {
     } catch (e) { if (seq === findSeq.current && activeTab.peek()?.id === tab.id) setFind((f) => ({ ...f, msg: (e as MiniApiError).message, count: 0, idx: 0, pending: false })); }
   }
   function clearFind() {
+    findComposing.current = false;
     findSeq.current++;
     if (findTimer.current) clearTimeout(findTimer.current);
     findTimer.current = null;
@@ -576,7 +578,7 @@ export function Main() {
   };
 
   return (
-    <div class="br" onDragOver={allowTabDrop} onDrop={(e) => void dropTab(e).catch(toastErr)} onKeyDown={(e) => { if (e.key === "Escape" && find.open && !menu) closeFind(); }}>
+    <div class="br" onDragOver={allowTabDrop} onDrop={(e) => void dropTab(e).catch(toastErr)} onKeyDown={(e) => { if (e.key === "Escape" && find.open && !menu && !findComposing.current && !e.isComposing && e.keyCode !== 229) closeFind(); }}>
       {!hosted.on && !onlyElement && <div class="br-bar" data-mini-region="toolbar" data-mini-region-label="Toolbar">
         {!narrow && <>
           <IconButton icon="left" label="Back" onClick={() => tab && control(tab.id, "back").catch(toastErr)} disabled={!web || info?.canBack === false} />
@@ -605,9 +607,15 @@ export function Main() {
         <div class="find-bar" role="search" data-mini-region="find-bar" data-mini-region-label="Find bar">
           <Icon name="search" size={14} />
           <input ref={findInput} class="find-inp" aria-label="Find in page" placeholder="Find in page" value={find.text}
-            onInput={(e) => typeFind((e.target as HTMLInputElement).value)}
-            onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void runFind(find.text, e.shiftKey); } else if (e.key === "Escape") { e.stopPropagation(); closeFind(); } }} />
-          <span class="num muted find-count" aria-live="polite">{find.msg ? "" : find.pending ? "Searching…" : find.text ? (find.count ? `${find.idx} of ${find.count}` : "No matches") : ""}</span>
+            onCompositionStart={(e) => { findComposing.current = true; typeFind(e.currentTarget.value); }}
+            onCompositionEnd={(e) => { findComposing.current = false; typeFind(e.currentTarget.value); }}
+            onInput={(e) => typeFind(e.currentTarget.value, findComposing.current || e.isComposing)}
+            onKeyDown={(e) => {
+              if (findComposing.current || e.isComposing || e.keyCode === 229) return;
+              if (e.key === "Enter") { e.preventDefault(); if (!e.repeat) void runFind(find.text, e.shiftKey); }
+              else if (e.key === "Escape") { e.stopPropagation(); closeFind(); }
+            }} />
+          <span class="num muted find-count" aria-live="polite">{find.msg || find.composing ? "" : find.pending ? "Searching…" : find.text ? (find.count ? `${find.idx} of ${find.count}` : "No matches") : ""}</span>
           <IconButton icon="up" label="Previous match" onClick={() => void runFind(find.text, true)} disabled={!find.count} />
           <IconButton icon="down" label="Next match" onClick={() => void runFind(find.text)} disabled={!find.count} />
           {find.msg && <span class="muted find-msg">{find.msg}</span>}
