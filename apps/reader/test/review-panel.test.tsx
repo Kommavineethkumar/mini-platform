@@ -186,6 +186,33 @@ describe("review panel", () => {
     expect(host.querySelector('[role="alert"]')).toBeNull();
   });
 
+  it("keeps a delayed send error and its unsent text with the originating review", async () => {
+    let reject!: (reason: Error) => void;
+    const held = new Promise<never>((_resolve, fail) => { reject = fail; });
+    const request = vi.fn(async (_account: string, method: string, _path: string) => {
+      if (method === "POST") return held;
+      return view;
+    });
+    const c = new ReviewClient({ request } as unknown as PortalApi, "acct");
+    const other = { ...view, review:{ ...view.review, id:"drv_2", title:"Separate plan" } };
+    const show = (v: ReviewView) => act(() => render(<ReviewPanel {...base} client={c}
+      active={active({ view:v })} selection={() => ""} />, host));
+    const field = () => must(host.querySelector<HTMLTextAreaElement>("#note-body"), "comment field");
+    await show(view);
+    await type(field(), "Original review text");
+    await submit(must(field().form, "comment form"));
+    await show(other);
+    await act(() => { reject(new Error("First review send failed")); });
+    await vi.waitFor(() => expect(field().readOnly).toBe(false));
+    expect(host.textContent).toContain("Separate plan");
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    expect(field().value).toBe("");
+    await show(view);
+    expect(host.querySelector('[role="alert"]')?.textContent).toContain("First review send failed");
+    expect(field().value).toBe("Original review text");
+    expect(request.mock.calls.map(call => call[1])).toEqual(["POST"]);
+  });
+
   it("sends one review comment while its first submission is still pending", async () => {
     let release = () => {};
     const pending = new Promise<void>((resolve) => { release = resolve; });
