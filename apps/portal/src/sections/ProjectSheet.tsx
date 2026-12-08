@@ -1,6 +1,6 @@
 // One project in a sheet: overview (progress, open tasks, members), check-ins and milestones, plus the header editor
 // for project managers, workspace admins and org admins (PORTAL_API § Project management, migration 9).
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Field, IconButton, KV, Pill, Section, SegBar, Select, Sheet, Tabs, TextArea, Who, ago } from "@mini/kit";
 import * as api from "../portal";
 import { Async, EmptyState, Note, confirmDialog, run, toast, useBusy, useResource } from "../kitx";
@@ -30,7 +30,13 @@ function assigneeName(t: OrgTask): string {
   return isBotTask(t) ? `${t.assigneeLabel ?? "A bot"} (bot)` : t.assigneeLabel || "Someone";
 }
 
-export function ProjectSheet({ row, tasks, today, initialTab, onClose, onChanged }: { row: ProjectRow; tasks: OrgTask[]; today: string; initialTab?: string; onClose: () => void; onChanged: () => Promise<void> }) {
+type ProjectSheetProps = { row: ProjectRow; tasks: OrgTask[]; today: string; initialTab?: string; onClose: () => void; onChanged: () => Promise<void> };
+export function ProjectSheet(props: ProjectSheetProps) {
+  const s = useSession();
+  return <ProjectView key={JSON.stringify([s.account, s.org.id, props.row.workspaceId, props.row.projectId])} {...props} />;
+}
+
+function ProjectView({ row, tasks, today, initialTab, onClose, onChanged }: ProjectSheetProps) {
   const s = useSession();
   const isProject = row.kind === "project" && !!row.projectId;
   const [tab, setTab] = useState<Tab>(isProject ? tabFrom(initialTab) ?? "home" : "overview");
@@ -220,26 +226,38 @@ function CheckInDialog({ row, onClose, onPosted }: { row: ProjectRow; onClose: (
   const [show, setShow] = useState(false);
   const [secret, setSecret] = useState(false);
   const [busy, wrap] = useBusy();
+  const posting = useRef(false);
+  const active = useRef(true);
+  useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
   const errors = updateErrors({ health, title, body });
-
-  const post = () => wrap(async () => {
+  const dismiss = () => { if (!posting.current) onClose(); };
+  const post = async () => {
+    if (posting.current) return;
     setShow(true);
     setSecret(false);
     if (Object.keys(errors).length) return;
+    posting.current = true;
     try {
-      await api.postProjectUpdate(row.projectId!, { health, body: body.trim(), ...(title.trim() ? { title: title.trim() } : {}) });
-      toast(`Posted a check-in for ${row.name}`);
-      await onPosted();
-    } catch (e) {
-      if (api.isSecretDetected(e)) setSecret(true);
-      else toast((e as Error).message, "error");
-    }
-  });
+      await wrap(async () => {
+        try {
+          await api.postProjectUpdate(row.projectId!, { health, body: body.trim(), ...(title.trim() ? { title: title.trim() } : {}) });
+        } catch (e) {
+          if (!active.current) return;
+          if (api.isSecretDetected(e)) setSecret(true);
+          else toast((e as Error).message, "error");
+          return;
+        }
+        if (!active.current) return;
+        toast(`Posted a check-in for ${row.name}`);
+        await onPosted().catch(() => {});
+      });
+    } finally { posting.current = false; }
+  };
 
   return (
-    <Dialog title={`Check in on ${row.name}`} sub="Everyone in the project sees it. It sets the project's health unless a manager set it directly." width={540} onClose={onClose}
-      footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={busy} onClick={post}>Post check-in</Button></>}>
-      <fieldset class="portal-fieldset">
+    <Dialog title={`Check in on ${row.name}`} sub="Everyone in the project sees it. It sets the project's health unless a manager set it directly." width={540} onClose={dismiss}
+      footer={<><Button disabled={busy} onClick={dismiss}>Cancel</Button><Button kind="primary" disabled={busy} onClick={() => void post()}>{busy ? "Posting…" : "Post check-in"}</Button></>}>
+      <fieldset class="portal-fieldset" disabled={busy}>
         <legend class="lbl">Health</legend>
         <div class="portal-toolbar" role="radiogroup" aria-label="Health">
           {HEALTH.map((h) => (
@@ -249,9 +267,9 @@ function CheckInDialog({ row, onClose, onPosted }: { row: ProjectRow; onClose: (
           ))}
         </div>
       </fieldset>
-      <Field label="Title" value={title} onInput={setTitle} placeholder="Optional, for example Beta shipped" error={show ? errors.title : undefined} />
+      <Field label="Title" disabled={busy} value={title} onInput={setTitle} placeholder="Optional, for example Beta shipped" error={show ? errors.title : undefined} />
       <div>
-        <TextArea label="Update" rows={7} value={body} onInput={(v) => { setBody(v); setSecret(false); }} placeholder={"What moved this week\nWhat is next\nWhat is in the way"} />
+        <TextArea label="Update" disabled={busy} rows={7} value={body} onInput={(v) => { setBody(v); setSecret(false); }} placeholder={"What moved this week\nWhat is next\nWhat is in the way"} />
         <div class="hint" style={{ display: "flex", gap: "var(--sp-2)" }}>
           {secret ? <span role="alert" style={{ color: "var(--danger-ink)" }}>This looks like it contains a password, token or key. Remove it, then post again.</span>
             : show && errors.body ? <span role="alert" style={{ color: "var(--danger-ink)" }}>{errors.body}</span>

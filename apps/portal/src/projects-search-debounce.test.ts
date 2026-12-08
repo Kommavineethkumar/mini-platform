@@ -4,7 +4,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-const spy = vi.hoisted(() => ({ filterRows: vi.fn() }));
+const spy = vi.hoisted(() => ({ filterRows: vi.fn(), postCheckIn:vi.fn() }));
 vi.mock("./projects", async (orig) => {
   const real = await orig<typeof import("./projects")>();
   spy.filterRows.mockImplementation(real.filterRows);
@@ -13,6 +13,7 @@ vi.mock("./projects", async (orig) => {
 vi.mock("./portal", async (orig) => ({
   ...(await orig<typeof import("./portal")>()),
   orgTasks: async () => [], projects: async () => [], projectSummaries: async () => null,
+  projectUpdates:async () => [], postProjectUpdate:spy.postCheckIn,
 }));
 vi.mock("./session", async (orig) => ({
   ...(await orig<typeof import("./session")>()),
@@ -25,6 +26,9 @@ const session = {
 } as never;
 
 const { Projects } = await import("./sections/Projects");
+const { ProjectSheet } = await import("./sections/ProjectSheet");
+const { rollupProjects } = await import("./projects");
+import type { MeWorkspace } from "./types";
 const root = document.createElement("div");
 document.body.append(root);
 const advance = async (ms: number) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); };
@@ -47,4 +51,119 @@ it("filters once for a burst of keystrokes, after the pause", async () => {
   const after = spy.filterRows.mock.calls.slice(atMount);
   expect(after).toHaveLength(1);
   expect(after[0][1]).toMatchObject({ q: "payme" });
+});
+
+
+it("posts a project check-in only once and locks its reviewed contents until the reply", async () => {
+  const workspaces: MeWorkspace[] = [{ id:"ws_1", name:"Engineering", role:"admin", projects:[{ id:"p1", name:"Payments", role:"manager" }] }];
+  const row = rollupProjects({ workspaces, tasks:[], meId:"u1", today:"2026-12-08", orgAdmin:true })[0]!;
+  let finish!: () => void;
+  const gate = new Promise<void>(resolve => { finish = resolve; });
+  spy.postCheckIn.mockReturnValue(gate);
+  const onChanged = vi.fn(async () => {});
+  await act(() => render(h(ProjectSheet, { row, initialTab:"updates", tasks:[], today:"2026-12-08", onClose:() => {}, onChanged }), root));
+  const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label)!;
+  await advance(0);
+  await act(() => button("Post the first check-in").click());
+  const input = root.querySelector("textarea")!;
+  await act(() => { input.value = "Finished the synthetic review."; input.dispatchEvent(new Event("input", { bubbles:true })); });
+  try {
+    await act(() => {
+      const dialog = root.querySelector('[aria-modal="true"].dialog') ?? [...root.querySelectorAll('[role="dialog"]')].at(-1)!;
+      const post = [...dialog.querySelectorAll("button")].find(b => b.textContent?.trim() === "Post check-in")!;
+      post.click(); post.click();
+    });
+    expect(spy.postCheckIn.mock.calls).toEqual([["p1", { body:"Finished the synthetic review.", health:row.health }]]);
+    expect(input.disabled).toBe(true);
+  } finally { await act(async () => { finish(); await gate; }); }
+  await advance(0);
+  expect(onChanged).toHaveBeenCalledTimes(1);
+});
+
+it("requires a fresh check-in after the sheet switches to another project", async () => {
+  const sharedName = "Weekly review";
+  const workspaces: MeWorkspace[] = [
+    { id:"ws_1", name:"Engineering", role:"admin", projects:[{ id:"p1", name:sharedName, role:"manager" }] },
+    { id:"ws_2", name:"Support", role:"admin", projects:[{ id:"p2", name:sharedName, role:"manager" }] },
+  ];
+  const rows = rollupProjects({ workspaces, tasks:[], meId:"u1", today:"2026-12-08", orgAdmin:true });
+  const draw = (id: string) => act(() => render(h(ProjectSheet, { row:rows.find(row => row.projectId === id)!, initialTab:"updates",
+    tasks:[], today:"2026-12-08", onClose:() => {}, onChanged:async () => {} }), root));
+  const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label)!;
+  const begin = () => act(() => button("Post the first check-in").click());
+  const fill = (value: string) => act(() => { const input = root.querySelector("textarea")!; input.value = value; input.dispatchEvent(new Event("input", { bubbles:true })); });
+  await draw("p1"); await advance(0);
+  await begin();
+  await fill("Private draft for engineering");
+  await draw("p2"); await advance(0);
+  expect(root.textContent).not.toContain("Private draft for engineering");
+  expect(root.querySelector("textarea")).toBeNull();
+  expect(spy.postCheckIn).not.toHaveBeenCalled();
+  await begin();
+  expect(root.querySelector("textarea")?.value).toBe("");
+  await fill("Fresh update for support");
+  spy.postCheckIn.mockResolvedValue({});
+  await act(() => { [...root.querySelectorAll('[role="dialog"]')].at(-1)!.querySelector<HTMLButtonElement>("button.primary")!.click(); });
+  expect(spy.postCheckIn).toHaveBeenCalledExactlyOnceWith("p2", expect.objectContaining({ body:"Fresh update for support" }));
+});
+
+it.skipIf(!process.env.MINI_P196_URL)("keeps a delayed check-in on its disposable Portal project", async () => {
+  vi.useRealTimers();
+  const base = new URL(process.env.MINI_P196_URL!);
+  expect(base.origin).toBe(`http://127.0.0.1:${base.port}`);
+  expect(base.pathname).toBe("/portal/v1");
+  const { MINI_P196_ADMIN:admin, MINI_P196_ENG:eng, MINI_P196_SUPPORT:support,
+    MINI_P196_PROJECT:primary, MINI_P196_OTHER:secondary } = process.env;
+  if (!admin || !eng || !support || !primary || !secondary) throw new Error("Missing disposable Portal fixture values");
+  const rows = rollupProjects({ workspaces:[
+    { id:eng, name:"Engineering", role:"admin", projects:[{ id:primary, name:"Mini 1.4", role:"manager" }] },
+    { id:support, name:"Support", role:"admin", projects:[{ id:secondary, name:"Mini 1.4", role:"manager" }] },
+  ], tasks:[], meId:"u1", today:"2026-12-08", orgAdmin:true });
+  const update = "One recorded synthetic check-in";
+  let release!: () => void;
+  let committed = false;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  spy.postCheckIn.mockImplementation(async (id: string, body: Record<string, unknown>) => {
+    const response = await fetch(`${base.href}/projects/${encodeURIComponent(id)}/updates`, {
+      method:"POST", headers:{ Authorization:`Bearer ${admin}`, "Content-Type":"application/json" },
+      body:JSON.stringify({ ...body, syncProjectHealth:false }), signal:AbortSignal.timeout(3000),
+    });
+    if (!response.ok) throw new Error(`Check-in fixture returned ${response.status}`);
+    committed = true;
+    await gate;
+    throw new Error("Simulated missing confirmation");
+  });
+  const draw = (id: string) => act(() => render(h(ProjectSheet, { row:rows.find(row => row.projectId === id)!,
+    initialTab:"updates", tasks:[], today:"2026-12-08", onClose:() => {}, onChanged:async () => {} }), root));
+  const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+  const begin = async () => {
+    await vi.waitFor(() => expect(button("Post the first check-in")).toBeTruthy());
+    await act(() => button("Post the first check-in")!.click());
+  };
+  const fill = (value: string) => act(() => {
+    const input = root.querySelector("textarea")!;
+    input.value = value;
+    input.dispatchEvent(new Event("input", { bubbles:true }));
+  });
+  try {
+    await draw(secondary);
+    await begin();
+    await fill("Private draft for support");
+    await draw(primary);
+    expect(root.querySelector("textarea")).toBeNull();
+    await begin();
+    expect(root.querySelector("textarea")?.value).toBe("");
+    await fill(update);
+    await act(() => {
+      const post = [...root.querySelectorAll('[role="dialog"]')].at(-1)!.querySelector<HTMLButtonElement>("button.primary")!;
+      post.click();
+      post.click();
+    });
+    await vi.waitFor(() => expect(committed).toBe(true));
+    expect(root.querySelector("textarea")?.disabled).toBe(true);
+    await act(async () => { release(); await gate; });
+    await vi.waitFor(() => expect(root.querySelector("textarea")?.disabled).toBe(false));
+    expect(root.querySelector("textarea")?.value).toBe(update);
+    expect(spy.postCheckIn).toHaveBeenCalledExactlyOnceWith(primary, expect.objectContaining({ body:update }));
+  } finally { release(); }
 });

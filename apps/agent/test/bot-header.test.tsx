@@ -194,6 +194,7 @@ describe("The bot's header: one menu", () => {
     expect(dialog?.textContent).not.toContain("Delete this chat?");
     expect(dialog?.textContent).toContain("its picture, memory, triggers");
     expect(button("Delete chat")).toBeUndefined();
+    await vi.waitFor(() => expect(button("Delete bot")?.disabled).toBe(false));
     await click(button("Delete bot"));
     await vi.waitFor(() => { expect(c.state.convs.some((x) => x.id === id)).toBe(false); });
     expect(await c.store.getConversation(id).catch(() => undefined)).toBeFalsy();
@@ -231,6 +232,35 @@ describe("Deleting from the chat list", () => {
     expect(dialog?.textContent).toContain("Delete this chat?");
     expect(dialog?.textContent).not.toContain("picture");
     expect([...(dialog?.querySelectorAll("button") ?? [])].map((b) => b.textContent?.trim())).toEqual(["Delete chat", "Cancel"]);
+  });
+
+  it("runs one explicit chat deletion for two confirm clicks in the same tick", async () => {
+    const { c } = await setup();
+    const cv: ConversationSummary = { id:"conv_fixture", title:"Synthetic chat", updatedAt:1 };
+    const remove = vi.spyOn(c, "remove").mockResolvedValue({ forgotten:0, filesDeleted:0, filesAsked:0, filesKept:0 });
+    const close = vi.fn();
+    await act(() => render(<DeleteConfirm c={c} cv={cv} running={false} onClose={close} />, root));
+    await settle();
+    const confirm = button("Delete chat")!;
+    await act(() => { confirm.click(); confirm.click(); });
+    expect(remove).toHaveBeenCalledExactlyOnceWith(cv.id, expect.any(Object));
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it("waits for the cleanup preview and never selects optional cleanup after an unreadable preview", async () => {
+    const { c } = await setup();
+    const cv: ConversationSummary = { id:"conv_fixture", title:"Synthetic chat", updatedAt:1 };
+    let fail!: (error: Error) => void;
+    vi.spyOn(c, "deletePreview").mockReturnValue(new Promise((_resolve, reject) => { fail = reject; }));
+    const remove = vi.spyOn(c, "remove").mockResolvedValue({ forgotten:0, filesDeleted:0, filesAsked:0, filesKept:0 });
+    await act(() => render(<DeleteConfirm c={c} cv={cv} running={false} onClose={() => {}} />, root));
+    expect(button("Delete chat")?.disabled).toBe(true);
+    expect(remove).not.toHaveBeenCalled();
+    await act(() => { fail(new Error("Preview unavailable")); });
+    await vi.waitFor(() => expect(button("Delete chat")?.disabled).toBe(false));
+    expect(root.textContent).toContain("couldn’t check related notes or files");
+    await click(button("Delete chat"));
+    expect(remove).toHaveBeenCalledExactlyOnceWith(cv.id, { forgetMemory:false, deleteFiles:false });
   });
 
   it("says a run is stopped first while one is going", async () => {

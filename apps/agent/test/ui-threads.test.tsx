@@ -3,7 +3,7 @@
 // mock `mini.git`.
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BranchBar, Chat, ConvList } from "../src/ui/Chat";
 import { Controller } from "../src/ui/controller";
 import { DiffView } from "../src/ui/DiffView";
@@ -285,6 +285,44 @@ it("offers branches and preserves a custom base revision", async () => {
   await act(() => { input.value = "abc~2"; input.dispatchEvent(new Event("input", { bubbles: true })); });
   await click([...document.querySelectorAll("button")].find((n) => n.textContent === "Make thread"));
   expect(calls.find(([op]) => op === "worktreeAdd")?.[1].base).toBe("abc~2");
+});
+
+it("asks once for a worktree thread even if the form and button fire in the same tick", async () => {
+  const { c } = await setup();
+  let finish!: (id: string) => void;
+  const pending = new Promise<string>(resolve => { finish = resolve; });
+  const create = vi.spyOn(c, "newWorktreeThread").mockReturnValue(pending);
+  const close = vi.fn();
+  await act(() => render(<WorktreeDialog c={c} onClose={close} />, root));
+  const title = root.querySelector<HTMLInputElement>('input[placeholder="Fix the login redirect"]')!;
+  await act(() => { title.value = "Review a draft"; title.dispatchEvent(new Event("input", { bubbles:true })); });
+  const submit = () => title.form!.dispatchEvent(new Event("submit", { bubbles:true, cancelable:true }));
+  try {
+    await act(() => {
+      [...root.querySelectorAll("button")].find(b => b.textContent === "Make thread")!.click();
+      submit();
+    });
+    expect(create.mock.calls).toEqual([[{ title:"Review a draft" }]]);
+    expect(title.disabled).toBe(true);
+    expect([...root.querySelectorAll("button")].find(b => b.textContent === "Cancel")?.disabled).toBe(true);
+    expect(close).not.toHaveBeenCalled();
+  } finally { await act(async () => { finish("fixture-thread"); await pending; }); }
+  expect(close).toHaveBeenCalledTimes(1);
+});
+
+it("keeps the reviewed worktree inputs when creation is not confirmed", async () => {
+  const { c } = await setup();
+  const create = vi.spyOn(c, "newWorktreeThread").mockResolvedValue(undefined);
+  const close = vi.fn();
+  await act(() => render(<WorktreeDialog c={c} onClose={close} />, root));
+  const title = root.querySelector<HTMLInputElement>('input[placeholder="Fix the login redirect"]')!;
+  await act(() => { title.value = "Keep this title"; title.dispatchEvent(new Event("input", { bubbles:true })); });
+  await act(() => [...root.querySelectorAll("button")].find(b => b.textContent === "Make thread")!.click());
+  await vi.waitFor(() => expect(root.querySelector('[role="alert"]')?.textContent).toContain("Check Chats before trying again"));
+  expect(title.value).toBe("Keep this title");
+  expect(title.disabled).toBe(false);
+  expect(create).toHaveBeenCalledTimes(1);
+  expect(close).not.toHaveBeenCalled();
 });
 
 it("loads only opened patches, caches them, invalidates scope and stages the chosen hunk", async () => {

@@ -2,7 +2,7 @@
 // person's (what only this chat taught, the files the agent made). A bot is asked about by name, because more goes
 // with it than with a chat: its picture, its memory, its triggers and the record of its runs.
 import { Button, Checkbox } from "@mini/kit";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { readSettings } from "../core/settings";
 import type { ConversationSummary } from "../core/types";
 import { toast } from "./common";
@@ -34,13 +34,18 @@ const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
  * `bare` leaves the title and the role to the dialog it is put in, and puts Cancel first, where that dialog's focus
  * lands. `onLoaded` tells a popup that sizes itself that the list of what goes has arrived.
  */
-export function DeleteConfirm({ c, cv, running, onClose, onLoaded, bare }: { c: Controller; cv: ConversationSummary; running: boolean; onClose: () => void; onLoaded?: () => void; bare?: boolean }) {
-  const [preview, setPreview] = useState<DeletePreview>(NOTHING);
+type DeleteConfirmProps = { c: Controller; cv: ConversationSummary; running: boolean; onClose: () => void; onLoaded?: () => void; bare?: boolean };
+export function DeleteConfirm(props: DeleteConfirmProps) {
+  return <DeleteReview key={props.cv.id} {...props} />;
+}
+function DeleteReview({ c, cv, running, onClose, onLoaded, bare }: DeleteConfirmProps) {
+  const [preview, setPreview] = useState<DeletePreview | null>();
+  const loading = preview === undefined;
   const [forgetMemory, setForgetMemory] = useState(readSettings(c.mini.settings).memoryConfig.forgetWithChat);
   const [deleteFiles, setDeleteFiles] = useState(false);
   useEffect(() => {
     let live = true;
-    void c.deletePreview(cv.id).catch(() => NOTHING).then((p) => {
+    void c.deletePreview(cv.id).catch(() => null).then((p) => {
       if (!live) return;
       setPreview(p);
       onLoaded?.();
@@ -48,10 +53,13 @@ export function DeleteConfirm({ c, cv, running, onClose, onLoaded, bare }: { c: 
     return () => { live = false; };
   }, [cv.id]);
   const w = deleteWords(cv);
+  const submitted = useRef(false);
   const del = async () => {
+    if (loading || submitted.current) return;
+    submitted.current = true;
     onClose();
     try {
-      const r = await c.remove(cv.id, { forgetMemory, deleteFiles });
+      const r = await c.remove(cv.id, { forgetMemory: !!preview?.learned.length && forgetMemory, deleteFiles: !cv.bot && !!preview?.removable.length && deleteFiles });
       const bits = [
         r.forgotten ? `forgot ${count(r.forgotten, "note")}` : "",
         r.filesDeleted ? `deleted ${count(r.filesDeleted, "file")}` : "",
@@ -64,10 +72,12 @@ export function DeleteConfirm({ c, cv, running, onClose, onLoaded, bare }: { c: 
       toast(c, `${w.failed}: ${e instanceof Error ? e.message : String(e)}. Retry deletion if cleanup started.`);
     }
   };
-  const { learned, removable, kept } = preview;
+  const { learned, removable, kept } = preview ?? NOTHING;
   const body = (
     <>
       <div class="muted">{w.what}{running ? " The run going in it stops first." : ""}</div>
+      {loading && <div class="muted" role="status">Checking related notes and files…</div>}
+      {preview === null && <div class="muted" role="status">Mini couldn’t check related notes or files. Optional cleanup won’t run.</div>}
       {learned.length > 0 && (
         <Checkbox checked={forgetMemory} onChange={setForgetMemory} label={`Forget the ${count(learned.length, "thing")} only this chat taught the agent`} />
       )}
@@ -80,7 +90,7 @@ export function DeleteConfirm({ c, cv, running, onClose, onLoaded, bare }: { c: 
       )}
       <div class="delete-confirm-actions">
         {bare && <Button size="sm" onClick={onClose}>Cancel</Button>}
-        <Button size="sm" kind="danger" onClick={() => void del()}>{w.action}</Button>
+        <Button size="sm" kind="danger" disabled={loading} onClick={() => void del()}>{w.action}</Button>
         {!bare && <Button size="sm" onClick={onClose}>Cancel</Button>}
       </div>
     </>
