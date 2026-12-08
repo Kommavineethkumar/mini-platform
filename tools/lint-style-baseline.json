@@ -601,7 +601,7 @@
     "ui/shell/src/frame/frames/leaf/leaf.css": {
       "fontSize": 9,
       "spacing": 3,
-      "shadow": 2,
+      "shadow": 1,
       "zIndex": 4
     },
     "ui/shell/src/frame/frames/poster/poster.css": {
