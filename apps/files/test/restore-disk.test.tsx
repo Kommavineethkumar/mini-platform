@@ -12,12 +12,12 @@ import { fakeCtx } from "./fake-ctx";
 
 const wired = vi.hoisted(() => ({
   checkpoints: vi.fn(), diff: vi.fn(), restore: vi.fn(), toast: vi.fn(),
-  read: vi.fn(), write: vi.fn(),
+  read: vi.fn(), write: vi.fn(), create: vi.fn(),
 }));
 vi.mock("../src/api", () => ({
   api: {
     list: async () => ({ path: "", entries: [{ path: "fixture.txt", name: "fixture.txt", kind: "file", size: 10 }] }),
-    read: wired.read, write: wired.write,
+    read: wired.read, write: wired.write, create: wired.create,
     recent: async () => ({ items: [] }), bookmarks: async () => ({ bookmarks: [] }),
     checkpoints: wired.checkpoints, diff: wired.diff, restore: wired.restore,
   },
@@ -43,12 +43,29 @@ async function diskFixture() {
   ctx.cap = async <T,>(capability: string, op: string, input?: unknown): Promise<T> => {
     if (capability !== "host.fs") return cap<T>(capability, op, input);
     const args = input as { path: string; content?: string };
-    if (args.path !== "$" + "{workspace}/fixture.txt") throw new Error("Unexpected filesystem path");
+    const copy = join(root, "copy.txt");
+    const taken = join(root, "taken.txt");
+    const race = join(root, "race.txt");
+    const file = args.path === "$" + "{workspace}/fixture.txt" ? f
+      : args.path === "$" + "{workspace}/copy.txt" ? copy
+      : args.path === "$" + "{workspace}/taken.txt" ? taken
+      : args.path === "$" + "{workspace}/race.txt" ? race : undefined;
+    if (!file) throw new Error("Unexpected filesystem path");
     if (op === "stat") {
-      const st = await stat(f);
-      return { exists: true, kind: "file", size: st.size, mtime: st.mtimeMs } as T;
+      try {
+        const st = await stat(file);
+        return { exists: true, kind: "file", size: st.size, mtime: st.mtimeMs } as T;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") return { exists: false } as T;
+        throw error;
+      }
     }
-    if (op === "read") return { content: await readFile(f, "utf8") } as T;
+    if (op === "read") return { content: await readFile(file, "utf8") } as T;
+    if (op === "create" && typeof args.content === "string") {
+      if (file === race) await writeFile(file, "Another writer won", { flag: "wx" });
+      await writeFile(file, args.content, { flag: "wx" });
+      return { ok: true } as T;
+    }
     if (op === "write" && typeof args.content === "string") {
       writes.push(args.content);
       await writeFile(f, args.content, "utf8");
@@ -69,7 +86,7 @@ async function diskFixture() {
     rootEl.remove();
     await rm(root, { recursive: true, force: true });
   };
-  return { f, ctx, store, writes, rootEl, press, cleanup };
+  return { root, f, ctx, store, writes, rootEl, press, cleanup };
 }
 
 it("refuses a stale restore and accepts a fresh comparison on disposable bytes", async () => {
@@ -157,6 +174,60 @@ it("keeps a private edit when an external save changes the opened file", async (
     expect(wired.write.mock.calls[0]).toEqual(wired.write.mock.calls[1]);
     expect(await readFile(f, "utf8")).toBe("external B");
     expect(writes).toEqual([]);
+  } finally {
+    await cleanup();
+  }
+});
+
+it("saves a rejected draft only to a deliberately named new file", async () => {
+  const { root, f, ctx, writes, rootEl, press, cleanup } = await diskFixture();
+  const type = (el: HTMLInputElement | HTMLTextAreaElement, value: string) => act(async () => {
+    el.value = value;
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  try {
+    await writeFile(f, "opened A");
+    await writeFile(join(root, "taken.txt"), "Keep this file");
+    wired.write.mockImplementation((path: string, content: string, expectedRevision: string) =>
+      worker["files.write.v1"]({ path, content, expectedRevision }, ctx));
+    wired.create.mockImplementation((path: string, content: string) =>
+      worker["files.create.v1"]({ path, content }, ctx));
+    await act(async () => { render(<App />, rootEl); });
+    await vi.waitFor(() => expect(rootEl.textContent).toContain("opened A"));
+    await press("Edit");
+    await type(rootEl.querySelector<HTMLTextAreaElement>("textarea")!, "my draft\n");
+    await writeFile(f, "external B");
+    await press("Save file");
+    await vi.waitFor(() => expect(rootEl.textContent).toContain("changed since you opened"));
+    await press("Save a copy");
+    const name = rootEl.querySelector<HTMLInputElement>('[aria-label="Name"]')!;
+    expect(wired.create).not.toHaveBeenCalled();
+
+    await type(name, "fixture.txt");
+    await press("Create copy");
+    await vi.waitFor(() => expect(rootEl.textContent).toContain("Choose a different name for the copy."));
+    expect(wired.create).not.toHaveBeenCalled();
+
+    await type(name, "taken.txt");
+    await press("Create copy");
+    await vi.waitFor(() => expect(rootEl.textContent).toContain("already exists"));
+    expect(await readFile(join(root, "taken.txt"), "utf8")).toBe("Keep this file");
+
+    await type(name, "race.txt");
+    await press("Create copy");
+    await vi.waitFor(() => expect(rootEl.textContent).toContain("EEXIST"));
+    expect(await readFile(join(root, "race.txt"), "utf8")).toBe("Another writer won");
+
+    await type(name, "copy.txt");
+    await press("Create copy");
+    await vi.waitFor(() => expect(wired.toast).toHaveBeenCalledWith("Saved a copy as copy.txt"));
+    expect(wired.create.mock.calls).toEqual([
+      ["taken.txt", "my draft\n"], ["race.txt", "my draft\n"], ["copy.txt", "my draft\n"],
+    ]);
+    expect(await readFile(join(root, "copy.txt"), "utf8")).toBe("my draft\n");
+    expect(await readFile(f, "utf8")).toBe("external B");
+    expect(writes).toEqual([]);
+    expect(rootEl.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe("my draft\n");
   } finally {
     await cleanup();
   }
