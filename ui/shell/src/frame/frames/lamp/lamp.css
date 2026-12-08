@@ -191,4 +191,6 @@
 :root[data-frame="lamp"] .lamp-rail { background-image: linear-gradient(var(--shell-tint), var(--shell-tint)); }
 /* An empty slot is flat like a pane (the mock has no ring round a pane): the seam between two slots, or a pane and a slot, is the
    frame's one hairline (frames.css .grip), not that line plus each slot's own ring and rounded corners. */
-:root[data-frame="lamp"] .shell .panes > .slot-empty { box-shadow: none; border-radius: 0; }
+:root[data-frame="lamp"] .shell .panes > .slot-empty { box-shadow: none; border-radius: 0; background: none; }
+/* (Night's slots sit on the ground as the mock's panes do: a fill would show the 1px gap between two slots as a dark notch
+   where the seam stays 12px off the ends.) */
