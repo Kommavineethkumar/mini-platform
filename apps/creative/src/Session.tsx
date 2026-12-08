@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { liveSession, mini, type LiveSession } from "@mini/sdk";
 import {
-  Button, CollabStatusPill, EmptyPanel, ErrorNote, Field, Icon, IconButton, LiveBar, LivePeople, liveRefusalText, Pill, PresenceStack, Segmented, Select, Spinner,
+  Banner, Button, CollabStatusPill, EmptyPanel, ErrorNote, Field, Icon, IconButton, LiveBar, LivePeople, liveRefusalText, Pill, PresenceStack, Segmented, Select, Spinner,
   useCollabRoom, useLiveSession,
 } from "@mini/kit";
 import {
@@ -261,9 +261,7 @@ export function Session({ opening, onBack }: { opening: Opening; onBack: () => v
 
       {error && <ErrorNote error={error} />}
       {notice && (
-        <p class={`notice ${notice.tone}`} role={notice.tone === "error" ? "alert" : "status"}>
-          {notice.text}<IconButton icon="x" label="Dismiss" onClick={() => setNotice(null)} />
-        </p>
+        <Banner class="creative-notice" tone={notice.tone === "error" ? "danger" : "ok"} role={notice.tone === "error" ? "alert" : "status"} onDismiss={() => setNotice(null)}>{notice.text}</Banner>
       )}
       {!room && !error && <p class="hint"><Spinner /> Opening the session…</p>}
 
