@@ -161,11 +161,6 @@ textarea { resize: vertical; min-height: 64px; }
 
 .conn-wrap { display: inline-flex; align-items: center; gap: var(--sp-2); min-width: 0; }
 .conn-via { font-size: var(--fs-sm); white-space: nowrap; }
-.conn-banner { display: flex; align-items: center; gap: var(--sp-2) var(--sp-25); flex-wrap: wrap; padding: var(--sp-2) var(--sp-3); font-size: var(--fs-sm); background: var(--wash); border-bottom: 1px solid var(--hair); color: var(--ink); }
-.conn-banner[data-conn="offline"] { background: var(--danger-wash); }
-.conn-banner[data-conn="reconnecting"], .conn-banner[data-conn="connecting"] { background: var(--warn-wash); }
-.conn-banner-text { flex: 1 1 180px; min-width: 0; }
-.conn-banner .tb-btn { min-height: 44px; }
 
 /* ---------------------------------------------------------------- deck */
 .deck { flex: 1; overflow: auto; padding: var(--sp-15) var(--sp-25) var(--sp-4); display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: var(--sp-25); align-content: start; }

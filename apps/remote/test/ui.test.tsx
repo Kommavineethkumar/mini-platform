@@ -664,12 +664,12 @@ describe("phone remote over a relay pairing link", () => {
     await flush();
     const es = FakeES.all.at(-1) as FakeES;
     await act(async () => { es.open(); });
-    expect(host.querySelector(".conn-banner")).toBeNull();
+    expect(host.querySelector('[data-layout="bleed"]')).toBeNull();
     expect(host.querySelector(".conn-pill")?.getAttribute("data-state")).toBe("live");
     await act(async () => { es.fail(); });
-    const banner = host.querySelector(".conn-banner");
+    const banner = host.querySelector('[data-layout="bleed"]');
     expect(banner?.textContent).toMatch(/Reconnecting to your computer\./);
-    expect(banner?.getAttribute("role")).toBe("status");
+    expect(banner?.querySelector('[aria-live="polite"]')?.textContent).toMatch(/Reconnecting to your computer\./);
   });
 
   it("shows Offline on the code screen only when Mini could not be reached or the browser is offline", async () => {
