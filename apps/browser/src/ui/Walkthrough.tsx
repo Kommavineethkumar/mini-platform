@@ -711,6 +711,7 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
 
   async function start() {
     if (!canConnect() || busy || savedAction.current) return;
+    savedAction.current = true;
     clearPresence();
     setBusy(true); setError(null);
     let room: WalkthroughRoom | null = null;
@@ -726,7 +727,9 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
       room?.close();
       if (!canConnect()) return;
       setError((e as Error).message || "The walkthrough could not start.");
-      setBusy(false);
+    } finally {
+      savedAction.current = false;
+      if (canConnect()) setBusy(false);
     }
   }
 
@@ -734,6 +737,7 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
     if (!canConnect() || busy || savedAction.current) return;
     const invite = parseInviteCode(code);
     if (!invite) { setError("That is not a walkthrough invite code."); return; }
+    savedAction.current = true;
     clearPresence();
     setBusy(true); setError(null);
     let room: WalkthroughRoom | null = null;
@@ -749,7 +753,9 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
       room?.close();
       if (!canConnect()) return;
       setError((e as Error).message || "The walkthrough could not be joined.");
-      setBusy(false);
+    } finally {
+      savedAction.current = false;
+      if (canConnect()) setBusy(false);
     }
   }
 

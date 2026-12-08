@@ -1775,3 +1775,35 @@ function need<T>(v: T | null | undefined, what: string): T {
   if (v == null) throw new Error(`missing ${what}`);
   return v;
 }
+
+it.each(["Start", "Join"] as const)("does not let rapid %s and another action open two walkthrough rooms", async (firstAction) => {
+  let refuse!: (error: Error) => void;
+  const held = new Promise<typeof room>((_resolve, reject) => { refuse = reject; });
+  await open();
+  await type("Start a walkthrough", "One walkthrough only");
+  await type("Join with an invite code", "walkthrough:walkthrough-abc/u-asha");
+  openRoom.mockReturnValue(held);
+  try {
+    await act(() => {
+      press(firstAction);
+      press(firstAction === "Start" ? "Join" : "Start");
+    });
+    expect(openRoom).toHaveBeenCalledTimes(1);
+    expect(presentRoom).not.toHaveBeenCalled();
+    expect(follow).not.toHaveBeenCalled();
+  } finally {
+    openRoom.mockImplementation(async () => room);
+    await act(async () => { refuse(new Error("Fixture refused the connection.")); await held.catch(() => {}); });
+  }
+  await vi.waitFor(() => expect(button(firstAction)?.disabled).toBe(false));
+  expect(root.querySelector<HTMLInputElement>('input[placeholder="Walkthrough title"]')?.value).toBe("One walkthrough only");
+  expect(root.querySelector<HTMLInputElement>('input[placeholder="walkthrough:…"]')?.value).toBe("walkthrough:walkthrough-abc/u-asha");
+  expect(root.textContent).toContain("Fixture refused the connection.");
+  expect(walkthroughOn()).toBe(false);
+  await act(async () => { press(firstAction); });
+  await vi.waitFor(() => expect(walkthroughOn()).toBe(true));
+  expect(openRoom).toHaveBeenCalledTimes(2);
+  expect(firstAction === "Start" ? presentRoom : follow).toHaveBeenCalledTimes(1);
+  expect(firstAction === "Start" ? follow : presentRoom).not.toHaveBeenCalled();
+  await rerender();
+});
