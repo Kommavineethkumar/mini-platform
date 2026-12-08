@@ -170,6 +170,36 @@ afterEach(async () => {
   render(null, root); root.remove();
 });
 
+describe("private saved share reference", () => {
+  it("admits one competing window, preserves a newer marker and isolates the exact owner", async () => {
+    const { walkthroughShareStore, walkthroughBindingKey } = await import("../walkthroughResume");
+    const binding = { account:"acct-a", org:"org-a", workspace:"ws-a", project:"project-a", person:"u-me" };
+    const saved = { v: 1 as const, owner:walkthroughBindingKey(binding), room:"walkthrough-abc",
+      presenter:binding.person, started:12, savedAt:Date.now() };
+    const fence = { started:12, expectedEpoch:42, expectedHead:3 };
+    const kv: Pick<Kv, "get" | "compareExchange"> = {
+      get: async <T,>(key: string) => await localWalkthrough.get(key) as T | undefined,
+      compareExchange: localWalkthrough.compareExchange,
+    };
+    const a = walkthroughShareStore(kv, binding);
+    const b = walkthroughShareStore(kv, binding);
+    const results = await Promise.all([a.reserve(saved, fence, () => true), b.reserve(saved, fence, () => true)]);
+    expect(results.filter(Boolean)).toHaveLength(1);
+    const first = need(await a.read(), "one saved share operation");
+    expect(first).toEqual(results.find(Boolean));
+    expect(await b.read()).toEqual(first);
+    expect(await a.read(first.reservedAt + 24 * 60 * 60 * 1000)).toBeUndefined();
+    expect(await walkthroughShareStore(kv, { ...binding, person:"other" }).read()).toBeUndefined();
+    expect(await walkthroughShareStore(kv, { ...binding, project:"elsewhere" }).read()).toBeUndefined();
+
+    expect(await a.clear(first)).toBe(true);
+    const next = need(await b.reserve(saved, { ...fence, expectedHead:4 }, () => true), "new reference");
+    expect(await a.clear(first)).toBe(false);
+    expect(await a.read()).toEqual(next);
+    expect(next.operationId).not.toBe(first.operationId);
+  });
+});
+
 describe("presenter", () => {
   async function start() {
     await open();
@@ -389,7 +419,7 @@ describe("presenter", () => {
     expect(savedWalkthroughs.size).toBe(1);
   });
 
-  it("reviews only the loaded public visit and never retries a saved presentation Share with a lost reply", async () => {
+  it("reviews only the loaded public visit and checks the exact saved share after a lost reply and reopening Browser", async () => {
     const scope = mini.collab.scope();
     fixtureScope = { ...scope, self: presenter.self };
     const meta = { by: presenter.self.id, seq: 1, value: { title: "Original walkthrough", started: 12 } };
@@ -435,15 +465,57 @@ describe("presenter", () => {
 
     await check();
     await review();
-    checkWalkthrough.mockResolvedValueOnce(snapshot()).mockRejectedValueOnce(new Error("Fixture lost Share reply")).mockResolvedValueOnce(snapshot(4));
+    checkWalkthrough.mockResolvedValueOnce(snapshot()).mockRejectedValueOnce(new MiniApiError("not_found", "Older fixture", 404));
+    await act(async () => { press("Confirm share current page"); });
+    await vi.waitFor(() => expect(root.textContent).toContain("could not verify share recovery"));
+    expect(checkWalkthrough.mock.calls.filter(([method]) => method === "POST")).toEqual([]);
+    expect(savedWalkthroughs.size).toBe(1);
+
+    await check();
+    await review();
+    checkWalkthrough.mockResolvedValueOnce(snapshot())
+      .mockResolvedValueOnce({ walkthroughShareReceiptVersion: 1, expectedEpoch: 42, head: 3, started: 12 })
+      .mockRejectedValueOnce(new Error("Fixture lost Share reply"));
     await act(async () => { press("Confirm share current page"); });
     await vi.waitFor(() => expect(root.textContent).toContain("Mini could not confirm this share"));
-    expect(checkWalkthrough.mock.calls.filter(([method]) => method !== "GET")).toEqual([[
+    const writes = () => checkWalkthrough.mock.calls.filter(([method]) => method !== "GET");
+    expect(writes()).toEqual([[
       "POST", "/api/v1/collab/project/project-a/walkthrough-abc/walkthrough-share?account=acct-a&org=org-a",
-      { expectedEpoch: 42, expectedHead: 3, started: 12, url: "https://example.test/guide?ok=yes", title: "Guide", highlight: "Exact selection" },
+      { expectedEpoch: 42, expectedHead: 3, started: 12, url: "https://example.test/guide?ok=yes", title: "Guide",
+        highlight: "Exact selection", operationId: expect.any(String) },
     ]]);
+    const operationId = writes()[0]![2].operationId;
+    expect(JSON.stringify([...savedWalkthroughs.values()])).not.toMatch(/https?:|Guide|Exact selection|opaque/);
     expect(button("Confirm share current page")).toBeUndefined();
+    expect(button("Check recorded share")).toBeDefined();
+    const beforeReopen = checkWalkthrough.mock.calls.length;
+    await act(async () => render(null, root));
+    await changeContext({ ...originalContext, account: "acct-b" });
+    await open();
+    await flush();
+    expect(button("Check recorded share")).toBeUndefined();
+    await act(async () => render(null, root));
+    await changeContext(originalContext);
+    await open();
+    await vi.waitFor(() => expect(button("Check recorded share")).toBeDefined());
+    expect(checkWalkthrough.mock.calls).toHaveLength(beforeReopen);
+    expect(button("Review sharing current page")).toBeUndefined();
+
+    const recorded = { operationId, started: 12, expectedEpoch: 42, head: 4, stepSeq: 2, expiresAt: Date.now() + 60_000 };
+    checkWalkthrough.mockResolvedValueOnce({ ...recorded, stepSeq: 3, head: 5 }); // A later step is not this operation.
+    await act(async () => { press("Check recorded share"); });
+    await vi.waitFor(() => expect(root.textContent).toContain("Nothing was sent again."));
+    expect(button("Check recorded share")).toBeDefined();
+    checkWalkthrough.mockResolvedValueOnce(recorded);
+    await act(async () => { press("Check recorded share"); });
+    await vi.waitFor(() => expect(root.textContent).toContain("Confirmed shared step 2."));
+    expect(button("Check recorded share")).toBeUndefined();
+    const receiptPath = `/api/v1/collab/project/project-a/walkthrough-abc/walkthrough-share-receipt?account=acct-a&org=org-a&operationId=${operationId}`;
+    expect(checkWalkthrough.mock.calls.slice(beforeReopen)).toEqual([["GET", receiptPath], ["GET", receiptPath]]);
+    expect(writes()).toHaveLength(1);
+    expect(savedWalkthroughs.size).toBe(1);
     expect(presenter.share).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
     expect(openRoom).toHaveBeenCalledTimes(1);
   });
 
@@ -1198,7 +1270,9 @@ describe("teammate", () => {
         expect(root.textContent).not.toContain("strip-me");
         await act(async () => { press("Confirm share current page"); });
         await vi.waitFor(() => expect(root.textContent).toContain("Shared step 4."), { timeout: 4000 });
-        expect(methodLog.map(({ method }) => method)).toEqual(["GET", "GET", "POST", "GET"]);
+        expect(methodLog.map(({ method }) => method)).toEqual(["GET", "GET", "GET", "POST"]);
+        expect(methodLog[2]?.path).toContain("walkthrough-share-receipt?");
+        expect(methodLog[2]?.path).toContain("&probe=1");
         expect(methodLog.filter(({ method }) => method === "POST")).toEqual([expect.objectContaining({
           path: expect.stringContaining(`/${roomName}/walkthrough-share?`),
           body: expect.objectContaining({ url: "https://example.test/reviewed?view=1", title: "Reviewed", highlight: "Reviewed selection" }),

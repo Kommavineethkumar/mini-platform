@@ -59,7 +59,7 @@ export function walkthroughResumeStore(kv: Store, binding: WalkthroughBinding, r
   };
 }
 
-export function walkthroughCheckPath(binding: WalkthroughBinding, saved: SavedWalkthrough, action?: "walkthrough-end" | "walkthrough-share" | "walkthrough-remove-guest" | "walkthrough-invite-candidates" | "walkthrough-invite" | "walkthrough-presence"): string {
+export function walkthroughCheckPath(binding: WalkthroughBinding, saved: Pick<SavedWalkthrough, "room">, action?: "walkthrough-share-receipt" | "walkthrough-end" | "walkthrough-share" | "walkthrough-remove-guest" | "walkthrough-invite-candidates" | "walkthrough-invite" | "walkthrough-presence"): string {
   const enc = encodeURIComponent;
   return `/api/v1/collab/project/${enc(binding.project)}/${enc(saved.room)}${action ? `/${action}` : ""}?account=${enc(binding.account)}&org=${enc(binding.org)}`;
 }
@@ -138,4 +138,75 @@ export function savedShareReceipt(value: unknown, fence: SavedPresentationFence)
       record(applied[0])?.i !== 0 || record(applied[0])?.seq !== reply.head ||
       !Array.isArray(rejected) || rejected.length !== 0) return undefined;
   return step;
+}
+
+export type PendingWalkthroughShare = SavedPresentationFence & {
+  v: 1;
+  owner: string;
+  room: string;
+  operationId: string;
+  reservedAt: number;
+};
+
+const positive = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v > 0;
+
+export function walkthroughShareCheckPath(
+  binding: WalkthroughBinding, saved: Pick<SavedWalkthrough, "room">, operationId?: string,
+): string {
+  const path = walkthroughCheckPath(binding, saved, "walkthrough-share-receipt");
+  return operationId ? `${path}&operationId=${encodeURIComponent(operationId)}` : `${path}&probe=1`;
+}
+
+export function confirmsWalkthroughShareSupport(value: unknown, fence: SavedPresentationFence): boolean {
+  const v = record(value);
+  return v?.walkthroughShareReceiptVersion === 1 && v.started === fence.started &&
+    v.expectedEpoch === fence.expectedEpoch && v.head === fence.expectedHead;
+}
+
+export function exactWalkthroughShareStep(value: unknown, pending: PendingWalkthroughShare): number | undefined {
+  const v = record(value);
+  if (v?.operationId !== pending.operationId || v.started !== pending.started ||
+      v.expectedEpoch !== pending.expectedEpoch || v.head !== pending.expectedHead + 1 ||
+      !positive(v.stepSeq) || !positive(v.expiresAt)) return undefined;
+  return v.stepSeq;
+}
+
+/** One local unresolved share per presenter and scope, independent of the current saved presentation. */
+export function walkthroughShareStore(kv: Store, binding: WalkthroughBinding) {
+  const owner = walkthroughBindingKey(binding);
+  const key = async () => `browser.walkthrough.share.v1.${Array.from(new Uint8Array(await crypto.subtle.digest(
+    "SHA-256", new TextEncoder().encode(owner))), (b) => b.toString(16).padStart(2, "0")).join("")}`;
+  const verify = (raw: unknown): PendingWalkthroughShare => {
+    const v = record(raw);
+    if (!v || Object.keys(v).length !== 8 || v.v !== 1 || v.owner !== owner ||
+        !opaque(v.room) || !parseInviteCode(inviteCode({ room: v.room, presenter: binding.person })) ||
+        typeof v.operationId !== "string" || !/^[A-Za-z0-9_-]{16,80}$/.test(v.operationId) ||
+        !positive(v.expectedHead) || !positive(v.expectedEpoch) || !positive(v.reservedAt) ||
+        typeof v.started !== "number" || !Number.isSafeInteger(v.started) || v.started < 0) throw failure();
+    return { v: 1, owner, room: v.room, operationId: v.operationId, expectedHead: v.expectedHead,
+      expectedEpoch: v.expectedEpoch, started: v.started, reservedAt: v.reservedAt };
+  };
+  const stored = async () => {
+    const storageKey = await key();
+    const raw = await kv.get(storageKey, binding.workspace);
+    return { storageKey, prior: raw === undefined ? undefined : verify(raw) };
+  };
+  const isCurrent = (ref: PendingWalkthroughShare, now: number) => now - ref.reservedAt < lifetime;
+  return {
+    async read(now = Date.now()) {
+      const { prior } = await stored();
+      return prior && isCurrent(prior, now) ? prior : undefined;
+    },
+    async reserve(saved: SavedWalkthrough, fence: SavedPresentationFence, stillCurrent: () => boolean) {
+      if (saved.owner !== owner || saved.presenter !== binding.person || saved.started !== fence.started) throw failure();
+      const { storageKey, prior } = await stored();
+      const now = Date.now();
+      if ((prior && isCurrent(prior, now)) || !stillCurrent()) return undefined;
+      const next = verify({ v: 1, owner, room: saved.room, operationId: crypto.randomUUID(), reservedAt: now, ...fence });
+      return await kv.compareExchange?.(storageKey, prior, next, binding.workspace) === true ? next : undefined;
+    },
+    async clear(exact: PendingWalkthroughShare) {
+      return await kv.compareExchange?.(await key(), verify(exact), undefined, binding.workspace) === true;
+    },
+  };
 }
