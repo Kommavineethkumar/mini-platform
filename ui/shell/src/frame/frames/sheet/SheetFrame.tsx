@@ -400,7 +400,7 @@ function Sheet() {
             {apps.map((a) => <AppKey key={a.app.id} entry={a} />)}
           </div>
           <span class="mt-grow window-drag-space" />
-          <FrameMenuButton class="mt-key"><Icon name="layers" size={22} stroke={1.6} /></FrameMenuButton>
+          <FrameMenuButton class="mt-key"><Icon name="layers" size={22} /></FrameMenuButton>
           <button type="button" class="mt-key mt-pal" aria-label="Search everything" title={`Search everything (${palette})`} onClick={openPalette}>
             <Icon name="search" size={22} />
           </button>
