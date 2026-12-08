@@ -14,7 +14,8 @@ import { readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 
 const SRC = join(__dirname);
-const skip = (f: string) => /\.(test|ui\.test)\.tsx?$/.test(f) || f.endsWith(".d.ts") || f.endsWith(".css");
+// A browser fixture is an entry for its own page (it renders into that page's markup), never a module the shell imports.
+const skip = (f: string) => /\.(test|ui\.test|fixture)\.tsx?$/.test(f) || f.endsWith(".d.ts") || f.endsWith(".css");
 function walk(dir: string, out: string[] = []): string[] {
   for (const n of readdirSync(dir)) {
     const p = join(dir, n);
