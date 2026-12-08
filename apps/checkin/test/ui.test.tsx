@@ -192,9 +192,41 @@ it("keeps the posted check-in and newer draft when the snapshot is refused", asy
   expect(posts).toEqual([
     ["fixture-a", "POST", "projects/project-a/updates", expect.objectContaining({ body: expect.stringContaining("Original shared check-in") })],
     ["fixture-a", "POST", "orgs/org-a/snapshots", expect.objectContaining({
-      share: { workspaceId: "workspace-a", projectId: "project-a" },
-      body: expect.objectContaining({ body: expect.stringContaining("Original shared check-in") }),
+      visibility: "org", workspaceId: "workspace-a", projectId: "project-a",
+      content: expect.stringContaining("Original shared check-in"),
     })],
   ]);
   expect(JSON.stringify(posts)).not.toContain("Private newer check-in");
+});
+
+it("requires choosing the snapshot audience again after switching projects", async () => {
+  mocks.portalRequest.mockResolvedValue({ updates: [] });
+  await act(async () => { render(<App />, host); });
+  const scope = { account: "fixture", org: "org", workspace: "workspace" };
+  await act(async () => { listeners.get("context")?.({ ...scope, project: "first" }); });
+  const checkbox = () => host.querySelector<HTMLInputElement>("input[type=checkbox]")!;
+  await act(async () => { checkbox().click(); });
+  expect(checkbox().checked).toBe(true);
+  await act(async () => { listeners.get("context")?.({ ...scope, project: "second" }); });
+  expect(checkbox().checked).toBe(false);
+  expect(mocks.portalRequest.mock.calls.filter(([, method]) => method === "POST")).toHaveLength(0);
+});
+
+it("does not share a release report without a confirmed board", async () => {
+  const project = { account: "fixture", org: "org", workspace: "workspace", project: "release" };
+  mocks.portalRequest.mockImplementation(async (_account, method, path) => {
+    if (method === "GET" && path.endsWith("/updates")) return { updates: [] };
+    if (method === "GET" && path.endsWith("/milestones")) return { milestones: [{ id: "m1", title: "Fixture release" }] };
+    if (method === "GET" && path.endsWith("/board")) throw new Error("Fixture board unavailable");
+    throw new Error("Unexpected request");
+  });
+  await act(async () => { render(<App />, host); });
+  await act(async () => { listeners.get("context")?.(project); });
+  const gates = [...host.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(el => el.textContent?.trim() === "Release gates")!;
+  await act(async () => { gates.click(); });
+  const capture = () => [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Capture release snapshot");
+  await vi.waitFor(() => expect(capture()?.disabled).toBe(true));
+  expect(host.textContent).toContain("Readiness not confirmed");
+  await act(async () => { capture()!.click(); });
+  expect(mocks.portalRequest.mock.calls.filter(([, method]) => method === "POST")).toHaveLength(0);
 });

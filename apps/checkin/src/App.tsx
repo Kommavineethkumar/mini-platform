@@ -27,6 +27,7 @@ export function App() {
   const [feed, setFeed] = useState<Update[]>([]), [list, setList] = useState<Milestone[]>([]), [selected, setSelected] = useState("");
   const [tasks, setTasks] = useState<Task[]>([]), [doneColumn, setDoneColumn] = useState("done"), [checklist, setChecklist] = useState<Signoff[]>([]);
   const [loadingSigns, setLoadingSigns] = useState(false);
+  const [gatesLoaded, setGatesLoaded] = useState(false), [signsLoaded, setSignsLoaded] = useState(false);
   const [gathered, setGathered] = useState<Gathered | null>(null), [picked, setPicked] = useState<Set<string>>(new Set()), [moved, setMoved] = useState<Record<string, Bucket>>({}), [healthTouched, setHealthTouched] = useState(false);
   const [newItem, setNewItem] = useState(""), [newMilestone, setNewMilestone] = useState("");
   const [error, setError] = useState<string | null>(null), [notice, setNotice] = useState(""), [busy, setBusy] = useState(false);
@@ -51,27 +52,30 @@ export function App() {
     }
     // Lazy-load Release gates data only when `mode === "gates"`; each source loads independently so a missing board
     // does not hide milestones or saved check-ins (Task 10, ruling 23).
+    setGatesLoaded(false);
     const [fm, fb] = await Promise.allSettled([milestones(client, ctx), board(client, ctx)]);
     if (generation.current !== seq) return;
     if (fm.status === "fulfilled") { const m = fm.value; setList(m); setSelected(s => m.some(x => x.id === s) ? s : m[0]?.id ?? ""); }
     if (fb.status === "fulfilled") { setTasks(fb.value.tasks); setDoneColumn(fb.value.doneColumn); }
     const failed = [fm, fb].find((r): r is PromiseRejectedResult => r.status === "rejected");
+    setGatesLoaded(!failed);
     setError(failed ? explain(failed.reason) : null);
   }, [client, ctx.org, ctx.workspace, ctx.project, mode]);
   useEffect(() => { void reload(); return () => { generation.current++; }; }, [reload]);
   useEffect(() => {
-    const a = mini.on("context", c => { contextRevision.current++; setForm(empty); setHealth("on_track"); setSelected(""); setChecklist([]); setGathered(null); setPicked(new Set()); setMoved({}); setHealthTouched(false); setCtx(c as Context); });
+    const a = mini.on("context", c => { contextRevision.current++; generation.current++; setShare(false); setForm(empty); setHealth("on_track"); setSelected(""); setList([]); setTasks([]); setGatesLoaded(false); setSignsLoaded(false); setChecklist([]); setGathered(null); setPicked(new Set()); setMoved({}); setHealthTouched(false); setCtx(c as Context); });
     const b = mini.on("visibility", v => { visible.current = v; if (v) void reload(); });
     const d = mini.on("portal.invalidate", () => { if (visible.current) void reload(); });
     return () => { a(); b(); d(); };
   }, [reload]);
   useEffect(() => {
+    setSignsLoaded(false);
     if (mode !== "gates" || !selected) { setChecklist([]); setLoadingSigns(false); return; }
     let active = true;
     setChecklist([]);
     setLoadingSigns(true);
     void signs(client, ctx, selected)
-      .then(s => { if (active) { setChecklist(s); setLoadingSigns(false); } })
+      .then(s => { if (active) { setChecklist(s); setSignsLoaded(true); setLoadingSigns(false); } })
       .catch(e => { if (active) { setError(explain(e)); setLoadingSigns(false); } });
     return () => { active = false; };
   }, [client, mode, selected, ctx.workspace, ctx.project]);
@@ -106,7 +110,7 @@ export function App() {
   useEffect(() => { setTitle(viewTitle); }, [viewTitle]);
   return <main class={`mini-root page${shell ? " in-shell" : ""}`}>
     {shell ? <h1 class="sr-only">{viewTitle}</h1> : <h1>{APP_NAME}</h1>}
-    <div class="viewbar" data-mini-region="mode-switch" data-mini-region-label="Mode switch"><Segmented label="Collaboration mode" value={mode} onChange={setMode} items={[...MODES]} /></div>
+    <div class="viewbar" data-mini-region="mode-switch" data-mini-region-label="Mode switch"><Segmented label="Collaboration mode" value={mode} onChange={value => { setGatesLoaded(false); setSignsLoaded(false); setMode(value); }} items={[...MODES]} /></div>
     <ErrorNote error={error} /><p aria-live="polite" class="muted">{notice}</p>
     {mode === "check" ? <CheckPanel ctx={ctx} /> : mode === "checkins" ? <section class="stack">
       <div class="composer stack" data-mini-region="composer" data-mini-region-label="Check-in form">
@@ -139,8 +143,8 @@ export function App() {
               setFeed(f => f.some(x => x.id === u.id) ? f : [u, ...f]);
               if (revision === draftRevision.current) setForm(empty);
             }
-            if (share) {
-              try { await snapshot(client, ctx, "note", "Project check-in", { health, body: u.body }); }
+            if (share && isCurrent()) {
+              try { await snapshot(client, ctx, "note", "Project check-in", "Health: " + healthLabel(u.health) + "\n\n" + u.body); }
               catch (e) { throw new Error(`Check-in posted, but the snapshot was not shared. ${explain(e)}`); }
             }
             if (isCurrent()) setNotice("Check-in posted.");
@@ -154,14 +158,20 @@ export function App() {
       {feed.map(u => <article class="entry" key={u.id}><div class="entry-head"><strong>{u.author?.name ?? u.title ?? "Check-in"}</strong><Pill kind={u.health === "on_track" ? "ok" : u.health === "at_risk" ? "warn" : "danger"}>{healthLabel(u.health)}</Pill></div><time class="muted num">{new Date(u.createdAt).toLocaleString()}</time><p class="body">{u.body}</p></article>)}
     </section> : <section class="stack">
       {personal(ctx) && <div class="actions"><Field label="Local milestone" value={newMilestone} onInput={setNewMilestone} /><Button disabled={busy || !newMilestone.trim()} onClick={() => void run(async () => { const m = { id: crypto.randomUUID(), title: newMilestone.trim() }; const next = [...list, m]; await client.set(key(ctx, "milestones"), next); setList(next); setSelected(m.id); setNewMilestone(""); })}>Add milestone</Button></div>}
-      {list.length ? <Select label="Milestone" value={selected} onChange={setSelected} options={list.map(m => ({ value: m.id, label: m.title }))} /> : <p class="muted">No active milestones. {personal(ctx) ? "Add one above." : "Add one to this project or workspace first."}</p>}
-      {chosen && <><h2>Release readiness</h2><Pill kind={!loadingSigns && ready.ready ? "ok" : "warn"}>{loadingSigns ? "Checking sign-offs" : ready.ready ? "Ready for release" : "Not ready"}</Pill>
+      {list.length ? <Select label="Milestone" value={selected} onChange={value => { setSignsLoaded(false); setSelected(value); }} options={list.map(m => ({ value: m.id, label: m.title }))} /> : <p class="muted">No active milestones. {personal(ctx) ? "Add one above." : "Add one to this project or workspace first."}</p>}
+      {chosen && <><h2>Release readiness</h2><Pill kind={gatesLoaded && signsLoaded && !loadingSigns && ready.ready ? "ok" : "warn"}>{loadingSigns ? "Checking sign-offs" : !gatesLoaded || !signsLoaded ? "Readiness not confirmed" : ready.ready ? "Ready for release" : "Not ready"}</Pill>
         {personal(ctx) && <p class="muted">Local milestones use all tasks on your personal board.</p>}
         <ul class="checks"><li><span class="num">{ready.done} / {ready.total}</span> tasks complete</li><li><span class="num">{ready.blocked}</span> blocked tasks</li><li><span class="num">{ready.overdue}</span> overdue tasks</li><li><span class="num">{ready.unapproved}</span> unapproved high-risk tasks</li></ul>
         <p class="muted">High-risk tasks require human approval on the Team board before release.</p>
         <h2>Sign-offs</h2>{checklist.map(s => <div class="signoff" key={s.id}><Checkbox checked={!!s.reviewedAt} label={s.title} sub={s.reviewedAt ? `Reviewed by ${s.reviewer} · ${new Date(s.reviewedAt).toLocaleString()}` : undefined} onChange={v => void run(async () => { const reviewer = v ? await viewerName() : undefined; await saveSigns(checklist.map(x => x.id === s.id ? { ...x, reviewedAt: v ? Date.now() : null, reviewer } : x)); })} /><Button size="sm" disabled={busy} onClick={() => void run(() => saveSigns(checklist.filter(x => x.id !== s.id)))}>Remove {s.title}</Button></div>)}
         <div class="actions"><Field label="Sign-off item" value={newItem} onInput={setNewItem} placeholder="QA smoke pass" /><Button disabled={busy || !newItem.trim()} onClick={() => void run(async () => { await saveSigns([...checklist, { id: crypto.randomUUID(), title: newItem.trim(), reviewedAt: null }]); setNewItem(""); })}>Add sign-off</Button></div>
-        {!personal(ctx) && ctx.org && <Button kind="primary" disabled={busy || loadingSigns} onClick={() => void run(async () => { const title = `Release · ${chosen.title}`; await snapshot(client, ctx, "board", title, { milestone: chosen, readiness: ready, tasks: milestoneTasks, signoffs: checklist }); if (ctx.project) { try { await client.request("POST", `projects/${encodeURIComponent(bare(ctx.project))}/updates`, { health: ready.ready ? "on_track" : "at_risk", title, syncProjectHealth: false, body: `Release snapshot captured. ${ready.done} of ${ready.total} tasks complete; ${ready.blocked} blocked, ${ready.overdue} overdue, ${ready.unapproved} unapproved high-risk, ${ready.unsigned} unsigned.` }); } catch (e) { throw new Error(`Release snapshot captured, but the project update was not posted. ${explain(e)}`); } } setNotice("Release snapshot captured."); })}>Capture release snapshot</Button>}
+        {!personal(ctx) && ctx.org && <Button kind="primary" disabled={busy || loadingSigns || !gatesLoaded || !signsLoaded} onClick={() => void run(async () => { const title = `Release · ${chosen.title}`; await snapshot(client, ctx, "report", title, [
+          ready.ready ? "Ready for release" : "Not ready",
+          ready.done + " / " + ready.total + " tasks complete",
+          ready.blocked + " blocked tasks", ready.overdue + " overdue tasks",
+          ready.unapproved + " unapproved high-risk tasks",
+          ...checklist.map(s => s.title + (s.reviewedAt && s.reviewer ? " (reviewed by " + s.reviewer + ")" : " (not reviewed)")),
+        ].join("\n")); if (ctx.project) { try { await client.request("POST", `projects/${encodeURIComponent(bare(ctx.project))}/updates`, { health: ready.ready ? "on_track" : "at_risk", title, syncProjectHealth: false, body: `Release snapshot captured. ${ready.done} of ${ready.total} tasks complete; ${ready.blocked} blocked, ${ready.overdue} overdue, ${ready.unapproved} unapproved high-risk, ${ready.unsigned} unsigned.` }); } catch (e) { throw new Error(`Release snapshot captured, but the project update was not posted. ${explain(e)}`); } } setNotice("Release snapshot captured."); })}>Capture release snapshot</Button>}
       </>}
     </section>}
   </main>;
