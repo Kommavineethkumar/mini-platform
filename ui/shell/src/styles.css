@@ -109,11 +109,11 @@ button { -webkit-tap-highlight-color: transparent; }
 /* One pane of several (Panes.tsx, columnsFit): the switcher takes a strip at the stage's top and the grid starts under it.
    Frames may skin it: --pane-switch-h (strip height), --pane-switch-bg, --pane-switch-on (selected tab), --pane-switch-r. */
 .panes[data-switch] { top: calc(var(--pane-switch-h, 34px) + var(--sp-1)); }
-.pane-switch { position: absolute; left: 0; right: 0; top: 0; height: var(--pane-switch-h, 34px); box-sizing: border-box; display: flex; gap: 2px; padding: 3px; overflow-x: auto; scrollbar-width: none;
+.pane-switch { position: absolute; left: 0; right: 0; top: 0; height: var(--pane-switch-h, 34px); box-sizing: border-box; display: flex; gap: var(--sp-05); padding: var(--sp-05); overflow-x: auto; scrollbar-width: none;
   border-radius: var(--pane-switch-r, var(--r-lg)); background: var(--pane-switch-bg, color-mix(in srgb, var(--ink) 6%, transparent)); }
 .pane-switch::-webkit-scrollbar { display: none; }
-.pane-switch button { flex: 1 1 0; min-width: 72px; border: 0; border-radius: calc(var(--pane-switch-r, var(--r-lg)) - 3px); background: transparent; color: var(--ink2); font: inherit;
-  font-size: calc(12.5px * var(--text-scale)); font-weight: var(--fw-medium); padding: 0 var(--sp-2); cursor: default; overflow: hidden; }
+.pane-switch button { flex: 1 1 0; min-width: 72px; border: 0; border-radius: calc(var(--pane-switch-r, var(--r-lg)) - var(--sp-05)); background: transparent; color: var(--ink2); font: inherit;
+  font-size: var(--fs-sm); font-weight: var(--fw-medium); padding: 0 var(--sp-2); cursor: default; overflow: hidden; }
 .pane-switch button .ps-title { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pane-switch button:hover { background: var(--hover); }
 .pane-switch button[aria-selected="true"] { background: var(--pane-switch-on, var(--raised)); color: var(--ink); box-shadow: var(--pill-shadow); }
@@ -159,7 +159,7 @@ button { -webkit-tap-highlight-color: transparent; }
    it returns when the stage is wide enough. App frames live in the frame layer, so switching never reloads an app. */
 .zone { z-index: 45; border-radius: 11px; display: flex; align-items: center; justify-content: center; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--progress-ink); background: var(--progress-wash); box-shadow: inset 0 0 0 1.5px var(--progress); opacity: .5; animation: mini-fade var(--t-quick) var(--e-quick); }
 .zone.hot { opacity: 1; background: color-mix(in srgb, var(--progress) 22%, transparent); }
-.slot-empty { border-radius: 11px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-3); text-align: center; padding: var(--sp-5); color: var(--muted); box-shadow: inset var(--slot-ring-w, 1.5px) 0 0 0 var(--slot-ring, var(--hair2)), inset 0 var(--slot-ring-w, 1.5px) 0 0 var(--slot-ring, var(--hair2)), inset 0 calc(-1 * var(--slot-ring-w, 1.5px)) 0 0 var(--slot-ring, var(--hair2)), inset calc(-1 * var(--slot-ring-w, 1.5px)) 0 0 0 var(--slot-ring, var(--hair2)); background: transparent; min-width: 0; }
+.slot-empty { border-radius: var(--slot-r, var(--r-xl)); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-3); text-align: center; padding: var(--sp-5); color: var(--muted); box-shadow: inset var(--slot-ring-w, 1.5px) 0 0 0 var(--slot-ring, var(--hair2)), inset 0 var(--slot-ring-w, 1.5px) 0 0 var(--slot-ring, var(--hair2)), inset 0 calc(-1 * var(--slot-ring-w, 1.5px)) 0 0 var(--slot-ring, var(--hair2)), inset calc(-1 * var(--slot-ring-w, 1.5px)) 0 0 0 var(--slot-ring, var(--hair2)); background: transparent; min-width: 0; }
 /* Two empty slots side by side share one line: each drops its ring on the shared side and its corners there, so the
    seam's own 1px line (the grip, which every pair of columns has) is the only line between them, never two rings.
    Frames skin the ring with --slot-ring and --slot-ring-w, and its corners with --pane-r. */
@@ -564,7 +564,7 @@ body { overscroll-behavior: none; }
   /* A narrow window: toasts start right of a frame's rail instead of covering its icons. */
   :root[data-frame="lamp"] { --toast-left: 48px; }    /* the rail's icon column */
   :root[data-frame="wall"] { --toast-left: 68px; }    /* the wall's button column */
-  :root[data-frame="ruler"] { --toast-left: 60px; }   /* the ruler's ticks and avatar */
+  :root[data-frame="ruler"] { --toast-left: 84px; }   /* the ruler's ticks and the avatar button's 79px hit area */
   :root[data-frame="leaf"] { --toast-left: 36px; }    /* the leaf's peeking tab */
   :root[data-frame="sheet"] { --toast-left: 64px; --toast-bottom: 96px; } /* the side rail and the bottom bar */
   :root[data-frame="island"] { --toast-bottom: 112px; } /* tab strip and orb row above the bottom edge */
