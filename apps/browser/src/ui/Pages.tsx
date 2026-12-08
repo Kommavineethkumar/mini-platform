@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Badge, Button, Empty, Field, Icon, IconButton, PageHead, Pill, Segmented, Select, inShell } from "@mini/kit";
 import { IMPORT_MAX, mergeBookmarkImport, parseBookmarkHtml } from "../core/bookmarkImport";
 import { groupByDay, searchHistory } from "../core/history";
-import type { SearchEngine } from "../core/types";
+import type { HistoryEntry, SearchEngine } from "../core/types";
 import { hostOf, parseInput, urlKey } from "../core/url";
 import { mini } from "../mini";
 import { allHistory, bm, bookmarks, clearHistory, history, loadHostHistory, mutateBookmarks, settings, uid } from "../state";
@@ -236,6 +236,18 @@ export function HistoryPage({ onOpen }: { onOpen(url: string, profile?: string):
   const [q, setQ] = useState("");
   const [by, setBy] = useState<"all" | "you" | "agent">("all");
   const [confirm, setConfirm] = useState(false);
+  const deleting = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [deleteProblem, setDeleteProblem] = useState(false);
+  const remove = async (pred?: (entry: HistoryEntry) => boolean) => {
+    if (deleting.current) return;
+    deleting.current = true;
+    setBusy(true);
+    setDeleteProblem(false);
+    try { setDeleteProblem(!await clearHistory(pred)); }
+    catch { setDeleteProblem(true); }
+    finally { deleting.current = false; setBusy(false); setConfirm(false); }
+  };
   // The host keeps who opened each page (and for the agent, which run): read it again whenever the page is opened.
   useEffect(() => { void loadHostHistory(); }, []);
   const rows = useMemo(() => searchHistory(allHistory.value, q, 400, by === "all" ? undefined : by), [allHistory.value, q, by]);
@@ -244,7 +256,9 @@ export function HistoryPage({ onOpen }: { onOpen(url: string, profile?: string):
   return (
     <div class="int"><div class="int-in">
       <PageHead icon="history" title="History" sub={`mini://history · ${allHistory.value.length.toLocaleString()} pages`}
-        right={confirm ? <span style={{ display: "flex", gap: 6, alignItems: "center" }}><span class="muted">Delete all history?</span><Button size="sm" kind="danger" onClick={() => { void clearHistory(); setConfirm(false); }}>Delete</Button><Button size="sm" onClick={() => setConfirm(false)}>Cancel</Button></span> : <Button size="sm" icon="trash" onClick={() => setConfirm(true)} disabled={!allHistory.value.length}>Clear history</Button>} />
+        right={confirm ? <span style={{ display: "flex", gap: 6, alignItems: "center" }}><span class="muted">Delete all history?</span><Button size="sm" kind="danger" disabled={busy} onClick={() => void remove()}>Delete</Button><Button size="sm" disabled={busy} onClick={() => setConfirm(false)}>Cancel</Button></span> : <Button size="sm" icon="trash" onClick={() => setConfirm(true)} disabled={busy || !allHistory.value.length}>Clear history</Button>} />
+      {busy && <p role="status">Deleting history…</p>}
+      {deleteProblem && <p role="alert">Browser couldn’t confirm the deletion. Reopen History to check what remains before retrying.</p>}
       <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
         <div style={{ flex: 1, maxWidth: 320 }}><Field icon="search" value={q} onInput={setQ} placeholder="Search history" /></div>
         <Segmented label="Who opened it" value={by} onChange={setBy} items={[{ value: "all", label: "All" }, { value: "you", label: "You" }, { value: "agent", label: "Agent" }]} />
@@ -260,7 +274,7 @@ export function HistoryPage({ onOpen }: { onOpen(url: string, profile?: string):
               <button type="button" class="lnk" onClick={() => onOpen(h.url, h.by === "you" ? h.profile : undefined)} title={h.url}><span class="ti">{h.title || hostOf(h.url)}</span><span class="ho">{hostOf(h.url)}</span></button>
               {h.profile && h.by === "you" && <Pill><span title="Visited in this project profile; opens there again">{labelOf(identityOf({ private: false, agent: false, profile: h.profile }), profiles.value).label}</span></Pill>}
               {h.by === "agent" && <Pill kind="agent"><span title={h.run ? `Run ${h.run}` : undefined}>{agentMarker(h)}</span></Pill>}
-              <IconButton icon="x" label={`Remove ${h.title || h.url} from history`} size={13} onClick={() => void clearHistory((x) => x.url === h.url && x.visitedAt === h.visitedAt)} />
+              <IconButton icon="x" label={`Remove ${h.title || h.url} from history`} size={13} disabled={busy} onClick={() => void remove(x => x.url === h.url && x.visitedAt === h.visitedAt)} />
             </div>
           ))}
         </section>

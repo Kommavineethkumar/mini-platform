@@ -191,6 +191,26 @@ describe("the History page", () => {
     expect(text()).not.toContain("Fares");
   });
 
+  it("keeps one clear in progress until the host responds and explains an unconfirmed deletion", async () => {
+    await seed();
+    let reject!: (error: Error) => void;
+    request.mockImplementationOnce(async (method, path) => {
+      expect([method, path]).toEqual(["POST", "/api/v1/data/clear-browsing"]);
+      return await new Promise<never>((_resolve, fail) => { reject = fail; });
+    });
+    await act(() => { buttons().find(b => /Clear history/.test(b.textContent ?? ""))?.click(); });
+    const remove = buttons().find(b => b.textContent === "Delete")!;
+    await act(() => { remove.click(); remove.click(); });
+    await settle();
+    expect(text()).toContain("Deleting history");
+    expect(remove.disabled).toBe(true);
+    await act(async () => { reject(new Error("Lost confirmation")); });
+    await settle();
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain("couldn’t confirm the deletion");
+    expect(text()).toContain("Fares");
+    expect(request.mock.calls.filter(c => c[1] === "/api/v1/data/clear-browsing")).toHaveLength(1);
+  });
+
   it("removing one row deletes that row on the host too", async () => {
     await seed();
     await act(() => { (root.querySelector('button[aria-label="Remove Fares from history"]') as HTMLButtonElement).click(); });

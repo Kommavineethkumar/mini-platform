@@ -280,15 +280,15 @@ export function clearHistory(pred?: (h: HistoryEntry) => boolean) {
   return enqueue(async () => {
     const cur = (await mini.kv.get<HistoryEntry[]>(KV.history)) ?? [];
     const next = pred ? cur.filter((h) => !pred(h)) : [];
-    history.value = next;
     await mini.kv.set(KV.history, next);
+    history.value = next;
     if (!pred) {
       try {
         await mini.request("POST", "/api/v1/data/clear-browsing", {});
         hostHistoryRead++;
         hostHistory.value = [];
-      } catch { /* the host list stays; the page still shows it */ }
-      return;
+        return true;
+      } catch { return false; }
     }
     const gone = hostHistory.value.filter(pred);
     for (const g of gone) {
@@ -297,8 +297,9 @@ export function clearHistory(pred?: (h: HistoryEntry) => boolean) {
         await mini.request("DELETE", `/api/v1/history?id=${encodeURIComponent(g.id)}`);
         hostHistoryRead++;
         hostHistory.value = hostHistory.value.filter(h => h.id !== g.id);
-      } catch { return; }
+      } catch { return false; }
     }
+    return true;
   });
 }
 
