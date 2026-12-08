@@ -10,7 +10,7 @@ import {
   type Author, type Note, type ThreadId, type ThreadView,
 } from "./feedback";
 import type { ShapeId } from "./model";
-import { feedbackDraftKey, useFeedbackDraft } from "./frameDraft";
+import { feedbackDraftKey, frameDraftPrefix, readRemovedFrameDrafts, useFeedbackDraft, type RemovedFrameDrafts } from "./frameDraft";
 import { useFeedbackRoom, type FeedbackRoom } from "./panelHooks";
 export { useFeedbackRoom, type FeedbackRoom };
 
@@ -25,6 +25,8 @@ export interface FeedbackProps {
   focus: ShapeId | null;
   draftStorage?: { kv: Kv; workspace: string };
   frameName(id: ShapeId): string;
+  frameExists(id: ShapeId): boolean;
+  framesReady: boolean;
   me: Author;
   /** Bumped by "Comment on frame": the composer takes the focus. */
   composeRequest: number;
@@ -63,6 +65,26 @@ export function FeedbackPanel(p: FeedbackProps) {
   const draftStorage = room && p.draftStorage && (room.scope.kind === "personal" || room.scope.self?.id === me.id)
     ? p.draftStorage : undefined;
   const draftKey = room && focus && draftStorage ? feedbackDraftKey(room, me.id, focus, "frame") : undefined;
+  const prefix = room && draftStorage && p.framesReady ? frameDraftPrefix(room, me.id) : undefined;
+  const scope = prefix && draftStorage ? JSON.stringify([prefix, draftStorage.workspace]) : undefined;
+  const liveScope = useRef(scope);
+  liveScope.current = scope;
+  const request = useRef(0);
+  const [removalDrafts, setRemovalDrafts] = useState<{ scope: string; room: FeedbackRoom; page?: RemovedFrameDrafts; failed?: true }>();
+  const removal = removalDrafts?.scope === scope && removalDrafts?.room === room ? removalDrafts : undefined;
+  useEffect(() => () => { request.current++; }, [scope, room]);
+  async function showRemovedDrafts(offset = 0) {
+    if (!prefix || !scope || !room || !draftStorage) return;
+    const id = ++request.current;
+    setRemovalDrafts({ scope, room });
+    try {
+      const page = await readRemovedFrameDrafts(draftStorage.kv, draftStorage.workspace, prefix, p.frameExists, offset);
+      if (request.current === id && liveScope.current === scope && liveRoom.current === room) setRemovalDrafts({ scope, room, page });
+    } catch {
+      if (request.current === id && liveScope.current === scope && liveRoom.current === room) setRemovalDrafts({ scope, room, failed: true });
+    }
+  }
+  const copyable = removal?.page?.drafts.filter(({ frame }) => !p.frameExists(frame));
 
   useEffect(() => { if (p.composeRequest && composer.current) composer.current.focus(); }, [p.composeRequest, focus]);
   useEffect(() => { setReplying(null); setProblem(null); }, [focus, room]);
@@ -78,6 +100,7 @@ export function FeedbackPanel(p: FeedbackProps) {
   };
   const addThread = async (text: string) => {
     if (!focus) return false;
+    if (!p.frameExists(focus)) { setProblem("This frame was removed. The comment was not submitted."); return false; }
     return write((r) => r.update(noteId("t"), newThread(focus, me, text, Date.now())));
   };
   const addReply = (thread: ThreadId, text: string) => write((r) => r.update(noteId("r"), newReply(thread, me, text, Date.now())));
@@ -143,13 +166,28 @@ export function FeedbackPanel(p: FeedbackProps) {
       {room && focus && !roomFull && (
         draftKey && draftStorage
           ? <SavedFeedbackComposer key={JSON.stringify([draftStorage.workspace, draftKey])} storageKey={draftKey} storage={draftStorage} room={room}
-              target={{ kind: "frame", id: focus }} me={me}
+              target={{ kind: "frame", id: focus }} me={me} frameExists={p.frameExists}
               inputRef={composer} label={`Comment on ${p.frameName(focus)}`}
               copyLabel={readOnly ? `Saved draft for ${p.frameName(focus)}` : undefined} />
           : !readOnly && <Composer inputRef={composer} label={`Comment on ${p.frameName(focus)}`} draft={draft} setDraft={setDraft} submit="Comment"
               onSubmit={async (t) => { if (await addThread(t)) setDraft("", draft); }} />
       )}
       {room && !readOnly && !focus && views.length > 0 && <p class="chat-note">Select a frame to add a comment.</p>}
+      {scope && !focus && <section aria-label="Private drafts for removed frames" class="chat-note">
+        {removal
+          ? <Button size="sm" kind="ghost" onClick={() => { request.current++; setRemovalDrafts(undefined); }}>Hide drafts for removed frames</Button>
+          : <Button size="sm" kind="ghost" onClick={() => void showRemovedDrafts()}>View drafts for removed frames</Button>}
+        {removal?.failed && <ErrorNote error="Mini could not read your saved drafts." />}
+        {removal && !removal.page && !removal.failed && <p role="status">Reading drafts on this device…</p>}
+        {copyable && <div>
+          {copyable.length === 0 && <p role="status">No saved drafts for removed frames.</p>}
+          {copyable.map(({ frame, text, pending }) => <label key={frame} class="chat-input">
+            {pending ? "Delivery not confirmed" : "Only on this device"}
+            <textarea rows={2} aria-label="Saved comment for a removed frame" readOnly value={text} />
+          </label>)}
+          {removal?.page?.nextOffset !== undefined && <Button size="sm" kind="ghost" onClick={() => void showRemovedDrafts(removal.page?.nextOffset)}>More removed-frame drafts</Button>}
+        </div>}
+      </section>}
     </aside>
   );
 }
@@ -159,6 +197,7 @@ type DraftTarget = { kind: "frame"; id: ShapeId } | { kind: "reply"; id: ThreadI
 /** Frame comments and thread replies share the same private draft and exact-receipt checks. */
 function SavedFeedbackComposer(p: {
   storageKey: string; storage: { kv: Kv; workspace: string }; room: FeedbackRoom; target: DraftTarget; me: Author;
+  frameExists?(id: ShapeId): boolean;
   inputRef?: { current: HTMLTextAreaElement | null }; label: string; onCancel?(): void; visible?: boolean; copyLabel?: string | undefined;
 }) {
   const d = useFeedbackDraft(p.storage.kv, p.storage.workspace, p.storageKey);
@@ -208,6 +247,9 @@ function SavedFeedbackComposer(p: {
           const verify = () => {
             if (feedbackDraftKey(p.room, p.room.scope.self?.id ?? p.me.id, target.id, target.kind) !== p.storageKey || p.room.readOnly) {
               throw new Error("The comment was not submitted because the canvas or your access changed.");
+            }
+            if (target.kind === "frame" && !p.frameExists?.(target.id)) {
+              throw new Error("This frame was removed. Your comment was not submitted.");
             }
             if (target.kind === "reply") {
               const thread = p.room.get(target.id)?.value;

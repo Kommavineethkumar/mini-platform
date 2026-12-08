@@ -463,6 +463,64 @@ it("refuses a reviewed receipt when the report elapsed while its expiry timer wa
   expect(fixture.record).toHaveBeenCalledExactlyOnceWith("first", reviewReceipt);
 });
 
+it("requires a fresh backup check after Portal does not confirm recording a receipt", async () => {
+  let finish!: (report: HealthReport) => void;
+  const first = reportWithBackup("First report");
+  fixture.health.mockResolvedValueOnce(first)
+    .mockImplementationOnce(() => new Promise<HealthReport>(resolve => { finish = resolve; }));
+  fixture.record.mockRejectedValueOnce(new Error("Connection interrupted"));
+  await open();
+  await clickNamed("Review restore receipt");
+  await enterReceipt(JSON.stringify(reviewReceipt));
+  await clickNamed("Preview receipt");
+  await clickNamed("Record reviewed receipt");
+  expect(health()?.textContent).toContain("Portal did not confirm recording this receipt.");
+  expect(fixture.health).toHaveBeenCalledTimes(2);
+  expect(healthButton("Record reviewed receipt")?.disabled).toBe(true);
+  await act(async () => { healthButton("Record reviewed receipt")?.click(); });
+  expect(fixture.record).toHaveBeenCalledTimes(1);
+
+  finish(first);
+  await settle();
+  expect(healthButton("Record reviewed receipt")?.disabled).toBe(true);
+  const newer = reportWithBackup("Current backup report", first.generatedAt + 1);
+  newer.restoreProof!.currentBackupId = "d".repeat(32);
+  fixture.health.mockResolvedValueOnce(newer);
+  await clickNamed("Refresh health");
+  expect(health()?.textContent).toContain("This receipt is not for the current backup.");
+  expect(healthButton("Record reviewed receipt")?.disabled).toBe(true);
+  expect(fixture.record).toHaveBeenCalledTimes(1);
+});
+
+it.each(["exact", "different binary", "historical"] as const)("recognizes only an exact current restore receipt in a fresh report (%s)", async (variant) => {
+  const first = reportWithBackup("First report");
+  const report = reportWithBackup("Rechecked backup", first.generatedAt + 1);
+  report.restoreProof!.status = variant === "historical" ? "neverRehearsed" : "verified";
+  report.restoreProof!.lastRehearsal = {
+    backupId: reviewReceipt.backupId, checkedAt: reviewReceipt.checkedAt, outcome: reviewReceipt.outcome,
+    portalBinarySha256: variant === "different binary" ? "f".repeat(64) : reviewReceipt.portalBinarySha256,
+    checks: [...reviewReceipt.checks].sort(),
+  };
+  fixture.health.mockResolvedValueOnce(first).mockResolvedValueOnce(report);
+  fixture.record.mockRejectedValueOnce(new Error("Confirmation interrupted"));
+  await open();
+  await clickNamed("Review restore receipt");
+  await enterReceipt(JSON.stringify(reviewReceipt));
+  await clickNamed("Preview receipt");
+  await clickNamed("Record reviewed receipt");
+  const confirmed = "Portal reports this exact restore receipt was recorded.";
+  if (variant === "exact") {
+    expect(health()?.textContent).toContain(confirmed);
+    expect(health()?.textContent).not.toContain("did not confirm recording");
+    expect(healthButton("Record reviewed receipt")?.disabled).toBe(true);
+    await act(async () => { healthButton("Record reviewed receipt")?.click(); });
+  } else {
+    expect(health()?.textContent).not.toContain(confirmed);
+    expect(health()?.textContent).toContain("did not confirm recording");
+  }
+  expect(fixture.record).toHaveBeenCalledTimes(1);
+});
+
 it("reviews locally, rejects extra fields, and discards a confirmation on account switch", async () => {
   fixture.health.mockResolvedValue({ ...sample("Backup checks"), restoreProof: {
     status: "neverRehearsed", currentBackupId: reviewReceipt.backupId, lastRehearsal: null, freshWithinMs: 60_000,

@@ -17,6 +17,7 @@ export interface BriefPanelProps {
 }
 
 type Editing = { id: string; base: Section | undefined; heading: string; body: string };
+type DeleteReview = { section: Section; seq: number; open: BriefPanelProps["open"]; scopeKey: string };
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const names = (peers: { name: string }[]) => peers.map((p) => p.name).join(", ");
@@ -29,6 +30,7 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose }: BriefPanel
   const [sel, setSel] = useState<string | null>(null);
   const [edit, setEdit] = useState<Editing | null>(null);
   const [busy, setBusy] = useState(false);
+  const [deletion, setDeletion] = useState<DeleteReview | null>(null);
   const [comparing, setComparing] = useState<string | null>(null);
   const [said, setSaid] = useState("");
   const listRef = useRef<HTMLUListElement>(null);
@@ -36,6 +38,7 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose }: BriefPanel
   const state = useCollabRoom<Section, BriefArrangement, BriefRoom>(room);
 
   useEffect(() => {
+    setDeletion(null);
     let r: BriefRoom | null = null, s: BriefSession | null = null, gone = false, off = () => {};
     open().then((opened) => {
       if (gone) { opened.close(); return; }
@@ -104,6 +107,32 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose }: BriefPanel
     setBusy(true);
     try { const id = await session.add("New section", sel ?? undefined); setSel(id); const s = room?.get(id)?.value; if (s) startEdit(s); }
     catch (e) { setError(msg(e)); } finally { setBusy(false); }
+  }
+
+  const review = deletion?.open === open && deletion.scopeKey === room?.scope.key ? deletion : null;
+  const canDelete = !readOnly && room?.status === "live";
+
+  function reviewDelete(s: Section) {
+    if (!canDelete || !room || edit || busy) return;
+    const entry = room.get(s.id);
+    if (!entry || entry.pending) return;
+    setError(null);
+    setDeletion({ section: { ...entry.value }, seq: entry.seq, open, scopeKey: room.scope.key });
+  }
+
+  async function deleteReviewed() {
+    if (!session || !review || !canDelete || busy) return;
+    setBusy(true);
+    try {
+      if (!await session.remove(review.section.id, review.seq)) {
+        setError("The shared section changed. Review the section again before deleting it.");
+      }
+    } catch (e) {
+      setError(`Delete not confirmed. Review the section again before retrying. ${msg(e)}`);
+    } finally {
+      setDeletion((current) => current === review ? null : current);
+      setBusy(false);
+    }
   }
 
   async function recover(draft: Draft, choice: "mine" | "both" | "theirs") {
@@ -209,7 +238,7 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose }: BriefPanel
                   {!readOnly ? (
                     <div class="brief-actions">
                       <Button size="sm" disabled={!!edit || busy} onClick={() => startEdit(s)} label={`Edit ${s.heading || "section"}`}>Edit</Button>
-                      <Button size="sm" kind="ghost" onClick={() => session?.remove(s.id).catch((e) => setError(msg(e)))} label={`Delete ${s.heading || "section"}`}>Delete</Button>
+                      <Button size="sm" kind="ghost" disabled={!canDelete || !!edit || busy || !!room?.get(s.id)?.pending} onClick={() => reviewDelete(s)} label={`Delete ${s.heading || "section"}`}>Delete</Button>
                     </div>
                   ) : null}
                 </div>
@@ -219,6 +248,19 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose }: BriefPanel
         })}
       </ul>
       {room && !readOnly ? <Button size="sm" icon="plus" disabled={!!edit || busy} onClick={() => void add()}>Add section</Button> : null}
+
+      {review ? (
+        <Dialog alert title="Delete this shared section?" sub={review.section.heading || "Untitled section"}
+          onClose={busy ? undefined : () => setDeletion(null)}
+          footer={<>
+            <Button disabled={busy} onClick={() => setDeletion(null)}>Cancel</Button>
+            <Button kind="danger" disabled={!canDelete || busy} onClick={() => void deleteReviewed()}>Delete section</Button>
+          </>}>
+          <p>This will remove this version of the section for everyone in the project.</p>
+          <p class="brief-body">{review.section.body}</p>
+          {!canDelete ? <p role="status">This section can only be deleted while connected and able to edit.</p> : null}
+        </Dialog>
+      ) : null}
 
       {draft ? (
         <Dialog title={`Compare: ${draft.heading || "Untitled section"}`} label="Compare draft" onClose={() => setComparing(null)} width={640}

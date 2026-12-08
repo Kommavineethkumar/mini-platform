@@ -19,11 +19,12 @@ export function returnFocus(el: HTMLElement | null): boolean {
  * Move focus into the view in front (its frame) once it is drawn, after a palette result opened it or a workspace
  * switch or recipe launch brought a new layout. Waits while a modal overlay is still on screen (the palette or dialog
  * that ran the command is closing, and puts focus back as it goes; any other modal keeps it). Tries each frame for up
- * to `ms`, then leaves focus alone.
+ * to `ms`, then leaves focus alone. A caller can stop waiting by revoking `mayFocus`.
  */
-export function focusFrontView(ms = 1000): void {
+export function focusFrontView(ms = 1000, mayFocus = () => true): void {
   const until = Date.now() + ms;
   const step = () => {
+    if (!mayFocus()) return;
     const id = focused.peek()?.id;
     const modal = document.querySelector('[aria-modal="true"]');
     const el = id && !modal ? document.querySelector<HTMLElement>(`iframe[data-item="${CSS.escape(id)}"]`) : null;

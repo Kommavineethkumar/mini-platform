@@ -1,13 +1,14 @@
 // @vitest-environment happy-dom
 // Comments (task sheet) and mentions (board) refetch on `portal.invalidate`: only for the `tasks` scope of this org, once per
 // burst, and not while the frame is parked. Counts are host reads for a burst of 20 events.
+import { request as http } from "node:http";
 import { act } from "preact/test-utils";
 import { render } from "preact";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BoardMentions } from "../src/Collaboration";
 import { TaskSheet } from "../src/TaskSheet";
 import { TASK_REFRESH_MS, onTaskChanges } from "../src/taskRefresh";
-import type { BoardData, Task } from "../src/core";
+import type { BoardData, Comment, Task } from "../src/core";
 import { boardApi, type PortalClient } from "../src/portal";
 
 const sdk = vi.hoisted(() => {
@@ -110,8 +111,8 @@ describe("onTaskChanges", () => {
 
 describe("task sheet comments", () => {
   const reads = (request: ReturnType<typeof vi.fn>) => request.mock.calls.filter((c) => c[0] === "GET" && String(c[1]).endsWith("/comments")).length;
-  async function show(personal = false) {
-    const request = vi.fn(async (_method: string, path: string) => (path.endsWith("/comments") ? { comments: [] } : path.endsWith("/bots/members") ? { members: [] } : {}));
+  async function show(personal = false, handle?: (method: string, path: string, body?: unknown) => Promise<unknown>) {
+    const request = vi.fn(handle ?? (async (_method: string, path: string) => (path.endsWith("/comments") ? { comments: [] } : path.endsWith("/bots/members") ? { members: [] } : {})));
     const api = boardApi({ request: request as PortalClient["request"] }, { account: "acct", org: "org_1", workspace: "w1" });
     await act(async () => { render(<TaskSheet task={task} data={data(personal)} meId="p" api={api} today="2026-12-03" agents={[]}
       onClose={() => {}} onSaved={() => {}} onCommented={() => {}} onDeleted={() => {}} />, root); });
@@ -124,6 +125,49 @@ describe("task sheet comments", () => {
     expect(reads(request)).toBe(1);
     await burst();
     expect(reads(request)).toBe(2);
+  });
+
+  it("renders the committed reply only once when refresh wins the race against the post response", async () => {
+    const original: Comment = { id: "root", taskId: task.id, author: task.createdBy, via: null, body: "Original comment", createdAt: 10 };
+    const sent: Comment = { ...original, id: "reply", body: "One reply", createdAt: 20, thread: { parentId: original.id, reactions: [] } };
+    const fresh = { ...sent, thread: { ...sent.thread!, reactions: [{ emoji: "👍", userId: "another" }] } };
+    let shared = [original];
+    let finish!: (result: { comment: Comment }) => void;
+    const delayed = new Promise<{ comment: Comment }>(resolve => { finish = resolve; });
+    const request = await show(false, async (method, path) => {
+      if (method === "GET" && path.endsWith("/comments")) return { comments: shared };
+      if (method === "POST" && path.endsWith("/comments")) { shared = [original, fresh]; return delayed; }
+      return { members: [] };
+    });
+    const named = (text: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === text)!;
+    await act(() => { named("Reply").click(); });
+    const input = root.querySelector<HTMLInputElement>('input[aria-label="Write a comment"]')!;
+    await act(() => { input.value = sent.body; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+    expect(request.mock.calls.filter(c => c[0] === "POST")).toEqual([["POST", "/tasks/t1/comments", { body: sent.body, via: undefined, parentId: original.id }]]);
+    await burst();
+    expect([...root.querySelectorAll(".cm-body")].map(el => el.textContent)).toEqual([original.body, sent.body]);
+    await act(async () => { finish({ comment: sent }); await vi.advanceTimersByTimeAsync(0); });
+    expect([...root.querySelectorAll(".cm-body")].map(el => el.textContent)).toEqual([original.body, sent.body]);
+    expect(root.querySelectorAll('.cm')[1]?.querySelector('[aria-label="React 👍"]')?.textContent).toContain("1");
+  });
+
+  it("does not submit twice for two Enter events before the composer rerenders", async () => {
+    const post: Comment = { id: "comment", taskId: task.id, author: task.createdBy, via: null, body: "One new comment", createdAt: 1 };
+    let finish!: (result: { comment: Comment }) => void;
+    const delayed = new Promise<{ comment: Comment }>(resolve => { finish = resolve; });
+    const request = await show(false, async (method, path) => path.endsWith("/comments")
+      ? method === "POST" ? delayed : { comments: [] } : { members: [] });
+    const input = root.querySelector<HTMLInputElement>('input[aria-label="Write a comment"]')!;
+    await act(() => { input.value = post.body; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(() => {
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+    expect(request.mock.calls.filter(c => c[0] === "POST")).toHaveLength(1);
+    await act(async () => { finish({ comment: post }); await vi.advanceTimersByTimeAsync(0); });
+    expect(root.querySelector(".cm-body")?.textContent).toBe(post.body);
+    expect(input.value).toBe("");
   });
 
   it("does not refetch on a personal board", async () => {
@@ -148,3 +192,91 @@ describe("board mentions", () => {
     expect(reads()).toBe(2);
   });
 });
+
+it.skipIf(!process.env.MINI_P187_PORTAL)("keeps one reply on a real Portal when a teammate reacts before confirmation arrives", async () => {
+  vi.useRealTimers();
+  const { MINI_P187_PORTAL: base, MINI_P187_AUTHOR: author, MINI_P187_PEER: peer, MINI_P187_TASK: id,
+    MINI_P187_PARENT: parent, MINI_P187_ORG: org } = process.env;
+  const url = new URL(base ?? "");
+  if (url.protocol !== "http:" || url.hostname !== "127.0.0.1" || !url.port ||
+    !author || !peer || !id || !parent || !org) throw new Error("Expected a disposable Portal and two fixture teammates.");
+  const card = `/tasks/${encodeURIComponent(id)}`;
+  const path = `${card}/comments`;
+  const send = <T,>(token: string, method: string, route: string, body?: unknown) => new Promise<T>((resolve, reject) => {
+    const conn = http(url.origin + url.pathname.replace(/\/$/, "") + route, {
+      method, headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    }, res => {
+      let raw = "";
+      res.setEncoding("utf8");
+      res.on("data", chunk => { raw += chunk; });
+      res.on("error", reject);
+      res.on("end", () => {
+        if ((res.statusCode ?? 500) >= 400) { reject(new Error(`Fixture request failed: ${res.statusCode}`)); return; }
+        try { resolve(JSON.parse(raw)); } catch (error) { reject(error); }
+      });
+    });
+    conn.setTimeout(3000, () => conn.destroy(new Error("Local Portal timed out")));
+    conn.on("error", reject);
+    conn.end(body === undefined ? undefined : JSON.stringify(body));
+  });
+  const initial = (await send<{ task: Task }>(author, "GET", card)).task;
+  let committed: Comment | undefined;
+  let release: () => void = () => {};
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const request = vi.fn(async (method: string, route: string, body?: unknown) => {
+    if (method === "GET" && route !== path) return { members: [] };
+    if (route !== path || (method !== "GET" && method !== "POST")) throw new Error("Unexpected comment fixture request.");
+    if (method === "GET") return send(author, method, route);
+    const result = await send<{ comment: Comment }>(author, method, route, body);
+    committed = result.comment;
+    await gate;
+    return result;
+  });
+  sdk.mini.context.org = `acct/${org}`;
+  const api = boardApi({ request: request as PortalClient["request"] }, { account: "acct", org, workspace: initial.workspaceId! });
+  const commented = vi.fn();
+  const open = () => act(async () => {
+    render(<TaskSheet task={initial} data={{ ...data(), tasks: [initial] }} meId={initial.createdBy.id} api={api}
+      today="2026-12-08" agents={[]} onClose={() => {}} onSaved={() => {}} onCommented={commented} onDeleted={() => {}} />, root);
+  });
+  const rows = () => [...root.querySelectorAll(".cm-body")].map(el => el.textContent);
+  const original = "Original teammate comment", reply = "One live reply";
+  const assertThread = () => {
+    expect(rows()).toEqual([original, reply]);
+    expect(root.querySelectorAll(".cm")[1]?.querySelector('[aria-label="React 👍"]')?.textContent).toContain("1");
+  };
+  try {
+    await open();
+    await vi.waitFor(() => expect(rows()).toEqual([original]));
+    const button = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Reply")!;
+    await act(() => { button.click(); });
+    const input = root.querySelector<HTMLInputElement>('input[aria-label="Write a comment"]')!;
+    await act(() => { input.value = reply; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(() => {
+      for (let i = 0; i < 2; i++) input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+    await vi.waitFor(() => expect(committed?.thread?.parentId).toBe(parent));
+    expect(commented).not.toHaveBeenCalled();
+    expect(request.mock.calls.filter(c => c[0] === "POST")).toHaveLength(1);
+    const before = (await send<{ comments: Comment[] }>(peer, "GET", path)).comments;
+    expect(before).toHaveLength(2);
+    expect(before[1]).toMatchObject({ id: committed!.id, author: initial.createdBy, thread: { parentId: parent } });
+    await send(peer, "POST", `${path}/${encodeURIComponent(committed!.id)}/reactions`, { emoji: "👍" });
+    invalidate(["tasks"], org);
+    await vi.waitFor(assertThread, { timeout: 2500 });
+    await act(async () => { release(); });
+    await vi.waitFor(() => expect(commented).toHaveBeenCalledExactlyOnceWith(id));
+    assertThread();
+
+    await act(() => render(null, root));
+    await open();
+    await vi.waitFor(assertThread);
+    const after = (await send<{ comments: Comment[] }>(peer, "GET", path)).comments;
+    expect(after.map(c => c.id)).toEqual(before.map(c => c.id));
+    expect(after[1]?.thread?.reactions.map(r => r.emoji)).toEqual(["👍"]);
+    expect(request.mock.calls.filter(c => c[0] === "POST")).toHaveLength(1);
+  } finally {
+    release();
+    sdk.mini.context.org = "acct/org_1";
+  }
+}, 12000);

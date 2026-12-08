@@ -661,6 +661,10 @@ function PasteInvite({ onPaste }: { onPaste: (text: string) => boolean }) {
 
 function Account(c: Ctx & { initialPortal?: string; setupCode?: string; onConnected(id: string, destination?: JoinedDestination): void }) {
   const [busyAfter, setBusyAfter] = useState(false);
+  const [opening, setOpening] = useState(false);
+  const live = useRef(true);
+  const activationSent = useRef(false);
+  useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
   const [problem, setProblem] = useState<string | undefined>();
   const [offline, setOffline] = useState(typeof navigator !== "undefined" && navigator.onLine === false);
   useEffect(() => {
@@ -670,9 +674,11 @@ function Account(c: Ctx & { initialPortal?: string; setupCode?: string; onConnec
   }, []);
   const before = (contextsSignal.value?.accounts ?? []).map((a) => a.id);
   const conn = useConnect({ portal: c.initialPortal ?? "", setupCode: c.setupCode, mode: c.setupCode ? "create" : c.start === "portal" ? "signin" : "invite" }, async (_msg, res) => {
+    if (!live.current) return;
     setBusyAfter(true);
     try {
       const tree = await api.contexts();
+      if (!live.current) return;
       const rid = (res as any)?.id as string | undefined;
       const id = rid ?? newAccountId(before, tree.accounts, (res as { portalUrl?: string } | null | undefined)?.portalUrl);
       const acct = tree.accounts.find((a) => a.id === id && a.status !== "signed_out");
@@ -680,31 +686,48 @@ function Account(c: Ctx & { initialPortal?: string; setupCode?: string; onConnec
       const destinations = teamDestinations(acct);
       const only = !portalUnavailable(acct) && destinations.length === 1 ? destinations[0] : undefined;
       await refreshContexts();
+      if (!live.current) return;
       // A context switch can apply required apps. Recheck the account and the same sole destination at that boundary.
       let opened: JoinedDestination | undefined;
       if (only) {
         let requested = false;
         await switchContext((latest) => {
+          if (!live.current) return undefined;
           const current = latest.accounts.find((a) => a.id === acct.id && a.user.id === acct.user.id && a.status !== "signed_out");
           if (!current || portalUnavailable(current)) return undefined;
           const available = teamDestinations(current);
           if (available.length !== 1 || !available[0] || destinationKey(available[0]) !== destinationKey(only)) return undefined;
           requested = true;
+          activationSent.current = true;
+          setOpening(true);
           return { account: acct.id, org: only.org, workspace: only.workspace };
         });
+        if (!live.current) return;
         if (requested && inDestination(acct.id, only)) { await refreshApps(); opened = only; }
       }
+      if (!live.current) return;
       c.onConnected(acct.id, opened);
       c.next();
-    } catch (e) { setProblem(humanError(e)); } finally { setBusyAfter(false); }
+    } catch (e) { if (live.current) setProblem(humanError(e)); } finally {
+      activationSent.current = false;
+      if (live.current) { setBusyAfter(false); setOpening(false); }
+    }
   });
+  const back = () => {
+    // Leaving abandons setup, not any connection the Portal already accepted.
+    if (activationSent.current) return;
+    live.current = false;
+    if (conn.busy) conn.cancel();
+    c.back();
+  };
   return (
     <Frame title={conn.f.mode === "invite" ? "Join your organisation" : conn.f.mode === "create" ? "Create your account" : "Sign in to your portal"}
       sub={conn.f.mode === "create" && conn.f.setupCode ? "Your portal is running. The first account you create becomes its operator." : "Use the invite you were sent, sign in with your work account, or create an account if the portal allows it."} left={stepText(c)}
-      right={<><Button kind="ghost" onClick={c.back}>Back</Button><Button kind="primary" onClick={() => { setProblem(undefined); void conn.go(); }} disabled={conn.busy || busyAfter}>{connectLabel(conn.f.mode, conn.busy || busyAfter)}</Button></>}>
-      {conn.f.mode === "invite" && <PasteInvite onPaste={(text) => { const p = parseInvite(text); if (p) conn.set({ invite: text, ...(p.portalUrl ? { portal: p.portalUrl } : {}) }); return !!p; }} />}
+      right={<><Button kind="ghost" disabled={opening} onClick={back}>Back</Button><Button kind="primary" onClick={() => { setProblem(undefined); void conn.go(); }} disabled={conn.busy || busyAfter}>{connectLabel(conn.f.mode, conn.busy || busyAfter)}</Button></>}>
+      {conn.f.mode === "invite" && !busyAfter && <PasteInvite onPaste={(text) => { const p = parseInvite(text); if (p) conn.set({ invite: text, ...(p.portalUrl ? { portal: p.portalUrl } : {}) }); return !!p; }} />}
       {offline && <StatePanel kind="offline" title="You are offline" message="Connect to the internet, then try again. What you typed is kept." action={{ label: "Try again", onClick: () => setOffline(!navigator.onLine) }} />}
-      <ConnectFields c={conn} />
+      <fieldset disabled={busyAfter} style={{ display: "contents" }}><ConnectFields c={conn} /></fieldset>
+      {busyAfter && <p role="status">{opening ? "Opening your team workspace…" : "Checking your team workspace…"}</p>}
       <ErrorNote error={problem} />
     </Frame>
   );

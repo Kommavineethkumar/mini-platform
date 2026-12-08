@@ -10,7 +10,11 @@ import type { Context, ContextsTree } from "@mini/types";
 import { PROGRESS_KEY } from "../onboarding/logic";
 import { OnboardingPage } from "../onboarding";
 
-it.skipIf(!process.env.MINI_P85_SHELL_URL)("chooses one workspace across two real Portal accounts without moving the prior context first", async () => {
+const backAfterJoin = process.env.MINI_P185_BACK_AFTER_JOIN === "1";
+
+it.skipIf(!process.env.MINI_P85_SHELL_URL)(backAfterJoin
+  ? "keeps the active workspace after Back and a committed join reply across two real Portal accounts"
+  : "chooses one workspace across two real Portal accounts without moving the prior context first", async () => {
   const base = new URL(process.env.MINI_P85_SHELL_URL ?? "");
   const portal = new URL(process.env.MINI_P85_PORTAL_URL ?? "");
   if ([base, portal].some((u) => u.protocol !== "http:" || u.hostname !== "127.0.0.1")) throw new Error("Not a loopback fixture");
@@ -37,11 +41,28 @@ it.skipIf(!process.env.MINI_P85_SHELL_URL)("chooses one workspace across two rea
   });
   const writes: Context[] = [];
   let connects = 0;
+  let releaseJoin: () => void = () => {};
+  const joinGate = new Promise<void>((resolve) => { releaseJoin = resolve; });
+  let heldJoin: Response | undefined;
+  let joinSignal: AbortSignal | null | undefined;
+  const ruleReads: string[] = [];
   vi.stubGlobal("fetch", ((input: string | URL, init?: RequestInit) => {
     const path = new URL(String(input), base);
     if (/^\/api\/v1\/models\/(detected|providers\/discover)/.test(path.pathname)) throw new Error("Fixture does not discover providers");
     if (path.pathname === "/api/v1/contexts/active" && init?.method === "PUT") writes.push(JSON.parse(String(init.body)) as Context);
-    if (path.pathname === "/api/v1/accounts" && init?.method === "POST") connects++;
+    if (path.pathname === "/api/v1/rules") ruleReads.push(path.pathname);
+    if (path.pathname === "/api/v1/accounts" && init?.method === "POST") {
+      connects++;
+      if (backAfterJoin && connects === 1) {
+        // Accept the real enrollment in Host and Portal, then delay delivery to Shell.
+        joinSignal = init?.signal;
+        return http(path.toString(), init).then(async (response) => {
+          heldJoin = response;
+          await joinGate;
+          return response;
+        });
+      }
+    }
     return http(path.toString(), init);
   }) as typeof fetch);
   vi.stubGlobal("WebSocket", class { close() {} });
@@ -68,7 +89,9 @@ it.skipIf(!process.env.MINI_P85_SHELL_URL)("chooses one workspace across two rea
     await mount();
     await click("Get started");
     await click("Continue");
-    await act(() => { (root.querySelector('[data-mode="org"] button') as HTMLElement).click(); });
+    const orgMode = () => root.querySelector<HTMLButtonElement>('[data-mode="org"] button');
+    await vi.waitFor(() => expect(orgMode()).not.toBeNull());
+    await act(() => { orgMode()!.click(); });
     await click("Continue");
     const linkOnly = process.env.MINI_P85_LINK_ONLY === "1";
     const waitingFile = process.env.MINI_P85_APPROVAL_READY;
@@ -95,6 +118,39 @@ it.skipIf(!process.env.MINI_P85_SHELL_URL)("chooses one workspace across two rea
     }
     await fill("email", process.env.MINI_P85_EMAIL ?? ""); await fill("password", pass);
     await click(signingIn ? "Sign in" : "Join and register", ".onb-foot button");
+    if (backAfterJoin) {
+      await vi.waitFor(() => expect(heldJoin).toBeDefined());
+      expect(heldJoin!.ok).toBe(true);
+      const connected = (await read()).accounts.find((a) => a.portalUrl === portal.origin);
+      if (!connected) throw new Error("The real enrollment did not commit before Back.");
+      const target = { account: connected.id, org: process.env.MINI_P85_ORG,
+        workspace: `${connected.id}/${process.env.MINI_P85_EXPECTED_WORKSPACE}` };
+      expect(connected.orgs.flatMap((o) => o.workspaces.map((w) => w.id))).toEqual([target.workspace]);
+      const beforeBack = ruleReads.length;
+      await click("Back", ".onb-foot button");
+      expect(joinSignal?.aborted).toBe(true);
+      releaseJoin();
+      await pause();
+      expect(root.querySelector("h1")?.textContent).toBe("Working with a team?");
+      expect(JSON.parse(localStorage.getItem(PROGRESS_KEY) ?? "{}")).toMatchObject({ step: "team" });
+      expect((await read()).active).toEqual(current);
+      expect(writes).toEqual([]);
+      expect(ruleReads).toHaveLength(beforeBack);
+
+      await click("Continue", ".onb-foot button");
+      await click("Sign in");
+      await fill("portal", portal.origin);
+      await fill("email", process.env.MINI_P85_EMAIL ?? "");
+      await fill("password", pass);
+      await click("Sign in", ".onb-foot button");
+      await vi.waitFor(() => expect(root.querySelector("h1")?.textContent).toBe("New Team manages a few things"), { timeout: 8000 });
+      expect((await read()).active).toEqual(target);
+      expect((await read()).accounts.find((a) => a.portalUrl === portal.origin)?.id).toBe(connected.id);
+      expect(writes).toEqual([target]);
+      expect(connects).toBe(2);
+      await vi.waitFor(() => expect(ruleReads.length).toBeGreaterThan(beforeBack));
+      return;
+    }
     if (waitingFile && approvalFile) {
       const stillWaiting = async () => {
         await vi.waitFor(() => expect(root.querySelector("h1")?.textContent).toBe("Waiting for device approval"));
@@ -180,6 +236,7 @@ it.skipIf(!process.env.MINI_P85_SHELL_URL)("chooses one workspace across two rea
     expect(writes).toEqual([target]);
     if (firstInviteApproval) expect(connects).toBe(1);
   } finally {
+    releaseJoin();
     await act(() => render(null, root));
     root.remove(); localStorage.removeItem(PROGRESS_KEY); vi.unstubAllGlobals();
   }

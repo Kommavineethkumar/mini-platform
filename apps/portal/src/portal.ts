@@ -1129,9 +1129,14 @@ export async function promoteReviewedRollout(accountId: string, org: string, rol
   }
 }
 
-export function setRolloutPaused(accountId: string, rollout: string, paused: boolean) {
-  if (getAccount() !== accountId) return Promise.reject(toPortalError({ code: "conflict", message: "The Portal account changed. Reopen the rollout before changing it." }));
-  return req("POST", `/rollouts/${enc(rollout)}/${paused ? "pause" : "resume"}`, {});
+export async function setRolloutPaused(accountId: string, org: string, rollout: StagedRollout, paused: boolean) {
+  if (getAccount() !== accountId) throw toPortalError({ code: "conflict", message: "The Portal account changed. Reopen the rollout before changing it." });
+  const result = (await req<{ rollout: StagedRollout }>("POST", `/rollouts/${enc(rollout.id)}/${paused ? "pause" : "resume"}`, {}, accountId))?.rollout;
+  if (result?.id !== rollout.id || result.orgId !== org || result.toVersion !== rollout.toVersion ||
+    result.subject?.kind !== rollout.subject.kind || result.subject?.id !== rollout.subject.id ||
+    result.stage !== (paused ? "paused" : "pilot")) {
+    throw new Error("Portal did not confirm this pilot change. Check the current offer before trying again.");
+  }
 }
 
 export async function catalog(f: { org: string; workspace?: string; project?: string; q?: string }): Promise<CatalogItem[]> {

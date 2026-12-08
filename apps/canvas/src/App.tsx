@@ -688,6 +688,7 @@ export function App() {
         {feedbackOpen && room && feedbackMod && (
           <feedbackMod.FeedbackPanel room={feedback.room} state={fs} error={feedback.error} views={views} focus={focus} frameName={frameName} me={me}
             draftStorage={kv?.compareExchange ? { kv, workspace: mini.context.workspace } : undefined}
+            framesReady={rs.status === "live"} frameExists={(id) => store.current.doc.get(id)?.kind === "frame"}
             composeRequest={composeRequest} onShow={(id) => setSelection(id ? [id] : [])} onClose={() => setFeedbackOpen(false)} />
         )}
         {workshopOpen && team && workshopMod && (

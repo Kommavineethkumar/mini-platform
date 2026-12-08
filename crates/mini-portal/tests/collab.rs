@@ -378,6 +378,47 @@ fn rendered_notes_keeps_delayed_conflict_private() {
     rendered_notes_fixture("MINI_P163_SAVE_FIXTURE", "P163 real Portal");
 }
 
+#[test]
+#[ignore = "requires offline Notes JS test dependencies"]
+fn rendered_notes_rechecks_shared_section_before_delete() {
+    rendered_notes_fixture("MINI_P183_DELETE_FIXTURE", "P183 real Portal");
+}
+
+#[test]
+#[ignore = "requires a pinned provider-disabled Host, a Browser package and offline JS dependencies"]
+fn rendered_browser_recovers_walkthrough_share_after_restart() {
+    let p = start();
+    let w = world(&p);
+    let join = |role: &str, name: &str| {
+        let email = format!("{role}-p120@fixture.test");
+        let invite = p.ok(p.post(&format!("/orgs/{}/invites", w.org), &w.op,
+            json!({"email":email,"role":"member","workspaceIds":[&w.eng]})));
+        let (token, user) = p.register(&email, name, invite["token"].as_str());
+        let id = user["user"]["id"].as_str().unwrap().to_owned();
+        p.ok(p.post(&format!("/projects/{}/members", w.project), &w.op, json!({"userId":id,"role":"member"})));
+        (token, id)
+    };
+    let (_, guide) = join("guide", "Guide");
+    let (guest_token, guest) = join("guest", "Guest");
+    let mut command = std::process::Command::new("corepack");
+    for (target, source) in [("MINI_P120_HOST", "MINI_P184_HOST"), ("MINI_P120_HOST_SHA256", "MINI_P184_HOST_SHA256"),
+        ("MINI_P120_APP", "MINI_P184_APP"), ("MINI_P120_APP_SHA256", "MINI_P184_APP_SHA256")] {
+        command.env(target, std::env::var_os(source).unwrap_or_else(|| panic!("missing {source}")));
+    }
+    let status = command
+        .args(["pnpm", "--filter", "@mini-app/browser", "exec", "vitest", "run", "src/ui/Walkthrough.test.tsx",
+            "-t", "reopens the installed Browser profiles"])
+        .current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+        .env("MINI_P120_PORTAL", p.base.strip_suffix("/portal/v1").unwrap())
+        .env("MINI_P120_ORG", &w.org).env("MINI_P120_WORKSPACE", &w.eng).env("MINI_P120_PROJECT", &w.project)
+        .env("MINI_P120_PRESENTER", guide).env("MINI_P120_FOLLOWER", guest)
+        .env("MINI_P120_FOLLOWER_EVENTS_TOKEN", guest_token)
+        .env("MINI_P120_REQUIRE_FENCED_SHARE", "1").env("MINI_P120_REQUIRE_FENCED_END", "1")
+        .env("MINI_P184_REQUIRE_RECEIPT_RESTART", "1")
+        .status().unwrap();
+    assert!(status.success(), "installed Browser share recovery rehearsal failed");
+}
+
 fn rendered_notes_fixture(fixture_env: &str, filter: &str) {
     let p = start();
     let c = crew(&p);
@@ -409,7 +450,7 @@ fn packaged_canvas_feedback_drafts_survive_host_restart() {
     let status = std::process::Command::new("corepack")
         .args(["pnpm", "--filter", "@mini-app/canvas", "exec", "vitest", "run", "test/collab.ui.test.tsx",
             "-t", "recovers private feedback drafts across a packaged Canvas host restart"])
-        .current_dir(std::env::current_dir().unwrap().join("../.."))
+        .current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
         .env("MINI_P81_PACKAGED_PORTAL", &p.base)
         .env("MINI_P81_ORG", &c.w.org)
         .env("MINI_P81_WORKSPACE", &c.w.eng)
@@ -532,6 +573,89 @@ fn walkthrough_end_requires_a_fresh_portal_run_after_restart() {
     assert_eq!(p.ok(p.get(&r, &c.priya))["entries"], reopened["entries"]);
     let accepted = p.ok(p.post(&end, &c.rahul, submitted(&reopened["walkthroughEpoch"])));
     assert_eq!(receipts(&accepted["applied"]), json!([{"i":0,"seq":2}]));
+}
+
+#[test]
+fn walkthrough_share_receipt_is_exact_private_and_restart_safe() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = start_at(dir.path(), false, vec![]);
+    let c = crew(&p);
+    let room = project_room(&c, "walkthrough-share-receipts").replace(APP, "dev.mini.browser");
+    let action = format!("{room}/walkthrough-share");
+    let receipt_path = |id: &str| format!("{room}/walkthrough-share-receipt?operationId={id}");
+    let probe = format!("{room}/walkthrough-share-receipt?probe=1");
+    let original_id = "test-walkthrough-first";
+    let later_id = "test-walkthrough-later";
+    let missing = "test-walkthrough-missing";
+    p.ok(ops(&p, &room, &c.rahul, json!([
+        {"op":"set","id":"meta","value":{"title":"Review","started":12}},
+        {"op":"set","id":"access","value":{"guests":[]}},
+    ])));
+    let snapshot = tempfile::tempdir().unwrap();
+    rusqlite::Connection::open(dir.path().join("portal.db")).unwrap()
+        .execute("VACUUM INTO ?1", [snapshot.path().join("portal.db").to_str().unwrap()]).unwrap();
+    let before = p.ok(p.get(&room, &c.rahul));
+    let epoch = before["walkthroughEpoch"].as_i64().unwrap();
+    let share = |head: i64, id: &str, url: &str| json!({"expectedEpoch":epoch,"expectedHead":head,
+        "started":12,"url":url,"title":"Page text is not a receipt","highlight":"Selection is not a receipt","operationId":id});
+    assert_eq!(p.get(&receipt_path(original_id), &c.rahul).0, 404);
+    assert_eq!(p.ok(p.get(&probe, &c.rahul)), json!({"walkthroughShareReceiptVersion":1,"started":12,"expectedEpoch":epoch,"head":2}));
+    assert_eq!(p.get(&probe, &c.priya).0, 404);
+    assert_eq!(p.get(&format!("{probe}&operationId={original_id}"), &c.rahul).0, 400);
+    assert_eq!(p.get(&probe.replace("probe=1", "probe=2"), &c.rahul).0, 400);
+    assert_eq!(p.ok(p.get(&room, &c.priya))["head"], 2);
+    let first = p.ok(p.post(&action, &c.rahul, share(2, original_id, "https://example.test/first")));
+    let second_token = p.ok(p.call("POST", "/auth/login", None,
+        Some(json!({"email":"rahul@acme.test","password":"correct horse"}))))["token"].as_str().unwrap().to_owned();
+    assert_ne!(c.rahul, second_token);
+    // The same presenter in a second window cannot publish again under the first operation.
+    assert_eq!(p.post(&action, &second_token, share(3, original_id, "https://example.test/other")).0, 409);
+    assert_eq!(p.post(&action, &second_token, share(2, missing, "https://example.test/stale")).0, 409);
+    let last = p.ok(p.post(&action, &second_token, share(3, later_id, "https://example.test/later")));
+    assert_eq!(last["stepSeq"], 2);
+    let exact = p.ok(p.get(&receipt_path(original_id), &c.rahul));
+    assert_eq!(first["shareReceipt"], exact);
+    assert_eq!(exact, json!({"operationId":original_id,"started":12,"expectedEpoch":epoch,
+        "head":3,"stepSeq":1,"expiresAt":exact["expiresAt"]}));
+    assert!(exact["expiresAt"].as_i64().is_some_and(|n| n > 0));
+    assert_eq!(p.get(&receipt_path(original_id), &c.priya).0, 404);
+    assert_eq!(p.get(&receipt_path(missing), &c.rahul).0, 404);
+    let peer = p.ok(p.get(&room, &c.priya));
+    assert_eq!(peer["head"], 4);
+    assert_eq!(peer["entries"]["step"]["value"]["url"], "https://example.test/later");
+    assert!(!peer.to_string().contains(original_id));
+    drop(p);
+
+    let p = start_at(dir.path(), false, vec![]);
+    let reopened = p.ok(p.get(&room, &c.rahul));
+    assert_ne!(reopened["walkthroughEpoch"], epoch);
+    assert_eq!(p.ok(p.get(&receipt_path(original_id), &c.rahul)), exact);
+    assert_eq!(p.ok(p.get(&receipt_path(later_id), &c.rahul))["stepSeq"], 2);
+    assert_eq!(p.ok(p.get(&probe, &c.rahul)), json!({"walkthroughShareReceiptVersion":1,"started":12,
+        "expectedEpoch":reopened["walkthroughEpoch"],"head":4}));
+    assert_eq!(p.ok(p.get(&room, &c.priya))["head"], 4);
+    // Only the exact historical acknowledgement expires; checking it does not touch the room.
+    rusqlite::Connection::open(dir.path().join("portal.db")).unwrap()
+        .execute("UPDATE walkthrough_share_receipts SET expires_at = 0 WHERE operation_id = ?1", [original_id]).unwrap();
+    assert_eq!(p.get(&receipt_path(original_id), &c.rahul).0, 404);
+    assert_eq!(p.ok(p.get(&receipt_path(later_id), &c.rahul))["stepSeq"], 2);
+    assert_eq!(p.ok(p.get(&room, &c.priya))["head"], 4);
+    p.ok(ops(&p, &room, &c.rahul, json!([
+        {"op":"set","id":"meta","value":{"title":"Replacement","started":42}},
+    ])));
+    assert_eq!(p.get(&receipt_path(later_id), &c.rahul).0, 404);
+
+    // A restored copy taken before the share cannot claim the operation or publish anything.
+    let end = format!("{room}/walkthrough-end");
+    p.ok(p.post(&end, &c.rahul, json!({"expectedEpoch":reopened["walkthroughEpoch"],"expectedHead":5,"started":42})));
+    assert_eq!(p.get(&probe, &c.rahul).0, 404);
+
+    let restored = start_at(snapshot.path(), false, vec![]);
+    assert_eq!(restored.get(&receipt_path(original_id), &c.rahul).0, 404);
+    assert_eq!(restored.get(&receipt_path(later_id), &c.rahul).0, 404);
+    let before_share = restored.ok(restored.get(&room, &c.priya));
+    assert_eq!(before_share["head"], 2);
+    assert!(before_share["entries"].get("step").is_none());
 }
 
 #[test]

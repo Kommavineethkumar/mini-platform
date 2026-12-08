@@ -1,15 +1,18 @@
 // P85: a new Portal account must not pick the first shared workspace or displace another active team.
 // Use a disposable, headless test-only Mini build with host_builder's provider detection disabled.
 // This script does not need providers, production Mini, or native window access.
+// For --back-after-join, use the provider-disabled rehearsal_host example and
+// set MINI_P185_HOST_SHA256 to its digest, and pass a separate CLI executable
+// as --portal-fixture (only its Portal mode runs).
 // In a disposable source copy, switch the single host_builder .detect_agents(true) to false.
 // Build the SDK layout editor and Shell, then cargo build --locked -p mini --no-default-features.
-// Usage: node tools/e2e/onboarding-workspace.e2e.mjs /path/to/isolated-mini --provider-discovery-disabled [--link-only | --approval | --invite-approval | --stale-choice | --same-name] [--portal-fixture /path/to/isolated-portal-mini]
+// Usage: node tools/e2e/onboarding-workspace.e2e.mjs /path/to/isolated-mini --provider-discovery-disabled [--link-only | --approval | --invite-approval | --stale-choice | --same-name | --back-after-join] [--portal-fixture /path/to/isolated-portal-mini]
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { randomBytes } from "node:crypto";
+import { randomBytes, createHash } from "node:crypto";
 import { once } from "node:events";
-import { mkdtempSync, mkdirSync, existsSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, existsSync, rmSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -24,8 +27,15 @@ if (portalFlag >= 0 && (!process.argv[portalFlag + 1] || process.argv[portalFlag
   throw new Error("Provide the separate disposable Portal fixture executable.");
 }
 const portalBinary = portalFlag < 0 ? binary : resolve(process.argv[portalFlag + 1]);
-const modes = ["--link-only", "--approval", "--invite-approval", "--stale-choice", "--same-name"].filter((flag) => process.argv.includes(flag));
+const modes = ["--link-only", "--approval", "--invite-approval", "--stale-choice", "--same-name", "--back-after-join"].filter((flag) => process.argv.includes(flag));
 if (modes.length > 1) throw new Error("Choose one onboarding fixture mode.");
+const backAfterJoin = modes[0] === "--back-after-join";
+if (backAfterJoin) {
+  const sha = process.env.MINI_P185_HOST_SHA256;
+  assert(portalFlag >= 0 && binary !== portalBinary, "Use separate rehearsal Host and Portal executables.");
+  assert(/^[0-9a-f]{64}$/.test(sha ?? "") &&
+    createHash("sha256").update(readFileSync(binary)).digest("hex") === sha, "Rehearsal Host checksum mismatch.");
+}
 const staleChoice = modes[0] === "--stale-choice";
 const sameName = modes[0] === "--same-name";
 const firstInviteApproval = modes[0] === "--invite-approval";
@@ -35,6 +45,7 @@ const needsApproval = signInApproval || firstInviteApproval;
 const workspace = fileURLToPath(new URL("../..", import.meta.url));
 const root = mkdtempSync(join(tmpdir(), "mini-onboarding-workspace-"));
 const children = new Set();
+let rehearsalHome;
 const secrets = [];
 const remember = (v) => { if (typeof v === "string" && v.length >= 8) secrets.push(v); return v; };
 const password = () => remember(randomBytes(24).toString("base64url"));
@@ -52,8 +63,7 @@ const until = async (label, test) => {
   do { const value = await test(); if (value) return value; await pause(50); } while (Date.now() < end);
   throw new Error(`Timed out waiting for ${label}`);
 };
-function child(name, args, executable = binary) {
-  const home = join(root, name);
+function child(name, args, executable = binary, home = join(root, name)) {
   mkdirSync(home, { recursive: true });
   const env = { PATH: "/usr/bin:/bin", HOME: home, MINI_HOME: home, MINI_LOG_DIR: join(home, "logs"),
     MINI_KEYSTORE: "keyfile", MINI_SHELL_ENV: "0" };
@@ -79,6 +89,21 @@ async function portal(label, advertise = false) {
   return { url, code, call: (method, path, body, token) => json(url, method, `/portal/v1${path}`, body, token) };
 }
 async function host() {
+  if (backAfterJoin) {
+    rehearsalHome = mkdtempSync(join(tmpdir(), "mini-app-host-reopen-"));
+    const profile = join(rehearsalHome, "profile");
+    mkdirSync(profile);
+    child("host", ["serve", "--port", "0", "--profile", profile], binary, rehearsalHome);
+    const { port, shellToken: token } = await until("rehearsal Host runtime", () => {
+      try {
+        const config = JSON.parse(readFileSync(join(profile, "runtime.json"), "utf8"));
+        if (config.port > 0 && config.shellToken) return config;
+      } catch { /* Host has not written runtime.json yet. */ }
+    });
+    const url = `http://127.0.0.1:${port}`;
+    remember(token);
+    return { url, token, call: (method, path, body) => json(url, method, `/api/v1${path}`, body, token) };
+  }
   const port = await freePort(), url = `http://127.0.0.1:${port}`;
   const output = child("host", ["serve", "--dev", "--port", String(port), "--profile", join(root, "profile")]);
   await until("Mini host", () => output().includes("Mini host running"));
@@ -115,7 +140,7 @@ try {
     await enableApproval();
     assert.equal((await findMember()).length, 0, "The fixture recipient must not exist before joining.");
   }
-  const issued = await next.call("POST", `/orgs/${org}/invites`, { email, role: "member", workspaceIds: [first, second] }, owner);
+  const issued = await next.call("POST", `/orgs/${org}/invites`, { email, role: "member", workspaceIds: backAfterJoin ? [second] : [first, second] }, owner);
   const inviteCode = remember(issued.token);
   const link = remember(issued.url);
   if (linkOnly) {
@@ -144,7 +169,7 @@ try {
     ...(needsApproval ? { MINI_P85_APPROVAL_READY: approvalReady, MINI_P85_APPROVAL_DONE: approvalDone,
       MINI_P85_FIRST_INVITE_APPROVAL: firstInviteApproval ? "1" : "" } : {}),
     ...(staleChoice ? { MINI_P85_CHOICE_READY: choiceReady, MINI_P85_CHOICE_CHANGED: choiceChanged } : {}),
-    MINI_P85_SAME_NAME: sameName ? "1" : "", MINI_P85_ORG: org, MINI_P85_OTHER_WORKSPACE: first, MINI_P85_EXPECTED_WORKSPACE: second };
+    MINI_P185_BACK_AFTER_JOIN: backAfterJoin ? "1" : "", MINI_P85_SAME_NAME: sameName ? "1" : "", MINI_P85_ORG: org, MINI_P85_OTHER_WORKSPACE: first, MINI_P85_EXPECTED_WORKSPACE: second };
   const run = spawn("corepack", ["pnpm", "--filter", "@mini/shell", "test", "src/pages/tests/onboarding.portal-live.test.ts", "-t", "two real Portal accounts"],
     { cwd: workspace, env, stdio: ["ignore", "pipe", "pipe"] });
   children.add(run);
@@ -186,6 +211,9 @@ try {
   for (const secret of secrets) log = log.split(secret).join("[redacted]");
   process.stdout.write(log);
   assert.equal(code, 0, "Live Shell/Portal workspace check failed");
+  if (backAfterJoin) {
+    assert.equal((await findMember()).length, 1, "Abandoning setup and signing in again must not enroll a second member.");
+  }
   if (firstInviteApproval) {
     const joined = await findMember();
     assert(joined.length === 1 && joined[0].userId === member, "Rechecking approval changed the invite recipient.");
@@ -206,5 +234,6 @@ try {
     await Promise.race([exited, pause(3000)]);
     if (p.exitCode === null && !p.signalCode) { p.kill("SIGKILL"); await exited; }
   }));
+  if (rehearsalHome) rmSync(rehearsalHome, { recursive: true, force: true });
   rmSync(root, { recursive: true, force: true });
 }

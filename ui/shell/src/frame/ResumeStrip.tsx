@@ -8,7 +8,7 @@ import { announce } from "../state/announce";
 import { restoreEvent } from "../state/restoreFocus";
 import { countsAsInteraction, resumeSummary, resumeVisible } from "../state/resumeModel";
 import { resumeInfo, resumeStripEnabled } from "../state/store";
-import { focusFrontView } from "./focusReturn";
+import { focusFrontView, focusOrigin } from "./focusReturn";
 
 export const resumeDismissed = signal(false);
 export const resumeShown = computed(() => resumeVisible({ enabled: resumeStripEnabled.value, dismissed: resumeDismissed.value, info: resumeInfo.value }));
@@ -29,8 +29,18 @@ export function ResumeStrip() {
     if (!ev || ev.seq === handledSeq) return;
     handledSeq = ev.seq;
     settleUntil = Date.now() + SETTLE_MS;
-    const t = setTimeout(() => { announce(ev.announcement); focusFrontView(2500); }, 250);
-    return () => clearTimeout(t);
+    let movingFocus = !focusOrigin();
+    const interactions = ["pointerdown", "keydown", "focusin"] as const;
+    const leaveFocus = () => {
+      movingFocus = false;
+      for (const type of interactions) document.removeEventListener(type, leaveFocus, true);
+    };
+    if (movingFocus) for (const type of interactions) document.addEventListener(type, leaveFocus, true);
+    const t = setTimeout(() => {
+      announce(ev.announcement);
+      focusFrontView(2500, () => movingFocus && restoreEvent.peek()?.seq === ev.seq && !focusOrigin());
+    }, 250);
+    return () => { clearTimeout(t); leaveFocus(); };
   }, [ev?.seq]);
 
   const shown = resumeShown.value;

@@ -14,6 +14,15 @@ export const downloads = signal<Download[]>([]);
 /** Set when something was downloaded since the popover was last opened (draws the dot on the toolbar button). */
 export const downloadsUnseen = signal(0);
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
+let historyRevision = 0;
+let dismissalWrite: Promise<void> | undefined;
+
+function saveDismissedHistory() {
+  historyRevision++;
+  const write = mini.kv.set(KV.downloads, storable(downloads.value)).catch(() => {});
+  dismissalWrite = write;
+  void write.then(() => { if (dismissalWrite === write) dismissalWrite = undefined; });
+}
 
 const rid = () => `d_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
@@ -25,7 +34,10 @@ export function noteDownload(e: DownloadEvent, ctx: { private?: boolean; tabId?:
   if (!ctx.private && !saveTimer) saveTimer = setTimeout(() => { saveTimer = null; void mini.kv.set(KV.downloads, storable(downloads.value)).catch(() => {}); }, 1500);
   return next.find((d, i) => d !== before[i])!;
 }
-export const clearDownloads = () => { downloads.value = downloads.value.filter((d) => d.state === "started"); void mini.kv.set(KV.downloads, storable(downloads.value)).catch(() => {}); };
+export const clearDownloads = () => {
+  downloads.value = downloads.value.filter(d => d.state === "started");
+  saveDismissedHistory();
+};
 export async function cancelDownload(id: string) {
   const d = downloads.value.find((d) => d.id === id);
   if (!d || d.state !== "started") return;
@@ -35,11 +47,19 @@ export async function cancelDownload(id: string) {
   }
   void mini.kv.set(KV.downloads, storable(downloads.value)).catch(() => {});
 }
-export const removeDownload = (id: string) => { void cancelDownload(id); downloads.value = downloads.value.filter((d) => d.id !== id); void mini.kv.set(KV.downloads, storable(downloads.value)).catch(() => {}); };
+export const removeDownload = (id: string) => {
+  void cancelDownload(id);
+  downloads.value = downloads.value.filter(d => d.id !== id);
+  saveDismissedHistory();
+};
 export async function loadDownloads() {
+  const revision = historyRevision;
   try {
+    // Reopening while a dismissal is saving must not read the old on-disk list.
+    if (dismissalWrite) await dismissalWrite;
+    if (revision !== historyRevision) return;
     const saved = await mini.kv.get<Download[]>(KV.downloads);
-    if (!Array.isArray(saved)) return;
+    if (revision !== historyRevision || !Array.isArray(saved)) return;
     const live = downloads.value;
     const older = saved.filter((d) => d && typeof d.name === "string" && !live.some((row) => row.id === d.id || !!d.downloadId && row.downloadId === d.downloadId));
     downloads.value = [...live, ...older].slice(0, 30);

@@ -18,7 +18,7 @@ use super::{audit, find_org};
 use crate::events::CollabDraft;
 use crate::model::*;
 use crate::perm::{self, Perm, Target};
-use crate::store::Tx;
+use crate::store::{Tx, WalkthroughShareReceipt};
 use mini_contract::{now_ms, MiniError, MiniResult};
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
@@ -95,6 +95,15 @@ pub struct WalkthroughShareIn {
     pub highlight: Option<String>,
     #[serde(default)]
     pub session: Option<String>,
+    #[serde(default)]
+    pub operation_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WalkthroughShareReceiptQuery {
+    pub operation_id: Option<String>,
+    pub probe: Option<u8>,
 }
 
 /// Remove one recorded guest, never replace the audience with a client-supplied list.
@@ -495,6 +504,64 @@ fn verify_walkthrough_share(input: &WalkthroughShareIn) -> MiniResult<()> {
     Ok(())
 }
 
+const WALKTHROUGH_SHARE_RECEIPT_MS: i64 = 86_400_000;
+
+fn valid_walkthrough_share_operation(operation: &str) -> bool {
+    (16..=80).contains(&operation.len())
+        && operation.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+}
+
+fn walkthrough_share_receipt_json(operation: &str, r: &WalkthroughShareReceipt) -> Value {
+    json!({"operationId": operation, "started": r.started, "expectedEpoch": r.epoch,
+        "head": r.revision, "stepSeq": r.step, "expiresAt": r.expires_at})
+}
+
+fn walkthrough_receipt_missing() -> MiniError {
+    MiniError::not_found("Walkthrough share receipt not found.")
+}
+
+fn walkthrough_receipt_room(
+    tx: &mut dyn Tx, user: &User, p: &RoomPath,
+) -> MiniResult<(Room, CollabEntryRow)> {
+    if !is_browser_walkthrough(p) {
+        return Err(walkthrough_receipt_missing());
+    }
+    let (room, roles) = open(tx, user, p)?;
+    if !perm::allowed(&roles, Perm::WriteCollab) {
+        return Err(walkthrough_receipt_missing());
+    }
+    let meta = tx.collab_entry(&room.key, "e", "meta")?
+        .filter(|meta| !meta.tomb && meta.by_user == user.id).ok_or_else(walkthrough_receipt_missing)?;
+    Ok((room, meta))
+}
+
+/// Check a historical acknowledgement without opening a writable room or exposing shared page data.
+pub fn read_walkthrough_share_receipt(
+    tx: &mut dyn Tx, user: &User, p: &RoomPath, q: WalkthroughShareReceiptQuery, epoch: i64,
+) -> MiniResult<Value> {
+    match (q.operation_id.as_deref(), q.probe) {
+        (Some(operation), None) if valid_walkthrough_share_operation(operation) => {
+            let (room, meta) = walkthrough_receipt_room(tx, user, p)?;
+            let receipt = tx.walkthrough_share_receipt(&room.key, &user.id, operation)?
+                .filter(|r| r.expires_at > now_ms() && meta.value.get("started").and_then(Value::as_i64) == Some(r.started))
+                .ok_or_else(walkthrough_receipt_missing)?;
+            if tx.collab_room_head(&room.key)?.is_none_or(|head| head < receipt.revision) {
+                return Err(walkthrough_receipt_missing());
+            }
+            Ok(walkthrough_share_receipt_json(operation, &receipt))
+        }
+        (None, Some(1)) => {
+            // A positive response through the real receipt path proves both Host routing and Portal support.
+            let (room, meta) = walkthrough_receipt_room(tx, user, p)?;
+            let started = meta.value.get("started").and_then(Value::as_i64)
+                .filter(|n| *n >= 0 && meta.value.get("ended").is_none()).ok_or_else(walkthrough_receipt_missing)?;
+            let head = tx.collab_room_head(&room.key)?.filter(|head| *head > 0).ok_or_else(walkthrough_receipt_missing)?;
+            Ok(json!({"walkthroughShareReceiptVersion": 1, "started": started, "expectedEpoch": epoch, "head": head}))
+        }
+        _ => Err(MiniError::invalid("Use a walkthrough share operation id or a capability probe, not both.")),
+    }
+}
+
 /// Publish the next explicitly reviewed page. The server computes its sequence, and never creates or reopens a room.
 pub fn share_walkthrough(
     tx: &mut dyn Tx, user: &User, p: &RoomPath, input: WalkthroughShareIn, epoch: i64,
@@ -503,6 +570,16 @@ pub fn share_walkthrough(
         expected_epoch: input.expected_epoch, expected_head: input.expected_head, started: input.started,
     }, epoch)?;
     verify_walkthrough_share(&input)?;
+    let decided_at = now_ms();
+    let operation = input.operation_id.as_deref();
+    if let Some(id) = operation {
+        if !valid_walkthrough_share_operation(id) {
+            return Err(MiniError::invalid("Enter a valid walkthrough share operation id."));
+        }
+        if tx.walkthrough_share_receipt(&room.key, &user.id, id)?.is_some_and(|r| r.expires_at > decided_at) {
+            return Err(super::conflict("This share operation was already recorded. Check its receipt."));
+        }
+    }
     let (previous_revision, seq) = match tx.collab_entry(&room.key, "e", "step")? {
         None => (0, 1),
         Some(previous) if !previous.tomb && previous.by_user == user.id => {
@@ -523,6 +600,12 @@ pub fn share_walkthrough(
     })?;
     if event.is_some() {
         answer["stepSeq"] = json!(seq);
+        if let Some(id) = operation {
+            let receipt = WalkthroughShareReceipt { started: input.started, epoch, revision: input.expected_head + 1,
+                step: seq, expires_at: decided_at + WALKTHROUGH_SHARE_RECEIPT_MS };
+            tx.insert_walkthrough_share_receipt(&room.key, &user.id, id, &receipt, decided_at)?;
+            answer["shareReceipt"] = walkthrough_share_receipt_json(id, &receipt);
+        }
     }
     Ok((answer, event))
 }

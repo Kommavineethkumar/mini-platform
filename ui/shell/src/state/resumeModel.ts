@@ -21,7 +21,7 @@ export function resumeSummary(info: ResumeInfo | null): ResumeSummary | null {
   const n = info.paneNames.length;
   let text = `Restored ${n} ${n === 1 ? "pane" : "panes"}: ${listPaneNames(info.paneNames)}`;
   if (info.pendingRequests > 0) text += ` · ${info.pendingRequests} ${info.pendingRequests === 1 ? "request is" : "requests are"} waiting for review`;
-  return { text, announcement: `${text}. Focus is on the active pane.` };
+  return { text, announcement: `${text}.` };
 }
 
 export interface ResumeVisibility { enabled: boolean; dismissed: boolean; info: ResumeInfo | null }
@@ -53,5 +53,5 @@ export function firstRunChoices(apps: readonly { id: string; name: string }[]): 
 
 /** Sentence for a saved layout that was just applied. */
 export function appliedSummary(name: string, paneNames: readonly string[]): string {
-  return paneNames.length ? `Applied layout “${name}”: ${listPaneNames(paneNames)}. Focus is on the active pane.` : `Applied layout “${name}”.`;
+  return paneNames.length ? `Applied layout “${name}”: ${listPaneNames(paneNames)}.` : `Applied layout “${name}”.`;
 }

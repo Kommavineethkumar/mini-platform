@@ -92,7 +92,13 @@ export function useConnect(initial: Partial<ConnectForm> | undefined, onDone: (m
   const [errs, setErrs] = useState<ReturnType<typeof validateConnect>>({});
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<ConnectFailure | undefined>();
-  const attempt = useRef<{ id: number; abort?: AbortController }>({ id: 0 });
+  const attempt = useRef<{ id: number; pending?: boolean; abort?: AbortController }>({ id: 0 });
+  const abandon = () => {
+    const { abort, id } = attempt.current;
+    attempt.current = { id: id + 1 };
+    abort?.abort();
+  };
+  useEffect(() => abandon, []);
   /** Wraps the fields, so focus can be moved to the first field, an invalid one, or the one an error names. */
   const root = useRef<HTMLDivElement>(null);
   const [focusReq, setFocusReq] = useState<{ n: number; field?: ConnectFailure["field"] | "invalid" | "first" }>({ n: 1, field: "first" });
@@ -114,14 +120,14 @@ export function useConnect(initial: Partial<ConnectForm> | undefined, onDone: (m
     setFailure(undefined);
   };
   const go = async () => {
-    if (attempt.current.id && busy) return;
+    if (attempt.current.pending) return;
     const e = validateConnect(f);
     setErrs(e);
     if (Object.keys(e).length) { askFocus("invalid"); return; }
     const body = connectBody(f);
     const id = attempt.current.id + 1;
     const abort = typeof AbortController === "undefined" ? undefined : new AbortController();
-    attempt.current = { id, abort };
+    attempt.current = { id, pending: true, abort };
     setFailure(undefined);
     setBusy(true);
     try {
@@ -141,13 +147,15 @@ export function useConnect(initial: Partial<ConnectForm> | undefined, onDone: (m
         if (failed.field) askFocus(failed.field);
       }
     } finally {
-      if (attempt.current.id === id) setBusy(false);
+      if (attempt.current.id === id) {
+        attempt.current = { id };
+        setBusy(false);
+      }
     }
   };
   /** Stop waiting; this cannot undo a recovery that already reached Portal. */
   const cancel = () => {
-    attempt.current.abort?.abort();
-    attempt.current = { id: attempt.current.id + 1 };
+    abandon();
     setBusy(false);
     if (f.mode === "recover") {
       setF((x) => ({ ...x, recoveryCode: "" }));

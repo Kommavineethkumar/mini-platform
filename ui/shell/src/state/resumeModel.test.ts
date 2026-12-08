@@ -14,9 +14,9 @@ describe("resumeSummary", () => {
     expect(resumeSummary(null)).toBeNull();
     expect(resumeSummary({ paneNames: [], pendingRequests: 3 })).toBeNull();
   });
-  it("announces the same sentence plus where focus is", () => {
+  it("announces the same sentence without claiming focus moved", () => {
     const s = resumeSummary({ paneNames: ["Browser"], pendingRequests: 0 })!;
-    expect(s.announcement.startsWith(s.text)).toBe(true);
+    expect(s.announcement).toBe(s.text + ".");
   });
 });
 
@@ -60,7 +60,7 @@ describe("first run", () => {
 
 describe("appliedSummary", () => {
   it("names the layout and its panes", () => {
-    expect(appliedSummary("Work", ["Browser", "Editor"])).toBe("Applied layout “Work”: Browser, Editor. Focus is on the active pane.");
+    expect(appliedSummary("Work", ["Browser", "Editor"])).toBe("Applied layout “Work”: Browser, Editor.");
     expect(appliedSummary("Empty", [])).toBe("Applied layout “Empty”.");
   });
 });

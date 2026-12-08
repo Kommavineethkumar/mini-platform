@@ -608,11 +608,12 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
       const arg = (cmd[2] ?? "").trim();
       // A skill of the same name wins (as it always has), and /compact stays the controller's own.
       const taken = name === "compact" || (name !== "goal" && name !== "resume" && usable(s.skills ?? []).some((k) => k.name === name));
+      const draftAtSubmit = fromBox ? c.draftRevision(convId) : undefined;
+      const editsAtSubmit = edits.current;
       const done = (keep = "") => {
-        // Only the typed text is the draft: a starter chip never touches it.
-        if (!fromBox) return;
+        if (!fromBox || edits.current !== editsAtSubmit || c.draftRevision(convId) !== draftAtSubmit) return;
         c.saveDraft(convId, keep);
-        if (ta.current && ta.current.value === submitted) { edits.current++; setText(keep); }
+        if (ta.current) { edits.current++; setText(keep); }
       };
       if (name === "schedule") { void c.send(submitted).then(sent => { if (sent) done(); }); return; }
       if (!taken && UI_COMMANDS.has(name)) {

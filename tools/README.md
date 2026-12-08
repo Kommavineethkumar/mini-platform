@@ -115,6 +115,18 @@ directory for `packageDir`. It receives the whole app (manifest, UI if present,
 and worker if declared) without clearing or writing the app's normal `dist/`.
 A bare Vite `--outDir` is rejected because it would move only the UI.
 
+### Headless storage rehearsal
+
+The dedicated example accepts only the harness's temporary profile and binds an
+ephemeral loopback port. It disables provider discovery, does not start app
+workers, and uses a test-only key file so the profile can reopen.
+
+```sh
+node tools/stage-app.mjs --app reader --out scratchpad/reader-rehearsal
+MINI_LOCAL_PACKAGES="$PWD/scratchpad/reader-rehearsal" cargo build -p mini-host --example rehearsal_host
+node tools/e2e/rehearsal-host-storage.mjs "$(node -p "require('./scratchpad/reader-rehearsal/receipt.json').sha256")"
+```
+
 ## Independent app release lifecycle (Prompt 4)
 
 ```sh

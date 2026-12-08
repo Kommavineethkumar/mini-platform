@@ -19,8 +19,9 @@ import {
   type Follower, type FollowerView, type Presenter, type WalkthroughInvite, type WalkthroughRoom,
 } from "../walkthroughRoom";
 import { walkthroughActive } from "./walkthroughState";
-import { savedInviteCandidates, savedPresentationSnapshot, savedShareReceipt, savedWalkthroughStatus, walkthroughBinding, walkthroughBindingKey, walkthroughCheckPath, walkthroughResumeStore,
-  type SavedPresentationFence, type SavedWalkthrough, type WalkthroughBinding } from "../walkthroughResume";
+import { confirmsWalkthroughShareSupport, exactWalkthroughShareStep, savedInviteCandidates, savedPresentationSnapshot, savedShareReceipt,
+  savedWalkthroughStatus, walkthroughBinding, walkthroughBindingKey, walkthroughCheckPath, walkthroughResumeStore, walkthroughShareCheckPath, walkthroughShareStore,
+  type PendingWalkthroughShare, type SavedPresentationFence, type SavedWalkthrough, type WalkthroughBinding } from "../walkthroughResume";
 
 /** How long a teammate's tab gets to open a step before it counts as one they cannot open. */
 const STEP_LOAD_MS = 20_000;
@@ -248,6 +249,8 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
   const clearPresence = () => { presence.current = undefined; setPresenceShown(false); };
   const [reviewEnd, setReviewEnd] = useState(false);
   const [presentationCanShare, setPresentationCanShare] = useState(false);
+  const [pendingShare, setPendingShare] = useState<PendingWalkthroughShare>();
+  const [pendingShareReady, setPendingShareReady] = useState(false);
   const [shareReview, setShareReview] = useState<SavedShareReview>();
   const [presentationGuests, setPresentationGuests] = useState<WalkthroughPerson[]>();
   const [presentationCanInvite, setPresentationCanInvite] = useState(false);
@@ -295,6 +298,8 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
         setPresentationFence(undefined);
         setReviewEnd(false);
         setPresentationCanShare(false);
+        setPendingShare(undefined);
+        setPendingShareReady(false);
         setShareReview(undefined);
         setPresentationGuests(undefined);
         setPresentationCanInvite(false);
@@ -309,6 +314,14 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
     void walkthroughResumeStore(mini.kv, binding, "presenter").read().then(
       (entry) => { if (presentationCurrent(binding)) setPresentation(entry); },
       () => { /* The saved reference could not be checked locally. */ },
+    );
+    void walkthroughShareStore(mini.kv, binding).read().then(
+      (entry) => {
+        if (presentationCurrent(binding)) { setPendingShare(entry); setPendingShareReady(true); }
+      },
+      () => {
+        if (presentationCurrent(binding)) setPresentationNote("Mini could not read the saved share check. Sharing is unavailable.");
+      },
     );
     return () => { presentationScopeActive.current = false; presence.current = undefined; off(); };
   }, [presenterBinding]);
@@ -367,7 +380,7 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
 
   async function reviewSavedShare() {
     const binding = presenterBinding, tab = activeTab.value;
-    if (!binding || !presentation || !presentationFence || !presentationCanShare ||
+    if (!binding || !presentation || !presentationFence || !presentationCanShare || !pendingShareReady || pendingShare ||
         !presentationCurrent(binding) || busy || savedAction.current || reviewEnd || shareReview || manageGuests) return;
     setPresentationNote("");
     if (tab?.private) { setPresentationNote("Private tabs are never shared in a walkthrough."); return; }
@@ -388,6 +401,40 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
       setShareReview({ visit, page: { url, title, ...(highlight ? { highlight } : {}) } });
     } catch {
       if (presentationCurrent(binding)) setPresentationNote("Mini could not verify the current page. Nothing was shared.");
+    } finally {
+      savedAction.current = false;
+      if (canConnect()) setSavedBusy(false);
+    }
+  }
+
+  async function checkPendingShare() {
+    const binding = presenterBinding, pending = pendingShare;
+    if (!binding || !pending || !presentationCurrent(binding) || savedAction.current || busy) return;
+    savedAction.current = true;
+    setSavedBusy(true);
+    setPresentationNote("");
+    try {
+      const local = walkthroughShareStore(mini.kv, binding);
+      const current = await local.read();
+      if (!presentationCurrent(binding)) return;
+      if (!current || JSON.stringify(current) !== JSON.stringify(pending)) {
+        setPendingShare(current);
+        setPresentationNote("The saved share changed or expired. Nothing was shared.");
+        return;
+      }
+      const result = await mini.request("GET", walkthroughShareCheckPath(binding, pending, pending.operationId));
+      if (!presentationCurrent(binding)) return;
+      const step = exactWalkthroughShareStep(result, pending);
+      if (step === undefined) {
+        setPresentationNote("Mini could not confirm this share. Nothing was sent again.");
+        return;
+      }
+      const cleared = await local.clear(pending).catch(() => false);
+      if (!presentationCurrent(binding)) return;
+      if (cleared) setPendingShare(undefined);
+      setPresentationNote(`Confirmed shared step ${step}. Nothing was sent again.`);
+    } catch {
+      if (presentationCurrent(binding)) setPresentationNote("Mini could not confirm this share. Nothing was sent again.");
     } finally {
       savedAction.current = false;
       if (canConnect()) setSavedBusy(false);
@@ -430,7 +477,7 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
     const binding = presenterBinding, exact = presentation, reviewed = presentationFence, page = shareReview, guest = guestReview;
     if (!binding || !exact || !presentationCurrent(binding) || savedAction.current || busy ||
         (action === "end" && (!reviewEnd || !reviewed)) ||
-        (action === "share" && (!page || !reviewed || !presentationCanShare)) ||
+        (action === "share" && (!page || !reviewed || !presentationCanShare || !pendingShareReady || pendingShare)) ||
         (action === "remove-guest" && (guest?.mode !== "remove" || !reviewed || !manageGuests || !presentationCanRemove)) ||
         (action === "invite-guest" && (guest?.mode !== "invite" || !reviewed || !manageGuests || !presentationCanInvite))) return;
     savedAction.current = true;
@@ -507,17 +554,55 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
         setPresentationNote("The saved presentation changed. Check the current reference.");
         return;
       }
-      if (action === "share" && (!page || !matchesSavedShareVisit(page.visit))) {
-        setPresentationNote("The page changed. Nothing was shared.");
+      if (action === "share" && page) {
+        const shareStore = walkthroughShareStore(mini.kv, binding);
+        const support = await mini.request("GET", walkthroughShareCheckPath(binding, exact)).catch(() => undefined);
+        if (!presentationCurrent(binding)) return;
+        if (!confirmsWalkthroughShareSupport(support, latest.fence)) {
+          setPresentationNote("Mini could not verify share recovery for this presentation. Check the presentation again. Nothing was shared.");
+          return;
+        }
+        const stillCurrent = () => presentationCurrent(binding) && matchesSavedShareVisit(page.visit);
+        if (!stillCurrent()) { setPresentationNote("The page changed. Nothing was shared."); return; }
+        const pending = await shareStore.reserve(exact, latest.fence, stillCurrent);
+        if (!pending) {
+          const currentPending = await shareStore.read();
+          if (presentationCurrent(binding)) {
+            setPendingShare(currentPending);
+            setPresentationNote(currentPending ? "Check the previous share first. Nothing was shared."
+              : "Mini could not reserve a share check. Nothing was shared.");
+          }
+          return;
+        }
+        const savedBeforeSend = await local.read().catch(() => undefined);
+        if (!stillCurrent() || JSON.stringify(savedBeforeSend) !== JSON.stringify(exact)) {
+          const cleared = await shareStore.clear(pending).catch(() => false);
+          if (presentationCurrent(binding)) {
+            setPendingShare(cleared ? undefined : pending);
+            setPresentationNote("The page or saved presentation changed. Nothing was shared.");
+          }
+          return;
+        }
+        setPendingShare(pending);
+        triedWrite = true;
+        const result = await mini.request<{ shareReceipt?: unknown }>("POST", walkthroughCheckPath(binding, exact, "walkthrough-share"),
+          { ...latest.fence, ...page.page, operationId: pending.operationId });
+        if (!presentationCurrent(binding)) return;
+        const step = exactWalkthroughShareStep(result?.shareReceipt, pending);
+        if (step === undefined || step !== savedShareReceipt(result, latest.fence)) {
+          setPresentationNote("Mini could not confirm this share. Check the recorded share before trying again.");
+          return;
+        }
+        const cleared = await shareStore.clear(pending).catch(() => false);
+        if (presentationCurrent(binding)) {
+          if (cleared) setPendingShare(undefined);
+          setPresentationNote(`Shared step ${step}.`);
+        }
         return;
       }
       triedWrite = true;
-      let sharedStep: number | undefined;
       try {
-        if (action === "share" && page) {
-          const response = await mini.request("POST", walkthroughCheckPath(binding, exact, "walkthrough-share"), { ...latest.fence, ...page.page });
-          sharedStep = savedShareReceipt(response, latest.fence);
-        } else if ((action === "remove-guest" || action === "invite-guest") && guest) {
+        if ((action === "remove-guest" || action === "invite-guest") && guest) {
           const route = action === "remove-guest" ? "walkthrough-remove-guest" : "walkthrough-invite";
           await mini.request("POST", walkthroughCheckPath(binding, exact, route), { ...latest.fence, guestId: guest.person.id });
         } else {
@@ -535,11 +620,7 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
       }
       const result = savedPresentationSnapshot(currentRoom, binding, exact);
       const ended = result.status === "ended";
-      if (action === "share") {
-        setPresentationNote(sharedStep === undefined
-          ? "Mini could not confirm this share. Check the saved presentation before trying again."
-          : `Shared step ${sharedStep}.${ended ? " The presentation has since ended." : ""}`);
-      } else if (action === "remove-guest" && guest) {
+      if (action === "remove-guest" && guest) {
         setPresentationNote(ended ? endedNote
           : result.guests && !result.guests.some((p) => p.id === guest.person.id)
             ? `${guest.label} is no longer listed as an invited guest.`
@@ -554,11 +635,12 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
       }
     } catch {
       if (presentationCurrent(binding)) setPresentationNote(triedWrite
-        ? action === "share" ? "Mini could not confirm this share. Check the saved presentation before trying again."
+        ? action === "share" ? "Mini could not confirm this share. Check the recorded share before trying again."
         : action === "remove-guest" ? "Mini could not confirm removal. Check the invited guests before trying again."
         : action === "invite-guest" ? "Mini could not confirm the invitation. Check the invited guests before trying again."
         : "Mini could not confirm whether the presentation ended. Check it again before retrying."
         : action === "forget" ? "Mini could not forget the saved presentation."
+        : action === "share" ? "Mini could not prepare the share safely. Nothing was shared."
         : "Mini could not verify the saved presentation. Nothing was opened.");
     } finally {
       savedAction.current = false;
@@ -689,6 +771,9 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
           {canResume && <Button kind="primary" disabled={savedBusy || busy} onClick={() => void doSaved("resume")}>Resume paused</Button>}
           <Button disabled={savedBusy || busy} onClick={() => void doSaved("forget")}>Forget saved walkthrough</Button>
         </section>}
+        {pendingShare && <section aria-label="Unconfirmed walkthrough share">
+          <Button disabled={savedBusy || busy} onClick={() => void checkPendingShare()}>Check recorded share</Button>
+        </section>}
         {presentation && <section aria-label="Saved presentation" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-2)" }}>
           <span>Saved presentation from this project</span>
           <Button disabled={savedBusy || busy} onClick={() => void doPresentation("check")}>Check saved presentation</Button>
@@ -700,7 +785,7 @@ export function WalkthroughDialog({ onClose }: { onClose: () => void }) {
             <Button disabled={savedBusy || busy} onClick={() => void changeSavedPresence("leave")}>Show I’m away</Button>
           </>}
           {presentationFence && !reviewEnd && !shareReview && !manageGuests && <Button disabled={savedBusy || busy} onClick={() => setReviewEnd(true)}>Review ending presentation</Button>}
-          {presentationFence && presentationCanShare && !reviewEnd && !shareReview && !manageGuests && <Button disabled={savedBusy || busy} onClick={() => void reviewSavedShare()}>Review sharing current page</Button>}
+          {presentationFence && presentationCanShare && pendingShareReady && !pendingShare && !reviewEnd && !shareReview && !manageGuests && <Button disabled={savedBusy || busy} onClick={() => void reviewSavedShare()}>Review sharing current page</Button>}
           {presentationFence && (presentationCanInvite || !!presentationGuests?.length) && !reviewEnd && !shareReview &&
             <Button disabled={savedBusy || busy} onClick={() => {
               setManageGuests(!manageGuests); setGuestReview(undefined); setGuestQuery(""); setCandidateList(undefined);

@@ -12,7 +12,7 @@ mod p59_escalation;
 mod workspace_access;
 mod project_access_request;
 
-use super::{Backend, CountTable, OrgTaskQuery, PacketReservation, PacketRevision, PreparedPacket, PlaybookRef, PlaybookRow, PlaybookSuccessor, PortfolioDependency, PortfolioReview, PortfolioRow, PortfolioShare, RolloutPromotionOutcome, Tx};
+use super::{Backend, CountTable, OrgTaskQuery, PacketReservation, PacketRevision, PreparedPacket, PlaybookRef, PlaybookRow, PlaybookSuccessor, PortfolioDependency, PortfolioReview, PortfolioRow, PortfolioShare, RolloutPromotionOutcome, Tx, WalkthroughShareReceipt};
 use crate::model::*;
 use super::review_coverage::{CoverageScope, ReviewCoverageTx};
 use crate::tasks::{Board, Column, TaskComment, TaskRow};
@@ -1478,6 +1478,16 @@ ON rollout_promotion_attempt_outcomes(rollout_id) WHERE recorded=1;
 CREATE TRIGGER IF NOT EXISTS rollout_promotion_attempt_outcome_immutable
 BEFORE UPDATE ON rollout_promotion_attempt_outcomes
 BEGIN SELECT RAISE(ABORT, 'rollout promotion attempt outcome is immutable'); END;
+"# },
+    Migration { name: "walkthrough_share_receipts", hooks: &[], sql: r#"
+CREATE TABLE IF NOT EXISTS walkthrough_share_receipts(
+  org_id TEXT NOT NULL, scope_kind TEXT NOT NULL, scope_id TEXT NOT NULL, app_id TEXT NOT NULL, room TEXT NOT NULL,
+  actor_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, operation_id TEXT NOT NULL,
+  started INTEGER NOT NULL, portal_epoch INTEGER NOT NULL, revision INTEGER NOT NULL, step INTEGER NOT NULL, expires_at INTEGER NOT NULL,
+  PRIMARY KEY(org_id, scope_kind, scope_id, app_id, room, actor_id, operation_id),
+  FOREIGN KEY(org_id, scope_kind, scope_id, app_id, room)
+    REFERENCES collab_rooms(org_id, scope_kind, scope_id, app_id, room) ON DELETE CASCADE);
+CREATE INDEX IF NOT EXISTS walkthrough_share_receipt_expiry ON walkthrough_share_receipts(expires_at);
 "# },
     Migration { name: "workspace_access_requests", hooks: &[], sql: workspace_access::SCHEMA },
     // A removed teammate asking to be let back into a project, and the notices they have put away (service::project_access).
@@ -7016,6 +7026,24 @@ impl Tx for SqliteTx<'_> {
                user_id = excluded.user_id,
                email = excluded.email",
             params![row.org_id, row.provider_issuer, row.subject, row.user_id, row.email, row.created_at],
+        )?;
+        Ok(())
+    }
+
+    fn walkthrough_share_receipt(&mut self, k: &CollabRoomKey, actor: &str, operation: &str) -> MiniResult<Option<WalkthroughShareReceipt>> {
+        self.one(
+            &format!("SELECT started, portal_epoch, revision, step, expires_at FROM walkthrough_share_receipts WHERE {COLLAB_ROOM_WHERE} AND actor_id = ?6 AND operation_id = ?7"),
+            params![k.org_id, k.scope_kind, k.scope_id, k.app_id, k.room, actor, operation],
+            |r| Ok(WalkthroughShareReceipt { started: r.get(0)?, epoch: r.get(1)?, revision: r.get(2)?, step: r.get(3)?, expires_at: r.get(4)? }),
+        )
+    }
+
+    fn insert_walkthrough_share_receipt(&mut self, k: &CollabRoomKey, actor: &str, operation: &str, r: &WalkthroughShareReceipt, now: i64) -> MiniResult<()> {
+        self.exec("DELETE FROM walkthrough_share_receipts WHERE expires_at <= ?1", params![now])?;
+        self.exec(
+            "INSERT INTO walkthrough_share_receipts(org_id, scope_kind, scope_id, app_id, room, actor_id, operation_id, started, portal_epoch, revision, step, expires_at)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
+            params![k.org_id, k.scope_kind, k.scope_id, k.app_id, k.room, actor, operation, r.started, r.epoch, r.revision, r.step, r.expires_at],
         )?;
         Ok(())
     }
