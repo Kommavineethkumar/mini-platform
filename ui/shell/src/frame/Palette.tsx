@@ -335,7 +335,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     const opener = standalone ? null : focusOrigin();
     input.current?.focus();
     // A pop-up that replaced the palette (D-30: the two never share the screen) has the keyboard now: leave it there.
-    return () => { if (!popups()?.count) returnFocus(opener); };
+    // The pop-up was opened from the palette, whose field it recorded as its opener: it gives focus back to where the person was.
+    return () => { const m = popups(); if (m?.count) m.adoptTrigger(opener, (t) => !!root.current?.contains(t as unknown as Node)); else returnFocus(opener); };
   }, []);
   // The one in-flight (or last) full-list request: a slim row picked before the list lands waits on it instead of asking again.
   const fullList = useRef<Promise<ActionInfo[]> | null>(null);
