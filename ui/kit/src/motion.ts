@@ -45,21 +45,24 @@ const listeners = new Set<(p: MotionPref) => void>();
 export function onMotion(f: (p: MotionPref) => void): () => void { listeners.add(f); return () => listeners.delete(f); }
 
 /**
- * Mark this document as hidden (<html data-frame="hidden">) or shown, so tokens.css can stop loops nobody can see.
+ * Mark this document as hidden (<html data-frame-hidden>) or shown, so tokens.css can stop loops nobody can see.
  * A frame the shell keeps alive off screen still reports itself visible, so the shell's word is needed too.
+ * This has its own attribute: `data-frame` on the shell's root names the theme pack's frame (lamp, ruler, ...), and
+ * hiding the window must never overwrite or remove it.
  */
+export const FRAME_HIDDEN_ATTR = "data-frame-hidden";
 export function applyFrameHidden(hidden: boolean, doc: Document | undefined = typeof document === "undefined" ? undefined : document): void {
   let el: HTMLElement | undefined;
   try { el = doc?.documentElement; } catch { el = undefined; }
   if (!el || typeof el.setAttribute !== "function") return;
   const was = frameHidden(doc);
-  if (hidden) el.setAttribute("data-frame", "hidden"); else el.removeAttribute("data-frame");
+  if (hidden) el.setAttribute(FRAME_HIDDEN_ATTR, ""); else el.removeAttribute(FRAME_HIDDEN_ATTR);
   if (was !== hidden) frameListeners.forEach((f) => { f(hidden); });
 }
 
-/** True while this document is marked hidden (<html data-frame="hidden">): parked by the shell or in a hidden window. */
+/** True while this document is marked hidden (<html data-frame-hidden>): parked by the shell or in a hidden window. */
 export function frameHidden(doc: Document | undefined = typeof document === "undefined" ? undefined : document): boolean {
-  try { return doc?.documentElement?.getAttribute?.("data-frame") === "hidden"; } catch { return false; }
+  try { return doc?.documentElement?.getAttribute?.(FRAME_HIDDEN_ATTR) != null; } catch { return false; }
 }
 
 const frameListeners = new Set<(hidden: boolean) => void>();
