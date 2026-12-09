@@ -2159,6 +2159,7 @@ mod tests {
             view: None,
             reads: None,
             card: None,
+            preview: None,
         }
     }
 

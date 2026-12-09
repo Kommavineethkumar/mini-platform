@@ -497,6 +497,7 @@ fn with_migrate_action(next: &InstalledApp, limit: Duration) -> InstalledApp {
         view: None,
         reads: None,
         card: None,
+        preview: None,
     });
     app
 }

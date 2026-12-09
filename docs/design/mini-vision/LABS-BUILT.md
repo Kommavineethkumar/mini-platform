@@ -319,7 +319,7 @@ From a design post: a window manager whose windows stand on one canvas, with an 
 
 ### The bar knows the pane (rank 10), app previews
 
-- An app's action can carry a `preview` (`sdk/types/actionPreview.ts`, contract cases in `sdk/js/contract/action-preview.cases.json`, CONTRACT.md "Action previews"); ⌘K shows it under the row (`frame/palette/appPreview.ts`). Notes declares previews on create, search and update. The Rust host drops `preview` for now, so a running Mini shows it only once crates' manifest types carry it.
+- An app's action can carry a `preview` (`sdk/types/actionPreview.ts`, contract cases in `sdk/js/contract/action-preview.cases.json`, CONTRACT.md "Action previews"); ⌘K shows it under the row (`frame/palette/appPreview.ts`). Notes declares previews on create, search and update. The Rust host keeps `preview` (`mini_contract::action_preview`, the same cases), so `GET /api/v1/actions` and app rows carry it and a running Mini shows it; an invalid preview is dropped when the manifest is read, never failing the install.
 - Not built: Copy as call on Settings rows (Mini has no settings command line to show).
 
 ### The bar knows the pane, the remaining search flows
