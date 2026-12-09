@@ -556,3 +556,54 @@ test('anchor: armed, names the control the person just pressed, or the one frame
   assert.equal(ask().kind, 'none', 'disarmed forgets the press');
   w.happyDOM.abort();
 });
+
+test('anchor: the outline is renewed while its request waits, and a yes turns it into a small mark that stays until cleared', async () => {
+  const html = `<!doctype html><body><button id="join">Join with camera</button><iframe id="v" src="https://video.example/embed"></iframe></body>`;
+  const { w, doc, api } = page(html);
+  const at = (id, left, top) => { doc.getElementById(id).getBoundingClientRect = () => ({ left, top, right: left + 120, bottom: top + 30, width: 120, height: 30, x: left, y: top }); };
+  at('join', 10, 20); at('v', 10, 100);
+  const press = (id) => { const e = new w.PointerEvent('pointerdown', { bubbles: true, composed: true }); Object.defineProperty(e, 'isTrusted', { value: true }); doc.getElementById(id).dispatchEvent(e); };
+  const layers = () => [...doc.documentElement.children].filter((e) => e.style.zIndex === '2147483647');
+  api.anchor({ arm: true });
+  press('join');
+  assert.equal(api.anchor({ origin: 'https://shop.test', pressedWithin: 1500, draw: true, key: 'r1' }).kind, 'element');
+  // Long after the press, the same key renews the outline and answers where it is, without looking for anything new.
+  const realNow = Date.now;
+  Date.now = () => realNow() + 60000;
+  try {
+    const r = api.anchor({ origin: 'https://shop.test', pressedWithin: 0, draw: true, key: 'r1' });
+    assert.equal(r.kind, 'element');
+    assert.equal(r.renewed, true);
+    assert.equal(r.name, 'Join with camera');
+    Date.now = () => realNow() + 120000;
+    assert.equal(api.anchor({ origin: 'https://shop.test', pressedWithin: 0, draw: true, key: 'r1' }).renewed, true, 'renewed again: 65 s from the last renewal');
+  } finally { Date.now = realNow; }
+  assert.equal(api.anchor({ origin: 'https://shop.test', pressedWithin: 0, draw: true, key: 'other' }).kind, 'none', 'another key renews nothing');
+  assert.equal(layers().length, 1);
+  // A yes: the outline becomes the mark, one glyph per permission.
+  const m = api.anchor({ origin: 'https://shop.test', pressedWithin: 0, draw: true, key: 'mark:camera+microphone:r1' });
+  assert.equal(m.marked, true);
+  assert.equal(m.kind, 'element');
+  assert.equal(layers().length, 1, 'the outline went; the mark is its own layer');
+  assert.equal(layers()[0].getAttribute('aria-hidden'), 'true');
+  assert.equal(layers()[0].style.pointerEvents, 'none');
+  assert.equal(api.anchor({ origin: 'https://shop.test', draw: true, key: 'mark:camera:r1' }).kind, 'none', 'no outline left to mark');
+  // A new outline for the next request leaves the mark.
+  press('join');
+  api.anchor({ origin: 'https://shop.test', pressedWithin: 1500, draw: true, key: 'r2' });
+  assert.equal(layers().length, 2);
+  assert.equal(api.anchor({ clear: true, key: 'r2' }).cleared, 1);
+  assert.equal(layers().length, 1, 'clearing an outline leaves the mark');
+  assert.equal(api.anchor({ clear: true, key: 'mark:r1' }).cleared, 1);
+  assert.equal(layers().length, 0);
+  // A frame is outlined but never marked; a clear with no key takes everything down.
+  api.anchor({ origin: 'https://video.example', draw: true, key: 'r3' });
+  assert.equal(api.anchor({ origin: 'https://video.example', draw: true, key: 'mark:camera:r3' }).kind, 'none');
+  press('join');
+  api.anchor({ origin: 'https://shop.test', pressedWithin: 1500, draw: true, key: 'r4' });
+  api.anchor({ origin: 'https://shop.test', draw: true, key: 'mark:geolocation:r4' });
+  assert.equal(layers().length, 1);
+  assert.equal(api.anchor({ clear: true }).cleared, 1);
+  assert.equal(layers().length, 0);
+  w.happyDOM.abort();
+});

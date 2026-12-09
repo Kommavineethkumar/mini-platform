@@ -5,8 +5,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Field, Icon, MenuItem, Pill } from "@mini/kit";
 import { ASK_GUARD_MS, embeddedAsker, originLabel, originParts, permissionKey, permissionPhrase, permissionsPhrase, siteOfAddress, type AuthPrompt, type DialogPrompt, type FilePrompt, type PermissionPrompt, type TaskTab } from "../core/prompts";
 import { askWhereOn, forgetTaskAnswer, noteTaskAnswer, taskAnswersOf } from "../askWhere";
-import { ASK_ANCHOR_FRESH_MS, anchorLine, anchorTip, cardAt, engineAnswered, locateScript, measureScript, permissionsOfKey, readAnchor, readMeasured, type AskAnchor } from "../core/askAnchor";
-import { keepPageMark, keptPageMark } from "../askPageMarks";
+import { ASK_ANCHOR_FRESH_MS, anchorLine, anchorTip, cardAt, engineAnswered, locateScript, measureScript, permissionsOfKey, readAnchor, readMeasured, readRenewed, type AskAnchor } from "../core/askAnchor";
+import { keepPageMark, keptPageMark, noteYes } from "../askPageMarks";
 import { authHost } from "../core/url";
 import { grantFor, rememberAnswer, settlePrompt } from "../live";
 import { wv, type AnchorArgs } from "../webview";
@@ -23,7 +23,7 @@ const failed = (what: string) => (e: unknown) => mini.ui.toast(`${what} ${(e as 
  * Labs switch `labsAskWhere` on it is the AskWhere card instead: three answers, under the address the request came from.
  */
 export function PermissionBar(props: { prompt: PermissionPrompt; extra: number; privateTab: boolean; profile?: string; canRemember?: boolean; tab?: TaskTab; evalPage?: PageEval; anchorPage?: PageAnchor }) {
-  return askWhereOn.value ? <AskWhere prompt={props.prompt} extra={props.extra} tab={props.tab} evalPage={props.evalPage} anchorPage={props.anchorPage} /> : <PermissionBarClassic {...props} />;
+  return askWhereOn.value ? <AskWhere prompt={props.prompt} extra={props.extra} tab={props.tab} privateTab={props.privateTab} evalPage={props.evalPage} anchorPage={props.anchorPage} /> : <PermissionBarClassic {...props} />;
 }
 
 function PermissionBarClassic({ prompt, extra, privateTab, profile, canRemember = !privateTab }: { prompt: PermissionPrompt; extra: number; privateTab: boolean; profile?: string; canRemember?: boolean }) {
@@ -109,28 +109,32 @@ function usePageAnchor(ref: { current: HTMLElement | null }, prompt: PermissionP
     const prior = keptPageMark(prompt.requestId);
     if (prior?.anchor) {
       const found = prior.anchor;
-      // Measured again where the page script can; an outline the engine drew is shown where it was found.
-      if (run) run(measureScript(prompt.requestId)).then((raw) => show(readMeasured(raw, found))).catch(() => {});
+      // Measured again through the path that drew it: the engine renews its own outline and says where it is now (round
+      // fourteen); the page script measures its own.
+      if (prior.by === "engine" && anchorPage) anchorPage({ origin: prompt.origin, pressedWithin: 0, draw: true, key: prompt.requestId }).then((raw) => show(readRenewed(raw, found))).catch(() => show(found));
+      else if (run) run(measureScript(prompt.requestId)).then((raw) => show(readMeasured(raw, found))).catch(() => {});
       else show(found);
     } else {
       // A card drawn again with nothing found the first time looks only for an embedded frame: the gesture is past.
       const age = Date.now() - prompt.at;
       const gesture = !prior && age <= ASK_ANCHOR_FRESH_MS;
-      const clearEngine = anchorPage ? () => anchorPage({ clear: true, key: prompt.requestId }) : undefined;
       // The engine's page layer first, where it is armed: it knows the control the person pressed, read from trusted presses
       // in the page's isolated world. The page-script guess is the fallback.
+      let by: "engine" | "page" | undefined;
       const find = async (): Promise<unknown> => {
         if (anchorPage) {
           try {
             const r = await anchorPage({ origin: prompt.origin, pressedWithin: gesture ? age + ASK_ANCHOR_FRESH_MS : 0, draw: true, key: prompt.requestId });
-            if (engineAnswered(r)) return r;
+            if (engineAnswered(r)) { by = "engine"; return r; }
           } catch { /* an engine without the op: the page script below */ }
         }
-        return run ? run(locateScript(prompt.origin, prompt.requestId, { gesture, draw: true })) : null;
+        if (!run) return null;
+        by = "page";
+        return run(locateScript(prompt.origin, prompt.requestId, { gesture, draw: true }));
       };
       find().then((raw) => {
         const a = readAnchor(raw);
-        keepPageMark(prompt.requestId, a, run, clearEngine);
+        keepPageMark(prompt.requestId, a, { ...(by ? { by } : {}), ...(run ? { run } : {}), ...(anchorPage ? { engine: anchorPage } : {}), origin: prompt.origin });
         show(a);
       }).catch(() => {});
     }
@@ -155,9 +159,10 @@ function usePageAnchor(ref: { current: HTMLElement | null }, prompt: PermissionP
  * names both sites and makes no answer the primary one: the page you are on is not the one asking. When one request covers
  * several permissions (camera and microphone), the card names them all, because the answer applies to all of them.
  * Second step: where the page can tell (usePageAnchor), the card points at what asked, the control just used or the embedded
- * frame, which is outlined on the page while the request waits; the answers stay exactly the same.
+ * frame, which is outlined on the page while the request waits; the answers stay exactly the same. Round fourteen: a yes leaves
+ * a small mark on that button for as long as the yes lasts (askPageMarks.ts), never on a private tab.
  */
-export function AskWhere({ prompt, extra, tab, evalPage, anchorPage }: { prompt: PermissionPrompt; extra: number; tab?: TaskTab; evalPage?: PageEval; anchorPage?: PageAnchor }) {
+export function AskWhere({ prompt, extra, tab, privateTab = false, evalPage, anchorPage }: { prompt: PermissionPrompt; extra: number; tab?: TaskTab; privateTab?: boolean; evalPage?: PageEval; anchorPage?: PageAnchor }) {
   const ref = useRef<HTMLDivElement>(null);
   const done = useRef(false);
   const x = useAddressAnchor(ref);
@@ -180,8 +185,11 @@ export function AskWhere({ prompt, extra, tab, evalPage, anchorPage }: { prompt:
     if (a !== "deny" && !armedRef.current) return;
     done.current = true;
     const allow = a !== "deny";
-    settlePrompt(prompt.requestId, ASK_OUTCOME[a]);
+    // A yes leaves a small mark on the button that asked, for as long as the yes lasts (askPageMarks.ts); never on a private tab.
+    // The task's answer is noted before the request settles, so the mark's task is already there when the outline turns into it.
+    if (allow) noteYes(prompt.requestId, { scope: a === "task" ? "task" : "once", tabId: taskTab.id, url: taskTab.url, origin: prompt.origin, permission: permissionKey(prompt), private: privateTab });
     if (a !== "once") noteTaskAnswer(taskTab, prompt.origin, permissionKey(prompt), a === "task" ? "allow" : "deny");
+    settlePrompt(prompt.requestId, ASK_OUTCOME[a]);
     await wv.answerPermission(prompt.wvId, prompt.requestId, allow).catch(failed("The page didn't get your answer."));
   };
   useEffect(() => {

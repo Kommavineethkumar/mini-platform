@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 // Labs, Ask from where it asked, second step (core/askAnchor.ts): the page script that finds what asked (the control just used, or
 // the one embedded frame from the asking origin) and outlines it, run here in a real DOM; and the pure rules around it.
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { ASK_ATTR, anchorLine, anchorTip, cardAt, clearScript, engineAnswered, locateScript, markLabel, markPermissions, measureScript, normaliseOrigin, permissionIcon, permissionsOfKey, readAnchor, readMeasured, tidyName } from "./askAnchor";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ASK_ATTR, ASK_MARK_ATTR, ASK_RING_TTL_MS, anchorLine, clearMarkScript, markClearKey, markGlyph, markKey, markPerms, markScript, readRenewed, renewScript, anchorTip, cardAt, clearScript, engineAnswered, locateScript, markLabel, markPermissions, measureScript, normaliseOrigin, permissionIcon, permissionsOfKey, readAnchor, readMeasured, tidyName } from "./askAnchor";
 
 const run = (script: string): any => (0, eval)(script);
 const at = (el: Element, b: { x: number; y: number; w: number; h: number }) => {
@@ -18,7 +18,7 @@ beforeEach(() => {
   document.body.innerHTML = "";
   setActivation(undefined);
 });
-afterEach(() => { document.querySelectorAll(`[${ASK_ATTR}]`).forEach((n) => n.remove()); });
+afterEach(() => { document.querySelectorAll(`[${ASK_ATTR}],[${ASK_MARK_ATTR}]`).forEach((n) => n.remove()); vi.restoreAllMocks(); });
 
 describe("locateScript, in the page", () => {
   it("names the focused button the person just used, outlines it, and the outline goes with clearScript", () => {
@@ -130,6 +130,88 @@ describe("the mark on the page's own button, round thirteen", () => {
     expect(readMeasured({ kind: "element", box: { x: 1, y: 1, w: 5, h: 5 }, vw: 100, vh: 100 }, found)).toBeNull();
     expect(readMeasured({ kind: "kept", box: { x: 1, y: 1, w: 5, h: 5 }, vw: 100, vh: 100 }, found)).toMatchObject({ kind: "frame", box: { x: 1 } });
     expect(readMeasured(null, found)).toBeNull();
+  });
+});
+
+describe("round fourteen: held past 65 s, and the mark a yes leaves", () => {
+  const join = () => {
+    const b = at(document.body.appendChild(Object.assign(document.createElement("button"), { textContent: "Join with camera" })), { x: 100, y: 200, w: 120, h: 32 });
+    (b as HTMLButtonElement).focus();
+    return b;
+  };
+
+  it("an outline lapses after 65 s on its own, but renewing it while the request waits keeps it", () => {
+    const base = Date.now();
+    const now = vi.spyOn(Date, "now").mockReturnValue(base);
+    join();
+    const found = readAnchor(run(locateScript("https://meet.example.com", "r1", { gesture: true, draw: true })))!;
+    now.mockReturnValue(base + 60_000);
+    expect(run(renewScript("r1"))).toBe(true);
+    expect(run(renewScript("r2"))).toBe(false);
+    now.mockReturnValue(base + 120_000);
+    expect(readMeasured(run(measureScript("r1")), found)).toMatchObject({ kind: "element", name: "Join with camera" });
+    // Not renewed again: it goes once 65 s have passed since the last renewal.
+    now.mockReturnValue(base + 60_000 + ASK_RING_TTL_MS + 1);
+    expect(readMeasured(run(measureScript("r1")), found)).toBeNull();
+    expect(run(renewScript("r1"))).toBe(false);
+  });
+
+  it("a yes turns the outline into a small mark with one glyph per permission; the outline goes", () => {
+    join();
+    run(locateScript("https://meet.example.com", "r1", { gesture: true, draw: true }));
+    expect(run(markScript("r1", ["camera", "microphone"], { once: false }))).toBe(true);
+    expect(document.querySelector(`[${ASK_ATTR}]`)).toBeNull();
+    const mark = document.querySelector(`[${ASK_MARK_ATTR}]`) as HTMLElement;
+    expect(mark.getAttribute(ASK_MARK_ATTR)).toBe("r1");
+    expect(mark.getAttribute("aria-hidden")).toBe("true");
+    expect(mark.style.pointerEvents).toBe("none");
+    // A same-document move keeps a task's mark; the page going takes it.
+    history.pushState({}, "", "/room/2");
+    window.dispatchEvent(new Event("hashchange"));
+    expect(document.querySelector(`[${ASK_MARK_ATTR}]`)).not.toBeNull();
+    expect(run(clearMarkScript("r2"))).toBe(0);
+    expect(run(clearMarkScript("r1"))).toBe(1);
+    history.replaceState({}, "", "/room");
+  });
+
+  it("Allow once: the mark goes when the page navigates, same-document moves included; and when the button leaves", () => {
+    join();
+    run(locateScript("https://meet.example.com", "r1", { gesture: true, draw: true }));
+    run(markScript("r1", ["camera"], { once: true }));
+    window.dispatchEvent(new Event("popstate"));
+    expect(document.querySelector(`[${ASK_MARK_ATTR}]`)).toBeNull();
+    join();
+    run(locateScript("https://meet.example.com", "r2", { gesture: true, draw: true }));
+    run(markScript("r2", ["camera"], { once: false }));
+    window.dispatchEvent(new Event("pagehide"));
+    expect(document.querySelector(`[${ASK_MARK_ATTR}]`)).toBeNull();
+  });
+
+  it("draws nothing for a frame or when the outline is gone", () => {
+    expect(run(markScript("nothing", ["camera"], { once: true }))).toBe(false);
+    const f = iframe("https://video.example.net/embed");
+    at(document.body.appendChild(f), { x: 10, y: 10, w: 300, h: 200 });
+    run(locateScript("https://video.example.net", "r1", { gesture: false, draw: true }));
+    expect(run(markScript("r1", ["camera"], { once: true }))).toBe(false);
+    expect(document.querySelector(`[${ASK_MARK_ATTR}]`)).toBeNull();
+  });
+
+  it("the engine's key and glyphs: cleaned permissions, at most three, and no key past 80 characters", () => {
+    expect(markPerms("camera+microphone")).toEqual(["camera", "microphone"]);
+    expect(markPerms("Camera+camera+geo_location+x1+notifications")).toEqual(["camera", "geolocation", "x"]);
+    expect(markKey("r1", ["camera", "microphone"])).toBe("mark:camera+microphone:r1");
+    expect(markKey("r1", [])).toBe("mark:allowed:r1");
+    expect(markKey("r".repeat(80), ["camera"])).toBeNull();
+    expect(markClearKey("r1")).toBe("mark:r1");
+    expect(markGlyph("location")).toBe(markGlyph("geolocation"));
+    expect(markGlyph("midi")).toBe(markGlyph("allowed"));
+  });
+
+  it("readRenewed takes the engine's renewal as the anchor found earlier, at its box now", () => {
+    const found = { kind: "element" as const, box: { x: 0, y: 0, w: 10, h: 10 }, name: "Start video", vw: 100, vh: 100 };
+    expect(readRenewed({ kind: "element", box: { x: 5, y: 6, w: 10, h: 10 }, name: "other", vw: 100, vh: 100, renewed: true }, found)).toMatchObject({ name: "Start video", box: { x: 5, y: 6 } });
+    expect(readRenewed({ kind: "none", vw: 100, vh: 100 }, found)).toBeNull();
+    expect(readRenewed(undefined, found)).toBeNull();
   });
 });
 

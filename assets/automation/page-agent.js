@@ -1524,13 +1524,29 @@
   var ASK_PRESSED_MAX = 5000;
   var ASK_RING_MS = 65000;
   var ASK_CONTROL = 'button,a[href],input,select,textarea,summary,label,[role=button],[role=link],[role=menuitem],[role=menuitemcheckbox],[role=menuitemradio],[role=switch],[role=checkbox],[role=radio],[role=tab],[role=option]';
-  var askState = { armed: false, el: null, at: 0, ring: null };
+  var askState = { armed: false, el: null, at: 0, ring: null, marks: {} };
+  // The mark a yes leaves on the button (key `mark:<permissions>:<outline key>`): the same glyphs the Browser's page-script path
+  // draws (apps/browser/src/core/askAnchor.ts), in a 16 px box.
+  var ASK_GLYPHS = {
+    camera: 'M2 5.2h7.6v5.6H2zM9.6 7.2l4-2.2v6l-4-2.2',
+    microphone: 'M6 3.8a2 2 0 0 1 4 0v3.6a2 2 0 0 1-4 0zM3.6 7.6a4.4 4.4 0 0 0 8.8 0M8 12v2',
+    geolocation: 'M8 14s4.4-4 4.4-7.4a4.4 4.4 0 0 0-8.8 0C3.6 10 8 14 8 14zM6.6 6.6a1.4 1.4 0 1 0 2.8 0a1.4 1.4 0 1 0-2.8 0',
+    notifications: 'M4 11V7.4a4 4 0 0 1 8 0V11l1.2 1.4H2.8zM6.6 13.6a1.5 1.5 0 0 0 2.8 0',
+    'display-capture': 'M2 3h12v8H2zM6 14h4M8 11v3',
+    allowed: 'M3.4 8.4l3 3 6.2-6.8',
+  };
+  var ASK_GLYPH_ALIAS = { location: 'geolocation', 'audio-capture': 'microphone', 'video-capture': 'camera', screen: 'display-capture' };
+  function askOwnLayer(n) {
+    if (askState.ring && n === askState.ring.host) return true;
+    for (var k in askState.marks) if (askState.marks[k].host === n) return true;
+    return false;
+  }
   function askControl(e) {
     var path = safe(() => e.composedPath(), null) || [e.target];
     for (var i = 0; i < path.length; i++) {
       var n = path[i];
       if (!isEl(n)) continue;
-      if (n === overlayHost() || (askState.ring && n === askState.ring.host)) return null;
+      if (n === overlayHost() || askOwnLayer(n)) return null;
       if (safe(() => n.matches(ASK_CONTROL), false)) return n;
     }
     return isEl(path[0]) ? path[0] : null;
@@ -1556,15 +1572,87 @@
     var el = r && typeof r.deref === 'function' ? r.deref() : r;
     return el?.isConnected ? el : null;
   }
-  function askClear(key) {
+  function askClearMark(id) {
+    var m = askState.marks[id];
+    if (!m) return 0;
+    delete askState.marks[id];
+    try { m.host.remove(); } catch (_e) { /* ignore */ }
+    return 1;
+  }
+  function askRingDown() {
     var g = askState.ring;
-    if (!g || (key && g.key !== key)) return 0;
+    if (!g) return 0;
     try { g.host.remove(); } catch (_e) { /* ignore */ }
     askState.ring = null;
     return 1;
   }
-  function askDraw(el, key) {
-    askClear();
+  function askClear(key) {
+    if (key && key.indexOf('mark:') === 0) return askClearMark(key.slice(5));
+    var n = 0;
+    // No key: everything this layer drew, the marks included.
+    if (!key) for (var id in askState.marks) n += askClearMark(id);
+    if (!askState.ring || (key && askState.ring.key !== key)) return n;
+    return n + askRingDown();
+  }
+  /** The outline drawn under `key`, while it is still up: renewed for another 65 s (the request still waits). */
+  function askRenew(key) {
+    var g = askState.ring;
+    if (!g || g.key !== key || !g.el.isConnected || !g.host.isConnected || Date.now() > g.end) return null;
+    g.end = Date.now() + ASK_RING_MS;
+    return g;
+  }
+  /**
+   * After a yes: the outline drawn under `ringKey` becomes a small mark on the control's top right corner, one glyph per
+   * permission, in its own closed layer that ignores the pointer, follows the control, and goes with the document, the control,
+   * or `clear` with `mark:<ringKey>`. Only on a control (never a frame). The outline goes.
+   */
+  function askMark(ringKey, perms) {
+    var g = askState.ring;
+    if (!g || g.key !== ringKey || !g.el.isConnected || g.kind !== 'element') return null;
+    var el = g.el;
+    askRingDown();
+    askClearMark(ringKey);
+    var root = document.documentElement;
+    if (!root) return null;
+    var NS = 'http://www.w3.org/2000/svg';
+    var host = document.createElement('div');
+    host.setAttribute('aria-hidden', 'true');
+    host.style.cssText = 'all:initial;position:fixed;left:0;top:0;width:0;height:0;pointer-events:none;z-index:2147483647;';
+    var shadow = host.attachShadow({ mode: 'closed' });
+    var chip = document.createElement('div');
+    chip.style.cssText = 'position:fixed;left:0;top:0;display:flex;gap:1px;align-items:center;padding:2px 3px;border-radius:999px;background:rgba(255,255,255,.94);color:rgba(10,132,255,.95);box-shadow:0 0 0 1px rgba(10,132,255,.45),0 1px 3px rgba(0,0,0,.18);pointer-events:none;line-height:0';
+    var list = perms.length ? perms.slice(0, 3) : ['allowed'];
+    for (var i = 0; i < list.length; i++) {
+      var svg = document.createElementNS(NS, 'svg');
+      var attrs = { width: '11', height: '11', viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.7', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' };
+      for (var a in attrs) svg.setAttribute(a, attrs[a]);
+      var path = document.createElementNS(NS, 'path');
+      path.setAttribute('d', ASK_GLYPHS[ASK_GLYPH_ALIAS[list[i]] || list[i]] || ASK_GLYPHS.allowed);
+      svg.appendChild(path);
+      chip.appendChild(svg);
+    }
+    shadow.appendChild(chip);
+    root.appendChild(host);
+    var m = { host: host };
+    askState.marks[ringKey] = m;
+    var gone = () => { if (askState.marks[ringKey] === m) askClearMark(ringKey); };
+    globalThis.addEventListener('pagehide', gone, { once: true });
+    var raf = globalThis.requestAnimationFrame || ((f) => setTimeout(f, 100));
+    var place = () => {
+      if (askState.marks[ringKey] !== m) return;
+      if (!el.isConnected || !host.isConnected) { gone(); return; }
+      var b = el.getBoundingClientRect();
+      var w = chip.offsetWidth || 16;
+      var h = chip.offsetHeight || 15;
+      chip.style.transform = `translate(${b.left + b.width - w + 4}px,${b.top - h + 5}px)`;
+      raf(place);
+    };
+    place();
+    return { el: el, kind: g.kind, name: g.name };
+  }
+  function askDraw(el, key, kind, name) {
+    // Only the outline before it goes; marks left by earlier yeses stay.
+    askRingDown();
     var root = document.documentElement;
     if (!root) return;
     var host = document.createElement('div');
@@ -1575,12 +1663,12 @@
     ring.style.cssText = 'position:fixed;left:0;top:0;box-sizing:border-box;border:2px solid rgba(10,132,255,.95);border-radius:8px;box-shadow:0 0 0 4px rgba(10,132,255,.28);pointer-events:none';
     shadow.appendChild(ring);
     root.appendChild(host);
-    var g = { host: host, key: key || '', end: Date.now() + ASK_RING_MS };
+    var g = { host: host, key: key || '', end: Date.now() + ASK_RING_MS, el: el, kind: kind || 'element', name: name || '' };
     askState.ring = g;
     var raf = globalThis.requestAnimationFrame || ((f) => setTimeout(f, 100));
     var place = () => {
       if (askState.ring !== g) return;
-      if (Date.now() > g.end || !el.isConnected || !host.isConnected) { askClear(); return; }
+      if (Date.now() > g.end || !el.isConnected || !host.isConnected) { askRingDown(); return; }
       var b = el.getBoundingClientRect();
       ring.style.transform = `translate(${b.left - 4}px,${b.top - 4}px)`;
       ring.style.width = `${b.width + 8}px`;
@@ -1602,6 +1690,23 @@
       var none = { ok: true, kind: 'none', vw: vw, vh: vh, armed: askState.armed };
       var want = originOf(args.origin);
       if (want === 'null' || !/^https?:/.test(want)) return none;
+      var at = (r, kind, name, extra) => {
+        var rb = r.getBoundingClientRect();
+        var out = { ok: true, kind: kind, box: { x: round1(rb.left), y: round1(rb.top), w: round1(rb.width), h: round1(rb.height) }, name: name, vw: vw, vh: vh, armed: askState.armed };
+        for (var x in extra) out[x] = extra[x];
+        return out;
+      };
+      if (key && args.draw === true) {
+        // `mark:<permissions>:<outline key>`: a yes turns that outline into the mark (above).
+        var mk = /^mark:([a-z+-]{1,60}):(.+)$/.exec(key);
+        if (mk) {
+          var made = askMark(mk[2], mk[1].split('+'));
+          return made ? at(made.el, made.kind, made.name, { marked: true }) : none;
+        }
+        // The key of the outline already up: the request still waits, so it is renewed, and says where it is now.
+        var kept = askRenew(key);
+        if (kept) return at(kept.el, kept.kind, kept.name, { renewed: true });
+      }
       var el = null;
       var kind = 'none';
       if (want !== location.origin) {
@@ -1618,7 +1723,7 @@
       }
       if (!el) return none;
       var name = kind === 'element' ? clip(norm(safe(() => nameFrom(el), '')), MAX_NAME) : '';
-      if (args.draw === true) askDraw(el, key);
+      if (args.draw === true) askDraw(el, key, kind, name);
       var b = el.getBoundingClientRect();
       return { ok: true, kind: kind, box: { x: round1(b.left), y: round1(b.top), w: round1(b.width), h: round1(b.height) }, name: name, vw: vw, vh: vh, armed: askState.armed };
     } catch (e) {

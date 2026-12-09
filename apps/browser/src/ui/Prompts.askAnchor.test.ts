@@ -26,6 +26,7 @@ vi.mock("../mini", () => ({
 const { PermissionBar, TaskPermissions } = await import("./Prompts");
 const { TaskMarks } = await import("./AskMarks");
 const Live = await import("../live");
+const M = await import("../askPageMarks");
 const A = await import("../askWhere");
 const { ASK_GUARD_MS } = await import("../core/prompts");
 const { ASK_ANCHOR_FRESH_MS } = await import("../core/askAnchor");
@@ -212,6 +213,117 @@ describe("the mark on the page's own button lasts as long as the request, round 
     expect(scripts.some((x) => x.includes('var ID="k3"') && !x.includes("WANT="))).toBe(true);
     expect(wv.answerPermission).not.toHaveBeenCalled();
     expect(Live.prompts.value.map((x) => x.requestId)).toEqual(["k3"]);
+  });
+});
+
+describe("round fourteen: the mark a yes leaves on the button, and a request held past 65 s", () => {
+  const pageScript = (scripts: string[]) => vi.fn(async (s: string) => { scripts.push(s); return s.includes("WANT=") ? element : true; });
+  const answer = async (label: string) => { await armed(); await click(label); };
+  const isMark = (s: string) => s.includes("ONCE=") && s.includes("PATHS=");
+  const isClearMark = (s: string) => s.includes("data-mini-ask-mark") && !s.includes("PATHS=");
+
+  it("Allow once leaves a mark through the page script, takes the outline down, and the mark goes when the tab navigates", async () => {
+    const scripts: string[] = [];
+    await mount(h(PermissionBar, { prompt: ask({ requestId: "y1" }), extra: 0, privateTab: false, tab: tab(), evalPage: pageScript(scripts) }));
+    await answer("Allow once");
+    expect(wv.answerPermission).toHaveBeenCalledWith("wv1", "y1", true);
+    const mark = scripts.find(isMark)!;
+    expect(mark).toContain('var ID="y1"');
+    expect(mark).toContain("ONCE=true");
+    await tick();
+    expect(scripts.indexOf(mark)).toBeLessThan(scripts.findIndex((s) => s.includes('var ID="y1"') && s.includes("data-mini-ask]") && !isMark(s)));
+    expect(M.pageYesMarks()).toEqual([{ id: "y1", by: "page", scope: "once" }]);
+    // The same page: it stays. Another address on the tab: it goes.
+    M.endPageMarks([{ id: "t1", url: "https://meet.example.com/room" }]);
+    expect(M.pageYesMarks()).toHaveLength(1);
+    M.endPageMarks([{ id: "t1", url: "https://meet.example.com/room/2" }]);
+    expect(M.pageYesMarks()).toEqual([]);
+    expect(scripts.some((s) => isClearMark(s) && s.includes('var ID="y1"'))).toBe(true);
+  });
+
+  it("Allow for this task keeps it while the task's answer lasts; Stop in site information takes it away", async () => {
+    const scripts: string[] = [];
+    await mount(h(PermissionBar, { prompt: ask({ requestId: "y2" }), extra: 0, privateTab: false, tab: tab(), evalPage: pageScript(scripts) }));
+    await answer("Allow for this task");
+    expect(scripts.find(isMark)).toContain("ONCE=false");
+    expect(M.pageYesMarks()).toEqual([{ id: "y2", by: "page", scope: "task" }]);
+    // A move inside the site does not end the task, so the mark stays.
+    M.endPageMarks([{ id: "t1", url: "https://meet.example.com/other" }]);
+    expect(M.pageYesMarks()).toHaveLength(1);
+    await act(() => { A.forgetTaskAnswer("t1", "https://meet.example.com", "camera"); });
+    expect(M.pageYesMarks()).toEqual([]);
+    expect(scripts.some((s) => isClearMark(s) && s.includes('var ID="y2"'))).toBe(true);
+  });
+
+  it("never on a private tab, never after Don't allow, and nothing with the switch off", async () => {
+    const scripts: string[] = [];
+    await mount(h(PermissionBar, { prompt: ask({ requestId: "y3" }), extra: 0, privateTab: true, tab: tab(), evalPage: pageScript(scripts) }));
+    await answer("Allow once");
+    expect(scripts.some(isMark)).toBe(false);
+    render(null, root);
+    await mount(h(PermissionBar, { prompt: ask({ requestId: "y4" }), extra: 0, privateTab: false, tab: tab(), evalPage: pageScript(scripts) }));
+    await click("Don't allow");
+    expect(scripts.some(isMark)).toBe(false);
+    expect(M.pageYesMarks()).toEqual([]);
+    render(null, root);
+    await mount(h(PermissionBar, { prompt: ask({ requestId: "y5" }), extra: 0, privateTab: false, tab: tab(), evalPage: pageScript(scripts) }));
+    await answer("Allow for this task");
+    expect(M.pageYesMarks()).toHaveLength(1);
+    await act(() => { settings.value = { ...DEFAULT_SETTINGS }; });
+    expect(M.pageYesMarks()).toEqual([]);
+  });
+
+  it("where the engine drew the outline, the engine draws the mark and clears it when the task ends", async () => {
+    const calls: any[] = [];
+    const anchorPage = vi.fn(async (a: any) => { calls.push(a); return a.origin ? { ...element, name: "Start video", armed: true, ...(a.key?.startsWith("mark:") ? { marked: true } : {}) } : { cleared: 1 }; });
+    const evalPage = vi.fn(async () => 1);
+    await mount(h(PermissionBar, { prompt: ask({ requestId: "y6", includes: ["camera", "microphone"] }), extra: 0, privateTab: false, tab: tab(), evalPage, anchorPage }));
+    await answer("Allow for this task");
+    await tick();
+    expect(calls[1]).toEqual({ origin: "https://meet.example.com", pressedWithin: 0, draw: true, key: "mark:camera+microphone:y6" });
+    expect(calls[2]).toEqual({ clear: true, key: "y6" });
+    expect(M.pageYesMarks()).toEqual([{ id: "y6", by: "engine", scope: "task" }]);
+    await act(() => { A.forgetTaskAnswer("t1", "https://meet.example.com", "camera+microphone"); });
+    expect(calls).toContainEqual({ clear: true, key: "mark:y6" });
+    expect(M.pageYesMarks()).toEqual([]);
+  });
+
+  it("a request held past 65 s keeps its outline: renewed every 20 s through the path that drew it, until answered", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      const scripts: string[] = [];
+      await mount(h(PermissionBar, { prompt: ask({ requestId: "h1" }), extra: 0, privateTab: false, tab: tab(), evalPage: pageScript(scripts) }));
+      const renewals = () => scripts.filter((s) => s.includes("__miniAskRenew") && !s.includes("WANT=")).length;
+      expect(renewals()).toBe(0);
+      vi.advanceTimersByTime(20_000);
+      expect(renewals()).toBe(1);
+      vi.advanceTimersByTime(60_000);
+      expect(renewals()).toBe(4);
+      await act(() => { Live.dropTabPrompts("t1"); });
+      vi.advanceTimersByTime(60_000);
+      expect(renewals()).toBe(4);
+      // The engine's outline is renewed by the engine: the same call with the outline's own key.
+      const calls: any[] = [];
+      render(null, root);
+      await mount(h(PermissionBar, { prompt: ask({ requestId: "h2" }), extra: 0, privateTab: false, tab: tab(), anchorPage: vi.fn(async (a: any) => { calls.push(a); return { ...element, armed: true }; }) }));
+      vi.advanceTimersByTime(20_000);
+      expect(calls[1]).toEqual({ origin: "https://meet.example.com", pressedWithin: 0, draw: true, key: "h2" });
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("the card that comes back to an engine's outline asks the engine where it is now", async () => {
+    const calls: any[] = [];
+    const anchorPage = vi.fn(async (a: any) => { calls.push(a); return { ...element, name: "Start video", armed: true, ...(calls.length > 1 ? { box: { x: 100, y: 40, w: 140, h: 36 }, renewed: true } : {}) }; });
+    const p = ask({ requestId: "h3" });
+    await mount(h(PermissionBar, { prompt: p, extra: 0, privateTab: false, tab: tab(), anchorPage }));
+    render(null, root);
+    const col = frame();
+    await act(() => { render(h(PermissionBar, { prompt: p, extra: 0, privateTab: false, tab: tab(), anchorPage }), col); });
+    await tick(); await tick();
+    expect(calls[1]).toEqual({ origin: "https://meet.example.com", pressedWithin: 0, draw: true, key: "h3" });
+    expect(col.querySelector(".ask-from")?.textContent).toBe("Asked right after you used “Start video”, outlined on the page.");
+    // The middle of the button is now at 170.
+    expect((col.querySelector(".ask-where") as HTMLElement).style.getPropertyValue("--ask-x")).toBe("142px");
   });
 });
 
