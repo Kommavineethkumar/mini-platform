@@ -236,6 +236,30 @@ it("reviews the current task, showing a teammate title and applying only the dra
   expect(f.live().title).toBe("Teammate checklist");
 });
 
+it("uses the current conflict choice and retires the reviewed edit when going back", async () => {
+  const f = fixture();
+  f.set("Teammate notes", first);
+  await show(f.request as PortalClient["request"]);
+  await notes("My notes");
+  const radio = (label: string) => must([...root.querySelectorAll("label")].find(node => node.textContent?.trim() === label)?.querySelector("input"), label);
+  const ready = async () => {
+    await click("Review edits");
+    await vi.waitFor(() => expect(root.textContent).toContain("Both versions changed"));
+    await act(() => radio("Use my notes").click());
+    return must(button("Apply reviewed edits"), "Apply reviewed edits");
+  };
+  let apply = await ready();
+  await act(() => { radio("Keep latest notes").click(); apply.click(); });
+  expect(f.patches()).toHaveLength(0);
+  await act(() => radio("Use my notes").click());
+  apply = must(button("Apply reviewed edits"));
+  await act(() => { must(button("Back to editing")).click(); apply.click(); });
+  expect(f.patches()).toHaveLength(0);
+  apply = await ready();
+  await act(() => { apply.click(); apply.click(); });
+  expect(f.patches()).toEqual([["PATCH", "/tasks/t1", { notes: "My notes", reviewedRevision: first }]]);
+});
+
 it("does not retry a stale Apply and makes the reviewer choose after a contradictory edit", async () => {
   const f = fixture();
   await show(f.request as PortalClient["request"]);
