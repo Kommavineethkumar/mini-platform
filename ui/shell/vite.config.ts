@@ -2,6 +2,7 @@
 import { defineConfig, type Plugin, type ProxyOptions } from "vite";
 import preact from "@preact/preset-vite";
 import { configDefaults } from "vitest/config";
+import { bootPacks } from "./bootPacks";
 
 // The host embeds ui/shell/dist. For `pnpm --filter @mini/shell dev` the API and app assets are proxied to a host
 // started with `mini serve --dev` (default port 7410).
@@ -117,7 +118,7 @@ function sharedKitCss(): Plugin {
 
 export default defineConfig({
   base: "/",
-  plugins: [sharedFonts, sharedKitCss(), preact()],
+  plugins: [sharedFonts, sharedKitCss(), bootPacks(), preact()],
   build: { outDir: "dist", emptyOutDir: true, target: "es2022", sourcemap: false, chunkSizeWarningLimit: 400 },
   server: { proxy: PROXY },
   test: {
