@@ -1220,6 +1220,8 @@ function QuickAdd({ column, defs, people, agents, meId, onSubmit, onClose }: {
 }) {
   const [text, setText] = useState("");
   const [values, setValues] = useState<FieldValues>({});
+  const currentTitle = useRef("");
+  const currentValues = useRef<FieldValues>({});
   const [sending, setSending] = useState(false);
   const submitting = useRef(false);
   const ref = useRef<HTMLInputElement>(null);
@@ -1227,11 +1229,14 @@ function QuickAdd({ column, defs, people, agents, meId, onSubmit, onClose }: {
   const missing = missingRequired(defs, values);
   const ready = !!text.trim() && missing.length === 0;
   const submit = async () => {
-    if (!ready || submitting.current) return;
+    const title = currentTitle.current;
+    const fields = currentValues.current;
+    if (submitting.current || !title.trim() || missingRequired(defs, fields).length) return;
     submitting.current = true;
     setSending(true);
     try {
-      if (await onSubmit(text, values)) {
+      if (await onSubmit(title, fields)) {
+        currentTitle.current = ""; currentValues.current = {};
         setText(""); setValues({});
         const input = ref.current;
         const focus = document.activeElement;
@@ -1246,7 +1251,7 @@ function QuickAdd({ column, defs, people, agents, meId, onSubmit, onClose }: {
   return (
     <div class="quick">
       <input ref={ref} class="inp" value={text} aria-label={`New task in ${column}`} placeholder="Task title" maxLength={200} readOnly={sending} aria-busy={sending}
-        onInput={(e) => { if (!submitting.current) setText(e.currentTarget.value); }}
+        onInput={(e) => { if (!submitting.current) { currentTitle.current = e.currentTarget.value; setText(currentTitle.current); } }}
         onKeyDown={(e) => {
           if (e.isComposing || e.keyCode === 229) return;
           if (e.key === "Enter") { e.preventDefault(); if (!e.repeat) void submit(); }
@@ -1257,7 +1262,11 @@ function QuickAdd({ column, defs, people, agents, meId, onSubmit, onClose }: {
         return (
           <div class="quick-f" key={d.id}>
             <label id={`${id}-l`} for={id} class="lbl">{d.name} <span class="req" aria-label="required">*</span></label>
-            <FieldControl def={d} value={values[d.id]} onChange={(v) => setValues((cur) => ({ ...cur, [d.id]: v }))} people={people} agents={agents} meId={meId} id={id} disabled={sending} />
+            <FieldControl def={d} value={values[d.id]} onChange={(v) => {
+              if (submitting.current) return;
+              currentValues.current = { ...currentValues.current, [d.id]: v };
+              setValues(currentValues.current);
+            }} people={people} agents={agents} meId={meId} id={id} disabled={sending} />
           </div>
         );
       })}
