@@ -4380,7 +4380,7 @@ mod tests {
         assert_eq!(serde_json::to_value(&back).unwrap()["createdFrom"], json!({"requestId": "req_1", "via": "island"}));
         // a ledger-made line's risk and constraints round-trip too
         r.risk = Some(mini_contract::Risk::High);
-        r.constraints = Some(mini_contract::RuleConstraints { amount_max: Some(mini_contract::AmountMax { value: 50.0, currency: "GBP".into() }) });
+        r.constraints = Some(mini_contract::RuleConstraints { amount_max: Some(mini_contract::AmountMax { value: 50.0, currency: "GBP".into() }), agent: None });
         assert!(s.rule_update(&r).unwrap());
         let v = serde_json::to_value(s.rule_get(&r.id).unwrap().unwrap()).unwrap();
         assert_eq!((v["risk"].clone(), v["constraints"].clone()), (json!("high"), json!({"amountMax": {"value": 50.0, "currency": "GBP"}})));

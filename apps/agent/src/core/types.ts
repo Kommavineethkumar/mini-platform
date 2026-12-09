@@ -156,6 +156,11 @@ export interface Step {
   outputChars?: number;
   /** Set when a mutating tool call was simulated rather than executed (`dryRun` / Bot Test Bench). */
   simulated?: boolean;
+  /**
+   * The host's invocation id of a call it ran (`InvokeResponse.invocation`). Its `action.invoke` activity row carries the same
+   * id, and names the Trust line that let it run without a card (TRUST-SPEC.md 5.9, "the mark left after a permission").
+   */
+  invocation?: string;
   /** The Browser did nothing because a page dialog is open (`blocked_by_dialog`); it does not count against the step limit. */
   blocked?: boolean;
   /** The action answered `settled: false` or `outcome: "unknown"`: it was started, and whether it took effect is not known. */

@@ -5,7 +5,7 @@
 // Stop calls the same stop as the composer's, and the live picture only reads the run's own Browser tab (Porthole.tsx).
 import type { Run, Step, TodoItem } from "../core/types";
 import { imageFromOutput } from "./images";
-import { stepName } from "./shades";
+import { stepName } from "./shadesModel";
 
 /** Read like `labsShades`: only `true` turns it on. */
 export const portholeOn = (settings: Record<string, unknown> | null | undefined): boolean => settings?.labsPorthole === true;

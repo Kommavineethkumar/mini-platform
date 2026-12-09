@@ -2563,6 +2563,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
       }
       step.status = "ok";
       step.summary = summarize(res.output);
+      // The host's id for a call that changed something: its activity row names the Trust line that let it run (ui/trustMark.ts).
+      if (!simulated && action.sideEffect !== "none" && typeof res.invocation === "string" && res.invocation) step.invocation = res.invocation;
       if (action.id === "agent.memory.remember.v1" && run.memory && res.output && typeof res.output === "object") {
         const st = (res.output as { status?: unknown }).status;
         if (st === "saved") run.memory.saved++;

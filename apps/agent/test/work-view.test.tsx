@@ -280,6 +280,23 @@ describe("the Work page's held report", () => {
     expect(workAct).toHaveBeenLastCalledWith("post", "t1", "Replacement report", { run: "run_2", hash: "y" });
   });
 
+  it("turns down only the reviewed report and keeps its refusal off a replacement", async () => {
+    const initial = task();
+    const { root, workAct, recover } = page(initial, "Same report text");
+    let refuse!: (reason: Error) => void;
+    const pending = new Promise<never>((_, reject) => { refuse = reject; });
+    void pending.catch(() => {});
+    workAct.mockReturnValueOnce(pending);
+    await act(async () => { button(root, "Turn down")!.click(); });
+    expect(workAct).toHaveBeenCalledExactlyOnceWith("decline", "t1", undefined, { run: "run_1", hash: "x" });
+    recover(task({ work: { ...initial.work!, held: { run: "run_2", hash: "x" } } }), "Same report text");
+    await act(async () => { refuse(new Error("The original decline could not be confirmed")); await pending.catch(() => {}); });
+    await vi.waitFor(() => expect(button(root, "Turn down")?.disabled).toBe(false));
+    expect(root.textContent).not.toContain("The original decline could not be confirmed");
+    expect(root.querySelector("textarea")?.value).toBe("Same report text");
+    expect(workAct).toHaveBeenCalledTimes(1);
+  });
+
   it("shows a posting refusal when the reviewed report is still current", async () => {
     const { root, workAct } = page(task(), "Original report");
     workAct.mockRejectedValueOnce(new Error("Could not post this report"));

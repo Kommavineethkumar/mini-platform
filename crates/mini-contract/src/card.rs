@@ -111,6 +111,27 @@ pub struct CardWho {
     pub harness: Option<String>,
 }
 
+/// A guest's card (TRUST-HOST.md Part 5): the external agent knocking on a pane over MCP, the pane, the rule an Always would
+/// make there (`{appprefix}.*` for that agent only), and the MCP session the call came in.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CardGuest {
+    /// The external agent's id (`ag_…`).
+    pub agent_id: String,
+    /// The pane, in words ("Notes").
+    pub pane: String,
+    /// What an Always for this pane covers: the pane's app prefix, `notes.*`.
+    pub pattern: String,
+    /// `read` or `edit`: the verb of the scope sentence, "Let Claude Code edit in Notes".
+    pub verb: String,
+    /// The MCP session id (the request's task), when the call came in one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
+    /// When the host first saw that session (ms epoch).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_started_at: Option<i64>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct CardPreview {
@@ -153,6 +174,9 @@ pub struct ApprovalCard {
     pub via: Option<String>,
     pub routed_to: String,
     pub expires_at: i64,
+    /// A guest's card (kind `guest`, an external agent over MCP): who, which pane and what Always would make.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guest: Option<CardGuest>,
 }
 
 impl ApprovalCard {
@@ -282,11 +306,15 @@ pub struct AmountMax {
 pub struct RuleConstraints {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub amount_max: Option<AmountMax>,
+    /// The one external agent (`ag_…`) the line is for: a guest's pane scope (TRUST-HOST.md Part 5). Another agent's call is
+    /// never covered by it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
 }
 
 impl RuleConstraints {
     pub fn is_empty(&self) -> bool {
-        self.amount_max.is_none()
+        self.amount_max.is_none() && self.agent.is_none()
     }
 }
 

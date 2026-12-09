@@ -9,7 +9,7 @@
 // through the parts `note`, `note-badge` and `note-button` (state/packStyle.ts). Placement reads what the frame drew: the room above
 // the pane's `.pbody`, measured again when the frame changes or the body resizes. Under Poster the card wears its app's colour pair,
 // read from the pair number the frame put on the pane's band.
-import { signal } from "@preact/signals";
+import { computed, effect, signal } from "@preact/signals";
 import type { MiniEvent } from "@mini/types";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Portal, useOverlayHold, useOverlayReady } from "@mini/kit";
@@ -26,17 +26,21 @@ export const firstLookSeen = signal<SeenMap>(readSeen(deviceStorage()));
 
 let wired = false;
 let tap: ((ev: MiniEvent) => void) | null = null;
+let stopInstalled: (() => void) | null = null;
+/** Builder is installed here: only then is there a switch to read (reading it without Builder only earns a 404). */
+const builderHere = computed(() => appById.value.has(BUILDER_LAB_APP));
 /** Follow the switch: read once, then on Builder's `app.settings` (the Labs page and Builder both save there) and when Builder changes. */
 export function wireFirstLook(): void {
   if (wired) return;
   wired = true;
   const lab = labById("firstlook");
   const pull = async () => {
-    if (!lab) return;
+    if (!lab || !builderHere.peek()) return;
     try { firstLookOn.value = await readLab(lab); }
-    catch { /* Builder is not installed here, or the host is away: the switch stays as it was (off at start) */ }
+    catch { /* the host is away: the switch stays as it was (off at start) */ }
   };
-  void pull();
+  // Read once Builder is in the app list (at start, or when it is installed later); nothing is asked of a host without it.
+  stopInstalled = effect(() => { if (builderHere.value) void pull(); });
   tap = (ev) => {
     if (ev.appId !== BUILDER_LAB_APP) return;
     if (ev.type === "app.settings" && ev.settings && typeof ev.settings === "object") firstLookOn.value = labOn((ev.settings as Record<string, unknown>).labsFirstLook);
@@ -57,6 +61,8 @@ export function resetFirstLookForTest(): void {
   wired = false;
   if (tap) eventTaps.delete(tap);
   tap = null;
+  stopInstalled?.();
+  stopInstalled = null;
   firstLookOn.value = false;
   firstLookSeen.value = {};
 }

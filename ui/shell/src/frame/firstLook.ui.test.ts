@@ -10,6 +10,7 @@ import { FirstLook, firstLookOn, firstLookSeen, resetFirstLookForTest, wireFirst
 import { apps, eventTaps, focusedId, layout } from "../state/store";
 import { installOcclusion, occlusionReasons } from "../state/occlusion";
 import { BUILDER_LAB_APP } from "../state/labs";
+import { api } from "../api/client";
 import { SEEN_KEY } from "../state/firstLook";
 import type { ShellLayout } from "../state/layout";
 import { BUILTIN_PACKS, themePackPref } from "../state/themePack";
@@ -84,6 +85,17 @@ describe("switch", () => {
     mount();
     expect(card()).toBeNull();
     expect(occlusionReasons.value).not.toContain("first-look");
+  });
+
+  it("asks for Builder's switch only once Builder is installed", async () => {
+    const read = vi.spyOn(api, "settings").mockResolvedValue({ labsFirstLook: true });
+    wireFirstLook();
+    await act(async () => { await Promise.resolve(); });
+    expect(read).not.toHaveBeenCalled();
+    expect(firstLookOn.value).toBe(false);
+    await act(async () => { apps.value = [app(), { id: BUILDER_LAB_APP, version: "1.0.0", enabled: true, manifest: { name: "Builder", version: "1.0.0", views: [], entry: {}, actions: [] } } as never]; await Promise.resolve(); });
+    expect(read).toHaveBeenCalledWith(BUILDER_LAB_APP);
+    expect(firstLookOn.value).toBe(true);
   });
 
   it("follows Builder's settings event, and ignores another app's", () => {

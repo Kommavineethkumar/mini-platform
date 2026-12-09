@@ -69,7 +69,7 @@ import type { ChangeSetActionResult, ChangeSetDeps } from "./changeSetActions";
 import type { Address, GitDiff, GitStatus } from "@mini/types";
 import { reviewRequest } from "./askBridge";
 import { worldAt, type WorldAt, type WorldCache, type WorldCut } from "../core/replay-world";
-import { previewReplay, replayOn, rewindToMessage, undoRewind, type ReplayHost, type ReplayPreview, type RewindOutcome, type UndoOutcome } from "./replay";
+import { previewReplay, replayOn, rewindToMessage, undoRewind, type ReplayHost, type ReplayPreview, type RewindOutcome, type UndoOutcome } from "./replayModel";
 import type { ChangeScope } from "./changes";
 import { validBranch, worktreeBranchName, worktreeConversation } from "../core/worktree";
 import { rootRunId, sentRecipients, stainItems, stainOn, unwashValue, vouchValue, washKey, washValue, type KnownRecipients, type VouchSaid, type WashRecord } from "../core/stain-wash";

@@ -52,3 +52,6 @@
 .tl-leash-ends { color: var(--muted); }
 .tl-because { font-size: var(--fs-meta); color: var(--muted); overflow-wrap: anywhere; }
 .tl-row.shortened .tl-sentence { color: var(--muted); }
+/* The line a step's "Allowed by your yes" mark opened (spec 5.9). */
+.tl-row.lit { box-shadow: inset 0 0 0 calc(var(--bw) * 2) var(--accent); }
+.tl-row.lit:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }

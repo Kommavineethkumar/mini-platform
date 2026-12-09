@@ -6,7 +6,8 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
 import { Button, textPx } from "@mini/kit";
 import {
-  CLICK_GUARD_MS, EXPIRY_CHOICES, RISK_CLASS_LABEL, RISK_WORD, UNDO_GLYPH, UNDO_TONE, cardKey, middleEllipsis, placeChoices, sentenceFor, stainNote,
+  CLICK_GUARD_MS, EXPIRY_CHOICES, RISK_CLASS_LABEL, RISK_WORD, UNDO_GLYPH, UNDO_TONE, cardKey, guestBadge, guestWaiting, middleEllipsis, placeChoices,
+  sentenceFor, stainNote, waitLeft,
   type ApprovalCard, type CardCell, type CardFlag, type Offer, type UndoCell,
 } from "../state/trustModel";
 
@@ -64,14 +65,34 @@ function Cell({ term, c, undo }: { term: string; c: CardCell; undo?: UndoCell })
 }
 
 /**
+ * "{agent} is waiting" with the time left before the request lapses, and how long its MCP session has run (spec 5.6, "External
+ * agent enters a pane"). Ticks once a second while it is shown.
+ */
+function GuestWaiting({ card }: { card: ApprovalCard }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
+  const line = guestWaiting(card);
+  if (!line) return null;
+  const started = card.guest?.sessionStartedAt;
+  const ran = started !== undefined ? Math.max(0, Math.floor((now - started) / 60_000)) : undefined;
+  return (
+    <div class="ac-waiting" role="status">
+      <span>{line}</span>
+      <span class="ac-waiting-left"><time dateTime={new Date(card.expiresAt).toISOString()}>{waitLeft(card.expiresAt, now)}</time></span>
+      {ran !== undefined && <span class="ac-waiting-session">MCP session · {ran < 1 ? "under a minute" : `${ran} min`}</span>}
+    </div>
+  );
+}
+
+/**
  * The card's body: who and risk, the because line, the four cells, the preview, and what the flags mean. `refusal` is the plain
  * words for a decision the host just refused (`decideRefusal`), said on the card above the buttons it left.
  */
 export function ApprovalCardBody({ card, extra, refusal }: { card: ApprovalCard; extra?: ComponentChildren; refusal?: string }) {
-  const who = card.who.kind === "external" ? `Guest · ${card.who.name}${card.via === "mcp" ? " · via MCP" : ""}` : card.who.name;
+  const who = guestBadge(card) ?? card.who.name;
   const riskLabel = card.riskClass ? RISK_CLASS_LABEL[card.riskClass] : undefined;
   return (
-    <div class={`approval-card risk-${card.risk}`} role="group" aria-label={card.title}>
+    <div class={`approval-card risk-${card.risk}${card.who.kind === "external" ? " guest" : ""}`} role="group" aria-label={card.title}>
       <div class="ac-top">
         <span class={`ac-who ${card.who.kind}`}>{who}</span>
         {riskLabel && <span class="ac-class">{riskLabel}</span>}
@@ -79,6 +100,7 @@ export function ApprovalCardBody({ card, extra, refusal }: { card: ApprovalCard;
         <span class={`ac-risk ${card.risk}`}>{RISK_WORD[card.risk]}</span>
       </div>
       {card.because && <div class={`ac-because by-${card.because.by}`}>{card.because.text}</div>}
+      {card.who.kind === "external" && <GuestWaiting card={card} />}
       <dl class="ac-cells">
         <Cell term="What" c={card.what} />
         <Cell term="Where" c={card.where} />
@@ -125,18 +147,21 @@ export function ScopeSheet({ card, offer, action, place, isSite, busy, onConfirm
   const max = offer.maxExpiryMs ?? 0;
   const choices = EXPIRY_CHOICES.filter((ms) => ms <= max);
   const [ms, setMs] = useState(offer.defaultExpiryMs && choices.includes(offer.defaultExpiryMs) ? offer.defaultExpiryMs : choices[choices.length - 1]);
-  const places = placeChoices(place, isSite);
+  // A guest's Always is the pane (TRUST-HOST.md Part 5): "Let {agent} edit in {pane}", with no place to pick.
+  const places = card.guest ? [] : placeChoices(place, isSite);
   const [where, setWhere] = useState(places[0] ?? place);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => { ref.current?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]')?.focus(); }, []);
   const days = Math.round(ms / 86_400_000);
   const until = new Date(Date.now() + ms).toLocaleDateString([], { day: "numeric", month: "long" });
-  // A lasting yes is a rule keyed by the kind of caller (the host has no per-agent rules), so the sentence names who it
-  // really covers, as the ledger will: an external agent's yes lets every external agent (CLI, MCP) do the same.
+  // A guest's pane scope is bound to that one agent (constraints.agent), so it names the agent. Any other lasting yes is a
+  // rule keyed by the kind of caller, so the sentence names who it really covers, as the ledger will: an external agent's
+  // yes lets every external agent (CLI, MCP) do the same.
   const external = card.who.kind === "external";
-  const who = card.who.kind === "agent" ? "the agent" : external ? "external agents" : card.who.name;
-  const sentence = `${sentenceFor({ decision: "allow", who, kind: card.kind, action, whereLabel: where })}, until ${until} (${days} ${days === 1 ? "day" : "days"}).`;
-  const parent = where !== places[0] ? where : undefined;
+  const who = card.who.kind === "agent" ? "the agent" : external && !card.guest ? "external agents" : card.who.name;
+  const said = card.guest ? { kind: "guest" as const, action: card.guest.pattern, whereLabel: "Anywhere" } : { kind: card.kind, action, whereLabel: where };
+  const sentence = `${sentenceFor({ decision: "allow", who, ...said })}, until ${until} (${days} ${days === 1 ? "day" : "days"}).`;
+  const parent = places.length && where !== places[0] ? where : undefined;
   return (
     <div class="ac-sheet" ref={ref} role="group" aria-label="Always for this">
       <div class="ac-sentence" aria-live="polite">{sentence}</div>

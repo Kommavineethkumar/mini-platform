@@ -7,6 +7,8 @@
 // Each row has a menu (spec 6.11): Renew for a line that ends soon or ended while struck (the same line made again, its sentence
 // typed back), Disconnect for a line that names an external agent, and Details. Export saves the lines on screen as JSON or CSV
 // (spec 6.10). Yeses made before yeses had an end get a banner and "Give them 30 days" (spec step 13).
+// A step the Agent ran under a line links here ("the mark left after a permission", spec 5.9): `focusLine` names the line, whose
+// row is shown, opened and focused once.
 // Earned leash (spec 6.12, step 9c): proposals sit above the list as a "1 proposal" strip; a row the leash touched shows its
 // beads, its level, its end and its because sentence; a rewind that shortens a line changes its row and is announced. A line
 // the leash widened renews only through a new proposal, so its Renew moves to that card.
@@ -21,8 +23,8 @@ import { humanError } from "../common/errors";
 import { ConfirmDialog, Loading } from "../common/ui";
 import { downloadText } from "../onboarding/Recovery";
 import {
-  EXACT_KINDS, HARNESS_ENDS, LEGACY_KEEP_DAYS, LINE_KIND_OPTIONS, PI_ROW, STRUCK_DAYS, STRUCK_KEY, detailRows, disconnectTarget, emptyLineForm, endLabel, endText, endTone,
-  expiredWhileStruck, exportCsv, exportJson, exportName, groupCount, groupLines, hasLiveTwin, hostLedgerLines, isHarnessLine, isLegacyLine, keepBody, keptMessage, ledgerLines,
+  EXACT_KINDS, GONE_LINE, HARNESS_ENDS, LEGACY_KEEP_DAYS, LINE_KIND_OPTIONS, PI_ROW, STRUCK_DAYS, STRUCK_KEY, detailRows, disconnectTarget, emptyLineForm, endLabel, endText, endTone,
+  expiredWhileStruck, exportCsv, exportJson, exportName, groupCount, groupLines, hasLiveTwin, hostLedgerLines, isConnectionLine, isHarnessLine, isLegacyLine, canKeepLegacy, keepBody, keptMessage, ledgerLines, ledgerRowId,
   leashCardId, leashDrops, leashRow, lineDraft, lineEnd, lineEnds, lineProblems, lineRefusal, lineRisk, mismatchSentence, parseStruck, proposalFor, renewDays, renewForm, renewRuleBody, renewWay, restoreBody,
   restoreRefusal, sameLine, showsNoEnd, struckMessage, summary, typedBack, viewLines, wasShortened,
   type LedgerSort, type LedgerView, type LineForm, type Struck,
@@ -37,7 +39,11 @@ const kvSet = (k: string, v: string) => { try { localStorage.setItem(k, v); } ca
 
 const SOURCE_WORD: Record<TrustLine["source"], string> = { you: "You", task: "Task", harness: "Agent", guest: "Guest", org: "Organisation", app: "App" };
 
-export function TrustLedger({ rules, orgNameOf, reload, toast }: { rules: Rule[]; orgNameOf: (id: string) => string | undefined; reload: () => void; toast: (t: string) => void }) {
+export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine }: {
+  rules: Rule[]; orgNameOf: (id: string) => string | undefined; reload: () => void; toast: (t: string) => void;
+  /** A line to show, from a link (a step's "Allowed by your yes" mark): its row is opened and focused once the lines load. */
+  focusLine?: string;
+}) {
   const [struck, setStruck] = useState<Struck[]>(() => parseStruck(kvGet(STRUCK_KEY), Date.now()));
   const [view, setView] = useState<LedgerView>("yes");
   const [query, setQuery] = useState("");
@@ -75,6 +81,25 @@ export function TrustLedger({ rules, orgNameOf, reload, toast }: { rules: Rule[]
     if (drops.length) setSaid(drops.join(" "));
   }, [all]);
   const groups = groupLines(shown);
+  // The line a link named: shown in its view with its details open, scrolled to and focused, once per link.
+  const [lit, setLit] = useState<string | undefined>();
+  const focused = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!focusLine || focused.current === focusLine || trust.loading) return;
+    focused.current = focusLine;
+    const l = all.find((x) => x.id === focusLine);
+    if (!l) { setSaid(GONE_LINE); return; }
+    setView(l.decision === "allow" ? "yes" : "blocks");
+    setQuery("");
+    setDetails((d) => new Set(d).add(l.id));
+    setLit(l.id);
+    setSaid(`This is the yes that allowed it: ${l.sentence}.`);
+    setTimeout(() => {
+      const el = document.getElementById(ledgerRowId(l.id));
+      el?.scrollIntoView?.({ block: "center" });
+      el?.focus();
+    }, 0);
+  }, [focusLine, trust.loading, all]);
   const keep = (next: Struck[]) => { setStruck(next); kvSet(STRUCK_KEY, JSON.stringify(next)); };
 
   const strike = async (l: TrustLine, when?: TrustRevokeBody["when"]) => {
@@ -191,13 +216,16 @@ export function TrustLedger({ rules, orgNameOf, reload, toast }: { rules: Rule[]
     // A struck line that ended shows Renew as its button, so the menu doesn't offer it twice.
     if (wayOf(l) && !expiredWhileStruck(l, now)) items.push({ text: "Renew", icon: "refresh", run: () => startRenew(l) });
     const target = disconnectTarget(l);
-    if (target) items.push({ text: `Disconnect ${target.name}`, icon: "logout", danger: true, run: () => setDisconnecting(target) });
+    // A guest's connection line has Disconnect as its own button, so the menu doesn't offer it twice.
+    if (target && !isConnectionLine(l)) items.push({ text: `Disconnect ${target.name}`, icon: "logout", danger: true, run: () => setDisconnecting(target) });
     items.push({ text: details.has(l.id) ? "Hide details" : "Details", icon: "info", run: () => toggleDetails(l.id) });
     return items;
   };
 
   const yeses = all.filter((l) => l.decision === "allow");
-  const legacy = fromHost ? all.filter(isLegacyLine) : [];
+  // Legacy yeses the shell can give 30 days without changing what they cover (one with limits keeps only its Strike).
+  const ruleOf = (l: TrustLine) => rules.find((r) => r.id === l.ref.id);
+  const legacy = fromHost ? all.filter((l) => canKeepLegacy(l, ruleOf(l))) : [];
   // Spec 6.11 "Expiring": a banner when a yes that can be renewed here ends within 3 days.
   const expiringSoon = yeses.filter((l) => l.status === "expiring" && !!wayOf(l)).length;
   return (
@@ -254,7 +282,8 @@ export function TrustLedger({ rules, orgNameOf, reload, toast }: { rules: Rule[]
               <h4 class="tl-who">{g.who} <span class="muted">{groupCount(g.lines)}</span></h4>
               <ul class="tl-list">
                 {g.lines.map((l) => { const lr = leashRow(l, now); return (
-                  <li key={l.id} class={`tl-row ${l.status}${l.locked ? " locked" : ""}${wasShortened(l, now) ? " shortened" : ""}`}>
+                  <li key={l.id} id={ledgerRowId(l.id)} tabIndex={lit === l.id ? -1 : undefined}
+                    class={`tl-row ${l.status}${l.locked ? " locked" : ""}${wasShortened(l, now) ? " shortened" : ""}${lit === l.id ? " lit" : ""}`}>
                     <div class="tl-main">
                       <div class="tl-sentence">{l.sentence}</div>
                       {lr && (
@@ -268,6 +297,8 @@ export function TrustLedger({ rules, orgNameOf, reload, toast }: { rules: Rule[]
                       <div class="tl-chips">
                         <span class="tl-chip">{SOURCE_WORD[l.source]}</span>
                         {isHarnessLine(l) && <span class="tl-chip">{l.scope?.label || "This conversation"}</span>}
+                        {l.session && <span class="tl-chip" title={l.session.id}>{l.scope?.label || "This MCP session"}</span>}
+                        {l.via === "mcp" && <span class="tl-chip">via MCP</span>}
                         <span class="tl-chip">{l.whereLabel}</span>
                         <span class="tl-chip">Given {new Date(l.givenAt).toLocaleDateString([], { day: "numeric", month: "short" })}</span>
                         <span class={`tl-chip end ${endTone(l)}`}>{endText(l, now)}</span>
@@ -285,6 +316,11 @@ export function TrustLedger({ rules, orgNameOf, reload, toast }: { rules: Rule[]
                             : ending === l.id ? <EndChoices busy={act.busy} onPick={(when) => void strike(l, when)} onCancel={() => setEnding(undefined)} />
                             : l.decision === "allow" ? <Button size="sm" disabled={act.busy} onClick={() => setEnding(l.id)}>Strike</Button>
                             : null)
+                        // A guest's connection (TRUST-HOST.md Part 5): its strike is Disconnect, asked once, and it can't be restored.
+                        : isConnectionLine(l) && l.fromHost ? (
+                          l.status === "revoked" ? <span class="muted tl-gone">It will ask to connect again.</span>
+                            : disconnectTarget(l) ? <Button size="sm" disabled={act.busy} onClick={() => setDisconnecting(disconnectTarget(l))}>Disconnect</Button>
+                            : null)
                         : l.revocable !== "now" ? null
                         : confirmRenew === l.id ? (
                           <span class="tl-renew">
@@ -296,7 +332,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast }: { rules: Rule[]
                           ? (wayOf(l) ? <Button size="sm" disabled={act.busy} onClick={() => startRenew(l)}>Renew</Button> : <span class="muted tl-gone">It will ask again.</span>)
                         : l.status === "revoked" ? <Button size="sm" disabled={act.busy} onClick={() => void restore(l)}>Restore</Button>
                         : l.decision === "allow" && l.status !== "expired" ? <>
-                          {isLegacyLine(l) && <Button size="sm" disabled={act.busy} onClick={() => void keepLegacy([l])}>Keep {LEGACY_KEEP_DAYS} days</Button>}
+                          {canKeepLegacy(l, ruleOf(l)) && <Button size="sm" disabled={act.busy} onClick={() => void keepLegacy([l])}>Keep {LEGACY_KEEP_DAYS} days</Button>}
                           <Button size="sm" disabled={act.busy} onClick={() => void strike(l)}>Strike</Button>
                         </>
                         : null}
@@ -319,7 +355,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast }: { rules: Rule[]
       <div class="muted" style={{ fontSize: textPx(12) }}>A struck yes can be restored for {STRUCK_DAYS} days{fromHost ? "" : " from this Mac"}.</div>
       <ErrorNote error={act.error ?? (trust.data === undefined ? trust.error : undefined)} />
       {disconnecting && (
-        <ConfirmDialog title={`Disconnect ${disconnecting.name}?`} sub="Its token stops working at once." confirm="Disconnect" danger busy={act.busy} error={act.error}
+        <ConfirmDialog title={`Disconnect ${disconnecting.name}?`} sub="Its token stops working at once, and its yeses for panes are struck." confirm="Disconnect" danger busy={act.busy} error={act.error}
           onClose={() => setDisconnecting(undefined)} onConfirm={() => void disconnect(disconnecting)}>
           <div style={{ fontSize: "var(--fs-body)" }}>It can connect again, but it has to ask you first.</div>
         </ConfirmDialog>
