@@ -30,4 +30,5 @@ export const labWipe = signal(false);
 export const labLeash = signal(false);
 export const labBackdrop = signal(false);
 export const labGlide = signal(false);
+export const labAgentIds = signal(false);
 export const labReel = signal(false);

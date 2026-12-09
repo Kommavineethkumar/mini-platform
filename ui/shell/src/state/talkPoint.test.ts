@@ -2,12 +2,13 @@
 // Talk and point's pure parts: the marks list (numbering, undo, the cap), a loop's box and click-or-loop, which pictures fit, what a mark
 // is on, what counts as Voice listening, and the shared wire check and message for the Agent (@mini/types/talkPoint).
 import { describe, expect, it } from "vitest";
-import { markLine, parseTalkMarks, placeMarks, talkPointMessage, TALK_LIMITS, type TalkMark } from "@mini/types/talkPoint";
+import { checkTalkTarget, markLine, parseTalkMarks, placeMarks, talkPointMessage, TALK_LIMITS, type TalkMark } from "@mini/types/talkPoint";
 import { MAX_CAPTURE_BYTES } from "./lassoCapture";
 import {
-  addMark, describeApp, describePart, extendPath, gestureOf, loopBox, markLabel, MAX_PATH_POINTS, MAX_PICTURE_TOTAL, nextNumber, noPictureNote, NOT_READY,
-  pathD, pictureRoom, shortUrl, toWire, undoMark, updateMark, voiceLiveOf, type ShellMark,
+  addMark, agentTarget, describeApp, describePart, extendPath, gestureOf, loopBox, makeRoom, markLabel, MAX_PATH_POINTS, MAX_PICTURE_TOTAL, nextNumber, noPictureNote, NOT_READY,
+  pathD, pictureRoom, PIN_VIEW, pinView, shortUrl, toWire, undoMark, updateMark, voiceLiveOf, type ShellMark,
 } from "./talkPoint";
+import type { ShellLayout, ViewItem } from "./layout";
 
 const VP = { w: 1000, h: 800 };
 const pin = (over: Partial<ShellMark> = {}): Omit<ShellMark, "n"> => ({ kind: "pin", at: 1000, ms: 0, box: { x: 10, y: 20, w: 0, h: 0 }, on: "Notes", ...over });
@@ -204,5 +205,84 @@ describe("putting the numbers into the words", () => {
     expect(talkPointMessage("make this bigger", [mark(1, { ms: 1250 })]).prompt).toBe("make this bigger\n\nMarks:\n[1] pin on Notes, 1.3 s into the sentence");
     expect(talkPointMessage("make this bigger", [])).toEqual({ prompt: "make this bigger", attachments: [] });
     expect(markLine(mark(4, { kind: "region" }))).toBe("[4] area on Notes, 4.0 s into the sentence, no picture");
+  });
+});
+
+describe("pins that show what they point at", () => {
+  const frame = { x: 300, y: 100, w: 600, h: 600 };
+
+  it("takes the area around a pin, centred where it fits, and says where the pin is in it", () => {
+    expect(pinView({ x: 600, y: 400 }, frame)).toEqual({ box: { x: 600 - PIN_VIEW.w / 2, y: 400 - PIN_VIEW.h / 2, w: PIN_VIEW.w, h: PIN_VIEW.h }, spot: { x: 0.5, y: 0.5 } });
+    // Near the frame's corner the area moves inside the frame instead of being cut, and the pin is off centre.
+    expect(pinView({ x: 310, y: 120 }, frame)).toEqual({ box: { x: 300, y: 100, w: PIN_VIEW.w, h: PIN_VIEW.h }, spot: { x: 0.031, y: 0.1 } });
+    // A frame smaller than the area gives all of itself.
+    expect(pinView({ x: 50, y: 50 }, { x: 0, y: 0, w: 100, h: 80 })?.box).toEqual({ x: 0, y: 0, w: 100, h: 80 });
+    expect(pinView({ x: 10, y: 10 }, frame)).toBeNull();
+  });
+
+  it("areas come first: a full set of pictures gives up the newest pins' pictures for an area, never another area's", () => {
+    const pins = [1, 2, 3, 4].map((n) => ({ ...pin({ picture: picture() }), n }) as ShellMark);
+    const region = { ...pin({ kind: "region", capturing: true }), n: 5 } as ShellMark;
+    expect(makeRoom([...pins, region], 5, 3, "region")).toEqual({ ok: true, drop: [4] });
+    expect(makeRoom([...pins, { ...region, kind: "pin" }], 5, 3, "pin")).toEqual({ ok: false, note: expect.stringMatching(/at most 4 pictures/) });
+    const areas = [1, 2, 3, 4].map((n) => ({ ...pin({ kind: "region", picture: picture() }), n }) as ShellMark);
+    expect(makeRoom([...areas, region], 5, 3, "region")).toEqual({ ok: false, note: expect.stringMatching(/at most 4 pictures/) });
+    // Bytes too: two big pin pictures go to make room for a big area.
+    const bigPins = [1, 2].map((n) => ({ ...pin({ picture: picture(MAX_CAPTURE_BYTES) }), n }) as ShellMark);
+    expect(makeRoom([...bigPins, region], 5, MAX_CAPTURE_BYTES, "region")).toEqual({ ok: true, drop: [2] });
+    expect(makeRoom([], 1, MAX_CAPTURE_BYTES + 3, "region")).toEqual({ ok: false, note: expect.stringMatching(/too big/) });
+  });
+
+  it("reads a pin out as captured only when its picture came", () => {
+    expect(markLabel({ ...pin({ picture: picture() }), n: 1 } as ShellMark)).toBe("Mark 1, pin on Notes, captured");
+    expect(markLabel({ ...pin({ capturing: true }), n: 1 } as ShellMark)).toBe("Mark 1, pin on Notes");
+    expect(markLabel({ ...pin({ note: "Notes took too long to share a picture" }), n: 1 } as ShellMark)).toBe("Mark 1, pin on Notes");
+  });
+
+  it("the Marks line says the pin's picture and where the pin is in it; a pin without one reads as before", () => {
+    expect(markLine(mark(1, { picture: picture(), spot: { x: 0.5, y: 0.25 }, ms: 900, on: "Browser, example.com" }))).toBe('[1] pin on Browser, example.com, 0.9 s into the sentence, picture attached as "Mark 1" with the pin 50% across and 25% down');
+    expect(markLine(mark(2, { note: "picture left out to make room for an area", ms: 2000 }))).toBe("[2] pin on Notes, 2.0 s into the sentence");
+    const m = talkPointMessage("what is this", [mark(1, { picture: picture(), spot: { x: 0.5, y: 0.5 } })]);
+    expect(m.attachments).toEqual([{ kind: "image", title: "Mark 1", mediaType: "image/png", data: picture().data }]);
+  });
+
+  it("the wire keeps a pin's picture and spot, and refuses a spot outside the picture", () => {
+    const ok = parseTalkMarks({ since: 0, marks: [mark(1, { picture: picture(), spot: { x: 0.2, y: 1 } })] });
+    expect(ok?.marks[0]).toMatchObject({ picture: picture(), spot: { x: 0.2, y: 1 } });
+    expect(parseTalkMarks({ since: 0, marks: [mark(1, { picture: picture(), spot: { x: 1.2, y: 0 } })] })).toBeNull();
+    // A spot without a picture means nothing and is dropped.
+    expect(parseTalkMarks({ since: 0, marks: [mark(1, { spot: { x: 0.5, y: 0.5 } })] })?.marks[0]).not.toHaveProperty("spot");
+  });
+});
+
+describe("where the marked words go", () => {
+  const v = (id: string, appId: string, viewId = "main"): ViewItem => ({ id, appId, viewId, slot: "pane" }) as ViewItem;
+  const AG = "dev.mini.agent";
+
+  it("an Agent panel on screen: the pair's first, else the focused one, else the only one", () => {
+    const two: ShellLayout = { mode: 3, items: [v("b1", "dev.mini.browser"), v("ag1", AG, "panel"), v("ag2", AG, "panel")] } as ShellLayout;
+    expect(agentTarget(two, "b1")).toBeNull(); // two and nothing says which
+    expect(agentTarget(two, "ag2")).toEqual({ instance: "ag2", view: "panel" });
+    expect(agentTarget(two, "ag2", ["b1", "ag1"])).toEqual({ instance: "ag1", view: "panel" });
+    const one: ShellLayout = { mode: 2, items: [v("b1", "dev.mini.browser"), v("ag1", AG, "panel")] } as ShellLayout;
+    expect(agentTarget(one, "b1")).toEqual({ instance: "ag1", view: "panel" });
+  });
+
+  it("not the Agent's full chat view, not a hidden column, and nothing without an Agent on screen", () => {
+    expect(agentTarget({ mode: 2, items: [v("b1", "dev.mini.browser"), v("ag1", AG, "main")] } as ShellLayout, "ag1")).toBeNull();
+    expect(agentTarget({ mode: 1, items: [v("b1", "dev.mini.browser"), v("ag1", AG, "panel")] } as ShellLayout, "b1")).toBeNull();
+    expect(agentTarget({ mode: 1, items: [v("b1", "dev.mini.browser")] } as ShellLayout, "b1")).toBeNull();
+  });
+
+  it("goes on the wire with the marks, and a bad one is dropped without dropping the marks", () => {
+    const w = toWire(5, [{ ...pin(), n: 1 } as ShellMark], { instance: "ag1", view: "panel" });
+    expect(w.to).toEqual({ instance: "ag1", view: "panel" });
+    expect(parseTalkMarks(w)?.to).toEqual({ instance: "ag1", view: "panel" });
+    expect(toWire(5, [])).not.toHaveProperty("to");
+    const bad = parseTalkMarks({ ...w, to: { instance: "ag1", view: "main" } });
+    expect(bad?.marks).toHaveLength(1);
+    expect(bad).not.toHaveProperty("to");
+    expect(checkTalkTarget({ instance: "has space", view: "panel" })).toBeNull();
+    expect(checkTalkTarget({ instance: "x".repeat(129), view: "panel" })).toBeNull();
   });
 });

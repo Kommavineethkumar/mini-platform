@@ -74,9 +74,10 @@ tar = "0.4"
 aes-gcm = "0.11.1"
 time = { version = "0.3", features = ["parsing"] }
 tempfile = { workspace = true }
+# Agent IDs (wag.rs): signs Workload Authorization Grants (already in the lock file).
+ed25519-dalek = { workspace = true }
 
 [dev-dependencies]
-ed25519-dalek = { workspace = true }
 mini-portal = { path = "../mini-portal" }
 
 mini-host = { path = ".", features = ["bundled-catalog-from-disk", "first-party-release-review"] }

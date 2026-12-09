@@ -1,0 +1,18 @@
+/* Agent IDs (Labs): a badge per live ID. The ring empties and the badge fades as the ID runs out (--left: 1 → 0). */
+.agent-id-badges { list-style: none; margin: 0; display: flex; flex-wrap: wrap; gap: var(--sp-2); padding: var(--sp-1) 0 var(--sp-3); }
+.agent-id-badge {
+  display: grid; grid-template-columns: auto 1fr auto; grid-template-rows: auto auto; column-gap: var(--sp-2); align-items: center;
+  padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); border: 0; box-shadow: inset 0 0 0 1px var(--hair2);
+  background: var(--field); min-width: 180px; opacity: calc(0.35 + 0.65 * var(--left));
+  transition: opacity 1s linear;
+}
+.agent-id-badge .ring {
+  grid-row: 1 / span 2; width: 22px; height: 22px; border-radius: var(--r-round);
+  background: conic-gradient(var(--accent) calc(var(--left) * 360deg), transparent 0);
+  mask: radial-gradient(circle, transparent 45%, currentColor 50%);
+  transition: background 1s linear;
+}
+.agent-id-badge .who { font-weight: 600; font-size: var(--fs-body); }
+.agent-id-badge .where { grid-column: 2; font-size: var(--fs-micro); }
+.agent-id-badge .left { grid-row: 1 / span 2; grid-column: 3; font-size: var(--fs-micro); }
+@media (prefers-reduced-motion: reduce) { .agent-id-badge, .agent-id-badge .ring { transition: none; } }

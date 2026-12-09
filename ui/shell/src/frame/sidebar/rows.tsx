@@ -8,7 +8,10 @@ import { domainOf, keyOf, snoozeChoices, type Node, type SbEntry } from "../../s
 import type { PaneName } from "../../state/threadModel";
 import { sidebarCommand } from "./commands";
 import { Spark } from "./Spark";
-import { dropOnRow, endDrag, keyMove, leave, overRow, sbDrag, sbDrop, startDrag } from "./dnd";
+import { dropOnRow, endDrag, frontTab, keyMove, leave, overRow, pairTabs, pairTabWithAgent, sbDrag, sbDrop, startDrag, tabOf } from "./dnd";
+import { labPair } from "../../state/labSignals";
+import { canPair, tapPairTab } from "../../state/pair";
+import { AGENT_APP, BROWSER_APP } from "../../state/labs";
 
 /** SF Symbols' moon, for snoozing (the kit has no moon). */
 export function Moon({ size = 13 }: { size?: number }) {
@@ -95,7 +98,7 @@ export function EntryRow({ node, level = 0, onMenu, snooze, meta, metaLabel, dim
         <button type="button" class="sb-r" aria-current={e.selected ? "true" : undefined} aria-label={label} title={sub ? `${e.title}\n${sub}` : e.title}
           aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
           onKeyDown={(ev) => { if (keyMove(e, ev)) return; if (ev.key === "ContextMenu" || (ev.shiftKey && ev.key === "F10")) { ev.preventDefault(); const r = ev.currentTarget.getBoundingClientRect(); onMenu({ e, x: r.left, y: r.bottom }); } }}
-          onClick={() => void sidebarCommand(e, "activate")}>
+          onClick={() => { if (!labPair.value || tapPairTab(e) !== "handled") void sidebarCommand(e, "activate"); }}>
           <EntryIcon e={e} />
           <span class="t">{e.title}</span>
           <span class="sb-right">{meta}{pane && <PaneGlyph pane={pane} />}{e.badge && <Chip size="sm" class="sb-engine-badge" title={e.badge}>{e.badge}</Chip>}<Meta e={e} /></span>
@@ -149,10 +152,16 @@ export function EntryMenu({ m, onClose, onSnooze, snooze }: { m: MenuAt; onClose
   const e = m.e;
   const acts = e.actions ?? [];
   const kin = m.kin;
+  // Pair lab: the menu does what a tab's drag onto the Agent's icon or onto another tab does, so the keyboard can too. Never a private tab.
+  const pairTab = labPair.value && e.kind === "tab" && e.appId === BROWSER_APP && !e.redacted && !e.private;
+  const toAgent = pairTab && canPair(AGENT_APP);
+  const front = pairTab ? frontTab(e) : null;
   return (
     <Popover x={m.x} y={m.y} width={220} onClose={onClose} label={e.title}>
       <MenuItem icon="popout" onClick={() => { onClose(); void sidebarCommand(e, "activate"); }}>Open</MenuItem>
       {kin && <MenuItem icon="branch" shortcut="K" onClick={() => { onClose(); kin.run(); }}>{kin.shown ? "Hide kin" : "Show kin"}</MenuItem>}
+      {front && <MenuItem icon="beside" onClick={() => { onClose(); pairTabs(e, front); }}>Split with {front.title}</MenuItem>}
+      {toAgent && <MenuItem icon="agent" onClick={() => { onClose(); pairTabWithAgent(tabOf(e), e); }}>Ask the Agent beside it</MenuItem>}
       {acts.length > 0 && <MenuSep />}
       {acts.map((a) => <MenuItem key={a.id} danger={a.destructive} onClick={() => { onClose(); void sidebarCommand(e, "action", { action: a.id }); }}>{a.label}</MenuItem>)}
       {(snooze || e.kind === "tab") && <><MenuSep /><MenuItem icon="clock" onClick={() => { onClose(); onSnooze({ ...m, snooze: true }); }}>Snooze…</MenuItem></>}

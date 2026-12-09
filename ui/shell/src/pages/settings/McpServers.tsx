@@ -1,9 +1,11 @@
 // Settings > MCP servers (PAR7/H25): the servers Mini connects to as a client. Consent is once per server.
 import { useState } from "preact/hooks";
-import { Button, Dialog, Empty, ErrorNote, Field, Pill, Select, Table, textPx } from "@mini/kit";
+import { Button, Checkbox, Dialog, Empty, ErrorNote, Field, Pill, Select, Table, textPx } from "@mini/kit";
 import { api } from "../../api/client";
-import { mcpTick } from "../../state";
-import { labPremended } from "../../state/labSignals";
+import { contexts, mcpTick } from "../../state";
+import { labAgentIds, labPremended } from "../../state/labSignals";
+import { AgentIds } from "./AgentIds";
+import { fenceText, workspaceChoices } from "./agentIdsModel";
 import { mcpStartError, planFix } from "../common/fixPlanners";
 import { useAction, useLoad, useWatch } from "../common/hooks";
 import { ErrorState, Loading, useStagedFix } from "../common/ui";
@@ -73,6 +75,8 @@ export function McpServers(props: PageProps) {
           control={<Button size="sm" onClick={() => props.navigate("settings", { section: "vault" })}>Open Vault</Button>} />
       </SettingGroup>
 
+      {labAgentIds.value && <AgentIds wagServers={servers.filter((s) => s.wag).length} toast={props.toast} />}
+
       {consent && (
         <Dialog title={`Allow ${consent.name}?`} sub="You are asked once for each server." width={480} onClose={() => setConsent(undefined)}
           footer={<><Button onClick={() => setConsent(undefined)}>Cancel</Button><Button kind="primary" onClick={() => { const s = consent; setConsent(undefined); void run(s, "start"); }}>Allow and start</Button></>}>
@@ -113,11 +117,42 @@ function ServerDialog({ editing, draft, others, onClose, onSaved }: { editing: b
         <>
           <Field label="Address" value={d.url} onInput={(v) => setD({ ...d, url: v })} placeholder="https://mcp.example.com/mcp" mono error={errs.url} />
           <Field label="Headers" value={d.headers} onInput={(v) => setD({ ...d, headers: v })} placeholder="Authorization: Bearer ${vault:vi_123}" mono error={errs.headers} hint="One Name: value per line." />
+          {(labAgentIds.value || d.wag) && (
+            <>
+              <Checkbox checked={d.wag} onChange={(v) => setD({ ...d, wag: v })} label="Sign agents in with their own ID"
+                sub="Agent IDs (Labs): Mini signs each agent a 45-second ID, and the server's sign-in service turns it into a token for that agent only. No shared key." />
+              {d.wag && (
+                <>
+                  <Field label="Token address" value={d.wagTokenUrl} onInput={(v) => setD({ ...d, wagTokenUrl: v })} placeholder="https://auth.example.com/token" mono error={errs.wagTokenUrl} />
+                  <Field label="Sign-in service" value={d.wagAudience} onInput={(v) => setD({ ...d, wagAudience: v })} placeholder="https://auth.example.com" mono error={errs.wagAudience} hint="Its issuer address. Each ID is made out to it alone." />
+                  <Field label="Scope" value={d.wagScope} onInput={(v) => setD({ ...d, wagScope: v })} placeholder="Optional, like tickets:read" mono />
+                  <WorkspaceFence picked={d.wagWorkspaces} onChange={(ids) => setD({ ...d, wagWorkspaces: ids })} />
+                </>
+              )}
+            </>
+          )}
         </>
       )}
       <Select label="What its tools do" value={d.sideEffect || "external"} onChange={(v) => setD({ ...d, sideEffect: v })}
         options={(["none", "local", "external", "destructive"] as const).map((v) => ({ value: v, label: EFFECT_TEXT[v] }))} />
       <ErrorNote error={act.error} />
     </Dialog>
+  );
+}
+
+/** Agent IDs: which workspaces' agents may get an ID for this server. None ticked means any workspace. */
+function WorkspaceFence({ picked, onChange }: { picked: string[]; onChange: (ids: string[]) => void }) {
+  const choices = workspaceChoices(contexts.value);
+  if (!choices.length && !picked.length) return null;
+  const all = [...choices, ...picked.filter((id) => !choices.some((c) => c.id === id)).map((id) => ({ id, label: id }))];
+  return (
+    <fieldset style={{ border: 0, padding: 0, margin: 0 }}>
+      <legend style={{ fontSize: textPx(12.5), fontWeight: 600 }}>Which workspaces' agents get an ID</legend>
+      <div class="muted" style={{ fontSize: textPx(12) }}>{fenceText(picked, all)}. Each ID also names the workspace, so the server can see where the agent was working.</div>
+      {all.map((c) => (
+        <Checkbox key={c.id} checked={picked.includes(c.id)} label={c.label}
+          onChange={(on) => onChange(on ? [...picked, c.id] : picked.filter((x) => x !== c.id))} />
+      ))}
+    </fieldset>
   );
 }

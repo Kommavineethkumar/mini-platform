@@ -3,8 +3,9 @@
 // is read out with. The runtime is talkPointLive.ts, the screen frame/TalkPointOverlay.tsx; the wire shape and the message for the
 // Agent are shared with Voice in @mini/types/talkPoint.
 import { parseVoiceSession } from "@mini/sdk/voice-session";
-import { TALK_LIMITS, type TalkBox, type TalkMark, type TalkMarksMessage } from "@mini/types/talkPoint";
+import { TALK_LIMITS, type TalkAgentTarget, type TalkBox, type TalkMark, type TalkMarksMessage } from "@mini/types/talkPoint";
 import { base64Size, MAX_CAPTURE_BYTES } from "./lassoCapture";
+import { columnSlots, type ShellLayout } from "./layout";
 
 export interface Pt { x: number; y: number }
 
@@ -12,6 +13,11 @@ export interface Pt { x: number; y: number }
 export interface ShellMark extends TalkMark {
   path?: Pt[];
   capturing?: boolean;
+  /**
+   * Which mark this is, for a picture that comes back late: numbers are given again after an undo, so a picture asked for an undone
+   * mark 2 must not land on the next mark 2. Never sent to Voice.
+   */
+  key?: number;
 }
 
 /** A press that moves less than this (CSS px, either way) is a click: a pin, not a loop. */
@@ -89,6 +95,45 @@ export function pictureRoom(marks: readonly ShellMark[], bytes: number): string 
   return null;
 }
 
+/**
+ * What a picture may cost the marks there are, for mark `n` (`kind`) whose picture is `bytes` decoded. Areas come first: an area that
+ * finds the pictures full takes the places of the newest pins' pictures (`drop`, newest first), because a loop is drawn to be seen and
+ * a pin's picture is only there to show what it points at. A pin never takes another mark's place.
+ */
+export function makeRoom(marks: readonly ShellMark[], n: number, bytes: number, kind: ShellMark["kind"]): { ok: true; drop: number[] } | { ok: false; note: string } {
+  let rest = marks.filter((m) => m.n !== n);
+  const first = pictureRoom(rest, bytes);
+  if (!first) return { ok: true, drop: [] };
+  if (kind !== "region" || bytes > MAX_CAPTURE_BYTES) return { ok: false, note: first };
+  const drop: number[] = [];
+  for (const pin of rest.filter((m) => m.kind === "pin" && m.picture).sort((a, b) => b.n - a.n)) {
+    drop.push(pin.n);
+    rest = rest.map((m) => (m.n === pin.n ? { ...m, picture: undefined } : m));
+    if (!pictureRoom(rest, bytes)) return { ok: true, drop };
+  }
+  return { ok: false, note: first };
+}
+
+/** Said on a pin whose picture gave its place to an area's. */
+export const MADE_ROOM = "picture left out to make room for an area";
+
+/** How much of the page around a pin its picture shows, in CSS px: enough to see the thing, little enough to stay a few kB. */
+export const PIN_VIEW = { w: 320, h: 200 } as const;
+
+/**
+ * The area around a pin to take a picture of: `PIN_VIEW` centred on the point, moved (not cut) to stay inside the frame where it fits,
+ * and the pin's place in it as fractions. Null when the point is not in the frame.
+ */
+export function pinView(at: Pt, frame: TalkBox): { box: TalkBox; spot: { x: number; y: number } } | null {
+  if (at.x < frame.x || at.y < frame.y || at.x > frame.x + frame.w || at.y > frame.y + frame.h) return null;
+  const w = Math.min(PIN_VIEW.w, frame.w), h = Math.min(PIN_VIEW.h, frame.h);
+  if (w <= 0 || h <= 0) return null;
+  const x = Math.min(Math.max(at.x - w / 2, frame.x), frame.x + frame.w - w);
+  const y = Math.min(Math.max(at.y - h / 2, frame.y), frame.y + frame.h - h);
+  const r3 = (v: number) => Math.round(Math.min(1, Math.max(0, v)) * 1000) / 1000;
+  return { box: { x, y, w, h }, spot: { x: r3((at.x - x) / w), y: r3((at.y - y) / h) } };
+}
+
 /** Why a region has no picture, from what the capture said: the app's own refusal or failure, said quietly on the mark. */
 export function noPictureNote(appName: string | undefined, reason: "noapp" | "unsupported" | "timeout" | "failed" | "toolarge"): string {
   const who = appName || "This app";
@@ -134,7 +179,8 @@ export const describePart = (partName: string | undefined): string => (partName 
 /** The mark's accessible name: "Mark 2, area on Browser, example.com, captured". */
 export function markLabel(m: ShellMark): string {
   const what = m.kind === "pin" ? "pin" : "area";
-  const state = m.kind !== "region" ? "" : m.capturing ? ", taking a picture" : m.picture ? ", captured" : `, no picture${m.note ? ` (${m.note})` : ""}`;
+  // A pin's picture is a bonus: it is said when it came, and nothing is said when it did not.
+  const state = m.kind !== "region" ? (m.picture ? ", captured" : "") : m.capturing ? ", taking a picture" : m.picture ? ", captured" : `, no picture${m.note ? ` (${m.note})` : ""}`;
   return `Mark ${m.n}, ${what} on ${m.on}${state}`;
 }
 
@@ -142,8 +188,24 @@ export function markLabel(m: ShellMark): string {
 export const NOT_READY = "the picture was not ready in time";
 
 /** The marks as Voice gets them: the shell's own drawing state (the loop) stays here, and a picture still being taken is said to be. */
-export function toWire(since: number, marks: readonly ShellMark[]): TalkMarksMessage {
-  return { since, marks: marks.map(({ path: _p, capturing, ...m }): TalkMark => (capturing ? { ...m, note: NOT_READY } : m)) };
+export function toWire(since: number, marks: readonly ShellMark[], to?: TalkAgentTarget | null): TalkMarksMessage {
+  return { since, marks: marks.map(({ path: _p, capturing, key: _k, ...m }): TalkMark => (capturing ? { ...m, note: NOT_READY } : m)), ...(to ? { to } : {}) };
+}
+
+// ---------------------------------------------------------------- where the words go
+
+const AGENT = "dev.mini.agent";
+
+/**
+ * The Agent pane on screen that marked words should go to instead of the Agent's side panel: the Agent of a Pair split (`pairIds`,
+ * when the Pair lab has one), else the focused column when it is an Agent, else the only Agent on screen. Only the Agent's `panel`
+ * view counts (it is the view the side panel shows, so an open that misses it falls back to the side panel, as before). Null when
+ * there is none, or several and nothing says which.
+ */
+export function agentTarget(l: ShellLayout, focusedId: string | null, pairIds: readonly string[] = []): TalkAgentTarget | null {
+  const shown = columnSlots(l, l.mode).filter((c): c is NonNullable<typeof c> => !!c && c.appId === AGENT && c.viewId === "panel");
+  const pick = shown.find((c) => pairIds.includes(c.id)) ?? shown.find((c) => c.id === focusedId) ?? (shown.length === 1 ? shown[0] : undefined);
+  return pick ? { instance: pick.id, view: "panel" } : null;
 }
 
 // ---------------------------------------------------------------- listening
