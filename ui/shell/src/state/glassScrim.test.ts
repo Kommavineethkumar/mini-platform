@@ -61,6 +61,9 @@ describe("glass scrim while the window is not key", () => {
     expect(css).toContain(':root[data-material="liquid"][data-glass-key="off"] .shell [data-glass]:not([data-glass-tint="content"]) { background-color: var(--lg-scrim); }');
     expect(css).toContain(':root[data-material="liquid"][data-glass-key="off"] .shell [data-glass][data-glass-tint="content"] { background-color: var(--lg-scrim-content); }');
   });
+  it("the Tint pack's own sidebar, which reports no glass panel, carries the scrim at every key state", () => {
+    expect(css).toContain(':root[data-material="liquid"][data-frame="tint"] .shell .tint-side { background-color: var(--lg-scrim); }');
+  });
   it("syncGlassKey sets and restores the root attribute", () => {
     syncGlassKey(document, false);
     expect(document.documentElement.getAttribute(GLASS_KEY_ATTR)).toBe("off");
