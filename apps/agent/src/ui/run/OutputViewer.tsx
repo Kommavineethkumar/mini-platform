@@ -53,6 +53,7 @@ export function OutputViewer({ store, outputRef, title, totalChars, onClose }: {
   const [text, setText] = useState("");
   const [page, setPage] = useState<ReadOutputResult | null | undefined>(undefined);
   const [pageReadFailed, setPageReadFailed] = useState(false);
+  const [failedJump, setFailedJump] = useState<number>();
   const [busy, setBusy] = useState(false);
   const [query, setQuery] = useState("");
   const queryRevision = useRef(0);
@@ -140,15 +141,17 @@ export function OutputViewer({ store, outputRef, title, totalChars, onClose }: {
   /** Leave the search and show the output at one of its lines, reading further pages until that line is there. */
   const jump = async (line: number) => {
     const revision = queryRevision.current;
+    setFailedJump(undefined);
     setBusy(true);
     try {
       while (queryRevision.current === revision && loaded.current.text.split("\n").length <= line && loaded.current.remaining > 0) if ((await more()) < 0) break;
     } catch {
-      // what is loaded so far is shown
+      if (alive.current && queryRevision.current === revision) setFailedJump(line);
+      return;
+    } finally {
+      if (alive.current) setBusy(false);
     }
-    if (!alive.current) return;
-    setBusy(false);
-    if (queryRevision.current !== revision) return;
+    if (!alive.current || queryRevision.current !== revision) return;
     setQuery("");
     setFocusLine(line);
   };
@@ -173,7 +176,7 @@ export function OutputViewer({ store, outputRef, title, totalChars, onClose }: {
         <div class="out-search" role="search" style={{ display: "flex", alignItems: "center", gap: "var(--sp-15)" }}>
           <Icon name="search" size={13} color="var(--muted)" />
           <input ref={searchInput} class="inp" type="search" aria-label="Search the full output" placeholder="Search the full output" value={query} spellcheck={false} autoComplete="off" style={{ flex: 1, minWidth: 0 }}
-            onInput={(e) => { queryRevision.current++; setQuery(e.currentTarget.value); }}
+            onInput={(e) => { queryRevision.current++; setFailedJump(undefined); setQuery(e.currentTarget.value); }}
             onKeyDown={(e) => {
               if (e.key !== "Enter" || e.isComposing) return;
               e.preventDefault();
@@ -193,6 +196,7 @@ export function OutputViewer({ store, outputRef, title, totalChars, onClose }: {
           searchInput.current?.focus();
           setSearchAttempt(count => count + 1);
         }}>Retry search</Button></Banner>}
+        {currentFound && failedJump !== undefined && <Banner tone="warn" role="alert">Could not load line {num(failedJump)}. <Button size="sm" disabled={busy} label={`Retry jump to line ${num(failedJump)}`} onClick={() => void jump(failedJump)}>Retry jump</Button></Banner>}
         {pageReadFailed && <Banner tone="warn" role="alert">Could not read the output. <Button size="sm" onClick={() => void loadMore()}>Retry output</Button></Banner>}
         {page === null ? (
           <div class="muted" role="status">This output is no longer kept.</div>

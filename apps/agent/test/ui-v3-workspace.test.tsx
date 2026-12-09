@@ -715,3 +715,35 @@ it("keeps the latest search when an earlier output jump finishes late", async ()
     release();
   }
 });
+
+it("keeps saved-output matches and offers an exact retry when a jump cannot load its page", async () => {
+  const { OutputViewer } = await import("../src/ui/run/OutputViewer");
+  const output = `${"x\n".repeat(10_000)}target on the next page\n`;
+  let failNext = false;
+  const read = vi.fn(async () => {
+    if (failNext) { failNext = false; throw new Error("fixture storage temporarily unavailable"); }
+    return output;
+  });
+  const store = {
+    get: <T,>() => read() as Promise<T>,
+    set: vi.fn(async () => {}),
+  };
+  await act(() => render(<OutputViewer store={store} outputRef="out:fixture:retry-jump" title="Retry jump" onClose={() => {}} />, root));
+  const sheet = () => byLabel("Full output of Retry jump");
+  const input = () => byLabel<HTMLInputElement>("Search the full output", sheet()!)!;
+  await vi.waitFor(() => expect(sheet()?.querySelector(".out-text")?.textContent).toBe(output.slice(0, 20_000)));
+  await type(input(), "target");
+  await vi.waitFor(() => expect(sheet()?.querySelector(".out-match")?.textContent).toContain("target on the next page"));
+  failNext = true;
+  await click(sheet()?.querySelector(".out-match"));
+  await vi.waitFor(() => expect(sheet()?.textContent ?? "").toContain("Could not load line 10,001"));
+  expect(input().value).toBe("target");
+  expect(sheet()?.querySelector(".out-match")?.textContent).toContain("target on the next page");
+  expect(sheet()?.querySelector(".out-focus")).toBeNull();
+  expect(read).toHaveBeenCalledTimes(3);
+  await click(byLabel("Retry jump to line 10,001", sheet()!));
+  await vi.waitFor(() => expect(sheet()?.querySelector(".out-focus")?.textContent).toBe("target on the next page"));
+  expect(sheet()?.textContent).not.toContain("Could not load line 10,001");
+  expect(read).toHaveBeenCalledTimes(4);
+  expect(store.set).not.toHaveBeenCalled();
+});
