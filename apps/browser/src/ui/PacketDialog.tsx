@@ -575,9 +575,14 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
   }
 
   const editingDisabled = busy || (!!revisionLink && !base);
+  const dismiss = () => {
+    if (!mounted.current || submitting.current) return;
+    mounted.current = false;
+    onClose();
+  };
   return (
-    <Dialog title={revisionLink ? "Revise research packet" : "Send research packet"} sub="A reading list for a Portal project: links, with your notes." width={560} {...(busy ? {} : { onClose })}
-      footer={<><Button onClick={onClose} disabled={busy}>Cancel</Button><Button kind="primary" disabled={!plan || !journalReady || !prepareReady || busy || stale || otherPreparation || (!!preparation && !receiptForActive)} onClick={() => void send()}>{busy ? "Sending…" : receiptForActive ? "Send reviewed packet" : target?.recoverablePacketPrepare && savedDraft ? "Prepare saved packet"
+    <Dialog title={revisionLink ? "Revise research packet" : "Send research packet"} sub="A reading list for a Portal project: links, with your notes." width={560} {...(busy ? {} : { onClose: dismiss })}
+      footer={<><Button onClick={dismiss} disabled={busy}>Cancel</Button><Button kind="primary" disabled={!plan || !journalReady || !prepareReady || busy || stale || otherPreparation || (!!preparation && !receiptForActive)} onClick={() => void send()}>{busy ? "Sending…" : receiptForActive ? "Send reviewed packet" : target?.recoverablePacketPrepare && savedDraft ? "Prepare saved packet"
         : revisionLink ? "Send revised packet" : target?.versionedPackets ? "Send new packet" : "Send"}</Button></>}>
       {(otherPreparation || (preparation && !activePreparation)) && <p role="status">A previous packet preparation needs to be checked in its original account and project.</p>}
       {activePreparation && <div>
