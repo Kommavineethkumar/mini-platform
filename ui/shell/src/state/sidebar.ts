@@ -9,6 +9,7 @@ import { activeWorkspaceId, appById, apps, boot, eventTaps, focused, readSetting
 import { isLayout, keyOf, type SbEntry, type SidebarLayout } from "./sidebarModel";
 import { visibleInterval } from "./visibleInterval";
 import { defaultLens, isLens, type Lens } from "./threadModel";
+import { PREVIEW } from "./packPreview";
 
 const store = {
   get<T>(s: Storage | undefined, k: string, d: T): T { try { const v = s?.getItem(k); return v == null ? d : (JSON.parse(v) as T); } catch { return d; } },
@@ -86,6 +87,8 @@ const snoozed = signal<Record<string, number>>({});
 let seq = 0;
 export async function refreshSidebar() {
   const my = ++seq;
+  // A pack preview draws fixtures and asks the host for nothing (api/client.ts): there is nothing to load, and nothing to warn about.
+  if (PREVIEW) { sidebarLoaded.value = true; return; }
   try {
     const body = await req<{ entries?: SbEntry[] }>("GET", "/api/v1/sidebar?context=current");
     if (my !== seq) return;

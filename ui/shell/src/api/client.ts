@@ -88,6 +88,8 @@ export async function bootstrap(): Promise<{ hostUrl: string; token: string }> {
   return { hostUrl: base, token };
 }
 
+/** An older host answered `GET /api/v1/trust` with 404: the ledger builds its lines from the rules, so do not ask again. */
+let trustUnsupported = false;
 export const hostUrl = () => base;
 export const shellToken = () => token;
 
@@ -603,8 +605,9 @@ export const api = {
   deleteRule: (id: string) => req("DELETE", `/api/v1/rules/${id}`),
   /** The Trust ledger's lines (TRUST-HOST.md "The read model"). An older host without it (404): `null`, and the ledger builds lines from the rules. */
   trust: async (opts: { includeBlocks?: boolean } = {}): Promise<{ lines: TrustLine[] } | null> => {
+    if (trustUnsupported) return null; // an older host answered 404 once: do not ask (and log a network error) again this session
     try { return await req<{ lines: TrustLine[] }>("GET", `/api/v1/trust${opts.includeBlocks ? "?include=blocks" : ""}`); }
-    catch (e) { if ((e as { status?: number })?.status === 404) return null; throw e; }
+    catch (e) { if ((e as { status?: number })?.status === 404) { trustUnsupported = true; return null; } throw e; }
   },
   /** Strike a line: a rule or grant is removed with a 30-day tombstone, a task yes ends now. Org lines are refused. */
   revokeTrust: (lineId: string) => req<{ line: TrustLine }>("POST", `/api/v1/trust/${encodeURIComponent(lineId)}/revoke`),
