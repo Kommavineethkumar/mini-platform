@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { StainTable, stainFlag, stainForHost, type StainFlag } from "../src/core/stain";
 import {
-  MAX_WASHES, WASH_KEEP_MS, rootRunId, sentRecipients, stainItems, stainOn, unwashValue, viewStain, vouchValue, washKey, washValue, washableBy, type KnownRecipients, type WashRecord,
+  MAX_WASHES, WASH_KEEP_MS, rootRunId, washedForHost, sentRecipients, stainItems, stainOn, unwashValue, viewStain, vouchValue, washKey, washValue, washableBy, type KnownRecipients, type WashRecord,
 } from "../src/core/stain-wash";
 import type { Run, Step } from "../src/core/types";
 
@@ -157,5 +157,21 @@ describe("the wash and Vouch on a run (Labs: Stain)", () => {
     expect(stainOn({ labsStain: true })).toBe(true);
     expect(stainOn({ labsStain: "true" })).toBe(false);
     expect(stainOn(undefined)).toBe(false);
+  });
+});
+
+describe("what the host's card is told (Labs: Stain, the wash)", () => {
+  it("counts the call's values washed earlier in the run, never a vouch, and nothing when none is washed", () => {
+    const flag = flagFor({ to: "refunds@harbourferries-claims.example", body: "Booking ref HF-2291-ZQ81-PLM, cc press@harbourferries.example" });
+    const known: KnownRecipients = { typed: "email refunds@harbourferries-claims.example", sent: ["press@harbourferries.example"] };
+    const of = stainItems(flag).length;
+    expect(of).toBeGreaterThan(1);
+    expect(washedForHost(flag, undefined)).toBeUndefined();
+    const one = washValue(undefined, { value: "refunds@harbourferries-claims.example", origin: "harbourferries.example" }, known, 1) as WashRecord;
+    expect(washedForHost(flag, one)).toEqual({ count: 1, of });
+    const vouched = vouchValue(one, { value: "HF-2291-ZQ81-PLM", origin: "harbourferries.example" }, "s1", "checked", 2) as WashRecord;
+    expect(washedForHost(flag, vouched)).toEqual({ count: 1, of });
+    const two = washValue(one, { value: "press@harbourferries.example", origin: "harbourferries.example" }, known, 3) as WashRecord;
+    expect(washedForHost(flag, two)).toEqual({ count: 2, of });
   });
 });

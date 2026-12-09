@@ -19,6 +19,7 @@ import { capText, computeUnifiedDiff } from "./diff";
 import { addFile, fileRecord, writePath } from "./files";
 import { RunGuard, inspectResult, isBlockedByDialog, stricterMode, withoutEnvelope, wrapUntrusted } from "./guard";
 import { stainForHost } from "./stain";
+import { washedForHost } from "./stain-wash";
 import { type GoalProof, completeGoal, goalPrompt, shouldContinue, updateGoal } from "./goal";
 import { DEFAULT_MEMORY_CONFIG, MemoryEngine, customsAsk, customsNote, roomFields, roomOfContext, runDream, stopKey, type CustomsStop, type MemoryContext } from "./memory";
 import { movedWords, resultsStop, tagReply, tagResults, walledHistory } from "./customs-results";
@@ -2454,7 +2455,10 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
     const stain = simulated ? undefined : guard.stainFor(action.id, input, risk);
     // The host is told (TRUST-HOST.md Part 2): a stained call always asks there, and its card offers only Allow once and Don't
     // allow. When no origin is a site the host would take, the call still asks: it goes in Ask mode (never looser than the run's).
-    const hostStain = stain ? stainForHost(stain) : undefined;
+    const washed = stain && p.stainWashes ? washedForHost(stain, p.stainWashes(runId)) : undefined;
+    const baseStain = stain ? stainForHost(stain) : undefined;
+    // What the person washed earlier in the run goes with it: words on the host's card, never another choice.
+    const hostStain = baseStain && washed ? { ...baseStain, washed } : baseStain;
     const invokeMode = stain && !hostStain ? stricterMode(callMode, "ask") : callMode;
     const invokeExtra = hostStain ? { stain: hostStain } : undefined;
     const step: Step = { id: newId("step"), kind: "tool", action: action.id, toolUseId: tu.id, title: stepTitle(action, action.id, input), input: storable(input, 4000), cause: stepCause, status: "running", risk, startedAt: now(), ...(simulated ? { simulated: true } : {}), ...(stain ? { stain } : {}) };

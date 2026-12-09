@@ -1,6 +1,7 @@
 // Core types for Mini's agent loop. Pure: no DOM, no SDK, so the loop runs in the UI and in the worker.
 import type { ActionInfo, Address, BotAddress, InvokeResponse, MiniError, SideEffect, TrustStain } from "@mini/types";
 import type { MemoryConfig } from "./memory/config";
+import type { WashRecord } from "./stain-wash";
 
 export type { ActionInfo, InvokeResponse, MiniError, SideEffect };
 
@@ -1115,6 +1116,8 @@ export interface AgentPlatform {
   store: KvStore;
   /** Person-wide storage (`storage.person`): absent when the host or the grant has none. */
   personStore?: KvStore;
+  /** Labs (Stain): the person's washes still in force for a run (its lead run's), so a stained call can tell the host. */
+  stainWashes?(runId: string): WashRecord | undefined;
   emit(ev: AgentEvent): void;
   /** Tell the host the task ended so "allow for this task" decisions stop applying. */
   endTask?(task: string): Promise<void>;

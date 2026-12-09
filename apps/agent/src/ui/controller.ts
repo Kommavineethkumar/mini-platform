@@ -350,6 +350,7 @@ export class Controller {
     this.selWorkspace = workspace;
     this.progressPreviewScope = this.graphContextKey();
     const platform = createUiPlatform({ mini, token: init.token, hostUrl: init.hostUrl, onEvent: (e) => this.onEvent(e), onBudget: (q, signal) => this.askBudget(q, signal), mail: this.mailPort });
+    platform.stainWashes = (runId) => this.stainRecord(runId);
     this.platform = platform;
     this.store = new AgentStore(platform.store, {
       candidateKeys: (words) => indexedSearchKeys(mini, "conversations", words, workspace),

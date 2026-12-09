@@ -267,6 +267,9 @@ pub struct ActionCardHint {
 /// The most sites a stain names as its sources.
 pub const MAX_STAIN_FROM: usize = 8;
 
+/// The most marked values a stain's `washed` counts.
+pub const MAX_STAIN_VALUES: u32 = 64;
+
 /// A stained call: its input carries text from the sites `from` that would reach the site `to`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -274,6 +277,17 @@ pub struct Stain {
     pub from: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub to: Option<String>,
+    /// How many of the call's marked values the person washed earlier in the run, as Mini's Agent counts them. Words on the
+    /// card only: it never changes what the card offers or whether the call asks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub washed: Option<StainWashed>,
+}
+
+/// `count` of the call's `of` marked values were washed (1 <= count <= of <= 64).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+pub struct StainWashed {
+    pub count: u32,
+    pub of: u32,
 }
 
 /// A lower-case host name: letters, digits, `-` and `.`, labels not empty, at most 253 characters.
@@ -285,11 +299,11 @@ pub fn is_lower_host(s: &str) -> bool {
 }
 
 impl Stain {
-    /// `{ from: string[] (1 to 8 lower-case hosts), to?: string (a lower-case host) }` and nothing else. The message says
-    /// what is wrong.
+    /// `{ from: string[] (1 to 8 lower-case hosts), to?: string (a lower-case host), washed?: { count, of } }` and nothing
+    /// else. The message says what is wrong.
     pub fn parse(v: &Value) -> Result<Stain, String> {
         let o = v.as_object().ok_or("stain must be an object")?;
-        if let Some(k) = o.keys().find(|k| !matches!(k.as_str(), "from" | "to")) {
+        if let Some(k) = o.keys().find(|k| !matches!(k.as_str(), "from" | "to" | "washed")) {
             return Err(format!("stain has an unknown field {k}"));
         }
         let list = o.get("from").and_then(Value::as_array).ok_or("stain.from must be a list of sites")?;
@@ -312,7 +326,26 @@ impl Stain {
             Some(Value::String(h)) if is_lower_host(h) => Some(h.clone()),
             Some(_) => return Err("stain.to must be a lower-case host".into()),
         };
-        Ok(Stain { from, to })
+        let washed = match o.get("washed") {
+            None | Some(Value::Null) => None,
+            Some(w) => Some(StainWashed::parse(w)?),
+        };
+        Ok(Stain { from, to, washed })
+    }
+}
+
+impl StainWashed {
+    fn parse(v: &Value) -> Result<StainWashed, String> {
+        const BAD: &str = "stain.washed must be { count, of } with 1 <= count <= of <= 64";
+        let o = v.as_object().ok_or(BAD)?;
+        if o.keys().any(|k| !matches!(k.as_str(), "count" | "of")) {
+            return Err(BAD.into());
+        }
+        let n = |k: &str| o.get(k).and_then(Value::as_u64).filter(|n| *n <= u64::from(MAX_STAIN_VALUES)).map(|n| n as u32);
+        match (n("count"), n("of")) {
+            (Some(count), Some(of)) if count >= 1 && count <= of => Ok(StainWashed { count, of }),
+            _ => Err(BAD.into()),
+        }
     }
 }
 
@@ -352,8 +385,10 @@ mod tests {
     #[test]
     fn a_stain_takes_one_to_eight_lower_case_hosts_and_nothing_else() {
         let s = Stain::parse(&json!({ "from": ["mail.example", "docs.example", "mail.example"], "to": "evil.example" })).unwrap();
-        assert_eq!(s, Stain { from: vec!["mail.example".into(), "docs.example".into()], to: Some("evil.example".into()) });
+        assert_eq!(s, Stain { from: vec!["mail.example".into(), "docs.example".into()], to: Some("evil.example".into()), washed: None });
         assert!(Stain::parse(&json!({ "from": ["a.example"] })).unwrap().to.is_none());
+        let w = Stain::parse(&json!({ "from": ["a.example"], "washed": { "count": 2, "of": 3 } })).unwrap();
+        assert_eq!(w.washed, Some(StainWashed { count: 2, of: 3 }));
         for bad in [
             json!({}),
             json!({ "from": [] }),
@@ -363,6 +398,12 @@ mod tests {
             json!({ "from": ["a..example"] }),
             json!({ "from": ["a.example"], "to": "B.example" }),
             json!({ "from": ["a.example"], "why": "x" }),
+            json!({ "from": ["a.example"], "washed": { "count": 0, "of": 3 } }),
+            json!({ "from": ["a.example"], "washed": { "count": 4, "of": 3 } }),
+            json!({ "from": ["a.example"], "washed": { "count": 1, "of": 65 } }),
+            json!({ "from": ["a.example"], "washed": { "count": 1 } }),
+            json!({ "from": ["a.example"], "washed": { "count": 1, "of": 2, "by": "x" } }),
+            json!({ "from": ["a.example"], "washed": 2 }),
             json!({ "from": (0..9).map(|i| format!("h{i}.example")).collect::<Vec<_>>() }),
             json!("a.example"),
         ] {

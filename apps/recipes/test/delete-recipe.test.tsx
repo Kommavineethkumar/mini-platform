@@ -57,13 +57,13 @@ it.each(["cancel", "delete"] as const)("does not repeat recipe deletion after %s
   const response = new Promise<number>(resolve => { finish = resolve; });
   const remove = vi.spyOn(api, "deleteRecipe").mockReturnValue(response);
   const done = vi.fn();
-  const originalUI = Object.getOwnPropertyDescriptor(mini, "ui")!;
+  const originalUI = Object.getOwnPropertyDescriptor(mini, "ui") as PropertyDescriptor;
   Object.defineProperty(mini, "ui", { configurable: true, value: { toast() {} } });
-  const button = (scope: ParentNode, name: string) => [...scope.querySelectorAll("button")].find(b => b.textContent?.trim() === name)!;
+  const button = (scope: ParentNode, name: string) => [...scope.querySelectorAll("button")].find(b => b.textContent?.trim() === name) as HTMLButtonElement;
   try {
     await act(() => render(<Editor recipe={fixture} actions={[]} onClose={() => {}} onSaved={() => {}} onDeleted={done} />, root));
     await act(() => button(root, "Delete recipe").click());
-    const dialog = root.querySelector('[role="dialog"][aria-label="Delete this recipe?"]')!;
+    const dialog = root.querySelector('[role="dialog"][aria-label="Delete this recipe?"]') as Element;
     expect(dialog).toBeTruthy();
     const dialogButton = button(dialog, "Delete recipe");
     const cancel = button(dialog, "Cancel");

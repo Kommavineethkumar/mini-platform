@@ -54,9 +54,15 @@ pub fn own_of(state: &HostState, ctx: &Context) -> Own {
 
 // ---------------------------------------------------------------- copy helpers (spec 5.5)
 
-/// The message a stained card shows under its cells.
+/// The message a stained card shows under its cells, with what the person washed earlier in the run (words only).
 pub fn stain_note(s: &Stain) -> String {
-    format!("Has text from {} that would be sent to {}", s.from.join(", "), s.to.as_deref().unwrap_or("another site"))
+    let washed = match s.washed {
+        Some(w) if w.count == w.of && w.of == 1 => " (you washed its marked value earlier in this run)".to_string(),
+        Some(w) if w.count == w.of => format!(" (you washed all {} of its marked values earlier in this run)", w.of),
+        Some(w) => format!(" (you washed {} of its {} marked values earlier in this run)", w.count, w.of),
+        None => String::new(),
+    };
+    format!("Has text from {} that would be sent to {}{washed}", s.from.join(", "), s.to.as_deref().unwrap_or("another site"))
 }
 
 fn is_tok(c: char) -> bool {
@@ -1209,11 +1215,19 @@ mod tests {
     fn a_stained_call_has_the_flag_the_note_and_only_once() {
         let edit = def("files.write.v1", SideEffect::Local, json!({ "path": { "type": "string" }, "text": { "type": "string" } }), json!(null));
         let files = app("Files", vec![edit.clone()]);
-        let stain = Stain { from: vec!["mail.example".into()], to: Some("evil.example".into()) };
+        let stain = Stain { from: vec!["mail.example".into()], to: Some("evil.example".into()), washed: None };
         let c = card_for(&files, &edit, json!({ "path": "/w/notes/a.md", "text": "hi" }), Some("run_1"), Some(&stain), &Own::default());
         assert!(c.flags.contains(&CardFlag::Stained));
         assert_eq!(c.note.as_deref(), Some("Has text from mail.example that would be sent to evil.example"));
         assert_eq!(ids(&c), OD);
+        // What the person washed earlier in the run is words on the card only: the flag and the choices stay.
+        for (count, of, words) in [(1, 1, "you washed its marked value"), (2, 3, "you washed 2 of its 3 marked values"), (3, 3, "you washed all 3 of its marked values")] {
+            let washed = Stain { washed: Some(mini_contract::StainWashed { count, of }), ..stain.clone() };
+            let c = card_for(&files, &edit, json!({ "path": "/w/notes/a.md", "text": "hi" }), Some("run_1"), Some(&washed), &Own::default());
+            assert_eq!(c.note.as_deref(), Some(format!("Has text from mail.example that would be sent to evil.example ({words} earlier in this run)").as_str()));
+            assert!(c.flags.contains(&CardFlag::Stained));
+            assert_eq!(ids(&c), OD);
+        }
         // the same call unstained: the low-risk edit's full set
         let c = card_for(&files, &edit, json!({ "path": "/w/notes/a.md", "text": "hi" }), Some("run_1"), None, &Own::default());
         assert_eq!(ids(&c), [OfferId::Deny, OfferId::Once, OfferId::Task, OfferId::Always]);

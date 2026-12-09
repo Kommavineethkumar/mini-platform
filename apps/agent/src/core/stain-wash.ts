@@ -260,6 +260,20 @@ export function unwashValue(rec: WashRecord | undefined, key: string, stepId: st
 }
 
 /** The presses still in force at `now`: one whose end has passed no longer cleans anything. Undefined when none is left. */
+/**
+ * For the host's card: how many of a call's marked values the person washed earlier in the run (a vouch is for one step,
+ * and a new call has none yet). Undefined when none is washed. Words on the card only: the host still asks, Allow once or not.
+ */
+export function washedForHost(flag: StainFlag, rec: WashRecord | undefined): { count: number; of: number } | undefined {
+  const items = stainItems(flag);
+  const washed = new Set((rec?.entries ?? []).filter((e) => e.how === "wash").map((e) => e.key));
+  const count = items.filter((m) => {
+    const key = washKey(m.value);
+    return key !== undefined && washed.has(key);
+  }).length;
+  return count > 0 ? { count, of: items.length } : undefined;
+}
+
 export function liveWashes(rec: WashRecord | undefined, now: number): WashRecord | undefined {
   const entries = (rec?.entries ?? []).filter((e) => e.until === undefined || e.until > now);
   return entries.length ? { entries } : undefined;
