@@ -10,6 +10,7 @@ import { Lasso } from "./Lasso";
 import { LassoCapture } from "./LassoCapture";
 import { TalkPointOverlay } from "./TalkPointOverlay";
 import { FirstLook, wireFirstLook } from "./FirstLook";
+import { Rehearse } from "./Rehearse";
 import { wireLassoPrefs } from "../state/lasso";
 import "../state/developerMode"; // answers the bridge message `developerMode.ask`
 import { pushAllSettings, pushSettingsNow } from "./settingsPush";
@@ -47,5 +48,5 @@ export function WindowApp() {
   }, []);
   if (isRuntimeWindow) return <><RuntimeWindow /><IntentChooser /><Lasso /><LassoCapture /></>;
   if (firstRun.value && hasOnboardingPage()) return <Gate />;
-  return <><Frame /><IntentChooser /><Lasso /><LassoCapture /><TalkPointOverlay /><FirstLook /></>;
+  return <><Frame /><IntentChooser /><Lasso /><LassoCapture /><TalkPointOverlay /><FirstLook /><Rehearse /></>;
 }
