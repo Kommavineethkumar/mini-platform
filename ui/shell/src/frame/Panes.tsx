@@ -37,6 +37,7 @@ import { CorePage } from "./CorePage";
 import { FrameSlot, syncFrameLayerNow } from "./layer/FrameLayer";
 import { ViewActions } from "./ViewActions";
 import { MiseCard } from "./MiseCard";
+import { NextThingCard } from "./NextThingCard";
 import { SeasonCard } from "./SeasonCard";
 import { LentBand } from "./PassingPaper";
 import { lockedPanes } from "../state/paneLocks";
@@ -281,6 +282,7 @@ function EmptySlot({ index, style, mise }: { index: number; style: Record<string
     <div class="slot-empty" data-slot={index} style={style} role="region" aria-label={`Empty pane ${index + 1}`}>
       {mise && <SeasonCard />}
       {mise && <MiseCard />}
+      {mise && <NextThingCard />}
       <Icon name="lay1" size={20} />
       <div>Open something here</div>
       <div class="apps">
