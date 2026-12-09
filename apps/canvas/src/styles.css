@@ -104,3 +104,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .wk-field .btn.flush { margin-inline-start: 0; align-self: center; }
 .canvas-app .wk-section > ul:not(.wk-list) { margin: 0; padding: var(--sp-1) var(--sp-3) var(--sp-1) var(--sp-8); }
 .canvas-app .wk-form .chat-note { padding-inline: 0; }
+/* A narrow pane: the action groups give their buttons to the bar, so they wrap one by one and the status pills share the last row. */
+@media (max-width: 560px) { .canvas-app .bar .group:not(:first-child) { display: contents; } .canvas-app .workshop { width: auto; } }
+/* A composer grows with what is typed (up to six rows) instead of cutting the third line in half. */
+.canvas-app .chat-input textarea, .canvas-app .wk-field textarea { field-sizing: content; max-height: calc(6 * var(--row)); overflow-y: auto; }
