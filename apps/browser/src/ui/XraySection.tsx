@@ -7,7 +7,7 @@
 // more from another site (xrayCuts.ts, CONTRACT `setBlocked`), kept for the site until "Uncut".
 import { useEffect, useState } from "preact/hooks";
 import { Button } from "@mini/kit";
-import { lastsWords, siteDetail, storedLines, storedSites, xrayOf, xraySummary, type Xray } from "../core/xray";
+import { dataLines, lastsWords, siteDetail, storedLines, storedSites, xrayOf, xraySummary, type Xray } from "../core/xray";
 import { wv, type StoredResult } from "../webview";
 import { cuts, cutsForPage, cutUnsupported, privateCuts, setCut } from "../xrayCuts";
 
@@ -102,13 +102,14 @@ function StoredPart({ stored }: { stored: StoredResult | "unsupported" | "failed
   if (stored === null) return null;
   const lines = typeof stored === "string" ? [] : storedLines(stored);
   const sites = typeof stored === "string" ? [] : storedSites(stored);
+  const data = typeof stored === "string" ? [] : dataLines(stored);
   const shown = all ? sites : sites.slice(0, XRAY_FIRST);
   return (
     <div class="xray-stored" style={{ paddingTop: "var(--sp-15)" }}>
       <div class="sec-title" style={{ padding: "0 0 var(--sp-1)" }}>Kept on this device</div>
       {stored === "unsupported" && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>This page's engine can't show this.</div>}
       {stored === "failed" && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Couldn't read what's kept just now.</div>}
-      {typeof stored !== "string" && !lines.length && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Nothing Mini can see</div>}
+      {typeof stored !== "string" && !lines.length && !data.length && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Nothing Mini can see</div>}
       {lines.map((l) => <div key={l} style={{ fontSize: "var(--fs-sm)" }}>{l}</div>)}
       {shown.length > 0 && (
         <ul class="xray-cookies" aria-label="Cookies by site" style={{ listStyle: "none", margin: "var(--sp-1) 0 0", padding: 0, display: "flex", flexDirection: "column", gap: "var(--sp-05)" }}>
@@ -121,6 +122,11 @@ function StoredPart({ stored }: { stored: StoredResult | "unsupported" | "failed
         </ul>
       )}
       {sites.length > XRAY_FIRST && <Button size="sm" kind="ghost" onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all ${sites.length}`}</Button>}
+      {data.length > 0 && (
+        <ul class="xray-data" aria-label="Other data by site" style={{ listStyle: "none", margin: "var(--sp-1) 0 0", padding: 0, display: "flex", flexDirection: "column", gap: "var(--sp-05)" }}>
+          {data.map((l) => <li key={l} style={{ fontSize: "var(--fs-sm)" }}>{l}</li>)}
+        </ul>
+      )}
       {typeof stored !== "string" && <div class="muted" style={{ fontSize: "var(--fs-meta)", paddingTop: "var(--sp-1)" }}>Read from this device just now: counts only, never what they hold.</div>}
     </div>
   );

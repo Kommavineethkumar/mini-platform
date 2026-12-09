@@ -501,10 +501,11 @@ async fn drive(ready: Ready, out: PathBuf) {
         call(
             &ready,
             "eval",
-            json!({"id": id, "script": "(document.cookie='xr_secret=v4lue; max-age=86400; path=/', localStorage.setItem('xr_key', 'abcd'), 1)"})
+            json!({"id": id, "script": "(document.cookie='xr_secret=v4lue; max-age=86400; path=/', localStorage.setItem('xr_key', 'abcd'), indexedDB.open('xr_db_secret', 1).onupgradeneeded = (e) => e.target.result.createObjectStore('xr_store'), 1)"})
         )
         .await
     );
+    tokio::time::sleep(std::time::Duration::from_millis(800)).await;
     let stored = step!("stored", call(&ready, "stored", json!({"id": id})).await);
     check!(
         "stored counts the page's own cookie and storage, without names or values",
@@ -515,6 +516,15 @@ async fn drive(ready: Ready, out: PathBuf) {
             && !v.to_string().contains("xr_secret")
             && !v.to_string().contains("v4lue")
             && !v.to_string().contains("xr_key")),
+        format!("{stored:?}")
+    );
+    check!(
+        "stored lists the database the page made as the page's own other data, without its name",
+        stored.as_ref().is_some_and(|v| v["data"]["sites"].as_array().is_some_and(|a| a
+            .iter()
+            .any(|s| s["own"] == json!(true) && s["kinds"].as_array().is_some_and(|k| k.contains(&json!("databases")))))
+            && !v.to_string().contains("xr_db_secret")
+            && !v.to_string().contains("xr_store")),
         format!("{stored:?}")
     );
     // X-ray blocking (BRW-20): cut the other origin's host; a request to it fails, and goes through again once the cut is lifted.

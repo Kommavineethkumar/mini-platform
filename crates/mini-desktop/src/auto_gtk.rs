@@ -340,6 +340,36 @@ pub fn apply_policy(view: &wry::WebView, policy: CookiePolicy) {
     });
 }
 
+/// `siteData` (X-ray): which other kinds of site data the page's store keeps per domain, from its website data manager.
+/// WebKitGTK knows only the HTTP cache's size, so the other kinds come with no size. Names are never read.
+pub fn site_data(view: &wry::WebView, done: Box<dyn FnOnce(MiniResult<Value>)>) {
+    use webkit2gtk::{WebsiteDataManagerExt as _, WebsiteDataTypes as T};
+    let Some(m) = view.webview().website_data_manager() else { return done(Err(err::unsupported("This page has no data manager to read."))) };
+    let kinds = [
+        (T::INDEXEDDB_DATABASES | T::WEBSQL_DATABASES, "databases"),
+        (T::SERVICE_WORKER_REGISTRATIONS, "workers"),
+        (T::DOM_CACHE | T::OFFLINE_APPLICATION_CACHE, "caches"),
+        (T::DISK_CACHE, "httpCache"),
+    ];
+    let all = kinds.iter().fold(T::empty(), |a, (t, _)| a | *t);
+    m.fetch(all, None::<&gtk::gio::Cancellable>, move |r| match r {
+        Ok(list) => {
+            let entries: Vec<Value> = list
+                .iter()
+                .filter_map(|d| {
+                    let domain = d.name()?.to_string();
+                    let has = d.types();
+                    let ks: Vec<&str> = kinds.iter().filter(|(t, _)| has.intersects(*t)).map(|(_, k)| *k).collect();
+                    let bytes = has.contains(T::DISK_CACHE).then(|| d.size(T::DISK_CACHE)).filter(|b| *b > 0);
+                    (!ks.is_empty()).then(|| json!({ "domain": domain, "kinds": ks, "bytes": bytes }))
+                })
+                .collect();
+            done(Ok(json!({ "entries": entries })))
+        }
+        Err(e) => done(Err(MiniError::internal(format!("The engine could not list its site data: {}", e.message())))),
+    });
+}
+
 // ---------------------------------------------------------------------------------------------- blocking
 
 thread_local! {

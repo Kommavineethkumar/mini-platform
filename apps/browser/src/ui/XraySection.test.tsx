@@ -94,6 +94,7 @@ describe("X-ray in site information", () => {
         { domain: "news.test", count: 1, session: 0, longestDays: 30, own: true },
         { domain: "ads.test", count: 3, session: 0, longestDays: 400, own: false },
       ] },
+      data: { otherDomains: 0, sites: [{ domain: "news.test", own: true, kinds: ["databases", "httpCache"], bytes: 2048 }] },
       local: { keys: 4, bytes: 3 * 1024 * 1024 + 300 * 1024 },
       session: null,
     });
@@ -103,6 +104,7 @@ describe("X-ray in site information", () => {
     expect(part).toContain("5 cookies, the longest lasts about 13 months");
     expect(part).toContain("3.3 MB in this site's storage (4 entries)");
     expect([...root.querySelectorAll(".xray-cookies li")].map((li) => li.textContent)).toEqual(["news.test (this site) · lasts 30 days2", "ads.test · lasts about 13 months3"]);
+    expect([...root.querySelectorAll(".xray-data li")].map((li) => li.textContent)).toEqual(["news.test (this site): databases and cached files, 2 kB"]);
   });
 
   it("says so when the engine can't tell what is kept", async () => {

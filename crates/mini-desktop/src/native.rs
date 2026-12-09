@@ -3522,7 +3522,7 @@ impl Native {
                 let r = self.child(&id).and_then(|_| self.shared.hold(&id, &request_id));
                 answer(&slot, r);
             }
-            NativeCmd::PickFiles { .. } | NativeCmd::CookiesExport { .. } | NativeCmd::ClearStore { .. } | NativeCmd::CookiesImport { .. }
+            NativeCmd::PickFiles { .. } | NativeCmd::CookiesExport { .. } | NativeCmd::SiteData { .. } | NativeCmd::ClearStore { .. } | NativeCmd::CookiesImport { .. }
                 if !self.desktop_services => {
                     answer(&slot, Err(MiniError::forbidden("Access to system files or persistent website data is unavailable in a desktop rehearsal.")));
                 }
@@ -3542,6 +3542,7 @@ impl Native {
                 None => answer(&slot, Err(MiniError::not_found("That window was closed."))),
             },
             NativeCmd::CookiesExport { store } => self.cookies_export(store, slot),
+            NativeCmd::SiteData { store } => self.site_data(store, slot),
             NativeCmd::ClearStore { store } => self.clear_store(store, slot),
             NativeCmd::CookiesImport { store, cookies } => self.cookies_import(store, cookies, slot),
             NativeCmd::SetBlocked { id, hosts } => match self.child(&id) {
@@ -3613,6 +3614,21 @@ impl Native {
             Ok(wv) => crate::win::export_cookies(&wv, done),
             Err(e) => done(Err(e.message)),
         }
+    }
+
+    /// `siteData` (X-ray): which other kinds of site data the store keeps per domain. WebKitGTK lists them from the
+    /// store's data manager; other engines answer `unsupported` for now, and the Browser leaves the line out.
+    fn site_data(&mut self, store: Store, slot: ReplySlot) {
+        if let Err(e) = store_supported(store) {
+            return reply_with(&slot, Err(e));
+        }
+        #[cfg(target_os = "linux")]
+        match self.store_view(store) {
+            Ok(v) => crate::auto_gtk::site_data(v, Box::new(move |r| reply_with(&slot, r))),
+            Err(e) => reply_with(&slot, Err(e)),
+        }
+        #[cfg(not(target_os = "linux"))]
+        reply_with(&slot, Err(automation::err::unsupported("This engine cannot list other site data yet.")));
     }
 
     /// `clearStore`: every kind of site data of one project profile, and its remembered permissions. The Browser closes
@@ -3803,6 +3819,7 @@ impl Native {
             | NativeCmd::SetStorePolicy { .. }
             | NativeCmd::SetBlocked { .. }
             | NativeCmd::CookiesExport { .. }
+            | NativeCmd::SiteData { .. }
             | NativeCmd::ClearStore { .. }
             | NativeCmd::CookiesImport { .. } => Err(MiniError::internal("deferred command in the synchronous path")),
         }

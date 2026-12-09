@@ -65,6 +65,9 @@ pub enum NativeCmd {
     SetStorePolicy { store: Store, policy: CookiePolicy },
     /// `{cookies}`: every cookie of the store's engine storage.
     CookiesExport { store: Store },
+    /// `{entries:[{domain, kinds, bytes}]}`: which other kinds of site data (X-ray, [`mini_host::engines::sites::DATA_KINDS`])
+    /// the store keeps per domain, `bytes` null where the engine does not know the size. Never a name.
+    SiteData { store: Store },
     /// `{cleared: true}` once every kind of site data of the (project) store is gone.
     ClearStore { store: Store },
     /// `{imported, skipped}`. The cookies are already validated; the engine may still refuse some.
@@ -604,6 +607,7 @@ mod tests {
                     NativeCmd::Hold { id, request_id } => format!("hold {id} {request_id}"),
                     NativeCmd::PickFiles { window, multiple, .. } => format!("pick files in {window} multiple={multiple}"),
                     NativeCmd::CookiesExport { store } => format!("cookies.export {store:?}"),
+                    NativeCmd::SiteData { store } => format!("siteData {store:?}"),
                     NativeCmd::ClearStore { store } => format!("clearStore {}", store.as_str()),
                     NativeCmd::CookiesImport { store, cookies } => format!("cookies.import {store:?} {}", cookies.len()),
                 };
@@ -626,6 +630,7 @@ mod tests {
                     NativeCmd::NativeInput { .. } => Ok(json!({ "trusted": true })),
                     NativeCmd::Capture { .. } => Ok(json!({ "mime": "image/png", "data": "iVBORw0KGgo=", "width": 2, "height": 2, "scale": 1.0 })),
                     NativeCmd::CookiesExport { .. } => Ok(json!({ "cookies": [] })),
+                    NativeCmd::SiteData { .. } => Ok(json!({ "entries": [] })),
                     NativeCmd::SetBlocked { hosts, .. } => Ok(json!({ "ok": true, "blocked": hosts.len() })),
                     // like an engine that refuses one cookie
                     NativeCmd::CookiesImport { cookies, .. } => Ok(json!({ "imported": cookies.len() - 1, "skipped": 1 })),

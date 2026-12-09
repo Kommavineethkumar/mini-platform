@@ -67,7 +67,10 @@ export interface OriginCount { origin: string; count: number; failed: number; ki
 /** X-ray, "Stored about you" (`stored`): what this device keeps for the page's sites, as counts. Never a name or a value. */
 export interface StoredCookies { count: number; session: number; longestDays: number; domains: { domain: string; count: number; session: number; longestDays: number; own: boolean }[]; otherDomains: number }
 export interface StorageSize { keys: number; bytes: number; partial?: boolean }
-export interface StoredResult { top: string | null; cookies: StoredCookies | null; local: StorageSize | null; session: StorageSize | null }
+/** Other kinds of site data kept for a domain: `databases`, `workers`, `caches`, `httpCache`; `bytes` null where the engine does not know. */
+export interface StoredData { sites: { domain: string; own: boolean; kinds: string[]; bytes: number | null }[]; otherDomains: number }
+/** `data` is absent from engines built before it, and null where the engine cannot list it. */
+export interface StoredResult { top: string | null; cookies: StoredCookies | null; data?: StoredData | null; local: StorageSize | null; session: StorageSize | null }
 export interface OriginsResult { top: string | null; origins: OriginCount[]; other: number; since: number; complete: boolean }
 /** Ask from where it asked (`anchor`): what on the page raised a permission request, as the engine's page layer found it.
  *  `armed` says whether the page was remembering presses; a control is named only then. */
