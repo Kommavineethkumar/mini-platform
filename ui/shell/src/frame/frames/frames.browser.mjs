@@ -202,6 +202,8 @@ CASES.lamp = async (page, width) => {
   }
   problems.push(...await assertIndicatorFollows(page, { markSel: '.lamp-light', itemSel: '.lamp-hit', labelSel: '> span', markHeight: 2 }));
   problems.push(...await assertMoreActions(page, width, '.lamp-strip'));
+  // The focus rings on the strip's titles and close buttons, in the scheme this visit opened (the extra case below runs light only).
+  problems.push(...await CASES['lamp title ring'](page));
   return problems;
 };
 
@@ -234,6 +236,55 @@ async function assertMoreMenu(page, width, scope) {
   if (!back) problems.push(`focus is not back on "More actions" after Escape at ${width}px`);
   return problems;
 }
+
+// Night: a keyboard-focused title is ringed round its text, clear of the light under it (the ring once ran through the last letter).
+CASES['lamp title ring'] = async (page) => {
+  const r = await page.evaluate(() => {
+    const hit = document.querySelector('.lamp-hit[aria-current="true"]') ?? document.querySelector('.lamp-hit');
+    if (!hit) return null;
+    hit.focus({ focusVisible: true });
+    const span = hit.querySelector('span'), cs = getComputedStyle(span);
+    const t = span.getBoundingClientRect(), off = parseFloat(cs.outlineOffset), w = parseFloat(cs.outlineWidth);
+    const light = document.querySelector('.lamp-light')?.getBoundingClientRect();
+    return { style: cs.outlineStyle, off, right: t.right + off + w, hitRight: hit.getBoundingClientRect().right, bottom: t.bottom + off + w, lightTop: light ? light.top : null, hitOutline: getComputedStyle(hit).outlineStyle };
+  });
+  if (!r) return ['no .lamp-hit'];
+  const problems = [];
+  if (r.style === 'none' || r.hitOutline !== 'none') problems.push(`the focused title's ring is ${r.hitOutline !== 'none' ? 'on the whole hit box' : 'missing'}`);
+  if (r.off < 1) problems.push(`the title's ring sits ${r.off}px from its text, not clear of it`);
+  if (r.right > r.hitRight + 0.5) problems.push(`the title's ring runs ${Math.round(r.right - r.hitRight)}px past its hit box`);
+  if (r.lightTop !== null && r.bottom > r.lightTop + 0.5) problems.push(`the title's ring (bottom ${Math.round(r.bottom)}) covers the light (top ${Math.round(r.lightTop)})`);
+  // The close button's ring is its drawn square's (rounded, inside the hit box), not a square box round the hit box.
+  const x = await page.evaluate(async () => {
+    const b = document.querySelector('.lamp-x');
+    if (!b) return null;
+    b.focus({ focusVisible: true });
+    await new Promise((done) => setTimeout(done, 300)); // the button fades in (.15s) when its title is focused
+    const a = getComputedStyle(b, '::after'), h = b.getBoundingClientRect();
+    return { box: getComputedStyle(b).outlineStyle, style: a.outlineStyle, radius: parseFloat(a.borderTopLeftRadius), drawn: parseFloat(a.width), hit: h.width, opacity: getComputedStyle(b).opacity };
+  });
+  if (!x) problems.push('no .lamp-x');
+  else {
+    if (x.box !== 'none') problems.push(`the focused close button's ring is a ${x.box} box round its whole hit box, not its drawn square`);
+    if (x.style === 'none') problems.push("the focused close button's drawn square has no ring");
+    if (!(x.radius > 0)) problems.push("the close button's ring is square");
+    if (x.opacity !== '1') problems.push(`the focused close button is drawn at opacity ${x.opacity}, so its ring is not seen`);
+  }
+  return problems;
+};
+
+// Night: under a full-window page (Themes, which makes the shell .is-covered) the rail and the strip are out of the Tab order.
+CASES['lamp covered'] = async (page) => {
+  const r = await page.evaluate(() => {
+    const shell = document.querySelector('.shell');
+    shell.classList.add('is-covered');
+    const reach = (sel) => [...document.querySelectorAll(`${sel} :is(button, [tabindex]:not([tabindex="-1"]))`)].filter((el) => !el.disabled && getComputedStyle(el).visibility !== 'hidden').length;
+    const found = { rail: reach('.lamp-rail'), strip: reach('.lamp-strip') };
+    shell.classList.remove('is-covered');
+    return found;
+  });
+  return Object.entries(r).filter(([, n]) => n > 0).map(([part, n]) => `${n} controls in the ${part} stay reachable while a full-window page covers the shell`);
+};
 
 /** Lamp's pane tag: on each pane when two are open, on none when one is. */
 CASES['lamp panes'] = (page) => assertTagSplit(page, '.lamp-tag');
@@ -2142,7 +2193,8 @@ CASES.tint = async (page, width) => {
     list = again;
     if (same) break;
   }
-  if (list.length < 8) problems.push(`only ${list.length} tabbable controls in the sidebar and strips`);
+  // A finger-sized strip in a pane under 460px has no tab chip (the sidebar lists the tabs), so seven is the least there can be.
+  if (list.length < 7) problems.push(`only ${list.length} tabbable controls in the sidebar and strips`);
   const orderProblems = tintOrderProblems(list);
   if (orderProblems.length) problems.push(...orderProblems, `(DOM order: ${list.map((e) => `${e.region}:${e.name}@${Math.round(e.left)},${Math.round(e.top)}`).join(' ')})`);
   const want = list.slice(0, 8).map((e) => e.name);
@@ -2160,7 +2212,7 @@ CASES.tint = async (page, width) => {
     start.focus();
   });
   const tabbed = [];
-  for (let i = 0; i < 24 && tabbed.length < 8; i++) {
+  for (let i = 0; i < 24 && tabbed.length < want.length; i++) {
     await page.evaluate(() => { window.tintWalkPrev = document.activeElement; });
     await page.keyboard.press('Tab');
     const moved = await page.waitForFunction(() => document.activeElement !== window.tintWalkPrev, undefined, { timeout: 2000 }).then(() => true, () => false);
@@ -2331,12 +2383,42 @@ CASES.tint = async (page, width) => {
     const closed = await page.evaluate(() => ({ expanded: document.querySelector('[data-tint-side-btn]').getAttribute('aria-expanded'), focus: document.activeElement === document.querySelector('[data-tint-side-btn]'), inert: document.querySelector('.shell .tint-side').hasAttribute('inert') }));
     if (closed.expanded !== 'false' || !closed.inert) problems.push('Escape did not close the card');
     if (!closed.focus) problems.push('focus did not return to the sidebar button after Escape');
+    // Tint: the palette opened from the card's search row hands focus back to the sidebar button on Escape (the row is inert once the card shuts).
+    await btn.click();
+    await twoFrames(page);
+    await page.locator('.shell .tint-search').click();
+    await page.waitForSelector('[role="listbox"][aria-label="Results"], [role="dialog"][aria-label*="alette" i]', { timeout: 3000 }).catch(() => {});
+    await page.keyboard.press('Escape');
+    await twoFrames(page);
+    const afterPalette = await page.evaluate(() => document.activeElement?.hasAttribute('data-tint-side-btn') === true);
+    if (!afterPalette) problems.push('focus did not return to the sidebar button after the palette opened from the card closed with Escape');
+    const cardLeft = await page.evaluate(() => document.querySelector('[data-tint-side-btn]').getAttribute('aria-expanded'));
+    if (cardLeft === 'true') { await page.keyboard.press('Escape'); await twoFrames(page); } // the card is still open under the palette's scrim: close it for the checks that follow
     // A press that starts and is cancelled on the edge zone does not open the card.
     const edge = await page.evaluate(() => { const e = document.querySelector('.shell .tint-edge'); if (!e) return false; for (const type of ['pointerdown', 'pointercancel']) e.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType: 'touch', pointerId: 9 })); return true; });
     await twoFrames(page);
     const still = await page.evaluate(() => document.querySelector('[data-tint-side-btn]').getAttribute('aria-expanded'));
     if (!edge) problems.push('no edge zone to press');
     else if (still !== 'false') problems.push('a cancelled press on the edge zone opened the card');
+  }
+
+  // Tint: a strip never runs wider than its pane, at rest or with the pointer on it (the lead's name slides in on hover, and in a narrow pane
+  // that pushed More and More actions out past the card). Every drawn strip is measured, the pointer parked off it and then on it.
+  {
+    const strips = await page.evaluate(() => [...document.querySelectorAll('.shell .tint-strip')].filter((s) => s.getClientRects().length > 0).length);
+    for (let i = 0; i < strips; i++) {
+      const strip = page.locator('.shell .tint-strip').locator('visible=true').nth(i);
+      const over = () => strip.evaluate((s) => ({ extra: s.scrollWidth - s.clientWidth, app: s.getAttribute('data-app') }));
+      await page.mouse.move(2, 400);
+      await twoFrames(page);
+      const rest = await over();
+      if (rest.extra > 0) problems.push(`strip ${i} (${rest.app}) is ${rest.extra}px wider than its pane at rest`);
+      const box = await strip.boundingBox();
+      if (box) { await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await page.waitForTimeout(450); }
+      const hover = await over();
+      if (hover.extra > 0) problems.push(`strip ${i} (${hover.app}) is ${hover.extra}px wider than its pane with the pointer on it`);
+    }
+    await page.mouse.move(2, 400);
   }
 
   if (coarse) {

@@ -59,8 +59,9 @@ button {
   transition: background var(--dur-fast, 120ms) var(--ease, ease), color var(--dur-fast, 120ms) var(--ease, ease);
 }
 button:hover:not(:disabled) { background: var(--hover); box-shadow: inset 0 0 0 1px var(--hair2); }
-button.primary { background: var(--ink-fill); color: var(--on-ink); box-shadow: none; }
-button.primary:hover:not(:disabled) { background: var(--ink); color: var(--on-ink); opacity: .92; box-shadow: none; }
+/* Primary is the kit's accent button, the same blue as every other app's main action. */
+button.primary { background: var(--accent-fill); color: var(--on-accent); box-shadow: none; }
+button.primary:hover:not(:disabled) { background: var(--accent-fill); color: var(--on-accent); filter: brightness(1.07); box-shadow: none; }
 button:disabled { opacity: .45; cursor: default; }
 
 section {
@@ -88,39 +89,33 @@ section h3 {
 }
 
 form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: var(--sp-3); align-items: end; }
-label { display: grid; gap: 5px; font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--muted); }
-input, select, textarea {
+/* Same label voice as the kit's .lbl, so raw fields and the kit's date, time and number fields read as one form. */
+label { display: grid; gap: 5px; font-size: var(--fs-sm); font-weight: 600; color: var(--ink); }
+input:not(.inp, [type=checkbox], [type=file]), select:not(.inp), textarea:not(.inp) {
   font: inherit;
   font-size: var(--fs-body);
+  font-weight: var(--fw-regular, 400); /* the label around a field is bold; the typed text is not */
   width: 100%;
   border: 1px solid var(--hair);
   border-radius: var(--r-sm);
-  padding: 7px var(--sp-25);
+  padding: 0 var(--sp-25);
+  height: var(--field-h);
   background: var(--field);
   color: var(--ink);
   transition: border-color var(--dur-fast, 120ms) var(--ease, ease);
 }
-input:hover, select:hover, textarea:hover { border-color: var(--hair2); }
-input[type="date"], input[type="time"], input[type="number"] {
-  font-family: var(--mono);
-  font-feature-settings: var(--mono-features);
-  font-variant-numeric: tabular-nums;
-}
-textarea { min-height: 72px; resize: vertical; }
+input:not(.inp):hover, select:not(.inp):hover, textarea:not(.inp):hover { border-color: var(--hair2); }
+textarea:not(.inp) { height: auto; padding: var(--sp-2) var(--sp-25); min-height: 72px; resize: vertical; }
 /* Fields wear the kit look, not the platform's: a drawn chevron on selects, a quiet picker glyph on date and time, a kit-style button on the file chooser. */
-select {
+select:not(.inp) {
   appearance: none; -webkit-appearance: none;
   padding-right: var(--sp-8);
   cursor: default;
-  background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%);
-  background-position: calc(100% - 16px) 50%, calc(100% - 11px) 50%;
-  background-size: 5px 5px, 5px 5px;
+  background-image: linear-gradient(45deg, transparent 38%, var(--muted) 38% 62%, transparent 62%), linear-gradient(135deg, transparent 38%, var(--muted) 38% 62%, transparent 62%);
+  background-position: calc(100% - 13px) 50%, calc(100% - 9px) 50%;
+  background-size: 6px 6px, 6px 6px;
   background-repeat: no-repeat;
 }
-input[type="date"], input[type="time"], input[type="number"] { height: var(--field-h); padding-top: 0; padding-bottom: 0; }
-input[type="date"]::-webkit-calendar-picker-indicator, input[type="time"]::-webkit-calendar-picker-indicator { opacity: .55; cursor: default; border-radius: var(--r-sm); }
-input[type="date"]::-webkit-calendar-picker-indicator:hover, input[type="time"]::-webkit-calendar-picker-indicator:hover { opacity: 1; background: var(--hover); }
-input[type="number"]::-webkit-inner-spin-button { opacity: .45; }
 input[type="file"] { padding: var(--sp-15) var(--sp-2); color: var(--muted); }
 input[type="file"]::file-selector-button {
   font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium);
@@ -247,3 +242,8 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   progress::-webkit-progress-value { background: Highlight; }
 }
 @media (pointer: coarse) { button, input, select { min-height: 44px; } }
+
+/* Export and import controls share one row with an even gap. */
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin-bottom: var(--sp-3); }
+/* Buttons that sit side by side inside a row keep a gap instead of touching. */
+article button + button { margin-left: var(--sp-2); }

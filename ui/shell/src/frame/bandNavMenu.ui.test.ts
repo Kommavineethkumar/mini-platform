@@ -44,4 +44,4 @@ it("lists Forward and Reload in More when the strip hides them, and each one wor
   expect(sent.at(-1)).toMatchObject({ name: "toolbar.item", args: { id: "reload" } });
 });
 
-it("collapses below 420px", () => { expect(NAV_COLLAPSE_BELOW).toBe(420); });
+it("collapses below 460px", () => { expect(NAV_COLLAPSE_BELOW).toBe(460); });
