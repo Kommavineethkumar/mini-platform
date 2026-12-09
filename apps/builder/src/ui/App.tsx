@@ -125,9 +125,10 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
   const [talkLab, setTalkLab] = useState(() => { try { return setupTalkOn(host.settings?.()); } catch { return false; } });
   const [talking, setTalking] = useState(false);
   const [talked, setTalked] = useState(false);
-  useEffect(() => { host.onSettings?.((s) => { const on = setupTalkOn(s); setTalkLab(on); if (!on) setTalking(false); }); }, []);
+  // One listener for Builder's Labs switches (Set up by talking, First look): a host may keep only the last one it was given.
+  useEffect(() => { host.onSettings?.((s) => { const on = setupTalkOn(s); setTalkLab(on); if (!on) setTalking(false); setFirstLook(s?.labsFirstLook === true); }); }, []);
 
-  useEffect(() => { host.onTheme(setTheme); host.fsState.then(setFsState); host.onSettings?.((s) => setFirstLook(s?.labsFirstLook === true)); }, []);
+  useEffect(() => { host.onTheme(setTheme); host.fsState.then(setFsState); }, []);
   useEffect(() => {
     const sync = () =>
       setStorage((prev) =>
