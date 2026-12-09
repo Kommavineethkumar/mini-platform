@@ -18,15 +18,22 @@ export const standalone = top;
 // ---------------------------------------------------------------- storage-only host for standalone previews
 
 const LS = "mini.browser.dev.";
+const STANDALONE_WORKSPACE = "local:standalone";
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
 /** A just-enough host for `storage.kv` (localStorage) and `notify`; everything else is `unsupported_role`. */
 export async function standaloneFetch(url: string, init?: RequestInit): Promise<Response> {
   const m = /\/api\/v1\/cap\/([^/?]+)\/([^/?]+)/.exec(url);
   if (!m) return json(404, { error: { code: "not_found", message: "Only capabilities are available outside the Mini desktop app." } });
-  const [, capability, op] = m;
+  const [, capability, rawOp] = m;
+  // One standalone workspace: a guarded op (the caller names the workspace it expects) is the plain op when it names this one.
+  const guarded = rawOp.endsWith("Guarded");
+  const op = guarded ? rawOp.slice(0, -"Guarded".length) : rawOp;
   let a: Record<string, any> = {};
   try { a = init?.body ? JSON.parse(String(init.body)) : {}; } catch { /* empty */ }
+  if (capability === "storage.kv" && guarded && a.expectedWorkspace !== STANDALONE_WORKSPACE) {
+    return json(400, { error: { code: "invalid_input", message: "storage.kv workspace changed; retry in the original workspace" } });
+  }
   if (capability === "storage.kv") {
     if (op === "get") { const v = localStorage.getItem(LS + a.key); return json(200, { value: v == null ? null : JSON.parse(v) }); }
     if (op === "set") { localStorage.setItem(LS + a.key, JSON.stringify(a.value)); return json(200, {}); }
@@ -55,7 +62,7 @@ export function ready(): Promise<InitInfo> {
       hostUrl: devHost ?? "http://standalone.invalid", token: devToken ?? "standalone-dev-token",
       app: { id: "dev.mini.browser", version: "dev" },
       view: { id: query.get("view") ?? "main", instance: query.get("instance") ?? "standalone", slot: (query.get("slot") as Slot) ?? "pane" },
-      context: { workspace: "local:standalone" }, theme: dark ? "dark" : "light", desktop: false,
+      context: { workspace: STANDALONE_WORKSPACE }, theme: dark ? "dark" : "light", desktop: false,
     },
   });
 }
