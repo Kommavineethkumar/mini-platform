@@ -1,6 +1,6 @@
 # Labs: what was built
 
-After Rooms and the approval card + Trust ledger merged (PR 7), the next four ideas in the hub's final ranking (CRITIQUE.md §8.3) were built on branch `claude/project-thread-ho08o6`. Each is the first PR-sized step from the build queue in [BUILD.md](BUILD.md), and each sits behind its own switch in **Settings › Labs**. From round three, Vinny let labs that work fully be on by default: five are (marked below), because they work end to end with nothing waiting on the host and never let the Agent do more without asking. The rest are off, and with a switch off Mini behaves exactly as before.
+After Rooms and the approval card + Trust ledger merged (PR 7), the next four ideas in the hub's final ranking (CRITIQUE.md §8.3) were built on branch `claude/project-thread-ho08o6`. Each is the first PR-sized step from the build queue in [BUILD.md](BUILD.md), and each sits behind its own switch in **Settings › Labs**. From round three, Vinny let labs that work fully be on by default: six are (marked below), because they work end to end with nothing waiting on the host and never let the Agent do more without asking. The rest are off, and with a switch off Mini behaves exactly as before.
 
 Why these four: they are ranks 1 to 4 of the final top ten (Stain, Visible hands, Kin, Change it by pointing). A second round built ranks 5 to 8 and 10, and a third built Pre-mended (rank 9) and the next five queue rows that need no Rust work (see Round two and Round three below). X-ray, queue row 9, needs request observation in crates/mini-desktop, so it waits.
 
@@ -11,16 +11,19 @@ Why these four: they are ranks 1 to 4 of the final top ten (Stain, Visible hands
 | Kin | Core setting `labs.kin` | Sidebar, Rooms layout | Off: the host still drops `from` |
 | Change it by pointing | Core setting `labs.point` | Palette: "Change it by pointing" | **On** |
 | Passing paper | Core setting `labs.paper` | A pane's View options: "Pass this pane…" and "What crossed" | Off: a preview, nothing is sent |
-| Customs | Core setting `labs.customs` | The Agent's memory, inside a room | Off: no wall yet |
+| Customs | Core setting `labs.customs` | The Agent's memory, inside a room | Off: wall built; needs a check in a running Mini |
 | What it can touch | Core setting `labs.touch` | Installing or updating an app; an app's Library page | **On** |
 | The bar knows the pane | Core setting `labs.bar` | ⌘K inside the window | **On** |
 | Earned leash | none yet | Not shown: a model and card for the Trust owner to wire in | Not wired in |
 | Pre-mended | Core setting `labs.premended` | Error messages across Mini | **On** |
-| Look again | Browser app setting `labsLookAgain` | Browser History: "Forget what Mini saw" | Off: stores page text, shows nothing yet |
+| Look again | Browser app setting `labsLookAgain` | Browser: a chip by the address bar and the diff; History: "Forget what Mini saw" | Off: the noise filter also hides price changes |
 | Half-remembered | Core setting `labs.recall` | Palette: "Layouts I had"; Privacy: "Forget layout history" | Off: keeps a record of what you had open |
-| Living seams | Core setting `labs.seams` | Settings › Labs: "Seams this session" | Off: nothing to see yet |
+| Living seams | Core setting `labs.seams` | The divider between two panes; Settings › Labs: "Seams this session" | Off: pastes and drags inside apps are not seen yet |
 | Gravity | Core setting `labs.gravity` | Sidebar Tabs lens: "Sort tabs" | **On** |
 | Ask from where it asked | Browser app setting `labsAskWhere` | Browser permission prompts | Off: needs a check in a running Mini |
+| Replay | Agent app setting `labsReplay` | Agent chat: a message's "Rewind to here" | Off: changes files; needs a check in a running Mini |
+| Tide | Core setting `labs.tide` | Notices (toasts) | **On** |
+| Copy as call | Core setting `labs.copycall` | ⌘K while holding Option | Off: Alt alone may open the native menu on Windows and Linux |
 
 The switches and the page: `ui/shell/src/state/labs.ts`, `ui/shell/src/pages/settings/Labs.tsx`, with Settings search keywords that land on each row.
 
@@ -76,7 +79,9 @@ The switches and the page: `ui/shell/src/state/labs.ts`, `ui/shell/src/pages/set
 - Agent notes, recorded tasks and tidy-pass notes carry `room` and `roomName` when written in a room. A run in room A reads only untagged notes and room A's, through every path (prompt, recall, files tool, history, forget, edits by id), and can't change room B's. Old notes read as shared; a run with no room behaves as before. Digests and tidy passes never mix rooms.
 - The shell passes the room in a new `room` bridge message (`frame/customsRoom.ts`, `mini.room` in the SDK, `RoomContext` in `@mini/types`, `docs/CONTRACT.md` §5). Only the Agent is told, and nothing is sent while the lab is off. No Rust change was needed: the shell posts this message itself.
 - The Memory sheet shows a room chip on tagged notes.
-- Not built: the wall itself (a stop at the border and a customs note); notes typed in the sheet stay shared; a renamed room shows its old name on older notes.
+- The wall (`apps/agent/src/core/memory/customs.ts`, `MemoryEngine.across` and `bringAcross`): a run in room A whose question, recall, notes grep or read by id reaches a note kept only in room B (B's best match beats A's own by a margin, or A has none) gets "Something matching this is kept in another room (Client Birch). Ask the person to bring it here." and never the content. The step carries the stop (`step.customs`: room, name, note id; the id never reaches the model); a stop found from the question itself is a "Kept at the border" step before the first turn. One chip per note per run.
+- The chip: "Customs · Kept in Client Birch. The agent did not see it." with "Bring it into this room". The press (controller `bringAcross`) copies that one note into the run's room, tagged A, author the person, with `brought` on the copy, an add in the change log (Undo takes it back) and a "Brought from Client Birch" commit. No action reaches it and the engine refuses any author but the person. The Memory sheet marks the copy "Brought from Client Birch".
+- Not built: an editable customs note that crosses instead of the whole note, a fresh run in the far room, walls on panes and tool results other than memory; notes typed in the sheet stay shared; a renamed room shows its old name on older notes.
 
 ### What it can touch (rank 8)
 
@@ -87,7 +92,8 @@ The switches and the page: `ui/shell/src/state/labs.ts`, `ui/shell/src/pages/set
 ### The bar knows the pane (rank 10)
 
 - With the lab on, ⌘K in the window opens over the focused pane, centred, under its header, for panes 420px wide or more (bar at most 640px), with a small tab pointing at the pane and an outline on it. The app's own commands lead under "In Notes" with nothing typed (up to 8), and get a small boost while typing, not a pin. Narrow panes, no pane and the global-hotkey palette keep today's centred palette.
-- Not built: previews of a verb's result (the next step), dimming only the other panes, Tab to the next pane, an in-window ⇧⌘K.
+- Previews (round four): with the bar anchored to a pane, selecting one of the shell's own layout commands (move, swap, dock, pop out, detach, fill, restore, every Arrange preset) draws a ghost outline of the result over the panes, from their real boxes, in the palette's own layer. Nothing changes until Return. Apps' own actions get no preview: the action catalog has no way to declare one yet.
+- Not built: app previews (needs a field in the action catalog and the SDK), dimming only the other panes, Tab to the next pane, an in-window ⇧⌘K.
 
 ## Round three
 
@@ -95,13 +101,15 @@ The switches and the page: `ui/shell/src/state/labs.ts`, `ui/shell/src/pages/set
 
 - The kit already had `FailureCard` (three parts plus a staged fix, a diff and Undo), used by the Agent's chat. `ErrorCard` (`ui/kit/src/parts/errorCard.tsx`) is a slim version of it: What happened, an optional What is safe, One thing to do, one action and Details. FailureCard's "What is safe" became optional so no card claims safety it can't vouch for.
 - `ErrorState` in `ui/shell/src/pages/common/ui.tsx` draws it with the lab on. Six callers whose failure is a read say what is safe ("Your installed apps were not changed."); the rest show no safe line.
-- Not built: the staged fix with its diff, Try it on a copy and Undo (FailureCard can draw them; the planners are missing).
+- The staged fix: `ui/shell/src/pages/common/fixPlanners.ts` holds the planners, and ErrorState takes the fix from `useStagedFix` (ErrorCard gained `staged`, `undo` and an `ok` tone). "Fix it" applies, the card then says what changed and keeps Undo even though the error is gone. Three real failures get one: a route to a model no provider offers (the host keeps routes when a provider is removed) goes back to the provider default, not inside an organisation; an MCP server that is on but cannot start because its command is not installed or a vault item is gone is turned off (settings and consent kept); an app's saved choice that is no longer an option, which blocks Save, goes back to its default in the form only. A rule, a policy or a sign-in code gets no plan.
+- Not built: Try it on a copy, ticks to cut a fix down, an undo horizon, planners for the STA states (offline, storage full, model key, proxy).
 
 ### Look again (queue row 7)
 
 - `apps/browser/src/core/lookAgain.ts` and `src/lookAgain.ts`: 2.5 seconds after an http(s) page loads, the Browser reads its reader text and keeps it with the version before it, on this device, for 30 days. Not for private or Agent tabs, pages under 30 words, or pages that look signed in (a cheap guess). Caps: 2,000 pages, 16 million characters, 100,000 per version. `changedSince` counts paragraphs added and removed, for the next step.
 - "Forget what Mini saw" on the History page; clearing history also forgets the snapshots. Turning the switch off forgets everything.
-- Not built: the diff in the address bar, a never-store list, a noise filter.
+- The diff (round four): the baseline moves only when you open the diff, so a reload never hides a change. A chip by the address bar ("Changed since Tue: 2 paragraphs added, 1 removed") opens a panel with added paragraphs marked and removed ones struck; Escape returns focus to the chip. Dropped as noise: whitespace, paragraphs that only moved, paragraphs under 4 words, and pairs that differ only in numbers, dates or times. A page that changed on each of the last 3 visits gets no chip.
+- Not built: a never-store list, in-page marks, "Look again" in place of Reload. The number rule also hides price and fare changes, which the mock shows, so it needs a rethink before this is on by default.
 
 ### Half-remembered (queue row 8)
 
@@ -113,7 +121,8 @@ The switches and the page: `ui/shell/src/state/labs.ts`, `ui/shell/src/pages/set
 
 - `ui/shell/src/state/seams.ts` and `seamsSession.ts`: a session-only log of crossings between panes (kind and content type only, never the content), last 200, paired either way round for the drawn seam. Shown as "Seams this session" under the lab in Settings › Labs.
 - What it sees today: intents one app sends another through the shell, when delivered. Pastes and drags between app frames never reach the shell (native clipboard), and Browser tab drops are recorded only once `Panes.tsx` calls `tabDropSeam`.
-- Not built: the drawn seam itself.
+- The drawn seam (round four): Browser tab moves between panes and Lasso sends are now recorded too. The divider between two neighbouring panes with a seam shows a quiet line and a count button; hovering or focusing it shows the ledger ("Browser → Notes: 2 links, 1 file, last at 10:42", kinds only). It never takes the resize drag.
+- Not built: crossings inside app frames (pastes, drags) until apps report them; on native pages the mark is drawn under the page (occlusion needs the ledger added).
 
 ### Gravity (queue row 12)
 
@@ -126,10 +135,33 @@ The switches and the page: `ui/shell/src/state/labs.ts`, `ui/shell/src/pages/set
 - With the lab on, a site's permission request is a card under the address bar, naming the site with its registrable domain in bold, with Allow once, Allow for this task and Don't allow (Escape). "For this task" lasts while the tab stays on that site and, on a tab the Agent drives, while that run drives it; it is kept in the Browser's memory only, because the engines have no scoped grant. A lasting block only from site information.
 - Not built: marking the element that asked, pausing the page behind the card.
 
+## Round four
+
+### Replay (queue row 17)
+
+- `apps/agent/src/core/replay.ts`, `ui/replay.ts`, `ui/Replay.tsx`: with the switch on, a user message's actions get "Rewind to here". It first shows what it will take back: that message and the later ones, the files their runs changed (from the kept checkpoints), runs whose copies are gone, and a "Can't be taken back" list (finished sends, publishes, credential and outside steps). Confirming sets the later turns aside as a branch named "Rewound" and reverts the files through the existing checked restore; a file changed since is left alone and named.
+- "Undo rewind" stays until the next message is sent and puts the turns and files back. Disabled while a run is going.
+- Not built: the scrubber over runs. The undo record lives in memory, so a reload loses Undo (the set-aside branch stays).
+
+### Tide (queue row 18)
+
+- The kit's toast stack can now time its own toasts (`ui/kit/src/toasts.tsx`): `pauseOnHover` waits while the pointer is over a toast or focus is in it, `countdown` draws a thin bar of the time left (still under reduced motion), and `undoWindowMs` keeps a toast with an action up at least 8 seconds. The shell's toast host passes them with the lab on; approval requests are never timed. On by default.
+- Not built: the rising line, triage, pausing while the window is hidden.
+
+### Copy as call (queue row 20)
+
+- `ui/shell/src/frame/palette/call.ts`: holding Option in ⌘K shows each action row's `mini call` line in the real CLI syntax (`mini call <action> '<json>'`), with placeholders from the input schema and never values you typed, and a Copy button; Option+C copies the selected row's line. The line is the row's description for screen readers.
+- Not built: the call view on other controls (Settings rows, toolbar buttons).
+
+### Second steps
+
+The bar knows the pane (previews), Pre-mended (the staged fix), Look again (the diff), Customs (the wall) and Living seams (the drawn seam) each got their next step; see their sections above.
+
 ## Checked, and not checked
 
 - `pnpm install --frozen-lockfile` and `pnpm typecheck` pass in every package.
 - Tests: Browser 1415 pass; SDK 1315 pass; Shell 3433 pass and 1 fails (`storeRemoteLayout.test.ts`, the same failure ROOMS-BUILT.md records on the base commit); Agent 2902 pass and 1 fails, a composer paste test in `ui-wave2.test.tsx` that passes and fails across reruns with or without this change.
 - Round two: `pnpm typecheck` and `lint:style` pass. On latest main (with PR 8 and the Trust host PR 9 merged): Agent 2921 pass and 1 fails, `bot-face-sites.test.tsx`, which fails on main too; SDK 1317 pass; Shell 3554 pass with the same `storeRemoteLayout.test.ts` failure. Under heavy parallel load a few slow UI tests (`importOrder.ui`, `palette.actions.ui`, the Agent paste test) can time out; each passes alone.
 - Round three, on latest main: `pnpm typecheck` and `lint:style` pass. Shell 3623 pass with the same `storeRemoteLayout.test.ts` failure; Kit 795, Browser 1474 and SDK 1317 pass; Agent 2921 pass with the same `bot-face-sites.test.tsx` failure.
+- Round four: `pnpm typecheck` and `lint:style` pass. Shell 3682 pass with the same `storeRemoteLayout.test.ts` failure; Kit 806, Browser 1493 and SDK 1317 pass; Agent 2946 pass with the same `bot-face-sites.test.tsx` failure.
 - Nothing was looked at in a running Mini.
