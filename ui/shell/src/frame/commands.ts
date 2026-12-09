@@ -12,6 +12,7 @@ import { GLANCE_COMMANDS, GLANCE_PALETTE_COMMANDS } from "./glanceCommands";
 import { QUIET_COMMANDS, QUIET_PALETTE_COMMANDS } from "./quietCommands";
 import { TAPE_COMMANDS, TAPE_PALETTE_COMMANDS } from "./tapeCommands";
 import { WIPE_COMMANDS, WIPE_PALETTE_COMMANDS } from "./wipeCommands";
+import { ZOOM_COMMANDS, ZOOM_PALETTE_COMMANDS } from "./zoomCommands";
 import { startVoice, voiceAvailable } from "./voice/start";
 import { openInbox } from "../state/inbox";
 import { askToOpenBuilder, builderInstalled } from "../state/builderHook";
@@ -193,6 +194,8 @@ export const COMMANDS: Record<string, () => void> = {
   ...TAPE_COMMANDS,
   // Theme wipe: "Wipe to dark/light theme" (labs.wipe; frame/wipeCommands.ts).
   ...WIPE_COMMANDS,
+  // Zoom out to the desk: every room at once (labs.zoomout; frame/zoomCommands.ts).
+  ...ZOOM_COMMANDS,
 };
 
 /** Commands the palette lists (title, keywords), when they can work now. */
@@ -254,6 +257,7 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   ...RECEIPT_PALETTE_COMMANDS,
   ...TAPE_PALETTE_COMMANDS,
   ...WIPE_PALETTE_COMMANDS,
+  ...ZOOM_PALETTE_COMMANDS,
 
   ...GLANCE_PALETTE_COMMANDS,
   ...QUIET_PALETTE_COMMANDS,

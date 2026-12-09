@@ -115,6 +115,8 @@ describe("bindings and dispatch", () => {
       // The Hyper layer stays clear of what the system keeps.
       const reserved = new Set(reservedChords(os).map((r) => r.chord));
       expect(hyper.filter((h) => reserved.has(h!))).toEqual([]);
+      // Zoom out to the desk's key is nobody else's: not the system's, the Browser's or text editing's.
+      expect(reserved.has(canonical(DEFAULT_KEYS["zoomout.toggle"]!, os)!)).toBe(false);
     }
   });
 });

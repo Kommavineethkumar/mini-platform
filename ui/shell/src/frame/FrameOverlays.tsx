@@ -16,6 +16,7 @@ import { RewindDeskMount, TapePreviewMount } from "./DeskTape";
 import { RoomAskCardMount } from "./RoomAskCard"; // also answers the bridge message `room.ask` (Customs, labs)
 import { GlanceAwayMount } from "./GlanceSafe";
 import { QuietAccountMount } from "./QuietHour";
+import { ZoomDeskMount } from "./ZoomDesk";
 
 const IncomingReview = lazyComponent(() => import("./IncomingReview").then((m) => m.IncomingReview));
 const UpdateReview = lazyComponent(() => import("./UpdateReview").then((m) => m.UpdateReview));
@@ -56,6 +57,7 @@ export function Overlays() {
       <CairnMount />
       <TapePreviewMount />
       <RewindDeskMount />
+      <ZoomDeskMount />
       {confirmDlg.value && <ConfirmDialog />}
       <RoomAskCardMount />
       <BuilderDialog />
