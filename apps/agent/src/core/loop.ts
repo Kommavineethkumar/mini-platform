@@ -19,7 +19,7 @@ import { capText, computeUnifiedDiff } from "./diff";
 import { addFile, fileRecord, writePath } from "./files";
 import { RunGuard, inspectResult, isBlockedByDialog, stricterMode, withoutEnvelope, wrapUntrusted } from "./guard";
 import { type GoalProof, completeGoal, goalPrompt, shouldContinue, updateGoal } from "./goal";
-import { DEFAULT_MEMORY_CONFIG, MemoryEngine, roomFields, roomOfContext, runDream, type MemoryContext } from "./memory";
+import { DEFAULT_MEMORY_CONFIG, MemoryEngine, customsAsk, customsNote, roomFields, roomOfContext, runDream, type CustomsStop, type MemoryContext } from "./memory";
 import { simulateDryRunTool } from "./permissions";
 import { OUTPUT_REF, readOutputForModel, readStepOutput, spillOutput } from "./output-spill";
 import { isProjectInstructionPath, loadProjectInstructions, projectTokens } from "./project-context";
@@ -1226,6 +1226,28 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
     botSkills = sendableSkills(botSkills, reviewScope, gate.allowed);
     memoryShown = reviewedMemory(memorySel, reviewScope, gate.allowed, memCfg, canRemember);
     ({ core, recalled } = memoryShown);
+  }
+  // Customs (labs): the wall. A run in a Room asks only its own Room's notes, so a question that only another Room's note
+  // answers is stopped at the border: the run is told where it is kept (never what it says) and the person sees a stop
+  // they can bring it across from. No Room (the lab off), no check. A reviewed run adds nothing it did not show.
+  const customsShown = new Set<string>(run.steps.flatMap((s) => (s.customs ? [s.customs.itemId] : [])));
+  const customsCheck = async (actionId: string, appId: string | undefined, toolInput: unknown): Promise<CustomsStop | undefined> => {
+    if (!memoryActive || !memCtx.room || appId !== AGENT_APP_ID) return undefined;
+    const ask = customsAsk(actionId, toolInput);
+    return ask ? await memory.across(memCtx, ask).catch(() => undefined) : undefined;
+  };
+  if (memoryActive && memCtx.room && !review && input.text.trim()) {
+    const stop = await memory.across(memCtx, { query: input.text }).catch(() => undefined);
+    if (stop) {
+      recalled = { ...recalled, text: [recalled.text, `Customs: ${customsNote(stop)}`].filter(Boolean).join("\n\n") };
+      if (!customsShown.has(stop.itemId)) {
+        customsShown.add(stop.itemId);
+        const at = now();
+        const border: Step = { id: newId("step"), kind: "model", action: "customs", title: "Kept at the border", summary: stop.roomName ? `a note in ${stop.roomName}` : "a note in another room", status: "ok", startedAt: at, endedAt: at, customs: stop };
+        run.steps.push(border);
+        run.segments.push({ type: "step", stepId: border.id });
+      }
+    }
   }
   // A bot skill counts as read once it is going into the prompt: a reviewed run only records the skills it kept.
   if (!contextBlocked) for (const s of botSkills) if (s.skill) noteSkill(run, s.skill, "read");
@@ -2498,6 +2520,19 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
       }
       const code = errorCode(e);
       if (conv!.bot && isPlain(e) && e.botAmbiguous === true) throw e;
+      // Customs (labs): a read of a note by id that only another Room keeps is a stop at the border, not a failure.
+      const stop = code === "invalid_input" ? await customsCheck(action.id, action.appId, input) : undefined;
+      if (stop) {
+        step.status = "ok";
+        step.summary = "Kept at the border";
+        step.endedAt = now();
+        if (!customsShown.has(stop.itemId)) {
+          customsShown.add(stop.itemId);
+          step.customs = stop;
+        }
+        await saveRun();
+        return { type: "tool_result", toolUseId: tu.id, content: `Customs: ${customsNote(stop)}` };
+      }
       step.status = "error";
       step.error = errMessage(e);
       step.endedAt = now();
@@ -2570,6 +2605,15 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
         if (read) noteSkill(run, read, "read");
       }
       let content = resultForModel(extracted.output);
+      // Customs (labs): a read that reached for a note kept in another Room says so, and the step carries the stop.
+      const stop = simulated ? undefined : await customsCheck(action.id, action.appId, input);
+      if (stop) {
+        content += `\nCustoms: ${customsNote(stop)}`;
+        if (!customsShown.has(stop.itemId)) {
+          customsShown.add(stop.itemId);
+          step.customs = stop;
+        }
+      }
       if (web.web) {
         guard.recordStain(web.source, cleanOutput.output);
         content = wrapUntrusted(action.id, web, content);

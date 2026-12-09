@@ -46,7 +46,7 @@ export function familySummary(steps: readonly Step[]): string {
  * something, waits for the person, failed, was refused, or was only simulated stays a row of its own.
  */
 export function isExplore(step: Step): boolean {
-  return step.kind === "tool" && (step.status === "ok" || step.status === "running") && !step.error && !step.diff && !step.simulated && stepFamily(step) === "read";
+  return step.kind === "tool" && (step.status === "ok" || step.status === "running") && !step.error && !step.diff && !step.simulated && !step.customs && stepFamily(step) === "read";
 }
 
 export type StepGroup = { kind: "explore"; steps: Step[] } | { kind: "step"; step: Step };
@@ -99,7 +99,9 @@ export function groupSegments(run: Pick<Run, "segments" | "steps" | "attempts">)
   const stepById = new Map(run.steps.map((s) => [s.id, s]));
   // A model turn is thinking, text, then its tool calls: the next turn starts at the first text after steps. With one
   // attempt only, the turns line up with the run's model steps, which say how long each took.
-  const turns = (run.attempts?.length ?? 0) > 1 ? [] : run.steps.filter((s) => s.kind === "model" && s.action !== "compact");
+  // A stop at the border before the first model turn (Customs, labs) is the loop's own note, not a turn.
+  const border = (s: Step | undefined) => s?.kind === "model" && s.action === "customs";
+  const turns = (run.attempts?.length ?? 0) > 1 ? [] : run.steps.filter((s) => s.kind === "model" && s.action !== "compact" && !border(s));
   let turn = 0;
   let afterSteps = false;
   const out: TimelineItem[] = [];
@@ -120,7 +122,7 @@ export function groupSegments(run: Pick<Run, "segments" | "steps" | "attempts">)
     } else {
       const st = stepById.get(seg.stepId);
       // A local agent's own tool calls happen inside one reply, so text after them is still the same model turn.
-      if (st?.kind !== "agent") afterSteps = true;
+      if (st?.kind !== "agent" && !border(st)) afterSteps = true;
       if (!st) continue;
       const last = out[out.length - 1];
       if (last?.kind === "steps") last.steps.push(st);

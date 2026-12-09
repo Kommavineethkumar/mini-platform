@@ -222,6 +222,8 @@ export interface BotPicture { src: string }
 export type StartedRun = Pick<RunSummary, "id" | "conversationId" | "title" | "status" | "startedAt" | "endedAt"> & { beatAt?: number };
 
 export interface UiState {
+  /** Replay (labs): the last "Rewind to here", which "Undo rewind" can take back until the next message is sent. */
+  replayUndo?: import("./replay").ReplayUndo;
   /** The open context review, if any (Prompt 35). */
   contextReview?: ContextReviewState;
   schedules?: import("../core/types").ChatSchedule[];
@@ -287,6 +289,11 @@ export interface UiState {
   /** A run reached its token budget and waits for the person. */
   budgetAsk?: BudgetQuestion;
   memory: MemorySheetState;
+  /**
+   * Customs (labs): what became of the person's press of "Bring it into this room" on a stop, by step id: `bringing`
+   * while it runs, `brought` once the note is in the run's Room (or already was), else the reason it was not.
+   */
+  customs?: Record<string, { state: "bringing" | "brought" | "failed"; text?: string }>;
   /** Real workspaces and projects a chat can be scoped to (the project picker). Null until loaded, or when the host cannot list them. */
   contexts: ProjectChoice[] | null;
   /** Ensemble (2×2 verify): the next message is answered by two teams of two and compared (`team:`). */
