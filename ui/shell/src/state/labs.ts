@@ -4,11 +4,11 @@
 // by default unless its lab is marked `defaultOn` (fully working, nothing waiting on the host, and it never lets the
 // Agent do more without asking); a missing or malformed value reads as that default, and the person can always turn
 // it off in Settings › Labs.
-import { labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labTide, labCopyCall, labHyper, labCairn, labJournal, labPair, labTalkpoint } from "./labSignals";
+import { labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labTide, labCopyCall, labHyper, labCairn, labJournal, labPair, labTalkpoint, labLeash } from "./labSignals";
 import { api } from "../api/client";
 import { eventTaps, readSetting } from "./store";
 
-export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint";
+export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "leash";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -207,6 +207,15 @@ export const LABS: readonly Lab[] = [
     where: "Voice, while it listens",
     switch: { kind: "core", key: "labs.talkpoint" },
   },
+  // TRUST-SPEC.md 6.12 (step 9c). The host reads the core setting `labs.leash` and only then offers proposals; shortening
+  // (a rewind, Not now, an end) works whether it is on or off. Off by default: it is the one lab that can widen a yes.
+  {
+    id: "leash",
+    name: "Earned leash",
+    sentence: "Mini may suggest giving a yes more room after it has run cleanly. Nothing widens unless you accept.",
+    where: "Settings › Agent and access, Trust, and Requests",
+    switch: { kind: "core", key: "labs.leash" },
+  },
 ];
 
 export const labById = (id: LabId): Lab | undefined => LABS.find((l) => l.id === id);
@@ -215,9 +224,9 @@ export const labById = (id: LabId): Lab | undefined => LABS.find((l) => l.id ===
 export const labOn = (v: unknown, dflt = false): boolean => (typeof v === "boolean" ? v : dflt);
 
 /** Shell-side lab switches, followed from core settings (defined in labSignals.ts). */
-export { labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labTide, labCopyCall, labHyper, labCairn, labJournal, labPair, labTalkpoint };
+export { labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labTide, labCopyCall, labHyper, labCairn, labJournal, labPair, labTalkpoint, labLeash };
 
-const CORE_SIGNALS: Partial<Record<LabId, typeof labKin>> = { kin: labKin, point: labPoint, paper: labPaper, customs: labCustoms, touch: labTouch, bar: labBar, premended: labPremended, recall: labRecall, seams: labSeams, gravity: labGravity, tide: labTide, copycall: labCopyCall, hyper: labHyper, cairn: labCairn, journal: labJournal, pair: labPair, talkpoint: labTalkpoint };
+const CORE_SIGNALS: Partial<Record<LabId, typeof labKin>> = { kin: labKin, point: labPoint, paper: labPaper, customs: labCustoms, touch: labTouch, bar: labBar, premended: labPremended, recall: labRecall, seams: labSeams, gravity: labGravity, tide: labTide, copycall: labCopyCall, hyper: labHyper, cairn: labCairn, journal: labJournal, pair: labPair, talkpoint: labTalkpoint, leash: labLeash };
 
 /** Read every core lab switch from a core settings object. */
 export function coreLabsFrom(settings: Record<string, unknown> | undefined): Partial<Record<LabId, boolean>> {

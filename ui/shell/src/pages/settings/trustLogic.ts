@@ -3,8 +3,9 @@
 // The lines come from the host's read model (GET /api/v1/trust, TRUST-HOST.md), which keeps struck lines for 30 days and
 // restores them under the same id. An older host without it (404) gets the PR 7 ledger: lines built from the rules it keeps
 // (GET /api/v1/rules), with a struck line kept on this Mac for 30 days so it can be made again.
-import type { ActionKind, TrustLine as HostTrustLine, Risk, Rule, TrustLineDraft, TrustRevokeBody } from "@mini/types";
+import type { ActionKind, TrustLine as HostTrustLine, LeashMeta, LeashMetaProposal, Risk, Rule, TrustLineDraft, TrustRevokeBody } from "@mini/types";
 import { KIND_TITLE, displayedRisk, lineFromHost, lineFromRule, riskForKind, type TrustLine } from "../../state/trustModel";
+import { LEASH_LEVEL_LABEL, defaultFormatDay, leashBecause, type LeashLevel, type LeashProposal } from "../../state/leash";
 
 export const STRUCK_KEY = "mini.trust.struck.v1";
 export const STRUCK_DAYS = 30;
@@ -40,12 +41,16 @@ export function ledgerLines(rules: Rule[], struck: Struck[], now: number, orgNam
   return [...live, ...gone];
 }
 
-/** Yeses (allow) by default; Blocks are the ask and deny lines (spec 6.1). */
-export function viewLines(lines: TrustLine[], view: LedgerView, query = "", sort: LedgerSort = "expiry"): TrustLine[] {
+/**
+ * Yeses (allow) by default; Blocks are the ask and deny lines (spec 6.1). An ask line the earned leash widened (it asks once per
+ * task) is a yes, and so is one a rewind or an end took back to asking every time, for 30 days, so the row the person knew
+ * changes in place instead of moving away (spec 6.12).
+ */
+export function viewLines(lines: TrustLine[], view: LedgerView, query = "", sort: LedgerSort = "expiry", now: number = Date.now()): TrustLine[] {
   const q = query.trim().toLowerCase();
   const end = (l: TrustLine) => (l.expiresAt === null ? Number.MAX_SAFE_INTEGER : l.expiresAt);
   return lines
-    .filter((l) => (view === "yes" ? l.decision === "allow" : l.decision !== "allow"))
+    .filter((l) => (view === "yes") === isYesLine(l, now))
     .filter((l) => !q || l.sentence.toLowerCase().includes(q) || l.whereLabel.toLowerCase().includes(q) || l.action.toLowerCase().includes(q))
     .sort((a, b) =>
       Number(!!b.locked) - Number(!!a.locked)
@@ -85,6 +90,8 @@ export function endText(l: TrustLine, now: number): string {
   if (l.status === "revoked") return expiredWhileStruck(l, now) ? "Expired while struck" : l.revokedAt ? `Struck ${agoWords(now - l.revokedAt)}` : "Struck";
   if (isHarnessLine(l)) return "Ends with the conversation";
   if (l.endsWith === "task" && (l.expiresAt === null || l.expiresAt > now)) return "Ends with the task";
+  // An ask line the earned leash knows: it has no end because it asks every time.
+  if (l.expiresAt === null && l.decision === "ask" && l.leash) return LEASH_LEVEL_LABEL[1];
   if (l.expiresAt === null) return l.legacy ? "Made before yeses had an end date" : "No end date shown";
   const date = new Date(l.expiresAt).toLocaleDateString([], { day: "numeric", month: "long" });
   if (l.expiresAt <= now) return `Ended ${date}. It asks again.`;
@@ -108,6 +115,7 @@ export function endTone(l: TrustLine): string {
   if (l.endsWith === "task") return l.status === "expiring" ? "active" : l.status;
   // A harness line ends with its conversation: it has no date, and that is not a missing end.
   if (isHarnessLine(l)) return "active";
+  if (l.expiresAt === null && l.decision === "ask" && l.leash) return "active";
   if (l.expiresAt === null && !l.locked) return "never";
   return l.status;
 }
@@ -278,10 +286,13 @@ export const expiredWhileStruck = (l: TrustLine, now: number): boolean => l.stat
  *   risk's default end, with the host's sentence typed back (`POST /api/v1/trust/lines`). A renewal is never a one-click extend.
  * - `rule`: a line kept to one workspace or project. The ledger's lines have no such scope, so it is made again through the
  *   rules API with the same scope and the risk's default end, after one confirm. Only for kinds and risks that need no ledger.
- * Offered for a line that ends within 3 days, and for one that ended while it was struck.
+ * Offered for a line that ends within 3 days, and for one that ended while it was struck. Not for a line the earned leash
+ * widened: its Renew is the proposal card (`proposalFor`).
  */
 export function renewWay(l: TrustLine, now: number): "ledger" | "rule" | undefined {
   if (!ownRuleLine(l) || !(l.status === "expiring" || expiredWhileStruck(l, now))) return undefined;
+  // A line the earned leash widened renews only through a new proposal the person accepts (spec 6.12), never the sheet.
+  if (isEarnedLine(l)) return undefined;
   if (!LINE_KINDS.includes(l.kind)) return undefined;
   const scoped = !!l.scope && l.scope.kind !== "everywhere";
   if (!scoped) return "ledger";
@@ -426,3 +437,128 @@ export function keptMessage(done: number, total: number, now: number): string {
   if (done === total) return `Kept ${yeses(done)} for ${LEGACY_KEEP_DAYS} days. ${done === 1 ? "It ends" : "They end"} on ${end}.`;
   return `Kept ${done} of ${yeses(total)} for ${LEGACY_KEEP_DAYS} days. The rest still have no end.`;
 }
+
+// ---------------------------------------------------------------- Earned leash (spec 6.12, step 9c; TRUST-HOST.md Part 4)
+//
+// The host reads each line's level off the rule and its history and sends it as `leash` on `/trust` (ask lines only with
+// `?include=blocks`, which the ledger always asks for). A proposal is a card the person accepts or refuses; nothing here widens
+// anything. The shell only refuses to show a proposal that breaks a rule the host should already keep (past the line's ceiling,
+// or ending more than 30 days on), and writes the because sentence again from the counters, so the words and numbers agree.
+
+/** The days an earned widening lasts. Never longer, and never renewed except by a new proposal the person accepts. */
+export const LEASH_DAYS = 30;
+/** The accept button's words. There is never an Always. */
+export const LEASH_ACCEPT_LABEL = `Widen for ${LEASH_DAYS} days`;
+/** A minute's slack for clocks, as the host allows. */
+const LEASH_MAX_MS = LEASH_DAYS * DAY + 60_000;
+/** How long a line a rewind or an end took back to asking stays among the yeses. */
+const SHORTENED_SHOWN_MS = 30 * DAY;
+
+const leashOf = (l: Pick<TrustLine, "leash">): LeashMeta | undefined => l.leash ?? undefined;
+
+/** A level 1 line that was wider before: a rewind or an end took it back to asking every time (its level holds since then). */
+export function wasShortened(l: TrustLine, now: number): boolean {
+  const m = leashOf(l);
+  return !!m && m.level === 1 && l.decision === "ask" && !!m.because && m.since > l.givenAt && now - m.since < SHORTENED_SHOWN_MS;
+}
+
+/** Whether a line is a yes: an allow line, an ask line widened to ask once per task, or one recently shortened. */
+export function isYesLine(l: TrustLine, now: number): boolean {
+  if (l.decision === "allow") return true;
+  const m = leashOf(l);
+  return l.decision === "ask" && !!m && (m.level === 2 || wasShortened(l, now));
+}
+
+/**
+ * Whether the row shows the leash glyph: a line the leash widened, shortened, ended or answered, or one with a proposal. A plain
+ * yes the leash never touched keeps its row as it was (every allow line is level 3, and three beads on each would say nothing).
+ */
+export function showsLeash(l: TrustLine): boolean {
+  const m = leashOf(l);
+  return !!m && !l.locked && l.status !== "revoked" && (m.level === 2 || !!m.because || !!m.proposal);
+}
+
+/** What the row says of its leash: the level in words, the end date, and the newest because sentence. */
+export function leashRow(l: TrustLine, now: number, fmt: (ms: number) => string = defaultFormatDay): { level: LeashLevel; label: string; ends?: string; because?: string } | undefined {
+  const m = leashOf(l);
+  if (!m || !showsLeash(l)) return undefined;
+  const level = m.level;
+  const ends = level > 1 && m.endsAt !== null && m.endsAt > now ? `Ends ${fmt(m.endsAt)}` : undefined;
+  // A line with a proposal says why from its counters (the proposal's own row is that same sentence); others say the host's.
+  const p = m.proposal;
+  const because = p ? leashBecause(p.counters, fmt) : m.because;
+  return { level, label: LEASH_LEVEL_LABEL[level], ...(ends ? { ends } : {}), ...(because ? { because } : {}) };
+}
+
+/**
+ * A line's proposal as the card shows it, or undefined when there is none or it breaks a rule: it widens one level, never past
+ * the line's ceiling, and never ends more than 30 days from now. The because sentence and the Undo cell are written again
+ * from the counters and the end, and the accept button always reads "Widen for 30 days".
+ */
+export function proposalFor(l: TrustLine, now: number, fmt: (ms: number) => string = defaultFormatDay): LeashProposal | undefined {
+  const m = leashOf(l);
+  const p: LeashMetaProposal | undefined = m?.proposal;
+  if (!m || !p || l.locked || l.status === "revoked" || l.status === "expired") return undefined;
+  if (p.to !== p.from + 1 || p.to > m.max || p.from !== m.level) return undefined;
+  if (!(p.endsAt > now) || p.endsAt - now > LEASH_MAX_MS) return undefined;
+  return {
+    ...p,
+    because: leashBecause(p.counters, fmt),
+    undo: { text: `Ends ${fmt(p.endsAt)}`, sub: `${LEASH_DAYS} days. A rewind shortens it at once.` },
+    acceptLabel: LEASH_ACCEPT_LABEL,
+  };
+}
+
+/** Every line with a proposal to show, oldest offer first. */
+export function proposalsFor(lines: readonly TrustLine[], now: number, fmt?: (ms: number) => string): { line: TrustLine; proposal: LeashProposal }[] {
+  return lines.flatMap((line) => { const proposal = proposalFor(line, now, fmt); return proposal ? [{ line, proposal }] : []; })
+    .sort((a, b) => a.proposal.offeredAt - b.proposal.offeredAt);
+}
+
+/** The strip's heading: "1 proposal", "2 proposals". */
+export const proposalCount = (n: number): string => `${n} ${n === 1 ? "proposal" : "proposals"}`;
+
+/** The id of a line's card in the strip, so Renew on the row can move focus to it. */
+export const leashCardId = (lineId: string): string => `leash-card-${lineId.replace(/[^A-Za-z0-9_-]/g, "-")}`;
+
+/** What an accept announces: the card's title and the host's sentence (when it ends). */
+export function widenedMessage(p: LeashProposal, after: Pick<HostTrustLine, "leash"> | undefined, fmt: (ms: number) => string = defaultFormatDay): string {
+  const end = after?.leash?.endsAt ?? p.endsAt;
+  return `Widened: ${p.title}. It ends ${fmt(end)}, and a rewind shortens it at once.`;
+}
+
+/** What Not now announces: the host's sentence, which says what changed (a widened line now ends within a week). */
+export function notNowMessage(p: LeashProposal, after: Pick<HostTrustLine, "leash"> | undefined): string {
+  const because = after?.leash?.because;
+  return `Not now: ${p.title}. ${because ?? "Mini won't propose this again until 3 more clean uses."}`;
+}
+
+/** A refused answer in plain words, and whether the lines should be read again. Undefined for any other error. */
+export function leashRefusal(e: unknown): { text: string; reload: boolean } | undefined {
+  const d = (e as { detail?: unknown } | null)?.detail;
+  const reason = d && typeof d === "object" ? (d as { reason?: unknown }).reason : undefined;
+  if (reason === "proposal_changed") return { text: "This proposal changed. Look at it again before you answer.", reload: true };
+  if (reason === "no_proposal") return { text: "This proposal is no longer open. Nothing changed.", reload: true };
+  if (reason === "surface_not_allowed") return { text: "Answer this in Mini's main window or in Settings.", reload: false };
+  if (reason === "not_a_leash_line") return { text: "This line can't be widened.", reload: true };
+  return undefined;
+}
+
+/**
+ * What changed in the leash between two reads of the lines, to announce: a line whose level went down (a rewind, an end, a
+ * Not now that cut it) says so with the host's because sentence. Lines that only grew are announced by the answer itself.
+ */
+export function leashDrops(before: readonly TrustLine[], after: readonly TrustLine[]): string[] {
+  const was = new Map(before.map((l) => [l.id, l.leash?.level]));
+  const out: string[] = [];
+  for (const l of after) {
+    const prev = was.get(l.id);
+    const level = l.leash?.level;
+    if (prev === undefined || level === undefined || level >= prev) continue;
+    out.push(`Shortened: ${l.sentence}. ${l.leash?.because ?? `It ${LEASH_LEVEL_LABEL[level].toLowerCase()} again.`}`);
+  }
+  return out;
+}
+
+/** An earned line is renewed only by a new proposal the person accepts (spec 6.12), never by the ledger's sheet. */
+export const isEarnedLine = (l: TrustLine): boolean => showsLeash(l) && (l.leash?.level ?? 1) > 1;

@@ -77,6 +77,7 @@ This is what was built of [TRUST-SPEC.md](TRUST-SPEC.md). The shell half came fi
 ## Earned leash host, row menu, refusals (TRUST-HOST.md Part 4)
 
 - **Earned leash, host (9b).** `leash_history` (migration v8) and a pure `leash_proposal` shared with `leash.ts` through `leash-proposal.cases.json`. `POST /trust/{id}/leash/accept` and `/decline` answer only from the main window, Settings, the ledger or Requests. A widened line ends within 30 days; decline cuts it to 7. A rewind of a step the line approved shortens it; flagged runs never count. Proposals stay off until `labs.leash` is turned on; shortening is always on.
+- **Earned leash, ledger (9c).** A Labs switch, Earned leash, off by default, turns on proposals. The ledger and Requests page show a "1 proposal" strip with "Widen for 30 days" and "Not now", and rows the leash touched show their level, end date and because sentence.
 - **Agent yeses end on record.** A harness line that ends with its process writes a `trust.ended` activity row.
 - **Row menu.** Renew (lines ending within 3 days or expired while struck), Disconnect (lines that name one external agent), Details, and Export of the lines on screen as JSON or CSV. "Give them 30 days" for lines with no end.
 - **Refusal wording everywhere.** The Requests page, menu bar, island, request toast and commands show the plain sentence and keep only the offers the refusal leaves.
@@ -84,7 +85,7 @@ This is what was built of [TRUST-SPEC.md](TRUST-SPEC.md). The shell half came fi
 ## Not built
 
 - These host steps:
-  - earned leash, ledger and card (9c), the Labs entry for `labs.leash`, and a forgive endpoint
+  - a forgive endpoint, the leash glyph in pane headers, and a strike that ends a widening but keeps the ask line (until then a widened ask line has no Strike)
   - guest integration (11)
   - phone, Portal and Dashboard (12)
 - The thread card in the Agent app, the island and the menu bar (the rest of step 4).

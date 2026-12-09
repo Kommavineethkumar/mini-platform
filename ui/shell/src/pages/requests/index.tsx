@@ -7,7 +7,10 @@ import { actorLabel } from "../common/actors";
 import { appNames, useApps, useContexts } from "../common/data";
 import { expiresIn, formatCountdown, fullTime } from "../common/format";
 import { useAction, useLoad } from "../common/hooks";
-import { pendingRequests } from "../../state";
+import { pendingRequests, rulesTick } from "../../state";
+import { labLeash } from "../../state/labs";
+import { LeashStrip } from "../settings/LeashStrip";
+import { hostLedgerLines } from "../settings/trustLogic";
 import { connection } from "../../state/store";
 import { visibleInterval } from "../../state/visibleInterval";
 import { orgName } from "../common/scopes";
@@ -77,6 +80,7 @@ export function RequestsPage(props: PageProps) {
           </div>
         </div>
         <div style={{ flex: 1, minWidth: 0, minHeight: 0, overflow: "auto" }}>
+          <RequestsLeash />
           {current
             ? <Detail key={current.id} r={current} names={names} now={now} orgOf={(id) => orgName(tree.data, id.replace(/^org:/, ""))}
                 onDecided={(msg) => { props.toast(msg); setSel(undefined); void list.reload(); }} />
@@ -259,6 +263,26 @@ function QuestionForm({ q, busy, error, onAnswer, onCancel }: { q: NonNullable<R
         <Button kind="primary" disabled={busy} onClick={send}>{handoff ? "Done" : "Send answer"}</Button>
       </div>
       {!q.allowText && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{PASSWORD_NOTE} Sign in on the page itself.</div>}
+    </div>
+  );
+}
+
+/**
+ * Earned leash proposals on the Requests page (TRUST-SPEC.md 6.12: "a card waits in the ledger and on the Requests page"), in
+ * the main window only. Read only while the Labs switch is on: the host offers no proposal otherwise.
+ */
+function RequestsLeash() {
+  const on = labLeash.value;
+  const trust = useLoad(() => (on ? api.trust({ includeBlocks: true }) : Promise.resolve(null)), [on, rulesTick.value]);
+  const [said, setSaid] = useState("");
+  const now = Date.now();
+  const lines = useMemo(() => (trust.data ? hostLedgerLines(trust.data.lines, now) : []), [trust.data]);
+  if (!on) return null;
+  return (
+    <div class="ls-requests">
+      <LeashStrip lines={lines} surface="requests" now={now}
+        onAnswered={(text) => { setSaid(text); void trust.reload(); }} onStale={() => void trust.reload()} />
+      <div role="status" class="ls-said">{said}</div>
     </div>
   );
 }

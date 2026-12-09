@@ -46,3 +46,9 @@
 .tl-details > div { display: contents; }
 .tl-details dt { color: var(--muted); }
 .tl-details dd { margin: 0; overflow-wrap: anywhere; }
+/* Earned leash (TRUST-SPEC.md 6.12): the beads, the level and the end under the sentence, then the because sentence. A line a
+   rewind or an end took back to asking stays among the yeses for a while, muted. */
+.tl-leash { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); font-size: var(--fs-meta); }
+.tl-leash-ends { color: var(--muted); }
+.tl-because { font-size: var(--fs-meta); color: var(--muted); overflow-wrap: anywhere; }
+.tl-row.shortened .tl-sentence { color: var(--muted); }

@@ -2,7 +2,7 @@
 // Owner: shell-frame agent (pages agent may request additions in docs/CHANGE_REQUESTS.md).
 import type {
   AccountNode, ActionDef, ActionInfo, ActivityEvent, ApprovalRequest, CapabilityId, Manifest, OrgPolicyInfo, QuestionAnswer, CatalogEntry, Context, ContextsTree, Decision, Grant, InstalledApp,
-  InvokeRequest, InvokeResponse, Layout, MiniError, Rule, AppSurfaces, StatusData, SurfaceInfo, WidgetInfo, WidgetState, WidgetUsage, RunningList, RunningRow, TrustLine, TrustLineCreate, TrustLineDraft, TrustLinePreview, TrustRevokeBody,
+  InvokeRequest, InvokeResponse, Layout, MiniError, Rule, AppSurfaces, StatusData, SurfaceInfo, WidgetInfo, WidgetState, WidgetUsage, RunningList, RunningRow, TrustLine, TrustLineCreate, TrustLineDraft, TrustLinePreview, TrustRevokeBody, LeashAnswerBody,
 } from "@mini/types";
 import type { McpServer, McpServersResponse } from "../pages/settings/mcpServersModel";
 import { RelayRpc } from "@mini/sdk/relay-rpc";
@@ -628,6 +628,13 @@ export const api = {
   },
   /** Make a line from the ledger, with the sentence typed back (`confirm`); refused with `reason: "confirm_mismatch"` if it differs. */
   createTrustLine: (body: TrustLineCreate) => req<{ line: TrustLine }>("POST", "/api/v1/trust/lines", body),
+  /**
+   * Earned leash (TRUST-HOST.md Part 4): widen a line one level, as its proposal says. `to` is the level the person saw on the
+   * card (refused with `proposal_changed` when it moved), `via` where they answered: only main, settings, ledger or requests.
+   */
+  acceptLeash: (lineId: string, body: LeashAnswerBody) => req<{ line: TrustLine }>("POST", `/api/v1/trust/${encodeURIComponent(lineId)}/leash/accept`, body),
+  /** "Not now" on a proposal: the level stays, a widened line ends within 7 days, and Mini waits for 3 clean uses. */
+  declineLeash: (lineId: string, body: Pick<LeashAnswerBody, "via">) => req<{ line: TrustLine }>("POST", `/api/v1/trust/${encodeURIComponent(lineId)}/leash/decline`, body),
   requests: (status: "pending" | "all" = "pending") => req<ApprovalRequest[]>("GET", `/api/v1/requests${q({ status })}`),
   /** `via`: the surface the person decided on when it was not the main window; the host keeps it as `detail.decidedVia`. */
   decide: (id: string, decision: Decision, limits?: unknown, note?: string, answer?: QuestionAnswer, via?: "menubar" | "island") =>

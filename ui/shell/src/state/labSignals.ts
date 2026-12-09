@@ -21,3 +21,4 @@ export const labCairn = signal(false);
 export const labHyper = signal(false);
 export const labPair = signal(false);
 export const labTalkpoint = signal(false);
+export const labLeash = signal(false);

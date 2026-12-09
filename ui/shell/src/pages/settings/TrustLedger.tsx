@@ -7,6 +7,9 @@
 // Each row has a menu (spec 6.11): Renew for a line that ends soon or ended while struck (the same line made again, its sentence
 // typed back), Disconnect for a line that names an external agent, and Details. Export saves the lines on screen as JSON or CSV
 // (spec 6.10). Yeses made before yeses had an end get a banner and "Give them 30 days" (spec step 13).
+// Earned leash (spec 6.12, step 9c): proposals sit above the list as a "1 proposal" strip; a row the leash touched shows its
+// beads, its level, its end and its because sentence; a rewind that shortens a line changes its row and is announced. A line
+// the leash widened renews only through a new proposal, so its Renew moves to that card.
 import "./trustLedger.css";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ActionKind, Risk, Rule, TrustLineDraft, TrustRevokeBody } from "@mini/types";
@@ -20,12 +23,14 @@ import { downloadText } from "../onboarding/Recovery";
 import {
   EXACT_KINDS, HARNESS_ENDS, LEGACY_KEEP_DAYS, LINE_KIND_OPTIONS, PI_ROW, STRUCK_DAYS, STRUCK_KEY, detailRows, disconnectTarget, emptyLineForm, endLabel, endText, endTone,
   expiredWhileStruck, exportCsv, exportJson, exportName, groupLines, hasLiveTwin, hostLedgerLines, isHarnessLine, isLegacyLine, keepBody, keptMessage, ledgerLines,
-  lineDraft, lineEnd, lineEnds, lineProblems, lineRefusal, lineRisk, mismatchSentence, parseStruck, renewDays, renewForm, renewRuleBody, renewWay, restoreBody,
-  restoreRefusal, sameLine, showsNoEnd, struckMessage, summary, typedBack, viewLines,
+  leashCardId, leashDrops, leashRow, lineDraft, lineEnd, lineEnds, lineProblems, lineRefusal, lineRisk, mismatchSentence, parseStruck, proposalFor, renewDays, renewForm, renewRuleBody, renewWay, restoreBody,
+  restoreRefusal, sameLine, showsNoEnd, struckMessage, summary, typedBack, viewLines, wasShortened,
   type LedgerSort, type LedgerView, type LineForm, type Struck,
 } from "./trustLogic";
 import { KIND_TITLE, RISK_WORD, kindOf, type TrustLine } from "../../state/trustModel";
 import { RowMenu, SettingGroup } from "./SettingsUi";
+import { LeashBeads } from "../../frame/LeashProposal";
+import { LeashStrip } from "./LeashStrip";
 
 const kvGet = (k: string): string | null => { try { return localStorage.getItem(k); } catch { return null; } };
 const kvSet = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* storage full or off: the strike still happened */ } };
@@ -60,7 +65,15 @@ export function TrustLedger({ rules, orgNameOf, reload, toast }: { rules: Rule[]
   const closeAdd = () => { setAdding(false); setTimeout(() => addRef.current?.focus(), 0); };
   const now = Date.now();
   const all = useMemo(() => (trust.data ? hostLedgerLines(trust.data.lines, now, orgNameOf) : ledgerLines(rules, struck, now, orgNameOf)), [trust.data, rules, struck]);
-  const shown = viewLines(all, view, query, sort);
+  const shown = viewLines(all, view, query, sort, now);
+  // A rewind (or an end) that shortens a line changes its row at once (`trust.changed` reads the lines again) and says so.
+  const seen = useRef<TrustLine[] | undefined>(undefined);
+  useEffect(() => {
+    if (!trust.data) return;
+    const drops = seen.current ? leashDrops(seen.current, all) : [];
+    seen.current = all;
+    if (drops.length) setSaid(drops.join(" "));
+  }, [all]);
   const groups = groupLines(shown);
   const keep = (next: Struck[]) => { setStruck(next); kvSet(STRUCK_KEY, JSON.stringify(next)); };
 
@@ -166,8 +179,15 @@ export function TrustLedger({ rules, orgNameOf, reload, toast }: { rules: Rule[]
     setSaid(`Exported ${shown.length} ${shown.length === 1 ? "line" : "lines"}. Inputs and previews are never in the file.`);
   };
   const toggleDetails = (id: string) => setDetails((d) => { const n = new Set(d); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  // Renew on a line the leash took back to asking is the proposal card (spec 6.12): focus moves to it in the strip.
+  const focusCard = (id: string) => {
+    const el = document.getElementById(leashCardId(id));
+    el?.scrollIntoView?.({ block: "nearest" });
+    el?.focus();
+  };
   const menuFor = (l: TrustLine) => {
     const items: { text: string; icon?: string; danger?: boolean; run: () => void }[] = [];
+    if (wasShortened(l, now) && proposalFor(l, now)) items.push({ text: "Renew", icon: "refresh", run: () => focusCard(l.id) });
     // A struck line that ended shows Renew as its button, so the menu doesn't offer it twice.
     if (wayOf(l) && !expiredWhileStruck(l, now)) items.push({ text: "Renew", icon: "refresh", run: () => startRenew(l) });
     const target = disconnectTarget(l);
@@ -219,6 +239,10 @@ export function TrustLedger({ rules, orgNameOf, reload, toast }: { rules: Rule[]
       {view === "yes" && expiringSoon > 0 && (
         <div class="tl-banner" role="note"><span>{expiringSoon === 1 ? "1 yes ends" : `${expiringSoon} yeses end`} within 3 days. Renew any you still need from its menu. Nothing renews on its own.</span></div>
       )}
+      {fromHost && (
+        <LeashStrip lines={all} surface="ledger" now={now}
+          onAnswered={(text) => { setSaid(text); refreshed(); }} onStale={() => void trust.reload()} />
+      )}
       {trust.loading && trust.data === undefined && !trust.error ? <Loading rows={2} /> : shown.length === 0 ? (
         view === "yes" && !query
           ? <Empty icon="shield" title="No lasting yeses" sub="Everything that can change something outside Mini asks first." />
@@ -229,10 +253,18 @@ export function TrustLedger({ rules, orgNameOf, reload, toast }: { rules: Rule[]
             <section key={g.who} aria-label={g.who}>
               <h4 class="tl-who">{g.who} <span class="muted">{g.lines.length}</span></h4>
               <ul class="tl-list">
-                {g.lines.map((l) => (
-                  <li key={l.id} class={`tl-row ${l.status}${l.locked ? " locked" : ""}`}>
+                {g.lines.map((l) => { const lr = leashRow(l, now); return (
+                  <li key={l.id} class={`tl-row ${l.status}${l.locked ? " locked" : ""}${wasShortened(l, now) ? " shortened" : ""}`}>
                     <div class="tl-main">
                       <div class="tl-sentence">{l.sentence}</div>
+                      {lr && (
+                        <div class="tl-leash">
+                          <LeashBeads level={lr.level} />
+                          <span>{lr.label}</span>
+                          {lr.ends && <span class="tl-leash-ends">{lr.ends}</span>}
+                        </div>
+                      )}
+                      {lr?.because && <div class="tl-because">{lr.because}</div>}
                       <div class="tl-chips">
                         <span class="tl-chip">{SOURCE_WORD[l.source]}</span>
                         {isHarnessLine(l) && <span class="tl-chip">{l.scope?.label || "This conversation"}</span>}
@@ -271,7 +303,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast }: { rules: Rule[]
                       {!l.locked && <RowMenu label={`More for: ${l.sentence}`} items={menuFor(l)} />}
                     </div>
                   </li>
-                ))}
+                ); })}
               </ul>
             </section>
           ))}
