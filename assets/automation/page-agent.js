@@ -479,9 +479,9 @@
     var w = doc.defaultView;
     var guard = 0;
     while (w && w !== globalThis && guard++ < 16) {
-      var fe = safe(() => w.frameElement, null);
+      const fe = safe(() => w.frameElement, null);
       if (!fe) break;
-      var r = fe.getBoundingClientRect();
+      const r = fe.getBoundingClientRect();
       x += r.left + (fe.clientLeft || 0);
       y += r.top + (fe.clientTop || 0);
       w = fe.ownerDocument.defaultView;
@@ -1962,7 +1962,7 @@
     for (var i = 0; i < s.wins.length; i++) safe(() => s.wins[i].removeEventListener('scroll', scheduleMarks, true));
     if (s.onClick) {
       globalThis.removeEventListener('click', s.onClick, false);
-      for (var j = 0; j < s.wins.length; j++) safe(() => s.wins[j].removeEventListener('click', s.onClick, false));
+      for (let j = 0; j < s.wins.length; j++) safe(() => s.wins[j].removeEventListener('click', s.onClick, false));
     }
     clearTimeout(s.pressTimer);
     safe(() => s.host.remove());
@@ -1982,43 +1982,43 @@
     shadow.appendChild(layer);
     return { host: host, layer: layer };
   }
-  var MARK_PRESS_KEEP_MS = 3000;
-  var MARK_PRESS_WAIT_MS = 260;
-  var MARK_PRESS_GAP_MS = 300;
-  var MARK_INTERACTIVE = 'a[href],button,input,select,textarea,label,summary,option,video,audio,[contenteditable=""],[contenteditable="true"],[role="button"],[role="link"],[role="menuitem"],[role="tab"],[role="checkbox"],[role="switch"],[role="option"]';
+  const MARK_PRESS_KEEP_MS = 3000;
+  const MARK_PRESS_WAIT_MS = 260;
+  const MARK_PRESS_GAP_MS = 300;
+  const MARK_INTERACTIVE = 'a[href],button,input,select,textarea,label,summary,option,video,audio,[contenteditable=""],[contenteditable="true"],[role="button"],[role="link"],[role="menuitem"],[role="tab"],[role="checkbox"],[role="switch"],[role="option"]';
   /** A point in window `w` as a point in the top viewport, or null when a frame between them cannot be read. */
-  function markTopPoint(w, x, y) {
-    for (var d = 0; w && w !== globalThis && d < 8; d++) {
-      var fe = safe(() => w.frameElement, null);
+  const markTopPoint = (w, x, y) => {
+    for (let d = 0; w && w !== globalThis && d < 8; d++) {
+      const fe = safe(() => w.frameElement, null);
       if (!fe) return null;
-      var r = fe.getBoundingClientRect();
+      const r = fe.getBoundingClientRect();
       x += r.left + (fe.clientLeft || 0);
       y += r.top + (fe.clientTop || 0);
       w = safe(() => fe.ownerDocument.defaultView, null);
     }
     return w === globalThis ? { x: x, y: y } : null;
-  }
+  };
   /** Whether the person's click is a press on a mark: what it pressed, or null. */
-  function markHit(s, e) {
+  const markHit = (s, e) => {
     if (!e.isTrusted || e.button !== 0 || e.detail > 1 || e.defaultPrevented) return null;
     if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return null;
     var w = safe(() => e.view, null) || globalThis;
     var sel = safe(() => w.getSelection(), null);
-    if (sel && !sel.isCollapsed) return null;
+    if (sel?.isCollapsed === false) return null;
     var t = e.target;
-    var el = t && t.nodeType === 1 ? t : t?.parentElement;
+    var el = t?.nodeType === 1 ? t : t?.parentElement;
     if (el && safe(() => el.closest(MARK_INTERACTIVE), null)) return null;
     var p = markTopPoint(w, e.clientX, e.clientY);
     if (!p) return null;
-    for (var i = s.boxes.length - 1; i >= 0; i--) {
-      var b = s.boxes[i];
+    for (let i = s.boxes.length - 1; i >= 0; i--) {
+      const b = s.boxes[i];
       if (p.x >= b.l && p.x <= b.r && p.y >= b.t && p.y <= b.b) return b.key;
     }
     return null;
-  }
-  function markClick(e) {
-    var s = marksState;
-    if (!s || !s.pressEvent) return;
+  };
+  const markClick = (e) => {
+    const s = marksState;
+    if (!s?.pressEvent) return;
     // A second click of a double click cancels the first: the person was selecting a word.
     if (e.isTrusted && e.detail > 1) { clearTimeout(s.pressTimer); s.pressTimer = 0; return; }
     var key = markHit(s, e);
@@ -2036,14 +2036,14 @@
       drawMarks();
       try { globalThis.dispatchEvent(new Event(s.pressEvent)); } catch (_e) { /* ignore */ }
     }, MARK_PRESS_WAIT_MS);
-  }
+  };
   function marks(args) {
     try {
       args = args && typeof args === 'object' ? args : {};
       if (args.clear === true) { marksClear(); return { ok: true }; }
       if (args.take === true) {
-        var ts = marksState;
-        var pr = ts && ts.pressed && Date.now() - ts.pressed.at <= MARK_PRESS_KEEP_MS ? ts.pressed.key : null;
+        const ts = marksState;
+        const pr = ts?.pressed && Date.now() - ts.pressed.at <= MARK_PRESS_KEEP_MS ? ts.pressed.key : null;
         if (ts) ts.pressed = null;
         return { ok: true, key: pr };
       }
@@ -2096,7 +2096,7 @@
         if (st.pressEvent) {
           st.onClick = markClick;
           globalThis.addEventListener('click', st.onClick, false);
-          for (var cw = 0; cw < st.wins.length; cw++) safe(() => st.wins[cw].addEventListener('click', st.onClick, false));
+          for (let cw = 0; cw < st.wins.length; cw++) safe(() => st.wins[cw].addEventListener('click', st.onClick, false));
         }
         // Layout can move text without a scroll (images loading, a menu opening): look again about once a second.
         st.tick = setInterval(scheduleMarks, 1000);
