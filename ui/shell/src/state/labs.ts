@@ -252,7 +252,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "shades",
     name: "Shades",
-    sentence: "The Agent's message box changes with the run: a live line of what it is doing, a request waiting for you docked on top, dictation, and your tools as chips.",
+    sentence: "The Agent's message box changes with the run: a live line of what it is doing and how it ended, a request or short question waiting for you docked on top, dictation, and your tools as chips.",
     where: "Agent, the message box",
     switch: { kind: "app", app: AGENT_APP, key: "labsShades" },
   },

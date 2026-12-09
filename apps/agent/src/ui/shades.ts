@@ -121,3 +121,82 @@ export function withDictation(base: string, heard: string): string {
   if (!base) return h;
   return /\s$/.test(base) ? `${base}${h}` : `${base} ${h}`;
 }
+
+// ---------------------------------------------------------------- how a run ended, and its crew
+
+/** What the box says once a run has ended: a run that failed or was stopped stays until you dismiss it or send again;
+ *  one that finished is said for a moment. */
+export type EndLine =
+  | { kind: "failed"; runId: string; text: string; retry: boolean }
+  | { kind: "limit"; runId: string; text: string }
+  | { kind: "done"; runId: string; text: string };
+
+const ENDED: ReadonlySet<Run["status"]> = new Set(["done", "stopped", "interrupted", "error"]);
+
+/** Requests you allowed during a run: a step that waited on a request (not a question) and then went on. */
+export function allowedCount(run: Pick<Run, "steps">): number {
+  return (run.steps ?? []).filter((st) => !!st.request && st.virtual !== "ask" && (st.status === "ok" || st.status === "running")).length;
+}
+
+const oneLine = (s: string, max = 160): string => {
+  const t = s.replace(/\s+/g, " ").trim();
+  return t.length > max ? `${t.slice(0, max - 1).trimEnd()}…` : t;
+};
+
+/** The line for an ended run, or nothing while it still goes (or for a sub-agent's own run, which its lead reports). */
+export function endLine(run: Run | undefined): EndLine | undefined {
+  if (!run || !ENDED.has(run.status) || run.parentRunId) return undefined;
+  const retry = !!run.prompt?.trim();
+  if (run.status === "error") {
+    const why = run.error?.trim();
+    return { kind: "failed", runId: run.id, text: why ? `The run failed: ${oneLine(why)}` : "The run failed", retry };
+  }
+  if (run.status === "stopped") return { kind: "failed", runId: run.id, text: "You stopped the run", retry };
+  if (run.status === "interrupted") return { kind: "failed", runId: run.id, text: "The run was cut off before it finished", retry };
+  if (run.reason === "max_steps") return { kind: "limit", runId: run.id, text: `Stopped at its limit of ${run.maxSteps} steps` };
+  if (run.reason === "max_tokens") return { kind: "limit", runId: run.id, text: "Ran out of room to finish its answer" };
+  const steps = (run.steps ?? []).filter((st) => st.kind !== "model").length;
+  const allowed = allowedCount(run);
+  const took = run.endedAt && run.endedAt >= run.startedAt ? ` in ${elapsed(run.endedAt - run.startedAt)}` : "";
+  const parts = [`Done${took}`];
+  if (steps) parts.push(`${steps} ${steps === 1 ? "step" : "steps"}`);
+  if (allowed) parts.push(`you allowed ${allowed}`);
+  return { kind: "done", runId: run.id, text: parts.join(" · ") };
+}
+
+/** The chat's latest run, from the thread's items (the box speaks for the turn you just had). */
+export function latestRunId(items: readonly { kind: string; runId?: string }[] | undefined): string | undefined {
+  if (!items) return undefined;
+  for (let i = items.length - 1; i >= 0; i--) {
+    const it = items[i];
+    if (it?.kind === "run" && it.runId) return it.runId;
+  }
+  return undefined;
+}
+
+/** One crew member as the box shows it: its place in the crew (which keeps its colour) and where it is. */
+export interface CrewDot { index: number; phase: "queued" | "working" | "returned" | "failed" | "stopped"; task: string }
+export interface CrewLine { stepId: string; text: string; dots: CrewDot[] }
+
+const PHASE_OF: Record<Run["status"], CrewDot["phase"]> = { waiting: "queued", running: "working", done: "returned", error: "failed", stopped: "stopped", interrupted: "stopped" };
+
+/**
+ * While the run's crew (a split across sub-agents) is out: a dot per member and the count in words, the newest split
+ * first. Nothing when there is no split under way.
+ */
+export function crewLine(run: Run | undefined): CrewLine | undefined {
+  if (!run || (run.status !== "running" && run.status !== "waiting")) return undefined;
+  const steps = run.steps ?? [];
+  for (let i = steps.length - 1; i >= 0; i--) {
+    const st = steps[i];
+    const kids = st?.children ?? [];
+    if (!st || !kids.length) continue;
+    if (st.status !== "running" && st.status !== "waiting") return undefined;
+    const dots = kids.map((k, index) => ({ index, phase: PHASE_OF[k.status] ?? "working", task: oneLine(k.task ?? "", 80) }));
+    const n = (p: CrewDot["phase"]) => dots.filter((d) => d.phase === p).length;
+    const said = ([["working", "working"], ["queued", "waiting"], ["returned", "returned"], ["failed", "failed"], ["stopped", "stopped"]] as const)
+      .filter(([p]) => n(p) > 0).map(([p, w]) => `${n(p)} ${w}`);
+    return { stepId: st.id, text: `Crew: ${said.join(", ")}`, dots };
+  }
+  return undefined;
+}

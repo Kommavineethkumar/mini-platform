@@ -6,9 +6,11 @@
 import { Button, Chip, Icon } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { RiskPill } from "./AskCard";
-import { reviewRequest } from "./askBridge";
+import { answerQuestion, inShell, reviewRequest } from "./askBridge";
+import { openRequests } from "./common";
 import type { Controller, UiState } from "./controller";
-import { afterword, dictationError, elapsed, nowLine, recognitionCtor, shadesOn, stepById, withDictation, type Recognition, type RecognitionCtor } from "./shades";
+import { crewColor, crewOn } from "../core/crew";
+import { afterword, crewLine, dictationError, elapsed, endLine, latestRunId, nowLine, recognitionCtor, shadesOn, stepById, withDictation, type CrewLine, type Recognition, type RecognitionCtor } from "./shades";
 
 /** The lab's switch, followed live (a fake controller in a test, or an older SDK, reads as off). */
 export function useShades(c: Controller): boolean {
@@ -40,6 +42,9 @@ export function NowStrip({ c, s, quiet = false }: { c: Controller; s: UiState; q
   const runId = s.session.running ? s.session.runId : undefined;
   const run = runId ? s.runs[runId] : undefined;
   const line = nowLine(run);
+  // The run you watched go, so that once it ends the box can say how it went (not for a chat opened after the fact).
+  const watched = useRef<string | undefined>(undefined);
+  if (runId) watched.current = runId;
   const [now, setNow] = useState(() => Date.now());
   const ticking = !!line;
   useEffect(() => {
@@ -88,15 +93,7 @@ export function NowStrip({ c, s, quiet = false }: { c: Controller; s: UiState; q
     );
   }
   if (line?.kind === "ask") {
-    return (
-      <section class="ag-shade-now wait" aria-label={line.text}>
-        <Icon name="info" size={13} color="var(--agent-ink)" />
-        <span class="ag-shade-t" title={line.text}>{line.text}</span>
-        <span class="ag-shade-time" aria-hidden="true">{elapsed(now - line.since)}</span>
-        <span style={{ flex: 1 }} />
-        <Button size="sm" kind="primary" onClick={() => showInThread(".ask-card")}>Answer</Button>
-      </section>
-    );
+    return <AskLine c={c} line={line} step={stepById(run, line.stepId)} now={now} />;
   }
   if (after) {
     return (
@@ -107,6 +104,8 @@ export function NowStrip({ c, s, quiet = false }: { c: Controller; s: UiState; q
     );
   }
   if (line && !quiet) {
+    const crew = crewOn(mini(c)?.settings) ? crewLine(run) : undefined;
+    if (crew) return <CrewStrip crew={crew} />;
     return (
       <div class="ag-shade-now" role="status" aria-label={`${line.text}, step ${Math.max(1, line.step)}`}>
         <span class="ag-shade-pulse" aria-hidden="true" />
@@ -116,7 +115,110 @@ export function NowStrip({ c, s, quiet = false }: { c: Controller; s: UiState; q
       </div>
     );
   }
+  if (!line) return <EndStrip c={c} s={s} watched={watched} />;
   return null;
+}
+
+const mini = (c: Controller) => (c as Partial<Controller>).mini as { settings?: Record<string, unknown> } | undefined;
+
+/** Up to this many of a question's choices are offered right on the line; more, and Answer leads to the card. */
+export const LINE_CHOICES = 4;
+
+/**
+ * The agent asked you something: the question on the line, and when it is a short pick, its choices right there. A
+ * choice is answered through the shell exactly as from the card in the thread (askBridge); a typed answer, several
+ * questions or a hand-off are answered on the card.
+ */
+function AskLine({ c, line, step, now }: { c: Controller; line: { text: string; since: number; stepId: string }; step: ReturnType<typeof stepById>; now: number }) {
+  const [state, setState] = useState<{ busy?: string; error?: string; done?: string }>({});
+  const ask = step?.ask;
+  const choices = (ask?.choices ?? []).filter((x) => x && typeof x.id === "string" && typeof x.label === "string");
+  const single = !(ask?.allowText === true && (ask.questions?.length ?? 0) > 0);
+  const inline = !!step?.request && inShell() && single && choices.length > 0 && choices.length <= LINE_CHOICES;
+  const pick = async (id: string) => {
+    if (!step?.request || state.busy || state.done) return;
+    setState({ busy: id });
+    const r = await answerQuestion(step.request, "answer", { choiceId: id });
+    if (r.ok) setState({ done: "Answered. The agent carries on…" });
+    else {
+      setState({ error: r.error });
+      if (r.fallback) openRequests(c, step.request);
+    }
+  };
+  return (
+    <section class="ag-shade-now wait" aria-label={line.text}>
+      <Icon name="info" size={13} color="var(--agent-ink)" />
+      <span class="ag-shade-t" title={state.error ?? state.done ?? line.text}>{state.error ?? state.done ?? line.text}</span>
+      <span class="ag-shade-time" aria-hidden="true">{elapsed(now - line.since)}</span>
+      <span style={{ flex: 1 }} />
+      {inline && !state.done && (
+        <span class="ag-shade-choices">
+          {choices.map((ch) => (
+            <Button key={ch.id} size="sm" kind="ghost" disabled={!!state.busy} onClick={() => void pick(ch.id)}>{ch.label}</Button>
+          ))}
+        </span>
+      )}
+      <Button size="sm" kind={inline ? "ghost" : "primary"} onClick={() => showInThread(".ask-card")}>{inline ? "More" : "Answer"}</Button>
+    </section>
+  );
+}
+
+/** The crew out on a split: a dot per sub-agent in its own colour, the count in words, and a way to its card. */
+function CrewStrip({ crew }: { crew: CrewLine }) {
+  return (
+    <div class="ag-shade-now ag-shade-crew" role="status" aria-label={crew.text}>
+      <span class="ag-shade-dots" aria-hidden="true">
+        {crew.dots.map((d) => <i key={d.index} class={d.phase} title={d.task} style={{ "--c": crewColor(d.index) }} />)}
+      </span>
+      <span class="ag-shade-t" title={crew.text}>{crew.text}</span>
+      <span style={{ flex: 1 }} />
+      <Button size="sm" kind="ghost" onClick={() => showInThread(".crew")}>Show</Button>
+    </div>
+  );
+}
+
+/**
+ * Once the chat's latest run has ended. A run that failed, was stopped or was cut off says so and offers to send it
+ * again, until you dismiss it or a new run starts; one that finished says how it went for a moment, only when you were
+ * here to see it end.
+ */
+function EndStrip({ c, s, watched }: { c: Controller; s: UiState; watched: { current: string | undefined } }) {
+  const runId = latestRunId(s.conv?.items);
+  const run = runId ? s.runs[runId] : undefined;
+  const end = endLine(run);
+  const [fresh, setFresh] = useState<string | undefined>(undefined);
+  const [dismissed, setDismissed] = useState<string | undefined>(undefined);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (!end || end.kind === "failed" || watched.current !== end.runId) return;
+    watched.current = undefined;
+    setFresh(end.runId);
+    const t = setTimeout(() => setFresh(undefined), AFTERWORD_MS);
+    return () => clearTimeout(t);
+  }, [end?.runId, end?.kind]);
+  if (!end || dismissed === end.runId) return null;
+  if (end.kind === "failed") {
+    return (
+      <section class="ag-shade-now ended" aria-label={end.text}>
+        <Icon name="warn" size={13} color="var(--warn-ink)" />
+        <span class="ag-shade-t" title={end.text}>{end.text}</span>
+        <span style={{ flex: 1 }} />
+        {end.retry && (
+          <Button size="sm" kind="primary" disabled={busy} onClick={async () => { setBusy(true); try { await c.retryRun(end.runId); } finally { setBusy(false); } }}>
+            {busy ? "Sending…" : "Send again"}
+          </Button>
+        )}
+        <Button size="sm" kind="ghost" label="Dismiss" onClick={() => setDismissed(end.runId)}><Icon name="x" size={12} /></Button>
+      </section>
+    );
+  }
+  if (fresh !== end.runId) return null;
+  return (
+    <div class={`ag-shade-now done${end.kind === "limit" ? " limit" : ""}`} role="status">
+      <Icon name={end.kind === "limit" ? "info" : "check"} size={13} color="var(--muted)" />
+      <span class="ag-shade-t" title={end.text}>{end.text}</span>
+    </div>
+  );
 }
 
 /** Research and Ensemble, while on, as chips beside what goes with the message; the × turns each off. */
