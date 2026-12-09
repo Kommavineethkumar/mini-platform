@@ -12,7 +12,7 @@ import { labTalkpoint } from "../state/labSignals";
 import { installOcclusion, occlusionReasons } from "../state/occlusion";
 import { BAND_H } from "../state/island";
 import type { CaptureFrame } from "../state/lassoCapture";
-import { escapeTalkMark, followVoiceSession, labWentOff, resetTalkPointForTests, setTalkDeps, talkMarks, voiceLive, type TalkDeps } from "../state/talkPointLive";
+import { escapeTalkMark, followVoiceSession, labWentOff, resetTalkPointForTests, setTalkDeps, talkMarks, voiceLive, wireTalkPoint, type TalkDeps } from "../state/talkPointLive";
 import { politeText } from "../state/announce";
 import { MADE_ROOM } from "../state/talkPoint";
 import { focusedId, layout } from "../state/store";
@@ -294,5 +294,54 @@ describe("words to the Agent pane on screen", () => {
     click(400, 300);
     expect(q(".tp-hint")?.textContent).toBe(TALK_HINT);
     expect(told.at(-1)).not.toHaveProperty("to");
+  });
+});
+
+describe("teardown", () => {
+  beforeEach(() => { labTalkpoint.value = true; listening(); });
+
+  it("the real switch wiring takes the marks back from Voice when the lab goes off mid-sentence (no manual labWentOff)", () => {
+    wireTalkPoint({ onState: () => {} });
+    click(400, 300);
+    expect(told.at(-1)?.marks).toHaveLength(1);
+    act(() => { labTalkpoint.value = false; });
+    expect(layer()).toBeNull();
+    expect(occlusionReasons.value).not.toContain("talk-point");
+    expect(talkMarks.value).toEqual([]);
+    expect(told.at(-1)?.marks).toEqual([]);
+  });
+
+  it("while the activity card is open the layer lets the pointer through, so End (and the Labs switch) can be clicked", async () => {
+    const { islandOpen } = await import("../state/store");
+    expect(layer()?.hasAttribute("data-yield")).toBe(false);
+    act(() => { islandOpen.value = true; });
+    expect(layer()?.hasAttribute("data-yield")).toBe(true);
+    act(() => { islandOpen.value = false; });
+    expect(layer()?.hasAttribute("data-yield")).toBe(false);
+  });
+
+  it("with the lab off mid-session its Esc listener is gone: Escape is left to the island", () => {
+    click(400, 300);
+    act(() => { labTalkpoint.value = false; });
+    const e = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    act(() => { window.dispatchEvent(e); });
+    expect(e.defaultPrevented).toBe(false);
+  });
+
+  it("unmounting the overlay removes its window listeners and occlusion hold", () => {
+    const add = vi.spyOn(window, "removeEventListener");
+    act(() => render(null, root));
+    expect(add.mock.calls.map((c) => c[0])).toEqual(expect.arrayContaining(["keydown", "blur"]));
+    add.mockRestore();
+    expect(layer()).toBeNull();
+    expect(occlusionReasons.value).not.toContain("talk-point");
+  });
+
+  it("a loop in progress when Voice stops listening leaves no mark behind", () => {
+    pointer("pointerdown", 400, 300);
+    pointer("pointermove", 500, 300);
+    thinking();
+    expect(layer()).toBeNull();
+    expect(talkMarks.value).toEqual([]);
   });
 });
