@@ -78,7 +78,7 @@ checks.push(["pair on: tapping the tab in front gives it the whole window; Resto
   // The tab the focused pane shows (its pane is the one with the Browser's own chrome) is the one in front.
   // Which of the two is in front is the app's choice; tap each in turn, the one in front is the one that takes the whole window.
   let one = before;
-  for (const n of ["/two", "/one", "/two", "/one"]) { await P.row(n).click(); await P.page.waitForTimeout(1500); one = (await P.panes()).length; if (one < before) break; }
+  for (const n of ["/two", "/two"]) { await P.row(n).click(); await P.page.waitForTimeout(1500); one = (await P.panes()).length; if (one < before) break; }
   console.log("      panes before/after tap", before, one);
   await shot(P.page, "tabs-tapped");
   assert(one < before, `tap did not give the tab the whole window (${before} -> ${one})`);
