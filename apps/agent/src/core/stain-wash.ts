@@ -10,9 +10,10 @@
 // - Vouch: any other value. Their press says "I wrote this" or "I checked this" for this one send only; other copies stay
 //   marked.
 //
-// Neither changes the call, the stain the host is told about, or the host's card: the host still asks, and still offers
-// only Allow once and Don't allow. A wash or a vouch changes what the Agent's card says and which presses it offers. That
-// is all. Pure, no I/O.
+// Neither changes the call or what the host offers: the host still asks, and still offers only Allow once and Don't allow.
+// A wash or a vouch changes what the Agent's card says and which presses it offers, and the host is told the counts as
+// words for its own card (washedForHost, vouchedForHost); a vouched send the person then allows once leaves a one-day
+// "Vouched by you" record in the Trust ledger, never a yes. Pure, no I/O.
 import { normalizeStain, type StainFlag, type StainMatch } from "./stain";
 import type { Run } from "./types";
 
@@ -270,6 +271,23 @@ export function washedForHost(flag: StainFlag, rec: WashRecord | undefined): { c
   const count = items.filter((m) => {
     const key = washKey(m.value);
     return key !== undefined && washed.has(key);
+  }).length;
+  return count > 0 ? { count, of: items.length } : undefined;
+}
+
+/**
+ * For the host's card while the call waits: how many of its marked values the person vouched for on this very step (and
+ * did not wash: a value is counted once). Undefined when none is. The host keeps "Vouched by you" in the ledger for a day
+ * once the person allows the send once; it never covers another call.
+ */
+export function vouchedForHost(flag: StainFlag, rec: WashRecord | undefined, stepId: string): { count: number; of: number } | undefined {
+  const items = stainItems(flag);
+  const entries = rec?.entries ?? [];
+  const washed = new Set(entries.filter((e) => e.how === "wash").map((e) => e.key));
+  const vouched = new Set(entries.filter((e) => e.how === "vouch" && e.stepId === stepId).map((e) => e.key));
+  const count = items.filter((m) => {
+    const key = washKey(m.value);
+    return key !== undefined && vouched.has(key) && !washed.has(key);
   }).length;
   return count > 0 ? { count, of: items.length } : undefined;
 }

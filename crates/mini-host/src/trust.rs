@@ -1,7 +1,8 @@
 //! Trust (TRUST-HOST.md): the ledger's read model, and revoke and restore. Every yes the host keeps is a line: a rule
 //! (`rule:<id>`), an allowed task yes (`req:<id>`, the request row itself) or a capability grant made from a request
 //! (`grant:<id>`). Lines are assembled on read from those stores; nothing here is a store of its own except the
-//! tombstones (kv `core:trust-revoked`, `core:trust-ended`) and the use counts (kv `core:trust-use`).
+//! tombstones (kv `core:trust-revoked`, `core:trust-ended`), the use counts (kv `core:trust-use`) and the vouch records
+//! (kv `core:trust-vouch`, `vouch:<requestId>`: a record of one send, never a yes).
 
 use crate::dispatch::GRANTED_BY_REQUEST;
 use crate::state::HostState;
@@ -17,6 +18,12 @@ use serde_json::{json, Value};
 pub const REVOKED_NS: &str = "core:trust-revoked";
 /// kv namespace of lines that reached their end: `<lineId>` → `{ line, endedAt, until }`.
 pub const ENDED_NS: &str = "core:trust-ended";
+/// kv namespace of vouch records (moonshots.html#stain): `<requestId>` → `{ line, until }`. A stained call the person vouched
+/// for and allowed once leaves "Vouched by you from <source>" in the ledger for a day (rule 8: a record that is not a lasting
+/// yes still ends). It covers nothing: the send it was for has happened, and the next stained call asks again.
+pub const VOUCH_NS: &str = "core:trust-vouch";
+/// How long a vouch record stays in the ledger.
+pub const VOUCH_MS: i64 = DAY_MS;
 /// kv namespace of use counts: `<lineId>` → `{ uses, lastUsedAt }`.
 pub const USE_NS: &str = "core:trust-use";
 /// How long a tombstone is kept, and so how long a struck line can be restored.
@@ -116,6 +123,21 @@ pub struct TrustLine {
     /// line's agent and that server. Read-only, worked out on read; never a grant.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent_ids: Option<LineAgentIds>,
+    /// A vouch record (`source: "vouch"`): the sites the vouched text came from, where it went and how many of the send's
+    /// marked values the person vouched for. A record of one send, never a grant.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vouch: Option<LineVouch>,
+}
+
+/// What a vouch record says: "Vouched by you from <from>", for the one send to `to`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct LineVouch {
+    pub from: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<String>,
+    pub count: u32,
+    pub of: u32,
 }
 
 /// One Agent ID Mini issued (from `wag::recent`): who, which scope and workspace, when. Never the grant or its id.
@@ -376,6 +398,7 @@ pub fn line_from_rule(state: &HostState, rule: &Rule, now: i64) -> TrustLine {
         session: None,
         ended_at: None,
         agent_ids: None,
+        vouch: None,
     };
     line.via = via;
     line.session = session;
@@ -434,6 +457,7 @@ pub fn line_from_task_yes(state: &HostState, r: &ApprovalRequest, now: i64) -> O
         session,
         ended_at: None,
         agent_ids: None,
+        vouch: None,
     })
 }
 
@@ -475,6 +499,7 @@ pub fn line_from_grant(state: &HostState, g: &Grant, now: i64) -> TrustLine {
         session: None,
         ended_at: None,
         agent_ids: None,
+        vouch: None,
     }
 }
 
@@ -518,7 +543,134 @@ pub(crate) fn line_from_harness(line: &crate::harness::Line) -> TrustLine {
         session: None,
         ended_at: None,
         agent_ids: None,
+        vouch: None,
     }
+}
+
+/// A stained call from the Agent was allowed once after the person vouched for some of its marked values on that step: keep
+/// "Vouched by you from <source>" in the ledger for [`VOUCH_MS`]. Only a person's own Allow once on Mini makes one (an org
+/// admin's decision in the Portal does not), only for a call by an agent running a task (any other caller's count is
+/// dropped when the call comes in), and only once per request. It changes no rule and covers no later call.
+pub fn vouched(state: &HostState, r: &ApprovalRequest, now: i64) -> MiniResult<Option<TrustLine>> {
+    if r.decision != Some(Decision::AllowOnce) || r.decided_by.as_deref() != Some("user") || !matches!(r.actor, Actor::Agent { .. }) {
+        return Ok(None);
+    }
+    let Some(stain) = r.detail.get("stain").filter(|v| !v.is_null()).and_then(|v| mini_contract::Stain::parse(v).ok()) else { return Ok(None) };
+    let Some(v) = stain.vouched else { return Ok(None) };
+    if state.store.kv_get(VOUCH_NS, &r.id)?.is_some() {
+        return Ok(None);
+    }
+    let kind = request_kind(r);
+    let place = stain.to.clone().or_else(|| r.detail["where"].as_str().filter(|w| !w.is_empty()).map(String::from)).unwrap_or_else(|| "*".into());
+    let until = now + VOUCH_MS;
+    let id = format!("vouch:{}", r.id);
+    let line = TrustLine {
+        id: id.clone(),
+        r#ref: LineRef { store: "vouch".into(), id: r.id.clone() },
+        source: "vouch".into(),
+        decision: RuleDecision::Allow,
+        who: who_of_actor(&r.actor),
+        kind,
+        action: r.action.clone().unwrap_or_default(),
+        where_label: where_label(&place),
+        r#where: place,
+        scope: LineScope { kind: "once".into(), id: None, label: "This send only".into() },
+        risk: request_risk(r, kind),
+        given_at: now,
+        given_via: r.detail["decidedVia"].as_str().map(String::from),
+        expires_at: Some(until),
+        ends_with: Some("time".into()),
+        legacy: None,
+        revocable: "now".into(),
+        locked: None,
+        status: status_of(Some(until), now, None),
+        revoked_at: None,
+        created_from: Some(RuleOrigin { request_id: Some(r.id.clone()), via: r.detail["decidedVia"].as_str().map(String::from) }),
+        uses: None,
+        last_used_at: None,
+        constraints: None,
+        leash: None,
+        via: None,
+        session: None,
+        ended_at: None,
+        agent_ids: None,
+        vouch: Some(LineVouch { from: stain.from.clone(), to: stain.to.clone(), count: v.count, of: v.of }),
+    };
+    state.store.kv_set(VOUCH_NS, &r.id, &json!({ "line": line, "until": until }))?;
+    state.log(
+        &Actor::User,
+        r.app_id.as_deref(),
+        "trust.vouched",
+        r.action.as_deref(),
+        format!("Vouched by you from {}: {}", stain.from.join(", "), r.summary),
+        "ok",
+        json!({ "line": id, "from": stain.from, "to": stain.to, "count": v.count, "of": v.of, "createdFrom": { "requestId": r.id } }),
+        r.task.as_deref(),
+        None,
+    );
+    state.emit(Event::new("trust.changed", json!({ "line": id })));
+    Ok(Some(line))
+}
+
+/// `actions.invoke/vouched` `{ request, vouched: { count, of } | null }`: Mini's Agent says how many of a pending stained
+/// request's marked values the person vouched for on its own card (or none, after Undo). Only the app whose agent made the
+/// request, while it waits. The request's stain and its card's words change; its flag, its choices and whether it asks
+/// never do. The person's Allow once on it then leaves the vouch record ([`vouched`]).
+pub fn vouch_on_request(state: &HostState, app_id: &str, args: &Value) -> MiniResult<Value> {
+    let id = args["request"].as_str().filter(|s| !s.is_empty()).ok_or_else(|| MiniError::invalid("request is required").with_detail(json!({ "reason": "bad_request" })))?;
+    let mut r = state.store.request_get(id)?.ok_or_else(|| MiniError::not_found("No such request."))?;
+    // The request's own agent: the call was made by this app, as an agent running a task (its `app_id` is the action's app).
+    if !matches!(&r.actor, Actor::Agent { app_id: a, .. } if a == app_id) {
+        return Err(MiniError::forbidden("Only the agent that made a request can say what was vouched for on it."));
+    }
+    if r.status != RequestStatus::Pending {
+        return Err(MiniError::new(ErrorCode::Conflict, "This request is already decided.").with_detail(json!({ "reason": "decided" })));
+    }
+    let old = r.detail.get("stain").filter(|v| !v.is_null()).cloned().ok_or_else(|| MiniError::invalid("This request has no stain.").with_detail(json!({ "reason": "not_stained" })))?;
+    let mut next = old.clone();
+    match args.get("vouched") {
+        None | Some(Value::Null) => {
+            if let Value::Object(m) = &mut next {
+                m.remove("vouched");
+            }
+        }
+        Some(v) => next["vouched"] = v.clone(),
+    }
+    let parse = |v: &Value| mini_contract::Stain::parse(v).map_err(|m| MiniError::invalid(m).with_detail(json!({ "reason": "bad_stain" })));
+    // With a wash count already on it, the parse holds the vouch to the same values, each counted once.
+    let (old_stain, stain) = (parse(&old)?, parse(&next)?);
+    let mut note = None;
+    if let Some(mut card) = crate::card::of(&r) {
+        // The own-address words are the host's own; keep them as the card had them.
+        let to_self = card.note.as_deref() == Some(crate::card::stain_note(&old_stain, true).as_str());
+        card.note = Some(crate::card::stain_note(&stain, to_self));
+        note = card.note.clone();
+        r.detail["card"] = serde_json::to_value(&card).map_err(|e| MiniError::internal(e.to_string()))?;
+    }
+    r.detail["stain"] = serde_json::to_value(&stain).map_err(|e| MiniError::internal(e.to_string()))?;
+    if !state.store.request_update(&r)? {
+        return Err(MiniError::new(ErrorCode::Conflict, "That request just changed. Try again."));
+    }
+    state.emit(Event::new("request.updated", json!({ "request": r })));
+    Ok(json!({ "request": r.id, "note": note }))
+}
+
+/// The vouch records still within their day, dropping the rest.
+fn vouch_lines(state: &HostState, now: i64) -> MiniResult<Vec<TrustLine>> {
+    let mut out = Vec::new();
+    for (k, v) in state.store.kv_get_prefix(VOUCH_NS, "")? {
+        let live = v["until"].as_i64().is_some_and(|u| now < u);
+        match serde_json::from_value::<TrustLine>(v["line"].clone()) {
+            Ok(mut line) if live => {
+                line.status = status_of(line.expires_at, now, None);
+                out.push(line);
+            }
+            _ => {
+                state.store.kv_delete(VOUCH_NS, &k)?;
+            }
+        }
+    }
+    Ok(out)
 }
 
 fn tombstones(state: &HostState, ns: &str, now: i64) -> MiniResult<Vec<(String, Value)>> {
@@ -612,6 +764,8 @@ pub fn lines_with(state: &HostState, include: Include) -> MiniResult<Vec<TrustLi
         out.push(line);
     }
     out.extend(state.acp_sessions.harness().lines().iter().map(line_from_harness));
+    // Vouch records (Stain): one send each, listed for their day.
+    out.extend(vouch_lines(state, now)?);
     // Guests (TRUST-HOST.md Part 5): each allowed connection is a line with its token's status.
     out.extend(crate::guest::agent_lines(state)?);
     let ended = tombstones(state, ENDED_NS, now)?;
@@ -759,7 +913,7 @@ pub fn note_use(state: &HostState, line_id: &str, action: &str) {
 
 fn parse_line_id(line_id: &str) -> MiniResult<(&str, &str)> {
     let (store, id) = line_id.split_once(':').ok_or_else(|| MiniError::not_found("No such line."))?;
-    if id.is_empty() || !matches!(store, "rule" | "req" | "grant" | "harness" | "agent") {
+    if id.is_empty() || !matches!(store, "rule" | "req" | "grant" | "harness" | "agent" | "vouch") {
         return Err(MiniError::not_found("No such line."));
     }
     Ok((store, id))
@@ -827,6 +981,17 @@ pub(crate) fn revoke_when(state: &HostState, line_id: &str, when: crate::harness
             let mut line = line_from_harness(&line);
             line.status = "revoked".into();
             line.revoked_at.get_or_insert(now);
+            line
+        }
+        // Striking a vouch record forgets it: the send it was for has happened, so nothing stops. It stays listed as struck
+        // until its own day ends, and cannot be put back.
+        "vouch" => {
+            let v = state.store.kv_get(VOUCH_NS, id)?.filter(|v| v["until"].as_i64().is_some_and(|u| now < u)).ok_or_else(|| MiniError::not_found("No such line."))?;
+            let mut line: TrustLine = serde_json::from_value(v["line"].clone()).map_err(|_| MiniError::internal("The vouch record is unreadable."))?;
+            line.status = "revoked".into();
+            line.revoked_at = Some(now);
+            state.store.kv_set(REVOKED_NS, &line.id, &json!({ "line": line, "revokedAt": now, "until": v["until"] }))?;
+            state.store.kv_delete(VOUCH_NS, id)?;
             line
         }
         "rule" => {
@@ -900,6 +1065,11 @@ pub fn restore(state: &HostState, line_id: &str) -> MiniResult<TrustLine> {
         "harness" => {
             return Err(MiniError::new(ErrorCode::Conflict, "This agent was ended, so its yes cannot come back. It will ask again.")
                 .with_detail(json!({ "reason": "harness_cannot_restore" })))
+        }
+        // A vouch was for one send that has happened: there is nothing to put back.
+        "vouch" => {
+            return Err(MiniError::new(ErrorCode::Conflict, "A vouch was for one send, so there is nothing to put back.")
+                .with_detail(json!({ "reason": "vouch_cannot_restore" })))
         }
         "rule" | "grant" => {
             let line_id = format!("{store}:{id}");

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { StainTable, stainFlag, stainForHost, type StainFlag } from "../src/core/stain";
 import {
-  MAX_WASHES, WASH_KEEP_MS, rootRunId, washedForHost, sentRecipients, stainItems, stainOn, unwashValue, viewStain, vouchValue, washKey, washValue, washableBy, type KnownRecipients, type WashRecord,
+  MAX_WASHES, WASH_KEEP_MS, rootRunId, vouchedForHost, washedForHost, sentRecipients, stainItems, stainOn, unwashValue, viewStain, vouchValue, washKey, washValue, washableBy, type KnownRecipients, type WashRecord,
 } from "../src/core/stain-wash";
 import type { Run, Step } from "../src/core/types";
 
@@ -173,5 +173,22 @@ describe("what the host's card is told (Labs: Stain, the wash)", () => {
     expect(washedForHost(flag, vouched)).toEqual({ count: 1, of });
     const two = washValue(one, { value: "press@harbourferries.example", origin: "harbourferries.example" }, known, 3) as WashRecord;
     expect(washedForHost(flag, two)).toEqual({ count: 2, of });
+  });
+
+  it("counts the values vouched for on this very step, never another step's and never a washed value", () => {
+    const flag = flagFor({ to: "refunds@harbourferries-claims.example", body: "Booking ref HF-2291-ZQ81-PLM, cc press@harbourferries.example" });
+    const known: KnownRecipients = { typed: "email refunds@harbourferries-claims.example" };
+    const of = stainItems(flag).length;
+    expect(vouchedForHost(flag, undefined, "s1")).toBeUndefined();
+    const one = vouchValue(undefined, { value: "HF-2291-ZQ81-PLM", origin: "harbourferries.example" }, "s1", "checked", 1) as WashRecord;
+    expect(vouchedForHost(flag, one, "s1")).toEqual({ count: 1, of });
+    expect(vouchedForHost(flag, one, "s2")).toBeUndefined();
+    const two = vouchValue(one, { value: "press@harbourferries.example", origin: "harbourferries.example" }, "s1", "wrote", 2) as WashRecord;
+    expect(vouchedForHost(flag, two, "s1")).toEqual({ count: 2, of });
+    // a value washed for the run is the wash's to count (the host counts each value once)
+    const washed = washValue(two, { value: "refunds@harbourferries-claims.example", origin: "harbourferries.example" }, known, 3) as WashRecord;
+    const both = vouchValue(washed, { value: "refunds@harbourferries-claims.example", origin: "harbourferries.example" }, "s1", "checked", 4) as WashRecord;
+    expect(vouchedForHost(flag, both, "s1")).toEqual({ count: 2, of });
+    expect(vouchedForHost(flag, unwashValue(two, washKey("HF-2291-ZQ81-PLM") as string, "s1"), "s1")).toEqual({ count: 1, of });
   });
 });

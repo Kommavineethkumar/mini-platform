@@ -78,6 +78,25 @@ const buttons = () => [...root.querySelectorAll("button")];
 const byText = (t: string) => buttons().find((b) => b.textContent?.trim() === t);
 
 describe("the wash and Vouch on the request card (Labs: Stain)", () => {
+  it("tells the host what was vouched for on a waiting step, and nothing once the step is done or the lab is off", async () => {
+    const step = stained();
+    const c = await setup({ labsStain: true }, run([step]));
+    const calls: unknown[][] = [];
+    (c as unknown as { mini: { cap: (...a: unknown[]) => Promise<unknown> } }).mini.cap = async (...a: unknown[]) => { calls.push(a); return {}; };
+    const key = "HF-2291-ZQ81-PLM";
+    expect(c.vouchStain("r1", "s1", key, "checked")).toBe(true);
+    expect(calls).toEqual([["actions.invoke", "vouched", { request: "req_1", vouched: { count: 1, of: 2 } }]]);
+    expect(c.unwashStain("r1", "s1", key)).toBe(true);
+    expect(calls[1]).toEqual(["actions.invoke", "vouched", { request: "req_1", vouched: null }]);
+
+    const done = stained({ status: "done" });
+    const d = await setup({ labsStain: true }, run([done]));
+    const after: unknown[][] = [];
+    (d as unknown as { mini: { cap: (...a: unknown[]) => Promise<unknown> } }).mini.cap = async (...a: unknown[]) => { after.push(a); return {}; };
+    d.vouchStain("r1", "s1", key, "checked");
+    expect(after).toEqual([]);
+  });
+
   it("shows nothing about stains with the lab off", async () => {
     const step = stained();
     const c = await setup({}, run([step]));
