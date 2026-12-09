@@ -62,12 +62,15 @@ describe("Persistent link", () => {
 
   it("replaces the link only after confirmation, and turns off cleanly", async () => {
     link = { enabled: true, link: LINK, state: "published", error: null };
-    const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true); vi.stubGlobal("confirm", confirm);
     await mount();
     expect(root.textContent).toContain("Live");
+    const inDialog = (label: string) => [...document.querySelectorAll('[role="dialog"] button')].find((b) => b.textContent === label) as HTMLButtonElement;
     await act(() => button("Replace link").click()); await settle();
+    await act(() => inDialog("Cancel").click()); await settle();
     expect(api.setRelayLink).not.toHaveBeenCalled();
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
     await act(() => button("Replace link").click()); await settle();
+    await act(() => inDialog("Replace link").click()); await settle();
     expect(api.setRelayLink).toHaveBeenCalledWith({ enabled: true, rotate: true });
     expect(root.textContent).toContain("#/k/BBBB");
     await act(() => button("Persistent link").click()); await settle();

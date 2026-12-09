@@ -147,7 +147,7 @@ export function OutputNote({ step, shown, c }: { step: Step; shown: number; c?: 
   return (
     <div class="out-note" style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "var(--sp-2)", fontSize: "var(--fs-meta)" }}>
       {label && <span class="out-trunc muted" role="note" style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-1)" }}><Icon name="info" size={11} />{label}</span>}
-      {ref && <LinkButton size="inline" haspopup="dialog" busy={view === "loading"} onClick={open}>{view === "loading" ? "Opening…" : "View full output"}</LinkButton>}
+      {ref && <LinkButton haspopup="dialog" busy={view === "loading"} onClick={open}>{view === "loading" ? "Opening…" : "View full output"}</LinkButton>}
       {view === "failed" && <span role="alert" style={{ color: "var(--danger)" }}>The full output could not be opened. Try again.</span>}
       {typeof view === "object" && ref && kv && <view.Viewer store={kv} outputRef={ref} title={step.title} totalChars={step.outputChars} onClose={() => setView(undefined)} />}
     </div>
@@ -465,7 +465,7 @@ export function StepRow({ step, compact, c, trace, mark }: { step: Step; compact
     <>
       <button type="button" class={`step ${step.status}`} data-family={family} aria-expanded={hasDetail ? open : undefined} onClick={() => hasDetail && setOpen(!open)}>
         <StepIcon s={step.status} />
-        <span class="t">{title}{!compact && step.summary && step.status === "ok" && <span class="muted"> · {step.summary}</span>}</span>
+        <span class="t" title={`${title}${!compact && step.summary && step.status === "ok" ? ` · ${step.summary}` : ""}`}>{title}{!compact && step.summary && step.status === "ok" && <span class="muted"> · {step.summary}</span>}</span>
         {!compact && step.simulated && <Pill kind="warn">Simulated</Pill>}
         {!compact && step.status === "running" && <span class="muted"><LiveDur from={step.startedAt} live /></span>}
         <span class="a">{compact ? shortAction(step.action).split(".").pop() : fanout ? "parallel" : step.virtual ? VIRTUAL_LABEL[step.virtual] : step.action}</span>
@@ -519,7 +519,7 @@ export function StepList({ steps, groups, c, compact, trace, marks }: { steps: S
   );
 }
 
-const headToggle: JSX.CSSProperties = { display: "inline-flex", alignItems: "center", gap: "var(--sp-15)", border: 0, background: "transparent", padding: 0, font: "inherit", color: "inherit", cursor: "pointer", minWidth: 0, textAlign: "left" };
+const headToggle: JSX.CSSProperties = { display: "inline-flex", alignItems: "center", gap: "var(--sp-15)", padding: 0, font: "inherit", cursor: "pointer", minWidth: 0, textAlign: "left" };
 
 export function StepsBlock({ steps, groups, run, c, compact }: { steps: Step[]; groups?: StepGroup[]; run: Run; c: Controller; compact?: boolean }) {
   // Open from the start: reads fold into their own batches, so what is left on show is what matters (edits, commands,
@@ -645,8 +645,8 @@ function RunFooter({ run, c, onForkFromRun }: { run: Run; c: Controller; onForkF
       {run.dryRun && <Pill kind="warn">Dry run</Pill>}
       {run.escalatedAt && <span class="run-escalated" title={run.escalationReason ? `Escalated to the primary model: ${run.escalationReason}` : "Escalated to the primary model"}><Pill kind="agent" icon="zap">Escalated</Pill></span>}
       {tries > 1 && <Pill kind="neutral" icon="refresh">{tries} attempts</Pill>}
-      <LinkButton size="inline" onClick={() => openRun(c, run.id)}>Open trace</LinkButton>
-      {onForkFromRun && <LinkButton size="inline" onClick={() => onForkFromRun(run)}>Fork from here</LinkButton>}
+      <LinkButton onClick={() => openRun(c, run.id)}>Open trace</LinkButton>
+      {onForkFromRun && <LinkButton onClick={() => onForkFromRun(run)}>Fork from here</LinkButton>}
     </div>
   );
 }

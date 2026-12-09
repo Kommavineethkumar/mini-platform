@@ -9,7 +9,7 @@ import { SidebarStatus } from "./SidebarStatus";
 import { EnvironmentBadge } from "./EnvironmentMenu";
 import { wireUpdates } from "../state/updates";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { AppIcon, Avatar, Icon, IconButton, MenuItem, MenuSep, Popover, Spinner, formatShortcut, shortcutTitle, useFocusScope } from "@mini/kit";
+import { AppIcon, Avatar, Icon, IconButton, MenuItem, MenuSep, Popover, Spinner, formatShortcut, shortcutTitle, useBump, useExit, useFocusScope, useScrollEdges } from "@mini/kit";
 import { api, type ShellApp } from "../api/client";
 import { sidePanelOf } from "../state/layout";
 import {
@@ -128,6 +128,8 @@ function SidePanel() {
 function AppButton({ a, big, rail }: { a: ShellApp; big?: boolean; rail?: boolean }) {
   const focusApp = focused.value?.appId;
   const n = badges.value[a.id];
+  const badge = useRef<HTMLSpanElement>(null);
+  useBump(badge, n); // a count that changes pops once (kit bump.ts)
   const btn = useAppButton(a);
   // Apps that grow: a tiny size mark under the button, and the tile's sentence in its tooltip (empty with the lab off).
   const grow = growTiles.value.get(a.id);
@@ -135,7 +137,7 @@ function AppButton({ a, big, rail }: { a: ShellApp; big?: boolean; rail?: boolea
     <span class="app-wrap" data-grow={grow?.size} data-grow-stage={grow?.stage}>
       <button type="button" class={big ? "app-btn sb-pin" : "app-btn"} aria-label={a.manifest.name} title={grow ? `${a.manifest.name}: ${grow.sentence}` : a.manifest.name} aria-pressed={focusApp === a.id} data-working={islands.value[a.id]?.kind === "working" ? "" : undefined} {...btn.props}>
         <AppIcon src={api.iconUrl(a.id)} size={big ? 28 : rail ? 24 : 18} fallback={categoryIcon(a)} />
-        {big && n ? <span class="sb-badge num">{n > 99 ? "99+" : n}</span> : attention(a.id) && <span class="dot" role="img" aria-label="Needs attention" />}
+        {big && n ? <span ref={badge} class="sb-badge num">{n > 99 ? "99+" : n}</span> : attention(a.id) && <span class="dot" role="img" aria-label="Needs attention" />}
       </button>
       <UpdateButton appId={a.id} class="upd-corner" />
       {btn.menu}
@@ -191,7 +193,11 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
   const cancelResize = useRef<() => void>();
   const resizeFrom = useRef(sidebarWidth.peek());
   useLayoutEffect(() => () => cancelResize.current?.(), [rail, sheet]);
+  useExit(root); // the floating sheet fades away when it closes (motion.css: only .sidebar.sheet opts in)
   const previousFocus = useRef(document.activeElement as HTMLElement | null);
+  // The list is cut by the widgets below it: the row at a cut edge fades, so the list reads as longer than it shows.
+  const listRef = useRef<HTMLElement>(null);
+  useScrollEdges(listRef, entries.value.length);
   useEffect(() => {
     if (!peek || (!menu && !entryMenu)) return;
     const onMenuBlur = (event: FocusEvent) => {
@@ -330,7 +336,7 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
 
       {!rail && <PinnedLayouts />}
 
-      <nav class="sb-scroll" data-mini-region="shell.sidebar.list" data-mini-region-label="Sidebar list" onClick={onStage} aria-label={lay === "thread" ? "Thread" : lay === "rooms" ? "Rooms" : lay === "journal" ? "Journal" : lay === "tape" ? "Tape" : lay === "day" ? "Today" : lay === "stacks" ? "Stacks" : "Tabs and items"}>
+      <nav ref={listRef} class="sb-scroll mini-scroll-fade" data-mini-region="shell.sidebar.list" data-mini-region-label="Sidebar list" onClick={onStage} aria-label={lay === "thread" ? "Thread" : lay === "rooms" ? "Rooms" : lay === "journal" ? "Journal" : lay === "tape" ? "Tape" : lay === "day" ? "Today" : lay === "stacks" ? "Stacks" : "Tabs and items"}>
         {rail ? present(entries.value, now.value).filter((e) => e.kind === "tab").map((e) => (
           <button key={keyOf(e)} type="button" class={`app-btn${e.selected ? " sel" : ""}`} title={e.title} aria-label={e.title} aria-current={e.selected ? "true" : undefined} onClick={() => openOnStage(() => void sidebarCommand(e, "activate"))} onContextMenu={(event) => { event.preventDefault(); onMenu({ e, x: event.clientX, y: event.clientY }); }} onKeyDown={(event) => { if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) { event.preventDefault(); const r = event.currentTarget.getBoundingClientRect(); onMenu({ e, x: r.left, y: r.bottom }); } }}>
             <EntryIcon e={e} />{e.state?.unread && <span class="dot" role="img" aria-label="Unread" />}{e.state?.audible && <span class="sb-meta" aria-label="Playing audio"><Icon name="speaker" size={10} /></span>}

@@ -66,7 +66,7 @@ function LandCard({ d, fresh }: { d: Download; fresh?: boolean }) {
       </div>
       <div class="dll-acts">
         {readable && <Button size="sm" kind="ghost" label={`Open ${d.name} in Reader`} onClick={() => void openDownloadInReader(d)}>Open</Button>}
-        {d.path && <IconButton icon="copy" size={13} label={`Copy the location of ${d.name}`} onClick={async () => mini.ui.toast((await copyText(d.path!)) ? "Location copied" : "Couldn't copy the location")} />}
+        {d.path && <IconButton icon="copy" size={13} label={`Copy the location of ${d.name}`} onClick={async () => { if (await copyText(d.path!)) mini.ui.toast("Location copied"); else mini.ui.toastError("Couldn't copy the location"); }} />}
         {fresh
           ? <IconButton icon="down" size={13} label={`Put ${d.name} on the shelf`} onClick={() => settle(d.id)} />
           : <IconButton icon="x" size={13} label={`Take ${d.name} off the shelf`} onClick={() => takeOffShelf(d.id)} />}

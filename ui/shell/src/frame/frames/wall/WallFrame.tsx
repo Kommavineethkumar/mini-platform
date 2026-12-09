@@ -4,7 +4,7 @@
 // (./shapes.tsx) and every row wears its app's; three colours carry meaning: ultramarine is you, coral the Agent (or any app)
 // working, butter something new. At the narrow width the wall is a 64px rail of shapes with no drawer: names become tooltips.
 // Styles: wall.css, all under :root[data-frame="wall"].
-import { useRef } from "preact/hooks";
+import { useEffect, useRef } from "preact/hooks";
 import { AppIcon, Icon, formatShortcut } from "@mini/kit";
 import { api } from "../../../api/client";
 import { keyOf, type SbEntry } from "../../../state/sidebarModel";
@@ -125,6 +125,19 @@ function Wall() {
   const palette = formatShortcut("Mod+K");
 
   // No sliding mark (the current row is a white pill); the hook only scrolls the current row into view when it changes.
+  // The list scrolls with no scrollbar (as in the mock). When rows run past the footer, its lower edge fades so the cut
+  // reads as "more below" rather than a row sliced in half (SHAPES-8).
+  useEffect(() => {
+    const el = run.current;
+    if (!el) return;
+    const sync = () => { el.dataset.more = String(el.scrollTop + el.clientHeight < el.scrollHeight - 1); };
+    sync();
+    el.addEventListener("scroll", sync, { passive: true });
+    const ro = new ResizeObserver(sync);
+    ro.observe(el);
+    for (const c of el.children) ro.observe(c);
+    return () => { el.removeEventListener("scroll", sync); ro.disconnect(); };
+  }, []);
   useIndicator(run, noMark, '.wall-hit[aria-current="true"]', currentKey, { axis: "y", scrollMargin: SCROLL_MARGIN });
 
   const pick = (e: SbEntry) => void activate(e);
@@ -149,7 +162,7 @@ function Wall() {
             {context && <span class="wall-ctx">{context}</span>}
           </span>
         </AccountMenuButton>
-        <InboxButton class="frame-hit wall-bell" size={16} />
+        <InboxButton class="frame-hit wall-bell" size={16} stroke={1.6} />
         <FrameMenuButton class="frame-hit wall-bell"><Icon name="layers" size={16} stroke={1.6} /></FrameMenuButton>
         <button type="button" class="frame-hit wall-key" aria-label="Search everything" title={`Search everything (${palette})`} onClick={openPalette}>
           <kbd>{palette}</kbd>

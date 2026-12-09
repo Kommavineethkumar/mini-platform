@@ -5,14 +5,22 @@ import { expect, it, vi } from "vitest";
 import { mini } from "@mini/sdk";
 import { HeartbeatSheet } from "../src/ui/Heartbeat";
 
+/** The Bot / Chat select: the kit's Select names itself with a visible label, not an aria-label. */
+const chatSelect = (root: ParentNode) => {
+  const label = [...root.querySelectorAll("label")].find((l) => l.textContent === "Bot / Chat selector");
+  return label ? root.querySelector<HTMLSelectElement>(`select[id="${label.getAttribute("for")}"]`) : null;
+};
+
 it("starts a bot responsibility in read-only mode with its chat selected", async () => {
   vi.spyOn(mini, "call").mockResolvedValue({ conversations: [{ id: "conv_scout", title: "Scout", bot: true }, { id: "conv_chat", title: "Chat", bot: false }] });
   const root = document.createElement("div");
   document.body.append(root);
   await act(() => render(<HeartbeatSheet bot presetChat="conv_scout" onClose={() => {}} onSaved={() => {}} />, root));
-  const picker = root.querySelector<HTMLSelectElement>('select[aria-label="Bot / Chat selector"]');
+  await act(async () => { await Promise.resolve(); });
+  const picker = chatSelect(root);
   expect(picker?.value).toBe("conv_scout");
-  expect([...picker!.querySelectorAll("optgroup")].map((g) => g.label)).toEqual(["Bots", "Chats"]);
+  // Bots first, each named as one, then plain chats, then the way to make a Bot.
+  expect([...picker!.options].map((o) => o.textContent)).toEqual(["Select a Bot or chat", "Scout · Bot", "Chat", "+ Create a new Bot"]);
   const mode = [...document.querySelectorAll("select")].find((s) => [...s.options].some((o) => o.value === "read"));
   expect(mode?.value).toBe("read");
   await act(() => render(null, root));
@@ -31,7 +39,7 @@ it.each([
   });
   const root = document.createElement("div"); document.body.append(root);
   await act(() => render(<HeartbeatSheet onClose={() => {}} onSaved={() => {}} />, root));
-  const picker = root.querySelector<HTMLSelectElement>('select[aria-label="Bot / Chat selector"]')!;
+  const picker = chatSelect(root)!;
   await act(() => { picker.value = "+create"; picker.dispatchEvent(new Event("change", { bubbles: true })); });
   const title = [...root.querySelectorAll("input")][1]!;
   await act(() => { title.value = "Scout"; title.dispatchEvent(new Event("input", { bubbles: true })); });
@@ -76,7 +84,7 @@ it("prefills a heartbeat from a blueprint", async () => {
   vi.spyOn(mini, "call").mockResolvedValue({ conversations: [{ id: "scout", title: "Scout", bot: true }] });
   const root = document.createElement("div"); document.body.append(root);
   await act(() => render(<HeartbeatSheet presetChat="scout" initialLabel="Daily report" initialPrompt="Check the build" initialSchedule="Every 30m" onClose={() => {}} onSaved={() => {}} />, root));
-  expect(root.querySelector<HTMLSelectElement>('select[aria-label="Bot / Chat selector"]')?.value).toBe("scout");
+  expect(chatSelect(root)?.value).toBe("scout");
   expect([...root.querySelectorAll("input")].map((e) => e.value)).toContain("Daily report");
   expect(root.querySelector("textarea")?.value).toBe("Check the build");
   expect(root.querySelector<HTMLInputElement>('input[type="number"]')?.value).toBe("30");

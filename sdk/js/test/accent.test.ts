@@ -33,11 +33,12 @@ describe("the accent message", () => {
     const { shell, root } = await ready();
     shell.send({ type: "accent", accent: "#c4246e", onAccent: "#ffffff" });
     await tick();
-    expect(Object.fromEntries(root.props)).toEqual({ "--sys-accent": "#c4246e", "--accent": "#c4246e", "--focus-ring": "#c4246e", "--on-accent": "#ffffff" });
+    expect(Object.fromEntries(root.props)).toEqual({ "--sys-accent": "#c4246e", "--accent": "#c4246e", "--focus-ring": "#c4246e", "--on-accent": "#ffffff", "--accent-fill": "#c4246e" });
     shell.send({ type: "accent", accent: "rgb(26, 122, 53)" }); // no onAccent: the kit's own stands
     await tick();
     expect(root.props.get("--accent")).toBe("rgb(26, 122, 53)");
     expect(root.props.has("--on-accent")).toBe(false);
+    expect(root.props.has("--accent-fill")).toBe(false);
     shell.send({ type: "accent", accent: null });
     await tick();
     expect(root.props.size).toBe(0);
@@ -57,6 +58,7 @@ describe("the accent message", () => {
     shell.send({ type: "accent", accent: "#0a63d6", onAccent: "white" });
     await tick();
     expect(root.props.has("--on-accent")).toBe(false);
+    expect(root.props.has("--accent-fill")).toBe(false);
   });
 
   it("an older shell that never sends it: nothing is written and the theme still works", async () => {

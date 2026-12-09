@@ -1,6 +1,7 @@
 import { blockedHostNotice } from "./hostCompatibility";
 // The shell store: Preact signals + actions. Pure logic lives in layout.ts / island.ts / rank.ts / schema.ts.
 import { batch, computed, effect, signal, type ReadonlySignal } from "@preact/signals";
+import { connection } from "./connection";
 import { labKind, labPremended, labTide, labTideLine } from "./labSignals";
 import { denialWords, ledgerParams, readDenial } from "../pages/common/denial";
 import { fixAction, kindFailure, kindLine, setKindFixRunner, type KindFixRunner } from "../pages/common/kindFailures";
@@ -33,7 +34,8 @@ import { runtimeBus, selfWindowId, type AbsorbMsg, type RuntimePeer, type SendRe
 import { magneticAttach, setPeerTitles } from "./magnet";
 import { viewParamsCommand } from "./viewParams";
 import { PopHandoff, reloadedNavigation, sessionHandoffStore, urlPopParams, type FrameHandoff } from "./popHandoff";
-import { createMotionSync } from "./motion";
+import { appMotion, createMotionSync } from "./motion";
+import { crossfade } from "./crossfade";
 import { syncAppearance } from "./appearance";
 import { applyThemePack, packById, packNarrowRule, setInstalledPacks, themePackPref } from "./themePack";
 import { narrowHides } from "./packLayout";
@@ -95,7 +97,7 @@ export const titles = signal<Record<string, { title: string; subtitle?: string }
 export const pendingRequests = signal<ApprovalRequest[]>([]);
 export const dismissedRequests = signal<ReadonlySet<string>>(new Set());
 export const islands = signal<IslandMap>({});
-export const connection = signal<"online" | "reconnecting">("online");
+export { connection };
 export const catalogVersion = signal(0);
 /** Bumped on every `activity.appended` event, so pages can refresh live. */
 export const activityTick = signal(0);
@@ -202,7 +204,7 @@ export const systemTheme = (): "light" | "dark" => (systemDark.peek() ? "dark" :
 export const resolvedTheme = computed<"light" | "dark">(() => (themePref.value === "system" ? (systemDark.value ? "dark" : "light") : themePref.value));
 
 export function setTheme(pref: ThemePref) {
-  themePref.value = pref;
+  crossfade(() => { themePref.value = pref; }); // light to dark is a fade of the whole window, not a flash (state/crossfade.ts)
   ls.set("mini.theme", pref);
   void (async () => {
     try {
@@ -1598,7 +1600,7 @@ export async function signOut(accountId: string) {
 /** Settings › General › Motion: the core setting `general.motion` is read back so a new profile or device follows it (PL-20). */
 const motionSync = createMotionSync({ get: getMotion, set: setMotion, onChange: onMotion });
 // Apps follow the shell's choice (the kit in each app frame listens for this message); the Settings page follows it too.
-motionSync.listen((p) => { motionPref.value = p; broadcast({ type: "motion", motion: p }); });
+motionSync.listen((p) => { motionPref.value = p; broadcast({ type: "motion", motion: appMotion(p), ...(p === "off" ? { off: true } : {}) }); });
 
 // ------------------------------------------------------------------ install reviews from elsewhere
 const reviews = new ReviewTracker();
@@ -1644,7 +1646,7 @@ export function closeIncomingReview(id: string, forget = false) {
 export const hooks: { uiInvoke: (ev: MiniEvent) => void; afterApps: (appIds?: readonly string[]) => void; pushSettings: (appId: string | undefined, settings: unknown) => void; appChanged: (appId: string, change: string) => void;
   /** Frame lifecycle (state/frames.ts): the person closed these views; a parked frame that can take an open. */
   framesClosed: (items: ViewItem[], appId?: string) => void; reuseFrame: (appId: string, viewId: string) => string | undefined } = { uiInvoke: () => {}, afterApps: () => {}, pushSettings: () => {}, appChanged: () => {}, framesClosed: () => {}, reuseFrame: () => undefined };
-let debounced: Record<string, ReturnType<typeof setTimeout>> = {};
+const debounced: Record<string, ReturnType<typeof setTimeout>> = {};
 let changedAppSettings: Set<string> | null = new Set();
 function later(key: string, fn: () => Promise<unknown>, ms = 120) {
   clearTimeout(debounced[key]);

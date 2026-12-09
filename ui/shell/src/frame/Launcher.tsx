@@ -4,7 +4,7 @@
 // opened somewhere in particular: its arrange bar (the button, or Alt+Return) or a drag to a zone at the window's edge
 // (state/launcherArrange.ts). A click and Return still just open the app.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Icon, Kbd, formatShortcut, useFocusScope, useOverlayHold } from "@mini/kit";
+import { Button, Icon, Kbd, formatShortcut, useExit, useFocusScope, useOverlayHold } from "@mini/kit";
 import type { LauncherApp } from "../state/launcherModel";
 import { arrangeApp, arrangeFor, arrangeOptionsFor, launcher, launcherApps, launcherDrag, launcherGroups, movePin, openApp, reorderPin, wireLauncher, type LauncherGroupId } from "../state/launcher";
 import { DRAG_THRESHOLD, pinIndexAt, zoneAt, type ArrangeOption } from "../state/launcherArrange";
@@ -12,6 +12,7 @@ import { openCore, winH, winW } from "../state/store";
 import { wireUpdates } from "../state/updates";
 import { Tile, launcherOptionId, type TileProps } from "./launcher/Tile";
 import { DropTargets } from "./launcher/DropTargets";
+import { focusFrontView, focusOrigin, returnFocus } from "./focusReturn";
 import { useLocalFlip } from "./launcher/useLocalFlip";
 import "./launcher.css";
 
@@ -55,6 +56,10 @@ export function Launcher() {
   const [arrGroup, setArrGroup] = useState<LauncherGroupId>("pinned");
   const root = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
+  // Closing leaves a fading copy of the panel and its scrim (kit exit.ts, motion.css); the launcher itself is gone at once.
+  const scrim = useRef<HTMLDivElement>(null);
+  useExit(root);
+  useExit(scrim);
   const refocus = useRef<{ id: string; group: LauncherGroupId } | null>(null);
   const cancelDrag = useRef<() => void>();
   const dragFrom = useRef({ x: 0, y: 0 });
@@ -71,9 +76,17 @@ export function Launcher() {
   const arrGroupRef = useRef(arrGroup);
   arrGroupRef.current = arrGroup;
   // Escape ends a drag, then closes the arrange bar, then the launcher. (Reads signals and refs only: the scope keeps the first closure.)
-  useFocusScope(root, { onEscape: () => { if (cancelDrag.current) cancelDrag.current(); else if (closeBar()) tileOf(refocus.current!.id, refocus.current!.group)?.focus(); else close(); }, trap: true, autofocus: false });
+  useFocusScope(root, { onEscape: () => { if (cancelDrag.current) cancelDrag.current(); else if (closeBar()) tileOf(refocus.current!.id, refocus.current!.group)?.focus(); else close(); }, trap: true, autofocus: false, restore: false });
   useOverlayHold("launcher"); // native pages are swapped for pictures while it is open
-  useLayoutEffect(() => { input.current?.focus(); }, []);
+  // Focus goes to the search field before paint, so what had it is read here first (the scope above would find the field itself).
+  // It goes back there when the launcher closes, unless an app was opened: then the keyboard follows into that app.
+  const opener = useRef<HTMLElement | null>(null);
+  const wentOn = useRef(false);
+  useLayoutEffect(() => {
+    opener.current = focusOrigin();
+    input.current?.focus();
+    return () => { if (!wentOn.current) returnFocus(opener.current); };
+  }, []);
   useEffect(() => { wireLauncher(); wireUpdates(); }, []);
   useEffect(() => () => { cancelDrag.current?.(); arrangeFor.value = null; launcherDrag.value = null; }, []);
   // A reordered tile's node is moved in the document, which drops its focus: give it back.
@@ -86,7 +99,7 @@ export function Launcher() {
 
   const g = launcherGroups(q);
   const installed = launcherApps.value.length;
-  const open = (r: LauncherApp) => { if (dragged.current) return; arrangeFor.value = null; close(); openApp(r.app); };
+  const open = (r: LauncherApp) => { if (dragged.current) return; arrangeFor.value = null; wentOn.current = true; close(); openApp(r.app); focusFrontView(); };
   // Return in the field opens the first result: point the combobox at it (Z1).
   const first = (g.results ?? g.pinned.concat(g.recent, g.all))[0];
   const shown = g.results ? g.results.length : installed;
@@ -208,7 +221,7 @@ export function Launcher() {
 
   return (
     <>
-      <div class="lc-scrim" aria-hidden="true" onClick={close} />
+      <div ref={scrim} class="lc-scrim" aria-hidden="true" onClick={close} />
       <div ref={root} class="lc-panel" role="dialog" aria-modal="true" aria-label="All apps" data-dragging={drag ? "" : undefined} onKeyDown={onKey as any}>
         <div class="lc-head">
           <Icon name="search" size={17} color="var(--muted)" />

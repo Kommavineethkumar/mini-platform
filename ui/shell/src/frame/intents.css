@@ -22,7 +22,7 @@
 }
 .tb-st:hover { background: var(--hover); color: var(--ink); }
 .tb-st:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-.tb-st[data-tint="accent"] { color: var(--accent); }
+.tb-st[data-tint="accent"] { color: var(--accent-text); }
 .tb-st[data-tint="agent"] { color: var(--agent); }
 .tb-st[data-tint="ok"] { color: var(--ok); }
 .tb-st[data-tint="warn"] { color: var(--warn-ink); }

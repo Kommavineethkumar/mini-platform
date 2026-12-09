@@ -168,12 +168,18 @@ describe("the accent colours (styles.css)", () => {
   }
 
   it("compact density stays at 24 px or more, and only for a fine pointer", () => {
-    const m = /:root\[data-density="compact"\]\[data-pointer="fine"\] \{([^}]*)\}/.exec(css)!;
+    // The step lives in the kit's tokens (apps follow it too); the shell keeps only its sidebar row rule.
+    const kit = readFileSync(fileURLToPath(new URL("../../../kit/src/tokens.css", import.meta.url)), "utf8");
+    const m = /:root\[data-density="compact"\]\[data-pointer="fine"\] \{([^}]*)\}/.exec(kit)!;
     expect(m).not.toBeNull();
     const vals = [...m[1]!.matchAll(/(--[\w-]+):\s*(\d+)px/g)];
     expect(vals.length).toBeGreaterThanOrEqual(8);
     for (const [, k, v] of vals) expect(Number(v), k).toBeGreaterThanOrEqual(24);
     expect(css).not.toMatch(/data-density="compact"\](?!\[data-pointer="fine"\])/);
+    expect(kit).not.toMatch(/data-density="compact"\](?!\[data-pointer="fine"\])/);
+    // A clear step, not 2 px: rows and buttons at least 4 px tighter than the fine-pointer 28 px.
+    expect(m[1]).toMatch(/--row: 24px/);
+    expect(m[1]).toMatch(/--hit: 24px/);
   });
 });
 

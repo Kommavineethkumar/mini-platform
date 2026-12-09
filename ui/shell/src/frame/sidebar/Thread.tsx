@@ -84,7 +84,7 @@ function LensControl({ appId }: { appId: string | null }) {
           // biome-ignore lint/a11y/useSemanticElements: a roving-tabindex radiogroup of styled buttons, per the ARIA radio group pattern
           <button key={l.id} type="button" role="radio" aria-checked={on} tabIndex={on ? 0 : -1} title={l.hint}
             aria-label={on && auto ? `${l.label}, chosen for this app` : undefined} onClick={() => pick(l.id)}>
-            {l.label}
+            <span class="th-lbl">{l.label}</span>
             {on && auto && <i class="th-auto" aria-hidden="true" />}
           </button>
         );
@@ -141,12 +141,17 @@ export function ThreadHeader() {
   const s = strip.value;
   const acts = v.appId && s && !s.preview && s.appId === v.appId ? [...s.model.visible, ...s.model.more].slice(0, 3) : [];
   const name = v.appId ? appById.value.get(v.appId)?.manifest.name ?? appName(v.appId) : "";
+  const f = focused.value;
+  const corePage = !v.appId && f && f.appId === CORE ? pageTitle(f.viewId) : "";
   return (
     <div class="th-head" style={{ "--th-accent": accentVar(v.appId) }}>
+      {/* The row is always there, so the list below never jumps when focus moves to a core page or is still settling:
+          the app (icon, name, quick actions), else the core page's title, else an empty row of the same height. */}
+      {!v.appId && <div class="th-app" aria-hidden={corePage ? undefined : "true"}>{corePage && <span class="nm" data-cut-tip="">{corePage}</span>}</div>}
       {v.appId && (
         <div class="th-app">
           <AppIcon src={api.iconUrl(v.appId)} size={16} fallback="box" />
-          <span class="nm">{name}</span>
+          <span class="nm" data-cut-tip="">{name}</span>
           {acts.map((a) => (
             <button key={a.id} type="button" class="sb-ib" aria-label={a.title} title={a.shortcut ? shortcutTitle(a.title, a.shortcut) : a.title}
               disabled={running.value.has(`${v.appId}/${a.id}`)} onClick={() => { if (v.appId) void pressTopbarAction(v.appId, a); }}>
@@ -308,7 +313,7 @@ export function ThreadList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
     <button type="button" class="th-card" aria-expanded={b.open} aria-label={`${b.pile.title}, ${pileSubtitle(b.pile)}${b.live ? ", agent working" : ""}`}
       onClick={() => setPick({ sel, id: b.open ? NO_PILE : b.id })} {...pileDrop(b.pile)}>
       {!b.open && <PileThumbs p={b.pile} />}
-      <span class="tx"><span class="nm">{b.pile.title}</span><span class="sub">{pileSubtitle(b.pile)}</span></span>
+      <span class="tx"><span class="nm" data-cut-tip="">{b.pile.title}</span><span class="sub" data-cut-tip="">{pileSubtitle(b.pile)}</span></span>
       <Icon name="right" size={10} stroke={2} />
     </button>
   );
@@ -382,7 +387,7 @@ export function ThreadList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
         <button type="button" class="th-ghead" aria-expanded={open} aria-label={`${g.pile.title}, ${pileSubtitle(g.pile)}${g.live ? ", agent working" : ""}`} onClick={() => flip(id, g.active)} {...pileDrop(g.pile)}>
           <Icon name="right" size={10} stroke={2} />
           <i class="th-dot" aria-hidden="true" />
-          <span class="nm">{g.pile.title}</span>
+          <span class="nm" data-cut-tip="">{g.pile.title}</span>
           <span class="sb-meta num">{g.pile.entries.length}</span>
         </button>
         {open && g.pile.entries.map((e) => rowOf(e, `thread:${g.id}`))}

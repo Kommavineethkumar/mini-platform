@@ -116,7 +116,7 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
         <ModeNav section={section} onSection={setSection} />
       )}
       {section === "debrief" ? <LazyDebrief /> : section === "live"
-        ? <Live v={v} cfg={cfg} platform={platform} agentOk={agentOk} bots={bots} pictures={pictures} target={target} onTarget={(id) => { setTarget(id); void mini.kv.set("voice.target", id).catch(() => mini.ui.toast("Could not save the voice target.")); }} onSettings={() => setSection("settings")} />
+        ? <Live v={v} cfg={cfg} platform={platform} agentOk={agentOk} bots={bots} pictures={pictures} target={target} onTarget={(id) => { setTarget(id); void mini.kv.set("voice.target", id).catch(() => mini.ui.toastError("Could not save the voice target.")); }} onSettings={() => setSection("settings")} />
         : <SettingsView v={v} host={host} cfg={cfg} save={save} err={saveErr} onDone={() => setSection("live")} />}
     </div>
   );
@@ -272,7 +272,7 @@ function Live({ v, cfg, platform, agentOk, bots, pictures, target, onTarget, onS
             {s.history.map((h) => (
               <li key={h.id}>
                 <div class="q">{h.text}</div>
-                <div class="meta"><AgentPill status={h.agent} /><span class="faint num">{ago(h.at)}</span><span style={{ flex: 1 }} /><LinkButton size="inline" onClick={() => void openAgent()}>Open Agent</LinkButton></div>
+                <div class="meta"><AgentPill status={h.agent} /><span class="faint num">{ago(h.at)}</span><span style={{ flex: 1 }} /><LinkButton onClick={() => void openAgent()}>Open Agent</LinkButton></div>
               </li>
             ))}
           </ul>

@@ -36,6 +36,15 @@ export function appsStarting(prev: string, next: string): boolean {
   return (pids ? pids.split(",") : []).every((id) => after.includes(id));
 }
 
+/**
+ * The palette closing and nothing else: not a reason to end a menu. The only pop-up open then is the one that replaced the
+ * palette (D-30: a pop-up opening closes the palette), and ending it would leave neither on screen.
+ */
+export function paletteClosedOnly(prev: string, next: string): boolean {
+  const p = prev.split("|"), n = next.split("|");
+  return p[2] === "palette" && n[2] === "" && p.every((v, i) => i === 2 || v === n[i]);
+}
+
 export interface ShellHooks { nativeClick?: () => void; windowBlur?: () => void }
 
 const nativeFocusListeners = new Set<(why: "native-click" | "blur") => void>();

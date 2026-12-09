@@ -9,6 +9,12 @@ import { App } from "../src/ui/App";
 import { Sidebar } from "../src/ui/Sidebar";
 import { RoutineSheet } from "../src/ui/RoutineSheet";
 
+/** The Bot / Chat select: the kit's Select names itself with a visible label, not an aria-label. */
+const chatSelect = (root: ParentNode) => {
+  const label = [...root.querySelectorAll("label")].find((l) => l.textContent === "Bot / Chat selector");
+  return label ? root.querySelector<HTMLSelectElement>(`select[id="${label.getAttribute("for")}"]`) : null;
+};
+
 const refresh = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock("../src/ui/parts", async (load) => {
   const actual = await load<typeof import("../src/ui/parts")>();
@@ -36,7 +42,7 @@ async function open(params: Record<string, unknown>) {
 
 it("opens the blueprint from initial view parameters", async () => {
   const v = await open({ conversationId: "scout", label: "Release", prompt: "Check release", schedule: "Daily 08:30" });
-  expect(v.root.querySelector<HTMLSelectElement>('select[aria-label="Bot / Chat selector"]')?.value).toBe("scout");
+  expect(chatSelect(v.root)?.value).toBe("scout");
   expect(v.root.querySelector("textarea")?.value).toBe("Check release");
   expect([...v.root.querySelectorAll("input")].map((i) => i.value)).toEqual(expect.arrayContaining(["Release", "08:30"]));
   await v.close();

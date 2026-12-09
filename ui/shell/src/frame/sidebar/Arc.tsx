@@ -1,6 +1,7 @@
 // Arc-style ("Browser") layout: favourites grid, the workspace's tabs (folders, lineage, "Earlier today"), then
 // Tasks, Sessions, Chats and runs and each app's items. Sections show only when they have entries.
-import { Icon } from "@mini/kit";
+import { useRef } from "preact/hooks";
+import { Icon, useBump } from "@mini/kit";
 import { buildArc, flatten, keyOf, type Folder, type Node, type SbEntry } from "../../state/sidebarModel";
 import { appName, entries, folded, now, toggleFold } from "../../state/sidebar";
 import { EntryIcon, EntryRow, SectionHead, useOpen, type MenuAt } from "./rows";
@@ -12,6 +13,8 @@ import { askingOf } from "../../state/askPulse";
 import { PlacesSection } from "./Places";
 import "./places.css";
 
+/** A folder keeps its hue but is pulled toward the row ink, so a yellow or orange folder still reads (3:1) on a white or a glass sidebar. */
+const folderInk = (c: string | undefined) => (c ? `color-mix(in srgb, ${c} 55%, var(--sb-label))` : "var(--sb-label2)");
 const TAG: Record<string, string> = { grey: "#8e8e93", gray: "#8e8e93", red: "#ff3b30", orange: "#ff9500", yellow: "#ffcc00", green: "#34c759", teal: "#30b0c7", blue: "#0a84ff", indigo: "#5856d6", purple: "#af52de", pink: "#ff2d55", brown: "#a2845e" };
 
 function FolderRow({ f, onMenu }: { f: Folder; onMenu: (m: MenuAt) => void }) {
@@ -26,7 +29,7 @@ function FolderRow({ f, onMenu }: { f: Folder; onMenu: (m: MenuAt) => void }) {
         onDragOver={(ev) => overFolder(appId, f.id, ev)} onDragLeave={(ev) => leave(dropKey, ev)} onDrop={(ev) => dropOnFolder(appId, f.id, f.title, ev)}>
         <button type="button" class="sb-r" aria-expanded={open} onClick={() => toggleFold(key)} aria-label={`${f.title}, folder, ${f.count} ${f.count === 1 ? "tab" : "tabs"}`}>
           <span class="sb-disc in"><Icon name="right" size={10} stroke={2} style={{ transform: open ? "rotate(90deg)" : undefined }} /></span>
-          <span style={{ display: "flex", color: TAG[f.color?.toLowerCase() ?? ""] ?? f.color ?? "var(--sb-label2)" }}><Icon name="folder" size={15} /></span>
+          <span style={{ display: "flex", color: folderInk(TAG[f.color?.toLowerCase() ?? ""] ?? f.color) }}><Icon name="folder" size={15} /></span>
           <span class="t">{f.title}</span>
           <span class="sb-right"><span class="sb-meta num">{f.count}</span></span>
         </button>
@@ -107,12 +110,14 @@ export function PinButton({ e }: { e: ReturnType<typeof usePins>[number] }) {
   const ask = askingOf(e);
   const badge = ask ? undefined : e.state?.badge;
   const waits = ask && !e.selected ? ask : null;
+  const mark = useRef<HTMLSpanElement>(null);
+  useBump(mark, badge); // a count that changes pops once (kit bump.ts)
   // Rides on Gravity's switch (queue row 12 is "Gravity, with Pins as places").
   const away = labGravity.value ? placeAway(e) : null;
   const tile = (
     <button type="button" class={`sb-pin${e.selected ? " sel" : ""}`} aria-label={`${away ? `${e.title}, away from ${away.place}` : e.title}${waits ? `, ${waits}` : ""}`} title={away ? `${e.title}\nAway from ${away.place}` : e.title} aria-current={e.selected ? "true" : undefined} onClick={() => void sidebarCommand(e, "activate")}>
       <EntryIcon e={e} size={22} />
-      {badge !== undefined && badge !== 0 && badge !== "" && <span class="sb-badge num">{badge}</span>}
+      {badge !== undefined && badge !== 0 && badge !== "" && <span ref={mark} class="sb-badge num">{badge}</span>}
       {waits && <span class="sb-badge sb-ask-pin" aria-hidden="true" />}
     </button>
   );

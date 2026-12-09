@@ -10,25 +10,60 @@
 <link rel="icon" href="data:," />
 <link rel="preload" href="/shared/v1/fonts/GoogleSans-Variable-Latin.woff2" as="font" type="font/woff2" crossorigin />
 <script>
+  var BOOT_PACKS = /*__MINI_BOOT_PACKS__*/{};
   // Avoid a flash: apply the remembered theme before the bundle loads.
   try {
-    var t = JSON.parse(localStorage.getItem("mini.theme") || '"system"');
-    var dark = t === "dark" || (t === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
+    const t = JSON.parse(localStorage.getItem("mini.theme") || '"system"');
+    const dark = t === "dark" || (t === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
     if (dark) document.documentElement.classList.add("dark");
-  } catch (e) {}
+    document.documentElement.style.colorScheme = dark ? "dark" : "light";
+  } catch {}
+  // ...and the chosen theme pack: its stylesheet and marks, so the first frame is drawn in the pack and not in Classic.
+  // The built-in packs are rendered into this page at build time (bootPacks.ts) from the shell's own pack code; a pack of the
+  // person's own comes from the copy applyThemePack keeps (mini.packBoot). The bundle then writes the same sheet into the same
+  // <style id="mini-theme-pack"> and the same marks, so nothing changes when it arrives.
+  try {
+    const id = JSON.parse(localStorage.getItem("mini.themePack") || "null");
+    if (typeof id === "string" && !/[?&]preview=/.test(location.search)) {
+      let p = Object.hasOwn(BOOT_PACKS, id) ? BOOT_PACKS[id] : null;
+      if (!p) { const c = JSON.parse(localStorage.getItem("mini.packBoot") || "null"); if (c && c.id === id && typeof c.css === "string") p = c; }
+      if (p) {
+        const st = document.createElement("style"); st.id = "mini-theme-pack"; st.textContent = p.css; document.head.appendChild(st);
+        for (const k in p.attrs) document.documentElement.setAttribute(k, p.attrs[k]);
+      }
+    }
+  } catch {}
   // ...and the accent and density (state/appearance.ts checks the values again once it loads).
   try {
-    var a = JSON.parse(localStorage.getItem("mini.accent") || '"system"');
+    const a = JSON.parse(localStorage.getItem("mini.accent") || '"system"');
     if (/^(blue|violet|pink|red|orange|green|graphite)$/.test(a)) document.documentElement.setAttribute("data-accent", a);
     if (JSON.parse(localStorage.getItem("mini.density") || '"comfortable"') === "compact") document.documentElement.setAttribute("data-density", "compact");
     if (JSON.parse(localStorage.getItem("mini.transparency") || '"system"') === "reduced") document.documentElement.setAttribute("data-transparency", "reduced");
+    if (localStorage.getItem("mini.material") === "liquid" && !matchMedia("(prefers-reduced-transparency: reduce)").matches) document.documentElement.setAttribute("data-material", "liquid");
     if (JSON.parse(localStorage.getItem("mini.contrast") || '"system"') === "more") document.documentElement.setAttribute("data-contrast", "more");
     if (JSON.parse(localStorage.getItem("mini.targets") || '"default"') === "large") document.documentElement.setAttribute("data-targets", "large");
     if (JSON.parse(localStorage.getItem("mini.colorFilter") || '"none"') === "greyscale") document.documentElement.setAttribute("data-filter", "greyscale");
-  } catch (e) {}
+  } catch {}
 </script>
 </head>
 <body>
+<script>
+  // The page the shell will paint, before there is a shell: an empty .shell with its .main takes the same rules as the real
+  // ones (a pack's frame sets the stage's inset, ground and corners; the sidebar width is the shell's), so the first frame is
+  // the colours and the stage the shell lands on, not the body's. main.tsx takes it away once the real shell is mounted. The
+  // sidebar and desktop marks are the ones Frame.tsx puts on the shell. Not for a preview, the palette, the menu bar popover
+  // or the notch island: those windows are drawn otherwise.
+  if (!/[?&](preview|palette|menubar|island)=/.test(location.search)) {
+    const flag = (key) => { try { return JSON.parse(localStorage.getItem(key) || "false") === true; } catch { return false; } };
+    const de = document.documentElement, desk = de.classList.contains("mini-desktop");
+    const bs = document.createElement("div");
+    bs.className = `shell${flag("mini.sidebarHidden") ? " nosb" : flag("mini.sidebarCollapsed") ? " rail" : ""}${desk ? ` desktop${de.classList.contains("mini-macos") ? " traffic" : ""}` : ""}`;
+    bs.id = "boot-shell"; bs.setAttribute("aria-hidden", "true"); bs.style.cssText = "z-index:1;pointer-events:none";
+    // `.frame-band[data-traffic]` is what a frame's rules read to start the stage below macOS's window buttons.
+    bs.innerHTML = `${desk && de.classList.contains("mini-macos") ? '<div class="frame-band" data-traffic=""></div>' : ""}<main class="main"><div class="panes"><div class="slot-empty"></div></div></main>`;
+    document.body.appendChild(bs);
+  }
+</script>
 <div id="root"></div>
 <script type="module" src="/src/main.tsx"></script>
 </body>

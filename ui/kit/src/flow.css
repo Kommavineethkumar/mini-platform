@@ -43,9 +43,10 @@
 
 /* ---------------------------------------------------------------- StatePanel */
 .flow-state { display: flex; flex-direction: column; align-items: center; justify-content: center; box-sizing: border-box; width: 100%; min-width: 0; padding: var(--sp-6) var(--sp-4); }
-.flow-state .mini-empty { max-width: 380px; }
+.flow-state .mini-empty { max-width: min(380px, 100%); }
 .flow-state-load { display: flex; flex-direction: column; gap: var(--sp-3); width: 100%; max-width: 380px; }
 .flow-state-load .et { font-size: var(--fs-title); font-weight: var(--fw-semibold); text-align: center; }
+.flow-state-load :is(.et, .es) { overflow-wrap: break-word; }
 .flow-state[data-kind="error"] .et { color: var(--danger-ink); }
 
 /* ---------------------------------------------------------------- Stepper */

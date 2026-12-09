@@ -6,7 +6,7 @@
 // along and are told why they cannot add or vote.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { isCollabPermissionError, type Kv } from "@mini/sdk";
-import { Button, ErrorNote, IconButton, Pill, Spinner, type CollabRoomState } from "@mini/kit";
+import { Button, ErrorNote, IconButton, Pill, Radio, Spinner, type CollabRoomState } from "@mini/kit";
 import {
   LIMITS, STAGES, STAGE_NAME, advance, ballotId, ballots, decisionProblem, hasPendingVoteEntries, ideaId, ideaProblem, newId, newSession, nextStage, ownSession,
   published, publishing, readSession, sessionId, toggleVote, validEntry, visibleIdeas,
@@ -157,7 +157,7 @@ function Start(p: { allowed: boolean; again?: boolean; busy: boolean; connected:
   return (
     <form class="wk-form" onSubmit={(e) => { e.preventDefault(); if (p.connected && !p.busy && title.trim()) void p.onStart(); }}>
       <label class="wk-field"><span>What should the team decide?</span>
-        <input value={title} maxLength={LIMITS.title} placeholder="Which onboarding fix do we ship first?" readOnly={p.busy} onInput={(e) => { if (!p.busy) p.onTitle(e.currentTarget.value); }} />
+        <input class="inp" value={title} maxLength={LIMITS.title} placeholder="Which onboarding fix do we ship first?" readOnly={p.busy} onInput={(e) => { if (!p.busy) p.onTitle(e.currentTarget.value); }} />
       </label>
       {!p.connected && <p class="chat-note" role="status">Reconnect before starting the workshop. Your title has not been shared.</p>}
       <Button type="submit" kind="primary" size="sm" disabled={!p.connected || p.busy || !title.trim()}>{p.again ? "Start a new workshop" : "Start workshop"}</Button>
@@ -340,7 +340,7 @@ function Drafts(p: { storageKey: string; workspace: string; room: WorkshopRoom; 
         {kv && (
           <form class="wk-form" onSubmit={(e) => { e.preventDefault(); if (!full) void add(); }}>
             <label class="wk-field"><span>Add an idea</span>
-              <textarea rows={2} value={text} maxLength={LIMITS.idea} disabled={full || saving} placeholder={full ? `You have ${LIMITS.ideasEach} ideas` : "One idea, in a sentence"}
+              <textarea class="inp" rows={2} value={text} maxLength={LIMITS.idea} disabled={full || saving} placeholder={full ? `You have ${LIMITS.ideasEach} ideas` : "One idea, in a sentence"}
                 aria-invalid={textProblem ? "true" : undefined} onInput={(e) => setText(e.currentTarget.value)} />
             </label>
             <Button type="submit" size="sm" disabled={full || saving || !!ideaProblem(text)}>Add idea</Button>
@@ -371,7 +371,7 @@ function Drafts(p: { storageKey: string; workspace: string; room: WorkshopRoom; 
         {mine.map((d, i) => <li key={d.id} class="wk-item">
           <label class="wk-field">
             <span>Unshared idea {i + 1}</span>
-            <textarea rows={2} value={d.text} readOnly />
+            <textarea class="inp" rows={2} value={d.text} readOnly />
           </label>
         </li>)}
       </ul>
@@ -419,7 +419,7 @@ function EarlierDrafts(p: { kv: Kv; workspace: string; scope: string; author: st
       setRefresh(v => v + 1);
     }
   };
-  if (page === null) return <Button size="sm" kind="ghost" disabled={discarding} onClick={() => changePage(0)}>View earlier drafts</Button>;
+  if (page === null) return <Button size="sm" kind="ghost" class="flush" disabled={discarding} onClick={() => changePage(0)}>View earlier drafts</Button>;
   const titles = p.entries.map(ownSession).filter((s): s is Session => s !== null);
   return <section class="wk-section" aria-label="Earlier workshop drafts">
     <h3>Earlier workshop drafts</h3>
@@ -427,7 +427,7 @@ function EarlierDrafts(p: { kv: Kv; workspace: string; scope: string; author: st
     <ErrorNote error={problem} />
     {readFailed ? <>
       <ErrorNote error="Mini could not read your earlier drafts on this device." />
-      <Button size="sm" kind="ghost" disabled={discarding} onClick={() => {
+      <Button size="sm" kind="ghost" class="flush" disabled={discarding} onClick={() => {
         setReadFailed(false);
         setRefresh(v => v + 1);
       }}>Retry earlier drafts</Button>
@@ -438,7 +438,7 @@ function EarlierDrafts(p: { kv: Kv; workspace: string; scope: string; author: st
       {drafts.map((d, i) => <div key={d.id}>
         <label class="wk-field">
           <span>Saved idea {i + 1}</span>
-          <textarea rows={2} value={d.text} readOnly />
+          <textarea class="inp" rows={2} value={d.text} readOnly />
         </label>
         {d.waiting
           ? <p class="chat-note">Mini could not confirm whether this idea was shared. Its local copy is kept.</p>
@@ -581,7 +581,7 @@ function BallotReceipt(p: { room: WorkshopRoom; me: string; workshop: string; se
     }
   };
   return <>
-    <Button kind="ghost" size="sm" disabled={checking} onClick={() => void check()}>Check counted ballot</Button>
+    <Button kind="ghost" size="sm" class="flush" disabled={checking} onClick={() => void check()}>Check counted ballot</Button>
     {note && <p class="chat-note" role="status">{note}</p>}
   </>;
 }
@@ -734,29 +734,27 @@ function Decide(p: { room: WorkshopRoom; session: Session; me: Person; people: r
         <fieldset class="wk-field" disabled={freezingDraft}>
           <legend>Chosen idea</legend>
           {results.map((r) => (
-            <label key={r.idea} class="wk-choice">
-              <input type="radio" name="wk-idea" checked={idea === r.idea} onChange={() => editDraft(() => { setIdea(r.idea); if (!title || results.some((x) => x.text.slice(0, LIMITS.task) === title)) setTitle(r.text.slice(0, LIMITS.task)); })} />
-              <span>{r.text} ({plural(r.votes, "vote")})</span>
-            </label>
+            <Radio key={r.idea} name="wk-idea" checked={idea === r.idea} label={`${r.text} (${plural(r.votes, "vote")})`}
+              onChange={() => editDraft(() => { setIdea(r.idea); if (!title || results.some((x) => x.text.slice(0, LIMITS.task) === title)) setTitle(r.text.slice(0, LIMITS.task)); })} />
           ))}
         </fieldset>
-        <label class="wk-field"><span>Decision title</span><input value={title} maxLength={LIMITS.task} disabled={freezingDraft} onInput={(e) => editDraft(() => setTitle(e.currentTarget.value))} /></label>
-        <label class="wk-field"><span>Why (optional)</span><textarea rows={2} value={rationale} maxLength={LIMITS.rationale} disabled={freezingDraft} onInput={(e) => editDraft(() => setRationale(e.currentTarget.value))} /></label>
-        <label class="wk-field"><span>Review date (optional)</span><input type="date" value={review} disabled={freezingDraft} onInput={(e) => editDraft(() => setReview(e.currentTarget.value))} /></label>
+        <label class="wk-field"><span>Decision title</span><input class="inp" value={title} maxLength={LIMITS.task} disabled={freezingDraft} onInput={(e) => editDraft(() => setTitle(e.currentTarget.value))} /></label>
+        <label class="wk-field"><span>Why (optional)</span><textarea class="inp" rows={2} value={rationale} maxLength={LIMITS.rationale} disabled={freezingDraft} onInput={(e) => editDraft(() => setRationale(e.currentTarget.value))} /></label>
+        <label class="wk-field"><span>Review date (optional)</span><input class="inp" type="date" value={review} disabled={freezingDraft} onInput={(e) => editDraft(() => setReview(e.currentTarget.value))} /></label>
         <fieldset class="wk-field" disabled={freezingDraft}>
           <legend>Follow-up tasks</legend>
           {rows.map((r, i) => (
             <section key={i} class="wk-row" aria-label={`Follow-up ${i + 1}`}>
-              <input aria-label={`Follow-up ${i + 1} title`} value={r.title} maxLength={LIMITS.task} placeholder="What needs doing" onInput={(e) => setRow(i, { title: e.currentTarget.value })} />
-              <select aria-label={`Follow-up ${i + 1} owner`} value={r.assignee} onChange={(e) => setRow(i, { assignee: e.currentTarget.value })}>
+              <input class="inp" aria-label={`Follow-up ${i + 1} title`} value={r.title} maxLength={LIMITS.task} placeholder="What needs doing" onInput={(e) => setRow(i, { title: e.currentTarget.value })} />
+              <select class="inp" aria-label={`Follow-up ${i + 1} owner`} value={r.assignee} onChange={(e) => setRow(i, { assignee: e.currentTarget.value })}>
                 <option value="">Owner…</option>
                 {people.map((x) => <option key={x.id} value={x.id}>{x.id === me.id ? `${x.name} (you)` : x.name}</option>)}
               </select>
-              <input type="date" aria-label={`Follow-up ${i + 1} due date`} value={r.due} onInput={(e) => setRow(i, { due: e.currentTarget.value })} />
+              <input class="inp" type="date" aria-label={`Follow-up ${i + 1} due date`} value={r.due} onInput={(e) => setRow(i, { due: e.currentTarget.value })} />
               {rows.length > 1 && <IconButton icon="trash" label={`Remove follow-up ${i + 1}`} onClick={() => editDraft(() => setRows((current) => current.filter((_, k) => k !== i)))} />}
             </section>
           ))}
-          {rows.length < LIMITS.followUps && <Button size="sm" kind="ghost" onClick={() => editDraft(() => setRows((current) => [...current, blankRow()]))}>Add follow-up</Button>}
+          {rows.length < LIMITS.followUps && <Button size="sm" kind="ghost" class="flush" onClick={() => editDraft(() => setRows((current) => [...current, blankRow()]))}>Add follow-up</Button>}
         </fieldset>
         {problem && <p class="chat-note" role="note">{problem}</p>}
         <Button type="submit" kind="primary" size="sm" disabled={busy || !!problem}>{busy ? "Publishing…" : "Publish decision and tasks"}</Button>
