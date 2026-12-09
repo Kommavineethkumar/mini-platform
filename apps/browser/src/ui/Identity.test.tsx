@@ -71,7 +71,7 @@ describe("picking the profile for new tabs with the keyboard", () => {
   it("does not switch the default profile from composing or held keys", async () => {
     const chose = vi.fn();
     await show(h(ProfilePicker, { onChose: chose }));
-    const list = root.querySelector('[role="listbox"]')!;
+    const list = root.querySelector('[role="listbox"]') as HTMLElement;
     const press = (key: string, init: KeyboardEventInit) => {
       const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init });
       list.dispatchEvent(event);

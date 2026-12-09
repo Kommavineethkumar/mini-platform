@@ -59,8 +59,10 @@ it("reviews and acts on the latest package, version and reason typed before repa
   await act(() => {
     const inputs = root.querySelectorAll("input");
     ["com.fixture.reader", "2.1.0", "New fixture reason"].forEach((value, i) => {
-      inputs[i]!.value = value;
-      inputs[i]!.dispatchEvent(new Event("input", { bubbles: true }));
+      const input = inputs[i];
+      if (!input) throw new Error(`no input ${i}`);
+      input.value = value;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
     });
     block.click();
   });
