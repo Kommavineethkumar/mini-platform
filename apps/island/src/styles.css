@@ -95,6 +95,9 @@ body { background: transparent; }
   border: 1px solid var(--hair2);
   box-shadow: var(--pill-shadow);
   min-width: 0;
+  /* The shell may give the pill less room than it asked for (a narrow window): it then fits that box and its title ends
+     in an ellipsis. The percentage keeps this out of .dock-in's own width, which stays the width the pill wants. */
+  max-width: min(100%, 100vw);
   box-sizing: border-box;
 }
 .pill { position: relative; height: 28px; padding: 0 12px; border: 0; border-radius: 14px; background: transparent; color: inherit; font: inherit; font-size: 12.5px; display: flex; align-items: center; gap: 8px; white-space: nowrap; min-width: 0; flex: 1; cursor: default; }

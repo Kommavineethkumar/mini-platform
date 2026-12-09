@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
 import type { ApprovalRequest } from "@mini/types";
-import { buildLimits, chain, decidable, decidedGroups, decisionLabel, decisionsFor, detailView, rowTitle, routeRequestId, siteOf, statusPill, waiting } from "../requests/logic";
+import { buildLimits, chain, decidable, decidedGroups, decisionLabel, decisionsFor, detailView, pendingCountLabel, rowTitle, routeRequestId, siteOf, statusPill, waiting } from "../requests/logic";
 
 const req = (o: Partial<ApprovalRequest> = {}): ApprovalRequest => ({
   id: "req_1", kind: "action", actor: { kind: "agent", runId: "run_42", appId: "dev.mini.agent" }, summary: "Type a comment", detail: {}, risk: "medium", status: "pending", limits: {},
@@ -114,5 +115,17 @@ describe("routeRequestId", () => {
     expect(routeRequestId({ request: "", id: "req_4" })).toBe("req_4");
     expect(routeRequestId({ request: 5 })).toBeUndefined();
     expect(routeRequestId(undefined)).toBeUndefined();
+  });
+});
+
+describe("the count beside the Requests heading", () => {
+  it("reads as the number: 0 for none (not 00), 7, 12", () => {
+    expect([0, 1, 7, 12, 120].map(pendingCountLabel)).toEqual(["0", "1", "7", "12", "120"]);
+    expect(pendingCountLabel(Number.NaN)).toBe("0");
+  });
+  it("is what the page draws, with no zero padding of its own", () => {
+    const page = readFileSync(new URL("../requests/index.tsx", import.meta.url), "utf8");
+    expect(page).toContain("<Badge>{pendingCountLabel(pending.length)}</Badge>");
+    expect(page).not.toContain("padStart");
   });
 });

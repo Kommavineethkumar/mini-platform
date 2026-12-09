@@ -46,7 +46,7 @@ function act(store: Store, id: SetupStepId): void {
 export function SetupChecklist({ store }: { store: Store }) {
   const flags = store.setup.value, doc = store.doc.value;
   if (!flags || flags.dismissed || !doc) return null;
-  const items: SetupChecklistItem[] = setupSteps({ flags, doc, fixed: store.fixed.value, requests: store.pulse.value?.requests ?? null })
+  const items: SetupChecklistItem[] = setupSteps({ flags, doc, fixed: store.fixed.value, requests: store.pulse.value?.requests ?? null, runs: store.pulse.value?.runs ?? null })
     .map((s) => ({ id: s.id, title: s.title, detail: s.detail, done: s.done, actionLabel: s.actionLabel, onAction: () => act(store, s.id) }));
   return (
     <div class="setup-wrap" data-mini-region="setup" data-mini-region-label="Setup checklist">

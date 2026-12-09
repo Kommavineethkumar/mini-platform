@@ -127,6 +127,21 @@ mod tests {
         assert!(!wb.window.decorations, "Frameless draws no native frame; the shell draws the caption buttons");
     }
 
+    /// `setAppearance:` makes AppKit lay the title bar out again, which moves the window buttons off the row
+    /// `place_traffic_lights` put them on (seen on the real window: 18 pt up, flush with the top edge, until the next
+    /// resize). A shell window's appearance is therefore never changed without placing them again.
+    #[test]
+    fn a_light_dark_change_puts_the_window_buttons_back() {
+        let src = include_str!("native.rs");
+        let sets: Vec<usize> = src.match_indices("crate::macos::set_appearance(&w.window").map(|(i, _)| i).collect();
+        assert_eq!(sets.len(), 1, "the one place a shell window's appearance changes");
+        for at in sets {
+            let after = &src[at..(at + 900).min(src.len())];
+            let end = after.find("\n        }").unwrap_or(after.len());
+            assert!(after[..end].contains("crate::macos::place_traffic_lights(&w.window"), "set_appearance must be followed by place_traffic_lights");
+        }
+    }
+
     /// Window creation needs an event loop, so the call sites are checked as source: every shell window takes its title bar
     /// from here, and nothing in the crate turns the native frame or its buttons off.
     #[test]

@@ -13,7 +13,7 @@ const ctx = { account: "a", org: "org_1", workspace: "ws_1", project: "prj_1" };
 const gathered = { overdueTests: [{ id: "t1", title: "Run the payments regression", detail: "due 2026-11-10" }], staleReviews: [], tasksRead: 5, today: "2026-11-23" };
 const check = { id: "chk1", title: "Weekly test and review check", owner: { userId: "u1", name: "Olive" }, status: "active", schedule: { weekday: 1, time: "09:00", timeZone: "Europe/Berlin" }, scope: { project: "prj_1", audience: [{ userId: "u1", name: "Olive" }, { userId: "u2", name: "Dev" }] } };
 const listed = { checks: [{ check, when: { rule: "Every Monday at 09:00 (Europe/Berlin)", next: "Mon 30 Nov, 09:00 CET · 2026-11-30 08:00 UTC" }, seen: { "2026-W47": { count: 1, names: ["Dev"] } }, runs: [
-  { period: "2026-W48", scheduledFor: 1, status: "held_scope", trigger: "schedule", startedAt: 1, attempts: 1, duplicateWakes: 2, gathered, audience: [{ userId: "u3", name: "Casey" }], widenedBy: [{ userId: "u3", name: "Casey" }], digest: { title: "Weekly check 2026-W48", body: "## Overdue", health: "at_risk" } },
+  { period: "2026-W48", scheduledFor: 1, status: "held_scope", scopeHash: "reviewed-scope", trigger: "schedule", startedAt: 1, attempts: 1, duplicateWakes: 2, gathered, audience: [{ userId: "u3", name: "Casey" }], widenedBy: [{ userId: "u3", name: "Casey" }], digest: { title: "Weekly check 2026-W48", body: "## Overdue", health: "at_risk" } },
   { period: "2026-W47", scheduledFor: 0, status: "published", trigger: "schedule", startedAt: 0, attempts: 1, duplicateWakes: 0, gathered, publication: { updateId: "pup_1", publishedAt: 0, created: true } },
   { period: "2026-W46", scheduledFor: 0, status: "failed", trigger: "schedule", startedAt: 0, attempts: 1, duplicateWakes: 0, failure: { stage: "provider", message: "The digest provider is not answering.", retryable: true } },
   { period: "2026-W45", scheduledFor: 0, status: "missed", trigger: "ledger", startedAt: 0, attempts: 0, duplicateWakes: 0 },
@@ -36,9 +36,9 @@ it("shows when it runs, what each run gathered, what failed and who saw it", asy
   expect(text).toContain("Run the payments regression");
   await act(async () => { button("Approve and publish").click(); });
   await flush();
-  expect(mocks.call).toHaveBeenCalledWith("checkin.check.approve.v1", { checkId: "chk1", period: "2026-W48" });
+  expect(mocks.call).toHaveBeenCalledWith("checkin.check.approve.v1", { checkId: "chk1", period: "2026-W48", reviewedScopeHash: "reviewed-scope" });
   await act(async () => { button("Retry").click(); });
-  expect(mocks.call).toHaveBeenCalledWith("checkin.check.run.v1", { checkId: "chk1", trigger: "retry" });
+  expect(mocks.call).toHaveBeenCalledWith("checkin.check.run.v1", { checkId: "chk1", trigger: "retry", retryPeriod: "2026-W46" });
 });
 
 it("previews the inputs and audience before scheduling with the previewed scope", async () => {
@@ -104,7 +104,7 @@ it.each([
   await flush();
   expect(host.querySelector('[aria-live="polite"]')?.textContent).toBe(message);
   expect(mocks.call.mock.calls.filter(([action]) => action === "checkin.check.approve.v1")).toEqual([
-    ["checkin.check.approve.v1", { checkId: "chk1", period: "2026-W48" }],
+    ["checkin.check.approve.v1", { checkId: "chk1", period: "2026-W48", reviewedScopeHash: "reviewed-scope" }],
   ]);
 });
 
@@ -150,7 +150,7 @@ it("accepts one Weekly Check decision when Approve and Remove arrive before repa
   const actions = () => mocks.call.mock.calls.filter(([action]) => action !== "checkin.check.list.v1");
   try {
     await act(() => { button("Approve and publish").click(); button("Approve and publish").click(); button("Remove").click(); });
-    expect(actions()).toEqual([["checkin.check.approve.v1", { checkId: "chk1", period: "2026-W48" }]]);
+    expect(actions()).toEqual([["checkin.check.approve.v1", { checkId: "chk1", period: "2026-W48", reviewedScopeHash: "reviewed-scope" }]]);
     expect(button("Remove").disabled).toBe(true);
     await act(async () => { finish({ run: { period: "2026-W48", status: "publishing" } }); });
     await flush();
@@ -174,7 +174,7 @@ it.each([
   await flush();
   expect(host.querySelector('[aria-live="polite"]')?.textContent).toBe(message);
   expect(mocks.call.mock.calls.filter(([action]) => action === "checkin.check.run.v1")).toEqual([
-    ["checkin.check.run.v1", { checkId: "chk1", trigger }],
+    ["checkin.check.run.v1", { checkId: "chk1", trigger, ...(trigger === "retry" ? { retryPeriod: "2026-W46" } : {}) }],
   ]);
 });
 
@@ -196,4 +196,30 @@ it("does not offer a second recurring check until the existing check list is kno
     expect(button("Preview")).toBeUndefined();
     expect(mocks.call.mock.calls).toEqual([["checkin.check.list.v1", {}], ["checkin.check.list.v1", {}]]);
   } finally { refuse(new Error("Fixture cleanup")); }
+});
+
+it("refreshes the Weekly Check audience before offering another approval", async () => {
+  let refreshed = false;
+  const reviewer = { userId: "u4", name: "New teammate" };
+  const next = { checks: listed.checks.map(item => ({ ...item, runs: item.runs.map(run =>
+    run.period === "2026-W48" ? { ...run, scopeHash: "new-scope", audience: [reviewer] } : run) })) };
+  mocks.call.mockImplementation(async (action: string, input?: { reviewedScopeHash?: string }) => {
+    if (action === "checkin.check.list.v1") return refreshed ? next : listed;
+    if (action === "checkin.check.approve.v1" && input?.reviewedScopeHash === "reviewed-scope") {
+      refreshed = true;
+      throw Object.assign(new Error("Review the current audience"), { code: "approval_stale" });
+    }
+    return { run: { period: "2026-W48", status: "published", publication: { updateId: "confirmed" } } };
+  });
+  await act(async () => { render(<CheckPanel ctx={ctx} />, host); });
+  await flush();
+  await act(async () => { button("Approve and publish").click(); });
+  await flush();
+  expect(host.textContent).toContain("Review the current audience");
+  expect(host.textContent).toContain("Would be published to the project for: New teammate.");
+  expect(mocks.call.mock.calls.filter(([action]) => action === "checkin.check.approve.v1")).toHaveLength(1);
+  await act(async () => { button("Approve and publish").click(); });
+  await flush();
+  expect(mocks.call).toHaveBeenCalledWith("checkin.check.approve.v1", { checkId: "chk1", period: "2026-W48", reviewedScopeHash: "new-scope" });
+  expect(host.querySelector('[aria-live="polite"]')?.textContent).toBe("Published to the project.");
 });

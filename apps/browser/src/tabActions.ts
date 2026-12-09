@@ -4,6 +4,7 @@ import { closedEntry, popClosed, pushClosed, readClosed, type ClosedTab } from "
 import type { TabAction } from "./core/tabs";
 import { KV, type Tab } from "./core/types";
 import { INTERNAL_SCHEME, isInternal } from "./core/url";
+import { copyText } from "./clipboard";
 import { mini, openBrowserView, viewInstance } from "./mini";
 import { closePage, hidePageNow, navigate, restoreScrollOnLoad, scrollOf, sleepTab } from "./pages";
 import { dispatch, homeUrl, tabs, uid } from "./state";
@@ -108,6 +109,13 @@ export function useOcclusion(open: boolean, reason: string) {
 }
 
 export { copyText } from "./clipboard";
+
+/** Copy `text`, and say how it went: a plain toast when it worked, a failure toast (failure icon and colour, not the check mark) when it did not. */
+export async function copyAndToast(text: string, done: string, failed: string): Promise<boolean> {
+  const ok = await copyText(text);
+  if (ok) mini.ui.toast(done); else mini.ui.toastError(failed);
+  return ok;
+}
 
 
 export async function splitTab(id: string) {

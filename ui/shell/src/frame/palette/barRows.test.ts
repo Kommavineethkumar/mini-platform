@@ -4,7 +4,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { ActionInfo } from "@mini/types";
 import type { PaletteItem } from "../../state/rank";
-import { askWithSelection, cleanSelection, digitPick, isRisky, noMatchOrder, nothingMatches, riskSentence, selectionItems, SELECTION_MAX, shortSelection, webItem, webSearchUrl } from "./barRows";
+import { SEL_FIND_ID, SEL_OPEN_ID, SEL_OWN_CAP, SEL_QUERY_MAX, SEL_WEB_ID, askWithSelection, becomeItems, cleanSelection, digitPick, isRisky, noMatchOrder, nothingMatches, riskSentence, selectionItems, SELECTION_MAX, selectionKey, selectionQuery, selectionUrl, shortSelection, webItem, webSearchUrl } from "./barRows";
 import { PINS_KEY, PIN_CAP, isPinnable, palettePins, pinnedLead, reloadPalettePins, strongMatch, togglePalettePin, usedLine } from "./pins";
 
 const A = (id: string, sideEffect = "local") => ({ id, title: id, sideEffect, appId: "x", appName: "X" }) as unknown as ActionInfo;
@@ -91,5 +91,59 @@ describe("pins", () => {
     expect(usedLine(undefined)).toBeNull();
     expect(usedLine(1)).toBe("Used once on this device");
     expect(usedLine(7)).toBe("Used 7 times on this device");
+  });
+});
+
+describe("what the selection can become", () => {
+  const T = (id: string, appId: string, input: unknown, sideEffect = "local") => ({ id, title: `Do ${id}`, sideEffect, appId, appName: appId, input }) as unknown as ActionInfo;
+  const text = (extra: Record<string, unknown> = {}) => ({ type: "object", required: ["text"], properties: { text: { type: "string", ...extra }, other: { type: "number" } } });
+
+  it("reads a one-line query and a lone web address", () => {
+    expect(selectionQuery("  ship  it\nnow ")).toBe("ship it now");
+    expect(selectionQuery("x".repeat(SEL_QUERY_MAX + 1))).toBeNull();
+    expect(selectionUrl(" https://harbour.dev/blog?x=1 ")).toBe("https://harbour.dev/blog?x=1");
+    expect(selectionUrl("see https://harbour.dev")).toBeNull();
+    expect(selectionUrl("javascript:alert(1)")).toBeNull();
+    expect(selectionUrl("ftp://harbour.dev")).toBeNull();
+  });
+
+  it("fills only a free-text input that is the action's one required input, on a local action", () => {
+    expect(selectionKey(T("a", "p", text()), 10)).toBe("text");
+    expect(selectionKey(T("a", "p", { type: "object", required: ["query"], properties: { query: { type: "string" } } }), 10)).toBe("query");
+    expect(selectionKey(T("a", "p", text(), "none"), 10)).toBeNull();
+    expect(selectionKey(T("a", "p", text(), "external"), 10)).toBeNull();
+    expect(selectionKey(T("a", "p", text(), "destructive"), 10)).toBeNull();
+    expect(selectionKey(T("a", "p", { type: "object", required: ["text", "id"], properties: { text: { type: "string" }, id: { type: "string" } } }), 10)).toBeNull();
+    expect(selectionKey(T("a", "p", { type: "object", required: ["id"], properties: { id: { type: "string" } } }), 10)).toBeNull();
+    expect(selectionKey(T("a", "p", { type: "object", properties: { text: { type: "string" } } }), 10)).toBeNull();
+    expect(selectionKey(T("a", "p", text({ enum: ["a"] })), 10)).toBeNull();
+    expect(selectionKey(T("a", "p", text({ pattern: "^x$" })), 10)).toBeNull();
+    expect(selectionKey(T("a", "p", text({ maxLength: 5 })), 10)).toBeNull();
+    expect(selectionKey(T("a", "p", text({ maxLength: 50 })), 10)).toBe("text");
+    expect(selectionKey(T("a", "p", undefined), 10)).toBeNull();
+  });
+
+  it("offers the focused pane's own actions, then find in Mini and search the web", () => {
+    const sel = { text: "Ship the release", from: "Agent" };
+    const actions = [
+      T("agent.memory.remember.v1", "ag", text()), T("agent.ask.v1", "ag", text()), T("agent.other.v1", "ag", text(), "external"),
+      T("voice.speak.v1", "vo", text()), T("notes.create.v1", "ag", text()),
+    ];
+    const rows = becomeItems(sel, actions, "ag");
+    expect(rows.map((r) => r.id)).toEqual(["sel:act:agent.memory.remember.v1", SEL_FIND_ID, SEL_WEB_ID]);
+    expect(rows[0]).toMatchObject({ kind: "verb", title: 'Do agent.memory.remember.v1: "Ship the release"', data: { input: { text: "Ship the release" } } });
+    expect(rows[1]?.data).toEqual({ query: "Ship the release" });
+    expect((rows[2]?.data as { url: string } | undefined)?.url).toBe(webSearchUrl("Ship the release"));
+    // Over the whole window or a pane of Mini's own, no app's rows.
+    expect(becomeItems(sel, actions, null).map((r) => r.id)).toEqual([SEL_FIND_ID, SEL_WEB_ID]);
+  });
+
+  it("caps the pane's rows, opens a lone address and leaves long passages out of search", () => {
+    const many = [1, 2, 3, 4, 5].map((n) => T(`p.a${n}.v1`, "p", text()));
+    expect(becomeItems({ text: "hi", from: "P" }, many, "p").filter((r) => r.id.startsWith("sel:act:"))).toHaveLength(SEL_OWN_CAP);
+    const url = becomeItems({ text: "https://harbour.dev/blog", from: "Notes" }, [], null);
+    expect(url.map((r) => r.id)).toEqual([SEL_OPEN_ID, SEL_FIND_ID]);
+    expect(url[0]).toMatchObject({ kind: "web", sub: "harbour.dev", data: { url: "https://harbour.dev/blog" } });
+    expect(becomeItems({ text: "word ".repeat(40), from: "Notes" }, [], null)).toEqual([]);
   });
 });

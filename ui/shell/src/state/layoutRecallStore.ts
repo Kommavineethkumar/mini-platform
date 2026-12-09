@@ -8,14 +8,15 @@ import { api } from "../api/client";
 import { coreLabsFrom, labRecall } from "./labs";
 import type { ShellLayout } from "./layout";
 import {
-  NOT_IT_KEY, RECALL_DWELL_MS, RECALL_KEY, captureRecall, emptyRecall, markNotIt, noteRecall, parseNotIt, parseRecall, pruneRecall, recallApps, recallToSaved,
+  NOT_IT_KEY, RECALL_DWELL_MS, RECALL_KEY, captureRecall, emptyRecall, markNotIt, noteRecall, parseNotIt, parseRecall, pruneRecall, recallApps, recallParams as recallParamsOf, recallToSaved,
   recallWhen, touchRecall, type NotItMarks, type RecallEntry, type RecallRecord, type RecallWhere,
 } from "./layoutRecall";
 import { PREVIEW } from "./packPreview";
-import { recallSubset } from "./recallMatch";
+import { thingLabel } from "./recallBeside";
+import { recallSubset, viewsOf } from "./recallMatch";
 import { currentRoom } from "./roomsStore";
 import { bundleEnv, savedLayoutFor } from "./savedLayouts";
-import { activeWorkspaceId, appById, contexts, isRuntimeWindow, itemTitle, layout, maxPanes, replaceLayout, toast, undoLayout } from "./store";
+import { activeWorkspaceId, appById, contexts, focusView, isRuntimeWindow, itemTitle, layout, maxPanes, openView, recordLayout, replaceLayout, toast, undoLayout } from "./store";
 import { orderedWorkspaces } from "./workspaceStepModel";
 
 function read(): RecallRecord {
@@ -134,6 +135,30 @@ export function restoreRecalled(id: string, now = Date.now(), picks?: readonly n
   const left = r.skipped.length ? ` ${r.skipped.length === 1 ? "One app is" : `${r.skipped.length} apps are`} not installed and ${r.skipped.length === 1 ? "was" : "were"} left out.` : "";
   const part = e !== whole ? ` (${e.panes.length + (e.dock ? 1 : 0)} of ${whole.panes.length + (whole.dock ? 1 : 0)} panes)` : "";
   toast(`Brought back ${recallApps(e, recallAppName)}${part} from ${recallWhen(e.at, now).replace(/^(Today|Yesterday)/, (m) => m.toLowerCase())}.${left}`, { icon: r.skipped.length ? "warn" : "check", action: "Undo", onAction: () => { undoLayout(); } });
+  return true;
+}
+
+/**
+ * "Things I had" (state/recallBeside.ts): open one recorded view again, the thing found by what stood beside it. It opens
+ * as a new view beside the pane you are in (its kept site, note or file path; never page text), after an undo step, so
+ * "Undo" on the toast puts the panes back as they were. The same thing already on screen is only focused. False when the
+ * entry or its app is gone.
+ */
+export function openRecalledThing(id: string, index: number, now = Date.now()): boolean {
+  const e = recallRecord(now).entries.find((x) => x.id === id);
+  const v = e ? viewsOf(e)[index] : undefined;
+  if (!e || !v) { toast("That is no longer in your layout history.", { icon: "warn" }); return false; }
+  const label = thingLabel(v, recallAppName);
+  if (!appById.peek().get(v.appId)?.enabled) { toast(`${label} can't be opened here: its app is not installed.`, { icon: "warn" }); return false; }
+  const same = JSON.stringify(v.params ?? {});
+  const open = layout.peek().items.find((i) => i.appId === v.appId && i.viewId === v.viewId && JSON.stringify(recallParamsOf(i) ?? {}) === same);
+  if (open) { focusView(open.id); toast(`${label} is already open.`, { icon: "check" }); return true; }
+  const before = layout.peek();
+  recordLayout();
+  const opened = openView({ appId: v.appId, viewId: v.viewId, ...(v.params ? { params: { ...v.params } } : {}), placement: "beside", newInstance: true });
+  // Nothing changed on screen (it opened in a window of its own, or not at all): take back the undo step just added.
+  if (layout.peek() === before) { undoLayout(); return !!opened; }
+  toast(`Opened ${label}, from ${recallWhen(e.until, now).replace(/^(Today|Yesterday)/, (m) => m.toLowerCase())}.`, { icon: "check", action: "Undo", onAction: () => { undoLayout(); } });
   return true;
 }
 

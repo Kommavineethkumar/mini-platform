@@ -2,13 +2,13 @@
 // The engine pauses the page until each is answered (core/prompts.ts has the deadlines); every answer goes back through an op of
 // CONTRACT § 3.1.1. Nothing typed here is kept: the sign-in password lives in this component until it is sent.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Dialog, Field, Icon, MenuItem, Pill } from "@mini/kit";
+import { Button, Checkbox, Dialog, Field, Icon, MenuItem, Pill } from "@mini/kit";
 import { ASK_GUARD_MS, embeddedAsker, originLabel, originParts, permissionKey, permissionPhrase, permissionsPhrase, siteOfAddress, type AuthPrompt, type DialogPrompt, type FilePrompt, type PermissionPrompt, type TaskTab } from "../core/prompts";
-import { askWhereOn, forgetTaskAnswer, noteTaskAnswer, taskAnswersOf } from "../askWhere";
-import { ASK_ANCHOR_FRESH_MS, anchorLine, anchorTip, cardAt, engineAnswered, locateScript, measureScript, permissionsOfKey, readAnchor, readMeasured, readRenewed, type AskAnchor } from "../core/askAnchor";
+import { askWhereOn, dropOnceAnswer, forgetTaskAnswer, noteOnceAnswer, noteTaskAnswer, onceAnswersOf, taskAnswersOf } from "../askWhere";
+import { ASK_ANCHOR_FRESH_MS, anchorLine, askFromOf, askedFromLine, anchorTip, cardAt, engineAnswered, locateScript, measureScript, permissionsOfKey, readAnchor, readMeasured, readRenewed, type AskAnchor, type AskFrom } from "../core/askAnchor";
 import { keepPageMark, keptPageMark, noteYes } from "../askPageMarks";
 import { authHost } from "../core/url";
-import { grantFor, rememberAnswer, settlePrompt } from "../live";
+import { askedFromOf, grantFor, rememberAnswer, settlePrompt } from "../live";
 import { wv, type AnchorArgs } from "../webview";
 import { mini } from "../mini";
 import { useOcclusion } from "../tabActions";
@@ -16,7 +16,7 @@ import { useOcclusion } from "../tabActions";
 /** "Sam's task is waiting for you" line for a prompt an agent run handed to the person. */
 const waitingLine = (p: { waiting?: { label: string } }) => (p.waiting ? <span class="muted"> · {p.waiting.label} is waiting for your answer</span> : null);
 
-const failed = (what: string) => (e: unknown) => mini.ui.toast(`${what} ${(e as Error).message ? `(${(e as Error).message})` : ""}`.trim());
+const failed = (what: string) => (e: unknown) => mini.ui.toastError(`${what} ${(e as Error).message ? `(${(e as Error).message})` : ""}`.trim());
 
 /**
  * A page asks for a permission (location, camera, notifications …). Shown as a bar above the page, in the Browser's own UI. With the
@@ -44,7 +44,7 @@ function PermissionBarClassic({ prompt, extra, privateTab, profile, canRemember 
     <div class="prompt-bar" role="alertdialog" aria-label="Permission request">
       <span class="prompt-ic"><Icon name="shield" size={15} /></span>
       <span class="prompt-t"><b>{originLabel(prompt.origin)}</b> wants to {permissionPhrase(prompt.permission)}{waitingLine(prompt)}{extra > 0 && <span class="muted"> · {extra} more waiting</span>}</span>
-      {canRemember && <label class="prompt-rem"><input type="checkbox" checked={remember} onChange={(e) => setRemember((e.target as HTMLInputElement).checked)} />Remember for this site</label>}
+      {canRemember && <div class="prompt-rem"><Checkbox checked={remember} onChange={setRemember} label="Remember for this site" /></div>}
       <Button size="sm" onClick={() => void answer(false)}>Block</Button>
       <Button size="sm" kind="primary" onClick={() => void answer(true)}>Allow</Button>
     </div>
@@ -180,6 +180,9 @@ export function AskWhere({ prompt, extra, tab, privateTab = false, evalPage, anc
     const t = setTimeout(() => { armedRef.current = true; setArmed(true); }, ASK_GUARD_MS);
     return () => clearTimeout(t);
   }, []);
+  // What the card says about where the request came from, as of the latest draw (Escape's handler was bound at the first one).
+  const fromRef = useRef<AskFrom | undefined>(undefined);
+  fromRef.current = askFromOf(at.anchor, framed?.frame ?? null, !!taskTab.agent);
   const answer = async (a: AskAnswer) => {
     if (done.current) return;
     if (a !== "deny" && !armedRef.current) return;
@@ -188,7 +191,10 @@ export function AskWhere({ prompt, extra, tab, privateTab = false, evalPage, anc
     // A yes leaves a small mark on the button that asked, for as long as the yes lasts (askPageMarks.ts); never on a private tab.
     // The task's answer is noted before the request settles, so the mark's task is already there when the outline turns into it.
     if (allow) noteYes(prompt.requestId, { scope: a === "task" ? "task" : "once", tabId: taskTab.id, url: taskTab.url, origin: prompt.origin, permission: permissionKey(prompt), private: privateTab });
-    if (a !== "once") noteTaskAnswer(taskTab, prompt.origin, permissionKey(prompt), a === "task" ? "allow" : "deny");
+    // Where it asked from goes with the answer, so site information can say it later (round eighteen). Only what the card showed.
+    const from = fromRef.current;
+    if (a !== "once") noteTaskAnswer(taskTab, prompt.origin, permissionKey(prompt), a === "task" ? "allow" : "deny", Date.now(), from);
+    else noteOnceAnswer(taskTab, prompt.origin, permissionKey(prompt), Date.now(), from);
     settlePrompt(prompt.requestId, ASK_OUTCOME[a]);
     await wv.answerPermission(prompt.wvId, prompt.requestId, allow).catch(failed("The page didn't get your answer."));
   };
@@ -234,39 +240,73 @@ export function AskWhere({ prompt, extra, tab, privateTab = false, evalPage, anc
 /**
  * Site information, with the Labs switch on: what was answered for this tab's task. "Stop allowing" takes a task's yes back; "Always
  * block" is the one place a lasting block is set from these answers (the person's own tabs only, as for remembered answers).
+ * Round eighteen: each answer says where on the page it asked from (the control just used or the embedded frame), and an Allow
+ * once on the person's own tab is listed too, until the page changes. A yes given once can't be stopped (the engines have no
+ * revoke), so it offers only to make the answer lasting, by the person's own press.
  */
 export function TaskPermissions({ tab, name }: { tab: { id: string; url: string; private: boolean; agent: boolean; profile?: string }; name: (permission: string) => string }) {
   if (!askWhereOn.value) return null;
   const rows = taskAnswersOf(tab.id);
-  if (rows.length === 0) return null;
+  const once = onceAnswersOf(tab.id);
+  if (rows.length === 0 && once.length === 0) return null;
   const canBlock = !tab.private && !tab.agent;
   const pageOrigin = (() => { try { return new URL(tab.url).origin; } catch { return ""; } })();
   // A lasting answer is kept for every permission the task's answer covers (camera and microphone), so each is listed under
-  // "Permissions you answered" and taken back there with Ask again.
-  const lasting = (origin: string, key: string, decision: "allow" | "deny") => {
-    for (const p of permissionsOfKey(key)) rememberAnswer(origin, p, decision, tab.profile);
+  // "Permissions you answered" and taken back there with Ask again. Where it asked from goes with it.
+  const lasting = (origin: string, key: string, decision: "allow" | "deny", from: AskFrom | undefined) => {
+    for (const p of permissionsOfKey(key)) rememberAnswer(origin, p, decision, tab.profile, from);
     forgetTaskAnswer(tab.id, origin, key);
+    dropOnceAnswer(tab.id, origin, key);
   };
+  const whatOf = (r: { origin: string; permission: string }) => `${r.permission.split("+").map(name).join(" and ")} for ${originLabel(r.origin)}`;
+  const fromLine = (f: AskFrom | undefined) => (f ? <span class="ask-from-line muted">{askedFromLine(f)}</span> : null);
   return (
     <div class="ask-task">
-      <div class="sec-title" style={{ padding: "0 0 var(--sp-1)" }}>For this task</div>
-      {rows.map((r) => {
-        const who = originLabel(r.origin);
-        const what = `${r.permission.split("+").map(name).join(" and ")} for ${who}`;
-        return (
-          <div key={`${r.origin}|${r.permission}`} class="perm-row">
-            <span class="t" title={r.origin}>{what}</span>
-            <Pill kind={r.decision === "allow" ? "ok" : "warn"}>{r.decision === "allow" ? "Allowed" : "Not this time"}</Pill>
-            {r.decision === "allow" && <Button size="sm" kind="ghost" label={`Stop allowing ${what}`} onClick={() => forgetTaskAnswer(tab.id, r.origin, r.permission)}>Stop</Button>}
-            {/* Always allow: only for the page's own origin, the one site information lists and can take back. */}
-            {canBlock && r.decision === "allow" && r.origin === pageOrigin && <Button size="sm" kind="ghost" label={`Always allow ${what}`} onClick={() => lasting(r.origin, r.permission, "allow")}>Always allow</Button>}
-            {canBlock && <Button size="sm" kind="ghost" label={`Always block ${what}`} onClick={() => lasting(r.origin, r.permission, "deny")}>Always block</Button>}
-          </div>
-        );
-      })}
-      <div class="ask-sub muted">These end when this tab closes or leaves {rows[0]!.site}.</div>
+      {rows.length > 0 && (
+        <>
+          <div class="sec-title" style={{ padding: "0 0 var(--sp-1)" }}>For this task</div>
+          {rows.map((r) => {
+            const what = whatOf(r);
+            return (
+              <div key={`${r.origin}|${r.permission}`} class="perm-row">
+                <span class="t" title={r.origin}>{what}{fromLine(r.from)}</span>
+                <Pill kind={r.decision === "allow" ? "ok" : "warn"}>{r.decision === "allow" ? "Allowed" : "Not this time"}</Pill>
+                {r.decision === "allow" && <Button size="sm" kind="ghost" label={`Stop allowing ${what}`} onClick={() => forgetTaskAnswer(tab.id, r.origin, r.permission)}>Stop</Button>}
+                {/* Always allow: only for the page's own origin, the one site information lists and can take back. */}
+                {canBlock && r.decision === "allow" && r.origin === pageOrigin && <Button size="sm" kind="ghost" label={`Always allow ${what}`} onClick={() => lasting(r.origin, r.permission, "allow", r.from)}>Always allow</Button>}
+                {canBlock && <Button size="sm" kind="ghost" label={`Always block ${what}`} onClick={() => lasting(r.origin, r.permission, "deny", r.from)}>Always block</Button>}
+              </div>
+            );
+          })}
+          <div class="ask-sub muted">These end when this tab closes or leaves {rows[0]?.site ?? ""}.</div>
+        </>
+      )}
+      {once.length > 0 && (
+        <>
+          <div class="sec-title" style={{ padding: rows.length > 0 ? "var(--sp-2) 0 var(--sp-1)" : "0 0 var(--sp-1)" }}>Allowed once on this page</div>
+          {once.map((r) => {
+            const what = whatOf(r);
+            return (
+              <div key={`once|${r.origin}|${r.permission}`} class="perm-row">
+                <span class="t" title={r.origin}>{what}{fromLine(r.from)}</span>
+                <Pill kind="ok">Once</Pill>
+                {canBlock && r.origin === pageOrigin && <Button size="sm" kind="ghost" label={`Always allow ${what}`} onClick={() => lasting(r.origin, r.permission, "allow", r.from)}>Always allow</Button>}
+                {canBlock && <Button size="sm" kind="ghost" label={`Always block ${what}`} onClick={() => lasting(r.origin, r.permission, "deny", r.from)}>Always block</Button>}
+              </div>
+            );
+          })}
+          <div class="ask-sub muted">A yes given once can't be taken back. The site asks again next time.</div>
+        </>
+      )}
     </div>
   );
+}
+
+/** Site information's "Permissions you answered", with the Labs switch on: where a remembered answer asked from, when it was kept. */
+export function AskedFromNote({ origin, permission, profile }: { origin: string; permission: string; profile?: string }) {
+  if (!askWhereOn.value) return null;
+  const f = askedFromOf(origin, permission, profile);
+  return f ? <span class="ask-from-line muted">{askedFromLine(f)}</span> : null;
 }
 
 const bareHost = (h: string) => h.replace(/:\d+$/, "");

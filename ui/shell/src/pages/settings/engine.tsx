@@ -97,7 +97,7 @@ export function Engine(props: PageProps) {
             <SettingGroup id="engine-default" data-testid="engine-current">
               <Setting id="default-engine" title="Default engine for new tabs" sub={now ? engineTitle(now, platform()) : "Built-in"}
                 help="One profile is shared by every engine: tabs, history, bookmarks and passwords stay in Mini, and cookies are carried across when you switch."
-                control={now && startProblem(now) ? <Pill kind="warn">Cannot start</Pill> : <Pill kind="ok" dot>Active</Pill>} />
+                control={now && startProblem(now) ? <Pill kind="warn">Cannot start</Pill> : now && !now.available ? <Pill kind="neutral">Not available</Pill> : <Pill kind="ok" dot>Active</Pill>} />
             </SettingGroup>
             {now && startProblem(now) && (
               <div class="card" role="alert" data-testid="engine-current-problem" style={{ padding: "var(--sp-3) var(--sp-4)", display: "flex", flexDirection: "column", gap: "var(--sp-2)", borderColor: "var(--warn-ink)" }}>

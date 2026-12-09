@@ -2,7 +2,7 @@
 // attention (a request waiting, an app's alert, a long task that finished). Off by default; the first time it is turned on the
 // system may ask for permission. The words and decisions are in state/notificationsLogic.ts; the host decides what is true.
 import { useEffect } from "preact/hooks";
-import { Button, ErrorNote, Locked, Section, Toggle, textPx } from "@mini/kit";
+import { Button, ErrorNote, Locked, Toggle, textPx } from "@mini/kit";
 import { api } from "../../api/client";
 import { apps, eventTaps } from "../../state/store";
 import { APPS_KEY, DETAILS_KEY, DND_MIRROR_KEY, ENABLED_KEY, NOT_DESKTOP, ORG_DETAILS_LOCKED, WHAT_IS_SENT, appRows, appsPatch, notificationsOf, patchFor, platformLine } from "../../state/notificationsLogic";
@@ -10,7 +10,7 @@ import { useAction, useLoad } from "../common/hooks";
 import { ErrorState } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { TopbarAlerts } from "./TopbarAlerts";
-import { Setting, SettingGroup } from "./SettingsUi";
+import { SectionHead, Setting, SettingGroup } from "./SettingsUi";
 
 export function Notifications(props: PageProps) {
   const load = useLoad(async () => notificationsOf(await api.notifications()), []);
@@ -41,7 +41,8 @@ export function Notifications(props: PageProps) {
   const off = !info?.supported;
 
   return (
-    <Section title="Notifications" sub="Hear about what needs you when Mini is not in front of you">
+    <>
+      <SectionHead title="Notifications" sub="Hear about what needs you when Mini is not in front of you" />
       {/* STA-14: settings Mini could not read are not drawn as "Off". */}
       {!info && load.error ? <ErrorState error={load.error} cause={load.cause} onRetry={load.reload} title="Mini cannot read its notification settings" safe="Your notification settings were not changed." /> : <>
       <SettingGroup id="notifications">
@@ -80,6 +81,6 @@ export function Notifications(props: PageProps) {
       </>}
       <TopbarAlerts />
       <ErrorNote error={act.error ?? (info ? load.error : undefined)} />
-    </Section>
+    </>
   );
 }

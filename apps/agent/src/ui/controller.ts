@@ -72,7 +72,7 @@ import type { ChangeSetActionResult, ChangeSetDeps } from "./changeSetActions";
 import type { Address, GitDiff, GitStatus } from "@mini/types";
 import { reviewRequest } from "./askBridge";
 import { readOnDisk, worldAt, type DiskRead, type WorldAt, type WorldCache, type WorldCut } from "../core/replay-world";
-import { forgetRewind, parseReplayLaunch, previewReplay, replayLocked, replayOn, replayStepIn, rewindToMessage, undoRewind, type ReplayHost, type ReplayPreview, type RewindOutcome, type UndoOutcome } from "./replayModel";
+import { forgetRewind, parseReplayLaunch, previewReplay, replayLocked, replayOn, replayStepIn, rewindToMessage, undoRewind, type ReplayHost, type ReplayPreview, type RewindChoice, type RewindOutcome, type UndoOutcome } from "./replayModel";
 import type { ChangeScope } from "./changes";
 import { validBranch, worktreeBranchName, worktreeConversation } from "../core/worktree";
 import { liveWashes, rootRunId, sentRecipients, stainItems, stainOn, takeBackWash, unwashValue, vouchValue, washKey, washValue, type KnownRecipients, type VouchSaid, type WashEntry, type WashRecord } from "../core/stain-wash";
@@ -350,6 +350,7 @@ export class Controller {
     this.selWorkspace = workspace;
     this.progressPreviewScope = this.graphContextKey();
     const platform = createUiPlatform({ mini, token: init.token, hostUrl: init.hostUrl, onEvent: (e) => this.onEvent(e), onBudget: (q, signal) => this.askBudget(q, signal), mail: this.mailPort });
+    platform.stainWashes = (runId) => this.stainRecord(runId);
     this.platform = platform;
     this.store = new AgentStore(platform.store, {
       candidateKeys: (words) => indexedSearchKeys(mini, "conversations", words, workspace),
@@ -442,6 +443,8 @@ export class Controller {
       model: pm.model,
       research: this.state.research,
       labsStain: cfg.labsStain,
+      // Labs (Wake me later): a bot's run here may set its next one; the host takes the change at once
+      ...(cfg.labsWakeLater ? { labsWakeLater: true, onBotWakesChanged: async () => { await registerBotSchedules(this.mini); } } : {}),
       fanoutConcurrency: cfg.fanoutConcurrency,
       maxSteps: this.maxSteps(),
       thinking: this.state.thinking,
@@ -4176,9 +4179,12 @@ export class Controller {
     return previewReplay(this.replayHost(), itemId);
   }
 
-  /** Rewind to just before message `itemId`: later turns are set aside as a branch and their files put back. */
-  rewindToMessage(itemId: string): Promise<RewindOutcome> {
-    return rewindToMessage(this.replayHost(), itemId);
+  /**
+   * Rewind to just before message `itemId`: later turns are set aside as a branch and their files put back, except the
+   * ones the person chose to keep as they are (`choice.keep`).
+   */
+  rewindToMessage(itemId: string, choice?: RewindChoice): Promise<RewindOutcome> {
+    return rewindToMessage(this.replayHost(), itemId, choice);
   }
 
   /** Take the last rewind back (until a message is sent): the turns it set aside and the files as the runs left them. */
@@ -5141,6 +5147,8 @@ export class Controller {
   turnOnSchedule(...a: Parameters<BotActions["turnOnSchedule"]>) { return this.bots((b) => b.turnOnSchedule(...a)); }
   getBotState(convId: string) { return this.bots((b) => b.getBotState(convId)); }
   clearBotState(convId: string) { return this.bots((b) => b.clearBotState(convId)); }
+  getBotWakes(convId: string) { return this.bots((b) => b.getBotWakes(convId)); }
+  cancelBotWake(convId: string, id: string) { return this.bots((b) => b.cancelBotWake(convId, id)); }
   saveRecipe(...a: Parameters<BotActions["saveRecipe"]>) { return this.bots((b) => b.saveRecipe(...a)); }
 
   // ---------------------------------------------------------------- runs of other chats (H3)

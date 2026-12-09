@@ -352,7 +352,11 @@ export interface InvokeRequest {
   stain?: TrustStain;
 }
 /** `from`: 1 to 8 lower-case hosts the stained text came from; `to`: the site it would reach. Also on a request as `detail.stain`. */
-export interface TrustStain { from: string[]; to?: string }
+/**
+ * A stained call (Labs: Stain): its input carries text from the sites `from` that would reach `to`. `washed` (Mini's Agent
+ * only) counts the marked values the person washed earlier in the run; the host's card says so, and offers no more.
+ */
+export interface TrustStain { from: string[]; to?: string; washed?: { count: number; of: number } }
 export type InvokeResponse =
   | { status: "ok"; output: unknown; invocation: string }
   | { status: "pending"; request: string; expiresAt: number; invocation: string }
@@ -723,6 +727,10 @@ export type BridgeMessage =
   // shell → app frames (never native pages): Increase contrast for this app, "more" or null (follow the system). Sent after
   // `init` when "more" and on every change; the SDK sets or removes `data-contrast="more"` on the root. Older shells never send it.
   | { mini: 1; type: "contrast"; contrast: "more" | null }
+  // shell → app frames (never native pages): Text size as a multiplier (0.75-1.6, null for the design size), Compact density
+  // and Reduce transparency (null for comfortable and for following the system). Sent after `init` when any is not the
+  // default and on every change; the SDK writes `--text-scale`, `data-density` and `data-transparency` on the root.
+  | { mini: 1; type: "appearance"; textScale: number | null; density: "compact" | null; transparency: "reduced" | null }
   // shell → app frames (never native pages): the tokens of the theme pack chosen in Mini, for the current theme, or null for
   // Mini's own colours. Sent after `init` when a pack is on and on every change; each message replaces the last. The SDK keeps
   // only kit surface, text and radius names and a pack's own `x-` names, with plain colours and px lengths. Older shells never send it.
@@ -839,6 +847,9 @@ export type BridgeMessage =
   | { mini: 1; type: "collab.mode"; mode: "personal" | "team" }
   // app → shell: speak through the shell's screen-reader live region (at most 200 characters, one per 500 ms per frame).
   | { mini: 1; type: "announce"; text: string; priority?: "polite" | "assertive" }
+  // app → shell: the page threw after it loaded (an uncaught error or an unhandled rejection, runtime-sent, at most three a document).
+  // `blank`: the page has nothing left on it. The shell offers a Reload, or its error state when blank.
+  | { mini: 1; type: "app.error"; kind: "error" | "rejection"; blank: boolean; message: string }
   // App links (docs/INTEGRATION.md): provider/consumer handshake, state and signal stream, calls. Always through the shell.
   | { mini: 1; type: "link.hello"; link: string; role: "provider"; version: string; features?: string[] }
   | { mini: 1; type: "link.hello"; link: string; role: "consumer"; range: string; features?: string[] }

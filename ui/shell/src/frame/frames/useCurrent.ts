@@ -5,6 +5,8 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { keyOf, type SbEntry } from "../../state/sidebarModel";
 import { sidebarCommand } from "../sidebar/commands";
+import { columnSlots, dockOf } from "../../state/layout";
+import { focused, layout } from "../../state/store";
 
 /** How long a press that worked waits for the store to follow before the store's current shows again. */
 const SETTLE_MS = 1500;
@@ -31,9 +33,32 @@ export function shownCurrent(p: Pressed | null, keys: readonly string[], storeKe
   return p && keys.includes(p.key) ? p.key : storeKey;
 }
 
+/**
+ * The store's current row: the one marked `selected`, else the app's active row when the app in focus is on screen in exactly
+ * one pane and no other pane on screen claims that row. The second case covers a row whose `ownerInstance` names a view that is
+ * gone (a pane closed or replaced since the app last published): the active row can only be in the one pane showing the app.
+ */
+export function storeCurrent(rows: readonly SbEntry[], appId: string | null, onScreen: readonly { id: string; appId: string }[]): SbEntry | undefined {
+  const selected = rows.find((e) => e.selected);
+  if (selected || !appId) return selected;
+  const mine = onScreen.filter((it) => it.appId === appId);
+  const only = mine[0];
+  if (mine.length !== 1 || !only) return undefined;
+  const ids = new Set(onScreen.map((it) => it.id));
+  return rows.find((e) => e.appId === appId && e.state?.active && (!e.ownerInstance || e.ownerInstance === only.id || !ids.has(e.ownerInstance)));
+}
+
+const onScreenItems = (): { id: string; appId: string }[] => {
+  const l = layout.value;
+  const dock = dockOf(l);
+  const items = [...columnSlots(l), dock].filter((it): it is NonNullable<typeof it> => !!it);
+  const f = focused.value;
+  return f && !items.some((it) => it.id === f.id) ? [...items, f] : items;
+};
+
 /** The current row among `rows` (the store's selection, or a press on its way) and the press itself. */
 export function useOptimisticCurrent(rows: readonly SbEntry[], appId: string | null): { currentKey: string | null; activate(e: SbEntry): Promise<void> } {
-  const selected = rows.find((e) => e.selected);
+  const selected = storeCurrent(rows, appId, onScreenItems());
   const storeKey = selected ? keyOf(selected) : null;
   const [pressed, setPressed] = useState<Pressed | null>(null);
   const seq = useRef(0);

@@ -259,6 +259,8 @@ it("groups equal project names by workspace identity and keeps pinned first", as
   await act(() => { select.value = select.options[1].value; select.dispatchEvent(new Event("change", { bubbles: true })); });
   expect(root.textContent).toContain("A");
   expect([...root.querySelectorAll(".conv-open .t")].map((n) => n.textContent)).toEqual(["A"]);
+  // A title cut short with an ellipsis in a narrow list still reads in full on hover.
+  expect([...root.querySelectorAll(".conv-open .t")].map((n) => n.getAttribute("title"))).toEqual(["A"]);
   expect([...root.querySelectorAll(".list-head")].map((n) => n.textContent)).toEqual(["Same"]);
   await act(() => render(<ConvList c={c} s={{ ...s, chatFilter: "running", search: { query: "match", hits: s.convs.map((x) => ({ id: x.id, title: x.title })) } }} />, root));
   expect(root.querySelectorAll(".hit")).toHaveLength(0);

@@ -2,7 +2,7 @@
 // found nothing, and the calm banner that shows only when something is stuck. Kit sheets, plain words, safe defaults.
 // The Studio itself is a master-detail view: every bot on the left, the picked bot's Profile, Behaviour, Automation,
 // Test and Activity on the right.
-import { Banner, Button, Checkbox, Chip, EmptyPanel, Icon, IconButton, LinkButton, Radio, Segmented, Select, Sheet, Spinner, Tabs, Tile, Toggle, useFieldId } from "@mini/kit";
+import { Banner, Button, Checkbox, Chip, EmptyPanel, Icon, IconButton, LinkButton, Radio, Segmented, Select, Sheet, Spinner, NumberField, Tabs, Tile, TimeField, Toggle, useFieldId } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { BOT_BOUNDS, BOT_LIMITS, DEFAULT_CIRCUIT_THRESHOLD, type BotBound } from "../core/bot-limits";
 import { personaPrompt } from "../core/prompt";
@@ -10,6 +10,7 @@ import { parseModelKey } from "../core/tools";
 import { BotFace } from "./BotFace";
 import { deadLetterEvidence, sameDeadLetterEvidence, type DeadLetterEvidence, type IdempotencyEntry, type IdempotencyRecovery } from "../core/bot-engine";
 import type { ReconcileLogEntry } from "../core/store";
+import type { BotWake } from "../core/bot-wakes";
 import type { BotHandoffRule, BotTrigger, BotTriggerKind, Conversation, ConversationSummary, DeadLetterEntry, Mode, RunSummary, Thinking } from "../core/types";
 import { ALL_BLUEPRINTS, MODE_CHOICES, accessLine, configOf, lockChecks, quietLine, reconcileLine, recoveryView, scheduleFromDraft, stampText, whenText, type BotConfig, type ScheduleDraft } from "./bot";
 import { dur, kTokens, openRun, openView } from "./common";
@@ -202,16 +203,12 @@ const TRIGGER_KIND: Record<BotTriggerKind, string> = { schedule: "Schedule", eve
 const HANDOFF_ON: Record<BotHandoffRule["on"], string> = { always: "On finish", escalation: "On escalation", keyword: "On keyword", explicit: "When the bot decides" };
 
 function NumField({ label, value, bound, hint, placeholder, onChange }: { label: string; value: number | undefined; bound: BotBound; hint?: string; placeholder?: string; onChange: (v: number | undefined) => void }) {
-  const id = useFieldId("bs-num");
   const { min, max } = BOT_BOUNDS[bound];
   const off = value !== undefined && (!Number.isInteger(value) || value < min || value > max);
   return (
-    <div>
-      <label class="lbl" for={id}>{label}</label>
-      <input id={id} class="inp" type="number" inputMode="numeric" min={min} max={max} step={1} value={value ?? ""} placeholder={placeholder} aria-invalid={off || undefined} aria-describedby={hint ? `${id}-d` : undefined}
-        onInput={(e) => { const t = e.currentTarget.value.trim(); const n = Number(t); onChange(t && Number.isFinite(n) ? n : undefined); }} />
-      {hint && <div id={`${id}-d`} class="hint">{off ? `A whole number from ${min} to ${max.toLocaleString()}. ` : ""}{hint}</div>}
-    </div>
+    <NumberField label={label} min={min} max={max} step={1} steppers={false} value={value ?? null} placeholder={placeholder}
+      error={off ? `A whole number from ${min} to ${max.toLocaleString()}.` : undefined} hint={hint}
+      onInput={(v) => onChange(v === null ? undefined : v)} />
   );
 }
 
@@ -322,7 +319,7 @@ function BuilderTab({ c, s, conv, onSaved, onDirty }: { c: Controller; s: UiStat
           <IdentityFields {...fields} editing />
           <div>
             <div class="lbl">Tone preset</div>
-            <Segmented label="Tone preset" items={PERSONAS} value={persona} onChange={(v) => onChange({ persona: v })} />
+            <div class="ag-seg-fit"><Segmented label="Tone preset" items={PERSONAS} value={persona} onChange={(v) => onChange({ persona: v })} /></div>
             <div class="hint">{cfg.persona === "custom" || !cfg.persona ? "Custom: the tone lives in the instructions above." : personaPrompt(cfg.persona)}</div>
             {cfg.persona && <div class="bs-row"><Button size="sm" kind="ghost" icon="plus" disabled={hasSnippet || !snippet} onClick={insert}>{hasSnippet ? "Tone is in the instructions" : "Insert tone snippet"}</Button></div>}
           </div>
@@ -416,10 +413,10 @@ function ScheduleBuilder({ c, conv, onChanged }: { c: Controller; conv: Conversa
       <div class="bs-row">
         {kind === "every" ? (
           <>
-            <input class="inp bs-n" type="number" min={1} step={1} aria-label="Every" value={n} onInput={(e) => setN(e.currentTarget.value)} />
+            <NumberField ariaLabel="Every" min={1} step={1} steppers={false} value={n.trim() === "" || !Number.isFinite(Number(n)) ? null : Number(n)} onInput={(v) => setN(v === null ? "" : String(v))} />
             <Select ariaLabel="Unit" value={unit} options={[{ value: "minutes", label: "minutes" }, { value: "hours", label: "hours" }]} onChange={setUnit} />
           </>
-        ) : <input class="inp bs-time" type="time" aria-label="Time of day" value={at} onInput={(e) => setAt(e.currentTarget.value)} />}
+        ) : <TimeField ariaLabel="Time of day" value={at} onInput={setAt} />}
         {kind === "days" && (
           <div class="bs-days" role="group" aria-label="Days of the week">
             {DAYS.map((d, i) => <button type="button" class="bs-day" aria-pressed={days.includes(i)} onClick={() => setDays(days.includes(i) ? days.filter((x) => x !== i) : [...days, i])}>{d}</button>)}
@@ -550,6 +547,42 @@ function SchedulesCard({ conv, list, busy, edit }: { conv: Conversation; list: B
   );
 }
 
+/** Labs (Wake me later): the wake-ups the bot set itself, when each fires and what it noted, and a way to cancel each. */
+function WakeupsCard({ c, conv }: { c: Controller; conv: Conversation }) {
+  const [shown, setShown] = useState<{ on: boolean; list: BotWake[] } | undefined>();
+  const [reads, setReads] = useState(0);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let live = true;
+    // a stand-in controller (tests, older builds) without wake-ups shows nothing
+    if (typeof c.getBotWakes !== "function") return;
+    void c.getBotWakes(conv.id).then((v) => { if (live) setShown(v); }, (e) => { if (live) setError(errText(e)); });
+    return () => { live = false; };
+  }, [conv.id, reads]);
+  if (!shown?.on) return null;
+  const cancel = async (id: string) => {
+    setError("");
+    try { await c.cancelBotWake(conv.id, id); } catch (e) { setError(errText(e)); }
+    setReads((n) => n + 1);
+  };
+  return (
+    <section class="bs-card" aria-label="Wake-ups it set">
+      <div class="bs-card-title">Wake-ups it set</div>
+      {shown.list.length ? shown.list.map((w) => (
+        <div class="bs-handoff-row" key={w.id}>
+          <Icon name="clock" size={13} />
+          <span class="bd-text">
+            <span class="bd-t">{new Date(w.at).toLocaleString()}</span>
+            <span class="bd-s">{w.note}</span>
+          </span>
+          <IconButton icon="trash" label={`Cancel the wake-up at ${new Date(w.at).toLocaleString()}`} onClick={() => void cancel(w.id)} />
+        </div>
+      )) : <EmptyPanel size="compact" icon={null} title="No wake-ups waiting." body={<>{conv.title} can set its own next run while it works. It runs under the same rules and limits as its schedules.</>} />}
+      {error && <div role="alert" class="bs-error">{error}</div>}
+    </section>
+  );
+}
+
 const HOPS = [1, 2, 3].filter((x) => x >= BOT_BOUNDS.maxHops.min && x <= BOT_BOUNDS.maxHops.max).map((x) => ({ value: String(x), label: `${x} handoff${x === 1 ? "" : "s"} in a row` }));
 
 function HandoffsCard({ s, conv, list, busy, edit }: { s: UiState; conv: Conversation; list: BotHandoffRule[]; busy: boolean; edit: EditHandoffs }) {
@@ -645,6 +678,7 @@ function TriggersTab({ c, s, conv, onChanged, onDirty }: { c: Controller; s: UiS
       <div class="bs-grid">
         <ScheduleBuilder c={c} conv={conv} onChanged={onChanged} />
         <SchedulesCard conv={conv} list={triggers} busy={busy} edit={editTriggers} />
+        <WakeupsCard c={c} conv={conv} />
         {open ? <Responsibilities c={c} s={s} conv={conv} /> : (
           <section class="bs-card" aria-label="Responsibilities">
             <div class="bs-card-title">Responsibilities</div>
@@ -1091,7 +1125,7 @@ function BotStudioShell({ c, s, botId, tab, given, onSelect, onTab }: { c: Contr
                 <li key={b.id}>
                   <button type="button" class="bs-bot" aria-current={b.id === botId ? "true" : undefined} onClick={() => onSelect(b.id)}>
                     <BotFace s={s} bot={b} size="md" />
-                    <span class="bs-bot-text"><b>{b.title}</b><span>{b.botRole || "Assistant"}</span></span>
+                    <span class="bs-bot-text"><b title={b.title}>{b.title}</b><span>{b.botRole || "Assistant"}</span></span>
                     <span class={`bs-dot ${t.tone}`} role="img" aria-label={t.label} title={t.label} />
                   </button>
                 </li>

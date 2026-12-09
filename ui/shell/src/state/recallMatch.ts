@@ -84,7 +84,7 @@ const KINDS: readonly Kind[] = [
 const appTail = (appId: string) => appId.toLowerCase().split(".").pop() ?? appId;
 
 /** Words that only say "a layout" or join a sentence: never a clue, never counted against a result. */
-const FILLER = new Set([
+export const FILLER = new Set([
   "layout", "layouts", "i", "had", "have", "my", "setup", "split", "panes", "pane", "the", "a", "an", "with", "and", "in", "on", "from", "beside",
   "next", "to", "bring", "back", "arrangement", "one", "ones", "that", "where", "which", "was", "were", "is", "it", "open", "opened", "some", "of",
   "or", "at", "around", "about", "maybe", "think", "like", "for", "this", "last", "ago", "earlier", "time", "when", "there", "side", "by", "up",
@@ -346,11 +346,11 @@ export function describeWhen(t: number, now: number, locale?: string): string {
 // ------------------------------------------------------------------ matching names
 
 /** Something an entry can be named by: words, how strongly they count, how a result says it, and which pane it is. */
-interface Facet { words: string[]; weight: number; phrase: string; pane?: number }
+export interface Facet { words: string[]; weight: number; phrase: string; pane?: number }
 
 const TLD = new Set(["www", "com", "org", "net", "io", "dev", "app", "co", "uk", "de", "html", "htm", "test", "localhost"]);
 /** The words a view's kept params can be found by: a site's name, a file's name and its kind. */
-function paramFacets(v: RecallView, pane: number): Facet[] {
+export function paramFacets(v: RecallView, pane: number): Facet[] {
   const out: Facet[] = [];
   for (const val of Object.values(v.params ?? {})) {
     if (typeof val !== "string" || val.length < 3) continue;
@@ -373,18 +373,19 @@ function paramFacets(v: RecallView, pane: number): Facet[] {
 }
 const decodeSafe = (s: string) => { try { return decodeURIComponent(s); } catch { return s; } };
 
+/** Everything one view can be found by: its app (name, misspelled, a kind of thing), its view, and a kept site or file. */
+export function viewFacets(v: RecallView, pane: number, appName: AppName = keepName): Facet[] {
+  const name = appName(v.appId, v.app) || v.app || v.appId;
+  const tail = appTail(v.appId);
+  const out: Facet[] = [{ words: [...new Set([...wordsOf(name), ...wordsOf(v.app), ...wordsOf(tail)])], weight: 1, phrase: name, pane }];
+  if (v.viewId !== "main") out.push({ words: wordsOf(v.viewId), weight: 0.9, phrase: name, pane });
+  for (const k of KINDS) if (k.apps.includes(tail) || k.apps.includes(name.toLowerCase())) out.push({ words: [...k.words], weight: 0.9, phrase: k.phrase ?? name, pane });
+  out.push(...paramFacets(v, pane));
+  return out;
+}
 /** Everything entry `e` can be found by. Views are numbered left to right, then the dock. */
 function facetsOf(e: RecallEntry, appName: AppName): Facet[] {
-  const views = viewsOf(e);
-  const out: Facet[] = [];
-  views.forEach((v, pane) => {
-    const name = appName(v.appId, v.app) || v.app || v.appId;
-    const tail = appTail(v.appId);
-    out.push({ words: [...new Set([...wordsOf(name), ...wordsOf(v.app), ...wordsOf(tail)])], weight: 1, phrase: name, pane });
-    if (v.viewId !== "main") out.push({ words: wordsOf(v.viewId), weight: 0.9, phrase: name, pane });
-    for (const k of KINDS) if (k.apps.includes(tail) || k.apps.includes(name.toLowerCase())) out.push({ words: [...k.words], weight: 0.9, phrase: k.phrase ?? name, pane });
-    out.push(...paramFacets(v, pane));
-  });
+  const out: Facet[] = viewsOf(e).flatMap((v, pane) => viewFacets(v, pane, appName));
   if (e.room) out.push({ words: wordsOf(e.room), weight: 1, phrase: `room ${e.room}` });
   if (e.workspaceName) out.push({ words: wordsOf(e.workspaceName), weight: 1, phrase: e.workspaceName });
   return out;
@@ -394,7 +395,7 @@ export function viewsOf(e: Pick<RecallEntry, "panes" | "dock">): RecallView[] {
   return [...[...e.panes].sort((a, b) => a.col - b.col), ...(e.dock ? [e.dock] : [])];
 }
 
-function bestFacet(tok: string, facets: readonly Facet[]): { score: number; f?: Facet } {
+export function bestFacet(tok: string, facets: readonly Facet[]): { score: number; f?: Facet } {
   let score = 0, f: Facet | undefined;
   for (const x of facets) {
     let s = 0;

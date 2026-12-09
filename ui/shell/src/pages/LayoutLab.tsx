@@ -140,7 +140,12 @@ export function LayoutLab() {
         {!peers.length && <p>No other windows are open. Tear off a view to move it between windows.</p>}
       </section>
 
-      <div class="lab-demo" aria-hidden="true"><div class="a" style={{ width: `${first}%` }} /></div>
+      {columns(layout.value).length >= 2 && (
+        <figure class="lab-demo-wrap">
+          <figcaption class="muted">First pane takes {first}% of the width. Drag the divider between panes to change it.</figcaption>
+          <div class="lab-demo" role="img" aria-label={`First pane ${first}% of the width`}><div class="a" style={{ width: `${first}%` }} /></div>
+        </figure>
+      )}
 
       <ol class="lab-steps" aria-label={`Layout tour, ${count} of ${LAB_STEPS.length} done`}>
         {LAB_STEPS.map((s, i) => {

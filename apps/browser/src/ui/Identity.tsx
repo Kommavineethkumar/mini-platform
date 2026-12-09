@@ -3,7 +3,7 @@
 // site state is kept, lets the person pick (mouse or keyboard) the profile new tabs open in, add a profile for a Portal
 // project, and clear one project profile alone. The deep-link dialog asks when a link names a project with no profile here.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Dialog, Icon, ListRow, MenuItem, MenuSep } from "@mini/kit";
+import { Button, Checkbox, Dialog, Icon, ListRow, MenuItem, MenuSep } from "@mini/kit";
 import { Popup } from "./common";
 import { identityOf, labelOf, pickerChoices, pickerKey, sameIdentity, storeOf, type Identity, type PickerState } from "../core/identity";
 import type { Tab } from "../core/types";
@@ -193,7 +193,8 @@ function ClearProfileReview({ profileKey, onClose }: { profileKey: string; onClo
   const l = labelOf({ kind: "project", key: profileKey }, profiles.value);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const remove = useRef<HTMLInputElement>(null);
+  const [remove, setRemove] = useState(false);
+  const removeBox = useRef<HTMLInputElement | null>(null);
   const live = useRef(false);
   const pending = useRef(false);
   useLayoutEffect(() => {
@@ -206,7 +207,7 @@ function ClearProfileReview({ profileKey, onClose }: { profileKey: string; onClo
     pending.current = true;
     setBusy(true); setError(null);
     try {
-      const r = await clearProfile(profileKey, { remove: remove.current?.checked === true });
+      const r = await clearProfile(profileKey, { remove: removeBox.current?.checked === true });
       if (!live.current) return;
       quietToast(`${l.label} was cleared${r.closed ? `; ${r.closed} ${r.closed === 1 ? "tab" : "tabs"} closed` : ""}.`);
       onClose();
@@ -221,7 +222,7 @@ function ClearProfileReview({ profileKey, onClose }: { profileKey: string; onClo
     <Dialog title={`Clear ${l.label}?`} width={460} onClose={close}
       sub="Its tabs close, and its sign-ins, cookies, site data, remembered permissions and history are deleted. Your personal profile, the agent's and other projects are not touched."
       footer={<><Button disabled={busy} onClick={close}>Cancel</Button><Button kind="danger" disabled={busy || l.missing} onClick={() => void go()}>Clear profile</Button></>}>
-      <label class="id-row"><input ref={remove} type="checkbox" disabled={busy} /> Also remove the profile from this computer</label>
+      <div class="id-row"><Checkbox checked={remove} onChange={setRemove} inputRef={(el) => { removeBox.current = el; }} disabled={busy} label="Also remove the profile from this computer" /></div>
       {error && <p class="err" role="alert">{error}</p>}
     </Dialog>
   );

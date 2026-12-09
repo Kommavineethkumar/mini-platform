@@ -449,7 +449,7 @@ pub fn catalog_items(
         // newest first; absent when none is blocked, so an older host sees the same entry as before
         if let Some(b) = blocked.get(&p.id) {
             let mut list: Vec<(&String, &i64)> = b.iter().collect();
-            list.sort_by(|a, b| semver_of(b.0).cmp(&semver_of(a.0)));
+            list.sort_by_key(|a| std::cmp::Reverse(semver_of(a.0)));
             item["blockedVersions"] = list.into_iter().map(|(v, at)| json!({"version": v, "blockedAt": at})).collect();
         }
         // only where the caller should see the rollout; elsewhere the entry is the same as without one

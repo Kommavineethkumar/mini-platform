@@ -1,24 +1,24 @@
 import type { Actor, AudienceContext, CapabilityAvailability, Context, RoomContext, HostStatus, InvokeResponse, MiniEvent, MiniError, OrgPolicyInfo, RedactedWidget, RequestStatus, Slot, TrustStain, WidgetSurface } from "@mini/types";
 import { audiencePolicyOf, redactWidgetOutput } from "@mini/types/redaction";
-import { Bridge, BridgeEnv, windowEnv } from "./bridge";
-import { makeActivity, makeFs, makeKv, makeModel, makeNet, makeNotify, makePortal, makeVault, CapCaller } from "./caps";
+import { Bridge, type BridgeEnv, windowEnv } from "./bridge";
+import { makeActivity, makeFs, makeKv, makeModel, makeNet, makeNotify, makePortal, makeVault, type CapCaller } from "./caps";
 import { makeCondense } from "./condense";
-import { EventsSocket, MultiplexedEvents, type EventBus, WSCtor } from "./events";
+import { EventsSocket, MultiplexedEvents, type EventBus, type WSCtor } from "./events";
 import { MiniApiError, toMiniError } from "./errors";
-import { FetchLike, HostClient, errorFrom, isHostPath, readJson } from "./http";
+import { type FetchLike, HostClient, errorFrom, isHostPath, readJson } from "./http";
 import { makePty } from "./pty";
 import { makeGit } from "./git";
-import { Envelope, InitInfo, Material, SLOTS, Theme, isRecord, parseAccentColor, parseContrast, parsePackFrame, parsePackLayout, parsePackTokens } from "./protocol";
+import { type Envelope, type InitInfo, type Material, SLOTS, type Theme, isRecord, parseAccentColor, parseContrast, parseDensity, parsePackFrame, parsePackLayout, parsePackTokens, parseTextScale, parseTransparency } from "./protocol";
 import type { ActionMap } from "./worker";
 import { sseEvents } from "./sse";
-import { makeUi, MiniUi } from "./ui";
+import { makeUi, type MiniUi } from "./ui";
 import { makeIsland } from "./island";
 import { makeGlass } from "./glass";
 import { makePoint } from "./pointParts";
 import { makeDuplicate } from "./viewDuplicate";
 import { installSeamLift, makeSeam, type SeamUi } from "./seam";
 import { makeSurface } from "./oneSurface";
-import { Bounds, makeWebview } from "./webview";
+import { type Bounds, makeWebview } from "./webview";
 import { makeSidebar, sidebarCommandOf } from "./sidebar";
 import { intentOf, makeIntents, type IntentDelivery } from "./intents";
 import { makeStatus } from "./status";
@@ -33,6 +33,7 @@ import type { LayoutEditConnection } from "./layoutEdit";
 import { notifyLifecycle, setLifecycle } from "./lifecycle";
 import { installSelection } from "./selection";
 import { installShellKeys } from "./shellKeys";
+import { installFaultReporter } from "./faults";
 import { makeCaptureArea, type CaptureAreaUi } from "./capture";
 
 export interface MiniEventMap {
@@ -141,7 +142,7 @@ export interface MiniEnv {
   WebSocket?: WSCtor;
   /**
    * Element receiving the `dark` class, the `data-material` attribute, the shell's accent and `data-contrast`, and from a
-   * 1-shot `init` the kit's `data-motion` and `data-frame` (default `document.documentElement`).
+   * 1-shot `init` the kit's `data-motion` and `data-frame-hidden` (default `document.documentElement`).
    */
   root?: {
     classList: { toggle(c: string, on?: boolean): unknown };
@@ -186,6 +187,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
   let stopSeamLift: (() => void) | null = null;
   let stopSeamDrops: (() => void) | null = null;
   let stopShellKeys: (() => void) | null = null;
+  let stopFaults: (() => void) | null = null;
   /** Settles the first time `ready()` succeeds: what waits for the host without starting the handshake itself. */
   let markReady!: () => void;
   const readied = new Promise<void>((r) => { markReady = r; });
@@ -231,12 +233,15 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
   function applyAccent(m: Envelope) {
     const style = getEnv().root?.style;
     if (!style || typeof style.setProperty !== "function") return;
-    if (m.accent === null) { for (const p of [...ACCENT_PROPS, "--on-accent"]) style.removeProperty(p); return; }
+    if (m.accent === null) { for (const p of [...ACCENT_PROPS, "--on-accent", "--accent-fill"]) style.removeProperty(p); return; }
     const c = parseAccentColor(m.accent);
     if (!c) return;
     for (const p of ACCENT_PROPS) style.setProperty(p, c);
+    // An accent sent with its ink is a pair the shell checked (4.5:1), so text sits on that accent as it is. Without one,
+    // the kit works out both: white ink on the accent deepened as far as white needs (tokens.css --accent-fill).
     const on = parseAccentColor(m.onAccent);
-    if (on) style.setProperty("--on-accent", on); else style.removeProperty("--on-accent");
+    if (on) { style.setProperty("--on-accent", on); style.setProperty("--accent-fill", c); }
+    else { style.removeProperty("--on-accent"); style.removeProperty("--accent-fill"); }
   }
 
   /**
@@ -249,6 +254,28 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     const c = parseContrast(m.contrast);
     if (!root || c === undefined || typeof root.setAttribute !== "function" || typeof root.removeAttribute !== "function") return;
     if (c === "more") root.setAttribute("data-contrast", "more"); else root.removeAttribute("data-contrast");
+  }
+
+  /**
+   * Text size, density and Reduce transparency chosen in the shell (CONTRACT § 5 `appearance`): `textScale` is written as
+   * `--text-scale` on the root (the kit's type tokens are multiples of it), `density: "compact"` as `data-density="compact"`
+   * and `transparency: "reduced"` as `data-transparency="reduced"`, the attributes the kit reads; null removes each, so the
+   * design size, comfortable density and the system's own transparency setting stand. A field that is absent or not one of
+   * those values leaves what the root has.
+   */
+  function applyAppearance(m: Envelope) {
+    const root = getEnv().root;
+    if (!root) return;
+    const style = root.style;
+    const scale = parseTextScale(m.textScale);
+    if (scale !== undefined && style && typeof style.setProperty === "function") {
+      if (scale === null || scale === 1) style.removeProperty("--text-scale"); else style.setProperty("--text-scale", String(scale));
+    }
+    if (typeof root.setAttribute !== "function" || typeof root.removeAttribute !== "function") return;
+    const d = parseDensity(m.density);
+    if (d === "compact") root.setAttribute("data-density", "compact"); else if (d === null) root.removeAttribute("data-density");
+    const t = parseTransparency(m.transparency);
+    if (t === "reduced") root.setAttribute("data-transparency", "reduced"); else if (t === null) root.removeAttribute("data-transparency");
   }
 
   /**
@@ -303,13 +330,14 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
   function applyInitBundle(m: Envelope) {
     if ("accent" in m) applyAccent(m);
     if ("contrast" in m) applyContrast(m);
+    if ("textScale" in m || "density" in m || "transparency" in m) applyAppearance(m);
     if ("packTokens" in m) applyPack({ ...m, tokens: m.packTokens, layout: m.packLayout });
-    // The kit reads these two attributes (`data-motion`, `data-frame`); it sets them itself from `motion` and `visibility` messages.
+    // The kit reads these two attributes (`data-motion`, `data-frame-hidden`); it sets and clears them itself from `motion` and `visibility` messages.
     const root = getEnv().root;
     if (root && typeof root.setAttribute === "function" && typeof root.removeAttribute === "function") {
       if (m.motion === "full" || m.motion === "reduced") root.setAttribute("data-motion", m.motion);
       else if (m.motion === "system") root.removeAttribute("data-motion");
-      if (m.visible === false) root.setAttribute("data-frame", "hidden");
+      if (m.visible === false) root.setAttribute("data-frame-hidden", "");
     }
     if (m.layoutOverrides !== undefined) layoutEdit?.runtime.handle({ type: "layoutEdit.apply", overrides: m.layoutOverrides } as LayoutEditToApp);
     if (typeof m.eventsConnected === "boolean") muxEvents?.setConnected(m.eventsConnected);
@@ -560,6 +588,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       // On before the handshake: a shell that does not bundle them into `init` posts `accent`, `contrast` and `pack` right behind it, and they need nothing from `init`.
       bridge.on("accent", applyAccent);
       bridge.on("contrast", applyContrast);
+      bridge.on("appearance", applyAppearance);
       bridge.on("pack", applyPack);
       // The layout editor's runtime (docs/design/layout-editor/DESIGN.md): every SDK app supports it, no opt-in. Its handlers go
       // on before the handshake so an `apply` right behind `init` is never dropped; `layoutEdit.ready` goes out after `init`.
@@ -574,6 +603,8 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       if (!opts.standalone && e.document?.defaultView && !stopSeamDrops) stopSeamDrops = seam.watchDrops(e.document);
       // The shell's global shortcuts (⌘K and friends) still work while keyboard focus is in this frame.
       if (!opts.standalone && e.document?.defaultView && !stopShellKeys) stopShellKeys = installShellKeys(bridge, e.document);
+      // An uncaught error in the page after it loaded is reported to the shell, which can then offer a reload.
+      if (!opts.standalone && e.document?.defaultView && !stopFaults) stopFaults = installFaultReporter(bridge, e.document);
       let init: InitInfo;
       if (opts.standalone) {
         const s = opts.standalone;
@@ -614,7 +645,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       return init;
     })();
     readyPromise = p;
-    p.catch(() => { readyPromise = null; layoutEdit?.dispose(); layoutEdit = null; stopSelection?.(); stopSelection = null; stopSeamLift?.(); stopSeamLift = null; stopSeamDrops?.(); stopSeamDrops = null; stopShellKeys?.(); stopShellKeys = null; bridge?.dispose(); bridge = null; });
+    p.catch(() => { readyPromise = null; layoutEdit?.dispose(); layoutEdit = null; stopSelection?.(); stopSelection = null; stopSeamLift?.(); stopSeamLift = null; stopSeamDrops?.(); stopSeamDrops = null; stopShellKeys?.(); stopShellKeys = null; stopFaults?.(); stopFaults = null; bridge?.dispose(); bridge = null; });
     return p;
   }
 

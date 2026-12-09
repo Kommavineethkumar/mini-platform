@@ -290,6 +290,70 @@ describe("SRC-15: pinned commands", () => {
   });
 });
 
+describe("SRC-16, next step: what the selection can become", () => {
+  const select = (text = "Ship the release on Thursday") => { lassoSelection.value = { app: NOTES, appName: "Notes", kind: "text", text, rect: { x: 0, y: 0, w: 10, h: 10 }, item: "n1" }; };
+  const extra = [
+    { id: "notes.quote.v1", title: "Quote it", sideEffect: "local", handler: "worker", appId: NOTES, appName: "Notes", input: SCHEMA_TEXT },
+    { id: "notes.share.v1", title: "Share it", sideEffect: "external", handler: "worker", appId: NOTES, appName: "Notes", input: SCHEMA_TEXT },
+    { id: "teamboard.quote.v1", title: "Quote on the board", sideEffect: "local", handler: "worker", appId: BOARD, appName: "Board", input: SCHEMA_TEXT },
+  ];
+  afterEach(() => { for (const a of extra) { const i = HOST_ACTIONS.indexOf(a); if (i >= 0) HOST_ACTIONS.splice(i, 1); } });
+
+  it("after Ask, Save and Add, offers finding the text in Mini and on the web; Find only fills the field", async () => {
+    select();
+    await mount();
+    expect(rows().slice(0, 5)).toEqual(["Ask the agent about the selected text", "Save the selected text as a note", "Add the selected text as a board task", "Find the selected text in Mini", "Search the web for the selected text"]);
+    await arrowTo("Find the selected text in Mini");
+    expect(root.textContent).toContain("Nothing runs.");
+    await press("Enter");
+    await flush();
+    expect(invokes).toEqual([]);
+    expect(paletteOpen.value).toBe(true);
+    expect(field()?.value).toBe("Ship the release on Thursday");
+    expect(root.querySelector(".pal-seed")).toBeNull();
+    expect(rows()).not.toContain("Find the selected text in Mini");
+  });
+
+  it("offers the focused pane's own local actions that take the text, and runs one only on the press", async () => {
+    HOST_ACTIONS.push(...extra);
+    apps.value = [app(NOTES, "Notes"), app(BOARD, "Board"), app(AGENT, "Agent", "agent"), app(MAIL, "Mail")] as never;
+    select();
+    await mount();
+    expect(rows()).toContain('Quote it: "Ship the release on Thursday"');
+    // Not one that sends data out, and not another app's.
+    expect(rows().some((r) => r?.startsWith("Share it:"))).toBe(false);
+    expect(rows().some((r) => r?.startsWith("Quote on the board:"))).toBe(false);
+    expect(invokes).toEqual([]);
+    await arrowTo('Quote it: "Ship the release on Thursday"');
+    expect(root.textContent).toContain("Runs as you, with the selected text.");
+    await press("Enter");
+    await flush();
+    expect(invokes).toEqual([{ action: "notes.quote.v1", input: { text: "Ship the release on Thursday" } }]);
+  });
+
+  it("a lone web address can be opened; typing puts these rows away; a long passage is not offered as a search", async () => {
+    const open = vi.spyOn(window, "open").mockImplementation(() => null);
+    select("https://harbour.dev/blog/launch");
+    await mount();
+    expect(rows()).toContain("Open the selected address");
+    expect(rows()).not.toContain("Search the web for the selected text");
+    await type("why");
+    expect(rows()).not.toContain("Open the selected address");
+    expect(rows()).not.toContain("Find the selected text in Mini");
+    await type("");
+    await arrowTo("Open the selected address");
+    await press("Enter");
+    await flush();
+    expect(open).toHaveBeenCalledWith("https://harbour.dev/blog/launch", "_blank", "noopener,noreferrer");
+    open.mockRestore();
+    act(() => render(null, root));
+    select("word ".repeat(40));
+    await mount();
+    expect(rows()).not.toContain("Find the selected text in Mini");
+    expect(rows()).not.toContain("Search the web for the selected text");
+  });
+});
+
 describe("SRC-16: seed the bar from a selection", () => {
   const select = () => { lassoSelection.value = { app: NOTES, appName: "Notes", kind: "text", text: "Ship the release on Thursday", rect: { x: 0, y: 0, w: 10, h: 10 }, item: "n1" }; };
 

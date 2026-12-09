@@ -92,6 +92,23 @@ export function replayScope(conv: Conversation, itemId: string, runs: Readonly<R
   return { ok: true, scope: { itemId, hiddenItems: conv.items.length - idx, laterMessages, runIds, files, untracked, outside: [...new Set(outside)] } };
 }
 
+/**
+ * The scope with the files the person chose to keep as they are now (by `snapshotLabel`) left out: they are not put
+ * back, so Undo never writes them either. The chat's turns are set aside all the same. `kept` names the ones left out.
+ */
+export function keepFiles(scope: ReplayScope, keep: Iterable<string> | undefined): ReplayScope & { kept: string[] } {
+  const want = new Set(keep ?? []);
+  if (!want.size) return { ...scope, kept: [] };
+  const kept = new Set<string>();
+  const files = scope.files.filter((f) => {
+    const label = snapshotLabel(f);
+    if (!want.has(label)) return true;
+    kept.add(label);
+    return false;
+  });
+  return { ...scope, files, kept: [...kept] };
+}
+
 const ctxOf = (conv: Conversation): RunContext | undefined => (conv.projectId ? { workspace: conv.projectWorkspace, project: conv.projectId } : undefined);
 
 /** Put the scope's files back as they were before its first run: checked first, a file changed since is left alone. */

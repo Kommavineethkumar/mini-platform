@@ -2,8 +2,8 @@
   {
     "packageId": "dev.mini.agent",
     "version": "1.10.0",
-    "sha256": "3132d33c3c04664f7e96182fde00a584cac2df177c6519ea11a627b3331bf4ca",
-    "size": 844815,
+    "sha256": "e1a2c887b8dd7f3f8d53c12e647e28944275ea9ee77f92146899736700221049",
+    "size": 969701,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
@@ -101,6 +101,15 @@
           "slots": [
             "pane",
             "full-page"
+          ],
+          "default": "full-page"
+        },
+        {
+          "id": "stream",
+          "title": "Stream",
+          "slots": [
+            "full-page",
+            "pane"
           ],
           "default": "full-page"
         }
@@ -1053,7 +1062,7 @@
         {
           "id": "agent.bot.work.v1",
           "title": "Run a bot's work",
-          "description": "Runs work given to one of your bots, headless: a team task this device claimed (run), what waits for you (start, post, decline), the bots' unread mail (mail), or a personal board's task (personal, stopped with personal_stop when its claim is lost). schedules registers the bots' schedules with Mini's host scheduler (which fires them with no window open, after a restart and once a pause ends); queued lists the scheduled and app-fired runs waiting for your Start on this device, started with queue_start or dropped with queue_dismiss. Mini's host starts it when work reaches a bot with no window open. Who assigned the task and whether the bot may start on it are read from the portal; the work text is untrusted data, and the run is held to Ask. A report held for you is read with held and posted with post, which posts exactly the text you pass.",
+          "description": "Runs work given to one of your bots, headless: a team task this device claimed (run), what waits for you (start, post, decline), the bots' unread mail (mail), or a personal board's task (personal, stopped with personal_stop when its claim is lost). schedules registers the bots' schedules with Mini's host scheduler (which fires them with no window open, after a restart and once a pause ends); queued lists the scheduled and app-fired runs waiting for your Start on this device, started with queue_start or dropped with queue_dismiss. Mini's host starts it when work reaches a bot with no window open. Who assigned the task and whether the bot may start on it are read from the portal; the work text is untrusted data, and the run is held to Ask. A report held for you is read with held and posted with post, which needs the reviewed identity returned by held and posts exactly the text you pass.",
           "input": {
             "type": "object",
             "properties": {
@@ -1103,6 +1112,24 @@
                 "minLength": 1,
                 "maxLength": 4000,
                 "description": "post: the report as you read it (and perhaps edited it), posted exactly."
+              },
+              "reviewed": {
+                "type": "object",
+                "description": "post: the reviewed identity returned by held.",
+                "properties": {
+                  "run": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "hash": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$"
+                  }
+                },
+                "required": [
+                  "run",
+                  "hash"
+                ]
               },
               "host": {
                 "type": "string",
@@ -3545,6 +3572,10 @@
           "reason": "Talk to the model you chose in Settings › Models. Keys stay in Mini."
         },
         {
+          "id": "condense",
+          "reason": "Shorten long replies on screen when you pinch the chat (Labs). Display only: the reply itself is kept as it is."
+        },
+        {
           "id": "actions.invoke",
           "as": "agent",
           "reason": "Can act as your agent: call your apps' actions under your agent mode and rules."
@@ -3840,6 +3871,69 @@
           "title": "Keep weekly digests (days)",
           "description": "How long a weekly digest stays in memory. Daily digests are kept as long as a task you chose to keep.",
           "default": 365
+        },
+        {
+          "key": "labsStain",
+          "type": "boolean",
+          "title": "Labs: Stain",
+          "description": "Text read from web pages keeps a mark, and a request that would send it somewhere says so. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsStream",
+          "type": "boolean",
+          "title": "Labs: Stream",
+          "description": "Agent › Stream shows everything you jot down in Notes as one timeline, grouped by day, with your #tags as lists. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsReplay",
+          "type": "boolean",
+          "title": "Labs: Replay",
+          "description": "Rewind a conversation to an earlier message, taking back the file changes made after it, with an undo. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsShades",
+          "type": "boolean",
+          "title": "Labs: Shades",
+          "description": "The message box changes with the run: a live line of what the agent is doing, a request waiting for you docked on top, dictation where this device offers it, and Research or Ensemble as removable chips. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsZoom",
+          "type": "boolean",
+          "title": "Labs: Pinch to shorten",
+          "description": "Pinch the chat to shorten long replies and fold the steps, pinch again for one line each, spread to read it all. Code stays word for word. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsCrew",
+          "type": "boolean",
+          "title": "Labs: Crew",
+          "description": "When the agent splits a task across sub-agents, see the lead's plan, a live card per sub-agent and the merged summary with the time running at once saved. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "crewConcurrency",
+          "type": "number",
+          "title": "Crew: sub-agents at once",
+          "description": "With Labs: Crew on, how many sub-agents of one split run at the same time (1 to 4). The rest wait for a free slot.",
+          "default": 4
+        },
+        {
+          "key": "labsPorthole",
+          "type": "boolean",
+          "title": "Labs: Porthole",
+          "description": "A card over the message box for each run: the plan as a checklist that fills in as steps finish, a small window onto the page or app it is working in, a short status line, fold and Stop. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsNotebook",
+          "type": "boolean",
+          "title": "Labs: Notebook",
+          "description": "Memory reads as a notebook: every line says whether you said it or the agent inferred it, which chat it came from and when, and you can edit, strike out or forget it. Lines whose words came from a web page, a file or another tool, or that read like an instruction, wait for you and are not used until you keep them. Off by default; also in Settings › Labs.",
+          "default": false
         }
       ],
       "roles": [
@@ -3852,8 +3946,8 @@
   {
     "packageId": "dev.mini.browser",
     "version": "1.6.0",
-    "sha256": "2a4f920eb65fc13140840f5605cf1530be9ebb0108cb0c8fa3f9b8ab43d946a7",
-    "size": 287628,
+    "sha256": "cc0143849b7e1ea65e79e6cdb8c174f35b8de0bdda625f711406f11ce9bcb826",
+    "size": 379284,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
@@ -5569,6 +5663,98 @@
           "handler": "worker"
         },
         {
+          "id": "browser.bookmarks.import.v1",
+          "title": "Import bookmarks from a file",
+          "description": "Reads an exported bookmarks file (Netscape HTML from Safari, Chrome, Arc, Edge or Firefox) and adds the new bookmarks. With dryRun it only says what would move. Only web links are kept; returns a batch id that can undo the import.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "html": {
+                "type": "string",
+                "description": "The text of the bookmarks file"
+              },
+              "dryRun": {
+                "type": "boolean",
+                "description": "Only count what would move"
+              },
+              "source": {
+                "type": "string",
+                "description": "Where the file came from, like Chrome"
+              }
+            },
+            "required": [
+              "html"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "recognized": {
+                "type": "boolean"
+              },
+              "found": {
+                "type": "number"
+              },
+              "added": {
+                "type": "number"
+              },
+              "duplicates": {
+                "type": "number"
+              },
+              "overCap": {
+                "type": "number"
+              },
+              "newFolders": {
+                "type": "number"
+              },
+              "foldersAdded": {
+                "type": "number"
+              },
+              "batch": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
+          "id": "browser.bookmarks.import.undo.v1",
+          "title": "Undo a bookmark import",
+          "description": "Removes the bookmarks one import added, and the folders it created once they are empty.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "batch": {
+                "type": "string",
+                "description": "The batch id the import returned"
+              }
+            },
+            "required": [
+              "batch"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "found": {
+                "type": "boolean"
+              },
+              "removed": {
+                "type": "number"
+              },
+              "foldersRemoved": {
+                "type": "number"
+              }
+            }
+          },
+          "sideEffect": "destructive",
+          "handler": "worker"
+        },
+        {
           "id": "browser.snooze.wake.v1",
           "title": "Bring snoozed tabs back",
           "description": "Brings back tabs whose snooze time has come. Runs by itself every minute while a tab is snoozed.",
@@ -5891,6 +6077,10 @@
           "reason": "Ask the Agent about the page you are reading."
         },
         {
+          "id": "condense",
+          "reason": "Shorten an article in Reader when you pinch it (Labs). Only the shortening reaches your model, and only when you ask."
+        },
+        {
           "id": "storage.kv",
           "reason": "Keep tabs, history, bookmarks and settings"
         },
@@ -5972,6 +6162,69 @@
           "title": "Ask before opening a tab in another engine",
           "description": "When a site you set to always open in another engine is visited, ask first. Change engines in Settings, Browser engine.",
           "default": true
+        },
+        {
+          "key": "labsHands",
+          "type": "boolean",
+          "title": "Labs: Visible hands",
+          "description": "Press the Agent cursor to pause the run, and show a short trail of its last targets. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsLookAgain",
+          "type": "boolean",
+          "title": "Labs: Look again",
+          "description": "Keep the text of pages you visit on this device for 30 days, so the Browser can show what changed. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsAskWhere",
+          "type": "boolean",
+          "title": "Labs: Ask from where it asked",
+          "description": "Answer a site's permission request under its address: allow once, allow for this task, or don't allow. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsGathered",
+          "type": "boolean",
+          "title": "Labs: Gathered highlights",
+          "description": "Mark passages while reading an article in Reader, and see them gathered beside it to copy, share, send to Notes or jump back to. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsZoom",
+          "type": "boolean",
+          "title": "Labs: Pinch to shorten",
+          "description": "Pinch an article in Reader to shorten it, pinch again for one line, spread to read it all. Your highlights stay word for word. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsDownloads",
+          "type": "boolean",
+          "title": "Labs: Downloads land",
+          "description": "A finished download lands as a card at the bottom of the pane that started it: drag it into another pane, open a PDF in Reader, or copy its location. A shelf keeps recent ones. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsTypeset",
+          "type": "boolean",
+          "title": "Labs: Typeset Reader",
+          "description": "Reader sets an article as a typeset page: a comfortable measure, one rhythm, a real type scale, the article's footnotes in the margin, its figures kept, and your highlights and margin notes beside the text, kept on this device. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsXray",
+          "type": "boolean",
+          "title": "Labs: X-ray",
+          "description": "Site information lists the other sites this page sent requests to, with counts. Only sites and counts, kept in memory while the page is open. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsLens",
+          "type": "boolean",
+          "title": "Labs: Engine as a lens",
+          "description": "A colour ring around the address says which engine draws this tab. Turn the lens to reopen the tab in another engine this computer can run, with one sentence on what changes, and tick to remember it for the site. Off by default; also in Settings › Labs.",
+          "default": false
         }
       ],
       "roles": [
@@ -5983,8 +6236,8 @@
   {
     "packageId": "dev.mini.builder",
     "version": "1.1.0",
-    "sha256": "0f978cbfa0eb6550ed5d9cc15a04e521cb6b56ae19f69f9a350f03587305dc1f",
-    "size": 203821,
+    "sha256": "dd2b07e1fddedb159fc4651a8df2a2be157e4abdb71b0459ff36a881d88b737c",
+    "size": 254144,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.builder",
@@ -6135,6 +6388,29 @@
           }
         }
       ],
+      "settings": [
+        {
+          "key": "labsSetupTalk",
+          "type": "boolean",
+          "title": "Labs: Set up by talking",
+          "description": "Start a new app with a short conversation: Builder asks one thing at a time and a card beside it fills in as you answer, every field changeable by hand, and nothing changes until you press Create app. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsFirstLook",
+          "type": "boolean",
+          "title": "Labs: First look",
+          "description": "Write a short note that introduces your app to the people in your organisation the first time they open each new version, and see the notes of apps your organisation publishes. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsSentenceApp",
+          "type": "boolean",
+          "title": "Labs: From sentence to app",
+          "description": "Start an app from one sentence: it forms beside the sentence, each phrase lights the part of the app it made (and says plainly what Builder could not make), and publishing is one review sheet of what it can touch and who gets it. Nothing is written or sent until you press Submit. Off by default; also in Settings › Labs.",
+          "default": false
+        }
+      ],
       "roles": [
         "desktop",
         "server"
@@ -6145,8 +6421,8 @@
   {
     "packageId": "dev.mini.canvas",
     "version": "0.2.0",
-    "sha256": "9d5da1889bf07d1e5228efa7fd6c40ae1a656f5a606342bf42f465d2ae140b3c",
-    "size": 137635,
+    "sha256": "cb8cf50068492d7bef45fbe5088f331f0f7320191e1cdcc5a08b6b801b02fca3",
+    "size": 185098,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
@@ -6187,6 +6463,18 @@
         {
           "id": "portal.api",
           "reason": "Publish a workshop's decision and its follow-up tasks to your team's Teamboard"
+        },
+        {
+          "id": "actions.invoke",
+          "reason": "Labs, off unless you turn them on: Tag a bot on the board (list your bots and ask the one you tag in a comment to answer in its thread), Review round (ask Mini's agent, in read and plan mode, to draw a frame's next version from its comments), and Comments to the Agent (read how the Agent's run for a comment you sent is going, and its answer)"
+        },
+        {
+          "id": "shell.views",
+          "reason": "Hand your canvas comments to the Agent (Labs: Comments to the Agent)"
+        },
+        {
+          "id": "shell.sidebar",
+          "reason": "Show the boards you pin in Mini's sidebar"
         }
       ],
       "actions": [
@@ -6277,6 +6565,36 @@
           }
         }
       ],
+      "settings": [
+        {
+          "key": "labsTagBots",
+          "type": "boolean",
+          "title": "Labs: Tag a bot on the board",
+          "description": "Add your own bots to a canvas and tag one with @ in a frame comment: it reads the thread and what is in the frame, and answers there, for everyone on the board to read. Only comments you write start your bots. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsAnnotate",
+          "type": "boolean",
+          "title": "Labs: Comments to the Agent",
+          "description": "Comment on a shape and send it to the Agent now, queue it with others to send together, or add it to the Agent's chat. A picture of that part of the board goes with it, and the Agent's answer comes back to a pin on the shape. Queued comments and answers stay on this device. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsReviewRound",
+          "type": "boolean",
+          "title": "Labs: Review round",
+          "description": "Review a board together like a live prototype: edit any shape right on the canvas in Inspect, and pin comments to the exact shape they are about. Everyone on the board sees the edits and comments. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsDoorway",
+          "type": "boolean",
+          "title": "Labs: Doorway",
+          "description": "Teammates joining and leaving the board move like people: they step into the people here a beat apart with a ring in their colour, their pointer flies out of their chip onto the board and back into it when they go, pointers glide between updates, a dropped connection that comes back is a return, and what changed while you were away is told when you look again. Off by default; also in Settings › Labs.",
+          "default": false
+        }
+      ],
       "roles": [
         "desktop",
         "server"
@@ -6287,8 +6605,8 @@
   {
     "packageId": "dev.mini.capital",
     "version": "0.1.0",
-    "sha256": "569a9e0ea43f937c164fd2c4c79337015dbe881e4f341ded74663de1d13b9460",
-    "size": 93947,
+    "sha256": "8797720ba4bd5f863a0644e80120812cc372faece5cb4009add9d1e7e6339b04",
+    "size": 111173,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.capital",
@@ -6334,6 +6652,15 @@
         {
           "id": "shell.views",
           "reason": "Open the Agent when you choose"
+        }
+      ],
+      "settings": [
+        {
+          "key": "labsCapitalWords",
+          "type": "boolean",
+          "title": "Labs: Capital in plain sentences",
+          "description": "Above the numbers on 7-Day Patterns, a few plain sentences say what changed since the week before and what stands out, each number one tap from the figure it rests on. Worked out on this device from the hours Capital already keeps; it only reads, and gives no advice. Off by default; also in Settings › Labs.",
+          "default": false
         }
       ],
       "actions": [
@@ -7002,8 +7329,8 @@
   {
     "packageId": "dev.mini.checkin",
     "version": "0.1.0",
-    "sha256": "f846141b387e2b1ebca283a43a0c5185ad5e9c636f95fed9913c9747f4b077f2",
-    "size": 106800,
+    "sha256": "662aa1239f39ec6bad1fd3206a7d5602a6394843580dd56206f18c930c8a1dc5",
+    "size": 125400,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.checkin",
@@ -7372,8 +7699,8 @@
   {
     "packageId": "dev.mini.creative",
     "version": "0.1.0",
-    "sha256": "cfb498f60ff4b7f4de2d9344010ae73eac18854051f5e9b9b995b605a0af6dc8",
-    "size": 106869,
+    "sha256": "2f5e4ae297aeac3783209df097ce3dbf7472b77f73d13c6822476e9bfb8bf645",
+    "size": 127906,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
@@ -7407,6 +7734,15 @@
           "reason": "Keep your sessions, their cards and votes, and the changes you make offline, on this device"
         }
       ],
+      "settings": [
+        {
+          "key": "labsDoorway",
+          "type": "boolean",
+          "title": "Labs: Doorway",
+          "description": "People joining and leaving a session move like people: newcomers step in a beat apart with a ring in their colour, someone who leaves stays a moment before the list closes up, a dropped connection that comes back is a return, and what changed while you were away is told when you look again. Off by default; also in Settings › Labs.",
+          "default": false
+        }
+      ],
       "roles": [
         "desktop",
         "server"
@@ -7417,8 +7753,8 @@
   {
     "packageId": "dev.mini.dashboard",
     "version": "1.3.0",
-    "sha256": "2a3a515a9e38011f717ca13faa24c432b3f3f08ec5e40d2b8339b0645768e654",
-    "size": 181118,
+    "sha256": "23c1be8e83859a5dba8f9a285a5634ebd66ecaba14426e3c5d4718cc17bbbd42",
+    "size": 203420,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
@@ -7799,8 +8135,8 @@
   {
     "packageId": "dev.mini.editor",
     "version": "1.1.0",
-    "sha256": "5dd1da90dbdd9e068a94ef88bc250b3dd1a49ab42661e8ed071ab080b26d172a",
-    "size": 378085,
+    "sha256": "63ca2b472eed17d3115c2c056f85c0a8b1cea9dc814ab687175fbaafeeb45f64",
+    "size": 401749,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.editor",
@@ -8205,6 +8541,20 @@
         {
           "id": "storage.kv",
           "reason": "Remember the files you had open in each workspace, and where you were in them"
+        },
+        {
+          "id": "shell.sidebar",
+          "reason": "Show the files you pin in Mini's sidebar",
+          "privacy": "private"
+        }
+      ],
+      "settings": [
+        {
+          "key": "wrapLines",
+          "type": "boolean",
+          "title": "Wrap long lines",
+          "description": "Long lines wrap at the edge of the editor instead of scrolling sideways.",
+          "default": false
         }
       ],
       "roles": [
@@ -8217,8 +8567,8 @@
   {
     "packageId": "dev.mini.engine.chromium",
     "version": "0.2.0",
-    "sha256": "2208b04590555c9634770b5facfb91c711c365ca413d5cdbea2a32c6d155f853",
-    "size": 90898,
+    "sha256": "237597c88c717209eb43223b4937060d38c1e5b41a70993784d62eb5ec950142",
+    "size": 100749,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.engine.chromium",
@@ -8310,8 +8660,8 @@
   {
     "packageId": "dev.mini.files",
     "version": "1.0.0",
-    "sha256": "0336f409aaf238c8aedd2df45402e0f4ec76c9ee2b71f33f71a5842e60da620b",
-    "size": 107535,
+    "sha256": "28ae71d8cb8b351b92ef18f194398321bf4cf9ab0d8bd368182159c1976ef38e",
+    "size": 128502,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.files",
@@ -8439,6 +8789,10 @@
               },
               "createDirs": {
                 "type": "boolean"
+              },
+              "expectedRevision": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{16}$"
               }
             },
             "required": [
@@ -8573,6 +8927,24 @@
             "properties": {
               "id": {
                 "type": "string"
+              },
+              "review": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string"
+                  },
+                  "currentHash": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "path",
+                  "currentHash"
+                ]
               }
             },
             "required": [
@@ -8829,8 +9201,8 @@
   {
     "packageId": "dev.mini.focus",
     "version": "0.1.0",
-    "sha256": "6d4ea3c3027ce63e0bd7aec0c53872f969ad27ecdb4fa798f12ee7be9b1e939c",
-    "size": 94592,
+    "sha256": "7f496a3c243ffde234a8b11dbeedfe61ea28834016cffc2f25f0736ce89abca3",
+    "size": 104058,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.focus",
@@ -9135,6 +9507,13 @@
                   "type": "object"
                 }
               },
+              "expectedPresets": {
+                "type": "array",
+                "description": "The saved preset list reviewed before replacing it.",
+                "items": {
+                  "type": "object"
+                }
+              },
               "expectedWorkspace": {
                 "type": "string"
               }
@@ -9179,7 +9558,8 @@
             "title": "$.title",
             "minutes": "$.minutes",
             "linkedHourId": "$.linkedHourId",
-            "category": "$.category"
+            "category": "$.category",
+            "expectedWorkspace": "$.expectedWorkspace"
           }
         }
       ],
@@ -9216,8 +9596,8 @@
   {
     "packageId": "dev.mini.island",
     "version": "1.0.0",
-    "sha256": "acf5ebb5f47261e43bd9ef03a4e8429350fd1426963c241bd75fdd14341f68b2",
-    "size": 104231,
+    "sha256": "555e35a76b9c2274ac98c6c22e12e95039cc3b8fc77f5baa0cefafc1f20ed571",
+    "size": 118973,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.island",
@@ -9301,8 +9681,8 @@
   {
     "packageId": "dev.mini.moldable",
     "version": "0.2.0",
-    "sha256": "2e4d89dec50111e5e87d70583910196bb138c10c9a1998266d34477f6ccb0365",
-    "size": 170594,
+    "sha256": "ddba08be497c47eb5c72b70f50e91b1a5e041c1e7eb48eee5688720f3d92bf69",
+    "size": 188281,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.moldable",
@@ -9757,8 +10137,8 @@
   {
     "packageId": "dev.mini.notes",
     "version": "1.4.0",
-    "sha256": "0ae201480a5b6b6dd9b688a38dcf410c1e03faa1868af91b0b74e547ec176179",
-    "size": 161628,
+    "sha256": "c57d06a50ce81e5a6cb42f192944784e0a70ac5df3215983f65e448f76a635f9",
+    "size": 184202,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
@@ -9838,7 +10218,11 @@
             ]
           },
           "sideEffect": "local",
-          "handler": "worker"
+          "handler": "worker",
+          "preview": {
+            "kind": "text",
+            "template": "Creates a note titled “{text}”"
+          }
         },
         {
           "id": "notes.list.v1",
@@ -9910,7 +10294,11 @@
             ]
           },
           "sideEffect": "none",
-          "handler": "worker"
+          "handler": "worker",
+          "preview": {
+            "kind": "text",
+            "template": "Lists notes that contain every word of “{query}”. Changes nothing."
+          }
         },
         {
           "id": "notes.update.v1",
@@ -9949,7 +10337,11 @@
             ]
           },
           "sideEffect": "local",
-          "handler": "worker"
+          "handler": "worker",
+          "preview": {
+            "kind": "text",
+            "template": "Changes note {id}. New text, if given: “{text}”"
+          }
         },
         {
           "id": "notes.delete.v1",
@@ -9964,6 +10356,11 @@
               "permanent": {
                 "type": "boolean",
                 "description": "Delete for good instead of moving to Trash"
+              },
+              "expectedTrashedAt": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "For a reviewed permanent delete, the original Trash timestamp"
               },
               "expectedWorkspace": {
                 "type": "string",
@@ -10428,8 +10825,8 @@
   {
     "packageId": "dev.mini.portal",
     "version": "0.3.0",
-    "sha256": "88e5bec7bd1b7f31aab6a3dbdc0b8fc22c72518838d0a7dc3b586e137cd6d6c4",
-    "size": 438825,
+    "sha256": "e62d22981f18faeb642d2ac3b71490a5a71076e67679a206630bbf83d98336ae",
+    "size": 495831,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
@@ -10567,6 +10964,22 @@
         {
           "id": "storage.kv",
           "reason": "Keep the messages you send offline until the portal can be reached"
+        }
+      ],
+      "settings": [
+        {
+          "key": "labsPolicyRead",
+          "type": "boolean",
+          "title": "Labs: Policy you can read",
+          "description": "Show your organisation's policy as plain sentences on Home, each with what it changes for you and where it comes from, and let admins read a policy draft the same way as they edit it. Only reads; nothing is saved, published or sent. Off by default; also in Settings › Labs.",
+          "default": false
+        },
+        {
+          "key": "labsFloor",
+          "type": "boolean",
+          "title": "Labs: The org at a glance",
+          "description": "Show your organisation as a floor plan: teams as rooms, members in them, agents as small figures, shared compute and the AI Gateway along the wall, with who has a request waiting, which agent run is going and which team is over budget. Admins see it on Overview, everyone else on Home, each only what their role already sees. Pressing anything opens its Portal section; nothing is changed or sent. Off by default; also in Settings › Labs.",
+          "default": false
         }
       ],
       "roles": [
@@ -10773,8 +11186,8 @@
   {
     "packageId": "dev.mini.reader",
     "version": "1.1.0",
-    "sha256": "d417cd38f1f696e3d1c2853a3aca09b5822e75d6c7a20b0101976cce2d6fbcc7",
-    "size": 677588,
+    "sha256": "cac8b54ce7fd3d7da402ee45adfc6ad387546a36a460e35795bf1d572f6a7aac",
+    "size": 697238,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.reader",
@@ -11321,11 +11734,16 @@
         },
         {
           "id": "storage.kv",
-          "reason": "Remember your recent PDFs, reading position and reading preferences on this device"
+          "reason": "Remember your recent PDFs, reading position, the PDFs you pin and where you were in them, and reading preferences on this device"
         },
         {
           "id": "portal.api",
           "reason": "Share a PDF you choose for review in a Portal project, and open teammates' review links with their comments (optional: reading PDFs works without it)"
+        },
+        {
+          "id": "shell.sidebar",
+          "reason": "Show the PDFs you pin in Mini's sidebar",
+          "privacy": "private"
         }
       ]
     }
@@ -11333,8 +11751,8 @@
   {
     "packageId": "dev.mini.recipes",
     "version": "1.3.2",
-    "sha256": "d1e0a7403f5853ac5cd5a0e9d941a15cbe9d644c424f00275867bb7e280d1d78",
-    "size": 139431,
+    "sha256": "00ded50dfe6b6a7cf1c202c4b35b9d0aeb675c1314f33375fa8a75e0341be79e",
+    "size": 152625,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
@@ -12096,8 +12514,8 @@
   {
     "packageId": "dev.mini.remote",
     "version": "1.0.0",
-    "sha256": "667b0b51b92a9995fb5dfadb4e8529f6249e9342f672d5676e69e2088be663a4",
-    "size": 132977,
+    "sha256": "14a0a6053477e16a597407eb9b132873acf08a09d554e34c6aada538c86e1d61",
+    "size": 147773,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.remote",
@@ -12387,6 +12805,13 @@
           "title": "Haptic feedback on mobile",
           "description": "Vibrate briefly when you tap a control on a paired phone.",
           "default": true
+        },
+        {
+          "key": "requestDetails",
+          "type": "boolean",
+          "title": "Show request details on a paired phone",
+          "description": "Turn off and the phone says only that something needs you. Review asks for Face ID or your fingerprint before it shows what the request does.",
+          "default": true
         }
       ],
       "roles": [
@@ -12413,8 +12838,8 @@
   {
     "packageId": "dev.mini.schedule",
     "version": "0.1.0",
-    "sha256": "f9eb1d93f52fb99b96f780bd6d38f041ad6ba2f228a4e058b1c226d832a52ce5",
-    "size": 112806,
+    "sha256": "3177d3bb247312c519ce64c53b15da4f745edb36eb342821f6882d2ad9a4a2ce",
+    "size": 134872,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
@@ -12544,6 +12969,15 @@
           }
         }
       ],
+      "settings": [
+        {
+          "key": "labsRiver",
+          "type": "boolean",
+          "title": "Labs: The day as a river",
+          "description": "A River view of one day: events are stones, free time is open water labelled in plain words, overlaps show as a narrowing, and you can drop a Team board task into open water to plan it as an Only me block on this device, with an undo. Nobody is invited or told. Off by default; also in Settings › Labs.",
+          "default": false
+        }
+      ],
       "roles": [
         "desktop",
         "server"
@@ -12554,8 +12988,8 @@
   {
     "packageId": "dev.mini.sysmon",
     "version": "1.1.1",
-    "sha256": "82e5d9c03dd6a5362bb59cd5d8fd8dd321749bc65d2226dcfcf65fec6df94f5f",
-    "size": 144097,
+    "sha256": "171c0aedc19fbf2b139cf3e2695ef8e9c00ce537bba2e7b5e7bf27aa718d023f",
+    "size": 164467,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sysmon",
@@ -12891,6 +13325,13 @@
             "10 seconds"
           ],
           "default": "2 seconds"
+        },
+        {
+          "key": "labsPond",
+          "type": "boolean",
+          "title": "Labs: System Monitor as a pond",
+          "description": "Diagnostics opens on a pond: each part of Mini is a creature whose size is its memory and whose ripples are its processor use; a part using more than Mini expects sinks and glows warm, and a plain sentence says what it is using and why. List shows the same as text, and Numbers is the usual page. It only reads. Off by default; also in Settings › Labs.",
+          "default": false
         }
       ],
       "roles": [
@@ -12918,8 +13359,8 @@
   {
     "packageId": "dev.mini.teamboard",
     "version": "1.1.1",
-    "sha256": "cfb3fab0412bfee1b242893e2ef9f3d4b02b1e6a6de27df4b04f3e5cf9013fb4",
-    "size": 215866,
+    "sha256": "56ac22ed3702c246efe4e9fadf3f634f81cd1849052a43b5326ad1ea659ae642",
+    "size": 232876,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
@@ -13667,8 +14108,8 @@
   {
     "packageId": "dev.mini.terminal",
     "version": "1.4.0",
-    "sha256": "fe4752638a2cb48a9acf60ede18a22dff50fa3b359baf43892396c58850747ad",
-    "size": 284783,
+    "sha256": "17cdc744c052525ea880dcd612647a29c88b1eab85b8b0046583231dec0d4238",
+    "size": 310688,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
@@ -14196,6 +14637,13 @@
           "title": "Command marks",
           "description": "With shell integration (OSC 133), mark each prompt so Cmd+Up and Cmd+Down jump between commands, and flag commands that failed.",
           "default": true
+        },
+        {
+          "key": "labsCopilot",
+          "type": "boolean",
+          "title": "Labs: Co-pilot terminal",
+          "description": "As you type, a grey suggestion completes the command from your own history in Terminal or a short built-in list; press the right arrow to fill it in. A plain line says what the command will do, with a warning on destructive ones such as rm -rf or a force push. Nothing runs until you press Enter, and nothing leaves this computer. Off by default; also in Settings › Labs.",
+          "default": false
         }
       ],
       "roles": [
@@ -14296,8 +14744,8 @@
   {
     "packageId": "dev.mini.vault",
     "version": "1.1.0",
-    "sha256": "5b110efd89befa032c0834210dd2395cb810e211593bffbca75ab8c689ad1295",
-    "size": 96063,
+    "sha256": "28ab65aa9491d92a374408ba54a1f13c5879b6d1d1af7a97df283b3d568dda34",
+    "size": 109003,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.vault",
@@ -14409,8 +14857,8 @@
   {
     "packageId": "dev.mini.voice",
     "version": "2.1.0",
-    "sha256": "ee67206b6810a82ffda6528cd55a36168488110c485916c4c9921be3d2013d55",
-    "size": 132400,
+    "sha256": "0045decb4e9c55e080350cb0cb9e20a64589f37f2ac9df987a336ccb042d6041",
+    "size": 147261,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.voice",

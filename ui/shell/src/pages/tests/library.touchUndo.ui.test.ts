@@ -240,7 +240,7 @@ describe("the Library page", () => {
     const revokeTrust = vi.spyOn(api, "revokeTrust").mockResolvedValue({ line: {} } as never);
     await mountPage();
     expect(activity).toHaveBeenCalledWith({ app: app.id, q: "capability.call", limit: 1000 });
-    expect(tile("host.pty").textContent).toContain("Last used by an agent: Today");
+    expect(tile("host.pty").textContent).toContain("Used by an agent 1 time in 30 days, last Today");
     await act(async () => { tile("host.pty").click(); });
     await flush();
     expect(revokeTrust).toHaveBeenCalledWith("grant:g1");

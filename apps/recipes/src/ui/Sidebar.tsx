@@ -23,7 +23,7 @@ export function Sidebar() {
       const out = await api.run(r.id, {});
       if (out.handoff) handOff(out);
       mini.ui.toast(`${r.title}: ${out.summary}`);
-    } catch (e) { mini.ui.toast(explain(e)); } finally { running.current.delete(r.id); setBusy(new Set(running.current)); }
+    } catch (e) { mini.ui.toastError(explain(e)); } finally { running.current.delete(r.id); setBusy(new Set(running.current)); }
   };
 
   return (

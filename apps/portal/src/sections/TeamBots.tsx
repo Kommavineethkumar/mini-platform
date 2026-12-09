@@ -1,5 +1,5 @@
 import { useId, useState } from "preact/hooks";
-import { BotAvatar, Button, Card, Field, IconButton, Pill, Segmented, Select, Sheet, TextArea, botLook } from "@mini/kit";
+import { BotAvatar, Button, Card, Field, IconButton, Pill, Range, Segmented, Select, Sheet, TextArea, botLook } from "@mini/kit";
 import { BOT_HUES } from "@mini/types";
 import * as api from "../portal";
 import { mini } from "../host";
@@ -177,12 +177,11 @@ function LookControl({ look, fallbackSeed, onChange, error }: { look: FormLook; 
         <Button size="sm" disabled={!look} onClick={() => onChange(null)}>Use the default face</Button>
       </div>
       <div style={row}>
-        <label class="lbl" for={`${id}-hue`}>Colour</label>
-        <input id={`${id}-hue`} type="range" min={0} max={BOT_HUES - 1} step={1} value={hue} style={{ flex: 1, minWidth: 120 }} onInput={(ev) => change({ hue: Number(ev.currentTarget.value) })} />
+        <Range label="Colour" width="100%" min={0} max={BOT_HUES - 1} step={1} value={hue} showValue={false} onInput={(v) => change({ hue: v })} />
       </div>
       <div style={row}>
         <label class="lbl" for={`${id}-glyph`}>Mark</label>
-        <input id={`${id}-glyph`} class="inp" style={{ width: 90 }} value={look?.glyph ?? ""} placeholder="A letter or emoji" aria-invalid={error ? true : undefined}
+        <input id={`${id}-glyph`} class="inp" style={{ width: 150 }} value={look?.glyph ?? ""} placeholder="A letter or emoji" aria-invalid={error ? true : undefined}
           onInput={(ev) => { const g = ev.currentTarget.value; if (g.trim()) change({ glyph: g }); else onChange(look ? { seed: look.seed, ...(look.hue !== undefined ? { hue: look.hue } : {}) } : null); }} />
       </div>
       {error && <div class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>{error}</div>}

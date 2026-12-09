@@ -1,6 +1,6 @@
 // Saved commands: search, insert or run, add and delete. Placeholders (`{{name}}`) are asked for before the text is typed.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Chip, Kbd, LinkButton } from "@mini/kit";
+import { Button, Checkbox, Chip, Kbd, LinkButton } from "@mini/kit";
 import { expandSnippet, placeholders, searchSnippets, type Snippet } from "./profiles";
 
 export function SnippetPicker(props: {
@@ -15,7 +15,12 @@ export function SnippetPicker(props: {
 }) {
   const [q, setQ] = useState("");
   const [i, setI] = useState(0);
-  const [adding, setAdding] = useState<Snippet | null>(props.draft ? { id: "", name: "", text: props.draft, run: false } : null);
+  const [adding, paintAdding] = useState<Snippet | null>(props.draft ? { id: "", name: "", text: props.draft, run: false } : null);
+  const draft = useRef(adding);
+  const setAdding = (next: Snippet | null) => { draft.current = next; paintAdding(next); };
+  const editAdding = (patch: Partial<Snippet>) => {
+    if (draft.current) setAdding({ ...draft.current, ...patch });
+  };
   const [filling, setFilling] = useState<{ s: Snippet; values: Record<string, string> } | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const results = useMemo(() => searchSnippets(props.snippets, q), [props.snippets, q]);
@@ -36,10 +41,11 @@ export function SnippetPicker(props: {
     else if (e.key === "Enter") { e.preventDefault(); choose(results[i]); }
   };
   const save = () => {
-    if (!adding || !adding.name.trim() || !adding.text.trim()) return;
-    const s = { ...adding, id: adding.id || `s${Date.now().toString(36)}`, name: adding.name.trim() };
-    props.onSave([...props.snippets.filter((x) => x.id !== s.id), s]);
+    const value = draft.current;
+    if (!value || !value.name.trim() || !value.text.trim()) return;
+    const s = { ...value, id: value.id || `s${Date.now().toString(36)}`, name: value.name.trim() };
     setAdding(null);
+    props.onSave([...props.snippets.filter((x) => x.id !== s.id), s]);
   };
 
   return (
@@ -53,16 +59,16 @@ export function SnippetPicker(props: {
                 onInput={(e) => setFilling({ ...filling, values: { ...filling.values, [n]: (e.target as HTMLInputElement).value } })} /></label>
           ))}
           <pre class="pastepre">{expandSnippet(filling.s.text, filling.values)}</pre>
-          <div class="snipacts"><button type="button" class="se-btn" onClick={() => setFilling(null)}>Back</button><button type="submit" class="se-btn primary">{filling.s.run ? "Run" : "Insert"}</button></div>
+          <div class="snipacts"><Button size="sm" onClick={() => setFilling(null)}>Back</Button><Button size="sm" kind="primary" type="submit">{filling.s.run ? "Run" : "Insert"}</Button></div>
         </form>
       ) : adding ? (
         <form class="snipform" onSubmit={(e) => { e.preventDefault(); save(); }}>
           <div class="histn">{adding.id ? "Edit snippet" : "New snippet"}</div>
-          <label class="snipfield"><span>Name</span><input class="inp" autoFocus value={adding.name} onInput={(e) => setAdding({ ...adding, name: (e.target as HTMLInputElement).value })} placeholder="Run the tests" /></label>
-          <label class="snipfield"><span>Command</span><textarea class="inp" rows={3} spellcheck={false} value={adding.text} onInput={(e) => setAdding({ ...adding, text: (e.target as HTMLTextAreaElement).value })} placeholder="npm test -- {{pattern}}" /></label>
-          <label class="snipcheck"><input type="checkbox" checked={adding.run} onChange={(e) => setAdding({ ...adding, run: (e.target as HTMLInputElement).checked })} /> Press Enter after typing it</label>
+          <label class="snipfield"><span>Name</span><input class="inp" autoFocus value={adding.name} onInput={(e) => editAdding({ name: (e.target as HTMLInputElement).value })} placeholder="Run the tests" /></label>
+          <label class="snipfield"><span>Command</span><textarea class="inp" rows={3} spellcheck={false} value={adding.text} onInput={(e) => editAdding({ text: (e.target as HTMLTextAreaElement).value })} placeholder="npm test -- {{pattern}}" /></label>
+          <Checkbox checked={adding.run} onChange={(run) => editAdding({ run })} label="Press Enter after typing it" />
           <div class="histfoot">Use <code>{"{{name}}"}</code> for parts you fill in each time. Don't save passwords here.</div>
-          <div class="snipacts"><button type="button" class="se-btn" onClick={() => setAdding(null)}>Cancel</button><button type="submit" class="se-btn primary" disabled={!adding.name.trim() || !adding.text.trim()}>Save</button></div>
+          <div class="snipacts"><Button size="sm" onClick={() => setAdding(null)}>Cancel</Button><Button size="sm" kind="primary" type="submit" disabled={!adding.name.trim() || !adding.text.trim()}>Save</Button></div>
         </form>
       ) : (
         <>
@@ -70,7 +76,7 @@ export function SnippetPicker(props: {
             <input ref={input} class="inp histq" type="text" role="combobox" aria-expanded="true" aria-controls="snip-list" aria-label="Search snippets"
               aria-activedescendant={results.length ? `snip-o-${i}` : undefined} placeholder="Search snippets" spellcheck={false} autocomplete="off"
               value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} />
-            <button type="button" class="se-btn" onClick={() => setAdding({ id: "", name: "", text: "", run: false })}>New</button>
+            <Button size="sm" onClick={() => setAdding({ id: "", name: "", text: "", run: false })}>New</Button>
           </div>
           <div class="histn" aria-live="polite">{props.ended ? "This session has ended." : results.length ? `${results.length} snippet${results.length === 1 ? "" : "s"}` : props.snippets.length ? "No snippets match." : "No snippets yet. Save commands you run often."}</div>
           <div class="histlist" id="snip-list" role="listbox" aria-label="Snippets">

@@ -89,6 +89,8 @@ export async function bootstrap(): Promise<{ hostUrl: string; token: string }> {
   return { hostUrl: base, token };
 }
 
+/** An older host answered `GET /api/v1/trust` with 404: the ledger builds its lines from the rules, so do not ask again. */
+let trustUnsupported = false;
 export const hostUrl = () => base;
 export const shellToken = () => token;
 
@@ -606,9 +608,10 @@ export const api = {
   deleteRule: (id: string) => req("DELETE", `/api/v1/rules/${id}`),
   /** The Trust ledger's lines (TRUST-HOST.md "The read model"). An older host without it (404): `null`, and the ledger builds lines from the rules. */
   trust: async (opts: { includeBlocks?: boolean; includeEnded?: boolean } = {}): Promise<{ lines: TrustLine[] } | null> => {
+    if (trustUnsupported) return null; // an older host answered 404 once: do not ask (and log a network error) again this session
     const include = [opts.includeBlocks ? "blocks" : "", opts.includeEnded ? "ended" : ""].filter(Boolean).join(",");
     try { return await req<{ lines: TrustLine[] }>("GET", `/api/v1/trust${include ? `?include=${include}` : ""}`); }
-    catch (e) { if ((e as { status?: number })?.status === 404) return null; throw e; }
+    catch (e) { if ((e as { status?: number })?.status === 404) { trustUnsupported = true; return null; } throw e; }
   },
   /** Every line as `mini-trust.v1` JSON from the host (spec 6.10, TRUST-HOST.md Part 6). An older host without it (404): `null`. */
   trustExport: async (): Promise<TrustExport | null> => {

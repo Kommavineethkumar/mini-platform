@@ -13,4 +13,5 @@ describe("island frame", () => {
     expect(def?.Chrome).toBeTypeOf("function");
     expect(def?.PaneHead).toBeTypeOf("function");
   });
+
 });

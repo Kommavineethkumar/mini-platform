@@ -35,13 +35,18 @@ export function rectsFor(textDivs: readonly HTMLElement[], ranges: readonly Item
   const box = pageEl.getBoundingClientRect();
   if (!(box.width > 0) || !(box.height > 0)) return [];
   const out: Omit<MarkRect, "current">[] = [];
+  /** One range for every match: moving it a short way is far cheaper than allocating and placing a fresh one per match. */
+  let range: Range | null = null;
   for (const { item, start, end } of ranges) {
     const div = textDivs[item];
     if (!div || !div.isConnected) continue;
     const node = div.firstChild;
     if (!node || node.nodeType !== TEXT_NODE) continue;
     if (start < 0 || start > end || end > (node as Text).length) continue;
-    const range = div.ownerDocument.createRange();
+    range ??= div.ownerDocument.createRange();
+    // Placing the whole text node first sets both ends outright, so the two offsets below are a same-node move. Setting
+    // an end in another node means ordering it against the old one, a walk of the tree that is long on a page of lines.
+    range.selectNodeContents(node);
     range.setStart(node, start);
     range.setEnd(node, end);
     for (const c of Array.from(range.getClientRects())) {

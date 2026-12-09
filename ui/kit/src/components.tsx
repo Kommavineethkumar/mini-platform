@@ -1,13 +1,16 @@
 // Mini UI kit — Preact components mirroring the canvas (F3 design system, F4 components and states).
 // Styles live in tokens.css; components only compose classes and token variables.
-import { ComponentChildren, JSX, RefObject } from "preact";
+import type { ComponentChildren, JSX, RefObject } from "preact";
 import { render } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { ICONS, IconName } from "./icons";
+import { ICONS, type IconName } from "./icons";
 import { useOverlayHold, useOverlayReady } from "./overlay";
+import { useExit } from "./exit";
 import { popups, type PopupReason } from "./popup";
 import { createTypeahead, listStep, matchTypeahead, typeaheadChar } from "./keys";
 import { textPx } from "./textScale";
+import { minTopBelowTraffic } from "./trafficZone";
+import { useScrollEdges } from "./scrollEdge";
 
 type Kind = "ok" | "agent" | "warn" | "danger" | "progress" | "neutral" | "private" | "ink";
 const KIND: Record<Kind, [string, string]> = {
@@ -18,7 +21,7 @@ const KIND: Record<Kind, [string, string]> = {
   progress: ["var(--progress-wash)", "var(--progress-ink)"],
   neutral: ["var(--fill2)", "var(--muted)"],
   private: ["var(--private-wash)", "var(--private)"],
-  ink: ["var(--accent)", "var(--on-accent)"],
+  ink: ["var(--accent-fill)", "var(--on-accent)"],
 };
 
 export function Icon({ name, size = 16, color = "currentColor", stroke = 1.4, style }: { name: IconName | string; size?: number; color?: string; stroke?: number; style?: JSX.CSSProperties }) {
@@ -42,7 +45,7 @@ type BtnKind = "" | "primary" | "ghost" | "danger";
 export function Button(props: { children?: ComponentChildren; kind?: BtnKind; size?: "" | "sm" | "lg"; icon?: IconName | string; label?: string; onClick?: (e: MouseEvent) => void; disabled?: boolean; type?: "button" | "submit"; style?: JSX.CSSProperties; title?: string; pressed?: boolean; expanded?: boolean; haspopup?: "menu" | "dialog" | "listbox" | true; describedBy?: string; class?: string; tabIndex?: number }) {
   const cls = ["btn", props.kind, props.size, props.class].filter(Boolean).join(" ");
   return (
-    <button type={props.type ?? "button"} class={cls} aria-label={props.label} title={props.title} onClick={props.onClick as any} disabled={props.disabled} style={props.style} tabIndex={props.tabIndex}
+    <button type={props.type ?? "button"} class={cls} aria-label={props.label} title={props.title} onClick={props.onClick} disabled={props.disabled} style={props.style} tabIndex={props.tabIndex}
       aria-pressed={props.pressed} aria-expanded={props.expanded} aria-haspopup={props.haspopup} aria-describedby={props.describedBy}>
       {props.icon && <Icon name={props.icon} size={14} />}
       {props.children}
@@ -53,8 +56,8 @@ export function Button(props: { children?: ComponentChildren; kind?: BtnKind; si
 /** An icon-only button: `label` is its accessible name and tooltip. `pressed` makes it a toggle; `active` only shows it selected. */
 export function IconButton({ icon, label, onClick, active, color, size = 16, disabled, pressed, expanded, haspopup, title }: { icon: IconName | string; label: string; onClick?: (e: MouseEvent) => void; active?: boolean; color?: string; size?: number; disabled?: boolean; pressed?: boolean; expanded?: boolean; haspopup?: "menu" | "dialog" | "listbox" | true; title?: string }) {
   return (
-    <button type="button" class="ib" aria-label={label} title={title ?? label} onClick={onClick as any} disabled={disabled} aria-pressed={pressed} aria-expanded={expanded} aria-haspopup={haspopup} data-active={active ? "1" : undefined}
-      style={{ background: active ? "var(--sel)" : undefined, color: color ?? "var(--muted)", opacity: disabled ? 0.4 : undefined }}>
+    <button type="button" class="ib mini-ib" aria-label={label} title={title ?? label} onClick={onClick} disabled={disabled} aria-pressed={pressed} aria-expanded={expanded} aria-haspopup={haspopup} data-active={active ? "1" : undefined}
+      style={color ? { color } : undefined}>
       <Icon name={icon} size={size} />
     </button>
   );
@@ -87,10 +90,12 @@ export function Toggle({ on, onChange, label, disabled }: { on: boolean; onChang
   );
 }
 
-export function Checkbox({ checked, onChange, label, sub, disabled }: { checked: boolean; onChange?: (v: boolean) => void; label: ComponentChildren; sub?: ComponentChildren; disabled?: boolean }) {
+export function Checkbox({ checked, onChange, label, sub, disabled, id, inputRef }: { checked: boolean; onChange?: (v: boolean) => void; label: ComponentChildren; sub?: ComponentChildren; disabled?: boolean; id?: string; inputRef?: (el: HTMLInputElement | null) => void }) {
+  // The tick pops in only after the person has changed this box (motion.css): a page of ticked boxes does not move when it opens.
+  const [touched, setTouched] = useState(false);
   return (
-    <label class="mini-check" style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", fontSize: "var(--fs-body)", opacity: disabled ? 0.5 : 1, position: "relative" }}>
-      <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange?.((e.target as HTMLInputElement).checked)} style={{ position: "absolute", opacity: 0, width: 1, height: 1 }} />
+    <label class={`mini-check${touched ? " touched" : ""}`} style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", fontSize: "var(--fs-body)", opacity: disabled ? 0.5 : 1, position: "relative" }}>
+      <input id={id} ref={inputRef} type="checkbox" checked={checked} disabled={disabled} onChange={(e) => { setTouched(true); onChange?.((e.target as HTMLInputElement).checked); }} style={{ position: "absolute", opacity: 0, width: 1, height: 1 }} />
       <span class="box" aria-hidden="true" style={{ width: 16, height: 16, flex: "none", borderRadius: "var(--r-xs)", marginTop: 1, display: "inline-flex", alignItems: "center", justifyContent: "center", transition: "background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease)", ...(checked ? { background: "var(--accent)", color: "var(--on-accent)" } : { boxShadow: "inset 0 0 0 1.5px var(--hair3)" }) }}>
         {checked && <Icon name="check" size={11} />}
       </span>
@@ -155,6 +160,14 @@ export function Segmented<T extends string>({ items, value, onChange, label }: {
   );
 }
 
+/** Where a tab strip `width` wide, scrolled to `scrollLeft`, must scroll to so the tab at `left`..`left + w` shows
+ *  whole with `pad` px of its neighbour; unchanged when it already does. */
+export function tabScrollLeft(scrollLeft: number, width: number, left: number, w: number, pad = 32): number {
+  if (left - pad < scrollLeft) return Math.max(0, left - pad);
+  if (left + w + pad > scrollLeft + width) return left + w + pad - width;
+  return scrollLeft;
+}
+
 export function Tabs<T extends string>({ items, value, onChange, label }: { items: { value: T; label: ComponentChildren }[]; value: T; onChange: (v: T) => void; label?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const { box, ready } = useIndicator(ref, 'button[aria-selected="true"]', value);
@@ -164,10 +177,17 @@ export function Tabs<T extends string>({ items, value, onChange, label }: { item
     if (n) { e.preventDefault(); onChange(n.value); requestAnimationFrame(() => ref.current?.querySelector<HTMLElement>('button[aria-selected="true"]')?.focus()); }
   };
   const anySelected = items.some((it) => it.value === value);
+  // More tabs than fit: the strip scrolls sideways (its cut edge fades) and the selected tab is kept in view.
+  useScrollEdges(ref, items.length, "x");
+  useLayoutEffect(() => {
+    const list = ref.current;
+    const on = list?.querySelector<HTMLElement>('button[aria-selected="true"]');
+    if (list && on) list.scrollLeft = tabScrollLeft(list.scrollLeft, list.clientWidth, on.offsetLeft, on.offsetWidth);
+  }, [value, items.length]);
   return (
     <div ref={ref} role="tablist" aria-label={label} class={`mini-tabs${ready ? " ready" : ""}`} onKeyDown={move}>
       {items.map((it, i) => (
-        <button type="button" role="tab" aria-selected={it.value === value} tabIndex={it.value === value || (!anySelected && i === 0) ? 0 : -1} onClick={() => onChange(it.value)}>{it.label}</button>
+        <button type="button" role="tab" aria-selected={it.value === value} tabIndex={it.value === value || (!anySelected && i === 0) ? 0 : -1} title={longTip(plainLabel(it.label))} onClick={() => onChange(it.value)}>{it.label}</button>
       ))}
       {box && <span class="bar" aria-hidden="true" style={{ width: box.w, transform: `translateX(${box.x}px)` }} />}
     </div>
@@ -204,32 +224,31 @@ export function Field(props: { label?: string; ariaLabel?: string; value: string
   );
 }
 
-export function TextArea(props: { label?: string; ariaLabel?: string; value: string; onInput?: (v: string) => void; placeholder?: string; rows?: number; mono?: boolean; hint?: ComponentChildren; maxLength?: number; disabled?: boolean }) {
+export function TextArea(props: { label?: string; ariaLabel?: string; value: string; onInput?: (v: string) => void; placeholder?: string; rows?: number; mono?: boolean; hint?: ComponentChildren; maxLength?: number; disabled?: boolean; invalid?: boolean; resizable?: boolean }) {
   const id = useFieldId();
   return (
     <div>
       {props.label && <label class="lbl" for={id}>{props.label}</label>}
-      <textarea id={id} class="inp" rows={props.rows ?? 4} value={props.value} placeholder={props.placeholder} aria-label={props.label ? undefined : props.ariaLabel ?? props.placeholder} maxLength={props.maxLength} disabled={props.disabled}
+      <textarea data-resizable={props.resizable ? "" : undefined} aria-invalid={props.invalid || undefined} id={id} class="inp" rows={props.rows ?? 4} value={props.value} placeholder={props.placeholder} aria-label={props.label ? undefined : props.ariaLabel ?? props.placeholder} maxLength={props.maxLength} disabled={props.disabled}
         aria-describedby={props.hint ? `${id}-d` : undefined}
         onInput={(e) => props.onInput?.((e.target as HTMLTextAreaElement).value)}
-        style={{ height: "auto", padding: "var(--sp-2) var(--sp-25)", resize: "vertical", fontFamily: props.mono ? "var(--mono)" : undefined }} />
+        style={{ height: "auto", padding: "var(--sp-2) var(--sp-25)", fontFamily: props.mono ? "var(--mono)" : undefined }} />
       {props.hint && <div id={`${id}-d`} class="hint">{props.hint}</div>}
     </div>
   );
 }
 
-export function Select<T extends string>(props: { label?: string; ariaLabel?: string; value: T; options: { value: T; label: string }[]; onChange: (v: T) => void; hint?: ComponentChildren; width?: number | string; disabled?: boolean; invalid?: boolean }) {
+export function Select<T extends string>(props: { label?: string; ariaLabel?: string; value: T; options: { value: T; label: string }[]; onChange: (v: T) => void; hint?: ComponentChildren; width?: number | string; disabled?: boolean; invalid?: boolean; popup?: boolean; placeholder?: string }) {
   const id = useFieldId();
+  // `popup`: the open list is the themed Listbox, not the operating system's popup (see Listbox for the trade-offs).
+  if (props.popup) return <Listbox label={props.label} ariaLabel={props.ariaLabel} value={props.value} options={props.options} onChange={props.onChange} hint={props.hint} width={props.width} disabled={props.disabled} invalid={props.invalid} placeholder={props.placeholder} />;
   return (
     <div style={{ width: props.width }}>
       {props.label && <label class="lbl" for={id}>{props.label}</label>}
-      <div style={{ position: "relative" }}>
-        <select id={id} class="inp" value={props.value} disabled={props.disabled} aria-label={props.label ? undefined : props.ariaLabel} aria-invalid={props.invalid || undefined} aria-describedby={props.hint ? `${id}-d` : undefined} onChange={(e) => props.onChange((e.target as HTMLSelectElement).value as T)}
-          style={{ appearance: "none", WebkitAppearance: "none", paddingRight: 28 }}>
-          {props.options.map((o) => <option value={o.value} selected={o.value === props.value}>{o.label}</option>)}
-        </select>
-        <span style={{ position: "absolute", right: 9, top: 0, bottom: 0, display: "flex", alignItems: "center", color: "var(--muted)", pointerEvents: "none" }}><Icon name="down" size={13} /></span>
-      </div>
+      {/* The chevron is the kit rule for `select.inp` (controls.css): the same one a raw select gets, drawn once. */}
+      <select id={id} class="inp" value={props.value} disabled={props.disabled} aria-label={props.label ? undefined : props.ariaLabel} aria-invalid={props.invalid || undefined} aria-describedby={props.hint ? `${id}-d` : undefined} onChange={(e) => props.onChange((e.target as HTMLSelectElement).value as T)}>
+        {props.options.map((o) => <option value={o.value} selected={o.value === props.value}>{o.label}</option>)}
+      </select>
       {props.hint && <div id={`${id}-d`} class="hint">{props.hint}</div>}
     </div>
   );
@@ -286,11 +305,33 @@ export function Listbox<T extends string>(props: { label?: string; ariaLabel?: s
   );
 }
 
-const AVATAR_COLORS = ["#5b6cf0", "#d9822b", "#2c9f6b", "#c2477d", "#2b8fbd", "#8a5cd6", "#6d7a86"];
+/** Every fill keeps the white initials at 4.5:1 or better (the old set sat at 2.9 to 4.7). */
+export const AVATAR_COLORS = ["#4a58d6", "#a85f10", "#1f7a50", "#b03a6c", "#1f719a", "#7646c4", "#586470"];
+const AVATAR_LIGHT_INK = "#ffffff";
+const AVATAR_DARK_INK = "#111216"; /* style-ok: ink on a fixed avatar fill, the same in every theme */
+function avatarLuminance(hex: string): number | undefined {
+  const m = /^#([0-9a-f]{6})$/i.exec(hex.trim());
+  if (!m) return undefined;
+  const digits = m[1] ?? "";
+  const [r, g, b] = [0, 2, 4].map((i) => {
+    const v = Number.parseInt(digits.slice(i, i + 2), 16) / 255;
+    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  }) as [number, number, number];
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+/** The ink for initials on a fill: the one of white and near-black with the higher contrast. White when the fill isn't a #rrggbb colour. */
+const AVATAR_DARK_LUMA = avatarLuminance(AVATAR_DARK_INK) ?? 0;
+export function avatarInk(fill: string): string {
+  const l = avatarLuminance(fill);
+  if (l === undefined) return AVATAR_LIGHT_INK;
+  const onLight = 1.05 / (l + 0.05);
+  const onDark = (l + 0.05) / (AVATAR_DARK_LUMA + 0.05);
+  return onLight >= onDark ? AVATAR_LIGHT_INK : AVATAR_DARK_INK;
+}
 export function Avatar({ name, size = 24, color }: { name: string; size?: number; color?: string }) {
-  const initials = name.split(/\s+|@/).filter(Boolean).slice(0, 2).map((p) => p[0]!.toUpperCase()).join("") || "?";
-  const c = color ?? AVATAR_COLORS[[...name].reduce((a, ch) => a + ch.charCodeAt(0), 0) % AVATAR_COLORS.length];
-  return <span aria-hidden="true" style={{ width: size, height: size, flex: "none", borderRadius: "var(--r-round)", background: c, color: "#fff", fontSize: Math.round(size * 0.42), fontWeight: "var(--fw-semibold)", display: "inline-flex", alignItems: "center", justifyContent: "center" }}>{initials}</span>;
+  const initials = name.split(/\s+|@/).filter(Boolean).slice(0, 2).map((p) => p.charAt(0).toUpperCase()).join("") || "?";
+  const c = color ?? AVATAR_COLORS[[...name].reduce((a, ch) => a + ch.charCodeAt(0), 0) % AVATAR_COLORS.length]!;
+  return <span aria-hidden="true" style={{ width: size, height: size, flex: "none", borderRadius: "var(--r-round)", background: c, color: avatarInk(c), fontSize: Math.round(size * 0.42), fontWeight: "var(--fw-semibold)", display: "inline-flex", alignItems: "center", justifyContent: "center" }}>{initials}</span>;
 }
 
 export function Who({ name, sub, size = 24 }: { name: string; sub?: ComponentChildren; size?: number }) {
@@ -440,7 +481,7 @@ export function SubNav<T extends string>({ title, items, value, onChange, header
               style={{ margin: "0 var(--sp-15)", width: "calc(100% - 12px)", border: 0, textAlign: "left", fontSize: "var(--fs-sm)", background: it.value === value ? "var(--info-wash)" : "transparent", color: it.value === value ? "var(--accent)" : undefined, fontWeight: it.value === value ? "var(--fw-semibold)" : "var(--fw-regular)" }}>
               <span style={{ color: it.value === value ? "var(--accent)" : "var(--muted)", display: "flex" }}><Icon name={it.icon} size={14} /></span>
               <span class="t">{it.label}</span>
-              {it.right !== undefined && <span class="num" style={{ fontSize: "var(--fs-micro)", fontWeight: "var(--fw-semibold)", lineHeight: "var(--lh-flat)", padding: "0 var(--sp-15)", borderRadius: "var(--r-pill)", background: "var(--accent)", color: "var(--on-accent)" }}>{it.right}</span>}
+              {it.right !== undefined && <span class="num" style={{ fontSize: "var(--fs-micro)", fontWeight: "var(--fw-semibold)", lineHeight: "var(--lh-flat)", padding: "0 var(--sp-15)", borderRadius: "var(--r-pill)", background: "var(--accent-fill)", color: "var(--on-accent)" }}>{it.right}</span>}
             </button>
           ),
         )}
@@ -458,7 +499,28 @@ export function SubNav<T extends string>({ title, items, value, onChange, header
 export function Table<T>({ columns, rows, onRowClick, selected, compact, empty, label }: { columns: { key: string; title: ComponentChildren; width?: number; render: (row: T) => ComponentChildren; align?: "left" | "right" | "center" }[]; rows: T[]; onRowClick?: (row: T) => void; selected?: (row: T) => boolean; compact?: boolean; empty?: ComponentChildren; label?: string }) {
   const body = useRef<HTMLTableSectionElement>(null);
   const [cursor, setCursor] = useState(-1);
-  if (!rows.length && empty) return <>{empty}</>;
+  // A table wider than its place (five columns in a 390 px pane) scrolls sideways inside its own box, instead of dragging
+  // the whole page sideways with it. The box exists only while it is needed: a table that fits keeps its sticky header.
+  const fit = useRef<HTMLDivElement>(null);
+  const [wide, setWide] = useState(false);
+  const shown = rows.length > 0 || !empty;
+  useLayoutEffect(() => {
+    const box = fit.current, host = box?.parentElement, table = box?.firstElementChild as HTMLElement | null | undefined;
+    if (!box || !host || !table) return;
+    const check = () => {
+      const cs = getComputedStyle(host);
+      const room = host.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
+      setWide(room > 0 && table.offsetWidth > room + 1);
+    };
+    check();
+    if (typeof ResizeObserver !== "function") return;
+    const ro = new ResizeObserver(check);
+    ro.observe(host); ro.observe(table);
+    return () => ro.disconnect();
+  }, [shown, columns.length]);
+  // Its cut edge fades (tokens.css, .tbl-fit[data-more-x]), so the column that continues past the pane does not look like the last.
+  useScrollEdges(fit, `${wide}:${rows.length}:${columns.length}`, "x");
+  if (!shown) return <>{empty}</>;
   const keyed = onRowClick !== undefined;
   const stop = cursor >= 0 && cursor < rows.length ? cursor : Math.max(0, keyed && selected ? rows.findIndex((r) => selected(r)) : 0);
   const onKey = (e: KeyboardEvent, row: T, i: number) => {
@@ -471,6 +533,15 @@ export function Table<T>({ columns, rows, onRowClick, selected, compact, empty, 
     (body.current?.children[next] as HTMLElement | undefined)?.focus();
   };
   return (
+    // biome-ignore lint/a11y/useAriaPropsSupportedByRole: the role is "group" in the same condition that sets aria-label, so the label is only ever on a group
+    <div
+      ref={fit}
+      class="tbl-fit"
+      data-wide={wide ? "" : undefined}
+      tabIndex={wide && !keyed ? 0 : undefined}
+      role={wide && !keyed ? "group" : undefined}
+      aria-label={wide && !keyed ? label : undefined}
+    >
     <table class="tbl" aria-label={label}>
       <thead><tr>{columns.map((c) => <th style={{ width: c.width, textAlign: c.align }}>{c.title}</th>)}</tr></thead>
       <tbody ref={body}>
@@ -482,6 +553,7 @@ export function Table<T>({ columns, rows, onRowClick, selected, compact, empty, 
         ))}
       </tbody>
     </table>
+    </div>
   );
 }
 
@@ -524,11 +596,16 @@ const isEditable = (t: EventTarget | null): boolean => t instanceof HTMLElement 
  * (when `trap`) keeps Tab inside. With `menu`, Arrow keys / Home / End move between `[role=menuitem]` buttons, and
  * typing moves to the item whose title starts with the typed letters (typeahead, as native menus do). `items` names
  * another role for those rows (`option`, for a list of choices). `first` picks what gets focus on mount; a list is
- * tried in order, the first selector that matches anything wins.
+ * tried in order, the first selector that matches anything wins. When several scopes are open, Escape goes to the one opened last.
  */
+/** The open scopes that answer Escape, oldest first. Each listens on the document, so without this one Escape would close them all. */
+const escapeScopes: object[] = [];
+
 export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () => void; trap?: boolean; menu?: boolean; items?: "menuitem" | "option"; autofocus?: boolean; first?: string | readonly string[]; restore?: boolean } = {}) {
   useEffect(() => {
     const el = ref.current;
+    const me = {};
+    if (o.onEscape) escapeScopes.push(me);
     const prev = document.activeElement as HTMLElement | null;
     const row = `[role="${o.items ?? "menuitem"}"]:not(:disabled)`;
     if (el && o.autofocus !== false && !el.contains(document.activeElement)) {
@@ -541,6 +618,8 @@ export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () =>
       if (!el) return;
       if (e.key === "Escape" && o.onEscape) {
         if (e.isComposing || e.keyCode === 229) return;
+        // Only the layer on top, the one opened last, closes: the one under it stays for the next Escape.
+        if (escapeScopes[escapeScopes.length - 1] !== me) return;
         e.stopPropagation(); e.preventDefault(); o.onEscape(); return;
       }
       if (o.menu && (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Home" || e.key === "End")) {
@@ -549,24 +628,36 @@ export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () =>
         typeahead?.reset();
         const i = items.indexOf(document.activeElement as HTMLElement);
         const n = e.key === "Home" ? 0 : e.key === "End" ? items.length - 1 : e.key === "ArrowDown" ? (i + 1) % items.length : (i <= 0 ? items.length - 1 : i - 1);
-        items[n]!.focus();
+        items[n]?.focus();
         e.preventDefault();
       } else if (typeahead && typeaheadChar(e) !== null) {
         if (isEditable(e.target)) return; // a filter field inside the menu keeps its letters
         const items = [...el.querySelectorAll<HTMLElement>(`${row}:not([aria-disabled="true"])`)];
         const at = matchTypeahead(items.map(menuItemLabel), typeahead.push(typeaheadChar(e)!), items.indexOf(document.activeElement as HTMLElement));
-        if (at >= 0) { items[at]!.focus(); e.preventDefault(); }
+        if (at >= 0) { items[at]?.focus(); e.preventDefault(); }
       } else if (o.trap && e.key === "Tab") {
-        const f = [...el.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((x) => x.offsetParent !== null);
+        const f = [...el.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((x) => x.tabIndex >= 0 && x.getClientRects().length > 0 && getComputedStyle(x).visibility !== "hidden");
         if (!f.length) { e.preventDefault(); return; }
         const first = f[0]!, last = f[f.length - 1]!;
-        if (e.shiftKey && (document.activeElement === first || !el.contains(document.activeElement))) { last.focus(); e.preventDefault(); }
-        else if (!e.shiftKey && document.activeElement === last) { first.focus(); e.preventDefault(); }
+        // Focus that is not inside the panel at all (still on the page behind it) comes in at the near end, never on to
+        // the next control of the page.
+        if (!el.contains(document.activeElement)) { (e.shiftKey ? last : first).focus(); e.preventDefault(); }
+        else {
+          // Wrap at the ends, also from a scroller the browser made focusable by itself (a list that overflows): it is in
+          // no selector, so "is it the last one" is asked of the order of the page, not of identity.
+          const a = document.activeElement as HTMLElement;
+          const after = f.some((x) => x !== a && !!(a.compareDocumentPosition(x) & Node.DOCUMENT_POSITION_FOLLOWING));
+          const before = f.some((x) => x !== a && !!(a.compareDocumentPosition(x) & Node.DOCUMENT_POSITION_PRECEDING));
+          if (e.shiftKey && !before) { last.focus(); e.preventDefault(); }
+          else if (!e.shiftKey && !after) { first.focus(); e.preventDefault(); }
+        }
       }
     };
     document.addEventListener("keydown", onKey, true);
     return () => {
       document.removeEventListener("keydown", onKey, true);
+      const at = escapeScopes.indexOf(me);
+      if (at >= 0) escapeScopes.splice(at, 1);
       if (o.restore !== false && prev && document.contains(prev)) prev.focus({ preventScroll: true });
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -619,7 +710,9 @@ export function Ticks({ done, total, current, w = 12, h = 3, gap = 2 }: { done: 
 
 /** The dimmed backdrop behind a dialog. A press on it closes; keyboard users close with Escape, so screen readers skip it. */
 export function Scrim({ dark, onClick }: { dark?: boolean; onClick?: () => void }) {
-  return <div class="mini-scrim" aria-hidden="true" onClick={onClick} style={dark ? undefined : { background: "var(--scrim)" }} />;
+  const ref = useRef<HTMLDivElement>(null);
+  useExit(ref);
+  return <div ref={ref} class="mini-scrim" aria-hidden="true" onClick={onClick} style={dark ? undefined : { background: "var(--scrim)" }} />;
 }
 
 /**
@@ -635,6 +728,10 @@ export function Dialog({ title, sub, children, footer, width = 560, onClose, lab
   const subId = useFieldId("dlg");
   useFocusScope(ref, { onEscape: onClose, trap: true, first: OVERLAY_FIRST });
   useOverlayHold("dialog");
+  useExit(ref);
+  // A body taller than the dialog scrolls; its cut edge fades so the last visible row does not read as the last row.
+  const body = useRef<HTMLDivElement>(null);
+  useScrollEdges(body);
   // The role is written out in each branch, so what each one supports can be checked where it is set.
   const frame = { ref, tabIndex: -1, "aria-modal": "true" as const, "aria-label": label ?? (typeof title === "string" ? title : "Dialog"), "aria-describedby": title && sub ? subId : undefined, class: "mini-dialog", style: { width } };
   const inner = (
@@ -645,7 +742,7 @@ export function Dialog({ title, sub, children, footer, width = 560, onClose, lab
           {onClose && <IconButton icon="x" label="Close" onClick={onClose} />}
         </div>
       )}
-      <div class="db">{children}</div>
+      <div ref={body} class="db mini-scroll-fade">{children}</div>
       {footer && <div class="df">{footer}</div>}
     </>
   );
@@ -657,6 +754,29 @@ export function Dialog({ title, sub, children, footer, width = 560, onClose, lab
   );
 }
 
+/** Marks a scrolling body `data-more-top` / `data-more-bottom` while content is hidden past that edge, so the CSS can fade it (a scroll cue). */
+function useScrollCue(ref: RefObject<HTMLElement>) {
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    // Only content that is hidden counts: an edge that has scrolled past nothing but the body's own padding hides no text, so no fade.
+    const mark = () => {
+      const cs = getComputedStyle(el);
+      const padTop = parseFloat(cs.paddingTop) || 0;
+      const padBottom = parseFloat(cs.paddingBottom) || 0;
+      el.toggleAttribute("data-more-top", el.scrollTop > padTop + 1);
+      el.toggleAttribute("data-more-bottom", el.scrollHeight - el.clientHeight - el.scrollTop > padBottom + 1);
+    };
+    mark();
+    el.addEventListener("scroll", mark, { passive: true });
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(mark);
+    ro?.observe(el);
+    const mo = typeof MutationObserver === "undefined" ? null : new MutationObserver(mark);
+    mo?.observe(el, { childList: true, subtree: true });
+    return () => { el.removeEventListener("scroll", mark); ro?.disconnect(); mo?.disconnect(); };
+  }, []);
+}
+
 /**
  * A side sheet (a bottom sheet on a phone). Modal by default: `role="dialog"` with `aria-modal`, Tab stays inside,
  * Escape calls `onClose` and focus goes back to what had it before. `modal={false}` makes it a panel the person can
@@ -665,11 +785,16 @@ export function Dialog({ title, sub, children, footer, width = 560, onClose, lab
 export function Sheet({ title, sub, children, footer, width = 440, onClose, label, modal = true, scrim = false }: { title?: ComponentChildren; sub?: ComponentChildren; children?: ComponentChildren; footer?: ComponentChildren; width?: number; onClose?: () => void; label?: string; modal?: boolean; scrim?: boolean }) {
   const ref = useRef<HTMLElement>(null);
   const subId = useFieldId("sheet");
+  const body = useRef<HTMLDivElement>(null);
+  useScrollCue(body);
+  const scrimRef = useRef<HTMLDivElement>(null);
   useFocusScope(ref, { onEscape: onClose, trap: modal, first: OVERLAY_FIRST });
   useOverlayHold("sheet");
+  useExit(ref);
+  useExit(scrimRef);
   return (
     <>
-      {scrim && <div class="mini-sheet-scrim" aria-hidden="true" onClick={onClose} />}
+      {scrim && <div ref={scrimRef} class="mini-sheet-scrim" aria-hidden="true" onClick={onClose} />}
       <aside ref={ref} tabIndex={-1} role="dialog" aria-modal={modal ? "true" : undefined} aria-label={label ?? (typeof title === "string" ? title : "Details")} aria-describedby={title && sub ? subId : undefined} class="mini-sheet" style={{ width }}>
         {title && (
           <div class="dh">
@@ -677,7 +802,7 @@ export function Sheet({ title, sub, children, footer, width = 440, onClose, labe
             {onClose && <IconButton icon="x" label="Close" onClick={onClose} />}
           </div>
         )}
-        <div class="db">{children}</div>
+        <div class="db" ref={body}>{children}</div>
         {footer && <div class="df">{footer}</div>}
       </aside>
     </>
@@ -710,6 +835,7 @@ export function overlayHost(): HTMLElement {
 export function Portal({ children }: { children?: ComponentChildren }) {
   const [host] = useState(() => { const d = document.createElement("div"); d.className = "mini-portal"; return d; });
   useLayoutEffect(() => { overlayHost().appendChild(host); return () => { render(null, host); host.remove(); }; }, []);
+  // biome-ignore lint/complexity/noUselessFragments: render() takes a vnode; the fragment wraps children that may be a string, number or array
   useLayoutEffect(() => { render(<>{children}</>, host); });
   return null;
 }
@@ -744,20 +870,47 @@ function shieldPress() {
  * `up`: `y` is the anchor's top edge and the menu opens above it (footer menus).
  */
 /** `role`: a menu of actions (the default), or a `listbox` of choices whose rows are `[role=option]` and whose chosen row takes focus first. */
-export interface PopoverProps { children?: ComponentChildren; x: number; y: number; width?: number; onClose?: () => void; label?: string; up?: boolean; role?: "menu" | "listbox" }
+export interface PopoverProps { children?: ComponentChildren; x: number; y: number; width?: number; onClose?: () => void; label?: string; up?: boolean; role?: "menu" | "listbox";
+  /** A dialog-like panel (the Inbox): Tab and Shift+Tab stay inside it until it is closed. Without it, a menu closes on Tab and focus moves on from its opener. */
+  modal?: boolean }
 export function Popover(props: PopoverProps) {
   return <Portal><PopoverBody {...props} /></Portal>;
 }
 
-function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up, role = "menu" }: PopoverProps) {
+function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up, role = "menu", modal }: PopoverProps) {
   const ref = useRef<HTMLDivElement>(null);
+  const rows = useRef<HTMLDivElement>(null);
+  useScrollEdges(rows);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
   const byPress = useRef(false);
   const [pos, setPos] = useState({ left: x, top: y });
   useOverlayHold("menu");
+  useExit(ref);
   const ready = useOverlayReady();
-  useFocusScope(ref, role === "listbox" ? { menu: true, items: "option", first: '[role="option"][aria-selected="true"]:not(:disabled)', restore: false } : { menu: true, restore: false });
+  useFocusScope(ref, role === "listbox" ? { menu: true, items: "option", first: '[role="option"][aria-selected="true"]:not(:disabled)', restore: false, trap: modal } : { menu: true, restore: false, trap: modal });
+  // A menu is left with Tab: it closes, focus goes back to its opener, and the keypress carries on from there (never to a
+  // control hidden behind the menu, never to nothing). A modal panel traps Tab instead (above).
+  useEffect(() => {
+    if (modal) return;
+    const onTab = (e: KeyboardEvent) => {
+      const el = ref.current;
+      if (e.key !== "Tab" || !el || !el.contains(document.activeElement) || e.defaultPrevented) return;
+      e.preventDefault();
+      const back = e.shiftKey;
+      closeRef.current?.();
+      // After the close has put focus back on the opener, step on from it.
+      setTimeout(() => {
+        const at = document.activeElement as HTMLElement | null;
+        const all = [...document.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((x) => x.getClientRects().length > 0 && x.tabIndex >= 0 && !x.closest("[inert]"));
+        const i = at ? all.indexOf(at) : -1;
+        const next = i < 0 ? all[back ? all.length - 1 : 0] : all[(i + (back ? -1 : 1) + all.length) % all.length];
+        next?.focus();
+      }, 0);
+    };
+    document.addEventListener("keydown", onTab, true);
+    return () => document.removeEventListener("keydown", onTab, true);
+  }, [modal]);
   // Register with the window's manager: it owns every way a menu can end (popup.ts) and returns focus to the opener.
   useLayoutEffect(() => {
     const m = popups();
@@ -775,12 +928,17 @@ function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up,
     const vv = window.visualViewport;
     const align = () => {
       // Layout dimensions are unaffected by the menu's entrance animation.
+      el.style.maxHeight = "";
       const w = el.offsetWidth, h = el.offsetHeight;
       // The visible bottom: above an on-screen keyboard, which shrinks only the visual viewport on phones and tablets.
       const bottom = vv && vv.height > 0 ? Math.min(window.innerHeight, vv.offsetTop + vv.height) : window.innerHeight;
       const left = Math.max(8, Math.min(x, window.innerWidth - w - 8));
       const y0 = up ? y - h : y;
-      const top = Math.max(8, Math.min(y0, bottom - h - 8));
+      // A menu whose box reaches into the corner under macOS's window buttons starts below it and scrolls its rows in the
+      // height that is left (tokens.css .mini-menu-rows); the cap is dropped again when the menu is clear of the corner.
+      const minTop = minTopBelowTraffic(left, w);
+      const top = Math.max(minTop, Math.min(y0, bottom - h - 8));
+      if (minTop > 8 && top + h > bottom - 8) el.style.maxHeight = `${Math.max(0, bottom - 8 - top)}px`;
       setPos((p) => (p.left === left && p.top === top ? p : { left, top }));
     };
     align();
@@ -790,22 +948,62 @@ function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up,
     observer?.observe(el);
     return () => { window.removeEventListener("resize", align); vv?.removeEventListener("resize", align); observer?.disconnect(); };
   }, [x, y, width, up]);
+  // Not shown yet (waiting for the host, at most OVERLAY_READY_CAP_MS): the menu and its backdrop let clicks through, and
+  // a press anywhere else means the person has moved on, so the menu closes without eating that press.
+  useEffect(() => {
+    if (ready) return;
+    const away = (e: PointerEvent) => { if (!ref.current?.contains(e.target as Node)) closeRef.current?.(); };
+    document.addEventListener("pointerdown", away, true);
+    return () => document.removeEventListener("pointerdown", away, true);
+  }, [ready]);
+  // One row is lit at a time (tokens.css, `.mi:hover`). A key press hands the lead to the keyboard: the row under a resting
+  // pointer stops being lit. The pointer takes it back only by moving (a menu that opens under a still pointer, or scrolls under
+  // it, has not been pointed at), and the row it moves over takes focus, so the next arrow key goes on from there. A filter field
+  // inside the menu keeps focus: the person is typing in it.
+  const at = useRef<{ x: number; y: number } | null>(null);
+  const keysLead = (e: KeyboardEvent) => { if (!/^(Shift|Control|Alt|Meta)$/.test(e.key)) ref.current?.setAttribute("data-keys", ""); };
+  const pointerLeads = (e: PointerEvent) => {
+    const was = at.current;
+    at.current = { x: e.clientX, y: e.clientY };
+    if (!was || (was.x === e.clientX && was.y === e.clientY)) return;
+    ref.current?.removeAttribute("data-keys");
+    const row = (e.target as HTMLElement | null)?.closest?.<HTMLElement>(`[role="${role === "listbox" ? "option" : "menuitem"}"]:not(:disabled)`);
+    if (row && row !== document.activeElement && ref.current?.contains(row) && !isEditable(document.activeElement)) row.focus({ preventScroll: true });
+  };
   return (
     <>
-      {onClose && <div class="mini-menu-backdrop" data-mini-backdrop="" aria-hidden="true" onContextMenu={(e) => e.preventDefault()} />}
+      {onClose && <div class="mini-menu-backdrop" data-mini-backdrop="" data-ready={ready ? "1" : "0"} aria-hidden="true" onContextMenu={(e) => e.preventDefault()} />}
       {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: the role is "menu" or "listbox" and both take a label; the check cannot read a role held in a variable */}
-      <div ref={ref} role={role} aria-label={label} class={`mini-menu${up ? " up" : ""}`} data-ready={ready ? "1" : "0"} style={{ left: pos.left, top: pos.top, width }}>{children}</div>
+      <div ref={ref} role={role} aria-label={label} class={`mini-menu${up ? " up" : ""}`} data-ready={ready ? "1" : "0"} style={{ left: pos.left, top: pos.top, width, transformOrigin: `${Math.round(x - pos.left)}px ${Math.round(y - pos.top)}px` }}
+        onKeyDown={keysLead} onPointerMove={pointerLeads}>
+        {/* The rows scroll in a box of their own, so the fade that says "more below" masks the rows and not the menu's shadow. */}
+        <div ref={rows} class="mini-menu-rows mini-scroll-fade">{children}</div>
+      </div>
     </>
   );
 }
 
+/** The words of a label when it is plain text (a string, a number or a list of them); undefined for anything richer. */
+export function plainLabel(children: ComponentChildren): string | undefined {
+  const parts = Array.isArray(children) ? children : [children];
+  if (!parts.length || !parts.every((p) => typeof p === "string" || typeof p === "number")) return undefined;
+  return parts.join("");
+}
+/** A row that cuts a long name with an ellipsis also carries the whole name as a tooltip: the text itself from this
+ *  length on, nothing for a name short enough to be read in full. */
+export function longTip(text: string | undefined | null, from = 24): string | undefined {
+  return text && text.length >= from ? text : undefined;
+}
+
 export function MenuItem({ icon, children, shortcut, onClick, danger, agent, selected, sub, check, indent, disabled }: { icon?: IconName | string; children?: ComponentChildren; shortcut?: string; onClick?: () => void; danger?: boolean; agent?: boolean; selected?: boolean; sub?: ComponentChildren; check?: boolean; indent?: number; disabled?: boolean }) {
   const c = danger ? "var(--danger-ink)" : agent ? "var(--agent-ink)" : "var(--ink)";
+  // Two names that differ only at the end ("… 2026 Q1 v1" / "… v2") read the same once cut: the tooltip tells them apart.
+  const tip = longTip(plainLabel(children));
   return (
     <button type="button" role="menuitem" class={`mi${danger ? " danger" : ""}${agent ? " agent" : ""}${selected ? " sel" : ""}`} onClick={onClick} disabled={disabled} aria-current={check ? "true" : undefined}
       style={{ paddingLeft: indent ? 8 + indent : undefined, color: c }}>
       <span class="mi-ic" style={{ color: danger ? c : agent ? "var(--agent)" : undefined }}>{icon && <Icon name={icon} size={14} />}</span>
-      <span class="t">{children}{sub && <span class="mi-sub">{sub}</span>}</span>
+      <span class="t" title={tip}>{children}{sub && <span class="mi-sub">{sub}</span>}</span>
       {check && <span class="mi-ic"><Icon name="check" size={13} /></span>}
       {shortcut && <span class="mi-k">{shortcut}</span>}
     </button>

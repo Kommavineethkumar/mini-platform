@@ -4,6 +4,9 @@ import { lazyComponent } from "./frame/lazy";
 import { boot, firstRun, init, isAuxiliaryWindow, isIslandWindow, isMenubarWindow, isPaletteWindow, isRuntimeWindow, resolvedTheme } from "./state/store";
 import { useLockScreen } from "./frame/LockScreen";
 import { postDesktop } from "./state/popWindows";
+import { themePackPref } from "./state/themePack";
+import { groundHex } from "./state/ground";
+import { PREVIEW } from "./state/packPreview";
 import { loadWindowModule, windowModule, windowModuleError } from "./windowModule";
 
 // Each kind of window loads only what it draws: the frame (frame/WindowApp.tsx, through windowModule.ts) for a main or
@@ -44,6 +47,13 @@ export function App() {
   useEffect(() => {
     if (isAuxiliaryWindow) postDesktop({ type: "window", op: "appearance", value: resolvedTheme.value });
   }, [resolvedTheme.value]);
+  // The main window tells the desktop app the stage's ground (the pack's, in this scheme), which it keeps for the next
+  // start: the window and its web view are that colour before the page loads (crates/mini-desktop window_state::Ground).
+  useEffect(() => {
+    if (isAuxiliaryWindow || PREVIEW) return;
+    const hex = groundHex();
+    if (hex) postDesktop({ type: "window", op: "ground", value: hex, scheme: resolvedTheme.value });
+  }, [resolvedTheme.value, themePackPref.value]);
   // Every kind of window is covered while the device is locked, so the hook stays here rather than with the frame.
   useLockScreen(b.state === "ready" && !firstRun.value, !isRuntimeWindow && !isAuxiliaryWindow); // the lock screen and auto-lock (data-protection.md DP9)
   if (isMenubarWindow) return <MenuBarPopover />;

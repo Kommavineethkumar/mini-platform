@@ -8,6 +8,7 @@ import { applyFix, validateDraft } from "../core/validate";
 import type { Fix, FileKey, Draft } from "../core/types";
 import { History, type Store } from "../core/persist";
 import { VisualStudio } from "./VisualStudio";
+import { useEdgeCue } from "./edgeCue";
 import type { InstalledAction } from "../core/visual";
 import { CopyButton } from "./CopyButton";
 import type { WorkshopStore } from "../core/workshopStore";
@@ -272,10 +273,12 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
   const undo = () => { switchSeq.current += 1; const d = history.current.undo(); currentDraft.current = d; edited.current = true; setDraft(d); };
   const redo = () => { switchSeq.current += 1; const d = history.current.redo(); currentDraft.current = d; edited.current = true; setDraft(d); };
   const tools = PANES.filter((p) => p !== "workshop" || hasWorkshop);
+  const sideRef = useRef<HTMLElement>(null);
+  useEdgeCue(sideRef, pane);
 
   return (
     <div class={`bd${embedded ? " embedded" : ""}`}>
-      <nav class="bd-side" aria-label="Builder tools">
+      <nav class="bd-side" ref={sideRef} aria-label="Builder tools">
         <div class="bd-org"><span class="bd-av" aria-hidden="true">{(activeTitle[0] ?? "B").toUpperCase()}</span><b class="ell">{activeTitle}</b></div>
         {tools.map((p) => (
           <ListRow

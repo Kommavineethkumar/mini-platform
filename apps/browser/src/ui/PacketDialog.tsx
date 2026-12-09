@@ -10,7 +10,7 @@ import { clearPacketSend, readPacketSend, reservePacketSend, type PacketSendScop
 import { beginDraftPreparation, discardDraftPreparation, draftPreparationMatchesScope, hasDraftPreparation, hasPacketDraftSendHold, holdPreparedDraftSend, readDraftPreparation, makePacketDraft, readPacketDraft, readPacketDraftSendHold, releasePacketDraftSend,
   replacePacketDraft, reservePacketDraftSend, resolvePacketDraft, type DraftPreparation, type PacketDraft, type PacketDraftScope } from "../packetDraftJournal";
 import { bookmarks, tabs } from "../state";
-import { copyText, useOcclusion } from "../tabActions";
+import { copyAndToast, copyText, useOcclusion } from "../tabActions";
 import { PacketSendChecks } from "./PacketSendChecks";
 
 type Row = PacketCandidate & { id: string; source: "tab" | "bookmark" | "saved" };
@@ -540,7 +540,7 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
       <Dialog title={sent.readable ? "Packet sent" : "Packet was saved"} sub={sent.readable
         ? `Everyone who can view ${projectLabel} can open it, read-only, from Shared in the Portal.`
         : `Portal confirmed the send to ${projectLabel}, but that revision is no longer available.`} width={480} {...(busy ? {} : { onClose })}
-        footer={<>{legacy && <Button onClick={async () => mini.ui.toast((await copyText(legacy.url ?? legacy.path)) ? "Link copied" : "Couldn't copy the link")}>Copy link</Button>}<Button kind="primary" disabled={busy} onClick={() => void finishCheck()}>Done</Button></>}>
+        footer={<>{legacy && <Button onClick={async () => await copyAndToast(legacy.url ?? legacy.path, "Link copied", "Couldn't copy the link")}>Copy link</Button>}<Button kind="primary" disabled={busy} onClick={() => void finishCheck()}>Done</Button></>}>
         <div style={{ fontSize: "var(--fs-sm)" }}>{sent.revision === undefined
           ? "This standalone packet can’t be edited. It stays as it was until it expires or you revoke it in Shared."
           : `This is revision ${sent.revision}. The copy saved in Shared can’t be edited.`}</div>

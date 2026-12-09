@@ -19,7 +19,7 @@ const toast = vi.fn();
 const settle = async () => { await act(async () => { await new Promise((r) => setTimeout(r, 10)); }); };
 const mount = async () => { await act(() => render(h(RelayPanel, { navigate: vi.fn(), openApp: vi.fn(), toast }), root)); await settle(); };
 const button = (label: string) => [...root.querySelectorAll("button")].find((b) => b.textContent === label)!;
-const field = (label: string) => document.getElementById([...root.querySelectorAll("label")].find((l) => l.textContent === label)!.htmlFor) as HTMLInputElement;
+const field = (label: string) => (root.querySelector(`[aria-label="${label}"]`) ?? document.getElementById([...root.querySelectorAll("label")].find((l) => l.textContent === label)!.htmlFor)) as HTMLInputElement;
 const input = async (label: string, value: string) => { await act(() => { const el = field(label); el.value = value; el.dispatchEvent(new Event(el.tagName === "SELECT" ? "change" : "input", { bubbles: true })); }); await settle(); };
 const click = async (label: string) => { await act(() => button(label).click()); await settle(); };
 

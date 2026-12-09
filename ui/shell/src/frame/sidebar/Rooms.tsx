@@ -304,7 +304,7 @@ function RoomRow({ r, meta, tab, editing, onDone, onKey, onRename }: { r: Room; 
       onDrop={(ev: DragEvent) => { const src = sbDrag.value; setOver(false); if (!src) return; ev.preventDefault(); endDrag(); moveEntryToRoom(src, r.id); }}>
       <Miniature room={r} size="small" />
       <span class="rm-words">
-        {editing ? <RenameField room={r} done={onDone} /> : <span class="nm">{r.name}{r.pinned && <Icon name="pin" size={10} />}</span>}
+        {editing ? <RenameField room={r} done={onDone} /> : <span class="nm" data-cut-tip="">{r.name}{r.pinned && <Icon name="pin" size={10} />}</span>}
         <span class="meta">{meta}</span>
       </span>
       {menu && (

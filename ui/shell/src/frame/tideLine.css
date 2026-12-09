@@ -48,10 +48,22 @@
 .tide-x, .tide-keep { flex: none; width: var(--hit-sm); height: var(--hit-sm); color: var(--muted); }
 .tide-keep[aria-pressed="true"] { color: var(--sys-accent); }
 .tide-item.kept .tide-ic { color: var(--sys-accent); }
+/* Swiping a row (TideLine.tsx `tideSwipe`): the row follows the gesture and springs back when let go short. Vertical
+   touch still scrolls the tray; past the threshold the row takes the colour of what letting go will do. */
+.tide-item { touch-action: pan-y; transition: transform var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
+.tide-item.swiping { transition: none; user-select: none; }
+.tide-item[data-swipe="done"] { background: var(--ok-wash); }
+.tide-item[data-swipe="keep"] { background: color-mix(in srgb, var(--sys-accent) 14%, var(--fill)); }
+.tide-cue { flex: none; font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--ink); }
+.tide-item[data-swipe="done"] .tide-cue { color: var(--ok-ink); }
+.tide-item[data-swipe="keep"] .tide-cue { color: var(--sys-accent); }
+/* "Bring back" after a notice was marked Done. */
+.tide-back { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); margin: 0; padding: 0 var(--sp-05) 0 var(--sp-1); color: var(--muted); font-size: var(--fs-meta); }
+.tide-back > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tide-hint { margin: 0; padding: 0 var(--sp-1); color: var(--muted); font-size: var(--fs-meta); }
 
 /* Reduced motion: the line and the count just change height, with no rise. */
-:root[data-motion="reduced"] .tide-line, :root[data-motion="reduced"] .tide-count, :root[data-motion="reduced"] .tide-tray { transition: none; animation: none; }
+:root[data-motion="reduced"] .tide-line, :root[data-motion="reduced"] .tide-count, :root[data-motion="reduced"] .tide-tray, :root[data-motion="reduced"] .tide-item { transition: none; animation: none; }
 @media (prefers-reduced-motion: reduce) {
-  :root:not([data-motion="full"]) .tide-line, :root:not([data-motion="full"]) .tide-count, :root:not([data-motion="full"]) .tide-tray { transition: none; animation: none; }
+  :root:not([data-motion="full"]) .tide-line, :root:not([data-motion="full"]) .tide-count, :root:not([data-motion="full"]) .tide-tray, :root:not([data-motion="full"]) .tide-item { transition: none; animation: none; }
 }

@@ -4,12 +4,12 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 
 const test = vi.hoisted(() => ({
-  create: vi.fn(), toast: vi.fn(), request: vi.fn(),
+  create: vi.fn(), toast: vi.fn(), toastError: vi.fn(), request: vi.fn(),
   board: vi.fn(async () => ({ can: { write: true } })),
   orgTasks: vi.fn(async () => []),
 }));
 vi.mock("@mini/sdk", () => ({ mini: {
-  on: () => () => {}, activeInterval: () => () => {}, portal: { request: test.request }, ui: { toast: test.toast, setTitle() {} },
+  on: () => () => {}, activeInterval: () => () => {}, portal: { request: test.request }, ui: { toast: test.toast, toastError: test.toastError, setTitle() {} },
 } }));
 vi.mock("../src/api", async importOriginal => {
   if (process.env.MINI_MY_TASKS_PORTAL) return importOriginal();
@@ -26,7 +26,7 @@ import { MyTasks } from "../src/MyTasks";
 const root = document.createElement("div");
 const ctx = { account: "a", org: "o", workspace: "w", project: "p" };
 afterEach(() => {
-  render(null, root); root.remove(); test.create.mockReset(); test.toast.mockReset();
+  render(null, root); root.remove(); test.create.mockReset(); test.toast.mockReset(); test.toastError.mockReset();
 });
 
 async function mount(context = ctx) {
@@ -63,7 +63,7 @@ it("sends one exact task on two rapid Enter events and keeps the input on a refu
   expect(document.activeElement).toBe(input);
   expect(input.readOnly).toBe(true);
   await act(async () => { refuse(new Error("Task creation was refused")); });
-  await vi.waitFor(() => expect(test.toast).toHaveBeenCalledWith("Task creation was refused"));
+  await vi.waitFor(() => expect(test.toastError).toHaveBeenCalledWith("Task creation was refused"));
   expect(input.value).toBe("One reviewed task");
   expect(input.readOnly).toBe(false);
   await act(async () => { enter(input); });

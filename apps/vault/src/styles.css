@@ -111,51 +111,9 @@ h1, h2, h3, p { margin: 0; }
   gap: var(--sp-15);
 }
 
-/* Buttons */
-.ghost-button, .secondary-button, .primary-button, .danger-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  height: 28px;
-  padding: 0 var(--sp-25);
-  border: 0;
-  border-radius: 7px;
-  font-size: var(--fs-sm);
-  font-weight: var(--fw-medium);
-  white-space: nowrap;
-  transition: background-color 120ms ease, color 120ms ease, opacity 120ms ease;
-}
-.ghost-button {
-  background: transparent;
-  color: var(--muted);
-}
-.ghost-button:hover {
-  background: var(--hover);
-  color: var(--ink);
-}
-.secondary-button {
-  background: var(--fill2);
-  color: var(--ink);
-  box-shadow: inset 0 0 0 1px var(--hair2);
-}
-.secondary-button:hover { background: var(--hover); }
-.primary-button {
-  background: var(--ink-fill);
-  color: var(--on-ink);
-}
-.primary-button:hover:not(:disabled) { opacity: 0.9; }
-.primary-button:disabled {
-  cursor: not-allowed;
-  opacity: 0.42;
-}
-.danger-button {
-  background: var(--danger);
-  color: #fff;
-}
-.danger-button:hover { opacity: 0.92; }
-.danger-text { color: var(--danger-ink); }
-.danger-text:hover { background: var(--danger-wash); color: var(--danger-ink); }
+/* Buttons are the kit's Button (primary, ghost, danger); only the ghost Delete is tinted. */
+.btn.danger-text { color: var(--danger-ink); }
+.btn.danger-text:hover:not(:disabled) { background: var(--danger-wash); color: var(--danger-ink); }
 
 /* Search + filter bar */
 .find {
@@ -188,7 +146,7 @@ h1, h2, h3, p { margin: 0; }
   font-size: 12.5px;
   outline: none;
 }
-.search input::placeholder { color: var(--faint); }
+.search input::placeholder { color: var(--muted); opacity: 1; }
 
 
 /* Segmented controls */
@@ -204,7 +162,7 @@ h1, h2, h3, p { margin: 0; }
   border: 0;
   background: transparent;
   color: var(--muted);
-  height: 22px;
+  height: var(--seg-h);
   padding: 0 9px;
   font-size: 11.5px;
   font-weight: var(--fw-medium);
@@ -549,7 +507,7 @@ h1, h2, h3, p { margin: 0; }
 
 .studio-controls {
   display: flex;
-  align-items: center;
+  align-items: flex-end; /* chips and the strength line sit on the slider's line, not the middle of label plus slider */
   justify-content: space-between;
   gap: var(--sp-3);
   flex-wrap: wrap;
@@ -634,6 +592,8 @@ h1, h2, h3, p { margin: 0; }
 @media (max-width: 640px) {
   .browse.with-detail { grid-template-columns: 1fr; }
   .secret-box { height: auto; flex-wrap: wrap; padding: var(--sp-15) var(--sp-2); }
-  .secret-box input { height: 28px; }
+  /* With min-width 0 the field shrank to one dot (Spine, 334px) and the buttons never wrapped; now the buttons go to a
+     second line before the password gets narrower than 12 characters. */
+  .secret-box input { height: 28px; flex: 1 1 12ch; min-width: 12ch; }
   .input-action { flex-direction: column; align-items: stretch; }
 }

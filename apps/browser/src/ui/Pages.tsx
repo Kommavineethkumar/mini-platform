@@ -236,6 +236,10 @@ export function StartPage({ onOpen, privateTab }: { onOpen(url: string): void; p
 /** The marker on an agent visit: "Agent", and the run's name when the host has one. */
 export const agentMarker = (h: { runName?: string }) => (h.runName ? `Agent · ${h.runName.length > 40 ? h.runName.slice(0, 39) + "…" : h.runName}` : "Agent");
 
+// The host distinguishes individual visits by id. Local and queued mirrors lack it, so match the visit's scope too.
+const sameVisit = (a: HistoryEntry, b: HistoryEntry) => a.id && b.id ? a.id === b.id :
+  a.url === b.url && a.visitedAt === b.visitedAt && a.by === b.by && a.profile === b.profile && a.run === b.run;
+
 /** History rows say which profile a visit was in, and open again in that profile (Prompt 33). */
 export function HistoryPage({ onOpen }: { onOpen(url: string, profile?: string): void }) {
   const [q, setQ] = useState("");
@@ -284,7 +288,7 @@ export function HistoryPage({ onOpen }: { onOpen(url: string, profile?: string):
               <button type="button" class="lnk" onClick={() => onOpen(h.url, h.by === "you" ? h.profile : undefined)} title={h.url}><span class="ti">{h.title || hostOf(h.url)}</span><span class="ho">{hostOf(h.url)}</span></button>
               {h.profile && h.by === "you" && <Pill><span title="Visited in this project profile; opens there again">{labelOf(identityOf({ private: false, agent: false, profile: h.profile }), profiles.value).label}</span></Pill>}
               {h.by === "agent" && <Pill kind="agent"><span title={h.run ? `Run ${h.run}` : undefined}>{agentMarker(h)}</span></Pill>}
-              <IconButton icon="x" label={`Remove ${h.title || h.url} from history`} size={13} disabled={busy} onClick={() => { void remove(x => x.url === h.url && x.visitedAt === h.visitedAt); if (h.by === "you") void snapshots().forgetPage(h.url, h.profile).catch(() => {}); }} />
+              <IconButton icon="x" label={`Remove ${h.title || h.url} from history`} size={13} disabled={busy} onClick={() => { void remove(x => sameVisit(x, h)); if (h.by === "you") void snapshots().forgetPage(h.url, h.profile).catch(() => {}); }} />
             </div>
           ))}
         </section>
