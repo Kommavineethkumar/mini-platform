@@ -23,6 +23,7 @@ import { ViewBody, PaneHeader, dropHoverSignal } from "./Panes";
 import { LAB_LAYOUTS, LAYOUTS, type SidebarLayout } from "../state/sidebarModel";
 import { detachedSidebarScope, setDetachedSidebarScope, setSidebarLayout, sidebarAppScope, sidebarLayout, wireSidebar } from "../state/sidebar";
 import { wireGravity } from "../state/gravity";
+import { growTiles } from "../state/growStore";
 import { closeThisWindow } from "../state/popWindows";
 import { stepWorkspace } from "../state/workspaceStep";
 import { ArcList, PinButton, usePins } from "./sidebar/Arc";
@@ -128,9 +129,11 @@ function AppButton({ a, big, rail }: { a: ShellApp; big?: boolean; rail?: boolea
   const focusApp = focused.value?.appId;
   const n = badges.value[a.id];
   const btn = useAppButton(a);
+  // Apps that grow: a tiny size mark under the button, and the tile's sentence in its tooltip (empty with the lab off).
+  const grow = growTiles.value.get(a.id);
   return (
-    <span class="app-wrap">
-      <button type="button" class={big ? "app-btn sb-pin" : "app-btn"} aria-label={a.manifest.name} title={a.manifest.name} aria-pressed={focusApp === a.id} data-working={islands.value[a.id]?.kind === "working" ? "" : undefined} {...btn.props}>
+    <span class="app-wrap" data-grow={grow?.size} data-grow-stage={grow?.stage}>
+      <button type="button" class={big ? "app-btn sb-pin" : "app-btn"} aria-label={a.manifest.name} title={grow ? `${a.manifest.name}: ${grow.sentence}` : a.manifest.name} aria-pressed={focusApp === a.id} data-working={islands.value[a.id]?.kind === "working" ? "" : undefined} {...btn.props}>
         <AppIcon src={api.iconUrl(a.id)} size={big ? 28 : rail ? 24 : 18} fallback={categoryIcon(a)} />
         {big && n ? <span class="sb-badge num">{n > 99 ? "99+" : n}</span> : attention(a.id) && <span class="dot" role="img" aria-label="Needs attention" />}
       </button>
