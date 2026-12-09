@@ -900,13 +900,15 @@ pub enum AutoOp {
     Origins { id: String },
     /// Ask from where it asked: `anchor {id, arm | clear | origin, ...}`, run by the page agent (args normalised).
     Anchor { id: String, args: Value },
+    /// Gathered highlights on the live page: `marks {id, set | focus | clear}`, run by the page agent (args normalised).
+    Marks { id: String, args: Value },
     SetStorePolicy { store: Store, policy: CookiePolicy },
 }
 
 /// Names of the ops this module parses.
 pub const AUTO_OPS: &[&str] = &[
     "snapshot", "input", "frames", "console", "network", "answerDialog", "answerPermission", "answerAuth", "answerFileChooser", "holdPrompt", "inspect", "overlay",
-    "watch", "setStorePolicy", "origins", "anchor",
+    "watch", "setStorePolicy", "origins", "anchor", "marks",
 ];
 
 impl AutoOp {
@@ -917,6 +919,7 @@ impl AutoOp {
             "frames" => id_of(args).map(|id| AutoOp::Frames { id }),
             "origins" => id_of(args).map(|id| AutoOp::Origins { id }),
             "anchor" => (|| Ok(AutoOp::Anchor { id: id_of(args)?, args: mini_host::engines::autoplan::parse_anchor(args)? }))(),
+            "marks" => (|| Ok(AutoOp::Marks { id: id_of(args)?, args: mini_host::engines::autoplan::parse_marks(args)? }))(),
             "input" => InputArgs::parse(args).map(AutoOp::Input),
             "console" => LogArgs::parse(args, true).map(AutoOp::Console),
             "network" => LogArgs::parse(args, false).map(AutoOp::Network),
@@ -958,7 +961,7 @@ impl AutoOp {
     pub fn target_id(&self) -> Option<&str> {
         match self {
             AutoOp::Snapshot(a) => Some(&a.id),
-            AutoOp::Frames { id } | AutoOp::Inspect { id, .. } | AutoOp::Overlay { id, .. } | AutoOp::Watch { id, .. } | AutoOp::Origins { id } | AutoOp::Anchor { id, .. } => Some(id),
+            AutoOp::Frames { id } | AutoOp::Inspect { id, .. } | AutoOp::Overlay { id, .. } | AutoOp::Watch { id, .. } | AutoOp::Origins { id } | AutoOp::Anchor { id, .. } | AutoOp::Marks { id, .. } => Some(id),
             AutoOp::Input(a) => Some(&a.id),
             AutoOp::Console(a) | AutoOp::Network(a) => Some(&a.id),
             AutoOp::Answer(a) => Some(&a.id),
@@ -1523,6 +1526,8 @@ mod tests {
         assert_eq!(parse("anchor", json!({"id": "wv_1", "arm": true})).unwrap(), AutoOp::Anchor { id: "wv_1".into(), args: json!({"arm": true}) });
         assert_eq!(code(parse("anchor", json!({"id": "wv_1"}))), "bad_args");
         assert!(AutoOp::parse("anchor", &json!({"arm": true})).unwrap().is_err());
+        assert_eq!(parse("marks", json!({"id": "wv_1", "clear": true})).unwrap(), AutoOp::Marks { id: "wv_1".into(), args: json!({"clear": true}) });
+        assert_eq!(code(parse("marks", json!({"id": "wv_1"}))), "bad_args");
         assert_eq!(parse("watch", json!({"id": "wv_1", "ms": 5000})).unwrap(), AutoOp::Watch { id: "wv_1".into(), ms: 5000 });
         assert_eq!(parse("watch", json!({"id": "wv_1", "ms": 0})).unwrap(), AutoOp::Watch { id: "wv_1".into(), ms: 0 });
         assert_eq!(parse("watch", json!({"id": "wv_1", "ms": 10_000_000})).unwrap(), AutoOp::Watch { id: "wv_1".into(), ms: 120_000 });

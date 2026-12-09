@@ -45,6 +45,7 @@ pub const OPS: &[&str] = &[
     "watch",
     "origins",
     "anchor",
+    "marks",
     "setStorePolicy",
     // Prompt 33: delete every bit of site data of one project profile (the Browser, for the person)
     "clearStore",
