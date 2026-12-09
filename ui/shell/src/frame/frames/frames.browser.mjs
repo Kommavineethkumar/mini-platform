@@ -2902,7 +2902,7 @@ async function visitPack(browser, { pack, frame }, part) {
   }
   if (wide) {
     // Tint's strip under a finger at the wide width: see tintWideCoarse.
-    if (frame === 'tint') await tintWideCoarse(browser, pack);
+    if (frame === 'tint') { await tintWideCoarse(browser, pack); await tintStripWidths(browser, pack); }
     return;
   }
   // One pane at 390, light and dark, for frames whose mock draws the narrow width with a single pane (SOLO): the lab's default of
@@ -2946,6 +2946,67 @@ async function tintWideCoarse(browser, pack) {
       await touch.emulateMedia({ reducedMotion: 'reduce' });
       await check('strip, two panes', async (p) => { await twoFrames(p); return [...tintPillProblems(await tintPillsOff(p), 'two panes, coarse'), ...(await tintNavProblems(p))]; });
       await check('strip, one pane', async (p) => { await reopen(p, { panes: 1 }); await p.emulateMedia({ reducedMotion: 'reduce' }); await twoFrames(p); return [...tintPillProblems(await tintPillsOff(p), 'one pane, coarse'), ...(await tintNavProblems(p))]; });
+    });
+  }
+}
+
+/**
+ * Tint's browser strip in the narrow panes its CSS has container rules for (tint.css: the name that slides in only from 520px, the
+ * address field's floor of 80px under 460px and 36px under 340px, no tab chip under a finger below 460px). A strip never runs wider
+ * than its pane and each of its buttons lies inside it, at rest and with the pointer on it, with Back and either Forward and Reload
+ * or the More menu that holds them. Without those rules More and More actions sat 44-78px past the card.
+ */
+async function tintStripWidths(browser, pack) {
+  const cases = [
+    { name: '390 one pane, finger', width: 390, panes: 1, coarse: true },
+    { name: '460 one pane, finger', width: 460, panes: 1, coarse: true },
+    { name: '600 two panes', width: 600, panes: 2, coarse: false },
+    { name: '600 two panes, finger', width: 600, panes: 2, coarse: true },
+  ];
+  for (const c of cases) {
+    const where = `${pack} strip ${c.name}`;
+    await visit(where, browser, { width: c.width, coarse: c.coarse }, async (page) => {
+      await openLab(page, { pack, panes: c.panes });
+      const check = checksOn(where, page, { pack, panes: c.panes }, c.width);
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await check('strips stay inside their panes', async (p) => {
+        await twoFrames(p);
+        const problems = [];
+        const count = await p.evaluate(() => [...document.querySelectorAll('.shell .tint-strip')].filter((s) => s.getClientRects().length > 0).length);
+        let withField = 0;
+        for (let i = 0; i < count; i++) {
+          const strip = p.locator('.shell .tint-strip').locator('visible=true').nth(i);
+          const read = () => strip.evaluate((s) => {
+            const box = s.getBoundingClientRect();
+            const buttons = [...s.querySelectorAll('button')].filter((b) => b.getClientRects().length > 0).map((b) => ({ name: b.getAttribute('aria-label') || b.getAttribute('data-testid') || b.textContent.trim(), r: b.getBoundingClientRect() }));
+            return {
+              extra: s.scrollWidth - s.clientWidth,
+              out: buttons.filter((b) => b.r.left < box.left - 0.5 || b.r.right > box.right + 0.5).map((b) => `${b.name} ${Math.round(b.r.left)}-${Math.round(b.r.right)} in ${Math.round(box.left)}-${Math.round(box.right)}`),
+              field: !!s.querySelector('.tint-field'),
+              named: buttons.map((b) => b.name),
+            };
+          });
+          await p.mouse.move(2, 700);
+          await twoFrames(p);
+          const rest = await read();
+          if (rest.field) withField++;
+          if (rest.extra > 0) problems.push(`${c.name}: strip ${i} is ${rest.extra}px wider than its pane at rest`);
+          for (const o of rest.out) problems.push(`${c.name}: strip ${i} at rest, ${o}`);
+          const box = await strip.boundingBox();
+          if (box) { await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await p.waitForTimeout(450); }
+          const hover = await read();
+          if (hover.extra > 0) problems.push(`${c.name}: strip ${i} is ${hover.extra}px wider than its pane with the pointer on it`);
+          for (const o of hover.out) problems.push(`${c.name}: strip ${i} with the pointer on it, ${o}`);
+          if (rest.field) {
+            const has = (re) => rest.named.some((n) => re.test(n));
+            if (!has(/^Back/)) problems.push(`${c.name}: strip ${i} has no Back button`);
+            if (!(has(/^Forward/) && has(/^Reload/)) && !rest.named.includes('band-more') && !has(/^More$/)) problems.push(`${c.name}: strip ${i} lost Forward and Reload and has no More menu for them`);
+          }
+        }
+        if (!withField) problems.push(`${c.name}: no browser strip (address field) was drawn to measure`);
+        await p.mouse.move(2, 700);
+        return problems;
+      });
     });
   }
 }
