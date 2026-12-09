@@ -1256,3 +1256,46 @@ change to that spec, previewed on the same value the Tools surface already previ
   ui/Reader.tsx (`onRewrite`); setting in core/types.ts, state.ts and manifest.json; Labs entry in ui/shell/src/state/labs.ts.
   Tests: core/rewrite.test.ts, rewrite.test.ts, ui/Rewrite.test.tsx, ui/Main.rewrite.test.ts, settings.rewrite.test.ts,
   ui/shell/src/state/labs.ui.test.ts.
+
+## The night crew (`frontier.html#night-crew`; CRITIQUE row 2/3/3: Devin, Cursor background agents, Manus, Copilot agent)
+- Switch: Settings › Labs › The night crew. It lives entirely in the Agent, so the switch is the Agent's own setting
+  `labsNightCrew` (manifest, `core/settings.ts`), off by default; no core signal. With it on, the Agent's palette offers
+  "Open the night crew" (view `nightcrew`); with it off that view only says how to turn it on.
+- Three named colleagues with roles: Wren (researcher, reads anything the Agent may read), Tally (bookkeeper, reads sheets,
+  files and notes), Ode (scribe, reads notes and files, writes the draft on its card). A board of cards kept on this device
+  (the Agent's own store, key `nightcrew:board`): Queue, Working, Done, Needs you. Tasks go to whoever their words suggest
+  (the hub's rule) or to the one picked; a queued card can be moved to someone else. Each colleague can be put on or off duty.
+- The budget is one number for the night in tokens (the unit each run already counts and limits, `Run.tokens` and
+  `tokenBudget`), never money, split evenly between those on duty and shown as a meter per colleague. Each card's run gets its
+  colleague's remaining share as its `tokenBudget`, on a platform without `askBudget`, so the loop itself stops it at the
+  budget (`reason: "budget"`); the card then says "Stopped at a checkpoint: …'s share of … tokens ran out on this card", keeps
+  what it had, and the rest of that colleague's cards wait with "Not started: … share is used". Capped cards go again next night.
+- Nothing runs until the person presses Run the night; there is no timer that starts work (the only interval is a heartbeat
+  that marks a running night as alive). Stop the night aborts one signal shared by every colleague's run: all stop at once
+  and their cards go back to the queue. A night whose view closed is found later (no heartbeat for 90 s) and its working
+  cards go back to the queue, saying so; nothing restarts by itself. A second window sees the night running and only looks.
+- Never more than the person already allows (`core/nightcrew.ts`): each run's mode is `stricterMode(person's mode, "read")`;
+  its actions are the read-only ones (`sideEffect: "none"`) of its role that the person's rules neither deny nor hold; the
+  person's deny and ask rules go with it (an allow is dropped, it could only matter for a write); memory is off for its
+  runs (neither used nor kept); no plan, worktree or research steps. Its platform lists and invokes only those actions and has no `ask`,
+  `askBudget`, mail, work, background commands or worktrees; a request for a yes that reached the host anyway is withdrawn at
+  once and read as a no. A `beforeToolCall` hook (hooks only tighten, core/gate.ts) lets through its own reads and the loop's
+  checklist, and denies everything else (writes, sends, deletes, hand-offs, sub-agents, questions to the person).
+- Anything that needs a yes is not done: a denied call, a withdrawn request or a "Question:" line in the colleague's reply
+  becomes a question card in Needs you; Ode's finished drafts add a "Read the draft" card ("Nothing was sent; sending it is
+  yours"). The standup on the right: "Overnight: N done, M need you", tokens used of the budget, how the night ended if it
+  did not run to the end, Needs you first (questions, then drafts, then stopped tasks), then one line per colleague. Each
+  card's chat opens beside the board. Nothing is sent, posted or messaged.
+- Run path: the engine's `runTurn` with the Agent view's own platform and `runOptions()` for a new run (the same path as
+  Playbooks and the chat Schedules), narrowed by `crewRunOptions`, `crewPlatform` and `crewHooks`; each card runs in a chat of
+  its own (`Controller.nightCrewHost`). The colleagues work side by side, each through its own cards in order.
+- Missing: lending a pane to the crew (agents write to no pane at all, so "never a pane you did not lend them" holds by
+  having nothing to lend yet); writes the person already allows without asking (Tally's own sheet tab, Ode's notes) are left
+  out on purpose; a headless `mini serve` night; a night that goes on with the Agent view closed; a model-written standup;
+  cards moved by drag; the Commons board shared with people. Not yet looked at in a running Mini with a real model.
+- Code: apps/agent/src/core/nightcrew.ts (crew, board, narrowing, `runNight`, standup), ui/nightCrewDesk.ts (load, save,
+  run, Stop, heartbeat), ui/NightCrew.tsx and the `.nc-*` rules in ui/agent.css, the `nightcrew` view in main.tsx and
+  manifest.json, `nightCrewHost` in ui/controller.ts, the palette entry in ui/CommandPalette.tsx; Labs entry in
+  ui/shell/src/state/labs.ts and search words in pages/settings/search.ts. Tests: apps/agent/test/nightcrew.test.ts (the
+  model and the night through the real loop), test/nightcrew-ui.test.tsx (the view, Stop, the palette, the controller's
+  host), ui/shell/src/state/labs.ui.test.ts.

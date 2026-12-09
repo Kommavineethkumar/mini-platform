@@ -5,6 +5,7 @@ import { BotFaceOf } from "./BotFace";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { BUILTIN_TEMPLATES } from "../core/templates";
 import { streamOn } from "../core/stream/gate";
+import { nightCrewOn } from "../core/nightcrew";
 import { INTERACTION_MODES, type Mode } from "../core/types";
 import { modelKey } from "../platform/common";
 import { openView } from "./common";
@@ -85,6 +86,8 @@ export function paletteCommands(c: Controller, s: UiState, o: { onTasks?: () => 
     words: "saved publication action rehearsal receipt", run: () => openView(c, { view: "playbook-checks", slot: "pane" }) });
   if (streamOn(c.mini.settings)) out.push({ id: "stream", label: "Open Stream", group: "Workspace", icon: "list", words: "labs notes timeline thoughts tags",
     run: () => openView(c, { view: "stream", slot: "full-page" }) });
+  if (nightCrewOn(c.mini.settings)) out.push({ id: "nightcrew", label: "Open the night crew", group: "Workspace", icon: "kanban", words: "labs night crew overnight board standup budget queue",
+    run: () => openView(c, { view: "nightcrew", slot: "full-page" }) });
   out.push({ id: "memory", label: "Open memory", group: "Workspace", icon: "note", keys: "mod+shift+m", run: () => c.openMemory() });
   out.push({ id: "inspector", label: s.inspectorOpen ? "Hide the inspector" : "Show the inspector", group: "Workspace", icon: "sidebar", keys: "mod+i", words: "run plan files context", run: () => c.toggleInspector() });
   out.push({ id: "inspector.changes", label: "Show the changes", group: "Workspace", icon: "branch", keys: "mod+shift+d", words: "git diff status stage commit files", run: () => c.toggleInspector(true, "files") });

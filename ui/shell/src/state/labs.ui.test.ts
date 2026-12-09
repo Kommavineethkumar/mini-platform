@@ -68,13 +68,22 @@ describe("labs", () => {
     expect(labNeeds(mold, new Set([MOLDABLE_APP]))).toBeNull();
   });
 
+  it("The night crew lives in the Agent, keeps its switch there and is off by default", () => {
+    const crew = LABS.find((l) => l.id === "nightcrew");
+    if (!crew) throw new Error("no nightcrew lab");
+    expect(crew).toMatchObject({ name: "The night crew", switch: { kind: "app", app: AGENT_APP, key: "labsNightCrew" } });
+    expect(crew.defaultOn).toBeUndefined();
+    expect(labNeeds(crew, new Set([BROWSER_APP]))).toBe("Agent");
+    expect(labNeeds(crew, new Set([AGENT_APP]))).toBeNull();
+  });
+
   it("reads core switches flat or nested", () => {
     expect(coreLabsFrom({ "labs.kin": true })).toMatchObject({ kin: true, paper: false, recall: false });
     expect(coreLabsFrom({ labs: { customs: true } })).toMatchObject({ kin: true, customs: true, paper: false });
   });
 
   it("has unique ids and switch keys in the hub's ranking order", () => {
-    expect(LABS.map((l) => l.id)).toEqual(["stain", "hands", "kin", "point", "paper", "customs", "touch", "bar", "premended", "lookagain", "recall", "seams", "gravity", "askwhere", "replay", "tide", "tideline", "copycall", "hyper", "cairn", "journal", "receipt", "pair", "stream", "gathered", "talkpoint", "mise", "moving", "tape", "shades", "tagbots", "crew", "annotate", "wipe", "review", "porthole", "leash", "backdrop", "setuptalk", "a11ypreview", "downloads", "seasons", "glance", "glide", "firstlook", "agentids", "reel", "zoom", "readerzoom", "quiet", "zoomout", "rim", "typeset", "rehearse", "doorway", "doorwaycreative", "fifteen", "intenttile", "policyread", "kind", "xray", "cables", "nextthing", "lens", "copilot", "capitalwords", "river", "notebook", "door", "dashwrite", "materials", "focusdim", "pond", "lanes", "deskhour", "sayit", "grow", "floor", "recdo", "sentenceapp", "surface", "moldtalk", "rewrite", "fork", "wakelater"]);
+    expect(LABS.map((l) => l.id)).toEqual(["stain", "hands", "kin", "point", "paper", "customs", "touch", "bar", "premended", "lookagain", "recall", "seams", "gravity", "askwhere", "replay", "tide", "tideline", "copycall", "hyper", "cairn", "journal", "receipt", "pair", "stream", "gathered", "talkpoint", "mise", "moving", "tape", "shades", "tagbots", "crew", "annotate", "wipe", "review", "porthole", "leash", "backdrop", "setuptalk", "a11ypreview", "downloads", "seasons", "glance", "glide", "firstlook", "agentids", "reel", "zoom", "readerzoom", "quiet", "zoomout", "rim", "typeset", "rehearse", "doorway", "doorwaycreative", "fifteen", "intenttile", "policyread", "kind", "xray", "cables", "nextthing", "lens", "copilot", "capitalwords", "river", "notebook", "door", "dashwrite", "materials", "focusdim", "pond", "lanes", "deskhour", "sayit", "grow", "floor", "recdo", "sentenceapp", "surface", "moldtalk", "rewrite", "fork", "wakelater", "nightcrew"]);
     const keys = LABS.map((l) => (l.switch.kind === "core" ? l.switch.key : `${l.switch.app}:${l.switch.key}`));
     expect(new Set(keys).size).toBe(keys.length);
   });
