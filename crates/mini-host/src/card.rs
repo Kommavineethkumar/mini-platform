@@ -1057,6 +1057,7 @@ mod tests {
             view: None,
             reads: None,
             card: serde_json::from_value(card).ok(),
+            preview: None,
         }
     }
 

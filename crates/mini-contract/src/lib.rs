@@ -34,6 +34,8 @@ pub mod sidebar_privacy; // AK9 gap (phase 3): `private` marks on sidebar rows, 
 pub mod suggestions; // AK10: widget suggestions, `relevance` rules of widget surfaces
 pub mod namespace; // the reserved first-party namespace `dev.mini.*` (ids and publisher ids)
 pub mod card; // Trust: the approval card, the manifest hint `ActionDef.card`, stain, ledger-made line constraints
+pub mod action_preview; // CONTRACT § 3 "Action previews": the optional `ActionDef.preview` hint, kept only when valid
+pub use action_preview::ActionPreview;
 pub use card::{ActionCardHint, AmountMax, ApprovalCard, CardCell, CardFlag, Offer, OfferId, RuleConstraints, Stain, UndoCell, UndoState};
 
 pub const MANIFEST_SCHEMA: &str = "mini.app/v1";
@@ -489,7 +491,7 @@ pub enum Handler {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", from = "ActionDefWire")]
 pub struct ActionDef {
     pub id: String,
     pub title: String,
@@ -515,6 +517,57 @@ pub struct ActionDef {
     /// Trust (TRUST-SPEC.md 5.8): optional hints for the approval card (kind, undo, cost, extra Where keys).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub card: Option<ActionCardHint>,
+    /// CONTRACT § 3 "Action previews": one sentence with `{key}` placeholders that the shell fills and draws in ⌘K. Kept
+    /// only when [`action_preview::check_action_preview`] accepts it against `input`; an invalid preview, or one of a kind
+    /// this host does not know, is dropped when the manifest is read, so a hint never fails an install.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preview: Option<ActionPreview>,
+}
+
+/// [`ActionDef`] as written: the same fields, with `preview` taken as any JSON so that a bad one is dropped, not refused.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ActionDefWire {
+    id: String,
+    title: String,
+    #[serde(default)]
+    description: String,
+    #[serde(default = "empty_object_schema")]
+    input: Value,
+    #[serde(default = "empty_object_schema")]
+    output: Value,
+    side_effect: SideEffect,
+    handler: Handler,
+    #[serde(default)]
+    timeout_ms: Option<u64>,
+    #[serde(default)]
+    view: Option<String>,
+    #[serde(default)]
+    reads: Option<String>,
+    #[serde(default)]
+    card: Option<ActionCardHint>,
+    #[serde(default)]
+    preview: Option<Value>,
+}
+
+impl From<ActionDefWire> for ActionDef {
+    fn from(w: ActionDefWire) -> Self {
+        let preview = action_preview::keep_action_preview(w.preview.as_ref(), &w.input);
+        ActionDef {
+            id: w.id,
+            title: w.title,
+            description: w.description,
+            input: w.input,
+            output: w.output,
+            side_effect: w.side_effect,
+            handler: w.handler,
+            timeout_ms: w.timeout_ms,
+            view: w.view,
+            reads: w.reads,
+            card: w.card,
+            preview,
+        }
+    }
 }
 
 fn is_zero(n: &u32) -> bool {
@@ -1650,6 +1703,42 @@ mod tests {
         let v: ViewDef = serde_json::from_value(serde_json::json!({"id": "main", "title": "Terminal", "slots": ["pane"], "keepAlive": true})).unwrap();
         assert!(v.keep_alive);
         assert_eq!(serde_json::to_value(&v).unwrap()["keepAlive"], true);
+    }
+
+    /// CONTRACT § 3 "Action previews": a valid preview is kept and round-trips (also flat in `ActionInfo`); an invalid one,
+    /// or one of an unknown kind, is dropped and the manifest still reads and validates.
+    #[test]
+    fn action_preview_is_kept_when_valid_and_dropped_otherwise() {
+        let action = |preview: Value| -> Value {
+            serde_json::json!({"id": "notes.make.v1", "title": "Make", "sideEffect": "local", "handler": "worker",
+                "input": {"type": "object", "properties": {"text": {"type": "string"}}}, "preview": preview})
+        };
+        let good = serde_json::json!({"kind": "text", "template": "Creates a note titled “{text}”"});
+        let mut m = sample();
+        m.actions.push(serde_json::from_value(action(good.clone())).unwrap());
+        m.validate().unwrap();
+        assert_eq!(m.actions[1].preview, Some(ActionPreview::Text { template: "Creates a note titled “{text}”".into() }));
+        let back: Manifest = serde_json::from_value(serde_json::to_value(&m).unwrap()).unwrap();
+        assert_eq!(back.actions[1].preview, m.actions[1].preview);
+        assert_eq!(serde_json::to_value(&back.actions[1]).unwrap()["preview"], good);
+        assert!(serde_json::to_value(&back.actions[0]).unwrap().get("preview").is_none(), "absent stays absent");
+        let info: ActionInfo = serde_json::from_value(serde_json::json!({"appId": "a.b.c", "appName": "Notes", "id": "notes.make.v1",
+            "title": "Make", "sideEffect": "local", "handler": "worker", "input": {"properties": {"text": {}}}, "preview": good})).unwrap();
+        assert!(info.def.preview.is_some());
+        assert_eq!(serde_json::to_value(&info).unwrap()["preview"], good);
+        for bad in [
+            serde_json::json!({"kind": "image", "src": "x.png"}),
+            serde_json::json!({"kind": "text", "template": "Creates “{title}”"}),
+            serde_json::json!({"kind": "text", "template": "one\ntwo"}),
+            serde_json::json!("Creates a note"),
+            serde_json::json!(null),
+        ] {
+            let def: ActionDef = serde_json::from_value(action(bad.clone())).unwrap_or_else(|e| panic!("{bad} refused the action: {e}"));
+            assert!(def.preview.is_none(), "{bad} was kept");
+            let mut m = sample();
+            m.actions.push(def);
+            m.validate().unwrap();
+        }
     }
 
     #[test]

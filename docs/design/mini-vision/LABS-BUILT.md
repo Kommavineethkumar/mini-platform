@@ -321,7 +321,7 @@ From a design post: a window manager whose windows stand on one canvas, with an 
 
 ### The bar knows the pane (rank 10), app previews
 
-- An app's action can carry a `preview` (`sdk/types/actionPreview.ts`, contract cases in `sdk/js/contract/action-preview.cases.json`, CONTRACT.md "Action previews"); ⌘K shows it under the row (`frame/palette/appPreview.ts`). Notes declares previews on create, search and update. The Rust host drops `preview` for now, so a running Mini shows it only once crates' manifest types carry it.
+- An app's action can carry a `preview` (`sdk/types/actionPreview.ts`, contract cases in `sdk/js/contract/action-preview.cases.json`, CONTRACT.md "Action previews"); ⌘K shows it under the row (`frame/palette/appPreview.ts`). Notes declares previews on create, search and update. The Rust host keeps `preview` (`mini_contract::action_preview`, the same cases), so `GET /api/v1/actions` and app rows carry it and a running Mini shows it; an invalid preview is dropped when the manifest is read, never failing the install.
 - Not built: Copy as call on Settings rows (Mini has no settings command line to show).
 
 ### The bar knows the pane, the remaining search flows
@@ -510,7 +510,7 @@ Six more steps, built in parallel. The bar and What it can touch ride their on s
 ### Copy as call (queue row 20), widget buttons
 
 - In sidebar widgets (cards and the Details sheet), holding Option over an action button shows its `mini call` line from the action catalog with placeholders, never the values the widget put in the button; Option+C or Option-click copies, and nothing runs (`frame/callView.tsx` `CallScope`, `frame/WidgetView.tsx`; the kit's widget buttons carry `data-wact`).
-- Not built: the native app menu (the shell builds it from the catalog in `state/nativeAppMenu.ts`, but the desktop side needs an Option alternate per item, and `is_id` in `crates/mini-desktop/src/ipc.rs` refuses ids with ":", so a `menu.app` sync with `action:` items is refused today), Dashboard widgets drawn inside an app's frame.
+- Not built: the native app menu (the shell builds it from the catalog in `state/nativeAppMenu.ts`, but the desktop side needs an Option alternate per item; since PR 66 it takes `action:` item ids), Dashboard widgets drawn inside an app's frame.
 
 ## Round twelve
 
