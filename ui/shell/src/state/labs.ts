@@ -138,6 +138,7 @@ export const LABS: readonly Lab[] = [
     sentence: "When you run an app's action from the bar, its answer stays under that app's commands for half an hour, in memory only, so you can copy it or ask again with a press.",
     where: "The bar over a focused pane (needs \"The bar knows the pane\")",
     switch: { kind: "core", key: "labs.baranswers" },
+    alsoNeeds: "bar",
   },
   {
     id: "premended",
