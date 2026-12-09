@@ -285,7 +285,7 @@ export function wireCairn(): void {
     const on = labCairn.value;
     const id = focusedId.value;
     const l = layout.value;
-    if (!on) { cancelAll(); prevIds = new Set(l.items.map((i) => i.id)); return; }
+    if (!on) { cancelAll(); stonesOpen.value = false; prevIds = new Set(l.items.map((i) => i.id)); return; }
     const ids = new Set(l.items.map((i) => i.id));
     const gone = [...prevIds].filter((x) => !ids.has(x));
     prevIds = ids;

@@ -71,11 +71,17 @@ export const canPutBack = computed(() => {
 const sigOf = (l: ShellLayout) => l.items.map((i) => `${i.id}:${i.slot}:${i.col ?? ""}`).join("|");
 
 /** Read Schedule's next events now (nothing when it is not installed, or the lab is off). */
+let pullSeq = 0;
 export async function pullMiseEvents(): Promise<void> {
+  const my = ++pullSeq;
   const app = appById.peek().get(SCHEDULE_APP);
   if (!labMise.peek() || !app || app.enabled === false) { miseEvents.value = []; return; }
-  try { miseEvents.value = eventsFromWidget((await api.widgetRead(SCHEDULE_APP, "next")).data); }
-  catch { miseEvents.value = []; /* Schedule is off or its widget failed: habits still work */ }
+  // A read that comes back after a newer one started, or after the lab went off or Schedule went away, is dropped.
+  const stale = () => my !== pullSeq || !labMise.peek() || appById.peek().get(SCHEDULE_APP)?.enabled === false;
+  try {
+    const data = (await api.widgetRead(SCHEDULE_APP, "next")).data;
+    if (!stale()) miseEvents.value = eventsFromWidget(data);
+  } catch { if (!stale()) miseEvents.value = []; /* Schedule is off or its widget failed: habits still work */ }
 }
 
 /**
