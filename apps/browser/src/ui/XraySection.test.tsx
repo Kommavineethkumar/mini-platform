@@ -5,7 +5,8 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 
 const origins = vi.fn();
-vi.mock("../webview", () => ({ wv: { origins } }));
+const overlay = vi.fn();
+vi.mock("../webview", () => ({ wv: { origins, overlay } }));
 const { XraySection, XRAY_FIRST } = await import("./XraySection");
 
 let root: HTMLElement;
@@ -14,7 +15,7 @@ const show = async () => { await act(async () => { render(h(XraySection, { wvId:
 const rows = () => [...root.querySelectorAll(".xray-list li")].map((li) => li.textContent);
 const o = (origin: string, count: number, kinds = ["script"]) => ({ origin, count, failed: 0, kinds });
 
-beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); origins.mockReset(); });
+beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); origins.mockReset(); overlay.mockReset().mockResolvedValue({}); });
 afterEach(() => { render(null, root); root.remove(); });
 
 describe("X-ray in site information", () => {
@@ -48,5 +49,27 @@ describe("X-ray in site information", () => {
     origins.mockResolvedValue({ top: "https://a.test", other: 0, since: 1, complete: true, origins: [] });
     await show();
     expect(root.textContent).toContain("No other sites so far");
+  });
+  it("outlines the other sites on the page itself while pressed, and takes them away when pressed again or closed", async () => {
+    origins.mockResolvedValue({ top: "https://news.test", origins: [o("https://cdn.example", 3)], other: 0, since: 1, complete: true });
+    await show();
+    const btn = () => [...root.querySelectorAll("button")].find((b) => b.textContent === "Show on the page")!;
+    expect(btn().getAttribute("aria-pressed")).toBe("false");
+    await act(async () => { btn().click(); }); await settle();
+    expect(overlay).toHaveBeenLastCalledWith("wv_1", { xray: true });
+    expect(btn().getAttribute("aria-pressed")).toBe("true");
+    await act(async () => { btn().click(); }); await settle();
+    expect(overlay).toHaveBeenLastCalledWith("wv_1", { xray: false });
+    await act(async () => { btn().click(); }); await settle();
+    overlay.mockClear();
+    await act(async () => { render(null, root); });
+    expect(overlay).toHaveBeenCalledWith("wv_1", { xray: false });
+  });
+  it("says so when the page can't draw the outlines", async () => {
+    origins.mockResolvedValue({ top: "https://news.test", origins: [o("https://cdn.example", 3)], other: 0, since: 1, complete: true });
+    overlay.mockRejectedValue({ code: "unsupported" });
+    await show();
+    await act(async () => { [...root.querySelectorAll("button")].find((b) => b.textContent === "Show on the page")!.click(); }); await settle();
+    expect(root.textContent).toContain("can't show outlines");
   });
 });
