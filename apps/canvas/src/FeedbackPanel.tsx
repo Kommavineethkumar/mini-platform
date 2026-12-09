@@ -80,7 +80,7 @@ export function FeedbackPanel(p: FeedbackProps) {
   const liveScope = useRef(scope);
   liveScope.current = scope;
   const request = useRef(0);
-  const [removalDrafts, setRemovalDrafts] = useState<{ scope: string; room: FeedbackRoom; page?: RemovedFrameDrafts; failed?: true }>();
+  const [removalDrafts, setRemovalDrafts] = useState<{ scope: string; room: FeedbackRoom; page?: RemovedFrameDrafts; failedOffset?: number }>();
   const removal = removalDrafts?.scope === scope && removalDrafts?.room === room ? removalDrafts : undefined;
   useEffect(() => () => { request.current++; }, [scope, room]);
   async function showRemovedDrafts(offset = 0) {
@@ -91,7 +91,7 @@ export function FeedbackPanel(p: FeedbackProps) {
       const page = await readRemovedFrameDrafts(draftStorage.kv, draftStorage.workspace, prefix, p.frameExists, offset);
       if (request.current === id && liveScope.current === scope && liveRoom.current === room) setRemovalDrafts({ scope, room, page });
     } catch {
-      if (request.current === id && liveScope.current === scope && liveRoom.current === room) setRemovalDrafts({ scope, room, failed: true });
+      if (request.current === id && liveScope.current === scope && liveRoom.current === room) setRemovalDrafts({ scope, room, failedOffset: offset });
     }
   }
   const copyable = removal?.page?.drafts.filter(({ frame }) => !p.frameExists(frame));
@@ -191,8 +191,11 @@ export function FeedbackPanel(p: FeedbackProps) {
         {removal
           ? <Button size="sm" kind="ghost" onClick={() => { request.current++; setRemovalDrafts(undefined); }}>Hide drafts for removed frames</Button>
           : <Button size="sm" kind="ghost" onClick={() => void showRemovedDrafts()}>View drafts for removed frames</Button>}
-        {removal?.failed && <ErrorNote error="Mini could not read your saved drafts." />}
-        {removal && !removal.page && !removal.failed && <p role="status">Reading drafts on this device…</p>}
+        {removal?.failedOffset !== undefined && <>
+          <ErrorNote error="Mini could not read your saved drafts." />
+          <Button size="sm" kind="ghost" onClick={() => void showRemovedDrafts(removal.failedOffset)}>Retry reading removed-frame drafts</Button>
+        </>}
+        {removal && !removal.page && removal.failedOffset === undefined && <p role="status">Reading drafts on this device…</p>}
         {copyable && <div>
           {copyable.length === 0 && <p role="status">No saved drafts for removed frames.</p>}
           {copyable.map(({ frame, text, pending }) => <label key={frame} class="chat-input">

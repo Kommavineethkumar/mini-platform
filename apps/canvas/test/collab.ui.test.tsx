@@ -1767,6 +1767,33 @@ describe("Comments on frames", () => {
     expect(notes.entries()).toHaveLength(1);
   });
 
+  it("retries the failed second page of private removed-frame drafts without changing them", async () => {
+    const local = fakeKv();
+    const self = teamScope("member");
+    mocks.kv = local;
+    const draftKey = (i: number) => "canvas-feedback-draft:" + JSON.stringify([self.key, "usr_me", FEEDBACK_ROOM, `old:${1000 + i}`]);
+    for (let i = 1; i <= 25; i++) await local.set(draftKey(i), { text: `Private removed draft ${i}` });
+    const notes = await notesOf();
+    await mount(self);
+    await tick(40);
+    await click(button("Comments"));
+    await vi.waitFor(() => expect(button("View drafts for removed frames")).toBeTruthy());
+    await click(button("View drafts for removed frames"));
+    await vi.waitFor(() => expect(button("More removed-frame drafts")).toBeTruthy());
+    const before = [...local.store.entries()];
+    const calls = vi.spyOn(local, "list").mockRejectedValueOnce(new Error("Fixture folder read failed"));
+    try {
+      await click(button("More removed-frame drafts"));
+      await vi.waitFor(() => expect(host.textContent).toContain("Mini could not read your saved drafts"));
+      await click(button("Retry reading removed-frame drafts"));
+      await vi.waitFor(() => expect(field("Saved comment for a removed frame")?.value).toBe("Private removed draft 25"));
+      expect(host.querySelectorAll('textarea[aria-label="Saved comment for a removed frame"]')).toHaveLength(1);
+      expect(calls).toHaveBeenCalledTimes(2);
+      expect([...local.store.entries()]).toEqual(before);
+      expect(notes.entries()).toEqual([]);
+    } finally { calls.mockRestore(); }
+  });
+
   it("lets only the author copy a private draft after its frame is removed and Canvas reopens", async () => {
     const asha = await teammate();
     await twoFrames(asha);
