@@ -18,7 +18,7 @@ import { automationOf, engineById, engines as engineList, engineBusy } from "../
 import { reportsUnsupported } from "../core/automation";
 import { accessRequests } from "../access";
 import { quietToast } from "../live";
-import { downloads, downloadsUnseen, dismissToast, forgetAnswer, prompts, queuePrompt, permissionSiteKey, sitePerms, toasts } from "../live";
+import { downloads, downloadsUnseen, dismissToast, forgetAnswer, forgetSiteAnswers, prompts, queuePrompt, permissionSiteKey, sitePerms, toasts } from "../live";
 import { activeTab, bm, bookmarks, dispatch, history, homeUrl, instanceId, mutateBookmarks, ready, refreshTabs, settings, tabs, uid, wakeSnoozed } from "../state";
 import { dropWakeScheduleIfIdle, handleSidebarCommand, registerSidebarCommands, startSidebarPublisher } from "../sidebar";
 import { activate, closeTab, closedCount, copyText, loadClosed, newTab, openTab, reopenClosedTab } from "../tabActions";
@@ -51,7 +51,8 @@ const LazyClearProfileDialog = lazyModule(() => import("./Identity").then((m) =>
 const LazyIdentityPanel = lazyModule(() => import("./Identity").then((m) => m.IdentityPanel));
 const LazyLinkAskDialog = lazyModule(() => import("./Identity").then((m) => m.LinkAskDialog));
 const LazyDownloadsPopover = lazyModule(() => import("./Downloads").then((m) => m.DownloadsPopover));
-import { AuthDialog, FileBar, PageDialog, PermissionBar, TaskPermissions } from "./Prompts";
+import { AskedFromNote, AuthDialog, FileBar, PageDialog, PermissionBar, TaskPermissions } from "./Prompts";
+import { askWhereOn } from "../askWhere";
 import { AccessBar, ControlBar, PersonalTabBar } from "./ControlBar";
 import { FailedNote, PageNote, StartingNote } from "./PageNotes";
 import { blockedTabs } from "../orgPolicy";
@@ -972,12 +973,14 @@ function SitePanel({ tab, x, y, onClose }: { tab: { id: string; url: string; tit
           <div class="sec-title" style={{ padding: "0 0 var(--sp-1)" }}>Permissions you answered</div>
           {remembered.map(([p, d]) => (
             <div key={p} class="perm-row">
-              <span class="t">{permissionName(p)}</span>
+              <span class="t">{permissionName(p)}<AskedFromNote origin={origin} permission={p} profile={tab.profile} /></span>
               <Pill kind={d === "allow" ? "ok" : "warn"}>{d === "allow" ? "Allowed" : "Blocked"}</Pill>
               <Button size="sm" kind="ghost" label={`Ask again for ${permissionName(p)}`} onClick={() => forgetAnswer(origin, p, tab.profile)}>Ask again</Button>
             </div>
           ))}
           <div class="muted" style={{ fontSize: 11.5, paddingTop: "var(--sp-1)" }}>Mini asks again the next time this site wants it.</div>
+          {/* Labs, Ask from where it asked: take back every answer for this site at once (browse.html#ask-where). */}
+          {askWhereOn.value && remembered.length > 1 && <Button size="sm" kind="ghost" label={`Forget every answer for ${host}`} onClick={() => forgetSiteAnswers(origin, tab.profile)}>Forget this site</Button>}
         </div>
       )}
       {native && (
