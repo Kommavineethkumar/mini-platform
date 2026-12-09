@@ -601,7 +601,9 @@ function Decide(p: { room: WorkshopRoom; session: Session; me: Person; people: r
   const [rows, setRows] = useState<FollowUpRow[]>(saved ? saved.followUps.map((f) => ({ title: f.title, assignee: f.assignee.id, due: f.due ?? "" })) : [blankRow()]);
   const [busy, setBusy] = useState(false);
   const [retryReady, setRetryReady] = useState<number>();
-  const [retryReview, setRetryReview] = useState(false);
+  const [retryReview, setRetryReview] = useState<symbol>();
+  const retryToken = useRef<symbol>();
+  const clearRetryReview = () => { retryToken.current = undefined; setRetryReview(undefined); };
   const active = useRef<WorkshopRoom | null>(p.room);
   active.current = p.room;
   useEffect(() => () => { active.current = null; }, []);
@@ -649,7 +651,7 @@ function Decide(p: { room: WorkshopRoom; session: Session; me: Person; people: r
   };
   const check = async () => {
     if (sending.current || !base || !p.request || !pending || !saved) return;
-    p.onProblem(null); sending.current = true; setBusy(true); setRetryReady(undefined); setRetryReview(false);
+    p.onProblem(null); sending.current = true; setBusy(true); setRetryReady(undefined); clearRetryReview();
     try {
       const start = current();
       if (!live() || !start || start.session.publication?.state !== "publishing" ||
@@ -664,7 +666,9 @@ function Decide(p: { room: WorkshopRoom; session: Session; me: Person; people: r
     } finally { sending.current = false; setBusy(false); }
   };
   const publish = async (retry = false) => {
-    if (sending.current || (pending && (!retry || !retryReview || retryReady === undefined))) return;
+    if (sending.current) return;
+    if (retry ? !pending || !retryReview || retryToken.current !== retryReview || retryReady === undefined : !!pending) return;
+    if (retry) clearRetryReview();
     if (!base || !p.request) { p.onProblem("Publishing needs this board's Team board, on an organisation workspace."); return; }
     if (problem) { p.onProblem(problem); return; }
     const revision = draftRevision.current;
@@ -696,7 +700,7 @@ function Decide(p: { room: WorkshopRoom; session: Session; me: Person; people: r
         throw new Error("The workshop changed. Review its current decision before trying again.");
       }
 
-      setRetryReady(undefined); setRetryReview(false);
+      setRetryReady(undefined); clearRetryReview();
       const out = await publishDecision(p.request, base, started.session, started.session.decision);
       await reconcile(started.entry.seq, out);
     } catch (e) {
@@ -721,8 +725,8 @@ function Decide(p: { room: WorkshopRoom; session: Session; me: Person; people: r
             <p>Retry "{saved.title}" with these follow-ups?</p>
             <ul>{saved.followUps.map((f, i) => <li key={i}>{f.title} · {f.assignee.name}</li>)}</ul>
             <Button size="sm" disabled={busy} onClick={() => void publish(true)}>Confirm retry</Button>
-            <Button size="sm" disabled={busy} onClick={() => setRetryReview(false)}>Cancel retry</Button>
-          </section> : <Button size="sm" disabled={busy} onClick={() => setRetryReview(true)}>Review retry</Button>}
+            <Button size="sm" disabled={busy} onClick={clearRetryReview}>Cancel retry</Button>
+          </section> : <Button size="sm" disabled={busy} onClick={() => { setRetryReview(retryToken.current = Symbol()); }}>Review retry</Button>}
         </>}
       </section>
     );

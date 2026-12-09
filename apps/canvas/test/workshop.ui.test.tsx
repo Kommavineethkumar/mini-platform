@@ -1358,6 +1358,37 @@ describe("a facilitated workshop", () => {
     expect(board.tasks.map(task => task.title)).toEqual(["Revised follow-up", "An onboarding checklist"]);
   });
 
+  it("does not retry a workshop publication after cancelling the review", async () => {
+    const net = relay();
+    const board = fakeBoard();
+    let tries = 0;
+    const request: PortalRequest = async <T,>(method: string, path: string, body?: unknown): Promise<T> => {
+      if (method === "POST" && path.endsWith("/workshop-publication") && ++tries === 1) throw new Error("Fixture was never delivered");
+      return board.request<T>(method, path, body);
+    };
+    const { a, b } = await startWorkshop(net, { ...board, request });
+    await b.addIdea("An onboarding checklist");
+    await a.click("Open review and vote");
+    await vi.waitFor(() => expect(a.ideas()).toEqual(["An onboarding checklist"]));
+    await a.click("Close voting");
+    await a.type('input[aria-label="Follow-up 1 title"]', "Write the checklist");
+    await a.choose('select[aria-label="Follow-up 1 owner"]', ben.id);
+    await a.click("Publish decision and tasks");
+    await vi.waitFor(() => expect(a.text()).toContain("Fixture was never delivered"));
+    await a.click("Check publication");
+    await a.click("Review retry");
+    const obsolete = must(a.button("Confirm retry"), "review confirm");
+    await act(() => { must(a.button("Cancel retry"), "review cancel").click(); obsolete.click(); });
+    await tick(40);
+    expect(tries).toBe(1);
+    expect(board.tasks).toEqual([]);
+    await a.click("Review retry");
+    await a.click("Confirm retry");
+    await vi.waitFor(() => expect(b.text()).toContain("Published to Teamboard"));
+    expect(tries).toBe(2);
+    expect(board.tasks.map(task => task.title)).toEqual(["Write the checklist", "An onboarding checklist"]);
+  });
+
   it("recovers the complete publication after a lost reply, without adding tasks", async () => {
     const net = relay();
     const board = fakeBoard(true);
