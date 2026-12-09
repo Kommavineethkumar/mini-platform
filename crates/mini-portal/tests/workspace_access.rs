@@ -289,6 +289,37 @@ fn requester_reads_the_exact_workspace_request_without_replaying_a_decision() {
 
     let newer = again["request"]["id"].as_str().unwrap();
     p.ok(p.post(&withdraw(&c.w.eng, newer), &c.outsider, json!({})));
-    assert_eq!(p.get(&format!("{}/{newer}", ask(&c.w.eng)), &c.outsider).0, 404);
+    assert_eq!(p.ok(p.get(&format!("{}/{newer}", ask(&c.w.eng)), &c.outsider))["request"]["status"], "withdrawn");
     assert_eq!(p.ok(p.get(&path, &c.outsider)), read);
+}
+
+#[test]
+fn a_requester_can_read_their_withdrawal_receipt_after_portal_restart() {
+    let data = tempfile::tempdir().unwrap();
+    let p = start_at(data.path(), false, vec![]);
+    let c = crew(&p);
+    let requested = p.ok(p.post(&ask(&c.w.eng), &c.outsider, json!({})));
+    let id = requested["request"]["id"].as_str().unwrap();
+    assert_eq!(p.post(&withdraw(&c.w.eng, id), &c.outsider, json!({})).0, 200);
+    let again = p.ok(p.post(&ask(&c.w.eng), &c.outsider, json!({})));
+    assert_ne!(again["request"]["id"], id);
+    drop(p);
+
+    let p = start_at(data.path(), false, vec![]);
+    let path = format!("{}/{id}", ask(&c.w.eng));
+    let receipt = p.ok(p.get(&path, &c.outsider));
+    assert_eq!(receipt["request"]["id"], id);
+    assert_eq!(receipt["request"]["workspaceId"], c.w.eng);
+    assert_eq!(receipt["request"]["status"], "withdrawn");
+    assert!(receipt["request"]["decidedAt"].as_i64().is_some());
+    assert_eq!(p.ok(p.get(&path, &c.outsider)), receipt);
+    assert_eq!(p.get(&path, &c.priya).0, 404);
+    assert_eq!(p.get(&format!("{}/{id}", ask(&c.w.support)), &c.outsider).0, 404);
+    let listed = overview(&p, &c.w.org, &c.outsider);
+    let mine = listed["mine"].as_array().unwrap();
+    assert_eq!(mine.len(), 1);
+    assert_eq!(mine[0]["id"], again["request"]["id"]);
+    assert_eq!(mine[0]["status"], "pending");
+    let audit = p.ok(p.get(&format!("/orgs/{}/audit?action=workspace.access_request.withdraw&limit=10", c.w.org), &c.w.op));
+    assert_eq!(audit["audit"].as_array().unwrap().len(), 1);
 }
