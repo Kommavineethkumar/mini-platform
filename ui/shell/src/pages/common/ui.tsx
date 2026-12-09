@@ -6,6 +6,8 @@ import { api } from "../../api/client";
 import { labKind, labPremended } from "../../state/labSignals";
 import { humanError } from "./errors";
 import { failureNote, horizonWords, reconnectDelay, UNDO_HORIZON_MS, type FixPart, type StagedFix, type TrialResult } from "./fixPlanners";
+import { canKeep, dropKept, readKept, saveKept, type FixKeep } from "./fixKeep";
+import { clock } from "./format";
 import { fixAction, kindFailure, plainEnough } from "./kindFailures";
 import { fallbackIcon, iconSource, svgDataUrl } from "./svg";
 
@@ -75,8 +77,26 @@ export interface HeldFix {
   undoFor: number;
   /** The fix ran and Undo is no longer possible: its time passed (or it never had any). */
   undoGone: boolean;
+  /** Undo is kept on this device past leaving the page (the card was given a keep and the fix can be kept). */
+  keeps?: boolean;
+  /** The fix ran earlier, before this page was opened, and this card was rebuilt from what was kept. */
+  kept?: boolean;
+  /** When Undo goes, once the fix ran. */
+  until?: number;
   apply: () => void;
   undo: () => void;
+}
+
+type FixHold = { phase: FixPhase; fix?: StagedFix; message?: string; error?: string; for?: string; picked?: readonly string[]; until?: number; kept?: boolean };
+
+/** The card a kept fix stands for (fixKeep.ts), rebuilt as applied with its Undo, or undefined. */
+function fromKept(k: FixKeep | undefined): FixHold | undefined {
+  if (!k) return undefined;
+  const rec = readKept(k.source, k.scope);
+  if (!rec) return undefined;
+  const fix = k.revive(rec);
+  if (!fix) { dropKept(k.source, k.scope, rec.id); return undefined; }
+  return { phase: "applied", fix, message: rec.message, picked: rec.picked, until: rec.until, kept: true };
 }
 
 /** Holds a planner's staged fix (Pre-mended, fixPlanners.ts) and runs it. While it runs and after it ran, the card keeps the
@@ -84,9 +104,14 @@ export interface HeldFix {
  *  (`undoFor`, 10 minutes by default), then goes; after Undo the newest plan shows again (or none, if nothing is wrong any
  *  more). A fix with several changes keeps a tick for each (all on at first) and applies only the ticked ones; with a
  *  `trial`, Fix it waits until "Try it on a copy" passed with exactly the ticks as they are. Fix it is always the person's
- *  press: nothing here applies anything by itself. Pass undefined when the lab is off. */
-export function useStagedFix(plan: StagedFix | undefined, message: string | undefined): HeldFix | undefined {
-  const [s, setS] = useState<{ phase: FixPhase; fix?: StagedFix; message?: string; error?: string; for?: string; picked?: readonly string[]; until?: number }>({ phase: "staged" });
+ *  press: nothing here applies anything by itself. Pass undefined when the lab is off.
+ *  Given `keep` (fixKeep.ts `keepFix`), a fix that ran is kept on this device until its horizon, so leaving the page or
+ *  reloading does not lose its Undo: the card comes back as "Fixed" with Undo until that time. It goes after Undo, once the
+ *  time passes, or when the failure is back exactly as it was (the fix no longer holds). */
+export function useStagedFix(plan: StagedFix | undefined, message: string | undefined, keep?: FixKeep): HeldFix | undefined {
+  const keepRef = useRef(keep);
+  keepRef.current = keep;
+  const [s, setS] = useState<FixHold>(() => fromKept(keep) ?? { phase: "staged" });
   const [off, setOff] = useState<{ for: string; keys: readonly string[] }>();
   const [tr, setTr] = useState<{ for: string; sig: string; running: boolean; result?: TrialResult; failed?: string }>();
   const [, setTick] = useState(0);
@@ -94,17 +119,38 @@ export function useStagedFix(plan: StagedFix | undefined, message: string | unde
   useEffect(() => () => { live.current = false; }, []);
   const set = (v: typeof s) => { if (live.current) setS(v); };
   const setTrial = (v: typeof tr) => { if (live.current) setTr(v); };
-  // Undo's horizon: draw again the moment it passes, so Undo goes and the card says so.
+  // Undo's horizon: draw again the moment it passes, so Undo goes and the card says so (and a kept Undo is forgotten).
   useEffect(() => {
     if (s.phase !== "applied" || s.until === undefined) return undefined;
-    const t = setTimeout(() => { if (live.current) setTick((n) => n + 1); }, Math.max(0, s.until - Date.now()));
+    const id = s.fix?.id;
+    const t = setTimeout(() => {
+      const k = keepRef.current;
+      if (k && id) dropKept(k.source, k.scope, id);
+      if (live.current) setTick((n) => n + 1);
+    }, Math.max(0, s.until - Date.now()));
     return () => clearTimeout(t);
   }, [s.phase, s.until]);
-  const fix = s.phase === "staged" ? plan : s.fix;
-  const said = (s.phase === "staged" ? message : s.message) ?? "";
+  // The page's context changed (or the lab came on): a kept fix from elsewhere goes and this context's own, if any, shows.
+  const keyOf = keep ? `${keep.source}\n${keep.scope}` : "";
+  const firstKey = useRef(keyOf);
+  useEffect(() => {
+    if (firstKey.current === keyOf) return;
+    firstKey.current = keyOf;
+    setS((cur) => (cur.phase === "staged" || cur.kept ? fromKept(keepRef.current) ?? { phase: "staged" } : cur));
+  }, [keyOf]);
+  // A kept fix whose failure is back exactly as it was no longer holds (it was undone or reverted elsewhere): the plan shows.
+  const back = s.phase === "applied" && !!s.kept && !!plan && plan.id === s.fix?.id;
+  useEffect(() => {
+    if (!back) return;
+    const k = keepRef.current;
+    if (k && s.fix) dropKept(k.source, k.scope, s.fix.id);
+    set({ phase: "staged" });
+  }, [back]);
+  const fix = s.phase === "staged" || back ? plan : s.fix;
+  const said = (s.phase === "staged" || back ? message : s.message) ?? "";
   if (!fix) return undefined;
-  const staged = s.phase === "staged";
-  const ran = s.phase === "applied" || s.phase === "undoing";
+  const staged = s.phase === "staged" || back;
+  const ran = !back && (s.phase === "applied" || s.phase === "undoing");
   const all = fix.parts && fix.parts.length > 1 ? fix.parts : undefined;
   const unticked = off?.for === fix.id ? off.keys : [];
   const picked = all ? all.filter((p) => !unticked.includes(p.key)).map((p) => p.key) : undefined;
@@ -128,6 +174,24 @@ export function useStagedFix(plan: StagedFix | undefined, message: string | unde
   } : undefined;
   const canApply = staged && (!picked || picked.length > 0) && (!trial || trial.state === "passed");
   const undoFor = Math.max(0, fix.undoFor ?? UNDO_HORIZON_MS);
+  const keeps = !!keep && !!fix.keep && undoFor > 0 && (!!s.kept || canKeep());
+  /** Keep the fix that just ran, so its Undo survives leaving the page. */
+  const keepRan = (ranPicked: readonly string[] | undefined, until: number) => {
+    const k = keepRef.current;
+    if (!k || !fix.keep || undoFor <= 0) return;
+    let data: unknown;
+    try { data = fix.keep(ranPicked); } catch { return; }
+    if (data === undefined) return;
+    const ranParts = all?.filter((p) => !ranPicked || ranPicked.includes(p.key));
+    saveKept({
+      v: 1, id: fix.id, source: k.source, scope: k.scope, message: said, summary: fix.summary,
+      done: ranPicked && fix.doneFor ? fix.doneFor(ranPicked) : fix.done,
+      diff: ranParts ? ranParts.flatMap((p) => [`− ${p.label}: ${p.from}`, `+ ${p.label}: ${p.to}`]) : [...fix.diff],
+      ...(ranParts ? { parts: ranParts.map((p) => ({ ...p })) } : {}),
+      ...(ranPicked ? { picked: [...ranPicked] } : {}),
+      until, undoFor, data,
+    });
+  };
   const ranPicked = ran ? s.picked : undefined;
   const parts: HeldPart[] | undefined = all && (ran
     ? all.filter((p) => !ranPicked || ranPicked.includes(p.key)).map((p) => ({ ...p, ticked: true }))
@@ -138,7 +202,7 @@ export function useStagedFix(plan: StagedFix | undefined, message: string | unde
   return {
     fix,
     message: said,
-    phase: s.phase,
+    phase: back ? "staged" : s.phase,
     error: s.for === fix.id ? s.error : undefined,
     parts,
     toggle: (key, on) => {
@@ -150,22 +214,33 @@ export function useStagedFix(plan: StagedFix | undefined, message: string | unde
     canApply,
     done: ranPicked && fix.doneFor ? fix.doneFor(ranPicked) : fix.done,
     undoFor,
-    undoGone: s.phase === "applied" && (undoFor === 0 || (s.until !== undefined && Date.now() >= s.until)),
+    undoGone: ran && s.phase === "applied" && (undoFor === 0 || (s.until !== undefined && Date.now() >= s.until)),
+    keeps,
+    kept: ran && !!s.kept,
+    until: ran ? s.until : undefined,
     apply: () => {
       if (!canApply) return;
       set({ phase: "applying", fix, message: said, picked });
       fix.apply(picked).then(
-        () => set({ phase: "applied", fix, message: said, picked, until: Date.now() + undoFor }),
+        () => {
+          const until = Date.now() + undoFor;
+          keepRan(picked, until);
+          set({ phase: "applied", fix, message: said, picked, until });
+        },
         (e) => set({ phase: "staged", error: humanError(e), for: fix.id }),
       );
     },
     undo: () => {
-      if (s.phase !== "applied" || undoFor === 0 || (s.until !== undefined && Date.now() >= s.until)) return;
-      const back = s;
-      set({ ...back, phase: "undoing" });
-      fix.undo(back.picked).then(
-        () => { set({ phase: "staged" }); setTrial(undefined); },
-        (e) => set({ ...back, phase: "applied", error: humanError(e), for: fix.id }),
+      if (!ran || s.phase !== "applied" || undoFor === 0 || (s.until !== undefined && Date.now() >= s.until)) return;
+      const was = s;
+      set({ ...was, phase: "undoing" });
+      fix.undo(was.picked).then(
+        () => {
+          const k = keepRef.current;
+          if (k) dropKept(k.source, k.scope, fix.id);
+          set({ phase: "staged" }); setTrial(undefined);
+        },
+        (e) => set({ ...was, phase: "applied", error: humanError(e), for: fix.id }),
       );
     },
   };
@@ -240,13 +315,15 @@ function useSecondsLeft(at: number | undefined): number | undefined {
  *  it is gone. Plain words; nothing here is a promise the card does not keep. */
 function fixStatus(f: HeldFix): ComponentChildren {
   const span = f.undoFor > 0 ? horizonWords(f.undoFor) : "";
+  const away = f.keeps ? ", even if you leave this page" : "";
   if (f.phase === "applied" || f.phase === "undoing") {
     if (f.undoFor === 0) return <span class="mini-fix-horizon">This one cannot be undone.</span>;
-    return f.undoGone
-      ? <span class="mini-fix-horizon">Undo is no longer available. It stays for {span} after a fix runs, and that time has passed.</span>
-      : <span class="mini-fix-horizon">Undo stays on this card for {span}.</span>;
+    if (f.undoGone) return <span class="mini-fix-horizon">Undo is no longer available. It stays for {span} after a fix runs, and that time has passed.</span>;
+    return f.kept && f.until !== undefined
+      ? <span class="mini-fix-horizon">You ran this fix earlier. Mini kept its Undo on this device until {clock(f.until)}.</span>
+      : <span class="mini-fix-horizon">Undo stays on this card for {span}{away}.</span>;
   }
-  const horizon = <span class="mini-fix-horizon">{f.undoFor === 0 ? "Once it runs, it cannot be undone." : `Once it runs, Undo stays on this card for ${span}.`}</span>;
+  const horizon = <span class="mini-fix-horizon">{f.undoFor === 0 ? "Once it runs, it cannot be undone." : `Once it runs, Undo stays on this card for ${span}${away}.`}</span>;
   const none = f.parts && !f.parts.some((p) => p.ticked);
   const t = f.trial;
   const trial = none ? "Nothing is ticked, so there is nothing to fix."
@@ -369,7 +446,7 @@ export function ErrorState({ error, cause, onRetry, title = "Mini cannot load th
               secondary={fix.trial && !ran ? { label: fix.trial.state === "running" ? "Trying on a copy…" : "Try it on a copy", icon: "copy", onClick: fix.trial.run, disabled: busy || fix.trial.state === "running" || !fix.parts?.some((p) => p.ticked) } : undefined}
               undo={ran && !fix.undoGone ? { label: fix.phase === "undoing" ? "Undoing…" : "Undo", onClick: fix.undo, disabled: busy } : undefined}
               details={details}
-              attrs={{ "data-fix": fix.fix.id, "data-fix-phase": fix.phase, "data-trial": fix.trial?.state, "data-undo": ran ? (fix.undoGone ? "gone" : "open") : undefined }}
+              attrs={{ "data-fix": fix.fix.id, "data-fix-phase": fix.phase, "data-kept": fix.kept ? "true" : undefined, "data-trial": fix.trial?.state, "data-undo": ran ? (fix.undoGone ? "gone" : "open") : undefined }}
             />
           ) : (
             <ErrorCard
