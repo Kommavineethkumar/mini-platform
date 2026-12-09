@@ -7,7 +7,7 @@ Why these four: they are ranks 1 to 4 of the final top ten (Stain, Visible hands
 | Lab | Switch | Where it shows | Default |
 |---|---|---|---|
 | Stain | Agent app setting `labsStain` | The Agent's run steps and the approval card | Off: wash and vouching not built; a routine that quotes a page would stop on every run |
-| Visible hands | Browser app setting `labsHands` | Browser, while the Agent drives a page (native and off-screen pages) | Off: native pages wait on a check in a running Mini |
+| Visible hands | Browser app setting `labsHands` | Browser, while the Agent drives a page (native and off-screen pages) | Off: the engine layer is checked in a real Linux window (`examples/hands_window.rs`); not yet seen with the Agent driving, or on macOS |
 | Kin | Core setting `labs.kin` | Sidebar, Rooms layout | **On** |
 | Change it by pointing | Core setting `labs.point` | Palette: "Change it by pointing" | **On** |
 | Passing paper | Core setting `labs.paper` | A pane's View options: "Pass this pane…" and "What crossed"; a lent pane's band | Off: passes to people are a preview; passes between rooms are real but not yet seen in a running Mini |
@@ -56,6 +56,8 @@ The switches and the page: `ui/shell/src/state/labs.ts`, `ui/shell/src/pages/set
 - The overlay's host element now covers the viewport (pointer events still off) instead of being a 0×0 box with paint containment, which would clip the layer to nothing.
 - A trail of the last three targets fades behind the cursor, only while the agent drives, never under reduced motion. Pure rules in `apps/browser/src/core/hands.ts`. With the switch off nothing is recorded, nothing is drawn, and the arguments sent to the engine are identical (tested).
 - Defaults taken: the hint is text only, pointing at the control bar's buttons; no global shortcut.
+- Real-window check (Dec 9, Linux, WebKitGTK under Xvfb, `cargo run -p mini-desktop --example hands_window`): the frame, cursor, trail and hint draw on a native page; a real pointer press on the cursor reaches the app as `overlayGrab` once; the page sees no click from it. The check first caught the press's release and click falling through to the page (here onto a Checkout button) because the target hid on press-down; the target now stays under the pointer until the release. X-ray's `origins` and outlines were checked in the same window.
+
 
 ## Kin (rank 3)
 
