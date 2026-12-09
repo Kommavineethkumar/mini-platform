@@ -72,6 +72,31 @@ describe("toast text", () => {
   });
 });
 
+describe("menu rows", () => {
+  let root: HTMLElement;
+  beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); });
+  afterEach(() => { act(() => { render(null, root); }); root.remove(); });
+
+  it("gives a tooltip only to names long enough to be cut", () => {
+    expect(longTip("Notes")).toBeUndefined();
+    expect(longTip(undefined)).toBeUndefined();
+    expect(longTip("x".repeat(24))).toBe("x".repeat(24));
+    expect(longTip("x".repeat(30), 40)).toBeUndefined();
+  });
+  it("reads plain labels and nothing richer", () => {
+    expect(plainLabel("Open")).toBe("Open");
+    expect(plainLabel(["Move to ", 3])).toBe("Move to 3");
+    expect(plainLabel(<b>x</b>)).toBeUndefined();
+    expect(plainLabel(["a", <b>x</b>])).toBeUndefined();
+  });
+  it("a long label carries itself as a tooltip, so two names that differ at the end can be told apart; a short one has none", () => {
+    const a = "Customer Research Interviews Synthesis and Recommendations 2026 Q1 — Final v1";
+    act(() => { render(<div><MenuItem>{a}</MenuItem><MenuItem>Rename</MenuItem><MenuItem><b>{a}</b></MenuItem></div>, root); });
+    const tips = [...root.querySelectorAll<HTMLElement>(".mi .t")].map((el) => el.getAttribute("title"));
+    expect(tips).toEqual([a, null, null]);
+  });
+});
+
 describe("a fanned-out toast stack", () => {
   let root: HTMLElement;
   beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); });

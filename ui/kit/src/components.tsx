@@ -167,7 +167,7 @@ export function Tabs<T extends string>({ items, value, onChange, label }: { item
   return (
     <div ref={ref} role="tablist" aria-label={label} class={`mini-tabs${ready ? " ready" : ""}`} onKeyDown={move}>
       {items.map((it, i) => (
-        <button type="button" role="tab" aria-selected={it.value === value} tabIndex={it.value === value || (!anySelected && i === 0) ? 0 : -1} onClick={() => onChange(it.value)}>{it.label}</button>
+        <button type="button" role="tab" aria-selected={it.value === value} tabIndex={it.value === value || (!anySelected && i === 0) ? 0 : -1} title={longTip(plainLabel(it.label))} onClick={() => onChange(it.value)}>{it.label}</button>
       ))}
       {box && <span class="bar" aria-hidden="true" style={{ width: box.w, transform: `translateX(${box.x}px)` }} />}
     </div>
@@ -813,7 +813,7 @@ export function MenuItem({ icon, children, shortcut, onClick, danger, agent, sel
     <button type="button" role="menuitem" class={`mi${danger ? " danger" : ""}${agent ? " agent" : ""}${selected ? " sel" : ""}`} onClick={onClick} disabled={disabled} aria-current={check ? "true" : undefined}
       style={{ paddingLeft: indent ? 8 + indent : undefined, color: c }}>
       <span class="mi-ic" style={{ color: danger ? c : agent ? "var(--agent)" : undefined }}>{icon && <Icon name={icon} size={14} />}</span>
-      <span class="t">{children}{sub && <span class="mi-sub">{sub}</span>}</span>
+      <span class="t" title={tip}>{children}{sub && <span class="mi-sub">{sub}</span>}</span>
       {check && <span class="mi-ic"><Icon name="check" size={13} /></span>}
       {shortcut && <span class="mi-k">{shortcut}</span>}
     </button>
@@ -844,8 +844,22 @@ export function KV({ rows, keyWidth = 140 }: { rows: [ComponentChildren, Compone
       {rows.map(([k, v]) => <><span class="muted">{k}</span><span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{v}</span></>)}
     </div>
   );
+/** The words of a label when it is plain text (a string, a number or a list of them); undefined for anything richer. */
+export function plainLabel(children: ComponentChildren): string | undefined {
+  const parts = Array.isArray(children) ? children : [children];
+  if (!parts.length || !parts.every((p) => typeof p === "string" || typeof p === "number")) return undefined;
+  return parts.join("");
+}
+/** A row that cuts a long name with an ellipsis also carries the whole name as a tooltip: the text itself from this
+ *  length on, nothing for a name short enough to be read in full. */
+export function longTip(text: string | undefined | null, from = 24): string | undefined {
+  return text && text.length >= from ? text : undefined;
 }
 
+}
+
+  // Two names that differ only at the end ("… 2026 Q1 v1" / "… v2") read the same once cut: the tooltip tells them apart.
+  const tip = longTip(plainLabel(children));
 /** Relative time like "2 min ago", "Yesterday", "Mon". */
 export function ago(ms: number, now = Date.now()): string {
   const s = Math.round((now - ms) / 1000);
