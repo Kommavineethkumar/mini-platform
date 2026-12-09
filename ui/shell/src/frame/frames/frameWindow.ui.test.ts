@@ -155,6 +155,26 @@ describe("a pane head at the window's top drags from its title and between its b
   });
 });
 
+describe("Matte under macOS's window buttons (sheet.css)", () => {
+  const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "sheet", "sheet.css"), "utf8");
+
+  it("drags the window from the row above the sheet, which is as tall as the room the sheet leaves", () => {
+    const el = mount(FRAMES.sheet!, { desktop: true, platform: "macos", token: "t" });
+    const row = el.querySelector(".mt-winrow");
+    expect(row?.getAttribute("data-window-drag")).toBe("");
+    press(row!);
+    expect(postMessage).toHaveBeenLastCalledWith(DRAG);
+    expect(css).toContain(':root[data-frame="sheet"] .mt-winrow { position: absolute; top: 0; right: 0; left: var(--mt-strip); height: 0; }');
+    expect(css).toContain(':root[data-frame="sheet"] .shell.traffic .mt-winrow { height: var(--mt-top); }');
+  });
+
+  it("starts the list below that row, clear of the zoom button", () => {
+    // The buttons end at y = 32 (macos.rs: centre 25, 14px tall); the row the sheet leaves them must be at least that tall.
+    expect(css).toMatch(/:root\[data-frame="sheet"\]:has\(\.shell\.traffic\) \{ --mt-top: 36px; \}/);
+    expect(css).toContain(':root[data-frame="sheet"] .shell.traffic .mt-list { margin-top: var(--mt-top); }');
+  });
+});
+
 describe("full screen (state/fullScreen.ts)", () => {
   afterEach(() => { act(() => { receiveFullScreen(false); }); });
 

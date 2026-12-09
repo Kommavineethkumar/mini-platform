@@ -85,6 +85,14 @@
 /* Under the traffic lights the strip starts level with the sheet, as it would below a 36px title row (50px; `--frame-traffic-top`
    would add the bar's height when it docks top). */
 :root[data-frame="sheet"] .shell.traffic .mt-strip { padding-top: calc(var(--mt-top) + 14px); }
+/* The row above the sheet, kept for macOS's window buttons, reads as a title bar and drags the window (a double press zooms).
+   It runs from the strip's edge to the window's, and has no height where the sheet starts at the window's top (off macOS, in
+   full screen). */
+:root[data-frame="sheet"] .mt-winrow { position: absolute; top: 0; right: 0; left: var(--mt-strip); height: 0; }
+:root[data-frame="sheet"] .shell.traffic .mt-winrow { height: var(--mt-top); }
+/* The list starts below that row as the sheet does: the zoom button reaches x = 76, y = 32, and the list's first heading began
+   at x = 74, y = 18 under it, with the rows scrolling up behind the buttons. Its first row is then level with the strip's. */
+:root[data-frame="sheet"] .shell.traffic .mt-list { margin-top: var(--mt-top); }
 /* The apps are the strip's only part that gives way: when the window is too short for all of them they scroll inside the strip
    (no bar, a fade at the cut edge) so the pin, frame menu, search and profile keys always stay on screen. The side padding
    keeps the keys' focus rings from being clipped by the scroll box. */
