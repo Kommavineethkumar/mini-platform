@@ -97,6 +97,29 @@ describe("menu rows", () => {
   });
 });
 
+describe("a table wider than its place", () => {
+  let root: HTMLElement;
+  beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); });
+  afterEach(() => { act(() => { render(null, root); }); root.remove(); vi.restoreAllMocks(); });
+  const table = <Table rows={[{ n: "Agent" }]} columns={[{ key: "n", title: "App", render: (r: { n: string }) => r.n }]} />;
+
+  it("scrolls sideways in its own box", () => {
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(378);
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(820);
+    act(() => { render(table, root); });
+    expect(root.querySelector(".tbl-fit")!.hasAttribute("data-wide")).toBe(true);
+    const css = readFileSync("src/tokens.css", "utf8");
+    expect(css).toMatch(/\.tbl-fit\[data-wide\]\{[^}]*overflow-x:auto/);
+  });
+  it("has no box of its own while it fits, so its header still sticks to the page", () => {
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(900);
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(820);
+    act(() => { render(table, root); });
+    expect(root.querySelector(".tbl-fit")!.hasAttribute("data-wide")).toBe(false);
+    expect(readFileSync("src/tokens.css", "utf8")).toMatch(/\.tbl-fit\{display:contents\}/);
+  });
+});
+
 describe("a fanned-out toast stack", () => {
   let root: HTMLElement;
   beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); });

@@ -20,6 +20,41 @@ describe("scrollEdges", () => {
   });
 });
 
+describe("useScrollEdges", () => {
+  let root: HTMLElement;
+  beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); });
+  afterEach(() => { act(() => { render(null, root); }); root.remove(); });
+
+  const size = (el: HTMLElement, client: number, scroll: number) => {
+    Object.defineProperty(el, "clientHeight", { configurable: true, value: client });
+    Object.defineProperty(el, "scrollHeight", { configurable: true, value: scroll });
+  };
+  function List({ rows }: { rows: number }) {
+    const ref = useRef<HTMLDivElement>(null);
+    useScrollEdges(ref, rows);
+    return <div id="list" class="mini-scroll-fade" ref={(el) => { ref.current = el; if (el) size(el, 100, rows * 40); }}>{Array.from({ length: rows }, (_, i) => <div key={i}>row {i}</div>)}</div>;
+  }
+
+  it("marks a list that has rows below, follows scrolling, and clears when everything fits", () => {
+    act(() => { render(<List rows={10} />, root); });
+    const el = document.getElementById("list")!;
+    expect(el.dataset.more).toBe("below");
+    el.scrollTop = 120; act(() => { el.dispatchEvent(new Event("scroll")); });
+    expect(el.dataset.more).toBe("both");
+    el.scrollTop = 300; act(() => { el.dispatchEvent(new Event("scroll")); });
+    expect(el.dataset.more).toBe("above");
+    el.scrollTop = 0;
+    act(() => { render(<List rows={2} />, root); });
+    expect(el.dataset.more).toBeUndefined();
+  });
+
+  it("markScrollEdges returns what it wrote", () => {
+    const el = document.createElement("div"); size(el, 50, 500);
+    expect(markScrollEdges(el)).toBe("below");
+    expect(el.getAttribute("data-more")).toBe("below");
+  });
+});
+
 describe(".mini-scroll-fade", () => {
   const css = readFileSync("src/tokens.css", "utf8");
   it("fades each marked edge and leaves an unmarked box unmasked", () => {

@@ -474,7 +474,26 @@ export function SubNav<T extends string>({ title, items, value, onChange, header
 export function Table<T>({ columns, rows, onRowClick, selected, compact, empty, label }: { columns: { key: string; title: ComponentChildren; width?: number; render: (row: T) => ComponentChildren; align?: "left" | "right" | "center" }[]; rows: T[]; onRowClick?: (row: T) => void; selected?: (row: T) => boolean; compact?: boolean; empty?: ComponentChildren; label?: string }) {
   const body = useRef<HTMLTableSectionElement>(null);
   const [cursor, setCursor] = useState(-1);
-  if (!rows.length && empty) return <>{empty}</>;
+  // A table wider than its place (five columns in a 390 px pane) scrolls sideways inside its own box, instead of dragging
+  // the whole page sideways with it. The box exists only while it is needed: a table that fits keeps its sticky header.
+  const fit = useRef<HTMLDivElement>(null);
+  const [wide, setWide] = useState(false);
+  const shown = rows.length > 0 || !empty;
+  useLayoutEffect(() => {
+    const box = fit.current, host = box?.parentElement, table = box?.firstElementChild as HTMLElement | null | undefined;
+    if (!box || !host || !table) return;
+    const check = () => {
+      const cs = getComputedStyle(host);
+      const room = host.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0);
+      setWide(room > 0 && table.offsetWidth > room + 1);
+    };
+    check();
+    if (typeof ResizeObserver !== "function") return;
+    const ro = new ResizeObserver(check);
+    ro.observe(host); ro.observe(table);
+    return () => ro.disconnect();
+  }, [shown, columns.length]);
+  if (!shown) return <>{empty}</>;
   const keyed = onRowClick !== undefined;
   const stop = cursor >= 0 && cursor < rows.length ? cursor : Math.max(0, keyed && selected ? rows.findIndex((r) => selected(r)) : 0);
   const onKey = (e: KeyboardEvent, row: T, i: number) => {
@@ -487,6 +506,7 @@ export function Table<T>({ columns, rows, onRowClick, selected, compact, empty, 
     (body.current?.children[next] as HTMLElement | undefined)?.focus();
   };
   return (
+    <div ref={fit} class="tbl-fit" data-wide={wide ? "" : undefined} tabIndex={wide && !keyed ? 0 : undefined} role={wide && !keyed ? "group" : undefined} aria-label={wide && !keyed ? label : undefined}>
     <table class="tbl" aria-label={label}>
       <thead><tr>{columns.map((c) => <th style={{ width: c.width, textAlign: c.align }}>{c.title}</th>)}</tr></thead>
       <tbody ref={body}>
@@ -498,6 +518,7 @@ export function Table<T>({ columns, rows, onRowClick, selected, compact, empty, 
         ))}
       </tbody>
     </table>
+    </div>
   );
 }
 
@@ -823,8 +844,22 @@ function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up,
   );
 }
 
+/** The words of a label when it is plain text (a string, a number or a list of them); undefined for anything richer. */
+export function plainLabel(children: ComponentChildren): string | undefined {
+  const parts = Array.isArray(children) ? children : [children];
+  if (!parts.length || !parts.every((p) => typeof p === "string" || typeof p === "number")) return undefined;
+  return parts.join("");
+}
+/** A row that cuts a long name with an ellipsis also carries the whole name as a tooltip: the text itself from this
+ *  length on, nothing for a name short enough to be read in full. */
+export function longTip(text: string | undefined | null, from = 24): string | undefined {
+  return text && text.length >= from ? text : undefined;
+}
+
 export function MenuItem({ icon, children, shortcut, onClick, danger, agent, selected, sub, check, indent, disabled }: { icon?: IconName | string; children?: ComponentChildren; shortcut?: string; onClick?: () => void; danger?: boolean; agent?: boolean; selected?: boolean; sub?: ComponentChildren; check?: boolean; indent?: number; disabled?: boolean }) {
   const c = danger ? "var(--danger-ink)" : agent ? "var(--agent-ink)" : "var(--ink)";
+  // Two names that differ only at the end ("… 2026 Q1 v1" / "… v2") read the same once cut: the tooltip tells them apart.
+  const tip = longTip(plainLabel(children));
   return (
     <button type="button" role="menuitem" class={`mi${danger ? " danger" : ""}${agent ? " agent" : ""}${selected ? " sel" : ""}`} onClick={onClick} disabled={disabled} aria-current={check ? "true" : undefined}
       style={{ paddingLeft: indent ? 8 + indent : undefined, color: c }}>
@@ -860,22 +895,8 @@ export function KV({ rows, keyWidth = 140 }: { rows: [ComponentChildren, Compone
       {rows.map(([k, v]) => <><span class="muted">{k}</span><span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{v}</span></>)}
     </div>
   );
-/** The words of a label when it is plain text (a string, a number or a list of them); undefined for anything richer. */
-export function plainLabel(children: ComponentChildren): string | undefined {
-  const parts = Array.isArray(children) ? children : [children];
-  if (!parts.length || !parts.every((p) => typeof p === "string" || typeof p === "number")) return undefined;
-  return parts.join("");
-}
-/** A row that cuts a long name with an ellipsis also carries the whole name as a tooltip: the text itself from this
- *  length on, nothing for a name short enough to be read in full. */
-export function longTip(text: string | undefined | null, from = 24): string | undefined {
-  return text && text.length >= from ? text : undefined;
 }
 
-}
-
-  // Two names that differ only at the end ("… 2026 Q1 v1" / "… v2") read the same once cut: the tooltip tells them apart.
-  const tip = longTip(plainLabel(children));
 /** Relative time like "2 min ago", "Yesterday", "Mon". */
 export function ago(ms: number, now = Date.now()): string {
   const s = Math.round((now - ms) / 1000);
