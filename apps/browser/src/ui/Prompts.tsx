@@ -5,6 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Field, Icon, MenuItem, Pill } from "@mini/kit";
 import { ASK_GUARD_MS, embeddedAsker, originLabel, originParts, permissionKey, permissionPhrase, permissionsPhrase, siteOfAddress, type AuthPrompt, type DialogPrompt, type FilePrompt, type PermissionPrompt, type TaskTab } from "../core/prompts";
 import { askWhereOn, forgetTaskAnswer, noteTaskAnswer, taskAnswersOf } from "../askWhere";
+import { ASK_ANCHOR_FRESH_MS, anchorLine, anchorTip, cardAt, clearScript, locateScript, permissionsOfKey, readAnchor, type AskAnchor } from "../core/askAnchor";
 import { authHost } from "../core/url";
 import { grantFor, rememberAnswer, settlePrompt } from "../live";
 import { wv } from "../webview";
@@ -20,8 +21,8 @@ const failed = (what: string) => (e: unknown) => mini.ui.toast(`${what} ${(e as 
  * A page asks for a permission (location, camera, notifications …). Shown as a bar above the page, in the Browser's own UI. With the
  * Labs switch `labsAskWhere` on it is the AskWhere card instead: three answers, under the address the request came from.
  */
-export function PermissionBar(props: { prompt: PermissionPrompt; extra: number; privateTab: boolean; profile?: string; canRemember?: boolean; tab?: TaskTab }) {
-  return askWhereOn.value ? <AskWhere prompt={props.prompt} extra={props.extra} tab={props.tab} /> : <PermissionBarClassic {...props} />;
+export function PermissionBar(props: { prompt: PermissionPrompt; extra: number; privateTab: boolean; profile?: string; canRemember?: boolean; tab?: TaskTab; evalPage?: PageEval }) {
+  return askWhereOn.value ? <AskWhere prompt={props.prompt} extra={props.extra} tab={props.tab} evalPage={props.evalPage} /> : <PermissionBarClassic {...props} />;
 }
 
 function PermissionBarClassic({ prompt, extra, privateTab, profile, canRemember = !privateTab }: { prompt: PermissionPrompt; extra: number; privateTab: boolean; profile?: string; canRemember?: boolean }) {
@@ -32,7 +33,8 @@ function PermissionBarClassic({ prompt, extra, privateTab, profile, canRemember 
   const answer = async (allow: boolean) => {
     settlePrompt(prompt.requestId, allow ? "allowed" : "blocked");
     // The Browser keeps the answers itself (site info lists them and can take them back), so the engine is not asked to remember.
-    if (remember && canRemember) rememberAnswer(prompt.origin, prompt.permission, allow ? "allow" : "deny", profile);
+    // A request for several permissions at once (camera and microphone) is answered for all of them, so each is remembered.
+    if (remember && canRemember) for (const p of permissionsOfKey(permissionKey(prompt))) rememberAnswer(prompt.origin, p, allow ? "allow" : "deny", profile);
     // If the engine has already given up on the question (its time limit), the yes still holds for the task when the page asks again.
     if (forRun && allow) grantFor(prompt.tabId, prompt.origin, prompt.permission);
     await wv.answerPermission(prompt.wvId, prompt.requestId, allow).catch(failed("The page didn't get your answer."));
@@ -72,6 +74,41 @@ function useAddressAnchor(ref: { current: HTMLElement | null }) {
   return x;
 }
 
+/** Runs a script in the asking tab's page (pages.ts `evalIn` for that tab). */
+export type PageEval = (script: string) => Promise<unknown>;
+
+/**
+ * Where the request came from on the page (core/askAnchor.ts): looked for once, when the card appears, through the tab's page script.
+ * A control is named only for a fresh request; an embedded frame whenever exactly one on the page loads from the asking origin. The
+ * thing found is outlined in the page until the card goes, and `place` puts the card's pointer above it. With no answer (an engine
+ * that can't run page scripts, a script asking on load, a page that hides it), the card stays under the address as before.
+ */
+function usePageAnchor(ref: { current: HTMLElement | null }, prompt: PermissionPrompt, evalPage?: PageEval) {
+  const [anchor, setAnchor] = useState<AskAnchor | null>(null);
+  const [place, setPlace] = useState<{ left: number; tip: number } | null>(null);
+  useEffect(() => {
+    if (!evalPage) return;
+    let live = true;
+    const run = evalPage;
+    const gesture = Date.now() - prompt.at <= ASK_ANCHOR_FRESH_MS;
+    run(locateScript(prompt.origin, prompt.requestId, { gesture, draw: true })).then((raw) => {
+      if (!live) return;
+      const a = readAnchor(raw);
+      setAnchor(a);
+      const el = ref.current;
+      const frame = el?.parentElement;
+      const page = el?.closest(".br")?.querySelector(".br-page");
+      if (!a || !el || !frame || !page) return;
+      const f = frame.getBoundingClientRect(), r = page.getBoundingClientRect();
+      const tip = anchorTip(a, { left: r.left - f.left, width: r.width });
+      if (tip !== null) setPlace(cardAt(tip, f.width, el.offsetWidth || 440));
+    }).catch(() => {});
+    // The outline goes with the card: answered, dropped when the engine gave up, or another tab shown.
+    return () => { live = false; void run(clearScript(prompt.requestId)).catch(() => {}); };
+  }, []);
+  return { anchor, place };
+}
+
 /**
  * Labs, Ask from where it asked (browse.html#ask-where): the permission request as a card that hangs from the address field, naming
  * the asking site (its registrable domain in bold) and offering three answers, in this order for the keyboard:
@@ -85,11 +122,14 @@ function useAddressAnchor(ref: { current: HTMLElement | null }) {
  * When the engine's asking origin is an embedded frame from another site than the page (`embeddedAsker`), the card says so,
  * names both sites and makes no answer the primary one: the page you are on is not the one asking. When one request covers
  * several permissions (camera and microphone), the card names them all, because the answer applies to all of them.
+ * Second step: where the page can tell (usePageAnchor), the card points at what asked, the control just used or the embedded
+ * frame, which is outlined on the page while the card is up; the answers stay exactly the same.
  */
-export function AskWhere({ prompt, extra, tab }: { prompt: PermissionPrompt; extra: number; tab?: TaskTab }) {
+export function AskWhere({ prompt, extra, tab, evalPage }: { prompt: PermissionPrompt; extra: number; tab?: TaskTab; evalPage?: PageEval }) {
   const ref = useRef<HTMLDivElement>(null);
   const done = useRef(false);
   const x = useAddressAnchor(ref);
+  const at = usePageAnchor(ref, prompt, evalPage);
   const { lead, site } = originParts(prompt.origin);
   const what = permissionsPhrase(prompt);
   const taskTab: TaskTab = tab ?? { id: prompt.tabId, url: prompt.top || prompt.origin };
@@ -130,13 +170,14 @@ export function AskWhere({ prompt, extra, tab }: { prompt: PermissionPrompt; ext
   // The label names the full asking host (the bold part on screen is its registrable domain), and the page when a frame asked.
   const label = framed ? `${originLabel(prompt.origin)}, embedded in ${framed.page}, wants to ${what}` : `${originLabel(prompt.origin)} wants to ${what}`;
   return (
-    <div ref={ref} class={`ask-where${x === null ? "" : " anchored"}`} style={x === null ? undefined : { "--ask-x": `${x}px` }} role="alertdialog" aria-label={label} aria-describedby={`ask-${prompt.requestId}`} tabIndex={-1} data-mini-region="permission-ask" data-mini-region-label="Permission request">
+    <div ref={ref} class={`ask-where${at.place ? " anchored at-page" : x === null ? "" : " anchored"}`} style={at.place ? { "--ask-x": `${at.place.left}px`, "--ask-tip": `${at.place.tip}px` } : x === null ? undefined : { "--ask-x": `${x}px` }} role="alertdialog" aria-label={label} aria-describedby={`ask-${prompt.requestId}`} tabIndex={-1} data-mini-region="permission-ask" data-mini-region-label="Permission request">
       <div class="ask-head">
         <span class="prompt-ic"><Icon name="shield" size={15} /></span>
         <span class="ask-t"><span class="ask-origin">{lead && <span class="muted">{lead}</span>}<b>{site}</b></span> wants to {what}</span>
       </div>
       <div id={`ask-${prompt.requestId}`}>
-        {framed && <div class="ask-frame"><Icon name="layers" size={13} /><span>Asked by an embedded frame from <b>{framed.frame}</b>, not by {framed.page} itself.</span></div>}
+        {framed && <div class="ask-frame"><Icon name="layers" size={13} /><span>Asked by an embedded frame from <b>{framed.frame}</b>, not by {framed.page} itself.{at.anchor?.kind === "frame" ? ` ${anchorLine(at.anchor, "you")}` : ""}</span></div>}
+        {at.anchor && (at.anchor.kind === "element" || !framed) && <div class="ask-from"><Icon name="cursor" size={13} /><span>{anchorLine(at.anchor, taskTab.agent ? "the agent" : "you")}</span></div>}
         <div class="ask-sub muted">
           {prompt.waiting ? `${prompt.waiting.label} is waiting for your answer. ` : ""}“For this task” lasts while this tab stays on {taskSite}{prompt.waiting || taskTab.agent ? " and this task runs" : ""}.{extra > 0 ? ` ${extra} more waiting.` : ""}
         </div>
@@ -159,7 +200,13 @@ export function TaskPermissions({ tab, name }: { tab: { id: string; url: string;
   const rows = taskAnswersOf(tab.id);
   if (rows.length === 0) return null;
   const canBlock = !tab.private && !tab.agent;
-  const block = (origin: string, permission: string) => { rememberAnswer(origin, permission, "deny", tab.profile); forgetTaskAnswer(tab.id, origin, permission); };
+  const pageOrigin = (() => { try { return new URL(tab.url).origin; } catch { return ""; } })();
+  // A lasting answer is kept for every permission the task's answer covers (camera and microphone), so each is listed under
+  // "Permissions you answered" and taken back there with Ask again.
+  const lasting = (origin: string, key: string, decision: "allow" | "deny") => {
+    for (const p of permissionsOfKey(key)) rememberAnswer(origin, p, decision, tab.profile);
+    forgetTaskAnswer(tab.id, origin, key);
+  };
   return (
     <div class="ask-task">
       <div class="sec-title" style={{ padding: "0 0 var(--sp-1)" }}>For this task</div>
@@ -171,7 +218,9 @@ export function TaskPermissions({ tab, name }: { tab: { id: string; url: string;
             <span class="t" title={r.origin}>{what}</span>
             <Pill kind={r.decision === "allow" ? "ok" : "warn"}>{r.decision === "allow" ? "Allowed" : "Not this time"}</Pill>
             {r.decision === "allow" && <Button size="sm" kind="ghost" label={`Stop allowing ${what}`} onClick={() => forgetTaskAnswer(tab.id, r.origin, r.permission)}>Stop</Button>}
-            {canBlock && <Button size="sm" kind="ghost" label={`Always block ${what}`} onClick={() => block(r.origin, r.permission)}>Always block</Button>}
+            {/* Always allow: only for the page's own origin, the one site information lists and can take back. */}
+            {canBlock && r.decision === "allow" && r.origin === pageOrigin && <Button size="sm" kind="ghost" label={`Always allow ${what}`} onClick={() => lasting(r.origin, r.permission, "allow")}>Always allow</Button>}
+            {canBlock && <Button size="sm" kind="ghost" label={`Always block ${what}`} onClick={() => lasting(r.origin, r.permission, "deny")}>Always block</Button>}
           </div>
         );
       })}

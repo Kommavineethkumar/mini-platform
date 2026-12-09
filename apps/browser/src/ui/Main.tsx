@@ -11,7 +11,7 @@ import { displayUrl, hostOf, isInternal, isWebUrl, internalPage, securityOf } fr
 import { openAction } from "../agent";
 import { MiniApiError } from "@mini/sdk";
 import { isVisible, iframeRect, mini, onSidebar, onSlot, sidebarGuess, standalone } from "../mini";
-import { acceptEngine, cover, control, declineEngine, engineInfoOfTab, fetchArticle, findIn, frameRef, iframeSrc, inspectTab, owners, mode, onFrameLoad, pages, pageStill, navigate, retryPage, scheduleBounds, setContainer, setZoom, startPageEffects, takePage, useBuiltIn, visible } from "../pages";
+import { acceptEngine, cover, control, declineEngine, engineInfoOfTab, evalIn, fetchArticle, findIn, frameRef, iframeSrc, inspectTab, owners, mode, onFrameLoad, pages, pageStill, navigate, retryPage, scheduleBounds, setContainer, setZoom, startPageEffects, takePage, useBuiltIn, visible } from "../pages";
 import { badgeFor, shortName, siteOf, usable } from "../engines/model";
 import { automationOf, engineById, engines as engineList, engineBusy } from "../engines/registry";
 import { reportsUnsupported } from "../core/automation";
@@ -667,7 +667,7 @@ export function Main() {
       <LookAgainPanel tab={tab} />
 
       {askAccess[0] && <AccessBar key={askAccess[0].id} request={askAccess[0]} extra={askAccess.length - 1} />}
-      {perm && perm.kind === "permission" && <PermissionBar key={perm.requestId} prompt={perm} extra={waiting.length - 1} privateTab={!!tab?.private} profile={tab?.profile} canRemember={!tab?.private && !tab?.agent} tab={tab ?? undefined} />}
+      {perm && perm.kind === "permission" && <PermissionBar key={perm.requestId} prompt={perm} extra={waiting.length - 1} privateTab={!!tab?.private} profile={tab?.profile} canRemember={!tab?.private && !tab?.agent} tab={tab ?? undefined} evalPage={tab ? (script) => evalIn(tab.id, script) : undefined} />}
       {fileAsk && fileAsk.kind === "file" && <FileBar key={fileAsk.requestId} prompt={fileAsk} host={tabHost} />}
 
       <div class={`br-card ${mode.value === "native" ? "native" : ""} ${agentDriving ? "agent" : tab?.agent ? "agent-held" : ""}`} data-mini-region="off">

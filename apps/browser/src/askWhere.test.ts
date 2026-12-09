@@ -123,6 +123,29 @@ describe("Ask from where it asked, through the page events", () => {
   });
 });
 
+describe("remembered answers for a request that covers several permissions", () => {
+  /** The page asks for camera and microphone in one request; "allow" / "deny" when the Browser answered it, "asked" when queued. */
+  const askBoth = (): "allow" | "deny" | "asked" => {
+    const requestId = `r${++rn}`;
+    const before = wv.answerPermission.mock.calls.length;
+    events!({ type: "webview.event", id: wid, event: "permission", requestId, permission: "camera", includes: ["camera", "microphone"], origin: "https://meet.example.com" });
+    const call = wv.answerPermission.mock.calls.slice(before).find((c) => c[1] === requestId);
+    const queued = Live.prompts.value.some((p) => p.requestId === requestId);
+    Live.prompts.value = [];
+    expect(queued).toBe(!call);
+    return call ? (call[2] ? "allow" : "deny") : "asked";
+  };
+
+  it("is allowed only when every permission was allowed, refused when any was blocked, and asked otherwise", () => {
+    Live.rememberAnswer("https://meet.example.com", "camera", "allow");
+    expect(askBoth()).toBe("asked"); // the camera alone was allowed: the microphone was never answered
+    Live.rememberAnswer("https://meet.example.com", "microphone", "allow");
+    expect(askBoth()).toBe("allow");
+    Live.rememberAnswer("https://meet.example.com", "microphone", "deny");
+    expect(askBoth()).toBe("deny");
+  });
+});
+
 describe("Labs: Ask from where it asked setting", async () => {
   const manifest = (await import("../manifest.json")).default as { settings?: { key: string; type?: string; default?: unknown }[] };
   const field = manifest.settings?.find((s) => s.key === "labsAskWhere");
