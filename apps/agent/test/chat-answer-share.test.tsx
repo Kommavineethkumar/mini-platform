@@ -58,7 +58,8 @@ it("renders the normal chat run's action, rechecks the durable reply, and sends 
       return true;
     }),
   };
-  const mini = { context: { ...context }, portal: { request: requests }, kv };
+  const openView = vi.fn();
+  const mini = { context: { ...context }, portal: { request: requests }, kv, ui: { openView } };
   const c = { mini, state: { conv: chat, runs: { run: done }, sessions: {} }, subscribeRun: () => () => {} } as unknown as Controller;
   const show = (allowed: boolean) => act(async () => render(<LiveRunBody runId={done.id} c={c} shareAnswer={allowed} />, root));
   const button = (label: string) => [...root.querySelectorAll<HTMLButtonElement>("button")]
@@ -75,6 +76,7 @@ it("renders the normal chat run's action, rechecks the durable reply, and sends 
     mini.context.workspace = context.workspace;
     await show(true);
     await has("Share answer"); await click("Share answer"); await has("Share this answer");
+    expect(button("Open in Portal")).toBeUndefined();
     const preview = root.querySelector('[aria-label="Answer to share"]');
     expect(preview?.textContent).toBe("Final displayed answer.");
     expect(root.textContent).toContain("Fixture Organisation / Brief review");
@@ -90,6 +92,13 @@ it("renders the normal chat run's action, rechecks the durable reply, and sends 
     expect(writes()).toHaveLength(1);
     expect(writes()[0]).toMatchObject(["acct", "POST", expect.stringMatching(/^\/projects\/proj\/answer-shares\//),
       { title: "Agent answer", content: "Final displayed answer." }]);
+    const receiptKey = String(writes()[0][2]).split("/").at(-1);
+    const open = button("Open in Portal")!;
+    await act(async () => { open.click(); open.click(); });
+    expect(openView).toHaveBeenCalledExactlyOnceWith({ app: "dev.mini.portal", view: "main", slot: "pane", newInstance: true,
+      params: { section: "shared", account: "acct", org: "org", workspace: context.workspace, project: context.project,
+        answerSnapshot: "snap_" + sha256Hex(`agent-answer-v1\0author\0${receiptKey}`) } });
+    expect(writes()).toHaveLength(1);
   } finally { render(null, root); root.remove(); }
 });
 
@@ -161,3 +170,24 @@ it.skipIf(!process.env.MINI_P426_FIXTURE)("shares one rendered Agent chat answer
     await expect(raw(f.outside, "GET", `/snapshots/${visible[0].id}`)).rejects.toMatchObject({ status: 404 });
   } finally { render(null, root); root.remove(); }
 }, 12000);
+
+it("explains why an answer without project provenance stays private, without checking or writing Portal", async () => {
+  const root = document.createElement("div");
+  document.body.append(root);
+  const done = { ...run, skillsContext: undefined, steps: [], sources: [], tokens: { inputTokens: 0, outputTokens: 0 }, endedAt: 1 };
+  const request = vi.fn();
+  const c = { mini: { context, portal: { request }, kv: { get: vi.fn(), compareExchange: vi.fn() } },
+    state: { conv: chat, runs: { run: done }, sessions: {} }, subscribeRun: () => () => {} } as unknown as Controller;
+  const button = (label: string) => [...root.querySelectorAll<HTMLButtonElement>("button")]
+    .find(b => b.getAttribute("aria-label") === label);
+  try {
+    await act(async () => render(<LiveRunBody runId={done.id} c={c} shareAnswer />, root));
+    expect(button("Share answer")).toBeUndefined();
+    expect(button("Why can't I share this answer?")).toBeTruthy();
+    await act(async () => button("Why can't I share this answer?")?.click());
+    expect(root.textContent).toContain("Choose a project in the chat menu before sending a new question");
+    expect(root.textContent).toContain("This answer stays private");
+    expect(request).not.toHaveBeenCalled();
+    expect(c.mini.kv.get).not.toHaveBeenCalled();
+  } finally { render(null, root); root.remove(); }
+});

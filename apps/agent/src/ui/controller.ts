@@ -12,6 +12,7 @@ import { loadFileCommands } from "../core/file-commands";
 import { netSnapshotDiffs } from "../core/snapshots";
 import { refreshBg } from "../core/bg-tasks";
 import { activeHandoffScope } from "./handoffScope";
+import type { ProjectDraftReview } from "./ProjectDraftChoice";
 import { playbookScopeKey, watchPlaybookScope } from "./playbookScope";
 import type { TaskGraph, GraphProgressObservation } from "../core/task-graph";
 import type { SavedProgress } from "./SavedAgentProgress";
@@ -321,6 +322,8 @@ export class Controller {
   /** The open new chat's session was just given its chat, which is still being read to be shown: the composer on screen
    *  is that chat's now, so its edits, chips and sends go to that chat (`openId`, `draftKey`), not to an empty slot. */
   private binding: { id: string } | undefined;
+  private preparingProjectDraft: AgentSession | undefined;
+  private projectDraftReviews = new WeakMap<ProjectDraftReview, () => boolean>();
   private draftResetSeq = 0;
   /**
    * Images an unsent draft lost, by its record id: storage could not keep their data, so their chips were taken out when
@@ -1710,6 +1713,75 @@ export class Controller {
     return this.patchConv(id, { title: first && first.kind === "user" ? titleFrom(first.text) : "New chat", titleSet: false });
   }
 
+  /** Review the named destination without creating a chat or changing the draft's owner. */
+  async reviewCurrentProjectDraft(): Promise<ProjectDraftReview | undefined> {
+    const scope = activeHandoffScope(this.mini.context);
+    if (!scope || this.openId() || this.state.session.running || this.state.failedSend || this.preparingProjectDraft) return;
+    const nav = this.navSeq, rev = this.draftRevision(undefined), attachments = this.state.attachments;
+    const key = JSON.stringify(scope);
+    const current = () => !this.disposed && nav === this.navSeq && !this.openId() && !this.state.session.running
+      && this.draftRevision(undefined) === rev && this.state.attachments === attachments
+      && JSON.stringify(activeHandoffScope(this.mini.context)) === key;
+    const review = await this.projectDraftTarget(scope);
+    if (!review || !current()) return;
+    this.projectDraftReviews.set(review, current);
+    return review;
+  }
+
+  private async projectDraftTarget(scope: NonNullable<ReturnType<typeof activeHandoffScope>>): Promise<ProjectDraftReview | undefined> {
+    const me = await this.mini.portal.request<{
+      user?: { id: string; name?: string };
+      orgs?: Array<{ id: string; name?: string; workspaces?: Array<{ id: string; projects?: Array<{ id: string; name: string }> }> }>;
+    }>(scope.account, "GET", "/me");
+    const org = me?.orgs?.find(o => o.id === scope.org);
+    const workspace = scope.workspace.split("/").at(-1);
+    const project = org?.workspaces?.find(w => w.id === workspace)?.projects?.find(p => p.id === scope.project);
+    if (!project?.name?.trim() || !me.user?.id) return;
+    return Object.freeze({ account: me.user.name || scope.account, organisation: org?.name || scope.org,
+      project: project.name, author: me.user.id });
+  }
+
+  /** Explicitly scope the currently unsent new chat. Binding preserves its composer and attachment owner. */
+  async prepareCurrentProjectDraft(review: ProjectDraftReview): Promise<boolean> {
+    const approved = this.projectDraftReviews.get(review);
+    if (!approved?.()) return false;
+    const scope = activeHandoffScope(this.mini.context);
+    if (!scope || this.openId() || this.state.session.running || this.state.failedSend || this.preparingProjectDraft) return false;
+    const session = this.session;
+    if (this.starting.has(session) || this.pending.includes(session)) return false;
+    const nav = this.navSeq, revision = this.draftRevision(undefined), attachments = this.state.attachments;
+    const reviewedProject = this.mini.context.project;
+    const key = JSON.stringify(scope);
+    const current = () => !this.disposed && this.navSeq === nav && !this.openId() && this.draftSession === session
+      && this.draftRevision(undefined) === revision && this.state.attachments === attachments
+      && this.mini.context.project === reviewedProject && !session.snapshot.running && !session.snapshot.queue.length
+      && JSON.stringify(activeHandoffScope(this.mini.context)) === key;
+    this.projectDraftReviews.delete(review);
+    this.preparingProjectDraft = session;
+    try {
+      const target = await this.projectDraftTarget(scope);
+      if (!current() || !approved()) return false;
+      if (!target || JSON.stringify(target) !== JSON.stringify(review)) {
+        this.note("The project or signed-in account changed. Review the destination again; your draft is still private.");
+        return false;
+      }
+      const now = Date.now(), id = partId("conv");
+      await this.store.saveConversation({
+        id, title: "New chat", createdAt: now, updatedAt: now, items: [], history: [],
+        project: review.project.slice(0, 40), projectId: reviewedProject, projectWorkspace: scope.workspace,
+      });
+      if (!current()) return false;
+      this.claimFor(session, id);
+      session.open(id);
+      return true;
+    } catch {
+      if (current()) this.note("Could not prepare this project chat. Your draft was not sent.");
+      return false;
+    } finally {
+      if (this.preparingProjectDraft === session) this.preparingProjectDraft = undefined;
+    }
+  }
+
   /** Put a chat under a real project: its runs, its memory and the calls it makes use that project's context. Null: none. */
   async setProject(id: string, choice: { workspace: string; project: string; name: string } | null) {
     await this.patchConv(id, choice ? { project: choice.name.slice(0, 40), projectId: choice.project, projectWorkspace: choice.workspace } : { project: "", projectId: undefined, projectWorkspace: undefined });
@@ -2254,6 +2326,10 @@ export class Controller {
   async send(text: string, opts: SendOptions = {}): Promise<boolean | void> {
     const t = text.trim();
     if (!t) return;
+    if (!this.openId() && this.preparingProjectDraft && this.preparingProjectDraft === this.draftSession) {
+      this.note("Wait for the project chat to be ready before sending.");
+      return false;
+    }
     if (!opts.literal && /^\/schedule(?:\s|$)/i.test(t)) {
       try { return await this.scheduleCommand(t); } catch (e) { this.note(errMessage(e)); return false; }
     }

@@ -73,3 +73,35 @@ it("exposes the current keyboard result to assistive technology and removes stal
     root.remove();
   }
 });
+
+it("never opens the old result when the query and the selection arrive before repaint", () => {
+  const root = document.createElement("div");
+  document.body.append(root);
+  const pick = vi.fn(), close = vi.fn();
+  const draw = (key: string) => render(<QuickOpen key={key} files={["first.txt", "second.txt"]} open={[]} loading={false}
+    truncated={false} onPick={pick} onClose={close} />, root);
+  const enter = (input: HTMLInputElement) => input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  try {
+    act(() => draw("first"));
+    const input = root.querySelector("input")!;
+    const old = root.querySelector<HTMLElement>('[role="option"]')!;
+    act(() => {
+      input.value = "second";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      enter(input);
+      old.click();
+    });
+    expect(pick).not.toHaveBeenCalled();
+    const second = root.querySelector<HTMLElement>('[role="option"]')!;
+    expect(second.textContent).toContain("second.txt");
+    act(() => { enter(input); second.click(); enter(input); });
+    expect(pick).toHaveBeenCalledExactlyOnceWith("second.txt");
+    act(() => draw("reopened"));
+    act(() => { enter(root.querySelector("input")!); });
+    expect(pick).toHaveBeenLastCalledWith("first.txt");
+    expect(pick).toHaveBeenCalledTimes(2);
+  } finally {
+    act(() => render(null, root));
+    root.remove();
+  }
+});
