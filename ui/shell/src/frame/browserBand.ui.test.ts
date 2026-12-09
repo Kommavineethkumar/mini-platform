@@ -389,3 +389,37 @@ it("the pill makes room for the change chip", () => {
   expect(Number.isFinite(before) && Number.isFinite(after)).toBe(true);
   expect(after).toBeLessThan(before);
 });
+
+// Engine as a lens (the Browser's Labs switch): the ring is on the Browser's own address field, which steps aside for the band.
+const LENS = { id: "engine", kind: "chromium", name: "Chromium", label: "Engine lens: Chromium. This tab uses the engine you chose in Settings." } as const;
+
+it("rings the address pill for the engine the app names, with a mark that says it in words and opens the app's lens", () => {
+  show({ mode: 1, items: [web] });
+  publish("b1", state({ lens: LENS }));
+  const pill = must(q<HTMLElement>('[data-testid="band-pill"]'));
+  expect(pill.classList.contains("lens")).toBe(true);
+  expect(pill.classList.contains("lens-chromium")).toBe(true);
+  const b = must(q<HTMLButtonElement>('[data-testid="band-lens"]'));
+  expect(b.closest('[data-testid="band-pill"]')).toBe(pill);
+  expect(b.closest(".bb-text")).toBeNull(); // beside the address button, never inside it
+  expect(b.getAttribute("aria-label")).toBe(LENS.label);
+  expect(b.title).toBe(LENS.label);
+  act(() => { b.click(); });
+  expect(calls("toolbar.item").at(-1)).toMatchObject({ item: "b1", args: { id: "engine" } });
+  // Another engine: the colour class follows, and a remembered site is said.
+  publish("b1", state({ lens: { ...LENS, kind: "webkit", name: "WebKit", site: true } }));
+  const turned = must(q<HTMLElement>('[data-testid="band-pill"]'));
+  expect([turned.classList.contains("lens-webkit"), turned.classList.contains("lens-chromium")]).toEqual([true, false]);
+});
+
+it("no ring and no mark when the app says nothing (the switch is off) or the page is a built-in one", () => {
+  show({ mode: 1, items: [web] });
+  publish("b1", state({ lens: LENS }));
+  expect(q('[data-testid="band-lens"]')).not.toBeNull();
+  publish("b1");
+  expect(q('[data-testid="band-lens"]')).toBeNull();
+  expect(must(q<HTMLElement>('[data-testid="band-pill"]')).classList.contains("lens")).toBe(false);
+  publish("b1", state({ lens: LENS, web: false, url: "mini://history" }));
+  expect(q('[data-testid="band-lens"]')).toBeNull();
+  expect(must(q<HTMLElement>('[data-testid="band-pill"]')).classList.contains("lens")).toBe(false);
+});

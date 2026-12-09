@@ -161,8 +161,8 @@ function unkeepDuplicate(pass: PanePass, lead: string): boolean {
     icon: "check", action: "Delete the copy", ttl: UNDO_MS,
     onAction: () => {
       void discard().then(
-        (r) => toast(r.deleted ? `Deleted “${swap.kept.title}” in ${appName}.` : `“${swap.kept.title}” stays in ${appName}.${r.reason ? ` ${r.reason}` : ""}`, { icon: r.deleted ? "check" : "info" }),
-        () => toast(`${appName} did not answer. “${swap.kept.title}” stays there.`, { icon: "info" }),
+        (r) => toast(r.deleted ? `Deleted “${swap.kept.title}” in ${appName}.` : `“${swap.kept.title}” stays in ${appName}.${r.reason ? ` ${r.reason}` : ""}`, { private: true, icon: r.deleted ? "check" : "info" }),
+        () => toast(`${appName} did not answer. “${swap.kept.title}” stays there.`, { private: true, icon: "info" }),
       );
     },
   });
@@ -185,8 +185,8 @@ function undoCopyNotice(pass: PanePass, copy: CopyOf, where: string): () => void
       icon: "check", action: "Delete the copy", ttl: UNDO_MS,
       onAction: () => {
         void discard().then(
-          (r) => toast(r.deleted ? `Deleted “${copy.title}” in ${appName}.` : `“${copy.title}” stays in ${appName}.${r.reason ? ` ${r.reason}` : ""}`, { icon: r.deleted ? "check" : "info" }),
-          () => toast(`${appName} did not answer. “${copy.title}” stays there.`, { icon: "info" }),
+          (r) => toast(r.deleted ? `Deleted “${copy.title}” in ${appName}.` : `“${copy.title}” stays in ${appName}.${r.reason ? ` ${r.reason}` : ""}`, { private: true, icon: r.deleted ? "check" : "info" }),
+          () => toast(`${appName} did not answer. “${copy.title}” stays there.`, { private: true, icon: "info" }),
         );
       },
     });
@@ -263,11 +263,11 @@ export function passToRoom(i: RoomPassInput, now = Date.now()): { ok: true; pass
       onAction: () => {
         if (!undoGiven(r.pass.id).changed) return;
         back?.(); reconcilePaper();
-        if (!unkeepDuplicate(r.pass, `Took it back from ${target.name}.`)) toast(`${what} is back.`, { icon: "check" });
+        if (!unkeepDuplicate(r.pass, `Took it back from ${target.name}.`)) toast(`${what} is back.`, { private: true, icon: "check" });
       },
     });
   } else if (copy) {
-    toast(`Copied ${what} into ${target.name} as “${copy.title}”.`, { icon: "users", action: "Undo", ttl: UNDO_MS, onAction: undoCopyNotice(r.pass, copy, target.name) });
+    toast(`Copied ${what} into ${target.name} as “${copy.title}”.`, { private: true, icon: "users", action: "Undo", ttl: UNDO_MS, onAction: undoCopyNotice(r.pass, copy, target.name) });
   } else {
     const said = i.mode === "lend" ? `Lent ${what} to ${target.name}.` : `Copied ${what} into ${target.name}. ${SAME_ITEM}`;
     toast(said, { icon: "users", action: "Go there", onAction: () => { enterRoom(target.id); } });
@@ -296,7 +296,7 @@ export function giveBackHere(passId: string): boolean {
   if (r.changed) {
     const p = paper.peek().passes.find((x) => x.id === passId);
     reconcilePaper();
-    if (p) toast(`Gave ${p.pane.title} back to ${p.from?.name ?? "its owner"}.`, { icon: "check" });
+    if (p) toast(`Gave ${p.pane.title} back to ${p.from?.name ?? "its owner"}.`, { private: true, icon: "check" });
   } else toast(r.message, { icon: "info" });
   return r.changed;
 }
@@ -419,10 +419,10 @@ function leaveGiver(p: PanePass, now: number): void {
   if (!item || item.appId !== p.pane.appId || item.viewId !== p.pane.viewId) return;
   const back = takeOff(item, l);
   const what = p.pane.title;
-  if (now - w.landedAt > UNDO_MS) { toast(`${what} went to ${p.holder.name}.`, { icon: "users" }); return; }
-  toast(`Gave ${what} to ${p.holder.name}.`, {
+  if (now - w.landedAt > UNDO_MS) { toast(`${what} went to ${p.holder.name}.`, { private: true, icon: "users" }); return; }
+  toast(`Gave ${what} to ${p.holder.name}.`, { private: true,
     icon: "users", action: "Undo", ttl: UNDO_MS,
-    onAction: () => { if (undoGiven(p.id).changed) { back(); reconcilePaper(); toast(`${what} is back.`, { icon: "check" }); } },
+    onAction: () => { if (undoGiven(p.id).changed) { back(); reconcilePaper(); toast(`${what} is back.`, { private: true, icon: "check" }); } },
   });
 }
 
@@ -694,20 +694,20 @@ export function passToWindow(i: WindowPassInput, now = Date.now()): { ok: true; 
   }, now);
   if (!r.ok) return fail(r.message);
   const what = r.pass.pane.title;
-  if (mode === "lend") toast(`Lent ${what} to ${name}.`, { icon: "users" });
-  else if (copy) toast(`Copied ${what} to ${name} as “${copy.title}”.`, { icon: "users", action: "Undo", ttl: UNDO_MS, onAction: undoCopyNotice(r.pass, copy, name) });
-  else if (mode === "copy") toast(`Copied ${what} to ${name}. ${SAME_ITEM}`, { icon: "users" });
+  if (mode === "lend") toast(`Lent ${what} to ${name}.`, { private: true, icon: "users" });
+  else if (copy) toast(`Copied ${what} to ${name} as “${copy.title}”.`, { private: true, icon: "users", action: "Undo", ttl: UNDO_MS, onAction: undoCopyNotice(r.pass, copy, name) });
+  else if (mode === "copy") toast(`Copied ${what} to ${name}. ${SAME_ITEM}`, { private: true, icon: "users" });
   else if (keepCopy) {
     if (kept) keepDuplicate(r.pass.id, item, kept);
-    toast(kept ? `Gave ${what} to ${name}. You kept “${kept.title}”.` : `Gave ${what} to ${name}. You kept a copy. ${SAME_ITEM}`, {
+    toast(kept ? `Gave ${what} to ${name}. You kept “${kept.title}”.` : `Gave ${what} to ${name}. You kept a copy. ${SAME_ITEM}`, { private: true,
       icon: "users", action: "Undo", ttl: UNDO_MS,
       onAction: () => {
         if (!undoGiven(r.pass.id).changed) return;
         reconcilePaper();
-        if (!unkeepDuplicate(r.pass, `Took it back from ${name}.`)) toast(`${what} is back with you only.`, { icon: "check" });
+        if (!unkeepDuplicate(r.pass, `Took it back from ${name}.`)) toast(`${what} is back with you only.`, { private: true, icon: "check" });
       },
     });
-  } else toast(`Giving ${what} to ${name}. It leaves here once that window opens it.`, { icon: "users" });
+  } else toast(`Giving ${what} to ${name}. It leaves here once that window opens it.`, { private: true, icon: "users" });
   reconcilePaper(now);
   return { ok: true, pass: r.pass };
 }
@@ -723,7 +723,7 @@ export function callOffHere(passId: string): boolean {
   const r = undoGiven(passId);
   if (r.changed) reconcilePaper();
   if (r.changed && p && unkeepDuplicate(p, "Called off.")) return true;
-  toast(r.changed && p ? `Called off. ${p.pane.title} stays here.` : r.changed ? "Called off." : r.message, { icon: r.changed ? "check" : "info" });
+  toast(r.changed && p ? `Called off. ${p.pane.title} stays here.` : r.changed ? "Called off." : r.message, { private: true, icon: r.changed ? "check" : "info" });
   return r.changed;
 }
 
@@ -731,7 +731,7 @@ export function callOffHere(passId: string): boolean {
 export function askBackHere(passId: string): boolean {
   const r = askForBack(passId);
   const p = paper.peek().passes.find((x) => x.id === passId);
-  toast(r.changed && p ? `Asked ${p.holder.name} for ${p.pane.title} back. It stays there until they answer.` : r.changed ? "Asked for it back." : r.message, { icon: r.changed ? "users" : "info" });
+  toast(r.changed && p ? `Asked ${p.holder.name} for ${p.pane.title} back. It stays there until they answer.` : r.changed ? "Asked for it back." : r.message, { private: true, icon: r.changed ? "users" : "info" });
   return r.changed;
 }
 
@@ -739,7 +739,7 @@ export function askBackHere(passId: string): boolean {
 export function keepHere(passId: string): boolean {
   const r = keepForNow(passId);
   const p = paper.peek().passes.find((x) => x.id === passId);
-  if (r.changed && p) toast(p.mode === "lend" ? `Kept ${p.pane.title} for now. ${p.from?.roomId ? p.from.name : "Its owner"} can still end the lend.` : `Kept ${p.pane.title}. It is yours.`, { icon: "check" });
+  if (r.changed && p) toast(p.mode === "lend" ? `Kept ${p.pane.title} for now. ${p.from?.roomId ? p.from.name : "Its owner"} can still end the lend.` : `Kept ${p.pane.title}. It is yours.`, { private: true, icon: "check" });
   else if (!r.changed) toast(r.message, { icon: "info" });
   return r.changed;
 }
@@ -747,7 +747,7 @@ export function keepHere(passId: string): boolean {
 /** The holder hands a given pane back to the room it came from, on their own press. */
 function giveBackGiven(p: PanePass): boolean {
   const src = p.from?.roomId ? roomsState.peek().rooms.find((r) => r.id === p.from!.roomId) : undefined;
-  if (!src) { toast(p.from?.roomId ? `${p.from.name} is no longer here, so it cannot go back.` : "It came from no room, so there is nowhere for it to go back to.", { icon: "info" }); return false; }
+  if (!src) { toast(p.from?.roomId ? `${p.from.name} is no longer here, so it cannot go back.` : "It came from no room, so there is nowhere for it to go back to.", { private: true, icon: "info" }); return false; }
   const id = held.get(p.id);
   const item = id ? findItem(layout.peek(), id) : undefined;
   const placed = placeInRoom(src, { appId: p.place?.appId ?? p.pane.appId, viewId: p.place?.viewId ?? p.pane.viewId, params: item?.params }, Date.now());
@@ -756,7 +756,7 @@ function giveBackGiven(p: PanePass): boolean {
   if (!r.changed) { toast(r.message, { icon: "info" }); return false; }
   updateRoom(src.id, () => placed.room);
   reconcilePaper();
-  toast(`Gave ${p.pane.title} back to ${src.name}.`, { icon: "check" });
+  toast(`Gave ${p.pane.title} back to ${src.name}.`, { private: true, icon: "check" });
   return true;
 }
 

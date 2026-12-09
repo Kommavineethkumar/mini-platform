@@ -7,6 +7,7 @@ import { ASK_GUARD_MS, embeddedAsker, originLabel, originParts, permissionKey, p
 import { askWhereOn, dropOnceAnswer, forgetTaskAnswer, noteOnceAnswer, noteTaskAnswer, onceAnswersOf, taskAnswersOf } from "../askWhere";
 import { ASK_ANCHOR_FRESH_MS, anchorLine, askFromOf, askedFromLine, anchorTip, cardAt, engineAnswered, locateScript, measureScript, permissionsOfKey, readAnchor, readMeasured, readRenewed, type AskAnchor, type AskFrom } from "../core/askAnchor";
 import { keepPageMark, keptPageMark, noteYes } from "../askPageMarks";
+import { ASK_WHERE_UNKNOWN, askCostCell, askUndoCell, askWhatCell } from "../core/askCells";
 import { authHost } from "../core/url";
 import { askedFromOf, grantFor, rememberAnswer, settlePrompt } from "../live";
 import { wv, type AnchorArgs } from "../webview";
@@ -161,6 +162,8 @@ function usePageAnchor(ref: { current: HTMLElement | null }, prompt: PermissionP
  * Second step: where the page can tell (usePageAnchor), the card points at what asked, the control just used or the embedded
  * frame, which is outlined on the page while the request waits; the answers stay exactly the same. Round fourteen: a yes leaves
  * a small mark on that button for as long as the yes lasts (askPageMarks.ts), never on a private tab.
+ * Round twenty: the card is the four-cell form (core/askCells.ts): What, Where (the frame or control above, or "couldn't tell"),
+ * Cost (what the asking site gets) and Undo (how long each yes lasts and how to end it). Words only: the answers are unchanged.
  */
 export function AskWhere({ prompt, extra, tab, privateTab = false, evalPage, anchorPage }: { prompt: PermissionPrompt; extra: number; tab?: TaskTab; privateTab?: boolean; evalPage?: PageEval; anchorPage?: PageAnchor }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -215,6 +218,9 @@ export function AskWhere({ prompt, extra, tab, privateTab = false, evalPage, anc
   }, []);
   // The label names the full asking host (the bold part on screen is its registrable domain), and the page when a frame asked.
   const label = framed ? `${originLabel(prompt.origin)}, embedded in ${framed.page}, wants to ${what}` : `${originLabel(prompt.origin)} wants to ${what}`;
+  // The Cost cell names the site that asked, an embedded frame's own when a frame asked: that is who gets it.
+  const asker = originLabel(prompt.origin);
+  const fromShown = !!at.anchor && (at.anchor.kind === "element" || !framed);
   return (
     <div ref={ref} class={`ask-where${at.place ? " anchored at-page" : x === null ? "" : " anchored"}`} style={at.place ? { "--ask-x": `${at.place.left}px`, "--ask-tip": `${at.place.tip}px` } : x === null ? undefined : { "--ask-x": `${x}px` }} role="alertdialog" aria-label={label} aria-describedby={`ask-${prompt.requestId}`} tabIndex={-1} data-mini-region="permission-ask" data-mini-region-label="Permission request">
       <div class="ask-head">
@@ -222,11 +228,20 @@ export function AskWhere({ prompt, extra, tab, privateTab = false, evalPage, anc
         <span class="ask-t"><span class="ask-origin">{lead && <span class="muted">{lead}</span>}<b>{site}</b></span> wants to {what}</span>
       </div>
       <div id={`ask-${prompt.requestId}`}>
-        {framed && <div class="ask-frame"><Icon name="layers" size={13} /><span>Asked by an embedded frame from <b>{framed.frame}</b>, not by {framed.page} itself.{at.anchor?.kind === "frame" ? ` ${anchorLine(at.anchor, "you")}` : ""}</span></div>}
-        {at.anchor && (at.anchor.kind === "element" || !framed) && <div class="ask-from"><Icon name="cursor" size={13} /><span>{anchorLine(at.anchor, taskTab.agent ? "the agent" : "you")}</span></div>}
-        <div class="ask-sub muted">
-          {prompt.waiting ? `${prompt.waiting.label} is waiting for your answer. ` : ""}“For this task” lasts while this tab stays on {taskSite}{prompt.waiting || taskTab.agent ? " and this task runs" : ""}.{extra > 0 ? ` ${extra} more waiting.` : ""}
-        </div>
+        {/* The four cells (core/askCells.ts): What, Where, Cost, Undo, in that order. Where holds what the page said asked. */}
+        <dl class="ask-cells">
+          <div class="ask-cell" data-cell="what"><dt>What</dt><dd>{askWhatCell(prompt, asker)}</dd></div>
+          <div class="ask-cell" data-cell="where"><dt>Where</dt><dd>
+            {framed && <div class="ask-frame"><Icon name="layers" size={13} /><span>Asked by an embedded frame from <b>{framed.frame}</b>, not by {framed.page} itself.{at.anchor?.kind === "frame" ? ` ${anchorLine(at.anchor, "you")}` : ""}</span></div>}
+            {fromShown && at.anchor && <div class="ask-from"><Icon name="cursor" size={13} /><span>{anchorLine(at.anchor, taskTab.agent ? "the agent" : "you")}</span></div>}
+            {!framed && !fromShown && <span class="muted">{ASK_WHERE_UNKNOWN}</span>}
+          </dd></div>
+          <div class="ask-cell" data-cell="cost"><dt>Cost</dt><dd>{askCostCell(prompt, asker)}</dd></div>
+          <div class="ask-cell" data-cell="undo"><dt>Undo</dt><dd><Icon name="history" size={12} /><span>{askUndoCell(taskSite, !!(prompt.waiting || taskTab.agent))}</span></dd></div>
+        </dl>
+        {(prompt.waiting || extra > 0) && <div class="ask-sub muted">
+          {prompt.waiting ? `${prompt.waiting.label} is waiting for your answer.` : ""}{prompt.waiting && extra > 0 ? " " : ""}{extra > 0 ? `${extra} more waiting.` : ""}
+        </div>}
       </div>
       <div class="ask-acts">
         <Button size="sm" kind={framed ? undefined : "primary"} disabled={!armed} onClick={() => void answer("once")}>Allow once</Button>

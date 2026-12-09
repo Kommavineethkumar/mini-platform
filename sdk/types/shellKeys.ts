@@ -44,3 +44,18 @@ export function hyperCodeOf(e: Pick<KeyboardEvent, "code" | "metaKey" | "ctrlKey
 export const isHyperCode = (v: unknown): v is string => typeof v === "string" && /^[A-Za-z][A-Za-z0-9]{0,23}$/.test(v);
 
 export const isShellKey = (v: unknown): v is ShellKey => typeof v === "string" && (SHELL_KEYS as readonly string[]).includes(v);
+
+// Glide (the shell's lab `labs.glide`): hold Control and tap Tab to glide between the open views. Unlike the combos
+// above it is a held chord, and it belongs to the shell only while the lab is on: the shell says so with `shell.chords`,
+// and only then does a frame's runtime listen for it (sdk/js/src/shellKeys.ts `installGlideKeys`) and forward what
+// happened as `shell.glide`. With the lab off a frame has no such listener and Ctrl+Tab is the app's own key.
+
+/** Control+Tab on a Mac (the Control key itself), Ctrl+Tab elsewhere; never with ⌘ or Alt, so no system switcher is shadowed. The shell's handler and the SDK both call this. */
+export function isGlideChord(e: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "altKey">): boolean {
+  return e.key === "Tab" && e.ctrlKey && !e.metaKey && !e.altKey;
+}
+
+/** What a frame forwards of the chord as `shell.glide`: a Tab (`next`), a Shift+Tab (`back`), or Control let go (`release`). */
+export const GLIDE_ACTS = ["next", "back", "release"] as const;
+export type GlideAct = (typeof GLIDE_ACTS)[number];
+export const isGlideAct = (v: unknown): v is GlideAct => typeof v === "string" && (GLIDE_ACTS as readonly string[]).includes(v);

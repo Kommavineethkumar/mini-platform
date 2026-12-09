@@ -30,7 +30,7 @@ export const labWipe = signal(false);
 export const labLeash = signal(false);
 export const labBackdrop = signal(false);
 /** Accessibility that previews (labs.a11ypreview). */
-export const labA11yPreview = signal(false);
+export const labA11yPreview = signal(true);
 
 export const labSeasons = signal(false);
 
@@ -93,3 +93,5 @@ export const labGrow = signal(false);
 
 /** Recipes by doing (labs.recdo): Record, do a task once in Mini, Stop, and get a draft recipe of step cards to correct and save. */
 export const labRecdo = signal(false);
+/** Change it by pointing, in place (labs.pointlive): an app's plain choice changes right in the pointing panel, with Undo. */
+export const labPointLive = signal(false);

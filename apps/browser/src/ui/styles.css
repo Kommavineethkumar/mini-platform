@@ -86,6 +86,8 @@ button.omni-ind:hover { color: var(--ink); background: var(--hover); }
 .sug { position: absolute; left: 0; right: 0; top: 32px; z-index: 36; border-radius: var(--r-lg); background: var(--pop); border: 1px solid var(--hair2); box-shadow: var(--pop-shadow); padding: 5px; min-width: min(320px, calc(100vw - 24px)); max-width: calc(100vw - 24px); }
 .sug-foot { display: flex; gap: var(--sp-35); padding: var(--sp-15) var(--sp-2) 3px; margin-top: var(--sp-1); border-top: 1px solid var(--hair); font-size: 11.5px; color: var(--muted); flex-wrap: wrap; }
 .sug-foot span { display: inline-flex; gap: 5px; align-items: center; }
+/* Labs, Look again: "2 changes since Tue" on a row whose page holds changes not looked at yet. */
+.sug .omni-changes { flex: none; margin-left: var(--sp-1); }
 
 .sec-title { font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); letter-spacing: -0.005em; text-transform: none; padding: var(--sp-15) var(--sp-2) var(--sp-1); }
 
@@ -173,6 +175,13 @@ button.omni-ind:hover { color: var(--ink); background: var(--hover); }
 /* An embedded frame from another site asked: said in the warning tone, on its own line, before the task line. */
 .ask-frame { position: relative; display: flex; align-items: flex-start; gap: var(--sp-15); margin-top: var(--sp-15); padding: var(--sp-15) var(--sp-2); border-radius: var(--r-md); background: var(--warn-wash); color: var(--warn-ink); font-size: var(--fs-sm); }
 .ask-frame b { overflow-wrap: anywhere; }
+/* Round twenty, the four-cell form: What, Where, Cost and Undo as label and value lines (the approval card's compact form). */
+.ask-cells { position: relative; display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--sp-1) var(--sp-2); margin: var(--sp-2) 0; font-size: var(--fs-sm); }
+.ask-cell { display: contents; }
+.ask-cell dt { color: var(--muted); font-size: var(--fs-micro); font-weight: var(--fw-semibold); text-transform: uppercase; letter-spacing: 0.04em; padding-top: var(--sp-05); }
+.ask-cell dd { display: flex; flex-direction: column; gap: var(--sp-1); margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.ask-cell[data-cell="undo"] dd { flex-direction: row; align-items: flex-start; }
+.ask-cell[data-cell="undo"] dd svg { flex: none; margin-top: var(--sp-05); color: var(--muted); }
 .ask-acts { position: relative; display: flex; flex-wrap: wrap; gap: var(--sp-15); }
 .ask-task { border-top: 1px solid var(--hair); padding: var(--sp-2) var(--sp-2) var(--sp-15); }
 .ask-task .ask-sub { padding: var(--sp-1) 0 0; }
@@ -181,6 +190,7 @@ button.omni-ind:hover { color: var(--ink); background: var(--hover); }
 /* Second step: the page said what asked. The card points down at it (--ask-tip is the pointer's offset in the card), not up. */
 .ask-where.at-page::before { top: auto; bottom: calc(var(--sp-15) * -1); left: calc(var(--ask-tip) - var(--sp-25) / 2); }
 .ask-from { position: relative; display: flex; align-items: flex-start; gap: var(--sp-15); margin-top: var(--sp-15); padding: var(--sp-15) var(--sp-2); border-radius: var(--r-md); background: var(--info-wash); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.ask-cell .ask-frame, .ask-cell .ask-from { margin-top: 0; }
 /* The mark a task's yes leaves in the address: one small icon per permission, opening site information. */
 .ask-mark { flex: none; display: inline-flex; align-items: center; gap: var(--sp-05); padding: var(--sp-05) var(--sp-15); border: 0; border-radius: var(--r-sm); background: var(--fill2); color: var(--muted); cursor: pointer; }
 .ask-mark:hover { color: var(--ink); background: var(--hover); }
@@ -518,7 +528,7 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .reader.typeset .ts-fig-missing { display: flex; align-items: center; justify-content: center; min-height: calc(var(--ts-lh) * 3); padding: calc(var(--ts-lh) * .5); box-sizing: border-box;
   border: 1px dashed var(--ts-rule); border-radius: var(--r-xs); font-family: var(--sans); font-size: var(--ts-small); text-align: center; opacity: .75; }
 /* Note references: the label is drawn by CSS, so it is not part of the text a selection measures. */
-.reader.typeset .ts-ref { all: unset; cursor: pointer; vertical-align: super; line-height: 0; font-size: calc(var(--ts-base) * .66); font-variant-numeric: lining-nums; font-weight: 600; padding: 0 calc(var(--ts-base) * .08); color: var(--accent); }
+.reader.typeset .ts-ref { all: unset; cursor: pointer; vertical-align: super; line-height: 0; font-size: calc(var(--ts-base) * .66); font-variant-numeric: lining-nums; font-weight: 600; padding: 0 calc(var(--ts-base) * .08); color: var(--accent); text-indent: 0; }
 .reader.typeset .ts-ref::after { content: attr(data-n); }
 .reader.typeset .ts-ref:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; border-radius: var(--r-2xs); }
 /* A narrow pane: notes sit under their paragraph, like footnotes. */

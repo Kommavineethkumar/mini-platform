@@ -60,10 +60,11 @@ import { Popup, SiteTile, anchorBelow, titleOf } from "./common";
 import { TabStrip } from "./TabStrip";
 import { EngineItems, EngineProgress } from "./EngineControl";
 import { LensPanel } from "./EngineLens";
-import { lensOn, lensView } from "../lens";
+import { lensLabel, lensOn, lensView } from "../lens";
 import { PageActions } from "./PageActions";
 import { LookAgainChip, LookAgainPanel, ReloadControl, lookingText } from "./LookAgain";
-import { dismissLookAgain, reloadOrLookAgain } from "../lookAgainReload";
+import { dismissLookAgain, openAtChange, reloadOrLookAgain } from "../lookAgainReload";
+import { showTabChanges } from "../lookAgainBar";
 import { changePanel, closeChanges, dismissPlaceReturn, hasKeptReading, lookingAgainFor, noteFor, openChanges, placeReturnFor } from "../lookAgain";
 import { changeLabel } from "../core/lookAgain";
 import { returnLabel, returnQuietText } from "../core/lookAgainPlace";
@@ -162,6 +163,9 @@ export function Main() {
   const badge = web ? badgeFor(engInfo) : null;
   // Labs, Engine as a lens: the colour ring on the address for a web page (browse.html#engine-lens).
   const lens = lensOn.value && web && tab ? lensView(tab) : undefined;
+  // The switch turned off (or the page stopped being a web page) while the lens is open: close it rather than leave it hanging, and
+  // never bring it back by itself when the switch comes on again.
+  useEffect(() => { if (!lens) setMenu((m) => (m?.kind === "lens" ? null : m)); }, [!lens]);
   const offscreenTab = info?.adapter === "offscreen";
   // Inspect Element is offered where the engine can open its inspector; an engine that says it cannot hides it (features.automation).
   const inspectable = web && !!info?.wvId && !reportsUnsupported(automationOf(engInfo?.id ?? info?.engine), "inspect");
@@ -197,6 +201,22 @@ export function Main() {
       // Invalidate on the first observed move, including background tabs and pending extractions.
       // Returning to the same URL does not bring the old request or article back.
       for (const id of Object.keys(readers.value)) if (!readerFor(id)) untracked(() => setReader(id, null));
+    }));
+    let typesetSeen = settings.peek().labsTypeset === true;
+    stops.push(effect(() => {
+      // Typeset Reader (Labs) flipped while Reader is open: an article read the other way has its notes and figures in the
+      // wrong place, so the open Reader reads again (the tab in view) or closes (the others); one read for typesetting is not kept.
+      const now = settings.value.labsTypeset === true;
+      if (now === typesetSeen) return;
+      typesetSeen = now;
+      untracked(() => {
+        const activeId = activeTab.peek()?.id;
+        for (const [id, r] of Object.entries(readers.value)) {
+          if (r.state === "ready" && !!r.article.typeset === now) continue;
+          setReader(id, null);
+          if (id === activeId) void toggleReader();
+        }
+      });
     }));
     stops.push(effect(() => {
       const j = readerJump.value;
@@ -506,10 +526,12 @@ export function Main() {
     }, 0);
   }
 
-  function go(url: string) {
+  /** `atChange` (Labs, Look again): the address bar's row wore a change count, so open the page at the change. */
+  function go(url: string, atChange = false) {
     const t = activeTab.value;
     if (!t) { void openTab(url); return; }
     setReader(t.id, null);
+    if (atChange) { void openAtChange(t.id, url, () => navigate(t.id, url)).catch(toastErr); return; }
     void navigate(t.id, url);
   }
   /** "Share page…": hand the page to whichever app the person picks (share.url, CONTRACT § 3.8). */
@@ -571,6 +593,7 @@ export function Main() {
     hosted: hosted.on, hostedTabs: hosted.tabs,
     identity: labelOf(tab ? identityOf(tab) : newTabIdentity.value, profiles.value),
     lookAgain: !!tab && web && hasKeptReading(tab),
+    lens: lens ? { kind: lens.kind, name: lens.name, label: lensLabel(lens), site: !!lens.remembered } : undefined,
     changes: changeNote && tab ? { label: placeBack?.state === "changed" ? returnLabel(changeNote) : changeLabel(changeNote, Date.now()), count: changeNote.added + changeNote.removed + changeNote.changed, open: changePanel.value === tab.id } : undefined,
   };
   const toolbarJson = JSON.stringify(toolbarState(toolbarInput));
@@ -653,7 +676,7 @@ export function Main() {
         </>}
         <ReloadControl tab={tab} loading={!!info?.loading} disabled={!web} reload={(id) => control(id, "reload")} stop={(id) => control(id, "stop")} onError={toastErr} />
         <IdentityChip tab={tab ?? undefined} active={menu?.kind === "identity"} onOpen={(el) => open("identity", el, 300)} />
-        <Omnibox tab={tab} engineBadge={badge?.label} lens={lens} onLens={(el) => open("lens", el, 320)} apiRef={omni} onGo={go} onBeside={beside} onAsk={ask} onSwitch={(id) => void activate(id)} onSite={(el) => open("site", el, 300)} />
+        <Omnibox tab={tab} engineBadge={badge?.label} lens={lens} onLens={(el) => open("lens", el, 320)} apiRef={omni} onGo={go} onBeside={beside} onAsk={ask} onSwitch={(id, atChange) => void activate(id).then(() => { if (atChange) showTabChanges(id); })} onSite={(el) => open("site", el, 300)} />
         <LookAgainChip tab={tab} />
         <Chip class="eng-chip" label={`${shortName(engInfo)}. Engine options`} title="Engine options" lead={engineList.value.some(engineBusy) || info?.starting ? <Spinner /> : <Icon name="cpu" size={12} />} onClick={(e) => open("engine", e.currentTarget as Element, 280)}>{shortName(engInfo)}</Chip>
         {agentDriving && !narrow && <Chip tone="agent" size="sm" icon="agent" title="The agent is using this tab">Agent</Chip>}
@@ -717,11 +740,11 @@ export function Main() {
           {/* Gathered highlights (Labs): marking passages in Reader, never on a private tab. Nothing changes with the switch off. */}
           {/* Typeset Reader (Labs): the same article set as a typeset page with notes in the margin; never marks a private tab. It scales
               with the tab's zoom, and Pinch to shorten works in it as in the plain Reader. */}
-          {rd?.state === "ready" && !internal && !settings.value.labsTypeset && <LazyReaderView article={rd.article} prefs={prefs}
+          {rd?.state === "ready" && !internal && !settings.value.labsTypeset && <LazyReaderView key={tab?.id} article={rd.article} prefs={prefs}
             gather={settings.value.labsGathered && tab && !tab.private ? { url: rd.article.url, title: rd.article.title || tab.title || "", ...openerOf(tab) } : undefined}
             onOpenPage={(u, id) => void openGathered(u, id)}
             zoom={settings.value.labsZoom ? { condenser: mini.condense, private: !!tab?.private } : undefined} />}
-          {rd?.state === "ready" && !internal && settings.value.labsTypeset && <LazyTypesetView article={rd.article} prefs={prefs}
+          {rd?.state === "ready" && !internal && settings.value.labsTypeset && <LazyTypesetView key={tab?.id} article={rd.article} prefs={prefs}
             page={tab && !tab.private ? { url: rd.article.url, title: rd.article.title || tab.title || "", ...openerOf(tab) } : undefined}
             gathered={settings.value.labsGathered} onOpenPage={(u, id) => void openGathered(u, id)} pageZoom={zoomed}
             zoom={settings.value.labsZoom ? { condenser: mini.condense, private: !!tab?.private } : undefined} />}

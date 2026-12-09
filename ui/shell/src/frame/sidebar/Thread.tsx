@@ -7,17 +7,20 @@
 import "./thread.css";
 import type { ComponentChildren } from "preact";
 import { useRef, useState } from "preact/hooks";
-import { AppIcon, Field, Icon, rovingNext, shortcutTitle, useFlip } from "@mini/kit";
+import { AppIcon, Button, Field, Icon, rovingNext, shortcutTitle, useFlip } from "@mini/kit";
+import { sidebarRowsPrivate } from "@mini/types";
 import { api } from "../../api/client";
+import { announce } from "../../state/announce";
 import { accentFor, accentPref, contrastPref } from "../../state/appearance";
 import { appLooks, effectiveLook } from "../../state/appLooks";
-import { floated, lastVisit, setTabsSort, tabsSort, weightOf } from "../../state/gravity";
+import { floated, lastVisit, liftTabs, notNowResurface, resurfaceNotNow, setTabsSort, tabsSort, weightOf } from "../../state/gravity";
+import { resurfaceOf, resurfaceSentence, type Resurface } from "../../state/gravityResurface";
 import { labGravity } from "../../state/labs";
 import { pageTitle } from "../../state/pages";
 import { CORE } from "../../state/layout";
 import { appName, entries, folded, lensFor, lensIsAuto, now, setLens, toggleFold } from "../../state/sidebar";
 import { TABS_SORTS, WEIGHT_WORD, daysSince, keyOf, pileSubtitle, weighLens, weightLevel, type Pile, type SbEntry, type TabsSort } from "../../state/sidebarModel";
-import { appById, focusView, focused, layout, resolvedTheme } from "../../state/store";
+import { appById, focusView, focused, layout, resolvedTheme, toast } from "../../state/store";
 import {
   LENSES, NO_PILE, appContext, buildLensStacks, buildLensTabs, buildThread, isBack, onScreenApps, paneColumns, paneMap,
   type AppContext, type Bead, type Lens, type LensGroup, type PaneCell, type PaneMap, type RibbonHour,
@@ -203,6 +206,55 @@ const WeightCue = ({ level }: { level: 1 | 2 | 3 }) => (
   <span class="th-weight" data-level={level} aria-hidden="true"><i class="th-wd" /><i class="th-wd" /><i class="th-wd" /></span>
 );
 
+/** How long the toast's Undo stays up after related tabs were brought back. */
+export const RESURFACE_UNDO_MS = 10_000;
+
+/**
+ * Bring the offered tabs back (the person's press): they leave Later and float up with the "back" cue. A toast offers Undo,
+ * which puts back only the weights nothing has changed since. Returns the keys brought back.
+ */
+export function bringBack(offer: Resurface, now: number = Date.now()): string[] {
+  const keys = offer.rows.map((r) => keyOf(r.entry));
+  const undo = liftTabs(keys, now);
+  const words = keys.length === 1 ? `Brought “${offer.rows[0].entry.title}” back from Later.` : `Brought ${keys.length} tabs back from Later.`;
+  announce(words);
+  toast(words, {
+    action: "Undo", ttl: RESURFACE_UNDO_MS, icon: "history", undo: true,
+    onAction: () => {
+      const n = undo();
+      announce(n ? (n === 1 ? "Put back in Later." : `Put ${n} tabs back in Later.`) : "Those tabs were opened since, so they stay up.");
+    },
+  });
+  return keys;
+}
+
+/**
+ * Sunk tabs related to the row in front (Gravity, by weight): the reason for each, and two presses. Nothing moves until
+ * "Bring back" is pressed; "Not now" hides this offer for the session.
+ */
+function RelatedSunk({ offer, onBrought }: { offer: Resurface; onBrought: (keys: string[]) => void }) {
+  const n = offer.rows.length;
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: a panel of the list, not a form; a fieldset brings a form's box and disabled semantics
+    <div class="th-resurface" role="group" aria-label={`Sunk tabs related to ${offer.about}`}>
+      <p class="th-rs-t">{resurfaceSentence(offer)}</p>
+      <ul class="th-rs-list">
+        {offer.rows.map((r) => (
+          <li key={keyOf(r.entry)}>
+            <EntryIcon e={r.entry} size={13} />
+            <span class="t" data-cut-tip="">{r.entry.title}</span>
+            <span class="sb-meta">{r.why}</span>
+          </li>
+        ))}
+      </ul>
+      <div class="th-rs-acts">
+        <Button kind="primary" size="sm" label={n === 1 ? `Bring back ${offer.rows[0].entry.title}` : `Bring back ${n} tabs`} onClick={() => onBrought(bringBack(offer))}>Bring back</Button>
+        <Button kind="ghost" size="sm" label={`Not now, keep ${n === 1 ? "it" : "them"} in Later`} onClick={() => notNowResurface(offer.id)}>Not now</Button>
+      </div>
+    </div>
+  );
+}
+
 // ---------------------------------------------------------------- the list
 
 /** Tabs touched per hour today, coloured by stack. Read as a picture; the label gives the numbers. */
@@ -256,6 +308,15 @@ export function ThreadList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
       : { ...lensTabs, sunk: [] as typeof lensTabs.rows }
     : null;
   const lifted = byWeight ? floated.value : null;
+  // Gravity (lab): sunk tabs related to the row in front are offered back, only on the person's press.
+  const rowPrivate = (e: SbEntry) => e.private ?? sidebarRowsPrivate(appById.value.get(e.appId)?.manifest);
+  const offer = tabs && byWeight && gravity ? resurfaceOf(selected, tabs.sunk.map((r) => r.entry), list, rowPrivate) : null;
+  const shownOffer = offer && !resurfaceNotNow.value.has(offer.id) ? offer : null;
+  /** After "Bring back" the offer goes: the keyboard moves to the first tab brought back. */
+  const focusBrought = (keys: string[]) => requestAnimationFrame(() => {
+    const row = [...(root.current?.querySelectorAll<HTMLElement>(".sb-item[data-entry]") ?? [])].find((el) => el.dataset.entry === keys[0]);
+    row?.querySelector<HTMLElement>(".sb-r")?.focus();
+  });
 
   // Rows slide to their place when the lens (or the order) changes: a stable key per row (the entry's key).
   const order: string[] = [lens];
@@ -432,6 +493,7 @@ export function ThreadList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
         <div class="sb-filter"><Field type="search" icon="search" ariaLabel="Filter tabs" placeholder="Filter tabs" value={tabQuery} onInput={setTabQuery} /></div>
         {gravity && <div class="sb-filter"><SortControl /></div>}
         {gravity && <span class="sr-only" role="status">{floatedTitles.length ? `${floatedTitles.join(", ")} floated back up` : ""}</span>}
+        {!q && shownOffer && <RelatedSunk offer={shownOffer} onBrought={focusBrought} />}
         {q && <div class="sb-sechead" role="status">{hits.length + sunkHits.length} of {m.rows.length + m.sunk.length} tabs match</div>}
         {hits.map((r) => rowOf(r.entry, "thread:tabs", dot(r)))}
         {sunkHits.map((r) => sunkRow(r.entry, "thread:tabs"))}

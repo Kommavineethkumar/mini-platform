@@ -38,6 +38,55 @@ describe("setup's backdrop", () => {
     expect(document.querySelector(".onb-wrap.has-backdrop")).toBeNull();
   });
 
+  describe("what it costs", () => {
+    const WATCHED = ["pointermove", "pointerdown", "pointerout", "pointerup", "pointercancel", "blur", "visibilitychange", "resize"];
+    let raf: ReturnType<typeof vi.fn>;
+    let caf: ReturnType<typeof vi.fn>;
+    let live: Map<number, FrameRequestCallback>;
+    let added: string[];
+    let removed: string[];
+    beforeEach(() => {
+      live = new Map();
+      let id = 1;
+      raf = vi.fn((cb: FrameRequestCallback) => { live.set(id, cb); return id++; });
+      caf = vi.fn((n: number) => { live.delete(n); });
+      vi.stubGlobal("requestAnimationFrame", raf);
+      vi.stubGlobal("cancelAnimationFrame", caf);
+      // happy-dom has no 2D canvas: give the backdrop one that accepts every call, so it really starts.
+      vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(() => new Proxy<Record<string | symbol, unknown>>({}, { get: (t, k) => { if (!(k in t)) t[k] = vi.fn(); return t[k]; }, set: (t, k, v) => { t[k] = v; return true; } }) as never);
+      added = []; removed = [];
+      for (const target of [window, document]) {
+        const add = target.addEventListener.bind(target);
+        const remove = target.removeEventListener.bind(target);
+        vi.spyOn(target, "addEventListener").mockImplementation(((type: string, fn: unknown, o?: unknown) => { added.push(type); add(type, fn as EventListener, o as AddEventListenerOptions); }) as never);
+        vi.spyOn(target, "removeEventListener").mockImplementation(((type: string, fn: unknown, o?: unknown) => { removed.push(type); remove(type, fn as EventListener, o as EventListenerOptions); }) as never);
+      }
+    });
+
+    it("with the lab off setup has no canvas, requests no animation frame and listens to no pointer or window event for it", async () => {
+      await open();
+      expect(document.body.textContent).toContain("Welcome to Mini");
+      expect(document.querySelector("canvas")).toBeNull();
+      expect(raf).not.toHaveBeenCalled();
+      expect(added.filter((t) => WATCHED.includes(t))).toEqual([]);
+    });
+
+    it("turning the lab off takes the canvas away, cancels its frame and removes every listener it added", async () => {
+      labBackdrop.value = true;
+      await open();
+      expect(document.querySelector(".theme-backdrop canvas")).toBeTruthy();
+      expect(live.size).toBe(1);
+      const mine = added.filter((t) => ["pointermove", "pointerdown", "pointerout", "pointerup", "pointercancel", "blur"].includes(t));
+      expect(mine.length).toBe(6);
+      await act(() => { labBackdrop.value = false; });
+      expect(document.querySelector(".theme-backdrop")).toBeNull();
+      expect(document.querySelector(".onb-wrap.has-backdrop")).toBeNull();
+      expect(live.size).toBe(0);
+      expect(caf).toHaveBeenCalled();
+      for (const t of mine) expect(removed).toContain(t);
+    });
+  });
+
   it("is drawn behind the card with the lab on, hidden from assistive tech and out of the pointer's way", async () => {
     labBackdrop.value = true;
     await open();

@@ -10,6 +10,8 @@ import { LOOK_AGAIN_LABEL, LOOK_AGAIN_TITLE } from "./lookAgain";
 export const LOOK_AGAIN_ITEM = "lookAgain";
 /** The `toolbar.item` id the band's change chip sends: open (or close) the diff panel, as the Browser's own chip does. */
 export const LOOK_AGAIN_CHANGES_ITEM = "lookAgainChanges";
+/** The `toolbar.item` id the band sends for a press on the lens ring: the Engine options item, which opens the lens while it is on. */
+export const LENS_ITEM = "engine";
 
 export interface ToolbarInput {
   url: string;
@@ -48,6 +50,9 @@ export interface ToolbarInput {
   /** Look again (Labs) found changes the person has not looked at (src/lookAgain.ts `noteFor`): the chip's sentence, how many, and
    *  whether its panel is open. The band draws the chip by the address pill while it carries the bar. */
   changes?: { label: string; count: number; open: boolean };
+  /** Engine as a lens (Labs) is on and this is a web page (src/lens.ts `lensView`): which engine draws it and the ring's sentence.
+   *  The band rings the address pill while it carries the bar; a press sends the Engine options item, which opens the lens. */
+  lens?: { kind: "builtin" | "webkit" | "chromium"; name: string; label: string; site: boolean };
   /** The tab's identity (core/identity.ts `labelOf`): shown in the band before the person navigates. Absent = not drawn. */
   identity?: { label: string; detail: string; kind: string };
 }
@@ -138,6 +143,12 @@ export function toolbarState(i: ToolbarInput): ToolbarState {
   if (ch && i.web && !i.loading && ch.count > 0 && ch.label.trim()) {
     state.changes = { id: LOOK_AGAIN_CHANGES_ITEM, label: ch.label, count: Math.min(9999, Math.round(ch.count)) };
     if (ch.open) state.changes.open = true;
+  }
+  // The lens ring: where the Browser's own address field would wear it (a web page), loading or not, since the engine is known.
+  const lens = i.lens;
+  if (lens && i.web && lens.name.trim() && lens.label.trim()) {
+    state.lens = { id: LENS_ITEM, kind: lens.kind, name: lens.name, label: lens.label };
+    if (lens.site) state.lens.site = true;
   }
   return state;
 }
