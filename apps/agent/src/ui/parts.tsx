@@ -18,6 +18,7 @@ import { crewOn } from "../core/crew";
 import { CrewCard } from "./CrewCard";
 import { DiffView } from "./DiffView";
 import { bringLabel, crossingLabel, customsChipText, sendBackLabel } from "../core/memory/customs";
+import { isHallway, roomOfContext } from "../core/memory/rooms";
 import { CustomsNote } from "./CustomsNote";
 import { CustomsBring } from "./CustomsBring";
 import { ReplayRunContext, ReplayStepActions, useReplayStep } from "./ReplayStepEntry";
@@ -398,12 +399,17 @@ function CustomsStopRow({ step, c }: { step: Step; c?: Controller }) {
   // Round thirteen: what was brought across can be sent back; after a reload the chat on screen says whether it was.
   const results = stop.kind === "results";
   const admitted = !st && !!c && !!runId && results && !!c.customsAdmitted?.(runId, step.id);
+  // Round twenty-four: a run in the hallway reads only what belongs to no Room. Every Room reads the hallway, so nothing is
+  // brought into it; the one way is to ask in the Room that keeps it.
+  const hallway = !!runId && isHallway(roomOfContext(c?.state.runs[runId]?.context)?.id);
   return (
     <div class="step-customs" role="group" aria-label={stop.kind === "results" ? "Customs: tool results kept in another room" : "Customs: kept in another room"}
       style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "var(--sp-15)", margin: "var(--sp-05) 0 var(--sp-15) 26px" /* style-ok: lines up with the step row's indent above */, fontSize: "var(--fs-meta)" }}>
       <Pill kind="warn" icon="lock">Customs</Pill>
       <span class="muted">{customsChipText(stop)}</span>
-      {st?.state === "brought" || (results && admitted)
+      {hallway
+        ? <span class="muted">The hallway reads only what belongs to no room.</span>
+        : st?.state === "brought" || (results && admitted)
         ? <>
             <span role="status">{st?.text ?? "Already in this room."}</span>
             {results && c && runId && <Button size="sm" kind="ghost" onClick={() => void c.sendBack(runId, step.id)}>{sendBackLabel(stop)}</Button>}

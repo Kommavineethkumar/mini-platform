@@ -317,8 +317,12 @@ export interface Scope { kind: ScopeKind; id?: string }
 
 export interface Context { account?: string; org?: string; workspace: string; project?: string }
 
-/** The Room (sidebar Rooms) the shell's window is in, as the Customs lab tells the Agent (`room` bridge message). */
-export interface RoomContext { id: string; name: string }
+/**
+ * The Room (sidebar Rooms) the shell's window is in, as the Customs lab tells the Agent (`room` bridge message). In the
+ * hallway (the lab on and the window in no Room) the shell sends `{ id: "", name: "", hallway: true }`: the Agent then
+ * reads only what belongs to no Room. An SDK or app that does not know `hallway` sees an empty id, which is no Room.
+ */
+export interface RoomContext { id: string; name: string; hallway?: true }
 /**
  * Customs, the crossing (`room.ask`, CONTRACT § 5): why the shell did not take a question to another Room. `declined`: the
  * person pressed Cancel on the shell's card. `refused`: the shell will not ask (not the Agent, the lab off, a hidden view,

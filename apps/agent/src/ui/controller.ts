@@ -41,7 +41,7 @@ import { CABLE_SOURCE, cableText } from "../core/cable";
 import { splitFiles } from "../core/files";
 import type { ChatForget } from "../core/memory/engine";
 import { lazyMemoryEngine, type LazyMemoryEngine } from "../core/memory/lazy";
-import { cleanRoom, roomFields, roomOfContext, type RoomTag } from "../core/memory/rooms";
+import { HALLWAY_REFUSAL, isHallway, roomFields, roomFromShell, roomOfContext, writeRoom, type RoomTag } from "../core/memory/rooms";
 import { MAX_DETAIL, MAX_TEXT } from "../core/memory/limits";
 import { admittedFrom, bringKeptAcross, movedTotal, movedWords, sendBack, undoSendBack, type Moved } from "../core/customs-results";
 import { MAX_CUSTOMS_NOTE, type CustomsStop, cleanCustomsNote, cleanStop, crossingAskedText, crossingDoneText, crossingQuestion, crossingRefusedText } from "../core/memory/customs";
@@ -487,16 +487,19 @@ export class Controller {
   /** The Room the Memory sheet adds notes to (Customs, labs): the window's Room, or none outside a Room or with the lab off. */
   sheetRoom(): RoomTag | undefined {
     try {
-      return cleanRoom((this.mini as { room?: unknown }).room);
+      return writeRoom(roomFromShell((this.mini as { room?: unknown }).room)); // the hallway's notes are shared
     } catch {
       return undefined;
     }
   }
 
-  /** The Room the shell says this window is in (Customs, labs), as run context fields; none outside a Room or with the lab off. */
+  /**
+   * The Room the shell says this window is in (Customs, labs), as run context fields: the hallway outside every Room (a
+   * run there reads only what belongs to no Room), none with the lab off.
+   */
   private customsRoom(): { room?: string; roomName?: string } {
     try {
-      return roomFields(cleanRoom((this.mini as { room?: unknown }).room));
+      return roomFields(roomFromShell((this.mini as { room?: unknown }).room));
     } catch {
       return {}; // an older SDK, or outside the shell
     }
@@ -3043,6 +3046,8 @@ export class Controller {
     const stop = cleanStop(run?.steps.find((s) => s.id === stepId)?.customs);
     const room = roomOfContext(run?.context);
     if (!run || !stop || !room) return fail("There is nothing to bring across here.");
+    // The hallway (round twenty-four): every Room reads it, so nothing is brought into it.
+    if (isHallway(room.id)) return fail(HALLWAY_REFUSAL);
     if (stop.kind === "results") return await this.bringResultsAcross(run, stop, room, say, fail);
     const ctx = this.bringContext(run, room);
     say("bringing");
@@ -3075,7 +3080,7 @@ export class Controller {
     const run = this.state.runs[runId] ?? (await this.store.getRun(runId).catch(() => undefined));
     const stop = cleanStop(run?.steps.find((s) => s.id === stepId)?.customs);
     const room = roomOfContext(run?.context);
-    if (!run || !stop || !room || stop.kind === "results" || stop.room === room.id) return false;
+    if (!run || !stop || !room || stop.kind === "results" || stop.room === room.id || isHallway(room.id)) return false;
     const r = await this.memory.peekAcross(stop.itemId, this.bringContext(run, room), { author: "person", chatId: run.conversationId }).catch((e) => ({ status: "refused" as const, reason: errMessage(e) }));
     if (r.status !== "ok") {
       this.set({ customs: { ...this.state.customs, [stepId]: { state: "failed", text: r.reason } } });
@@ -3499,7 +3504,7 @@ export class Controller {
   canAskAcross(x = this.state.customsCrossing): boolean {
     if (!x || x.noAsk) return false;
     try {
-      return !!cleanRoom((this.mini as { room?: unknown }).room) && typeof (this.mini.ui as { askInRoom?: unknown } | undefined)?.askInRoom === "function";
+      return !!roomFromShell((this.mini as { room?: unknown }).room) && typeof (this.mini.ui as { askInRoom?: unknown } | undefined)?.askInRoom === "function";
     } catch {
       return false; // an older SDK, or outside the shell
     }
