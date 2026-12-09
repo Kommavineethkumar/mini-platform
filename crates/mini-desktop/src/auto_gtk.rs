@@ -299,6 +299,11 @@ fn on_resource(a: &Attach, wk: &webkit2gtk::WebView, res: &webkit2gtk::WebResour
         let (a, url, method, bytes) = (a.clone(), url.clone(), method.clone(), bytes.clone());
         move |r| {
             let resp = r.response();
+            if main {
+                // Look again (`docCache`): only the header's value is kept, joined when it came more than once.
+                let cc = resp.as_ref().and_then(|x| x.http_headers()).and_then(|h| h.list("Cache-Control")).map(|v| v.to_string());
+                a.shared.doc_response(&a.page, cc);
+            }
             let status = resp.as_ref().map(|x| x.status_code()).filter(|s| *s > 0).map(|s| s.min(u16::MAX as u32) as u16);
             let mime = resp.as_ref().and_then(|x| x.mime_type()).map(|m| m.to_string()).unwrap_or_default();
             let size = if bytes.get() > 0 { Some(bytes.get()) } else { resp.as_ref().map(|x| x.content_length()).filter(|l| *l > 0) };

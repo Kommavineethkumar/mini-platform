@@ -212,6 +212,22 @@ it("the pill opens an address field; typing asks the app for suggestions; Return
   expect(q('[data-testid="band-address"]')).toBeNull(); // closed
 });
 
+it("commits the latest top-band address once instead of opening a stale suggestion", async () => {
+  show({ mode: 1, items: [web] });
+  publish("b1");
+  act(() => must(q<HTMLButtonElement>(".bb-text")).click());
+  const input = must(q<HTMLInputElement>('[data-testid="band-address"] input'));
+  const type = (value: string) => { input.value = value; input.dispatchEvent(new Event("input", { bubbles: true })); };
+  const enter = () => input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  suggestRows = [{ kind: "history", title: "Old", url: "https://old.test/", label: "History", top: true }];
+  act(() => type("old"));
+  await tick();
+  const stale = must(q<HTMLElement>('[role="option"]'));
+  act(() => { type("https://new.test/path"); stale.click(); enter(); enter(); });
+  expect(calls("toolbar.commit").map(c => c.args)).toEqual([{ text: "https://new.test/path", row: null, alt: false, meta: false }]);
+  expect(q('[data-testid="band-address"]')).toBeNull();
+});
+
 it("moving the highlight commits that row; Escape closes, and gives the page the keyboard back", async () => {
   show({ mode: 1, items: [web] });
   publish("b1");
@@ -220,8 +236,10 @@ it("moving the highlight commits that row; Escape closes, and gives the page the
   suggestRows = [{ kind: "history", title: "A", url: "https://a.test/", label: "History", top: true }, { kind: "tab", title: "B", url: "https://b.test/", label: "Open tab", tabId: "t7" }];
   act(() => { input.value = "x"; input.dispatchEvent(new Event("input", { bubbles: true })); });
   await tick();
-  act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true })); });
-  act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, altKey: true })); });
+  act(() => {
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, altKey: true }));
+  });
   expect(must(calls("toolbar.commit").at(-1)).args).toMatchObject({ row: { kind: "tab", tabId: "t7" }, alt: true });
 
   act(() => must(q<HTMLButtonElement>(".bb-text")).click());

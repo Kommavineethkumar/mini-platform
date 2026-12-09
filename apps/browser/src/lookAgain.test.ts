@@ -108,6 +108,28 @@ describe("with the switch on", () => {
     expect(kv.m.size).toBe(0);
   });
 
+  it("keeps no copy of a page whose own response said no-store or private, and still keeps one where the engine cannot say", async () => {
+    const asked = (rules: { noStore: boolean | null; private: boolean | null } | null) => vi.fn(async () => rules);
+    for (const rules of [{ noStore: true, private: false }, { noStore: false, private: true }]) {
+      const evaluate = page();
+      L.noteLoaded("t1", evaluate, 10, asked(rules));
+      await flush();
+      expect(evaluate).not.toHaveBeenCalled();
+    }
+    expect(kv.m.size).toBe(0);
+    const failing = vi.fn(async () => { throw new Error("unknown op"); });
+    L.noteLoaded("t1", page(), 10, failing);
+    await flush();
+    expect(failing).toHaveBeenCalledTimes(1);
+    expect(await L.snapshots().read("https://news.example/story")).toBeTruthy();
+    for (const rules of [null, { noStore: null, private: null }, { noStore: false, private: false }]) {
+      const evaluate = page();
+      L.noteLoaded("t1", evaluate, 10, asked(rules));
+      await flush();
+      expect(evaluate).toHaveBeenCalledTimes(1);
+    }
+  });
+
   it("drops a pending read when the tab's page closes or a new load starts", async () => {
     const first = page();
     L.noteLoaded("t1", first, 10);

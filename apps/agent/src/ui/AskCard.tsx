@@ -2,7 +2,7 @@
 // (reviewed in the shell's dialog over this pane, without losing your place). The shell does the answering: see askBridge.
 import { ApprovalCard, Button, Icon, LinkButton, Pill, Spinner, type ApprovalCell, type ApprovalKind, type ApprovalRisk, type ApprovalUndoState } from "@mini/kit";
 import type { JSX } from "preact";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import type { AskQuestionPart, RiskClass, Step } from "../core/types";
 import { ANSWER_TEXT_MAX, answerQuestion, inShell, reviewRequest, type QuestionReply } from "./askBridge";
 import { openRequests, reviewFor, sendReviewToEditor, type ReviewSent } from "./common";
@@ -325,17 +325,20 @@ export function AskCard({ step, c }: { step: Step; c: Controller }) {
   const [picks, setPicks] = useState<Picks>({});
   const [texts, setTexts] = useState<Texts>({});
   const [state, setState] = useState<{ busy?: string; error?: string; done?: string }>({});
+  const submitted = useRef(false);
   const shellHere = inShell() && !!step.request;
   const send = async (decision: "answer" | "deny", reply: QuestionReply = {}, what: string = decision) => {
-    if (!step.request || state.busy || state.done) return;
+    if (!step.request || submitted.current) return;
     if (decision === "answer" && !reply.choiceId && !reply.done && !reply.text?.trim()) {
       setState({ error: choices.length ? "Pick a choice or write an answer." : "Write an answer." });
       return;
     }
+    submitted.current = true;
     setState({ busy: what });
     const r = await answerQuestion(step.request, decision, reply);
     if (r.ok) setState({ done: decision === "deny" ? "Cancelled. The agent carries on without an answer." : "Answered. The agent carries on…" });
     else {
+      submitted.current = false;
       setState({ error: r.error });
       if (r.fallback) openRequests(c, step.request);
     }

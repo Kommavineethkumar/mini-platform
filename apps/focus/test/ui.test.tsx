@@ -34,6 +34,11 @@ vi.mock("@mini/sdk", async (orig) => {
 });
 import { App, focusTitle } from "../src/App";
 
+const need = <T,>(v: T | null | undefined, what: string): T => {
+  if (v == null) throw new Error(`Missing ${what}`);
+  return v;
+};
+
 const host = document.createElement("div"); document.body.append(host);
 const realParent = Object.getOwnPropertyDescriptor(window, "parent");
 const hostInShell = (on: boolean) => Object.defineProperty(window, "parent", { configurable: true, get: () => (on ? ({} as Window) : window) });
@@ -395,6 +400,23 @@ it("preserves the custom preset if another view changed the saved list", async (
     presets: [{ title: "Other view", minutes: 30 }, { title: "Keep my draft", minutes: 25 }],
     expectedPresets: [{ title: "Other view", minutes: 30 }], expectedWorkspace: "local:one",
   });
+});
+
+it("saves the current Focus preset fields before the controls repaint", async () => {
+  await mount();
+  const name = need(host.querySelector<HTMLInputElement>('.custom input[placeholder]'), "name");
+  const minutes = need(host.querySelector<HTMLInputElement>('.custom input[type="number"]'), "minutes");
+  const save = need([...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Save"), "save");
+  const fill = (el: HTMLInputElement, value: string) => { el.value = value; el.dispatchEvent(new Event("input", { bubbles: true })); };
+  await act(() => { fill(name, "Old draft"); fill(minutes, "25"); });
+  await act(() => { fill(name, "Design review"); fill(minutes, "55"); save.click(); save.click(); });
+  expect(mocks.inputs.filter(call => call.name === "focus.presets.save.v1")).toEqual([{
+    name: "focus.presets.save.v1", input: {
+      expectedWorkspace: "local:one", expectedPresets: [{ title: "Deep work", minutes: 50 }],
+      presets: [{ title: "Deep work", minutes: 50 }, { title: "Design review", minutes: 55 }],
+    },
+  }]);
+  await vi.waitFor(() => expect(host.querySelector<HTMLButtonElement>('button[aria-pressed="true"]')?.title).toBe("Design review"));
 });
 
 it.each([false, true])("uses the deliberate preset choice after a held save (new choice: %s)", async (changed) => {
