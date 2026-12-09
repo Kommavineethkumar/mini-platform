@@ -321,3 +321,32 @@ shell test suite.
   justify rule, pieces, note placement), ui/Typeset.tsx, the `.reader.typeset` rules in ui/styles.css, pages.ts `fetchArticle`,
   highlights.ts `typesetOn`; Labs entry in ui/shell/src/state/labs.ts. Tests: core/reader.typeset.test.ts, core/typeset.test.ts,
   ui/Typeset.test.tsx, ui/Main.typeset.test.ts, settings.typeset.test.ts, pages.test.ts.
+
+## Policy you can read (`portal.html#policy`; CRITIQUE row: Intune/Okta policy descriptions, Cedar natural-language, Google Workspace admin)
+
+Labs id `policyread`, the Portal app's own setting `labsPolicyRead`, off by default. The hub marks this concept superseded by
+Dry-run the past; this builds its readable half (the sentences that Dry-run the past keeps as its draft), not the replay.
+
+- One sentence table (apps/portal/src/policyRead.ts) turns every key of every policy area in `FIELDS` (apps/portal/src/policy.ts)
+  into a plain sentence written to the person it applies to ("Mini opens on the Dashboard for everyone."), with "For you" where
+  the effect is not already plain ("Your start page is fixed by your organisation and shows a lock in Settings › General.") and
+  who enforces it from the existing `ENFORCEMENT` map ("Enforced by the app on members' devices." / "Not enforced yet."). Each
+  high-risk agent rule is its own sentence. A lock marks only what the organisation set away from Mini's default. A malformed
+  stored value reads as the default, as the editor does. A key without its own words still reads as "Title: value." (a test
+  checks every shipped key has words).
+- For every member, Portal › Home gains "What your organisation sets": the published policy (`GET /orgs/{o}/policy`, which any
+  member may read and Home already loaded) as sentences, only what differs from Mini's defaults unless "Show Mini's defaults too",
+  each with where it comes from ("Acme · Dashboard policy v3, published … by Priya Nair") and the enforcement line. Drafts are
+  never shown to members.
+- For admins, Portal › Policies gains "What members will read" above the form: the same sentences rebuilt on every keystroke from
+  the form on screen, each changed line marked Tighter, Looser, Changed or New against the version in force (or Mini's defaults
+  when nothing is published), with "Was: …" and a count; a removed rule stays as a "Removed: …" line so a loosening never just
+  vanishes. It reads only: it adds no request, and editing the form still changes only the form until the editor's existing Save
+  draft or Publish (unchanged; a UI test checks no request is sent while editing).
+- Not built: the hub's dot-grid of who a change reaches and the 30-day replay (that is Dry-run the past), sentences that compile
+  back to rules (the form stays the editor), the same reading in the shell's own Settings (Settings › Accounts and the locked rows
+  could show these sentences, but the table lives in the Portal app; sharing it would mean moving it to ui/kit), and wording for
+  per-app org settings (App settings). Not yet looked at in a running Mini.
+- Code: apps/portal/src/policyRead.ts, sections/PolicyRead.tsx, wired in sections/Home.tsx and sections/Policies.tsx; manifest
+  setting in apps/portal/manifest.json; Labs entry in ui/shell/src/state/labs.ts (`PORTAL_APP`), search words in
+  pages/settings/search.ts. Tests: apps/portal/src/policyRead.test.ts, policyread-ui.test.tsx, ui/shell/src/state/labs.ui.test.ts.

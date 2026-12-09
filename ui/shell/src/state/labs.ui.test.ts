@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
-import { AGENT_APP, CANVAS_APP, coreLabsFrom, LABS, labNeeds, labOn } from "./labs";
+import { AGENT_APP, CANVAS_APP, PORTAL_APP, coreLabsFrom, LABS, labNeeds, labOn } from "./labs";
 import { ROW_IDS, SECTION_KEYWORDS } from "../pages/settings/search";
 import { labRowId } from "../pages/settings/Labs";
 
@@ -30,6 +30,11 @@ describe("labs", () => {
     expect(labNeeds(canvasLab, new Set([CANVAS_APP]))).toBeNull();
     expect(labNeeds(canvasLab, null)).toBeNull();
     expect(labNeeds(coreLab, new Set())).toBeNull();
+    // Policy you can read lives in the Portal app and keeps its switch there, off by default.
+    const policyRead = LABS.find((l) => l.id === "policyread")!;
+    expect(policyRead.switch).toEqual({ kind: "app", app: PORTAL_APP, key: "labsPolicyRead" });
+    expect(policyRead.defaultOn).toBeUndefined();
+    expect(labNeeds(policyRead, new Set([AGENT_APP]))).toBe("Portal");
   });
 
   it("reads core switches flat or nested", () => {
@@ -38,7 +43,7 @@ describe("labs", () => {
   });
 
   it("has unique ids and switch keys in the hub's ranking order", () => {
-    expect(LABS.map((l) => l.id)).toEqual(["stain", "hands", "kin", "point", "paper", "customs", "touch", "bar", "premended", "lookagain", "recall", "seams", "gravity", "askwhere", "replay", "tide", "tideline", "copycall", "hyper", "cairn", "journal", "receipt", "pair", "stream", "gathered", "talkpoint", "mise", "moving", "tape", "shades", "tagbots", "crew", "annotate", "wipe", "review", "porthole", "leash", "backdrop", "setuptalk", "a11ypreview", "downloads", "seasons", "glance", "glide", "firstlook", "agentids", "reel", "zoom", "readerzoom", "quiet", "zoomout", "rim", "typeset", "rehearse", "doorway", "doorwaycreative"]);
+    expect(LABS.map((l) => l.id)).toEqual(["stain", "hands", "kin", "point", "paper", "customs", "touch", "bar", "premended", "lookagain", "recall", "seams", "gravity", "askwhere", "replay", "tide", "tideline", "copycall", "hyper", "cairn", "journal", "receipt", "pair", "stream", "gathered", "talkpoint", "mise", "moving", "tape", "shades", "tagbots", "crew", "annotate", "wipe", "review", "porthole", "leash", "backdrop", "setuptalk", "a11ypreview", "downloads", "seasons", "glance", "glide", "firstlook", "agentids", "reel", "zoom", "readerzoom", "quiet", "zoomout", "rim", "typeset", "rehearse", "doorway", "doorwaycreative", "policyread"]);
     const keys = LABS.map((l) => (l.switch.kind === "core" ? l.switch.key : `${l.switch.app}:${l.switch.key}`));
     expect(new Set(keys).size).toBe(keys.length);
   });
