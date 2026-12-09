@@ -3,7 +3,7 @@ import { costLabel } from "../core/pricing";
 // lives in Composer.tsx, the question and request cards in AskCard.tsx, the small helpers in common.tsx; all are
 // re-exported here so older imports keep working.
 import { Banner, Button, Chip, Condensed, Empty, ErrorNote, Icon, IconButton, IconSwapButton, LinkButton, Pill, Spinner, useZoomLevel } from "@mini/kit";
-import { replyForZoom } from "./zoom";
+import { replyForZoom } from "./zoomModel";
 import { BotFaceOf } from "./BotFace";
 import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useMemo, useReducer, useState } from "preact/hooks";

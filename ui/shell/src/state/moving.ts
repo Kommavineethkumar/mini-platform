@@ -224,7 +224,14 @@ export function summary(m: Move): string {
   }
   if (parts.length) return `${parts.join(", ")}.`.replace(/^./, (c) => c.toUpperCase());
   const p = plan(m);
-  if (!p.length) return m.boxes.some((b) => b.available) ? "Nothing is chosen to move yet." : "Mini can't read this browser yet.";
+  // A file is not a browser: when its box can't be read (no Browser app to unpack into), the box says why; say only that nothing can move.
+  if (!p.length) {
+    const file = sourceOf(m.source).kind === "file";
+    if (!m.boxes.some((b) => b.available)) return file ? "Nothing can move from a file yet." : "Mini can't read this browser yet.";
+    // A file source whose box is ready but has no file yet: the next step is the file, not a choice of boxes.
+    if (file && m.boxes.every((b) => b.count === null)) return "Choose the file your old browser exported.";
+    return "Nothing is chosen to move yet.";
+  }
   return `Ready to move ${p.map((b) => (b.kind === "cookies" ? `cookies for ${plural(b.sites.length, "site")}` : plural(b.count ?? 0, b.unit))).join(", ")}. Nothing has moved yet.`;
 }
 

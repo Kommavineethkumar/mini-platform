@@ -11,7 +11,7 @@ import { ZoomRegion } from "@mini/kit";
 import type { CondenseRequest, CondenseResult, ZoomLevel } from "@mini/types";
 import { readSettings } from "../src/core/settings";
 import { RunBody } from "../src/ui/parts";
-import { replyForZoom, zoomOn } from "../src/ui/zoom";
+import { replyForZoom, zoomOn } from "../src/ui/zoomModel";
 
 describe("Pinch to shorten: the switch", () => {
   it("is off unless the setting is exactly true", () => {

@@ -100,6 +100,7 @@ export function App() {
   const [revisions, setRevisions] = useState<RevisionView[] | null>(null);
   const [revSel, setRevSel] = useState(CURRENT_REVISION);
   const [restoring, setRestoring] = useState(false);
+  const restoringRevision = useRef(false);
   const [mode, setMode] = useState<Mode>("write");
   const [tag, setTag] = useState<string | null>(null);
   const [viewScope, setViewScope] = useState<"notes" | "trash">("notes");
@@ -892,25 +893,30 @@ export function App() {
     await loadRevisions(selId);
   };
   const restoreRevision = async (revisionId: string) => {
-    if (!current || revisionId === CURRENT_REVISION || restoring) return;
+    if (!current || revisionId === CURRENT_REVISION || restoringRevision.current) return;
     const ws = workspace.current;
+    const nav = navigation.current;
     const id = current.id;
+    const sameWorkspace = () => ws === workspace.current && ws === mini.context?.workspace;
+    const sameNote = () => sameWorkspace() && nav === navigation.current && selRef.current.kind === "note" && selRef.current.id === id;
+    restoringRevision.current = true;
     setRestoring(true);
+    setError(null);
     try {
       // unsaved typing is saved first, so it becomes a version that can be brought back too
-      if (!await flush()) return;
-      if (ws !== workspace.current || ws !== mini.context?.workspace || selRef.current.kind !== "note" || selRef.current.id !== id) return;
+      if (!await flush() || !sameNote()) return;
       const note = await api.restoreRevision(id, revisionId, ws);
-      if (ws !== workspace.current || ws !== mini.context?.workspace) return;
+      if (!sameWorkspace()) return;
       upsert(note);
-      if (selRef.current.kind === "note" && selRef.current.id === id && pending.current === null) {
+      if (!sameNote()) return;
+      if (pending.current === null) {
         setDraft(note.text); setSave("saved"); setSaveErr(null);
       }
-      setRevSel(CURRENT_REVISION);
+      setRevSel((selected) => selected === revisionId ? CURRENT_REVISION : selected);
       await loadRevisions(id);
-      mini.ui.toast("Earlier version restored");
-    } catch (e) { setError(explain(e)); }
-    finally { setRestoring(false); }
+      if (sameNote()) mini.ui.toast("Earlier version restored");
+    } catch (e) { if (sameNote()) setError(explain(e)); }
+    finally { restoringRevision.current = false; setRestoring(false); }
   };
   const timeline = useMemo(() => revisionTimeline(revisions ?? [], { text: draft, updatedAt: current?.updatedAt ?? Date.now() }), [revisions, draft, current?.updatedAt]);
   const previewing = historyOpen ? revisions?.find((r) => r.id === revSel) : undefined;

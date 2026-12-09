@@ -10,7 +10,7 @@ import { readSettings } from "../src/core/settings";
 import type { Conversation, ConvItem, ModelMessage, Run, Step } from "../src/core/types";
 import { Chat } from "../src/ui/Chat";
 import { Controller } from "../src/ui/controller";
-import { undoable } from "../src/ui/replay";
+import { undoable } from "../src/ui/replayModel";
 
 const ACTIONS = [{ id: "editor.read.v1", appId: "dev.mini.editor" }, { id: "editor.write.v1", appId: "dev.mini.editor" }];
 
