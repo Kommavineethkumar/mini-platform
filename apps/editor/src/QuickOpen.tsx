@@ -17,6 +17,7 @@ export function QuickOpen({ files, open, truncated, loading, onPick, onClose }: 
   const [i, setI] = useState(0);
   const input = useRef<HTMLInputElement>(null);
   const picked = useRef(false);
+  const composing = useRef(false);
   const list = useRef<HTMLDivElement>(null);
   const listId = useId();
   useEffect(() => { input.current?.focus(); }, []);
@@ -32,12 +33,12 @@ export function QuickOpen({ files, open, truncated, loading, onPick, onClose }: 
 
   const pick = (path: string) => {
     // If typing reached the input before the menu repainted, the old row is not a reviewed result.
-    if (picked.current || input.current?.value !== q) return;
+    if (picked.current || composing.current || input.current?.value !== q) return;
     picked.current = true;
     onPick(path);
   };
   const key = (e: KeyboardEvent) => {
-    if (e.isComposing || e.keyCode === 229) return;
+    if (composing.current || e.isComposing || e.keyCode === 229) return;
     if (e.key === "Escape") { e.preventDefault(); onClose(); }
     else if (e.key === "ArrowDown") { e.preventDefault(); setI(Math.max(0, Math.min(results.length - 1, selected + 1))); }
     else if (e.key === "ArrowUp") { e.preventDefault(); setI(Math.max(0, selected - 1)); }
@@ -48,7 +49,7 @@ export function QuickOpen({ files, open, truncated, loading, onPick, onClose }: 
     <>
       <div class="qo-scrim" onClick={onClose} />
       <div class="qo" role="dialog" aria-label="Quick open" onKeyDown={key}>
-        <div class="qo-in"><Icon name="file" size={14} /><input ref={input} role="combobox" aria-expanded="true" aria-controls={listId} aria-activedescendant={activeId} aria-label="Go to file" placeholder="Go to file by name" value={q} onInput={(e) => { setQ(e.currentTarget.value); setI(0); }} /></div>
+        <div class="qo-in"><Icon name="file" size={14} /><input ref={input} role="combobox" aria-expanded="true" aria-controls={listId} aria-activedescendant={activeId} aria-label="Go to file" placeholder="Go to file by name" value={q} onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }} onInput={(e) => { setQ(e.currentTarget.value); setI(0); }} /></div>
         <div ref={list} class="qo-list" id={listId} role="listbox">
           {results.map((r, n) => {
             const name = basename(r.path), dir = dirname(r.path), off = r.path.length - name.length;
