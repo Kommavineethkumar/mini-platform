@@ -361,7 +361,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           break;
         }
         case "toast":
-          toast(msg.text, { action: msg.action, onAction: msg.action ? () => post(reg.ctx, { type: "command", name: "toast.action", args: { action: msg.action } }) : undefined });
+          toast(msg.text, { action: msg.action, icon: msg.tone === "error" ? "warn" : undefined, onAction: msg.action ? () => post(reg.ctx, { type: "command", name: "toast.action", args: { action: msg.action } }) : undefined });
           break;
         case "focus":
           if (!hid) focusView(it.id);

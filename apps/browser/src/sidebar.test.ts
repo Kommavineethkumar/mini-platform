@@ -6,6 +6,7 @@ const caps: { cap: string; op: string; args: any }[] = [];
 let capFail: Error | null = null;
 const handlers = new Map<string, (i: any) => Promise<any>>();
 const toast = vi.fn();
+const toastError = vi.fn();
 const wv = {
   create: vi.fn(async () => ({ id: "wv1" })), navigate: vi.fn(async () => ({})), setBounds: vi.fn(async () => ({})), show: vi.fn(async () => ({})), hide: vi.fn(async () => ({})),
   close: vi.fn(async () => ({})), zoom: vi.fn(async () => ({})), eval: vi.fn(async () => ({})), capture: vi.fn(), onEvent: vi.fn(() => () => {}),
@@ -17,7 +18,7 @@ vi.mock("./mini", () => ({
   mini: {
     handle: (a: string, f: any) => handlers.set(a, f), on: () => () => {},
     kv: { get: async (k: string) => store.get(k), set: async (k: string, v: unknown) => { store.set(k, JSON.parse(JSON.stringify(v))); }, delete: async (k: string) => { store.delete(k); }, list: async () => [] },
-    ui: { toast, openView: vi.fn(), focus: vi.fn() },
+    ui: { toast, toastError, openView: vi.fn(), focus: vi.fn() },
     cap: vi.fn(async (cap: string, op: string, args: any) => { if (capFail && cap === "shell.sidebar") throw capFail; caps.push({ cap, op, args }); return {}; }),
   },
 }));
@@ -33,7 +34,7 @@ const sidebarCalls = () => caps.filter((c) => c.cap === "shell.sidebar");
 const cmd = (name: string, args: unknown) => handlers.get(name)!(args);
 
 beforeEach(async () => {
-  store.clear(); caps.length = 0; capFail = null; toast.mockClear(); handlers.clear();
+  store.clear(); caps.length = 0; capFail = null; toast.mockClear(); toastError.mockClear(); handlers.clear();
   for (const id of Object.keys(P.pages.value)) await P.closePage(id);
   S.tabs.value = { tabs: [], groups: [], activeId: null, rev: 0 };
   P.audible.value = new Set(); T.resetThumbs(); I.siteIcons.value = {};
@@ -248,3 +249,25 @@ describe("loading in the sidebar follows the page", () => {
   });
 });
 
+
+describe("copying a tab's link from the sidebar", () => {
+  const withClipboard = async (write: () => Promise<void>) => {
+    const old = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: write } });
+    const oldExec = (document as any).execCommand;
+    (document as any).execCommand = () => false;
+    try { await cmd("sidebar.action", { id: "a", action: "copyLink" }); } finally { (document as any).execCommand = oldExec; if (old) Object.defineProperty(navigator, "clipboard", old); else delete (navigator as any).clipboard; }
+  };
+  it("says so with a plain toast when it copied", async () => {
+    await open("a");
+    await withClipboard(async () => {});
+    expect(toast).toHaveBeenCalledWith("Link copied");
+    expect(toastError).not.toHaveBeenCalled();
+  });
+  it("says it failed with the failure toast (not the neutral one, which draws a check mark) when it could not", async () => {
+    await open("a");
+    await withClipboard(async () => { throw new Error("denied"); });
+    expect(toastError).toHaveBeenCalledWith("Couldn't copy the link");
+    expect(toast).not.toHaveBeenCalled();
+  });
+});

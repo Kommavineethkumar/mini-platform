@@ -386,7 +386,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     const id = wanted.current;
     wanted.current = undefined;
     if (data.tasks.some((t) => t.id === id)) setOpenId(id);
-    else mini.ui.toast("That task was not found on this board. It may be on another board, or deleted.");
+    else mini.ui.toastError("That task was not found on this board. It may be on another board, or deleted.");
   }, [data, wantTick]);
 
   // The shell shows Team board's icon and name; the live title is the view in use (where the board lives is in the head).
@@ -490,7 +490,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       const blocked = sharedHandoffReason(t, fresh, who?.id);
       if (blocked) {
         if (fresh?.id === t.id && fresh.boardId === t.boardId && fresh.workspaceId === t.workspaceId && fresh.projectId === t.projectId) replaceTask(fresh);
-        mini.ui.toast(blocked);
+        mini.ui.toastError(blocked);
         return;
       }
       const approved = runBlockedReason(fresh, data?.board);
@@ -500,7 +500,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
         const orgId = bare(ctx.org);
         const reviewedRevision = review.reviewedRevision;
         if (!orgId || !reviewedRevision || !/^[0-9a-f]{64}$/.test(reviewedRevision)) {
-          mini.ui.toast("Portal did not confirm this assignment for Agent. Reopen the card with a current Portal.");
+          mini.ui.toastError("Portal did not confirm this assignment for Agent. Reopen the card with a current Portal.");
           return;
         }
         // The shell can fall back to an older Agent's main view. Pass no prompt or other launch effect.
@@ -512,7 +512,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       }
       handoff(fresh);
     } catch {
-      if (handoffRead.current === attempt && liveBoardApi.current === api) mini.ui.toast("Could not verify the current task and assignee. Nothing was opened in Agent.");
+      if (handoffRead.current === attempt && liveBoardApi.current === api) mini.ui.toastError("Could not verify the current task and assignee. Nothing was opened in Agent.");
     } finally {
       if (handoffRead.current === attempt) handoffRead.current = undefined;
     }
@@ -521,7 +521,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const write = async <T,>(fn: () => Promise<T>): Promise<T | undefined> => {
     busy.current++;
     try { return await fn(); }
-    catch (e) { mini.ui.toast(explain(e)); void load(); }
+    catch (e) { mini.ui.toastError(explain(e)); void load(); }
     finally { busy.current--; flush(); }
   };
   const say = (msg: string) => setAnnounce((p) => (p === msg ? `${msg}\u00a0` : msg));
@@ -532,7 +532,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   };
   const forgetCheck = async (store: NonNullable<typeof checkStore>, entry: PendingCompletion) => {
     await store.clear(entry).catch(() => {
-      if (currentChecks(store)) mini.ui.toast("Mini could not remove the local completion check.");
+      if (currentChecks(store)) mini.ui.toastError("Mini could not remove the local completion check.");
     });
     await refreshChecks(store);
   };
@@ -548,7 +548,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
         : status
           ? "Portal has no matching record of your review. Mini did not resend the move."
           : "Mini could not confirm whether Portal recorded your review. Mini did not resend the move.";
-    mini.ui.toast(message);
+    if (status?.receipt) mini.ui.toast(message); else mini.ui.toastError(message);
     say(message);
     if (status?.receipt) await forgetCheck(store, entry);
     else await refreshChecks(store);
@@ -658,7 +658,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     try {
       if (reviewed) {
         if (!checkStore || !currentChecks(checkStore)) {
-          mini.ui.toast("Mini could not save a private completion check. Mini did not send the move.");
+          mini.ui.toastError("Mini could not save a private completion check. Mini did not send the move.");
           return;
         }
         try {
@@ -666,12 +666,12 @@ export function Board({ ctx }: { ctx: Ctx }) {
           if (!currentChecks(checkStore)) return;
           if (reservation.kind === "pending") {
             await refreshChecks(checkStore);
-            if (currentChecks(checkStore)) mini.ui.toast("Check the pending completion for this task first. Mini did not send the move.");
+            if (currentChecks(checkStore)) mini.ui.toastError("Check the pending completion for this task first. Mini did not send the move.");
             return;
           }
           saved = reservation.entry;
         } catch (e) {
-          if (currentChecks(checkStore)) mini.ui.toast(`${explain(e)} Mini did not send the move.`);
+          if (currentChecks(checkStore)) mini.ui.toastError(`${explain(e)} Mini did not send the move.`);
           return;
         }
       }
@@ -707,7 +707,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
             // Only retain what this reviewer saw, in this mounted account/board. Never write it to storage.
             staleReviewedView.current = { api, taskId: id, checkScope: checkStore, reviewed };
           }
-          mini.ui.toast(explain(e)); void load();
+          mini.ui.toastError(explain(e)); void load();
         }
       }
     } finally { completing.current.delete(id); busy.current--; flush(); }

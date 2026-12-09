@@ -699,7 +699,7 @@ export function App() {
   const pickTag = useCallback((t: string) => mdActs.current.pickTag(t), []);
 
   const copy = async () => {
-    try { await copyText(draft, taRef.current); return true; } catch { mini.ui.toast("Could not copy"); return false; }
+    try { await copyText(draft, taRef.current); return true; } catch { mini.ui.toastError("Could not copy"); return false; }
   };
 
   // ---- history: earlier versions of the open note (kept by the worker on save), stepped through with the RewindScrubber

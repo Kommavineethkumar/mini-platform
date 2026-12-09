@@ -29,6 +29,16 @@ export function openView(c: Controller, spec: { app?: string; view: string; para
   }
 }
 
+/** A toast through the shell for something that did not work: the failure icon and colour, not the neutral check mark. */
+export function toastError(c: Pick<Controller, "mini">, text: string) {
+  try {
+    const ui = c.mini.ui;
+    if (typeof ui.toastError === "function") ui.toastError(text); else ui.toast(text);
+  } catch {
+    // outside the shell
+  }
+}
+
 export const openRun = (c: Controller, runId: string) => openView(c, { view: "run", params: { runId }, slot: "pane" });
 export const openRequests = (c: Controller, id?: string) => openView(c, { app: "core", view: "requests", params: id ? { id } : undefined });
 export const openModelSettings = (c: Controller) => openView(c, { app: "core", view: "settings", params: { section: "models" } });

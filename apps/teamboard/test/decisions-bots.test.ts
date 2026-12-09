@@ -17,7 +17,7 @@ const sdk = vi.hoisted(() => {
         set: vi.fn(async (key: string, value: unknown, _ws?: string) => { kv.set(key, JSON.parse(JSON.stringify(value))); }),
         delete: vi.fn(async (key: string) => { kv.delete(key); }),
       },
-      ui: { openView: vi.fn(), toast: vi.fn(), setTitle: vi.fn() },
+      ui: { openView: vi.fn(), toast: vi.fn(), toastError: vi.fn(), setTitle: vi.fn() },
       call: vi.fn(async (_a: string, _b?: unknown): Promise<unknown> => ({})),
       on: (type: string, cb: (e: any) => void) => {
         if (!handlers.has(type)) handlers.set(type, new Set());
@@ -199,11 +199,11 @@ describe("board", () => {
     await mount();
     expect(document.querySelector("aside.mini-sheet")).toBeTruthy();
     render(null, host);
-    sdk.mini.ui.toast.mockClear();
+    sdk.mini.ui.toast.mockClear(); sdk.mini.ui.toastError.mockClear();
     sdk.mini.view.params = { taskId: "tsk_missing" };
     await mount();
     expect(document.querySelector("aside.mini-sheet")).toBeNull();
-    expect(sdk.mini.ui.toast).toHaveBeenCalledWith(expect.stringContaining("not found"));
+    expect(sdk.mini.ui.toastError).toHaveBeenCalledWith(expect.stringContaining("not found"));
   });
 
   it("opens a task from params that arrive while already open", async () => {

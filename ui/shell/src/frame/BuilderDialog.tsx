@@ -10,7 +10,7 @@ export function BuilderDialog() {
   if (builderLaunch.value) {
     return (
       <Dialog title="Open the Builder" width={420} onClose={closeBuilderLaunch}
-        footer={<><Button kind="ghost" onClick={closeBuilderLaunch}>Cancel</Button><Button kind="primary" onClick={() => { if (!launchBuilder()) shellToast("The Builder could not be opened."); }}>Open</Button></>}>
+        footer={<><Button kind="ghost" onClick={closeBuilderLaunch}>Cancel</Button><Button kind="primary" onClick={() => { if (!launchBuilder()) shellToast("The Builder could not be opened.", undefined, "error"); }}>Open</Button></>}>
         <p data-testid="builder-launch">Launch the Builder in a new pane.</p>
       </Dialog>
     );
@@ -21,7 +21,7 @@ export function BuilderDialog() {
   if (!r) return null;
   const cmd = builderCommand(r);
   const copy = async () => {
-    try { await navigator.clipboard.writeText(cmd); shellToast("Command copied"); } catch { shellToast("Select the command and copy it."); }
+    try { await navigator.clipboard.writeText(cmd); shellToast("Command copied"); } catch { shellToast("Select the command and copy it.", undefined, "error"); }
   };
   return (
     <Dialog title="Build a widget" sub="Create a visual widget with your app and action already connected." width={520} onClose={closeBuilder}

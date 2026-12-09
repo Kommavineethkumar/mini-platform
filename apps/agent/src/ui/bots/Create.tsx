@@ -9,7 +9,7 @@ import { DESCRIPTION_MAX, type DraftedBot } from "../../core/bot-drafting";
 import { BOT_LIMITS } from "../../core/bot-limits";
 import type { BotPersonaPreset, Mode } from "../../core/types";
 import { MODE_CHOICES, newBotSeed } from "../bot";
-import { toast } from "../common";
+import { toast, toastError } from "../common";
 import type { Controller, UiState } from "../controller";
 import { readBotPicture } from "../images";
 import { Advanced } from "./Advanced";
@@ -147,7 +147,7 @@ export function BotCreate({ c, s, template, onTemplate, onCreated, onCancel }: {
     try {
       const made = await createBotFromDraft(c, d, onTaken);
       // The bot exists; a picture that cannot be kept leaves it with the drawn face, and says so.
-      if (picture) await c.setBotPicture(made, picture.file).catch((e) => toast(c, `The picture was not kept: ${errText(e)}`));
+      if (picture) await c.setBotPicture(made, picture.file).catch((e) => toastError(c, `The picture was not kept: ${errText(e)}`));
       onCreated(made);
     } catch (e) {
       if (!alive.current) return;

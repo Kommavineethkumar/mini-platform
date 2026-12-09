@@ -13,7 +13,7 @@ import { useOcclusion } from "../tabActions";
 /** "Sam's task is waiting for you" line for a prompt an agent run handed to the person. */
 const waitingLine = (p: { waiting?: { label: string } }) => (p.waiting ? <span class="muted"> · {p.waiting.label} is waiting for your answer</span> : null);
 
-const failed = (what: string) => (e: unknown) => mini.ui.toast(`${what} ${(e as Error).message ? "(" + (e as Error).message + ")" : ""}`.trim());
+const failed = (what: string) => (e: unknown) => mini.ui.toastError(`${what} ${(e as Error).message ? "(" + (e as Error).message + ")" : ""}`.trim());
 
 /** A page asks for a permission (location, camera, notifications …). Shown as a bar above the page, in the Browser's own UI. */
 export function PermissionBar({ prompt, extra, privateTab, profile, canRemember = !privateTab }: { prompt: PermissionPrompt; extra: number; privateTab: boolean; profile?: string; canRemember?: boolean }) {

@@ -691,7 +691,7 @@ export function App() {
   const pickResult = (t: ResultTarget) => { void openFile(t.path, { line: t.line, column: t.column }).catch(() => {}); };
 
   // ------------------------------------------------------------------ ask agent
-  const openLink = (url: string) => { void mini.intents.send({ intent: "open.url", data: { url } }).then((r) => { if (!r.ok && r.status === "error" && r.error) mini.ui.toast(r.error.message); }).catch(() => {}); };
+  const openLink = (url: string) => { void mini.intents.send({ intent: "open.url", data: { url } }).then((r) => { if (!r.ok && r.status === "error" && r.error) mini.ui.toastError(r.error.message); }).catch(() => {}); };
 
   /** Without an app that takes `ask.agent`: run the agent directly and show its answer here. */
   const askDirect = async (kind: AskKind, s: CodeSelection, why: string) => {
@@ -717,7 +717,7 @@ export function App() {
     if (!s) { mini.ui.toast("Select the code to ask about first."); return; }
     try {
       const r = await mini.intents.send(askIntent(kind, s));
-      if (r.ok || r.status !== "error") { if (r.status === "denied" && r.error) mini.ui.toast(r.error.message); return; }
+      if (r.ok || r.status !== "error") { if (r.status === "denied" && r.error) mini.ui.toastError(r.error.message); return; }
       await askDirect(kind, s, r.error?.message ?? "No app took the request.");
     } catch (e) { await askDirect(kind, s, explain(e)); }
   };
