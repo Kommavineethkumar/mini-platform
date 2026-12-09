@@ -14,6 +14,7 @@ import {
   passProblem, passToRoom, passToWindow, reconcilePaper, sayPresence, selfTab, windowName,
 } from "./paperRoomsStore";
 import { lockedPanes } from "./paneLocks";
+import { labPaper } from "./labSignals";
 
 const v = (id: string, appId = id, extra: Partial<ViewItem> = {}): ViewItem => ({ id, appId, viewId: "main", slot: "pane", ...extra });
 const app = (id: string, name: string) => ({ id, enabled: true, manifest: { name, views: [{ id: "main", title: name, slots: ["pane", "dock", "sidebar-panel"] }] } }) as never;
@@ -28,6 +29,7 @@ const settle = () => vi.advanceTimersByTime(SAVE_DELAY + 100);
 let research = "", birch = "";
 beforeEach(() => {
   vi.useFakeTimers();
+  labPaper.value = true; // the store does nothing with the lab off (paperRoomsStore.labOff.test.ts)
   localStorage.clear(); sessionStorage.clear();
   toasts.value = [];
   winW.value = 1400;
@@ -53,6 +55,7 @@ afterEach(() => {
   resetPaperForTest();
   __resetRoomsForTests("");
   apps.value = [];
+  labPaper.value = false;
   vi.useRealTimers();
 });
 
@@ -774,6 +777,7 @@ describe("which window is the owner's side of a lend to a window", () => {
   it("the owner still wears its strip and writes the record after its browser tab reloads", () => {
     beBrowserTab();
     sessionStorage.setItem(TAB_KEY, JSON.stringify({ key: "tab_o", self: browserSelf }));
+    __resetPaperRoomsForTests(true); // the lab is on here: presence already named this tab once
     peerWindows.value = [peer];
     leaveRoom();
     layout.value = { mode: 2, items: notes("venues") };
