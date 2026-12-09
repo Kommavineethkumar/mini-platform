@@ -43,7 +43,7 @@ export function WorktreeDialog({ c, onClose }: { c: Controller; onClose(): void 
         <label><span>What is it for?</span><input class="inp" disabled={busy} autoFocus value={title} placeholder="Fix the login redirect" onInput={(e) => setTitle(e.currentTarget.value)} /></label>
         <label><span>Branch</span><input class="inp" disabled={busy} value={branch} placeholder={shown || `${WORKTREE_PREFIX}task`} spellcheck={false} aria-invalid={bad} onInput={(e) => setBranch(e.currentTarget.value)} /></label>
         {bad && <div role="alert" style={{ color: "var(--danger-ink)", fontSize: "var(--fs-meta)" }}>Use letters, digits, “-”, “_”, “.” and “/” only.</div>}
-        <label><span>Base branch</span><select class="inp sel-native" disabled={busy} aria-label="Base branch" value={branches.includes(base) ? base : ""} onChange={(e) => setBase(e.currentTarget.value)}><option value="">Current branch / custom revision</option>{branches.map((b) => <option value={b}>{b}</option>)}</select></label>
+        <label><span>Base branch</span><select class="inp" disabled={busy} aria-label="Base branch" value={branches.includes(base) ? base : ""} onChange={(e) => setBase(e.currentTarget.value)}><option value="">Current branch / custom revision</option>{branches.map((b) => <option value={b}>{b}</option>)}</select></label>
         <label><span>Start from</span><input class="inp" disabled={busy} value={base} placeholder="The current branch" spellcheck={false} onInput={(e) => setBase(e.currentTarget.value)} /></label>
         {problem && <div role="alert">{problem}</div>}
         <button type="submit" disabled={busy || bad} hidden />

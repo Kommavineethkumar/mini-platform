@@ -75,7 +75,7 @@ function PastChatReader({ c, s, conv, past, onClose }: { c: Controller; s: UiSta
             {branches.length > 1 && (
               <div class="bot-past-branch">
                 <label class="lbl" for={pickId}>Branch</label>
-                <select id={pickId} class="inp sel-native" value={branch} onChange={(e) => setBranch(e.currentTarget.value)}>
+                <select id={pickId} class="inp" value={branch} onChange={(e) => setBranch(e.currentTarget.value)}>
                   <option value="">As it was left</option>
                   {branches.map((b) => <option key={b.id} value={b.id}>{b.label}</option>)}
                 </select>

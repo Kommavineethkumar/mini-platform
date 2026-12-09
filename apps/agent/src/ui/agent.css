@@ -311,12 +311,9 @@ button.bot-working-open:hover { background: var(--wash); }
 .bot-create-group { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
 .bot-create-group legend { padding: 0; }
 .bot-create-inline { min-width: 52px; font-size: var(--fs-sm); color: var(--ink2); }
-.bot-create-hue { flex: 1; min-width: 120px; accent-color: var(--agent); }
 /* Wide enough for its placeholder ("A letter or emoji"), which 84px cut off after "A letter or e". */
 .bot-create-glyph { width: 136px; text-align: center; }
-.bot-create-file { min-width: 0; max-width: 100%; font: inherit; font-size: var(--fs-meta); color: var(--ink2); }
 /* The picker's own button is the browser's grey box unless it is dressed as the kit's small button. */
-.bot-create-file::file-selector-button { min-height: var(--hit-sm); margin-right: var(--sp-2); padding: 0 9px; border: 0; border-radius: var(--r-sm); background: var(--pill); box-shadow: var(--pill-shadow); font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--ink); cursor: pointer; }
 .bot-create-goal { flex: 1; min-width: 160px; }
 .bot-create-proposal { display: flex; flex-direction: column; gap: var(--sp-2); margin-top: var(--sp-2); padding: var(--sp-25); border-radius: var(--r-lg); background: var(--wash); }
 .bot-create-proposal-text { max-height: 220px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-sm); line-height: 1.45; color: var(--ink); }
@@ -681,8 +678,6 @@ button.bot-working-open:hover { background: var(--wash); }
 /* The bar sits in the sheet body's bottom gutter (the kit's 14px), at rest and while stuck: stuck at 0 it stopped
    short of the sheet's footer and the fields scrolling past showed in the strip beneath it. */
 .bs-savebar { position: sticky; bottom: -14px; margin: 0 -2px -14px; z-index: 2; display: flex; justify-content: flex-end; gap: var(--sp-2); padding: var(--sp-2) var(--sp-05); background: var(--sheet); border-top: 1px solid var(--hair); }
-.bs-n { width: 84px; }
-.bs-time { width: 130px; }
 .bs-days { display: inline-flex; gap: var(--sp-1); flex-wrap: wrap; }
 .bs-day { min-width: 38px; height: 28px; padding: 0 var(--sp-2); border: 0; border-radius: var(--r-md); background: var(--fill2); color: var(--ink2); font: inherit; font-size: var(--fs-meta); }
 .bs-day:hover { background: var(--hover); }
@@ -1147,12 +1142,3 @@ button.todo-strip:hover { background: var(--hover); }
 .bot-past-files { margin-top: var(--sp-15); }
 .bot-past-branch { display: flex; align-items: center; gap: var(--sp-2); }
 .bot-past-branch .inp { flex: 1; min-width: 0; }
-
-/* A native <select> drawn the kit's way (same as the kit Select): no browser arrow or bezel, our field and one chevron.
-   It stays a real <select>, so the list, keyboard and screen readers are the system's. */
-select.sel-native { -webkit-appearance: none; appearance: none; padding-right: calc(var(--sp-6) + var(--sp-1)); text-overflow: ellipsis;
-  background: linear-gradient(45deg, transparent 50%, var(--muted) 50%) calc(100% - 15px) 52% / 5px 5px no-repeat,
-    linear-gradient(135deg, var(--muted) 50%, transparent 50%) calc(100% - 10px) 52% / 5px 5px no-repeat, var(--field); }
-select.sel-native:not(.inp) { height: var(--field-h); max-width: 100%; border: 1px solid var(--hair2); border-radius: var(--r-md); padding-left: var(--sp-25); color: var(--ink); font: inherit; font-size: var(--field-fs); }
-select.sel-native:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-select.sel-native:disabled { opacity: .55; }

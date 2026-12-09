@@ -464,7 +464,7 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
       <div style={{ padding: "0 var(--sp-2) var(--sp-15)" }}>
         <input class="inp" type="search" aria-label="Search chats" placeholder="Search chats" value={q} onInput={(e) => onSearch((e.target as HTMLInputElement).value)} style={{ width: "100%", height: 26 }} />
         {projects.length > 0 && (
-          <select class="inp sel-native" aria-label="Project" value={project} onChange={(e) => setProject((e.target as HTMLSelectElement).value)} style={{ width: "100%", height: 26, marginTop: "var(--sp-1)" }}>
+          <select class="inp" aria-label="Project" value={project} onChange={(e) => setProject((e.target as HTMLSelectElement).value)} style={{ width: "100%", height: 26, marginTop: "var(--sp-1)" }}>
             <option value="">All projects</option>
             {projects.map(([key, label]) => <option value={key}>{label}</option>)}
           </select>

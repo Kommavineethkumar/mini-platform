@@ -438,7 +438,7 @@ function PortalProjectLibrary({ c, target, onStarted, archive, switchView }: Por
             onClick={() => void searchReplacement(replacementQuery, replacementPage.nextCursor)}>Next replacement page</Button>}
           {replacementPage?.hasMore && !replacementPage.nextCursor && <p>More matches exist. Narrow the title to find the exact replacement.</p>}
           {candidates.length > 0 && <label>{replacementQuery === undefined ? "Recommend a replacement from this page" : "Recommend a replacement from search"}
-            <select class="sel-native" aria-label="Recommend a replacement"
+            <select class="inp" aria-label="Recommend a replacement"
             value={replacement} disabled={retiring} onChange={(e) => {
               setReplacement(e.currentTarget.value); setReplacementReview(undefined); setError(undefined);
             }}>
