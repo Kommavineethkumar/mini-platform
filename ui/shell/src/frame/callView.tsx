@@ -1,56 +1,117 @@
 // "Copy as call" on controls outside the palette (Labs: `labs.copycall`, design hub frontier.html#copy-as-call, LABS-BUILT.md
-// "Copy as call"). While ⌥ (Alt) is held, a control that runs a real action of the catalog tells its `mini call` line instead of
-// doing: the top-bar action strip shows a small chip under the button the pointer or focus is on, with Copy, and the "More
-// actions" menu writes the line under each item. ⌥C copies the focused control's line, and ⌥ with a click copies it instead of
-// running the action. A control with no real action (More, Customize, a sidebar row's own menu verbs, which go to the app's
-// frame as `sidebar.action` and have no command line) shows nothing: a line is never made up.
+// "Copy as call"). While the calls are shown, a control that runs a real action of the catalog tells its `mini call` line
+// instead of doing: the top-bar action strip shows a small chip under the button the pointer or focus is on, with Copy, and the
+// "More actions" menu writes the line under each item. A press on such a control copies its line instead of running the action,
+// and so does the copy key on the focused one. A control with no real action (More, Customize, a sidebar row's own menu verbs,
+// which go to the app's frame as `sidebar.action` and have no command line) shows nothing and is pressed as usual: a line is
+// never made up.
+//
+// Two ways to show the calls, one shared state for the palette and every control here:
+// - Holding Option, on a Mac only. On Windows and Linux a lone Alt can open the native menu bar, so it is not listened for.
+// - The show-calls chord (⇧⌘. on a Mac, Ctrl+Shift+. elsewhere, palette/callToggle.ts) or the palette's "Show calls": a toggle
+//   for this window that stays on until the chord is pressed again or Escape is pressed, so one chord shows calls everywhere.
+// The copy key is ⌥C on a Mac, and while the calls are shown ⌘C or Ctrl+C when no text is selected.
 //
 // `CallScope` does the same for controls another component draws (a widget's action buttons, drawn by the kit): it watches the
-// pointer, focus, ⌥C and ⌥ with a click on the controls inside it that match a selector, and asks its caller for each one's line.
+// pointer, focus, the copy key and presses on the controls inside it that match a selector, and asks its caller for each one's line.
 //
-// A leaf: it imports the kit, state/ modules and palette/call.ts only, so MoreActions.tsx (which theme frames reach) may use it.
+// A leaf: it imports the kit, state/ modules and palette/call.ts and callToggle.ts only, so MoreActions.tsx (which theme frames
+// reach) may use it.
 import { signal } from "@preact/signals";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Portal, useOverlayHold, useOverlayReady } from "@mini/kit";
+import { Button, Portal, platformKind, useOverlayHold, useOverlayReady } from "@mini/kit";
 import type { Manifest, TopbarAction } from "@mini/types";
 import { labCopyCall } from "../state/labSignals";
 import { schemaToFields } from "../state/schema";
 import { toast } from "../state/store";
 import { controlCallLine } from "./palette/call";
+import { holdShowsCalls, isCopyCallKey, isShowCallsKey } from "./palette/callToggle";
 import "./callView.css";
 
-/** True while ⌥ is held and someone is listening (a call-view control is on screen with the lab on). */
+/** True while ⌥ is held on a Mac and someone is listening (a call-view user is on screen with the lab on). Never set elsewhere. */
 export const callHeld = signal(false);
+/** The show-calls toggle for this window: on from the chord or "Show calls" until the chord again or Escape. */
+export const callsToggled = signal(false);
+
+/** Turn the toggle on or off; returns the new state. */
+export function toggleCalls(): boolean {
+  callsToggled.value = !callsToggled.peek();
+  return callsToggled.peek();
+}
+/** Turn the toggle off (Escape, the lab going off, a floating palette shown afresh). */
+export function hideCalls(): void {
+  if (callsToggled.peek()) callsToggled.value = false;
+}
+/** Whether the calls are shown right now, read outside a render (a key or click handler). */
+export const callsShownNow = (): boolean => labCopyCall.peek() && (callHeld.peek() || callsToggled.peek());
 
 let users = 0;
 let unlisten: (() => void) | null = null;
 
 function listen(): () => void {
   const sync = (e: KeyboardEvent) => {
+    // Option alone is read on a Mac only (read each time, so the platform is never cached).
+    if (!holdShowsCalls(platformKind())) return;
     const held = e.key === "Alt" ? e.type === "keydown" : e.altKey;
     if (held !== callHeld.peek()) callHeld.value = held;
   };
+  // The chord toggles from anywhere in this window (the search field, a form, a button); Escape turns the toggle off and still
+  // does its own job (closing a menu or the palette).
+  const onDown = (e: KeyboardEvent) => {
+    if (isShowCallsKey(e, platformKind())) { e.preventDefault(); e.stopPropagation(); toggleCalls(); return; }
+    if (e.key === "Escape") hideCalls();
+  };
   const drop = () => { callHeld.value = false; };
+  window.addEventListener("keydown", onDown, true);
   window.addEventListener("keydown", sync, true);
   window.addEventListener("keyup", sync, true);
   window.addEventListener("blur", drop);
-  return () => { window.removeEventListener("keydown", sync, true); window.removeEventListener("keyup", sync, true); window.removeEventListener("blur", drop); drop(); };
+  return () => {
+    window.removeEventListener("keydown", onDown, true);
+    window.removeEventListener("keydown", sync, true);
+    window.removeEventListener("keyup", sync, true);
+    window.removeEventListener("blur", drop);
+    drop();
+  };
 }
 
-/** Whether call view is showing (lab on and ⌥ held). One shared set of key listeners, only while the lab is on and a user is mounted. */
-export function useCallHeld(): boolean {
+/**
+ * Whether the calls are showing (lab on, and ⌥ held on a Mac or the toggle on). One shared set of key listeners, only while the
+ * lab is on and a user is mounted. The lab going off turns the toggle off.
+ */
+export function useCallsShown(): boolean {
   const on = labCopyCall.value;
   useEffect(() => {
-    if (!on) return;
+    if (!on) { hideCalls(); return; }
     if (users++ === 0) unlisten = listen();
     return () => { if (--users === 0) { unlisten?.(); unlisten = null; } };
   }, [on]);
-  return on && callHeld.value;
+  return on && (callHeld.value || callsToggled.value);
 }
 
-/** ⌥C as the palette reads it (the key's code, since ⌥C types "ç" on a Mac). */
-export const isCopyCallKey = (e: KeyboardEvent): boolean => e.altKey && !e.metaKey && !e.ctrlKey && e.code === "KeyC";
+/** Does this press copy the control's line instead of pressing it? While the calls are shown, or with ⌥ on a Mac. */
+export const pressCopies = (e: Pick<MouseEvent, "altKey">): boolean =>
+  callsShownNow() || (labCopyCall.peek() && e.altKey && holdShowsCalls(platformKind()));
+
+/** Is there text selected on the page (then the copy key copies that, as usual)? */
+function textSelected(): boolean {
+  const el = document.activeElement as HTMLInputElement | null;
+  if (el && typeof el.selectionStart === "number" && el.selectionStart !== el.selectionEnd) return true;
+  return !!window.getSelection?.()?.toString();
+}
+
+/**
+ * Is this press "copy the focused control's call"? ⌥C on a Mac (and as the palette reads it), and the platform's copy key
+ * while the calls are shown and no text is selected. Never with the lab off.
+ */
+export function isControlCopyKey(e: KeyboardEvent): boolean {
+  if (!labCopyCall.peek()) return false;
+  const shown = callsShownNow();
+  const p = platformKind();
+  // Off a Mac, Alt+C can pick a native menu by its letter, so only the copy key counts there.
+  return (holdShowsCalls(p) || !e.altKey) && isCopyCallKey(e, p, shown, shown && textSelected());
+}
 
 /**
  * The `mini call` line a top-bar action runs, or null when its action is not one the app declares (then the press runs
@@ -79,6 +140,8 @@ const CHIP_MAX = 420;
  * control stays the focused one. Drawn in the overlay root, holding occlusion like a menu so a native page never covers it.
  */
 export function CallChip({ line, anchor, id, title }: { line: string; anchor: DOMRect; id: string; title: string }) {
+  // Shown by the toggle (not a held key): say how a press behaves now and how to stop.
+  const toggled = callsToggled.value && !callHeld.value;
   useOverlayHold("menu");
   const ready = useOverlayReady();
   const max = Math.min(CHIP_MAX, window.innerWidth - 16);
@@ -97,6 +160,7 @@ export function CallChip({ line, anchor, id, title }: { line: string; anchor: DO
           <code id={id} class="call-chip-line">{line}</code>
           <Button size="sm" icon="copy" tabIndex={-1} label={`Copy the call line for ${title}`} onClick={() => copyCallLine(line)}>Copy</Button>
         </div>
+        {toggled && <div class="lbl" data-testid="call-chip-hint">A press copies this line. Esc stops showing calls.</div>}
       </div>
     </Portal>
   );
@@ -106,11 +170,11 @@ export function CallChip({ line, anchor, id, title }: { line: string; anchor: DO
 export interface ScopedCall { line: string; title: string }
 
 /**
- * Copy as call for controls another component draws. While ⌥ is held, the control matching `selector` under the pointer, else
- * the focused one, else the last of these (so the pointer can travel to Copy), shows the chip with the line `callFor` gives;
- * ⌥C copies the focused control's line and ⌥ with a click copies instead of pressing it. A control `callFor` has no line for
- * shows nothing and is pressed as usual. Draws a `display: contents` box, so the layout inside is unchanged. With the lab off
- * it draws only its children.
+ * Copy as call for controls another component draws. While the calls are shown (⌥ held on a Mac, or the toggle on), the control
+ * matching `selector` under the pointer, else the focused one, else the last of these (so the pointer can travel to Copy), shows
+ * the chip with the line `callFor` gives; the copy key copies the focused control's line and a press copies instead of pressing
+ * it. A control `callFor` has no line for shows nothing and is pressed as usual. Draws a `display: contents` box, so the layout
+ * inside is unchanged. With the lab off it draws only its children.
  */
 export function CallScope({ selector, callFor, id, children }: { selector: string; callFor: (el: HTMLElement) => ScopedCall | null; id: string; children: ComponentChildren }) {
   if (!labCopyCall.value) return <>{children}</>;
@@ -118,7 +182,7 @@ export function CallScope({ selector, callFor, id, children }: { selector: strin
 }
 
 function CallScopeOn({ selector, callFor, id, children }: { selector: string; callFor: (el: HTMLElement) => ScopedCall | null; id: string; children: ComponentChildren }) {
-  const held = useCallHeld();
+  const shown = useCallsShown();
   const box = useRef<HTMLDivElement>(null);
   const [hover, setHover] = useState<HTMLElement | null>(null);
   const [focus, setFocus] = useState<HTMLElement | null>(null);
@@ -128,9 +192,9 @@ function CallScopeOn({ selector, callFor, id, children }: { selector: string; ca
     return el && box.current?.contains(el) ? el : null;
   };
   const live = hover ?? focus;
-  if (!held) sticky.current = null;
+  if (!shown) sticky.current = null;
   else if (live) sticky.current = live;
-  const target = held ? live ?? sticky.current : null;
+  const target = shown ? live ?? sticky.current : null;
   const call = target?.isConnected ? callFor(target) : null;
   // The kit draws the control, so the chip is tied to it here: its line becomes the control's description while it shows.
   useEffect(() => {
@@ -145,13 +209,13 @@ function CallScopeOn({ selector, callFor, id, children }: { selector: string; ca
       onFocusCapture={(e) => setFocus(control(e.target))}
       onBlurCapture={(e) => { const el = control(e.target); setFocus((f) => (f === el ? null : f)); }}
       onKeyDown={(e) => {
-        if (!isCopyCallKey(e)) return;
+        if (!isControlCopyKey(e)) return;
         const el = control(e.target);
         const c = el ? callFor(el) : null;
         if (c) { e.preventDefault(); copyCallLine(c.line); }
       }}
       onClickCapture={(e) => {
-        if (!e.altKey) return;
+        if (!pressCopies(e)) return;
         const el = control(e.target);
         const c = el ? callFor(el) : null;
         if (c) { e.preventDefault(); e.stopPropagation(); copyCallLine(c.line); }

@@ -88,6 +88,8 @@ export class ReaderSession {
   /** The open document's text items per page, recorded as extraction reads them (in reading order, not 1..n). */
   private pageItems = new Map<number, PageItems>();
   private findMemo: FindMemo | null = null;
+  /** The open workspace file's size and modified time when it was read (`fileStamp`). */
+  private stamp: { size: number; mtime: number } | null = null;
 
   subscribe = (fn: () => void) => { this.listeners.add(fn); return () => { this.listeners.delete(fn); }; };
   private set(patch: Partial<DocState>) { this.state = { ...this.state, ...patch }; for (const fn of this.listeners) fn(); }
@@ -106,7 +108,9 @@ export class ReaderSession {
     this.saveTo = context ? { context } : {};
     const generation = this.state.generation;
     try {
-      const size = (await mini.fs.stat(hostPath(path))).size;
+      const st = await mini.fs.stat(hostPath(path));
+      const size = st.size;
+      if (this.state.generation === generation) this.stamp = { size, mtime: Number.isFinite(st.mtime) ? Math.max(0, Math.floor(st.mtime)) : 0 };
       const opened = await openWorkspaceBytes(hostPath(path), size);
       if (this.state.generation !== generation) return this.state; // another document was opened while this one was being read
       // The host resolves the path when it is read: after a change of workspace these bytes may be either one's, so no position is kept.
@@ -131,6 +135,15 @@ export class ReaderSession {
     this.begin("", name);
     this.whole = bytes;
     return this.load(page);
+  }
+
+  /**
+   * The open workspace file as it was when it was read (its size and modified time, 0 when the host gives none), for a pinned
+   * PDF's place (place.ts) to tell a changed document. Null for a file from the computer or a review, which are not places,
+   * and when the workspace changed while it was being read.
+   */
+  fileStamp(): { size: number; mtime: number } | null {
+    return this.state.status === "ready" && this.state.path && this.saveTo ? this.stamp : null;
   }
 
   /** The open document's bytes when it was read whole (what sharing for review sends); null for a big file read in slices. */
@@ -214,7 +227,7 @@ export class ReaderSession {
     this.saveTo = null;
     this.release(this.doc);
     this.doc = null; this.whole = null; this.source = null; this.pdfOutline = [];
-    this.pageItems = new Map(); this.findMemo = null;
+    this.pageItems = new Map(); this.findMemo = null; this.stamp = null;
     this.flushModelWaiters(null);
     this.set({ ...EMPTY, status: "loading", path, name, title: name.replace(/\.pdf$/i, ""), generation: this.state.generation + 1 });
   }

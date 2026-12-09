@@ -566,7 +566,7 @@ export class MemoryEngine {
       const item = pool.find((i) => i.id === ask.id);
       return item && !inRoom(item, ctx.room) ? stopOf(item) : undefined;
     }
-    const question = contentSet(ask.query ?? "");
+    const question = contentSet(ask.query ?? "", "match");
     if (!question.size) return undefined;
     // On the words alone (`wordMatch`, `CUSTOMS_MARGIN`): recency, importance and pins rank recall, not which Room holds
     // the answer. A digest stays out while its tasks answer for themselves, as in recall.
