@@ -51,15 +51,22 @@ export function onMotion(f: (p: MotionPref) => void): () => void { listeners.add
 export function applyFrameHidden(hidden: boolean, doc: Document | undefined = typeof document === "undefined" ? undefined : document): void {
   let el: HTMLElement | undefined;
   try { el = doc?.documentElement; } catch { el = undefined; }
-  if (!el || typeof el.setAttribute !== "function") return;
+  if (!doc || !el || typeof el.setAttribute !== "function") return;
   const was = frameHidden(doc);
-  if (hidden) el.setAttribute("data-frame", "hidden"); else el.removeAttribute("data-frame");
+  const mark = typeof el.getAttribute === "function" ? el.getAttribute("data-frame") : null;
+  const named = mark !== null && mark !== undefined && mark !== "hidden";
+  if (hidden) hiddenDocs.add(doc); else hiddenDocs.delete(doc);
+  if (!named) { if (hidden) el.setAttribute("data-frame", "hidden"); else el.removeAttribute("data-frame"); }
   if (was !== hidden) frameListeners.forEach((f) => { f(hidden); });
 }
 
 /** True while this document is marked hidden (<html data-frame="hidden">): parked by the shell or in a hidden window. */
 export function frameHidden(doc: Document | undefined = typeof document === "undefined" ? undefined : document): boolean {
-  try { return doc?.documentElement?.getAttribute?.("data-frame") === "hidden"; } catch { return false; }
+  try { return !!doc && (hiddenDocs.has(doc) || doc.documentElement?.getAttribute?.("data-frame") === "hidden"); } catch { return false; }
+ *
+ * The shell's own document uses the same attribute for the frame a theme pack draws it in (data-frame="island"). That
+ * value is not this function's to change: hiding the window used to replace it and showing it again removed it, which
+ * left the window without its frame. There the hidden state is only remembered, and `frameHidden` still reports it.
 }
 
 const frameListeners = new Set<(hidden: boolean) => void>();
@@ -70,6 +77,9 @@ export function onFrameHidden(f: (hidden: boolean) => void): () => void { frameL
 // `{type: "visibility", visible}` messages in app frames.
 // Guarded so importing the kit never touches a missing or stubbed DOM (tests, workers, SSR).
 function init(): void {
+/** Documents marked hidden whose `data-frame` holds a frame's name and so cannot say it. */
+const hiddenDocs = new WeakSet<Document>();
+
   if (typeof window === "undefined" || typeof document === "undefined" || typeof window.addEventListener !== "function") return;
   try {
     applyMotion(getMotion());

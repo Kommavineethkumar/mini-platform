@@ -74,3 +74,24 @@ describe("frame hidden", () => {
     } finally { delete g.window; }
   });
 });
+  it("leaves a theme pack's frame mark alone: the shell's document keeps data-frame=\"island\" through a hidden window", () => {
+    attrs.set("data-frame", "island");
+    const seen: boolean[] = [];
+    const off = onFrameHidden((h) => seen.push(h));
+    applyFrameHidden(true);
+    expect(attrs.get("data-frame")).toBe("island");
+    expect(frameHidden()).toBe(true);
+    applyFrameHidden(false);
+    expect(attrs.get("data-frame")).toBe("island");
+    expect(frameHidden()).toBe(false);
+    off();
+    expect(seen).toEqual([true, false]);
+  });
+  it("a pack chosen while the window was hidden is still there when it is shown", () => {
+    applyFrameHidden(true);
+    expect(attrs.get("data-frame")).toBe("hidden");
+    attrs.set("data-frame", "poster"); // the shell paints the pack (state/themePack.ts)
+    applyFrameHidden(false);
+    expect(attrs.get("data-frame")).toBe("poster");
+    expect(frameHidden()).toBe(false);
+  });
