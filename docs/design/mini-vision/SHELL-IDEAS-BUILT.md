@@ -562,3 +562,33 @@ as before (tested against the old text and markup, with Pre-mended on and off).
   (drawing; text only, never markup), live.ts (`refreshCopilot`, → in `input`), linetrack.ts (`current`), settings.ts and
   manifest.json (`labsCopilot`), App.tsx (`copilotHistory` hook), the `.copilot` rules in styles.css. Tests:
   apps/terminal/test/copilot.test.ts, copilot.ui.test.ts; ui/shell/src/state/labs.ui.test.ts.
+
+## Capital in plain sentences (`apps.html#capital-sentences`; CRITIQUE row 2/3/5: Apple Screen Time summary text, Health summaries, Monarch AI recaps)
+- Switch: Capital app setting `labsCapitalWords` (Settings › Labs › Capital in plain sentences), off by default. It lives entirely
+  in Capital; Labs entry `capitalwords` in ui/shell/src/state/labs.ts (`CAPITAL_APP`, now also named in `LAB_APP_NAMES`). No new
+  capability, action, store or host change.
+- What Capital is: despite the name, Capital keeps *hours* (planned and closed-out hours by category, work mode, time of day,
+  outputs, interruptions), not money. So the sentences are about time, as the hub mock-up has it ("Change the hours on the left").
+- What it does: on 7-Day Patterns, above the KPI tiles, up to five plain sentences say what changed since the seven days before
+  and what stands out: how many hours were closed (count or percent change), the category that clearly leads, the category that
+  moved by two or more hours, the fullest day, the part of the day most hours started in (60% or more), how many hours ended with
+  a written output, interruptions against the week before, and how many hours the Agent ran or you oversaw. Rules are ranked so
+  the most important five are kept, then shown in a natural reading order, "how much" first. With nothing closed in two weeks it
+  says there is nothing to describe yet.
+- Grounded: every number in a sentence is a button. Pressing it opens that sentence's "Why this sentence?" (the rule in one line
+  and a real table of the figures it rests on, this week and the week before) and lights the matching row of the table below
+  (closed hours, outputs, interruptions, a category, a day, a work mode or a part of the day). Tests check that each number in a
+  sentence is one of its figures and that each figure equals the table's value.
+- Tone: past tense facts only; never advice, grades, praise or scolding, and no single score (the self-rated value of an hour is
+  never summarised). A test runs 60 generated weeks against a list of banned words ("should", "only", "too", "score",
+  "consider", ...) and exclamation marks. The existing recommendation line under it is unchanged.
+- Private: worked out in the Capital view from the hours it already loaded (`twoWeeks` = `weeklyAnalytics` for today and for
+  today−7); no network, no model, no new worker call; it never writes a record. It is shown on the Patterns page alone: the two
+  `private` widgets and the agent-callable `capital.analytics.weekly.v1` are untouched, so the sentences never appear where
+  Capital's numbers are marked private. Capital has no in-app "hide numbers" mode to honour.
+- Not built: a Sentences/Numbers switch or hiding the table in a narrow pane (the sentences simply sit above the table); a
+  sentence in the widgets (they are private); comparing more than the week before; other languages (the templates are
+  English). Not yet looked at in a running Mini.
+- Code: apps/capital/src/sentences.ts (pure rules and templates), src/PlainSentences.tsx, PatternsView.tsx (`data-ref` rows and
+  the lit row), App.tsx (setting followed live), the `.cw-*` rules in src/styles.css, manifest `settings`. Tests:
+  test/sentences.test.ts, test/ui.sentences.test.tsx.
