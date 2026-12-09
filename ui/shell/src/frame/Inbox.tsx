@@ -58,7 +58,7 @@ export function InboxButton({ class: cls = "ib tb-inbox nodrag", size = 15, stro
         {children}
         {badge && <span class="tb-inbox-badge" aria-hidden="true">{badge}</span>}
       </button>
-      {open && <Popover x={at.x} y={at.y} up={at.up} width={380} label="Inbox" onClose={close}><InboxPanel onClose={close} /></Popover>}
+      {open && <Popover x={at.x} y={at.y} up={at.up} width={380} label="Inbox" modal onClose={close}><InboxPanel onClose={close} /></Popover>}
     </>
   );
 }
@@ -170,7 +170,7 @@ function LoneInbox() {
   const opener = useRef<HTMLElement | null>(null);
   useEffect(() => { opener.current = focusOrigin(); void refreshInbox(); }, []);
   const close = () => { inboxOpen.value = false; queueMicrotask(() => returnFocus(opener.current)); };
-  return <Popover x={Math.max(8, window.innerWidth - 388)} y={48} width={380} label="Inbox" onClose={close}><InboxPanel onClose={close} /></Popover>;
+  return <Popover x={Math.max(8, window.innerWidth - 388)} y={48} width={380} label="Inbox" modal onClose={close}><InboxPanel onClose={close} /></Popover>;
 }
 
 /** The one mount point in the top bar. */

@@ -71,3 +71,28 @@ export function useFittingPlaceholder(ref: MutableRef<HTMLInputElement | null>, 
   }, []);
   return text;
 }
+
+/** Which ends of a vertically scrolled list have more beyond them. */
+export function moreVertical(scrollTop: number, clientHeight: number, scrollHeight: number): { top: boolean; bottom: boolean } {
+  return { top: scrollTop > 1, bottom: scrollTop + clientHeight < scrollHeight - 1 };
+}
+
+/** Marks `el` with `data-more-top` / `data-more-bottom` while rows are hidden past that edge (palette CSS fades it), as the rows change. */
+export function useVScrollCue(ref: MutableRef<HTMLElement | null>): void {
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const mark = () => {
+      const m = moreVertical(el.scrollTop, el.clientHeight, el.scrollHeight);
+      el.toggleAttribute("data-more-top", m.top);
+      el.toggleAttribute("data-more-bottom", m.bottom);
+    };
+    mark();
+    el.addEventListener("scroll", mark, { passive: true });
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(mark);
+    ro?.observe(el);
+    const mo = typeof MutationObserver === "undefined" ? null : new MutationObserver(mark);
+    mo?.observe(el, { childList: true, subtree: true });
+    return () => { el.removeEventListener("scroll", mark); ro?.disconnect(); mo?.disconnect(); };
+  }, []);
+}

@@ -826,7 +826,7 @@ function WorkspaceDestination(c: Ctx & {
       <Button kind="primary" disabled={!pickedDestination || act.busy} onClick={() => void open()}>{act.busy ? "Opening…" : "Open workspace"}</Button></>}>
     <p>{c.account.user.email} · {c.account.portalUrl.replace(/^https?:\/\//, "")}</p>
     <label>Team workspace
-      <select value={pickedDestination ? picked : ""} disabled={act.busy} onChange={(e) => setPicked(e.currentTarget.value)}>
+      <select class="inp" value={pickedDestination ? picked : ""} disabled={act.busy} onChange={(e) => setPicked(e.currentTarget.value)}>
         <option value="">Choose a workspace</option>
         {c.destinations.map((d) => <option key={destinationKey(d)} value={destinationKey(d)}>{d.label}</option>)}
       </select>

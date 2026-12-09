@@ -6,6 +6,8 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import type { InstalledApp } from "@mini/types";
+/** The address without the scheme and pack the shell adds for the app's first frame (`withBoot`, `mb`). */
+const noBoot = (u: string | null | undefined) => u?.replace(/&mb=[^&]*$/, "");
 
 const HOST = "http://127.0.0.1:7410";
 const APP: InstalledApp = {
@@ -83,9 +85,9 @@ describe("where a frame opens", () => {
   it("on the public name at once, on a host without the bootstrap route", async () => {
     const iframe = await open("v_public", { bootstrap: {}, token: token() });
     expect(client.expectsEntryUrl()).toBe(false);
-    expect(iframe.getAttribute("src")).toBe(`${PUBLIC}?view=main&instance=v_public`);
+    expect(noBoot(iframe.getAttribute("src"))).toBe(`${PUBLIC}?view=main&instance=v_public`);
     await settle();
-    expect(iframe.getAttribute("src")).toBe(`${PUBLIC}?view=main&instance=v_public`);
+    expect(noBoot(iframe.getAttribute("src"))).toBe(`${PUBLIC}?view=main&instance=v_public`);
   });
 
   it("on the grant path its token names, once the token is there, on a host with the route", async () => {
@@ -95,7 +97,7 @@ describe("where a frame opens", () => {
     expect(iframe.getAttribute("src")).toBeNull(); // nothing asked of the host before the token
     issue(token({ entryUrl: ENTRY }));
     await settle();
-    expect(iframe.getAttribute("src")).toBe(`${HOST}${ENTRY}?view=main&instance=v_grant`);
+    expect(noBoot(iframe.getAttribute("src"))).toBe(`${HOST}${ENTRY}?view=main&instance=v_grant`);
     expect(client.expectsEntryUrl()).toBe(true);
     expect(vi.mocked(client.api.appToken)).toHaveBeenCalledTimes(1);
   });
@@ -103,19 +105,19 @@ describe("where a frame opens", () => {
   it("on the public name when the token names no entry, and later frames stop waiting", async () => {
     const iframe = await open("v_none", { bootstrap: { status: STATUS }, token: token() });
     await settle();
-    expect(iframe.getAttribute("src")).toBe(`${PUBLIC}?view=main&instance=v_none`);
+    expect(noBoot(iframe.getAttribute("src"))).toBe(`${PUBLIC}?view=main&instance=v_none`);
     expect(client.expectsEntryUrl()).toBe(false);
   });
 
   it("on the public name when the host names a path that is not this app's grant path", async () => {
     const iframe = await open("v_bad", { bootstrap: { status: STATUS }, token: token({ entryUrl: "https://evil.example/x" }) });
     await settle();
-    expect(iframe.getAttribute("src")).toBe(`${PUBLIC}?view=main&instance=v_bad`);
+    expect(noBoot(iframe.getAttribute("src"))).toBe(`${PUBLIC}?view=main&instance=v_bad`);
   });
 
   it("on the public name at once over Relay, whose host names no entry", async () => {
     const iframe = await open("v_relay", { bootstrap: { status: { ...STATUS, relaySession: "mrs_1" } }, token: token() });
     expect(client.expectsEntryUrl()).toBe(false);
-    expect(iframe.getAttribute("src")).toBe(`${PUBLIC}?view=main&instance=v_relay`);
+    expect(noBoot(iframe.getAttribute("src"))).toBe(`${PUBLIC}?view=main&instance=v_relay`);
   });
 });

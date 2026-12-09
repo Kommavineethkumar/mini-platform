@@ -204,32 +204,31 @@ export function Field(props: { label?: string; ariaLabel?: string; value: string
   );
 }
 
-export function TextArea(props: { label?: string; ariaLabel?: string; value: string; onInput?: (v: string) => void; placeholder?: string; rows?: number; mono?: boolean; hint?: ComponentChildren; maxLength?: number; disabled?: boolean }) {
+export function TextArea(props: { label?: string; ariaLabel?: string; value: string; onInput?: (v: string) => void; placeholder?: string; rows?: number; mono?: boolean; hint?: ComponentChildren; maxLength?: number; disabled?: boolean; invalid?: boolean; resizable?: boolean }) {
   const id = useFieldId();
   return (
     <div>
       {props.label && <label class="lbl" for={id}>{props.label}</label>}
-      <textarea id={id} class="inp" rows={props.rows ?? 4} value={props.value} placeholder={props.placeholder} aria-label={props.label ? undefined : props.ariaLabel ?? props.placeholder} maxLength={props.maxLength} disabled={props.disabled}
+      <textarea data-resizable={props.resizable ? "" : undefined} aria-invalid={props.invalid || undefined} id={id} class="inp" rows={props.rows ?? 4} value={props.value} placeholder={props.placeholder} aria-label={props.label ? undefined : props.ariaLabel ?? props.placeholder} maxLength={props.maxLength} disabled={props.disabled}
         aria-describedby={props.hint ? `${id}-d` : undefined}
         onInput={(e) => props.onInput?.((e.target as HTMLTextAreaElement).value)}
-        style={{ height: "auto", padding: "var(--sp-2) var(--sp-25)", resize: "vertical", fontFamily: props.mono ? "var(--mono)" : undefined }} />
+        style={{ height: "auto", padding: "var(--sp-2) var(--sp-25)", fontFamily: props.mono ? "var(--mono)" : undefined }} />
       {props.hint && <div id={`${id}-d`} class="hint">{props.hint}</div>}
     </div>
   );
 }
 
-export function Select<T extends string>(props: { label?: string; ariaLabel?: string; value: T; options: { value: T; label: string }[]; onChange: (v: T) => void; hint?: ComponentChildren; width?: number | string; disabled?: boolean; invalid?: boolean }) {
+export function Select<T extends string>(props: { label?: string; ariaLabel?: string; value: T; options: { value: T; label: string }[]; onChange: (v: T) => void; hint?: ComponentChildren; width?: number | string; disabled?: boolean; invalid?: boolean; popup?: boolean; placeholder?: string }) {
   const id = useFieldId();
+  // `popup`: the open list is the themed Listbox, not the operating system's popup (see Listbox for the trade-offs).
+  if (props.popup) return <Listbox label={props.label} ariaLabel={props.ariaLabel} value={props.value} options={props.options} onChange={props.onChange} hint={props.hint} width={props.width} disabled={props.disabled} invalid={props.invalid} placeholder={props.placeholder} />;
   return (
     <div style={{ width: props.width }}>
       {props.label && <label class="lbl" for={id}>{props.label}</label>}
-      <div style={{ position: "relative" }}>
-        <select id={id} class="inp" value={props.value} disabled={props.disabled} aria-label={props.label ? undefined : props.ariaLabel} aria-invalid={props.invalid || undefined} aria-describedby={props.hint ? `${id}-d` : undefined} onChange={(e) => props.onChange((e.target as HTMLSelectElement).value as T)}
-          style={{ appearance: "none", WebkitAppearance: "none", paddingRight: 28 }}>
-          {props.options.map((o) => <option value={o.value} selected={o.value === props.value}>{o.label}</option>)}
-        </select>
-        <span style={{ position: "absolute", right: 9, top: 0, bottom: 0, display: "flex", alignItems: "center", color: "var(--muted)", pointerEvents: "none" }}><Icon name="down" size={13} /></span>
-      </div>
+      {/* The chevron is the kit rule for `select.inp` (controls.css): the same one a raw select gets, drawn once. */}
+      <select id={id} class="inp" value={props.value} disabled={props.disabled} aria-label={props.label ? undefined : props.ariaLabel} aria-invalid={props.invalid || undefined} aria-describedby={props.hint ? `${id}-d` : undefined} onChange={(e) => props.onChange((e.target as HTMLSelectElement).value as T)}>
+        {props.options.map((o) => <option value={o.value} selected={o.value === props.value}>{o.label}</option>)}
+      </select>
       {props.hint && <div id={`${id}-d`} class="hint">{props.hint}</div>}
     </div>
   );
@@ -557,11 +556,21 @@ export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () =>
         const at = matchTypeahead(items.map(menuItemLabel), typeahead.push(typeaheadChar(e)!), items.indexOf(document.activeElement as HTMLElement));
         if (at >= 0) { items[at]!.focus(); e.preventDefault(); }
       } else if (o.trap && e.key === "Tab") {
-        const f = [...el.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((x) => x.offsetParent !== null);
+        const f = [...el.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((x) => x.tabIndex >= 0 && x.getClientRects().length > 0 && getComputedStyle(x).visibility !== "hidden");
         if (!f.length) { e.preventDefault(); return; }
         const first = f[0]!, last = f[f.length - 1]!;
-        if (e.shiftKey && (document.activeElement === first || !el.contains(document.activeElement))) { last.focus(); e.preventDefault(); }
-        else if (!e.shiftKey && document.activeElement === last) { first.focus(); e.preventDefault(); }
+        // Focus that is not inside the panel at all (still on the page behind it) comes in at the near end, never on to
+        // the next control of the page.
+        if (!el.contains(document.activeElement)) { (e.shiftKey ? last : first).focus(); e.preventDefault(); }
+        else {
+          // Wrap at the ends, also from a scroller the browser made focusable by itself (a list that overflows): it is in
+          // no selector, so "is it the last one" is asked of the order of the page, not of identity.
+          const a = document.activeElement as HTMLElement;
+          const after = f.some((x) => x !== a && !!(a.compareDocumentPosition(x) & Node.DOCUMENT_POSITION_FOLLOWING));
+          const before = f.some((x) => x !== a && !!(a.compareDocumentPosition(x) & Node.DOCUMENT_POSITION_PRECEDING));
+          if (e.shiftKey && !before) { last.focus(); e.preventDefault(); }
+          else if (!e.shiftKey && !after) { first.focus(); e.preventDefault(); }
+        }
       }
     };
     document.addEventListener("keydown", onKey, true);
@@ -744,12 +753,14 @@ function shieldPress() {
  * `up`: `y` is the anchor's top edge and the menu opens above it (footer menus).
  */
 /** `role`: a menu of actions (the default), or a `listbox` of choices whose rows are `[role=option]` and whose chosen row takes focus first. */
-export interface PopoverProps { children?: ComponentChildren; x: number; y: number; width?: number; onClose?: () => void; label?: string; up?: boolean; role?: "menu" | "listbox" }
+export interface PopoverProps { children?: ComponentChildren; x: number; y: number; width?: number; onClose?: () => void; label?: string; up?: boolean; role?: "menu" | "listbox";
+  /** A dialog-like panel (the Inbox): Tab and Shift+Tab stay inside it until it is closed. Without it, a menu closes on Tab and focus moves on from its opener. */
+  modal?: boolean }
 export function Popover(props: PopoverProps) {
   return <Portal><PopoverBody {...props} /></Portal>;
 }
 
-function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up, role = "menu" }: PopoverProps) {
+function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up, role = "menu", modal }: PopoverProps) {
   const ref = useRef<HTMLDivElement>(null);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
@@ -757,7 +768,29 @@ function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up,
   const [pos, setPos] = useState({ left: x, top: y });
   useOverlayHold("menu");
   const ready = useOverlayReady();
-  useFocusScope(ref, role === "listbox" ? { menu: true, items: "option", first: '[role="option"][aria-selected="true"]:not(:disabled)', restore: false } : { menu: true, restore: false });
+  useFocusScope(ref, role === "listbox" ? { menu: true, items: "option", first: '[role="option"][aria-selected="true"]:not(:disabled)', restore: false, trap: modal } : { menu: true, restore: false, trap: modal });
+  // A menu is left with Tab: it closes, focus goes back to its opener, and the keypress carries on from there (never to a
+  // control hidden behind the menu, never to nothing). A modal panel traps Tab instead (above).
+  useEffect(() => {
+    if (modal) return;
+    const onTab = (e: KeyboardEvent) => {
+      const el = ref.current;
+      if (e.key !== "Tab" || !el || !el.contains(document.activeElement) || e.defaultPrevented) return;
+      e.preventDefault();
+      const back = e.shiftKey;
+      closeRef.current?.();
+      // After the close has put focus back on the opener, step on from it.
+      setTimeout(() => {
+        const at = document.activeElement as HTMLElement | null;
+        const all = [...document.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((x) => x.getClientRects().length > 0 && x.tabIndex >= 0 && !x.closest("[inert]"));
+        const i = at ? all.indexOf(at) : -1;
+        const next = i < 0 ? all[back ? all.length - 1 : 0] : all[(i + (back ? -1 : 1) + all.length) % all.length];
+        next?.focus();
+      }, 0);
+    };
+    document.addEventListener("keydown", onTab, true);
+    return () => document.removeEventListener("keydown", onTab, true);
+  }, [modal]);
   // Register with the window's manager: it owns every way a menu can end (popup.ts) and returns focus to the opener.
   useLayoutEffect(() => {
     const m = popups();

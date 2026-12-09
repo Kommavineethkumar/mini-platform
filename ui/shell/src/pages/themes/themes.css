@@ -35,7 +35,7 @@
 .th-desk {
   --desk: #e6e6ea;
   --ink: #131315;
-  --ink-2: #5a5b62;
+  --ink-2: #4c4d54;
   --chip: rgba(0, 0, 0, 0.07);
   --btn: #131315;
   --on-btn: #fff;
@@ -51,7 +51,7 @@
 :root.dark .th-desk {
   --desk: #0d0d0f;
   --ink: #f3f3f4;
-  --ink-2: #a3a4ab;
+  --ink-2: #b4b5bb;
   --chip: rgba(255, 255, 255, 0.09);
   --btn: #f3f3f4;
   --on-btn: #111113;
@@ -75,7 +75,7 @@
 /* Under the middle window: the names, what the theme is about, and Use. */
 .th-info { position: absolute; top: var(--below); left: 0; right: 0; bottom: 0; overflow-y: auto; display: grid; align-content: start; justify-items: center; gap: var(--sp-25); padding: 0 var(--sp-6) var(--sp-4); text-align: center; }
 .th-tabs { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-1); }
-.th-tab { min-height: 40px; padding: 0 var(--sp-4); border-radius: var(--r-pill); color: var(--ink-2); font-size: calc(16px * var(--text-scale)); font-weight: var(--fw-medium); transition: background 0.15s, color 0.15s; }
+.th-tab { min-height: 40px; padding: 0 var(--sp-4); border-radius: var(--r-pill); color: var(--ink-2); font-size: calc(16px * var(--text-scale)); font-weight: var(--fw-medium); transition: background 0.15s; }
 .th-tab:hover { color: var(--ink); }
 .th-tab[aria-selected="true"] { background: var(--chip); color: var(--ink); }
 /* The dot: the theme in use now. */

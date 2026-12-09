@@ -237,3 +237,46 @@ describe("occlusion: every kit pop-up takes part", () => {
     expect(ev.defaultPrevented).toBe(false);
   });
 });
+
+describe("Tab in a pop-up", () => {
+  const rects = () => vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList);
+  function Page({ modal, onClose }: { modal?: boolean; onClose: () => void }) {
+    return (
+      <div>
+        <button id="before">Before</button>
+        <button id="opener">Open</button>
+        <button id="behind">Behind</button>
+        <Popover x={10} y={10} modal={modal} onClose={onClose} label="Panel"><MenuItem>One</MenuItem><MenuItem>Two</MenuItem></Popover>
+      </div>
+    );
+  }
+  it("closes a menu and carries on from its opener", async () => {
+    const spy = rects();
+    try {
+      let open = true;
+      const App = () => { const [o, setO] = useState(false); open = o; return <div><button id="before">Before</button><button id="opener" onClick={() => setO(true)}>Open</button><button id="behind">Behind</button>{o && <Popover x={10} y={10} onClose={() => setO(false)} label="Panel"><MenuItem>One</MenuItem><MenuItem>Two</MenuItem></Popover>}</div>; };
+      act(() => { render(<App />, root); });
+      document.getElementById("opener")!.focus();
+      act(() => { document.getElementById("opener")!.click(); });
+      const one = document.querySelector<HTMLElement>('[role="menuitem"]')!;
+      one.focus();
+      const ev = key("Tab", one);
+      expect(ev.defaultPrevented).toBe(true);
+      await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+      expect(open).toBe(false);
+      expect(document.activeElement?.id).toBe("behind");
+    } finally { spy.mockRestore(); }
+  });
+  it("keeps Tab inside a modal panel, and brings stray focus in", () => {
+    act(() => { render(<Page modal onClose={() => {}} />, root); });
+    const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+    document.getElementById("behind")!.focus();
+    expect(key("Tab").defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(items[0]);
+    items[items.length - 1]!.focus();
+    key("Tab", items[items.length - 1]);
+    expect(document.activeElement).toBe(items[0]);
+    key("Tab", items[0]);
+    expect(document.activeElement).toBe(items[0]);
+  });
+});
