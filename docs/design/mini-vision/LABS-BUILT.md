@@ -379,6 +379,14 @@ Change it by pointing (settings in place), Look again (marks in the page) and Cu
 - Triage: a repeated notice is one row with "N times"; Keep pins a row through "Clear the rest"; Done replaces Remove; Right arrow is Done and Left arrow Keep on a row.
 - Still off by default: not seen in a running Mini. Not built: opening a notice in the pane that owns it, sorting by urgency.
 
+## Doorway (Canvas and Creative)
+
+- The reference: a motion post of a team card whose avatars unfold into a list while new people slide in and the counts roll.
+- Mini makes it about real presence changes: people already here unfold, newcomers step in a beat apart as one wave with a ring in their colour, someone who leaves stays a moment as a ghost, a dropped connection that comes back is a return (not a leave and a join), a Canvas pointer flies out of its chip onto the board and back into it on leaving and glides between updates, and what changed while a frame was hidden is told once and replayed. Details in `docs/design/doorway.md`.
+- One implementation in the kit (`doorway.tsx`, `doorwayModel.ts`, `doorway.css`) on the shared springs (new `SPRINGS.pop` and `SPRINGS.follow`); `LivePeople` takes `doorway`. A theme pack's own token `x-arrival` colours the arrival ring.
+- Off by default: Canvas `labsDoorway` and Creative `labsDoorway`, two rows in Settings › Labs. No new permissions.
+- Not seen in a running Mini, and never with several real people on one board.
+
 ## Checked, and not checked
 
 - `pnpm install --frozen-lockfile` and `pnpm typecheck` pass in every package.
