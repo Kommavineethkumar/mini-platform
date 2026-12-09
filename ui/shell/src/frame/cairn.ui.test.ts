@@ -193,6 +193,36 @@ describe("Cairn", () => {
     flushCairn();
   });
 
+  it("with the lab off again, stored stones stay put, nothing new is written, and they return when it is turned on", () => {
+    act(() => { labCairn.value = true; });
+    wireCairn();
+    advance(DWELL_MS + 1000);
+    act(() => { layout.value = { mode: 1, items: two.items.slice(1, 2) }; focusedId.value = "n1"; });
+    expect(stones.value).toHaveLength(1);
+    noteWindowAway();
+    const before = localStorage.getItem(cairnKey(""));
+    act(() => { labCairn.value = false; });
+    advance(DWELL_MS + 1000);
+    act(() => { layout.value = two; focusedId.value = "b1"; });
+    advance(DWELL_MS + 1000);
+    act(() => { layout.value = { mode: 1, items: [two.items[0]!] }; focusedId.value = "n1"; });
+    noteWindowAway();
+    advance(LEAVE_MS + 1000);
+    expect(cairnState.value.stones).toHaveLength(stones.value.length);
+    expect(localStorage.getItem(cairnKey(""))).toBe(before);
+    expect($(".cn-chip")).toBeNull();
+    act(() => { labCairn.value = true; });
+    expect(stones.value.map((s) => s.paneId)).toContain("b1");
+  });
+
+  it("closes an open stones list when the lab goes off", () => {
+    act(() => { labCairn.value = true; });
+    wireCairn();
+    act(() => { stonesOpen.value = true; });
+    act(() => { labCairn.value = false; });
+    expect(stonesOpen.value).toBe(false);
+  });
+
   it("reopens a closed pane through the ordinary open", () => {
     act(() => { labCairn.value = true; });
     wireCairn();

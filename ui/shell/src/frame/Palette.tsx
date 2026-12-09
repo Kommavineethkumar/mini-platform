@@ -23,7 +23,7 @@ import { barWholeWindow, dimBoxes, nextBarPane, readPaneBoxes, type PaneBox } fr
 import { barPreview, readPreviewContext, rowCommand, type BarPreview } from "./palette/preview";
 import { callLine } from "./palette/call";
 import { SHOW_CALLS_KEY, ariaShowCalls, copyCallKey, holdShowsCalls, isCopyCallKey } from "./palette/callToggle";
-import { callsToggled, hideCalls, toggleCalls, useCallsShown } from "./callView";
+import { callsToggled, copyCallLine, hideCalls, toggleCalls, useCallsShown } from "./callView";
 import { paintSmoothly, themePillText, themeRows, themeSwatch, tryOn, type ThemeRow } from "./palette/reelThemes";
 import { galleryList } from "../pages/themes/themesModel";
 import { wipeToTarget } from "../state/themeWipe";
@@ -687,11 +687,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const callOf = (it: PaletteItem | undefined): string | null => (it?.kind === "action" ? callLine(it.data as ActionInfo, schemaToFields((it.data as ActionInfo).input)) : null);
   const copyCall = (it: PaletteItem | undefined) => {
     const line = callOf(it);
-    if (!line) return;
-    void navigator.clipboard.writeText(line).then(
-      () => toast("Copied the call line.", { icon: "copy" }),
-      () => toast("Mini could not copy that. Select the line and copy it.", { icon: "warn" }),
-    );
+    if (line) copyCallLine(line);
   };
 
   const fields = useMemo(() => (cur?.kind === "action" ? schemaToFields((cur.data as ActionInfo).input) : []), [cur?.id, fetched !== null]);

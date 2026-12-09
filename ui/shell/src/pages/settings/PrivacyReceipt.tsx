@@ -41,6 +41,7 @@ function ReceiptBody() {
 
   const forget = async (l: ReceiptLine) => {
     if (!l.forget) return;
+    setSaid(""); // a failed Forget must not leave the last "Forgot ..." standing
     const res = await act.run(() => l.forget!());
     setAsk(null);
     if (!res) return;
