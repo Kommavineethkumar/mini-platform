@@ -74,13 +74,24 @@ export function undoLanding(draft: string, l: Pick<Landing, "at" | "inserted" | 
   return draft.slice(0, at) + l.replaced + draft.slice(at + l.inserted.length);
 }
 
-/** The session's landings, by token, at most `cap`. */
-export function createLandings(cap = LANDINGS_KEPT) {
+/**
+ * A few random letters and digits, made once per page load and put in every token this page hands out. The shell keeps
+ * tokens for the session while this pane's counters restart on a reload, so without it a reloaded pane's first passage
+ * would answer to the token of one copied before the reload, and "Take the change" would bring the wrong text across.
+ */
+export function pageNonce(): string {
+  const b = new Uint8Array(6);
+  crypto.getRandomValues(b);
+  return [...b].map((x) => (x % 36).toString(36)).join("");
+}
+
+/** The session's landings, by token, at most `cap`. `page` tells this page load's tokens from an earlier one's. */
+export function createLandings(cap = LANDINGS_KEPT, page = pageNonce()) {
   const by = new Map<string, Landing>();
   let n = 0;
   return {
     add(l: Landing): string {
-      const token = `n${++n}`;
+      const token = `n${page}.${++n}`;
       by.set(token, l);
       while (by.size > cap) { const oldest = by.keys().next().value; if (oldest === undefined) break; by.delete(oldest); }
       return token;
@@ -161,7 +172,7 @@ export const SOURCES_KEPT = 20;
  * this pane, follows every passage of that note through it, and calls `onChanged(token)` once for each that now reads
  * differently. `take(token)` gives a passage as it reads now and starts following it afresh.
  */
-export function createSources(onChanged: (token: string) => void, cap = SOURCES_KEPT) {
+export function createSources(onChanged: (token: string) => void, cap = SOURCES_KEPT, page = pageNonce()) {
   const by = new Map<string, Source>();
   /** The last text each note was seen with, for the notes that have a passage followed. */
   const base = new Map<string, string>();
@@ -176,7 +187,10 @@ export function createSources(onChanged: (token: string) => void, cap = SOURCES_
       if (s.noteId !== noteId) continue;
       const r = mapRange(s, edit);
       s.start = r.start; s.end = r.end;
-      if (!s.reported && text.slice(s.start, s.end) !== s.text) { s.reported = true; onChanged(token); }
+      // A passage that is gone (deleted, or dragged out of the note, which moves it) is not a change to take: saying
+      // so would offer "Take the change" on a row whose press can only be refused.
+      const now = text.slice(s.start, s.end);
+      if (!s.reported && now !== s.text && now.trim()) { s.reported = true; onChanged(token); }
     }
   };
   const prune = () => {
@@ -190,7 +204,7 @@ export function createSources(onChanged: (token: string) => void, cap = SOURCES_
     add(noteId: string, text: string, start: number, end: number): string | null {
       if (!(end > start) || start < 0 || end > text.length) return null;
       if (base.has(noteId)) seen(noteId, text); else base.set(noteId, text);
-      const token = `s${++n}`;
+      const token = `s${page}.${++n}`;
       by.set(token, { noteId, start, end, text: text.slice(start, end), reported: false });
       prune();
       return token;
