@@ -1013,7 +1013,9 @@ export function App() {
   // or press the marker, the held edits are rebased onto what they wrote and listed to take or drop. Only notes on this
   // device: a team note settles a second writer through the room's conflict notice instead.
   const [batonOn, setBatonOn] = useState(batonLab.on);
-  useEffect(() => batonLab.subscribe(setBatonOn), []);
+  // The shell's switch arrives right after `init`, which can be between the first render and this effect: read it again
+  // on subscribing, or a note opened (or reloaded) with the lab on would never hold anything.
+  useEffect(() => { setBatonOn(batonLab.on); return batonLab.subscribe(setBatonOn); }, []);
   const batonOnRef = useRef(batonOn); batonOnRef.current = batonOn;
   const baton = useRef(createBaton());
   const [holder, setHolder] = useState<Holder>("you");

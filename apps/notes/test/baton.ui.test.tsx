@@ -179,3 +179,20 @@ describe("Baton in Notes", () => {
     expect(host.querySelector("[data-testid=baton-marker]")).toBeNull();
   });
 });
+
+describe("Baton's switch arriving as Notes starts", () => {
+  afterEach(() => { render(null, host); batonLab.set(false); sdk.listeners.clear(); });
+
+  it("is not missed when it lands between the first render and the first effect (lab on, then open or reload)", async () => {
+    apiMocks.list.mockResolvedValue([PLAN]);
+    sdk.stored.value = undefined;
+    // No act(): the effects have not run yet when the shell's `baton.state` (sent right after `init`) is heard.
+    render(<App />, host);
+    batonLab.set(true);
+    await act(async () => { await new Promise((r) => setTimeout(r, 150)); });
+    await tick();
+    expect(host.querySelector("[data-testid=baton-strip]")?.textContent).toMatch(/You have the pen/);
+    await agentWrites("Plan\nmilk\nfree-range eggs\ntea");
+    expect(host.querySelector("[data-testid=baton-marker]")?.textContent).toBe("1 Agent edit waiting");
+  });
+});
