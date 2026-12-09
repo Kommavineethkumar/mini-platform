@@ -2,7 +2,7 @@
 // send one direct message; too large for a message, it offers the layout as a file instead. Team: pick the workspace or project
 // (only those the person manages), suggested or fixed, and the parts. The Portal enforces both again.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Banner, useOverlayHold, Checkbox, Radio } from "@mini/kit";
+import { Banner, useFocusScope, useOverlayHold, Checkbox, Radio } from "@mini/kit";
 import "./shareLayout.css";
 import { PART_LABEL, fits, partsOf, pickParts, type PartName } from "@mini/types/layoutBundle";
 import { findPeople, layoutFile, manageable, publishTeam, shareDialog, shareTo, sharingBusy, type Mode, type Person } from "../state/sharedLayouts";
@@ -48,6 +48,8 @@ function Dialog() {
     const t = setTimeout(() => { findPeople(q).then((p) => { if (live) setPeople(p); }, () => { if (live) setPeople([]); }); }, 200);
     return () => { live = false; clearTimeout(t); };
   }, [q, d.mode]);
+  // An aria-modal dialog keeps Tab and Shift+Tab inside it (its own Escape handler closes it, so the scope only traps).
+  useFocusScope(box, { trap: true, autofocus: false });
   useEffect(() => { box.current?.querySelector<HTMLElement>("input")?.focus(); }, []);
 
   const picked = pickParts(b, parts);

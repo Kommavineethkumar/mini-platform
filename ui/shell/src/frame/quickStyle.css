@@ -16,6 +16,10 @@
 .qs-k { margin-left: auto; padding-left: var(--sp-2); }
 .qs-grow { flex: 1; }
 .qs-body { flex: 1; min-height: 0; overflow-y: auto; padding: 0 var(--sp-3) var(--sp-2); display: flex; flex-direction: column; gap: var(--sp-25); overscroll-behavior: contain; }
+/* The body scrolls (useVScrollCue marks the edge with more beyond it): that edge fades, so a cut row reads as "more", not as clipped. */
+/* style-ok: #000 is mask alpha, not a colour */ .qs-body[data-more-bottom] { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent); }
+/* style-ok: #000 is mask alpha, not a colour */ .qs-body[data-more-top] { -webkit-mask-image: linear-gradient(to bottom, transparent, #000 28px); mask-image: linear-gradient(to bottom, transparent, #000 28px); }
+/* style-ok: #000 is mask alpha, not a colour */ .qs-body[data-more-top][data-more-bottom] { -webkit-mask-image: linear-gradient(to bottom, transparent, #000 28px, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to bottom, transparent, #000 28px, #000 calc(100% - 28px), transparent); }
 .qs-sec { display: flex; flex-direction: column; gap: var(--sp-15); }
 .qs-h { margin: 0; font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); letter-spacing: .01em; }
 .qs-row { display: grid; grid-template-columns: 56px 1fr; align-items: center; gap: var(--sp-2); min-height: var(--hit); }

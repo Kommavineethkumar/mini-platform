@@ -81,6 +81,8 @@
    renders exactly as before. */
 :root[data-frame]:not([data-frame="classic"]) .shell:not([data-stage="full-skin"]) :is(.panes:not([data-cols="1"]), .panes[data-dock]) {
   border-radius: var(--frame-pane-radius, var(--pane-r));
+  /* The panes themselves are square under a frame (above): without a clip their corners poke past the group's rounding (Night). */
+  overflow: clip;
 }
 
 /* ───────────── the seam between two panes ───────────── */

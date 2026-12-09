@@ -423,6 +423,8 @@ function Sheet() {
           </nav>
         </div>
       </aside>
+      {/* The row macOS's window buttons sit in, above the sheet: it drags the window like a title bar (sheet.css .mt-winrow). */}
+      <div class="mt-winrow" aria-hidden="true" data-window-drag="" />
       {overlay && <div class="mt-scrim" aria-hidden="true" onClick={() => { pinKey.current?.focus(); closePeek(); }} />}
       <div ref={sheet} class="mt-sheet" data-pull={pull ? "" : undefined} data-dock={dock} data-app={kind}>
         <div ref={bar} class="mt-bar" data-dock={dock} data-busy={loading ? "" : undefined}>
