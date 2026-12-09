@@ -288,11 +288,31 @@ export function Listbox<T extends string>(props: { label?: string; ariaLabel?: s
   );
 }
 
-const AVATAR_COLORS = ["#5b6cf0", "#d9822b", "#2c9f6b", "#c2477d", "#2b8fbd", "#8a5cd6", "#6d7a86"];
+/** Every fill keeps the white initials at 4.5:1 or better (the old set sat at 2.9 to 4.7). */
+export const AVATAR_COLORS = ["#4a58d6", "#a85f10", "#1f7a50", "#b03a6c", "#1f719a", "#7646c4", "#586470"];
+const AVATAR_LIGHT_INK = "#ffffff";
+const AVATAR_DARK_INK = "#111216"; /* style-ok: ink on a fixed avatar fill, the same in every theme */
+function avatarLuminance(hex: string): number | undefined {
+  const m = /^#([0-9a-f]{6})$/i.exec(hex.trim());
+  if (!m) return undefined;
+  const [r, g, b] = [0, 2, 4].map((i) => {
+    const v = Number.parseInt(m[1]!.slice(i, i + 2), 16) / 255;
+    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  }) as [number, number, number];
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+/** The ink for initials on a fill: the one of white and near-black with the higher contrast. White when the fill isn't a #rrggbb colour. */
+export function avatarInk(fill: string): string {
+  const l = avatarLuminance(fill);
+  if (l === undefined) return AVATAR_LIGHT_INK;
+  const onLight = 1.05 / (l + 0.05);
+  const onDark = (l + 0.05) / (avatarLuminance(AVATAR_DARK_INK)! + 0.05);
+  return onLight >= onDark ? AVATAR_LIGHT_INK : AVATAR_DARK_INK;
+}
 export function Avatar({ name, size = 24, color }: { name: string; size?: number; color?: string }) {
   const initials = name.split(/\s+|@/).filter(Boolean).slice(0, 2).map((p) => p[0]!.toUpperCase()).join("") || "?";
-  const c = color ?? AVATAR_COLORS[[...name].reduce((a, ch) => a + ch.charCodeAt(0), 0) % AVATAR_COLORS.length];
-  return <span aria-hidden="true" style={{ width: size, height: size, flex: "none", borderRadius: "var(--r-round)", background: c, color: "#fff", fontSize: Math.round(size * 0.42), fontWeight: "var(--fw-semibold)", display: "inline-flex", alignItems: "center", justifyContent: "center" }}>{initials}</span>;
+  const c = color ?? AVATAR_COLORS[[...name].reduce((a, ch) => a + ch.charCodeAt(0), 0) % AVATAR_COLORS.length]!;
+  return <span aria-hidden="true" style={{ width: size, height: size, flex: "none", borderRadius: "var(--r-round)", background: c, color: avatarInk(c), fontSize: Math.round(size * 0.42), fontWeight: "var(--fw-semibold)", display: "inline-flex", alignItems: "center", justifyContent: "center" }}>{initials}</span>;
 }
 
 export function Who({ name, sub, size = 24 }: { name: string; sub?: ComponentChildren; size?: number }) {

@@ -146,7 +146,7 @@ h1, h2, h3, p { margin: 0; }
   font-size: 12.5px;
   outline: none;
 }
-.search input::placeholder { color: var(--faint); }
+.search input::placeholder { color: var(--muted); opacity: 1; }
 
 
 /* Segmented controls */
@@ -162,7 +162,7 @@ h1, h2, h3, p { margin: 0; }
   border: 0;
   background: transparent;
   color: var(--muted);
-  height: 22px;
+  height: var(--seg-h);
   padding: 0 9px;
   font-size: 11.5px;
   font-weight: var(--fw-medium);
@@ -507,7 +507,7 @@ h1, h2, h3, p { margin: 0; }
 
 .studio-controls {
   display: flex;
-  align-items: center;
+  align-items: flex-end; /* chips and the strength line sit on the slider's line, not the middle of label plus slider */
   justify-content: space-between;
   gap: var(--sp-3);
   flex-wrap: wrap;

@@ -117,6 +117,7 @@ export function BoardCollaboration({
       />
       <CollabAvatarStack peers={state.peers} />
       <select
+        class="inp sm collab-follow"
         aria-label="Follow teammate"
         value={following}
         onChange={(e) => {
@@ -134,7 +135,7 @@ export function BoardCollaboration({
           </option>
         ))}
       </select>
-      <details>
+      <details class="collab-disclosure">
         <summary>Activity stream</summary>
         {activity.length ? (
           <ul>
@@ -177,7 +178,7 @@ export function BoardMentions({
     return onTaskChanges(() => void refresh(), { account, org });
   }, [open, account, org]);
   return (
-    <details onToggle={(e) => setOpen(e.currentTarget.open)}>
+    <details class="collab-disclosure" onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary>Mentions inbox</summary>
       {error && <p role="alert">{error}</p>}
       {!items.length && <p>No mentions yet.</p>}

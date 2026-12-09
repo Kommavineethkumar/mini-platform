@@ -265,7 +265,7 @@ export function ReviewCoverage({ task, meId, workflow, reviewColumn, people, con
       </> : canOffer && candidates.length > 0 && <>
           {offer?.status === "withdrawn" && <p role="status">The review offer was withdrawn.</p>}
           <label>Cover this review
-            <select value={recipientId} disabled={busy || !canSend} onChange={e => {
+            <select class="inp" value={recipientId} disabled={busy || !canSend} onChange={e => {
               setRecipientId(e.currentTarget.value); setPreview(null); setNote("");
             }}>
               <option value="">Choose a teammate</option>

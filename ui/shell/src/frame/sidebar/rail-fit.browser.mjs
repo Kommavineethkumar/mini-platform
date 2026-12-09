@@ -1,4 +1,4 @@
-// Run from the repository root: node ui/shell/src/frame/sidebar/rail-fit.browser.mjs
+// Runs from any directory (paths resolve from this file): node ui/shell/src/frame/sidebar/rail-fit.browser.mjs
 // Found by the visual gate (tools/visual-gate): two pieces of chrome that a short or macOS window pushed out of reach.
 //   The rail in a short window: the pinned apps give up height (they scroll, with a fade) so the footer's buttons stay inside it.
 //   The Themes desk under macOS's window buttons: its title starts after their room.
@@ -6,7 +6,7 @@ import { readFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
 
-const css = await Promise.all(['ui/kit/src/tokens.css', 'ui/shell/src/sidebar.css', 'ui/shell/src/pages/themes/themes.css'].map((p) => readFile(p, 'utf8')));
+const css = await Promise.all(['ui/kit/src/tokens.css', 'ui/shell/src/sidebar.css', 'ui/shell/src/pages/themes/themes.css'].map((p) => readFile(new URL(`../../../../../${p}`, import.meta.url), 'utf8')));
 const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' });
 const pinned = Array.from({ length: 12 }, (_, i) => `<button class="app-btn">${i}</button>`).join('');
 const rail = (height) => `<div class="shell rail traffic"><aside class="sidebar rail" style="display:flex;flex-direction:column;height:${height}px;overflow:hidden">

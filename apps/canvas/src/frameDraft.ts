@@ -65,6 +65,10 @@ export function useFeedbackDraft(kv: Kv, workspace: string, key: string) {
 
   useEffect(() => {
     let live = true;
+    // A new key (another frame, thread or writer) starts unread: until its own draft has loaded nothing can be typed or
+    // saved, so text from the previous key can never be written under this one nor be replaced by a late read.
+    loaded.current = false;
+    setReady(false);
     void kv.get<Draft>(key, workspace).then((draft) => {
       if (!live) return;
       current.current = draft;
