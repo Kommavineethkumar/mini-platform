@@ -48,6 +48,39 @@ async function team(text = "# Goal\nShip the beta.\n\n# Risks\nNone yet.") {
 }
 
 describe("brief screen", () => {
+  it("edits the currently focused brief section after rapid arrow navigation", async () => {
+    const { ada } = await team("# Goal\nShip.\n\n# Risks\nNone.\n\n# Decision\nProceed.");
+    const { host } = await mount(ada);
+    const first = must(host.querySelector<HTMLElement>("[data-section]"));
+    const dispatch = (target: Element, key: string, extra: KeyboardEventInit = {}) => {
+      const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...extra });
+      target.dispatchEvent(event);
+      return event;
+    };
+    first.focus();
+    await act(() => {
+      dispatch(first, "ArrowDown");
+      dispatch(must(document.activeElement), "ArrowDown");
+      dispatch(must(document.activeElement), "Enter");
+    });
+    expect(host.querySelector(".brief-editor")?.getAttribute("aria-label")).toBe("Editing Decision");
+  });
+
+  it("leaves a section's nested buttons and composing keys to their own handlers", async () => {
+    const { ada } = await team();
+    const { host } = await mount(ada);
+    const first = must(host.querySelector<HTMLElement>("[data-section]"));
+    const remove = button(first, "Delete Goal");
+    const buttonEnter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+    const composing = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, isComposing: true });
+    await act(() => { remove.focus(); remove.dispatchEvent(buttonEnter); });
+    expect(buttonEnter.defaultPrevented).toBe(false);
+    expect(host.querySelector(".brief-editor")).toBeNull();
+    await act(() => { first.focus(); first.dispatchEvent(composing); });
+    expect(composing.defaultPrevented).toBe(false);
+    expect(host.querySelector(".brief-editor")).toBeNull();
+  });
+
   it("is usable from the keyboard: choose a section, edit, save, cancel", async () => {
     const { ada } = await team();
     const { host, room } = await mount(ada);

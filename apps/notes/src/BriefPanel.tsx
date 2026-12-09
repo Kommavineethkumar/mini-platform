@@ -193,11 +193,14 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose, initialEdit,
   }
 
   function onListKey(e: KeyboardEvent) {
-    if (edit || !sections.length) return;
-    const i = Math.max(0, sections.findIndex((s) => s.id === sel));
+    if (edit || e.isComposing || e.keyCode === 229 || !(e.target instanceof HTMLElement)) return;
+    const sectionId = e.target.dataset.section;
+    const i = sections.findIndex((s) => s.id === sectionId);
+    if (i < 0) return;
     let next = i;
     if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown") && session && room?.capabilities.canArrange) {
       e.preventDefault();
+      if (e.repeat) return;
       const by = e.key === "ArrowUp" ? -1 : 1;
       const section = sections[i];
       void session.move(section.id, by).then((result) => {
@@ -211,7 +214,7 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose, initialEdit,
     else if (e.key === "ArrowUp") next = Math.max(0, i - 1);
     else if (e.key === "Home") next = 0;
     else if (e.key === "End") next = sections.length - 1;
-    else if (e.key === "Enter" || e.key === "F2") { e.preventDefault(); startEdit(sections[i]); return; }
+    else if (e.key === "Enter" || e.key === "F2") { e.preventDefault(); if (!e.repeat) startEdit(sections[i]); return; }
     else return;
     e.preventDefault();
     setSel(sections[next].id);
