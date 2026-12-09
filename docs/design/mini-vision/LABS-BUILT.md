@@ -21,6 +21,7 @@ Why these four: they are ranks 1 to 4 of the final top ten (Stain, Visible hands
 | Living seams | Core setting `labs.seams` | Settings › Labs: "Seams this session" | Off: nothing to see yet |
 | Gravity | Core setting `labs.gravity` | Sidebar Tabs lens: "Sort tabs" | **On** |
 | Ask from where it asked | Browser app setting `labsAskWhere` | Browser permission prompts | Off: needs a check in a running Mini |
+| Pair | Core setting `labs.pair` | Sidebar: drag an icon onto another icon, a tab onto a tab or onto the Agent; palette: "Restore Pair split" | Off: not yet looked at in a running Mini |
 
 The switches and the page: `ui/shell/src/state/labs.ts`, `ui/shell/src/pages/settings/Labs.tsx`, with Settings search keywords that land on each row.
 
@@ -125,6 +126,17 @@ The switches and the page: `ui/shell/src/state/labs.ts`, `ui/shell/src/pages/set
 
 - With the lab on, a site's permission request is a card under the address bar, naming the site with its registrable domain in bold, with Allow once, Allow for this task and Don't allow (Escape). "For this task" lasts while the tab stays on that site and, on a tab the Agent drives, while that run drives it; it is kept in the Browser's memory only, because the engines have no scoped grant. A lasting block only from site information.
 - Not built: marking the element that asked, pausing the page behind the card.
+
+### Pair (not from the hub's ranking)
+
+From a design post: drag from the tab in front onto another one to open a split, tap to go back to one pane. Off by default.
+
+- `ui/shell/src/state/pair.ts` keeps the pair (two item ids) while the layout is that split or one of them alone with the other as a hidden column, and forgets it on any other change. Nothing is closed: other views become hidden columns, and every change goes through `replaceLayout`, so Undo layout change steps back.
+- Icon onto icon (`frame/sidebar/dnd.ts` `beginPaneDrag`): while the drag is still inside the sidebar, another app's icon under the pointer lights up and "Split with …" is announced; releasing opens the dragged app on the left and the other on the right, moving views that are already open rather than opening them again. Escape and pointercancel cancel.
+- Tap: with a Pair split on screen, the focused member's icon gives it the whole window; in one pane the other member's icon brings that one to the front. "Restore Pair split" in the palette, or the same drag, puts both back.
+- Tab onto tab: the middle third of another Browser tab's row splits the two tabs into two Browser panes; the dragged tab moves to a new Browser view with the Panes tab drop's params (`tabAdoptParams` in `state/tabDrop.ts`) unless the two are already in different views. The edges of the row still reorder.
+- Tab onto the Agent's icon: the Agent opens beside the Browser pane showing that tab, handed `{ page: { url, title }, source: "pair" }` (a context chip; no prompt, nothing sent, no mode).
+- Not checked: native drags between a Browser page's own tab strip and the sidebar, and whether the Browser selects the tab it adopts, need a running Mini.
 
 ## Checked, and not checked
 

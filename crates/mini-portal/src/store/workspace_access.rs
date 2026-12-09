@@ -24,6 +24,8 @@ pub trait WorkspaceAccessTx {
     fn access_request_by_id(&mut self, id: &str) -> MiniResult<Option<WorkspaceAccessRequest>>;
     /// The exact minimal receipt for a removed request, never included in an overview.
     fn access_withdrawal_receipt(&mut self, id: &str) -> MiniResult<Option<WorkspaceAccessRequest>>;
+    /// The requester's latest withdrawal receipts in the org, newest first (at most 20).
+    fn recent_access_withdrawals(&mut self, org_id: &str, user_id: &str) -> MiniResult<Vec<WorkspaceAccessRequest>>;
     /// The person's pending request for this workspace, if any.
     fn access_request_pending(&mut self, workspace_id: &str, user_id: &str) -> MiniResult<Option<WorkspaceAccessRequest>>;
     /// Pending requests for one workspace, oldest first.

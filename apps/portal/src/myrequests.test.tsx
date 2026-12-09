@@ -10,7 +10,7 @@ import { eitherOf, fromAccess, fromDevices, fromListings, listingState, newestFi
 import type { Listing } from "./types";
 
 const DAY = 86_400_000;
-const state = vi.hoisted(() => ({ mine: [] as any[], devices: [] as any[], listings: [] as any[], posts: [] as string[], reads: 0, exactReads: [] as string[], exactReply: "legacy" as "legacy" | "approved" | "withdrawn" | "absent" | "mismatch", loseWithdrawal: false, holdWithdrawal: null as Promise<void> | null }));
+const state = vi.hoisted(() => ({ mine: [] as any[], recentWithdrawals: [] as any[], devices: [] as any[], listings: [] as any[], posts: [] as string[], reads: 0, exactReads: [] as string[], exactReply: "legacy" as "legacy" | "approved" | "withdrawn" | "absent" | "mismatch", loseWithdrawal: false, holdWithdrawal: null as Promise<void> | null }));
 vi.mock("./host", async (orig) => ({
   ...(await orig<typeof import("./host")>()),
   hostStatus: async () => ({ portals: [] }),
@@ -20,7 +20,7 @@ vi.mock("./host", async (orig) => ({
     portal: {
       async request(_: string, method: string, path: string) {
         if (path === "/me") return { user: { id: "me", name: "Me" }, orgs: [{ id: "acme", name: "Acme", role: "member", workspaces: [] }] };
-        if (path === "/orgs/acme/workspace-access") { state.reads++; return { available: [{ workspaceId: "ws_p", name: "Platform", approvers: ["Priya Nair"] }], mine: state.mine, toDecide: [] }; }
+        if (path === "/orgs/acme/workspace-access") { state.reads++; return { available: [{ workspaceId: "ws_p", name: "Platform", approvers: ["Priya Nair"] }], mine: state.mine, toDecide: [], recentWithdrawals: state.recentWithdrawals }; }
         if (method === "GET" && path === "/workspaces/ws_p/access-requests/war_1") {
           state.exactReads.push(path);
           if (state.exactReply === "legacy") throw { status: 404, message: "No such endpoint." };
@@ -76,6 +76,7 @@ function Harness() {
 }
 beforeEach(() => {
   state.mine = [{ id: "war_1", workspaceId: "ws_p", workspaceName: "Platform", status: "pending", createdAt: Date.now() - 2 * DAY }];
+  state.recentWithdrawals = [];
   state.devices = [{ id: "d1", name: "New laptop", status: "approved", createdAt: Date.now() - 3 * DAY }];
   state.listings = [listing({})];
   state.posts.length = 0;
@@ -225,4 +226,21 @@ it.each(["approved", "withdrawn", "absent", "mismatch"] as const)("uses the exac
   }
   expect(state.reads).toBe(from);
   expect(state.posts).toEqual(["/workspaces/ws_p/access-requests/war_1/withdraw"]);
+});
+
+it("shows recent confirmed withdrawals on a fresh open without changing another pending request", async () => {
+  state.recentWithdrawals = [{ ...state.mine[0], id: "old-request", status: "withdrawn", createdAt: Date.now() - 3 * DAY }];
+  act(() => render(h(Harness, {}), root));
+  await findText("Withdrawn");
+  const list = root.querySelector('[aria-label="My requests"]')!;
+  const sameName = [...list.querySelectorAll("li")].filter(row => row.textContent?.includes("Access to Platform"));
+  expect(sameName).toHaveLength(2);
+  expect(sameName[0].textContent).toContain("Pending");
+  expect(sameName[1].textContent).toContain("Withdrawn");
+  const retired = [...sameName[1].querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.includes("Access to Platform"))!;
+  act(() => retired.click());
+  await findText("Asked");
+  expect([...root.querySelectorAll("button")].some(b => b.textContent === "Withdraw")).toBe(false);
+  expect(state.exactReads).toHaveLength(0);
+  expect(state.posts).toHaveLength(0);
 });

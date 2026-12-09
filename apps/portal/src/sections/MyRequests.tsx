@@ -34,7 +34,7 @@ function ScopedMyRequests() {
   const accessWaiting = (asked.data?.access?.mine ?? []).filter((r) => r.status === "pending").length;
   const waiting = (subs.data ?? []).filter((l) => l.status === "pending").length + (agent.data ?? []).filter((r) => r.status === "pending").length + accessWaiting;
   const everything = (d: NonNullable<typeof asked.data>): MyRequest[] => newestFirst([
-    ...fromAccess(d.access?.mine ?? [], (id) => d.access?.available.find((a) => a.workspaceId === id)?.approvers ?? []),
+    ...fromAccess([...(d.access?.mine ?? []), ...(d.access?.recentWithdrawals ?? [])], (id) => d.access?.available.find((a) => a.workspaceId === id)?.approvers ?? []),
     ...fromListings(subs.data ?? [], (l) => l.name ?? nameOf(l.packageId)),
     ...fromDevices(d.devices),
   ]);
