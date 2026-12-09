@@ -10,7 +10,7 @@ import { setTabDrag, tabDrag } from "../../state/tabDrag";
 import { announce, politeText } from "../../state/announce";
 import { columnSlots, columns } from "../../state/layout";
 import { viewForSlot } from "../../state/launcherArrange";
-import { appById, closeView, dragging, finishTabDrag, focusView, insertItem, layout, moveItem, newItemId, openView, popOut, setMode } from "../../state/store";
+import { appById, closeView, dragging, finishTabDrag, focused, focusView, insertItem, layout, moveItem, newItemId, openView, popOut, setMode } from "../../state/store";
 import { AGENT_APP, BROWSER_APP } from "../../state/labs";
 import { labPair } from "../../state/labSignals";
 import { canPair, pairApps, pairTarget, pairViews, paneItemFor } from "../../state/pair";
@@ -378,7 +378,7 @@ function hoverPair(self: string, x: number, y: number) {
 const isBrowserTab = (e: SbEntry) => e.kind === "tab" && e.appId === BROWSER_APP && !e.redacted;
 const tabPairable = (src: SbEntry, target: SbEntry) => labPair.value && isBrowserTab(src) && isBrowserTab(target) && keyOf(src) !== keyOf(target);
 const midRow = (y: number, r: { top: number; height: number }) => r.height > 0 && y >= r.top + r.height / 3 && y <= r.top + (2 * r.height) / 3;
-const tabOf = (e: SbEntry): BrowserTabDrag => ({ appId: BROWSER_APP, tabId: e.id, url: e.url ?? "", title: e.title, sourceInstance: e.ownerInstance ?? "" });
+export const tabOf = (e: SbEntry): BrowserTabDrag => ({ appId: BROWSER_APP, tabId: e.id, url: e.url ?? "", title: e.title, sourceInstance: e.ownerInstance ?? "" });
 const browserPane = (instance: string | undefined): ViewItem | undefined => layout.value.items.find((i) => i.id === instance && i.appId === BROWSER_APP);
 /** A new Browser view that takes `tab` over from its instance (the Panes tab drop's params, state/tabDrop.ts). */
 const adoptingBrowser = (tab: BrowserTabDrag): ViewItem => ({ id: newItemId(), appId: BROWSER_APP, viewId: "main", slot: "pane", params: tabAdoptParams(tab) });
@@ -399,10 +399,22 @@ export function pairTabs(src: SbEntry, target: SbEntry): boolean {
 }
 const findIn = (id: string) => layout.value.items.some((i) => i.id === id);
 
+/** The tab the focused Browser pane shows, when it is not `e` (a tab row's menu offers to split `e` with it). */
+export function frontTab(e: SbEntry): SbEntry | null {
+  const f = focused.value;
+  if (!f || f.appId !== BROWSER_APP || !isBrowserTab(e)) return null;
+  const t = entries.value.find((x) => isBrowserTab(x) && x.ownerInstance === f.id && x.state?.active);
+  return t && keyOf(t) !== keyOf(e) ? t : null;
+}
+
 /** A tab held over an app button: only the Agent's takes it. */
+/** The sidebar row of a dragged tab (a row's own drag, else the row the Browser published for it). */
+const rowOfTab = (tab: BrowserTabDrag): SbEntry | null => sbDrag.value ?? entries.value.find((e) => e.appId === tab.appId && e.kind === "tab" && e.id === tab.tabId) ?? null;
+
 export function overAppButton(appId: string, ev: DragEvent) {
   const tab = tabDrag.value;
-  if (!labPair.value || appId !== AGENT_APP || !tab || !canPair(AGENT_APP)) return;
+  // A private tab is never handed to the Agent (as Kin never links to or from one).
+  if (!labPair.value || appId !== AGENT_APP || !tab || !canPair(AGENT_APP) || rowOfTab(tab)?.private) return;
   ev.preventDefault();
   if (ev.dataTransfer) ev.dataTransfer.dropEffect = "move";
   if (pairTarget.value !== appId) { pairTarget.value = appId; say(`Ask the Agent about ${tab.title}`); }
@@ -417,20 +429,22 @@ export function leaveAppButton(appId: string, ev: DragEvent) {
 export function dropOnAppButton(appId: string, ev: DragEvent) {
   const tab = tabDrag.value;
   if (!labPair.value || appId !== AGENT_APP || !tab) return;
+  const entry = rowOfTab(tab);
+  if (entry?.private) return;
   ev.preventDefault();
   ev.stopPropagation();
-  const entry = sbDrag.value ?? entries.value.find((e) => e.appId === tab.appId && e.kind === "tab" && e.id === tab.tabId) ?? null;
   endDrag();
   pairTabWithAgent(tab, entry);
 }
 
 /**
  * Tab onto the Agent: the Agent beside the Browser pane showing `tab`, handed the page as a context chip in its launch
- * format (apps/agent/src/core/launch.ts). No prompt and no `send`: nothing runs until the person asks.
+ * format (apps/agent/src/core/launch.ts). No prompt and no `send`: nothing runs until the person asks. A new Agent opens its
+ * `panel` view, the compact chat made for beside a page, which is also the view Talk and point's marked words go to.
  */
 export function pairTabWithAgent(tab: BrowserTabDrag, entry: SbEntry | null): boolean {
   const params = { page: { url: tab.url, title: tab.title }, source: "pair" };
-  const agent = paneItemFor(AGENT_APP, params);
+  const agent = paneItemFor(AGENT_APP, params, "panel");
   if (!agent || !canPair(BROWSER_APP)) { say("The Agent cannot be opened beside this tab."); return false; }
   const own = browserPane(tab.sourceInstance);
   const left = own ?? adoptingBrowser(tab);
