@@ -1,0 +1,211 @@
+// @vitest-environment happy-dom
+// Replay (labs, app setting `labsReplay`): "Rewind to here" on a message sets the later turns aside as a kept branch and
+// puts back the files their runs changed (through the checked restore of core/rewind-files.ts); "Undo rewind" brings the
+// turns back and writes the files again as the runs left them, until the next message is sent. Off: nothing changes.
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { replayScope } from "../src/core/replay";
+import { readSettings } from "../src/core/settings";
+import type { Conversation, ConvItem, ModelMessage, Run, Step } from "../src/core/types";
+import { Chat } from "../src/ui/Chat";
+import { Controller } from "../src/ui/controller";
+import { undoable } from "../src/ui/replay";
+
+const ACTIONS = [{ id: "editor.read.v1", appId: "dev.mini.editor" }, { id: "editor.write.v1", appId: "dev.mini.editor" }];
+
+/** A shell whose Editor holds `files`: reads and writes through it, with or without a mode. */
+function stub(settings: Record<string, unknown>) {
+  const data = new Map<string, unknown>();
+  const files = new Map<string, string>();
+  const writes: [string, unknown][] = [];
+  const listeners = new Map<string, Set<(v: any) => void>>();
+  const invoke = async (action: string, input: any) => {
+    if (action === "editor.read.v1") return files.has(input.path) ? { status: "ok", output: { content: files.get(input.path) } } : { status: "denied", error: { code: "not_found", message: "no such file" } };
+    if (action === "editor.write.v1") { writes.push([action, input]); files.set(input.path, input.content); return { status: "ok", output: {} }; }
+    return { status: "ok", output: {} };
+  };
+  const mini = {
+    context: { workspace: "test" }, settings,
+    on(ev: string, cb: (v: any) => void) {
+      if (!listeners.has(ev)) listeners.set(ev, new Set());
+      listeners.get(ev)!.add(cb);
+      return () => listeners.get(ev)!.delete(cb);
+    },
+    kv: { get: async (k: string) => data.get(k), set: async (k: string, v: unknown) => void data.set(k, structuredClone(v)), delete: async (k: string) => void data.delete(k) },
+    model: { models: async () => [{ id: "fake", provider: "test", default: true }] },
+    cap: async (cap: string, op: string, arg: any) => {
+      if (cap === "storage.kv" && op === "compareExchange") {
+        const expected = arg.expected.present ? arg.expected.value : undefined;
+        if (JSON.stringify(data.get(arg.key)) !== JSON.stringify(expected)) return { swapped: false };
+        if (arg.replacement.present) data.set(arg.key, structuredClone(arg.replacement.value)); else data.delete(arg.key);
+        return { swapped: true };
+      }
+      if (cap === "actions.invoke" && op === "invoke") return invoke(arg.action, arg.input);
+      return { actions: ACTIONS };
+    },
+    capStream: async function* () { yield { type: "text", text: "On it." }; yield { type: "done", stopReason: "end_turn", usage: { inputTokens: 1, outputTokens: 1 } }; },
+    actions: { list: async () => ACTIONS },
+    activity: { list: async () => [] },
+    ui: { setTitle() {}, island() {}, toast() {}, openView() {} },
+    invoke,
+  };
+  return { mini, files, writes };
+}
+
+const init = { settings: {}, token: "fake", hostUrl: "http://invalid", app: { id: "dev.mini.agent", version: "1" }, view: { id: "main", instance: "i", slot: "pane" }, context: { workspace: "test" }, theme: "light" } as never;
+
+let root: HTMLElement;
+const controllers: Controller[] = [];
+beforeEach(() => { root = document.createElement("div"); document.body.append(root); });
+afterEach(async () => {
+  await act(() => render(null, root));
+  root.remove();
+  controllers.splice(0).forEach((c) => c.dispose());
+});
+
+const user = (id: string, text: string): ConvItem => ({ kind: "user", id, text, at: 1 });
+const runItem = (id: string, runId: string): ConvItem => ({ kind: "run", id, runId, at: 1 });
+const tool = (id: string, action: string, o: Partial<Step> = {}): Step => ({ id, kind: "tool", action, title: `Step ${id}`, status: "ok", startedAt: 1000, endedAt: 1500, ...o });
+const run = (id: string, steps: Step[] = []): Run => ({
+  id, conversationId: "conv_1", title: `Run ${id}`, prompt: id, status: "done", startedAt: 1, endedAt: 2, mode: "ask", research: false, maxSteps: 25,
+  steps, segments: [{ type: "text", text: `Reply of ${id}.` }], tokens: { inputTokens: 1, outputTokens: 1 }, grantsUsed: [], sources: [], origin: "ui",
+});
+const history: ModelMessage[] = [
+  { role: "user", content: "Start the doc" }, { role: "assistant", content: [{ type: "text", text: "Started." }] },
+  { role: "user", content: "Rewrite it" }, { role: "assistant", content: [{ type: "text", text: "Rewritten." }] },
+];
+// r2 rewrote src/a.ts ("v1" → "v2") and sent a mail, which no rewind can take back.
+const snapshot = { action: "editor.write.v1", app: "dev.mini.editor", path: "src/a.ts", existed: true, beforeContent: "v1", afterContent: "v2", at: 10 };
+const runs = () => [
+  run("r1"),
+  run("r2", [tool("w1", "editor.write.v1", { title: "Edit a.ts", risk: "write_local", input: { path: "src/a.ts" } }), tool("s1", "mail.send.v1", { title: "Send mail to Dana", risk: "send_publish" })]),
+];
+const chat = (o: Partial<Conversation> = {}): Conversation => ({
+  id: "conv_1", title: "Doc", createdAt: 1, updatedAt: 5,
+  items: [user("m1", "Start the doc"), runItem("i1", "r1"), user("m2", "Rewrite it"), runItem("i2", "r2")],
+  history, lastRunId: "r2", lastStatus: "done",
+  checkpoints: [{ id: "cp_2", runId: "r2", label: "Before “Rewrite it”", itemCount: 3, historyLength: 2, createdAt: 2, files: [snapshot] }],
+  ...o,
+});
+
+async function setup(settings: Record<string, unknown> = { labsReplay: true }) {
+  const s = stub(settings);
+  s.files.set("src/a.ts", "v2");
+  const c = new Controller(s.mini as never, init);
+  controllers.push(c);
+  await c.load();
+  for (const r of runs()) await c.store.saveRun(r);
+  await c.store.saveConversation(chat(), { raw: true });
+  c.set({ convs: await c.store.listConversations() });
+  await act(async () => { await c.open("conv_1"); });
+  return { c, ...s };
+}
+const show = async (c: Controller) => { await act(() => render(<Chat c={c} />, root)); };
+const settle = async (ms = 20) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
+const click = async (el: Element | null | undefined) => { expect(el).toBeTruthy(); await act(async () => { (el as HTMLElement).click(); await Promise.resolve(); }); };
+const rewindButtons = () => [...root.querySelectorAll<HTMLButtonElement>("button")].filter((b) => b.getAttribute("aria-label")?.startsWith("Rewind to here"));
+const btn = (text: string) => [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
+const userIds = (c: Controller) => c.state.conv!.items.map((i) => i.id);
+
+describe("Replay: the switch", () => {
+  it("is the app setting labsReplay, off by default", () => {
+    expect(readSettings({}).labsReplay).toBe(false);
+    expect(readSettings({ labsReplay: "true" }).labsReplay).toBe(false);
+    expect(readSettings({ labsReplay: true }).labsReplay).toBe(true);
+  });
+
+  it("off: no Rewind to here, no toast, and the controller refuses", async () => {
+    const { c, files } = await setup({});
+    await show(c);
+    expect(rewindButtons()).toHaveLength(0);
+    expect(root.querySelector(".mini-toasts")).toBeNull();
+    expect(await c.rewindToMessage("m2")).toEqual({ ok: false, error: "Replay is off." });
+    expect(files.get("src/a.ts")).toBe("v2");
+    expect(userIds(c)).toEqual(["m1", "i1", "m2", "i2"]);
+  });
+});
+
+describe("Replay: rewind to here", () => {
+  it("scopes the message and later turns, their kept file changes, and what was done outside Mini", () => {
+    const all = Object.fromEntries(runs().map((r) => [r.id, r]));
+    const r = replayScope(chat(), "m2", all);
+    expect(r.ok && r.scope).toMatchObject({ hiddenItems: 2, laterMessages: 0, runIds: ["r2"], untracked: 0, outside: ["Send mail to Dana"] });
+    const first = replayScope(chat(), "m1", all);
+    expect(first.ok && first.scope).toMatchObject({ hiddenItems: 4, laterMessages: 1, runIds: ["r1", "r2"] });
+    expect(replayScope(chat(), "i1", all)).toEqual({ ok: false, reason: "That message is no longer in this chat." });
+  });
+
+  it("shows what it takes back, then reverts the files and sets the later turns aside; Undo brings both back", async () => {
+    const { c, files } = await setup();
+    await show(c);
+    const buttons = rewindButtons();
+    expect(buttons).toHaveLength(2);
+    expect(buttons.every((b) => !b.disabled)).toBe(true);
+    await click(buttons[1]);
+    await settle();
+    const panel = document.querySelector<HTMLElement>(".ag-replay")!;
+    expect([...panel.querySelectorAll('[aria-label="Files this takes back"] li')].map((li) => li.textContent)).toEqual(["Restoresrc/a.ts"]);
+    expect(panel.textContent).toContain("This message and its reply are set aside");
+    expect(panel.querySelector('[role="note"]')!.textContent).toBe("Can't be taken back: Send mail to Dana.");
+    // The check changed nothing.
+    expect(files.get("src/a.ts")).toBe("v2");
+    expect(userIds(c)).toEqual(["m1", "i1", "m2", "i2"]);
+
+    await click(btn("Rewind and restore 1 file"));
+    await settle();
+    expect(files.get("src/a.ts")).toBe("v1");
+    expect(userIds(c)).toEqual(["m1", "i1"]);
+    // Set aside, not destroyed: the thread it left is a kept branch.
+    const stored = await c.store.getConversation("conv_1");
+    expect(stored!.branches!.find((b) => b.id !== stored!.activeBranchId)!.items.map((i) => i.id)).toEqual(["m1", "i1", "m2", "i2"]);
+    expect(document.querySelector(".ag-replay")).toBeNull();
+    const toast = document.querySelector<HTMLElement>(".mini-toasts .mini-toast")!;
+    expect(toast.textContent).toContain("Rewound to before “Rewrite it”");
+
+    await click(btn("Undo rewind"));
+    await settle();
+    expect(userIds(c)).toEqual(["m1", "i1", "m2", "i2"]);
+    expect(files.get("src/a.ts")).toBe("v2");
+    const back = await c.store.getConversation("conv_1");
+    expect(back!.branches).toBeUndefined();
+    expect(c.state.replayUndo).toBeUndefined();
+    expect(document.querySelector(".mini-toasts")!.textContent).toContain("Rewind undone; 1 file written again.");
+  });
+
+  it("leaves a file changed since alone, and Undo does not overwrite one changed after the rewind", async () => {
+    const { c, files, writes } = await setup();
+    files.set("src/a.ts", "mine");
+    const r = await c.rewindToMessage("m2");
+    expect(r.ok && r.files.conflicts).toEqual([{ path: "src/a.ts", action: "editor.write.v1", reason: "modified_since_run" }]);
+    expect(files.get("src/a.ts")).toBe("mine");
+    expect(writes).toEqual([]);
+    expect(userIds(c)).toEqual(["m1", "i1"]);
+    const u = await c.undoRewind();
+    expect(u.ok && u.files.changed).toEqual([]);
+    expect(files.get("src/a.ts")).toBe("mine");
+    expect(userIds(c)).toEqual(["m1", "i1", "m2", "i2"]);
+  });
+
+  it("Undo is gone once a message is sent", async () => {
+    const { c } = await setup();
+    await c.rewindToMessage("m2");
+    expect(undoable(c.state)).toBeDefined();
+    const conv = c.state.conv!;
+    c.set({ conv: { ...conv, items: [...conv.items, user("m3", "Something else")] } });
+    expect(undoable(c.state)).toBeUndefined();
+    expect(await c.undoRewind()).toEqual({ ok: false, error: "There is no rewind to undo." });
+  });
+
+  it("is disabled while a run is in progress", async () => {
+    const { c, files } = await setup();
+    c.set({ sessions: { ...c.state.sessions, conv_1: { conversationId: "conv_1", running: true, queue: [] } } });
+    await show(c);
+    const buttons = rewindButtons();
+    expect(buttons).toHaveLength(2);
+    expect(buttons.every((b) => b.disabled)).toBe(true);
+    expect(await c.rewindToMessage("m2")).toEqual({ ok: false, error: "Wait for the run to finish first." });
+    expect(files.get("src/a.ts")).toBe("v2");
+    expect(userIds(c)).toEqual(["m1", "i1", "m2", "i2"]);
+  });
+});

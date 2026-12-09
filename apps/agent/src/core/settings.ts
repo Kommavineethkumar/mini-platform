@@ -31,6 +31,8 @@ export interface AgentSettings {
   fallbackModel: string;
   /** Labs: Stain (off by default). Text read from web pages keeps a mark, and a call that would send it says so. */
   labsStain: boolean;
+  /** Labs: Replay (off by default). "Rewind to here" on a message takes the chat and the files back to it, with Undo. */
+  labsReplay: boolean;
 }
 
 const num = (v: unknown) => (typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN);
@@ -58,5 +60,6 @@ export function readSettings(raw: Record<string, unknown> | undefined | null): A
     interactionMode: INTERACTION_MODES.includes(s.defaultInteractionMode as InteractionMode) ? (s.defaultInteractionMode as InteractionMode) : "act",
     fallbackModel: typeof s.fallbackModel === "string" ? s.fallbackModel.trim() : "",
     labsStain: s.labsStain === true,
+    labsReplay: s.labsReplay === true,
   };
 }
