@@ -32,15 +32,15 @@ export const CROSSING_INTERVAL_MS = 1000;
 
 type Pane = SeamEnd & { item: string };
 /** What a pane lifted, and when (ms since the epoch); a drag also when its frame said it ended; where in the app, if it said. */
-export interface Lift { end: Pane; at: number; endedAt?: number; place?: SeamPlace }
+export interface Lift { end: Pane; at: number; endedAt?: number; place?: SeamPlace; source?: string }
 /** The latest copy and the latest drag. */
 export interface Lifts { copy: Lift | null; drag: Lift | null }
 
 export const NO_LIFTS: Lifts = { copy: null, drag: null };
 
 /** `lifts` after `from` said `seam.lifted`. Never changes `lifts`. */
-export function liftAfter(lifts: Lifts, from: Pane, m: { via: "copy" | "drag"; ended: boolean; place?: SeamPlace }, at: number): Lifts {
-  const lift: Lift = m.place ? { end: from, at, place: m.place } : { end: from, at };
+export function liftAfter(lifts: Lifts, from: Pane, m: { via: "copy" | "drag"; ended: boolean; place?: SeamPlace; source?: string }, at: number): Lifts {
+  const lift: Lift = { end: from, at, ...(m.place ? { place: m.place } : {}), ...(m.source ? { source: m.source } : {}) };
   if (m.via === "copy") return { ...lifts, copy: lift };
   if (!m.ended) return { ...lifts, drag: lift };
   const d = lifts.drag;
@@ -48,13 +48,13 @@ export function liftAfter(lifts: Lifts, from: Pane, m: { via: "copy" | "drag"; e
 }
 
 /** Where a crossing into `to` came from, or null when that cannot be told (see the top of this file). With the place the source app gave, if any. */
-export function crossingSource(lifts: Lifts, to: SeamEnd, via: "paste" | "drop", now: number): (SeamEnd & { place?: SeamPlace }) | null {
+export function crossingSource(lifts: Lifts, to: SeamEnd, via: "paste" | "drop", now: number): (SeamEnd & { place?: SeamPlace; source?: string }) | null {
   if (!to.item) return null;
   const l = via === "paste" ? lifts.copy : lifts.drag;
   if (!l || l.end.item === to.item || now < l.at) return null;
   if (now - l.at > (via === "paste" ? COPY_LIFE_MS : DRAG_LIFE_MS)) return null;
   if (via === "drop" && l.endedAt !== undefined && now - l.endedAt > DRAG_END_GRACE_MS) return null;
-  return l.place ? { app: l.end.app, item: l.end.item, place: l.place } : { app: l.end.app, item: l.end.item };
+  return { app: l.end.app, item: l.end.item, ...(l.place ? { place: l.place } : {}), ...(l.source ? { source: l.source } : {}) };
 }
 
 /** Per pane: whether a report at `now` is looked at (at most one per `intervalMs`). Pure apart from its own map. */
@@ -109,7 +109,7 @@ labSeams.subscribe((on) => {
  * An app frame said it lifted something (`seam.lifted`). Kept only with the lab on. A hidden frame is not where the person
  * is, so its copy is not kept as a source; it only makes the last copy unknown (the clipboard changed). True when kept.
  */
-export function recordAppLift(from: SeamEnd, m: { via: "copy" | "drag"; ended: boolean; place?: SeamPlace }, opts: { hidden?: boolean } = {}, at: number = Date.now()): boolean {
+export function recordAppLift(from: SeamEnd, m: { via: "copy" | "drag"; ended: boolean; place?: SeamPlace; source?: string }, opts: { hidden?: boolean } = {}, at: number = Date.now()): boolean {
   if (!labSeams.peek() || !from.item) return false;
   if (opts.hidden) { if (m.via === "copy") forgetCopy(); return false; }
   lifts = liftAfter(lifts, { app: from.app, item: from.item }, m, at);
@@ -126,6 +126,6 @@ export function recordAppCrossing(to: SeamEnd, c: { kind: SeamContent; via: "pas
   if (!from) return false;
   if (!gate(to.item, at)) return false;
   if (c.via === "drop") lifts = { ...lifts, drag: null };
-  const { place, ...end } = from;
-  return recordSeam({ from: end, to, kind: c.via, content: c.kind, ...(place ? { place } : {}), ...(c.landing ? { landing: c.landing } : {}) }, at);
+  const { place, source, ...end } = from;
+  return recordSeam({ from: end, to, kind: c.via, content: c.kind, ...(place ? { place } : {}), ...(c.landing ? { landing: c.landing } : {}), ...(source ? { source } : {}) }, at);
 }
