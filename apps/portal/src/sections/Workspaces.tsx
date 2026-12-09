@@ -1,8 +1,8 @@
 import type { ComponentChildren } from "preact";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, IconButton, Section, Select, Sheet, TextArea, Tile, Who } from "@mini/kit";
 import * as api from "../portal";
-import { Async, EmptyState, Page, confirmDialog, run, useBusy, useResource, PageHead } from "../kitx";
+import { Async, EmptyState, Page, confirmDialog, run, useResource, PageHead } from "../kitx";
 import { can } from "../perms";
 import { useSession } from "../session";
 import { bare, plural } from "../util";
@@ -184,22 +184,48 @@ export function Workspaces({ manage, back }: { manage: boolean; back?: Component
 /** What the team does and who leads it. The lead is one of the workspace's members. */
 function TeamDialog({ ws, onClose, onSaved }: { ws: Workspace; onClose: () => void; onSaved: () => Promise<void> }) {
   const members = useResource(() => api.scopeMembers("workspace", bare(ws.id)), [ws.id]);
-  const [description, setDescription] = useState(ws.description ?? "");
-  const [lead, setLead] = useState(ws.leadUserId ?? "");
-  const [busy, wrap] = useBusy();
-  const body: { description?: string; leadUserId?: string | null } = {};
-  if (description.trim() !== (ws.description ?? "")) body.description = description.trim();
-  if (lead !== (ws.leadUserId ?? "")) body.leadUserId = lead || null;
-  const tooLong = description.trim().length > TEAM_DESCRIPTION_MAX;
-  const save = () => wrap(async () => { if (await run({ done: `Saved ${ws.name}` }, () => api.patchWorkspace(bare(ws.id), body), onSaved)) onClose(); });
+  const [form, showForm] = useState({ description: ws.description ?? "", lead: ws.leadUserId ?? "" });
+  const currentForm = useRef(form);
+  const [busy, setBusy] = useState(false);
+  const writing = useRef(false);
+  const active = useRef(true);
+  useLayoutEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
+  const update = (change: Partial<typeof form>) => {
+    if (!active.current || writing.current) return;
+    currentForm.current = { ...currentForm.current, ...change };
+    showForm(currentForm.current);
+  };
+  const close = () => {
+    if (!active.current) return;
+    active.current = false;
+    onClose();
+  };
+  const cancel = () => { if (!writing.current) close(); };
+  const bodyOf = ({ description, lead }: typeof form) => {
+    const body: { description?: string; leadUserId?: string | null } = {};
+    if (description.trim() !== (ws.description ?? "")) body.description = description.trim();
+    if (lead !== (ws.leadUserId ?? "")) body.leadUserId = lead || null;
+    return body;
+  };
+  const tooLong = form.description.trim().length > TEAM_DESCRIPTION_MAX;
+  const save = async () => {
+    if (!active.current || writing.current || currentForm.current.description.trim().length > TEAM_DESCRIPTION_MAX) return;
+    const body = bodyOf(currentForm.current);
+    if (!Object.keys(body).length) return;
+    writing.current = true;
+    setBusy(true);
+    try {
+      if (await run({ done: `Saved ${ws.name}` }, () => api.patchWorkspace(bare(ws.id), body), onSaved)) close();
+    } finally { writing.current = false; if (active.current) setBusy(false); }
+  };
   return (
-    <Dialog title={`Edit ${ws.name}`} sub="A workspace is a team: everyone in it sees what it does and who leads it." width={500} onClose={onClose}
-      footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={busy || tooLong || !Object.keys(body).length} onClick={save}>Save team</Button></>}>
-      <TextArea label="What this team does" rows={4} value={description} onInput={setDescription} placeholder="For example: builds and ships the desktop app"
+    <Dialog title={`Edit ${ws.name}`} sub="A workspace is a team: everyone in it sees what it does and who leads it." width={500} onClose={cancel}
+      footer={<><Button onClick={cancel} disabled={busy}>Cancel</Button><Button kind="primary" disabled={busy || tooLong || !Object.keys(bodyOf(form)).length} onClick={() => void save()}>Save team</Button></>}>
+      <TextArea label="What this team does" rows={4} value={form.description} disabled={busy} onInput={description => update({ description })} placeholder="For example: builds and ships the desktop app"
         hint={tooLong ? <span role="alert" style={{ color: "var(--danger-ink)" }}>At most {TEAM_DESCRIPTION_MAX} characters.</span> : undefined} />
       <Async res={members} rows={1}>
         {(list) => (
-          <Select label="Lead" value={lead} onChange={setLead} hint={list.length ? "Only members of the team can lead it." : "Add members first, then pick a lead."}
+          <Select label="Lead" value={form.lead} disabled={busy} onChange={lead => update({ lead })} hint={list.length ? "Only members of the team can lead it." : "Add members first, then pick a lead."}
             options={[{ value: "", label: "No lead" }, ...list.map((m) => ({ value: m.userId, label: m.name || m.email }))]} />
         )}
       </Async>
