@@ -19,3 +19,33 @@ it("shows background state and output and wires the Kill button", async () => {
   expect(c.refreshBackgroundTasks).toHaveBeenCalledWith(run, "bg-1");
   await act(() => render(null, root));
 });
+it.each(["end", "switch"] as const)("does not refresh obsolete background tasks after %s", async action => {
+  const { run } = await runTurn(new FakePlatform({ script: [[done()]] }), { text: "fixture", options: opts() });
+  const task = { taskId: "fixture-job", runId: run.id, command: "fixture", state: "running" as const, outputCursor: 0, tail: "" };
+  const first = { ...run, bgTasks: [task] };
+  const next = { ...first, id: action === "switch" ? "next-run" : first.id,
+    bgTasks: [{ ...task, state: "exited" as const }] };
+  let finish!: (error?: Error) => void;
+  const held = new Promise<void>((resolve, reject) => { finish = error => error ? reject(error) : resolve(); });
+  const c = { set: vi.fn(), refreshBackgroundTasks: vi.fn(async () => {}).mockReturnValueOnce(held) };
+  const root = document.body.appendChild(document.createElement("div"));
+  vi.useFakeTimers();
+  try {
+    await act(() => render(<BackgroundTasks c={c} run={first} />, root));
+    expect(c.refreshBackgroundTasks).toHaveBeenCalledExactlyOnceWith(first);
+    await act(() => render(<BackgroundTasks c={c} run={next} />, root));
+    await act(async () => {
+      finish(action === "switch" ? new Error("An obsolete refresh failed") : undefined);
+      await held.catch(() => {});
+      await vi.advanceTimersByTimeAsync(3200);
+    });
+    expect(c.set).not.toHaveBeenCalled();
+    expect(c.refreshBackgroundTasks).toHaveBeenCalledExactlyOnceWith(first);
+  } finally {
+    finish();
+    await held.catch(() => {});
+    await act(() => render(null, root));
+    root.remove();
+    vi.useRealTimers();
+  }
+});

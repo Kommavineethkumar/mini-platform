@@ -489,16 +489,24 @@ function BotTab({ c, s, conv }: { c: Controller; s: UiState; conv: Conversation 
 }
 
 export function BackgroundTasks({ c, run }: { c: Pick<Controller, "refreshBackgroundTasks" | "set">; run: Run }) {
+  const latest = useRef(run);
+  latest.current = run;
+  const running = run.bgTasks?.some(task => task.state === "running");
   useEffect(() => {
+    if (!running) return;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout>;
+    const current = () => !stopped && latest.current.id === run.id &&
+      latest.current.bgTasks?.some(task => task.state === "running");
     const refresh = async () => {
-      try { await c.refreshBackgroundTasks(run); } catch (e) { c.set({ error: errText(e) }); }
-      if (!stopped && run.bgTasks?.some(t => t.state === "running")) timer = setTimeout(() => void refresh(), 1000);
+      if (!current()) return;
+      try { await c.refreshBackgroundTasks(latest.current); }
+      catch (e) { if (current()) c.set({ error: errText(e) }); }
+      if (current()) timer = setTimeout(() => void refresh(), 1000);
     };
     void refresh();
     return () => { stopped = true; clearTimeout(timer); };
-  }, [run.id]);
+  }, [run.id, running]);
   return <section aria-label="Background tasks">{head("Background tasks")}{run.bgTasks?.map(task => <div key={task.taskId}>
     <div><code>{task.command}</code> · {task.state}</div>
     <pre style={{ whiteSpace: "pre-wrap", maxHeight: 150, overflow: "auto" }}>{task.tail}</pre>
