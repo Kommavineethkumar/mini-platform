@@ -146,11 +146,9 @@
       "spacing": 1
     },
     "apps/builder/src/studio.css": {
-      "color": 19,
       "fontSize": 2,
       "radius": 1,
       "spacing": 4,
-      "shadow": 1,
       "zIndex": 1
     },
     "apps/builder/src/styles.css": {
@@ -167,8 +165,8 @@
       "zIndex": 4
     },
     "apps/capital/src/styles.css": {
-      "fontSize": 11,
-      "spacing": 15
+      "fontSize": 12,
+      "spacing": 17
     },
     "apps/checkin/src/styles.css": {
       "fontSize": 2,
@@ -201,7 +199,7 @@
     "apps/files/src/styles.css": {
       "fontSize": 10,
       "radius": 3,
-      "spacing": 15,
+      "spacing": 14,
       "shadow": 2
     },
     "apps/focus/src/styles.css": {
@@ -261,11 +259,11 @@
       "color": 11
     },
     "apps/portal/src/portal.css": {
-      "color": 2,
+      "color": 3,
       "fontSize": 8,
       "radius": 4,
-      "spacing": 19,
-      "shadow": 10,
+      "spacing": 22,
+      "shadow": 12,
       "zIndex": 5
     },
     "apps/portal/src/sections/AccessSettings.tsx": {
@@ -425,7 +423,7 @@
       "color": 9,
       "fontSize": 2,
       "radius": 3,
-      "spacing": 11,
+      "spacing": 12,
       "shadow": 6,
       "zIndex": 4
     },
@@ -457,7 +455,7 @@
       "color": 1,
       "fontSize": 24,
       "radius": 9,
-      "spacing": 44,
+      "spacing": 45,
       "shadow": 15,
       "zIndex": 8
     },
@@ -487,10 +485,9 @@
       "color": 71
     },
     "apps/vault/src/styles.css": {
-      "color": 1,
       "fontSize": 15,
-      "radius": 7,
-      "spacing": 10,
+      "radius": 6,
+      "spacing": 9,
       "shadow": 2
     },
     "apps/voice/src/styles.css": {
@@ -806,7 +803,7 @@
       "color": 2
     },
     "ui/shell/src/pages/requests/index.tsx": {
-      "spacing": 4,
+      "spacing": 3,
       "shadow": 1
     },
     "ui/shell/src/pages/settings/Accounts.tsx": {
@@ -938,6 +935,18 @@
         "ui/shell/src/pages/themes/themes.css spacing: 0 -> 3",
         "ui/shell/src/pages/themes/themes.css shadow: 0 -> 1",
         "ui/shell/src/pages/themes/themes.css zIndex: 0 -> 1"
+      ]
+    },
+    {
+      "reason": "r2 g4: native select/input restyle (chevron geometry, field padding, 12.5px label) in capital, portal, remote, teamboard",
+      "changes": [
+        "apps/capital/src/styles.css fontSize: 11 -> 12",
+        "apps/capital/src/styles.css spacing: 15 -> 17",
+        "apps/portal/src/portal.css color: 2 -> 3",
+        "apps/portal/src/portal.css spacing: 19 -> 22",
+        "apps/portal/src/portal.css shadow: 10 -> 12",
+        "apps/remote/src/styles.css spacing: 11 -> 12",
+        "apps/teamboard/src/styles.css spacing: 44 -> 45"
       ]
     }
   ]

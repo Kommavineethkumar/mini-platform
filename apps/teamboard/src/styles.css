@@ -78,7 +78,6 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .kv .stack { display: flex; flex-direction: column; gap: var(--sp-15); }
 .kv .due-row { display: flex; gap: var(--sp-15); align-items: center; }
 .kv select.inp, .kv input.inp { height: 30px; }
-.kv select.inp { appearance: none; -webkit-appearance: none; padding-right: 26px; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: calc(100% - 14px) 13px, calc(100% - 10px) 13px; background-size: 4px 4px; background-repeat: no-repeat; }
 .kv .inp:disabled, .inp.notes[readonly] { opacity: .75; }
 .inp.notes { height: auto; padding: var(--sp-2) var(--sp-25); resize: vertical; line-height: 1.45; font: inherit; font-size: var(--fs-body); }
 .comments { display: flex; flex-direction: column; gap: var(--sp-3); padding-top: var(--sp-1); border-top: 1px solid var(--hair); }
@@ -110,7 +109,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .opt { --hue: #7a8794; display: inline-flex; align-items: center; gap: var(--sp-1); border: 0; font: inherit; font-size: 11.5px; line-height: 1; padding: var(--sp-1) 7px; border-radius: 5px; white-space: nowrap; flex: none; cursor: default;
   background: color-mix(in srgb, var(--hue) 14%, transparent); color: color-mix(in srgb, var(--hue) 60%, var(--ink)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hue) 22%, transparent); }
 .opt.sm { font-size: var(--fs-meta); padding: 3px var(--sp-15); font-weight: var(--fw-medium); }
-button.opt { cursor: pointer; opacity: .65; transition: opacity 120ms ease, box-shadow 120ms ease; }
+button.opt { cursor: pointer; min-height: var(--hit-sm, 24px); justify-content: center; opacity: .8; transition: opacity 120ms ease, box-shadow 120ms ease; }
 button.opt:hover { opacity: 1; }
 button.opt.on { opacity: 1; font-weight: var(--fw-semibold); background: color-mix(in srgb, var(--hue) 22%, transparent); box-shadow: inset 0 0 0 1.5px var(--hue); }
 button.opt:focus-visible { outline: 2px solid var(--progress); outline-offset: 1px; }
@@ -128,8 +127,12 @@ button.opt:focus-visible { outline: 2px solid var(--progress); outline-offset: 1
 .req { color: var(--danger-ink); }
 .hint.err { color: var(--danger-ink); font-size: var(--fs-sm); }
 .inp[aria-invalid="true"] { box-shadow: 0 0 0 1.5px var(--danger); }
-.inp.sm { height: 26px; font-size: var(--fs-sm); padding: 0 22px 0 var(--sp-2); width: auto; max-width: 170px; border-radius: var(--r-sm); appearance: none; -webkit-appearance: none;
-  background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: calc(100% - 12px) 11px, calc(100% - 8px) 11px; background-size: 4px 4px; background-repeat: no-repeat; }
+.inp.sm { height: 26px; font-size: var(--fs-sm); padding: 0 22px 0 var(--sp-2); width: auto; max-width: 170px; border-radius: var(--r-sm); }
+/* Native selects: the closed face is drawn as the kit's Select and Listbox draw it (a thin chevron in --muted), so a sheet that mixes the three reads as one. */
+select.inp, select.pf-pick { appearance: none; -webkit-appearance: none; cursor: default; padding-right: 28px;
+  background-image: linear-gradient(45deg, transparent calc(50% - .75px), var(--muted) calc(50% - .75px), var(--muted) calc(50% + .75px), transparent calc(50% + .75px)), linear-gradient(135deg, transparent calc(50% - .75px), var(--muted) calc(50% - .75px), var(--muted) calc(50% + .75px), transparent calc(50% + .75px));
+  background-size: 4.5px 4.5px; background-repeat: no-repeat; background-position: calc(100% - 14.5px) calc(50% + 1px), calc(100% - 10px) calc(50% + 1px); }
+select.inp.sm { padding-right: 24px; background-position: calc(100% - 12.5px) calc(50% + 1px), calc(100% - 8px) calc(50% + 1px); }
 
 .t-cf { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; min-width: 0; }
 .cf { font-size: 11.5px; color: var(--muted); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
