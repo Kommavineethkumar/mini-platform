@@ -6,7 +6,7 @@
 // The app keeps first claim: the listener is on the window in the bubble phase, so the app's own element and document
 // listeners run first, and a key the app took (`defaultPrevented`) is left alone, as the native menu leaves it alone in
 // the macOS window. A forwarded key is `preventDefault`ed, which also keeps the native menu from running it a second time.
-import { hyperCodeOf, isGlideChord, shellKeyOf } from "@mini/types/shellKeys";
+import { ALT_TAP_MS, CHROME_TICK_MS, chromeActOfKey, hyperCodeOf, isGlideChord, shellKeyOf } from "@mini/types/shellKeys";
 
 export interface ShellKeysTransport { post(type: string, payload: Record<string, unknown>): void }
 
@@ -78,6 +78,70 @@ export function installGlideKeys(t: ShellKeysTransport, doc: Document): () => vo
   return () => {
     win.removeEventListener("keydown", onDown, true);
     win.removeEventListener("keyup", onUp, true);
+    win.removeEventListener("blur", onBlur);
+  };
+}
+
+/** A text field: what a key press there types. */
+const inTextField = (t: EventTarget | null): boolean => {
+  const el = t as (Element & { isContentEditable?: boolean; type?: string }) | null;
+  if (!el || typeof el.tagName !== "string") return false;
+  if (el.isContentEditable) return true;
+  const tag = el.tagName.toUpperCase();
+  if (tag === "TEXTAREA") return true;
+  return tag === "INPUT" && !/^(button|checkbox|radio|range|color|file|submit|reset|image)$/i.test(el.type ?? "");
+};
+
+/**
+ * Chrome on demand (the shell's lab `labs.chromeond`): tell the shell that the person is typing or reading in this frame,
+ * so the band can step aside after a while of it. Installed only while the shell says the lab is on
+ * (`shell.chrome {watch: true}`) and removed when it says otherwise, so with the lab off nothing here listens.
+ *
+ * Only the kind leaves the frame, as `shell.busy {act}`: `type` or `read` at most once a second each (one message is one
+ * second of activity), and `f6` or `alt` when one of the band's ways back is pressed here (F6, or Alt tapped on its own).
+ * Never a key, a character, a position or anything on the page. Every listener is passive: nothing is prevented or
+ * stopped, so the app keeps every key and every scroll.
+ */
+export function installChromeWatch(t: ShellKeysTransport, doc: Document, now: () => number = Date.now): () => void {
+  const win = doc.defaultView;
+  if (!win) return () => {};
+  const last: Record<"type" | "read", number> = { type: -Infinity, read: -Infinity };
+  const tick = (act: "type" | "read") => {
+    const at = now();
+    if (at - last[act] < CHROME_TICK_MS) return;
+    last[act] = at;
+    t.post("shell.busy", { act });
+  };
+  /** When Alt went down on its own, until another key comes or it goes up. */
+  let altAt: number | null = null;
+  const onDown = (e: KeyboardEvent) => {
+    if (!e.isTrusted) return;
+    if (e.key === "Alt") { altAt = e.ctrlKey || e.metaKey || e.shiftKey || e.repeat ? null : now(); return; }
+    altAt = null;
+    if (e.key === "F6" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) { if (!e.repeat) t.post("shell.busy", { act: "f6" }); return; }
+    const act = chromeActOfKey(e, inTextField(e.target));
+    if (act) tick(act);
+  };
+  const onUp = (e: KeyboardEvent) => {
+    if (e.key !== "Alt") return;
+    const at = altAt;
+    altAt = null;
+    if (at !== null && now() - at <= ALT_TAP_MS) t.post("shell.busy", { act: "alt" });
+  };
+  const onScroll = () => tick("read");
+  const onBlur = () => { altAt = null; };
+  const opts = { capture: true, passive: true };
+  win.addEventListener("keydown", onDown, opts);
+  win.addEventListener("keyup", onUp, opts);
+  // The person's own scrolling only (the wheel, a finger), never a page that scrolls itself as output streams in.
+  win.addEventListener("wheel", onScroll, opts);
+  win.addEventListener("touchmove", onScroll, opts);
+  win.addEventListener("blur", onBlur);
+  return () => {
+    win.removeEventListener("keydown", onDown, opts);
+    win.removeEventListener("keyup", onUp, opts);
+    win.removeEventListener("wheel", onScroll, opts);
+    win.removeEventListener("touchmove", onScroll, opts);
     win.removeEventListener("blur", onBlur);
   };
 }

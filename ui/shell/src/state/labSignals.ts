@@ -111,3 +111,6 @@ export const labTabletRooms = signal(false);
 
 /** Say it, land it (labs.sayland): a thought said or typed on the paired phone lands in the right Room's Notes (or as an Agent draft), settled on the phone first. */
 export const labSayLand = signal(false);
+
+/** Chrome on demand (labs.chromeond): after sustained typing or reading in a pane, at that pane's pace, the top band settles into a seam; the window's buttons stay in a corner tab. */
+export const labChromeOnDemand = signal(false);

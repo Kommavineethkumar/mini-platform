@@ -38,7 +38,7 @@ import { clearLassoSelection, setLassoSelection, toShellRect } from "../state/la
 import type { FrameHandoff, HandoffInit } from "../state/popHandoff";
 import { announce, announceFromFrame, forgetFrameAnnouncer } from "../state/announce";
 import { readSettings } from "./settingsPush";
-import { labGlide, labPremended } from "../state/labSignals";
+import { labChromeOnDemand, labGlide, labPremended } from "../state/labSignals";
 import { ErrorState } from "../pages/common/ui";
 import { appCollabMode, forgetCollabStatus, recordCollabStatus, relayCollabLocal, scopeFor, setAppCollabMode, wireCollabRelay } from "../state/collabScope";
 
@@ -332,6 +332,8 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             post(reg.ctx, { type: "sidebar", visible: sidebarNow });
             // Glide's chord (lab `labs.glide`) is forwarded by the frame only while the lab is on; nothing is sent with it off.
             if (labGlide.peek()) post(reg.ctx, { type: "shell.chords", glide: true });
+            // Chrome on demand (lab `labs.chromeond`): the frame tells the shell it is being typed or read in only while the lab is on.
+            if (labChromeOnDemand.peek()) post(reg.ctx, { type: "shell.chrome", watch: true });
             post(reg.ctx, { type: "audience", audience: audienceNow });
             if (a.id === DASHBOARD_APP) { postToDashboard(); postDashWrite(); void postLibraryToDashboard(); }
           } catch (e) {
