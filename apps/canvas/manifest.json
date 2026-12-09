@@ -69,6 +69,13 @@
       "title": "Labs: Comments to the Agent",
       "description": "Comment on a shape and send it to the Agent now, queue it with others to send together, or add it to the Agent's chat. Queued comments stay on this device. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsReviewRound",
+      "type": "boolean",
+      "title": "Labs: Review round",
+      "description": "Review a board together like a live prototype: edit any shape right on the canvas in Inspect, and pin comments to the exact shape they are about. Everyone on the board sees the edits and comments. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "roles": ["desktop", "server"],

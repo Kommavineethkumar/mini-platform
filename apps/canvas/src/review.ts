@@ -1,0 +1,130 @@
+// Review round (Labs, Canvas setting `labsReviewRound`, off by default): review a board together the way a team reviews a
+// live prototype. Select any shape and edit it right on the canvas (Inspect), pin a comment to that exact shape instead of
+// only its frame, and (nextVersion.ts) have Mini's agent turn a frame's open comments into the frame's next version.
+//
+// Everything here is pure: what an Inspect edit may write, which frame holds a shape, and where comment markers sit.
+// Edits go through the canvas room like any other change, so they are undoable and everyone on the board sees them live.
+import { MAX_TEXT, FILLS, type DocOp, type Doc, type Fill, type Shape, type ShapeId, type ShapeKind, type Tree } from "./model";
+import type { FrameTally, ThreadView } from "./feedback";
+
+/** The Canvas app's own Labs switch (manifest setting `labsReviewRound`, off by default; also in Settings › Labs). */
+export const LABS_REVIEW_ROUND = "labsReviewRound";
+export const reviewRoundOn = (settings: Record<string, unknown> | undefined): boolean => settings?.[LABS_REVIEW_ROUND] === true;
+
+export const KIND_LABEL: Record<ShapeKind, string> = { rect: "Rectangle", ellipse: "Ellipse", text: "Text", frame: "Frame" };
+export const FILL_LABEL: Record<Fill, string> = {
+  neutral: "Neutral", accent: "Accent", ok: "Green", progress: "Blue", danger: "Red", private: "Purple", none: "None",
+};
+
+/** A shape as a person would name it: its kind, and for text its first line. */
+export function shapeName(s: Pick<Shape, "kind" | "text"> | undefined): string {
+  if (!s) return "a removed shape";
+  const line = s.kind === "text" ? (s.text?.trim().split("\n")[0] ?? "").slice(0, 40) : "";
+  return line ? `Text: ${line}` : KIND_LABEL[s.kind];
+}
+
+// ------------------------------------------------------------------ Inspect
+
+export type NumberField = "x" | "y" | "w" | "h" | "rot";
+export const NUMBER_FIELDS: readonly { field: NumberField; label: string; unit: string }[] = [
+  { field: "x", label: "X", unit: "px" }, { field: "y", label: "Y", unit: "px" },
+  { field: "w", label: "Width", unit: "px" }, { field: "h", label: "Height", unit: "px" },
+  { field: "rot", label: "Rotation", unit: "°" },
+];
+/** Bigger than any board anyone draws, small enough that a typo cannot throw a shape out of reach. */
+export const MAX_COORD = 1_000_000;
+export const MAX_SIZE = 100_000;
+
+export const toDegrees = (rad: number): number => Math.round((rad * 180) / Math.PI * 10) / 10;
+/** Degrees to radians, turned into (-180°, 180°] so a rotation always reads the short way round. */
+export function toRadians(deg: number): number {
+  let d = deg % 360;
+  if (d > 180) d -= 360;
+  if (d <= -180) d += 360;
+  return (d * Math.PI) / 180;
+}
+
+/** What a number field shows for a shape: rotation in degrees, the rest as stored. */
+export const fieldValue = (s: Shape, f: NumberField): number => (f === "rot" ? toDegrees(s.rot) : s[f]);
+
+/**
+ * The patch a typed number makes, or why it cannot be written. Positions and sizes are whole pixels, like every other
+ * write on the canvas; a size is at least 1; a rotation is typed in degrees.
+ */
+export function numberPatch(field: NumberField, raw: string): { patch: Partial<Shape> } | { problem: string } {
+  const text = raw.trim().replace(/(px|°|deg)$/i, "").trim();
+  if (!text) return { problem: "Type a number." };
+  const n = Number(text);
+  if (!Number.isFinite(n)) return { problem: "Type a number." };
+  if (field === "rot") return { patch: { rot: toRadians(n) } };
+  if (field === "w" || field === "h") {
+    if (n < 1) return { problem: "A size is at least 1 pixel." };
+    if (n > MAX_SIZE) return { problem: `A size is at most ${MAX_SIZE.toLocaleString("en-US")} pixels.` };
+    return { patch: { [field]: Math.round(n) } };
+  }
+  if (Math.abs(n) > MAX_COORD) return { problem: `A position is within ${MAX_COORD.toLocaleString("en-US")} pixels of the origin.` };
+  return { patch: { [field]: Math.round(n) } };
+}
+
+export function textPatch(text: string): { patch: Partial<Shape> } | { problem: string } {
+  return text.length > MAX_TEXT ? { problem: `Text is at most ${MAX_TEXT} characters.` } : { patch: { text } };
+}
+
+export const isFill = (v: unknown): v is Fill => typeof v === "string" && (FILLS as readonly string[]).includes(v);
+
+/** The value every shape shares, or `mixed` when they differ (what a field shows for a multiple selection). */
+export function shared<K extends keyof Shape>(shapes: readonly Shape[], key: K): Shape[K] | "mixed" | undefined {
+  if (!shapes.length) return undefined;
+  const first = (shapes[0] as Shape)[key];
+  return shapes.every((s) => s[key] === first) ? first : "mixed";
+}
+
+/** One update per shape that the patch would change: nothing is written for a shape that already has these values. */
+export function patchOps(doc: Doc, ids: readonly ShapeId[], patch: Partial<Shape>): DocOp[] {
+  const ops: DocOp[] = [];
+  for (const id of new Set(ids)) {
+    const s = doc.get(id);
+    if (!s) continue;
+    const changed = (Object.keys(patch) as (keyof Shape)[]).filter((k) => s[k] !== patch[k]);
+    if (!changed.length) continue;
+    const p: Record<string, unknown> = {};
+    for (const k of changed) p[k] = patch[k];
+    ops.push({ op: "update", id, patch: p as Partial<Shape> });
+  }
+  return ops;
+}
+
+// ------------------------------------------------------------------ comments pinned to a shape
+
+/** The frame a comment on `id` belongs to: the shape itself when it is a frame, else the nearest frame it sits in. */
+export function frameOf(doc: Doc, tree: Pick<Tree, "parents">, id: ShapeId): ShapeId | null {
+  if (doc.get(id)?.kind === "frame") return id;
+  const seen = new Set<ShapeId>();
+  for (let p = tree.parents.get(id); p && p !== "root" && !seen.has(p); p = tree.parents.get(p)) {
+    seen.add(p);
+    if (doc.get(p)?.kind === "frame") return p;
+  }
+  return null;
+}
+
+/** Where a thread's marker sits: on its pinned shape while that shape is on the canvas, else on its frame. */
+export const pinOf = (v: Pick<ThreadView, "value">, exists: (id: ShapeId) => boolean): ShapeId =>
+  v.value.shape && exists(v.value.shape) ? v.value.shape : v.value.frame;
+
+/** `tally` (feedback.ts), with threads pinned to a shape counted on that shape. */
+export function pinTally(views: readonly ThreadView[], exists: (id: ShapeId) => boolean): Map<ShapeId, FrameTally> {
+  const out = new Map<ShapeId, FrameTally>();
+  for (const v of views) {
+    if (v.orphan) continue;
+    const at = pinOf(v, exists), t = out.get(at) ?? { open: 0, total: 0 };
+    t.total++;
+    if (v.pending || !v.value.resolved) t.open++;
+    out.set(at, t);
+  }
+  return out;
+}
+
+/** The threads whose marker is on `id`: for a frame, the ones on the frame itself; for a shape, the ones pinned to it. */
+export function threadsAt(views: readonly ThreadView[], id: ShapeId, exists: (id: ShapeId) => boolean): ThreadView[] {
+  return views.filter((v) => !v.orphan && pinOf(v, exists) === id);
+}
