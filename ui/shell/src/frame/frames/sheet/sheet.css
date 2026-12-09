@@ -212,11 +212,17 @@
 }
 :root[data-frame="sheet"] .mt-bar[data-dock="top"] { bottom: auto; top: 18px; }
 :root[data-frame="sheet"] .mt-tray {
-  position: absolute; left: -38px; top: 0; display: flex; align-items: center; width: 120px; height: 64px; padding: 0 0 0 11px; border: 0; border-radius: 32px;
-  background: var(--x-tray); box-shadow: var(--mt-tray-shadow); cursor: grab; touch-action: none;
+  /* The button is the part that shows (38px left of the bar) plus 6px of the bar's own padding, still short of the first key at 8px; the pill goes on under the bar, drawn by ::before, so the
+     button's box never overlaps the bar's first key. */
+  position: absolute; left: -38px; top: 0; display: flex; align-items: center; width: 44px; height: 64px; padding: 0 0 0 11px; border: 0; border-radius: 32px 0 0 32px;
+  background: none; cursor: grab; touch-action: none; isolation: isolate;
+}
+:root[data-frame="sheet"] .mt-tray::before {
+  content: ""; position: absolute; z-index: -1; left: 0; top: 0; width: 120px; height: 64px; border-radius: 32px; background: var(--x-tray); box-shadow: var(--mt-tray-shadow); pointer-events: none;
 }
 :root[data-frame="sheet"] .mt-tray:active { cursor: grabbing; }
-:root[data-frame="sheet"] .mt-tray:focus-visible { outline: 2px solid var(--x-lit); outline-offset: 2px; }
+:root[data-frame="sheet"] .mt-tray:focus-visible { outline: none; }
+:root[data-frame="sheet"] .mt-tray:focus-visible::before { outline: 2px solid var(--x-lit); outline-offset: 2px; }
 /* The dot grip: two columns of three. */
 :root[data-frame="sheet"] .mt-dots {
   display: block; width: 20px; height: 30px; background: radial-gradient(circle, var(--x-grip) 0 2.3px, transparent 2.9px) 0 0 / 10px 10px;
@@ -331,8 +337,8 @@
   :root[data-frame="sheet"] .mt-under::before, :root[data-frame="sheet"] .mt-sheet::before { display: none; }
   :root[data-frame="sheet"] .mt-under, :root[data-frame="sheet"] .mt-sheet { background: Canvas; }
   :root[data-frame="sheet"] .mt-sheet { border: 1px solid CanvasText; box-shadow: none; }
-  :root[data-frame="sheet"] .mt-body, :root[data-frame="sheet"] .mt-tray, :root[data-frame="sheet"] .mt-list, :root[data-frame="sheet"] .mt-key { border: 1px solid CanvasText; box-shadow: none; }
-  :root[data-frame="sheet"] .mt-body, :root[data-frame="sheet"] .mt-tray { background: Canvas; }
+  :root[data-frame="sheet"] .mt-body, :root[data-frame="sheet"] .mt-tray::before, :root[data-frame="sheet"] .mt-list, :root[data-frame="sheet"] .mt-key { border: 1px solid CanvasText; box-shadow: none; }
+  :root[data-frame="sheet"] .mt-body, :root[data-frame="sheet"] .mt-tray::before { background: Canvas; }
   :root[data-frame="sheet"] .mt-lit { background: Highlight; forced-color-adjust: none; }
   :root[data-frame="sheet"] .mt-app[aria-current="true"] { color: HighlightText; }
   :root[data-frame="sheet"] .mt-row[aria-current="true"] { border: 1px solid Highlight; box-shadow: none; }
