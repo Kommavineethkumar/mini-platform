@@ -63,7 +63,7 @@ it("saves current Portal project fields once and ignores a canceled editor", asy
   await act(() => render(h(ProjectSheet, { row, initialTab: "updates", tasks: [], today: "2026-12-08", onClose: () => {}, onChanged: async () => {} }), root));
   const button = (label: string) => {
     const found = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
-    if (!found) throw new Error("Missing " + label);
+    if (!found) throw new Error(`Missing ${label}`);
     return found;
   };
   const type = (value: string) => {
