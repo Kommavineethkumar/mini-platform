@@ -18,7 +18,7 @@ import { EFFORT_INFO, effortFor } from "./effort";
 import { IMAGE_ACCEPT, IMAGE_ERRORS, dragHasFiles, imageFiles, imageSrc } from "./images";
 import { lazyModule } from "./lazy";
 import { ContextStrip, DictateButton, Listening, NowStrip, ToolChips, useDictation, useShades } from "./Shades";
-import { runningPlaceholder } from "./shades";
+import { runningPlaceholder } from "./shadesModel";
 import { PortholeCard, usePorthole } from "./Porthole";
 
 /** The context review above the composer, fetched when a review is first shown: a chat without one never loads it. */

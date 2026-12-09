@@ -10,7 +10,7 @@ import { answerQuestion, inShell, reviewRequest } from "./askBridge";
 import { openRequests } from "./common";
 import type { Controller, UiState } from "./controller";
 import { crewColor, crewOn } from "../core/crew";
-import { afterword, crewLine, dictationError, elapsed, endLine, latestRunId, nowLine, recognitionCtor, shadesOn, stepById, withDictation, type CrewLine, type Recognition, type RecognitionCtor } from "./shades";
+import { afterword, crewLine, dictationError, elapsed, endLine, latestRunId, nowLine, recognitionCtor, shadesOn, stepById, withDictation, type CrewLine, type Recognition, type RecognitionCtor } from "./shadesModel";
 
 /** The lab's switch, followed live (a fake controller in a test, or an older SDK, reads as off). */
 export function useShades(c: Controller): boolean {

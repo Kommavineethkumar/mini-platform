@@ -4,7 +4,7 @@
 import { Button, Icon, IconButton, Pill, Popover, ToastStack } from "@mini/kit";
 import { useEffect, useState } from "preact/hooks";
 import type { Controller } from "./controller";
-import { undoable, type ReplayPreview } from "./replay";
+import { undoable, type ReplayPreview } from "./replayModel";
 import type { UiState } from "./uiState";
 
 const OP: Record<string, [string, "agent" | "warn" | "neutral"]> = { restore: ["Restore", "agent"], delete: ["Remove", "warn"], skip: ["Skip", "neutral"] };

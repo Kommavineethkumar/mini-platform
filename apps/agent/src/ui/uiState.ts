@@ -223,7 +223,7 @@ export type StartedRun = Pick<RunSummary, "id" | "conversationId" | "title" | "s
 
 export interface UiState {
   /** Replay (labs): the last "Rewind to here", which "Undo rewind" can take back until the next message is sent. */
-  replayUndo?: import("./replay").ReplayUndo;
+  replayUndo?: import("./replayModel").ReplayUndo;
   /** The open context review, if any (Prompt 35). */
   contextReview?: ContextReviewState;
   schedules?: import("../core/types").ChatSchedule[];
