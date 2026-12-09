@@ -138,6 +138,10 @@ export interface ToolbarSuggestion {
   tabId?: string;
   /** What Tab completes the field to. */
   complete?: string;
+  /** A short note the row wears at its end ("2 changes since Tue"), with the sentence a screen reader and a hover get. */
+  note?: { text: string; title: string };
+  /** The row a plain Enter opens while the highlight has not been moved (otherwise Enter goes with the typed words). */
+  enter?: boolean;
 }
 
 // ---------------------------------------------------------------- validation
@@ -261,6 +265,10 @@ export function parseSuggestions(raw: unknown): ToolbarSuggestion[] {
     if (r.top === true) row.top = true;
     const tabId = str(r.tabId, TOOLBAR_LIMITS.id); if (tabId) row.tabId = tabId;
     const complete = str(r.complete, TOOLBAR_LIMITS.url); if (complete) row.complete = complete;
+    const n = r.note && typeof r.note === "object" ? (r.note as Record<string, unknown>) : null;
+    const noteText = n ? str(n.text, 40) : undefined;
+    if (noteText) row.note = { text: noteText, title: str(n?.title, TOOLBAR_LIMITS.text) || noteText };
+    if (r.enter === true && !out.some((o) => o.enter)) row.enter = true;
     out.push(row);
   }
   return out;

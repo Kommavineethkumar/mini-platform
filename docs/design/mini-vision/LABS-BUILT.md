@@ -10,7 +10,7 @@ Why these four: they are ranks 1 to 4 of the final top ten (Stain, Visible hands
 | Visible hands | Browser app setting `labsHands` | Browser, while the Agent drives a page (native and off-screen pages) | Off: the engine layer is checked in a real Linux window (`examples/hands_window.rs`); not yet seen with the Agent driving, or on macOS |
 | Kin | Core setting `labs.kin` | Sidebar, Rooms layout | **On** |
 | Change it by pointing | Core setting `labs.point` | Palette: "Change it by pointing" | **On** |
-| Change it by pointing, in place | Core setting `labs.pointlive` | The pointing panel on a part inside an app | Off: changes an app's settings from a new place; not yet seen in a running Mini |
+| Change it by pointing, in place | Core setting `labs.pointlive` | The pointing panel on a part inside an app | Off: changes an app's settings from a new place. Seen in a running Mini (`tools/e2e/labs-pr106.e2e.mjs`): Notes' sort saved and undone in place, the Agent's settings a link. Open: Undo puts back the value it remembered without checking what is saved now, and only the Agent is held back, so other apps' permission-like switches change in place too |
 | Passing paper | Core setting `labs.paper` | A pane's View options: "Pass this pane…" and "What crossed"; a lent pane's band | Off: passes to people are a preview; passes between rooms are real but not yet seen in a running Mini |
 | Customs | Core setting `labs.customs` | The Agent's memory, inside a room | Off: wall built; needs a check in a running Mini |
 | What it can touch | Core setting `labs.touch` | Installing or updating an app; an app's Library page | **On** |

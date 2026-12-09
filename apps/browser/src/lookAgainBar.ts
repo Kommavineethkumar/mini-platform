@@ -9,7 +9,7 @@
 // What was looked up is dropped each time the field gains focus, so a list never shows a count from before the last look.
 import { signal } from "@preact/signals";
 import { mayKeep, normalisePageUrl, pendingChanges, snapshotKey } from "./core/lookAgain";
-import { BAR_LOOKUPS, barKey, type BarChange } from "./core/lookAgainBar";
+import { BAR_LOOKUPS, barCount, barKey, rowMayCarry, type BarChange } from "./core/lookAgainBar";
 import { markablePassages } from "./core/lookAgainMarks";
 import type { Tab } from "./core/types";
 import { lookAgainOn, neverHosts, noteFor, openChanges, snapshots } from "./lookAgain";
@@ -44,6 +44,23 @@ export function resetBarChanges(): void {
   if (Object.keys(found.peek()).length) found.value = {};
 }
 
+/** One page's unseen changes from what Look again keeps for it (one local read), or null for none. */
+async function readChange(url: string, profile: string | undefined): Promise<BarChange | null> {
+  const s = await snapshots().read(url, profile);
+  if (!s) return null;
+  const mk = `${snapshotKey(url, profile)}:${s.latest.at}:${s.prev?.seen ?? 0}:${s.pending ? 1 : 0}:${s.streak ?? 0}`;
+  const hit = memo.get(mk);
+  if (hit !== undefined) return hit;
+  const p = pendingChanges(s);
+  const c = p ? { since: p.since, added: p.added, removed: p.removed, changed: p.changed } : null;
+  if (memo.size >= MEMO_MAX) {
+    const oldest = memo.keys().next().value;
+    if (oldest !== undefined) memo.delete(oldest);
+  }
+  memo.set(mk, c);
+  return c;
+}
+
 /** Look up the unseen changes of up to BAR_LOOKUPS rows' pages, in the field tab's profile. Each is one local read. */
 export function lookUpBarChanges(urls: readonly string[], tab: FieldTab): void {
   if (!lookAgainOn.peek() || !fieldMay(tab)) return;
@@ -54,22 +71,7 @@ export function lookUpBarChanges(urls: readonly string[], tab: FieldTab): void {
     const k = barKey(url, profile);
     if (k in found.peek() || ask.has(k)) continue;
     ask.add(k);
-    void snapshots().read(url, profile).then((s) => {
-      let c: BarChange | null = null;
-      if (s) {
-        const mk = `${snapshotKey(url, profile)}:${s.latest.at}:${s.prev?.seen ?? 0}:${s.pending ? 1 : 0}:${s.streak ?? 0}`;
-        const hit = memo.get(mk);
-        if (hit !== undefined) c = hit;
-        else {
-          const p = pendingChanges(s);
-          c = p ? { since: p.since, added: p.added, removed: p.removed, changed: p.changed } : null;
-          if (memo.size >= MEMO_MAX) {
-            const oldest = memo.keys().next().value;
-            if (oldest !== undefined) memo.delete(oldest);
-          }
-          memo.set(mk, c);
-        }
-      }
+    void readChange(url, profile).then((c) => {
       if (r !== round || !lookAgainOn.peek()) return;
       found.value = { ...found.peek(), [k]: c };
     }).catch(() => {}).finally(() => ask.delete(k));
@@ -91,6 +93,32 @@ export function tabChangeFor(tabId: string | undefined, field: FieldTab): BarCha
   if (!t || t.private || t.agent) return undefined;
   const n = noteFor(t);
   return n && !n.seen ? { since: n.since, added: n.added, removed: n.removed, changed: n.changed } : undefined;
+}
+
+/** How long the band's rows wait for their counts: the rows are not held back by a slow read. */
+const BAND_WAIT_MS = 200;
+
+/**
+ * The same counts for the rows the shell's top band draws while it carries the bar (the in-pane field, and so its chips, stepped
+ * aside): by row index, the unseen changes of each row that may wear a chip. Read now rather than through `found`, because the
+ * band asks once per keystroke and shows what that answer holds. Empty with the switch off, or for a private or Agent tab.
+ */
+export async function bandRowChanges(rows: readonly { kind: string; url: string; tabId?: string }[], tab: FieldTab): Promise<Map<number, BarChange>> {
+  const out = new Map<number, BarChange>();
+  if (!lookAgainOn.peek() || !fieldMay(tab)) return out;
+  const profile = tab.profile;
+  const reads: Promise<void>[] = [];
+  let asked = 0;
+  rows.forEach((r, i) => {
+    if (!rowMayCarry(r.kind)) return;
+    if (r.kind === "tab") { const c = tabChangeFor(r.tabId, tab); if (c) out.set(i, c); return; }
+    const url = keptAddress(r.url);
+    if (!url || asked >= BAR_LOOKUPS) return;
+    asked++;
+    reads.push(readChange(url, profile).then((c) => { if (c && barCount(c) > 0) out.set(i, c); }).catch(() => {}));
+  });
+  if (reads.length) await Promise.race([Promise.all(reads), new Promise((ok) => setTimeout(ok, BAND_WAIT_MS))]);
+  return lookAgainOn.peek() ? new Map(out) : new Map();
 }
 
 /** After switching to an open tab from its row: open its diff and mark the changes, as Look again does. Answers whether it did. */

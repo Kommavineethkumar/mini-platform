@@ -66,7 +66,8 @@ import { lensLabel, lensOn, lensView } from "../lens";
 import { PageActions } from "./PageActions";
 import { LookAgainChip, LookAgainPanel, ReloadControl, lookingText } from "./LookAgain";
 import { dismissLookAgain, openAtChange, reloadOrLookAgain } from "../lookAgainReload";
-import { showTabChanges } from "../lookAgainBar";
+import { bandRowChanges, showTabChanges } from "../lookAgainBar";
+import { barChipText, barChipTitle, opensAtChange } from "../core/lookAgainBar";
 import { changePanel, closeChanges, dismissPlaceReturn, hasKeptReading, lookingAgainFor, noteFor, openChanges, placeReturnFor } from "../lookAgain";
 import { changeLabel } from "../core/lookAgain";
 import { returnLabel, returnQuietText } from "../core/lookAgainPlace";
@@ -134,7 +135,7 @@ export const mainMounted = new Promise<void>((resolve) => { markMounted = resolv
 export function Main() {
   const omni = useRef<OmniApi | null>(null);
   const commandRef = useRef<(name: string) => void>(() => {});
-  const toolbarRef = useRef<{ item(id: string, anchor: unknown): Promise<void>; suggest(text: string): { rows: unknown[] }; commit(a: { text: string; row: unknown; alt: boolean; meta: boolean }): void }>({ item: async () => {}, suggest: () => ({ rows: [] }), commit: () => {} });
+  const toolbarRef = useRef<{ item(id: string, anchor: unknown): Promise<void>; suggest(text: string): Promise<{ rows: unknown[] }>; commit(a: { text: string; row: unknown; alt: boolean; meta: boolean }): Promise<void> }>({ item: async () => {}, suggest: async () => ({ rows: [] }), commit: async () => {} });
   const shortcutRef = useRef<(e: KeyboardEvent) => void>(() => {});
   const [menu, setMenu] = useState<Menu>(null);
   const [pageMenu, setPageMenu] = useState<PageMenu | null>(null);
@@ -255,7 +256,7 @@ export function Main() {
     const offHosted = mini.handle("toolbar.hosted", async (a: { on?: boolean; tabs?: boolean }) => { hostedBar.value = { on: !!a?.on, tabs: !!a?.tabs }; return { ok: true }; });
     const offTbItem = mini.handle("toolbar.item", async (a: { id?: string; anchor?: unknown }) => { await toolbarRef.current.item(String(a?.id ?? ""), a?.anchor); return { ok: true }; });
     const offTbSuggest = mini.handle("toolbar.suggest", async (a: { text?: string }) => toolbarRef.current.suggest(String(a?.text ?? "")));
-    const offTbCommit = mini.handle("toolbar.commit", async (a: { text?: string; row?: unknown; alt?: boolean; meta?: boolean }) => { toolbarRef.current.commit({ text: String(a?.text ?? ""), row: a?.row ?? null, alt: !!a?.alt, meta: !!a?.meta }); return { ok: true }; });
+    const offTbCommit = mini.handle("toolbar.commit", async (a: { text?: string; row?: unknown; alt?: boolean; meta?: boolean }) => { await toolbarRef.current.commit({ text: String(a?.text ?? ""), row: a?.row ?? null, alt: !!a?.alt, meta: !!a?.meta }); return { ok: true }; });
     const offReader = mini.handle("browser.reader.toggle.v1", async () => { commandRef.current("browser.reader"); return { toggled: true }; });
     // open.url (CONTRACT § 3.8): the shell opens this view with `{intent, data}`, or hands it to the running one.
     // A link that names a project opens in that project's profile, or asks; never in another profile's accounts.
@@ -619,8 +620,15 @@ export function Main() {
   }, [placeBack?.seq, placeBack?.state]);
   const suggestFor = (text: string) => (text.trim() ? suggest(text, { tabs: tabs.value.tabs.filter((t) => !t.agent && !t.snoozedUntil && t.private === !!tab?.private), history: historyFor(history.value, tab), bookmarks: bookmarks.value.items, engine: settings.value.searchEngine, currentTab: tab?.id }) : []);
   toolbarRef.current = {
-    suggest: (text) => ({ rows: suggestionRows(text, suggestFor(text)) }),
-    commit: ({ text, row, alt, meta }) => {
+    // Labs, Look again: the band's rows wear the same "2 changes since Tue" as this view's own field, which stepped aside for it.
+    suggest: async (text) => {
+      const found = suggestFor(text);
+      const now = Date.now();
+      const notes = new Map([...(await bandRowChanges(found, tab))].map(([i, c]) => [i, { text: barChipText(c, now), title: barChipTitle(c, now) }]));
+      // The row a plain Enter would open, so the band's footer only promises "open at the change" when Enter does that.
+      return { rows: suggestionRows(text, found, notes, enterPick(text, found, 0, false, settings.value.searchEngine)) };
+    },
+    commit: async ({ text, row, alt, meta }) => {
       const r = row && typeof row === "object" ? (row as Record<string, unknown>) : null;
       const given = r && typeof r.url === "string" && typeof r.kind === "string"
         ? { kind: r.kind as "tab" | "bookmark" | "history" | "url" | "search", title: String(r.title ?? ""), url: r.url, label: String(r.label ?? ""), score: 0, tabId: typeof r.tabId === "string" ? r.tabId : undefined }
@@ -628,7 +636,11 @@ export function Main() {
       const pick = given ?? enterPick(text, suggestFor(text), 0, false, settings.value.searchEngine);
       const c = resolveCommit(text, pick, { alt, meta }, settings.value.searchEngine, tab?.id);
       if (!c) return;
-      if (c.kind === "ask") ask(text.trim()); else if (c.kind === "switch") void activate(c.tabId); else if (c.beside) beside(c.url); else go(c.url);
+      // Read again here rather than trusting a note on the row: what opens at the change is what Mini holds now.
+      const at = !!pick && c.kind !== "ask" && opensAtChange((await bandRowChanges([pick], tab)).get(0), { alt, meta });
+      if (c.kind === "ask") ask(text.trim());
+      else if (c.kind === "switch") void activate(c.tabId).then(() => { if (at) showTabChanges(c.tabId); });
+      else if (c.beside) beside(c.url); else go(c.url, at);
     },
     item: async (id, anchor) => {
       const pop = (kind: NonNullable<Menu>["kind"], width: number) => setMenu({ kind, ...popupAt(anchor, width, innerWidth) });
