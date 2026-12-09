@@ -34,7 +34,7 @@ describe("Settings › Appearance › Text size", () => {
     expect(selected()).toBe("Default");
     // A Setting is a row of [title and sub] and the control: the title is the first line of the first block.
     const rows = [...root.querySelectorAll(".set-row")].map((r) => r.querySelector(".ti")?.textContent?.replace(/\?$/, ""));
-    expect(rows.slice(0, 4)).toEqual(["Look", "Theme", "Motion", "Text size"]);
+    expect(rows.slice(0, 5)).toEqual(["Look", "Glass on this machine", "Theme", "Motion", "Text size"]);
   });
 
   it("scales Mini's text at once and keeps the choice on this device", async () => {

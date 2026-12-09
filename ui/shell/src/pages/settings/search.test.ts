@@ -96,7 +96,7 @@ describe("the row index matches the section files", () => {
 const ROW_ALIASES: Record<string, string[]> = {
   voice: ["voice-install", "voice-wake", "voice-after"],
   // The Liquid Glass rows exist only once Liquid Glass is picked, so their words lead to the Look row that picks it.
-  appearance: ["glass-wallpaper", "glass-style", "glass-clarity", "glass-tint", "glass-tint-strength", "glass-motion", "glass-reflection", "glass-rim", "glass-sheen", "glass-bloom", "glass-angle", "glass-follow"],
+  appearance: ["glass-wallpaper", "glass-style", "glass-clarity", "glass-fog", "glass-contrast", "glass-tint", "glass-tint-strength", "glass-motion", "glass-reflection", "glass-rim", "glass-sheen", "glass-bloom", "glass-angle", "glass-follow"],
   engine: [],
   diagnostics: [],
   agents: [],
