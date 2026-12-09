@@ -45,6 +45,10 @@ body { background: var(--ground); overflow: hidden; }
 .step.running .sicon, .step.waiting .sicon { color: var(--agent); }
 .step.denied .t, .step.error .t { color: var(--danger-ink); }
 .step-detail { margin: var(--sp-05) 0 var(--sp-15) 30px; display: flex; flex-direction: column; gap: var(--sp-15); }
+/* The mark left after a permission (TRUST-SPEC.md 5.9): the step ran under a line in the Trust ledger. Lined up with the step's title. */
+.step-mark { margin: 0 0 var(--sp-1) calc(var(--sp-6) + var(--sp-15)); }
+.step-mark .lnk { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--muted); text-decoration: none; font-size: var(--fs-sm); }
+.step-mark .lnk:hover { color: var(--link); text-decoration: underline; }
 .result { background: var(--raised); border-radius: var(--r-md); box-shadow: var(--canvas-shadow); padding: var(--sp-2) var(--sp-25); font-size: var(--fs-sm); max-height: 220px; overflow: auto; }
 .result pre { margin: 0; font-family: var(--mono); font-size: 11.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .result .k { color: var(--muted); }

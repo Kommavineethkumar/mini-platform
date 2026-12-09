@@ -216,11 +216,46 @@ describe("legacy yeses (step 13)", () => {
     expect(root.textContent).toContain("Mini could not save that rule.");
   });
 
+  it("never remakes a legacy yes with limits, since the rules API can't carry them, and leaves its Strike", async () => {
+    lines = [{ ...legacy("a"), constraints: { agent: "ag_1" } }];
+    await mount();
+    expect(button("Give them 30 days")).toBeUndefined();
+    expect(button("Keep 30 days")).toBeUndefined();
+    expect(button("Strike")).toBeDefined();
+    expect(root.querySelector(".tl-banner")!.textContent).toContain("Strike any you don't need.");
+    expect(createRule).not.toHaveBeenCalled();
+  });
+
   it("has no bulk button when no line is legacy", async () => {
     lines = [line({ expiresAt: Date.now() + 40 * DAY, status: "active" })];
     await mount();
     expect(button("Give them 30 days")).toBeUndefined();
     expect(button("Keep 30 days")).toBeUndefined();
+  });
+});
+
+describe("a link to one line (the mark left after a permission, spec 5.9)", () => {
+  const mountAt = async (focusLine: string) => {
+    act(() => { render(h(TrustLedger, { rules: [], orgNameOf: () => undefined, reload: () => {}, toast, focusLine }), root); });
+    await flush(); await flush(); await flush();
+  };
+
+  it("shows the line the step ran under, opened and focused", async () => {
+    lines = [line(), line({ id: "rule:r2", ref: { store: "rule", id: "r2" }, action: "notes.edit.v1", expiresAt: Date.now() + 40 * DAY, status: "active" })];
+    await mountAt("rule:r2");
+    const row = root.querySelector<HTMLElement>("#tl-line-rule_r2")!;
+    expect(row.classList.contains("lit")).toBe(true);
+    expect(document.activeElement).toBe(row);
+    expect(row.querySelector(".tl-details")).not.toBeNull();
+    expect(root.querySelector("#tl-line-rule_r1")!.classList.contains("lit")).toBe(false);
+    expect(said()).toMatch(/^This is the yes that allowed it: /);
+  });
+
+  it("says so when the line is no longer listed", async () => {
+    lines = [line()];
+    await mountAt("rule:gone");
+    expect(root.querySelector(".tl-row.lit")).toBeNull();
+    expect(said()).toBe("That yes is no longer in the ledger. It may have ended or been struck.");
   });
 });
 

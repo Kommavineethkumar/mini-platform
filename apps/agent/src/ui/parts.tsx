@@ -9,7 +9,7 @@ import { useEffect, useReducer, useState } from "preact/hooks";
 import type { FanoutChild, Mode, Run, Source, Step } from "../core/types";
 import { AskCard, RequestCard, RiskPill } from "./AskCard";
 import { pieceState, starterLive, type StartedState } from "./bots/startedWork";
-import { dur, kTokens, openInEditor, openModelSettings, openRun } from "./common";
+import { dur, kTokens, openInEditor, openModelSettings, openRun, openView } from "./common";
 import type { Controller } from "./controller";
 import { copyText, replyText } from "./copy";
 import { crewOn } from "../core/crew";
@@ -22,6 +22,7 @@ import { Markdown } from "./markdown";
 import { PlanCard, ReviewCard } from "./PlanReviewCards";
 import { exploreCounts, familySummary, groupSegments, groupSteps, stepFamily, stepsSpan, truncationLabel, type StepGroup } from "./run/model";
 import { LiveDur, RunClock, isLiveRun } from "./run/RunClock";
+import { ledgerParams, markWords, useTrustMarks, type TrustMark } from "./trustMark";
 
 export { TodoList, TodoStrip, attIcon, dur, kTokens, openInEditor, openModelSettings, openRequests, openRun, openView, toast, todoProgress, useCtl } from "./common";
 export { chatMarkdown, runMarkdown } from "./export";
@@ -404,7 +405,23 @@ const VIRTUAL_LABEL: Record<NonNullable<Step["virtual"]>, string> = { delegate: 
  * One step, the same wherever it is shown (the thread, the run view, a sub-agent's card): edits with their diff,
  * commands, MCP calls, reads, the loop's own tools, sub-agents and fan-outs. `trace` shows a sub-agent's every step.
  */
-export function StepRow({ step, compact, c, trace }: { step: Step; compact?: boolean; c?: Controller; trace?: boolean }) {
+/**
+ * The mark left after a permission (TRUST-SPEC.md 5.9): the step ran under a line in the Trust ledger, with no card. A press
+ * opens that line in Settings.
+ */
+export function TrustMarkRow({ mark, c }: { mark: TrustMark; c: Controller }) {
+  const words = markWords(mark);
+  return (
+    <div class="step-mark">
+      <button type="button" class="lnk" aria-label={`${words}. Open it in the Trust ledger`} title="Open it in the Trust ledger"
+        onClick={() => openView(c, { app: "core", view: "settings", params: ledgerParams(mark) })}>
+        <Icon name="shield" size={11} />{words}
+      </button>
+    </div>
+  );
+}
+
+export function StepRow({ step, compact, c, trace, mark }: { step: Step; compact?: boolean; c?: Controller; trace?: boolean; mark?: TrustMark }) {
   const [open, setOpen] = useState(false);
   const family = stepFamily(step);
   const fanout = step.virtualKind === "fanout" || !!step.children?.length;
@@ -433,6 +450,7 @@ export function StepRow({ step, compact, c, trace }: { step: Step; compact?: boo
         {!compact && step.status === "running" && <span class="muted"><LiveDur from={step.startedAt} live /></span>}
         <span class="a">{compact ? shortAction(step.action).split(".").pop() : fanout ? "parallel" : step.virtual ? VIRTUAL_LABEL[step.virtual] : step.action}</span>
       </button>
+      {!compact && mark && c && <TrustMarkRow mark={mark} c={c} />}
       {!compact && fanout && (crewOn(c?.mini.settings) ? <CrewCard step={step} c={c} /> : <FanoutCard step={step} c={c} />)}
       {!compact && !fanout && family === "subagent" && <SubagentCard step={step} sub={sub} c={c} all={trace} />}
       {!compact && step.customs && <CustomsStopRow step={step} c={c} />}
@@ -450,7 +468,7 @@ export function StepRow({ step, compact, c, trace }: { step: Step; compact?: boo
 }
 
 /** Consecutive reads as one line ("Explored 5 files, 2 searches · 1.8 s") that opens to the reads themselves. */
-export function ExploreBatch({ steps, c, compact }: { steps: Step[]; c?: Controller; compact?: boolean }) {
+export function ExploreBatch({ steps, c, compact, marks }: { steps: Step[]; c?: Controller; compact?: boolean; marks?: ReadonlyMap<string, TrustMark> }) {
   const [open, setOpen] = useState(false);
   const live = steps.some((s) => s.status === "running");
   const counts = exploreCounts(steps) || `${steps.length} reads`;
@@ -462,18 +480,18 @@ export function ExploreBatch({ steps, c, compact }: { steps: Step[]; c?: Control
         <span class="muted num">· {live ? <LiveDur from={Math.min(...steps.map((s) => s.startedAt))} live /> : dur(stepsSpan(steps, Date.now()))}</span>
         <Icon name={open ? "down" : "right"} size={10} />
       </button>
-      {open && <div class="explore-body">{steps.map((s) => <StepRow key={s.id} step={s} compact={compact} c={c} />)}</div>}
+      {open && <div class="explore-body">{steps.map((s) => <StepRow key={s.id} step={s} compact={compact} c={c} mark={marks?.get(s.id)} />)}</div>}
     </div>
   );
 }
 
-/** Steps in order, reads batched; everything else is a row of its own. */
-export function StepList({ steps, groups, c, compact, trace }: { steps: Step[]; groups?: StepGroup[]; c?: Controller; compact?: boolean; trace?: boolean }) {
+/** Steps in order, reads batched; everything else is a row of its own. `marks` are the steps that ran under a Trust line. */
+export function StepList({ steps, groups, c, compact, trace, marks }: { steps: Step[]; groups?: StepGroup[]; c?: Controller; compact?: boolean; trace?: boolean; marks?: ReadonlyMap<string, TrustMark> }) {
   return (
     <>
       {(groups ?? groupSteps(steps)).map((g) => g.kind === "explore"
-        ? <ExploreBatch key={`x:${g.steps[0]!.id}`} steps={g.steps} c={c} compact={compact} />
-        : <StepRow key={g.step.id} step={g.step} compact={compact} c={c} trace={trace} />)}
+        ? <ExploreBatch key={`x:${g.steps[0]!.id}`} steps={g.steps} c={c} compact={compact} marks={marks} />
+        : <StepRow key={g.step.id} step={g.step} compact={compact} c={c} trace={trace} mark={marks?.get(g.step.id)} />)}
     </>
   );
 }
@@ -487,6 +505,7 @@ export function StepsBlock({ steps, groups, run, c, compact }: { steps: Step[]; 
   const open = compact || (chosen ?? true);
   const families = familySummary(steps);
   const live = steps.some((s) => s.status === "running" || s.status === "waiting");
+  const marks = useTrustMarks(c.mini?.activity, run.id, steps);
   return (
     <div class="steps" role="group" aria-label={`${steps.length} steps`}>
       {!compact && (
@@ -501,7 +520,7 @@ export function StepsBlock({ steps, groups, run, c, compact }: { steps: Step[]; 
         </div>
       )}
       {open
-        ? <StepList steps={steps} groups={groups} c={c} compact={compact} />
+        ? <StepList steps={steps} groups={groups} c={c} compact={compact} marks={marks} />
         // Closed, a picture the agent made still shows: it is the result, not a detail.
         : steps.filter((s) => s.status === "ok" && isImage(s.output)).map((s) => <div key={s.id} class="step-detail"><ResultView value={s.output} /></div>)}
     </div>

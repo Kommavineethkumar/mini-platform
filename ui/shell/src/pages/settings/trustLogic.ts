@@ -434,6 +434,12 @@ export function exportCsv(lines: TrustLine[]): string {
 /** The file name for an export made on `now`'s day: `mini-trust-2026-12-09.json`. */
 export const exportName = (now: number, ext: "json" | "csv"): string => `mini-trust-${new Date(now).toISOString().slice(0, 10)}.${ext}`;
 
+/** The element id of a line's row, so a link from a step ("the mark left after a permission", spec 5.9) can open it. */
+export const ledgerRowId = (lineId: string): string => `tl-line-${lineId.replace(/[^A-Za-z0-9_-]/g, "_")}`;
+
+/** What the ledger says when a link names a line it no longer lists. */
+export const GONE_LINE = "That yes is no longer in the ledger. It may have ended or been struck.";
+
 // ---------------------------------------------------------------- Legacy yeses (spec 6.11 "Never", step 13)
 
 /** Days a legacy yes gets when the person keeps it (spec 6.11: "Keep 30 days", "Set all to 30 days"). */
@@ -442,6 +448,15 @@ export const LEGACY_KEEP_DAYS = 30;
 /** A local yes made before yeses had an end, as the read model marks it. Nothing changes it until the person acts. */
 export const isLegacyLine = (l: TrustLine): boolean =>
   !!l.fromHost && !!l.legacy && l.ref.store === "rule" && l.decision === "allow" && !l.locked && l.status !== "revoked" && l.expiresAt === null;
+
+/**
+ * A legacy yes the shell can give 30 days without changing what it covers. The rules API can't carry a rule's limits
+ * (`constraints`, such as one agent or a pay cap), so a yes that has any keeps its row's Strike and is never remade here.
+ */
+export function canKeepLegacy(l: TrustLine, rule: Rule | undefined): boolean {
+  const limited = (c: object | undefined) => !!c && Object.values(c).some((v) => v !== undefined && v !== null);
+  return isLegacyLine(l) && !limited(rule?.constraints) && !limited(l.constraints);
+}
 
 /**
  * The rule that replaces a legacy yes the person keeps: the same who, action, place, scope and decision, ending in 30 days. The

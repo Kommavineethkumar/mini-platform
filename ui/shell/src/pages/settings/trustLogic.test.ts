@@ -5,7 +5,7 @@ import { HostError } from "../../api/client";
 import {
   HARNESS_ENDS, PI_ROW, emptyLineForm, endText, endTone, groupLines, hostLedgerLines, isHarnessLine, ledgerLines, lineDraft, lineEnd, lineEnds, lineProblems, lineRefusal,
   lineRisk, mismatchSentence, parseStruck, restoreBody, restoreRefusal, showsNoEnd, struckMessage, summary, typedBack, viewLines, type LineForm,
-  EXPORT_FORMAT, LEGACY_KEEP_DAYS, detailRows, disconnectTarget, expiredWhileStruck, exportCsv, exportJson, exportName, hasLiveTwin, isLegacyLine, keepBody,
+  EXPORT_FORMAT, LEGACY_KEEP_DAYS, detailRows, disconnectTarget, expiredWhileStruck, exportCsv, exportJson, exportName, hasLiveTwin, isLegacyLine, keepBody, canKeepLegacy, ledgerRowId,
   keptMessage, renewDays, renewForm, renewRuleBody, renewWay, sameLine, isConnectionLine, sessionWords,
 } from "./trustLogic";
 
@@ -332,6 +332,17 @@ describe("legacy yeses", () => {
     const r = rule({ id: "r1", actorKind: "external", actionPattern: "notes.*", where: "*", scope: { kind: "workspace", id: "w1" } });
     expect(keepBody(legacy(), r, NOW)).toEqual({ actorKind: "external", actionPattern: "notes.*", where: "*", decision: "allow", scope: { kind: "workspace", id: "w1" }, expiresAt: NOW + LEGACY_KEEP_DAYS * DAY });
     expect(keepBody(legacy(), undefined, NOW)).toEqual({ actorKind: "agent", actionPattern: "editor.write.v1", where: "~/Projects/mini-docs", decision: "allow", expiresAt: NOW + 30 * DAY });
+  });
+  it("are kept only when the rules API can make the same rule: never one with limits", () => {
+    expect(canKeepLegacy(legacy(), rule({ id: "r1" }))).toBe(true);
+    expect(canKeepLegacy(legacy(), rule({ id: "r1", constraints: { agent: "ag_1" } }))).toBe(false);
+    expect(canKeepLegacy(legacy({ constraints: { amountMax: { value: 10, currency: "EUR" } } }), undefined)).toBe(false);
+    expect(canKeepLegacy(legacy(), rule({ id: "r1", constraints: {} }))).toBe(true);
+    expect(canKeepLegacy(legacy({ legacy: undefined }), undefined)).toBe(false);
+  });
+  it("name a row a link can open", () => {
+    expect(ledgerRowId("rule:r_1")).toBe("tl-line-rule_r_1");
+    expect(ledgerRowId("harness:ag_1:2")).toBe("tl-line-harness_ag_1_2");
   });
   it("say how many were kept and when they end", () => {
     expect(keptMessage(1, 1, NOW)).toMatch(/^Kept 1 yes for 30 days\. It ends on /);
