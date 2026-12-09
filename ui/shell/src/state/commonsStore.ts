@@ -100,6 +100,9 @@ export function openCommons(): boolean {
     commonsOpen.value = true;
     commonsYaw.value = focusedAngle() ?? 0;
   });
+  // The focused pane is not on screen (a column the window has no room for): face the nearest card, so what the view says is
+  // focused is what is focused.
+  if (focusedAngle() === null) settleCommons();
   const n = commonsCards.peek().length;
   announce(`In the Commons: ${n} ${n === 1 ? "pane" : "panes"} around you. Left and Right turn to the next card, Escape goes back to the panes.`);
   return true;
@@ -157,7 +160,9 @@ export function watchPresence(everyMs = 2000): () => void {
 
 // The lab going off, or Mini locking, takes the view down; the panes were never touched.
 effect(() => {
-  if ((!labCommons.value || lockedNow.value) && commonsOpen.peek()) commonsOpen.value = false;
+  // The lab off, a lock, or the shell leaving its own mode (the Commons shows the whole workspace): the view is down, not waiting
+  // to come back by itself.
+  if ((!labCommons.value || lockedNow.value || layoutMode.value !== "shell") && commonsOpen.peek()) commonsOpen.value = false;
 });
 
 /** Test hook. */
