@@ -10,7 +10,7 @@ import { mini, viewInstance } from "./mini";
 
 export interface WebviewEvent {
   type: "webview.event"; appId?: string; id: string;
-  event: "navigated" | "title" | "loading" | "loaded" | "newWindow" | "download" | "closed" | "permission" | "authRequest" | "dialog" | "fileChooser" | "console" | "audible" | "progress" | "cursor" | "loadError" | "muteState" | "domChanged";
+  event: "navigated" | "title" | "loading" | "loaded" | "newWindow" | "download" | "closed" | "permission" | "authRequest" | "dialog" | "fileChooser" | "console" | "audible" | "progress" | "cursor" | "loadError" | "muteState" | "domChanged" | "overlayGrab";
   url?: string; title?: string; loading?: boolean; loadVersion?: number; reason?: string; error?: string;
   /** `download`: started | progress | completed | failed (the desktop sends `filename` and `path`; `name` is accepted too). */
   downloadId?: string; suggestedFilename?: string; receivedBytes?: number; totalBytes?: number;
@@ -62,7 +62,11 @@ export interface InputArgs {
 export interface Performed { trusted: boolean; navigated?: boolean; settled?: boolean }
 export interface ConsoleEntry { seq: number; level: string; text: string; source?: string; line?: number; ts: number }
 export interface NetworkEntry { seq: number; method?: string; url: string; status?: number; type?: string; ms?: number; bytes?: number; ts: number; failed?: boolean }
-export interface OverlayArgs { cursor?: { x: number; y: number }; highlight?: string; label?: string; frame?: "agent" | "person" | null; clear?: true }
+/** `trail`, `grab` and `hint` are Visible hands (Labs), sent only for pages the engine draws in place (overlay.ts). */
+export interface OverlayArgs {
+  cursor?: { x: number; y: number }; highlight?: string; label?: string; frame?: "agent" | "person" | null; clear?: true;
+  trail?: { x: number; y: number; box?: { x: number; y: number; w: number; h: number } }[]; grab?: boolean; hint?: string | null;
+}
 
 export interface NavigationResult { navigated?: boolean; canGoBack?: boolean; canGoForward?: boolean; loading?: boolean; loadVersion?: number }
 export interface InspectOptions { mode?: "open" | "pick" | "point"; x?: number; y?: number }

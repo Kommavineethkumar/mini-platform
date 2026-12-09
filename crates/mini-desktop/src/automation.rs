@@ -805,10 +805,66 @@ fn parse_overlay(args: &Value) -> MiniResult<(String, Value)> {
             o.insert("clear".into(), json!(true));
         }
     }
+    parse_overlay_hands(args, &mut o)?;
     if o.is_empty() {
-        return Err(bad("overlay needs a cursor, highlight, label, frame or clear: true."));
+        return Err(bad("overlay needs a cursor, highlight, label, frame, trail, grab, hint or clear: true."));
     }
     Ok((id, Value::Object(o)))
+}
+
+/// Most trail marks an overlay draws (Visible hands: the cursor's last three targets).
+pub const OVERLAY_TRAIL_MAX: usize = 3;
+/// Longest overlay `hint` in characters.
+pub const OVERLAY_HINT_MAX: usize = 80;
+
+/// The Visible hands parts of `overlay` (CONTRACT § 3.1.1): `trail` (up to [`OVERLAY_TRAIL_MAX`] earlier targets,
+/// `null` clears), `grab` (whether the cursor takes a press) and `hint` (a short line by the cursor, `null` clears).
+fn parse_overlay_hands(a: &Value, o: &mut Map<String, Value>) -> MiniResult<()> {
+    if let Some(t) = a.get("trail") {
+        match t {
+            Value::Null => {
+                o.insert("trail".into(), json!([]));
+            }
+            Value::Array(items) => {
+                let mut marks = Vec::new();
+                for (i, it) in items.iter().take(OVERLAY_TRAIL_MAX).enumerate() {
+                    let what = format!("trail[{i}]");
+                    let p = parse_point(it, &what)?;
+                    let mut m = json!({ "x": p.x, "y": p.y });
+                    match it.get("box") {
+                        None | Some(Value::Null) => {}
+                        Some(b) => {
+                            let bo = b.as_object().ok_or_else(|| bad(format!("{what}.box must be {{x, y, w, h}}.")))?;
+                            let n = |k: &str| finite(bo.get(k).ok_or_else(|| bad(format!("{what}.box.{k} is required.")))?, &format!("{what}.box.{k}"));
+                            let (x, y, w, h) = (n("x")?, n("y")?, n("w")?, n("h")?);
+                            if w > 0.0 && h > 0.0 {
+                                m["box"] = json!({ "x": x, "y": y, "w": w, "h": h });
+                            }
+                        }
+                    }
+                    marks.push(m);
+                }
+                o.insert("trail".into(), Value::Array(marks));
+            }
+            _ => return Err(bad("trail must be a list of {x, y, box?} or null.")),
+        }
+    }
+    if let Some(g) = opt_bool(a, "grab")? {
+        o.insert("grab".into(), json!(g));
+    }
+    if let Some(h) = a.get("hint") {
+        match h {
+            Value::Null => {
+                o.insert("hint".into(), Value::Null);
+            }
+            Value::String(s) => {
+                let s: String = s.chars().filter(|c| !c.is_control()).take(OVERLAY_HINT_MAX).collect();
+                o.insert("hint".into(), json!(s));
+            }
+            _ => return Err(bad("hint must be a string or null.")),
+        }
+    }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------------------------------- ops
@@ -1073,6 +1129,12 @@ pub fn image_dimensions_b64(mime: &str, b64: &str) -> Option<(u32, u32)> {
 /// event's name with `:dom` (as secret as it; see `page-hooks.js`).
 pub fn hooks_dom_event() -> String {
     format!("{}:dom", hooks_attach_event())
+}
+
+/// The DOM event the overlay's press target dispatches when the person presses the agent's cursor (Visible hands), and
+/// the page hooks forward as a `{k:"g"}` notice: the attach event's name with `:grab` (as secret as it).
+pub fn hooks_grab_event() -> String {
+    format!("{}:grab", hooks_attach_event())
 }
 
 /// The page-world hook script for one page: the nonce is the secret its messages carry; the attach event is the one
@@ -1712,6 +1774,19 @@ mod tests {
         assert_eq!(code(parse("overlay", json!({"id": "w", "frame": "robot"}))), "bad_args");
         assert_eq!(code(parse("overlay", json!({"id": "w", "cursor": {"x": 1}}))), "bad_args");
         assert_eq!(code(parse("overlay", json!({"id": "w", "highlight": 5}))), "bad_args");
+        // Visible hands: trail (three marks at most), grab and hint; the press event is the host's, never the caller's.
+        let h = parse("overlay", json!({"id": "w", "trail": [{"x": 1, "y": 2, "box": {"x": 0, "y": 0, "w": 9, "h": 4}}, {"x": 3, "y": 4}, {"x": 5, "y": 6}, {"x": 7, "y": 8}], "grab": true, "hint": "Paused", "grabEvent": "x"})).unwrap();
+        let AutoOp::Overlay { args, .. } = h else { panic!("an overlay") };
+        assert_eq!(args["trail"].as_array().unwrap().len(), OVERLAY_TRAIL_MAX);
+        assert_eq!(args["trail"][0]["box"], json!({"x": 0.0, "y": 0.0, "w": 9.0, "h": 4.0}));
+        assert_eq!((args["grab"].clone(), args["hint"].clone()), (json!(true), json!("Paused")));
+        assert!(args.get("grabEvent").is_none());
+        assert_eq!(parse("overlay", json!({"id": "w", "trail": null, "hint": null})).unwrap(), AutoOp::Overlay { id: "w".into(), args: json!({"trail": [], "hint": null}) });
+        assert_eq!(code(parse("overlay", json!({"id": "w", "trail": [{"y": 1}]}))), "bad_args");
+        assert_eq!(code(parse("overlay", json!({"id": "w", "grab": 1}))), "bad_args");
+        assert_eq!(code(parse("overlay", json!({"id": "w", "hint": []}))), "bad_args");
+        assert_eq!(hooks_grab_event(), format!("{}:grab", hooks_attach_event()));
+        assert!(PAGE_HOOKS_JS.contains("ATTACH + ':grab'"), "the hooks listen for the same name");
         assert_eq!(parse("setStorePolicy", json!({"store": "agent", "thirdPartyCookies": "allow"})).unwrap(), AutoOp::SetStorePolicy { store: Store::Agent, policy: CookiePolicy::Allow });
         assert_eq!(code(parse("setStorePolicy", json!({"store": "private", "thirdPartyCookies": "allow"}))), "bad_args");
         assert_eq!(code(parse("setStorePolicy", json!({"store": "personal", "thirdPartyCookies": "maybe"}))), "bad_args");

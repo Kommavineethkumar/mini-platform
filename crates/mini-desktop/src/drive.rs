@@ -49,8 +49,18 @@ impl Core {
                 self.send(NativeCmd::Inspect { id, mode, point }, native).await?;
                 Ok(json!({}))
             }
-            AutoOp::Overlay { id, args } => {
-                self.agent(&id, "overlay", vec![args]).await?;
+            AutoOp::Overlay { id, mut args } => {
+                // Visible hands: a press on the cursor reaches the page hooks as a DOM event whose name is a per-launch
+                // secret; the host lets it through only while the overlay asks for presses.
+                let grab = if args["clear"] == json!(true) { Some(false) } else { args.get("grab").and_then(Value::as_bool) };
+                if grab == Some(true) {
+                    args["grabEvent"] = json!(crate::automation::hooks_grab_event());
+                }
+                let r = self.agent(&id, "overlay", vec![args]).await;
+                if let Some(on) = grab {
+                    self.registry.with_logs(&id, |l| l.set_grab(on && r.is_ok()));
+                }
+                r?;
                 Ok(json!({}))
             }
             AutoOp::Watch { id, ms } => {

@@ -168,16 +168,37 @@ pub struct PageLogs {
     /// Until when a `watch` (a pending wait) accepts the page's DOM-change notices.
     watch_until: Option<Instant>,
     last_dom_event: Option<Instant>,
+    /// Whether the page's overlay asked for presses on the agent's cursor (Visible hands, `overlay {grab: true}`).
+    grab: bool,
+    last_grab_event: Option<Instant>,
 }
 
 /// Least time between two `domChanged` events of one page (the page side holds 50 ms; this is the host's own cap).
 pub const DOM_EVENT_GAP: std::time::Duration = std::time::Duration::from_millis(40);
 /// Longest `watch` lease.
 pub const WATCH_MAX: std::time::Duration = std::time::Duration::from_secs(120);
+/// Least time between two `overlayGrab` events of one page (a press is one event; the page side holds 300 ms too).
+pub const GRAB_EVENT_GAP: std::time::Duration = std::time::Duration::from_millis(300);
 
 impl PageLogs {
     pub fn new(network_complete: bool) -> PageLogs {
-        PageLogs { console: Ring::default(), network: Ring::default(), network_complete, last_error_event: None, watch_until: None, last_dom_event: None }
+        PageLogs { console: Ring::default(), network: Ring::default(), network_complete, last_error_event: None, watch_until: None, last_dom_event: None, grab: false, last_grab_event: None }
+    }
+
+    /// The overlay asked for presses on the agent's cursor (`true`), or stopped asking or went (`false`).
+    pub fn set_grab(&mut self, on: bool) {
+        self.grab = on;
+    }
+
+    /// A press on the agent's cursor arrived: whether to send an `overlayGrab` event. Only while the overlay asks for
+    /// presses, at most one per [`GRAB_EVENT_GAP`]; a press is answered once, so the page must ask again for the next.
+    pub fn grab_notice(&mut self, now: Instant) -> bool {
+        let emit = self.grab && self.last_grab_event.is_none_or(|t| now.duration_since(t) >= GRAB_EVENT_GAP);
+        if emit {
+            self.last_grab_event = Some(now);
+            self.grab = false;
+        }
+        emit
     }
 
     /// Arm (`Some(lease)`, capped at [`WATCH_MAX`]) or disarm (`None`) the page's DOM-change notices.
@@ -266,6 +287,8 @@ pub enum HookEvent {
     Press,
     /// The top document changed while a wait was pending (the agent's `watch`).
     Dom,
+    /// The person pressed the agent's cursor (Visible hands).
+    Grab,
 }
 
 /// Parse a hook message. Messages without the right nonce, or malformed, yield nothing; the page can send
@@ -305,6 +328,7 @@ pub fn parse_hook_message(body: &str, nonce: &str) -> Vec<HookEvent> {
             Some("p") => out.push(HookEvent::Press),
             // One per message counts: a batch of them says no more than one.
             Some("d") if !out.contains(&HookEvent::Dom) => out.push(HookEvent::Dom),
+            Some("g") if !out.contains(&HookEvent::Grab) => out.push(HookEvent::Grab),
             _ => {}
         }
     }
@@ -710,6 +734,29 @@ mod tests {
         logs.watch(Some(Duration::from_secs(5)), t0);
         logs.watch(None, t0);
         assert!(!logs.dom_notice(t0 + Duration::from_secs(1)), "disarmed");
+    }
+
+    #[test]
+    fn grab_notices_need_the_nonce_and_count_once_per_message() {
+        let msg = json!({"n": "secret", "b": [{"k": "g", "ts": 5}, {"k": "g"}, {"k": "d"}]}).to_string();
+        assert_eq!(parse_hook_message(&msg, "secret"), vec![HookEvent::Grab, HookEvent::Dom]);
+        assert!(parse_hook_message(&msg, "guess").is_empty());
+    }
+
+    #[test]
+    fn a_press_on_the_cursor_reaches_the_app_only_while_the_overlay_asks_and_once() {
+        let t0 = Instant::now();
+        let mut logs = PageLogs::new(false);
+        assert!(!logs.grab_notice(t0), "the overlay did not ask for presses: dropped");
+        logs.set_grab(true);
+        assert!(logs.grab_notice(t0));
+        assert!(!logs.grab_notice(t0 + GRAB_EVENT_GAP), "one press is answered once; the overlay asks again for the next");
+        logs.set_grab(true);
+        assert!(!logs.grab_notice(t0 + Duration::from_millis(10)), "inside the gap");
+        assert!(logs.grab_notice(t0 + GRAB_EVENT_GAP));
+        logs.set_grab(true);
+        logs.set_grab(false);
+        assert!(!logs.grab_notice(t0 + Duration::from_secs(5)), "stopped asking");
     }
 
     #[test]
