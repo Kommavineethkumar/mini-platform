@@ -983,6 +983,17 @@ CASES.poster = async (page, width) => {
   if (half?.cut) problems.push(`${half.cut} Tabs row(s) cut through by the More block or the list's end at ${width}px`);
   await page.evaluate(() => { document.querySelectorAll('[data-lab-clone]').forEach((c) => c.remove()); document.querySelector('.po-run')?.dispatchEvent(new Event('scroll')); });
   if (half?.more && half.shown === 0) problems.push(`Tabs shows no full row, only More, at ${width}px (list ${half.h}px tall)`);
+  // ── Poster: the narrow band's name box is as tall as its content (the name or the Lists button), with no empty strip below it left
+  // from the wide field's tall name box (a min-height in cqi that the band does not need).
+  if (narrow) {
+    const slack = await page.evaluate(() => {
+      const head = document.querySelector('.po-field .po-head');
+      if (!head || head.getClientRects().length === 0) return null;
+      const content = Math.max(...[...head.children].map((c) => c.getBoundingClientRect().height));
+      return Math.round(head.getBoundingClientRect().height - content);
+    });
+    if (slack !== null && slack > 2) problems.push(`Poster narrow band has ${slack}px of empty space under the name at ${width}px`);
+  }
   // ── Poster: a short window. At 1000x400 the list still shows a full row (the lab's dock is short, so only the headings stepping aside lets a row fit), never only "More".
   if (width >= 900) {
     const vp = page.viewportSize();
