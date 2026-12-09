@@ -18,6 +18,8 @@ import { TEXT_SIZE, draw, readPalette, type Palette } from "./render";
 import { Layout, handleAt, hitTest, within, type Placed } from "./spatial";
 import { rectFrom, step, type Effect, type Input, type Mode, type Pt, type Tool, type Viewport } from "./tools";
 import { applyLinear, boxBounds, invert } from "./transform";
+import { annotateLab, queueKey, target } from "./annotate";
+import { AnnotateLayer } from "./AnnotateLayer";
 
 const collabApi = (): MiniCollab | undefined => (mini as { collab?: MiniCollab }).collab;
 /** Chat needs a Mini with `mini.messages` (and the app's `collab.messages` grant, which the host checks). */
@@ -102,6 +104,13 @@ export function App() {
   // a mention opened from the shell's inbox while the canvas is already open asks for the chat again
   useEffect(() => mini.on("command", (c) => { if (wantsChat((c as { args?: unknown }).args)) setChatOpen(true); }), []);
   const [historyLen, setHistoryLen] = useState({ undo: 0, redo: 0 });
+  // Comments to the Agent (Labs): the Canvas's own `labsAnnotate` setting, followed live; off, nothing of it shows.
+  const [annotateOn, setAnnotateOn] = useState(() => { try { return annotateLab(mini.settings); } catch { return false; /* not hosted yet */ } });
+  useEffect(() => mini.on("settings", (s) => setAnnotateOn(annotateLab(s))), []);
+  const [commenting, setCommenting] = useState(false);
+  const [composeFor, setComposeFor] = useState<ShapeId | null>(null);
+  // Switched off, view only, or another board: nothing stays open for a shape that is not there to comment on.
+  useEffect(() => { setCommenting(false); setComposeFor(null); }, [annotateOn, room, rs.readOnly]);
 
   const roomRef = useRef<CanvasRoom | null>(null);
   /** The shapes and where they are on the canvas. Outside Preact state: pointer moves read it at 60 fps. */
@@ -121,6 +130,9 @@ export function App() {
   /** The text shape just made with the text tool: left empty, it goes again without an undo step of its own. */
   const fresh = useRef<ShapeId | null>(null);
   const spaceDown = useRef(false);
+  /** Comments to the Agent (Labs): `allowed` while the switch is on and I can edit; `picking` while a click on a shape opens the composer instead of selecting or dragging it. */
+  const annotating = useRef({ allowed: false, picking: false });
+  const annotPinsRef = useRef<HTMLDivElement>(null);
   const openGen = useRef(0);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
@@ -192,14 +204,15 @@ export function App() {
   /** Comment markers sit on their frame's top-right corner as drawn, so they follow a drag or resize as it happens. */
   const pinsRef = useRef<HTMLDivElement>(null);
   const placePins = (placed: ReadonlyMap<ShapeId, Placed>) => {
-    const box = pinsRef.current;
-    if (!box) return;
     const layout = store.current, v = vpRef.current;
-    for (const el of Array.from(box.children) as HTMLElement[]) {
-      const id = el.dataset.frame as ShapeId, p = placed.get(id);
-      const b = p ? boxBounds(p.m, p.shape.w, p.shape.h) : layout.bounds(id);
-      el.style.visibility = b ? "" : "hidden";
-      if (b) el.style.transform = `translate(${(b.x + b.w - v.x) * v.zoom}px, ${(b.y - v.y) * v.zoom}px) translate(-50%, -50%)`;
+    // Comment markers on a frame's top-right corner; Comments to the Agent pins (Labs) on any shape's top-left one.
+    for (const [box, right] of [[pinsRef.current, true], [annotPinsRef.current, false]] as const) {
+      for (const el of Array.from(box?.children ?? []) as HTMLElement[]) {
+        const id = (el.dataset.frame ?? el.dataset.shape) as ShapeId, p = placed.get(id);
+        const b = p ? boxBounds(p.m, p.shape.w, p.shape.h) : layout.bounds(id);
+        el.style.visibility = b ? "" : "hidden";
+        if (b) el.style.transform = `translate(${(b.x + (right ? b.w : 0) - v.x) * v.zoom}px, ${(b.y - v.y) * v.zoom}px) translate(-50%, -50%)`;
+      }
     }
   };
   const paint = () => {
@@ -426,6 +439,8 @@ export function App() {
     canvasRect.current = canvasEl.getBoundingClientRect();
     const screen = local(e), at = toWorld(screen), z = vpRef.current.zoom;
     const layout = store.current, sel = selRef.current;
+    // Comments to the Agent: no selecting or dragging; no mousedown either, so the canvas does not take focus back from the composer.
+    if (annotating.current.picking && e.button === 0 && !spaceDown.current) { e.preventDefault(); setComposeFor(hitTest(layout, at.x, at.y, 3 / z)); return; }
     const only = sel.length === 1 ? sel[0] : undefined;
     const one = only === undefined ? undefined : layout.bounds(only);
     const handle = one && !readOnly ? handleAt(one, at.x, at.y, 6 / z) : null;
@@ -450,8 +465,8 @@ export function App() {
   };
 
   // Selection shortcuts act only while the canvas or the layer list has focus: arrows elsewhere move focus.
-  const acts = useRef({ dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection });
-  acts.current = { dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection };
+  const acts = useRef({ dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor });
+  acts.current = { dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null, a = acts.current;
@@ -473,6 +488,8 @@ export function App() {
       if ((e.key === "Delete" || e.key === "Backspace") && selRef.current.length) { e.preventDefault(); a.removeSelection(); return; }
       if (e.key === "]") { a.reorderSelection("front"); return; }
       if (e.key === "[") { a.reorderSelection("back"); return; }
+      // Comments to the Agent (Labs): C opens the composer for the one selected shape.
+      if (k === "c" && annotating.current.allowed && selRef.current.length === 1) { e.preventDefault(); a.setComposeFor(selRef.current[0] ?? null); return; }
       const found = TOOLS.find((x) => x.key === k);
       if (found && !roomRef.current?.readOnly) a.setTool(found.value);
     };
@@ -600,10 +617,19 @@ export function App() {
   const focus = onlySelected !== undefined && frameNo.has(onlySelected) ? onlySelected : null;
   const canComment = !!feedback.room && !fs.readOnly;
   const commentOnFrame = () => { setFeedbackOpen(true); setComposeRequest((n) => n + 1); };
+  const canAnnotate = annotateOn && !readOnly;
+  annotating.current = { allowed: canAnnotate, picking: canAnnotate && commenting };
+  const describeShape = (id: ShapeId) => {
+    const s = store.current.doc.get(id), b = store.current.bounds(id);
+    return s && b ? target(id, s, b, s.kind === "frame" ? frameName(id) : undefined) : null;
+  };
+  const annotateKey = room ? queueKey(room.scope.key, room.scope.self?.id ?? "me") : undefined;
   return (
-    <div class="canvas-app mini-root" data-tool={tool} data-readonly={readOnly ? "" : undefined}>
+    <div class="canvas-app mini-root" data-tool={tool} data-readonly={readOnly ? "" : undefined} data-annotating={annotating.current.picking ? "" : undefined}>
       <header class="bar" data-mini-region="toolbar" data-mini-region-label="Toolbar">
         {!readOnly && <Segmented label="Tool" items={TOOLS.map((t) => ({ value: t.value, label: t.label }))} value={tool} onChange={(t) => setTool(t)} />}
+        {canAnnotate && <IconButton icon="agent" label="Comment for the Agent" title="Comment for the Agent (C on a selected shape)" pressed={commenting}
+          onClick={() => { setCommenting(!commenting); setComposeFor(null); }} />}
         <span class="group">
           <IconButton icon="trash" label="Delete" disabled={!hasSel} onClick={removeSelection} />
           <IconButton icon="up" label="Bring to front" disabled={!hasSel} onClick={() => reorderSelection("front")} />
@@ -664,6 +690,11 @@ export function App() {
               </button>
             ))}
           </div>
+          {canAnnotate && annotateKey && (
+            <AnnotateLayer key={annotateKey} storage={kv && draftWorkspace ? { kv, workspace: draftWorkspace, key: annotateKey } : undefined}
+              composeFor={composeFor} onComposeClose={() => setComposeFor(null)} describe={describeShape} vp={vp}
+              stageWidth={() => stageRef.current?.clientWidth ?? 0} pinsRef={annotPinsRef} placePins={() => placePins(moved())} onError={setToast} />
+          )}
           {editing && editShape && (
             <textarea class="text-edit" aria-label="Text" value={draft} ref={(el) => { if (el && document.activeElement !== el) el.focus(); }}
               style={{ left: (editShape.x - vp.x) * vp.zoom, top: (editShape.y - vp.y) * vp.zoom, width: Math.max(40, editShape.w * vp.zoom), minHeight: editShape.h * vp.zoom, fontSize: TEXT_SIZE * vp.zoom }}
