@@ -4,14 +4,17 @@
 // off; on an installed app's page a lit tile revokes it, and for a short while the tile it revoked says so, with an
 // Undo when the host can put that very grant back (touchMap.ts revokeFromMap / undoMapRevoke). Beside the map, "In plain
 // words" says in one sentence what the app could do with each lit tile, lit together with the tile in focus; in a narrow
-// pane or sheet the map takes its compact form (two columns of one-line tiles, the list under it).
+// pane or sheet the map takes its compact form (two columns of one-line tiles, the list under it). On an installed app's
+// page, "Used versus allowed" sets what agents used in the last 30 days (activity log) against what the app holds: each
+// lit tile says how often, tiles no agent used take a dashed line, and a summary says it in words. It only shows.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Icon, useRovingGrid } from "@mini/kit";
 import type { Grant } from "@mini/types";
 import { useAction } from "./hooks";
 import {
-  TOUCH_UNDO_MS, andList, lastUsedText, plainWords, revokeFromMap, switchedOff, tileName, tileStatus, touchAreas, undoMapRevoke, undoRefusal,
-  type MapRevoke, type PlainLine, type RevokeApi, type TouchLine, type TouchTile,
+  TOUCH_UNDO_MS, USE_WINDOW_DAYS, andList, lastUsedText, opsText, plainWords, revokeFromMap, switchedOff, tileName, tileStatus, touchAreas, undoMapRevoke, undoRefusal,
+  useStateOf, useSummary, useText,
+  type AgentUse, type MapRevoke, type PlainLine, type RevokeApi, type TouchLine, type TouchTile, type UseState,
 } from "./touchMap";
 import "./touchMap.css";
 
@@ -27,6 +30,13 @@ export interface CapabilityMapProps {
   recent?: readonly RecentRevoke[];
   /** Installed: when an agent last used each capability (activity log); a lit tile with an entry says so. */
   lastUsed?: Readonly<Record<string, number>>;
+  /**
+   * Installed: agent use over the last 30 days (activity log) and when the app first held each capability (grants).
+   * With it, each lit tile says how often an agent used it, tiles no agent used are marked, and a short summary under
+   * the map says what agents used and what they didn't. It only shows: revoking stays a press on the tile.
+   */
+  use?: AgentUse;
+  heldSince?: Readonly<Record<string, number>>;
   /** The app's name, for the "In plain words" list ("Terminal Buddy could open terminal sessions on this Mac."). */
   appName?: string;
   /**
@@ -61,6 +71,9 @@ export function CapabilityMap(props: CapabilityMapProps) {
     const el = (e.target as Element | null)?.closest?.("[data-cap],[data-says]");
     return el?.getAttribute("data-cap") ?? el?.getAttribute("data-says") ?? undefined;
   };
+  const use = mode === "installed" ? props.use : undefined;
+  const since = props.heldSince ?? {};
+  const usage = use ? useSummary(areas, use, since, props.appName) : undefined;
   let i = -1;
   return (
     <section class="cmap" aria-labelledby={`${uid}-h`} data-mode={mode} data-form={props.compact ? "compact" : undefined} data-testid="capability-map">
@@ -71,6 +84,7 @@ export function CapabilityMap(props: CapabilityMapProps) {
           <span><i class="cmap-key" data-k="amber" />Sensitive</span>
           {anyNew && <span><i class="cmap-key" data-k="new" />New</span>}
           {anyWider && <span><i class="cmap-key" data-k="wider" />Wider</span>}
+          {usage && usage.quiet.length > 0 && <span><i class="cmap-key" data-k="quiet" />{`No agent use in ${USE_WINDOW_DAYS} days`}</span>}
           <span><i class="cmap-key" data-k="dim" />Out of reach</span>
         </span>
       </div>
@@ -89,7 +103,8 @@ export function CapabilityMap(props: CapabilityMapProps) {
                     i++;
                     return <Tile key={t.id} t={t} mode={mode} current={current === t.id} tabIndex={grid.tabIndex(i)} busy={props.busy} onToggle={props.onToggle} onRevoke={props.onRevoke}
                       recent={mode === "installed" ? props.recent?.find((r) => r.id === t.id) : undefined}
-                      lastUsed={mode === "installed" && t.state === "lit" ? props.lastUsed?.[t.id] : undefined} />;
+                      lastUsed={mode === "installed" && t.state === "lit" ? props.lastUsed?.[t.id] : undefined}
+                      used={use && t.state === "lit" ? { state: useStateOf(t.id, use, since), text: useText(t.id, use, since), tip: opsText(use.byCap[t.id]) } : undefined} />;
                   })}
                 </ul>
               </div>
@@ -98,6 +113,12 @@ export function CapabilityMap(props: CapabilityMapProps) {
         </div>
         {(says.length > 0 || off.length > 0) && <PlainWords uid={uid} says={says} off={off} current={current} />}
       </div>
+      {usage && usage.sentences.length > 0 && (
+        <section class="cmap-use" aria-labelledby={`${uid}-use`} data-testid="cmap-use">
+          <div class="cmap-says-h" id={`${uid}-use`}>Used versus allowed</div>
+          {usage.sentences.map((t) => <p>{t}</p>)}
+        </section>
+      )}
       <div class="cmap-foot muted">
         {anyLit ? "Nothing else is lit: it cannot reach anything else." : "Nothing is lit: it reaches nothing outside itself."}
         {mode === "installed" && anyLit && " Press a lit area to revoke it."}
@@ -106,10 +127,12 @@ export function CapabilityMap(props: CapabilityMapProps) {
   );
 }
 
-function Tile({ t, mode, current, tabIndex, busy, onToggle, onRevoke, recent, lastUsed }: {
+function Tile({ t, mode, current, tabIndex, busy, onToggle, onRevoke, recent, lastUsed, used }: {
   t: TouchTile; mode: "review" | "installed"; current: boolean; tabIndex: 0 | -1; busy?: boolean;
   onToggle?: (id: string, on: boolean) => void; onRevoke?: (id: string) => void;
   recent?: RecentRevoke; lastUsed?: number;
+  /** Agent use of this lit tile in the window (Used versus allowed): replaces the plain "Last used" line. */
+  used?: { state: UseState; text: string; tip: string };
 }) {
   const status = tileStatus(t, mode);
   const undoRef = useRef<HTMLButtonElement>(null);
@@ -139,7 +162,8 @@ function Tile({ t, mode, current, tabIndex, busy, onToggle, onRevoke, recent, la
       </span>
       {t.state !== "dim" && <span class="cmap-sentence">{t.info.sentence}</span>}
       {t.dropped && <span class="cmap-tags" aria-hidden="true"><span class="cmap-tag" data-k="dropped">No longer asks</span></span>}
-      {lastUsed !== undefined && <span class="cmap-last" data-testid="cmap-last">{lastUsedText(lastUsed)}</span>}
+      {used ? <span class="cmap-last" data-testid="cmap-use-line">{used.text}</span>
+        : lastUsed !== undefined && <span class="cmap-last" data-testid="cmap-last">{lastUsedText(lastUsed)}</span>}
       {(t.state === "off" || t.perUse || t.autoGranted) && (
         <span class="cmap-tags" aria-hidden="true">
           {t.state === "off" && <span class="cmap-tag">Off</span>}
@@ -159,7 +183,8 @@ function Tile({ t, mode, current, tabIndex, busy, onToggle, onRevoke, recent, la
     "data-dropped": t.dropped ? "" : undefined,
     "data-cap": t.id,
     "data-current": current ? "" : undefined,
-    title: t.state === "dim" ? `${t.name}: out of reach${t.dropped ? ". This version no longer asks for it" : ""}` : [t.info.sentence, t.reason ? `Why: ${t.reason}` : ""].filter(Boolean).join(". "),
+    "data-use": used?.state,
+    title: t.state === "dim" ? `${t.name}: out of reach${t.dropped ? ". This version no longer asks for it" : ""}` : [t.info.sentence, t.reason ? `Why: ${t.reason}` : "", used?.tip ?? ""].filter(Boolean).join(". "),
   };
   const toggles = mode === "review" && onToggle && t.asked && !t.autoGranted;
   const revokes = mode === "installed" && onRevoke && t.state === "lit" && !t.autoGranted;
