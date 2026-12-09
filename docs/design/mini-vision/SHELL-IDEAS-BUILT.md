@@ -321,3 +321,36 @@ shell test suite.
   justify rule, pieces, note placement), ui/Typeset.tsx, the `.reader.typeset` rules in ui/styles.css, pages.ts `fetchArticle`,
   highlights.ts `typesetOn`; Labs entry in ui/shell/src/state/labs.ts. Tests: core/reader.typeset.test.ts, core/typeset.test.ts,
   ui/Typeset.test.tsx, ui/Main.typeset.test.ts, settings.typeset.test.ts, pages.test.ts.
+
+## Fifteen seconds (`start.html#fifteen`; CRITIQUE row: mad-libs onboarding forms, Arc's first-run)
+- Switch: Settings › Labs › Fifteen seconds (`labs.fifteen`), off by default. With it off, setup's Welcome is unchanged.
+- Built on the existing first run, not instead of it: Welcome keeps Get started and Quick start, and adds "Or say it in
+  one sentence": "I mostly use Mini for [shipping software / running a team / writing and research / just looking
+  around], I'd like the agent to [ask me / show me a plan / just read, never act] before acting, and my day starts at
+  [5:00 to 11:00]."
+- Set me up shows the four choices as plain sentences, each with its own Undo (Put back returns it), a small sketch of
+  the first room's panes at their widths, and the seconds so far. Changing a blank changes the choices on the spot and
+  says what changed. Nothing is written while choosing.
+  - First room: Shipping (Editor and Terminal, Editor wider), Team (Team Board and Notes), Writing (Notes and Browser) or
+    Looking around (Browser alone), placed at the top of Rooms and entered when setup finishes. Apps that are not in the
+    starter pack, or not installed by then, are left out.
+  - Start page: where you left off (so the room comes back) for shipping and writing, the Dashboard otherwise; never
+    where the organisation fixed it.
+  - Quiet hours: a "Quiet hours" season with Do Not Disturb from thirteen hours after the day starts until it starts
+    again, every day. Seasons asks before each change, as it always does; the line says when it turns Seasons on.
+  - Starting leash: `agent.mode` is the stricter of the answer (Ask, or Read) and what is set now, so it is never Full
+    and never looser than today's default; "show me a plan" also starts the Agent's composer in Plan when that is
+    stricter. A guard (`neverWider`) refuses any write that would widen either.
+- That's it saves the answers (`localStorage["mini.fifteen.v1"]`) and goes to setup's last step, which installs the
+  starter pack as Quick start does (no model is connected, no account made, no terms accepted). Its summary lists "From
+  your sentence:" lines; its button applies the kept choices and opens the room. A toast says how many seconds it took
+  and offers Put it back for ten minutes, which undoes exactly what was set (room off the list, season removed, start
+  page, mode, composer and the Seasons switch back as they were).
+- Missing: the hub's live rearranging of the real window behind the question per answer (setup's window has nothing
+  open yet; the sketch stands in for it), the model question ("with Ollama / my key / no model yet"), a per-answer
+  10-second undo timer (an Undo stays until That's it instead), and making the first room the first season. Not yet
+  looked at in a running Mini.
+- Code: ui/shell/src/state/fifteen.ts (model), fifteenStore.ts (apply, Put it back), pages/onboarding/Fifteen.tsx, the
+  Welcome and Done hooks in pages/onboarding/index.tsx, `leaveOnboardingInPlace` in pages/common/shell.ts, and two quiet
+  season helpers in seasonsStore.ts. Tests: state/fifteen.test.ts, state/fifteenStore.test.ts,
+  pages/tests/onboarding.fifteen.ui.test.ts.

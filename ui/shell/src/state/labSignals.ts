@@ -51,3 +51,6 @@ export const labRim = signal(false);
 
 /** Rehearsal: the getting-started list that shows each step done on your screen first (labs.rehearse). */
 export const labRehearse = signal(false);
+
+/** Fifteen seconds (labs.fifteen): setup's one-sentence first run. */
+export const labFifteen = signal(false);
