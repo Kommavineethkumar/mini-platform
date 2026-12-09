@@ -39,3 +39,5 @@ export const labGlance = signal(false);
 export const labGlide = signal(false);
 export const labAgentIds = signal(false);
 export const labReel = signal(false);
+/** Quiet hour (labs.quiet): a timed Do Not Disturb that ends with an account of what was held back. */
+export const labQuiet = signal(false);
