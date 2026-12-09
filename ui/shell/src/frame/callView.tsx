@@ -126,10 +126,13 @@ export function topbarCallLine(manifest: Pick<Manifest, "actions"> | undefined, 
 
 /** Copy a line, saying so (the palette's words). */
 export function copyCallLine(line: string): void {
-  void navigator.clipboard.writeText(line).then(
-    () => toast("Copied the call line.", { icon: "copy" }),
-    () => toast("Mini could not copy that. Select the line and copy it.", { icon: "warn" }),
-  );
+  const failed = () => toast("Mini could not copy that. Select the line and copy it.", { icon: "warn" });
+  try {
+    // A refusal rejects; a window with no clipboard at all (no secure context) throws before there is a promise.
+    void navigator.clipboard.writeText(line).then(() => toast("Copied the call line.", { icon: "copy" }), failed);
+  } catch {
+    failed();
+  }
 }
 
 /** Width the chip may take; it opens under its control with its right edge on the control's. */

@@ -126,7 +126,7 @@ export async function runNativeAppMenuCommand(commandId: string, actions: readon
           : `${action.title} done.`;
         toast(msg, { icon: "check" });
       } else if (r.status === "pending") {
-        toast(`${action.title} is waiting for approval.`, { icon: "shield" });
+        toast(`${action.title} is waiting for approval.`, { private: true, icon: "shield" });
       } else {
         toast(r.error?.message ?? "That action was denied.", { icon: "warn" });
       }

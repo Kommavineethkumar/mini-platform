@@ -290,3 +290,24 @@ it("the band's change chip opens and closes the same diff panel the bar's own ch
     await act(async () => { changeNotes.value = {}; changePanel.value = null; settings.value = before; });
   }
 });
+
+it("the band's lens mark opens the lens while Engine as a lens is on, the plain engine options when it is off, and closes with the switch", async () => {
+  // (The lens state for the band is covered by core/toolbar.test.ts: outside the shell the app is standalone and publishes nothing.)
+  const { settings } = await import("../state");
+  const before = settings.value;
+  try {
+    await call("toolbar.commit", { text: "https://lens.example/", row: null, alt: false, meta: false });
+    await act(async () => { settings.value = { ...before, labsLens: true }; await new Promise((r) => setTimeout(r, 30)); });
+    await call("toolbar.hosted", { on: true, tabs: false });
+    expect(root.querySelector('[data-testid="lens-ring"]')).toBeNull(); // the ringed address field stepped aside with the bar
+    await call("toolbar.item", { id: "engine" });
+    expect(document.querySelector('[data-testid="lens-panel"]')).not.toBeNull();
+    // The switch goes off while the lens is open: it closes rather than hang there.
+    await act(async () => { settings.value = { ...before, labsLens: false }; await new Promise((r) => setTimeout(r, 30)); });
+    expect(document.querySelector('[data-testid="lens-panel"]')).toBeNull();
+    await call("toolbar.item", { id: "engine" });
+    expect(document.querySelector('[data-testid="lens-panel"]')).toBeNull();
+  } finally {
+    await act(async () => { settings.value = before; });
+  }
+});

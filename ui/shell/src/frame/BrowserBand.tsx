@@ -100,6 +100,28 @@ function ChangesChip({ view }: { view: BandView }) {
   );
 }
 
+/** Which engine draws the page, when the band should ring the address for it: a web page whose app says so. */
+export const lensOf = (s: BandView["state"]) => (s.web ? s.lens : undefined);
+
+/**
+ * The Browser's engine lens mark, drawn in the pill because the address field that wears it stepped aside for the band. The pill
+ * takes the ring in the engine's colour; the mark is a dot in that colour with the engine's name beside it (the name stays while
+ * there is room, and is always the mark's accessible name, so colour is never the only sign). A press sends the app's own id and
+ * the app opens its lens there, as its own ring does.
+ */
+function LensMark({ view, named }: { view: BandView; named: boolean }) {
+  const l = lensOf(view.state);
+  if (!l) return null;
+  return (
+    <button type="button" class="bb-lens" aria-label={l.label} title={l.label} aria-haspopup="dialog" data-testid="band-lens"
+      onClick={(e) => press(view, l.id, e.currentTarget as Element)}>
+      <i class="bb-lens-dot" aria-hidden="true" />
+      {named && <span>{l.name}</span>}
+      {named && l.site && <span class="bb-lens-site">site</span>}
+    </button>
+  );
+}
+
 // ---------------------------------------------------------------- presses
 
 /** Where an element sits in the app's own frame, so the app can hang its popup from it. */
@@ -154,6 +176,7 @@ export function BandLeft({ view, fit, hidden, variant = "filled", part = "all" }
   const iconOnly = pillW <= PILL_ICON_ONLY + 6;
   const blank = !s.url || s.url === "mini://newtab";
   const label = blank ? "Search or type an address" : s.text || s.url;
+  const lens = lensOf(s);
   const showLock = !blank && s.security !== "none" && !s.private;
   return (
     <>
@@ -165,7 +188,7 @@ export function BandLeft({ view, fit, hidden, variant = "filled", part = "all" }
             {fit?.reload !== false && <ReloadButton view={view} />}
           </>
         )}
-        {part !== "nav" && <div ref={pillRef} class={`bb-pill${s.private ? " private" : ""}${s.agent ? " agent" : ""}${open ? " open" : ""}${variant === "bare" ? " bare" : ""}`} style={{ width: iconOnly ? undefined : pillW }} data-testid="band-pill">
+        {part !== "nav" && <div ref={pillRef} class={`bb-pill${s.private ? " private" : ""}${s.agent ? " agent" : ""}${open ? " open" : ""}${variant === "bare" ? " bare" : ""}${lens ? ` lens lens-${lens.kind}` : ""}`} style={{ width: iconOnly ? undefined : pillW }} data-testid="band-pill">
           {showLock
             ? <button type="button" class={`bb-lock sec-${s.security}`} aria-label={s.security === "secure" ? "Connection is secure. Site information" : s.security === "insecure" ? "Connection is not secure. Site information" : "Site information"} title="Site information" onClick={(e) => press(view, "site", e.currentTarget as Element)}>
                 <Icon name={secIcon(s)} size={13} />
@@ -176,8 +199,9 @@ export function BandLeft({ view, fit, hidden, variant = "filled", part = "all" }
             {!iconOnly && <span class={`bb-t${blank ? " ph" : ""}`}>{label}</span>}
             {!iconOnly && s.private && <Chip size="sm" tone="private" class="bb-tag">Private</Chip>}
             {!iconOnly && s.agent && <Chip size="sm" tone="agent" icon="agent" class="bb-tag">Agent</Chip>}
-            {!iconOnly && s.engine && pillW > 200 && <Chip size="sm" class="bb-tag" title={`Opened in ${s.engine}`}>{s.engine}</Chip>}
+            {!iconOnly && s.engine && !lens && pillW > 200 && <Chip size="sm" class="bb-tag" title={`Opened in ${s.engine}`}>{s.engine}</Chip>}
           </button>
+          <LensMark view={view} named={!iconOnly && pillW > 200} />
         </div>}
         {part !== "nav" && <ChangesChip view={view} />}
       </div>

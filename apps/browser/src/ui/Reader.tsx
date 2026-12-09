@@ -52,6 +52,8 @@ export function ReaderView({ article, prefs, gather, onOpenPage, zoom }: { artic
   // Pinch to shorten: a new article starts in full. The text sent is the article's blocks; your highlights are kept word for word.
   const [level, setLevel] = useState<ZoomLevel>("full");
   useEffect(() => setLevel("full"), [article.url]);
+  // Turning the lab off leaves the article in full; turning it on again starts in full too.
+  useEffect(() => { if (!zoom) setLevel("full"); }, [!!zoom]);
   const plain = useMemo(() => article.blocks.map((b) => b.text).join("\n\n"), [article.blocks]);
   const keep = useMemo(() => items.flatMap((h) => h.parts.map((p) => p.text)), [items]);
   const blocks = article.blocks.map((b, i) => {
@@ -72,7 +74,7 @@ export function ReaderView({ article, prefs, gather, onOpenPage, zoom }: { artic
           <>
             <div class="reader-zoom"><ZoomControl level={level} onLevel={setLevel} label="Article length" /></div>
             <ZoomRegion level={level} onLevel={setLevel} condenser={zoom.condenser} label="Article" target={scroller}>
-              <Condensed text={plain} kind="article" keep={keep} locked={zoom.private} lockedNote="This is a private tab. Shorten it with your model anyway?">{blocks}</Condensed>
+              <Condensed key={article.url} text={plain} kind="article" keep={keep} locked={zoom.private} lockedNote="This is a private tab. Shorten it with your model anyway?">{blocks}</Condensed>
             </ZoomRegion>
           </>
         ) : blocks}

@@ -113,7 +113,8 @@ export interface RailItem { id: string; color: HighlightColor; parts: HighlightP
 async function send(intent: "share.text" | "create.note", data: { text: string; title?: string } & Record<string, unknown>) {
   try {
     const r = await mini.intents.send({ intent, data });
-    if (!r.ok && r.status === "error") quietToast(r.error?.message ?? "No app is available for this right now.");
+    // "none" (no app handles it, e.g. Notes is not installed) and "denied" are refusals too; "cancelled" is the person's own choice.
+    if (!r.ok && (r.status === "error" || r.status === "none" || r.status === "denied")) quietToast(r.error?.message ?? "No app is available for this right now.");
   } catch (e) { quietToast((e as Error).message); }
 }
 

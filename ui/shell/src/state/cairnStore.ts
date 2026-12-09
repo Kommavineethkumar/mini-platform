@@ -243,7 +243,7 @@ export function reopenStone(id: string): boolean {
   commit(dissolveStone(cairnState.peek(), id, now));
   cairnNow.value = now;
   stonesOpen.value = false;
-  toast(`Picked up ${s.title}. The stone dissolved.`, { icon: "check", action: "Put the stone back", onAction: () => { putStoneBack(id); } });
+  toast(`Picked up ${s.title}. The stone dissolved.`, { private: true, icon: "check", action: "Put the stone back", onAction: () => { putStoneBack(id); } });
   return true;
 }
 
@@ -258,7 +258,7 @@ export function ringDue(now = Date.now()) {
   const due = dueStones(pruned, now);
   if (!due.length) return;
   commit(markRung(cairnState.peek(), due.map((x) => x.id), now));
-  for (const x of due) toast(`Stone: ${x.title}. ${x.about}`, { icon: "bookmark", action: "Reopen", onAction: () => { reopenStone(x.id); }, ttl: 15_000 });
+  for (const x of due) toast(`Stone: ${x.title}. ${x.about}`, { private: true, icon: "bookmark", action: "Reopen", onAction: () => { reopenStone(x.id); }, ttl: 15_000 });
 }
 function scheduleTick() {
   if (tick || !labCairn.peek()) return;
@@ -285,7 +285,7 @@ export function wireCairn(): void {
     const on = labCairn.value;
     const id = focusedId.value;
     const l = layout.value;
-    if (!on) { cancelAll(); prevIds = new Set(l.items.map((i) => i.id)); return; }
+    if (!on) { cancelAll(); stonesOpen.value = false; prevIds = new Set(l.items.map((i) => i.id)); return; }
     const ids = new Set(l.items.map((i) => i.id));
     const gone = [...prevIds].filter((x) => !ids.has(x));
     prevIds = ids;
