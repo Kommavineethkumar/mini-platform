@@ -350,9 +350,19 @@ export function applyThemePack(pack: ThemePack | null, doc: Document | undefined
   if (!doc || !root || typeof root.setAttribute !== "function" || typeof doc.getElementById !== "function") return; // a stubbed DOM (node tests, workers): nothing to mark
   let style = doc.getElementById(PACK_STYLE_ID);
   const wrote = frameMarks; // the data-fo-* marks the last call set, so a later call takes exactly those off
-  if (!pack) { style?.remove(); for (const a of ["data-theme-pack", "data-pack-switcher", "data-pack-working", "data-pack-narrow", "data-pack-lists", "data-frame", ...wrote]) root.removeAttribute(a); frameMarks = []; return; }
+  if (!pack) { style?.remove(); for (const a of ["data-theme-pack", "data-pack-switcher", "data-pack-working", "data-pack-narrow", "data-pack-lists", "data-frame", ...wrote]) root.removeAttribute(a); frameMarks = []; if (root.attributes) for (const { name } of Array.from(root.attributes)) if (name.startsWith("data-fo-")) root.removeAttribute(name); try { localStorage.removeItem(PACK_BOOT_LS); } catch { /* private mode */ } return; }
   if (!style) { style = doc.createElement("style"); style.id = PACK_STYLE_ID; doc.head.appendChild(style); }
   frameMarks = paintPack(pack, root, style, wrote);
+  rememberBoot(pack, root, style);
+}
+
+/** localStorage key of the last pack drawn: its sheet and marks, for index.html to put on the page before the first paint. */
+export const PACK_BOOT_LS = "mini.packBoot";
+function rememberBoot(pack: ThemePack, root: HTMLElement, style: HTMLElement): void {
+  if (typeof root.getAttribute !== "function") return; // a stubbed DOM
+  const attrs: Record<string, string> = {};
+  for (const a of ["data-theme-pack", "data-pack-working", "data-pack-narrow", "data-frame", ...frameMarks]) { const v = root.getAttribute(a); if (v !== null) attrs[a] = v; }
+  try { localStorage.setItem(PACK_BOOT_LS, JSON.stringify({ id: pack.id, css: style.textContent ?? "", attrs })); } catch { /* private mode: the first frame is Classic */ }
 }
 
 /**
@@ -376,6 +386,8 @@ export function paintPack(pack: ThemePack, root: HTMLElement, style: HTMLElement
   root.setAttribute("data-frame", pack.frame);
   const marks = frameOptionAttrs(pack.options, FRAME_OPTIONS[pack.frame]);
   for (const a of wrote) if (!(a in marks)) root.removeAttribute(a);
+  // A mark the page was loaded with (index.html writes the pack's marks before the bundle runs) is not in `wrote`.
+  if (root.attributes) for (const { name } of Array.from(root.attributes)) if (name.startsWith("data-fo-") && !(name in marks)) root.removeAttribute(name);
   for (const [a, v] of Object.entries(marks)) root.setAttribute(a, v);
   return Object.keys(marks);
 }

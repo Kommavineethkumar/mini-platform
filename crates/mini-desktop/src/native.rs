@@ -825,6 +825,8 @@ pub struct MainView<'a> {
     pub notify: Notify,
     /// The window is glass: the shell keeps its chrome transparent (macOS vibrancy, Windows Mica or Acrylic).
     pub vibrant: bool,
+    /// What the shell painted behind everything at the last start (window_state::Ground), for the first frame.
+    pub ground: Option<crate::window_state::Ground>,
     /// The running host's shell and the remote environments.
     pub environments: Environments,
     /// The environment the main window was on at the last quit (`None`: local).
@@ -835,6 +837,8 @@ pub struct MainView<'a> {
 
 /// What building one shell webview needs besides the window.
 struct ShellSpec {
+    /// The shell's ground at the last start: the web view and the window's appearance start from it (main window only).
+    ground: Option<crate::window_state::Ground>,
     window_id: String,
     /// The environment the shell shows: `None` for the running host. A remote one gets its own data store.
     env: Option<EnvironmentId>,
@@ -927,7 +931,7 @@ pub fn confine_download(downloads: &Path, wanted: &Path) -> PathBuf {
 
 impl Native {
     pub fn new(view: MainView<'_>, registry: Registry, sink: Arc<dyn EventSink>) -> anyhow::Result<Native> {
-        let MainView { window, profile, dev_tools, desktop_services, make_ipc, notify, vibrant, environments, environment, #[cfg(windows)] backdrop } = view;
+        let MainView { window, profile, dev_tools, desktop_services, make_ipc, notify, vibrant, ground, environments, environment, #[cfg(windows)] backdrop } = view;
         #[allow(unused_mut)]
         let mut contexts = Contexts::new(profile);
 
@@ -941,6 +945,7 @@ impl Native {
         let mut bridges = crate::ipc::Bridges::default();
         let main_sender = bridges.issue(MAIN_WINDOW, binding.env);
         let spec = ShellSpec {
+            ground: ground,
             window_id: MAIN_WINDOW.to_string(),
             env: binding.env,
             url: binding.url.clone(),
@@ -1585,6 +1590,7 @@ impl Native {
         let runtime_id = crate::ipc::new_runtime_id();
         let sender = self.bridges.issue(&id, binding.env);
         let spec = ShellSpec {
+            ground: None,
             window_id: id.clone(),
             env: binding.env,
             url: crate::ipc::pop_url(&binding.url, req),
@@ -2456,6 +2462,7 @@ impl Native {
         // The new page speaks for the window only once installed: until then the old one keeps its own bridge.
         let sender = self.bridges.issue(win, binding.env);
         let spec = ShellSpec {
+            ground: None,
             window_id: win.to_owned(),
             env: binding.env,
             url,
@@ -2622,6 +2629,7 @@ impl Native {
         // This computer's own palette, menu bar or island: known by id, with the full bridge.
         let sender = self.bridges.issue(id, None);
         let spec = ShellSpec {
+            ground: None,
             window_id: id.to_string(),
             // Auxiliary windows always show the running host.
             env: None,
@@ -4054,7 +4062,7 @@ fn clipboard_history_windows<'a>(windows: impl IntoIterator<Item = (&'a str, Opt
 /// The shell webview of a window (the main one, or a pop-out's): token injection, the IPC nonce, navigation
 /// limited to the host's origin, links out to the system browser. Linux also gets the overlay for pages.
 fn build_shell(contexts: &mut Contexts, window: &Window, spec: ShellSpec) -> anyhow::Result<(WebView, Layer)> {
-    let ShellSpec { window_id, env, url, mut setup, host_url, dev_tools, desktop_services, vibrant, ipc, ipc_nonce, notify } = spec;
+    let ShellSpec { ground, window_id, env, url, mut setup, host_url, dev_tools, desktop_services, vibrant, ipc, ipc_nonce, notify } = spec;
     // Another computer's shell: no programmatic clipboard, and only plain web links leave for the system browser.
     let remote = env.is_some();
     setup.engine_clipboard_off |= !desktop_services;
@@ -4155,6 +4163,16 @@ fn build_shell(contexts: &mut Contexts, window: &Window, spec: ShellSpec) -> any
         NewWindowResponse::Deny
     });
     // The steps run back to back, before the run loop turns: an unloaded webview is never shown.
+    // Until the page paints, the web view shows the ground the shell last painted (its theme pack's colour, in its
+    // scheme), not the engine's white. A glass window is transparent: its first frame is the window's appearance, set here.
+    let builder = match ground {
+        Some(g) => {
+            #[cfg(target_os = "macos")]
+            crate::macos::set_appearance(window, if g.dark { crate::ipc::Appearance::Dark } else { crate::ipc::Appearance::Light });
+            if vibrant { builder } else { builder.with_background_color((g.rgb[0], g.rgb[1], g.rgb[2], 255)) }
+        }
+        None => builder,
+    };
     let mut builder = Some(builder);
     let mut built: Option<(WebView, Layer)> = None;
     for step in steps {

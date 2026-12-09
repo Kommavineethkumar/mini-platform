@@ -110,4 +110,16 @@ describe("contrast matrix (WCAG 2.2 AA), light and dark", () => {
     });
     expect(low).toEqual([]);
   });
+
+  it("form controls: field text and placeholder 4.5:1 on --field; track, thumb ring, swatch ring and picker icons 3:1 (controls.css)", () => {
+    const controls = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "controls.css"), "utf8");
+    // The parts that identify a control are drawn only from these tokens, so measuring them measures the control.
+    expect(controls).toMatch(/linear-gradient\(to right, var\(--accent\) var\(--p\), var\(--faint\) var\(--p\)\)/);
+    expect(controls).toMatch(/slider-thumb \{[^}]*0 0 0 3px var\(--faint\)/s);
+    expect(controls).toMatch(/\.mini-color \{[^}]*box-shadow: 0 0 0 1px var\(--faint\)/s);
+    for (const theme of ["light", "dark"] as const) {
+      expect(under(theme, ["--ink", "--muted"], ["--field"], 4.5), `${theme} text`).toEqual([]);
+      expect(under(theme, ["--faint", "--muted", "--accent"], ["--field", "--raised", "--ground"], 3), `${theme} parts`).toEqual([]);
+    }
+  });
 });

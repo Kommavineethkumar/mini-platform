@@ -287,7 +287,7 @@ describe("BotAvatar: the stylesheet", () => {
   });
 
   it("stops every loop while the frame is hidden", () => {
-    const stop = botRules.find((r) => r.selector.includes(':root[data-frame="hidden"] .mini-bot *') && r.selector.includes(':root[data-frame="hidden"] .mini-bot *::after'));
+    const stop = botRules.find((r) => r.selector.includes(':root[data-frame-hidden] .mini-bot *') && r.selector.includes(':root[data-frame-hidden] .mini-bot *::after') && r.selector.includes(':root[data-frame="hidden"] .mini-bot *'));
     expect(stop?.body).toMatch(/animation\s*:\s*none/);
   });
 
@@ -305,9 +305,9 @@ describe("BotAvatar: the stylesheet", () => {
 describe("a hidden frame", () => {
   it("is marked on the document, and unmarked when it is shown again", () => {
     applyFrameHidden(true);
-    expect(document.documentElement.getAttribute("data-frame")).toBe("hidden");
+    expect(document.documentElement.hasAttribute("data-frame-hidden")).toBe(true);
     applyFrameHidden(false);
-    expect(document.documentElement.hasAttribute("data-frame")).toBe(false);
+    expect(document.documentElement.hasAttribute("data-frame-hidden")).toBe(false);
   });
 
   it("does nothing where there is no document", () => {

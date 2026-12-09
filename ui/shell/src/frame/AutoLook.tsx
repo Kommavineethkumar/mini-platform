@@ -2,7 +2,7 @@
 // "what Auto is doing now" line, shared by the Look panel's compact "Auto" section and Settings › Appearance › Auto rules
 // (frame/AutoLookSettings.tsx). The model is state/autoLook.ts, the runtime state/autoLookRuntime.ts.
 import { useState } from "preact/hooks";
-import { Icon } from "@mini/kit";
+import { Icon, TimeField } from "@mini/kit";
 import "./AutoLook.css";
 import {
   AUTO_RULES_MAX, DAY_SHORT, autoPref, conditionLabel, deleteRule, lookLabel, moveRule, newRuleId, putRule, ruleName, setAutoEnabled,
@@ -93,9 +93,9 @@ export function RuleEditor({ rule, idPrefix, onDone }: { rule?: AutoRule; idPref
         <>
           <div class="al-f al-times">
             <label for={id("from")}>From</label>
-            <input id={id("from")} class="al-in" type="time" step={60} required value={from} onInput={(e) => { setFrom(e.currentTarget.value); setErr(""); }} />
+            <TimeField ariaLabel="From" step={60} required value={from} onInput={(v) => { setFrom(v); setErr(""); }} />
             <label for={id("to")}>to</label>
-            <input id={id("to")} class="al-in" type="time" step={60} required value={to} onInput={(e) => { setTo(e.currentTarget.value); setErr(""); }} />
+            <TimeField ariaLabel="To" step={60} required value={to} onInput={(v) => { setTo(v); setErr(""); }} />
           </div>
           <div class="al-days" role="group" aria-label="Days">
             {DAY_ORDER.map((d) => (
