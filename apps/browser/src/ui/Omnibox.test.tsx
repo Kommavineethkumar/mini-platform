@@ -121,3 +121,19 @@ it("does not navigate when Enter confirms a character combination", async () => 
   await act(async () => { input().dispatchEvent(enter({})); });
   expect(onGo.mock.calls).toEqual([["https://example.org/composed"]]);
 });
+
+it("releases the in-pane address field on an outside pointer even when the surface does not transfer focus", async () => {
+  const onGo = vi.fn();
+  await show("https://example.com/current", onGo);
+  await act(() => { input().focus(); });
+  await type("unsent fixture draft");
+  expect(input().getAttribute("aria-expanded")).toBe("true");
+  const suggestion = root.querySelector('[role="option"]')!;
+  await act(() => { suggestion.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true })); });
+  expect(document.activeElement).toBe(input());
+  await act(() => { root.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, cancelable: true })); });
+  expect(document.activeElement).not.toBe(input());
+  expect(input().getAttribute("aria-expanded")).toBe("false");
+  expect(input().value).toBe("example.com");
+  expect(onGo).not.toHaveBeenCalled();
+});
