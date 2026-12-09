@@ -271,7 +271,7 @@ export function redoEntry(id: string): boolean {
   journalLit.value = id;
   if (p.address) {
     if (!openUrl(p.address, p.app === BROWSER_APP ? p.app : undefined)) return false;
-    toast(`Opened “${p.title || p.address}” again.`, { icon: "check" });
+    toast(`Opened “${p.title || p.address}” again.`, { private: true, icon: "check" });
     return true;
   }
   const ok = p.app === CORE ? (openCore(p.view), true) : openView({ appId: p.app, viewId: p.view }) !== null;
@@ -324,7 +324,7 @@ export function notThisEntry(id: string): boolean {
   commit(r.state);
   if (journalLit.peek() === id) journalLit.value = null;
   const name = r.rule?.name ?? r.removed.roomName;
-  toast(name ? `Removed. Mini won't draft about ${name} until you press Draft again.` : "Removed.", {
+  toast(name ? `Removed. Mini won't draft about ${name} until you press Draft again.` : "Removed.", { private: true,
     action: "Undo", ttl: UNDO_MS, icon: "trash",
     onAction: () => { commit(undoNotThis(journal.peek(), r.removed!, r.index, r.rule)); announce(name ? `The entry is back and Mini may draft about ${name} again` : "The entry is back"); },
   });
