@@ -18,12 +18,30 @@
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .pt-box { transition: none; } }
 :root[data-motion="reduced"] .pt-box { transition: none; }
 
-/* The part's popover: a kit menu with a heading, each row's line under its title. */
-.pt-pop { display: flex; flex-direction: column; }
+/* The part's panel (PartPanel): a kit menu's glass (tokens.css .mini-menu), with live controls and links to Settings. */
+.pt-panel { position: fixed; z-index: 70; /* style-ok: the kit's menu layer, over the pointing layer (64) */ -webkit-app-region: no-drag; box-sizing: border-box;
+  max-width: calc(100vw - 16px); max-height: calc(var(--vvh) - 16px); overflow-y: auto; display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-15);
+  border-radius: var(--r-md); background: var(--menu-bg); -webkit-backdrop-filter: var(--mat-thin-filter); backdrop-filter: var(--mat-thin-filter); box-shadow: var(--mat-rim), var(--menu-shadow);
+  font: var(--fs-body)/1.4 var(--sans, system-ui); color: var(--ink); transform-origin: top left; animation: mini-menu-in var(--dur-fast) var(--ease); }
+/* Not yet shown: the native pages are still being swapped for pictures. Focusable, so keys work at once. */
+.pt-panel[data-ready="0"] { opacity: 0; pointer-events: none; animation: none; }
 .pt-head { display: flex; flex-direction: column; gap: 1px; padding: var(--sp-1) var(--sp-2) var(--sp-15); }
 .pt-head b { font-weight: var(--fw-semibold); color: var(--ink); }
 .pt-head span { color: var(--muted); font-size: var(--fs-meta); }
-.pt-pop .mi { height: auto; min-height: 34px; align-items: flex-start; padding-top: var(--sp-1); padding-bottom: var(--sp-1); }
-.pt-pop .mi .t { display: flex; flex-direction: column; white-space: normal; }
-.pt-pop .mi .mi-sub { margin-left: 0; }
-.pt-pop .mi .mi-ic { padding-top: var(--sp-05); }
+.pt-rows { display: flex; flex-direction: column; gap: var(--sp-05); }
+.pt-row { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-1) var(--sp-2) var(--sp-15); }
+.pt-row-t { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.pt-title { color: var(--ink); }
+.pt-sub { color: var(--muted); font-size: var(--fs-meta); }
+.pt-ctl { display: flex; }
+.pt-ctl .mini-seg { max-width: 100%; }
+.pt-ctl > div { width: 100%; }
+.pt-link { display: flex; align-items: center; gap: var(--sp-2); width: 100%; box-sizing: border-box; padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--r-sm);
+  background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.pt-link:hover { background: var(--hover); }
+.pt-link:focus-visible { outline-offset: -2px; }
+.pt-go { margin-left: auto; color: var(--faint); display: flex; }
+.pt-foot { display: flex; align-items: center; gap: var(--sp-15); padding: var(--sp-15) var(--sp-1) var(--sp-05); border-top: 1px solid var(--line); margin-top: var(--sp-05); }
+.pt-grow { flex: 1; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .pt-panel { animation: none; } }
+:root[data-motion="reduced"] .pt-panel { animation: none; }

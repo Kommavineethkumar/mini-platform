@@ -128,26 +128,55 @@ pub fn read_template_creation(tx: &mut dyn Tx, user: &User, org_key: &str, opera
     let Some(receipt) = tx.template_creation(&org.id, &user.id, operation)? else {
         return Ok(template_receipt(&org.id, operation, "not_recorded"));
     };
+    template_creation_outcome(tx, &org.id, operation, receipt)
+}
+
+fn template_creation_outcome(tx: &mut dyn Tx, org: &str, operation: &str, receipt: crate::store::TemplateCreation) -> MiniResult<Value> {
+    if receipt.closed {
+        return Ok(template_receipt(org, operation, "closed"));
+    }
     let Some(id) = receipt.template_id else {
-        return Ok(template_receipt(&org.id, operation, "removed"));
+        return Ok(template_receipt(org, operation, "removed"));
     };
-    let t = recorded_template(tx, &org.id, &id)?;
+    let t = recorded_template(tx, org, &id)?;
     Ok(existing_template_receipt(&t, operation, receipt.created_at))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TemplateCreationCloseIn {
+    expected_actor_id: String,
+    expected_org_id: String,
+}
+
+pub fn close_template_creation(tx: &mut dyn Tx, user: &User, org_key: &str, operation: &str, input: TemplateCreationCloseIn) -> MiniResult<Value> {
+    let org = template_operation_org(tx, user, org_key, operation)?;
+    verify_template_actor(user, &org, &input.expected_actor_id, &input.expected_org_id)?;
+    if let Some(receipt) = tx.template_creation(&org.id, &user.id, operation)? {
+        return template_creation_outcome(tx, &org.id, operation, receipt);
+    }
+    tx.close_template_creation(&org.id, &user.id, operation, now_ms())?;
+    Ok(template_receipt(&org.id, operation, "closed"))
+}
+
+fn verify_template_actor(user: &User, org: &Org, actor: &str, org_id: &str) -> MiniResult<()> {
+    if actor != user.id {
+        return Err(MiniError::forbidden("The signed-in administrator changed. Review the template again."));
+    }
+    if org_id != org.id {
+        return Err(conflict("The organization changed. Review the template again."));
+    }
+    Ok(())
 }
 
 pub fn write_template_creation(tx: &mut dyn Tx, user: &User, org_key: &str, operation: &str, input: TemplateCreationIn) -> MiniResult<Value> {
     let org = template_operation_org(tx, user, org_key, operation)?;
-    if input.expected_actor_id != user.id {
-        return Err(MiniError::forbidden("The signed-in administrator changed. Review the template again."));
-    }
-    if input.expected_org_id != org.id {
-        return Err(conflict("The organization changed. Review the template again."));
-    }
+    verify_template_actor(user, &org, &input.expected_actor_id, &input.expected_org_id)?;
     if let Some(receipt) = tx.template_creation(&org.id, &user.id, operation)? {
-        let Some(id) = receipt.template_id else {
-            return Ok(template_receipt(&org.id, operation, "removed"));
+        let Some(id) = &receipt.template_id else {
+            return template_creation_outcome(tx, &org.id, operation, receipt);
         };
-        let t = recorded_template(tx, &org.id, &id)?;
+        let t = recorded_template(tx, &org.id, id)?;
         if t.updated_at != receipt.created_at {
             return Ok(existing_template_receipt(&t, operation, receipt.created_at));
         }

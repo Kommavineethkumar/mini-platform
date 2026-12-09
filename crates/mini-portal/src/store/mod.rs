@@ -22,6 +22,7 @@ pub type GatewayIdempotencyCandidate = (String, String, i64, Option<String>);
 
 /// Creation identity without a copy of the template's name or contents.
 pub struct TemplateCreation {
+    pub closed: bool,
     pub template_id: Option<String>,
     pub created_at: i64,
 }
@@ -402,6 +403,7 @@ pub trait Tx: escalation::EscalationTx + check_digest::CheckDigestTx + external_
     // templates
     fn template_creation(&mut self, org: &str, actor: &str, operation: &str) -> MiniResult<Option<TemplateCreation>>;
     fn record_template_creation(&mut self, t: &Template, operation: &str) -> MiniResult<()>;
+    fn close_template_creation(&mut self, org: &str, actor: &str, operation: &str, at: i64) -> MiniResult<()>;
     fn insert_template(&mut self, t: &Template) -> MiniResult<()>;
     fn template_by_id(&mut self, id: &str) -> MiniResult<Option<Template>>;
     fn update_template(&mut self, t: &Template) -> MiniResult<()>;

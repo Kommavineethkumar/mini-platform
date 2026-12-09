@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { TrustLine as HostTrustLine, Rule } from "@mini/types";
 import { HostError } from "../../api/client";
 import {
-  HARNESS_ENDS, PI_ROW, emptyLineForm, endText, endTone, groupLines, hostLedgerLines, isHarnessLine, ledgerLines, lineDraft, lineEnd, lineEnds, lineProblems, lineRefusal,
+  HARNESS_ENDS, PI_ROW, emptyLineForm, endText, endTone, groupCount, groupLines, hostLedgerLines, isHarnessLine, ledgerLines, lineDraft, lineEnd, lineEnds, lineProblems, lineRefusal,
   lineRisk, mismatchSentence, parseStruck, restoreBody, restoreRefusal, showsNoEnd, struckMessage, summary, typedBack, viewLines, type LineForm,
   EXPORT_FORMAT, LEGACY_KEEP_DAYS, detailRows, disconnectTarget, expiredWhileStruck, exportCsv, exportJson, exportName, hasLiveTwin, isLegacyLine, keepBody, canKeepLegacy, ledgerRowId,
   keptMessage, renewDays, renewForm, renewRuleBody, renewWay, sameLine, isConnectionLine, sessionWords,
@@ -64,6 +64,15 @@ describe("words", () => {
     const lines = ledgerLines([rule({ id: "a" }), rule({ id: "b" })], [], NOW);
     expect(summary(lines, NOW)).toBe("2 yeses, 2 show no end");
     expect(summary([], NOW)).toBe("No lasting yeses.");
+  });
+
+  it("counts a group's struck lines apart from its yeses, as the summary does", () => {
+    const [a, b] = ledgerLines([rule({ id: "a" }), rule({ id: "b" })], [], NOW);
+    const struck = { ...b!, status: "revoked" as const };
+    expect(groupCount([a!, b!])).toBe("2");
+    expect(groupCount([a!, struck])).toBe("1 · 1 struck");
+    expect(groupCount([struck])).toBe("1 struck");
+    expect(summary([struck], NOW)).toBe("No lasting yeses.");
   });
 
   it("says when a line ends, and that a struck one asks again", () => {

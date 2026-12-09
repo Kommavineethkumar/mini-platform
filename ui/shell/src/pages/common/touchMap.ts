@@ -28,6 +28,7 @@ export const TOUCH_AREAS: readonly TouchAreaDef[] = [
     { id: "net.fetch", name: "Network", icon: "globe" },
     { id: "host.webview", name: "Web pages", icon: "window" },
     { id: "model", name: "AI models", icon: "wand" },
+    { id: "condense", name: "Shorten text", icon: "wand" },
     { id: "portal.api", name: "Portal", icon: "org" },
   ] },
   { id: "people", name: "People and messages", tiles: [
@@ -112,12 +113,23 @@ export function tileStatus(t: TouchTile, mode: "review" | "installed"): string {
 export function heldLines(asked: readonly CapabilityRequest[], grants: readonly Pick<Grant, "capability" | "decision" | "constraints">[]): TouchLine[] {
   const held = grants.filter((g) => g.decision !== "deny");
   const ids = [...new Set(held.map((g) => g.capability))];
-  return ids.map((id) => {
+  const lines: TouchLine[] = ids.map((id) => {
     const c = asked.find((x) => x.id === id);
     const g = held.find((x) => x.capability === id);
     return { id, constraints: c ? constraintsOf(c) : g?.constraints, reason: c?.reason, on: true };
   });
+  // The host grants these without a review and keeps no grant row for them, so an app that declares one can reach it
+  // even though the Granted table does not list it. Lit and marked Automatic; there is nothing to revoke.
+  const denied = new Set(grants.filter((g) => g.decision === "deny").map((g) => g.capability));
+  for (const c of asked) {
+    if (!AUTO_GRANTED.has(c.id) || denied.has(c.id) || ids.includes(c.id)) continue;
+    lines.push({ id: c.id, constraints: constraintsOf(c), reason: c.reason, on: true, autoGranted: true });
+  }
+  return lines;
 }
+
+/** Capabilities the host grants without asking (`AUTO_GRANTED` in mini-contract). */
+export const AUTO_GRANTED: ReadonlySet<string> = new Set(["storage.kv", "storage.docs", "notify", "shell.sidebar"]);
 
 /** The grants a press on a lit tile revokes: everything held for that capability (denials stay). */
 export const grantsToRevoke = <G extends Pick<Grant, "id" | "capability" | "decision">>(grants: readonly G[], id: string): G[] =>

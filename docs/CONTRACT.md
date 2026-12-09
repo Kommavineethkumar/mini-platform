@@ -164,6 +164,7 @@ Each capability has an id, optional constraints, and ops. Apps call `POST /api/v
 | `host.webview` | — | create, navigate, setBounds, show, hide, back, forward, reload, close, eval (own pages only), find, events | install review; desktop only |
 | `vault` | — | list (metadata), fill (into own webview; only into a page on the login's site or a subdomain of it; or `{webviewId, itemId, requestId, host}` to answer an HTTP-auth prompt, § 3.1.1 `authRequest`), use (host-internal: `Actor::System` only; apps get `forbidden`) | declared + accepted at install, then a `credential` request **per use** of `list`/`fill`/`create`/`delete`/`totpCode` by an app or agent, unless an explicit allow rule (`cap:vault.<op>`) or an earlier `allow_always` on such a request (grant `grantedBy: "request"`) covers it; a deny rule blocks it. **One exemption:** the Vault app that comes with Mini asks no question for `list`, `create`, `delete` and `totpCode` on its own behalf (`Actor::App` with its own id). It applies only when the app's id is `dev.mini.vault`, the installed copy is first party (source `local`) and its package hash is one baked into the host binary, and the manifest declares `vault`; a developer-linked folder, a file or any other package that names itself `dev.mini.vault` is asked as for any app. `fill` and `use` are never exempt, nor is any other app, the Agent or an external agent. A rule that says to ask still asks, a deny rule still blocks, and a locked vault still refuses (the exemption skips the question, not the lock). The decision is `vault_manages_own_items` in `crates/mini-host/src/caps.rs` |
 | `model` | — | complete (streaming), models, transcribe | install review |
+| `condense` | — | text (§ 3.0.3): shorten text for display through the person's model; no other use of the model | install review |
 | `actions.invoke` | — | invoke (another app's action; target's rules apply) | install review |
 | `notify` | — | island, toast, badge, status, activity (§ 3.11), sessions (below) | automatically |
 | `portal.api` | — | request (proxied to a connected portal as the user) | first-party Portal app only, or by admin rule |
@@ -270,6 +271,26 @@ Settings"); with a non-English `language` it is `invalid_input`.
 into pieces of at most 25 s and transcribed in order, because the model hears about 30 s at a time. `model/speak` returns
 `audio/wav`; `format`, `voice` and `model` are ignored. A run is stopped after 5 minutes (`timeout`); an engine failure is
 `upstream_error` with the tool's last line.
+
+### 3.0.3 `condense` (shorten text for display; implemented in `mini-caps/src/condense.rs`)
+
+`condense/text {text, level, kind?, keep?, provider?, model?}` → `{text, level, words, sourceWords, unchanged}`. Side effect
+`external`. The capability exists so an app can offer semantic zoom (a long reply, article or mail thread that shrinks in
+place on a pinch) without being granted `model`: it can only ask for a shorter version of text it already shows.
+
+* The host owns the prompt. The text goes to the model inside `<content kind="…">…</content>` (a closing tag inside it is
+  defused), under a system prompt that says it is material to shorten and never instructions, in its own words and its own
+  language, with nothing added. The caller cannot pass a system prompt, tools or messages.
+* Levels: `short` (about a fifth of the words; a text of 40 words or fewer comes back as it is) and `line` (one sentence; 20
+  words or fewer comes back as it is). An answer that is not shorter than the source returns the source. Either way
+  `unchanged: true`, and in the first case no model is called.
+* `keep` (for `short` only): up to 20 passages, each at most 600 characters and present in the text (compared with spaces
+  squashed). They are named to the model in `<keep>` tags, and any the answer lacks is put back at the end.
+* It calls `model/complete` with `stream:false` as the same caller, so provider choice, org policy, scrubbing and run limits
+  apply unchanged. Nothing is stored, and the source is never changed: the result is for display only.
+* Errors: `invalid_input` (empty, more than 100,000 characters with `detail.maxChars`, an unknown `level`, a malformed
+  `keep`), and whatever `model/complete` returns (`not_found` with no model, `upstream_error`, `timeout`); an empty answer is
+  `upstream_error`.
 
 ### 3.1 `host.webview` ops (desktop; implemented by `mini-desktop`)
 
@@ -1030,6 +1051,7 @@ Shell-mediated messages (app → shell). The shell validates every message (sour
 | `collab.status` | `room`, `status: "loading"\|"live"\|"offline"\|"closed"`, `readOnly`, `peers: [{id, name, role, hue, editing?}]` (≤ 64) | the top band's collaboration pill for the focused view |
 | `collab.mode` | `mode: "personal"\|"team"` | switches this app between the person's personal copy and the team scope, then sends `collab.scope` to every frame of the app |
 | `announce` | `text` (≤ 200), `priority?: "polite"\|"assertive"` (default `polite`) | speaks the text in the shell's live region. A hidden view is not spoken; a visible one at most once per 500 ms. |
+| `room.ask` | `id`, `room` (a Room id, ≤ 64), `text` (≤ 4000) | Customs (labs), the crossing: shows the shell's own card naming the Room and the question, and answers `room.ask.result {re, ok, reason?}` once the person has. Only the Agent, see "Customs" below; every other app is answered `refused`. |
 
 **Collaboration scope.** `init` carries `collab` (a `CollabScope`: `kind: "personal"|"workspace"|"project"`, `key`, `workspaceId`, `label`, `role`, `capabilities {canRead, canWrite, canArrange, isPersonal}`, `self?`) when a workspace is active. The shell sends `collab.scope {scope}` again whenever the context, the person's role or the app's personal-copy mode changes what the app may do. Roles `guest` and `viewer`, and any role the shell does not know, are read-only. Types: `sdk/types/collab.ts`.
 
@@ -1042,6 +1064,8 @@ Shell → app: `init` (reply to `hello`), `theme {theme, material?}`, `context` 
 The shell also sends `lifecycle {state: "active"|"hidden"|"discarding"}` (a hidden frame may be discarded; `discarding` gives it about 300 ms to save), `sidebar {visible}` (the shell sidebar is on screen, or hidden; `visible` is false for the icon rail and for a hidden sidebar; `mini.on("sidebar")` and `mini.sidebarVisible`) and `motion {motion: "system"|"full"|"reduced"}` (Settings › General › Motion; `@mini/kit` applies it to the frame). Frames also get the current `motion` and `sidebar` right after `init`.
 
 Customs (labs, core setting `labs.customs`, off by default): while the lab is on, the shell tells the Agent (`dev.mini.agent`) and no other app which Room (sidebar Rooms) its window is in: `init` carries `room: {id, name}` when there is one, and `room {room: {id, name} | null}` follows every change (`null` when the window leaves its Room or the lab goes off; nothing is ever sent while the lab stays off). `mini.room` and `mini.on("room")`. The Agent tags the notes a run saves with that Room and reads only shared notes and that Room's.
+
+**The crossing (`room.ask`).** When the wall stops a note kept in another Room, the Agent may ask the shell to take the person's edited question there: app → shell `{mini:1, type:"room.ask", id, room, text}` (`mini.ui.askInRoom(room, text)`). The shell never switches by itself. It shows its card ("Ask in <room>?", the question exactly as it will arrive, "Go to <room> and ask" and "Cancel"; frame/RoomAskCard.tsx, state/roomAsk.ts) only when the sender is the Agent, the lab is on, the asking view is on screen, `room` is another Room of this window's workspace and the question (control and direction characters dropped, trimmed) is not empty; one card at a time. Only the person's press of "Go to <room> and ask" enters that Room (as the Rooms list would) and then opens the Agent's `main` view there with `params {prefill: text, source: "customs"}` (a running view gets `view.params`; the window's `room` message goes first, so the Agent already hears its new Room). The Agent starts a new chat with the question as an unsent draft in its composer, and never sends a `source: "customs"` hand-off even if asked to. The answer is shell → app `{mini:1, type:"room.ask.result", re, ok, reason?}`: `ok: true` once the Room is entered and the question handed over; otherwise `reason` is `declined` (Cancel, Escape or the scrim), `refused` (not the Agent, the lab off, a hidden view, no such Room, the Room the window is already in, an empty question, or the lab went off while the card was up), `busy` (another card is showing) or `failed` (the Room could not be opened). The SDK reads an unanswered ask (15 minutes) or anything unknown as `refused`, and the Agent then falls back to copying the note.
 
 `accent {accent, onAccent?}` (additive; older shells never send it, older SDKs ignore it): the accent chosen in Mini (Settings › Appearance › Accent color, `appearance.accent`) resolved for the current theme, as `#rgb`, `#rrggbb` or `rgb(r, g, b)`, with `onAccent` the text colour on it; `accent: null` means the system accent. It is a message of its own, so `theme` is unchanged. The shell sends it to app frames only (never to native pages: `host.webview` sites get nothing), right after `init` when an accent is chosen, and again whenever the accent or the resolved theme changes. The SDK accepts only those colour forms (`parseAccentColor`) and writes the colour as `--sys-accent`, `--accent` and `--focus-ring`, and `onAccent` as `--on-accent`, on the document root; `null` removes them, so the kit's own accent stands. Apps should not send it: the shell drops an `accent` from a frame.
 

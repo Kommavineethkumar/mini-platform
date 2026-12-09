@@ -287,7 +287,7 @@ export function App() {
   }, [loadDir]);
 
   /** List the folder and every expanded one again. `fresh`: a change just happened here, so a listing already running is not enough. */
-  const reloadTree = useCallback((fresh: boolean) => { void loadDir("", fresh); expandedRef.current.forEach((p) => void loadDir(p, fresh)); indexed.current = false; walked.current = null; }, [loadDir]);
+  const reloadTree = useCallback((fresh: boolean) => { void loadDir("", fresh); expandedRef.current.forEach((p) => void loadDir(p, fresh)); indexed.current = false; setIndex({ files: [], truncated: false, loading: false }); walked.current = null; }, [loadDir]);
   const refreshTree = useCallback(() => reloadTree(true), [reloadTree]);
   const expandedRef = useRef(expanded); expandedRef.current = expanded;
 
@@ -565,9 +565,10 @@ export function App() {
     setFind(null); setQuick(true);
     if (indexed.current) return;
     indexed.current = true;
+    const seq = contextSeq.current;
     setIndex((i) => ({ ...i, loading: true }));
-    const r = await indexFiles();
-    setIndex({ ...r, loading: false });
+    const r = await indexFiles(() => live(seq));
+    if (live(seq)) setIndex({ ...r, loading: false });
   }, []);
 
   const createFile = async () => {
@@ -634,7 +635,13 @@ export function App() {
   const openParams = (params: unknown) => {
     const p = params as { path?: unknown; line?: unknown; column?: unknown; draft?: unknown; review?: unknown } | null | undefined;
     if (p?.draft) { openDraft(p.draft); return; }
-    if (p?.review !== undefined) { void showReview(p.review).catch((e) => setError(`Review not shown: ${e instanceof Error ? e.message : String(e)}`)); return; }
+    if (p?.review !== undefined) {
+      const seq = contextSeq.current;
+      void showReview(p.review).catch((e) => {
+        if (live(seq)) setError(`Review not shown: ${explain(e)}`);
+      });
+      return;
+    }
     if (typeof p?.path === "string" && p.path) void openFile(p.path, { line: wholeNumber(p.line), column: wholeNumber(p.column) }).catch(() => {});
   };
 
@@ -643,9 +650,12 @@ export function App() {
     const parsed = parseReview(input);
     if ("error" in parsed) throw new Error(parsed.error);
     const r = parsed.review;
-    const wrong = wrongProject(r, { workspace: wsRef.current, project: mini.context?.project });
+    const seq = contextSeq.current;
+    const project = mini.context?.project;
+    const wrong = wrongProject(r, { workspace: wsRef.current, project });
     if (wrong) throw new Error(wrong);
     await LazyReviewPanel.preload();
+    if (!live(seq) || project !== mini.context?.project) throw new Error("The workspace or project changed before this review opened.");
     const { duplicate } = reviews.current.add(r);
     setReview(r); // a duplicate shows the same single panel again (it may have been closed)
     void openFile(r.path).catch(() => {}); // a new file has nothing to open; the diff still shows
@@ -754,7 +764,7 @@ export function App() {
       askSeq.current++;
       tabsRef.current.forEach((t) => { states.current.delete(t.path); }); saved.current.clear(); setTabs([]); tabsRef.current = []; activeRef.current = null; setActive(null); setSel(null);
       flights.clear(); // work of the workspace being left must not be shared with the new one
-      setDirs({}); setExpanded(new Set()); indexed.current = false; walked.current = null; lastQuery.current = "";
+      setDirs({}); setExpanded(new Set()); indexed.current = false; setIndex({ files: [], truncated: false, loading: false }); walked.current = null; lastQuery.current = "";
       setFind(null); setQuick(false); setAskMenu(null); setAnswer(null); setCheckpoint(null); setMode("edit");
       setSaveAs(null); setConfirmClose(null); setDiskReview(null);
       setReview(null); reviews.current.clear(); // a review belongs to the workspace it was proposed for

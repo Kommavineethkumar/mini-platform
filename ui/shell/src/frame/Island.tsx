@@ -9,6 +9,8 @@ import { api } from "../api/client";
 import { ISLAND_LABEL } from "../state/island";
 import { activityNow, activityState, buildPresented, routeAct } from "../state/islandActivities";
 import { audienceContext } from "../state/audience";
+import { glanceRequest } from "../state/glanceSafe";
+import { glanceAudience } from "../state/glanceSafeStore";
 import { presenter } from "../state/islandWire";
 import { appById, dismissedRequests, islandEntries, islandOpen, launchable, livePending, reviewRequestId, navigate } from "../state/store";
 import { getPages } from "../state/pages";
@@ -112,7 +114,7 @@ function Card() {
         {pending.map((r) => (
           <div class="isl-need" key={r.id}>
             <NeedsRing><Breath still size={7} /></NeedsRing>
-            <span class="s"><b>Needs you:</b> {r.summary}</span>
+            <span class="s"><b>Needs you:</b> {glanceRequest({ summary: r.summary, actor: r.appId ? nameOf(r.appId) : "Mini", kindLabel: r.kind }, glanceAudience.value).text}</span>
             <Button size="sm" onClick={() => { dismissedRequests.value = new Set([...dismissedRequests.value, r.id]); }}>Not now</Button>
             <Button size="sm" kind="primary" onClick={() => { islandOpen.value = false; reviewRequestId.value = r.id; }}>Review</Button>
           </div>

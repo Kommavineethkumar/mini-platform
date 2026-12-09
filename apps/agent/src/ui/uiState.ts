@@ -300,6 +300,11 @@ export interface UiState {
    * the other Room (the shell has no call to switch Rooms), `failed` when the copy did not work. Nothing comes back.
    */
   customsCrossing?: CustomsCrossing;
+  /**
+   * Stain (labs): the person's washes and vouches, by run (a sub-agent's under its lead run). Kept for this session only;
+   * they change what the Agent's request card says, never the call or what the host asks (core/stain-wash.ts).
+   */
+  stainWashes?: Record<string, import("../core/stain-wash").WashRecord>;
   /** Real workspaces and projects a chat can be scoped to (the project picker). Null until loaded, or when the host cannot list them. */
   contexts: ProjectChoice[] | null;
   /** Ensemble (2×2 verify): the next message is answered by two teams of two and compared (`team:`). */
@@ -404,6 +409,11 @@ export interface CustomsCrossing {
   room: string;
   roomName?: string;
   text: string;
-  state: "editing" | "copied" | "failed";
+  /** `asking`: Mini's card is up; `asked`: Mini took it to that Room, as an unsent draft; `copied`: copied for the person to paste. */
+  state: "editing" | "asking" | "asked" | "copied" | "failed";
   error?: string;
+  /** Mini cannot take it across (lab off, an older shell, or it refused or failed): the note offers copying only. */
+  noAsk?: boolean;
+  /** The person cancelled Mini's card: nothing moved. */
+  declined?: boolean;
 }

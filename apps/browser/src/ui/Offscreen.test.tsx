@@ -5,7 +5,7 @@ import { signal } from "@preact/signals";
 
 const pages = signal<any>({ a: { adapter: "offscreen", wvId: "wv1" } });
 const tabs = signal<any>({ tabs: [{ id: "a", url: "https://a.example/", title: "A" }] });
-const hitTest = vi.fn(), send = vi.fn(), quietToast = vi.fn(), copyText = vi.fn();
+const hitTest = vi.fn(), send = vi.fn(), quietToast = vi.fn(), copyText = vi.fn(), openTab = vi.fn();
 const scope = { workspace: "fixture/engineering" };
 const surface = { viewport: { width: 800, height: 600 } };
 const bindInput = vi.fn(() => ({ unbind: vi.fn(), focus: vi.fn() }));
@@ -16,14 +16,14 @@ vi.mock("../engines/offscreen", () => ({ attachCanvas: vi.fn(), bindInput, focus
 vi.mock("./common", () => ({ titleOf: (tab: any) => tab.title, Popup: ({ children }: { children: unknown }) => children }));
 vi.mock("../mini", () => ({ mini: { context: scope, intents: { send } } }));
 vi.mock("../live", () => ({ quietToast }));
-vi.mock("../tabActions", () => ({ copyText, openTab: vi.fn(), splitTab: vi.fn() }));
+vi.mock("../tabActions", () => ({ copyText, openTab, splitTab: vi.fn() }));
 vi.mock("../siteLayoutLive", () => ({ revertSite: vi.fn(), siteEditCount: () => 0 }));
 const { PageContextMenu } = await import("./PageContextMenu");
 const { OffscreenPages } = await import("./Offscreen");
 let root: HTMLDivElement;
 beforeEach(() => {
   root = document.createElement("div"); document.body.append(root);
-  hitTest.mockReset(); send.mockReset().mockResolvedValue({ ok: true }); quietToast.mockClear(); copyText.mockClear();
+  hitTest.mockReset(); send.mockReset().mockResolvedValue({ ok: true }); quietToast.mockClear(); copyText.mockClear(); openTab.mockClear();
   pages.value = { a: { adapter: "offscreen", wvId: "wv1", loadCompletion: 1 } };
   tabs.value = { tabs: [{ id: "a", url: "https://a.example/", title: "A" }] };
   scope.workspace = "fixture/engineering";
@@ -93,4 +93,38 @@ it.each(["same-address reload", "workspace change", "current visit"])("keeps an 
     expect(send).not.toHaveBeenCalled();
     expect(quietToast).toHaveBeenCalledWith("The page or workspace changed. Select the content again.");
   }
+});
+
+it("accepts one direct action per page menu, then accepts an action on a newly opened menu", async () => {
+  const menu = vi.fn(), close = vi.fn();
+  hitTest.mockResolvedValue({ linkUrl: "https://link.example/" });
+  await act(async () => render(h(OffscreenPages, { shownId: "a", onContextMenu: menu }), root));
+  await act(async () => dispatchMenu(root));
+  await vi.waitFor(() => expect(menu).toHaveBeenCalledOnce());
+  const first = menu.mock.calls[0][0];
+  const item = (text: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === text)!;
+  await act(async () => render(h(PageContextMenu, { menu: first, onClose: close }), root));
+  await act(async () => { item("Open Link in New Tab").click(); item("Open Link in New Tab").click(); item("Copy Link Address").click(); });
+  expect(close).toHaveBeenCalledOnce();
+  expect(openTab).toHaveBeenCalledExactlyOnceWith("https://link.example/", { after: "a", private: false });
+  expect(copyText).not.toHaveBeenCalled();
+  await act(async () => render(h(PageContextMenu, { menu: { ...first }, onClose: close }), root));
+  await act(async () => item("Copy Link Address").click());
+  expect(close).toHaveBeenCalledTimes(2);
+  expect(copyText).toHaveBeenCalledExactlyOnceWith("https://link.example/");
+});
+
+it("shares the context menu action lock with its Agent and Notes items", async () => {
+  const menu = vi.fn(), close = vi.fn();
+  hitTest.mockResolvedValue({ linkUrl: "https://link.example/", selectionText: "Reviewed selection" });
+  await act(async () => render(h(OffscreenPages, { shownId: "a", onContextMenu: menu }), root));
+  await act(async () => dispatchMenu(root));
+  await vi.waitFor(() => expect(menu).toHaveBeenCalledOnce());
+  await act(async () => render(h(PageContextMenu, { menu: menu.mock.calls[0][0], onClose: close }), root));
+  const item = (text: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === text)!;
+  await act(async () => { item("Ask Agent about Selection").click(); item("Save Selection to Notes").click(); item("Open Link in New Tab").click(); });
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(send.mock.calls[0][0]).toMatchObject({ intent: "ask.agent" });
+  expect(openTab).not.toHaveBeenCalled();
+  expect(close).toHaveBeenCalledOnce();
 });

@@ -18,9 +18,10 @@ vi.mock("@mini/kit", async (importOriginal) => {
 vi.mock("./sidebar/commands", () => ({ sidebarCommand: vi.fn() }));
 
 import { labTide, labTideLine } from "../state/labSignals";
-import { TIDE_MAX, TIDE_SEEN_MS, clearTide, dismissedRequests, pendingRequests, tide, toast, toastTimedOut, toasts } from "../state/store";
+import { TIDE_MAX, TIDE_SEEN_MS, clearTide, dismissedRequests, endTideActions, keepTideItems, pendingRequests, runTideAction, tide, tideActionLeft, toast, toastTimedOut, toasts } from "../state/store";
+import { occlusionReasons } from "../state/occlusion";
 import { Toasts } from "./Overlays";
-import { TideLine, agoText, tideAction, tideLevel } from "./TideLine";
+import { TideLine, agoText, clearSpot, leftText, tideAction, tideGroups, tideLevel } from "./TideLine";
 
 let root: HTMLElement;
 let focused = true;
@@ -127,15 +128,96 @@ describe("what collects in the tide line", () => {
     expect(tide.value).toEqual([]);
   });
 
-  it("an action ends with the toast unless the caller says how long it lasts", () => {
+  it("an action keeps the rest of its own window: the toast's time, counted only while the window is looked at", () => {
     away();
-    timeOut("Deleted the note", { action: "Undo", onAction: () => {} }, 8000);
-    timeOut("Moved 3 files", { action: "Undo", onAction: () => {}, actionFor: 10 * 60_000 }, 8000);
-    const [plain, long] = tide.value;
-    expect(tideAction(plain!, Date.now())).toEqual({ live: false, why: "Undo is no longer possible: its time ran out just now." });
-    expect(tideAction(long!, Date.now())).toEqual({ live: true });
-    expect(tideAction(long!, long!.at + 10 * 60_000 + 3 * 60_000)!).toMatchObject({ live: false, why: expect.stringContaining("3 min ago") });
+    timeOut("Deleted the note", { action: "Undo", onAction: () => {} }, 30_000);
+    const [t] = tide.value;
+    // Raised and timed out while elsewhere: none of its 8 s (the undo window) was seen, so all of it is left.
+    expect(tideAction(t!, Date.now())).toEqual({ live: true, left: 8000 });
+    wait(60_000);
+    expect(tideActionLeft(t!)).toBe(8000);
+    back();
+    wait(5000);
+    expect(tideActionLeft(t!)).toBe(3000);
+    wait(3000);
+    expect(tideActionLeft(t!)).toBe(0);
+    expect(tideAction(t!, Date.now())).toMatchObject({ live: false, why: expect.stringMatching(/^Undo is no longer possible: its time ran out/) });
     expect(tideAction({ text: "x" } as never, 0)).toBeNull();
+  });
+
+  it("a caller's actionFor is plain time from when the toast was raised, whether or not anyone looked", () => {
+    away();
+    timeOut("Moved 3 files", { action: "Undo", onAction: () => {}, actionFor: 10 * 60_000 }, 8000);
+    const [t] = tide.value;
+    expect(tideActionLeft(t!)).toBe(10 * 60_000 - 8000);
+    expect(tideAction(t!, t!.at + 13 * 60_000)).toMatchObject({ live: false, why: expect.stringContaining("3 min ago") });
+  });
+
+  it("a toast whose action had ended before it timed out collects without it; one without onAction has none", () => {
+    timeOut("Layout changed", { action: "Undo", onAction: () => {} }, 8000); // seen for 8 s: its window is spent...
+    expect(tide.value).toEqual([]); // ...and a seen toast never collects anyway
+    away();
+    timeOut("Old news", { action: "Undo", onAction: () => {}, actionFor: 1000 }, 8000);
+    timeOut("Nothing to run", { action: "Show" }, 8000);
+    const [old, none] = tide.value;
+    expect(old!.onAction).toBeUndefined();
+    expect(old!.actionEndedAt).toBe(old!.missedAt);
+    expect(none!.onAction).toBeUndefined();
+    expect(tideAction(none!, Date.now())).toMatchObject({ live: false });
+  });
+
+  it("runs an action once, only inside its window, and drops actions whose window passed", () => {
+    away();
+    const undo = vi.fn();
+    timeOut("Deleted the note", { action: "Undo", onAction: undo }, 8000);
+    timeOut("Forgot the journal", { action: "Undo", onAction: undo }, 8000);
+    const [a, b] = tide.value;
+    expect(runTideAction(a!.id)).toBe(true);
+    expect(runTideAction(a!.id)).toBe(false);
+    expect(undo).toHaveBeenCalledTimes(1);
+    back();
+    wait(9000);
+    expect(runTideAction(b!.id)).toBe(false);
+    expect(undo).toHaveBeenCalledTimes(1);
+    expect(tide.value).toHaveLength(1);
+    expect(tide.value[0]!.onAction).toBeUndefined();
+    expect(endTideActions()).toBe(false);
+  });
+
+  it("kept notices are never pushed out by newer ones", () => {
+    away();
+    timeOut("Keep me", {}, 0);
+    keepTideItems([tide.value[0]!.id], true);
+    for (let i = 0; i < TIDE_MAX + 2; i++) timeOut(`n${i}`, {}, 0);
+    expect(tide.value).toHaveLength(TIDE_MAX);
+    expect(tide.value[0]!.text).toBe("Keep me");
+    expect(tide.value[1]!.text).toBe("n3");
+  });
+});
+
+describe("triage and placement, the pure parts", () => {
+  const item = (id: number, text: string, o: Partial<import("../state/store").TideItem> = {}) => ({ id, text, at: id, missedAt: id, ...o });
+  it("groups the same notice said again, keeps live actions apart, and puts kept ones first", () => {
+    const live = { action: "Undo", onAction: () => {}, window: { until: Number.MAX_SAFE_INTEGER } };
+    const groups = tideGroups([item(1, "Copied"), item(2, "Saved", { kept: true }), item(3, "Copied"), item(4, "Deleted", live), item(5, "Deleted", live), item(6, "Copied", { icon: "warn" })], 10);
+    expect(groups.map((g) => [g.item.text, g.ids, g.times, g.kept])).toEqual([
+      ["Saved", [2], 1, true],
+      ["Copied", [6], 1, false],
+      ["Deleted", [5], 1, false],
+      ["Deleted", [4], 1, false],
+      ["Copied", [3, 1], 2, false],
+    ]);
+  });
+
+  it("finds the spot along the bottom edge nearest the centre that no native page covers", () => {
+    // 1000 px wide, the count is 80 px; a page covers 300..1000 at the bottom: the count goes left of it.
+    expect(clearSpot(1000, 80, 960, 990, [])).toBe(500);
+    expect(clearSpot(1000, 80, 960, 990, [{ x: 300, y: 40, w: 700, h: 960 }])).toBe(252);
+    // Pages that end above the band do not count; a band covered end to end has no spot.
+    expect(clearSpot(1000, 80, 960, 990, [{ x: 0, y: 0, w: 1000, h: 900 }])).toBe(500);
+    expect(clearSpot(1000, 80, 960, 990, [{ x: 0, y: 40, w: 520, h: 960 }, { x: 520, y: 40, w: 480, h: 960 }])).toBeNull();
+    expect(clearSpot(1000, 80, 960, 990, [{ x: 0, y: 40, w: 450, h: 960 }])).toBe(500);
+    expect([0, 999, 8000, 59_000, 61_000, 3_600_001].map(leftText)).toEqual(["0 s", "1 s", "8 s", "59 s", "2 min", "2 h"]);
   });
 });
 
@@ -157,39 +239,83 @@ describe("the line and its tray", () => {
     expect([0, 1, 3, 9].map(tideLevel)).toEqual([0, 1, 3, 5]);
   });
 
-  it("opens a tray, newest first, runs a live action once and removes it, and shows an ended one disabled with why", () => {
+  it("opens a tray, newest first, runs a live action once and removes it, and says when one has run out", () => {
     away();
     const undone = vi.fn();
     timeOut("Deleted the note", { action: "Undo", onAction: vi.fn() }, 8000);
     timeOut("Copied");
     timeOut("Moved 3 files", { action: "Undo", onAction: undone, actionFor: 60_000 }, 8000);
     back();
+    wait(9000); // the plain Undo's 8 s pass while the window is looked at
     drawLine();
     press(count());
     expect(count()!.getAttribute("aria-expanded")).toBe("true");
     const tray = root.querySelector<HTMLElement>("section.tide-tray")!;
     expect(count()!.getAttribute("aria-controls")).toBe(tray.id);
     expect(rows().map((r) => r.querySelector(".tide-text")!.textContent)).toEqual(["Moved 3 files", "Copied", "Deleted the note"]);
-    // Copied has no action; the plain Undo ended with its toast.
+    // Copied has no action; the plain Undo's window passed, so it has no button and says so.
     expect(rows()[1]!.querySelector(".btn")).toBeNull();
-    const ended = rows()[2]!.querySelector<HTMLButtonElement>(".btn")!;
-    expect(ended.disabled).toBe(true);
-    expect(document.getElementById(ended.getAttribute("aria-describedby")!)!.textContent).toMatch(/^Undo is no longer possible/);
+    expect(rows()[2]!.querySelector(".btn")).toBeNull();
+    expect(rows()[2]!.querySelector(".tide-why")!.textContent).toMatch(/^Undo is no longer possible/);
+    expect(tide.value[0]!.onAction).toBeUndefined();
+    expect(rows()[0]!.querySelector(".tide-when")!.textContent).toBe("just now · Undo for 43 s more");
     const live = rows()[0]!.querySelector<HTMLButtonElement>(".btn")!;
-    expect(live.disabled).toBe(false);
+    expect(live.textContent).toBe("Undo");
     press(live);
     expect(undone).toHaveBeenCalledTimes(1);
     expect(tide.value.map((t) => t.text)).toEqual(["Deleted the note", "Copied"]);
   });
 
-  it("turns a live action disabled when its window ends while the tray is open", () => {
+  it("offers a missed Undo from the tray for the rest of its own window, then takes the button away", () => {
     away();
-    timeOut("Moved 3 files", { action: "Undo", onAction: () => {}, actionFor: 10_000 }, 8000);
+    const undo = vi.fn();
+    timeOut("Deleted the note", { action: "Undo", onAction: undo }, 8000);
+    back();
     drawLine();
     press(count());
-    expect(rows()[0]!.querySelector<HTMLButtonElement>(".btn")!.disabled).toBe(false);
+    expect(rows()[0]!.querySelector(".tide-when")!.textContent).toBe("just now · Undo for 8 s more");
+    wait(5000);
+    expect(rows()[0]!.querySelector(".tide-when")!.textContent).toBe("just now · Undo for 3 s more");
     wait(3000);
-    expect(rows()[0]!.querySelector<HTMLButtonElement>(".btn")!.disabled).toBe(true);
+    expect(rows()[0]!.querySelector(".btn")).toBeNull();
+    expect(rows()[0]!.querySelector(".tide-why")!.textContent).toBe("Undo is no longer possible: its time ran out just now.");
+    expect(undo).not.toHaveBeenCalled();
+  });
+
+  it("shows the same notice said again once, with how many times; Done takes them all away", () => {
+    away();
+    timeOut("Copied", {}, 0); timeOut("Saved", {}, 0); timeOut("Copied", {}, 0);
+    drawLine();
+    press(count());
+    expect(count()!.textContent).toBe("3 missed");
+    expect(rows().map((r) => r.getAttribute("aria-label"))).toEqual(["Copied (2 times)", "Saved"]);
+    expect(rows()[0]!.querySelector(".tide-when")!.textContent).toBe("just now · 2 times");
+    press(rows()[0]!.querySelector(".tide-x"));
+    expect(tide.value.map((t) => t.text)).toEqual(["Saved"]);
+  });
+
+  it("Keep holds a notice first and through Clear the rest; the arrows on a row are Keep and Done", () => {
+    away();
+    timeOut("A", {}, 0); timeOut("B", {}, 0); timeOut("C", {}, 0);
+    drawLine();
+    press(count());
+    const keepB = rows()[1]!.querySelector<HTMLButtonElement>(".tide-keep")!;
+    expect(keepB.getAttribute("aria-pressed")).toBe("false");
+    press(keepB);
+    expect(rows().map((r) => r.querySelector(".tide-text")!.textContent)).toEqual(["B", "C", "A"]);
+    expect(rows()[0]!.querySelector(".tide-keep")!.getAttribute("aria-pressed")).toBe("true");
+    expect(rows()[0]!.querySelector(".tide-when")!.textContent).toBe("just now · Kept");
+    const key = (row: Element, k: string) => act(() => { row.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true })); });
+    key(rows()[2]!, "ArrowLeft"); // keep A
+    expect(tide.value.filter((t) => t.kept).map((t) => t.text)).toEqual(["A", "B"]);
+    key(rows()[0]!, "ArrowRight"); // Done on the newest kept: B
+    expect(tide.value.map((t) => t.text)).toEqual(["A", "C"]);
+    const heads = () => [...root.querySelectorAll<HTMLButtonElement>(".tide-head button")].map((b) => b.textContent);
+    expect(heads()).toEqual(["Clear the rest"]);
+    press(root.querySelector(".tide-head button"));
+    expect(tide.value.map((t) => t.text)).toEqual(["A"]);
+    expect(heads()).toEqual([]);
+    expect(root.querySelector(".tide-tray")).not.toBeNull();
   });
 
   it("removes one, clears all, and Esc closes the tray and puts focus back on the count", () => {
@@ -224,5 +350,51 @@ describe("the line and its tray", () => {
     const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "tideLine.css"), "utf8");
     expect(css).toMatch(/:root\[data-motion="reduced"\] \.tide-line[^{]*\{ transition: none;/);
     expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\) \{\s*:root:not\(\[data-motion="full"\]\) \.tide-line/);
+  });
+});
+
+describe("native pages and the line", () => {
+  let page: HTMLIFrameElement;
+  let pageBox = { left: 300, top: 0, width: 724, height: 1000 };
+  beforeEach(() => {
+    page = document.createElement("iframe");
+    page.setAttribute("data-native", "");
+    document.body.appendChild(page);
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      const r = (left: number, top: number, width: number, height: number) => ({ left, top, width, height, x: left, y: top, right: left + width, bottom: top + height, toJSON() {} }) as DOMRect;
+      if (this === page) return r(pageBox.left, pageBox.top, pageBox.width, pageBox.height);
+      if (this.classList.contains("tide-count")) return r(472, 960, 80, 30);
+      if (this.classList.contains("tide-tray")) return r(322, 500, 380, 420);
+      return r(0, 0, 0, 0);
+    });
+  });
+  afterEach(() => { page.remove(); pageBox = { left: 300, top: 0, width: 724, height: 1000 }; });
+
+  it("slides the count to the nearest spot no native page covers, and the open tray holds occlusion", async () => {
+    away();
+    timeOut("Missed");
+    drawLine();
+    const line = root.querySelector<HTMLElement>(".tide")!;
+    expect(line.style.getPropertyValue("--tide-x")).toBe("252px");
+    expect(occlusionReasons.value).not.toContain("tide");
+    press(count());
+    expect(occlusionReasons.value).toContain("tide");
+    expect(line.hasAttribute("data-over-pages")).toBe(true);
+    // Invisible until the pages have made way (at once outside the desktop window).
+    await act(async () => { await Promise.resolve(); });
+    expect(root.querySelector(".tide-tray")!.hasAttribute("data-waiting")).toBe(false);
+    press(count());
+    expect(occlusionReasons.value).not.toContain("tide");
+  });
+
+  it("a count with nowhere clear to go stays centred and never holds at rest off macOS", () => {
+    pageBox = { left: 0, top: 0, width: 1024, height: 1000 };
+    away();
+    timeOut("Missed");
+    drawLine();
+    expect(root.querySelector<HTMLElement>(".tide")!.style.getPropertyValue("--tide-x")).toBe("");
+    expect(occlusionReasons.value).not.toContain("tide");
+    press(count());
+    expect(occlusionReasons.value).toContain("tide");
   });
 });

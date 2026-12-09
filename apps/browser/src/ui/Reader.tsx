@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef } from "preact/hooks";
-import { Segmented, Checkbox, Button } from "@mini/kit";
+import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { Segmented, Checkbox, Button, Condensed, ZoomControl, ZoomRegion, type Condenser } from "@mini/kit";
+import type { ZoomLevel } from "@mini/types";
 import type { Article, Block } from "../core/reader";
 import { anchorAll, articleTerms, echoesFor, highlightsFor, marksByBlock, runsOf } from "../core/highlights";
 import { highlightStore, highlightsLoaded, jumpFor, loadHighlights, pendingJump, type HighlightPage } from "../highlights";
@@ -16,11 +17,16 @@ function text(b: Block, marks: ReturnType<typeof marksByBlock> | null, i: number
   return runsOf(b.text, m).map((r, k) => (r.id ? <mark key={k} class={`hl hl-${r.color}`} data-hl={r.id}>{r.text}</mark> : r.text));
 }
 
+/** Pinch to shorten (Labs): who shortens the article, and whether the tab is private (then it asks first). */
+export interface ReaderZoom { condenser: Condenser; private: boolean }
+
 /**
- * The Reader's article. With `gather` (Labs, Gathered highlights, and never on a private tab) the person can mark passages, and
- * they gather in a rail beside the article. `onOpenPage` opens a highlight kept on another page (in Reader, at the passage).
+ * The Reader's article. With `zoom` (Labs, Pinch to shorten) a pinch shortens the article and a second one leaves one line;
+ * highlights stay word for word in the short version. With `gather` (Labs, Gathered highlights, and never on a private tab)
+ * the person can mark passages, and they gather in a rail beside the article. `onOpenPage` opens a highlight kept on another
+ * page (in Reader, at the passage).
  */
-export function ReaderView({ article, prefs, gather, onOpenPage }: { article: Article & { url: string }; prefs: ReaderPrefs; gather?: HighlightPage; onOpenPage?(url: string, id: string): void }) {
+export function ReaderView({ article, prefs, gather, onOpenPage, zoom }: { article: Article & { url: string }; prefs: ReaderPrefs; gather?: HighlightPage; onOpenPage?(url: string, id: string): void; zoom?: ReaderZoom }) {
   const scrollEl = useRef<HTMLDivElement>(null);
   const inEl = useRef<HTMLDivElement>(null);
   useEffect(() => { if (gather) void loadHighlights(); }, [!!gather]);
@@ -42,20 +48,33 @@ export function ReaderView({ article, prefs, gather, onOpenPage }: { article: Ar
   const scroller = useCallback(() => scrollEl.current, []);
   const [bar, closeBar] = useHighlightBar(scroller, article.blocks, colors, !!gather);
   const page = gather ? { ...gather, title: gather.title || article.title } : undefined;
+  // Pinch to shorten: a new article starts in full. The text sent is the article's blocks; your highlights are kept word for word.
+  const [level, setLevel] = useState<ZoomLevel>("full");
+  useEffect(() => setLevel("full"), [article.url]);
+  const plain = useMemo(() => article.blocks.map((b) => b.text).join("\n\n"), [article.blocks]);
+  const keep = useMemo(() => items.flatMap((h) => h.parts.map((p) => p.text)), [items]);
+  const blocks = article.blocks.map((b, i) => {
+    switch (b.t) {
+      case "h": return b.level <= 2 ? <h2 key={i} data-b={i}>{text(b, marks, i)}</h2> : <h3 key={i} data-b={i}>{text(b, marks, i)}</h3>;
+      case "quote": return <blockquote key={i} data-b={i}>{text(b, marks, i)}</blockquote>;
+      case "code": return <pre key={i} data-b={i}>{text(b, marks, i)}</pre>;
+      case "li": return <ul key={i}><li data-b={i}>{text(b, marks, i)}</li></ul>;
+      default: return <p key={i} data-b={i}>{text(b, marks, i)}</p>;
+    }
+  });
   return (
     <div ref={scrollEl} class={`reader ${prefs.theme} ${prefs.font}${gather ? " gathered" : ""}`} role="article" aria-label={article.title}>
       <div ref={inEl} class="reader-in" style={{ fontSize: prefs.size }}>
         <h1 class="rt">{article.title}</h1>
         <div class="rm">{[article.byline, article.siteName, `${article.minutes} min read`].filter(Boolean).join(" · ")}</div>
-        {article.blocks.map((b, i) => {
-          switch (b.t) {
-            case "h": return b.level <= 2 ? <h2 key={i} data-b={i}>{text(b, marks, i)}</h2> : <h3 key={i} data-b={i}>{text(b, marks, i)}</h3>;
-            case "quote": return <blockquote key={i} data-b={i}>{text(b, marks, i)}</blockquote>;
-            case "code": return <pre key={i} data-b={i}>{text(b, marks, i)}</pre>;
-            case "li": return <ul key={i}><li data-b={i}>{text(b, marks, i)}</li></ul>;
-            default: return <p key={i} data-b={i}>{text(b, marks, i)}</p>;
-          }
-        })}
+        {zoom ? (
+          <>
+            <div class="reader-zoom"><ZoomControl level={level} onLevel={setLevel} label="Article length" /></div>
+            <ZoomRegion level={level} onLevel={setLevel} condenser={zoom.condenser} label="Article" target={scroller}>
+              <Condensed text={plain} kind="article" keep={keep} locked={zoom.private} lockedNote="This is a private tab. Shorten it with your model anyway?">{blocks}</Condensed>
+            </ZoomRegion>
+          </>
+        ) : blocks}
       </div>
       {page && <HighlightRail page={page} articleRoot={() => inEl.current} articleText={article.text} echoes={echoes} onOpen={onOpenPage}
         items={anchored.map(({ highlight, parts, found }) => ({ id: highlight.id, color: highlight.color, parts: found ? parts : highlight.parts, found, ...(highlight.note ? { note: highlight.note } : {}) }))} />}

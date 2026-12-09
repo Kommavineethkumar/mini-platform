@@ -122,6 +122,23 @@ export async function present(room: Room, title: string, now: () => number = Dat
     own[id] = value;
     await room.update(id, value);
   };
+  // Calculate each guest edit after the prior one settles. The room rolls back a rejected
+  // optimistic update; mirror that here so a later invite or retry doesn't build on the refused list.
+  let guestWrites = Promise.resolve();
+  const editGuests = (edit: (previous: WalkthroughAccess) => WalkthroughAccess | undefined) => {
+    const write = guestWrites.then(async () => {
+      const before = own.access;
+      const next = edit(before);
+      if (!next) return;
+      try { await put("access", next); }
+      catch (error) {
+        own.access = entryBy<WalkthroughAccess>(room, "access", self.id) ?? before;
+        throw error;
+      }
+    });
+    guestWrites = write.catch(() => {});
+    return write;
+  };
   let ending: Promise<EndStatus> | undefined;
   let pendingEnd: WalkthroughMeta | undefined;
   let refused = false;
@@ -164,15 +181,16 @@ export async function present(room: Room, title: string, now: () => number = Dat
   return {
     self,
     guests: () => own.access.guests,
-    async invite(people) {
-      if (ending || endStatus() !== "active") throw new Error("This walkthrough is ending or has ended.");
-      const byId = new Map(own.access.guests.map((g) => [g.id, g]));
-      for (const p of people) if (p.id !== self.id && !byId.has(p.id)) byId.set(p.id, { id: p.id, name: p.name.slice(0, WALKTHROUGH_LIMITS.titleChars) });
-      await put("access", { guests: [...byId.values()].slice(0, WALKTHROUGH_LIMITS.guests) });
+    invite(people) {
+      return editGuests(({ guests }) => {
+        if (ending || endStatus() !== "active") throw new Error("This walkthrough is ending or has ended.");
+        const byId = new Map(guests.map((g) => [g.id, g]));
+        for (const p of people) if (p.id !== self.id && !byId.has(p.id)) byId.set(p.id, { id: p.id, name: p.name.slice(0, WALKTHROUGH_LIMITS.titleChars) });
+        return { guests: [...byId.values()].slice(0, WALKTHROUGH_LIMITS.guests) };
+      });
     },
-    async revoke(id) {
-      const list = own.access.guests;
-      if (list.some((g) => g.id === id)) await put("access", { guests: list.filter((g) => g.id !== id) });
+    revoke(id) {
+      return editGuests(({ guests }) => guests.some((g) => g.id === id) ? { guests: guests.filter((g) => g.id !== id) } : undefined);
     },
     async share(tab, highlight) {
       if (ending || endStatus() !== "active") return "This walkthrough is ending or has ended.";

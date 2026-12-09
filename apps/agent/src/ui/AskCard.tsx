@@ -8,6 +8,7 @@ import { ANSWER_TEXT_MAX, answerQuestion, inShell, reviewRequest, type QuestionR
 import { openRequests, reviewFor, sendReviewToEditor, type ReviewSent } from "./common";
 import type { Controller } from "./controller";
 import { DiffView } from "./DiffView";
+import { StainValues } from "./StainValues";
 
 function expiresIn(at?: number): string {
   if (!at) return "";
@@ -151,6 +152,7 @@ export function RequestCard({ step, c, runId }: { step: Step; c: Controller; run
         {canBlock && <Button size="sm" kind="ghost" label={`Block ${what} for the rest of this chat`} onClick={() => void block()}>Block in this chat</Button>}
       </> : undefined}>
       {step.diff && <DiffView diff={step.diff} collapsedLines={12} />}
+      <StainValues step={step} c={c} runId={runId} />
       {review && (
         <div class="ask-acts" style={{ alignItems: "center" }}>
           <Button size="sm" kind="ghost" icon="code" disabled={sending} label={`Show the proposed change to ${review.path} in the Editor (read-only)`} onClick={() => void toEditor()}>

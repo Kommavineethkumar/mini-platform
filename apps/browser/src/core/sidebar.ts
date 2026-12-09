@@ -7,6 +7,7 @@ import type { TabAction } from "./tabs";
 import type { Group, Tab, TabsState } from "./types";
 import { engineActions, shortName, type EngineMenuCtx } from "../engines/model";
 import { hostOf, pageTitle } from "./url";
+import { isAway, placeName } from "./place";
 
 export interface SidebarAction { id: string; label: string; destructive?: boolean }
 export interface SidebarEntry {
@@ -75,7 +76,11 @@ export function tabActions(t: Tab, s: TabsState, eng?: EngineMenuCtx, inspect = 
   const out: SidebarAction[] = [];
   if (t.agent && t.control !== "person") out.push({ id: "pause", label: "Pause agent" });
   if (t.agent) out.push(t.control === "person" ? { id: "resume", label: t.paused ? "Resume agent" : "Hand back to agent" } : { id: "takeover", label: "Take over this tab" });
+  // Pins as places: a pinned tab away from the page it was pinned on offers the way back first, and can keep this page instead.
+  const away = isAway(t);
+  if (away) out.push({ id: "home", label: `Back to ${placeName(t)}` });
   if (!t.agent) out.push({ id: t.pinned ? "unpin" : "pin", label: t.pinned ? "Unpin tab" : "Pin tab" });
+  if (away) out.push({ id: "rehome", label: "Pin this page instead" });
   if (t.snoozedUntil) out.push({ id: "unsnooze", label: "Bring back now" });
   else for (const p of SNOOZE_PRESETS) out.push({ id: `snooze:${p.id}`, label: `Snooze until ${p.label.toLowerCase()}` });
   if (!t.private) {
@@ -136,6 +141,7 @@ export function tabToEntry(t: Tab, s: TabsState, index: number, env: EntryEnv, i
   if (t.agent && !e.subtitle) e.subtitle = t.control === "person" ? "Agent · you took over" : "Agent";
   else if (t.sleeping && !e.subtitle) e.subtitle = "Sleeping";
   if (mute) e.subtitle = e.subtitle ? `${e.subtitle} · ${muteNote(mute)}` : muteNote(mute);
+  if (isAway(t)) e.subtitle = e.subtitle ? `Away from ${placeName(t)} · ${e.subtitle}` : `Away from ${placeName(t)}`;
   if (g && !t.private) e.group = { id: g.id, title: cut(g.name, 80), color: g.color };
   if (parent) e.parentId = parent;
   // Kin: a tab opened from another tab (a pop-up, a link to a new tab, an agent's new tab) says which one. Ids only, and
@@ -219,6 +225,8 @@ export type Effect =
   | { kind: "resume"; id: string }
   /** Open the tab's address again in `engine` (CONTRACT § 3.6). */
   | { kind: "reopen"; id: string; engine: string }
+  /** Pins as places: load the pinned tab's place (`url`) in it again. */
+  | { kind: "home"; id: string; url: string }
   /** Save (or with null remove) the site rule for the tab's address. */
   | { kind: "siteRule"; id: string; engine: string | null };
 
@@ -310,6 +318,11 @@ export function planAction(s: TabsState, t: Tab, action: string, env: PlanEnv): 
   switch (action) {
     case "pin": if (t.agent) throw new CommandError("conflict", "Agent tabs can't be pinned."); return one({ type: "pin", id: t.id, pinned: true });
     case "unpin": return one({ type: "pin", id: t.id, pinned: false });
+    case "home": {
+      if (!t.home || !isAway(t)) throw new CommandError("conflict", "This tab is already at the page it was pinned on.");
+      return { actions: [{ type: "activate", id: t.id, now: env.now }], effects: [{ kind: "home", id: t.id, url: t.home.url }, { kind: "activate", id: t.id }] };
+    }
+    case "rehome": if (!t.pinned || t.private) throw new CommandError("conflict", "Only a pinned tab keeps a page."); return one({ type: "rehome", id: t.id });
     case "unsnooze": return one({ type: "unsnooze", id: t.id, now: env.now });
     case "close": return { actions: [], effects: [{ kind: "close", id: t.id }] };
     case "splitTab": case "windowTab": return { actions: [], effects: [{ kind: action, id: t.id }] };

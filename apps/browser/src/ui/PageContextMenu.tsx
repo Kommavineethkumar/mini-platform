@@ -1,3 +1,4 @@
+import { useRef } from "preact/hooks";
 import { MenuItem, MenuSep } from "@mini/kit";
 import { control, inspectTab, pages, reopenTab } from "../pages";
 import { copyText, openTab, splitTab } from "../tabActions";
@@ -13,8 +14,15 @@ export interface PageMenu { tabId: string; source: PageActionSource; x: number; 
 export function PageContextMenu({ menu, onClose }: { menu: PageMenu; onClose(): void }) {
   const { tabId, hit } = menu, info = pages.value[tabId];
   const privateTab = tabs.value.tabs.find((t) => t.id === tabId)?.private ?? false;
-  const run = (fn: () => unknown) => {
+  const handled = useRef<PageMenu>();
+  const claim = () => {
+    if (handled.current === menu) return false;
+    handled.current = menu;
     onClose();
+    return true;
+  };
+  const run = (fn: () => unknown) => {
+    if (!claim()) return;
     void Promise.resolve().then(() => {
       if (!isCurrentPageActionSource(menu.source)) { quietToast(pageActionChanged); return; }
       return fn();
@@ -36,7 +44,7 @@ export function PageContextMenu({ menu, onClose }: { menu: PageMenu; onClose(): 
     </>}
     {!!hit.selectionText && <MenuItem onClick={() => run(() => copyText(hit.selectionText!))}>Copy</MenuItem>}
     <MenuSep />
-    <PageActions tabId={tabId} selection={hit.selectionText ?? ""} source={menu.source} onDone={onClose} />
+    <PageActions tabId={tabId} selection={hit.selectionText ?? ""} source={menu.source} onDone={claim} />
     <MenuSep />
     <MenuItem onClick={() => run(() => reopenTab(tabId, { engine: "system" }))}>Reopen in Built-in (WebKit)</MenuItem>
     <MenuItem shortcut="⌥⌘I" onClick={() => run(() => inspectTab(tabId))}>Developer Tools</MenuItem>

@@ -154,8 +154,13 @@ export function ScopeSheet({ card, offer, action, place, isSite, busy, onConfirm
   useEffect(() => { ref.current?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]')?.focus(); }, []);
   const days = Math.round(ms / 86_400_000);
   const until = new Date(Date.now() + ms).toLocaleDateString([], { day: "numeric", month: "long" });
+  // A guest's pane scope is bound to that one agent (constraints.agent), so it names the agent. Any other lasting yes is a
+  // rule keyed by the kind of caller, so the sentence names who it really covers, as the ledger will: an external agent's
+  // yes lets every external agent (CLI, MCP) do the same.
+  const external = card.who.kind === "external";
+  const who = card.who.kind === "agent" ? "the agent" : external && !card.guest ? "external agents" : card.who.name;
   const said = card.guest ? { kind: "guest" as const, action: card.guest.pattern, whereLabel: "Anywhere" } : { kind: card.kind, action, whereLabel: where };
-  const sentence = `${sentenceFor({ decision: "allow", who: card.who.kind === "agent" ? "the agent" : card.who.name, ...said })}, until ${until} (${days} ${days === 1 ? "day" : "days"}).`;
+  const sentence = `${sentenceFor({ decision: "allow", who, ...said })}, until ${until} (${days} ${days === 1 ? "day" : "days"}).`;
   const parent = places.length && where !== places[0] ? where : undefined;
   return (
     <div class="ac-sheet" ref={ref} role="group" aria-label="Always for this">
@@ -174,6 +179,9 @@ export function ScopeSheet({ card, offer, action, place, isSite, busy, onConfirm
           return <button key={c} type="button" role="radio" aria-checked={c === ms} class={`ac-chip${c === ms ? " on" : ""}`} onClick={() => setMs(c)}>{d} {d === 1 ? "day" : "days"}</button>;
         })}
       </div>
+      {external && card.who.name && card.who.name !== "external agents" && (
+        <div class="muted ac-who-note" style={{ fontSize: textPx(12) }}>This covers every external agent using the command line or MCP, not only {card.who.name}.</div>
+      )}
       <div class="muted" style={{ fontSize: textPx(12) }}>It ends by itself and never renews. You can strike it any time in Settings, Agent and access.</div>
       <div class="ac-sheet-row">
         <Button onClick={onCancel} disabled={busy}>Back</Button>

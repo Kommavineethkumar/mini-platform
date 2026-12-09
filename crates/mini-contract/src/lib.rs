@@ -565,6 +565,7 @@ pub const CAPABILITIES: &[&str] = &[
     "host.webview",
     "vault",
     "model",
+    "condense",
     "actions.invoke",
     "notify",
     "portal.api",

@@ -28,6 +28,8 @@ export * from "./sidebarPrivacy"; // privacy of sidebar rows (AK9 gap, phase 3)
 export * from "./suggestions"; // widget suggestions (AK10)
 // Collaborative rooms: scope, roles, capabilities, document and wire shapes (docs/design/collaborative-sdk-and-accessibility.md).
 export * from "./collab";
+// Semantic zoom: levels, `condense/text` shapes and kept-word marking shared by the SDK, the kit and apps (./condense).
+export * from "./condense";
 // `host.git` result shapes and a unified-patch parser (crates/mini-caps/src/git.rs).
 export * from "./git";
 // Conversations, messages and mail between people and bots (docs/design/collaboration-framework.md).
@@ -89,7 +91,7 @@ export interface FsByteRange { start: number; end: number }
 export interface SettingDef { key: string; type: "string" | "number" | "boolean" | "enum" | "secret"; title: string; description?: string; options?: string[]; default?: unknown }
 
 export type CapabilityId =
-  | "storage.kv" | "host.fs" | "host.git" | "host.pty" | "host.process" | "net.fetch" | "host.webview" | "vault" | "model"
+  | "storage.kv" | "host.fs" | "host.git" | "host.pty" | "host.process" | "net.fetch" | "host.webview" | "vault" | "model" | "condense"
   | "actions.invoke" | "notify" | "portal.api" | "shell.views" | "activity.read" | "browser.data"
   | "schedule" | "speech" | "device.microphone" | "shell.sidebar" | "host.service" | "host.metrics" | "system.read" | "collab.messages";
 
@@ -317,6 +319,16 @@ export interface Context { account?: string; org?: string; workspace: string; pr
 
 /** The Room (sidebar Rooms) the shell's window is in, as the Customs lab tells the Agent (`room` bridge message). */
 export interface RoomContext { id: string; name: string }
+/**
+ * Customs, the crossing (`room.ask`, CONTRACT § 5): why the shell did not take a question to another Room. `declined`: the
+ * person pressed Cancel on the shell's card. `refused`: the shell will not ask (not the Agent, the lab off, a hidden view,
+ * no such Room, the Room the window is already in, an empty question). `busy`: another such card is already showing.
+ * `failed`: the person agreed but the Room could not be opened here.
+ */
+export type RoomAskRefusal = "declined" | "refused" | "busy" | "failed";
+/** The longest question `room.ask` carries (characters), and the longest Room id. */
+export const ROOM_ASK_TEXT_MAX = 4000;
+export const ROOM_ASK_ID_MAX = 64;
 
 export type Actor =
   | { kind: "user" }
@@ -690,6 +702,11 @@ export type BridgeMessage =
   // Customs (labs, core setting `labs.customs`): the Room the window is in, `null` once it leaves one or the lab goes off. Sent only
   // to the Agent, only while the lab is on; `init` carries `room` when there is one. `mini.room` and `mini.on("room")`.
   | { mini: 1; type: "room"; room: RoomContext | null }
+  // Customs, the crossing: the Agent asks the shell to take the person's edited question to another Room. The shell never switches
+  // by itself: it shows its own card ("Go to <room> and ask" / "Cancel"); only the person's press switches the window's Room and
+  // hands the question to the Agent there as an unsent draft (`view.params {prefill, source: "customs"}`). Any other app is refused.
+  | { mini: 1; type: "room.ask"; id: string; room: string; text: string }
+  | { mini: 1; type: "room.ask.result"; re: string; ok: boolean; reason?: RoomAskRefusal }
   // Widget suggestions (AK10, CONTRACT § 3.7): an app → shell `widgets.suggest` (answered with `widgets.suggest.result {re, accepted, reason?}`);
   // shell → the Dashboard `suggestions {cards}` (names and a reason, never data), and the Dashboard → shell `suggestion.act` and `suggestions.watch`.
   | { mini: 1; type: "widgets.suggest"; id: string; widget: string; reason: string; until?: number; level?: "glance" }

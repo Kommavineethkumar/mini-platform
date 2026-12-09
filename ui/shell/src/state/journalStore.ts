@@ -145,7 +145,9 @@ export function reopenEntry(id: string): boolean {
   journalLit.value = id;
   if (e.roomId && roomsState.peek().rooms.some((r) => r.id === e.roomId)) {
     const ok = enterRoom(e.roomId);
-    if (ok) announce(`Reopened ${e.roomName || "the room"} as it was at ${clock(e.at)}`);
+    // Entering a room shows it as it is now, not as the entry saw it (a room keeps one arrangement). Say so when the two
+    // differ, rather than claiming the past layout came back.
+    if (ok) announce(`Reopened ${e.roomName || "the room"}${sameViews(e) ? "" : `, as it is now. It has changed since ${clock(e.at)}`}`);
     return ok;
   }
   if (!e.layout) return false;
@@ -157,6 +159,13 @@ export function reopenEntry(id: string): boolean {
   announce(`Reopened the ${clock(e.at)} entry, ${n} ${n === 1 ? "pane" : "panes"}`);
   if (r.skipped.length) toast(`${r.skipped.map(appName).join(", ")} ${r.skipped.length === 1 ? "isn't" : "aren't"} installed here. Opened the rest.`, { icon: "warn" });
   return true;
+}
+/** Whether the screen shows the same views, in the same columns, as the entry recorded (titles and sizes aside). */
+function sameViews(e: JournalEntry): boolean {
+  const l = layout.peek();
+  const now = columnSlots(l).filter(Boolean).map((i) => `${i!.appId}/${i!.viewId}`);
+  const then = e.panes.filter((p) => !p.dock).map((p) => `${p.app}/${p.view}`);
+  return now.length === then.length && now.every((k, i) => k === then[i]);
 }
 /** A Browser pane the reopen had to open fresh is given the address it showed (columns matched by place). */
 function withAddresses(before: ShellLayout, next: ShellLayout, e: JournalEntry): ShellLayout {

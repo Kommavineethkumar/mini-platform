@@ -43,6 +43,8 @@ export function readSettings(raw: Record<string, unknown> | undefined): Settings
   if (typeof raw.labsLookAgain === "boolean") s.labsLookAgain = raw.labsLookAgain;
   if (typeof raw.labsAskWhere === "boolean") s.labsAskWhere = raw.labsAskWhere;
   if (typeof raw.labsGathered === "boolean") s.labsGathered = raw.labsGathered;
+  if (typeof raw.labsZoom === "boolean") s.labsZoom = raw.labsZoom;
+  if (typeof raw.labsDownloads === "boolean") s.labsDownloads = raw.labsDownloads;
   return s;
 }
 

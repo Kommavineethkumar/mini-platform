@@ -15,7 +15,7 @@ import { siteIcons } from "./icons";
 import { mini, standalone, viewInstance } from "./mini";
 import { sidebarCap } from "./shell";
 import { activeTab, dispatch, noteSnoozed, refreshTabs, tabs, uid } from "./state";
-import { closeTab, copyText, duplicateTab, sleepNow, splitTab, windowTab } from "./tabActions";
+import { closeTab, copyText, duplicateTab, reopenOrNavigate, sleepNow, splitTab, windowTab } from "./tabActions";
 import { thumbs } from "./thumbs";
 import { pauseAgent, resume, takeOver } from "./agent";
 
@@ -174,6 +174,7 @@ async function perform(e: Effect): Promise<void> {
     case "pause": await pauseAgent(e.id); break;
     case "inspect": await inspectTab(e.id).catch((err) => mini.ui.toast((err as Error).message)); break;
     case "resume": await resume(e.id); break;
+    case "home": await reopenOrNavigate(e.id, e.url); break;
     case "reopen": {
       await reopenTab(e.id, { engine: e.engine });
       mini.ui.toast(`Reopened in ${shortName(engineById(e.engine))}. Some sites may ask you to sign in again.`);

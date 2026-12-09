@@ -156,6 +156,24 @@ button.omni-ind:hover { color: var(--ink); background: var(--hover); }
 .dl-bar span { display: block; height: 100%; width: 40%; background: var(--progress); border-radius: var(--r-2xs); animation: omni-load 1.1s linear infinite; }
 @keyframes omni-load { from { transform: translateX(-100%) } to { transform: translateX(260%) } }
 @media (prefers-reduced-motion: reduce) { .dl-bar span { animation: none; width: 100%; opacity: .5; } }
+/* Downloads land (Labs): the strip under the page where a finished download lands as a card, and the shelf of recent ones. */
+.dl-land { flex: none; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-15) var(--sp-2); border-top: 1px solid var(--hair); background: var(--wash); min-width: 0; }
+.dll-row { flex: 1; min-width: 0; display: flex; gap: var(--sp-2); overflow-x: auto; scrollbar-width: thin; }
+.dll-side { flex: none; display: flex; align-items: center; gap: var(--sp-1); }
+.dll-empty { color: var(--muted); font-size: var(--fs-sm); align-self: center; }
+.dll-card { flex: none; width: 240px; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-15); border: 1px solid var(--hair); border-radius: var(--r-md); background: var(--raised); cursor: grab; }
+.dll-card:not([draggable="true"]) { cursor: default; }
+.dll-card:active { cursor: grabbing; }
+.dll-card.fresh { border-color: var(--hair2); animation: dll-land var(--dur-slow) var(--ease-pop); }
+.dll-kind { flex: none; min-width: 30px; height: 30px; padding: 0 var(--sp-05); border-radius: var(--r-sm); background: var(--fill2); color: var(--muted); display: inline-flex; align-items: center; justify-content: center; font-size: var(--fs-micro); font-weight: var(--fw-semibold); letter-spacing: .03em; }
+.dll-main { flex: 1; min-width: 0; }
+.dll-name { font-size: var(--fs-sm); font-weight: var(--fw-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dll-sub { font-size: var(--fs-micro); color: var(--muted); display: flex; align-items: center; gap: var(--sp-05); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.dll-card.fresh .dll-sub svg { color: var(--ok-ink); flex: none; }
+.dll-acts { flex: none; display: flex; align-items: center; }
+@keyframes dll-land { from { transform: translateY(40%); opacity: 0; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .dll-card.fresh { animation: none; } }
+
 .dl-foot { font-size: 11.5px; padding: var(--sp-2) var(--sp-2) var(--sp-1); border-top: 1px solid var(--hair); margin-top: var(--sp-1); }
 
 /* Internal pages */
@@ -186,6 +204,8 @@ button.omni-ind:hover { color: var(--ink); background: var(--hover); }
 .reader.sepia { background: #f4ecd8; color: #3b2f1e; }
 .reader.dark { background: #17171a; color: #e6e6ea; }
 .reader-in { margin: 0 auto; padding: 36px 28px 72px; max-width: 680px; }
+.reader-zoom { margin: var(--sp-1) 0 var(--sp-5); font-family: var(--sans); }
+.reader .zoom-text { margin: 0; }
 .reader.sans .reader-in { font-family: var(--sans); }
 .reader.serif .reader-in { font-family: "Iowan Old Style", "Charter", Georgia, "Times New Roman", serif; }
 .reader.mono .reader-in { font-family: var(--mono); }
@@ -407,5 +427,15 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .la-done { display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 0; flex: 0 1 auto; font-size: var(--fs-sm); color: var(--muted); }
 .la-done-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px; }
 .la-never-list { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
+/* Look again, marks in the page: the step controls (in the panel, or beside the chip) and the current change in the list. */
+.la-chip-wrap { align-items: center; gap: var(--sp-1); }
+.la-show { flex: none; display: inline-flex; }
+.la-steps { flex: none; display: inline-flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1); min-width: 0; color: var(--muted); font-size: var(--fs-sm); }
+.la-steps .ib { width: 24px; height: 24px; }
+.la-steps-n { min-width: 4.5em; text-align: center; color: var(--ink); white-space: nowrap; }
+.la-steps-miss { color: var(--muted); font-size: var(--fs-meta); }
+.la-chip-wrap .la-steps-miss { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
+.la-panel > .la-steps { align-self: flex-start; }
+.la-cur { box-shadow: inset 0 0 0 1px var(--focus-ring); }
 @media (max-width: 520px) { .la-chip { max-width: 120px; } .la-done-t { max-width: 120px; } }
 @media (prefers-contrast: more) { .la-item { border-left-width: 3px; } .la-removed del, .la-swap del { color: var(--ink); } }

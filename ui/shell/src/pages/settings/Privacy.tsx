@@ -13,6 +13,7 @@ import { SectionHead, Setting, SettingGroup } from "./SettingsUi";
 import { LockSection } from "./PrivacyLock";
 import { BackupSection } from "./PrivacyBackup";
 import { WidgetsSection } from "./PrivacyWidgets";
+import { GlanceSection } from "./PrivacyGlance";
 import { RecallSection } from "./PrivacyRecall";
 import { TapeSection } from "./PrivacyTape";
 import { JournalSection } from "./PrivacyJournal";
@@ -56,6 +57,7 @@ function Ready({ s, reload }: { s: DataProtectionStatus; reload: () => void }) {
       <PassphraseSection s={s} reload={reload} />
       <LockSection s={s} reload={reload} />
       <WidgetsSection />
+      <GlanceSection />
       <ReleaseSection />
       <RetentionSection />
       <RecallSection />

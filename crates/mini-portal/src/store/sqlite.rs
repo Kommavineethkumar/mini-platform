@@ -1516,6 +1516,9 @@ CREATE TABLE IF NOT EXISTS template_creation_operations(
   created_at INTEGER NOT NULL,
   PRIMARY KEY(org_id, actor_id, operation_id));
 "# },
+    Migration { name: "template_creation_closure", hooks: &[], sql: r#"
+ALTER TABLE template_creation_operations ADD COLUMN closed INTEGER NOT NULL DEFAULT 0 CHECK(closed IN (0,1) AND (closed=0 OR template_id IS NULL));
+"# },
 ];
 
 fn rehearsal_decision_feedback_column(c: &Connection) -> MiniResult<()> {
@@ -4288,15 +4291,22 @@ impl Tx for SqliteTx<'_> {
 
     fn template_creation(&mut self, org: &str, actor: &str, operation: &str) -> MiniResult<Option<super::TemplateCreation>> {
         self.one(
-            "SELECT template_id, created_at FROM template_creation_operations WHERE org_id=?1 AND actor_id=?2 AND operation_id=?3",
+            "SELECT template_id, created_at, closed FROM template_creation_operations WHERE org_id=?1 AND actor_id=?2 AND operation_id=?3",
             params![org, actor, operation],
-            |r| Ok(super::TemplateCreation { template_id: r.get(0)?, created_at: r.get(1)? }),
+            |r| Ok(super::TemplateCreation { template_id: r.get(0)?, created_at: r.get(1)?, closed: r.get(2)? }),
         )
     }
     fn record_template_creation(&mut self, t: &Template, operation: &str) -> MiniResult<()> {
         self.exec(
             "INSERT INTO template_creation_operations(org_id, actor_id, operation_id, template_id, created_at) VALUES (?1,?2,?3,?4,?5)",
             params![t.org_id, t.updated_by, operation, t.id, t.updated_at],
+        )?;
+        Ok(())
+    }
+    fn close_template_creation(&mut self, org: &str, actor: &str, operation: &str, at: i64) -> MiniResult<()> {
+        self.exec(
+            "INSERT INTO template_creation_operations(org_id, actor_id, operation_id, created_at, closed) VALUES (?1,?2,?3,?4,1)",
+            params![org, actor, operation, at],
         )?;
         Ok(())
     }

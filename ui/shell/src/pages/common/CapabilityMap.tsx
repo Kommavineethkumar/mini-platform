@@ -129,7 +129,7 @@ function Tile({ t, mode, tabIndex, busy, onToggle, onRevoke, recent, lastUsed }:
     title: t.state === "dim" ? `${t.name}: out of reach` : [t.info.sentence, t.reason ? `Why: ${t.reason}` : ""].filter(Boolean).join(". "),
   };
   const toggles = mode === "review" && onToggle && t.asked && !t.autoGranted;
-  const revokes = mode === "installed" && onRevoke && t.state === "lit";
+  const revokes = mode === "installed" && onRevoke && t.state === "lit" && !t.autoGranted;
   if (toggles || revokes) {
     return (
       <li class="cmap-cell" data-grid-cell>

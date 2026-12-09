@@ -2,6 +2,7 @@ import type { Actor, AudienceContext, CapabilityAvailability, Context, RoomConte
 import { audiencePolicyOf, redactWidgetOutput } from "@mini/types/redaction";
 import { Bridge, BridgeEnv, windowEnv } from "./bridge";
 import { makeActivity, makeFs, makeKv, makeModel, makeNet, makeNotify, makePortal, makeVault, CapCaller } from "./caps";
+import { makeCondense } from "./condense";
 import { EventsSocket, MultiplexedEvents, type EventBus, WSCtor } from "./events";
 import { MiniApiError, toMiniError } from "./errors";
 import { FetchLike, HostClient, errorFrom, isHostPath, readJson } from "./http";
@@ -878,6 +879,8 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     git: makeGit({ ...callerBase }),
     net: makeNet({ ...callerBase }),
     model: makeModel({ ...callerBase }),
+    /** Shorten text the app shows, for semantic zoom: `mini.condense.text({ text, level: "short" })`. Needs `condense`. HOST_API "condense". */
+    condense: makeCondense({ ...callerBase }),
     vault: makeVault({ ...callerBase }),
     portal: makePortal({ ...callerBase }),
     activity: makeActivity({ ...callerBase }),

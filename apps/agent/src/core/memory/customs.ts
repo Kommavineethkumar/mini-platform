@@ -6,8 +6,9 @@
 //
 // Third step, the crossing: instead of copying the note, the person may ask in the other Room. From the chip they open a
 // customs note, prefilled with only their own question (`crossingQuestion`: never the other Room's note, never this
-// run's reply or tool output), edit it, and on their press it goes across (see the controller's `crossOver`). The answer
-// never comes back by itself. Nothing here starts anything: no action, tool or run reaches the crossing.
+// run's reply or tool output), edit it, and on their press it goes across (see the controller's `crossOver`): Mini shows its
+// own card and only the person's press there moves the window to that Room with the question as an unsent draft (`room.ask`),
+// or, when Mini cannot, the note is copied for them to paste. The answer never comes back by itself. Nothing here starts anything: no action, tool or run reaches the crossing.
 //
 // A Room reaches a run only while the shell's Customs lab is on (core setting `labs.customs`), so with the lab off there
 // is no Room on the run and nothing here ever fires. Pure; no I/O.
@@ -116,9 +117,28 @@ export function crossingLabel(stop: Pick<CustomsStop, "roomName">): string {
   return stop.roomName ? `Ask in ${stop.roomName} instead` : "Ask in that room instead";
 }
 
-/** The customs note's own press: the question is copied for the other Room (the shell has no call to switch Rooms). */
+/** The customs note's copy press: the question is copied for the other Room, the fallback when the shell cannot take it there. */
 export function crossingPressLabel(stop: Pick<CustomsStop, "roomName">): string {
   return stop.roomName ? `Copy for ${stop.roomName}` : "Copy for that room";
+}
+
+/**
+ * The customs note's own press while the shell can take the question across (`room.ask`): it asks Mini, which shows its own
+ * card; only the person's press there switches the window to that Room and puts the question in the Agent's composer, unsent.
+ */
+export function crossingAskLabel(stop: Pick<CustomsStop, "roomName">): string {
+  return stop.roomName ? `Ask in ${stop.roomName}` : "Ask in that room";
+}
+
+/** What the note says once Mini took the question across: it waits, unsent, and the answer stays there. */
+export function crossingAskedText(stop: Pick<CustomsStop, "roomName">): string {
+  const where = stop.roomName ?? "that room";
+  return `Your question is in the Agent in ${where}, not sent. Read it there and send it if it is right. The answer stays in ${where}.`;
+}
+
+/** Why the note fell back to copying: Mini would not or could not open the other Room from here. */
+export function crossingRefusedText(stop: Pick<CustomsStop, "roomName">): string {
+  return `Mini could not open ${stop.roomName ?? "that room"} from here. Copy the note and paste it there instead.`;
 }
 
 /** What the note says once the question is copied: where to take it, and that the answer stays there. */

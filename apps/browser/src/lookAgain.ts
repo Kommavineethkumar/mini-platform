@@ -11,11 +11,15 @@
 // The never-store list: on top of the built-in hosts (core/lookAgain.ts), the panel's "Never keep this site" puts the page's site
 // on the person's own list in storage.kv (NEVER_KV_KEY) and forgets what was kept from it. The list is read again before each
 // page is kept, so a site added in another Browser view counts too; History lists it, with a way to take a site off.
+//
+// Marks in the page (third step, src/lookAgainMarks.ts): the changed passages marked on the page itself. Their state is here
+// (pageMarks) so that everything that drops a note, a load or the switch going off also drops the marks.
 import { computed, effect, signal } from "@preact/signals";
 import {
   MAX_NEVER_HOSTS, MIN_WORDS, NEVER_KV_KEY, createSnapshotStore, looksSignedIn, mayKeep, normalisePageUrl, pendingChanges, readNeverList, siteOf,
   type DiffEntry, type NeverList, type SnapshotKv, type SnapshotStore,
 } from "./core/lookAgain";
+import { clearMarksScript, type MarkPassage } from "./core/lookAgainMarks";
 import { READER_FETCH_SCRIPT, extractFromHtml } from "./core/reader";
 import type { Tab } from "./core/types";
 import { mini } from "./mini";
@@ -65,7 +69,7 @@ export async function neverKeepSite(tabId: string, url: string): Promise<string 
   if (!host) return null;
   await saveNeverList((hosts) => [host, ...hosts.filter((h) => h !== host)]);
   for (const id of [...timers.keys()]) { const t = current(id); if (t && siteOf(t.url) === host) forgetTabRead(id); }
-  for (const [id, n] of Object.entries(changeNotes.peek())) if (siteOf(n.url) === host) dropNote(id);
+  for (const [id, n] of Object.entries(changeNotes.peek())) if (siteOf(n.url) === host) dropNote(id, true);
   neverNotice.value = { tabId, host };
   await snapshots().forgetSite(host);
   return host;
@@ -84,12 +88,13 @@ function withNotes(s: SnapshotStore): SnapshotStore {
     async forgetPage(url, profile) {
       await s.forgetPage(url, profile);
       const u = normalisePageUrl(url);
-      for (const [id, n] of Object.entries(changeNotes.peek())) if (n.url === u && (n.profile ?? "") === (profile ?? "")) dropNote(id);
+      for (const [id, n] of Object.entries(changeNotes.peek())) if (n.url === u && (n.profile ?? "") === (profile ?? "")) dropNote(id, true);
     },
     async forgetAll() {
       await s.forgetAll();
       changeNotes.value = {};
       changePanel.value = null;
+      dropMarks(undefined, true);
     },
   };
 }
@@ -99,6 +104,8 @@ export function resetSnapshotsForTests(kv?: SnapshotKv, now?: () => number) {
   timers.clear();
   changeNotes.value = {};
   changePanel.value = null;
+  pageMarks.value = null;
+  evaluators.clear();
   neverHosts.value = [];
   neverNotice.value = null;
   store = kv ? withNotes(createSnapshotStore({ kv, enabled: () => lookAgainOn.peek(), now, never: () => neverHosts.peek() })) : null;
@@ -126,8 +133,9 @@ export const changeNotes = signal<Record<string, ChangeNote>>({});
 /** The tab whose diff panel is open, if any. */
 export const changePanel = signal<string | null>(null);
 
-function dropNote(tabId: string) {
+function dropNote(tabId: string, clearPage = false) {
   if (changePanel.peek() === tabId) changePanel.value = null;
+  dropMarks(tabId, clearPage);
   if (!(tabId in changeNotes.peek())) return;
   const { [tabId]: _gone, ...rest } = changeNotes.peek();
   changeNotes.value = rest;
@@ -142,12 +150,69 @@ export function noteFor(tab: Pick<Tab, "id" | "url"> | null | undefined): Change
 
 /** Open a tab's diff panel; this is what moves the baseline forward (the person has now seen the changes). */
 export function openChanges(tabId: string): void {
-  const n = changeNotes.peek()[tabId];
-  if (!n || !lookAgainOn.peek()) return;
+  if (!acknowledgeChanges(tabId)) return;
   changePanel.value = tabId;
-  if (n.seen) return;
+}
+
+/**
+ * The person has seen a tab's changes (the panel opened, or the changes marked in the page): the baseline moves forward, once.
+ * False when the tab has no note or the switch is off.
+ */
+export function acknowledgeChanges(tabId: string): boolean {
+  const n = changeNotes.peek()[tabId];
+  if (!n || !lookAgainOn.peek()) return false;
+  if (n.seen) return true;
   changeNotes.value = { ...changeNotes.peek(), [tabId]: { ...n, seen: true } };
   void snapshots().acknowledge(n.url, n.profile, n.at).catch(() => {});
+  return true;
+}
+
+// ---------------------------------------------------------------- marks in the page (state; src/lookAgainMarks.ts acts on it)
+
+/** Runs a script in a tab's page: the one the Browser handed noteLoaded for that tab (pages.ts `evalIn`). */
+export type PageEval = (script: string) => Promise<unknown>;
+const evaluators = new Map<string, PageEval>();
+/** How to run a script in a tab's page, while its page is the one Look again read. */
+export const evaluatorFor = (tabId: string): PageEval | undefined => evaluators.get(tabId);
+
+/** The changed passages marked in one tab's page (the Browser shows one page at a time, so one set of marks at most). */
+export interface PageMarks {
+  tabId: string;
+  /** The page they are on (normalised); marks never outlive it. */
+  url: string;
+  /** The passages that were found and marked, in reading order. */
+  passages: MarkPassage[];
+  /** The current one, among `passages`. */
+  index: number;
+  /** How many passages could be marked in all (found or not). */
+  total: number;
+  /** A script is running in the page. */
+  busy: boolean;
+  /** Why nothing is marked: no passage was found on the page, or the page would not run the script. */
+  problem?: "not-found" | "unsupported";
+  /** Counts each change, so a run that was overtaken drops its answer. */
+  seq: number;
+}
+export const pageMarks = signal<PageMarks | null>(null);
+
+/** The marks on a tab's page, while it still shows the page they were drawn on. */
+export function marksFor(tab: Pick<Tab, "id" | "url"> | null | undefined): PageMarks | undefined {
+  const m = pageMarks.value;
+  if (!tab || !m || !lookAgainOn.value || m.tabId !== tab.id || normalisePageUrl(tab.url) !== m.url) return undefined;
+  return m;
+}
+
+/**
+ * Drop the marks (of one tab, or any). `clearPage`: also take them off the page, best effort (the clearing script only removes
+ * what Mini drew, so it is harmless on a page that has none; after a load the document and its marks are gone already).
+ */
+export function dropMarks(tabId?: string, clearPage = false): void {
+  const m = pageMarks.peek();
+  if (!m || (tabId !== undefined && m.tabId !== tabId)) return;
+  pageMarks.value = null;
+  if (!clearPage) return;
+  const ev = evaluators.get(m.tabId);
+  if (ev && current(m.tabId)) void ev(clearMarksScript).catch(() => {});
 }
 
 export function closeChanges(): void {
@@ -168,6 +233,7 @@ export function noteLoaded(tabId: string, evaluate: Evaluate, delay = READ_DELAY
   clearTimeout(timers.get(tabId));
   timers.delete(tabId);
   dropNote(tabId);
+  evaluators.set(tabId, evaluate as PageEval);
   if (neverNotice.peek()?.tabId === tabId) neverNotice.value = null;
   const tab = tabs.peek().tabs.find((t) => t.id === tabId);
   if (!tab || !mayKeep(tab, lookAgainOn.peek(), neverHosts.peek())) return;
@@ -184,6 +250,7 @@ export function forgetTabRead(tabId: string): void {
   clearTimeout(timers.get(tabId));
   timers.delete(tabId);
   dropNote(tabId);
+  evaluators.delete(tabId);
 }
 
 const current = (tabId: string): Tab | undefined => tabs.peek().tabs.find((t) => t.id === tabId);
@@ -218,16 +285,27 @@ async function noteChanges(tabId: string, url: string, profile: string | undefin
  */
 export function startLookAgain(): () => void {
   let last: boolean | null = null;
-  return effect(() => {
+  // Marks never outlive their page: when the tab goes, or its address changes without a load (a page that changes its own address),
+  // they are taken off the page and dropped.
+  const stopMarks = effect(() => {
+    const m = pageMarks.value;
+    if (!m) return;
+    const tab = tabs.value.tabs.find((t) => t.id === m.tabId);
+    if (!tab) { pageMarks.value = null; return; }
+    if (normalisePageUrl(tab.url) !== m.url) dropMarks(m.tabId, true);
+  });
+  const stop = effect(() => {
     if (!ready.value) return;
     const on = lookAgainOn.value;
     const was = last;
     last = on;
     if (on) { void loadNeverList(); return; }
     for (const id of [...timers.keys()]) forgetTabRead(id);
+    dropMarks(undefined, true);
     changeNotes.value = {};
     changePanel.value = null;
     neverNotice.value = null;
     if (was === null || was) void snapshots().forgetAll().catch(() => {});
   });
+  return () => { stopMarks(); stop(); };
 }
