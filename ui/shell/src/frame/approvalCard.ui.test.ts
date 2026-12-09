@@ -127,6 +127,16 @@ describe("the approval card in the review dialog", () => {
     expect(decide).toHaveBeenCalledWith("req_a", "allow_always", { expiresInMs: 30 * 86_400_000, whereValue: "~/Projects" });
   });
 
+  it("names who a lasting yes covers: every external agent, not only the one asking", () => {
+    open(req({ actor: { kind: "external", agentId: "cli", name: "qa-bot" } as never, task: undefined, action: "editor.write.v1", summary: "Edit budget.test.js", risk: "low", detail: { where: "~/Projects/mini-docs", whereKind: "path", input: { path: "~/Projects/mini-docs/budget.test.js" } } }));
+    wait(520);
+    act(() => { button("Always for this…")!.click(); });
+    const sentence = document.querySelector(".ac-sentence")?.textContent ?? "";
+    expect(sentence).toMatch(/^Let external agents /);
+    expect(sentence).not.toContain("qa-bot");
+    expect(document.querySelector(".ac-who-note")?.textContent).toContain("not only qa-bot");
+  });
+
   it("shows no Where chip when the place has no parent the host accepts, and binds to the place", async () => {
     open(req({ action: "browser.navigate.v1", summary: "Open northwind.example", risk: "low", detail: { where: "northwind.example", whereKind: "site" } }));
     wait(520);
