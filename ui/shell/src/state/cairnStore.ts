@@ -187,6 +187,19 @@ export function setStoneTime(id: string, choice: TimeChoice | null) {
 }
 export function forget(id: string) { commit(forgetStone(cairnState.peek(), id)); }
 
+/**
+ * Forget every stone in this workspace (drafts, kept stones, ones waiting to be put back) and the "Not what I was doing"
+ * rules: the data receipt's Forget (state/receiptSources.ts). Returns how to put them all back, or null when there was
+ * nothing to forget.
+ */
+export function forgetAllStones(): (() => void) | null {
+  const before = cairnState.peek();
+  if (!before.stones.length && !before.notThis.length) return null;
+  commit(emptyCairn());
+  flushCairn();
+  return () => { commit(before); flushCairn(); scheduleTick(); };
+}
+
 /** "Put the stone back": restores the stone that dissolved last, within ten minutes. */
 export function putStoneBack(id?: string): Stone | null {
   const now = Date.now();
