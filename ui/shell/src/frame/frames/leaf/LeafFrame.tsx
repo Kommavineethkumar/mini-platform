@@ -33,7 +33,9 @@ const SCROLL_MARGIN = 28;
 /** A kit menu, list or dialog layered over the page (they render through the kit's portal, so they are found by role, not by
  *  place): one opened from inside the drawer takes Escape and focus before the drawer does. Read-only; nothing here draws one. */
 const LAYERS = ["menu", "listbox", "dialog"].map((r) => `[role="${r}"]`).join(", ");
-const layerOpen = (): boolean => document.querySelector(LAYERS) !== null;
+// A menu that has just closed leaves an inert, hidden copy of itself for its exit fade (kit exit.ts); that copy is not a layer, or a
+// second Escape right after the menu closed would be taken as the menu's and never reach the drawer.
+const layerOpen = (): boolean => document.querySelector(LAYERS.split(", ").map((l) => `${l}:not([inert])`).join(", ")) !== null;
 
 // ───────────── rows ─────────────
 

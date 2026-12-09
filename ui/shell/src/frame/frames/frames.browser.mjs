@@ -603,6 +603,21 @@ async function assertLeafClose(page, narrow) {
   return problems;
 }
 
+/** Pencil: a menu that has closed leaves an inert, hidden copy of itself in the page for its exit fade (kit exit.ts: the component is gone at
+ *  once, a ghost fades), and the ghost still has role="menu". A menu that is open is the one that is not inert. */
+const LIVE_MENU = '[role="menu"]:not([inert])';
+
+/** A menu is ready for the keyboard once its focus scope has mounted and taken focus (kit useFocusScope's effect, which also attaches its
+ *  Escape listener); the node being in the page is not enough, and an Escape sent before that reaches the page behind it. */
+async function menuTakesFocus(page) {
+  return page.waitForFunction((sel) => { const m = document.querySelector(sel); return !!m && m.contains(document.activeElement); }, LIVE_MENU, { timeout: 2000 }).then(() => true).catch(() => false);
+}
+
+/** The open menu is gone (its ghost does not count). */
+async function menuGone(page) {
+  return page.waitForFunction((sel) => !document.querySelector(sel), LIVE_MENU, { timeout: 2000 }).then(() => true).catch(() => false);
+}
+
 /** Pencil: every control in the leaf and the pane heads, held by the keyboard, draws its ring inside the window and inside whatever scrolls or clips it. */
 async function leafFocusRingsFit(page, sel = '.leaf button, .leaf-head button') {
   const n = await page.locator(sel).count();
@@ -637,11 +652,13 @@ async function leafRowMenuFromKeyboard(page) {
   const row = page.locator('.leaf-sec[data-kind="app"] .leaf-hit').first();
   await row.focus();
   await page.keyboard.press('Shift+F10');
-  const menu = await page.waitForSelector('[role="menu"]', { timeout: 2000 }).then(() => true).catch(() => false);
+  const menu = await page.waitForSelector(LIVE_MENU, { timeout: 2000 }).then(() => true).catch(() => false);
   if (!menu) return 'Shift+F10 on an app row did not open its menu';
-  const inView = await page.evaluate(() => { const b = document.querySelector('[role="menu"]').getBoundingClientRect(); return b.left >= 0 && b.top >= 0 && b.right <= innerWidth && b.bottom <= innerHeight; });
+  if (!(await menuTakesFocus(page))) return "an app row's menu did not take focus";
+  const inView = await page.evaluate((sel) => { const b = document.querySelector(sel).getBoundingClientRect(); return b.left >= 0 && b.top >= 0 && b.right <= innerWidth && b.bottom <= innerHeight; }, LIVE_MENU);
   await page.keyboard.press('Escape');
-  const back = await page.evaluate(() => ({ menu: !!document.querySelector('[role="menu"]'), row: document.activeElement?.classList.contains('leaf-hit') ?? false }));
+  await menuGone(page);
+  const back = await page.evaluate((sel) => ({ menu: !!document.querySelector(sel), row: document.activeElement?.classList.contains('leaf-hit') ?? false }), LIVE_MENU);
   if (!inView) return "an app row's menu runs past the window edge";
   if (back.menu) return "Escape did not close an app row's menu";
   if (!back.row) return "focus is not back on the app row after its menu closes";
@@ -791,6 +808,7 @@ CASES.leaf = async (page, width) => {
     const main2 = await boxOf(page, '.shell .main');
     if (main2 && !near(main2.left, LEAF.strip)) problems.push(`the open drawer moved the stage to ${main2.left}px`);
     await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.querySelector('.leaf')?.hasAttribute('data-open'), null, { timeout: 2000 }).catch(() => {});
     const back = await page.evaluate(() => ({
       shut: !document.querySelector('.leaf')?.hasAttribute('data-open'),
       focus: document.activeElement?.classList.contains('leaf-cover') ?? false,
@@ -803,16 +821,19 @@ CASES.leaf = async (page, width) => {
     // Opened from the keyboard: what is under test is Escape inside it, and a coarse-pointer tap here races the drawer's slide.
     await page.locator('.leaf-me').focus();
     await page.keyboard.press('Enter');
-    const menu = await page.waitForSelector('[role="menu"]', { timeout: 3000 }).then(() => true).catch(() => false);
+    const menu = await page.waitForSelector(LIVE_MENU, { timeout: 3000 }).then(() => true).catch(() => false);
     if (!menu) problems.push('the account menu did not open from the drawer');
     else {
+      if (!(await menuTakesFocus(page))) problems.push('the account menu did not take focus');
       await page.keyboard.press('Escape');
-      const after = await page.evaluate(() => ({ menu: !!document.querySelector('[role="menu"]'), open: !!document.querySelector('.leaf')?.hasAttribute('data-open') }));
+      await menuGone(page);
+      const after = await page.evaluate((sel) => ({ menu: !!document.querySelector(sel), open: !!document.querySelector('.leaf')?.hasAttribute('data-open') }), LIVE_MENU);
       if (after.menu) problems.push('Escape did not close the account menu');
       if (!after.open) problems.push('Escape in the account menu closed the drawer too');
       else {
         // With the menu gone, a second Escape closes the drawer and puts focus on the strip button.
         await page.keyboard.press('Escape');
+        await page.waitForFunction(() => !document.querySelector('.leaf')?.hasAttribute('data-open'), null, { timeout: 2000 }).catch(() => {});
         const second = await page.evaluate(() => ({ shut: !document.querySelector('.leaf')?.hasAttribute('data-open'), focus: document.activeElement?.classList.contains('leaf-cover') ?? false }));
         if (!second.shut) problems.push('a second Escape did not close the drawer');
         if (!second.focus) problems.push('focus is not on the strip button after the second Escape');
