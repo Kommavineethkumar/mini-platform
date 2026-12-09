@@ -130,6 +130,9 @@ pub struct LineAgentId {
     pub scope: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workspace: Option<String>,
+    /// The server it was for, on a line that covers several servers (`mcp.*`); left out on a one-server line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server: Option<String>,
     pub at: i64,
 }
 
@@ -137,7 +140,11 @@ pub struct LineAgentId {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct LineAgentIds {
+    /// The server, or the servers in words ("tickets and docs", "3 servers") on a line that covers several.
     pub server: String,
+    /// On a line that covers several servers (`mcp.*`, `mcp.t*.read`): the `wag` servers it covers, by name.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub servers: Vec<String>,
     /// How many were issued in the last 24 hours (of the 50 most recent Mini keeps).
     pub count_24h: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -150,10 +157,32 @@ pub struct LineAgentIds {
 /// The most recent Agent IDs a line's summary lists.
 pub const AGENT_IDS_SHOWN: usize = 5;
 
-/// The one MCP server a line's action names (`mcp.<server>.<tool>` or `mcp.<server>.*`); none for a wildcard server.
-fn mcp_server_of(action: &str) -> Option<&str> {
-    let (server, _) = action.strip_prefix("mcp.")?.split_once('.')?;
-    (!server.is_empty() && !server.contains('*')).then_some(server)
+/// The MCP servers a line's action covers, by name, among `wag_servers`: the one it names (`mcp.<server>.<tool>`,
+/// `mcp.<server>.*`), or every server its pattern matches (`mcp.*`, `mcp.t*.read`). `None` when it is not an MCP line.
+fn mcp_servers_of<'a>(action: &str, wag_servers: &'a [String]) -> Option<(Vec<&'a String>, bool)> {
+    let rest = action.strip_prefix("mcp.")?;
+    let pattern = match rest.split_once('.') {
+        Some((server, _)) => server,
+        // `mcp.*` (or `mcp.t*`) reaches every tool of the servers it matches.
+        None if rest.contains('*') => rest,
+        None => return None,
+    };
+    if pattern.is_empty() {
+        return None;
+    }
+    let several = pattern.contains('*');
+    let servers = wag_servers.iter().filter(|s| if several { crate::dispatch::glob_match(pattern, s) } else { s.as_str() == pattern }).collect();
+    Some((servers, several))
+}
+
+/// Servers in words: "tickets", "tickets and docs", "tickets, docs and wiki", then "4 servers".
+fn servers_words(servers: &[&String]) -> String {
+    match servers {
+        [one] => one.to_string(),
+        [a, b] => format!("{a} and {b}"),
+        [a, b, c] => format!("{a}, {b} and {c}"),
+        _ => format!("{} servers", servers.len()),
+    }
 }
 
 /// Is a recorded Agent ID (its `agentId`, as `wag::agent_of` makes it) one this line's caller would get?
@@ -179,20 +208,22 @@ fn line_agent_matches(who: &LineWho, agent_id: &str) -> bool {
     }
 }
 
-/// The Agent IDs summary for `line`, when it covers one of `wag_servers` (servers configured with `wag`). `recent` is
-/// `wag::recent`, newest first.
+/// The Agent IDs summary for `line`, when it covers any of `wag_servers` (servers configured with `wag`): one server it
+/// names, or every one its pattern matches (`mcp.*`). `recent` is `wag::recent`, newest first.
 pub fn agent_ids_of(line: &TrustLine, wag_servers: &[String], recent: &[Value], now: i64) -> Option<LineAgentIds> {
-    let server = mcp_server_of(&line.action)?;
-    if !wag_servers.iter().any(|s| s == server) {
+    let (servers, several) = mcp_servers_of(&line.action, wag_servers)?;
+    if servers.is_empty() {
         return None;
     }
     let mine: Vec<&Value> = recent
         .iter()
-        .filter(|r| r["server"].as_str() == Some(server) && r["agentId"].as_str().is_some_and(|a| line_agent_matches(&line.who, a)))
+        .filter(|r| r["server"].as_str().is_some_and(|s| servers.iter().any(|w| w.as_str() == s)))
+        .filter(|r| r["agentId"].as_str().is_some_and(|a| line_agent_matches(&line.who, a)))
         .collect();
     let text = |v: &Value| v.as_str().map(String::from);
     Some(LineAgentIds {
-        server: server.to_string(),
+        server: servers_words(&servers),
+        servers: if several { servers.iter().map(|s| s.to_string()).collect() } else { Vec::new() },
         count_24h: mine.iter().filter(|r| r["at"].as_i64().is_some_and(|at| now - at < DAY_MS)).count() as u32,
         last_issued_at: mine.iter().filter_map(|r| r["at"].as_i64()).max(),
         recent: mine
@@ -203,6 +234,7 @@ pub fn agent_ids_of(line: &TrustLine, wag_servers: &[String], recent: &[Value], 
                 nickname: text(&r["nickname"]),
                 scope: text(&r["scope"]),
                 workspace: text(&r["workspace"]),
+                server: if several { text(&r["server"]) } else { None },
                 at: r["at"].as_i64().unwrap_or_default(),
             })
             .collect(),
@@ -1712,9 +1744,22 @@ mod tests {
         let mut notes = line.clone();
         notes.action = "notes.edit.v1".into();
         assert!(agent_ids_of(&notes, &wag, &recent, now).is_none());
+        // A line on every server sums up the wag servers it covers; with none of them wag, no summary.
         let mut all = line.clone();
         all.action = "mcp.*".into();
-        assert!(agent_ids_of(&all, &wag, &recent, now).is_none());
+        assert!(agent_ids_of(&all, &[], &recent, now).is_none());
+        let both = vec!["tickets".to_string(), "files".to_string()];
+        let every = agent_ids_of(&all, &both, &recent, now).unwrap();
+        assert_eq!((every.server.as_str(), every.servers.clone(), every.count_24h), ("tickets and files", both.clone(), 2));
+        assert_eq!(every.recent.iter().map(|i| (i.server.as_deref(), i.at)).collect::<Vec<_>>(), [(Some("tickets"), now - 60_000), (Some("files"), now - 180_000), (Some("tickets"), now - 2 * DAY_MS)]);
+        // A pattern over server names covers only the servers it matches.
+        all.action = "mcp.t*.read".into();
+        let t = agent_ids_of(&all, &both, &recent, now).unwrap();
+        assert_eq!((t.server.as_str(), t.servers.clone(), t.count_24h), ("tickets", vec!["tickets".to_string()], 1));
+        all.action = "mcp.z*.*".into();
+        assert!(agent_ids_of(&all, &both, &recent, now).is_none());
+        // A one-server line names no server per ID.
+        assert!(sum.recent.iter().all(|i| i.server.is_none()) && sum.servers.is_empty());
         // No IDs yet: the summary says none.
         let none = agent_ids_of(&line, &wag, &[], now).unwrap();
         assert_eq!((none.count_24h, none.last_issued_at, none.recent.len()), (0, None, 0));
