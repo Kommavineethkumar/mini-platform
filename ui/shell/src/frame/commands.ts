@@ -18,6 +18,7 @@ import { TAPE_COMMANDS, TAPE_PALETTE_COMMANDS } from "./tapeCommands";
 import { WIPE_COMMANDS, WIPE_PALETTE_COMMANDS } from "./wipeCommands";
 import { switchTheme } from "../state/themeWipeShell";
 import { ZOOM_COMMANDS, ZOOM_PALETTE_COMMANDS } from "./zoomCommands";
+import { COMMONS_COMMANDS, COMMONS_PALETTE_COMMANDS } from "./commonsCommands";
 import { TABLET_COMMANDS, TABLET_PALETTE_COMMANDS } from "./tabletRoomsCommands";
 import { CHROME_COMMANDS, CHROME_PALETTE_COMMANDS } from "./chromeCommands";
 
@@ -219,6 +220,8 @@ export const COMMANDS: Record<string, () => void> = {
   ...WIPE_COMMANDS,
   // Zoom out to the desk: every room at once (labs.zoomout; frame/zoomCommands.ts).
   ...ZOOM_COMMANDS,
+  // Standing in the Commons: the panes around you, the one you face focused (labs.commons; frame/commonsCommands.ts).
+  ...COMMONS_COMMANDS,
   ...TABLET_COMMANDS,
   // Chrome on demand: each pane's pace and "Show the top bar" (labs.chromeond; frame/chromeCommands.ts).
   ...CHROME_COMMANDS,
@@ -291,6 +294,7 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   ...TAPE_PALETTE_COMMANDS,
   ...WIPE_PALETTE_COMMANDS,
   ...ZOOM_PALETTE_COMMANDS,
+  ...COMMONS_PALETTE_COMMANDS,
   ...TABLET_PALETTE_COMMANDS,
   ...CHROME_PALETTE_COMMANDS,
 

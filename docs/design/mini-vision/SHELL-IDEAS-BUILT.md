@@ -1590,3 +1590,46 @@ Companion's own command bar, so it lives in Remote's phone view (apps/remote, `M
   sdk/js/src/shellKeys.ts and mini.ts. Labs entry in state/labs.ts, signal in state/labSignals.ts, search words in
   pages/settings/search.ts. Tests: state/chromeOnDemandModel.test.ts, frame/ChromeSeam.ui.test.ts, state/bridgeMsg.test.ts,
   frame/bridgeTypes.test.ts, state/labs.ui.test.ts, sdk/js/test/shellKeys.test.ts.
+
+## Standing in the Commons, the flat fallback (`frontier.html#standing-room`; the hub's "Bets worth placing": prove it flat first)
+- Switch: Settings › Labs › Standing in the Commons (`labs.commons`, signal `labCommons`), off by default. Shell only: no Rust,
+  no headset, no new storage key, no network. The palette's "Stand in the Commons" opens it (listed only while the lab is on and
+  the shell is not in a focused layout mode); "Back to the panes", Escape (unless a field, menu, dialog or drag owns it) and
+  the lab going off or Mini locking close it. "Commons: stand the cards in an Arc" (a Ring, a Wall) opens it standing that way.
+- What it is: the stage shows the panes on screen (the visible columns left to right, then the dock; hidden columns are not on
+  screen, so not here) as cards standing around you, and where you face is the focused pane. It is not a second layout: Panes
+  draws `frame/Commons.tsx` in place of the columns and only reads `layout`; turning calls `focusView`, the shell's one focus
+  signal that ⌘K, pane commands and everything "in this pane" already follow. Going back draws the columns from the same,
+  untouched layout (the test checks the layout object is the same one), with the pane you last faced still focused.
+- The pane in front is live: it is the real `Pane` (header, Ambient rim, Focus dims, lent band, locks), so its app frame is
+  placed over it by the frame layer like any pane's, and native Browser pages follow its box. The other panes are named cards
+  on the dial (app icon, app, the tab's live title), not pictures: their frames stay mounted and running out of sight, as a
+  hidden column's do, and come back as they were. The legend says so.
+- Arrangements (state/commons.ts): an Arc (40° apart), a Wall (14° apart) or a Ring (the whole turn shared), centred on
+  straight ahead; changing it keeps the focused pane in front. You face a card within half the gap to its neighbour (at most
+  24°); past that you stand between cards, and the line says the focus stays on the pane that had it (the shell always has
+  one, so nothing claims the agent is listening to no pane). The dial flattens the space: the middle is in front of you, a
+  Ring's edges are behind you, an Arc and a Wall spread over the part in front (±120°, ±60°) with a card further round waiting
+  at the edge. Nearer cards are larger and brighter; cards behind you are dashed and say "behind you".
+- Turning: the Turn slider (1°), Left/Right (or Up/Down) on the dial to the next card (an Arc or a Wall stops at its ends, a
+  Ring goes round), Shift+arrow 5°, Home/End, a click on a card, or a drag across the dial that pulls the world round (a card
+  under the pointer stays under it) and settles on the nearest card when you let go. Each card is a pressed/unpressed button
+  named with its bearing ("Browser, 40° to your right"); the slider's value text names the card faced. Focus moved from
+  elsewhere (a click in the live pane, the palette, an app) turns you to face that pane.
+- Motion: cards swing to their places with the kit's slow duration; while dragging, across the seam behind you, and with motion
+  reduced (Mini's setting or the system's) they jump. Forced colours draw cards with system borders.
+- Who else is here: only what the shell already knows on this device. Other open windows of this Mini that said they are in
+  the same Room (Passing paper's window record, `mini.passingPaper.windows.v1`, so only while Passing paper is on and you are in
+  a Room) and your own phone's cursor while it is moving (Phone as a remote hand). Shown as chips, "Also here: Main window and
+  Your phone · Pixel"; nothing when no one is known. Pair and Doorway carry no presence the shell can read (Doorway lives in
+  Canvas), so they add nothing; no network is invented.
+- Missing: the headset view and pane textures (the hub's bet: webviews as textures at 90 fps) are not attempted; cards are not
+  pictures of their pages (Zoom out to the desk's pictures are taken only while its overlay is up); a split pair does not turn
+  together as a diptych; the arrangement and turn are kept in memory for this window only (not per Room); there is no key of its
+  own (palette only); the dial is a flat projection, not a perspective scene; "the agent listens" is only as true as the focused
+  pane already is for each feature. Not yet looked at in a running Mini: the live frame's placement in the stage, the dial and
+  the swing are unseen.
+- Code: ui/shell/src/state/commons.ts (pure), state/commonsStore.ts, frame/Commons.tsx, frame/commons.css,
+  frame/commonsCommands.ts; the switch in frame/Panes.tsx; palette in frame/commands.ts; Labs entry in state/labs.ts, signal in
+  state/labSignals.ts, search words in pages/settings/search.ts. Tests: state/commons.test.ts, frame/commons.ui.test.ts,
+  state/labs.ui.test.ts.

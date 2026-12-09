@@ -120,3 +120,6 @@ export const labChromeOnDemand = signal(false);
 
 /** Phone as a remote hand (mobile.html#remote-hand): the paired phone's pad drives the person's own second cursor inside Mini (state/remoteHandStore.ts). */
 export const labRemoteHand = signal(false);
+
+/** Standing in the Commons, the flat fallback (labs.commons): the panes on screen stand around you as cards; the one you face is the focused pane (state/commonsStore.ts). */
+export const labCommons = signal(false);
