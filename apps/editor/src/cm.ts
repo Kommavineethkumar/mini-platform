@@ -3,7 +3,7 @@ import { autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap } 
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
 import { bracketMatching, foldGutter, foldKeymap, HighlightStyle, indentOnInput, syntaxHighlighting } from "@codemirror/language";
 import { gotoLine, highlightSelectionMatches, search, searchKeymap } from "@codemirror/search";
-import { Compartment, EditorState, type Extension, Prec } from "@codemirror/state";
+import { Compartment, EditorState, type Extension, Prec, type Text } from "@codemirror/state";
 import { crosshairCursor, drawSelection, dropCursor, EditorView, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, keymap, lineNumbers, rectangularSelection } from "@codemirror/view";
 import { tags as t } from "@lezer/highlight";
 
@@ -66,6 +66,8 @@ const highlight = HighlightStyle.define([
 
 export interface EditorCallbacks {
   onChange(view: EditorView): void;
+  /** Living seams: the document changed in the view, `edits` (in order) turning `from` into `to`. Called before `onChange`. */
+  onEdits?(view: EditorView, edits: { at: number; removed: number; inserted: number }[], from: Text, to: Text): void;
   onSelection(view: EditorView): void;
   onSave(): void;
   onQuickOpen(): void;
@@ -88,6 +90,12 @@ export function baseExtensions(cb: EditorCallbacks, opts: { wrap?: boolean } = {
     ])),
     keymap.of([...closeBracketsKeymap, ...defaultKeymap, ...searchKeymap, ...historyKeymap, ...foldKeymap, ...completionKeymap, indentWithTab]),
     EditorView.updateListener.of((u) => {
+      if (u.docChanged && cb.onEdits) {
+        const edits: { at: number; removed: number; inserted: number }[] = [];
+        // `fromB`: where the change starts once the earlier changes of this step are made, so the edits apply in order.
+        u.changes.iterChanges((fromA, toA, fromB, toB) => { edits.push({ at: fromB, removed: toA - fromA, inserted: toB - fromB }); });
+        cb.onEdits(u.view, edits, u.startState.doc, u.state.doc);
+      }
       if (u.docChanged) cb.onChange(u.view);
       if (u.selectionSet || u.docChanged) cb.onSelection(u.view);
     }),

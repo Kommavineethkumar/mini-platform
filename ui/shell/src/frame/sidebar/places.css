@@ -9,3 +9,5 @@
 .sb-place-back:focus-visible { outline: 2px solid var(--sys-accent); outline-offset: 1px; }
 /* The Places section (frame/sidebar/Places.tsx): a place's row says what it remembers; a moved spot is said in the warning colour. */
 .sb-place-status.moved { color: var(--warn-ink); }
+/* Another place on the same page as the row above it ("Bulk API, halfway down"): set in under its page's first place. */
+.sb-place-more { --l: 1; }

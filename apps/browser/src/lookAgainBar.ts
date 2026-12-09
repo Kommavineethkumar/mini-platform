@@ -45,7 +45,7 @@ export function resetBarChanges(): void {
 }
 
 /** One page's unseen changes from what Look again keeps for it (one local read), or null for none. */
-async function readChange(url: string, profile: string | undefined): Promise<BarChange | null> {
+export async function readChange(url: string, profile: string | undefined): Promise<BarChange | null> {
   const s = await snapshots().read(url, profile);
   if (!s) return null;
   const mk = `${snapshotKey(url, profile)}:${s.latest.at}:${s.prev?.seen ?? 0}:${s.pending ? 1 : 0}:${s.streak ?? 0}`;

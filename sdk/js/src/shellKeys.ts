@@ -7,6 +7,7 @@
 // listeners run first, and a key the app took (`defaultPrevented`) is left alone, as the native menu leaves it alone in
 // the macOS window. A forwarded key is `preventDefault`ed, which also keeps the native menu from running it a second time.
 import { ALT_TAP_MS, CHROME_TICK_MS, chromeActOfKey, hyperCodeOf, isGlideChord, shellKeyOf } from "@mini/types/shellKeys";
+import type { ShellKeyPoint } from "@mini/types/pointParts";
 
 export interface ShellKeysTransport { post(type: string, payload: Record<string, unknown>): void }
 
@@ -16,8 +17,12 @@ const isMacPlatform = (doc: Document): boolean => {
   return /mac|iphone|ipad|ipod/i.test(p);
 };
 
-/** Forward the shell's reserved shortcuts pressed in `doc` to the shell. Returns a function that stops. */
-export function installShellKeys(t: ShellKeysTransport, doc: Document, opts: { mac?: boolean } = {}): () => void {
+/**
+ * Forward the shell's reserved shortcuts pressed in `doc` to the shell. Returns a function that stops. `pointHere` (pointParts.ts):
+ * with ⌘, an app that named its parts adds whether the pointer points here and the named part under it, so the shell can open that
+ * part's panel ("Change it by pointing"); the position itself stays in the frame.
+ */
+export function installShellKeys(t: ShellKeysTransport, doc: Document, opts: { mac?: boolean; pointHere?: () => ShellKeyPoint | undefined } = {}): () => void {
   const win = doc.defaultView;
   if (!win) return () => {};
   const mac = opts.mac ?? isMacPlatform(doc);
@@ -31,7 +36,10 @@ export function installShellKeys(t: ShellKeysTransport, doc: Document, opts: { m
     e.preventDefault();
     // A held key repeats: one press, one action.
     if (e.repeat) return;
-    if (combo) t.post("shell.key", { combo });
+    if (combo) {
+      const point = combo === "Mod+," ? opts.pointHere?.() : undefined;
+      t.post("shell.key", point ? { combo, point } : { combo });
+    }
     else t.post("shell.hyper", { code: hyper });
   };
   win.addEventListener("keydown", onKey);

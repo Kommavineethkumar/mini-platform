@@ -5,12 +5,15 @@
 // works by turn; a picked step offers "Take back this step" (ReplayTakeBack), which checks first and changes files only
 // on its own second press. "Now" means how the chat's runs left each file; a file's
 // "Read the file now" reads it again from disk through the Agent's read path (`Controller.replayReadNow`, reads only)
-// and says plainly whether the disk still matches that.
+// and says plainly whether the disk still matches that. Above the steps, one box per app the chat changed (ReplayApps)
+// shows that app at the cut, marked when something there changed after it; each step in the list carries a mark saying
+// whether what it did can be taken back ("Can't be taken back" for a step that left Mini). Both only show.
 import { Button, Pill } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { DiskRead, WorldAt, WorldCache, WorldCut, WorldFile, WorldStep } from "../core/replay-world";
 import type { Conversation } from "../core/types";
 import { DiffView } from "./DiffView";
+import { ReplayApps, UNDO_MARK } from "./ReplayApps";
 import { ReplayTakeBack, type TakeBackSource } from "./ReplayTakeBack";
 
 /** At most this many steps up to the cut are listed, newest last; the earlier ones are counted. */
@@ -176,15 +179,17 @@ export function ReplayWorld({ c, conv, runs, turn, focusStep }: ReplayWorldProps
   const pick = (id: string) => setStep(step === id ? undefined : id);
   const stepButton = (s: WorldStep, later: boolean) => {
     const current = at?.step ? s.id === at.step.id : !later && s === shown[shown.length - 1] && s.turn === at?.turn;
+    const mark = UNDO_MARK[s.undo];
     return (
-      <li key={s.id} class={later ? "muted" : undefined}>
+      <li key={s.id} class={later ? "muted" : undefined} style={{ display: "flex", alignItems: "center", gap: "var(--sp-1)", minWidth: 0 }}>
         <button type="button" class="ag-replay-world-step" aria-current={current ? "step" : undefined} aria-pressed={at?.step?.id === s.id}
           title={later ? "After this point: look at the world after this step" : "Look at the world after this step"}
           onClick={() => pick(s.id)}
-          style={{ display: "flex", gap: "var(--sp-15)", alignItems: "baseline", width: "100%", textAlign: "left", background: current ? "var(--wash)" : "transparent", border: 0, borderRadius: "var(--r-sm)", padding: "var(--sp-1) var(--sp-15)", color: "inherit", font: "inherit", cursor: "pointer" }}>
+          style={{ display: "flex", gap: "var(--sp-15)", alignItems: "baseline", flex: "1 1 auto", minWidth: 0, textAlign: "left", background: current ? "var(--wash)" : "transparent", border: 0, borderRadius: "var(--r-sm)", padding: "var(--sp-1) var(--sp-15)", color: "inherit", font: "inherit", cursor: "pointer" }}>
           <span class="muted" style={{ fontVariantNumeric: "tabular-nums", flex: "none" }}>{s.turn}</span>
           <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{stepText(s)}{later ? " · after this point" : ""}</span>
         </button>
+        {mark && <span class="ag-replay-world-mark"><Pill kind={mark.kind}>{mark.text}</Pill></span>}
       </li>
     );
   };
@@ -198,6 +203,7 @@ export function ReplayWorld({ c, conv, runs, turn, focusStep }: ReplayWorldProps
       </div>
       <div role="status" class="sr-only">{at ? `Showing files as they were ${where}.` : ""}</div>
       {error && <div role="alert" style={{ color: "var(--danger-ink)" }}>{error}</div>}
+      {at && <ReplayApps at={at} />}
       {at && (
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: "var(--sp-3)" }}>
           <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)", minWidth: 0 }}>

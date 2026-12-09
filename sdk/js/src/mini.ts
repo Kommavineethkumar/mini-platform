@@ -14,7 +14,7 @@ import { sseEvents } from "./sse";
 import { makeUi, type MiniUi } from "./ui";
 import { makeIsland } from "./island";
 import { makeGlass } from "./glass";
-import { makePoint } from "./pointParts";
+import { makePoint, type MiniPoint } from "./pointParts";
 import { listenHand } from "./hand";
 import { makeDuplicate } from "./viewDuplicate";
 import { installSeamLift, makeSeam, type SeamUi } from "./seam";
@@ -383,6 +383,14 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
   /** Bridge listeners registered before the bridge exists (`mini.collab`); attached in `wire`. */
   const bridgeSubs: [string, (m: Envelope) => void][] = [];
 
+  /** "Change it by pointing": the app's named parts (`mini.point`), and what ⌘, pressed here tells the shell about them. */
+  const pointRt = makePoint({
+    onBridge: (type, cb) => { bridgeSubs.push([type, cb]); if (state && bridge) bridge.on(type, cb); },
+    post: (type, payload) => bridge?.post(type, payload),
+    // Naming parts watches the document; where there is no window yet (a test outside a DOM) there is none to watch.
+    getDocument: () => (env || typeof window !== "undefined" ? getEnv().document : undefined),
+  });
+
   function wire(b: Bridge) {
     for (const [type, cb] of bridgeSubs) b.on(type, cb);
     // Phone as a remote hand (labs): every frame answers the shell's `hand.at` / `hand.press` by itself (./hand, CONTRACT § 5).
@@ -639,7 +647,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       // Living seams: a drop the app takes is reported by kind (drags between panes), unless the app's own `mini.seam.watch` decides.
       if (!opts.standalone && e.document?.defaultView && !stopSeamDrops) stopSeamDrops = seam.watchDrops(e.document);
       // The shell's global shortcuts (⌘K and friends) still work while keyboard focus is in this frame.
-      if (!opts.standalone && e.document?.defaultView && !stopShellKeys) stopShellKeys = installShellKeys(bridge, e.document);
+      if (!opts.standalone && e.document?.defaultView && !stopShellKeys) stopShellKeys = installShellKeys(bridge, e.document, { pointHere: () => pointRt.here() });
       // An uncaught error in the page after it loaded is reported to the shell, which can then offer a reload.
       if (!opts.standalone && e.document?.defaultView && !stopFaults) stopFaults = installFaultReporter(bridge, e.document);
       let init: InitInfo;
@@ -973,11 +981,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     /** Liquid Glass under the app's `[data-glass]` elements: `mini.glass.track()`. CONTRACT § 5, "Liquid Glass". */
     glass: makeGlass({ post: (panels) => bridge?.post("glass.panels", { panels }), getDocument: () => getEnv().document }),
     /** Name the app's parts for "Change it by pointing": `mini.point.parts({ "note-list": { label, section, row } })`. Optional. CONTRACT § 5, "Pointing at an app's parts". */
-    point: makePoint({
-      onBridge: (type, cb) => { bridgeSubs.push([type, cb]); if (state && bridge) bridge.on(type, cb); },
-      post: (type, payload) => bridge?.post(type, payload),
-      getDocument: () => getEnv().document,
-    }),
+    point: { parts: (map) => pointRt.parts(map) } satisfies MiniPoint,
     /** Answer the shell's Copy with a real duplicate: `mini.duplicate.handle(() => ({ params, title }))`. Optional. CONTRACT § 5, "Duplicating what a pane shows". */
     duplicate,
     /** One surface (labs): this app's item as the same object as another app's item: `mini.surface.put(place, text, to)`. Optional. CONTRACT § 5, "One surface". */

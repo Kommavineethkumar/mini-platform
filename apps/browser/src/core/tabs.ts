@@ -1,5 +1,5 @@
 // Tab state reducer. Pure; the UI persists the result to storage.kv (state.ts pushTabs) and reads it back through restoreTabs.
-import { forgetSpot, isSpot, keepSpot, markMoved, rehome, settleHomes, type Spot } from "./place";
+import { addPlace, forgetPlace, forgetSpot, isGonePlace, isMorePlaces, isSpot, keepSpot, markMoved, markPlaceMoved, rehome, restorePlace, settleHomes, type Spot } from "./place";
 import { GROUP_COLORS, type Group, type Tab, type TabsState } from "./types";
 
 export const emptyTabs = (): TabsState => ({ tabs: [], groups: [], activeId: null, rev: 0 });
@@ -16,7 +16,8 @@ const bool = (v: unknown): v is boolean => typeof v === "boolean";
 const isRun = (v: unknown): v is { id: string; name?: string } => isObj(v) && str(v.id) && (v.name === undefined || str(v.name));
 const isControl = (v: unknown): v is "agent" | "person" => v === "agent" || v === "person";
 const isHome = (v: unknown): v is NonNullable<Tab["home"]> =>
-  isObj(v) && str(v.url) && !!v.url && str(v.title) && (v.spot === undefined || isSpot(v.spot)) && (v.moved === undefined || v.moved === true);
+  isObj(v) && str(v.url) && !!v.url && str(v.title) && (v.spot === undefined || isSpot(v.spot)) && (v.moved === undefined || v.moved === true)
+  && (v.more === undefined || isMorePlaces(v.more)) && (v.gone === undefined || isGonePlace(v.gone));
 
 /** Optional tab fields, each kept only when it has its declared type: a wrong one could break the tab strip or the page. */
 const OPTIONAL: { [K in keyof Tab]?: (v: unknown) => boolean } = {
@@ -83,7 +84,12 @@ export type TabAction =
   | { type: "rehome"; id: string }
   /** Pins as places: keep where the person is on the place's page (null forgets it), or say the page lost it. */
   | { type: "placeSpot"; id: string; spot: Spot | null }
-  | { type: "placeMoved"; id: string; moved: boolean }
+  /** With `placeId`, about one of the more places on the page (core/place.ts `MorePlace`) instead of the first. */
+  | { type: "placeMoved"; id: string; moved: boolean; placeId?: string }
+  /** Pins as places: keep another place on the same page; forget one (kept a while for Undo); bring the forgotten one back. */
+  | { type: "placeAdd"; id: string; placeId: string; spot: Spot }
+  | { type: "placeForget"; id: string; placeId: string; now: number }
+  | { type: "placeRestore"; id: string; placeId: string; now: number }
   | { type: "setGroup"; id: string; group: string | null }
   | { type: "createGroup"; id: string; name: string; tabId?: string; color?: string }
   | { type: "renameGroup"; id: string; name: string }
@@ -172,10 +178,14 @@ function reduce(s: TabsState, a: TabAction): TabsState {
       const moved = rehome(t);
       return moved === t ? s : bump(s, { tabs: s.tabs.map((x) => (x.id === a.id ? moved : x)) });
     }
-    case "placeSpot": case "placeMoved": {
+    case "placeSpot": case "placeMoved": case "placeAdd": case "placeForget": case "placeRestore": {
       const t = s.tabs.find((x) => x.id === a.id);
       if (!t) return s;
-      const next = a.type === "placeMoved" ? markMoved(t, a.moved) : a.spot ? keepSpot(t, a.spot) : forgetSpot(t);
+      const next = a.type === "placeMoved" ? (a.placeId ? markPlaceMoved(t, a.placeId, a.moved) : markMoved(t, a.moved))
+        : a.type === "placeAdd" ? addPlace(t, a.placeId, a.spot)
+        : a.type === "placeForget" ? forgetPlace(t, a.placeId, a.now)
+        : a.type === "placeRestore" ? restorePlace(t, a.placeId, a.now)
+        : a.spot ? keepSpot(t, a.spot) : forgetSpot(t);
       return next === t ? s : bump(s, { tabs: s.tabs.map((x) => (x.id === a.id ? next : x)) });
     }
     case "setGroup": {

@@ -173,6 +173,17 @@ export function stepStop(stops: readonly PointStop[], cur: HTMLElement | null, c
   return stops[(i + dir + stops.length) % stops.length] ?? null;
 }
 
+/**
+ * A part an app frame named with ⌘, (the gesture: `shell.key`'s `point`), placed over the frame where it is now and clipped to it.
+ * Null when the frame is not a running pane's frame or nothing of the part is inside it.
+ */
+export function framePartOf(ctx: FrameCtx, part: PointPart): FramePart | null {
+  const iframe = frameEl(ctx.itemId);
+  if (!ctx.ready || !iframe || frameById(ctx.itemId) !== ctx) return null;
+  const box = partBox(rectOf(iframe), part.rect);
+  return box ? { itemId: ctx.itemId, appId: ctx.appId, part, box } : null;
+}
+
 /** Outline an app part reached with the keyboard (any pending answer to the pointer is dropped first). */
 export function showFramePart(fp: FramePart): void { asked = null; framePart.value = fp; }
 

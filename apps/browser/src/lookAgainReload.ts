@@ -79,6 +79,30 @@ export async function openAtChange(tabId: string, target: string, go: () => Prom
   await showWhatChanged(s, tabId, url, since, tab.profile, await read);
 }
 
+/**
+ * Open a page at the change in a new tab (Look again on the History page, src/lookAgainHistory.ts): `open` opens `target` in a new
+ * tab in `profile` (the Browser's own openTab) and answers its id; once the page has been read the diff opens and the changes are
+ * marked, as after a Look again. With the switch off, a page Look again may not keep, no earlier reading in that profile, or a new
+ * tab that is private, the Agent's or in another profile, it is only `open`. Answers the new tab's id; rejects as `open` would.
+ */
+export async function openNewTabAtChange(target: string, profile: string | undefined, open: () => Promise<string>): Promise<string> {
+  const url = normalisePageUrl(target);
+  if (!url || !mayKeep({ url }, lookAgainOn.peek(), neverHosts.peek())) return open();
+  const before = await snapshots().read(url, profile).catch(() => undefined);
+  if (!before) return open();
+  const since = baselineSince(before);
+  const tabId = await open();
+  const tab = tabOf(tabId);
+  if (!tab || tab.private || tab.agent || (tab.profile ?? "") !== (profile ?? "") || normalisePageUrl(tab.url) !== url) return tabId;
+  const s = ++seq;
+  lookingAgain.value = { tabId, url, since, state: "reading", seq: s };
+  // A page read already (a quick load) has its note now; otherwise wait for the reading of the tab's first load.
+  const note = changeNotes.peek()[tabId];
+  const read = note && note.url === url && !note.seen ? { url, kept: true } : await nextRead(tabId, undefined, true);
+  await showWhatChanged(s, tabId, url, since, profile, read);
+  return tabId;
+}
+
 /** What the Reload control and ⌘R do: Look again where the tab's page has a kept reading (unless `plain`), else Reload. */
 export async function reloadOrLookAgain(tabId: string, reload: (tabId: string) => Promise<unknown>, plain = false): Promise<void> {
   if (!plain && (await lookAgain(tabId, reload))) return;

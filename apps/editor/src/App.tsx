@@ -20,7 +20,8 @@ import { wrapLinesOn } from "./settings";
 import { type FileSpot, OpenedFrom, type Places, type PinStatus, loadPlaces, pinnable, placeStateOf, resolveSpot, savePlaces, sidebarEntries, spotAt, spotNote, withPin, withoutPin, withoutSpot } from "./place";
 import { type DirState, Tree } from "./Tree";
 import { makeEditorDuplicate, type DuplicateDeps } from "./duplicate";
-import { FileRefs, placeSeams, seamTarget } from "./seams";
+import { createSeamFollow, editorSeamRefusal, FileRefs, landSeams, placeSeams, SEAM_SOURCE, SEAM_UNDO, SEAM_UPDATE, seamTarget, sourceChangedSeam, sourceSeams, swapChange, undoChange } from "./seams";
+import { SEAM_TAKE_MAX } from "@mini/types/seam";
 
 const LazyDiffView = lazyModule(() => import("./DiffView").then((m) => m.DiffView));
 const LazyFindInFiles = lazyModule(() => import("./FindInFiles").then((m) => m.FindInFiles));
@@ -142,6 +143,8 @@ export function App() {
   const modeRef = useRef<Mode>("edit"); modeRef.current = mode;
   /** Living seams (labs): this frame's session ids for files, so a copy's place names its file without its path (seams.ts). */
   const fileRefs = useRef(new FileRefs());
+  /** Living seams (labs): what landed here from another pane and what was lifted out of here, followed through this pane's edits (seams.ts). */
+  const seamFollow = useRef(createSeamFollow((token) => sourceChangedSeam(token)));
   /** Kin: the other apps' rows files were opened from this session (a hand-off that named its source). */
   const openedFrom = useRef(new OpenedFrom());
   const indexed = useRef(false);
@@ -181,6 +184,9 @@ export function App() {
 
   // ------------------------------------------------------------------ editor view
   const cbs = useRef({
+    onEdits: (_v: EditorView, edits: { at: number; removed: number; inserted: number }[], from: Text, to: Text) => {
+      const p = activeRef.current; if (p) seamFollow.current.edited(p, edits, from, to);
+    },
     onChange: (v: EditorView) => {
       const p = activeRef.current; if (!p) return;
       const dirty = !saved.current.has(p) || !v.state.doc.eq(saved.current.get(p)!);
@@ -676,6 +682,7 @@ export function App() {
       if (current && tabsRef.current.some((t) => t.path === draftPath)) {
         const clean = current.doc.eq(state.doc);
         states.current.delete(draftPath); states.current.set(path, current); saved.current.set(path, state.doc);
+        seamFollow.current.rename(draftPath, path);
         tabsRef.current = tabsRef.current.map((t) => t.path === draftPath ? { ...t, path, name: basename(path), draft: false, dirty: !clean } : t);
         setTabs(tabsRef.current);
         if (activeRef.current === draftPath) { activeRef.current = path; setActive(path); }
@@ -980,6 +987,75 @@ export function App() {
     return { path, line: l.number, column: from - l.from + 1 };
   }, fileRefs.current), []);
 
+  // Living seams, Undo one item and a living source (labs; src/seams.ts, CONTRACT § 5). A paste or drop from another pane
+  // that lands in the file in front, and a passage copied or dragged out of it, are kept here in memory with a token the
+  // shell gets in their place. Only the person's press in the seam's ledger sends `seam.undo`, `seam.source` or
+  // `seam.update`; the change then goes through `dispatch`, the same path as typing, while the file is in front here and
+  // what landed is still as it landed. The code itself never leaves the Editor except for that one press of Take the change.
+  const seamActs = useRef({
+    refusal: (path: string): string | null => editorSeamRefusal({
+      open: tabsRef.current.some((t) => t.path === path && t.kind === "text"),
+      active: activeRef.current, editing: modeRef.current === "edit" && !!view.current,
+    }, path),
+    undo: (input: unknown): { ok: boolean; reason?: string } => {
+      const token = (input as { landing?: unknown } | null | undefined)?.landing;
+      const l = seamFollow.current.landing(token);
+      if (!l || typeof token !== "string") return { ok: false, reason: "The Editor no longer knows where that went." };
+      const no = seamActs.current.refusal(l.path);
+      const v = view.current;
+      if (no || !v) return { ok: false, reason: no ?? "Show the file it went into in this pane, then try again." };
+      seamFollow.current.sync(l.path, v.state.doc);
+      const change = undoChange(l, v.state.doc);
+      if (!change) return { ok: false, reason: "It was changed since, so the Editor left it as it is." };
+      v.dispatch({ changes: change, userEvent: "delete" });
+      seamFollow.current.dropLanding(token);
+      return { ok: true };
+    },
+    update: (input: unknown): { ok: boolean; reason?: string } => {
+      const { landing: token, text } = (input ?? {}) as { landing?: unknown; text?: unknown };
+      const l = seamFollow.current.landing(token);
+      if (!l || typeof token !== "string") return { ok: false, reason: "The Editor no longer knows where that went." };
+      if (typeof text !== "string" || !text.trim() || text.length > SEAM_TAKE_MAX) return { ok: false, reason: "The Editor could not take that change." };
+      const no = seamActs.current.refusal(l.path);
+      const v = view.current;
+      if (no || !v) return { ok: false, reason: no ?? "Show the file it went into in this pane, then try again." };
+      seamFollow.current.sync(l.path, v.state.doc);
+      const change = swapChange(l, v.state.doc, text);
+      if (!change) return { ok: false, reason: "It was changed since, so the Editor left it as it is." };
+      v.dispatch({ changes: change, userEvent: "input.paste" });
+      // Undo afterwards puts back what the first paste replaced.
+      l.start = change.from; l.end = change.from + text.length; l.inserted = text; l.doc = v.state.doc;
+      return { ok: true };
+    },
+    source: (input: unknown) => {
+      const token = (input as { source?: unknown } | null | undefined)?.source;
+      const s = seamFollow.current.sourceOf(token);
+      return seamFollow.current.take(token, s && tabsRef.current.some((t) => t.path === s.path) ? stateOf(s.path)?.doc : undefined);
+    },
+  });
+  useEffect(() => {
+    // A copy or drag out of the file in front (one selection, while the editor has the keyboard; not a cut) names the passage.
+    const offSource = sourceSeams((how) => {
+      const v = view.current, path = activeRef.current;
+      if (how === "cut" || !v || !path || modeRef.current !== "edit" || !v.hasFocus) return null;
+      const sel = v.state.selection;
+      if (sel.ranges.length !== 1 || sel.main.empty) return null;
+      return seamFollow.current.source(path, v.state.doc, sel.main.from, sel.main.to);
+    });
+    // A paste or drop that CodeMirror takes into the file in front (one cursor or selection) is kept as a landing.
+    const offLand = landSeams((e) => {
+      const v = view.current, path = activeRef.current, target = e.target as Node | null;
+      if (!v || !path || modeRef.current !== "edit" || !target || !v.contentDOM.contains(target)) return null;
+      if (v.state.selection.ranges.length !== 1) return null;
+      const before = v.state.doc;
+      return () => (view.current === v && activeRef.current === path ? seamFollow.current.land(path, before, v.state.doc) : null);
+    });
+    const offUndo = mini.handle(SEAM_UNDO, (input: unknown) => seamActs.current.undo(input));
+    const offTake = mini.handle(SEAM_SOURCE, (input: unknown) => seamActs.current.source(input));
+    const offUpdate = mini.handle(SEAM_UPDATE, (input: unknown) => seamActs.current.update(input));
+    return () => { offSource(); offLand(); offUndo(); offTake(); offUpdate(); };
+  }, []);
+
   // ------------------------------------------------------------------ lifecycle
   useEffect(() => {
     // A draft (a selection handed over from another app) needs no folder, so it opens at once; a path opens after the tree loads.
@@ -1021,6 +1097,7 @@ export function App() {
       setReview(null); reviews.current.clear(); // a review belongs to the workspace it was proposed for
       setPins(new Set()); publishSeq.current++; // the pins of the workspace being left are its own
       fileRefs.current.clear(); // a seam's place from the workspace being left names nothing here
+      seamFollow.current.clear(); // nor do its landings and sources
       openedFrom.current.clear(); // so does where its files were opened from
       void loadDir("").then(() => act.current.restoreTabs(false)).finally(() => void act.current.refreshPlaces());
     });

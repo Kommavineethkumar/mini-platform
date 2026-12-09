@@ -7,10 +7,40 @@ import type { TabAction } from "./tabs";
 import type { Group, Tab, TabsState } from "./types";
 import { engineActions, shortName, type EngineMenuCtx } from "../engines/model";
 import { hostOf, pageTitle } from "./url";
-import { atPlace, hasSpot, isAway, isMoved, placeName, type Spot } from "./place";
+import { atPlace, canAddPlace, canRestorePlace, hasSpot, isAway, isMoved, morePlaceNames, morePlaces, placeName, type Spot } from "./place";
 import { ASKING_BADGE } from "./askPulse";
 
 export interface SidebarAction { id: string; label: string; destructive?: boolean }
+
+/** The host keeps at most this many actions on one entry and refuses the entry past it (crates/mini-host/src/sidebar.rs). */
+export const MAX_ACTIONS = 32;
+
+/**
+ * Pins as places, more places on one page (core/place.ts `MorePlace`): `place:<id>` goes back to one, `movedPlace:<id>` is offered
+ * instead when its page lost the spot (and forgets it), `forgetPlace:<id>` forgets one and `restorePlace:<id>` is its Undo (both
+ * sent by Mini's Places section, never in the menu). `addPlace` keeps another place where the person is.
+ */
+export const MORE_PLACE_OPEN = "place:";
+export const MORE_PLACE_MOVED = "movedPlace:";
+export const MORE_PLACE_FORGET = "forgetPlace:";
+export const MORE_PLACE_RESTORE = "restorePlace:";
+export const ADD_PLACE = "addPlace";
+
+/**
+ * Keep a menu within `MAX_ACTIONS`, so the host never refuses the tab's entry: the moves to other groups go first (from the
+ * last), then the engine choices, then the end of the list.
+ */
+export function fitActions(out: SidebarAction[], max = MAX_ACTIONS): SidebarAction[] {
+  if (out.length <= max) return out;
+  const drop = (pred: (a: SidebarAction) => boolean, list: SidebarAction[]) => {
+    const next = [...list];
+    for (let i = next.length - 1; i >= 0 && next.length > max; i--) { const a = next[i]; if (a && pred(a)) next.splice(i, 1); }
+    return next;
+  };
+  let next = drop((a) => a.id.startsWith("group:") && a.id !== "group:new" && a.id !== "group:none", out);
+  next = drop((a) => a.id.startsWith("site:") || a.id.startsWith("reopen:"), next);
+  return next.slice(0, max);
+}
 export interface SidebarEntry {
   id: string;
   kind: "tab";
@@ -90,7 +120,14 @@ export function tabActions(t: Tab, s: TabsState, eng?: EngineMenuCtx, inspect = 
   if (!t.agent) out.push({ id: t.pinned ? "unpin" : "pin", label: t.pinned ? "Unpin tab" : "Pin tab" });
   if (away) out.push({ id: "rehome", label: "Pin this page instead" });
   if (atPlace(t)) out.push({ id: "spot", label: "Remember this spot" });
+  if (canAddPlace(t)) out.push({ id: ADD_PLACE, label: "Keep another place on this page" });
   if (isMoved(t)) out.push({ id: "forgetSpot", label: "Forget the moved spot" });
+  // More places on the same page, each its own way back (or, when its page lost it, the way to forget it).
+  const names = morePlaceNames(t);
+  for (const p of morePlaces(t)) {
+    const name = names.get(p.id) ?? "";
+    out.push(p.moved ? { id: `${MORE_PLACE_MOVED}${p.id}`, label: `Forget the moved place ${name}` } : { id: `${MORE_PLACE_OPEN}${p.id}`, label: `Back to ${name}` });
+  }
   if (t.snoozedUntil) out.push({ id: "unsnooze", label: "Bring back now" });
   else for (const p of SNOOZE_PRESETS) out.push({ id: `snooze:${p.id}`, label: `Snooze until ${p.label.toLowerCase()}` });
   if (!t.private) {
@@ -108,7 +145,7 @@ export function tabActions(t: Tab, s: TabsState, eng?: EngineMenuCtx, inspect = 
   out.push({ id: "duplicate", label: "Duplicate" });
   if (!t.sleeping && t.id !== s.activeId && !t.agent && !t.snoozedUntil) out.push({ id: "sleep", label: "Put to sleep" });
   out.push({ id: "close", label: "Close tab", destructive: true });
-  return out;
+  return fitActions(out);
 }
 
 /** Id lookups for one state, built once per `buildEntries` so each entry is O(1) instead of a scan of every tab. */
@@ -243,11 +280,11 @@ export type Effect =
   /** Open the tab's address again in `engine` (CONTRACT § 3.6). */
   | { kind: "reopen"; id: string; engine: string }
   /** Pins as places: load the pinned tab's place (`url`) in it again, then bring the page back to its kept `spot`. */
-  | { kind: "home"; id: string; url: string; spot?: Spot }
-  /** Pins as places: bring the page the tab is on (its place) back to the kept `spot`. */
-  | { kind: "place"; id: string; spot: Spot }
-  /** Pins as places: read where the person is on the place's page and keep it; `quiet` when it rides on a pin. */
-  | { kind: "spot"; id: string; quiet?: boolean }
+  | { kind: "home"; id: string; url: string; spot?: Spot; placeId?: string }
+  /** Pins as places: bring the page the tab is on (its place) back to the kept `spot` (one of the more places with `placeId`). */
+  | { kind: "place"; id: string; spot: Spot; placeId?: string }
+  /** Pins as places: read where the person is on the place's page and keep it; `quiet` when it rides on a pin; `add` keeps it as another place. */
+  | { kind: "spot"; id: string; quiet?: boolean; add?: boolean }
   /** Save (or with null remove) the site rule for the tab's address. */
   | { kind: "siteRule"; id: string; engine: string | null };
 
@@ -356,6 +393,24 @@ function kinUnstackPlan(s: TabsState, groupId: string, expect: unknown): Plan {
   return { actions: [{ type: "removeGroup", id: groupId }], effects: [] };
 }
 
+/** Going back to, forgetting, or bringing back one of the more places on a pinned page (core/place.ts). */
+function morePlacePlan(t: Tab, action: string, env: PlanEnv): Plan {
+  const colon = action.indexOf(":");
+  const verb = action.slice(0, colon + 1);
+  const id = str(action.slice(colon + 1), "place", 40);
+  if (verb === MORE_PLACE_RESTORE) {
+    if (!canRestorePlace(t, id, env.now)) throw new CommandError("conflict", "That place can't be brought back now.");
+    return { actions: [{ type: "placeRestore", id: t.id, placeId: id, now: env.now }], effects: [] };
+  }
+  const p = morePlaces(t).find((x) => x.id === id);
+  if (!p || !t.home) throw new CommandError("not_found", "That place is no longer kept on this tab.");
+  if (verb !== MORE_PLACE_OPEN) return { actions: [{ type: "placeForget", id: t.id, placeId: id, now: env.now }], effects: [] };
+  const activate: TabAction = { type: "activate", id: t.id, now: env.now };
+  return isAway(t)
+    ? { actions: [activate], effects: [{ kind: "home", id: t.id, url: t.home.url, spot: p.spot, placeId: id }, { kind: "activate", id: t.id }] }
+    : { actions: [activate], effects: [{ kind: "place", id: t.id, spot: p.spot, placeId: id }, { kind: "activate", id: t.id }] };
+}
+
 function snoozePlan(t: Tab, until: number, env: PlanEnv): Plan {
   if (t.agent && t.control !== "person") throw new CommandError("conflict", "The agent is using this tab. Take over first, or snooze it later.");
   return { actions: [{ type: "snooze", id: t.id, until, now: env.now }], effects: [{ kind: "snoozed", id: t.id, until }] };
@@ -382,6 +437,9 @@ export function planAction(s: TabsState, t: Tab, action: string, env: PlanEnv, a
     if (t.agent) throw new CommandError("conflict", "The agent is using this tab. Take over first, or reopen it later.");
     return { actions: [], effects: [{ kind: "reopen", id: t.id, engine: str(action.slice(7), "engine") }] };
   }
+  if (action.startsWith(MORE_PLACE_OPEN) || action.startsWith(MORE_PLACE_MOVED) || action.startsWith(MORE_PLACE_FORGET) || action.startsWith(MORE_PLACE_RESTORE)) {
+    return morePlacePlan(t, action, env);
+  }
   if (action.startsWith("site:")) {
     if (t.private) throw new CommandError("conflict", "Private tabs don't save site rules.");
     const e = action.slice(5);
@@ -405,6 +463,11 @@ export function planAction(s: TabsState, t: Tab, action: string, env: PlanEnv, a
       if (!atPlace(t)) throw new CommandError("conflict", "Only a pinned tab on the page it was pinned on keeps a spot.");
       return { actions: [], effects: [{ kind: "spot", id: t.id }] };
     case "forgetSpot": return one({ type: "placeSpot", id: t.id, spot: null });
+    case ADD_PLACE:
+      if (!canAddPlace(t)) {
+        throw new CommandError("conflict", atPlace(t) && hasSpot(t) ? "This page already keeps four places. Forget one to keep another." : "Keep a spot on the page it was pinned on first.");
+      }
+      return { actions: [], effects: [{ kind: "spot", id: t.id, add: true }] };
     case "unsnooze": return one({ type: "unsnooze", id: t.id, now: env.now });
     case "close": return { actions: [], effects: [{ kind: "close", id: t.id }] };
     case "splitTab": case "windowTab": return { actions: [], effects: [{ kind: action, id: t.id }] };
