@@ -133,7 +133,7 @@ export function verbItems(text: string, actions: readonly ActionInfo[]): Palette
 async function copyText(text: string, showToast = true) {
   try {
     await navigator.clipboard.writeText(text);
-    if (showToast) toast(`Copied ${text}`, { icon: "copy" });
+    if (showToast) toast(`Copied ${text}`, { private: true, icon: "copy" });
   } catch {
     if (showToast) toast("Mini could not copy that. Select the result and copy it.", { icon: "warn" });
   }
@@ -212,7 +212,7 @@ async function runAction(a: ActionInfo, input: Record<string, unknown>) {
       toast(msg, { icon: "check" });
     } else if (r.status === "pending") {
       void refreshRequests().catch(() => {});
-      toast(`${a.title} is waiting for approval.`, { icon: "shield", action: "Review", onAction: () => { reviewRequestId.value = r.request; } });
+      toast(`${a.title} is waiting for approval.`, { icon: "shield", private: true, action: "Review", onAction: () => { reviewRequestId.value = r.request; } });
     } else {
       toast(r.error?.message ?? "That action was denied.", { icon: "warn" });
     }
