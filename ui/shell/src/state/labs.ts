@@ -8,7 +8,7 @@ import { labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended,
 import { api } from "../api/client";
 import { eventTaps, readSetting } from "./store";
 
-export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "porthole" | "leash" | "backdrop" | "setuptalk" | "a11ypreview" | "downloads" | "seasons" | "glance" | "glide" | "firstlook" | "tideline" | "agentids" | "reel" | "zoom" | "readerzoom" | "quiet" | "zoomout" | "rim" | "typeset" | "rehearse" | "doorway" | "doorwaycreative" | "fifteen" | "intenttile" | "policyread" | "kind" | "xray" | "cables" | "nextthing";
+export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "porthole" | "leash" | "backdrop" | "setuptalk" | "a11ypreview" | "downloads" | "seasons" | "glance" | "glide" | "firstlook" | "tideline" | "agentids" | "reel" | "zoom" | "readerzoom" | "quiet" | "zoomout" | "rim" | "typeset" | "rehearse" | "doorway" | "doorwaycreative" | "fifteen" | "intenttile" | "policyread" | "kind" | "xray" | "cables" | "nextthing" | "lens";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -536,6 +536,15 @@ export const LABS: readonly Lab[] = [
     sentence: "An empty pane shows one suggestion, the single next thing you are likely to want (the meeting about to start and its notes, the draft you left, the room you open at this hour), with a line saying why and one press to open it. It only opens and arranges; nothing is sent or run, and Not now is remembered on this device.",
     where: "An empty pane, and the palette: \"The next thing\"",
     switch: { kind: "core", key: "labs.nextthing" },
+  },
+  // Browse hub: Engine as a lens (browse.html#engine-lens), built on the Browser's per-tab engine and site rules. Lives entirely in
+  // the Browser, so it is the Browser's own setting.
+  {
+    id: "lens",
+    name: "Engine as a lens",
+    sentence: "A colour ring around the address says which engine draws the tab: green Built-in, blue WebKit, orange Chromium. Open it to turn the tab to another engine this computer can run, with one plain sentence on what changes, and tick to remember the engine for the site.",
+    where: "Browser, the ring on the address",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsLens" },
   },
 ];
 

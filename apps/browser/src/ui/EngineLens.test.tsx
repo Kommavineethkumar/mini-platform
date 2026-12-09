@@ -1,0 +1,163 @@
+// Engine as a lens (Labs): the ring and its panel against a fake engine list. One engine shows the ring and says plainly that the
+// switch and the site memory are unavailable; two engines let the person preview what changes, turn the lens, and remember a site.
+import { signal } from "@preact/signals";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { EngineInfo, SiteRules } from "../engines/model";
+
+const builtIn: EngineInfo = { id: "system", family: "webkit", label: "Built-in", builtIn: true, installed: true, downloaded: true, available: true };
+const chromium: EngineInfo = { id: "chromium", family: "chromium", label: "Chromium", builtIn: false, installed: true, downloaded: true, available: true };
+
+const engines = signal<EngineInfo[]>([builtIn]);
+const siteRules = signal<SiteRules>({});
+const currentEngine = signal<string | undefined>("system");
+let here = "system";
+const saveRule = vi.fn(async (host: string, engine: string | null) => {
+  const { [host]: _drop, ...rest } = siteRules.value;
+  siteRules.value = engine ? { ...rest, [host]: engine } : rest;
+});
+const requestEngine = vi.fn(async () => {});
+const quietToast = vi.fn();
+let sourceStill = true;
+
+vi.mock("../engines/registry", () => ({ engines, siteRules, currentEngine, saveRule, engineById: (id?: string | null) => engines.value.find((e) => e.id === id) }));
+vi.mock("../engines/switch", () => ({ requestEngine }));
+vi.mock("../pages", () => ({ engineOfTab: () => here }));
+vi.mock("../live", () => ({ quietToast }));
+vi.mock("../state", () => ({ settings: signal({ labsLens: true }) }));
+vi.mock("../integrations", () => ({
+  capturePageActionSource: (tabId: string) => ({ tabId, url: tab.url }),
+  isCurrentPageActionSource: () => sourceStill,
+  pageActionChanged: "The page or workspace changed.",
+}));
+
+const tab = { id: "a", url: "https://huddle.example/room", private: false, agent: false, control: "person" as const, engine: null };
+const { LensPanel, LensRing } = await import("./EngineLens");
+const { lensView, lensOn } = await import("../lens");
+
+let root: HTMLDivElement;
+const onDone = vi.fn();
+const onMore = vi.fn();
+const panel = async (t = tab) => act(() => render(h(LensPanel, { tab: t, onDone, onMore }), root));
+const opt = (name: string) => [...root.querySelectorAll<HTMLButtonElement>(".lens-opt")].find((b) => b.textContent?.includes(name))!;
+const tick = () => root.querySelector<HTMLInputElement>(".lens-site input[type=checkbox]")!;
+const say = () => root.querySelector("[data-testid=lens-change]")!.textContent;
+
+beforeEach(() => {
+  root = document.createElement("div");
+  document.body.append(root);
+  engines.value = [builtIn]; siteRules.value = {}; currentEngine.value = "system"; here = "system"; sourceStill = true;
+  saveRule.mockClear(); requestEngine.mockClear(); quietToast.mockClear(); onDone.mockClear(); onMore.mockClear();
+});
+afterEach(() => { act(() => render(null, root)); root.remove(); });
+
+describe("the ring", () => {
+  it("follows the Browser's own Labs switch", () => { expect(lensOn.value).toBe(true); });
+
+  it("wears the colour of the engine in use and says why", async () => {
+    engines.value = [builtIn, chromium]; here = "chromium"; siteRules.value = { "huddle.example": "chromium" };
+    const open = vi.fn();
+    await act(() => render(h(LensRing, { view: lensView(tab), onOpen: open }), root));
+    const ring = root.querySelector<HTMLButtonElement>("[data-testid=lens-ring]")!;
+    expect(ring.classList.contains("lens-chromium")).toBe(true);
+    expect(ring.textContent).toContain("Chromium");
+    expect(ring.textContent).toContain("site");
+    expect(ring.getAttribute("aria-label")).toBe("Engine lens: Chromium, remembered for huddle.example. huddle.example is set to always open in Chromium.");
+    await act(() => ring.click());
+    expect(open).toHaveBeenCalledOnce();
+  });
+});
+
+describe("with one engine on this computer", () => {
+  it("shows the ring's lens but says honestly that there is nothing to switch to", async () => {
+    engines.value = [builtIn, { ...chromium, downloaded: false, downloadBytes: 197 * 1024 * 1024 }];
+    await panel();
+    expect(say()).toBe("Only one engine can run on this computer, so there is no other lens to turn to yet.");
+    expect(opt("Chromium").getAttribute("aria-disabled")).toBe("true");
+    await act(() => opt("Chromium").click());
+    expect(requestEngine).not.toHaveBeenCalled();
+    await act(() => { opt("Chromium").dispatchEvent(new FocusEvent("focus")); });
+    expect(say()).toBe("Chromium: Not downloaded yet (197 MB). Get it in Engine options.");
+    expect(tick().disabled).toBe(true);
+    expect(root.textContent).toContain("Only one engine can run on this computer, so there is nothing for a site to remember yet.");
+  });
+
+  it("says so when the host listed no engines at all", async () => {
+    engines.value = []; here = undefined as unknown as string;
+    await panel();
+    expect(say()).toBe("This version of Mini lists one engine, so there is no other lens to turn to.");
+    expect(root.querySelector("[data-testid=lens-why]")!.textContent).toContain("lists one engine");
+  });
+});
+
+describe("with two engines", () => {
+  beforeEach(() => { engines.value = [builtIn, chromium]; });
+
+  it("previews what changes, then turns the lens on a press", async () => {
+    await panel();
+    expect(say()).toBe("Point at a lens to see what changes before you turn it.");
+    await act(() => { opt("Chromium").dispatchEvent(new MouseEvent("mouseenter")); });
+    expect(say()).toContain("This tab reloads in Chromium");
+    expect(say()).toContain("Other tabs stay as they are.");
+    await act(() => opt("Chromium").click());
+    expect(onDone).toHaveBeenCalledOnce();
+    expect(requestEngine).toHaveBeenCalledExactlyOnceWith("a", "chromium");
+    expect(saveRule).not.toHaveBeenCalled();
+  });
+
+  it("does nothing on a press of the lens already in use", async () => {
+    await panel();
+    expect(opt("Built-in").getAttribute("aria-pressed")).toBe("true");
+    await act(() => opt("Built-in").click());
+    expect(requestEngine).not.toHaveBeenCalled();
+  });
+
+  it("remembers the site for the engine in use, and forgets it on untick", async () => {
+    await panel();
+    expect(root.textContent).toContain("Always open huddle.example in Built-in");
+    await act(async () => { tick().click(); });
+    expect(saveRule).toHaveBeenLastCalledWith("huddle.example", "system");
+    await panel();
+    expect(tick().checked).toBe(true);
+    await act(async () => { tick().click(); });
+    expect(saveRule).toHaveBeenLastCalledWith("huddle.example", null);
+    expect(siteRules.value).toEqual({});
+  });
+
+  it("turns a remembered site with the lens, so the next visit opens there too", async () => {
+    siteRules.value = { "huddle.example": "system" };
+    await panel();
+    await act(() => { opt("Chromium").dispatchEvent(new MouseEvent("mouseenter")); });
+    expect(say()).toContain("huddle.example opens in Chromium from now on.");
+    await act(async () => { opt("Chromium").click(); });
+    expect(saveRule).toHaveBeenCalledExactlyOnceWith("huddle.example", "chromium");
+    expect(requestEngine).toHaveBeenCalledExactlyOnceWith("a", "chromium");
+  });
+
+  it("does not reopen a tab that moved on while the rule was saved", async () => {
+    siteRules.value = { "huddle.example": "system" };
+    sourceStill = false;
+    await panel();
+    await act(async () => { opt("Chromium").click(); });
+    expect(saveRule).toHaveBeenCalledOnce();
+    expect(requestEngine).not.toHaveBeenCalled();
+  });
+
+  it("leaves a private tab's site unremembered and a driven tab untouched", async () => {
+    await panel({ ...tab, private: true });
+    expect(tick().disabled).toBe(true);
+    expect(root.textContent).toContain("Private tabs don't remember sites.");
+    await panel({ ...tab, agent: true, control: "agent" as unknown as "person" });
+    expect(say()).toContain("The Agent is using this tab");
+    await act(() => opt("Chromium").click());
+    expect(requestEngine).not.toHaveBeenCalled();
+  });
+
+  it("opens the full engine options", async () => {
+    await panel();
+    const more = [...root.querySelectorAll("button")].find((b) => b.textContent === "Engine options")!;
+    await act(() => more.click());
+    expect(onMore).toHaveBeenCalledOnce();
+  });
+});

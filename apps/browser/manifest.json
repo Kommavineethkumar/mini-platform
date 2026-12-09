@@ -2128,6 +2128,13 @@
       "title": "Labs: X-ray",
       "description": "Site information lists the other sites this page sent requests to, with counts. Only sites and counts, kept in memory while the page is open. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsLens",
+      "type": "boolean",
+      "title": "Labs: Engine as a lens",
+      "description": "A colour ring around the address says which engine draws this tab. Turn the lens to reopen the tab in another engine this computer can run, with one sentence on what changes, and tick to remember it for the site. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "roles": [
