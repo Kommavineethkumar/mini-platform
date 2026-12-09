@@ -5,11 +5,13 @@ import { signal } from "@preact/signals";
 import { StoreCtx, catalogDrag, editing as editSignal, modal } from "./ctx";
 import { Grid } from "./Grid";
 import { Suggested } from "./Suggested";
+import { WrittenForYou } from "./WrittenForYou";
 import { SendChecks } from "./SendChecks";
 import { ConfirmTile } from "./ActionTile";
 import { PulseStrip, SetupChecklist, useSetupAndPulse } from "./Setup";
 import { useLazy } from "./lazy";
 import type { Store } from "../store";
+import type { DashWriter } from "../dashWriter";
 
 const loadCatalog = () => import("./Catalog");
 const loadGallery = () => import("./Gallery");
@@ -48,7 +50,7 @@ function Toolbar({ store, embedded }: { store: Store; embedded: boolean }) {
   );
 }
 
-export function App({ store }: { store: Store }) {
+export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
   const doc = store.doc.value;
   const m = modal.value;
   const showCatalog = Boolean(doc && store.editing.value && !store.fixed.value && catalogOpen.value);
@@ -82,6 +84,7 @@ export function App({ store }: { store: Store }) {
           {doc && <SetupChecklist store={store} />}
           {doc && !store.editing.value && <SendChecks />}
           {doc && <Suggested store={store} />}
+          {doc && <WrittenForYou store={store} writer={writer} />}
           {!doc ? !store.loadError.value && <div class="boot" role="status">Loading your dashboard…</div>
             : doc.items.length === 0 && !store.editing.value ? (
               <EmptyPanel class="blank-start" icon="grid" level={2}

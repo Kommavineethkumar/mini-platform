@@ -381,3 +381,28 @@ button.li-main:hover { background: var(--hover); }
   .cat { width: 100%; max-height: 45%; overflow-y: auto; border-right: 0; border-bottom: .5px solid var(--hair); }
   .cat-list { flex: none; overflow: visible; }
 }
+
+/* Dashboard that writes itself (labs.dashwrite): the "Written for you" row of ghost widgets above the grid. */
+.dw-row { display: flex; flex-direction: column; gap: var(--sp-2); margin: var(--sp-15) auto var(--sp-4); max-width: 1400px; }
+.dw-top { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--sp-2); }
+.dw-title { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
+.dw-sub { font-size: var(--fs-meta); color: var(--faint); }
+.dw-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); gap: var(--sp-3); }
+.dw-ghost { border: 1px dashed var(--hair3); border-radius: var(--r-xl); padding: var(--sp-35); display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; background: transparent; }
+.dw-head { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.dw-head-t { min-width: 0; flex: 1; }
+.dw-t { font-weight: var(--fw-semibold); font-size: var(--fs-body); }
+.dw-s { font-size: var(--fs-sm); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dw-from { color: var(--muted); display: inline-flex; flex: none; }
+.dw-pv { opacity: 0.55; pointer-events: none; filter: saturate(0.6); display: flex; justify-content: center; overflow: hidden; }
+.dw-because { margin: 0; font-size: var(--fs-sm); color: var(--ink); }
+.dw-bc { color: var(--muted); font-weight: var(--fw-semibold); }
+.dw-why { background: var(--fill); border-radius: var(--r-md); padding: var(--sp-2) var(--sp-25); font-size: var(--fs-sm); display: flex; flex-direction: column; gap: var(--sp-1); align-items: flex-start; }
+.dw-why ul { margin: 0; padding-left: var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-05); }
+.dw-why-h { margin: 0; font-weight: var(--fw-semibold); }
+.dw-why-n { margin: 0; color: var(--muted); font-size: var(--fs-meta); }
+.dw-actions { display: flex; flex-wrap: wrap; gap: var(--sp-15); margin-top: auto; }
+.dw-undo { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-15); font-size: var(--fs-sm); color: var(--ink); }
+/* A half-width pane: one card row above the grid that scrolls sideways (the hub's "single card row"). */
+@media (max-width: 640px) { .dw-cards { grid-auto-flow: column; grid-auto-columns: minmax(240px, 85%); grid-template-columns: none; overflow-x: auto; } }
+@media (forced-colors: active) { .dw-ghost { border-color: CanvasText; } }

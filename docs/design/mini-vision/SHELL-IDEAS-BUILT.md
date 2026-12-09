@@ -705,3 +705,46 @@ ui/shell/src/state/labs.ts. Off by default.
   `ConnectFields` takes `onSubmit`) and pages/onboarding/index.tsx (`Account`); `api.policyIn` in api/client.ts; Labs entry,
   signal and search words. Tests: state/door.test.ts, pages/settings/door.ui.test.ts, pages/tests/onboarding.door.ui.test.ts,
   state/labs.ui.test.ts.
+
+## Dashboard that writes itself (`apps.html`; CRITIQUE row 2/3/4: Windows Widgets suggestions, Android Smart Stack, Google Discover)
+
+- Labs: `dashwrite`, a core switch (`labs.dashwrite`), off by default. It needs both halves: the shell holds the signals (app
+  opens, Rooms, Schedule, Gravity) and the Dashboard owns its layout, so it cannot be the Dashboard's own setting.
+- What it does: a "Written for you" row above the Dashboard's grid shows up to two ghost widgets (the widget's own static preview,
+  faded, in a dashed card) with a because line of at most 80 characters ("You open Schedule most mornings") and Add, Not now and
+  Why?. Why? lists what Mini noticed ("Opened yesterday at 9:04", "Entered the room Writing Monday at 9:10", "An event today at
+  14:00", "Went back to one of them today at 9:00"), says it was worked out on this device, and has "Forget what it noticed".
+  Add places the widget through the Dashboard's ordinary `store.place`; a line "Added Up next from Schedule. Undo, for 10 min"
+  stays in the row, and Undo takes the tile off and counts as a Not now. Not now hides a proposal for two weeks; the second Not
+  now for the same one hides it for good. It also offers, at most one at a time, to remove an app widget, own widget or pinned
+  action that nobody has pressed in three weeks while the Dashboard was on screen on at least five of those days ("Not pressed in
+  4 weeks, on 9 days you had the Dashboard open"); Remove has the same ten-minute Undo, which puts the tile back where it was
+  with its title, size, settings and look. Built-in widgets (greeting, clock...) are for glancing at and are never offered.
+  Nothing is added, removed or moved without a press. Hidden while editing, locked or Presenting; nothing on a dashboard the
+  organisation fixed; nothing offered twice when the AK10 Suggested shelf already shows the same widget.
+- Where the hints come from (shell, state/dashWrite.ts + dashWriteStore.ts, pure model plus store): its own record of app opens
+  (app id and time only, in localStorage `mini.dashWrite.v1`, four weeks, kept only while the lab is on and usage counting is on,
+  fed from the existing `recordOpen` tap); the host's AK10 usage counters for an app the record has not caught yet; Rooms'
+  visits (an app in a room you entered on 3+ days in two weeks); Schedule's "Up next" rows, read through the widget runtime for
+  start times only (2+ events in the coming week); Gravity's weights (2+ tabs of one app you keep going back to, only with Gravity
+  on, never a pinned, private or redacted row, never a title). One hint per app, strongest rule's because line, every rule's
+  evidence. Sent to the Dashboard frame as bridge `dashwrite {on, hints}` on load, on `suggestions.watch` and on every change;
+  `on` is false (and nothing is noticed) while the lab is off, Mini is locked, Presenting or in Do Not Disturb, the organisation's
+  `dashboard.proactive` is off, or the person chose "Don't suggest from my usage". The Dashboard's "Forget what it noticed" sends
+  `dashwrite.clear`, accepted only from the Dashboard, which deletes the record of opens.
+- The Dashboard's half (apps/dashboard/src/core/dashWrite.ts, dashWriter.ts, ui/WrittenForYou.tsx): picks the widget for a
+  hinted app (one listing the Dashboard, not on it yet, not a Library widget), keeps per workspace in its kv (`dashwrite.v1`)
+  when each tile was first counted and last pressed (a pointer press or Enter/Space in a tile, Grid.tsx), the days the Dashboard
+  was on screen, and the Not now answers. The tally is kept only while the lab is on; Forget clears it and keeps Not now answers.
+  New `store.restore(inst, index, custom)` puts a removed tile back for Undo.
+- No network, no model: everything is counts and times on this device; the words carry app names, room names, days, times and
+  counts, never an item of an app's data.
+- Not built: the hub's "toggle what you did this week" mock (the evidence list is read-only); org policy for this lab beyond
+  `dashboard.proactive`; folding the row into The next thing (CRITIQUE suggests it; the next thing stays one suggestion on the
+  start page and this stays on the Dashboard); "looked at" is measured by presses, not by time on screen, so a widget you only
+  glance at can be offered for removal (Not now twice stops that for the tile). Not yet looked at in a running Mini.
+- Code: ui/shell/src/state/dashWrite.ts, dashWriteStore.ts (wired in frame/Frame.tsx, posted from frame/AppFrame.tsx), usage.ts
+  `openTaps`, bridgeMsg.ts `dashwrite.clear`, sdk/types/suggestions.ts `DashWriteHint`, sdk/types/index.ts bridge messages; Labs
+  entry, signal and search words. apps/dashboard/src/core/dashWrite.ts, dashWriter.ts, ui/WrittenForYou.tsx, bridge.ts
+  `onDashWrite`, store.ts `restore` and `writer`, ui/Grid.tsx press, styles.css `.dw-*`. Tests: ui/shell state/dashWrite.test.ts,
+  dashWriteStore.test.ts, bridgeMsg.test.ts, labs.ui.test.ts; apps/dashboard test/dashWrite.test.ts, written-for-you.test.tsx.
