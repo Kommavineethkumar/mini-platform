@@ -1,4 +1,4 @@
-// Run from the repository root: node ui/shell/src/frame/hit-areas.browser.mjs
+// Runs from any directory (paths resolve from this file): node ui/shell/src/frame/hit-areas.browser.mjs
 // Hit areas the visual gate measured too small, checked by pointing at the page the way a pointer does (elementFromPoint):
 //   the Browser band's text chips ("Profile: Personal", the tab count) are drawn 22px tall but must take a press anywhere in a 24px box
 //   centred on them, without taking presses from the buttons beside them;
@@ -9,7 +9,7 @@ import { readFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
 
-const css = (await Promise.all(['ui/kit/src/tokens.css', 'ui/shell/src/sidebar.css', 'ui/shell/src/frame/browserBand.css', 'ui/shell/src/frame/sidebar/thread.css', 'ui/shell/src/frame/frames/frames.css', 'ui/shell/src/styles.css'].map((p) => readFile(p, 'utf8')))).join('\n');
+const css = (await Promise.all(['ui/kit/src/tokens.css', 'ui/shell/src/sidebar.css', 'ui/shell/src/frame/browserBand.css', 'ui/shell/src/frame/sidebar/thread.css', 'ui/shell/src/frame/frames/frames.css', 'ui/shell/src/styles.css'].map((p) => readFile(new URL(`../../../../${p}`, import.meta.url), 'utf8')))).join('\n');
 const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' });
 try {
   const page = await browser.newPage({ viewport: { width: 600, height: 300 } });
