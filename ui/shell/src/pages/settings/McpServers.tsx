@@ -7,6 +7,7 @@ import { labAgentIds, labPremended } from "../../state/labSignals";
 import { AgentIds } from "./AgentIds";
 import { fenceText, workspaceChoices } from "./agentIdsModel";
 import { mcpStartError, planFix } from "../common/fixPlanners";
+import { keepFix, scopeOf } from "../common/fixKeep";
 import { useAction, useLoad, useWatch } from "../common/hooks";
 import { ErrorState, Loading, useStagedFix } from "../common/ui";
 import type { PageProps } from "../common/shell";
@@ -25,10 +26,10 @@ export function McpServers(props: PageProps) {
   // "turn it off" staged (fixPlanners.ts); one card, for the first such server.
   const broken = labPremended.value ? servers.find((s) => mcpStartError(s)) : undefined;
   const brokenErr = broken && mcpStartError(broken);
-  const serverFix = useStagedFix(broken && brokenErr ? planFix(brokenErr, {
-    server: broken,
-    setEnabled: async (name, on) => { await api.mcpAction(name, on ? "enable" : "disable"); void list.reload(); },
-  }) : undefined, brokenErr?.message);
+  const setEnabled = async (name: string, on: boolean) => { await api.mcpAction(name, on ? "enable" : "disable"); void list.reload(); };
+  // Its Undo is kept on this device until the horizon, past leaving this page (fixKeep.ts), in this context only.
+  const serverFix = useStagedFix(broken && brokenErr ? planFix(brokenErr, { server: broken, setEnabled }) : undefined, brokenErr?.message,
+    keepFix("mcp.server", labPremended.value ? scopeOf(contexts.value?.active) : undefined, { setEnabled }));
 
   const run = async (s: McpServer, action: "start" | "stop" | "enable" | "disable") => {
     const r = await act.run(() => api.mcpAction(s.name, action));

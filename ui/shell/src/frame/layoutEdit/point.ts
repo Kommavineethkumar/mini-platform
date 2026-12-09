@@ -9,6 +9,9 @@ import { partFor, type Part, type PartSetting } from "./partRegistry";
 import { announce } from "../../state/announce";
 import { captureControl, controlFor, optionLabel } from "./pointControls";
 import { boxOf, labelOf, parentRegion, regionIdOf, regionOf, shellRegions } from "./shellRegions";
+import { handleCentrally } from "../bridge";
+import { endFrameProbe, heldFramePart, holdFramePart, releaseFramePart, takeFramePart } from "./pointFrame";
+import type { AppSettingsSection } from "@mini/types/pointParts";
 
 export type PointPhase = "off" | "pointing" | "open";
 
@@ -42,6 +45,7 @@ export function startPointing(via: PointVia = "palette"): boolean {
 }
 
 export function stopPointing(): void {
+  endFrameProbe();
   pointPhase.value = "off";
   pointTarget.value = null;
   pointUndo.value = [];
@@ -59,6 +63,7 @@ export function openPartByGesture(el: HTMLElement): boolean {
 /** Show a part's settings. */
 export function openPart(el: HTMLElement): void {
   if (pointPhase.peek() === "off") return;
+  holdFramePart(el);
   pointTarget.value = el;
   pointPhase.value = "open";
   pointUndo.value = [];
@@ -76,6 +81,7 @@ export function closePart(): void {
     return;
   }
   if (pointPhase.peek() === "open") pointPhase.value = "pointing";
+  releaseFramePart();
   pointUndo.value = [];
 }
 
@@ -180,6 +186,21 @@ export function openSetting(s: Pick<PartSetting, "section" | "row">): void {
   openCore("settings", s.section, { section: s.section, row: s.row });
   void import("../../pages/settings/SettingsUi").then((m) => { m.focusSettingSoon(s.row); }).catch(() => { /* the page lights it itself */ });
 }
+
+/**
+ * Open an app's own settings (Library › the app) at the section a part inside its frame maps to, and light the row when it names
+ * one. Only on the person's press: it opens a page and changes nothing.
+ */
+export function openAppSettings(appId: string, section: AppSettingsSection, row?: string): void {
+  stopPointing();
+  openCore("library", `app/${appId}`, { appId, section, ...(row ? { row } : {}), at: Date.now() });
+}
+
+/** The open panel's app part, when it is a part inside an app frame. */
+export const openFramePart = () => (pointPhase.peek() === "open" ? heldFramePart.peek() : null);
+
+// An app frame's answer to `point.at` (pointFrame.ts): read only while pointing with no panel open.
+handleCentrally("point.part", (ctx, msg) => takeFramePart(ctx, msg, pointPhase.peek() === "pointing"));
 
 /** Open a Settings section with no row lit. */
 export function openSection(section: string): void {

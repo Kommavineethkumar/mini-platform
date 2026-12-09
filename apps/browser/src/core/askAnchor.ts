@@ -14,7 +14,9 @@
 // as the design says. The script runs in the page's own world, so a page could mislead it: the outline and the pointer are only
 // where the card points. What is asked, and by which site, still comes from the engine's event, and no answer ever covers more than
 // the press says. The outline ignores the pointer, lives in a closed shadow root, follows the element while it moves, and goes
-// when the card does (or after ASK_RING_TTL_MS, or with the next navigation). Nothing read here leaves the Browser.
+// when the request is answered or dropped (or after ASK_RING_TTL_MS, or when the page navigates, same-document moves included). It
+// stays while the card waits in a background tab, so the card can point at it again when the tab comes back (measureScript).
+// Nothing read here leaves the Browser.
 
 /** How old a request may be for a control to be named as the asker; older ones only anchor at an embedded frame. */
 export const ASK_ANCHOR_FRESH_MS = 1500;
@@ -82,10 +84,13 @@ if(DRAW){
   var root=host.attachShadow?host.attachShadow({mode:'closed'}):host;
   var ring=document.createElement('div');ring.style.cssText=${lit(RING_CSS)};root.appendChild(ring);
   document.documentElement.appendChild(host);
-  var end=Date.now()+TTL;
+  var end=Date.now()+TTL,href=location.href;
+  var gone=function(){host.remove();};
+  try{Object.defineProperty(host,'__miniAsk',{value:function(){return host.isConnected&&el.isConnected&&location.href===href?box(el):null;}});}catch(e){}
+  window.addEventListener('pagehide',gone,{once:true});window.addEventListener('popstate',gone,{once:true});window.addEventListener('hashchange',gone,{once:true});
   var place=function(){
     if(!host.isConnected)return;
-    if(Date.now()>end||!el.isConnected){host.remove();return;}
+    if(Date.now()>end||!el.isConnected||location.href!==href){host.remove();return;}
     var b=box(el);ring.style.transform='translate('+(b.x-4)+'px,'+(b.y-4)+'px)';ring.style.width=(b.w+8)+'px';ring.style.height=(b.h+8)+'px';
     if(window.requestAnimationFrame)window.requestAnimationFrame(place);else setTimeout(place,100);
   };
@@ -93,6 +98,22 @@ if(DRAW){
 }
 return{kind:kind,box:box(el),name:name,vw:vw,vh:vh};
 })()`;
+}
+
+/**
+ * The script that measures what an earlier `locateScript` outlined for `requestId`, when the card comes back (its tab was in the
+ * background while the card waited). Answers `{kind: "kept", box, vw, vh}`, or `{kind: "none"}` when the outline is gone (answered,
+ * timed out, the element left the page, or the page moved to another address). Never looks for a new element: the person's gesture
+ * that named it is long past.
+ */
+export function measureScript(requestId: string): string {
+  return `(function(){var ID=${lit(requestId)},o=document.querySelectorAll('[${ASK_ATTR}]'),vw=window.innerWidth||0,vh=window.innerHeight||0;for(var i=0;i<o.length;i++){if(o[i].getAttribute('${ASK_ATTR}')===ID&&typeof o[i].__miniAsk==='function'){var b=o[i].__miniAsk();return b?{kind:'kept',box:b,vw:vw,vh:vh}:{kind:'none'};}}return{kind:'none'};})()`;
+}
+
+/** What `measureScript` answered, as the anchor found earlier (same kind and name) at its box now; null when it is gone or off screen. */
+export function readMeasured(raw: unknown, found: AskAnchor): AskAnchor | null {
+  if (!raw || typeof raw !== "object" || (raw as Record<string, unknown>).kind !== "kept") return null;
+  return readAnchor({ ...(raw as Record<string, unknown>), kind: found.kind, name: found.name });
 }
 
 /** The script that removes the outline of one request (or every outline, with no id). Safe to run when there is none. */

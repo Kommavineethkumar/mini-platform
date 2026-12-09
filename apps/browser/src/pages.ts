@@ -21,6 +21,7 @@ import { fetchIcon } from "./icons";
 import { dropExpiredPrompts, dropTabPrompts, noteDownload, permitFor, prompts, queuePrompt, quietToast, rememberedAnswer } from "./live";
 import { forgetNotes, noteForAgent } from "./agentNotes";
 import { allowedForTask, endFinishedTasks } from "./askWhere";
+import { askingLines } from "./askPulse";
 import * as miniEnv from "./mini";
 import { hostRole, iframeRect, isVisible, mini, refreshRect, standalone, viewInstance } from "./mini";
 import { occlusionHolders, setLocalOcclusion } from "./shell";
@@ -519,7 +520,7 @@ async function writeOwnersIf(expected: unknown, next: Owners): Promise<boolean> 
 }
 
 /** The person (or an agent action) wants this tab's page in this view: take it from the view that has it. */
-const ownerSummary = (id: string) => ({ transferring: undefined, epoch: recordGen.get(id), wvId: pages.value[id]?.wvId, engine: pages.value[id]?.engine, adapter: pages.value[id]?.adapter, loading: pages.value[id]?.loading ?? false, audible: audible.value.has(id), mute: muteStatus.value[id] });
+const ownerSummary = (id: string) => ({ transferring: undefined, epoch: recordGen.get(id), wvId: pages.value[id]?.wvId, engine: pages.value[id]?.engine, adapter: pages.value[id]?.adapter, loading: pages.value[id]?.loading ?? false, audible: audible.value.has(id), mute: muteStatus.value[id], asking: askingLines.value[id] });
 async function publishOwner(tabId: string) {
   if (pendingCommits.has(tabId)) return;
   // Exchanged against what was read, like the heartbeat: a newer owner published meanwhile is never overwritten.
@@ -1491,7 +1492,7 @@ export function startPageEffects() {
     }),
     effect(() => { void [activeTab.value?.id, activeTab.value?.url, visible.value, cover.value, pages.value, mode.value]; scheduleSync(); scheduleBounds(); }),
     effect(() => {
-      const live = Object.entries(pages.value).filter(([, p]) => p.wvId); void audible.value; void muteStatus.value;
+      const live = Object.entries(pages.value).filter(([, p]) => p.wvId); void audible.value; void muteStatus.value; void askingLines.value;
       untracked(() => { for (const [id] of live) void publishOwner(id).catch(() => {}); });
     }),
     effect(() => {

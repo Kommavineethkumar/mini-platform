@@ -14,11 +14,17 @@
 // (and S on a picked chip does the same). A sure clue filters: a layout that misses it leaves the list. A maybe clue only
 // changes the order. Each result says which clues were sure and which maybe it fits or missed. The form opens from the
 // floating palette too; picking a layout there restores it in the main window.
+//
+// Round thirteen: how-sure words typed in the search ("definitely Browser", "I think yesterday") seed the How sure row the
+// way S would (state/recallMatch.ts `fuzzyCluesFromQuery`). And when "Not it" has hidden every result shown, or the clues
+// leave nothing, one line offers to loosen the weakest clue ("Nothing left. Loosen “yesterday”?", `weakestClue`): a sure
+// clue becomes a maybe, a maybe is dropped, only on the person's press, and "Put it back" undoes it. Layouts said "Not it"
+// to stay hidden for this search.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Kbd } from "@mini/kit";
 import {
-  RECALL_WHEN_CHIPS, clueKey, clueLevel, clueLine, pruneClueLevels, rankRecall, recallApps, recallChoices, recallWhen, setClueLevel,
-  type RecallClues, type RecallEntry, type RecallWhenChip,
+  RECALL_WHEN_CHIPS, clueKey, clueLevel, clueLine, clueName, loosenOffer, loosenedLine, pruneClueLevels, rankRecall, recallApps, recallChoices, recallWhen,
+  setClueLevel, weakestClue, type RecallClues, type RecallEntry, type RecallWhenChip,
 } from "../state/layoutRecall";
 import { fuzzyCluesFromQuery, paneLabel, viewsOf } from "../state/recallMatch";
 import { noteNotIt, notItMarks, recallAppName, recallRecord } from "../state/layoutRecallStore";
@@ -119,6 +125,8 @@ export function RecallClue({ seed, onBack, onPick }: { seed: string; onBack: () 
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
   const [active, setActive] = useState(0);
   const [note, setNote] = useState("");
+  // The last loosening, so one press puts the clue back (offered while the clues are still the loosened ones).
+  const [loosened, setLoosened] = useState<{ before: RecallClues; after: RecallClues; name: string } | null>(null);
   // The result whose panes are being picked for a partial restore, and the picks so far.
   const [picking, setPicking] = useState<{ id: string; picks: number[] } | null>(null);
   const pickingRef = useRef(picking);
@@ -160,6 +168,26 @@ export function RecallClue({ seed, onBack, onPick }: { seed: string; onBack: () 
     ...(clues.room ? [{ key: clueKey.room, name: `Room ${clues.room}` }] : []),
   ];
   const sureCount = picked.filter((p) => clueLevel(clues, p.key) === "sure").length;
+
+  // Nothing left (every result said "Not it", or the clues leave nothing): offer to loosen the weakest clue.
+  const loosen = useMemo(() => (!results.length && record.entries.length && anyClue ? weakestClue(record, clues, now, { hidden, notIt: marks, appName: recallAppName }) : null),
+    [results.length, record, clues, now, hidden, marks, anyClue]);
+  const loosenName = loosen ? clueName(clues, loosen.key, appName) : "";
+  const doLoosen = () => {
+    if (!loosen) return;
+    setLoosened({ before: clues, after: loosen.clues, name: loosenName });
+    setClues(loosen.clues);
+    setNote(loosenedLine(loosenName, loosen.to));
+    list.current?.focus({ preventScroll: true });
+  };
+  const canPutBack = !!loosened && loosened.after === clues;
+  const putBack = () => {
+    if (!loosened) return;
+    setClues(loosened.before);
+    setNote(`Put “${loosened.name}” back.`);
+    setLoosened(null);
+    list.current?.focus({ preventScroll: true });
+  };
 
   const pickPanes = (e: RecallEntry) => setPicking({ id: e.id, picks: startingPicks(e, clues.apps) });
   const pickedEntry = picking ? results.find((r) => r.entry.id === picking.id)?.entry : undefined;
@@ -218,6 +246,11 @@ export function RecallClue({ seed, onBack, onPick }: { seed: string; onBack: () 
         {picked.length > 0 && <div class="rcl-row"><span /><div class="rcl-sure-note muted">Sure leaves out layouts that miss it. Maybe only changes the order.</div></div>}
       </div>
       <div class="rcl-count muted" role="status" aria-live="polite">{count}{note ? ` ${note}` : ""}</div>
+      {canPutBack && (
+        <div class="rcl-loosened">
+          <Button size="sm" kind="ghost" onClick={putBack} aria-label={`Put “${loosened!.name}” back`}>Put it back</Button>
+        </div>
+      )}
       <div class="rcl-list" ref={list} role="listbox" aria-label="Layouts that fit" tabIndex={0} onKeyDown={onListKey as never}
         aria-activedescendant={cur ? `rcl-opt-${cur.entry.id}` : undefined}>
         {results.map((r, i) => {
@@ -243,7 +276,13 @@ export function RecallClue({ seed, onBack, onPick }: { seed: string; onBack: () 
             </div>
           );
         })}
-        {!results.length && (
+        {!results.length && loosen && (
+          <div class="rcl-empty rcl-loosen">
+            <span class="muted">{loosenOffer(loosenName)}</span>
+            <Button size="sm" onClick={doLoosen}>{loosen.to === "maybe" ? "Make it a maybe" : "Drop it"}</Button>
+          </div>
+        )}
+        {!results.length && !loosen && (
           <div class="rcl-empty muted">
             {!record.entries.length
               ? "Mini records a layout once it has stood for a few seconds. Come back after you have worked for a while."

@@ -503,6 +503,73 @@ export function rankRecall(r: RecallRecord, clues: RecallClues, now: number, o: 
     .slice(0, o.limit ?? 8);
 }
 
+// ------------------------------------------------------------------ loosening the weakest clue (round thirteen)
+//
+// When "Not it" has hidden every result shown, or the clues leave nothing, the form offers one line: "Nothing left.
+// Loosen “yesterday”?". Loosening turns a sure clue into a maybe, or drops a maybe clue. Only on the person's press, and
+// one more press puts it back. Layouts hidden by "Not it" stay hidden for this search either way.
+
+/** The clues picked, in the form's order: apps, then when, then the room. */
+export function pickedClueKeys(c: RecallClues): string[] {
+  return [...c.apps.map(clueKey.app), ...(c.when ? [clueKey.when] : []), ...(c.room ? [clueKey.room] : [])];
+}
+
+/** How a loosening line names a clue: the app's name, "yesterday", "room Write". */
+export function clueName(c: RecallClues, key: string, appName: (appId: string) => string = (id) => id): string {
+  if (key === clueKey.when) return c.when ? WHEN_WORD[c.when] : "";
+  if (key === clueKey.room) return c.room ? `room ${c.room}` : "";
+  return appName(key.slice("app:".length));
+}
+
+/** The clues with the one under `key` loosened: a sure clue becomes a maybe, a maybe clue is dropped. */
+export function loosenClue(c: RecallClues, key: string): RecallClues {
+  if (clueLevel(c, key) === "sure") return setClueLevel(c, key, "maybe");
+  if (key === clueKey.when) { const { when: _w, ...rest } = c; return pruneClueLevels(rest); }
+  if (key === clueKey.room) { const { room: _r, ...rest } = c; return pruneClueLevels(rest); }
+  const id = key.slice("app:".length);
+  return pruneClueLevels({ ...c, apps: c.apps.filter((a) => a !== id) });
+}
+
+/** The clue a loosening would change, what it becomes, the clues after, and how many layouts that brings back. */
+export interface Loosening { key: string; to: "maybe" | "drop"; clues: RecallClues; /** Layouts this clue alone left out (0 for a maybe). */ ruledOut: number; back: number }
+
+/** Only the clue under `key`, at its level: what it alone lets through. */
+function onlyClue(c: RecallClues, key: string): RecallClues {
+  const sure = clueLevel(c, key) === "sure" ? { sure: [key] } : {};
+  if (key === clueKey.when) return { apps: [], ...(c.when ? { when: c.when } : {}), ...sure };
+  if (key === clueKey.room) return { apps: [], ...(c.room ? { room: c.room } : {}), ...sure };
+  return { apps: [key.slice("app:".length)], ...sure };
+}
+
+/**
+ * The weakest clue to loosen when nothing is left to show: a maybe first (dropped), then the sure clue that ruled out the
+ * most layouts (made a maybe). Only a loosening that brings at least one layout back is offered: a maybe never leaves a
+ * layout out, so dropping one helps only once ranking can change what is listed. Layouts in `hidden` ("Not it" in this
+ * search) stay hidden and are not counted. Null when nothing can be loosened or no loosening brings anything back.
+ */
+export function weakestClue(r: RecallRecord, clues: RecallClues, now: number, o: { hidden?: ReadonlySet<string>; notIt?: NotItMarks; appName?: (appId: string, recorded: string) => string } = {}): Loosening | null {
+  const opts = { hidden: o.hidden, notIt: o.notIt, appName: o.appName, limit: Number.POSITIVE_INFINITY };
+  const count = (c: RecallClues) => rankRecall(r, c, now, opts).length;
+  const keys = pickedClueKeys(clues);
+  const tryKey = (key: string, ruledOut: number): Loosening | null => {
+    const next = loosenClue(clues, key);
+    const back = count(next);
+    return back > 0 ? { key, to: clueLevel(clues, key) === "sure" ? "maybe" : "drop", clues: next, ruledOut, back } : null;
+  };
+  for (const key of keys.filter((k) => clueLevel(clues, k) === "maybe")) { const l = tryKey(key, 0); if (l) return l; }
+  const total = count(noClues);
+  const sure = keys.filter((k) => clueLevel(clues, k) === "sure")
+    .map((key) => ({ key, ruledOut: total - count(onlyClue(clues, key)) }))
+    .sort((a, b) => b.ruledOut - a.ruledOut);
+  for (const s of sure) { const l = tryKey(s.key, s.ruledOut); if (l) return l; }
+  return null;
+}
+
+/** The offer: "Nothing left. Loosen “yesterday”?" */
+export const loosenOffer = (name: string): string => `Nothing left. Loosen “${name}”?`;
+/** What a loosening did, said after the press: "Made “yesterday” a maybe." or "Dropped “Notes”." */
+export const loosenedLine = (name: string, to: Loosening["to"]): string => (to === "maybe" ? `Made “${name}” a maybe.` : `Dropped “${name}”.`);
+
 /** Add one "Not it" mark for layout `sig`. Keeps the newest `NOT_IT_MAX` marks. */
 export function markNotIt(m: NotItMarks, sig: string, now: number): NotItMarks {
   const next: Record<string, NotItMark> = { ...m, [sig]: { n: (m[sig]?.n ?? 0) + 1, at: now } };

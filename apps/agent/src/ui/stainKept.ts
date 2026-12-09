@@ -4,7 +4,7 @@
 // day after the press (`WASH_KEEP_MS`). Kept presses come back only for that same run: a wash covers the exact value it was
 // pressed on in that run, a vouch only its one step, as before the reload. Nothing here widens a press, and a kept list read
 // back from storage is checked again (the key must be the value's own key, the end at most a day after the press), so an
-// edited entry cannot cover another value or last longer. The memory sheet lists them with Take back (StainKept.tsx).
+// edited entry cannot cover another value or last longer. The memory sheet lists them with Take back (StainKeptList.tsx).
 //
 // None of this changes a call, the stain the host is told about or the host's card: a wash or a vouch only changes what the
 // Agent's card says, and the host still asks with only Allow once and Don't allow.

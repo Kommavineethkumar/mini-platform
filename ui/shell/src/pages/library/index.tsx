@@ -59,7 +59,9 @@ export function LibraryPage(props: PageProps) {
   const entry = entries.find((e) => catalogKey(e) === selected);
 
   if (appId) {
-    return <AppSettings appId={appId} tree={tree.data} onBack={() => props.navigate("library", { tab: "installed" })} toast={props.toast}
+    // "Change it by pointing" opens an app's settings at a section, with a row to light (frame/layoutEdit/pointFrame.ts).
+    const focus = typeof p.section === "string" ? { section: p.section, row: typeof p.row === "string" ? p.row : undefined, at: p.at } : undefined;
+    return <AppSettings appId={appId} tree={tree.data} focus={focus} onBack={() => props.navigate("library", { tab: "installed" })} toast={props.toast}
       openApp={(id, view) => props.openApp(id, view)} onGone={() => { refresh(); props.navigate("library", { tab: "installed" }); }} />;
   }
 

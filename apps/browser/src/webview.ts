@@ -6,6 +6,7 @@
 // switches to its own sandboxed <iframe> mode (see docs/CHANGE_REQUESTS.md, Browser row on the SDK webview helper).
 import type { Bounds } from "@mini/sdk";
 import type { Snapshot } from "./core/automation";
+import type { LiveMark } from "./core/highlightsLive";
 import { mini, viewInstance } from "./mini";
 
 export interface WebviewEvent {
@@ -68,6 +69,9 @@ export interface OriginsResult { top: string | null; origins: OriginCount[]; oth
  *  `armed` says whether the page was remembering presses; a control is named only then. */
 export interface AnchorResult { kind: "element" | "frame" | "none"; box?: { x: number; y: number; w: number; h: number }; name?: string; vw: number; vh: number; armed: boolean }
 export type AnchorArgs = { arm: boolean } | { clear: true; key?: string } | { origin: string; pressedWithin?: number; draw?: boolean; key?: string };
+/** Gathered highlights on the live page (`marks`): the person's marks, found as text and drawn by the engine's page layer. */
+export type MarksArgs = { set: LiveMark[] } | { focus: string } | { clear: true };
+export interface MarksResult { found?: boolean[] | boolean }
 export interface NetworkEntry { seq: number; method?: string; url: string; status?: number; type?: string; ms?: number; bytes?: number; ts: number; failed?: boolean }
 /** `trail`, `grab` and `hint` are Visible hands (Labs), sent only for pages the engine draws in place (overlay.ts). `xray`
  *  (Labs) outlines what the page loads from other sites until turned off or cleared (ui/XraySection.tsx); `xrayHold` arms
@@ -158,6 +162,7 @@ export const wv = {
   origins: (id: string) => call<OriginsResult>("origins", { id }),
   /** Ask from where it asked: arm the page to remember the person's last press, find what raised a request, or clear its outline. */
   anchor: <T = AnchorResult>(id: string, a: AnchorArgs) => call<T>("anchor", { id, ...a }),
+  marks: <T = MarksResult>(id: string, a: MarksArgs) => call<T>("marks", { id, ...a }),
   /** The agent cursor, a highlight with a label and the frame around the viewport (drawn in the page's isolated world). */
   overlay: (id: string, a: OverlayArgs) => call("overlay", { id, ...a }),
   /** While a wait is pending: the page sends `domChanged` events (at most every 40 ms) for `ms` (at most 120000); `0` stops. */

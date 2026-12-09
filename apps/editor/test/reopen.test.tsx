@@ -67,11 +67,12 @@ it("reopens the same files with the same one in front at the same line", async (
   await click('.trow[title="a.txt"]'); await click('.trow[title="b.txt"]');
   // "Open at line", the way search and other apps move the cursor.
   await act(async () => { listeners.get("command")?.({ name: "view.params", args: { params: { path: "b.txt", line: 3 } } }); }); await flush();
-  expect(cursorLine()).toBe(3);
+  await vi.waitFor(() => expect(cursorLine()).toBe(3));
   unmount();
   vi.clearAllMocks(); await mount();
   expect(tabNames().join(" ")).toMatch(/a\.txt.*b\.txt/);
-  expect(view().state.doc.toString()).toBe(disk["b.txt"]);
+  // The editor is created after the file's read resolves, which a busy machine can take longer than flush() allows.
+  await vi.waitFor(() => expect(view().state.doc.toString()).toBe(disk["b.txt"]));
   expect(cursorLine()).toBe(3);
 });
 

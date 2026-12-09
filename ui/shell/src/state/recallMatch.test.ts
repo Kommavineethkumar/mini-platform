@@ -4,7 +4,8 @@
 import { describe, expect, it } from "vitest";
 import type { ShellLayout, ViewItem } from "./layout";
 import { captureRecall, emptyRecall, markNotIt, noteRecall, type RecallEntry, type RecallRecord } from "./layoutRecall";
-import { describeWhen, editDistance, fuzzyCluesFromQuery, fuzzyRecall, fuzzyWeekday, paneLabel, readTime, recallSubset, timeFit, viewsOf, wordFit } from "./recallMatch";
+import { assignSureness, clueWords, describeWhen, editDistance, fuzzyCluesFromQuery, fuzzyRecall, fuzzyWeekday, paneLabel, readSureness, readTime, recallSubset, timeFit, viewsOf, wordFit } from "./recallMatch";
+import { clueLine } from "./layoutRecall";
 
 const NAMES: Record<string, string> = { "dev.mini.notes": "Notes", "dev.mini.reader": "Reader", "dev.mini.browser": "Browser", "dev.mini.terminal": "Terminal", "dev.mini.agent": "Agent" };
 // Wednesday 9 December 2026, 15:00 local time.
@@ -80,7 +81,7 @@ describe("reading loose time words", () => {
     expect(readTime(["around", "3"], NOW).time).toMatchObject({ hours: [14, 17] });
     expect(readTime(["9:30am"], NOW).time).toMatchObject({ hours: [8, 11] });
     // A bare number is not a time unless it is said like one.
-    expect(readTime(["3"], NOW)).toEqual({ rest: ["3"] });
+    expect(readTime(["3"], NOW)).toEqual({ rest: ["3"], restAt: [0] });
   });
 
   it("fits a layout fully inside the time, half a day or an hour outside, else not", () => {
@@ -163,5 +164,52 @@ describe("a partial restore", () => {
     expect(recallSubset(e3, [0, 1, 2])).toBe(e3);
     expect(recallSubset(e3, [])).toBeNull();
     expect(recallSubset(e3, [7])).toBeNull();
+  });
+});
+
+describe("round thirteen: how sure, in typed words", () => {
+  const read = (q: string) => readSureness(clueWords(q));
+
+  it("takes how-sure phrases out of the words, so they are never clues", () => {
+    expect(read("definitely notes I think yesterday")).toEqual({ words: ["notes", "yesterday"], marks: [{ level: "sure", at: 0, back: false }, { level: "maybe", at: 1, back: false }] });
+    expect(read("notes for sure")).toEqual({ words: ["notes"], marks: [{ level: "sure", at: 1, back: true }] });
+    expect(read("I'm sure it was notes").marks).toEqual([{ level: "sure", at: 0, back: false }]);
+    expect(read("I'm not sure notes").marks).toEqual([{ level: "maybe", at: 0, back: false }]);
+    expect(read("probably the pdf, sort of tuesday")).toEqual({ words: ["the", "pdf", "tuesday"], marks: [{ level: "maybe", at: 0, back: false }, { level: "maybe", at: 2, back: false }] });
+  });
+
+  it("gives each mark the clue that follows it, or the nearest one", () => {
+    const spots = [{ at: 0, key: "a" }, { at: 2, key: "b" }];
+    expect([...assignSureness([{ level: "sure", at: 1, back: false }], spots)]).toEqual([["b", "sure"]]);
+    expect([...assignSureness([{ level: "sure", at: 1, back: true }], spots)]).toEqual([["a", "sure"]]);
+    expect([...assignSureness([{ level: "sure", at: 3, back: false }], spots)]).toEqual([["b", "sure"]]); // nothing follows
+    expect([...assignSureness([{ level: "sure", at: 0, back: false }, { level: "maybe", at: 0, back: false }], spots)]).toEqual([["a", "maybe"]]); // a later word wins
+    expect(assignSureness([{ level: "sure", at: 0, back: false }], []).size).toBe(0);
+  });
+
+  it("seeds the clue form's How sure row as if the clue had been marked", () => {
+    expect(fuzzyCluesFromQuery("definitely notes yesterday", R, NOW, appName)).toEqual({ apps: ["dev.mini.notes"], when: "yesterday", sure: ["app:dev.mini.notes"] });
+    expect(fuzzyCluesFromQuery("notes for sure, maybe yesterday", R, NOW, appName)).toEqual({ apps: ["dev.mini.notes"], when: "yesterday", sure: ["app:dev.mini.notes"] });
+    expect(fuzzyCluesFromQuery("notes, I'm sure it was yesterday", R, NOW, appName)).toEqual({ apps: ["dev.mini.notes"], when: "yesterday", sure: ["when"] });
+    expect(fuzzyCluesFromQuery("I think notes yesterday", R, NOW, appName)).toEqual({ apps: ["dev.mini.notes"], when: "yesterday" });
+    expect(fuzzyCluesFromQuery("definitely", R, NOW, appName)).toEqual({ apps: [] });
+    expect(fuzzyCluesFromQuery("sort of the pdf", R, NOW, appName).apps).toEqual(["dev.mini.reader"]);
+  });
+
+  it("filters the palette's rows by what is typed as sure and says it the way a chip does", () => {
+    // Maybe: the Monday and the today layouts with Notes still show, a day off Tuesday.
+    expect(ids("notes tuesday").sort()).toEqual(["e1", "e2", "e3", "e5"]);
+    expect(find("notes tuesday")[0]!.howSure).toBe(false);
+    // Sure of Tuesday: only Tuesday's layouts are left, and each says which clue was sure.
+    const sure = find("notes definitely tuesday");
+    expect(sure.map((h) => h.entry.id).sort()).toEqual(["e1", "e2"]);
+    expect(sure.every((h) => h.howSure)).toBe(true);
+    expect(clueLine(sure[0]!)).toBe("Sure: Tuesday. Maybe, fits: Notes.");
+    // A sure name has to be there: Tuesday morning's page has no Reader.
+    expect(ids("notes reader tuesday")).toContain("e2");
+    expect(ids("notes definitely reader tuesday")).not.toContain("e2");
+    expect(ids("notes definitely reader tuesday")).toContain("e1");
+    // The words alone find nothing.
+    expect(find("definitely for sure")).toEqual([]);
   });
 });
