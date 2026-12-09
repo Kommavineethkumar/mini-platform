@@ -12,7 +12,7 @@ beforeEach(() => {
   shell = el(`<div class="shell">
     <aside class="sidebar"><button id="ws">Workspace</button><button id="search">Search</button><div class="row"><button id="close-tab">Close tab</button></div></aside>
     <header class="topband"><button id="hide">Hide sidebar</button></header>
-    <main><section class="pane" id="pane-a" tabindex="-1"><button id="opts">View options</button></section></main>
+    <main><section class="pane" id="pane-a"><button id="opts">View options</button></section></main>
   </div>`);
   document.body.appendChild(shell);
   stop = installFocusKeeper(shell);
@@ -33,6 +33,17 @@ describe("focus keeper", () => {
     byId("hide").remove();
     await settle();
     expect(document.activeElement).toBe(byId("pane-a"));
+  });
+
+  it("a pane is focusable only while it holds focus", async () => {
+    expect(byId("pane-a").hasAttribute("tabindex")).toBe(false);
+    byId("hide").focus();
+    byId("hide").remove();
+    await settle();
+    expect(document.activeElement).toBe(byId("pane-a"));
+    expect(byId("pane-a").getAttribute("tabindex")).toBe("-1");
+    byId("search").focus();
+    expect(byId("pane-a").hasAttribute("tabindex")).toBe(false);
   });
 
   it("goes to the top bar when no view is left", async () => {

@@ -15,10 +15,23 @@ function firstStop(scope: Element | null): HTMLElement | null {
   return null;
 }
 
-/** The pane of the view in front (it takes focus from a script, never from Tab), or the first pane. */
+/** The pane of the view in front, or the first pane. */
 export function frontPane(): HTMLElement | null {
   const id = focused.peek()?.id;
   return (id ? document.getElementById(`pane-${id}`) : null) ?? document.querySelector<HTMLElement>(".pane");
+}
+
+/**
+ * Put focus on `el`. A pane is not a control, so it can take focus only while it is given it here: it is focusable from a script
+ * for as long as it holds focus and plain again once focus moves on (nothing for Tab to stop at, nothing that reads as a control).
+ */
+export function giveFocus(el: HTMLElement | null): void {
+  if (!el) return;
+  if (el.classList.contains("pane") && !el.hasAttribute("tabindex")) {
+    el.setAttribute("tabindex", "-1");
+    el.addEventListener("blur", () => el.removeAttribute("tabindex"), { once: true });
+  }
+  el.focus({ preventScroll: true });
 }
 
 /** The view in front, if it can take focus now: an app's frame, or the pane of a built-in page (and of an app whose frame never came: `settle`). */
@@ -54,9 +67,9 @@ export function installFocusKeeper(root: HTMLElement = document.body): () => voi
     if (!free()) return;
     const waiting = !!focused.peek() && Date.now() < until;
     const to = frontView(!waiting);
-    if (to) { to.focus({ preventScroll: true }); return; }
+    if (to) { giveFocus(to); return; }
     if (waiting) { later(() => toFront(until)); return; }
-    (firstStop(document.querySelector(".topband")) ?? firstStop(document.querySelector(".sidebar")))?.focus({ preventScroll: true });
+    giveFocus(firstStop(document.querySelector(".topband")) ?? firstStop(document.querySelector(".sidebar")));
   };
   const check = () => {
     queued = false;
