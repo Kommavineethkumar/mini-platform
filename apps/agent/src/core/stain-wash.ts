@@ -3,8 +3,8 @@
 // A stained call names the values in it that came from a web page (./stain.ts). This file is the pure part of what a
 // person can do about one value, with their own press on the Agent's request card:
 //
-// - Wash: the value is one the person already trusts (their own address, a contact, an address they allowed a send to
-//   before in this chat, or text in their own message). Their press marks it washed for the rest of the run, so every
+// - Wash: the value is one the person already trusts (their own address, a contact, a member of their team workspace, an
+//   address they allowed a send to before, or text in their own message). Their press marks it washed for the rest of the run, so every
 //   later call that carries the same value shows it as washed.
 // - Vouch: any other value. Their press says "I wrote this" or "I checked this" for this one send only; other copies stay
 //   marked.
@@ -15,8 +15,11 @@
 import { normalizeStain, type StainFlag, type StainMatch } from "./stain";
 import type { Run } from "./types";
 
-/** Why a value is washable: the person's own address, a contact, a send they allowed before, or their own words. */
-export type WashSource = "yours" | "contact" | "sent" | "typed";
+/**
+ * Why a value is washable: the person's own address, a contact, a member of the team workspace they are in, a send they
+ * allowed before, or their own words.
+ */
+export type WashSource = "yours" | "contact" | "member" | "sent" | "typed";
 /** What the person said when they vouched. */
 export type VouchSaid = "wrote" | "checked";
 
@@ -26,8 +29,14 @@ export interface KnownRecipients {
   own?: readonly string[];
   /** Their contacts: a name and an address. */
   contacts?: readonly { name: string; address: string }[];
-  /** Addresses they allowed a send to before (see `sentRecipients`). */
+  /** Members of the team workspace they are in, as their own portal lists them (`members` names the workspace). */
+  members?: readonly { name: string; address: string }[];
+  /** The team workspace's name, for the line: "in your workspace Acme as Priya Shah". */
+  membersOf?: string;
+  /** Addresses they allowed a send to before in this chat (see `sentRecipients`). */
   sent?: readonly string[];
+  /** Addresses they allowed a send to before in other chats, kept on this device (ui/stainKnown.ts). */
+  sentBefore?: readonly string[];
   /** Their own words in this task (the message that started it). Never a mail, a page or a model's words. */
   typed?: string;
 }
@@ -95,7 +104,13 @@ export function washableBy(value: string, known: KnownRecipients): WashMatch | u
     if ((known.own ?? []).some(same)) return { source: "yours", label: "your own address" };
     const contact = (known.contacts ?? []).find((c) => same(c?.address));
     if (contact) return { source: "contact", label: contact.name?.trim() ? `in your contacts as ${contact.name.trim()}` : "in your contacts" };
+    const member = (known.members ?? []).find((m) => same(m?.address));
+    if (member) {
+      const ws = known.membersOf?.trim() ? `your workspace ${known.membersOf.trim()}` : "your team workspace";
+      return { source: "member", label: member.name?.trim() ? `in ${ws} as ${member.name.trim()}` : `in ${ws}` };
+    }
     if ((known.sent ?? []).some(same)) return { source: "sent", label: "you allowed a send to it before in this chat" };
+    if ((known.sentBefore ?? []).some(same)) return { source: "sent", label: "you allowed a send to it before on this device" };
   }
   const typed = known.typed ? normalizeStain(known.typed) : "";
   if (typed) {
@@ -171,7 +186,8 @@ export interface StainView {
 const SOURCE_DONE: Record<WashSource, string> = {
   yours: "it is your own address",
   contact: "it is in your contacts",
-  sent: "you allowed a send to it before in this chat",
+  member: "it is a member of your team workspace",
+  sent: "you allowed a send to it before",
   typed: "it is in your own message",
 };
 const SAID_DONE: Record<VouchSaid, string> = { wrote: "you wrote it", checked: "you checked it" };
