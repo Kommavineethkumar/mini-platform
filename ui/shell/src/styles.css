@@ -112,8 +112,9 @@ button { -webkit-tap-highlight-color: transparent; }
    Frames may skin it: --pane-switch-h (strip height), --pane-switch-bg, --pane-switch-on (selected tab), --pane-switch-r. */
 /* Never shorter than a target plus its padding: 44px tabs under a finger, whatever height a frame asks for. */
 .panes[data-switch], .pane-switch { --ps-h: max(var(--pane-switch-h, 34px), calc(var(--hit) + 2 * var(--sp-05))); }
-.panes[data-switch] { top: calc(var(--ps-h) + var(--sp-1)); }
-.pane-switch { position: absolute; left: 0; right: 0; top: 0; height: var(--ps-h); box-sizing: border-box; display: flex; gap: var(--sp-05); padding: var(--sp-05); overflow-x: auto; scrollbar-width: none;
+/* --stage-strip: the height of a row a frame keeps inside the stage, above the switcher (the restored-session strip, frames.css). */
+.panes[data-switch] { top: calc(var(--stage-strip, 0px) + var(--ps-h) + var(--sp-1)); }
+.pane-switch { position: absolute; left: 0; right: 0; top: var(--stage-strip, 0px); height: var(--ps-h); box-sizing: border-box; display: flex; gap: var(--sp-05); padding: var(--sp-05); overflow-x: auto; scrollbar-width: none;
   border-radius: var(--pane-switch-r, var(--r-lg)); background: var(--pane-switch-bg, color-mix(in srgb, var(--ink) 6%, transparent)); }
 .pane-switch::-webkit-scrollbar { display: none; }
 .pane-switch button { flex: 1 1 0; min-width: 72px; border: 0; border-radius: calc(var(--pane-switch-r, var(--r-lg)) - var(--sp-05)); background: transparent; color: var(--ink2); font: inherit;

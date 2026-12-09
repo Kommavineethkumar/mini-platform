@@ -271,9 +271,9 @@
    The shared strip (styles.css .pane-switch) sits flush at the stage's top-left, inside the sheet's 26px corner. Here it is inset
    10px from the sheet's top and sides, concentric with the sheet (26 - 10 = 16px), on a faint well of the paper, and the shown tab is lifted like a selected row. */
 :root[data-frame="sheet"] { --pane-switch-h: 36px; --pane-switch-r: 16px; --pane-switch-bg: color-mix(in srgb, var(--ink) 5%, transparent); --pane-switch-on: var(--raised); }
-:root[data-frame="sheet"] .pane-switch { top: 2px; left: 10px; right: 10px; }  /* the stage already starts 8px inside the sheet's top */
+:root[data-frame="sheet"] .pane-switch { top: calc(var(--stage-strip, 0px) + 2px); left: 10px; right: 10px; }  /* the stage already starts 8px inside the sheet's top */
 :root[data-frame="sheet"] .pane-switch button[aria-selected="true"] { box-shadow: var(--mt-rim), var(--mt-lift); }
-:root[data-frame="sheet"] .panes[data-switch] { top: calc(2px + var(--pane-switch-h) + var(--sp-2)); }
+:root[data-frame="sheet"] .panes[data-switch] { top: calc(var(--stage-strip, 0px) + 2px + var(--pane-switch-h) + var(--sp-2)); }
 
 /* ───────────── the narrow width: the bar leaves room for the strip's edge ───────────── */
 @media (max-width: 760px) {

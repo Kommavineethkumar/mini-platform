@@ -52,11 +52,11 @@
   padding-left: max(var(--sp-35), var(--frame-resume-clear));
 }
 /* A stage that clips (Shapes and Matte, --frame-clip) would cut off a strip hung above it and leave its two buttons in the Tab
-   order with nothing drawn. There the strip is the stage's own first row: the stage stays where it is and the panes start
-   under the strip. */
-:root[data-frame]:is([data-frame="wall"], [data-frame="sheet"]) .shell .main.has-resume { --frame-resume: 0px; }
+   order with nothing drawn. There the strip is the stage's own first row (--stage-strip): the stage stays where it is, and the
+   panes, or at the narrow width the pane switcher and then the panes (styles.css), start under the strip. */
+:root[data-frame]:is([data-frame="wall"], [data-frame="sheet"]) .shell .main.has-resume { --frame-resume: 0px; --stage-strip: var(--resume-h, 36px); }
 :root[data-frame]:is([data-frame="wall"], [data-frame="sheet"]) .shell .main.has-resume .resume-strip { top: 0; }
-:root[data-frame]:is([data-frame="wall"], [data-frame="sheet"]) .shell .main.has-resume > .panes { top: var(--resume-h, 36px); }
+:root[data-frame]:is([data-frame="wall"], [data-frame="sheet"]) .shell .main.has-resume > .panes:not([data-switch]) { top: var(--stage-strip); }
 /* Liquid Glass keeps its look under Classic only. Under a frame its stage rule (liquid.css, `:root[data-material="liquid"]
    .shell:not([data-stage="full-skin"]) .main`, 0,5,0) would offset the stage by the sidebar's width plus a gap and round it, and
    its pane rules (up to `… .panes[data-cols="1"] > .pane:not([data-dock])`, 0,7,0) would round and clear the panes; so would
