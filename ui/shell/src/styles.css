@@ -39,6 +39,8 @@ button { -webkit-tap-highlight-color: transparent; }
 .tb-center.idle:not(:focus-within):not(:hover) { opacity: .66; }
 /* Zero redundancy: a lone view's name is the band's breadcrumb, its controls sit at the band's right (.tb-view). */
 .tb-title.solo { max-width: min(460px, 40vw); display: flex; align-items: center; }
+/* While the centred island is showing something it can be as wide as 520px: the lone view's name yields the room it would run under. */
+.topband:has(.tb-center:not(.idle)) .tb-title.solo { max-width: min(460px, 40vw, max(120px, calc(50% - 350px))); }
 /* Declared before the .phead.tb-crumb .app rules below so the lower-specificity selector comes first (the docked strip, frame/BandDock.tsx, is not inside .phead). */
 .band-dock-bar .app { font-weight: var(--fw-semibold); white-space: nowrap; }
 .phead.tb-crumb { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; height: auto; padding: 0; background: none; border: 0; font-size: var(--fs-body); cursor: inherit; }
@@ -64,7 +66,7 @@ button { -webkit-tap-highlight-color: transparent; }
 @media (max-width: 1000px) { .tb-title { display: none; } }
 
 /* island */
-.island { position: relative; min-height: var(--isl-h, 30px); padding: 0 13px; border-radius: var(--r-pill); background: var(--raised); box-shadow: var(--pill-shadow); display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); white-space: nowrap; border: 0; min-width: 0; max-width: min(520px, 46vw); -webkit-app-region: no-drag; transition: box-shadow var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
+.island { position: relative; min-height: var(--isl-h, 30px); padding: 0 13px; border-radius: var(--r-pill); background: var(--raised); box-shadow: var(--pill-shadow); display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); white-space: nowrap; border: 0; min-width: 0; max-width: min(520px, 40vw); -webkit-app-region: no-drag; transition: box-shadow var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
 .island .isl-line { position: absolute; left: 14px; right: 14px; bottom: 3px; pointer-events: none; }
 .island .isl-line .mini-pline { height: 1.5px; background: transparent; }
 .island:hover { box-shadow: var(--hover-shadow); }
@@ -95,6 +97,8 @@ button { -webkit-tap-highlight-color: transparent; }
 :root[data-motion="reduced"] .island.rest .rest-label { transition: opacity var(--dur-base) linear; }
 .island-card { position: absolute; left: 50%; top: calc((48px - var(--isl-h, 30px)) / 2); transform: translateX(-50%); transform-origin: top center; width: min(470px, calc(100vw - 24px)); box-sizing: border-box; border-radius: var(--r-2xl); background: var(--mat-regular); -webkit-backdrop-filter: var(--mat-regular-filter); backdrop-filter: var(--mat-regular-filter); box-shadow: var(--mat-rim), var(--pop-shadow); padding: var(--sp-3) var(--sp-3) var(--sp-3) var(--sp-35); z-index: 31; animation: isl-in var(--dur-layout) var(--ease-pop); display: flex; flex-direction: column; gap: var(--sp-2); -webkit-app-region: no-drag; }
 @keyframes isl-in { from { opacity: 0; transform: translateX(-50%) scale(.94) } to { opacity: 1; transform: translateX(-50%) scale(1) } }
+/* Narrower than the card plus the window buttons' room on both sides (470 + 2 x 80), the card spans under the buttons: hang it below them. */
+@media (max-width: 640px) { .shell.traffic .island-card { top: calc(var(--traffic-h) + var(--sp-1)); } }
 @media (forced-colors: active) { .island-card { outline: 1px solid CanvasText; } }
 .isl-scrim { position: fixed; inset: 0; z-index: 30; }
 .isl-run { display: flex; align-items: center; gap: var(--sp-2); font-size: calc(12.5px * var(--text-scale)); min-height: max(30px, var(--hit)); margin: 0 -6px; padding: 0 var(--sp-15) !important; border-radius: var(--r-md); transition: background-color var(--dur-fast) var(--ease); }
@@ -145,6 +149,10 @@ button { -webkit-tap-highlight-color: transparent; }
   transition: background-color var(--t-quick) var(--e-quick), transform var(--t-quick) var(--e-quick), box-shadow var(--t-quick) var(--e-quick); }
 .grip.v::before { top: 0; bottom: 0; left: 5px; width: 1px; }
 .grip.h::before { left: 0; right: 0; top: 5px; height: 1px; }
+/* The line is 1px and the track 11px; the hit area is 25px (2.5.8) by a transparent strip either side, so nothing looks different. */
+.grip::after { content: ""; position: absolute; }
+.grip.v::after { top: 0; bottom: 0; left: -7px; right: -7px; }
+.grip.h::after { left: 0; right: 0; top: -7px; bottom: -7px; }
 .grip:hover::before, .grip:focus-visible::before, .grip.on::before { background: var(--sys-accent); }
 .grip[data-snapped]::before { background: var(--progress); box-shadow: 0 0 10px 1px color-mix(in srgb, var(--progress) 45%, transparent); }
 .grip.v:hover::before, .grip.v:focus-visible::before, .grip.v.on::before, .grip.v[data-snapped]::before { transform: scaleX(3); }
@@ -554,6 +562,8 @@ body { overscroll-behavior: none; }
 .band-dock-grip:hover, .band-dock-grip:focus-visible, .shell.is-resizing .band-dock-grip { background: color-mix(in srgb, var(--accent) 45%, transparent); outline: none; }
 .resume-strip { position: absolute; left: 0; right: 0; top: calc(-1 * var(--resume-h, 36px)); height: var(--resume-h, 36px); display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-25) 0 var(--sp-35); box-sizing: border-box; background: var(--side); color: var(--ink2); border-bottom: 1px solid var(--hair); font-size: var(--fs-body, 13px); z-index: 4; }
 .resume-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The strip is the stage's top edge: it takes the stage's rounded corner so the two never disagree. */
+.shell:not(.nosb):not([data-skin="immersive"]) .main > .resume-strip { border-top-left-radius: var(--stage-r); }
 .main.has-banddock .resume-strip { top: calc(-1 * (var(--resume-h, 36px) + var(--bdock-h))); }
 .resume-off { border: 0; background: transparent; color: var(--muted); font: inherit; padding: var(--sp-1) var(--sp-2); border-radius: var(--r-sm); cursor: pointer; }
 .resume-off:hover { color: var(--ink); background: var(--sel); }

@@ -44,6 +44,9 @@
 .bb-btn.on { background: var(--sel); color: var(--ink); }
 .bb-btn:disabled { opacity: .35; }
 .bb-btn.chip { width: auto; min-width: var(--icon-hit, 26px); gap: 5px; padding: 0 var(--sp-2); font-size: var(--fs-sm); }
+/* A chip can be short of the 24 px hit target; an invisible strip grows the hit area, the drawn chip stays. */
+.bb-btn.chip { position: relative; }
+.bb-btn.chip::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: max(100%, 24px); transform: translateY(-50%); }
 .bb-dot { position: absolute; right: 4px; top: 4px; width: 6px; height: 6px; border-radius: var(--r-round); background: var(--agent); box-shadow: 0 0 0 1.5px var(--ground); pointer-events: none; }
 .bb-dot.busy { animation: bb-pulse 1.2s ease-in-out infinite; }
 @keyframes bb-pulse { 50% { opacity: .35; } }
