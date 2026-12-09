@@ -7,7 +7,7 @@ Why these four: they are ranks 1 to 4 of the final top ten (Stain, Visible hands
 | Lab | Switch | Where it shows | Default |
 |---|---|---|---|
 | Stain | Agent app setting `labsStain` | The Agent's run steps and the approval card | Off: wash and vouching not built; a routine that quotes a page would stop on every run |
-| Visible hands | Browser app setting `labsHands` | Browser, while the Agent drives a page | Off: native pages need engine work |
+| Visible hands | Browser app setting `labsHands` | Browser, while the Agent drives a page (native and off-screen pages) | Off: native pages wait on a check in a running Mini |
 | Kin | Core setting `labs.kin` | Sidebar, Rooms layout | **On** |
 | Change it by pointing | Core setting `labs.point` | Palette: "Change it by pointing" | **On** |
 | Passing paper | Core setting `labs.paper` | A pane's View options: "Pass this pane…" and "What crossed"; a lent pane's band | Off: passes to people are a preview; passes between rooms are real but not yet seen in a running Mini |
@@ -48,11 +48,13 @@ The switches and the page: `ui/shell/src/state/labs.ts`, `ui/shell/src/pages/set
 
 ## Visible hands (rank 2)
 
-- The agent cursor on native pages is drawn by the engine inside the web page and ignores the pointer (CONTRACT §3.1.1), so the Browser cannot catch a press there or draw over it.
-- So it is built where the Browser paints the page itself: off-screen engine pages (the Chromium pack). `apps/browser/src/ui/HandsLayer.tsx` puts a focusable button on the cursor ("The agent's cursor. Press to pause the agent."): click, Enter or Space pauses through the control bar's own Pause, and a status line "Paused. Resume or take over" sits by the cursor for 4 seconds. A trail of the last three targets fades behind it, never under reduced motion.
-- Pure rules in `apps/browser/src/core/hands.ts`. With the switch off nothing is recorded, nothing is drawn, and the arguments sent to the engine are identical (tested).
-- For native pages, the engine needs optional overlay arguments `trail` and `grab`, and an `overlayGrab` event the Browser routes to `grabCursor(tab)`. That is `crates/` work.
-- Defaults taken: the hint is text only, pointing at the control bar's buttons; the trail shows only while the agent drives; no global shortcut.
+- Two surfaces, one behaviour. Pages the Browser paints itself (off-screen engines, the Chromium pack) get `apps/browser/src/ui/HandsLayer.tsx`: a focusable button on the cursor ("The agent's cursor. Press to pause the agent."), click, Enter or Space pauses through the control bar's own Pause, and "Paused. Resume or take over" sits by the cursor for 4 seconds.
+- Native pages (the built-in engine on each platform) sit above the Browser's own document, so the engine draws it in the page's isolated world (CONTRACT §3.1.1 `overlay` `trail`, `grab`, `hint` and the `overlayGrab` event; `assets/automation/page-agent.js`). The Browser (`overlay.ts`) sends the trail with each step, takes the press target down while the agent acts and puts it back between actions, routes `overlayGrab` to the same grab as the off-screen layer, and has the engine draw the hint for 4 seconds.
+- The press target sits on the cursor's body, never on its tip where the agent clicks; the engine also steps it aside for 1.5 s whenever the agent measures or acts, and hit tests look beneath it. It is mouse and touch only on native pages: a tab stop inside someone else's page would change the page, and the control bar's Pause is the keyboard path.
+- A press travels from the isolated world under a per-launch secret name (page hooks on the built-in engines, the page agent's binding on the Chromium pack), and the host drops it unless the overlay asked for presses. A forged press could at most pause the agent.
+- The overlay's host element now covers the viewport (pointer events still off) instead of being a 0×0 box with paint containment, which would clip the layer to nothing.
+- A trail of the last three targets fades behind the cursor, only while the agent drives, never under reduced motion. Pure rules in `apps/browser/src/core/hands.ts`. With the switch off nothing is recorded, nothing is drawn, and the arguments sent to the engine are identical (tested).
+- Defaults taken: the hint is text only, pointing at the control bar's buttons; no global shortcut.
 
 ## Kin (rank 3)
 

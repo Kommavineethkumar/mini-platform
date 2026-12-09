@@ -126,6 +126,9 @@ struct St {
     /// The pending wait's `watch`: which world's notices count, and until when.
     watch: Option<WatchArm>,
     last_dom_event: Option<Instant>,
+    /// Visible hands: the `(session, frame)` whose overlay asked for presses on the agent's cursor.
+    grab: Option<(String, String)>,
+    last_grab_event: Option<Instant>,
 }
 
 /// An armed `watch` (CONTRACT § 3.1.1): notices count only from the page agent's world of this frame.
@@ -138,6 +141,8 @@ struct WatchArm {
 
 /// Least time between two `domChanged` events of one page (the page side holds 50 ms; this is the host's own cap).
 pub const DOM_EVENT_GAP: Duration = Duration::from_millis(40);
+/// Least time between two `overlayGrab` events of one page (a press is one event).
+pub const GRAB_EVENT_GAP: Duration = Duration::from_millis(300);
 /// Longest `watch` lease (the page agent caps it the same way).
 pub const WATCH_MAX: Duration = Duration::from_secs(120);
 
@@ -223,6 +228,27 @@ impl PageAuto {
         let emit = from_armed && st.last_dom_event.is_none_or(|t| now.duration_since(t) >= DOM_EVENT_GAP);
         if emit {
             st.last_dom_event = Some(now);
+        }
+        emit
+    }
+
+    // ---- Visible hands (presses on the agent's cursor)
+    /// The overlay of `(session, frame)` asked for presses on the cursor (`Some`), or stopped asking or went (`None`).
+    pub fn set_grab(&self, arm: Option<(&str, &str)>) {
+        self.st.lock().unwrap().grab = arm.map(|(s, f)| (s.to_string(), f.to_string()));
+    }
+
+    /// A press notice came from world `ctx` of `session`: whether to send an `overlayGrab` event. Only while the overlay
+    /// asks for presses, only from that frame's current page-agent world, at most one per [`GRAB_EVENT_GAP`]; one press
+    /// is answered once (the overlay must ask again).
+    pub fn grab_notice(&self, session: &str, ctx: i64, now: Instant) -> bool {
+        let mut st = self.st.lock().unwrap();
+        let Some((s, f)) = st.grab.clone() else { return false };
+        let from_armed = s == session && st.worlds.get(&(s.clone(), f.clone())).is_some_and(|x| x.ctx == ctx);
+        let emit = from_armed && st.last_grab_event.is_none_or(|t| now.duration_since(t) >= GRAB_EVENT_GAP);
+        if emit {
+            st.last_grab_event = Some(now);
+            st.grab = None;
         }
         emit
     }
@@ -688,6 +714,25 @@ mod tests {
         a.set_world("s1", "main", 9);
         assert!(!a.dom_notice("s1", 7, t0 + DOM_EVENT_GAP), "the old world after the agent's world was made again");
         assert!(a.dom_notice("s1", 9, t0 + DOM_EVENT_GAP));
+    }
+
+    #[test]
+    fn a_press_on_the_cursor_counts_only_from_the_asking_world_and_once() {
+        let a = PageAuto::new("abcdef123456");
+        let t0 = Instant::now();
+        a.set_world("s1", "main", 7);
+        assert!(!a.grab_notice("s1", 7, t0), "the overlay did not ask for presses: dropped");
+        a.set_grab(Some(("s1", "main")));
+        assert!(!a.grab_notice("s2", 7, t0), "another session");
+        assert!(!a.grab_notice("s1", 8, t0), "another world");
+        assert!(a.grab_notice("s1", 7, t0));
+        assert!(!a.grab_notice("s1", 7, t0 + GRAB_EVENT_GAP), "answered once: the overlay asks again for the next");
+        a.set_grab(Some(("s1", "main")));
+        assert!(!a.grab_notice("s1", 7, t0 + Duration::from_millis(10)), "inside the gap");
+        assert!(a.grab_notice("s1", 7, t0 + GRAB_EVENT_GAP));
+        a.set_grab(Some(("s1", "main")));
+        a.set_grab(None);
+        assert!(!a.grab_notice("s1", 7, t0 + Duration::from_secs(5)), "stopped asking");
     }
 
     #[test]
