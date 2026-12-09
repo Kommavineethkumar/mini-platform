@@ -26,13 +26,20 @@ const RADIO_NAME = "print-pages";
 
 /** The Print dialog: draws the choice and the job's state. The choice and the range text live here and survive a retry. */
 export function PrintDialog({ page, pages, state, onPrint, onCancel, onClose, onSaveCopy, onRetry }: PrintDialogProps) {
-  const [kind, setKind] = useState<Kind>("all");
-  const [text, setText] = useState("");
+  const [kind, paintKind] = useState<Kind>("all");
+  const [text, paintText] = useState("");
+  const currentKind = useRef(kind), currentText = useRef(text);
+  const setKind = (next: Kind) => { currentKind.current = next; paintKind(next); };
+  const setText = (next: string) => { currentText.current = next; paintText(next); };
   const choice: PrintChoice = kind === "range" ? { kind, text } : { kind };
   const picked = pagesFor(choice, page, pages);
   const rangeError = kind === "range" && text.trim() !== "" && picked === null
     ? `Enter a page or a range like 3-7, from 1 to ${pages}.` : undefined;
-  const print = () => { if (picked) onPrint(picked); };
+  const print = () => {
+    const selected = currentKind.current;
+    const pagesToPrint = pagesFor(selected === "range" ? { kind: selected, text: currentText.current } : { kind: selected }, page, pages);
+    if (pagesToPrint) onPrint(pagesToPrint);
+  };
 
   const preparing = state.phase === "preparing";
   // The kit's Dialog hears Escape through the handler it was first given, so the one it gets never changes: it asks here.
@@ -78,7 +85,7 @@ export function PrintDialog({ page, pages, state, onPrint, onCancel, onClose, on
         <Radio name={RADIO_NAME} checked={kind === "current"} onChange={() => setKind("current")} label="Current page" sub={`Page ${page}`} />
         <div class="print-range">
           <Radio name={RADIO_NAME} checked={kind === "range"} onChange={() => setKind("range")} label="Pages" />
-          <Field ariaLabel="Page range" placeholder="e.g. 3-7" value={text} error={rangeError} onEnter={kind === "range" ? print : undefined}
+          <Field ariaLabel="Page range" placeholder="e.g. 3-7" value={text} error={rangeError} onEnter={kind === "range" ? () => { if (currentKind.current === "range") print(); } : undefined}
             onInput={(v) => { setText(v); setKind("range"); }} />
         </div>
       </div>

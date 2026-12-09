@@ -228,6 +228,22 @@ describe("two-finger long press on touch", () => {
     btn.remove();
   });
 
+  it("the lab going off while the fingers are down: no panel opens, and a later press goes through", async () => {
+    const pressed = vi.fn();
+    const btn = document.createElement("button");
+    document.body.appendChild(btn);
+    btn.addEventListener("click", pressed);
+    finger("pointerdown", 1, 580, 20);
+    finger("pointerdown", 2, 620, 24);
+    act(() => { labPoint.value = false; });
+    await settle();
+    await wait(40);
+    expect(pointPhase.value).toBe("off");
+    act(() => { btn.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true })); });
+    expect(pressed).toHaveBeenCalledTimes(1);
+    btn.remove();
+  });
+
   it("one finger, a finger that moves (a swipe), or a lift before the time do nothing", async () => {
     finger("pointerdown", 1, 100, 300);
     await wait(40);

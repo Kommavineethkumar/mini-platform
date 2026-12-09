@@ -121,6 +121,19 @@ describe("Ask from where it asked, through the page events", () => {
     S.settings.value = { ...DEFAULT_SETTINGS, labsAskWhere: false };
     expect(askCamera()).toBe(false);
   });
+
+  it("the switch going off while the Browser is open forgets the answers, and turning it on again does not bring them back", () => {
+    A.noteTaskAnswer(tabOf(tid), "https://meet.example.com", "camera", "allow");
+    A.noteOnceAnswer(tabOf(tid), "https://meet.example.com", "microphone");
+    expect(A.taskAnswersOf(tid)).toHaveLength(1);
+    expect(A.onceAnswersOf(tid)).toHaveLength(1);
+    S.settings.value = { ...DEFAULT_SETTINGS, labsAskWhere: false };
+    expect(A.taskAnswers.value).toEqual([]);
+    expect(A.onceAnswers.value).toEqual([]);
+    S.settings.value = { ...DEFAULT_SETTINGS, labsAskWhere: true };
+    expect(A.taskAnswers.value).toEqual([]);
+    expect(askCamera()).toBe(false);
+  });
 });
 
 describe("remembered answers for a request that covers several permissions", () => {

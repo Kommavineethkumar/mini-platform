@@ -146,6 +146,14 @@ describe("STA-08: blocked by an organisation's policy or the agent's mode", () =
     expect(w.details).toBe("Policy: agent.domains");
   });
 
+  it("names the text-from-web-pages rule when the host refuses a stained send", () => {
+    const said = "Your organization's policy doesn't let the agent send text from a web page.";
+    const w = denialWords({ kind: "policy", policy: "agent.stain", said }, { orgId: "o1", orgNameOf: acme });
+    expect(w.happened).toBe(`${said} This is Acme’s policy for Agent, text from web pages.`);
+    expect(w.todo).toBe("If you think it’s wrong, ask Acme.");
+    expect(w.details).toBe("Policy: agent.stain");
+  });
+
   it("puts an action id from the host into Details, never into the sentence", () => {
     const w = denialWords({ kind: "policy", policy: "agent.highRisk", said: "Your organization's policy blocks notes.delete.v1.", action: "notes.delete.v1" }, { orgId: "o1", orgNameOf: acme });
     expect(w.happened).toBe("Acme’s policy for Agent, high-risk actions does not allow this.");

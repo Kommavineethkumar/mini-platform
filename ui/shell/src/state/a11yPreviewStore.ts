@@ -12,9 +12,10 @@ import {
 } from "./appearance";
 import {
   CVD_MATRICES, PREVIEW_MS, PUT_BACK_MS, changedFields, describeChanges, feMatrix, flattenLayers, hasKeepable, keepable,
-  parseDuration, parsePx, ratioOver, readColor, type A11yField, type A11yMeasures, type A11ySettings, type Vision,
+  parseBlur, parseColourPct, parseDuration, parsePx, ratioOver, readColor, type A11yField, type A11yMeasures, type A11ySettings, type Vision,
 } from "./a11yPreview";
 import { announce } from "./announce";
+import { labA11yPreview } from "./labSignals";
 import { toast } from "./store";
 
 export interface A11yPreviewState {
@@ -105,6 +106,29 @@ export function paintA11y(shown: A11ySettings, next: A11ySettings, doc: Document
   if (ch.has("vision")) paintVision(next.vision, doc);
 }
 
+/** Paint every field of `s`, not only the ones that changed: the shell as `s` says it should look. */
+function paintAll(s: A11ySettings, doc: Document | undefined = deps.doc()): void {
+  applyTextSize(s.textSize, doc);
+  applyMotion(s.motion, doc);
+  applyAppearance(accentPref.peek(), densityPref.peek(), s.transparency, doc, s.contrast);
+  applyAccessAttrs(s.targets, s.filter, doc);
+  paintVision(s.vision, doc);
+}
+
+// Other setters (an accent or density choice, a sync from another window) redraw <html> from the kept settings, which would
+// wipe a preview that is still standing. Draw the draft again once they are done.
+let repaintQueued = false;
+function repaintDraft() {
+  if (repaintQueued) return;
+  repaintQueued = true;
+  queueMicrotask(() => {
+    repaintQueued = false;
+    const cur = a11yPreview.peek();
+    if (cur) paintAll(cur.draft);
+  });
+}
+for (const s of [accentPref, densityPref, transparencyPref, contrastPref, targetsPref, colorFilterPref]) s.subscribe(repaintDraft);
+
 // ---------------------------------------------------------------- the preview
 function armPreview() {
   if (previewTimer) deps.clearTimer(previewTimer);
@@ -136,7 +160,8 @@ export function putBackPreview(why: "asked" | "timeout" | "left" = "asked"): boo
   const cur = a11yPreview.peek();
   if (!cur) return false;
   disarmPreview();
-  paintA11y(cur.draft, cur.from);
+  // What is kept now, not what was kept when the preview began: a choice made meanwhile (another window, a sync) stays.
+  paintAll(committedA11y());
   a11yPreview.value = null;
   if (why === "timeout") toast("The accessibility preview put itself back. Nothing was kept.", { icon: "history" });
   else if (why === "asked") announce("Put back. Nothing was kept.");
@@ -190,6 +215,14 @@ export function putBackApplied(): boolean {
   return true;
 }
 
+/** Turning the lab off ends a preview and forgets the one step back: those plain rows never offer it, and it would undo later choices. */
+labA11yPreview.subscribe((on) => {
+  if (on) return;
+  putBackPreview("left");
+  if (appliedTimer) { deps.clearTimer(appliedTimer); appliedTimer = null; }
+  a11yApplied.value = null;
+});
+
 // ---------------------------------------------------------------- measuring the real UI
 /** The colour behind `el`: its background and its ancestors', flattened onto the page's own light or dark base. */
 export function backgroundBehind(el: Element): [number, number, number] {
@@ -206,7 +239,8 @@ export function backgroundBehind(el: Element): [number, number, number] {
 
 /**
  * The numbers on a sample of the real UI: `[data-m="text"]` (body text), `[data-m="muted"]` (secondary text),
- * `[data-m="hair"]` (an element with a hairline border) and `[data-m="target"]` (a button), plus the root's --dur-base.
+ * `[data-m="hair"]` (an element with a hairline border) and `[data-m="target"]` (a button), `[data-m="glass"]` (a surface
+ * drawn with the menu material: its fill opacity and backdrop blur), plus the root's --dur-base and colour filter.
  */
 export function measureA11ySample(root: HTMLElement): A11yMeasures {
   const q = (m: string): HTMLElement | null => { const sel = `[data-m="${m}"]`; return root.matches?.(sel) ? root : root.querySelector<HTMLElement>(sel); };
@@ -220,8 +254,19 @@ export function measureA11ySample(root: HTMLElement): A11yMeasures {
   const target = q("target");
   const h = target?.getBoundingClientRect().height;
   if (h && h > 0) out.targetPx = h;
+  const glass = q("glass");
+  if (glass) {
+    const cs = getComputedStyle(glass);
+    const fill = readColor(cs.backgroundColor);
+    if (fill) out.glassPct = fill.alpha * 100;
+    out.blurPx = parseBlur(cs.getPropertyValue("backdrop-filter") || cs.getPropertyValue("-webkit-backdrop-filter"));
+  }
   const docEl = root.ownerDocument?.documentElement;
-  if (docEl) out.durMs = parseDuration(getComputedStyle(docEl).getPropertyValue("--dur-base"));
+  if (docEl) {
+    const cs = getComputedStyle(docEl);
+    out.durMs = parseDuration(cs.getPropertyValue("--dur-base"));
+    out.colourPct = parseColourPct(cs.getPropertyValue("filter"));
+  }
   return out;
 }
 

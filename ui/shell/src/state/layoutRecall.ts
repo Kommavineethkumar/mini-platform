@@ -110,7 +110,8 @@ export function captureRecall(l: ShellLayout, o: { maxCols: Mode; now: number; w
 /** Drop entries past the 90 days (counted from when they were last seen) and anything over the cap. Oldest first. */
 export function pruneRecall(r: RecallRecord, now: number): RecallRecord {
   const cutoff = now - RECALL_DAYS * DAY;
-  const kept = r.entries.filter((e) => e.until >= cutoff);
+  // An entry dated more than a day ahead (a clock that was wrong, or a hand-edited store) would never age out: dropped too.
+  const kept = r.entries.filter((e) => e.until >= cutoff && e.at <= now + DAY);
   const capped = kept.length > RECALL_MAX ? kept.slice(-RECALL_MAX) : kept;
   return capped.length === r.entries.length ? r : { entries: capped };
 }

@@ -99,8 +99,12 @@ function RestoreReceiptReview({ account, proof, stale, freshUntil, generatedAt, 
   onExpired(): void; onRecorded(): void;
 }) {
   const [opened, setOpened] = useState(false);
-  const [text, setText] = useState("");
-  const [review, setReview] = useState<api.RestoreReceipt>();
+  const [text, paintText] = useState("");
+  const [review, paintReview] = useState<api.RestoreReceipt>();
+  const currentText = useRef("");
+  const currentReview = useRef<api.RestoreReceipt>();
+  const setText = (next: string) => { currentText.current = next; paintText(next); };
+  const setReview = (next?: api.RestoreReceipt) => { currentReview.current = next; paintReview(next); };
   const [error, setError] = useState<string>();
   const [notice, setNotice] = useState<string>();
   const [saving, setSaving] = useState(false);
@@ -112,7 +116,8 @@ function RestoreReceiptReview({ account, proof, stale, freshUntil, generatedAt, 
   const reset = () => { setText(""); setReview(undefined); setError(undefined); };
   const preview = () => {
     setError(undefined); setNotice(undefined);
-    try { setReview(parseReceipt(text)); }
+    if (inFlight.current || !currentText.current.trim()) return;
+    try { setReview(parseReceipt(currentText.current)); }
     catch { setReview(undefined); setError("Use a supported restore receipt containing only the version, backup identity, tested binary, time, outcome and checks."); }
   };
   const wrongBackup = review && (review.backupId !== proof.currentBackupId
@@ -120,7 +125,7 @@ function RestoreReceiptReview({ account, proof, stale, freshUntil, generatedAt, 
   const recordedInHealth = recheckAfter > 0 && !waitingForNewReport && !stale && !refreshing
     && !!review && matchesRecordedReceipt(proof, review);
   const record = async () => {
-    if (!review || wrongBackup || stale || refreshing || waitingForNewReport || recordedInHealth || inFlight.current) return;
+    if (!review || currentReview.current !== review || wrongBackup || stale || refreshing || waitingForNewReport || recordedInHealth || inFlight.current) return;
     // A suspended frame can delay its expiry timer until after an operator clicks.
     if (Date.now() >= freshUntil) {
       onExpired();
@@ -165,7 +170,7 @@ function RestoreReceiptReview({ account, proof, stale, freshUntil, generatedAt, 
           onInput={(e) => { setText(e.currentTarget.value); setReview(undefined); setError(undefined); }} />
       </label>
       <Button size="sm" disabled={!text.trim() || saving} onClick={preview}>Preview receipt</Button>
-      <Button size="sm" kind="ghost" disabled={saving} onClick={() => { reset(); setOpened(false); }}>Cancel receipt</Button>
+      <Button size="sm" kind="ghost" disabled={saving} onClick={() => { if (!inFlight.current) { reset(); setOpened(false); } }}>Cancel receipt</Button>
       {review && <section aria-label="Restore receipt preview">
         <p>{review.outcome === "passed" ? "Passed" : "Failed"} on {new Date(review.checkedAt).toLocaleString()}</p>
         <p>Backup: <code>{review.backupId}</code></p>

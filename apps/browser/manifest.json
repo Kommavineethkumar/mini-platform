@@ -1988,7 +1988,7 @@
     },
     {
       "id": "condense",
-      "reason": "Shorten an article in Reader when you pinch it (Labs). Only the shortening reaches your model, and only when you ask."
+      "reason": "Shorten an article in Reader when you pinch it, or rewrite it for you when you ask (Labs). Only the article reaches your model, and only when you ask."
     },
     {
       "id": "storage.kv",
@@ -2127,6 +2127,13 @@
       "type": "boolean",
       "title": "Labs: X-ray",
       "description": "Site information lists the other sites this page sent requests to, with counts. Only sites and counts, kept in memory while the page is open. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsRewrite",
+      "type": "boolean",
+      "title": "Labs: The web, rewritten for you",
+      "description": "In Reader, ask Mini to rewrite the article shorter, plainer or for a goal you type. Every sentence points to the passage it came from, what it left out is listed and can be put back, and anything it can't find in the page is not shown as fact. Uses your model the way Pinch to shorten does, or the page's own sentences on this device when there is no model. Never on a private tab, and nothing is saved. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

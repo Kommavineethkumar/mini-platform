@@ -51,10 +51,25 @@ const SR = { position: "absolute", width: 1, height: 1, overflow: "hidden", clip
 const FIRST = 6;
 
 /** Home, for every member: what the organisation's published policy sets, as sentences. */
-export function PolicyYouCanRead({ policies, orgName }: { policies: Record<string, PublishedArea | null | undefined> | undefined; orgName: string }) {
+export function PolicyYouCanRead({ policies, orgName, failed = false, loading = false, onRetry }: {
+  policies: Record<string, PublishedArea | null | undefined> | undefined;
+  orgName: string;
+  /** The policy could not be loaded: say so, with a way to try again, instead of showing nothing. */
+  failed?: boolean;
+  loading?: boolean;
+  onRetry?: () => void;
+}) {
   const [defaults, setDefaults] = useState(false);
   const [all, setAll] = useState(false);
-  if (!policies) return null;
+  if (!policies) {
+    if (!failed) return null;
+    return (
+      <Section title="What your organisation sets">
+        <div role="alert" style={TEXT}>Portal could not load what {orgName} sets, so it is not shown here. The rules still apply.</div>
+        {onRetry && <div><Button size="sm" disabled={loading} onClick={onRetry}>{loading ? "Trying…" : "Try again"}</Button></div>}
+      </Section>
+    );
+  }
   const readings = readPublished(policies, defaults);
   const count = readings.reduce((n, r) => n + r.sentences.length, 0);
   const rows = readings.flatMap((r) => r.sentences.map((s) => ({ r, s })));

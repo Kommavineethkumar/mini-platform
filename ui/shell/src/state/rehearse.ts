@@ -119,7 +119,7 @@ export interface Ghost {
 }
 
 /** A rehearsal: where the hand walks (none for a step done by a key) and what appears, plus the keys it shows. */
-export interface Rehearsal { path: Pt[]; ghosts: Ghost[]; keys?: string }
+export interface Rehearsal { path: Pt[]; ghosts: Ghost[]; keys?: string; /** Said in words when the real control is not on screen, so the hand points at nothing. */ note?: string }
 
 /** What the frame drew, as boxes on screen. Any may be missing (a frame with no sidebar, no panes yet). */
 export interface Scene {
@@ -171,10 +171,11 @@ export function rehearsalFor(id: StepId, s: Scene, keys?: string): Rehearsal {
       return { path: [], keys, ghosts: [{ kind: "panel", box: panel, label: "Look", rows: 3, delay: 0 }, { kind: "switch", box: sw, label: "Accent", delay: 0.22 }] };
     }
     case "agent": {
-      const target = s.agentButton ? centre(s.agentButton) : { x: st.x + 24, y: st.y + 24 };
       const right: Box = { x: st.x + st.w * 0.55, y: st.y, w: st.w * 0.45, h: st.h };
       const ask: Box = { x: right.x + 20, y: right.y + right.h - 96, w: Math.max(0, right.w - 40), h: 44 };
-      return { path: [s.from, target], ghosts: [{ kind: "pane", box: inset(right, 4), label: "Agent", rows: 2, delay: 0 }, { kind: "bubble", box: ask, label: "Sum up this page for me", delay: 0.3 }] };
+      // No Agent button on screen (a collapsed sidebar, a narrow window): no hand to nowhere, just where it opens.
+      const note = s.agentButton ? undefined : "The Agent's button is not on screen here, so only where it opens is shown.";
+      return { path: s.agentButton ? [s.from, centre(s.agentButton)] : [], note, ghosts: [{ kind: "pane", box: inset(right, 4), label: "Agent", rows: 2, delay: 0 }, { kind: "bubble", box: ask, label: "Sum up this page for me", delay: 0.3 }] };
     }
     case "labs": {
       const card: Box = { x: st.x + st.w / 2 - 170, y: st.y + st.h / 2 - 60, w: 340, h: 120 };

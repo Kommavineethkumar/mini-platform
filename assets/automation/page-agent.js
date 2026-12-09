@@ -1526,6 +1526,8 @@
     } else if (e.key === 'Alt') holdEnd();
   }
   function onHoldBlur(e) { if (e.target === globalThis || e.target === document) holdEnd(); }
+  // A hidden page never sees the key-up, so hiding it ends the hold just as losing focus does.
+  function onHoldHidden() { if (document.visibilityState === 'hidden') holdEnd(); }
   function armHold(on) {
     if (on === xrayHold.armed) return;
     xrayHold.armed = on;
@@ -1533,6 +1535,7 @@
     globalThis[add]('keydown', onHoldKey, true);
     globalThis[add]('keyup', onHoldKey, true);
     globalThis[add]('blur', onHoldBlur, true);
+    document[add]('visibilitychange', onHoldHidden, true);
     if (!on) holdEnd();
   }
   // Ask from where it asked (Labs). Only trusted presses count, read in this world, so the page can neither see the

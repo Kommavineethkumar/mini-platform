@@ -52,6 +52,8 @@ export function ReaderView({ article, prefs, gather, onOpenPage, zoom }: { artic
   // Pinch to shorten: a new article starts in full. The text sent is the article's blocks; your highlights are kept word for word.
   const [level, setLevel] = useState<ZoomLevel>("full");
   useEffect(() => setLevel("full"), [article.url]);
+  // Turning the lab off leaves the article in full; turning it on again starts in full too.
+  useEffect(() => { if (!zoom) setLevel("full"); }, [!!zoom]);
   const plain = useMemo(() => article.blocks.map((b) => b.text).join("\n\n"), [article.blocks]);
   const keep = useMemo(() => items.flatMap((h) => h.parts.map((p) => p.text)), [items]);
   const blocks = article.blocks.map((b, i) => {
@@ -72,7 +74,7 @@ export function ReaderView({ article, prefs, gather, onOpenPage, zoom }: { artic
           <>
             <div class="reader-zoom"><ZoomControl level={level} onLevel={setLevel} label="Article length" /></div>
             <ZoomRegion level={level} onLevel={setLevel} condenser={zoom.condenser} label="Article" target={scroller}>
-              <Condensed text={plain} kind="article" keep={keep} locked={zoom.private} lockedNote="This is a private tab. Shorten it with your model anyway?">{blocks}</Condensed>
+              <Condensed key={article.url} text={plain} kind="article" keep={keep} locked={zoom.private} lockedNote="This is a private tab. Shorten it with your model anyway?">{blocks}</Condensed>
             </ZoomRegion>
           </>
         ) : blocks}
@@ -84,7 +86,8 @@ export function ReaderView({ article, prefs, gather, onOpenPage, zoom }: { artic
   );
 }
 
-export function ReaderControls({ prefs, onChange, onAsk, typeset }: { prefs: ReaderPrefs; onChange(p: ReaderPrefs): void; onAsk(): void; typeset?: boolean }) {
+/** `onRewrite` (Labs, The web, rewritten for you): offered only when the switch is on and the tab isn't private. */
+export function ReaderControls({ prefs, onChange, onAsk, typeset, onRewrite }: { prefs: ReaderPrefs; onChange(p: ReaderPrefs): void; onAsk(): void; typeset?: boolean; onRewrite?(): void }) {
   const sw = (theme: ReaderPrefs["theme"], bg: string, label: string) => (
     <button type="button" class="swatch" aria-label={label} aria-pressed={prefs.theme === theme} style={{ background: bg }} onClick={() => onChange({ ...prefs, theme })} />
   );
@@ -99,6 +102,7 @@ export function ReaderControls({ prefs, onChange, onAsk, typeset }: { prefs: Rea
       </div>
       <div style={{ display: "flex", gap: "var(--sp-25)" }}>{sw("light", "#ffffff", "Light")}{sw("sepia", "#f4ecd8", "Sepia")}{sw("dark", "#17171a", "Dark")}</div>
       {typeset && <Checkbox label="Justify text" sub="Hyphenated, where the page says its language" checked={prefs.justify !== false} onChange={(justify) => onChange({ ...prefs, justify })} />}
+      {onRewrite && <Button size="sm" icon="wand" onClick={onRewrite}>Rewrite it for me</Button>}
       <Button size="sm" icon="agent" onClick={onAsk}>Ask the agent about this article</Button>
     </div>
   );

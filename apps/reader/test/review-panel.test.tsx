@@ -86,6 +86,25 @@ describe("review panel", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it("sends the current new comment once without changing its original selected passage", async () => {
+    const { c, request } = client();
+    let excerpt = "two percent";
+    await act(() => render(<ReviewPanel {...base} client={c} active={active()} selection={() => excerpt} />, host));
+    const box = must(host.querySelector<HTMLTextAreaElement>("#note-body"));
+    const form = must(box.form);
+    await type(box, "Old wording");
+    excerpt = "after the fix";
+    await act(() => {
+      box.value = "Final wording";
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+    const posts = request.mock.calls.filter(([, method]) => method === "POST");
+    expect(posts).toHaveLength(1);
+    expect(posts[0]?.[3]).toMatchObject({ revision: 1, contentHash: "abc", page: 2, body: "Final wording", quote: "two percent" });
+  });
+
   it("quotes the passage picked in the document, tied to the revision and hash on screen", async () => {
     const { c, request } = client();
     await act(async () => { render(<ReviewPanel {...base} client={c} active={active()} selection={() => "two percent"} />, host); });

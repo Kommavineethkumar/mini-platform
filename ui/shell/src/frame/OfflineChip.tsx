@@ -14,7 +14,9 @@ import "./offlineChip.css";
 const WIDTH = 340;
 
 export function OfflineChip() {
-  useEffect(() => { wireOffline(); }, []);
+  const lab = labPremended.value;
+  // With the lab off nothing follows the network; turning it off stops the listeners and forgets the state.
+  useEffect(() => (lab ? wireOffline() : undefined), [lab]);
   const since = offlineSince.value;
   const org = offlineOrg.value;
   const on = labPremended.value && since != null;

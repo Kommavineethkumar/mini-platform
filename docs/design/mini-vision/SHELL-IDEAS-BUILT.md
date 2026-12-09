@@ -102,6 +102,30 @@ shell test suite.
 - Code: ui/shell/src/state/deskTape.ts, deskTapeStore.ts, frame/DeskTape.tsx, frame/sidebar/Tape.tsx, frame/tapeCommands.ts,
   pages/settings/PrivacyTape.tsx.
 
+## Fork the moment, desk scope (`frontier.html#fork-moment`, `shell.html#rewind-desk`, CRITIQUE "Time travel")
+- Switch: Settings › Labs › Fork the moment (`labs.fork`), off by default. It reads only Tape's record, so it also needs
+  Tape (`labs.tape`) on; while Tape is off its Labs row says "Needs Tape on too, which is off, so it does nothing yet"
+  (`Lab.alsoNeeds`, `labWaitsOn`). It records nothing of its own.
+- Rewind the desk gets "Fork from here" under the scrubber (off for "The desk now" and for a moment whose panes were all
+  private). It opens a new Room named "Fork of <room> at <time>" (the room the moment stood in, else "the desk"), laid out
+  at the moment's split, with fresh views: a page reopens at its address (the Browser's `url` param), a core page as it
+  was, anything else as it is now (its current saved version). A private pane, or one from while Mini was locked or
+  Presenting, stays empty, and so does an app that is not installed. Params that could start something (replay, resume,
+  autorun and the like) are dropped, so no agent step is run again and nothing is replayed. Replay is untouched.
+- The desk you are on is left as it is: its room is saved as it is, its views are parked (not closed), one undo step goes
+  back. From no room, the desk's arrangement is kept with the fork so the branch can draw it and go back to it.
+- Rooms shows the branch while you are in a fork you have not kept: the desk you left and the fork side by side as two
+  small screens, how each pane came back, the note of each pane that could not be put back, and Keep fork, Back and Close
+  fork (Close goes back first, then deletes the fork with the usual ten-second Undo). A kept fork is an ordinary room whose
+  row still says where it came from. Each pane that opened as it is now wears "As it is now" in its header; an empty column
+  says why it is empty.
+- Missing: the run and everything scopes (an agent-log prefix: CRITIQUE's "moment" needs an append-only agent log, which
+  Mini does not keep), scroll and selection inside a pane, the address's query (the tape never keeps it), archived copies of
+  pages, palette commands for Keep and Close, and the notes on a pack frame's own pane heads.
+- Code: ui/shell/src/state/forkMoment.ts, forkMomentStore.ts, frame/ForkBranch.tsx, frame/forkBranch.css; `openNewRoom` in
+  state/roomsStore.ts, `Room.fork` in state/rooms.ts; "Fork from here" in frame/DeskTape.tsx. Tests forkMoment.test.ts,
+  forkMomentStore.test.ts, frame/forkBranch.ui.test.ts.
+
 ## Shortcuts page and the Hyper key (`settings.html#hyper`, SET-04)
 - Settings › Shortcuts is on by default: every action in the bar's catalog by area, Find an action, Record with conflicts
   resolved while you press (Move it here with Undo, or Pick another), reset one or all. Keys live in core setting
@@ -453,7 +477,9 @@ Dry-run the past; this builds its readable half (the sentences that Dry-run the 
 - Not built: the hub's dot-grid of who a change reaches and the 30-day replay (that is Dry-run the past), sentences that compile
   back to rules (the form stays the editor), the same reading in the shell's own Settings (Settings › Accounts and the locked rows
   could show these sentences, but the table lives in the Portal app; sharing it would mean moving it to ui/kit), and wording for
-  per-app org settings (App settings). Not yet looked at in a running Mini.
+  per-app org settings (App settings). Seen in a running Mini against a throwaway portal (tools/e2e/labs-app-misc.e2e.mjs):
+  off shows no sentences; on, Home says what the organisation sets and the admin's editor rewrites as fields change
+  without sending anything; off again removes them. The member-only view was not seen live.
 - Code: apps/portal/src/policyRead.ts, sections/PolicyRead.tsx, wired in sections/Home.tsx and sections/Policies.tsx; manifest
   setting in apps/portal/manifest.json; Labs entry in ui/shell/src/state/labs.ts (`PORTAL_APP`), search words in
   pages/settings/search.ts. Tests: apps/portal/src/policyRead.test.ts, policyread-ui.test.tsx, ui/shell/src/state/labs.ui.test.ts.
@@ -583,8 +609,10 @@ as before (tested against the old text and markup, with Pre-mended on and off).
 - Not built: the hub's agent-proposed multi-line plans (accept line by line with Tab, "Run accepted"); suggestions in the
   Editor's terminal pane and in agent tasks; feeding a selection via Ask Agent into the next suggestion; per-shell PowerShell
   rules beyond a few; a setting to remap accept; word-by-word accept. Terminal has no private-session idea, so there is no
-  private case to hide history from (history stays on this device either way). Not yet looked at in a running Mini (happy-dom
-  tests run the real xterm and pane; the browser suites in test/*.browser.cjs were not run).
+  private case to hide history from (history stays on this device either way). Seen in a running Mini (tools/e2e/labs-app-misc.e2e.mjs): no
+  suggestion while off; on, a grey suggestion with its reason, Right arrow takes it and nothing runs until Enter; off
+  again removes it; a command run in the session is offered again and said to be from history. The destructive-command
+  warning is covered by tests only; test/*.browser.cjs were not run.
 - Code: apps/terminal/src/copilot.ts (catalogue, tokenizer, `riskOf`, `explain`, `suggest`, `copilotView`), copilotOverlay.ts
   (drawing; text only, never markup), live.ts (`refreshCopilot`, → in `input`), linetrack.ts (`current`), settings.ts and
   manifest.json (`labsCopilot`), App.tsx (`copilotHistory` hook), the `.copilot` rules in styles.css. Tests:
@@ -615,7 +643,8 @@ as before (tested against the old text and markup, with Pre-mended on and off).
   Capital's numbers are marked private. Capital has no in-app "hide numbers" mode to honour.
 - Not built: a Sentences/Numbers switch or hiding the table in a narrow pane (the sentences simply sit above the table); a
   sentence in the widgets (they are private); comparing more than the week before; other languages (the templates are
-  English). Not yet looked at in a running Mini.
+  English). Seen in a running Mini (tools/e2e/labs-app-misc.e2e.mjs): off shows figures only; on, a sentence above the
+  figures whose number opens what it rests on; off again removes it.
 - Code: apps/capital/src/sentences.ts (pure rules and templates), src/PlainSentences.tsx, PatternsView.tsx (`data-ref` rows and
   the lit row), App.tsx (setting followed live), the `.cw-*` rules in src/styles.css, manifest `settings`. Tests:
   test/sentences.test.ts, test/ui.sentences.test.tsx.
@@ -647,7 +676,10 @@ this build puts the value in words and in one safe write.
 - Not built: check-ins as buoys and the horizontal layout of the hub sketch; the "next two islands" compact form for a
   narrow pane (the pane layout stacks the list above the river instead); a week of rivers; Focus and Capital times in the
   river (they stay in Day/Week); choosing a block length other than an hour; touch long-press drag (pick + Plan here works
-  on touch). Not looked at in a running Mini (happy-dom tests only).
+  on touch). Seen in a running Mini (tools/e2e/labs-app-misc.e2e.mjs, a personal workspace): off, on, stones, free time
+  in words, Plan here, Undo, off again; and in a team workspace of a throwaway Portal, where the planned block is an
+  Only me block and Undo takes it back. Not seen live: the narrowing, and the drag (the script uses pick + Plan here). On a local schedule the hint says "a block on this schedule, which stays on this
+  device", since there is no Only me room there. A stretch shorter than 15 minutes offers no Plan here.
 - Code: apps/schedule/src/river.ts (window, open water, narrows, words, `planSpan`, `taskBlock`, `planTarget`,
   `riverTasks`), RiverView.tsx, App.tsx (the River view, `planTask`, `undoPlanned`), manifest.json (`labsRiver`), the
   `.river-*` rules in styles.css; ui/shell/src/state/labs.ts and pages/settings/search.ts. Tests:
@@ -886,8 +918,9 @@ sentence and keeps every number one press away.
   reduced motion setting. Forced colours draw creatures in system colours.
 - Not built: the drain (drag to suspend or quit) and press-and-hold to throttle from the hub sketch, on purpose: the app
   has no such actions and this build adds none; a learned per-part "usual" from a week of history (it uses shipped
-  defaults and says so); the one-second test; the three-creature compact sidebar form. No network, no model. Not looked
-  at in a running Mini (happy-dom tests only).
+  defaults and says so); the one-second test; the three-creature compact sidebar form. No network, no model. Seen in a
+  running Mini (tools/e2e/labs-app-misc.e2e.mjs): off, the pond with its List and Numbers, off again. With the
+  system asking for reduced motion, nothing in the pond animates and the ripples are gone.
 - Code: apps/sysmon/src/core/pond.ts (`pondLab`, `pondOf`, thresholds and words), ui/Pond.tsx (`PondSection`, picture,
   list, `CreatureDetail`), ui/Diagnostics.tsx (the view switch and the focused row), ui/App.tsx, main.tsx, manifest.json
   (`labsPond`), the `.pond*` rules in styles.css; ui/shell/src/state/labs.ts and pages/settings/search.ts. Tests:
@@ -1025,7 +1058,8 @@ sentence and keeps every number one press away.
 ## The org at a glance (`portal.html#floor`; CRITIQUE row 3/2/2: Gather.town, Teams Org Insights, Datadog service map)
 
 Labs id `floor`, the Portal app's own setting `labsFloor`, off by default (it reads only existing Portal routes, but has not been
-looked at against a real portal with a few hundred people yet).
+looked at against a real portal with a few hundred people yet). Seen in a running Mini against a throwaway portal with one
+admin and one team (tools/e2e/labs-app-misc.e2e.mjs): off shows Numbers only; on, the plan, List and Numbers; off again.
 
 - Where: for admins and approvers, Portal › Overview opens on the plan, with Floor plan / List / Numbers in the header; Numbers is
   the Overview as it was. Everyone else (members, developers, guests), who cannot open Overview, gets "<Org> at a glance" on
@@ -1126,3 +1160,109 @@ looked at against a real portal with a few hundred people yet).
   App.tsx (switch and mode), styles.css (`.sa*`), manifest.json (`labsSentenceApp`); `SIGNALS` exported from core/scaffold.ts so the
   words that chose the blueprint light its page. Shell: state/labs.ts, pages/settings/search.ts. Tests: apps/builder/test/
   sentenceApp.test.ts, sentenceApp.ui.test.tsx, ui/shell/src/state/labs.ui.test.ts.
+
+## One surface (`apps.html#one-surface`; CRITIQUE row 3/5/2: Notion databases, Tana supertags, Obsidian Bases)
+- Switch: Settings › Labs › One surface (`labs.surface`), off by default. Core, because it spans apps. With it off, Notes and
+  Canvas behave exactly as before: the strip never shows and nothing is linked.
+- Built: Notes ↔ Canvas. Above an open note, "Put on a canvas" places the same note on the canvas open beside it (or opens
+  Canvas beside first) as a sticky, a live reference, not a copy. Edit it in either place and the other follows. The note
+  shows "Also on: Launch canvas" with "Open on Launch canvas"; a selected linked sticky shows "Also on: Notes" with "Open in
+  Notes". "Make a separate copy" in either place breaks the link and keeps both texts as they are.
+- Deleting never deletes elsewhere, and says so first: Notes' delete dialog says "It stays on Launch canvas, which no longer
+  follows this note." and the toast "Note moved to Trash. Still on Launch canvas."; deleting a linked sticky says "Removed from
+  this board only. It is still in Notes, which no longer follows this sticky."
+- How: the shell keeps which items are one object (keyed by a stable `obj_` id, with a revision per object and per place) in
+  this device's storage; each app keeps its own item as always and follows the object's text with a three-way merge, so a
+  change made in one place is never overwritten by an older one from the other, and the note or sticky being typed in is
+  left alone until it is saved. Text longer than a sticky holds (4000 characters) is refused, never cut. No new network calls,
+  no manifest change, nothing from the Rust host, and nothing an agent can call (the shell → app commands are shell-only).
+- Rules held in code: only notes and boards on this device take part (a team note or team board would carry the other app's
+  words to the team); not a view-only note or board, Trash, a conflict, a copy of a board or a full canvas, each refused in
+  words. Only the app that has an item in an object can change, open from or leave it, and the shell takes the app from the
+  sending frame, never from the message. Turning the lab off forgets every link.
+- Bridge: app → shell `surface.hello / put / edit / seen / unlink / open`, shell → app commands `surface.state` and
+  `surface.take` (CONTRACT § 5 "One surface").
+- Missing: the Team board as the third view ("Put on a board", a card whose column follows a status), dragging a note across
+  panes to place it, putting a sticky into Notes from the Canvas side, team workspaces and boards, keeping the link through
+  an Undo of a delete on the canvas (Undo brings the sticky back unlinked), links that survive turning the lab off, an agent
+  edit to a linked note reaching the canvas before Notes is next open, and a look in a running Mini.
+- Code: sdk/types/oneSurface.ts; sdk/js/src/oneSurface.ts (`mini.surface`); ui/shell/src/state/oneSurface.ts (pure),
+  state/oneSurfaceStore.ts (wired in frame/Frame.tsx), state/bridgeMsg.ts; apps/notes/src/surface.ts and App.tsx;
+  apps/canvas/src/surface.ts and App.tsx. Tests: sdk/js/test/oneSurface.test.ts, state/oneSurface.test.ts,
+  state/oneSurfaceStore.ui.test.ts, apps/notes/test/surface*.ts(x), apps/canvas/test/surface*.ts(x).
+
+## Moldable by talking (apps hub, Labs `moldtalk`, Moldable's own `labsMoldTalk`, off by default)
+
+CRITIQUE row 3/4/2 ("Claude Artifacts, Replit/Lovable, Retool AI. Accept-per-hunk diff of a UI is new"). The honest home is the
+Moldable app's own views: a saved view (a tool) already turns a live object into a view spec, so a change to "the app's UI" is a
+change to that spec, previewed on the same value the Tools surface already previews.
+
+- Switch: Settings › Labs › Moldable by talking, which is Moldable's own manifest setting `labsMoldTalk` (`{kind:"app"}`, new
+  `MOLDABLE_APP` constant in ui/shell/src/state/labs.ts), off by default. main.tsx follows it live (`mini.on("settings")`).
+- Where: Moldable › Tools, under a view's preview: "Say what to change", with up to three suggestions built from the view's own
+  columns. A request such as "Put the due date first and make overdue rows red" becomes one proposed change per part (here a
+  Layout change and a Style change). Each shows a one-line summary and a small, still Before and After table of the part it
+  touches (a mark shows the rows it marks, a filter the rows it would hide). Accept and Reject are per change; nothing is saved
+  until a change is accepted. Pieces it could not use are listed with the reason ("no column in this view is called that",
+  "the view already looks like that", "none of the changes I know fits it") and the list of what it does understand.
+- Accepted changes are data on that one tool (`Tool.changes`, saved with the tool in storage.kv), applied in order to what its
+  `build` returns (core/session.ts `registerView`). "Changes made by talking" lists them with an Undo each; it stays visible with
+  the lab off, so an undo is always in reach. Changes survive Duplicate and redefining the view from Play.
+- What a change can be (core/molds.ts): move a column first or last, hide or rename a column, sort or group by a column, hide rows
+  or show only rows (a value in the table, overdue / before today, older than N days, over or under a number, "where X is Y"),
+  mark rows red, orange or green with a word beside the colour (colour is never the only sign; new `tone`/`note` on table rows,
+  drawn by BasicViews' `RowNote`), and show only the first N rows. Table views only; any other view says so.
+- Safety: the rules are local and fixed: no model, no network, no new capability, and no agent involvement. A change is never
+  code: stored changes are checked against the known shapes (`cleanChanges`) and anything else is dropped, so nothing in a stored
+  change can run or reach another app's code or data. The Agent's tools and actions are unchanged.
+- Model path, not built: Moldable has no agent or model path today. Builder's (`agent.ask.v1`, read mode, dry run) would need
+  `actions.invoke` added to Moldable's manifest, a new permission for every install, so it was left for a decision. The proposal
+  format (`Change` with a `Mold`) is what a model would have to return, checked by the same `cleanChanges`.
+- Missing: true grouping with group headers (group is a sort that keeps equal rows together, and says so); bars-in-cells and other
+  cell styles from the hub's sketch; list, bars and tree views; the ⌘/Ctrl+Shift+K shortcut; the chat docked in the Inspector pane.
+  Not looked at in a running Mini.
+- Code: apps/moldable/src/core/molds.ts (rules, apply, previews, checks), ui/MoldTalk.tsx (`MoldTalk`, `TalkedChanges`), ToolPreview,
+  ToolEditor, Tools, BasicViews (`RowNote`), core/views.ts (row `tone`/`note`), core/session.ts, services.ts (`Labs`), main.tsx,
+  manifest.json (`labsMoldTalk`); ui/shell/src/state/labs.ts, pages/settings/search.ts. Tests: apps/moldable/test/molds.test.ts,
+  test/ui-moldtalk.test.tsx, ui/shell/src/state/labs.ui.test.ts.
+
+## The web, rewritten for you (`frontier.html#rewritten-web`; CRITIQUE row 3/4/3: Arc Boosts, Safari Reader, Perplexity Pages)
+- Switch: Browser app setting `labsRewrite` (Settings › Labs › The web, rewritten for you), off by default. It lives entirely in
+  the Browser's Reader (plain and Typeset); no new app, store, permission or provider.
+- In Reader, "Rewrite for me" (a button at the page's corner, and "Rewrite it for me" in Reader settings) opens the rewrite in
+  front of the article. The person picks Shorter, Plainer or For a goal (and types the goal), then presses Rewrite; nothing is
+  sent before that press. "Show original" puts the untouched article back in one press ("Show rewrite" returns), Close forgets it.
+- The model path is exactly Pinch to shorten's: `mini.condense.text` (`condense/text`, the Browser's existing `condense`
+  capability) with the article's text blocks, level `short`, kind `article`. The host never takes instructions from an app, so a
+  goal never reaches the model: the sentences that match the goal's words go as `keep` (at most 20, the host keeps them word for
+  word) and the goal itself stays on the device. Plainer is always local: the host can shorten but not reword, and the view says so.
+- Grounding (`core/rewrite.ts` `ground`): every sentence of the model's answer is matched against the page's sentences (content
+  words with light stems, stop words out): the fewest sentences, at most three, holding at least 75% of its words, preferring the
+  ones after the last match. A sentence is not grounded when too few of its words are in the page, when a number in it is not in
+  its sources, or when it says "not" and its sources don't (or the other way round). Grounded sentences make the rewrite, each
+  with a mark (¶3) naming its source paragraph and a label quoting the source; hovering the sentence or focusing its mark lights
+  the source sentences in "The original" beside it (a strip at the bottom in a narrow pane). Sentences Mini can't ground are never
+  part of the rewrite: they sit, struck through, under "N sentences Mini couldn't find in the page", with why.
+- "What I dropped" lists the original passages no grounded sentence uses (consecutive sentences of one paragraph), each with why
+  ("Left out of the rewrite", "Not among the main points", "Doesn't mention ‘…’", "A long sentence (31 words)"), its paragraph
+  and its words, and a Restore that puts it back where it stood in the page (splitting a paragraph of the rewrite if need be),
+  marked "Restored from the original", with Drop again. A running line says how many of the page's words are shown.
+- No model: when the condense call fails (no model set up, an error), the same ask is made on this device and says so; for the rest
+  of the session only local rewrites are offered ("Try my model again" asks once more). The person can also tick "Only on this
+  device". Local modes only keep the page's own sentences: Shorter keeps about a third of the words by a centrality and position
+  score, Plainer keeps sentences of 25 words or fewer without stacked asides or many long words, For a goal keeps the sentences
+  that mention the goal's words (two of them once one would match most of the page), with the headings above what is kept.
+- Never on a private tab: the button only says "Mini never rewrites a private tab", nothing opens, and the store refuses to open or
+  run one even if asked (tested). Nothing is saved: the rewrite is in memory, keyed to Reader's own copy of the article, so a
+  reload, leaving Reader or another page forgets it; no storage is written (tested).
+- Defaults taken: grounding thresholds (75% coverage, three sources); the source mark shows paragraph numbers; local Shorter's
+  third. Not built: the hub's checklist and table shapes and its servings edit (marked edits need a model path that takes a task,
+  which `condense` deliberately doesn't); per-site shapes kept as rules; scroll sync with a source pane; the Reader app's PDF
+  Reading view (its only model path is handing a page to the Agent, which returns no text to ground). Grounding is lexical: a
+  faithful paraphrase in other words is set apart as unchecked rather than shown, which is the safe side. Not yet looked at in a
+  running Mini with a real model.
+- Code: apps/browser/src/core/rewrite.ts (sentences, grounding, local modes, `makeRewrite`, `withRestored`), src/rewrite.ts
+  (per-tab state in memory), ui/Rewrite.tsx, the `.rw-*` rules in ui/styles.css, ui/Main.tsx (the entry and the view),
+  ui/Reader.tsx (`onRewrite`); setting in core/types.ts, state.ts and manifest.json; Labs entry in ui/shell/src/state/labs.ts.
+  Tests: core/rewrite.test.ts, rewrite.test.ts, ui/Rewrite.test.tsx, ui/Main.rewrite.test.ts, settings.rewrite.test.ts,
+  ui/shell/src/state/labs.ui.test.ts.

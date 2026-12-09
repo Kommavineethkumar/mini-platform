@@ -77,6 +77,8 @@ const newId = (p: string) => `${p}${++seq}_${deps.now().toString(36)}`;
 const times = new Map<string, number[]>();
 const lastText = new Map<string, string>();
 const lastEvent = new Map<string, string>();
+/** Crossings being taken back right now. */
+const undoing = new Set<string>();
 /** Per output pane: the selection waiting to settle. */
 const settling = new Map<string, { text: string; timer: ReturnType<typeof setTimeout> }>();
 
@@ -122,7 +124,7 @@ export function pauseCable(id: string, paused: boolean): void {
 /** Unplug every cable and forget everything. */
 export function clearCables(): void {
   for (const s of settling.values()) clearTimeout(s.timer);
-  settling.clear(); times.clear(); lastText.clear(); lastEvent.clear();
+  settling.clear(); times.clear(); lastText.clear(); lastEvent.clear(); undoing.clear();
   batch(() => { cables.value = []; crossings.value = []; cablePick.value = null; cableBeads.value = {}; });
 }
 
@@ -165,8 +167,13 @@ export async function cross(c: Cable, raw: string): Promise<Crossing | null> {
 export async function undoCrossing(id: string): Promise<boolean> {
   const x = crossings.peek().find((c) => c.id === id);
   const c = x && cables.peek().find((k) => k.id === x.cable);
-  if (!x || !c || x.state !== "landed") return false;
-  const reply = await deps.call(c.to.item, "cable.undo", { text: x.text, port: c.to.port });
+  // One ask at a time: a second press while the app is still answering would be told "no longer there" and put the
+  // crossing back to landed, though the first press took it back.
+  if (!x || !c || x.state !== "landed" || undoing.has(id)) return false;
+  undoing.add(id);
+  let reply: FrameCommandReply;
+  try { reply = await deps.call(c.to.item, "cable.undo", { text: x.text, port: c.to.port }); }
+  finally { undoing.delete(id); }
   const out = replyOutcome(reply, deps.nameOf(c.to.app), true);
   if (!crossings.peek().some((k) => k.id === id)) return out.ok;
   crossings.value = out.ok ? markCrossing(crossings.peek(), id, "undone") : markCrossing(crossings.peek(), id, "landed", out.note);

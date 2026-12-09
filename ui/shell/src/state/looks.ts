@@ -7,7 +7,8 @@
 import { computed, signal } from "@preact/signals";
 import { getTextSize, onTextSize, setMotion, setTextSize, type MotionPref, type TextSize } from "@mini/kit";
 import { BUILTIN_LOOKS, accentPref, contrastPref, densityPref, saveLook, setAccent, setContrast, setDensity, setTransparency, transparencyPref, userLooks, type Look } from "./appearance";
-import { motionPref, setSidebarTint, setTheme, sidebarTint, themePref } from "./store";
+import { motionPref, setSidebarTint, sidebarTint, themePref } from "./store";
+import { switchTheme } from "./themeWipeShell";
 import { crossfade } from "./crossfade";
 import { saveSetting } from "../pages/settings/core";
 
@@ -43,7 +44,8 @@ export function applyLook(look: Fields): void {
   if (same(look, c)) return;
   // One fade for the whole Look (state/crossfade.ts), not one per setting.
   crossfade(() => {
-    if (look.theme !== c.theme) setTheme(look.theme);
+    // With the wipe lab on, a Look that changes the theme sweeps it in (a plain setTheme when the lab is off).
+    if (look.theme !== c.theme) switchTheme(look.theme);
     if (look.accent !== c.accent) setAccent(look.accent);
     if (look.density !== c.density) setDensity(look.density);
     if (look.textSize !== c.textSize) setTextSize(look.textSize);

@@ -657,8 +657,17 @@ pub fn vouch_on_request(state: &HostState, app_id: &str, args: &Value) -> MiniRe
         r.detail["card"] = serde_json::to_value(&card).map_err(|e| MiniError::internal(e.to_string()))?;
     }
     r.detail["stain"] = serde_json::to_value(&stain).map_err(|e| MiniError::internal(e.to_string()))?;
+    // Stain's own health check: how long the first vouch on a card took after the card was made (only the first counts).
+    let first_vouch = (old_stain.vouched.is_none() && stain.vouched.is_some() && r.detail.get(crate::stain_stats::VOUCH_MS_KEY).is_none() && crate::stain_stats::counts(&r))
+        .then(|| (now_ms() - r.created_at).max(0));
+    if let Some(ms) = first_vouch {
+        r.detail[crate::stain_stats::VOUCH_MS_KEY] = json!(ms);
+    }
     if !state.store.request_update(&r)? {
         return Err(MiniError::new(ErrorCode::Conflict, "That request just changed. Try again."));
+    }
+    if let Some(ms) = first_vouch {
+        crate::stain_stats::note_vouch_ms(state, ms, now_ms());
     }
     state.emit(Event::new("request.updated", json!({ "request": r })));
     Ok(json!({ "request": r.id, "note": note }))

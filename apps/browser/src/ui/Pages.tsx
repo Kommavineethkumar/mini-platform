@@ -63,34 +63,38 @@ function setStartersHidden(v: boolean) {
 function StartSearch({ onOpen, privateTab }: { onOpen(url: string): void; privateTab: boolean }) {
   const [text, setText] = useState("");
   const [scope, setScope] = useState<SearchScope>("web");
-  const pills = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const currentScope = useRef<SearchScope>("web");
+  const chooseScope = (next: SearchScope) => { currentScope.current = next; setScope(next); };
   const label = SEARCH_SCOPES.find((x) => x.value === scope)!.label;
   const submit = (e: Event) => {
     e.preventDefault();
-    const url = resolveStartInput(text, scope);
+    const url = resolveStartInput(input.current?.value ?? "", currentScope.current);
     if (url) onOpen(url);
   };
   const stepScope = (e: KeyboardEvent) => {
-    const i = SEARCH_SCOPES.findIndex((x) => x.value === scope);
+    const i = SEARCH_SCOPES.findIndex((x) => x.value === currentScope.current);
     const n = e.key === "ArrowRight" || e.key === "ArrowDown" ? (i + 1) % SEARCH_SCOPES.length : e.key === "ArrowLeft" || e.key === "ArrowUp" ? (i - 1 + SEARCH_SCOPES.length) % SEARCH_SCOPES.length : -1;
     if (n < 0) return;
     e.preventDefault();
-    setScope(SEARCH_SCOPES[n]!.value);
-    requestAnimationFrame(() => pills.current?.querySelectorAll<HTMLElement>('[role="radio"]')[n]?.focus());
+    const choice = SEARCH_SCOPES[n];
+    if (!choice) return;
+    chooseScope(choice.value);
+    (e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('[role="radio"]')[n]?.focus();
   };
   return (
     <div class="start-search-wrap">
       <form role="search" aria-label="Search or enter address" class={`start-search${privateTab ? " private" : ""}`} onSubmit={submit}>
         <span class="start-search-ic" aria-hidden="true"><Icon name={privateTab ? "eyeoff" : "search"} size={16} /></span>
-        <input type="text" name="q" value={text} aria-label="Search or enter address" autoComplete="off" spellcheck={false}
+        <input ref={input} type="text" name="q" value={text} aria-label="Search or enter address" autoComplete="off" spellcheck={false}
           placeholder={scope === "web" ? "Search or enter address" : `Search ${label} or enter address`}
           onInput={(e) => setText((e.target as HTMLInputElement).value)} />
         {text.trim() && <span class="start-kbd" aria-hidden="true">↵</span>}
         <button type="submit" class="start-go" aria-label={scope === "web" ? "Go" : `Search ${label}`} disabled={!text.trim()}><Icon name="right" size={14} /></button>
       </form>
-      <div ref={pills} role="radiogroup" aria-label="Search with" class="start-scopes" onKeyDown={stepScope}>
+      <div role="radiogroup" aria-label="Search with" class="start-scopes" onKeyDown={stepScope}>
         {SEARCH_SCOPES.map((x) => (
-          <button type="button" role="radio" aria-checked={x.value === scope} tabIndex={x.value === scope ? 0 : -1} class="start-scope" onClick={() => setScope(x.value)}>{x.label}</button>
+          <button type="button" role="radio" aria-checked={x.value === scope} tabIndex={x.value === scope ? 0 : -1} class="start-scope" onClick={() => chooseScope(x.value)}>{x.label}</button>
         ))}
       </div>
     </div>

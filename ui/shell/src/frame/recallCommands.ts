@@ -17,7 +17,7 @@
 // runs `recallThing:<id>/<n>`, which opens that view beside the pane you are in, with Undo.
 import type { PaletteItem } from "../state/rank";
 import { labRecall } from "../state/labs";
-import { clueLine, recallApps } from "../state/layoutRecall";
+import { RECALL_DWELL_MS, clueLine, recallApps } from "../state/layoutRecall";
 import { besideRecall } from "../state/recallBeside";
 import { clueWords, fuzzyRecall } from "../state/recallMatch";
 import { shapeLabel } from "../state/savedLayouts";
@@ -69,7 +69,19 @@ export function recallPaletteItems(query: string, now = Date.now()): PaletteItem
 export function recallClueItems(query: string, now = Date.now()): PaletteItem[] {
   if (!labRecall.value || !query.trim()) return [];
   const record = recallRecord(now);
-  if (!record.entries.length) return [];
+  if (!record.entries.length) {
+    // Nothing recorded yet: someone asking for "layouts I had" gets the reason, not an empty list.
+    if (!/layout|half.?remember|remember/i.test(query)) return [];
+    return [{
+      id: `command:${RECALL_CLUE}`,
+      kind: "view",
+      title: "Layouts I had…",
+      sub: `Nothing recorded yet: Mini notes a layout once it has stood for ${RECALL_DWELL_MS / 1000} seconds`,
+      keywords: ["layouts i had", "layout", "half remembered", "remember", "find a layout"],
+      icon: "search",
+      data: { command: RECALL_CLUE },
+    }];
+  }
   const found = fuzzyRecall(record, query, now, { limit: RECALL_ROWS, appName: recallAppName }).length > 0;
   const matched = found ? clueWords(query) : [];
   return [{

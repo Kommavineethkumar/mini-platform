@@ -7,11 +7,11 @@ import { lockedNow, presenting } from "./audience";
 import { labZoomOut } from "./labs";
 import { columns, type ViewItem } from "./layout";
 import { emptyHistory } from "./layoutHistory";
-import { SAVE_DELAY, __resetRoomsForTests, currentRoomId, enterRoom, leaveRoom, roomsState, saveAsRoom } from "./roomsStore";
+import { SAVE_DELAY, __resetRoomsForTests, currentRoomId, enterRoom, leaveRoom, roomsState, saveAsRoom, setRoomsState } from "./roomsStore";
 import { apps, layout, layoutHistory, toasts, undoLayout, winW } from "./store";
 import { SCREEN_ID, pictureKey } from "./zoomDesk";
 import {
-  PICTURE_LIMIT, __resetDeskForTests, canUndoDeskMove, closeDesk, deskCardsNow, deskOpen, deskPictures, moveDeskPane, openDesk, saveScreenFromDesk, takePictures, toggleDesk, undoDeskMove, zoomInto,
+  PICTURE_LIMIT, __resetDeskForTests, canUndoDeskMove, closeDesk, deskCardsNow, deskOpen, deskPictures, moveDeskPane, openDesk, pictureFor, saveScreenFromDesk, takePictures, toggleDesk, undoDeskMove, zoomInto,
 } from "./zoomDeskStore";
 
 const v = (id: string, appId: string, slot: ViewItem["slot"] = "pane"): ViewItem => ({ id, appId, viewId: "main", slot });
@@ -179,6 +179,26 @@ describe("moving a pane between rooms", () => {
   });
 });
 
+describe("a move from the screen that can no longer be undone whole", () => {
+  it("leaves the room and the panes alone, and says so, when the panes changed since", () => {
+    const { run } = threeRooms();
+    leaveRoom();
+    layout.value = { mode: 2, items: [v("a2", "agent"), v("b2", "browser")] };
+    settle();
+    expect(moveDeskPane(SCREEN_ID, "c1", run.id)).toBe(true);
+    settle();
+    // Something else changes the panes: the step the move made is no longer the last one.
+    layoutHistory.value = { ...layoutHistory.value, past: [...layoutHistory.value.past, layout.value] };
+    toasts.value = [];
+    expect(undoDeskMove()).toBe(false);
+    // The Browser pane is still in Run: it was not closed there without coming back on screen.
+    expect(apps0(run.id)).toEqual(["term", "browser"]);
+    expect(columns(layout.value).map((c) => c.appId)).toEqual(["agent"]);
+    expect(toasts.value.map((t) => t.text).join(" ")).toMatch(/was not undone/);
+    expect(canUndoDeskMove.value).toBe(false);
+  });
+});
+
 describe("pictures", () => {
   const page = (id: string, x: number, src: string) => ({ id, x, y: 0, w: 600, h: 500, src });
   /** Where the panes on screen are: the first column on the left, the second on the right. */
@@ -197,6 +217,48 @@ describe("pictures", () => {
     expect(deskPictures.value[pictureKey(write.id, "c1")]).toBeUndefined();
   });
 
+  it("does not draw a pane with a picture of the app that used to be there", () => {
+    const { write } = threeRooms();
+    settle();
+    enterRoom(write.id);
+    settle();
+    takePictures([page("p1", 10, "data:a"), page("p2", 710, "data:n")], panesNow(), 5);
+    const pics = deskPictures.value;
+    expect(pictureFor(pics, write.id, { key: "c1", appId: "notes", viewId: "main" })?.src).toBe("data:n");
+    // The second column now holds Terminal: the picture of Notes is not its picture.
+    expect(pictureFor(pics, write.id, { key: "c1", appId: "term", viewId: "main" })).toBeUndefined();
+  });
+
+  it("forgets a room's pictures when the room is deleted", () => {
+    const { write, read } = threeRooms();
+    settle();
+    deskPictures.value = {
+      [pictureKey(write.id, "c0")]: { src: "data:a", at: 1, of: "agent/main" },
+      [pictureKey(read.id, "c0")]: { src: "data:b", at: 2, of: "browser/main" },
+      [pictureKey(SCREEN_ID, "c0")]: { src: "data:s", at: 3, of: "agent/main" },
+    };
+    const st = roomsState.value;
+    setRoomsState({ ...st, rooms: st.rooms.filter((r) => r.id !== write.id) });
+    expect(Object.keys(deskPictures.value).sort()).toEqual([pictureKey(SCREEN_ID, "c0"), pictureKey(read.id, "c0")].sort());
+  });
+
+  it("keeps no picture of a private pane, and none once the lab is off", () => {
+    const { write } = threeRooms();
+    settle();
+    enterRoom(write.id);
+    settle();
+    const notes = app("notes", "Notes") as { manifest: Record<string, unknown> };
+    notes.manifest.capabilities = [{ id: "shell.sidebar", privacy: "private" }];
+    apps.value = [app("agent", "Agent"), notes as never, app("term", "Terminal"), app("browser", "Browser")];
+    expect(takePictures([page("p1", 10, "data:a"), page("p2", 710, "data:n")], panesNow(), 5)).toBe(1);
+    expect(Object.values(deskPictures.value).map((x) => x.src)).toEqual(["data:a"]);
+    openDesk();
+    labZoomOut.value = false;
+    expect(deskPictures.value).toEqual({});
+    expect(deskOpen.value).toBe(false);
+    expect(takePictures([page("p1", 10, "data:a")], panesNow())).toBe(0);
+  });
+
   it("keeps none while Presenting, drops them all when it starts, and keeps at most the limit", () => {
     const { write } = threeRooms();
     settle();
@@ -210,7 +272,7 @@ describe("pictures", () => {
     presenting.value = true;
     expect(deskPictures.value).toEqual({});
     presenting.value = false;
-    deskPictures.value = Object.fromEntries(Array.from({ length: PICTURE_LIMIT }, (_, i) => [`rm_x${i}|c0`, { src: "data:x", at: i }]));
+    deskPictures.value = Object.fromEntries(Array.from({ length: PICTURE_LIMIT }, (_, i) => [`rm_x${i}|c0`, { src: "data:x", at: i, of: "x/main" }]));
     takePictures([page("p1", 10, "data:new")], panesNow(), 999);
     expect(Object.keys(deskPictures.value)).toHaveLength(PICTURE_LIMIT);
     expect(deskPictures.value["rm_x0|c0"]).toBeUndefined();

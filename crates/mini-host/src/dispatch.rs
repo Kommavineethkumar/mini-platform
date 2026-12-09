@@ -969,6 +969,8 @@ pub fn decide_from(state: &HostState, id: &str, decision: Decision, limits: Opti
     }
     // Stain: a stained call the person vouched for and allowed once leaves a one-day record in the ledger (never a yes).
     trust::vouched(state, &r, now)?;
+    // Stain's own health check: the person's Allow once or Don't allow on a stained card, and whether it carried a vouch.
+    crate::stain_stats::decided(state, &r, by, now);
     if r.kind == RequestKind::AgentConnect {
         if let Some(agent_id) = r.detail.get("agentId").and_then(|v| v.as_str()) {
             state.store.agent_set_status(agent_id, if decision == Decision::Deny { "denied" } else { "active" })?;
@@ -1708,6 +1710,38 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
             }
         }
     }
+    // Org policy `agent.stain`: a stained call by anyone but the person may be refused or routed to the org's admins. It
+    // only adds a block or a route: a block from another rule stays, and so does a route `agent.highRisk` already chose.
+    if stain.is_some() && ctx.org.is_some() && !matches!(actor, Actor::User | Actor::System) {
+        let own_eff;
+        let eff = match &org_eff {
+            Some(e) => e,
+            None => {
+                own_eff = crate::policy::effective(state, &ctx);
+                &own_eff
+            }
+        };
+        use crate::policy::RiskDecision;
+        match crate::policy::stain_rule(eff) {
+            RiskDecision::Blocked => {
+                if !matches!(verdict, Verdict::Deny(_)) {
+                    verdict = Verdict::Deny(
+                        MiniError::new(ErrorCode::DeniedByRule, "Your organization's policy doesn't let the agent send text from a web page.")
+                            .with_detail(json!({ "policy": "agent.stain" })),
+                    );
+                }
+            }
+            RiskDecision::Admin { route_to, sla_minutes } => {
+                if matches!(verdict, Verdict::Allow) {
+                    verdict = Verdict::Ask;
+                }
+                if matches!(verdict, Verdict::Ask) && routed.is_none() {
+                    routed = Some((json!({ "policy": "agent.stain", "routeTo": route_to, "slaMinutes": sla_minutes }), eff.org.clone().unwrap_or_default()));
+                }
+            }
+            RiskDecision::Member => {}
+        }
+    }
     // Org policy `agent.domains`: an agent in an org's context may only act on the listed sites. It applies to
     // actions whose input names a site (`url`, `href`, `domain`, `host`); the Browser checks the same list
     // for navigations an agent tab makes on its own (apps/browser/src/orgPolicy.ts).
@@ -1842,6 +1876,10 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
                     crate::leash::narrow_to_task(&mut nr);
                 }
                 let request = create_request_bound(state, nr, Some(&hash))?;
+                // Stain's own health check: one stained card the person is asked, counted once when it is made.
+                if crate::stain_stats::counts(&request) {
+                    crate::stain_stats::note(state, crate::stain_stats::Count::Stained, request.created_at);
+                }
                 if let Some((policy_detail, _)) = &routed {
                     crate::policy::route_to_admins(state, &request, &ctx, policy_detail);
                 }

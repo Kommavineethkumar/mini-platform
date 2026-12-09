@@ -32,9 +32,9 @@ export function Tools(p: SurfaceProps) {
   }, [session]);
 
   const tool = tools.find((t) => t.id === selectedId) ?? tools[0];
-  const create = async (base: string, title: string, source: string) => {
+  const create = async (base: string, title: string, source: string, changes?: Tool["changes"]) => {
     const id = uniqueId(base, session.listTools().map((t) => t.id));
-    await session.saveTool({ id, title, source, enabled: true });
+    await session.saveTool({ id, title, source, enabled: true, ...(changes ? { changes } : {}) });
     setSelectedId(id);
   };
   const remove = (gone: Tool) => {
@@ -67,8 +67,8 @@ export function Tools(p: SurfaceProps) {
       </aside>
       <main class="sf-main">
         {tool && (
-          <ToolEditor key={tool.id} tool={tool} session={session} inspect={p.inspect}
-            onDuplicate={() => void create(`${tool.id}-copy`, `${tool.title} copy`, tool.source)} onDelete={() => setDeleting(true)} />
+          <ToolEditor key={tool.id} tool={tool} session={session} inspect={p.inspect} talk={p.labs?.moldTalk === true}
+            onDuplicate={() => void create(`${tool.id}-copy`, `${tool.title} copy`, tool.source, tool.changes)} onDelete={() => setDeleting(true)} />
         )}
       </main>
       {deleting && tool && <ConfirmDialog title="Delete this view?" message={`"${tool.title}" will no longer appear as a tab.`} confirm="Delete view" onConfirm={() => remove(tool)} onCancel={() => setDeleting(false)} />}

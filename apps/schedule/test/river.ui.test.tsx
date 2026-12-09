@@ -144,6 +144,24 @@ describe("the River in Schedule", () => {
     expect(root.textContent).toContain("back off the river");
   });
 
+  it("shows no undo from a plan that finished after the lab was turned off", async () => {
+    let finish: () => void = () => {};
+    mineUpdate.mockImplementationOnce((id: string, value: unknown) => new Promise((resolve) => {
+      finish = () => { mock.mine.push({ id, value, seq: 7 }); resolve({ id, value, seq: 7 }); };
+    }));
+    await act(async () => render(<App />, root));
+    await vi.waitFor(() => expect(button("River")).toBeTruthy());
+    await act(() => need(button("River"), "River").click());
+    await vi.waitFor(() => expect(root.textContent).toContain("Write the release notes"));
+    await act(() => need(buttonStarting("Write the release notes"), "release notes block").click());
+    await act(async () => { need(buttonStarting("Plan here"), "Plan here").click(); });
+    await act(() => mock.onSettings?.({ labsRiver: false }));
+    await act(async () => { finish(); });
+    await act(() => mock.onSettings?.({ labsRiver: true }));
+    await act(() => need(button("River"), "River").click());
+    expect(root.querySelector(".river-planned")).toBeNull();
+  });
+
   it("undoes one private block once without removing the newer undo offer", async () => {
     let release!: () => void;
     const held = new Promise<void>(resolve => { release = resolve; });
@@ -197,7 +215,7 @@ describe("the River on its own", () => {
   const task = { id: "board:t1", title: "Write the release notes", due: "2024-02-05", when: "due" as const, open: { app: "dev.mini.teamboard", view: "main" } };
   const props = (o: Partial<Parameters<typeof River>[0]> = {}): Parameters<typeof River>[0] => ({
     day: new Date(2024, 1, 5).getTime(), entries: [occ("r", ev({ title: "Design review", start: at(13), end: at(14) }))], tasks: [task], tasksNote: null,
-    now: at(9, 30), hour12: true, cannotPlan: null, planned: null,
+    now: at(9, 30), hour12: true, cannotPlan: null, onlyMe: true, planned: null,
     onOpen: vi.fn(), onOpenTask: vi.fn(), onPlan: vi.fn(), onUndo: vi.fn(), onDismissPlanned: vi.fn(), ...o,
   });
 
@@ -213,6 +231,15 @@ describe("the River on its own", () => {
     Object.defineProperty(drop, "clientY", { value: (3 * 60 + 40) * 1.2 });
     await act(() => { pool.dispatchEvent(drop); });
     expect(p.onPlan).toHaveBeenCalledExactlyOnceWith(task, { from: 11 * 60 + 30, to: 12 * 60 + 30 });
+  });
+
+  it("says a planned block is Only me only where there is an Only me room to put it in", async () => {
+    await act(async () => render(<River {...props()} />, root));
+    expect(root.querySelector(".river-hint")?.textContent).toContain("It becomes an Only me block on this device");
+    await act(async () => render(<River {...props({ onlyMe: false })} />, root));
+    const hint = root.querySelector(".river-hint")?.textContent ?? "";
+    expect(hint).toContain("It becomes a block on this schedule, which stays on this device; nobody is invited or told.");
+    expect(hint).not.toContain("Only me");
   });
 
   it("opens an event from its stone and never plans on a day that has passed", async () => {

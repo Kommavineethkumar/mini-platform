@@ -1,5 +1,6 @@
 // The frame: sidebar + top band + panes + overlays, global shortcuts and focus tracking.
 import { wireCables } from "../state/cablesStore";
+import { wireSurface } from "../state/oneSurfaceStore";
 import { labZoomOut, wireLabs } from "../state/labs";
 import { wireLayoutRecall } from "../state/layoutRecallStore";
 import { wireCairn } from "../state/cairnStore";
@@ -15,7 +16,8 @@ import { wireQuiet } from "../state/quietHour";
 import { wireFocusDim } from "../state/focusDim";
 import { wireSeasons } from "../state/seasonsStore";
 import { wireMaterials } from "../state/materialsStore";
-import { wireGlance } from "../state/glanceSafeStore";
+import { followGlanceLab, glanceAudience } from "../state/glanceSafeStore";
+import { glanceWindowTitle } from "../state/glanceSafe";
 import { wireDeskTape } from "../state/deskTapeStore";
 import { effect } from "@preact/signals";
 import { useEffect, useRef, useState } from "preact/hooks";
@@ -76,6 +78,7 @@ import { wireSharedLayouts } from "../state/sharedLayouts";
 import { whenIdle } from "../state/idle";
 import { wireFrameLink } from "./layoutEdit/frameLink";
 import { handleCentrally } from "./bridge";
+import { glideFromFrame } from "../state/glideStore";
 import { isQuickStyleKey, toggleQuickStyle } from "../state/quickStyle";
 import { LayoutEditHost } from "./layoutEdit/LayoutEditHost";
 import { settingsKey } from "./layoutEdit/pointGesture";
@@ -101,6 +104,8 @@ function runShellKey(k: ShellKey) {
 function wireShellKeys() {
   handleCentrally("shell.key", (_ctx, msg) => { if (layoutEditPhase.peek() === "off" && shellKeyStillBound(msg.combo)) runShellKey(msg.combo); });
   handleCentrally("shell.hyper", (_ctx, msg) => { if (layoutEditPhase.peek() === "off") runForwardedHyper(msg.code); });
+  // The Glide chord from a frame (lab `labs.glide`; the frame listens for it only while the shell says the lab is on).
+  handleCentrally("shell.glide", (_ctx, msg) => { if (layoutEditPhase.peek() === "off") glideFromFrame(msg.act); });
 }
 const desktop = !!(window as any).__MINI__?.token;
 /** macOS draws its traffic lights over the top-left corner of the window; Windows and Linux keep a native title bar. The room
@@ -281,7 +286,7 @@ const COVER_KEEPS = ".main, .frame-layer, .toasts, .sr-only, .vi-host, .vi-sessi
 export function Frame() {
   useGlobalKeys();
   useEffect(() => installFocusKeeper(), []);
-  useEffect(() => { wireLayoutMode(); wireStageMode(); wireLabs(); wireLayoutEdit(); wireFrameLink(); wireShellKeys(); wireLayoutRecall(); wireShortcuts(); wireCairn(); wireReceiptNote(); wireMise(); wireDeskTape(); wireThemeWipe(); wireSeasons(); wireGlance(); wireQuiet(); wireKindFixes(); wireCables(); wireNextThing(); wireDashWrite(); wireGrow(); wireMaterials(); wireFocusDim(); wireSayItRun(); wireRecdo(); wireCallAgent(); }, []);
+  useEffect(() => { wireLayoutMode(); wireStageMode(); wireLabs(); wireLayoutEdit(); wireFrameLink(); wireShellKeys(); wireLayoutRecall(); wireShortcuts(); wireCairn(); wireReceiptNote(); wireMise(); wireDeskTape(); wireThemeWipe(); wireSeasons(); wireQuiet(); wireKindFixes(); wireCables(); wireNextThing(); wireDashWrite(); wireGrow(); wireMaterials(); wireFocusDim(); wireSayItRun(); wireRecdo(); wireCallAgent(); wireSurface(); }, []);
   // The team's layout is read from the host and lands after the first screen either way: its wiring waits for a quiet
   // moment, so the app on screen has the main thread and the connections first.
   useEffect(() => whenIdle(wireSharedLayouts), []);
@@ -369,12 +374,17 @@ export function Frame() {
     watch.observe(root, { childList: true, subtree: true });
     return () => watch.disconnect();
   }), []);
+  // Glance-safe (Labs): listen and tick only while the lab is on; turning it off lets go of everything it set.
+  useEffect(() => followGlanceLab(), []);
   // Keep document.title reactive in a signal effect so tab title / terminal cwd updates never re-render <Frame>.
   useEffect(() => effect(() => {
     const cur = focused.value;
     const live = cur ? titles.value[cur.id]?.title : "";
     const t = cur ? live || itemTitle(cur).title || itemTitle(cur).app : "";
-    document.title = [t, activeLabel.value.workspace, "Mini"].filter(Boolean).join(" · ");
+    // Glance-safe (Labs): the window title shows outside the window (Mission Control, the Window menu, a shared window), so it
+    // gets the short line the sidebar gives a row whenever the sidebar would.
+    const shown = cur ? glanceWindowTitle(t, itemTitle(cur).app, glanceAudience.value) : t;
+    document.title = [shown, activeLabel.value.workspace, "Mini"].filter(Boolean).join(" · ");
   }), []);
 
   return (
@@ -415,6 +425,9 @@ export function Frame() {
  *  Under Liquid Glass the page and the escape hatch are glass like the stage and the band's capsule they stand in for,
  *  so their text gets the same legibility floor (glassBridge.ts) instead of sitting on the bare wallpaper. */
 export function Gate() {
+  // Setup reads lab switches too (the one-sentence setup, the look picker), and when it is what Mini starts on,
+  // Frame has never been on screen to follow them.
+  useEffect(() => { wireLabs(); }, []);
   return (
     <div class={`shell setup${desktop ? " desktop" : ""}${trafficRoom() ? " traffic" : ""}${frameless ? " frameless" : ""}`} data-tint={sidebarTint.value}
       style={{ "--sbw": `${sidebarWidth.value}px` }}>
