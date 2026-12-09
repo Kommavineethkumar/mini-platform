@@ -36,4 +36,10 @@ describe("long names in the shell's chrome", () => {
     expect(rule(leaf, ':root[data-frame="leaf"] .leaf-ttl > [data-crumb]')).toMatch(/max-width:\s*50%/);
     expect(rule(read("./frames/poster/poster.css"), ':root[data-frame="poster"] .po-tag > span')).toMatch(/text-overflow:\s*ellipsis/);
   });
+  it("a workspace row in Settings wraps its name and keeps Open and its menu on the row", () => {
+    const css = read("../pages/settings/settingsUi.css");
+    expect(rule(css, "\n.set-row.set-row-inline")).toMatch(/flex-wrap:\s*nowrap/);
+    expect(rule(css, "\n.set-row .ti")).toMatch(/overflow-wrap:\s*anywhere/);
+    expect(read("../pages/settings/Workspaces.tsx")).toContain('class="set-row set-row-inline"');
+  });
 });
