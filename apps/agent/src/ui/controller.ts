@@ -76,7 +76,7 @@ import { readOnDisk, worldAt, type DiskRead, type WorldAt, type WorldCache, type
 import { forgetRewind, parseReplayLaunch, previewReplay, replayLocked, replayOn, replayStepIn, rewindToMessage, undoRewind, type ReplayHost, type ReplayPreview, type RewindChoice, type RewindOutcome, type UndoOutcome } from "./replayModel";
 import type { ChangeScope } from "./changes";
 import { validBranch, worktreeBranchName, worktreeConversation } from "../core/worktree";
-import { liveWashes, rootRunId, sentRecipients, stainItems, stainOn, takeBackWash, unwashValue, vouchPicked, vouchValue, washKey, washValue, type KnownRecipients, type VouchSaid, type WashEntry, type WashRecord } from "../core/stain-wash";
+import { liveWashes, rootRunId, sentRecipients, stainItems, stainOn, takeBackWash, unwashValue, vouchPicked, vouchedForHost, vouchValue, washKey, washValue, type KnownRecipients, type VouchSaid, type WashEntry, type WashRecord } from "../core/stain-wash";
 import { forgetStainSent, loadStainPeople, readStainSent, rememberStainSent, stainAddress, stainPeopleKey, stainSentIn, type StainSentEntry } from "./stainKnown";
 import { forgetStainKeptChat, keepRunStain, keptRecords, readStainKept, type StainKeptEntry } from "./stainKept";
 import { UNSENT_EVENT, UnsentStore, bothSignals, broadcastSignal, hostSignal, isEmpty, usable, type Fence, type LostRecord, type Resolve, type UnsentContent } from "./unsent";
@@ -3336,6 +3336,7 @@ export class Controller {
     const next = takeBackWash(rec, key, how, stepId);
     const stainKept = entry ? keepRunStain(kept, { runId, conversationId: entry.conversationId, workspace: entry.workspace }, next, Date.now()) : kept;
     this.set({ stainWashes: { ...this.state.stainWashes, [runId]: next }, stainKept });
+    if (how === "vouch") this.tellHostVouched(runId, stepId);
     return true;
   }
 
@@ -3367,13 +3368,26 @@ export class Controller {
     const rec = item && vouchPicked(item, picked) ? vouchValue(this.stainRecord(runId), item, stepId, said, Date.now()) : undefined;
     if (!rec) return false;
     this.keepStain(runId, rec);
+    this.tellHostVouched(runId, stepId);
     return true;
+  }
+
+  /**
+   * Stain (labs): tell the host how many of a waiting step's marked values the person vouched for, so its card says so and,
+   * once they allow it once, the ledger keeps "Vouched by you" for a day. Words and a record only: the host still asks.
+   */
+  private tellHostVouched(runId: string, stepId: string | undefined): void {
+    const step = stepId ? this.state.runs[runId]?.steps.find((s) => s.id === stepId) : undefined;
+    if (!stepId || !step?.stain || !step.request || step.status !== "waiting") return;
+    const vouched = vouchedForHost(step.stain, this.stainRecord(runId), stepId) ?? null;
+    void this.mini.cap("actions.invoke", "vouched", { request: step.request, vouched }).catch(() => undefined);
   }
 
   /** Stain (labs): Undo a wash (for the run) or a vouch (for its step): the value is marked again. */
   unwashStain(runId: string, stepId: string, key: string): boolean {
     if (!stainOn(this.mini.settings) || !this.stainRecord(runId)) return false;
     this.keepStain(runId, unwashValue(this.stainRecord(runId), key, stepId));
+    this.tellHostVouched(runId, stepId);
     return true;
   }
 

@@ -1698,7 +1698,7 @@ export function handleEvent(ev: MiniEvent) {
         later("context", refreshContexts);
       }
       break;
-    case "request.created": case "request.decided": later("requests", refreshRequests, 60); break;
+    case "request.created": case "request.updated": case "request.decided": later("requests", refreshRequests, 60); break;
     case "island": {
       const appId = s(ev.appId);
       if (appId) islands.value = applyIsland(islands.value, { appId, state: ev.state, text: ev.text, progress: ev.progress });

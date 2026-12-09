@@ -130,7 +130,7 @@ describe("harness lines (TRUST-HOST.md Part 3)", () => {
     whereLabel: "~/Projects/mini-docs", scope: { kind: "session", label: "This conversation" }, risk: "medium", givenAt: Date.now() - 60_000,
     expiresAt: null, endsWith: "session", revocable: "end-session", status: "active", ...o,
   });
-  const row = () => root.querySelector<HTMLElement>("li.tl-row:not(.static)")!;
+  const row = () => root.querySelector("li.tl-row:not(.static)") as HTMLElement;
 
   it("shows the conversation scope and its end, with no amber banner", async () => {
     lines = [harness()];
@@ -192,5 +192,36 @@ describe("harness lines (TRUST-HOST.md Part 3)", () => {
     const pi = root.querySelector('section[aria-label="Pi"]')!;
     expect(pi.textContent).toContain("Pi runs without tools. Nothing to allow.");
     expect(pi.querySelector("button")).toBeNull();
+  });
+});
+
+describe("a vouch record (Labs Stain)", () => {
+  const vouch = (o: Partial<HostTrustLine> = {}): HostTrustLine => ({
+    id: "vouch:req_1", ref: { store: "vouch", id: "req_1" }, source: "vouch", decision: "allow",
+    who: { kind: "agent", name: "the agent" }, kind: "send", action: "mail.send.v1", where: "claims.example",
+    whereLabel: "claims.example", scope: { kind: "once", label: "This send only" }, risk: "high", givenAt: Date.now() - 60_000,
+    expiresAt: Date.now() + 86_400_000, endsWith: "time", revocable: "now", status: "active",
+    vouch: { from: ["harbourferries.example"], to: "claims.example", count: 1, of: 2 }, ...o,
+  });
+  const row = () => root.querySelector("li.tl-row:not(.static)") as HTMLElement;
+
+  it("reads as a vouch for one send, with Forget and no Strike", async () => {
+    lines = [vouch()];
+    await mount();
+    const r = row();
+    expect(r.querySelector(".tl-sentence")?.textContent).toBe("Vouched by you from harbourferries.example: the agent's send to claims.example");
+    expect([...r.querySelectorAll(".tl-chip")].map((c) => c.textContent)).toContain("This send only");
+    expect(button("Strike")).toBeUndefined();
+    await act(async () => { (button("Forget") as HTMLButtonElement).click(); await Promise.resolve(); });
+    await flush();
+    expect(revoke).toHaveBeenCalledWith("vouch:req_1");
+  });
+
+  it("has nothing to restore once forgotten", async () => {
+    lines = [vouch({ status: "revoked", revokedAt: Date.now() - 60_000 })];
+    await mount();
+    expect(button("Restore")).toBeUndefined();
+    expect(button("Forget")).toBeUndefined();
+    expect(row().textContent).toContain("Forgotten. The next send asks again.");
   });
 });

@@ -356,7 +356,12 @@ export interface InvokeRequest {
  * A stained call (Labs: Stain): its input carries text from the sites `from` that would reach `to`. `washed` (Mini's Agent
  * only) counts the marked values the person washed earlier in the run; the host's card says so, and offers no more.
  */
-export interface TrustStain { from: string[]; to?: string; washed?: { count: number; of: number } }
+/**
+ * A stained call (TRUST-HOST.md Part 2): text from the sites `from` that would reach `to`. `washed` and `vouched` are words on
+ * the host's card from Mini's Agent (a vouch also leaves a one-day "Vouched by you" ledger record once the person allows the
+ * send once); neither changes what the card offers.
+ */
+export interface TrustStain { from: string[]; to?: string; washed?: { count: number; of: number }; vouched?: { count: number; of: number } }
 export type InvokeResponse =
   | { status: "ok"; output: unknown; invocation: string }
   | { status: "pending"; request: string; expiresAt: number; invocation: string }
@@ -401,9 +406,9 @@ export interface TrustLine {
    * TRUST-HOST.md Part 5): the id revoke and restore take.
    */
   id: string;
-  ref: { store: "rule" | "request" | "grant" | "harness" | "agent"; id: string };
+  ref: { store: "rule" | "request" | "grant" | "harness" | "agent" | "vouch"; id: string };
   /** `harness`: an agent's "Allow for this conversation", kept until its process ends (TRUST-HOST.md Part 3). */
-  source: "you" | "task" | "guest" | "org" | "app" | "harness";
+  source: "you" | "task" | "guest" | "org" | "app" | "harness" | "vouch";
   decision: RuleDecision;
   /** `harness` names the agent ("Claude Code") and which harness runs it. */
   who: { kind: "agent" | "external" | "any" | "user" | "app" | "harness"; name: string; id?: string; harness?: HarnessKind };
@@ -414,8 +419,8 @@ export interface TrustLine {
   where: string;
   /** The place, or `"Anywhere"`. */
   whereLabel: string;
-  /** `session`: a harness line, "This conversation". */
-  scope: { kind: "everywhere" | "workspace" | "project" | "task" | "session"; id?: string; label: string };
+  /** `session`: a harness line, "This conversation". `once`: a vouch record, "This send only". */
+  scope: { kind: "everywhere" | "workspace" | "project" | "task" | "session" | "once"; id?: string; label: string };
   risk: Risk;
   givenAt: number;
   givenVia?: string;
@@ -452,6 +457,11 @@ export interface TrustLine {
    * line's agent and that server. Read-only; never a grant.
    */
   agentIds?: TrustLineAgentIds;
+  /**
+   * A vouch record (`source: "vouch"`, Labs Stain): "Vouched by you from <from>" for one send to `to`, kept for a day. A record,
+   * never a yes: it covers no call, and striking it forgets it (it cannot be restored).
+   */
+  vouch?: { from: string[]; to?: string; count: number; of: number };
 }
 
 /** One Agent ID Mini issued: `agent/<name>`, its scope and workspace, and when (never the grant or its id). */
