@@ -153,22 +153,27 @@ function FillPick(p: { label: string; value: Fill | "mixed" | undefined; disable
 function PinnedComments(p: ReviewPanelProps & { shape: ShapeId; kind: string; onProblem(why: string | null): void }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
+  const box = useRef<HTMLTextAreaElement>(null);
+  const composing = useRef(false);
+  const sending = useRef(false);
   const { room } = p.comments;
   const { frame } = p;
   const canWrite = !!room && !p.comments.readOnly && !p.comments.full && !!p.frame;
   const open = p.threads.filter((v) => !v.value.resolved).length;
   const submit = async () => {
-    const why = textProblem(text);
+    if (!canWrite || !room || !frame || sending.current || composing.current || !box.current) return;
+    const draft = box.current.value;
+    const why = textProblem(draft);
     if (why) { p.onProblem(why); return; }
-    if (!room || !p.frame) return;
+    sending.current = true;
     setBusy(true);
     p.onProblem(null);
     try {
-      await room.update(noteId("t"), newThread(p.frame, p.me, text, Date.now(), p.shape));
+      await room.update(noteId("t"), newThread(frame, p.me, draft, Date.now(), p.shape));
       setText("");
     } catch (e) {
       p.onProblem(isCollabPermissionError(e) ? "Your access to this canvas is view only, so the comment was not added." : explain(e));
-    } finally { setBusy(false); }
+    } finally { sending.current = false; setBusy(false); }
   };
   return (
     <Section title="Comments here">
@@ -192,9 +197,15 @@ function PinnedComments(p: ReviewPanelProps & { shape: ShapeId; kind: string; on
       {canWrite && (
         <div class="chat-compose">
           <label class="chat-input">
-            <textarea rows={2} aria-label={`Comment on this ${p.kind.toLowerCase()}`} placeholder={`Comment on this ${p.kind.toLowerCase()}`} value={text} maxLength={MAX_COMMENT} disabled={busy}
+            <textarea ref={box} rows={2} aria-label={`Comment on this ${p.kind.toLowerCase()}`} placeholder={`Comment on this ${p.kind.toLowerCase()}`} value={text} maxLength={MAX_COMMENT} disabled={busy}
               onInput={(e) => setText((e.currentTarget as HTMLTextAreaElement).value)}
-              onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); void submit(); } }} />
+              onCompositionStart={() => { composing.current = true; }}
+              onCompositionEnd={() => { composing.current = false; }}
+              onKeyDown={(e) => {
+                if (e.defaultPrevented || e.key !== "Enter" || e.shiftKey || composing.current || e.isComposing || e.keyCode === 229) return;
+                e.preventDefault();
+                if (!e.repeat) void submit();
+              }} />
           </label>
           <Button size="sm" kind="primary" disabled={busy || !text.trim()} onClick={() => void submit()}>Comment</Button>
         </div>
