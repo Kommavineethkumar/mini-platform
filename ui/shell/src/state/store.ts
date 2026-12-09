@@ -3,7 +3,7 @@ import { blockedHostNotice } from "./hostCompatibility";
 import { batch, computed, effect, signal, type ReadonlySignal } from "@preact/signals";
 import { labTide, labTideLine } from "./labSignals";
 import type { ApprovalRequest, Context, ContextsTree, Layout, MiniEvent, Slot } from "@mini/types";
-import { getMotion, onMotion, setMotion, type MotionPref } from "@mini/kit";
+import { UNDO_WINDOW_MS, getMotion, onMotion, setMotion, type MotionPref } from "@mini/kit";
 import { api, bootstrap, explain, HostError, hostUrl, invalidateCoreSettingsCache, req, shellToken, type BootstrapPayload, type HostStatus, type SessionInfo, type ShellApp } from "../api/client";
 import { broadcast, broadcastEventsStatus, callFrame, forwardHostBinary, forwardHostEvent, frameById, post, shellTopics, type FrameCtx } from "../frame/bridge";
 import { createEventClient, eventsUrl } from "./events";
@@ -421,6 +421,8 @@ export function toast(text: string, o: { action?: string; onAction?: () => void;
   if (o.actionFor != null) item.actionFor = o.actionFor;
   if (o.alsoOnPage) item.alsoOnPage = true;
   raisedAttention.set(id, attentionMs());
+  // Its action's own window starts now (the tide line offers what is left of it if the toast is missed).
+  if (o.action && o.onAction) actionWindows.set(id, actionWindow(item, item.at!));
   toasts.value = [...toasts.value.slice(-3), item];
   // Under Tide the toast stack dismisses it (frame/Overlays.tsx); this timer only checks again, so a toast that is
   // still up when the lab is turned off goes within one more ttl.
@@ -433,6 +435,7 @@ export function toast(text: string, o: { action?: string; onAction?: () => void;
 }
 export const dismissToast = (id: number) => {
   raisedAttention.delete(id);
+  actionWindows.delete(id);
   toasts.value = toasts.value.filter((t) => t.id !== id);
 };
 
@@ -443,11 +446,36 @@ export const dismissToast = (id: number) => {
 
 /** A toast that had the window visible and focused for at least this long while it was up counts as seen. */
 export const TIDE_SEEN_MS = 1500;
-/** The tide keeps this many, oldest out first. */
+/** The tide keeps this many, oldest out first (kept ones go last). */
 export const TIDE_MAX = 50;
-/** A missed toast: what it said, when it timed out, and until when its action is good (`actionUntil`, epoch ms). */
-export interface TideItem { id: number; text: string; icon?: string; action?: string; onAction?: () => void; at: number; missedAt: number; actionUntil?: number }
+
+/** How long a toast's action stays good. The caller's `actionFor` is a promise in plain time from when it was raised
+ *  ("can be undone for 10 minutes"). Without it the action's window is the toast's own: its ttl, raised to the undo
+ *  window, counted only while the window is visible and focused. A toast that times out while the person is elsewhere
+ *  so still has the rest of its window, which the tide line offers; the kit's stack already holds a toast (and its
+ *  action) while the window is hidden, so this offers nothing the toast would not have. */
+export type ActionWindow = { until: number } | { seenUntil: number };
+const actionWindows = new Map<number, ActionWindow>();
+function actionWindow(t: Pick<ToastItem, "ttl" | "actionFor">, at: number): ActionWindow {
+  if (t.actionFor != null) return { until: at + t.actionFor };
+  return { seenUntil: attentionMs(at) + Math.max(t.ttl ?? 0, UNDO_WINDOW_MS) };
+}
+
+/** A missed toast: what it said, when it timed out, and its action while it is good (`window`). `actionEndedAt`: when
+ *  its action ran out (the action is then dropped, its label kept to say so). `kept`: the person chose Keep in the tray,
+ *  so it stays through Clear and is never pushed out by newer ones. */
+export interface TideItem {
+  id: number; text: string; icon?: string; action?: string; onAction?: () => void; at: number; missedAt: number;
+  window?: ActionWindow; actionEndedAt?: number; kept?: boolean;
+}
 export const tide = signal<TideItem[]>([]);
+
+/** Milliseconds left on a missed toast's action at `now` (0 when it has none or it ran out). */
+export function tideActionLeft(t: Pick<TideItem, "onAction" | "window">, now = Date.now()): number {
+  const w = t.window;
+  if (!t.onAction || !w) return 0;
+  return Math.max(0, "until" in w ? w.until - now : w.seenUntil - attentionMs(now));
+}
 
 /** The toast stack's timer ran out on toast `id`: it goes, and under Tide it collects in the tide line when the person
  *  was elsewhere. A toast that is also on a page never collects; approval requests never come here (never timed). */
@@ -455,6 +483,7 @@ export function toastTimedOut(id: number): void {
   followAttention();
   const t = toasts.peek().find((x) => x.id === id);
   const raised = raisedAttention.get(id) ?? 0;
+  const win = actionWindows.get(id);
   dismissToast(id);
   if (!t || !labTide.peek() || !labTideLine.peek() || t.alsoOnPage) return;
   if (windowAttended() && attentionMs() - raised >= TIDE_SEEN_MS) return;
@@ -463,13 +492,49 @@ export function toastTimedOut(id: number): void {
   if (t.icon) item.icon = t.icon;
   if (t.action) {
     item.action = t.action;
-    if (t.onAction) item.onAction = t.onAction;
-    item.actionUntil = t.actionFor != null ? (t.at ?? now) + t.actionFor : now;
+    if (t.onAction && win) { item.onAction = t.onAction; item.window = win; }
+    if (!tideActionLeft(item, now)) { delete item.onAction; delete item.window; item.actionEndedAt = now; }
   }
-  tide.value = [...tide.peek().slice(-(TIDE_MAX - 1)), item];
+  tide.value = trimTide([...tide.peek(), item]);
+}
+/** At most TIDE_MAX, the oldest that are not kept going first. */
+function trimTide(items: TideItem[]): TideItem[] {
+  let over = items.length - TIDE_MAX;
+  if (over <= 0) return items;
+  return items.filter((t) => t.kept || over-- <= 0);
+}
+/** Drop the actions whose window has passed (the notice stays, saying its action ran out). Returns whether any went. */
+export function endTideActions(now = Date.now()): boolean {
+  let changed = false;
+  const next = tide.peek().map((t) => {
+    if (!t.onAction || tideActionLeft(t, now) > 0) return t;
+    changed = true;
+    const { onAction: _run, window: _w, ...rest } = t;
+    return { ...rest, actionEndedAt: now };
+  });
+  if (changed) tide.value = next;
+  return changed;
+}
+/** Run a missed toast's action once, only while its window lasts, then take the notice away. Returns whether it ran. */
+export function runTideAction(id: number, now = Date.now()): boolean {
+  const t = tide.peek().find((x) => x.id === id);
+  if (!t?.onAction) return false;
+  if (!tideActionLeft(t, now)) { endTideActions(now); return false; }
+  const run = t.onAction;
+  dropTideItem(id);
+  run();
+  return true;
 }
 export const dropTideItem = (id: number) => { tide.value = tide.value.filter((t) => t.id !== id); };
-export const clearTide = () => { tide.value = []; };
+/** Drop several at once (a group of the same notice marked Done). */
+export const dropTideItems = (ids: readonly number[]) => { const set = new Set(ids); tide.value = tide.value.filter((t) => !set.has(t.id)); };
+/** Keep (or stop keeping) notices: kept ones stay through Clear and are never pushed out. */
+export const keepTideItems = (ids: readonly number[], kept: boolean) => {
+  const set = new Set(ids);
+  tide.value = tide.value.map((t) => (set.has(t.id) ? (kept ? { ...t, kept: true } : (({ kept: _k, ...rest }) => rest)(t)) : t));
+};
+/** Clear: everything not kept goes (`all`: the kept ones too). */
+export const clearTide = (all = true) => { tide.value = all ? [] : tide.value.filter((t) => t.kept); };
 // Turning the lab off clears the line; nothing waits for it to come back.
 effect(() => { if ((!labTide.value || !labTideLine.value) && tide.peek().length) tide.value = []; });
 // A browser pop-out that refused a warm handoff answers after the fact; the opener says so here.
