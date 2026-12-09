@@ -74,16 +74,21 @@ This is what was built of [TRUST-SPEC.md](TRUST-SPEC.md). The shell half came fi
 - **Harness yeses (step 10).** Claude Code, Codex and ACP asks carry the call and get a host card ("Allow for this conversation", never Always, none at high risk). A lasting answer records a harness line that lives with the agent's process and shows in the ledger. Striking it ends the agent after the turn or now; it cannot be restored. ACP lines carry the T6 note.
 - **Refusals.** The approval card narrows itself on `blocked`, `stained` and the other decide refusals and says why.
 
+## Earned leash host, row menu, refusals (TRUST-HOST.md Part 4)
+
+- **Earned leash, host (9b).** `leash_history` (migration v8) and a pure `leash_proposal` shared with `leash.ts` through `leash-proposal.cases.json`. `POST /trust/{id}/leash/accept` and `/decline` answer only from the main window, Settings, the ledger or Requests. A widened line ends within 30 days; decline cuts it to 7. A rewind of a step the line approved shortens it; flagged runs never count. Proposals stay off until `labs.leash` is turned on; shortening is always on.
+- **Agent yeses end on record.** A harness line that ends with its process writes a `trust.ended` activity row.
+- **Row menu.** Renew (lines ending within 3 days or expired while struck), Disconnect (lines that name one external agent), Details, and Export of the lines on screen as JSON or CSV. "Give them 30 days" for lines with no end.
+- **Refusal wording everywhere.** The Requests page, menu bar, island, request toast and commands show the plain sentence and keep only the offers the refusal leaves.
+
 ## Not built
 
 - These host steps:
-  - earned leash (9b, 9c)
+  - earned leash, ledger and card (9c), the Labs entry for `labs.leash`, and a forgive endpoint
   - guest integration (11)
   - phone, Portal and Dashboard (12)
-  - a `trust.ended` activity row when a harness line ends with its process
 - The thread card in the Agent app, the island and the menu bar (the rest of step 4).
-- Renew, Export and Disconnect in the row menu.
-- Refusal wording on the Requests page, the menu bar glance and commands (they still show the plain error).
+- Host endpoints for renew, bulk keep and export (the shell makes a new rule and deletes the old one, so the old line's use count is lost), and ended lines in `/trust`.
 
 ## Checked, and not checked
 
