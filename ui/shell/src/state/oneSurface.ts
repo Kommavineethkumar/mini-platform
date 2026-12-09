@@ -1,5 +1,5 @@
-// One surface, the model (labs `surface`; apps.html "One surface"; CRITIQUE row 3/5/2). A note in Notes and a sticky on a
-// Canvas board can be one object shown two ways. This module keeps which items are one object; the store (oneSurfaceStore.ts)
+// One surface, the model (labs `surface`; apps.html "One surface"; CRITIQUE row 3/5/2). A note in Notes, a sticky on a
+// Canvas board and a card on the Team board's personal board can be one object shown up to three ways. This module keeps which items are one object; the store (oneSurfaceStore.ts)
 // keeps it in this device's storage and talks to the apps. Pure: no DOM, no signals.
 //
 // An object has text, a revision that grows with every edit, and its places: at most one item per app (`app`, the app's own
@@ -8,7 +8,8 @@
 //
 // The rules, held here:
 //   - Only the app that has a place in an object may edit it, see it or leave it; an app names no other app's item.
-//   - "Put on …" adds a pending place in the other app; that app makes the item and says where it is. One item per app.
+//   - "Put on …" adds a pending place in the other app; that app makes the item and says where it is. One item per app, and
+//     one "Put on …" at a time: a second one waits until the first is taken (or forgotten).
 //   - Leaving (a separate copy, or a delete in that app) takes out that app's place only. Nothing is ever deleted elsewhere.
 //     An object left with one place is not shared any more and is forgotten (its item stays as it is).
 //   - Text is at most SURFACE_TEXT_MAX characters; a longer edit is refused, never cut.
@@ -52,14 +53,15 @@ export type PutResult =
 
 /**
  * `from`'s item becomes an object (or is already one) that is on its way to `to`. Refused when `to` is `from`, when the object is
- * already in `to`, or when the text is too long for every place to hold it.
+ * already in `to`, when it is still on its way to another app, or when the text is too long for every place to hold it.
  */
-export function putOn(b: SurfaceBook, from: string, place: SurfacePlaceIn, text: string, to: string, now: number, toName: string, newId: () => string): PutResult {
+export function putOn(b: SurfaceBook, from: string, place: SurfacePlaceIn, text: string, to: string, now: number, toName: string, newId: () => string, nameOf: (app: string) => string = (a) => a): PutResult {
   if (!isSurfaceApp(from) || !isSurfaceApp(to) || from === to) return { ok: false, reason: `It is already in ${toName}.` };
   if (text.length > SURFACE_TEXT_MAX) return { ok: false, reason: `It is too long to show in ${toName}: ${SURFACE_TEXT_MAX.toLocaleString("en")} characters at most.` };
   const was = objectOfItem(b, from, place.scope, place.item);
   const there = was ? placeOf(was, to) : undefined;
   if (there) return { ok: false, reason: `It is already on ${there.where}.` };
+  if (was?.pending && was.pending.app !== to) return { ok: false, reason: `It is still on its way to ${nameOf(was.pending.app)}. Try again once it is there.` };
   if (was) {
     const o: SurfaceObject = { ...was, text, rev: was.text === text ? was.rev : was.rev + 1, pending: { app: to, at: now } };
     o.places = o.places.map((p) => (p.app === from ? { ...p, where: place.where, params: place.params, rev: o.rev } : p));
@@ -71,11 +73,16 @@ export function putOn(b: SurfaceBook, from: string, place: SurfacePlaceIn, text:
   return { ok: true, book: { ...b, objects: objects.slice(Math.max(0, objects.length - MAX_OBJECTS)) }, id };
 }
 
-/** `app` made the item for the pending object `id` at `place`: it joins the object, showing its current text. */
-export function taken(b: SurfaceBook, id: string, app: string, place: SurfacePlaceIn): SurfaceBook {
+/**
+ * `app` made the item for the pending object `id` at `place`, with the text the object had at revision `rev` (when it was
+ * offered; its current one by default). It joins the object showing that revision, so an edit made elsewhere while the app was
+ * still making the item (or asking the person) reaches it next, and is never taken back by the older text.
+ */
+export function taken(b: SurfaceBook, id: string, app: string, place: SurfacePlaceIn, rev?: number): SurfaceBook {
   const o = b.objects.find((x) => x.id === id);
   if (!o || o.pending?.app !== app || placeOf(o, app)) return b;
-  return replace(b, { ...o, pending: undefined, places: [...o.places, { app, ...place, rev: o.rev }] });
+  const at = rev !== undefined && Number.isSafeInteger(rev) && rev >= 0 ? Math.min(rev, o.rev) : o.rev;
+  return replace(b, { ...o, pending: undefined, places: [...o.places, { app, ...place, rev: at }] });
 }
 
 /** The pending "Put on …" of `id` did not happen: an object left with one place is forgotten. */

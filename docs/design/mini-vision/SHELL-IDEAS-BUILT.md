@@ -1152,34 +1152,59 @@ looked at against a real portal with a few hundred people yet).
   sentenceApp.test.ts, sentenceApp.ui.test.tsx, ui/shell/src/state/labs.ui.test.ts.
 
 ## One surface (`apps.html#one-surface`; CRITIQUE row 3/5/2: Notion databases, Tana supertags, Obsidian Bases)
-- Switch: Settings › Labs › One surface (`labs.surface`), off by default. Core, because it spans apps. With it off, Notes and
-  Canvas behave exactly as before: the strip never shows and nothing is linked.
-- Built: Notes ↔ Canvas. Above an open note, "Put on a canvas" places the same note on the canvas open beside it (or opens
-  Canvas beside first) as a sticky, a live reference, not a copy. Edit it in either place and the other follows. The note
-  shows "Also on: Launch canvas" with "Open on Launch canvas"; a selected linked sticky shows "Also on: Notes" with "Open in
-  Notes". "Make a separate copy" in either place breaks the link and keeps both texts as they are.
-- Deleting never deletes elsewhere, and says so first: Notes' delete dialog says "It stays on Launch canvas, which no longer
-  follows this note." and the toast "Note moved to Trash. Still on Launch canvas."; deleting a linked sticky says "Removed from
-  this board only. It is still in Notes, which no longer follows this sticky."
-- How: the shell keeps which items are one object (keyed by a stable `obj_` id, with a revision per object and per place) in
-  this device's storage; each app keeps its own item as always and follows the object's text with a three-way merge, so a
-  change made in one place is never overwritten by an older one from the other, and the note or sticky being typed in is
-  left alone until it is saved. Text longer than a sticky holds (4000 characters) is refused, never cut. No new network calls,
-  no manifest change, nothing from the Rust host, and nothing an agent can call (the shell → app commands are shell-only).
-- Rules held in code: only notes and boards on this device take part (a team note or team board would carry the other app's
-  words to the team); not a view-only note or board, Trash, a conflict, a copy of a board or a full canvas, each refused in
-  words. Only the app that has an item in an object can change, open from or leave it, and the shell takes the app from the
-  sending frame, never from the message. Turning the lab off forgets every link.
+- Switch: Settings › Labs › One surface (`labs.surface`), off by default. Core, because it spans apps. With it off, Notes, Canvas
+  and the Team board behave exactly as before: no strip, no "Also on", no column question, and nothing is linked.
+- Built: Notes ↔ Canvas ↔ Team board, one object shown up to three ways. Above an open note, "Put on a canvas" places the same
+  note on the canvas open beside it (or opens Canvas beside first) as a sticky, and "Put on a board" places it as a card on the
+  Team board's personal board (or opens the Team board beside first), in the column the person picks there ("Put this note on
+  your board?", To Do / Doing / Done, "Put on board" or "Not now"). Each is a live reference, not a copy. Edit it in any place
+  and the others follow. The note shows "Also on: Launch canvas, Personal board" with "Open on Launch canvas" and "Open on
+  Personal board", and offers whichever "Put on …" it is not on yet; a selected linked sticky shows "Also on: Notes, Personal
+  board" with "Open in Notes" and "Open on Personal board"; a linked card shows "Also on: Notes, Launch canvas" on its face, and
+  its sheet shows the same line with "Open in Notes" and "Open on Launch canvas". "Make a separate copy" in any place takes
+  that place out and keeps every text as it is; the other two stay linked to each other.
+- Deleting never deletes elsewhere, and says so first: Notes' delete dialog says "It stays on Launch canvas and Personal board,
+  which no longer follow this note."; the card's delete dialog says "It is removed from this board only. Notes and Launch canvas
+  keep it, and no longer follow this card." and the toast "Task deleted. Still in Notes and Launch canvas."; deleting a linked
+  sticky says "Removed from this board only. It is still in Notes and Personal board, which no longer follow this sticky." A
+  card deleted elsewhere (an agent's `teamboard.tasks.delete`, say) leaves the object the next time the board reads itself.
+- How: the shell keeps which items are one object (keyed by a stable `obj_` id, with a revision per object and per place, at
+  most one item per app) in this device's storage; each app keeps its own item as always and follows the object's text with a
+  three-way merge, so a change made in one place is never overwritten by an older one from another, and the note, sticky or
+  card being edited is left alone until it is saved (a card: until its sheet closes). One "Put on …" at a time: a second waits
+  until the first is taken ("It is still on its way to Canvas."). Because the Team board asks the person first, the shell waits
+  up to two minutes for a take (the board closes its question at 100 seconds) and the new card joins at the revision it was
+  offered, so a note typed in meanwhile reaches the card next and is never undone. A card's title is the note's first line
+  with words (200 characters at most; the rest of a longer line starts the notes, no word lost) and its notes are the lines
+  below, as written; a card that shows the object's text reads as exactly that text, so the board's own tidying (a trimmed
+  title, a blank first line left out) is never sent back as an edit. Text longer than a sticky holds (4000 characters) is
+  refused, never cut. No new network calls, no manifest change, nothing from the Rust host, and nothing an agent can call (the
+  shell → app commands `surface.state` and `surface.take` stay shell-only).
+- Rules held in code: only notes and boards on this device take part. The Team board takes part only with its personal board
+  (a local workspace's, kept in `storage.kv` on this device); in an organisation's workspace the board is a team's, so it
+  answers the take with "This is your team's board, and a linked card stays on this device. Only your personal board, in a
+  local workspace, can hold one." and Notes' button says team boards are not offered. Team notes and team canvas boards stay
+  refused as before; not a view-only note or board, Trash, a conflict, a copy of a board or a full canvas, each refused in
+  words. A linked card's title and notes are recorded as written by `external:One surface`, never as the owner's own words, so
+  a bot assigned that card waits for its owner to start it (no new agent power). Only the app that has an item in an object can
+  change, open from or leave it, and the shell takes the app from the sending frame, never from the message. Turning the lab
+  off forgets every link.
 - Bridge: app → shell `surface.hello / put / edit / seen / unlink / open`, shell → app commands `surface.state` and
   `surface.take` (CONTRACT § 5 "One surface").
-- Missing: the Team board as the third view ("Put on a board", a card whose column follows a status), dragging a note across
-  panes to place it, putting a sticky into Notes from the Canvas side, team workspaces and boards, keeping the link through
-  an Undo of a delete on the canvas (Undo brings the sticky back unlinked), links that survive turning the lab off, an agent
-  edit to a linked note reaching the canvas before Notes is next open, and a look in a running Mini.
+- Missing: a card whose column follows a status (skipped: it needs a status rule on notes and stickies that does not exist),
+  organisation boards and team workspaces (refused on purpose: nothing reaches a team), the Table and Timeline views showing
+  "Also on" (only the Board view's cards and the sheet do), picking among several boards (Team board keeps one board on this
+  device, the local workspace's personal board, so the person picks it by the Team board they open and picks the column),
+  putting a sticky or a card into Notes from their side, dragging a note across panes to place it, keeping the link through an
+  Undo of a delete on the canvas, links that survive turning the lab off, an agent edit reaching the other places before the
+  app it edited is next open (an agent's edit to a linked card does reach the note and sticky once the board reads it, as an
+  agent's edit to a linked note already reached the canvas), and a look in a running Mini.
 - Code: sdk/types/oneSurface.ts; sdk/js/src/oneSurface.ts (`mini.surface`); ui/shell/src/state/oneSurface.ts (pure),
   state/oneSurfaceStore.ts (wired in frame/Frame.tsx), state/bridgeMsg.ts; apps/notes/src/surface.ts and App.tsx;
-  apps/canvas/src/surface.ts and App.tsx. Tests: sdk/js/test/oneSurface.test.ts, state/oneSurface.test.ts,
-  state/oneSurfaceStore.ui.test.ts, apps/notes/test/surface*.ts(x), apps/canvas/test/surface*.ts(x).
+  apps/canvas/src/surface.ts and App.tsx; apps/teamboard/src/surface.ts (pure), BoardSurface.tsx (`useBoardSurface`, the column
+  question and the sheet's strip), Board.tsx, TaskSheet.tsx, styles.css. Tests: sdk/js/test/oneSurface.test.ts,
+  state/oneSurface.test.ts, state/oneSurfaceStore.ui.test.ts, apps/notes/test/surface*.ts(x), apps/canvas/test/surface*.ts(x),
+  apps/teamboard/test/surface.test.ts and surface.ui.test.tsx.
 
 ## Moldable by talking (apps hub, Labs `moldtalk`, Moldable's own `labsMoldTalk`, off by default)
 

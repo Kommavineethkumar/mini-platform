@@ -1,10 +1,11 @@
 // One surface (labs `surface`, a core setting the shell follows; CONTRACT § 5 "One surface"): a note can be the same object as a
-// sticky on a Canvas board. The shell keeps the link on this device and tells Notes the object's text (`surface.state`); Notes
+// sticky on a Canvas board and a card on the Team board's personal board. The shell keeps the link on this device and tells Notes the object's text (`surface.state`); Notes
 // keeps its note as always, follows the object (surfaceSteps in @mini/types/oneSurface) and shows where else it lives. Only
 // notes on this device: a team note would carry the canvas's words to the team, and a canvas edit into a team note.
 import { SURFACE_TEXT_MAX } from "@mini/types/oneSurface";
 
 export const CANVAS_APP = "dev.mini.canvas";
+export const BOARD_APP = "dev.mini.teamboard";
 /** What a note's place is called on the other side ("Also in Notes"). */
 export const NOTES_WHERE = "Notes";
 
@@ -12,7 +13,7 @@ export interface SurfaceNoteState { onDevice: boolean; readOnly: boolean; confli
 
 /** Why the open note cannot be put on a canvas (or follow one) now, in words for the strip, or null when it can. */
 export function surfaceRefusal(s: SurfaceNoteState): string | null {
-  if (!s.onDevice) return "Only notes on this device can be on a canvas.";
+  if (!s.onDevice) return "Only notes on this device can be on a canvas or a board: a team note would carry their words to the team.";
   if (s.readOnly) return "This note is view only.";
   if (s.trash) return "This note is in Trash.";
   if (s.conflict) return "Choose which version to keep first.";
@@ -22,7 +23,13 @@ export function surfaceRefusal(s: SurfaceNoteState): string | null {
 
 /** The note is longer than a sticky holds: the strip says so and nothing is sent until it is shorter. */
 export const tooLongForSticky = (text: string): boolean => text.length > SURFACE_TEXT_MAX;
-export const TOO_LONG = `Too long for a sticky (${SURFACE_TEXT_MAX.toLocaleString("en")} characters at most): the canvas keeps the last version that fit until this is shorter.`;
+export const TOO_LONG = `Too long for a sticky or a card (${SURFACE_TEXT_MAX.toLocaleString("en")} characters at most): the other places keep the last version that fit until this is shorter.`;
+
+/** What "Make a separate copy" says: the other places keep their words and stop following this note. */
+export function separateWords(where: readonly string[]): string {
+  if (where.length <= 1) return `Separate now: ${where[0] ?? "the other place"} keeps its own copy and no longer follows this note.`;
+  return `Separate now: ${listOf(where)} keep their own copy and no longer follow this note.`;
+}
 
 /** What the delete dialog says about the other places: they stay, and stop following. */
 export function deleteWords(where: readonly string[]): string {

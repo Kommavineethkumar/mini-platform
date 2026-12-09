@@ -1,6 +1,6 @@
-// One surface (labs `surface`, core setting `labs.surface`; CONTRACT § 5 "One surface"). A note in Notes and a sticky on a
-// Canvas board can be one object shown two ways: editing it in one place updates the other, and each place shows where else
-// it lives. The shell keeps which items are the same object, on this device only; each app keeps its own item as it always
+// One surface (labs `surface`, core setting `labs.surface`; CONTRACT § 5 "One surface"). A note in Notes, a sticky on a
+// Canvas board and a card on the Team board's personal board can be one object shown up to three ways: editing it in one place
+// updates the others, and each place shows where else it lives. The shell keeps which items are the same object, on this device only; each app keeps its own item as it always
 // did and is told the object's text. Shared by `@mini/sdk` (`mini.surface`) and the shell, which checks every message here.
 //
 // App → shell (posted, no answer):
@@ -14,12 +14,17 @@
 //   surface.state {on, objects}           every object with an item in this app, its text and where else it lives
 //   surface.take  {id, text}              make an item for object `id` with `text`; answer {place} or {refused}
 
-/** Apps that take part, by app id. Team board cards are not built yet. */
-export const SURFACE_APPS: readonly string[] = ["dev.mini.notes", "dev.mini.canvas"];
+/** Apps that take part, by app id: Notes, Canvas and the Team board (its personal board on this device only). */
+export const SURFACE_APPS: readonly string[] = ["dev.mini.notes", "dev.mini.canvas", "dev.mini.teamboard"];
 export const isSurfaceApp = (app: unknown): app is string => typeof app === "string" && SURFACE_APPS.includes(app);
 
 /** The longest text an object carries: what a Canvas sticky holds (apps/canvas model MAX_TEXT). */
 export const SURFACE_TEXT_MAX = 4000;
+/**
+ * How long the shell waits for an app to answer `surface.take`. An app may ask the person first (the Team board asks which
+ * column the card goes in), so it closes its own question before this and answers `{refused}`.
+ */
+export const SURFACE_TAKE_WAIT_MS = 120_000;
 /** The longest name of where an item lives ("Launch canvas"). */
 export const SURFACE_WHERE_MAX = 60;
 const ID_MAX = 200;

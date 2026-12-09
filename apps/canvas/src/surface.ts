@@ -1,5 +1,5 @@
 // One surface (labs `surface`, a core setting the shell follows; CONTRACT § 5 "One surface"): a sticky on a board can be the
-// same object as a note in Notes. The shell keeps the link on this device, asks the canvas to take a note it is putting here
+// same object as a note in Notes (and a card on the Team board's personal board). The shell keeps the link on this device, asks the canvas to take a note it is putting here
 // (`surface.take`) and tells it the object's text (`surface.state`); the canvas keeps the sticky as an ordinary text shape,
 // follows the object (surfaceSteps in @mini/types/oneSurface) and shows where else it lives. Only on a board on this device:
 // a team board would carry the note's words to the team. Pure: no DOM, no host.
@@ -55,8 +55,23 @@ export const textOfShape = (doc: Doc, id: string): string | undefined => {
   return s && s.kind === "text" ? s.text ?? "" : undefined;
 };
 
-/** What the canvas says after a linked sticky is deleted here: the note stays, and stops following. */
-export function deletedWords(where: readonly string[]): string {
-  const w = where.length ? where.join(", ") : "the other place";
-  return `Removed from this board only. It is still in ${w}, which no longer follows this sticky.`;
+/** "A", "A and B", "A, B and C". */
+export function listOf(names: readonly string[]): string {
+  if (names.length <= 1) return names[0] ?? "";
+  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 }
+
+/** What the canvas says after a linked sticky is deleted here: the note (and a linked card) stays, and stops following. */
+export function deletedWords(where: readonly string[]): string {
+  const w = where.length ? listOf(where) : "the other place";
+  return `Removed from this board only. It is still in ${w}, which no longer ${where.length > 1 ? "follow" : "follows"} this sticky.`;
+}
+
+/** What "Make a separate copy" says: the other places keep their words and stop following this sticky. */
+export function separateWords(where: readonly string[]): string {
+  if (where.length <= 1) return `Separate now: ${where[0] ?? "the other place"} keeps its own copy and no longer follows this sticky.`;
+  return `Separate now: ${listOf(where)} keep their own copy and no longer follow this sticky.`;
+}
+
+/** The label of the button that opens the object in another app: "Open in Notes", "Open on Personal board". */
+export const openLabel = (e: { app: string; appName: string; where: string }): string => (e.app === NOTES_APP ? `Open in ${e.appName}` : `Open on ${e.where}`);

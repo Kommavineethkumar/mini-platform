@@ -719,8 +719,8 @@ export const LABS: readonly Lab[] = [
   {
     id: "surface",
     name: "One surface",
-    sentence: "Put a note on a canvas and it is the same note, not a copy: edit the sticky or the note and the other follows, each says where else it lives (\"Also on: Launch canvas\") with a press to open it there, and \"Make a separate copy\" breaks the link. Deleting in one place says what happens to the others and never deletes anything elsewhere. Only notes and boards on this device are linked, the links are kept on this device and nothing is sent anywhere; turning this off forgets the links and leaves every note and sticky as it is.",
-    where: "Notes: \"Put on a canvas\" and \"Also on\" above a note; Canvas: \"Also on\" on a selected sticky",
+    sentence: "Put a note on a canvas or on your personal Team board and it is the same note, not a copy: edit the note, the sticky or the card and the others follow, each says where else it lives (\"Also on: Notes, Launch canvas\") with a press to open it there, and \"Make a separate copy\" breaks the link. Deleting in one place says what happens to the others and never deletes anything elsewhere. Only notes and boards on this device are linked (a team's board is refused, so nothing reaches a team), the links are kept on this device and nothing is sent anywhere; turning this off forgets the links and leaves every note, sticky and card as it is.",
+    where: "Notes: \"Put on a canvas\", \"Put on a board\" and \"Also on\" above a note; Canvas: \"Also on\" on a selected sticky; Team board: \"Also on\" on a card and in its sheet",
     switch: { kind: "core", key: "labs.surface" },
   },
   // Apps hub: Moldable by talking (apps.html, CRITIQUE row 3/4/2). Lives entirely in Moldable (core/molds.ts, ui/MoldTalk.tsx),
