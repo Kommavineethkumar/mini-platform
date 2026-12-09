@@ -3,6 +3,9 @@
 // them in step with core settings.
 import { signal } from "@preact/signals";
 
+/** True once the core settings have been read at least once, so "off" means switched off, not "not read yet". */
+export const labsKnown = signal(false);
+
 /** Shell-side lab switches, followed from core settings. */
 export const labKin = signal(false);
 export const labPoint = signal(false);
@@ -93,5 +96,12 @@ export const labGrow = signal(false);
 
 /** Recipes by doing (labs.recdo): Record, do a task once in Mini, Stop, and get a draft recipe of step cards to correct and save. */
 export const labRecdo = signal(false);
+
+/** One surface (labs.surface): a note and a canvas sticky as one object, each showing where else it lives. */
+export const labSurface = signal(false);
+
+/** Fork the moment, desk scope (labs.fork): "Fork from here" in Rewind the desk opens a new Room laid out as the desk was. Needs labs.tape. */
+export const labFork = signal(false);
+
 /** Change it by pointing, in place (labs.pointlive): an app's plain choice changes right in the pointing panel, with Undo. */
 export const labPointLive = signal(false);

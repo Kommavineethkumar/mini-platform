@@ -270,10 +270,10 @@ describe("milestones", () => {
     const first = new Promise((_, reject) => { refuse = reject; });
     let attempts = 0;
     const impl = must(sdk.mini.portal.request.getMockImplementation());
-    sdk.mini.portal.request.mockImplementation(async (account: string, method: string, path: string, body?: any) => {
+    sdk.mini.portal.request.mockImplementation(async (account: string, method: string, path: string, body?: { title: string; column: string }) => {
       if (method !== "POST" || !/\/tasks$/.test(path)) return impl(account, method, path, body);
       if (++attempts === 1) return first;
-      const made = mk("n1", body.title, body.column, 9);
+      const made = mk("n1", body?.title ?? "", body?.column ?? "", 9);
       tasks.push(made);
       return { task: made };
     });

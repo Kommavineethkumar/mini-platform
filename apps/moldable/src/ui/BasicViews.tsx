@@ -69,8 +69,8 @@ export function TableView({ columns, rows, onInspect }: Spec<"table"> & { onInsp
           </thead>
           <tbody>
             {sorted.slice(0, limit).map((row, i) => (
-              <tr {...roving.item(i)} {...press(() => onInspect(row.value, row.cells[0] ?? ""))}>
-                {row.cells.map((cell) => <td>{cell}</td>)}
+              <tr {...roving.item(i)} class={row.tone ? `mo-tone mo-tone-${row.tone}` : undefined} {...press(() => onInspect(row.value, row.cells[0] ?? ""))}>
+                {row.cells.map((cell, k) => <td>{k === 0 && row.note && <RowNote tone={row.tone} note={row.note} />}{cell}</td>)}
               </tr>
             ))}
           </tbody>
@@ -79,6 +79,11 @@ export function TableView({ columns, rows, onInspect }: Spec<"table"> & { onInsp
       {more(rows.length)}
     </>
   );
+}
+
+/** The word a marked row carries with its colour (colour is never the only sign). */
+export function RowNote({ tone, note }: { tone?: "danger" | "warn" | "ok"; note: string }) {
+  return <span class="mo-row-note"><Icon name={tone === "ok" ? "check" : "warn"} size={12} />{note}</span>;
 }
 
 interface TreeRow { node: TreeNode; level: number; parent: number }

@@ -56,6 +56,16 @@ describe("mutePage", () => {
     expect(A.audible.value.has("t1")).toBe(false);
   });
 
+  it("stays silent when another view instance holds the page, and does not ask again for the same state", async () => {
+    setMuted.mockRejectedValueOnce(Object.assign(new Error("That page belongs to another view instance."), { code: "forbidden" }));
+    await A.mutePage("wv1", false, "t1", { ifChanged: true });
+    expect(status("t1")).toBeUndefined();
+    expect(quietToast).not.toHaveBeenCalled();
+    expect(evalFn).not.toHaveBeenCalled();
+    await A.mutePage("wv1", false, "t1", { ifChanged: true });
+    expect(setMuted).toHaveBeenCalledTimes(1);
+  });
+
   it("treats a host refusal as a visible failure without the eval fallback", async () => {
     setMuted.mockRejectedValueOnce(Object.assign(new Error("The page was not muted everywhere"), { code: "upstream_error" }));
     await A.mutePage("wv1", true, "t1");

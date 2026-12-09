@@ -86,7 +86,8 @@ export function ReaderView({ article, prefs, gather, onOpenPage, zoom }: { artic
   );
 }
 
-export function ReaderControls({ prefs, onChange, onAsk, typeset }: { prefs: ReaderPrefs; onChange(p: ReaderPrefs): void; onAsk(): void; typeset?: boolean }) {
+/** `onRewrite` (Labs, The web, rewritten for you): offered only when the switch is on and the tab isn't private. */
+export function ReaderControls({ prefs, onChange, onAsk, typeset, onRewrite }: { prefs: ReaderPrefs; onChange(p: ReaderPrefs): void; onAsk(): void; typeset?: boolean; onRewrite?(): void }) {
   const sw = (theme: ReaderPrefs["theme"], bg: string, label: string) => (
     <button type="button" class="swatch" aria-label={label} aria-pressed={prefs.theme === theme} style={{ background: bg }} onClick={() => onChange({ ...prefs, theme })} />
   );
@@ -101,6 +102,7 @@ export function ReaderControls({ prefs, onChange, onAsk, typeset }: { prefs: Rea
       </div>
       <div style={{ display: "flex", gap: "var(--sp-25)" }}>{sw("light", "#ffffff", "Light")}{sw("sepia", "#f4ecd8", "Sepia")}{sw("dark", "#17171a", "Dark")}</div>
       {typeset && <Checkbox label="Justify text" sub="Hyphenated, where the page says its language" checked={prefs.justify !== false} onChange={(justify) => onChange({ ...prefs, justify })} />}
+      {onRewrite && <Button size="sm" icon="wand" onClick={onRewrite}>Rewrite it for me</Button>}
       <Button size="sm" icon="agent" onClick={onAsk}>Ask the agent about this article</Button>
     </div>
   );

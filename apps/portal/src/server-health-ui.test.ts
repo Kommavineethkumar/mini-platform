@@ -521,6 +521,37 @@ it.each(["exact", "different binary", "historical"] as const)("recognizes only a
   expect(fixture.record).toHaveBeenCalledTimes(1);
 });
 
+it("previews the latest restore receipt but never records a superseded review", async () => {
+  fixture.health.mockResolvedValue(reportWithBackup("Backup checks", Date.now()));
+  fixture.record.mockResolvedValue({ changed: true });
+  await open();
+  await clickNamed("Review restore receipt");
+  const textarea = root.querySelector<HTMLTextAreaElement>('section[aria-label="Record restore receipt"] textarea');
+  if (!textarea) throw new Error("Restore receipt editor missing");
+  const replace = (receipt: RestoreReceipt) => {
+    textarea.value = JSON.stringify(receipt);
+    textarea.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  const next = { ...reviewReceipt, portalBinarySha256: "a".repeat(64) };
+  await enterReceipt(JSON.stringify(reviewReceipt));
+  await act(() => { replace(next); healthButton("Preview receipt")?.click(); });
+  expect(root.querySelector('[aria-label="Restore receipt preview"]')?.textContent).toContain(next.portalBinarySha256);
+  const earlierRecord = healthButton("Record reviewed receipt");
+  if (!earlierRecord || earlierRecord.disabled) throw new Error("Missing record control");
+  await act(() => { replace(reviewReceipt); earlierRecord.click(); });
+  expect(fixture.record).not.toHaveBeenCalled();
+  await clickNamed("Preview receipt");
+  const record = healthButton("Record reviewed receipt");
+  if (!record || record.disabled) throw new Error("Missing reviewed record control");
+  await act(() => { healthButton("Cancel receipt")?.click(); record.click(); });
+  expect(fixture.record).not.toHaveBeenCalled();
+  await clickNamed("Review restore receipt");
+  await enterReceipt(JSON.stringify(next));
+  await clickNamed("Preview receipt");
+  await clickNamed("Record reviewed receipt");
+  expect(fixture.record).toHaveBeenCalledExactlyOnceWith("first", next);
+});
+
 it("reviews locally, rejects extra fields, and discards a confirmation on account switch", async () => {
   fixture.health.mockResolvedValue({ ...sample("Backup checks"), restoreProof: {
     status: "neverRehearsed", currentBackupId: reviewReceipt.backupId, lastRehearsal: null, freshWithinMs: 60_000,
