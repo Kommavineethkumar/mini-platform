@@ -312,6 +312,8 @@ const NAMES: Record<string, string> = {
   "clipboard-read": "clipboard", clipboard: "clipboard", "clipboard-write": "clipboard", midi: "MIDI devices", screen: "screen sharing", "display-capture": "screen sharing",
 };
 const nameOf = (p: string) => NAMES[p.toLowerCase()] ?? p.replace(/[-_]/g, " ");
+/** A permission's short name for the marks in the address ("location" for geolocation). */
+export const markNoun = nameOf;
 const listed = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
 
 /**
