@@ -43,10 +43,11 @@ export function stopKey(stop: Pick<CustomsStop, "kind" | "room" | "itemId">): st
 
 /**
  * How much more of the question a note in another Room must hold than the best note this run can read, before the run is
- * stopped for it. Measured as the share of the question's content words (stop words dropped, stemmed, so casing, plurals
- * and possessives do not count) that a note contains, 0 to 1, and nothing else: recency, importance and pins rank recall,
- * but they say nothing about which Room holds the answer, and with them in the score (the first margin, 0.1 of recall
- * score) a newer or more important note in the other Room stopped a question both Rooms answered alike.
+ * stopped for it. Measured as the share of the question's content words (stop words dropped, stemmed, so casing, plurals,
+ * possessives and other forms of a word, "renewal" and "renews", do not count) that a note contains, 0 to 1, and nothing
+ * else: recency, importance and pins rank recall, but they say nothing about which Room holds the answer, and with them in
+ * the score (the first margin, 0.1 of recall score) a newer or more important note in the other Room stopped a question
+ * both Rooms answered alike.
  *
  * Why 0.15: most typed questions have two to six content words, so one word is 0.17 to 0.5 of the question, and 0.15 lets
  * a single extra word decide there (usually the other Room's own name: "Birch quote" against "Atlas quote"). A question of
@@ -66,7 +67,7 @@ export const CUSTOMS_MIN_WORDS = 2;
 /** How much of a question (its content words, from `contentSet`) a note's searchable text holds. */
 export function wordMatch(question: ReadonlySet<string>, text: string): { words: number; share: number } {
   if (!question.size) return { words: 0, share: 0 };
-  const have = contentSet(text);
+  const have = contentSet(text, "match");
   let words = 0;
   for (const w of question) if (have.has(w)) words++;
   return { words, share: words / question.size };
