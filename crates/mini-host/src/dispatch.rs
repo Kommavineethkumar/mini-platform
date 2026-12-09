@@ -3,12 +3,13 @@
 use crate::acp_turn::{Permission, PermissionAsk};
 use crate::apps;
 use crate::state::{ActionSlot, HostState, PendingUi, S};
+use crate::{trust, trust_model};
 use mini_contract::{
-    new_id, now_ms, ActionDef, Actor, ApprovalRequest, Context, Decision, ErrorCode, Event, Grant, Handler,
+    new_id, now_ms, ActionDef, ActionKind, Actor, ApprovalRequest, Context, Decision, ErrorCode, Event, Grant, Handler,
     InstalledApp, InvokeRequest, InvokeResponse, MiniError, MiniResult, RequestKind, RequestStatus, Risk, Rule,
-    RuleDecision, Scope, ScopeKind, SideEffect, AUTO_GRANTED,
+    RuleDecision, RuleOrigin, Scope, ScopeKind, SideEffect, AUTO_GRANTED,
 };
-use mini_store::ActionApprovalScope;
+use mini_store::{ActionApprovalScope, CallPlace};
 use serde_json::{json, Value};
 use std::sync::Arc;
 use std::time::Duration;
@@ -137,6 +138,36 @@ pub fn site_for_action(def: &ActionDef, input: &Value) -> Option<String> {
     (!host.is_empty()).then(|| host.to_string())
 }
 
+/// Input keys that name one recipient of a call, in priority order (a bound task yes, TRUST-HOST.md).
+const RECIPIENT_KEYS: [&str; 3] = ["to", "recipient", "email"];
+
+/// The place a call reaches, for binding a task yes to it (`detail.bind`): its site (the lower-case host), else its
+/// declared `path` or `cwd` as given, else its one recipient (a declared `to`, `recipient` or `email` that is a single
+/// address, lower-cased). Only from keys the action's schema declares. More than one recipient, or none, binds nothing.
+pub fn bind_for_action(def: &ActionDef, input: &Value) -> Option<(&'static str, String)> {
+    if let Some(site) = site_for_action(def, input) {
+        return Some(("site", site));
+    }
+    if let Some((k, v)) = where_key_for_action(def, input) {
+        if matches!(k, "path" | "cwd") && !v.is_empty() {
+            return Some(("path", v));
+        }
+    }
+    let props = declared_properties(def)?;
+    let key = RECIPIENT_KEYS.into_iter().find(|k| props.contains_key(*k) && !input.get(*k).is_none_or(Value::is_null))?;
+    let one = match &input[key] {
+        Value::String(s) => Some(s.as_str()),
+        Value::Array(list) if list.len() == 1 => list[0].as_str(),
+        _ => None,
+    }?;
+    let one = one.trim();
+    // One address: no list separators inside a single string either.
+    if one.is_empty() || one.contains([',', ';', ' ']) {
+        return None;
+    }
+    Some(("recipient", one.to_ascii_lowercase()))
+}
+
 fn where_matches(rule_where: &str, target: Option<&str>) -> bool {
     if rule_where == "*" || rule_where.is_empty() {
         return true;
@@ -149,6 +180,16 @@ fn where_matches(rule_where: &str, target: Option<&str>) -> bool {
                 || t.ends_with(&format!(".{rule_where}"))
         }
     }
+}
+
+/// A person's "allow" bound to a folder covers that folder and what is inside it, by whole segments, and never a path that
+/// climbs out with `..` (`/a/b` does not cover `/a/bc`). Ask and deny rules keep their wider match, so this only tightens.
+fn allow_path_within(rule: &Rule, target: Option<&str>) -> bool {
+    let w = rule.r#where.as_str();
+    if rule.decision != RuleDecision::Allow || !w.starts_with('/') || w.contains(['*', '?']) {
+        return true;
+    }
+    target.is_some_and(|t| mini_store::path_within(w, t))
 }
 
 fn rule_scope_applies(rule: &Rule, ctx: &Context) -> bool {
@@ -227,6 +268,7 @@ fn matching_rule_among<'a>(rules: &'a [Rule], actor_kinds: &[&str], id: &str, ta
         .filter(|r| actor_kinds.contains(&r.actor_kind.as_str()))
         .filter(|r| glob_match(&r.action_pattern, id))
         .filter(|r| where_matches(&r.r#where, target))
+        .filter(|r| allow_path_within(r, target))
         .filter(|r| rule_scope_applies(r, ctx))
         .max_by_key(|r| {
             (
@@ -250,8 +292,9 @@ fn mode_rank(m: &str) -> u8 {
     }
 }
 
-/// Rules with a decision-time expiry (`limits.expiresInMs` on `allow_always`) live in kv
-/// `core:rule-expiry` / `<ruleId>`; expired ones are removed here.
+/// The rules that apply now. A rule whose end (`expiresAt`) has passed is taken out here: it leaves a tombstone
+/// (kv `core:trust-ended/rule:<id>`, kept 30 days), an activity row `trust.expired` and a `trust.changed` event, never a
+/// silent delete. The list is cached until the rules change or the earliest end comes.
 pub fn live_rules(state: &HostState) -> MiniResult<Arc<Vec<Rule>>> {
     let rev = state.store.rules_revision();
     let now = now_ms();
@@ -263,23 +306,14 @@ pub fn live_rules(state: &HostState) -> MiniResult<Arc<Vec<Rule>>> {
         }
     }
     let mut rules = state.store.rule_list()?;
-    // One query for every expiry row (was a key list plus one `kv_get` per rule).
-    let expiring = state.store.kv_get_prefix(RULE_EXPIRY_NS, "")?;
-    let mut earliest_exp: Option<i64> = None;
-    if !expiring.is_empty() {
-        let mut dead = Vec::new();
-        for (id, v) in expiring {
-            match v.as_i64() {
-                Some(at) if at <= now => dead.push(id),
-                Some(at) => earliest_exp = Some(earliest_exp.map_or(at, |cur| cur.min(at))),
-                None => dead.push(id),
-            }
+    let (dead, live): (Vec<Rule>, Vec<Rule>) = rules.drain(..).partition(|r| r.expires_at.is_some_and(|at| at <= now));
+    rules = live;
+    let earliest_exp = rules.iter().filter_map(|r| r.expires_at).min();
+    if !dead.is_empty() {
+        for rule in &dead {
+            trust::end_rule(state, rule, now)?;
         }
-        for id in dead {
-            state.store.rule_delete(&id)?;
-            state.store.kv_delete(RULE_EXPIRY_NS, &id)?;
-            rules.retain(|r| r.id != id);
-        }
+        state.emit(Event::new("trust.changed", json!({ "ended": dead.iter().map(|r| format!("rule:{}", r.id)).collect::<Vec<_>>() })));
     }
     let rev_after = state.store.rules_revision();
     let arc = Arc::new(rules);
@@ -288,8 +322,6 @@ pub fn live_rules(state: &HostState) -> MiniResult<Arc<Vec<Rule>>> {
     }
     Ok(arc)
 }
-
-pub const RULE_EXPIRY_NS: &str = "core:rule-expiry";
 
 /// `grantedBy` of grants made by an `allow_always` decision on a request.
 pub const GRANTED_BY_REQUEST: &str = "request";
@@ -304,6 +336,20 @@ pub fn evaluate_with_mode(
     ctx: &Context,
     mode_cap: Option<&str>,
 ) -> MiniResult<Verdict> {
+    evaluate_detailed(state, actor, id, side, target, ctx, mode_cap).map(|(v, _)| v)
+}
+
+/// [`evaluate_with_mode`], also naming the rule that allowed an agent's or external agent's call, when a rule did
+/// (`approvedBy: "rule:<id>"`, TRUST-HOST.md).
+pub fn evaluate_detailed(
+    state: &HostState,
+    actor: &Actor,
+    id: &str,
+    side: SideEffect,
+    target: Option<&str>,
+    ctx: &Context,
+    mode_cap: Option<&str>,
+) -> MiniResult<(Verdict, Option<String>)> {
     let rules = live_rules(state)?;
     let denied = |r: &Rule| {
         MiniError::new(
@@ -320,17 +366,20 @@ pub fn evaluate_with_mode(
         Actor::User | Actor::System => {
             // People are not asked for their own actions; explicit deny rules still apply.
             match matching_rule(&rules, &["user"], id, target, ctx) {
-                Some(r) if r.decision == RuleDecision::Deny => Ok(Verdict::Deny(denied(r))),
-                _ => Ok(Verdict::Allow),
+                Some(r) if r.decision == RuleDecision::Deny => Ok((Verdict::Deny(denied(r)), None)),
+                _ => Ok((Verdict::Allow, None)),
             }
         }
         Actor::App { .. } => match matching_rule(&rules, &["any"], id, target, ctx) {
-            Some(r) => Ok(match r.decision {
-                RuleDecision::Allow => Verdict::Allow,
-                RuleDecision::Ask => Verdict::Ask,
-                RuleDecision::Deny => Verdict::Deny(denied(r)),
-            }),
-            None => Ok(Verdict::Allow),
+            Some(r) => Ok((
+                match r.decision {
+                    RuleDecision::Allow => Verdict::Allow,
+                    RuleDecision::Ask => Verdict::Ask,
+                    RuleDecision::Deny => Verdict::Deny(denied(r)),
+                },
+                None,
+            )),
+            None => Ok((Verdict::Allow, None)),
         },
         Actor::Agent { .. } | Actor::External { .. } => {
             let kind = actor.kind_str();
@@ -342,9 +391,9 @@ pub fn evaluate_with_mode(
             let rule = matching_rule_among(&rules, &[kind, "any"], id, target, ctx, |r| !set_aside_by_ceiling(capped, r));
             if let Some(r) = rule {
                 return Ok(match r.decision {
-                    RuleDecision::Allow => Verdict::Allow,
-                    RuleDecision::Ask => Verdict::Ask,
-                    RuleDecision::Deny => Verdict::Deny(denied(r)),
+                    RuleDecision::Allow => (Verdict::Allow, Some(r.id.clone())),
+                    RuleDecision::Ask => (Verdict::Ask, None),
+                    RuleDecision::Deny => (Verdict::Deny(denied(r)), None),
                 });
             }
             let mut mode = state.agent_mode();
@@ -357,7 +406,7 @@ pub fn evaluate_with_mode(
             if ctx.org.is_some() {
                 mode = crate::policy::limit_mode(&crate::policy::effective(state, ctx), &mode);
             }
-            Ok(match (mode.as_str(), side) {
+            let verdict = match (mode.as_str(), side) {
                 (_, SideEffect::None) => Verdict::Allow,
                 ("read", _) => Verdict::Deny(MiniError::new(
                     ErrorCode::DeniedByRule,
@@ -365,7 +414,8 @@ pub fn evaluate_with_mode(
                 )),
                 ("full", SideEffect::Local) => Verdict::Allow,
                 _ => Verdict::Ask,
-            })
+            };
+            Ok((verdict, None))
         }
     }
 }
@@ -504,7 +554,7 @@ pub(crate) async fn agent_permission(state: &S, asker: &Actor, agent: &str, ask:
     match (decided.status, decided.decision) {
         (RequestStatus::Denied, _) => Permission::Refused,
         (RequestStatus::Allowed, Some(Decision::AllowOnce)) => Permission::Once,
-        (RequestStatus::Allowed, Some(Decision::AllowTask | Decision::AllowTaskSite | Decision::AllowAlways)) => Permission::Lasting,
+        (RequestStatus::Allowed, Some(Decision::AllowTask | Decision::AllowTaskSite | Decision::AllowTaskWhere | Decision::AllowAlways)) => Permission::Lasting,
         _ => Permission::Unanswered,
     }
 }
@@ -618,8 +668,9 @@ pub fn decide_from(state: &HostState, id: &str, decision: Decision, limits: Opti
             return Err(MiniError::invalid("Allow on this site only applies to an action in a task that reaches a site.").with_detail(json!({ "reason": "not_a_site_request" })));
         }
     }
-    let stored_answer = if decision == Decision::Answer { Some(validate_answer(&r, answer)?) } else { None };
     let now = now_ms();
+    let lasting = check_trust_limits(&r, decision, limits.as_ref(), by)?;
+    let stored_answer = if decision == Decision::Answer { Some(validate_answer(&r, answer)?) } else { None };
     r.status = if decision == Decision::Deny { RequestStatus::Denied } else { RequestStatus::Allowed };
     r.decision = Some(decision);
     r.decided_at = Some(now);
@@ -630,9 +681,8 @@ pub fn decide_from(state: &HostState, id: &str, decision: Decision, limits: Opti
             m.insert("answer".into(), a);
         }
     }
-    // limits = {expiresInMs?, where?: "site"|"any"}; ignored for deny.
-    let expires_in = if decision == Decision::Deny { None } else { limits.as_ref().and_then(|l| l["expiresInMs"].as_i64()).filter(|v| *v > 0) };
-    let site_only = decision != Decision::Deny && limits.as_ref().and_then(|l| l["where"].as_str()) == Some("site");
+    // limits = {expiresInMs?, where?: "site"|"any", whereValue?}; ignored for deny. An Always yes was checked and its end
+    // and place worked out by `check_trust_limits` above.
     if let (Some(l), false) = (limits, decision == Decision::Deny) {
         r.limits = l;
     }
@@ -662,7 +712,9 @@ pub fn decide_from(state: &HostState, id: &str, decision: Decision, limits: Opti
             state.mcp.grant_for_request(state, server, hash);
         }
     }
-    if decision == Decision::AllowAlways && !is_mcp_consent {
+    // An org admin's decision decides this one request and makes no lasting yes on the person's Mac (T7): `lasting` is
+    // `None` for it, as for every decision that is not an Always yes.
+    if let (Decision::AllowAlways, false, Some(lasting)) = (decision, is_mcp_consent, &lasting) {
         match r.kind {
             RequestKind::Action | RequestKind::Capability | RequestKind::Credential => {
                 let pattern = r.action.clone().or_else(|| {
@@ -672,26 +724,24 @@ pub fn decide_from(state: &HostState, id: &str, decision: Decision, limits: Opti
                     })
                 });
                 if let (Some(pattern), true) = (pattern, r.actor.is_agentic()) {
-                    let site = r.detail.get("where").and_then(|v| v.as_str()).filter(|s| !s.is_empty());
                     let rule = Rule {
                         id: new_id("rule"),
                         actor_kind: r.actor.kind_str().into(),
                         action_pattern: pattern,
-                        r#where: match (site_only, site) {
-                            (true, Some(s)) => s.to_string(),
-                            _ => "*".into(),
-                        },
+                        r#where: lasting.place.clone(),
                         decision: RuleDecision::Allow,
                         scope: None,
                         source: "local".into(),
                         created_at: now,
+                        expires_at: Some(now + lasting.ms),
+                        created_from: Some(RuleOrigin { request_id: Some(r.id.clone()), via: via.map(String::from) }),
+                        kind: Some(lasting.kind),
                     };
                     state.store.rule_insert(&rule)?;
-                    if let Some(ms) = expires_in {
-                        state.store.kv_set(RULE_EXPIRY_NS, &rule.id, &json!(now + ms))?;
-                    }
+                    trust::created(state, &format!("rule:{}", rule.id), &rule.action_pattern, &r);
+                    state.emit(Event::new("rules.changed", json!({ "rule": rule.id })));
                 } else if let (Some(cap), Some(app)) = (&r.capability, &r.app_id) {
-                    state.store.grant_insert(&Grant {
+                    let grant = Grant {
                         id: new_id("gr"),
                         app_id: app.clone(),
                         capability: cap.clone(),
@@ -701,12 +751,17 @@ pub fn decide_from(state: &HostState, id: &str, decision: Decision, limits: Opti
                         // An explicit "always allow" from a request (not an install review).
                         granted_by: GRANTED_BY_REQUEST.into(),
                         created_at: now,
-                        expires_at: expires_in.map(|ms| now + ms),
-                    })?;
+                        expires_at: Some(now + lasting.ms),
+                    };
+                    state.store.grant_insert(&grant)?;
+                    trust::created(state, &format!("grant:{}", grant.id), &format!("cap:{cap}"), &r);
                 }
             }
             _ => {}
         }
+    }
+    if matches!(r.decision, Some(Decision::AllowTask | Decision::AllowTaskSite | Decision::AllowTaskWhere)) && r.task.is_some() {
+        state.emit(Event::new("trust.changed", json!({ "line": format!("req:{}", r.id) })));
     }
     if r.kind == RequestKind::AgentConnect {
         if let Some(agent_id) = r.detail.get("agentId").and_then(|v| v.as_str()) {
@@ -729,11 +784,97 @@ pub fn decide_from(state: &HostState, id: &str, decision: Decision, limits: Opti
     Ok(r)
 }
 
+/// A harness's own permission ask (`agent_permission`): an action request that names no action. Its lasting choice is
+/// kept by the agent, not by Mini, so the Trust limits on lasting and task yeses wait for spec step 10.
+fn is_harness_ask(r: &ApprovalRequest) -> bool {
+    r.kind == RequestKind::Action && r.action.is_none() && r.capability.is_none()
+}
+
+/// What an Always yes makes: a rule (or grant) that ends after `ms`, bound to `place` (`*` or a place).
+struct Lasting {
+    ms: i64,
+    place: String,
+    kind: ActionKind,
+}
+
+fn trust_refusal(message: &str, reason: &str) -> MiniError {
+    MiniError::invalid(message).with_detail(json!({ "reason": reason }))
+}
+
+/// Is `value` the request's place `where_` or a parent of it (an ancestor folder of a path, a parent domain of a host)?
+/// Returns the place to bind a rule to.
+fn place_or_parent(where_: &str, is_site: bool, value: &str) -> Option<String> {
+    let value = value.trim();
+    if value.is_empty() || value.contains(['*', '?']) {
+        return None;
+    }
+    if is_site {
+        let v = value.trim_end_matches('.').to_ascii_lowercase();
+        let w = where_.to_ascii_lowercase();
+        // A parent domain has a dot of its own: never a bare top-level name.
+        (v == w || (v.contains('.') && w.ends_with(&format!(".{v}")))).then_some(v)
+    } else {
+        mini_store::path_within(value, where_).then(|| value.to_string())
+    }
+}
+
+/// The Trust limits on a decision (TRUST-HOST.md "Decide"), checked before anything is decided. For an Always yes that
+/// makes something lasting, returns its end and place; `None` for every other decision, and for an org admin's
+/// decision, which makes nothing lasting (T7).
+fn check_trust_limits(r: &ApprovalRequest, decision: Decision, limits: Option<&Value>, by: &str) -> MiniResult<Option<Lasting>> {
+    let is_mcp_consent = r.kind == RequestKind::Capability && r.capability.as_deref() == Some("mcp");
+    if r.kind == RequestKind::Question || is_harness_ask(r) || is_mcp_consent || decision == Decision::Deny {
+        return Ok(None);
+    }
+    let kind = trust_model::kind_of(r);
+    let risk = trust_model::effective_risk(r, kind);
+    let limit = |k: &str| limits.map(|l| &l[k]).filter(|v| !v.is_null());
+    let task_yes = matches!(decision, Decision::AllowTask | Decision::AllowTaskSite | Decision::AllowTaskWhere);
+    if task_yes {
+        let bind = &r.detail["bind"];
+        let bound = bind["kind"].as_str().is_some() && bind["value"].as_str().is_some_and(|v| !v.is_empty());
+        if decision == Decision::AllowTaskWhere && (r.kind != RequestKind::Action || r.task.is_none() || !bound) {
+            return Err(trust_refusal("Allow for this task here only applies to an action in a task whose place Mini can name.", "no_place_to_bind"));
+        }
+        // An `allow_task` with no task to cover is an `allow_once` (below), so these limits are for a real task yes.
+        if r.task.is_some() {
+            if risk == Risk::High || matches!(kind, ActionKind::Pay | ActionKind::Install) {
+                return Err(trust_refusal("This can only be allowed once.", "task_yes_not_offered"));
+            }
+            if decision == Decision::AllowTask && matches!(kind, ActionKind::Send | ActionKind::Delete | ActionKind::Share) {
+                return Err(trust_refusal("Allow this for the task only at the place it reaches.", "task_yes_needs_place"));
+            }
+        }
+        return Ok(None);
+    }
+    if decision != Decision::AllowAlways || by.starts_with("org:") {
+        return Ok(None);
+    }
+    let Some((default_ms, max_ms)) = trust_model::expiry_for(risk).filter(|_| !trust_model::lasting_needs_ledger(kind)) else {
+        return Err(trust_refusal("A lasting yes for this is made in Settings, not here.", "lasting_needs_ledger"));
+    };
+    let ms = limit("expiresInMs").and_then(Value::as_i64).filter(|ms| *ms > 0).map_or(default_ms, |ms| ms.min(max_ms));
+    let where_ = r.detail["where"].as_str().filter(|w| !w.is_empty());
+    let is_site = match r.detail["whereKind"].as_str() {
+        Some(k) => k == "site",
+        None => where_.is_some_and(|w| !w.starts_with(['/', '~', '.']) && !w.contains(['/', '\\'])),
+    };
+    let place = match (limit("whereValue").and_then(Value::as_str), where_) {
+        (Some(v), Some(w)) => place_or_parent(w, is_site, v)
+            .ok_or_else(|| trust_refusal("The place must be where this goes, or a folder or domain that holds it.", "where_not_a_parent"))?,
+        (Some(_), None) => return Err(trust_refusal("This request names no place to bind to.", "where_not_a_parent")),
+        (None, Some(w)) if limit("where").and_then(Value::as_str) == Some("site") => w.to_string(),
+        _ => "*".to_string(),
+    };
+    Ok(Some(Lasting { ms, place, kind }))
+}
+
 fn decision_label(d: Decision) -> &'static str {
     match d {
         Decision::AllowOnce => "Allowed once",
         Decision::AllowTask => "Allowed for this task",
         Decision::AllowTaskSite => "Allowed for this task on this site",
+        Decision::AllowTaskWhere => "Allowed for this task at this place",
         Decision::AllowAlways => "Always allowed",
         Decision::Answer => "Answered",
         Decision::Deny => "Denied",
@@ -797,7 +938,19 @@ fn has_allowance_at(state: &HostState, actor: &Actor, id: &str, task: Option<&st
             return Ok(false);
         }
     }
-    Ok(state.store.request_take_allowance_at(actor, id, task, input_hash, site, action_scope)?.is_some())
+    let place = site.map(|value| CallPlace { kind: "site", value });
+    Ok(allowance_for(state, actor, id, task, input_hash, place, action_scope)?.is_some())
+}
+
+/// The approved request that covers this call, if any: [`has_allowance_at`] with the call's place of any kind, so an
+/// `allow_task_where` approval bound to that place covers it too.
+fn allowance_for(state: &HostState, actor: &Actor, id: &str, task: Option<&str>, input_hash: Option<&str>, place: Option<CallPlace<'_>>, action_scope: Option<ActionApprovalScope<'_>>) -> MiniResult<Option<ApprovalRequest>> {
+    if let Some(t) = task {
+        if state.ended_tasks.lock().unwrap().contains(t) {
+            return Ok(None);
+        }
+    }
+    state.store.request_take_allowance_bound(actor, id, task, input_hash, place, action_scope)
 }
 
 /// After a waiting call's request was allowed: use it. An `allow_once` approval is consumed
@@ -1005,7 +1158,11 @@ pub fn end_task(state: &HostState, caller: &Actor, task: &str) -> MiniResult<()>
         ended.insert(task.to_string());
         ended.len()
     };
-    announce_decided(state, state.store.requests_expire_for_task(task)?);
+    let closed = state.store.requests_expire_for_task(task)?;
+    if !closed.is_empty() {
+        state.emit(Event::new("trust.changed", json!({ "task": task })));
+    }
+    announce_decided(state, closed);
     if ended > ENDED_TASKS_CAP && ended % ENDED_TASKS_PRUNE_STRIDE == 0 {
         prune_ended_tasks(state);
     }
@@ -1243,7 +1400,8 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
     check_undeclared(&def, &req.input, &actor)?;
 
     let target = where_for_action(&def, &req.input);
-    let mut verdict = evaluate_with_mode(state, &actor, &def.id, def.side_effect, target.as_deref(), &ctx, mode.as_deref())?;
+    let (mut verdict, allowed_by_rule) = evaluate_detailed(state, &actor, &def.id, def.side_effect, target.as_deref(), &ctx, mode.as_deref())?;
+    let rule_verdict_allowed = matches!(verdict, Verdict::Allow);
     // Org policy `agent.highRisk` & `agent.domains`: fetch effective policy once per invoke.
     let mut routed: Option<(Value, String)> = None;
     let org_eff = if ctx.org.is_some() && actor.is_agentic() {
@@ -1308,6 +1466,12 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
     }
     let log_ctx = Some(&ctx);
     let mut approved_by: Option<String> = None;
+    // The Trust line a call used (`rule:<id>` or `req:<id>`), counted in kv `core:trust-use`.
+    let mut trust_use: Option<String> = None;
+    if let (Verdict::Allow, true, Some(id)) = (&verdict, rule_verdict_allowed, &allowed_by_rule) {
+        approved_by = Some(format!("rule:{id}"));
+        trust_use = approved_by.clone();
+    }
     match verdict {
         Verdict::Allow => {}
         Verdict::Deny(error) => {
@@ -1329,9 +1493,13 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
             let site = site_for_action(&def, &req.input);
             let routed_to = routed.as_ref().map_or_else(|| "user".into(), |(_, org)| format!("org:{org}"));
             let scope = ActionApprovalScope { context: &ctx, app_id: &app.id, routed_to: &routed_to };
-            let approved_site = if routed.is_none() { site.as_deref() } else { None };
-            if has_allowance_at(state, &actor, &def.id, task, Some(&hash), approved_site, Some(scope))? {
+            let bind = bind_for_action(&def, &req.input);
+            let place = bind.as_ref().filter(|_| routed.is_none()).map(|(kind, value)| CallPlace { kind, value });
+            if let Some(used) = allowance_for(state, &actor, &def.id, task, Some(&hash), place, Some(scope))? {
                 approved_by = Some("allowance".into());
+                if mini_store::task_yes_end(&used).is_some() {
+                    trust_use = Some(format!("req:{}", used.id));
+                }
             } else {
                 let mut detail = json!({
                     "input": req.input,
@@ -1344,6 +1512,9 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
                 });
                 if target.is_some() {
                     detail["whereKind"] = json!(if site.is_some() { "site" } else { "path" });
+                }
+                if let Some((kind, value)) = &bind {
+                    detail["bind"] = json!({ "kind": kind, "value": value });
                 }
                 let mut nr = new_request(RequestKind::Action, &actor, Some(&app.id), Some(&def.id), None, summarize(&app, &def, &actor), detail, risk_for(def.side_effect), task);
                 if let Some(v) = via {
@@ -1401,7 +1572,7 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
             let own_quiet_read = def.side_effect == SideEffect::None && matches!(&actor, Actor::App { app_id } if app_id == &app.id);
             if !own_quiet_read {
                 let summary = format!("{}: {}", actor.label(), def.title);
-                log_invoke(state, InvokeLog { actor, app_id: app.id, action: def.id, summary, result: "ok", detail, task: req.task, context: ctx }).await;
+                log_invoke(state, InvokeLog { actor, app_id: app.id, action: def.id, summary, result: "ok", detail, task: req.task, context: ctx, trust_use }).await;
             }
             Ok(InvokeResponse::Ok { output, invocation })
         }
@@ -1409,7 +1580,7 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
             let mut detail = detail;
             detail["error"] = json!(e);
             let summary = format!("{}: {} failed", actor.label(), def.title);
-            log_invoke(state, InvokeLog { actor, app_id: app.id, action: def.id, summary, result: "error", detail, task: req.task, context: ctx }).await;
+            log_invoke(state, InvokeLog { actor, app_id: app.id, action: def.id, summary, result: "error", detail, task: req.task, context: ctx, trust_use }).await;
             Err(e)
         }
     }
@@ -1425,6 +1596,8 @@ struct InvokeLog {
     detail: Value,
     task: Option<String>,
     context: Context,
+    /// The Trust line that let the call run, to count its use.
+    trust_use: Option<String>,
 }
 
 /// Write the `action.invoke` row on the blocking pool: the insert is synchronous SQLite on the writer connection and can wait
@@ -1433,8 +1606,11 @@ struct InvokeLog {
 async fn log_invoke(state: &S, row: InvokeLog) {
     let st = state.clone();
     let write = move || {
-        let InvokeLog { actor, app_id, action, summary, result, detail, task, context } = row;
+        let InvokeLog { actor, app_id, action, summary, result, detail, task, context, trust_use } = row;
         st.log(&actor, Some(&app_id), "action.invoke", Some(&action), summary, result, detail, task.as_deref(), Some(&context));
+        if let Some(line) = trust_use {
+            trust::note_use(&st, &line, &action);
+        }
     };
     if let Err(e) = tokio::task::spawn_blocking(write).await {
         if e.is_panic() {
@@ -1594,6 +1770,9 @@ mod tests {
             scope: None,
             source: src.into(),
             created_at: 0,
+            expires_at: None,
+            created_from: None,
+            kind: None,
         };
         let rules = vec![mk("local", "notes.create.v1", RuleDecision::Allow), mk("org:o1", "notes.*", RuleDecision::Deny)];
         let ctx = Context { workspace: "w".into(), org: Some("o1".into()), account: Some("a".into()), project: None };
@@ -1613,6 +1792,9 @@ mod tests {
             scope: None,
             source: src.into(),
             created_at: 0,
+            expires_at: None,
+            created_from: None,
+            kind: None,
         };
         let rules = vec![mk("local", "notes.create.v1", RuleDecision::Allow), mk("local", "notes.*", RuleDecision::Deny)];
         let ctx = Context { workspace: "w".into(), ..Default::default() };
@@ -1911,10 +2093,11 @@ mod tests {
     }
 
     #[test]
-    fn expired_rules_go_and_live_ones_stay_with_the_earliest_expiry_cached() {
+    fn expired_rules_go_with_a_tombstone_and_live_ones_stay_with_the_earliest_expiry_cached() {
         let (_d, h) = host();
         let st = &h.state;
-        let rule = |id: &str| Rule {
+        let now = now_ms();
+        let rule = |id: &str, expires_at: Option<i64>| Rule {
             id: id.into(),
             actor_kind: "agent".into(),
             action_pattern: "notes.*".into(),
@@ -1923,20 +2106,28 @@ mod tests {
             scope: None,
             source: "local".into(),
             created_at: 0,
+            expires_at,
+            created_from: None,
+            kind: None,
         };
-        for id in ["r_dead", "r_live", "r_forever", "r_bad"] {
-            st.store.rule_insert(&rule(id)).unwrap();
+        for (id, exp) in [("r_dead", Some(now - 1)), ("r_live", Some(now + 60_000)), ("r_forever", None), ("r_zero", Some(0))] {
+            st.store.rule_insert(&rule(id, exp)).unwrap();
         }
-        let now = now_ms();
-        st.store.kv_set(RULE_EXPIRY_NS, "r_dead", &json!(now - 1)).unwrap();
-        st.store.kv_set(RULE_EXPIRY_NS, "r_live", &json!(now + 60_000)).unwrap();
-        st.store.kv_set(RULE_EXPIRY_NS, "r_bad", &json!("soon")).unwrap();
+        let mut changed = st.events.subscribe();
         let mut ids: Vec<String> = live_rules(st).unwrap().iter().map(|r| r.id.clone()).collect();
         ids.sort();
         assert_eq!(ids, ["r_forever", "r_live"]);
-        assert!(st.store.kv_get(RULE_EXPIRY_NS, "r_dead").unwrap().is_none());
-        assert!(st.store.kv_get(RULE_EXPIRY_NS, "r_bad").unwrap().is_none());
         assert_eq!(st.store.rule_list().unwrap().len(), 2);
+        // never silently: a tombstone, an activity row and an event for each
+        for id in ["rule:r_dead", "rule:r_zero"] {
+            let stone = st.store.kv_get(trust::ENDED_NS, id).unwrap().unwrap();
+            assert_eq!(stone["line"]["id"], id, "{stone}");
+            assert!(stone["until"].as_i64().unwrap() > now + 29 * trust_model::DAY_MS);
+        }
+        let rows = st.store.activity_query(&mini_store::ActivityQuery { limit: 50, ..Default::default() }).unwrap();
+        assert_eq!(rows.iter().filter(|a| a.kind == "trust.expired").count(), 2);
+        let ev = std::iter::from_fn(|| changed.try_recv().ok()).find(|e| e.kind == "trust.changed");
+        assert!(ev.is_some(), "trust.changed is emitted");
         let g = st.caches.rules.read().unwrap();
         assert_eq!(g.as_ref().unwrap().2, Some(now + 60_000));
     }
@@ -2167,6 +2358,7 @@ mod tests {
             detail: json!({ "invocation": "inv", "sideEffect": "local", "durationMs": 1, "approvedBy": null }),
             task: Some("t".into()),
             context: Context { workspace: "w".into(), ..Default::default() },
+            trust_use: None,
         }
     }
 
@@ -2259,7 +2451,7 @@ mod tests {
                         for _ in 0..per {
                             let row = invoke_row(&format!("com.bench.c{c}"));
                             if inline {
-                                let InvokeLog { actor, app_id, action, summary, result, detail, task, context } = row;
+                                let InvokeLog { actor, app_id, action, summary, result, detail, task, context, .. } = row;
                                 st.log(&actor, Some(&app_id), "action.invoke", Some(&action), summary, result, detail, task.as_deref(), Some(&context));
                             } else {
                                 log_invoke(&st, row).await;

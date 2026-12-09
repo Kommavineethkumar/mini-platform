@@ -317,11 +317,61 @@ export interface ActionInfo extends ActionDef { appId: string; appName: string }
 
 export type RuleDecision = "allow" | "ask" | "deny";
 export interface Grant { id: string; appId: string; capability: string; constraints: unknown; scope: Scope; decision: RuleDecision; grantedBy: string; createdAt: number; expiresAt?: number }
-export interface Rule { id: string; actorKind: "user" | "agent" | "external" | "any"; actionPattern: string; where: string; decision: RuleDecision; scope?: Scope; source: string; createdAt: number }
+export interface Rule {
+  id: string; actorKind: "user" | "agent" | "external" | "any"; actionPattern: string; where: string; decision: RuleDecision; scope?: Scope; source: string; createdAt: number;
+  /** When the rule ends (ms epoch). Absent: no end (a legacy local rule or an org rule). TRUST-HOST.md "Types". */
+  expiresAt?: number;
+  /** The request and decide surface it was made from (`via: "settings"` for the rules API). */
+  createdFrom?: { requestId?: string; via?: string };
+  /** The kind the host worked out when the rule was made from a request. */
+  kind?: ActionKind;
+}
+
+/** The kind of action a request is, as the approval card and the ledger name it (TRUST-SPEC.md 5.2, TRUST-HOST.md). */
+export type ActionKind =
+  | "send" | "pay" | "delete" | "edit" | "run" | "site" | "share" | "install" | "guest"
+  | "credential" | "connect" | "update" | "other";
+
+/** One line of `GET /api/v1/trust` (TRUST-HOST.md "The read model"): a lasting or task yes, or a block, with its end. */
+export interface TrustLine {
+  /** `"rule:<id>"`, `"req:<id>"` or `"grant:<id>"`: the id revoke and restore take. */
+  id: string;
+  ref: { store: "rule" | "request" | "grant"; id: string };
+  source: "you" | "task" | "guest" | "org" | "app";
+  decision: RuleDecision;
+  who: { kind: "agent" | "external" | "any" | "user" | "app"; name: string; id?: string };
+  kind: ActionKind;
+  /** `"mail.send.v1"`, `"notes.*"`, `"cap:vault.fill"`. */
+  action: string;
+  /** `"*"` or the place. */
+  where: string;
+  /** The place, or `"Anywhere"`. */
+  whereLabel: string;
+  scope: { kind: "everywhere" | "workspace" | "project" | "task"; id?: string; label: string };
+  risk: Risk;
+  givenAt: number;
+  givenVia?: string;
+  /** `null`: no end (only legacy local rules and org lines). */
+  expiresAt: number | null;
+  endsWith?: "task" | "time";
+  /** A local allow rule made before yeses had an end. */
+  legacy?: boolean;
+  revocable: "now" | "admin-only";
+  locked?: { orgId: string };
+  /** `expiring`: ends within 3 days. */
+  status: "active" | "expiring" | "revoked";
+  revokedAt?: number;
+  createdFrom?: { requestId?: string; via?: string };
+  uses?: number;
+  lastUsedAt?: number;
+}
 
 export type RequestKind = "action" | "capability" | "credential" | "agent_connect" | "install" | "update" | "question";
 export type RequestStatus = "pending" | "allowed" | "denied" | "expired";
-export type Decision = "allow_once" | "allow_task" | "allow_task_site" | "allow_always" | "deny" | "answer";
+/** `allow_task_where`: a task yes bound to the request's place (`detail.bind`); `allow_task_site` binds only to a site. */
+export type Decision = "allow_once" | "allow_task" | "allow_task_site" | "allow_task_where" | "allow_always" | "deny" | "answer";
+/** Where a task yes can be bound, on a request that asks (`detail.bind`, TRUST-HOST.md). */
+export interface RequestBind { kind: "site" | "path" | "recipient"; value: string }
 /** Effective org policy (`GET /api/v1/policy`, CONTRACT § 4 "Org policy"). */
 export interface OrgPolicyInfo {
   org: string | null; account: string | null; role: string | null; fetchedAt: number | null; stale: boolean;
@@ -380,6 +430,8 @@ export interface HostEventMap {
   "mcp.changed": { server: string };
   "models.changed": { provider: string; deleted?: boolean };
   "rules.changed": { rule: string };
+  /** A trust line appeared, ended, was struck or restored (also sent alongside every `rules.changed`). */
+  "trust.changed": { line?: string; ended?: string[] };
   "vault.status": { locked: boolean };
   "install.review": { review: Record<string, unknown> };
 }

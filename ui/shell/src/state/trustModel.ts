@@ -3,13 +3,11 @@
 // One card for every request: four cells (What, Where, Cost, Undo) that Mini states, and the buttons the matrix in
 // section 5.4 allows for the action's kind and risk. The host will build `detail.card` (spec step 2); until it does, the
 // shell builds the same card from what the request already carries, and is pessimistic wherever it cannot see.
-import type { ApprovalRequest, Decision, Risk, Rule } from "@mini/types";
+import type { ActionKind, ApprovalRequest, Decision, RequestBind, Risk, Rule, TrustLine as HostTrustLine } from "@mini/types";
 
 // ---------------------------------------------------------------- types (spec 5.2)
 
-export type ActionKind =
-  | "send" | "pay" | "delete" | "edit" | "run" | "site" | "share" | "install" | "guest"
-  | "credential" | "connect" | "update" | "other";
+export type { ActionKind } from "@mini/types";
 export type UndoState = "undoable" | "partly" | "no" | "readonly";
 export type RiskClass = "read" | "write_local" | "write_external" | "send_publish" | "destructive" | "credential";
 export type CardFlag = "injection" | "outside_org" | "public" | "sudo" | "new_site" | "mixed_script" | "legacy_expired";
@@ -197,7 +195,10 @@ export interface OfferOpts {
   blocked?: boolean;
   /** The place the task yes is bound to, in words ("northwind.example", "~/Downloads/old"). */
   bound?: string;
-  /** The bound place is a site host (label "Allow {host} for this task" and decision allow_task_site). */
+  /**
+   * The bound place is a site host (label "Allow {host} for this task" and decision allow_task_site). Otherwise the place is
+   * a folder or a recipient the host named in `detail.bind` (label "Allow for this task, {place} only", allow_task_where).
+   */
   boundIsSite?: boolean;
   /** A harness card ("Allow for this conversation"). */
   harness?: boolean;
@@ -222,8 +223,8 @@ export function offersFor(kind: ActionKind, risk: Risk, opts: OfferOpts = {}): O
       // A bound task yes needs a place to bind to; without one there is no task yes (never an unbound one in its stead).
       if (opts.bound) {
         const label = opts.harness ? "Allow for this conversation"
-          : opts.boundIsSite ? `Allow ${opts.bound} for this task` : `Allow for this task, ${opts.bound} only`;
-        out.push({ id: "task", decision: opts.boundIsSite ? "allow_task_site" : "allow_task", label, bound: opts.bound });
+          : opts.boundIsSite ? `Allow ${opts.bound} for this task` : `Allow for this task, ${middleEllipsis(opts.bound, 40)} only`;
+        out.push({ id: "task", decision: opts.boundIsSite ? "allow_task_site" : "allow_task_where", label, bound: opts.bound });
       }
     } else if (cell.includes("T")) {
       out.push({ id: "task", decision: "allow_task", label: opts.harness ? "Allow for this conversation" : "Allow for this task" });
@@ -278,7 +279,7 @@ export const KIND_TITLE: Record<ActionKind, string> = {
   install: "Install", guest: "Guest enters a pane", credential: "Use a saved login", connect: "Connect an agent", update: "Update", other: "Action",
 };
 
-interface Seen { where?: string; whereKind?: string; app?: string; command?: string; cwd?: string; url?: string; host?: string; path?: string; to?: string[]; amount?: string; count?: number; title?: string }
+interface Seen { where?: string; whereKind?: string; app?: string; command?: string; cwd?: string; url?: string; host?: string; path?: string; to?: string[]; amount?: string; count?: number; title?: string; bytes?: number }
 
 const str = (v: unknown): string | undefined => (typeof v === "string" && v.trim() ? v.trim() : undefined);
 
@@ -293,7 +294,7 @@ export function seenOf(r: Pick<ApprovalRequest, "detail">): Seen {
   const input = isRecord(d.input) ? d.input : isRecord(d.args) ? d.args : {};
   const url = str(input.url) ?? str(d.url);
   const site = str(d.site) ?? str(d.host) ?? str(d.domain) ?? (isRecord(d.item) ? str(d.item.site) : undefined);
-  const toRaw = input.to ?? input.recipients ?? input.recipient ?? d.to;
+  const toRaw = input.to ?? input.recipients ?? input.recipient ?? input.email ?? d.to;
   const to = Array.isArray(toRaw) ? toRaw.filter((x): x is string => typeof x === "string" && !!x) : str(toRaw) ? [str(toRaw)!] : undefined;
   const amount = typeof input.amount === "number" || typeof input.amount === "string" ? String(input.amount) : undefined;
   const currency = str(input.currency);
@@ -305,7 +306,41 @@ export function seenOf(r: Pick<ApprovalRequest, "detail">): Seen {
     to, amount: amount && currency ? `${amount} ${currency}` : undefined,
     count: Array.isArray(input.paths) ? input.paths.length : Array.isArray(input.ids) ? input.ids.length : undefined,
     title: str(input.title) ?? str(input.name),
+    bytes: [input.size, input.bytes].find((v): v is number => typeof v === "number" && Number.isFinite(v) && v >= 0),
   };
+}
+
+/** The place the host can bind a task yes to (`detail.bind`, TRUST-HOST.md), if it has the shape this version knows. */
+export function bindOf(r: Pick<ApprovalRequest, "detail">): RequestBind | undefined {
+  const b = isRecord(r.detail) ? r.detail.bind : undefined;
+  if (!isRecord(b) || (b.kind !== "site" && b.kind !== "path" && b.kind !== "recipient")) return undefined;
+  const value = str(b.value);
+  return value ? { kind: b.kind, value } : undefined;
+}
+
+/** Which bind kinds a task yes of each kind may take. Credential takes none: it is always high, and the host gives it no task yes. */
+const BIND_KINDS: Partial<Record<ActionKind, RequestBind["kind"][]>> = {
+  send: ["recipient"], delete: ["path"], edit: ["path"], run: ["path"], site: ["site"], share: ["site", "recipient"],
+  guest: ["site", "path", "recipient"],
+};
+
+/**
+ * The host's bind, kept only when it fits the kind and agrees with what the shell itself sees (a site equal to the host it
+ * sees, a single recipient equal to the one it sees, a path equal to the path or folder it sees). Otherwise no bind, and so
+ * no task yes: the button must never name a place other than the Where cell's.
+ */
+function bindFor(kind: ActionKind, b: RequestBind | undefined, s: Seen): RequestBind | undefined {
+  if (!b || !BIND_KINDS[kind]?.includes(b.kind)) return undefined;
+  const same = (x: string | undefined) => x !== undefined && x.toLowerCase() === b.value.toLowerCase();
+  if (b.kind === "site") return !s.host || same(s.host) ? b : undefined;
+  if (b.kind === "recipient") return s.to?.length === 1 && same(s.to[0]) ? b : undefined;
+  return (!s.path && !s.cwd) || b.value === s.path || b.value === s.cwd ? b : undefined;
+}
+
+function sizeWords(n: number): string {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 const cell = (text: string, sub?: string, extra: Partial<CardCell> = {}, max = 40): CardCell => ({ text: middleEllipsis(safeText(text), max), ...(sub ? { sub: middleEllipsis(safeText(sub), 80) } : {}), source: "mini", ...extra });
@@ -381,6 +416,9 @@ function buildCard(r: ApprovalRequest, kind: ActionKind): ApprovalCard {
   let boundIsSite = false;
   let preview: ApprovalCard["preview"];
   let narrow = false; // an unknown cell that limits offers to once
+  // The host names the place a task yes binds to (detail.bind); without it, a T· cell offers no task yes.
+  const bind = bindFor(kind, bindOf(r), s);
+  if (bind) { bound = bind.value; boundIsSite = bind.kind === "site"; }
 
   switch (kind) {
     case "send": {
@@ -410,8 +448,9 @@ function buildCard(r: ApprovalRequest, kind: ActionKind): ApprovalCard {
       else { where = cell(`${App} · place not shown`, undefined, { unknown: true }); narrow = true; }
       if (s.count === undefined && !s.path) narrow = true;
       undo = undoCell("no", "Can't be undone");
-      // Recoverability is not visible from the shell, so delete stays high (spec 5.3: medium only for one recoverable item).
-      mapped = "high";
+      // Recoverability is not visible from the shell, so delete stays high (spec 5.3: medium only for one recoverable item),
+      // unless a host that binds task yes (detail.bind) itself rated one item medium.
+      mapped = bind && r.risk !== "high" && (s.count === 1 || (s.count === undefined && !!s.path)) ? undefined : "high";
       break;
     }
     case "edit": {
@@ -438,8 +477,9 @@ function buildCard(r: ApprovalRequest, kind: ActionKind): ApprovalCard {
       if (host) {
         if (isMixedScript(host)) flags.push("mixed_script");
         where = cell(`Browser · ${host}`, undefined, {}, 60);
-        // The host binds a task yes to a site only for an action whose `where` is that site (allow_task_site, H6b).
-        if (s.whereKind === "site" && s.where) { bound = s.where; boundIsSite = true; }
+        // An older host without detail.bind binds a task yes to a site only for an action whose `where` is that site
+        // (allow_task_site, H6b).
+        if (!bind && s.whereKind === "site" && s.where) { bound = s.where; boundIsSite = true; }
       } else { where = cell("Browser · site not shown", undefined, { unknown: true }); narrow = true; }
       const verbs = wordsOf(r.action ?? "").slice(1);
       const submits = verbs.some((w) => w === "submit" || w === "click" || w === "type" || w === "fill");
@@ -451,8 +491,9 @@ function buildCard(r: ApprovalRequest, kind: ActionKind): ApprovalCard {
       const target = s.host ?? s.to?.[0] ?? (s.where && s.where !== "*" ? s.where : undefined);
       if (target) where = cell(`${App} · ${middleEllipsis(target, 40)}`, undefined, {}, 60);
       else { where = cell("Recipient not shown", undefined, { unknown: true }); narrow = true; }
-      cost = cell("Size not stated", "Sends data off this Mac", { unknown: true });
-      narrow = true; // size is never known from the shell, so once only (spec 5.6 Share, "Unknown size")
+      // An unknown size is once only (spec 5.6 Share, "Unknown size").
+      if (s.bytes !== undefined) cost = cell(sizeWords(s.bytes), "Sends data off this Mac");
+      else { cost = cell("Size not stated", "Sends data off this Mac", { unknown: true }); narrow = true; }
       undo = undoCell("no", "Can't be undone");
       mapped = "medium";
       break;
@@ -525,8 +566,10 @@ export const CLICK_GUARD_MS = 500;
 export const cardKey = (c: ApprovalCard): string => [c.title, c.what.text, c.where.text, c.cost.text, c.undo.text, c.offers.map((o) => o.id).join(",")].join("|");
 
 /**
- * The limits sent with an Always yes from the scope sheet (spec 5.9), in the host's current shape: `expiresInMs`, clamped to
- * the offer's longest, and `where: "site"` to bind the rule to the request's own place. The host clamps again (spec step 5).
+ * The limits sent with an Always yes from the scope sheet (spec 5.9), within what the host accepts (TRUST-HOST.md "Decide":
+ * `{ expiresInMs?, where?: "site" | "any", whereValue? }`): `expiresInMs`, clamped to the offer's longest, and `where: "site"`
+ * to bind the rule to the request's own place. It never sends `whereValue` (a parent place the host would have to check) or
+ * `where: "any"`. The host clamps again.
  */
 export function alwaysLimits(o: Offer, expiresInMs: number, bindToPlace: boolean): Record<string, unknown> {
   const ms = Math.min(expiresInMs, o.maxExpiryMs ?? expiresInMs);
@@ -538,23 +581,21 @@ export function alwaysLimits(o: Offer, expiresInMs: number, bindToPlace: boolean
 export type TrustSource = "you" | "task" | "harness" | "guest" | "org" | "app";
 export type TrustStatus = "active" | "expiring" | "expired" | "revoked" | "ended" | "overridden";
 
-export interface TrustLine {
-  id: string;
-  ref: { store: "rule" | "grant" | "request"; id: string };
+/**
+ * A ledger line as the shell shows it: the host's line (`GET /api/v1/trust`, the wire type in @mini/types) plus its sentence,
+ * the org's name and a status worked out against the clock. Lines built from rules on an older host leave out what only the
+ * read model knows (scope, risk, uses).
+ */
+export interface TrustLine extends Omit<HostTrustLine, "source" | "who" | "status" | "locked" | "scope" | "risk"> {
   source: TrustSource;
-  decision: "allow" | "ask" | "deny";
-  who: { kind: "agent" | "external" | "harness" | "any" | "user"; name: string };
-  kind: ActionKind;
-  action: string;
+  who: { kind: HostTrustLine["who"]["kind"] | "harness"; name: string; id?: string };
   sentence: string;
-  where: string;
-  whereLabel: string;
-  givenAt: number;
-  expiresAt: number | null;
-  revocable: "now" | "admin-only";
   locked?: { orgId: string; orgName: string };
   status: TrustStatus;
-  revokedAt?: number;
+  scope?: HostTrustLine["scope"];
+  risk?: Risk;
+  /** The line came from the host's read model, so strike and restore go through `/api/v1/trust/{id}`. */
+  fromHost?: boolean;
 }
 
 const VERB: Record<ActionKind, string> = {
@@ -591,6 +632,33 @@ export function statusOf(expiresAt: number | null, now: number, revokedAt?: numb
   return "active";
 }
 
+/** Who a line is for, in the sentence's words: the kinds Mini names itself, or the guest's or app's own name. */
+function whoName(who: HostTrustLine["who"]): string {
+  if (who.kind === "agent" || who.kind === "user" || who.kind === "any") return WHO_NAME[who.kind];
+  if (who.kind === "external") return who.name || WHO_NAME.external;
+  return who.name || "an app";
+}
+
+/** A ledger line from the host's read model (TRUST-HOST.md). The status is worked out again against `now`. */
+export function lineFromHost(h: HostTrustLine, now: number, orgNameOf?: (id: string) => string | undefined): TrustLine {
+  const kind = isActionKind(h.kind) ? h.kind : "other";
+  const who = whoName(h.who);
+  const expiresAt = typeof h.expiresAt === "number" ? h.expiresAt : null;
+  const revokedAt = h.status === "revoked" ? h.revokedAt ?? h.givenAt : undefined;
+  const whereLabel = h.whereLabel || (!h.where || h.where === "*" ? "Anywhere" : h.where);
+  const { locked, scope, risk, ...rest } = h;
+  return {
+    ...rest, kind, whereLabel, expiresAt,
+    who: { ...h.who, name: who },
+    sentence: sentenceFor({ decision: h.decision, who, kind, action: h.action, whereLabel }),
+    ...(locked ? { locked: { orgId: locked.orgId, orgName: orgNameOf?.(locked.orgId) ?? "your organisation" } } : {}),
+    ...(scope ? { scope } : {}), ...(risk ? { risk } : {}),
+    status: statusOf(expiresAt, now, revokedAt),
+    ...(revokedAt ? { revokedAt } : {}),
+    fromHost: true,
+  };
+}
+
 /** A ledger line from a rule the host already keeps. `expiries` is the kv `core:rule-expiry` map when the shell has it. */
 export function lineFromRule(rule: Rule, now: number, opts: { orgNameOf?: (id: string) => string | undefined; expiresAt?: number | null; revokedAt?: number } = {}): TrustLine {
   const org = rule.source !== "local";
@@ -598,7 +666,7 @@ export function lineFromRule(rule: Rule, now: number, opts: { orgNameOf?: (id: s
   const kind = kindOf({ kind: "action", action: rule.actionPattern.replace(/\*/g, ""), detail: {} } as Parameters<typeof kindOf>[0]);
   const whereLabel = !rule.where || rule.where === "*" ? "Anywhere" : rule.where;
   const who = WHO_NAME[rule.actorKind] ?? "the agent";
-  const expiresAt = opts.expiresAt === undefined ? null : opts.expiresAt;
+  const expiresAt = opts.expiresAt === undefined ? rule.expiresAt ?? null : opts.expiresAt;
   return {
     id: `rule:${rule.id}`, ref: { store: "rule", id: rule.id },
     source: org ? "org" : rule.actorKind === "external" ? "guest" : "you",

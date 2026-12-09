@@ -1,6 +1,6 @@
 # Trust: what was built
 
-This is the shell (TypeScript) half of [TRUST-SPEC.md](TRUST-SPEC.md). The host (Rust) half was not built.
+This is what was built of [TRUST-SPEC.md](TRUST-SPEC.md). The shell half came first (PR 7). The host half of spec steps 5 to 8 came next; its contract is [TRUST-HOST.md](TRUST-HOST.md) and it is described under "Host, steps 5 to 8" below.
 
 ## Built
 
@@ -57,14 +57,20 @@ This is the shell (TypeScript) half of [TRUST-SPEC.md](TRUST-SPEC.md). The host 
 - **Struck lines are kept on this Mac.** The host has no tombstones yet (step 8), so a struck rule is kept in `localStorage` for 30 days, and Restore creates the same rule again under a new id.
 - **Ends are not shown yet.** The ledger can't show an end date because the host keeps rule expiries in kv `core:rule-expiry` and does not send them to the shell. So every local yes shows "No end date shown" (amber) until the read model arrives (step 7).
 
+## Host, steps 5 to 8
+
+- **Lasting yeses end.** Rules carry `expiresAt` (new `rules` columns; the old kv `core:rule-expiry` is migrated). Always gets 90 days at low risk and 30 at medium, clamped. It is refused (`lasting_needs_ledger`) for send, pay, delete, share, install and anything high risk. `whereValue` may bind to the place or a parent. An org admin's decision makes no rule (T7).
+- **Expiry is logged.** An ended rule leaves a tombstone, a `trust.expired` activity row and a `trust.changed` event.
+- **Bound task yes.** Requests carry `detail.bind` (site, path or one recipient). `allow_task_where` covers only that place in that task; every task yes ends after 8 hours. High risk, pay and install get no task yes; an unbound task yes is refused for send, delete and share. Harness asks are left alone until step 10.
+- **Read model.** `GET /api/v1/trust` merges rules, live task yeses and request grants, with end dates, uses and struck lines. `POST /api/v1/trust/{id}/revoke` and `/restore` keep 30-day tombstones.
+- **Shell.** The ledger reads `/trust`, shows real end dates, strikes and restores through the host, and falls back to the PR 7 behaviour on an older host. Approval cards bind the task yes to `detail.bind`, so send, delete (one item at medium) and share (with a stated size) offer "Allow for this task, {place} only" again.
+- Still not built from 5 to 8: "Add a line" (ledger-made lines, including high risk and capped pay), and choosing a parent place in the scope sheet (the host accepts `whereValue`; the sheet does not offer it yet).
+
 ## Not built
 
-- Every host step:
+- These host steps:
   - card.rs (2)
-  - expiries and clamping on decide (5)
-  - `allow_task_where` and the 8-hour cap (6)
-  - `GET /api/v1/trust` (7)
-  - revoke, restore and add-line endpoints (8)
+  - the add-line endpoint (8)
   - earned leash (9b, 9c)
   - harness and guest integration (10, 11)
   - phone, Portal and Dashboard (12)

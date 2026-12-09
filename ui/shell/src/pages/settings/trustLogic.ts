@@ -1,10 +1,10 @@
 // The Trust ledger (TRUST-SPEC.md 6): every lasting yes as one sentence with a place, a source and an end. Pure, unit tested.
 //
-// Until the host's read model exists (spec step 7, GET /api/v1/trust), the ledger is built from the rules the host already
-// keeps (GET /api/v1/rules). A struck line is kept here for 30 days so it can be restored; the host will keep its own
-// tombstone in step 8, and restore will then keep the line's id.
-import type { Rule } from "@mini/types";
-import { lineFromRule, type TrustLine } from "../../state/trustModel";
+// The lines come from the host's read model (GET /api/v1/trust, TRUST-HOST.md), which keeps struck lines for 30 days and
+// restores them under the same id. An older host without it (404) gets the PR 7 ledger: lines built from the rules it keeps
+// (GET /api/v1/rules), with a struck line kept on this Mac for 30 days so it can be made again.
+import type { TrustLine as HostTrustLine, Rule } from "@mini/types";
+import { lineFromHost, lineFromRule, type TrustLine } from "../../state/trustModel";
 
 export const STRUCK_KEY = "mini.trust.struck.v1";
 export const STRUCK_DAYS = 30;
@@ -27,7 +27,12 @@ export type LedgerSort = "expiry" | "newest";
 
 export interface LedgerGroup { who: string; lines: TrustLine[] }
 
-/** Every line: org lines first (locked), then the person's; struck lines last, greyed, restorable. */
+/** Every line from the host's read model, with its sentence and its status against `now`. */
+export function hostLedgerLines(lines: HostTrustLine[], now: number, orgNameOf?: (id: string) => string | undefined): TrustLine[] {
+  return lines.map((l) => lineFromHost(l, now, orgNameOf));
+}
+
+/** An older host's ledger: every rule as a line, and the lines struck on this Mac (spec step 7 not there yet). */
 export function ledgerLines(rules: Rule[], struck: Struck[], now: number, orgNameOf?: (id: string) => string | undefined): TrustLine[] {
   const live = rules.map((r) => lineFromRule(r, now, { orgNameOf }));
   const ids = new Set(rules.map((r) => r.id));
@@ -67,7 +72,7 @@ export function summary(lines: TrustLine[], now: number): string {
   const yes = lines.filter((l) => l.decision === "allow" && l.status !== "revoked");
   if (!yes.length) return "No lasting yeses.";
   const week = yes.filter((l) => l.expiresAt !== null && l.expiresAt - now <= 7 * DAY && l.expiresAt > now).length;
-  const never = yes.filter((l) => l.expiresAt === null && !l.locked).length;
+  const never = yes.filter(showsNoEnd).length;
   const parts = [`${yes.length} ${yes.length === 1 ? "yes" : "yeses"}`];
   if (week) parts.push(`${week} end this week`);
   if (never) parts.push(`${never} show no end`);
@@ -78,7 +83,8 @@ export function summary(lines: TrustLine[], now: number): string {
 export function endText(l: TrustLine, now: number): string {
   if (l.locked) return "Until your organisation changes it";
   if (l.status === "revoked") return l.revokedAt ? `Struck ${agoWords(now - l.revokedAt)}` : "Struck";
-  if (l.expiresAt === null) return "No end date shown";
+  if (l.endsWith === "task" && (l.expiresAt === null || l.expiresAt > now)) return "Ends with the task";
+  if (l.expiresAt === null) return l.legacy ? "Made before yeses had an end date" : "No end date shown";
   const date = new Date(l.expiresAt).toLocaleDateString([], { day: "numeric", month: "long" });
   if (l.expiresAt <= now) return `Ended ${date}. It asks again.`;
   const days = Math.ceil((l.expiresAt - now) / DAY);
@@ -92,6 +98,27 @@ function agoWords(ms: number): string {
   const h = Math.round(m / 60);
   if (h < 24) return `${h} h ago`;
   return `${Math.round(h / 24)} days ago`;
+}
+
+/** The end chip's look: amber when it ends soon or shows no end (a legacy line included), muted once struck or ended. */
+export function endTone(l: TrustLine): string {
+  if (l.status === "revoked") return l.status;
+  // A task yes always ends within hours (the 8-hour cap): it is not amber for that.
+  if (l.endsWith === "task") return l.status === "expiring" ? "active" : l.status;
+  if (l.expiresAt === null && !l.locked) return "never";
+  return l.status;
+}
+
+/** A line with no end that the person should look at: a legacy yes, or one whose end Mini can't read (older host). */
+export const showsNoEnd = (l: TrustLine): boolean =>
+  l.decision === "allow" && l.expiresAt === null && !l.locked && l.status !== "revoked" && l.endsWith !== "task";
+
+/** The plain words for a refused restore; `undefined` for any other error (the usual message is shown). */
+export function restoreRefusal(e: unknown): string | undefined {
+  const d = (e as { detail?: unknown } | null)?.detail;
+  const reason = d && typeof d === "object" ? (d as { reason?: unknown }).reason : undefined;
+  if (reason === "expired_while_struck") return "This yes reached its end while it was struck, so it can't come back. The agent will ask next time, and you can allow it again then.";
+  return undefined;
 }
 
 /** What a strike announces (spec 6.11): the sentence and what happens next. */

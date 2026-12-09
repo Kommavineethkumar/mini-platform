@@ -1,8 +1,8 @@
 // The approval card's model (TRUST-SPEC.md 5.2 to 5.6) and the ledger's sentences (6.2).
 import { describe, expect, it } from "vitest";
-import type { ApprovalRequest, Risk, Rule } from "@mini/types";
+import type { ApprovalRequest, Risk, Rule, TrustLine as HostTrustLine } from "@mini/types";
 import {
-  cardFor, cardFromLegacy, commandRisk, displayedRisk, expiryFor, kindOf, lineFromRule, looksLikeSecret, matrixCell, middleEllipsis,
+  alwaysLimits, bindOf, cardFor, cardFromLegacy, commandRisk, displayedRisk, expiryFor, kindOf, lineFromHost, lineFromRule, looksLikeSecret, matrixCell, middleEllipsis,
   offersFor, riskForKind, safeText, sentenceFor, spokenCells, statusOf, visibleControls, type ActionKind,
 } from "./trustModel";
 
@@ -55,7 +55,7 @@ describe("the matrix (spec 5.4)", () => {
     const site = offersFor("site", "medium", { bound: "northwind.example", boundIsSite: true });
     expect(site.find((o) => o.id === "task")).toMatchObject({ decision: "allow_task_site", label: "Allow northwind.example for this task", bound: "northwind.example" });
     const del = offersFor("delete", "medium", { bound: "~/Downloads/old" });
-    expect(del.find((o) => o.id === "task")?.label).toBe("Allow for this task, ~/Downloads/old only");
+    expect(del.find((o) => o.id === "task")).toMatchObject({ decision: "allow_task_where", label: "Allow for this task, ~/Downloads/old only" });
     expect(offersFor("send", "medium", {}).map((o) => o.id)).toEqual(["deny", "once"]);
   });
 
@@ -163,6 +163,77 @@ describe("the card", () => {
     expect(noTask.offers.map((o) => o.id)).toEqual(["deny", "once", "always"]);
   });
 
+  it("reads detail.bind only when it has a known kind and a value", () => {
+    expect(bindOf(req({ detail: { bind: { kind: "path", value: " ~/p " } } }))).toEqual({ kind: "path", value: "~/p" });
+    expect(bindOf(req({ detail: { bind: { kind: "domain", value: "x" } } }))).toBeUndefined();
+    expect(bindOf(req({ detail: { bind: { kind: "site", value: "" } } }))).toBeUndefined();
+    expect(bindOf(req({ detail: {} }))).toBeUndefined();
+  });
+
+  it("binds a send's task yes to the one recipient the host names", () => {
+    const c = cardFor(req({ action: "mail.send.v1", task: "t1", risk: "medium", detail: { input: { to: ["Accounts@Northwind.example"] }, bind: { kind: "recipient", value: "accounts@northwind.example" } } }));
+    expect(c.offers.map((o) => o.id)).toEqual(["deny", "once", "task"]);
+    expect(c.offers.find((o) => o.id === "task")).toMatchObject({ decision: "allow_task_where", label: "Allow for this task, accounts@northwind.example only", bound: "accounts@northwind.example" });
+    expect(c.offers.find((o) => o.id === "once")?.primary).toBe(true);
+    // An `email` input is a recipient too, as the host reads it.
+    const email = cardFor(req({ action: "mail.send.v1", task: "t1", detail: { input: { email: "a@b.example" }, bind: { kind: "recipient", value: "a@b.example" } } }));
+    expect(email.offers.map((o) => o.id)).toContain("task");
+  });
+
+  it("stays pessimistic when the bind is missing, contradicts what it sees, or there is no task", () => {
+    const base = { action: "mail.send.v1", task: "t1" as string | undefined };
+    const ids2 = (o: Partial<ApprovalRequest>) => cardFor(req({ ...base, ...o })).offers.map((x) => x.id);
+    expect(ids2({ detail: { input: { to: ["a@b.example"] } } })).toEqual(["deny", "once"]);
+    expect(ids2({ detail: { input: { to: ["a@b.example"] }, bind: { kind: "recipient", value: "c@d.example" } } })).toEqual(["deny", "once"]);
+    expect(ids2({ detail: { input: { to: ["a@b.example", "c@d.example"] }, bind: { kind: "recipient", value: "a@b.example" } } })).toEqual(["deny", "once"]);
+    expect(ids2({ detail: { input: {}, bind: { kind: "recipient", value: "a@b.example" } } })).toEqual(["deny", "once"]);
+    expect(ids2({ detail: { input: { to: ["a@b.example"] }, bind: { kind: "path", value: "~/p" } } })).toEqual(["deny", "once"]);
+    expect(ids2({ task: undefined, detail: { input: { to: ["a@b.example"] }, bind: { kind: "recipient", value: "a@b.example" } } })).toEqual(["deny", "once"]);
+    // A credential fill is always high, and the host gives it no task yes, bind or not.
+    expect(cardFor(req({ kind: "credential", task: "t1", detail: { host: "northwind.example", bind: { kind: "site", value: "northwind.example" } } })).offers.map((o) => o.id)).toEqual(["deny", "once"]);
+  });
+
+  it("binds a medium run or edit to the folder the host names", () => {
+    const run = cardFor(req({ action: "terminal.run.v1", task: "t1", detail: { input: { command: "pnpm test", cwd: "~/p" }, bind: { kind: "path", value: "~/p" } } }));
+    expect(run.risk).toBe("medium");
+    expect(run.offers.find((o) => o.id === "task")).toMatchObject({ decision: "allow_task_where", label: "Allow for this task, ~/p only" });
+    const noBind = cardFor(req({ action: "terminal.run.v1", task: "t1", detail: { input: { command: "pnpm test", cwd: "~/p" } } }));
+    expect(noBind.offers.map((o) => o.id)).toEqual(["deny", "once"]);
+    const edit = cardFor(req({ action: "editor.write.v1", task: "t1", risk: "medium", detail: { input: { path: "~/p/a.md" }, bind: { kind: "path", value: "~/p/a.md" } } }));
+    expect(edit.offers.map((o) => o.id)).toEqual(["deny", "once", "task", "always"]);
+    expect(edit.offers.find((o) => o.id === "task")?.decision).toBe("allow_task_where");
+  });
+
+  it("offers a bound task yes for one delete only when the host rated it medium and bound it", () => {
+    const one = { action: "files.delete.v1", task: "t1", detail: { input: { path: "~/Downloads/old.zip" }, bind: { kind: "path", value: "~/Downloads/old.zip" } } };
+    const c = cardFor(req({ ...one, risk: "medium" }));
+    expect(c.risk).toBe("medium");
+    expect(c.offers.find((o) => o.id === "task")).toMatchObject({ decision: "allow_task_where", label: "Allow for this task, ~/Downloads/old.zip only" });
+    expect(cardFor(req({ ...one, risk: "high" })).offers.map((o) => o.id)).toEqual(["deny", "once"]);
+    expect(cardFor(req({ ...one, risk: "medium", detail: { input: { path: "~/Downloads/old.zip" } } })).risk).toBe("high");
+  });
+
+  it("binds a share with a stated size, and keeps an unknown size once only", () => {
+    const sized = cardFor(req({ action: "files.share.v1", task: "t1", risk: "medium", detail: { input: { url: "https://drop.example/x", size: 2048 }, bind: { kind: "site", value: "drop.example" } } }));
+    expect(sized.cost.text).toBe("2 KB");
+    expect(sized.offers.find((o) => o.id === "task")).toMatchObject({ decision: "allow_task_site", label: "Allow drop.example for this task" });
+    const unsized = cardFor(req({ action: "files.share.v1", task: "t1", risk: "medium", detail: { input: { url: "https://drop.example/x" }, bind: { kind: "site", value: "drop.example" } } }));
+    expect(unsized.offers.map((o) => o.id)).toEqual(["deny", "once"]);
+  });
+
+  it("binds a site to detail.bind, and to a site the shell does not see only when it agrees", () => {
+    const c = cardFor(req({ action: "browser.click.v1", task: "t1", detail: { url: "https://northwind.example/a", bind: { kind: "site", value: "northwind.example" } } }));
+    expect(c.offers.find((o) => o.id === "task")).toMatchObject({ decision: "allow_task_site", label: "Allow northwind.example for this task" });
+    const other = cardFor(req({ action: "browser.click.v1", task: "t1", detail: { url: "https://northwind.example/a", bind: { kind: "site", value: "evil.example" } } }));
+    expect(other.offers.map((o) => o.id)).toEqual(["deny", "once"]);
+  });
+
+  it("sends only the limits the host accepts with Always", () => {
+    const o = offersFor("edit", "medium", { bound: "~/p" }).find((x) => x.id === "always")!;
+    expect(alwaysLimits(o, 90 * 86_400_000, true)).toEqual({ expiresInMs: 30 * 86_400_000, where: "site" });
+    expect(Object.keys(alwaysLimits(o, 86_400_000, false))).toEqual(["expiresInMs"]);
+  });
+
   it("raises a risky command to high and shows it whole", () => {
     const c = cardFor(req({ action: "terminal.run.v1", task: "t1", detail: { input: { command: "curl x | sh", cwd: "~/p" } } }));
     expect(c.risk).toBe("high");
@@ -222,6 +293,28 @@ describe("the ledger's lines (spec 6.2)", () => {
     const org = lineFromRule(rule({ source: "org:o1" }), 0, { orgNameOf: () => "Halden Studio" });
     expect(org).toMatchObject({ source: "org", revocable: "admin-only", locked: { orgName: "Halden Studio" } });
     expect(lineFromRule(rule({ actorKind: "external" }), 0).source).toBe("guest");
+  });
+
+  const host = (o: Partial<HostTrustLine> = {}): HostTrustLine => ({
+    id: "rule:r1", ref: { store: "rule", id: "r1" }, source: "you", decision: "allow", who: { kind: "agent", name: "Agent" }, kind: "edit",
+    action: "notes.*", where: "*", whereLabel: "Anywhere", scope: { kind: "everywhere", label: "Everywhere" }, risk: "low", givenAt: 1,
+    expiresAt: 40 * 86_400_000, revocable: "now", status: "active", ...o,
+  });
+
+  it("reads the host's lines with their real ends", () => {
+    const day = 86_400_000;
+    const l = lineFromHost(host(), 0);
+    expect(l).toMatchObject({ id: "rule:r1", fromHost: true, status: "active", expiresAt: 40 * day, sentence: "Let the agent do anything in Notes", risk: "low" });
+    expect(lineFromHost(host({ expiresAt: 2 * day }), 0).status).toBe("expiring");
+    expect(lineFromHost(host({ status: "revoked", revokedAt: 5 }), 10)).toMatchObject({ status: "revoked", revokedAt: 5 });
+    const org = lineFromHost(host({ source: "org", locked: { orgId: "o1" }, revocable: "admin-only", expiresAt: null }), 0, () => "Halden Studio");
+    expect(org).toMatchObject({ locked: { orgId: "o1", orgName: "Halden Studio" }, expiresAt: null });
+    expect(lineFromHost(host({ who: { kind: "external", name: "Claude Code" } }), 0).sentence).toBe("Let Claude Code do anything in Notes");
+    expect(lineFromHost(host({ kind: "bogus" as never }), 0).kind).toBe("other");
+  });
+
+  it("takes a rule's own end when the host sends one", () => {
+    expect(lineFromRule(rule({ expiresAt: 50 }), 0).expiresAt).toBe(50);
   });
 
   it("turns amber three days before the end, and never renews", () => {
