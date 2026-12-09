@@ -1,0 +1,50 @@
+// @vitest-environment happy-dom
+import { afterEach, expect, it, vi } from "vitest";
+import { render } from "preact";
+import { useState } from "preact/hooks";
+import { act } from "preact/test-utils";
+import { FIND_CLOSED, FindBar, type FindState } from "../src/FindBar";
+
+const root = document.createElement("div");
+document.body.append(root);
+afterEach(() => { render(null, root); });
+
+it("does not search unfinished composition or let its keypresses move or close Find", async () => {
+  const change = vi.fn(), step = vi.fn(), close = vi.fn();
+  function Fixture() {
+    const [state, setState] = useState<FindState>({ ...FIND_CLOSED, open: true });
+    return <FindBar state={state} focusTick={0} onStep={step} onClose={close}
+      onChange={(patch) => { change(patch); setState(prev => ({ ...prev, ...patch })); }} />;
+  }
+  await act(() => { render(<Fixture />, root); });
+  const input = root.querySelector("input")!;
+  const press = (key: string, extra: KeyboardEventInit = {}, fallback = false) => {
+    const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...extra });
+    if (fallback) Object.defineProperty(event, "keyCode", { value: 229 });
+    input.dispatchEvent(event);
+    return event;
+  };
+  await act(() => {
+    input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    input.value = "設計";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(change).not.toHaveBeenCalled();
+  expect(input.value).toBe("設計");
+  await act(() => {
+    expect(press("Enter", { isComposing: true }).defaultPrevented).toBe(false);
+    expect(press("Escape", { isComposing: true }).defaultPrevented).toBe(false);
+    input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(press("Enter", {}, true).defaultPrevented).toBe(false);
+    expect(press("Escape", {}, true).defaultPrevented).toBe(false);
+    expect(press("Enter", { repeat: true }).defaultPrevented).toBe(true);
+  });
+  expect(change).toHaveBeenCalledExactlyOnceWith({ query: "設計" });
+  expect(step).not.toHaveBeenCalled();
+  expect(close).not.toHaveBeenCalled();
+  expect(document.activeElement).toBe(input);
+  await act(() => { press("Enter", { shiftKey: true }); press("Escape"); });
+  expect(step).toHaveBeenCalledExactlyOnceWith(-1);
+  expect(close).toHaveBeenCalledTimes(1);
+});

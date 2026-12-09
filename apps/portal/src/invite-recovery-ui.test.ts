@@ -108,6 +108,59 @@ it("checks an uncertain create without guessing after a 404 from an older Portal
   expect(codes()).toEqual([]);
 });
 
+it("locks the reviewed invitation fields while creation is pending", async () => {
+  let reply!: (value: unknown) => void;
+  fx.request.mockImplementation(async (_account: string, method: string, route: string) => {
+    if (method === "POST") return new Promise(resolve => { reply = resolve; });
+    return fallback(route);
+  });
+  await act(() => render(el(), root));
+  await fill("one@acme.test ");
+  await click("Create invite");
+  await vi.waitFor(() => expect(reply).toBeDefined());
+  try {
+    const fields = [
+      need(root.querySelector<HTMLInputElement>("#invite-emails"), "recipient field"),
+      need(root.querySelector<HTMLButtonElement>('[aria-label="Remove one@acme.test"]'), "remove recipient"),
+      ...root.querySelectorAll<HTMLButtonElement>(".portal-rolecards button"),
+      need(root.querySelector<HTMLSelectElement>("select"), "expiration"),
+      need(root.querySelector<HTMLTextAreaElement>("textarea"), "message"),
+    ];
+    expect(fields.every(field => field.disabled)).toBe(true);
+    expect(posts()).toEqual([["issuer-account", "POST", path(), expect.objectContaining({ email: "one@acme.test", role: "member" })]]);
+  } finally {
+    await act(() => reply({ invite: invite("first", "one@acme.test"), token: "fixture-one-time-code" }));
+  }
+  await text("Invitation status");
+  expect(posts()).toHaveLength(1);
+});
+
+it("shows partial batch progress without calling an unconfirmed invite created", async () => {
+  let finish!: (value: unknown) => void;
+  fx.request.mockImplementation(async (_account: string, method: string, route: string, body?: InviteInput) => {
+    if (method !== "POST") return fallback(route);
+    if (body?.email === "one@acme.test") throw new Error("Fixture withheld the first confirmation");
+    return new Promise(resolve => { finish = resolve; });
+  });
+  await act(() => render(el(), root));
+  await fill("one@acme.test two@acme.test");
+  await click("Create 2 invites");
+  await vi.waitFor(() => expect(finish).toBeDefined());
+  try {
+    expect(root.textContent).toContain("Processed 1 of 2 recipients");
+    expect(root.textContent).toContain("Creation not confirmed.");
+    expect(root.textContent).not.toContain("2 invitations created");
+    expect(button("Done")?.disabled).toBe(true);
+    expect(codes()).toEqual([]);
+  } finally {
+    await act(() => finish({ invite: invite("second", "two@acme.test"), token: "fixture-second-code" }));
+  }
+  await text("Processed 2 of 2 recipients");
+  expect(root.textContent).toContain("Creation not confirmed.");
+  expect(codes()).toEqual(["fixture-second-code"]);
+  expect(posts()).toHaveLength(2);
+});
+
 it("stops the remaining batch and hides an old invite code on an account switch", async () => {
   let reply!: (value: unknown) => void;
   fx.request.mockImplementation(async (_account: string, method: string, route: string) => {

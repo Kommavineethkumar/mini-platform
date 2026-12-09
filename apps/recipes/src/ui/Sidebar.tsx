@@ -1,7 +1,7 @@
 // Sidebar panel: routines with their next run, and one-click recipes. Anything that needs inputs opens the main view.
 import { Empty, ErrorNote, Icon, IconButton, Skeleton } from "@mini/kit";
 import { mini } from "@mini/sdk";
-import { useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import { type Recipe, appInfo, deviceTzOffset, formatWhen } from "../core";
 import { api, explain, handOff } from "./api";
 import { useData } from "./parts";
@@ -10,17 +10,20 @@ const openMain = (params: Record<string, unknown>) => mini.ui.openView({ view: "
 
 export function Sidebar() {
   const d = useData();
-  const [busy, setBusy] = useState<string | null>(null);
+  const running = useRef(new Set<string>());
+  const [busy, setBusy] = useState<ReadonlySet<string>>(() => new Set());
   const tz = deviceTzOffset();
 
   const run = async (r: Recipe) => {
+    if (running.current.has(r.id)) return;
     if (r.inputs.some((i) => i.required && !i.default) || r.apps.some((a) => d.installed.size > 0 && !d.installed.has(a))) { openMain({ recipeId: r.id }); return; }
-    setBusy(r.id);
+    running.current.add(r.id);
+    setBusy(new Set(running.current));
     try {
       const out = await api.run(r.id, {});
       if (out.handoff) handOff(out);
       mini.ui.toast(`${r.title}: ${out.summary}`);
-    } catch (e) { mini.ui.toast(explain(e)); } finally { setBusy(null); }
+    } catch (e) { mini.ui.toast(explain(e)); } finally { running.current.delete(r.id); setBusy(new Set(running.current)); }
   };
 
   return (
@@ -43,7 +46,7 @@ export function Sidebar() {
           <div class="item" key={r.id}>
             <Icon name={r.icon || appInfo(r.apps[0] ?? "").icon} size={12} color="var(--muted)" />
             <button type="button" class="t" onClick={() => openMain({ recipeId: r.id })} title={r.description}>{r.title}</button>
-            <IconButton icon="play" label={`Run ${r.title}`} onClick={() => void run(r)} disabled={busy === r.id} size={13} />
+            <IconButton icon="play" label={`Run ${r.title}`} onClick={() => void run(r)} disabled={busy.has(r.id)} size={13} />
           </div>
         ))}
       </div>

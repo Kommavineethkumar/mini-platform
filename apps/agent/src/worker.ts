@@ -43,7 +43,7 @@ import { BOT_LIMITS, checkBotBound, isBotPersona, isBotScope, isBotTriggerKind, 
 import { HeadlessControl, remoteSteers, withRemoteSteer, withoutRemoteSteers, type RemoteCommand } from "./core/control";
 import { RunGuard, stricterMode } from "./core/guard";
 import { botStateKey, clearBotState, errMessage, InitialAdmissionError, keptClaimOf, readBotState, runTurn, type BotClaimThrown, type TurnResult } from "./core/loop";
-import { MemoryEngine, files as memoryFiles, forget, recall, remember, type Caller, type FilesInput, type MemoryContext, type RecallInput, type RememberInput, type Who } from "./core/memory";
+import { MemoryEngine, files as memoryFiles, forget, recall, remember, roomFields, roomOfContext, type Caller, type FilesInput, type MemoryContext, type RecallInput, type RememberInput, type Who } from "./core/memory";
 import { resolveRole, roleFromBot } from "./core/roles";
 import { MODES, readSettings } from "./core/settings";
 import {
@@ -88,7 +88,7 @@ import { declinedRuns, finishQueuedRun, heartbeatMarkKey, markWindow, queuedFiri
 import { botScheduleId, syncBotSchedules, type ScheduleCap } from "./core/bot-schedules";
 import { MailWatcher } from "./core/mail-watch";
 import { checkRules, resolveRules, startsNow, syncWorkSettings, taskPrompt, workChat, workChatId, workGate, type WorkTask } from "./core/work";
-import { declineWaiting, heldReport, postHeld, runTask, startWaiting, type WorkHost } from "./core/work-run";
+import { declineWaiting, heldReport, postHeld, runTask, startWaiting, type HeldReportReview, type WorkHost } from "./core/work-run";
 import { assignPort, mirrorColleagues, portalMail, registerBot, workerPortal, workPortal, type PortalCall } from "./platform/work";
 
 interface AskInput {
@@ -414,7 +414,7 @@ async function caller(ctx: WorkerCtx): Promise<{ engine: MemoryEngine; c: Caller
     ...(web?.length ? { web } : {}),
   };
   if (conv?.memoryOff) throw invalid("Memory is off for this chat.");
-  const mctx: MemoryContext = { workspace: ctx.context?.workspace, org: ctx.context?.org, project: conv?.projectId ?? ctx.context?.project, chatId: run?.conversationId, projectName: conv?.project };
+  const mctx: MemoryContext = { workspace: ctx.context?.workspace, org: ctx.context?.org, project: conv?.projectId ?? ctx.context?.project, chatId: run?.conversationId, projectName: conv?.project, ...roomFields(roomOfContext(run?.context)) };
   // Where the person's day ends, for the daily digests: the zone their device last reported, else this runtime's.
   const deviceTz = await store.kv.get<number>(DEVICE_TZ_KEY).catch(() => undefined);
   const tz = typeof deviceTz === "number" ? deviceTz : -new Date().getTimezoneOffset();
@@ -594,6 +594,7 @@ async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress
       model: modelId,
       primaryModel: bot ? bot.botModel ?? cfg.model ?? undefined : undefined,
       research: cfg.research,
+      labsStain: cfg.labsStain,
       maxSteps: clampInt(input.maxSteps, 1, stepCap, bot?.botMaxSteps ? stepCap : Math.min(100, cfg.maxSteps)),
       thinking: bot?.botThinking ?? cfg.thinking,
       contextWindow,
@@ -856,6 +857,7 @@ async function runDelegate(ctx: WorkerCtx, input: DelegateInput): Promise<Delega
       provider,
       model: modelId,
       research: roleSpec?.research ?? false,
+      labsStain: cfg.labsStain,
       maxSteps: clampInt(input.maxSteps, 1, stepCap, Math.min(25, stepCap)),
       thinking: (input.thinking as Thinking | undefined) ?? roleSpec?.thinking ?? cfg.thinking,
       contextWindow,
@@ -1285,6 +1287,7 @@ async function fireBotTrigger(input: BotTriggerInput, ctx: WorkerCtx, o: { repla
 // ---------------------------------------------------------------- bot work (core/work.ts, core/work-run.ts)
 
 interface BotWorkInput {
+  reviewed?: HeldReportReview;
   op?: string;
   taskId?: string;
   host?: string;
@@ -1437,6 +1440,7 @@ async function headlessBotRun(ctx: WorkerCtx, bot: Conversation, chatId: string,
       model: modelId,
       primaryModel: bot.botModel ?? cfg.model ?? undefined,
       research: cfg.research,
+      labsStain: cfg.labsStain,
       maxSteps: stepCap,
       thinking: bot.botThinking ?? cfg.thinking,
       contextWindow,
@@ -1519,10 +1523,14 @@ async function botWork(input: BotWorkInput, ctx: WorkerCtx): Promise<Record<stri
   if (op === "held") {
     // what the owner reads before they let it go: the report waiting now, as it would be posted
     const held = await heldReport(h.kv, await h.portal.task(taskId));
-    return { taskId, held: held ? { runId: held.runId, text: held.text } : null };
+    return { taskId, held: held ? { runId: held.runId, text: held.text, reviewed: { run: held.runId, hash: held.hash } } : null };
   }
-  if (op === "post" && typeof input?.text !== "string") throw invalid("post takes text: the report as you read it (op held)");
-  const out = op === "run" ? await runTask(h, taskId, host) : op === "start" ? await startWaiting(h, taskId, host) : op === "post" ? await postHeld(h, taskId, host, input.text!) : await declineWaiting(h, taskId, host);
+  const reviewed = input?.reviewed;
+  if (op === "post" && (typeof input?.text !== "string" || typeof reviewed?.run !== "string" || !reviewed.run.trim()
+    || typeof reviewed.hash !== "string" || !/^[a-f0-9]{64}$/.test(reviewed.hash))) {
+    throw invalid("Read the current held report and provide its reviewed identity with the text.");
+  }
+  const out = op === "run" ? await runTask(h, taskId, host) : op === "start" ? await startWaiting(h, taskId, host) : op === "post" ? await postHeld(h, taskId, host, input.text!, reviewed) : await declineWaiting(h, taskId, host);
   return { taskId, ...out };
 }
 
@@ -2129,6 +2137,7 @@ export default {
       model: modelId,
       primaryModel: conv.botModel ?? cfg.model ?? undefined,
       research: cfg.research,
+      labsStain: cfg.labsStain,
       maxSteps: stepCap,
       thinking: conv.botThinking ?? cfg.thinking,
       contextWindow,

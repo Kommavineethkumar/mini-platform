@@ -1,8 +1,10 @@
 // How often memory goes to storage. Every read of a shard is a round trip to the host carrying all of that scope's
 // notes, so a call that needs several views of the same notes must build them from one read, not one read per view.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { selectMemory } from "../src/core/context-review";
 import { DEFAULT_MEMORY_CONFIG, KEY, MemoryEngine, type MemoryContext, type Who } from "../src/core/memory";
+
+import { Controller } from "../src/ui/controller";
 
 const T0 = 1_700_000_000_000;
 const person: Who = { author: "person" };
@@ -114,4 +116,35 @@ describe("how often memory reads storage", () => {
     for (const key of [KEY.ws, KEY.project("p1"), KEY.chat("c1")]) expect(count(ws.reads, key)).toBe(1);
     expect(count(mine.reads, KEY.person)).toBe(1);
   });
+});
+
+it("ignores old Memory reads after a chat change or closing the sheet", async () => {
+  const initial = { workspace: "fixture-w", org: "fixture-org", project: "fixture-p", chatId: "fixture-a" };
+  let ctx = initial;
+  const sheet = (label: string) => ({ items: [{ text: label }], others: [], files: [], commits: [] });
+  let old!: (value: ReturnType<typeof sheet>) => void;
+  let closing!: (value: ReturnType<typeof sheet>) => void;
+  const read = vi.fn().mockImplementationOnce(() => new Promise(resolve => { old = resolve; }))
+    .mockResolvedValueOnce(sheet("New chat notes")).mockImplementationOnce(() => new Promise(resolve => { closing = resolve; }));
+  const fixture = {
+    mini: { context: { account: "fixture" } }, memory: { sheet: read, hasPerson: false }, memoryContext: () => ctx,
+    state: { convs: [], memory: { open: true, loading: false, items: [], files: [], commits: [], ctx: initial } },
+    set(patch: { memory: unknown }) { Object.assign(this.state, patch); },
+  };
+  const controller = fixture as unknown as Controller;
+  const load = () => Controller.prototype.loadMemory.call(controller);
+  const earlier = load();
+  ctx = { ...initial, chatId: "fixture-b" };
+  await load();
+  old(sheet("Old chat notes"));
+  await earlier;
+  expect(fixture.state.memory.items).toEqual([{ text: "New chat notes" }]);
+  expect(fixture.state.memory.ctx).toEqual(ctx);
+
+  const pending = load();
+  Controller.prototype.closeMemory.call(controller);
+  closing(sheet("Closed sheet response"));
+  await pending;
+  expect(fixture.state.memory.open).toBe(false);
+  expect(fixture.state.memory.items).toEqual([{ text: "New chat notes" }]);
 });

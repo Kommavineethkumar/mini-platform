@@ -22,6 +22,7 @@ import { General } from "./General";
 import { VoiceSettings } from "./Voice";
 import { focusSettingSoon } from "./SettingsUi";
 import { McpServers } from "./McpServers";
+import { Labs } from "./Labs";
 import { Notifications } from "./Notifications";
 import { Privacy } from "./Privacy";
 import { Running } from "./Running";
@@ -83,10 +84,10 @@ function SettingsSearch({ q, setQ, hits, onPick, inputRef }: { q: string; setQ: 
   );
 }
 
-export type Section = "appearance" | "general" | "notifications" | "voice" | "lasso" | "workspaces" | "engine" | "agent" | "models" | "agents" | "mcp-servers" | "vault" | "privacy" | "accounts" | "developer" | "diagnostics" | "running" | "about" | "relay";
-const SECTIONS: Section[] = ["appearance", "general", "notifications", "voice", "lasso", "workspaces", "engine", "agent", "models", "agents", "mcp-servers", "vault", "privacy", "accounts", "developer", "diagnostics", "running", "about", "relay"];
+export type Section = "appearance" | "general" | "notifications" | "voice" | "lasso" | "workspaces" | "engine" | "agent" | "models" | "agents" | "mcp-servers" | "vault" | "privacy" | "accounts" | "developer" | "diagnostics" | "running" | "about" | "relay" | "labs";
+const SECTIONS: Section[] = ["appearance", "general", "notifications", "voice", "lasso", "workspaces", "engine", "agent", "models", "agents", "mcp-servers", "vault", "privacy", "accounts", "developer", "diagnostics", "running", "about", "relay", "labs"];
 // "appearance" and "text-size" used to land in General; the theme, motion and text size now live in Appearance, so they land there.
-const ALIAS: Record<string, Section> = { "text-size": "appearance", theme: "appearance", notification: "notifications", alerts: "notifications", microphone: "voice", speech: "voice", "privacy-and-data": "privacy", data: "privacy", encryption: "privacy", account: "accounts", organisation: "accounts", organization: "accounts", orgs: "accounts", dev: "developer", "agent-access": "agent", access: "agent", mcp: "agents", "mcp-client": "mcp-servers", servers: "mcp-servers", providers: "models", browser: "engine", engines: "engine", "browser-engine": "engine", diagnose: "diagnostics", "system-monitor": "diagnostics", resources: "diagnostics", services: "running", background: "running", "background-tasks": "running" };
+const ALIAS: Record<string, Section> = { lab: "labs", experiments: "labs", "text-size": "appearance", theme: "appearance", notification: "notifications", alerts: "notifications", microphone: "voice", speech: "voice", "privacy-and-data": "privacy", data: "privacy", encryption: "privacy", account: "accounts", organisation: "accounts", organization: "accounts", orgs: "accounts", dev: "developer", "agent-access": "agent", access: "agent", mcp: "agents", "mcp-client": "mcp-servers", servers: "mcp-servers", providers: "models", browser: "engine", engines: "engine", "browser-engine": "engine", diagnose: "diagnostics", "system-monitor": "diagnostics", resources: "diagnostics", services: "running", background: "running", "background-tasks": "running" };
 
 export function sectionOf(raw: unknown): Section {
   const s = typeof raw === "string" ? raw.toLowerCase() : "";
@@ -122,6 +123,7 @@ export const GROUPS: { id: string; label: string; items: Item[] }[] = [
     { value: "diagnostics", label: "Diagnostics", icon: "cpu" },
     { value: "about", label: "About", icon: "info" },
     { value: "developer", label: "Developer", icon: "code" },
+    { value: "labs", label: "Labs", icon: "wand" },
   ] },
 ];
 const NAV: NavItem[] = GROUPS.flatMap((g): NavItem[] => (g.items.length > 1 ? [{ group: g.label }, ...g.items] : g.items));
@@ -167,7 +169,7 @@ export function SettingsPage(props: PageProps) {
   const nav = q.trim() ? [] : fullNav;
   const picked = parsePageValue(section);
   const page = picked ? pages.find((p) => p.appId === picked.appId && p.surface.id === picked.surface) : undefined;
-  const View = { appearance: Appearance, general: General, voice: VoiceSettings, lasso: LassoSettings, notifications: Notifications, workspaces: Workspaces, engine: Engine, agent: AgentAccess, models: Models, agents: Agents, "mcp-servers": McpServers, vault: Vault, privacy: Privacy, accounts: Accounts, developer: Developer, diagnostics: Diagnostics, running: Running, about: About, relay: RelayPanel }[(picked ? "general" : section) as Section];
+  const View = { appearance: Appearance, general: General, voice: VoiceSettings, lasso: LassoSettings, notifications: Notifications, workspaces: Workspaces, engine: Engine, agent: AgentAccess, models: Models, agents: Agents, "mcp-servers": McpServers, vault: Vault, privacy: Privacy, accounts: Accounts, developer: Developer, diagnostics: Diagnostics, running: Running, about: About, relay: RelayPanel, labs: Labs }[(picked ? "general" : section) as Section];
   return (
     <Page>
       <div class="set-responsive">

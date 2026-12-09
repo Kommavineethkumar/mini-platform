@@ -75,7 +75,9 @@ export const api = {
     // Rows carry their history and host entry for display; only the routine itself is stored.
     const { history: _h, host: _s, ...r } = row as Routine & { history?: unknown; host?: unknown };
     if (r.enabled) delete r.pausedReason;
-    const before = await mini.kv.get<Routine>(KEY.routine + r.id).catch(() => undefined);
+    const before = await mini.kv.get<Routine>(KEY.routine + r.id).catch(() => {
+      throw new Error("Could not check the saved routine. No schedule was changed.");
+    });
     const res = await mini.cap<{ schedule: HostSchedule }>("schedule", "set", hostSchedule(r));
     if (typeof res.schedule?.nextAt === "number") r.nextSlot = res.schedule.nextAt;
     else delete r.nextSlot;

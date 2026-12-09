@@ -4,6 +4,11 @@ type Input = Record<string, unknown>;
 type Action = { input: Input; output: unknown };
 type Actions = Record<"focus.session.start.v1" | "focus.session.status.v1" | "focus.session.pause.v1" | "focus.session.resume.v1" | "focus.session.complete.v1" | "focus.session.cancel.v1" | "focus.session.alarm.v1" | "focus.session.digest.v1" | "focus.digest.list.v1" | "focus.presets.list.v1" | "focus.presets.save.v1" | "focus.widget.active.v1", Action>;
 type Session = { title: string; linkedHourId?: string; linkedTaskId?: string; linkedNoteId?: string; category?: string; startedAt: string; endsAt: string; durationMin: number; status: "active" | "paused" | "completed" | "cancelled"; remainingMs?: number; completedAt?: string; notifiedAt?: string };
+type Preset = { title: string; minutes: number };
+const PRESETS_KEY = "focus.presets";
+const validPresets = (value: unknown): value is Preset[] => Array.isArray(value) && value.every(p =>
+  p && typeof p.title === "string" && Number.isInteger(p.minutes) && p.minutes >= 15 && p.minutes <= 180);
+const presetConflict = () => Object.assign(new Error("Saved presets changed. Check them before trying again."), { code: "conflict" });
 const defaults = [{minutes:25,title:"Deep block"},{minutes:50,title:"Maker hour"},{minutes:60,title:"Capital hour"},{minutes:15,title:"Quick finish"}];
 function guard(i: Input, c: WorkerCtx) { if (i.expectedWorkspace !== undefined && i.expectedWorkspace !== c.context.workspace) throw new Error("Workspace changed; reopen Focus."); }
 async function get<T>(c: WorkerCtx, key: string): Promise<T | undefined> { return (await c.cap<{value?: T}>("storage.kv", "get", {key}))?.value; }
@@ -41,8 +46,18 @@ async function record(c: WorkerCtx, s: Session, completedAt: string, i: Input) {
 }
 async function digests(c: WorkerCtx) { return [...(await get<Digest[]>(c, LOG_KEY) ?? [])].sort((a, b) => Date.parse(b.completedAt) - Date.parse(a.completedAt)); }
 /** Complete an overdue active block exactly once; returns the current session and the completed session if this call settled it. */
-async function settle(c: WorkerCtx): Promise<{ session: Session | undefined; settled: Session | undefined }> {
+function requireTimer(s: Session | undefined, value: unknown) {
+  if (value === undefined) return;
+  const expected = value as Partial<Session> | null;
+  if (!s || !expected || s.startedAt !== expected.startedAt || s.endsAt !== expected.endsAt
+      || s.status !== expected.status || s.remainingMs !== expected.remainingMs) {
+    throw Object.assign(new Error("The focus block changed. Check the timer and try again."), { code: "conflict" });
+  }
+}
+
+async function settle(c: WorkerCtx, displayed?: unknown): Promise<{ session: Session | undefined; settled: Session | undefined }> {
   const s = await get<Session>(c, "focus.session");
+  requireTimer(s, displayed);
   if (s?.status === "active" && remaining(s) === 0) {
     const done = await finish(c, s, { expectedWorkspace: c.context.workspace });
     if (done) return { session: done, settled: done };
@@ -86,15 +101,17 @@ async function status(c: WorkerCtx, completeExpired = true) {
 }
 async function update(i: Input,c: WorkerCtx, op: "pause"|"resume"|"complete"|"cancel") {
  guard(i,c);
- const {session: s, settled}=await settle(c);
+ const target = { ...i, expectedWorkspace: c.context.workspace };
+ const {session: s, settled}=await settle(c, i.expectedTimer);
  if (settled) { if (op === "complete") return {session:settled}; throw new Error("No active focus block"); }
+ requireTimer(s, i.expectedTimer);
  if (!s || (s.status !== "active" && s.status !== "paused")) throw new Error("No active focus block");
  const ms=remaining(s); let next: Session;
  if(op === "pause") { if(s.status !== "active" || !ms) throw new Error("Cannot pause this block"); next={...s,status:"paused",remainingMs:ms}; }
  else if(op === "resume") { if(s.status !== "paused") throw new Error("Block is not paused"); next={...s,status:"active",endsAt:new Date(Date.now()+ms).toISOString(),remainingMs:undefined}; }
  else if(op === "complete") { const session=await finish(c,s,i); if(!session) throw new Error("Focus block changed; try again"); return {session}; }
  else { next={...s,status:"cancelled",completedAt:new Date().toISOString()}; }
- await set(c,"focus.session",next,i);
+ await replaceSession(c, target, s, next, "The focus block changed. Check the timer and try again.");
  if (op === "resume") await arm(c,next); else await disarm(c);
  return {session:next};
 }
@@ -134,8 +151,27 @@ async function digest(i: Input, c: WorkerCtx) {
  let streakDays=0; for (let n=days.length-1;n>=0;n--) { if(days[n]!.completed>0) streakDays++; else if(n===days.length-1) continue; else break; }
  return {rangeDays:raw,days,totals:{completed,focusedMinutes,averageMinutes:completed?Math.round(focusedMinutes/completed):0},categories:[...byCat.values()].sort((a,b)=>b.minutes-a.minutes),streakDays,recent};
 }
+async function replaceSession(c: WorkerCtx, i: Input, expected: Session | undefined, replacement: Session, conflictMessage: string) {
+  const conflict = () => Object.assign(new Error(conflictMessage), { code: "conflict" });
+  guard(i, c);
+  try {
+    const result = await c.cap<{ swapped: boolean }>("storage.kv", "compareExchange", {
+      key: "focus.session",
+      expected: expected === undefined ? { present: false } : { present: true, value: expected },
+      replacement: { present: true, value: replacement },
+      expectedWorkspace: i.expectedWorkspace,
+    });
+    if (!result.swapped) throw conflict();
+  } catch (e) {
+    if (!(e instanceof Error) || !/Unknown capability op storage\.kv\/compareExchange/i.test(e.message)) throw e;
+    const latest = await get<Session>(c, "focus.session");
+    if (JSON.stringify(latest) !== JSON.stringify(expected)) throw conflict();
+    await set(c, "focus.session", replacement, i);
+  }
+}
+
 export default defineWorker<Actions>({
- async "focus.session.start.v1"(i,c) { guard(i,c); const minutes=i.minutes === undefined ? 25 : i.minutes; if(typeof minutes !== "number" || !Number.isInteger(minutes) || minutes<15 || minutes>180) throw new Error("Minutes must be between 15 and 180"); const current=await status(c); if(current.status !== "idle") throw Object.assign(new Error("A focus block is already active"),{code:"conflict"}); const now=Date.now(); const session:Session={title:typeof i.title === "string" ? i.title : "", ...(typeof i.linkedHourId === "string" && i.linkedHourId ? {linkedHourId:i.linkedHourId}:{}), ...(typeof i.linkedTaskId === "string" && i.linkedTaskId ? {linkedTaskId:i.linkedTaskId}:{}), ...(typeof i.linkedNoteId === "string" && i.linkedNoteId ? {linkedNoteId:i.linkedNoteId}:{}), ...(typeof i.category === "string" ? {category:i.category}:{}),startedAt:new Date(now).toISOString(),endsAt:new Date(now+minutes*60000).toISOString(),durationMin:minutes,status:"active"}; await set(c,"focus.session",session,i); await arm(c,session); await c.cap("notify","island",{state:"working",text:`Focus · ${minutes}m left`}).catch(()=>{}); return {session}; },
+ async "focus.session.start.v1"(i,c) { guard(i,c); const target = { ...i, expectedWorkspace: c.context.workspace }; const minutes=i.minutes === undefined ? 25 : i.minutes; if(typeof minutes !== "number" || !Number.isInteger(minutes) || minutes<15 || minutes>180) throw new Error("Minutes must be between 15 and 180"); const current=await status(c); if(current.status !== "idle") throw Object.assign(new Error("A focus block is already active"),{code:"conflict"}); const now=Date.now(); const session:Session={title:typeof i.title === "string" ? i.title : "", ...(typeof i.linkedHourId === "string" && i.linkedHourId ? {linkedHourId:i.linkedHourId}:{}), ...(typeof i.linkedTaskId === "string" && i.linkedTaskId ? {linkedTaskId:i.linkedTaskId}:{}), ...(typeof i.linkedNoteId === "string" && i.linkedNoteId ? {linkedNoteId:i.linkedNoteId}:{}), ...(typeof i.category === "string" ? {category:i.category}:{}),startedAt:new Date(now).toISOString(),endsAt:new Date(now+minutes*60000).toISOString(),durationMin:minutes,status:"active"}; await replaceSession(c,target,current.session,session,"A focus block is already active"); await arm(c,session); await c.cap("notify","island",{state:"working",text:`Focus · ${minutes}m left`}).catch(()=>{}); return {session}; },
  async "focus.session.status.v1"(_i,c) { return status(c); },
  async "focus.session.pause.v1"(i,c) { return update(i,c,"pause"); },
  async "focus.session.resume.v1"(i,c) { return update(i,c,"resume"); },
@@ -144,7 +180,33 @@ export default defineWorker<Actions>({
  async "focus.session.alarm.v1"(i,c) { return alarm(i,c); },
  async "focus.session.digest.v1"(i,c) { return digest(i,c); },
  async "focus.digest.list.v1"(i,c) { return digestList(i,c); },
- async "focus.presets.list.v1"(_i,c) { return {presets:await get(c,"focus.presets") ?? defaults}; },
- async "focus.presets.save.v1"(i,c) { if(!Array.isArray(i.presets) || !i.presets.every(p=>p && typeof p.title === "string" && Number.isInteger(p.minutes) && p.minutes>=15 && p.minutes<=180)) throw new Error("Invalid presets"); await set(c,"focus.presets",i.presets,i); return {presets:i.presets}; },
+ async "focus.presets.list.v1"(_i,c) { return {presets:await get(c,PRESETS_KEY) ?? defaults}; },
+ async "focus.presets.save.v1"(i,c) {
+   if (!validPresets(i.presets)) throw new Error("Invalid presets");
+   if (i.expectedPresets === undefined) {
+     await set(c,PRESETS_KEY,i.presets,i);
+   } else {
+     const reviewed = i.expectedPresets;
+     if (!validPresets(reviewed)) throw new Error("Invalid reviewed presets");
+     guard(i,c);
+     const stored = await get<Preset[]>(c,PRESETS_KEY);
+     const current = stored ?? defaults;
+     if (!validPresets(current) || current.length !== reviewed.length ||
+         current.some((preset,index) => preset.title !== reviewed[index]?.title || preset.minutes !== reviewed[index]?.minutes)) {
+       throw presetConflict();
+     }
+     const result = await c.cap<{ swapped?: boolean }>("storage.kv", "compareExchange", {
+       key: PRESETS_KEY,
+       expected: stored == null ? { present: false } : { present: true, value: stored },
+       replacement: { present: true, value: i.presets },
+       expectedWorkspace: c.context.workspace,
+     }).catch(e => {
+       if (e instanceof Error && /Unknown capability op storage\.kv\/compareExchange/i.test(e.message)) throw new Error("Update Mini before saving reviewed presets.");
+       throw e;
+     });
+     if (result?.swapped !== true) throw presetConflict();
+   }
+   return { presets: i.presets };
+ },
  async "focus.widget.active.v1"(_i,c) { const s=await status(c,false); return {kind:"markdown",title:"Focus",markdown:s.status === "idle" ? "Focus · Idle" : `Focus · ${Math.ceil(s.remainingSeconds/60)}m left`,private:true,...(s.lastDigest?{lastDigest:s.lastDigest}:{})}; },
 });

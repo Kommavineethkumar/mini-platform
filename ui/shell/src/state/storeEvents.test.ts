@@ -202,6 +202,12 @@ describe("host events in the shell store", () => {
     s.handleEvent(ev("vault.status", {})); // no lock state: keep what we know
     expect(s.vaultLocked.value).toBe(false);
   });
+  it("trust.changed bumps the rules tick the Trust ledger watches (TRUST-SPEC 6.3)", async () => {
+    const s = await import("./store");
+    const t0 = s.rulesTick.value;
+    s.handleEvent(ev("trust.changed", { line: "rule:r1" }));
+    expect(s.rulesTick.value).toBe(t0 + 1);
+  });
 
   it("an install.review nobody here started is offered after a moment, and answered when the app is installed", async () => {
     const s = await import("./store");

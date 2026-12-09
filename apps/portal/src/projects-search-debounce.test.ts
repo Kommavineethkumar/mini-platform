@@ -166,6 +166,19 @@ it.skipIf(!process.env.MINI_P196_URL)("keeps a delayed check-in on its disposabl
     await act(async () => { release(); await gate; });
     await vi.waitFor(() => expect(root.querySelector("textarea")?.disabled).toBe(false));
     expect(root.querySelector("textarea")?.value).toBe(update);
+    expect(root.textContent).toContain("Portal did not confirm this check-in");
+    const followUp = () => [...root.querySelectorAll('[role="dialog"]')].at(-1)!;
+    expect(followUp().querySelector<HTMLButtonElement>("button.primary")?.disabled).toBe(true);
+    spy.getUpdates.mockImplementation(async (id?: string) => {
+      const response = await fetch(`${base.href}/projects/${encodeURIComponent(id!)}/updates`, {
+        headers:{ Authorization:`Bearer ${admin}` }, signal:AbortSignal.timeout(3000),
+      });
+      if (!response.ok) throw new Error(`Check-in lookup returned ${response.status}`);
+      return (await response.json()).updates;
+    });
+    await act(async () => { button("Check recent posts")!.click(); });
+    await vi.waitFor(() => expect(followUp().querySelector("ul")?.textContent).toContain(update));
+    expect(spy.getUpdates.mock.calls.at(-1)).toEqual([primary]);
     expect(spy.postCheckIn).toHaveBeenCalledExactlyOnceWith(primary, expect.objectContaining({ body:update }));
   } finally { release(); }
 });
@@ -202,4 +215,34 @@ it.each(["updates", "milestones"] as const)("cancels the old %s delete when the 
     const cancel = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Cancel");
     if (cancel) await act(() => cancel.click());
   }
+});
+
+
+it("keeps a check-in draft from being resent before checking after an unconfirmed reply", async () => {
+  const row = rollupProjects({ workspaces:[{ id:"eng", name:"Engineering", role:"admin",
+    projects:[{ id:"p1", name:"Release", role:"manager" }] }], tasks:[], meId:"u1", today:"2026-12-08", orgAdmin:true })[0]!;
+  spy.postCheckIn.mockRejectedValue(new Error("No reply"));
+  await act(() => render(h(ProjectSheet, { row, initialTab:"updates", tasks:[], today:"2026-12-08",
+    onClose:() => {}, onChanged:async () => {} }), root));
+  const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+  await advance(0);
+  await act(() => button("Post the first check-in")!.click());
+  const dialog = () => [...root.querySelectorAll('[role="dialog"]')].at(-1)!;
+  const input = dialog().querySelector("textarea")!;
+  await act(() => { input.value = "My draft"; input.dispatchEvent(new Event("input", { bubbles:true })); });
+  await act(async () => { dialog().querySelector<HTMLButtonElement>("button.primary")!.click(); });
+  await advance(0);
+  expect(dialog().textContent).toContain("Portal did not confirm this check-in");
+  expect(input.value).toBe("My draft");
+  expect(dialog().querySelector<HTMLButtonElement>("button.primary")?.disabled).toBe(true);
+  spy.getUpdates.mockRejectedValueOnce(new Error("Connection unavailable"));
+  await act(async () => { button("Check recent posts")!.click(); });
+  await advance(0);
+  expect(dialog().textContent).toContain("Could not load recent check-ins");
+  expect(dialog().querySelector<HTMLButtonElement>("button.primary")?.disabled).toBe(true);
+  await act(async () => { button("Check recent posts")!.click(); });
+  await advance(0);
+  expect(dialog().textContent).toContain("That doesn't prove this post wasn't recorded");
+  expect(button("Post again")?.disabled).toBe(false);
+  expect(spy.postCheckIn).toHaveBeenCalledTimes(1);
 });

@@ -7,6 +7,9 @@ import { capabilityInfo } from "../common/capabilities";
 import { useAction } from "../common/hooks";
 import { firstEnabled, installScopes, scopeLabel } from "../common/scopes";
 import { AppIcon } from "../common/ui";
+import { CapabilityMap } from "../common/CapabilityMap";
+import type { TouchLine } from "../common/touchMap";
+import { labTouch } from "../../state/labs";
 import { REPLACE_LOSSES, acceptedIds, existingText, reviewLines, takenBy, type ReviewLine } from "./logic";
 
 export interface InstallTarget {
@@ -138,6 +141,10 @@ export function PermissionLines({ lines, onToggle }: { lines: ReviewLine[]; onTo
   );
 }
 
+/** Review lines as the "What it can touch" map reads them: lit when it will be granted (lab `touch`). */
+export const touchLines = (lines: ReviewLine[]): TouchLine[] =>
+  lines.map((l) => ({ id: l.id, constraints: l.constraints, reason: l.reason, on: l.autoGranted || l.accepted, isNew: l.isNew, autoGranted: l.autoGranted, perUse: l.perUse }));
+
 /** A refused Portal offer consumes the review. Its permission choices cannot be reused. */
 export function useReviewConfirmation(reviewId: string | undefined, updating: boolean, onDone: (app: InstalledApp) => void) {
   const act = useAction();
@@ -200,10 +207,12 @@ export function ReviewDialog(props: {
           <div class="muted" style={{ fontSize: textPx(12.5) }}>{review.app.publisher}{props.updating && target.updating ? ` · updating from ${target.updating.version}` : ""}</div>
         </div>
       </div>
-      <div>
-        <div class="cap">Permissions</div>
-        {lines.length ? <PermissionLines lines={lines} onToggle={stale ? undefined : toggle} /> : <div class="muted" style={{ padding: "var(--sp-25) 0", fontSize: textPx(12.5) }}>It asks for no permissions.</div>}
-      </div>
+      {labTouch.value ? <CapabilityMap lines={touchLines(lines)} onToggle={stale ? undefined : toggle} busy={props.busy} /> : (
+        <div>
+          <div class="cap">Permissions</div>
+          {lines.length ? <PermissionLines lines={lines} onToggle={stale ? undefined : toggle} /> : <div class="muted" style={{ padding: "var(--sp-25) 0", fontSize: textPx(12.5) }}>It asks for no permissions.</div>}
+        </div>
+      )}
       {review.background && (
         <div data-testid="background-review">
           <div class="cap">Works in the background</div>

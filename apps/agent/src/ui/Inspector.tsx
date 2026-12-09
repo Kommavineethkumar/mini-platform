@@ -6,11 +6,11 @@ import { downloadText } from "./export";
 import { ChildJobCards } from "./parts";
 // The inspector beside the thread: the open run, the plan, changed files, what is in the model's context (with pinned
 // context and permission rules), and the open bot's health.
-import { Button, Icon, IconButton, Pill, Tabs, ago } from "@mini/kit";
-import { useEffect, useState } from "preact/hooks";
+import { Button, Dialog, Icon, IconButton, Pill, Tabs, ago } from "@mini/kit";
+import { useEffect, useRef, useState } from "preact/hooks";
 import type { ContextBreakdown, Conversation, Goal, PermissionDecision, Run } from "../core/types";
 import { TodoList, dur, kTokens, openInEditor, openRun } from "./common";
-import type { Controller, InspectorTab, UiState } from "./controller";
+import type { Controller, GoalModelReview, InspectorTab, UiState } from "./controller";
 import { BotFace } from "./BotFace";
 import { ChangesPane } from "./ChangesPane";
 import { DiffView } from "./DiffView";
@@ -104,6 +104,20 @@ function RunTab({ c, s, run, conv }: { c: Controller; s: UiState; run?: Run; con
 }
 
 function GoalCard({ goal, c }: { goal: Goal; c: Controller }) {
+  const [review, setReview] = useState<GoalModelReview>();
+  const changePending = useRef(false);
+  const reviewChange = async () => {
+    if (changePending.current) return;
+    changePending.current = true;
+    try { setReview(await c.previewGoalModelChange()); } catch (e) { c.set({ error: errText(e) }); }
+    finally { changePending.current = false; }
+  };
+  const confirmChange = () => {
+    if (!review || changePending.current) return;
+    changePending.current = true;
+    setReview(undefined);
+    void c.goalCommand("resume", review).finally(() => { changePending.current = false; });
+  };
   const kind = goal.status === "complete" ? "ok" : goal.status === "blocked" ? "danger" : goal.status === "active" ? "agent" : "neutral";
   const reasons: Record<string, string> = { max_tokens: "Token limit reached", max_minutes: "Time limit reached", max_continuations: "Continuation limit reached", cancelled: "Run cancelled", stalled: "Repeated answer" };
   const reason = goal.blockedReason || (goal.stopReason && !["complete", "paused", "blocked"].includes(goal.stopReason) ? reasons[goal.stopReason] ?? goal.stopReason : "");
@@ -131,9 +145,18 @@ function GoalCard({ goal, c }: { goal: Goal; c: Controller }) {
       {reason && <div class="muted" style={{ fontSize: "var(--fs-meta)", overflowWrap: "anywhere" }}>{reason}</div>}
       <div style={{ display: "flex", gap: "var(--sp-15)", flexWrap: "wrap" }}>
         {goal.status === "active" && <Button size="sm" onClick={() => void c.goalCommand("pause")}>Pause</Button>}
-        {(goal.status === "paused" || goal.status === "blocked") && <Button size="sm" onClick={() => void c.goalCommand("resume")}>Resume</Button>}
+        {(goal.status === "paused" || goal.status === "blocked") && <>
+          <Button size="sm" onClick={() => void c.goalCommand("resume")}>Resume</Button>
+          <Button size="sm" onClick={() => void reviewChange()}>Review model change</Button>
+        </>}
         <Button size="sm" kind="ghost" onClick={() => void c.goalCommand("clear")}>Clear</Button>
       </div>
+      {review && <Dialog title="Review goal model change" onClose={() => setReview(undefined)}
+        footer={<><Button onClick={() => setReview(undefined)}>Cancel</Button><Button kind="primary" onClick={confirmChange}>Resume with reviewed model</Button></>}>
+        <p>Previous: {review.fromLabel}</p>
+        <p>Next: {review.toLabel}</p>
+        <p>The first turn is read-only, keeps this goal's limits and won't fall back to another model. Billing isn't verified here.</p>
+      </Dialog>}
     </section>
   );
 }
@@ -200,7 +223,7 @@ function PlanTab({ c, s, conv }: { c: Controller; s: UiState; conv?: Conversatio
   }
   return (
     <>
-      {goal && <GoalCard goal={goal} c={c} />}
+      {goal && <GoalCard key={`${conv?.id}:${goal.id}`} goal={goal} c={c} />}
       {unreadable && empty("Could not refresh this plan. It may have changed in another pane.")}
       {graph && (
         <TaskGraphCard

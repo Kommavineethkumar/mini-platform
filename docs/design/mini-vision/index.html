@@ -77,6 +77,23 @@
   .none{padding:20px;text-align:center;color:var(--muted)}
   .note{padding:20px 22px;border-radius:14px;border:1px solid var(--hair-2);background:var(--surface);max-width:78ch}
   .note p+p{margin-top:8px}
+  /* vision to shipped */
+  .ship{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:18px 28px;align-items:center;padding:20px 22px;border:1px solid var(--hair);border-radius:16px;background:linear-gradient(135deg,var(--ground-wash),transparent 60%),var(--surface)}
+  .ship .big{font:700 clamp(26px,4.4vw,34px)/1.05 var(--font);letter-spacing:-.03em}
+  .ship .big small{display:block;margin-top:6px;font:500 14px/1.4 var(--font);letter-spacing:0;color:var(--ink-2)}
+  .ship .sb{display:flex;height:12px;margin-top:14px;border-radius:99px;overflow:hidden;background:var(--hair);gap:2px}
+  .ship .sb i{display:block}
+  .ship .sb .s{background:var(--ground-ink)}.ship .sb .u{background:repeating-linear-gradient(135deg,var(--ground-ink) 0 3px,color-mix(in srgb,var(--ground-ink) 30%,transparent) 3px 6px)}
+  .ship .sb .p{background:var(--wild)}.ship .sb .m{background:light-dark(#c2352b,#ff7a6e)}.ship .sb .x{background:var(--hair-2)}
+  .ship .kv{margin-top:10px;font:12.5px/1.5 var(--mono);color:var(--muted)}
+  .ship ul{margin:0;padding:0;list-style:none;display:grid;gap:8px}
+  .ship li a{display:flex;align-items:baseline;gap:10px;padding:10px 12px;border-radius:10px;border:1px solid var(--hair);background:var(--surface);color:var(--ink);text-decoration:none;font-size:14px}
+  .ship li a:hover{border-color:var(--accent)}
+  .ship li a b{white-space:nowrap}.ship li a span{color:var(--muted);font-size:12.5px}
+  .ship .now{grid-column:1/-1;display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-radius:10px;background:var(--accent-wash);font-size:13.5px}
+  .ship .now i{flex:none;width:8px;height:8px;margin-top:6px;border-radius:50%;background:var(--accent)}
+  .ship .now code{overflow-wrap:anywhere}
+  @media (max-width:900px){.ship{grid-template-columns:1fr}}
   @media (max-width:1100px){.first{grid-template-columns:repeat(2,1fr)}.first li:last-child{grid-column:1/-1}.demo3 li:last-child{grid-column:auto}}
   @media (max-width:900px){.areas{grid-template-columns:repeat(2,1fr)}}
   @media (max-width:720px){
@@ -105,6 +122,24 @@
     <div class="hero-meta" id="hero-meta"></div>
   </div>
   <nav class="toc" aria-label="Sections"></nav>
+
+  <section class="concept" id="build">
+    <div class="concept-head"><h2>From vision to shipped</h2><span class="tag grounded">New</span></div>
+    <p class="sub">Where the real Mini stands against this hub, flow by flow, and what to build next, in order.</p>
+    <div class="ship">
+      <div>
+        <div class="big" id="ship-big">Every flow, checked against the code<small>Open the map to see what ships today.</small></div>
+        <div class="sb" id="ship-bar" role="img" aria-label="Ship status of every flow"></div>
+        <div class="kv" id="ship-kv">Statuses come from the reports in mini-vision-gap, read from the code, not a running app.</div>
+      </div>
+      <ul>
+        <li><a href="build.html"><b>Vision to shipped &rarr;</b><span>All 640 flows by ship status, the build-first five today, and the next build queue.</span></a></li>
+        <li><a href="DECISIONS.md"><b>Defaults until Vinny decides</b><span>The 24 open Rooms and Trust questions, and the default the builders take.</span></a></li>
+        <li><a href="BUILD.md"><b>BUILD.md</b><span>The same map as a document.</span></a></li>
+      </ul>
+      <p class="now"><i aria-hidden="true"></i><span>Rooms and the approval card + Trust ledger are being built now on branch <code>claude/project-thread-95n8c5</code> (TypeScript side).</span></p>
+    </div>
+  </section>
 
   <section class="concept" id="first">
     <div class="concept-head"><h2>Build these first</h2></div>
@@ -163,6 +198,7 @@
 
 <script src="flows-data.js"></script>
 <script src="coverage-data.js"></script>
+<script src="build-data.js"></script>
 <script src="hub.js"></script>
 <script>
 {
@@ -223,6 +259,8 @@
       [['Change it by pointing', 'point', 'w'], ['Pre-mended', 'premended', 'w'], ['Materials, not themes', 'materials', 'w'], ['Classic, Dusk and Glass', 'looks', 'g'], ['Accessibility that previews', 'access', 'g'], ['The data receipt', 'receipt', 'w'], ['Hand-off, Cairn’s home', 'handoff', 'w'], ['Hyper key', 'hyper', 'g']]]
   ];
   const ALSO = [
+    ['build.html', 'From vision to shipped', 'Every flow checked against the real Mini, the build-first five today, and a ranked queue of what to build next.'],
+    ['DECISIONS.md', 'Defaults until Vinny decides', 'The 24 open questions in the Rooms and Trust specs, each with the default the builders take until he decides.'],
     ['screens.html', 'Every screen, full size', 'Whole Mini windows at real size in Mini’s current look, built from the repo’s own CSS, with the ideas working inside them.'],
     ['sidebar-prototype.html', 'The sidebar, playable', 'Rooms with Kin in a whole Mini window: rooms that rebuild the screen, split panes from the sidebar, an app that comes forward, and a guided tour.'],
     ['moonshots.html', 'Moonshots', 'Four ideas that try for a five out of five: Stain, Bait, Customs and Leave it out, each a control only Mini could offer.'],
@@ -254,6 +292,19 @@
   document.getElementById('totals').textContent = totalsText;
   const meta = document.getElementById('hero-meta');
   [`${AREAS.length} areas`, `${nConcepts} concepts`, `${all.total} flows`, `${all.full} fully designed`].forEach((t, i) => meta.append(h('span', { class: 'pill' + (i === 3 ? ' accent' : ''), text: t })));
+
+  // ---------- vision to shipped ----------
+  const BLD = window.MINI_BUILD;
+  if (BLD) {
+    const t = BLD.total, n = BLD.order.reduce((a, k) => a + t[k], 0);
+    const big = document.getElementById('ship-big'); big.textContent = `${t.shipped} of ${n} flows ship today`;
+    big.append(h('small', { text: `${t.partial} partial, ${t.missing} missing, ${t.unverified} shipped but unverified, ${t.none} not assessed. Of the ${BLD.order.reduce((a, k) => a + BLD.newTotal[k], 0)} flows new in the vision, ${(BLD.newTotal.shipped + BLD.newTotal.unverified) || 'none'} ${(BLD.newTotal.shipped + BLD.newTotal.unverified) === 1 ? 'has' : 'have'} shipped.` }));
+    const cls = { shipped: 's', unverified: 'u', partial: 'p', missing: 'm', none: 'x' };
+    const sb = document.getElementById('ship-bar'); sb.setAttribute('aria-label', BLD.order.map(k => `${BLD.labels[k]} ${t[k]}`).join(', '));
+    BLD.order.filter(k => t[k]).forEach(k => sb.append(h('i', { class: cls[k], style: `flex-grow:${t[k]}`, title: `${BLD.labels[k]}: ${t[k]}` })));
+    const q = BLD.queue.slice(0, 3).map(c => c.n.split(':')[0]).join(', ');
+    document.getElementById('ship-kv').textContent = `Next in the queue: ${q}. From ${BLD.sources.length} code-reading reports; nothing was run.`;
+  }
 
   // ---------- build first ----------
   const fl = document.getElementById('first-list');

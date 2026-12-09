@@ -742,7 +742,7 @@ describe("persistent goal controls", () => {
     expect(byLabel("Goal", root)?.textContent).toContain("Continuations:");
   });
 
-  it("shows evidence and lets the person pause, resume and clear", async () => {
+  it("shows evidence and does not resume when the model cannot be verified", async () => {
     const { c } = await setup();
     await seed(c, chat({ goal: {
       id: "goal_1", objective: "Ship the feature", status: "active", createdAt: 1, updatedAt: 1,
@@ -762,7 +762,8 @@ describe("persistent goal controls", () => {
     await draw();
     expect(btn("Resume", root)).toBeTruthy();
     await click(btn("Resume", root));
-    await vi.waitFor(async () => expect((await c.store.getConversation("conv_1"))?.goal?.status).toBe("active"));
+    await vi.waitFor(() => expect(c.state.error).toContain("Could not verify the model"));
+    expect((await c.store.getConversation("conv_1"))?.goal?.status).toBe("paused");
     await draw();
     await click(btn("Clear", root));
     await vi.waitFor(async () => expect((await c.store.getConversation("conv_1"))?.goal).toBeUndefined());

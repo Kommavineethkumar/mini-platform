@@ -30,11 +30,12 @@ export interface LiveHooks {
   /** Font zoom: 1 bigger, -1 smaller, 0 back to the default. */
   onZoom(step: 1 | -1 | 0): void;
   /** Ask the person before pasting this text; resolve true to paste. */
-  onConfirmPaste(text: string): Promise<boolean>;
+  onConfirmPaste(text: string, valid: () => boolean): Promise<boolean>;
+  capturePasteScope?(id: string): () => boolean;
   /** A link was activated (Cmd/Ctrl-click). */
   onLink(uri: string): void;
   onRenderer?(kind: RendererKind, reason: string): void;
-  onFindResults?(index: number, count: number): void;
+  onFindResults?(index: number, count: number, id: string): void;
   /** Open the command history picker. */
   onHistory?(): void;
   /** A line was typed and submitted at this session's prompt (never from a full-screen program or an echo-off prompt). */
@@ -410,11 +411,24 @@ export class LiveSession {
     void this.pasteText(text);
   };
 
-  async pasteText(raw: string): Promise<boolean> {
+  private pasteScope(): () => boolean {
+    const currentPane = this.o.hooks.capturePasteScope?.(this.id);
+    const conn = this.conn;
+    return () => (currentPane?.() ?? true) && this.conn === conn && !this.disposed && !this.ended && !this.offline;
+  }
+
+  async pasteFromClipboard(read = () => navigator.clipboard.readText()): Promise<boolean> {
+    const valid = this.pasteScope();
+    return valid() && this.pasteText(await read(), valid);
+  }
+
+  async pasteText(raw: string, valid = this.pasteScope()): Promise<boolean> {
+    if (!valid()) return false;
     const text = sanitizePaste(raw);
     if (!text) return false;
     const bracketed = this.term.modes.bracketedPasteMode;
-    if (needsPasteConfirm(text, { guard: this.settings.pasteGuard, bracketed }) && !(await this.o.hooks.onConfirmPaste(text))) return false;
+    if (needsPasteConfirm(text, { guard: this.settings.pasteGuard, bracketed }) && !(await this.o.hooks.onConfirmPaste(text, valid))) return false;
+    if (!valid()) return false;
     this.term.paste(text);
     return true;
   }
@@ -426,7 +440,7 @@ export class LiveSession {
     const h = this.o.hooks;
     switch (sc) {
       case "copy": void this.copy(); break;
-      case "paste": void navigator.clipboard?.readText().then((t) => this.pasteText(t)).catch(() => {}); break;
+      case "paste": void this.pasteFromClipboard().catch(() => {}); break;
       case "find": h.onFind(); break;
       case "findNext": h.onFindStep(1); break;
       case "findPrev": h.onFindStep(-1); break;
@@ -668,7 +682,7 @@ export class LiveSession {
         if (this.search) return this.search;
         const addon = new SearchAddon({ highlightLimit: 2000 });
         this.term.loadAddon(addon);
-        const res = addon.onDidChangeResults((r) => this.o.hooks.onFindResults?.(r.resultIndex, r.resultCount));
+        const res = addon.onDidChangeResults((r) => this.o.hooks.onFindResults?.(r.resultIndex, r.resultCount, this.id));
         this.offs.push(() => res.dispose());
         this.search = addon;
         return addon;

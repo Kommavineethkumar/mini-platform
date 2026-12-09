@@ -1,19 +1,19 @@
 import { defineWorker } from "@mini/sdk/worker";
 import type { WorkerCtx } from "@mini/sdk/worker";
-import { BOOKMARK_KEY, CHECKPOINT_PREFIX, MAX_CHECKPOINTS, MAX_CHECKPOINT_TOTAL, MAX_FILE_BYTES, MAX_PREVIEW_BYTES, RECENT_KEY, SNAPSHOT_PREFIX, type Checkpoint, type FileEntry, formatBytes, isImage, isPdf, previewOf, contentHash, unifiedDiff } from "./core";
+import { BOOKMARK_KEY, CHECKPOINT_PREFIX, MAX_CHECKPOINTS, MAX_CHECKPOINT_TOTAL, MAX_FILE_BYTES, MAX_PREVIEW_BYTES, RECENT_KEY, SNAPSHOT_PREFIX, type Checkpoint, type FileEntry, type RestoreReview, formatBytes, isImage, isPdf, previewOf, contentHash, unifiedDiff } from "./core";
 import { joinPath, parentPath, pathSafety, requireLeafName, requireSafePath, WORKSPACE } from "./policy";
 
 export type FilesActions = {
   "files.list.v1": { input: { path?: string; includeHidden?: boolean; includeGit?: boolean } | undefined; output: { path: string; entries: FileEntry[] } };
   "files.search.v1": { input: { query: string; path?: string; maxDepth?: number; byteBudget?: number; includeHidden?: boolean }; output: { results: { path: string; kind: string; size: number; snippet?: string; match: "name" | "text" }[]; bytesScanned: number; truncated: boolean } };
-  "files.read.v1": { input: { path: string; maxBytes?: number }; output: { path: string; size: number; preview: ReturnType<typeof previewOf> } };
-  "files.write.v1": { input: { path: string; content: string; checkpoint?: boolean; createDirs?: boolean }; output: { path: string; bytes: number; checkpointId?: string } };
+  "files.read.v1": { input: { path: string; maxBytes?: number }; output: { path: string; size: number; preview: ReturnType<typeof previewOf>; revision?: string } };
+  "files.write.v1": { input: { path: string; content: string; checkpoint?: boolean; createDirs?: boolean; expectedRevision?: string }; output: { path: string; bytes: number; checkpointId?: string; revision?: string } };
   "files.create.v1": { input: { path: string; content?: string }; output: { path: string; bytes: number } };
   "files.rename.v1": { input: { path: string; name: string }; output: { path: string; from: string } };
   "files.checkpoint.create.v1": { input: { path: string; label?: string }; output: { checkpoint: Checkpoint; deduplicated: boolean } };
   "files.checkpoint.list.v1": { input: { path?: string; limit?: number } | undefined; output: { checkpoints: Checkpoint[] } };
-  "files.checkpoint.diff.v1": { input: { id: string }; output: { checkpoint: Checkpoint; diff: string; currentExists: boolean } };
-  "files.checkpoint.restore.v1": { input: { id: string }; output: { restored: boolean; path: string; checkpointId: string; safetyCheckpointId?: string } };
+  "files.checkpoint.diff.v1": { input: { id: string }; output: { checkpoint: Checkpoint; diff: string; currentExists: boolean; review: RestoreReview } };
+  "files.checkpoint.restore.v1": { input: { id: string; review?: RestoreReview }; output: { restored: boolean; path: string; checkpointId: string; safetyCheckpointId?: string } };
   "files.widget.recent.v1": { input: { limit?: number } | undefined; output: { kind: string; title: string; updatedAt: number; items?: unknown[]; empty?: { text: string } } };
   "files.widget.checkpoints.v1": { input: { limit?: number } | undefined; output: { kind: string; title: string; updatedAt: number; items?: unknown[]; empty?: { text: string } } };
   "files.bookmark.add.v1": { input: { path: string }; output: { bookmarks: string[] } };
@@ -248,7 +248,7 @@ export default defineWorker<FilesActions>({
     try {
       const { content } = await readWire(ctx, path);
       await noteRecent(ctx, path, size, meta.mtime ?? Date.now());
-      return { path, size, preview: previewOf(path, content, size, maxBytes) };
+      return { path, size, preview: previewOf(path, content, size, maxBytes), revision: contentHash(content) };
     } catch {
       return { path, size, preview: { kind: "binary", size, summary: `Binary or unreadable file · ${formatBytes(size)}` } };
     }
@@ -261,11 +261,21 @@ export default defineWorker<FilesActions>({
     if (bytes > MAX_FILE_BYTES) throw new Error(`Writes are limited to ${formatBytes(MAX_FILE_BYTES)}.`);
     const before = await stat(ctx, path);
     if (before.exists && before.kind !== "file") throw new Error(`${path} is not a regular file and cannot be written here.`);
+    const expected = input.expectedRevision;
+    const stale = () => new Error("The file changed since you opened it. Review the current file before saving again.");
+    let checked: string | undefined;
+    if (expected !== undefined) {
+      if (typeof expected !== "string" || !/^[0-9a-f]{16}$/.test(expected) || !before.exists) throw stale();
+      checked = (await readWire(ctx, path)).content;
+      if (contentHash(checked) !== expected) throw stale();
+    }
     let checkpointId: string | undefined;
     if (input.checkpoint !== false && before.exists && before.kind === "file") checkpointId = (await makeCheckpoint(ctx, path, "Before write")).checkpoint.id;
+    // Preflight only: host.fs.write is not an atomic compare-and-write against external processes.
+    if (checked !== undefined && (await readWire(ctx, path)).content !== checked) throw stale();
     await ctx.cap("host.fs", "write", { path: hostPath(path), content: input.content, ...(input.createDirs ? { createDirs: true } : {}) });
     await noteRecent(ctx, path, bytes);
-    return { path, bytes, ...(checkpointId ? { checkpointId } : {}) };
+    return { path, bytes, ...(checkpointId ? { checkpointId } : {}), ...(expected === undefined ? {} : { revision: contentHash(input.content) }) };
   },
 
   async "files.create.v1"(input, ctx) {
@@ -349,7 +359,7 @@ export default defineWorker<FilesActions>({
     if (currentMeta.exists && currentMeta.kind !== "file") throw new Error(`${path} is no longer a regular file.`);
     let current = "";
     if (currentMeta.exists && currentMeta.kind === "file") current = (await readWire(ctx, path)).content;
-    return { checkpoint, diff: unifiedDiff(original, current), currentExists: !!currentMeta.exists };
+    return { checkpoint, diff: unifiedDiff(original, current), currentExists: !!currentMeta.exists, review: { path, currentHash: currentMeta.exists ? contentHash(current) : null } };
   },
 
   async "files.checkpoint.restore.v1"(input, ctx) {
@@ -359,9 +369,24 @@ export default defineWorker<FilesActions>({
     if (content === null) throw new Error("The checkpoint content is no longer available.");
     const current = await stat(ctx, path);
     if (current.exists && current.kind !== "file") throw new Error(`${path} is no longer a regular file and cannot be restored safely.`);
+    const review = input.review;
+    let checkedText: string | undefined;
+    const stale = () => new Error("The file changed since you reviewed this checkpoint. Compare again before restoring.");
+    if (review !== undefined) {
+      if (!review || review.path !== path || (review.currentHash !== null && typeof review.currentHash !== "string")) throw stale();
+      if (current.exists) checkedText = (await readWire(ctx, path)).content;
+      if ((checkedText === undefined ? null : contentHash(checkedText)) !== review.currentHash) throw stale();
+    }
     let safetyCheckpointId: string | undefined;
     if (current.exists && current.kind === "file") safetyCheckpointId = (await makeCheckpoint(ctx, path, "Before restore")).checkpoint.id;
-    await ctx.cap("host.fs", "write", { path: hostPath(path), content, createDirs: true });
+    if (review && review.currentHash === null) {
+      // A file created since review must not be overwritten.
+      await ctx.cap("host.fs", "create", { path: hostPath(path), content, createDirs: true });
+    } else {
+      // Recheck after the safety checkpoint too. This is preflight, not an atomic compare-and-write.
+      if (review && (await readWire(ctx, path)).content !== checkedText) throw stale();
+      await ctx.cap("host.fs", "write", { path: hostPath(path), content, createDirs: true });
+    }
     await noteRecent(ctx, path, checkpoint.size);
     return { restored: true, path, checkpointId: checkpoint.id, ...(safetyCheckpointId ? { safetyCheckpointId } : {}) };
   },

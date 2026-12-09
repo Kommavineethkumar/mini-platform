@@ -12,6 +12,7 @@ const pending: { query: string; ok: (r: Res) => void; fail: (e: Error) => void }
 const apiMocks = vi.hoisted(() => ({
   list: vi.fn(async () => ({ path: "", entries: [{ path: "README.md", name: "README.md", kind: "file", size: 11, mtime: 1, hidden: false, blocked: false }] })),
   recent: vi.fn(async () => ({ items: [] })), bookmarks: vi.fn(async () => ({ bookmarks: [] })),
+  read: vi.fn(async () => ({ preview: { kind: "markdown", content: "Fixture readme", size: 14 } })),
   search: vi.fn(),
 }));
 vi.mock("../src/api", () => ({ api: apiMocks, explain: (e: unknown) => String((e as Error).message) }));
@@ -74,4 +75,28 @@ describe("Files content search", () => {
     expect(host.textContent).not.toContain("scan failed");
     expect(names()).toEqual(["README.md"]);
   });
+});
+
+it("does not offer the old file as a match while a new query is pending or fails", async () => {
+  await type("before");
+  await wait(300);
+  await act(async () => { pending[0]?.ok(hit("earlier-query.md")); });
+  expect(names()).toEqual(["earlier-query.md"]);
+  await type("before");
+  expect(names()).toEqual(["earlier-query.md"]);
+  await type("after");
+  expect(names()).toEqual([]);
+  expect(host.textContent).toContain("Searching files");
+  expect(host.textContent).not.toContain("No matches");
+  await wait(300);
+  await act(async () => { pending[1]?.fail(new Error("Fixture search unavailable")); await vi.advanceTimersByTimeAsync(0); });
+  expect(names()).toEqual([]);
+  expect(host.textContent).toContain("Fixture search unavailable");
+  expect(host.textContent).not.toContain("Searching files");
+  expect(host.textContent).not.toContain("No matches");
+  await type("newest");
+  await wait(300);
+  await act(async () => { pending[2]?.ok({ results: [] }); await vi.advanceTimersByTimeAsync(0); });
+  expect(host.textContent).toContain("No matches");
+  expect(host.textContent).not.toContain("Fixture search unavailable");
 });

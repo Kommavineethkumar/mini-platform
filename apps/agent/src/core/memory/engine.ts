@@ -21,6 +21,7 @@ import { commitTree, diffHead, mergeLogs, prune, readHistory, withChanges, type 
 import { pageValid, writePage, type ScopedPage } from "./onepager";
 import { screen, webRisk } from "./safety";
 import { findReplaced, relate } from "./slots";
+import { inRoom, roomTag, sameRoom } from "./rooms";
 import { Bm25, contentSet, tokenEstimate, tokens } from "./text";
 import { MEMORY_TYPES, type About, type DreamOp, type DreamPlan, type LogEntry, type MemoryContext, type MemoryItem, type MemoryType, type PageScope, type SaveRequest, type SaveResult, type ScopeKind, type Shard, type Source, type Who } from "./types";
 
@@ -285,6 +286,14 @@ export class MemoryEngine {
     return true;
   }
 
+  /**
+   * What a read in `ctx` may see: `visible`, and, for a run in a Room (Customs, labs), only the shared notes and that
+   * Room's. Commit trees keep using `visible` alone, so a run in a Room never records another Room's notes as removed.
+   */
+  private seen(i: MemoryItem, ctx: MemoryContext): boolean {
+    return this.visible(i, ctx) && inRoom(i, ctx.room);
+  }
+
   /** Fade, expire and drop what has run its course. Returns true when the shard changed. */
   private sweep(shard: Shard, now: number): boolean {
     const cfg = this.cfg;
@@ -405,13 +414,15 @@ export class MemoryEngine {
     }));
   }
 
-  private make(o: { type: MemoryType; text: string; detail?: string; scope: ScopeKind; scopeId?: string; author: MemoryItem["author"]; source: Source; chats: string[]; status: MemoryItem["status"]; now: number; ctx?: MemoryContext; importance?: number; aliases?: string[]; about?: About }): MemoryItem {
+  private make(o: { type: MemoryType; text: string; detail?: string; scope: ScopeKind; scopeId?: string; author: MemoryItem["author"]; source: Source; chats: string[]; status: MemoryItem["status"]; now: number; ctx?: MemoryContext; importance?: number; aliases?: string[]; about?: About; room?: Pick<MemoryItem, "room" | "roomName"> }): MemoryItem {
     return {
       id: this.newId(), type: o.type, text: o.text, ...(o.detail ? { detail: o.detail } : {}), scope: o.scope, ...(o.scopeId ? { scopeId: o.scopeId } : {}),
       ...(o.aliases?.length ? { aliases: o.aliases } : {}), ...(o.about ? { about: o.about } : {}),
       author: o.author, source: o.source, chats: o.chats,
       origin: { ...(o.ctx?.workspace ? { workspace: o.ctx.workspace } : {}), ...(o.ctx?.org ? { org: o.ctx.org } : {}), ...(o.ctx?.project ? { project: o.ctx.project } : {}) },
       createdAt: o.now, updatedAt: o.now, validFrom: o.now, uses: 0, importance: o.importance ?? 3, status: o.status, pinned: false,
+      // Customs (labs): written in a Room, it stays in that Room. A tidy pass passes its sources' tag instead.
+      ...(o.room ?? roomTag(o.ctx)),
     };
   }
 
@@ -431,7 +442,7 @@ export class MemoryEngine {
 
   private itemsOf(view: readonly Held[], ctx: MemoryContext, all?: boolean): MemoryItem[] {
     const out: MemoryItem[] = [];
-    for (const { shard } of view) for (const i of shard.items) if (this.visible(i, ctx) && (all || i.status === "active")) out.push(i);
+    for (const { shard } of view) for (const i of shard.items) if (this.seen(i, ctx) && (all || i.status === "active")) out.push(i);
     return out;
   }
 
@@ -453,7 +464,7 @@ export class MemoryEngine {
       const hist = await this.loadHist(loc);
       if (!hist?.commits.length) return undefined;
       const shard = read.get(locKey(loc)) ?? (await this.load(loc));
-      const seen = new Set(shard.items.filter((i) => this.visible(i, ctx)).map((i) => i.id));
+      const seen = new Set(shard.items.filter((i) => this.seen(i, ctx)).map((i) => i.id));
       return { head: {}, commits: hist.commits.map((c) => withChanges(c, c.changes.filter((x) => seen.has(x.itemId)))).filter((c) => c.changes.length) };
     }));
     return mergeLogs(hists.filter((h): h is History => !!h));
@@ -504,7 +515,7 @@ export class MemoryEngine {
 
   /** Items of the other scopes in this workspace the sheet may show too: every project's. */
   async allProjects(ctx: MemoryContext): Promise<MemoryItem[]> {
-    return (await this.otherProjects(ctx)).flatMap(({ shard }) => shard.items.filter((i) => this.visible(i, ctx)));
+    return (await this.otherProjects(ctx)).flatMap(({ shard }) => shard.items.filter((i) => this.seen(i, ctx)));
   }
 
   /**
@@ -515,7 +526,7 @@ export class MemoryEngine {
   async sheet(ctx: MemoryContext, o: { names?: TreeNames } = {}): Promise<{ items: MemoryItem[]; others: MemoryItem[]; files: MemoryFile[]; commits: Commit[] }> {
     const [view, rest] = await Promise.all([this.view(ctx), this.otherProjects(ctx)]);
     const items = this.itemsOf(view, ctx, true);
-    const others = rest.flatMap(({ shard }) => shard.items.filter((i) => this.visible(i, ctx)));
+    const others = rest.flatMap(({ shard }) => shard.items.filter((i) => this.seen(i, ctx)));
     const pages = this.pagesOf(view).filter((p) => pageValid(p.page, items));
     const files = renderTree([...items, ...others], { now: this.now(), tz: this.tz, names: o.names, pages });
     const held = [...view, ...rest];
@@ -560,7 +571,7 @@ export class MemoryEngine {
     const locs: Loc[] = [...this.visibleLocs(ctx), ...(await this.projects()).filter((p) => p !== ctx.project).map((p): Loc => ({ scope: "project", id: p }))];
     for (const loc of locs) {
       const shard = await this.load(loc);
-      for (const item of shard.items) if (statuses.includes(item.status) && this.visible(item, ctx)) out.push({ loc, shard, item });
+      for (const item of shard.items) if (statuses.includes(item.status) && this.seen(item, ctx)) out.push({ loc, shard, item });
     }
     const q = normalize(ref.replace(/^\s*[-*]\s+/, ""));
     const byId = out.filter((x) => x.item.id === ref.trim());
@@ -651,7 +662,8 @@ export class MemoryEngine {
       if (place.note && !why && status === "active") why = undefined;
 
       // Duplicates and contradictions among what is active in the same scope.
-      const active = shard.items.filter((i) => i.status === "active" || i.status === "dormant");
+      // A run in a Room (Customs, labs) neither confirms, replaces nor flags another Room's notes: it cannot see them.
+      const active = shard.items.filter((i) => (i.status === "active" || i.status === "dormant") && inRoom(i, ctx.room));
       const scopedActive = active.filter((i) => i.type !== "episode");
       const superseded: MemoryItem[] = [];
       const conflicts: MemoryItem[] = [];
@@ -789,7 +801,7 @@ export class MemoryEngine {
       for (const loc of locs) {
         const shard = await this.load(loc);
         const item = shard.items.find((i) => i.id === id);
-        if (item && this.visible(item, ctx)) {
+        if (item && this.seen(item, ctx)) {
           const out = await fn(shard, item, loc);
           await this.store(loc, shard, { aboutMe: true });
           return out;
@@ -1005,7 +1017,8 @@ export class MemoryEngine {
   async dreamPool(ctx: MemoryContext): Promise<MemoryItem[]> {
     await this.migrate();
     const shards = await Promise.all(this.dreamLocs(ctx).map((loc) => this.load(loc)));
-    return shards.flatMap((s) => s.items.filter((i) => i.status === "active" && !i.digest && this.visible(i, ctx)));
+    // One compartment per pass (Customs, labs): the shared notes when there is no Room, else that Room's own.
+    return shards.flatMap((s) => s.items.filter((i) => i.status === "active" && !i.digest && this.visible(i, ctx) && sameRoom(i, ctx.room)));
   }
 
   /**
@@ -1040,7 +1053,8 @@ export class MemoryEngine {
         const by = [...new Set(s.shard.log.filter((e) => e.at >= since && e.by !== "dream" && moved.has(e.itemId)).map((e) => e.by))].sort().join(", ") || "agent";
         hists.set(s.shard, { hist, dirty: !!commitTree(hist, entries, { id: checkpoint, at: now - 1, by }) });
       }
-      const visible = shards.flatMap((s) => s.shard.items.filter((i) => this.visible(i, ctx)));
+      // One compartment (Customs, labs): a pass never merges a Room's note with a shared one or another Room's.
+      const visible = shards.flatMap((s) => s.shard.items.filter((i) => this.visible(i, ctx) && sameRoom(i, ctx.room)));
       for (const i of visible) pool.set(i.id, structuredClone(i));
       const vetted = vetDream(plan, visible, this.cfg, o.shown);
       res.dropped.push(...vetted.dropped);
@@ -1057,7 +1071,7 @@ export class MemoryEngine {
         if (h.shard.declined?.some(([t, until]) => t === nt && until > now)) return void res.dropped.push({ op, why: "you declined that earlier" });
         if (h.shard.items.some((i) => i.status === "proposed" && normalize(i.text) === nt)) return void res.dropped.push({ op, why: "it is already waiting for you" });
         if (h.shard.items.length >= this.cfg.maxItemsPerScope) return void res.dropped.push({ op, why: "this memory is full" });
-        const item = this.make({ type: src[0].type, text, scope: src[0].scope, scopeId: src[0].scopeId, author: "dream", source: source(src), chats: [...new Set(src.flatMap((i) => i.chats))], status: "proposed", now, importance: Math.max(...src.map((i) => i.importance)), aliases, about: src.find((i) => i.about)?.about });
+        const item = this.make({ type: src[0].type, text, scope: src[0].scope, scopeId: src[0].scopeId, author: "dream", source: source(src), chats: [...new Set(src.flatMap((i) => i.chats))], status: "proposed", now, importance: Math.max(...src.map((i) => i.importance)), aliases, about: src.find((i) => i.about)?.about, room: roomTag(src[0]) });
         item.origin = structuredClone(src[0].origin);
         item.why = why;
         item.conflictWith = src.map((i) => i.id);
@@ -1093,7 +1107,7 @@ export class MemoryEngine {
               res.dropped.push({ op, why: "this memory is full" });
               break;
             }
-            const item = this.make({ type: src[0].type, text: op.text, scope: src[0].scope, scopeId: src[0].scopeId, author: "dream", source: source(src), chats: [...new Set(src.flatMap((i) => i.chats))], status: "active", now, importance: Math.max(...src.map((i) => i.importance)), aliases, about: src.find((i) => i.about)?.about });
+            const item = this.make({ type: src[0].type, text: op.text, scope: src[0].scope, scopeId: src[0].scopeId, author: "dream", source: source(src), chats: [...new Set(src.flatMap((i) => i.chats))], status: "active", now, importance: Math.max(...src.map((i) => i.importance)), aliases, about: src.find((i) => i.about)?.about, room: roomTag(src[0]) });
             item.origin = structuredClone(src[0].origin);
             item.uses = Math.max(...src.map((i) => i.uses));
             const used = Math.max(...src.map((i) => i.lastUsedAt ?? 0));
@@ -1164,11 +1178,12 @@ export class MemoryEngine {
       // The one-pager (design 6.4), from the notes as the pass left them. Only when the pass applies: a summary nobody
       // said yes to does not reach a prompt, and the plain page is used meanwhile.
       const wrote = new Map<Shard, PageScope>();
-      if (mode === "apply") {
+      // A one-pager is shared by every Room, so only a pass over the shared notes writes one.
+      if (mode === "apply" && !ctx.room) {
         for (const s of shards) {
           const scope = PAGE_SCOPES.find((x) => x === s.loc.scope);
           if (!scope || plan.pages[scope] === undefined) continue;
-          const page = writePage(plan.pages[scope], s.shard.items.filter((i) => this.visible(i, ctx)), now, o.run);
+          const page = writePage(plan.pages[scope], s.shard.items.filter((i) => this.visible(i, ctx) && sameRoom(i, ctx.room)), now, o.run);
           if (!page) continue;
           s.shard.page = page;
           wrote.set(s.shard, scope);

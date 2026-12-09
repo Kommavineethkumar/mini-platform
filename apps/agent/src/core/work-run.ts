@@ -73,6 +73,7 @@ export type WorkOutcome =
  * never is. The device that ran it keeps a copy too (`work-held:<task>`), for a portal that does not keep the text.
  */
 export interface HeldReport { taskId: string; botId: string; runId: string; text: string; hash: string; at: number }
+export type HeldReportReview = { run: string; hash: string };
 export const heldKey = (taskId: string) => `work-held:${taskId}`;
 export const reportHash = (text: string) => sha256Hex(text);
 
@@ -282,10 +283,13 @@ export const MAX_REPORT = 4000;
  * (less the surrounding whitespace a comment never keeps), and the work is done. Only the report waiting now, from this device,
  * can be let go.
  */
-export async function postHeld(h: WorkHost, taskId: string, host: string, text: string): Promise<WorkOutcome> {
+export async function postHeld(h: WorkHost, taskId: string, host: string, text: string, reviewed?: HeldReportReview): Promise<WorkOutcome> {
   const body = typeof text === "string" ? text.trim() : "";
   if (!body || body.length > MAX_REPORT) throw Object.assign(new Error(`A report is 1–${MAX_REPORT} characters.`), { code: "invalid_input" });
   const t = await h.portal.task(taskId);
+  if (reviewed && (reviewed.run !== t.work?.held?.run || reviewed.hash !== t.work?.held?.hash)) {
+    return { outcome: "skipped", reason: "The held report changed. Review the current report before posting." };
+  }
   if (t.work?.state !== "waiting_owner" || t.work.wait !== "result") {
     await h.kv.delete?.(heldKey(taskId));
     return { outcome: "skipped", reason: "No report waits for you on this task." };

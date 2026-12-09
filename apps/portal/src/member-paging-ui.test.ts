@@ -1,18 +1,30 @@
 // @vitest-environment happy-dom
+import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { once } from "node:events";
+import { mkdtemp, rm } from "node:fs/promises";
+import { request } from "node:http";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Members } from "./sections/Members";
+import { ConfirmHost } from "./kitx";
 import { SessionProvider, useBoot } from "./session";
 
 const state = vi.hoisted(() => ({
   requests: [] as { path: string; method: string; body: unknown }[],
   hold: new Map<string, (value: unknown) => void>(),
+  roles: new Map<string, string>(),
+  inviteStates: new Map<string, string>(),
+  fixture: null as null | { org: string; call(method: string, path: string, body?: unknown): Promise<unknown> },
 }));
 
 vi.mock("./host", async (orig) => {
   const real = await orig<typeof import("./host")>();
-  const row = (id: string) => ({ userId: id, email: `${id}@example.test`, name: "Same Name", role: "member", status: "active" });
+  const row = (id: string) => ({ userId: id, email: `${id}@example.test`, name: "Same Name", role: state.roles.get(id) ?? "member", status: "active" });
   return {
     ...real,
     hostStatus: async () => ({ portals: [] }),
@@ -25,12 +37,21 @@ vi.mock("./host", async (orig) => {
       portal: {
         async request(_: string, method: string, path: string, body: unknown) {
           state.requests.push({ path, method, body });
+          if (state.fixture) {
+            const url = new URL(path, "http://127.0.0.1");
+            if (url.pathname.endsWith("/members") && url.searchParams.has("limit")) url.searchParams.set("limit", "1");
+            return state.fixture.call(method, url.pathname + url.search, body);
+          }
           if (path === "/me") return { user: { id: "owner", name: "Owner" }, orgs: [
             { id: "alpha", name: "Alpha", role: "owner", workspaces: [] },
             { id: "beta", name: "Beta", role: "owner", workspaces: [] },
           ] };
           const u = new URL(path, "https://test.invalid");
           if (u.pathname.endsWith("/members/home-author")) return { member: { ...row("home-author"), name: "Resolved author" } };
+          if (method === "GET" && u.pathname.endsWith("/invites")) {
+            const org = u.pathname.split("/")[2];
+            return { invites: [{ id: `${org}-invite`, email: "guest@example.test", role: "member", state: state.inviteStates.get(org) ?? "pending" }] };
+          }
           if (method === "GET" && u.pathname.endsWith("/members")) {
             const q = u.searchParams.get("q") ?? "";
             const org = u.pathname.split("/")[2];
@@ -61,10 +82,11 @@ const search = (value: string) => act(() => {
 });
 const ignoreNav = () => {};
 function Harness() {
-  const { boot } = useBoot("acct", "alpha", { section: "home", params: {} }, ignoreNav);
+  const { boot } = useBoot("acct", state.fixture?.org ?? "alpha", { section: "home", params: {} }, ignoreNav);
   if (boot.state !== "ready") return null;
   const s = boot.session;
   return h(SessionProvider, { session: s },
+    h(ConfirmHost, {}),
     h("button", { onClick: () => s.go("members") }, "Open members"),
     h("button", { onClick: () => { s.switchOrg("beta"); s.go("members"); } }, "Switch org"),
     h("button", { onClick: () => s.go("audit") }, "Open audit"),
@@ -75,6 +97,9 @@ function Harness() {
 beforeEach(() => {
   state.requests.length = 0;
   state.hold.clear();
+  state.roles.clear();
+  state.inviteStates.clear();
+  state.fixture = null;
   document.body.append(root);
   act(() => render(h(Harness, {}), root));
 });
@@ -147,3 +172,269 @@ it("can go back to the previous member page while the next page is slow or unava
   await click("Previous page");
   await findText("alpha-broken-page@example.test");
 });
+
+it("dismisses a member removal when the organization changes, and requires a fresh review", async () => {
+  await findText("Open members");
+  await click("Open members");
+  await findText("alpha-first@example.test");
+  const remove = () => need(root.querySelector<HTMLButtonElement>('button[aria-label="Remove Same Name"]'), "remove member button");
+  const confirm = () => [...document.querySelectorAll("button")].find(el => el.textContent === "Remove now");
+  await act(() => remove().click());
+  await vi.waitFor(() => expect(confirm()).toBeDefined());
+  const old = confirm()!;
+  await click("Switch org");
+  await findText("beta-first@example.test");
+  await act(async () => { old.click(); });
+  expect(confirm()).toBeUndefined();
+  expect(state.requests.filter(r => r.method === "DELETE")).toEqual([]);
+
+  await act(() => remove().click());
+  await vi.waitFor(() => expect(confirm()).toBeDefined());
+  await act(async () => { const fresh = confirm()!; fresh.click(); fresh.click(); });
+  await vi.waitFor(() => expect(state.requests.filter(r => r.method === "DELETE")).toEqual([
+    { path: "/orgs/beta/members/beta-first", method: "DELETE", body: undefined },
+  ]));
+});
+
+it.each(["role refresh", "leaving Members"])("does not submit a removal after %s", async (transition) => {
+  await findText("Open members");
+  await click("Open members");
+  await findText("alpha-first@example.test");
+  const remove = need(root.querySelector<HTMLButtonElement>('button[aria-label="Remove Same Name"]'), "remove");
+  const confirm = () => [...document.querySelectorAll("button")].find(el => el.textContent === "Remove now");
+  await act(() => remove.click());
+  await vi.waitFor(() => expect(confirm()).toBeDefined());
+  const old = confirm()!;
+  if (transition === "role refresh") {
+    state.roles.set("alpha-first", "developer");
+    await act(() => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate", { detail: ["members"] })); });
+    await vi.waitFor(() => expect(root.querySelector<HTMLSelectElement>("tbody select")?.value).toBe("developer"));
+  } else {
+    await click("Open audit");
+    await findText("alpha-picker@example.test");
+  }
+  await act(async () => { old.click(); });
+  expect(confirm()).toBeUndefined();
+  expect(state.requests.filter(r => r.method === "DELETE")).toEqual([]);
+});
+
+it.each(["switch org", "invite accepted"])("discards an invitation revocation review after %s", async (transition) => {
+  await findText("Open members");
+  await click("Open members");
+  const openInvites = async () => {
+    const tab = () => [...root.querySelectorAll("button")].find(el => (el.textContent ?? "").startsWith("Invited"));
+    await vi.waitFor(() => expect(tab()).toBeDefined());
+    await act(() => tab()!.click());
+    await findText("guest@example.test");
+  };
+  const confirm = () => [...document.querySelectorAll("button")].find(el => el.textContent === "Revoke invite");
+  await openInvites();
+  await click("Revoke");
+  await vi.waitFor(() => expect(confirm()).toBeDefined());
+  const old = confirm()!;
+  if (transition === "switch org") {
+    await click("Switch org");
+    await vi.waitFor(() => expect(state.requests.some(r => r.path === "/orgs/beta/invites")).toBe(true));
+    await openInvites();
+  } else {
+    state.inviteStates.set("alpha", "accepted");
+    await act(() => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate", { detail: ["members"] })); });
+    await vi.waitFor(() => expect(button("Revoke")).toBeUndefined());
+  }
+  await act(async () => { old.click(); });
+  expect(confirm()).toBeUndefined();
+  expect(state.requests.filter(r => r.method === "DELETE")).toEqual([]);
+  if (transition === "switch org") {
+    await click("Revoke");
+    await vi.waitFor(() => expect(confirm()).toBeDefined());
+    await act(async () => { const fresh = confirm()!; fresh.click(); fresh.click(); });
+    expect(state.requests.filter(r => r.method === "DELETE").map(r => r.path)).toEqual(["/orgs/beta/invites/beta-invite"]);
+  }
+});
+
+it("dismisses the Owner role confirmation on page change and requires a new review", async () => {
+  await findText("Open members");
+  await click("Open members");
+  await findText("alpha-first@example.test");
+  const pickOwner = () => act(() => {
+    const select = need(root.querySelector<HTMLSelectElement>("tbody select"), "role selector");
+    select.value = "owner";
+    select.dispatchEvent(new Event("change"));
+  });
+  const confirm = () => [...document.querySelectorAll("button")].find(el => el.textContent === "Change role");
+  await pickOwner();
+  await vi.waitFor(() => expect(confirm()).toBeDefined());
+  const old = confirm()!;
+  await click("Next page");
+  await findText("alpha-second@example.test");
+  await act(async () => { old.click(); });
+  expect(confirm()).toBeUndefined();
+  expect(state.requests.filter(r => r.method === "PATCH")).toEqual([]);
+  await pickOwner();
+  await vi.waitFor(() => expect(confirm()).toBeDefined());
+  await act(async () => { const fresh = confirm()!; fresh.click(); fresh.click(); });
+  expect(state.requests.filter(r => r.method === "PATCH")).toEqual([
+    { path: "/orgs/alpha/members/alpha-second", method: "PATCH", body: { role: "owner" } },
+  ]);
+});
+
+it("puts the same-name member's email in the role control and confirmation", async () => {
+  await findText("Open members");
+  await click("Open members");
+  await findText("alpha-first@example.test");
+  const select = () => need(root.querySelector<HTMLSelectElement>("tbody select"), "role selector");
+  expect(select().getAttribute("aria-label")).toBe("Role for Same Name (alpha-first@example.test)");
+  await click("Next page");
+  await findText("alpha-second@example.test");
+  expect(select().getAttribute("aria-label")).toBe("Role for Same Name (alpha-second@example.test)");
+  await act(() => {
+    select().value = "owner";
+    select().dispatchEvent(new Event("change"));
+  });
+  await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')?.textContent).toContain("alpha-second@example.test"));
+  expect(document.querySelector('[role="dialog"]')?.textContent).not.toContain("alpha-first@example.test");
+});
+
+it.skipIf(process.env.MINI_MEMBERS_REAL_PORTAL !== "1")("joins accessible same-name review to the exact stored role on a disposable Portal", async () => {
+  const temp = await mkdtemp(join(tmpdir(), "mini-members-ui-"));
+  const listener = createServer();
+  const listening = once(listener, "listening");
+  listener.listen(0, "127.0.0.1");
+  await listening;
+  const address = listener.address();
+  if (!address || typeof address === "string") throw new Error("No loopback port");
+  const port = address.port;
+  await new Promise<void>((done, fail) => listener.close((e) => e ? fail(e) : done()));
+  const binary = resolve(process.env.MINI_MEMBERS_BINARY ?? "../../target/debug/mini");
+  const child = spawn(binary, ["portal", "--data", join(temp, "data"), "--listen", `127.0.0.1:${port}`], {
+    env: { ...process.env, MINI_HOME: join(temp, "home"), MINI_LOG_DIR: join(temp, "logs"), MINI_KEYSTORE: "keyfile" },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let output = "";
+  child.stdout.on("data", b => { output = (output + b).slice(-16000); });
+  child.stderr.on("data", b => { output = (output + b).slice(-16000); });
+  let startError: Error | undefined;
+  child.on("error", e => { startError = e; });
+  const closed = new Promise<void>(done => { child.once("close", () => done()); });
+  function api<T>(method: string, path: string, body?: unknown, token?: string): Promise<T> {
+    return new Promise((done, fail) => {
+      const req = request({ host: "127.0.0.1", port, path: "/portal/v1" + path, method, headers: {
+        "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      } }, res => {
+        let bytes = "";
+        res.setEncoding("utf8");
+        res.on("data", b => { bytes += b; });
+        res.on("error", fail);
+        res.on("end", () => {
+          if (res.statusCode === undefined || res.statusCode >= 300) return fail(new Error(`${method} ${path.split("?")[0]}: ${res.statusCode}`));
+          try { done(JSON.parse(bytes || "{}")); } catch (e) { fail(e); }
+        });
+      });
+      req.on("error", fail);
+      req.setTimeout(6000, () => req.destroy(new Error("Fixture request timed out")));
+      req.end(body === undefined ? undefined : JSON.stringify(body));
+    });
+  }
+  try {
+    const code = await vi.waitFor(() => {
+      if (startError) throw startError;
+      return need(/Setup code:\s*([A-Z0-9-]{20,})/.exec(output)?.[1], "disposable setup code");
+    }, { timeout: 10000 });
+    const password = randomUUID();
+    const owner = await api<{ token: string }>("POST", "/auth/register", { email: "fixture-owner@example.test", name: "Fixture Operator", password, setupCode: code });
+    const { org } = await api<{ org: { id: string } }>("POST", "/orgs", { name: "Fixture Organization", slug: "fixture-members-roles" }, owner.token);
+    const membersPath = `/orgs/${org.id}/members`;
+    const add = async (email: string) => {
+      const invite = await api<{ token: string }>("POST", `/orgs/${org.id}/invites`, { email, role: "member" }, owner.token);
+      const reg = await api<{ user: { id: string } }>("POST", "/auth/register", { email, name: "Same Name", password, inviteToken: invite.token });
+      return { id: reg.user.id, email };
+    };
+    const first = await add("a-fixture@example.test");
+    const second = await add("b-fixture@example.test");
+    const roster = () => api<{ members: { userId: string; role: string }[] }>("GET", membersPath, undefined, owner.token);
+    const rolesForFixtures = async () => {
+      const { members } = await roster();
+      return [first, second].map(person => members.find(m => m.userId === person.id)?.role);
+    };
+
+    await act(async () => { render(null, root); });
+    state.fixture = { org: org.id, call: (method, path, body) => api(method, path, body, owner.token) };
+    state.requests.length = 0;
+    await act(async () => { render(h(Harness, {}), root); });
+    await findText("Open members");
+    await click("Open members");
+    await search("Same Name");
+    const selector = (email: string) => root.querySelector<HTMLSelectElement>(`[aria-label="Role for Same Name (${email})"]`);
+    const roleToOwner = (email: string) => act(() => {
+      const select = need(selector(email), "named role selector");
+      select.value = "owner";
+      select.dispatchEvent(new Event("change"));
+    });
+    const confirm = () => [...document.querySelectorAll("button")].find(el => el.textContent === "Change role");
+    const dialogText = () => document.querySelector('[role="dialog"]')?.textContent;
+    const waits = { timeout: 10000 };
+    await vi.waitFor(() => expect(selector(first.email)).not.toBeNull(), waits);
+    await roleToOwner(first.email);
+    await vi.waitFor(() => expect(dialogText()).toContain(first.email), waits);
+    const old = need(confirm(), "first confirmation");
+    await click("Next page");
+    await vi.waitFor(() => expect(selector(second.email)).not.toBeNull(), waits);
+    await act(async () => { old.click(); });
+    expect(state.requests.filter(r => r.method === "PATCH")).toEqual([]);
+    expect(await rolesForFixtures()).toEqual(["member", "member"]);
+
+    await roleToOwner(second.email);
+    await vi.waitFor(() => expect(dialogText()).toContain(second.email), waits);
+    expect(dialogText()).not.toContain(first.email);
+    await act(async () => { const fresh = need(confirm(), "second confirmation"); fresh.click(); fresh.click(); });
+    await vi.waitFor(async () => expect(await rolesForFixtures()).toEqual(["member", "owner"]), waits);
+    expect(state.requests.filter(r => r.method === "PATCH")).toEqual([
+      { method: "PATCH", path: `${membersPath}/${second.id}`, body: { role: "owner" } },
+    ]);
+
+    // A stale removal review also leaves both memberships untouched on the real server.
+    await vi.waitFor(() => expect(button("Previous page")?.disabled).toBe(false), waits);
+    await click("Previous page");
+    await vi.waitFor(() => expect(selector(first.email)).not.toBeNull(), waits);
+    const remove = () => need(root.querySelector<HTMLButtonElement>('button[aria-label="Remove Same Name"]'), "remove member button");
+    const removeNow = () => [...document.querySelectorAll("button")].find(el => el.textContent === "Remove now");
+    await act(() => remove().click());
+    await vi.waitFor(() => expect(dialogText()).toContain(first.email), waits);
+    const staleRemove = need(removeNow(), "old removal confirmation");
+    await click("Next page");
+    await vi.waitFor(() => expect(selector(second.email)).not.toBeNull(), waits);
+    await act(async () => { staleRemove.click(); });
+    expect(state.requests.filter(r => r.method === "DELETE")).toEqual([]);
+    expect(await rolesForFixtures()).toEqual(["member", "owner"]);
+
+    // Real acceptance occurs after the admin opens the revoke dialog. The test
+    // adapter delivers the membership invalidation that normally comes from Host.
+    const invitePath = `/orgs/${org.id}/invites`;
+    const email = "new-fixture@example.test";
+    const invite = await api<{ token: string; invite?: { id: string } }>("POST", invitePath, { email, role: "member" }, owner.token);
+    const flushMembers = () => act(() => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate", { detail: ["members"] })); });
+    await flushMembers();
+    const invited = () => [...root.querySelectorAll("button")].find(el => (el.textContent ?? "").startsWith("Invited"));
+    await act(() => need(invited(), "Invited tab").click());
+    await findText(email);
+    await click("Revoke");
+    await vi.waitFor(() => expect(dialogText()).toContain(email), waits);
+    const staleRevoke = need([...document.querySelectorAll("button")].find(el => el.textContent === "Revoke invite"), "revoke confirmation");
+    const joined = await api<{ user: { id: string } }>("POST", "/auth/register", { email, name: "New Fixture", password, inviteToken: invite.token });
+    await flushMembers();
+    await vi.waitFor(() => expect(button("Revoke")).toBeUndefined(), waits);
+    await act(async () => { staleRevoke.click(); });
+    expect(state.requests.filter(r => r.method === "DELETE")).toEqual([]);
+    const { invites } = await api<{ invites: { email: string; acceptedAt?: number; revokedAt?: number | null }[] }>("GET", invitePath, undefined, owner.token);
+    const accepted = need(invites.find(row => row.email === email), "accepted fixture invitation");
+    expect(accepted.acceptedAt).toEqual(expect.any(Number));
+    expect(accepted.revokedAt ?? null).toBeNull();
+    expect((await roster()).members.find(row => row.userId === joined.user.id)?.role).toBe("member");
+  } finally {
+    await act(async () => { render(null, root); });
+    state.fixture = null;
+    child.kill();
+    await closed;
+    await rm(temp, { recursive: true, force: true });
+  }
+}, 60000);

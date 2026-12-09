@@ -11,6 +11,7 @@ import { chatScope } from "./session";
 import { loadProjectInstructions } from "./project-context";
 import { DEFAULT_MEMORY_CONFIG } from "./memory/config";
 import type { MemoryContext } from "./memory/types";
+import { roomFields, roomOfContext } from "./memory/rooms";
 import { stricterMode } from "./guard";
 import { K } from "./store";
 import type { ActionInfo, AgentPlatform, ContextAttachment, Conversation, RunOptions } from "./types";
@@ -49,6 +50,7 @@ export async function previewContext(p: AgentPlatform, input: PreviewInput): Pro
       chatId: conv.id,
       workspaceName: opts.context?.workspaceName,
       projectName: conv.project ?? opts.context?.projectName,
+      ...roomFields(roomOfContext(opts.context)),
     };
     const { MemoryEngine } = await import("./memory/engine-entry");
     const engine = new MemoryEngine({ kv: p.store, person: p.personStore, config: cfg, now: () => (p.now ? p.now() : Date.now()), tz: opts.tzOffsetMinutes });

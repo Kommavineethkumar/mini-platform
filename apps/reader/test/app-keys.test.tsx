@@ -11,6 +11,7 @@ import type { ReaderSession } from "../src/session";
 import type { PageScrollerHandle } from "../src/view/PageScroller";
 import type { LinkTarget } from "../src/view/links";
 import type { PdfDocument } from "../src/pdf";
+import { buildModel } from "../src/reading/model";
 
 const h = vi.hoisted(() => ({
   sessions: [] as ReaderSession[],
@@ -23,7 +24,7 @@ const h = vi.hoisted(() => ({
   /** Every toast the shell was asked to show. */
   toasts: [] as string[],
   /** What sending an intent gives back; a test may replace it. */
-  send: (async () => ({ ok: true })) as () => Promise<unknown>,
+  send: (async () => ({ ok: true })) as (_input?: unknown) => Promise<unknown>,
   /** Every page the page view reported, in order. */
   reports: [] as number[],
   /** The page view's `onLink`, as the App last passed it: how a test follows a link. */
@@ -40,7 +41,7 @@ vi.mock("@mini/sdk", () => ({
     },
     handle: () => () => {},
     ui: { setTitle: () => {}, toast: (t: string) => { h.toasts.push(t); } },
-    intents: { initial: () => null, send: () => h.send() },
+    intents: { initial: () => null, send: (input: unknown) => h.send(input) },
     typed: () => ({ call: () => new Promise(() => {}) }),
   },
 }));
@@ -312,6 +313,111 @@ describe("a link to a destination", () => {
   });
 });
 
+const prepareNotesPage = async () => {
+  const model = buildModel([{ pageNumber: 1, width: 612, height: 792, items: [
+    { str: "A synthetic passage", width: 90, transform: [12, 0, 0, 12, 20, 700] },
+  ] }]);
+  await act(() => {
+    session().state = { ...session().state, model, title: "Long" };
+    session().goto(1);
+  });
+};
+const more = () => host.querySelector<HTMLButtonElement>('button[aria-label="More"]')!;
+const saveToNotes = () => [...host.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(b => b.textContent?.includes("to Notes"))!;
+
+it("sends Save to Notes once and does not close a reopened menu when it finishes", async () => {
+  await prepareNotesPage();
+  let finish!: (value: { ok: boolean }) => void;
+  const pending = new Promise<{ ok: boolean }>(resolve => { finish = resolve; });
+  const send = vi.fn(() => pending);
+  h.send = send;
+  await act(() => more().click());
+  expect(saveToNotes().disabled).toBe(false);
+  await act(() => { const item = saveToNotes(); item.click(); item.click(); });
+  expect(send).toHaveBeenCalledExactlyOnceWith({ intent: "create.note", data: { title: "Reader: Long", text: "[Long, p. 1]\n\nA synthetic passage" } });
+  expect(saveToNotes()).toBeUndefined();
+
+  await act(() => more().click());
+  expect(saveToNotes().disabled).toBe(true);
+  await act(async () => { finish({ ok: true }); await pending; });
+  expect(saveToNotes().disabled).toBe(false);
+  expect(h.toasts).toEqual(["Saved to Notes"]);
+});
+
+it.each([false, true])("does not claim a save or retry when its reply is lost (new document: %s)", async (replace) => {
+  await prepareNotesPage();
+  let fail!: (e: Error) => void;
+  const send = vi.fn(() => new Promise((_, reject) => { fail = reject; }));
+  h.send = send;
+  await act(() => more().click());
+  await act(() => saveToNotes().click());
+  if (replace) {
+    await act(() => {
+      session().state = { ...session().state, title: "Next PDF", generation: session().state.generation + 1 };
+      session().goto(2);
+    });
+  }
+  await act(() => more().click());
+  await act(async () => { fail(new Error("reply dropped")); });
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(h.toasts).toEqual([]);
+  const warning = "Could not confirm the save. Check Notes before trying again.";
+  if (replace) expect(host.textContent).not.toContain(warning);
+  else expect(host.textContent).toContain(warning);
+  expect(saveToNotes().disabled).toBe(false);
+});
+
+it.each([
+  ["cancelled", ""],
+  ["pending", "Saving to Notes is waiting for approval in Requests."],
+  ["none", "No Notes app is installed to save this to."],
+  ["error", "Could not confirm the save. Check Notes before trying again."],
+])("uses the Shell's %s outcome without claiming that Notes saved", async (status, message) => {
+  await prepareNotesPage();
+  const response = Promise.resolve({ ok: false, status });
+  const send = vi.fn(() => response);
+  h.send = send;
+  await act(() => more().click());
+  await act(async () => { saveToNotes().click(); await response; });
+  await act(async () => {});
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(h.toasts).toEqual([]);
+  if (message) expect(host.textContent).toContain(message);
+  if (status !== "none") expect(host.textContent).not.toContain("No Notes app is installed");
+  if (status === "cancelled") expect(host.textContent).not.toContain("Could not confirm the save");
+});
+
+const askFromPage = () => [...host.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(b => b.textContent?.includes("Ask the Agent"))!;
+
+it.each([false, true])("hands the original PDF passage to Agent once (new PDF: %s)", async replace => {
+  await prepareNotesPage();
+  let finish!: (value: { ok: boolean; status: string }) => void;
+  const pending = new Promise<{ ok: boolean; status: string }>(resolve => { finish = resolve; });
+  const send = vi.fn(() => pending);
+  h.send = send;
+  await act(() => more().click());
+  await act(() => { const item = askFromPage(); item.click(); item.click(); });
+  expect(send).toHaveBeenCalledExactlyOnceWith({ intent: "ask.agent", data: {
+    prompt: "Summarize page 1 of “Long”.",
+    attachments: [{ kind: "text", title: "Long, p. 1", text: "A synthetic passage" }],
+  } });
+  if (replace) {
+    await act(() => {
+      session().state = { ...session().state, title: "Next PDF", generation: session().state.generation + 1 };
+      session().goto(2);
+    });
+  }
+  await act(() => more().click());
+  expect(askFromPage().disabled).toBe(true);
+  expect(saveToNotes().disabled).toBe(false);
+  await act(async () => { finish({ ok: false, status: "pending" }); await pending; });
+  expect(askFromPage().disabled).toBe(false);
+  const waiting = "Sending to Agent is waiting for approval in Requests.";
+  if (replace) expect(host.textContent).not.toContain(waiting);
+  else expect(host.textContent).toContain(waiting);
+  expect(host.textContent).not.toContain("No Agent is installed");
+});
+
 describe("a web link", () => {
   it("whose send fails after another document has opened is neither copied nor toasted", async () => {
     const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
@@ -326,4 +432,60 @@ describe("a web link", () => {
     expect(h.toasts).toEqual([]);
     write.mockRestore();
   });
+});
+
+it("keeps Reader Find open and on the same match for composition or held Enter", async () => {
+  const search = vi.spyOn(h.sessions.at(-1)!, "findInPages").mockReturnValue({
+    hits: [{ page: 1, ordinal: 0, snippet: "fixture" }, { page: 2, ordinal: 0, snippet: "fixture" }],
+    searched: 300, total: 300, truncated: false,
+  });
+  try {
+    await act(() => { key("f", { ctrlKey: true }); });
+    const input = host.querySelector<HTMLInputElement>('input[aria-label="Find in PDF"]')!;
+    await act(() => { input.value = "fixture"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    const count = () => host.querySelector(".findbar .count")?.textContent;
+    await vi.waitFor(() => expect(count()).toBe("1 of 2"));
+    const typeKey = (pressed: string, init: KeyboardEventInit = {}, fallback = false) => {
+      const event = new KeyboardEvent("keydown", { key: pressed, bubbles: true, cancelable: true, ...init });
+      if (fallback) Object.defineProperty(event, "keyCode", { value: 229 });
+      input.dispatchEvent(event);
+      return event;
+    };
+    await act(() => { expect(typeKey("Enter", { isComposing: true }).defaultPrevented).toBe(false); });
+    await act(() => { expect(typeKey("Enter", {}, true).defaultPrevented).toBe(false); });
+    await act(() => { expect(typeKey("Enter", { repeat: true }).defaultPrevented).toBe(true); });
+    expect(count()).toBe("1 of 2");
+    await act(() => { expect(typeKey("Escape", {}, true).defaultPrevented).toBe(false); });
+    expect(host.contains(input)).toBe(true);
+    await act(() => { expect(typeKey("Enter").defaultPrevented).toBe(true); });
+    expect(count()).toBe("2 of 2");
+    await act(() => { typeKey("Escape"); });
+    expect(host.contains(input)).toBe(false);
+  } finally { search.mockRestore(); }
+});
+
+it("does not show or step through the previous Find results while newer text debounces", async () => {
+  const search = vi.spyOn(h.sessions.at(-1)!, "findInPages").mockImplementation((q) => ({
+    hits: [{ page: 1, ordinal: 0, snippet: q }, ...(q === "first" ? [{ page: 2, ordinal: 0, snippet: q }] : [])],
+    searched: 300, total: 300, truncated: false,
+  }));
+  try {
+    await act(() => { key("f", { ctrlKey: true }); });
+    const input = host.querySelector<HTMLInputElement>('input[aria-label="Find in PDF"]')!;
+    const type = (text: string) => { input.value = text; input.dispatchEvent(new Event("input", { bubbles: true })); };
+    const count = () => host.querySelector(".findbar .count")?.textContent;
+    const next = () => host.querySelector<HTMLButtonElement>('button[aria-label="Next match"]')!;
+    await act(() => { type("first"); });
+    await vi.waitFor(() => expect(count()).toBe("1 of 2"));
+    await act(() => {
+      type("second");
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    });
+    expect(count()).toBe("");
+    expect(next().disabled).toBe(true);
+    expect(host.querySelector(".findbar")?.textContent).toContain("Searching");
+    await vi.waitFor(() => expect(count()).toBe("1 of 1"));
+    expect(next().disabled).toBe(false);
+    expect(search.mock.calls.map(([query]) => query)).toEqual(["first", "second"]);
+  } finally { search.mockRestore(); }
 });

@@ -46,7 +46,10 @@ export function LibraryPage(props: PageProps) {
   const appId = typeof p.appId === "string" ? p.appId : sub.startsWith("app/") ? sub.slice(4) : undefined;
   const refresh = () => { void catalog.reload(); void apps.reload(); };
 
-  const entries = useMemo(() => dedupeCatalog((catalog.data?.entries ?? []) as RichEntry[]), [catalog.data]);
+  const entries = useMemo(() => {
+    const saved = dedupeCatalog((catalog.data?.entries ?? []) as RichEntry[]);
+    return catalog.error ? saved.map(e => e.updateAvailable ? { ...e, updateAvailable: false } : e) : saved;
+  }, [catalog.data, catalog.error]);
   const unchecked = catalog.data?.uncheckedUpdates ?? [];
   const uncheckedNames = unchecked.slice(0, 2).map((app) => app.name).join(" and ");
   const filtersActive = !!query.trim() || scope !== "all" || kind !== "all";
@@ -62,6 +65,7 @@ export function LibraryPage(props: PageProps) {
 
   const get = (e: RichEntry) => setFlow({ source: installSource(e), name: e.name, icon: e.icon, category: e.category, appId: e.installed ? e.packageId : undefined });
   const update = (e: RichEntry) => {
+    if (catalog.error) return;
     const cur = apps.data?.find((a) => a.id === e.packageId);
     if (!cur) { props.toast("Mini couldn’t verify the installed copy. Check for updates again."); return; }
     setFlow({ source: installSource(e), name: e.name, icon: e.icon, category: e.category, appId: e.packageId, updating: cur,
@@ -74,12 +78,14 @@ export function LibraryPage(props: PageProps) {
   const installedApps = installedAll.filter(({ app: a }) => !query.trim() || [a.manifest.name, a.manifest.description, a.id].some((x) => x?.toLowerCase().includes(query.trim().toLowerCase())));
 
   const body = () => {
-    if (catalog.error && !catalog.data) return <ErrorState error={catalog.error} onRetry={catalog.reload} title="Mini cannot load the library" />;
-    if (catalog.loading && !catalog.data) return <Loading rows={5} />;
     if (tab === "installed") {
       if (apps.loading && !apps.data) return <Loading />;
       return (
         <>
+          {catalog.error && <div role="status">
+            <p>Mini could not check the catalogue. Installed apps are still listed below.</p>
+            <Button size="sm" disabled={catalog.loading} onClick={() => void catalog.reload()}>Check catalogue again</Button>
+          </div>}
           <ErrorNote error={toggle.error} />
           <Table rows={installedApps}
             empty={<Empty icon="grid" title={query ? "No installed apps match" : "No apps installed yet"} sub="Get an app from the Apps tab, or install one from a file." action={<Button onClick={() => setTab("apps")}>Browse apps</Button>} />}
@@ -100,6 +106,8 @@ export function LibraryPage(props: PageProps) {
         </>
       );
     }
+    if (catalog.error && !catalog.data) return <ErrorState error={catalog.error} onRetry={catalog.reload} title="Mini cannot load the library" />;
+    if (catalog.loading && !catalog.data) return <Loading rows={5} />;
     if (!shown.length) {
       if (tab === "updates") {
         if (catalog.loading) return <Loading />;

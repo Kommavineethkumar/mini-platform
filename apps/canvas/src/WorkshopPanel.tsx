@@ -46,6 +46,10 @@ export const canFacilitate = (room: WorkshopRoom | null, session: Session | null
   canStart(room) && !!session && session.facilitator.id === me.id;
 
 export function WorkshopPanel(p: WorkshopProps) {
+  return <WorkshopPane key={JSON.stringify([p.room?.scope.key, p.storageWorkspace, p.me.id])} {...p} />;
+}
+
+function WorkshopPane(p: WorkshopProps) {
   const { room, state, me } = p;
   const session = readSession(state.entries);
   const localDraftKey = session && room?.scope.self?.id === me.id ? draftKey(session.id, room.scope.key, me.id) : undefined;
@@ -54,6 +58,9 @@ export function WorkshopPanel(p: WorkshopProps) {
   const readOnly = !room || state.readOnly;
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [startDraft, setStartDraft] = useState("");
+  const starting = useRef(false);
+  const [waitingForStart, setWaitingForStart] = useState(false);
 
   /** Write my own workshop entry: a refusal is said, never swallowed. */
   const save = async (next: Session, what: string): Promise<boolean> => {
@@ -63,14 +70,29 @@ export function WorkshopPanel(p: WorkshopProps) {
     catch (e) { setProblem(isCollabPermissionError(e) ? `Your role on this board is view-only, so you cannot ${what}.` : `Could not ${what}: ${explain(e)}`); return false; }
     finally { setBusy(false); }
   };
-  const start = (title: string) => save(newSession(newId(), title, me, Date.now()), "start a workshop");
+  const start = async () => {
+    if (starting.current || busy || readOnly || !starter || room?.status !== "live" || !startDraft.trim()) return;
+    const draft = newSession(newId(), startDraft, me, Date.now());
+    starting.current = true;
+    setWaitingForStart(true);
+    try {
+      if (await save(draft, "start a workshop")) {
+        setStartDraft(d => d === startDraft ? "" : d);
+      }
+    } finally { starting.current = false; setWaitingForStart(false); }
+  };
+  const startForm = {
+    allowed: starter && !readOnly, busy, connected: state.status === "live",
+    title: startDraft, onTitle: setStartDraft,
+    onStart: start,
+  };
 
   return (
     <aside class="chat workshop" aria-label="Workshop" data-mini-region="inspector" data-mini-region-label="Workshop">
       <header class="chat-head">
         <span class="chat-title">Workshop</span>
         <span class="group">
-          {session && <Pill kind={session.stage === "published" ? "ok" : "progress"}>{STAGE_NAME[session.stage]}</Pill>}
+          {session && !waitingForStart && <Pill kind={session.stage === "published" ? "ok" : "progress"}>{STAGE_NAME[session.stage]}</Pill>}
           <IconButton icon="x" label="Close workshop" onClick={p.onClose} />
         </span>
       </header>
@@ -79,8 +101,9 @@ export function WorkshopPanel(p: WorkshopProps) {
       {room && state.status === "loading" && <p class="chat-note"><Spinner /> Loading the workshop…</p>}
       {room && state.status !== "loading" && (
         <div class="wk-body">
-          {!session && <Start allowed={starter} busy={busy} onStart={start} />}
-          {session && (
+          {waitingForStart && <p class="chat-note" role="status"><Spinner /> Waiting for Portal to confirm the workshop…</p>}
+          {!waitingForStart && !session && <Start {...startForm} />}
+          {!waitingForStart && session && (
             <>
               <h2 class="wk-title">{session.title}</h2>
               <p class="chat-note wk-by">Facilitated by {session.facilitator.id === me.id ? "you" : session.facilitator.name}</p>
@@ -119,7 +142,7 @@ export function WorkshopPanel(p: WorkshopProps) {
                   try { void save(advance(current, entries, Date.now()), "move the workshop on"); }
                   catch (e) { setProblem(explain(e)); }
                 }} />}
-              {session.stage === "published" && starter && <Start allowed again busy={busy} onStart={start} />}
+              {session.stage === "published" && starter && <Start {...startForm} again />}
             </>
           )}
         </div>
@@ -128,15 +151,16 @@ export function WorkshopPanel(p: WorkshopProps) {
   );
 }
 
-function Start(p: { allowed: boolean; again?: boolean; busy: boolean; onStart(title: string): Promise<boolean> }) {
-  const [title, setTitle] = useState("");
+function Start(p: { allowed: boolean; again?: boolean; busy: boolean; connected: boolean; title: string; onTitle(title: string): void; onStart(): Promise<void> }) {
+  const { title } = p;
   if (!p.allowed) return <p class="chat-note" role="status">No workshop is running on this board. A teammate who can edit the board can start one.</p>;
   return (
-    <form class="wk-form" onSubmit={(e) => { e.preventDefault(); if (title.trim()) void p.onStart(title).then((ok) => ok && setTitle("")); }}>
+    <form class="wk-form" onSubmit={(e) => { e.preventDefault(); if (p.connected && !p.busy && title.trim()) void p.onStart(); }}>
       <label class="wk-field"><span>What should the team decide?</span>
-        <input value={title} maxLength={LIMITS.title} placeholder="Which onboarding fix do we ship first?" onInput={(e) => setTitle(e.currentTarget.value)} />
+        <input value={title} maxLength={LIMITS.title} placeholder="Which onboarding fix do we ship first?" readOnly={p.busy} onInput={(e) => { if (!p.busy) p.onTitle(e.currentTarget.value); }} />
       </label>
-      <Button type="submit" kind="primary" size="sm" disabled={p.busy || !title.trim()}>{p.again ? "Start a new workshop" : "Start workshop"}</Button>
+      {!p.connected && <p class="chat-note" role="status">Reconnect before starting the workshop. Your title has not been shared.</p>}
+      <Button type="submit" kind="primary" size="sm" disabled={!p.connected || p.busy || !title.trim()}>{p.again ? "Start a new workshop" : "Start workshop"}</Button>
     </form>
   );
 }
@@ -352,28 +376,33 @@ function EarlierDrafts(p: { kv: Kv; workspace: string; scope: string; author: st
   const [page, setPage] = useState<number | null>(null);
   const [result, setResult] = useState<Awaited<ReturnType<typeof loadEarlierDrafts>> | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const [readFailed, setReadFailed] = useState(false);
   const [review, setReview] = useState<{ session: string; draft: Draft } | null>(null);
   const [discarding, setDiscarding] = useState(false);
+  const discardPending = useRef(false);
   const [refresh, setRefresh] = useState(0);
   useEffect(() => {
     if (page === null) return;
     let live = true;
     loadEarlierDrafts(p.kv, p.workspace, p.scope, p.author, p.session, page).then(value => {
-      if (live) setResult(value);
-    }, () => { if (live) setProblem("Mini could not read your earlier drafts on this device."); });
+      if (live) { setResult(value); setReadFailed(false); }
+    }, () => { if (live) { setResult(null); setReadFailed(true); } });
     return () => { live = false; };
   }, [page, p.kv, p.workspace, p.scope, p.author, p.session, refresh]);
-  const changePage = (next: number | null) => { setReview(null); setResult(null); setProblem(null); setPage(next); };
+  const changePage = (next: number | null) => { setReview(null); setResult(null); setProblem(null); setReadFailed(false); setPage(next); };
   const confirmDiscard = async () => {
-    if (!review || discarding || review.session === p.session) return;
+    if (!review || discardPending.current || review.session === p.session) return;
+    discardPending.current = true;
     setDiscarding(true);
     setProblem(null);
     try { await discardEarlierDraft(p.kv, p.workspace, p.scope, p.author, review.session, review.draft); }
     catch (e) { setProblem(explain(e)); }
     finally {
+      discardPending.current = false;
       setDiscarding(false);
       setReview(null);
       setResult(null);
+      setReadFailed(false);
       setRefresh(v => v + 1);
     }
   };
@@ -383,7 +412,13 @@ function EarlierDrafts(p: { kv: Kv; workspace: string; scope: string; author: st
     <h3>Earlier workshop drafts</h3>
     <p class="chat-note">These are local copies. You can copy the text or discard a local copy. Neither changes the shared workshop.</p>
     <ErrorNote error={problem} />
-    {!problem && !result && <p class="chat-note" role="status">Reading your earlier drafts…</p>}
+    {readFailed ? <>
+      <ErrorNote error="Mini could not read your earlier drafts on this device." />
+      <Button size="sm" kind="ghost" disabled={discarding} onClick={() => {
+        setReadFailed(false);
+        setRefresh(v => v + 1);
+      }}>Retry earlier drafts</Button>
+    </> : !result && <p class="chat-note" role="status">Reading your earlier drafts…</p>}
     {result && !result.groups.length && <p class="chat-note" role="status">No earlier drafts on this page.</p>}
     {result?.groups.map(({ session, drafts }) => <div key={session}>
       <h4>{titles.find(s => s.id === session)?.title ?? `Earlier workshop · ${new Date(drafts[0].at).toLocaleDateString()}`}</h4>

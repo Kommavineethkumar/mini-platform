@@ -10,3 +10,4 @@ export { REDACTED, looksSecret, redactSecrets, sensitiveCategory, screen } from 
 export { Bm25, tokens } from "./text";
 export * from "./actions";
 export * from "./dream-run";
+export * from "./rooms";

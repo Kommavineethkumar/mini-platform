@@ -28,6 +28,7 @@ import { ArcList, PinButton, usePins } from "./sidebar/Arc";
 import { DayHeader, DayList } from "./sidebar/Day";
 import { StacksList } from "./sidebar/Stacks";
 import { ThreadHeader, ThreadList } from "./sidebar/Thread";
+import { RoomsList } from "./sidebar/Rooms";
 import { InboxList } from "./sidebar/Inbox";
 import { SitesList } from "./sidebar/Sites";
 import { entries, now } from "../state/sidebar";
@@ -60,7 +61,7 @@ const TRAFFIC = !!MINI?.desktop && MINI.platform === "macos";
 function LayoutMenu({ x, y, onClose }: { x: number; y: number; onClose: () => void }) {
   const cur = sidebarLayout.value;
   const pick = (l: SidebarLayout) => () => { onClose(); setSidebarLayout(l, "window"); };
-  const ICON: Record<SidebarLayout, string> = { thread: "branch", browser: "list", day: "clock", stacks: "layers", zero: "check", sites: "globe" };
+  const ICON: Record<SidebarLayout, string> = { thread: "branch", rooms: "columns", browser: "list", day: "clock", stacks: "layers", zero: "check", sites: "globe" };
   const stage = shellStageMode.value;
   const strip = stage === "launcher-strip";
   const filled = shellSkin.value === "sidebar";
@@ -317,12 +318,12 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
 
       {!rail && <PinnedLayouts />}
 
-      <nav class="sb-scroll" data-mini-region="shell.sidebar.list" data-mini-region-label="Sidebar list" onClick={onStage} aria-label={lay === "thread" ? "Thread" : lay === "day" ? "Today" : lay === "stacks" ? "Stacks" : "Tabs and items"}>
+      <nav class="sb-scroll" data-mini-region="shell.sidebar.list" data-mini-region-label="Sidebar list" onClick={onStage} aria-label={lay === "thread" ? "Thread" : lay === "rooms" ? "Rooms" : lay === "day" ? "Today" : lay === "stacks" ? "Stacks" : "Tabs and items"}>
         {rail ? present(entries.value, now.value).filter((e) => e.kind === "tab").map((e) => (
           <button key={keyOf(e)} type="button" class={`app-btn${e.selected ? " sel" : ""}`} title={e.title} aria-label={e.title} aria-current={e.selected ? "true" : undefined} onClick={() => openOnStage(() => void sidebarCommand(e, "activate"))} onContextMenu={(event) => { event.preventDefault(); onMenu({ e, x: event.clientX, y: event.clientY }); }} onKeyDown={(event) => { if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) { event.preventDefault(); const r = event.currentTarget.getBoundingClientRect(); onMenu({ e, x: r.left, y: r.bottom }); } }}>
             <EntryIcon e={e} />{e.state?.unread && <span class="dot" role="img" aria-label="Unread" />}{e.state?.audible && <span class="sb-meta" aria-label="Playing audio"><Icon name="speaker" size={10} /></span>}
           </button>
-        )) : lay === "thread" ? <ThreadList onMenu={onMenu} /> : lay === "day" ? <DayList onMenu={onMenu} /> : lay === "stacks" ? <StacksList onMenu={onMenu} /> : lay === "zero" ? <InboxList onMenu={onMenu} /> : lay === "sites" ? <SitesList onMenu={onMenu} /> : <ArcList onMenu={onMenu} />}
+        )) : lay === "thread" ? <ThreadList onMenu={onMenu} /> : lay === "rooms" ? <RoomsList onMenu={onMenu} /> : lay === "day" ? <DayList onMenu={onMenu} /> : lay === "stacks" ? <StacksList onMenu={onMenu} /> : lay === "zero" ? <InboxList onMenu={onMenu} /> : lay === "sites" ? <SitesList onMenu={onMenu} /> : <ArcList onMenu={onMenu} />}
       </nav>
 
       {!rail && <SidebarWidgets />}

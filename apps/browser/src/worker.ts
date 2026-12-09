@@ -151,20 +151,25 @@ export default {
   async "browser.bookmark.add.v1"(input: { url?: string; title?: string; folder?: string }, ctx: Ctx) {
     const url = typeof input?.url === "string" ? normalizeWebUrl(input.url) : null;
     if (!url) throw new InvalidInput("url must be a web address such as https://example.com.");
-    let b = (await get<BookmarksState>(ctx, KV.bookmarks)) ?? emptyBookmarks();
-    let folder: string | null = null;
-    const fname = typeof input.folder === "string" ? input.folder.trim() : "";
-    if (fname) {
-      let f = b.folders.find((x) => x.name.toLowerCase() === fname.toLowerCase());
-      if (!f) { b = addFolder(b, id("f"), fname); f = b.folders.find((x) => x.name.toLowerCase() === fname.toLowerCase()); }
-      folder = f?.id ?? null;
+    const write = tabWriter((cap, op, args) => ctx.cap(cap, op, args), (key, value) => set(ctx, key, value));
+    for (let attempt = 0; attempt < TAB_WRITE_ATTEMPTS; attempt++) {
+      const stored = await get<BookmarksState>(ctx, KV.bookmarks);
+      let b = stored ?? emptyBookmarks();
+      let folder: string | null = null;
+      const fname = typeof input.folder === "string" ? input.folder.trim() : "";
+      if (fname) {
+        let f = b.folders.find((x) => x.name.toLowerCase() === fname.toLowerCase());
+        if (!f) { b = addFolder(b, id("f"), fname); f = b.folders.find((x) => x.name.toLowerCase() === fname.toLowerCase()); }
+        folder = f?.id ?? null;
+      }
+      const before = b.items.length;
+      const existing = b.items.find((x) => x.url === url);
+      const bid = existing?.id ?? id("b");
+      b = addBookmark(b, { id: bid, url, title: String(input.title ?? "").slice(0, 300), folder: fname ? folder : undefined, at: Date.now() });
+      if (!await write(KV.bookmarks, stored, b)) continue;
+      const final = b.items.find((x) => x.id === bid) ?? b.items.find((x) => x.url === url)!;
+      return { id: final.id, created: b.items.length > before };
     }
-    const before = b.items.length;
-    const existing = b.items.find((x) => x.url === url);
-    const bid = existing?.id ?? id("b");
-    b = addBookmark(b, { id: bid, url, title: String(input.title ?? "").slice(0, 300), folder: fname ? folder : undefined, at: Date.now() });
-    await set(ctx, KV.bookmarks, b);
-    const final = b.items.find((x) => x.id === bid) ?? b.items.find((x) => x.url === url)!;
-    return { id: final.id, created: b.items.length > before };
+    throw new Error("Bookmarks kept changing while saving.");
   },
 };

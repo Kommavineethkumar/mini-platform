@@ -4,15 +4,19 @@
 // Supports both in-window modal (`Palette`) and standalone floating native window (`<Palette standalone />`).
 // WAI-ARIA combobox + listbox (Z1).
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Banner, BotAvatar, Button, Icon, Kbd, Pill, Segmented, Tile, formatShortcut, popups, useFocusScope, textPx } from "@mini/kit";
+import { AppIcon, Banner, BotAvatar, Button, Icon, Kbd, Pill, Segmented, Tile, formatShortcut, popups, useFocusScope, textPx } from "@mini/kit";
 import type { ActionInfo } from "@mini/types";
 import { loadUsage, recordAction, usageInfo } from "../state/usage";
 import { api, explain } from "../api/client";
 import { framesOf, post } from "./bridge";
-import { KIND_TITLE, groupByKind, pinCommandTitleMatch, rankItems, recentItems, usageCounts, type PaletteItem, type Scope } from "../state/rank";
+import { groupByKind, pinCommandTitleMatch, rankItems, recentItems, scoreItem, usageCounts, type PaletteItem, type Scope } from "../state/rank";
 import { coerceInput, initialValues, isReady, schemaToFields, type Field, type FormValues } from "../state/schema";
 import { getPages } from "../state/pages";
-import { activeWorkspaceId, agentApp, appById, catalogVersion, contexts, focused, itemTitle, launchable, navigate, openView, paletteOpen, paletteSeed, refreshRequests, reviewRequestId, toast, apps } from "../state/store";
+import { activeWorkspaceId, agentApp, appById, catalogVersion, contexts, focused, itemTitle, launchable, layout, navigate, openView, paletteOpen, paletteSeed, refreshRequests, reviewRequestId, toast, apps, winH, winW } from "../state/store";
+import { CORE } from "../state/layout";
+import { labBar } from "../state/labs";
+import { barAnchorPane, paneAnchorRect } from "./Panes";
+import { BAR_OWN_CAP, barPlacement, isOwnItem, leadWithApp, type BarPlacement, type PaletteGroup } from "./palette/bar";
 import { isPinned, launcherApps, togglePin } from "../state/launcher";
 import { occlude } from "../state/occlusion";
 import { useFittingPlaceholder, useScrollCue } from "./paletteFit";
@@ -36,6 +40,7 @@ import {
 import { shellAppActions } from "../state/nativeAppMenu";
 import { isDesktop } from "../state/popWindows";
 import "./palette.css";
+import "./palette/bar.css";
 
 type PaletteScope = Scope | "clipboard" | "windows" | "snippets" | "emoji";
 /** The field's placeholder, longest first: the longest that fits the field is shown (paletteFit.ts). */
@@ -55,7 +60,7 @@ const SCOPES: { value: PaletteScope; label: string }[] = [
 const SETTINGS_SECTIONS: [string, string, string[]][] = [
   ["general", "General", ["theme", "appearance", "dark", "light", "sidebar", "start page"]],
   ["workspaces", "Workspaces", ["folders", "local"]],
-  ["agent", "Agent and access", ["rules", "approvals", "permissions", "ask mode"]],
+  ["agent", "Agent and access", ["rules", "approvals", "permissions", "ask mode", "trust", "ledger"]],
   ["models", "Models", ["providers", "api key", "ollama", "anthropic", "openai"]],
   ["agents", "Connected agents", ["mcp", "external", "cli"]],
   ["vault", "Vault", ["passwords", "secrets", "keys"]],
@@ -310,6 +315,16 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   useEffect(() => { clearBotPictures(); return clearBotPictures; }, [ws]);
   const notice = !locked && scope === "all" && cross.q === q.trim() && cross.workspace === ws ? failureNotice(cross.failed) : null;
 
+  // The palette is a lens on the focused pane (vision, command screen 07): the head names the pane it acts on. With the lab
+  // "The bar knows the pane" on (`labs.bar`), it also opens over that pane and lists that app's own commands first. The
+  // floating palette (the global hotkey) is never anchored.
+  const pane = standalone ? null : focused.value;
+  const paneApp = pane ? itemTitle(pane).app : "";
+  const barOn = !standalone && labBar.value;
+  const barApp = barOn && !locked && pane && pane.appId !== CORE ? pane.appId : null;
+  /** The app's own commands lead only where its actions are listed. */
+  const ownLead = barApp && (scope === "all" || scope === "actions") ? barApp : null;
+
   // Focus before the first paint so keys typed right after ⌘K / ⇧⌘K are not lost. What had focus first gets it back when
   // the palette closes (Escape, ⌘K again, or a command that opens nothing); a result that opens a view moves focus into
   // that view afterwards (`focusFrontView`), and a dialog a command opens returns focus there when it is cancelled.
@@ -347,6 +362,14 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       const recent = recentItems(all, usage, all.length);
       const seen = new Set(recent.map((i) => i.id));
       pool = [...recent, ...all.filter((i) => !seen.has(i.id))];
+    }
+    // With nothing typed, the focused app's own commands (most used first) come out of the pool and lead the list, so the
+    // per-kind cap below still leaves room for everyone else's.
+    let own: PaletteItem[] | undefined;
+    if (ownLead && !query) {
+      own = pool.filter((i) => isOwnItem(i, ownLead)).slice(0, BAR_OWN_CAP);
+      const ids = new Set(own.map((i) => i.id));
+      pool = pool.filter((i) => !ids.has(i.id));
     }
 
     const extra: PaletteItem[] = [];
@@ -400,10 +423,31 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     const r = [...topItems(calc, linkHits), ...standard, ...rankedExtra, ...crossItems(shownCross)];
     if (scope === "all" && !locked) r.push(...verbItems(query, actions));
     if (q.trim() && agent && scope === "all") r.push({ id: "agent:ask", kind: "agent", title: `Ask the agent: "${q.length > 40 ? q.slice(0, 40) + "…" : q}"`, sub: "agent.session.create.v1", icon: "agent", data: { text: q } });
-    return r;
-  }, [all, q, scope, agent, calc, linkHits, cross, ws, usage, actions, snippets, locked, clipEntries, tilingItems, osApps, systemItems]);
+    return { items: r, own };
+  }, [all, q, scope, agent, calc, linkHits, cross, ws, usage, actions, snippets, locked, clipEntries, tilingItems, osApps, systemItems, ownLead]);
 
-  const groups = useMemo(() => pinCommandTitleMatch(groupByKind(ranked), q), [ranked, q]);
+  const groups = useMemo(() => {
+    let gs: PaletteGroup[] = groupByKind(ranked.items);
+    if (ownLead) gs = leadWithApp(gs, { appId: ownLead, title: `In ${paneApp}`, own: ranked.own, score: (i) => scoreItem(i, q, usage) });
+    return pinCommandTitleMatch(gs, q);
+  }, [ranked, q, ownLead, paneApp, usage]);
+
+  // Where the bar opens (lab on): over the focused pane, read from its box on screen; window-centred (null) without a
+  // pane on screen or when the pane is too narrow (`BAR_MIN_PANE`). It follows focus, layout and window size.
+  const barPaneId = barOn ? pane?.id ?? null : null;
+  const [place, setPlace] = useState<BarPlacement | null>(null);
+  // Read only while the lab is on, so a palette with it off re-renders exactly as before.
+  const wW = barOn ? winW.value : 0, wH = barOn ? winH.value : 0, lay = barOn ? layout.value : null;
+  useLayoutEffect(() => {
+    setPlace(barPaneId ? barPlacement(paneAnchorRect(barPaneId), { w: wW, h: wH }) : null);
+  }, [barPaneId, wW, wH, lay]);
+  // The pane the bar belongs to marks itself (Panes.tsx `data-bar-anchor`) while the bar is open over it.
+  const anchoredTo = place ? barPaneId : null;
+  useEffect(() => {
+    if (!anchoredTo) return;
+    barAnchorPane.value = anchoredTo;
+    return () => { if (barAnchorPane.peek() === anchoredTo) barAnchorPane.value = null; };
+  }, [anchoredTo]);
   const flat = groups.flatMap((g) => g.items);
   const cur = flat[Math.min(sel, flat.length - 1)];
 
@@ -750,18 +794,19 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     </div>
   );
 
-  // The palette is a lens on the focused pane (vision, command screen 07): the head names the pane it acts on.
-  const pane = standalone ? null : focused.value;
-  const anchor = pane ? itemTitle(pane).app : "";
+  const anchor = paneApp;
 
   return (
     <>
       {!standalone && <div class="pal-scrim" aria-hidden="true" onClick={close} />}
-      <div ref={root} class={`palette${standalone ? " standalone" : ""}`} role="dialog" aria-modal="true" aria-label="Command palette">
+      <div ref={root} class={`palette${standalone ? " standalone" : ""}${place ? " anchored" : ""}`} role="dialog" aria-modal="true" aria-label={place ? `Command bar for ${anchor}` : "Command palette"}
+        data-bar-pane={place ? anchoredTo ?? undefined : undefined}
+        style={place ? { left: `${place.centre}px`, width: `${place.width}px`, "--pal-top": `${place.top}px` } : undefined}>
+        {place && <span class="pal-bar-tail" aria-hidden="true" style={{ left: `${place.tail}px` }} />}
         <div class="pal-head">
           <Icon name="search" size={17} color="var(--muted)" />
-          {anchor && <span class="pal-anchor" title={`Acts on the focused pane: ${anchor}`}>in {anchor}</span>}
-          <input ref={input} value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} onKeyDown={onKey as any} placeholder={placeholder} aria-label="Search, open or ask"
+          {anchor && <span class="pal-anchor" title={`Acts on the focused pane: ${anchor}`}>{place && pane && <span class="pal-anchor-ico" aria-hidden="true">{pane.appId === CORE ? <Icon name={itemTitle(pane).icon} size={12} /> : <AppIcon src={api.iconUrl(pane.appId)} size={13} fallback={itemTitle(pane).icon} />}</span>}in {anchor}</span>}
+          <input ref={input} value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} onKeyDown={onKey as any} placeholder={place ? `Do something in ${anchor}, or search everything` : placeholder} aria-label="Search, open or ask"
             role="combobox" aria-haspopup="listbox" aria-expanded={flat.length > 0} aria-controls="pal-list" aria-activedescendant={cur ? optionId(cur.id) : undefined} aria-autocomplete="list" aria-describedby="pal-hints" autocomplete="off" spellcheck={false} />
           <div class="scopes" ref={scopesRef}><Segmented items={SCOPES} value={scope} onChange={setScope} label="Scope" /></div>
         </div>
@@ -790,8 +835,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         <div class="pal-body">
           <div class="pal-list" id="pal-list" role="listbox" aria-label="Results">
             {groups.map((g) => (
-              <div key={g.kind} role="group" aria-label={g.title}>
-                <div class="pal-sec" aria-hidden="true">{KIND_TITLE[g.kind]}</div>
+              <div key={g.key ?? g.kind} role="group" aria-label={g.title} data-group={g.key}>
+                <div class="pal-sec" aria-hidden="true">{g.title}</div>
                 {g.items.map((it) => {
                   const selected = it.id === cur?.id;
                   return (

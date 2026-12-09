@@ -2023,6 +2023,13 @@
       "title": "Ask before opening a tab in another engine",
       "description": "When a site you set to always open in another engine is visited, ask first. Change engines in Settings, Browser engine.",
       "default": true
+    },
+    {
+      "key": "labsHands",
+      "type": "boolean",
+      "title": "Labs: Visible hands",
+      "description": "Press the Agent cursor to pause the run, and show a short trail of its last targets. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "roles": [

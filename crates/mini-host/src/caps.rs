@@ -1170,6 +1170,7 @@ mod tests {
         let rule = mini_contract::Rule {
             id: "rule_deny_vault".into(), actor_kind: "app".into(), action_pattern: "cap:vault.list".into(),
             r#where: "*".into(), decision: mini_contract::RuleDecision::Deny, scope: None, source: "local".into(), created_at: 1,
+            expires_at: None, created_from: None, kind: None,
         };
         h.state.store.rule_insert(&rule).unwrap();
         let err = vault_check(&h.state, &as_app(&vault), &vault, "list", &json!({}), &here()).await.unwrap_err();

@@ -21,14 +21,14 @@ function task(o: Partial<WorkTask> = {}): WorkTask {
   };
 }
 
-function page(t: WorkTask, held?: string, scheduled: ScheduledRun[] = []) {
+function page(t: WorkTask, held?: string, scheduled: ScheduledRun[] = [], readScheduled?: () => Promise<ScheduledRun[]>) {
   const root = document.createElement("div");
   document.body.appendChild(root);
   const workAct = vi.fn(async () => ({ outcome: "done" as const }));
   let waiting = [...scheduled];
   const startScheduledRun = vi.fn(async (_bot: string, id: string) => { waiting = waiting.filter((r) => r.id !== id); return true; });
   const dismissScheduledRun = vi.fn(async (_bot: string, id: string) => { waiting = waiting.filter((r) => r.id !== id); return true; });
-  const c = { loadWork: async () => {}, workAct, scheduledRuns: async () => waiting, startScheduledRun, dismissScheduledRun, state: { convs: [{ id: "b1", title: "Triage", bot: true }] } } as unknown as Controller;
+  const c = { loadWork: async () => {}, workAct, scheduledRuns: readScheduled ?? (async () => waiting), startScheduledRun, dismissScheduledRun, state: { convs: [{ id: "b1", title: "Triage", bot: true }] } } as unknown as Controller;
   // The page draws each bot's avatar in its state, which it reads from the view's sessions and runs.
   const s = {
     convs: [{ id: "b1", title: "Triage", bot: true }],
@@ -37,7 +37,12 @@ function page(t: WorkTask, held?: string, scheduled: ScheduledRun[] = []) {
     work: { loading: false, team: true, bots: [{ id: "b1", title: "Triage", address: BOT, registered: true, tasks: [t], ...(held !== undefined ? { held: { [t.id]: held } } : {}) }] },
   } as unknown as UiState;
   act(() => render(<WorkView c={c} s={s} />, root));
-  return { root, workAct, startScheduledRun, dismissScheduledRun };
+  const recover = (next: WorkTask, body: string) => {
+    const row = s.work!.bots[0]!;
+    const nextState = { ...s, work: { ...s.work!, bots: [{ ...row, tasks: [next], held: { [next.id]: body } }] } };
+    act(() => render(<WorkView c={c} s={nextState} />, root));
+  };
+  return { root, workAct, startScheduledRun, dismissScheduledRun, recover };
 }
 
 const button = (root: HTMLElement, label: string) => [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === label);
@@ -45,6 +50,87 @@ const button = (root: HTMLElement, label: string) => [...root.querySelectorAll("
 afterEach(() => { document.body.innerHTML = ""; });
 
 describe("the Work page's scheduled runs", () => {
+  it("does not dismiss a scheduled run while its Start action is pending", async () => {
+    const due = Date.now() - 60_000;
+    const run: ScheduledRun = { id: `daily@${due}`, botId: "b1", triggerId: "daily", label: "Daily check", scheduledAt: due, queuedAt: due };
+    const { root, startScheduledRun, dismissScheduledRun } = page(task(), undefined, [run]);
+    let release!: () => void;
+    startScheduledRun.mockImplementationOnce(() => new Promise<boolean>(resolve => { release = () => resolve(false); }));
+    await vi.waitFor(() => expect(button(root, "Start")).toBeDefined());
+    const start = button(root, "Start")!, dismiss = button(root, "Dismiss")!;
+    await act(() => { start.click(); dismiss.click(); start.click(); });
+    try {
+      expect(startScheduledRun).toHaveBeenCalledExactlyOnceWith("b1", run.id);
+      expect(dismissScheduledRun).not.toHaveBeenCalled();
+      expect(start.disabled).toBe(true);
+      expect(dismiss.disabled).toBe(true);
+    } finally { await act(() => release()); }
+    await vi.waitFor(() => expect(button(root, "Dismiss")?.disabled).toBe(false));
+    await act(() => { button(root, "Dismiss")!.click(); });
+    expect(dismissScheduledRun).toHaveBeenCalledExactlyOnceWith("b1", run.id);
+  });
+
+  it.each(["Start", "Dismiss"])("explains an unconfirmed %s even if the run leaves the waiting list", async (action) => {
+    const due = Date.now() - 60_000;
+    const run: ScheduledRun = { id: `daily@${due}`, botId: "b1", triggerId: "daily", label: "Daily check", scheduledAt: due, queuedAt: due };
+    const { root, startScheduledRun, dismissScheduledRun } = page(task(), undefined, [run]);
+    const actOnRun = action === "Start" ? startScheduledRun : dismissScheduledRun;
+    const removeFromQueue = actOnRun.getMockImplementation()!;
+    actOnRun.mockImplementationOnce(async (bot, id) => {
+      await removeFromQueue(bot, id);
+      return false;
+    });
+    await vi.waitFor(() => expect(button(root, action)).toBeDefined());
+    await act(() => { button(root, action)!.click(); });
+    await vi.waitFor(() => expect(root.querySelector('[role="alert"]')?.textContent ?? "").toContain(`Could not confirm ${action.toLowerCase()} for “Daily check”`));
+    expect(button(root, "Start")).toBeUndefined();
+    expect(button(root, "Dismiss")).toBeUndefined();
+    expect(actOnRun).toHaveBeenCalledExactlyOnceWith("b1", run.id);
+  });
+
+  it("offers a read-only retry when the scheduled queue could not be loaded", async () => {
+    const due = Date.now() - 60_000;
+    const run: ScheduledRun = { id: `daily@${due}`, botId: "b1", triggerId: "daily", label: "Daily check", scheduledAt: due, queuedAt: due };
+    const read = vi.fn<() => Promise<ScheduledRun[]>>()
+      .mockRejectedValueOnce(new Error("Fixture queue read failed"))
+      .mockResolvedValueOnce([run]);
+    const { root, startScheduledRun, dismissScheduledRun } = page(task(), undefined, [run], read);
+    const queue = () => root.querySelector('[aria-label="Scheduled runs waiting for you"]');
+    await vi.waitFor(() => expect(queue()?.textContent ?? "").toContain("Could not load scheduled runs"));
+    expect(button(root, "Start")).toBeUndefined();
+    expect(button(root, "Dismiss")).toBeUndefined();
+    await act(() => { button(root, "Retry scheduled runs")!.click(); });
+    await vi.waitFor(() => expect(queue()?.textContent ?? "").toContain("Daily check"));
+    expect(queue()?.textContent).not.toContain("Could not load");
+    expect(button(root, "Start")?.disabled).toBe(false);
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(startScheduledRun).not.toHaveBeenCalled();
+    expect(dismissScheduledRun).not.toHaveBeenCalled();
+  });
+
+  it("can find a newly waiting run without closing an initially empty Work page", async () => {
+    const due = Date.now() - 60_000;
+    const run: ScheduledRun = { id: `daily@${due}`, botId: "b1", triggerId: "daily", label: "Daily check", scheduledAt: due, queuedAt: due };
+    let finish!: (rows: ScheduledRun[]) => void;
+    const read = vi.fn<() => Promise<ScheduledRun[]>>()
+      .mockResolvedValueOnce([])
+      .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const { root, startScheduledRun, dismissScheduledRun } = page(task(), undefined, [], read);
+    const queue = () => root.querySelector('[aria-label="Scheduled runs waiting for you"]');
+    await vi.waitFor(() => expect(queue()?.textContent ?? "").toContain("No scheduled runs are waiting."));
+    await act(() => { button(root, "Check scheduled runs")!.click(); });
+    expect(queue()?.textContent).toContain("Checking scheduled runs");
+    expect(queue()?.textContent).not.toContain("No scheduled runs are waiting.");
+    expect(button(root, "Check scheduled runs")?.disabled).toBe(true);
+    expect(button(root, "Start")).toBeUndefined();
+    await act(() => { finish([run]); });
+    await vi.waitFor(() => expect(queue()?.textContent).toContain("Daily check"));
+    expect(button(root, "Start")?.disabled).toBe(false);
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(startScheduledRun).not.toHaveBeenCalled();
+    expect(dismissScheduledRun).not.toHaveBeenCalled();
+  });
+
   it("lists a bot's schedules that wait for the owner, and starts or drops each from there", async () => {
     const due = Date.now() - 60_000;
     const runs: ScheduledRun[] = [
@@ -60,7 +146,8 @@ describe("the Work page's scheduled runs", () => {
     expect(startScheduledRun).toHaveBeenCalledWith("b1", `daily@${due}`);
     await act(async () => { [...root.querySelector('[aria-label="Scheduled runs waiting for you"]')!.querySelectorAll("button")].find((b) => b.textContent === "Dismiss")!.click(); await new Promise((r) => setTimeout(r, 0)); });
     expect(dismissScheduledRun).toHaveBeenCalledWith("b1", `weekly@${due}`);
-    expect(root.querySelector('[aria-label="Scheduled runs waiting for you"]')).toBeNull();
+    expect(root.querySelector('[aria-label="Scheduled runs waiting for you"]')?.textContent).toContain("No scheduled runs are waiting.");
+    expect(button(root, "Check scheduled runs")?.disabled).toBe(false);
   });
 });
 
@@ -73,7 +160,7 @@ describe("the Work page's held report", () => {
     expect(box.maxLength).toBe(4000);
     // as shown
     await act(async () => { button(root, "Post report")!.click(); });
-    expect(workAct).toHaveBeenLastCalledWith("post", "t1", report);
+    expect(workAct).toHaveBeenLastCalledWith("post", "t1", report, { run: "run_1", hash: "x" });
     // edited by the owner first
     const edited = "Checked: the notes are fine.";
     await act(async () => {
@@ -81,7 +168,7 @@ describe("the Work page's held report", () => {
       box.dispatchEvent(new Event("input", { bubbles: true }));
     });
     await act(async () => { button(root, "Post report")!.click(); });
-    expect(workAct).toHaveBeenLastCalledWith("post", "t1", edited);
+    expect(workAct).toHaveBeenLastCalledWith("post", "t1", edited, { run: "run_1", hash: "x" });
   });
 
   it("offers no Post report for a report it cannot show (it is on another device, or no longer the one waiting)", () => {
@@ -145,4 +232,32 @@ describe("Bot Studio's work rules", () => {
     expect(setBotWorkRules).toHaveBeenLastCalledWith("b1", expect.objectContaining({ rows: expect.objectContaining({ federated: { start: "start", results: "post" } }) }), { confirm: true });
     expect(root.querySelector("[role=alert]")).toBeNull();
   });
+});
+
+it("keeps edited held report text private when a same-text replacement run arrives", async () => {
+  const original = task();
+  const { root, workAct, recover } = page(original, "Same report text");
+  await act(async () => {
+    const box = root.querySelector("textarea")!;
+    box.value = "My unpublished change";
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const replacement = task({ work: { ...original.work!, held: { run: "run_2", hash: "x" } } });
+  recover(replacement, "Same report text");
+  expect(root.querySelector("textarea")?.value).toBe("Same report text");
+  expect(root.querySelector<HTMLTextAreaElement>('textarea[id$="-private"]')?.value).toBe("My unpublished change");
+  expect(button(root, "Post report")?.disabled).toBe(true);
+  expect(workAct).not.toHaveBeenCalled();
+  await act(async () => { button(root, "Review current report")!.click(); });
+  expect(workAct).not.toHaveBeenCalled();
+  expect(root.querySelector<HTMLTextAreaElement>('textarea[id$="-private"]')?.value).toBe("My unpublished change");
+  await act(async () => { button(root, "Post report")!.click(); });
+  expect(workAct.mock.calls).toEqual([["post", "t1", "Same report text", { run: "run_2", hash: "x" }]]);
+});
+
+it("sends one reviewed report when Post is clicked twice before repaint", async () => {
+  const { root, workAct } = page(task(), "Reviewed report");
+  const post = button(root, "Post report")!;
+  await act(async () => { post.click(); post.click(); });
+  expect(workAct.mock.calls).toEqual([["post", "t1", "Reviewed report", { run: "run_1", hash: "x" }]]);
 });

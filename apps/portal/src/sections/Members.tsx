@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, IconButton, Segmented, Select, Table, TextArea, ago } from "@mini/kit";
 import * as api from "../portal";
 import { Async, CopyButton, EmptyState, Note, Page, SearchBox, StatusPill, Who, confirmDialog, run, useBusy, useDebounced, useResource, useWidth, PageHead } from "../kitx";
@@ -14,6 +14,7 @@ import { inviteBatchJournal, type InviteBatch } from "../inviteBatchJournal";
 /** What a restore brings back, said the same way in the confirmation, the toast, the Removed tab and the success message. */
 const RESTORE_SCOPE = "Restoring brings back their membership and role only. Workspace and project seats, devices and the reporting line do not come back, and they sign in again.";
 const INVITE_ROLES = ORG_ROLES.filter((r) => r !== "owner");
+const memberLabel = ({ name, email }: Member) => name && email && name !== email ? `${name} (${email})` : name || email;
 
 export type Tab = "active" | "invited" | "removed" | "reviews";
 /** The tab named in the page location, or Members when it names none we have. */
@@ -59,10 +60,43 @@ export function Members() {
     error: waiting ? null : members.error };
   const page = list.data;
   const rows = page?.rows ?? [];
-  const inv = useResource(() => api.invites(org), [org], !manage);
+  const reviewKey = JSON.stringify([pageKey, s.me.user.id, manage]);
+  const memberReview = useRef<{ controller: AbortController; key: string; member: Member } | null>(null);
+  const currentReview = useRef({ key: reviewKey, rows });
+  currentReview.current = { key: reviewKey, rows };
+  const canSubmitMemberReview = (review: NonNullable<typeof memberReview.current>) => {
+    const current = currentReview.current;
+    return current.key === review.key && current.rows.some(row =>
+      row.userId === review.member.userId && row.role === review.member.role && row.status === review.member.status
+      && row.name === review.member.name && row.email === review.member.email);
+  };
+  useLayoutEffect(() => () => { memberReview.current?.controller.abort(); }, []);
+  useLayoutEffect(() => {
+    const review = memberReview.current;
+    if (review && !canSubmitMemberReview(review)) review.controller.abort();
+  }, [reviewKey, rows]);
+  const inviteScope = JSON.stringify([s.account, org, s.me.user.id, manage]);
+  const inviteScopeRef = useRef({ key: inviteScope });
+  if (inviteScopeRef.current.key !== inviteScope) inviteScopeRef.current = { key: inviteScope };
+  const inviteGeneration = inviteScopeRef.current;
+  const invitations = useResource(async () => ({ generation: inviteGeneration, rows: await api.invites(org) }), [inviteGeneration], !manage, ["members"]);
+  const inv = { ...invitations, data: invitations.data?.generation === inviteGeneration ? invitations.data : undefined };
+  const inviteReview = useRef<{ controller: AbortController; generation: typeof inviteGeneration; invite: Invite } | null>(null);
+  const currentInvites = useRef({ generation: inviteGeneration, rows: inv.data?.rows, tab });
+  currentInvites.current = { generation: inviteGeneration, rows: inv.data?.rows, tab };
+  const canRevoke = (review: NonNullable<typeof inviteReview.current>) => {
+    const current = currentInvites.current;
+    return current.tab === "invited" && current.generation === review.generation && current.rows?.some(i =>
+      i.id === review.invite.id && i.email === review.invite.email && i.state === "pending");
+  };
+  useLayoutEffect(() => () => { inviteReview.current?.controller.abort(); }, []);
+  useLayoutEffect(() => {
+    const review = inviteReview.current;
+    if (review && !canRevoke(review)) review.controller.abort();
+  }, [inviteGeneration, inv.data, tab]);
   useEffect(() => { if (s.nav.params.invite === "1") setInviting(true); }, [s.nav.params.invite]);
 
-  const pendingInvites = (inv.data ?? []).filter((i) => i.state === "pending");
+  const pendingInvites = (inv.data?.rows ?? []).filter((i) => i.state === "pending");
   const refresh = async () => {
     await Promise.all([(tab === "active" || removedTab) && !waiting ? list.reload() : undefined, inv.reload(), s.refreshBadges()]);
   };
@@ -82,27 +116,45 @@ export function Members() {
     return ok;
   };
 
+  const confirmMember = async (member: Member, options: Omit<Parameters<typeof confirmDialog>[0], "signal">) => {
+    const review = { controller: new AbortController(), key: reviewKey, member };
+    if (!canSubmitMemberReview(review)) return false;
+    memberReview.current?.controller.abort();
+    memberReview.current = review;
+    const confirmed = await confirmDialog({ ...options, signal: review.controller.signal });
+    if (memberReview.current !== review) return false;
+    memberReview.current = null;
+    return confirmed && !review.controller.signal.aborted && canSubmitMemberReview(review);
+  };
+
   const changeRole = async (m: Member, next: string) => {
     if (next === m.role) return;
-    if ((m.role === "owner" || next === "owner") && !(await confirmDialog({ title: `Change ${m.name}'s role to ${ROLE_LABEL[next as OrgRole] ?? next}?`, body: next === "owner" ? "Owners have full control of the organisation." : "They lose owner rights straight away.", confirmLabel: "Change role", danger: false }))) return;
+    if ((m.role === "owner" || next === "owner") && !(await confirmMember(m, { title: `Change ${memberLabel(m)}'s role to ${ROLE_LABEL[next as OrgRole] ?? next}?`, body: next === "owner" ? "Owners have full control of the organisation." : "They lose owner rights straight away.", confirmLabel: "Change role", danger: false }))) return;
     await wrap(() => run({ done: `${m.name} is now ${ROLE_LABEL[next as OrgRole] ?? next}` }, () => api.setMemberRole(org, m.userId, next), refresh));
   };
 
   const roleCell = (m: Member) => manage && m.status === "active" && m.userId !== s.me.user.id
-    ? <Select label="" value={m.role as string} disabled={busy} options={ORG_ROLES.map((r) => ({ value: r, label: ROLE_LABEL[r] }))} onChange={(r) => changeRole(m, r)} />
+    ? <Select ariaLabel={`Role for ${memberLabel(m)}`} value={m.role as string} disabled={busy} options={ORG_ROLES.map((r) => ({ value: r, label: ROLE_LABEL[r] }))} onChange={(r) => changeRole(m, r)} />
     : <span>{ROLE_LABEL[m.role as OrgRole] ?? m.role}{m.userId === s.me.user.id ? <span class="muted"> · you</span> : ""}</span>;
   const actions = (m: Member) => m.userId === s.me.user.id ? null : (
     <span style={{ display: "inline-flex", gap: "var(--sp-1)" }}>
       {m.status === "active" && <Button size="sm" onClick={() => setOffboard(m)}>Offboard</Button>}
       <IconButton icon="trash" label={`Remove ${m.name}`} onClick={async () => {
-        if (!(await confirmDialog({ title: `Remove ${m.name} now?`, body: "They lose access straight away. For 30 days you can restore them from the Removed tab. Restoring brings back their membership and role only. Workspace and project seats, sign-ins, devices and the reporting line do not come back. To move their work to someone first, use Offboard instead.", confirmLabel: "Remove now" }))) return;
+        if (!(await confirmMember(m, { title: `Remove ${memberLabel(m)} now?`, body: "They lose access straight away. For 30 days you can restore them from the Removed tab. Restoring brings back their membership and role only. Workspace and project seats, sign-ins, devices and the reporting line do not come back. To move their work to someone first, use Offboard instead.", confirmLabel: "Remove now" }))) return;
         await run({ done: `${m.name} removed. Undo brings back their membership and role only.`, undo: { label: "Undo", run: () => restore(m) } }, () => api.removeMember(org, m.userId), refresh);
       }} />
     </span>);
   const daysLeftText = (m: Member) => m.daysLeft === undefined ? "" : m.daysLeft === 1 ? "1 day left" : `${m.daysLeft} days left`;
   const restoreButton = (m: Member) => <Button size="sm" disabled={busy} onClick={() => wrap(() => restore(m))}>Restore</Button>;
   const revokeButton = (i: Invite) => i.state === "pending" ? <Button size="sm" kind="danger" onClick={async () => {
-    if (!(await confirmDialog({ title: `Revoke the invitation for ${i.email}?`, body: "The link stops working immediately.", confirmLabel: "Revoke invite" }))) return;
+    const review = { controller: new AbortController(), generation: inviteGeneration, invite: i };
+    if (!canRevoke(review)) return;
+    inviteReview.current?.controller.abort();
+    inviteReview.current = review;
+    const confirmed = await confirmDialog({ signal: review.controller.signal, title: `Revoke the invitation for ${i.email}?`, body: "The link stops working immediately.", confirmLabel: "Revoke invite" });
+    if (inviteReview.current !== review) return;
+    inviteReview.current = null;
+    if (!confirmed || review.controller.signal.aborted || !canRevoke(review)) return;
     await run({ done: `Invitation for ${i.email} revoked` }, () => api.revokeInvite(org, i.id), refresh);
   }}>Revoke</Button> : null;
 
@@ -115,7 +167,7 @@ export function Members() {
         {manage && <Segmented label="Members, invitations, removed people or access reviews" value={tab} onChange={pickTab} items={[{ value: "active", label: "Members" }, { value: "invited", label: <>Invited{pendingInvites.length > 0 && <span class="num muted"> {pendingInvites.length}</span>}</> }, { value: "removed", label: "Removed" }, { value: "reviews", label: width > 0 && width < 420 ? "Reviews" : "Access reviews" }]} />}
         {tab === "active" && <>
           <SearchBox value={q} onInput={setQ} placeholder="Search by name or email" />
-          <Select label="" width={160} value={role} options={[{ value: "", label: "All roles" }, ...ORG_ROLES.map((r) => ({ value: r, label: ROLE_LABEL[r] }))]} onChange={setRole} />
+          <Select ariaLabel="Filter members by role" width={160} value={role} options={[{ value: "", label: "All roles" }, ...ORG_ROLES.map((r) => ({ value: r, label: ROLE_LABEL[r] }))]} onChange={setRole} />
           <IconButton icon="info" label="What each role can do" pressed={roleHelp} expanded={roleHelp} onClick={() => setRoleHelp(!roleHelp)} />
         </>}
       </div>
@@ -172,8 +224,8 @@ export function Members() {
           )}
         </Async>
       ) : (
-        <Async res={inv} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="mail" title="No invitations" sub="People you invite show up here until they join." action={<Button kind="primary" onClick={() => setInviting(true)}>Invite people</Button>} />}>
-          {(rowsI) => (
+        <Async res={inv} isEmpty={(d) => d.rows.length === 0} empty={<EmptyState icon="mail" title="No invitations" sub="People you invite show up here until they join." action={<Button kind="primary" onClick={() => setInviting(true)}>Invite people</Button>} />}>
+          {({ rows: rowsI }) => (
             <Table rows={rowsI} label="Invitations" columns={narrow ? [
               { key: "email", title: "Email", render: (i: Invite) => (
                 <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", minWidth: 0, padding: "var(--sp-05) 0" }}>
@@ -303,6 +355,7 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
     && row.role === reviewed.role && sameIds(row.workspaceIds, reviewed.workspaceIds) && sameIds(row.projectIds, reviewed.projectIds);
 
   const commit = (text = draft) => {
+    if (running.current) return;
     const r = parseEmails(text, emails);
     if (r.emails.length) setEmails((e) => [...e, ...r.emails]);
     setBad(r.invalid);
@@ -510,11 +563,13 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
     {sendError && <p role="status">{sendError}</p>}
   </>;
   if (attempts) {
+    const batchSize = batch.current?.entries.length ?? attempts.length;
     const hasLink = attempts.some(entry => entry.issued?.token && entry.issued.url);
     const hasCodeOnly = attempts.some(entry => entry.issued?.token && !entry.issued.url);
     return (
       <Dialog title="Invitation status" sub="Codes are shown once. Check an uncertain invitation without sending it again." width={620} onClose={close}
         footer={<><Button disabled={busy} onClick={() => void forget(batch.current, true)}>Forget and close</Button><Button kind="primary" disabled={busy} onClick={close}>Done</Button></>}>
+        {batchSize > 1 && <p class="hint" role="status">Processed {attempts.length} of {batchSize} recipients.</p>}
         {attempts.map((entry) => {
           const c = entry.issued;
           const email = entry.reviewed.email;
@@ -556,8 +611,8 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
       <div>
         <label class="lbl" for="invite-emails">People</label>
         <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-15)", padding: "var(--sp-15)", borderRadius: "var(--r-md)", background: "var(--field)", boxShadow: bad.length ? "0 0 0 1.5px var(--danger)" : "var(--pill-shadow)" }}>
-          {emails.map((e) => <span key={e} class="chip">{e}<button type="button" aria-label={`Remove ${e}`} class="portal-chip-x" onClick={() => setEmails(emails.filter((x) => x !== e))}>×</button></span>)}
-          <input id="invite-emails" style={{ flex: 1, minWidth: 180, border: 0, background: "transparent", outline: "none", fontSize: "var(--fs-body)", height: 24 }} placeholder={emails.length ? "" : "Add email or paste a list"} value={draft}
+          {emails.map((e) => <span key={e} class="chip">{e}<button type="button" aria-label={`Remove ${e}`} disabled={busy} class="portal-chip-x" onClick={() => setEmails(emails.filter((x) => x !== e))}>×</button></span>)}
+          <input id="invite-emails" disabled={busy} style={{ flex: 1, minWidth: 180, border: 0, background: "transparent", outline: "none", fontSize: "var(--fs-body)", height: 24 }} placeholder={emails.length ? "" : "Add email or paste a list"} value={draft}
             onInput={(e) => { const v = (e.target as HTMLInputElement).value; if (/[\s,;]$/.test(v) || v.includes("\n")) commit(v); else setDraft(v); }}
             onPaste={(e) => { const t = e.clipboardData?.getData("text") ?? ""; if (/[\s,;]/.test(t.trim())) { e.preventDefault(); commit(`${draft} ${t}`); } }}
             onBlur={() => draft.trim() && commit()}
@@ -570,7 +625,7 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
         <legend class="lbl" style={{ padding: 0 }}>Role</legend>
         <div class="portal-rolecards">
           {INVITE_ROLES.map((r) => (
-            <button key={r} type="button" class="portal-cardbtn" aria-pressed={role === r} onClick={() => setRole(r)}>
+            <button key={r} type="button" class="portal-cardbtn" disabled={busy} aria-pressed={role === r} onClick={() => setRole(r)}>
               <b>{ROLE_LABEL[r]}</b>
               <span class="muted">{ROLE_BLURB[r]}</span>
             </button>
@@ -578,22 +633,22 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
         </div>
       </fieldset>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--sp-35)" }}>
-        <Select label="Invite expires" value={days} options={EXPIRY} onChange={setDays} />
+        <Select label="Invite expires" disabled={busy} value={days} options={EXPIRY} onChange={setDays} />
       </div>
       <div>
         <div class="lbl">Workspaces</div>
         {wsRes.loading && !wsRes.data ? <div class="muted" style={{ fontSize: 12.5 }}>Loading workspaces…</div> : wsRes.error ? <div class="hint" style={{ color: "var(--danger-ink)" }}>{plainReason(wsRes.error)}</div> : wsList.length === 0 ? <div class="muted" style={{ fontSize: 12.5 }}>No workspaces yet. They join the organisation only.</div> : (
-          <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2) 18px" }}>{wsList.map((w) => <Checkbox key={w.id} checked={wsIds.includes(bare(w.id))} label={w.name} onChange={(on) => setWsIds(on ? [...wsIds, bare(w.id)] : wsIds.filter((x) => x !== bare(w.id)))} />)}</div>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2) 18px" }}>{wsList.map((w) => <Checkbox key={w.id} disabled={busy} checked={wsIds.includes(bare(w.id))} label={w.name} onChange={(on) => setWsIds(on ? [...wsIds, bare(w.id)] : wsIds.filter((x) => x !== bare(w.id)))} />)}</div>
         )}
       </div>
       {offered.length > 0 && (
         <div>
           <div class="lbl">Projects</div>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2) 18px" }}>{offered.map((p) => <Checkbox key={p.id} checked={chosen.includes(p.id)} label={p.name} sub={wsIds.length > 1 ? p.ws : undefined} onChange={(on) => setProjectIds(on ? [...chosen, p.id] : chosen.filter((x) => x !== p.id))} />)}</div>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2) 18px" }}>{offered.map((p) => <Checkbox key={p.id} disabled={busy} checked={chosen.includes(p.id)} label={p.name} sub={wsIds.length > 1 ? p.ws : undefined} onChange={(on) => setProjectIds(on ? [...chosen, p.id] : chosen.filter((x) => x !== p.id))} />)}</div>
           <div class="hint">They join the projects you tick as a member when they accept.</div>
         </div>
       )}
-      <TextArea label="Message (optional)" rows={2} value={message} onInput={setMessage} placeholder="Welcome to the team. Start with the handbook." />
+      <TextArea label="Message (optional)" disabled={busy} rows={2} value={message} onInput={setMessage} placeholder="Welcome to the team. Start with the handbook." />
     </Dialog>
   );
 }

@@ -178,6 +178,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const [openId, setOpenId] = useState<string | null>(null);
   const presenceRoom = useBoardPresence(!personal, openId);
   const [adding, setAdding] = useState<string | null>(null);
+  const quickAddFlight = useRef(false);
   const [drag, setDrag] = useState<{ id: string } | null>(null);
   const [dropAt, setDropAt] = useState<{ column: string; index: number } | null>(null);
   const [fieldFilter, setFieldFilter] = useState<{ id: string; value: string } | null>(null);
@@ -357,7 +358,16 @@ export function Board({ ctx }: { ctx: Ctx }) {
     return () => { off = true; };
   }, [prefs, ctx.project]);
   const savePrefs = (v: ViewMode, s: Sort | null) => { if (prefsLoaded.current) void prefs.set(prefsKey(ctx), { view: v, sort: s }).catch(() => {}); };
-  const chooseView = (v: ViewMode) => { setView(v); savePrefs(v, sort); };
+  const keepPendingAdd = () => {
+    if (!quickAddFlight.current) return false;
+    say("Wait for the task creation to finish before switching.");
+    return true;
+  };
+  const startAdding = (column: string) => { if (!keepPendingAdd()) setAdding(column); };
+  const chooseView = (v: ViewMode) => {
+    if (v === view || keepPendingAdd()) return;
+    setView(v); savePrefs(v, sort);
+  };
   const chooseSort = (key: string) => { const s = nextSort(sort, key); setSort(s); savePrefs(view, s); };
 
   // a task named in the view params (from My tasks) opens its sheet once the board is there
@@ -560,18 +570,21 @@ export function Board({ ctx }: { ctx: Ctx }) {
   // ---- adding
   const quickAdd = async (column: string, title: string, values: FieldValues): Promise<boolean> => {
     const t = title.trim();
-    if (!t) return false;
+    if (!t || quickAddFlight.current) return false;
     if (column === reviewWorkflow?.doneColumn) { mini.ui.toast("Create this task outside Done so it can be reviewed."); return false; }
     const fields = fieldsPatch(shownDefs, {}, values);
     // while a task list is filtered by a field value, a new task gets that value so it does not vanish from the view
     if (ffDef && fieldFilter?.value && fieldFilter.value !== "none" && !(ffDef.id in fields) && (ffDef.type === "select" || ffDef.type === "person" || ffDef.type === "agent")) fields[ffDef.id] = fieldFilter.value;
     // …and while the list is filtered by a milestone, a new task joins it for the same reason
     const milestoneId = effMs && effMs !== "none" ? effMs : undefined;
-    const made = await write(() => api.createTask({ title: t, column, assignee: filter === "me" && meId ? userAddress(meId) ?? undefined : undefined, fields: Object.keys(fields).length ? fields : undefined, milestoneId }));
-    if (!made) return false;
-    setData((d) => (d ? { ...d, tasks: [...d.tasks, made] } : d));
-    void sync(true);
-    return true;
+    quickAddFlight.current = true;
+    try {
+      const made = await write(() => api.createTask({ title: t, column, assignee: filter === "me" && meId ? userAddress(meId) ?? undefined : undefined, fields: Object.keys(fields).length ? fields : undefined, milestoneId }));
+      if (!made || liveBoardApi.current !== api) return false;
+      setData((d) => (d ? { ...d, tasks: [...d.tasks, made] } : d));
+      void sync(true);
+      return true;
+    } finally { quickAddFlight.current = false; }
   };
 
   // ---- moving
@@ -808,7 +821,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const act = useRef<(i: string) => void>(() => {});
   act.current = (intent) => {
     if (intent === "search") { searchRef.current?.focus(); searchRef.current?.select(); }
-    else if (intent === "create") setAdding(firstAddColumn);
+    else if (intent === "create") startAdding(firstAddColumn);
     else if (intent === "view") chooseView(nextView(view));
     else if (intent === "undo") undoMove();
     else if (intent === "help") setHelpOpen(true);
@@ -856,7 +869,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const empty = !!data && tasks.length === 0 && adding === null;
   const embedded = inShell();
   const headSub = personal ? <span class="tb-personal"><Pill icon="laptop">Personal board · On this device</Pill></span> : subtitle || (error ? undefined : <Skeleton width={150} height={11} />);
-  const headRight = can.write ? <Button kind="primary" icon="plus" onClick={() => setAdding(firstAddColumn)}>New task</Button> : data ? <Pill icon="lock">View only</Pill> : undefined;
+  const headRight = can.write ? <Button kind="primary" icon="plus" onClick={() => startAdding(firstAddColumn)}>New task</Button> : data ? <Pill icon="lock">View only</Pill> : undefined;
 
   return (
     <div class={`tb mini-root${embedded ? " embedded" : ""}`}>
@@ -972,7 +985,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       {data && empty && (
         <div class="tb-empty">
           <Empty icon="kanban" title="No tasks yet" sub={personal ? "Your personal board is empty. Add a task: it stays on this device, and the Agent can pick it up." : can.write ? "Add the first task for your team. Anyone in this workspace can pick it up, and so can an agent." : "Nothing has been added to this board yet."}
-            action={can.write ? <Button kind="primary" icon="plus" onClick={() => setAdding(firstAddColumn)}>New task</Button> : undefined} />
+            action={can.write ? <Button kind="primary" icon="plus" onClick={() => startAdding(firstAddColumn)}>New task</Button> : undefined} />
         </div>
       )}
 
@@ -993,7 +1006,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
             <ColumnView key={c.id} column={c} tasks={groups[c.id] ?? []} total={(totalByColumn[c.id] ?? []).length}
               heads={heads} cardDefs={cardDefs} people={people} msTitles={msTitles} personal={personal} requiredDefs={requiredDefs} agents={allAgents} meId={meId}
               filtered={filtering} today={today} selected={openId} drag={drag} dropIndex={dropAt?.column === c.id ? dropAt.index : null}
-              canWrite={can.write} allowAdd={c.id !== reviewWorkflow?.doneColumn} adding={adding === c.id} onAdd={() => setAdding(c.id)} onCloseAdd={() => setAdding(null)} onQuickAdd={(t, v) => quickAdd(c.id, t, v)}
+              canWrite={can.write} allowAdd={c.id !== reviewWorkflow?.doneColumn} adding={adding === c.id} onAdd={() => startAdding(c.id)} onCloseAdd={() => setAdding(null)} onQuickAdd={(t, v) => quickAdd(c.id, t, v)}
               onOpen={(t) => setOpenId(t.id)} onRun={onRun} onDragStart={startDrag} onDragEnd={endDrag} onDragOver={(e) => overColumn(e, c.id)} onDrop={(e) => dropOn(e, c.id)} onKey={onKeyMove} />
           ))}
         </div>
@@ -1208,22 +1221,37 @@ function QuickAdd({ column, defs, people, agents, meId, onSubmit, onClose }: {
   const [text, setText] = useState("");
   const [values, setValues] = useState<FieldValues>({});
   const [sending, setSending] = useState(false);
+  const submitting = useRef(false);
   const ref = useRef<HTMLInputElement>(null);
   useEffect(() => { ref.current?.focus(); ref.current?.scrollIntoView({ block: "nearest" }); }, []);
   const missing = missingRequired(defs, values);
   const ready = !!text.trim() && missing.length === 0;
   const submit = async () => {
-    if (!ready || sending) return;
+    if (!ready || submitting.current) return;
+    submitting.current = true;
     setSending(true);
-    const ok = await onSubmit(text, values);
-    setSending(false);
-    if (ok) { setText(""); setValues({}); ref.current?.focus(); }
+    try {
+      if (await onSubmit(text, values)) {
+        setText(""); setValues({});
+        const input = ref.current;
+        const focus = document.activeElement;
+        if (input && (focus === document.body || input.parentElement?.contains(focus))) input.focus();
+      }
+    } finally {
+      submitting.current = false;
+      setSending(false);
+    }
   };
+  const close = () => { if (!submitting.current) onClose(); };
   return (
     <div class="quick">
-      <input ref={ref} class="inp" value={text} aria-label={`New task in ${column}`} placeholder="Task title" maxLength={200} disabled={sending}
-        onInput={(e) => setText((e.target as HTMLInputElement).value)}
-        onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void submit(); } else if (e.key === "Escape") { e.stopPropagation(); onClose(); } }} />
+      <input ref={ref} class="inp" value={text} aria-label={`New task in ${column}`} placeholder="Task title" maxLength={200} readOnly={sending} aria-busy={sending}
+        onInput={(e) => { if (!submitting.current) setText(e.currentTarget.value); }}
+        onKeyDown={(e) => {
+          if (e.isComposing || e.keyCode === 229) return;
+          if (e.key === "Enter") { e.preventDefault(); if (!e.repeat) void submit(); }
+          else if (e.key === "Escape") { e.stopPropagation(); close(); }
+        }} />
       {defs.map((d) => {
         const id = `qa-${column}-${d.id}`.replace(/\s+/g, "_");
         return (
@@ -1235,7 +1263,7 @@ function QuickAdd({ column, defs, people, agents, meId, onSubmit, onClose }: {
       })}
       <div class="quick-actions">
         <Button kind="primary" size="sm" onClick={() => void submit()} disabled={!ready || sending} label={missing.length ? `Fill in ${missing.map((m) => m.name).join(", ")} first` : undefined}>Add task</Button>
-        <Button size="sm" kind="ghost" onClick={onClose}>Done</Button>
+        <Button size="sm" kind="ghost" disabled={sending} onClick={close}>Done</Button>
       </div>
     </div>
   );

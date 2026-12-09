@@ -1,0 +1,594 @@
+#!/usr/bin/env python3
+"""Generate build-data.js and BUILD.md: every vision flow against shipped Mini.
+
+Reads the 640 flows in flows-data.js (itself generated from FLOWS.md) and the
+vision-vs-shipped reports in ../mini-vision-gap/*.md, gives every flow one ship
+status, and ranks the next build queue. Run from anywhere, no arguments:
+
+    python3 docs/design/mini-vision/gen-build-data.py
+
+Nothing here judges the code itself: every status is copied from a report, and
+the report (and its own evidence label) travels with the row.
+"""
+import json, os, re, sys
+from collections import Counter, OrderedDict
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+GAP = os.path.normpath(os.path.join(HERE, '..', 'mini-vision-gap'))
+BRANCH = 'claude/project-thread-95n8c5'
+LABS_BRANCH = 'claude/project-thread-ho08o6'
+BUILDING = ('Merged to main (PR 7, from branch %s): shipped on the TypeScript side, opt-in. '
+            'The Rust host half of Trust is being built separately on its own branch.' % BRANCH)
+LABS = 'Built behind Labs on %s (first step)' % LABS_BRANCH
+
+# --------------------------------------------------------------------------
+# Flows
+# --------------------------------------------------------------------------
+src = open(os.path.join(HERE, 'flows-data.js'), encoding='utf-8').read()
+FLOWS = json.loads(src[src.index('['):src.rindex(']') + 1])
+IDS = {f['id'] for f in FLOWS}
+assert len(FLOWS) == len(IDS) == 640, len(FLOWS)
+
+PAGES = OrderedDict([
+    ('shell.html', 'Shell'), ('sidebar.html', 'Sidebar'), ('start.html', 'Start'),
+    ('agent.html', 'Agent'), ('command.html', 'Command'), ('browse.html', 'Browse'),
+    ('apps.html', 'Apps'), ('portal.html', 'Portal'), ('settings.html', 'Settings'),
+])
+
+# --------------------------------------------------------------------------
+# Reports, in precedence order: the first report that gives a flow a real
+# status wins. The two shallow first passes come last, as fallbacks.
+# 'light' marks a report that says, in its own read-first note, that its
+# evidence is thin; 'quote' is that note, verbatim.
+# --------------------------------------------------------------------------
+SOURCES = [
+    dict(file='agent-flows-01-40.md', title='Agent flows 1 to 40, behaviour check', scope='AGT-01 to AGT-40',
+         light=False, quote='Evidence "read" = I read the vision frames and the shipped function.',
+         remark='AGT-31 to AGT-40 are marked "not checked" here, so those ten fall back to agent-trust.md.'),
+    dict(file='agent-flows-41-79.md', title='Agent flows 41 to 79, behaviour check', scope='AGT-41 to AGT-79',
+         light=False, quote='read (shallow) = I confirmed the component and its main controls by grep and a short read, but did not compare each state, label or step against the vision.',
+         remark='8 rows are "read (shallow)".'),
+    dict(file='apps.md', title='Apps slice', scope='apps.html (91 flows)',
+         light=True, quote='"Shipped" means the flow\'s headline steps were found. I did not run the app or check every sub-step, copy string or edge state. Shipped is therefore an upper bound.',
+         remark='Steps were located by targeted grep with file:line, not read end to end. Rows the report itself calls "Low confidence" are counted as Shipped (unverified) here.'),
+    dict(file='browse.md', title='Browse: engines, browser and work apps', scope='browse.html (107 flows)',
+         light=False, quote='Nothing was run. Status is from reading code only.',
+         remark='After its third pass all 107 flow rows carry [evidence: read]. Its screen rows are thinner (string literals only).'),
+    dict(file='portal-flows-checked.md', title='Portal flows, code-checked', scope='92 of the 99 portal.html flows',
+         light=False, quote='"read (shallow)" means only the component header and key handlers were read.',
+         remark='Leaves out LIB-12, LIB-18, LIB-25, PTL-18, PTL-23, PTL-37 and PTL-39; those come from portal.md.'),
+    dict(file='settings-looks.md', title='Settings, looks, themes and customisation', scope='settings.html (104 flows)',
+         light=False, quote='Evidence: read = I opened the code and read the logic; name-only = I only matched names/headers.',
+         remark='17 rows are name-only, and none of those is marked Shipped.'),
+    dict(file='shell-sidebar.md', title='Shell and sidebar (third pass)', scope='shell.html and sidebar.html (67 flows)',
+         light=False, quote='V = I opened the shipped file and confirmed the behaviour named.',
+         remark='Third pass: all 67 rows read; the four Missing rows rest on behaviour searches.'),
+    dict(file='start-command.md', title='Start and Command', scope='start.html and command.html (93 flows)',
+         light=False, quote='A name-only row is never called Shipped.',
+         remark='Does not draw NTF-08, NTF-11, VOI-08, VOI-17 or VOI-18; settings-looks.md and the portal reports cover them.'),
+    dict(file='agent-trust.md', title='Agent and trust (first pass)', scope='agent.html (79 flows), fallback only',
+         light=True, quote='Shipped* means "a component exists at the vision\'s own named path and does the same job by name"; I did not confirm each state, key and motion. Treat every Shipped* as INFERENCE, not VERIFIED.',
+         remark='Used only for AGT-31 to AGT-40, which the behaviour check did not reach.'),
+    dict(file='portal.md', title='Portal, Library, Builder (first pass)', scope='portal.html (99 flows), fallback only',
+         light=True, quote='Only 7 of the 99 flows were checked by reading code (rows marked "(read)").',
+         remark='Used only for the 7 rows portal-flows-checked.md leaves out; LIB-25 stays Undetermined.'),
+]
+SRC_INDEX = {s['file']: i for i, s in enumerate(SOURCES)}
+
+APP_PREFIX = ('NOTES', 'TEAM', 'SCHED', 'CHECK', 'FOCUS', 'DASH', 'CAP', 'CANVAS', 'CREATE', 'MOLD', 'SYSMON')
+ID_RE = re.compile(r'^(?:\*\*)?([A-Z][A-Z0-9]*(?:-[A-Z]+)?-\d{2})\b')
+
+def clean(text, limit):
+    t = text.replace('\\|', '|').replace('**', '').replace('`', '')
+    t = re.sub(r'\s+', ' ', t).strip()
+    if t in ('—', '-', '–'):
+        t = ''
+    if len(t) > limit:
+        cut = t[:limit].rsplit(' ', 1)[0].rstrip(',;:(')
+        t = cut + '…'
+    return t
+
+def ids_in_first_cell(cell, fname):
+    c = cell.strip()
+    m = re.match(r'^(?:\*\*)?APP-REMOTE-01 to -11', c)
+    if m:
+        return ['APP-REMOTE-%02d' % n for n in range(1, 12)]
+    if fname == 'agent-flows-41-79.md':
+        m = re.match(r'^(\d{2})\b', c)
+        if m:
+            return ['AGT-' + m.group(1)]
+    m = ID_RE.match(c)
+    if not m:
+        return []
+    fid = m.group(1)
+    if fid.split('-')[0] in APP_PREFIX:
+        fid = 'APP-' + fid
+    return [fid] if fid in IDS else []
+
+def norm_status(raw):
+    r = raw.replace('**', '').strip().lower()
+    if r.startswith('shipped*') or r.startswith('likely shipped') or r.startswith('present?'):
+        return 'unverified'
+    if r.startswith('shipped (read, keyboard only)'):
+        return 'unverified'
+    if r.startswith('shipped') or r == 's' or r.startswith('s (') or r.startswith('s '):
+        return 'shipped'
+    if r.startswith('partial') or r == 'p' or r.startswith('p (') or r.startswith('p '):
+        return 'partial'
+    if r.startswith('missing') or r == 'm' or r.startswith('m (') or r.startswith('m '):
+        return 'missing'
+    return 'none'   # not checked, undetermined, possible gap, …
+
+def norm_evidence(fname, ev_cell, raw, note, status):
+    e = (ev_cell or '').strip().lower()
+    if e:
+        if e.startswith('read (shallow)'):
+            return 'shallow'
+        if e.startswith('read'):
+            return 'read'
+        if e.startswith('name'):
+            return 'name'
+        return 'none'
+    rl, nl = raw.lower(), note.lower()
+    if fname == 'apps.md':
+        return 'grep'
+    if fname == 'browse.md':
+        # pass 3 tagged all 107 flow rows [evidence: read]
+        m = re.search(r'\[evidence: ([^\]]+)\]', note)
+        return 'read' if (m is None or m.group(1).startswith('read')) else 'grep'
+    if fname == 'shell-sidebar.md':
+        if status == 'missing':
+            return 'search'
+        return 'read'
+    if fname == 'agent-trust.md':
+        return 'name' if status == 'unverified' else 'grep'
+    if fname == 'portal.md':
+        if 'keyboard only' in rl:
+            return 'shallow'
+        return 'read' if '(read' in rl else 'name'
+    return 'none'
+
+def parse_report(fname):
+    path = os.path.join(GAP, fname)
+    lines = open(path, encoding='utf-8').read().splitlines()
+    rows = OrderedDict()
+    hdr = None
+    for i, line in enumerate(lines):
+        if not line.startswith('|'):
+            if line.startswith('#'):
+                hdr = None        # a new section; blank lines inside a table keep its header
+            continue
+        if line.startswith('|---') or line.startswith('| ---'):
+            continue
+        cells = [c.strip() for c in line.replace('\\|', '\x00').strip().strip('|').split('|')]
+        cells = [c.replace('\x00', '\\|') for c in cells]
+        if i + 1 < len(lines) and re.match(r'^\|\s*:?-{3}', lines[i + 1]):
+            hdr = [c.lower() for c in cells]
+            continue
+        if not hdr:
+            continue
+        fids = ids_in_first_cell(cells[0], fname)
+        if not fids:
+            continue
+        col = lambda pred: next((j for j, h in enumerate(hdr) if pred(h)), None)
+        si = col(lambda h: 'status' in h)
+        if si is None or si >= len(cells):
+            continue
+        ni = col(lambda h: 'missing' in h or 'note' in h)
+        fi = col(lambda h: 'file' in h)
+        ei = col(lambda h: h == 'evidence')
+        raw = clean(cells[si], 70)
+        note = cells[ni] if ni is not None and ni < len(cells) else ''
+        refs = cells[fi] if fi is not None and fi < len(cells) else ''
+        ev_cell = cells[ei] if ei is not None and ei < len(cells) else ''
+        status = norm_status(cells[si])
+        if fname == 'apps.md' and status == 'shipped' and 'low confidence' in (note + refs).lower():
+            status = 'unverified'
+        ev = norm_evidence(fname, ev_cell, cells[si], note, status)
+        if status == 'shipped' and ev == 'name':
+            status = 'unverified'
+        note = re.sub(r'\s*\[evidence: [^\]]+\]\s*', ' ', note)
+        for fid in fids:
+            if fid in rows:
+                continue          # first table wins (the flow table comes first)
+            rows[fid] = dict(s=status, raw=raw, ev=ev, note=clean(note, 260), refs=clean(refs, 190), src=SRC_INDEX[fname])
+    return rows
+
+REPORT_ROWS = {s['file']: parse_report(s['file']) for s in SOURCES}
+
+# --------------------------------------------------------------------------
+# Closest full-window screen for a flow (curated; screens/ has no flow ids).
+# --------------------------------------------------------------------------
+SCREEN_PREFIX = [
+    ('APP-NOTES', '18-notes'), ('APP-FILES', '19-files'), ('APP-TERM', '20-terminal'), ('APP-TEAM', '21-teamboard'),
+    ('APP-SCHED', '22-schedule'), ('APP-DASH', '23-dashboard'), ('APP-SYSMON', '24-sysmon'), ('APP-CAP', '25-capital'),
+    ('APP-EDIT', '26-editor'), ('APP-VAULT', '35-vault'), ('APP-CANVAS', '39-canvas'), ('APP-CHECK', '40-checkin'),
+    ('APP-MOLD', '43-moldable'), ('APP-READER', '11-reader'), ('APP-FOCUS', '16-shutter'), ('SYN-0', '49-relay'),
+    ('SYN-10', '49-relay'), ('SYN-11', '49-relay'), ('A11Y', '89-access'),
+]
+SCREEN_IDS = {
+    '27-first-run': 'ONB-01', '51-onboarding': 'ONB-02 ONB-03 ONB-04 ONB-05 ONB-06 ONB-07 ONB-08 ONB-09 ONB-10 ONB-11 ONB-12 ONB-13 ONB-14 ONB-15 ONB-16 ONB-17',
+    '60-door': 'ACC-03 ACC-04 ACC-06', '59-seasons': 'ACC-22 ACC-23',
+    '10-browser': 'BRW-01 BRW-02 BRW-04 BRW-12 BRW-15', '11-reader': 'BRW-07', '42-history': 'BRW-18',
+    '76-extensions': 'BRW-19', '75-xray': 'BRW-20', '74-engine-lens': 'ENG-05 ENG-06 ENG-07',
+    '02-rooms': 'TAB-18', '84-lanes': 'TAB-19', '58-journal-tape': 'TAB-11 TAB-20 TAB-21', '57-gravity': 'TAB-04',
+    '01-home': 'SHL-02 SHL-03 SHL-04 TAB-16 TAB-17', '52-widgets': 'TAB-26 LIB-20 LIB-21 LIB-22',
+    '44-layout-picker': 'SHL-13 SHL-14 SHL-15', '45-share-layout': 'SHL-17 SHL-18 SHL-19', '54-rewind-desk': 'SHL-22',
+    '28-lock': 'SHL-29', '07-palette': 'SRC-01 SRC-02 SRC-03 SRC-05 SRC-06 SRC-07',
+    '32-inbox': 'NTF-02 NTF-10', '50-requests': 'NTF-03 NTF-04', '36-voice': 'VOI-01 VOI-02 VOI-03 VOI-04 VOI-06 VOI-07',
+    '53-menubar': 'VOI-12 VOI-13', '61-glance-lock': 'VOI-16', '86-one-glance': 'VOI-15',
+    '06-agent-chat': 'AGT-01 AGT-02 AGT-03', '03-approval': 'AGT-13', '04-trust-ledger': 'AGT-15 AGT-16', '64-leash': 'AGT-12',
+    '05-visible-hands': 'AGT-68', '65-replay': 'AGT-22', '68-notebook': 'AGT-26 AGT-27 AGT-28', '67-guests': 'AGT-53 AGT-54 AGT-55',
+    '37-recipes': 'AGT-62 AGT-63 AGT-64 AGT-65 AGT-67', '66-recipes-by-doing': 'AGT-66', '31-activity': 'AGT-56 AGT-72',
+    '69-channels': 'AGT-76', '77-copilot-terminal': 'APP-TERM-09',
+    '46-library': 'LIB-01 LIB-02', '47-install-flow': 'LIB-03 LIB-04 LIB-05 LIB-09', '29-launcher': 'LIB-17 LIB-18',
+    '38-builder': 'BLD-01 BLD-03 BLD-06', '15-dryrun': 'PTL-32', '34-portal-store': 'PTL-36',
+    '41-settings-general': 'SET-01 SET-02', '17-settings-look': 'SET-06 SET-10 SET-11', '33-quick-style': 'SET-13 SET-14 SET-15 SET-16 SET-17',
+    '83-hyper': 'SET-04 SET-05', '98-rehearsed-update': 'UPD-04 UPD-06',
+    '12-premended': 'STA-02 STA-03 STA-04 STA-05 STA-06 STA-07 STA-08 STA-09 STA-10 STA-11 STA-12 STA-14 STA-16 STA-17 STA-18 STA-20',
+}
+SCREEN_OF = {}
+for scr, ids in SCREEN_IDS.items():
+    for fid in ids.split():
+        assert fid in IDS, fid
+        SCREEN_OF.setdefault(fid, scr)
+def screen_for(fid):
+    if fid in SCREEN_OF:
+        return SCREEN_OF[fid]
+    for pre, scr in SCREEN_PREFIX:
+        if fid.startswith(pre + '-') or (pre.endswith('-0') and fid.startswith(pre)):
+            return scr
+    return ''
+SCREEN_FILES = {os.path.splitext(n)[0] for n in os.listdir(os.path.join(HERE, 'screens')) if re.match(r'\d\d-', n)}
+SCREEN_TITLES = {}
+for m in re.finditer(r'href="screens/(\d\d-[^".]+)\.html"><span class="n">\d+</span><b>(.*?)</b>',
+                     open(os.path.join(HERE, 'screens.html'), encoding='utf-8').read()):
+    SCREEN_TITLES[m.group(1)] = re.sub(r'<[^>]+>', '', m.group(2)).replace('&amp;', '&')
+
+# --------------------------------------------------------------------------
+# One status per flow
+# --------------------------------------------------------------------------
+STATUS_ORDER = ['shipped', 'unverified', 'partial', 'missing', 'none']
+LABEL = {'shipped': 'Shipped', 'unverified': 'Shipped (unverified)', 'partial': 'Partial', 'missing': 'Missing', 'none': 'Not assessed'}
+out_flows = OrderedDict()
+for f in FLOWS:
+    pick = None
+    for s in SOURCES:
+        r = REPORT_ROWS[s['file']].get(f['id'])
+        if not r:
+            continue
+        if pick is None:
+            pick = r
+        if r['s'] != 'none':
+            if pick is not r:
+                r = dict(r, fell=SOURCES[pick['src']]['file'])
+            pick = r
+            break
+    if pick is None:
+        pick = dict(s='none', raw='', ev='none', note='No report has a row for this flow.', refs='', src=-1)
+    row = dict(s=pick['s'], raw=pick['raw'], ev=pick['ev'], note=pick['note'], refs=pick['refs'], src=pick['src'])
+    if pick.get('fell'):
+        row['fell'] = pick['fell']
+    scr = screen_for(f['id'])
+    if scr:
+        assert scr in SCREEN_FILES, scr
+        row['scr'] = scr
+    out_flows[f['id']] = row
+
+PAGE_OF = {f['id']: f['page'] for f in FLOWS}
+def tally(ids):
+    c = Counter(out_flows[i]['s'] for i in ids)
+    return {k: c.get(k, 0) for k in STATUS_ORDER}
+TOTAL = tally(IDS)
+BY_PAGE = OrderedDict((p, tally([f['id'] for f in FLOWS if f['page'] == p])) for p in PAGES)
+NEW_IDS = [f['id'] for f in FLOWS if f['isNew']]
+EV_SHIPPED = Counter(out_flows[i]['ev'] for i in IDS if out_flows[i]['s'] == 'shipped')
+SRC_USED = Counter(out_flows[i]['src'] for i in IDS)
+assert sum(TOTAL.values()) == 640
+
+# --------------------------------------------------------------------------
+# Concepts: the build-first five and the next build queue.
+# Scores are CRITIQUE.md's (S surprise, U usefulness, F feasibility).
+# Each concept carries its own status in the reports ('ev'), cited, and the
+# flows that are its own surface. Gap = the concept's own status (Missing 1,
+# Partial 0.6, Shipped but unverified 0.2, Shipped 0), averaged with its
+# linked flows when it has them, the concept counting double.
+# --------------------------------------------------------------------------
+FACTOR = {'missing': 1.0, 'partial': 0.6, 'unverified': 0.2, 'shipped': 0.0}
+
+def concept_gap(c):
+    ce = [FACTOR[e[0]] for e in c.get('ev', []) if e[0] in FACTOR]
+    fl = [FACTOR[out_flows[i]['s']] for i in c.get('flows', []) if out_flows[i]['s'] in FACTOR]
+    cm = sum(ce) / len(ce) if ce else None
+    fm = sum(fl) / len(fl) if fl else None
+    if cm is not None and fm is not None:
+        return (2 * cm + fm) / 3
+    return cm if cm is not None else (fm if fm is not None else 0.0)
+
+FIRST = [
+    dict(n='Rooms, with Kin', href='rooms-spec.html', cost='M', building=True,
+         status='Merged to main (PR 7, from branch %s): shipped on the TypeScript side, opt-in; see ROOMS-BUILT.md' % BRANCH,
+         spec='ROOMS-SPEC.md (13 PR-sized steps)', flows=['TAB-18'],
+         ev=[('missing', 'Rooms: 0 of 26 spec requirements are covered by Rooms code; 7 have building blocks the spec reuses.', 'shell-sidebar.md §11'),
+             ('missing', 'Screen 02, Rooms and Kin: no rooms module, no Miniature, no kinOf, no Hallway.', 'shell-sidebar.md §8')]),
+    dict(n='One approval card + Trust ledger, with Earned leash', href='trust-spec.html', cost='M', building=True,
+         status='Merged to main (PR 7, from branch %s): shipped on the TypeScript side, opt-in; see TRUST-BUILT.md. The Rust host half of Trust is being built separately on its own branch' % BRANCH,
+         spec='TRUST-SPEC.md (15 PR-sized steps)', flows=['AGT-13', 'AGT-15', 'AGT-16', 'AGT-54', 'AGT-59'],
+         ev=[('partial', 'The card exists as RequestCard and the Requests page, without the four cells What / Where / Cost / Undo.', 'agent-trust.md §8'),
+             ('partial', 'Rules carry expiresAt in the host, but there is no ledger view of uses, last use or source, and no Strike.', 'agent-trust.md §8'),
+             ('missing', 'Earned leash: no clean-use counter, proposal card or ceilings (searches for cleanStreak, proposeRule, widen leash: no hits).', 'agent-trust.md §8')]),
+    dict(n='The bar knows the pane, with Pointer tail', href='command.html#bar', cost='L', building=False,
+         spec='command.html#bar, #pointer-tail', flows=['SRC-01', 'SRC-02', 'SRC-05', 'SRC-06', 'SRC-15', 'SRC-16', 'SRC-17', 'SRC-18'],
+         ev=[('partial', 'Screen 07: the palette is centred in the window, not anchored to the pane, and shows no preview of a verb\'s result.', 'start-command.md §3')]),
+    dict(n='Pre-mended', href='settings.html#premended', cost='M', building=False,
+         spec='settings.html#premended; settings-looks.md §7 slice 2',
+         flows=['STA-02', 'STA-03', 'STA-05', 'STA-07', 'STA-10', 'STA-11', 'STA-12', 'STA-14', 'STA-16', 'STA-17', 'STA-18', 'STA-20'],
+         ev=[('missing', 'No three-part error card in ui/kit; the shipped ErrorState is an icon, a title, one sentence and Try again. Nothing stages a fix.', 'settings-looks.md §3')]),
+    dict(n='What it can touch, with Dry-run the past', href='portal.html#touch', cost='M', building=False,
+         spec='portal.html#touch, #dryrun', flows=['LIB-03', 'LIB-04', 'LIB-05', 'LIB-09', 'BLD-02', 'PTL-32'],
+         ev=[('partial', 'capabilityInfo gives one sentence per capability, shown as a list: no lit map, no press-to-revoke.', 'portal.md §2b'),
+             ('partial', 'Policies have draft, diff and restore; the impact preview runs synthetic work orders, not 30 days of real history.', 'portal.md §2b')]),
+]
+
+QUEUE = [
+    dict(n='Stain: wash a stained recipient', href='moonshots.html#stain', S=4, U=5, F=3, top=1, size='L',
+         spec='moonshots.html#stain; CRITIQUE.md §8.2',
+         ev=[('missing', 'Screen 09: no origin tag on data; the agent has only a per-turn tainted boolean that picks a memory scope.', 'browse.md §8'),
+             ('missing', 'No stain on values, no wash with a contact, no Vouch step.', 'agent-trust.md §8 (name-only)')],
+         pr='Carry an origin on values: strings the browser wraps as untrusted (apps/browser/src/core/injection.ts) keep a tag through the agent guard (apps/agent/src/core/guard.ts) onto tool arguments, and a call that would send one raises a "stained" flag on the request. Tests only; the hatching on the approval card (merged) comes next.',
+         built=LABS + ': agent-side origin tracking (apps/agent/src/core/stain.ts) and a "stained" flag on the run step for calls that send page text out of Mini. Not yet shown on the approval card: the Rust host has to carry the flag on the request, and the card has to draw it.'),
+    dict(n='Kin: pull a thread', href='sidebar.html#kin', S=4, U=4, F=3, top=3, size='M',
+         spec='ROOMS-SPEC.md §3.8, open question 11', after='Rooms (merged)', flows=['TAB-18'],
+         ev=[('missing', 'SbEntry has no kin field and no app publishes one; needs a contract change in packages/types.', 'shell-sidebar.md §11 (3.8)')],
+         pr='Add an optional from: KinLink[] to SbEntry in packages/types and have the Browser publish "opened" from a tab\'s opener (the default in DECISIONS.md R11), with a contract test. "Show kin" in the sidebar is the next PR.',
+         built=LABS + ': from: KinLink[] on sidebar entries (sdk/types/sidebar.ts, contract cases in sdk/js/contract/sidebar-kin.cases.json); the Browser publishes "opened" from a tab\'s opener, and Rooms shows the kin mark and "Show kin". The Rust host\'s sidebar entry check still drops from, so it works only in tests until the host passes it through. Flow TAB-18 keeps its reported status.'),
+    dict(n='Change it by pointing', href='settings.html#point', S=4, U=4, F=3, top=4, size='L',
+         spec='settings.html#point; settings-looks.md §7 slice 10',
+         ev=[('missing', 'Shape by pointing: Missing; the layout editor\'s Inspector is numeric geometry.', 'settings-looks.md §5')],
+         pr='A part registry: each region in ui/shell/src/frame/layoutEdit/shellRegions.ts names the settings ids that style it, with a test that every id resolves in Settings search. The pointing overlay reads it in the next PR.',
+         built=LABS + ': the part registry (ui/shell/src/frame/layoutEdit/partRegistry.ts, with a test that every id resolves in Settings search) and the pointing overlay, opened from the palette command "Change it by pointing".'),
+    dict(n='Earned leash', href='agent.html#probation', S=4, U=4, F=3, top=5, size='M',
+         spec='TRUST-SPEC.md §6.12, steps 9b and 9c', after='the Trust ledger (merged on the TypeScript side; the Rust host half is being built)', flows=['AGT-12', 'AGT-15'],
+         ev=[('missing', 'None found: no clean-use counter, rewind-aware reset, proposal card or ceilings.', 'agent-trust.md §8')],
+         pr='The pure half of TRUST-SPEC step 9b on the TypeScript side: leashProposal and maxLeash in ui/shell/src/state/trustModel.ts with the spec\'s table (streak 2 gives none, 3 gives level 2, send and delete never pass 2, pay and install never propose).',
+         built=LABS + ': the pure model in ui/shell/src/state/leash.ts (streak per kind and place, maxLeash read off the Trust matrix, leashProposal, accept, decline and rewind) and the proposal card frame/LeashProposal.tsx. Kept out of trustModel.ts because the Trust branch is changing it; no Labs switch, because nothing shows until the card is wired into the ledger.'),
+    dict(n='Visible hands: grab to steer', href='agent.html#hands', S=4, U=4, F=3, top=2, size='M',
+         spec='agent.html#hands; screen 05', flows=['AGT-68', 'AGT-09'],
+         ev=[('partial', 'Browser only: an agent cursor, highlight and label, and a control bar with Pause and Take over. No named cursor per agent, no trail, no grab to take over.', 'agent-trust.md §8 (read)')],
+         pr='Grab to pause: a press on the agent cursor in apps/browser/src/overlay.ts pauses the run through the existing ControlBar pause, and the cursor keeps a short trail of its last three targets (none under reduced motion).',
+         built=LABS + ': grab to pause and a trail of the last three targets, in the Browser for off-screen engine pages (the Chromium pack). Native pages need engine-side overlay work in crates/.'),
+    dict(n='Passing paper: lend, give, copy', href='frontier.html#passing-paper', S=4, U=4, F=2, top=6, size='L',
+         spec='frontier.html#passing-paper; screen 92', after='Rooms and the approval card (merged)',
+         ev=[('missing', 'Screen 92: no symbols for it anywhere in ui/shell, ui/kit or apps.', 'portal.md §2b')],
+         pr='Pure model: a pane-share record {mode lend | give | copy, holder, canEdit, revokedAt} and a "What crossed" log entry in ui/shell/src/state, with tests that revoking ends a lend and never touches a copy. No network yet.',
+         built=LABS + ': the model and a local store (ui/shell/src/state/passingPaper.ts), "Pass this pane…" and "What crossed" in a pane\'s View options, with Lend / Give / Copy and End lend. A preview: nothing is sent, the record stays on this device.'),
+    dict(n='Customs: a wall for what it remembers', href='moonshots.html#customs', S=4, U=4, F=2, top=7, size='L',
+         spec='moonshots.html#customs; CRITIQUE.md §8.1', after='Rooms (merged)',
+         ev=[('missing', 'No report searched for Customs; it stands on Rooms, which have 0 of 26 requirements shipped.', 'shell-sidebar.md §11; CRITIQUE.md §8.1')],
+         pr='Tag each agent memory write with the room it was made in (apps/agent/src/core/memory) so a later run can be limited to one room; no wall yet, only the tag and a test that a run in room A cannot read room B\'s tagged items.',
+         built=LABS + ': Agent notes carry the room they were written in, a run in a room reads only shared notes and its own room\'s, and the shell tells only the Agent its room through a new room bridge message (CONTRACT §5). The Memory sheet shows a room chip. No wall at the border yet.'),
+    dict(n='What it can touch', href='portal.html#touch', S=3, U=5, F=4, top=8, size='M', first=5,
+         spec='portal.html#touch; screens 14 and 47', flows=['LIB-03', 'LIB-04', 'LIB-05', 'LIB-09', 'BLD-02'],
+         ev=[('partial', 'capabilityInfo gives one sentence per capability, shown as a list: no lit map, no press-to-revoke, no new access lit on update.', 'portal.md §2b')],
+         pr='A CapabilityMap component over ui/shell/src/pages/common/capabilities.ts (lit tiles, amber for sensitive, each tile also a sentence for screen readers), shown in InstallFlow\'s permission review in place of the list.',
+         built=LABS + ': CapabilityMap in the install, update and incoming reviews (lit, dim, amber, New on update, each tile pressable to decline), and press-to-revoke on an app\'s Library page through the existing revokeGrant. No undo after a revoke yet.'),
+    dict(n='The bar knows the pane', href='command.html#bar', S=3, U=5, F=3, top=10, size='L', first=3,
+         spec='command.html#bar; start-command.md §7 item 18',
+         flows=['SRC-01', 'SRC-02', 'SRC-05', 'SRC-06', 'SRC-15', 'SRC-16', 'SRC-17', 'SRC-18'],
+         ev=[('partial', 'Screen 07: the palette is centred in the window, not anchored to the pane; no previews.', 'start-command.md §3')],
+         pr='Anchor ⌘K to the focused pane: Palette.tsx reads the focused pane\'s rect from Panes.tsx, opens over it and lists that app\'s own verbs first. Previews of a verb\'s result are the next PR.',
+         built=LABS + ': ⌘K opens over the focused pane (panes 420px wide or more) with a tab pointing at it, and the app\'s own commands lead under "In <app>" with a small boost while typing. The global hotkey palette stays unanchored. Previews not built.'),
+    dict(n='Ask from where it asked', href='browse.html#ask-where', S=3, U=5, F=3, top=None, size='S',
+         spec='browse.html#ask-where; browse.md §12 item 9', flows=['BRW-12', 'BRW-15'],
+         ev=[('partial', 'Screen 10: a permission bar with Allow / Block and a remember box, not anchored to the asking element.', 'browse.md screens')],
+         pr='Three answers in apps/browser/src/ui/Prompts.tsx: PermissionBar offers Allow once, Allow for this task and Don\'t allow in place of Allow / Block plus a remember box, drawn under the address it came from.'),
+    dict(n='Replay', href='agent.html#replay', S=3, U=5, F=3, top=None, size='M',
+         spec='agent.html#replay; screen 65', flows=['AGT-22', 'AGT-08', 'AGT-24'],
+         ev=[('partial', 'RewindScrubber exists in the kit (used by Notes) and the agent has per-run file rewind; no scrubber over runs, no "world at this step".', 'agent-trust.md §8')],
+         pr='A turn picker: "Rewind to here" on a message in apps/agent/src/ui/Chat.tsx, using the per-run file rewind in core/rewind-files.ts, with an "Undo rewind" toast.'),
+    dict(n='Pre-mended', href='settings.html#premended', S=3, U=4, F=3, top=None, size='M', first=4,
+         spec='settings.html#premended; settings-looks.md §7 slice 2',
+         flows=['STA-02', 'STA-03', 'STA-05', 'STA-07', 'STA-10', 'STA-11', 'STA-12', 'STA-14', 'STA-16', 'STA-17', 'STA-18', 'STA-20'],
+         ev=[('missing', 'No three-part error card in ui/kit; nothing stages a fix.', 'settings-looks.md §3')],
+         pr='A three-part ErrorCard in ui/kit (What happened, What is safe, One thing to do) and ErrorState in ui/shell/src/pages/common/ui.tsx switched to it. The staged fix with its diff and undo is the next PR.'),
+    dict(n='Dry-run the past', href='portal.html#dryrun', S=3, U=4, F=3, top=None, size='L', first=5,
+         spec='portal.html#dryrun; portal.md §6 item 4', flows=['PTL-32', 'PTL-37', 'PTL-39'],
+         ev=[('partial', 'Draft, diff and restore exist; the impact preview evaluates synthetic work orders, not real history.', 'portal.md §2b')],
+         pr='A pure replay in crates/mini-portal: evaluate a draft policy against the last 30 days of audit rows and return counts with the affected rows ("would have blocked 14 installs"), tested on fixtures, no UI.'),
+    dict(n='Look again', href='browse.html#look-again', S=3, U=4, F=4, top=None, size='L',
+         spec='browse.html#look-again; screen 08; start-command.md §7 item 20',
+         ev=[('missing', 'Screen 08: no retained page text and no "changed since you looked".', 'start-command.md §3; agent-trust.md §8')],
+         pr='Opt-in page text snapshots: apps/browser keeps the reader-extracted text of visited pages for 30 days on this device, with "Forget what Mini saw". The diff in the address bar is the next PR.'),
+    dict(n='Tide', href='command.html#tide', S=4, U=3, F=3, top=None, size='M',
+         spec='command.html#tide; start-command.md §7 items 3 and 10', flows=['NTF-01', 'NTF-02', 'NTF-09', 'NTF-10'],
+         ev=[],
+         pr='The toast timer in the kit: pause on hover and focus, a countdown bar and an undo window (start-command.md §7 item 3), the first piece Tide\'s rising line is built from.'),
+    dict(n='Half-remembered', href='command.html#recall', S=3, U=4, F=3, top=None, size='M-L',
+         spec='command.html#recall; screen 71', flows=[],
+         ev=[('missing', 'Screen 71: no clue form, no fuzzy ranking; only a 20-step layout undo, no stored layout history.', 'browse.md §8')],
+         pr='Keep pane-layout history: ui/shell/src/state/layoutHistory.ts grows from a 20-step undo into a dated, on-device record (90 days) that search can read.'),
+    dict(n='Copy as call', href='frontier.html#copy-as-call', S=3, U=4, F=3, top=None, size='M',
+         spec='frontier.html#copy-as-call; screen 72', flows=['SET-40'],
+         ev=[('partial', 'Screen 72: the mini CLI and mini serve exist; no per-control call view or copy.', 'browse.md §8')],
+         pr='Hold ⌥ in the palette to show each action row\'s `mini call` line with Copy, read from the action catalog the palette already lists.'),
+    dict(n='Gravity, with Pins as places', href='sidebar.html#gravity', S=3, U=4, F=4, top=None, size='M',
+         spec='sidebar.html#gravity, #places; screen 57', flows=['TAB-04'],
+         ev=[('missing', 'Screen 57: no tab gravity (name grep, so "no hit", not proof).', 'shell-sidebar.md §8')],
+         pr='Tab weight from visits and dwell in ui/shell/src/state/sidebarModel.ts, and a Tabs-lens sort by weight behind a toggle; floating back comes next.'),
+    dict(n='X-ray, with content blocking', href='browse.html#xray', S=4, U=3, F=2, top=None, size='L',
+         spec='browse.html#xray; screen 75; PRODUCT.md decision 6', flows=['BRW-20'],
+         ev=[('missing', 'Screen 75: only the global third-party cookie policy; needs native request observation.', 'browse.md §8')],
+         pr='Native request observation: crates/mini-desktop reports each page\'s third-party origins to apps/browser as counts, behind a setting. Blocking (BRW-20) and the hold-to-see view build on it.'),
+    dict(n='Living seams', href='shell.html#living-seams', S=4, U=3, F=2, top=None, size='L',
+         spec='shell.html#living-seams, #demo-nobody; screen 56',
+         ev=[('missing', 'Screen 56: no seam or quote-selection code found (name grep).', 'shell-sidebar.md §8')],
+         pr='A seam log: when a value is pasted or dropped from one pane into another, ui/shell records {from, to, kind, at} for the session, with a test. The drawn seam reads it next.'),
+]
+for c in FIRST + QUEUE:
+    for fid in c.get('flows', []):
+        assert fid in IDS, fid
+
+def concept_out(c):
+    o = dict(c)
+    o['ev'] = [dict(s=e[0], t=e[1], cite=e[2]) for e in c.get('ev', [])]
+    o['flows'] = c.get('flows', [])
+    o['ft'] = tally(o['flows']) if o['flows'] else None
+    o['gap'] = round(concept_gap(c), 3)
+    # An item waits only on work that is not merged yet. Everything it stood on
+    # (Rooms, the approval card, the TypeScript Trust ledger) is on main now.
+    o['waits'] = bool(c.get('after')) and '(merged' not in c['after']
+    o['built'] = c.get('built', '')
+    if 'S' in c:
+        o['su'] = c['S'] * c['U']
+        o['score'] = round(o['su'] * o['gap'], 1)
+    return o
+
+first_out = [concept_out(c) for c in FIRST]
+queue_out = sorted((concept_out(c) for c in QUEUE),
+                   key=lambda c: (-c['score'], -c['F'], c['top'] or 99))
+for i, c in enumerate(queue_out):
+    c['rank'] = i + 1
+
+# --------------------------------------------------------------------------
+# build-data.js
+# --------------------------------------------------------------------------
+data = OrderedDict(
+    generated='by gen-build-data.py from flows-data.js and ../mini-vision-gap/*.md',
+    branch=BRANCH, building=BUILDING, labsBranch=LABS_BRANCH, labs=LABS,
+    labels=LABEL, order=STATUS_ORDER,
+    sources=[dict(file=s['file'], title=s['title'], scope=s['scope'], light=s['light'], quote=s['quote'],
+                  remark=s['remark'], used=SRC_USED.get(i, 0)) for i, s in enumerate(SOURCES)],
+    total=TOTAL, byPage=BY_PAGE, pages=PAGES,
+    shippedEvidence=dict(EV_SHIPPED),
+    newTotal=tally(NEW_IDS),
+    screens={k: SCREEN_TITLES.get(k, k) for k in sorted({r['scr'] for r in out_flows.values() if r.get('scr')})},
+    first=first_out, queue=queue_out, flows=out_flows,
+)
+js = '/* Generated by gen-build-data.py. Do not edit by hand. */\nwindow.MINI_BUILD = ' + \
+     json.dumps(data, ensure_ascii=False, separators=(',', ':')) + ';\n'
+open(os.path.join(HERE, 'build-data.js'), 'w', encoding='utf-8').write(js)
+
+# --------------------------------------------------------------------------
+# BUILD.md
+# --------------------------------------------------------------------------
+def pct(n, d):
+    return '%d%%' % round(100.0 * n / d) if d else '0%'
+def fmt_t(t):
+    return ' · '.join('%s %d' % (LABEL[k], t[k]) for k in STATUS_ORDER if t[k])
+
+md = []
+w = md.append
+w('# From vision to shipped Mini')
+w('')
+w('Generated by `gen-build-data.py` from `flows-data.js` and the reports in `../mini-vision-gap/`. Do not edit by hand; edit the script or the reports and run it again. The page version, with filters and every flow one click from its player, is `build.html`.')
+w('')
+w('Every one of the 640 flows in `FLOWS.md` gets one ship status, copied from the report that checked it most closely. Nothing here re-checks the code. Defaults the builders are taking until Vinny decides are in `DECISIONS.md`.')
+w('')
+w('## Headline')
+w('')
+t = TOTAL
+w('| | Shipped | Shipped (unverified) | Partial | Missing | Not assessed | Total |')
+w('|---|---:|---:|---:|---:|---:|---:|')
+for p, name in PAGES.items():
+    b = BY_PAGE[p]
+    w('| %s (`%s`) | %d | %d | %d | %d | %d | %d |' % (name, p, b['shipped'], b['unverified'], b['partial'], b['missing'], b['none'], sum(b.values())))
+w('| **All flows** | **%d** | **%d** | **%d** | **%d** | **%d** | **640** |' % (t['shipped'], t['unverified'], t['partial'], t['missing'], t['none']))
+nt = data['newTotal']
+w('| New in the vision only (%d) | %d | %d | %d | %d | %d | %d |' % (len(NEW_IDS), nt['shipped'], nt['unverified'], nt['partial'], nt['missing'], nt['none'], len(NEW_IDS)))
+w('')
+w('Read it honestly:')
+w('')
+w('- **%s of flows are Shipped** (%d), but most of those flows describe behaviour that already existed when `FLOWS.md` was written: the inventory was built from the repo. The vision\'s new ideas mostly have **no flow id** (Rooms, Kin, Stain, Visible hands, the four-cell card…), so the flow count flatters Mini. The concept table below is where the real gap sits.' % (pct(t['shipped'], 640), t['shipped']))
+ev = EV_SHIPPED
+w('- Of the %d Shipped flows, %d were read in code, %d read shallowly (component header and key handlers), and %d located by grep only (the Apps report, which calls its own Shipped "an upper bound").' % (t['shipped'], ev.get('read', 0), ev.get('shallow', 0), ev.get('grep', 0)))
+w('- **Shipped (unverified)** (%d) means a report said shipped on name or file evidence only, or flagged the row itself as low confidence.' % t['unverified'])
+w('- **Not assessed** (%d): rows a report did not check, or marked undetermined.' % t['none'])
+w('- Nothing was run. Every report read code; none drove the app.')
+w('')
+w('## The build-first five')
+w('')
+w('| # | Pick | Status in the reports | Linked flows |')
+w('|---|---|---|---|')
+for i, c in enumerate(first_out):
+    st = c['status'] if c['building'] else ('; '.join('%s: %s (%s)' % (LABEL[e['s']], e['t'], e['cite']) for e in c['ev']))
+    if c['building']:
+        st += '. The reports, written before the merge: ' + '; '.join('%s (%s)' % (LABEL[e['s']], e['cite']) for e in c['ev'])
+    w('| %d | [%s](%s) (%s) | %s | %s |' % (i + 1, c['n'], c['href'], c['cost'], st, fmt_t(c['ft']) if c['ft'] else '—'))
+w('')
+w('## Next build queue')
+w('')
+w('Ranked by value times gap. **Value** is Surprise x Usefulness from `CRITIQUE.md` (§2, §7.1, §8.1; the top ten of §8.3 is marked). **Gap** is the concept\'s own status in the reports (Missing 1, Partial 0.6, Shipped but unverified 0.2, Shipped 0), averaged with its linked flows when it has them, the concept counting double. Ties go to the more feasible. Rooms and the approval card + Trust ledger are not in the queue: they are merged to main (PR 7, from `%s`), shipped on the TypeScript side and opt-in, and the Rust host half of Trust is being built separately on its own branch. Items that stood on them say so in the After column and can start now.' % BRANCH)
+w('')
+w('%d items have a first step built on `%s`, each behind an off-by-default switch in Settings › Labs except Earned leash, which has nothing to show until it is wired into the Trust ledger (see [LABS-BUILT.md](LABS-BUILT.md)): %s. Their gap and score are unchanged, because nothing was run in a live Mini and the reports have not checked them again.' % (
+    sum(1 for c in queue_out if c['built']), LABS_BRANCH, ', '.join('%d %s' % (c['rank'], c['n']) for c in queue_out if c['built'])))
+w('')
+w('| # | Concept | S x U | Gap | Score | Size | Comes from | After | First PR-sized step | Built so far |')
+w('|---|---|---:|---:|---:|:-:|---|---|---|---|')
+for c in queue_out:
+    tag = ' (top ten #%d)' % c['top'] if c['top'] else ''
+    pick = ' (build-first #%d)' % c['first'] if c.get('first') else ''
+    w('| %d | [%s](%s)%s%s | %d | %.2f | %.1f | %s | %s | %s | %s | %s |' % (
+        c['rank'], c['n'], c['href'], tag, pick, c['su'], c['gap'], c['score'], c['size'], c['spec'],
+        c.get('after') or '—', c['pr'].replace('|', '/'), c['built'].replace('|', '/') or '—'))
+w('')
+w('Evidence behind each gap:')
+w('')
+for c in queue_out:
+    parts = ['%s: %s (%s)' % (LABEL[e['s']], e['t'], e['cite']) for e in c['ev']]
+    if c['ft']:
+        parts.append('flows %s → %s' % (', '.join(c['flows']), fmt_t(c['ft'])))
+    if not parts:
+        parts = ['no report assessed it']
+    w('%d. **%s**: %s' % (c['rank'], c['n'], ' '.join(p if p.endswith('.') else p + '.' for p in parts)))
+w('')
+now = [c for c in queue_out if not c['waits']]
+if len(now) == len(QUEUE):
+    w('Can start now: all %d. Nothing in the queue waits on unmerged work.' % len(QUEUE))
+else:
+    w('Can start now, without waiting on unmerged work (%d of %d, in queue order): %s.' % (len(now), len(QUEUE), ', '.join('%d %s' % (c['rank'], c['n']) for c in now)))
+w('')
+w('Not in the queue: Pointer tail, Shutter, Mise en place, Cue sheet and the other wave-two and wave-three ideas in `PRODUCT.md`, because no report assessed them. Add a row to the script with its evidence once one does.')
+w('')
+w('## Where the numbers come from')
+w('')
+w('Precedence: for each flow the first report in this list that gives it a real status wins. The two first-pass reports come last and fill only what the behaviour checks did not reach.')
+w('')
+w('| Report | Covers | Flows taken from it | Evidence-light? | In its own words |')
+w('|---|---|---:|:-:|---|')
+for i, s in enumerate(SOURCES):
+    w('| `%s` | %s | %d | %s | "%s" %s |' % (s['file'], s['scope'], SRC_USED.get(i, 0), 'yes' if s['light'] else 'no', s['quote'], s['remark']))
+w('')
+w('Normalising the labels:')
+w('')
+w('- **Shipped**: "Shipped", "S", "Shipped (V)", "Shipped (read)", and "S (was P)" style corrections from later passes.')
+w('- **Shipped (unverified)**: "Shipped\\*" (agent-trust.md), "Likely shipped (…)", "Shipped (read, keyboard only)", and an Apps row the report marks "Low confidence".')
+w('- **Partial**: "Partial", "P", "Partial (V)", "Partial (read)". **Missing**: "Missing", "M". **Not assessed**: "not checked", "Undetermined", or no row.')
+w('- Evidence per row: `read` (code read), `shallow` (header and key handlers), `grep` (steps located by search), `name` (file or symbol name only), `search` (a behaviour search found nothing).')
+w('- The screen beside a flow is curated in `gen-build-data.py` (the screens carry no flow ids): the full-window mock that draws that flow or its area.')
+w('')
+w('## Every flow')
+w('')
+for p, name in PAGES.items():
+    b = BY_PAGE[p]
+    w('### %s (`%s`): %s' % (name, p, fmt_t(b)))
+    w('')
+    w('| Flow | Status | Missing or different | Evidence | Report |')
+    w('|---|---|---|---|---|')
+    for f in FLOWS:
+        if f['page'] != p:
+            continue
+        r = out_flows[f['id']]
+        srcf = SOURCES[r['src']]['file'] if r['src'] >= 0 else '—'
+        name_cell = '[%s](%s#flow=%s) %s%s' % (f['id'], p, f['id'], f['name'], ' (new)' if f['isNew'] else '')
+        note = r['note'].replace('|', '/') or '—'
+        w('| %s | %s | %s | %s | %s |' % (name_cell, LABEL[r['s']], note, r['ev'], srcf))
+    w('')
+open(os.path.join(HERE, 'BUILD.md'), 'w', encoding='utf-8').write('\n'.join(md))
+
+print('flows', sum(TOTAL.values()), dict(TOTAL))
+for p in PAGES:
+    print(' ', p, dict(BY_PAGE[p]))
+print('new', data['newTotal'])
+print('shipped evidence', dict(EV_SHIPPED))
+print('sources used', {SOURCES[i]['file']: n for i, n in SRC_USED.items() if i >= 0})
+print('queue', [(c['rank'], c['n'], c['score']) for c in queue_out])

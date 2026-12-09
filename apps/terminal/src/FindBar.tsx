@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { IconButton } from "@mini/kit";
 
 export interface FindState { open: boolean; query: string; caseSensitive: boolean; regex: boolean; index: number; count: number }
@@ -21,6 +21,15 @@ export function FindBar(props: {
 }) {
   const { state: f } = props;
   const input = useRef<HTMLInputElement>(null);
+  const composing = useRef(false);
+  const [composition, setComposition] = useState<string | null>(null);
+  const sent = useRef(f.query);
+  useEffect(() => { sent.current = f.query; }, [f.query]);
+  const changeQuery = (query: string) => {
+    if (query === sent.current) return;
+    sent.current = query;
+    props.onChange({ query });
+  };
   useEffect(() => { input.current?.focus(); input.current?.select(); }, [props.focusTick]);
   const label = findLabel(f);
   return (
@@ -29,14 +38,25 @@ export function FindBar(props: {
         ref={input}
         class="inp findq"
         type="text"
-        value={f.query}
+        value={composition ?? f.query}
         placeholder="Find"
         aria-label="Find in terminal output"
         spellcheck={false}
         autocomplete="off"
-        onInput={(e) => props.onChange({ query: (e.target as HTMLInputElement).value })}
+        onCompositionStart={(e) => { composing.current = true; setComposition(e.currentTarget.value); }}
+        onCompositionEnd={(e) => {
+          composing.current = false;
+          setComposition(null);
+          changeQuery(e.currentTarget.value);
+        }}
+        onInput={(e) => {
+          const value = e.currentTarget.value;
+          if (composing.current) setComposition(value);
+          else changeQuery(value);
+        }}
         onKeyDown={(e) => {
-          if (e.key === "Enter") { e.preventDefault(); props.onStep(e.shiftKey ? -1 : 1); }
+          if (composing.current || e.isComposing || e.keyCode === 229) return;
+          if (e.key === "Enter") { e.preventDefault(); if (!e.repeat) props.onStep(e.shiftKey ? -1 : 1); }
           else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); props.onClose(); }
         }}
       />

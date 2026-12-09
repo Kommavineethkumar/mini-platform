@@ -1,3 +1,4 @@
+import type { HeldReportReview } from "../core/work-run";
 import { Scheduler, nextRun, parseScheduleCommand } from "../core/scheduler";
 import { registerBotSchedules, startControllerScheduler } from "./controllerSchedules";
 import type * as reviews from "./controllerContextReview";
@@ -37,11 +38,13 @@ import { hasLaunch, mergeAttachments, parseLaunch, stricterMode, type Launch } f
 import { splitFiles } from "../core/files";
 import type { ChatForget } from "../core/memory/engine";
 import { lazyMemoryEngine, type LazyMemoryEngine } from "../core/memory/lazy";
+import { cleanRoom, roomFields } from "../core/memory/rooms";
 import type { MemoryContext, MemoryType, SaveResult, ScopeKind } from "../core/memory/types";
 import { readSettings } from "../core/settings";
 import { parseSlash, skillAttachment } from "../core/skills";
 import { matchesRunSkillRead } from "../core/skillUse";
 import { AgentStore, K, QUEUED_FRESH_MS, convSummary, titleFrom } from "../core/store";
+import { editTranscript } from "../core/reviewed-edit";
 import { parseGoalCommand } from "../core/templates";
 import { INTERACTION_MODES, type ActionInfo, type AgentEvent, type AgentPlatform, type BudgetQuestion, type ChatSchedule, type ContextAttachment, type Conversation, type ConversationSummary, type InteractionMode, type Mode, type PermissionRule, type PinnedContextItem, type PromptTemplate, type RewindFilesResult, type RewindPlanStep, type Run, type RunOptions, type RunSummary, type Thinking, type TodoItem, type RunContext, type SkillInfo } from "../core/types";
 import { asActions, asModels, asProviderGroups, modelKey, parseModelKey, windowFor } from "../platform/common";
@@ -127,6 +130,10 @@ type BotSettings = Partial<Pick<Conversation, (typeof BOT_STUDIO_FIELDS)[number]
 type ChangeSetModule = typeof import("./changeSetActions");
 type ReviewModule = typeof reviews;
 type HeldDraft = { text: string; rev: number | undefined; chips: ContextAttachment[]; recId?: string };
+export type GoalModelReview = {
+  chatId: string; goalId: string; revision?: string; scope: string; navigation: number;
+  from: string; to: string; fromLabel: string; toLabel: string; limits: string;
+};
 type SendOptions = { literal?: boolean; how?: FollowUp; attachments?: ContextAttachment[]; fromDraft?: boolean; contextReview?: ContextReview };
 const sameSettings = (c: Conversation, edits: BotSettings) => (Object.keys(edits) as (keyof BotSettings)[]).every((k) => JSON.stringify(c[k] ?? null) === JSON.stringify(edits[k] ?? null));
 
@@ -246,6 +253,7 @@ export class Controller {
   private work?: ControllerWork;
   private workLoading?: Promise<ControllerWork>;
   private disposed = false;
+  private memoryRead?: symbol;
   private pollTimer: ReturnType<typeof setTimeout> | undefined;
   private pollDelay = LIVE_POLL_MS;
   private wakeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -421,6 +429,7 @@ export class Controller {
       provider: pm.provider,
       model: pm.model,
       research: this.state.research,
+      labsStain: cfg.labsStain,
       maxSteps: this.maxSteps(),
       thinking: this.state.thinking,
       contextWindow: windowFor(this.state.models, pm.provider, pm.model),
@@ -432,7 +441,8 @@ export class Controller {
       rememberTasks: cfg.rememberTasks,
       autoCompact: cfg.autoCompact,
       tzOffsetMinutes: -new Date().getTimezoneOffset(),
-      context: { workspace: this.mini.context?.workspace, project: this.mini.context?.project, workspaceName: this.state.workspaceName, org: this.mini.context?.org },
+      // Customs (labs): the shell names the window's Room only while the lab is on; with it off this adds nothing.
+      context: { workspace: this.mini.context?.workspace, project: this.mini.context?.project, workspaceName: this.state.workspaceName, org: this.mini.context?.org, ...this.customsRoom() },
       origin: "ui" as const,
       // Always sent, "act" included: an explicit mode overrides a stored `conv.interactionMode` (e.g. "plan" after approving a plan).
       interactionMode: this.state.interactionMode,
@@ -446,6 +456,15 @@ export class Controller {
     // follow-ups included (Prompt 42).
     const prepared = conv ? this.playbookRuns.get(conv.id) : undefined;
     return prepared ? playbookRunOptions(prepared, base, this.state.actions) : base;
+  }
+
+  /** The Room the shell says this window is in (Customs, labs), as run context fields; none outside a Room or with the lab off. */
+  private customsRoom(): { room?: string; roomName?: string } {
+    try {
+      return roomFields(cleanRoom((this.mini as { room?: unknown }).room));
+    } catch {
+      return {}; // an older SDK, or outside the shell
+    }
   }
 
   private makeSession(conversationId?: string): AgentSession {
@@ -2504,33 +2523,65 @@ export class Controller {
     if (!first.ok) { this.set({ error: first.reason }); return false; }
     const same = text === (conv.items.find((i) => i.id === itemId) as { text?: string } | undefined)?.text;
     const literal = same ? first.rewind.literal : false;
-    if (!literal && text.startsWith("/")) {
-      // Check the command before anything is taken out: a typo must not cost the person their turn.
-      const slash = parseSlash(text, this.state.skills);
-      if (slash.kind === "command") { this.set({ error: "Commands like /compact can't be sent as an edit. Send them from the composer." }); return false; }
-      if (slash.kind === "unknown") { this.set({ error: `There is no skill or command called /${slash.name}.` }); return false; }
-    }
-    let attachments: ContextAttachment[];
-    try {
-      // Cut the stored copy (under the bot's claim for a bot), and only if it is still the thread the person sees.
-      const saved = await this.store.withBotLock(conv.id, async () => {
-        const cur = await this.store.getConversation(conv.id);
-        if (!cur || cur.items.length !== conv.items.length || cur.items[cur.items.length - 1]?.id !== conv.items[conv.items.length - 1]?.id) throw new Error("This chat changed in the meantime. Look at it again, then retry.");
-        const r = rewindTo(cur, itemId, this.state.runs);
-        if (!r.ok) throw new Error(r.reason);
-        attachments = r.rewind.attachments;
-        const next: Conversation = { ...cur, ...r.rewind.patch, updatedAt: Date.now() };
-        await this.store.saveConversation(next);
-        return next;
-      }, true);
-      const runs = { ...this.state.runs };
-      for (const it of conv.items) if (it.kind === "run" && !saved.items.some((x) => x.kind === "run" && x.runId === it.runId)) delete runs[it.runId];
-      this.set({ conv: saved, runs, convs: this.state.convs.map((x) => (x.id === saved.id ? { ...x, ...convSummary(saved) } : x)), error: undefined });
-    } catch (e) {
-      this.set({ error: errMessage(e) });
+    const slash = literal ? undefined : parseSlash(text, this.state.skills);
+    const template = literal ? undefined : expandSlashTemplate(text, this.state.templates);
+    if (!literal && (slash?.kind === "command" || /^\/schedule(?:\s|$)/i.test(text) ||
+        /^\/resume(?:\s|$)/i.test(text) || parseGoalCommand(text))) {
+      this.set({ error: "Commands like /compact can't be sent as an edit. Send them from the composer." });
       return false;
     }
-    return (await this.send(text, { literal, attachments: attachments! })) === true;
+    if (slash?.kind === "unknown" && !template) {
+      this.set({ error: `There is no skill or command called /${slash.name}.` });
+      return false;
+    }
+    const nav = this.navSeq;
+    const left = () => this.disposed || nav !== this.navSeq || this.state.conv?.id !== conv.id;
+    const reviewed = editTranscript(conv);
+    const target = this.session;
+    const options = this.runOptions(conv.id);
+    const turnText = (template?.text ?? text).trim();
+    if (!turnText) {
+      this.set({ error: "This prompt template did not produce a message." });
+      return false;
+    }
+    let attachments = first.rewind.attachments;
+    if (template) {
+      if (template.template.mode) options.mode = stricterMode(options.mode, template.template.mode);
+      if (template.template.model && !(conv.bot && conv.botModel)) {
+        const parsed = parseModelKey(template.template.model);
+        if (!this.state.models.some(m => m.id === parsed.model && (!parsed.provider || m.provider === parsed.provider))) {
+          this.set({ error: "The template's model is not available. Review the template before sending again." });
+          return false;
+        }
+        options.provider = parsed.provider;
+        options.model = parsed.model;
+        options.contextWindow = windowFor(this.state.models, parsed.provider, parsed.model);
+      }
+    } else if (slash?.kind === "skill") {
+      const skill = slash.skill;
+      const context = this.composerSkillContext(conv);
+      try {
+        const body = await this.platform.readSkill?.(skill.id, context);
+        if (!body) throw new Error("The skill is no longer available.");
+        if (body.id !== skill.id || !matchesRunSkillRead({ name: skill.id }, body, [skill]) ||
+            body.scope !== skill.scope || body.scopeId !== skill.scopeId) {
+          throw new Error("The skill changed. Refresh the slash list before sending again.");
+        }
+        if (left()) return false;
+        if (!this.sameSkillContext(context, this.composerSkillContext(this.state.conv))) {
+          throw new Error("The chat's project changed. Review the draft before sending again.");
+        }
+        const blocked = this.turnBlocked(conv.id);
+        if (blocked) throw new Error(blocked);
+        attachments = [...attachments.filter(a => a.kind !== "skill" || a.label !== body.name), skillAttachment(body)];
+      } catch (e) {
+        if (!left()) this.set({ error: `Could not read the skill /${skill.name}: ${errMessage(e)}` });
+        return false;
+      }
+    }
+    return target.startReviewedEdit(turnText, attachments, {
+      conversationId: conv.id, transcript: reviewed, prefix: first.rewind.patch, stillHere: () => !left(),
+    }, options);
   }
 
   /** `/compact`: replace older messages of the open chat by a summary. */
@@ -2628,11 +2679,20 @@ export class Controller {
   }
 
   closeMemory() {
+    this.memoryRead = undefined;
     this.set({ memory: { ...this.state.memory, open: false } });
   }
 
   async loadMemory() {
     const ctx = this.memoryContext();
+    const account = this.mini.context?.account;
+    const read = Symbol();
+    this.memoryRead = read;
+    const isCurrent = () => {
+      if (this.disposed || this.memoryRead !== read || this.mini.context?.account !== account) return false;
+      const now = this.memoryContext();
+      return now.workspace === ctx.workspace && now.org === ctx.org && now.project === ctx.project && now.chatId === ctx.chatId;
+    };
     // The names the notes do not hold: a chat's title and a project's name head their files.
     const names = {
       chats: Object.fromEntries(this.state.convs.map((c) => [c.id, c.title])),
@@ -2644,9 +2704,10 @@ export class Controller {
     };
     try {
       const { items: mine, others, files, commits } = await this.memory.sheet(ctx, { names });
+      if (!isCurrent()) return;
       this.set({ memory: { ...this.state.memory, loading: false, items: [...mine, ...others], files, commits, personWide: this.memory.hasPerson, ctx, error: undefined } });
     } catch (e) {
-      this.set({ memory: { ...this.state.memory, loading: false, error: errMessage(e) } });
+      if (isCurrent()) this.set({ memory: { ...this.state.memory, loading: false, error: errMessage(e) } });
     }
   }
 
@@ -2791,8 +2852,45 @@ export class Controller {
 
   // ---------------------------------------------------------------- v2: modes, plans and reviews
 
+  private goalWorkspaceScope() {
+    const c = this.mini.context;
+    return JSON.stringify([c?.account, c?.org, c?.workspace, c?.project]);
+  }
+
+  private async recordedGoalRoute(conv: Conversation) {
+    const goal = conv.goal;
+    if (!goal) throw new Error("There is no goal in this chat.");
+    const runs = Object.keys(goal.resumeTokens ?? {});
+    const runId = runs.at(-1) ?? conv.lastRunId;
+    const run = runId ? await this.store.getRun(runId) : undefined;
+    const options = run?.attempts?.at(-1) ?? run;
+    const associated = run?.conversationId === conv.id && (runs.includes(run.id) || run.resume?.goalState?.id === goal.id);
+    if (!associated || !options?.model) throw new Error("Could not verify the model this goal used. The goal has not resumed.");
+    return { model: options.model, provider: options.provider };
+  }
+
+  async previewGoalModelChange(): Promise<GoalModelReview> {
+    const chatId = this.state.conv?.id, scope = this.goalWorkspaceScope(), navigation = this.navSeq;
+    const conv = chatId ? await this.store.getConversation(chatId) : undefined;
+    if (!chatId || !conv?.goal || !["paused", "blocked"].includes(conv.goal.status)) throw new Error("Open a paused goal first.");
+    const prior = await this.recordedGoalRoute(conv);
+    if (this.disposed || this.state.conv?.id !== chatId || this.navSeq !== navigation || this.goalWorkspaceScope() !== scope) throw new Error("The goal changed before review.");
+    const selected = this.runOptions(chatId);
+    if (!selected.model) throw new Error("Select an eligible model first.");
+    const from = modelKey({ id: prior.model, provider: prior.provider });
+    const to = modelKey({ id: selected.model, provider: selected.provider });
+    if (from === to) throw new Error("The original model is selected. Use Resume.");
+    if (!this.state.models.some(m => modelKey(m) === to) || this.state.modelProviders?.some(p => p.id === selected.provider && !p.available)) {
+      throw new Error("The selected model is no longer available.");
+    }
+    const label = (key: string) => this.state.models.find(m => modelKey(m) === key)?.name
+      ? `${this.state.models.find(m => modelKey(m) === key)!.name} (${key})` : key;
+    return { chatId, goalId: conv.goal.id, revision: conv.goalRevision, scope, navigation, from, to,
+      fromLabel: label(from), toLabel: label(to), limits: JSON.stringify(conv.goal.limits) };
+  }
+
   /** Set, inspect or control the goal belonging to the open chat. */
-  async goalCommand(arg: string): Promise<boolean> {
+  async goalCommand(arg: string, replacement?: GoalModelReview): Promise<boolean> {
     const command = parseGoalCommand(`/goal${arg ? ` ${arg}` : ""}`);
     if (!command) return false;
     try {
@@ -2833,24 +2931,83 @@ export class Controller {
         return true;
       }
       if (!id) throw new Error("There is no goal in this chat.");
+      if (command.kind === "resume") {
+        const nav = this.navSeq, chatId = id;
+        const reviewedScope = this.goalWorkspaceScope();
+        const current = () => !this.disposed && this.navSeq === nav && this.state.conv?.id === chatId && this.goalWorkspaceScope() === reviewedScope;
+        const conv = await this.store.getConversation(chatId);
+        const goal = conv?.goal;
+        if (!goal) throw new Error("There is no goal in this chat.");
+        if (goal.status === "complete") throw new Error("A completed goal cannot be resumed. Set a new goal instead.");
+        const original = await this.recordedGoalRoute(conv);
+        const from = modelKey({ id: original.model, provider: original.provider });
+        const selected = this.runOptions(chatId);
+        const proposed = selected.model ? modelKey({ id: selected.model, provider: selected.provider }) : undefined;
+        if (replacement && (replacement.chatId !== chatId || replacement.goalId !== goal.id || replacement.revision !== conv.goalRevision
+          || replacement.scope !== reviewedScope || replacement.navigation !== nav || replacement.from !== from || replacement.to !== proposed
+          || replacement.limits !== JSON.stringify(goal.limits) || !["paused", "blocked"].includes(goal.status))) {
+          throw new Error("The goal or selected model changed. Open a fresh review.");
+        }
+        const reviewed = replacement && selected.model
+          ? { model: selected.model, provider: selected.provider, readOnly: true as const }
+          : original;
+        const route = modelKey({ id: reviewed.model, provider: reviewed.provider });
+        const stillSelected = () => {
+          const selected = this.runOptions(chatId);
+          return !!selected.model
+            && modelKey({ id: selected.model, provider: selected.provider }) === route
+            && this.state.models.some(m => modelKey(m) === route)
+            && !this.state.modelProviders?.some(p => p.id === reviewed.provider && !p.available);
+        };
+        if (!current()) return false;
+        if (this.state.session.running) throw new Error("Wait for the current turn before resuming this goal.");
+        if (!stillSelected()) throw new Error("This goal is still paused. Select its original model and provider before resuming.");
+        this.session.send("Continue working toward the goal.", [], "queue", {
+          reviewedGoalRoute: reviewed,
+          admit: async () => {
+            if (!current()) return false;
+            const admittedRevision = globalThis.crypto.randomUUID();
+            const saved = await this.store.modifyConversation(chatId, latest => {
+              const g = latest.goal;
+              if (!current() || !stillSelected() || !g || g.id !== goal.id || latest.goalRevision !== conv.goalRevision || g.status === "complete"
+                || (replacement && replacement.limits !== JSON.stringify(g.limits))) return false;
+              const { blockedReason: _blockedReason, stopReason: _stopReason, ...rest } = g;
+              latest.goal = { ...rest, status: "active", updatedAt: Date.now() };
+              latest.goalRevision = admittedRevision;
+            });
+            if (!saved || saved.goalRevision !== admittedRevision) {
+              if (current()) this.set({ error: "The model or goal changed before it could resume. Review it again." });
+              return false;
+            }
+            if (!current() || !stillSelected()) {
+              await this.store.modifyConversation(chatId, latest => {
+                if (latest.goalRevision !== admittedRevision || latest.goal?.id !== goal.id) return false;
+                latest.goal = { ...goal, updatedAt: Date.now() };
+                latest.goalRevision = globalThis.crypto.randomUUID();
+              });
+              if (current()) this.set({ error: "The model changed before this goal could start. Review it again." });
+              return false;
+            }
+            this.set({ conv: this.withListFields(saved), inspectorOpen: true, inspectorTab: "plan", info: "Goal resumed." });
+            this.announce();
+            return true;
+          },
+        });
+        return true;
+      }
       const saved = await this.store.modifyConversation(id, (conv) => {
         const goal = conv.goal;
         if (!goal) throw new Error("There is no goal in this chat.");
         if (command.kind === "clear") delete conv.goal;
-        else if (command.kind === "pause") {
+        else {
           if (goal.status !== "active" && goal.status !== "paused") throw new Error(`A ${goal.status} goal cannot be paused.`);
           conv.goal = { ...goal, status: "paused", updatedAt: Date.now(), stopReason: "paused" };
-        } else {
-          if (goal.status === "complete") throw new Error("A completed goal cannot be resumed. Set a new goal instead.");
-          const { blockedReason: _blockedReason, stopReason: _stopReason, ...rest } = goal;
-          conv.goal = { ...rest, status: "active", updatedAt: Date.now() };
         }
         conv.goalRevision = globalThis.crypto.randomUUID();
       });
       if (!saved) throw new Error("This chat no longer exists.");
-      if (this.state.conv?.id === id) this.set({ conv: this.withListFields(saved), inspectorOpen: true, inspectorTab: "plan", info: `Goal ${command.kind === "clear" ? "cleared" : command.kind === "pause" ? "paused" : "resumed"}.` });
+      if (this.state.conv?.id === id) this.set({ conv: this.withListFields(saved), inspectorOpen: true, inspectorTab: "plan", info: `Goal ${command.kind === "clear" ? "cleared" : "paused"}.` });
       this.announce();
-      if (command.kind === "resume" && this.state.conv?.id === id && !this.state.session.running && this.state.models.length) await this.send("Continue working toward the goal.", { literal: true, attachments: [] });
       return true;
     } catch (e) {
       this.set({ error: errMessage(e) });
@@ -3601,8 +3758,8 @@ export class Controller {
    * Start, post, turn down or retry one task of the Work page. Start runs it here, where Mini can ask about each action; post
    * posts `text`, the report as the Work page shows it (and the owner perhaps edited it).
    */
-  workAct(op: "start" | "post" | "decline" | "retry", taskId: string, text?: string) {
-    return this.withWork((work) => work.act(op, { id: taskId }, text));
+  workAct(op: "start" | "post" | "decline" | "retry", taskId: string, text?: string, reviewed?: HeldReportReview) {
+    return this.withWork((work) => work.act(op, { id: taskId }, text, reviewed));
   }
 
   /** Whether bot work is possible here (a team workspace, signed in). Read on every render: it loads and starts nothing. */

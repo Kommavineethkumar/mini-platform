@@ -9,12 +9,13 @@ import type { RevisionPages, ReviewView } from "../src/review";
 import { synthPdf } from "./synth-pdf";
 
 const fx = vi.hoisted(() => ({
+  context: { account: "fixture", workspace: "fixture/work" },
   request: vi.fn(),
   commands: new Map<string, (data: { name: string; args: unknown }) => void>(),
 }));
 vi.mock("@mini/sdk", () => ({
   mini: {
-    context: { account: "fixture", workspace: "fixture/work" },
+    context: fx.context,
     theme: "light", view: { params: {}, slot: "full-page" },
     on: (name: string, cb: (data: { name: string; args: unknown }) => void) => {
       fx.commands.set(name, cb);
@@ -111,4 +112,70 @@ it("keeps a newly opened local PDF when a previous review fetch completes", asyn
   await act(async () => { held.resolve(first); await new Promise((r) => setTimeout(r, 80)); });
   expect(host.querySelector('main.stage')?.getAttribute("aria-label")).toContain("local-fixture");
   expect(host.querySelector(".rev-line")).toBeNull();
+});
+
+it.each(["document", "account", "workspace", "closed panel", "newer review link", "unchanged"] as const)("handles an acknowledged PDF share after %s", async (changed) => {
+  let finish!: (value: ReviewView) => void;
+  const held = new Promise<ReviewView>(resolve => { finish = resolve; });
+  let finishLink!: (value: RevisionPages) => void;
+  const link = new Promise<RevisionPages>(resolve => { finishLink = resolve; });
+  fx.request.mockImplementation(async (_account: string, method: string, path: string) => {
+    if (method === "POST" && path === "/projects/project/document-reviews") return held;
+    if (method === "GET" && path === "/me") return { orgs: [{ name: "Fixture", workspaces: [{ name: "Team", projects: [{ id: "project", name: "Project" }] }] }] };
+    if (method === "GET" && path === "/projects/project/document-reviews") return { reviews: [] };
+    if (method === "GET" && path === "/document-reviews/review") return view;
+    if (method === "GET" && path.endsWith("/revisions/1?pdf=1")) return link;
+    if (method === "GET" && path.endsWith("/revisions/2?pdf=1")) return second;
+    throw new Error(`Unexpected route ${method} ${path}`);
+  });
+  const loadPdf = async (name: string) => {
+    const input = host.querySelector<HTMLInputElement>('input[type="file"]')!;
+    const file = new File([new Uint8Array(synthPdf([{ lines: [`Fixture for ${name}.`] }]))], name, { type: "application/pdf" });
+    await act(async () => {
+      Object.defineProperty(input, "files", { value: [file], configurable: true });
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await vi.waitFor(() => expect(host.querySelector("main.stage")?.getAttribute("aria-label")).toContain(name.replace(/\.pdf$/, "")));
+  };
+  const button = (text: string) => [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === text);
+  await act(async () => { render(<App />, host); });
+  try {
+    await loadPdf("original.pdf");
+    await act(() => host.querySelector<HTMLButtonElement>('button[aria-label="More"]')!.click());
+    await act(() => button("Share for review…")!.click());
+    await vi.waitFor(() => expect(button("Share for review")?.disabled).toBe(false));
+    await act(() => button("Share for review")!.click());
+    await vi.waitFor(() => expect(fx.request.mock.calls.filter(c => c[1] === "POST")).toHaveLength(1));
+    if (changed === "document") await loadPdf("replacement.pdf");
+    if (changed === "closed panel") {
+      await act(() => host.querySelector<HTMLButtonElement>('button[aria-label="Close review"]')!.click());
+      expect(host.querySelector("aside.review")).toBeNull();
+    }
+    if (changed === "newer review link") {
+      await open(1);
+      await vi.waitFor(() => expect(fx.request).toHaveBeenCalledWith("fixture", "GET", "/document-reviews/review/revisions/1?pdf=1"));
+    }
+    if (changed === "account") fx.context.account = "replacement-account";
+    if (changed === "workspace") fx.context.workspace = "replacement/work";
+    await act(async () => { finish(view); await held; });
+    const reads = fx.request.mock.calls.filter(c => c[2] === "/document-reviews/review");
+    expect(reads).toHaveLength(changed === "unchanged" || changed === "newer review link" ? 1 : 0);
+    if (changed === "unchanged") {
+      expect(reads[0]?.[0]).toBe("fixture");
+      await vi.waitFor(() => expect(host.querySelector(".rev-line")?.textContent).toContain("Revision 2 of 2"));
+    } else if (changed === "newer review link") {
+      expect(fx.request.mock.calls.some(c => String(c[2]).endsWith("/revisions/2?pdf=1"))).toBe(false);
+      await act(async () => { finishLink(first); await link; });
+      await vi.waitFor(() => expect(host.querySelector(".rev-line")?.textContent).toContain("Revision 1 of 2"));
+    } else {
+      expect(host.querySelector("main.stage")?.getAttribute("aria-label")).toContain(changed === "document" ? "replacement" : "original");
+      if (changed === "closed panel") expect(host.querySelector("aside.review")).toBeNull();
+    }
+    expect(fx.request.mock.calls.filter(c => c[1] === "POST")).toHaveLength(1);
+  } finally {
+    finish(view);
+    finishLink(first);
+    fx.context.account = "fixture";
+    fx.context.workspace = "fixture/work";
+  }
 });

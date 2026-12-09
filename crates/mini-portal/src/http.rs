@@ -466,6 +466,10 @@ pub fn router(state: PortalState) -> Router {
             get(list_project_updates).post(create_project_update),
         )
         .route(
+            "/projects/{p}/check-in-operations/{operation}",
+            get(read_checkin_operation).post(write_checkin_operation),
+        )
+        .route(
             "/orgs/{org}/portfolios",
             get(list_portfolios).post(create_portfolio),
         )
@@ -1907,6 +1911,27 @@ async fn create_project_update(
         .write(move |tx| service::project_management::create_project_update(tx, &user, &p, b))
         .await?;
     Ok((StatusCode::CREATED, Json(result)))
+}
+
+async fn read_checkin_operation(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((p, operation)): Path<(String, String)>,
+) -> ApiResult {
+    read!(s, c, |tx, u| {
+        service::project_management::read_checkin_operation(tx, u, &p, &operation)
+    })
+}
+
+async fn write_checkin_operation(
+    State(s): State<PortalState>,
+    Auth(c): Auth,
+    Path((p, operation)): Path<(String, String)>,
+    JsonIn(input): JsonIn<service::project_management::CheckinOperationIn>,
+) -> ApiResult {
+    write!(s, c, |tx, u| {
+        service::project_management::write_checkin_operation(tx, u, &p, &operation, input)
+    })
 }
 
 async fn delete_project_update(

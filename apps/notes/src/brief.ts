@@ -242,12 +242,14 @@ export function briefSession(room: BriefRoom, drafts: DraftStore, now = () => Da
       return true;
     },
 
-    async move(id: string, by: -1 | 1): Promise<void> {
+    async move(id: string, by: -1 | 1): Promise<"moved" | "boundary" | "missing"> {
       const order = orderedSections(room).map((s) => s.id);
       const i = order.indexOf(id), j = i + by;
-      if (i < 0 || j < 0 || j >= order.length) return;
+      if (i < 0) return "missing";
+      if (j < 0 || j >= order.length) return "boundary";
       [order[i], order[j]] = [order[j]!, order[i]!];
       await room.arrange({ order });
+      return "moved";
     },
 
     /**

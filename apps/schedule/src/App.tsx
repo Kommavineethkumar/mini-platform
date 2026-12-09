@@ -23,7 +23,7 @@ import {
 type Room = CollabRoom<ScheduleEvent, never>;
 type View = "week" | "day" | "agenda";
 /** An edit names the stored event (and the room it is in) and the day that was opened, since a series has many. */
-type Open = { mode: "new"; draft: Draft } | { mode: "edit"; eventId: string; private: boolean; day: string };
+type Open = { mode: "new"; draft: Draft } | { mode: "edit"; reviewed: Stored; day: string; seq: number };
 
 const VIEWS: { value: View; label: string }[] = [{ value: "week", label: "Week" }, { value: "day", label: "Day" }, { value: "agenda", label: "Agenda" }];
 const DAY_MS = 1440 * MINUTE;
@@ -133,8 +133,13 @@ export function App() {
       if (!c) { setError("This version of Mini cannot open a shared schedule. Update Mini and try again."); return; }
       roomRef.current?.close();
       privateRef.current?.close();
+      roomRef.current = null;
       privateRef.current = null;
+      setRoom(null);
       setPrivateRoom(null);
+      setOpen(null);
+      setError(null);
+      setNotice(null);
       const ctx = mini.context as { account?: string; workspace?: string } | undefined;
       const expectTeam = scopeKind ? scopeKind !== "personal" : !!(ctx?.account && ctx.workspace && !ctx.workspace.startsWith("local:"));
       const privatePromise = expectTeam
@@ -150,7 +155,6 @@ export function App() {
         }
         roomRef.current = r;
         setError(null);
-        setOpen(null);
         setRoom(r);
         try { mini.ui.setTitle("Schedule", r.scope.label.project ?? r.scope.label.workspace); } catch { /* a host without titles */ }
         // In a personal workspace everything is already only yours: there is nothing to keep apart.
@@ -273,15 +277,32 @@ export function App() {
   const everyone = scope.kind === "personal" ? "Only you, on this device" : `Everyone in ${place}`;
   const audienceOf = (v: Visibility) => (v === "me" ? "Only you, on this device" : everyone);
   const chooseVisibility = privateRoom !== null;
-  const roomFor = (isPrivate: boolean): Room | null => (isPrivate ? privateRoom : room);
+  const roomFor = (isPrivate: boolean): Room | null => {
+    const reviewed = isPrivate ? privateRoom : room;
+    return reviewed === (isPrivate ? privateRef.current : roomRef.current) ? reviewed : null;
+  };
   // A shared schedule this role cannot change still lets the person keep their own events beside it.
   const canCreate = !rs.readOnly || (privateRoom !== null && !ps.readOnly);
   const defaultVisibility: Visibility = rs.readOnly && privateRoom ? "me" : "everyone";
   const step = view === "day" ? 1 : 7;
-  const editing = open?.mode === "edit" ? stored.find((s) => s.id === open.eventId && s.private === open.private) : undefined;
+  const viewingRoom = open?.mode === "edit" ? roomFor(open.reviewed.private) : null;
+  // The SDK temporarily hides a row while deletion awaits its reply. Keep the reviewed dialog to show any refusal.
+  const editing = open?.mode === "edit" && viewingRoom && viewingRoom.capabilities?.canRead !== false
+    ? { ...open.reviewed, readOnly: (open.reviewed.private ? ps : rs).readOnly }
+    : undefined;
   const occurrenceDay = open?.mode === "edit" ? dayFromKeyLabel(open.day) : "";
   const firstJoinable = next.find((o) => (o.value.link || o.value.live) && statusOf(o.value, now) !== "upcoming")?.id;
-  const openOccurrence = (o: Occurrence) => { setOpen({ mode: "edit", eventId: o.eventId, private: o.private, day: o.day }); };
+  const openOccurrence = (o: Occurrence) => {
+    const entry = (o.private ? ps : rs).entries.find(e => e.id === o.eventId);
+    const current = roomFor(o.private)?.get(o.eventId);
+    if (!entry || !current || current.pending || current.seq !== entry.seq) {
+      setNotice("Wait for the latest event to be confirmed, then open it again.");
+      return;
+    }
+    setNotice(null);
+    setOpen({ mode: "edit", day: o.day, seq: entry.seq,
+      reviewed: { id: entry.id, value: entry.value, private: o.private, readOnly: o.readOnly } });
+  };
 
   /** An occurrence was moved or resized: a single event takes the change, a series shifts by the same amount. */
   const change = (id: string, to: ScheduleEvent) => {
@@ -306,25 +327,36 @@ export function App() {
     await target.update(crypto.randomUUID(), value);
   };
 
-  /** Save over the event. Changing who can see it moves it to the other room: written there first, so a failure loses nothing. */
-  const saveEdit = async (s: Stored, value: ScheduleEvent, visibility: Visibility) => {
+  const reviewedRoom = (s: Stored, seq: number) => {
+    const source = roomFor(s.private);
+    if (!source) throw new Error("This schedule changed. Reopen the event.");
+    const current = source.get(s.id);
+    if (!current || current.pending || current.seq !== seq) {
+      throw new Error("Someone else changed this event a moment ago. Look at it again, then make your change.");
+    }
+    return source;
+  };
+
+  /** Save over the reviewed event. Changing visibility copies first, but never removes a newer source. */
+  const saveEdit = async (s: Stored, seq: number, value: ScheduleEvent, visibility: Visibility) => {
     const toPrivate = chooseVisibility ? visibility === "me" : s.private;
-    if (toPrivate === s.private) { await roomFor(s.private)!.update(s.id, value); return; }
+    const source = reviewedRoom(s, seq);
+    if (toPrivate === s.private) { await source.update(s.id, value, { ifSeq: seq }); return; }
     const destination = roomFor(toPrivate);
     if (!destination) throw new Error("Your Only me events are not available right now.");
     await destination.update(s.id, value);
-    try { await roomFor(s.private)!.remove(s.id); } catch (e) { throw new Error(`The event was copied, but the old one could not be removed: ${explain(e)}`); }
+    try { await source.remove(s.id, { ifSeq: seq }); } catch (e) { throw new Error(`The event was copied, but the old one could not be removed: ${explain(e)}`); }
   };
 
-  const removeEvent = async (s: Stored, which: "one" | "all", day: string) => {
-    const source = roomFor(s.private)!;
+  const removeEvent = async (s: Stored, seq: number, which: "one" | "all", day: string) => {
+    const source = reviewedRoom(s, seq);
     if (which === "one" && (s.value.repeat ?? "none") !== "none") {
       const skipped = skipDay(s.value, day);
       if (!skipped) throw new Error("Too many days were deleted one at a time. Delete all of them instead.");
-      await source.update(s.id, skipped);
+      await source.update(s.id, skipped, { ifSeq: seq });
       return;
     }
-    await source.remove(s.id);
+    await source.remove(s.id, { ifSeq: seq });
   };
 
   const join = async (o: Occurrence) => {
@@ -502,8 +534,8 @@ export function App() {
           mode="edit" initial={draftOf(editing.value, editing.private ? "me" : "everyone")} host={editing.value.host} known={known}
           audienceOf={audienceOf} chooseVisibility={chooseVisibility} readOnly={editing.readOnly} hour12={hour12}
           base={editing.value} occurrence={occurrenceDay}
-          onSave={(value, visibility) => saveEdit(editing, value, visibility)}
-          onDelete={editing.readOnly ? undefined : (which) => removeEvent(editing, which, open.day)}
+          onSave={(value, visibility) => saveEdit(editing, open.seq, value, visibility)}
+          onDelete={editing.readOnly ? undefined : (which) => removeEvent(editing, open.seq, which, open.day)}
           onClose={() => setOpen(null)}
         />
       )}

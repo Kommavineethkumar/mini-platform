@@ -89,16 +89,21 @@ export function App() {
   // Presentation (Task 18): the generation of the document being presented, or null. It is the document's own, so a closed
   // or replaced document ends the presentation without a second state to keep in step.
   const [presentGen, setPresentGen] = useState<number | null>(null);
-  const [query, setQuery] = useState("");
+  const [settledFind, setQuery] = useState("");
   const [popover, setPopover] = useState<"" | "appearance" | "more" | "zoom" | "view">("");
   // The bar's percent as PageScroller last measured it (box.scale / CSS_PER_PT), tagged with the document generation it was
   // measured in. Display only: the zoom itself lives in prefs.
   const [measuredZoom, setMeasuredZoom] = useState<{ gen: number; zoom: number } | null>(null);
   const [recent, setRecent] = useState<DocRecord[]>([]);
   const [notice, setNotice] = useState("");
+  const agentPending = useRef(false);
+  const [sendingToAgent, setSendingToAgent] = useState(false);
+  const notesPending = useRef(false);
+  const [savingToNotes, setSavingToNotes] = useState(false);
   const [announce, setAnnounce] = useState("");
   const [dragging, setDragging] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
+  const reviewVisit = useRef(0);
   /** The document generation the Properties sheet was opened for: another document, or closing the PDF, closes it. */
   const [propertiesFor, setPropertiesFor] = useState<number | null>(null);
   const [printFor, setPrintFor] = useState<number | null>(null);
@@ -374,6 +379,7 @@ export function App() {
   // ---- reviews (Prompt 32) -----------------------------------------------------------------------------------
   /** Open the revision a review link names, its bytes checked against the recorded hash, at the page and passage. */
   async function openReview(ref: ReviewRef) {
+    reviewVisit.current += 1;
     const request = Symbol();
     pendingReview.current = request;
     const account = mini.context?.account;
@@ -429,7 +435,12 @@ export function App() {
     } else void openReview(n.reference);
   };
   const reviewChanged = (view: ReviewView) => setReview((r) => (r && r.view.review.id === view.review.id ? { ...r, view } : null) ?? null);
+  const shareAccount = mini.context?.account;
+  const shareWorkspace = mini.context?.workspace;
+  const shareVisit = reviewVisit.current;
   const sharedNow = (view: ReviewView) => {
+    if (reviewVisit.current !== shareVisit || session.state.generation !== s.generation
+        || mini.context?.account !== shareAccount || mini.context?.workspace !== shareWorkspace) return;
     setReview(null);
     mini.ui.toast?.(`Shared as revision ${view.review.latestRevision} of “${view.review.title}”`);
     void openReview({ reviewId: view.review.id, revision: view.review.latestRevision, page: session.state.page });
@@ -437,6 +448,9 @@ export function App() {
 
   // ---- find --------------------------------------------------------------------------------------------------
   const [findText, setFindText] = useState("");
+  const typedFind = findText.trim();
+  const findPending = !!typedFind && typedFind !== settledFind;
+  const query = findOpen && typedFind === settledFind ? settledFind : "";
   useEffect(() => { const t = setTimeout(() => setQuery(findText.trim()), 160); return () => clearTimeout(t); }, [findText]);
   const found = useMemo(() => (model && query ? searchModel(model, query, 200) : { hits: [] as SearchHit[], total: 0, truncated: false }), [model, query]);
   const [cursor, setCursor] = useState(0);
@@ -470,6 +484,7 @@ export function App() {
     observePage(g.page);
   }, [pf.go]);
   const stepFind = (dir: 1 | -1) => {
+    if (!query || (findRef.current && findRef.current.value.trim() !== query)) return;
     if (view !== "page") { stepHit(dir); return; }
     const r = pf.step(dir);
     if (r) say(`Match ${r.n} of ${r.of}${r.atLeast ? "+" : ""}, page ${r.hit.page}`);
@@ -511,20 +526,51 @@ export function App() {
   const openByPath = async (path: string) => { setNotice(""); try { await session.openPath(path); } catch (e) { setNotice(explain(e)); } };
 
   const sendToAgent = async () => {
-    if (!model) return;
+    if (!model || agentPending.current || s.generation !== session.state.generation) return;
     const page = model.pages[s.page - 1];
     const sel = selectionText().trim();
     const text = sel || page?.text || "";
-    const r = await mini.intents.send({ intent: "ask.agent", data: { prompt: sel ? `Explain this passage from “${s.title}” (page ${s.page}).` : `Summarize page ${s.page} of “${s.title}”.`, attachments: [{ kind: "text", title: `${s.title}, p. ${s.page}`, text: text.slice(0, 12_000) }] } }).catch(() => null);
-    setPopover(""); if (r && !r.ok) setNotice("No Agent is installed to send this to.");
+    agentPending.current = true;
+    setSendingToAgent(true);
+    setPopover("");
+    setNotice("");
+    const unconfirmed = "Could not confirm the handoff. Check Agent before trying again.";
+    try {
+      const r = await mini.intents.send({ intent: "ask.agent", data: { prompt: sel ? `Explain this passage from “${s.title}” (page ${s.page}).` : `Summarize page ${s.page} of “${s.title}”.`, attachments: [{ kind: "text", title: `${s.title}, p. ${s.page}`, text: text.slice(0, 12_000) }] } });
+      if (s.generation !== session.state.generation || r.ok) return;
+      if (r.status === "pending") setNotice("Sending to Agent is waiting for approval in Requests.");
+      else if (r.status === "none") setNotice("No Agent is installed to send this to.");
+      else if (r.status !== "cancelled") setNotice(unconfirmed);
+    } catch {
+      if (s.generation === session.state.generation) setNotice(unconfirmed);
+    } finally {
+      agentPending.current = false;
+      setSendingToAgent(false);
+    }
   };
   const sendToNotes = async () => {
-    if (!model) return;
+    if (!model || notesPending.current || s.generation !== session.state.generation) return;
     const sel = selectionText().trim();
     const c = citation(s.title, model, s.page, sel || undefined);
     const body = sel ? `${c.text}` : `${c.text}\n\n${(model.pages[s.page - 1]?.text ?? "").slice(0, 1500)}`;
-    const r = await mini.intents.send({ intent: "create.note", data: { title: `Reader: ${s.title}`, text: body } }).catch(() => null);
-    setPopover(""); if (r?.ok) mini.ui.toast("Saved to Notes"); else if (r) setNotice("No Notes app is installed to save this to.");
+    notesPending.current = true;
+    setSavingToNotes(true);
+    setPopover("");
+    setNotice("");
+    const unconfirmed = "Could not confirm the save. Check Notes before trying again.";
+    try {
+      const r = await mini.intents.send({ intent: "create.note", data: { title: `Reader: ${s.title}`, text: body } });
+      if (s.generation !== session.state.generation) return;
+      if (r.ok) mini.ui.toast("Saved to Notes");
+      else if (r.status === "pending") setNotice("Saving to Notes is waiting for approval in Requests.");
+      else if (r.status === "none") setNotice("No Notes app is installed to save this to.");
+      else if (r.status !== "cancelled") setNotice(unconfirmed);
+    } catch {
+      if (s.generation === session.state.generation) setNotice(unconfirmed);
+    } finally {
+      notesPending.current = false;
+      setSavingToNotes(false);
+    }
   };
   const copyCitation = async () => {
     if (!model) return;
@@ -571,6 +617,7 @@ export function App() {
   keyCommands.current = commands;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.isComposing || e.keyCode === 229) return;
       // The Properties and Keyboard shortcuts sheets are modal: the reader's keys do nothing under them. A sheet's own focus
       // scope takes Escape (and stops it before it gets here), so one press closes the sheet and nothing under it.
       if (layers.current.print) {
@@ -676,13 +723,18 @@ export function App() {
             <Icon name="search" size={14} />
             <input ref={findRef} value={findText} placeholder={model || view === "page" ? "Find in PDF" : progress || "Preparing text…"} aria-label="Find in PDF" disabled={view !== "page" && !model && !s.textless}
               onInput={(e) => setFindText((e.currentTarget as HTMLInputElement).value)}
-              onKeyDown={(e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); stepFind(e.shiftKey ? -1 : 1); } }} />
+              onKeyDown={(e) => {
+                if (e.key !== "Enter" || e.isComposing || e.keyCode === 229) return;
+                e.preventDefault();
+                if (!e.repeat) stepFind(e.shiftKey ? -1 : 1);
+              }} />
             {view === "page"
-              ? <span class="count" aria-live="polite" aria-busy={pf.searching ? "true" : undefined}>{pf.count}</span>
+              ? <span class="count" aria-live="polite" aria-busy={findPending || pf.searching ? "true" : undefined}>{pf.count}</span>
               : <span class="count" aria-live="polite">{query && model ? (found.total ? `${cursor + 1} of ${found.total}` : "No matches") : ""}</span>}
             <button type="button" class="tool plain" aria-label="Previous match" onClick={() => stepFind(-1)} disabled={!(view === "page" ? pf.hits : found.hits).length}><Icon name="up" size={14} /></button>
             <button type="button" class="tool plain" aria-label="Next match" onClick={() => stepFind(1)} disabled={!(view === "page" ? pf.hits : found.hits).length}><Icon name="down" size={14} /></button>
             <button type="button" class="tool plain" aria-label="Close find" onClick={() => { setFindOpen(false); setFindText(""); }}><Icon name="x" size={14} /></button>
+            {findPending && <span class="searching">Searching…</span>}
             {view === "page" && <div class="opts">
               <label class="opt"><Toggle on={matchCase} onChange={setMatchCase} label="Match case" /><span aria-hidden="true">Match case</span></label>
               <label class="opt"><Toggle on={wholeWord} onChange={setWholeWord} label="Whole words" /><span aria-hidden="true">Whole words</span></label>
@@ -696,8 +748,8 @@ export function App() {
       {ready && !presenting && popover === "more" && (
         <Menu name="more" label="More" opener='button[aria-label="More"]'>
           <button type="button" role="menuitem" onClick={() => { setPopover(""); fileInput.current?.click(); }}><Icon name="folder" size={14} />Open file…</button>
-          <button type="button" role="menuitem" disabled={!model} onClick={() => void sendToAgent()}><Icon name="agent" size={14} />Ask the Agent about this {selectionText().trim() ? "selection" : "page"}</button>
-          <button type="button" role="menuitem" disabled={!model} onClick={() => void sendToNotes()}><Icon name="note" size={14} />Save {selectionText().trim() ? "selection" : "page"} to Notes</button>
+          <button type="button" role="menuitem" disabled={!model || sendingToAgent} onClick={() => void sendToAgent()}><Icon name="agent" size={14} />Ask the Agent about this {selectionText().trim() ? "selection" : "page"}</button>
+          <button type="button" role="menuitem" disabled={!model || savingToNotes} onClick={() => void sendToNotes()}><Icon name="note" size={14} />Save {selectionText().trim() ? "selection" : "page"} to Notes</button>
           <button type="button" role="menuitem" disabled={!model} onClick={() => void copyCitation()}><Icon name="copy" size={14} />Copy citation</button>
           {view === "page" && <button type="button" role="menuitem" aria-keyshortcuts={ariaKeys("present")} onClick={() => present("more")}><Icon name="play" size={14} />Present</button>}
           <button type="button" role="menuitem" aria-keyshortcuts={ariaKeys("properties")} onClick={openProperties}><Icon name="info" size={14} />Properties</button>
@@ -722,7 +774,7 @@ export function App() {
           isDraftScopeCurrent={(account, workspace) => mini.context?.account === account && mini.context?.workspace === workspace}
           local={ready && !activeReview ? { name: s.name, bytes: session.wholeBytes(), texts: pageTexts(model, s.pages), title: s.title, textReady } : null}
           projects={projectChoices} selection={() => picked} onOpen={(r) => void openReview(r)} onGoto={gotoNote}
-          onChanged={(v) => (activeReview ? reviewChanged(v) : sharedNow(v))} onClose={() => setReviewOpen(false)} />
+          onChanged={(v) => (activeReview ? reviewChanged(v) : sharedNow(v))} onClose={() => { reviewVisit.current += 1; setReviewOpen(false); }} />
       )}
       {propertiesOpen && (
         <Properties name={s.name} size={session.size()} pages={s.pages} page={s.page}

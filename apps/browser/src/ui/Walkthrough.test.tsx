@@ -52,7 +52,7 @@ const follow = vi.fn((_room?: unknown, _presenter?: string, options?: { paused?:
   if (options?.paused) follower.explore();
   return follower;
 });
-const openRoom = vi.fn(async () => room);
+const openRoom = vi.fn(async (_collab?: unknown, _name?: string) => room);
 const presentRoom = vi.fn(async () => presenter);
 
 const originalContext = { account:"acct-a", org:"org-a", workspace:"ws-a", project:"project-a" };
@@ -974,6 +974,7 @@ describe("teammate", () => {
     const guestHost = await guardedHostFixture(binary, app, fault);
     type Host = Awaited<ReturnType<typeof guideHost.open>>;
     const roomName = "walkthrough-reopen-fixture";
+    const verifyJoinIdentity = process.env.MINI_P236_JOIN_FIXTURE === "1";
     const guide = { id: presenterId, name: "Guide" }, guest = { id: followerId, name: "Guest" };
     const methodLog: Array<{ method: string; path: string; body: unknown }> = [];
     type Bridge = { context: typeof originalContext; scope: CollabScope; request: NonNullable<CollabHost["request"]>; kv: Kv };
@@ -990,7 +991,7 @@ describe("teammate", () => {
       expect(typeof account).toBe("string");
       const context = { account, org: need(org, "org"), workspace: `${account}/${workspaceId}`, project: need(projectId, "projectId") };
       await host.shell("PUT", "/contexts/active", context);
-      const bundled = process.env.MINI_P184_REQUIRE_RECEIPT_RESTART === "1";
+      const bundled = process.env.MINI_P184_REQUIRE_RECEIPT_RESTART === "1" && !verifyJoinIdentity;
       if (bundled) expect(await host.shell("GET", "/models/providers")).toEqual([]);
       const source = bundled ? { kind:"catalog", from:"local", packageId:app } : { kind:"file", path:appPath };
       const installed = await host.shell("POST", "/apps/install", { source });
@@ -1069,6 +1070,42 @@ describe("teammate", () => {
       const beforeGuideRestart = await snapshot(guestBridge);
       expect(beforeGuideRestart.entries.access?.value).toMatchObject({ guests: [guest] });
       expect(beforeGuideRestart.entries.step?.value).toMatchObject({ seq: 1, url: "https://example.test/initial" });
+      if (verifyJoinIdentity) {
+        await changeContext(bContext);
+        await act(async () => render(null, root));
+        const invitedBridge = await bridge(b, bContext, guest, true);
+        bind(invitedBridge);
+        methodLog.length = 0;
+        openRoom.mockClear();
+        presentRoom.mockClear();
+        follow.mockClear();
+        openTab.mockClear();
+        fixtureRoomName = "walkthrough-unintended-start";
+        let sendJoin!: () => void;
+        const joinHeld = new Promise<void>(resolve => { sendJoin = resolve; });
+        openRoom.mockImplementationOnce(async (_collab, name) => {
+          expect(name).toBe(roomName);
+          await joinHeld;
+          openedRoom = await openLive(invitedBridge);
+          return openedRoom as unknown as typeof room;
+        });
+        try {
+          await open();
+          await type("Join with an invite code", actualRoom.inviteCode({ room: roomName, presenter: guide.id }));
+          await act(() => { press("Join"); press("Start"); });
+          expect(openRoom.mock.calls.map(c => c[1])).toEqual([roomName]);
+          expect(openTab).not.toHaveBeenCalled();
+          await act(async () => { sendJoin(); await joinHeld; });
+          await vi.waitFor(() => expect(openTab).toHaveBeenCalledWith("https://example.test/initial", expect.anything()), { timeout: 4000 });
+          expect(openTab).toHaveBeenCalledTimes(1);
+          expect(presentRoom).not.toHaveBeenCalled();
+          expect(follow).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ name: roomName }), guide.id);
+          const joined = await snapshot(invitedBridge);
+          expect(joined).toMatchObject({ head: beforeGuideRestart.head, entries: beforeGuideRestart.entries });
+          expect(methodLog.every(({ path }) => path.split("?")[0]?.split("/")[6] === roomName)).toBe(true);
+          return;
+        } finally { sendJoin(); fixtureRoomName = roomName; }
+      }
       await act(async () => { press("Remember as presenter"); });
       await vi.waitFor(() => expect(toast).toHaveBeenCalledWith("Presentation remembered in this project."), { timeout: 4000 });
       const guideKey = markerKey;
@@ -1775,3 +1812,35 @@ function need<T>(v: T | null | undefined, what: string): T {
   if (v == null) throw new Error(`missing ${what}`);
   return v;
 }
+
+it.each(["Start", "Join"] as const)("does not let rapid %s and another action open two walkthrough rooms", async (firstAction) => {
+  let refuse!: (error: Error) => void;
+  const held = new Promise<typeof room>((_resolve, reject) => { refuse = reject; });
+  await open();
+  await type("Start a walkthrough", "One walkthrough only");
+  await type("Join with an invite code", "walkthrough:walkthrough-abc/u-asha");
+  openRoom.mockReturnValue(held);
+  try {
+    await act(() => {
+      press(firstAction);
+      press(firstAction === "Start" ? "Join" : "Start");
+    });
+    expect(openRoom).toHaveBeenCalledTimes(1);
+    expect(presentRoom).not.toHaveBeenCalled();
+    expect(follow).not.toHaveBeenCalled();
+  } finally {
+    openRoom.mockImplementation(async () => room);
+    await act(async () => { refuse(new Error("Fixture refused the connection.")); await held.catch(() => {}); });
+  }
+  await vi.waitFor(() => expect(button(firstAction)?.disabled).toBe(false));
+  expect(root.querySelector<HTMLInputElement>('input[placeholder="Walkthrough title"]')?.value).toBe("One walkthrough only");
+  expect(root.querySelector<HTMLInputElement>('input[placeholder="walkthrough:…"]')?.value).toBe("walkthrough:walkthrough-abc/u-asha");
+  expect(root.textContent).toContain("Fixture refused the connection.");
+  expect(walkthroughOn()).toBe(false);
+  await act(async () => { press(firstAction); });
+  await vi.waitFor(() => expect(walkthroughOn()).toBe(true));
+  expect(openRoom).toHaveBeenCalledTimes(2);
+  expect(firstAction === "Start" ? presentRoom : follow).toHaveBeenCalledTimes(1);
+  expect(firstAction === "Start" ? follow : presentRoom).not.toHaveBeenCalled();
+  await rerender();
+});

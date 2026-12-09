@@ -36,6 +36,41 @@ pub struct ActionApprovalScope<'a> {
     pub routed_to: &'a str,
 }
 
+/// The place a call reaches, as the host names it for a bound task yes (`detail.bind` on the request it asked).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CallPlace<'a> {
+    /// `site`, `path` or `recipient`.
+    pub kind: &'a str,
+    pub value: &'a str,
+}
+
+/// Does a bound task yes for `bound` cover a call to `call`? A site exactly (case-insensitive; `shop.example` never
+/// covers `www.shop.example`), a path equal to the bound one or inside it (never a sibling that only shares the
+/// prefix, never one that climbs out with `..`), a recipient exactly.
+pub fn place_covers(bound_kind: &str, bound: &str, call: CallPlace<'_>) -> bool {
+    if bound_kind != call.kind || bound.is_empty() || call.value.is_empty() {
+        return false;
+    }
+    match bound_kind {
+        "site" | "recipient" => bound.eq_ignore_ascii_case(call.value),
+        "path" => path_within(bound, call.value),
+        _ => false,
+    }
+}
+
+/// `path` is `folder` or inside it, by whole segments. A path with a `..` segment is never inside anything.
+pub fn path_within(folder: &str, path: &str) -> bool {
+    let climbs = |p: &str| p.split(['/', '\\']).any(|seg| seg == "..");
+    if climbs(folder) || climbs(path) {
+        return false;
+    }
+    if path == folder {
+        return true;
+    }
+    let base = folder.trim_end_matches('/');
+    path.starts_with(&format!("{base}/"))
+}
+
 fn db_err(e: rusqlite::Error) -> MiniError {
     MiniError::new(ErrorCode::Internal, format!("storage error: {e}"))
 }
@@ -142,6 +177,19 @@ const MIGRATIONS: &[&str] = &[
     CREATE INDEX IF NOT EXISTS requests_created ON requests (created_at);
     CREATE INDEX IF NOT EXISTS activity_app_at_id ON activity (app_id, at DESC, id DESC);
     CREATE INDEX IF NOT EXISTS activity_actor_at_id ON activity (actor_kind, at DESC, id DESC);
+    "#,
+    // v7: every lasting yes has an end (Trust, TRUST-HOST.md). A rule's end moves from kv `core:rule-expiry/<ruleId>`
+    // into `rules.expires_at` once, and the kv rows go; `meta_json` keeps where the rule came from and its kind. An
+    // expiry that is not a whole number was treated as already passed, and still is (0).
+    r#"
+    ALTER TABLE rules ADD COLUMN expires_at INTEGER;
+    ALTER TABLE rules ADD COLUMN meta_json TEXT;
+    UPDATE rules SET expires_at = (
+        SELECT CASE WHEN json_valid(kv.value) THEN (CASE WHEN json_type(kv.value) = 'integer' THEN CAST(kv.value AS INTEGER) ELSE 0 END) ELSE 0 END
+        FROM kv WHERE kv.namespace = 'core:rule-expiry' AND kv.key = rules.id
+    )
+    WHERE EXISTS (SELECT 1 FROM kv WHERE kv.namespace = 'core:rule-expiry' AND kv.key = rules.id);
+    DELETE FROM kv WHERE namespace = 'core:rule-expiry';
     "#,
 ];
 
@@ -282,6 +330,34 @@ fn scope_from(kind: &str, id: String) -> MiniResult<Scope> {
         kind: parse_scope_kind(kind)?,
         id: if id.is_empty() { None } else { Some(id) },
     })
+}
+
+/// `rules.meta_json`: where the rule came from and its kind; `None` when it has neither.
+fn rule_meta_json(r: &Rule) -> MiniResult<Option<String>> {
+    if r.created_from.is_none() && r.kind.is_none() {
+        return Ok(None);
+    }
+    let mut m = serde_json::Map::new();
+    if let Some(o) = &r.created_from {
+        m.insert("createdFrom".into(), serde_json::to_value(o).map_err(json_err)?);
+    }
+    if let Some(k) = r.kind {
+        m.insert("kind".into(), Value::String(k.as_str().into()));
+    }
+    Ok(Some(to_json(&Value::Object(m))?))
+}
+
+/// When a task yes stops covering calls: [`mini_contract::TASK_YES_MAX_MS`] after its decision, or sooner at its own
+/// `limits.expiresInMs`. `None` for a request that is not a task yes.
+pub fn task_yes_end(r: &ApprovalRequest) -> Option<i64> {
+    use mini_contract::Decision::*;
+    if !matches!(r.decision, Some(AllowTask | AllowTaskSite | AllowTaskWhere)) {
+        return None;
+    }
+    let at = r.decided_at.unwrap_or(r.created_at);
+    let own = r.limits.get("expiresInMs").and_then(Value::as_i64).filter(|ms| *ms > 0);
+    let ms = own.map_or(mini_contract::TASK_YES_MAX_MS, |ms| ms.min(mini_contract::TASK_YES_MAX_MS));
+    Some(at.saturating_add(ms))
 }
 
 fn decision_str(d: RuleDecision) -> &'static str {
@@ -1527,12 +1603,13 @@ impl Store {
 
     pub fn rule_insert(&self, r: &Rule) -> MiniResult<()> {
         let scope_json = r.scope.as_ref().map(to_json).transpose()?;
+        let meta_json = rule_meta_json(r)?;
         {
             let conn = self.conn();
             let mut st = conn
                 .prepare_cached(
-                    "INSERT INTO rules (id, actor_kind, action_pattern, where_, decision, scope_json, source, created_at)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                    "INSERT INTO rules (id, actor_kind, action_pattern, where_, decision, scope_json, source, created_at, expires_at, meta_json)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
                 )
                 .map_err(db_err)?;
             st.execute(params![
@@ -1543,7 +1620,9 @@ impl Store {
                 decision_str(r.decision),
                 scope_json,
                 r.source,
-                r.created_at
+                r.created_at,
+                r.expires_at,
+                meta_json
             ])
             .map_err(db_err)?;
         }
@@ -1553,11 +1632,13 @@ impl Store {
 
     pub fn rule_update(&self, r: &Rule) -> MiniResult<bool> {
         let scope_json = r.scope.as_ref().map(to_json).transpose()?;
+        let meta_json = rule_meta_json(r)?;
         let n = {
             let conn = self.conn();
             let mut st = conn
                 .prepare_cached(
-                    "UPDATE rules SET actor_kind = ?2, action_pattern = ?3, where_ = ?4, decision = ?5, scope_json = ?6, source = ?7
+                    "UPDATE rules SET actor_kind = ?2, action_pattern = ?3, where_ = ?4, decision = ?5, scope_json = ?6, source = ?7,
+                     expires_at = ?8, meta_json = ?9
                      WHERE id = ?1",
                 )
                 .map_err(db_err)?;
@@ -1568,7 +1649,9 @@ impl Store {
                 r.r#where,
                 decision_str(r.decision),
                 scope_json,
-                r.source
+                r.source,
+                r.expires_at,
+                meta_json
             ])
             .map_err(db_err)?
         };
@@ -1593,13 +1676,17 @@ impl Store {
                         r.get::<_, Option<String>>(5)?,
                         r.get::<_, String>(6)?,
                         r.get::<_, i64>(7)?,
+                        r.get::<_, Option<i64>>(8)?,
+                        r.get::<_, Option<String>>(9)?,
                     ))
                 })
                 .map_err(db_err)?;
             rows.collect::<Result<Vec<_>, _>>().map_err(db_err)?
         };
         let mut out = Vec::with_capacity(raw.len());
-        for (id, actor_kind, action_pattern, w, dec, scope, source, at) in raw {
+        for (id, actor_kind, action_pattern, w, dec, scope, source, at, expires_at, meta) in raw {
+            // A meta that does not parse is dropped, not an error: it only says where the rule came from.
+            let meta: Value = meta.and_then(|m| serde_json::from_str(&m).ok()).unwrap_or(Value::Null);
             out.push(Rule {
                 id,
                 actor_kind,
@@ -1609,6 +1696,9 @@ impl Store {
                 scope: scope.map(|s| from_json(&s)).transpose()?,
                 source,
                 created_at: at,
+                expires_at,
+                created_from: serde_json::from_value(meta["createdFrom"].clone()).ok(),
+                kind: serde_json::from_value(meta["kind"].clone()).ok(),
             });
         }
         Ok(out)
@@ -1616,7 +1706,7 @@ impl Store {
 
     pub fn rule_list(&self) -> MiniResult<Vec<Rule>> {
         self.rules_query(
-            "SELECT id, actor_kind, action_pattern, where_, decision, scope_json, source, created_at FROM rules ORDER BY created_at",
+            "SELECT id, actor_kind, action_pattern, where_, decision, scope_json, source, created_at, expires_at, meta_json FROM rules ORDER BY created_at",
             &[],
         )
     }
@@ -1624,7 +1714,7 @@ impl Store {
     pub fn rule_get(&self, id: &str) -> MiniResult<Option<Rule>> {
         Ok(self
             .rules_query(
-                "SELECT id, actor_kind, action_pattern, where_, decision, scope_json, source, created_at FROM rules WHERE id = ?1",
+                "SELECT id, actor_kind, action_pattern, where_, decision, scope_json, source, created_at, expires_at, meta_json FROM rules WHERE id = ?1",
                 &[&id],
             )?
             .into_iter()
@@ -1651,12 +1741,13 @@ impl Store {
         {
             let mut st = tx
                 .prepare_cached(
-                    "INSERT INTO rules (id, actor_kind, action_pattern, where_, decision, scope_json, source, created_at)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                    "INSERT INTO rules (id, actor_kind, action_pattern, where_, decision, scope_json, source, created_at, expires_at, meta_json)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
                 )
                 .map_err(db_err)?;
             for r in rules {
                 let scope_json = r.scope.as_ref().map(to_json).transpose()?;
+                let meta_json = rule_meta_json(r)?;
                 st.execute(params![
                     r.id,
                     r.actor_kind,
@@ -1665,7 +1756,9 @@ impl Store {
                     decision_str(r.decision),
                     scope_json,
                     r.source,
-                    r.created_at
+                    r.created_at,
+                    r.expires_at,
+                    meta_json
                 ])
                 .map_err(db_err)?;
             }
@@ -1870,6 +1963,24 @@ impl Store {
         site: Option<&str>,
         action_scope: Option<ActionApprovalScope<'_>>,
     ) -> MiniResult<Option<ApprovalRequest>> {
+        let place = site.map(|value| CallPlace { kind: "site", value });
+        self.request_take_allowance_bound(actor, action, task, input_hash, place, action_scope)
+    }
+
+    /// Like [`Self::request_take_allowance_at`] with the call's place of any kind: an `allow_task_site` approval
+    /// covers a call to the same site, an `allow_task_where` one a call whose place its `detail.bind` covers
+    /// ([`place_covers`]). Every task yes ends [`mini_contract::TASK_YES_MAX_MS`] after its decision (sooner at its
+    /// own `limits.expiresInMs`), and one that was struck (`detail.revokedAt`) covers nothing.
+    pub fn request_take_allowance_bound(
+        &self,
+        actor: &Actor,
+        action: &str,
+        task: Option<&str>,
+        input_hash: Option<&str>,
+        place: Option<CallPlace<'_>>,
+        action_scope: Option<ActionApprovalScope<'_>>,
+    ) -> MiniResult<Option<ApprovalRequest>> {
+        let site = place.filter(|p| p.kind == "site").map(|p| p.value);
         let actor_json = to_json(actor)?;
         let now = now_ms();
         let candidates: Vec<(String, String, i64, Option<String>)> = {
@@ -1903,16 +2014,11 @@ impl Store {
                     continue;
                 }
             }
+            let task_yes_live = task_yes_end(&req).is_some_and(|end| now < end)
+                && req.detail.get("revokedAt").is_none_or(Value::is_null);
             match req.decision {
                 Some(mini_contract::Decision::AllowTask) => {
-                    let within = match (
-                        req.limits.get("expiresInMs").and_then(|v| v.as_i64()),
-                        req.decided_at,
-                    ) {
-                        (Some(ms), Some(at)) => now - at < ms,
-                        _ => true,
-                    };
-                    if within
+                    if task_yes_live
                         && task.is_some()
                         && req.task.as_deref() == task
                         && req.actor == *actor
@@ -1921,19 +2027,27 @@ impl Store {
                     }
                 }
                 Some(mini_contract::Decision::AllowTaskSite) => {
-                    let within = match (
-                        req.limits.get("expiresInMs").and_then(|v| v.as_i64()),
-                        req.decided_at,
-                    ) {
-                        (Some(ms), Some(at)) => now - at < ms,
-                        _ => true,
-                    };
                     let same_site = match (site, req.detail.get("where").and_then(|v| v.as_str())) {
                         (Some(a), Some(b)) => a.eq_ignore_ascii_case(b),
                         _ => false,
                     };
-                    if within
+                    if task_yes_live
                         && same_site
+                        && task.is_some()
+                        && req.task.as_deref() == task
+                        && req.actor == *actor
+                    {
+                        return Ok(Some(req));
+                    }
+                }
+                Some(mini_contract::Decision::AllowTaskWhere) => {
+                    let bind = &req.detail["bind"];
+                    let covered = match (place, bind["kind"].as_str(), bind["value"].as_str()) {
+                        (Some(p), Some(kind), Some(value)) => place_covers(kind, value, p),
+                        _ => false,
+                    };
+                    if task_yes_live
+                        && covered
                         && task.is_some()
                         && req.task.as_deref() == task
                         && req.actor == *actor
@@ -1959,6 +2073,32 @@ impl Store {
             }
         }
         Ok(None)
+    }
+
+    /// Allowed task yeses (`allow_task`, `allow_task_site`, `allow_task_where`) created at or after `since`, newest
+    /// first, at most `limit`: the Trust ledger's task lines. A task that ended expired its rows, so they are not here.
+    pub fn request_task_yeses(&self, since: i64, limit: usize) -> MiniResult<Vec<ApprovalRequest>> {
+        let rows: Vec<(String, String)> = {
+            let conn = self.reader();
+            let mut st = conn
+                .prepare_cached(
+                    "SELECT id, json FROM requests WHERE status = 'allowed' AND task IS NOT NULL AND created_at >= ?1
+                     ORDER BY created_at DESC LIMIT ?2",
+                )
+                .map_err(db_err)?;
+            let r = st
+                .query_map(params![since, limit.clamp(1, 5000) as i64], |r| Ok((r.get(0)?, r.get(1)?)))
+                .map_err(db_err)?;
+            r.collect::<Result<_, _>>().map_err(db_err)?
+        };
+        let mut out = Vec::new();
+        for (id, json) in rows {
+            let r: ApprovalRequest = self.request_value(&id, &json)?;
+            if task_yes_end(&r).is_some() {
+                out.push(r);
+            }
+        }
+        Ok(out)
     }
 
     /// Expire the pending `question` requests of a task (its run ended, or its app was stopped); returns their ids.
@@ -2039,7 +2179,11 @@ impl Store {
             let mut r: ApprovalRequest = self.request_value(&id, &json)?;
             let task_scoped = matches!(
                 r.decision,
-                Some(mini_contract::Decision::AllowTask | mini_contract::Decision::AllowTaskSite)
+                Some(
+                    mini_contract::Decision::AllowTask
+                        | mini_contract::Decision::AllowTaskSite
+                        | mini_contract::Decision::AllowTaskWhere
+                )
             );
             if status != "pending" && !task_scoped {
                 continue;
@@ -4051,6 +4195,9 @@ mod tests {
             scope: None,
             source: "local".into(),
             created_at: 1,
+            expires_at: None,
+            created_from: None,
+            kind: None,
         };
         s.rule_insert(&r).unwrap();
         r.decision = RuleDecision::Deny;
@@ -4060,7 +4207,132 @@ mod tests {
             RuleDecision::Deny
         );
         assert_eq!(s.rule_list().unwrap().len(), 1);
+        // the end, where it came from and its kind round-trip, and an update keeps them
+        r.expires_at = Some(42);
+        r.created_from = Some(mini_contract::RuleOrigin { request_id: Some("req_1".into()), via: Some("island".into()) });
+        r.kind = Some(mini_contract::ActionKind::Edit);
+        assert!(s.rule_update(&r).unwrap());
+        let back = s.rule_get(&r.id).unwrap().unwrap();
+        assert_eq!((back.expires_at, back.created_from.clone(), back.kind), (r.expires_at, r.created_from.clone(), r.kind));
+        assert_eq!(serde_json::to_value(&back).unwrap()["createdFrom"], json!({"requestId": "req_1", "via": "island"}));
         assert!(s.rule_delete(&r.id).unwrap());
+        // an old rule (no end, no meta) serialises without the new fields
+        let mut old = r.clone();
+        old.id = new_id("rule");
+        (old.expires_at, old.created_from, old.kind) = (None, None, None);
+        s.rule_insert(&old).unwrap();
+        let v = serde_json::to_value(s.rule_get(&old.id).unwrap().unwrap()).unwrap();
+        assert!(v.get("expiresAt").is_none() && v.get("createdFrom").is_none() && v.get("kind").is_none(), "{v}");
+    }
+
+    #[test]
+    fn v7_moves_rule_expiries_out_of_kv_into_the_rules_table() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("mini.db");
+        {
+            // a profile at v6, with three rules and their kv expiries (one not a number)
+            let conn = Connection::open(&p).unwrap();
+            for sql in &MIGRATIONS[..6] {
+                conn.execute_batch(sql).unwrap();
+            }
+            conn.pragma_update(None, "user_version", 6).unwrap();
+            for id in ["r_live", "r_bad", "r_forever"] {
+                conn.execute(
+                    "INSERT INTO rules (id, actor_kind, action_pattern, where_, decision, scope_json, source, created_at) VALUES (?1, 'agent', 'notes.*', '*', 'allow', NULL, 'local', 1)",
+                    [id],
+                )
+                .unwrap();
+            }
+            let kv = |k: &str, v: &str| conn.execute("INSERT INTO kv (namespace, key, value, updated_at) VALUES ('core:rule-expiry', ?1, ?2, 0)", [k, v]).unwrap();
+            kv("r_live", "1900000000000");
+            kv("r_bad", "\"soon\"");
+            kv("r_gone", "5");
+        }
+        let s = Store::open(&p).unwrap();
+        assert_eq!(s.schema_version().unwrap(), MIGRATIONS.len() as i64);
+        let get = |id: &str| s.rule_get(id).unwrap().unwrap().expires_at;
+        assert_eq!(get("r_live"), Some(1_900_000_000_000));
+        assert_eq!(get("r_bad"), Some(0), "an expiry that is not a number counts as passed, as before");
+        assert_eq!(get("r_forever"), None);
+        assert!(s.kv_get_prefix("core:rule-expiry", "").unwrap().is_empty(), "the kv rows are gone");
+    }
+
+    #[test]
+    fn a_bound_place_covers_only_itself_and_what_is_inside_it() {
+        let site = |v| CallPlace { kind: "site", value: v };
+        let path = |v| CallPlace { kind: "path", value: v };
+        let to = |v| CallPlace { kind: "recipient", value: v };
+        assert!(place_covers("site", "northwind.example", site("NorthWind.example")));
+        assert!(!place_covers("site", "northwind.example", site("other.example")));
+        assert!(!place_covers("site", "northwind.example", site("www.northwind.example")));
+        assert!(!place_covers("site", "northwind.example", path("northwind.example")), "kinds must match");
+        assert!(place_covers("path", "/a/b", path("/a/b")));
+        assert!(place_covers("path", "/a/b", path("/a/b/c.txt")));
+        assert!(place_covers("path", "/a/b/", path("/a/b/c")));
+        assert!(!place_covers("path", "/a/b", path("/a/bc")));
+        assert!(!place_covers("path", "/a/b", path("/a")));
+        assert!(!place_covers("path", "/a/b", path("/a/b/../../etc/passwd")));
+        assert!(place_covers("recipient", "ada@acme.test", to("ada@acme.test")));
+        assert!(!place_covers("recipient", "ada@acme.test", to("bob@acme.test")));
+        assert!(!place_covers("recipient", "", to("")));
+    }
+
+    #[test]
+    fn task_yeses_end_at_eight_hours_when_struck_and_at_their_place() {
+        let (_d, s) = store();
+        let actor = Actor::External { agent_id: "ag".into(), name: "Agent".into() };
+        let now = now_ms();
+        let mk = |decision, detail: Value, decided_at: i64, limits: Value| {
+            let r = ApprovalRequest {
+                id: new_id("req"),
+                kind: RequestKind::Action,
+                actor: actor.clone(),
+                app_id: None,
+                action: Some("mail.send.v1".into()),
+                capability: None,
+                summary: "x".into(),
+                detail,
+                risk: mini_contract::Risk::Medium,
+                status: RequestStatus::Allowed,
+                decision: Some(decision),
+                limits,
+                task: Some("run_1".into()),
+                created_at: decided_at,
+                expires_at: decided_at + 60_000,
+                decided_by: Some("user".into()),
+                decided_at: Some(decided_at),
+                routed_to: "user".into(),
+                answer: None,
+                via: None,
+            };
+            s.request_insert(&r).unwrap();
+            r
+        };
+        let take = |place: Option<CallPlace<'_>>| s.request_take_allowance_bound(&actor, "mail.send.v1", Some("run_1"), None, place, None).unwrap().map(|r| r.id);
+        let ada = CallPlace { kind: "recipient", value: "ada@acme.test" };
+        let bob = CallPlace { kind: "recipient", value: "bob@acme.test" };
+        let bound = json!({ "bind": { "kind": "recipient", "value": "ada@acme.test" } });
+        // past the 8 hour cap it covers nothing, even with a longer limit of its own
+        let old = mk(mini_contract::Decision::AllowTaskWhere, bound.clone(), now - mini_contract::TASK_YES_MAX_MS - 1, json!({ "expiresInMs": 86_400_000 }));
+        assert_eq!(take(Some(ada)), None);
+        assert_eq!(task_yes_end(&old), Some(old.decided_at.unwrap() + mini_contract::TASK_YES_MAX_MS));
+        // a fresh one covers its recipient only
+        let fresh = mk(mini_contract::Decision::AllowTaskWhere, bound.clone(), now, json!({}));
+        assert_eq!(take(Some(ada)), Some(fresh.id.clone()));
+        assert_eq!(take(Some(bob)), None);
+        assert_eq!(take(None), None);
+        // struck, it covers nothing
+        let mut struck = fresh.clone();
+        struck.detail["revokedAt"] = json!(now);
+        assert!(s.request_update(&struck).unwrap());
+        assert_eq!(take(Some(ada)), None);
+        // its own shorter limit ends it sooner
+        let short = mk(mini_contract::Decision::AllowTask, json!({}), now - 2_000, json!({ "expiresInMs": 1_000 }));
+        assert_eq!(take(None), None);
+        assert_eq!(task_yes_end(&short), Some(now - 1_000));
+        // the ledger's listing sees task yeses only
+        let ids: Vec<String> = s.request_task_yeses(now - 10 * mini_contract::TASK_YES_MAX_MS, 100).unwrap().into_iter().map(|r| r.id).collect();
+        assert_eq!(ids.len(), 3, "{ids:?}");
     }
 
     #[test]

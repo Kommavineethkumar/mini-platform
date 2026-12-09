@@ -6,13 +6,21 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 
 const store = new Map<string, unknown>();
+let useAtomicBookmarks = false;
 vi.mock("../mini", () => ({
   standalone: false, isVisible: () => true, iframeRect: async () => null, refreshRect: async () => null, hostRole: async () => null, viewId: () => "main", viewInstance: () => "i1", viewParams: () => ({}),
   ready: async () => ({ view: { id: "main", instance: "i1", slot: "pane" }, settings: {} }),
   mini: {
     on: () => () => {},
     kv: { get: async (k: string) => store.get(k), set: async (k: string, v: unknown) => { store.set(k, JSON.parse(JSON.stringify(v))); }, delete: async (k: string) => { store.delete(k); }, list: async () => [] },
-    ui: { toast: vi.fn(), openView: vi.fn() }, cap: vi.fn(async () => ({})), request: vi.fn(async () => ({})),
+    ui: { toast: vi.fn(), openView: vi.fn() }, cap: vi.fn(async (capability?: string, op?: string, args?: { key: string; expected: { value?: unknown }; replacement: { value?: unknown } }) => {
+      if (useAtomicBookmarks && capability === "storage.kv" && op === "compareExchange" && args?.key === "browser.bookmarks") {
+        if (JSON.stringify(store.get(args.key)) !== JSON.stringify(args.expected.value)) return { swapped: false };
+        store.set(args.key, structuredClone(args.replacement.value));
+        return { swapped: true };
+      }
+      return {};
+    }), request: vi.fn(async () => ({})),
   },
 }));
 
@@ -295,7 +303,7 @@ describe("StartPage", () => {
     await flush();
     expect(S.bookmarks.value.items.length).toBe(4);
     expect(S.bookmarks.value.folders.map((f) => f.name)).toEqual(["Work", "Recipes"]);
-    expect(q('.imp-status[aria-live="polite"]')!.textContent).toBe("Imported 4 bookmarks into 2 new folders");
+    await vi.waitFor(() => expect(q('.imp-status[aria-live="polite"]')!.textContent).toBe("Imported 4 bookmarks into 2 new folders"));
   });
 
   it("says so when the file holds no bookmarks", async () => {
@@ -426,4 +434,104 @@ describe("importSummary", () => {
     expect(P.importSummary(0, 0, 5, 0)).toBe("Those bookmarks are already here");
     expect(P.importSummary(1000, 0, 0, 20)).toBe("Imported 1,000 bookmarks · 20 more skipped (limit 1,000)");
   });
+});
+
+it("finishes the selected bookmarks import before accepting another file", async () => {
+  await mount();
+  let finish!: (html: string) => void;
+  const held = new Promise<string>(resolve => { finish = resolve; });
+  const first = new File([], "first.html");
+  const second = new File(['<!DOCTYPE NETSCAPE-Bookmark-file-1><DL><DT><A HREF="https://fixture.test/second">Second</A></DL>'], "second.html");
+  const readFirst = vi.spyOn(first, "text").mockReturnValue(held);
+  const readSecond = vi.spyOn(second, "text");
+  const input = q<HTMLInputElement>('input[type="file"]')!;
+  const pick = (file: File) => {
+    Object.defineProperty(input, "files", { value: [file], configurable: true });
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+  try {
+    await act(() => { pick(first); pick(second); });
+    expect(readFirst).toHaveBeenCalledTimes(1);
+    expect(readSecond).not.toHaveBeenCalled();
+    expect(btn("Import bookmarks…")?.disabled).toBe(true);
+    expect(q(".imp-status")?.textContent).toBe("Importing bookmarks…");
+    expect(S.bookmarks.value.items).toEqual([]);
+  } finally { await act(async () => { finish(CHROME); await held; }); }
+  await vi.waitFor(() => expect(q(".imp-status")?.textContent).toBe("Imported 4 bookmarks into 2 new folders"));
+  expect(S.bookmarks.value.items.some(row => row.url === "https://fixture.test/second")).toBe(false);
+  await act(() => { pick(second); });
+  await vi.waitFor(() => expect(S.bookmarks.value.items.some(row => row.url === "https://fixture.test/second")).toBe(true));
+  expect(readSecond).toHaveBeenCalledTimes(1);
+});
+
+it("does not overwrite saved bookmarks from the cached list when storage cannot be read", async () => {
+  const key = "browser.bookmarks";
+  const saved = { folders: [], items: [{ id: "other-pane", url: "https://fixture.test/keep", title: "Another pane saved this", folder: null, addedAt: 1 }] };
+  await mini.kv.set(key, saved);
+  await mount();
+  const read = mini.kv.get.bind(mini.kv);
+  const spy = vi.spyOn(mini.kv, "get").mockImplementation((k, scope) => {
+    if (k === key) return Promise.reject(new Error("Fixture could not read bookmarks"));
+    return read(k, scope);
+  });
+  try {
+    const input = q<HTMLInputElement>('input[type="file"]')!;
+    const file = new File([CHROME], "bookmarks.html");
+    Object.defineProperty(input, "files", { value: [file], configurable: true });
+    await act(() => { input.dispatchEvent(new Event("change", { bubbles: true })); });
+    await vi.waitFor(() => expect(btn("Import bookmarks…")?.disabled).toBe(false));
+    expect(store.get(key)).toEqual(saved);
+    expect(q(".imp-status")?.textContent).toBe("Couldn't import that file");
+  } finally { spy.mockRestore(); }
+});
+
+it("merges an import with a bookmark saved after the first storage read", async () => {
+  useAtomicBookmarks = true;
+  const key = "browser.bookmarks";
+  const concurrent = { folders: [], items: [{ id: "other-view", url: "https://fixture.test/keep", title: "Saved by another view", folder: null, addedAt: 1 }] };
+  const read = mini.kv.get.bind(mini.kv);
+  let competingWrite = false;
+  const spy = vi.spyOn(mini.kv, "get").mockImplementation(async (k, scope) => {
+    const before = await read(k, scope);
+    if (k === key && !competingWrite) {
+      competingWrite = true;
+      store.set(key, concurrent);
+    }
+    return before;
+  });
+  try {
+    await mount();
+    const input = q<HTMLInputElement>('input[type="file"]')!;
+    Object.defineProperty(input, "files", { value: [new File([CHROME], "bookmarks.html")], configurable: true });
+    await act(() => { input.dispatchEvent(new Event("change", { bubbles: true })); });
+    await vi.waitFor(() => expect(q(".imp-status")?.textContent).toBe("Imported 4 bookmarks into 2 new folders"));
+    expect(S.bookmarks.value.items).toHaveLength(5);
+    expect(S.bookmarks.value.items).toContainEqual(concurrent.items[0]);
+  } finally { useAtomicBookmarks = false; spy.mockRestore(); }
+});
+
+it("does not move a bookmark into a folder another view already deleted", async () => {
+  const key = "browser.bookmarks";
+  const bookmark = { id: "fixture-bookmark", url: "https://fixture.test/keep", title: "Keep me", folder: null, addedAt: 1 };
+  const folder = { id: "removed-folder", name: "Deleted elsewhere" };
+  const other = { id: "current-folder", name: "Still available" };
+  S.bookmarks.value = { folders: [folder, other], items: [bookmark] };
+  const current = { folders: [other], items: [bookmark] };
+  store.set(key, current);
+  await act(() => { render(<P.BookmarksPage onOpen={onOpen} />, root); });
+  const select = () => q<HTMLSelectElement>(".hist-row select")!;
+  const choose = (id: string) => act(async () => {
+    select().value = id;
+    select().dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  expect([...select().options].map(o => o.value)).toContain(folder.id);
+  await choose(folder.id);
+  await flush();
+  expect(store.get(key)).toEqual(current);
+  await vi.waitFor(() => expect(q('[role="alert"]')?.textContent).toContain("That bookmark folder no longer exists"));
+  expect([...select().options].map(o => o.value)).not.toContain(folder.id);
+  expect(select().value).toBe("");
+  await choose(other.id);
+  await vi.waitFor(() => expect(store.get(key)).toEqual({ folders:[other], items:[{ ...bookmark, folder: other.id }] }));
+  expect(q('[role="alert"]')).toBeNull();
 });

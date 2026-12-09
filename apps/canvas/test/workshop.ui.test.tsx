@@ -359,6 +359,32 @@ it("pages earlier drafts on request without loading current-session or other-aut
   expect(texts()).toHaveLength(12);
 });
 
+it("can retry an unavailable earlier workshop draft page without writing or exposing a teammate's draft", async () => {
+  const net = relay();
+  const { a, b } = await startWorkshop(net);
+  const scope = b.room.scope.key;
+  const key = draftKey("000000000000", scope, ben.id);
+  const other = draftKey("000000000000", scope, asha.id);
+  await b.kv.set(key, [{ id: "mine", text: "Ben's earlier idea", at: 1 }]);
+  await b.kv.set(other, [{ id: "theirs", text: "Asha's private idea", at: 1 }]);
+  const list = vi.spyOn(b.kv, "list").mockRejectedValueOnce(new Error("Fixture read temporarily unavailable"));
+  const read = vi.spyOn(b.kv, "get");
+  const swap = vi.spyOn(b.kv, "compareExchange");
+  const ops = net.room(WORKSHOP_ROOM).log.length;
+  await b.click("View earlier drafts");
+  expect(b.text()).toContain("Mini could not read your earlier drafts on this device.");
+  expect(b.text()).not.toContain("No earlier drafts on this page.");
+  await b.click("Retry earlier drafts");
+  const texts = [...b.host.querySelectorAll<HTMLTextAreaElement>('[aria-label="Earlier workshop drafts"] textarea')].map(el => el.value);
+  expect(texts).toEqual(["Ben's earlier idea"]);
+  expect(b.text()).not.toContain("could not read");
+  expect(list).toHaveBeenCalledTimes(2);
+  expect(read.mock.calls.map(([id]) => id)).not.toContain(other);
+  expect(swap).not.toHaveBeenCalled();
+  expect(net.room(WORKSHOP_ROOM).log).toHaveLength(ops);
+  expect(a.text()).not.toContain("Ben's earlier idea");
+});
+
 it("discards only the confirmed earlier local idea and leaves the shared workshop intact", async () => {
   const net = relay();
   const { a, b } = await startWorkshop(net);
@@ -377,7 +403,12 @@ it("discards only the confirmed earlier local idea and leaves the shared worksho
   await b.click("Cancel discard");
   expect(await b.kv.get(key)).toEqual([first, sibling, waiting]);
   await b.click("Discard saved idea 1");
-  await b.click("Discard local copy");
+  const swap = vi.spyOn(b.kv, "compareExchange");
+  const confirm = must(b.button("Discard local copy"), "discard confirmation");
+  await act(async () => { confirm.click(); confirm.click(); });
+  await vi.waitFor(() => expect([...b.host.querySelectorAll<HTMLTextAreaElement>('[aria-label="Earlier workshop drafts"] textarea')].map(el => el.value)).toEqual([sibling.text, waiting.text]));
+  expect(swap).toHaveBeenCalledTimes(1);
+  expect(b.text()).not.toContain("The saved idea changed");
   expect(await b.kv.get(key)).toEqual([sibling, waiting]);
   await b.click("Hide earlier drafts");
   await b.click("View earlier drafts");
@@ -1478,4 +1509,118 @@ if (portalUrl) it("recovers one committed Canvas workshop through two sessions o
   expect(follow.assignee).toBe(`user:${bPerson.id}`);
   expect(decision.notes).toContain(`(task ${follow.id})`);
   expect(sessionIn(net)?.publication).toMatchObject({ state: "published", decisionTask: { id: decision.id }, tasks: [{ id: follow.id }] });
+});
+
+it("refuses a stale facilitator pane reopening voting after a newer stage", async () => {
+  const net = relay();
+  const a = await join(net, "admin", asha);
+  const member = await join(net, "member", ben);
+  await a.type(".wk-form input", "Fixture workshop");
+  await a.click("Start workshop");
+  await a.addIdea("Keep release notes");
+  const oldPane = await join(net, "admin", asha);
+  const workshop = net.room(WORKSHOP_ROOM);
+  workshop.hold(asha.id);
+  try {
+    await a.click("Open review and vote");
+    await vi.waitFor(() => expect(a.ideas()).toContain("Keep release notes"));
+    await a.click("Close voting");
+    await vi.waitFor(() => expect(sessionIn(net)?.stage).toBe("decide"));
+    const saved = sessionIn(net);
+    const writes = workshop.log.length;
+    expect(oldPane.button("Open review and vote")).toBeTruthy();
+
+    await oldPane.click("Open review and vote");
+    await vi.waitFor(() => expect(oldPane.text()).toContain("Could not move the workshop on"));
+    expect(sessionIn(net)).toEqual(saved);
+    expect(workshop.log).toHaveLength(writes);
+    expect(member.button("Vote for: Keep release notes")).toBeFalsy();
+  } finally { workshop.release(asha.id); }
+});
+
+it("keeps an offline workshop title private until a fresh start", async () => {
+  const net = relay();
+  const a = await join(net, "admin", asha);
+  const b = await join(net, "member", ben);
+  const workshop = net.room(WORKSHOP_ROOM);
+  const title = "A private title typed while offline";
+  await act(() => workshop.status("offline"));
+  await a.type(".wk-form input", title);
+  expect(a.button("Start workshop")?.disabled).toBe(true);
+  expect(a.text()).toContain("Reconnect before starting the workshop");
+  const form = must(a.host.querySelector(".wk-form"), "workshop start form");
+  await act(() => { form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+  expect(workshop.log).toEqual([]);
+  expect(b.text()).not.toContain(title);
+
+  await act(() => workshop.status("live"));
+  expect(workshop.log).toEqual([]);
+  expect(a.host.querySelector<HTMLInputElement>(".wk-form input")?.value).toBe(title);
+  await a.click("Start workshop");
+  await vi.waitFor(() => expect(b.text()).toContain(title));
+  expect(workshop.log).toHaveLength(1);
+});
+
+it("keeps a private workshop title when the optimistic start is refused", async () => {
+  const net = relay();
+  const a = await join(net, "admin", asha);
+  const b = await join(net, "member", ben);
+  const workshop = net.room(WORKSHOP_ROOM);
+  const title = "Can we improve onboarding without more setup?";
+  const input = () => a.host.querySelector<HTMLInputElement>(".wk-form input");
+  await a.type(".wk-form input", title);
+  workshop.pause();
+  workshop.refuseAfter(0);
+  try {
+    const form = must(input()?.form, "start workshop form");
+    await act(() => {
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+    await vi.waitFor(() => expect(workshop.waiting).toBeGreaterThan(0));
+    expect(a.host.querySelector(".wk-title")).toBeNull();
+    expect(a.text()).toContain("Waiting for Portal to confirm the workshop");
+    expect(a.host.querySelector('textarea[placeholder="One idea, in a sentence"]')).toBeNull();
+    expect(b.text()).not.toContain(title);
+    workshop.resume();
+    await vi.waitFor(() => expect(a.text()).toContain("Could not start a workshop"));
+    expect(sessionIn(net)).toBeNull();
+    expect(input()?.value).toBe(title);
+    expect(b.text()).not.toContain(title);
+    workshop.refuseAfter(Infinity);
+    await a.click("Start workshop");
+    await vi.waitFor(() => expect(b.text()).toContain(title));
+    expect(sessionIn(net)?.title).toBe(title);
+    expect(workshop.log).toHaveLength(1);
+  } finally { workshop.resume(); }
+});
+
+it("does not carry a pending workshop start or its refusal to another workspace", async () => {
+  const oldNet = relay();
+  const newNet = relay();
+  const a = await join(oldNet, "admin", asha);
+  const b = await join(newNet, "admin", asha, undefined, undefined, { workspace: "ws_2", people: PEOPLE });
+  const oldRoom = oldNet.room(WORKSHOP_ROOM);
+  const newTitle = "New board's own workshop title";
+  const field = () => a.host.querySelector<HTMLInputElement>(".wk-form input");
+  await a.type(".wk-form input", "Private idea for the old board");
+  oldRoom.pause();
+  oldRoom.refuseAfter(0);
+  try {
+    await a.click("Start workshop");
+    await vi.waitFor(() => expect(oldRoom.waiting).toBe(1));
+    await act(() => { render(<Harness room={b.room} me={asha} kv={b.kv} />, a.host); });
+    expect(field()?.value).toBe("");
+    expect(a.button("Start workshop")?.disabled).toBe(true);
+    await a.type(".wk-form input", newTitle);
+    expect(a.button("Start workshop")?.disabled).toBe(false);
+    await act(async () => { oldRoom.resume(); await new Promise(resolve => setTimeout(resolve, 0)); });
+    expect(a.text()).not.toContain("Could not start a workshop");
+    expect(field()?.value).toBe(newTitle);
+    expect(sessionIn(oldNet)).toBeNull();
+    expect(sessionIn(newNet)).toBeNull();
+    await a.click("Start workshop");
+    await vi.waitFor(() => expect(sessionIn(newNet)?.title).toBe(newTitle));
+    expect(newNet.room(WORKSHOP_ROOM).log).toHaveLength(1);
+  } finally { oldRoom.resume(); }
 });

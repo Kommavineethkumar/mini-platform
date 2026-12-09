@@ -312,6 +312,9 @@ pub trait Tx: escalation::EscalationTx + check_digest::CheckDigestTx + external_
     fn insert_project_update(&mut self, update: &ProjectUpdate) -> MiniResult<()>;
     fn project_update_by_id(&mut self, id: &str) -> MiniResult<Option<ProjectUpdate>>;
     fn project_updates(&mut self, project_id: &str, limit: i64) -> MiniResult<Vec<ProjectUpdate>>;
+    /// Absent operation, recorded then removed, or recorded with the exact current update ID.
+    fn checkin_operation(&mut self, org: &str, project: &str, author: &str, operation: &str) -> MiniResult<Option<Option<String>>>;
+    fn insert_checkin_operation(&mut self, update: &ProjectUpdate, operation: &str) -> MiniResult<()>;
     fn delete_project_update(&mut self, id: &str) -> MiniResult<()>;
     // Decision records (append-only versions on a "Decision" task, and the work reviewed under each; `service::decisions`).
     fn insert_decision_version(&mut self, v: &DecisionVersion) -> MiniResult<()>;

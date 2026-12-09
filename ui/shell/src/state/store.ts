@@ -1501,6 +1501,8 @@ export function handleEvent(ev: MiniEvent) {
     case "settings.changed": later("settings", syncCoreSettings); break;
     case "models.changed": case "models.usage": modelsTick.value++; break;
     case "rules.changed": rulesTick.value++; break;
+    // Trust lines appear, end, are struck or restored (TRUST-SPEC 6.3): the ledger reloads on the same tick as the rules.
+    case "trust.changed": rulesTick.value++; break;
     case "mcp.changed": mcpTick.value++; break;
     case "vault.status": if (typeof ev.locked === "boolean") vaultLocked.value = ev.locked; vaultTick.value++; break;
     case "install.review": if (reviews.add(ev, Date.now())) setTimeout(offerReviews, CLAIM_GRACE_MS + 60); break;

@@ -1,7 +1,7 @@
 // "Use a recipe" (A6 card → M4 set-up): what it does, which apps it needs, its inputs, then Run or make it a routine.
 import { Button, Checkbox, Field, Icon, Pill, Select, Sheet } from "@mini/kit";
 import { mini } from "@mini/sdk";
-import { useEffect, useMemo, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type Recipe, type RunOutput, AGENT_APP, MODE_INFO, appInfo, composePrompt, dateVars, deviceTzOffset, render, resolveInputs } from "../core";
 import { api, explain, handOff, openLibrary } from "./api";
 import { AppTiles, RunResult, StepsPreview } from "./parts";
@@ -34,6 +34,7 @@ export function Detail({ recipe, presetInputs, installed, onClose, onEdit, onRou
     if (presetInputs) setValues((current) => initialValues(recipe, { ...current, ...presetInputs }));
   }, [presetInputs]);
   const [busy, setBusy] = useState(false);
+  const running = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<RunOutput | null>(null);
   const [background, setBackground] = useState(false);
@@ -47,15 +48,17 @@ export function Detail({ recipe, presetInputs, installed, onClose, onEdit, onRou
   }, [recipe, values]);
 
   const run = async () => {
+    if (running.current) return;
     setError(null); setResult(null);
     try { resolveInputs(recipe, values); } catch (e) { setError((e as Error).message); return; }
+    running.current = true;
     setBusy(true);
     try {
       const out = await api.run(recipe.id, values, background);
       setResult(out);
       if (out.handoff) { handOff(out); mini.ui.toast("Sent to the agent"); }
       else if (out.status === "ok") mini.ui.toast(`${recipe.title}: ${out.summary}`);
-    } catch (e) { setError(explain(e)); } finally { setBusy(false); }
+    } catch (e) { setError(explain(e)); } finally { running.current = false; setBusy(false); }
   };
 
   return (

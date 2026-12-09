@@ -1,0 +1,27 @@
+{
+  "doc": "Kin links on sidebar entries (CONTRACT § 3.4 `from`, ROOMS-SPEC.md 3.8). Run by sdk/js/test/sidebarKin.test.ts against checkEntryKin in sdk/types/sidebar.ts; the host's entry check (crates/mini-host/src/sidebar.rs) is meant to run the same table. A case is {name, entry, expect}: checkEntryKin(entry) must equal expect, where {ok: true} with no `from` means the entry keeps no `from`, and {ok: false} means the publish is refused as invalid_input (the error text is not compared).",
+  "cases": [
+    {"name": "an entry without from stays valid and keeps none", "entry": {"id": "t2", "kind": "tab", "title": "B"}, "expect": {"ok": true}},
+    {"name": "null from is the same as none", "entry": {"id": "t2", "kind": "tab", "title": "B", "from": null}, "expect": {"ok": true}},
+    {"name": "an opened link is kept as published", "entry": {"id": "t2", "kind": "tab", "title": "B", "from": [{"rel": "opened", "id": "t1"}]}, "expect": {"ok": true, "from": [{"rel": "opened", "id": "t1"}]}},
+    {"name": "a found link may name the other app", "entry": {"id": "t2", "kind": "tab", "title": "B", "from": [{"rel": "found", "id": "run_7", "appId": "dev.mini.agent"}]}, "expect": {"ok": true, "from": [{"rel": "found", "id": "run_7", "appId": "dev.mini.agent"}]}},
+    {"name": "ids are trimmed", "entry": {"id": "t2", "kind": "tab", "title": "B", "from": [{"rel": "cites", "id": "  n1 "}]}, "expect": {"ok": true, "from": [{"rel": "cites", "id": "n1"}]}},
+    {"name": "an unknown relation is dropped, not refused", "entry": {"id": "t2", "kind": "tab", "title": "B", "from": [{"rel": "made", "id": "run_1"}, {"rel": "opened", "id": "t1"}]}, "expect": {"ok": true, "from": [{"rel": "opened", "id": "t1"}]}},
+    {"name": "only unknown relations leave no from", "entry": {"id": "t2", "kind": "tab", "title": "B", "from": [{"rel": "forked", "id": "t1"}]}, "expect": {"ok": true}},
+    {"name": "a link to the entry itself is dropped", "entry": {"id": "t2", "kind": "tab", "title": "B", "from": [{"rel": "opened", "id": "t2"}]}, "expect": {"ok": true}},
+    {"name": "the same id in another app is not the entry itself", "entry": {"id": "t2", "kind": "tab", "title": "B", "from": [{"rel": "found", "id": "t2", "appId": "dev.mini.agent"}]}, "expect": {"ok": true, "from": [{"rel": "found", "id": "t2", "appId": "dev.mini.agent"}]}},
+    {"name": "a repeated link is kept once", "entry": {"id": "t2", "kind": "tab", "title": "B", "from": [{"rel": "opened", "id": "t1"}, {"rel": "opened", "id": "t1"}]}, "expect": {"ok": true, "from": [{"rel": "opened", "id": "t1"}]}},
+    {"name": "more than three are cut to the first three", "entry": {"id": "x", "kind": "item", "title": "X", "from": [{"rel": "opened", "id": "a"}, {"rel": "cites", "id": "b"}, {"rel": "found", "id": "c", "appId": "dev.mini.agent"}, {"rel": "cites", "id": "d"}]}, "expect": {"ok": true, "from": [{"rel": "opened", "id": "a"}, {"rel": "cites", "id": "b"}, {"rel": "found", "id": "c", "appId": "dev.mini.agent"}]}},
+    {"name": "a row marked private keeps no from", "entry": {"id": "p1", "kind": "tab", "title": "Private tab", "private": true, "from": [{"rel": "opened", "id": "t1"}]}, "expect": {"ok": true}},
+    {"name": "a row marked public keeps its from", "entry": {"id": "t2", "kind": "tab", "title": "B", "private": false, "from": [{"rel": "opened", "id": "t1"}]}, "expect": {"ok": true, "from": [{"rel": "opened", "id": "t1"}]}},
+    {"name": "from that is not a list is refused", "entry": {"id": "t2", "kind": "tab", "title": "B", "from": {"rel": "opened", "id": "t1"}}, "expect": {"ok": false}},
+    {"name": "a link that is not an object is refused", "entry": {"id": "t2", "kind": "tab", "title": "B", "from": ["t1"]}, "expect": {"ok": false}},
+    {"name": "a link without a relation is refused", "entry": {"id": "t2", "kind": "tab", "title": "B", "from": [{"id": "t1"}]}, "expect": {"ok": false}},
+    {"name": "a link without an id is refused", "entry": {"id": "t2", "kind": "tab", "title": "B", "from": [{"rel": "opened"}]}, "expect": {"ok": false}},
+    {"name": "an empty id is refused", "entry": {"id": "t2", "kind": "tab", "title": "B", "from": [{"rel": "opened", "id": "   "}]}, "expect": {"ok": false}},
+    {"name": "an id with a control character is refused", "entry": {"id": "t2", "kind": "tab", "title": "B", "from": [{"rel": "opened", "id": "t\u00011"}]}, "expect": {"ok": false}},
+    {"name": "an id over 200 bytes is refused", "entry": {"id": "t2", "kind": "tab", "title": "B", "from": [{"rel": "opened", "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}]}, "expect": {"ok": false}},
+    {"name": "an appId that is not an id is refused", "entry": {"id": "t2", "kind": "tab", "title": "B", "from": [{"rel": "found", "id": "r1", "appId": 7}]}, "expect": {"ok": false}},
+    {"name": "a bad shape is refused even on a private row", "entry": {"id": "p1", "kind": "tab", "title": "Private tab", "private": true, "from": "t1"}, "expect": {"ok": false}}
+  ]
+}

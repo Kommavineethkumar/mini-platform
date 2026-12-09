@@ -80,6 +80,65 @@ describe("brief screen", () => {
     expect(host.textContent).toContain("Edit cancelled");
   });
 
+  it.each([
+    { eventKey: "Escape", isComposing: true, keyCode: 0 },
+    { eventKey: "Enter", isComposing: true, keyCode: 0 },
+    { eventKey: "Enter", isComposing: false, keyCode: 229 },
+  ])("leaves $eventKey to the input method (composing=$isComposing, keyCode=$keyCode)", async ({ eventKey, isComposing, keyCode }) => {
+    const { ada, ben, portal } = await team();
+    const a = await mount(ada);
+    const b = await mount(ben);
+    await act(() => { button(a.host, "Edit Goal").click(); });
+    const area = must(a.host.querySelector<HTMLTextAreaElement>(".brief-editor textarea"));
+    area.focus();
+    await type(area, "更新した目標");
+    const before = portal.log.length;
+    const composing = new KeyboardEvent("keydown", { key: eventKey, ctrlKey: eventKey === "Enter", isComposing, bubbles: true, cancelable: true });
+    Object.defineProperty(composing, "keyCode", { value: keyCode });
+    await act(() => { area.dispatchEvent(composing); });
+    await settle();
+
+    expect(composing.defaultPrevented).toBe(false);
+    expect(a.host.querySelector(".brief-editor textarea")).toBe(area);
+    expect(document.activeElement).toBe(area);
+    expect(area.value).toBe("更新した目標");
+    expect(portal.log).toHaveLength(before);
+    expect(orderedSections(b.room())[0]?.body).toBe("Ship the beta.");
+
+    await key(area, "Enter", { ctrlKey: true });
+    await settle();
+    expect(portal.log).toHaveLength(before + 1);
+    expect(orderedSections(b.room())[0]?.body).toBe("更新した目標");
+  });
+
+  it("does not announce a boundary shortcut as a moved shared section", async () => {
+    const { portal, ada, ben } = await team();
+    const a = await mount(ada);
+    const b = await mount(ben);
+    const selected = must(a.host.querySelector<HTMLElement>("[data-section]"));
+    const status = must(a.host.querySelector('[aria-live="polite"]'));
+    selected.focus();
+    const before = portal.log.length;
+
+    await key(selected, "ArrowUp", { altKey: true });
+    await settle();
+    expect(status.textContent).toBe("Section is already first.");
+    expect(portal.log).toHaveLength(before);
+    expect(orderedSections(b.room()).map((s) => s.heading)).toEqual(["Goal", "Risks"]);
+    expect(document.activeElement).toBe(selected);
+
+    await key(selected, "ArrowDown", { altKey: true });
+    await settle();
+    expect(status.textContent).toBe("Moved Goal down.");
+    expect(portal.log).toHaveLength(before + 1);
+    expect(orderedSections(b.room()).map((s) => s.heading)).toEqual(["Risks", "Goal"]);
+
+    await key(selected, "ArrowDown", { altKey: true });
+    await settle();
+    expect(status.textContent).toBe("Section is already last.");
+    expect(portal.log).toHaveLength(before + 1);
+  });
+
   it("shows that an in-flight save cannot take more typing and opens fresh editing when it settles", async () => {
     const { ada, ben } = await team();
     const a = await mount(ada);
@@ -491,7 +550,8 @@ it.skipIf(!deletionFixture)("P31 real Portal leaves a deleted section gone until
 }, 12_000);
 
 const saveFixture = process.env.MINI_P163_SAVE_FIXTURE;
-it.skipIf(!saveFixture)("P163 real Portal preserves the submitted text when a teammate wins the same-line edit", async () => {
+const addOnceFixture = process.env.MINI_P241_VERIFY_ADD === "1" ? saveFixture : undefined;
+it.skipIf(!saveFixture || !!addOnceFixture)("P163 real Portal preserves the submitted text when a teammate wins the same-line edit", async () => {
   const f = JSON.parse(need(saveFixture, "saveFixture")) as PortalBriefFixture;
   let release!: () => void;
   const gate = new Promise<void>((resolve) => { release = resolve; });
@@ -505,11 +565,19 @@ it.skipIf(!saveFixture)("P163 real Portal preserves the submitted text when a te
   const theirs = "Teammate changed the same line.";
   const previousSeq = must(a.room().get(f.sectionId), "shared section").seq;
   await type(area, mine);
-  await key(area, "Enter", { ctrlKey: true });
+  const save = button(a.host, "Save");
+  await act(() => {
+    area.dispatchEvent(new KeyboardEvent("keydown", { key:"Enter", ctrlKey:true, bubbles:true, cancelable:true }));
+    save.click();
+    area.dispatchEvent(new KeyboardEvent("keydown", { key:"Escape", bubbles:true, cancelable:true }));
+  });
   let peerHead = -1;
   try {
     expect(area.readOnly).toBe(true);
     expect(a.host.textContent).toContain("Saving this version");
+    expect(a.host.querySelector(".brief-editor textarea")).toBe(area);
+    expect(area.value).toBe(mine);
+    expect(a.host.textContent).not.toContain("Edit cancelled");
     await vi.waitFor(() => expect(pendingWrites).toBe(1));
     await key(area, "Enter", { ctrlKey: true });
     expect(pendingWrites).toBe(1);
@@ -609,3 +677,79 @@ function need<T>(v: T | null | undefined, what: string): T {
   if (v == null) throw new Error(`missing ${what}`);
   return v;
 }
+
+it("adds one shared brief section when Add section is clicked twice quickly", async () => {
+  const { ada, ben } = await team();
+  const a = await mount(ada);
+  const b = await mount(ben);
+  const before = orderedSections(b.room()).map(s => s.id);
+  const add = button(a.host, "Add section");
+  await act(() => { add.click(); add.click(); });
+  await vi.waitFor(() => expect(orderedSections(b.room()).length).toBeGreaterThan(before.length));
+  await settle();
+  const sent = orderedSections(b.room()).filter(s => !before.includes(s.id));
+  expect(sent).toHaveLength(1);
+  expect(sent[0]?.heading).toBe("New section");
+  const editor = a.host.querySelector('.brief-editor[aria-label="Editing New section"]');
+  expect(editor).not.toBeNull();
+  const mine = orderedSections(a.room()).filter(s => !before.includes(s.id));
+  expect(mine.map(s => s.id)).toEqual(sent.map(s => s.id));
+});
+
+it.skipIf(!addOnceFixture)("P163 real Portal fixture: P241 double click adds just one section in the shared brief", async () => {
+  const f = JSON.parse(must(addOnceFixture, "joined Add section fixture")) as PortalBriefFixture;
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  let writes = 0;
+  const { user, read } = realBrief(f, async () => { writes++; await held; });
+  const before = await read();
+  const a = await mount(user);
+  try {
+    const add = button(a.host, "Add section");
+    await act(() => { add.click(); add.click(); });
+    await vi.waitFor(() => expect(writes).toBe(1));
+    expect(await read()).toEqual(before);
+    await act(async () => { release(); await held; });
+    await vi.waitFor(() => expect(a.host.querySelector('.brief-editor[aria-label="Editing New section"]')).not.toBeNull());
+    const saved = await read();
+    expect(writes).toBe(1);
+    const added = Object.keys(saved.entries).filter(id => !(id in before.entries));
+    expect(added).toHaveLength(1);
+    const id = must(added[0], "single shared section");
+    expect(saved.entries[id]?.value).toEqual({ id, heading: "New section", body: "" });
+    for (const [original, row] of Object.entries(before.entries)) expect(saved.entries[original]).toEqual(row);
+    expect(orderedSections(a.room()).filter(row => row.heading === "New section").map(row => row.id)).toEqual(added);
+  } finally { release(); }
+}, 12_000);
+
+it.each(["Save", "Escape"])("keeps the brief editor open during a save followed by rapid %s", async (second) => {
+  const { portal, ada, ben } = await team();
+  const a = await mount(ada);
+  const b = await mount(ben);
+  await act(() => { button(a.host, "Edit Goal").click(); });
+  const area = must(a.host.querySelector<HTMLTextAreaElement>(".brief-editor textarea"), "brief editor");
+  const body = "Wait for the shared save to be confirmed.";
+  await type(area, body);
+  const oldWrites = portal.log.length;
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  ada.holdNextSend(held);
+  try {
+    const save = button(a.host, "Save");
+    await act(() => {
+      area.dispatchEvent(new KeyboardEvent("keydown", { key:"Enter", ctrlKey:true, bubbles:true, cancelable:true }));
+      if (second === "Save") save.click();
+      else area.dispatchEvent(new KeyboardEvent("keydown", { key:"Escape", bubbles:true, cancelable:true }));
+    });
+    await settle();
+    expect(a.host.querySelector(".brief-editor")).not.toBeNull();
+    expect(area.readOnly).toBe(true);
+    expect(a.host.textContent).toContain("Saving this version");
+    expect(a.host.textContent).not.toContain("Edit cancelled");
+    expect(orderedSections(b.room()).find(row => row.heading === "Goal")?.body).toBe("Ship the beta.");
+    expect(portal.log).toHaveLength(oldWrites);
+  } finally { release(); }
+  await vi.waitFor(() => expect(a.host.querySelector(".brief-editor")).toBeNull());
+  expect(orderedSections(b.room()).find(row => row.heading === "Goal")?.body).toBe(body);
+  expect(portal.log.slice(oldWrites).filter(op => op.op === "set")).toHaveLength(1);
+});

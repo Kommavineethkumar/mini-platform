@@ -343,11 +343,22 @@ async fn allow_once_covers_only_the_input_the_person_saw_and_only_once() {
     let runs = [other.0, waited.0].iter().filter(|s| **s == 200).count();
     assert_eq!(runs, 1, "waiter {} / other {}", waited.0, other.0);
 
-    // allow_task stays action-wide within its task.
+    // A destructive action is never offered a task-wide yes (TRUST-HOST: high risk is once only).
     let (_, r) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "tools.purge.v1", "input": { "url": "https://a.example/" }, "task": "t9" })).await;
-    t.decide(r["request"].as_str().unwrap(), "allow_task").await;
+    let rid = r["request"].as_str().unwrap().to_string();
+    let (st, e) = t.post(&format!("/api/v1/requests/{rid}/decide"), &t.shell, json!({ "decision": "allow_task" })).await;
+    assert_eq!(st, 400, "{e}");
+    assert_eq!(e["error"]["detail"]["reason"], "task_yes_not_offered");
     let (st, _) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "tools.purge.v1", "input": { "url": "https://b.example/" }, "task": "t9" })).await;
+    assert_eq!(st, 202, "a refused task yes covers nothing");
+
+    // allow_task on a non-destructive action stays action-wide within its task.
+    let (_, r) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "tools.open.v1", "input": { "path": "/tmp/a" }, "task": "t9" })).await;
+    t.decide(r["request"].as_str().unwrap(), "allow_task").await;
+    let (st, _) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "tools.open.v1", "input": { "path": "/tmp/b" }, "task": "t9" })).await;
     assert_eq!(st, 200);
+    let (st, _) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "tools.open.v1", "input": { "path": "/tmp/b" }, "task": "t10" })).await;
+    assert_eq!(st, 202, "only within its task");
     t.host.stop().await.unwrap();
 }
 
@@ -558,6 +569,9 @@ async fn callers_cannot_pick_a_context_and_org_rules_follow_the_workspace() {
             scope: None,
             source: "org:org1".into(),
             created_at: now_ms(),
+            expires_at: None,
+            created_from: None,
+            kind: None,
         })
         .unwrap();
     })
@@ -648,11 +662,12 @@ async fn end_task_only_ends_own_tasks() {
     let caller = t.app_token("dev.test.caller").await;
     let ext = t.external_token("Agent").await;
 
-    let (_, r) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "tools.purge.v1", "input": {}, "task": "t1" })).await;
+    // (A non-destructive action: a destructive one is never offered a task yes.)
+    let (_, r) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "tools.open.v1", "input": { "path": "/tmp/x" }, "task": "t1" })).await;
     t.decide(r["request"].as_str().unwrap(), "allow_task").await;
     let (st, r) = t.post("/api/v1/cap/actions.invoke/endTask", &caller, json!({ "task": "t1" })).await;
     assert_eq!(st, 403, "an app cannot end another agent's task: {r}");
-    let (st, _) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "tools.purge.v1", "input": {}, "task": "t1" })).await;
+    let (st, _) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "tools.open.v1", "input": { "path": "/tmp/x" }, "task": "t1" })).await;
     assert_eq!(st, 200, "the task's approval still works");
     // Its own task: fine.
     let (st, _) = t.post("/api/v1/cap/actions.invoke/endTask", &caller, json!({ "task": "mine" })).await;

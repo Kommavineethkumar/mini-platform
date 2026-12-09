@@ -93,7 +93,10 @@ export function App() {
   const [find, setFind] = useState<string | null>(null);
   const [index, setIndex] = useState<{ files: string[]; truncated: boolean; loading: boolean }>({ files: [], truncated: false, loading: false });
   const [newFile, setNewFile] = useState<string | null>(null);
-  const [saveAs, setSaveAs] = useState<{ path: string; name: string; closeAfter: boolean } | null>(null);
+  const [saveAs, setSaveAs] = useState<{ path: string; name: string; closeAfter: boolean; copy?: boolean } | null>(null);
+  const savingCopy = useRef(false);
+  const diskReviewRequest = useRef(0);
+  const [diskReview, setDiskReview] = useState<{ path: string; disk: string; draft: string } | null>(null);
   const [creating, setCreating] = useState(false);
   const [confirmClose, setConfirmClose] = useState<string | null>(null);
   const cursor = useMemo(() => createCursorTracker(), []);
@@ -451,7 +454,20 @@ export function App() {
     pending = (async () => {
       if (previous) await previous;
       if (seq !== contextSeq.current) return false;
+      const currentTab = () => tabsRef.current.find(tab => tab.path === p);
+      const keepDraft = () => {
+        patchTab(p, { external: true });
+        setError("The file changed on disk. Your draft is still open and has not overwritten it.");
+        return false;
+      };
+      if (!currentTab()) return false;
+      if (currentTab()?.external) return keepDraft();
       try {
+        const base = saved.current.get(p);
+        if (!base) throw new Error("Could not verify the last loaded version.");
+        const disk = await fsx.read(p);
+        if (seq !== contextSeq.current || !currentTab()) return false;
+        if (currentTab()?.external || disk.replace(/\r\n?/g, "\n") !== base.toString()) return keepDraft();
         await fsx.write(p, doc.toString());
         if (seq !== contextSeq.current || !tabsRef.current.some((tab) => tab.path === p)) return false;
         saved.current.set(p, doc);
@@ -526,6 +542,25 @@ export function App() {
     });
   }, [flights, patchTab, reload]);
 
+  useEffect(() => {
+    diskReviewRequest.current++;
+    setDiskReview(null);
+    return () => { diskReviewRequest.current++; };
+  }, [active]);
+
+  const compareDisk = async (path: string) => {
+    if (activeRef.current !== path || !view.current) return;
+    const draft = view.current.state.doc.toString(), seq = contextSeq.current;
+    const request = ++diskReviewRequest.current;
+    const stillHere = () => seq === contextSeq.current && request === diskReviewRequest.current && activeRef.current === path;
+    try {
+      const disk = await fsx.read(path);
+      if (stillHere()) setDiskReview({ path, disk, draft });
+    } catch (e) {
+      if (stillHere()) setError(`Could not compare the disk version: ${explain(e)}`);
+    }
+  };
+
   const openQuick = useCallback(async () => {
     setFind(null); setQuick(true);
     if (indexed.current) return;
@@ -548,16 +583,23 @@ export function App() {
   };
 
   const saveDraft = async () => {
-    if (!saveAs || creating) return;
-    const { path: draftPath, name, closeAfter } = saveAs;
+    if (!saveAs || creating || savingCopy.current) return;
+    const { path: draftPath, name, closeAfter, copy } = saveAs;
+    const seq = contextSeq.current;
     const state = activeRef.current === draftPath ? view.current?.state : states.current.get(draftPath);
     if (!state) { setSaveAs(null); return; }
+    savingCopy.current = true;
     setCreating(true); setError(null);
     try {
       const path = relPath(name);
       if (!path) throw new Error("Give the file a name.");
       // create refuses existing files, so a snippet never silently overwrites workspace content.
       await mini.cap("host.fs", "create", { path: toHostPath(path), content: state.doc.toString(), createDirs: true });
+      if (seq !== contextSeq.current) return;
+      if (copy) {
+        setSaveAs(null); refreshTree(); mini.ui.toast(`Saved a copy as ${basename(path)}`);
+        return;
+      }
       const current = activeRef.current === draftPath ? view.current?.state : states.current.get(draftPath);
       if (current && tabsRef.current.some((t) => t.path === draftPath)) {
         const clean = current.doc.eq(state.doc);
@@ -568,8 +610,9 @@ export function App() {
         if (closeAfter && clean) doClose(path);
       }
       setSaveAs(null); refreshTree(); mini.ui.toast(`Saved ${basename(path)}`);
-    } catch (e) { setError(`Could not save the draft: ${explain(e)}`); }
-    finally { setCreating(false); }
+    } catch (e) {
+      if (seq === contextSeq.current) setError(`Could not save the ${copy ? "copy" : "draft"}: ${explain(e)}`);
+    } finally { savingCopy.current = false; setCreating(false); }
   };
 
   /** A file: URL → the workspace-relative path of the same file (same size and time), then open it. */
@@ -713,6 +756,7 @@ export function App() {
       flights.clear(); // work of the workspace being left must not be shared with the new one
       setDirs({}); setExpanded(new Set()); indexed.current = false; walked.current = null; lastQuery.current = "";
       setFind(null); setQuick(false); setAskMenu(null); setAnswer(null); setCheckpoint(null); setMode("edit");
+      setSaveAs(null); setConfirmClose(null); setDiskReview(null);
       setReview(null); reviews.current.clear(); // a review belongs to the workspace it was proposed for
       void loadDir("").then(() => act.current.restoreTabs(false));
     });
@@ -839,7 +883,7 @@ export function App() {
         {tab?.sourceUrl && <Banner class="ed-ext" layout="bleed" role="note" icon="link">Source: <bdi>{tab.sourceUrl}</bdi></Banner>}
         {tab?.external && (
           <Banner class="ed-ext" layout="bleed" tone="warn" role="alert"
-            action={<><Button size="sm" onClick={() => void reload(tab.path)}>Load disk version</Button><Button size="sm" kind="ghost" onClick={() => patchTab(tab.path, { external: false })}>Keep mine</Button></>}>
+            action={<><Button size="sm" onClick={() => void compareDisk(tab.path)}>Compare versions</Button><Button size="sm" onClick={() => setSaveAs({ path: tab.path, name: "", closeAfter: false, copy: true })}>Save a copy</Button><Button size="sm" kind="ghost" onClick={() => void reload(tab.path)}>Discard draft and load disk version</Button></>}>
             {tab.name} changed on disk while you have unsaved edits.
           </Banner>
         )}
@@ -934,10 +978,20 @@ export function App() {
           <Field label="File name" value={newFile} onInput={setNewFile} placeholder="notes.md or src/lib.rs" onEnter={() => void createFile()} />
         </Dialog>
       )}
+      {diskReview && (
+        <Dialog title="Compare disk version and draft" sub={diskReview.path} width={760} onClose={() => setDiskReview(null)}
+          footer={<Button onClick={() => setDiskReview(null)}>Back to draft</Button>}>
+          <p>These are the two versions as read for this comparison. Nothing has been changed.</p>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: "var(--sp-3)" }}>
+            <section aria-label="Disk version"><h3>On disk</h3><pre style={{ overflow: "auto", maxHeight: "42vh" }}>{diskReview.disk}</pre></section>
+            <section aria-label="Your draft"><h3>Your draft</h3><pre style={{ overflow: "auto", maxHeight: "42vh" }}>{diskReview.draft}</pre></section>
+          </div>
+        </Dialog>
+      )}
       {saveAs && (
-        <Dialog title="Save draft to workspace" sub="Choose a new file name. Existing files will not be replaced." width={420} onClose={() => { if (!creating) setSaveAs(null); }}
-          footer={<><Button disabled={creating} onClick={() => setSaveAs(null)}>Cancel</Button><Button kind="primary" disabled={creating || !saveAs.name.trim()} onClick={() => void saveDraft()}>{creating ? "Saving…" : "Save draft"}</Button></>}>
-          <Field label="File name" value={saveAs.name} onInput={(name) => setSaveAs({ ...saveAs, name })} placeholder="notes.md or src/snippet.ts" onEnter={() => void saveDraft()} />
+        <Dialog title={saveAs.copy ? "Save a copy" : "Save draft to workspace"} sub="Choose a new file name. Existing files will not be replaced." width={420} onClose={() => { if (!creating) setSaveAs(null); }}
+          footer={<><Button disabled={creating} onClick={() => setSaveAs(null)}>Cancel</Button><Button kind="primary" disabled={creating || !saveAs.name.trim()} onClick={() => void saveDraft()}>{creating ? "Saving…" : saveAs.copy ? "Create copy" : "Save draft"}</Button></>}>
+          <Field label="File name" disabled={creating} value={saveAs.name} onInput={(name) => setSaveAs({ ...saveAs, name })} placeholder="notes.md or src/snippet.ts" onEnter={() => void saveDraft()} />
           {error && <ErrorNote error={error} />}
         </Dialog>
       )}

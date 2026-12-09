@@ -8,7 +8,7 @@ const WORKSPACE_CHANGED = "Workspace changed; reopen Focus.";
 const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 type Preset = { title: string; minutes: number };
 type Digest = { id: string; title: string; category?: string; completedAt: string; focusedMin: number; summary: string };
-type Status = { status: string; remainingSeconds: number; progress: number; todayCount: number; session?: { title: string; linkedHourId?: string; status: string; durationMin?: number }; lastDigest?: Digest };
+type Status = { status: string; remainingSeconds: number; progress: number; todayCount: number; session?: { title: string; linkedHourId?: string; status: string; durationMin?: number; startedAt?: string; endsAt?: string; remainingMs?: number }; lastDigest?: Digest };
 
 /** What the shell's title band shows for the current timer state. */
 export function focusTitle(state: Status | undefined): string {
@@ -80,18 +80,34 @@ function TimerDial(props: {
   </>;
 }
 
+type SetupDraft = { title: string; presetTitle: string; presetMinutes: string; chosen?: Preset };
+const emptySetup: SetupDraft = { title: "", presetTitle: "", presetMinutes: "25" };
+
 export function App() {
-  const [state, setState] = useState<Status>(), [title, setTitleInput] = useState(""), [error, setError] = useState(""), [announcement, setAnnouncement] = useState("");
-  const [presets, setPresets] = useState<Preset[]>([]), [presetTitle, setPresetTitle] = useState(""), [presetMinutes, setPresetMinutes] = useState("25");
+  const [state, setState] = useState<Status>(), [error, setError] = useState(""), [announcement, setAnnouncement] = useState("");
+  const [presets, setPresets] = useState<Preset[]>([]);
+  const [presetStatus, setPresetStatus] = useState<"loading" | "loaded" | "unavailable" | "stale">("loading");
+  const refreshPresets = useRef<() => void>(() => {});
+  const savePresetFlight = useRef<number>();
+  const [savingPresetAt, setSavingPresetAt] = useState<number>();
+  const [drafts, setDrafts] = useState(() => new Map<string | undefined, SetupDraft>());
   const [recent, setRecent] = useState<Digest[]>([]), [celebration, setCelebration] = useState("");
-  const [chosen, setChosen] = useState<number>();
   const workspace = useRef(mini.context?.workspace);
+  const [draftWorkspace, setDraftWorkspace] = useState(workspace.current);
+  const { title, presetTitle, presetMinutes, chosen } = drafts.get(draftWorkspace) ?? emptySetup;
+  const updateDraft = (patch: Partial<SetupDraft>) => {
+    if (draftWorkspace !== workspace.current || draftWorkspace !== mini.context?.workspace) return;
+    setDrafts(current => new Map(current).set(draftWorkspace, { ...(current.get(draftWorkspace) ?? emptySetup), ...patch }));
+  };
   const shell = inShell();
   const [syncedAt, setSyncedAt] = useState(() => Date.now());
   const [deadline, setDeadline] = useState<number>();
   const invalidate = useRef<() => void>(() => {});
   const alive = useRef(true);
   const generation = useRef(0);
+  const startInFlight = useRef<number>();
+  const [startingAt, setStartingAt] = useState<number>();
+  const starting = startingAt === generation.current;
   async function loadDigest() {
     const version = generation.current;
     try {
@@ -120,17 +136,45 @@ export function App() {
       });
     } catch (e) { if (alive.current && version === generation.current) setError(errorText(e)); }
   }
-  async function loadPresets() { const version = generation.current; try { const at = workspace.current; const result = await mini.call<{ presets: Preset[] }>("focus.presets.list.v1", {}); if (alive.current && version === generation.current && at === workspace.current && at === mini.context?.workspace) setPresets(result.presets); } catch (e) { if (alive.current && version === generation.current) setError(errorText(e)); } }
+  async function loadPresets() {
+    const version = generation.current, at = workspace.current;
+    const current = () => alive.current && version === generation.current && at === workspace.current && at === mini.context?.workspace;
+    setPresetStatus("loading");
+    try {
+      const result = await mini.call<{ presets: Preset[] }>("focus.presets.list.v1", {});
+      if (!current()) return;
+      if (!Array.isArray(result?.presets)) { setPresetStatus("unavailable"); return; }
+      setPresets(result.presets);
+      setPresetStatus("loaded");
+    } catch { if (current()) setPresetStatus("unavailable"); }
+  }
   async function savePreset() {
     const version = generation.current;
+    if (presetStatus !== "loaded" || savePresetFlight.current === version ||
+        draftWorkspace !== workspace.current || draftWorkspace !== mini.context?.workspace) return;
+    const minutes = Number(presetMinutes);
+    if (!presetTitle.trim() || !Number.isInteger(minutes) || minutes < 15 || minutes > 180) {
+      setError("Enter a name and 15–180 minutes.");
+      return;
+    }
+    const added = { title: presetTitle.trim(), minutes };
+    const next = [...presets, added];
+    savePresetFlight.current = version;
+    setSavingPresetAt(version);
     try {
-      const minutes = Number(presetMinutes);
-      if (!presetTitle.trim() || !Number.isInteger(minutes) || minutes < 15 || minutes > 180) throw new Error("Enter a name and 15–180 minutes.");
-      const next = [...presets, { title: presetTitle.trim(), minutes }];
-      await mini.call("focus.presets.save.v1", { presets: next, expectedWorkspace: workspace.current });
-      if (!alive.current || version !== generation.current) return;
-      setPresets(next); setChosen(next.length - 1); setPresetTitle(""); setError("");
-    } catch (e) { if (alive.current && version === generation.current) setError(errorText(e)); }
+      await mini.call("focus.presets.save.v1", { presets: next, expectedPresets: presets, expectedWorkspace: workspace.current });
+      if (!alive.current || version !== generation.current || draftWorkspace !== mini.context?.workspace) return;
+      setPresets(next); updateDraft({ chosen: added, presetTitle: "" }); setError("");
+    } catch (e) {
+      if (alive.current && version === generation.current && draftWorkspace === mini.context?.workspace) {
+        const message = errorText(e);
+        if (message.startsWith("Saved presets changed.")) setPresetStatus("stale");
+        else setError(message);
+      }
+    } finally {
+      if (savePresetFlight.current === version) savePresetFlight.current = undefined;
+      if (alive.current && version === generation.current) setSavingPresetAt(undefined);
+    }
   }
   async function act(name: string, input: object = {}) {
     const version = generation.current;
@@ -148,7 +192,10 @@ export function App() {
         setError("");
         invalidate.current();
         setAnnouncement("Your focus block already finished.");
-      } else setError(errorText(e));
+      } else {
+        setError(errorText(e));
+        if (errorText(e).startsWith("The focus block changed.")) invalidate.current();
+      }
     }
   }
   useEffect(() => {
@@ -172,6 +219,7 @@ export function App() {
       });
     };
     invalidate.current = () => request();
+    refreshPresets.current = () => request({ presets: true });
     const offStorage = mini.on("storage.changed", event => {
       if (event.appId !== "dev.mini.focus" || event.workspace !== workspace.current || typeof event.key !== "string") return;
       // The host sends events to a parked frame too. Nothing is read for one nobody sees: showing the app asks for everything again (the visibility handlers below).
@@ -186,7 +234,9 @@ export function App() {
     const offContext = mini.on("context", () => {
       if (workspace.current !== mini.context?.workspace) {
         workspace.current = mini.context?.workspace; generation.current++;
-        setState(undefined); setDeadline(undefined); setRecent([]); setPresets([]); setError(""); request();
+        setDraftWorkspace(workspace.current);
+        setState(undefined); setDeadline(undefined); setRecent([]); setPresets([]); setPresetStatus("loading");
+        setAnnouncement(""); setCelebration(""); setError(""); request();
       }
     });
     const onVisibility = () => { if (!document.hidden) request(); };
@@ -199,18 +249,39 @@ export function App() {
       midnight = setTimeout(() => { request(); armMidnight(); }, next.getTime() - Date.now());
     };
     armMidnight(); request();
-    return () => { alive.current = false; invalidate.current = () => {}; offStorage(); offHello(); offLag(); offVis(); offContext(); document.removeEventListener("visibilitychange", onVisibility); stopFallback(); clearTimeout(midnight); };
+    return () => { alive.current = false; invalidate.current = () => {}; refreshPresets.current = () => {}; offStorage(); offHello(); offLag(); offVis(); offContext(); document.removeEventListener("visibilitychange", onVisibility); stopFallback(); clearTimeout(midnight); };
   }, []);
   const heading = focusTitle(state);
   useEffect(() => { setTitle(heading); }, [heading]);
 
   const paused = state?.status === "paused", active = state?.status === "active" || paused;
   const preferred = presets.findIndex(p => p.minutes === 25);
-  const index = chosen !== undefined && chosen < presets.length ? chosen : preferred >= 0 ? preferred : 0;
+  const selected = chosen ? presets.findIndex(p => p.title === chosen.title && p.minutes === chosen.minutes) : -1;
+  const index = selected >= 0 ? selected : preferred >= 0 ? preferred : 0;
   const preset = presets[index];
   const minutes = preset?.minutes ?? 25;
-  const start = () => void act("start", { title: title.trim() || preset?.title || "", minutes });
-  const toggle = () => void act(paused ? "resume" : "pause");
+  const start = () => {
+    const version = generation.current;
+    if (startInFlight.current === version || draftWorkspace !== workspace.current || draftWorkspace !== mini.context?.workspace) return;
+    startInFlight.current = version;
+    setStartingAt(version);
+    void act("start", { title: title.trim() || preset?.title || "", minutes }).finally(() => {
+      if (startInFlight.current !== version) return;
+      startInFlight.current = undefined;
+      if (alive.current && generation.current === version) setStartingAt(undefined);
+    });
+  };
+  const controlTimer = (name: "pause" | "resume" | "cancel" | "complete") => {
+    if (draftWorkspace !== workspace.current || draftWorkspace !== mini.context?.workspace || !state?.session) return;
+    const { startedAt, endsAt, status, remainingMs } = state.session;
+    if (!startedAt || !endsAt) {
+      invalidate.current();
+      return;
+    }
+    void act(name, { expectedTimer: { startedAt, endsAt, status, ...(remainingMs === undefined ? {} : { remainingMs }) } });
+  };
+  const toggle = () => controlTimer(paused ? "resume" : "pause");
+  const savingPreset = savingPresetAt === generation.current;
   const completed = !active && state?.session?.status === "completed";
   const today = state?.todayCount ?? 0;
 
@@ -220,7 +291,7 @@ export function App() {
       : <header class="masthead"><h1>{APP_NAME}</h1><p>Timed single-task sessions</p></header>}
     {error && <p role="alert" class="error">{error}</p>}
     <p class="sr-only" aria-live="polite">{announcement}</p>
-    {active ? <section class="stage-card timer" data-mini-region="session" data-mini-region-label="Focus session" tabIndex={0} aria-label="Focus timer" onKeyDown={e => { if (e.code === "Space" && e.target === e.currentTarget) { e.preventDefault(); toggle(); } }}>
+    {active ? <section class="stage-card timer" data-mini-region="session" data-mini-region-label="Focus session" tabIndex={0} aria-label="Focus timer" onKeyDown={e => { if (e.code === "Space" && e.target === e.currentTarget && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); if (!e.repeat) toggle(); } }}>
       <h2 class="intent">{state?.session?.title || "Focus block"}</h2>
       <TimerDial
         paused={paused}
@@ -233,8 +304,8 @@ export function App() {
       />
       <div class="actions">
         <button type="button" class="cta" onClick={toggle}><Icon name={paused ? "play" : "pause"} size={14} stroke={1.6} />{paused ? "Resume" : "Pause"}</button>
-        <button type="button" class="sec-btn" onClick={() => void act("complete")}><Icon name="check" size={13} />Finish early</button>
-        <button type="button" class="sec-btn quiet" onClick={() => void act("cancel")}><Icon name="x" size={13} />Cancel</button>
+        <button type="button" class="sec-btn" onClick={() => controlTimer("complete")}><Icon name="check" size={13} />Finish early</button>
+        <button type="button" class="sec-btn quiet" onClick={() => controlTimer("cancel")}><Icon name="x" size={13} />Cancel</button>
       </div>
       <p class="hint" aria-hidden="true">Press <kbd>Space</kbd> to {paused ? "resume" : "pause"}</p>
     </section> : <section class="stage-card setup" aria-labelledby="focus-setup-h" data-mini-region="session" data-mini-region-label="Focus session">
@@ -242,21 +313,26 @@ export function App() {
       <Dial state="idle" fraction={Math.min(1, minutes / 60)} time={clock(minutes * 60)} caption={completed ? "Block complete" : preset?.title || "Ready"} />
       <label class="intention">
         <span class="sr-only">Intention (optional)</span>
-        <input value={title} placeholder="Task or intention (optional)" onInput={e => setTitleInput(e.currentTarget.value)} onKeyDown={e => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); start(); } }} />
+        <input value={title} placeholder="Task or intention (optional)" readOnly={starting} onInput={e => updateDraft({ title: e.currentTarget.value })} onKeyDown={e => { if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); if (!e.repeat) start(); } }} />
       </label>
       {presets.length > 0 && <div class="durations" role="group" aria-label="Duration">
-        {presets.map((p, i) => <button type="button" class="duration" aria-pressed={i === index} title={p.title} onClick={() => setChosen(i)}>
+        {presets.map((p, i) => <button type="button" class="duration" disabled={starting} aria-pressed={i === index} title={p.title} onClick={() => updateDraft({ chosen: p })}>
           <span class="num">{p.minutes}m</span>
         </button>)}
       </div>}
-      <button type="button" class="cta" onClick={start}><Icon name="play" size={14} stroke={1.6} />Start {minutes}m focus</button>
+      <button type="button" class="cta" onClick={start} disabled={starting}><Icon name="play" size={14} stroke={1.6} />{starting ? "Starting focus…" : `Start ${minutes}m focus`}</button>
       <details class="custom">
         <summary><Icon name="plus" size={12} />Custom preset</summary>
         <div class="custom-row">
-          <label>Name<input value={presetTitle} onInput={e => setPresetTitle(e.currentTarget.value)} placeholder="e.g. Writing" /></label>
-          <label class="mins">Minutes<input type="number" min="15" max="180" value={presetMinutes} onInput={e => setPresetMinutes(e.currentTarget.value)} /></label>
-          <button type="button" class="sec-btn" onClick={() => void savePreset()}>Save</button>
+          <label>Name<input value={presetTitle} readOnly={savingPreset} onInput={e => updateDraft({ presetTitle: e.currentTarget.value })} placeholder="e.g. Writing" /></label>
+          <label class="mins">Minutes<input type="number" min="15" max="180" value={presetMinutes} readOnly={savingPreset} onInput={e => updateDraft({ presetMinutes: e.currentTarget.value })} /></label>
+          <button type="button" class="sec-btn" disabled={savingPreset || presetStatus !== "loaded"} onClick={() => void savePreset()}>{savingPreset ? "Saving preset…" : "Save"}</button>
         </div>
+        {presetStatus === "loading" && <p role="status">Checking focus presets…</p>}
+        {(presetStatus === "unavailable" || presetStatus === "stale") && <div>
+          <p role="alert">{presetStatus === "stale" ? "Saved presets changed. Your draft is still here." : "Could not load presets. Your draft is still here."}</p>
+          <button type="button" class="sec-btn" onClick={() => refreshPresets.current()}>Retry presets</button>
+        </div>}
       </details>
       {completed && <p class="done" role="status">{celebration || state?.lastDigest?.summary || "Block complete."} Take a breath.</p>}
       {completed && state?.session?.linkedHourId && <button type="button" class="sec-btn" onClick={() => mini.ui.openView({ app: "dev.mini.capital", view: "main", params: { closeHourId: state?.session?.linkedHourId } })}><Icon name="chart" size={13} />Close out hour in Capital</button>}

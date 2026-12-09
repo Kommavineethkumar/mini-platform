@@ -204,6 +204,11 @@
             "type": "boolean",
             "description": "Delete for good instead of moving to Trash"
           },
+          "expectedTrashedAt": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "For a reviewed permanent delete, the original Trash timestamp"
+          },
           "expectedWorkspace": {
             "type": "string",
             "description": "Reject the write if the active workspace has changed"

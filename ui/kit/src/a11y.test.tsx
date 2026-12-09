@@ -46,6 +46,28 @@ describe("Sheet", () => {
     expect(root.querySelector(".mini-sheet")).toBeNull();
     expect(document.activeElement).toBe(opener);
   });
+  it("lets the input method handle Escape without dismissing the sheet", () => {
+    mount(<Host />);
+    const opener = root.querySelector<HTMLButtonElement>("#opener")!;
+    opener.focus();
+    act(() => opener.click());
+    const input = root.querySelector<HTMLInputElement>("#name")!;
+    input.value = "設計レビュー";
+    const escape = (composing: boolean, fallback = false) => {
+      const event = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, isComposing: composing });
+      if (fallback) Object.defineProperty(event, "keyCode", { value: 229 });
+      act(() => { input.dispatchEvent(event); });
+      expect(event.defaultPrevented).toBe(false);
+      expect(root.contains(input)).toBe(true);
+      expect(document.activeElement).toBe(input);
+      expect(input.value).toBe("設計レビュー");
+    };
+    escape(true);
+    escape(false, true);
+    key(input, "Escape");
+    expect(root.querySelector(".mini-sheet")).toBeNull();
+    expect(document.activeElement).toBe(opener);
+  });
   it("can be a non-modal panel, and its scrim closes it", () => {
     mount(<Host modal={false} scrim />);
     act(() => { root.querySelector<HTMLButtonElement>("#opener")!.click(); });

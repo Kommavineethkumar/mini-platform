@@ -957,19 +957,24 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
               takeImages(files, "Pasted image");
             }}
             onKeyDown={(e) => {
+              if (e.isComposing || e.keyCode === 229) return;
+              if (e.key === "Enter" && !e.shiftKey && e.repeat) {
+                e.preventDefault();
+                return;
+              }
               if (menuLen > 1 && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
                 e.preventDefault();
                 setSel((active + (e.key === "ArrowDown" ? 1 : -1) + menuLen) % menuLen);
               } else if (mentions.length && e.key === "Escape") {
                 e.preventDefault();
                 setMentionOff(at!.start);
-              } else if (mentions.length && !e.shiftKey && !e.isComposing && (e.key === "Tab" || e.key === "Enter")) {
+              } else if (mentions.length && !e.shiftKey && (e.key === "Tab" || e.key === "Enter")) {
                 e.preventDefault();
                 pickMention(mentions[active]!);
               } else if (e.key === "Tab" && slash.length && !e.shiftKey) {
                 e.preventDefault();
                 pick(slash[active]!.name);
-              } else if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+              } else if (e.key === "Enter" && !e.shiftKey) {
                 e.preventDefault();
                 // "/tri" + Enter completes the name; "/triage" + Enter sends.
                 if (slash.length && text.trim() !== `/${slash[active]!.name}`) pick(slash[active]!.name);

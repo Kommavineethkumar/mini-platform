@@ -3,7 +3,7 @@
 // or Turn down for what waits for the owner.
 import { Button, Empty, Icon, Pill, Skeleton, ago } from "@mini/kit";
 import { BotFaceOf } from "./BotFace";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { ACCEPTS_FROM, REMOTE_SOURCES, RESULTS_RULES, START_RULES, WORK_SOURCES, appIdOf, resolveRules, type AcceptsFrom, type ResolvedRules, type ResultsRule, type StartRule, type WorkRule, type WorkSourceId, type WorkTask } from "../core/work";
 import { MAX_REPORT, workLine } from "../core/work-run";
 import type { Conversation } from "../core/types";
@@ -189,32 +189,52 @@ function tone(t: WorkTask): "ok" | "warn" | "neutral" | "danger" | "agent" {
 function TaskActions({ c, t, held }: { c: Controller; t: WorkTask; held?: string }) {
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
-  const [draft, setDraft] = useState(held ?? "");
-  useEffect(() => { setDraft(held ?? ""); }, [held]);
+  const [editing, setEditing] = useState<{ key: string; text: string } | null>(null);
+  const [priorDraft, setPriorDraft] = useState("");
+  const running = useRef(false);
+  const revision = t.work?.held;
+  const key = revision ? JSON.stringify([revision.run, revision.hash]) : "";
+  const previousEdit = editing && editing.key !== key ? editing.text : "";
+  const draft = editing?.key === key ? editing.text : held ?? "";
   const act = async (op: "start" | "post" | "decline" | "retry", text?: string) => {
+    if (running.current || (op === "post" && (!revision || previousEdit))) return;
+    running.current = true;
     setBusy(true);
     setNote("");
     try {
-      const out = await c.workAct(op, t.id, text);
+      const out = await (op === "post" && revision
+        ? c.workAct(op, t.id, text, { run: revision.run, hash: revision.hash })
+        : c.workAct(op, t.id, text));
       if (out.outcome === "skipped") setNote(out.reason);
       if (out.outcome === "failed") setNote(out.error);
     } catch (e) {
       setNote(e instanceof Error ? e.message : String(e));
-    } finally { setBusy(false); }
+    } finally { running.current = false; setBusy(false); }
   };
   const w = t.work;
   const id = `work-report-${t.id}`;
-  const showReport = w?.state === "waiting_owner" && w.wait === "result" && held !== undefined;
+  const showReport = w?.state === "waiting_owner" && w.wait === "result" && held !== undefined && !!revision;
   return (
     <span class="ag-mail-acts">
       {showReport && (
         <span class="ag-work-report">
           <label class="lbl" for={id}>The report, as it will be posted on the task (you can edit it)</label>
-          <textarea id={id} class="inp" rows={6} maxLength={MAX_REPORT} value={draft} disabled={busy} onInput={(e) => setDraft((e.target as HTMLTextAreaElement).value)} />
+          <textarea id={id} class="inp" rows={6} maxLength={MAX_REPORT} value={draft} disabled={busy} readOnly={!!previousEdit} onInput={(e) => {
+            const text = (e.target as HTMLTextAreaElement).value;
+            setEditing(text === held ? null : { key, text });
+          }} />
         </span>
       )}
+      {(previousEdit || priorDraft) && <span class="ag-work-report">
+        <label for={id + "-private"}>Your unsent edits to an earlier report</label>
+        <textarea id={id + "-private"} class="inp" rows={3} readOnly value={previousEdit || priorDraft} />
+      </span>}
+      {showReport && previousEdit && <Button size="sm" disabled={busy} onClick={() => {
+        setPriorDraft(previousEdit);
+        setEditing(null);
+      }}>Review current report</Button>}
       {w?.state === "waiting_owner" && w.wait !== "result" && <Button size="sm" kind="primary" disabled={busy} onClick={() => void act("start")}>{busy ? "Working…" : "Start"}</Button>}
-      {showReport && <Button size="sm" kind="primary" disabled={busy || !draft.trim()} onClick={() => void act("post", draft)}>Post report</Button>}
+      {showReport && <Button size="sm" kind="primary" disabled={busy || !!previousEdit || !draft.trim()} onClick={() => void act("post", draft)}>Post report</Button>}
       {w?.state === "waiting_owner" && <Button size="sm" disabled={busy} onClick={() => void act("decline")}>Turn down</Button>}
       {w?.state === "failed" && <Button size="sm" disabled={busy} onClick={() => void act("retry")}>Try again</Button>}
       {note && <span class="muted" role="status">{note}</span>}
@@ -230,36 +250,68 @@ function TaskActions({ c, t, held }: { c: Controller; t: WorkTask; held?: string
  */
 export function ScheduledRunsList({ c, bots }: { c: Controller; bots: number }) {
   const [runs, setRuns] = useState<ScheduledRun[]>([]);
-  const [busy, setBusy] = useState<string | null>(null);
-  const [failure, setFailure] = useState<{ id: string; text: string } | undefined>();
-  const load = () => c.scheduledRuns().then(setRuns, () => setRuns([]));
-  useEffect(() => { void load(); }, [bots]);
-  if (!runs.length) return null;
+  const [busy, setBusy] = useState(false);
+  const acting = useRef(false);
+  const [failure, setFailure] = useState<string>();
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [checking, setChecking] = useState(true);
+  const readRevision = useRef(0);
+  const load = async () => {
+    const revision = ++readRevision.current;
+    setChecking(true);
+    try {
+      const latest = await c.scheduledRuns();
+      if (revision !== readRevision.current) return;
+      setRuns(latest);
+      setLoadFailed(false);
+    } catch {
+      if (revision !== readRevision.current) return;
+      setRuns([]);
+      setLoadFailed(true);
+    } finally {
+      if (revision === readRevision.current) setChecking(false);
+    }
+  };
+  useEffect(() => { void load(); return () => { readRevision.current++; }; }, [bots]);
+  if (!bots && !runs.length && !failure && !loadFailed) return null;
   const act = async (r: ScheduledRun, start: boolean) => {
-    setBusy(r.id);
+    if (acting.current || loadFailed || checking) return;
+    acting.current = true;
+    setBusy(true);
     setFailure(undefined);
     try {
-      await (start ? c.startScheduledRun(r.botId, r.id) : c.dismissScheduledRun(r.botId, r.id));
+      const confirmed = await (start ? c.startScheduledRun(r.botId, r.id) : c.dismissScheduledRun(r.botId, r.id));
+      if (!confirmed) setFailure(`Could not confirm ${start ? "start" : "dismiss"} for “${r.label}”.`);
     } catch (e) {
-      setFailure({ id: r.id, text: `${start ? "Could not start" : "Could not dismiss"} “${r.label}”: ${e instanceof Error ? e.message : String(e)}` });
-    } finally { setBusy(null); void load(); }
+      setFailure(`${start ? "Could not start" : "Could not dismiss"} “${r.label}”: ${e instanceof Error ? e.message : String(e)}`);
+    } finally { await load(); acting.current = false; setBusy(false); }
   };
   return (
     <section class="ag-mail-bot" aria-label="Scheduled runs waiting for you">
-      <header><h3><Icon name="clock" size={14} /> Scheduled runs waiting for you</h3><Pill kind="agent">{runs.length}</Pill></header>
-      <ul class="ag-mail-list">
+      <header>
+        <h3><Icon name="clock" size={14} /> Scheduled runs waiting for you</h3>
+        {!loadFailed && !checking && <Pill kind="agent">{runs.length}</Pill>}
+        {!loadFailed && <Button size="sm" disabled={busy || checking} onClick={() => void load()}>Check scheduled runs</Button>}
+      </header>
+      {checking && <p role="status">Checking scheduled runs…</p>}
+      {!checking && !loadFailed && !runs.length && <p>No scheduled runs are waiting.</p>}
+      {failure && <p class="bs-error" role="alert">{failure}</p>}
+      {loadFailed && <div class="bs-row">
+        <p class="bs-error" role="alert">Could not load scheduled runs.</p>
+        <Button size="sm" disabled={busy || checking} onClick={() => void load()}>Retry scheduled runs</Button>
+      </div>}
+      {!!runs.length && <ul class="ag-mail-list">
         {runs.map((r) => (
           <li key={`${r.botId}:${r.id}`}>
             <span class="ag-mail-from">{c.state.convs.find((x) => x.id === r.botId)?.title ?? "A bot"}</span>
             <span class="ag-mail-subject">{r.label}</span>
             {r.source === "app" || r.source === "heartbeat" ? <span class="muted">{r.app ? `from ${r.app}` : "from an agent"}{r.results === "ask" ? " · its answer stays with you" : ""}</span> : null}
             <span class="muted">due {ago(r.scheduledAt)}</span>
-            <Button size="sm" kind="primary" disabled={busy === r.id} onClick={() => void act(r, true)}>Start</Button>
-            <Button size="sm" kind="ghost" disabled={busy === r.id} onClick={() => void act(r, false)}>Dismiss</Button>
-            {failure?.id === r.id && <span class="bs-error" role="alert">{failure.text}</span>}
+            <Button size="sm" kind="primary" disabled={busy || checking} onClick={() => void act(r, true)}>Start</Button>
+            <Button size="sm" kind="ghost" disabled={busy || checking} onClick={() => void act(r, false)}>Dismiss</Button>
           </li>
         ))}
-      </ul>
+      </ul>}
     </section>
   );
 }
