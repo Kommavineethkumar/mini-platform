@@ -17,12 +17,18 @@
   --lamp-line: var(--hair, var(--line));
   /* The halo is the mock's --glow drawn in the pack's --x-glow colour: Night (dark) gives the light's own blue, Dawn (light) a
      transparent one, so the light theme has no halo, as in the mock. A pack without x-glow has none. */
-  --lamp-glow: 0 0 6px 1px color-mix(in srgb, var(--x-glow, transparent) 60%, transparent),
-    0 0 20px 3px color-mix(in srgb, var(--x-glow, transparent) 24%, transparent);
+  --lamp-glow: 0 0 6px 1px color-mix(in srgb, var(--lamp-c-glow) 60%, transparent),
+    0 0 20px 3px color-mix(in srgb, var(--lamp-c-glow) 24%, transparent);
+  /* The light is the pack's accent drawn as a lamp: its colour, its bright core and its halo. */
+  --lamp-c: var(--x-lamp); --lamp-c-hot: var(--x-lamp-hot); --lamp-c-glow: var(--x-glow, transparent);
   /* frames.css: the stage starts after the rail and under the strip; the seam is the mock's hairline held 12px off the ends. */
   --frame-left: var(--lamp-rail); --frame-top: var(--lamp-strip);
   --frame-seam: var(--lamp-line); --frame-seam-held: var(--x-dim); --frame-seam-inset: 12px;
 }
+/* A pack's accent is only the default (state/themePack.ts): with an accent picked in Appearance the light takes that colour, as
+   the buttons and the focus ring do, and its core is that colour lightened. The halo follows in the dark, where the pack has one. */
+:root[data-frame="lamp"][data-accent] { --lamp-c: var(--sys-accent); --lamp-c-hot: color-mix(in oklab, var(--sys-accent) 45%, white); }
+:root.dark[data-frame="lamp"][data-accent] { --lamp-c-glow: var(--sys-accent); }
 /* The frame option `glow: false` takes the halo off in both modes. */
 :root[data-frame="lamp"][data-fo-glow="false"] { --lamp-glow: none; }
 /* A finger needs more room than a pointer: the strip and everything pressed in it grow. */
@@ -56,17 +62,17 @@
 :root[data-frame="lamp"] :is(.lamp-rb, .lamp-ib)::after { border-radius: 9px; background: none; transition: background .2s; }
 :root[data-frame="lamp"] :is(.lamp-rb, .lamp-ib):is(:hover, :focus-visible, [aria-expanded="true"]) { color: var(--ink); }
 :root[data-frame="lamp"] :is(.lamp-rb, .lamp-ib):is(:hover, :focus-visible, [aria-expanded="true"])::after { background: var(--field); }
-:root[data-frame="lamp"] :is(.lamp-rb, .lamp-ib):focus-visible { outline: none; }
-:root[data-frame="lamp"] :is(.lamp-rb, .lamp-ib):focus-visible::after { outline: 2px solid var(--focus-ring, var(--x-lamp)); outline-offset: -2px; }
+:root[data-frame="lamp"] :is(.lamp-rb, .lamp-ib, .lamp-x):focus-visible { outline: none; }
+:root[data-frame="lamp"] :is(.lamp-rb, .lamp-ib, .lamp-x):focus-visible::after { outline: 2px solid var(--focus-ring, var(--lamp-c)); outline-offset: -2px; }
 :root[data-frame="lamp"] :is(.lamp-rb[aria-current="true"], .lamp-ib[aria-pressed="true"]) { color: var(--ink); }
 :root[data-frame="lamp"] .lamp-rb[data-open]::before { content: ""; position: absolute; left: calc(3px + var(--lamp-rb-in)); top: 50%; width: 3px; height: 3px; margin-top: -1.5px; border-radius: var(--r-round); background: var(--x-dim); }
 /* The rail's marks, at the drawn square's top right: working (the mock's breathing light), else needs attention (an island that
    is not at rest, or a badge: the mock has none, so a still dot in the pack's --find). */
 :root[data-frame="lamp"] :is(.lamp-bz, .lamp-at) { position: absolute; right: calc(5px + var(--lamp-rb-in)); top: calc(5px + var(--lamp-rb-in)); width: 5px; height: 5px; border-radius: var(--r-round); }
-:root[data-frame="lamp"] .lamp-bz { background: var(--x-lamp); box-shadow: var(--lamp-glow); animation: lamp-breathe 1.8s ease-in-out infinite; }
+:root[data-frame="lamp"] .lamp-bz { background: var(--lamp-c); box-shadow: var(--lamp-glow); animation: lamp-breathe 1.8s ease-in-out infinite; }
 :root[data-frame="lamp"] .lamp-at { background: var(--find); }
 /* An update on offer (UpdateButton, the sidebar's): its button kept, drawn small at the square's bottom right in the light's colour. */
-:root[data-frame="lamp"] .lamp-upd { position: absolute; right: calc(var(--lamp-rb-in) - 3px); bottom: calc(var(--lamp-rb-in) - 3px); width: 14px; height: 14px; background: var(--x-lamp); color: var(--ground); box-shadow: 0 0 0 1.5px var(--ground); }
+:root[data-frame="lamp"] .lamp-upd { position: absolute; right: calc(var(--lamp-rb-in) - 3px); bottom: calc(var(--lamp-rb-in) - 3px); width: 14px; height: 14px; background: var(--lamp-c); color: var(--ground); box-shadow: 0 0 0 1.5px var(--ground); }
 :root[data-frame="lamp"] .lamp-upd svg { width: 9px; height: 9px; }
 :root[data-frame="lamp"] .lamp-av { display: grid; place-items: center; width: 22px; height: 22px; border-radius: var(--r-round); background: var(--field); color: inherit; letter-spacing: normal; font-size: var(--fs-meta); font-weight: var(--fw-semibold); line-height: 1; font-style: normal; }
 :root[data-frame="lamp"] .lamp-me:is(:hover, :focus-visible, [aria-expanded="true"]) .lamp-av { background: var(--lamp-line); }
@@ -87,11 +93,11 @@
 }
 :root[data-frame="lamp"] .lamp-hit > span { display: block; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 :root[data-frame="lamp"] .lamp-hit:is(:hover, :focus-visible, [aria-current="true"], .lamp-lone) { color: var(--ink); }
-:root[data-frame="lamp"] .lamp-hit:focus-visible { outline: 2px solid var(--focus-ring, var(--x-lamp)); outline-offset: -4px; border-radius: var(--r-sm); }
+:root[data-frame="lamp"] .lamp-hit:focus-visible { outline: 2px solid var(--focus-ring, var(--lamp-c)); outline-offset: -4px; border-radius: var(--r-sm); }
 /* The lone title (the view in focus when its app lists nothing) says where you are and presses nothing. */
 :root[data-frame="lamp"] .lamp-lone { cursor: default; }
 :root[data-frame="lamp"] .lamp-tb[data-st]::before { content: ""; position: absolute; left: 4px; top: 50%; width: 4px; height: 4px; margin-top: -2px; border-radius: var(--r-round); background: var(--faint); }
-:root[data-frame="lamp"] .lamp-tb[data-st="working"]::before { background: var(--x-lamp); animation: lamp-breathe 1.4s ease-in-out infinite; }
+:root[data-frame="lamp"] .lamp-tb[data-st="working"]::before { background: var(--lamp-c); animation: lamp-breathe 1.4s ease-in-out infinite; }
 /* The close button: a hit box with the mock's drawn square (.x) centred; the mock's 4px right margin is kept from the drawn
    edge, and the box never reaches past the title's own end, so it never overlaps the next title's hit box. */
 :root[data-frame="lamp"] .lamp-x {
@@ -108,12 +114,12 @@
 :root[data-frame="lamp"] .lamp-x:is(:hover, :focus-visible)::after { background: var(--field); }
 :root[data-frame="lamp"] .lamp-light {
   position: absolute; left: 0; bottom: 8px; width: var(--i-size, 0); height: 2px; border-radius: var(--r-2xs); pointer-events: none;
-  transform: translateX(var(--i-pos, 0)); background: var(--x-lamp); box-shadow: var(--lamp-glow);
+  transform: translateX(var(--i-pos, 0)); background: var(--lamp-c); box-shadow: var(--lamp-glow);
 }
 :root[data-frame="lamp"] .lamp-light[data-ready] { transition: transform .5s var(--lamp-spring), width .4s var(--lamp-ease); }
 /* While the app in focus works, the light breathes and a brighter pulse runs along it. */
 :root[data-frame="lamp"] .lamp-strip[data-working] .lamp-light {
-  background: linear-gradient(90deg, var(--x-lamp) 30%, var(--x-lamp-hot) 50%, var(--x-lamp) 70%) 100% 0 / 300% 100%;
+  background: linear-gradient(90deg, var(--lamp-c) 30%, var(--lamp-c-hot) 50%, var(--lamp-c) 70%) 100% 0 / 300% 100%;
   animation: lamp-run 1.6s linear infinite, lamp-breathe 2.4s ease-in-out infinite;
 }
 /* The mock's .plus right after the titles, and its .tools at the strip's right end. */
@@ -125,7 +131,7 @@
 /* The same light along the top edge of the pane in focus; Panes marks data-focus only when there are two to tell apart. */
 :root[data-frame="lamp"] .pane::before {
   content: ""; position: absolute; left: 14px; right: 14px; top: 0; z-index: 3; height: 2px; border-radius: var(--r-2xs);
-  background: var(--x-lamp); box-shadow: var(--lamp-glow); opacity: 0; transform: scaleX(.3);
+  background: var(--lamp-c); box-shadow: var(--lamp-glow); opacity: 0; transform: scaleX(.3);
   transition: opacity .3s, transform .5s var(--lamp-ease); pointer-events: none;
 }
 :root[data-frame="lamp"] .pane[data-focus]::before { opacity: 1; transform: none; }
@@ -140,8 +146,8 @@
 :root[data-frame="lamp"] .lamp-field { position: relative; flex: none; display: flex; align-items: center; gap: var(--sp-05); width: min(100% - 20px, 780px); min-height: 42px; margin: 0 auto; }
 :root[data-frame="lamp"] .lamp-field::before, :root[data-frame="lamp"] .lamp-field::after { content: ""; position: absolute; left: 4px; right: 4px; bottom: 0; pointer-events: none; }
 :root[data-frame="lamp"] .lamp-field::before { height: 1px; background: var(--lamp-line); }
-:root[data-frame="lamp"] .lamp-field::after { height: 2px; border-radius: var(--r-2xs); background: var(--x-lamp); box-shadow: var(--lamp-glow); transform: scaleX(0); transform-origin: 0 50%; transition: transform .4s var(--lamp-ease); }
-:root[data-frame="lamp"] .lamp-field:focus-within::after { transform: none; }
+:root[data-frame="lamp"] .lamp-field::after { height: 2px; border-radius: var(--r-2xs); background: var(--lamp-c); box-shadow: var(--lamp-glow); transform: scaleX(0); transform-origin: 0 50%; transition: transform .4s var(--lamp-ease); }
+:root[data-frame="lamp"] .lamp-field:has(.bb-text:focus-visible, .bb-pill.open)::after { transform: none; }
 /* The band's buttons keep the shell's 24/44px target floor through frames.css (.frame-field), shared by every frame. */
 :root[data-frame="lamp"][data-pointer="coarse"] .lamp-field { min-height: 52px; }
 
@@ -188,7 +194,7 @@
 }
 
 /* Sidebar colour (Appearance): the shell's tint (styles.css --shell-tint) washes this frame's own rail, not the whole window. */
-:root[data-frame="lamp"] .lamp-rail { background-image: linear-gradient(var(--shell-tint), var(--shell-tint)); }
+:root[data-frame="lamp"] .lamp-rail { background-image: linear-gradient(var(--shell-tint), var(--shell-tint)); --muted: var(--muted-washed); --faint: var(--faint-washed); }
 /* An empty slot is flat like a pane (the mock has no ring round a pane): the seam between two slots, or a pane and a slot, is the
    frame's one hairline (frames.css .grip), not that line plus each slot's own ring and rounded corners. */
 :root[data-frame="lamp"] .shell .panes > .slot-empty { box-shadow: none; border-radius: 0; background: none; }

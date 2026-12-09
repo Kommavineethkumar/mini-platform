@@ -39,7 +39,7 @@ async function open() { await act(async () => { button("Open rehearsal file")?.c
 async function choose(text: string | Promise<string>) {
   const field = document.body.querySelector<HTMLInputElement>('input[type="file"]');
   if (!field) throw new Error("No rehearsal file picker");
-  Object.defineProperty(field, "files", { configurable: true, value: { item: () => ({ size: 100, text: () => Promise.resolve(text) }) } });
+  Object.defineProperty(field, "files", { configurable: true, value: [{ size: 100, text: () => Promise.resolve(text) }] });
   await act(async () => { field.dispatchEvent(new Event("change", { bubbles: true })); });
 }
 beforeEach(() => {

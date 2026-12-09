@@ -5,7 +5,7 @@
 // The portal enforces every rule (who may suggest, approve or decline, which evidence a reader may open); the
 // panel only hides buttons the reader cannot use.
 import { useEffect, useState } from "preact/hooks";
-import { Button, EmptyPanel, ErrorNote, Pill, ago } from "@mini/kit";
+import { Button, Checkbox, DateField, EmptyPanel, ErrorNote, Pill, ago } from "@mini/kit";
 import { explain } from "./core";
 import type { Person, Task } from "./core";
 import type { BoardApi } from "./portal";
@@ -113,13 +113,12 @@ export function DecisionRecordPanel({ task, api, meId, people, tasks }: { task: 
           <select id="dr-owner" class="inp" value={draft.ownerId} onChange={(e) => setDraft({ ...draft, ownerId: (e.target as HTMLSelectElement).value })}>
             {people.map((p) => <option key={p.id} value={p.id}>{p.id === meId ? `${p.name} (you)` : p.name}</option>)}
           </select>
-          <label class="lbl" for="dr-review">Review by (optional)</label>
-          <input id="dr-review" class="inp" type="date" value={draft.reviewDate ?? ""} onInput={(e) => setDraft({ ...draft, reviewDate: (e.target as HTMLInputElement).value || null })} />
+          <DateField label="Review by (optional)" value={draft.reviewDate ?? ""} onInput={(v) => setDraft({ ...draft, reviewDate: v || null })} />
           {evidenceChoices.length > 0 && (
             <fieldset class="dr-pick">
               <legend class="lbl">Evidence from this board</legend>
               {evidenceChoices.map((t) => (
-                <label key={t.id}><input type="checkbox" checked={draft.evidence.some((e) => e.kind === "task" && e.id === t.id)} onChange={() => toggleEvidence(t.id)} /> {t.title}</label>
+                <Checkbox key={t.id} checked={draft.evidence.some((e) => e.kind === "task" && e.id === t.id)} onChange={() => toggleEvidence(t.id)} label={t.title} />
               ))}
             </fieldset>
           )}

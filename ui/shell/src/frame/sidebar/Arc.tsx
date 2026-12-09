@@ -1,6 +1,7 @@
 // Arc-style ("Browser") layout: favourites grid, the workspace's tabs (folders, lineage, "Earlier today"), then
 // Tasks, Sessions, Chats and runs and each app's items. Sections show only when they have entries.
-import { Icon } from "@mini/kit";
+import { useRef } from "preact/hooks";
+import { Icon, useBump } from "@mini/kit";
 import { buildArc, flatten, keyOf, type Folder, type Node } from "../../state/sidebarModel";
 import { appName, entries, folded, now, toggleFold } from "../../state/sidebar";
 import { EntryIcon, EntryRow, SectionHead, useOpen, type MenuAt } from "./rows";
@@ -92,10 +93,12 @@ export function usePins() {
 
 export function PinButton({ e }: { e: ReturnType<typeof usePins>[number] }) {
   const badge = e.state?.badge;
+  const mark = useRef<HTMLSpanElement>(null);
+  useBump(mark, badge); // a count that changes pops once (kit bump.ts)
   return (
     <button type="button" class={`sb-pin${e.selected ? " sel" : ""}`} aria-label={e.title} title={e.title} aria-current={e.selected ? "true" : undefined} onClick={() => void sidebarCommand(e, "activate")}>
       <EntryIcon e={e} size={22} />
-      {badge !== undefined && badge !== 0 && badge !== "" && <span class="sb-badge num">{badge}</span>}
+      {badge !== undefined && badge !== 0 && badge !== "" && <span ref={mark} class="sb-badge num">{badge}</span>}
     </button>
   );
 }

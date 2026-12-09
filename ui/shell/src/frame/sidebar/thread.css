@@ -14,6 +14,7 @@
 
 .th-lens { display: flex; align-items: center; gap: var(--sp-05); padding: var(--sp-05); border-radius: var(--r-md); background: var(--sb-fill2); box-shadow: inset 0 0 0 1px var(--sb-sep); }
 .th-lens [role="radio"] { flex: 1; min-width: 0; min-height: var(--hit-sm, 24px); display: flex; align-items: center; justify-content: center; gap: 5px; padding: 0 var(--sp-15); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--sb-label2); font-size: calc(12px * var(--text-scale, 1)); font-weight: var(--fw-medium); transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
+.th-lens .th-lbl { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .th-lens [role="radio"]:hover { color: var(--sb-label); }
 .th-lens [role="radio"][aria-checked="true"] { background: var(--sb-sel); color: var(--sb-label); box-shadow: var(--sb-selshadow); }
 .th-lens .th-reset { width: var(--hit-sm, 24px); height: var(--hit-sm, 24px); flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--sb-label3); }
@@ -27,6 +28,9 @@
 .th-cell:hover { background: var(--sb-fill3); color: var(--sb-label); }
 .th-cell .t { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .th-cell[aria-pressed="true"] { background: var(--sb-sel); color: var(--sb-label); font-weight: 550; box-shadow: var(--sb-selshadow); }
+.th-cell[aria-pressed="true"]:hover { background-image: linear-gradient(var(--sb-fill), var(--sb-fill)); }
+/* A chosen segment carries the ring on its selection fill, where the accent alone is under 3:1: the label colour is mixed in. */
+.th-lens [role="radio"][aria-checked="true"]:focus-visible, .th-cell[aria-pressed="true"]:focus-visible { outline-color: color-mix(in oklch, var(--focus-ring) 65%, var(--sb-label)); }
 .th-cell[data-over] { background: var(--sb-sel); box-shadow: inset 0 0 0 1.5px var(--th-accent, var(--sb-accent)); }
 .th-cell[data-dock] { min-height: max(20px, calc(var(--hit-sm, 24px) - 4px)); }
 

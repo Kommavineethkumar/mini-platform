@@ -236,10 +236,10 @@ describe("the create flow", () => {
     const { c, made, kv } = await flow();
     await step("Identity");
     await type("Bot name", "Scout");
-    const input = ctl("Avatar picture");
+    const input = one(`input[type="file"][accept="image/*"]`) as HTMLInputElement;
     Object.defineProperty(input, "files", { configurable: true, value: [new File([new Uint8Array(2000)], "face.png", { type: "image/png" })] });
     await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
-    await settle(60);
+    await settle(300);
     expect(preview()?.querySelector(".bot-welcome .mini-bot img")).not.toBeNull();
     await click(button("Create bot"));
     await settle(80);
@@ -250,7 +250,7 @@ describe("the create flow", () => {
   it("says why a picture cannot be used, and keeps the drawn face", async () => {
     await flow();
     await step("Identity");
-    const input = ctl("Avatar picture");
+    const input = one(`input[type="file"][accept="image/*"]`) as HTMLInputElement;
     Object.defineProperty(input, "files", { configurable: true, value: [new File(["x"], "notes.txt", { type: "text/plain" })] });
     await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
     await settle(40);

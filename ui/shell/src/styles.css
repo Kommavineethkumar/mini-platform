@@ -39,6 +39,8 @@ button { -webkit-tap-highlight-color: transparent; }
 .tb-center.idle:not(:focus-within):not(:hover) { opacity: .66; }
 /* Zero redundancy: a lone view's name is the band's breadcrumb, its controls sit at the band's right (.tb-view). */
 .tb-title.solo { max-width: min(460px, 40vw); display: flex; align-items: center; }
+/* While the centred island is showing something it can be as wide as 520px: the lone view's name yields the room it would run under. */
+.topband:has(.tb-center:not(.idle)) .tb-title.solo { max-width: min(460px, 40vw, max(120px, calc(50% - 350px))); }
 /* Declared before the .phead.tb-crumb .app rules below so the lower-specificity selector comes first (the docked strip, frame/BandDock.tsx, is not inside .phead). */
 .band-dock-bar .app { font-weight: var(--fw-semibold); white-space: nowrap; }
 .phead.tb-crumb { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; height: auto; padding: 0; background: none; border: 0; font-size: var(--fs-body); cursor: inherit; }
@@ -50,7 +52,9 @@ button { -webkit-tap-highlight-color: transparent; }
 /* Flat, crisp icon buttons: no boxed well. The current pane count and an open picker read as a selected button. */
 .tb-layouts { display: flex; align-items: center; gap: var(--sp-05); }
 .tb-layouts .ib, .tb-layouts .lp-btn { border-radius: var(--r-sm); color: var(--ink2); }
-.tb-layouts .ib[data-on="1"], .tb-layouts .lp-btn[aria-expanded="true"] { background: var(--sel); color: var(--ink); }
+.tb-layouts .ib[data-on="1"], .tb-layouts .lp-btn[aria-expanded="true"] { background: var(--sel); color: var(--ink); box-shadow: inset 0 0 0 var(--bw) var(--hair); }
+/* The count that is on keeps its fill and hairline under the pointer (a hovered neighbour has the fill alone), a shade deeper. */
+.tb-layouts .ib[data-on="1"]:hover:not(:disabled) { background: var(--sel); background-image: linear-gradient(var(--hover), var(--hover)); }
 .tb-layouts .ib:disabled { opacity: .35; }
 /* The band's right-hand cluster: one flex group, so the shell can measure it (TopBand.tsx writes --tb-right-w for the mic chip). */
 .tb-right { display: flex; align-items: center; gap: var(--sp-15); flex: none; min-width: 0; }
@@ -64,7 +68,7 @@ button { -webkit-tap-highlight-color: transparent; }
 @media (max-width: 1000px) { .tb-title { display: none; } }
 
 /* island */
-.island { position: relative; min-height: var(--isl-h, 30px); padding: 0 13px; border-radius: var(--r-pill); background: var(--raised); box-shadow: var(--pill-shadow); display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); white-space: nowrap; border: 0; min-width: 0; max-width: min(520px, 46vw); -webkit-app-region: no-drag; transition: box-shadow var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
+.island { position: relative; min-height: var(--isl-h, 30px); padding: 0 13px; border-radius: var(--r-pill); background: var(--raised); box-shadow: var(--pill-shadow); display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); white-space: nowrap; border: 0; min-width: 0; max-width: min(520px, 40vw); -webkit-app-region: no-drag; transition: box-shadow var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
 .island .isl-line { position: absolute; left: 14px; right: 14px; bottom: 3px; pointer-events: none; }
 .island .isl-line .mini-pline { height: 1.5px; background: transparent; }
 .island:hover { box-shadow: var(--hover-shadow); }
@@ -95,6 +99,8 @@ button { -webkit-tap-highlight-color: transparent; }
 :root[data-motion="reduced"] .island.rest .rest-label { transition: opacity var(--dur-base) linear; }
 .island-card { position: absolute; left: 50%; top: calc((48px - var(--isl-h, 30px)) / 2); transform: translateX(-50%); transform-origin: top center; width: min(470px, calc(100vw - 24px)); box-sizing: border-box; border-radius: var(--r-2xl); background: var(--mat-regular); -webkit-backdrop-filter: var(--mat-regular-filter); backdrop-filter: var(--mat-regular-filter); box-shadow: var(--mat-rim), var(--pop-shadow); padding: var(--sp-3) var(--sp-3) var(--sp-3) var(--sp-35); z-index: 31; animation: isl-in var(--dur-layout) var(--ease-pop); display: flex; flex-direction: column; gap: var(--sp-2); -webkit-app-region: no-drag; }
 @keyframes isl-in { from { opacity: 0; transform: translateX(-50%) scale(.94) } to { opacity: 1; transform: translateX(-50%) scale(1) } }
+/* Narrower than the card plus the window buttons' room on both sides (470 + 2 x 80), the card spans under the buttons: hang it below them. */
+@media (max-width: 640px) { .shell.traffic .island-card { top: calc(var(--traffic-h) + var(--sp-1)); } }
 @media (forced-colors: active) { .island-card { outline: 1px solid CanvasText; } }
 .isl-scrim { position: fixed; inset: 0; z-index: 30; }
 .isl-run { display: flex; align-items: center; gap: var(--sp-2); font-size: calc(12.5px * var(--text-scale)); min-height: max(30px, var(--hit)); margin: 0 -6px; padding: 0 var(--sp-15) !important; border-radius: var(--r-md); transition: background-color var(--dur-fast) var(--ease); }
@@ -110,8 +116,9 @@ button { -webkit-tap-highlight-color: transparent; }
    Frames may skin it: --pane-switch-h (strip height), --pane-switch-bg, --pane-switch-on (selected tab), --pane-switch-r. */
 /* Never shorter than a target plus its padding: 44px tabs under a finger, whatever height a frame asks for. */
 .panes[data-switch], .pane-switch { --ps-h: max(var(--pane-switch-h, 34px), calc(var(--hit) + 2 * var(--sp-05))); }
-.panes[data-switch] { top: calc(var(--ps-h) + var(--sp-1)); }
-.pane-switch { position: absolute; left: 0; right: 0; top: 0; height: var(--ps-h); box-sizing: border-box; display: flex; gap: var(--sp-05); padding: var(--sp-05); overflow-x: auto; scrollbar-width: none;
+/* --stage-strip: the height of a row a frame keeps inside the stage, above the switcher (the restored-session strip, frames.css). */
+.panes[data-switch] { top: calc(var(--stage-strip, 0px) + var(--ps-h) + var(--sp-1)); }
+.pane-switch { position: absolute; left: 0; right: 0; top: var(--stage-strip, 0px); height: var(--ps-h); box-sizing: border-box; display: flex; gap: var(--sp-05); padding: var(--sp-05); overflow-x: auto; scrollbar-width: none;
   border-radius: var(--pane-switch-r, var(--r-lg)); background: var(--pane-switch-bg, color-mix(in srgb, var(--ink) 6%, transparent)); }
 .pane-switch::-webkit-scrollbar { display: none; }
 .pane-switch button { flex: 1 1 0; min-width: 72px; border: 0; border-radius: calc(var(--pane-switch-r, var(--r-lg)) - var(--sp-05)); background: transparent; color: var(--ink2); font: inherit;
@@ -145,6 +152,10 @@ button { -webkit-tap-highlight-color: transparent; }
   transition: background-color var(--t-quick) var(--e-quick), transform var(--t-quick) var(--e-quick), box-shadow var(--t-quick) var(--e-quick); }
 .grip.v::before { top: 0; bottom: 0; left: 5px; width: 1px; }
 .grip.h::before { left: 0; right: 0; top: 5px; height: 1px; }
+/* The line is 1px and the track 11px; the hit area is 25px (2.5.8) by a transparent strip either side, so nothing looks different. */
+.grip::after { content: ""; position: absolute; }
+.grip.v::after { top: 0; bottom: 0; left: -7px; right: -7px; }
+.grip.h::after { left: 0; right: 0; top: -7px; bottom: -7px; }
 .grip:hover::before, .grip:focus-visible::before, .grip.on::before { background: var(--sys-accent); }
 .grip[data-snapped]::before { background: var(--progress); box-shadow: 0 0 10px 1px color-mix(in srgb, var(--progress) 45%, transparent); }
 .grip.v:hover::before, .grip.v:focus-visible::before, .grip.v.on::before, .grip.v[data-snapped]::before { transform: scaleX(3); }
@@ -471,6 +482,16 @@ body { overscroll-behavior: none; }
 .shell[data-tint="orange"], .shell:has(> .sidebar[data-tint="orange"]) { --shell-tint: rgba(255, 149, 0, .14); }
 .shell[data-tint="green"], .shell:has(> .sidebar[data-tint="green"]) { --shell-tint: rgba(52, 199, 89, .13); }
 .shell[data-tint="blue"], .shell:has(> .sidebar[data-tint="blue"]) { --shell-tint: rgba(10, 132, 255, .13); }
+/* A wash darkens a light surface and lightens a dark one, so whatever is drawn on it loses contrast, and the two greys have the
+   least to spare (a pack's faint may sit right at 4.5:1). Where the wash is drawn the greys are these two: stepped toward the ink
+   by what the strongest wash costs (more in the dark, where a wash costs more), so secondary text and marks read as they did.
+   The agent's ink steps with them: it is drawn on the agent's own tint, which a wash dulls further. With no colour picked all
+   three are as they are. */
+.shell { --muted-washed: var(--muted); --faint-washed: var(--faint); --agent-ink-washed: var(--agent-ink); }
+.shell:is([data-tint="orange"], [data-tint="green"], [data-tint="blue"]) { --muted-washed: color-mix(in srgb, var(--muted) 86%, var(--ink)); --faint-washed: color-mix(in srgb, var(--faint) 80%, var(--ink)); --agent-ink-washed: color-mix(in srgb, var(--agent-ink) 88%, var(--ink)); }
+.dark .shell:is([data-tint="orange"], [data-tint="green"], [data-tint="blue"]) { --muted-washed: color-mix(in srgb, var(--muted) 80%, var(--ink)); --faint-washed: color-mix(in srgb, var(--faint) 72%, var(--ink)); }
+/* Mini's own sidebar and top band sit on the washed plane. */
+.shell > :is(.sidebar, .topband) { --muted: var(--muted-washed); --faint: var(--faint-washed); --agent-ink: var(--agent-ink-washed); }
 .shell:not(.nosb):not([data-skin="immersive"]) .main { border-radius: var(--stage-r) 0 0 0; }
 .shell[data-stage="full-skin"] .main { border-radius: 0; box-shadow: none; }
 
@@ -554,6 +575,8 @@ body { overscroll-behavior: none; }
 .band-dock-grip:hover, .band-dock-grip:focus-visible, .shell.is-resizing .band-dock-grip { background: color-mix(in srgb, var(--accent) 45%, transparent); outline: none; }
 .resume-strip { position: absolute; left: 0; right: 0; top: calc(-1 * var(--resume-h, 36px)); height: var(--resume-h, 36px); display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-25) 0 var(--sp-35); box-sizing: border-box; background: var(--side); color: var(--ink2); border-bottom: 1px solid var(--hair); font-size: var(--fs-body, 13px); z-index: 4; }
 .resume-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The strip is the stage's top edge: it takes the stage's rounded corner so the two never disagree. */
+.shell:not(.nosb):not([data-skin="immersive"]) .main > .resume-strip { border-top-left-radius: var(--stage-r); }
 .main.has-banddock .resume-strip { top: calc(-1 * (var(--resume-h, 36px) + var(--bdock-h))); }
 .resume-off { border: 0; background: transparent; color: var(--muted); font: inherit; padding: var(--sp-1) var(--sp-2); border-radius: var(--r-sm); cursor: pointer; }
 .resume-off:hover { color: var(--ink); background: var(--sel); }

@@ -254,8 +254,12 @@ function Sheet() {
   }, [listShown]);
 
   // Narrowing disables the pin key; if it held focus, the first app key takes it so focus is not left on the body.
+  // Only on the change to narrow: a window that opens narrow has nothing to hand over, and a key focused at rest draws a ring nobody asked for.
+  const wasNarrow = useRef(narrow);
   useLayoutEffect(() => {
-    if (!narrow) return;
+    const was = wasNarrow.current;
+    wasNarrow.current = narrow;
+    if (!narrow || was) return;
     const active = document.activeElement;
     if (active === pinKey.current || active === document.body) appsBox.current?.querySelector<HTMLElement>("button")?.focus();
   }, [narrow]);

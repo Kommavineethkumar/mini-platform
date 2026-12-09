@@ -329,6 +329,10 @@ CASES.ruler = async (page, width) => {
   else await page.mouse.move(RULER.closed / 2, 300);
   if (!(await rulerSettled(page, RULER.open))) problems.push(`the ruler did not open to ${RULER.open}px (it is ${await rulerWidth(page)}px)`);
   problems.push(...await rulerStage(page, 'open'));
+  // ── Spine ── (round 2: states a press and a hover must tell apart; more Spine checks go in this block)
+  problems.push(...await spinePressed(page, width));
+  problems.push(...await spineAccentLabel(page, width));
+  problems.push(...await spineKeyRoom(page, width));
   const live = await page.evaluate(() => {
     const b = document.querySelector('.ruler-in .ruler-hit');
     if (!b) return null;
@@ -407,6 +411,81 @@ CASES.ruler = async (page, width) => {
   problems.push(...await assertMoreActions(page, width, '.ruler-head[data-app="browser"]'));
   return problems;
 };
+
+/** Spine: the current app's name is the accent used as text, so it reads 4.5:1 on the ruler with every preset accent (it once used the raw accent). */
+const SPINE_ACCENTS = ['#0a63d6', '#7c3fd6', '#c4246e', '#d0281f', '#b04a00', '#1a7a35', '#5c5f66', '#2a6fe3', '#8750e3', '#cc3579', '#d63a30', '#c2570a', '#23833c', '#6e7179', '#fff3a0', '#10104a'];
+async function spineAccentLabel(page, width) {
+  if (await isCoarse(page)) return [];
+  if (!near(await rulerWidth(page), RULER.open)) return [`accent label: the ruler is not open at ${width}`];
+  const problems = [];
+  const lb = await page.evaluate(() => {
+    const el = document.querySelector('.ruler-hit[aria-current="true"] .ruler-lb');
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    return { x: r.left, y: r.top, w: r.width, h: r.height };
+  });
+  if (!lb) return ['accent label: the ruler has no current row'];
+  for (const accent of SPINE_ACCENTS) {
+    await page.evaluate((a) => { document.documentElement.style.setProperty('--accent', a); document.documentElement.style.setProperty('--sys-accent', a); }, accent);
+    await twoFrames(page);
+    const colour = await page.evaluate(() => {
+      const el = document.querySelector('.ruler-hit[aria-current="true"] .ruler-lb');
+      const c = document.createElement('canvas'); c.width = c.height = 1;
+      const x = c.getContext('2d', { willReadFrequently: true }); x.fillStyle = '#000'; x.fillStyle = getComputedStyle(el).color; x.fillRect(0, 0, 1, 1);
+      return [...x.getImageData(0, 0, 1, 1).data].slice(0, 3);
+    });
+    // The ruler's own paint behind the word: the text hidden, one pixel read from the screenshot.
+    const hide = await page.addStyleTag({ content: '.ruler-hit[aria-current="true"] .ruler-lb { color: transparent !important; -webkit-text-fill-color: transparent !important; }' });
+    const bg = await page.evaluate(async (shot) => {
+      const bmp = await createImageBitmap(new Blob([Uint8Array.from(atob(shot), (ch) => ch.charCodeAt(0))], { type: 'image/png' }));
+      const c = new OffscreenCanvas(bmp.width, bmp.height); const x = c.getContext('2d'); x.drawImage(bmp, 0, 0);
+      return shot && [...x.getImageData(0, 0, 1, 1).data].slice(0, 3);
+    }, (await page.screenshot({ clip: { x: lb.x + 2, y: lb.y + lb.h / 2, width: 1, height: 1 }, animations: 'disabled' })).toString('base64'));
+    await hide.evaluate((n) => n.remove());
+    const lum = (rgb) => { const f = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(rgb[0]) + 0.7152 * f(rgb[1]) + 0.0722 * f(rgb[2]); };
+    const [hi, lo] = [lum(colour), lum(bg)].sort((a, b) => b - a);
+    const ratio = (hi + 0.05) / (lo + 0.05);
+    if (ratio < 4.5) problems.push(`accent label: with accent ${accent} the current app's name is ${ratio.toFixed(2)}:1 on the ruler, under 4.5`);
+  }
+  await page.evaluate(() => { document.documentElement.style.removeProperty('--accent'); document.documentElement.style.removeProperty('--sys-accent'); });
+  await twoFrames(page);
+  return problems;
+}
+
+/** Spine: the text keys (Search, Layout) keep room round the word inside their box, so the focus ring is not a box clipped to the text. */
+async function spineKeyRoom(page, width) {
+  const keys = await page.evaluate(() => [...document.querySelectorAll('.ruler-key')].map((k) => {
+    const b = k.getBoundingClientRect(), l = k.querySelector('.ruler-lb')?.getBoundingClientRect();
+    return l ? { name: k.getAttribute('aria-label'), room: l.left - b.left, width: b.width } : null;
+  }).filter(Boolean));
+  if (!keys.length) return ['key room: no .ruler-key with a label'];
+  return keys.filter((k) => k.room < 6).map((k) => `key room: "${k.name}" has ${k.room}px between its box edge and its word, under 6`);
+}
+
+/** Spine: a press on a row or a text key must look different from a hover on it (it once looked the same). */
+async function spinePressed(page, width) {
+  if (await isCoarse(page)) return [];
+  const problems = [];
+  if (!near(await rulerWidth(page), RULER.open)) return [`pressed: the ruler is not open at ${width}`];
+  const probe = (sel, what) => page.evaluate(([s, w]) => {
+    const el = document.querySelector(s); if (!el) return null;
+    const t = el.querySelector(w === 'mark' ? '.ruler-mark' : '.ruler-lb');
+    return w === 'mark' ? getComputedStyle(t, '::before').height : getComputedStyle(t).transform;
+  }, [sel, what]);
+  for (const [sel, what, rest] of [['.ruler-hit:not([aria-current="true"])', 'mark', null], ['.ruler-key', 'lb', 'none']]) {
+    const box = await boxOf(page, sel);
+    if (!box) { problems.push(`pressed: no ${sel}`); continue; }
+    await page.mouse.move(box.left + (what === 'mark' ? 40 : box.width / 2), box.top + box.height / 2);
+    await page.waitForTimeout(350);
+    const hover = await probe(sel, what);
+    await page.mouse.down(); await page.waitForTimeout(250);
+    const pressed = await probe(sel, what);
+    await page.mouse.move(width - 30, 60); await page.mouse.up();
+    if (pressed === hover) problems.push(`pressed: ${sel} looks the same pressed as hovered (${pressed})`);
+    await page.mouse.move(RULER.closed / 2, 300); await page.waitForTimeout(300);
+  }
+  return problems;
+}
 
 // Leaf (Pencil): a 236px leaf that pushes the stage, with a red margin line at its right edge; rows are 32px (44 under a
 // finger), the current one underlined by the wave. At 720 and below it folds into a 44px strip whose button opens it over the
@@ -795,6 +874,30 @@ async function inkRules(page, box, ink, ground) {
     return rules;
   }, { shot, box, ink, ground });
 }
+/** A focused control's outline (width + offset) must fit inside every scrolling/clipping ancestor: returns the px cut off. */
+async function focusRingCut(page, selector) {
+  return page.evaluate((sel) => {
+    const out = [];
+    for (const el of document.querySelectorAll(sel)) {
+      if (el.getClientRects().length === 0) continue;
+      el.focus({ preventScroll: false });
+      if (document.activeElement !== el) continue;
+      const cs = getComputedStyle(el);
+      const ring = (parseFloat(cs.outlineWidth) || 0) + Math.max(0, parseFloat(cs.outlineOffset) || 0);
+      const r = el.getBoundingClientRect();
+      for (let a = el.parentElement; a && a !== document.body; a = a.parentElement) {
+        const o = getComputedStyle(a);
+        if (!/(hidden|auto|scroll|clip)/.test(o.overflowX + o.overflowY)) continue;
+        const b = a.getBoundingClientRect();
+        const cut = Math.max(0, b.left - (r.left - ring), r.right + ring - b.right, b.top - (r.top - ring), r.bottom + ring - b.bottom);
+        if (cut > 0.5) { out.push(`${(el.getAttribute('aria-label') || el.title || el.className).toString().slice(0, 24)} ring cut ${cut.toFixed(1)}px by ${a.className.toString().slice(0, 20)}`); break; }
+      }
+      el.blur();
+    }
+    return out;
+  }, selector);
+}
+
 CASES.poster = async (page, width) => {
   const problems = [];
   const narrow = width <= 720;
@@ -941,6 +1044,73 @@ CASES.poster = async (page, width) => {
     await page.keyboard.press('Escape');
     await pal.waitFor({ state: 'detached', timeout: 3000 }).catch(() => problems.push('Escape did not close the palette'));
   } catch { problems.push(`"Search everything" opened no palette at ${width}px`); }
+  // The Tabs list never shows half a row: with rows hidden below, the last visible row ends on a row edge (the "More" block takes the rest).
+  const half = await page.evaluate(() => {
+    const run = document.querySelector('.po-run');
+    if (!run || run.getClientRects().length === 0) return null;
+    // The lab's lists are short: rows are cloned in until the list overflows, as it does with the real catalogue, and the frame is told (its scroll listener marks the list).
+    const proto = run.querySelector('.po-pick');
+    for (let i = 0; proto && i < 14; i++) { const c = proto.parentElement.cloneNode(true); c.setAttribute('data-lab-clone', ''); proto.closest('.po-grp, ul, div')?.parentElement === run ? run.append(c) : proto.parentElement.parentElement.append(c); }
+    run.dispatchEvent(new Event('scroll'));
+    const box = run.getBoundingClientRect();
+    const more = run.hasAttribute('data-more') ? parseFloat(getComputedStyle(run, '::after').height) || 0 : 0;
+    const limit = box.bottom - more;
+    const cut = [...run.querySelectorAll('.po-pick')].filter((r) => { const b = r.getBoundingClientRect(); return b.top < limit - 1 && b.bottom > limit + 1 && b.bottom > box.top; });
+    const shown = [...run.querySelectorAll('.po-pick')].filter((r) => { const b = r.getBoundingClientRect(); return b.top >= box.top - 1 && b.bottom <= limit + 1; }).length;
+    return { cut: cut.length, shown, more: run.hasAttribute('data-more'), h: Math.round(box.height) };
+  });
+  if (half?.cut) problems.push(`${half.cut} Tabs row(s) cut through by the More block or the list's end at ${width}px`);
+  await page.evaluate(() => { document.querySelectorAll('[data-lab-clone]').forEach((c) => c.remove()); document.querySelector('.po-run')?.dispatchEvent(new Event('scroll')); });
+  if (half?.more && half.shown === 0) problems.push(`Tabs shows no full row, only More, at ${width}px (list ${half.h}px tall)`);
+  // ── Poster: the narrow band's name box is as tall as its content (the name or the Lists button), with no empty strip below it left
+  // from the wide field's tall name box (a min-height in cqi that the band does not need).
+  if (narrow) {
+    const slack = await page.evaluate(() => {
+      const head = document.querySelector('.po-field .po-head');
+      if (!head || head.getClientRects().length === 0) return null;
+      const content = Math.max(...[...head.children].map((c) => c.getBoundingClientRect().height));
+      return Math.round(head.getBoundingClientRect().height - content);
+    });
+    if (slack !== null && slack > 2) problems.push(`Poster narrow band has ${slack}px of empty space under the name at ${width}px`);
+  }
+  // ── Poster: an empty pane slot wears the band's height and an ink band with its tag, so it reads as a pane waiting for an app.
+  const emptyBand = await page.evaluate(() => {
+    const panes = document.querySelector('.panes');
+    if (!panes || panes.getClientRects().length === 0) return null;
+    const slot = document.createElement('div'); slot.className = 'slot-empty'; slot.setAttribute('data-lab-clone', ''); panes.append(slot);
+    const cs = getComputedStyle(slot, '::before'); const band = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--po-band'));
+    const out = { height: parseFloat(cs.height), band, content: cs.content, bg: cs.backgroundColor, text: cs.color };
+    slot.remove();
+    return out;
+  });
+  if (emptyBand && (emptyBand.content === 'none' || Math.abs(emptyBand.height - emptyBand.band) > 1)) problems.push(`Poster empty pane slot has no band (::before ${emptyBand.height}px, content ${emptyBand.content}, band is ${emptyBand.band}px)`);
+  // ── Poster: a short window. At 1000x400 the list still shows a full row (the lab's dock is short, so only the headings stepping aside lets a row fit), never only "More".
+  if (width >= 900) {
+    const vp = page.viewportSize();
+    for (const tall of [400, 300]) {
+    await page.setViewportSize({ width: 1000, height: tall });
+    await twoFrames(page);
+    const short = await page.evaluate(() => {
+      const run = document.querySelector('.po-run');
+      if (!run || run.getClientRects().length === 0) return null;
+      const proto = run.querySelector('.po-pick');
+      for (let i = 0; proto && i < 14; i++) { const c = proto.parentElement.cloneNode(true); c.setAttribute('data-lab-clone', ''); proto.parentElement.parentElement.append(c); }
+      run.dispatchEvent(new Event('scroll'));
+      const box = run.getBoundingClientRect();
+      const limit = box.bottom - (parseFloat(run.style.getPropertyValue('--po-more-h')) || 0);
+      const shown = [...run.querySelectorAll('.po-pick')].filter((r) => { const b = r.getBoundingClientRect(); return b.top >= box.top - 1 && b.bottom <= limit + 1; }).length;
+      document.querySelectorAll('[data-lab-clone]').forEach((c) => c.remove());
+      run.dispatchEvent(new Event('scroll'));
+      const foot = document.querySelector('.po-foot')?.getBoundingClientRect();
+      const dock = document.querySelector('.po-dock')?.getBoundingClientRect();
+      return { shown, h: Math.round(box.height), overlap: foot && dock ? Math.round(foot.bottom - dock.top) : 0 };
+    });
+    if (short && short.shown < 1) problems.push(`Poster Tabs shows no full row at 1000x${tall} (list ${short.h}px tall)`);
+    if (short && short.overlap > 1) problems.push(`Poster foot overlaps the app blocks by ${short.overlap}px at 1000x${tall}`);
+    }
+    if (vp) await page.setViewportSize(vp);
+    await twoFrames(page);
+  }
   return problems;
 };
 
@@ -1619,6 +1789,43 @@ CASES.sheet = async (page, width) => {
   if (!bar) return [...problems, 'no bar'];
   problems.push(...barProblems(bar, narrow));
   problems.push(...(await sheetFit(page)));
+  // Matte: the tray (the drag handle peeking out of the bar's left end) is a button whose box never overlaps a control in the bar.
+  const trayOver = await page.evaluate(() => {
+    const t = document.querySelector('.mt-tray')?.getBoundingClientRect();
+    if (!t || !t.width) return [];
+    return [...document.querySelectorAll('.mt-body button, .mt-body input, .mt-body a')].filter((el) => el.getClientRects().length > 0).filter((el) => {
+      const b = el.getBoundingClientRect();
+      return b.left < t.right - 0.5 && b.right > t.left + 0.5 && b.top < t.bottom - 0.5 && b.bottom > t.top + 0.5;
+    }).map((el) => el.getAttribute('aria-label') || el.title || el.className);
+  });
+  if (trayOver.length) problems.push(`the tray's box overlaps ${trayOver.join(', ')}`);
+  // Matte: the list cannot be pinned in a narrow window. The pin key stays in the strip but is disabled, unpressed and says why; wide, it is live.
+  const pin = await page.evaluate(() => { const e = document.querySelector('.mt-pin'); return e ? { disabled: e.disabled, pressed: e.getAttribute('aria-pressed'), title: e.title } : null; });
+  if (!pin) problems.push('no pin key');
+  else if (narrow && (!pin.disabled || pin.pressed === 'true' || !/too narrow/.test(pin.title))) problems.push(`the pin key is not disabled and unpressed with a reason when narrow (${JSON.stringify(pin)})`);
+  else if (!narrow && pin.disabled) problems.push('the pin key is disabled in a wide window');
+  // Every key and row in the app list shows its whole focus ring (no ancestor clips it), and the restored-session strip follows the sheet's corners.
+  // The lab holds few apps, so twelve more keys are cloned in to make the list scroll, as it does with the real catalogue; the first and last must show their whole ring.
+  await page.evaluate(() => {
+    const list = document.querySelector('.mt-apps');
+    const proto = list?.querySelector('.mt-key');
+    if (!list || !proto) return;
+    for (let i = 0; i < 12; i++) { const c = proto.cloneNode(true); c.setAttribute('data-lab-clone', ''); proto.parentElement.append(c); }
+  });
+  problems.push(...(await focusRingCut(page, '.mt-apps .mt-key, .mt-apps .mt-row, .mt-apps button')).map((m) => `focus ${m}`));
+  await page.evaluate(() => document.querySelectorAll('[data-lab-clone]').forEach((c) => c.remove()));
+  const strip = await page.evaluate(() => {
+    // Raise the restored-session strip as the shell does (a has-resume stage with a strip in it) when the lab has none.
+    const main = document.querySelector('.shell .main');
+    let made = null;
+    if (main && !main.querySelector('.resume-strip')) { made = document.createElement('div'); made.className = 'resume-strip'; main.classList.add('has-resume'); main.append(made); }
+    const r = document.querySelector('.resume-strip');
+    if (!r) return null;
+    setTimeout(() => { made?.remove(); main?.classList.remove('has-resume'); }, 0);
+    const cs = getComputedStyle(r);
+    return { tl: parseFloat(cs.borderTopLeftRadius), tr: parseFloat(cs.borderTopRightRadius), want: parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--frame-radius')) || 0 };
+  });
+  if (strip && (strip.tl < strip.want - 0.5 || strip.tr < strip.want - 0.5)) problems.push(`the restored-session strip's top corners (${strip.tl}/${strip.tr}px) are squarer than the sheet's ${strip.want}px`);
   // Below the mock's breakpoint the bar shows no address pill: the hosted field is hidden (it is reachable at the sheet's wider widths).
   if (narrow) {
     const shown = await page.evaluate(() => [...document.querySelectorAll('.mt-bar .mt-field, .mt-bar .mt-well')].filter((el) => el.getClientRects().length > 0).length);

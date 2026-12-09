@@ -2,7 +2,7 @@
 // first words (greeting, starters). The create flow shows them on two of its steps and Bot Studio's Profile tab shows
 // both, so a bot is described the same way before and after it exists. They hold no state: every change goes out as
 // a patch to the identity they were given.
-import { Button, botLook } from "@mini/kit";
+import { Button, FilePicker, Range, botLook } from "@mini/kit";
 import { BOT_HUES } from "@mini/types";
 import { BOT_LIMITS, BOT_NAME_MAX } from "../../core/bot-limits";
 import { newBotSeed } from "../bot";
@@ -26,11 +26,6 @@ interface WhoProps extends FieldsProps {
 /** Who the bot is: its name, its tagline, a short about text, and its avatar (artwork, colour, mark, or a picture). */
 export function BotWhoFields({ id, d, onEdit, onPicture, onRemovePicture }: WhoProps) {
   const hue = d.hue ?? botLook(d.seed).hue;
-  const choose = (input: HTMLInputElement) => {
-    const file = input.files?.[0];
-    input.value = ""; // the same file can be chosen again after it is removed
-    if (file) onPicture(file);
-  };
   return (
     <>
       <div class="bot-create-field">
@@ -49,16 +44,16 @@ export function BotWhoFields({ id, d, onEdit, onPicture, onRemovePicture }: WhoP
         <legend class="lbl">Avatar</legend>
         <div class="bot-create-row">
           <Button size="sm" icon="refresh" onClick={() => onEdit({ seed: newBotSeed(), hue: undefined })}>Shuffle</Button>
-          <label class="bot-create-inline" for={`${id}-hue`}>Colour</label>
-          <input id={`${id}-hue`} class="bot-create-hue" type="range" aria-label="Avatar colour" min={0} max={BOT_HUES - 1} step={1} value={hue} onInput={(e) => onEdit({ hue: Number(e.currentTarget.value) })} />
+          <span class="bot-create-inline" aria-hidden="true">Colour</span>
+          <Range ariaLabel="Avatar colour" min={0} max={BOT_HUES - 1} step={1} value={hue} showValue={false} onInput={(v) => onEdit({ hue: v })} />
         </div>
         <div class="bot-create-row">
           <label class="bot-create-inline" for={`${id}-glyph`}>Mark</label>
           <input id={`${id}-glyph`} class="inp bot-create-glyph" aria-label="Avatar mark" value={d.glyph} placeholder="A letter or emoji" onInput={(e) => onEdit({ glyph: e.currentTarget.value })} />
         </div>
         <div class="bot-create-row">
-          <label class="bot-create-inline" for={`${id}-picture`}>Picture</label>
-          <input id={`${id}-picture`} class="bot-create-file" type="file" accept="image/*" aria-label="Avatar picture" onChange={(e) => choose(e.currentTarget)} />
+          <span class="bot-create-inline" aria-hidden="true">Picture</span>
+          <FilePicker accept="image/*" ariaLabel="Avatar picture" buttonLabel="Choose picture" onFiles={(files) => { if (files[0]) onPicture(files[0]); }} />
           {d.picture && <Button size="sm" onClick={onRemovePicture}>Remove picture</Button>}
         </div>
         <div class="muted bot-create-hint">{d.picture ? "The picture is shown in place of the drawn face." : "A picture of your own replaces the drawn face. It is cut square and kept small."}</div>
