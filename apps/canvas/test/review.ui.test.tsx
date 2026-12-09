@@ -172,6 +172,36 @@ describe("comments pinned in Inspect", () => {
     expect(box.value).toBe("");
   });
 
+  it("keeps Inspect drafts and pending replies tied to the selected shape", async () => {
+    const { el, props, room } = mount();
+    const update = vi.mocked(room.update);
+    let refuse!: (why: Error) => void;
+    const reply = new Promise<never>((_, reject) => { refuse = reject; });
+    update.mockReturnValueOnce(reply);
+    const pick = (shape: ShapeId) => act(() => render(<ReviewPanel {...props} selection={[shape]} />, el));
+    await typeIn(input(el, "Comment on this rectangle"), "Rectangle only");
+    await key(input(el, "Comment on this rectangle"), "Enter");
+    await pick(T);
+    const second = input(el, "Comment on this text");
+    expect(second.value).toBe("");
+    await typeIn(second, "Text only");
+    await pick(R);
+    const first = input(el, "Comment on this rectangle");
+    expect(first.value).toBe("Rectangle only");
+    expect(first.disabled).toBe(true);
+    await key(first, "Enter");
+    expect(update).toHaveBeenCalledTimes(1);
+    await pick(T);
+    await act(async () => { refuse(new Error("Rectangle request was refused")); await reply.catch(() => {}); });
+    expect(el.textContent).not.toContain("Rectangle request was refused");
+    expect(input(el, "Comment on this text").value).toBe("Text only");
+    await key(input(el, "Comment on this text"), "Enter");
+    expect(update).toHaveBeenLastCalledWith(expect.stringMatching(/^t:/), expect.objectContaining({ shape: T, text: "Text only" }));
+    await pick(R);
+    expect(input(el, "Comment on this rectangle").value).toBe("Rectangle only");
+    expect(el.textContent).toContain("Rectangle request was refused");
+  });
+
   it("lists the threads pinned here, and needs a frame to add one", async () => {
     const thread = newThread(F, { id: "usr_jq", name: "Jason" }, "Try a warmer greeting here", 1, T);
     const views: ThreadView[] = [{ id: "t:aaaaaaaaaaaa" as ThreadId, value: thread, replies: [], orphan: false }];

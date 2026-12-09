@@ -5,11 +5,6 @@ import { expect, it, vi } from "vitest";
 import { WorktreeDialog } from "../src/ui/WorktreeDialog";
 import type { Controller } from "../src/ui/controller";
 
-function need<T>(v: T | null | undefined, what: string): T {
-  if (v == null) throw new Error(`missing ${what}`);
-  return v;
-}
-
 it.each(["latest", "invalid", "cancel"] as const)("keeps the %s worktree choice when the form has not repainted", async action => {
   const root = document.body.appendChild(document.createElement("div"));
   const make = vi.fn<Controller["newWorktreeThread"]>().mockResolvedValue("fixture-thread");
@@ -20,13 +15,13 @@ it.each(["latest", "invalid", "cancel"] as const)("keeps the %s worktree choice 
   };
   try {
     await act(() => render(<WorktreeDialog c={c} onClose={close} />, root));
-    const form = need(root.querySelector("form"), "form");
+    const form = root.querySelector("form") as HTMLFormElement;
     const fields = form.querySelectorAll("input");
-    const title = need(fields[0], "title field");
-    const branch = need(fields[1], "branch field");
-    const base = need(fields[2], "base field");
+    const title = fields[0] as HTMLInputElement;
+    const branch = fields[1] as HTMLInputElement;
+    const base = fields[2] as HTMLInputElement;
     const submit = () => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
-    const button = (label: string) => need([...root.querySelectorAll("button")].find(b => b.textContent === label), label);
+    const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent === label) as HTMLButtonElement;
     const type = (field: HTMLInputElement, value: string) => {
       field.value = value;
       field.dispatchEvent(new Event("input", { bubbles: true }));

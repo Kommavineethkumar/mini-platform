@@ -2,7 +2,7 @@
 // comments pinned to it. Every edit is an ordinary canvas change (undoable, live for everyone on the board); a comment
 // is an ordinary thread in the board's comments room, pinned to the shape and shown on its frame for everyone else.
 import type { ComponentChildren } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { isCollabPermissionError } from "@mini/sdk";
 import { Button, ErrorNote, IconButton, Pill, Spinner } from "@mini/kit";
 import { MAX_COMMENT, newThread, noteId, textProblem, type Author, type ThreadView } from "./feedback";
@@ -38,11 +38,18 @@ export interface ReviewPanelProps {
   children?: ComponentChildren;
 }
 
+type CommentDraft = { text: string; pending: boolean; problem?: string };
+const emptyComment: CommentDraft = { text: "", pending: false };
+
 export function ReviewPanel(p: ReviewPanelProps) {
   const shapes = p.selection.map((id) => p.doc.get(id)).filter((s): s is Shape => !!s);
   const one = shapes.length === 1 ? shapes[0] : undefined;
   const oneId = one ? p.selection.find((id) => p.doc.has(id)) : undefined;
   const [problem, setProblem] = useState<string | null>(null);
+  // An open inspector keeps private drafts only for its current room and author.
+  const drafts = useMemo(() => new Map<string, CommentDraft>(), [p.comments.room, p.me.id]);
+  const [, redrawDrafts] = useState(0);
+  const draftKey = JSON.stringify([p.frame, oneId]);
   useEffect(() => setProblem(null), [p.selection.join(",")]);
   const write = (patch: Partial<Shape>) => { setProblem(null); p.onWrite(patchOps(p.doc, p.selection, patch)); };
   const title = one ? shapeName(one) : shapes.length ? `${shapes.length} shapes` : "Inspect";
@@ -80,7 +87,7 @@ export function ReviewPanel(p: ReviewPanelProps) {
             <FillPick label="Outline" value={shared(shapes, "stroke")} disabled={p.readOnly} onPick={(stroke) => write({ stroke })} />
           </Section>
         )}
-        {one && oneId && <PinnedComments {...p} shape={oneId} kind={KIND_LABEL[one.kind]} onProblem={setProblem} />}
+        {one && oneId && <PinnedComments key={draftKey} {...p} shape={oneId} kind={KIND_LABEL[one.kind]} drafts={drafts} draftKey={draftKey} onDraft={() => redrawDrafts(n => n + 1)} />}
         {p.children}
       </div>
     </aside>
@@ -158,33 +165,41 @@ function FillPick(p: { label: string; value: Fill | "mixed" | undefined; disable
 }
 
 /** The threads pinned to the one selected shape, and a composer that pins a new one to it. */
-function PinnedComments(p: ReviewPanelProps & { shape: ShapeId; kind: string; onProblem(why: string | null): void }) {
-  const [text, setText] = useState("");
-  const [busy, setBusy] = useState(false);
+function PinnedComments(p: ReviewPanelProps & {
+  shape: ShapeId; kind: string; drafts: Map<string, CommentDraft>; draftKey: string; onDraft(): void;
+}) {
   const box = useRef<HTMLTextAreaElement>(null);
   const composing = useRef(false);
-  const sending = useRef(false);
+  useLayoutEffect(() => { composing.current = false; }, [p.drafts]);
   const { room } = p.comments;
   const { frame } = p;
-  const canWrite = !!room && !p.comments.readOnly && !p.comments.full && !!p.frame;
+  const canWrite = !!room && !p.comments.readOnly && !p.comments.full && !!frame;
+  const read = () => p.drafts.get(p.draftKey) ?? emptyComment;
+  const { text, pending: busy, problem } = read();
+  const edit = (next: CommentDraft) => {
+    if (next.text || next.pending || next.problem) p.drafts.set(p.draftKey, next);
+    else p.drafts.delete(p.draftKey);
+    p.onDraft();
+  };
   const open = p.threads.filter((v) => !v.value.resolved).length;
   const submit = async () => {
-    if (!canWrite || !room || !frame || sending.current || composing.current || !box.current) return;
+    if (!canWrite || !room || !frame || read().pending || composing.current || !box.current) return;
     const draft = box.current.value;
     const why = textProblem(draft);
-    if (why) { p.onProblem(why); return; }
-    sending.current = true;
-    setBusy(true);
-    p.onProblem(null);
+    if (why) { edit({ ...read(), problem: why }); return; }
+    edit({ text: draft, pending: true });
     try {
       await room.update(noteId("t"), newThread(frame, p.me, draft, Date.now(), p.shape));
-      setText("");
+      const latest = read();
+      edit({ text: latest.text === draft ? "" : latest.text, pending: false });
     } catch (e) {
-      p.onProblem(isCollabPermissionError(e) ? "Your access to this canvas is view only, so the comment was not added." : explain(e));
-    } finally { sending.current = false; setBusy(false); }
+      edit({ ...read(), pending: false, problem: isCollabPermissionError(e)
+        ? "Your access to this canvas is view only, so the comment was not added." : explain(e) });
+    }
   };
   return (
     <Section title="Comments here">
+      <ErrorNote error={problem} />
       {p.threads.length > 0
         ? <p class="chat-note" role="status">{open ? plural(open, "open thread") : "Every thread here is resolved"}</p>
         : <p class="chat-note">No comments pinned to this {p.kind.toLowerCase()} yet.</p>}
@@ -206,7 +221,7 @@ function PinnedComments(p: ReviewPanelProps & { shape: ShapeId; kind: string; on
         <div class="chat-compose">
           <label class="chat-input">
             <textarea ref={box} rows={2} aria-label={`Comment on this ${p.kind.toLowerCase()}`} placeholder={`Comment on this ${p.kind.toLowerCase()}`} value={text} maxLength={MAX_COMMENT} disabled={busy}
-              onInput={(e) => setText((e.currentTarget as HTMLTextAreaElement).value)}
+              onInput={(e) => edit({ ...read(), text: (e.currentTarget as HTMLTextAreaElement).value })}
               onCompositionStart={() => { composing.current = true; }}
               onCompositionEnd={() => { composing.current = false; }}
               onKeyDown={(e) => {
