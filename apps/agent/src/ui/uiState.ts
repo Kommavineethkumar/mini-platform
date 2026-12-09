@@ -310,11 +310,11 @@ export interface UiState {
   customsCrossing?: CustomsCrossing;
   /**
    * Stain (labs): the person's washes and vouches, by run (a sub-agent's under its lead run). Each ends a day after the press
-   * and is kept on this device across a reload (`stainKept`, ui/stainKeptStore.ts); they change what the Agent's request card
+   * and is kept on this device across a reload (`stainKept`, ui/stainKept.ts); they change what the Agent's request card
    * says, never the call or what the host asks (core/stain-wash.ts).
    */
   stainWashes?: Record<string, import("../core/stain-wash").WashRecord>;
-  stainKept?: import("./stainKeptStore").StainKeptEntry[];
+  stainKept?: import("./stainKept").StainKeptEntry[];
   /**
    * Stain (labs): what feeds the wash beyond the run (ui/stainKnown.ts): the person's own address and their team workspace's
    * members, read from their own portal (memory only), and the addresses they allowed a clean send to, kept on this device.

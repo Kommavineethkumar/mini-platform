@@ -5,7 +5,7 @@
 //
 // - Wash: the value is one the person already trusts (their own address, a contact, a member of their team workspace, an
 //   address they allowed a send to before, or text in their own message). Their press marks it washed for the rest of the run (a day at
-//   most, kept on this device across a reload: ui/stainKeptStore.ts), so every later call that carries the same value shows it as
+//   most, kept on this device across a reload: ui/stainKept.ts), so every later call that carries the same value shows it as
 //   washed.
 // - Vouch: any other value. Their press says "I wrote this" or "I checked this" for this one send only; other copies stay
 //   marked.
@@ -81,7 +81,7 @@ export const MAX_ITEMS = 5;
 /** Vouch buttons wait this long after they appear: a slow door, so it is not a reflex. */
 export const VOUCH_ARM_MS = 800;
 /**
- * How long a press lasts, a wash or a vouch, kept on this device across a reload (ui/stainKeptStore.ts): one day, then the value
+ * How long a press lasts, a wash or a vouch, kept on this device across a reload (ui/stainKept.ts): one day, then the value
  * is marked again (moonshots.html#stain: "a ledger entry with a 1-day end"). A vouch still covers only its one step.
  */
 export const WASH_KEEP_MS = 86_400_000;

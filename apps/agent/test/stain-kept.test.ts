@@ -3,7 +3,7 @@
 // cannot cover another value or last longer than a day.
 import { describe, expect, it } from "vitest";
 import { WASH_KEEP_MS, liveWashes, takeBackWash, vouchValue, washValue, type WashRecord } from "../src/core/stain-wash";
-import { MAX_STAIN_KEPT, STAIN_KEPT_KEY, cleanStainKept, endsIn, forgetStainKeptChat, keepRunStain, keptRecords, readStainKept, stainKeptIn, type StainKeptEntry } from "../src/ui/stainKeptStore";
+import { MAX_STAIN_KEPT, STAIN_KEPT_KEY, cleanStainKept, endsIn, forgetStainKeptChat, keepRunStain, keptRecords, readStainKept, stainKeptIn, type StainKeptEntry } from "../src/ui/stainKept";
 
 function memStore() {
   const m = new Map<string, string>();

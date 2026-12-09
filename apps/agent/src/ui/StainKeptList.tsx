@@ -1,10 +1,10 @@
 // Stain (labs, moonshots.html#stain): the washes and vouches the person pressed, kept on this device for a day so a reload
-// does not lose them (ui/stainKeptStore.ts). Shown in the memory sheet with the lab on, each one with when it ends and Take back,
+// does not lose them (ui/stainKept.ts). Shown in the memory sheet with the lab on, each one with when it ends and Take back,
 // and Take back all. Taking one back only marks the value again; it never changes what Mini asks.
 import { Button } from "@mini/kit";
 import { stainOn, type VouchSaid, type WashSource } from "../core/stain-wash";
 import type { Controller } from "./controller";
-import { endsIn, stainKeptIn, type StainKeptEntry } from "./stainKeptStore";
+import { endsIn, stainKeptIn, type StainKeptEntry } from "./stainKept";
 
 const WASHED: Record<WashSource, string> = {
   yours: "your own address",

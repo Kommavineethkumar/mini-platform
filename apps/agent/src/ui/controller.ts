@@ -76,7 +76,7 @@ import type { ChangeScope } from "./changes";
 import { validBranch, worktreeBranchName, worktreeConversation } from "../core/worktree";
 import { liveWashes, rootRunId, sentRecipients, stainItems, stainOn, takeBackWash, unwashValue, vouchValue, washKey, washValue, type KnownRecipients, type VouchSaid, type WashEntry, type WashRecord } from "../core/stain-wash";
 import { forgetStainSent, loadStainPeople, readStainSent, rememberStainSent, stainAddress, stainPeopleKey, stainSentIn, type StainSentEntry } from "./stainKnown";
-import { forgetStainKeptChat, keepRunStain, keptRecords, readStainKept, type StainKeptEntry } from "./stainKeptStore";
+import { forgetStainKeptChat, keepRunStain, keptRecords, readStainKept, type StainKeptEntry } from "./stainKept";
 import { UNSENT_EVENT, UnsentStore, bothSignals, broadcastSignal, hostSignal, isEmpty, usable, type Fence, type LostRecord, type Resolve, type UnsentContent } from "./unsent";
 import { usageLast7Days, type AttachSource, type ContextMeter, type DeleteChoices, type DeleteOutcome, type DeletePreview, type MemorySheetState, type ProjectChoice, type QueuedTask, type RecoveredDraft, type UiState, type BotCancelState, type BotStudioTab, type ChatFilter, type InspectorTab } from "./uiState";
 
@@ -3150,7 +3150,7 @@ export class Controller {
   }
 
   /**
-   * Stain (labs): the presses kept on this device (ui/stainKeptStore.ts), read once per view; the ones still in force come back
+   * Stain (labs): the presses kept on this device (ui/stainKept.ts), read once per view; the ones still in force come back
    * for their own runs, unless this session already has presses for that run.
    */
   stainKeptList(): StainKeptEntry[] {
@@ -3175,7 +3175,7 @@ export class Controller {
     return step?.stain ? stainItems(step.stain).find((i) => washKey(i.value) === key) : undefined;
   }
 
-  /** Record the run's presses, and keep them on this device with the run's chat and workspace (a day each, ui/stainKeptStore.ts). */
+  /** Record the run's presses, and keep them on this device with the run's chat and workspace (a day each, ui/stainKept.ts). */
   private keepStain(runId: string, rec: WashRecord) {
     const kept = this.stainKeptList();
     const root = rootRunId(runId, this.state.runs);
