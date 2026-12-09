@@ -246,3 +246,42 @@ describe("the bridge", () => {
     expect(describeAt(document, 1, 1)?.approval).toBe(true);
   });
 });
+
+describe("what the first guard let through", () => {
+  it("refuses the plain yes words a list of grant verbs misses, and still presses the no", () => {
+    for (const w of ["Yes", "OK", "Okay", "Continue", "Proceed", "Keep", "Keep it", "Apply", "Save", "Pair", "Pair a phone", "Start Direct Link Pairing", "Stop Sharing", "Renew", "Extend", "Raise limit", "Restore", "Overwrite", "Run command", "Update", "Turn on", "Switch on"]) {
+      html(`<button type="button">${w}</button>`);
+      expect(verdictOf("button"), w).toMatchObject({ ok: false, why: "words" });
+    }
+    for (const w of ["Cancel", "Don't allow", "Not now", "Close", "Open notes", "Next page"]) {
+      html(`<button type="button">${w}</button>`);
+      expect(verdictOf("button"), w).toMatchObject({ ok: true, act: "click" });
+    }
+  });
+
+  it("inside a question that holds the window, presses only its no", () => {
+    html('<div role="alertdialog"><button type="button" id="y">Jump ahead</button><button type="button" id="n">Cancel</button></div>');
+    expect(describeTarget(q("#y")).modal).toBe(true);
+    expect(verdictOf("#y")).toMatchObject({ ok: false, why: "modal" });
+    expect(verdictOf("#n")).toMatchObject({ ok: true, act: "click" });
+    html('<div aria-modal="true"><input id="f" type="text" /></div>');
+    expect(verdictOf("#f")).toMatchObject({ ok: false, why: "modal" });
+    html('<div><button type="button" id="y">Jump ahead</button></div>');
+    expect(verdictOf("#y")).toMatchObject({ ok: true });
+  });
+
+  it("refuses a control whose refused verb sits past where its name is cut", () => {
+    html(`<button type="button">${"Read the long story of this page ".repeat(5)} and then allow always</button>`);
+    expect(describeTarget(q("button")).name).not.toMatch(/allow/);
+    expect(verdictOf("button")).toMatchObject({ ok: false, why: "marked" });
+    html(`<button type="button">${"Read the long story of this page ".repeat(5)} and then go back</button>`);
+    expect(verdictOf("button")).toMatchObject({ ok: true });
+  });
+
+  it("a frame cannot claim a modal flag that is not a yes or no", () => {
+    html('<button type="button">Open</button>');
+    const t = describeTarget(q("button"));
+    expect(parseHandTarget({ ...t, modal: "no" })).toBeNull();
+    expect(parseHandTarget({ ...t, modal: true })?.modal).toBe(true);
+  });
+});

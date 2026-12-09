@@ -97,7 +97,10 @@ export function parseShellRemoteCommand(ev: unknown): ShellRemoteCommand | null 
       };
       if (ev.op === "open_view") return { op: ev.op, ...common };
       if (ev.openIfClosed !== undefined && typeof ev.openIfClosed !== "boolean") return null;
-      return { op: ev.op, ...common, openIfClosed: ev.openIfClosed };
+      // Who the host says sent it: a paired phone ("paired"), or the host itself ending a phone's session ("host").
+      // Any other word is dropped, so it reads as unsigned.
+      const via = ev.via === "paired" ? ("paired" as const) : ev.via === "host" ? ("host" as const) : undefined;
+      return { op: ev.op, ...common, openIfClosed: ev.openIfClosed, ...(via ? { via } : {}) };
     }
     case "set_relay_follow": {
       if (!nonempty(ev.relaySession) || typeof ev.enabled !== "boolean") return null;

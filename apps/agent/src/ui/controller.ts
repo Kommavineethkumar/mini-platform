@@ -48,6 +48,7 @@ import { MAX_CUSTOMS_NOTE, type CustomsStop, cleanCustomsNote, cleanStop, crossi
 import { copyText } from "./copy";
 import type { MemoryContext, MemoryType, SaveResult, ScopeKind } from "../core/memory/types";
 import { readSettings } from "../core/settings";
+import { nightCrewOn } from "../core/nightcrew";
 import { parseSlash, skillAttachment } from "../core/skills";
 import { matchesRunSkillRead } from "../core/skillUse";
 import { AgentStore, K, QUEUED_FRESH_MS, convSummary, titleFrom } from "../core/store";
@@ -1446,6 +1447,8 @@ export class Controller {
       base: () => this.runOptions(),
       catalog: () => this.platform.listTools(),
       runTurn: async () => (await loadEngine()).runTurn,
+      on: () => nightCrewOn(this.mini.settings),
+      watch: (fn) => this.mini.on("settings", fn),
     };
   }
 

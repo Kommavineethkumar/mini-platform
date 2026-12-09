@@ -167,11 +167,14 @@ export function NightCrew({ host, view }: { host: NightCrewHost; view: NightCrew
   const desk = useMemo(() => new NightCrewDesk(host), [host]);
   useDesk(desk);
   useEffect(() => { void desk.load(); return () => desk.dispose(); }, [desk]);
+  useEffect(() => desk.follow(), [desk]);
   const board = desk.board;
   const crew = onDuty(board);
   const queued = board.cards.filter((c) => c.state === "queue" && c.kind === "task").length;
   const canRun = desk.loaded && !desk.running && !desk.elsewhere && crew.length > 0 && queued > 0;
   const runWhy = !crew.length ? "Put someone on duty first." : !queued ? "Add a task to the queue first." : desk.elsewhere ? "The night is running in another Agent window." : undefined;
+  // Turned off while this view is open: the night has been stopped (desk.follow) and nothing here can start or change one.
+  if (desk.off) return <Empty icon="kanban" title="The night crew is off" sub="Turn it on in Settings › Labs › The night crew." />;
   if (!desk.loaded) return <div class="nc-page"><Spinner size={16} /></div>;
   return (
     <div class="nc-page">

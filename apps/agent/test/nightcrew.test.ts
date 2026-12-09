@@ -42,6 +42,12 @@ describe("night crew: the switch and the board", () => {
   it("sends a task to the colleague its words suggest, or the one picked", () => {
     expect(kindOf("Compare three Lisbon venues")).toBe("research");
     expect(kindOf("Reconcile the Q4 offsite budget")).toBe("budget");
+    // The lab says Tally checks figures: a plain verb ("check", "find") does not take a money task away from her.
+    expect(kindOf("Check the figures in the travel budget")).toBe("budget");
+    expect(kindOf("Find the total we spend on hosting")).toBe("budget");
+    expect(kindOf("Check which venues are free")).toBe("research");
+    expect(kindOf("Find the cost of flights to Lisbon")).toBe("research");
+    expect(kindOf("Summarise the notes")).toBe("draft");
     expect(kindOf("Write the invite for 12 people")).toBe("draft");
     const b = emptyBoard();
     expect(addCard(b, "  Compare   three venues ", 1)).toBeUndefined();

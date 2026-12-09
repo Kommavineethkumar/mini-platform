@@ -100,6 +100,65 @@ describe("Labs: The night crew view", () => {
     expect(must(root.querySelector(".nc-paper")).textContent).toContain("You stopped the night early.");
   });
 
+  it("the lab turned off while the night runs stops every colleague at once, and nothing can be started or changed until it is on again", async () => {
+    const p = new FakePlatform({ actions: CATALOG });
+    let release!: () => void;
+    const held = new Promise<void>((r) => { release = r; });
+    p.gate = () => held;
+    p.script = Array.from({ length: 4 }, () => [text("done"), done()]);
+    let on = true;
+    const watchers = new Set<() => void>();
+    const host: NightCrewHost = { ...hostFor(p), on: () => on, watch: (fn) => { watchers.add(fn); return () => watchers.delete(fn); } };
+    await act(() => render(<NightCrew host={host} view={view} />, root));
+    await until(() => !!root.querySelector(".nc-page h2"), "the board");
+    await addTask("Find train times");
+    await act(() => must(button("Run the night")).click());
+    await until(() => root.querySelectorAll(".nc-col.working .nc-card").length === 1, "the card to be worked on");
+    const before = p.requests.length;
+    on = false;
+    await act(() => { for (const fn of watchers) fn(); });
+    // The view says it is off: no board, no Run, no Stop.
+    expect(root.querySelector(".nc-page")).toBeNull();
+    expect(root.textContent).toContain("The night crew is off");
+    expect(button("Run the night")).toBeUndefined();
+    release();
+    await act(() => new Promise((r) => setTimeout(r, 30)));
+    expect(p.requests.length).toBeLessThanOrEqual(before + 1);
+    // On again: the card is back in the queue, stopped, and nothing started by itself.
+    on = true;
+    await act(() => { for (const fn of watchers) fn(); });
+    await until(() => !!button("Run the night"), "the board again");
+    expect(root.querySelectorAll(".nc-col.queue .nc-card")).toHaveLength(1);
+    expect(root.querySelectorAll(".nc-col.working .nc-card")).toHaveLength(0);
+    const after = p.requests.length;
+    await act(() => new Promise((r) => setTimeout(r, 30)));
+    expect(p.requests.length).toBe(after);
+    // Leaving the view stops following the switch.
+    await act(() => render(null, root));
+    expect(watchers.size).toBe(0);
+  });
+
+  it("a press with the lab off starts nothing, and two quick presses start one night", async () => {
+    const { NightCrewDesk } = await import("../src/ui/nightCrewDesk");
+    const p = new FakePlatform({ actions: CATALOG });
+    p.script = Array.from({ length: 4 }, () => [text("done"), done()]);
+    let on = false;
+    const desk = new NightCrewDesk({ ...hostFor(p), on: () => on });
+    await desk.load();
+    expect(desk.add("Find train times")).toMatch(/night crew is off/i);
+    await desk.run();
+    expect(desk.error).toMatch(/night crew is off/i);
+    expect(p.requests).toHaveLength(0);
+    expect(desk.board.cards).toHaveLength(0);
+    on = true;
+    expect(desk.add("Find train times")).toBeUndefined();
+    await Promise.all([desk.run(), desk.run()]);
+    expect(desk.error).toBeUndefined();
+    expect(desk.board.night?.n).toBe(1);
+    expect(desk.board.night?.stopped).toBeUndefined();
+    expect(desk.board.cards.filter((c) => c.kind === "task").map((c) => c.state)).toEqual(["done"]);
+  });
+
   it("taking a colleague off duty and setting the budget are saved; the meter shows the share in tokens", async () => {
     const p = new FakePlatform({ actions: CATALOG });
     await act(() => render(<NightCrew host={hostFor(p)} view={view} />, root));

@@ -17,7 +17,13 @@ export interface NightCrewHost {
   catalog: () => Promise<readonly ActionInfo[]>;
   runTurn: () => Promise<(p: AgentPlatform, input: TurnInput) => Promise<TurnResult>>;
   now?: () => number;
+  /** Whether the lab is on right now (the Agent's live settings). Left out, it is on: the caller has checked. */
+  on?: () => boolean;
+  /** Tell the desk when the Agent's settings change; returns how to stop telling. */
+  watch?: (fn: () => void) => () => void;
 }
+
+const OFF = "The night crew is off. Turn it on in Settings › Labs › The night crew.";
 
 export class NightCrewDesk {
   board: CrewBoard = readBoard(undefined);
@@ -31,8 +37,24 @@ export class NightCrewDesk {
   private saving: Promise<void> = Promise.resolve();
   private listeners = new Set<() => void>();
   private beat?: ReturnType<typeof setInterval>;
+  /** Between the press and the night starting (the board is read again first): a second press does nothing. */
+  private starting = false;
 
   constructor(private readonly host: NightCrewHost) {}
+
+  /** The lab is off right now: nothing here runs, edits or saves. */
+  get off(): boolean { return this.host.on ? !this.host.on() : false; }
+
+  /**
+   * Follow the lab's switch while the view is open: turned off, a running night stops at once (every colleague, one
+   * signal) and the view redraws as off. Returns how to stop following.
+   */
+  follow(): () => void {
+    return this.host.watch?.(() => {
+      if (this.off) this.stop();
+      this.changed();
+    }) ?? (() => undefined);
+  }
 
   private now() { return this.host.now?.() ?? Date.now(); }
 
@@ -57,6 +79,8 @@ export class NightCrewDesk {
 
   async load(): Promise<void> {
     let raw: unknown;
+    // A change still being written lands first: this read must not bring back the board from before it.
+    await this.saving;
     try { raw = await this.host.platform.store.get<unknown>(BOARD_KEY); }
     catch (e) { this.error = `The board could not be read: ${e instanceof Error ? e.message : String(e)}`; }
     if (this.running) return; // a night started here while this read: this view's board is the truth
@@ -70,6 +94,7 @@ export class NightCrewDesk {
 
   /** Change the board (not while another window runs the night) and save it. Returns why not, or undefined. */
   private edit(fn: (b: CrewBoard) => unknown): string | undefined {
+    if (this.off) return OFF;
     if (this.elsewhere) return "The night is running in another Agent window.";
     const r = fn(this.board);
     if (typeof r === "string") return r;
@@ -89,9 +114,13 @@ export class NightCrewDesk {
 
   /** Run the night. Only the person's press calls this. */
   async run(): Promise<void> {
-    if (this.running || !this.loaded) return;
+    if (this.running || this.starting || !this.loaded) return;
+    if (this.off) { this.error = OFF; this.changed(); return; }
     // Read again first: another window may have started a night since this one looked.
-    await this.load();
+    this.starting = true;
+    try { await this.load(); } finally { this.starting = false; }
+    // The lab may have gone off while the board was read.
+    if (this.off) { this.error = OFF; this.changed(); return; }
     if (this.elsewhere) { this.error = "The night is already running in another Agent window."; this.changed(); return; }
     this.running = true;
     this.error = undefined;

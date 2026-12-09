@@ -10,7 +10,7 @@ import { buildRemoteState, parseShellRemoteCommand, remoteStateSignature } from 
 import { SAYLAND_VIEW } from "../../../../apps/remote/src/sayland";
 import { sayDigest, takeFromPhone, wireSayLand } from "./saylandStore";
 import { REMOTEHAND_VIEW } from "../../../../apps/remote/src/remotehand";
-import { handDigest, takeHandFromPhone, wireRemoteHand } from "./remoteHandStore";
+import { endHand, handDigest, takeHandFromPhone, wireRemoteHand } from "./remoteHandStore";
 import { statusView, wireStatus } from "./status";
 import { CORE } from "./layout";
 import { appById, eventTaps, focused, focusedId, focusView, islands, isRuntimeWindow, layout, openView, popMode, relayFollowHostApps, relaySessionId, setRelayFollowHostApps, titles } from "./store";
@@ -84,7 +84,11 @@ export function wireRemoteSync(): void {
         }
         // Phone as a remote hand (labs.remotehand): a move or click from the paired phone, for the desktop shell only. It opens nothing.
         if (cmd.appId === CORE && cmd.viewId === REMOTEHAND_VIEW) {
-          if (myRelay === null && !cmd.targetRelaySession) takeHandFromPhone(cmd.params);
+          // Only what the host took from a paired phone moves the cursor (never the Remote pane on this Mac, nor a relay
+          // session); the host's own word that the pairing ended takes it away.
+          if (myRelay !== null || cmd.targetRelaySession) break;
+          if (cmd.via === "paired") takeHandFromPhone(cmd.params);
+          else if (cmd.via === "host") endHand();
           break;
         }
         if (!shouldHandleViewCmd(cmd.targetRelaySession)) break;
