@@ -22,6 +22,7 @@ import { setupDraft, type SetupApp } from "../state/setupDraft";
 import { ViewBody, PaneHeader, dropHoverSignal } from "./Panes";
 import { LAYOUTS, type SidebarLayout } from "../state/sidebarModel";
 import { detachedSidebarScope, setDetachedSidebarScope, setSidebarLayout, sidebarAppScope, sidebarLayout, wireSidebar } from "../state/sidebar";
+import { wireGravity } from "../state/gravity";
 import { closeThisWindow } from "../state/popWindows";
 import { stepWorkspace } from "../state/workspaceStep";
 import { ArcList, PinButton, usePins } from "./sidebar/Arc";
@@ -156,7 +157,7 @@ function WidthGrip(props: Omit<GripProps, "width">) {
   return <Grip width={sidebarWidth.value} {...props} />;
 }
 export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, onPeekBlur, detachedAppIds, locked }: { /** Set by a detached window: the apps open in it (frame/PopWindow.tsx). */ detachedAppIds?: readonly string[]; sheet?: boolean; peek?: boolean; onPeekEnter?: () => void; onPeekCancel?: () => void; onPeekLeave?: (event: MouseEvent, menuFocused?: boolean) => void; onPeekBlur?: (event: FocusEvent) => void; /** First-run setup (frame/Frame.tsx `Gate`): shown in full and inert, so it reacts to setup but takes no input. */ locked?: boolean }) {
-  useEffect(() => { wireSidebar(); wireLauncher(); wireUpdates(); wireWidgets(); wireStageMode(); }, []);
+  useEffect(() => { wireSidebar(); wireGravity(); wireLauncher(); wireUpdates(); wireWidgets(); wireStageMode(); }, []);
   const detached = detachedAppIds !== undefined;
   const mode = sheet || detached || locked ? "full" : stagedSidebarMode.value;
   const rail = mode === "rail";

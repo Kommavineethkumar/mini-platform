@@ -108,3 +108,100 @@ export function forgetOne(p: SitePerms, origin: string, permission: string): Sit
   if (Object.keys(left).length === 0) return forget(p, origin);
   return { ...p, [origin]: left };
 }
+
+// ---------------------------------------------------------------- Labs: Ask from where it asked (browse.html#ask-where)
+//
+// With `labsAskWhere` on, a permission is answered with one of three words instead of Allow / Block plus a remember box:
+//   Allow once           this request only; the next request asks again (engines remember nothing: CONTRACT § 3.1.1).
+//   Allow for this task  this tab, while it stays on the site it was on, and (on a tab an agent run drives) while that run drives it.
+//   Don't allow          this request only. A lasting block is set from site information, never from the prompt.
+// The engines have no time- or tab-scoped grant and no revoke op, so "for this task" lives here, in the Browser: the page is
+// allowed once by the engine each time it asks again inside the task, and the Browser forgets the grant when the task ends.
+
+/** Second-level labels under a country code that are sold as a suffix themselves (`example.co.uk`). Not the Public Suffix List. */
+const SECOND_LEVEL = new Set(["co", "com", "net", "org", "gov", "edu", "ac", "or", "ne", "go", "gob", "nic", "mil", "ltd", "plc", "sch", "nhs"]);
+
+/**
+ * The registrable part of a host (eTLD+1): `maps.example.com` → `example.com`, `news.bbc.co.uk` → `bbc.co.uk`. An approximation:
+ * two labels, or three under a two-letter country code whose second level is a common public suffix. IP addresses, `localhost`
+ * and single labels are returned as they are.
+ */
+export function registrableDomain(host: string): string {
+  const h = host.toLowerCase().replace(/\.$/, "").replace(/:\d+$/, "");
+  if (!h || /^\[.*\]$/.test(h) || /^\d+(\.\d+){3}$/.test(h)) return h;
+  const parts = h.split(".");
+  if (parts.length <= 2) return h;
+  const tld = parts[parts.length - 1]!;
+  const second = parts[parts.length - 2]!;
+  const n = tld.length === 2 && SECOND_LEVEL.has(second) ? 3 : 2;
+  return parts.slice(-n).join(".");
+}
+
+/** The site of an origin or address (its registrable domain), or "" for anything that is not a web address. */
+export function siteOfAddress(originOrUrl: string): string {
+  try {
+    const u = new URL(originOrUrl);
+    if (u.protocol !== "http:" && u.protocol !== "https:") return "";
+    return registrableDomain(u.hostname);
+  } catch { return ""; }
+}
+
+/** The asking origin split for drawing: the part before the site, shown quietly, and the site itself, shown in bold. */
+export function originParts(origin: string): { lead: string; site: string } {
+  let host = "";
+  try { host = new URL(origin).hostname.toLowerCase(); } catch { host = originLabel(origin); }
+  const site = registrableDomain(host) || host || origin;
+  const lead = host.endsWith(site) ? host.slice(0, host.length - site.length).replace(/^www\./, "") : "";
+  return { lead, site };
+}
+
+export type TaskDecision = "allow" | "deny";
+/**
+ * One answer given for the task: `site` is the site the tab was on when it was given (the task ends when the tab leaves it), `run`
+ * the agent run driving the tab then (the task ends when that run stops driving it). Only "allow" is ever applied; a "deny" is kept
+ * so site information can offer to make it lasting.
+ */
+export interface TaskAnswer { tabId: string; origin: string; permission: string; site: string; run?: string; decision: TaskDecision; at: number }
+export type TaskAnswers = readonly TaskAnswer[];
+/** The tab facts a task answer is checked against. */
+export interface TaskTab { id: string; url: string; agent?: boolean; run?: { id: string } }
+
+export const MAX_TASK_ANSWERS = 100;
+const sameKey = (a: Pick<TaskAnswer, "tabId" | "origin" | "permission">, b: Pick<TaskAnswer, "tabId" | "origin" | "permission">) =>
+  a.tabId === b.tabId && a.origin === b.origin && a.permission === b.permission;
+
+/** The task an answer given now on this tab belongs to. Null when the tab is on no web site (nothing to scope it to). */
+export function taskScope(tab: TaskTab): { site: string; run?: string } | null {
+  const site = siteOfAddress(tab.url);
+  if (!site) return null;
+  return tab.agent && tab.run?.id ? { site, run: tab.run.id } : { site };
+}
+
+/** Keep an answer for the task (replacing an earlier one for the same tab, origin and permission). */
+export function answerForTask(a: TaskAnswers, tab: TaskTab, origin: string, permission: string, decision: TaskDecision, now: number): TaskAnswers {
+  const scope = taskScope(tab);
+  if (!scope) return a;
+  const next: TaskAnswer = { tabId: tab.id, origin, permission, site: scope.site, ...(scope.run ? { run: scope.run } : {}), decision, at: now };
+  return [...a.filter((x) => !sameKey(x, next)), next].slice(-MAX_TASK_ANSWERS);
+}
+
+/** True while an answer's task is still going on this tab: same site, and the same agent run driving it (or none, for the person's own). */
+export function inTask(x: TaskAnswer, tab: TaskTab): boolean {
+  if (x.tabId !== tab.id || siteOfAddress(tab.url) !== x.site) return false;
+  return x.run ? !!tab.agent && tab.run?.id === x.run : !tab.agent;
+}
+
+/** The task's "allow" for this request, if the person gave one and the task is still going. */
+export const taskAllows = (a: TaskAnswers, tab: TaskTab, origin: string, permission: string): boolean =>
+  a.some((x) => x.decision === "allow" && x.origin === origin && x.permission === permission && inTask(x, tab));
+
+/** Answers whose task has ended: the tab closed, moved to another site, or the run that drove it let go. Same array when nothing ended. */
+export function endTasks(a: TaskAnswers, tabs: readonly TaskTab[]): TaskAnswers {
+  const byId = new Map(tabs.map((t) => [t.id, t]));
+  const keep = a.filter((x) => { const t = byId.get(x.tabId); return !!t && inTask(x, t); });
+  return keep.length === a.length ? a : keep;
+}
+
+/** Take one answer back (site information's Stop). */
+export const dropTaskAnswer = (a: TaskAnswers, tabId: string, origin: string, permission: string): TaskAnswers =>
+  a.some((x) => sameKey(x, { tabId, origin, permission })) ? a.filter((x) => !sameKey(x, { tabId, origin, permission })) : a;

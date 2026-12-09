@@ -1,0 +1,154 @@
+// Half-remembered, the shell's side (pure logic in state/layoutRecall.ts). Only while the lab switch `labRecall`
+// (core setting labs.recall) is on: a layout that has stood for `RECALL_DWELL_MS` is noted in a dated record kept in
+// this device's localStorage (90 days, capped), search reads it (frame/recallCommands.ts), and "Bring back this layout"
+// applies it through the same path as a saved layout (`replaceLayout`, which records an undo step first). With the lab
+// off nothing is recorded, read or searched, and the 20-step undo (state/layoutHistory.ts) is untouched either way.
+import { effect, signal } from "@preact/signals";
+import { labRecall } from "./labs";
+import type { ShellLayout } from "./layout";
+import {
+  RECALL_DWELL_MS, RECALL_KEY, captureRecall, emptyRecall, noteRecall, parseRecall, pruneRecall, recallApps, recallToSaved, recallWhen, touchRecall,
+  type RecallEntry, type RecallRecord, type RecallWhere,
+} from "./layoutRecall";
+import { PREVIEW } from "./packPreview";
+import { currentRoom } from "./roomsStore";
+import { bundleEnv, savedLayoutFor } from "./savedLayouts";
+import { activeWorkspaceId, appById, contexts, isRuntimeWindow, itemTitle, layout, maxPanes, replaceLayout, toast, undoLayout } from "./store";
+import { orderedWorkspaces } from "./workspaceStepModel";
+
+function read(): RecallRecord {
+  try { const v = localStorage.getItem(RECALL_KEY); return v ? parseRecall(JSON.parse(v)) : emptyRecall; } catch { return emptyRecall; }
+}
+function write(r: RecallRecord) {
+  if (PREVIEW) return; // a pack preview shares the person's origin and never writes what they did
+  try {
+    if (r.entries.length) localStorage.setItem(RECALL_KEY, JSON.stringify(r));
+    else localStorage.removeItem(RECALL_KEY);
+  } catch { /* private mode or full: kept for this session */ }
+}
+
+/** The record, loaded the first time the lab is on (empty until then, so nothing is read with the lab off). */
+export const layoutRecall = signal<RecallRecord>(emptyRecall);
+let loaded = false;
+function ensureLoaded(now: number) {
+  if (loaded) return;
+  loaded = true;
+  const r = read();
+  const p = pruneRecall(r, now);
+  layoutRecall.value = p;
+  if (p !== r) write(p);
+}
+function commit(r: RecallRecord) {
+  if (r === layoutRecall.peek()) return;
+  layoutRecall.value = r;
+  write(r);
+}
+
+/** The record search may read: empty while the lab is off. */
+export function recallRecord(now = Date.now()): RecallRecord {
+  if (!labRecall.peek()) return emptyRecall;
+  ensureLoaded(now);
+  return layoutRecall.peek();
+}
+
+/** The name an app has now, else the one it had when the layout was recorded. */
+export const recallAppName = (appId: string, recorded: string) => appById.peek().get(appId)?.manifest.name ?? recorded;
+
+function where(): RecallWhere {
+  const ws = activeWorkspaceId.peek();
+  const name = orderedWorkspaces(contexts.peek()).find((w) => w.context.workspace === ws)?.label;
+  const room = currentRoom.peek()?.name;
+  return { workspace: ws, ...(name ? { workspaceName: name } : {}), ...(room ? { room } : {}) };
+}
+let seq = 0;
+const newId = (now: number) => `rc_${now.toString(36)}${(++seq).toString(36)}`;
+function capture(l: ShellLayout, now: number): RecallEntry | null {
+  return captureRecall(l, { maxCols: maxPanes.peek(), now, where: where(), name: (i) => itemTitle(i).app, id: newId(now) });
+}
+
+/** Forget every recorded layout on this device. Cannot be undone. */
+export function forgetLayoutHistory(): void {
+  loaded = true;
+  layoutRecall.value = emptyRecall;
+  try { localStorage.removeItem(RECALL_KEY); } catch { /* nothing stored */ }
+  standing = null;
+}
+
+/**
+ * "Bring back this layout": apply recorded entry `id` the way a saved layout is applied (`savedLayoutFor`, then
+ * `replaceLayout`, which records an undo step so Undo layout change returns to what was on screen). Views whose app is
+ * no longer installed are skipped and said so. False when the entry is gone or nothing of it can open here.
+ */
+export function restoreRecalled(id: string, now = Date.now()): boolean {
+  const e = recallRecord(now).entries.find((x) => x.id === id);
+  if (!e) { toast("That layout is no longer in your layout history.", { icon: "warn" }); return false; }
+  const r = savedLayoutFor(layout.peek(), recallToSaved(e), bundleEnv());
+  if (r.layout === layout.peek()) { toast("Nothing in that layout can be opened here.", { icon: "warn" }); return false; }
+  replaceLayout(r.layout, r.closed, r.focus);
+  const left = r.skipped.length ? ` ${r.skipped.length === 1 ? "One app is" : `${r.skipped.length} apps are`} not installed and ${r.skipped.length === 1 ? "was" : "were"} left out.` : "";
+  toast(`Brought back ${recallApps(e, recallAppName)} from ${recallWhen(e.at, now).replace(/^(Today|Yesterday)/, (m) => m.toLowerCase())}.${left}`, { icon: r.skipped.length ? "warn" : "check", action: "Undo", onAction: () => { undoLayout(); } });
+  return true;
+}
+
+// ------------------------------------------------------------------ recording
+
+/** The layout on screen now and since when, while the lab is on (main window only). */
+let standing: { l: ShellLayout; since: number; sig: string | null } | null = null;
+let timer: ReturnType<typeof setTimeout> | undefined;
+
+function stop() { if (timer !== undefined) clearTimeout(timer); timer = undefined; }
+
+/** The layout `l` came on screen at `now` (or the lab was switched on). */
+function onLayout(on: boolean, l: ShellLayout, now: number) {
+  stop();
+  if (!on) { standing = null; return; }
+  ensureLoaded(now);
+  // The layout that just left: if it was recorded, its entry now ends here.
+  if (standing?.sig) commit(touchRecall(layoutRecall.peek(), standing.sig, now));
+  const cur = { l, since: now, sig: null as string | null };
+  standing = cur;
+  timer = setTimeout(() => {
+    timer = undefined;
+    if (standing !== cur || !labRecall.peek()) return;
+    const t = Date.now();
+    const e = capture(cur.l, cur.since);
+    if (!e) return;
+    cur.sig = e.sig;
+    commit(noteRecall(layoutRecall.peek(), e, t));
+  }, RECALL_DWELL_MS);
+}
+
+let dispose: (() => void) | null = null;
+/**
+ * Follow the layout while the lab is on. Idempotent; returns a function that stops following (tests). Runtime windows
+ * (one pane torn off into its own window) are not recorded: the main window's layout is the one people remember.
+ */
+export function wireLayoutRecall(): () => void {
+  if (dispose) return dispose;
+  if (isRuntimeWindow) return () => {};
+  const off = effect(() => {
+    const on = labRecall.value;
+    const l = layout.value;
+    void activeWorkspaceId.value; // a workspace switch is a new place even when the arrangement matches
+    onLayout(on, l, Date.now());
+  });
+  const onStorage = (e: StorageEvent) => { if (e.key === RECALL_KEY && loaded) layoutRecall.value = read(); };
+  if (typeof window !== "undefined") window.addEventListener("storage", onStorage);
+  dispose = () => {
+    off();
+    stop();
+    standing = null;
+    if (typeof window !== "undefined") window.removeEventListener("storage", onStorage);
+    dispose = null;
+  };
+  return dispose;
+}
+
+/** Tests: forget what this module holds in memory (not localStorage). */
+export function __resetRecallForTests(): void {
+  dispose?.();
+  stop();
+  standing = null;
+  loaded = false;
+  layoutRecall.value = emptyRecall;
+}

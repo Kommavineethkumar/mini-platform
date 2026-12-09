@@ -29,6 +29,7 @@ export * from "./parts/banner";
 export * from "./parts/becauseLine";
 export * from "./parts/chip";
 export * from "./parts/emptyState";
+export * from "./parts/errorCard";
 export * from "./parts/failureCard";
 export * from "./parts/linkButton";
 export * from "./parts/listRow";

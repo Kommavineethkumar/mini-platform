@@ -1,0 +1,50 @@
+// Living seams, the session store: the seam log for this window, in memory only. Nothing here is saved or sent anywhere,
+// and a reload starts empty. With the lab switch (`labs.seams`, state/labs.ts) off nothing is recorded, and turning it off
+// forgets what was there. The pure model is seams.ts; the drawn seam between panes reads `seamPairsNow` in a later PR.
+//
+// Recorded today: an intent the shell delivered from one app to another (frame/IntentChooser.tsx), kind "share", which
+// covers an app's `intent.send` and a Lasso shortcut that sends one. Pastes and drag-and-drop inside app frames are not
+// visible to the shell (the browser handles them inside the iframes), so they wait for the crossing event the design asks
+// apps to report. A Browser tab dropped onto another Browser pane is handled in frame/Panes.tsx; `tabDropSeam` is what that
+// drop would record.
+import { computed, signal } from "@preact/signals";
+import type { BrowserTabDrag } from "@mini/types";
+import { labSeams } from "./labs";
+import { addSeam, contentOfIntent, makeSeam, seamPairs, SEAM_CAP, type Seam, type SeamContent, type SeamEnd, type SeamKind } from "./seams";
+
+/** This window's seam log, oldest first, at most SEAM_CAP entries. */
+export const seamLog = signal<readonly Seam[]>([]);
+/** The log folded into one row per pair of panes, latest first. */
+export const seamPairsNow = computed(() => seamPairs(seamLog.value));
+
+/** Record one crossing. False (and nothing kept) with the lab off or when the parts do not make a crossing. */
+export function recordSeam(input: { from: SeamEnd; to: SeamEnd; kind: SeamKind; content: SeamContent }, at: number = Date.now()): boolean {
+  if (!labSeams.peek()) return false;
+  const s = makeSeam(input, at);
+  if (!s) return false;
+  seamLog.value = addSeam(seamLog.peek(), s, SEAM_CAP);
+  return true;
+}
+
+/** Record an intent the shell delivered: `from` sent it, the handler's app took it. */
+export function recordIntentSeam(from: SeamEnd, toApp: string, intent: string, data: Record<string, unknown>, at?: number): boolean {
+  if (!labSeams.peek()) return false;
+  return recordSeam({ from, to: { app: toApp }, kind: "share", content: contentOfIntent(intent, data) }, at);
+}
+
+/**
+ * The crossing a Browser tab dropped onto another pane makes, or null when it lands in a new pane or window (no seam yet)
+ * or back where it came from. `targetInstance` is the layout item it was dropped on.
+ */
+export function tabDropSeam(tab: BrowserTabDrag, targetInstance: string | undefined): { from: SeamEnd; to: SeamEnd; kind: "drop"; content: "link" } | null {
+  if (!targetInstance || !tab.sourceInstance || targetInstance === tab.sourceInstance) return null;
+  return { from: { app: tab.appId, item: tab.sourceInstance }, to: { app: tab.appId, item: targetInstance }, kind: "drop", content: "link" };
+}
+
+/** Forget the session's seams. */
+export function clearSeams(): void {
+  if (seamLog.peek().length) seamLog.value = [];
+}
+
+// Turning the lab off forgets the log: off means nothing is kept.
+labSeams.subscribe((on) => { if (!on) clearSeams(); });

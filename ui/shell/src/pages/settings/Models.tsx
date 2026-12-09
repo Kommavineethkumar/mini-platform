@@ -42,7 +42,7 @@ export function Models(props: PageProps) {
           help="You can use several providers and route tasks between them. Gateways set by an organisation appear here, locked, when you join one."
           control={<Button size="sm" icon="plus" onClick={() => setAdding(true)}>Add provider</Button>} />
         <div style={{ padding: "var(--sp-1) 0 var(--sp-35)" }}>
-          {providers.error && !providers.data ? <ErrorState error={providers.error} onRetry={providers.reload} title="Mini cannot load providers" />
+          {providers.error && !providers.data ? <ErrorState error={providers.error} onRetry={providers.reload} title="Mini cannot load providers" safe="Your providers and keys were not changed." />
             : providers.loading && !providers.data ? <Loading rows={3} />
             : (
               <Table<ModelProvider> rows={providers.data ?? []}

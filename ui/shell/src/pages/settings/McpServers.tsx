@@ -36,7 +36,7 @@ export function McpServers(props: PageProps) {
         <Setting id="add-server" title="Add server" sub="Each server needs your OK once." help="Mini starts a server only when it is needed. If you later change what it runs, Mini asks again."
           control={<Button size="sm" icon="plus" onClick={() => setEditing({ editing: false, draft: emptyMcpDraft() })}>Add server</Button>} />
         <div style={{ padding: "var(--sp-1) 0 var(--sp-35)" }}>
-        {list.error && !list.data ? <ErrorState error={list.error} onRetry={list.reload} title="Mini cannot load the servers" />
+        {list.error && !list.data ? <ErrorState error={list.error} onRetry={list.reload} title="Mini cannot load the servers" safe="Your servers and their settings were not changed." />
           : list.loading && !list.data ? <Loading rows={2} />
           : (
             <Table<McpServer> rows={servers}

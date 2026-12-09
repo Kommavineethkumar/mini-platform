@@ -36,6 +36,7 @@ import { activeWorkspaceId } from "../state/store";
 import { hasSavedEdits, phase as layoutEditPhase, revertToOriginal, saved as layoutEditSaved, setLayoutEnabled, startEdit, toggleEditMode } from "../state/layoutEdit";
 
 import { PANE_COMMANDS, canUndoLayout, paneAvailable, paneRunners, restoreDefaultCommand, undoLayoutCommand } from "./paneCommands";
+import { RECALL_PREFIX, runRecallCommand } from "./recallCommands";
 
 const modeCommand = (m: LayoutMode) => `layout.${m}`;
 const arrangeCommand = (id: string) => `arrange.${id}`;
@@ -234,6 +235,8 @@ export function runCommand(name: string): boolean {
     return true;
   }
   if (name.startsWith(WORKSPACE)) return switchToWorkspace(name.slice(WORKSPACE.length));
+  // "Layouts I had" (labs.recall; frame/recallCommands.ts): bring back a recorded layout.
+  if (name.startsWith(RECALL_PREFIX)) return runRecallCommand(name);
   const run = Object.prototype.hasOwnProperty.call(COMMANDS, name) ? COMMANDS[name] : undefined;
   if (run) run();
   return Boolean(run);

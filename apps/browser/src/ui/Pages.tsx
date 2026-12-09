@@ -11,6 +11,8 @@ import { hostOf, parseInput, urlKey } from "../core/url";
 import { mini } from "../mini";
 import { allHistory, bm, bookmarks, clearHistory, history, loadHostHistory, mutateBookmarks, settings, uid } from "../state";
 import { SiteBadge, SiteTile } from "./common";
+import { LookAgainForget } from "./LookAgainForget";
+import { snapshots } from "../lookAgain";
 
 // ---------------------------------------------------------------- start page
 
@@ -247,7 +249,11 @@ export function HistoryPage({ onOpen }: { onOpen(url: string, profile?: string):
     deleting.current = true;
     setBusy(true);
     setDeleteProblem(false);
-    try { setDeleteProblem(!await clearHistory(pred)); }
+    try {
+      setDeleteProblem(!await clearHistory(pred));
+      // Look again: clearing all history forgets every page's text too; a removed row forgets that page's text.
+      if (!pred) await snapshots().forgetAll();
+    }
     catch { setDeleteProblem(true); }
     finally { deleting.current = false; setBusy(false); setConfirm(false); }
   };
@@ -260,6 +266,7 @@ export function HistoryPage({ onOpen }: { onOpen(url: string, profile?: string):
     <div class="int"><div class="int-in">
       <PageHead icon="history" title="History" sub={`mini://history · ${allHistory.value.length.toLocaleString()} pages`}
         right={confirm ? <span style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }}><span class="muted">Delete all history?</span><Button size="sm" kind="danger" disabled={busy} onClick={() => void remove()}>Delete</Button><Button size="sm" disabled={busy} onClick={() => setConfirm(false)}>Cancel</Button></span> : <Button size="sm" icon="trash" onClick={() => setConfirm(true)} disabled={busy || !allHistory.value.length}>Clear history</Button>} />
+      <LookAgainForget />
       {busy && <p role="status">Deleting history…</p>}
       {deleteProblem && <p role="alert">Browser couldn’t confirm the deletion. Reopen History to check what remains before retrying.</p>}
       <div style={{ display: "flex", gap: "var(--sp-25)", alignItems: "center" }}>
@@ -277,7 +284,7 @@ export function HistoryPage({ onOpen }: { onOpen(url: string, profile?: string):
               <button type="button" class="lnk" onClick={() => onOpen(h.url, h.by === "you" ? h.profile : undefined)} title={h.url}><span class="ti">{h.title || hostOf(h.url)}</span><span class="ho">{hostOf(h.url)}</span></button>
               {h.profile && h.by === "you" && <Pill><span title="Visited in this project profile; opens there again">{labelOf(identityOf({ private: false, agent: false, profile: h.profile }), profiles.value).label}</span></Pill>}
               {h.by === "agent" && <Pill kind="agent"><span title={h.run ? `Run ${h.run}` : undefined}>{agentMarker(h)}</span></Pill>}
-              <IconButton icon="x" label={`Remove ${h.title || h.url} from history`} size={13} disabled={busy} onClick={() => void remove(x => x.url === h.url && x.visitedAt === h.visitedAt)} />
+              <IconButton icon="x" label={`Remove ${h.title || h.url} from history`} size={13} disabled={busy} onClick={() => { void remove(x => x.url === h.url && x.visitedAt === h.visitedAt); if (h.by === "you") void snapshots().forgetPage(h.url, h.profile).catch(() => {}); }} />
             </div>
           ))}
         </section>

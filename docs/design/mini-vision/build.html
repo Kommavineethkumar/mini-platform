@@ -291,7 +291,7 @@
     h('ul', { class: 'legend' }, ORDER.map(k => h('li', null, h('span', { class: 'dot ' + k }), LABEL[k], h('b', { text: String(T[k]) }), h('span', { text: `${pct(T[k], N)}%` })))),
     h('p', { class: 'foot', text: `Of the ${T.shipped} Shipped, ${ev.read || 0} were read in code, ${ev.shallow || 0} read shallowly and ${ev.grep || 0} located by grep only. Of the ${nNew} flows that are new in the vision, ${B.newTotal.shipped + B.newTotal.unverified} have shipped: ${B.newTotal.partial} partial, ${B.newTotal.missing} missing, ${B.newTotal.none} not assessed.` }),
     h('div', { class: 'building' }, h('span', { class: 'pulse', 'aria-hidden': 'true' }),
-      h('span', null, h('b', { text: 'Rooms' }), ' and ', h('b', { text: 'the approval card + Trust ledger' }), ' are merged to main (TypeScript side, opt-in). Nine more first steps are built on ', h('code', { text: B.labsBranch }), ', eight of them behind Settings › Labs: Stain, Visible hands, Kin, Change it by pointing, Passing paper, Customs, What it can touch and The bar knows the pane. Earned leash is a model and card waiting to be wired into the Trust ledger.')));
+      h('span', null, h('b', { text: 'Rooms' }), ' and ', h('b', { text: 'the approval card + Trust ledger' }), ' are merged to main (TypeScript side, opt-in). Fifteen more first steps are on main from ', h('code', { text: B.labsBranch }), ', each with a switch in Settings › Labs. Five are on by default (Change it by pointing, What it can touch, The bar knows the pane, Pre-mended, Gravity); the rest stay off until they are finished. Earned leash is a model and card waiting to be wired into the Trust ledger.')));
   document.getElementById('branch2').textContent = B.branch;
 
   // ---------- build-first five ----------

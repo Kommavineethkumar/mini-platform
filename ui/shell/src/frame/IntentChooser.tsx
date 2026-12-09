@@ -14,6 +14,7 @@ import type { IntentHandler } from "@mini/types";
 import { api, explain, hostUrl, shellToken } from "../api/client";
 import { appById, readSetting, toast } from "../state/store";
 import { DEFAULTS_KEY, fitting, intentNoun, intentVerb, pickIndex, rememberedFor, summarize, withDefault } from "../state/intents";
+import { recordIntentSeam } from "../state/seamsSession";
 import { handleCentrally, post, type FrameCtx } from "./bridge";
 import "./intents.css";
 
@@ -61,10 +62,12 @@ async function saveDefault(intent: string, handlerId: string | null) {
   catch (e) { toast(`Could not remember that: ${explain(e)}`, { icon: "warn" }); }
 }
 
-async function deliver(from: string, intent: string, data: Record<string, unknown>, h: IntentHandler, remembered: boolean): Promise<Result> {
+async function deliver(from: string, intent: string, data: Record<string, unknown>, h: IntentHandler, remembered: boolean, fromItem?: string): Promise<Result> {
   try {
     const r = await hostFetch<Result & { status: string }>("POST", "/api/v1/intents/deliver", { from, intent, data, handler: h.id });
     if (r.ok) {
+      // Living seams (labs): the crossing's ends and kinds only, never `data`; a no-op with the lab off.
+      recordIntentSeam(fromItem ? { app: from, item: fromItem } : { app: from }, h.appId, intent, data);
       const label = h.kind === "view" ? `Opened in ${h.appName}` : `Sent to ${h.appName}`;
       if (remembered) toast(`${label}. You chose it for ${intentNoun(intent)}.`, { action: "Change", onAction: () => void saveDefault(intent, null).then(() => toast("Mini will ask next time.")) });
       else if (h.kind === "action") toast(`${label}.`, { icon: "check" });
@@ -77,8 +80,11 @@ async function deliver(from: string, intent: string, data: Record<string, unknow
   }
 }
 
-/** Send `intent` as app `appId`: the handlers that fit, a remembered choice, else the chooser. `only` limits it to one handler (a Lasso shortcut that names one). Never throws. */
-export async function sendIntent(appId: string, intent: string, data: Record<string, unknown>, choose = false, only?: string): Promise<Result> {
+/**
+ * Send `intent` as app `appId`: the handlers that fit, a remembered choice, else the chooser. `only` limits it to one handler (a Lasso
+ * shortcut that names one). `fromItem` is the sending pane's layout item, when known (the Living seams log). Never throws.
+ */
+export async function sendIntent(appId: string, intent: string, data: Record<string, unknown>, choose = false, only?: string, fromItem?: string): Promise<Result> {
   const name = appById.value.get(appId)?.manifest.name ?? appId;
   let handlers: IntentHandler[];
   try {
@@ -92,18 +98,18 @@ export async function sendIntent(appId: string, intent: string, data: Record<str
   }
   if (!choose) {
     const remembered = rememberedFor(await readDefaults(), intent, handlers);
-    if (remembered) return deliver(appId, intent, data, remembered, true);
+    if (remembered) return deliver(appId, intent, data, remembered, true, fromItem);
   }
   if (queue.length >= MAX_QUEUED) return fail("conflict", "Too many requests are waiting for a choice.");
   const choice = await new Promise<{ handler: IntentHandler; always: boolean } | null>((done) => show({ intent, data, from: { appId, name }, handlers, done }));
   if (!choice) return fail("not_found", "Nothing was chosen.", "cancelled");
   if (choice.always) await saveDefault(intent, choice.handler.id);
-  return deliver(appId, intent, data, choice.handler, false);
+  return deliver(appId, intent, data, choice.handler, false, fromItem);
 }
 
 /** Handle `intent.send` from a frame. */
 export async function onIntentSend(ctx: FrameCtx, msg: { id: string; intent: string; data: Record<string, unknown>; choose: boolean }) {
-  reply(ctx, msg.id, await sendIntent(ctx.appId, msg.intent, msg.data, msg.choose));
+  reply(ctx, msg.id, await sendIntent(ctx.appId, msg.intent, msg.data, msg.choose, undefined, ctx.itemId));
 }
 
 let installed = false;

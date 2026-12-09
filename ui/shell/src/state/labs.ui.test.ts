@@ -5,23 +5,31 @@ import { ROW_IDS, SECTION_KEYWORDS } from "../pages/settings/search";
 import { labRowId } from "../pages/settings/Labs";
 
 describe("labs", () => {
-  it("every lab is off unless its switch is exactly true", () => {
+  it("a switch reads as the person's choice, or the lab's default when unset or malformed", () => {
     expect(labOn(undefined)).toBe(false);
     expect(labOn("true")).toBe(false);
     expect(labOn(1)).toBe(false);
     expect(labOn(true)).toBe(true);
-    const off = { kin: false, point: false, paper: false, customs: false, touch: false, bar: false };
-    expect(coreLabsFrom(undefined)).toEqual(off);
-    expect(coreLabsFrom({})).toEqual(off);
+    expect(labOn(undefined, true)).toBe(true);
+    expect(labOn("false", true)).toBe(true);
+    expect(labOn(false, true)).toBe(false);
+    const dflt = { kin: false, point: true, paper: false, customs: false, touch: true, bar: true, premended: true, recall: false, seams: false, gravity: true };
+    expect(coreLabsFrom(undefined)).toEqual(dflt);
+    expect(coreLabsFrom({})).toEqual(dflt);
+  });
+
+  it("only fully working labs are on by default, and each can be turned off", () => {
+    expect(LABS.filter((l) => l.defaultOn).map((l) => l.id)).toEqual(["point", "touch", "bar", "premended", "gravity"]);
+    expect(coreLabsFrom({ "labs.bar": false, labs: { touch: false } })).toMatchObject({ bar: false, touch: false, point: true });
   });
 
   it("reads core switches flat or nested", () => {
-    expect(coreLabsFrom({ "labs.kin": true })).toMatchObject({ kin: true, point: false, bar: false });
-    expect(coreLabsFrom({ labs: { point: true } })).toMatchObject({ kin: false, point: true, paper: false });
+    expect(coreLabsFrom({ "labs.kin": true })).toMatchObject({ kin: true, paper: false, recall: false });
+    expect(coreLabsFrom({ labs: { customs: true } })).toMatchObject({ kin: false, customs: true, paper: false });
   });
 
   it("has unique ids and switch keys in the hub's ranking order", () => {
-    expect(LABS.map((l) => l.id)).toEqual(["stain", "hands", "kin", "point", "paper", "customs", "touch", "bar"]);
+    expect(LABS.map((l) => l.id)).toEqual(["stain", "hands", "kin", "point", "paper", "customs", "touch", "bar", "premended", "lookagain", "recall", "seams", "gravity", "askwhere"]);
     const keys = LABS.map((l) => (l.switch.kind === "core" ? l.switch.key : `${l.switch.app}:${l.switch.key}`));
     expect(new Set(keys).size).toBe(keys.length);
   });
