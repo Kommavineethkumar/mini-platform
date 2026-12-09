@@ -988,3 +988,38 @@ sentence and keeps every number one press away.
   (pure model), state/sayItStore.ts (runtime, followed through state/islandWire.ts), frame/SayItBar.tsx + sayIt.css,
   frame/sayItRun.ts (real catalog and steps, wired in Frame.tsx), frame/sayItCommands.ts, the microphone in frame/Palette.tsx.
   Tests: apps/voice/test/sayit.test.ts, state/sayIt.test.ts, frame/sayIt.ui.test.ts, state/labs.ui.test.ts.
+
+## Moldable by talking (apps hub, Labs `moldtalk`, Moldable's own `labsMoldTalk`, off by default)
+
+CRITIQUE row 3/4/2 ("Claude Artifacts, Replit/Lovable, Retool AI. Accept-per-hunk diff of a UI is new"). The honest home is the
+Moldable app's own views: a saved view (a tool) already turns a live object into a view spec, so a change to "the app's UI" is a
+change to that spec, previewed on the same value the Tools surface already previews.
+
+- Switch: Settings › Labs › Moldable by talking, which is Moldable's own manifest setting `labsMoldTalk` (`{kind:"app"}`, new
+  `MOLDABLE_APP` constant in ui/shell/src/state/labs.ts), off by default. main.tsx follows it live (`mini.on("settings")`).
+- Where: Moldable › Tools, under a view's preview: "Say what to change", with up to three suggestions built from the view's own
+  columns. A request such as "Put the due date first and make overdue rows red" becomes one proposed change per part (here a
+  Layout change and a Style change). Each shows a one-line summary and a small, still Before and After table of the part it
+  touches (a mark shows the rows it marks, a filter the rows it would hide). Accept and Reject are per change; nothing is saved
+  until a change is accepted. Pieces it could not use are listed with the reason ("no column in this view is called that",
+  "the view already looks like that", "none of the changes I know fits it") and the list of what it does understand.
+- Accepted changes are data on that one tool (`Tool.changes`, saved with the tool in storage.kv), applied in order to what its
+  `build` returns (core/session.ts `registerView`). "Changes made by talking" lists them with an Undo each; it stays visible with
+  the lab off, so an undo is always in reach. Changes survive Duplicate and redefining the view from Play.
+- What a change can be (core/molds.ts): move a column first or last, hide or rename a column, sort or group by a column, hide rows
+  or show only rows (a value in the table, overdue / before today, older than N days, over or under a number, "where X is Y"),
+  mark rows red, orange or green with a word beside the colour (colour is never the only sign; new `tone`/`note` on table rows,
+  drawn by BasicViews' `RowNote`), and show only the first N rows. Table views only; any other view says so.
+- Safety: the rules are local and fixed: no model, no network, no new capability, and no agent involvement. A change is never
+  code: stored changes are checked against the known shapes (`cleanChanges`) and anything else is dropped, so nothing in a stored
+  change can run or reach another app's code or data. The Agent's tools and actions are unchanged.
+- Model path, not built: Moldable has no agent or model path today. Builder's (`agent.ask.v1`, read mode, dry run) would need
+  `actions.invoke` added to Moldable's manifest, a new permission for every install, so it was left for a decision. The proposal
+  format (`Change` with a `Mold`) is what a model would have to return, checked by the same `cleanChanges`.
+- Missing: true grouping with group headers (group is a sort that keeps equal rows together, and says so); bars-in-cells and other
+  cell styles from the hub's sketch; list, bars and tree views; the ⌘/Ctrl+Shift+K shortcut; the chat docked in the Inspector pane.
+  Not looked at in a running Mini.
+- Code: apps/moldable/src/core/molds.ts (rules, apply, previews, checks), ui/MoldTalk.tsx (`MoldTalk`, `TalkedChanges`), ToolPreview,
+  ToolEditor, Tools, BasicViews (`RowNote`), core/views.ts (row `tone`/`note`), core/session.ts, services.ts (`Labs`), main.tsx,
+  manifest.json (`labsMoldTalk`); ui/shell/src/state/labs.ts, pages/settings/search.ts. Tests: apps/moldable/test/molds.test.ts,
+  test/ui-moldtalk.test.tsx, ui/shell/src/state/labs.ui.test.ts.

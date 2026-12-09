@@ -94,6 +94,14 @@
 .mo-table tbody tr { cursor: default; }
 .mo-table td { height: var(--row); font-size: var(--fs-sm); }
 .mo-table tr:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+/* Rows marked by a change made by talking: a wash, and a word with an icon in the first cell. */
+.mo-table tr.mo-tone-danger td { background: var(--danger-wash); }
+.mo-table tr.mo-tone-warn td { background: var(--warn-wash); }
+.mo-table tr.mo-tone-ok td { background: var(--ok-wash); }
+.mo-row-note { display: inline-flex; align-items: center; gap: var(--sp-05); margin-right: var(--sp-15); font-size: var(--fs-meta); font-weight: 600; }
+.mo-tone-danger .mo-row-note { color: var(--danger-ink); }
+.mo-tone-warn .mo-row-note { color: var(--warn-ink); }
+.mo-tone-ok .mo-row-note { color: var(--ok-ink); }
 .mo-sort { all: unset; text-transform: inherit; letter-spacing: inherit; min-height: 28px; display: inline-flex; align-items: center; }
 .mo-sort:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 th[aria-sort="ascending"] .mo-sort::after { content: " \25B2"; }
