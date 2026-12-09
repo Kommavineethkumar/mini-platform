@@ -1,6 +1,7 @@
 import { useRef } from "preact/hooks";
 import { MenuItem, MenuSep } from "@mini/kit";
-import { sharePageAction, type PageAction, type PageActionSource } from "../integrations";
+import { capturePageActionSource, isCurrentPageActionSource, pageActionChanged, sharePageAction, type PageAction, type PageActionSource } from "../integrations";
+import { quietToast } from "../live";
 import { tabs } from "../state";
 import { siteKey, tabGetsLayout } from "../siteLayout";
 import { revertSite, siteEditCount } from "../siteLayoutLive";
@@ -20,12 +21,22 @@ export function PageLayoutItems({ tabId, onDone }: { tabId: string; onDone(): bo
 
 export function PageActions({ tabId, selection, source, onDone }: { tabId: string; selection?: string; source?: PageActionSource; onDone(): boolean | void }) {
   const used = useRef(false);
+  const toolbarSource = useRef(source ? undefined : capturePageActionSource(tabId));
+  const reviewed = source ?? toolbarSource.current;
   const claim = () => {
-    if (used.current) return false;
-    used.current = true;
-    return onDone() !== false;
+    // A right-click menu already owns the claim; it can be replaced without unmounting.
+    if (!source) {
+      if (used.current) return false;
+      used.current = true;
+    }
+    if (onDone() === false) return false;
+    if (!reviewed || reviewed.tabId !== tabId || (!source && tabs.value.activeId !== tabId) || !isCurrentPageActionSource(reviewed)) {
+      quietToast(pageActionChanged);
+      return false;
+    }
+    return true;
   };
-  const run = (action: PageAction) => { if (claim()) void sharePageAction(tabId, action, selection, source); };
+  const run = (action: PageAction) => { if (claim()) void sharePageAction(tabId, action, selection, reviewed); };
   return <>
     <MenuItem icon="agent" onClick={() => run("askPage")}>Ask Agent about Page</MenuItem>
     <MenuItem icon="file" onClick={() => run("notePage")}>Save Page to Notes</MenuItem>
