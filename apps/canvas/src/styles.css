@@ -127,3 +127,27 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .annot-composer textarea { width: 100%; height: auto; min-height: 64px; box-sizing: border-box; padding: var(--sp-15) var(--sp-2); resize: vertical; font: inherit; font-size: var(--field-fs); }
 .canvas-app .annot-hint { margin: 0; color: var(--muted); font-size: var(--fs-meta); }
 .canvas-app .annot-actions { display: flex; justify-content: flex-end; gap: var(--sp-1); }
+/* Review round (Labs): the Inspect panel beside the board, and the shape a comment is pinned to. */
+.canvas-app .fb-on { margin: 0 var(--sp-3); color: var(--muted); font-size: var(--fs-meta); }
+.canvas-app .review-body { padding: var(--sp-1) 0; }
+.canvas-app .review-section { padding: var(--sp-15) var(--sp-3); border-bottom: 1px solid var(--hair); }
+.canvas-app .review-title { margin: 0 0 var(--sp-1); font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.canvas-app .review-grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-1); }
+.canvas-app .review-field { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: var(--sp-1); padding: 0 var(--sp-15); border-radius: var(--r-sm); background: var(--field, var(--wash)); font-size: var(--fs-meta); }
+.canvas-app .review-field span:first-child { color: var(--muted); }
+.canvas-app .review-field input { min-width: 0; width: 100%; height: var(--row); border: 0; background: transparent; color: inherit; font: inherit; font-variant-numeric: tabular-nums; text-align: right; }
+.canvas-app .review-field input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.canvas-app .review-unit { color: var(--muted); }
+.canvas-app .review-hint { margin: var(--sp-1) 0 0; color: var(--muted); font-size: var(--fs-meta); }
+.canvas-app .review-fills { display: flex; align-items: center; gap: var(--sp-05); margin: var(--sp-05) 0; padding: 0; border: 0; min-width: 0; }
+.canvas-app .review-fills-label { float: left; padding: 0; width: 4.5em; color: var(--muted); font-size: var(--fs-meta); }
+.canvas-app .review-swatch { width: 20px; height: 20px; padding: 0; border: 1px solid var(--hair); border-radius: var(--r-round); cursor: pointer; background: var(--raised); }
+.canvas-app .review-swatch[data-fill="accent"] { background: var(--accent); }
+.canvas-app .review-swatch[data-fill="ok"] { background: var(--ok); }
+.canvas-app .review-swatch[data-fill="progress"] { background: var(--progress); }
+.canvas-app .review-swatch[data-fill="danger"] { background: var(--danger); }
+.canvas-app .review-swatch[data-fill="private"] { background: var(--private); }
+.canvas-app .review-swatch[data-fill="none"] { background: linear-gradient(135deg, transparent 45%, var(--danger) 45%, var(--danger) 55%, transparent 55%); }
+.canvas-app .review-swatch[aria-pressed="true"] { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.canvas-app .review-threads { margin: 0; padding: 0; list-style: none; }
+.canvas-app .review-threads li[data-resolved] .chat-body { color: var(--muted); }
