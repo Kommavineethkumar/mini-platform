@@ -136,7 +136,18 @@ it.skipIf(!process.env.MINI_SCHED_PORTAL)("preserves a teammate's series at the 
       if (save) await click("Save");
       else {
         await click("Delete");
-        expect(document.activeElement).toBe(btn("Keep them"));
+        const keep = btn("Keep them");
+        const oldDelete = btn("All of them");
+        expect(document.activeElement).toBe(keep);
+        await act(() => { keep.click(); oldDelete.click(); });
+        expect(authorOps).toEqual([]);
+        expect(root.contains(field)).toBe(true);
+        const afterCancel = await createCollabRoom<ScheduleEvent, never>(
+          host(peerToken!, env.MINI_SCHED_PEER_ID!, false), SCHEDULE_ROOM, { validate: validEvent, presenceMs: 0 },
+        );
+        try { expect(afterCancel.get("fixture-event")).toMatchObject({ seq: initial.seq, value: original }); }
+        finally { afterCancel.close(); }
+        await click("Delete");
         await click("All of them");
       }
     }
@@ -154,7 +165,7 @@ it.skipIf(!process.env.MINI_SCHED_PORTAL)("preserves a teammate's series at the 
     expect(saved.seq).toBe(initial.seq + 1);
     release();
     await vi.waitFor(() => expect(root.textContent).toContain("Look at it again"));
-    if (grid) {
+    {
       const verifier = await createCollabRoom<ScheduleEvent, never>(
         host(peerToken!, env.MINI_SCHED_PEER_ID!, false), SCHEDULE_ROOM, { validate: validEvent, presenceMs: 0 },
       );
@@ -163,7 +174,8 @@ it.skipIf(!process.env.MINI_SCHED_PORTAL)("preserves a teammate's series at the 
         expect(current?.seq).toBe(saved.seq);
         expect(current?.value).toEqual(newer);
       } finally { verifier.close(); }
-    } else {
+    }
+    if (!grid) {
       expect(root.contains(field)).toBe(true);
       expect(field?.value).toBe("Old editor's draft");
     }
