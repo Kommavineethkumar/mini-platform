@@ -688,6 +688,7 @@ function chatNet() {
   const posts: { conversation: string; body: string }[] = [];
   const routes: { method: string; path: string; account: string | null; org: string | null }[] = [];
   let hold: Promise<"continue" | "refuse"> | undefined;
+  let refuseRead = false;
   const view = (c: Conv, user: string) => ({
     id: c.id, org: "org_1", kind: "channel", title: c.title, scope: c.scope, open: c.open || undefined, members: [...c.members], createdBy: "x", createdAt: 1, head: c.head, lastAt: 1,
     mine: [{ address: `user:${user}`, readSeq: c.read.get(user) ?? 0, unread: c.head - (c.read.get(user) ?? 0) }], unread: 0,
@@ -695,6 +696,7 @@ function chatNet() {
   });
   const net = {
     up: true, convs, messages, creates, reads, posts, routes,
+    refuseNextRead() { refuseRead = true; },
     holdNextSend(outcome: "continue" | "refuse" = "continue") {
       let release!: () => void;
       hold = new Promise(resolve => { release = () => resolve(outcome); });
@@ -743,7 +745,12 @@ function chatNet() {
         const c = one ? convs.get(decodeURIComponent(need(one[1], "one[1]"))) : undefined;
         if (!c || !c.members.has(`user:${user}`)) throw new MiniApiError("forbidden", "You are not in this conversation.", 403, { code: "not_a_member" });
         if (!need(one, "one")[2] && method === "GET") return { conversation: view(c, user) };
-        if (need(one, "one")[2] === "/read") { reads.push({ user, seq: body.seq }); c.read.set(user, body.seq); return { conversation: c.id, readSeq: body.seq }; }
+        if (need(one, "one")[2] === "/read") {
+          reads.push({ user, seq: body.seq });
+          if (refuseRead) { refuseRead = false; throw new MiniApiError("network_error", "Read mark not saved."); }
+          c.read.set(user, Math.max(c.read.get(user) ?? 0, body.seq));
+          return { conversation: c.id, readSeq: c.read.get(user) };
+        }
         if (method === "GET") return { messages: messages.filter((m) => m.conversation === c.id), more: false };
         if (role === "viewer") throw new MiniApiError("forbidden", "Read only.", 403, { code: "read_only" });
         posts.push({ conversation: c.id, body: body.body });
@@ -1115,6 +1122,30 @@ describe("Canvas chat", () => {
     expect(rows().at(-1)).toBe("Asha Rao: @Me on it");
     expect(host.querySelector(".chat-msg:last-child .mention")?.hasAttribute("data-me")).toBe(true);
     expect(chat.reads.at(-1)).toEqual({ user: "usr_me", seq: 3 });
+  });
+
+  it("keeps unread after an unconfirmed Canvas read mark and retries on reopen", async () => {
+    const chat = chatNet();
+    const channel = chat.channel("canvas:canvas", ["usr_me", "usr_asha"]);
+    chat.store(channel.id, "usr_asha", "A teammate's unread line");
+    mocks.messages = chat.api("usr_me");
+    await mount(teamScope("member"));
+    await vi.waitFor(() => expect(chatButton()?.getAttribute("aria-label")).toBe("Chat, 1 unread"));
+    chat.refuseNextRead();
+    await click(chatButton());
+    await vi.waitFor(() => expect(chat.reads).toEqual([{ user: "usr_me", seq: 1 }]));
+    expect(rows()).toEqual(["Asha Rao: A teammate's unread line"]);
+    expect(channel.read.get("usr_me")).toBeUndefined();
+    await tick(60);
+    expect(chat.reads).toHaveLength(1);
+    await click(button("Close chat"));
+    expect(chatButton()?.getAttribute("aria-label")).toBe("Chat, 1 unread");
+    await click(chatButton());
+    await vi.waitFor(() => expect(channel.read.get("usr_me")).toBe(1));
+    await click(button("Close chat"));
+    expect(chatButton()?.getAttribute("aria-label")).toBe("Chat");
+    expect(chat.reads).toEqual([{ user: "usr_me", seq: 1 }, { user: "usr_me", seq: 1 }]);
+    expect(chat.posts).toEqual([]);
   });
 
   it("lets IME finish a room chat mention and sends only on a fresh Enter", async () => {
