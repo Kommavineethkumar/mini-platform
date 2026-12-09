@@ -5,6 +5,9 @@ import { act } from "preact/test-utils";
 import { AppSettings } from "../library/AppSettings";
 import { api, bootstrap, HostError } from "../../api/client";
 import { request as httpRequest } from "node:http";
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { guardedHostFixture } from "../../../../../tools/e2e/guarded-host-fixture";
 
 const fixture = (id: string, name: string, version = "1.0.0", workspace = "test-a", reviewed = true) => ({
   id, version, scope: { kind: "workspace", id: workspace }, source: "local", sha256: version,
@@ -199,4 +202,49 @@ it.skipIf(!process.env.MINI_P380_BASE)("keeps replacement data when the real Hos
   expect((await call("GET", appPath)).status).toBe(404);
   await install();
   expect((await storage("get")).value).toBe("a replacement fixture note");
+}, 12000);
+
+it.skipIf(!process.env.MINI_P381_OLDER_HOST)("keeps a real older Host's installed fixture usable without unguarded removal", async () => {
+  const binary = process.env.MINI_P381_OLDER_HOST!;
+  const pkg = process.env.MINI_P381_FIXTURE!;
+  for (const [file, sha] of [[binary, process.env.MINI_P381_HOST_SHA], [pkg, process.env.MINI_P381_FIXTURE_SHA]] as const) {
+    expect(sha).toMatch(/^[a-f0-9]{64}$/);
+    expect(createHash("sha256").update(await readFile(file)).digest("hex")).toBe(sha);
+  }
+  vi.unstubAllGlobals();
+  const id = "dev.test.legacy-removal";
+  const fixture = await guardedHostFixture(binary, id, (code, message, status) =>
+    new HostError(status, { code, message } as ConstructorParameters<typeof HostError>[1]));
+  try {
+    const host = await fixture.open();
+    expect(await host.shell("GET", "/models/providers")).toEqual([]);
+    const installed = await host.shell("POST", "/apps/install", { source: { kind: "file", path: pkg }, scope: { kind: "user" } });
+    if (installed.status === "review") await host.shell("POST", "/apps/install/confirm", { reviewId: installed.review.id, grants: [] });
+    const before = await host.shell("GET", "/apps/" + id);
+    expect(before.id).toBe(id);
+    expect(before.uninstallReview).toBeUndefined();
+    vi.spyOn(api, "app").mockImplementation(() => host.shell("GET", "/apps/" + id));
+    vi.spyOn(api, "surfaces").mockImplementation(() => host.shell("GET", "/surfaces"));
+    const fetchFixture = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: string, init?: RequestInit) => {
+      if (input === "/api/v1/apps/" + id + "/icon") return Promise.resolve(new Response("", { status: 404 }));
+      const url = new URL(input);
+      if (url.hostname !== "127.0.0.1" || !["/api/v1/apps/" + id, "/api/v1/surfaces"].includes(url.pathname)) {
+        throw new Error("Unexpected read outside the disposable older Host fixture.");
+      }
+      return fetchFixture(input, init);
+    });
+    const legacy = vi.spyOn(api, "uninstall").mockRejectedValue(new Error("No removal allowed in the older Host fixture."));
+    const guarded = vi.spyOn(api, "uninstallReviewed").mockRejectedValue(new Error("No removal allowed in the older Host fixture."));
+    await mount(id);
+    await vi.waitFor(() => expect(root.querySelector("h1")?.textContent).toBe("Legacy fixture"));
+    expect(root.textContent).toContain("This Host did not provide a removal review");
+    await act(() => button("Uninstall")!.click());
+    expect(dialog()).toBeNull();
+    expect(legacy).not.toHaveBeenCalled();
+    expect(guarded).not.toHaveBeenCalled();
+    const after = await host.shell("GET", "/apps/" + id);
+    expect(after.sha256).toBe(before.sha256);
+    expect(after.enabled).toBe(true);
+  } finally { await fixture.close(); }
 }, 12000);
