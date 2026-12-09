@@ -33,6 +33,7 @@ fn page_html(other: &str) -> String {
 <button id="b" style="position:absolute;left:260px;top:180px;width:120px;height:40px">Checkout</button>
 <img id="pic" src="{other}/pic.svg" style="position:absolute;left:520px;top:120px;width:160px;height:120px">
 <iframe src="{other}/frame.html" style="position:absolute;left:520px;top:300px;width:300px;height:160px;border:1px solid #ccc"></iframe>
+<iframe id="same" srcdoc="<body style='margin:0;background:#fff'><img src='{other}/pic.svg' style='position:absolute;left:20px;top:20px;width:120px;height:80px'><img src='{other}/pic.svg' style='position:absolute;left:180px;top:40px;width:120px;height:80px'></body>" style="position:absolute;left:40px;top:300px;width:240px;height:160px;border:1px solid #ccc"></iframe>
 </div>
 <script>
   window.__clicks = 0;
@@ -273,6 +274,23 @@ async fn save_capture(
     )
 }
 
+/// One pixel of a saved picture, read with ImageMagick: (r, g, b).
+fn pixel(file: &str, x: u32, y: u32) -> Option<(u8, u8, u8)> {
+    let out = std::process::Command::new("convert")
+        .args([file, "-crop", &format!("1x1+{x}+{y}"), "-depth", "8", "txt:-"])
+        .output()
+        .ok()?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    let hex = text.lines().last()?.split('#').nth(1)?.get(0..6)?;
+    let c = |i: usize| u8::from_str_radix(&hex[i..i + 2], 16).ok();
+    Some((c(0)?, c(2)?, c(4)?))
+}
+
+/// X-ray's outline colour (#e8590c), give or take.
+fn orange((r, g, b): (u8, u8, u8)) -> bool {
+    r > 200 && (60..140).contains(&g) && b < 70
+}
+
 /// A real pointer press at a point of the page, through the X server (xdotool), as a person's hand would.
 fn press_at(x: f64, y: f64) -> Result<Value, String> {
     let find = std::process::Command::new("xdotool")
@@ -460,10 +478,27 @@ async fn drive(ready: Ready, out: PathBuf) {
         call(&ready, "overlay", json!({"id": id, "xray": true})).await
     );
     tokio::time::sleep(Duration::from_millis(400)).await;
-    step!(
+    let shot = step!(
         "xray drawn",
         save_capture(&ready, &id, &out, "3-xray.png").await
     );
+    // Inside the same-origin frame (page 40,300, 1px border): the first picture's outline starts at 61,321, and the second
+    // runs past the frame's right edge (inner 41..281), so its outline is clipped there and nothing is drawn beyond.
+    if let Some(file) = shot.as_ref().and_then(|v| v["file"].as_str()) {
+        let left = pixel(file, 61, 360);
+        let clipped = pixel(file, 280, 400);
+        let beyond = pixel(file, 290, 400);
+        check!(
+            "xray outlines a picture inside a same-origin frame",
+            left.is_some_and(orange),
+            format!("{left:?}")
+        );
+        check!(
+            "xray clips it to the frame",
+            clipped.is_some_and(orange) && beyond.is_some_and(|p| !orange(p)),
+            format!("{clipped:?} {beyond:?}")
+        );
+    }
     step!(
         "overlay clear",
         call(&ready, "overlay", json!({"id": id, "clear": true})).await
