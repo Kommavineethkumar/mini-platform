@@ -113,6 +113,8 @@ async function update(i: Input,c: WorkerCtx, op: "pause"|"resume"|"complete"|"ca
  else { next={...s,status:"cancelled",completedAt:new Date().toISOString()}; }
  await replaceSession(c, target, s, next, "The focus block changed. Check the timer and try again.");
  if (op === "resume") await arm(c,next); else await disarm(c);
+ // The island line says where the timer stands, so Mini can follow it (Labs › Focus dims the world reads these exact words).
+ await c.cap("notify","island",op === "pause" ? {state:"working",text:"Focus · paused"} : op === "resume" ? {state:"working",text:`Focus · ${Math.max(1,Math.ceil(ms/60000))}m left`} : {state:"rest",text:""}).catch(()=>{});
  return {session:next};
 }
 async function alarm(i: Input, c: WorkerCtx) {

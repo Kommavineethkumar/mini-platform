@@ -705,3 +705,38 @@ ui/shell/src/state/labs.ts. Off by default.
   `ConnectFields` takes `onSubmit`) and pages/onboarding/index.tsx (`Account`); `api.policyIn` in api/client.ts; Labs entry,
   signal and search words. Tests: state/door.test.ts, pages/settings/door.ui.test.ts, pages/tests/onboarding.door.ui.test.ts,
   state/labs.ui.test.ts.
+
+## Focus dims the world (`apps.html#focus-dim`)
+- Switch: Settings › Labs › Focus dims the world (`labs.focusdim`), off by default. The receiving half only (CRITIQUE.md: it owns
+  the notification hold, and Quiet focus is its "one pane lit" setting). Shutter's other half is not built and must not be: no
+  status, no "heads-down" sign, no knocks; nothing is sent to anyone.
+- Start: top bar Controls › Focus block… opens a sheet (which pane stays lit, 25/50/90 min, the "How dark the rest goes" dial
+  20 to 90, default 62, and "One pane lit", which dims the sidebar too); "Start a focus block…" or "Focus on this pane" in the
+  command bar; or a block started in the Focus app (it follows that timer: starts, pauses, resumes and ends with it, lighting the
+  pane beside the timer; "Dim when the Focus app starts a block" turns that off). The choices stay on this device. While it runs
+  the band chip reads "Focus · 3:25 PM · 2 held"; one press on it ends the block now (a Focus app block is finished there too, as
+  its own Finish early does; if that fails the digest says the timer may still be running). "Light this pane instead" moves the
+  light mid-block; moving the dial moves a running block's scrim.
+- The scrim: a black layer at the dial's strength over each dimmed pane (its chrome) and over its app frame in the frame layer, a
+  hairline in your colour on the lit pane. It never takes a press: a dimmed pane still works. It fades in, and not at all under
+  reduced motion (Mini's own setting or the system's); forced colours draw it as Canvas. A lit pane that closes lifts the scrim.
+- The hold reuses Quiet hour's rules and gate (store `setToastGate` now keeps one gate per owner, the first to take a notice keeps
+  it, so a notice is never held twice when both run): a notice is held for the digest unless it answers your own click in the
+  last 3 s; the missed-notices line stays down; inbox arrivals are not read out. Requests that arrive, and inbox mentions of you
+  and reviews waiting for you, pass through as a still soft dot on the chip (its label says how many wait), never a toast, the
+  island's "Needs you" line or a banner; other inbox rows wait silently. Nothing held is answered, approved or declined: a request
+  stays pending on the Requests page, and the dot goes out when it is answered elsewhere or the row is read.
+- The digest ("While you were focused") opens when the block ends and again from Controls or the command bar: a headline in
+  plain words, "Waited for you" (each request's fate read back from the host: still waiting with Review, answered elsewhere, ran
+  out), "Held" and "Came through", each row one press to open (a request's review, an inbox row, the pane that raised a notice)
+  and a held notice's action only while it would still have been good. Glance-safe shortens app words in it. Session only.
+- Focus app: its worker now writes its island line on pause ("Focus · paused"), resume ("Focus · 20m left") and cancel (rest), so
+  the island no longer shows a stale running timer after those, and Mini can follow it.
+- Missing: Mini's Do Not Disturb is not turned on (Quiet hour does that), so app alerts the host shows outside the window are not
+  held; native browser pages are drawn above the shell, so no scrim reaches them; the hub's Focus mode (SHL-27) is still its own
+  switch; a reload during a block loses the block and its digest; the break-through rules are fixed. Not yet looked at in a
+  running Mini.
+- Code: ui/shell/src/state/focusDimModel.ts, focusDim.ts, focusDimSignals.ts, frame/FocusDim.tsx, frame/focusDim.css,
+  frame/focusDimCommands.ts; the scrim in frame/Panes.tsx and frame/layer/FrameLayer.tsx; the hold in state/store.ts
+  (`setToastGate`, `islandEntries`), frame/Overlays.tsx and state/inbox.ts; apps/focus/src/worker.ts. Tests:
+  state/focusDimModel.test.ts, state/focusDim.ui.test.ts, frame/FocusDim.ui.test.ts, apps/focus/test/worker.test.ts.
