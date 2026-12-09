@@ -132,6 +132,33 @@ it("compares descriptions without writing and checks an uncertain request with i
   expect(sent()[0]?.[2]).toBe("/workspaces/support/agent-services/svc1/revisions/1/request");
 });
 
+it("keeps the saved work-order receipt when Keep and an old Discard arrive together", async () => {
+  setup(() => { throw new Error("Fixture lost the reply"); });
+  await show();
+  await draft();
+  await click("Send work order");
+  await vi.waitFor(() => expect(root.textContent).toContain("did not confirm"));
+  const original = [...fx.saved.entries()];
+  expect(original).toHaveLength(1);
+  await click("Discard local receipt");
+  const keep = button("Keep receipt");
+  const previous = button("Discard receipt");
+  if (!keep || !previous) throw new Error("Missing receipt review");
+  const writes = fx.kv.compareExchange.mock.calls.length;
+  await act(async () => { keep.click(); previous.click(); });
+  await vi.waitFor(() => expect(button("Close")?.disabled).toBe(false));
+
+  expect(fx.kv.compareExchange).toHaveBeenCalledTimes(writes);
+  expect([...fx.saved.entries()]).toEqual(original);
+  expect(button("Check request status")).toBeDefined();
+  await click("Discard local receipt");
+  await click("Discard receipt");
+  await vi.waitFor(() => expect(root.textContent).toContain("Local receipt cleared"));
+  expect(fx.saved.size).toBe(0);
+  expect(fx.kv.compareExchange).toHaveBeenCalledTimes(writes + 1);
+  expect(sent()).toHaveLength(1);
+});
+
 it.each([false, true])("does not send from a stale retry pane after another pane clears the receipt (replacement: %s)", async replace => {
   setup(() => { throw { message: "Connection reset", code: "network_error" }; });
   await show(); await draft(); await click("Send work order");
