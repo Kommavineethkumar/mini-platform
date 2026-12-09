@@ -59,6 +59,28 @@ describe("publish flow", () => {
     expect(btn("Done")).toBeDefined();
   });
 
+  it("submits one reviewed listing and stays open until its confirmation", async () => {
+    let confirm!: (result: Awaited<ReturnType<typeof api.publish>>) => void;
+    const pending = new Promise<Awaited<ReturnType<typeof api.publish>>>(resolve => { confirm = resolve; });
+    const pub = vi.spyOn(api, "publish").mockReturnValue(pending);
+    const close = vi.fn();
+    await mount(tree, close);
+    await type("/tmp/notes-1.0.0.minipkg");
+    await click("Continue"); await click("Continue"); await click("Looks right");
+    const publish = btn("Publish")!;
+    const back = btn("Back")!;
+    const closeIcon = root.querySelector<HTMLButtonElement>('[aria-label="Close"]')!;
+    await act(() => { publish.click(); publish.click(); back.click(); closeIcon.click(); });
+    try {
+      expect(pub).toHaveBeenCalledExactlyOnceWith({ path: "/tmp/notes-1.0.0.minipkg", account: "acc1", scope: { kind: "user" } });
+      expect(close).not.toHaveBeenCalled();
+      expect(text()).toContain("Step 4 of 4");
+      expect(btn("Publishing...")?.disabled).toBe(true);
+    } finally { await act(async () => { confirm({ listing: { status: "approved" } }); await pending; }); }
+    await vi.waitFor(() => expect(btn("Done")).toBeDefined());
+    expect(pub).toHaveBeenCalledTimes(1);
+  });
+
   it("shows the error on the last step and stays there", async () => {
     vi.spyOn(api, "publish").mockRejectedValue(new Error("portal refused"));
     await mount();
