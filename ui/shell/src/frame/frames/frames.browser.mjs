@@ -273,6 +273,19 @@ CASES['lamp title ring'] = async (page) => {
   return problems;
 };
 
+// Night: under a full-window page (Themes, which makes the shell .is-covered) the rail and the strip are out of the Tab order.
+CASES['lamp covered'] = async (page) => {
+  const r = await page.evaluate(() => {
+    const shell = document.querySelector('.shell');
+    shell.classList.add('is-covered');
+    const reach = (sel) => [...document.querySelectorAll(`${sel} :is(button, [tabindex]:not([tabindex="-1"]))`)].filter((el) => !el.disabled && getComputedStyle(el).visibility !== 'hidden').length;
+    const found = { rail: reach('.lamp-rail'), strip: reach('.lamp-strip') };
+    shell.classList.remove('is-covered');
+    return found;
+  });
+  return Object.entries(r).filter(([, n]) => n > 0).map(([part, n]) => `${n} controls in the ${part} stay reachable while a full-window page covers the shell`);
+};
+
 /** Lamp's pane tag: on each pane when two are open, on none when one is. */
 CASES['lamp panes'] = (page) => assertTagSplit(page, '.lamp-tag');
 

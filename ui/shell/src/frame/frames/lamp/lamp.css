@@ -123,6 +123,11 @@
   background: linear-gradient(90deg, var(--x-lamp) 30%, var(--x-lamp-hot) 50%, var(--x-lamp) 70%) 100% 0 / 300% 100%;
   animation: lamp-run 1.6s linear infinite, lamp-breathe 2.4s ease-in-out infinite;
 }
+/* A full-window page (Themes) stands over the shell and the shell marks itself .is-covered (Frame.tsx). Its rail and strip are
+   direct children of the shell that the shell's own inert list does not name, so they stayed in the Tab order and the screen
+   reader's tree while hidden under the page (focus landed on an unseen "Agent" button; the gate saw the strip's title covered).
+   Hidden, they are neither. */
+:root[data-frame="lamp"] .shell.is-covered :is(.lamp-rail, .lamp-strip) { visibility: hidden; }
 /* The mock's .plus right after the titles, and its .tools at the strip's right end. */
 :root[data-frame="lamp"] .lamp-plus { flex: none; }
 :root[data-frame="lamp"] .lamp-grow { flex: 1; align-self: stretch; }
