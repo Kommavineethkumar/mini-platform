@@ -11,12 +11,14 @@
     "test": "pnpm -r test",
     "check:case": "node tools/check-case.mjs",
     "lint": "node tools/lint-ratchet.mjs",
+    "lint:biome": "node tools/lint-ratchet.mjs --biome-only",
     "lint:style": "node tools/lint-style.mjs",
     "test:lint-style": "node --test tools/lint-style.test.mjs",
     "shots:capture": "node tools/shots/capture.mjs",
     "shots:vs": "node tools/shots/run.mjs vs",
     "shots:determinism": "node tools/shots/run.mjs determinism",
     "test:shots": "node --test tools/shots/shots.test.mjs",
+    "test:tools": "node --test tools/*.test.mjs tools/dev-host/*.test.mjs tools/shots/*.test.mjs && bash tools/gate.test.sh",
     "test:browser": "pnpm -r --workspace-concurrency=1 --if-present test:browser"
   },
   "devDependencies": {
