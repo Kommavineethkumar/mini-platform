@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-// Living seams: an app frame's `seam.crossed` is recorded with the frame's pane as `to` and the pane the person just left
-// as `from`; a hidden frame is ignored, and with the lab off nothing is kept.
+// Living seams: an app frame's `seam.crossed` is recorded with the frame's pane as `to` and, as `from`, the pane whose
+// frame said `seam.lifted` (it copied or started a drag); a hidden frame is ignored, and with the lab off nothing is kept.
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
@@ -9,9 +9,10 @@ import { AppFrame } from "./AppFrame";
 import { frameById } from "./bridge";
 import { api } from "../api/client";
 import * as client from "../api/client";
-import { focusedId, layout, winW } from "../state/store";
+import { layout, winW } from "../state/store";
 import { labSeams, resetLabsForTest } from "../state/labs";
 import { clearSeams, seamLog } from "../state/seamsSession";
+import { liftsNow, recordAppLift } from "../state/seamsCrossed";
 
 const N = "dev.mini.notes", B = "dev.mini.browser";
 const notesItem = { id: "n1", appId: N, viewId: "main", slot: "pane" as const };
@@ -31,7 +32,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   act(() => { render(null, root); }); root.remove();
-  clearSeams(); resetLabsForTest(); focusedId.value = null; layout.value = { mode: 1, items: [] };
+  clearSeams(); resetLabsForTest(); layout.value = { mode: 1, items: [] };
   vi.restoreAllMocks(); vi.unstubAllGlobals();
 });
 
@@ -39,27 +40,43 @@ const frameFor = async (hidden = false) => {
   await act(async () => { render(h(AppFrame, { item: notesItem, app, hidden }), root); });
   return frameById(notesItem.id)!;
 };
+const browserCopied = () => recordAppLift({ app: B, item: "b1" }, { via: "copy", ended: false });
 
-it("records a paste into Notes as crossing from the Browser pane the person just left", async () => {
+it("records a paste into Notes as crossing from the Browser pane that copied it", async () => {
   labSeams.value = true;
-  focusedId.value = "b1";
-  focusedId.value = "n1";
+  browserCopied();
   const frame = await frameFor();
   frame.handler({ type: "seam.crossed", kind: "link", via: "paste" });
   expect(seamLog.value).toHaveLength(1);
   expect(seamLog.value[0]).toMatchObject({ from: { app: B, item: "b1" }, to: { app: N, item: "n1" }, kind: "paste", content: "link" });
 });
 
-it("ignores a hidden frame, and keeps nothing with the lab off", async () => {
-  focusedId.value = "b1";
-  focusedId.value = "n1";
+it("takes the frame's own seam.lifted: a paste of what Notes copied itself is not a seam", async () => {
+  labSeams.value = true;
+  browserCopied();
+  const frame = await frameFor();
+  frame.handler({ type: "seam.lifted", via: "copy", ended: false });
+  expect(liftsNow().copy?.end).toEqual({ app: N, item: "n1" });
+  frame.handler({ type: "seam.crossed", kind: "text", via: "paste" });
+  expect(seamLog.value).toEqual([]);
+});
+
+it("a hidden frame's copy makes the last copy unknown, so nothing is recorded", async () => {
+  labSeams.value = true;
+  browserCopied();
+  const frame = await frameFor(true);
+  frame.handler({ type: "seam.lifted", via: "copy", ended: false });
+  expect(liftsNow().copy).toBeNull();
+});
+
+it("ignores a hidden frame's crossing, and keeps nothing with the lab off", async () => {
+  browserCopied();
   let frame = await frameFor();
   frame.handler({ type: "seam.crossed", kind: "text", via: "paste" });
   expect(seamLog.value).toEqual([]);
   act(() => { render(null, root); });
   labSeams.value = true;
-  focusedId.value = "b1";
-  focusedId.value = "n1";
+  browserCopied();
   frame = await frameFor(true);
   frame.handler({ type: "seam.crossed", kind: "text", via: "paste" });
   expect(seamLog.value).toEqual([]);

@@ -27,3 +27,25 @@ export function parseSeamCrossed(raw: unknown): { kind: SeamCrossedKind; via: Se
   const via = SEAM_CROSSED_VIAS.find((v) => v === r.via);
   return via ? { kind, via } : null;
 }
+
+// ---------------------------------------------------------------- where it came from
+
+/**
+ * App → shell `seam.lifted`: this frame put something on the clipboard (`copy`, a copy or cut with something selected, or a
+ * Clipboard API write) or started a drag (`drag`), or a drag it started has ended (`drag` with `ended: true`). Nothing about
+ * what: no kind, no content. The SDK sends it by itself from every app frame. The shell keeps only the latest of each, for
+ * the pane, and uses it to tell a paste or drop from another Mini pane from one that came from outside Mini.
+ */
+export type SeamLiftedVia = "copy" | "drag";
+export interface SeamLifted { via: SeamLiftedVia; ended?: true }
+
+export const SEAM_LIFTED_VIAS: readonly SeamLiftedVia[] = ["copy", "drag"];
+
+/** The message's fields, or null when `via` is not one of the two. `ended` counts only as `true` on a drag; any other field is dropped. */
+export function parseSeamLifted(raw: unknown): { via: SeamLiftedVia; ended: boolean } | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  const via = SEAM_LIFTED_VIAS.find((v) => v === r.via);
+  if (!via) return null;
+  return { via, ended: via === "drag" && r.ended === true };
+}
