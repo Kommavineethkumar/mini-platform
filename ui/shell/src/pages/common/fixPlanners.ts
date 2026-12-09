@@ -19,6 +19,11 @@
 //    the provider refused (the host's `upstream_error` with `detail.status` 401 or 403 and `detail.provider`). Fix: route
 //    those tasks to another provider that is set up, when there is one. Undo routes them back. No key is asked for or shown.
 //
+// Fourth step: a fix that changes several things (two or more routes) lists them as `parts`, each with a tick on the card, and
+// apply and undo take the ticked keys. Its `trial` tries the ticked changes on a copy: the routing as the host has it now,
+// cloned in memory, with only those changes made, then the same check that found the failure, change by change. Nothing
+// real changes until Fix it. Every fix says how long Undo stays (`undoFor`, the design's ladder: 10 minutes for a setting).
+//
 // Four of the design's states get no staged fix, only truthful words (`failureNote`, drawn by ErrorState):
 //  - Rate limited (STA-18): a portal 429 (errors.ts `portalSlowDown` words, with the portal's Retry-After). Nothing to change:
 //    ErrorState counts the wait down and tries the read once it is over, so "Mini will try again in 12 seconds" is true.
@@ -45,6 +50,25 @@ export interface FixError {
   detail?: unknown;
 }
 
+/** One change of a fix that changes several things: "− label: from" then "+ label: to". Each has a tick on the card. */
+export interface FixPart {
+  key: string;
+  label: string;
+  from: string;
+  to: string;
+}
+
+/** What trying the ticked changes on a copy showed: for each ticked change whether it would work, and one sentence. */
+export interface TrialResult {
+  /** Every ticked change would work, so Fix it may run them for real. */
+  pass: boolean;
+  parts: { key: string; pass: boolean; note: string }[];
+  said: string;
+}
+
+/** How long Undo stays on the card after a fix ran, unless the planner says otherwise (the design's ladder: settings, 10 minutes). */
+export const UNDO_HORIZON_MS = 10 * 60_000;
+
 /** A fix Mini has staged. Nothing runs until apply(). */
 export interface StagedFix {
   /** Stable for the same error and the same plan, so a card keeps its state across renders. */
@@ -55,8 +79,41 @@ export interface StagedFix {
   diff: string[];
   /** The result, in one sentence, once it ran. */
   done: string;
-  apply(): Promise<void>;
-  undo(): Promise<void>;
+  /** Given when the fix changes several things (two or more): each change gets a tick, and apply and undo take the ticked keys. */
+  parts?: readonly FixPart[];
+  /** The result for only some of the parts, once they ran. */
+  doneFor?(picked: readonly string[]): string;
+  /** Try the ticked changes on a copy (nothing real changes) and run the check that failed on it again. */
+  trial?(picked: readonly string[]): Promise<TrialResult>;
+  /** How long Undo stays available after apply, in milliseconds (default UNDO_HORIZON_MS); 0 when it cannot be undone. */
+  undoFor?: number;
+  /** Run the fix; with `picked`, only those parts. */
+  apply(picked?: readonly string[]): Promise<void>;
+  /** Put back what apply changed; with `picked`, only those parts (the ones that ran). */
+  undo(picked?: readonly string[]): Promise<void>;
+}
+
+/** "10 minutes", "30 seconds", "1 hour": a horizon in words. */
+export function horizonWords(ms: number): string {
+  const unit = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
+  if (ms >= 3_600_000 && ms % 3_600_000 === 0) return unit(ms / 3_600_000, "hour");
+  if (ms >= 60_000) return unit(Math.round(ms / 60_000), "minute");
+  return unit(Math.max(1, Math.round(ms / 1000)), "second");
+}
+
+const listWords = (t: readonly string[]) => (t.length === 1 ? t[0] : `${t.slice(0, -1).join(", ")} and ${t[t.length - 1]}`);
+
+/** The parts named by `picked`, or all of them when none are named. */
+const pickedOf = <T extends { key: string }>(all: readonly T[], picked?: readonly string[]) => (picked ? all.filter((x) => picked.includes(x.key)) : all);
+
+/** The trial's sentence: how many ticked changes would work, and what is left out. */
+function trialSaid(what: string, results: { pass: boolean }[], left: number): string {
+  const bad = results.filter((r) => !r.pass).length;
+  const head = bad === 0
+    ? `Tried on a copy of your ${what}: ${results.length === 1 ? "the ticked change works" : `all ${results.length} ticked changes work`}.`
+    : `Tried on a copy of your ${what}: ${bad === results.length ? (bad === 1 ? "the ticked change still fails" : "the ticked changes still fail") : `${bad} of ${results.length} ticked changes still fail`}.`;
+  const tail = left ? ` ${left === 1 ? "The change you left out stays as it is and still fails" : `The ${left} changes you left out stay as they are and still fail`} when ${left === 1 ? "it runs" : "they run"}.` : "";
+  return head + tail;
 }
 
 /** Codes where someone else decides (a rule, a policy, a sign-in, a grant): never staged over. */
@@ -75,6 +132,8 @@ export interface RoutingFixContext {
   inOrg: boolean;
   /** Read the routing as it is now, change it, save it. */
   update(change: (current: Record<string, string>) => Record<string, string>): Promise<void>;
+  /** Read the routing as it is now, for a try on a copy (defaults to `routing`). */
+  read?(): Promise<Record<string, string>>;
 }
 
 /** Routes the host cannot honour: a bare model no provider offers, or "<provider>/<model>" whose provider is gone. */
@@ -113,6 +172,13 @@ function planRouting(err: FixError, ctx: RoutingFixContext): StagedFix | undefin
   if (named) stale = stale.filter((s) => s.value.startsWith(`${named}/`));
   if (!stale.length) return undefined;
   const before = Object.fromEntries(stale.map((s) => [s.key, s.value]));
+  const pick = (picked?: readonly string[]) => Object.entries(before).filter(([k]) => !picked || picked.includes(k));
+  const sendBack = (cur: Record<string, string>, picked?: readonly string[]) => {
+    const next = { ...cur };
+    for (const [k, v] of pick(picked)) if (next[k] === v) delete next[k];
+    return next;
+  };
+  const parts: FixPart[] = stale.map((s) => ({ key: s.key, label: routeTitle(s.key), from: s.value, to: DEFAULT_ROUTE }));
   return {
     id: `models.routing:${stale.map((s) => `${s.key}=${s.value}`).join(",")}`,
     summary: stale.length === 1
@@ -120,14 +186,28 @@ function planRouting(err: FixError, ctx: RoutingFixContext): StagedFix | undefin
       : `Send these ${stale.length} tasks back to the provider default. Your providers and keys are not touched.`,
     diff: stale.flatMap((s) => [`− ${routeTitle(s.key)}: ${s.value}`, `+ ${routeTitle(s.key)}: ${DEFAULT_ROUTE}`]),
     done: stale.length === 1 ? `${routeTitle(stale[0].key)} now uses the provider default.` : "These tasks now use the provider default.",
-    apply: () => ctx.update((cur) => {
+    ...(parts.length > 1 ? {
+      parts,
+      doneFor: (picked: readonly string[]) => {
+        const keys = pickedOf(parts, picked);
+        return keys.length === parts.length ? "These tasks now use the provider default."
+          : `Sent ${listWords(keys.map((p) => p.label))} back to the provider default. The others are as they were.`;
+      },
+      // The copy: the routing as the host has it now, with only the ticked routes sent back, then the page's own check again.
+      trial: async (picked: readonly string[]) => {
+        const copy = sendBack(ctx.read ? await ctx.read() : { ...ctx.routing }, picked);
+        const still = new Set(staleRoutes({ routing: copy, providers: ctx.providers, registrations: ctx.registrations }).map((s) => s.key));
+        const results = pickedOf(parts, picked).map((p) => still.has(p.key)
+          ? { key: p.key, pass: false, note: `${p.label} is still routed to “${copy[p.key]}”, which no connected provider offers.` }
+          : { key: p.key, pass: true, note: copy[p.key] ? `${p.label} was changed since to “${copy[p.key]}”, which a provider offers, so it is left as it is.` : `${p.label} would use the provider default, which a connected provider answers.` });
+        return { pass: results.length > 0 && results.every((r) => r.pass), parts: results, said: trialSaid("routing", results, parts.length - results.length) };
+      },
+    } : {}),
+    undoFor: UNDO_HORIZON_MS,
+    apply: (picked) => ctx.update((cur) => sendBack(cur, picked)),
+    undo: (picked) => ctx.update((cur) => {
       const next = { ...cur };
-      for (const [k, v] of Object.entries(before)) if (next[k] === v) delete next[k];
-      return next;
-    }),
-    undo: () => ctx.update((cur) => {
-      const next = { ...cur };
-      for (const [k, v] of Object.entries(before)) if (next[k] === undefined) next[k] = v; // a route set since stays
+      for (const [k, v] of pick(picked)) if (next[k] === undefined) next[k] = v; // a route set since stays
       return next;
     }),
   };
@@ -159,6 +239,7 @@ function planMcpOff(err: FixError, ctx: McpFixContext): StagedFix | undefined {
     summary: `Turn ${s.name} off, so the agent stops trying to start it. Its settings and your OK are kept.`,
     diff: [`− ${s.name}: On`, `+ ${s.name}: Off`],
     done: `${s.name} is off. Turn it on again once what it needs is in place.`,
+    undoFor: UNDO_HORIZON_MS,
     apply: async () => { await ctx.setEnabled(s.name, false); },
     undo: async () => { await ctx.setEnabled(s.name, true); },
   };
@@ -210,6 +291,7 @@ function planAppSetting(err: FixError, ctx: AppSettingFixContext): StagedFix | u
     summary: `Put ${d.title} back to “${to}”, its default. Your other settings stay as they are.`,
     diff: [`− ${d.title}: ${shown(from)}`, `+ ${d.title}: ${to}`],
     done: `${d.title} is “${to}” in the form. Nothing is saved until you press Save.`,
+    undoFor: UNDO_HORIZON_MS,
     apply: async () => { ctx.setValue(d.key, to); },
     undo: async () => { ctx.setValue(d.key, from); },
   };
@@ -227,6 +309,8 @@ export interface ModelKeyFixContext {
   inOrg: boolean;
   /** Read the routing as it is now, change it, save it. */
   update(change: (current: Record<string, string>) => Record<string, string>): Promise<void>;
+  /** Read the routing as it is now, for a try on a copy (defaults to `routing`). */
+  read?(): Promise<Record<string, string>>;
 }
 
 /** A provider the host refuses to call for want of a key: Anthropic or OpenAI with no vault item and no environment key. */
@@ -301,19 +385,44 @@ function planModelKey(err: FixError, ctx: ModelKeyFixContext): StagedFix | undef
   const before = Object.fromEntries(routes.map((r) => [r.key, r.value]));
   const from = providerLabel(broken, ctx.providers), via = providerLabel(other, ctx.providers);
   const one = routes.length === 1;
+  const pick = (picked?: readonly string[]) => Object.entries(before).filter(([k]) => !picked || picked.includes(k));
+  const move = (cur: Record<string, string>, picked?: readonly string[]) => {
+    const next = { ...cur };
+    for (const [k, v] of pick(picked)) if (next[k] === v) next[k] = to; // a route changed since stays
+    return next;
+  };
+  const parts: FixPart[] = routes.map((r) => ({ key: r.key, label: routeTitle(r.key), from: `${r.value} (${from})`, to: `${model} (${via})` }));
   return {
     id: `models.key:${broken.id}:${routes.map((r) => `${r.key}=${r.value}`).join(",")}>${to}`,
     summary: `Use ${via} for ${one ? routeTitle(routes[0].key) : `these ${routes.length} tasks`} until ${from} has a working key. Your keys are not touched.`,
     diff: routes.flatMap((r) => [`− ${routeTitle(r.key)}: ${r.value} (${from})`, `+ ${routeTitle(r.key)}: ${model} (${via})`]),
     done: one ? `${routeTitle(routes[0].key)} now uses ${model} on ${via}.` : `These tasks now use ${model} on ${via}.`,
-    apply: () => ctx.update((cur) => {
+    ...(parts.length > 1 ? {
+      parts,
+      doneFor: (picked: readonly string[]) => {
+        const keys = pickedOf(parts, picked);
+        return keys.length === parts.length ? `These tasks now use ${model} on ${via}.`
+          : `Moved ${listWords(keys.map((p) => p.label))} to ${model} on ${via}. The others still go to ${from}.`;
+      },
+      // The copy: the routing as the host has it now with only the ticked tasks moved; each must then reach a provider with a key.
+      trial: async (picked: readonly string[]) => {
+        const copy = move(ctx.read ? await ctx.read() : { ...ctx.routing }, picked);
+        const results = pickedOf(parts, picked).map((p) => {
+          const v = copy[p.key];
+          const at = v ? routeProvider(v, ctx.providers) : undefined;
+          if (!at || keyless(at) || !canServe(at)) {
+            return { key: p.key, pass: false, note: v ? `${p.label} would still go to ${at ? providerLabel(at, ctx.providers) : `“${v}”`}, which cannot answer it.` : `${p.label} has no route on the copy.` };
+          }
+          return { key: p.key, pass: true, note: v === to ? `${p.label} would go to ${model} on ${via}, which is set up.` : `${p.label} was changed since to “${v}”, which is set up, so it is left as it is.` };
+        });
+        return { pass: results.length > 0 && results.every((r) => r.pass), parts: results, said: trialSaid("routing", results, parts.length - results.length) };
+      },
+    } : {}),
+    undoFor: UNDO_HORIZON_MS,
+    apply: (picked) => ctx.update((cur) => move(cur, picked)),
+    undo: (picked) => ctx.update((cur) => {
       const next = { ...cur };
-      for (const [k, v] of Object.entries(before)) if (next[k] === v) next[k] = to; // a route changed since stays
-      return next;
-    }),
-    undo: () => ctx.update((cur) => {
-      const next = { ...cur };
-      for (const [k, v] of Object.entries(before)) if (next[k] === to) next[k] = v;
+      for (const [k, v] of pick(picked)) if (next[k] === to) next[k] = v;
       return next;
     }),
   };
