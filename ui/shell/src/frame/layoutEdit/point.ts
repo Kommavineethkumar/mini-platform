@@ -1,0 +1,113 @@
+// "Change it by pointing" (docs/design/mini-vision/settings.html#point): the mode's state and the DOM reads it needs. The person points
+// at a part of Mini (the parts are the shell regions the part registry names), sees what it is, and gets the Settings rows that style
+// it. Behind the `labs.point` switch (state/labs.ts): with it off nothing here starts. PointOverlay.tsx draws it.
+import { signal } from "@preact/signals";
+import { labPoint } from "../../state/labs";
+import { phase as layoutEditPhase } from "../../state/layoutEdit";
+import { appById, isRuntimeWindow, layout, openCore } from "../../state/store";
+import { partFor, type Part, type PartSetting } from "./partRegistry";
+import { boxOf, labelOf, parentRegion, regionIdOf, regionOf, shellRegions } from "./shellRegions";
+
+export type PointPhase = "off" | "pointing" | "open";
+
+/** off, pointing (hover and Tab outline parts) or open (a part's settings are showing). */
+export const pointPhase = signal<PointPhase>("off");
+/** The part outlined now (hovered or reached with the keyboard), and the one whose settings are open. */
+export const pointTarget = signal<HTMLElement | null>(null);
+
+/** Whether pointing can start now: the lab is on, this is the main window and the layout editor is not up. */
+export const canPoint = (): boolean => labPoint.value && !isRuntimeWindow && layoutEditPhase.value === "off";
+
+/** Start pointing. False (and nothing changes) when it cannot start. */
+export function startPointing(): boolean {
+  if (!canPoint()) return false;
+  pointTarget.value = null;
+  pointPhase.value = "pointing";
+  return true;
+}
+
+export function stopPointing(): void {
+  pointPhase.value = "off";
+  pointTarget.value = null;
+}
+
+/** Show a part's settings. */
+export function openPart(el: HTMLElement): void {
+  if (pointPhase.peek() === "off") return;
+  pointTarget.value = el;
+  pointPhase.value = "open";
+}
+
+/** Close the popover and go on pointing, the part still outlined. */
+export function closePart(): void {
+  if (pointPhase.peek() === "open") pointPhase.value = "pointing";
+}
+
+/** The registered region for `el`: itself when the registry names it, else its nearest parent region that it names. */
+export function partElOf(el: Element | null): HTMLElement | null {
+  for (let r = regionOf(el); r; r = parentRegion(r)) if (partFor(regionIdOf(r))) return r;
+  return null;
+}
+
+const visible = (el: HTMLElement) => { const b = boxOf(el); return b.w > 0 && b.h > 0; };
+
+/** Every part on screen that can be pointed at, in reading order (top to bottom, then left to right; an outer part before its inner ones). */
+export function pointTargets(root: ParentNode = document): HTMLElement[] {
+  return shellRegions(root)
+    .filter((el) => !!partFor(regionIdOf(el)) && visible(el))
+    .map((el) => ({ el, b: boxOf(el) }))
+    .sort((a, b) => (Math.round(a.b.y) - Math.round(b.b.y)) || (Math.round(a.b.x) - Math.round(b.b.x)) || (b.b.w * b.b.h - a.b.w * a.b.h))
+    .map((t) => t.el);
+}
+
+/** The part under a point: the smallest one whose box holds it (the innermost, since parts nest). */
+export function targetAt(x: number, y: number, targets: readonly HTMLElement[] = pointTargets()): HTMLElement | null {
+  let best: HTMLElement | null = null;
+  let area = Infinity;
+  for (const el of targets) {
+    const b = boxOf(el);
+    if (x < b.x || x >= b.x + b.w || y < b.y || y >= b.y + b.h) continue;
+    if (b.w * b.h < area) { best = el; area = b.w * b.h; }
+  }
+  return best;
+}
+
+/** The next part from `cur` (wrapping), for Tab and the arrow keys. */
+export function stepTarget(targets: readonly HTMLElement[], cur: HTMLElement | null, dir: 1 | -1): HTMLElement | null {
+  if (!targets.length) return null;
+  const i = cur ? targets.indexOf(cur) : -1;
+  if (i < 0) return (dir > 0 ? targets[0] : targets[targets.length - 1]) ?? null;
+  return targets[(i + dir + targets.length) % targets.length] ?? null;
+}
+
+/** The registry entry for a part's element. */
+export const partOf = (el: HTMLElement): Part | undefined => partFor(regionIdOf(el));
+
+/** What to call a part: its region's label, with the app's name for a pane's own parts ("Pane header · Notes"). */
+export function partName(el: HTMLElement): string {
+  const own = el.getAttribute("data-mini-region-label") ? labelOf(el) : partOf(el)?.name ?? labelOf(el);
+  const paneId = el.closest<HTMLElement>(".pane[data-pane]")?.dataset.pane;
+  if (!paneId) return own;
+  const item = layout.value.items.find((i) => i.id === paneId);
+  const app = item ? appById.value.get(item.appId)?.manifest.name : undefined;
+  return app ? `${own} · ${app}` : own;
+}
+
+/**
+ * Open Settings on a part's row and light it. The page lights a row named in its route when it opens; when Settings is already open
+ * that does not run again, so the row is lit here too (SettingsUi's own focusSettingSoon, loaded with the Settings page's chunk).
+ */
+export function openSetting(s: Pick<PartSetting, "section" | "row">): void {
+  stopPointing();
+  openCore("settings", s.section, { section: s.section, row: s.row });
+  void import("../../pages/settings/SettingsUi").then((m) => { m.focusSettingSoon(s.row); }).catch(() => { /* the page lights it itself */ });
+}
+
+/** Open a Settings section with no row lit. */
+export function openSection(section: string): void {
+  stopPointing();
+  openCore("settings", section, { section });
+}
+
+/** Test hook. */
+export function resetPointForTests(): void { stopPointing(); }

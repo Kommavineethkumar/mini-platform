@@ -10,10 +10,11 @@ import { announce } from "./announce";
 import { MIN_PANE, applyWidths, columns, dockOf, resizePair, weights, type Mode } from "./layout";
 import {
   MAX_ROOMS, addMember, addRoom, arrangementSig, creditArrangement, deleteRoom, dismissSuggestion, emptyRooms, isRoomOnScreen, moveRoom, newRoomId, noteArrangement, orderedRooms,
-  parseRooms, putRoom, removeMember, renameRoom, restoreRoom, roomFromArrangement, roomLayout, serializeRooms, shouldSuggest, suggestionText, syncRoom, unpinRoom, viewAt, visitRoom,
+  kinEntries, kinGraph, kinAnnouncement, parseRooms, putRoom, removeMember, renameRoom, restoreRoom, roomFromArrangement, roomLayout, serializeRooms, shouldSuggest, suggestionText, syncRoom, unpinRoom, viewAt, visitRoom,
   snapWeight, zoomRoom, type PaneKey, type Room, type RoomOrigin, type RoomsState,
 } from "./rooms";
 import { bundleEnv, suggestName } from "./savedLayouts";
+import { labKin } from "./labs";
 import { appName, entries } from "./sidebar";
 import type { SbEntry } from "./sidebarModel";
 import { activeWorkspaceId, focusView, focusedId, itemTitle, layout, maxPanes, recordLayout, replaceLayout, setLayout, toast } from "./store";
@@ -49,6 +50,11 @@ export const currentRoomId = signal<string | null>(readCurrent(loadedWs));
 /** The rooms in list order. */
 export const rooms = computed(() => orderedRooms(roomsState.value.rooms));
 export const currentRoom = computed<Room | null>(() => roomsState.value.rooms.find((r) => r.id === currentRoomId.value) ?? null);
+/**
+ * The rows Rooms works from: the sidebar's rows, with the kin apps published (`from`) only while the Kin lab is on. With it
+ * off no row carries `from`, so nothing is drawn and nothing new is stored on a room.
+ */
+export const roomEntries = computed(() => kinEntries(entries.value, labKin.value) as SbEntry[]);
 /** "You keep opening Browser beside Editor." when a split is worth saving, else null. */
 export const suggestion = signal<string | null>(null);
 /** Set while `enterRoom` applies a room, so the transition is not autosaved into it (E5). */
@@ -114,7 +120,7 @@ export function saveCurrentRoom() {
   const l = layout.peek();
   // Never autosave an empty screen into a room (E6).
   if (!columns(l).length && !dockOf(l)) return;
-  commit(putRoom(roomsState.peek(), syncRoom(r, l, entries.peek(), live(), focusedId.peek())));
+  commit(putRoom(roomsState.peek(), syncRoom(r, l, roomEntries.peek(), live(), focusedId.peek())));
 }
 
 function settle() {
@@ -160,7 +166,7 @@ export function armRooms() {
   armed = true;
   effect(() => {
     // Re-arm on any change to what is on screen, the focus or the rows the panes hold.
-    void layout.value; void focusedId.value; void entries.value; void roomResizing.value;
+    void layout.value; void focusedId.value; void roomEntries.value; void roomResizing.value;
     clearTimeout(autoTimer);
     autoTimer = setTimeout(settle, SAVE_DELAY);
   });
@@ -224,7 +230,7 @@ export function saveAsRoom(o: { name?: string; origin?: RoomOrigin; stack?: stri
   const l = layout.peek();
   const taken = s.rooms.map((r) => r.name);
   const name = o.name?.trim() || suggestName(l, maxPanes.peek() as Mode, (i) => itemTitle(i).app, true, taken) || "Room";
-  const room = roomFromArrangement(l, entries.peek(), live(), { id: newRoomId(), name, origin: o.origin ?? "save", focusedId: focusedId.peek(), stack: o.stack });
+  const room = roomFromArrangement(l, roomEntries.peek(), live(), { id: newRoomId(), name, origin: o.origin ?? "save", focusedId: focusedId.peek(), stack: o.stack });
   batch(() => { commit(addRoom(s, room)); setCurrent(room.id); suggestion.value = null; });
   announce(`Saved ${room.name} as a room`);
   return room;
@@ -337,11 +343,33 @@ export function stepRoom(dir: 1 | -1): boolean {
   return enterRoom(next.id);
 }
 
+// ---------------------------------------------------------------- Kin: show a tab's thread (spec 3.8)
+
+/** The row (`keyOf`) whose kin is shown, or null. Looking changes nothing. */
+export const kinShown = signal<string | null>(null);
+/** Show the kin of a row, or put everything back when it is already shown. Does nothing with the Kin lab off. */
+export function toggleKin(key: string): boolean {
+  if (!labKin.peek()) return false;
+  if (kinShown.peek() === key) { hideKin(); return false; }
+  const list = kinGraph(roomEntries.peek(), roomsState.peek().rooms).of(key);
+  if (!list.length) { announce("No related tabs"); return false; }
+  kinShown.value = key;
+  announce(kinAnnouncement(list));
+  return true;
+}
+export function hideKin() {
+  if (kinShown.peek() === null) return;
+  kinShown.value = null;
+  announce("Showing all tabs");
+}
+// Turning the lab off puts everything back.
+effect(() => { if (!labKin.value) kinShown.value = null; });
+
 /** Tests only: forget timers and state between cases. */
 export function __resetRoomsForTests(ws = activeWorkspaceId.peek()) {
   armRooms();
   clearTimeout(writeTimer); writeTimer = undefined;
   clearTimeout(autoTimer); autoTimer = undefined;
   applying = false; lastSig = ""; lastSigAt = 0; loadedWs = ws;
-  batch(() => { roomsState.value = read(ws); currentRoomId.value = readCurrent(ws); suggestion.value = null; roomResizing.value = false; });
+  batch(() => { roomsState.value = read(ws); currentRoomId.value = readCurrent(ws); suggestion.value = null; roomResizing.value = false; kinShown.value = null; });
 }

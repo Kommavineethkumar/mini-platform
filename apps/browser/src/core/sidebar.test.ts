@@ -263,3 +263,41 @@ it("omits non-host sidebar URLs (e.g. data: or whitespace) so publish never fail
   const entry = buildEntries(s, { now: 1000 })[0];
   expect(entry.url).toBeUndefined();
 });
+
+describe("kin: the opener as `from` (CONTRACT § 3.4, ROOMS-SPEC.md 3.8)", () => {
+  it("a tab opened from another tab publishes from: opened with the opener's id", () => {
+    const s = open(open(emptyTabs(), "a", {}, 1000), "b", { parentId: "a", activate: false }, 2000);
+    const e = Object.fromEntries(buildEntries(s, { now: 3000 }).map((x) => [x.id, x]));
+    expect(e.b!.from).toEqual([{ rel: "opened", id: "a" }]);
+    expect(e.a!.from).toBeUndefined(); // opened by the person, not from a tab
+    expect(JSON.stringify(e.b!.from)).not.toMatch(/a\.example|Title a/); // ids only
+  });
+
+  it("an agent's new tab opened from a tab says so too", () => {
+    const s = open(open(emptyTabs(), "a"), "b", { parentId: "a", agent: true, activate: false });
+    expect(buildEntries(s, { now: 1 }).find((x) => x.id === "b")!.from).toEqual([{ rel: "opened", id: "a" }]);
+  });
+
+  it("never for a private tab, and never towards one", () => {
+    let s = open(open(emptyTabs(), "a"), "p", { parentId: "a", private: true });
+    expect(buildEntries(s, { now: 1 }).find((x) => x.id === "p")!.from).toBeUndefined();
+    s = open(open(emptyTabs(), "q", { private: true }), "b", { parentId: "q" });
+    expect(buildEntries(s, { now: 1 }).find((x) => x.id === "b")!.from).toBeUndefined();
+  });
+
+  it("no link once the opener is closed, or for a self-parent", () => {
+    let s = open(open(emptyTabs(), "a"), "b", { parentId: "a" });
+    s = r(s, { type: "close", id: "a" } as TabAction);
+    expect(buildEntries(s, { now: 1 }).find((x) => x.id === "b")!.from).toBeUndefined();
+    s = open(emptyTabs(), "c", { parentId: "c" });
+    expect(buildEntries(s, { now: 1 })[0]!.from).toBeUndefined();
+  });
+
+  it("the link reaches the host with the entry, and the headless wake-up keeps it", () => {
+    const s = open(open(emptyTabs(), "a"), "b", { parentId: "a" });
+    const first = diffEntries(new Map(), buildEntries(s, { now: 1 }));
+    expect(first.upsert.find((x) => x.id === "b")!.from).toEqual([{ rel: "opened", id: "a" }]);
+    expect(diffEntries(first.json, buildEntries(s, { now: 1 })).upsert).toEqual([]); // stable: no re-send
+    expect(wakeEntries(s, [], ["b"], 1)[0]!.from).toEqual([{ rel: "opened", id: "a" }]);
+  });
+});

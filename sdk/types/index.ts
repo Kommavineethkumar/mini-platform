@@ -587,6 +587,7 @@ export interface MetricsSnapshot {
 export interface MetricsHistory { intervalMs: number; capacity: number; samples: { t: number; cpu: number; rssBytes: number; g: Record<string, [number, number]> }[] }
 
 export type { SidebarEntry, SidebarEntryKind } from "./sidebar";
+export { KIN_RELS, MAX_KIN_LINKS, checkEntryKin, type KinCheck, type KinLink, type KinRel } from "./sidebar"; // Kin: where an entry came from (ROOMS-SPEC.md 3.8)
 export type { EngineActionRequest, EngineActionResult, BrowserTabDrag, TabDragState } from "./ui";
 
 /** host.process run/start: arguments are passed directly, without a shell. */

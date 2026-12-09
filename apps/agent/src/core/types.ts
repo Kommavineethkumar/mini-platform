@@ -1785,3 +1785,14 @@ export interface BotPastChat extends BotPastChatSummary {
  */
 export type StartFreshRefusal = "not_found" | "not_a_bot" | "empty" | "running" | "unsent" | "queued" | "deleting" | "full";
 export type StartFreshResult = { ok: true; past: BotPastChatSummary; conversation: Conversation } | { ok: false; reason: StartFreshRefusal };
+
+// ---------------------------------------------------------------- Labs: Stain (core/stain.ts)
+
+export interface RunOptions {
+  /** Labs (off by default, app setting `labsStain`): text read from web pages keeps its site, and a call that would send it says so. */
+  labsStain?: boolean;
+}
+export interface Step {
+  /** Labs (Stain): this call would send text read from a web page out of Mini. Set before the call; the host's request for it is `request`. */
+  stain?: import("./stain").StainFlag;
+}

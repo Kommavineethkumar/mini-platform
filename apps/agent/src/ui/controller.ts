@@ -428,6 +428,7 @@ export class Controller {
       provider: pm.provider,
       model: pm.model,
       research: this.state.research,
+      labsStain: cfg.labsStain,
       maxSteps: this.maxSteps(),
       thinking: this.state.thinking,
       contextWindow: windowFor(this.state.models, pm.provider, pm.model),

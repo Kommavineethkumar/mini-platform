@@ -3324,6 +3324,13 @@
       "title": "Keep weekly digests (days)",
       "description": "How long a weekly digest stays in memory. Daily digests are kept as long as a task you chose to keep.",
       "default": 365
+    },
+    {
+      "key": "labsStain",
+      "type": "boolean",
+      "title": "Labs: Stain",
+      "description": "Text read from web pages keeps a mark, and a request that would send it somewhere says so. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "roles": [

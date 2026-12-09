@@ -4,19 +4,22 @@
 // Under the rooms: what the current room holds, then the hallway (tabs in no room). The model is state/rooms.ts, the
 // store state/roomsStore.ts, the miniature Miniature.tsx. Styles: rooms.css.
 import "./rooms.css";
-import { useEffect, useState } from "preact/hooks";
+import { Fragment } from "preact";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { Icon, MenuItem, MenuSep, Popover, ago } from "@mini/kit";
 import { CORE, type Mode } from "../../state/layout";
 import { pageTitle } from "../../state/pages";
-import { hallway, paneKeyOf, roomFromArrangement, roomRows, LIST_ROWS, type PaneKey, type Room } from "../../state/rooms";
+import { labKin } from "../../state/labs";
+import { hallway, kinGraph, kinLabel, kinMarkLabel, paneKeyOf, roomFromArrangement, roomRows, LIST_ROWS, type KinGraph, type KinRelative, type PaneKey, type Room } from "../../state/rooms";
 import {
-  acceptSuggestion, armRooms, currentRoom, deleteRoomWithUndo, dismissRoomSuggestion, enterRoom, leaveRoom, moveEntryToHallway, moveEntryToRoom, placeRoom, renameRoomTo, roomFromStack, rooms,
-  saveAsRoom, suggestion, unplaceRoom,
+  acceptSuggestion, armRooms, currentRoom, deleteRoomWithUndo, dismissRoomSuggestion, enterRoom, hideKin, kinShown, leaveRoom, moveEntryToHallway, moveEntryToRoom, placeRoom, renameRoomTo,
+  roomEntries, roomFromStack, rooms, saveAsRoom, suggestion, toggleKin, unplaceRoom,
 } from "../../state/roomsStore";
-import { appName, entries, folded, toggleFold } from "../../state/sidebar";
+import { appName, folded, toggleFold } from "../../state/sidebar";
 import { keyOf, pilesOf, type SbEntry } from "../../state/sidebarModel";
 import type { PaneName } from "../../state/threadModel";
 import { focusedId, layout, maxPanes } from "../../state/store";
+import { sidebarCommand } from "./commands";
 import { endDrag, sbDrag } from "./dnd";
 import { Miniature, roomColor } from "./Miniature";
 import { EntryIcon, EntryRow, type MenuAt } from "./rows";
@@ -49,7 +52,7 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
   const cur = currentRoom.value;
   const list = rooms.value;
   const others = list.filter((r) => r.id !== cur?.id);
-  const live = entries.value;
+  const live = roomEntries.value;
   const l = layout.value;
   const maxCols = maxPanes.value as Mode;
   const cols = l.items.filter((i) => i.slot === "pane").length;
@@ -61,9 +64,59 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
   const [editing, setEditing] = useState<string | null>(null);
   const empty = !l.items.some((i) => i.slot === "pane" || i.slot === "dock");
 
-  const rowOf = (e: SbEntry, sibs: string, pane: PaneName | null = null) => (
-    <EntryRow key={keyOf(e)} node={{ entry: e, children: [] }} onMenu={onMenu} snooze pane={pane} sibs={sibs} />
-  );
+  // ---- Kin (lab): a small mark on rows that have kin, "Show kin" in the row menu and on K, the thread listed under the row
+  const kinOn = labKin.value;
+  const graph: KinGraph | null = kinOn ? kinGraph(live, list) : null;
+  const shownKey = graph && kinShown.value && live.some((e) => keyOf(e) === kinShown.value) ? kinShown.value : null;
+  const thread = shownKey && graph ? graph.of(shownKey) : [];
+  const kinBy = new Map(thread.map((r) => [r.key, r] as const));
+  const menuFor = (m: MenuAt) => {
+    const k = keyOf(m.e);
+    if (graph?.of(k).length) onMenu({ ...m, kin: { run: () => { toggleKin(k); }, shown: shownKey === k } });
+    else onMenu(m);
+  };
+  const drawn = new Set<string>();
+  const rowOf = (e: SbEntry, sibs: string, pane: PaneName | null = null) => {
+    const k = keyOf(e);
+    drawn.add(k);
+    const mine = graph ? graph.of(k) : [];
+    const rel = kinBy.get(k);
+    const mark = mine.length ? kinMarkLabel(mine) : "";
+    const meta = rel ? <span class="rm-kin-rel">{kinLabel(rel.rel, rel.dir)}</span>
+      : mine.length ? <span class="rm-kin-mark" title={mark} aria-hidden="true"><Icon name="branch" size={11} /></span> : undefined;
+    return (
+      <Fragment key={k}>
+        <EntryRow node={{ entry: e, children: [] }} onMenu={menuFor} snooze pane={pane} sibs={sibs} meta={meta}
+          metaLabel={rel ? kinLabel(rel.rel, rel.dir) : mark || undefined} dim={!!shownKey && shownKey !== k && !rel} />
+        {shownKey === k && <KinThread entry={e} list={thread} here={cur} />}
+      </Fragment>
+    );
+  };
+  // K on a focused row shows (or hides) its kin; Escape puts everything back. Listened to on the list itself, so the rows
+  // stay the shared EntryRow.
+  const bodyRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = bodyRef.current;
+    if (!el) return;
+    const onKey = (ev: KeyboardEvent) => {
+      if (!labKin.peek() || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+      const t = ev.target as HTMLElement;
+      if ((ev.key === "k" || ev.key === "K") && t.classList?.contains("sb-r")) {
+        const k = t.closest<HTMLElement>("[data-entry]")?.dataset.entry;
+        if (!k) return;
+        ev.preventDefault();
+        toggleKin(k);
+      } else if (ev.key === "Escape") {
+        const k = kinShown.peek();
+        if (!k) return;
+        ev.preventDefault();
+        hideKin();
+        focusRowOf(k);
+      }
+    };
+    el.addEventListener("keydown", onKey);
+    return () => el.removeEventListener("keydown", onKey);
+  }, []);
 
   // ---- the room you are in, or Loose
   const loose = !cur && !empty ? roomFromArrangement(l, live, { maxCols, now: 0 }, { id: "rm_loose000", name: "Loose", origin: "save", focusedId: fid }) : null;
@@ -128,7 +181,7 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
   const [hallOver, setHallOver] = useState(false);
 
   return (
-    <div class="rm-body">
+    <div class="rm-body" ref={bodyRef} data-kin={shownKey ? "" : undefined}>
       {sugg && !cur && (
         <div class="rm-suggest" role="group" aria-label="Suggestion">
           <span class="t">{sugg} Save as a room?</span>
@@ -171,6 +224,13 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
       {list.length > 0 && !empty && (
         <button type="button" class="rm-add" onClick={() => saveAsRoom()} aria-label="Save the panes on screen as a new room"><Icon name="plus" size={12} />Save as room</button>
       )}
+
+      {shownKey && (() => {
+        // Drawn after the lists above: when the row whose kin is shown is not among them (it moved to another room), the
+        // thread still shows, here.
+        const e = live.find((x) => keyOf(x) === shownKey);
+        return e && !drawn.has(shownKey) && !(hallOpen && hall.loose.some((x) => keyOf(x) === shownKey)) ? <KinThread entry={e} list={thread} here={cur} /> : null;
+      })()}
 
       <section class="rm-hall" aria-label="Hallway">
         <div class="rm-hall-head" data-over={hallOver ? "" : undefined}
@@ -240,5 +300,73 @@ function RenameField({ room, done }: { room: Room; done: () => void }) {
         else if (ev.key === "Escape") done();
       }}
       onBlur={(ev) => { renameRoomTo(room.id, (ev.currentTarget as HTMLInputElement).value); done(); }} />
+  );
+}
+
+/** Focus the row of an entry (after the thread under it closes). */
+function focusRowOf(k: string) {
+  requestAnimationFrame(() => document.querySelector<HTMLElement>(`.rm-body [data-entry="${CSS.escape(k)}"] .sb-r`)?.focus());
+}
+
+/** What a relative is called: its title, "A private tab" for a private row, "A closed tab" when nothing is known. */
+export function kinName(r: KinRelative): string {
+  return r.private ? "A private tab" : r.title ?? "A closed tab";
+}
+
+/**
+ * Kin of one row, listed under it: where it came from and what came from it, each with how it is related ("opened it",
+ * "opened from it"). Arrow keys move between them, Enter opens one that is still open, Escape puts everything back.
+ */
+function KinThread({ entry, list, here }: { entry: SbEntry; list: KinRelative[]; here: Room | null }) {
+  const ref = useRef<HTMLElement>(null);
+  const k = keyOf(entry);
+  useEffect(() => { ref.current?.querySelector<HTMLElement>(".rm-kin-item")?.focus(); }, [k]);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const onKey = (ev: KeyboardEvent) => {
+      const items = [...el.querySelectorAll<HTMLElement>(".rm-kin-item")];
+      const at = items.indexOf(document.activeElement as HTMLElement);
+      const go = (i: number) => { items[Math.max(0, Math.min(items.length - 1, i))]?.focus(); };
+      if (ev.key === "ArrowDown") { ev.preventDefault(); go(at + 1); }
+      else if (ev.key === "ArrowUp") { ev.preventDefault(); go(at - 1); }
+      else if (ev.key === "Home") { ev.preventDefault(); go(0); }
+      else if (ev.key === "End") { ev.preventDefault(); go(items.length - 1); }
+      else if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); hideKin(); focusRowOf(k); }
+    };
+    el.addEventListener("keydown", onKey);
+    return () => el.removeEventListener("keydown", onKey);
+  }, [k]);
+  const close = () => { hideKin(); focusRowOf(k); };
+  const opener = list.find((r) => r.dir === "from" && r.rel === "opened");
+  return (
+    <section class="rm-kin" aria-label={`Related to ${entry.title}`} ref={ref}>
+      <div class="rm-kin-head">
+        <Icon name="branch" size={12} />
+        <span class="t">{opener ? `Opened from ${kinName(opener)}` : `${list.length} related`}</span>
+        <button type="button" class="rm-ghost" onClick={close} aria-label="Done, show all tabs">Done</button>
+      </div>
+      <ul class="rm-kin-list" aria-label={`${list.length} related`}>
+        {list.map((r) => {
+          const label = kinLabel(r.rel, r.dir);
+          const closed = !r.entry;
+          const away = r.room && r.room.id !== here?.id ? r.room : null;
+          const extra = [closed ? "closed" : "", away ? `in ${away.name}` : ""].filter(Boolean);
+          return (
+            <li key={`${r.dir}:${r.key}`}>
+              <button type="button" class="rm-kin-item" aria-label={[kinName(r), label, ...extra].join(", ")} aria-disabled={closed || r.private ? "true" : undefined}
+                onClick={() => { if (r.entry && !r.private) void sidebarCommand(r.entry, "activate"); }}>
+                {r.entry && !r.private ? <EntryIcon e={r.entry} size={13} /> : <Icon name="branch" size={13} />}
+                <span class="w">
+                  <span class="t">{kinName(r)}</span>
+                  <span class="sb-meta">{[label, ...extra].join(" · ")}</span>
+                </span>
+                {away && <span class="rm-dot" style={{ background: roomColor(away) }} aria-hidden="true" />}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
   );
 }

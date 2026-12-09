@@ -1,0 +1,172 @@
+// @vitest-environment happy-dom
+// Kin in the Rooms sidebar (Rooms.tsx, ROOMS-SPEC.md 3.8): the kin mark, "Show kin" in the row menu and on K, the thread
+// listed under the row, and nothing at all while the Kin lab is off.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import type { ViewItem } from "../../state/layout";
+import { politeText } from "../../state/announce";
+import { labKin, resetLabsForTest } from "../../state/labs";
+import { __resetRoomsForTests, kinShown, roomsState, saveAsRoom } from "../../state/roomsStore";
+import { folded, sidebarEntries } from "../../state/sidebar";
+import type { SbEntry } from "../../state/sidebarModel";
+import { apps, focusedId, layout, winW } from "../../state/store";
+import { sidebarCommand } from "./commands";
+import { RoomsList } from "./Rooms";
+import { EntryMenu, type MenuAt } from "./rows";
+
+vi.mock("./commands", () => ({ sidebarCommand: vi.fn() }));
+const v = (id: string, appId = id): ViewItem => ({ id, appId, viewId: "main", slot: "pane" });
+const app = (id: string, name: string) => ({ id, enabled: true, scope: { kind: "local" }, manifest: { name, capabilities: [], views: [{ id: "main", title: name, slots: ["pane", "dock", "sidebar-panel"] }] } }) as never;
+const tab = (id: string, extra: Partial<SbEntry> = {}): SbEntry => ({ appId: "browser", id, kind: "tab", title: `Page ${id}`, openedAt: 1000, ...extra });
+const THREAD = [
+  tab("t1", { title: "Ring buffers", lastActiveAt: 5 }),
+  tab("t2", { title: "Durable queues", from: [{ rel: "opened", id: "t1" }], lastActiveAt: 4 }),
+  tab("t3", { title: "Back pressure", from: [{ rel: "opened", id: "t2" }], lastActiveAt: 3 }),
+  tab("t9", { title: "Lunch menu", lastActiveAt: 2 }),
+];
+
+let root: HTMLElement;
+let onMenu: ReturnType<typeof vi.fn>;
+beforeEach(() => {
+  root = document.createElement("div");
+  document.body.appendChild(root);
+  localStorage.clear();
+  sessionStorage.clear();
+  winW.value = 1400;
+  apps.value = [app("browser", "Browser"), app("editor", "Editor")];
+  sidebarEntries.value = THREAD;
+  folded.value = new Set();
+  layout.value = { mode: 2, items: [v("b", "browser"), v("e", "editor")] };
+  focusedId.value = "b";
+  resetLabsForTest();
+  __resetRoomsForTests("");
+  onMenu = vi.fn();
+  vi.mocked(sidebarCommand).mockClear();
+});
+afterEach(() => { act(() => render(null, root)); root.remove(); resetLabsForTest(); __resetRoomsForTests(""); });
+const draw = () => act(() => render(h(RoomsList, { onMenu }), root));
+const rowOf = (id: string) => root.querySelector<HTMLElement>(`[data-entry="browser\u001f${id}"]`)!;
+const btnOf = (id: string) => rowOf(id).querySelector<HTMLButtonElement>(".sb-r")!;
+const press = (el: Element, key: string) => act(() => { el.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true })); });
+const menuOf = (id: string): MenuAt => {
+  onMenu.mockClear();
+  act(() => { rowOf(id).dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: 10, clientY: 10 })); });
+  return onMenu.mock.calls.at(-1)![0] as MenuAt;
+};
+
+describe("Kin in Rooms, lab off", () => {
+  it("changes nothing: no mark, no menu item, K does nothing, nothing stored", () => {
+    draw();
+    expect(root.querySelector(".rm-kin-mark")).toBeNull();
+    expect(menuOf("t2").kin).toBeUndefined();
+    press(btnOf("t2"), "k");
+    expect(kinShown.value).toBeNull();
+    expect(root.querySelector(".rm-kin")).toBeNull();
+    layout.value = { mode: 2, items: [v("b", "browser"), v("e", "editor")] };
+    sidebarEntries.value = THREAD.map((e) => ({ ...e, ownerInstance: "b" }));
+    saveAsRoom({ name: "Research" });
+    expect(JSON.stringify(roomsState.value)).not.toContain("\"from\"");
+  });
+});
+
+describe("Kin in Rooms, lab on", () => {
+  beforeEach(() => { labKin.value = true; });
+
+  it("marks rows that have kin, and only those, with words in plain language", () => {
+    draw();
+    const marked = ["t1", "t2", "t3", "t9"].filter((id) => rowOf(id).querySelector(".rm-kin-mark"));
+    expect(marked).toEqual(["t1", "t2", "t3"]);
+    expect(rowOf("t2").querySelector(".rm-kin-mark")!.getAttribute("title")).toBe("Opened from Ring buffers, 2 related");
+    expect(btnOf("t2").getAttribute("aria-label")).toContain("Opened from Ring buffers");
+    expect(btnOf("t9").getAttribute("aria-label")).not.toContain("related");
+  });
+
+  it("offers Show kin in the row menu, and the menu draws it", () => {
+    draw();
+    expect(menuOf("t9").kin).toBeUndefined();
+    const m = menuOf("t2");
+    expect(m.kin).toMatchObject({ shown: false });
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    act(() => render(h(EntryMenu, { m, onClose: () => {}, onSnooze: () => {} }), host));
+    const item = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent?.includes("Show kin"));
+    expect(item).toBeTruthy();
+    act(() => item!.click());
+    expect(kinShown.value).toBe("browser\u001ft2");
+    act(() => render(null, host));
+    host.remove();
+  });
+
+  it("Show kin lists the thread under the row, labels relatives, dims the rest, and Escape puts it back", async () => {
+    draw();
+    act(() => { menuOf("t2").kin!.run(); });
+    await Promise.resolve();
+    expect(politeText.value).toBe("Showing 2 related: 1 opened it, 1 opened from it");
+    const panel = root.querySelector<HTMLElement>("section.rm-kin")!;
+    expect(panel.getAttribute("aria-label")).toBe("Related to Durable queues");
+    expect(rowOf("t2").nextElementSibling).toBe(panel); // inline, right under its row
+    expect(panel.querySelector(".rm-kin-head")!.textContent).toContain("Opened from Ring buffers");
+    const items = [...panel.querySelectorAll<HTMLButtonElement>(".rm-kin-item")];
+    expect(items.map((b) => b.getAttribute("aria-label"))).toEqual(["Ring buffers, opened it", "Back pressure, opened from it"]);
+    expect(rowOf("t1").querySelector(".rm-kin-rel")!.textContent).toBe("opened it");
+    expect(rowOf("t3").querySelector(".rm-kin-rel")!.textContent).toBe("opened from it");
+    expect(rowOf("t9").classList.contains("dim")).toBe(true);
+    expect(rowOf("t1").classList.contains("dim")).toBe(false);
+    expect(rowOf("t2").classList.contains("dim")).toBe(false);
+    expect(root.querySelector(".rm-body")!.hasAttribute("data-kin")).toBe(true);
+    // Arrow keys move through the thread; pressing one opens it; looking changed nothing.
+    items[0]!.focus();
+    press(items[0]!, "ArrowDown");
+    expect(document.activeElement).toBe(items[1]);
+    act(() => items[1]!.click());
+    expect(vi.mocked(sidebarCommand)).toHaveBeenCalledWith(expect.objectContaining({ id: "t3" }), "activate");
+    press(items[1]!, "Escape");
+    expect(kinShown.value).toBeNull();
+    expect(root.querySelector(".rm-kin")).toBeNull();
+    expect(root.querySelector(".sb-item.dim")).toBeNull();
+    expect(sidebarEntries.value).toBe(THREAD);
+  });
+
+  it("K on a focused row shows its kin and K again hides it; a row with none says so", async () => {
+    draw();
+    press(btnOf("t3"), "k");
+    expect(kinShown.value).toBe("browser\u001ft3");
+    expect(root.querySelectorAll(".rm-kin-item")).toHaveLength(1);
+    press(btnOf("t3"), "K");
+    expect(kinShown.value).toBeNull();
+    press(btnOf("t9"), "k");
+    expect(kinShown.value).toBeNull();
+    await Promise.resolve();
+    expect(politeText.value).toBe("No related tabs");
+  });
+
+  it("a closed opener stays in the thread, and a private one is never named", () => {
+    sidebarEntries.value = [tab("t2", { from: [{ rel: "opened", id: "gone" }] }), tab("p", { private: true, title: "Private tab" }), tab("t4", { from: [{ rel: "opened", id: "p" }] })];
+    draw();
+    act(() => { menuOf("t2").kin!.run(); });
+    expect(root.querySelector(".rm-kin-item")!.getAttribute("aria-label")).toBe("A closed tab, opened it, closed");
+    expect(root.querySelector(".rm-kin-item")!.getAttribute("aria-disabled")).toBe("true");
+    // The link towards a private row is dropped before it reaches Rooms.
+    expect(rowOf("t4").querySelector(".rm-kin-mark")).toBeNull();
+    expect(menuOf("t4").kin).toBeUndefined();
+  });
+
+  it("turning the lab off takes the thread and the marks away", () => {
+    draw();
+    act(() => { menuOf("t2").kin!.run(); });
+    expect(root.querySelector(".rm-kin")).not.toBeNull();
+    act(() => { labKin.value = false; });
+    draw();
+    expect(kinShown.value).toBeNull();
+    expect(root.querySelector(".rm-kin")).toBeNull();
+    expect(root.querySelector(".rm-kin-mark")).toBeNull();
+  });
+
+  it("stores the opener on the room's copy of a tab", () => {
+    sidebarEntries.value = THREAD.map((e) => ({ ...e, ownerInstance: "b" }));
+    saveAsRoom({ name: "Research" });
+    const refs = Object.values(roomsState.value.rooms[0]!.tabs).flatMap((t) => [t!.active, ...t!.recent]);
+    expect(refs.find((r) => r?.id === "t2")?.from?.[0]).toMatchObject({ rel: "opened", from: { appId: "browser", id: "t1" } });
+  });
+});

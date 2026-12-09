@@ -1,0 +1,42 @@
+// Kin links on sidebar entries: the `from` field of CONTRACT § 3.4 and ROOMS-SPEC.md 3.8.
+// The cases are shared: the host's entry check is meant to run the same sdk/js/contract/sidebar-kin.cases.json.
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { KIN_RELS, MAX_KIN_LINKS, checkEntryKin, type KinCheck, type KinLink, type SidebarEntry } from "@mini/types";
+
+type Case = { name: string; entry: unknown; expect: KinCheck };
+const doc = JSON.parse(readFileSync(new URL("../contract/sidebar-kin.cases.json", import.meta.url), "utf8")) as { cases: Case[] };
+
+describe("sidebar entry kin: the shared cases", () => {
+  it("has the whole table", () => expect(doc.cases.length).toBeGreaterThanOrEqual(20));
+  for (const c of doc.cases) {
+    it(c.name, () => {
+      const got = checkEntryKin(c.entry);
+      if (c.expect.ok) expect(got).toEqual(c.expect);
+      else {
+        expect(got.ok).toBe(false);
+        expect(got.ok === false && got.error.length > 0).toBe(true);
+      }
+    });
+  }
+});
+
+describe("sidebar entry kin: the type", () => {
+  it("old entries without from type-check and validate", () => {
+    const old: SidebarEntry = { id: "a", kind: "tab", title: "A", parentId: "z" };
+    expect(checkEntryKin(old)).toEqual({ ok: true });
+  });
+  it("a published opened link round-trips through JSON", () => {
+    const link: KinLink = { rel: "opened", id: "t1" };
+    const e: SidebarEntry = { id: "t2", kind: "tab", title: "B", from: [link] };
+    expect(checkEntryKin(JSON.parse(JSON.stringify(e)))).toEqual({ ok: true, from: [link] });
+  });
+  it("knows the three relations of v1 and the cap of three", () => {
+    expect([...KIN_RELS]).toEqual(["opened", "found", "cites"]);
+    expect(MAX_KIN_LINKS).toBe(3);
+  });
+  it("refuses something that is not an entry", () => {
+    expect(checkEntryKin(null).ok).toBe(false);
+    expect(checkEntryKin([]).ok).toBe(false);
+  });
+});

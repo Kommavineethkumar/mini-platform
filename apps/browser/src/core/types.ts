@@ -73,6 +73,8 @@ export interface Settings {
   tabStrip: TabStripMode;
   /** Ask before a site rule ("Always open in Chromium") opens a tab in another engine. */
   askBeforeEngineSwitch: boolean;
+  /** Labs, Visible hands (core/hands.ts): press the agent's cursor to pause the run, and a short trail of its last targets. Off by default. */
+  labsHands: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -83,6 +85,7 @@ export const DEFAULT_SETTINGS: Settings = {
   blockThirdPartyCookies: true,
   tabStrip: "auto",
   askBeforeEngineSwitch: true,
+  labsHands: false,
 };
 
 export const KV = {

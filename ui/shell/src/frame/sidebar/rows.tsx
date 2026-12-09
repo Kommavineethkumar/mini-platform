@@ -65,7 +65,11 @@ function Meta({ e }: { e: SbEntry }) {
   );
 }
 
-export interface MenuAt { e: SbEntry; x: number; y: number; snooze?: boolean }
+export interface MenuAt {
+  e: SbEntry; x: number; y: number; snooze?: boolean;
+  /** Rooms with the Kin lab on, for a row that has kin: the menu offers "Show kin" (or "Hide kin" when it is shown). */
+  kin?: { run: () => void; shown?: boolean };
+}
 
 /** An entry row: a button (activate), hover buttons (snooze, close) and its children (lineage). */
 export function EntryRow({ node, level = 0, onMenu, snooze, meta, metaLabel, dim, back, pane, sibs = "root" }: { node: Node; level?: number; onMenu: (m: MenuAt) => void; snooze?: boolean; meta?: ComponentChildren; metaLabel?: string; dim?: boolean; /** Thread: the row's app is not open or on screen, so it steps back (`data-back`: lower contrast, never hidden). */ back?: boolean; /** Thread: the pane that holds this row, when two or more panes are open. */ pane?: PaneName | null; /** The list this row reorders within (Alt+↑ / Alt+↓). */ sibs?: string }) {
@@ -144,9 +148,11 @@ export function SnoozeMenu({ e, x, y, onClose }: { e: SbEntry; x: number; y: num
 export function EntryMenu({ m, onClose, onSnooze, snooze }: { m: MenuAt; onClose: () => void; onSnooze: (m: MenuAt) => void; snooze?: boolean }) {
   const e = m.e;
   const acts = e.actions ?? [];
+  const kin = m.kin;
   return (
     <Popover x={m.x} y={m.y} width={220} onClose={onClose} label={e.title}>
       <MenuItem icon="popout" onClick={() => { onClose(); void sidebarCommand(e, "activate"); }}>Open</MenuItem>
+      {kin && <MenuItem icon="branch" shortcut="K" onClick={() => { onClose(); kin.run(); }}>{kin.shown ? "Hide kin" : "Show kin"}</MenuItem>}
       {acts.length > 0 && <MenuSep />}
       {acts.map((a) => <MenuItem key={a.id} danger={a.destructive} onClick={() => { onClose(); void sidebarCommand(e, "action", { action: a.id }); }}>{a.label}</MenuItem>)}
       {(snooze || e.kind === "tab") && <><MenuSep /><MenuItem icon="clock" onClick={() => { onClose(); onSnooze({ ...m, snooze: true }); }}>Snooze…</MenuItem></>}
