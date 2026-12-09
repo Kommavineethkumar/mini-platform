@@ -130,6 +130,27 @@ describe("suggestionRows", () => {
     const first = must(out[0]);
     expect(typeof first.complete === "string" || first.complete === undefined).toBe(true);
     expect("score" in first).toBe(false);
+    expect("note" in first).toBe(false);
+  });
+
+  it("gives a row the note it wears, and only that row", () => {
+    const rows: Suggestion[] = [
+      { kind: "history", title: "Ledger", url: "https://tide.example/ledger", label: "History", score: 50 },
+      { kind: "search", title: "ledger", url: "https://search.example/?q=ledger", label: "Search the web", score: 1 },
+    ];
+    const out = suggestionRows("led", rows, new Map([[0, { text: "2 changes since Tue", title: "Changed since Tue: 2 paragraphs added. Enter opens the page at the change." }]]));
+    expect(must(out[0]).note).toEqual({ text: "2 changes since Tue", title: "Changed since Tue: 2 paragraphs added. Enter opens the page at the change." });
+    expect("note" in must(out[1])).toBe(false);
+    expect(out.some((r) => "enter" in r)).toBe(false);
+  });
+
+  it("marks the one row a plain Enter opens", () => {
+    const rows: Suggestion[] = [
+      { kind: "history", title: "Tide ledger", url: "https://tide.example/ledger", label: "History", score: 50, top: true },
+      { kind: "search", title: "ledger", url: "https://search.example/?q=ledger", label: "Search the web", score: 1 },
+    ];
+    expect(suggestionRows("ledger", rows, undefined, rows[1]).map((r) => r.enter)).toEqual([undefined, true]);
+    expect(suggestionRows("tide", rows, undefined, rows[0]).map((r) => r.enter)).toEqual([true, undefined]);
   });
 });
 

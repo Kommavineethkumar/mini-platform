@@ -87,6 +87,20 @@ describe("parseSuggestions", () => {
     expect(parseSuggestions({ rows: [{ kind: "tab" }, 5, null, { kind: "tab", title: "T", url: "u", label: "Open tab", tabId: "t1", top: true }] })).toEqual([{ kind: "tab", title: "T", url: "u", label: "Open tab", top: true, tabId: "t1" }]);
     expect(parseSuggestions(null)).toEqual([]);
   });
+
+  it("keeps a row's note when it has words, and drops one that does not", () => {
+    const row = { kind: "history", title: "T", url: "u", label: "History" };
+    expect(parseSuggestions({ rows: [{ ...row, note: { text: "2 changes since Tue", title: "Changed since Tue: 2 paragraphs added." } }] })[0]?.note).toEqual({ text: "2 changes since Tue", title: "Changed since Tue: 2 paragraphs added." });
+    expect(parseSuggestions({ rows: [{ ...row, note: { text: "1 change since 09:41" } }] })[0]?.note).toEqual({ text: "1 change since 09:41", title: "1 change since 09:41" });
+    for (const note of [{ text: "" }, { title: "only a title" }, "2 changes", 2, null]) expect("note" in (parseSuggestions({ rows: [{ ...row, note }] })[0] ?? {})).toBe(false);
+    expect(parseSuggestions({ rows: [{ ...row, note: { text: "x".repeat(200) } }] })[0]?.note?.text).toHaveLength(40);
+  });
+
+  it("keeps which row a plain Enter opens: one row at most, and only a real true", () => {
+    const row = { kind: "history", title: "T", url: "u", label: "History" };
+    expect(parseSuggestions({ rows: [{ ...row, enter: true }, { ...row, enter: true }, row] }).map((r) => r.enter)).toEqual([true, undefined, undefined]);
+    expect(parseSuggestions({ rows: [{ ...row, enter: "yes" }, { ...row, enter: 1 }] }).some((r) => "enter" in r)).toBe(false);
+  });
 });
 
 describe("the person's choices", () => {

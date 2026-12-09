@@ -142,15 +142,21 @@ export function toolbarState(i: ToolbarInput): ToolbarState {
   return state;
 }
 
-/** The rows the band's address field shows: what the app's own field would, with what Tab completes each to. */
-export function suggestionRows(text: string, rows: readonly Suggestion[]): ToolbarSuggestion[] {
-  return rows.map((r) => {
+/**
+ * The rows the band's address field shows: what the app's own field would, with what Tab completes each to. `notes` (by row index)
+ * is what a row wears at its end: Look again's "2 changes since Tue" (Labs), as the app's own field shows it.
+ */
+export function suggestionRows(text: string, rows: readonly Suggestion[], notes?: ReadonlyMap<number, { text: string; title: string }>, enter?: Suggestion): ToolbarSuggestion[] {
+  return rows.map((r, i) => {
     const out: ToolbarSuggestion = { kind: r.kind, title: r.title, url: r.url, label: r.label };
     if (r.sub) out.sub = r.sub;
     if (r.top) out.top = true;
     if (r.tabId) out.tabId = r.tabId;
     const c = completion(text, r);
     if (c) out.complete = c;
+    const note = notes?.get(i);
+    if (note) out.note = note;
+    if (enter && r === enter) out.enter = true;
     return out;
   });
 }

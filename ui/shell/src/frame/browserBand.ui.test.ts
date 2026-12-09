@@ -212,6 +212,35 @@ it("the pill opens an address field; typing asks the app for suggestions; Return
   expect(q('[data-testid="band-address"]')).toBeNull(); // closed
 });
 
+it("a row the app gave a note wears it, and the footer says what Return does there", async () => {
+  show({ mode: 1, items: [web] });
+  publish("b1");
+  act(() => must(q<HTMLButtonElement>(".bb-text")).click());
+  const input = must(q<HTMLInputElement>('[data-testid="band-address"] input'));
+  const type = async (value: string) => { act(() => { input.value = value; input.dispatchEvent(new Event("input", { bubbles: true })); }); await tick(); };
+  suggestRows = [{ kind: "history", title: "Tide ledger", url: "https://tide.test/ledger", label: "History", top: true, enter: true, note: { text: "2 changes since Tue", title: "Changed since Tue: 2 paragraphs added. Enter opens the page at the change." } }, { kind: "search", title: "ledger", url: "https://s.test/?q=ledger", label: "Search the web" }];
+  await type("led");
+  const notes = [...root.querySelectorAll<HTMLElement>(".bb-sug .bb-note")];
+  expect(notes.map((n) => n.textContent)).toEqual(["2 changes since Tue"]);
+  expect(must(notes[0]).closest('[role="option"]')?.textContent).toContain("Tide ledger");
+  expect(must(q(".bb-foot")).textContent).toContain("open at the change");
+  act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true })); });
+  expect(must(q(".bb-foot")).textContent).not.toContain("open at the change");
+  // A noted row that a plain Return would not open (the typed words win): the footer says "go" until the highlight is moved onto it.
+  suggestRows = [{ kind: "history", title: "Tide ledger", url: "https://tide.test/ledger", label: "History", top: true, note: { text: "2 changes since Tue", title: "Changed since Tue." } }, { kind: "search", title: "ledger", url: "https://s.test/?q=ledger", label: "Search the web", enter: true }];
+  await type("ledge");
+  expect(root.querySelectorAll(".bb-sug .bb-note")).toHaveLength(1);
+  expect(must(q(".bb-foot")).textContent).toContain("↵ go");
+  act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true })); });
+  act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true })); });
+  expect(must(q(".bb-foot")).textContent).toContain("open at the change");
+  // Without a note (the lab off, or nothing unseen) the rows are as they were.
+  suggestRows = [{ kind: "history", title: "Tide ledger", url: "https://tide.test/ledger", label: "History", top: true }];
+  await type("ledg");
+  expect(root.querySelectorAll(".bb-sug .bb-note")).toHaveLength(0);
+  expect(must(q(".bb-foot")).textContent).toContain("↵ go");
+});
+
 it("commits the latest top-band address once instead of opening a stale suggestion", async () => {
   show({ mode: 1, items: [web] });
   publish("b1");
