@@ -1101,3 +1101,22 @@ button.todo-strip:hover { background: var(--hover); }
 .bot-past-files { margin-top: var(--sp-15); }
 .bot-past-branch { display: flex; align-items: center; gap: var(--sp-2); }
 .bot-past-branch .inp { flex: 1; min-width: 0; }
+
+/* Labs: Shades (labsShades): the message box's live line, its docked request, dictation and where the run works. */
+.ag-shade-now { display: flex; align-items: center; gap: var(--sp-15); min-height: 26px; padding: var(--sp-05) var(--sp-1); margin: 0 calc(-1 * var(--sp-1)); border-radius: var(--r-lg); font-size: var(--fs-sm); color: var(--ink2); animation: ag-shade-in .18s ease-out; }
+.ag-shade-now.wait { background: var(--warn-wash); color: var(--ink); padding: var(--sp-1) var(--sp-15); }
+.ag-shade-now.done { color: var(--muted); }
+.ag-shade-k { font-weight: var(--fw-medium); color: var(--warn-ink); flex: none; }
+.ag-shade-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ag-shade-time { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; font-size: var(--fs-meta); }
+.ag-shade-pulse { flex: none; width: 7px; height: 7px; border-radius: var(--r-round); background: var(--agent); animation: ag-shade-pulse 1.2s ease-in-out infinite; }
+.ag-shade-mic.on { background: var(--agent-wash); color: var(--agent-ink); }
+.ag-shade-listen { display: inline-flex; align-items: center; gap: var(--sp-2); color: var(--agent-ink); }
+.ag-shade-wave { display: inline-flex; align-items: center; gap: var(--sp-05); height: 16px; }
+.ag-shade-wave i { display: block; width: 2px; height: 30%; border-radius: var(--r-round); background: currentColor; animation: ag-shade-wave .9s ease-in-out infinite alternate; }
+.ag-shade-strip { display: flex; gap: var(--sp-3); padding: 0 var(--sp-25); font-size: var(--fs-meta); color: var(--muted); }
+.ag-shade-strip > span { display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@keyframes ag-shade-in { from { opacity: 0; transform: translateY(2px); } }
+@keyframes ag-shade-pulse { 50% { opacity: .35; } }
+@keyframes ag-shade-wave { to { height: 100%; } }
+@media (prefers-reduced-motion: reduce) { .ag-shade-now, .ag-shade-pulse, .ag-shade-wave i { animation: none; } }

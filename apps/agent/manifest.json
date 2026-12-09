@@ -3351,6 +3351,13 @@
       "title": "Labs: Replay",
       "description": "Rewind a conversation to an earlier message, taking back the file changes made after it, with an undo. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsShades",
+      "type": "boolean",
+      "title": "Labs: Shades",
+      "description": "The message box changes with the run: a live line of what the agent is doing, a request waiting for you docked on top, dictation where this device offers it, and Research or Ensemble as removable chips. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "roles": [
