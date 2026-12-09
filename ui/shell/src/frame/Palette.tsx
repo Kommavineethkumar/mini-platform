@@ -19,6 +19,7 @@ import { barAnchorPane, paneAnchorRect } from "./Panes";
 import { BAR_OWN_CAP, barPlacement, isOwnItem, leadWithApp, type BarPlacement, type PaletteGroup } from "./palette/bar";
 import { barPreview, readPreviewContext, rowCommand, type BarPreview } from "./palette/preview";
 import { callLine } from "./palette/call";
+import { ghostLineBox, rowAppPreview, type AppPreview } from "./palette/appPreview";
 import { shellStageMode } from "../state/stageMode";
 import { isPinned, launcherApps, togglePin } from "../state/launcher";
 import { occlude } from "../state/occlusion";
@@ -222,6 +223,11 @@ function TilePreview({ op }: { op: TileOp }) {
       <div class="pal-tile-box" style={style} />
     </div>
   );
+}
+
+/** An app preview's sentence: what was typed stands out; a placeholder with nothing typed yet reads as its key, muted. */
+function PreviewText({ p }: { p: AppPreview }) {
+  return <>{p.filled.parts.map((part, i) => ("text" in part ? part.text : part.value !== null ? <b key={i} class="pal-app-preview-val">{part.value}</b> : <span key={i} class="pal-app-preview-gap">‹{part.key}›</span>))}</>;
 }
 
 export function Palette({ standalone = false }: import("preact").RenderableProps<{ standalone?: boolean }>) {
@@ -494,6 +500,16 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
 
   const fields = useMemo(() => (cur?.kind === "action" ? schemaToFields((cur.data as ActionInfo).input) : []), [cur?.id, fetched !== null]);
   useEffect(() => { setValues(initialValues(fields)); setErrors({}); }, [cur?.id, fetched !== null]);
+
+  // App previews (lab on): an app action that declares `preview` gets its sentence filled from what was typed for the row
+  // (its form, or the bar's text for a quick verb), shown in the detail and, with the bar anchored to that app's pane, as
+  // a ghost line over the pane. Drawn by the shell from the catalog; nothing runs until Return.
+  const appPreview = useMemo<AppPreview | null>(() => (barOn && !locked ? rowAppPreview(cur, values) : null), [barOn, locked, cur, values]);
+  const ghostLine = useMemo(() => {
+    if (!appPreview || !place || !anchoredTo || appPreview.appId !== barApp) return null;
+    const box = paneAnchorRect(anchoredTo);
+    return box ? ghostLineBox(box) : null;
+  }, [appPreview, place, anchoredTo, barApp, wW, wH, lay]);
   useEffect(() => { setSel(0); setClue(false); }, [q, scope]);
   useEffect(() => { if (cur) document.getElementById(optionId(cur.id))?.scrollIntoView?.({ block: "nearest" }); }, [cur?.id]);
 
@@ -839,6 +855,13 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       {cur.kind === "verb" && <div class="muted" style={{ fontSize: textPx(12.5) }}>Runs as you, with the text you typed.</div>}
       {!standalone && isRecallRow(cur) && <RecallNarrowHint onNarrow={() => setClue(true)} />}
       {preview && <div class="pal-preview-note muted" style={{ fontSize: textPx(12.5) }}>Preview: {preview.label}. Nothing changes until you press Return.</div>}
+      {appPreview && (
+        <div class="pal-app-preview" data-action={appPreview.actionId}>
+          <div class="lbl">Preview</div>
+          <div class="pal-app-preview-text"><PreviewText p={appPreview} /></div>
+          <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Written by {appPreview.appName}, filled in by Mini from what you typed. Nothing runs until you press Return.</div>
+        </div>
+      )}
       {showCalls && cur.kind === "action" && <div class="pal-call-detail"><div class="lbl">Run it from a terminal</div><div class="mono-box">{callOf(cur)}</div></div>}
     </div>
   );
@@ -855,6 +878,12 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
                 {i === preview.boxes.findIndex((x) => x.tone === "to") && <span class="pal-ghost-cap">Preview · ↵ commit · esc cancel</span>}
               </div>
             ))}
+          </div>
+        )}
+        {ghostLine && appPreview && (
+          <div key={`${cur?.id}`} class="pal-ghost-line" data-preview-action={appPreview.actionId} style={{ left: `${ghostLine.left}px`, top: `${ghostLine.top}px`, width: `${ghostLine.width}px` }}>
+            <span class="pal-ghost-line-cap">Preview · ↵ run · esc cancel</span>
+            <span class="pal-ghost-line-text"><PreviewText p={appPreview} /></span>
           </div>
         )}
       </div>}
@@ -901,7 +930,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
                   const selected = it.id === cur?.id;
                   const call = showCalls ? callOf(it) : null;
                   // The call line and the preview are the row's description (not its name), read after the title.
-                  const descId = call || (selected && preview) ? `${optionId(it.id)}-desc` : undefined;
+                  const descId = call || (selected && (preview || appPreview)) ? `${optionId(it.id)}-desc` : undefined;
                   const row = (
                     <button type="button" key={it.id} id={optionId(it.id)} class={`pal-item${it.kind === "calc" ? " calc" : ""}${call ? " with-call" : ""}`} role="option" aria-selected={selected} aria-setsize={flat.length} aria-posinset={flat.indexOf(it) + 1} tabIndex={-1}
                       aria-describedby={descId}
@@ -911,6 +940,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
                       <span class="tl"><span class="a">{it.title}</span>{it.sub && <span class="b">{it.sub}</span>}
                         {call && <span class="pal-call" id={descId} aria-hidden="true">{call}</span>}
                         {!call && descId && preview && <span class="sr-only" id={descId}>Preview: {preview.label}. Nothing changes until you press Return.</span>}
+                        {!call && descId && !preview && appPreview && <span class="sr-only" id={descId}>Preview: {appPreview.filled.text}. Nothing runs until you press Return.</span>}
                       </span>
                       {selected && !call && <Kbd>↵</Kbd>}
                     </button>
