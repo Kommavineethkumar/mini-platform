@@ -202,6 +202,8 @@ CASES.lamp = async (page, width) => {
   }
   problems.push(...await assertIndicatorFollows(page, { markSel: '.lamp-light', itemSel: '.lamp-hit', labelSel: '> span', markHeight: 2 }));
   problems.push(...await assertMoreActions(page, width, '.lamp-strip'));
+  // The focus rings on the strip's titles and close buttons, in the scheme this visit opened (the extra case below runs light only).
+  problems.push(...await CASES['lamp title ring'](page));
   return problems;
 };
 
@@ -234,6 +236,55 @@ async function assertMoreMenu(page, width, scope) {
   if (!back) problems.push(`focus is not back on "More actions" after Escape at ${width}px`);
   return problems;
 }
+
+// Night: a keyboard-focused title is ringed round its text, clear of the light under it (the ring once ran through the last letter).
+CASES['lamp title ring'] = async (page) => {
+  const r = await page.evaluate(() => {
+    const hit = document.querySelector('.lamp-hit[aria-current="true"]') ?? document.querySelector('.lamp-hit');
+    if (!hit) return null;
+    hit.focus({ focusVisible: true });
+    const span = hit.querySelector('span'), cs = getComputedStyle(span);
+    const t = span.getBoundingClientRect(), off = parseFloat(cs.outlineOffset), w = parseFloat(cs.outlineWidth);
+    const light = document.querySelector('.lamp-light')?.getBoundingClientRect();
+    return { style: cs.outlineStyle, off, right: t.right + off + w, hitRight: hit.getBoundingClientRect().right, bottom: t.bottom + off + w, lightTop: light ? light.top : null, hitOutline: getComputedStyle(hit).outlineStyle };
+  });
+  if (!r) return ['no .lamp-hit'];
+  const problems = [];
+  if (r.style === 'none' || r.hitOutline !== 'none') problems.push(`the focused title's ring is ${r.hitOutline !== 'none' ? 'on the whole hit box' : 'missing'}`);
+  if (r.off < 1) problems.push(`the title's ring sits ${r.off}px from its text, not clear of it`);
+  if (r.right > r.hitRight + 0.5) problems.push(`the title's ring runs ${Math.round(r.right - r.hitRight)}px past its hit box`);
+  if (r.lightTop !== null && r.bottom > r.lightTop + 0.5) problems.push(`the title's ring (bottom ${Math.round(r.bottom)}) covers the light (top ${Math.round(r.lightTop)})`);
+  // The close button's ring is its drawn square's (rounded, inside the hit box), not a square box round the hit box.
+  const x = await page.evaluate(async () => {
+    const b = document.querySelector('.lamp-x');
+    if (!b) return null;
+    b.focus({ focusVisible: true });
+    await new Promise((done) => setTimeout(done, 300)); // the button fades in (.15s) when its title is focused
+    const a = getComputedStyle(b, '::after'), h = b.getBoundingClientRect();
+    return { box: getComputedStyle(b).outlineStyle, style: a.outlineStyle, radius: parseFloat(a.borderTopLeftRadius), drawn: parseFloat(a.width), hit: h.width, opacity: getComputedStyle(b).opacity };
+  });
+  if (!x) problems.push('no .lamp-x');
+  else {
+    if (x.box !== 'none') problems.push(`the focused close button's ring is a ${x.box} box round its whole hit box, not its drawn square`);
+    if (x.style === 'none') problems.push("the focused close button's drawn square has no ring");
+    if (!(x.radius > 0)) problems.push("the close button's ring is square");
+    if (x.opacity !== '1') problems.push(`the focused close button is drawn at opacity ${x.opacity}, so its ring is not seen`);
+  }
+  return problems;
+};
+
+// Night: under a full-window page (Themes, which makes the shell .is-covered) the rail and the strip are out of the Tab order.
+CASES['lamp covered'] = async (page) => {
+  const r = await page.evaluate(() => {
+    const shell = document.querySelector('.shell');
+    shell.classList.add('is-covered');
+    const reach = (sel) => [...document.querySelectorAll(`${sel} :is(button, [tabindex]:not([tabindex="-1"]))`)].filter((el) => !el.disabled && getComputedStyle(el).visibility !== 'hidden').length;
+    const found = { rail: reach('.lamp-rail'), strip: reach('.lamp-strip') };
+    shell.classList.remove('is-covered');
+    return found;
+  });
+  return Object.entries(r).filter(([, n]) => n > 0).map(([part, n]) => `${n} controls in the ${part} stay reachable while a full-window page covers the shell`);
+};
 
 /** Lamp's pane tag: on each pane when two are open, on none when one is. */
 CASES['lamp panes'] = (page) => assertTagSplit(page, '.lamp-tag');
