@@ -346,7 +346,7 @@ QUEUE = [
          spec='settings.html#point; settings-looks.md §7 slice 10',
          ev=[('missing', 'Shape by pointing: Missing; the layout editor\'s Inspector is numeric geometry.', 'settings-looks.md §5')],
          pr='A part registry: each region in ui/shell/src/frame/layoutEdit/shellRegions.ts names the settings ids that style it, with a test that every id resolves in Settings search. The pointing overlay reads it in the next PR.',
-         built=LABS + ': the part registry (ui/shell/src/frame/layoutEdit/partRegistry.ts, with a test that every id resolves in Settings search) and the pointing overlay, opened from the palette command "Change it by pointing".'),
+         built=LABS + ': the part registry (ui/shell/src/frame/layoutEdit/partRegistry.ts, with a test that every id resolves in Settings search) and the pointing overlay, opened from the palette command "Change it by pointing". On by default since round three.'),
     dict(n='Earned leash', href='agent.html#probation', S=4, U=4, F=3, top=5, size='M',
          spec='TRUST-SPEC.md §6.12, steps 9b and 9c', after='the Trust ledger (merged on the TypeScript side; the Rust host half is being built)', flows=['AGT-12', 'AGT-15'],
          ev=[('missing', 'None found: no clean-use counter, rewind-aware reset, proposal card or ceilings.', 'agent-trust.md §8')],
@@ -371,17 +371,18 @@ QUEUE = [
          spec='portal.html#touch; screens 14 and 47', flows=['LIB-03', 'LIB-04', 'LIB-05', 'LIB-09', 'BLD-02'],
          ev=[('partial', 'capabilityInfo gives one sentence per capability, shown as a list: no lit map, no press-to-revoke, no new access lit on update.', 'portal.md §2b')],
          pr='A CapabilityMap component over ui/shell/src/pages/common/capabilities.ts (lit tiles, amber for sensitive, each tile also a sentence for screen readers), shown in InstallFlow\'s permission review in place of the list.',
-         built=LABS + ': CapabilityMap in the install, update and incoming reviews (lit, dim, amber, New on update, each tile pressable to decline), and press-to-revoke on an app\'s Library page through the existing revokeGrant. No undo after a revoke yet.'),
+         built=LABS + ': CapabilityMap in the install, update and incoming reviews (lit, dim, amber, New on update, each tile pressable to decline), and press-to-revoke on an app\'s Library page through the existing revokeGrant. No undo after a revoke yet. On by default since round three.'),
     dict(n='The bar knows the pane', href='command.html#bar', S=3, U=5, F=3, top=10, size='L', first=3,
          spec='command.html#bar; start-command.md §7 item 18',
          flows=['SRC-01', 'SRC-02', 'SRC-05', 'SRC-06', 'SRC-15', 'SRC-16', 'SRC-17', 'SRC-18'],
          ev=[('partial', 'Screen 07: the palette is centred in the window, not anchored to the pane; no previews.', 'start-command.md §3')],
          pr='Anchor ⌘K to the focused pane: Palette.tsx reads the focused pane\'s rect from Panes.tsx, opens over it and lists that app\'s own verbs first. Previews of a verb\'s result are the next PR.',
-         built=LABS + ': ⌘K opens over the focused pane (panes 420px wide or more) with a tab pointing at it, and the app\'s own commands lead under "In <app>" with a small boost while typing. The global hotkey palette stays unanchored. Previews not built.'),
+         built=LABS + ': ⌘K opens over the focused pane (panes 420px wide or more) with a tab pointing at it, and the app\'s own commands lead under "In <app>" with a small boost while typing. The global hotkey palette stays unanchored. Previews not built. On by default since round three.'),
     dict(n='Ask from where it asked', href='browse.html#ask-where', S=3, U=5, F=3, top=None, size='S',
          spec='browse.html#ask-where; browse.md §12 item 9', flows=['BRW-12', 'BRW-15'],
          ev=[('partial', 'Screen 10: a permission bar with Allow / Block and a remember box, not anchored to the asking element.', 'browse.md screens')],
-         pr='Three answers in apps/browser/src/ui/Prompts.tsx: PermissionBar offers Allow once, Allow for this task and Don\'t allow in place of Allow / Block plus a remember box, drawn under the address it came from.'),
+         pr='Three answers in apps/browser/src/ui/Prompts.tsx: PermissionBar offers Allow once, Allow for this task and Don\'t allow in place of Allow / Block plus a remember box, drawn under the address it came from.',
+         built=LABS + ': PermissionBar becomes a card under the address with Allow once, Allow for this task (same tab, same site, same run) and Don\'t allow; a lasting block only from site information. Off by default: it changes how sites get permissions and needs a check in a running Mini.'),
     dict(n='Replay', href='agent.html#replay', S=3, U=5, F=3, top=None, size='M',
          spec='agent.html#replay; screen 65', flows=['AGT-22', 'AGT-08', 'AGT-24'],
          ev=[('partial', 'RewindScrubber exists in the kit (used by Notes) and the agent has per-run file rewind; no scrubber over runs, no "world at this step".', 'agent-trust.md §8')],
@@ -390,7 +391,8 @@ QUEUE = [
          spec='settings.html#premended; settings-looks.md §7 slice 2',
          flows=['STA-02', 'STA-03', 'STA-05', 'STA-07', 'STA-10', 'STA-11', 'STA-12', 'STA-14', 'STA-16', 'STA-17', 'STA-18', 'STA-20'],
          ev=[('missing', 'No three-part error card in ui/kit; nothing stages a fix.', 'settings-looks.md §3')],
-         pr='A three-part ErrorCard in ui/kit (What happened, What is safe, One thing to do) and ErrorState in ui/shell/src/pages/common/ui.tsx switched to it. The staged fix with its diff and undo is the next PR.'),
+         pr='A three-part ErrorCard in ui/kit (What happened, What is safe, One thing to do) and ErrorState in ui/shell/src/pages/common/ui.tsx switched to it. The staged fix with its diff and undo is the next PR.',
+         built=LABS + ': ErrorCard in the kit (a slim version of the kit\'s existing FailureCard) and ErrorState drawing it, with a "What is safe" line only where the caller can say it truthfully. On by default.'),
     dict(n='Dry-run the past', href='portal.html#dryrun', S=3, U=4, F=3, top=None, size='L', first=5,
          spec='portal.html#dryrun; portal.md §6 item 4', flows=['PTL-32', 'PTL-37', 'PTL-39'],
          ev=[('partial', 'Draft, diff and restore exist; the impact preview evaluates synthetic work orders, not real history.', 'portal.md §2b')],
@@ -398,7 +400,8 @@ QUEUE = [
     dict(n='Look again', href='browse.html#look-again', S=3, U=4, F=4, top=None, size='L',
          spec='browse.html#look-again; screen 08; start-command.md §7 item 20',
          ev=[('missing', 'Screen 08: no retained page text and no "changed since you looked".', 'start-command.md §3; agent-trust.md §8')],
-         pr='Opt-in page text snapshots: apps/browser keeps the reader-extracted text of visited pages for 30 days on this device, with "Forget what Mini saw". The diff in the address bar is the next PR.'),
+         pr='Opt-in page text snapshots: apps/browser keeps the reader-extracted text of visited pages for 30 days on this device, with "Forget what Mini saw". The diff in the address bar is the next PR.',
+         built=LABS + ': the Browser keeps the reader text of http(s) pages you visit (not private or Agent tabs, not pages that look signed in) on this device for 30 days, with the version before it, and "Forget what Mini saw" on the History page. Off by default: it stores page text and shows nothing yet; the diff in the address bar is next.'),
     dict(n='Tide', href='command.html#tide', S=4, U=3, F=3, top=None, size='M',
          spec='command.html#tide; start-command.md §7 items 3 and 10', flows=['NTF-01', 'NTF-02', 'NTF-09', 'NTF-10'],
          ev=[],
@@ -406,7 +409,8 @@ QUEUE = [
     dict(n='Half-remembered', href='command.html#recall', S=3, U=4, F=3, top=None, size='M-L',
          spec='command.html#recall; screen 71', flows=[],
          ev=[('missing', 'Screen 71: no clue form, no fuzzy ranking; only a 20-step layout undo, no stored layout history.', 'browse.md §8')],
-         pr='Keep pane-layout history: ui/shell/src/state/layoutHistory.ts grows from a 20-step undo into a dated, on-device record (90 days) that search can read.'),
+         pr='Keep pane-layout history: ui/shell/src/state/layoutHistory.ts grows from a 20-step undo into a dated, on-device record (90 days) that search can read.',
+         built=LABS + ': a dated record of pane layouts kept on this device for 90 days (no page text, private views kept as app only), searched from the palette as "Layouts I had" by app, time word or room, restored through the undoable layout path, with "Forget layout history" in Privacy. Off by default: it keeps a record of what you had open.'),
     dict(n='Copy as call', href='frontier.html#copy-as-call', S=3, U=4, F=3, top=None, size='M',
          spec='frontier.html#copy-as-call; screen 72', flows=['SET-40'],
          ev=[('partial', 'Screen 72: the mini CLI and mini serve exist; no per-control call view or copy.', 'browse.md §8')],
@@ -414,7 +418,8 @@ QUEUE = [
     dict(n='Gravity, with Pins as places', href='sidebar.html#gravity', S=3, U=4, F=4, top=None, size='M',
          spec='sidebar.html#gravity, #places; screen 57', flows=['TAB-04'],
          ev=[('missing', 'Screen 57: no tab gravity (name grep, so "no hit", not proof).', 'shell-sidebar.md §8')],
-         pr='Tab weight from visits and dwell in ui/shell/src/state/sidebarModel.ts, and a Tabs-lens sort by weight behind a toggle; floating back comes next.'),
+         pr='Tab weight from visits and dwell in ui/shell/src/state/sidebarModel.ts, and a Tabs-lens sort by weight behind a toggle; floating back comes next.',
+         built=LABS + ': tab weight from visits and dwell with a 2-day half-life, a "Sort tabs: Recent / By weight" control in the Tabs lens and a small weight cue. On by default; the sort stays Recent until you pick By weight.'),
     dict(n='X-ray, with content blocking', href='browse.html#xray', S=4, U=3, F=2, top=None, size='L',
          spec='browse.html#xray; screen 75; PRODUCT.md decision 6', flows=['BRW-20'],
          ev=[('missing', 'Screen 75: only the global third-party cookie policy; needs native request observation.', 'browse.md §8')],
@@ -422,7 +427,8 @@ QUEUE = [
     dict(n='Living seams', href='shell.html#living-seams', S=4, U=3, F=2, top=None, size='L',
          spec='shell.html#living-seams, #demo-nobody; screen 56',
          ev=[('missing', 'Screen 56: no seam or quote-selection code found (name grep).', 'shell-sidebar.md §8')],
-         pr='A seam log: when a value is pasted or dropped from one pane into another, ui/shell records {from, to, kind, at} for the session, with a test. The drawn seam reads it next.'),
+         pr='A seam log: when a value is pasted or dropped from one pane into another, ui/shell records {from, to, kind, at} for the session, with a test. The drawn seam reads it next.',
+         built=LABS + ': a session-only seam log of intents one pane sends another (kinds only, never content), shown in Settings › Labs. Pastes and drops are not seen yet: apps use the native clipboard, and tab drops need Panes.tsx. Off by default: nothing to see yet.'),
 ]
 for c in FIRST + QUEUE:
     for fid in c.get('flows', []):
@@ -519,7 +525,7 @@ w('## Next build queue')
 w('')
 w('Ranked by value times gap. **Value** is Surprise x Usefulness from `CRITIQUE.md` (§2, §7.1, §8.1; the top ten of §8.3 is marked). **Gap** is the concept\'s own status in the reports (Missing 1, Partial 0.6, Shipped but unverified 0.2, Shipped 0), averaged with its linked flows when it has them, the concept counting double. Ties go to the more feasible. Rooms and the approval card + Trust ledger are not in the queue: they are merged to main (PR 7, from `%s`), shipped on the TypeScript side and opt-in, and the Rust host half of Trust is being built separately on its own branch. Items that stood on them say so in the After column and can start now.' % BRANCH)
 w('')
-w('%d items have a first step built on `%s`, each behind an off-by-default switch in Settings › Labs except Earned leash, which has nothing to show until it is wired into the Trust ledger (see [LABS-BUILT.md](LABS-BUILT.md)): %s. Their gap and score are unchanged, because nothing was run in a live Mini and the reports have not checked them again.' % (
+w('%d items have a first step built on `%s`, each behind its own switch in Settings › Labs except Earned leash, which has nothing to show until it is wired into the Trust ledger. Five are on by default because they work fully and never let the Agent do more without asking (Change it by pointing, What it can touch, The bar knows the pane, Pre-mended, Gravity); the rest are off, each for the reason in its row (see [LABS-BUILT.md](LABS-BUILT.md)): %s. Their gap and score are unchanged, because nothing was run in a live Mini and the reports have not checked them again.' % (
     sum(1 for c in queue_out if c['built']), LABS_BRANCH, ', '.join('%d %s' % (c['rank'], c['n']) for c in queue_out if c['built'])))
 w('')
 w('| # | Concept | S x U | Gap | Score | Size | Comes from | After | First PR-sized step | Built so far |')
