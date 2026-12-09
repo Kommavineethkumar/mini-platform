@@ -120,6 +120,7 @@ export function App() {
   const filterRef = useRef<HTMLInputElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const checkpointAction = useRef<() => Promise<void>>(async () => {});
+  const folderRequest = useRef(0);
   const previewRequest = useRef(0);
   const diffRequest = useRef(0);
   const checkpointListRequest = useRef(0);
@@ -131,10 +132,16 @@ export function App() {
   const guard = useCallback((action: () => void) => { if (dirtyRef.current) setPendingNav(() => action); else action(); }, []);
   const loadFolder = useCallback(async (folder: string, force = false): Promise<FileEntry[]> => {
     if (!force && dirtyRef.current) { guard(() => void loadFolder(folder, true)); return []; }
+    const request = ++folderRequest.current;
     setBusy(true); setError("");
-    try { const result = await api.list(folder, true); setPath(result.path); setEntries(result.entries); return result.entries; }
-    catch (e) { setError(explain(e)); return []; }
-    finally { setBusy(false); }
+    try {
+      const result = await api.list(folder, true);
+      if (request !== folderRequest.current) return [];
+      setPath(result.path); setEntries(result.entries); return result.entries;
+    } catch (e) {
+      if (request === folderRequest.current) setError(explain(e));
+      return [];
+    } finally { if (request === folderRequest.current) setBusy(false); }
   }, [guard]);
   const openFile = useCallback(async (file: string, force = false) => {
     if (!force && dirtyRef.current) { guard(() => void openFile(file, true)); return; }
@@ -201,7 +208,7 @@ export function App() {
       }
       if (next?.checkpoints) { setCheckpointOpen(true); void loadCheckpointList(typeof next.path === "string" ? next.path : undefined); }
     });
-    return () => { ro.disconnect(); offFind(); offNewCheckpoint(); offCheckpoints(); offParams(); };
+    return () => { folderRequest.current++; ro.disconnect(); offFind(); offNewCheckpoint(); offCheckpoints(); offParams(); };
   }, []);
   useEffect(() => { try { mini.ui?.setTitle?.(...filesTitle(path, selection)); } catch { /* not hosted */ } }, [path, selection]);
   // A content search reads up to 2000 files in the worker and cannot be stopped once it started, so one runs at a time:

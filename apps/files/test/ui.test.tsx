@@ -61,6 +61,23 @@ describe("Files view", () => {
     expect(host.textContent).toContain("Welcome");
     expect(host.textContent).not.toContain("Outdated preview");
   });
+  it("keeps the newer folder open when an earlier listing arrives late", async () => {
+    const entry = (path: string, kind: string) => ({ path, name: path.split("/").at(-1)!, kind, size: 1, mtime: 1, hidden: false, blocked: false });
+    let finish!: (v: Awaited<ReturnType<typeof apiMocks.list>>) => void;
+    apiMocks.list.mockResolvedValueOnce({ path: "", entries: [entry("Slow", "dir"), entry("Fast", "dir")] })
+      .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+      .mockResolvedValueOnce({ path: "Fast", entries: [entry("Fast/current.md", "file")] });
+    await mount();
+    const row = (name: string) => [...host.querySelectorAll<HTMLButtonElement>(".file-row")].find(el => el.querySelector(".file-name")?.textContent === name)!;
+    await act(() => { row("Slow").click(); });
+    await act(async () => { row("Fast").click(); });
+    expect(host.textContent).toContain("current.md");
+    await act(async () => { finish({ path: "Slow", entries: [entry("Slow/obsolete.md", "file")] }); });
+    expect(host.textContent).toContain("current.md");
+    expect(host.textContent).not.toContain("obsolete.md");
+    expect(host.querySelector('[aria-label="Breadcrumbs"]')?.textContent).toContain("Fast");
+  });
+
   it("renders line numbers for code and a collapsible JSON tree", async () => {
     apiMocks.read.mockResolvedValueOnce({ preview: { kind: "code", content: "first\nsecond", size: 12 } } as any);
     await mount();
