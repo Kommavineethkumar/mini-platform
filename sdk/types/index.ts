@@ -597,6 +597,15 @@ export interface TrustKeepBody { ids: string[]; days?: number }
 export interface TrustKeepResult { kept: TrustLine[]; skipped: { id: string; reason: "not_found" | "org_line" | "not_a_yes" | "has_end" }[] }
 /** `GET /api/v1/trust/export` (spec 6.10): every line, request ids left out. */
 export interface TrustExport { format: "mini-trust.v1"; exportedAt: number; device: { name: string; os: string }; lines: TrustLine[] }
+/**
+ * `GET /api/v1/trust/stain-stats` (Labs "Stain", shell only): Stain's own health check over the last `days` days, kept only on
+ * this device. Counts and durations only. `stained` counts the stained cards the person was asked; `allowed` and `denied` their
+ * own Allow once and Don't allow on them; `vouched` the allowed ones that carried a vouch. `vouchShare` is `vouched / (allowed +
+ * denied)` (null when nothing was decided) and `medianVouchMs` the median time from a card being made to the first vouch on it
+ * (null with no vouch). `theatre` is the spec's kill criterion: at least 10 decided and more than 3 in 10 vouched, or at least 5
+ * vouches and a median under 2 seconds.
+ */
+export interface StainStats { days: number; stained: number; allowed: number; denied: number; vouched: number; vouchShare: number | null; medianVouchMs: number | null; theatre: boolean }
 
 export type RequestKind = "action" | "capability" | "credential" | "agent_connect" | "install" | "update" | "question";
 export type RequestStatus = "pending" | "allowed" | "denied" | "expired";

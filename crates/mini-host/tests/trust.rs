@@ -669,6 +669,105 @@ async fn a_vouched_send_allowed_once_leaves_a_one_day_record_that_covers_nothing
     t.host.stop().await.unwrap();
 }
 
+// ---------------------------------------------------------------- Stain's own health check
+
+/// Every value in the stain stats body is a number, a bool or null: nothing from a call's input, its sites or recipients.
+fn numbers_only(body: &Value) {
+    let o = body.as_object().unwrap_or_else(|| panic!("an object: {body}"));
+    let keys: Vec<&str> = o.keys().map(String::as_str).collect();
+    assert_eq!(keys.len(), 8, "{body}");
+    for k in ["days", "stained", "allowed", "denied", "vouched", "vouchShare", "medianVouchMs", "theatre"] {
+        assert!(o.contains_key(k), "{k} in {body}");
+    }
+    assert!(o.values().all(|v| v.is_number() || v.is_boolean() || v.is_null()), "numbers only: {body}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn stain_stats_count_cards_decisions_and_vouch_speeds_and_only_the_shell_reads_them() {
+    let t = T::start().await;
+    let stats = || async {
+        let (st, r) = t.sh("GET", "/api/v1/trust/stain-stats", None).await;
+        assert_eq!(st, 200, "{r}");
+        numbers_only(&r);
+        r
+    };
+    let counts = |r: &Value| (r["stained"].as_u64(), r["allowed"].as_u64(), r["denied"].as_u64(), r["vouched"].as_u64());
+    let vouch_op = |body: Value| call("POST", format!("{}/api/v1/cap/actions.invoke/vouched", t.host.url()), &t.agent, Some(body));
+
+    // Nothing yet.
+    let r = stats().await;
+    assert_eq!(counts(&r), (Some(0), Some(0), Some(0), Some(0)), "{r}");
+    assert_eq!((r["days"].as_u64(), &r["vouchShare"], &r["medianVouchMs"], &r["theatre"]), (Some(30), &json!(null), &json!(null), &json!(false)), "{r}");
+
+    // A call with no stain that asks is not a stained card.
+    t.asked("work.save.v1", json!({"path": "/w/plain.txt"}), "run_1").await;
+    assert_eq!(stats().await["stained"], 0);
+
+    // A stained card is counted once, when it is made; the first vouch on it is timed, an Undo and a second vouch are not.
+    let stain = json!({"from": ["mail.example"], "to": "evil.example", "washed": {"count": 1, "of": 3}});
+    let (_, r) = t.invoke_stained("work.send.v1", json!({"to": "secret-recipient@evil.example", "text": "secret booking ref"}), "run_1", stain.clone()).await;
+    let first = r["request"].as_str().expect("a stained call asks").to_string();
+    let r = stats().await;
+    assert_eq!(counts(&r), (Some(1), Some(0), Some(0), Some(0)), "{r}");
+    let (st, out) = vouch_op(json!({"request": first, "vouched": {"count": 2, "of": 3}})).await;
+    assert_eq!(st, 200, "{out}");
+    let (st, _) = vouch_op(json!({"request": first, "vouched": null})).await;
+    assert_eq!(st, 200);
+    let (st, _) = vouch_op(json!({"request": first, "vouched": {"count": 1, "of": 3}})).await;
+    assert_eq!(st, 200);
+    let (_, req) = t.sh("GET", &format!("/api/v1/requests/{first}"), None).await;
+    assert!(req["detail"]["stainVouchMs"].as_i64().is_some_and(|ms| ms >= 0), "the first vouch is marked on the request: {req}");
+    let r = stats().await;
+    assert!(r["medianVouchMs"].as_i64().is_some_and(|ms| ms >= 0), "one sample: {r}");
+    assert_eq!(r["theatre"], false, "one sample is too few to judge: {r}");
+
+    // The person's Allow once counts as allowed, and as vouched since it carried a vouch.
+    let (st, _) = t.decide(&first, json!({"decision": "allow_once"})).await;
+    assert_eq!(st, 200);
+    let r = stats().await;
+    assert_eq!(counts(&r), (Some(1), Some(1), Some(0), Some(1)), "{r}");
+    assert_eq!(r["vouchShare"], 1.0, "{r}");
+
+    // Don't allow counts as denied; an Allow once with no vouch counts as allowed only.
+    let (_, r) = t.invoke_stained("work.edit.v1", json!({"path": "/w/d.txt", "text": "x"}), "run_1", stain.clone()).await;
+    let denied = r["request"].as_str().unwrap().to_string();
+    t.decide(&denied, json!({"decision": "deny"})).await;
+    let (_, r) = t.invoke_stained("work.edit.v1", json!({"path": "/w/o.txt", "text": "x"}), "run_1", stain.clone()).await;
+    let once = r["request"].as_str().unwrap().to_string();
+    t.decide(&once, json!({"decision": "allow_once"})).await;
+    let r = stats().await;
+    assert_eq!(counts(&r), (Some(3), Some(2), Some(1), Some(1)), "{r}");
+    assert!((r["vouchShare"].as_f64().unwrap() - 1.0 / 3.0).abs() < 1e-9, "{r}");
+    assert_eq!(r["theatre"], false, "fewer than ten decided and one sample: {r}");
+
+    // Five fast vouches: the median is under two seconds, so the check may have become a habit.
+    for i in 0..4 {
+        let (_, r) = t.invoke_stained("work.edit.v1", json!({"path": format!("/w/f{i}.txt"), "text": "x"}), "run_1", stain.clone()).await;
+        let id = r["request"].as_str().unwrap().to_string();
+        let (st, out) = vouch_op(json!({"request": id, "vouched": {"count": 1, "of": 3}})).await;
+        assert_eq!(st, 200, "{out}");
+    }
+    let r = stats().await;
+    assert_eq!(counts(&r), (Some(7), Some(2), Some(1), Some(1)), "pending cards are stained, not decided: {r}");
+    assert!(r["medianVouchMs"].as_i64().is_some_and(|ms| ms < 2_000), "{r}");
+    assert_eq!(r["theatre"], true, "{r}");
+    let body = r.to_string();
+    for word in ["mail.example", "evil.example", "secret", "work.", "run_1", "req"] {
+        assert!(!body.contains(word), "{word} in {body}");
+    }
+
+    // Only the shell reads it: not the CLI, not the agent app, not another app.
+    let url = format!("{}/api/v1/trust/stain-stats", t.host.url());
+    for (who, token) in [("cli", t.host.cli_token.clone()), ("agent app", t.agent.clone())] {
+        let (st, r) = call("GET", url.clone(), &token, None).await;
+        assert_eq!(st, 403, "{who}: {r}");
+    }
+    let (_, tok) = t.sh("POST", "/api/v1/apps/dev.test.work/token", Some(json!({ "instance": "i2" }))).await;
+    let (st, r) = call("GET", url.clone(), tok["token"].as_str().unwrap(), None).await;
+    assert_eq!(st, 403, "another app: {r}");
+    t.host.stop().await.unwrap();
+}
+
 // ---------------------------------------------------------------- lines made in the ledger
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
