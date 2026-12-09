@@ -144,6 +144,13 @@ button.omni-ind:hover { color: var(--ink); background: var(--hover); }
 .ask-acts { position: relative; display: flex; flex-wrap: wrap; gap: var(--sp-15); }
 .ask-task { border-top: 1px solid var(--hair); padding: var(--sp-2) var(--sp-2) var(--sp-15); }
 .ask-task .ask-sub { padding: var(--sp-1) 0 0; }
+/* Second step: the page said what asked. The card points down at it (--ask-tip is the pointer's offset in the card), not up. */
+.ask-where.at-page::before { top: auto; bottom: calc(var(--sp-15) * -1); left: calc(var(--ask-tip) - var(--sp-25) / 2); }
+.ask-from { position: relative; display: flex; align-items: flex-start; gap: var(--sp-15); margin-top: var(--sp-15); padding: var(--sp-15) var(--sp-2); border-radius: var(--r-md); background: var(--info-wash); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+/* The mark a task's yes leaves in the address: one small icon per permission, opening site information. */
+.ask-mark { flex: none; display: inline-flex; align-items: center; gap: var(--sp-05); padding: var(--sp-05) var(--sp-15); border: 0; border-radius: var(--r-sm); background: var(--fill2); color: var(--muted); cursor: pointer; }
+.ask-mark:hover { color: var(--ink); background: var(--hover); }
+.ask-mark:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 
 .dl-head { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-15) var(--sp-2) var(--sp-2); font-size: var(--fs-body); }
 .dl-row { display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-15) var(--sp-1) var(--sp-15) var(--sp-2); border-radius: 7px; }

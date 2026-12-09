@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { apps, layout, paletteOpen, paletteSeed, toasts, winW } from "../state/store";
+import { apps, layout, paletteOpen, paletteSeed, toasts, undoLayout, winW } from "../state/store";
 import { columns, type ShellLayout } from "../state/layout";
 import { layoutMode } from "../state/layoutModeModel";
 import { usageInfo } from "../state/usage";
@@ -147,5 +147,52 @@ describe("Layouts I had…: the clue form", () => {
     // The mouse can say it too.
     await act(async () => { root.querySelector<HTMLButtonElement>('.rcl-opt [aria-label^="Not it: Browser"]')!.click(); });
     expect(results()).toEqual(["Terminal, Notes"]);
+  });
+});
+
+describe("Half-remembered, round six: fuzzy clues and a partial restore", () => {
+  const results = () => [...root.querySelectorAll<HTMLElement>(".rcl-opt")].map((o) => o.querySelector(".a")!.textContent);
+  const list = () => root.querySelector<HTMLElement>(".rcl-list")!;
+  const panes = () => [...root.querySelectorAll<HTMLButtonElement>(".rcl-pane")];
+  const restoreBtn = () => [...root.querySelectorAll<HTMLButtonElement>(".rcl-pick button")].find((b) => /^Restore/.test(b.textContent ?? ""))!;
+  const key = async (el: Element, k: string) => { await act(async () => { el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); }); };
+  beforeEach(() => { localStorage.clear(); __resetRecallForTests(); seed(true); labRecall.value = true; });
+
+  it("finds a layout from misspelled words and says why", async () => {
+    await open("broswer yesteday");
+    const row = option("Bring back this layout: Browser, Notes")!;
+    expect(row.textContent).toMatch(/Browser, Yesterday \d/);
+    expect(option("Bring back this layout: Terminal, Notes")).toBeUndefined();
+  });
+
+  it("brings back only the picked panes through the undoable path", async () => {
+    await open("nots");
+    await act(async () => { option("Layouts I had…")!.click(); });
+    expect(results()).toEqual(["Terminal, Notes", "Browser, Notes"]);
+    list().focus();
+    await key(list(), "ArrowRight");
+    // The map starts with the pane the clue named (Notes) picked, and takes focus.
+    expect(panes().map((b) => [b.textContent, b.getAttribute("aria-pressed")])).toEqual([["Left: Terminal", "false"], ["Right: Notes", "true"]]);
+    expect(document.activeElement).toBe(panes()[0]);
+    expect(restoreBtn().textContent).toBe("Restore these (1)");
+    await act(async () => { panes()[0]!.click(); });
+    expect(restoreBtn().textContent).toBe("Restore all");
+    await act(async () => { panes()[0]!.click(); panes()[1]!.click(); });
+    expect(restoreBtn().disabled).toBe(true);
+    // Escape closes the map first, not the form.
+    await key(document.activeElement!, "Escape");
+    expect(root.querySelector(".rcl-pick")).toBeNull();
+    expect(root.querySelector(".rcl")).not.toBeNull();
+    // The mouse way in: Pick panes on the row.
+    await act(async () => { root.querySelector<HTMLButtonElement>('.rcl-opt [aria-label="Pick panes: Terminal, Notes"]')!.click(); });
+    await act(async () => { restoreBtn().click(); });
+    await flush();
+    expect(columns(layout.value).map((c) => c.appId)).toEqual(["dev.mini.notes"]);
+    expect(layout.value.mode).toBe(1);
+    expect(paletteOpen.value).toBe(false);
+    expect(toasts.value.at(-1)?.text).toMatch(/^Brought back Notes \(1 of 2 panes\) from today/);
+    expect(toasts.value.at(-1)?.action).toBe("Undo");
+    expect(undoLayout()).toBe(true);
+    expect(columns(layout.value).map((c) => c.appId)).toEqual(["dev.mini.term"]);
   });
 });

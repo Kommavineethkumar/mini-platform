@@ -4,7 +4,7 @@ import { useState } from "preact/hooks";
 import { normalizeReview } from "../api/client";
 import { ReviewDialog, useReviewConfirmation } from "../pages/library/InstallFlow";
 import { reviewLines, type ReviewLine } from "../pages/library/logic";
-import { closeIncomingReview, contexts, incomingReviews, toast } from "../state/store";
+import { appById, closeIncomingReview, contexts, incomingReviews, toast } from "../state/store";
 import { refreshUpdates } from "../state/updates";
 
 export function IncomingReview({ id }: { id: string }) {
@@ -21,6 +21,7 @@ export function IncomingReview({ id }: { id: string }) {
   return (
     <ReviewDialog target={{ source: {}, name: review.app.name, appId: review.app.id, icon: review.app.icon, category: review.app.category }}
       review={review} lines={shown} tree={contexts.value ?? undefined} updating={!!review.update} busy={confirmation.busy} error={confirmation.error}
-      onChange={setLines} onConfirm={confirmation.confirm} onCheckUpdates={confirmation.stale ? check : undefined} onClose={() => closeIncomingReview(id, confirmation.stale)} />
+      onChange={setLines} onConfirm={confirmation.confirm} onCheckUpdates={confirmation.stale ? check : undefined} onClose={() => closeIncomingReview(id, confirmation.stale)}
+      previous={review.update ? appById.value.get(review.app.id)?.manifest.capabilities?.map((c) => c.id) : undefined} />
   );
 }

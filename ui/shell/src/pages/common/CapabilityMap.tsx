@@ -39,7 +39,8 @@ export function CapabilityMap(props: CapabilityMapProps) {
   const mode = props.onRevoke ? "installed" : "review";
   const [uid] = useState(() => `cmap${++seq}`);
   const anyLit = tiles.some((t) => t.state === "lit");
-  const anyNew = tiles.some((t) => t.isNew);
+  const anyNew = tiles.some((t) => t.isNew && !t.wider);
+  const anyWider = tiles.some((t) => t.wider);
   let i = -1;
   return (
     <section class="cmap" aria-labelledby={`${uid}-h`} data-mode={mode} data-testid="capability-map">
@@ -49,6 +50,7 @@ export function CapabilityMap(props: CapabilityMapProps) {
           <span><i class="cmap-key" data-k="lit" />Can reach</span>
           <span><i class="cmap-key" data-k="amber" />Sensitive</span>
           {anyNew && <span><i class="cmap-key" data-k="new" />New</span>}
+          {anyWider && <span><i class="cmap-key" data-k="wider" />Wider</span>}
           <span><i class="cmap-key" data-k="dim" />Out of reach</span>
         </span>
       </div>
@@ -106,9 +108,10 @@ function Tile({ t, mode, tabIndex, busy, onToggle, onRevoke, recent, lastUsed }:
       <span class="cmap-top">
         <Icon name={t.info.sensitive && t.state === "lit" ? "warn" : t.icon} size={14} />
         <span class="cmap-name">{t.name}</span>
-        {t.isNew && <span class="cmap-tag" data-k="new" aria-hidden="true">New</span>}
+        {t.isNew && <span class="cmap-tag" data-k={t.wider ? "wider" : "new"} aria-hidden="true">{t.wider ? "Wider" : "New"}</span>}
       </span>
       {t.state !== "dim" && <span class="cmap-sentence">{t.info.sentence}</span>}
+      {t.dropped && <span class="cmap-tags" aria-hidden="true"><span class="cmap-tag" data-k="dropped">No longer asks</span></span>}
       {lastUsed !== undefined && <span class="cmap-last" data-testid="cmap-last">{lastUsedText(lastUsed)}</span>}
       {(t.state === "off" || t.perUse || t.autoGranted) && (
         <span class="cmap-tags" aria-hidden="true">
@@ -125,8 +128,10 @@ function Tile({ t, mode, tabIndex, busy, onToggle, onRevoke, recent, lastUsed }:
     "data-state": t.state,
     "data-amber": t.amber ? "" : undefined,
     "data-new": t.isNew ? "" : undefined,
+    "data-wider": t.wider ? "" : undefined,
+    "data-dropped": t.dropped ? "" : undefined,
     "data-cap": t.id,
-    title: t.state === "dim" ? `${t.name}: out of reach` : [t.info.sentence, t.reason ? `Why: ${t.reason}` : ""].filter(Boolean).join(". "),
+    title: t.state === "dim" ? `${t.name}: out of reach${t.dropped ? ". This version no longer asks for it" : ""}` : [t.info.sentence, t.reason ? `Why: ${t.reason}` : ""].filter(Boolean).join(". "),
   };
   const toggles = mode === "review" && onToggle && t.asked && !t.autoGranted;
   const revokes = mode === "installed" && onRevoke && t.state === "lit" && !t.autoGranted;

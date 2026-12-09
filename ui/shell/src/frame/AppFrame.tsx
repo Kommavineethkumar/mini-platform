@@ -35,6 +35,8 @@ import { clearLassoSelection, setLassoSelection, toShellRect } from "../state/la
 import type { FrameHandoff, HandoffInit } from "../state/popHandoff";
 import { announce, announceFromFrame, forgetFrameAnnouncer } from "../state/announce";
 import { readSettings } from "./settingsPush";
+import { labPremended } from "../state/labSignals";
+import { ErrorState } from "../pages/common/ui";
 import { appCollabMode, forgetCollabStatus, recordCollabStatus, relayCollabLocal, scopeFor, setAppCollabMode, wireCollabRelay } from "../state/collabScope";
 
 /** `lifecycle {state}` (CONTRACT § 5, "Frame lifecycle"); "discarding" is sent by state/frames.ts. */
@@ -526,7 +528,20 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
       {phase === "loading" && !hidden && (layered
         ? !loaded && <BootNote app={app} />
         : <div class="frame-note" style={{ pointerEvents: "none", background: "transparent" }} aria-hidden="true" />)}
-      {phase === "error" && (
+      {phase === "error" && labPremended.value && (
+        // Pre-mended (STA-11): the three-part card. The frame never got its token or its init, so the app had no way to
+        // reach Mini and could not change anything; the other frames are separate documents and keep running.
+        <div class="frame-note frame-note-card" data-testid="frame-error">
+          <ErrorState
+            title={`${app.manifest.name} could not start`}
+            error={err || "It stopped before it was ready."}
+            safe={`Your other apps keep running. ${app.manifest.name} never connected to Mini, so it changed nothing.`}
+            onRetry={() => setAttempt((n) => n + 1)}
+            autoRetry={false}
+          />
+        </div>
+      )}
+      {phase === "error" && !labPremended.value && (
         <div class="frame-note" role="alert">
           <Icon name="warn" size={20} />
           <div style={{ maxWidth: 320 }}>{app.manifest.name} could not start. {err}</div>

@@ -66,7 +66,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "kin",
     name: "Kin",
-    sentence: "Tabs remember the tab that opened them, so you can pull the thread and see where a page came from.",
+    sentence: "Tabs remember the tab that opened them, so you can pull the thread, see where a page came from and open a relative beside it.",
     where: "Sidebar, Rooms layout",
     defaultOn: true,
     switch: { kind: "core", key: "labs.kin" },

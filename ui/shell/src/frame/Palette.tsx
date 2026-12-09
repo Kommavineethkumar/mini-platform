@@ -4,12 +4,12 @@
 // Supports both in-window modal (`Palette`) and standalone floating native window (`<Palette standalone />`).
 // WAI-ARIA combobox + listbox (Z1).
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { AppIcon, Banner, BotAvatar, Button, Icon, Kbd, Pill, Segmented, Tile, formatShortcut, useFocusScope, textPx } from "@mini/kit";
+import { AppIcon, Banner, BotAvatar, Button, Icon, Kbd, Pill, Segmented, Tile, formatShortcut, modKey, modPressed, useFocusScope, textPx } from "@mini/kit";
 import type { ActionInfo } from "@mini/types";
 import { loadUsage, recordAction, usageInfo } from "../state/usage";
 import { api, explain } from "../api/client";
 import { framesOf, post } from "./bridge";
-import { groupByKind, pinCommandTitleMatch, rankItems, recentItems, scoreItem, usageCounts, type PaletteItem, type Scope } from "../state/rank";
+import { SCOPE_KINDS, groupByKind, pinCommandTitleMatch, rankItems, recentItems, scoreItem, usageCounts, type PaletteItem, type Scope } from "../state/rank";
 import { coerceInput, initialValues, isReady, schemaToFields, type Field, type FormValues } from "../state/schema";
 import { getPages } from "../state/pages";
 import { activeWorkspaceId, agentApp, appById, catalogVersion, contexts, focused, itemTitle, launchable, layout, navigate, openView, paletteOpen, paletteSeed, refreshRequests, reviewRequestId, resolvedTheme, toast, apps, winH, winW } from "../state/store";
@@ -26,7 +26,10 @@ import { shellThemeHooks } from "../state/themeWipeShell";
 import { BUILTIN_PACKS, applyThemePack, installedPacks, isUserPack, packById, themePackPref, userPacks } from "../state/themePack";
 import { reelDelay, reelKinds, reelOwner, reelPhase, reelPillText, reelStops, reelWindow, rollReel, type ReelSource, type ReelStop } from "./palette/reel";
 import { ghostLineBox, rowAppPreview, type AppPreview } from "./palette/appPreview";
-import { shellStageMode } from "../state/stageMode";
+import { PINNED_GROUP_KEY, isPinnable, palettePins, pinnedLead, reloadPalettePins, togglePalettePin, usedLine } from "./palette/pins";
+import { SELECTION_GROUP_KEY, cleanSelection, digitPick, isRisky, noMatchOrder, nothingMatches, riskSentence, selectionItems, shortSelection, webItem, type BarSelection } from "./palette/barRows";
+import { lassoSelection } from "../state/lasso";
+import { attachStage, shellStageMode } from "../state/stageMode";
 import { isPinned, launcherApps, togglePin } from "../state/launcher";
 import { occlude } from "../state/occlusion";
 import { paletteCommands, runCommand } from "./commands";
@@ -82,7 +85,7 @@ const CROSS_ICON: Record<CrossKind, string> = { tab: "globe", bookmark: "bookmar
 /** Kinds whose app did the searching (body text, file contents): its answer for the current query is shown as it is. */
 const APP_SEARCHED: ReadonlySet<CrossKind> = new Set<CrossKind>(["note", "file", "task"]);
 const CALC_ICON: Record<CalcResult["kind"], string> = { math: "plus", unit: "move", base: "code", tz: "clock", date: "cal" };
-const OPEN_KINDS: ReadonlySet<string> = new Set(["quicklink", "tab", "bookmark", "history", "recent", "chat", "note", "file", "task", "recipe", "bot"]);
+const OPEN_KINDS: ReadonlySet<string> = new Set(["quicklink", "web", "tab", "bookmark", "history", "recent", "chat", "note", "file", "task", "recipe", "bot"]);
 const NOTE_CREATE = "notes.create.v1", TASK_CREATE = "teamboard.task.create.v1", RECIPE_RUN = "recipes.run.v1", BOT_TRIGGER = "agent.bot.trigger.v1";
 /** A DOM id for a result (ids may hold URLs). */
 export const optionId = (id: string) => `pal-${id.replace(/[^\w:.-]/g, "_")}`;
@@ -162,6 +165,28 @@ export function askAgent(text: string) {
   // A running agent view only reads params at start, so also hand the text to it live.
   for (const f of framesOf(ag.id)) if (f.ready) post(f, { type: "command", name: "palette.ask", args: { text } });
   return true;
+}
+
+/**
+ * The text selected when the bar opens (labs.bar, SRC-16): what the focused pane's app reported (the SDK reports a
+ * frame's own selection, never a password field's or a private tab's), else a selection on a page of Mini's own.
+ */
+export function readBarSelection(focusedId: string | null | undefined): BarSelection | null {
+  const ls = lassoSelection.peek();
+  if (ls?.kind === "text" && (!ls.item || ls.item === focusedId)) {
+    const t = cleanSelection(ls.text);
+    if (t) return { text: t, from: ls.appName ?? "an app" };
+  }
+  try {
+    const s = typeof window === "undefined" ? null : window.getSelection?.();
+    const node = s?.anchorNode ?? null;
+    const el = node ? (node.nodeType === 1 ? (node as Element) : node.parentElement) : null;
+    if (s && !s.isCollapsed && !el?.closest(".palette")) {
+      const t = cleanSelection(s.toString());
+      if (t) return { text: t, from: "Mini" };
+    }
+  } catch { /* no selection API */ }
+  return null;
 }
 
 async function runAction(a: ActionInfo, input: Record<string, unknown>) {
@@ -306,9 +331,12 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     paletteOpen.value = false;
     paletteSeed.value = "";
   };
+  // With the bar's lab on, Escape first backs out of a confirm step, then clears what was typed, and only then closes
+  // (SRC-17). The focus scope keeps its first handler, so it calls through this ref.
+  const escape = useRef<() => void>(close);
   // Focus goes back to what had it before ⌘K (see the layout effect below), not to what useFocusScope would see first:
   // by the time its effect runs, the field already has focus.
-  useFocusScope(root, { onEscape: close, trap: true, autofocus: false, restore: false });
+  useFocusScope(root, { onEscape: () => escape.current(), trap: true, autofocus: false, restore: false });
   // Native pages are drawn above the shell: swap them for pictures while the inline palette is open.
   useEffect(() => (standalone ? undefined : occlude("palette")), [standalone]);
   // openWorkspaceSearch(query) while the palette is already open: search that, in the "All" scope.
@@ -376,6 +404,19 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const barApp = barOn && !locked && pane && pane.appId !== CORE ? pane.appId : null;
   /** The app's own commands lead only where its actions are listed. */
   const ownLead = barApp && (scope === "all" || scope === "actions") ? barApp : null;
+  // The rest of the search flows around the bar (lab on, never in the floating palette): pinned commands lead (SRC-15),
+  // the text selected when the bar opened rides along (SRC-16), no results offer the agent and the web (SRC-18), a risky
+  // action waits for a second press (SRC-06), ⌘1 to ⌘9 pick a row and Escape clears before it closes (SRC-17).
+  const pinsOn = barOn && !locked;
+  const pinIds = pinsOn ? palettePins.value : [];
+  useEffect(() => { if (pinsOn) reloadPalettePins(); }, [pinsOn]);
+  const [seedSel, setSeedSel] = useState<BarSelection | null>(() => (barOn && !locked && !paletteSeed.peek() ? readBarSelection(focused.peek()?.id) : null));
+  const [confirm, setConfirm] = useState<{ itemId: string; action: ActionInfo; input: Record<string, unknown> } | null>(null);
+  const confirmBox = useRef<HTMLDivElement>(null);
+  // What the bar last did that the list does not show by itself (a pin), for screen readers.
+  const [said, setSaid] = useState("");
+  /** A row that moved (pinned or unpinned): the selection follows it to its new place. */
+  const follow = useRef<string | null>(null);
 
   // Focus before the first paint so keys typed right after ⌘K / ⇧⌘K are not lost. What had focus first gets it back when
   // the palette closes (Escape, ⌘K again, or a command that opens nothing); a result that opens a view moves focus into
@@ -432,6 +473,18 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       const seen = new Set(recent.map((i) => i.id));
       pool = [...recent, ...all.filter((i) => !seen.has(i.id))];
     }
+    const standardScope = scope === "clipboard" || scope === "windows" || scope === "snippets" || scope === "emoji";
+    // Pinned rows (lab on) come out of the pool and lead under "Pinned": all of them with nothing typed, the ones that
+    // match every word well while typing.
+    let pinned: PaletteItem[] = [];
+    if (pinIds.length && !standardScope) {
+      const kinds = SCOPE_KINDS[scope as Scope];
+      pinned = pinnedLead(pool.filter((i) => !kinds || kinds.includes(i.kind)), pinIds, query);
+      const ids = new Set(pinned.map((i) => i.id));
+      pool = pool.filter((i) => !ids.has(i.id));
+    }
+    // The selection's rows lead with nothing typed; while typing they sit with the other quick rows and the ask.
+    const selRows = seedSel && scope === "all" && !locked ? selectionItems(seedSel, query, actions, !!agent) : [];
     // With nothing typed, the focused app's own commands (most used first) come out of the pool and lead the list, so the
     // per-kind cap below still leaves room for everyone else's.
     let own: PaletteItem[] | undefined;
@@ -488,19 +541,33 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       }
     }
 
-    const standardScope = scope === "clipboard" || scope === "windows" || scope === "snippets" || scope === "emoji";
     const standard = standardScope ? [] : rankItems(locked ? pool.filter((i) => i.kind !== "action") : pool, q, scope, 6, usage);
     const rankedExtra = rankItems(extra, q, "all", query || scope !== "all" ? extra.length : 3);
     const r = [...topItems(calc, linkHits), ...standard, ...rankedExtra, ...crossItems(shownCross)];
     if (scope === "all" && !locked) r.push(...verbItems(query, actions));
-    if (q.trim() && agent && scope === "all") r.push({ id: "agent:ask", kind: "agent", title: `Ask the agent: "${q.length > 40 ? q.slice(0, 40) + "…" : q}"`, sub: "agent.session.create.v1", icon: "agent", data: { text: q } });
-    return { items: r, own, found: shownCross.length };
-  }, [all, q, scope, agent, calc, linkHits, cross, ws, usage, actions, snippets, locked, clipEntries, tilingItems, osApps, systemItems, ownLead, reelFocus, source, stops]);
+    // With a selection attached, its own ask (the question and the selection) takes the plain ask's place.
+    if (q.trim() && agent && scope === "all" && !selRows.length) r.push({ id: "agent:ask", kind: "agent", title: `Ask the agent: "${q.length > 40 ? q.slice(0, 40) + "…" : q}"`, sub: "agent.session.create.v1", icon: "agent", data: { text: q } });
+    if (query) r.push(...selRows);
+    // Nothing in Mini matches (lab on): say so, ask the agent first, and offer the web.
+    const noMatch = barOn && scope === "all" && !locked && !!query && !pinned.length && nothingMatches(r);
+    if (noMatch) r.push(webItem(query));
+    return { items: r, own, found: shownCross.length, pinned, sel: query ? [] : selRows, noMatch };
+  }, [all, q, scope, agent, calc, linkHits, cross, ws, usage, actions, snippets, locked, clipEntries, tilingItems, osApps, systemItems, ownLead, reelFocus, source, stops, pinIds, seedSel, barOn]);
 
   const groups = useMemo(() => {
     let gs: PaletteGroup[] = groupByKind(ranked.items);
-    if (ownLead && !reelFocus) gs = leadWithApp(gs, { appId: ownLead, title: `In ${paneApp}`, own: ranked.own, score: (i) => scoreItem(i, q, usage) });
-    return pinCommandTitleMatch(gs, q);
+    const noMatch = "noMatch" in ranked && ranked.noMatch;
+    // With nothing matching, Return asks the agent: the pane's app does not lead with its quick rows then.
+    if (noMatch) gs = noMatchOrder(gs);
+    if (ownLead && !reelFocus && !noMatch) gs = leadWithApp(gs, { appId: ownLead, title: `In ${paneApp}`, own: ranked.own, score: (i) => scoreItem(i, q, usage) });
+    gs = pinCommandTitleMatch(gs, q);
+    // The selection's rows, then the pinned ones, lead after the calculation and quicklinks.
+    const lead: PaletteGroup[] = [];
+    if ("sel" in ranked && ranked.sel?.length) lead.push({ kind: "agent", key: SELECTION_GROUP_KEY, title: "With the selected text", items: ranked.sel });
+    if ("pinned" in ranked && ranked.pinned?.length) lead.push({ kind: ranked.pinned[0]!.kind, key: PINNED_GROUP_KEY, title: "Pinned", items: ranked.pinned });
+    if (!lead.length) return gs;
+    const at = gs.findIndex((g) => g.kind !== "calc" && g.kind !== "quicklink");
+    return at < 0 ? [...gs, ...lead] : [...gs.slice(0, at), ...lead, ...gs.slice(at)];
   }, [ranked, q, ownLead, paneApp, usage, reelFocus]);
 
   // Where the bar opens (lab on): over the focused pane, read from its box on screen; window-centred (null) without a
@@ -562,6 +629,34 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
 
   const fields = useMemo(() => (cur?.kind === "action" ? schemaToFields((cur.data as ActionInfo).input) : []), [cur?.id, fetched !== null]);
   useEffect(() => { setValues(initialValues(fields)); setErrors({}); }, [cur?.id, fetched !== null]);
+  // A confirm step belongs to its row: moving to another row or typing puts it away.
+  useEffect(() => { setConfirm((c) => (c && c.itemId === cur?.id ? c : null)); }, [cur?.id]);
+  useEffect(() => { setConfirm(null); setSaid(""); }, [q]);
+  // The confirm step takes focus on its Run button, so a second Return (or Space) is the press that runs it.
+  useEffect(() => { if (confirm) confirmBox.current?.querySelector<HTMLElement>("button")?.focus(); }, [confirm]);
+  // A row that was pinned or unpinned moved: keep it selected where it went.
+  useEffect(() => {
+    if (!follow.current) return;
+    const i = flat.findIndex((x) => x.id === follow.current);
+    follow.current = null;
+    if (i >= 0 && i !== sel) setSel(i);
+  });
+  escape.current = () => {
+    if (barOn && confirm) { setConfirm(null); input.current?.focus(); return; }
+    if (barOn && q) { setQ(""); input.current?.focus(); return; }
+    close();
+  };
+  // ⌘1 to ⌘9 (lab on): while the command key is held, the first nine rows show their number.
+  const [modHeld, setModHeld] = useState(false);
+  useEffect(() => {
+    if (!barOn) { setModHeld(false); return; }
+    const sync = (e: KeyboardEvent) => setModHeld(modPressed(e) && !e.altKey && !e.shiftKey);
+    const drop = () => setModHeld(false);
+    window.addEventListener("keydown", sync, true);
+    window.addEventListener("keyup", sync, true);
+    window.addEventListener("blur", drop);
+    return () => { window.removeEventListener("keydown", sync, true); window.removeEventListener("keyup", sync, true); window.removeEventListener("blur", drop); };
+  }, [barOn]);
 
   // App previews (lab on): an app action that declares `preview` gets its sentence filled from what was typed for the row
   // (its form, or the bar's text for a quick verb), shown in the detail and, with the bar anchored to that app's pane, as
@@ -665,6 +760,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const runWith = (a: ActionInfo, fs: Field[], vals: FormValues, opts: { fromList?: boolean }) => {
     const { input: payload, errors: errs } = coerceInput(fs, vals);
     if (Object.keys(errs).length) { setErrors(errs); if (opts.fromList) firstField.current?.focus(); return; }
+    // An action that sends data out or deletes (lab on) waits for the confirm step's own press.
+    if (barOn && isRisky(a)) { setConfirm({ itemId: `action:${a.id}`, action: a, input: payload }); return; }
     close();
     if (standalone) dispatchPalettePayload({ kind: "action", actionId: a.id, title: a.title, input: payload });
     else void runAction(a, payload);
@@ -678,6 +775,32 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     if (!row) { toast("No app provides that action.", { icon: "warn" }); return; }
     const fs = schemaToFields(row.input);
     runWith(row, fs, initialValues(fs), opts);
+  };
+
+  /** The confirm step's Run: the person's second press runs exactly what the first one showed. */
+  const runConfirmed = () => {
+    const c = confirm;
+    if (!c) return;
+    close();
+    void runAction(c.action, c.input);
+  };
+  /** Opening an app or view from the bar while only the launcher strip shows brings the workspace back, even when that
+   *  view was already open (a new pane attaches it by itself, state/stageMode.ts). */
+  const onStage = () => { if (barOn && shellStageMode.peek() === "launcher-strip") attachStage(); };
+  /** ⌘1 to ⌘9: the row at `i`, as Return would run it. An action row with fields to fill is selected for its form. */
+  const runAt = (i: number) => {
+    const it = flat[i];
+    if (!it) return;
+    setSel(i);
+    if (it.kind === "action" && it.id !== cur?.id) {
+      const a = it.data as ActionInfo;
+      if (fetched === null) { void runOnceFull(a, { fromList: true }); return; }
+      const fs = schemaToFields(a.input);
+      if (fs.some((f) => f.required)) return;
+      runWith(a, fs, initialValues(fs), { fromList: true });
+      return;
+    }
+    run(it, { fromList: true });
   };
 
   const run = (item: PaletteItem | undefined, opts: { fromList?: boolean } = {}) => {
@@ -695,7 +818,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         const appId = (item.data as { appId: string }).appId;
         close();
         if (standalone) dispatchPalettePayload({ kind: "view", appId });
-        else { openView({ appId }); focusFrontView(); }
+        else { openView({ appId }); onStage(); focusFrontView(); }
         return;
       }
       case "view": {
@@ -730,7 +853,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         } else {
           if (d.command) runCommand(d.command);
           else if (d.route) navigate(d.route);
-          else { openView({ appId: d.appId!, viewId: d.viewId }); focusFrontView(); }
+          else { openView({ appId: d.appId!, viewId: d.viewId }); onStage(); focusFrontView(); }
         }
         return;
       }
@@ -771,6 +894,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         else askAgent(text);
         return;
       }
+      case "web": close(); openUrl((item.data as { url: string }).url); return;
       case "calc": close(); void copyText((item.data as CalcResult).copy, !standalone); return;
       case "quicklink": {
         const m = item.data as QuicklinkMatch;
@@ -820,6 +944,11 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     if (callOn && e.altKey && !e.metaKey && !e.ctrlKey && e.code === "KeyC") { e.preventDefault(); if (!locked) copyCall(cur); return; }
     // Reel: ⌥↑ / ⌥↓ roll where to look.
     if (reelOn && e.altKey && !e.metaKey && !e.ctrlKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) { e.preventDefault(); roll(e.key === "ArrowUp" ? -1 : 1); return; }
+    // ⌘1 to ⌘9 (lab on) pick a row; kept from the window's ⌘1 to ⌘3, which set the number of panes.
+    const pick = barOn ? digitPick(e, modPressed(e)) : null;
+    if (pick !== null) { e.preventDefault(); e.stopPropagation(); runAt(pick); return; }
+    // Backspace in an empty field takes the selected text off.
+    if (barOn && seedSel && e.key === "Backspace" && !q) { e.preventDefault(); setSeedSel(null); setSaid("Removed the selected text."); return; }
     if (e.key === "ArrowDown") { e.preventDefault(); setSel((s) => Math.min(flat.length - 1, s + 1)); }
     else if (e.key === "ArrowUp") { e.preventDefault(); setSel((s) => Math.max(0, s - 1)); }
     else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
@@ -865,13 +994,23 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
             <form onSubmit={(e) => { e.preventDefault(); run(cur); }} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
               {fields.map((f, i) => (
                 <FieldInput key={`${cur.id}:${f.key}`} f={f} value={values[f.key] ?? ""} error={errors[f.key]} inputRef={i === 0 ? (el) => { firstField.current = el; } : undefined}
-                  onChange={(v) => { setValues((p) => ({ ...p, [f.key]: v })); if (errors[f.key]) setErrors((p) => { const { [f.key]: _x, ...r } = p; return r; }); }} onEnter={() => run(cur)} />
+                  onChange={(v) => { setConfirm(null); setValues((p) => ({ ...p, [f.key]: v })); if (errors[f.key]) setErrors((p) => { const { [f.key]: _x, ...r } = p; return r; }); }} onEnter={() => run(cur)} />
               ))}
               {!fields.length && <div class="muted" style={{ fontSize: textPx(12.5) }}>This action takes no input.</div>}
+              {confirm?.itemId === cur.id ? (
+                <div ref={confirmBox} class="pal-confirm" role="group" aria-label={`Confirm ${a.title}`} aria-describedby="pal-confirm-why">
+                  <div id="pal-confirm-why" class="pal-confirm-why"><Icon name={a.sideEffect === "destructive" ? "danger" : "warn"} size={14} />{riskSentence(a)} Run it?</div>
+                  <div style={{ display: "flex", gap: "var(--sp-2)" }}>
+                    <Button kind={a.sideEffect === "destructive" ? "danger" : "primary"} size="sm" onClick={runConfirmed}>Run {a.title}</Button>
+                    <Button size="sm" onClick={() => { setConfirm(null); input.current?.focus(); }}>Back</Button>
+                  </div>
+                </div>
+              ) : (
               <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}>
                 <Button type="submit" kind="primary" size="sm">Run</Button>
-                <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{a.sideEffect === "none" ? "Runs as you." : "Runs as you; the agent sees this action with the same limits."}</span>
+                <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{a.sideEffect === "none" ? "Runs as you." : barOn && isRisky(a) ? "Runs as you, after you confirm." : "Runs as you; the agent sees this action with the same limits."}</span>
               </div>
+              )}
             </form>
           </>
         );
@@ -924,7 +1063,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
           <div><Button kind="primary" size="sm" onClick={() => run(cur)}>Run command</Button></div>
         </>
       )}
-      {cur.kind === "agent" && <div class="muted" style={{ fontSize: textPx(12.5) }}>Opens the agent beside your current view and hands it this text.</div>}
+      {cur.kind === "agent" && <div class="muted" style={{ fontSize: textPx(12.5) }}>{cur.id === "sel:ask" ? "Opens the agent beside your current view and hands it the selected text." : "Opens the agent beside your current view and hands it this text."}</div>}
+      {cur.kind === "web" && <div class="muted" style={{ fontSize: textPx(12.5) }}>Opens a web search for what you typed in the Browser. Nothing is searched until you press Return.</div>}
       {cur.kind === "calc" && <div class="pal-calc"><div class="num" aria-hidden="true">{(cur.data as CalcResult).display}</div><div class="muted" style={{ fontSize: textPx(12.5) }}>Press Return to copy {(cur.data as CalcResult).copy}.</div></div>}
       {cur.kind === "quicklink" && <div class="muted" style={{ fontSize: textPx(12.5) }}>{(cur.data as QuicklinkMatch).needsQuery && !(cur.data as QuicklinkMatch).query ? "Type a search after the name, then press Return." : "Opens this link in the Browser. Edit quicklinks in Settings › General."}</div>}
       {(cur.kind === "tab" || cur.kind === "bookmark" || cur.kind === "history") && <div class="muted mono" style={{ fontSize: textPx(11.5), wordBreak: "break-all" }}>{(cur.data as CrossHit).url}</div>}
@@ -959,7 +1099,20 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
           </>
         );
       })()}
-      {cur.kind === "verb" && <div class="muted" style={{ fontSize: textPx(12.5) }}>Runs as you, with the text you typed.</div>}
+      {cur.kind === "verb" && <div class="muted" style={{ fontSize: textPx(12.5) }}>{cur.id.startsWith("sel:") ? "Runs as you, with the selected text." : "Runs as you, with the text you typed."}</div>}
+      {pinsOn && isPinnable(cur) && (() => {
+        const on = pinIds.includes(cur.id);
+        const used = usedLine(usage.get(cur.id));
+        return (
+          <div class="pal-pin-line">
+            {used && <span class="muted">{used}</span>}
+            <Button size="sm" icon="pin" label={on ? `Unpin ${cur.title} from the top of the bar` : `Pin ${cur.title} to the top of the bar`}
+              onClick={() => { const now = togglePalettePin(cur.id); follow.current = cur.id; setSaid(now ? `Pinned ${cur.title}. It now leads the bar.` : `Unpinned ${cur.title}.`); }}>
+              {on ? "Unpin from the top" : "Pin to the top"}
+            </Button>
+          </div>
+        );
+      })()}
       {!standalone && isRecallRow(cur) && <RecallNarrowHint onNarrow={() => setClue(true)} />}
       {preview && <div class="pal-preview-note muted" style={{ fontSize: textPx(12.5) }}>Preview: {preview.label}. Nothing changes until you press Return.</div>}
       {appPreview && (
@@ -1002,8 +1155,15 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
           <Icon name="search" size={17} color="var(--muted)" />
           {anchor && <span class="pal-anchor" title={`Acts on the focused pane: ${anchor}`}>{place && pane && <span class="pal-anchor-ico" aria-hidden="true">{pane.appId === CORE ? <Icon name={itemTitle(pane).icon} size={12} /> : <AppIcon src={api.iconUrl(pane.appId)} size={13} fallback={itemTitle(pane).icon} />}</span>}in {anchor}</span>}
           {reelOn && <ReelWord stops={stops} source={source} dir={rollDir} onRoll={roll} />}
+          {seedSel && (
+            <span class="pal-seed" id="pal-seed" title={seedSel.text}>
+              <Icon name="doc" size={12} />
+              <span class="pal-seed-text">Selected in {seedSel.from}: "{shortSelection(seedSel.text)}"</span>
+              <button type="button" class="pal-seed-x" aria-label="Remove the selected text" onClick={() => { setSeedSel(null); setSaid("Removed the selected text."); input.current?.focus(); }}><Icon name="x" size={11} /></button>
+            </span>
+          )}
           <input ref={input} value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} onKeyDown={onKey as any} placeholder={place ? `Do something in ${anchor}, or search everything` : "Search apps, actions, clipboard, or ask"} aria-label="Search, open or ask"
-            role="combobox" aria-haspopup="listbox" aria-expanded={flat.length > 0} aria-controls="pal-list" aria-activedescendant={cur ? optionId(cur.id) : undefined} aria-autocomplete="list" aria-describedby="pal-hints" autocomplete="off" spellcheck={false} />
+            role="combobox" aria-haspopup="listbox" aria-expanded={flat.length > 0} aria-controls="pal-list" aria-activedescendant={cur ? optionId(cur.id) : undefined} aria-autocomplete="list" aria-describedby={seedSel ? "pal-seed pal-hints" : "pal-hints"} autocomplete="off" spellcheck={false} />
           {pillShown && reelStop && (
             <span class={`pal-reel-pill ${source === "themes" ? "trying" : phase}`} role="status">
               {phase === "searching" && source !== "themes" && <span class="pal-reel-spin" aria-hidden="true" />}
@@ -1037,6 +1197,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         <div class="pal-body">
           {clue ? <RecallClue seed={q} onBack={() => { setClue(false); input.current?.focus(); }} onPick={(id) => { close(); runCommand(`${RECALL_PREFIX}${id}`); }} /> : <>
           <div class="pal-list" id="pal-list" role="listbox" aria-label="Results">
+            {"noMatch" in ranked && ranked.noMatch && <div class="pal-empty pal-nomatch" role="status">Nothing in Mini matches "{q.trim()}".</div>}
             {groups.map((g) => (
               <div key={g.key ?? g.kind} role="group" aria-label={g.title} data-group={g.key}>
                 <div class="pal-sec" aria-hidden="true">{g.title}</div>
@@ -1063,7 +1224,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
                         {!call && descId && preview && <span class="sr-only" id={descId}>Preview: {preview.label}. Nothing changes until you press Return.</span>}
                         {!call && descId && !preview && appPreview && <span class="sr-only" id={descId}>Preview: {appPreview.filled.text}. Nothing runs until you press Return.</span>}
                       </span>
-                      {selected && !call && <Kbd>↵</Kbd>}
+                      {barOn && modHeld && !call && flat.indexOf(it) < 9 ? <Kbd>{formatShortcut(`Mod+${flat.indexOf(it) + 1}`)}</Kbd> : selected && !call && <Kbd>↵</Kbd>}
                     </button>
                   );
                   if (!call) return row;
@@ -1083,14 +1244,14 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
           </>}
         </div>
         <div class="pal-foot" id="pal-hints">
-          <span><Kbd>↑↓</Kbd> move</span><span><Kbd>↵</Kbd> {footVerb}</span><span><Kbd>⇥</Kbd> edit fields</span>
+          <span><Kbd>↑↓</Kbd> move</span><span><Kbd>↵</Kbd> {footVerb}</span>{barOn && <span><Kbd>{`${modKey()}1–9`}</Kbd> pick</span>}<span><Kbd>⇥</Kbd> edit fields</span>
           {agent && <span><Kbd>{formatShortcut("Mod+Enter")}</Kbd> ask the agent instead</span>}
           {reelOn && <span><Kbd>⌥↑↓</Kbd> where to look</span>}
           {callOn && !locked && (showCalls ? <span><Kbd>⌥C</Kbd> copy call</span> : <span><Kbd>⌥</Kbd> show calls</span>)}
-          <span style={{ flex: 1 }} /><span><Kbd>esc</Kbd> close</span>
+          <span style={{ flex: 1 }} /><span><Kbd>esc</Kbd> {barOn && (confirm || q) ? (confirm ? "back" : "clear") : "close"}</span>
         </div>
       </div>
-      <span class="sr-only" role="status" aria-live="polite" aria-atomic="true">{calc ? `${calc.display}. ` : ""}{flat.length} result{flat.length === 1 ? "" : "s"}</span>
+      <span class="sr-only" role="status" aria-live="polite" aria-atomic="true">{said ? `${said} ` : ""}{calc ? `${calc.display}. ` : ""}{flat.length} result{flat.length === 1 ? "" : "s"}</span>
     </>
   );
 }
