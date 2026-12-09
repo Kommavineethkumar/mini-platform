@@ -450,3 +450,32 @@ as before (tested against the old text and markup, with Pre-mended on and off).
   remaining STA flows that are not shell errors (Browser's own page-load errors, DNS pages inside apps); a copy review of the 22
   kinds; and nothing has been looked at in a running Mini yet. Tests: pages/tests/kindFailures.test.ts,
   pages/tests/errorState.kind.ui.test.ts, state/failToast.ui.test.ts.
+
+## Engine as a lens (`browse.html#engine-lens`; CRITIQUE row: Edge IE Mode already switches engine per site, the colour ring is new)
+- Switch: Browser app setting `labsLens` (Settings › Labs › Engine as a lens), off by default. It lives entirely in the Browser,
+  on top of what it already had: the host's engine list (`GET /api/v1/engines`), the per-tab engine (`requestEngine` /
+  `reopenTab`) and the per-site rules in the Browser's `storage.kv` (`saveRule`, `KV.siteEngines`). No new host capability, no new
+  engine, nothing leaves the device.
+- The ring: with the switch on, the address field of a web page wears a 2 px ring in the colour of the engine drawing the tab
+  (green Built-in, blue WebKit pack, orange Chromium; the kit's peer hues, so light, dark and high contrast all read), and a mark
+  inside the field (dot, engine name, "site" when the site remembers it) replaces the plain engine badge. The mark's label says why
+  in one sentence: "You turned this tab to Chromium.", "huddle.example is set to always open in Chromium.", "… but this tab stayed
+  in Built-in.", or "Built-in is the engine new tabs use." The ring pulses once when the lens turns on the same tab (still when
+  motion is reduced). In the shell's top band (hosted bar) the band's engine item opens the lens instead of the engine menu.
+- The lens (a popover from the mark): one lens per engine the host listed, Built-in first. Pointing at or focusing a lens says in
+  a plain sentence what turning to it changes (what the engine is, that this tab reloads and typed-but-unsent text may be lost,
+  and that other tabs stay, or that the remembered site opens there from now on); pressing it reopens this tab in that engine.
+  Only engines that can run now can be turned to: a pack that is not downloaded, downloading, unable to start or not available on
+  this computer is shown with the honest reason and left to Engine options, so the lens never starts a download. "Always open
+  {site} in {engine}" saves or clears the existing site rule for the engine in use; once a site remembers its engine, turning the
+  lens turns the site's rule with it. With fewer than two runnable engines (or none listed), the ring and the lens still show and
+  both the switch and the tick say plainly that there is nothing to switch to. Private tabs never remember a site; a tab the Agent
+  drives cannot be turned. "Engine options" opens the full engine menu (downloads, default for new tabs, repair).
+- Not built: the ring in the shell's top band itself (that needs a field in the `toolbar.state` contract and shell rendering); one
+  ring per split pane is automatic only in the sense that each Browser view draws its own; other apps opening a link do not read
+  site rules (unchanged); a tidy-up view of all site rules (ENG-07); per-site reasons ("this site needs Chromium for background
+  blur") which would need site knowledge Mini does not have. Not yet looked at in a running Mini.
+- Code: apps/browser/src/engines/lens.ts (pure: colour, why, what changes, lenses offered, can a site remember), src/lens.ts
+  (`lensOn`, `lensView`, `turnLens`, `rememberSite`), ui/EngineLens.tsx (`LensRing`, `LensPanel`), Omnibox.tsx, Main.tsx (`lens`
+  menu), the `.lens-*` rules in ui/styles.css; Labs entry in ui/shell/src/state/labs.ts. Tests: engines/lens.test.ts,
+  ui/EngineLens.test.tsx, ui/Omnibox.lens.test.tsx, settings.lens.test.ts.

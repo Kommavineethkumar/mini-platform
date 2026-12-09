@@ -92,6 +92,8 @@ export interface Settings {
   labsDownloads: boolean;
   /** Labs, Typeset Reader (core/typeset.ts): Reader sets the article as a typeset page, notes in the margin, figures kept. Off by default. */
   labsTypeset: boolean;
+  /** Labs, Engine as a lens (engines/lens.ts): a colour ring on the address says which engine draws this tab, and its lens turns it, remembered per site. Off by default. */
+  labsLens: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -109,6 +111,7 @@ export const DEFAULT_SETTINGS: Settings = {
   labsZoom: false,
   labsDownloads: false,
   labsTypeset: false,
+  labsLens: false,
 };
 
 export const KV = {

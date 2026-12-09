@@ -2121,6 +2121,13 @@
       "title": "Labs: Typeset Reader",
       "description": "Reader sets an article as a typeset page: a comfortable measure, one rhythm, a real type scale, the article's footnotes in the margin, its figures kept, and your highlights and margin notes beside the text, kept on this device. Off by default; also in Settings › Labs.",
       "default": false
+    },
+    {
+      "key": "labsLens",
+      "type": "boolean",
+      "title": "Labs: Engine as a lens",
+      "description": "A colour ring around the address says which engine draws this tab. Turn the lens to reopen the tab in another engine this computer can run, with one sentence on what changes, and tick to remember it for the site. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "roles": [

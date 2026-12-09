@@ -56,6 +56,8 @@ import { blockedTabs } from "../orgPolicy";
 import { Popup, SiteTile, anchorBelow, titleOf } from "./common";
 import { TabStrip } from "./TabStrip";
 import { EngineItems, EngineProgress } from "./EngineControl";
+import { LensPanel } from "./EngineLens";
+import { lensOn, lensView } from "../lens";
 import { PageActions } from "./PageActions";
 import { LookAgainChip, LookAgainPanel } from "./LookAgain";
 import { PageContextMenu, type PageMenu } from "./PageContextMenu";
@@ -120,7 +122,7 @@ const shellSidebar = signal<boolean | null>(null);
 /** The shell carries this view's bar in the top band (`toolbar.hosted`): the in-pane bar and tab strip step aside. */
 const hostedBar = signal<{ on: boolean; tabs: boolean }>({ on: false, tabs: false });
 
-type Menu = null | { kind: "more" | "site" | "reader" | "downloads" | "engine" | "identity"; x: number; y: number };
+type Menu = null | { kind: "more" | "site" | "reader" | "downloads" | "engine" | "lens" | "identity"; x: number; y: number };
 
 let markMounted!: () => void;
 /** Resolves once Main's page effects are running: hand-offs wait for it (main.tsx subscribes before the handshake). */
@@ -158,6 +160,8 @@ export function Main() {
   const covered = !!internal || !!rd;
   const engInfo = activeEngine.value;
   const badge = web ? badgeFor(engInfo) : null;
+  // Labs, Engine as a lens: the colour ring on the address for a web page (browse.html#engine-lens).
+  const lens = lensOn.value && web && tab ? lensView(tab) : undefined;
   const offscreenTab = info?.adapter === "offscreen";
   // Inspect Element is offered where the engine can open its inspector; an engine that says it cannot hides it (features.automation).
   const inspectable = web && !!info?.wvId && !reportsUnsupported(automationOf(engInfo?.id ?? info?.engine), "inspect");
@@ -591,7 +595,7 @@ export function Main() {
         case "zoom:out": zoomBy(zoomed - 0.1); break;
         case "zoom:in": zoomBy(zoomed + 0.1); break;
         case "downloads": pop("downloads", 340); break;
-        case "engine": pop("engine", 280); break;
+        case "engine": pop(lens ? "lens" : "engine", lens ? 320 : 280); break;
         case "identity": pop("identity", 300); break;
         case "menu:newTab": runCommand("browser.newTab"); break;
         case "menu:newPrivate": runCommand("browser.newPrivateTab"); break;
@@ -624,7 +628,7 @@ export function Main() {
         </>}
         <IconButton icon={info?.loading ? "x" : "refresh"} label={info?.loading ? "Stop loading" : "Reload"} onClick={() => tab && control(tab.id, info?.loading ? "stop" : "reload").catch(toastErr)} disabled={!web} />
         <IdentityChip tab={tab ?? undefined} active={menu?.kind === "identity"} onOpen={(el) => open("identity", el, 300)} />
-        <Omnibox tab={tab} engineBadge={badge?.label} apiRef={omni} onGo={go} onBeside={beside} onAsk={ask} onSwitch={(id) => void activate(id)} onSite={(el) => open("site", el, 300)} />
+        <Omnibox tab={tab} engineBadge={badge?.label} lens={lens} onLens={(el) => open("lens", el, 320)} apiRef={omni} onGo={go} onBeside={beside} onAsk={ask} onSwitch={(id) => void activate(id)} onSite={(el) => open("site", el, 300)} />
         <LookAgainChip tab={tab} />
         <Chip class="eng-chip" label={`${shortName(engInfo)}. Engine options`} title="Engine options" lead={engineList.value.some(engineBusy) || info?.starting ? <Spinner /> : <Icon name="cpu" size={12} />} onClick={(e) => open("engine", e.currentTarget as Element, 280)}>{shortName(engInfo)}</Chip>
         {agentDriving && !narrow && <Chip tone="agent" size="sm" icon="agent" title="The agent is using this tab">Agent</Chip>}
@@ -824,6 +828,11 @@ export function Main() {
         <Popup label="Engine options" x={menu.x} y={menu.y} width={280} onClose={() => setMenu(null)}>
           <div class="sec-title">{badge?.title}</div>
           <EngineItems tab={tab} onDone={() => setMenu(null)} />
+        </Popup>
+      )}
+      {menu?.kind === "lens" && tab && (
+        <Popup label="Engine lens" x={menu.x} y={menu.y} width={320} onClose={() => setMenu(null)}>
+          <LensPanel tab={tab} onDone={() => setMenu(null)} onMore={() => setMenu({ ...menu, kind: "engine" })} />
         </Popup>
       )}
       {menu?.kind === "identity" && <LazyIdentityPanel tab={tab ?? undefined} x={menu.x} y={menu.y} onClose={() => setMenu(null)} onAdd={() => setProfileDialog({ kind: "add" })} onClear={(key) => setProfileDialog({ kind: "clear", key })} />}
