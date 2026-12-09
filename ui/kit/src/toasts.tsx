@@ -25,6 +25,10 @@ export interface StackToast {
    *  actions and its owner end it. The shell's approval requests under Tide, which are answered or snoozed, never
    *  swiped away (command.html#tide). Default true. */
   dismissible?: boolean;
+  /** Lines drawn under the text, across the toast's full width, before its actions: the shell's approval requests under
+   *  Tide show their card's four cells here in the Line form (TRUST-SPEC 5.11, command.html#tide). Not clamped with the
+   *  text, so the text running long never hides it. */
+  detail?: ComponentChildren;
 }
 
 /** Why a toast left: the person closed it (close button, Esc, a swipe), or its own timer ran out. */
@@ -259,6 +263,7 @@ function ToastCard({ t, i, y, z, hidden, behind, fh, refFn, onDismiss, ms, pause
       onKeyDown={(e) => { if (e.key === "Escape" && !fixed) { e.stopPropagation(); leave(); } }}>
       <span class={`ti${t.attention ? " mini-attn" : ""}`} style={t.attention ? { borderRadius: 999 } : undefined}><Icon name={icon} size={15} /></span>
       <span class="tt" title={clampedTitle(t)}>{t.text}{t.sub && <span class="ts">{t.sub}</span>}</span>
+      {t.detail != null && t.detail !== false && <span class="td">{t.detail}</span>}
       {t.actions && t.actions.length > 0 && (
         <span class="ta">
           {t.actions.map((a, n) => <Button key={a.label} size="sm" kind={a.kind ?? ""} disabled={busy !== null} describedBy={described} onClick={() => void run(a, n)}>{busy === n ? "…" : a.label}</Button>)}

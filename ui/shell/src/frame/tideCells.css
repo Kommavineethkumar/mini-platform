@@ -1,0 +1,9 @@
+/* A request's four cells in its toast under Tide (frame/tideCells.tsx): the card's Line form, "What → Where", then
+   "Cost · Undo glyph and word", each one line that ellipsizes, under the toast's text (the kit's `.td` slot). */
+.tide-cells { display: block; min-width: 0; }
+.tide-cells-l1, .tide-cells-l2 { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tide-cells-l1 { color: var(--ink); }
+.tide-cells-glyph { font-weight: var(--fw-semibold); }
+.tide-cells-glyph[data-undo="undoable"] { color: var(--ok-ink); }
+.tide-cells-glyph[data-undo="partly"] { color: var(--warn-ink); }
+.tide-cells-glyph[data-undo="no"] { color: var(--danger-ink); }
