@@ -89,6 +89,7 @@ export function App() {
   const [presetStatus, setPresetStatus] = useState<"loading" | "loaded" | "unavailable" | "stale">("loading");
   const refreshPresets = useRef<() => void>(() => {});
   const savePresetFlight = useRef<number>();
+  const presetChoiceRevision = useRef(0);
   const [savingPresetAt, setSavingPresetAt] = useState<number>();
   const [drafts, setDrafts] = useState(() => new Map<string | undefined, SetupDraft>());
   const [recent, setRecent] = useState<Digest[]>([]), [celebration, setCelebration] = useState("");
@@ -157,6 +158,7 @@ export function App() {
       setError("Enter a name and 15–180 minutes.");
       return;
     }
+    const choiceAtSave = presetChoiceRevision.current;
     const added = { title: presetTitle.trim(), minutes };
     const next = [...presets, added];
     savePresetFlight.current = version;
@@ -164,7 +166,9 @@ export function App() {
     try {
       await mini.call("focus.presets.save.v1", { presets: next, expectedPresets: presets, expectedWorkspace: workspace.current });
       if (!alive.current || version !== generation.current || draftWorkspace !== mini.context?.workspace) return;
-      setPresets(next); updateDraft({ chosen: added, presetTitle: "" }); setError("");
+      setPresets(next);
+      updateDraft({ ...(choiceAtSave === presetChoiceRevision.current ? { chosen: added } : {}), presetTitle: "" });
+      setError("");
     } catch (e) {
       if (alive.current && version === generation.current && draftWorkspace === mini.context?.workspace) {
         const message = errorText(e);
@@ -316,7 +320,7 @@ export function App() {
         <input value={title} placeholder="Task or intention (optional)" readOnly={starting} onInput={e => updateDraft({ title: e.currentTarget.value })} onKeyDown={e => { if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); if (!e.repeat) start(); } }} />
       </label>
       {presets.length > 0 && <div class="durations" role="group" aria-label="Duration">
-        {presets.map((p, i) => <button type="button" class="duration" disabled={starting} aria-pressed={i === index} title={p.title} onClick={() => updateDraft({ chosen: p })}>
+        {presets.map((p, i) => <button type="button" class="duration" disabled={starting} aria-pressed={i === index} title={p.title} onClick={() => { presetChoiceRevision.current++; updateDraft({ chosen: p }); }}>
           <span class="num">{p.minutes}m</span>
         </button>)}
       </div>}

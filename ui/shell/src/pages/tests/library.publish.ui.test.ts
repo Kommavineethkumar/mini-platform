@@ -59,6 +59,40 @@ describe("publish flow", () => {
     expect(btn("Done")).toBeDefined();
   });
 
+  it("submits one reviewed listing and stays open until its confirmation", async () => {
+    let confirm!: (result: Awaited<ReturnType<typeof api.publish>>) => void;
+    const pending = new Promise<Awaited<ReturnType<typeof api.publish>>>(resolve => { confirm = resolve; });
+    const pub = vi.spyOn(api, "publish").mockReturnValue(pending);
+    const close = vi.fn();
+    await mount(tree, close);
+    await type("/tmp/notes-1.0.0.minipkg");
+    await click("Continue"); await click("Continue"); await click("Looks right");
+    const publish = btn("Publish")!;
+    const back = btn("Back")!;
+    const closeIcon = root.querySelector<HTMLButtonElement>('[aria-label="Close"]')!;
+    await act(() => { publish.click(); publish.click(); back.click(); closeIcon.click(); });
+    try {
+      expect(pub).toHaveBeenCalledExactlyOnceWith({ path: "/tmp/notes-1.0.0.minipkg", account: "acc1", scope: { kind: "user" } });
+      expect(close).not.toHaveBeenCalled();
+      expect(text()).toContain("Step 4 of 4");
+      expect(btn("Publishing...")?.disabled).toBe(true);
+    } finally { await act(async () => { confirm({ listing: { status: "approved" } }); await pending; }); }
+    await vi.waitFor(() => expect(btn("Done")).toBeDefined());
+    expect(pub).toHaveBeenCalledTimes(1);
+  });
+
+  it("treats a response without a listing status as unconfirmed", async () => {
+    const pub = vi.spyOn(api, "publish").mockResolvedValue({});
+    await mount();
+    await type("/tmp/notes-1.0.0.minipkg");
+    await click("Continue"); await click("Continue"); await click("Looks right");
+    await click("Publish");
+    expect(text()).toContain("Publication not confirmed");
+    expect(text()).not.toContain("Published.");
+    expect(btn("Publish")).toBeUndefined();
+    expect(pub).toHaveBeenCalledTimes(1);
+  });
+
   it("shows the error on the last step and stays there", async () => {
     vi.spyOn(api, "publish").mockRejectedValue(new Error("portal refused"));
     await mount();
@@ -153,6 +187,45 @@ describe("my listings", () => {
     await click("Sent back 1");
     expect(text()).toContain("Quick commands 0.1.0");
     expect(text()).not.toContain("Focus timer 0.1.0");
+  });
+
+  it("checks listings without implying an unconfirmed publication succeeded or failed", async () => {
+    const portal = vi.spyOn(api, "portal").mockResolvedValue({ listings: [] });
+    const publish = vi.spyOn(api, "publish");
+    await act(() => render(h(MyListings, { tree: t, account: "acc1", onClose: () => {},
+      outcome: { status: "unknown", text: "Portal did not confirm the status." },
+    }), root));
+    await flush();
+    expect(text()).toContain("Publication not confirmed");
+    expect(text()).toContain("No listing was returned");
+    expect(text()).not.toContain("Nothing published yet");
+    expect(portal).toHaveBeenCalledExactlyOnceWith("acc1", "GET", "orgs/org1/listings");
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it("hides the first account's rows and publication notice while checking another account", async () => {
+    const sharedOrg = { ...org };
+    const accounts = [{ id: "acc1", portalUrl: "https://first.example", user: { id: "u1", email: "first@fixture.test" }, orgs: [sharedOrg] }, { id: "acc2", portalUrl: "https://second.example", user: { id: "u2", email: "second@fixture.test" }, orgs: [sharedOrg] }];
+    let finish!: () => void;
+    const held = new Promise((_, reject) => { finish = () => reject(new Error("Second account offline")); });
+    void held.catch(() => {});
+    const portal = vi.spyOn(api, "portal").mockResolvedValueOnce(raw).mockReturnValueOnce(held).mockResolvedValueOnce({ listings: [] });
+    await act(() => render(h(MyListings, { tree: { active: {}, local: [], accounts } as never, account: "acc1",
+      outcome: { status: "pending", text: "First account submitted." }, onClose: () => {},
+    }), root));
+    await vi.waitFor(() => expect(text()).toContain("Focus timer"));
+    expect(text()).toContain("First account submitted.");
+    const account = root.querySelector("select")!;
+    await act(() => { account.value = "acc2"; account.dispatchEvent(new Event("change", { bubbles: true })); });
+    try {
+      expect(text()).not.toContain("Focus timer");
+      expect(text()).not.toContain("First account submitted.");
+    } finally { await act(() => finish()); }
+    await vi.waitFor(() => expect(text()).toContain("Mini cannot load your listings"));
+    expect(text()).not.toContain("Focus timer");
+    await act(() => root.querySelector<HTMLButtonElement>('[role="alert"] button')!.click());
+    await vi.waitFor(() => expect(text()).toContain("Nothing published yet"));
+    expect(portal.mock.calls.map(([account, method]) => [account, method])).toEqual([["acc1", "GET"], ["acc2", "GET"], ["acc2", "GET"]]);
   });
 
   it("says so when nothing was published, and when the portal fails", async () => {

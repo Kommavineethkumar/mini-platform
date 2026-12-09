@@ -42,6 +42,7 @@ const explain = (e: unknown): string => (e instanceof Error ? e.message : String
 
 export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisibility, readOnly, hour12, base, occurrence, onSave, onDelete, onClose }: EventDialogProps) {
   const [draft, setDraft] = useState(initial);
+  const currentDraft = useRef(initial);
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState<"save" | "delete" | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -61,7 +62,9 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
   useLayoutEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
   const patch = (p: Partial<Draft>) => {
     if (writing.current) return;
-    setDraft((d) => ({ ...d, ...p })); setFailure(null);
+    const next = { ...currentDraft.current, ...p };
+    currentDraft.current = next;
+    setDraft(next); setFailure(null);
   };
   const dismiss = () => {
     if (writing.current) return;
@@ -105,7 +108,9 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
   const save = () => {
     if (confirming) return;
     setTried(true);
-    if (value && !problem) void submit("save", () => onSave(value, draft.visibility));
+    const exact = currentDraft.current;
+    const event = eventOf(exact, host, known, base);
+    if (event && !eventProblem(event)) void submit("save", () => onSave(event, exact.visibility));
   };
   const remove = (which: "one" | "all") => {
     if (onDelete) void submit("delete", () => onDelete(which));

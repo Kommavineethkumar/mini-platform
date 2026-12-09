@@ -496,17 +496,30 @@ describe("share a review to the selected project", () => {
     try {
       await vi.waitFor(() => expect(select("share-target").textContent).toContain("alpha existing review"));
       await choose("share-target", "review_alpha");
-      await choose("share-project", "beta");
+      const form = must(host.querySelector<HTMLFormElement>("form.share"), "element");
+      await act(() => {
+        const project = select("share-project");
+        project.value = "beta";
+        project.dispatchEvent(new Event("change", { bubbles: true }));
+        form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      });
+      expect(request.mock.calls.filter(c => c[1] === "POST")).toEqual([]);
       expect(select("share-target").value).toBe("new");
       expect(select("share-target").textContent).not.toContain("alpha existing review");
-      const form = must(host.querySelector<HTMLFormElement>("form.share"), "element");
       expect(host.textContent).toContain("Checking reviews in this project");
       await submit(form);
       expect(request.mock.calls.filter((c) => c[1] === "POST")).toEqual([]);
       await act(async () => { resolveBeta(list("beta")); });
       await vi.waitFor(() => expect(select("share-target").textContent).toContain("beta existing review"));
-      await submit(form);
-      expect(request.mock.calls.filter((c) => c[1] === "POST").map((c) => c[2])).toEqual(["/projects/beta/document-reviews"]);
+      const title = must(form.querySelector<HTMLInputElement>("#share-title"));
+      await act(() => {
+        title.value = "Exact title";
+        title.dispatchEvent(new Event("input", { bubbles: true }));
+        form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      });
+      expect(request.mock.calls.filter(c => c[1] === "POST")).toEqual([
+        ["fixture", "POST", "/projects/beta/document-reviews", expect.objectContaining({ title: "Exact title" })],
+      ]);
     } finally { resolveBeta(list("beta")); }
   });
 

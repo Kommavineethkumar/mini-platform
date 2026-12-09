@@ -361,3 +361,113 @@ test('watch: one coalesced notice per 50 ms while armed, nothing once disarmed',
   assert.equal(n, 2, 'the lease disarms by itself');
   w.happyDOM.abort();
 });
+
+// Visible hands (CONTRACT § 3.1.1 `overlay` `trail`, `grab`, `hint`): the parts the person sees and presses on native pages.
+function handsPage(html = FORM) {
+  const w = new Window({ url: 'https://shop.test/start', width: 1024, height: 768 });
+  w.document.write(html);
+  // The overlay's shadow root is closed: keep a handle on it here, as only a test may.
+  const roots = [];
+  const attach = w.Element.prototype.attachShadow;
+  w.Element.prototype.attachShadow = function (init) { const r = attach.call(this, init); roots.push(r); return r; };
+  w.eval(SRC);
+  return { w, doc: w.document, api: wrap(w.__miniAutomation), shadow: () => roots.at(-1) };
+}
+
+test('overlay host covers the viewport without clipping its layer, and still takes no presses', () => {
+  const { api, doc } = handsPage();
+  api.overlay({ cursor: { x: 10, y: 20 }, frame: 'agent' });
+  const host = [...doc.documentElement.children].find((e) => e.style.zIndex === '2147483647');
+  assert.match(host.style.cssText, /pointer-events:\s*none/);
+  assert.doesNotMatch(host.style.cssText, /contain:\s*strict|paint/, 'no paint containment: it would clip the fixed layer to the host');
+  assert.match(host.style.cssText, /bottom:\s*0/);
+});
+
+test('overlay draws up to three fading trail marks, and clears them', () => {
+  const { api, shadow } = handsPage();
+  assert.equal(api.overlay({ cursor: { x: 300, y: 300 }, trail: [{ x: 10, y: 10, box: { x: 5, y: 6, w: 40, h: 20 } }, { x: 50, y: 50 }, { x: 90, y: 90 }, { x: 130, y: 130 }] }).ok, true);
+  const marks = () => [...shadow().querySelectorAll('.tr')];
+  assert.equal(marks().length, 3, 'the newest three');
+  assert.deepEqual(marks().map((m) => m.style.opacity), ['0.55', '0.35', '0.18'], 'each fainter than the one before');
+  assert.equal(marks()[0].style.left, '1px', 'a mark with a box outlines the box');
+  assert.equal(marks()[1].className, 'tr dot', 'a mark without a box is a dot');
+  api.overlay({ trail: [] });
+  assert.equal(marks().length, 0);
+  api.overlay({ trail: [{ x: 1, y: 1 }] });
+  api.overlay({ trail: null });
+  assert.equal(marks().length, 0, 'null clears too');
+});
+
+test('the press target sits on the cursor body, needs the host event, and steps aside while the agent acts', async () => {
+  const { api, w, shadow } = handsPage();
+  assert.equal(api.overlay({ cursor: { x: 100, y: 100 }, grab: true }).code, 'bad_args', 'a press target needs the event to send');
+  assert.equal(api.overlay({ cursor: { x: 100, y: 100 }, grab: true, grabEvent: 'mini-grab-x' }).ok, true);
+  const gb = () => shadow().querySelector('.gb');
+  assert.equal(gb().style.display, 'block');
+  assert.equal(gb().style.left, '104px', 'down and right of the tip, never on it');
+  assert.equal(gb().style.top, '105px');
+  assert.equal(gb().tabIndex, -1, 'no tab stop inside the page');
+  let grabbed = 0;
+  w.addEventListener('mini-grab-x', () => { grabbed++; });
+  gb().dispatchEvent(new w.PointerEvent('pointerdown', { bubbles: true, composed: true }));
+  assert.equal(grabbed, 0, 'a press the page made up (untrusted) sends nothing');
+  const s = api.snapshot({});
+  api.rect(byName(s, 'link', 'Home').ref);
+  assert.equal(gb().style.display, 'none', 'the agent measured: the target steps aside');
+  api.overlay({ grab: false });
+  assert.equal(gb().style.display, 'none');
+  api.overlay({ cursor: null, grab: true, grabEvent: 'mini-grab-x' });
+  assert.equal(gb().style.display, 'none', 'no cursor, nothing to press');
+  w.happyDOM.abort();
+});
+
+test('the press target comes back once the agent goes quiet', async () => {
+  const { api, shadow, w } = handsPage();
+  api.overlay({ cursor: { x: 100, y: 100 }, grab: true, grabEvent: 'mini-grab-x' });
+  api.scriptInput('hover', { point: { x: 500, y: 500 } });
+  assert.equal(shadow().querySelector('.gb').style.display, 'none');
+  await new Promise((r) => setTimeout(r, 1600));
+  assert.equal(shadow().querySelector('.gb').style.display, 'block');
+  w.happyDOM.abort();
+});
+
+test('the hint sits by the cursor, short and on one line, and clears', () => {
+  const { api, shadow } = handsPage();
+  api.overlay({ cursor: { x: 100, y: 100 }, hint: 'Paused.\n   Resume or take over' });
+  const hn = shadow().querySelector('.hn');
+  assert.equal(hn.textContent, 'Paused. Resume or take over');
+  assert.equal(hn.style.display, 'block');
+  assert.equal(hn.style.left, '118px');
+  api.overlay({ hint: 'x'.repeat(200) });
+  assert.equal(hn.textContent.length, 80);
+  api.overlay({ hint: null });
+  assert.equal(hn.style.display, 'none');
+});
+
+// X-ray (CONTRACT § 3.1.1 `overlay` `xray`): outlines on the page itself for what loads from other sites.
+test('xray outlines visible things that load from other origins, labelled with their host, and clears', async () => {
+  const html = `<!doctype html><body>
+    <img id="own" src="/logo.png"><img id="cdn" src="https://www.cdn.example/pic.png"><iframe id="ad" src="https://ads.tracker.test/slot"></iframe>
+    <img id="inline" src="data:image/png;base64,AAAA"><img id="pixel" src="https://pixel.tracker.test/p.gif"><img id="below" src="https://far.example/x.png">
+    <video id="vid" src="https://media.example/clip.mp4"></video></body>`;
+  const { api, doc, shadow, w } = handsPage(html);
+  const at = (id, x, y, wd, h) => { doc.getElementById(id).getBoundingClientRect = () => ({ left: x, top: y, right: x + wd, bottom: y + h, width: wd, height: h, x, y }); };
+  at('own', 0, 0, 100, 100); at('cdn', 0, 120, 200, 80); at('ad', 300, 10, 300, 250); at('inline', 0, 300, 50, 50);
+  at('pixel', 10, 400, 1, 1); at('below', 0, 2000, 200, 200); at('vid', 600, 300, 320, 180);
+  assert.equal(api.overlay({ xray: true }).ok, true);
+  const boxes = () => [...shadow().querySelectorAll('.xr')];
+  assert.deepEqual(boxes().map((b) => b.textContent), ['cdn.example', 'ads.tracker.test', 'media.example'], 'other origins only, visible, not tiny, in document order');
+  assert.equal(boxes()[0].style.top, '120px');
+  assert.equal(boxes()[1].querySelector('.xl').className, 'xl low', 'a label near the top edge drops below the box');
+  // Scrolling moves the outlines with the page.
+  at('cdn', 0, 20, 200, 80);
+  w.dispatchEvent(new w.Event('scroll'));
+  await new Promise((r) => setTimeout(r, 40));
+  assert.equal(boxes()[0].style.top, '20px');
+  api.overlay({ xray: false });
+  assert.equal(boxes().length, 0);
+  api.overlay({ xray: true });
+  api.overlay({ clear: true });
+  assert.equal(doc.documentElement.querySelector('[aria-hidden="true"][style*="2147483647"]'), null, 'clear takes the whole layer away');
+  w.happyDOM.abort();
+});

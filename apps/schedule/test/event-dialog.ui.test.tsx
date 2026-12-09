@@ -151,3 +151,17 @@ it("does not create an event while Enter confirms composed text or is held", asy
   await act(() => { expect(enter().defaultPrevented).toBe(true); });
   expect(onSave).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ title: "設計レビュー" }), "everyone");
 });
+
+it("creates only a private event when Only me and Create are clicked before repaint", async () => {
+  const onSave = vi.fn<EventDialogProps["onSave"]>(async () => {});
+  await show({ onSave, initial: { ...newDraft(new Date(2026, 11, 8, 10).getTime()), title: "Public draft text", live: true } });
+  await act(() => {
+    const field = title();
+    field.value = "Private planning";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    button("Only me").click();
+    button("Create event").click();
+  });
+  expect(onSave).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ title: "Private planning" }), "me");
+  expect(onSave.mock.calls[0]?.[0]).not.toHaveProperty("live");
+});

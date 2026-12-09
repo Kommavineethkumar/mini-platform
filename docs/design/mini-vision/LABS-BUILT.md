@@ -2,12 +2,12 @@
 
 After Rooms and the approval card + Trust ledger merged (PR 7), the next four ideas in the hub's final ranking (CRITIQUE.md §8.3) were built on branch `claude/project-thread-ho08o6`. Each is the first PR-sized step from the build queue in [BUILD.md](BUILD.md), and each sits behind its own switch in **Settings › Labs**. From round three, Vinny let labs that work fully be on by default: seven are (marked below), because they work end to end with nothing waiting on the host and never let the Agent do more without asking. The rest are off, and with a switch off Mini behaves exactly as before.
 
-Why these four: they are ranks 1 to 4 of the final top ten (Stain, Visible hands, Kin, Change it by pointing). A second round built ranks 5 to 8 and 10, and a third built Pre-mended (rank 9) and the next five queue rows that need no Rust work (see Round two and Round three below). X-ray, queue row 9, needs request observation in crates/mini-desktop, so it waits.
+Why these four: they are ranks 1 to 4 of the final top ten (Stain, Visible hands, Kin, Change it by pointing). A second round built ranks 5 to 8 and 10, and a third built Pre-mended (rank 9) and the next five queue rows that need no Rust work (see Round two and Round three below). X-ray, queue row 9, needed request observation in the engines; its first step is under X-ray (first step) below.
 
 | Lab | Switch | Where it shows | Default |
 |---|---|---|---|
 | Stain | Agent app setting `labsStain` | The Agent's run steps and the approval card | Off: wash and vouching not built; a routine that quotes a page would stop on every run |
-| Visible hands | Browser app setting `labsHands` | Browser, while the Agent drives a page | Off: native pages need engine work |
+| Visible hands | Browser app setting `labsHands` | Browser, while the Agent drives a page (native and off-screen pages) | Off: native pages wait on a check in a running Mini |
 | Kin | Core setting `labs.kin` | Sidebar, Rooms layout | **On** |
 | Change it by pointing | Core setting `labs.point` | Palette: "Change it by pointing" | **On** |
 | Passing paper | Core setting `labs.paper` | A pane's View options: "Pass this pane…" and "What crossed"; a lent pane's band | Off: passes to people are a preview; passes between rooms are real but not yet seen in a running Mini |
@@ -34,6 +34,7 @@ Why these four: they are ranks 1 to 4 of the final top ten (Stain, Visible hands
 | Stream | Agent app setting `labsStream` | Agent › Stream | Off: companions run models unasked; not yet seen in a running Mini |
 | First look | Builder app setting `labsFirstLook` | The first time a new app version is opened; Builder › Ship and Workshop | Off: needs a check in a running Mini |
 | Typeset Reader | Browser app setting `labsTypeset` | Browser, in Reader | Off: figures, container queries and hyphenation need a check in a running Mini |
+| X-ray | Browser app setting `labsXray` | Browser, in Site information | Off: first step only (counts, no blocking); not yet seen in a running Mini |
 
 The switches and the page: `ui/shell/src/state/labs.ts`, `ui/shell/src/pages/settings/Labs.tsx`, with Settings search keywords that land on each row.
 
@@ -48,11 +49,13 @@ The switches and the page: `ui/shell/src/state/labs.ts`, `ui/shell/src/pages/set
 
 ## Visible hands (rank 2)
 
-- The agent cursor on native pages is drawn by the engine inside the web page and ignores the pointer (CONTRACT §3.1.1), so the Browser cannot catch a press there or draw over it.
-- So it is built where the Browser paints the page itself: off-screen engine pages (the Chromium pack). `apps/browser/src/ui/HandsLayer.tsx` puts a focusable button on the cursor ("The agent's cursor. Press to pause the agent."): click, Enter or Space pauses through the control bar's own Pause, and a status line "Paused. Resume or take over" sits by the cursor for 4 seconds. A trail of the last three targets fades behind it, never under reduced motion.
-- Pure rules in `apps/browser/src/core/hands.ts`. With the switch off nothing is recorded, nothing is drawn, and the arguments sent to the engine are identical (tested).
-- For native pages, the engine needs optional overlay arguments `trail` and `grab`, and an `overlayGrab` event the Browser routes to `grabCursor(tab)`. That is `crates/` work.
-- Defaults taken: the hint is text only, pointing at the control bar's buttons; the trail shows only while the agent drives; no global shortcut.
+- Two surfaces, one behaviour. Pages the Browser paints itself (off-screen engines, the Chromium pack) get `apps/browser/src/ui/HandsLayer.tsx`: a focusable button on the cursor ("The agent's cursor. Press to pause the agent."), click, Enter or Space pauses through the control bar's own Pause, and "Paused. Resume or take over" sits by the cursor for 4 seconds.
+- Native pages (the built-in engine on each platform) sit above the Browser's own document, so the engine draws it in the page's isolated world (CONTRACT §3.1.1 `overlay` `trail`, `grab`, `hint` and the `overlayGrab` event; `assets/automation/page-agent.js`). The Browser (`overlay.ts`) sends the trail with each step, takes the press target down while the agent acts and puts it back between actions, routes `overlayGrab` to the same grab as the off-screen layer, and has the engine draw the hint for 4 seconds.
+- The press target sits on the cursor's body, never on its tip where the agent clicks; the engine also steps it aside for 1.5 s whenever the agent measures or acts, and hit tests look beneath it. It is mouse and touch only on native pages: a tab stop inside someone else's page would change the page, and the control bar's Pause is the keyboard path.
+- A press travels from the isolated world under a per-launch secret name (page hooks on the built-in engines, the page agent's binding on the Chromium pack), and the host drops it unless the overlay asked for presses. A forged press could at most pause the agent.
+- The overlay's host element now covers the viewport (pointer events still off) instead of being a 0×0 box with paint containment, which would clip the layer to nothing.
+- A trail of the last three targets fades behind the cursor, only while the agent drives, never under reduced motion. Pure rules in `apps/browser/src/core/hands.ts`. With the switch off nothing is recorded, nothing is drawn, and the arguments sent to the engine are identical (tested).
+- Defaults taken: the hint is text only, pointing at the control bar's buttons; no global shortcut.
 
 ## Kin (rank 3)
 
@@ -471,6 +474,13 @@ Six more steps, built in parallel. Pointing, Gravity's places and Pre-mended rid
 - A staged fix with two or more route changes (a stale route, a task sent to a provider with no key) has a tick per change and "Try it on a copy": the ticked changes are made on an in-memory copy of the routing as the host has it, the check that found the failure runs again, and each change shows Passed or Failed. Fix it waits until the copy passes with the ticks as they are, applies only the ticked changes, and Undo reverts only those.
 - Every fix says how long Undo stays ("Once it runs, Undo stays on this card for 10 minutes."), and after that the card says so in place of the button; a fix with no undo says "This one cannot be undone."
 - Not built: ticks for single-change fixes, Undo kept past leaving the page, planners for the other STA states.
+
+## X-ray (queue row 9), first step
+
+- Both engines count, per top-level document, the other origins the page's own requests reached: a count, how many failed and the kinds (script, image, fetch and so on). Origins and counts only, held in memory, reset on each new document, capped at 200 origins with the rest folded into "other". New engine op `origins {id}` (CONTRACT §3.1.1); the built-in engine counts from its network log, Chromium packs from the requests the host already reads.
+- With the lab on, the Browser's Site information shows "Other sites this page reached": sites grouped by registrable domain, the page's own site left out, the five busiest first with Show all, and a line when the engine may have missed some requests.
+- "Show on the page" in that list outlines, on the page itself, each visible frame, image or video that loads from another site, labelled with its host (engine `overlay` `xray`, drawn in the page agent's closed layer); pressed again, or closing Site information, takes them away. An agent run that clears its own overlay clears these too.
+- Not built: blocking (BRW-20), holding a key to show the outlines, outlines inside frames, per-frame breakdown, anything kept after the page closes.
 
 ## Round eleven
 

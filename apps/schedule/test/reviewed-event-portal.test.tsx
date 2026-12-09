@@ -5,7 +5,7 @@ import { expect, it, vi } from "vitest";
 import { createCollabRoom, MiniApiError, type CollabHost, type CollabRoomOptions } from "@mini/sdk";
 import { capabilitiesFor, collabScopeKey, type CollabScope, type WireOp } from "@mini/types";
 import { App } from "../src/App";
-import { SCHEDULE_ROOM, validEvent, type ScheduleEvent } from "../src/model";
+import { PRIVATE_ROOM, SCHEDULE_ROOM, validEvent, type ScheduleEvent } from "../src/model";
 
 const fixture = vi.hoisted(() => ({ room: vi.fn() }));
 vi.mock("@mini/sdk", async load => ({
@@ -32,6 +32,7 @@ it.skipIf(!process.env.MINI_SCHED_PORTAL)("preserves a teammate's series at the 
   const arrived = new Promise<void>(resolve => { reached = resolve; });
   const hold = new Promise<void>(resolve => { release = resolve; });
   const authorOps: WireOp[] = [];
+  const privateAudience = env.MINI_SCHED_ACTION === "private";
   function host(token: string, id: string, author: boolean): CollabHost {
     const ids = { account: "fixture", orgId, workspaceId };
     const role = author ? "member" : "admin";
@@ -60,7 +61,7 @@ it.skipIf(!process.env.MINI_SCHED_PORTAL)("preserves a teammate's series at the 
         if (author && method === "POST" && proxy.pathname === proxyPath + "/ops") {
           authorOps.push(...(body as { ops: WireOp[] }).ops);
           reached();
-          await hold;
+          if (!privateAudience) await hold;
         }
         const res = await fetch(target, {
           method, headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
@@ -79,8 +80,13 @@ it.skipIf(!process.env.MINI_SCHED_PORTAL)("preserves a teammate's series at the 
   const original: ScheduleEvent = { title: "Reviewed fixture series", kind: "meeting", start: +start, end: +start + 3600000,
     host: { id: env.MINI_SCHED_PEER_ID!, name: "Teammate" }, attendees: [], repeat: "daily" };
   const initial = await peer.update("fixture-event", original);
+  const localScope: CollabScope = { kind: "personal", workspaceId: "local:fixture", key: "p:local:fixture",
+    role: "owner", label: { workspace: "Private fixture" }, capabilities: capabilitiesFor("owner", "personal") };
+  const localNetwork = vi.fn(() => { throw new Error("A private room must not use Portal."); });
+  const personalHost: CollabHost = { ...author, scope: () => localScope, request: localNetwork };
+  const openPersonal = () => createCollabRoom<ScheduleEvent, never>(personalHost, PRIVATE_ROOM, { validate: validEvent, presenceMs: 0 });
   fixture.room.mockImplementation((name: string, options?: CollabRoomOptions<ScheduleEvent>) =>
-    createCollabRoom<ScheduleEvent, never>(author, name, { ...options, presenceMs: 0 }));
+    privateAudience && name === PRIVATE_ROOM ? openPersonal() : createCollabRoom<ScheduleEvent, never>(author, name, { ...options, presenceMs: 0 }));
   const root = document.createElement("div");
   document.body.append(root);
   const btn = (label: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find(el => el.textContent?.trim() === label)!;
@@ -94,6 +100,29 @@ it.skipIf(!process.env.MINI_SCHED_PORTAL)("preserves a teammate's series at the 
       expect(found).not.toBeNull();
       return found!;
     });
+    if (privateAudience) {
+      await click("New event");
+      await vi.waitFor(() => expect(btn("Only me")).toBeTruthy());
+      const input = root.querySelector<HTMLInputElement>('input[placeholder="What is it?"]')!;
+      await act(() => {
+        input.value = "Private fixture event";
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        btn("Only me").click();
+        btn("Create event").click();
+      });
+      await vi.waitFor(() => expect(root.querySelector(".event-form")).toBeNull());
+      const local = await openPersonal();
+      const freshPeer = await createCollabRoom<ScheduleEvent, never>(
+        host(peerToken!, env.MINI_SCHED_PEER_ID!, false), SCHEDULE_ROOM, { validate: validEvent, presenceMs: 0 },
+      );
+      try {
+        expect(local.entries().map(entry => entry.value.title)).toEqual(["Private fixture event"]);
+        expect(freshPeer.entries().map(entry => entry.value.title)).toEqual([original.title]);
+        expect(localNetwork).not.toHaveBeenCalled();
+        expect(authorOps).toEqual([]);
+      } finally { local.close(); freshPeer.close(); }
+      return;
+    }
     let field: HTMLInputElement | null = null;
     if (grid) {
       await act(() => {

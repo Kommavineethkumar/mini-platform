@@ -345,14 +345,21 @@ impl Chromium {
         Ok(json!({ "entries": rows.iter().map(|(s, e)| net_row(*s, e)).collect::<Vec<_>>(), "next": next, "complete": true }))
     }
 
+    /// `origins` (X-ray): the other origins the page's current document sent requests to, as counts.
+    pub async fn origins_op(&self, id: &str, app: &str) -> MiniResult<Value> {
+        let t = self.tab_of(id, app)?;
+        Ok(t.auto.sites_read(now_ms()))
+    }
+
     pub async fn overlay(&self, id: &str, app: &str, args: &Value) -> MiniResult<Value> {
-        let o = autoplan::parse_overlay(args)?;
+        let mut o = autoplan::parse_overlay(args)?;
         let (t, b) = self.owned(id, app)?;
         // The overlay is drawn by page script, which a dialog suspends: say so at once instead of waiting.
         if t.auto.dialog_open() {
             return Err(err::dialog_open());
         }
         if o["clear"] == json!(true) {
+            t.auto.set_grab(None);
             for (s, f, _) in t.auto.cached_worlds() {
                 let _ = self.agent_call(&t, &b, &s, &f, "overlay", &[json!({ "clear": true })]).await;
             }
@@ -366,7 +373,18 @@ impl Chromium {
                 (m.session.clone(), m.id.clone())
             }
         };
-        self.agent_call(&t, &b, &session, &frame, "overlay", &[o]).await?;
+        // Visible hands: a press on the cursor comes back over the page agent's own binding, as a fixed notice.
+        let grab = o.get("grab").and_then(Value::as_bool);
+        if grab == Some(true) {
+            o["grabEvent"] = json!(autoplan::grab_event(&t.auto.watch_event));
+        }
+        let r = self.agent_call(&t, &b, &session, &frame, "overlay", &[o]).await;
+        match grab {
+            Some(true) if r.is_ok() => t.auto.set_grab(Some((&session, &frame))),
+            Some(_) => t.auto.set_grab(None),
+            None => {}
+        }
+        r?;
         Ok(json!({}))
     }
 
