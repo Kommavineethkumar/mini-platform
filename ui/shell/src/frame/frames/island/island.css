@@ -197,6 +197,8 @@
   flex: none; display: flex; align-items: center; gap: var(--sp-2); height: 36px; padding: 0 var(--sp-3); border-radius: 18px; font-size: calc(13px * var(--text-scale, 1)); color: var(--muted);
 }
 :root[data-frame="island"] .is-key kbd { font-family: inherit; font-size: calc(12px * var(--text-scale, 1)); font-weight: var(--fw-medium); line-height: var(--lh-flat); color: var(--faint); }
+/* On the key's own hover fill the faint grey sits at the 4.5:1 line in the dark theme; the shortcut takes the key's muted there. */
+:root[data-frame="island"] .is-key:hover kbd { color: inherit; }
 
 /* ───────────── a pane head: the tag, on its own row of the page gradient ───────────── */
 :root[data-frame="island"] .is-head { display: grid; place-items: center; height: 52px; min-width: 0; }
