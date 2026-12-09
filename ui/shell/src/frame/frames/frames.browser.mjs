@@ -202,6 +202,8 @@ CASES.lamp = async (page, width) => {
   }
   problems.push(...await assertIndicatorFollows(page, { markSel: '.lamp-light', itemSel: '.lamp-hit', labelSel: '> span', markHeight: 2 }));
   problems.push(...await assertMoreActions(page, width, '.lamp-strip'));
+  // The focus rings on the strip's titles and close buttons, in the scheme this visit opened (the extra case below runs light only).
+  problems.push(...await CASES['lamp title ring'](page));
   return problems;
 };
 
@@ -252,6 +254,22 @@ CASES['lamp title ring'] = async (page) => {
   if (r.off < 1) problems.push(`the title's ring sits ${r.off}px from its text, not clear of it`);
   if (r.right > r.hitRight + 0.5) problems.push(`the title's ring runs ${Math.round(r.right - r.hitRight)}px past its hit box`);
   if (r.lightTop !== null && r.bottom > r.lightTop + 0.5) problems.push(`the title's ring (bottom ${Math.round(r.bottom)}) covers the light (top ${Math.round(r.lightTop)})`);
+  // The close button's ring is its drawn square's (rounded, inside the hit box), not a square box round the hit box.
+  const x = await page.evaluate(async () => {
+    const b = document.querySelector('.lamp-x');
+    if (!b) return null;
+    b.focus({ focusVisible: true });
+    await new Promise((done) => setTimeout(done, 300)); // the button fades in (.15s) when its title is focused
+    const a = getComputedStyle(b, '::after'), h = b.getBoundingClientRect();
+    return { box: getComputedStyle(b).outlineStyle, style: a.outlineStyle, radius: parseFloat(a.borderTopLeftRadius), drawn: parseFloat(a.width), hit: h.width, opacity: getComputedStyle(b).opacity };
+  });
+  if (!x) problems.push('no .lamp-x');
+  else {
+    if (x.box !== 'none') problems.push(`the focused close button's ring is a ${x.box} box round its whole hit box, not its drawn square`);
+    if (x.style === 'none') problems.push("the focused close button's drawn square has no ring");
+    if (!(x.radius > 0)) problems.push("the close button's ring is square");
+    if (x.opacity !== '1') problems.push(`the focused close button is drawn at opacity ${x.opacity}, so its ring is not seen`);
+  }
   return problems;
 };
 
