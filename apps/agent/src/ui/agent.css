@@ -1229,6 +1229,24 @@ button.todo-strip:hover { background: var(--hover); }
 .ph-wake li.held button { background: var(--sel); color: var(--ink); }
 .ph-wake-more { padding: 0 var(--sp-1); }
 
+/* Stain (labs, moonshots.html#stain): stained values on the request card, with the hatch the design gives a stained value; a
+   washed or vouched value loses the hatch and keeps a plain outline. Calm warn tone, never danger. */
+.stain-values { display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); background: var(--warn-wash); color: var(--warn-ink); font-size: var(--fs-meta); }
+.stain-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-15); }
+.stain-item { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.stain-mark { flex: none; width: 14px; height: 10px; border-radius: var(--r-2xs);
+  background: repeating-linear-gradient(-45deg, color-mix(in srgb, var(--warn) 45%, transparent) 0 2px, transparent 2px 4px);
+  box-shadow: inset 0 0 0 var(--bw) color-mix(in srgb, var(--warn) 55%, transparent); }
+.stain-mark.clean { background: none; box-shadow: inset 0 0 0 var(--bw) var(--ok); }
+@media (forced-colors: active) { .stain-mark { background: repeating-linear-gradient(-45deg, CanvasText 0 1px, transparent 1px 4px); } .stain-mark.clean { background: none; box-shadow: inset 0 0 0 1px CanvasText; } }
+.stain-body { display: flex; flex-direction: column; gap: var(--sp-05); min-width: 0; flex: 1; }
+.stain-val { font-family: var(--mono); overflow-wrap: anywhere; color: var(--ink); }
+.stain-line { color: var(--warn-ink); }
+.stain-item.washed .stain-line, .stain-item.vouched .stain-line { color: var(--ok-ink); }
+.stain-acts { display: flex; align-items: center; gap: var(--sp-15); flex-wrap: wrap; }
+.stain-vouch { flex-basis: 100%; display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-2); border-radius: var(--r-md); background: var(--raised); color: var(--ink); box-shadow: inset 0 0 0 1px var(--hair); }
+.stain-note { color: var(--warn-ink); }
+.stain-note.clean { color: var(--ok-ink); }
 /* Labs: Pinch to shorten (labsZoom): the region adds no box of its own, and the length control rides at the top of the thread. */
 .ag-zoom { display: contents; }
 .ag-zoom-bar { position: sticky; top: 0; z-index: 2; /* style-ok: above the thread's messages only, like .bs-tabs */ display: flex; justify-content: center; padding: var(--sp-1) 0; }

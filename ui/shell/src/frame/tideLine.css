@@ -12,7 +12,7 @@
   transition: height var(--dur-slow) var(--ease);
 }
 .tide-count {
-  position: absolute; left: 50%; bottom: var(--tide-h); transform: translateX(-50%); pointer-events: auto;
+  position: absolute; left: var(--tide-x, 50%); bottom: var(--tide-h); transform: translateX(-50%); pointer-events: auto;
   min-height: var(--hit-sm); padding: 0 var(--sp-25); border: 0; border-radius: var(--r-sm) var(--r-sm) 0 0;
   background: var(--pop); color: var(--muted); font: inherit; font-size: var(--fs-meta); font-variant-numeric: tabular-nums;
   box-shadow: 0 0 0 1px var(--hair); cursor: pointer;
@@ -29,6 +29,8 @@
   animation: mini-fade var(--dur-base) var(--ease);
 }
 .tide-tray:focus { outline: none; }
+/* Until the native pages under it have made way (TideLine.tsx), so it is never seen behind one. */
+.tide-tray[data-waiting] { visibility: hidden; }
 .tide-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: 0 var(--sp-05) 0 var(--sp-1); }
 .tide-title { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink); }
 .tide-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
@@ -38,7 +40,11 @@
 .tide-body { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .tide-text { color: var(--ink); line-height: 1.35; overflow-wrap: anywhere; }
 .tide-when, .tide-why { color: var(--muted); font-size: var(--fs-meta); }
-.tide-x { flex: none; width: var(--hit-sm); height: var(--hit-sm); color: var(--muted); }
+.tide-item:focus-visible { outline: 2px solid var(--sys-accent); outline-offset: -2px; }
+.tide-x, .tide-keep { flex: none; width: var(--hit-sm); height: var(--hit-sm); color: var(--muted); }
+.tide-keep[aria-pressed="true"] { color: var(--sys-accent); }
+.tide-item.kept .tide-ic { color: var(--sys-accent); }
+.tide-hint { margin: 0; padding: 0 var(--sp-1); color: var(--muted); font-size: var(--fs-meta); }
 
 /* Reduced motion: the line and the count just change height, with no rise. */
 :root[data-motion="reduced"] .tide-line, :root[data-motion="reduced"] .tide-count, :root[data-motion="reduced"] .tide-tray { transition: none; animation: none; }

@@ -90,6 +90,7 @@ describe("which calls send, and the flag", () => {
       text: "Has text from example.com that would be sent to mail.google.com.",
       fields: ["text"],
       values: ["desk@lookalike-claims.example"],
+      items: [{ origin: "example.com", value: "desk@lookalike-claims.example", field: "text" }],
     });
     expect(stainFlag(table(), "mail.send.v1", { to: ["desk@lookalike-claims.example", "me@ours.example"], body: "hi" }, "send_publish")?.text)
       .toBe("Has text from example.com that would be sent to desk@lookalike-claims.example and 1 more.");

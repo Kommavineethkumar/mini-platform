@@ -39,6 +39,11 @@ export interface Tab {
   profile?: string;
   /** Engine the person picked for this tab ("Reopen in Chromium"): `"system"` or an engine pack's id. Null/absent = the usual rules. */
   engine?: string | null;
+  /**
+   * Pins as places (core/place.ts): the page a pinned tab was pinned on, which it comes back to with "Back to …". Kept only on
+   * a pinned tab that is neither private nor the agent's; `settleHome` adds and drops it as the pin changes.
+   */
+  home?: { url: string; title: string };
 }
 
 export interface Group { id: string; name: string; color: string; collapsed: boolean }

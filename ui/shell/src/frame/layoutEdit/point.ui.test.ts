@@ -1,21 +1,26 @@
 // @vitest-environment happy-dom
 // "Change it by pointing" in the frame (labs.point): off by default, with no palette command and no overlay; on, the palette lists it and
 // running it starts pointing mode, which holds occlusion, outlines the part under the pointer (or reached with Tab) with its name, and
-// opens the part's settings in a popover by it. A row opens Settings on that row; Esc closes the popover, then leaves.
+// opens the part's settings in a panel by it. A plain choice changes in place (at once, with Undo and ⌘Z); another row opens Settings on
+// that row; Esc closes the panel, then leaves.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { Frame } from "../Frame";
 import { PALETTE_COMMANDS, paletteCommands, runCommand } from "../commands";
 import { api } from "../../api/client";
-import { apps, contexts, layout, paletteOpen, route, sidebarCollapsed, winW } from "../../state/store";
+import { apps, contexts, layout, paletteOpen, route, sidebarCollapsed, sidebarHidden, winW } from "../../state/store";
+import { densityPref } from "../../state/appearance";
+import { textSizePref } from "../../state/looks";
+import { setTextSize } from "@mini/kit";
 import { labPoint, resetLabsForTest } from "../../state/labs";
 import { phase, resetLayoutEditForTests, startEdit } from "../../state/layoutEdit";
 import { occlusionReasons } from "../../state/occlusion";
 import { politeText } from "../../state/announce";
 import { emptyLayout } from "../../state/layout";
 import { PARTS } from "./partRegistry";
-import { pointPhase, pointTarget, resetPointForTests } from "./point";
+import { pointPhase, pointTarget, pointUndo, resetPointForTests } from "./point";
+import { controlFor } from "./pointControls";
 import { POINT_COMMAND } from "./pointCommands";
 
 vi.mock("../sidebar/commands", () => ({ sidebarCommand: vi.fn() }));
@@ -30,8 +35,20 @@ const key = (k: string, o: KeyboardEventInit = {}) => act(() => { window.dispatc
 const settle = async () => { await act(async () => { await vi.dynamicImportSettled(); await new Promise((r) => setTimeout(r, 0)); }); await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
 const q = <T extends Element = HTMLElement>(s: string) => document.querySelector<T>(s);
 const layer = () => q(".pt");
-const menu = () => q<HTMLElement>('[role="menu"]');
-const rows = () => [...(menu()?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [])];
+const panel = () => q<HTMLElement>('.pt-panel[role="dialog"]');
+/** The open panel, or a failed test. */
+function shown(): HTMLElement { const p = panel(); if (!p) throw new Error("no panel"); return p; }
+function must<T>(v: T | null | undefined, what: string): T { if (v == null) throw new Error(`missing ${what}`); return v; }
+/** The panel's accessible name (its heading, through aria-labelledby). */
+const panelName = () => { const id = panel()?.getAttribute("aria-labelledby"); return id ? document.getElementById(id)?.textContent ?? "" : ""; };
+/** Rows that open Settings. */
+const links = () => [...(panel()?.querySelectorAll<HTMLButtonElement>(".pt-link") ?? [])];
+const row = (id: string) => must(shown().querySelector<HTMLElement>(`[data-point-setting="${id}"]`), id);
+const tab = (id: string, label: string) => must([...row(id).querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((b) => b.textContent === label), label);
+const undoBtn = () => [...(panel()?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((b) => b.textContent === "Undo") ?? null;
+const select = (id: string) => must(row(id).querySelector<HTMLSelectElement>("select"), `${id} list`);
+const choose = (id: string, v: string) => act(() => { const s = select(id); s.value = v; s.dispatchEvent(new Event("change", { bubbles: true })); });
+const undo = () => must(undoBtn(), "Undo");
 const pointerAt = (type: string, x: number, y: number) => act(() => { layer()!.dispatchEvent(new PointerEvent(type, { clientX: x, clientY: y, button: 0, bubbles: true, cancelable: true })); });
 
 /** Give the shell's real regions boxes (happy-dom lays nothing out): the top bar across, the sidebar down the left, its list inside it. */
@@ -68,6 +85,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   act(() => { resetPointForTests(); resetLabsForTest(); resetLayoutEditForTests(); });
+  act(() => { densityPref.value = "comfortable"; document.documentElement.removeAttribute("data-density"); setTextSize("default"); sidebarCollapsed.value = false; sidebarHidden.value = false; });
   act(() => render(null, root)); root.remove(); vi.unstubAllGlobals(); vi.clearAllMocks();
 });
 
@@ -131,18 +149,26 @@ describe("pointing mode", () => {
     expect(pointTarget.value).toBe(regionEl("shell.topband"));
   });
 
-  it("a click on a part lists its settings, each with its line, and Open in Settings", async () => {
+  it("a click on a part opens a panel by it with its settings, each with its line, and Open in Settings", async () => {
     await startPointing();
     pointerAt("pointermove", 100, 300);
     pointerAt("pointerdown", 100, 300);
     await settle();
     expect(pointPhase.value).toBe("open");
-    expect(menu()!.getAttribute("aria-label")).toBe("Sidebar list settings");
-    const want = PARTS["shell.sidebar.list"]!.settings;
-    const r = rows();
-    expect(r).toHaveLength(want.length + 1);
-    want.forEach((s, i) => { expect(r[i]!.textContent).toContain(s.title); expect(r[i]!.textContent).toContain(s.sub); });
-    expect(r.at(-1)!.textContent).toContain("Open in Settings");
+    expect(shown().getAttribute("aria-modal")).toBe("false");
+    expect(panelName()).toBe("Sidebar list settings");
+    const want = PARTS["shell.sidebar.list"]?.settings ?? [];
+    expect(want.length).toBeGreaterThan(0);
+    for (const s of want) {
+      const r = row(s.row);
+      expect(r.textContent).toContain(s.title);
+      expect(r.textContent).toContain(s.sub);
+      // A plain choice is a live control named by its row; anything else opens Settings.
+      if (controlFor(s)) expect(r.querySelector(`[role="tablist"][aria-label="${s.title}"], select[aria-label="${s.title}"]`)).not.toBeNull();
+      else expect(r.matches(".pt-link")).toBe(true);
+    }
+    expect([...shown().querySelectorAll("button")].some((b) => b.textContent === "Open in Settings")).toBe(true);
+    expect(undoBtn()).toBeNull();
   });
 
   it("Tab and the arrows move between parts in reading order, Enter opens, Esc closes the popover and then leaves", async () => {
@@ -162,29 +188,132 @@ describe("pointing mode", () => {
     key("Enter");
     await settle();
     expect(pointPhase.value).toBe("open");
-    expect(menu()!.getAttribute("aria-label")).toBe("Sidebar settings");
+    expect(panelName()).toBe("Sidebar settings");
+    // Focus goes into the panel, on its first control (the sidebar's first row is a list of layouts).
+    expect(shown().contains(document.activeElement)).toBe(true);
+    expect(document.activeElement?.getAttribute("aria-label")).toBe(PARTS["shell.sidebar"]?.settings[0]?.title);
     key("Escape");
     await settle();
     expect(pointPhase.value).toBe("pointing");
-    expect(menu()).toBeNull();
+    expect(panel()).toBeNull();
+    expect(document.activeElement).toBe(layer());
     expect(pointTarget.value).toBe(regionEl("shell.sidebar"));
     key("Escape");
     await settle();
     expect(pointPhase.value).toBe("off");
   });
 
-  it("a row opens Settings on its section and row, and pointing ends", async () => {
+  it("a row that is more than a choice opens Settings on its section and row, and pointing ends", async () => {
     await startPointing();
     pointerAt("pointerdown", 600, 20);
     await settle();
-    const first = PARTS["shell.topband"]!.settings[0]!;
-    act(() => { rows()[0]!.click(); });
+    const first = must(PARTS["shell.topband"]?.settings[0], "first row");
+    const link = must(links()[0], "first link");
+    expect(controlFor(first)).toBeUndefined();
+    expect(link.textContent).toContain(first.title);
+    expect(link.textContent).toContain("Opens in");
+    act(() => { link.click(); });
     await settle();
     expect(pointPhase.value).toBe("off");
     expect(layer()).toBeNull();
     expect(route.value).toBe(`settings/${first.section}`);
     const page = layout.value.items.find((i) => i.viewId === "settings");
     expect(page?.params).toMatchObject({ section: first.section, row: first.row });
+  });
+
+  it("a choice changes at once through the same setting, and Undo puts it back", async () => {
+    await startPointing();
+    pointerAt("pointerdown", 100, 300);
+    await settle();
+    act(() => { tab("density", "Compact").click(); });
+    expect(densityPref.value).toBe("compact");
+    expect(document.documentElement.getAttribute("data-density")).toBe("compact");
+    expect(tab("density", "Compact").getAttribute("aria-selected")).toBe("true");
+    expect(pointPhase.value).toBe("open");
+    await settle();
+    expect(politeText.value).toBe("Density: Compact.");
+    expect(undo().getAttribute("aria-label")).toBe("Undo Density");
+    act(() => { undo().click(); });
+    expect(densityPref.value).toBe("comfortable");
+    expect(document.documentElement.hasAttribute("data-density")).toBe(false);
+    expect(undoBtn()).toBeNull();
+    await settle();
+    expect(politeText.value).toBe("Undid Density. Back to Comfortable.");
+    expect(shown().contains(document.activeElement)).toBe(true);
+  });
+
+  it("changes to one row are one step for Undo, and Ctrl+Z undoes them back to the first value", async () => {
+    await startPointing();
+    pointerAt("pointerdown", 100, 300);
+    await settle();
+    const was = textSizePref.value;
+    choose("text-size", "large");
+    choose("text-size", "larger");
+    expect(textSizePref.value).toBe("larger");
+    act(() => { tab("density", "Compact").click(); });
+    expect(pointUndo.value.map((c) => c.key)).toEqual(["appearance/text-size", "appearance/density"]);
+    key("z", { ctrlKey: true });
+    expect(densityPref.value).toBe("comfortable");
+    expect(pointPhase.value).toBe("open");
+    key("z", { ctrlKey: true });
+    expect(textSizePref.value).toBe(was);
+    expect(pointUndo.value).toEqual([]);
+  });
+
+  it("a press outside closes the panel and keeps the change; another part starts with nothing to undo", async () => {
+    await startPointing();
+    pointerAt("pointerdown", 100, 300);
+    await settle();
+    act(() => { tab("density", "Compact").click(); });
+    pointerAt("pointerdown", 600, 20);
+    await settle();
+    expect(pointPhase.value).toBe("pointing");
+    expect(panel()).toBeNull();
+    expect(densityPref.value).toBe("compact");
+    pointerAt("pointerdown", 600, 20);
+    await settle();
+    expect(panelName()).toBe("Top bar settings");
+    expect(pointUndo.value).toEqual([]);
+  });
+
+  it("collapsing the sidebar from its own panel keeps the panel up, and Undo expands it again", async () => {
+    await startPointing();
+    pointerAt("pointerdown", 100, 800);
+    await settle();
+    expect(panelName()).toBe("Sidebar settings");
+    act(() => { tab("sidebar", "Collapsed").click(); });
+    await settle();
+    expect(sidebarCollapsed.value).toBe(true);
+    expect(panel()).not.toBeNull();
+    expect(pointUndo.value).toHaveLength(1);
+    act(() => { undo().click(); });
+    expect(sidebarCollapsed.value).toBe(false);
+    expect(sidebarHidden.value).toBe(false);
+  });
+
+  it("Tab stays inside the panel", async () => {
+    await startPointing();
+    pointerAt("pointerdown", 100, 300);
+    await settle();
+    const focusable = [...shown().querySelectorAll<HTMLElement>('button:not([tabindex="-1"]), select')];
+    must(focusable.at(-1), "last control").focus();
+    act(() => { must(document.activeElement, "focus").dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true })); });
+    expect(shown().contains(document.activeElement)).toBe(true);
+    expect(pointPhase.value).toBe("open");
+  });
+
+  it("the window blurring leaves, except while one of the panel's lists is open", async () => {
+    await startPointing();
+    pointerAt("pointerdown", 100, 300);
+    await settle();
+    select("text-size").focus();
+    act(() => { window.dispatchEvent(new Event("blur")); });
+    expect(pointPhase.value).toBe("open");
+    tab("density", "Comfortable").focus();
+    act(() => { window.dispatchEvent(new Event("blur")); });
+    await settle();
+    expect(pointPhase.value).toBe("off");
+    expect(layer()).toBeNull();
   });
 
   it("does nothing on empty space, and a right-click leaves", async () => {

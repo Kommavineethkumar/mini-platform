@@ -46,6 +46,8 @@ export interface StainFlag {
   fields: string[];
   /** The stained values as they appear in the call, at most 3, each at most 80 characters. */
   values: string[];
+  /** Each stained value with its own origin and field, at most 5 (for the wash on the Agent's card, ./stain-wash.ts). */
+  items?: StainMatch[];
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -294,6 +296,7 @@ export function stainFlag(table: StainTable, actionId: string, input: unknown, r
     text: stainSentence(from, dest.to),
     fields: [...new Set(matches.map((m) => m.field))].slice(0, 5),
     values: [...new Set(matches.map((m) => m.value))].slice(0, 3),
+    items: matches.filter((m, i) => matches.findIndex((x) => x.value === m.value) === i).slice(0, 5),
   };
 }
 

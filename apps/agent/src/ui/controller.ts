@@ -39,7 +39,7 @@ import { splitFiles } from "../core/files";
 import type { ChatForget } from "../core/memory/engine";
 import { lazyMemoryEngine, type LazyMemoryEngine } from "../core/memory/lazy";
 import { cleanRoom, roomFields, roomOfContext } from "../core/memory/rooms";
-import { MAX_CUSTOMS_NOTE, cleanCustomsNote, cleanStop, crossingDoneText, crossingQuestion } from "../core/memory/customs";
+import { MAX_CUSTOMS_NOTE, cleanCustomsNote, cleanStop, crossingAskedText, crossingDoneText, crossingQuestion, crossingRefusedText } from "../core/memory/customs";
 import { copyText } from "./copy";
 import type { MemoryContext, MemoryType, SaveResult, ScopeKind } from "../core/memory/types";
 import { readSettings } from "../core/settings";
@@ -71,6 +71,7 @@ import { reviewRequest } from "./askBridge";
 import { previewReplay, replayOn, rewindToMessage, undoRewind, type ReplayHost, type ReplayPreview, type RewindOutcome, type UndoOutcome } from "./replay";
 import type { ChangeScope } from "./changes";
 import { validBranch, worktreeBranchName, worktreeConversation } from "../core/worktree";
+import { rootRunId, sentRecipients, stainItems, stainOn, unwashValue, vouchValue, washKey, washValue, type KnownRecipients, type VouchSaid, type WashRecord } from "../core/stain-wash";
 import { UNSENT_EVENT, UnsentStore, bothSignals, broadcastSignal, hostSignal, isEmpty, usable, type Fence, type LostRecord, type Resolve, type UnsentContent } from "./unsent";
 import { usageLast7Days, type AttachSource, type ContextMeter, type DeleteChoices, type DeleteOutcome, type DeletePreview, type MemorySheetState, type ProjectChoice, type QueuedTask, type RecoveredDraft, type UiState, type BotCancelState, type BotStudioTab, type ChatFilter, type InspectorTab } from "./uiState";
 
@@ -966,6 +967,15 @@ export class Controller {
             if (shown && this.state.conv?.id === id) this.applyLaunch(launch);
             else if (hasLaunch(launch)) this.set({ error: "The chat this hand-off was for could not be opened, so nothing was added or sent." });
           });
+        } else if (launch.source === "customs") {
+          // Customs (labs): a question the person took to this Room starts a new chat here, so the chat on screen (perhaps
+          // the other Room's, in a view this window kept) goes with it in no form; it waits as a draft and is never sent.
+          // (No message kept aside is restored into it: the question is the draft.)
+          if (!hasLaunch(launch)) return;
+          this.enterNewChat(false);
+          void this.loadTemplates();
+          void this.restoreReview(undefined);
+          this.applyLaunch(launch);
         } else this.applyLaunch(launch);
       }
     });
@@ -2853,6 +2863,67 @@ export class Controller {
     }
   }
 
+  // ---------------------------------------------------------------- Stain (labs): the wash and Vouch
+
+  /**
+   * What the person already trusts, for the run a step belongs to: their own words (the message that started the lead run,
+   * only when they typed it here: not a mail's or a task's chat, not a worker's run) and the addresses they allowed a send
+   * to before in this chat (`sentRecipients`). Own addresses and contacts are not known to the Agent yet.
+   */
+  stainKnown(runId: string): KnownRecipients {
+    const runs = this.state.runs;
+    const root = runs[rootRunId(runId, runs)];
+    if (!root) return {};
+    const conv = this.state.conv?.id === root.conversationId ? this.state.conv : undefined;
+    const personal = !!conv && !conv.mailOf && !conv.workOf && root.origin === "ui" && !root.parentRunId;
+    const chat = Object.values(runs).filter((r): r is Run => !!r && (r.conversationId === root.conversationId || r.rootConversationId === root.conversationId));
+    return { ...(personal && root.prompt ? { typed: root.prompt } : {}), sent: sentRecipients(chat) };
+  }
+
+  /** The run's presses (a sub-agent's are its lead run's). */
+  stainRecord(runId: string): WashRecord | undefined {
+    return this.state.stainWashes?.[rootRunId(runId, this.state.runs)];
+  }
+
+  /** The stained value `key` of a step, read from the step the run recorded, never from anything the model wrote since. */
+  private stainItem(runId: string, stepId: string, key: string) {
+    if (!stainOn(this.mini.settings)) return undefined;
+    const step = this.state.runs[runId]?.steps.find((s) => s.id === stepId);
+    return step?.stain ? stainItems(step.stain).find((i) => washKey(i.value) === key) : undefined;
+  }
+
+  private keepStain(runId: string, rec: WashRecord) {
+    this.set({ stainWashes: { ...this.state.stainWashes, [rootRunId(runId, this.state.runs)]: rec } });
+  }
+
+  /**
+   * Stain (labs): the person's press of Wash on a stained value they already trust. Only from the card (StainValues); the
+   * value must still be washable (`washValue` checks again). The call, its stain and the host's card stay as they are.
+   */
+  washStain(runId: string, stepId: string, key: string): boolean {
+    const item = this.stainItem(runId, stepId, key);
+    const rec = item ? washValue(this.stainRecord(runId), item, this.stainKnown(runId), Date.now()) : undefined;
+    if (!rec) return false;
+    this.keepStain(runId, rec);
+    return true;
+  }
+
+  /** Stain (labs): the person's press of "I wrote this" or "I checked this" on a value: this one step only. */
+  vouchStain(runId: string, stepId: string, key: string, said: VouchSaid): boolean {
+    const item = this.stainItem(runId, stepId, key);
+    const rec = item ? vouchValue(this.stainRecord(runId), item, stepId, said, Date.now()) : undefined;
+    if (!rec) return false;
+    this.keepStain(runId, rec);
+    return true;
+  }
+
+  /** Stain (labs): Undo a wash (for the run) or a vouch (for its step): the value is marked again. */
+  unwashStain(runId: string, stepId: string, key: string): boolean {
+    if (!stainOn(this.mini.settings) || !this.stainRecord(runId)) return false;
+    this.keepStain(runId, unwashValue(this.stainRecord(runId), key, stepId));
+    return true;
+  }
+
   /**
    * Customs (labs), the crossing: the person's press of "Ask in Client Birch instead" on a stop. Opens a customs note for
    * the Room the stop named, prefilled with only the person's own question (`crossingQuestion`: the message that started
@@ -2871,45 +2942,80 @@ export class Controller {
   /** The person edits the customs note: it is theirs, so any text goes (bounded); an edit after a copy starts over. */
   editCrossing(text: string) {
     const x = this.state.customsCrossing;
-    if (!x) return;
-    this.set({ customsCrossing: { runId: x.runId, stepId: x.stepId, room: x.room, ...(x.roomName ? { roomName: x.roomName } : {}), text: text.slice(0, MAX_CUSTOMS_NOTE), state: "editing" } });
+    if (!x || x.state === "asking") return;
+    this.set({ customsCrossing: { runId: x.runId, stepId: x.stepId, room: x.room, ...(x.roomName ? { roomName: x.roomName } : {}), text: text.slice(0, MAX_CUSTOMS_NOTE), state: "editing", ...(x.noAsk ? { noAsk: true } : {}) } });
   }
 
   /**
-   * The person's press on the customs note: the one way across. The shell gives the Agent no call to start a run in, or
-   * switch the window to, another Room (the Room a run is in is only ever the one the shell says the window is in), so this
-   * stops at copying the edited note for the person to paste into a new chat there. Nothing else goes with it, no run
-   * starts here, and the answer never comes back: the person copies it themselves if they want it.
+   * Whether Mini can take this note across (`room.ask`): the shell tells this window its Room (so the Customs lab is on),
+   * the SDK carries the ask, and Mini has not already refused this note. Otherwise the note offers copying only.
+   */
+  canAskAcross(x = this.state.customsCrossing): boolean {
+    if (!x || x.noAsk) return false;
+    try {
+      return !!cleanRoom((this.mini as { room?: unknown }).room) && typeof (this.mini.ui as { askInRoom?: unknown } | undefined)?.askInRoom === "function";
+    } catch {
+      return false; // an older SDK, or outside the shell
+    }
+  }
+
+  /** Update the note that was open when a press began, unless it was closed or replaced meanwhile. */
+  private patchCrossing(stepId: string, patch: Partial<NonNullable<UiState["customsCrossing"]>>) {
+    const now = this.state.customsCrossing;
+    if (now?.stepId !== stepId) return;
+    const { error: _e, declined: _d, ...rest } = now;
+    this.set({ customsCrossing: { ...rest, ...patch } });
+  }
+
+  /**
+   * The person's press on the customs note: the one way across. The Agent cannot switch the window's Room or start a run
+   * there itself; it asks Mini (`room.ask`), which shows its own card naming the Room and the question. Only the person's
+   * press on that card moves the window to that Room and puts the question in the Agent's composer there, unsent. When
+   * Mini cannot (the lab is off, an older shell, a refusal or a failure), the note falls back to copying. Nothing else goes
+   * with it, no run starts here, and the answer never comes back by itself.
    */
   async crossOver(): Promise<boolean> {
     const x = this.state.customsCrossing;
-    if (!x) return false;
+    if (!x || x.state === "asking") return false;
+    if (!this.canAskAcross(x)) return this.copyCrossing();
     const note = cleanCustomsNote(x.text);
-    const keep = (state: "copied" | "failed", error?: string) => {
-      const now = this.state.customsCrossing;
-      if (now?.stepId !== x.stepId) return; // closed or replaced meanwhile
-      const { error: _old, ...rest } = now;
-      this.set({ customsCrossing: { ...rest, state, ...(error ? { error } : {}) } });
-    };
     if (!note) {
-      keep("failed", "Write the question to ask there first.");
+      this.patchCrossing(x.stepId, { state: "failed", error: "Write the question to ask there first." });
+      return false;
+    }
+    this.patchCrossing(x.stepId, { state: "asking" });
+    const r = await this.mini.ui.askInRoom(x.room, note).catch(() => ({ ok: false as const, reason: "refused" as const }));
+    if (r.ok) this.patchCrossing(x.stepId, { state: "asked", text: note });
+    else if (r.reason === "declined") this.patchCrossing(x.stepId, { state: "editing", declined: true });
+    else if (r.reason === "busy") this.patchCrossing(x.stepId, { state: "failed", error: "Mini is already asking about another room. Answer that first." });
+    else this.patchCrossing(x.stepId, { state: "editing", noAsk: true, error: crossingRefusedText(x) });
+    return r.ok;
+  }
+
+  /** Copy the customs note for the person to paste in the other Room: the fallback, and the only way while Mini cannot ask. */
+  async copyCrossing(): Promise<boolean> {
+    const x = this.state.customsCrossing;
+    if (!x || x.state === "asking") return false;
+    const note = cleanCustomsNote(x.text);
+    if (!note) {
+      this.patchCrossing(x.stepId, { state: "failed", error: "Write the question to ask there first." });
       return false;
     }
     const ok = await copyText(note).catch(() => false);
-    if (ok) keep("copied");
-    else keep("failed", "Could not copy. Select the text and copy it yourself.");
+    if (ok) this.patchCrossing(x.stepId, { state: "copied" });
+    else this.patchCrossing(x.stepId, { state: "failed", error: "Could not copy. Select the text and copy it yourself." });
     return ok;
   }
 
-  /** Close the customs note; nothing crossed unless the person already copied it. */
+  /** Close the customs note; nothing crossed unless the person already copied it or Mini took it across. */
   closeCrossing() {
     if (this.state.customsCrossing) this.set({ customsCrossing: undefined });
   }
 
-  /** The line the customs note shows once copied (the Room named, and that the answer stays there). */
+  /** The line the customs note shows once it crossed (the Room named, and that the answer stays there). */
   crossingDone(): string | undefined {
     const x = this.state.customsCrossing;
-    return x?.state === "copied" ? crossingDoneText(x) : undefined;
+    return x?.state === "copied" ? crossingDoneText(x) : x?.state === "asked" ? crossingAskedText(x) : undefined;
   }
 
   async undoMemory() {

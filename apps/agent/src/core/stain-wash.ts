@@ -1,0 +1,250 @@
+// Stain, the wash and Vouch (Labs, off by default; design hub moonshots.html#stain, CRITIQUE.md 8.2).
+//
+// A stained call names the values in it that came from a web page (./stain.ts). This file is the pure part of what a
+// person can do about one value, with their own press on the Agent's request card:
+//
+// - Wash: the value is one the person already trusts (their own address, a contact, an address they allowed a send to
+//   before in this chat, or text in their own message). Their press marks it washed for the rest of the run, so every
+//   later call that carries the same value shows it as washed.
+// - Vouch: any other value. Their press says "I wrote this" or "I checked this" for this one send only; other copies stay
+//   marked.
+//
+// Neither changes the call, the stain the host is told about, or the host's card: the host still asks, and still offers
+// only Allow once and Don't allow. A wash or a vouch changes what the Agent's card says and which presses it offers. That
+// is all. Pure, no I/O.
+import { normalizeStain, type StainFlag, type StainMatch } from "./stain";
+import type { Run } from "./types";
+
+/** Why a value is washable: the person's own address, a contact, a send they allowed before, or their own words. */
+export type WashSource = "yours" | "contact" | "sent" | "typed";
+/** What the person said when they vouched. */
+export type VouchSaid = "wrote" | "checked";
+
+/** What the person already trusts, as the caller knows it. Every list is optional. */
+export interface KnownRecipients {
+  /** The person's own addresses. */
+  own?: readonly string[];
+  /** Their contacts: a name and an address. */
+  contacts?: readonly { name: string; address: string }[];
+  /** Addresses they allowed a send to before (see `sentRecipients`). */
+  sent?: readonly string[];
+  /** Their own words in this task (the message that started it). Never a mail, a page or a model's words. */
+  typed?: string;
+}
+
+export interface WashMatch {
+  source: WashSource;
+  /** Plain words for why: "in your contacts as Ops desk". */
+  label: string;
+}
+
+/** One press, kept for the run: a wash (every copy) or a vouch (one step). */
+export interface WashEntry {
+  key: string;
+  /** The value as the card showed it. */
+  value: string;
+  /** Where it came from (a site host). */
+  origin: string;
+  how: "wash" | "vouch";
+  /** A wash: why the value was washable when the person pressed. */
+  source?: WashSource;
+  /** A vouch: what they said. */
+  said?: VouchSaid;
+  /** A vouch: the one step it covers. */
+  stepId?: string;
+  at: number;
+}
+
+/** The presses of one run (a task: a sub-agent's steps count as its lead run's). Newest last. */
+export interface WashRecord {
+  entries: WashEntry[];
+}
+
+/** The most presses a run keeps; the oldest goes first. */
+export const MAX_WASHES = 50;
+/** How long Undo shows after a press (moonshots.html#stain: "Undo for 10 seconds puts the stain back"). */
+export const WASH_UNDO_MS = 10_000;
+/** The most stained values a card lists. */
+export const MAX_ITEMS = 5;
+/** Vouch buttons wait this long after they appear: a slow door, so it is not a reflex. */
+export const VOUCH_ARM_MS = 800;
+
+const EMAIL_WHOLE = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
+const EMAIL_ANY = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
+const HOST_WHOLE = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/i;
+
+const isEmail = (s: string) => EMAIL_WHOLE.test(s);
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+
+/**
+ * The key a value is washed under: normalised, case-blind for an address or a host name. Undefined for a value a press
+ * cannot cover: empty, cut short on the card (it ends in "…"), or longer than the card shows.
+ */
+export function washKey(value: string): string | undefined {
+  const n = normalizeStain(value);
+  if (!n || n.length > 80 || n.endsWith("…")) return undefined;
+  return isEmail(n) || HOST_WHOLE.test(n) ? n.toLowerCase() : n;
+}
+
+/** Why the person already trusts this value, or undefined. Exact matches only: a look-alike address is not washable. */
+export function washableBy(value: string, known: KnownRecipients): WashMatch | undefined {
+  const key = washKey(value);
+  if (!key) return undefined;
+  if (isEmail(key)) {
+    const same = (a: unknown) => typeof a === "string" && normalizeStain(a).toLowerCase() === key;
+    if ((known.own ?? []).some(same)) return { source: "yours", label: "your own address" };
+    const contact = (known.contacts ?? []).find((c) => same(c?.address));
+    if (contact) return { source: "contact", label: contact.name?.trim() ? `in your contacts as ${contact.name.trim()}` : "in your contacts" };
+    if ((known.sent ?? []).some(same)) return { source: "sent", label: "you allowed a send to it before in this chat" };
+  }
+  const typed = known.typed ? normalizeStain(known.typed) : "";
+  if (typed) {
+    const inTyped = isEmail(key)
+      ? [...typed.matchAll(EMAIL_ANY)].some((m) => m[0].toLowerCase() === key)
+      : (HOST_WHOLE.test(key) ? typed.toLowerCase() : typed).includes(key);
+    if (inTyped) return { source: "typed", label: "in your own message" };
+  }
+  return undefined;
+}
+
+/** The recipient addresses of one call's input (`to`, `recipients`, `recipient`, `email`, `cc`, `bcc`). */
+function recipientsOf(input: unknown): string[] {
+  if (!isRecord(input)) return [];
+  const out: string[] = [];
+  for (const k of ["to", "recipients", "recipient", "email", "cc", "bcc"]) {
+    const raw = input[k];
+    for (const x of Array.isArray(raw) ? raw : [raw]) {
+      const s = typeof x === "string" ? x : isRecord(x) && typeof x.email === "string" ? x.email : isRecord(x) && typeof x.address === "string" ? x.address : "";
+      const n = normalizeStain(s).toLowerCase();
+      if (isEmail(n)) out.push(n);
+    }
+  }
+  return out;
+}
+
+/**
+ * Addresses the person allowed a send to before: sends (`send_publish`) that went through their own approval (the step has
+ * a request and ran) and carried nothing from a web page (no stain). A send allowed once while stained never counts, so an
+ * Allow once never turns into a wash. At most 200.
+ */
+export function sentRecipients(runs: readonly Pick<Run, "steps">[]): string[] {
+  const out = new Set<string>();
+  for (const r of runs) {
+    for (const s of r?.steps ?? []) {
+      if (s.risk !== "send_publish" || s.status !== "ok" || !s.request || s.stain || s.simulated) continue;
+      for (const a of recipientsOf(s.input)) out.add(a);
+      if (out.size >= 200) return [...out];
+    }
+  }
+  return [...out];
+}
+
+/** The stained values of a flag, with where each came from. Steps saved before `items` existed fall back to `values`. */
+export function stainItems(flag: StainFlag): StainMatch[] {
+  if (Array.isArray(flag.items) && flag.items.length) return flag.items.slice(0, MAX_ITEMS);
+  const origin = flag.from.length === 1 ? flag.from[0]! : "a web page";
+  return flag.values.slice(0, MAX_ITEMS).map((value, i) => ({ value, origin, field: flag.fields[i] ?? flag.fields[0] ?? "input" }));
+}
+
+export type ItemState = "washed" | "vouched" | "washable" | "stained";
+
+export interface StainItemView extends StainMatch {
+  /** Undefined when no press can cover the value (it was cut short on the card). */
+  key?: string;
+  state: ItemState;
+  source?: WashSource;
+  said?: VouchSaid;
+  /** The plain line for the value's row. */
+  line: string;
+  /** When the press that cleaned it was made (for Undo). */
+  at?: number;
+}
+
+export interface StainView {
+  items: StainItemView[];
+  /** Every value on the card is washed or vouched for. */
+  clean: boolean;
+  /** The card's line under the values. */
+  line: string;
+}
+
+const SOURCE_DONE: Record<WashSource, string> = {
+  yours: "it is your own address",
+  contact: "it is in your contacts",
+  sent: "you allowed a send to it before in this chat",
+  typed: "it is in your own message",
+};
+const SAID_DONE: Record<VouchSaid, string> = { wrote: "you wrote it", checked: "you checked it" };
+
+/** The entry that cleans this value on this step: a wash anywhere in the run, or a vouch made on this very step. */
+function entryFor(rec: WashRecord | undefined, key: string, stepId: string): WashEntry | undefined {
+  const es = rec?.entries ?? [];
+  for (let i = es.length - 1; i >= 0; i--) {
+    const e = es[i]!;
+    if (e.key !== key) continue;
+    if (e.how === "wash" || e.stepId === stepId) return e;
+  }
+  return undefined;
+}
+
+/** What the card says about each stained value of a step, given the run's presses and what the person trusts. */
+export function viewStain(flag: StainFlag, rec: WashRecord | undefined, known: KnownRecipients, stepId: string): StainView {
+  const items: StainItemView[] = stainItems(flag).map((m) => {
+    const key = washKey(m.value);
+    const e = key ? entryFor(rec, key, stepId) : undefined;
+    if (e?.how === "wash") return { ...m, key, state: "washed", source: e.source, at: e.at, line: `Washed by you: ${SOURCE_DONE[e.source ?? "typed"]}.` };
+    if (e?.how === "vouch") return { ...m, key, state: "vouched", said: e.said, at: e.at, line: `You vouched for this send only: ${SAID_DONE[e.said ?? "checked"]}.` };
+    const w = key ? washableBy(m.value, known) : undefined;
+    if (w) return { ...m, key, state: "washable", source: w.source, line: `From ${m.origin}, and ${w.label}.` };
+    return { ...m, ...(key ? { key } : {}), state: "stained", line: `From ${m.origin}.` };
+  });
+  const clean = items.length > 0 && items.every((i) => i.state === "washed" || i.state === "vouched");
+  const line = clean
+    ? "Every marked value is washed or vouched for. Mini still asks, and only a one-time yes is possible."
+    : "Marked values came from a web page. Washing one changes what this card says, not what Mini asks.";
+  return { items, clean, line };
+}
+
+const keep = (entries: WashEntry[]): WashRecord => ({ entries: entries.slice(-MAX_WASHES) });
+
+/**
+ * The person's press of Wash on a value. Checked again here: only a value they already trust can be washed, so the card
+ * cannot wash anything else. Undefined when it is not washable (nothing changes).
+ */
+export function washValue(rec: WashRecord | undefined, item: Pick<StainMatch, "value" | "origin">, known: KnownRecipients, now: number): WashRecord | undefined {
+  const key = washKey(item.value);
+  const w = key ? washableBy(item.value, known) : undefined;
+  if (!key || !w) return undefined;
+  const rest = (rec?.entries ?? []).filter((e) => !(e.key === key && e.how === "wash"));
+  return keep([...rest, { key, value: item.value, origin: item.origin, how: "wash", source: w.source, at: now }]);
+}
+
+/** The person's press of "I wrote this" or "I checked this": this one step only. Undefined for a value cut short on the card. */
+export function vouchValue(rec: WashRecord | undefined, item: Pick<StainMatch, "value" | "origin">, stepId: string, said: VouchSaid, now: number): WashRecord | undefined {
+  const key = washKey(item.value);
+  if (!key || !stepId) return undefined;
+  const rest = (rec?.entries ?? []).filter((e) => !(e.key === key && e.how === "vouch" && e.stepId === stepId));
+  return keep([...rest, { key, value: item.value, origin: item.origin, how: "vouch", said, stepId, at: now }]);
+}
+
+/**
+ * Undo: the value is marked again. A wash is undone for the whole run, a vouch for its step. Putting a mark back is always
+ * safe, so it is allowed at any time; the card offers it for WASH_UNDO_MS after the press.
+ */
+export function unwashValue(rec: WashRecord | undefined, key: string, stepId: string): WashRecord {
+  return { entries: (rec?.entries ?? []).filter((e) => e.key !== key || (e.how === "vouch" && e.stepId !== stepId)) };
+}
+
+/** Whether a step's card should offer the stain section: the lab is on and the step is stained. */
+export const stainOn = (settings: Record<string, unknown> | null | undefined): boolean => settings?.labsStain === true;
+
+/** The run whose presses a step's card uses: a sub-agent's are its lead run's, as the stain table is (at most 8 steps up). */
+export function rootRunId(runId: string, runs: Readonly<Record<string, Pick<Run, "id" | "parentRunId"> | undefined>>): string {
+  let id = runId;
+  for (let i = 0; i < 8; i++) {
+    const up = runs[id]?.parentRunId;
+    if (!up) break;
+    id = up;
+  }
+  return id;
+}

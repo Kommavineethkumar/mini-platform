@@ -5,10 +5,18 @@
 // text with "€22 → €24" inline) in reading order, and closes on Escape or its close button, handing focus back to the chip.
 // Opening it is what moves the page's baseline forward (src/lookAgain.ts). The panel's "Never keep this site" puts the site on
 // the never-store list and forgets what was kept from it; a short status with Undo then stands where the chip was.
+//
+// Marks in the page (src/lookAgainMarks.ts): "Show in page" in the panel, or the pin button beside the chip, marks the added and
+// changed passages on the page itself and scrolls to the first. A small group of controls (Previous change, "2 of 4", Next change,
+// Clear marks) then sits in the panel, or beside the chip when the panel is closed; [ and ] step, Escape clears the marks (a second
+// Escape closes the panel). Each step is said to screen readers ("Change 2 of 4, added: …") and the current change is marked in the
+// panel's list too. Removed paragraphs are not on the page, so they are never marked.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Chip, Icon, IconButton } from "@mini/kit";
-import { changeLabel, sinceWord, siteOf, type ChangedEntry } from "../core/lookAgain";
-import { changePanel, closeChanges, keepSiteAgain, neverKeepSite, neverNotice, noteFor, openChanges } from "../lookAgain";
+import { changeLabel, sinceWord, siteOf, type ChangedEntry, type DiffEntry } from "../core/lookAgain";
+import { markablePassages, stepLine } from "../core/lookAgainMarks";
+import { changePanel, closeChanges, keepSiteAgain, marksFor, neverKeepSite, neverNotice, noteFor, openChanges, type PageMarks } from "../lookAgain";
+import { clearMarks, showMarks, stepMarks } from "../lookAgainMarks";
 import type { Tab } from "../core/types";
 
 /** Most changes listed in the panel; the rest are counted. */
@@ -18,6 +26,69 @@ type PageTab = Pick<Tab, "id" | "url"> | null | undefined;
 
 const chipOf = () => document.querySelector<HTMLElement>(".la-chip");
 const undoOf = () => document.querySelector<HTMLElement>(".la-done button");
+/** Focus, once the next render is in: the Next button of the marks controls in `where`, else `fallback`. */
+const focusLater = (where: "panel" | "chip", fallback: () => HTMLElement | null | undefined) => setTimeout(() => {
+  const next = document.querySelector<HTMLElement>(`${where === "panel" ? ".la-panel" : ".la-chip-wrap"} .la-steps button[aria-label="Next change"]`);
+  (next ?? fallback())?.focus();
+}, 0);
+const showOf = (where: "panel" | "chip") => document.querySelector<HTMLElement>(where === "panel" ? ".la-panel button.la-show" : ".la-chip-wrap .la-show button");
+
+const hasMarkable = (entries: readonly DiffEntry[]) => markablePassages(entries, 1).length > 0;
+
+/** Why nothing is marked, in words. */
+function problemText(m: PageMarks): string {
+  return m.problem === "unsupported"
+    ? "Mini couldn’t mark changes on this page."
+    : m.total === 1 ? "That change isn’t on the page any more." : "These changes aren’t on the page any more.";
+}
+
+/** Mark the changes, then put focus on the controls (or back on the button when nothing could be marked). */
+function startMarks(tabId: string, where: "panel" | "chip") {
+  focusLater(where, () => showOf(where));
+  void showMarks(tabId).then((ok) => { if (!ok) setTimeout(() => (showOf(where) ?? chipOf())?.focus(), 0); });
+}
+
+/** Take the marks off, and put focus somewhere that is still there. */
+function endMarks(tabId: string, where: "panel" | "chip") {
+  void clearMarks(tabId);
+  setTimeout(() => (where === "panel" ? (showOf("panel") ?? document.querySelector<HTMLElement>(".la-panel")) : chipOf())?.focus(), 0);
+}
+
+/**
+ * The controls for the marks on a tab's page: Previous change, "2 of 4", Next change, Clear marks. [ and ] step, Escape clears.
+ * The live line says each step for screen readers.
+ */
+function MarkSteps({ tabId, marks, where }: { tabId: string; marks: PageMarks; where: "panel" | "chip" }) {
+  const n = marks.passages.length;
+  const cur = marks.passages[marks.index];
+  const said = marks.busy || !cur ? "" : stepLine(cur, marks.index, n);
+  const missing = marks.total - n;
+  return (
+    <div class="la-steps" role="group" aria-label="Changes marked in the page"
+      onKeyDown={(e) => {
+        if (e.key === "]") { e.preventDefault(); void stepMarks(tabId, 1); }
+        else if (e.key === "[") { e.preventDefault(); void stepMarks(tabId, -1); }
+        else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); endMarks(tabId, where); }
+      }}>
+      <IconButton icon="up" label="Previous change" title="Previous change ( [ )" onClick={() => void stepMarks(tabId, -1)} disabled={n < 2} />
+      <span class="num la-steps-n" aria-hidden="true">{marks.busy && !said ? "Marking…" : `${marks.index + 1} of ${n}`}</span>
+      <IconButton icon="down" label="Next change" title="Next change ( ] )" onClick={() => void stepMarks(tabId, 1)} disabled={n < 2} />
+      <IconButton icon="x" label="Clear marks" title="Clear marks (Esc)" onClick={() => endMarks(tabId, where)} />
+      <span class="sr-only" aria-live="polite">{said}</span>
+      {where === "panel" && missing > 0 && !marks.busy && <span class="la-steps-miss">{missing === 1 ? "1 change isn’t on the page any more." : `${missing} changes aren’t on the page any more.`}</span>}
+    </div>
+  );
+}
+
+/** Where the marks controls would be, when nothing could be marked: why, with a way to put it away. */
+function MarksProblem({ tabId, marks, where }: { tabId: string; marks: PageMarks; where: "panel" | "chip" }) {
+  return (
+    <span class="la-steps la-steps-problem" role="status">
+      <span class="la-steps-miss">{problemText(marks)}</span>
+      {where === "chip" && <IconButton icon="x" label="Dismiss" onClick={() => endMarks(tabId, where)} />}
+    </span>
+  );
+}
 
 /** After "Never keep this site": where the chip was, until the tab's page changes. */
 function NeverDone({ tabId, host }: { tabId: string; host: string }) {
@@ -38,9 +109,18 @@ export function LookAgainChip({ tab, now = Date.now }: { tab: PageTab; now?: () 
   if (!note || !tab) return null;
   const label = changeLabel(note, now());
   const open = changePanel.value === tab.id;
+  const marks = marksFor(tab);
   return (
-    <span class="la-chip-wrap" onKeyDown={(e) => { if (e.key === "Escape" && open) { e.preventDefault(); e.stopPropagation(); closeChanges(); } }}>
+    <span class="la-chip-wrap" onKeyDown={(e) => {
+      if (e.key !== "Escape") return;
+      if (open) { e.preventDefault(); e.stopPropagation(); closeChanges(); }
+      else if (marks) { e.preventDefault(); e.stopPropagation(); endMarks(tab.id, "chip"); }
+    }}>
       <Chip class="la-chip" size="sm" icon="eye" label={label} title={label} expanded={open} onClick={() => (open ? closeChanges() : openChanges(tab.id))}>{label}</Chip>
+      {!open && marks && (marks.problem ? <MarksProblem tabId={tab.id} marks={marks} where="chip" /> : <MarkSteps tabId={tab.id} marks={marks} where="chip" />)}
+      {!open && !marks && hasMarkable(note.entries) && (
+        <span class="la-show"><IconButton icon="pin" label="Show changes in the page" onClick={() => startMarks(tab.id, "chip")} /></span>
+      )}
     </span>
   );
 }
@@ -66,6 +146,9 @@ export function LookAgainPanel({ tab, now = Date.now }: { tab: PageTab; now?: ()
   if (!open || !note || !tab) return null;
 
   const t = now();
+  const marks = marksFor(tab);
+  const markable = hasMarkable(note.entries);
+  const current = marks && !marks.busy && !marks.problem ? marks.passages[marks.index]?.entry : undefined;
   const close = () => { closeChanges(); setTimeout(() => chipOf()?.focus(), 0); };
   const site = siteOf(tab.url);
   const never = async () => {
@@ -78,15 +161,24 @@ export function LookAgainPanel({ tab, now = Date.now }: { tab: PageTab; now?: ()
   const more = note.entries.length - shown.length;
   return (
     <section ref={ref} class="la-panel" role="region" aria-label={`Changes since ${sinceWord(note.since, t)}`} tabIndex={-1} data-mini-region="look-again" data-mini-region-label="Changes since you last looked"
-      onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); } }}>
+      onKeyDown={(e) => {
+        if (e.key !== "Escape") return;
+        e.preventDefault(); e.stopPropagation();
+        // Escape clears the marks first; with none, it closes the panel.
+        if (marks) endMarks(tab.id, "panel"); else close();
+      }}>
       <div class="la-head">
         <Icon name="eye" size={14} />
         <span class="la-title">{changeLabel(note, t)}</span>
+        {markable && (!marks || marks.problem) && (
+          <Button size="sm" kind="ghost" icon="pin" class="la-show" title="Mark the added and changed text on the page" onClick={() => startMarks(tab.id, "panel")}>Show in page</Button>
+        )}
         <IconButton icon="x" label="Close changes" onClick={close} />
       </div>
+      {marks && (marks.problem ? <MarksProblem tabId={tab.id} marks={marks} where="panel" /> : <MarkSteps tabId={tab.id} marks={marks} where="panel" />)}
       <ol class="la-list">
         {shown.map((e, i) => (
-          <li key={i} class={`la-item la-${e.kind}`}>
+          <li key={i} class={`la-item la-${e.kind}${current === i ? " la-cur" : ""}`} aria-current={current === i ? "true" : undefined}>
             <span class="la-mark" aria-hidden="true">{e.kind === "added" ? "+" : e.kind === "removed" ? "−" : "~"}</span>
             {e.kind === "changed"
               ? <Changed entry={e} />

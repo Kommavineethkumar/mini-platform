@@ -168,16 +168,16 @@ describe("only the person can cross", () => {
     const calls = new Map<string, string[]>();
     for (const f of files(SRC)) {
       const src = readFileSync(f, "utf8");
-      for (const m of src.matchAll(/\b(openCrossing|crossOver|editCrossing)\s*\(/g)) {
+      for (const m of src.matchAll(/\b(openCrossing|crossOver|copyCrossing|editCrossing)\s*\(/g)) {
         const at = relative(SRC, f);
         calls.set(at, [...(calls.get(at) ?? []), m[1]!]);
       }
     }
-    // controller.ts holds the definitions; the chip opens it; the customs note edits and presses.
+    // controller.ts holds the definitions (crossOver falls back to copyCrossing); the chip opens it; the customs note edits and presses.
     expect(Object.fromEntries(calls)).toEqual({
-      "ui/controller.ts": ["openCrossing", "editCrossing", "crossOver"],
+      "ui/controller.ts": ["openCrossing", "editCrossing", "crossOver", "copyCrossing", "copyCrossing"],
       "ui/parts.tsx": ["openCrossing"],
-      "ui/CustomsNote.tsx": ["editCrossing", "crossOver"],
+      "ui/CustomsNote.tsx": ["editCrossing", "crossOver", "copyCrossing"],
     });
     expect(Object.keys(worker).filter((k) => /cross|customs/i.test(k))).toEqual([]);
   });
@@ -223,8 +223,11 @@ describe("the chip and the customs note", () => {
 
   const fakeCtl = (crossing?: object) => ({
     state: { runs: { run_1: { id: "run_1", steps: [stopStep()] } }, customs: {}, ...(crossing ? { customsCrossing: crossing } : {}) },
-    bringAcross: vi.fn(), openCrossing: vi.fn(async () => true), editCrossing: vi.fn(), crossOver: vi.fn(async () => true), closeCrossing: vi.fn(),
+    bringAcross: vi.fn(), openCrossing: vi.fn(async () => true), editCrossing: vi.fn(), crossOver: vi.fn(async () => true), copyCrossing: vi.fn(async () => true), closeCrossing: vi.fn(),
+    canAskAcross: vi.fn(() => canAsk),
   });
+  let canAsk = false;
+  beforeEach(() => { canAsk = false; });
 
   it("offers Ask in Client Birch instead beside Bring it into this room, and the press opens the note", async () => {
     const c = fakeCtl();
