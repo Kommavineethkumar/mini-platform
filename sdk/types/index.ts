@@ -352,7 +352,11 @@ export interface InvokeRequest {
   stain?: TrustStain;
 }
 /** `from`: 1 to 8 lower-case hosts the stained text came from; `to`: the site it would reach. Also on a request as `detail.stain`. */
-export interface TrustStain { from: string[]; to?: string }
+/**
+ * A stained call (Labs: Stain): its input carries text from the sites `from` that would reach `to`. `washed` (Mini's Agent
+ * only) counts the marked values the person washed earlier in the run; the host's card says so, and offers no more.
+ */
+export interface TrustStain { from: string[]; to?: string; washed?: { count: number; of: number } }
 export type InvokeResponse =
   | { status: "ok"; output: unknown; invocation: string }
   | { status: "pending"; request: string; expiresAt: number; invocation: string }

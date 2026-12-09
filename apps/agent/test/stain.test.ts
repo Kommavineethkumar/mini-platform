@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { RunGuard } from "../src/core/guard";
 import { runTurn } from "../src/core/loop";
 import { readSettings } from "../src/core/settings";
+import { washKey } from "../src/core/stain-wash";
 import { MIN_SPAN, StainTable, destinationOf, isLowerHost, normalizeStain, sendsOut, stainFlag, stainForHost, stainSentence, urlParts, type StainFlag } from "../src/core/stain";
 import type { ActionInfo } from "../src/core/types";
 import { FakePlatform, action, done, opts, text, tool } from "./fake";
@@ -187,6 +188,30 @@ describe("Stain in a run", () => {
     expect(byAction("notes.create.v1")).toBeUndefined();
     // The run's mode is unchanged: the stain is what makes the host ask.
     expect(p.modes[p.invocations.findIndex((i) => i.action === "mail.send.v1")]).toBe("full");
+  });
+
+  it("tells the host how many of the stained send's values the person washed earlier in the run, as words only", async () => {
+    const value = "refunds@harbourferries-claims.example";
+    const p = new FakePlatform({
+      actions: [browserRead, mailSend],
+      script: [
+        [tool("t1", "browser__read__v1", {}), done("tool_use")],
+        [tool("t2", "mail__send__v1", { to: value, subject: "Hi", body: "Move it." }), done("tool_use")],
+        [text("Done."), done()],
+      ],
+      invoke: (a) => ({ status: "ok", output: a === "browser.read.v1" ? PAGE : { id: "m1" } }),
+    });
+    const asked: string[] = [];
+    p.stainWashes = (runId) => {
+      asked.push(runId);
+      return { entries: [{ key: washKey(value)!, value, origin: "harbourferries.example", how: "wash", source: "typed", at: 1 }] };
+    };
+    await runTurn(p, { text: "Change my ferry booking", options: opts({ mode: "full", labsStain: true }) });
+    const k = p.invocations.findIndex((i) => i.action === "mail.send.v1");
+    expect(p.extras[k]).toEqual({ stain: { from: ["harbourferries.example"], to: "harbourferries-claims.example", washed: { count: 1, of: 1 } } });
+    expect(asked).toHaveLength(1);
+    // The run's mode is unchanged: the host still asks, Allow once or not.
+    expect(p.modes[k]).toBe("full");
   });
 
   it("with the switch off (the default), no invoke carries a stain", async () => {

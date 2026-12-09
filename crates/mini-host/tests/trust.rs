@@ -532,8 +532,29 @@ async fn a_stained_call_asks_even_under_a_rule_and_takes_only_once_or_no() {
     let (_, r) = t.invoke_stained("work.edit.v1", input.clone(), "run_1", stain.clone()).await;
     assert_eq!(r["status"], "pending", "and only once: {r}");
 
+    // What the person washed earlier in the run is words on the card, never another choice.
+    let washed = json!({"from": ["mail.example"], "to": "evil.example", "washed": {"count": 2, "of": 3}});
+    let (_, r) = t.invoke_stained("work.edit.v1", json!({"path": "/w/b.txt", "text": "from the mail"}), "run_1", washed).await;
+    let c = t.card(r["request"].as_str().unwrap()).await;
+    assert_eq!(c["note"], "Has text from mail.example that would be sent to evil.example (you washed 2 of its 3 marked values earlier in this run)", "{c}");
+    assert_eq!(offer_ids(&c), ["deny", "once"], "{c}");
+    // The same app calling as itself (no task) is not an agent: its count is dropped, the stain stays.
+    let (_, r) = call(
+        "POST",
+        format!("{}/api/v1/cap/actions.invoke/invoke", t.host.url()),
+        &t.agent,
+        Some(json!({ "action": "work.edit.v1", "input": {"path": "/w/c.txt", "text": "from the mail"}, "stain": {"from": ["mail.example"], "washed": {"count": 1, "of": 1}} })),
+    )
+    .await;
+    if let Some(id) = r["request"].as_str() {
+        let c = t.card(id).await;
+        assert_eq!(c["note"], "Has text from mail.example that would be sent to another site", "{c}");
+    } else {
+        panic!("an app's stained call asks too: {r}");
+    }
+
     // an unclean stain is refused
-    for bad in [json!({"from": []}), json!({"from": ["Mail.Example"]}), json!({"from": ["a.example"], "extra": 1}), json!("mail.example")] {
+    for bad in [json!({"from": []}), json!({"from": ["Mail.Example"]}), json!({"from": ["a.example"], "extra": 1}), json!({"from": ["a.example"], "washed": {"count": 4, "of": 3}}), json!("mail.example")] {
         let (st, r) = t.invoke_stained("work.edit.v1", input.clone(), "run_1", bad.clone()).await;
         assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (400, Some("bad_stain")), "{bad}: {r}");
     }
