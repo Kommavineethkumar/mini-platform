@@ -50,7 +50,7 @@
 .th-day .th-now:is(button):hover .ln { opacity: .75; }
 /* The Now marker is red in every sidebar layout, as in Day (.sb-now, sidebar.css) and the vision (TAB-10); the open
    app's accent stays on its own rows. */
-.th-day .th-now .tm { color: var(--sb-red); }
+.th-day .th-now .tm { color: var(--danger-ink, var(--sb-red)); }
 .th-day .th-now .ln { background: var(--sb-red); }
 .th-day .th-now .ln::before { background: var(--sb-red); }
 .th-day .th-now .ln::after { content: ""; position: absolute; right: 0; top: 50%; width: 5px; height: 5px; margin-top: -2.5px; border-radius: var(--r-round); background: var(--sb-fill3); transition: transform var(--dur-base) var(--ease); }
