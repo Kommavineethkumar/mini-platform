@@ -1577,11 +1577,13 @@ async function botWork(input: BotWorkInput, ctx: WorkerCtx): Promise<Record<stri
     return { taskId, held: held ? { runId: held.runId, text: held.text, reviewed: { run: held.runId, hash: held.hash } } : null };
   }
   const reviewed = input?.reviewed;
-  if (op === "post" && (typeof input?.text !== "string" || typeof reviewed?.run !== "string" || !reviewed.run.trim()
-    || typeof reviewed.hash !== "string" || !/^[a-f0-9]{64}$/.test(reviewed.hash))) {
-    throw invalid("Read the current held report and provide its reviewed identity with the text.");
+  const hasReview = typeof reviewed?.run === "string" && !!reviewed.run.trim()
+    && typeof reviewed.hash === "string" && /^[a-f0-9]{64}$/.test(reviewed.hash);
+  if ((op === "post" && (typeof input?.text !== "string" || !hasReview))
+    || (op === "decline" && reviewed !== undefined && !hasReview)) {
+    throw invalid("Read the current held report and provide its reviewed identity.");
   }
-  const out = op === "run" ? await runTask(h, taskId, host) : op === "start" ? await startWaiting(h, taskId, host) : op === "post" ? await postHeld(h, taskId, host, input.text!, reviewed) : await declineWaiting(h, taskId, host);
+  const out = op === "run" ? await runTask(h, taskId, host) : op === "start" ? await startWaiting(h, taskId, host) : op === "post" ? await postHeld(h, taskId, host, input.text!, reviewed) : await declineWaiting(h, taskId, host, reviewed);
   return { taskId, ...out };
 }
 
