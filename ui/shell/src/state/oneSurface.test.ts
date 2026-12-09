@@ -104,4 +104,29 @@ describe("One surface, the model", () => {
     expect(parseBook(many).objects).toHaveLength(MAX_OBJECTS);
     expect(newSurfaceId(1000, () => 0.5)).toMatch(/^obj_[a-z0-9]{4,24}$/);
   });
+
+  it("a third app (the Team board) joins the same object, at the revision it was offered, and leaving it keeps the other two", () => {
+    const BOARD = "dev.mini.teamboard";
+    const cardPlace = { scope: "personal:board:ws_1", item: "tsk_1", where: "Personal board", params: { taskId: "tsk_1" } };
+    const { book, id: oid } = linked();
+    const p = putOn(book, NOTES, notePlace, "Launch checklist", BOARD, 2000, "Team board", id, nameOf);
+    if (!p.ok) throw new Error(p.reason);
+    expect(p.id).toBe(oid);
+    // the note changed while the board was asking which column: the card joins at the revision it was offered
+    const e = edited(p.book, NOTES, oid, "Launch checklist, v2").book;
+    const t = taken(e, oid, BOARD, cardPlace, 1);
+    expect(need(t.objects[0], "object").places.map((x) => [x.app, x.rev])).toEqual([[NOTES, 2], [CANVAS, 1], [BOARD, 1]]);
+    expect(viewsFor(t, BOARD, nameOf)[0]?.elsewhere.map((x) => x.where)).toEqual(["Notes", "Launch canvas"]);
+    expect(putOn(t, CANVAS, stickyPlace, "x", BOARD, 3000, "Team board", id).ok).toBe(false);
+    const l = leave(t, BOARD, oid);
+    expect(l.forgotten).toBe(false);
+    expect(need(l.book.objects[0], "object").places.map((x) => x.app)).toEqual([NOTES, CANVAS]);
+  });
+
+  it("refuses a second put while the first is on its way", () => {
+    const r = putOn(emptyBook(), NOTES, notePlace, "x", CANVAS, 1000, "Canvas", id);
+    if (!r.ok) throw new Error(r.reason);
+    const again = putOn(r.book, NOTES, notePlace, "x", "dev.mini.teamboard", 1000, "Team board", id, nameOf);
+    expect(again).toEqual({ ok: false, reason: "It is still on its way to Canvas. Try again once it is there." });
+  });
 });

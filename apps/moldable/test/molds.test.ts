@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { applyChanges, cleanChanges, clauses, dayOf, hunkPreview, moldTalkOn, nextChangeId, numberOf, passes, propose, suggestions, type Change, type Mold } from "../src/core/molds";
+import { applyChanges, cleanChanges, clauses, dayOf, hunkPreview, moldTalkOn, nextChangeId, numberOf, passes, propose, suggestions, type Change, type Mold, type Still } from "../src/core/molds";
 import { Session } from "../src/core/session";
-import { table, type ViewSpec } from "../src/core/views";
+import { bars, list, table, tree, type TreeNode, type ViewSpec } from "../src/core/views";
 
 const TODAY = new Date(2026, 11, 9); // 9 December 2026, local time
 type Table = Extract<ViewSpec, { kind: "table" }>;
@@ -18,6 +18,11 @@ const asTable = (s: ViewSpec) => s as Table;
 const need = <T,>(x: T | undefined, what: string): T => {
   if (x === undefined) throw new Error(`missing ${what}`);
   return x;
+};
+/** A still preview that must be a table. */
+const stillTable = (s: Still): Table => {
+  if (s.kind !== "table") throw new Error(`expected a table, got ${s.kind}`);
+  return s;
 };
 
 describe("reading cells", () => {
@@ -82,8 +87,8 @@ describe("applying changes", () => {
     ], TODAY));
     expect(out.columns[0]).toBe("Due date");
     expect(out.columns).toHaveLength(5);
-    const list: ViewSpec = { kind: "list", rows: [] };
-    expect(applyChanges(list, [change({ op: "limit", n: 1 })], TODAY)).toBe(list);
+    const graph: ViewSpec = { kind: "graph", nodes: [], edges: [] };
+    expect(applyChanges(graph, [change({ op: "limit", n: 1 })], TODAY)).toBe(graph);
     expect(applyChanges(spec, undefined, TODAY)).toBe(spec);
   });
 });
@@ -116,7 +121,7 @@ describe("understanding a request", () => {
 
   it("sorts, groups, renames, limits and compares numbers", () => {
     expect(propose("sort by total, highest first", spec, TODAY).hunks[0]).toMatchObject({ part: "Rows", says: 'Sort rows by "total", highest first', mold: { op: "sort", column: "total", dir: "desc" } });
-    expect(propose("group by owner", spec, TODAY).hunks[0].mold).toEqual({ op: "sort", column: "owner", dir: "asc" });
+    expect(propose("group by owner", spec, TODAY).hunks[0].mold).toEqual({ op: "group", column: "owner" });
     expect(propose("rename total to Amount", spec, TODAY).hunks[0].mold).toEqual({ op: "rename", column: "total", as: "Amount" });
     expect(propose("only show the first 2", spec, TODAY).hunks[0].mold).toEqual({ op: "limit", n: 2 });
     expect(propose("mark totals over 200 green", spec, TODAY).hunks[0].mold).toEqual({ op: "mark", column: "total", test: { is: "gt", value: 200 }, tone: "ok", note: "Over 200" });
@@ -138,10 +143,10 @@ describe("understanding a request", () => {
     expect(p.notUnderstood).toEqual([{ text: "put title first", why: "the view already looks like that" }]);
   });
 
-  it("only molds tables, and says so for any other view", () => {
-    const p = propose("sort by name", { kind: "bars", items: [] }, TODAY);
+  it("only molds tables, lists, bar charts and trees, and says so for any other view", () => {
+    const p = propose("sort by name", { kind: "graph", nodes: [], edges: [] }, TODAY);
     expect(p.hunks).toEqual([]);
-    expect(p.reason).toBe("Changes by talking work on table views for now; this view is a bars.");
+    expect(p.reason).toBe("Changes by talking work on table, list, bar chart and tree views; this view is a graph.");
     expect(propose("   ", spec, TODAY)).toEqual({ hunks: [], notUnderstood: [] });
   });
 
@@ -157,14 +162,14 @@ describe("previews and storage", () => {
   it("shows a mark on the rows it marks, and a filter on the rows it hides", () => {
     const [, mark] = propose("put due first and make overdue rows red", spec, TODAY).hunks;
     const pv = need(hunkPreview(spec, mark, TODAY), "preview");
-    expect(pv.before.rows.map((r) => r.cells[0])).toEqual(["Ship notes", "Review PR"]);
-    expect(pv.before.rows.every((r) => !r.tone)).toBe(true);
-    expect(pv.after.rows.every((r) => r.tone === "danger")).toBe(true);
+    expect(stillTable(pv.before).rows.map((r) => r.cells[0])).toEqual(["Ship notes", "Review PR"]);
+    expect(stillTable(pv.before).rows.every((r) => !r.tone)).toBe(true);
+    expect(stillTable(pv.after).rows.every((r) => r.tone === "danger")).toBe(true);
     expect(pv.summary).toBe('2 rows of 4 would be marked red with "Overdue".');
     const [hide] = propose("hide done rows", spec, TODAY).hunks;
     const hp = need(hunkPreview(spec, hide, TODAY), "preview");
-    expect(hp.before.rows.map((r) => r.cells[0])).toEqual(["Fix login"]);
-    expect(hp.after.rows).toHaveLength(3);
+    expect(stillTable(hp.before).rows.map((r) => r.cells[0])).toEqual(["Fix login"]);
+    expect(stillTable(hp.after).rows).toHaveLength(3);
     expect(hunkPreview({ kind: "text", text: "" }, hide, TODAY)).toBeUndefined();
   });
 
@@ -211,5 +216,235 @@ describe("changes on a saved view", () => {
     const r = await s.run('defineView({ title: "Tasks", when: (v) => Array.isArray(v), build: (v) => table(v) }); 1');
     expect(r.result.ok).toBe(true);
     expect(s.listTools()[0].changes).toEqual([hide]);
+  });
+});
+
+describe("grouping a table", () => {
+  const group = (column: string): Change => ({ id: "c1", says: "g", part: "Rows", mold: { op: "group", column } });
+
+  it("puts rows under a header per value, A to Z, with each group's size", () => {
+    const g = asTable(applyChanges(spec, [group("owner")], TODAY));
+    expect(g.groupBy).toBe("owner");
+    expect(g.rows.map((r) => [r.group, r.cells[0]])).toEqual([["Dev", "Fix login"], ["Iris", "Review PR"], ["Maya", "Ship notes"], ["Maya", "Write docs"]]);
+    expect(g.groups).toEqual([{ key: "Dev", size: 1 }, { key: "Iris", size: 1 }, { key: "Maya", size: 2 }]);
+    expect(g.rows[0].value).toBe(tasks[1]);
+  });
+
+  it("keeps groups together after later changes: a sort sorts within each group, a limit counts in group order", () => {
+    const sorted = asTable(applyChanges(spec, [group("owner"), change({ op: "sort", column: "total", dir: "desc" })], TODAY));
+    expect(sorted.rows.map((r) => r.cells[0])).toEqual(["Fix login", "Review PR", "Ship notes", "Write docs"]);
+    const byStatus = asTable(applyChanges(spec, [group("status"), change({ op: "sort", column: "total", dir: "desc" })], TODAY));
+    expect(byStatus.rows.map((r) => r.cells[0])).toEqual(["Fix login", "Review PR", "Ship notes", "Write docs"]);
+    expect(byStatus.groups).toEqual([{ key: "done", size: 1 }, { key: "open", size: 3 }]);
+    const limited = asTable(applyChanges(spec, [group("status"), change({ op: "limit", n: 2 })], TODAY));
+    expect(limited.rows.map((r) => r.cells[0])).toEqual(["Fix login", "Ship notes"]);
+    expect(limited.groups).toEqual([{ key: "done", size: 1 }, { key: "open", size: 1 }]);
+  });
+
+  it("follows a rename of its column, and keeps its groups when the column is hidden", () => {
+    const renamed = asTable(applyChanges(spec, [group("owner"), change({ op: "rename", column: "owner", as: "Who" })], TODAY));
+    expect(renamed.groupBy).toBe("Who");
+    const hidden = asTable(applyChanges(spec, [group("owner"), change({ op: "hide", column: "owner" })], TODAY));
+    expect(hidden.columns).not.toContain("owner");
+    expect(hidden.rows.map((r) => r.group)).toEqual(["Dev", "Iris", "Maya", "Maya"]);
+  });
+
+  it("is proposed from \"group by\", previews its headers, and says the groups and their counts", () => {
+    const [h] = propose("group by owner", spec, TODAY).hunks;
+    expect(h).toMatchObject({ part: "Rows", says: 'Group rows by "owner", under a header with a count for each' });
+    const pv = need(hunkPreview(spec, h, TODAY), "preview");
+    expect(stillTable(pv.after).groupBy).toBe("owner");
+    expect(pv.summary).toBe('The same 4 rows, under 3 headers by "owner": Dev (1), Iris (1), Maya (2).');
+    const grouped = asTable(applyChanges(spec, [h], TODAY));
+    expect(propose("group by owner", grouped, TODAY).notUnderstood).toEqual([{ text: "group by owner", why: "the view already looks like that" }]);
+    expect(propose("sort by total, highest first", grouped, TODAY).notUnderstood[0].why).toBe("the view already looks like that");
+    const [sort] = propose("sort by total", grouped, TODAY).hunks;
+    expect(need(hunkPreview(grouped, sort, TODAY), "preview").summary).toBe("The same 4 rows, in a new order within each group.");
+  });
+});
+
+describe("talking to a list", () => {
+  const names = list(["Gamma", "alpha", "Beta", "delta"]);
+  const listRows = (s: ViewSpec | Still) => {
+    if (s.kind !== "list") throw new Error(`expected a list, got ${s.kind}`);
+    return s.rows;
+  };
+
+  it("sorts, limits, filters and marks its items, keeping each item's live value", () => {
+    const p = propose("Sort A to Z and show only the first 3", names, TODAY);
+    expect(p.notUnderstood).toEqual([]);
+    expect(p.hunks.map((h) => [h.part, h.says])).toEqual([["Items", "Sort items by the item, A to Z"], ["Items", "Show only the first 3 items"]]);
+    const out = applyChanges(names, p.hunks, TODAY);
+    expect(listRows(out).map((r) => r.label)).toEqual(["alpha", "Beta", "delta"]);
+    expect(listRows(out)[1].value).toBe("Beta");
+    const [mark] = propose("mark Beta green", names, TODAY).hunks;
+    expect(mark).toMatchObject({ part: "Style", mold: { op: "mark", column: "item", test: { is: "eq", value: "Beta" }, tone: "ok", note: "Beta" } });
+    expect(listRows(applyChanges(names, [mark], TODAY)).map((r) => r.tone)).toEqual([undefined, undefined, "ok", undefined]);
+    const [hide] = propose("hide items containing ta", names, TODAY).hunks;
+    expect(hide.mold).toEqual({ op: "filter", column: "item", test: { is: "contains", value: "ta" }, keep: false });
+    expect(listRows(applyChanges(names, [hide], TODAY)).map((r) => r.label)).toEqual(["Gamma", "alpha"]);
+  });
+
+  it("reads a list's details: numbers are compared on them", () => {
+    const sizes = list([{ n: "a.txt", size: 10 }, { n: "b.txt", size: 300 }], (x: { n: string }) => x.n, (x: { size: number }) => x.size);
+    const [h] = propose("only items over 100", sizes, TODAY).hunks;
+    expect(h.mold).toEqual({ op: "filter", column: "detail", test: { is: "gt", value: 100 }, keep: true });
+    expect(h.says).toBe("Show only items where the detail is over 100");
+    expect(listRows(applyChanges(sizes, [h], TODAY)).map((r) => r.label)).toEqual(["b.txt"]);
+  });
+
+  it("previews in the list's own shape", () => {
+    const [mark] = propose("mark Beta green", names, TODAY).hunks;
+    const pv = need(hunkPreview(names, mark, TODAY), "preview");
+    expect(listRows(pv.before).map((r) => [r.label, r.tone])).toEqual([["Beta", undefined]]);
+    expect(listRows(pv.after).map((r) => [r.label, r.tone, r.note])).toEqual([["Beta", "ok", "Beta"]]);
+    expect(pv.summary).toBe('1 item of 4 would be marked green with "Beta".');
+  });
+
+  it("says why a table-only change does not fit a list", () => {
+    const p = propose("move the item first, group by item, rename item to Name", names, TODAY);
+    expect(p.hunks).toEqual([]);
+    expect(p.notUnderstood.map((x) => x.why)).toEqual(["a list has no columns to move", "only a table groups its rows under headers", "a list has no columns to rename"]);
+    expect(propose("open two levels", names, TODAY).notUnderstood[0].why).toBe("only a tree opens to a depth");
+  });
+});
+
+describe("talking to a bar chart", () => {
+  const counts = bars([["open", 120], ["late", 40], ["done", 310], ["held", 5]], (e: [string, number]) => e[1], (e: [string, number]) => e[0]);
+  const items = (s: ViewSpec | Still) => {
+    if (s.kind !== "bars") throw new Error(`expected bars, got ${s.kind}`);
+    return s.items;
+  };
+
+  it("sorts highest first, shows the top few, and colours bars by a rule with a word", () => {
+    const p = propose("sort bars highest first, show only the top 3 and colour bars over 100 red", counts, TODAY);
+    expect(p.notUnderstood).toEqual([]);
+    expect(p.hunks.map((h) => h.mold)).toEqual([
+      { op: "sort", column: "value", dir: "desc" },
+      { op: "limit", n: 3 },
+      { op: "mark", column: "value", test: { is: "gt", value: 100 }, tone: "danger", note: "Over 100" },
+    ]);
+    expect(p.hunks[2].says).toBe('Colour bars red, with the word "Over 100", where the value is over 100');
+    const out = items(applyChanges(counts, p.hunks, TODAY));
+    expect(out.map((i) => [i.label, i.n, i.tone, i.note])).toEqual([["done", 310, "danger", "Over 100"], ["open", 120, "danger", "Over 100"], ["late", 40, undefined, undefined]]);
+    expect(out[0].value).toEqual(["done", 310]);
+  });
+
+  it("sorts by label A to Z, marks a bar it names, and hides bars under a number", () => {
+    expect(propose("sort A to Z", counts, TODAY).hunks[0].mold).toEqual({ op: "sort", column: "label", dir: "asc" });
+    expect(propose("make the late bar orange", counts, TODAY).hunks[0].mold).toEqual({ op: "mark", column: "label", test: { is: "eq", value: "late" }, tone: "warn", note: "Late" });
+    const [hide] = propose("hide bars under 10", counts, TODAY).hunks;
+    expect(items(applyChanges(counts, [hide], TODAY)).map((i) => i.label)).toEqual(["open", "late", "done"]);
+    const pv = need(hunkPreview(counts, hide, TODAY), "preview");
+    expect(items(pv.before).map((i) => i.label)).toEqual(["held"]);
+    expect(pv.summary).toBe("4 bars become 3 bars. Before shows the bars that would be hidden.");
+  });
+
+  it("says why a column change or a group does not fit a bar chart", () => {
+    expect(propose("hide the value column", counts, TODAY).notUnderstood[0].why).toBe("a bar chart has no columns to hide");
+    expect(propose("group by label", counts, TODAY).notUnderstood[0].why).toBe("only a table groups its rows under headers");
+  });
+});
+
+describe("talking to a tree", () => {
+  const data = { name: "root", kids: [
+    { name: "src", kids: [{ name: "test", kids: [{ name: "a.test.ts", kids: [] }] }, { name: "main.ts", kids: [] }] },
+    { name: "test", kids: [{ name: "b.test.ts", kids: [] }] },
+    { name: "README.md", kids: [] },
+  ] };
+  type N = typeof data;
+  const t = tree(data.kids, (n: N) => n.kids, (n: N) => n.name) as Extract<ViewSpec, { kind: "tree" }>;
+  const treeOf = (s: ViewSpec) => {
+    if (s.kind !== "tree") throw new Error(`expected a tree, got ${s.kind}`);
+    return s;
+  };
+  const names = (nodes: TreeNode[], depth = 9): string[] =>
+    nodes.flatMap((n) => [n.label, ...(depth > 1 && n.children ? names(n.children(), depth - 1).map((x) => `  ${x}`) : [])]);
+  const lines = (s: Still) => {
+    if (s.kind !== "outline") throw new Error(`expected an outline, got ${s.kind}`);
+    return s.lines.map((l) => `${"  ".repeat(l.level - 1)}${l.label}${l.note ? ` [${l.note}]` : ""}`);
+  };
+
+  it("opens to a depth, everything, or nothing", () => {
+    expect(propose("open two levels", t, TODAY).hunks[0]).toMatchObject({ part: "Layout", says: "Open the tree 2 levels deep", mold: { op: "expand", depth: 2 } });
+    expect(propose("expand to depth 3", t, TODAY).hunks[0].mold).toEqual({ op: "expand", depth: 3 });
+    expect(propose("expand everything", t, TODAY).hunks[0]).toMatchObject({ says: "Open every level of the tree, up to 8 deep", mold: { op: "expand", depth: 8 } });
+    expect(propose("collapse all", t, TODAY).notUnderstood).toEqual([{ text: "collapse all", why: "the view already looks like that" }]);
+    const open = treeOf(applyChanges(t, [change({ op: "expand", depth: 2 })], TODAY));
+    expect(open.open).toBe(2);
+    expect(propose("collapse all", open, TODAY).hunks[0].mold).toEqual({ op: "expand", depth: 0 });
+    expect(propose("expand the tree", t, TODAY).notUnderstood).toEqual([]);
+  });
+
+  it("previews the lines a depth opens", () => {
+    const [h] = propose("open one level", t, TODAY).hunks;
+    const pv = need(hunkPreview(t, h, TODAY), "preview");
+    expect(lines(pv.before)).toEqual(["src", "test", "README.md"]);
+    expect(lines(pv.after)).toEqual(["src", "  test", "  main.ts", "test", "  b.test.ts", "README.md"]);
+    expect(pv.summary).toBe("3 lines show now and 6 lines after; no node is hidden.");
+  });
+
+  it("hides nodes by a rule at every level, with everything under them, reading children only when opened", () => {
+    const [h] = propose("hide nodes named test", t, TODAY).hunks;
+    expect(h).toMatchObject({ part: "Items", says: "Hide nodes where the name is test, with everything under them", mold: { op: "filter", column: "name", test: { is: "eq", value: "test" }, keep: false } });
+    const pv = need(hunkPreview(t, h, TODAY), "preview");
+    expect(lines(pv.before)).toEqual(["  test", "test"]);
+    expect(pv.summary).toBe("2 nodes match and would be hidden, with everything under them. Before shows them.");
+    let reads = 0;
+    const lazy: ViewSpec = { kind: "tree", roots: [{ label: "top", value: 1, children: () => { reads++; return [{ label: "test", value: 2 }, { label: "keep", value: 3 }]; } }] };
+    const pruned = treeOf(applyChanges(lazy, [h], TODAY));
+    expect(reads).toBe(0);
+    expect(names(pruned.roots)).toEqual(["top", "  keep"]);
+    expect(names(treeOf(applyChanges(t, [h], TODAY)).roots)).toEqual(["src", "  main.ts", "README.md"]);
+  });
+
+  it("marks nodes with a word, and says why a tree takes no sort, limit or show-only", () => {
+    const [m] = propose("mark nodes containing test.ts red", t, TODAY).hunks;
+    expect(m.mold).toEqual({ op: "mark", column: "name", test: { is: "contains", value: "test.ts" }, tone: "danger", note: "Test.ts" });
+    const pv = need(hunkPreview(t, m, TODAY), "preview");
+    expect(lines(pv.before)).toEqual(["    a.test.ts", "  b.test.ts"]);
+    expect(lines(pv.after)).toEqual(["    a.test.ts [Test.ts]", "  b.test.ts [Test.ts]"]);
+    const marked = treeOf(applyChanges(t, [m], TODAY));
+    const deep = marked.roots[0].children?.()[0].children?.()[0];
+    expect([deep?.label, deep?.tone, deep?.note]).toEqual(["a.test.ts", "danger", "Test.ts"]);
+    const p = propose("sort by name, show only the first 2, only nodes named src", t, TODAY);
+    expect(p.hunks).toEqual([]);
+    expect(p.notUnderstood.map((x) => x.why)).toEqual([
+      "a tree keeps its own order",
+      "a tree is not cut to its first few nodes; hide nodes by a rule instead",
+      "a tree can only hide nodes: showing only some would hide the nodes above them too",
+    ]);
+  });
+
+  it("never walks a tree past its bound, even an endless one", () => {
+    const endless = (n: number): TreeNode => ({ label: `n${n}`, value: n, children: () => [1, 2, 3, 4].map((k) => endless(n * 4 + k)) });
+    const big: ViewSpec = { kind: "tree", roots: [endless(0)] };
+    const p = propose("hide nodes named n6 and open two levels", big, TODAY);
+    expect(p.hunks.map((h) => h.mold.op)).toEqual(["filter", "expand"]);
+    expect(need(hunkPreview(big, p.hunks[0], TODAY), "preview").summary).toContain("I looked through the first 500 nodes, 6 levels deep");
+  });
+});
+
+describe("stored changes on other kinds of view", () => {
+  it("keeps group and expand shapes, drops bad ones, and skips a change a kind of view cannot take", () => {
+    const g: Change = { id: "c1", says: "Group", part: "Rows", mold: { op: "group", column: "owner" } };
+    const e: Change = { id: "c2", says: "Open", part: "Layout", mold: { op: "expand", depth: 2 } };
+    expect(cleanChanges([g, e, { ...e, id: "c3", mold: { op: "expand", depth: 99 } }, { ...e, id: "c4", mold: { op: "expand" } }, { ...g, part: "Nodes" }])).toEqual([g, e]);
+    const l = list(["b", "a"]);
+    expect(applyChanges(l, [{ ...g, mold: { op: "move", column: "item", to: "last" } }, e], TODAY)).toBe(l);
+    expect(applyChanges(spec, [e], TODAY)).toBe(spec);
+  });
+
+  it("offers suggestions it can itself understand, for lists, bar charts and trees", () => {
+    const views: ViewSpec[] = [
+      list(["Gamma", "alpha", "Beta", "delta", "eps", "zeta"]),
+      bars([3, 9, 1, 12, 7, 4], (n: number) => n, (n: number) => `n${n}`),
+      tree([{ n: "a", k: [{ n: "bb", k: [] }] }], (x: { k: unknown[] }) => x.k, (x: { n: string }) => x.n),
+    ];
+    for (const v of views) {
+      const ideas = suggestions(v, TODAY);
+      expect(ideas.length).toBeGreaterThan(1);
+      for (const s of ideas) expect(propose(s, v, TODAY)).toMatchObject({ notUnderstood: [] });
+    }
   });
 });

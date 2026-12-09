@@ -1,16 +1,18 @@
-// One surface, the store (the pure model is oneSurface.ts; labs `surface`, off by default). Keeps which items are one object in
+// One surface, the store (the pure model is oneSurface.ts; labs `surface`, off by default). Notes, Canvas and the Team board
+// take part. Keeps which items are one object in
 // this device's storage (`mini.surface.v1`; other windows follow through the `storage` event) and talks to the apps:
 //   - An app's view says `surface.hello` when it can show linked items; while the lab is on the shell answers with the command
 //     `surface.state` (every object with an item in that app, its text, and where else it lives), and again after each change.
-//   - `surface.put` (the person pressed "Put on a canvas"): the object is on its way; a view of the other app that said hello is
-//     asked to `surface.take` it (a visible one first). With none open, that app is opened beside, and asked once it says hello.
+//   - `surface.put` (the person pressed "Put on a canvas" or "Put on a board"): the object is on its way; a view of the other
+//     app that said hello is asked to `surface.take` it (a visible one first), and may ask the person first (the Team board asks
+//     which column). With none open, that app is opened beside, and asked once it says hello.
 //   - `surface.edit`, `surface.seen`, `surface.unlink` and `surface.open` change or open only the sender's own places: the
 //     shell takes the app from the frame that sent it, never from the message.
 // Nothing here sends anything off the device, and the Agent has no way in: these are shell messages and commands only, no action.
 // With the lab off every message is ignored and apps are told `{ on: false }`; turning it off forgets every link (the notes and
 // stickies stay as they are), so links made before can never overwrite an edit made while it was off.
 import { effect, signal, untracked } from "@preact/signals";
-import { SURFACE_STATE, SURFACE_TAKE, isSurfaceApp, parseSurfaceTakeAnswer, type SurfaceMessage, type SurfaceState } from "@mini/types/oneSurface";
+import { SURFACE_STATE, SURFACE_TAKE, SURFACE_TAKE_WAIT_MS, isSurfaceApp, parseSurfaceTakeAnswer, type SurfaceMessage, type SurfaceState } from "@mini/types/oneSurface";
 import { callFrame, frameById, handleCentrally } from "../frame/bridge";
 import type { FrameCommandReply } from "./bridgeMsg";
 import { announce } from "./announce";
@@ -32,7 +34,7 @@ export interface SurfaceFrame { itemId: string; appId: string; ready: boolean }
 
 export interface SurfaceDeps {
   frame: (itemId: string) => SurfaceFrame | undefined;
-  call: (itemId: string, name: string, args: unknown) => Promise<FrameCommandReply>;
+  call: (itemId: string, name: string, args: unknown, timeoutMs?: number) => Promise<FrameCommandReply>;
   visible: () => ReadonlySet<string>;
   /** Open `app` beside the focused pane, with view params when given. */
   open: (app: string, params?: Record<string, string>) => void;
@@ -49,14 +51,14 @@ const ls = (): Storage | undefined => (typeof localStorage === "undefined" ? und
 
 export const surfaceDeps: SurfaceDeps = {
   frame: (itemId) => frameById(itemId),
-  call: (itemId, name, args) => {
+  call: (itemId, name, args, timeoutMs = 10_000) => {
     const ctx = frameById(itemId);
-    return ctx ? callFrame(ctx, name, args, 10_000) : Promise.resolve({ error: { code: "not_found", message: "That pane is not open." } });
+    return ctx ? callFrame(ctx, name, args, timeoutMs) : Promise.resolve({ error: { code: "not_found", message: "That pane is not open." } });
   },
   visible: () => visibleFrames.peek(),
   open: (app, params) => { openView({ appId: app, placement: "beside", ...(params ? { params } : {}) }); },
   installed: (app) => !!appById.peek().get(app)?.enabled,
-  nameOf: (app) => appById.peek().get(app)?.manifest.name ?? (app === "dev.mini.canvas" ? "Canvas" : app === "dev.mini.notes" ? "Notes" : app),
+  nameOf: (app) => appById.peek().get(app)?.manifest.name ?? (app === "dev.mini.canvas" ? "Canvas" : app === "dev.mini.notes" ? "Notes" : app === "dev.mini.teamboard" ? "Team board" : app),
   toast: (text) => { toast(text, { icon: "warn" }); },
   announce: (text) => announce(text),
   now: () => Date.now(),
@@ -111,15 +113,24 @@ async function offer(id: string): Promise<void> {
     return;
   }
   taking.add(id);
+  // The text as offered, and its revision: an edit made elsewhere while the app answers reaches the new item next.
+  const rev = o.rev;
   let reply: FrameCommandReply;
-  try { reply = await deps.call(view, SURFACE_TAKE, { id, text: o.text }); } finally { taking.delete(id); }
+  try { reply = await deps.call(view, SURFACE_TAKE, { id, text: o.text }, SURFACE_TAKE_WAIT_MS); } finally { taking.delete(id); }
   if (!labSurface.peek()) return;
   const answer = reply.error ? null : parseSurfaceTakeAnswer(reply.output);
   const before = surfaceBook.peek();
   const apps = appsOf(before, id);
   if (answer && "place" in answer) {
-    commit(taken(before, id, to, answer.place));
+    const after = taken(before, id, to, answer.place, rev);
     openedFor.delete(id);
+    if (after === before) {
+      // Left or turned off elsewhere while the app was answering: what it made is its own now, and the person is told so.
+      deps.toast(`${answer.place.where} keeps it as its own copy: it stopped being shared before it got there.`);
+      push([...apps, to]);
+      return;
+    }
+    commit(after);
     deps.announce(`It is on ${answer.place.where} now, the same as before, not a copy.`);
   } else {
     commit(notTaken(before, id));
@@ -149,7 +160,7 @@ export function onSurfaceMessage(itemId: string, app: string, msg: SurfaceMessag
     case "surface.put": {
       const toName = deps.nameOf(msg.to);
       if (!deps.installed(msg.to)) { deps.toast(`Not put on ${toName}: ${toName} is not installed in this workspace.`); return; }
-      const r = putOn(book, app, msg.place, msg.text, msg.to, now, toName, () => newSurfaceId(now));
+      const r = putOn(book, app, msg.place, msg.text, msg.to, now, toName, () => newSurfaceId(now), deps.nameOf);
       if (!r.ok) { deps.toast(r.reason); push([app]); return; }
       commit(r.book);
       push([app]);

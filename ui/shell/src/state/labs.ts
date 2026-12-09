@@ -4,11 +4,11 @@
 // by default unless its lab is marked `defaultOn` (fully working, nothing waiting on the host, and it never lets the
 // Agent do more without asking); a missing or malformed value reads as that default, and the person can always turn
 // it off in Settings › Labs.
-import { labsKnown, labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labTide, labCopyCall, labHyper, labCairn, labJournal, labPair, labTalkpoint, labReceipt, labMise, labMoving, labTape, labWipe, labLeash, labBackdrop, labA11yPreview, labSeasons, labGlance, labGlide, labTideLine, labAgentIds, labReel, labQuiet, labZoomOut, labRim, labRehearse, labFifteen, labIntentTile, labKind, labCables, labNextThing, labDoor, labDashWrite, labMaterials, labFocusDim, labLanes, labDeskHour, labSayIt, labGrow, labRecdo, labSurface, labFork, labPointLive, labBarAnswers, labTideSnooze } from "./labSignals";
+import { labsKnown, labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labTide, labTideSnooze, labCopyCall, labHyper, labCairn, labJournal, labPair, labTalkpoint, labReceipt, labMise, labMoving, labTape, labWipe, labLeash, labBackdrop, labA11yPreview, labSeasons, labGlance, labGlide, labTideLine, labAgentIds, labReel, labQuiet, labZoomOut, labRim, labRehearse, labFifteen, labIntentTile, labKind, labCables, labNextThing, labDoor, labDashWrite, labMaterials, labFocusDim, labLanes, labDeskHour, labSayIt, labGrow, labRecdo, labSurface, labFork, labPointLive, labTabletRooms, labSayLand, labBarAnswers } from "./labSignals";
 import { api } from "../api/client";
 import { eventTaps, readSetting } from "./store";
 
-export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "baranswers" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "tidesnooze" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "porthole" | "leash" | "backdrop" | "setuptalk" | "a11ypreview" | "downloads" | "seasons" | "glance" | "glide" | "firstlook" | "tideline" | "agentids" | "reel" | "zoom" | "readerzoom" | "quiet" | "zoomout" | "rim" | "typeset" | "rehearse" | "doorway" | "doorwaycreative" | "fifteen" | "intenttile" | "policyread" | "kind" | "xray" | "cables" | "nextthing" | "lens" | "copilot" | "capitalwords" | "river" | "notebook" | "door" | "dashwrite" | "materials" | "focusdim" | "pond" | "lanes" | "deskhour" | "sayit" | "grow" | "floor" | "recdo" | "sentenceapp" | "surface" | "moldtalk" | "rewrite" | "fork" | "wakelater" | "pointlive";
+export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "tidesnooze" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "porthole" | "leash" | "backdrop" | "setuptalk" | "a11ypreview" | "downloads" | "seasons" | "glance" | "glide" | "firstlook" | "tideline" | "agentids" | "reel" | "zoom" | "readerzoom" | "quiet" | "zoomout" | "rim" | "typeset" | "rehearse" | "doorway" | "doorwaycreative" | "fifteen" | "intenttile" | "policyread" | "kind" | "xray" | "cables" | "nextthing" | "lens" | "copilot" | "capitalwords" | "river" | "notebook" | "door" | "dashwrite" | "materials" | "focusdim" | "pond" | "lanes" | "deskhour" | "sayit" | "grow" | "floor" | "recdo" | "sentenceapp" | "surface" | "moldtalk" | "rewrite" | "fork" | "wakelater" | "pointlive" | "tabletrooms" | "sayland" | "pocket" | "nightcrew" | "baranswers";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -40,6 +40,7 @@ export const CAPITAL_APP = "dev.mini.capital";
 export const SCHEDULE_APP = "dev.mini.schedule";
 export const SYSMON_APP = "dev.mini.sysmon";
 export const MOLDABLE_APP = "dev.mini.moldable";
+export const REMOTE_APP = "dev.mini.remote";
 /** Builder's id under the name First look uses (FirstLook.tsx). */
 export const BUILDER_LAB_APP = BUILDER_APP;
 
@@ -47,7 +48,7 @@ export const BUILDER_LAB_APP = BUILDER_APP;
  * The apps that own a lab switch, by the name Mini shows them under. A lab's switch can only name an app listed here
  * (`LabApp`), so a lab in a new app does not compile until the app has a name to show.
  */
-export const LAB_APP_NAMES = { [AGENT_APP]: "Agent", [BROWSER_APP]: "Browser", [CANVAS_APP]: "Canvas", [BUILDER_APP]: "Builder", [CREATIVE_APP]: "Creative", [MOLDABLE_APP]: "Moldable", [PORTAL_APP]: "Portal", [TERMINAL_APP]: "Terminal", [CAPITAL_APP]: "Capital", [SCHEDULE_APP]: "Schedule", [SYSMON_APP]: "System Monitor" } as const;
+export const LAB_APP_NAMES = { [AGENT_APP]: "Agent", [BROWSER_APP]: "Browser", [CANVAS_APP]: "Canvas", [BUILDER_APP]: "Builder", [CREATIVE_APP]: "Creative", [MOLDABLE_APP]: "Moldable", [PORTAL_APP]: "Portal", [TERMINAL_APP]: "Terminal", [CAPITAL_APP]: "Capital", [SCHEDULE_APP]: "Schedule", [SYSMON_APP]: "System Monitor", [REMOTE_APP]: "Remote" } as const;
 export type LabApp = keyof typeof LAB_APP_NAMES;
 
 /**
@@ -751,18 +752,18 @@ export const LABS: readonly Lab[] = [
   {
     id: "surface",
     name: "One surface",
-    sentence: "Put a note on a canvas and it is the same note, not a copy: edit the sticky or the note and the other follows, each says where else it lives (\"Also on: Launch canvas\") with a press to open it there, and \"Make a separate copy\" breaks the link. Deleting in one place says what happens to the others and never deletes anything elsewhere. Only notes and boards on this device are linked, the links are kept on this device and nothing is sent anywhere; turning this off forgets the links and leaves every note and sticky as it is.",
-    where: "Notes: \"Put on a canvas\" and \"Also on\" above a note; Canvas: \"Also on\" on a selected sticky",
+    sentence: "Put a note on a canvas or on your personal Team board and it is the same note, not a copy: edit the note, the sticky or the card and the others follow, each says where else it lives (\"Also on: Notes, Launch canvas\") with a press to open it there, and \"Make a separate copy\" breaks the link. Deleting in one place says what happens to the others and never deletes anything elsewhere. Only notes and boards on this device are linked (a team's board is refused, so nothing reaches a team), the links are kept on this device and nothing is sent anywhere; turning this off forgets the links and leaves every note, sticky and card as it is.",
+    where: "Notes: \"Put on a canvas\", \"Put on a board\" and \"Also on\" above a note; Canvas: \"Also on\" on a selected sticky; Team board: \"Also on\" on a card and in its sheet",
     switch: { kind: "core", key: "labs.surface" },
   },
   // Apps hub: Moldable by talking (apps.html, CRITIQUE row 3/4/2). Lives entirely in Moldable (core/molds.ts, ui/MoldTalk.tsx),
-  // so the switch is Moldable's own setting. A request about a saved table view becomes separate changes from a few fixed local
-  // rules (no network, no model); each is shown before and after and kept only when the person accepts it, every kept change
+  // so the switch is Moldable's own setting. A request about a saved table, list, bar chart or tree view becomes separate changes
+  // from a few fixed local rules (no network, no model); each is shown before and after and kept only when the person accepts it, every kept change
   // has its own Undo, and a change is data on that one view: it never runs code or reaches another app.
   {
     id: "moldtalk",
     name: "Moldable by talking",
-    sentence: "In Moldable's Tools, say how a saved table view should change, such as \"put the due date first and make overdue rows red\". Moldable proposes each part as its own change, shown before and after, and nothing changes until you accept a part; every accepted change can be undone. It is worked out on this computer from a few fixed rules, with no network and no model, and it says plainly which words it did not understand.",
+    sentence: "In Moldable's Tools, say how a saved table, list, bar chart or tree view should change, such as \"put the due date first and make overdue rows red\", \"group by owner\" or \"open two levels\". Moldable proposes each part as its own change, shown before and after, and nothing changes until you accept a part; every accepted change can be undone. It is worked out on this computer from a few fixed rules, with no network and no model, and it says plainly which words it did not understand.",
     where: "Moldable › Tools, under a view's preview: \"Say what to change\"",
     switch: { kind: "app", app: MOLDABLE_APP, key: "labsMoldTalk" },
   },
@@ -795,6 +796,47 @@ export const LABS: readonly Lab[] = [
     where: "Agent bots",
     switch: { kind: "app", app: AGENT_APP, key: "labsWakeLater" },
   },
+  // Rooms on a tablet (mobile.html#tablet-rooms): at 640 to 1024 px, or on a touch-first device, Rooms work by touch. The
+  // Rooms list opens as a bottom sheet of room cards, a two-finger or bottom-edge swipe moves between rooms, two panes
+  // stand side by side and a third waits as a slide-over that can be pinned in, and controls grow to 44 px. Off: nothing
+  // changes at any width (state/tabletRooms.ts, state/tabletRoomsStore.ts, frame/TabletRooms.tsx).
+  {
+    id: "tabletrooms",
+    name: "Rooms on a tablet",
+    sentence: "When the window is tablet-sized (640 to 1024 px wide) or the screen is touch-first, Rooms work by touch: the Rooms button opens your rooms as a sheet of cards drawn as the screens they make, a two-finger swipe or a swipe along the bottom edge moves to the next or previous room, two panes stand side by side and a third waits on the right as a slide-over you can pin in, and every control is at least 44 px. A wide window with a mouse stays as it is.",
+    where: "The Rooms button in the top bar at tablet sizes; the palette: \"Show rooms as cards\"",
+    switch: { kind: "core", key: "labs.tabletrooms" },
+  },
+  // Mobile hub: Say it, land it (mobile.html#say-it-land-it; CRITIQUE row "Say it, land it"). It spans the phone Companion
+  // (apps/remote: ui/Capture.tsx, ui/sayLandQueue.ts, src/sayland.ts) and the shell (state/saylandStore.ts), so one core
+  // switch gates both: with it off the Mac publishes no Rooms digest, so the phone shows no Capture tab, and the shell ignores
+  // any capture. Matching is word rules on the phone, no model and no network; a capture travels only over the existing Remote
+  // link to the paired Mac; it lands as a line in Notes, or as a draft in the Agent's message box that is never sent.
+  {
+    id: "sayland",
+    name: "Say it, land it",
+    sentence: "On your paired phone, Remote gets a Capture tab: say or type a thought and Mini works out which Room it belongs to and says why, with what it understood as chips. Anything it is unsure of is an amber chip you choose before \"Send to the Mac\" wakes up. It lands in that Room's Notes as a new line, highlighted, or as a draft question in the Agent only if you said \"ask\" or \"compare\"; the Agent never sends it. A thought for another Room waits until you open that Room, and Undo takes it back. Offline, it waits on the phone and says so. To match on the phone, the Mac shares your Room names and a few words from their recent items with your paired phone over the existing link; speech is used only where the phone recognises it itself, otherwise you type.",
+    where: "Remote on your paired phone: the Capture tab; on the Mac, the Room's Notes",
+    switch: { kind: "core", key: "labs.sayland" },
+  },
+  {
+    id: "pocket",
+    name: "Pocket Mini",
+    sentence: "On a phone, one button under your thumb fans out the commands you most likely want next for the app Remote follows, on an arc; the last stop searches every command the bar offers. It mirrors for a left hand and can dock to the bar.",
+    where: "Remote on a phone",
+    switch: { kind: "app", app: REMOTE_APP, key: "labsPocket" },
+  },
+  // frontier.html#night-crew: three named colleagues (researcher, bookkeeper, scribe) work through a board of tasks on this
+  // device when the person presses Run the night, within a token budget, and leave a standup with the questions that need
+  // them at the top. Each only reads, within what the person already lets the Agent read; what needs a yes becomes a
+  // question, and nothing is sent (apps/agent/src/core/nightcrew.ts, ui/NightCrew.tsx). Lives entirely in the Agent.
+  {
+    id: "nightcrew",
+    name: "The night crew",
+    sentence: "Queue tasks on a board for three named colleagues (Wren researches, Tally checks figures, Ode drafts), set a budget in tokens and press Run the night. Each only reads what you already let the Agent read and stops at its share of the budget; anything that needs your yes is not done but waits at the top of the morning standup. Nothing is sent, nothing runs until you press, and Stop ends them all at once.",
+    where: "Agent palette: \"Open the night crew\"",
+    switch: { kind: "app", app: AGENT_APP, key: "labsNightCrew" },
+  },
 ];
 
 export const labById = (id: LabId): Lab | undefined => LABS.find((l) => l.id === id);
@@ -809,9 +851,9 @@ export function labWaitsOn(lab: Lab, on: Partial<Record<LabId, boolean>> | undef
 export const labOn = (v: unknown, dflt = false): boolean => (typeof v === "boolean" ? v : dflt);
 
 /** Shell-side lab switches, followed from core settings (defined in labSignals.ts). */
-export { labsKnown, labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labTide, labCopyCall, labHyper, labCairn, labJournal, labPair, labTalkpoint, labReceipt, labMise, labMoving, labTape, labWipe, labLeash, labBackdrop, labA11yPreview, labSeasons, labGlance, labGlide, labTideLine, labAgentIds, labReel, labQuiet, labZoomOut, labRim, labRehearse, labFifteen, labIntentTile, labKind, labCables, labNextThing, labDoor, labDashWrite, labMaterials, labFocusDim, labLanes, labDeskHour, labSayIt, labGrow, labRecdo, labSurface, labFork, labPointLive, labBarAnswers, labTideSnooze };
+export { labsKnown, labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity, labTide, labTideSnooze, labCopyCall, labHyper, labCairn, labJournal, labPair, labTalkpoint, labReceipt, labMise, labMoving, labTape, labWipe, labLeash, labBackdrop, labA11yPreview, labSeasons, labGlance, labGlide, labTideLine, labAgentIds, labReel, labQuiet, labZoomOut, labRim, labRehearse, labFifteen, labIntentTile, labKind, labCables, labNextThing, labDoor, labDashWrite, labMaterials, labFocusDim, labLanes, labDeskHour, labSayIt, labGrow, labRecdo, labSurface, labFork, labPointLive, labTabletRooms, labSayLand, labBarAnswers };
 
-const CORE_SIGNALS: Partial<Record<LabId, typeof labKin>> = { kin: labKin, point: labPoint, paper: labPaper, customs: labCustoms, touch: labTouch, bar: labBar, premended: labPremended, recall: labRecall, seams: labSeams, gravity: labGravity, tide: labTide, copycall: labCopyCall, hyper: labHyper, cairn: labCairn, journal: labJournal, pair: labPair, talkpoint: labTalkpoint, receipt: labReceipt, mise: labMise, moving: labMoving, tape: labTape, wipe: labWipe, leash: labLeash, backdrop: labBackdrop, a11ypreview: labA11yPreview, seasons: labSeasons, glance: labGlance, glide: labGlide, tideline: labTideLine, agentids: labAgentIds, reel: labReel, quiet: labQuiet, zoomout: labZoomOut, rim: labRim, rehearse: labRehearse, fifteen: labFifteen, intenttile: labIntentTile, kind: labKind, cables: labCables, nextthing: labNextThing, door: labDoor, dashwrite: labDashWrite, materials: labMaterials, focusdim: labFocusDim, lanes: labLanes, deskhour: labDeskHour, sayit: labSayIt, grow: labGrow, recdo: labRecdo, surface: labSurface, fork: labFork, pointlive: labPointLive, baranswers: labBarAnswers, tidesnooze: labTideSnooze };
+const CORE_SIGNALS: Partial<Record<LabId, typeof labKin>> = { kin: labKin, point: labPoint, paper: labPaper, customs: labCustoms, touch: labTouch, bar: labBar, premended: labPremended, recall: labRecall, seams: labSeams, gravity: labGravity, tide: labTide, tidesnooze: labTideSnooze, copycall: labCopyCall, hyper: labHyper, cairn: labCairn, journal: labJournal, pair: labPair, talkpoint: labTalkpoint, receipt: labReceipt, mise: labMise, moving: labMoving, tape: labTape, wipe: labWipe, leash: labLeash, backdrop: labBackdrop, a11ypreview: labA11yPreview, seasons: labSeasons, glance: labGlance, glide: labGlide, tideline: labTideLine, agentids: labAgentIds, reel: labReel, quiet: labQuiet, zoomout: labZoomOut, rim: labRim, rehearse: labRehearse, fifteen: labFifteen, intenttile: labIntentTile, kind: labKind, cables: labCables, nextthing: labNextThing, door: labDoor, dashwrite: labDashWrite, materials: labMaterials, focusdim: labFocusDim, lanes: labLanes, deskhour: labDeskHour, sayit: labSayIt, grow: labGrow, recdo: labRecdo, surface: labSurface, fork: labFork, pointlive: labPointLive, tabletrooms: labTabletRooms, sayland: labSayLand, baranswers: labBarAnswers };
 
 /** Read every core lab switch from a core settings object. */
 export function coreLabsFrom(settings: Record<string, unknown> | undefined): Partial<Record<LabId, boolean>> {

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
-import { AGENT_APP, CANVAS_APP, CAPITAL_APP, MOLDABLE_APP, PORTAL_APP, TERMINAL_APP, coreLabsFrom, LAB_APP_NAMES, LABS, labNeeds, labOn, SCHEDULE_APP, SYSMON_APP, BROWSER_APP, labWaitsOn } from "./labs";
+import { AGENT_APP, CANVAS_APP, CAPITAL_APP, MOLDABLE_APP, PORTAL_APP, TERMINAL_APP, coreLabsFrom, LAB_APP_NAMES, LABS, labNeeds, labOn, SCHEDULE_APP, SYSMON_APP, BROWSER_APP, labWaitsOn, REMOTE_APP } from "./labs";
 import { ROW_IDS, SECTION_KEYWORDS } from "../pages/settings/search";
 import { labRowId } from "../pages/settings/Labs";
 
@@ -13,7 +13,7 @@ describe("labs", () => {
     expect(labOn(undefined, true)).toBe(true);
     expect(labOn("false", true)).toBe(true);
     expect(labOn(false, true)).toBe(false);
-    const dflt = { kin: true, point: true, pointlive: false, baranswers: false, paper: false, customs: false, touch: true, bar: true, premended: true, recall: false, seams: false, gravity: true, tide: true, tidesnooze: false, tideline: false, copycall: false, hyper: false, cairn: false, journal: false, receipt: true, pair: false, talkpoint: false, mise: false, moving: false, tape: false, wipe: false, leash: false, backdrop: false, a11ypreview: true, seasons: false, glance: false, glide: false, agentids: false, reel: false, quiet: false, zoomout: false, rim: false, rehearse: false, fifteen: false, intenttile: false, kind: false, cables: false, nextthing: false, door: false, dashwrite: false, materials: false, focusdim: false, lanes: false, deskhour: false, sayit: false, grow: false, recdo: false, surface: false, fork: false };
+    const dflt = { kin: true, point: true, pointlive: false, paper: false, customs: false, touch: true, bar: true, baranswers: false, premended: true, recall: false, seams: false, gravity: true, tide: true, tidesnooze: false, tideline: false, copycall: false, hyper: false, cairn: false, journal: false, receipt: true, pair: false, talkpoint: false, mise: false, moving: false, tape: false, wipe: false, leash: false, backdrop: false, a11ypreview: true, seasons: false, glance: false, glide: false, agentids: false, reel: false, quiet: false, zoomout: false, rim: false, rehearse: false, fifteen: false, intenttile: false, kind: false, cables: false, nextthing: false, door: false, dashwrite: false, materials: false, focusdim: false, lanes: false, deskhour: false, sayit: false, grow: false, recdo: false, surface: false, fork: false, tabletrooms: false, sayland: false };
     expect(coreLabsFrom(undefined)).toEqual(dflt);
     expect(coreLabsFrom({})).toEqual(dflt);
   });
@@ -66,6 +66,22 @@ describe("labs", () => {
     if (!mold) return;
     expect(labNeeds(mold, new Set([AGENT_APP]))).toBe("Moldable");
     expect(labNeeds(mold, new Set([MOLDABLE_APP]))).toBeNull();
+    // Pocket Mini lives in Remote's phone view and keeps its switch there, off by default.
+    const pocket = LABS.find((l) => l.id === "pocket");
+    expect(pocket?.switch).toEqual({ kind: "app", app: REMOTE_APP, key: "labsPocket" });
+    expect(pocket?.defaultOn).toBeUndefined();
+    if (!pocket) return;
+    expect(labNeeds(pocket, new Set([AGENT_APP]))).toBe("Remote");
+    expect(labNeeds(pocket, new Set([REMOTE_APP]))).toBeNull();
+  });
+
+  it("The night crew lives in the Agent, keeps its switch there and is off by default", () => {
+    const crew = LABS.find((l) => l.id === "nightcrew");
+    if (!crew) throw new Error("no nightcrew lab");
+    expect(crew).toMatchObject({ name: "The night crew", switch: { kind: "app", app: AGENT_APP, key: "labsNightCrew" } });
+    expect(crew.defaultOn).toBeUndefined();
+    expect(labNeeds(crew, new Set([BROWSER_APP]))).toBe("Agent");
+    expect(labNeeds(crew, new Set([AGENT_APP]))).toBeNull();
   });
 
   it("shows every app a lab lives in by its name, never by its id", () => {
@@ -88,7 +104,7 @@ describe("labs", () => {
   });
 
   it("has unique ids and switch keys in the hub's ranking order", () => {
-    expect(LABS.map((l) => l.id)).toEqual(["stain", "hands", "kin", "point", "pointlive", "paper", "customs", "touch", "bar", "baranswers", "premended", "lookagain", "recall", "seams", "gravity", "askwhere", "replay", "tide", "tidesnooze", "tideline", "copycall", "hyper", "cairn", "journal", "receipt", "pair", "stream", "gathered", "talkpoint", "mise", "moving", "tape", "shades", "tagbots", "crew", "annotate", "wipe", "review", "porthole", "leash", "backdrop", "setuptalk", "a11ypreview", "downloads", "seasons", "glance", "glide", "firstlook", "agentids", "reel", "zoom", "readerzoom", "quiet", "zoomout", "rim", "typeset", "rehearse", "doorway", "doorwaycreative", "fifteen", "intenttile", "policyread", "kind", "xray", "cables", "nextthing", "lens", "copilot", "capitalwords", "river", "notebook", "door", "dashwrite", "materials", "focusdim", "pond", "lanes", "deskhour", "sayit", "grow", "floor", "recdo", "sentenceapp", "surface", "moldtalk", "rewrite", "fork", "wakelater"]);
+    expect(LABS.map((l) => l.id)).toEqual(["stain", "hands", "kin", "point", "pointlive", "paper", "customs", "touch", "bar", "baranswers", "premended", "lookagain", "recall", "seams", "gravity", "askwhere", "replay", "tide", "tidesnooze", "tideline", "copycall", "hyper", "cairn", "journal", "receipt", "pair", "stream", "gathered", "talkpoint", "mise", "moving", "tape", "shades", "tagbots", "crew", "annotate", "wipe", "review", "porthole", "leash", "backdrop", "setuptalk", "a11ypreview", "downloads", "seasons", "glance", "glide", "firstlook", "agentids", "reel", "zoom", "readerzoom", "quiet", "zoomout", "rim", "typeset", "rehearse", "doorway", "doorwaycreative", "fifteen", "intenttile", "policyread", "kind", "xray", "cables", "nextthing", "lens", "copilot", "capitalwords", "river", "notebook", "door", "dashwrite", "materials", "focusdim", "pond", "lanes", "deskhour", "sayit", "grow", "floor", "recdo", "sentenceapp", "surface", "moldtalk", "rewrite", "fork", "wakelater", "tabletrooms", "sayland", "pocket", "nightcrew"]);
     const keys = LABS.map((l) => (l.switch.kind === "core" ? l.switch.key : `${l.switch.app}:${l.switch.key}`));
     expect(new Set(keys).size).toBe(keys.length);
   });
@@ -114,6 +130,16 @@ describe("labs", () => {
     const tape = LABS.find((l) => l.id === "tape");
     if (!tape) throw new Error("no tape lab");
     expect(labWaitsOn(tape, { tape: false })).toBeNull();
+  });
+
+  it("Say it, land it is one core switch for the phone and the shell, off by default, and says what leaves the Mac", () => {
+    const l = LABS.find((x) => x.id === "sayland");
+    if (!l) throw new Error("no sayland lab");
+    expect(l).toMatchObject({ name: "Say it, land it", switch: { kind: "core", key: "labs.sayland" } });
+    expect(l.defaultOn).toBeUndefined();
+    expect(LABS.map((x) => x.id)).toContain("sayland");
+    expect(l.sentence).toContain("never sends");
+    expect(l.sentence).toContain("Room names");
   });
 
   it("every lab is findable in Settings search and lands on its row", () => {

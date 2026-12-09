@@ -6,6 +6,7 @@ import type { LiveHooks } from "../src/live";
 
 const fixture = vi.hoisted(() => ({
   panes: new Map<string, LiveHooks>(),
+  find: vi.fn(async (_id: string, _query: string, _options: unknown, _dir: 1 | -1, _incremental: boolean) => true),
   settings: vi.fn(async () => {}),
   spawn: vi.fn<() => Promise<{ id: string }>>(),
   kill: vi.fn<(id: string) => Promise<void>>(),
@@ -54,7 +55,7 @@ vi.mock("../src/live", async (actual) => {
     term = { getSelection: () => "", cols: 80, rows: 24 };
     fullText() { return ""; }
     preloadFind() {}
-    async find() { return true; }
+    find(query: string, options: unknown, dir: 1 | -1, incremental: boolean) { return fixture.find(this.id, query, options, dir, incremental); }
     clearFind() {}
     place() {}
     show() { this.shown = true; }
@@ -74,6 +75,7 @@ afterEach(async () => {
   await act(async () => { render(null, root); });
   root.remove();
   fixture.panes.clear();
+  fixture.find.mockClear();
   fixture.settings.mockClear();
   fixture.toast.mockClear(); fixture.toastError.mockClear();
   fixture.snapshot.mockReset();
@@ -87,6 +89,33 @@ afterEach(async () => {
 const dialog = () => document.querySelector('[role="dialog"]');
 const pasteButton = () => [...(dialog()?.querySelectorAll("button") ?? [])].find(el => el.textContent === "Paste");
 const tab = () => [...root.querySelectorAll<HTMLElement>('[role="tab"]')].find(t => t.textContent?.includes("Second terminal"));
+
+it("steps through the latest query and options even before Find repaints", async () => {
+  document.body.append(root);
+  await act(async () => { render(<App />, root); });
+  await vi.waitFor(() => expect(fixture.panes.has("one")).toBe(true));
+  await act(() => root.querySelector<HTMLButtonElement>('button[aria-label^="Find in this session"]')?.click());
+  await vi.waitFor(() => expect(root.querySelector('input[aria-label="Find in terminal output"]')).not.toBeNull());
+  const input = root.querySelector('input[aria-label="Find in terminal output"]') as HTMLInputElement;
+  const type = (value: string) => {
+    input.value = value;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  await act(() => type("old query"));
+  fixture.find.mockClear();
+  await act(() => {
+    type("new query");
+    root.querySelector<HTMLButtonElement>('button[title="Match case"]')?.click();
+    root.querySelector<HTMLButtonElement>('button[title="Regular expression"]')?.click();
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", shiftKey: true, bubbles: true, cancelable: true }));
+  });
+  expect(fixture.find.mock.calls).toEqual([
+    ["one", "new query", { caseSensitive: false, regex: false }, 1, true],
+    ["one", "new query", { caseSensitive: true, regex: false }, 1, false],
+    ["one", "new query", { caseSensitive: true, regex: true }, 1, false],
+    ["one", "new query", { caseSensitive: true, regex: true }, -1, false],
+  ]);
+});
 
 it("does not end a tab rename during composition, and saves the final name only once", async () => {
   fixture.rename.mockResolvedValue(undefined);
