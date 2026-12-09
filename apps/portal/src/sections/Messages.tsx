@@ -469,9 +469,15 @@ function ShareRef({ text }: { text: string }) {
 // ---------------------------------------------------------------- composer
 
 function Composer({ kind, subject: thread, people, onSend }: { kind: ConversationKind; subject?: string; people: Person[]; onSend: (body: string, subject?: string) => Promise<boolean> }) {
-  const [draft, setDraft] = useState("");
-  const [subject, setSubject] = useState("");
-  const [picked, setPicked] = useState<Person[]>([]);
+  const [draftState, setDraftState] = useState({ draft: "", subject: "", picked: [] as Person[] });
+  const currentDraft = useRef(draftState);
+  const { draft, subject } = draftState;
+  const edit = (change: Partial<typeof draftState>) => {
+    const next = { ...currentDraft.current, ...change };
+    currentDraft.current = next;
+    setDraftState(next);
+  };
+  const sending = useRef(false);
   const [query, setQuery] = useState<{ start: number; query: string } | null>(null);
   const [active, setActive] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -480,30 +486,42 @@ function Composer({ kind, subject: thread, people, onSend }: { kind: Conversatio
   const listId = "msg-people";
 
   const typed = (el: HTMLTextAreaElement) => {
-    setDraft(el.value);
+    edit({ draft: el.value });
     setQuery(mentionQuery(el.value, el.selectionStart ?? el.value.length));
     setActive(0);
   };
   const pick = (p: Person) => {
     const el = input.current;
     if (!el || !query) return;
+    const { draft, picked } = currentDraft.current;
     const caret = el.selectionStart ?? draft.length;
     const next = `${draft.slice(0, query.start)}@${p.name} ${draft.slice(caret)}`;
-    setDraft(next);
-    setPicked((x) => (x.some((y) => y.address === p.address) ? x : [...x, p]));
+    edit({ draft: next, picked: picked.some(person => person.address === p.address) ? picked : [...picked, p] });
     setQuery(null);
     const at = query.start + p.name.length + 2;
     setTimeout(() => { el.focus(); el.setSelectionRange(at, at); }, 0);
   };
   const submit = async () => {
-    const body = encodeMentions(draft, picked).trim();
-    if (!body || busy) return;
+    const snapshot = currentDraft.current;
+    const body = encodeMentions(snapshot.draft, snapshot.picked).trim();
+    if (!body || sending.current) return;
+    sending.current = true;
     setBusy(true);
-    const ok = await onSend(body, kind === "mail" && subject.trim() ? subject.trim() : undefined);
-    setBusy(false);
-    if (ok) { setDraft(""); setPicked([]); setQuery(null); setSubject(""); input.current?.focus(); }
+    try {
+      const ok = await onSend(body, kind === "mail" ? snapshot.subject.trim() || undefined : undefined);
+      if (ok && currentDraft.current === snapshot) {
+        edit({ draft: "", picked: [], subject: "" });
+        setQuery(null);
+        input.current?.focus();
+      }
+    } finally {
+      sending.current = false;
+      setBusy(false);
+    }
   };
   const onKey = (e: KeyboardEvent) => {
+    if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+    if (e.key === "Enter" && !e.shiftKey && e.repeat) { e.preventDefault(); return; }
     if (options.length) {
       if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); setActive((a) => (a + (e.key === "ArrowDown" ? 1 : options.length - 1)) % options.length); return; }
       if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); pick(options[active]!); return; }
@@ -514,7 +532,7 @@ function Composer({ kind, subject: thread, people, onSend }: { kind: Conversatio
   return (
     <form class="msg-compose" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
       <span id="msg-compose-keys" class="sr-only">Enter sends. Shift+Enter starts a new line.</span>
-      {kind === "mail" && <input class="inp msg-subject-input" aria-label="Subject" placeholder={thread ? `Subject (optional, the thread is "${thread}")` : "Subject (optional)"} value={subject} onInput={(e) => setSubject((e.target as HTMLInputElement).value)} />}
+      {kind === "mail" && <input class="inp msg-subject-input" aria-label="Subject" placeholder={thread ? `Subject (optional, the thread is "${thread}")` : "Subject (optional)"} value={subject} onInput={(e) => edit({ subject: e.currentTarget.value })} />}
       <div class="msg-compose-row">
         <div class="msg-input">
           <textarea ref={input} class="inp" rows={2} aria-label="Message" aria-describedby="msg-compose-keys" placeholder="Message, @ to mention" value={draft}
