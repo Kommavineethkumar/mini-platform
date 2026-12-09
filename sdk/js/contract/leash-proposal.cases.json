@@ -1,0 +1,7452 @@
+{
+ "v": 1,
+ "about": "Earned leash (TRUST-SPEC.md 6.12): maxLeash per kind and risk, and leashProposal for a line and its history at `now`, with days written as YYYY-MM-DD (UTC). Generated from ui/shell/src/state/leash.ts; checked by leash.test.ts and by crates/mini-host/src/leash.rs.",
+ "now": 1796385600000,
+ "maxLeash": [
+  {
+   "kind": "send",
+   "risk": "low",
+   "max": 2
+  },
+  {
+   "kind": "send",
+   "risk": "medium",
+   "max": 2
+  },
+  {
+   "kind": "send",
+   "risk": "high",
+   "max": 1
+  },
+  {
+   "kind": "pay",
+   "risk": "low",
+   "max": 1
+  },
+  {
+   "kind": "pay",
+   "risk": "medium",
+   "max": 1
+  },
+  {
+   "kind": "pay",
+   "risk": "high",
+   "max": 1
+  },
+  {
+   "kind": "delete",
+   "risk": "low",
+   "max": 2
+  },
+  {
+   "kind": "delete",
+   "risk": "medium",
+   "max": 2
+  },
+  {
+   "kind": "delete",
+   "risk": "high",
+   "max": 1
+  },
+  {
+   "kind": "edit",
+   "risk": "low",
+   "max": 3
+  },
+  {
+   "kind": "edit",
+   "risk": "medium",
+   "max": 3
+  },
+  {
+   "kind": "edit",
+   "risk": "high",
+   "max": 1
+  },
+  {
+   "kind": "run",
+   "risk": "low",
+   "max": 3
+  },
+  {
+   "kind": "run",
+   "risk": "medium",
+   "max": 2
+  },
+  {
+   "kind": "run",
+   "risk": "high",
+   "max": 1
+  },
+  {
+   "kind": "site",
+   "risk": "low",
+   "max": 3
+  },
+  {
+   "kind": "site",
+   "risk": "medium",
+   "max": 2
+  },
+  {
+   "kind": "site",
+   "risk": "high",
+   "max": 1
+  },
+  {
+   "kind": "share",
+   "risk": "low",
+   "max": 2
+  },
+  {
+   "kind": "share",
+   "risk": "medium",
+   "max": 2
+  },
+  {
+   "kind": "share",
+   "risk": "high",
+   "max": 1
+  },
+  {
+   "kind": "install",
+   "risk": "low",
+   "max": 1
+  },
+  {
+   "kind": "install",
+   "risk": "medium",
+   "max": 1
+  },
+  {
+   "kind": "install",
+   "risk": "high",
+   "max": 1
+  },
+  {
+   "kind": "guest",
+   "risk": "low",
+   "max": 3
+  },
+  {
+   "kind": "guest",
+   "risk": "medium",
+   "max": 3
+  },
+  {
+   "kind": "guest",
+   "risk": "high",
+   "max": 1
+  },
+  {
+   "kind": "credential",
+   "risk": "low",
+   "max": 2
+  },
+  {
+   "kind": "credential",
+   "risk": "medium",
+   "max": 2
+  },
+  {
+   "kind": "credential",
+   "risk": "high",
+   "max": 1
+  },
+  {
+   "kind": "connect",
+   "risk": "low",
+   "max": 1
+  },
+  {
+   "kind": "connect",
+   "risk": "medium",
+   "max": 1
+  },
+  {
+   "kind": "connect",
+   "risk": "high",
+   "max": 1
+  },
+  {
+   "kind": "update",
+   "risk": "low",
+   "max": 1
+  },
+  {
+   "kind": "update",
+   "risk": "medium",
+   "max": 1
+  },
+  {
+   "kind": "update",
+   "risk": "high",
+   "max": 1
+  },
+  {
+   "kind": "other",
+   "risk": "low",
+   "max": 1
+  },
+  {
+   "kind": "other",
+   "risk": "medium",
+   "max": 1
+  },
+  {
+   "kind": "other",
+   "risk": "high",
+   "max": 1
+  }
+ ],
+ "cases": [
+  {
+   "name": "edit at low risk, level 1, streak 2",
+   "line": {
+    "kind": "edit",
+    "risk": "low",
+    "source": "you",
+    "status": "active",
+    "level": 1,
+    "who": "the agent",
+    "whereLabel": "Notes",
+    "endsAt": null
+   },
+   "history": [
+    {
+     "at": 1796212800000,
+     "event": "used"
+    },
+    {
+     "at": 1796299200000,
+     "event": "used"
+    }
+   ],
+   "counters": {
+    "uses": 2,
+    "rewinds": 0,
+    "forgiven": 0,
+    "cleanStreak": 2,
+    "streakSince": 1796212800000,
+    "forgivenInStreak": 0,
+    "coolUntilClean": 0,
+    "lastUseFlagged": false
+   },
+   "expect": null
+  },
+  {
+   "name": "edit at low risk, level 1, streak 3",
+   "line": {
+    "kind": "edit",
+    "risk": "low",
+    "source": "you",
+    "status": "active",
+    "level": 1,
+    "who": "the agent",
+    "whereLabel": "Notes",
+    "endsAt": null
+   },
+   "history": [
+    {
+     "at": 1796126400000,
+     "event": "used"
+    },
+    {
+     "at": 1796212800000,
+     "event": "used"
+    },
+    {
+     "at": 1796299200000,
+     "event": "used"
+    }
+   ],
+   "counters": {
+    "uses": 3,
+    "rewinds": 0,
+    "forgiven": 0,
+    "cleanStreak": 3,
+    "streakSince": 1796126400000,
+    "forgivenInStreak": 0,
+    "coolUntilClean": 0,
+    "lastUseFlagged": false
+   },
+   "expect": {
+    "from": 1,
+    "to": 2,
+    "title": "Let the agent edit files in Notes, asking once per task",
+    "because": "Because the last 3 runs went clean: 3 uses since 2026-12-01, no rewinds. Nothing widens until you accept, and it ends on its own.",
+    "what": {
+     "text": "Widen to asks once per task",
+     "sub": "From asks every time"
+    },
+    "where": {
+     "text": "Notes",
+     "sub": "This place only"
+    },
+    "cost": {
+     "text": "Nothing"
+    },
+    "undo": {
+     "text": "Ends 2027-01-03",
+     "sub": "30 days. A rewind shortens it at once."
+    },
+    "acceptLabel": "Widen for 30 days",
+    "offeredAt": 1796385600000,
+    "endsAt": 1798977600000,
+    "counters": {
+     "uses": 3,
+     "rewinds": 0,
+     "forgiven": 0,
+     "cleanStreak": 3,
+     "streakSince": 1796126400000,
+     "forgivenInStreak": 0,
+     "coolUntilClean": 0,
+     "lastUseFlagged": false
+    }
+   }
+  },
+  {
+   "name": "edit at low risk, level 1, streak 9",
+   "line": {
+    "kind": "edit",
+    "risk": "low",
+    "source": "you",
+    "status": "active",
+    "level": 1,
+    "who": "the agent",
+    "whereLabel": "Notes",
+    "endsAt": null
+   },
+   "history": [
+    {
+     "at": 1795608000000,
+     "event": "used"
+    },
+    {
+     "at": 1795694400000,
+     "event": "used"
+    },
+    {
+     "at": 1795780800000,
+     "event": "used"
+    },
+    {
+     "at": 1795867200000,
+     "event": "used"
+    },
+    {
+     "at": 1795953600000,
+     "event": "used"
+    },
+    {
+     "at": 1796040000000,
+     "event": "used"
+    },
+    {
+     "at": 1796126400000,
+     "event": "used"
+    },
+    {
+     "at": 1796212800000,
+     "event": "used"
+    },
+    {
+     "at": 1796299200000,
+     "event": "used"
+    }
+   ],
+   "counters": {
+    "uses": 9,
+    "rewinds": 0,
+    "forgiven": 0,
+    "cleanStreak": 9,
+    "streakSince": 1795608000000,
+    "forgivenInStreak": 0,
+    "coolUntilClean": 0,
+    "lastUseFlagged": false
+   },
+   "expect": {
+    "from": 1,
+    "to": 2,
+    "title": "Let the agent edit files in Notes, asking once per task",
+    "because": "Because the last 9 runs went clean: 9 uses since 2026-11-25, no rewinds. Nothing widens until you accept, and it ends on its own.",
+    "what": {
+     "text": "Widen to asks once per task",
+     "sub": "From asks every time"
+    },
+    "where": {
+     "text": "Notes",
+     "sub": "This place only"
+    },
+    "cost": {
+     "text": "Nothing"
+    },
+    "undo": {
+     "text": "Ends 2027-01-03",
+     "sub": "30 days. A rewind shortens it at once."
+    },
+    "acceptLabel": "Widen for 30 days",
+    "offeredAt": 1796385600000,
+    "endsAt": 1798977600000,
+    "counters": {
+     "uses": 9,
+     "rewinds": 0,
+     "forgiven": 0,
+     "cleanStreak": 9,
+     "streakSince": 1795608000000,
+     "forgivenInStreak": 0,
+     "coolUntilClean": 0,
+     "lastUseFlagged": false
+    }
+   }
+  },
+  {
+   "name": "edit at low risk, level 2, streak 7",
+   "line": {
+    "kind": "edit",
+    "risk": "low",
+    "source": "you",
+    "status": "active",
+    "level": 2,
+    "who": "the agent",
+    "whereLabel": "Notes",
+    "endsAt": 1797249600000
+   },
+   "history": [
+    {
+     "at": 1795780800000,
+     "event": "used"
+    },
+    {
+     "at": 1795867200000,
+     "event": "used"
+    },
+    {
+     "at": 1795953600000,
+     "event": "used"
+    },
+    {
+     "at": 1796040000000,
+     "event": "used"
+    },
+    {
+     "at": 1796126400000,
+     "event": "used"
+    },
+    {
+     "at": 1796212800000,
+     "event": "used"
+    },
+    {
+     "at": 1796299200000,
+     "event": "used"
+    }
+   ],
+   "counters": {
+    "uses": 7,
+    "rewinds": 0,
+    "forgiven": 0,
+    "cleanStreak": 7,
+    "streakSince": 1795780800000,
+    "forgivenInStreak": 0,
+    "coolUntilClean": 0,
+    "lastUseFlagged": false
+   },
+   "expect": null
+  },
+  {
+   "name": "edit at low risk, level 2, streak 8",
+   "line": {
+    "kind": "edit",
+    "risk": "low",
+    "source": "you",
+    "status": "active",
+    "level": 2,
+    "who": "the agent",
+    "whereLabel": "Notes",
+    "endsAt": 1797249600000
+   },
+   "history": [
+    {
+     "at": 1795694400000,
+     "event": "used"
+    },
+    {
+     "at": 1795780800000,
+     "event": "used"
+    },
+    {
+     "at": 1795867200000,
+     "event": "used"
+    },
+    {
+     "at": 1795953600000,
+     "event": "used"
+    },
+    {
+     "at": 1796040000000,
+     "event": "used"
+    },
+    {
+     "at": 1796126400000,
+     "event": "used"
+    },
+    {
+     "at": 1796212800000,
+     "event": "used"
+    },
+    {
+     "at": 1796299200000,
+     "event": "used"
+    }
+   ],
+   "counters": {
+    "uses": 8,
+    "rewinds": 0,
+    "forgiven": 0,
+    "cleanStreak": 8,
+    "streakSince": 1795694400000,
+    "forgivenInStreak": 0,
+    "coolUntilClean": 0,
+    "lastUseFlagged": false
+   },
+   "expect": {
+    "from": 2,
+    "to": 3,
+    "title": "Let the agent edit files in Notes without asking",
+    "because": "Because the last 8 runs went clean: 8 uses since 2026-11-26, no rewinds. Nothing widens until you accept, and it ends on its own.",
+    "what": {
+     "text": "Widen to runs without asking",
+     "sub": "From asks once per task"
+    },
+    "where": {
+     "text": "Notes",
+     "sub": "This place only"
+    },
+    "cost": {
+     "text": "Nothing"
+    },
+    "undo": {
+     "text": "Ends 2027-01-03",
+     "sub": "30 days. A rewind shortens it at once."
+    },
+    "acceptLabel": "Widen for 30 days",
+    "offeredAt": 1796385600000,
+    "endsAt": 1798977600000,
+    "counters": {
+     "uses": 8,
+     "rewinds": 0,
+     "forgiven": 0,
+     "cleanStreak": 8,
+     "streakSince": 1795694400000,
+     "forgivenInStreak": 0,
+     "coolUntilClean": 0,
+     "lastUseFlagged": false
+    }
+   }
+  },
+  {
+   "name": "edit at medium risk, level 2, streak 8",
+   "line": {
+    "kind": "edit",
+    "risk": "medium",
+    "source": "you",
+    "status": "active",
+    "level": 2,
+    "who": "the agent",
+    "whereLabel": "Notes",
+    "endsAt": 1797249600000
+   },
+   "history": [
+    {
+     "at": 1795694400000,
+     "event": "used"
+    },
+    {
+     "at": 1795780800000,
+     "event": "used"
+    },
+    {
+     "at": 1795867200000,
+     "event": "used"
+    },
+    {
+     "at": 1795953600000,
+     "event": "used"
+    },
+    {
+     "at": 1796040000000,
+     "event": "used"
+    },
+    {
+     "at": 1796126400000,
+     "event": "used"
+    },
+    {
+     "at": 1796212800000,
+     "event": "used"
+    },
+    {
+     "at": 1796299200000,
+     "event": "used"
+    }
+   ],
+   "counters": {
+    "uses": 8,
+    "rewinds": 0,
+    "forgiven": 0,
+    "cleanStreak": 8,
+    "streakSince": 1795694400000,
+    "forgivenInStreak": 0,
+    "coolUntilClean": 0,
+    "lastUseFlagged": false
+   },
+   "expect": {
+    "from": 2,
+    "to": 3,
+    "title": "Let the agent edit files in Notes without asking",
+    "because": "Because the last 8 runs went clean: 8 uses since 2026-11-26, no rewinds. Nothing widens until you accept, and it ends on its own.",
+    "what": {
+     "text": "Widen to runs without asking",
+     "sub": "From asks once per task"
+    },
+    "where": {
+     "text": "Notes",
+     "sub": "This place only"
+    },
+    "cost": {
+     "text": "Nothing"
+    },
+    "undo": {
+     "text": "Ends 2027-01-03",
+     "sub": "30 days. A rewind shortens it at once."
+    },
+    "acceptLabel": "Widen for 30 days",
+    "offeredAt": 1796385600000,
+    "endsAt": 1798977600000,
+    "counters": {
+     "uses": 8,
+     "rewinds": 0,
+     "forgiven": 0,
+     "cleanStreak": 8,
+     "streakSince": 1795694400000,
+     "forgivenInStreak": 0,
+     "coolUntilClean": 0,
+     "lastUseFlagged": false
+    }
+   }
+  },
+  {
+   "name": "run at low risk, level 2, streak 8",
+   "line": {
+    "kind": "run",
+    "risk": "low",
+    "source": "you",
+    "status": "active",
+    "level": 2,
+    "who": "the agent",
+    "whereLabel": "Notes",
+    "endsAt": 1797249600000
+   },
+   "history": [
+    {
+     "at": 1795694400000,
+     "event": "used"
+    },
+    {
+     "at": 1795780800000,
+     "event": "used"
+    },
+    {
+     "at": 1795867200000,
+     "event": "used"
+    },
+    {
+     "at": 1795953600000,
+     "event": "used"
+    },
+    {
+     "at": 1796040000000,
+     "event": "used"
+    },
+    {
+     "at": 1796126400000,
+     "event": "used"
+    },
+    {
+     "at": 1796212800000,
+     "event": "used"
+    },
+    {
+     "at": 1796299200000,
+     "event": "used"
+    }
+   ],
+   "counters": {
+    "uses": 8,
+    "rewinds": 0,
+    "forgiven": 0,
+    "cleanStreak": 8,
+    "streakSince": 1795694400000,
+    "forgivenInStreak": 0,
+    "coolUntilClean": 0,
+    "lastUseFlagged": false
+   },
+   "expect": {
+    "from": 2,
+    "to": 3,
+    "title": "Let the agent run commands in Notes without asking",
+    "because": "Because the last 8 runs went clean: 8 uses since 2026-11-26, no rewinds. Nothing widens until you accept, and it ends on its own.",
+    "what": {
+     "text": "Widen to runs without asking",
+     "sub": "From asks once per task"
+    },
+    "where": {
+     "text": "Notes",
+     "sub": "This place only"
+    },
+    "cost": {
+     "text": "Nothing"
+    },
+    "undo": {
+     "text": "Ends 2027-01-03",
+     "sub": "30 days. A rewind shortens it at once."
+    },
+    "acceptLabel": "Widen for 30 days",
+    "offeredAt": 1796385600000,
+    "endsAt": 1798977600000,
+    "counters": {
+     "uses": 8,
+     "rewinds": 0,
+     "forgiven": 0,
+     "cleanStreak": 8,
+     "streakSince": 1795694400000,
+     "forgivenInStreak": 0,
+     "coolUntilClean": 0,
+     "lastUseFlagged": false
+    }
+   }
+  },
+  {
+   "name": "run at medium risk, level 1, streak 3",
+   "line": {
+    "kind": "run",
+    "risk": "medium",
+    "source": "you",
+    "status": "active",
+    "level": 1,
+    "who": "the agent",
+    "whereLabel": "Notes",
+    "endsAt": null
+   },
+   "history": [
+    {
+     "at": 1796126400000,
+     "event": "used"
+    },
+    {
+     "at": 1796212800000,
+     "event": "used"
+    },
+    {
+     "at": 1796299200000,
+     "event": "used"
+    }
+   ],
+   "counters": {
+    "uses": 3,
+    "rewinds": 0,
+    "forgiven": 0,
+    "cleanStreak": 3,
+    "streakSince": 1796126400000,
+    "forgivenInStreak": 0,
+    "coolUntilClean": 0,
+    "lastUseFlagged": false
+   },
+   "expect": {
+    "from": 1,
+    "to": 2,
+    "title": "Let the agent run commands in Notes, asking once per task",
+    "because": "Because the last 3 runs went clean: 3 uses since 2026-12-01, no rewinds. Nothing widens until you accept, and it ends on its own.",
+    "what": {
+     "text": "Widen to asks once per task",
+     "sub": "From asks every time"
+    },
+    "where": {
+     "text": "Notes",
+     "sub": "This place only"
+    },
+    "cost": {
+     "text": "Nothing"
+    },
+    "undo": {
+     "text": "Ends 2027-01-03",
+     "sub": "30 days. A rewind shortens it at once."
+    },
+    "acceptLabel": "Widen for 30 days",
+    "offeredAt": 1796385600000,
+    "endsAt": 1798977600000,
+    "counters": {
+     "uses": 3,
+     "rewinds": 0,
+     "forgiven": 0,
+     "cleanStreak": 3,
+     "streakSince": 1796126400000,
+     "forgivenInStreak": 0,
+     "coolUntilClean": 0,
+     "lastUseFlagged": false
+    }
+   }
+  },
+  {
+   "name": "run at medium risk, level 2, streak 20",
+   "line": {
+    "kind": "run",
+    "risk": "medium",
+    "source": "you",
+    "status": "active",
+    "level": 2,
+    "who": "the agent",
+    "whereLabel": "Notes",
+    "endsAt": 1797249600000
+   },
+   "history": [
+    {
+     "at": 1794657600000,
+     "event": "used"
+    },
+    {
+     "at": 1794744000000,
+     "event": "used"
+    },
+    {
+     "at": 1794830400000,
+     "event": "used"
+    },
+    {
+     "at": 1794916800000,
+     "event": "used"
+    },
+    {
+     "at": 1795003200000,
+     "event": "used"
+    },
+    {
+     "at": 1795089600000,
+     "event": "used"
+    },
+    {
+     "at": 1795176000000,
+     "event": "used"
+    },
+    {
+     "at": 1795262400000,
+     "event": "used"
+    },
+    {
+     "at": 1795348800000,
+     "event": "used"
+    },
+    {
+     "at": 1795435200000,
+     "event": "used"
+    },
+    {
+     "at": 1795521600000,
+     "event": "used"
+    },
+    {
+     "at": 1795608000000,
+     "event": "used"
+    },
+    {
+     "at": 1795694400000,
+     "event": "used"
+    },
+    {
+     "at": 1795780800000,
+     "event": "used"
+    },
+    {
+     "at": 1795867200000,
+     "event": "used"
+    },
+    {
+     "at": 1795953600000,
+     "event": "used"
+    },
+    {
+     "at": 1796040000000,
+     "event": "used"
+    },
+    {
+     "at": 1796126400000,
+     "event": "used"
+    },
+    {
+     "at": 1796212800000,
+     "event": "used"
+    },
+    {
+     "at": 1796299200000,
+     "event": "used"
+    }
+   ],
+   "counters": {
+    "uses": 20,
+    "rewinds": 0,
+    "forgiven": 0,
+    "cleanStreak": 20,
+    "streakSince": 1794657600000,
+    "forgivenInStreak": 0,
+    "coolUntilClean": 0,
+    "lastUseFlagged": false
+   },
+   "expect": null
+  },
+  {
+   "name": "site at low risk, level 2, streak 8",
+   "line": {
+    "kind": "site",
+    "risk": "low",
+    "source": "you",
+    "status": "active",
+    "level": 2,
+    "who": "the agent",
+    "whereLabel": "Notes",
+    "endsAt": 1797249600000
+   },
+   "history": [
+    {
+     "at": 1795694400000,
+     "event": "used"
+    },
+    {
+     "at": 1795780800000,
+     "event": "used"
+    },
+    {
+     "at": 1795867200000,
+     "event": "used"
+    },
+    {
+     "at": 1795953600000,
+     "event": "used"
+    },
+    {
+     "at": 1796040000000,
+     "event": "used"
+    },
+    {
+     "at": 1796126400000,
+     "event": "used"
+    },
+    {
+     "at": 1796212800000,
+     "event": "used"
+    },
+    {
+     "at": 1796299200000,
+     "event": "used"
+    }
+   ],
+   "counters": {
+    "uses": 8,
+    "rewinds": 0,
+    "forgiven": 0,
+    "cleanStreak": 8,
+    "streakSince": 1795694400000,
+    "forgivenInStreak": 0,
+    "coolUntilClean": 0,
+    "lastUseFlagged": false
+   },
+   "expect": {
+    "from": 2,
+    "to": 3,
+    "title": "Let the agent open pages in Notes without asking",
+    "because": "Because the last 8 runs went clean: 8 uses since 2026-11-26, no rewinds. Nothing widens until you accept, and it ends on its own.",
+    "what": {
+     "text": "Widen to runs without asking",
+     "sub": "From asks once per task"
+    },
+    "where": {
+     "text": "Notes",
+     "sub": "This place only"
+    },
+    "cost": {
+     "text": "Nothing"
+    },
+    "undo": {
+     "text": "Ends 2027-01-03",
+     "sub": "30 days. A rewind shortens it at once."
+    },
+    "acceptLabel": "Widen for 30 days",
+    "offeredAt": 1796385600000,
+    "endsAt": 1798977600000,
+    "counters": {
+     "uses": 8,
+     "rewinds": 0,
+     "forgiven": 0,
+     "cleanStreak": 8,
+     "streakSince": 1795694400000,
+     "forgivenInStreak": 0,
+     "coolUntilClean": 0,
+     "lastUseFlagged": false
+    }
+   }
+  },
+  {
+   "name": "site at medium risk, level 2, streak 8",
+   "line": {
+    "kind": "site",
+    "risk": "medium",
+    "source": "you",
+    "status": "active",
+    "level": 2,
+    "who": "the agent",
+    "whereLabel": "Notes",
+    "endsAt": 1797249600000
+   },
+   "history": [
+    {
+     "at": 1795694400000,
+     "event": "used"
+    },
+    {
+     "at": 1795780800000,
+     "event": "used"
+    },
+    {
+     "at": 1795867200000,
+     "event": "used"
+    },
+    {
+     "at": 1795953600000,
+     "event": "used"
+    },
+    {
+     "at": 1796040000000,
+     "event": "used"
+    },
+    {
+     "at": 1796126400000,
+     "event": "used"
+    },
+    {
+     "at": 1796212800000,
+     "event": "used"
+    },
+    {
+     "at": 1796299200000,
+     "event": "used"
+    }
+   ],
+   "counters": {
+    "uses": 8,
+    "rewinds": 0,
+    "forgiven": 0,
+    "cleanStreak": 8,
+    "streakSince": 1795694400000,
+    "forgivenInStreak": 0,
+    "coolUntilClean": 0,
+    "lastUseFlagged": false
+   },
+   "expect": null
+  },
+  {
+   "name": "guest at medium risk, level 2, streak 8",
+   "line": {
+    "kind": "guest",
+    "risk": "medium",
+    "source": "you",
+    "status": "active",
+    "level": 2,
+    "who": "the agent",
+    "whereLabel": "Notes",
+    "endsAt": 1797249600000
+   },
+   "history": [
+    {
+     "at": 1795694400000,
+     "event": "used"
+    },
+    {
+     "at": 1795780800000,
+     "event": "used"
+    },
+    {
+     "at": 1795867200000,
+     "event": "used"
+    },
+    {
+     "at": 1795953600000,
+     "event": "used"
+    },
+    {
+     "at": 1796040000000,
+     "event": "used"
+    },
+    {
+     "at": 1796126400000,
+     "event": "used"
+    },
+    {
+     "at": 1796212800000,
+     "event": "used"
+    },
+    {
+     "at": 1796299200000,
+     "event": "used"
+    }
+   ],
+   "counters": {
+    "uses": 8,
+    "rewinds": 0,
+    "forgiven": 0,
+    "cleanStreak": 8,
+    "streakSince": 1795694400000,
+    "forgivenInStreak": 0,
+    "coolUntilClean": 0,
+    "lastUseFlagged": false
+   },
+   "expect": {
+    "from": 2,
+    "to": 3,
+    "title": "Let the agent work in the pane in Notes without asking",
+    "because": "Because the last 8 runs went clean: 8 uses since 2026-11-26, no rewinds. Nothing widens until you accept, and it ends on its own.",
+    "what": {
+     "text": "Widen to runs without asking",
+     "sub": "From asks once per task"
+    },
+    "where": {
+     "text": "Notes",
+     "sub": "This place only"
+    },
+    "cost": {
+     "text": "Nothing"
+    },
+    "undo": {
+     "text": "Ends 2027-01-03",
+     "sub": "30 days. A rewind shortens it at once."
+    },
+    "acceptLabel": "Widen for 30 days",
+    "offeredAt": 1796385600000,
+    "endsAt": 1798977600000,
+    "counters": {
+     "uses": 8,
+     "rewinds": 0,
+     "forgiven": 0,
+     "cleanStreak": 8,
+     "streakSince": 1795694400000,
+     "forgivenInStreak": 0,
+     "coolUntilClean": 0,
+     "lastUseFlagged": false
+    }
+   }
+  },
+  {
+   "name": "send at medium risk, level 1, streak 3",
+   "line": {
+    "kind": "send",
+    "risk": "medium",
+    "source": "you",
+    "status": "active",
+    "level": 1,
+    "who": "the agent",
+    "whereLabel": "Notes",
+    "endsAt": null
+   },
+   "history": [
+    {
+     "at": 1796126400000,
+     "event": "used"
+    },
+    {
+     "at": 1796212800000,
+     "event": "used"
+    },
+    {
+     "at": 1796299200000,
+     "event": "used"
+    }
+   ],
+   "counters": {
+    "uses": 3,
+    "rewinds": 0,
+    "forgiven": 0,
+    "cleanStreak": 3,
+    "streakSince": 1796126400000,
+    "forgivenInStreak": 0,
+    "coolUntilClean": 0,
+    "lastUseFlagged": false
+   },
+   "expect": {
+    "from": 1,
+    "to": 2,
+    "title": "Let the agent send messages in Notes, asking once per task",
+    "because": "Because the last 3 runs went clean: 3 uses since 2026-12-01, no rewinds. Nothing widens until you accept, and it ends on its own.",
+    "what": {
+     "text": "Widen to asks once per task",
+     "sub": "From asks every time"
+    },
+    "where": {
+     "text": "Notes",
+     "sub": "This place only"
+    },
+    "cost": {
+     "text": "Nothing"
+    },
+    "undo": {
+     "text": "Ends 2027-01-03",
+     "sub": "30 days. A rewind shortens it at once."
+    },
+    "acceptLabel": "Widen for 30 days",
+    "offeredAt": 1796385600000,
+    "endsAt": 1798977600000,
+    "counters": {
+     "uses": 3,
+     "rewinds": 0,
+     "forgiven": 0,
+     "cleanStreak": 3,
+     "streakSince": 1796126400000,
+     "forgivenInStreak": 0,
+     "coolUntilClean": 0,
+     "lastUseFlagged": false
+    }
+   }
+  },
+  {
+   "name": "send at medium risk, level 2, streak 50",
+   "line": {
+    "kind": "send",
+    "risk": "medium",
+    "source": "you",
+    "status": "active",
+    "level": 2,
+    "who": "the agent",
+    "whereLabel": "Notes",
+    "endsAt": 1797249600000
+   },
+   "history": [
+    {
+     "at": 1792065600000,
+     "event": "used"
+    },
+    {
+     "at": 1792152000000,
+     "event": "used"
+    },
+    {
+     "at": 1792238400000,
+     "event": "used"
+    },
+    {
+     "at": 1792324800000,
+     "event": "used"
+    },
+    {
+     "at": 1792411200000,
+     "event": "used"
+    },
+    {
+     "at": 1792497600000,
+     "event": "used"
+    },
+    {
+     "at": 1792584000000,
+     "event": "used"
+    },
+    {
+     "at": 1792670400000,
+     "event": "used"
+    },
+    {
+     "at": 1792756800000,
+     "event": "used"
+    },
+    {
+     "at": 1792843200000,
+     "event": "used"
+    },
+    {
+     "at": 1792929600000,
+     "event": "used"
+    },
+    {
+     "at": 1793016000000,
+     "event": "used"
+    },
+    {
+     "at": 1793102400000,
+     "event": "used"
+    },
+    {
+     "at": 1793188800000,
+     "event": "used"
+    },
+    {
+     "at": 1793275200000,
+     "event": "used"
+    },
+    {
+     "at": 1793361600000,
+     "event": "used"
+    },
+    {
+     "at": 1793448000000,
+     "event": "used"
+    },
+    {
+     "at": 1793534400000,
+     "event": "used"
+    },
+    {
+     "at": 1793620800000,
+     "event": "used"
+    },
+    {
+     "at": 1793707200000,
+     "event": "used"
+    },
+    {
+     "at": 1793793600000,
+     "event": "used"
+    },
+    {
+     "at": 1793880000000,
+     "event": "used"
+    },
+    {
+     "at": 1793966400000,
+     "event": "used"
+    },
+    {
+     "at": 1794052800000,
+     "event": "used"
+    },
+    {
+     "at": 1794139200000,
+     "event": "used"
+    },
+    {
+     "at": 1794225600000,
+     "event": "used"
+    },
+    {
+     "at": 1794312000000,
+     "event": "used"
+    },
+    {
+     "at": 1794398400000,
+     "event": "used"
+    },
+    {
+     "at": 1794484800000,
+     "event": "used"
+    },
+    {
+     "at": 1794571200000,
+     "event": "used"
+    },
+    {
+     "at": 1794657600000,
+     "event": "used"
+    },
+    {
+     "at": 1794744000000,
+     "event": "used"
+    },
+    {
+     "at": 1794830400000,
+     "event": "used"
+    },
+    {
+     "at": 1794916800000,
+     "event": "used"
+    },
+    {
+     "at": 1795003200000,
+     "event": "used"
+    },
+    {
+     "at": 1795089600000,
+     "event": "used"
+    },
+    {
+     "at": 1795176000000,
+     "event": "used"
+    },
+    {
+     "at": 1795262400000,
+     "event": "used"
+    },
+    {
+     "at": 1795348800000,
+     "event": "used"
+    },
+    {
+     "at": 1795435200000,
+     "event": "used"
+    },
+    {
+     "at": 1795521600000,
+     "event": "used"
+    },
+    {
+     "at": 1795608000000,
+     "event": "used"
+    },
+    {
+     "at": 1795694400000,
+     "event": "used"
+    },
+    {
+     "at": 1795780800000,
+     "event": "used"
+    },
+    {
+     "at": 1795867200000,
+     "event": "used"
+    },
+    {
+     "at": 1795953600000,
+     "event": "used"
+    },
+    {
+     "at": 1796040000000,
+     "event": "used"
+    },
+    {
+     "at": 1796126400000,
+     "event": "used"
+    },
+    {
+     "at": 1796212800000,
+     "event": "used"
+    },
+    {
+     "at": 1796299200000,
+     "event": "used"
+    }
+   ],
+   "counters": {
+    "uses": 50,
+    "rewinds": 0,
+    "forgiven": 0,
+    "cleanStreak": 50,
+    "streakSince": 1792065600000,
+    "forgivenInStreak": 0,
+    "coolUntilClean": 0,
+    "lastUseFlagged": false
+   },
+   "expect": null
+  },
+  {
+   "name": "send at low risk, level 1, streak 3",
+   "line": {
+    "kind": "send",
+    "risk": "low",
+    "source": "you",
+    "status": "active",
+    "level": 1,
+    "who": "the agent",
+    "whereLabel": "Notes",
+    "endsAt": null
+   },
+   "history": [
+    {
+     "at": 1796126400000,
+     "event": "used"
+    },
+    {
+     "at": 1796212800000,
+     "event": "used"
+    },
+    {
+     "at": 1796299200000,
+     "event": "used"
+    }
+   ],
+   "counters": {
+    "uses": 3,
+    "rewinds": 0,
+    "forgiven": 0,
+    "cleanStreak": 3,
+    "streakSince": 1796126400000,
+    "forgivenInStreak": 0,
+    "coolUntilClean": 0,
+    "lastUseFlagged": false
+   },
+   "expect": {
+    "from": 1,
+    "to": 2,
+    "title": "Let the agent send messages in Notes, asking once per task",
+    "because": "Because the last 3 runs went clean: 3 uses since 2026-12-01, no rewinds. Nothing widens until you accept, and it ends on its own.",
+    "what": {
+     "text": "Widen to asks once per task",
+     "sub": "From asks every time"
+    },
+    "where": {
+     "text": "Notes",
+     "sub": "This place only"
+    },
+    "cost": {
+     "text": "Nothing"
+    },
+    "undo": {
+     "text": "Ends 2027-01-03",
+     "sub": "30 days. A rewind shortens it at once."
+    },
+    "acceptLabel": "Widen for 30 days",
+    "offeredAt": 1796385600000,
+    "endsAt": 1798977600000,
+    "counters": {
+     "uses": 3,
+     "rewinds": 0,
+     "forgiven": 0,
+     "cleanStreak": 3,
+     "streakSince": 1796126400000,
+     "forgivenInStreak": 0,
+     "coolUntilClean": 0,
+     "lastUseFlagged": false
+    }
+   }
+  },
+  {
+   "name": "delete at medium risk, level 1, streak 3",
+   "line": {
+    "kind": "delete",
+    "risk": "medium",
+    "source": "you",
+    "status": "active",
+    "level": 1,
+    "who": "the agent",
+    "whereLabel": "Notes",
+    "endsAt": null
+   },
+   "history": [
+    {
+     "at": 1796126400000,
+     "event": "used"
+    },
+    {
+     "at": 1796212800000,
+     "event": "used"
+    },
+    {
+     "at": 1796299200000,
+     "event": "used"
+    }
+   ],
+   "counters": {
+    "uses": 3,
+    "rewinds": 0,
+    "forgiven": 0,
+    "cleanStreak": 3,
+    "streakSince": 1796126400000,
+    "forgivenInStreak": 0,
+    "coolUntilClean": 0,
+    "lastUseFlagged": false
+   },
+   "expect": {
+    "from": 1,
+    "to": 2,
+    "title": "Let the agent delete in Notes, asking once per task",
+    "because": "Because the last 3 runs went clean: 3 uses since 2026-12-01, no rewinds. Nothing widens until you accept, and it ends on its own.",
+    "what": {
+     "text": "Widen to asks once per task",
+     "sub": "From asks every time"
+    },
+    "where": {
+     "text": "Notes",
+     "sub": "This place only"
+    },
+    "cost": {
+     "text": "Nothing"
+    },
+    "undo": {
+     "text": "Ends 2027-01-03",
+     "sub": "30 days. A rewind shortens it at once."
+    },
+    "acceptLabel": "Widen for 30 days",
+    "offeredAt": 1796385600000,
+    "endsAt": 1798977600000,
+    "counters": {
+     "uses": 3,
+     "rewinds": 0,
+     "forgiven": 0,
+     "cleanStreak": 3,
+     "streakSince": 1796126400000,
+     "forgivenInStreak": 0,
+     "coolUntilClean": 0,
+     "lastUseFlagged": false
+    }
+   }
+  },
+  {
+   "name": "delete at medium risk, level 2, streak 50",
+   "line": {
+    "kind": "delete",
+    "risk": "medium",
+    "source": "you",
+    "status": "active",
+    "level": 2,
+    "who": "the agent",
+    "whereLabel": "Notes",
+    "endsAt": 1797249600000
+   },
+   "history": [
+    {
+     "at": 1792065600000,
+     "event": "used"
+    },
+    {
+     "at": 1792152000000,
+     "event": "used"
+    },
+    {
+     "at": 1792238400000,
+     "event": "used"
+    },
+    {
+     "at": 1792324800000,
+     "event": "used"
+    },
+    {
+     "at": 1792411200000,
+     "event": "used"
+    },
+    {
+     "at": 1792497600000,
+     "event": "used"
+    },
+    {
+     "at": 1792584000000,
+     "event": "used"
+    },
+    {
+     "at": 1792670400000,
+     "event": "used"
+    },
+    {
+     "at": 1792756800000,
+     "event": "used"
+    },
+    {
+     "at": 1792843200000,
+     "event": "used"
+    },
+    {
+     "at": 1792929600000,
+     "event": "used"
+    },
+    {
+     "at": 1793016000000,
+     "event": "used"
+    },
+    {
+     "at": 1793102400000,
+     "event": "used"
+    },
+    {
+     "at": 1793188800000,
+     "event": "used"
+    },
+    {
+     "at": 1793275200000,
+     "event": "used"
+    },
+    {
+     "at": 1793361600000,
+     "event": "used"
+    },
+    {
+     "at": 1793448000000,
+     "event": "used"
+    },
+    {
+     "at": 1793534400000,
+     "event": "used"
+    },
+    {
+     "at": 1793620800000,
+     "event": "used"
+    },
+    {
+     "at": 1793707200000,
+     "event": "used"
+    },
+    {
+     "at": 1793793600000,
+     "event": "used"
+    },
+    {
+     "at": 1793880000000,
+     "event": "used"
+    },
+    {
+     "at": 1793966400000,
+     "event": "used"
+    },
+    {
+     "at": 1794052800000,
+     "event": "used"
+    },
+    {
+     "at": 1794139200000,
+     "event": "used"
+    },
+    {
+     "at": 1794225600000,
+     "event": "used"
+    },
+    {
+     "at": 1794312000000,
+     "event": "used"
+    },
+    {
+     "at": 1794398400000,
+     "event": "used"
+    },
+    {
+     "at": 1794484800000,
+     "event": "used"
+    },
+    {
+     "at": 1794571200000,
+     "event": "used"
+    },
+    {
+     "at": 1794657600000,
+     "event": "used"
+    },
+    {
+     "at": 1794744000000,
+     "event": "used"
+    },
+    {
+     "at": 1794830400000,
+     "event": "used"
+    },
+    {
+     "at": 1794916800000,
+     "event": "used"
+    },
+    {
+     "at": 1795003200000,
+     "event": "used"
+    },
+    {
+     "at": 1795089600000,
+     "event": "used"
+    },
+    {
+     "at": 1795176000000,
+     "event": "used"
+    },
+    {
+     "at": 1795262400000,
+     "event": "used"
+    },
+    {
+     "at": 1795348800000,
+     "event": "used"
+    },
+    {
+     "at": 1795435200000,
+     "event": "used"
+    },
+    {
+     "at": 1795521600000,
+     "event": "used"
+    },
+    {
+     "at": 1795608000000,
+     "event": "used"
+    },
+    {
+     "at": 1795694400000,
+     "event": "used"
+    },
+    {
+     "at": 1795780800000,
+     "event": "used"
+    },
+    {
+     "at": 1795867200000,
+     "event": "used"
+    },
+    {
+     "at": 1795953600000,
+     "event": "used"
+    },
+    {
+     "at": 1796040000000,
+     "event": "used"
+    },
+    {
+     "at": 1796126400000,
+     "event": "used"
+    },
+    {
+     "at": 1796212800000,
+     "event": "used"
+    },
+    {
+     "at": 1796299200000,
+     "event": "used"
+    }
+   ],
+   "counters": {
+    "uses": 50,
+    "rewinds": 0,
+    "forgiven": 0,
+    "cleanStreak": 50,
+    "streakSince": 1792065600000,
+    "forgivenInStreak": 0,
+    "coolUntilClean": 0,
+    "lastUseFlagged": false
+   },
+   "expect": null
+  },
+  {
+   "name": "share at medium risk, level 1, streak 3",
+   "line": {
+    "kind": "share",
+    "risk": "medium",
+    "source": "you",
+    "status": "active",
+    "level": 1,
+    "who": "the agent",
+    "whereLabel": "Notes",
+    "endsAt": null
+   },
+   "history": [
+    {
+     "at": 1796126400000,
+     "event": "used"
+    },
+    {
+     "at": 1796212800000,
+     "event": "used"
+    },
+    {
+     "at": 1796299200000,
+     "event": "used"
+    }
+   ],
+   "counters": {
+    "uses": 3,
+    "rewinds": 0,
+    "forgiven": 0,
+    "cleanStreak": 3,
+    "streakSince": 1796126400000,
+    "forgivenInStreak": 0,
+    "coolUntilClean": 0,
+    "lastUseFlagged": false
+   },
+   "expect": {
+    "from": 1,
+    "to": 2,
+    "title": "Let the agent share data in Notes, asking once per task",
+    "because": "Because the last 3 runs went clean: 3 uses since 2026-12-01, no rewinds. Nothing widens until you accept, and it ends on its own.",
+    "what": {
+     "text": "Widen to asks once per task",
+     "sub": "From asks every time"
+    },
+    "where": {
+     "text": "Notes",
+     "sub": "This place only"
+    },
+    "cost": {
+     "text": "Nothing"
+    },
+    "undo": {
+     "text": "Ends 2027-01-03",
+     "sub": "30 days. A rewind shortens it at once."
+    },
+    "acceptLabel": "Widen for 30 days",
+    "offeredAt": 1796385600000,
+    "endsAt": 1798977600000,
+    "counters": {
+     "uses": 3,
+     "rewinds": 0,
+     "forgiven": 0,
+     "cleanStreak": 3,
+     "streakSince": 1796126400000,
+     "forgivenInStreak": 0,
+     "coolUntilClean": 0,
+     "lastUseFlagged": false
+    }
+   }
+  },
+  {
+   "name": "share at medium risk, level 2, streak 50",
+   "line": {
+    "kind": "share",
+    "risk": "medium",
+    "source": "you",
+    "status": "active",
+    "level": 2,
+    "who": "the agent",
+    "whereLabel": "Notes",
+    "endsAt": 1797249600000
+   },
+   "history": [
+    {
+     "at": 1792065600000,
+     "event": "used"
+    },
+    {
+     "at": 1792152000000,
+     "event": "used"
+    },
+    {
+     "at": 1792238400000,
+     "event": "used"
+    },
+    {
+     "at": 1792324800000,
+     "event": "used"
+    },
+    {
+     "at": 1792411200000,
+     "event": "used"
+    },
+    {
+     "at": 1792497600000,
+     "event": "used"
+    },
+    {
+     "at": 1792584000000,
+     "event": "used"
+    },
+    {
+     "at": 1792670400000,
+     "event": "used"
+    },
+    {
+     "at": 1792756800000,
+     "event": "used"
+    },
+    {
+     "at": 1792843200000,
+     "event": "used"
+    },
+    {
+     "at": 1792929600000,
+     "event": "used"
+    },
+    {
+     "at": 1793016000000,
+     "event": "used"
+    },
+    {
+     "at": 1793102400000,
+     "event": "used"
+    },
+    {
+     "at": 1793188800000,
+     "event": "used"
+    },
+    {
+     "at": 1793275200000,
+     "event": "used"
+    },
+    {
+     "at": 1793361600000,
+     "event": "used"
+    },
+    {
+     "at": 1793448000000,
+     "event": "used"
+    },
+    {
+     "at": 1793534400000,
+     "event": "used"
+    },
+    {
+     "at": 1793620800000,
+     "event": "used"
+    },
+    {
+     "at": 1793707200000,
+     "event": "used"
+    },
+    {
+     "at": 1793793600000,
+     "event": "used"
+    },
+    {
+     "at": 1793880000000,
+     "event": "used"
+    },
+    {
+     "at": 1793966400000,
+     "event": "used"
+    },
+    {
+     "at": 1794052800000,
+     "event": "used"
+    },
+    {
+     "at": 1794139200000,
+     "event": "used"
+    },
+    {
+     "at": 1794225600000,
+     "event": "used"
+    },
+    {
+     "at": 1794312000000,
+     "event": "used"
+    },
+    {
+     "at": 1794398400000,
+     "event": "used"
+    },
+    {
+     "at": 1794484800000,
+     "event": "used"
+    },
+    {
+     "at": 1794571200000,
+     "event": "used"
+    },
+    {
+     "at": 1794657600000,
+     "event": "used"
+    },
+    {
+     "at": 1794744000000,
+     "event": "used"
+    },
+    {
+     "at": 1794830400000,
+     "event": "used"
+    },
+    {
+     "at": 1794916800000,
+     "event": "used"
+    },
+    {
+     "at": 1795003200000,
+     "event": "used"
+    },
+    {
+     "at": 1795089600000,
+     "event": "used"
+    },
+    {
+     "at": 1795176000000,
+     "event": "used"
+    },
+    {
+     "at": 1795262400000,
+     "event": "used"
+    },
+    {
+     "at": 1795348800000,
+     "event": "used"
+    },
+    {
+     "at": 1795435200000,
+     "event": "used"
+    },
+    {
+     "at": 1795521600000,
+     "event": "used"
+    },
+    {
+     "at": 1795608000000,
+     "event": "used"
+    },
+    {
+     "at": 1795694400000,
+     "event": "used"
+    },
+    {
+     "at": 1795780800000,
+     "event": "used"
+    },
+    {
+     "at": 1795867200000,
+     "event": "used"
+    },
+    {
+     "at": 1795953600000,
+     "event": "used"
+    },
+    {
+     "at": 1796040000000,
+     "event": "used"
+    },
+    {
+     "at": 1796126400000,
+     "event": "used"
+    },
+    {
+     "at": 1796212800000,
+     "event": "used"
+    },
+    {
+     "at": 1796299200000,
+     "event": "used"
+    }
+   ],
+   "counters": {
+    "uses": 50,
+    "rewinds": 0,
+    "forgiven": 0,
+    "cleanStreak": 50,
+    "streakSince": 1792065600000,
+    "forgivenInStreak": 0,
+    "coolUntilClean": 0,
+    "lastUseFlagged": false
+   },
+   "expect": null
+  },
+  {
+   "name": "pay at high risk, level 1, streak 50",
+   "line": {
+    "kind": "pay",
+    "risk": "high",
+    "source": "you",
+    "status": "active",
+    "level": 1,
+    "who": "the agent",
+    "whereLabel": "Notes",
+    "endsAt": null
+   },
+   "history": [
+    {
+     "at": 1792065600000,
+     "event": "used"
+    },
+    {
+     "at": 1792152000000,
+     "event": "used"
+    },
+    {
+     "at": 1792238400000,
+     "event": "used"
+    },
+    {
+     "at": 1792324800000,
+     "event": "used"
+    },
+    {
+     "at": 1792411200000,
+     "event": "used"
+    },
+    {
+     "at": 1792497600000,
+     "event": "used"
+    },
+    {
+     "at": 1792584000000,
+     "event": "used"
+    },
+    {
+     "at": 1792670400000,
+     "event": "used"
+    },
+    {
+     "at": 1792756800000,
+     "event": "used"
+    },
+    {
+     "at": 1792843200000,
+     "event": "used"
+    },
+    {
+     "at": 1792929600000,
+     "event": "used"
+    },
+    {
+     "at": 1793016000000,
+     "event": "used"
+    },
+    {
+     "at": 1793102400000,
+     "event": "used"
+    },
+    {
+     "at": 1793188800000,
+     "event": "used"
+    },
+    {
+     "at": 1793275200000,
+     "event": "used"
+    },
+    {
+     "at": 1793361600000,
+     "event": "used"
+    },
+    {
+     "at": 1793448000000,
+     "event": "used"
+    },
+    {
+     "at": 1793534400000,
+     "event": "used"
+    },
+    {
+     "at": 1793620800000,
+     "event": "used"
+    },
+    {
+     "at": 1793707200000,
+     "event": "used"
+    },
+    {
+     "at": 1793793600000,
+     "event": "used"
+    },
+    {
+     "at": 1793880000000,
+     "event": "used"
+    },
+    {
+     "at": 1793966400000,
+     "event": "used"
+    },
+    {
+     "at": 1794052800000,
+     "event": "used"
+    },
+    {
+     "at": 1794139200000,
+     "event": "used"
+    },
+    {
+     "at": 1794225600000,
+     "event": "used"
+    },
+    {
+     "at": 1794312000000,
+     "event": "used"
+    },
+    {
+     "at": 1794398400000,
+     "event": "used"
+    },
+    {
+     "at": 1794484800000,
+     "event": "used"
+    },
+    {
+     "at": 1794571200000,
+     "event": "used"
+    },
+    {
+     "at": 1794657600000,
+     "event": "used"
+    },
+    {
+     "at": 1794744000000,
+     "event": "used"
+    },
+    {
+     "at": 1794830400000,
+     "event": "used"
+    },
+    {
+     "at": 1794916800000,
+     "event": "used"
+    },
+    {
+     "at": 1795003200000,
+     "event": "used"
+    },
+    {
+     "at": 1795089600000,
+     "event": "used"
+    },
+    {
+     "at": 1795176000000,
+     "event": "used"
+    },
+    {
+     "at": 1795262400000,
+     "event": "used"
+    },
+    {
+     "at": 1795348800000,
+     "event": "used"
+    },
+    {
+     "at": 1795435200000,
+     "event": "used"
+    },
+    {
+     "at": 1795521600000,
+     "event": "used"
+    },
+    {
+     "at": 1795608000000,
+     "event": "used"
+    },
+    {
+     "at": 1795694400000,
+     "event": "used"
+    },
+    {
+     "at": 1795780800000,
+     "event": "used"
+    },
+    {
+     "at": 1795867200000,
+     "event": "used"
+    },
+    {
+     "at": 1795953600000,
+     "event": "used"
+    },
+    {
+     "at": 1796040000000,
+     "event": "used"
+    },
+    {
+     "at": 1796126400000,
+     "event": "used"
+    },
+    {
+     "at": 1796212800000,
+     "event": "used"
+    },
+    {
+     "at": 1796299200000,
+     "event": "used"
+    }
+   ],
+   "counters": {
+    "uses": 50,
+    "rewinds": 0,
+    "forgiven": 0,
+    "cleanStreak": 50,
+    "streakSince": 1792065600000,
+    "forgivenInStreak": 0,
+    "coolUntilClean": 0,
+    "lastUseFlagged": false
+   },
+   "expect": null
+  },
+  {
+   "name": "pay at low risk, level 1, streak 50",
+   "line": {
+    "kind": "pay",
+    "risk": "low",
+    "source": "you",
+    "status": "active",
+    "level": 1,
+    "who": "the agent",
+    "whereLabel": "Notes",
+    "endsAt": null
+   },
+   "history": [
+    {
+     "at": 1792065600000,
+     "event": "used"
+    },
+    {
+     "at": 1792152000000,
+     "event": "used"
+    },
+    {
+     "at": 1792238400000,
+     "event": "used"
+    },
+    {
+     "at": 1792324800000,
+     "event": "used"
+    },
+    {
+     "at": 1792411200000,
+     "event": "used"
+    },
+    {
+     "at": 1792497600000,
+     "event": "used"
+    },
+    {
+     "at": 1792584000000,
+     "event": "used"
+    },
+    {
+     "at": 1792670400000,
+     "event": "used"
+    },
+    {
+     "at": 1792756800000,
+     "event": "used"
+    },
+    {
+     "at": 1792843200000,
+     "event": "used"
+    },
+    {
+     "at": 1792929600000,
+     "event": "used"
+    },
+    {
+     "at": 1793016000000,
+     "event": "used"
+    },
+    {
+     "at": 1793102400000,
+     "event": "used"
+    },
+    {
+     "at": 1793188800000,
+     "event": "used"
+    },
+    {
+     "at": 1793275200000,
+     "event": "used"
+    },
+    {
+     "at": 1793361600000,
+     "event": "used"
+    },
+    {
+     "at": 1793448000000,
+     "event": "used"
+    },
+    {
+     "at": 1793534400000,
+     "event": "used"
+    },
+    {
+     "at": 1793620800000,
+     "event": "used"
+    },
+    {
+     "at": 1793707200000,
+     "event": "used"
+    },
+    {
+     "at": 1793793600000,
+     "event": "used"
+    },
+    {
+     "at": 1793880000000,
+     "event": "used"
+    },
+    {
+     "at": 1793966400000,
+     "event": "used"
+    },
+    {
+     "at": 1794052800000,
+     "event": "used"
+    },
+    {
+     "at": 1794139200000,
+     "event": "used"
+    },
+    {
+     "at": 1794225600000,
+     "event": "used"
+    },
+    {
+     "at": 1794312000000,
+     "event": "used"
+    },
+    {
+     "at": 1794398400000,
+     "event": "used"
+    },
+    {
+     "at": 1794484800000,
+     "event": "used"
+    },
+    {
+     "at": 1794571200000,
+     "event": "used"
+    },
+    {
+     "at": 1794657600000,
+     "event": "used"
+    },
+    {
+     "at": 1794744000000,
+     "event": "used"
+    },
+    {
+     "at": 1794830400000,
+     "event": "used"
+    },
+    {
+     "at": 1794916800000,
+     "event": "used"
+    },
+    {
+     "at": 1795003200000,
+     "event": "used"
+    },
+    {
+     "at": 1795089600000,
+     "event": "used"
+    },
+    {
+     "at": 1795176000000,
+     "event": "used"
+    },
+    {
+     "at": 1795262400000,
+     "event": "used"
+    },
+    {
+     "at": 1795348800000,
+     "event": "used"
+    },
+    {
+     "at": 1795435200000,
+     "event": "used"
+    },
+    {
+     "at": 1795521600000,
+     "event": "used"
+    },
+    {
+     "at": 1795608000000,
+     "event": "used"
+    },
+    {
+     "at": 1795694400000,
+     "event": "used"
+    },
+    {
+     "at": 1795780800000,
+     "event": "used"
+    },
+    {
+     "at": 1795867200000,
+     "event": "used"
+    },
+    {
+     "at": 1795953600000,
+     "event": "used"
+    },
+    {
+     "at": 1796040000000,
+     "event": "used"
+    },
+    {
+     "at": 1796126400000,
+     "event": "used"
+    },
+    {
+     "at": 1796212800000,
+     "event": "used"
+    },
+    {
+     "at": 1796299200000,
+     "event": "used"
+    }
+   ],
+   "counters": {
+    "uses": 50,
+    "rewinds": 0,
+    "forgiven": 0,
+    "cleanStreak": 50,
+    "streakSince": 1792065600000,
+    "forgivenInStreak": 0,
+    "coolUntilClean": 0,
+    "lastUseFlagged": false
+   },
+   "expect": null
+  },
+  {
+   "name": "install at medium risk, level 1, streak 50",
+   "line": {
+    "kind": "install",
+    "risk": "medium",
+    "source": "you",
+    "status": "active",
+    "level": 1,
+    "who": "the agent",
+    "whereLabel": "Notes",
+    "endsAt": null
+   },
+   "history": [
+    {
+     "at": 1792065600000,
+     "event": "used"
+    },
+    {
+     "at": 1792152000000,
+     "event": "used"
+    },
+    {
+     "at": 1792238400000,
+     "event": "used"
+    },
+    {
+     "at": 1792324800000,
+     "event": "used"
+    },
+    {
+     "at": 1792411200000,
+     "event": "used"
+    },
+    {
+     "at": 1792497600000,
+     "event": "used"
+    },
+    {
+     "at": 1792584000000,
+     "event": "used"
+    },
+    {
+     "at": 1792670400000,
+     "event": "used"
+    },
+    {
+     "at": 1792756800000,
+     "event": "used"
+    },
+    {
+     "at": 1792843200000,
+     "event": "used"
+    },
+    {
+     "at": 1792929600000,
+     "event": "used"
+    },
+    {
+     "at": 1793016000000,
+     "event": "used"
+    },
+    {
+     "at": 1793102400000,
+     "event": "used"
+    },
+    {
+     "at": 1793188800000,
+     "event": "used"
+    },
+    {
+     "at": 1793275200000,
+     "event": "used"
+    },
+    {
+     "at": 1793361600000,
+     "event": "used"
+    },
+    {
+     "at": 1793448000000,
+     "event": "used"
+    },
+    {
+     "at": 1793534400000,
+     "event": "used"
+    },
+    {
+     "at": 1793620800000,
+     "event": "used"
+    },
+    {
+     "at": 1793707200000,
+     "event": "used"
+    },
+    {
+     "at": 1793793600000,
+     "event": "used"
+    },
+    {
+     "at": 1793880000000,
+     "event": "used"
+    },
+    {
+     "at": 1793966400000,
+     "event": "used"
+    },
+    {
+     "at": 1794052800000,
+     "event": "used"
+    },
+    {
+     "at": 1794139200000,
+     "event": "used"
+    },
+    {
+     "at": 1794225600000,
+     "event": "used"
+    },
+    {
+     "at": 1794312000000,
+     "event": "used"
+    },
+    {
+     "at": 1794398400000,
+     "event": "used"
+    },
+    {
+     "at": 1794484800000,
+     "event": "used"
+    },
+    {
+     "at": 1794571200000,
+     "event": "used"
+    },
+    {
+     "at": 1794657600000,
+     "event": "used"
+    },
+    {
+     "at": 1794744000000,
+     "event": "used"
+    },
+    {
+     "at": 1794830400000,
+     "event": "used"
+    },
+    {
+     "at": 1794916800000,
+     "event": "used"
+    },
+    {
+     "at": 1795003200000,
+     "event": "used"
+    },
+    {
+     "at": 1795089600000,
+     "event": "used"
+    },
+    {
+     "at": 1795176000000,
+     "event": "used"
+    },
+    {
+     "at": 1795262400000,
+     "event": "used"
+    },
+    {
+     "at": 1795348800000,
+     "event": "used"
+    },
+    {
+     "at": 1795435200000,
+     "event": "used"
+    },
+    {
+     "at": 1795521600000,
+     "event": "used"
+    },
+    {
+     "at": 1795608000000,
+     "event": "used"
+    },
+    {
+     "at": 1795694400000,
+     "event": "used"
+    },
+    {
+     "at": 1795780800000,
+     "event": "used"
+    },
+    {
+     "at": 1795867200000,
+     "event": "used"
+    },
+    {
+     "at": 1795953600000,
+     "event": "used"
+    },
+    {
+     "at": 1796040000000,
+     "event": "used"
+    },
+    {
+     "at": 1796126400000,
+     "event": "used"
+    },
+    {
+     "at": 1796212800000,
+     "event": "used"
+    },
+    {
+     "at": 1796299200000,
+     "event": "used"
+    }
+   ],
+   "counters": {
+    "uses": 50,
+    "rewinds": 0,
+    "forgiven": 0,
+    "cleanStreak": 50,
+    "streakSince": 1792065600000,
+    "forgivenInStreak": 0,
+    "coolUntilClean": 0,
+    "lastUseFlagged": false
+   },
+   "expect": null
+  },
+  {
+   "name": "install at high risk, level 1, streak 50",
+   "line": {
+    "kind": "install",
+    "risk": "high",
+    "source": "you",
+    "status": "active",
+    "level": 1,
+    "who": "the agent",
+    "whereLabel": "Notes",
+    "endsAt": null
+   },
+   "history": [
+    {
+     "at": 1792065600000,
+     "event": "used"
+    },
+    {
+     "at": 1792152000000,
+     "event": "used"
+    },
+    {
+     "at": 1792238400000,
+     "event": "used"
+    },
+    {
+     "at": 1792324800000,
+     "event": "used"
+    },
+    {
+     "at": 1792411200000,
+     "event": "used"
+    },
+    {
+     "at": 1792497600000,
+     "event": "used"
+    },
+    {
+     "at": 1792584000000,
+     "event": "used"
+    },
+    {
+     "at": 1792670400000,
+     "event": "used"
+    },
+    {
+     "at": 1792756800000,
+     "event": "used"
+    },
+    {
+     "at": 1792843200000,
+     "event": "used"
+    },
+    {
+     "at": 1792929600000,
+     "event": "used"
+    },
+    {
+     "at": 1793016000000,
+     "event": "used"
+    },
+    {
+     "at": 1793102400000,
+     "event": "used"
+    },
+    {
+     "at": 1793188800000,
+     "event": "used"
+    },
+    {
+     "at": 1793275200000,
+     "event": "used"
+    },
+    {
+     "at": 1793361600000,
+     "event": "used"
+    },
+    {
+     "at": 1793448000000,
+     "event": "used"
+    },
+    {
+     "at": 1793534400000,
+     "event": "used"
+    },
+    {
+     "at": 1793620800000,
+     "event": "used"
+    },
+    {
+     "at": 1793707200000,
+     "event": "used"
+    },
+    {
+     "at": 1793793600000,
+     "event": "used"
+    },
+    {
+     "at": 1793880000000,
+     "event": "used"
+    },
+    {
+     "at": 1793966400000,
+     "event": "used"
+    },
+    {
+     "at": 1794052800000,
+     "event": "used"
+    },
+    {
+     "at": 1794139200000,
+     "event": "used"
+    },
+    {
+     "at": 1794225600000,
+     "event": "used"
+    },
+    {
+     "at": 1794312000000,
+     "event": "used"
+    },
+    {
+     "at": 1794398400000,
+     "event": "used"
+    },
+    {
+     "at": 1794484800000,
+     "event": "used"
+    },
+    {
+     "at": 1794571200000,
+     "event": "used"
+    },
+    {
+     "at": 1794657600000,
+     "event": "used"
+    },
+    {
+     "at": 1794744000000,
+     "event": "used"
+    },
+    {
+     "at": 1794830400000,
+     "event": "used"
+    },
+    {
+     "at": 1794916800000,
+     "event": "used"
+    },
+    {
+     "at": 1795003200000,
+     "event": "used"
+    },
+    {
+     "at": 1795089600000,
+     "event": "used"
+    },
+    {
+     "at": 1795176000000,
+     "event": "used"
+    },
+    {
+     "at": 1795262400000,
+     "event": "used"
+    },
+    {
+     "at": 1795348800000,
+     "event": "used"
+    },
+    {
+     "at": 1795435200000,
+     "event": "used"
+    },
+    {
+     "at": 1795521600000,
+     "event": "used"
+    },
+    {
+     "at": 1795608000000,
+     "event": "used"
+    },
+    {
+     "at": 1795694400000,
+     "event": "used"
+    },
+    {
+     "at": 1795780800000,
+     "event": "used"
+    },
+    {
+     "at": 1795867200000,
+     "event": "used"
+    },
+    {
+     "at": 1795953600000,
+     "event": "used"
+    },
+    {
+     "at": 1796040000000,
+     "event": "used"
+    },
+    {
+     "at": 1796126400000,
+     "event": "used"
+    },
+    {
+     "at": 1796212800000,
+     "event": "used"
+    },
+    {
+     "at": 1796299200000,
+     "event": "used"
+    }
+   ],
+   "counters": {
+    "uses": 50,
+    "rewinds": 0,
+    "forgiven": 0,
+    "cleanStreak": 50,
+    "streakSince": 1792065600000,
+    "forgivenInStreak": 0,
+    "coolUntilClean": 0,
+    "lastUseFlagged": false
+   },
+   "expect": null
+  },
+  {
+   "name": "edit at high risk, level 1, streak 50",
+   "line": {
+    "kind": "edit",
+    "risk": "high",
+    "source": "you",
+    "status": "active",
+    "level": 1,
+    "who": "the agent",
+    "whereLabel": "Notes",
+    "endsAt": null
+   },
+   "history": [
+    {
+     "at": 1792065600000,
+     "event": "used"
+    },
+    {
+     "at": 1792152000000,
+     "event": "used"
+    },
+    {
+     "at": 1792238400000,
+     "event": "used"
+    },
+    {
+     "at": 1792324800000,
+     "event": "used"
+    },
+    {
+     "at": 1792411200000,
+     "event": "used"
+    },
+    {
+     "at": 1792497600000,
+     "event": "used"
+    },
+    {
+     "at": 1792584000000,
+     "event": "used"
+    },
+    {
+     "at": 1792670400000,
+     "event": "used"
+    },
+    {
+     "at": 1792756800000,
+     "event": "used"
+    },
+    {
+     "at": 1792843200000,
+     "event": "used"
+    },
+    {
+     "at": 1792929600000,
+     "event": "used"
+    },
+    {
+     "at": 1793016000000,
+     "event": "used"
+    },
+    {
+     "at": 1793102400000,
+     "event": "used"
+    },
+    {
+     "at": 1793188800000,
+     "event": "used"
+    },
+    {
+     "at": 1793275200000,
+     "event": "used"
+    },
+    {
+     "at": 1793361600000,
+     "event": "used"
+    },
+    {
+     "at": 1793448000000,
+     "event": "used"
+    },
+    {
+     "at": 1793534400000,
+     "event": "used"
+    },
+    {
+     "at": 1793620800000,
+     "event": "used"
+    },
+    {
+     "at": 1793707200000,
+     "event": "used"
+    },
+    {
+     "at": 1793793600000,
+     "event": "used"
+    },
+    {
+     "at": 1793880000000,
+     "event": "used"
+    },
+    {
+     "at": 1793966400000,
+     "event": "used"
+    },
+    {
+     "at": 1794052800000,
+     "event": "used"
+    },
+    {
+     "at": 1794139200000,
+     "event": "used"
+    },
+    {
+     "at": 1794225600000,
+     "event": "used"
+    },
+    {
+     "at": 1794312000000,
+     "event": "used"
+    },
+    {
+     "at": 1794398400000,
+     "event": "used"
+    },
+    {
+     "at": 1794484800000,
+     "event": "used"
+    },
+    {
+     "at": 1794571200000,
+     "event": "used"
+    },
+    {
+     "at": 1794657600000,
+     "event": "used"
+    },
+    {
+     "at": 1794744000000,
+     "event": "used"
+    },
+    {
+     "at": 1794830400000,
+     "event": "used"
+    },
+    {
+     "at": 1794916800000,
+     "event": "used"
+    },
+    {
+     "at": 1795003200000,
+     "event": "used"
+    },
+    {
+     "at": 1795089600000,
+     "event": "used"
+    },
+    {
+     "at": 1795176000000,
+     "event": "used"
+    },
+    {
+     "at": 1795262400000,
+     "event": "used"
+    },
+    {
+     "at": 1795348800000,
+     "event": "used"
+    },
+    {
+     "at": 1795435200000,
+     "event": "used"
+    },
+    {
+     "at": 1795521600000,
+     "event": "used"
+    },
+    {
+     "at": 1795608000000,
+     "event": "used"
+    },
+    {
+     "at": 1795694400000,
+     "event": "used"
+    },
+    {
+     "at": 1795780800000,
+     "event": "used"
+    },
+    {
+     "at": 1795867200000,
+     "event": "used"
+    },
+    {
+     "at": 1795953600000,
+     "event": "used"
+    },
+    {
+     "at": 1796040000000,
+     "event": "used"
+    },
+    {
+     "at": 1796126400000,
+     "event": "used"
+    },
+    {
+     "at": 1796212800000,
+     "event": "used"
+    },
+    {
+     "at": 1796299200000,
+     "event": "used"
+    }
+   ],
+   "counters": {
+    "uses": 50,
+    "rewinds": 0,
+    "forgiven": 0,
+    "cleanStreak": 50,
+    "streakSince": 1792065600000,
+    "forgivenInStreak": 0,
+    "coolUntilClean": 0,
+    "lastUseFlagged": false
+   },
+   "expect": null
+  },
+  {
+   "name": "send at high risk, level 1, streak 50",
+   "line": {
+    "kind": "send",
+    "risk": "high",
+    "source": "you",
+    "status": "active",
+    "level": 1,
+    "who": "the agent",
+    "whereLabel": "Notes",
+    "endsAt": null
+   },
+   "history": [
+    {
+     "at": 1792065600000,
+     "event": "used"
+    },
+    {
+     "at": 1792152000000,
+     "event": "used"
+    },
+    {
+     "at": 1792238400000,
+     "event": "used"
+    },
+    {
+     "at": 1792324800000,
+     "event": "used"
+    },
+    {
+     "at": 1792411200000,
+     "event": "used"
+    },
+    {
+     "at": 1792497600000,
+     "event": "used"
+    },
+    {
+     "at": 1792584000000,
+     "event": "used"
+    },
+    {
+     "at": 1792670400000,
+     "event": "used"
+    },
+    {
+     "at": 1792756800000,
+     "event": "used"
+    },
+    {
+     "at": 1792843200000,
+     "event": "used"
+    },
+    {
+     "at": 1792929600000,
+     "event": "used"
+    },
+    {
+     "at": 1793016000000,
+     "event": "used"
+    },
+    {
+     "at": 1793102400000,
+     "event": "used"
+    },
+    {
+     "at": 1793188800000,
+     "event": "used"
+    },
+    {
+     "at": 1793275200000,
+     "event": "used"
+    },
+    {
+     "at": 1793361600000,
+     "event": "used"
+    },
+    {
+     "at": 1793448000000,
+     "event": "used"
+    },
+    {
+     "at": 1793534400000,
+     "event": "used"
+    },
+    {
+     "at": 1793620800000,
+     "event": "used"
+    },
+    {
+     "at": 1793707200000,
+     "event": "used"
+    },
+    {
+     "at": 1793793600000,
+     "event": "used"
+    },
+    {
+     "at": 1793880000000,
+     "event": "used"
+    },
+    {
+     "at": 1793966400000,
+     "event": "used"
+    },
+    {
+     "at": 1794052800000,
+     "event": "used"
+    },
+    {
+     "at": 1794139200000,
+     "event": "used"
+    },
+    {
+     "at": 1794225600000,
+     "event": "used"
+    },
+    {
+     "at": 1794312000000,
+     "event": "used"
+    },
+    {
+     "at": 1794398400000,
+     "event": "used"
+    },
+    {
+     "at": 1794484800000,
+     "event": "used"
+    },
+    {
+     "at": 1794571200000,
+     "event": "used"
+    },
+    {
+     "at": 1794657600000,
+     "event": "used"
+    },
+    {
+     "at": 1794744000000,
+     "event": "used"
+    },
+    {
+     "at": 1794830400000,
+     "event": "used"
+    },
+    {
+     "at": 1794916800000,
+     "event": "used"
+    },
+    {
+     "at": 1795003200000,
+     "event": "used"
+    },
+    {
+     "at": 1795089600000,
+     "event": "used"
+    },
+    {
+     "at": 1795176000000,
+     "event": "used"
+    },
+    {
+     "at": 1795262400000,
+     "event": "used"
+    },
+    {
+     "at": 1795348800000,
+     "event": "used"
+    },
+    {
+     "at": 1795435200000,
+     "event": "used"
+    },
+    {
+     "at": 1795521600000,
+     "event": "used"
+    },
+    {
+     "at": 1795608000000,
+     "event": "used"
+    },
+    {
+     "at": 1795694400000,
+     "event": "used"
+    },
+    {
+     "at": 1795780800000,
+     "event": "used"
+    },
+    {
+     "at": 1795867200000,
+     "event": "used"
+    },
+    {
+     "at": 1795953600000,
+     "event": "used"
+    },
+    {
+     "at": 1796040000000,
+     "event": "used"
+    },
+    {
+     "at": 1796126400000,
+     "event": "used"
+    },
+    {
+     "at": 1796212800000,
+     "event": "used"
+    },
+    {
+     "at": 1796299200000,
+     "event": "used"
+    }
+   ],
+   "counters": {
+    "uses": 50,
+    "rewinds": 0,
+    "forgiven": 0,
+    "cleanStreak": 50,
+    "streakSince": 1792065600000,
+    "forgivenInStreak": 0,
+    "coolUntilClean": 0,
+    "lastUseFlagged": false
+   },
+   "expect": null
+  },
+  {
+   "name": "credential at high risk, level 1, streak 50",
+   "line": {
+    "kind": "credential",
+    "risk": "high",
+    "source": "you",
+    "status": "active",
+    "level": 1,
+    "who": "the agent",
+    "whereLabel": "Notes",
+    "endsAt": null
+   },
+   "history": [
+    {
+     "at": 1792065600000,
+     "event": "used"
+    },
+    {
+     "at": 1792152000000,
+     "event": "used"
+    },
+    {
+     "at": 1792238400000,
+     "event": "used"
+    },
+    {
+     "at": 1792324800000,
+     "event": "used"
+    },
+    {
+     "at": 1792411200000,
+     "event": "used"
+    },
+    {
+     "at": 1792497600000,
+     "event": "used"
+    },
+    {
+     "at": 1792584000000,
+     "event": "used"
+    },
+    {
+     "at": 1792670400000,
+     "event": "used"
+    },
+    {
+     "at": 1792756800000,
+     "event": "used"
+    },
+    {
+     "at": 1792843200000,
+     "event": "used"
+    },
+    {
+     "at": 1792929600000,
+     "event": "used"
+    },
+    {
+     "at": 1793016000000,
+     "event": "used"
+    },
+    {
+     "at": 1793102400000,
+     "event": "used"
+    },
+    {
+     "at": 1793188800000,
+     "event": "used"
+    },
+    {
+     "at": 1793275200000,
+     "event": "used"
+    },
+    {
+     "at": 1793361600000,
+     "event": "used"
+    },
+    {
+     "at": 1793448000000,
+     "event": "used"
+    },
+    {
+     "at": 1793534400000,
+     "event": "used"
+    },
+    {
+     "at": 1793620800000,
+     "event": "used"
+    },
+    {
+     "at": 1793707200000,
+     "event": "used"
+    },
+    {
+     "at": 1793793600000,
+     "event": "used"
+    },
+    {
+     "at": 1793880000000,
+     "event": "used"
+    },
+    {
+     "at": 1793966400000,
+     "event": "used"
+    },
+    {
+     "at": 1794052800000,
+     "event": "used"
+    },
+    {
+     "at": 1794139200000,
+     "event": "used"
+    },
+    {
+     "at": 1794225600000,
+     "event": "used"
+    },
+    {
+     "at": 1794312000000,
+     "event": "used"
+    },
+    {
+     "at": 1794398400000,
+     "event": "used"
+    },
+    {
+     "at": 1794484800000,
+     "event": "used"
+    },
+    {
+     "at": 1794571200000,
+     "event": "used"
+    },
+    {
+     "at": 1794657600000,
+     "event": "used"
+    },
+    {
+     "at": 1794744000000,
+     "event": "used"
+    },
+    {
+     "at": 1794830400000,
+     "event": "used"
+    },
+    {
+     "at": 1794916800000,
+     "event": "used"
+    },
+    {
+     "at": 1795003200000,
+     "event": "used"
+    },
+    {
+     "at": 1795089600000,
+     "event": "used"
+    },
+    {
+     "at": 1795176000000,
+     "event": "used"
+    },
+    {
+     "at": 1795262400000,
+     "event": "used"
+    },
+    {
+     "at": 1795348800000,
+     "event": "used"
+    },
+    {
+     "at": 1795435200000,
+     "event": "used"
+    },
+    {
+     "at": 1795521600000,
+     "event": "used"
+    },
+    {
+     "at": 1795608000000,
+     "event": "used"
+    },
+    {
+     "at": 1795694400000,
+     "event": "used"
+    },
+    {
+     "at": 1795780800000,
+     "event": "used"
+    },
+    {
+     "at": 1795867200000,
+     "event": "used"
+    },
+    {
+     "at": 1795953600000,
+     "event": "used"
+    },
+    {
+     "at": 1796040000000,
+     "event": "used"
+    },
+    {
+     "at": 1796126400000,
+     "event": "used"
+    },
+    {
+     "at": 1796212800000,
+     "event": "used"
+    },
+    {
+     "at": 1796299200000,
+     "event": "used"
+    }
+   ],
+   "counters": {
+    "uses": 50,
+    "rewinds": 0,
+    "forgiven": 0,
+    "cleanStreak": 50,
+    "streakSince": 1792065600000,
+    "forgivenInStreak": 0,
+    "coolUntilClean": 0,
+    "lastUseFlagged": false
+   },
+   "expect": null
+  },
+  {
+   "name": "credential at low risk, level 1, streak 3",
+   "line": {
+    "kind": "credential",
+    "risk": "low",
+    "source": "you",
+    "status": "active",
+    "level": 1,
+    "who": "the agent",
+    "whereLabel": "Notes",
+    "endsAt": null
+   },
+   "history": [
+    {
+     "at": 1796126400000,
+     "event": "used"
+    },
+    {
+     "at": 1796212800000,
+     "event": "used"
+    },
+    {
+     "at": 1796299200000,
+     "event": "used"
+    }
+   ],
+   "counters": {
+    "uses": 3,
+    "rewinds": 0,
+    "forgiven": 0,
+    "cleanStreak": 3,
+    "streakSince": 1796126400000,
+    "forgivenInStreak": 0,
+    "coolUntilClean": 0,
+    "lastUseFlagged": false
+   },
+   "expect": {
+    "from": 1,
+    "to": 2,
+    "title": "Let the agent fill saved logins in Notes, asking once per task",
+    "because": "Because the last 3 runs went clean: 3 uses since 2026-12-01, no rewinds. Nothing widens until you accept, and it ends on its own.",
+    "what": {
+     "text": "Widen to asks once per task",
+     "sub": "From asks every time"
+    },
+    "where": {
+     "text": "Notes",
+     "sub": "This place only"
+    },
+    "cost": {
+     "text": "Nothing"
+    },
+    "undo": {
+     "text": "Ends 2027-01-03",
+     "sub": "30 days. A rewind shortens it at once."
+    },
+    "acceptLabel": "Widen for 30 days",
+    "offeredAt": 1796385600000,
+    "endsAt": 1798977600000,
+    "counters": {
+     "uses": 3,
+     "rewinds": 0,
+     "forgiven": 0,
+     "cleanStreak": 3,
+     "streakSince": 1796126400000,
+     "forgivenInStreak": 0,
+     "coolUntilClean": 0,
+     "lastUseFlagged": false
+    }
+   }
+  },
+  {
+   "name": "connect at low risk, level 1, streak 50",
+   "line": {
+    "kind": "connect",
+    "risk": "low",
+    "source": "you",
+    "status": "active",
+    "level": 1,
+    "who": "the agent",
+    "whereLabel": "Notes",
+    "endsAt": null
+   },
+   "history": [
+    {
+     "at": 1792065600000,
+     "event": "used"
+    },
+    {
+     "at": 1792152000000,
+     "event": "used"
+    },
+    {
+     "at": 1792238400000,
+     "event": "used"
+    },
+    {
+     "at": 1792324800000,
+     "event": "used"
+    },
+    {
+     "at": 1792411200000,
+     "event": "used"
+    },
+    {
+     "at": 1792497600000,
+     "event": "used"
+    },
+    {
+     "at": 1792584000000,
+     "event": "used"
+    },
+    {
+     "at": 1792670400000,
+     "event": "used"
+    },
+    {
+     "at": 1792756800000,
+     "event": "used"
+    },
+    {
+     "at": 1792843200000,
+     "event": "used"
+    },
+    {
+     "at": 1792929600000,
+     "event": "used"
+    },
+    {
+     "at": 1793016000000,
+     "event": "used"
+    },
+    {
+     "at": 1793102400000,
+     "event": "used"
+    },
+    {
+     "at": 1793188800000,
+     "event": "used"
+    },
+    {
+     "at": 1793275200000,
+     "event": "used"
+    },
+    {
+     "at": 1793361600000,
+     "event": "used"
+    },
+    {
+     "at": 1793448000000,
+     "event": "used"
+    },
+    {
+     "at": 1793534400000,
+     "event": "used"
+    },
+    {
+     "at": 1793620800000,
+     "event": "used"
+    },
+    {
+     "at": 1793707200000,
+     "event": "used"
+    },
+    {
+     "at": 1793793600000,
+     "event": "used"
+    },
+    {
+     "at": 1793880000000,
+     "event": "used"
+    },
+    {
+     "at": 1793966400000,
+     "event": "used"
+    },
+    {
+     "at": 1794052800000,
+     "event": "used"
+    },
+    {
+     "at": 1794139200000,
+     "event": "used"
+    },
+    {
+     "at": 1794225600000,
+     "event": "used"
+    },
+    {
+     "at": 1794312000000,
+     "event": "used"
+    },
+    {
+     "at": 1794398400000,
+     "event": "used"
+    },
+    {
+     "at": 1794484800000,
+     "event": "used"
+    },
+    {
+     "at": 1794571200000,
+     "event": "used"
+    },
+    {
+     "at": 1794657600000,
+     "event": "used"
+    },
+    {
+     "at": 1794744000000,
+     "event": "used"
+    },
+    {
+     "at": 1794830400000,
+     "event": "used"
+    },
+    {
+     "at": 1794916800000,
+     "event": "used"
+    },
+    {
+     "at": 1795003200000,
+     "event": "used"
+    },
+    {
+     "at": 1795089600000,
+     "event": "used"
+    },
+    {
+     "at": 1795176000000,
+     "event": "used"
+    },
+    {
+     "at": 1795262400000,
+     "event": "used"
+    },
+    {
+     "at": 1795348800000,
+     "event": "used"
+    },
+    {
+     "at": 1795435200000,
+     "event": "used"
+    },
+    {
+     "at": 1795521600000,
+     "event": "used"
+    },
+    {
+     "at": 1795608000000,
+     "event": "used"
+    },
+    {
+     "at": 1795694400000,
+     "event": "used"
+    },
+    {
+     "at": 1795780800000,
+     "event": "used"
+    },
+    {
+     "at": 1795867200000,
+     "event": "used"
+    },
+    {
+     "at": 1795953600000,
+     "event": "used"
+    },
+    {
+     "at": 1796040000000,
+     "event": "used"
+    },
+    {
+     "at": 1796126400000,
+     "event": "used"
+    },
+    {
+     "at": 1796212800000,
+     "event": "used"
+    },
+    {
+     "at": 1796299200000,
+     "event": "used"
+    }
+   ],
+   "counters": {
+    "uses": 50,
+    "rewinds": 0,
+    "forgiven": 0,
+    "cleanStreak": 50,
+    "streakSince": 1792065600000,
+    "forgivenInStreak": 0,
+    "coolUntilClean": 0,
+    "lastUseFlagged": false
+   },
+   "expect": null
+  },
+  {
+   "name": "update at low risk, level 1, streak 50",
+   "line": {
+    "kind": "update",
+    "risk": "low",
+    "source": "you",
+    "status": "active",
+    "level": 1,
+    "who": "the agent",
+    "whereLabel": "Notes",
+    "endsAt": null
+   },
+   "history": [
+    {
+     "at": 1792065600000,
+     "event": "used"
+    },
+    {
+     "at": 1792152000000,
+     "event": "used"
+    },
+    {
+     "at": 1792238400000,
+     "event": "used"
+    },
+    {
+     "at": 1792324800000,
+     "event": "used"
+    },
+    {
+     "at": 1792411200000,
+     "event": "used"
+    },
+    {
+     "at": 1792497600000,
+     "event": "used"
+    },
+    {
+     "at": 1792584000000,
+     "event": "used"
+    },
+    {
+     "at": 1792670400000,
+     "event": "used"
+    },
+    {
+     "at": 1792756800000,
+     "event": "used"
+    },
+    {
+     "at": 1792843200000,
+     "event": "used"
+    },
+    {
+     "at": 1792929600000,
+     "event": "used"
+    },
+    {
+     "at": 1793016000000,
+     "event": "used"
+    },
+    {
+     "at": 1793102400000,
+     "event": "used"
+    },
+    {
+     "at": 1793188800000,
+     "event": "used"
+    },
+    {
+     "at": 1793275200000,
+     "event": "used"
+    },
+    {
+     "at": 1793361600000,
+     "event": "used"
+    },
+    {
+     "at": 1793448000000,
+     "event": "used"
+    },
+    {
+     "at": 1793534400000,
+     "event": "used"
+    },
+    {
+     "at": 1793620800000,
+     "event": "used"
+    },
+    {
+     "at": 1793707200000,
+     "event": "used"
+    },
+    {
+     "at": 1793793600000,
+     "event": "used"
+    },
+    {
+     "at": 1793880000000,
+     "event": "used"
+    },
+    {
+     "at": 1793966400000,
+     "event": "used"
+    },
+    {
+     "at": 1794052800000,
+     "event": "used"
+    },
+    {
+     "at": 1794139200000,
+     "event": "used"
+    },
+    {
+     "at": 1794225600000,
+     "event": "used"
+    },
+    {
+     "at": 1794312000000,
+     "event": "used"
+    },
+    {
+     "at": 1794398400000,
+     "event": "used"
+    },
+    {
+     "at": 1794484800000,
+     "event": "used"
+    },
+    {
+     "at": 1794571200000,
+     "event": "used"
+    },
+    {
+     "at": 1794657600000,
+     "event": "used"
+    },
+    {
+     "at": 1794744000000,
+     "event": "used"
+    },
+    {
+     "at": 1794830400000,
+     "event": "used"
+    },
+    {
+     "at": 1794916800000,
+     "event": "used"
+    },
+    {
+     "at": 1795003200000,
+     "event": "used"
+    },
+    {
+     "at": 1795089600000,
+     "event": "used"
+    },
+    {
+     "at": 1795176000000,
+     "event": "used"
+    },
+    {
+     "at": 1795262400000,
+     "event": "used"
+    },
+    {
+     "at": 1795348800000,
+     "event": "used"
+    },
+    {
+     "at": 1795435200000,
+     "event": "used"
+    },
+    {
+     "at": 1795521600000,
+     "event": "used"
+    },
+    {
+     "at": 1795608000000,
+     "event": "used"
+    },
+    {
+     "at": 1795694400000,
+     "event": "used"
+    },
+    {
+     "at": 1795780800000,
+     "event": "used"
+    },
+    {
+     "at": 1795867200000,
+     "event": "used"
+    },
+    {
+     "at": 1795953600000,
+     "event": "used"
+    },
+    {
+     "at": 1796040000000,
+     "event": "used"
+    },
+    {
+     "at": 1796126400000,
+     "event": "used"
+    },
+    {
+     "at": 1796212800000,
+     "event": "used"
+    },
+    {
+     "at": 1796299200000,
+     "event": "used"
+    }
+   ],
+   "counters": {
+    "uses": 50,
+    "rewinds": 0,
+    "forgiven": 0,
+    "cleanStreak": 50,
+    "streakSince": 1792065600000,
+    "forgivenInStreak": 0,
+    "coolUntilClean": 0,
+    "lastUseFlagged": false
+   },
+   "expect": null
+  },
+  {
+   "name": "other at low risk, level 1, streak 50",
+   "line": {
+    "kind": "other",
+    "risk": "low",
+    "source": "you",
+    "status": "active",
+    "level": 1,
+    "who": "the agent",
+    "whereLabel": "Notes",
+    "endsAt": null
+   },
+   "history": [
+    {
+     "at": 1792065600000,
+     "event": "used"
+    },
+    {
+     "at": 1792152000000,
+     "event": "used"
+    },
+    {
+     "at": 1792238400000,
+     "event": "used"
+    },
+    {
+     "at": 1792324800000,
+     "event": "used"
+    },
+    {
+     "at": 1792411200000,
+     "event": "used"
+    },
+    {
+     "at": 1792497600000,
+     "event": "used"
+    },
+    {
+     "at": 1792584000000,
+     "event": "used"
+    },
+    {
+     "at": 1792670400000,
+     "event": "used"
+    },
+    {
+     "at": 1792756800000,
+     "event": "used"
+    },
+    {
+     "at": 1792843200000,
+     "event": "used"
+    },
+    {
+     "at": 1792929600000,
+     "event": "used"
+    },
+    {
+     "at": 1793016000000,
+     "event": "used"
+    },
+    {
+     "at": 1793102400000,
+     "event": "used"
+    },
+    {
+     "at": 1793188800000,
+     "event": "used"
+    },
+    {
+     "at": 1793275200000,
+     "event": "used"
+    },
+    {
+     "at": 1793361600000,
+     "event": "used"
+    },
+    {
+     "at": 1793448000000,
+     "event": "used"
+    },
+    {
+     "at": 1793534400000,
+     "event": "used"
+    },
+    {
+     "at": 1793620800000,
+     "event": "used"
+    },
+    {
+     "at": 1793707200000,
+     "event": "used"
+    },
+    {
+     "at": 1793793600000,
+     "event": "used"
+    },
+    {
+     "at": 1793880000000,
+     "event": "used"
+    },
+    {
+     "at": 1793966400000,
+     "event": "used"
+    },
+    {
+     "at": 1794052800000,
+     "event": "used"
+    },
+    {
+     "at": 1794139200000,
+     "event": "used"
+    },
+    {
+     "at": 1794225600000,
+     "event": "used"
+    },
+    {
+     "at": 1794312000000,
+     "event": "used"
+    },
+    {
+     "at": 1794398400000,
+     "event": "used"
+    },
+    {
+     "at": 1794484800000,
+     "event": "used"
+    },
+    {
+     "at": 1794571200000,
+     "event": "used"
+    },
+    {
+     "at": 1794657600000,
+     "event": "used"
+    },
+    {
+     "at": 1794744000000,
+     "event": "used"
+    },
+    {
+     "at": 1794830400000,
+     "event": "used"
+    },
+    {
+     "at": 1794916800000,
+     "event": "used"
+    },
+    {
+     "at": 1795003200000,
+     "event": "used"
+    },
+    {
+     "at": 1795089600000,
+     "event": "used"
+    },
+    {
+     "at": 1795176000000,
+     "event": "used"
+    },
+    {
+     "at": 1795262400000,
+     "event": "used"
+    },
+    {
+     "at": 1795348800000,
+     "event": "used"
+    },
+    {
+     "at": 1795435200000,
+     "event": "used"
+    },
+    {
+     "at": 1795521600000,
+     "event": "used"
+    },
+    {
+     "at": 1795608000000,
+     "event": "used"
+    },
+    {
+     "at": 1795694400000,
+     "event": "used"
+    },
+    {
+     "at": 1795780800000,
+     "event": "used"
+    },
+    {
+     "at": 1795867200000,
+     "event": "used"
+    },
+    {
+     "at": 1795953600000,
+     "event": "used"
+    },
+    {
+     "at": 1796040000000,
+     "event": "used"
+    },
+    {
+     "at": 1796126400000,
+     "event": "used"
+    },
+    {
+     "at": 1796212800000,
+     "event": "used"
+    },
+    {
+     "at": 1796299200000,
+     "event": "used"
+    }
+   ],
+   "counters": {
+    "uses": 50,
+    "rewinds": 0,
+    "forgiven": 0,
+    "cleanStreak": 50,
+    "streakSince": 1792065600000,
+    "forgivenInStreak": 0,
+    "coolUntilClean": 0,
+    "lastUseFlagged": false
+   },
+   "expect": null
+  },
+  {
+   "name": "edit at low risk, level 3, streak 50",
+   "line": {
+    "kind": "edit",
+    "risk": "low",
+    "source": "you",
+    "status": "active",
+    "level": 3,
+    "who": "the agent",
+    "whereLabel": "Notes",
+    "endsAt": 1797249600000
+   },
+   "history": [
+    {
+     "at": 1792065600000,
+     "event": "used"
+    },
+    {
+     "at": 1792152000000,
+     "event": "used"
+    },
+    {
+     "at": 1792238400000,
+     "event": "used"
+    },
+    {
+     "at": 1792324800000,
+     "event": "used"
+    },
+    {
+     "at": 1792411200000,
+     "event": "used"
+    },
+    {
+     "at": 1792497600000,
+     "event": "used"
+    },
+    {
+     "at": 1792584000000,
+     "event": "used"
+    },
+    {
+     "at": 1792670400000,
+     "event": "used"
+    },
+    {
+     "at": 1792756800000,
+     "event": "used"
+    },
+    {
+     "at": 1792843200000,
+     "event": "used"
+    },
+    {
+     "at": 1792929600000,
+     "event": "used"
+    },
+    {
+     "at": 1793016000000,
+     "event": "used"
+    },
+    {
+     "at": 1793102400000,
+     "event": "used"
+    },
+    {
+     "at": 1793188800000,
+     "event": "used"
+    },
+    {
+     "at": 1793275200000,
+     "event": "used"
+    },
+    {
+     "at": 1793361600000,
+     "event": "used"
+    },
+    {
+     "at": 1793448000000,
+     "event": "used"
+    },
+    {
+     "at": 1793534400000,
+     "event": "used"
+    },
+    {
+     "at": 1793620800000,
+     "event": "used"
+    },
+    {
+     "at": 1793707200000,
+     "event": "used"
+    },
+    {
+     "at": 1793793600000,
+     "event": "used"
+    },
+    {
+     "at": 1793880000000,
+     "event": "used"
+    },
+    {
+     "at": 1793966400000,
+     "event": "used"
+    },
+    {
+     "at": 1794052800000,
+     "event": "used"
+    },
+    {
+     "at": 1794139200000,
+     "event": "used"
+    },
+    {
+     "at": 1794225600000,
+     "event": "used"
+    },
+    {
+     "at": 1794312000000,
+     "event": "used"
+    },
+    {
+     "at": 1794398400000,
+     "event": "used"
+    },
+    {
+     "at": 1794484800000,
+     "event": "used"
+    },
+    {
+     "at": 1794571200000,
+     "event": "used"
+    },
+    {
+     "at": 1794657600000,
+     "event": "used"
+    },
+    {
+     "at": 1794744000000,
+     "event": "used"
+    },
+    {
+     "at": 1794830400000,
+     "event": "used"
+    },
+    {
+     "at": 1794916800000,
+     "event": "used"
+    },
+    {
+     "at": 1795003200000,
+     "event": "used"
+    },
+    {
+     "at": 1795089600000,
+     "event": "used"
+    },
+    {
+     "at": 1795176000000,
+     "event": "used"
+    },
+    {
+     "at": 1795262400000,
+     "event": "used"
+    },
+    {
+     "at": 1795348800000,
+     "event": "used"
+    },
+    {
+     "at": 1795435200000,
+     "event": "used"
+    },
+    {
+     "at": 1795521600000,
+     "event": "used"
+    },
+    {
+     "at": 1795608000000,
+     "event": "used"
+    },
+    {
+     "at": 1795694400000,
+     "event": "used"
+    },
+    {
+     "at": 1795780800000,
+     "event": "used"
+    },
+    {
+     "at": 1795867200000,
+     "event": "used"
+    },
+    {
+     "at": 1795953600000,
+     "event": "used"
+    },
+    {
+     "at": 1796040000000,
+     "event": "used"
+    },
+    {
+     "at": 1796126400000,
+     "event": "used"
+    },
+    {
+     "at": 1796212800000,
+     "event": "used"
+    },
+    {
+     "at": 1796299200000,
+     "event": "used"
+    }
+   ],
+   "counters": {
+    "uses": 50,
+    "rewinds": 0,
+    "forgiven": 0,
+    "cleanStreak": 50,
+    "streakSince": 1792065600000,
+    "forgivenInStreak": 0,
+    "coolUntilClean": 0,
+    "lastUseFlagged": false
+   },
+   "expect": null
+  },
+  {
+   "name": "a ceiling of 1 given",
+   "line": {
+    "kind": "edit",
+    "risk": "low",
+    "source": "you",
+    "status": "active",
+    "level": 1,
+    "who": "the agent",
+    "whereLabel": "Notes",
+    "endsAt": null
+   },
+   "history": [
+    {
+     "at": 1795608000000,
+     "event": "used"
+    },
+    {
+     "at": 1795694400000,
+     "event": "used"
+    },
+    {
+     "at": 1795780800000,
+     "event": "used"
+    },
+    {
+     "at": 1795867200000,
+     "event": "used"
+    },
+    {
+     "at": 1795953600000,
+     "event": "used"
+    },
+    {
+     "at": 1796040000000,
+     "event": "used"
+    },
+    {
+     "at": 1796126400000,
+     "event": "used"
+    },
+    {
+     "at": 1796212800000,
+     "event": "used"
+    },
+    {
+     "at": 1796299200000,
+     "event": "used"
+    }
+   ],
+   "ceiling": 1,
+   "counters": {
+    "uses": 9,
+    "rewinds": 0,
+    "forgiven": 0,
+    "cleanStreak": 9,
+    "streakSince": 1795608000000,
+    "forgivenInStreak": 0,
+    "coolUntilClean": 0,
+    "lastUseFlagged": false
+   },
+   "expect": null
+  },
+  {
+   "name": "a ceiling of 3 given cannot pass the matrix",
+   "line": {
+    "kind": "send",
+    "risk": "medium",
+    "source": "you",
+    "status": "active",
+    "level": 2,
+    "who": "the agent",
+    "whereLabel": "Notes",
+    "endsAt": 1796472000000
+   },
+   "history": [
+    {
+     "at": 1792065600000,
+     "event": "used"
+    },
+    {
+     "at": 1792152000000,
+     "event": "used"
+    },
+    {
+     "at": 1792238400000,
+     "event": "used"
+    },
+    {
+     "at": 1792324800000,
+     "event": "used"
+    },
+    {
+     "at": 1792411200000,
+     "event": "used"
+    },
+    {
+     "at": 1792497600000,
+     "event": "used"
+    },
+    {
+     "at": 1792584000000,
+     "event": "used"
+    },
+    {
+     "at": 1792670400000,
+     "event": "used"
+    },
+    {
+     "at": 1792756800000,
+     "event": "used"
+    },
+    {
+     "at": 1792843200000,
+     "event": "used"
+    },
+    {
+     "at": 1792929600000,
+     "event": "used"
+    },
+    {
+     "at": 1793016000000,
+     "event": "used"
+    },
+    {
+     "at": 1793102400000,
+     "event": "used"
+    },
+    {
+     "at": 1793188800000,
+     "event": "used"
+    },
+    {
+     "at": 1793275200000,
+     "event": "used"
+    },
+    {
+     "at": 1793361600000,
+     "event": "used"
+    },
+    {
+     "at": 1793448000000,
+     "event": "used"
+    },
+    {
+     "at": 1793534400000,
+     "event": "used"
+    },
+    {
+     "at": 1793620800000,
+     "event": "used"
+    },
+    {
+     "at": 1793707200000,
+     "event": "used"
+    },
+    {
+     "at": 1793793600000,
+     "event": "used"
+    },
+    {
+     "at": 1793880000000,
+     "event": "used"
+    },
+    {
+     "at": 1793966400000,
+     "event": "used"
+    },
+    {
+     "at": 1794052800000,
+     "event": "used"
+    },
+    {
+     "at": 1794139200000,
+     "event": "used"
+    },
+    {
+     "at": 1794225600000,
+     "event": "used"
+    },
+    {
+     "at": 1794312000000,
+     "event": "used"
+    },
+    {
+     "at": 1794398400000,
+     "event": "used"
+    },
+    {
+     "at": 1794484800000,
+     "event": "used"
+    },
+    {
+     "at": 1794571200000,
+     "event": "used"
+    },
+    {
+     "at": 1794657600000,
+     "event": "used"
+    },
+    {
+     "at": 1794744000000,
+     "event": "used"
+    },
+    {
+     "at": 1794830400000,
+     "event": "used"
+    },
+    {
+     "at": 1794916800000,
+     "event": "used"
+    },
+    {
+     "at": 1795003200000,
+     "event": "used"
+    },
+    {
+     "at": 1795089600000,
+     "event": "used"
+    },
+    {
+     "at": 1795176000000,
+     "event": "used"
+    },
+    {
+     "at": 1795262400000,
+     "event": "used"
+    },
+    {
+     "at": 1795348800000,
+     "event": "used"
+    },
+    {
+     "at": 1795435200000,
+     "event": "used"
+    },
+    {
+     "at": 1795521600000,
+     "event": "used"
+    },
+    {
+     "at": 1795608000000,
+     "event": "used"
+    },
+    {
+     "at": 1795694400000,
+     "event": "used"
+    },
+    {
+     "at": 1795780800000,
+     "event": "used"
+    },
+    {
+     "at": 1795867200000,
+     "event": "used"
+    },
+    {
+     "at": 1795953600000,
+     "event": "used"
+    },
+    {
+     "at": 1796040000000,
+     "event": "used"
+    },
+    {
+     "at": 1796126400000,
+     "event": "used"
+    },
+    {
+     "at": 1796212800000,
+     "event": "used"
+    },
+    {
+     "at": 1796299200000,
+     "event": "used"
+    }
+   ],
+   "ceiling": 3,
+   "counters": {
+    "uses": 50,
+    "rewinds": 0,
+    "forgiven": 0,
+    "cleanStreak": 50,
+    "streakSince": 1792065600000,
+    "forgivenInStreak": 0,
+    "coolUntilClean": 0,
+    "lastUseFlagged": false
+   },
+   "expect": null
+  },
+  {
+   "name": "a harness line",
+   "line": {
+    "kind": "edit",
+    "risk": "low",
+    "source": "harness",
+    "status": "active",
+    "level": 1,
+    "who": "the agent",
+    "whereLabel": "Notes",
+    "endsAt": null
+   },
+   "history": [
+    {
+     "at": 1795608000000,
+     "event": "used"
+    },
+    {
+     "at": 1795694400000,
+     "event": "used"
+    },
+    {
+     "at": 1795780800000,
+     "event": "used"
+    },
+    {
+     "at": 1795867200000,
+     "event": "used"
+    },
+    {
+     "at": 1795953600000,
+     "event": "used"
+    },
+    {
+     "at": 1796040000000,
+     "event": "used"
+    },
+    {
+     "at": 1796126400000,
+     "event": "used"
+    },
+    {
+     "at": 1796212800000,
+     "event": "used"
+    },
+    {
+     "at": 1796299200000,
+     "event": "used"
+    }
+   ],
+   "counters": {
+    "uses": 9,
+    "rewinds": 0,
+    "forgiven": 0,
+    "cleanStreak": 9,
+    "streakSince": 1795608000000,
+    "forgivenInStreak": 0,
+    "coolUntilClean": 0,
+    "lastUseFlagged": false
+   },
+   "expect": null
+  },
+  {
+   "name": "a org line",
+   "line": {
+    "kind": "edit",
+    "risk": "low",
+    "source": "org",
+    "status": "active",
+    "level": 1,
+    "who": "the agent",
+    "whereLabel": "Notes",
+    "endsAt": null
+   },
+   "history": [
+    {
+     "at": 1795608000000,
+     "event": "used"
+    },
+    {
+     "at": 1795694400000,
+     "event": "used"
+    },
+    {
+     "at": 1795780800000,
+     "event": "used"
+    },
+    {
+     "at": 1795867200000,
+     "event": "used"
+    },
+    {
+     "at": 1795953600000,
+     "event": "used"
+    },
+    {
+     "at": 1796040000000,
+     "event": "used"
+    },
+    {
+     "at": 1796126400000,
+     "event": "used"
+    },
+    {
+     "at": 1796212800000,
+     "event": "used"
+    },
+    {
+     "at": 1796299200000,
+     "event": "used"
+    }
+   ],
+   "counters": {
+    "uses": 9,
+    "rewinds": 0,
+    "forgiven": 0,
+    "cleanStreak": 9,
+    "streakSince": 1795608000000,
+    "forgivenInStreak": 0,
+    "coolUntilClean": 0,
+    "lastUseFlagged": false
+   },
+   "expect": null
+  },
+  {
+   "name": "a app line",
+   "line": {
+    "kind": "edit",
+    "risk": "low",
+    "source": "app",
+    "status": "active",
+    "level": 1,
+    "who": "the agent",
+    "whereLabel": "Notes",
+    "endsAt": null
+   },
+   "history": [
+    {
+     "at": 1795608000000,
+     "event": "used"
+    },
+    {
+     "at": 1795694400000,
+     "event": "used"
+    },
+    {
+     "at": 1795780800000,
+     "event": "used"
+    },
+    {
+     "at": 1795867200000,
+     "event": "used"
+    },
+    {
+     "at": 1795953600000,
+     "event": "used"
+    },
+    {
+     "at": 1796040000000,
+     "event": "used"
+    },
+    {
+     "at": 1796126400000,
+     "event": "used"
+    },
+    {
+     "at": 1796212800000,
+     "event": "used"
+    },
+    {
+     "at": 1796299200000,
+     "event": "used"
+    }
+   ],
+   "counters": {
+    "uses": 9,
+    "rewinds": 0,
+    "forgiven": 0,
+    "cleanStreak": 9,
+    "streakSince": 1795608000000,
+    "forgivenInStreak": 0,
+    "coolUntilClean": 0,
+    "lastUseFlagged": false
+   },
+   "expect": null
+  },
+  {
+   "name": "a guest line earns 2",
+   "line": {
+    "kind": "edit",
+    "risk": "low",
+    "source": "guest",
+    "status": "active",
+    "level": 1,
+    "who": "the agent",
+    "whereLabel": "Notes",
+    "endsAt": null
+   },
+   "history": [
+    {
+     "at": 1796126400000,
+     "event": "used"
+    },
+    {
+     "at": 1796212800000,
+     "event": "used"
+    },
+    {
+     "at": 1796299200000,
+     "event": "used"
+    }
+   ],
+   "counters": {
+    "uses": 3,
+    "rewinds": 0,
+    "forgiven": 0,
+    "cleanStreak": 3,
+    "streakSince": 1796126400000,
+    "forgivenInStreak": 0,
+    "coolUntilClean": 0,
+    "lastUseFlagged": false
+   },
+   "expect": {
+    "from": 1,
+    "to": 2,
+    "title": "Let the agent edit files in Notes, asking once per task",
+    "because": "Because the last 3 runs went clean: 3 uses since 2026-12-01, no rewinds. Nothing widens until you accept, and it ends on its own.",
+    "what": {
+     "text": "Widen to asks once per task",
+     "sub": "From asks every time"
+    },
+    "where": {
+     "text": "Notes",
+     "sub": "This place only"
+    },
+    "cost": {
+     "text": "Nothing"
+    },
+    "undo": {
+     "text": "Ends 2027-01-03",
+     "sub": "30 days. A rewind shortens it at once."
+    },
+    "acceptLabel": "Widen for 30 days",
+    "offeredAt": 1796385600000,
+    "endsAt": 1798977600000,
+    "counters": {
+     "uses": 3,
+     "rewinds": 0,
+     "forgiven": 0,
+     "cleanStreak": 3,
+     "streakSince": 1796126400000,
+     "forgivenInStreak": 0,
+     "coolUntilClean": 0,
+     "lastUseFlagged": false
+    }
+   }
+  },
+  {
+   "name": "a guest line stops at 2",
+   "line": {
+    "kind": "edit",
+    "risk": "low",
+    "source": "guest",
+    "status": "active",
+    "level": 2,
+    "who": "the agent",
+    "whereLabel": "Notes",
+    "endsAt": 1796472000000
+   },
+   "history": [
+    {
+     "at": 1794657600000,
+     "event": "used"
+    },
+    {
+     "at": 1794744000000,
+     "event": "used"
+    },
+    {
+     "at": 1794830400000,
+     "event": "used"
+    },
+    {
+     "at": 1794916800000,
+     "event": "used"
+    },
+    {
+     "at": 1795003200000,
+     "event": "used"
+    },
+    {
+     "at": 1795089600000,
+     "event": "used"
+    },
+    {
+     "at": 1795176000000,
+     "event": "used"
+    },
+    {
+     "at": 1795262400000,
+     "event": "used"
+    },
+    {
+     "at": 1795348800000,
+     "event": "used"
+    },
+    {
+     "at": 1795435200000,
+     "event": "used"
+    },
+    {
+     "at": 1795521600000,
+     "event": "used"
+    },
+    {
+     "at": 1795608000000,
+     "event": "used"
+    },
+    {
+     "at": 1795694400000,
+     "event": "used"
+    },
+    {
+     "at": 1795780800000,
+     "event": "used"
+    },
+    {
+     "at": 1795867200000,
+     "event": "used"
+    },
+    {
+     "at": 1795953600000,
+     "event": "used"
+    },
+    {
+     "at": 1796040000000,
+     "event": "used"
+    },
+    {
+     "at": 1796126400000,
+     "event": "used"
+    },
+    {
+     "at": 1796212800000,
+     "event": "used"
+    },
+    {
+     "at": 1796299200000,
+     "event": "used"
+    }
+   ],
+   "counters": {
+    "uses": 20,
+    "rewinds": 0,
+    "forgiven": 0,
+    "cleanStreak": 20,
+    "streakSince": 1794657600000,
+    "forgivenInStreak": 0,
+    "coolUntilClean": 0,
+    "lastUseFlagged": false
+   },
+   "expect": null
+  },
+  {
+   "name": "a task line earns 2",
+   "line": {
+    "kind": "edit",
+    "risk": "low",
+    "source": "task",
+    "status": "active",
+    "level": 1,
+    "who": "the agent",
+    "whereLabel": "Notes",
+    "endsAt": null
+   },
+   "history": [
+    {
+     "at": 1796126400000,
+     "event": "used"
+    },
+    {
+     "at": 1796212800000,
+     "event": "used"
+    },
+    {
+     "at": 1796299200000,
+     "event": "used"
+    }
+   ],
+   "counters": {
+    "uses": 3,
+    "rewinds": 0,
+    "forgiven": 0,
+    "cleanStreak": 3,
+    "streakSince": 1796126400000,
+    "forgivenInStreak": 0,
+    "coolUntilClean": 0,
+    "lastUseFlagged": false
+   },
+   "expect": {
+    "from": 1,
+    "to": 2,
+    "title": "Let the agent edit files in Notes, asking once per task",
+    "because": "Because the last 3 runs went clean: 3 uses since 2026-12-01, no rewinds. Nothing widens until you accept, and it ends on its own.",
+    "what": {
+     "text": "Widen to asks once per task",
+     "sub": "From asks every time"
+    },
+    "where": {
+     "text": "Notes",
+     "sub": "This place only"
+    },
+    "cost": {
+     "text": "Nothing"
+    },
+    "undo": {
+     "text": "Ends 2027-01-03",
+     "sub": "30 days. A rewind shortens it at once."
+    },
+    "acceptLabel": "Widen for 30 days",
+    "offeredAt": 1796385600000,
+    "endsAt": 1798977600000,
+    "counters": {
+     "uses": 3,
+     "rewinds": 0,
+     "forgiven": 0,
+     "cleanStreak": 3,
+     "streakSince": 1796126400000,
+     "forgivenInStreak": 0,
+     "coolUntilClean": 0,
+     "lastUseFlagged": false
+    }
+   }
+  },
+  {
+   "name": "a task line stops at 2",
+   "line": {
+    "kind": "edit",
+    "risk": "low",
+    "source": "task",
+    "status": "active",
+    "level": 2,
+    "who": "the agent",
+    "whereLabel": "Notes",
+    "endsAt": 1796472000000
+   },
+   "history": [
+    {
+     "at": 1794657600000,
+     "event": "used"
+    },
+    {
+     "at": 1794744000000,
+     "event": "used"
+    },
+    {
+     "at": 1794830400000,
+     "event": "used"
+    },
+    {
+     "at": 1794916800000,
+     "event": "used"
+    },
+    {
+     "at": 1795003200000,
+     "event": "used"
+    },
+    {
+     "at": 1795089600000,
+     "event": "used"
+    },
+    {
+     "at": 1795176000000,
+     "event": "used"
+    },
+    {
+     "at": 1795262400000,
+     "event": "used"
+    },
+    {
+     "at": 1795348800000,
+     "event": "used"
+    },
+    {
+     "at": 1795435200000,
+     "event": "used"
+    },
+    {
+     "at": 1795521600000,
+     "event": "used"
+    },
+    {
+     "at": 1795608000000,
+     "event": "used"
+    },
+    {
+     "at": 1795694400000,
+     "event": "used"
+    },
+    {
+     "at": 1795780800000,
+     "event": "used"
+    },
+    {
+     "at": 1795867200000,
+     "event": "used"
+    },
+    {
+     "at": 1795953600000,
+     "event": "used"
+    },
+    {
+     "at": 1796040000000,
+     "event": "used"
+    },
+    {
+     "at": 1796126400000,
+     "event": "used"
+    },
+    {
+     "at": 1796212800000,
+     "event": "used"
+    },
+    {
+     "at": 1796299200000,
+     "event": "used"
+    }
+   ],
+   "counters": {
+    "uses": 20,
+    "rewinds": 0,
+    "forgiven": 0,
+    "cleanStreak": 20,
+    "streakSince": 1794657600000,
+    "forgivenInStreak": 0,
+    "coolUntilClean": 0,
+    "lastUseFlagged": false
+   },
+   "expect": null
+  },
+  {
+   "name": "an org ceiling",
+   "line": {
+    "kind": "edit",
+    "risk": "low",
+    "source": "you",
+    "status": "active",
+    "level": 1,
+    "who": "the agent",
+    "whereLabel": "Notes",
+    "endsAt": null
+   },
+   "history": [
+    {
+     "at": 1796126400000,
+     "event": "used"
+    },
+    {
+     "at": 1796212800000,
+     "event": "used"
+    },
+    {
+     "at": 1796299200000,
+     "event": "used"
+    }
+   ],
+   "orgCeiling": true,
+   "counters": {
+    "uses": 3,
+    "rewinds": 0,
+    "forgiven": 0,
+    "cleanStreak": 3,
+    "streakSince": 1796126400000,
+    "forgivenInStreak": 0,
+    "coolUntilClean": 0,
+    "lastUseFlagged": false
+   },
+   "expect": null
+  },
+  {
+   "name": "status overridden",
+   "line": {
+    "kind": "edit",
+    "risk": "low",
+    "source": "you",
+    "status": "overridden",
+    "level": 1,
+    "who": "the agent",
+    "whereLabel": "Notes",
+    "endsAt": null
+   },
+   "history": [
+    {
+     "at": 1796126400000,
+     "event": "used"
+    },
+    {
+     "at": 1796212800000,
+     "event": "used"
+    },
+    {
+     "at": 1796299200000,
+     "event": "used"
+    }
+   ],
+   "counters": {
+    "uses": 3,
+    "rewinds": 0,
+    "forgiven": 0,
+    "cleanStreak": 3,
+    "streakSince": 1796126400000,
+    "forgivenInStreak": 0,
+    "coolUntilClean": 0,
+    "lastUseFlagged": false
+   },
+   "expect": null
+  },
+  {
+   "name": "status revoked",
+   "line": {
+    "kind": "edit",
+    "risk": "low",
+    "source": "you",
+    "status": "revoked",
+    "level": 1,
+    "who": "the agent",
+    "whereLabel": "Notes",
+    "endsAt": null
+   },
+   "history": [
+    {
+     "at": 1796126400000,
+     "event": "used"
+    },
+    {
+     "at": 1796212800000,
+     "event": "used"
+    },
+    {
+     "at": 1796299200000,
+     "event": "used"
+    }
+   ],
+   "counters": {
+    "uses": 3,
+    "rewinds": 0,
+    "forgiven": 0,
+    "cleanStreak": 3,
+    "streakSince": 1796126400000,
+    "forgivenInStreak": 0,
+    "coolUntilClean": 0,
+    "lastUseFlagged": false
+   },
+   "expect": null
+  },
+  {
+   "name": "status ended",
+   "line": {
+    "kind": "edit",
+    "risk": "low",
+    "source": "you",
+    "status": "ended",
+    "level": 1,
+    "who": "the agent",
+    "whereLabel": "Notes",
+    "endsAt": null
+   },
+   "history": [
+    {
+     "at": 1796126400000,
+     "event": "used"
+    },
+    {
+     "at": 1796212800000,
+     "event": "used"
+    },
+    {
+     "at": 1796299200000,
+     "event": "used"
+    }
+   ],
+   "counters": {
+    "uses": 3,
+    "rewinds": 0,
+    "forgiven": 0,
+    "cleanStreak": 3,
+    "streakSince": 1796126400000,
+    "forgivenInStreak": 0,
+    "coolUntilClean": 0,
+    "lastUseFlagged": false
+   },
+   "expect": null
+  },
+  {
+   "name": "status expiring",
+   "line": {
+    "kind": "edit",
+    "risk": "low",
+    "source": "you",
+    "status": "expiring",
+    "level": 1,
+    "who": "the agent",
+    "whereLabel": "Notes",
+    "endsAt": null
+   },
+   "history": [
+    {
+     "at": 1796126400000,
+     "event": "used"
+    },
+    {
+     "at": 1796212800000,
+     "event": "used"
+    },
+    {
+     "at": 1796299200000,
+     "event": "used"
+    }
+   ],
+   "counters": {
+    "uses": 3,
+    "rewinds": 0,
+    "forgiven": 0,
+    "cleanStreak": 3,
+    "streakSince": 1796126400000,
+    "forgivenInStreak": 0,
+    "coolUntilClean": 0,
+    "lastUseFlagged": false
+   },
+   "expect": {
+    "from": 1,
+    "to": 2,
+    "title": "Let the agent edit files in Notes, asking once per task",
+    "because": "Because the last 3 runs went clean: 3 uses since 2026-12-01, no rewinds. Nothing widens until you accept, and it ends on its own.",
+    "what": {
+     "text": "Widen to asks once per task",
+     "sub": "From asks every time"
+    },
+    "where": {
+     "text": "Notes",
+     "sub": "This place only"
+    },
+    "cost": {
+     "text": "Nothing"
+    },
+    "undo": {
+     "text": "Ends 2027-01-03",
+     "sub": "30 days. A rewind shortens it at once."
+    },
+    "acceptLabel": "Widen for 30 days",
+    "offeredAt": 1796385600000,
+    "endsAt": 1798977600000,
+    "counters": {
+     "uses": 3,
+     "rewinds": 0,
+     "forgiven": 0,
+     "cleanStreak": 3,
+     "streakSince": 1796126400000,
+     "forgivenInStreak": 0,
+     "coolUntilClean": 0,
+     "lastUseFlagged": false
+    }
+   }
+  },
+  {
+   "name": "the last use is from a flagged run",
+   "line": {
+    "kind": "edit",
+    "risk": "low",
+    "source": "you",
+    "status": "active",
+    "level": 1,
+    "who": "the agent",
+    "whereLabel": "Notes",
+    "endsAt": null
+   },
+   "history": [
+    {
+     "at": 1796126400000,
+     "event": "used"
+    },
+    {
+     "at": 1796212800000,
+     "event": "used"
+    },
+    {
+     "at": 1796299200000,
+     "event": "used"
+    },
+    {
+     "at": 1796342400000,
+     "event": "used",
+     "flaggedRun": true,
+     "runId": "run_x"
+    }
+   ],
+   "counters": {
+    "uses": 4,
+    "rewinds": 0,
+    "forgiven": 0,
+    "cleanStreak": 3,
+    "streakSince": 1796126400000,
+    "forgivenInStreak": 0,
+    "coolUntilClean": 0,
+    "lastUseFlagged": true
+   },
+   "expect": null
+  },
+  {
+   "name": "a clean use after a flagged one",
+   "line": {
+    "kind": "edit",
+    "risk": "low",
+    "source": "you",
+    "status": "active",
+    "level": 1,
+    "who": "the agent",
+    "whereLabel": "Notes",
+    "endsAt": null
+   },
+   "history": [
+    {
+     "at": 1795953600000,
+     "event": "used"
+    },
+    {
+     "at": 1796040000000,
+     "event": "used"
+    },
+    {
+     "at": 1796126400000,
+     "event": "used"
+    },
+    {
+     "at": 1796342400000,
+     "event": "used",
+     "flaggedRun": true,
+     "runId": "run_x"
+    },
+    {
+     "at": 1796385599999,
+     "event": "used"
+    }
+   ],
+   "counters": {
+    "uses": 5,
+    "rewinds": 0,
+    "forgiven": 0,
+    "cleanStreak": 4,
+    "streakSince": 1795953600000,
+    "forgivenInStreak": 0,
+    "coolUntilClean": 0,
+    "lastUseFlagged": false
+   },
+   "expect": {
+    "from": 1,
+    "to": 2,
+    "title": "Let the agent edit files in Notes, asking once per task",
+    "because": "Because the last 4 runs went clean: 4 uses since 2026-11-29, no rewinds. Nothing widens until you accept, and it ends on its own.",
+    "what": {
+     "text": "Widen to asks once per task",
+     "sub": "From asks every time"
+    },
+    "where": {
+     "text": "Notes",
+     "sub": "This place only"
+    },
+    "cost": {
+     "text": "Nothing"
+    },
+    "undo": {
+     "text": "Ends 2027-01-03",
+     "sub": "30 days. A rewind shortens it at once."
+    },
+    "acceptLabel": "Widen for 30 days",
+    "offeredAt": 1796385600000,
+    "endsAt": 1798977600000,
+    "counters": {
+     "uses": 5,
+     "rewinds": 0,
+     "forgiven": 0,
+     "cleanStreak": 4,
+     "streakSince": 1795953600000,
+     "forgivenInStreak": 0,
+     "coolUntilClean": 0,
+     "lastUseFlagged": false
+    }
+   }
+  },
+  {
+   "name": "an expired widened line proposes 2 from the record",
+   "line": {
+    "kind": "edit",
+    "risk": "low",
+    "source": "you",
+    "status": "active",
+    "level": 3,
+    "who": "the agent",
+    "whereLabel": "Notes",
+    "endsAt": 1796299200000
+   },
+   "history": [
+    {
+     "at": 1795348800000,
+     "event": "used"
+    },
+    {
+     "at": 1795435200000,
+     "event": "used"
+    },
+    {
+     "at": 1795521600000,
+     "event": "used"
+    },
+    {
+     "at": 1795608000000,
+     "event": "used"
+    },
+    {
+     "at": 1795694400000,
+     "event": "used"
+    },
+    {
+     "at": 1795780800000,
+     "event": "used"
+    },
+    {
+     "at": 1795867200000,
+     "event": "used"
+    },
+    {
+     "at": 1795953600000,
+     "event": "used"
+    },
+    {
+     "at": 1796040000000,
+     "event": "used"
+    },
+    {
+     "at": 1796126400000,
+     "event": "used"
+    },
+    {
+     "at": 1796212800000,
+     "event": "used"
+    },
+    {
+     "at": 1796299200000,
+     "event": "used"
+    }
+   ],
+   "counters": {
+    "uses": 12,
+    "rewinds": 0,
+    "forgiven": 0,
+    "cleanStreak": 12,
+    "streakSince": 1795348800000,
+    "forgivenInStreak": 0,
+    "coolUntilClean": 0,
+    "lastUseFlagged": false
+   },
+   "expect": {
+    "from": 1,
+    "to": 2,
+    "title": "Let the agent edit files in Notes, asking once per task",
+    "because": "Because the last 12 runs went clean: 12 uses since 2026-11-22, no rewinds. Nothing widens until you accept, and it ends on its own.",
+    "what": {
+     "text": "Widen to asks once per task",
+     "sub": "From asks every time"
+    },
+    "where": {
+     "text": "Notes",
+     "sub": "This place only"
+    },
+    "cost": {
+     "text": "Nothing"
+    },
+    "undo": {
+     "text": "Ends 2027-01-03",
+     "sub": "30 days. A rewind shortens it at once."
+    },
+    "acceptLabel": "Widen for 30 days",
+    "offeredAt": 1796385600000,
+    "endsAt": 1798977600000,
+    "counters": {
+     "uses": 12,
+     "rewinds": 0,
+     "forgiven": 0,
+     "cleanStreak": 12,
+     "streakSince": 1795348800000,
+     "forgivenInStreak": 0,
+     "coolUntilClean": 0,
+     "lastUseFlagged": false
+    }
+   }
+  },
+  {
+   "name": "a widened line with no end reads as 1",
+   "line": {
+    "kind": "edit",
+    "risk": "low",
+    "source": "you",
+    "status": "active",
+    "level": 2,
+    "who": "the agent",
+    "whereLabel": "Notes",
+    "endsAt": null
+   },
+   "history": [
+    {
+     "at": 1796126400000,
+     "event": "used"
+    },
+    {
+     "at": 1796212800000,
+     "event": "used"
+    },
+    {
+     "at": 1796299200000,
+     "event": "used"
+    }
+   ],
+   "counters": {
+    "uses": 3,
+    "rewinds": 0,
+    "forgiven": 0,
+    "cleanStreak": 3,
+    "streakSince": 1796126400000,
+    "forgivenInStreak": 0,
+    "coolUntilClean": 0,
+    "lastUseFlagged": false
+   },
+   "expect": {
+    "from": 1,
+    "to": 2,
+    "title": "Let the agent edit files in Notes, asking once per task",
+    "because": "Because the last 3 runs went clean: 3 uses since 2026-12-01, no rewinds. Nothing widens until you accept, and it ends on its own.",
+    "what": {
+     "text": "Widen to asks once per task",
+     "sub": "From asks every time"
+    },
+    "where": {
+     "text": "Notes",
+     "sub": "This place only"
+    },
+    "cost": {
+     "text": "Nothing"
+    },
+    "undo": {
+     "text": "Ends 2027-01-03",
+     "sub": "30 days. A rewind shortens it at once."
+    },
+    "acceptLabel": "Widen for 30 days",
+    "offeredAt": 1796385600000,
+    "endsAt": 1798977600000,
+    "counters": {
+     "uses": 3,
+     "rewinds": 0,
+     "forgiven": 0,
+     "cleanStreak": 3,
+     "streakSince": 1796126400000,
+     "forgivenInStreak": 0,
+     "coolUntilClean": 0,
+     "lastUseFlagged": false
+    }
+   }
+  },
+  {
+   "name": "a rewound resets the streak",
+   "line": {
+    "kind": "edit",
+    "risk": "low",
+    "source": "you",
+    "status": "active",
+    "level": 1,
+    "who": "the agent",
+    "whereLabel": "Notes",
+    "endsAt": null
+   },
+   "history": [
+    {
+     "at": 1795521600000,
+     "event": "used"
+    },
+    {
+     "at": 1795608000000,
+     "event": "used"
+    },
+    {
+     "at": 1795694400000,
+     "event": "used"
+    },
+    {
+     "at": 1795780800000,
+     "event": "used"
+    },
+    {
+     "at": 1795867200000,
+     "event": "used"
+    },
+    {
+     "at": 1796040000000,
+     "event": "rewound"
+    },
+    {
+     "at": 1796126400000,
+     "event": "used"
+    },
+    {
+     "at": 1796212800000,
+     "event": "used"
+    }
+   ],
+   "counters": {
+    "uses": 7,
+    "rewinds": 1,
+    "forgiven": 0,
+    "cleanStreak": 2,
+    "streakSince": 1796126400000,
+    "forgivenInStreak": 0,
+    "coolUntilClean": 1,
+    "lastUseFlagged": false
+   },
+   "expect": null
+  },
+  {
+   "name": "a denied resets the streak",
+   "line": {
+    "kind": "edit",
+    "risk": "low",
+    "source": "you",
+    "status": "active",
+    "level": 1,
+    "who": "the agent",
+    "whereLabel": "Notes",
+    "endsAt": null
+   },
+   "history": [
+    {
+     "at": 1795521600000,
+     "event": "used"
+    },
+    {
+     "at": 1795608000000,
+     "event": "used"
+    },
+    {
+     "at": 1795694400000,
+     "event": "used"
+    },
+    {
+     "at": 1795780800000,
+     "event": "used"
+    },
+    {
+     "at": 1795867200000,
+     "event": "used"
+    },
+    {
+     "at": 1796040000000,
+     "event": "denied"
+    },
+    {
+     "at": 1796126400000,
+     "event": "used"
+    },
+    {
+     "at": 1796212800000,
+     "event": "used"
+    }
+   ],
+   "counters": {
+    "uses": 7,
+    "rewinds": 0,
+    "forgiven": 0,
+    "cleanStreak": 2,
+    "streakSince": 1796126400000,
+    "forgivenInStreak": 0,
+    "coolUntilClean": 0,
+    "lastUseFlagged": false
+   },
+   "expect": null
+  },
+  {
+   "name": "a reported resets the streak",
+   "line": {
+    "kind": "edit",
+    "risk": "low",
+    "source": "you",
+    "status": "active",
+    "level": 1,
+    "who": "the agent",
+    "whereLabel": "Notes",
+    "endsAt": null
+   },
+   "history": [
+    {
+     "at": 1795521600000,
+     "event": "used"
+    },
+    {
+     "at": 1795608000000,
+     "event": "used"
+    },
+    {
+     "at": 1795694400000,
+     "event": "used"
+    },
+    {
+     "at": 1795780800000,
+     "event": "used"
+    },
+    {
+     "at": 1795867200000,
+     "event": "used"
+    },
+    {
+     "at": 1796040000000,
+     "event": "reported"
+    },
+    {
+     "at": 1796126400000,
+     "event": "used"
+    },
+    {
+     "at": 1796212800000,
+     "event": "used"
+    }
+   ],
+   "counters": {
+    "uses": 7,
+    "rewinds": 0,
+    "forgiven": 0,
+    "cleanStreak": 2,
+    "streakSince": 1796126400000,
+    "forgivenInStreak": 0,
+    "coolUntilClean": 0,
+    "lastUseFlagged": false
+   },
+   "expect": null
+  },
+  {
+   "name": "a struck resets the streak",
+   "line": {
+    "kind": "edit",
+    "risk": "low",
+    "source": "you",
+    "status": "active",
+    "level": 1,
+    "who": "the agent",
+    "whereLabel": "Notes",
+    "endsAt": null
+   },
+   "history": [
+    {
+     "at": 1795521600000,
+     "event": "used"
+    },
+    {
+     "at": 1795608000000,
+     "event": "used"
+    },
+    {
+     "at": 1795694400000,
+     "event": "used"
+    },
+    {
+     "at": 1795780800000,
+     "event": "used"
+    },
+    {
+     "at": 1795867200000,
+     "event": "used"
+    },
+    {
+     "at": 1796040000000,
+     "event": "struck"
+    },
+    {
+     "at": 1796126400000,
+     "event": "used"
+    },
+    {
+     "at": 1796212800000,
+     "event": "used"
+    }
+   ],
+   "counters": {
+    "uses": 7,
+    "rewinds": 0,
+    "forgiven": 0,
+    "cleanStreak": 2,
+    "streakSince": 1796126400000,
+    "forgivenInStreak": 0,
+    "coolUntilClean": 0,
+    "lastUseFlagged": false
+   },
+   "expect": null
+  },
+  {
+   "name": "a widened does not reset",
+   "line": {
+    "kind": "edit",
+    "risk": "low",
+    "source": "you",
+    "status": "active",
+    "level": 1,
+    "who": "the agent",
+    "whereLabel": "Notes",
+    "endsAt": null
+   },
+   "history": [
+    {
+     "at": 1795521600000,
+     "event": "used"
+    },
+    {
+     "at": 1795608000000,
+     "event": "used"
+    },
+    {
+     "at": 1795694400000,
+     "event": "used"
+    },
+    {
+     "at": 1795780800000,
+     "event": "used"
+    },
+    {
+     "at": 1795867200000,
+     "event": "used"
+    },
+    {
+     "at": 1796040000000,
+     "event": "widened"
+    },
+    {
+     "at": 1796126400000,
+     "event": "used"
+    },
+    {
+     "at": 1796212800000,
+     "event": "used"
+    }
+   ],
+   "counters": {
+    "uses": 7,
+    "rewinds": 0,
+    "forgiven": 0,
+    "cleanStreak": 7,
+    "streakSince": 1795521600000,
+    "forgivenInStreak": 0,
+    "coolUntilClean": 0,
+    "lastUseFlagged": false
+   },
+   "expect": {
+    "from": 1,
+    "to": 2,
+    "title": "Let the agent edit files in Notes, asking once per task",
+    "because": "Because the last 7 runs went clean: 7 uses since 2026-11-24, no rewinds. Nothing widens until you accept, and it ends on its own.",
+    "what": {
+     "text": "Widen to asks once per task",
+     "sub": "From asks every time"
+    },
+    "where": {
+     "text": "Notes",
+     "sub": "This place only"
+    },
+    "cost": {
+     "text": "Nothing"
+    },
+    "undo": {
+     "text": "Ends 2027-01-03",
+     "sub": "30 days. A rewind shortens it at once."
+    },
+    "acceptLabel": "Widen for 30 days",
+    "offeredAt": 1796385600000,
+    "endsAt": 1798977600000,
+    "counters": {
+     "uses": 7,
+     "rewinds": 0,
+     "forgiven": 0,
+     "cleanStreak": 7,
+     "streakSince": 1795521600000,
+     "forgivenInStreak": 0,
+     "coolUntilClean": 0,
+     "lastUseFlagged": false
+    }
+   }
+  },
+  {
+   "name": "a proposed does not reset",
+   "line": {
+    "kind": "edit",
+    "risk": "low",
+    "source": "you",
+    "status": "active",
+    "level": 1,
+    "who": "the agent",
+    "whereLabel": "Notes",
+    "endsAt": null
+   },
+   "history": [
+    {
+     "at": 1795521600000,
+     "event": "used"
+    },
+    {
+     "at": 1795608000000,
+     "event": "used"
+    },
+    {
+     "at": 1795694400000,
+     "event": "used"
+    },
+    {
+     "at": 1795780800000,
+     "event": "used"
+    },
+    {
+     "at": 1795867200000,
+     "event": "used"
+    },
+    {
+     "at": 1796040000000,
+     "event": "proposed"
+    },
+    {
+     "at": 1796126400000,
+     "event": "used"
+    },
+    {
+     "at": 1796212800000,
+     "event": "used"
+    }
+   ],
+   "counters": {
+    "uses": 7,
+    "rewinds": 0,
+    "forgiven": 0,
+    "cleanStreak": 7,
+    "streakSince": 1795521600000,
+    "forgivenInStreak": 0,
+    "coolUntilClean": 0,
+    "lastUseFlagged": false
+   },
+   "expect": {
+    "from": 1,
+    "to": 2,
+    "title": "Let the agent edit files in Notes, asking once per task",
+    "because": "Because the last 7 runs went clean: 7 uses since 2026-11-24, no rewinds. Nothing widens until you accept, and it ends on its own.",
+    "what": {
+     "text": "Widen to asks once per task",
+     "sub": "From asks every time"
+    },
+    "where": {
+     "text": "Notes",
+     "sub": "This place only"
+    },
+    "cost": {
+     "text": "Nothing"
+    },
+    "undo": {
+     "text": "Ends 2027-01-03",
+     "sub": "30 days. A rewind shortens it at once."
+    },
+    "acceptLabel": "Widen for 30 days",
+    "offeredAt": 1796385600000,
+    "endsAt": 1798977600000,
+    "counters": {
+     "uses": 7,
+     "rewinds": 0,
+     "forgiven": 0,
+     "cleanStreak": 7,
+     "streakSince": 1795521600000,
+     "forgivenInStreak": 0,
+     "coolUntilClean": 0,
+     "lastUseFlagged": false
+    }
+   }
+  },
+  {
+   "name": "a expired does not reset",
+   "line": {
+    "kind": "edit",
+    "risk": "low",
+    "source": "you",
+    "status": "active",
+    "level": 1,
+    "who": "the agent",
+    "whereLabel": "Notes",
+    "endsAt": null
+   },
+   "history": [
+    {
+     "at": 1795521600000,
+     "event": "used"
+    },
+    {
+     "at": 1795608000000,
+     "event": "used"
+    },
+    {
+     "at": 1795694400000,
+     "event": "used"
+    },
+    {
+     "at": 1795780800000,
+     "event": "used"
+    },
+    {
+     "at": 1795867200000,
+     "event": "used"
+    },
+    {
+     "at": 1796040000000,
+     "event": "expired"
+    },
+    {
+     "at": 1796126400000,
+     "event": "used"
+    },
+    {
+     "at": 1796212800000,
+     "event": "used"
+    }
+   ],
+   "counters": {
+    "uses": 7,
+    "rewinds": 0,
+    "forgiven": 0,
+    "cleanStreak": 7,
+    "streakSince": 1795521600000,
+    "forgivenInStreak": 0,
+    "coolUntilClean": 0,
+    "lastUseFlagged": false
+   },
+   "expect": {
+    "from": 1,
+    "to": 2,
+    "title": "Let the agent edit files in Notes, asking once per task",
+    "because": "Because the last 7 runs went clean: 7 uses since 2026-11-24, no rewinds. Nothing widens until you accept, and it ends on its own.",
+    "what": {
+     "text": "Widen to asks once per task",
+     "sub": "From asks every time"
+    },
+    "where": {
+     "text": "Notes",
+     "sub": "This place only"
+    },
+    "cost": {
+     "text": "Nothing"
+    },
+    "undo": {
+     "text": "Ends 2027-01-03",
+     "sub": "30 days. A rewind shortens it at once."
+    },
+    "acceptLabel": "Widen for 30 days",
+    "offeredAt": 1796385600000,
+    "endsAt": 1798977600000,
+    "counters": {
+     "uses": 7,
+     "rewinds": 0,
+     "forgiven": 0,
+     "cleanStreak": 7,
+     "streakSince": 1795521600000,
+     "forgivenInStreak": 0,
+     "coolUntilClean": 0,
+     "lastUseFlagged": false
+    }
+   }
+  },
+  {
+   "name": "a declined does not reset",
+   "line": {
+    "kind": "edit",
+    "risk": "low",
+    "source": "you",
+    "status": "active",
+    "level": 1,
+    "who": "the agent",
+    "whereLabel": "Notes",
+    "endsAt": null
+   },
+   "history": [
+    {
+     "at": 1795521600000,
+     "event": "used"
+    },
+    {
+     "at": 1795608000000,
+     "event": "used"
+    },
+    {
+     "at": 1795694400000,
+     "event": "used"
+    },
+    {
+     "at": 1795780800000,
+     "event": "used"
+    },
+    {
+     "at": 1795867200000,
+     "event": "used"
+    },
+    {
+     "at": 1796040000000,
+     "event": "declined"
+    },
+    {
+     "at": 1796126400000,
+     "event": "used"
+    },
+    {
+     "at": 1796212800000,
+     "event": "used"
+    }
+   ],
+   "counters": {
+    "uses": 7,
+    "rewinds": 0,
+    "forgiven": 0,
+    "cleanStreak": 7,
+    "streakSince": 1795521600000,
+    "forgivenInStreak": 0,
+    "coolUntilClean": 1,
+    "lastUseFlagged": false
+   },
+   "expect": null
+  },
+  {
+   "name": "a shortened does not reset",
+   "line": {
+    "kind": "edit",
+    "risk": "low",
+    "source": "you",
+    "status": "active",
+    "level": 1,
+    "who": "the agent",
+    "whereLabel": "Notes",
+    "endsAt": null
+   },
+   "history": [
+    {
+     "at": 1795521600000,
+     "event": "used"
+    },
+    {
+     "at": 1795608000000,
+     "event": "used"
+    },
+    {
+     "at": 1795694400000,
+     "event": "used"
+    },
+    {
+     "at": 1795780800000,
+     "event": "used"
+    },
+    {
+     "at": 1795867200000,
+     "event": "used"
+    },
+    {
+     "at": 1796040000000,
+     "event": "shortened"
+    },
+    {
+     "at": 1796126400000,
+     "event": "used"
+    },
+    {
+     "at": 1796212800000,
+     "event": "used"
+    }
+   ],
+   "counters": {
+    "uses": 7,
+    "rewinds": 0,
+    "forgiven": 0,
+    "cleanStreak": 7,
+    "streakSince": 1795521600000,
+    "forgivenInStreak": 0,
+    "coolUntilClean": 0,
+    "lastUseFlagged": false
+   },
+   "expect": {
+    "from": 1,
+    "to": 2,
+    "title": "Let the agent edit files in Notes, asking once per task",
+    "because": "Because the last 7 runs went clean: 7 uses since 2026-11-24, no rewinds. Nothing widens until you accept, and it ends on its own.",
+    "what": {
+     "text": "Widen to asks once per task",
+     "sub": "From asks every time"
+    },
+    "where": {
+     "text": "Notes",
+     "sub": "This place only"
+    },
+    "cost": {
+     "text": "Nothing"
+    },
+    "undo": {
+     "text": "Ends 2027-01-03",
+     "sub": "30 days. A rewind shortens it at once."
+    },
+    "acceptLabel": "Widen for 30 days",
+    "offeredAt": 1796385600000,
+    "endsAt": 1798977600000,
+    "counters": {
+     "uses": 7,
+     "rewinds": 0,
+     "forgiven": 0,
+     "cleanStreak": 7,
+     "streakSince": 1795521600000,
+     "forgivenInStreak": 0,
+     "coolUntilClean": 0,
+     "lastUseFlagged": false
+    }
+   }
+  },
+  {
+   "name": "a forgiven rewind counts clean",
+   "line": {
+    "kind": "edit",
+    "risk": "low",
+    "source": "you",
+    "status": "active",
+    "level": 1,
+    "who": "the agent",
+    "whereLabel": "Notes",
+    "endsAt": null
+   },
+   "history": [
+    {
+     "at": 1795521600000,
+     "event": "used"
+    },
+    {
+     "at": 1795608000000,
+     "event": "used"
+    },
+    {
+     "at": 1796040000000,
+     "event": "rewound"
+    },
+    {
+     "at": 1796083200000,
+     "event": "forgiven",
+     "of": 1796040000000
+    },
+    {
+     "at": 1796126400000,
+     "event": "used"
+    },
+    {
+     "at": 1796212800000,
+     "event": "used"
+    },
+    {
+     "at": 1796299200000,
+     "event": "used"
+    }
+   ],
+   "counters": {
+    "uses": 5,
+    "rewinds": 0,
+    "forgiven": 1,
+    "cleanStreak": 5,
+    "streakSince": 1795521600000,
+    "forgivenInStreak": 1,
+    "coolUntilClean": 0,
+    "lastUseFlagged": false
+   },
+   "expect": {
+    "from": 1,
+    "to": 2,
+    "title": "Let the agent edit files in Notes, asking once per task",
+    "because": "Because the last 5 runs went clean: 5 uses since 2026-11-24, one rewind you forgave. Nothing widens until you accept, and it ends on its own.",
+    "what": {
+     "text": "Widen to asks once per task",
+     "sub": "From asks every time"
+    },
+    "where": {
+     "text": "Notes",
+     "sub": "This place only"
+    },
+    "cost": {
+     "text": "Nothing"
+    },
+    "undo": {
+     "text": "Ends 2027-01-03",
+     "sub": "30 days. A rewind shortens it at once."
+    },
+    "acceptLabel": "Widen for 30 days",
+    "offeredAt": 1796385600000,
+    "endsAt": 1798977600000,
+    "counters": {
+     "uses": 5,
+     "rewinds": 0,
+     "forgiven": 1,
+     "cleanStreak": 5,
+     "streakSince": 1795521600000,
+     "forgivenInStreak": 1,
+     "coolUntilClean": 0,
+     "lastUseFlagged": false
+    }
+   }
+  },
+  {
+   "name": "two forgiven rewinds",
+   "line": {
+    "kind": "edit",
+    "risk": "low",
+    "source": "you",
+    "status": "active",
+    "level": 1,
+    "who": "the agent",
+    "whereLabel": "Notes",
+    "endsAt": null
+   },
+   "history": [
+    {
+     "at": 1795521600000,
+     "event": "used"
+    },
+    {
+     "at": 1795608000000,
+     "event": "used"
+    },
+    {
+     "at": 1796040000000,
+     "event": "rewound"
+    },
+    {
+     "at": 1796040000001,
+     "event": "rewound"
+    },
+    {
+     "at": 1796040000002,
+     "event": "forgiven",
+     "of": 1796040000000
+    },
+    {
+     "at": 1796040000003,
+     "event": "forgiven",
+     "of": 1796040000001
+    },
+    {
+     "at": 1796126400000,
+     "event": "used"
+    },
+    {
+     "at": 1796212800000,
+     "event": "used"
+    }
+   ],
+   "counters": {
+    "uses": 4,
+    "rewinds": 0,
+    "forgiven": 2,
+    "cleanStreak": 4,
+    "streakSince": 1795521600000,
+    "forgivenInStreak": 2,
+    "coolUntilClean": 0,
+    "lastUseFlagged": false
+   },
+   "expect": {
+    "from": 1,
+    "to": 2,
+    "title": "Let the agent edit files in Notes, asking once per task",
+    "because": "Because the last 4 runs went clean: 4 uses since 2026-11-24, 2 rewinds you forgave. Nothing widens until you accept, and it ends on its own.",
+    "what": {
+     "text": "Widen to asks once per task",
+     "sub": "From asks every time"
+    },
+    "where": {
+     "text": "Notes",
+     "sub": "This place only"
+    },
+    "cost": {
+     "text": "Nothing"
+    },
+    "undo": {
+     "text": "Ends 2027-01-03",
+     "sub": "30 days. A rewind shortens it at once."
+    },
+    "acceptLabel": "Widen for 30 days",
+    "offeredAt": 1796385600000,
+    "endsAt": 1798977600000,
+    "counters": {
+     "uses": 4,
+     "rewinds": 0,
+     "forgiven": 2,
+     "cleanStreak": 4,
+     "streakSince": 1795521600000,
+     "forgivenInStreak": 2,
+     "coolUntilClean": 0,
+     "lastUseFlagged": false
+    }
+   }
+  },
+  {
+   "name": "Not now waits: 2 clean uses after",
+   "line": {
+    "kind": "edit",
+    "risk": "low",
+    "source": "you",
+    "status": "active",
+    "level": 1,
+    "who": "the agent",
+    "whereLabel": "Notes",
+    "endsAt": null
+   },
+   "history": [
+    {
+     "at": 1795521600000,
+     "event": "used"
+    },
+    {
+     "at": 1795608000000,
+     "event": "used"
+    },
+    {
+     "at": 1795694400000,
+     "event": "used"
+    },
+    {
+     "at": 1795867200000,
+     "event": "declined"
+    },
+    {
+     "at": 1795953600000,
+     "event": "used"
+    },
+    {
+     "at": 1796040000000,
+     "event": "used"
+    }
+   ],
+   "counters": {
+    "uses": 5,
+    "rewinds": 0,
+    "forgiven": 0,
+    "cleanStreak": 5,
+    "streakSince": 1795521600000,
+    "forgivenInStreak": 0,
+    "coolUntilClean": 1,
+    "lastUseFlagged": false
+   },
+   "expect": null
+  },
+  {
+   "name": "Not now waits: 3 clean uses after",
+   "line": {
+    "kind": "edit",
+    "risk": "low",
+    "source": "you",
+    "status": "active",
+    "level": 1,
+    "who": "the agent",
+    "whereLabel": "Notes",
+    "endsAt": null
+   },
+   "history": [
+    {
+     "at": 1795521600000,
+     "event": "used"
+    },
+    {
+     "at": 1795608000000,
+     "event": "used"
+    },
+    {
+     "at": 1795694400000,
+     "event": "used"
+    },
+    {
+     "at": 1795867200000,
+     "event": "declined"
+    },
+    {
+     "at": 1795953600000,
+     "event": "used"
+    },
+    {
+     "at": 1796040000000,
+     "event": "used"
+    },
+    {
+     "at": 1796126400000,
+     "event": "used"
+    }
+   ],
+   "counters": {
+    "uses": 6,
+    "rewinds": 0,
+    "forgiven": 0,
+    "cleanStreak": 6,
+    "streakSince": 1795521600000,
+    "forgivenInStreak": 0,
+    "coolUntilClean": 0,
+    "lastUseFlagged": false
+   },
+   "expect": {
+    "from": 1,
+    "to": 2,
+    "title": "Let the agent edit files in Notes, asking once per task",
+    "because": "Because the last 6 runs went clean: 6 uses since 2026-11-24, no rewinds. Nothing widens until you accept, and it ends on its own.",
+    "what": {
+     "text": "Widen to asks once per task",
+     "sub": "From asks every time"
+    },
+    "where": {
+     "text": "Notes",
+     "sub": "This place only"
+    },
+    "cost": {
+     "text": "Nothing"
+    },
+    "undo": {
+     "text": "Ends 2027-01-03",
+     "sub": "30 days. A rewind shortens it at once."
+    },
+    "acceptLabel": "Widen for 30 days",
+    "offeredAt": 1796385600000,
+    "endsAt": 1798977600000,
+    "counters": {
+     "uses": 6,
+     "rewinds": 0,
+     "forgiven": 0,
+     "cleanStreak": 6,
+     "streakSince": 1795521600000,
+     "forgivenInStreak": 0,
+     "coolUntilClean": 0,
+     "lastUseFlagged": false
+    }
+   }
+  },
+  {
+   "name": "anywhere",
+   "line": {
+    "kind": "edit",
+    "risk": "low",
+    "source": "you",
+    "status": "active",
+    "level": 1,
+    "who": "the agent",
+    "whereLabel": "Anywhere",
+    "endsAt": null
+   },
+   "history": [
+    {
+     "at": 1796126400000,
+     "event": "used"
+    },
+    {
+     "at": 1796212800000,
+     "event": "used"
+    },
+    {
+     "at": 1796299200000,
+     "event": "used"
+    }
+   ],
+   "counters": {
+    "uses": 3,
+    "rewinds": 0,
+    "forgiven": 0,
+    "cleanStreak": 3,
+    "streakSince": 1796126400000,
+    "forgivenInStreak": 0,
+    "coolUntilClean": 0,
+    "lastUseFlagged": false
+   },
+   "expect": {
+    "from": 1,
+    "to": 2,
+    "title": "Let the agent edit files, asking once per task",
+    "because": "Because the last 3 runs went clean: 3 uses since 2026-12-01, no rewinds. Nothing widens until you accept, and it ends on its own.",
+    "what": {
+     "text": "Widen to asks once per task",
+     "sub": "From asks every time"
+    },
+    "where": {
+     "text": "Anywhere"
+    },
+    "cost": {
+     "text": "Nothing"
+    },
+    "undo": {
+     "text": "Ends 2027-01-03",
+     "sub": "30 days. A rewind shortens it at once."
+    },
+    "acceptLabel": "Widen for 30 days",
+    "offeredAt": 1796385600000,
+    "endsAt": 1798977600000,
+    "counters": {
+     "uses": 3,
+     "rewinds": 0,
+     "forgiven": 0,
+     "cleanStreak": 3,
+     "streakSince": 1796126400000,
+     "forgivenInStreak": 0,
+     "coolUntilClean": 0,
+     "lastUseFlagged": false
+    }
+   }
+  },
+  {
+   "name": "no place",
+   "line": {
+    "kind": "edit",
+    "risk": "low",
+    "source": "you",
+    "status": "active",
+    "level": 1,
+    "who": "the agent",
+    "whereLabel": "",
+    "endsAt": null
+   },
+   "history": [
+    {
+     "at": 1796126400000,
+     "event": "used"
+    },
+    {
+     "at": 1796212800000,
+     "event": "used"
+    },
+    {
+     "at": 1796299200000,
+     "event": "used"
+    }
+   ],
+   "counters": {
+    "uses": 3,
+    "rewinds": 0,
+    "forgiven": 0,
+    "cleanStreak": 3,
+    "streakSince": 1796126400000,
+    "forgivenInStreak": 0,
+    "coolUntilClean": 0,
+    "lastUseFlagged": false
+   },
+   "expect": {
+    "from": 1,
+    "to": 2,
+    "title": "Let the agent edit files, asking once per task",
+    "because": "Because the last 3 runs went clean: 3 uses since 2026-12-01, no rewinds. Nothing widens until you accept, and it ends on its own.",
+    "what": {
+     "text": "Widen to asks once per task",
+     "sub": "From asks every time"
+    },
+    "where": {
+     "text": "Anywhere"
+    },
+    "cost": {
+     "text": "Nothing"
+    },
+    "undo": {
+     "text": "Ends 2027-01-03",
+     "sub": "30 days. A rewind shortens it at once."
+    },
+    "acceptLabel": "Widen for 30 days",
+    "offeredAt": 1796385600000,
+    "endsAt": 1798977600000,
+    "counters": {
+     "uses": 3,
+     "rewinds": 0,
+     "forgiven": 0,
+     "cleanStreak": 3,
+     "streakSince": 1796126400000,
+     "forgivenInStreak": 0,
+     "coolUntilClean": 0,
+     "lastUseFlagged": false
+    }
+   }
+  },
+  {
+   "name": "a long place at level 2",
+   "line": {
+    "kind": "edit",
+    "risk": "low",
+    "source": "you",
+    "status": "active",
+    "level": 2,
+    "who": "the agent",
+    "whereLabel": "~/Projects/mini-docs",
+    "endsAt": 1798113600000
+   },
+   "history": [
+    {
+     "at": 1795608000000,
+     "event": "used"
+    },
+    {
+     "at": 1795694400000,
+     "event": "used"
+    },
+    {
+     "at": 1795780800000,
+     "event": "used"
+    },
+    {
+     "at": 1795867200000,
+     "event": "used"
+    },
+    {
+     "at": 1795953600000,
+     "event": "used"
+    },
+    {
+     "at": 1796040000000,
+     "event": "used"
+    },
+    {
+     "at": 1796126400000,
+     "event": "used"
+    },
+    {
+     "at": 1796212800000,
+     "event": "used"
+    },
+    {
+     "at": 1796299200000,
+     "event": "used"
+    }
+   ],
+   "counters": {
+    "uses": 9,
+    "rewinds": 0,
+    "forgiven": 0,
+    "cleanStreak": 9,
+    "streakSince": 1795608000000,
+    "forgivenInStreak": 0,
+    "coolUntilClean": 0,
+    "lastUseFlagged": false
+   },
+   "expect": {
+    "from": 2,
+    "to": 3,
+    "title": "Let the agent edit files in ~/Projects/mini-docs without asking",
+    "because": "Because the last 9 runs went clean: 9 uses since 2026-11-25, no rewinds. Nothing widens until you accept, and it ends on its own.",
+    "what": {
+     "text": "Widen to runs without asking",
+     "sub": "From asks once per task"
+    },
+    "where": {
+     "text": "~/Projects/mini-docs",
+     "sub": "This place only"
+    },
+    "cost": {
+     "text": "Nothing"
+    },
+    "undo": {
+     "text": "Ends 2027-01-03",
+     "sub": "30 days. A rewind shortens it at once."
+    },
+    "acceptLabel": "Widen for 30 days",
+    "offeredAt": 1796385600000,
+    "endsAt": 1798977600000,
+    "counters": {
+     "uses": 9,
+     "rewinds": 0,
+     "forgiven": 0,
+     "cleanStreak": 9,
+     "streakSince": 1795608000000,
+     "forgivenInStreak": 0,
+     "coolUntilClean": 0,
+     "lastUseFlagged": false
+    }
+   }
+  },
+  {
+   "name": "one use only",
+   "line": {
+    "kind": "edit",
+    "risk": "low",
+    "source": "you",
+    "status": "active",
+    "level": 1,
+    "who": "the agent",
+    "whereLabel": "Notes",
+    "endsAt": null
+   },
+   "history": [
+    {
+     "at": 1796299200000,
+     "event": "used"
+    }
+   ],
+   "counters": {
+    "uses": 1,
+    "rewinds": 0,
+    "forgiven": 0,
+    "cleanStreak": 1,
+    "streakSince": 1796299200000,
+    "forgivenInStreak": 0,
+    "coolUntilClean": 0,
+    "lastUseFlagged": false
+   },
+   "expect": null
+  },
+  {
+   "name": "no history",
+   "line": {
+    "kind": "edit",
+    "risk": "low",
+    "source": "you",
+    "status": "active",
+    "level": 1,
+    "who": "the agent",
+    "whereLabel": "Notes",
+    "endsAt": null
+   },
+   "history": [],
+   "counters": {
+    "uses": 0,
+    "rewinds": 0,
+    "forgiven": 0,
+    "cleanStreak": 0,
+    "streakSince": null,
+    "forgivenInStreak": 0,
+    "coolUntilClean": 0,
+    "lastUseFlagged": false
+   },
+   "expect": null
+  },
+  {
+   "name": "Claude Code as who",
+   "line": {
+    "kind": "guest",
+    "risk": "low",
+    "source": "you",
+    "status": "active",
+    "level": 2,
+    "who": "Claude Code",
+    "whereLabel": "Notes",
+    "endsAt": 1796472000000
+   },
+   "history": [
+    {
+     "at": 1795694400000,
+     "event": "used"
+    },
+    {
+     "at": 1795780800000,
+     "event": "used"
+    },
+    {
+     "at": 1795867200000,
+     "event": "used"
+    },
+    {
+     "at": 1795953600000,
+     "event": "used"
+    },
+    {
+     "at": 1796040000000,
+     "event": "used"
+    },
+    {
+     "at": 1796126400000,
+     "event": "used"
+    },
+    {
+     "at": 1796212800000,
+     "event": "used"
+    },
+    {
+     "at": 1796299200000,
+     "event": "used"
+    }
+   ],
+   "counters": {
+    "uses": 8,
+    "rewinds": 0,
+    "forgiven": 0,
+    "cleanStreak": 8,
+    "streakSince": 1795694400000,
+    "forgivenInStreak": 0,
+    "coolUntilClean": 0,
+    "lastUseFlagged": false
+   },
+   "expect": {
+    "from": 2,
+    "to": 3,
+    "title": "Let Claude Code work in the pane in Notes without asking",
+    "because": "Because the last 8 runs went clean: 8 uses since 2026-11-26, no rewinds. Nothing widens until you accept, and it ends on its own.",
+    "what": {
+     "text": "Widen to runs without asking",
+     "sub": "From asks once per task"
+    },
+    "where": {
+     "text": "Notes",
+     "sub": "This place only"
+    },
+    "cost": {
+     "text": "Nothing"
+    },
+    "undo": {
+     "text": "Ends 2027-01-03",
+     "sub": "30 days. A rewind shortens it at once."
+    },
+    "acceptLabel": "Widen for 30 days",
+    "offeredAt": 1796385600000,
+    "endsAt": 1798977600000,
+    "counters": {
+     "uses": 8,
+     "rewinds": 0,
+     "forgiven": 0,
+     "cleanStreak": 8,
+     "streakSince": 1795694400000,
+     "forgivenInStreak": 0,
+     "coolUntilClean": 0,
+     "lastUseFlagged": false
+    }
+   }
+  },
+  {
+   "name": "out of order history",
+   "line": {
+    "kind": "edit",
+    "risk": "low",
+    "source": "you",
+    "status": "active",
+    "level": 1,
+    "who": "the agent",
+    "whereLabel": "Notes",
+    "endsAt": null
+   },
+   "history": [
+    {
+     "at": 1796299200000,
+     "event": "used"
+    },
+    {
+     "at": 1796212800000,
+     "event": "used"
+    },
+    {
+     "at": 1796126400000,
+     "event": "used"
+    },
+    {
+     "at": 1796040000000,
+     "event": "used"
+    }
+   ],
+   "counters": {
+    "uses": 4,
+    "rewinds": 0,
+    "forgiven": 0,
+    "cleanStreak": 4,
+    "streakSince": 1796040000000,
+    "forgivenInStreak": 0,
+    "coolUntilClean": 0,
+    "lastUseFlagged": false
+   },
+   "expect": {
+    "from": 1,
+    "to": 2,
+    "title": "Let the agent edit files in Notes, asking once per task",
+    "because": "Because the last 4 runs went clean: 4 uses since 2026-11-30, no rewinds. Nothing widens until you accept, and it ends on its own.",
+    "what": {
+     "text": "Widen to asks once per task",
+     "sub": "From asks every time"
+    },
+    "where": {
+     "text": "Notes",
+     "sub": "This place only"
+    },
+    "cost": {
+     "text": "Nothing"
+    },
+    "undo": {
+     "text": "Ends 2027-01-03",
+     "sub": "30 days. A rewind shortens it at once."
+    },
+    "acceptLabel": "Widen for 30 days",
+    "offeredAt": 1796385600000,
+    "endsAt": 1798977600000,
+    "counters": {
+     "uses": 4,
+     "rewinds": 0,
+     "forgiven": 0,
+     "cleanStreak": 4,
+     "streakSince": 1796040000000,
+     "forgivenInStreak": 0,
+     "coolUntilClean": 0,
+     "lastUseFlagged": false
+    }
+   }
+  }
+ ]
+}

@@ -1,6 +1,7 @@
 // The two halves of the glance relay that run in the main shell and need no signals: sending the model out without flooding the
 // desktop, and doing what a presenter (menu bar popover, notch island) said the person pressed. glanceBoot.ts connects them to state.
 import { glanceAllows, parseGlanceAct, type GlanceModel, type GlanceTarget } from "./glanceModel";
+import { refusalWords } from "./refusalWords";
 
 /** A burst of changes (an activity ticking, several requests arriving) becomes one message. A timer, not a frame: the main window may be hidden. */
 export const GLANCE_PUBLISH_MS = 100;
@@ -57,6 +58,8 @@ export async function performGlanceAct(model: GlanceModel, raw: unknown, env: Gl
     }
     return { ok: true };
   } catch (e) {
-    return { ok: false, message: e instanceof Error && e.message ? e.message.slice(0, 200) : "That did not work" };
+    // A decision the host refused is said in the card's own plain words (TRUST-HOST.md "Decide"); the row keeps Allow and Deny.
+    const plain = (x: unknown) => (x instanceof Error && x.message ? x.message : "That did not work");
+    return { ok: false, message: (act.kind === "decide" ? refusalWords(e, plain) : plain(e)).slice(0, 200) };
   }
 }

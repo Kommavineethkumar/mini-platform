@@ -89,6 +89,14 @@ describe("doing what a presenter asked", () => {
     expect(await performGlanceAct(model(1), { kind: "decide", id: "r0", decision: "deny" }, e)).toEqual({ ok: false, message: "Request expired" });
   });
 
+  it("says a refused decide in plain words, not the host's error text (TRUST-HOST.md Decide)", async () => {
+    const refusal = (reason: string) => Object.assign(new Error(`invalid_input: ${reason}`), { detail: { reason } });
+    const said = async (reason: string) => (await performGlanceAct(model(1), { kind: "decide", id: "r0", decision: "allow" }, env({ decide: vi.fn(async () => { throw refusal(reason); }) }))).message;
+    expect(await said("stained")).toBe("This has text from other sites, so it can only be allowed once.");
+    expect(await said("blocked")).toBe("Mini won't let anything spend without a stated amount. This can only be declined.");
+    expect(await said("not_a_reason")).toBe("invalid_input: not_a_reason");
+  });
+
   it("reports an activity press the app no longer takes", async () => {
     const m = model(0, { activities: [{ key: "app/a", id: "a", appId: "app", appName: "App", kind: "progress", title: "T", actions: [{ id: "stop", label: "Stop" }] } as never] });
     expect(await performGlanceAct(m, { kind: "activity", key: "app/a", action: "stop" }, env({ routeActivity: () => "ignored" }))).toEqual({ ok: false, message: "No longer available" });

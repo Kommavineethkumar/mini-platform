@@ -82,7 +82,7 @@ export function summary(lines: TrustLine[], now: number): string {
 /** The words for a line's end, spoken as a date and a duration where there is one (spec 5.5 rule 8). */
 export function endText(l: TrustLine, now: number): string {
   if (l.locked) return "Until your organisation changes it";
-  if (l.status === "revoked") return l.revokedAt ? `Struck ${agoWords(now - l.revokedAt)}` : "Struck";
+  if (l.status === "revoked") return expiredWhileStruck(l, now) ? "Expired while struck" : l.revokedAt ? `Struck ${agoWords(now - l.revokedAt)}` : "Struck";
   if (isHarnessLine(l)) return "Ends with the conversation";
   if (l.endsWith === "task" && (l.expiresAt === null || l.expiresAt > now)) return "Ends with the task";
   if (l.expiresAt === null) return l.legacy ? "Made before yeses had an end date" : "No end date shown";
@@ -260,4 +260,169 @@ export function mismatchSentence(e: unknown): string | undefined {
   if (!d || typeof d !== "object") return undefined;
   const { reason, sentence } = d as { reason?: unknown; sentence?: unknown };
   return reason === "confirm_mismatch" && typeof sentence === "string" && sentence.trim() ? sentence.trim() : undefined;
+}
+
+// ---------------------------------------------------------------- the row menu (spec 6.11): Renew, Disconnect, Details
+
+/** A rule's line as the ledger's own: the read model's, for the person or for guests, not locked. */
+const ownRuleLine = (l: TrustLine): boolean =>
+  !!l.fromHost && l.ref.store === "rule" && (l.source === "you" || l.source === "guest") && !l.locked && l.decision === "allow"
+  && (l.who.kind === "agent" || l.who.kind === "external");
+
+/** A struck line whose end passed while it was struck (spec 6.6): it can't be restored, only renewed. */
+export const expiredWhileStruck = (l: TrustLine, now: number): boolean => l.status === "revoked" && l.expiresAt !== null && l.expiresAt <= now;
+
+/**
+ * How a line is renewed (spec 6.4, 6.6, 6.11), or `undefined` when it can't be:
+ * - `ledger`: the line is made again in the ledger's sheet, filled in with the same who, action, place, kind and risk and the
+ *   risk's default end, with the host's sentence typed back (`POST /api/v1/trust/lines`). A renewal is never a one-click extend.
+ * - `rule`: a line kept to one workspace or project. The ledger's lines have no such scope, so it is made again through the
+ *   rules API with the same scope and the risk's default end, after one confirm. Only for kinds and risks that need no ledger.
+ * Offered for a line that ends within 3 days, and for one that ended while it was struck.
+ */
+export function renewWay(l: TrustLine, now: number): "ledger" | "rule" | undefined {
+  if (!ownRuleLine(l) || !(l.status === "expiring" || expiredWhileStruck(l, now))) return undefined;
+  if (!LINE_KINDS.includes(l.kind)) return undefined;
+  const scoped = !!l.scope && l.scope.kind !== "everywhere";
+  if (!scoped) return "ledger";
+  return EXACT_KINDS.includes(l.kind) || lineRisk(l.kind, l.risk ?? "medium") === "high" ? undefined : "rule";
+}
+
+/** Whether a live yes already covers the same who, action and place: a struck line that was renewed needs no second Renew. */
+export const hasLiveTwin = (l: TrustLine, lines: readonly TrustLine[]): boolean =>
+  lines.some((x) => x !== l && x.status !== "revoked" && x.decision === "allow" && x.who.kind === l.who.kind && x.action === l.action && x.where === l.where);
+
+/** Whether a line made from the renew sheet is the line it renews (the person may have changed the sheet). */
+export const sameLine = (l: TrustLine, d: { who: string; action: string; where: string }): boolean =>
+  (l.who.kind === "external" ? "external" : "agent") === d.who && l.action === d.action && (l.where || "*") === (d.where || "*");
+
+/** The ledger's sheet filled in for a renewal: the same line, with the risk's default end. */
+export function renewForm(l: TrustLine): LineForm {
+  const cap = l.constraints?.amountMax;
+  return {
+    who: l.who.kind === "external" ? "external" : "agent",
+    action: l.action, where: l.where === "*" ? "" : l.where, kind: l.kind, risk: l.risk ?? "medium",
+    amount: cap ? String(cap.value) : "", currency: cap?.currency ?? "",
+  };
+}
+
+/** The days a renewed line lasts: the risk's default end (high 7, medium 30, low 90). */
+export const renewDays = (l: TrustLine): number => {
+  const d = lineEnds(lineRisk(l.kind, l.risk ?? "medium")).defaultEnd;
+  return d === "never" ? 90 : d;
+};
+
+/** The rule the rules API makes for a scoped renewal: the same who, action, place and scope, ending in `days`. */
+export function renewRuleBody(l: TrustLine, rule: Rule | undefined, days: number, now: number): Omit<Rule, "id" | "createdAt" | "source"> {
+  const scope = rule?.scope ?? (l.scope?.id && (l.scope.kind === "workspace" || l.scope.kind === "project") ? { kind: l.scope.kind, id: l.scope.id } : undefined);
+  return {
+    actorKind: rule?.actorKind ?? (l.who.kind === "external" ? "external" : "agent"),
+    actionPattern: rule?.actionPattern ?? l.action, where: rule?.where || l.where || "*", decision: "allow",
+    ...(scope ? { scope } : {}), expiresAt: now + days * DAY,
+  };
+}
+
+/** The agent Disconnect ends (spec 6.5 "guest"): an external agent the line names. Lines for every external agent name none. */
+export function disconnectTarget(l: TrustLine): { id: string; name: string } | undefined {
+  if (l.who.kind !== "external" || !l.who.id || l.locked) return undefined;
+  return { id: l.who.id, name: l.who.name };
+}
+
+const dayWords = (ms: number) => new Date(ms).toLocaleDateString([], { day: "numeric", month: "long", year: "numeric" });
+
+/** Details of a line (spec 6.11): what it covers and where it came from, in words. No inputs and no previews. */
+export function detailRows(l: TrustLine, now: number): [string, string][] {
+  const via = l.givenVia ? VIA_WORD[l.givenVia] ?? l.givenVia : undefined;
+  const rows: [string, string][] = [
+    ["Action", l.action],
+    ["Kind", KIND_TITLE[l.kind]],
+    ...(l.risk ? [["Risk", `${l.risk.charAt(0).toUpperCase()}${l.risk.slice(1)}`] as [string, string]] : []),
+    ["Place", l.whereLabel],
+    ...(l.scope ? [["Applies in", l.scope.label] as [string, string]] : []),
+    ["Given", `${dayWords(l.givenAt)}${via ? `, ${via}` : ""}`],
+    ["Used", l.uses ? `${l.uses} ${l.uses === 1 ? "time" : "times"}${l.lastUsedAt ? `, last on ${dayWords(l.lastUsedAt)}` : ""}` : "Not yet"],
+    ["Ends", expiredWhileStruck(l, now) ? "Expired while struck" : endText(l, now)],
+  ];
+  const cap = l.constraints?.amountMax;
+  if (cap) rows.push(["Most per payment", `${cap.value.toFixed(2)} ${cap.currency}`]);
+  return rows;
+}
+
+const VIA_WORD: Record<string, string> = {
+  main: "from the main window", island: "from the island", menubar: "from the menu bar", phone: "from your phone", portal: "from the portal", settings: "in Settings",
+};
+
+// ---------------------------------------------------------------- Export (spec 6.10)
+
+export const EXPORT_FORMAT = "mini-trust.v1";
+
+/** One exported line: what it covers, who it is for and when it ends. Never inputs, previews, request ids or secrets. */
+export interface ExportLine {
+  id: string; sentence: string; source: TrustLine["source"]; decision: TrustLine["decision"]; who: { kind: string; name: string };
+  kind: ActionKind; action: string; where: string; whereLabel: string; scope?: string; risk?: Risk;
+  givenAt: number; givenVia?: string; expiresAt: number | null; endsWith?: string; legacy?: boolean; status: TrustLine["status"];
+  revokedAt?: number; uses?: number; lastUsedAt?: number; amountMax?: { value: number; currency: string }; lockedBy?: string;
+}
+
+const exportLine = (l: TrustLine): ExportLine => ({
+  id: l.id, sentence: l.sentence, source: l.source, decision: l.decision, who: { kind: l.who.kind, name: l.who.name },
+  kind: l.kind, action: l.action, where: l.where, whereLabel: l.whereLabel,
+  ...(l.scope ? { scope: l.scope.label } : {}), ...(l.risk ? { risk: l.risk } : {}),
+  givenAt: l.givenAt, ...(l.givenVia ? { givenVia: l.givenVia } : {}), expiresAt: l.expiresAt,
+  ...(l.endsWith ? { endsWith: l.endsWith } : {}), ...(l.legacy ? { legacy: true } : {}), status: l.status,
+  ...(l.revokedAt ? { revokedAt: l.revokedAt } : {}), ...(l.uses !== undefined ? { uses: l.uses } : {}), ...(l.lastUsedAt ? { lastUsedAt: l.lastUsedAt } : {}),
+  ...(l.constraints?.amountMax ? { amountMax: { ...l.constraints.amountMax } } : {}), ...(l.locked ? { lockedBy: l.locked.orgName } : {}),
+});
+
+/** The `mini-trust.v1` file of the lines on screen (spec 6.10), as JSON. */
+export function exportJson(lines: TrustLine[], now: number): string {
+  return JSON.stringify({ format: EXPORT_FORMAT, exportedAt: new Date(now).toISOString(), lines: lines.map(exportLine) }, null, 2);
+}
+
+const CSV_HEAD = ["Sentence", "Who", "Source", "Kind", "Action", "Place", "Applies in", "Risk", "Given", "Ends", "Status", "Uses", "Last used"];
+const iso = (ms: number | null | undefined) => (typeof ms === "number" ? new Date(ms).toISOString() : "");
+/** One CSV cell: quoted, and a cell a spreadsheet would read as a formula starts with a quote mark instead. */
+const cell = (v: string | number | undefined): string => {
+  let s = v === undefined ? "" : String(v);
+  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  return `"${s.replace(/"/g, '""')}"`;
+};
+
+/** The same lines as CSV, one row each, with a header row. */
+export function exportCsv(lines: TrustLine[]): string {
+  const rows = lines.map((l) => [
+    l.sentence, l.who.name, l.source, l.kind, l.action, l.whereLabel, l.scope?.label, l.risk, iso(l.givenAt),
+    l.expiresAt === null ? (l.endsWith ?? "") : iso(l.expiresAt), l.status, l.uses, iso(l.lastUsedAt),
+  ].map(cell).join(","));
+  return `${[CSV_HEAD.map(cell).join(","), ...rows].join("\r\n")}\r\n`;
+}
+
+/** The file name for an export made on `now`'s day: `mini-trust-2026-12-09.json`. */
+export const exportName = (now: number, ext: "json" | "csv"): string => `mini-trust-${new Date(now).toISOString().slice(0, 10)}.${ext}`;
+
+// ---------------------------------------------------------------- Legacy yeses (spec 6.11 "Never", step 13)
+
+/** Days a legacy yes gets when the person keeps it (spec 6.11: "Keep 30 days", "Set all to 30 days"). */
+export const LEGACY_KEEP_DAYS = 30;
+
+/** A local yes made before yeses had an end, as the read model marks it. Nothing changes it until the person acts. */
+export const isLegacyLine = (l: TrustLine): boolean =>
+  !!l.fromHost && !!l.legacy && l.ref.store === "rule" && l.decision === "allow" && !l.locked && l.status !== "revoked" && l.expiresAt === null;
+
+/**
+ * The rule that replaces a legacy yes the person keeps: the same who, action, place, scope and decision, ending in 30 days. The
+ * host can't add an end to a rule in place (`PATCH /api/v1/rules` takes no `expiresAt`), so the shell makes this rule and then
+ * removes the old one. Built from the host's rule when the shell has it, else from the line.
+ */
+export function keepBody(l: TrustLine, rule: Rule | undefined, now: number): Omit<Rule, "id" | "createdAt" | "source"> {
+  const actorKind = rule?.actorKind ?? (["agent", "external", "user", "any"].includes(l.who.kind) ? l.who.kind as Rule["actorKind"] : "agent");
+  return { ...renewRuleBody(l, rule, LEGACY_KEEP_DAYS, now), actorKind };
+}
+
+/** What keeping legacy yeses announces: how many, and the day they now end. */
+export function keptMessage(done: number, total: number, now: number): string {
+  const end = dayWords(now + LEGACY_KEEP_DAYS * DAY);
+  const yeses = (n: number) => `${n} ${n === 1 ? "yes" : "yeses"}`;
+  if (done === total) return `Kept ${yeses(done)} for ${LEGACY_KEEP_DAYS} days. ${done === 1 ? "It ends" : "They end"} on ${end}.`;
+  return `Kept ${done} of ${yeses(total)} for ${LEGACY_KEEP_DAYS} days. The rest still have no end.`;
 }

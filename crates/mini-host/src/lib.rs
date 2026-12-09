@@ -77,6 +77,7 @@ pub mod skills;
 pub mod state;
 pub mod surfaces; // AK7: the person's surface picker, status data, surface tokens
 pub mod trust; // Trust ledger: read model, revoke and restore (TRUST-HOST.md)
+pub mod leash; // Trust: earned leash, proposals on top of the ledger (TRUST-SPEC.md 6.12)
 pub mod trust_model; // Trust: kind, risk and how long a yes lasts
 pub mod sysread; // AK7b: `system.read`
 pub mod updates;
@@ -368,6 +369,13 @@ impl HostBuilder {
         state.acp_sessions.harness().on_change(move |line| {
             if let Some(state) = me.upgrade() {
                 state.emit(mini_contract::Event::new("trust.changed", serde_json::json!({ "line": line })));
+            }
+        });
+        // A harness line ended with its agent's process: an activity row `trust.ended` (TRUST-SPEC.md 6.7).
+        let me = Arc::downgrade(&state);
+        state.acp_sessions.harness().on_ended(move |line| {
+            if let Some(state) = me.upgrade() {
+                crate::trust::harness_ended(&state, line);
             }
         });
         schedule_cap.bind(&state);

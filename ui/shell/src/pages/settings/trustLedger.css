@@ -2,7 +2,8 @@
 .tl-bar { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; padding: var(--sp-2) 0; }
 .tl-bar > :nth-child(2) { flex: 1; min-width: 160px; }
 .tl-summary { font-size: var(--fs-sm); padding-bottom: var(--sp-2); }
-.tl-banner { font-size: var(--fs-sm); padding: var(--sp-15) var(--sp-25); border-radius: var(--r-md); background: var(--warn-wash); color: var(--warn-ink); margin-bottom: var(--sp-2); }
+.tl-banner { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); padding: var(--sp-15) var(--sp-25); border-radius: var(--r-md); background: var(--warn-wash); color: var(--warn-ink); margin-bottom: var(--sp-2); }
+.tl-banner > span { flex: 1; min-width: 200px; }
 .tl-groups { display: flex; flex-direction: column; gap: var(--sp-3); padding-bottom: var(--sp-2); }
 .tl-who { margin: 0 0 var(--sp-15); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
 .tl-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-15); }
@@ -16,7 +17,7 @@
 .tl-chip { font-size: var(--fs-meta); padding: 1px var(--sp-2); border-radius: var(--r-pill); box-shadow: inset 0 0 0 var(--bw) var(--hair); color: var(--muted); }
 .tl-chip.end.expiring, .tl-chip.end.never { background: var(--warn-wash); color: var(--warn-ink); box-shadow: none; }
 .tl-chip.end.expired, .tl-chip.end.revoked { color: var(--muted); }
-.tl-act { flex: none; }
+.tl-act { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-1); }
 .tl-lock { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-meta); color: var(--muted); }
 .tl-said:empty { display: none; }
 /* Add a line (TRUST-SPEC.md 6.8): every field typed out, the sentence typed back. */
@@ -39,3 +40,9 @@
 /* The static Pi row: nothing to strike. */
 .tl-static { padding-bottom: var(--sp-2); }
 .tl-row.static { background: var(--fill); box-shadow: none; }
+/* The row menu (TRUST-SPEC.md 6.11): a scoped renewal waits for one confirm; Details opens under the sentence. */
+.tl-renew { display: flex; flex-wrap: wrap; gap: var(--sp-1); justify-content: flex-end; }
+.tl-details { display: grid; grid-template-columns: max-content 1fr; gap: var(--sp-05) var(--sp-25); margin: var(--sp-1) 0 0; font-size: var(--fs-meta); }
+.tl-details > div { display: contents; }
+.tl-details dt { color: var(--muted); }
+.tl-details dd { margin: 0; overflow-wrap: anywhere; }

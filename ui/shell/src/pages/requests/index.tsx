@@ -11,6 +11,8 @@ import { pendingRequests } from "../../state";
 import { connection } from "../../state/store";
 import { visibleInterval } from "../../state/visibleInterval";
 import { orgName } from "../common/scopes";
+import { decideRefusal, type DecideRefusal } from "../../state/trustModel";
+import { narrowDecisions } from "../../state/refusalWords";
 import { ErrorState, Loading, Page } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { KIND_META, PASSWORD_NOTE, QUESTION_TEXT_MAX, RISK_META, answerText, buildAnswer, buildLimits, chain, decidable, decidedGroups, decisionsFor, routeRequestId, detailView, looksSecret, questionOf, rowTitle, siteOf, statusPill, taskSite, waiting, type LimitChoice } from "./logic";
@@ -119,8 +121,16 @@ function Detail({ r, names, now, orgOf, onDecided }: { r: ApprovalRequest; names
   const st = statusPill(r);
   const q = questionOf(r);
 
+  // Decisions the host refused (TRUST-HOST.md "Decide", Part 2): each takes away the buttons it rules out, the latest is said in
+  // plain words above what is left.
+  const [refused, setRefused] = useState<DecideRefusal[]>([]);
   const decide = async (d: ReturnType<typeof decisionsFor>[number]) => {
-    const res = await act.run(() => api.decide(r.id, d.decision, d.decision === "deny" ? undefined : buildLimits(limits)));
+    let no: DecideRefusal | undefined;
+    const res = await act.run(async () => {
+      try { return await api.decide(r.id, d.decision, d.decision === "deny" ? undefined : buildLimits(limits)); }
+      catch (e) { no = decideRefusal(e); if (!no) throw e; return undefined; }
+    });
+    if (no) { const said = no; setRefused((x) => [...x, said]); return; }
     if (res) onDecided(d.decision === "deny" ? "Denied" : d.decision === "allow_always" ? "Allowed, and a rule was added" : d.decision === "allow_task_site" ? `Allowed on ${taskSite(r)} for this task` : d.decision === "allow_task" ? "Allowed for this task" : d.label === "Fill once" ? "Filled once" : "Allowed once");
   };
 
@@ -198,6 +208,7 @@ function Detail({ r, names, now, orgOf, onDecided }: { r: ApprovalRequest; names
             ...(r.limits && Object.keys(r.limits).length ? [["Limits", JSON.stringify(r.limits)] as [string, string]] : []),
           ]} />
         )}
+        {canDecide && refused.length > 0 && <Banner tone="warn" role="status" icon="shield" class="req-refusal">{refused.at(-1)?.text}</Banner>}
         <ErrorNote error={act.error} />
       </div>
 
@@ -205,7 +216,7 @@ function Detail({ r, names, now, orgOf, onDecided }: { r: ApprovalRequest; names
         <div style={{ position: "sticky", bottom: 0, background: "var(--cover)", borderTop: "1px solid var(--hair)", padding: "var(--sp-3) var(--sp-6)", display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
           <span class="muted" style={{ flex: 1, fontSize: "var(--fs-sm)", display: "flex", gap: "var(--sp-15)", alignItems: "center" }}><Icon name="shield" size={13} />Shown by Mini, not the page. Saved to Activity.</span>
           {canDecide && r.kind === "question" ? null : canDecide
-            ? decisionsFor(r.kind, r).map((d) => <Button kind={d.primary ? "primary" : ""} disabled={act.busy} onClick={() => decide(d)}>{d.label}</Button>)
+            ? narrowDecisions(decisionsFor(r.kind, r), refused).map((d) => <Button kind={d.primary ? "primary" : ""} disabled={act.busy} onClick={() => decide(d)}>{d.label}</Button>)
             : <span class="muted" style={{ fontSize: textPx(12.5) }}>{routed ? "An admin decides this one." : "This request expired."}</span>}
         </div>
       )}
