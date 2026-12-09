@@ -10,6 +10,7 @@ import { glanceAudience } from "./glanceSafeStore";
 import { activeWorkspaceId, appById, apps, boot, eventTaps, focused, readSetting, sessions } from "./store";
 import { isLayout, keyOf, type SbEntry, type SidebarLayout } from "./sidebarModel";
 import { visibleInterval } from "./visibleInterval";
+import { labKin } from "./labSignals";
 import { defaultLens, isLens, type Lens } from "./threadModel";
 
 const store = {
@@ -150,6 +151,8 @@ export const entries = computed<SbEntry[]>(() => {
   for (const e0 of [...sidebarEntries.value, ...ptySessions.value]) {
     const app = on.get(e0.appId);
     if (!app?.enabled || h.has(keyOf(e0)) || (only && !only.includes(e0.appId))) continue;
+    // Kin (Labs): rows an app adds only to show what a chat found exist for the kin view, so they wait for the switch.
+    if (!labKin.value && kinOnlyRow(e0)) continue;
     const e = z[keyOf(e0)] ? { ...e0, snoozedUntil: z[keyOf(e0)] } : e0;
     const r = redactSidebarEntry(e, sidebarRowsPrivate(app.manifest), ctx);
     if (r.level !== "hidden" && r.entry) {
@@ -161,6 +164,11 @@ export const entries = computed<SbEntry[]>(() => {
   }
   return out;
 });
+
+/** A row that exists only as a kin link: a found item (id `found:…`) whose links are all `found`. */
+export function kinOnlyRow(e: SbEntry): boolean {
+  return e.id.startsWith("found:") && !!e.from?.length && e.from.every((l) => l.rel === "found");
+}
 
 export function hideOptimistically(e: SbEntry) { hidden.value = new Set([...hidden.value, keyOf(e)]); }
 export function snoozeOptimistically(e: SbEntry, until: number) { snoozed.value = { ...snoozed.value, [keyOf(e)]: until }; }

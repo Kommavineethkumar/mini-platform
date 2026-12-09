@@ -267,19 +267,44 @@ export function clampLimit(v: unknown, def: number, max: number): number {
   return Math.min(max, Math.floor(v));
 }
 
-/** A pinned note as an entry in Mini's sidebar (`shell.sidebar`, kind `item`). Structural type: no imports here. */
-export interface NoteEntry { id: string; kind: "item"; title: string; subtitle?: string; lastActiveAt: number; actions: { id: string; label: string }[] }
+/**
+ * A pinned note as an entry in Mini's sidebar (`shell.sidebar`, kind `item`). `from` is Kin (CONTRACT § 3.4): the notes this
+ * one cites, as `cites` links to their ids in this app. Structural type: no imports here.
+ */
+export interface NoteEntry { id: string; kind: "item"; title: string; subtitle?: string; lastActiveAt: number; actions: { id: string; label: string }[]; from?: { rel: "cites"; id: string }[] }
 
-/** Pinned notes, most recently edited first, at most 50, for the sidebar's "Notes" section. */
+/** Kin links on one entry, at most (the host cuts the rest). */
+export const MAX_CITES = 3;
+
+/**
+ * The notes a note cites, for Kin: each `[[Title]]` it links to (in the order written, code skipped) that resolves to
+ * another note in `among` (as `findNoteByTitle` does), each once, at most `MAX_CITES`. Ids only.
+ */
+export function citesOf(note: Pick<Note, "id" | "text">, among: Note[]): { rel: "cites"; id: string }[] {
+  const out: { rel: "cites"; id: string }[] = [];
+  for (const t of extractWikiLinks(note.text)) {
+    const to = findNoteByTitle(among, t);
+    if (to && to.id !== note.id && !out.some((x) => x.id === to.id)) out.push({ rel: "cites", id: to.id });
+    if (out.length >= MAX_CITES) break;
+  }
+  return out;
+}
+
+/**
+ * Pinned notes, most recently edited first, at most 50, for the sidebar's "Notes" section. Each carries the pinned notes it
+ * cites (`citesOf` among the published ones), so Rooms can show "cites it" and "cited by it". A link to a note that is
+ * not published here is left out: the sidebar could never name it.
+ */
 export function sidebarEntries(notes: Note[]): NoteEntry[] {
-  return notes
-    .filter((n) => n.pinned)
+  const shown = notes
+    .filter((n) => n.pinned && !isTrashed(n))
     .sort((a, b) => b.updatedAt - a.updatedAt)
-    .slice(0, 50)
-    .map((n) => {
-      const sub = previewOf(n.text, 80);
-      return { id: n.id, kind: "item" as const, title: titleOf(n.text), ...(sub ? { subtitle: sub } : {}), lastActiveAt: n.updatedAt, actions: [{ id: "unpin", label: "Unpin" }] };
-    });
+    .slice(0, 50);
+  return shown.map((n) => {
+    const sub = previewOf(n.text, 80);
+    const from = citesOf(n, shown);
+    return { id: n.id, kind: "item" as const, title: titleOf(n.text), ...(sub ? { subtitle: sub } : {}), lastActiveAt: n.updatedAt, actions: [{ id: "unpin", label: "Unpin" }], ...(from.length ? { from } : {}) };
+  });
 }
 
 // ---------------------------------------------------------------- revision history (bounded, per note)
