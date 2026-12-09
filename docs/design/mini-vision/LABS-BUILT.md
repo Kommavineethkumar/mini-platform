@@ -26,6 +26,7 @@ Why these four: they are ranks 1 to 4 of the final top ten (Stain, Visible hands
 | Copy as call | Core setting `labs.copycall` | ⌘K while holding Option | Off: Alt alone may open the native menu on Windows and Linux |
 | Pair | Core setting `labs.pair` | Sidebar: drag an icon onto another icon, a tab onto a tab or onto the Agent; palette: "Restore Pair split" | Off: not yet looked at in a running Mini |
 | Talk and point | Core setting `labs.talkpoint` | Voice, while it listens | Off: needs a check in a running Mini |
+| Reel | Core setting `labs.reel` | ⌘K: the rolling first word (⌥↑ ⌥↓, click or wheel) | Off: the motion has not been seen in a running Mini |
 
 The switches and the page: `ui/shell/src/state/labs.ts`, `ui/shell/src/pages/settings/Labs.tsx`, with Settings search keywords that land on each row.
 
@@ -186,6 +187,14 @@ From a design post ("One agent plans. Four agents build"): a lead agent's plan f
 - "At once 1 2 3 4" on the card saves the app setting `crewConcurrency`. With the lab on, the loop runs at most that many children of one call at once, counting the ones that take turns (`Slots` in `core/subagents.ts`); it only narrows today's limit of 4, never widens it, and with the lab off nothing changes. A change takes effect on the next split.
 - Not built: a "Run again" button (re-sending a turn takes the earlier answer out of the chat), and the card's look in a running Mini.
 
+### Reel (from a reference, not in the hub's queue)
+
+- From a motion post: a search line whose one word rolls like a slot reel to pick where to look, turns into a "Searching…" pill, then lands its finds as cards that each name who they came from.
+- `ui/shell/src/frame/palette/reel.ts` (pure) and `reel.css`: in ⌘K's All scope, a word before the field shows where the search looks (Everywhere, then Tabs, Notes, Files, Chats, Tasks, Recipes, each only when an installed app answers for it), with its neighbours blurred above and below. ⌥↑ / ⌥↓ in the field, a click (Shift+click back) or the scroll wheel roll it, and the new word rolls in from the side it came from.
+- On a stop, only that place's apps are asked (`searchWorkspace(…, kinds)` skips the other sources), a pill says "Searching Notes…" with a spinner and then "3 found in Notes" or "Nothing in Notes", and the finds land one after another as cards, each under its app's icon and name. Apps, actions and views step aside; "Ask the agent" stays. Everywhere is the palette as before, with the pill only while it searches.
+- Reduced motion (Mini's setting or the system's) drops the roll, the pill's entrance and the cards' landing, and slows the spinner.
+- Not built: rolling the word by voice, a stop per app beyond the built-in sources, stacking the cards as a fanned deck.
+
 ## Checked, and not checked
 
 - `pnpm install --frozen-lockfile` and `pnpm typecheck` pass in every package.
@@ -195,4 +204,5 @@ From a design post ("One agent plans. Four agents build"): a lead agent's plan f
 - Round four: `pnpm typecheck` and `lint:style` pass. Shell 3682 pass with the same `storeRemoteLayout.test.ts` failure; Kit 806, Browser 1493 and SDK 1317 pass; Agent 2946 pass with the same `bot-face-sites.test.tsx` failure.
 - Round four (Talk and point): `pnpm typecheck`, `lint:style` and `check:case` pass; Shell tests pass except the same `storeRemoteLayout.test.ts` failure, Voice tests all pass.
 - Crew: agent `pnpm typecheck`, `lint:style` and `check:case` pass; the new tests (`crew.test.ts`, `crew-card.test.tsx`) and the Shell Labs tests pass.
+- Reel: `pnpm typecheck`, `lint:style` and the Biome counts match main; Shell tests pass except the same `storeRemoteLayout.test.ts` failure.
 - Nothing was looked at in a running Mini.

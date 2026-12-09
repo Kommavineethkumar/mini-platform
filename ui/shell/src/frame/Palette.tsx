@@ -14,11 +14,12 @@ import { coerceInput, initialValues, isReady, schemaToFields, type Field, type F
 import { getPages } from "../state/pages";
 import { activeWorkspaceId, agentApp, appById, catalogVersion, contexts, focused, itemTitle, launchable, layout, navigate, openView, paletteOpen, paletteSeed, refreshRequests, reviewRequestId, toast, apps, winH, winW } from "../state/store";
 import { CORE } from "../state/layout";
-import { labBar, labCopyCall } from "../state/labs";
+import { labBar, labCopyCall, labReel } from "../state/labs";
 import { barAnchorPane, paneAnchorRect } from "./Panes";
 import { BAR_OWN_CAP, barPlacement, isOwnItem, leadWithApp, type BarPlacement, type PaletteGroup } from "./palette/bar";
 import { barPreview, readPreviewContext, rowCommand, type BarPreview } from "./palette/preview";
 import { callLine } from "./palette/call";
+import { reelDelay, reelKinds, reelOwner, reelPhase, reelPillText, reelStops, reelWindow, rollReel, type ReelSource, type ReelStop } from "./palette/reel";
 import { shellStageMode } from "../state/stageMode";
 import { isPinned, launcherApps, togglePin } from "../state/launcher";
 import { occlude } from "../state/occlusion";
@@ -46,6 +47,7 @@ import "./palette.css";
 import "./palette/bar.css";
 import "./palette/call.css";
 import "./palette/preview.css";
+import "./palette/reel.css";
 
 type PaletteScope = Scope | "clipboard" | "windows" | "snippets" | "emoji";
 const SCOPES: { value: PaletteScope; label: string }[] = [
@@ -223,9 +225,36 @@ function TilePreview({ op }: { op: TileOp }) {
   );
 }
 
+/** The rolling first word (Labs: Reel): where the search looks, with its neighbours blurred above and below. */
+function ReelWord({ stops, source, dir, onRoll }: { stops: readonly ReelStop[]; source: ReelSource; dir: 1 | -1; onRoll: (dir: 1 | -1) => void }) {
+  const w = reelWindow(stops, source);
+  const wheel = useRef(0);
+  return (
+    <button type="button" class="pal-reel" data-dir={dir > 0 ? "down" : "up"} tabIndex={-1}
+      aria-label={`Look in: ${w.on.label}. Press to roll to the next place; Option Up and Option Down roll it from the search field.`}
+      title="Where to look · ⌥↑ ⌥↓"
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={(e) => onRoll(e.shiftKey ? -1 : 1)}
+      onWheel={(e) => {
+        e.preventDefault();
+        wheel.current += e.deltaY;
+        if (Math.abs(wheel.current) >= 30) { onRoll(wheel.current > 0 ? 1 : -1); wheel.current = 0; }
+      }}>
+      <span class="pal-reel-win" aria-hidden="true">
+        {w.above && <span class="pal-reel-ghost up">{w.above.label}</span>}
+        <span key={w.on.id} class="pal-reel-on"><Icon name={w.on.icon} size={12} />{w.on.label}</span>
+        {w.below && <span class="pal-reel-ghost down">{w.below.label}</span>}
+      </span>
+    </button>
+  );
+}
+
 export function Palette({ standalone = false }: import("preact").RenderableProps<{ standalone?: boolean }>) {
   const [q, setQ] = useState(standalone ? "" : paletteSeed.value);
   const [scope, setScope] = useState<PaletteScope>("all");
+  // Reel (labs.reel): where the search looks, and which way the word last rolled (for its motion).
+  const [reel, setReel] = useState<ReelSource>("everywhere");
+  const [rollDir, setRollDir] = useState<1 | -1>(1);
   const [snippets, setSnippets] = useState<Snippet[]>(readSnippets);
   const [editingSnippet, setEditingSnippet] = useState(false);
   const [snippetTitle, setSnippetTitle] = useState("");
@@ -254,6 +283,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     if (standalone) {
       setQ("");
       setScope("all");
+      setReel("everywhere");
       setSel(0);
       setEditingSnippet(false);
       closeFloatingPalette();
@@ -280,6 +310,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     if (!standalone) return;
     setQ("");
     setScope("all");
+    setReel("everywhere");
     setSel(0);
     setEditingSnippet(false);
     requestAnimationFrame(() => input.current?.focus());
@@ -294,7 +325,12 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
 
   // Other apps' things (P6), a moment after typing stops, from the workspace in front only (P8). Disabled while Mini is locked.
   const ws = activeWorkspaceId.value;
-  const [cross, setCross] = useState<CrossResult & { q: string }>({ q: "", workspace: ws, hits: [], failed: [] });
+  const [cross, setCross] = useState<CrossResult & { q: string; source?: ReelSource }>({ q: "", workspace: ws, hits: [], failed: [] });
+  // Reel: on only in the "All" scope and while Mini is unlocked; a stop whose app has gone reads as Everywhere.
+  const reelOn = labReel.value && scope === "all" && !locked;
+  const stops = useMemo(() => (reelOn ? reelStops(actions) : []), [reelOn, actions]);
+  const source: ReelSource = reelOn && stops.some((st) => st.id === reel) ? reel : "everywhere";
+  const reelFocus = source !== "everywhere";
   useEffect(() => { void loadUsage(); }, []);
   const usage = useMemo(() => usageCounts(usageInfo.value), [usageInfo.value]);
   useEffect(() => {
@@ -302,9 +338,11 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     if (locked || scope !== "all" || query.length < CROSS_MIN_CHARS || !actions.length) { setCross({ q: "", workspace: ws, hits: [], failed: [] }); return; }
     let live = true;
     // An answer for a workspace the person has since left is dropped (here and in `currentHits` below).
-    const t = setTimeout(() => { void searchWorkspace(query, actions, api.invoke, contexts.value?.active).then((r) => { if (live && r.workspace === activeWorkspaceId.value) setCross({ ...r, q: query }); }); }, 180);
+    // On a Reel stop, only that place's apps are asked.
+    const kinds = source !== "everywhere" ? reelKinds(stops, source) : undefined;
+    const t = setTimeout(() => { void searchWorkspace(query, actions, api.invoke, contexts.value?.active, kinds).then((r) => { if (live && r.workspace === activeWorkspaceId.value) setCross({ ...r, q: query, source }); }); }, 180);
     return () => { live = false; clearTimeout(t); };
-  }, [q, scope, actions, locked, ws]);
+  }, [q, scope, actions, locked, ws, source, stops]);
   // Bots' own pictures, once their rows are shown. They are kept while the palette is open (a picture is asked for once, not
   // per keystroke) and forgotten when it closes or the workspace changes.
   useEffect(() => {
@@ -354,6 +392,15 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     const shownCross = !locked && scope === "all" && query.length >= CROSS_MIN_CHARS
       ? currentHits(cross, ws).filter((h) => (APP_SEARCHED.has(h.kind) && cross.q === query) || matches(query, h.title, h.url, h.sub, h.hay))
       : [];
+
+    // Reel on a stop: only what that place found, as cards (and the ask, as ever). An answer for another stop waits.
+    if (reelFocus) {
+      const keep = reelKinds(stops, source);
+      const found = (cross.source ?? "everywhere") === source ? shownCross.filter((h) => !keep || keep.has(h.kind)) : [];
+      const r = crossItems(found);
+      if (query && agent) r.push({ id: "agent:ask", kind: "agent", title: `Ask the agent: "${q.length > 40 ? `${q.slice(0, 40)}…` : q}"`, sub: "agent.session.create.v1", icon: "agent", data: { text: q } });
+      return { items: r, own: undefined, found: found.length };
+    }
 
     let pool = all;
     if (!query) {
@@ -423,14 +470,14 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     const r = [...topItems(calc, linkHits), ...standard, ...rankedExtra, ...crossItems(shownCross)];
     if (scope === "all" && !locked) r.push(...verbItems(query, actions));
     if (q.trim() && agent && scope === "all") r.push({ id: "agent:ask", kind: "agent", title: `Ask the agent: "${q.length > 40 ? q.slice(0, 40) + "…" : q}"`, sub: "agent.session.create.v1", icon: "agent", data: { text: q } });
-    return { items: r, own };
-  }, [all, q, scope, agent, calc, linkHits, cross, ws, usage, actions, snippets, locked, clipEntries, tilingItems, osApps, systemItems, ownLead]);
+    return { items: r, own, found: shownCross.length };
+  }, [all, q, scope, agent, calc, linkHits, cross, ws, usage, actions, snippets, locked, clipEntries, tilingItems, osApps, systemItems, ownLead, reelFocus, source, stops]);
 
   const groups = useMemo(() => {
     let gs: PaletteGroup[] = groupByKind(ranked.items);
-    if (ownLead) gs = leadWithApp(gs, { appId: ownLead, title: `In ${paneApp}`, own: ranked.own, score: (i) => scoreItem(i, q, usage) });
+    if (ownLead && !reelFocus) gs = leadWithApp(gs, { appId: ownLead, title: `In ${paneApp}`, own: ranked.own, score: (i) => scoreItem(i, q, usage) });
     return pinCommandTitleMatch(gs, q);
-  }, [ranked, q, ownLead, paneApp, usage]);
+  }, [ranked, q, ownLead, paneApp, usage, reelFocus]);
 
   // Where the bar opens (lab on): over the focused pane, read from its box on screen; window-centred (null) without a
   // pane on screen or when the pane is too narrow (`BAR_MIN_PANE`). It follows focus, layout and window size.
@@ -491,7 +538,14 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
 
   const fields = useMemo(() => (cur?.kind === "action" ? schemaToFields((cur.data as ActionInfo).input) : []), [cur?.id, fetched !== null]);
   useEffect(() => { setValues(initialValues(fields)); setErrors({}); }, [cur?.id, fetched !== null]);
-  useEffect(() => { setSel(0); }, [q, scope]);
+  useEffect(() => { setSel(0); }, [q, scope, source]);
+  const roll = (dir: 1 | -1) => { setRollDir(dir); setReel(rollReel(stops, source, dir)); };
+  const reelStop = stops.find((st) => st.id === source);
+  // The pill: "Searching…" while the answer for this query and stop is on its way; on a stop, what it found after.
+  const phase = reelOn && actions.length
+    ? reelPhase({ query: q, minChars: CROSS_MIN_CHARS, answered: cross.q ? { q: cross.q, source: cross.source ?? "everywhere" } : null, source, count: ranked.found })
+    : "idle";
+  const pillShown = phase === "searching" || (reelFocus && (phase === "found" || phase === "none"));
   useEffect(() => { if (cur) document.getElementById(optionId(cur.id))?.scrollIntoView?.({ block: "nearest" }); }, [cur?.id]);
 
   const installed = (id: string) => appById.value.get(id)?.enabled === true;
@@ -692,6 +746,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const onKey = (e: KeyboardEvent) => {
     // ⌥C copies the selected row's call line (the `code` is read, since ⌥C types "ç" on a Mac keyboard).
     if (callOn && e.altKey && !e.metaKey && !e.ctrlKey && e.code === "KeyC") { e.preventDefault(); if (!locked) copyCall(cur); return; }
+    // Reel: ⌥↑ / ⌥↓ roll where to look.
+    if (reelOn && e.altKey && !e.metaKey && !e.ctrlKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) { e.preventDefault(); roll(e.key === "ArrowUp" ? -1 : 1); return; }
     if (e.key === "ArrowDown") { e.preventDefault(); setSel((s) => Math.min(flat.length - 1, s + 1)); }
     else if (e.key === "ArrowUp") { e.preventDefault(); setSel((s) => Math.max(0, s - 1)); }
     else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
@@ -858,8 +914,15 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         <div class="pal-head">
           <Icon name="search" size={17} color="var(--muted)" />
           {anchor && <span class="pal-anchor" title={`Acts on the focused pane: ${anchor}`}>{place && pane && <span class="pal-anchor-ico" aria-hidden="true">{pane.appId === CORE ? <Icon name={itemTitle(pane).icon} size={12} /> : <AppIcon src={api.iconUrl(pane.appId)} size={13} fallback={itemTitle(pane).icon} />}</span>}in {anchor}</span>}
+          {reelOn && <ReelWord stops={stops} source={source} dir={rollDir} onRoll={roll} />}
           <input ref={input} value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} onKeyDown={onKey as any} placeholder={place ? `Do something in ${anchor}, or search everything` : "Search apps, actions, clipboard, or ask"} aria-label="Search, open or ask"
             role="combobox" aria-haspopup="listbox" aria-expanded={flat.length > 0} aria-controls="pal-list" aria-activedescendant={cur ? optionId(cur.id) : undefined} aria-autocomplete="list" aria-describedby="pal-hints" autocomplete="off" spellcheck={false} />
+          {pillShown && reelStop && (
+            <span class={`pal-reel-pill ${phase}`} role="status">
+              {phase === "searching" && <span class="pal-reel-spin" aria-hidden="true" />}
+              {reelPillText(phase, reelStop, ranked.found)}
+            </span>
+          )}
           <div class="scopes"><Segmented items={SCOPES} value={scope} onChange={setScope} label="Scope" /></div>
         </div>
         {locked && (
@@ -894,13 +957,16 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
                   const call = showCalls ? callOf(it) : null;
                   // The call line and the preview are the row's description (not its name), read after the title.
                   const descId = call || (selected && preview) ? `${optionId(it.id)}-desc` : undefined;
+                  // Reel on a stop: each find lands as a card under the name of the app it came from.
+                  const card = reelFocus && it.kind !== "agent" ? (it.data as CrossHit) : null;
                   const row = (
-                    <button type="button" key={it.id} id={optionId(it.id)} class={`pal-item${it.kind === "calc" ? " calc" : ""}${call ? " with-call" : ""}`} role="option" aria-selected={selected} aria-setsize={flat.length} aria-posinset={flat.indexOf(it) + 1} tabIndex={-1}
+                    <button type="button" key={it.id} id={optionId(it.id)} class={`pal-item${it.kind === "calc" ? " calc" : ""}${call ? " with-call" : ""}${card ? " pal-reel-card" : ""}`}
+                      style={card ? { "--reel-delay": reelDelay(flat.indexOf(it)) } : undefined} role="option" aria-selected={selected} aria-setsize={flat.length} aria-posinset={flat.indexOf(it) + 1} tabIndex={-1}
                       aria-describedby={descId}
                       onMouseMove={() => { const i = flat.indexOf(it); if (i !== sel) setSel(i); }}
                       onClick={() => { const i = flat.indexOf(it); setSel(i); if (it.kind === "action") { const fs = schemaToFields((it.data as ActionInfo).input); if (fs.length) { setTimeout(() => firstField.current?.focus(), 0); return; } } run(it); }}>
                       <ItemMark it={it} size={28} />
-                      <span class="tl"><span class="a">{it.title}</span>{it.sub && <span class="b">{it.sub}</span>}
+                      <span class="tl">{card && <span class="pal-reel-owner"><AppIcon src={api.iconUrl(card.appId)} size={11} fallback={CROSS_ICON[card.kind]} />{reelOwner(card, actions)}</span>}<span class="a">{it.title}</span>{it.sub && <span class="b">{it.sub}</span>}
                         {call && <span class="pal-call" id={descId} aria-hidden="true">{call}</span>}
                         {!call && descId && preview && <span class="sr-only" id={descId}>Preview: {preview.label}. Nothing changes until you press Return.</span>}
                       </span>
@@ -925,6 +991,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         <div class="pal-foot" id="pal-hints">
           <span><Kbd>↑↓</Kbd> move</span><span><Kbd>↵</Kbd> {footVerb}</span><span><Kbd>⇥</Kbd> edit fields</span>
           {agent && <span><Kbd>{formatShortcut("Mod+Enter")}</Kbd> ask the agent instead</span>}
+          {reelOn && <span><Kbd>⌥↑↓</Kbd> where to look</span>}
           {callOn && !locked && (showCalls ? <span><Kbd>⌥C</Kbd> copy call</span> : <span><Kbd>⌥</Kbd> show calls</span>)}
           <span style={{ flex: 1 }} /><span><Kbd>esc</Kbd> close</span>
         </div>
