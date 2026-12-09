@@ -553,6 +553,11 @@ pub async fn execute_remote_command_for(
             if let Some(ref sid) = target_relay {
                 ev_payload["targetRelaySession"] = json!(sid);
             }
+            // Who sent it, said by the host and never taken from the command: the shell lets only a paired phone drive the
+            // second cursor (Labs, Phone as a remote hand), not the Remote pane on this Mac.
+            if via_paired {
+                ev_payload["via"] = json!("paired");
+            }
             state.emit(Event::new("remote.command", ev_payload));
             broadcast_remote_update(state, "shell");
             Ok(json!({ "ok": true, "status": "ok" }))
@@ -1895,6 +1900,7 @@ async fn http_revoke_device(
             .zip(p.relay_host_secret.clone())
     };
     let _ = s.remote.sse_tx.send(format!("__revoke__:{device_id}"));
+    s.emit(hand_ended_event());
 
     if let Some(((rurl, rsid), rsec)) = relay_info {
         let dev = device_id.clone();
@@ -1942,6 +1948,7 @@ async fn http_stop_pairing(State(s): State<S>, c: Caller) -> ApiResult<Json<Valu
     require_remote_caller(&s, &c)?;
     let _ = s.remote.sse_tx.send("__close__".into());
     stop_existing_pairing(&s).await;
+    s.emit(hand_ended_event());
     broadcast_remote_update(&s, "pairing");
     Ok(Json(build_pairing_status(&s).await))
 }
@@ -2357,6 +2364,21 @@ fn notify_agent_remote_prompt(
     );
 }
 
+/// The paired phone is gone (a device revoked, or sharing stopped): the desktop shell takes its second cursor away at once
+/// (Labs, Phone as a remote hand). It carries no params and opens nothing; the shell ignores it with the lab off.
+pub(crate) fn hand_ended_event() -> Event {
+    Event::new(
+        "remote.command",
+        json!({
+            "op": "focus_app",
+            "appId": "core",
+            "viewId": "remotehand",
+            "openIfClosed": false,
+            "via": "host",
+        }),
+    )
+}
+
 /// `remote.state`: the hint the Remote app refetches on, scoped to it (the shell and Remote's own tokens see it).
 pub(crate) fn remote_state_event(reason: &str) -> Event {
     Event::new("remote.state", json!({ "reason": reason, "at": now_ms() })).for_app(REMOTE_APP_ID)
@@ -2629,6 +2651,101 @@ mod tests {
         .err()
         .unwrap();
         assert_eq!(expired.0.code, ErrorCode::RequestExpired);
+        host.stop().await.unwrap();
+    }
+
+    /// Labs, Phone as a remote hand: the shell moves the second cursor only on the host's own word that a paired phone
+    /// sent the command, so that word must never be taken from the sender, and ending the pairing must say so at once.
+    #[tokio::test]
+    async fn only_the_host_says_a_command_came_from_a_paired_phone_and_when_pairing_ends() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = crate::HostBuilder::new(dir.path().join("host"))
+            .memory_keystore()
+            .write_runtime_file(false)
+            .dev(true)
+            .port(0)
+            .capabilities(crate::default_capabilities())
+            .build()
+            .unwrap()
+            .serve()
+            .await
+            .unwrap();
+        let caller = || {
+            crate::auth::resolve(&host.state, &host.shell_token)
+                .unwrap_or_else(|e| panic!("{}", e.0.message))
+        };
+        let _ = http_start_pairing(
+            State(host.state.clone()),
+            caller(),
+            JsonBody(StartPairingBody {
+                mode: Some("direct".into()),
+                scope: Some("full".into()),
+                public_host_url: Some("http://phone-test.example".into()),
+                device_ttl_minutes: Some(5),
+                ..Default::default()
+            }),
+        )
+        .await
+        .unwrap_or_else(|e| panic!("{}", e.0.message));
+        let mut events_rx = host.state.events.subscribe();
+        let hand = |via: Option<&str>| {
+            let mut cmd = json!({
+                "op": "focus_app", "appId": "core", "viewId": "remotehand", "openIfClosed": false,
+                "params": { "hand": 1, "kind": "move", "pad": "p1", "seq": 1, "x": 0.5, "y": 0.5 },
+            });
+            if let Some(v) = via {
+                cmd["via"] = json!(v);
+            }
+            cmd
+        };
+        let vias = |rx: &mut tokio::sync::broadcast::Receiver<std::sync::Arc<Event>>| {
+            let mut out = Vec::new();
+            while let Ok(ev) = rx.try_recv() {
+                if ev.kind == "remote.command"
+                    && ev.payload.get("viewId") == Some(&json!("remotehand"))
+                {
+                    out.push(ev.payload.get("via").cloned());
+                }
+            }
+            out
+        };
+
+        // The Remote pane on this Mac (not a paired phone), even claiming to be one: no word from the host.
+        execute_remote_command(&host.state, hand(Some("paired")), false)
+            .await
+            .unwrap_or_else(|e| panic!("{}", e.0.message));
+        execute_remote_command(&host.state, hand(Some("host")), false)
+            .await
+            .unwrap_or_else(|e| panic!("{}", e.0.message));
+        assert_eq!(vias(&mut events_rx), vec![None, None]);
+
+        // A paired phone: the host says so, whatever the phone wrote there.
+        execute_remote_command(&host.state, hand(None), true)
+            .await
+            .unwrap_or_else(|e| panic!("{}", e.0.message));
+        execute_remote_command(&host.state, hand(Some("host")), true)
+            .await
+            .unwrap_or_else(|e| panic!("{}", e.0.message));
+        assert_eq!(
+            vias(&mut events_rx),
+            vec![Some(json!("paired")), Some(json!("paired"))]
+        );
+
+        // Sharing stopped: the shell is told at once, with nothing to open and no move to read.
+        let _ = http_stop_pairing(State(host.state.clone()), caller())
+            .await
+            .unwrap_or_else(|e| panic!("{}", e.0.message));
+        let mut ended = Vec::new();
+        while let Ok(ev) = events_rx.try_recv() {
+            if ev.kind == "remote.command" && ev.payload.get("viewId") == Some(&json!("remotehand"))
+            {
+                ended.push(ev.payload.clone());
+            }
+        }
+        assert_eq!(ended.len(), 1);
+        assert_eq!(ended[0].get("via"), Some(&json!("host")));
+        assert_eq!(ended[0].get("openIfClosed"), Some(&json!(false)));
+        assert!(ended[0].get("params").is_none());
         host.stop().await.unwrap();
     }
 

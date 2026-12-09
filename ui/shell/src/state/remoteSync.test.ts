@@ -140,6 +140,15 @@ describe("command parser", () => {
   it.each(commands)("accepts $op", (cmd) => {
     expect(parseShellRemoteCommand({ type: "remote.command", at: 1, ...cmd })).toEqual(cmd);
   });
+  it("keeps the host's word for who sent a focus_app, and drops any other word", () => {
+    const base = { type: "remote.command", op: "focus_app", appId: "core", viewId: "remotehand" };
+    expect(parseShellRemoteCommand({ ...base, via: "paired" })).toMatchObject({ via: "paired" });
+    expect(parseShellRemoteCommand({ ...base, via: "host" })).toMatchObject({ via: "host" });
+    for (const via of ["phone", "PAIRED", true, 1, null, { paired: true }]) {
+      expect(parseShellRemoteCommand({ ...base, via })).not.toHaveProperty("via");
+    }
+    expect(parseShellRemoteCommand({ ...base, op: "open_view", via: "paired" })).not.toHaveProperty("via");
+  });
   it.each([
     null, [], "bad", {}, { op: "open_view", appId: "editor" },
     { type: "other", op: "open_view", appId: "editor" },
@@ -192,7 +201,7 @@ vi.mock("./saylandStore", async () => {
 // Phone as a remote hand (labs.remotehand) is its own store (remoteHandStore.ui.test.ts); here only what remoteSync hands it and publishes.
 vi.mock("./remoteHandStore", async () => {
   const { signal } = await import("@preact/signals");
-  return { handDigest: signal(null), takeHandFromPhone: vi.fn(), wireRemoteHand: vi.fn() };
+  return { handDigest: signal(null), takeHandFromPhone: vi.fn(), endHand: vi.fn(), wireRemoteHand: vi.fn() };
 });
 vi.mock("../api/client", () => ({ req: transport.req }));
 vi.mock("../frame/appCommand", () => ({ appCommand: vi.fn(async () => null) }));
@@ -304,10 +313,21 @@ describe("reactive bridge", () => {
     const hand = await import("./remoteHandStore");
     expect(hand.wireRemoteHand).toHaveBeenCalledTimes(1);
     const params = { hand: 1, kind: "click", pad: "p1", seq: 2, x: 0.5, y: 0.5, phone: "Your phone" };
+    // Only the host's word that a paired phone sent it moves the cursor: the Remote pane on this Mac, or anything else
+    // that can post the same command, carries no such word and is ignored.
     send({ op: "focus_app", appId: "core", viewId: "remotehand", params, openIfClosed: false });
+    send({ op: "focus_app", appId: "core", viewId: "remotehand", params, openIfClosed: false, via: "phone" } as unknown as ShellRemoteCommand);
+    expect(hand.takeHandFromPhone).not.toHaveBeenCalled();
+    expect(hand.endHand).not.toHaveBeenCalled();
+    send({ op: "focus_app", appId: "core", viewId: "remotehand", params, openIfClosed: false, via: "paired" });
     expect(hand.takeHandFromPhone).toHaveBeenCalledWith(params);
     expect(store.openView).not.toHaveBeenCalled();
     expect(store.focusView).not.toHaveBeenCalled();
+    // The host saying the pairing ended takes the cursor away and is never read as a move.
+    send({ op: "focus_app", appId: "core", viewId: "remotehand", openIfClosed: false, via: "host" });
+    expect(hand.endHand).toHaveBeenCalledTimes(1);
+    expect(hand.takeHandFromPhone).toHaveBeenCalledTimes(1);
+    expect(store.openView).not.toHaveBeenCalled();
     (hand.handDigest as unknown as { value: unknown }).value = { v: 1, last: { pad: "p1", seq: 2, state: "refused", say: "“Allow once” needs your hand on the Mac." } };
     await vi.advanceTimersByTimeAsync(60);
     expect(transport.req.mock.calls.at(-1)?.[2]).toMatchObject({ statusItems: [{ appId: "core.remotehand", remotehand: { v: 1, last: { state: "refused" } } }] });
@@ -316,9 +336,11 @@ describe("reactive bridge", () => {
     store.relayFollowHostApps.value = true;
     await vi.advanceTimersByTimeAsync(60);
     expect(transport.req.mock.calls.at(-1)?.[2]).toMatchObject({ statusItems: [] });
-    send({ op: "focus_app", appId: "core", viewId: "remotehand", params, openIfClosed: false });
-    send({ op: "focus_app", appId: "core", viewId: "remotehand", params, targetRelaySession: "mrs_1" });
+    send({ op: "focus_app", appId: "core", viewId: "remotehand", params, openIfClosed: false, via: "paired" });
+    send({ op: "focus_app", appId: "core", viewId: "remotehand", params, targetRelaySession: "mrs_1", via: "paired" });
+    send({ op: "focus_app", appId: "core", viewId: "remotehand", openIfClosed: false, via: "host" });
     expect(hand.takeHandFromPhone).toHaveBeenCalledTimes(1);
+    expect(hand.endHand).toHaveBeenCalledTimes(1);
     expect(store.openView).not.toHaveBeenCalled();
     (hand.handDigest as unknown as { value: unknown }).value = null;
   });
