@@ -21,7 +21,7 @@ import { createLandings, createSources, landedEdit, landSeams, placeSeams, SEAM_
 import { SEAM_TAKE_MAX } from "@mini/types/seam";
 import type { BriefArrangement, BriefRoom, Section } from "./brief";
 import type { BriefEdit } from "./BriefPanel";
-import { BATON_PAUSE_MS, createBaton, heldFrom, holdMore, likelyBase, markerWords, rebase as batonRebase, takeAllClean, takeItem, withoutIds, type HeldEdit, type Holder, type Rebased } from "./baton";
+import { BATON_PAUSE_MS, createBaton, heldFrom, holdMore, likelyBase, markerWords, rebase as batonRebase, setAsideWords, takeAllClean, takeItem, withoutIds, type HeldEdit, type Holder, type Rebased } from "./baton";
 import { batonLab } from "./batonLab";
 import { BatonReview, BatonStrip } from "./BatonPanel";
 
@@ -1028,6 +1028,8 @@ export function App() {
   const batonPause = useRef<number>();
   const batonIds = useRef(0);
   function batonClear() {
+    // Edits that were waiting are not taken and not lost (History has the Agent's text), and the person hears so.
+    if (heldRef.current.length) { const said = setAsideWords(heldRef.current.length); mini.ui.toast(said); announce(said); }
     heldRef.current = []; paintHeld([]); setBatonReview(false); setBatonUndo(null);
     baton.current.reset(); setHolder("you");
     window.clearTimeout(batonPause.current);

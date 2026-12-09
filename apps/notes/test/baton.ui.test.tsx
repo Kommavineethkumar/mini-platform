@@ -178,6 +178,19 @@ describe("Baton in Notes", () => {
     await agentWrites("Plan\nmilk\nfree-range eggs\ntea");
     expect(host.querySelector("[data-testid=baton-marker]")).toBeNull();
   });
+
+  it("turned off with an edit waiting: says it was set aside, puts nothing in, and leaves the person's text", async () => {
+    await agentWrites("Plan\nmilk\nfree-range eggs\ntea");
+    expect(host.querySelector("[data-testid=baton-marker]")?.textContent).toBe("1 Agent edit waiting");
+    const toast = (await import("@mini/sdk")).mini.ui.toast as ReturnType<typeof vi.fn>;
+    toast.mockClear();
+    await act(async () => { batonLab.set(false); });
+    await tick();
+    expect(toast).toHaveBeenCalledWith("1 Agent edit was set aside, not put in. It is in that note's History.");
+    expect(textarea().value).toBe(PLAN.text);
+    expect(host.querySelector("[data-testid=baton-marker]")).toBeNull();
+    expect(host.querySelector("[data-testid=baton-review]")).toBeNull();
+  });
 });
 
 describe("Baton's switch arriving as Notes starts", () => {
