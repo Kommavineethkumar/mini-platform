@@ -42,7 +42,8 @@ const FIXED: Record<string, { holder: string; matches: RegExp } | { why: string 
   "frame/frames/lamp/lamp.css": { holder: "frame/frames/lamp/LampFrame.tsx", matches: /useOverlayHold\("lamp-rail-tip"/ }, // the rail's tip, over the pane beside it
   "frame/hyperMap.css": { holder: "frame/HyperMap.tsx", matches: /useOverlayHold\("hyper-map", lit\)/ }, // the Hyper map, while Hyper is held (labs.hyper)
   "frame/deskTape.css": { holder: "frame/DeskTape.tsx", matches: /useOverlayHold\("desk-tape-preview", !!m\)/ }, // the panes as a diagram of a Tape frame (labs.tape); Rewind the desk holds "rewind-desk"
-  "frame/tideLine.css": { holder: "frame/TideLine.tsx", matches: /occlude\("tide"\)/ }, // the tide line's tray (labs.tide); the 2 px line itself holds nothing
+  "frame/tideLine.css": { holder: "frame/TideLine.tsx", matches: /occlude\("tide"\)/ }, // the tide line's tray (labs.tideline); the 2 px line itself holds nothing
+  "frame/glide.css": { holder: "frame/Glide.tsx", matches: /useOverlayHold\("glide", !!session\)/ }, // Glide, while it is open (labs.glide)
   "frame/native.css": { why: "the occlusion pictures themselves" },
   "frame/pop.css": { why: "the root of a pop-out window, which is the whole window" },
   "frame/voice/voice.css": { holder: "frame/voice/modeController.ts", matches: /occlude\(OCCLUSION_REASON\)/ },

@@ -2,8 +2,8 @@
 // accepts. The card reuses the approval card's look (four cells: What, Where, Cost, Undo) and offers exactly two buttons,
 // "Not now" and "Widen for 30 days": never an Always. The accept button waits for the click-through guard (5.10).
 //
-// Not mounted anywhere yet: placing it in the ledger and on the Requests page (rule 7: never the island, menu bar, phone or
-// inside a run) belongs to the Trust ledger work (step 9c). Accepting is the host's to enforce (step 9b endpoints).
+// Mounted only by the proposal strip (`pages/settings/LeashStrip.tsx`) in the Trust ledger and on the Requests page (rule 7:
+// never the island, menu bar, phone or inside a run). Accepting is the host's to enforce (step 9b endpoints).
 import "./approvalCard.css";
 import "./leashProposal.css";
 import { useEffect, useState } from "preact/hooks";

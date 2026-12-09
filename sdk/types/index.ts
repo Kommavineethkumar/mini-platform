@@ -402,7 +402,82 @@ export interface TrustLine {
   lastUsedAt?: number;
   /** What a line made in the ledger is limited to (a pay line's `amountMax`). */
   constraints?: RuleConstraints;
+  /** The earned leash of a local rule line (TRUST-HOST.md Part 4); absent on deny lines and on other sources. */
+  leash?: LeashMeta;
 }
+
+/** The counters of a line's leash history (`LeashCounters` in `ui/shell/src/state/leash.ts`). */
+export interface LeashMetaCounters {
+  uses: number;
+  rewinds: number;
+  forgiven: number;
+  cleanStreak: number;
+  streakSince: number | null;
+  forgivenInStreak: number;
+  coolUntilClean: number;
+  lastUseFlagged: boolean;
+}
+
+/** A proposal to widen a line by one level (`LeashProposal` in the shell): accepted only in the main window or Settings. */
+export interface LeashMetaProposal {
+  from: 1 | 2;
+  to: 2 | 3;
+  title: string;
+  because: string;
+  what: { text: string; sub?: string };
+  where: { text: string; sub?: string };
+  cost: { text: string; sub?: string };
+  undo: { text: string; sub?: string };
+  acceptLabel: string;
+  offeredAt: number;
+  /** When the widening would end if accepted now: never more than 30 days on. */
+  endsAt: number;
+  counters: LeashMetaCounters;
+}
+
+/**
+ * A line's leash on `GET /api/v1/trust` (TRUST-HOST.md Part 4). Level 3 is an allow line, level 2 an ask line widened to ask
+ * once per task (it always has an end), level 1 an ask line that asks every time. `proposal` only while `labs.leash` is on.
+ */
+export interface LeashMeta {
+  level: 1 | 2 | 3;
+  /** When the line reached this level. */
+  since: number;
+  /** The line's `expiresAt` at levels 2 and 3; `null` at level 1. */
+  endsAt: number | null;
+  /** Uses since `since`. */
+  uses: number;
+  rewinds: number;
+  forgiven: number;
+  cleanStreak: number;
+  /** Clean uses still needed after a "Not now" or a rewind before Mini proposes again; absent when 0. */
+  coolUntilClean?: number;
+  /** The last use was in a run the guard flagged; absent when false. */
+  lastUseFlagged?: boolean;
+  /** The most this line could ever earn. */
+  max: 1 | 2 | 3;
+  /** The newest sentence saying why the line is as it is. */
+  because?: string;
+  proposal?: LeashMetaProposal;
+}
+
+/** The body of `POST /api/v1/trust/{lineId}/leash/accept` and `/leash/decline`. Returns `{ line: TrustLine }`. */
+export interface LeashAnswerBody {
+  /** Accept only: the level the person saw proposed; refused with `proposal_changed` when it no longer matches. */
+  to?: 2 | 3;
+  /** Where the person answered; anything but these is refused with `surface_not_allowed`. */
+  via?: "main" | "settings" | "ledger" | "requests";
+}
+
+/** The body of `POST /api/v1/trust/leash/rewound` and of the capability op `actions.invoke/rewound`. */
+export interface LeashRewoundBody {
+  task: string;
+  /** Only steps of these actions; all of the run's steps when absent. */
+  actions?: string[];
+}
+
+/** What a rewind came to: lines it shortened, and lines whose streak it only ended. */
+export interface LeashRewound { shortened: string[]; touched: string[] }
 
 /** The body of `POST /api/v1/trust/{harness line}/revoke`: when to end the agent (default `after_turn`). TRUST-HOST.md Part 3. */
 export interface TrustRevokeBody { when: "after_turn" | "now" }

@@ -76,7 +76,7 @@ function requestToasts(): StackToast[] {
     .map((r) => {
       const decide = async (d: Decision) => {
         try { await api.decide(r.id, d); await refreshRequests(); toast(d === "deny" ? `Declined: ${r.summary}` : `Allowed once: ${r.summary}`, { icon: d === "deny" ? "x" : "check" }); }
-        catch (e) { toast(explain(e), { icon: "warn" }); }
+        catch (e) { toast(decideRefusal(e)?.text ?? explain(e), { icon: "warn" }); }
       };
       const review = () => { reviewRequestId.value = r.id; };
       // High-risk requests and installs are only answered from the full review; a question is answered, never approved.

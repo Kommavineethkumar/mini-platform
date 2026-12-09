@@ -26,6 +26,7 @@ Why these four: they are ranks 1 to 4 of the final top ten (Stain, Visible hands
 | Missed notices | Core setting `labs.tideline` | A thin line at the bottom of the window | Off: Undo is not offered in the line yet, and native pages can cover it |
 | Copy as call | Core setting `labs.copycall` | ⌘K while holding Option | Off: Alt alone may open the native menu on Windows and Linux |
 | Pair | Core setting `labs.pair` | Sidebar: drag an icon onto another icon, a tab onto a tab or onto the Agent; palette: "Restore Pair split" | Off: not yet looked at in a running Mini |
+| Glide | Core setting `labs.glide` | Control-Tab (Ctrl+Tab off a Mac); palette: "Glide between apps" | Off: the motion is not yet looked at in a running Mini |
 | Talk and point | Core setting `labs.talkpoint` | Voice, while it listens | Off: needs a check in a running Mini |
 
 The switches and the page: `ui/shell/src/state/labs.ts`, `ui/shell/src/pages/settings/Labs.tsx`, with Settings search keywords that land on each row.
@@ -199,7 +200,23 @@ From a design post ("One agent plans. Four agents build"): a lead agent's plan f
 - The easter egg: hold both Shift keys for half a second and the line starts (1.1 s). Hold until it reaches the left edge to keep the other theme; let go earlier and it runs back at twice the speed and nothing is saved. One sweep per hold; typing a key while both Shifts are down, leaving the window or recording a shortcut stops it.
 - How: a view transition. The old window is a still picture, the new one is live and clipped to the right of the line (`::view-transition-new(root)`), and the handle has its own `view-transition-name` so it rides on top. The theme is set in the window only while the line moves and saved with `setTheme` when it ends on the new side. Reduced motion, or an engine without view transitions, switches at once.
 - Off by default: not seen in a running Mini. Keys reach the shell only while it has focus (sidebar, top band, a shell page), not while an app pane has it. Native pages the desktop layer draws over a pane are not in the picture, so they change at once.
-- Not built: dragging the handle to compare, sweeping between theme packs.
+- Round two, every theme: choosing a theme pack sweeps it in too, whether it ships with Mini, came from the portal or is your own (the Theme pack row in Settings › Appearance, adding a theme file, and the Themes gallery's Use and light/dark buttons). The pack is put on in the window while the line moves (`themePackPref`, nothing saved) and chosen for good with `choosePack`, layout and all, when it lands.
+- A pack says how it arrives: an optional `wipe` block in its `theme.json` (`ui/mock/THEME-FORMAT.md`), with `from` (right, left, top, bottom, or point: a circle that opens from where you clicked, or the middle), `line` (one of `ink`, `muted`, `faint`, `accent` or the pack's own `x-` token), and `handle` (square, round or none). Words and token names only, checked by type like the rest of the file, kept on export. The incoming pack decides; a light/dark flip arrives the way the pack in use does. Pencil rules its line in from the left with no knob, Poster drops in from the top in its first poster colour, Shapes opens a circle with a round knob.
+- The easter egg became ⌘-Tab for the way Mini looks: holding both Shift keys sweeps in the theme you used before this one, with its name and a swatch of its accent on its ground beside the knob. Hold on after it lands and, after a short pause, the one before that follows, back through the last six themes you used (kept on this device as `mini.themeWipe.recent`); let go mid-sweep and you stay on the last one that landed. With no other theme used yet it is still the light/dark flip.
+- Why not cycle through every pack: Mini ships nine and a portal can add many more, so holding through all of them is slow and mostly passes ones you don't use. The ones you used last are the ones you are comparing, and the first step is nearly always the one you want.
+- Not built: dragging the handle to compare.
+
+### Glide (not from the hub's ranking)
+
+From a design post: a window manager whose windows stand on one canvas, with an app switcher that glides the camera between them on a spring. Off by default.
+
+- Hold Control and tap Tab (Ctrl+Tab off a Mac; never with ⌘ or Alt, so the system switchers and the Theme wipe's two Shift keys are untouched): the view in front shrinks back to 78% onto a canvas where every open view in a column (shown, or kept running behind) stands, stacked most recent first, over the window blurred behind. Tab glides to the next (Shift back, arrows and the wheel too), Space pulls back to the whole canvas, N glides to the next view that needs you, letting go of Control lands, Escape goes back. The palette's "Glide between apps" opens it without a held key (Return lands).
+- Mini's own part: each card and rail tile carries the app's live line from the island (Needs you, Working with its progress, Listening), so a glide past the Agent shows what it is doing.
+- The camera is three springs (`ui/kit/src/spring.ts`, shared: `springAnimator`, `SPRINGS.glide`); a quick tap arcs back out while it travels and in once it is most of the way there. The cards are see-through while a view fills the panes and solid once pulled back (`--glide-p`), so the live view is what you see at both ends. Reduced motion jumps.
+- Cards, not the apps: no iframe is moved or resized (the frame layer keeps every frame where it is). Landing on a view kept behind swaps it into the focused column through `replaceLayout` (Undo layout change steps back); nothing closes.
+- Themes: every colour, radius and shadow is a token, so a theme pack restyles it; a pack's own token `x-glide` colours the backdrop.
+- Not built: the chord inside an app frame (keys there do not reach the shell; the palette works from anywhere), and live pictures of the apps on their cards.
+- Files: `ui/shell/src/state/glide.ts` (pure), `state/glideStore.ts`, `frame/Glide.tsx`, `frame/glide.css`, `frame/glideCommands.ts`; tests `state/glide.test.ts`, `frame/glide.ui.test.ts`, `ui/kit/src/spring.test.ts`.
 
 ## Round six
 
@@ -244,3 +261,4 @@ From a design post ("One agent plans. Four agents build"): a lead agent's plan f
 - Round six: `pnpm typecheck` and `lint:style` pass. Shell 4196 pass with the same `storeRemoteLayout.test.ts` failure; Kit 810, Browser 1583 and SDK 1374 pass; Agent 3107 pass with the same `bot-face-sites.test.tsx` failure.
 - Nothing was looked at in a running Mini.
 - Theme wipe: `pnpm typecheck` passes; Shell tests pass except the same `storeRemoteLayout.test.ts` failure. The sweep itself was not seen in a running Mini or a real browser.
+- Theme wipe, round two (every theme, packs' own reveal, recent themes on the Shift hold): `pnpm typecheck` and `lint:style` pass; the new tests (`themeWipe.test.ts`, `themeWipe.ui.test.ts`) and the theme pack tests pass. Not seen in a running Mini or a real browser, so the direction, circle and label layouts are checked only as numbers and markup.

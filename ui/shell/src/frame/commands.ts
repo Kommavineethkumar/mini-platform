@@ -21,6 +21,7 @@ import { layoutMode, setLayoutMode } from "../state/layoutMode";
 import { LAYOUT_MODES, surfaceAppFor, type LayoutMode } from "../state/layoutModeModel";
 import { questionDecision, requestFromApp, type QuestionAnswerMsg } from "../state/bridgeMsg";
 import { api, explain } from "../api/client";
+import { refusalWords } from "../state/refusalWords";
 import { framesOf, handleCentrally, post, type FrameCtx } from "./bridge";
 import { focused, isRuntimeWindow, layout, maxPanes, openCore, tearOff } from "../state/store";
 import { attachStage, enterStrip, openOnStage, shellStageMode, toggleSkin } from "../state/stageMode";
@@ -45,6 +46,7 @@ import { announce } from "../state/announce";
 import { focusView } from "../state/store";
 import { PANE_COMMANDS, canRestorePairSplit, canUndoLayout, paneAvailable, paneRunners, restoreDefaultCommand, restorePairCommand, undoLayoutCommand } from "./paneCommands";
 import { RECALL_PREFIX, runRecallCommand } from "./recallCommands";
+import { canGlide, glideCommand } from "./glideCommands";
 import { MISE_PREFIX, MISE_PUT_BACK, misePaletteCommands, runMiseCommand } from "./miseCommands";
 
 /** Put the keyboard in the pane in column `i` (from 0); says so when the window has no such pane. */
@@ -161,6 +163,7 @@ export const COMMANDS: Record<string, () => void> = {
   "layout.restoreDefault": restoreDefaultCommand,
   "layout.undo": undoLayoutCommand,
   "layout.restorePair": restorePairCommand,
+  "glide.open": glideCommand,
   ...paneRunners,
   // One "My layout" toggle. The two old names stay as aliases (menus and saved shortcuts may still send them).
   "layoutEdit.toggleMine": () => { void (layoutEditSaved.value.enabled ? revertToOriginal() : setLayoutEnabled(true)); },
@@ -226,6 +229,7 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   { name: "layoutEdit.start", title: "Edit layout", sub: "Spacing, sizes, order and visibility of the sidebar, top bar and panes", keywords: ["edit", "layout", "customise", "customize", "spacing", "padding", "margin", "hide", "reorder", "skeleton", "ghost", "design"], icon: "edit", available: () => layoutEditPhase.value === "off" && !isRuntimeWindow, shortcut: "Mod+Shift+E" },
   { name: "quickStyle.toggle", title: "Appearance & layout…", sub: "Theme, accent, density, text size, sidebar and panes, from anywhere", keywords: ["look", "appearance", "theme", "accent", "colour", "color", "dark", "light", "density", "compact", "text size", "motion", "sidebar", "layout", "panes", "arrange", "customise", "customize", "style"], icon: "wand", available: () => !quickStyleBlocked(), shortcut: "Mod+Shift+L" },
   { name: "layout.restoreDefault", title: "Restore default layout", sub: "One pane, no dock; your other views stay open out of sight. Undo brings it back", keywords: ["restore", "reset", "default", "layout", "panes", "arrange", "original", "fresh", "one pane"], icon: "refresh", available: () => true },
+  { name: "glide.open", title: "Glide between apps", sub: "Pull back to see every open view on one canvas, and glide to another", keywords: ["glide", "switch", "apps", "switcher", "views", "canvas", "overview", "mission control", "go to"], icon: "columns", available: canGlide },
   { name: "layout.restorePair", title: "Restore Pair split", sub: "Put the two views a Pair drag opened side by side again", keywords: ["pair", "split", "restore", "side by side", "layout", "panes", "back"], icon: "columns", available: canRestorePairSplit },
   { name: "layout.undo", title: "Undo layout change", sub: "Go back one arrangement change (restore, preset, move, swap, dock)", keywords: ["undo", "layout", "revert", "back", "arrange", "panes", "move"], icon: "refresh", available: canUndoLayout },
   ...PANE_COMMANDS.map((c) => ({ name: c.name, title: c.title, sub: c.sub, keywords: c.keywords, icon: c.icon, available: paneAvailable(c) })),
@@ -317,7 +321,8 @@ export async function answerFromApp(ctx: FrameCtx, msg: QuestionAnswerMsg): Prom
     await api.decide(r!.id, d.decision, undefined, undefined, d.answer);
     reply(true);
   } catch (e) {
-    reply(false, explain(e));
+    // A refusal is said in the card's plain words (TRUST-HOST.md "Decide"), here and in the thread that asked.
+    reply(false, refusalWords(e, explain));
   }
   try { await refreshRequests(); } catch { /* the event stream refreshes it too */ }
 }

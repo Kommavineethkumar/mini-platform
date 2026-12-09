@@ -87,9 +87,21 @@ pub struct TemplatePatch {
     pub items: Option<Vec<TemplateItem>>,
 }
 
-pub fn update_template(tx: &mut dyn Tx, user: &User, id: &str, p: TemplatePatch) -> MiniResult<Template> {
-    let mut t = tx.template_by_id(id)?.ok_or_else(|| MiniError::not_found("Template not found."))?;
+fn template_for_edit(tx: &mut dyn Tx, user: &User, id: &str, expected: Option<i64>) -> MiniResult<Template> {
+    let t = tx.template_by_id(id)?.ok_or_else(|| MiniError::not_found("Template not found."))?;
     perm::require(tx, user, Perm::EditTemplates, &Target::Org(t.org_id.clone()))?;
+    if expected.is_some_and(|stamp| stamp != t.updated_at) {
+        return Err(MiniError::new(ErrorCode::Conflict, "This template changed. Review its current apps before trying again."));
+    }
+    Ok(t)
+}
+
+pub fn update_template(tx: &mut dyn Tx, user: &User, id: &str, p: TemplatePatch) -> MiniResult<Template> {
+    update_template_at(tx, user, id, p, None)
+}
+
+pub fn update_template_at(tx: &mut dyn Tx, user: &User, id: &str, p: TemplatePatch, expected: Option<i64>) -> MiniResult<Template> {
+    let mut t = template_for_edit(tx, user, id, expected)?;
     if let Some(n) = p.name {
         t.name = clean_name(&n, "Template name")?;
     }
@@ -98,15 +110,19 @@ pub fn update_template(tx: &mut dyn Tx, user: &User, id: &str, p: TemplatePatch)
         t.items = items;
     }
     t.updated_by = user.id.clone();
-    t.updated_at = now_ms();
+    let next = t.updated_at.checked_add(1).ok_or_else(|| MiniError::new(ErrorCode::Conflict, "This template cannot be advanced."))?;
+    t.updated_at = now_ms().max(next);
     tx.update_template(&t)?;
     audit(tx, Some(&t.org_id), Some(user), "template.update", "template", &t.id, json!({"name": t.name, "items": t.items.len()}))?;
     Ok(t)
 }
 
 pub fn delete_template(tx: &mut dyn Tx, user: &User, id: &str) -> MiniResult<Value> {
-    let t = tx.template_by_id(id)?.ok_or_else(|| MiniError::not_found("Template not found."))?;
-    perm::require(tx, user, Perm::EditTemplates, &Target::Org(t.org_id.clone()))?;
+    delete_template_at(tx, user, id, None)
+}
+
+pub fn delete_template_at(tx: &mut dyn Tx, user: &User, id: &str, expected: Option<i64>) -> MiniResult<Value> {
+    let t = template_for_edit(tx, user, id, expected)?;
     tx.delete_template(&t.id)?;
     audit(tx, Some(&t.org_id), Some(user), "template.delete", "template", &t.id, json!({"name": t.name}))?;
     Ok(json!({"ok": true}))

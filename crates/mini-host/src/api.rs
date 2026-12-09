@@ -125,6 +125,9 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/trust/lines/preview", post(preview_trust_line))
         .route("/trust/{id}/revoke", post(revoke_trust))
         .route("/trust/{id}/restore", post(restore_trust))
+        .route("/trust/{id}/leash/accept", post(accept_leash))
+        .route("/trust/{id}/leash/decline", post(decline_leash))
+        .route("/trust/leash/rewound", post(leash_rewound))
         .route("/requests", get(list_requests))
         .route("/requests/{id}", get(get_request))
         .route("/requests/{id}/wait", get(wait_request))
@@ -1872,6 +1875,36 @@ async fn revoke_trust(State(s): State<S>, c: Caller, Path(id): Path<String>, Jso
 async fn restore_trust(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
     c.need_shell()?;
     ok(off_worker(move || Ok(json!({ "line": to_value(&crate::trust::restore(&s, &id)?) }))).await?)
+}
+
+/// Earned leash (TRUST-HOST.md Part 4): only the person, in Mini's main window or Settings. A remote (phone) session is
+/// refused, and so is a `via` naming the island, the menu bar, the phone, a Portal or the Dashboard.
+fn need_leash_surface(c: &Caller, via: Option<&str>) -> Result<(), ApiError> {
+    c.need_shell()?;
+    if c.relay_session.is_some() || c.surface.is_some() {
+        return Err(ApiError(MiniError::new(ErrorCode::Forbidden, "Answer this in Mini's main window or in Settings.").with_detail(json!({ "reason": "surface_not_allowed" }))));
+    }
+    crate::leash::check_surface(via)?;
+    Ok(())
+}
+
+/// `POST /api/v1/trust/{lineId}/leash/accept` `{ to?, via? }`: widen the line as its proposal says. Returns `{ line }`.
+async fn accept_leash(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBody(b): JsonBody<crate::leash::AnswerBody>) -> ApiResult<Json<Value>> {
+    need_leash_surface(&c, b.via.as_deref())?;
+    ok(off_worker(move || Ok(json!({ "line": to_value(&crate::leash::accept(&s, &id, &b)?) }))).await?)
+}
+
+/// `POST /api/v1/trust/{lineId}/leash/decline` `{ via? }` ("Not now"). Returns `{ line }`.
+async fn decline_leash(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBody(b): JsonBody<crate::leash::AnswerBody>) -> ApiResult<Json<Value>> {
+    need_leash_surface(&c, b.via.as_deref())?;
+    ok(off_worker(move || Ok(json!({ "line": to_value(&crate::leash::decline(&s, &id, &b)?) }))).await?)
+}
+
+/// `POST /api/v1/trust/leash/rewound` `{ task, actions? }`: the shell reports a Replay rewind of a run's steps. Returns
+/// `{ shortened, touched }`. Apps report their own runs' rewinds with the capability op `actions.invoke/rewound`.
+async fn leash_rewound(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<crate::leash::RewoundBody>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    ok(off_worker(move || Ok(to_value(&crate::leash::rewound(&s, &b, None)?))).await?)
 }
 
 // ---------------------------------------------------------------- requests
