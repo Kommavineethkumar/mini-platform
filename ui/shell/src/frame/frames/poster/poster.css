@@ -294,6 +294,12 @@
   :root[data-frame="poster"] .po-field .po-lbtn:focus-visible { outline-offset: 3px; }
   /* The mock gives LISTS no hover and hides the block's name here, which carried the block's: both underline their type, as the wide width does. */
   :root[data-frame="poster"] :is(.po-field .po-lbtn:hover, .po-blk:hover b) { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
+  /* The Lists key is ink with field-colour type: hover also draws a rule of the field colour inside; pressed flips it to the field with a ring of ink. */
+  :root[data-frame="poster"] .po-field .po-lbtn:hover { box-shadow: inset 0 -4px 0 var(--c); /* style-ok: a flat rule of the field colour inside the key */ }
+  :root[data-frame="poster"] .po-field .po-lbtn:active { background: var(--c); color: var(--k); box-shadow: inset 0 0 0 3px var(--k); /* style-ok: a flat ring of ink inside the pressed key */ }
+  /* The band is 56px here and its keys sit 2px off its top: the ring would be cut by the pane's edge, so it is drawn inside the key (over the fill, in the field colour, when the key is swapped). */
+  :root[data-frame="poster"] .po-band :is(.po-ib, .bb-btn):focus-visible { outline-offset: -3px; }
+  :root[data-frame="poster"] .po-band :is(.po-ib, .bb-btn):focus-visible:hover { outline-color: var(--c); }
   /* One row of blocks however many apps there are, so the band keeps its height. */
   :root[data-frame="poster"] .po-dock { order: 0; grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); margin: var(--sp-3) -16px 0 calc(-16px - var(--frame-traffic-left, 0px)); }
   :root[data-frame="poster"] .po-field .po-blk { height: var(--po-tap); padding: var(--sp-15) 0 var(--sp-1) var(--sp-2); }

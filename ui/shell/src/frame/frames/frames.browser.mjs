@@ -1396,6 +1396,22 @@ CASES.poster = async (page, width) => {
       if (rule < 4) problems.push(`Poster tile hover shows no rule (${rule}px) at ${width}px`);
     }
   }
+  // ── Poster: a focus ring on a band key is never cut by the pane's edge (at 390 the keys sit 2px from the band's top).
+  const ringCut = await page.evaluate(() => {
+    const keys = [...document.querySelectorAll('.po-band .po-ib, .po-band .bb-btn')].filter((k) => k.getClientRects().length > 0 && !k.disabled);
+    const worst = { cut: 0, name: '' };
+    for (const k of keys) {
+      k.focus({ focusVisible: true });
+      const cs = getComputedStyle(k); const r = k.getBoundingClientRect(); const pane = k.closest('.pane')?.getBoundingClientRect();
+      if (!pane || cs.outlineStyle === 'none') continue;
+      const out = Math.max(0, (parseFloat(cs.outlineWidth) || 0) + (parseFloat(cs.outlineOffset) || 0));
+      const cut = Math.max(0, pane.top - (r.top - out), (r.bottom + out) - pane.bottom, pane.left - (r.left - out), (r.right + out) - pane.right);
+      if (cut > worst.cut) { worst.cut = Math.round(cut * 10) / 10; worst.name = k.getAttribute('aria-label') || k.className; }
+      k.blur();
+    }
+    return worst;
+  });
+  if (ringCut.cut > 0.5) problems.push(`Poster band key "${ringCut.name}" has its focus ring cut by ${ringCut.cut}px at the pane's edge at ${width}px`);
   // ── Poster: a short window. At 1000x400 the list still shows a full row (the lab's dock is short, so only the headings stepping aside lets a row fit), never only "More".
   if (width >= 900) {
     const vp = page.viewportSize();
