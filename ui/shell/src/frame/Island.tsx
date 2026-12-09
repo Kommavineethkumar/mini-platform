@@ -90,7 +90,7 @@ function Row({ a, now }: { a: PresentedActivity; now: number }) {
 
 function Card() {
   const ref = useRef<HTMLDivElement>(null);
-  useFocusScope(ref, { onEscape: () => { islandOpen.value = false; } });
+  useFocusScope(ref, { onEscape: () => { islandOpen.value = false; }, trap: true });
   const list = presented();
   const top = list[0] ?? null;
   const rows = list.filter((a) => !a.appId.startsWith("core"));

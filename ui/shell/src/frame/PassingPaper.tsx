@@ -3,7 +3,7 @@
 // nothing is sent, the record stays on this device, and both surfaces say so. With the lab off none of this draws. The dialog
 // wears the Share layout dialog's look (frame/shareLayout.css) and finds people the same way (state/sharedLayouts.ts `findPeople`).
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Banner, MenuItem, MenuSep, Segmented, Toggle, useOverlayHold } from "@mini/kit";
+import { Banner, MenuItem, MenuSep, Segmented, Toggle, useFocusScope, useOverlayHold } from "@mini/kit";
 import "./layoutPicker.css";
 import "./shareLayout.css";
 import "./passingPaper.css";
@@ -97,6 +97,7 @@ function PassDialog() {
     const t = setTimeout(() => { findPeople(q).then((p) => { if (live) setPeople(p); }, () => { if (live) setPeople([]); }); }, 200);
     return () => { live = false; clearTimeout(t); };
   }, [q]);
+  useFocusScope(box, { trap: true, autofocus: false });
   useEffect(() => { box.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus(); }, []);
 
   const typed = q.trim();
@@ -184,6 +185,7 @@ function CrossedPanel() {
   const close = () => { crossedOpen.value = false; };
   const backdrop = useBackdrop(close);
   useOverlayHold("what-crossed");
+  useFocusScope(box, { trap: true, autofocus: false });
   useEffect(() => {
     paperNow.value = Date.now();
     const t = setInterval(() => { paperNow.value = Date.now(); }, 30_000);
