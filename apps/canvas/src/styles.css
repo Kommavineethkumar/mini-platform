@@ -151,3 +151,22 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .review-swatch[aria-pressed="true"] { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .canvas-app .review-threads { margin: 0; padding: 0; list-style: none; }
 .canvas-app .review-threads li[data-resolved] .chat-body { color: var(--muted); }
+/* Review round, next version: the private draft, its receipts, the lineage of rounds and the Then and Next picture. */
+.canvas-app .review-drafting { display: flex; align-items: center; gap: var(--sp-1); margin: 0; }
+.canvas-app .review-summary { margin: 0 0 var(--sp-1); font-size: var(--fs-body); }
+.canvas-app .review-actions { display: flex; justify-content: flex-end; gap: var(--sp-1); margin-top: var(--sp-1); }
+.canvas-app .review-answers { margin: var(--sp-1) 0 0; padding: 0; list-style: none; display: grid; gap: var(--sp-05); font-size: var(--fs-meta); }
+.canvas-app .review-answers li { display: flex; align-items: baseline; gap: var(--sp-1); }
+.canvas-app .review-answer-text { min-width: 0; overflow-wrap: anywhere; }
+.canvas-app .review-answer-text q { color: var(--muted); }
+.canvas-app .review-chain { display: flex; flex-wrap: wrap; gap: var(--sp-05); margin: 0 0 var(--sp-1); padding: 0; list-style: none; }
+.canvas-app .review-round { min-width: 32px; height: 24px; padding: 0 var(--sp-1); border: 1px solid var(--hair); border-radius: var(--r-round); background: var(--raised); color: inherit; font: inherit; font-size: var(--fs-meta); font-variant-numeric: tabular-nums; cursor: pointer; }
+.canvas-app .review-round[aria-current="true"] { border-color: var(--accent); background: var(--sel); color: var(--accent); font-weight: var(--fw-semibold); }
+.canvas-app .review-round:disabled { cursor: default; color: var(--muted); text-decoration: line-through; }
+.canvas-app .review-round:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.canvas-app .review-onion { margin: var(--sp-1) 0 0; }
+.canvas-app .review-onion svg { display: block; width: 100%; max-height: 220px; border-radius: var(--r-sm); background: var(--wash); }
+.canvas-app .review-onion-frame { fill: var(--raised); stroke: var(--hair3); vector-effect: non-scaling-stroke; }
+.canvas-app .review-onion-text { fill: var(--ink); font-family: var(--font); }
+.canvas-app .review-onion-slide { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: var(--sp-1); margin-top: var(--sp-05); color: var(--muted); font-size: var(--fs-meta); }
+.canvas-app .review-onion-slide input { width: 100%; accent-color: var(--accent); }
