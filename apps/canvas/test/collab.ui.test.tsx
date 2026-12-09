@@ -14,11 +14,11 @@ import { capabilitiesFor, collabScopeKey, personalCollabScope, type CollabDocArr
 
 // `activeInterval` as the SDK's with `resume: "always"`: a timer only while `mocks.active`, and one run at once on show.
 type Ticker = { fn: () => void; ms: number; t: ReturnType<typeof setInterval> | undefined; runs: number };
-const mocks = vi.hoisted(() => ({ workspace: "ws_1", collab: undefined as unknown, kv: undefined as unknown, messages: undefined as unknown, active: true, tickers: new Set<Ticker>() }));
+const mocks = vi.hoisted(() => ({ workspace: "ws_1", collab: undefined as unknown, kv: undefined as unknown, messages: undefined as unknown, active: true, tickers: new Set<Ticker>(), settings: {} as Record<string, unknown> }));
 vi.mock("@mini/sdk", async (actual) => ({
   ...(await actual<typeof import("@mini/sdk")>()),
   mini: {
-    get collab() { return mocks.collab; }, get kv() { return mocks.kv; }, get messages() { return mocks.messages; }, get context() { return { workspace: mocks.workspace }; }, view: { params: {} }, on: () => () => {}, ui: { setTitle: vi.fn(), toast: vi.fn() },
+    get collab() { return mocks.collab; }, get kv() { return mocks.kv; }, get messages() { return mocks.messages; }, get context() { return { workspace: mocks.workspace }; }, get settings() { return mocks.settings; }, view: { params: {} }, on: () => () => {}, ui: { setTitle: vi.fn(), toast: vi.fn() },
     activeInterval(fn: () => void, ms: number) {
       const k: Ticker = { fn: () => { k.runs++; fn(); }, ms, t: undefined, runs: 0 };
       if (mocks.active) k.t = setInterval(k.fn, ms);
@@ -91,7 +91,7 @@ function relay(name = "canvas") {
   const other = (room: string): OtherRoom => { let r = rooms.get(room); if (!r) rooms.set(room, (r = relay(room))); return r; };
   const entries = new Map<string, Stored>();
   const arrangement = new Map<string, Stored>();
-  const members = new Set<{ user: string; deliver: (m: CollabDriverEvent) => void; held: CollabDriverEvent[] | null }>();
+  const members = new Set<{ user: string; session?: string; deliver: (m: CollabDriverEvent) => void; held: CollabDriverEvent[] | null }>();
   const log: WireOp[] = [];
   const waiting: (() => void)[] = [];
   const net = {
@@ -102,6 +102,8 @@ function relay(name = "canvas") {
     hold(user: string) { for (const m of members) if (m.user === user) m.held = []; },
     release(user: string) { for (const m of members) if (m.user === user && m.held) { const q = m.held; m.held = null; q.forEach(m.deliver); } },
     status(status: "live" | "offline") { for (const m of members) m.deliver({ k: "status", status }); },
+    /** `user` leaves the room: everyone else hears their goodbye, as the portal sends one. */
+    leave(user: string) { for (const m of [...members]) if (m.user === user) { members.delete(m); for (const x of members) x.deliver({ k: "bye", session: m.session } as CollabDriverEvent); } },
     /** Requests wait at the portal's door: `step` lets the oldest one in, `resume` all of them. */
     pause() { paused = true; },
     step() { waiting.shift()?.(); },
@@ -112,7 +114,7 @@ function relay(name = "canvas") {
     driver: (ctx: CollabDriverContext): CollabDriver => {
       if (ctx.room !== name) return other(ctx.room).driver(ctx);
       const listeners = new Set<(m: CollabDriverEvent) => void>();
-      const me = { user: ctx.scope.self?.id ?? "", deliver: (m: CollabDriverEvent) => [...listeners].forEach((cb) => cb(copy(m))), held: null as CollabDriverEvent[] | null };
+      const me = { user: ctx.scope.self?.id ?? "", session: ctx.session, deliver: (m: CollabDriverEvent) => [...listeners].forEach((cb) => cb(copy(m))), held: null as CollabDriverEvent[] | null };
       members.add(me);
       const others = (m: CollabDriverEvent) => { for (const x of members) if (x !== me) (x.held ? x.held.push(m) : x.deliver(m)); };
       return {
@@ -195,7 +197,7 @@ document.body.append(host);
 const opened: { close(): void }[] = [];
 let net: ReturnType<typeof relay>;
 beforeEach(() => { net = relay(); drawn.length = 0; });
-afterEach(() => { render(null, host); opened.splice(0).forEach((r) => { r.close(); }); mocks.collab = undefined; mocks.kv = undefined; mocks.messages = undefined; mocks.active = true; vi.restoreAllMocks(); });
+afterEach(() => { render(null, host); opened.splice(0).forEach((r) => { r.close(); }); mocks.collab = undefined; mocks.kv = undefined; mocks.messages = undefined; mocks.active = true; mocks.settings = {}; vi.restoreAllMocks(); });
 
 const tick = async (ms = 20) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
 const mount = async (scope: CollabScope) => {
@@ -285,6 +287,34 @@ describe("Canvas in a team workspace", () => {
     expect(asha.get("asha1:1")?.value).toMatchObject({ x: 0, y: 0 });
     await click(button("Redo"));
     expect(asha.get("asha1:1")?.value).toMatchObject({ x: 50, y: 10 });
+  });
+
+  it("Doorway (Labs): teammates step into the people here, their pointer glides in, and a ghost stays when they go", async () => {
+    mocks.settings = { labsDoorway: true };
+    await mount(teamScope("member"));
+    expect(host.querySelector(".door-stack")).toBeNull(); // nobody else here yet
+    const asha = await teammate();
+    asha.setPresence({ cursor: { x: 10, y: 20 } });
+    await tick(150);
+    const chip = host.querySelector('.door-stack > li[data-door="enter"] .peer-chip');
+    expect(chip?.getAttribute("aria-label")).toBe("Asha (member)");
+    expect(host.querySelector(".door-wrap [role=\"status\"]")?.textContent).toBe("Asha joined.");
+    const cursor = host.querySelector<HTMLElement>(".door-cursor");
+    expect(cursor?.textContent).toContain("Asha");
+    net.leave("usr_asha");
+    await tick(150);
+    expect(host.querySelector('.door-stack > li[data-door="leaving"]')?.getAttribute("aria-hidden")).toBe("true");
+    expect(host.querySelector(".door-wrap [role=\"status\"]")?.textContent).toBe("Asha left.");
+    expect(host.querySelector(".presence-stack:not(.door-stack)")).toBeNull();
+  });
+
+  it("Doorway switched off: the stack and pointers are the ones from before", async () => {
+    await mount(teamScope("member"));
+    const asha = await teammate();
+    asha.setPresence({ cursor: { x: 10, y: 20 } });
+    await tick(150);
+    expect(host.querySelector(".door-stack, .door-cursor")).toBeNull();
+    expect(host.querySelector(".presence-stack")?.textContent).toContain("A");
   });
 
   it("a long drag writes at most every 250 ms, as one undo step", async () => {
