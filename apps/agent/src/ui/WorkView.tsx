@@ -286,35 +286,38 @@ export function ScheduledRunsList({ c, bots }: { c: Controller; bots: number }) 
   const [loadFailed, setLoadFailed] = useState(false);
   const [checking, setChecking] = useState(true);
   const readRevision = useRef(0);
+  const live = useRef(true);
+  useLayoutEffect(() => () => { live.current = false; }, []);
   const load = async () => {
+    if (!live.current) return;
     const revision = ++readRevision.current;
     setChecking(true);
     try {
       const latest = await c.scheduledRuns();
-      if (revision !== readRevision.current) return;
+      if (!live.current || revision !== readRevision.current) return;
       setRuns(latest);
       setLoadFailed(false);
     } catch {
-      if (revision !== readRevision.current) return;
+      if (!live.current || revision !== readRevision.current) return;
       setRuns([]);
       setLoadFailed(true);
     } finally {
-      if (revision === readRevision.current) setChecking(false);
+      if (live.current && revision === readRevision.current) setChecking(false);
     }
   };
   useEffect(() => { void load(); return () => { readRevision.current++; }; }, [bots]);
   if (!bots && !runs.length && !failure && !loadFailed) return null;
   const act = async (r: ScheduledRun, start: boolean) => {
-    if (acting.current || loadFailed || checking) return;
+    if (!live.current || acting.current || loadFailed || checking) return;
     acting.current = true;
     setBusy(true);
     setFailure(undefined);
     try {
       const confirmed = await (start ? c.startScheduledRun(r.botId, r.id) : c.dismissScheduledRun(r.botId, r.id));
-      if (!confirmed) setFailure(`Could not confirm ${start ? "start" : "dismiss"} for “${r.label}”.`);
+      if (live.current && !confirmed) setFailure(`Could not confirm ${start ? "start" : "dismiss"} for “${r.label}”.`);
     } catch (e) {
       setFailure(`${start ? "Could not start" : "Could not dismiss"} “${r.label}”: ${e instanceof Error ? e.message : String(e)}`);
-    } finally { await load(); acting.current = false; setBusy(false); }
+    } finally { await load(); acting.current = false; if (live.current) setBusy(false); }
   };
   return (
     <section class="ag-mail-bot" aria-label="Scheduled runs waiting for you">
@@ -349,7 +352,8 @@ export function ScheduledRunsList({ c, bots }: { c: Controller; bots: number }) 
 export function WorkView({ c, s, onNewBot }: { c: Controller; s: UiState; onNewBot?: () => void }) {
   useEffect(() => { void c.loadWork().catch(() => undefined); }, [s.convs.filter((x) => x.bot).length]);
   const work = s.work;
-  const scheduled = <ScheduledRunsList c={c} bots={s.convs.filter((x) => x.bot).length} />;
+  const botIds = s.convs.filter(x => x.bot).map(x => x.id).sort();
+  const scheduled = <ScheduledRunsList key={JSON.stringify(botIds)} c={c} bots={botIds.length} />;
   // Making a bot is offered wherever the page is empty for want of one.
   const make = onNewBot && <Button kind="primary" icon="plus" haspopup="dialog" onClick={onNewBot}>New bot</Button>;
   const noBots = !s.convs.some((x) => x.bot);
