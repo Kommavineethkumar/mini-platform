@@ -43,7 +43,6 @@ import { EntryMenu, SnoozeMenu, type MenuAt } from "./sidebar/rows";
 import { SidebarWidgets } from "./sidebar/Widgets";
 import { wireWidgets } from "../state/widgets";
 import { windowDrag } from "./windowDrag";
-import { sbAnnounce } from "./sidebar/dnd";
 import { attention, useAppButton } from "./sidebar/appButton";
 import { AccountMenu } from "./sidebar/AccountMenu";
 import { Grip, type GripProps } from "./sidebar/Grip";
@@ -380,7 +379,8 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
           onCollapse={() => { sidebarDetent.value = null; sidebarCollapsed.value = true; }} />
       )}
 
-      <span class="sr-only" role="status" aria-live="polite">{sbAnnounce.value}</span>
+      {/* Sidebar announcements (`sbAnnounce`) are the shell's polite region, mounted once in FrameOverlays: a second
+          region here made every polite sentence be read twice. */}
       {menu?.kind === "ctx" && <WorkspaceMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
       {menu?.kind === "acct" && <AccountMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
       {menu?.kind === "layout" && <LayoutMenu x={Math.max(8, menu.x)} y={menu.y} onClose={() => setMenu(null)} />}

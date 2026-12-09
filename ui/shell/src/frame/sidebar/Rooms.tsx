@@ -62,6 +62,8 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
   const hall = hallway(list, live, appName);
   const piles = pilesOf(live, appName).piles;
   const [editing, setEditing] = useState<string | null>(null);
+  // Spec 3.4 / step 8: a new room's suggested name opens in edit, so it can be named straight away.
+  const saveAndName = () => { const r = saveAsRoom(); if (r) setEditing(r.id); };
   const empty = !l.items.some((i) => i.slot === "pane" || i.slot === "dock");
 
   // ---- Kin (lab): a small mark on rows that have kin, "Show kin" in the row menu and on K, the thread listed under the row
@@ -128,7 +130,7 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
       <header class="rm-head">
         <span class="rm-dot" style={{ background: roomColor(cur) }} aria-hidden="true" />
         {editing === cur.id ? <RenameField room={cur} done={() => setEditing(null)} /> : (
-          <button type="button" class="rm-name" title="Rename (F2)" onDblClick={() => setEditing(cur.id)} onKeyDown={(ev) => { if (ev.key === "F2") { ev.preventDefault(); setEditing(cur.id); } }}>{cur.name}</button>
+          <button type="button" class="rm-name" title="Rename (F2)" aria-label={`${cur.name}, rename`} onClick={() => setEditing(cur.id)} onKeyDown={(ev) => { if (ev.key === "F2") { ev.preventDefault(); setEditing(cur.id); } }}>{cur.name}</button>
         )}
         {cur.zoom && <span class="rm-badge">One pane</span>}
         <button type="button" class="rm-ghost" onClick={leaveRoom} aria-label={`Leave ${cur.name}, keep the panes on screen`}>Leave</button>
@@ -139,7 +141,7 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
     <section class="rm-here loose" aria-label="Loose">
       <header class="rm-head">
         <span class="rm-name static">Loose</span>
-        <button type="button" class="rm-save" onClick={() => saveAsRoom()}><Icon name="plus" size={12} />Save as room</button>
+        <button type="button" class="rm-save" onClick={saveAndName}><Icon name="plus" size={12} />Save as room</button>
       </header>
       <Miniature room={loose} size="big" loose focusKey={focusKey} />
     </section>
@@ -199,7 +201,7 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
       {!list.length && (
         <div class="rm-empty">
           <p>Rooms remember how you arrange your panes.</p>
-          {!top && !empty && <button type="button" class="rm-save" onClick={() => saveAsRoom()}>Save this as a room</button>}
+          {!top && !empty && <button type="button" class="rm-save" onClick={saveAndName}>Save this as a room</button>}
           {empty && <p class="sub">Open two apps side by side, then save them as a room.</p>}
         </div>
       )}
@@ -225,7 +227,7 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
         </div>
       )}
       {list.length > 0 && !empty && (
-        <button type="button" class="rm-add" onClick={() => saveAsRoom()} aria-label="Save the panes on screen as a new room"><Icon name="plus" size={12} />Save as room</button>
+        <button type="button" class="rm-add" onClick={saveAndName} aria-label="Save the panes on screen as a new room"><Icon name="plus" size={12} />Save as room</button>
       )}
 
       {shownKey && (() => {
@@ -294,15 +296,25 @@ function RoomRow({ r, meta, tab, editing, onDone, onKey, onRename }: { r: Room; 
 }
 
 function RenameField({ room, done }: { room: Room; done: () => void }) {
+  // Settled once Enter, Escape or blur has decided: the blur that follows unmounting must not save after an Escape.
+  const settled = useRef(false);
+  const finish = (value: string | null) => {
+    if (settled.current) return;
+    settled.current = true;
+    if (value !== null) renameRoomTo(room.id, value);
+    done();
+  };
   return (
     <input class="rm-rename" aria-label={`Rename ${room.name}`} defaultValue={room.name} maxLength={60} autoFocus
+      ref={(el) => { if (el && !settled.current && document.activeElement !== el) { el.focus(); el.select(); } }}
+      onFocus={(ev) => ev.currentTarget.select()}
       onClick={(ev) => ev.stopPropagation()}
       onKeyDown={(ev) => {
         ev.stopPropagation();
-        if (ev.key === "Enter") { renameRoomTo(room.id, (ev.currentTarget as HTMLInputElement).value); done(); }
-        else if (ev.key === "Escape") done();
+        if (ev.key === "Enter") finish(ev.currentTarget.value);
+        else if (ev.key === "Escape") finish(null);
       }}
-      onBlur={(ev) => { renameRoomTo(room.id, (ev.currentTarget as HTMLInputElement).value); done(); }} />
+      onBlur={(ev) => finish(ev.currentTarget.value)} />
   );
 }
 

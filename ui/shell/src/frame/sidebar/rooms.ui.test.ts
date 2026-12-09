@@ -49,6 +49,23 @@ describe("the Rooms sidebar", () => {
     expect(root.querySelector('[role="group"][aria-label^="Current room: "]')).not.toBeNull();
   });
 
+  it("Save as room opens the suggested name in edit; Enter keeps the typed name, Escape keeps the old one", () => {
+    draw();
+    act(() => root.querySelector<HTMLButtonElement>(".rm-here.loose .rm-save")!.click());
+    const field = root.querySelector<HTMLInputElement>(".rm-rename")!;
+    expect(field).not.toBeNull();
+    expect(document.activeElement).toBe(field);
+    act(() => { field.value = "Writing"; field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+    expect(rooms.value[0]!.name).toBe("Writing");
+    expect(root.querySelector(".rm-rename")).toBeNull();
+    // A click on the name renames too; Escape after typing keeps the old name even though the field then blurs.
+    act(() => root.querySelector<HTMLButtonElement>(".rm-name")!.click());
+    const again = root.querySelector<HTMLInputElement>(".rm-rename")!;
+    act(() => { again.value = "Scratch"; again.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    act(() => { again.dispatchEvent(new FocusEvent("blur")); });
+    expect(rooms.value[0]!.name).toBe("Writing");
+  });
+
   it("names the cells by app and active tab, and only the focused one is pressed", () => {
     sidebarEntries.value = [entry("browser", "Ring buffer vs durable queue", { ownerInstance: "b", state: { active: true } })];
     saveAsRoom({ name: "Research" });
