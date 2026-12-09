@@ -61,6 +61,7 @@ try {
   const [file,pattern,key,workdir="apps/portal"]=cases[scenario];
   const test=spawn(resolve(bun),['run','test',file,'-t',pattern],{cwd:resolve(workdir),stdio:'inherit',env:{
     ...env,[key]:JSON.stringify({base:base+'/portal/v1',org,workspace,project,author,peer,control}),
+    ...(scenario === 'teamboard-snapshot' ? { MINI_TEAMBOARD_READER_BUN: resolve(bun) } : {}),
   }});
   const [status]=await once(test,'exit');
   assert.equal(status,0);

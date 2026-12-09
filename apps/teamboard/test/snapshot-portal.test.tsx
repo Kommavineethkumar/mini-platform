@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { execFileSync } from "node:child_process";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
@@ -88,9 +89,20 @@ it.skipIf(!fixture)("shares one reviewed board snapshot on a disposable Portal",
     expect((await list.json()).snapshots).toHaveLength(1);
     await act(async () => { release(); });
     await vi.waitFor(() => expect(toast).toHaveBeenCalledTimes(1));
+
+    const bun = process.env.MINI_TEAMBOARD_READER_BUN;
+    if (!bun?.startsWith("/")) throw new Error("Use the disposable Portal runner for the teammate view.");
+    const vars = { ...process.env };
+    delete vars.MINI_TEAMBOARD_SNAPSHOT_FIXTURE;
+    execFileSync(bun, ["run", "test", "src/packet-history-ui.test.ts", "-t", "opens the saved Team Board snapshot as the intended teammate"], {
+      cwd: "../portal", timeout: 15000, stdio: "inherit",
+      env: { ...vars, MINI_TEAMBOARD_SNAPSHOT_READER: JSON.stringify({
+        base: f.base, org: f.org, project: f.project, peer: f.peer, control: f.control, existing: { id, title: exactTitle, content: task.title },
+      }) },
+    });
   } finally {
     release();
     act(() => render(null, root));
     root.remove();
   }
-}, 10000);
+}, 23000);
