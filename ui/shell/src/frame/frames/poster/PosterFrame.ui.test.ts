@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 // Poster (frames/poster/PosterFrame.tsx): its registration. Numbering and colour pairs are pairs.ts (pairs.test.ts); the drawn
 // geometry is checked in a real browser (frames.browser.mjs, CASES.poster).
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { FRAME_FIELD } from "../../../state/frameOptions";
 import { frameDef } from "../registry";
@@ -12,5 +13,14 @@ describe("poster frame", () => {
     expect(def?.field).toBe(FRAME_FIELD.poster);
     expect(def?.Chrome).toBeTypeOf("function");
     expect(def?.PaneHead).toBeTypeOf("function");
+  });
+
+  // Search, Inbox and Layout are 195px together at the default text size, 217px at Large and 238px at Larger, in a 200px row:
+  // a row that cannot wrap pushed Layout past the rail and over the page beside it.
+  it("lets the footer keys wrap when Text size makes them wider than the rail", () => {
+    const css = readFileSync(new URL("./poster.css", import.meta.url), "utf8");
+    const foot = /\[data-frame="poster"\] \.po-foot \{([^}]*)\}/.exec(css)?.[1] ?? "";
+    expect(foot).toMatch(/display:\s*flex/);
+    expect(foot).toMatch(/flex-wrap:\s*wrap/);
   });
 });
