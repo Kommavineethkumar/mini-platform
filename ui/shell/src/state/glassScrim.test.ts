@@ -97,3 +97,21 @@ describe("theme packs under glass", () => {
     }
   }
 });
+
+// Settings → Liquid Glass at its extremes: whatever the clarity (0 or 100), tint (none/dark/light/accent), strength (0 or
+// 100) and Increase Contrast, the tint the native layer is sent (the person's tint over the floor) keeps every sidebar ink
+// at 4.5:1 over the worst backdrop for the scheme. Clear and Regular glass send the same tint, so the style is not a case.
+import { floorTint, tintRgba } from "./glassBridge";
+import type { GlassTint } from "./glass";
+
+describe("Liquid Glass settings at their extremes", () => {
+  const accents: ([number, number, number] | null)[] = [null, [1, 0.84, 0], [0, 0.48, 1], [0.04, 0.52, 1], [1, 1, 1], [0, 0, 0]];
+  for (const dark of [true, false]) for (const contrast of [false, true]) for (const clarity of [0, 100]) for (const strength of [0, 100])
+    for (const tint of ["none", "dark", "light", "accent"] as GlassTint[]) for (const accent of tint === "accent" ? accents : [null]) for (const kind of ["chrome", "content"] as const)
+      it(`${dark ? "dark" : "light"}${contrast ? " +contrast" : ""} ${kind} clarity ${clarity} ${tint}${accent ? ` ${accent.join(",")}` : ""} ${strength}%`, () => {
+        const t = floorTint(tintRgba(tint, strength, { contrast, dark, accent }), kind, { contrast, dark, clarity });
+        const under: [number, number, number] = dark ? [255, 255, 255] : [0, 0, 0];
+        const bg = blendOver([t[0] * 255, t[1] * 255, t[2] * 255], t[3], under);
+        for (const name of ["--ink", "--ink2", "--muted", "--faint"]) expect(contrastRatio(ink(name, dark), bg), name).toBeGreaterThanOrEqual(4.5);
+      });
+});
