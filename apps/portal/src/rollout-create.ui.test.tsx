@@ -5,8 +5,8 @@ import { expect, it, vi } from "vitest";
 import { setAccount } from "./portal";
 import { Rollouts } from "./sections/Rollouts";
 
-const { request } = vi.hoisted(() => ({ request: vi.fn() }));
-vi.mock("./session", () => ({ useSession: () => ({ account: "fixture", org: { id: "org" }, role: "approver", isOperator: false }) }));
+const { request, scope } = vi.hoisted(() => ({ request: vi.fn(), scope: { account: "fixture", org: "org" } }));
+vi.mock("./session", () => ({ useSession: () => ({ account: scope.account, org: { id: scope.org }, role: "approver", isOperator: false }) }));
 vi.mock("./host", async original => ({ ...await original<typeof import("./host")>(), mini: { portal: { request } } }));
 
 it("starts one synthetic pilot using the current version and checked workspaces", async () => {
@@ -42,6 +42,56 @@ it("starts one synthetic pilot using the current version and checked workspaces"
   } finally {
     await act(() => render(null, root));
     root.remove();
+    setAccount("");
+    request.mockReset();
+  }
+});
+
+it("retires the pilot form synchronously on Cancel and resets it when the organization changes", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  setAccount("fixture");
+  request.mockImplementation(async (_account, method, route) => {
+    if (method === "POST") return { rollout: { id: "synthetic" } };
+    if (route.endsWith("/workspaces")) return { workspaces: [{ id: "pilot", name: "Pilot" }] };
+    return { rollouts: [] };
+  });
+  const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+  const mustButton = (label: string) => {
+    const found = button(label);
+    if (!found) throw new Error(`Missing ${label}`);
+    return found;
+  };
+  const prepare = async () => {
+    await act(() => mustButton("Start a rollout").click());
+    const pilot = await vi.waitFor(() => {
+      const field = root.querySelector<HTMLInputElement>("input[type=checkbox]");
+      if (!field) throw new Error("Missing pilot checkbox");
+      return field;
+    });
+    const [pkg, version] = root.querySelectorAll<HTMLInputElement>("input.inp");
+    if (!pkg || !version) throw new Error("Missing pilot fields");
+    await act(() => {
+      pkg.value = "fixture.app"; pkg.dispatchEvent(new Event("input", { bubbles: true }));
+      version.value = "1.1.0"; version.dispatchEvent(new Event("input", { bubbles: true }));
+      pilot.click();
+    });
+    return mustButton("Start pilot");
+  };
+  try {
+    await act(() => render(<Rollouts />, root));
+    const cancelled = await prepare();
+    await act(() => { mustButton("Cancel").click(); cancelled.click(); });
+    expect(request.mock.calls.filter(([, method]) => method === "POST")).toHaveLength(0);
+    await prepare();
+    scope.org = "another";
+    await act(() => render(<Rollouts />, root));
+    expect(button("Start a rollout")).toBeTruthy();
+    expect(button("Start pilot")).toBeUndefined();
+    expect(request.mock.calls.filter(([, method]) => method === "POST")).toHaveLength(0);
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+    scope.org = "org";
     setAccount("");
     request.mockReset();
   }

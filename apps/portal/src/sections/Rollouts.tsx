@@ -1,4 +1,4 @@
-import { useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Pill, Section, TextArea, ago } from "@mini/kit";
 import * as api from "../portal";
 import { Async, EmptyState, Page, PageHead, confirmDialog, run, useBusy, useResource } from "../kitx";
@@ -9,20 +9,33 @@ export function Rollouts() {
   const s = useSession();
   const org = bare(s.org.id);
   const canManage = s.isOperator || ["owner", "admin", "approver"].includes(s.role);
+  return <RolloutsView key={JSON.stringify([s.account, org])} account={s.account} org={org} canManage={canManage} canReport={s.role !== "guest"} />;
+}
+
+function RolloutsView({ account, org, canManage, canReport }: { account: string; org: string; canManage: boolean; canReport: boolean }) {
   const res = useResource(() => api.rollouts(org), [org]);
-  const [creating, setCreating] = useState(false);
+  const [creation, showCreation] = useState<symbol | null>(null);
+  const currentCreation = useRef<symbol | null>(null);
+  const mounted = useRef(true);
+  const setCreation = (next: symbol | null) => { currentCreation.current = next; showCreation(next); };
+  useLayoutEffect(() => () => { mounted.current = false; currentCreation.current = null; }, []);
   return <Page>
     <PageHead title="App rollouts" sub="Offer an app version to pilot workspaces before releasing it to the organisation." />
-    {canManage && <Button onClick={() => setCreating(!creating)}>{creating ? "Cancel" : "Start a rollout"}</Button>}
-    {creating && <Create org={org} onCreated={() => { setCreating(false); void res.reload(); }} />}
+    {canManage && <Button onClick={() => setCreation(currentCreation.current ? null : Symbol())}>{creation ? "Cancel" : "Start a rollout"}</Button>}
+    {canManage && creation && <Create org={org} account={account} isCurrent={() => currentCreation.current === creation && api.getAccount() === account}
+      onCreated={() => {
+        if (!mounted.current || api.getAccount() !== account) return;
+        if (currentCreation.current === creation) setCreation(null);
+        void res.reload();
+      }} />}
     <Async res={res} isEmpty={(r) => r.length === 0} empty={<EmptyState icon="box" title="No visible rollouts" sub="Rollouts you manage or pilot appear here." />}>
-      {(rows) => <div>{rows.map((r) => <RolloutCard key={r.id} rollout={r} canManage={canManage} canReport={s.role !== "guest"} reload={res.reload} />)}</div>}
+      {(rows) => <div>{rows.map((r) => <RolloutCard key={r.id} rollout={r} canManage={canManage} canReport={canReport} reload={res.reload} />)}</div>}
     </Async>
   </Page>;
 }
 
-function Create({ org, onCreated }: { org: string; onCreated: () => void }) {
-  const spaces = useResource(() => api.workspaces(org), [org]);
+function Create({ org, account, isCurrent, onCreated }: { org: string; account: string; isCurrent: () => boolean; onCreated: () => void }) {
+  const spaces = useResource(() => api.workspaces(org, account), [org, account]);
   const [draft, setDraft] = useState({ pkg: "", to: "", from: "", pilots: [] as string[], note: "" });
   const current = useRef(draft);
   const sending = useRef(false);
@@ -38,7 +51,7 @@ function Create({ org, onCreated }: { org: string; onCreated: () => void }) {
     edit({ pilots: checked ? [...pilots, id] : pilots });
   };
   const submit = async () => {
-    if (sending.current) return;
+    if (sending.current || !isCurrent()) return;
     const { pkg, to, from, pilots, note } = current.current;
     if (!pkg.trim() || !to.trim() || !pilots.length) return;
     sending.current = true;
