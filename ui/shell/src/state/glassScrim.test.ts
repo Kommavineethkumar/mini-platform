@@ -61,10 +61,60 @@ describe("glass scrim while the window is not key", () => {
     expect(css).toContain(':root[data-material="liquid"][data-glass-key="off"] .shell [data-glass]:not([data-glass-tint="content"]) { background-color: var(--lg-scrim); }');
     expect(css).toContain(':root[data-material="liquid"][data-glass-key="off"] .shell [data-glass][data-glass-tint="content"] { background-color: var(--lg-scrim-content); }');
   });
+  it("the Tint pack's own sidebar, which reports no glass panel, carries the scrim at every key state", () => {
+    expect(css).toContain(':root[data-material="liquid"][data-frame="tint"] .shell .tint-side { background-color: var(--lg-scrim); }');
+  });
   it("syncGlassKey sets and restores the root attribute", () => {
     syncGlassKey(document, false);
     expect(document.documentElement.getAttribute(GLASS_KEY_ATTR)).toBe("off");
     syncGlassKey(document, true);
     expect(document.documentElement.getAttribute(GLASS_KEY_ATTR)).toBe("on");
   });
+});
+
+// The ten theme packs under Liquid Glass: a pack recolours the ink (and, when solid, the surfaces), so the guarantee is
+// recomputed from each pack's own tokens: its ink, ink2, muted and faint over the scrim's worst backdrop. (A pack's faint
+// on its own field/wash surfaces is the pack's choice, not glass's: dial, night, pearl and pencil sit at 4.2 to 4.5 there.)
+import { readdirSync } from "node:fs";
+import { parseThemePack, packTokens } from "./themePack";
+
+describe("theme packs under glass", () => {
+  const dir = resolve(process.cwd(), "src/themes");
+  for (const id of readdirSync(dir).filter((d) => !d.startsWith("."))) {
+    let raw: unknown;
+    try { raw = JSON.parse(readFileSync(resolve(dir, id, "theme.json"), "utf8")); } catch { continue; }
+    const res = parseThemePack(raw);
+    if (!res.ok) continue;
+    for (const mode of ["light", "dark"] as const) {
+      const t = packTokens(res.pack, mode, { liquid: true, contrastMore: false });
+      const dark = mode === "dark";
+      const s = scrim("--lg-scrim", dark);
+      const worstBd: [number, number, number] = dark ? [255, 255, 255] : [0, 0, 0];
+      const grounds = [blendOver(s.rgb, s.alpha, worstBd)];
+      for (const name of ["ink", "ink2", "muted", "faint"]) {
+        it(`${id} ${mode}: ${name} is 4.5:1 over the not-key scrim`, () => {
+          const fg = t[name] ?? ink(`--${name}`, dark);
+          for (const g of grounds) expect(contrastRatio(fg, g), `${name} ${fg} on ${JSON.stringify(g)}`).toBeGreaterThanOrEqual(4.5);
+        });
+      }
+    }
+  }
+});
+
+// Settings → Liquid Glass at its extremes: whatever the clarity (0 or 100), tint (none/dark/light/accent), strength (0 or
+// 100) and Increase Contrast, the tint the native layer is sent (the person's tint over the floor) keeps every sidebar ink
+// at 4.5:1 over the worst backdrop for the scheme. Clear and Regular glass send the same tint, so the style is not a case.
+import { floorTint, tintRgba } from "./glassBridge";
+import type { GlassTint } from "./glass";
+
+describe("Liquid Glass settings at their extremes", () => {
+  const accents: ([number, number, number] | null)[] = [null, [1, 0.84, 0], [0, 0.48, 1], [0.04, 0.52, 1], [1, 1, 1], [0, 0, 0]];
+  for (const dark of [true, false]) for (const contrast of [false, true]) for (const clarity of [0, 100]) for (const strength of [0, 100])
+    for (const tint of ["none", "dark", "light", "accent"] as GlassTint[]) for (const accent of tint === "accent" ? accents : [null]) for (const kind of ["chrome", "content"] as const)
+      it(`${dark ? "dark" : "light"}${contrast ? " +contrast" : ""} ${kind} clarity ${clarity} ${tint}${accent ? ` ${accent.join(",")}` : ""} ${strength}%`, () => {
+        const t = floorTint(tintRgba(tint, strength, { contrast, dark, accent }), kind, { contrast, dark, clarity });
+        const under: [number, number, number] = dark ? [255, 255, 255] : [0, 0, 0];
+        const bg = blendOver([t[0] * 255, t[1] * 255, t[2] * 255], t[3], under);
+        for (const name of ["--ink", "--ink2", "--muted", "--faint"]) expect(contrastRatio(ink(name, dark), bg), name).toBeGreaterThanOrEqual(4.5);
+      });
 });

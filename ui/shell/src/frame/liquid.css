@@ -117,3 +117,5 @@
 :root[data-material="liquid"].dark .shell { --lg-scrim: rgb(0 0 0 / .76); --lg-scrim-content: rgb(0 0 0 / .78); } /* style-ok: equals TINT_FLOOR, pinned by glassScrim.test.ts */
 :root[data-material="liquid"][data-glass-key="off"] .shell [data-glass]:not([data-glass-tint="content"]) { background-color: var(--lg-scrim); }
 :root[data-material="liquid"][data-glass-key="off"] .shell [data-glass][data-glass-tint="content"] { background-color: var(--lg-scrim-content); }
+/* The Tint pack draws its own sidebar (.tint-side), which reports no glass panel, so nothing blurs or tints what lies behind it: its labels sat straight on the wallpaper. It gets the scrim at every key state. */
+:root[data-material="liquid"][data-frame="tint"] .shell .tint-side { background-color: var(--lg-scrim); }

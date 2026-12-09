@@ -8,6 +8,8 @@ import { EntryIcon, EntryRow, SectionHead, useOpen, type MenuAt } from "./rows";
 import { sidebarCommand } from "./commands";
 import { dropOnFolder, leave, overFolder, sbDrop } from "./dnd";
 
+/** A folder keeps its hue but is pulled toward the row ink, so a yellow or orange folder still reads (3:1) on a white or a glass sidebar. */
+const folderInk = (c: string | undefined) => (c ? `color-mix(in srgb, ${c} 55%, var(--sb-label))` : "var(--sb-label2)");
 const TAG: Record<string, string> = { grey: "#8e8e93", gray: "#8e8e93", red: "#ff3b30", orange: "#ff9500", yellow: "#ffcc00", green: "#34c759", teal: "#30b0c7", blue: "#0a84ff", indigo: "#5856d6", purple: "#af52de", pink: "#ff2d55", brown: "#a2845e" };
 
 function FolderRow({ f, onMenu }: { f: Folder; onMenu: (m: MenuAt) => void }) {
@@ -22,7 +24,7 @@ function FolderRow({ f, onMenu }: { f: Folder; onMenu: (m: MenuAt) => void }) {
         onDragOver={(ev) => overFolder(appId, f.id, ev)} onDragLeave={(ev) => leave(dropKey, ev)} onDrop={(ev) => dropOnFolder(appId, f.id, f.title, ev)}>
         <button type="button" class="sb-r" aria-expanded={open} onClick={() => toggleFold(key)} aria-label={`${f.title}, folder, ${f.count} ${f.count === 1 ? "tab" : "tabs"}`}>
           <span class="sb-disc in"><Icon name="right" size={10} stroke={2} style={{ transform: open ? "rotate(90deg)" : undefined }} /></span>
-          <span style={{ display: "flex", color: TAG[f.color?.toLowerCase() ?? ""] ?? f.color ?? "var(--sb-label2)" }}><Icon name="folder" size={15} /></span>
+          <span style={{ display: "flex", color: folderInk(TAG[f.color?.toLowerCase() ?? ""] ?? f.color) }}><Icon name="folder" size={15} /></span>
           <span class="t">{f.title}</span>
           <span class="sb-right"><span class="sb-meta num">{f.count}</span></span>
         </button>
