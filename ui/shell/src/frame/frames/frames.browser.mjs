@@ -1251,6 +1251,35 @@ CASES['island shelf cap'] = async (page, width) => {
   return problems;
 };
 
+/** A very short window: the open shelf keeps a floor (about 120px) so its rows can be reached by scrolling, and its top stays on the screen. */
+CASES['island short window'] = async (page, width) => {
+  const problems = [];
+  for (const height of [294, 220]) {
+    await page.setViewportSize({ width, height });
+    await twoFrames(page);
+    await page.evaluate(() => { const nav = document.querySelector('.is-shelf nav'); for (let i = 0; i < 12; i++) nav.appendChild(nav.firstElementChild.cloneNode(true)); });
+    await page.locator('.is-orb').click();
+    if (!(await shelfOpened(page))) problems.push(`the pearl did not open the shelf at ${height}px`);
+    await page.waitForTimeout(700);
+    const m = await page.evaluate(() => {
+      const rows = document.querySelector('.is-rows');
+      const first = rows.querySelector('li, button');
+      rows.scrollTop = 0;
+      const rr = rows.getBoundingClientRect();
+      return { h: rr.height, top: document.querySelector('.is-isle').getBoundingClientRect().top, scrolls: rows.scrollHeight > rows.clientHeight + 1,
+        firstOk: !first || first.getBoundingClientRect().top >= rr.top - 1 };
+    });
+    if (m.h < (width < 600 ? 95 : 115)) problems.push(`the open shelf is ${Math.round(m.h)}px tall at ${height}px, under its floor`);
+    if (m.top < 0) problems.push(`the island's top is off the screen (${Math.round(m.top)}px) at ${height}px`);
+    if (!m.scrolls) problems.push(`the short shelf does not scroll at ${height}px`);
+    if (!m.firstOk) problems.push(`the first row is clipped above the shelf at ${height}px`);
+    await page.keyboard.press('Escape');
+    await shelfClosed(page);
+  }
+  await resize(page, width);
+  return problems;
+};
+
 // Pearl: a pane seam (grip) must not draw across the open shelf; the island paints above the seam.
 CASES['island shelf over seam'] = async (page, width) => {
   const problems = [];
