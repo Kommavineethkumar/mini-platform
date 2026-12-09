@@ -14,6 +14,12 @@ export function SnippetPicker(props: {
   onClose(): void;
 }) {
   const [q, setQ] = useState("");
+  const list = useRef({ from: props.snippets, current: props.snippets });
+  if (list.current.from !== props.snippets) list.current = { from: props.snippets, current: props.snippets };
+  const changeList = (next: Snippet[]) => {
+    list.current.current = next;
+    props.onSave(next);
+  };
   const [i, paintSelection] = useState(0);
   const selection = useRef(0);
   const setI = (next: number) => { selection.current = next; paintSelection(next); };
@@ -34,7 +40,7 @@ export function SnippetPicker(props: {
   useEffect(() => setI(0), [q]);
 
   const choose = (s: Snippet | undefined) => {
-    if (!s || props.ended || settled.current || input.current?.value !== q || draft.current || currentFill.current) return;
+    if (!s || !list.current.current.includes(s) || props.ended || settled.current || input.current?.value !== q || draft.current || currentFill.current) return;
     const names = placeholders(s.text);
     if (names.length) { setFilling({ s, values: Object.fromEntries(names.map((n) => [n, ""])) }); return; }
     settled.current = true;
@@ -62,7 +68,7 @@ export function SnippetPicker(props: {
     if (!value || !value.name.trim() || !value.text.trim()) return;
     const s = { ...value, id: value.id || `s${Date.now().toString(36)}`, name: value.name.trim() };
     setAdding(null);
-    props.onSave([...props.snippets.filter((x) => x.id !== s.id), s]);
+    changeList([...list.current.current.filter((x) => x.id !== s.id), s]);
   };
 
   return (
@@ -112,8 +118,12 @@ export function SnippetPicker(props: {
                 <span class="snipname">{s.name}{s.run && <Chip size="sm">runs</Chip>}</span>
                 <code class="cmd">{s.text.split("\n")[0]}</code>
                 <span class="snipedit">
-                  <LinkButton onClick={(e) => { e.stopPropagation(); setAdding(s); }}>Edit</LinkButton>
-                  <LinkButton tone="danger" onClick={(e) => { e.stopPropagation(); props.onSave(props.snippets.filter((x) => x.id !== s.id)); }}>Delete</LinkButton>
+                  <LinkButton onClick={(e) => { e.stopPropagation(); if (list.current.current.includes(s)) setAdding(s); }}>Edit</LinkButton>
+                  <LinkButton tone="danger" onClick={(e) => {
+                    e.stopPropagation();
+                    if (settled.current || !list.current.current.includes(s)) return;
+                    changeList(list.current.current.filter(x => x.id !== s.id));
+                  }}>Delete</LinkButton>
                 </span>
               </div>
             ))}
