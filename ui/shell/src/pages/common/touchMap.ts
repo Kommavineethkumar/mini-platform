@@ -249,16 +249,30 @@ export const restorable = (g: Pick<Grant, "grantedBy">): boolean => g.grantedBy 
 export async function revokeFromMap<G extends Pick<Grant, "id" | "capability" | "decision" | "grantedBy">>(api: RevokeApi, grants: readonly G[], id: string): Promise<MapRevoke> {
   const struck: string[] = [];
   const deleted: string[] = [];
-  for (const g of grantsToRevoke(grants, id)) {
-    if (restorable(g)) {
-      try { await api.revokeTrust(`grant:${g.id}`); struck.push(`grant:${g.id}`); continue; }
-      catch (e) { if ((e as { status?: number } | null)?.status !== 404) throw e; }
+  try {
+    for (const g of grantsToRevoke(grants, id)) {
+      if (restorable(g)) {
+        try { await api.revokeTrust(`grant:${g.id}`); struck.push(`grant:${g.id}`); continue; }
+        catch (e) { if ((e as { status?: number } | null)?.status !== 404) throw e; }
+      }
+      await api.revokeGrant(g.id);
+      deleted.push(g.id);
     }
-    await api.revokeGrant(g.id);
-    deleted.push(g.id);
+  } catch (e) {
+    // A press that failed part-way offers no Undo, so put back what it had already struck: the person is told it
+    // failed, and the lines it could restore are as they were. A restore that fails too is left to the reload.
+    for (const line of struck) await api.restoreTrust(line).catch(() => undefined);
+    throw e;
   }
   return { capability: id, struck, deleted, undoable: struck.length > 0 && deleted.length === 0 };
 }
+
+/**
+ * Whether a Revoke of everything this holder has can be undone: there is something to take, and every grant is one the
+ * Trust ledger can put back. The across map offers Revoke only then (an install or dev-folder grant has no restore).
+ */
+export const holderUndoable = (h: { grants: readonly Pick<Grant, "grantedBy">[] }): boolean =>
+  h.grants.length > 0 && h.grants.every(restorable);
 
 /**
  * Undo a revoke from the map: put back exactly the lines that press struck, and nothing else. Restore never makes a new

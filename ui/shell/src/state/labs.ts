@@ -118,8 +118,8 @@ export const LABS: readonly Lab[] = [
   {
     id: "touch",
     name: "What it can touch",
-    sentence: "Before you install an app, see a map of what it can reach, with anything sensitive lit in amber.",
-    where: "Installing an app",
+    sentence: "Before you install an app, see a map of what it can reach, with anything sensitive lit in amber. Settings, Privacy and data shows the same map for every app you have, with Revoke where it can be undone.",
+    where: "Installing an app, and Settings, Privacy and data",
     switch: { kind: "core", key: "labs.touch" },
     defaultOn: true,
   },
@@ -139,6 +139,7 @@ export const LABS: readonly Lab[] = [
     sentence: "When you run an app's action from the bar, its answer stays under that app's commands for half an hour, in memory only, so you can copy it or ask again with a press.",
     where: "The bar over a focused pane (needs \"The bar knows the pane\")",
     switch: { kind: "core", key: "labs.baranswers" },
+    alsoNeeds: "bar",
   },
   {
     id: "premended",

@@ -120,6 +120,13 @@ describe("labs", () => {
     expect(labWaitsOn(fork, { fork: false })?.id).toBe("tape");
     expect(labWaitsOn(fork, { tape: true })).toBeNull();
     expect(labWaitsOn(fork, undefined)).toBeNull();
+    // Recent answers in the bar rides on "The bar knows the pane", and Labs says so while that one is off.
+    const answers = LABS.find((l) => l.id === "baranswers");
+    if (!answers) throw new Error("no baranswers lab");
+    expect(answers).toMatchObject({ switch: { kind: "core", key: "labs.baranswers" }, alsoNeeds: "bar" });
+    expect(answers.defaultOn).toBeUndefined();
+    expect(labWaitsOn(answers, { baranswers: true, bar: false })?.name).toBe("The bar knows the pane");
+    expect(labWaitsOn(answers, { baranswers: true, bar: true })).toBeNull();
     const tape = LABS.find((l) => l.id === "tape");
     if (!tape) throw new Error("no tape lab");
     expect(labWaitsOn(tape, { tape: false })).toBeNull();
