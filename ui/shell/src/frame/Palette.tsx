@@ -442,7 +442,9 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const pinsOn = barOn && !locked;
   const pinIds = pinsOn ? palettePins.value : [];
   useEffect(() => { if (pinsOn) reloadPalettePins(); }, [pinsOn]);
-  const [seedSel, setSeedSel] = useState<BarSelection | null>(() => (barOn && !locked && !paletteSeed.peek() ? readBarSelection(focused.peek()?.id) : null));
+  const [seedState, setSeedSel] = useState<BarSelection | null>(() => (barOn && !locked && !paletteSeed.peek() ? readBarSelection(focused.peek()?.id) : null));
+  // The lab going off while the bar is open takes the attachment (and its rows) away with it.
+  const seedSel = barOn ? seedState : null;
   const [confirm, setConfirm] = useState<{ itemId: string; action: ActionInfo; input: Record<string, unknown> } | null>(null);
   const confirmBox = useRef<HTMLDivElement>(null);
   // What the bar last did that the list does not show by itself (a pin), for screen readers.

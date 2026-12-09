@@ -29,12 +29,13 @@ describe("the install review preview", () => {
     for (const id of CAPABILITY_IDS) {
       const r = review({ id, hosts: ["a.example.com"], roots: ["${workspace}"], mode: "r" });
       if (id === "net.fetch" || id === "host.fs" || id === "host.git" || id === "system.read") continue; // built from the request, checked below
-      if (r.sentence === "Use a Mini capability") { fallback.push(id); continue; } // the shell has no sentence of its own for these either
+      if (r.sentence === "Use a Mini capability") { fallback.push(id); continue; } // the shell's sentences for these are checked separately below
       expect(shell, `${id}: ${r.sentence}`).toContain(r.sentence);
       expect(shell).toContain(r.title);
     }
+    // The builder's preview still has no sentence for these; the shell does now (host.service runs a program, so it is lit as sensitive).
     expect(fallback).toEqual(["storage.person", "shell.sidebar", "host.service"]);
-    for (const id of fallback) expect(shell).not.toContain(`case "${id}"`);
+    for (const id of fallback) expect(shell).toContain(`case "${id}"`);
   });
   it("describes the network and files from the request, like the shell", () => {
     expect(review({ id: "net.fetch", hosts: ["a.com", "b.com"] }).sentence).toBe("Send and receive data with a.com, b.com");
