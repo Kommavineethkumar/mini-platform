@@ -218,13 +218,32 @@ export function App() {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
   const [message, setMessage] = useState("");
-  const [detail, setDetail] = useState<Item | null>(null);
+  const [detail, paintDetail] = useState<Item | null>(null);
+  const selectedDetail = useRef<Item | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const [newKind, setNewKind] = useState<NewKind>("login");
-  const [form, setForm] = useState<FormState>(blankForm);
+  const [form, paintForm] = useState<FormState>(blankForm);
+  const currentForm = useRef(form);
+  const setForm = (next: FormState | ((current: FormState) => FormState)) => {
+    currentForm.current = typeof next === "function" ? next(currentForm.current) : next;
+    paintForm(currentForm.current);
+  };
+  const savePending = useRef(false);
   const [formError, setFormError] = useState("");
   const [saving, setSaving] = useState(false);
-  const [deleteId, setDeleteId] = useState("");
+  const [deleteReview, paintDeleteReview] = useState<{ id: string }>();
+  const reviewedDelete = useRef<typeof deleteReview>();
+  const pendingDeletes = useRef(new Set<string>());
+  const setDeleteId = (id: string) => {
+    const review = id ? { id } : undefined;
+    reviewedDelete.current = review;
+    paintDeleteReview(review);
+  };
+  const setDetail = (item: Item | null) => {
+    selectedDetail.current = item;
+    setDeleteId("");
+    paintDetail(item);
+  };
   const [hideSignal, setHideSignal] = useState(0);
   const generatedStore = useRef<GeneratedStore>({ secret: "", rating: "", listeners: new Set() }).current;
   const request = useRef(0);
@@ -296,13 +315,14 @@ export function App() {
 
   async function saveItem(e: Event) {
     e.preventDefault();
-    if (vault.status !== "unlocked" || saving) return;
+    if (vault.status !== "unlocked" || savePending.current) return;
+    savePending.current = true;
+    const typed = currentForm.current;
     const payload = newKind === "login"
-      ? { kind: "login" as const, name: form.name, site: form.site, username: form.username, password: form.password, ...(form.totpSecret ? { totpSecret: form.totpSecret } : {}), ...(form.notes ? { notes: form.notes } : {}) }
+      ? { kind: "login" as const, name: typed.name, site: typed.site, username: typed.username, password: typed.password, ...(typed.totpSecret ? { totpSecret: typed.totpSecret } : {}), ...(typed.notes ? { notes: typed.notes } : {}) }
       : newKind === "api_key"
-        ? { kind: "api_key" as const, name: form.name, provider: form.provider, key: form.key }
-        : { kind: "note" as const, name: form.name, text: form.text };
-    const typed = form;
+        ? { kind: "api_key" as const, name: typed.name, provider: typed.provider, key: typed.key }
+        : { kind: "note" as const, name: typed.name, text: typed.text };
     setForm(blankForm()); setFormError(""); setSaving(true);
     try {
       const created = await waitingOn(mini.vault.create(payload));
@@ -312,18 +332,22 @@ export function App() {
       // Typed values leave the form while the save is pending; a refused save gives them back so nothing is retyped.
       setForm(typed);
       setFormError(refusalMessage(error, error instanceof Error ? error.message : "Could not save this item."));
-    } finally { setSaving(false); }
+    } finally { savePending.current = false; setSaving(false); }
   }
 
-  async function removeItem() {
-    if (!deleteId) return;
-    const id = deleteId;
+  async function removeItem(review: { id: string }) {
+    const { id } = review;
+    const reviewed = selectedDetail.current;
+    if (reviewedDelete.current !== review || reviewed?.id !== id || pendingDeletes.current.has(id)) return;
+    pendingDeletes.current.add(id);
+    setDeleteId("");
     try {
       await waitingOn(mini.vault.delete(id));
       setVault(current => current.status === "unlocked" ? { ...current, items: current.items.filter(item => item.id !== id) } : current);
-      if (detail?.id === id) setDetail(null);
-      setDeleteId(""); setMessage("");
-    } catch (error) { setMessage(refusalMessage(error, "Could not delete this item. Check that the vault is unlocked and try again.")); }
+      if (selectedDetail.current?.id === id) { setDetail(null); setMessage(""); }
+    } catch (error) {
+      if (selectedDetail.current === reviewed) setMessage(refusalMessage(error, "Could not delete this item. Check that the vault is unlocked and try again."));
+    } finally { pendingDeletes.current.delete(id); }
   }
 
   function startCreate() { setForm(blankForm()); setFormError(""); setNewKind("login"); setFormOpen(true); }
@@ -424,7 +448,7 @@ export function App() {
         <div class={`browse${detail ? " with-detail" : ""}`}>
           {vault.status === "unlocked" && (items.length ? <div class="item-list">
             {items.map(item => <div key={item.id} class={`item-row${detail?.id === item.id ? " selected" : ""}`}>
-              <button type="button" class="item" onClick={() => { setDetail(item); setDeleteId(""); }}>
+              <button type="button" class="item" onClick={() => setDetail(item)}>
                 <span class="item-icon"><Icon name={item.kind === "login" ? "globe" : item.kind === "api_key" ? "key" : "note"} size={15} /></span>
                 <span class="item-text">
                   <strong>{item.name}</strong>
@@ -441,7 +465,7 @@ export function App() {
 
           {detail && <section class="detail" aria-label="Item details">
             <span class="sr-only">ITEM DETAILS</span>
-            <button type="button" class="close" aria-label="Close item details" onClick={() => { setDetail(null); setDeleteId(""); }}>×</button>
+            <button type="button" class="close" aria-label="Close item details" onClick={() => setDetail(null)}>×</button>
             <div class="detail-head">
               <span class="item-icon lg" aria-hidden="true"><Icon name={detail.kind === "login" ? "globe" : detail.kind === "api_key" ? "key" : "note"} size={16} /></span>
               <div class="detail-title">
@@ -468,8 +492,8 @@ export function App() {
             <p class="metadata-note"><Icon name="shield" size={13} /> Secrets stay in the vault; only metadata and short-lived 2FA codes are read here.</p>
             {detail.kind === "login" && detail.hasTotp && <TotpCard key={detail.id} itemId={detail.id} waitingOn={waitingOn} onCopy={copyAndReport} onMessage={setMessage} />}
             <div class="delete-area">
-              {deleteId === detail.id
-                ? <><span>Delete this item permanently?</span><Button size="sm" kind="danger" onClick={() => void removeItem()}>Confirm delete</Button><Button size="sm" kind="ghost" onClick={() => setDeleteId("")}>Cancel</Button></>
+              {deleteReview?.id === detail.id
+                ? <><span>Delete this item permanently?</span><Button size="sm" kind="danger" onClick={() => void removeItem(deleteReview)}>Confirm delete</Button><Button size="sm" kind="ghost" onClick={() => setDeleteId("")}>Cancel</Button></>
                 : <Button size="sm" kind="ghost" icon="trash" class="danger-text" onClick={() => setDeleteId(detail.id)}>Delete</Button>}
             </div>
           </section>}
