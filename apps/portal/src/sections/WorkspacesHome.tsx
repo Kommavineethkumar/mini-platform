@@ -1,9 +1,9 @@
-import { useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Banner, Chip, LinkButton, ListRow, Section } from "@mini/kit";
 import type { ChipTone } from "@mini/kit";
 import * as api from "../portal";
-import { PortalError } from "../host";
-import { Async, EmptyState, Page, PageHead, run, useResource } from "../kitx";
+import { PortalError, toPortalError } from "../host";
+import { Async, EmptyState, Page, PageHead, toast, useResource } from "../kitx";
 import { useSession } from "../session";
 import { bare, plural } from "../util";
 import type { Workspace } from "../types";
@@ -40,12 +40,17 @@ export function WorkspacesHome() {
         back={s.isAdmin ? undefined : <LinkButton onClick={() => s.go("workspaces", {})}>All your workspaces</LinkButton>} />
     );
   }
-  return <MemberWorkspaces />;
+  return <MemberWorkspaces key={JSON.stringify([s.account, s.org.id])} />;
 }
 
 function MemberWorkspaces() {
   const s = useSession();
   const org = bare(s.org.id);
+  const active = useRef(false);
+  useLayoutEffect(() => {
+    active.current = true;
+    return () => { active.current = false; };
+  }, []);
   // Workspaces this member is not in are invisible to the server's list; the access endpoint names the ones they may ask for.
   const asks = useResource<AccessOption[]>(async () => {
     try { return (await workspaceAccess(s.account, org)).available; }
@@ -58,19 +63,21 @@ function MemberWorkspaces() {
   const pending = useRef(new Set<string>());
   const [requesting, setRequesting] = useState<string[]>([]);
   const request = async (o: AccessOption) => {
-    if (pending.current.has(o.workspaceId)) return;
+    if (!active.current || pending.current.has(o.workspaceId)) return;
     pending.current.add(o.workspaceId);
     setRequesting([...pending.current]);
     try {
-      await run({ done: (r: { approvers: string[] }) => sentWords(r.approvers.length ? r.approvers : o.approvers) },
-        async () => {
-          const r = await requestWorkspaceAccess(s.account, o.workspaceId);
-          setSent((m) => ({ ...m, [o.workspaceId]: r.approvers.length ? r.approvers : o.approvers }));
-          return r;
-        }, () => asks.reload());
+      const r = await requestWorkspaceAccess(s.account, o.workspaceId);
+      if (!active.current) return;
+      const approvers = r.approvers.length ? r.approvers : o.approvers;
+      setSent((m) => ({ ...m, [o.workspaceId]: approvers }));
+      toast(sentWords(approvers), "ok");
+      asks.reload();
+    } catch (error) {
+      if (active.current) toast(toPortalError(error).message, "error");
     } finally {
       pending.current.delete(o.workspaceId);
-      setRequesting([...pending.current]);
+      if (active.current) setRequesting([...pending.current]);
     }
   };
   const res = useResource<WorkspaceRow[]>(async () => {
