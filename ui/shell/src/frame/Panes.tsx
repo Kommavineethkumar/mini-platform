@@ -7,7 +7,7 @@
 // torn off into its own window, and every one of those has a keyboard/menu path through `state/arrange.ts`.
 import { signal } from "@preact/signals";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { AppIcon, Button, Icon, MenuItem, Popover, formatShortcut, textPx } from "@mini/kit";
+import { AppIcon, Button, Icon, MenuItem, Popover, formatShortcut, longTip, textPx } from "@mini/kit";
 import { api } from "../api/client";
 import { announce } from "../state/announce";
 import { createArrangeOps, type ArrangeAction } from "../state/arrange";
@@ -143,9 +143,9 @@ export function PaneHeader({ item, onPointerDown, compact, band }: { item: ViewI
       <span class="ico" aria-hidden="true">
         {item.appId === CORE ? <Icon name={t.icon} size={14} /> : <AppIcon src={api.iconUrl(item.appId)} size={16} fallback={t.icon} />}
       </span>
-      <span class="app">{t.app}</span>
-      {t.title && t.title !== t.app && <><span class="sep" aria-hidden="true">/</span><span class="ttl">{t.title}</span></>}
-      {sub && <span class="sub">{sub}</span>}
+      <span class="app" title={longTip(t.app)}>{t.app}</span>
+      {t.title && t.title !== t.app && <><span class="sep" aria-hidden="true">/</span><span class="ttl" title={longTip(t.title)}>{t.title}</span></>}
+      {sub && <span class="sub" title={longTip(sub)}>{sub}</span>}
       {word && <span style={{ fontSize: textPx(11.5), color: state!.kind === "needs" ? "var(--agent-ink)" : "var(--muted)", whiteSpace: "nowrap" }}>{word}</span>}
       {!band && <><span style={{ flex: 1 }} /><ViewActions item={item} /></>}
     </div>
@@ -655,14 +655,14 @@ export function Panes() {
             aria-valuemin={v.min} aria-valuemax={v.max} aria-valuenow={v.now} aria-valuetext={v.text} aria-controls={slots[i] ? `pane-${slots[i]!.id}` : undefined}
             style={{ gridColumn: 2 * i + 2, gridRow: spanAll ? "1" : "1 / -1" }}
             onPointerDown={(e) => startColResize(e as PointerEvent, i)} onKeyDown={(e) => keyGrip(e as KeyboardEvent, i)} onFocus={() => gripFocus(i)}
-            onDblClick={() => setLayout(resetWidths(layout.value))} />
+            onDblClick={() => setLayout(resetWidths(layout.value))}><span class="grip-hit" aria-hidden="true" /></div>
         );
       })}
       {dock && dv && (
         <div class="grip h" role="separator" aria-orientation="horizontal" aria-label="Resize the dock" tabIndex={0} style={{ gridColumn: spanAll ? "1 / -1" : 1, gridRow: 2 }}
           aria-valuemin={dv.min} aria-valuemax={dv.max} aria-valuenow={dv.now} aria-valuetext={dv.text} aria-controls={`pane-${dock.id}`}
           onPointerDown={(e) => startDockResize(e as PointerEvent)} onKeyDown={(e) => keyGrip(e as KeyboardEvent, "dock")} onFocus={() => gripFocus("dock")}
-          onDblClick={() => setLayout(setDockHeight(layout.value, DEFAULT_DOCK))} />
+          onDblClick={() => setLayout(setDockHeight(layout.value, DEFAULT_DOCK))}><span class="grip-hit" aria-hidden="true" /></div>
       )}
 
       {tabDrag.value && Array.from({ length: n }, (_, i) => {

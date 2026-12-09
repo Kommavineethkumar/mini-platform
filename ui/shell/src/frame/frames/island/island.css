@@ -205,7 +205,9 @@
 :root[data-frame="island"] .is-key:hover kbd { color: inherit; }
 
 /* ───────────── a pane head: the tag, on its own row of the page gradient ───────────── */
-:root[data-frame="island"] .is-head { display: grid; place-items: center; height: 52px; min-width: 0; }
+/* One column that may be narrower than the tag's words: an implicit (auto) column grew to a long name's full width,
+   so the tag's max-width measured against that and the name ran off the pane uncut. */
+:root[data-frame="island"] .is-head { display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; height: 52px; min-width: 0; }
 :root[data-frame="island"] .is-tag {
   position: relative; display: flex; align-items: center; gap: var(--sp-2); max-width: calc(100% - 32px); height: 28px; margin: 0; padding: 0 var(--sp-3);
   border: 0; border-radius: var(--is-tag-r); background: var(--is-glass); -webkit-backdrop-filter: blur(22px) saturate(1.7); backdrop-filter: blur(22px) saturate(1.7);
@@ -216,7 +218,7 @@
 :root[data-frame="island"] button.is-tag:hover { color: var(--ink); }
 :root[data-frame="island"] .is-tag .is-dot { display: none; flex: none; width: 6px; height: 6px; border-radius: var(--r-round); background: var(--ink); }
 :root[data-frame="island"] .is-tag[aria-current="true"] .is-dot { display: block; }
-:root[data-frame="island"] .is-tag .is-tt { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+:root[data-frame="island"] .is-tag :is(.is-app, .is-tt) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 :root[data-frame="island"] .is-tag[aria-current="true"] .is-tt { color: var(--ink); }
 
 /* ───────────── option glass off: the island and the tag on --raised with a hairline ───────────── */

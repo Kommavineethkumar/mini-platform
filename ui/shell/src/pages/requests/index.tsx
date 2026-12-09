@@ -134,9 +134,10 @@ function Detail({ r, names, now, orgOf, onDecided }: { r: ApprovalRequest; names
   return (
     <div style={{ minHeight: "100%", display: "flex", flexDirection: "column" }}>
       <div style={{ flex: 1, padding: "var(--sp-5) var(--sp-6)", display: "flex", flexDirection: "column", gap: "var(--sp-4)", maxWidth: 860 }}>
-        <div style={{ display: "flex", alignItems: "flex-start", gap: "var(--sp-3)" }}>
+        {/* In a narrow pane the risk and the countdown drop below the title instead of squeezing it to a word a line. */}
+        <div class="rq-head" style={{ display: "flex", alignItems: "flex-start", flexWrap: "wrap", gap: "var(--sp-3)" }}>
           <Tile icon={k.icon} size={40} radius={11} color="var(--agent-ink)" bg="var(--wash)" />
-          <div style={{ flex: 1, minWidth: 0 }}>
+          <div class="rq-head-t" style={{ flex: "1 1 220px", minWidth: 0, overflowWrap: "break-word" }}>
             <h2 style={{ margin: 0, fontSize: textPx(17), fontWeight: 650, letterSpacing: "-.005em" }}>{r.summary}</h2>
             <div class="muted" style={{ fontSize: textPx(12.5), marginTop: "var(--sp-05)" }}>{k.label} · {actorLabel(r.actor, names)} · asked {fullDay(r.createdAt)}</div>
           </div>

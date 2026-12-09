@@ -340,6 +340,13 @@ button, input, textarea, select {
 .lbl{font-size:var(--fs-sm);font-weight:600;color:var(--ink);display:block;margin-bottom:5px}
 .hint{font-size:var(--fs-sm);color:var(--muted);margin-top:4px}
 .card{background:var(--raised);border-radius:var(--r-xl);box-shadow:var(--card-shadow)}
+.tbl-fit{display:contents}
+.tbl-fit[data-wide]{display:block;max-width:100%;overflow-x:auto;overscroll-behavior-x:contain}
+.tbl-fit[data-more-x="end"]{-webkit-mask-image:linear-gradient(to right,black calc(100% - 28px),transparent);mask-image:linear-gradient(to right,black calc(100% - 28px),transparent)}
+.tbl-fit[data-more-x="start"]{-webkit-mask-image:linear-gradient(to left,black calc(100% - 28px),transparent);mask-image:linear-gradient(to left,black calc(100% - 28px),transparent)}
+.tbl-fit[data-more-x="both"]{-webkit-mask-image:linear-gradient(to right,transparent,black 28px,black calc(100% - 28px),transparent);mask-image:linear-gradient(to right,transparent,black 28px,black calc(100% - 28px),transparent)}
+:root[data-contrast="more"] .tbl-fit[data-more-x]{-webkit-mask-image:none;mask-image:none}
+@media (forced-colors:active){.tbl-fit[data-more-x]{-webkit-mask-image:none;mask-image:none}}
 .tbl{width:100%;border-collapse:separate;border-spacing:0;font-size:calc(12.5px * var(--text-scale))}
 .tbl th{font-size:var(--fs-meta);letter-spacing:.05em;text-transform:uppercase;font-weight:600;color:var(--muted);text-align:left;padding:0 10px;height:30px;border-bottom:1px solid var(--hair);white-space:nowrap;position:sticky;top:0;background:var(--cover);z-index:1}
 .tbl td{padding:0 10px;height:40px;border-bottom:1px solid var(--hair);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:260px}
@@ -524,6 +531,8 @@ button, [role="button"], [role="tab"], [role="menuitem"], [role="switch"], .btn,
 .mini-dialog .dh { display: flex; align-items: flex-start; gap: 10px; padding: 18px 16px 0 20px; }
 .mini-dialog .dh .tt, .mini-sheet .dh .tt { font-family: var(--font-display); font-size: var(--fs-lead); font-weight: 650; letter-spacing: var(--track-title); line-height: 1.3; }
 .mini-dialog .dh .st, .mini-sheet .dh .st { color: var(--muted); font-size: calc(12.5px * var(--text-scale)); margin-top: 2px; }
+/* One unbroken word (a path, an address, a name without spaces) wraps instead of running under the edge. */
+.mini-dialog :is(.dh .tt, .dh .st, .db), .mini-sheet :is(.dh .tt, .dh .st, .db) { overflow-wrap: break-word; }
 .mini-dialog .db { flex: 1; min-height: 0; overflow: auto; padding: 14px 20px 18px; display: flex; flex-direction: column; gap: 14px; }
 .mini-dialog .df, .mini-sheet .df { display: flex; gap: 8px; justify-content: flex-end; align-items: center; padding: 12px 16px 12px 20px; border-top: 1px solid var(--hair); background: color-mix(in srgb, var(--wash) 55%, transparent); }
 .mini-sheet { position: absolute; right: 10px; top: 10px; bottom: max(10px, var(--kb)); max-width: calc(100% - 20px); border-radius: var(--r-xl); background: var(--sheet); box-shadow: var(--pop-shadow);
@@ -545,18 +554,25 @@ button, [role="button"], [role="tab"], [role="menuitem"], [role="switch"], .btn,
   transition: transform var(--dur-layout) var(--ease), width var(--dur-layout) var(--ease); will-change: transform; pointer-events: none; }
 .dark .mini-seg .thumb { background: #26262b; }
 .mini-seg:not(.ready) .thumb { transition: none; }
-.mini-tabs { position: relative; display: flex; gap: 18px; border-bottom: 1px solid var(--hair); }
-.mini-tabs > button { padding: 8px 1px; font-size: var(--fs-body); border: 0; background: transparent; color: var(--muted); font-weight: 500; transition: color var(--dur-fast) var(--ease); }
+/* The strip keeps one line however many tabs it holds: it scrolls sideways (no bar: the cut edge fades, see
+   useScrollEdges) and a long label ends in an ellipsis. The hairline is an inset shadow with 1px of padding where the
+   border was, so the indicator still sits on it and the scroll box does not clip it. */
+.mini-tabs { position: relative; display: flex; gap: 18px; padding-bottom: 1px; box-shadow: inset 0 -1px 0 var(--hair); max-width: 100%; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.mini-tabs::-webkit-scrollbar { display: none; }
+.mini-tabs[data-more-x="end"] { -webkit-mask-image: linear-gradient(to right, black calc(100% - 28px), transparent); mask-image: linear-gradient(to right, black calc(100% - 28px), transparent); }
+.mini-tabs[data-more-x="start"] { -webkit-mask-image: linear-gradient(to left, black calc(100% - 28px), transparent); mask-image: linear-gradient(to left, black calc(100% - 28px), transparent); }
+.mini-tabs[data-more-x="both"] { -webkit-mask-image: linear-gradient(to right, transparent, black 28px, black calc(100% - 28px), transparent); mask-image: linear-gradient(to right, transparent, black 28px, black calc(100% - 28px), transparent); }
+.mini-tabs > button { flex: none; max-width: 240px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 8px 1px; font-size: var(--fs-body); border: 0; background: transparent; color: var(--muted); font-weight: 500; transition: color var(--dur-fast) var(--ease); }
 .mini-tabs > button:hover, .mini-tabs > button[aria-selected="true"] { color: var(--ink); }
 .mini-tabs > button:focus-visible { outline-offset: -2px; border-radius: var(--r-xs); }
-.mini-tabs .bar { position: absolute; left: 0; bottom: -1px; height: 2px; border-radius: 2px; background: var(--ink); transition: transform var(--dur-layout) var(--ease), width var(--dur-layout) var(--ease); pointer-events: none; }
+.mini-tabs .bar { position: absolute; left: 0; bottom: 0; height: 2px; border-radius: 2px; background: var(--ink); transition: transform var(--dur-layout) var(--ease), width var(--dur-layout) var(--ease); pointer-events: none; }
 .mini-tabs:not(.ready) .bar { transition: none; }
 
 /* ---------------------------------------------------------------- empty states and skeletons */
-.mini-empty { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; padding: 32px 24px; animation: mini-line-in var(--dur-enter) var(--ease) backwards; }
-.mini-empty .et { font-size: var(--fs-title); font-weight: 600; letter-spacing: var(--track-title); margin-top: 4px; }
-.mini-empty .es { color: var(--muted); font-size: calc(12.5px * var(--text-scale)); max-width: 340px; line-height: 1.5; }
-.mini-empty .ea { margin-top: 6px; display: flex; gap: 8px; }
+.mini-empty { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; padding: 32px 24px; box-sizing: border-box; max-width: 100%; min-width: 0; animation: mini-line-in var(--dur-enter) var(--ease) backwards; }
+.mini-empty .et { font-size: var(--fs-title); font-weight: 600; letter-spacing: var(--track-title); margin-top: 4px; max-width: 100%; overflow-wrap: break-word; }
+.mini-empty .es { color: var(--muted); font-size: calc(12.5px * var(--text-scale)); max-width: min(340px, 100%); line-height: 1.5; overflow-wrap: break-word; }
+.mini-empty .ea { margin-top: 6px; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; max-width: 100%; }
 .mini-skel { display: block; position: relative; overflow: hidden; background: var(--fill2); }
 .mini-skel::after { content: ""; position: absolute; inset: 0; transform: translateX(-100%); background: linear-gradient(90deg, transparent, var(--skel-hi), transparent);
   animation: mini-sweep 1.4s var(--ease-linear) infinite; will-change: transform; }
@@ -591,6 +607,11 @@ button, [role="button"], [role="tab"], [role="menuitem"], [role="switch"], .btn,
    (its safe area, default Classic's 16px from the corner and edges) and may narrow them with --toast-width. */
 .mini-toasts { position: fixed; right: var(--toast-right, 16px); bottom: var(--toast-bottom, 16px); z-index: 80; width: min(var(--toast-width, 420px), calc(100vw - var(--toast-right, 16px) - var(--toast-left, 16px))); pointer-events: none; }
 .mini-toasts.center { right: auto; left: 50%; transform: translateX(-50%); }
+/* A modal dialog is the frontmost thing: toasts go behind it (and behind the palette) instead of lying on its buttons.
+   On a narrow or short window a toast and a dialog's footer share the same corner; the toast is back in front as soon
+   as the dialog closes. 40 and 60 are the scrims' own layers (.mini-scrim, the shell's .pal-scrim). */
+:root:has(.mini-dialog) .mini-toasts { z-index: 40; }
+:root:has(.palette):not(:has(.mini-dialog)) .mini-toasts { z-index: 60; }
 .mini-toasts > .mini-toast { position: absolute; right: 0; bottom: 0; width: 100%; pointer-events: auto;
   transform: translateY(calc(var(--i) * -10px)) scale(calc(1 - var(--i) * .05)); opacity: var(--o, 1); transform-origin: bottom center;
   transition: transform var(--dur-layout) var(--ease), opacity var(--dur-base) var(--ease); }
@@ -606,11 +627,11 @@ button, [role="button"], [role="tab"], [role="menuitem"], [role="switch"], .btn,
 .mini-toast.agent .ti, .mini-toast.needs .ti { color: var(--agent); }
 .mini-toast.ok .ti { color: var(--ok); }
 .mini-toast.warn .ti, .mini-toast.danger .ti { color: var(--danger); }
-.mini-toast .tt { flex: 1; min-width: 0; line-height: 1.35; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.mini-toast .tt { flex: 1; min-width: 0; line-height: 1.35; overflow: hidden; overflow-wrap: break-word; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .mini-toast .ts { display: block; color: var(--muted); font-size: var(--fs-sm); font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* With a detail line the first line is the title: heavier, and the detail stays one line. */
 .mini-toast .tt:has(.ts) { font-weight: 600; }
-.mini-toast .ta { display: flex; gap: 6px; flex: none; align-items: center; }
+.mini-toast .ta { display: flex; flex-wrap: wrap; gap: 6px; flex: none; align-items: center; max-width: 100%; }
 .mini-toast.acts { flex-wrap: wrap; row-gap: 6px; padding-bottom: 8px; }
 .mini-toast.acts .tt { flex-basis: calc(100% - 60px); -webkit-line-clamp: 3; }
 .mini-toast.acts .ta { order: 3; width: 100%; justify-content: flex-end; padding-right: 0; }
@@ -685,6 +706,8 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
    and the on-screen keyboard (--bottom-inset); a side sheet becomes a bottom sheet that reaches the edges and keeps its
    content above the keyboard. */
 .mini-dialog .df, .mini-sheet .df { flex-wrap: wrap; }
+/* A label longer than its row: the button takes the row and the label wraps inside it, so no button is pushed out of view. */
+:is(.mini-dialog .df, .mini-sheet .df, .mini-empty .ea, .mini-toast .ta, .mini-fail-acts) > .btn { max-width: 100%; white-space: normal; overflow-wrap: break-word; text-align: center; padding-top: 5px; padding-bottom: 5px; line-height: 1.25; }
 @media (max-width: 560px) {
   .mini-dialog { --dlg-top: max(calc(var(--safe-top) + 12px), calc(8 * var(--dvh))); left: calc(12px + var(--safe-left)); right: calc(12px + var(--safe-right)); width: auto !important; max-width: none; transform: none;
     max-height: calc(100 * var(--dvh) - var(--dlg-top) - 12px - var(--bottom-inset)); animation-name: mini-pop-c; }
@@ -693,6 +716,17 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
 }
 @keyframes mini-sheet-up { from { transform: translateY(calc(100% + 16px)) } to { transform: none } }
 .mini-toasts { margin-right: var(--safe-right); margin-bottom: var(--bottom-inset); }
+
+/* ---------------------------------------------------------------- scroll boxes that say they have more (scrollEdge.ts)
+   An overlay scrollbar shows only while scrolling, so a list cut at its edge looks finished. The hook marks the box
+   with data-more; the row at that edge fades out instead of ending in a hard cut. black is mask alpha, not a colour. */
+.mini-scroll-fade { --scroll-fade: 28px; scroll-padding-block: var(--scroll-fade); }
+.mini-scroll-fade[data-more="below"] { -webkit-mask-image: linear-gradient(to bottom, black calc(100% - var(--scroll-fade)), transparent); mask-image: linear-gradient(to bottom, black calc(100% - var(--scroll-fade)), transparent); }
+.mini-scroll-fade[data-more="above"] { -webkit-mask-image: linear-gradient(to top, black calc(100% - var(--scroll-fade)), transparent); mask-image: linear-gradient(to top, black calc(100% - var(--scroll-fade)), transparent); }
+.mini-scroll-fade[data-more="both"] { -webkit-mask-image: linear-gradient(to bottom, transparent, black var(--scroll-fade), black calc(100% - var(--scroll-fade)), transparent); mask-image: linear-gradient(to bottom, transparent, black var(--scroll-fade), black calc(100% - var(--scroll-fade)), transparent); }
+:root[data-contrast="more"] .mini-scroll-fade[data-more], :root[data-contrast="more"] .mini-tabs[data-more-x] { -webkit-mask-image: none; mask-image: none; }
+@media (forced-colors: active) { .mini-scroll-fade[data-more], .mini-tabs[data-more-x] { -webkit-mask-image: none; mask-image: none; } }
+@media (forced-colors: active) { .mini-tabs { padding-bottom: 0; border-bottom: 1px solid ButtonText; } }
 
 /* ---------------------------------------------------------------- Windows high contrast and other forced colours
    Shadows and washes vanish there, so every control gets a real border, selection uses Highlight and the switch,

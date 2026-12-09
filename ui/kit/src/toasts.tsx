@@ -19,6 +19,13 @@ export interface StackToast {
 
 const GAP = 8;
 
+/** The whole message as a tooltip: a toast shows two or three lines, and a long one is otherwise unreadable past the ellipsis. */
+export function clampedTitle(t: Pick<StackToast, "text" | "sub">): string | undefined {
+  const parts = [t.text, t.sub].filter((p): p is string | number => typeof p === "string" || typeof p === "number").map(String);
+  const all = parts.join("\n");
+  return all.length > 60 ? all : undefined;
+}
+
 export function ToastStack({ items, onDismiss, max = 3, label = "Notifications", center }: { items: StackToast[]; onDismiss: (id: StackToast["id"]) => void; max?: number; label?: string; center?: boolean }) {
   const [open, setOpen] = useState(false);
   const [heights, setHeights] = useState<Record<string, number>>({});
@@ -55,6 +62,14 @@ export function ToastStack({ items, onDismiss, max = 3, label = "Notifications",
     for (const el of refs.current.values()) ro.observe(el);
     return () => { cancelAnimationFrame(frame); ro.disconnect(); };
   }, [observed, ids, measure]);
+  // A toast that is removed while it holds the focus (its own Approve was pressed from the keyboard) sends no focusout,
+  // and one removed from under the pointer no mouseleave: when the set of toasts changes, a stack that neither the
+  // pointer nor the focus is in folds back, instead of staying fanned out over the page.
+  const stack = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const el = stack.current;
+    if (open && el && !el.matches(":hover") && !el.contains(document.activeElement)) setOpen(false);
+  }, [ids]);
   // The live region stays mounted while empty: screen readers announce what is added to a region that already exists,
   // and often miss a region that arrives together with its first toast. Unnamed while empty, so it is no landmark.
   if (!order.length) { if (open) setOpen(false); return <section class="mini-toasts" aria-live="polite" style={{ height: 0, pointerEvents: "none" }} />; }
@@ -64,7 +79,7 @@ export function ToastStack({ items, onDismiss, max = 3, label = "Notifications",
   const hidden = Math.max(0, order.length - max);
   const fh = heights[String(order[0]!.id)] ?? 44;
   return (
-    <section class={`mini-toasts${open ? " open" : ""}${center ? " center" : ""}`} aria-label={label} aria-live="polite"
+    <section ref={stack} class={`mini-toasts${open ? " open" : ""}${center ? " center" : ""}`} aria-label={label} aria-live="polite"
       onMouseEnter={() => setOpen(true)} onMouseLeave={() => setOpen(false)}
       onFocusIn={() => setOpen(true)} onFocusOut={(e) => { if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) setOpen(false); }}
       style={{ height: open ? Math.min(total, innerHeight - 32) : 0, pointerEvents: open ? "auto" : "none" }}>
@@ -116,7 +131,7 @@ function ToastCard({ t, i, y, z, hidden, behind, fh, refFn, onDismiss }: { t: St
       onPointerDown={onDown as any} onPointerMove={onMove as any} onPointerUp={onUp} onPointerCancel={onUp}
       onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); leave(); } }}>
       <span class={`ti${t.attention ? " mini-attn" : ""}`} style={t.attention ? { borderRadius: 999 } : undefined}><Icon name={icon} size={15} /></span>
-      <span class="tt">{t.text}{t.sub && <span class="ts">{t.sub}</span>}</span>
+      <span class="tt" title={clampedTitle(t)}>{t.text}{t.sub && <span class="ts">{t.sub}</span>}</span>
       {t.actions && t.actions.length > 0 && (
         <span class="ta">
           {t.actions.map((a, n) => <Button key={a.label} size="sm" kind={a.kind ?? ""} disabled={busy !== null} onClick={() => void run(a, n)}>{busy === n ? "…" : a.label}</Button>)}

@@ -36,3 +36,28 @@ it("keeps a labelled bell's words and still counts unread (Poster's Inbox row)",
   expect(btn.textContent).toContain("Inbox");
   expect(btn.getAttribute("aria-haspopup")).toBe("dialog");
 });
+
+// Tab in the open panel: the Inbox is a dialog-like panel (aria-haspopup="dialog"), so Tab and Shift+Tab stay inside it until it is closed.
+it("keeps Tab and Shift+Tab inside the open Inbox, and brings stray focus in", () => {
+  const rects = vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList);
+  try {
+    act(() => render(h("div", {}, h("button", { id: "behind" }, "Behind"), h(FrameInbox, {}), h(InboxButton, {})), root));
+    act(() => { inboxOpen.value = true; });
+    const panel = document.querySelector<HTMLElement>('[role="dialog"][aria-label="Inbox"]')!;
+    const inside = [...panel.querySelectorAll<HTMLElement>("button")];
+    expect(inside.length).toBeGreaterThan(0);
+    const press = (k: string, shiftKey: boolean, target: Element) => { const ev = new KeyboardEvent("keydown", { key: k, shiftKey, bubbles: true, cancelable: true }); target.dispatchEvent(ev); return ev; };
+    inside[inside.length - 1]!.focus();
+    expect(press("Tab", false, document.activeElement!).defaultPrevented).toBe(true);
+    expect(panel.contains(document.activeElement)).toBe(true);
+    inside[0]!.focus();
+    expect(press("Tab", true, document.activeElement!).defaultPrevented).toBe(true);
+    expect(panel.contains(document.activeElement)).toBe(true);
+    document.getElementById("behind")!.focus();
+    press("Tab", false, document.activeElement!);
+    expect(panel.contains(document.activeElement)).toBe(true);
+    document.getElementById("behind")!.focus();
+    press("Tab", true, document.activeElement!);
+    expect(panel.contains(document.activeElement)).toBe(true);
+  } finally { rects.mockRestore(); }
+});
