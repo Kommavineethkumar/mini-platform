@@ -15,13 +15,13 @@ it.each(["latest", "invalid", "cancel"] as const)("keeps the %s worktree choice 
   };
   try {
     await act(() => render(<WorktreeDialog c={c} onClose={close} />, root));
-    const form = root.querySelector("form")!;
+    const form = root.querySelector("form") as HTMLFormElement;
     const fields = form.querySelectorAll("input");
-    const title = fields[0]!;
-    const branch = fields[1]!;
-    const base = fields[2]!;
+    const title = fields[0] as HTMLInputElement;
+    const branch = fields[1] as HTMLInputElement;
+    const base = fields[2] as HTMLInputElement;
     const submit = () => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
-    const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent === label)!;
+    const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent === label) as HTMLButtonElement;
     const type = (field: HTMLInputElement, value: string) => {
       field.value = value;
       field.dispatchEvent(new Event("input", { bubbles: true }));

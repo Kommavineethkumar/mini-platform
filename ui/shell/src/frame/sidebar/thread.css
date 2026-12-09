@@ -129,3 +129,8 @@
 @keyframes th-float-in { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
 :root[data-motion="reduced"] .th-float { animation: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .th-float { animation: none; } }
+
+/* Kin (lab): while a row's thread is shown, rows not on it step back. The thread panel itself is rooms.css `.rm-kin`. */
+.th-list[data-kin] .sb-item.dim { opacity: .5; transition: opacity var(--dur-fast) var(--ease); }
+:root[data-motion="reduced"] .th-list[data-kin] .sb-item.dim { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .th-list[data-kin] .sb-item.dim { transition: none; } }
