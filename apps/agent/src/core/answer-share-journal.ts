@@ -36,13 +36,17 @@ export function answerShareJournal(portal: AnswerSharePortal, kv: KvStore, revie
   }
 
   return {
-    async submit({ runId, title, content }: Review): Promise<AnswerShareOutcome> {
+    async hasAttempt(runId: string) {
+      return current() && !!(await kv.get(marker(target, runId))) && current();
+    },
+
+    async submit({ runId, title, content }: Review, verify: () => Promise<boolean> = async () => true): Promise<AnswerShareOutcome> {
       if (!kv.compareExchange) throw new Error("This Mini cannot save the share safely. Nothing was sent.");
       if (!runId || !content.trim() || !title.trim() || !(await stillEligible())) return stale();
       const key = marker(target, runId);
       const entry: Entry = { attempt: newAnswerShareAttempt(target, content) };
       if (!(await kv.compareExchange(key, undefined, entry))) return unconfirmed();
-      if (!current()) {
+      if (!(await verify().catch(() => false)) || !current()) {
         await kv.compareExchange(key, entry, undefined);
         return stale();
       }
