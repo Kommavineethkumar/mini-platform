@@ -6,12 +6,12 @@
 // the Dashboard (a frame, which receives `suggestions` and answers `suggestion.act`).
 import { computed, effect, signal, untracked } from "@preact/signals";
 import type { SuggestionCard, SuggestionOp } from "@mini/types";
-import { api, explain } from "../api/client";
+import { api } from "../api/client";
 import { broadcast } from "../frame/bridge";
 import { lockedNow, presenting } from "./audience";
 import { openBuilder } from "./builderHook";
 import { loadUsage, usageInfo } from "./usage";
-import { activeWorkspaceId, apps as appsSignal, boot, eventTaps, readSetting, toast } from "./store";
+import { activeWorkspaceId, apps as appsSignal, boot, eventTaps, readSetting, failToast, toast } from "./store";
 import {
   appCandidate, cardOf, emptyState, expire, markAdded, neverForApp, neverUsage, notNow, offer, parseState, relevanceCandidates, shelf, STATE_KEY, usageCandidates, USAGE_KEY,
   DROP_TEXT, type AppInfo, type Candidate, type Gate, type Outcome, type SuggestionState,
@@ -137,12 +137,12 @@ export async function setUsageSuggestions(on: boolean): Promise<void> {
     await api.saveCoreSettings({ [USAGE_KEY]: on });
     await loadUsage();
     toast(on ? "Mini will suggest widgets from how you use it. Only counts are kept, on this computer." : "Usage suggestions are off, and the counters were deleted.");
-  } catch (e) { usageInfo.value = before; toast(explain(e), { icon: "warn" }); }
+  } catch (e) { usageInfo.value = before; failToast(e); }
 }
 
 /** Delete the counters without switching the suggestions off. */
 export async function clearUsageCounters(): Promise<void> {
-  try { await api.usageClear(); await loadUsage(); toast("Usage counters deleted."); } catch (e) { toast(explain(e), { icon: "warn" }); }
+  try { await api.usageClear(); await loadUsage(); toast("Usage counters deleted."); } catch (e) { failToast(e); }
 }
 
 // ---------------------------------------------------------------- what the person does
@@ -162,7 +162,7 @@ export async function act(id: string, op: SuggestionOp): Promise<void> {
     case "neverUsage":
       commit(neverUsage(st));
       // Switching the counters off clears them on the host: "never" means nothing is kept either.
-      api.saveCoreSettings({ [USAGE_KEY]: false }).then(() => loadUsage()).catch((e) => toast(explain(e), { icon: "warn" }));
+      api.saveCoreSettings({ [USAGE_KEY]: false }).then(() => loadUsage()).catch((e) => failToast(e));
       toast("Mini will not suggest widgets from how you use it, and cleared its counters.");
       return;
     case "build": {
@@ -181,7 +181,7 @@ export async function act(id: string, op: SuggestionOp): Promise<void> {
         const msg = await placeWidget({ widget: w, target, size: w.defaultSize });
         commit(markAdded(suggestionState.peek(), id));
         toast(msg);
-      } catch (e) { toast(explain(e), { icon: "warn" }); }
+      } catch (e) { failToast(e); }
     }
   }
 }

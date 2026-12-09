@@ -33,6 +33,10 @@ pub use topbar::{TopbarAction, TopbarBlock};
 pub mod sidebar_privacy; // AK9 gap (phase 3): `private` marks on sidebar rows, the app's `shell.sidebar` privacy declaration
 pub mod suggestions; // AK10: widget suggestions, `relevance` rules of widget surfaces
 pub mod namespace; // the reserved first-party namespace `dev.mini.*` (ids and publisher ids)
+pub mod card; // Trust: the approval card, the manifest hint `ActionDef.card`, stain, ledger-made line constraints
+pub mod action_preview; // CONTRACT § 3 "Action previews": the optional `ActionDef.preview` hint, kept only when valid
+pub use action_preview::ActionPreview;
+pub use card::{ActionCardHint, AmountMax, ApprovalCard, CardCell, CardFlag, Offer, OfferId, RuleConstraints, Stain, UndoCell, UndoState};
 
 pub const MANIFEST_SCHEMA: &str = "mini.app/v1";
 pub const HOST_API_VERSION: &str = "v1";
@@ -235,6 +239,39 @@ pub struct Manifest {
     /// Fixed top-bar actions shown while the app is focused (AK17, `topbar.rs`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub topbar: Option<TopbarBlock>,
+    /// A short note the shell shows once to each person the first time they open this version (Labs: First look). Plain text
+    /// only, shown as text and never as markup or links; it grants nothing and runs nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub intro: Option<IntroBlock>,
+}
+
+/// Most notes an `intro` may have (shown as steps: 1 of 3).
+pub const INTRO_MAX_NOTES: usize = 3;
+/// Longest note title, in characters.
+pub const INTRO_TITLE_MAX: usize = 60;
+/// Longest note body, in characters.
+pub const INTRO_BODY_MAX: usize = 200;
+/// Longest badge (`New`), in characters.
+pub const INTRO_BADGE_MAX: usize = 12;
+
+/// The `intro` block: an optional badge and one to three notes, shown in order the first time a person opens this version.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct IntroBlock {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub badge: Option<String>,
+    #[serde(default)]
+    pub notes: Vec<IntroNote>,
+}
+
+/// One step of an `intro`. `view`: one of the app's views; the note shows only while that view is open (absent: any view).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct IntroNote {
+    pub title: String,
+    pub body: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub view: Option<String>,
 }
 
 /// Data classes an app can declare for its `storage.kv` keys (the same classes as the person's retention settings).
@@ -454,7 +491,7 @@ pub enum Handler {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", from = "ActionDefWire")]
 pub struct ActionDef {
     pub id: String,
     pub title: String,
@@ -477,6 +514,60 @@ pub struct ActionDef {
     /// memory). CLI, MCP and cross-app callers then need an approval (data protection, D7).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reads: Option<String>,
+    /// Trust (TRUST-SPEC.md 5.8): optional hints for the approval card (kind, undo, cost, extra Where keys).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub card: Option<ActionCardHint>,
+    /// CONTRACT § 3 "Action previews": one sentence with `{key}` placeholders that the shell fills and draws in ⌘K. Kept
+    /// only when [`action_preview::check_action_preview`] accepts it against `input`; an invalid preview, or one of a kind
+    /// this host does not know, is dropped when the manifest is read, so a hint never fails an install.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preview: Option<ActionPreview>,
+}
+
+/// [`ActionDef`] as written: the same fields, with `preview` taken as any JSON so that a bad one is dropped, not refused.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ActionDefWire {
+    id: String,
+    title: String,
+    #[serde(default)]
+    description: String,
+    #[serde(default = "empty_object_schema")]
+    input: Value,
+    #[serde(default = "empty_object_schema")]
+    output: Value,
+    side_effect: SideEffect,
+    handler: Handler,
+    #[serde(default)]
+    timeout_ms: Option<u64>,
+    #[serde(default)]
+    view: Option<String>,
+    #[serde(default)]
+    reads: Option<String>,
+    #[serde(default)]
+    card: Option<ActionCardHint>,
+    #[serde(default)]
+    preview: Option<Value>,
+}
+
+impl From<ActionDefWire> for ActionDef {
+    fn from(w: ActionDefWire) -> Self {
+        let preview = action_preview::keep_action_preview(w.preview.as_ref(), &w.input);
+        ActionDef {
+            id: w.id,
+            title: w.title,
+            description: w.description,
+            input: w.input,
+            output: w.output,
+            side_effect: w.side_effect,
+            handler: w.handler,
+            timeout_ms: w.timeout_ms,
+            view: w.view,
+            reads: w.reads,
+            card: w.card,
+            preview,
+        }
+    }
 }
 
 fn is_zero(n: &u32) -> bool {
@@ -527,6 +618,7 @@ pub const CAPABILITIES: &[&str] = &[
     "host.webview",
     "vault",
     "model",
+    "condense",
     "actions.invoke",
     "notify",
     "portal.api",
@@ -636,6 +728,7 @@ impl Manifest {
         self.validate_retention()?;
         self.validate_surfaces()?;
         self.validate_topbar()?;
+        self.validate_intro()?;
         self.validate_background()?;
         self.validate_widget_privacy()?;
         self.validate_sidebar_privacy()?;
@@ -661,6 +754,34 @@ impl Manifest {
             }
             if !seen.insert(r.prefix.clone()) {
                 return Err(MiniError::invalid(format!("duplicate retention prefix `{}`", r.prefix)));
+            }
+        }
+        Ok(())
+    }
+
+    /// Labs: First look. Short plain text without control characters (the shell draws it as text), one to three notes, known views.
+    fn validate_intro(&self) -> MiniResult<()> {
+        let Some(intro) = &self.intro else { return Ok(()) };
+        let text_ok = |s: &str, max: usize| !s.trim().is_empty() && s.chars().count() <= max && !s.chars().any(|c| c.is_control());
+        if intro.notes.is_empty() || intro.notes.len() > INTRO_MAX_NOTES {
+            return Err(MiniError::invalid(format!("intro.notes must have 1 to {INTRO_MAX_NOTES} notes")));
+        }
+        if let Some(b) = &intro.badge {
+            if !text_ok(b, INTRO_BADGE_MAX) {
+                return Err(MiniError::invalid(format!("intro.badge must be 1 to {INTRO_BADGE_MAX} characters, without control characters")));
+            }
+        }
+        for (i, n) in intro.notes.iter().enumerate() {
+            if !text_ok(&n.title, INTRO_TITLE_MAX) {
+                return Err(MiniError::invalid(format!("intro.notes[{i}].title must be 1 to {INTRO_TITLE_MAX} characters, without control characters")));
+            }
+            if !text_ok(&n.body, INTRO_BODY_MAX) {
+                return Err(MiniError::invalid(format!("intro.notes[{i}].body must be 1 to {INTRO_BODY_MAX} characters, without control characters")));
+            }
+            if let Some(v) = &n.view {
+                if !self.views.iter().any(|x| &x.id == v) {
+                    return Err(MiniError::invalid(format!("intro.notes[{i}].view names the unknown view {v}")));
+                }
             }
         }
         Ok(())
@@ -961,6 +1082,14 @@ pub struct InvokeRequest {
     /// Wait for a pending request up to this long before returning `pending` (ms). 0 = return at once.
     #[serde(default)]
     pub wait_ms: u64,
+    /// Trust (TRUST-HOST.md Part 2): the input carries text from other sites, `{ from: string[], to?: string }`. Checked by
+    /// the host (`Stain::parse`); a stained call is never covered by a rule or a task yes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stain: Option<Value>,
+    /// Trust (TRUST-HOST.md Part 5): what an external agent says the call is for (MCP `_meta.reason`). The card quotes it
+    /// in its because line as the agent's words (`Claude Code says: "…"`), never in a cell and never in Mini's voice.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claim: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1030,7 +1159,75 @@ pub struct Rule {
     /// `local` or `org:<orgId>` (locked)
     pub source: String,
     pub created_at: i64,
+    /// When the rule stops applying (ms epoch). `None`: no end (a legacy local rule, or an org rule).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<i64>,
+    /// Where the rule came from: the request it was made from and the surface it was decided on, or `settings`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created_from: Option<RuleOrigin>,
+    /// The kind the host worked out when the rule was made from a request.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<ActionKind>,
+    /// The risk the line was made at (a line made in the ledger: the person's reading, never below the kind's floor).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub risk: Option<Risk>,
+    /// What a line made in the ledger is limited to (a pay line's `amountMax`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub constraints: Option<RuleConstraints>,
 }
+
+/// Where a rule was made (Trust, TRUST-HOST.md).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct RuleOrigin {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request_id: Option<String>,
+    /// A decide surface (`menubar`, `island`), or `settings` for the rules API.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub via: Option<String>,
+}
+
+/// What an action does, in the approval card's vocabulary (TRUST-SPEC.md 5.3).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "snake_case")]
+pub enum ActionKind {
+    Send,
+    Pay,
+    Delete,
+    Edit,
+    Run,
+    Site,
+    Share,
+    Install,
+    Guest,
+    Credential,
+    Connect,
+    Update,
+    Other,
+}
+
+impl ActionKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ActionKind::Send => "send",
+            ActionKind::Pay => "pay",
+            ActionKind::Delete => "delete",
+            ActionKind::Edit => "edit",
+            ActionKind::Run => "run",
+            ActionKind::Site => "site",
+            ActionKind::Share => "share",
+            ActionKind::Install => "install",
+            ActionKind::Guest => "guest",
+            ActionKind::Credential => "credential",
+            ActionKind::Connect => "connect",
+            ActionKind::Update => "update",
+            ActionKind::Other => "other",
+        }
+    }
+}
+
+/// The longest a task yes (`allow_task`, `allow_task_site`, `allow_task_where`) lives: 8 hours from the decision.
+pub const TASK_YES_MAX_MS: i64 = 8 * 60 * 60 * 1000;
 
 fn star() -> String {
     "*".into()
@@ -1063,8 +1260,12 @@ pub enum RequestStatus {
 pub enum Decision {
     AllowOnce,
     AllowTask,
-    /// Allow the action for the rest of the task on the request's site only (CONTRACT § 4, H6b).
+    /// Allow the action for the rest of the task on the request's site only (CONTRACT § 4, H6b). An alias of
+    /// `allow_task_where` that only binds to a site.
     AllowTaskSite,
+    /// Allow the action for the rest of the task at the request's place only (`detail.bind`: a site, a folder or one
+    /// recipient).
+    AllowTaskWhere,
     AllowAlways,
     /// The person's answer to a `question` request (stored at `detail.answer`).
     Answer,
@@ -1504,6 +1705,42 @@ mod tests {
         assert_eq!(serde_json::to_value(&v).unwrap()["keepAlive"], true);
     }
 
+    /// CONTRACT § 3 "Action previews": a valid preview is kept and round-trips (also flat in `ActionInfo`); an invalid one,
+    /// or one of an unknown kind, is dropped and the manifest still reads and validates.
+    #[test]
+    fn action_preview_is_kept_when_valid_and_dropped_otherwise() {
+        let action = |preview: Value| -> Value {
+            serde_json::json!({"id": "notes.make.v1", "title": "Make", "sideEffect": "local", "handler": "worker",
+                "input": {"type": "object", "properties": {"text": {"type": "string"}}}, "preview": preview})
+        };
+        let good = serde_json::json!({"kind": "text", "template": "Creates a note titled “{text}”"});
+        let mut m = sample();
+        m.actions.push(serde_json::from_value(action(good.clone())).unwrap());
+        m.validate().unwrap();
+        assert_eq!(m.actions[1].preview, Some(ActionPreview::Text { template: "Creates a note titled “{text}”".into() }));
+        let back: Manifest = serde_json::from_value(serde_json::to_value(&m).unwrap()).unwrap();
+        assert_eq!(back.actions[1].preview, m.actions[1].preview);
+        assert_eq!(serde_json::to_value(&back.actions[1]).unwrap()["preview"], good);
+        assert!(serde_json::to_value(&back.actions[0]).unwrap().get("preview").is_none(), "absent stays absent");
+        let info: ActionInfo = serde_json::from_value(serde_json::json!({"appId": "a.b.c", "appName": "Notes", "id": "notes.make.v1",
+            "title": "Make", "sideEffect": "local", "handler": "worker", "input": {"properties": {"text": {}}}, "preview": good})).unwrap();
+        assert!(info.def.preview.is_some());
+        assert_eq!(serde_json::to_value(&info).unwrap()["preview"], good);
+        for bad in [
+            serde_json::json!({"kind": "image", "src": "x.png"}),
+            serde_json::json!({"kind": "text", "template": "Creates “{title}”"}),
+            serde_json::json!({"kind": "text", "template": "one\ntwo"}),
+            serde_json::json!("Creates a note"),
+            serde_json::json!(null),
+        ] {
+            let def: ActionDef = serde_json::from_value(action(bad.clone())).unwrap_or_else(|e| panic!("{bad} refused the action: {e}"));
+            assert!(def.preview.is_none(), "{bad} was kept");
+            let mut m = sample();
+            m.actions.push(def);
+            m.validate().unwrap();
+        }
+    }
+
     #[test]
     fn rejects_bad_action_id() {
         let mut m = sample();
@@ -1716,5 +1953,39 @@ mod tests {
         let m: Manifest = serde_json::from_value(raw).unwrap();
         m.validate().unwrap();
         assert_eq!(m.retention[0].days, Some(7));
+    }
+
+    #[test]
+    fn intro_is_optional_validated_and_round_trips() {
+        let mut m = sample();
+        assert!(m.intro.is_none());
+        assert!(serde_json::to_value(&m).unwrap().get("intro").is_none(), "absent stays absent");
+        let note = |t: &str, b: &str, v: Option<&str>| IntroNote { title: t.into(), body: b.into(), view: v.map(Into::into) };
+        m.intro = Some(IntroBlock { badge: Some("New".into()), notes: vec![note("Notes are here", "Write things down.", None), note("Pin a note", "Pinned notes stay on top.", Some("main"))] });
+        m.validate().unwrap();
+        let v = serde_json::to_value(&m).unwrap();
+        assert_eq!(v["intro"]["badge"], "New");
+        assert!(v["intro"]["notes"][0].get("view").is_none());
+        assert_eq!(v["intro"]["notes"][1]["view"], "main");
+        let back: Manifest = serde_json::from_value(v).unwrap();
+        assert_eq!(back.intro, m.intro);
+        let bad = |mutate: &dyn Fn(&mut IntroBlock)| {
+            let mut c = m.clone();
+            mutate(c.intro.as_mut().unwrap());
+            c.validate().unwrap_err().message
+        };
+        assert!(bad(&|i| i.notes.clear()).contains("1 to 3 notes"));
+        assert!(bad(&|i| i.notes = vec![i.notes[0].clone(); 4]).contains("1 to 3 notes"));
+        assert!(bad(&|i| i.notes[0].title = " ".into()).contains("title"));
+        assert!(bad(&|i| i.notes[0].title = "x".repeat(INTRO_TITLE_MAX + 1)).contains("title"));
+        assert!(bad(&|i| i.notes[0].body = "x".repeat(INTRO_BODY_MAX + 1)).contains("body"));
+        assert!(bad(&|i| i.notes[0].body = "two\nlines".into()).contains("control"));
+        assert!(bad(&|i| i.badge = Some("".into())).contains("badge"));
+        assert!(bad(&|i| i.badge = Some("x".repeat(INTRO_BADGE_MAX + 1))).contains("badge"));
+        assert!(bad(&|i| i.notes[1].view = Some("gone".into())).contains("unknown view"));
+        // the limits count characters, not bytes
+        let mut ok = m.clone();
+        ok.intro.as_mut().unwrap().notes[0].title = "é".repeat(INTRO_TITLE_MAX);
+        ok.validate().unwrap();
     }
 }

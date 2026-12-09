@@ -1,0 +1,123 @@
+// "Change it by pointing" inside an app frame (docs/design/mini-vision/settings.html#point; CONTRACT § 5, "Pointing at an app's
+// parts"). While the person points at parts of Mini (the `labs.point` lab), the shell's layer covers the window, so an app frame
+// never sees the pointer. The shell asks instead: shell → app `point.at {x, y, seq}` in the frame's viewport, CSS pixels. An app that
+// named its parts (`mini.point.parts(map)` in `@mini/sdk`) answers `point.part {seq, part}`: the named part under that point, its
+// rect and the section of the app's own settings it maps to, or `part: null` for none. `point.end` says pointing stopped.
+//
+// Optional both ways: an app that sends nothing (an older SDK, or one that named no parts) stays one part, the pane, as before.
+// The answer only names and outlines a part and says where its settings are: the shell opens them only on the person's own press,
+// and nothing about the part changes. Shared by the SDK and the shell, which checks every answer with `parsePointPartMessage`.
+
+/** The sections of an app's settings page (Library › the app) a part may map to. */
+export const APP_SETTINGS_SECTIONS = ["settings", "widgets", "surfaces", "updates", "granted", "data"] as const;
+export type AppSettingsSection = (typeof APP_SETTINGS_SECTIONS)[number];
+
+/** One named part of an app, as the app's part map says it: what to call it and where its settings live. */
+export interface PointPartDef {
+  /** What the part is, in a few words ("Notes list"). Plain text, at most 60 characters. */
+  label: string;
+  /** The section of the app's settings page it maps to. `settings` is the app's own settings (manifest `settings`). */
+  section: AppSettingsSection;
+  /** With `section: "settings"`: the manifest `settings` key of the one row that styles this part, lit when it opens. */
+  row?: string;
+}
+
+/** App → shell: the part under the point the shell asked about. `rect` is in the frame's viewport, CSS pixels. */
+export interface PointPart extends PointPartDef {
+  /** The part's id in the app's map (its `data-mini-region` id). */
+  id: string;
+  rect: { x: number; y: number; w: number; h: number };
+}
+
+export const POINT_PART_LIMITS = { id: 64, label: 60, row: 80, coord: 100_000 } as const;
+
+const ID = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,63}$/;
+const ROW = /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/;
+const HIDDEN = /[\p{Cc}\p{Cf}]/u;
+
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+const fin = (n: unknown, lo: number, hi: number): n is number => typeof n === "number" && Number.isFinite(n) && n >= lo && n <= hi;
+
+export const isAppSettingsSection = (v: unknown): v is AppSettingsSection => typeof v === "string" && (APP_SETTINGS_SECTIONS as readonly string[]).includes(v);
+export const isPointPartId = (v: unknown): v is string => typeof v === "string" && ID.test(v);
+
+/** A part's label as the shell shows it: trimmed, 1 to 60 characters, no control or format characters. Null otherwise. */
+export function cleanPointLabel(v: unknown): string | null {
+  if (typeof v !== "string") return null;
+  const s = v.trim();
+  return s && s.length <= POINT_PART_LIMITS.label && !HIDDEN.test(s) ? s : null;
+}
+
+/** A part map entry, checked: null when the label or section is not valid. A row that is not a settings key is dropped. */
+export function parsePointPartDef(v: unknown): PointPartDef | null {
+  if (!isObj(v)) return null;
+  const label = cleanPointLabel(v.label);
+  if (!label || !isAppSettingsSection(v.section)) return null;
+  const row = v.section === "settings" && typeof v.row === "string" && ROW.test(v.row) ? v.row : undefined;
+  return { label, section: v.section, ...(row ? { row } : {}) };
+}
+
+/** One reported part, checked. Null when anything in it is malformed; extra fields are dropped. */
+export function parsePointPart(v: unknown): PointPart | null {
+  if (!isObj(v) || !isPointPartId(v.id)) return null;
+  const def = parsePointPartDef(v);
+  const r = v.rect;
+  const c = POINT_PART_LIMITS.coord;
+  if (!def || !isObj(r) || !fin(r.x, -c, c) || !fin(r.y, -c, c) || !fin(r.w, 0, c) || !fin(r.h, 0, c)) return null;
+  return { id: v.id, ...def, rect: { x: r.x, y: r.y, w: r.w, h: r.h } };
+}
+
+/** App → shell `point.part`: `seq` echoes the `point.at` it answers; `part` is null for no named part there. */
+export interface PointPartMessage { type: "point.part"; seq: number; part: PointPart | null }
+
+/** Check a `point.part` message's fields. Null (the message is dropped) when `seq` or a non-null `part` is malformed. */
+export function parsePointPartMessage(d: unknown): PointPartMessage | null {
+  if (!isObj(d) || !(Number.isInteger(d.seq) && fin(d.seq, 0, Number.MAX_SAFE_INTEGER))) return null;
+  if (d.part === null) return { type: "point.part", seq: d.seq as number, part: null };
+  const part = parsePointPart(d.part);
+  return part ? { type: "point.part", seq: d.seq as number, part } : null;
+}
+
+/** Shell → app `point.at`: the point to look at, in the frame's viewport. Null when malformed. */
+export function parsePointAt(d: unknown): { x: number; y: number; seq: number } | null {
+  if (!isObj(d)) return null;
+  const c = POINT_PART_LIMITS.coord;
+  if (!fin(d.x, -c, c) || !fin(d.y, -c, c) || !(Number.isInteger(d.seq) && fin(d.seq, 0, Number.MAX_SAFE_INTEGER))) return null;
+  return { x: d.x, y: d.y, seq: d.seq as number };
+}
+
+// Keyboard reach (round fourteen): Tab and the arrow keys step into an app's named parts, so the shell needs them all at once,
+// not only the one under a point. Shell → app `point.list {seq}`; app → shell `point.parts {seq, parts}`: every named part on
+// screen now, with its rect in the frame's viewport. Optional both ways, like `point.at`: an app that answers nothing is stepped
+// over as one part, the pane.
+
+/** The most parts one `point.parts` may list. A longer list is dropped whole. */
+export const POINT_PARTS_MAX = 32;
+
+/** App → shell `point.parts`: `seq` echoes the `point.list` it answers; `parts` are the app's named parts on screen. */
+export interface PointPartsMessage { type: "point.parts"; seq: number; parts: PointPart[] }
+
+/**
+ * Check a `point.parts` message. Null (the message is dropped) when `seq` is malformed, `parts` is not an array, it holds more than
+ * `POINT_PARTS_MAX` entries or any entry is malformed. A repeated id keeps its first entry.
+ */
+export function parsePointPartsMessage(d: unknown): PointPartsMessage | null {
+  if (!isObj(d) || !(Number.isInteger(d.seq) && fin(d.seq, 0, Number.MAX_SAFE_INTEGER))) return null;
+  if (!Array.isArray(d.parts) || d.parts.length > POINT_PARTS_MAX) return null;
+  const parts: PointPart[] = [];
+  const seen = new Set<string>();
+  for (const raw of d.parts) {
+    const p = parsePointPart(raw);
+    if (!p) return null;
+    if (seen.has(p.id)) continue;
+    seen.add(p.id);
+    parts.push(p);
+  }
+  return { type: "point.parts", seq: d.seq as number, parts };
+}
+
+/** Shell → app `point.list`: list every named part on screen. Null when malformed. */
+export function parsePointList(d: unknown): { seq: number } | null {
+  if (!isObj(d) || !(Number.isInteger(d.seq) && fin(d.seq, 0, Number.MAX_SAFE_INTEGER))) return null;
+  return { seq: d.seq as number };
+}

@@ -19,7 +19,7 @@ export function Agents(props: PageProps) {
       <SettingGroup id="connected-agents" title="Connected">
         <Setting id="agent-requests" title="Requests" sub="Each new agent asks you once." control={<Button size="sm" onClick={() => props.navigate("requests")}>Open requests</Button>} />
         <div style={{ padding: "var(--sp-1) 0 var(--sp-35)" }}>
-          {agents.error && !agents.data ? <ErrorState error={agents.error} onRetry={agents.reload} title="Mini cannot load connected agents" />
+          {agents.error && !agents.data ? <ErrorState error={agents.error} cause={agents.cause} onRetry={agents.reload} title="Mini cannot load connected agents" safe="Your connected agents were not changed." />
             : agents.loading && !agents.data ? <Loading rows={2} />
             : (
               <Table<ExternalAgent> rows={agents.data ?? []}
@@ -29,7 +29,7 @@ export function Agents(props: PageProps) {
                   { key: "k", title: "Kind", render: (a) => a.kind },
                   { key: "s", title: "Status", render: (a) => <Pill kind={a.status === "active" || a.status === "connected" ? "ok" : a.status === "pending" ? "warn" : "neutral"} dot>{a.status[0]!.toUpperCase() + a.status.slice(1)}</Pill> },
                   { key: "l", title: "Last seen", render: (a) => (a.lastSeenAt ? ago(a.lastSeenAt) : "Never") },
-                  { key: "x", title: "", align: "right", width: 90, render: (a) => <Button size="sm" kind="ghost" onClick={() => { act.setError(undefined); setRevoking(a); }}>Revoke</Button> },
+                  { key: "x", title: "", align: "right", width: 90, render: (a) => <Button size="sm" kind="ghost" onClick={() => { act.setError(undefined); setRevoking(a); }}>Disconnect</Button> },
                 ]} />
             )}
         </div>
@@ -37,7 +37,7 @@ export function Agents(props: PageProps) {
 
       <SettingGroup id="connect-agent" title="Connect an agent" sub="Runs on this Mac. Nothing leaves it.">
         <Setting id="connect-claude-code" title="Claude Code" sub="Run this once in a terminal."
-          help="The first call from a new agent creates a request here. Allow it once and it gets its own token. Revoke it any time." />
+          help="The first call from a new agent creates a request here. Connect it once and it gets its own token, and it lists apps only until you allow each pane. Disconnect it any time." />
         <div style={{ padding: "0 0 var(--sp-35)" }}><Code copy>{help.claudeCode}</Code></div>
         <Setting id="connect-mcp-stdio" title="Any MCP client (stdio)" sub={<>Command <span class="mono">{help.stdio}</span>, or this JSON config.</>} />
         <div style={{ padding: "0 0 var(--sp-35)" }}><Code copy>{help.json}</Code></div>
@@ -46,8 +46,8 @@ export function Agents(props: PageProps) {
       </SettingGroup>
 
       {revoking && (
-        <ConfirmDialog title={`Revoke ${revoking.name}?`} sub="Its token stops working at once." confirm="Revoke" danger busy={act.busy} error={act.error} onClose={() => setRevoking(undefined)}
-          onConfirm={async () => { const ok = await act.run(() => api.revokeAgent(revoking.id)); if (ok !== undefined) { setRevoking(undefined); props.toast(`${revoking.name} was revoked`); void agents.reload(); } }}>
+        <ConfirmDialog title={`Disconnect ${revoking.name}?`} sub="Its token stops working at once, and its yeses for panes are struck." confirm="Disconnect" danger busy={act.busy} error={act.error} onClose={() => setRevoking(undefined)}
+          onConfirm={async () => { const ok = await act.run(() => api.revokeAgent(revoking.id)); if (ok !== undefined) { setRevoking(undefined); props.toast(`${revoking.name} was disconnected`); void agents.reload(); } }}>
           <div style={{ fontSize: "var(--fs-body)" }}>It can connect again, but it has to ask you first.</div>
         </ConfirmDialog>
       )}

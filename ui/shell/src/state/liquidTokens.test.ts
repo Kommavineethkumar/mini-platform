@@ -10,7 +10,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { blendOver, contrastRatio, parseColor, type Rgb } from "@mini/kit";
-import { floorTint, type PanelKind } from "./glassBridge";
+import { floorTint, tintRgba, type PanelKind } from "./glassBridge";
+import { CHROME_FAINT, withTint } from "./glassFog";
 
 const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../../../kit/src/tokens.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 
@@ -85,6 +86,42 @@ describe("Liquid Glass ink on glass over the worst wallpaper", () => {
       for (const ink of ["--ink", "--ink2"]) expect(token(theme, ink)).toBe(base[theme].get(ink));
     }
   });
+});
+
+// Fog (glassFog.ts) thins the chrome floor over a wallpaper kinder than the worst one. Whatever is behind the panel,
+// as long as each channel stays within what fog was told (no brighter than `hostile` behind the dark theme, no darker
+// than 1 − `hostile` behind the light one), and whatever the person's tint under the floor, every ink keeps 4.5:1.
+describe("Liquid Glass ink on fogged glass", () => {
+  const HOSTILE = Array.from({ length: 20 }, (_, i) => (i + 1) / 20);
+  const BACKDROPS = (theme: Theme, h: number): Rgb[] => {
+    const edge = theme === "dark" ? h : 1 - h;
+    const calm = theme === "dark" ? 0 : 1;
+    return [[edge, edge, edge], [edge, calm, calm], [calm, edge, calm], [calm, calm, edge], [edge, edge, calm]];
+  };
+  const TINTS = [null, ...(["dark", "light", "accent"] as const).flatMap((t) => [50, 100].map((s) => tintRgba(t, s, { contrast: false, dark: false, accent: [0, 0.48, 1] })))];
+  for (const theme of ["light", "dark"] as const) {
+    it(`keeps every text ink at 4.5:1 on fogged chrome in the ${theme} theme, under any tint, at every clarity`, () => {
+      const dark = theme === "dark";
+      for (const user of TINTS) for (const h of HOSTILE) for (const clarity of [0, 50, 100]) {
+        const o = { contrast: false, dark, clarity, hostile: withTint(h, user, dark) };
+        const [r, g, b, a] = floorTint(user, "chrome", o);
+        const floor = floorTint(null, "chrome", o);
+        for (const back of BACKDROPS(theme, h)) {
+          // As composed: the person's tint over the wallpaper, then the floor over that.
+          const under = user ? blendOver([user[0], user[1], user[2]], user[3], back) : back;
+          const ground = blendOver([floor[0], floor[1], floor[2]], floor[3], under);
+          // The one merged colour that is sent paints the same picture.
+          const merged = blendOver([r, g, b], a, back);
+          for (let i = 0; i < 3; i++) expect(merged[i]!).toBeCloseTo(ground[i]!, 2);
+          const grounds: Rgb[] = [ground, ...LAYERS.chrome.map((s) => on(theme, ground, s))];
+          for (const bg of grounds) for (const ink of INKS) expect(contrastRatio(token(theme, ink), bg), `${ink} at hostile ${h}, clarity ${clarity}`).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+    });
+    it(`measures the meter's ink, the faintest on chrome, from the ${theme} Liquid tokens`, () => {
+      expect(CHROME_FAINT[theme].map((c) => Math.round(c * 255))).toEqual([...parseColor(token(theme, "--faint"))!.rgb].map((c) => Math.round(c * 255)));
+    });
+  }
 });
 
 // The accent-tinted glyphs on chrome (liquid.css: band status chips, the sidebar's audio glyph) mix the system accent

@@ -22,12 +22,14 @@ import type { BackgroundBlock } from "./background";
 export * from "./background";
 export * from "./eventsAllowlist";
 import type { AudienceContext, WidgetPrivacy } from "./redaction";
-import type { SuggestionCard, SuggestionOp } from "./suggestions";
+import type { DashWriteHint, SuggestionCard, SuggestionOp } from "./suggestions";
 export * from "./redaction";
 export * from "./sidebarPrivacy"; // privacy of sidebar rows (AK9 gap, phase 3)
 export * from "./suggestions"; // widget suggestions (AK10)
 // Collaborative rooms: scope, roles, capabilities, document and wire shapes (docs/design/collaborative-sdk-and-accessibility.md).
 export * from "./collab";
+// Semantic zoom: levels, `condense/text` shapes and kept-word marking shared by the SDK, the kit and apps (./condense).
+export * from "./condense";
 // `host.git` result shapes and a unified-patch parser (crates/mini-caps/src/git.rs).
 export * from "./git";
 // Conversations, messages and mail between people and bots (docs/design/collaboration-framework.md).
@@ -66,6 +68,20 @@ export interface ActionDef {
   view?: string;
   /** `"sealed"`: returns the person's sealed content; CLI, MCP and cross-app callers need an approval (D7). */
   reads?: "sealed";
+  /** Hints for the approval card (TRUST-SPEC.md 5.8, TRUST-HOST.md Part 2). All optional; the host states the cells. */
+  card?: ActionCardHint;
+  /** What the action would do, as one sentence with `{key}` placeholders from its input, drawn by the shell from what was typed
+   *  (never by running the app). Optional; invalid ones are ignored. See `./actionPreview` and CONTRACT § 3 "Action previews". */
+  preview?: ActionPreview;
+}
+/** An action's hints for its approval card (TRUST-SPEC.md 5.8): the kind, how it is undone, what it costs, extra place keys. */
+export interface ActionCardHint {
+  kind?: ActionKind;
+  undo?: { state: "undoable" | "partly" | "no" | "readonly"; note?: string; windowMs?: number };
+  /** `money` names the input keys of the amount, currency and fee; `dataOut` says it sends data off the Mac; `free` that it costs nothing. */
+  cost?: { money?: { amountFrom: string; currencyFrom: string; feeFrom?: string }; dataOut?: boolean; free?: boolean };
+  /** Extra declared input keys for Where, with the same roles as `url` and `path`. */
+  whereFrom?: string[];
 }
 export interface CapabilityRequest { id: CapabilityId; reason?: string; [constraint: string]: unknown }
 export type FsEncoding = "utf8" | "base64";
@@ -75,7 +91,7 @@ export interface FsByteRange { start: number; end: number }
 export interface SettingDef { key: string; type: "string" | "number" | "boolean" | "enum" | "secret"; title: string; description?: string; options?: string[]; default?: unknown }
 
 export type CapabilityId =
-  | "storage.kv" | "host.fs" | "host.git" | "host.pty" | "host.process" | "net.fetch" | "host.webview" | "vault" | "model"
+  | "storage.kv" | "host.fs" | "host.git" | "host.pty" | "host.process" | "net.fetch" | "host.webview" | "vault" | "model" | "condense"
   | "actions.invoke" | "notify" | "portal.api" | "shell.views" | "activity.read" | "browser.data"
   | "schedule" | "speech" | "device.microphone" | "shell.sidebar" | "host.service" | "host.metrics" | "system.read" | "collab.messages";
 
@@ -129,9 +145,19 @@ export interface Manifest {
   surfaces?: SurfaceDef[];
   /** Fixed top-bar actions shown while the app is focused (AK17; `./topbar`). */
   topbar?: TopbarBlock;
+  /** A short note shown once to each person the first time they open this version (Labs: First look; plain text only). */
+  intro?: IntroBlock;
   /** Engine packs, the older way: the engine block at the top level. New packs use `pack.engine`; read it with `engineBlock(manifest)`. */
   engine?: Record<string, unknown>;
 }
+
+/**
+ * Labs: First look. One to three notes shown as steps the first time a person opens this version. Plain text, never markup or
+ * links: `title` 1 to 60 characters, `body` 1 to 200, `badge` 1 to 12 (for example "New"). `view`: the note shows only while that
+ * view is open; without it, on any view of the app.
+ */
+export interface IntroBlock { badge?: string; notes: IntroNote[] }
+export interface IntroNote { title: string; body: string; view?: string }
 
 /** Data classes an app can declare; the same ones the person sets in Settings, Privacy and data. Audit rows belong to the host. */
 export type RetentionClass = "transcripts" | "history";
@@ -226,7 +252,7 @@ export interface IntentDataMap {
   "share.url": { url: string; title?: string; excerpt?: string };
   "share.file": { path: string; mime?: string } | { name: string; mime: string; base64: string };
   "open.url": { url: string };
-  "open.file": { path: string; mime?: string; page?: Record<string, unknown> };
+  "open.file": { path: string; mime?: string; page?: Record<string, unknown>; /** Kin: the sender's own sidebar entry it came from (`KIN_SOURCE_FIELD`). */ kinFrom?: string };
   "create.note": { text: string; title?: string };
   "create.task": { title: string; notes?: string; due?: string | number };
   "ask.agent": { prompt: string; attachments?: { kind: string; title: string; text?: string; url?: string }[] };
@@ -291,6 +317,19 @@ export interface Scope { kind: ScopeKind; id?: string }
 
 export interface Context { account?: string; org?: string; workspace: string; project?: string }
 
+/** The Room (sidebar Rooms) the shell's window is in, as the Customs lab tells the Agent (`room` bridge message). */
+export interface RoomContext { id: string; name: string }
+/**
+ * Customs, the crossing (`room.ask`, CONTRACT § 5): why the shell did not take a question to another Room. `declined`: the
+ * person pressed Cancel on the shell's card. `refused`: the shell will not ask (not the Agent, the lab off, a hidden view,
+ * no such Room, the Room the window is already in, an empty question). `busy`: another such card is already showing.
+ * `failed`: the person agreed but the Room could not be opened here.
+ */
+export type RoomAskRefusal = "declined" | "refused" | "busy" | "failed";
+/** The longest question `room.ask` carries (characters), and the longest Room id. */
+export const ROOM_ASK_TEXT_MAX = 4000;
+export const ROOM_ASK_ID_MAX = 64;
+
 export type Actor =
   | { kind: "user" }
   | { kind: "app"; appId: string }
@@ -307,7 +346,13 @@ export interface InstalledApp {
   kind?: AppKind;
 }
 
-export interface InvokeRequest { action: string; input?: unknown; context?: Context; task?: string; waitMs?: number }
+export interface InvokeRequest {
+  action: string; input?: unknown; context?: Context; task?: string; waitMs?: number;
+  /** The input carries text from these sites that would reach `to` (TRUST-HOST.md Part 2): the call always asks, once only. */
+  stain?: TrustStain;
+}
+/** `from`: 1 to 8 lower-case hosts the stained text came from; `to`: the site it would reach. Also on a request as `detail.stain`. */
+export interface TrustStain { from: string[]; to?: string }
 export type InvokeResponse =
   | { status: "ok"; output: unknown; invocation: string }
   | { status: "pending"; request: string; expiresAt: number; invocation: string }
@@ -317,11 +362,231 @@ export interface ActionInfo extends ActionDef { appId: string; appName: string }
 
 export type RuleDecision = "allow" | "ask" | "deny";
 export interface Grant { id: string; appId: string; capability: string; constraints: unknown; scope: Scope; decision: RuleDecision; grantedBy: string; createdAt: number; expiresAt?: number }
-export interface Rule { id: string; actorKind: "user" | "agent" | "external" | "any"; actionPattern: string; where: string; decision: RuleDecision; scope?: Scope; source: string; createdAt: number }
+export interface Rule {
+  id: string; actorKind: "user" | "agent" | "external" | "any"; actionPattern: string; where: string; decision: RuleDecision; scope?: Scope; source: string; createdAt: number;
+  /** When the rule ends (ms epoch). Absent: no end (a legacy local rule or an org rule). TRUST-HOST.md "Types". */
+  expiresAt?: number;
+  /** The request and decide surface it was made from (`via: "settings"` for the rules API). */
+  createdFrom?: { requestId?: string; via?: string };
+  /** The kind the host worked out when the rule was made from a request. */
+  kind?: ActionKind;
+  /** The risk the line was made at (a line made in the ledger: the person's reading, never below the kind's floor). */
+  risk?: Risk;
+  /** What a line made in the ledger is limited to (a pay line's `amountMax`). TRUST-HOST.md Part 2. */
+  constraints?: RuleConstraints;
+}
+/** What a rule made in the ledger is limited to, beyond its action and place (kept in `rules.meta_json`). */
+export interface RuleConstraints {
+  amountMax?: { value: number; currency: string };
+  /** A guest's pane scope is for this one external agent only (TRUST-HOST.md Part 5). */
+  agent?: string;
+}
+
+/** The kind of action a request is, as the approval card and the ledger name it (TRUST-SPEC.md 5.2, TRUST-HOST.md). */
+export type ActionKind =
+  | "send" | "pay" | "delete" | "edit" | "run" | "site" | "share" | "install" | "guest"
+  | "credential" | "connect" | "update" | "other";
+
+/** The harness an agent runs in, on a harness line and a harness card (TRUST-HOST.md Part 3). */
+export type HarnessKind = "claude" | "codex" | "acp";
+
+/** One line of `GET /api/v1/trust` (TRUST-HOST.md "The read model"): a lasting or task yes, or a block, with its end. */
+export interface TrustLine {
+  /**
+   * `"rule:<id>"`, `"req:<id>"`, `"grant:<id>"`, `"harness:<agentId>:<n>"` or `"agent:<agentId>"` (a guest's connection,
+   * TRUST-HOST.md Part 5): the id revoke and restore take.
+   */
+  id: string;
+  ref: { store: "rule" | "request" | "grant" | "harness" | "agent"; id: string };
+  /** `harness`: an agent's "Allow for this conversation", kept until its process ends (TRUST-HOST.md Part 3). */
+  source: "you" | "task" | "guest" | "org" | "app" | "harness";
+  decision: RuleDecision;
+  /** `harness` names the agent ("Claude Code") and which harness runs it. */
+  who: { kind: "agent" | "external" | "any" | "user" | "app" | "harness"; name: string; id?: string; harness?: HarnessKind };
+  kind: ActionKind;
+  /** `"mail.send.v1"`, `"notes.*"`, `"cap:vault.fill"`. */
+  action: string;
+  /** `"*"` or the place. */
+  where: string;
+  /** The place, or `"Anywhere"`. */
+  whereLabel: string;
+  /** `session`: a harness line, "This conversation". */
+  scope: { kind: "everywhere" | "workspace" | "project" | "task" | "session"; id?: string; label: string };
+  risk: Risk;
+  givenAt: number;
+  givenVia?: string;
+  /** `null`: no end date (legacy local rules, org lines, and harness lines, which end with the conversation). */
+  expiresAt: number | null;
+  /** `disconnect`: a guest's connection, which lasts until the person disconnects it (TRUST-HOST.md Part 5). */
+  endsWith?: "task" | "time" | "session" | "disconnect";
+  /** `mcp`: a guest's line (its connection, a pane scope, a yes for an MCP session). */
+  via?: "mcp";
+  /** The MCP session a guest's line was given in, and when Mini first saw it (TRUST-HOST.md Part 5). */
+  session?: TrustLineSession;
+  /** A local allow rule made before yeses had an end. */
+  legacy?: boolean;
+  /** `end-session`: striking it ends the agent (after this turn or now), and it can't be restored. */
+  revocable: "now" | "admin-only" | "end-session";
+  locked?: { orgId: string };
+  /**
+   * `expiring`: ends within 3 days. `ended`: reached its end within the last 30 days, listed only with `?include=ended`
+   * (TRUST-HOST.md Part 6); its `expiresAt` is the end it reached and `endedAt` when it ended.
+   */
+  status: "active" | "expiring" | "revoked" | "ended";
+  revokedAt?: number;
+  /** On an `ended` line: when it ended. */
+  endedAt?: number;
+  createdFrom?: { requestId?: string; via?: string };
+  uses?: number;
+  lastUsedAt?: number;
+  /** What a line made in the ledger is limited to (a pay line's `amountMax`). */
+  constraints?: RuleConstraints;
+  /** The earned leash of a local rule line (TRUST-HOST.md Part 4); absent on deny lines and on other sources. */
+  leash?: LeashMeta;
+  /**
+   * Agent IDs (Labs `labs.agentids`): on a line for one MCP server configured with `wag`, the IDs Mini issued recently for the
+   * line's agent and that server. Read-only; never a grant.
+   */
+  agentIds?: TrustLineAgentIds;
+}
+
+/** One Agent ID Mini issued: `agent/<name>`, its scope and workspace, and when (never the grant or its id). */
+export interface TrustLineAgentId { agent: string; nickname?: string; scope?: string; workspace?: string; at: number }
+
+/** The Agent IDs of a ledger line: how many in the last 24 hours (of the 50 most recent), the last one, and the newest few. */
+export interface TrustLineAgentIds { server: string; count24h: number; lastIssuedAt?: number; recent?: TrustLineAgentId[] }
+
+/** The MCP session of a guest's line: its id, when Mini first saw it (absent once the host restarted) and when the yes ends. */
+export interface TrustLineSession { id: string; startedAt?: number; endsAt?: number }
+
+/** The counters of a line's leash history (`LeashCounters` in `ui/shell/src/state/leash.ts`). */
+export interface LeashMetaCounters {
+  uses: number;
+  rewinds: number;
+  forgiven: number;
+  cleanStreak: number;
+  streakSince: number | null;
+  forgivenInStreak: number;
+  coolUntilClean: number;
+  lastUseFlagged: boolean;
+}
+
+/** A proposal to widen a line by one level (`LeashProposal` in the shell): accepted only in the main window or Settings. */
+export interface LeashMetaProposal {
+  from: 1 | 2;
+  to: 2 | 3;
+  title: string;
+  because: string;
+  what: { text: string; sub?: string };
+  where: { text: string; sub?: string };
+  cost: { text: string; sub?: string };
+  undo: { text: string; sub?: string };
+  acceptLabel: string;
+  offeredAt: number;
+  /** When the widening would end if accepted now: never more than 30 days on. */
+  endsAt: number;
+  counters: LeashMetaCounters;
+}
+
+/**
+ * A line's leash on `GET /api/v1/trust` (TRUST-HOST.md Part 4). Level 3 is an allow line, level 2 an ask line widened to ask
+ * once per task (it always has an end), level 1 an ask line that asks every time. `proposal` only while `labs.leash` is on.
+ */
+export interface LeashMeta {
+  level: 1 | 2 | 3;
+  /** When the line reached this level. */
+  since: number;
+  /** The line's `expiresAt` at levels 2 and 3; `null` at level 1. */
+  endsAt: number | null;
+  /** Uses since `since`. */
+  uses: number;
+  rewinds: number;
+  forgiven: number;
+  cleanStreak: number;
+  /** Clean uses still needed after a "Not now" or a rewind before Mini proposes again; absent when 0. */
+  coolUntilClean?: number;
+  /** The last use was in a run the guard flagged; absent when false. */
+  lastUseFlagged?: boolean;
+  /** The most this line could ever earn. */
+  max: 1 | 2 | 3;
+  /** The newest sentence saying why the line is as it is. */
+  because?: string;
+  proposal?: LeashMetaProposal;
+  /** The newest rewinds of a step the line approved (at most 5, oldest first): red ticks, rings once forgiven. Absent when none. */
+  ticks?: LeashTick[];
+}
+
+/** One rewind of a step a line approved (TRUST-HOST.md Part 6). `at` is what the forgive endpoint takes. */
+export interface LeashTick { at: number; forgiven: boolean; run?: string }
+
+/** The body of `POST /api/v1/trust/{lineId}/leash/forgive`: the rewind (a tick's `at`, the newest unforgiven when absent). */
+export interface LeashForgiveBody { at?: number; via?: "main" | "settings" | "ledger" | "requests" }
+
+/** The body of `POST /api/v1/trust/{lineId}/leash/accept` and `/leash/decline`. Returns `{ line: TrustLine }`. */
+export interface LeashAnswerBody {
+  /** Accept only: the level the person saw proposed; refused with `proposal_changed` when it no longer matches. */
+  to?: 2 | 3;
+  /** Where the person answered; anything but these is refused with `surface_not_allowed`. */
+  via?: "main" | "settings" | "ledger" | "requests";
+}
+
+/** The body of `POST /api/v1/trust/leash/rewound` and of the capability op `actions.invoke/rewound`. */
+export interface LeashRewoundBody {
+  task: string;
+  /** Only steps of these actions; all of the run's steps when absent. */
+  actions?: string[];
+}
+
+/** What a rewind came to: lines it shortened, and lines whose streak it only ended. */
+export interface LeashRewound { shortened: string[]; touched: string[] }
+
+/** The body of `POST /api/v1/trust/{harness line}/revoke`: when to end the agent (default `after_turn`). TRUST-HOST.md Part 3. */
+export interface TrustRevokeBody { when: "after_turn" | "now" }
+
+/**
+ * A line the person makes in the ledger (`POST /api/v1/trust/lines/preview`, TRUST-HOST.md Part 2 "Making a line"). The action
+ * is exact (no `*`) for send, pay, delete, share and install; the place is required (not `*`) for those kinds and at high risk;
+ * `expiresInMs` is required except for a low-risk `never`; `amountMax` is required for pay and only for pay.
+ */
+export interface TrustLineDraft {
+  who: "agent" | "external";
+  action: string;
+  where: string;
+  kind: ActionKind;
+  /** The person's own reading; the host takes the higher of it and the kind's floor. */
+  risk: Risk;
+  expiresInMs?: number;
+  never?: boolean;
+  amountMax?: { value: number; currency: string };
+}
+/** `POST /api/v1/trust/lines`: the draft and the sentence the person typed back, which must equal the host's. */
+export interface TrustLineCreate extends TrustLineDraft { confirm: string }
+/**
+ * `POST /api/v1/trust/lines/preview`: the sentence to type back, when the line would end (`null`: never), and the risk and kind
+ * the host will make it at (the risk never below the kind's floor). Hosts before Part 2 left out `risk` and `kind`.
+ */
+export interface TrustLinePreview { sentence: string; expiresAt: number | null; risk?: Risk; kind?: ActionKind }
+
+/**
+ * `POST /api/v1/trust/{lineId}/renew` (TRUST-HOST.md Part 6): the same line, its id, limits and use count kept, with a new end
+ * clamped by its risk. `confirm` is the preview's sentence typed back, needed when `needsConfirm` (send, pay, delete, share,
+ * install, high risk or a capped pay line). Returns `{ line }`.
+ */
+export interface TrustRenewBody { expiresInMs?: number; confirm?: string }
+/** `POST /api/v1/trust/{lineId}/renew/preview`: the new end, and the sentence to type back when it is needed. */
+export interface TrustRenewPreview { sentence: string; needsConfirm: boolean; expiresAt: number; risk: Risk; kind: ActionKind }
+/** `POST /api/v1/trust/keep`: give yeses with no end an end in place (1 to 30 days, 30 by default). */
+export interface TrustKeepBody { ids: string[]; days?: number }
+export interface TrustKeepResult { kept: TrustLine[]; skipped: { id: string; reason: "not_found" | "org_line" | "not_a_yes" | "has_end" }[] }
+/** `GET /api/v1/trust/export` (spec 6.10): every line, request ids left out. */
+export interface TrustExport { format: "mini-trust.v1"; exportedAt: number; device: { name: string; os: string }; lines: TrustLine[] }
 
 export type RequestKind = "action" | "capability" | "credential" | "agent_connect" | "install" | "update" | "question";
 export type RequestStatus = "pending" | "allowed" | "denied" | "expired";
-export type Decision = "allow_once" | "allow_task" | "allow_task_site" | "allow_always" | "deny" | "answer";
+/** `allow_task_where`: a task yes bound to the request's place (`detail.bind`); `allow_task_site` binds only to a site. */
+export type Decision = "allow_once" | "allow_task" | "allow_task_site" | "allow_task_where" | "allow_always" | "deny" | "answer";
+/** Where a task yes can be bound, on a request that asks (`detail.bind`, TRUST-HOST.md). */
+export interface RequestBind { kind: "site" | "path" | "recipient"; value: string }
 /** Effective org policy (`GET /api/v1/policy`, CONTRACT § 4 "Org policy"). */
 export interface OrgPolicyInfo {
   org: string | null; account: string | null; role: string | null; fetchedAt: number | null; stale: boolean;
@@ -380,6 +645,8 @@ export interface HostEventMap {
   "mcp.changed": { server: string };
   "models.changed": { provider: string; deleted?: boolean };
   "rules.changed": { rule: string };
+  /** A trust line appeared, ended, was struck or restored (also sent alongside every `rules.changed`). */
+  "trust.changed": { line?: string; ended?: string[] };
   "vault.status": { locked: boolean };
   "install.review": { review: Record<string, unknown> };
 }
@@ -442,6 +709,8 @@ export type BridgeMessage =
   | { mini: 1; type: "focus" }
   // One of the shell's reserved global shortcuts (./shellKeys), pressed while this frame had keyboard focus and not taken by the app.
   | { mini: 1; type: "shell.key"; combo: ShellKey }
+  // A Hyper chord (./shellKeys `hyperCodeOf`) pressed while this frame had keyboard focus: the physical key's code only.
+  | { mini: 1; type: "shell.hyper"; code: string }
   | { mini: 1; type: "requestRect"; id?: string }
   | { mini: 1; type: "theme"; theme: "light" | "dark" }
   // shell → app frames (never native pages): the accent chosen in Mini for the current theme, `#rgb`/`#rrggbb`/`rgb(r, g, b)`
@@ -470,6 +739,14 @@ export type BridgeMessage =
   | { mini: 1; type: "motion"; motion: "system" | "full" | "reduced" }
   // Who is looking at widgets: locked, presenting (screen sharing), `privacy.widgetsWhenLocked` and the organisation's ceilings. Pass widget output through `redactWidgetOutput` with it (AK9).
   | { mini: 1; type: "audience"; audience: AudienceContext }
+  // Customs (labs, core setting `labs.customs`): the Room the window is in, `null` once it leaves one or the lab goes off. Sent only
+  // to the Agent, only while the lab is on; `init` carries `room` when there is one. `mini.room` and `mini.on("room")`.
+  | { mini: 1; type: "room"; room: RoomContext | null }
+  // Customs, the crossing: the Agent asks the shell to take the person's edited question to another Room. The shell never switches
+  // by itself: it shows its own card ("Go to <room> and ask" / "Cancel"); only the person's press switches the window's Room and
+  // hands the question to the Agent there as an unsent draft (`view.params {prefill, source: "customs"}`). Any other app is refused.
+  | { mini: 1; type: "room.ask"; id: string; room: string; text: string }
+  | { mini: 1; type: "room.ask.result"; re: string; ok: boolean; reason?: RoomAskRefusal }
   // Widget suggestions (AK10, CONTRACT § 3.7): an app → shell `widgets.suggest` (answered with `widgets.suggest.result {re, accepted, reason?}`);
   // shell → the Dashboard `suggestions {cards}` (names and a reason, never data), and the Dashboard → shell `suggestion.act` and `suggestions.watch`.
   | { mini: 1; type: "widgets.suggest"; id: string; widget: string; reason: string; until?: number; level?: "glance" }
@@ -477,6 +754,11 @@ export type BridgeMessage =
   | { mini: 1; type: "suggestions"; cards: SuggestionCard[] }
   | { mini: 1; type: "suggestion.act"; card: string; op: SuggestionOp }
   | { mini: 1; type: "suggestions.watch"; visible: boolean }
+  // Dashboard that writes itself (labs.dashwrite): shell → the Dashboard `dashwrite {on, hints}` (what Mini noticed on this device, per
+  // app: a because line and its evidence; `on` false while the lab is off or suggestions are blocked), and the Dashboard → shell
+  // `dashwrite.clear` (the person pressed "Forget what it noticed": the shell deletes its record of app opens).
+  | { mini: 1; type: "dashwrite"; on: boolean; hints: DashWriteHint[] }
+  | { mini: 1; type: "dashwrite.clear" }
   // The Dashboard's widget catalog: shell → the Dashboard `widgets.library {widgets}` (the Library's widgets: names, sizes, placements,
   // static previews), the Dashboard → shell `widget.place {target: "sidebar" | "gallery", app, widget, size}`.
   | { mini: 1; type: "widgets.library"; widgets: Record<string, unknown>[] }
@@ -490,6 +772,20 @@ export type BridgeMessage =
   | { mini: 1; type: "occlude"; on: boolean }
   // App → shell: the text selected in the app and where it is, in the app viewport's CSS pixels (`mini.ui.reportSelection`, CONTRACT § 5). Empty text: cleared; `private`: never carries text.
   | { mini: 1; type: "selection"; text: string; rect?: { x: number; y: number; w: number; h: number }; editable?: boolean; url?: string; title?: string; private?: boolean }
+  // App → shell: something was pasted or dropped into the app from outside it (`mini.seam.crossed`, `./seam`, CONTRACT § 5 "Seam crossings").
+  // Kinds only, never the content; at most one a second per frame; ignored unless the Living seams lab is on. The shell answers nothing.
+  | { mini: 1; type: "seam.crossed"; kind: "text" | "link" | "file" | "image"; via?: "paste" | "drop" }
+  // App → shell: this frame copied something or started (or ended) a drag (`./seam` `parseSeamLifted`, CONTRACT § 5 "Seam crossings").
+  // Nothing about what (`place`, ids only, is where in the app, set with `mini.seam.place`); the SDK sends it by itself. The shell uses it to tell a paste or drop from another pane from one from outside Mini.
+  | { mini: 1; type: "seam.lifted"; via: "copy" | "drag"; ended?: true; place?: Record<string, string | number | boolean> }
+  // Shell → app while the person points at parts of Mini (`./pointParts`, CONTRACT § 5 "Pointing at an app's parts"): look at (x, y) in the
+  // frame's viewport; `point.end` when pointing stops. App → shell: the named part there and its settings section, or `part: null`. Optional.
+  | { mini: 1; type: "point.at"; x: number; y: number; seq: number }
+  | { mini: 1; type: "point.end" }
+  | { mini: 1; type: "point.part"; seq: number; part: { id: string; label: string; section: "settings" | "widgets" | "surfaces" | "updates" | "granted" | "data"; row?: string; rect: { x: number; y: number; w: number; h: number } } | null }
+  // Keyboard reach: shell → app `point.list` asks for every named part on screen; app → shell `point.parts` lists them (at most 32). Optional.
+  | { mini: 1; type: "point.list"; seq: number }
+  | { mini: 1; type: "point.parts"; seq: number; parts: { id: string; label: string; section: "settings" | "widgets" | "surfaces" | "updates" | "granted" | "data"; row?: string; rect: { x: number; y: number; w: number; h: number } }[] }
   // App → shell: Liquid Glass, the app's `data-glass` elements in its viewport's CSS pixels (`mini.glass.track`, CONTRACT § 5). At most 32;
   // ids `[A-Za-z0-9][A-Za-z0-9._-]{0,47}`, unique; `depth` the drop shadow, an integer 0..=2 (absent: 1); `group` an id of
   // the same pattern, panels sharing it blend natively (per app). List order is draw order. The shell answers nothing.
@@ -587,6 +883,9 @@ export interface MetricsSnapshot {
 export interface MetricsHistory { intervalMs: number; capacity: number; samples: { t: number; cpu: number; rssBytes: number; g: Record<string, [number, number]> }[] }
 
 export type { SidebarEntry, SidebarEntryKind } from "./sidebar";
+import type { ActionPreview } from "./actionPreview";
+export { PREVIEW_MAX_KEYS, PREVIEW_TEMPLATE_MAX, PREVIEW_VALUE_MAX, actionPreviewOf, checkActionPreview, fillPreview, previewValue, type ActionPreview, type ActionPreviewCheck, type ActionPreviewText, type FilledPreview, type PreviewPart } from "./actionPreview"; // an action's preview hint (LABS-BUILT.md "The bar knows the pane")
+export { KIN_RELS, KIN_SOURCE_FIELD, MAX_KIN_LINKS, checkEntryKin, kinSourceOf, stampKinSource, type KinCheck, type KinLink, type KinRel } from "./sidebar"; // Kin: where an entry came from (ROOMS-SPEC.md 3.8)
 export type { EngineActionRequest, EngineActionResult, BrowserTabDrag, TabDragState } from "./ui";
 
 /** host.process run/start: arguments are passed directly, without a shell. */

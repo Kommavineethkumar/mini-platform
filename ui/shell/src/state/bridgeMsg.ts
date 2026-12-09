@@ -1,6 +1,6 @@
 // Validation of messages that arrive from app iframes (CONTRACT § 5). Pure: callers pass in the expected source.
 // Anything that fails validation is dropped silently, an app can never crash the shell with a malformed message.
-import { COLLAB_ROLES, SUGGESTION_OPS, type ApprovalRequest, type CollabRole, type Context, type QuestionAnswer, type Slot, type SuggestionOp } from "@mini/types";
+import { COLLAB_ROLES, ROOM_ASK_ID_MAX, ROOM_ASK_TEXT_MAX, SUGGESTION_OPS, type ApprovalRequest, type CollabRole, type Context, type QuestionAnswer, type Slot, type SuggestionOp } from "@mini/types";
 import { parseLinkMessage, type LinkIn } from "@mini/sdk/link";
 import { parseModeRequest, type TakeoverMode } from "./island";
 import type { EngineActionRequest, TabDragState } from "@mini/types";
@@ -8,9 +8,11 @@ import { parseEngineAction } from "./engineActions";
 import { parseTabDrag } from "./tabDrop";
 import { parseMicMessage, type MicMessage } from "./mic";
 import { parseToolbarState, type ToolbarState } from "@mini/types/toolbar";
-import { isShellKey, type ShellKey } from "@mini/types/shellKeys";
+import { isHyperCode, isShellKey, type ShellKey } from "@mini/types/shellKeys";
 import { LAYOUT_EDIT_APP_TYPES, LAYOUT_EDIT_KEYS, LIMITS as EDIT_LIMITS, isAutoRegion, isRegionId, sanitizeOverride, type LayoutEditFromApp, type RegionInfo, type Sides } from "@mini/types/layoutEdit";
 import { isSiteKey, type SiteLayoutFromBrowser } from "./layoutEditSites";
+import { parseSeamCrossed, parseSeamLifted, type SeamCrossedKind, type SeamCrossedVia, type SeamLiftedVia, type SeamPlace } from "@mini/types/seam";
+import { parsePointPartMessage, parsePointPartsMessage, type PointPartMessage, type PointPartsMessage } from "@mini/types/pointParts";
 
 export interface FrameCommandReply {
   output?: unknown;
@@ -38,8 +40,17 @@ export type AppMessage =
   | { type: "focus" }
   // One of the shell's reserved global shortcuts, pressed in the frame (@mini/types/shellKeys); the name only, never the key event.
   | { type: "shell.key"; combo: ShellKey }
+  | { type: "shell.hyper"; code: string }
   | { type: "requestRect"; id?: string }
   | { type: "occlude"; on: boolean }
+  /** Living seams: something was pasted or dropped into the app from outside it, kinds only (`@mini/types/seam`, CONTRACT § 5). */
+  | { type: "seam.crossed"; kind: SeamCrossedKind; via: SeamCrossedVia }
+  /** Living seams: this frame copied something or started (or ended) a drag; nothing about what (`@mini/types/seam`, CONTRACT § 5). */
+  | { type: "seam.lifted"; via: SeamLiftedVia; ended: boolean; place?: SeamPlace }
+  /** Change it by pointing: the app's named part under the point the shell asked about (`@mini/types/pointParts`, CONTRACT § 5). */
+  | PointPartMessage
+  /** Change it by pointing, keyboard reach: every named part on screen, answering the shell's `point.list` (CONTRACT § 5). */
+  | PointPartsMessage
   | { type: "selection"; text: string; rect?: { x: number; y: number; w: number; h: number }; editable?: boolean; url?: string; title?: string; private?: boolean }
   /** Liquid Glass: the app's `data-glass` elements, in its viewport (state/glassBridge.ts, CONTRACT § 5). */
   | { type: "glass.panels"; panels: GlassPanelReport[] }
@@ -54,11 +65,16 @@ export type AppMessage =
   // App links (docs/INTEGRATION.md): validated by `@mini/sdk/link`, brokered by state/islandLink.ts.
   | LinkIn
   | { type: "developerMode.ask"; id: string }
+  // Customs (labs), the crossing: the Agent asks to take the person's question to another Room (state/roomAsk.ts checks the
+  // sender, the lab and the Room; only the person's press on the shell's own card switches). Answered with `room.ask.result {re}`.
+  | { type: "room.ask"; id: string; room: string; text: string }
   // Widget suggestions (AK10): an app suggests one of its widgets (`mini.widgets.suggest`, answered with `widgets.suggest.result`); the
   // Dashboard's shelf tells the shell what the person pressed and whether it is on screen.
   | { type: "widgets.suggest"; id: string; widget: string; reason: string; until?: number; level?: string }
   | { type: "suggestion.act"; card: string; op: SuggestionOp }
   | { type: "suggestions.watch"; visible: boolean }
+  // Dashboard that writes itself (labs.dashwrite): the Dashboard's "Forget what it noticed"; the shell checks the sender is the Dashboard.
+  | { type: "dashwrite.clear" }
   | { type: "widget.place"; target: "sidebar" | "gallery"; app: string; widget: string; size: "s" | "m" | "l" | "xl" }
   // An app's own thread (the Agent's question and request cards): `request.review` only opens the shell's review dialog;
   // `question.answer` answers or cancels a `question` that app asked (checked by `questionDecision`), answered with
@@ -213,10 +229,24 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       return { type: "focus" };
     case "shell.key":
       return isShellKey(d.combo) ? { type: "shell.key", combo: d.combo } : null;
+    case "shell.hyper":
+      return isHyperCode(d.code) ? { type: "shell.hyper", code: d.code } : null;
     case "requestRect":
       return { type: "requestRect", id };
     case "occlude": // pop-up room over the app's native pages (CONTRACT § 5)
       return typeof d.on === "boolean" ? { type: "occlude", on: d.on } : null;
+    case "seam.crossed": { // Living seams: the kind of thing that arrived and how, never the thing (CONTRACT § 5, "Seam crossings")
+      const c = parseSeamCrossed(d);
+      return c ? { type: "seam.crossed", ...c } : null;
+    }
+    case "seam.lifted": { // Living seams: this frame copied or started a drag, so a paste or drop elsewhere may have come from it
+      const l = parseSeamLifted(d);
+      return l ? { type: "seam.lifted", ...l } : null;
+    }
+    case "point.part": // the named part under a `point.at` (CONTRACT § 5, "Pointing at an app's parts"); only read while pointing
+      return parsePointPartMessage(d);
+    case "point.parts": // every named part on screen, answering `point.list`, for Tab and the arrows while pointing
+      return parsePointPartsMessage(d);
     case "selection": { // what the person has selected in the app (CONTRACT § 5, "Selection report")
       if (typeof d.text !== "string") return null;
       const isPrivate = d.private === true;
@@ -296,6 +326,10 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
     }
     case "developerMode.ask": // the Browser's Inspect Element while developer mode is off: the shell asks the person
       return id ? { type: "developerMode.ask", id } : null;
+    case "room.ask": { // Customs (labs): needs an id (the answer is `room.ask.result {re}`); a Room id and a question, both bounded
+      const room = str(d.room, ROOM_ASK_ID_MAX), text = str(d.text, ROOM_ASK_TEXT_MAX);
+      return id && room && text !== undefined ? { type: "room.ask", id, room, text } : null;
+    }
     case "widgets.suggest": { // needs an id (the answer is `widgets.suggest.result {re}`); the words are cut and cleaned by the shell
       const widget = str(d.widget, 80), reason = str(d.reason, 400), level = optStr(d.level, 20);
       if (!id || !widget || !reason || level === null) return null;
@@ -310,6 +344,8 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
     }
     case "suggestions.watch":
       return typeof d.visible === "boolean" ? { type: "suggestions.watch", visible: d.visible } : null;
+    case "dashwrite.clear":
+      return { type: "dashwrite.clear" };
     case "widget.place": { // the Dashboard catalog's "Add to sidebar" and "Get app"; the shell checks the sender is the Dashboard
       const app = str(d.app, LIMITS.id), widget = str(d.widget, LIMITS.id);
       const target = d.target === "sidebar" || d.target === "gallery" ? d.target : null;

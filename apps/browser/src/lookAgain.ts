@@ -1,0 +1,466 @@
+// Look again (Labs, browse.html#look-again): when to read a page's text and keep it (first step), and the change chip and its
+// diff panel (second step, ui/LookAgain.tsx). The store, the baseline rule and the noise filter are in core/lookAgain.ts. With
+// the Labs switch (`labsLookAgain`) off nothing is read, kept or shown, and turning it off forgets what was kept (also at
+// start-up, so a switch turned off while Mini was closed forgets too).
+//
+// The chip: once a page's text is read and kept, if it holds changes the person has not seen (pendingChanges), the tab gets a
+// change note and the address bar shows "Changed since Tue: …". Opening the diff panel is what counts as seeing the changes: the
+// baseline moves forward then, never on a reload or on time spent on the page, so the chip comes back on every visit until the
+// person has looked. The note stays on the tab for the rest of the visit, so the panel can be opened again.
+//
+// The never-store list: on top of the built-in hosts (core/lookAgain.ts), the panel's "Never keep this site" puts the page's site
+// on the person's own list in storage.kv (NEVER_KV_KEY) and forgets what was kept from it. The list is read again before each
+// page is kept, so a site added in another Browser view counts too; History lists it, with a way to take a site off.
+//
+// Marks in the page (third step, src/lookAgainMarks.ts): the changed passages marked on the page itself. Their state is here
+// (pageMarks) so that everything that drops a note, a load or the switch going off also drops the marks.
+//
+// Look again in place of Reload (fourth step, src/lookAgainReload.ts): `keptPages` says which tabs show a page with a kept earlier
+// reading (the Reload control then reads "Look again"), `lookingAgain` is a Look again under way or what it found, and `nextRead`
+// lets it wait for the reading after its reload. Both are cleared with everything else here.
+//
+// On the way back to a place (fifth step, src/lookAgainPlace.ts): `placeReturn` is what going back to a pinned tab's place found
+// in the reading after it ("Changed since you were here: 2 passages", or nothing changed). It goes with the next load, the switch
+// and forgetting, like `lookingAgain`.
+import { computed, effect, signal } from "@preact/signals";
+import {
+  MAX_NEVER_HOSTS, MIN_WORDS, NEVER_KV_KEY, createSnapshotStore, looksSignedIn, mayKeep, normalisePageUrl, pendingChanges, readNeverList, siteOf,
+  type DiffEntry, type NeverList, type SnapshotKv, type SnapshotStore,
+} from "./core/lookAgain";
+import { COMPOSED_FORMAT, LOOK_FETCH_SCRIPT } from "./core/lookAgainCompose";
+import { clearMarksScript, type MarkPassage } from "./core/lookAgainMarks";
+import { extractFromHtml } from "./core/reader";
+import type { ReturnState } from "./core/lookAgainPlace";
+import type { Tab } from "./core/types";
+import { mini } from "./mini";
+import { ready, settings, tabs } from "./state";
+
+/** The Browser app's own Labs switch (manifest setting `labsLookAgain`, off by default). */
+export const lookAgainOn = computed(() => settings.value.labsLookAgain === true);
+
+let store: SnapshotStore | null = null;
+/** The snapshot store over the Browser's storage.kv. */
+export function snapshots(): SnapshotStore {
+  store ??= withNotes(createSnapshotStore({ kv: mini.kv as SnapshotKv, enabled: () => lookAgainOn.peek(), never: () => neverHosts.peek() }));
+  storeKv ??= mini.kv as SnapshotKv;
+  return store;
+}
+let storeKv: SnapshotKv | null = null;
+const kvNow = (): SnapshotKv => { if (!storeKv) snapshots(); return storeKv!; };
+
+/** The person's own never-store list (hosts, from "Never keep this site"). Read at start-up and before each page is kept. */
+export const neverHosts = signal<string[]>([]);
+
+/** Read the never-store list from storage. A list that cannot be read leaves the one in memory as it was. */
+export async function loadNeverList(): Promise<string[]> {
+  try { neverHosts.value = readNeverList(await kvNow().get<unknown>(NEVER_KV_KEY)); }
+  catch { /* keep what we have */ }
+  return neverHosts.peek();
+}
+
+async function saveNeverList(fn: (hosts: string[]) => string[]): Promise<string[]> {
+  const hosts = fn(readNeverList(await kvNow().get<unknown>(NEVER_KV_KEY))).slice(0, MAX_NEVER_HOSTS);
+  const value: NeverList = { v: 1, hosts };
+  await kvNow().set(NEVER_KV_KEY, value);
+  neverHosts.value = hosts;
+  return hosts;
+}
+
+/** What "Never keep this site" did, shown where the chip was until the tab's page changes. */
+export interface NeverNotice { tabId: string; host: string }
+export const neverNotice = signal<NeverNotice | null>(null);
+
+/**
+ * "Never keep this site": the site of the tab's page goes on the never-store list, everything kept from it is forgotten and its
+ * change chips go. Answers the host, or null for a page with no site.
+ */
+export async function neverKeepSite(tabId: string, url: string): Promise<string | null> {
+  const host = siteOf(url);
+  if (!host) return null;
+  await saveNeverList((hosts) => [host, ...hosts.filter((h) => h !== host)]);
+  for (const id of [...timers.keys()]) { const t = current(id); if (t && siteOf(t.url) === host) forgetTabRead(id); }
+  for (const [id, n] of Object.entries(changeNotes.peek())) if (siteOf(n.url) === host) dropNote(id, true);
+  dropKept((k) => siteOf(k.url) === host);
+  const pr = placeReturn.peek();
+  if (pr && siteOf(pr.url) === host) placeReturn.value = null;
+  neverNotice.value = { tabId, host };
+  await snapshots().forgetSite(host);
+  return host;
+}
+
+/** Take a site off the person's never-store list: its pages are kept again from the next visit. */
+export async function keepSiteAgain(host: string): Promise<void> {
+  await saveNeverList((hosts) => hosts.filter((h) => h !== host));
+  if (neverNotice.peek()?.host === host) neverNotice.value = null;
+}
+
+/** Forgetting a page, or everything, also takes its change chips away. */
+function withNotes(s: SnapshotStore): SnapshotStore {
+  return {
+    ...s,
+    async forgetPage(url, profile) {
+      await s.forgetPage(url, profile);
+      const u = normalisePageUrl(url);
+      for (const [id, n] of Object.entries(changeNotes.peek())) if (n.url === u && (n.profile ?? "") === (profile ?? "")) dropNote(id, true);
+      dropKept((k) => k.url === u && (k.profile ?? "") === (profile ?? ""));
+      const pr = placeReturn.peek();
+      if (pr && pr.url === u && (pr.profile ?? "") === (profile ?? "")) placeReturn.value = null;
+    },
+    async forgetAll() {
+      await s.forgetAll();
+      changeNotes.value = {};
+      changePanel.value = null;
+      dropMarks(undefined, true);
+      dropKept(() => true);
+      placeReturn.value = null;
+    },
+  };
+}
+/** Tests: start again with another kv (and, optionally, a clock). */
+export function resetSnapshotsForTests(kv?: SnapshotKv, now?: () => number) {
+  for (const t of timers.values()) clearTimeout(t);
+  timers.clear();
+  changeNotes.value = {};
+  changePanel.value = null;
+  pageMarks.value = null;
+  evaluators.clear();
+  keptPages.value = {};
+  lookingAgain.value = null;
+  placeReturn.value = null;
+  for (const id of [...waiters.keys()]) settleRead(id, { url: null, kept: false });
+  loadCounts.clear();
+  neverHosts.value = [];
+  neverNotice.value = null;
+  store = kv ? withNotes(createSnapshotStore({ kv, enabled: () => lookAgainOn.peek(), now, never: () => neverHosts.peek() })) : null;
+  storeKv = kv ?? null;
+}
+
+/** What changed on a tab's page since the person last looked: shown as the chip, opened as the panel. */
+export interface ChangeNote {
+  url: string;
+  profile?: string;
+  /** When the person last saw the baseline. */
+  since: number;
+  /** The version the diff leads to (see SnapshotStore.acknowledge). */
+  at: number;
+  added: number;
+  removed: number;
+  /** Paragraphs that changed only in a real figure (a price, a fare), shown inline. */
+  changed: number;
+  entries: DiffEntry[];
+  /** The panel was opened: the baseline has moved forward. */
+  seen: boolean;
+}
+/** Change notes by tab id. Empty with the switch off. */
+export const changeNotes = signal<Record<string, ChangeNote>>({});
+/** The tab whose diff panel is open, if any. */
+export const changePanel = signal<string | null>(null);
+
+function dropNote(tabId: string, clearPage = false) {
+  if (changePanel.peek() === tabId) changePanel.value = null;
+  dropMarks(tabId, clearPage);
+  if (!(tabId in changeNotes.peek())) return;
+  const { [tabId]: _gone, ...rest } = changeNotes.peek();
+  changeNotes.value = rest;
+}
+
+/** The note for a tab, while it still shows the page the note is about. */
+export function noteFor(tab: Pick<Tab, "id" | "url"> | null | undefined): ChangeNote | undefined {
+  if (!tab || !lookAgainOn.value) return undefined;
+  const n = changeNotes.value[tab.id];
+  return n && normalisePageUrl(tab.url) === n.url ? n : undefined;
+}
+
+/** Open a tab's diff panel; this is what moves the baseline forward (the person has now seen the changes). */
+export function openChanges(tabId: string): void {
+  if (!acknowledgeChanges(tabId)) return;
+  changePanel.value = tabId;
+}
+
+/**
+ * The person has seen a tab's changes (the panel opened, or the changes marked in the page): the baseline moves forward, once.
+ * False when the tab has no note or the switch is off.
+ */
+export function acknowledgeChanges(tabId: string): boolean {
+  const n = changeNotes.peek()[tabId];
+  if (!n || !lookAgainOn.peek()) return false;
+  if (n.seen) return true;
+  changeNotes.value = { ...changeNotes.peek(), [tabId]: { ...n, seen: true } };
+  void snapshots().acknowledge(n.url, n.profile, n.at).catch(() => {});
+  return true;
+}
+
+// ---------------------------------------------------------------- marks in the page (state; src/lookAgainMarks.ts acts on it)
+
+/** Runs a script in a tab's page: the one the Browser handed noteLoaded for that tab (pages.ts `evalIn`). */
+export type PageEval = (script: string) => Promise<unknown>;
+const evaluators = new Map<string, PageEval>();
+/** How to run a script in a tab's page, while its page is the one Look again read. */
+export const evaluatorFor = (tabId: string): PageEval | undefined => evaluators.get(tabId);
+
+/** The changed passages marked in one tab's page (the Browser shows one page at a time, so one set of marks at most). */
+export interface PageMarks {
+  tabId: string;
+  /** The page they are on (normalised); marks never outlive it. */
+  url: string;
+  /** The passages that were found and marked, in reading order. */
+  passages: MarkPassage[];
+  /** The current one, among `passages`. */
+  index: number;
+  /** How many passages could be marked in all (found or not). */
+  total: number;
+  /** A script is running in the page. */
+  busy: boolean;
+  /** Why nothing is marked: no passage was found on the page, or the page would not run the script. */
+  problem?: "not-found" | "unsupported";
+  /** Counts each change, so a run that was overtaken drops its answer. */
+  seq: number;
+}
+export const pageMarks = signal<PageMarks | null>(null);
+
+/** The marks on a tab's page, while it still shows the page they were drawn on. */
+export function marksFor(tab: Pick<Tab, "id" | "url"> | null | undefined): PageMarks | undefined {
+  const m = pageMarks.value;
+  if (!tab || !m || !lookAgainOn.value || m.tabId !== tab.id || normalisePageUrl(tab.url) !== m.url) return undefined;
+  return m;
+}
+
+/**
+ * Drop the marks (of one tab, or any). `clearPage`: also take them off the page, best effort (the clearing script only removes
+ * what Mini drew, so it is harmless on a page that has none; after a load the document and its marks are gone already).
+ */
+export function dropMarks(tabId?: string, clearPage = false): void {
+  const m = pageMarks.peek();
+  if (!m || (tabId !== undefined && m.tabId !== tabId)) return;
+  pageMarks.value = null;
+  if (!clearPage) return;
+  const ev = evaluators.get(m.tabId);
+  if (ev && current(m.tabId)) void ev(clearMarksScript).catch(() => {});
+}
+
+export function closeChanges(): void {
+  changePanel.value = null;
+}
+
+// ---------------------------------------------------------------- Look again in place of Reload (state; src/lookAgainReload.ts acts on it)
+
+/** The page a tab shows has a kept earlier reading (the page as read when it loaded, so a Look again has something to compare). */
+export interface KeptPage { url: string; profile?: string }
+/** By tab id. Empty with the switch off. */
+export const keptPages = signal<Record<string, KeptPage>>({});
+
+function setKept(tabId: string, k: KeptPage | null) {
+  const cur = keptPages.peek();
+  if (!k) { if (!(tabId in cur)) return; const { [tabId]: _gone, ...rest } = cur; keptPages.value = rest; return; }
+  const was = cur[tabId];
+  if (was && was.url === k.url && (was.profile ?? "") === (k.profile ?? "")) return;
+  keptPages.value = { ...cur, [tabId]: k };
+}
+function dropKept(match: (k: KeptPage) => boolean) {
+  const cur = keptPages.peek();
+  const keep = Object.entries(cur).filter(([, k]) => !match(k));
+  if (keep.length !== Object.keys(cur).length) keptPages.value = Object.fromEntries(keep);
+}
+
+/** Whether the tab's page has a kept earlier reading now: the Reload control offers Look again. */
+export function hasKeptReading(tab: Pick<Tab, "id" | "url" | "private" | "agent" | "profile"> | null | undefined): boolean {
+  if (!tab || !lookAgainOn.value) return false;
+  const k = keptPages.value[tab.id];
+  return !!k && normalisePageUrl(tab.url) === k.url && (tab.profile ?? "") === (k.profile ?? "") && mayKeep(tab, true, neverHosts.value);
+}
+
+/**
+ * A Look again: "reading" from the press until the page has been read after its reload; then, when there was nothing to show as a
+ * diff, what it found, shown where the chip would be until the tab loads again. With changes, the diff panel shows them instead.
+ */
+export interface LookingAgain {
+  tabId: string;
+  url: string;
+  /** When the person last saw the version a diff would start from. */
+  since: number;
+  state: "reading" | "same" | "churn" | "unread";
+  seq: number;
+}
+export const lookingAgain = signal<LookingAgain | null>(null);
+
+/** What a tab's Look again says now, while it still shows the page it was about. */
+export function lookingAgainFor(tab: Pick<Tab, "id" | "url"> | null | undefined): LookingAgain | undefined {
+  const l = lookingAgain.value;
+  if (!tab || !l || !lookAgainOn.value || l.tabId !== tab.id || normalisePageUrl(tab.url) !== l.url) return undefined;
+  return l;
+}
+
+// ---------------------------------------------------------------- on the way back to a place (src/lookAgainPlace.ts acts on it)
+
+/** What going back to a pinned tab's place found in the reading after it. */
+export interface PlaceReturn {
+  tabId: string;
+  url: string;
+  profile?: string;
+  /** When the person was last there: the time of the text a diff starts from. */
+  since: number;
+  state: ReturnState;
+  seq: number;
+}
+export const placeReturn = signal<PlaceReturn | null>(null);
+
+/**
+ * What a tab's return to its place says now, while it still shows that page and the switch is on. "changed" only while the change
+ * note it speaks of is still there.
+ */
+export function placeReturnFor(tab: Pick<Tab, "id" | "url"> | null | undefined): PlaceReturn | undefined {
+  const r = placeReturn.value;
+  if (!tab || !r || !lookAgainOn.value || r.tabId !== tab.id || normalisePageUrl(tab.url) !== r.url) return undefined;
+  if (r.state === "changed" && !noteFor(tab)) return undefined;
+  return r;
+}
+
+/** Put away what a return said. */
+export function dismissPlaceReturn(tabId: string): void {
+  if (placeReturn.peek()?.tabId === tabId) placeReturn.value = null;
+}
+
+/** The reading after a load: the page it was of (null when the tab went first) and whether it was kept. */
+export interface ReadResult { url: string | null; kept: boolean }
+const waiters = new Map<string, { after: number; done: (r: ReadResult) => void }[]>();
+/** Loads seen per tab (noteLoaded), so a wait only takes a reading of a load that began after it. */
+const loadCounts = new Map<string, number>();
+
+function settleRead(tabId: string, r: ReadResult, load = Infinity) {
+  const list = waiters.get(tabId);
+  if (!list) return;
+  const left = list.filter((w) => { if (load > w.after) { w.done(r); return false; } return true; });
+  if (left.length) waiters.set(tabId, left); else waiters.delete(tabId);
+}
+
+/**
+ * Wait for the reading of the tab's next load (one that begins after this call): whether its page was kept. Answers
+ * `{url: null, kept: false}` when the tab goes, and `kept: false` when the page may not be kept or nothing comes in `timeoutMs`.
+ */
+export function nextRead(tabId: string, timeoutMs = 30_000): Promise<ReadResult> {
+  return new Promise((resolve) => {
+    let over = false;
+    const finish = (r: ReadResult) => { if (over) return; over = true; clearTimeout(t); resolve(r); };
+    const entry = { after: loadCounts.get(tabId) ?? 0, done: finish };
+    const t = setTimeout(() => {
+      const list = waiters.get(tabId)?.filter((w) => w !== entry) ?? [];
+      if (list.length) waiters.set(tabId, list); else waiters.delete(tabId);
+      finish({ url: normalisePageUrl(current(tabId)?.url ?? ""), kept: false });
+    }, timeoutMs);
+    waiters.set(tabId, [...(waiters.get(tabId) ?? []), entry]);
+  });
+}
+
+/** How long after a page loads its text is read: late scripts fill many pages in after `loaded`. */
+export const READ_DELAY_MS = 2500;
+const timers = new Map<string, ReturnType<typeof setTimeout>>();
+
+type Evaluate = (script: string) => Promise<{ url?: string; html?: string; shadow?: boolean } | null | undefined>;
+
+/**
+ * A page finished loading in a tab (pages.ts afterLoad): read its text a moment later, if the switch is on, the tab is not private
+ * or the agent's, and it still shows the same address then. Errors are dropped: a page that will not give up its text is not kept.
+ */
+export function noteLoaded(tabId: string, evaluate: Evaluate, delay = READ_DELAY_MS): void {
+  clearTimeout(timers.get(tabId));
+  timers.delete(tabId);
+  dropNote(tabId);
+  evaluators.set(tabId, evaluate as PageEval);
+  if (neverNotice.peek()?.tabId === tabId) neverNotice.value = null;
+  const load = (loadCounts.get(tabId) ?? 0) + 1;
+  loadCounts.set(tabId, load);
+  const tab = tabs.peek().tabs.find((t) => t.id === tabId);
+  const url = tab ? normalisePageUrl(tab.url) : null;
+  // What a finished Look again said goes with the next load; one still reading keeps waiting, unless the page is another one now.
+  const l = lookingAgain.peek();
+  if (l && l.tabId === tabId && (l.state !== "reading" || l.url !== url)) lookingAgain.value = null;
+  // What a return said goes with the next load too (the return's own load comes before it says anything).
+  if (placeReturn.peek()?.tabId === tabId) placeReturn.value = null;
+  if (!tab || !url || !mayKeep(tab, lookAgainOn.peek(), neverHosts.peek())) { setKept(tabId, null); settleRead(tabId, { url, kept: false }, load); return; }
+  const kept = keptPages.peek()[tabId];
+  if (kept && (kept.url !== url || (kept.profile ?? "") !== (tab.profile ?? ""))) setKept(tabId, null);
+  // Whether this page has a kept reading already (a page seen before), so Look again is offered from the start of the visit.
+  void snapshots().read(url, tab.profile).then((s) => {
+    const now = current(tabId);
+    if (s && now && lookAgainOn.peek() && normalisePageUrl(now.url) === url && (now.profile ?? "") === (tab.profile ?? "") && loadCounts.get(tabId) === load) setKept(tabId, { url, ...(tab.profile ? { profile: tab.profile } : {}) });
+  }).catch(() => {});
+  timers.set(tabId, setTimeout(() => {
+    timers.delete(tabId);
+    void readAndKeep(tabId, url, evaluate).catch(() => false).then((k) => settleRead(tabId, { url, kept: k }, load));
+  }, delay));
+}
+
+/** The tab went (closed, slept): a pending read goes with it. */
+export function forgetTabRead(tabId: string): void {
+  clearTimeout(timers.get(tabId));
+  timers.delete(tabId);
+  dropNote(tabId);
+  evaluators.delete(tabId);
+  setKept(tabId, null);
+  if (lookingAgain.peek()?.tabId === tabId) lookingAgain.value = null;
+  if (placeReturn.peek()?.tabId === tabId) placeReturn.value = null;
+  settleRead(tabId, { url: null, kept: false });
+}
+
+const current = (tabId: string): Tab | undefined => tabs.peek().tabs.find((t) => t.id === tabId);
+
+export async function readAndKeep(tabId: string, url: string, evaluate: Evaluate): Promise<boolean> {
+  const before = current(tabId);
+  if (!before || !mayKeep(before, lookAgainOn.peek(), await loadNeverList()) || normalisePageUrl(before.url) !== url) return false;
+  const r = await evaluate(LOOK_FETCH_SCRIPT);
+  const tab = current(tabId);
+  // The page moved on, the tab went, the switch went off or the site went on the never-store list while the page was read: keep nothing.
+  if (!r?.html || !tab || !mayKeep(tab, lookAgainOn.peek(), neverHosts.peek()) || normalisePageUrl(r.url ?? "") !== url || normalisePageUrl(tab.url) !== url) return false;
+  if (looksSignedIn(url, r.html)) return false;
+  const article = extractFromHtml(r.html);
+  if (article.words < MIN_WORDS) return false;
+  const kept = await snapshots().record({ url, profile: tab.profile, text: article.text, format: COMPOSED_FORMAT, ...(r.shadow === true ? { shadow: true } : {}) });
+  if (kept) {
+    if (normalisePageUrl(current(tabId)?.url ?? "") === url) setKept(tabId, { url, ...(tab.profile ? { profile: tab.profile } : {}) });
+    await noteChanges(tabId, url, tab.profile);
+  }
+  return kept;
+}
+
+/** After a reading is kept: give the tab a change note when its page holds changes the person has not seen. */
+async function noteChanges(tabId: string, url: string, profile: string | undefined): Promise<void> {
+  const c = pendingChanges(await snapshots().read(url, profile));
+  const tab = current(tabId);
+  if (!c || !tab || !lookAgainOn.peek() || normalisePageUrl(tab.url) !== url || (tab.profile ?? "") !== (profile ?? "")) return;
+  const note: ChangeNote = { url, ...(profile ? { profile } : {}), since: c.since, at: c.at, added: c.added, removed: c.removed, changed: c.changed, entries: c.entries, seen: false };
+  changeNotes.value = { ...changeNotes.peek(), [tabId]: note };
+}
+
+/**
+ * Forget on switch-off: when this view sees the switch go from on to off, and once at start-up when it is off (a switch turned off
+ * while Mini was closed). Returns the effect's stop.
+ */
+export function startLookAgain(): () => void {
+  let last: boolean | null = null;
+  // Marks never outlive their page: when the tab goes, or its address changes without a load (a page that changes its own address),
+  // they are taken off the page and dropped.
+  const stopMarks = effect(() => {
+    const m = pageMarks.value;
+    if (!m) return;
+    const tab = tabs.value.tabs.find((t) => t.id === m.tabId);
+    if (!tab) { pageMarks.value = null; return; }
+    if (normalisePageUrl(tab.url) !== m.url) dropMarks(m.tabId, true);
+  });
+  const stop = effect(() => {
+    if (!ready.value) return;
+    const on = lookAgainOn.value;
+    const was = last;
+    last = on;
+    if (on) { void loadNeverList(); return; }
+    for (const id of [...timers.keys()]) forgetTabRead(id);
+    dropMarks(undefined, true);
+    changeNotes.value = {};
+    changePanel.value = null;
+    neverNotice.value = null;
+    keptPages.value = {};
+    lookingAgain.value = null;
+    placeReturn.value = null;
+    if (was === null || was) void snapshots().forgetAll().catch(() => {});
+  });
+  return () => { stopMarks(); stop(); };
+}

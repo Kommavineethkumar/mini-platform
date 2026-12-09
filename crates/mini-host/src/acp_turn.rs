@@ -34,7 +34,9 @@ const OUTPUT_LIMIT: u64 = 16 * 1024 * 1024;
 /// What a turn comes to when the person stopped it.
 const STOPPED: &str = "The turn was cancelled.";
 
-/// A tool call an ACP agent will not make until the person allows it, in the agent's own words.
+/// A tool call an agent will not make until the person allows it: the agent's own words, and the structured call where
+/// the agent sends one (Claude Code and Codex), so Mini can state the card's cells itself (TRUST-SPEC.md 8).
+#[derive(Debug, Clone, Default)]
 pub(crate) struct PermissionAsk {
     /// What the agent says the call does. Empty when the agent gave no title.
     pub title: String,
@@ -42,6 +44,17 @@ pub(crate) struct PermissionAsk {
     pub kind: String,
     /// The names of the choices the agent offered.
     pub offered: Vec<String>,
+    /// The tool the agent named (Claude Code's `Bash`, `Edit`, ...). `None` when it named none.
+    pub tool: Option<String>,
+    /// The call's structured input, as the agent sent it. `None` when it sent none (ACP).
+    pub input: Option<Value>,
+    /// The folder the call works in: the agent's own word for it, else the folder Mini started it in.
+    pub cwd: Option<String>,
+    /// What a lasting choice would cover, in the agent's terms ("Bash(npm test:*)", "command"). `None` when the agent
+    /// offers nothing that lasts beyond this call.
+    pub lasting: Option<String>,
+    /// The agent process that asks (set by [`Asker::ask`]).
+    pub process: Option<crate::harness::ProcessId>,
 }
 
 /// The person's answer to a [`PermissionAsk`].
@@ -252,6 +265,7 @@ pub(crate) async fn run(
         limit: &limit,
         permit: permit.as_ref(),
         tx,
+        process: Default::default(),
     };
     // The agents this turn starts belong to the host whose sessions keep them, and end with its shutdown.
     let work = kept_turn(kept, account, &registration, model, turn, tx, &asker);
@@ -268,13 +282,24 @@ pub(crate) struct Asker<'a> {
     permit: Option<&'a Permit>,
     /// Where the turn's output goes. Once it is closed the turn was stopped and nobody waits for an answer.
     tx: &'a mpsc::Sender<Value>,
+    /// The agent process the turn runs in, and the folder it was started in, once there is one.
+    process: std::sync::Mutex<Option<(crate::harness::ProcessId, String)>>,
 }
 
 impl Asker<'_> {
-    pub(crate) async fn ask(&self, ask: PermissionAsk) -> Permission {
+    /// The turn runs in agent process `process`, started in `cwd`.
+    fn runs_in(&self, process: crate::harness::ProcessId, cwd: String) {
+        *self.process.lock().unwrap() = Some((process, cwd));
+    }
+
+    pub(crate) async fn ask(&self, mut ask: PermissionAsk) -> Permission {
         let Some(permit) = self.permit else {
             return Permission::Unanswered;
         };
+        if let Some((process, cwd)) = self.process.lock().unwrap().clone() {
+            ask.process = Some(process);
+            ask.cwd.get_or_insert(cwd);
+        }
         let answered = async {
             tokio::select! {
                 answer = permit(ask) => answer,
@@ -326,6 +351,12 @@ fn permission_ask(params: &Value, labels: &ToolLabels) -> PermissionAsk {
             .take(PERMISSION_CHOICES)
             .map(|name| clip(name, ACTIVITY_LABEL_CHARS))
             .collect(),
+        // ACP names no tool and sends no input; an `allow_always` covers what the agent decides, so it is named by kind.
+        lasting: params["options"]
+            .as_array()
+            .is_some_and(|options| options.iter().any(|option| option["kind"] == "allow_always"))
+            .then(|| said("kind").or_else(|| known.map(|label| label.1.clone())).filter(|k| !k.is_empty()).unwrap_or_else(|| "tool".into())),
+        ..PermissionAsk::default()
     }
 }
 
@@ -441,6 +472,11 @@ pub(crate) struct Session {
     prompt: u64,
     /// What Codex had counted when the turn began: it counts tokens for the whole thread.
     counted: Value,
+    /// The folder the agent was started in.
+    cwd: String,
+    /// This process in the host's registry of agent processes; the lasting yeses it keeps end with it. Last, so they
+    /// end after the process does.
+    mark: crate::harness::Mark,
 }
 
 /// What a turn has heard from its agent so far.
@@ -531,13 +567,15 @@ async fn acp_open(
 }
 
 impl Session {
-    /// Starts the agent and opens its conversation on `model`.
-    async fn open(registration: &Registration, model: &str) -> Result<Self, &'static str> {
+    /// Starts the agent `account` and opens its conversation on `model`. The process is registered in `kept`'s harness
+    /// registry for as long as it runs.
+    async fn open(kept: &Sessions, account: &str, registration: &Registration, model: &str) -> Result<Self, &'static str> {
         let protocol = registration.protocol();
         let workdir = workdir()?;
         let cwd = workdir.path();
         let (mut child, group, mut input, mut output, mut stderr) =
             start(registration, protocol, cwd, model)?;
+        let mark = kept.harness().started(account, &registration.name, crate::harness::harness_of(protocol));
         let opened = match protocol {
             Protocol::Acp => acp_open(&mut input, &mut output, cwd, model).await,
             Protocol::Codex => {
@@ -563,12 +601,19 @@ impl Session {
             stderr,
             running: None,
             interrupted: None,
+            cwd: cwd.display().to_string(),
             _workdir: workdir,
             protocol,
             id,
             prompt: FIRST_PROMPT - 1,
             counted: Value::Null,
+            mark,
         })
+    }
+
+    /// This agent process in the host's registry.
+    pub(crate) fn process(&self) -> crate::harness::ProcessId {
+        self.mark.id()
     }
 
     /// Whether the agent's process is still there.
@@ -801,14 +846,22 @@ async fn kept_turn(
     let mut session = match resumed {
         Some(session) => session,
         None => {
-            let mut session = Session::open(registration, model).await?;
+            let mut session = Session::open(kept, account, registration, model).await?;
             if let Err(error) = session.ask(&turn.prompt).await {
                 return Err(session.why(error).await);
             }
             session
         }
     };
-    let (done, reply) = match session.hear(tx, asker).await {
+    asker.runs_in(session.process(), session.cwd.clone());
+    // So does a turn the person ended by striking a lasting yes the agent keeps (TRUST-SPEC.md 6.5): it drops the
+    // session, which ends the agent.
+    let struck = kept.harness().ended_now(session.process());
+    let heard = tokio::select! {
+        heard = session.hear(tx, asker) => heard,
+        _ = struck => return Err(crate::harness::STRUCK),
+    };
+    let (done, reply) = match heard {
         Ok(heard) => heard,
         Err(error) => {
             // An agent that confirmed the stop still holds the conversation, with what it had

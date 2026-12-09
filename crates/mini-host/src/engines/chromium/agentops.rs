@@ -6,6 +6,7 @@
 use super::*;
 use crate::engines::autokeys::{self, Action, InputArgs};
 use crate::engines::autolog::{console_row, flatten_tree, frames_json, match_local, net_row, FrameRec};
+use crate::engines::sites;
 use crate::engines::autoplan::{self, err, CaptureArea, LogArgs, Point, SnapshotArgs, Target, PAGE_AGENT_JS, WORLD_NAME};
 use futures_util::future::BoxFuture;
 
@@ -345,14 +346,80 @@ impl Chromium {
         Ok(json!({ "entries": rows.iter().map(|(s, e)| net_row(*s, e)).collect::<Vec<_>>(), "next": next, "complete": true }))
     }
 
+    /// `origins` (X-ray): the other origins the page's current document sent requests to, as counts.
+    pub async fn origins_op(&self, id: &str, app: &str) -> MiniResult<Value> {
+        let t = self.tab_of(id, app)?;
+        Ok(t.auto.sites_read(now_ms()))
+    }
+
+    /// `stored` (X-ray, "Stored about you"): the cookies the tab's context keeps for the hosts its current document reached
+    /// (`Network.getCookies` on the tab, counted per domain here, names and values dropped at once) and the top
+    /// document's storage sizes from the page agent. A part the browser cannot give is `null`.
+    pub async fn stored_op(&self, id: &str, app: &str) -> MiniResult<Value> {
+        let (t, b) = self.owned(id, app)?;
+        let (top, hosts) = t.auto.sites_hosts();
+        let cookies = if hosts.is_empty() {
+            Value::Null
+        } else {
+            let urls: Vec<String> = hosts.iter().flat_map(|h| [format!("https://{h}/"), format!("http://{h}/")]).collect();
+            match b.cdp.send("Network.getCookies", json!({ "urls": urls }), Some(&t.session)).await {
+                Ok(r) => {
+                    let list = r["cookies"].as_array().cloned().unwrap_or_default();
+                    let seen = list.iter().filter_map(|c| Some((c["domain"].as_str()?.to_string(), sites::cdp_expires_ms(c))));
+                    sites::cookie_summary(seen, &hosts, now_ms())
+                }
+                Err(_) => Value::Null,
+            }
+        };
+        let page = match self.collect_frames(&t, &b).await.and_then(|frames| self.main_of(&t, &frames).map(|m| (m.session.clone(), m.id.clone()))) {
+            Ok((session, frame)) => self.agent_call(&t, &b, &session, &frame, "stored", &[]).await.unwrap_or(Value::Null),
+            Err(_) => Value::Null,
+        };
+        Ok(json!({ "top": top, "cookies": cookies, "local": page.get("local").cloned().unwrap_or(Value::Null), "session": page.get("session").cloned().unwrap_or(Value::Null) }))
+    }
+
+    /// `anchor` (Ask from where it asked): arm the top document to remember the person's last press, find what raised a
+    /// permission request (`origin`), or clear its outline; run by the page agent in the top document's isolated world.
+    pub async fn anchor_op(&self, id: &str, app: &str, args: &Value) -> MiniResult<Value> {
+        let o = autoplan::parse_anchor(args)?;
+        let (t, b) = self.owned(id, app)?;
+        let frames = self.collect_frames(&t, &b).await?;
+        let m = self.main_of(&t, &frames)?;
+        let (session, frame) = (m.session.clone(), m.id.clone());
+        self.agent_call(&t, &b, &session, &frame, "anchor", &[o]).await
+    }
+
+    /// `marks` (Gathered highlights on the live page): find and draw the person's marks, focus one, take the pressed one,
+    /// or clear them; run by the page agent in the top document's isolated world, which also looks in same-origin frames.
+    pub async fn marks_op(&self, id: &str, app: &str, args: &Value) -> MiniResult<Value> {
+        let mut o = autoplan::parse_marks(args)?;
+        let (t, b) = self.owned(id, app)?;
+        let frames = self.collect_frames(&t, &b).await?;
+        let m = self.main_of(&t, &frames)?;
+        let (session, frame) = (m.session.clone(), m.id.clone());
+        // A press on a mark comes back over the page agent's own binding, as a fixed notice; the key stays in the page
+        // agent's world until `take`.
+        let setting = o.get("set").is_some() || o.get("clear").is_some();
+        let presses = o.as_object_mut().and_then(|m| m.remove("presses")).is_some();
+        if presses {
+            o["pressEvent"] = json!(autoplan::mark_event(&t.auto.watch_event));
+        }
+        let r = self.agent_call(&t, &b, &session, &frame, "marks", &[o]).await;
+        if setting {
+            t.auto.set_mark_press((presses && r.is_ok()).then_some((session.as_str(), frame.as_str())));
+        }
+        r
+    }
+
     pub async fn overlay(&self, id: &str, app: &str, args: &Value) -> MiniResult<Value> {
-        let o = autoplan::parse_overlay(args)?;
+        let mut o = autoplan::parse_overlay(args)?;
         let (t, b) = self.owned(id, app)?;
         // The overlay is drawn by page script, which a dialog suspends: say so at once instead of waiting.
         if t.auto.dialog_open() {
             return Err(err::dialog_open());
         }
         if o["clear"] == json!(true) {
+            t.auto.set_grab(None);
             for (s, f, _) in t.auto.cached_worlds() {
                 let _ = self.agent_call(&t, &b, &s, &f, "overlay", &[json!({ "clear": true })]).await;
             }
@@ -366,7 +433,18 @@ impl Chromium {
                 (m.session.clone(), m.id.clone())
             }
         };
-        self.agent_call(&t, &b, &session, &frame, "overlay", &[o]).await?;
+        // Visible hands: a press on the cursor comes back over the page agent's own binding, as a fixed notice.
+        let grab = o.get("grab").and_then(Value::as_bool);
+        if grab == Some(true) {
+            o["grabEvent"] = json!(autoplan::grab_event(&t.auto.watch_event));
+        }
+        let r = self.agent_call(&t, &b, &session, &frame, "overlay", &[o]).await;
+        match grab {
+            Some(true) if r.is_ok() => t.auto.set_grab(Some((&session, &frame))),
+            Some(_) => t.auto.set_grab(None),
+            None => {}
+        }
+        r?;
         Ok(json!({}))
     }
 

@@ -10,6 +10,8 @@ describe("bridge message validation", () => {
   it("accepts a forwarded shell shortcut only by its reserved name", () => {
     expect(ok({ mini: 1, type: "shell.key", combo: "Mod+K" })).toEqual({ type: "shell.key", combo: "Mod+K" });
     expect(ok({ mini: 1, type: "shell.key", combo: "Mod+W" })).toBeNull();
+    expect(ok({ mini: 1, type: "shell.hyper", code: "KeyS" })).toEqual({ type: "shell.hyper", code: "KeyS" });
+    expect(ok({ mini: 1, type: "shell.hyper", code: "<b>" })).toBeNull();
     expect(ok({ mini: 1, type: "shell.key" })).toBeNull();
   });
   it("accepts only the frame we created", () => {
@@ -116,6 +118,7 @@ describe("island and link messages (one dispatcher for the shell, PL-22)", () =>
     expect(ok({ mini: 1, type: "suggestion.act", op: "add" })).toBeNull();
     expect(ok({ mini: 1, type: "suggestions.watch", visible: true })).toEqual({ type: "suggestions.watch", visible: true });
     expect(ok({ mini: 1, type: "suggestions.watch", visible: "yes" })).toBeNull();
+    expect(ok({ mini: 1, type: "dashwrite.clear", extra: "ignored" })).toEqual({ type: "dashwrite.clear" });
     expect(ok({ mini: 1, type: "suggestions", cards: [] })).toBeNull(); // shell → app only
     // the Dashboard catalog's "Add to sidebar" and "Get app"
     expect(ok({ mini: 1, type: "widget.place", target: "sidebar", app: "dev.mini.notes", widget: "recent", size: "s" })).toEqual({ type: "widget.place", target: "sidebar", app: "dev.mini.notes", widget: "recent", size: "s" });

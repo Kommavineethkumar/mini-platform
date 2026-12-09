@@ -49,6 +49,23 @@ describe("the Rooms sidebar", () => {
     expect(root.querySelector('[role="group"][aria-label^="Current room: "]')).not.toBeNull();
   });
 
+  it("Save as room opens the suggested name in edit; Enter keeps the typed name, Escape keeps the old one", () => {
+    draw();
+    act(() => root.querySelector<HTMLButtonElement>(".rm-here.loose .rm-save")!.click());
+    const field = root.querySelector<HTMLInputElement>(".rm-rename")!;
+    expect(field).not.toBeNull();
+    expect(document.activeElement).toBe(field);
+    act(() => { field.value = "Writing"; field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+    expect(rooms.value[0]!.name).toBe("Writing");
+    expect(root.querySelector(".rm-rename")).toBeNull();
+    // A click on the name renames too; Escape after typing keeps the old name even though the field then blurs.
+    act(() => root.querySelector<HTMLButtonElement>(".rm-name")!.click());
+    const again = root.querySelector<HTMLInputElement>(".rm-rename")!;
+    act(() => { again.value = "Scratch"; again.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    act(() => { again.dispatchEvent(new FocusEvent("blur")); });
+    expect(rooms.value[0]!.name).toBe("Writing");
+  });
+
   it("names the cells by app and active tab, and only the focused one is pressed", () => {
     sidebarEntries.value = [entry("browser", "Ring buffer vs durable queue", { ownerInstance: "b", state: { active: true } })];
     saveAsRoom({ name: "Research" });
@@ -73,6 +90,29 @@ describe("the Rooms sidebar", () => {
     expect(opts[0]!.querySelector(".rm-mini.small")?.getAttribute("aria-hidden")).toBe("true");
     act(() => { opts[0]!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
     expect(rooms.value.find((r) => r.id === currentRoomId.value)?.name).toBe("Write");
+  });
+
+  it("Delete on a row moves focus to the row that takes its place, then to Save when none is left", async () => {
+    saveAsRoom({ name: "A" }); leaveRoom();
+    layout.value = { mode: 1, items: [v("t", "term")] };
+    saveAsRoom({ name: "B" }); leaveRoom();
+    layout.value = { mode: 1, items: [v("e", "editor")] };
+    saveAsRoom({ name: "C" });
+    draw();
+    const opts = () => [...root.querySelectorAll<HTMLElement>('[role="listbox"][aria-label="Rooms"] [role="option"]')];
+    expect(opts()).toHaveLength(2);
+    const frame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
+    const first = opts()[0]!;
+    const survivor = opts()[1]!.getAttribute("data-room-row");
+    first.focus();
+    act(() => { first.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true })); });
+    await act(frame);
+    expect(opts()).toHaveLength(1);
+    expect(document.activeElement?.getAttribute("data-room-row")).toBe(survivor);
+    act(() => { opts()[0]!.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true })); });
+    await act(frame);
+    expect(opts()).toHaveLength(0);
+    expect(document.activeElement?.classList.contains("rm-add") || document.activeElement?.classList.contains("rm-name")).toBe(true);
   });
 
   it("puts tabs in no room in the hallway", () => {

@@ -19,7 +19,7 @@ import { api, explain } from "../api/client";
 import { saved as myLayout, layoutRevertTaps, layoutSavedTaps, teamLook } from "./layoutEdit";
 import { LAYOUT_EDIT_KEY } from "@mini/types/layoutEdit";
 import { addSavedLayout, bundleEnv, captureLayout, parseSavedLayout, partHooks, savedLayoutFor, type SavedLayout } from "./savedLayouts";
-import { appById, confirmDlg, contexts, layout, maxPanes, replaceLayout, status, toast } from "./store";
+import { appById, confirmDlg, contexts, layout, maxPanes, replaceLayout, status, failToast, toast } from "./store";
 
 export const DASHBOARD_APP = "dev.mini.dashboard";
 /** A saved layout's pane arrangement as it travels: no id, pin, timestamps or view params. */
@@ -296,7 +296,7 @@ export async function loadReceived(): Promise<void> {
       }
     }
     sharedWithMe.value = got.sort((a, b) => b.at - a.at);
-  } catch (e) { toast(explain(e), { icon: "warn" }); }
+  } catch (e) { failToast(e); }
   await loadProposals();
 }
 
@@ -350,10 +350,10 @@ export async function applyLook(name: string, look: ShellPart): Promise<boolean>
   const before = myLayout.peek();
   const next = { ...before, enabled: true, shell: look.shell, apps: look.apps };
   myLayout.value = next;
-  try { await api.saveCoreSettings({ [LAYOUT_EDIT_KEY]: next }); } catch (e) { myLayout.value = before; toast(explain(e), { icon: "warn" }); return false; }
+  try { await api.saveCoreSettings({ [LAYOUT_EDIT_KEY]: next }); } catch (e) { myLayout.value = before; failToast(e); return false; }
   toast(`Using the sidebar and top bar of “${name}”.`, {
     icon: "check", action: "Undo",
-    onAction: () => { myLayout.value = before; void api.saveCoreSettings({ [LAYOUT_EDIT_KEY]: before }).catch((e) => toast(explain(e), { icon: "warn" })); },
+    onAction: () => { myLayout.value = before; void api.saveCoreSettings({ [LAYOUT_EDIT_KEY]: before }).catch((e) => failToast(e)); },
   });
   return true;
 }
@@ -365,7 +365,7 @@ export async function applyDashboard(name: string, part: DashboardPart): Promise
     const r = await api.invoke({ action: "dashboard.layout.apply.v1", input: { name, items: part.items } });
     if (r.status !== "ok") throw new Error(r.status === "denied" ? r.error.message : "The Dashboard needs your approval first. Check Requests.");
     return true;
-  } catch (e) { toast(explain(e), { icon: "warn" }); return false; }
+  } catch (e) { failToast(e); return false; }
 }
 
 /** Apply every part of a bundle (the person's click). A layout this Mini cannot read is refused whole. */

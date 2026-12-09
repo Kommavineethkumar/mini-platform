@@ -1,10 +1,15 @@
 import { blockedHostNotice } from "./hostCompatibility";
 // The shell store: Preact signals + actions. Pure logic lives in layout.ts / island.ts / rank.ts / schema.ts.
 import { batch, computed, effect, signal, type ReadonlySignal } from "@preact/signals";
+import { labKind, labPremended, labTide, labTideLine } from "./labSignals";
+import { denialWords, ledgerParams, readDenial } from "../pages/common/denial";
+import { fixAction, kindFailure, kindLine, setKindFixRunner, type KindFixRunner } from "../pages/common/kindFailures";
+import { quietHeldRequests } from "./quietSignals";
+import { focusHeldRequests, unionHeld } from "./focusDimSignals";
 import type { ApprovalRequest, Context, ContextsTree, Layout, MiniEvent, Slot } from "@mini/types";
-import { getMotion, onMotion, setMotion, type MotionPref } from "@mini/kit";
+import { UNDO_WINDOW_MS, getMotion, onMotion, setMotion, type MotionPref } from "@mini/kit";
 import { api, bootstrap, explain, HostError, hostUrl, invalidateCoreSettingsCache, req, shellToken, type BootstrapPayload, type HostStatus, type SessionInfo, type ShellApp } from "../api/client";
-import { broadcast, broadcastEventsStatus, callFrame, forwardHostBinary, forwardHostEvent, frameById, post, shellTopics, type FrameCtx } from "../frame/bridge";
+import { broadcast, broadcastEventsStatus, callFrame, forwardHostBinary, forwardHostEvent, frameById, post, shellTopics, tapFrameMessages, type FrameCtx } from "../frame/bridge";
 import { createEventClient, eventsUrl } from "./events";
 import { mini } from "./mini";
 import { recordOpen } from "./usage";
@@ -192,6 +197,8 @@ export const themePref = signal<ThemePref>(ls.get<ThemePref>("mini.theme", "syst
 const mq = window.matchMedia?.("(prefers-color-scheme: dark)");
 const systemDark = signal(!!mq?.matches);
 mq?.addEventListener?.("change", (e) => { systemDark.value = e.matches; });
+/** The system's own mode now: what "System" shows. */
+export const systemTheme = (): "light" | "dark" => (systemDark.peek() ? "dark" : "light");
 export const resolvedTheme = computed<"light" | "dark">(() => (themePref.value === "system" ? (systemDark.value ? "dark" : "light") : themePref.value));
 
 export function setTheme(pref: ThemePref) {
@@ -202,7 +209,7 @@ export function setTheme(pref: ThemePref) {
       const cur = (await api.coreSettings().catch(() => ({}))) ?? {};
       const a = (cur as any).appearance;
       await api.saveCoreSettings(a && typeof a === "object" ? { appearance: { ...a, theme: pref } } : { appearance: pref });
-    } catch (e) { toast(explain(e), { icon: "warn" }); }
+    } catch (e) { failToast(e); }
   })();
 }
 export const sidebarTint = signal<SidebarTint>("clear");
@@ -216,7 +223,7 @@ export function setSidebarTint(tint: SidebarTint) {
   tintPending++;
   tintSaves = tintSaves.then(async () => {
     try { await api.saveCoreSettings({ "appearance.sidebarTint": tint }); }
-    catch (e) { toast(explain(e), { icon: "warn" }); }
+    catch (e) { failToast(e); }
     finally {
       tintPending--;
       if (!tintPending) void refreshSidebarTint();
@@ -249,7 +256,7 @@ export function setSidebarTransparency(value: number) {
       const value = transparencyNext;
       transparencyNext = null;
       try { await api.saveCoreSettings({ "appearance.sidebarTransparency": value }); }
-      catch (e) { toast(explain(e), { icon: "warn" }); }
+      catch (e) { failToast(e); }
     }
     transparencyPending = false;
     void refreshSidebarTransparency();
@@ -368,7 +375,10 @@ export function itemTitle(item: ViewItem): { app: string; title: string; icon: s
 /** Everything the island can show: per-app states plus a synthetic "Needs you" for pending requests. */
 export const islandEntries = computed<IslandEntry[]>(() => {
   const list = Object.values(islands.value);
-  const r = requestEntry(pendingRequests.value, dismissedRequests.value);
+  // Quiet hour (labs.quiet) holds requests that can wait: still pending, just not raised here until the hour ends.
+  // Focus dims the world (labs.focusdim) shows the requests that arrive during a block only as a soft dot, never this banner.
+  const held = unionHeld(quietHeldRequests.value, focusHeldRequests.value);
+  const r = requestEntry(pendingRequests.value, held.size ? new Set([...dismissedRequests.value, ...held]) : dismissedRequests.value);
   return r ? [...list, r] : list;
 });
 const tick = signal(Date.now());
@@ -377,16 +387,258 @@ export const sortedIslandEntries = computed(() => sortEntries(islandEntries.valu
 export const livePending = computed(() => pendingRequests.value);
 
 // ------------------------------------------------------------------ toasts
-export interface ToastItem { id: number; text: string; action?: string; onAction?: () => void; icon?: string }
+// The attention clock: milliseconds the window has been visible and focused this session. A toast notes the clock when
+// raised; at its timeout the difference is how long it could have been seen.
+const raisedAttention = new Map<number, number>();
+const attention = { total: 0, since: null as number | null };
+/** The window is visible and has focus (focus inside an app's frame counts). */
+export function windowAttended(): boolean {
+  if (typeof document === "undefined") return true;
+  if (document.visibilityState === "hidden") return false;
+  return typeof document.hasFocus !== "function" || document.hasFocus();
+}
+function attentionMs(now = Date.now()): number { return attention.total + (attention.since != null ? now - attention.since : 0); }
+function followAttention(): void {
+  const now = Date.now();
+  const on = windowAttended();
+  if (on && attention.since == null) attention.since = now;
+  else if (!on && attention.since != null) { attention.total += now - attention.since; attention.since = null; }
+}
+if (typeof window !== "undefined" && typeof document !== "undefined") {
+  followAttention();
+  window.addEventListener("focus", followAttention);
+  window.addEventListener("blur", followAttention);
+  document.addEventListener("visibilitychange", followAttention);
+}
+
+/** `ttl`: how long it stays up. With the Tide lab on, the kit's toast stack times it (pausing on hover and focus, and
+ *  while the window is hidden). `actionFor`: how long the action stays good after the toast was raised, when it outlasts
+ *  the toast (a delete that can be undone for 10 minutes); without it the action ends with the toast. `alsoOnPage`: the
+ *  same news is already shown on a page (an error the page keeps), so the tide line does not keep a second copy. */
+export interface ToastItem {
+  id: number; text: string; action?: string; onAction?: () => void; icon?: string; ttl?: number;
+  actionFor?: number; alsoOnPage?: boolean; at?: number;
+  /** The app that sent it, by name. */
+  from?: string;
+  /** The words came from an app or a request (Glance-safe shortens both while anyone else may be looking; state/glanceSafe.ts). */
+  private?: boolean;
+  /** The app (and, from the bridge, the pane) that raised it. A shell notice has none. */
+  source?: NoticeSource;
+  /** Its action is its own Undo (an app's `undo` action, or an action labelled Undo). */
+  undo?: boolean;
+}
+/** Who raised a notice: the app's id, and when it came over the bridge, the pane (`item`, a layout item id) and that
+ *  pane's workspace. Remembered so the tide line's tray can offer Open (frame/TideLine.tsx), which only moves focus. */
+export interface NoticeSource { app: string; item?: string; workspace?: string }
 export const toasts = signal<ToastItem[]>([]);
 let toastSeq = 0;
-export function toast(text: string, o: { action?: string; onAction?: () => void; icon?: string; ttl?: number } = {}): number {
+/** Whether a notice's action is its own Undo, the only action of an app's notice the tide line may run. */
+export const isUndoAction = (t: Pick<ToastItem, "action" | "undo">): boolean => !!t.action && (!!t.undo || /^undo$/i.test(t.action.trim()));
+
+// An app's `toast` bridge message (state/bridgeMsg.ts) reaches toast() from frame/AppFrame.tsx's handler, which the
+// bridge calls right after its taps, in the same task. The tap notes which frame sent it; toast() takes the note when
+// the words and the app's name match, and the note is dropped at the end of the task either way.
+let bridgeToast: { text: string; source: NoticeSource } | null = null;
+tapFrameMessages((ctx, msg) => {
+  if (msg.type !== "toast") return;
+  const source: NoticeSource = { app: ctx.appId, item: ctx.itemId };
+  if (ctx.context?.workspace) source.workspace = ctx.context.workspace;
+  const note = { text: msg.text, source };
+  bridgeToast = note;
+  queueMicrotask(() => { if (bridgeToast === note) bridgeToast = null; });
+});
+
+/** Quiet hour (labs.quiet; state/quietHour.ts) may take a notice instead of showing it. `notice` returns true when it took a
+ *  new toast (it is not shown, and goes into the hour's account); `missed` returns true when it took a toast that would have
+ *  collected in the tide line. With no gate set (the lab off, no hour running) nothing changes. */
+export interface ToastGate { notice(item: ToastItem): boolean; missed(item: TideItem): boolean }
+// One gate per owner (Quiet hour, Focus dims the world): the first that takes a notice keeps it, so it is never held twice.
+const toastGates = new Map<string, ToastGate>();
+export function setToastGate(g: ToastGate | null, owner = "quiet"): void { if (g) toastGates.set(owner, g); else toastGates.delete(owner); }
+const gateNotice = (item: ToastItem): boolean => { for (const g of toastGates.values()) if (g.notice(item)) return true; return false; };
+const gateMissed = (item: TideItem): boolean => { for (const g of toastGates.values()) if (g.missed(item)) return true; return false; };
+export function toast(text: string, o: { action?: string; onAction?: () => void; icon?: string; ttl?: number; actionFor?: number; alsoOnPage?: boolean; from?: string; private?: boolean; source?: NoticeSource; undo?: boolean } = {}): number {
   const id = ++toastSeq;
-  toasts.value = [...toasts.value.slice(-3), { id, text, action: o.action, onAction: o.onAction, icon: o.icon }];
-  setTimeout(() => dismissToast(id), o.ttl ?? (o.action ? 7000 : 4500));
+  const ttl = o.ttl ?? (o.action ? 7000 : 4500);
+  const item: ToastItem = { id, text, action: o.action, onAction: o.onAction, icon: o.icon, ttl, at: Date.now() };
+  if (o.actionFor != null) item.actionFor = o.actionFor;
+  if (o.alsoOnPage) item.alsoOnPage = true;
+  if (o.from) item.from = o.from;
+  if (o.private) item.private = true;
+  if (o.undo) item.undo = true;
+  const note = bridgeToast;
+  if (o.source) item.source = o.source;
+  else if (note && o.from && note.text === text) { item.source = note.source; bridgeToast = null; }
+  if (gateNotice(item)) return id;
+  raisedAttention.set(id, attentionMs());
+  // Its action's own window starts now (the tide line offers what is left of it if the toast is missed).
+  if (o.action && o.onAction) actionWindows.set(id, actionWindow(item, item.at!));
+  toasts.value = [...toasts.value.slice(-3), item];
+  // Under Tide the toast stack dismisses it (frame/Overlays.tsx); this timer only checks again, so a toast that is
+  // still up when the lab is turned off goes within one more ttl.
+  const arm = () => setTimeout(() => {
+    if (!labTide.peek()) dismissToast(id);
+    else if (toasts.peek().some((t) => t.id === id)) arm();
+  }, ttl);
+  arm();
   return id;
 }
-export const dismissToast = (id: number) => { toasts.value = toasts.value.filter((t) => t.id !== id); };
+/**
+ * The shell's error toast. With Kind failures off (labs.kind) it is exactly `toast(lead + explain(e), { icon: "warn" })`, as
+ * every caller said before. With it on, the toast says what happened, what is safe and the one thing to do in plain words
+ * (pages/common/kindFailures.ts), never the code, and its button is the one fix Mini can make itself: `retry` when the
+ * caller hands it over, reload the window, or open the Settings row that decides. `lead`: what the caller was doing, said
+ * first ("Could not remember that: "); with the lab off it is put before `explain(e)` as it is.
+ */
+export function failToast(e: unknown, o: { lead?: string; retry?: () => unknown; alsoOnPage?: boolean } = {}): number {
+  // Pre-mended, STA-07: an action a rule blocked says so and opens that rule in the Trust ledger; a request declined or left
+  // to expire offers Ask again (the caller's retry, a new request for the person to answer). Nothing is let through.
+  const denial = labPremended.peek() ? readDenial(e) : undefined;
+  if (denial) {
+    const w = denialWords(denial, { canRetry: !!o.retry });
+    const lead = o.lead ? `${o.lead.trim().replace(/[:.\s]+$/, "")}. ` : "";
+    const act = w.open ? { label: w.open.label, run: () => { openCore("settings", "agent", ledgerParams(w.open?.line)); } }
+      : w.again && o.retry ? { label: w.again.label, run: () => { void o.retry?.(); } } : undefined;
+    return toast(`${lead}${[w.happened, w.safe, w.todo].filter(Boolean).join(" ")}`, {
+      icon: "warn",
+      ...(act ? { action: act.label, onAction: act.run, ttl: 9000 } : { ttl: 7000 }),
+      ...(o.alsoOnPage ? { alsoOnPage: true } : {}),
+    });
+  }
+  if (!labKind.peek()) return toast(`${o.lead ?? ""}${explain(e)}`, { icon: "warn", ...(o.alsoOnPage ? { alsoOnPage: true } : {}) });
+  const f = kindFailure(e, { canRetry: !!o.retry });
+  const fix = fixAction(f.fix, o.retry);
+  return toast(kindLine(f, o.lead), {
+    icon: "warn",
+    ...(fix ? { action: fix.label, onAction: fix.run, ttl: 9000 } : { ttl: 7000 }),
+    ...(o.alsoOnPage ? { alsoOnPage: true } : {}),
+  });
+}
+
+/** How a Kind failures fix runs in this window: reload it, or open a Settings section at its row, or an app's Library page.
+ *  Each only shows a page or reconnects; the person makes any change there. */
+export const runKindFix: KindFixRunner = (fix) => {
+  if (fix.id === "reload") { location.reload(); return; }
+  if (fix.id === "settings") { openCore("settings", fix.section, { section: fix.section, ...(fix.row ? { row: fix.row } : {}), ...(fix.line ? { line: fix.line } : {}) }); return; }
+  if (fix.id === "library") openCore("library", `app/${fix.appId}`, { appId: fix.appId });
+};
+/** Let error cards and toasts run Kind failures fixes (called once by the frame). */
+export function wireKindFixes(): void { setKindFixRunner(runKindFix); }
+
+export const dismissToast = (id: number) => {
+  raisedAttention.delete(id);
+  actionWindows.delete(id);
+  toasts.value = toasts.value.filter((t) => t.id !== id);
+};
+
+// ------------------------------------------------------------------ the tide line (Tide lab, start-command.md §7 item 10)
+// A toast whose timer ran out while the person was elsewhere is not lost: it collects in the tide line at the window's
+// bottom edge (frame/TideLine.tsx). "Elsewhere": the window is hidden or not focused when the toast times out, or it
+// was visible and focused for less than TIDE_SEEN_MS while the toast was up. Session only: nothing is persisted.
+
+/** A toast that had the window visible and focused for at least this long while it was up counts as seen. */
+export const TIDE_SEEN_MS = 1500;
+/** The tide keeps this many, oldest out first (kept ones go last). */
+export const TIDE_MAX = 50;
+
+/** How long a toast's action stays good. The caller's `actionFor` is a promise in plain time from when it was raised
+ *  ("can be undone for 10 minutes"). Without it the action's window is the toast's own: its ttl, raised to the undo
+ *  window, counted only while the window is visible and focused. A toast that times out while the person is elsewhere
+ *  so still has the rest of its window, which the tide line offers; the kit's stack already holds a toast (and its
+ *  action) while the window is hidden, so this offers nothing the toast would not have. */
+export type ActionWindow = { until: number } | { seenUntil: number };
+const actionWindows = new Map<number, ActionWindow>();
+function actionWindow(t: Pick<ToastItem, "ttl" | "actionFor">, at: number): ActionWindow {
+  if (t.actionFor != null) return { until: at + t.actionFor };
+  return { seenUntil: attentionMs(at) + Math.max(t.ttl ?? 0, UNDO_WINDOW_MS) };
+}
+
+/** A missed toast: what it said, when it timed out, and its action while it is good (`window`). `actionEndedAt`: when
+ *  its action ran out (the action is then dropped, its label kept to say so). `kept`: the person chose Keep in the tray,
+ *  so it stays through Clear and is never pushed out by newer ones. `source`: the app or pane that raised it (the tray
+ *  offers Open). `appAction`: an app's action that is not its own Undo; the tray never runs it (only its label is kept). */
+export interface TideItem {
+  id: number; text: string; icon?: string; action?: string; onAction?: () => void; at: number; missedAt: number;
+  window?: ActionWindow; actionEndedAt?: number; kept?: boolean; source?: NoticeSource; appAction?: true;
+  /** The app that sent it, by name. */
+  from?: string;
+}
+export const tide = signal<TideItem[]>([]);
+
+/** Milliseconds left on a missed toast's action at `now` (0 when it has none or it ran out). */
+export function tideActionLeft(t: Pick<TideItem, "onAction" | "window">, now = Date.now()): number {
+  const w = t.window;
+  if (!t.onAction || !w) return 0;
+  return Math.max(0, "until" in w ? w.until - now : w.seenUntil - attentionMs(now));
+}
+
+/** The toast stack's timer ran out on toast `id`: it goes, and under Tide it collects in the tide line when the person
+ *  was elsewhere. A toast that is also on a page never collects; approval requests never come here (never timed). */
+export function toastTimedOut(id: number): void {
+  followAttention();
+  const t = toasts.peek().find((x) => x.id === id);
+  const raised = raisedAttention.get(id) ?? 0;
+  const win = actionWindows.get(id);
+  dismissToast(id);
+  if (!t || !labTide.peek() || !labTideLine.peek() || t.alsoOnPage) return;
+  if (windowAttended() && attentionMs() - raised >= TIDE_SEEN_MS) return;
+  const now = Date.now();
+  const item: TideItem = { id: t.id, text: t.text, at: t.at ?? now, missedAt: now };
+  if (t.icon) item.icon = t.icon;
+  if (t.source) item.source = t.source;
+  if (t.from) item.from = t.from;
+  if (t.action) {
+    item.action = t.action;
+    // An app's notice keeps only its own Undo: any other app action is never run from the tray.
+    if (t.source && !isUndoAction(t)) item.appAction = true;
+    else {
+      if (t.onAction && win) { item.onAction = t.onAction; item.window = win; }
+      if (!tideActionLeft(item, now)) { delete item.onAction; delete item.window; item.actionEndedAt = now; }
+    }
+  }
+  if (gateMissed(item)) return;
+  tide.value = trimTide([...tide.peek(), item]);
+}
+/** At most TIDE_MAX, the oldest that are not kept going first. */
+function trimTide(items: TideItem[]): TideItem[] {
+  let over = items.length - TIDE_MAX;
+  if (over <= 0) return items;
+  return items.filter((t) => t.kept || over-- <= 0);
+}
+/** Drop the actions whose window has passed (the notice stays, saying its action ran out). Returns whether any went. */
+export function endTideActions(now = Date.now()): boolean {
+  let changed = false;
+  const next = tide.peek().map((t) => {
+    if (!t.onAction || tideActionLeft(t, now) > 0) return t;
+    changed = true;
+    const { onAction: _run, window: _w, ...rest } = t;
+    return { ...rest, actionEndedAt: now };
+  });
+  if (changed) tide.value = next;
+  return changed;
+}
+/** Run a missed toast's action once, only while its window lasts, then take the notice away. Returns whether it ran. */
+export function runTideAction(id: number, now = Date.now()): boolean {
+  const t = tide.peek().find((x) => x.id === id);
+  if (!t?.onAction || t.appAction) return false;
+  if (!tideActionLeft(t, now)) { endTideActions(now); return false; }
+  const run = t.onAction;
+  dropTideItem(id);
+  run();
+  return true;
+}
+export const dropTideItem = (id: number) => { tide.value = tide.value.filter((t) => t.id !== id); };
+/** Drop several at once (a group of the same notice marked Done). */
+export const dropTideItems = (ids: readonly number[]) => { const set = new Set(ids); tide.value = tide.value.filter((t) => !set.has(t.id)); };
+/** Keep (or stop keeping) notices: kept ones stay through Clear and are never pushed out. */
+export const keepTideItems = (ids: readonly number[], kept: boolean) => {
+  const set = new Set(ids);
+  tide.value = tide.value.map((t) => (set.has(t.id) ? (kept ? { ...t, kept: true } : (({ kept: _k, ...rest }) => rest)(t)) : t));
+};
+/** Clear: everything not kept goes (`all`: the kept ones too). */
+export const clearTide = (all = true) => { tide.value = all ? [] : tide.value.filter((t) => t.kept); };
+// Turning the lab off clears the line; nothing waits for it to come back.
+effect(() => { if ((!labTide.value || !labTideLine.value) && tide.peek().length) tide.value = []; });
 // A browser pop-out that refused a warm handoff answers after the fact; the opener says so here.
 setWebPopRefusalHandler((error) => { toast(error, { icon: "warn" }); });
 
@@ -735,7 +987,7 @@ export function closeApp(appId: string) {
   const closePages = () => postDesktop({ type: "app.stopped", appId });
   api.stopApp(appId)
     .then(() => { closePages(); toast(`${name} stopped.`); void refreshSessions(); })
-    .catch((e) => { closePages(); toast(`${name} closed, but it could not be stopped: ${explain(e)}`, { icon: "warn" }); });
+    .catch((e) => { closePages(); failToast(e, { lead: `${name} closed, but it could not be stopped: ` }); });
 }
 export async function refreshSessions() {
   try { sessions.value = await api.sessions(); } catch { /* older host or offline: no sessions */ }
@@ -753,9 +1005,16 @@ export const layoutHistory = signal<LayoutHistory>(emptyHistory);
 export function recordLayout() { layoutHistory.value = pushLayout(layoutHistory.peek(), layout.peek()); }
 export const canUndoLayoutChange = computed(() => canUndoLayout(layoutHistory.value));
 /** Put back the arrangement from before the last change. Views closed since are dropped from it. False when there is nothing to undo. */
+/**
+ * Called with the history about to be undone, before `undoLayout` puts the arrangement back: a change that also touched
+ * something besides the panes (Zoom out to the desk moving a pane between rooms) undoes that part in the same step.
+ */
+export const layoutUndoTaps = new Set<(h: LayoutHistory) => void>();
 export function undoLayout(): boolean {
-  const r = popLayout(layoutHistory.peek());
+  const before = layoutHistory.peek();
+  const r = popLayout(before);
   if (!r) return false;
+  for (const tap of layoutUndoTaps) { try { tap(before); } catch { /* a tap never blocks the undo */ } }
   layoutHistory.value = r.history;
   const prev = prune(r.layout, available);
   const focus = findItem(prev, focusedId.peek())?.id ?? columns(prev)[0]?.id ?? null;
@@ -1044,7 +1303,7 @@ export function popOut(v: { appId: string; viewId: string; params?: unknown; new
 function forwardOpen(req: OpenRequest) {
   const viewId = req.viewId ?? (req.appId === CORE ? "settings" : appById.value.get(req.appId)?.manifest.views[0]?.id);
   if (!viewId) return;
-  api.openViewAs(shellToken(), { appId: req.appId, viewId, slot: req.slot, instance: req.instance, newInstance: req.newInstance, params: req.params, ...(req.context ? { context: req.context } : {}) }).catch((e) => toast(explain(e), { icon: "warn" }));
+  api.openViewAs(shellToken(), { appId: req.appId, viewId, slot: req.slot, instance: req.instance, newInstance: req.newInstance, params: req.params, ...(req.context ? { context: req.context } : {}) }).catch((e) => failToast(e));
 }
 
 /** Store `l` as another workspace's layout (it shows when that workspace is switched to). The open one is not touched. */
@@ -1109,7 +1368,7 @@ export async function moveToWorkspace(id: string, targetWorkspace: string, name:
     } else {
       toast(`Added to ${name}.`, { icon: "move" });
     }
-  } catch (e) { toast(explain(e), { icon: "warn" }); }
+  } catch (e) { failToast(e); }
   finally { pendingWorkspaceMoves.delete(id); }
 }
 
@@ -1306,7 +1565,7 @@ export function switchContext(target: Context | ((tree: ContextsTree) => Context
       await api.setActive(c);
       await refreshContexts();
     } catch (e) {
-      toast(explain(e), { icon: "warn" });
+      failToast(e);
     } finally {
       switchingContext = false;
     }
@@ -1332,7 +1591,7 @@ export async function signOut(accountId: string) {
     await api.removeAccount(accountId);
     await loadContext();
     toast("Signed out.");
-  } catch (e) { toast(explain(e), { icon: "warn" }); }
+  } catch (e) { failToast(e); }
 }
 
 // ------------------------------------------------------------------ motion
@@ -1438,10 +1697,14 @@ export function handleEvent(ev: MiniEvent) {
       const undo = ev.undo as { action?: string; input?: unknown } | undefined;
       const view = ev.view as OpenRequest | undefined;
       const label = s(ev.action);
+      const from = s(ev.appId);
       toast(text, {
         action: label,
+        // The host says which app raised it (no pane); its action is that app's own Undo only when it names one.
+        ...(from ? { source: { app: from } } : {}),
+        ...(undo?.action ? { undo: true } : {}),
         onAction: label ? () => {
-          if (undo?.action) api.invoke({ action: undo.action, input: undo.input }).catch((e) => toast(explain(e), { icon: "warn" }));
+          if (undo?.action) api.invoke({ action: undo.action, input: undo.input }).catch((e) => failToast(e));
           else if (view?.appId) openView(view);
         } : undefined,
       });
@@ -1501,6 +1764,8 @@ export function handleEvent(ev: MiniEvent) {
     case "settings.changed": later("settings", syncCoreSettings); break;
     case "models.changed": case "models.usage": modelsTick.value++; break;
     case "rules.changed": rulesTick.value++; break;
+    // Trust lines appear, end, are struck or restored (TRUST-SPEC 6.3): the ledger reloads on the same tick as the rules.
+    case "trust.changed": rulesTick.value++; break;
     case "mcp.changed": mcpTick.value++; break;
     case "vault.status": if (typeof ev.locked === "boolean") vaultLocked.value = ev.locked; vaultTick.value++; break;
     case "install.review": if (reviews.add(ev, Date.now())) setTimeout(offerReviews, CLAIM_GRACE_MS + 60); break;

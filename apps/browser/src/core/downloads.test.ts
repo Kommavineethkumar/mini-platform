@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { applyDownload, canOpenInReader, statusLine, type Download } from "./downloads";
+import { applyDownload, canOpenInReader, downloadOpenData, statusLine, type Download } from "./downloads";
 
 it("updates one Chromium download through progress and completion with its PDF filename", () => {
   let list: Download[] = [];
@@ -29,4 +29,11 @@ it("uses a final path basename when a WebKit download has no suggested filename"
   let rows = applyDownload([], { state: "started", url: "https://x/uuid" }, ctx);
   rows = applyDownload(rows, { state: "completed", url: "https://x/uuid", path: "/Downloads/report.pdf" }, ctx);
   expect(rows).toHaveLength(1); expect(canOpenInReader(rows[0])).toBe(true);
+});
+
+it("names the tab a PDF was downloaded in when opening it in Reader (Kin), never a private tab", () => {
+  const d: Download = { id: "d1", name: "paper.pdf", url: "https://example.org/paper.pdf", path: "/w/paper.pdf", state: "completed", startedAt: 1, tabId: "t7" };
+  expect(downloadOpenData(d)).toEqual({ path: "/w/paper.pdf", mime: "application/pdf", kinFrom: "t7" });
+  expect(downloadOpenData({ ...d, private: true })).toEqual({ path: "/w/paper.pdf", mime: "application/pdf" });
+  expect(downloadOpenData({ ...d, tabId: undefined })).toEqual({ path: "/w/paper.pdf", mime: "application/pdf" });
 });

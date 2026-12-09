@@ -14,6 +14,8 @@ import { effectiveLook } from "../../state/glass";
 import type { ViewItem } from "../../state/layout";
 import { discarding, markShown, mountedFrames, startFrameLifecycle, visibleFrames } from "../../state/frames";
 import { occluded } from "../../state/occlusion";
+import { lockedPanes } from "../../state/paneLocks";
+import { focusDimActive, focusDimmed, focusLit, focusOnePane, paneDimmed } from "../../state/focusDimSignals";
 import { registerStageFocus } from "../../state/stageMode";
 import { appById, dragging, focused, isRuntimeWindow, layout, maxPanes, popFrameHandoff, sidebarMode, sidebarSheet, sidebarWidth, soloPane, winW } from "../../state/store";
 import { AppFrame } from "../AppFrame";
@@ -156,6 +158,14 @@ function menuOver(container: HTMLElement, r: { x: number; y: number; w: number; 
   return false;
 }
 
+/** Focus dims the world (labs.focusdim): a frame of a dimmed pane wears the scrim (frame/focusDim.css), the lit one does not. */
+function markFocus(id: string, div: HTMLElement): void {
+  const lit = focusLit.peek();
+  const on = paneDimmed(id, focusDimmed.peek(), lit, focusOnePane.peek(), focusDimActive.peek());
+  if (on) div.dataset.focusDim = ""; else delete div.dataset.focusDim;
+  if (focusDimActive.peek() && lit === id) div.dataset.focusLit = ""; else delete div.dataset.focusLit;
+}
+
 // ---------------------------------------------------------------- the layer
 function startLayer(layerEl: HTMLDivElement): () => void {
   startFrameLifecycle();
@@ -178,6 +188,7 @@ function startLayer(layerEl: HTMLDivElement): () => void {
       div.inert = true;
       layerEl.appendChild(div);
       hosts.set(id, { div, visible: false, covered: false, lifted: false });
+      markFocus(id, div);
       render(h(LayerFrame, { id }), div);
     }
     for (const [id, host] of hosts) {
@@ -286,7 +297,7 @@ function startLayer(layerEl: HTMLDivElement): () => void {
       if (visible !== host.visible) {
         host.visible = visible;
         if (visible) delete host.div.dataset.hidden; else host.div.dataset.hidden = "1";
-        host.div.inert = !visible;
+        host.div.inert = !visible || lockedPanes.peek().has(id);
         markShown(id);
         if (visible) moved = true;
       }
@@ -324,6 +335,9 @@ function startLayer(layerEl: HTMLDivElement): () => void {
     effect(() => { layout.value; soloPane.value; sidebarWidth.value; sidebarMode.value; sidebarSheet.value; winW.value; maxPanes.value; requestPlace(200); }),
     effect(() => { if (dragging.value !== null) requestPlace(0); else requestPlace(200); }),
     effect(() => { occluded.value; requestPlace(160); }),
+    // A view-only lend (Passing paper, state/paneLocks.ts): its frame takes no input while it shows.
+    effect(() => { const locked = lockedPanes.value; for (const [id, host] of hosts) host.div.inert = !host.visible || locked.has(id); }),
+    effect(() => { focusDimActive.value; focusDimmed.value; focusLit.value; focusOnePane.value; for (const [id, host] of hosts) markFocus(id, host.div); }),
     // The look reshapes the stage (Liquid Glass insets and rounds it) without always resizing a slot: re-read the corners.
     effect(() => { effectiveLook.value; requestPlace(200); }),
   ];

@@ -6,6 +6,7 @@ import type { ArrangeAction } from "../state/arrange";
 import { CORE, columns, type ViewItem } from "../state/layout";
 import { closeApp, closeView, dockSpan, itemTitle, layout, maxPanes, moveDialogFor, moveItem, openBeside, openView, peerWindows, popOut, slotsOf } from "../state/store";
 import { arrange, arrangeOps } from "./Panes";
+import { PaperMenuItems } from "./PassingPaper";
 
 const MENU_W = 252;
 
@@ -39,6 +40,7 @@ export function PaneMenu({ item, x, y, onClose }: { item: ViewItem; x: number; y
       {peers.map((p) => (
         <MenuItem key={p.windowId} icon="window" onClick={act({ kind: "merge", into: p.windowId })}>Move to {p.title || "window"}{p.hidden ? " (hidden)" : ""}</MenuItem>
       ))}
+      <PaperMenuItems item={item} onClose={onClose} />
       <MenuSep />
       <MenuItem icon="move" onClick={run(() => { moveDialogFor.value = item.id; })}>Move to workspace…</MenuItem>
       <MenuSep />

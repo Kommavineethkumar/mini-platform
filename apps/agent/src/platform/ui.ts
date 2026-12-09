@@ -1,7 +1,7 @@
 // The platform for the agent loop running in the app's UI (iframe): SDK calls with the app token.
 import type { Mini } from "@mini/sdk";
 import { asSkillBody, asSkills, skillContext } from "../core/skills";
-import type { AgentEvent, AgentPlatform, BudgetQuestion, CompleteRequest, InvokeResponse, MailPort, Mode, ModelChunk, Run, RunContext, WaitResult } from "../core/types";
+import type { AgentEvent, AgentPlatform, BudgetQuestion, CompleteRequest, InvokeExtra, InvokeResponse, MailPort, Mode, ModelChunk, Run, RunContext, WaitResult } from "../core/types";
 import { answerOf, askAndWait, asActions, asWaitStatus, batchKvReader, islandText } from "./common";
 export { islandText };
 
@@ -92,13 +92,15 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
         return asActions(await mini.actions.list());
       }
     },
-    async invoke(action, input, task, mode?: Mode, context?: RunContext): Promise<InvokeResponse> {
+    async invoke(action, input, task, mode?: Mode, context?: RunContext, extra?: InvokeExtra): Promise<InvokeResponse> {
+      // Labs (Stain): a stained call carries its stain on every route, so the host asks (TRUST-HOST.md Part 2).
+      const stain = extra?.stain ? { stain: extra.stain } : {};
       // A chat scoped to a project runs its calls in that project's context. Only the HTTP route takes a context.
       if (context?.workspace || context?.project) {
         const r = await fetch(`${host}/api/v1/actions/invoke`, {
           method: "POST",
           headers: { Authorization: `Bearer ${o.token}`, "Content-Type": "application/json" },
-          body: JSON.stringify({ action, input: input ?? {}, task, waitMs: 0, ...(mode ? { mode } : {}), context: { workspace: context.workspace ?? workspace, ...(context.project ? { project: context.project } : {}) } }),
+          body: JSON.stringify({ action, input: input ?? {}, task, waitMs: 0, ...(mode ? { mode } : {}), ...stain, context: { workspace: context.workspace ?? workspace, ...(context.project ? { project: context.project } : {}) } }),
         });
         const data = (await r.json().catch(() => null)) as Record<string, unknown> | null;
         if (data && (data.status === "ok" || data.status === "pending" || data.status === "denied")) return data as unknown as InvokeResponse;
@@ -107,8 +109,8 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
       }
       // The run's mode goes with the call: the host applies it as a downgrade only (CR A4), which is how a run that a
       // page pushed to Ask stays in Ask. The SDK's invoke has no `mode`, so this goes through the capability.
-      if (!mode) return mini.invoke(action, input, { task, waitMs: 0 });
-      return mini.cap<InvokeResponse>("actions.invoke", "invoke", { action, input, task, waitMs: 0, mode });
+      if (!mode) return mini.invoke(action, input, { task, waitMs: 0, ...stain });
+      return mini.cap<InvokeResponse>("actions.invoke", "invoke", { action, input, task, waitMs: 0, mode, ...stain });
     },
     ask(task, q, onRequest, signal) {
       return askAndWait((args) => mini.cap("actions.invoke", "ask", args), (id, s) => this.waitRequest(id, s), task, q, onRequest, signal);

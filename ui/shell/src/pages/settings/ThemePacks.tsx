@@ -4,10 +4,11 @@
 import { useRef, useState } from "preact/hooks";
 import { Button, Select } from "@mini/kit";
 import { BUILTIN_PACKS, addUserPack, dropUserPack, installedPacks, isUserPack, packById, packFile, themePackPref, userPacks } from "../../state/themePack";
-import { choosePack } from "../../state/packLayout";
 import { openCore } from "../../state/store";
-import { liveLayout as live } from "./packSetters";
+import { switchPack } from "../../state/themeWipeShell";
 import { Setting } from "./SettingsUi";
+import { labBackdrop } from "../../state/labSignals";
+import { BackdropEditor } from "./BackdropEditor";
 
 /** The Select's value for "no pack": a pack id is never empty, so this cannot collide with one. */
 const NO_PACK = "";
@@ -21,7 +22,7 @@ export async function addPackFile(file: { size: number; text(): Promise<string> 
   try { raw = JSON.parse(await file.text()); } catch { return ["the file is not JSON"]; }
   const r = addUserPack(raw);
   if (!r.ok) return r.errors;
-  choosePack(r.pack.id, live);
+  switchPack(r.pack.id);
   return [];
 }
 
@@ -36,6 +37,8 @@ function saveFile(name: string, text: string): void {
 export function ThemePackSetting() {
   const input = useRef<HTMLInputElement>(null);
   const [errors, setErrors] = useState<string[]>([]);
+  const [editing, setEditing] = useState(false);
+  const [note, setNote] = useState("");
   const chosen = themePackPref.value;
   const pack = packById(chosen);
   const own = userPacks.value;
@@ -46,16 +49,19 @@ export function ThemePackSetting() {
         help="A pack recolours the sidebar, the top bar, Mini's own pages and the apps, in light and in dark. Your accent colour, Increase contrast and Liquid Glass still apply on top of a pack. Choosing a pack also sets the sidebar the way the pack was drawn, once; you can change it afterwards. To make your own, save a pack as a file, change its id, name and colours, and add it here."
         control={
           <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap", justifyContent: "flex-end" }}>
-            <Select<string> label="Theme pack" width={180} value={chosen ?? NO_PACK} onChange={(v) => { setErrors([]); choosePack(v === NO_PACK ? null : v, live); }}
+            <Select<string> label="Theme pack" width={180} value={chosen ?? NO_PACK} onChange={(v) => { setErrors([]); switchPack(v === NO_PACK ? null : v); }}
               options={[{ value: NO_PACK, label: "Mini" }, ...BUILTIN_PACKS.map((p) => ({ value: p.id, label: p.name })), ...installedPacks.value.filter((p) => !isUserPack(p.id)).map((p) => ({ value: p.id, label: `${p.name} (installed)` })), ...own.map((p) => ({ value: p.id, label: `${p.name} (yours)` }))]} />
             <Button size="sm" onClick={() => openCore("themes")}>Open the gallery</Button>
             <Button size="sm" onClick={() => input.current?.click()}>Add a theme file…</Button>
             {pack && <Button size="sm" onClick={() => saveFile(`${pack.id}.theme.json`, `${JSON.stringify(packFile(pack), null, 2)}\n`)}>Save as a file</Button>}
+            {pack && labBackdrop.value && <Button size="sm" onClick={() => { setNote(""); setEditing(true); }}>Background…</Button>}
             {pack && isUserPack(pack.id) && <Button size="sm" onClick={() => { setErrors([]); dropUserPack(pack.id); }}>Remove</Button>}
             <input ref={input} type="file" accept=".json,application/json" aria-label="Add a theme file" style={{ display: "none" }}
               onChange={(e) => { const el = e.currentTarget as HTMLInputElement; void open(el.files?.[0]); el.value = ""; }} />
           </div>
         } />
+      {editing && pack && <BackdropEditor pack={pack} onClose={() => setEditing(false)} onSaved={setNote} />}
+      {note && <div role="status" style={{ padding: "0 var(--sp-4) var(--sp-3)", fontSize: "var(--fs-sm)" }}>{note}</div>}
       {errors.length > 0 && (
         <div role="alert" style={{ padding: "0 var(--sp-4) var(--sp-3)", fontSize: "var(--fs-sm)", color: "var(--danger)" }}>
           The theme file was not added:

@@ -1,0 +1,666 @@
+// @vitest-environment happy-dom
+// Replay (labs, app setting `labsReplay`): "Rewind to here" on a message sets the later turns aside as a kept branch and
+// puts back the files their runs changed (through the checked restore of core/rewind-files.ts); "Undo rewind" brings the
+// turns back and writes the files again as the runs left them, until the next message is sent. Off: nothing changes.
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { replayAt, replayScope, replayTurns } from "../src/core/replay";
+import { readSettings } from "../src/core/settings";
+import type { Conversation, ConvItem, ModelMessage, Run, Step } from "../src/core/types";
+import { Chat } from "../src/ui/Chat";
+import { Controller } from "../src/ui/controller";
+import { branchFromItem, MAIN_BRANCH_ID } from "../src/core/branch";
+import { undoable, undoState } from "../src/ui/replayModel";
+
+const ACTIONS = [{ id: "editor.read.v1", appId: "dev.mini.editor" }, { id: "editor.write.v1", appId: "dev.mini.editor" }];
+
+/** A shell whose Editor holds `files`: reads and writes through it, with or without a mode. */
+function stub(settings: Record<string, unknown>) {
+  const data = new Map<string, unknown>();
+  const files = new Map<string, string>();
+  const writes: [string, unknown][] = [];
+  const listeners = new Map<string, Set<(v: any) => void>>();
+  const invoke = async (action: string, input: any) => {
+    if (action === "editor.read.v1") return files.has(input.path) ? { status: "ok", output: { content: files.get(input.path) } } : { status: "denied", error: { code: "not_found", message: "no such file" } };
+    if (action === "editor.write.v1") { writes.push([action, input]); files.set(input.path, input.content); return { status: "ok", output: {} }; }
+    return { status: "ok", output: {} };
+  };
+  const mini = {
+    context: { workspace: "test" }, settings,
+    on(ev: string, cb: (v: any) => void) {
+      if (!listeners.has(ev)) listeners.set(ev, new Set());
+      listeners.get(ev)!.add(cb);
+      return () => listeners.get(ev)!.delete(cb);
+    },
+    kv: { get: async (k: string) => data.get(k), set: async (k: string, v: unknown) => void data.set(k, structuredClone(v)), delete: async (k: string) => void data.delete(k) },
+    model: { models: async () => [{ id: "fake", provider: "test", default: true }] },
+    cap: async (cap: string, op: string, arg: any) => {
+      if (cap === "storage.kv" && op === "compareExchange") {
+        const expected = arg.expected.present ? arg.expected.value : undefined;
+        if (JSON.stringify(data.get(arg.key)) !== JSON.stringify(expected)) return { swapped: false };
+        if (arg.replacement.present) data.set(arg.key, structuredClone(arg.replacement.value)); else data.delete(arg.key);
+        return { swapped: true };
+      }
+      if (cap === "actions.invoke" && op === "invoke") return invoke(arg.action, arg.input);
+      return { actions: ACTIONS };
+    },
+    capStream: async function* () { yield { type: "text", text: "On it." }; yield { type: "done", stopReason: "end_turn", usage: { inputTokens: 1, outputTokens: 1 } }; },
+    actions: { list: async () => ACTIONS },
+    activity: { list: async () => [] },
+    ui: { setTitle() {}, island() {}, toast() {}, openView() {} },
+    invoke,
+  };
+  return { mini, files, writes };
+}
+
+const init = { settings: {}, token: "fake", hostUrl: "http://invalid", app: { id: "dev.mini.agent", version: "1" }, view: { id: "main", instance: "i", slot: "pane" }, context: { workspace: "test" }, theme: "light" } as never;
+
+let root: HTMLElement;
+const controllers: Controller[] = [];
+beforeEach(() => { root = document.createElement("div"); document.body.append(root); });
+afterEach(async () => {
+  await act(() => render(null, root));
+  root.remove();
+  controllers.splice(0).forEach((c) => c.dispose());
+});
+
+const user = (id: string, text: string): ConvItem => ({ kind: "user", id, text, at: 1 });
+const runItem = (id: string, runId: string): ConvItem => ({ kind: "run", id, runId, at: 1 });
+const tool = (id: string, action: string, o: Partial<Step> = {}): Step => ({ id, kind: "tool", action, title: `Step ${id}`, status: "ok", startedAt: 1000, endedAt: 1500, ...o });
+const run = (id: string, steps: Step[] = []): Run => ({
+  id, conversationId: "conv_1", title: `Run ${id}`, prompt: id, status: "done", startedAt: 1, endedAt: 2, mode: "ask", research: false, maxSteps: 25,
+  steps, segments: [{ type: "text", text: `Reply of ${id}.` }], tokens: { inputTokens: 1, outputTokens: 1 }, grantsUsed: [], sources: [], origin: "ui",
+});
+const history: ModelMessage[] = [
+  { role: "user", content: "Start the doc" }, { role: "assistant", content: [{ type: "text", text: "Started." }] },
+  { role: "user", content: "Rewrite it" }, { role: "assistant", content: [{ type: "text", text: "Rewritten." }] },
+];
+// r2 rewrote src/a.ts ("v1" → "v2") and sent a mail, which no rewind can take back.
+const snapshot = { action: "editor.write.v1", app: "dev.mini.editor", path: "src/a.ts", existed: true, beforeContent: "v1", afterContent: "v2", at: 10 };
+const runs = () => [
+  run("r1"),
+  run("r2", [tool("w1", "editor.write.v1", { title: "Edit a.ts", risk: "write_local", input: { path: "src/a.ts" } }), tool("s1", "mail.send.v1", { title: "Send mail to Dana", risk: "send_publish" })]),
+];
+const chat = (o: Partial<Conversation> = {}): Conversation => ({
+  id: "conv_1", title: "Doc", createdAt: 1, updatedAt: 5,
+  items: [user("m1", "Start the doc"), runItem("i1", "r1"), user("m2", "Rewrite it"), runItem("i2", "r2")],
+  history, lastRunId: "r2", lastStatus: "done",
+  checkpoints: [{ id: "cp_2", runId: "r2", label: "Before “Rewrite it”", itemCount: 3, historyLength: 2, createdAt: 2, files: [snapshot] }],
+  ...o,
+});
+
+async function setup(settings: Record<string, unknown> = { labsReplay: true }, opts: { runs?: Run[] } = {}) {
+  const s = stub(settings);
+  s.files.set("src/a.ts", "v2");
+  const c = new Controller(s.mini as never, init);
+  controllers.push(c);
+  await c.load();
+  for (const r of opts.runs ?? runs()) await c.store.saveRun(r);
+  await c.store.saveConversation(chat(), { raw: true });
+  c.set({ convs: await c.store.listConversations() });
+  await act(async () => { await c.open("conv_1"); });
+  return { c, ...s };
+}
+const show = async (c: Controller) => { await act(() => render(<Chat c={c} />, root)); };
+const settle = async (ms = 20) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
+/** Settles until `ready` holds (a fixed wait flakes when the full suite loads the machine). */
+const settleUntil = async (ready: () => boolean, tries = 100) => { for (let i = 0; i < tries && !ready(); i++) await settle(); };
+const click = async (el: Element | null | undefined) => { expect(el).toBeTruthy(); await act(async () => { (el as HTMLElement).click(); await Promise.resolve(); }); };
+const rewindButtons = () => [...root.querySelectorAll<HTMLButtonElement>("button")].filter((b) => b.getAttribute("aria-label")?.startsWith("Rewind to here"));
+const btn = (text: string) => [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
+const userIds = (c: Controller) => c.state.conv!.items.map((i) => i.id);
+
+describe("Replay: the switch", () => {
+  it("is the app setting labsReplay, off by default", () => {
+    expect(readSettings({}).labsReplay).toBe(false);
+    expect(readSettings({ labsReplay: "true" }).labsReplay).toBe(false);
+    expect(readSettings({ labsReplay: true }).labsReplay).toBe(true);
+  });
+
+  it("off: no Rewind to here, no toast, and the controller refuses", async () => {
+    const { c, files } = await setup({});
+    await show(c);
+    expect(rewindButtons()).toHaveLength(0);
+    expect(root.querySelector(".mini-toasts")).toBeNull();
+    expect(await c.rewindToMessage("m2")).toEqual({ ok: false, error: "Replay is off." });
+    expect(files.get("src/a.ts")).toBe("v2");
+    expect(userIds(c)).toEqual(["m1", "i1", "m2", "i2"]);
+  });
+});
+
+describe("Replay: rewind to here", () => {
+  it("scopes the message and later turns, their kept file changes, and what was done outside Mini", () => {
+    const all = Object.fromEntries(runs().map((r) => [r.id, r]));
+    const r = replayScope(chat(), "m2", all);
+    expect(r.ok && r.scope).toMatchObject({ hiddenItems: 2, laterMessages: 0, runIds: ["r2"], untracked: 0, outside: ["Send mail to Dana"] });
+    const first = replayScope(chat(), "m1", all);
+    expect(first.ok && first.scope).toMatchObject({ hiddenItems: 4, laterMessages: 1, runIds: ["r1", "r2"] });
+    expect(replayScope(chat(), "i1", all)).toEqual({ ok: false, reason: "That message is no longer in this chat." });
+  });
+
+  it("shows what it takes back, then reverts the files and sets the later turns aside; Undo brings both back", async () => {
+    const { c, files } = await setup();
+    await show(c);
+    const buttons = rewindButtons();
+    expect(buttons).toHaveLength(2);
+    expect(buttons.every((b) => !b.disabled)).toBe(true);
+    await click(buttons[1]);
+    await settleUntil(() => !!document.querySelector('.ag-replay [aria-label="Files this takes back"] li'));
+    const panel = document.querySelector<HTMLElement>(".ag-replay")!;
+    expect([...panel.querySelectorAll('[aria-label="Files this takes back"] li')].map((li) => li.textContent)).toEqual(["Restoresrc/a.ts"]);
+    expect(panel.textContent).toContain("This message and its reply are set aside");
+    expect(panel.querySelector('[role="note"]')!.textContent).toBe("Can't be taken back: Send mail to Dana.");
+    // The check changed nothing.
+    expect(files.get("src/a.ts")).toBe("v2");
+    expect(userIds(c)).toEqual(["m1", "i1", "m2", "i2"]);
+
+    await click(btn("Rewind and restore 1 file"));
+    await settleUntil(() => files.get("src/a.ts") === "v1" && !!document.querySelector(".mini-toasts .mini-toast"));
+    expect(files.get("src/a.ts")).toBe("v1");
+    expect(userIds(c)).toEqual(["m1", "i1"]);
+    // Set aside, not destroyed: the thread it left is a kept branch.
+    const stored = await c.store.getConversation("conv_1");
+    expect(stored!.branches!.find((b) => b.id !== stored!.activeBranchId)!.items.map((i) => i.id)).toEqual(["m1", "i1", "m2", "i2"]);
+    expect(document.querySelector(".ag-replay")).toBeNull();
+    const toast = document.querySelector<HTMLElement>(".mini-toasts .mini-toast")!;
+    expect(toast.textContent).toContain("Rewound to before “Rewrite it”");
+
+    await click(btn("Undo rewind"));
+    await settleUntil(() => files.get("src/a.ts") === "v2" && !!document.querySelector(".mini-toasts")?.textContent?.includes("Rewind undone"));
+    expect(userIds(c)).toEqual(["m1", "i1", "m2", "i2"]);
+    expect(files.get("src/a.ts")).toBe("v2");
+    const back = await c.store.getConversation("conv_1");
+    expect(back!.branches).toBeUndefined();
+    expect(back!.replayUndo).toBeUndefined();
+    expect(document.querySelector(".mini-toasts")!.textContent).toContain("Rewind undone; 1 file written again.");
+  });
+
+  it("leaves a file changed since alone, and Undo does not overwrite one changed after the rewind", async () => {
+    const { c, files, writes } = await setup();
+    files.set("src/a.ts", "mine");
+    const r = await c.rewindToMessage("m2");
+    expect(r.ok && r.files.conflicts).toEqual([{ path: "src/a.ts", action: "editor.write.v1", reason: "modified_since_run" }]);
+    expect(files.get("src/a.ts")).toBe("mine");
+    expect(writes).toEqual([]);
+    expect(userIds(c)).toEqual(["m1", "i1"]);
+    const u = await c.undoRewind();
+    expect(u.ok && u.files.changed).toEqual([]);
+    expect(files.get("src/a.ts")).toBe("mine");
+    expect(userIds(c)).toEqual(["m1", "i1", "m2", "i2"]);
+  });
+
+  it("Undo is gone once a message is sent, and the toast says so until it is closed", async () => {
+    const { c } = await setup();
+    await c.rewindToMessage("m2");
+    expect(undoable(c.state)).toBeDefined();
+    const conv = c.state.conv!;
+    await act(() => { c.set({ conv: { ...conv, items: [...conv.items, user("m3", "Something else")] } }); });
+    expect(undoable(c.state)).toBeUndefined();
+    expect(undoState(c.state)).toMatchObject({ kind: "gone", reason: expect.stringContaining("A message was sent after the rewind") });
+    expect(await c.undoRewind()).toEqual({ ok: false, error: "There is no rewind to undo." });
+    await show(c);
+    const toast = document.querySelector<HTMLElement>(".mini-toasts .mini-toast")!;
+    expect(toast.textContent).toContain("Undo rewind is no longer possible for “Rewrite it”");
+    expect(toast.textContent).toContain("so it can no longer be undone");
+    expect(btn("Undo rewind")).toBeUndefined();
+    // Closing the note forgets the record kept with the chat.
+    await click(toast.querySelector('button[aria-label="Dismiss"]'));
+    await settleUntil(() => !c.state.conv!.replayUndo);
+    expect((await c.store.getConversation("conv_1"))!.replayUndo).toBeUndefined();
+  });
+
+  it("keeps the undo record with the chat, so Undo still works after a reload", async () => {
+    const s = await setup();
+    const r = await s.c.rewindToMessage("m2");
+    expect(r.ok).toBe(true);
+    expect(s.files.get("src/a.ts")).toBe("v1");
+    const stored = (await s.c.store.getConversation("conv_1"))!;
+    expect(stored.replayUndo).toMatchObject({ itemId: "m2", runIds: ["r2"], changed: ["src/a.ts"], itemCount: 2, text: "Rewrite it", parentBranchId: MAIN_BRANCH_ID });
+    // A new view over the same storage: nothing held in memory survives.
+    s.c.dispose();
+    const c = new Controller(s.mini as never, init);
+    controllers.push(c);
+    await c.load();
+    await act(async () => { await c.open("conv_1"); });
+    expect(userIds(c)).toEqual(["m1", "i1"]);
+    await show(c);
+    await settleUntil(() => !!btn("Undo rewind"));
+    const toast = document.querySelector<HTMLElement>(".mini-toasts .mini-toast")!;
+    expect(toast.textContent).toContain("Rewound to before “Rewrite it”");
+    expect(toast.textContent).toContain("Undo stays here until you send a message, also after a reload.");
+    await click(btn("Undo rewind"));
+    await settleUntil(() => s.files.get("src/a.ts") === "v2" && !!document.querySelector(".mini-toasts")?.textContent?.includes("Rewind undone"));
+    expect(userIds(c)).toEqual(["m1", "i1", "m2", "i2"]);
+    const back = (await c.store.getConversation("conv_1"))!;
+    expect(back.replayUndo).toBeUndefined();
+    expect(back.branches).toBeUndefined();
+    expect(document.querySelector(".mini-toasts")!.textContent).toContain("Rewind undone; 1 file written again.");
+  });
+
+  it("says Undo is gone when the turns it set aside were dropped or shortened, and clears it when a branch is pruned", async () => {
+    const { c } = await setup();
+    await c.rewindToMessage("m2");
+    const conv = c.state.conv!;
+    const u = conv.replayUndo!;
+    const without = { ...conv, branches: conv.branches!.filter((b) => b.id !== u.parentBranchId) };
+    expect(undoState({ ...c.state, conv: without })).toMatchObject({ kind: "gone", reason: expect.stringContaining("no longer kept") });
+    const trimmed = { ...conv, branches: conv.branches!.map((b) => (b.id === u.parentBranchId ? { ...b, history: [] } : b)) };
+    expect(undoState({ ...c.state, conv: trimmed })).toMatchObject({ kind: "gone", reason: expect.stringContaining("shortened to save space") });
+    // On another branch it says nothing (switching back makes Undo possible again); while a run goes, the same.
+    expect(undoState({ ...c.state, conv: { ...conv, activeBranchId: MAIN_BRANCH_ID } })).toBeUndefined();
+    expect(undoState({ ...c.state, sessions: { conv_1: { conversationId: "conv_1", running: true, queue: [] } } })).toBeUndefined();
+    // When pruning drops a branch the record names, the record goes with it.
+    const pruned = structuredClone(conv);
+    const old = { id: "br_old", label: "Old", createdAt: 0, updatedAt: 0, items: [], history: [] };
+    pruned.branches!.push(old, ...Array.from({ length: 10 }, (_, i) => ({ ...old, id: `br_${i}`, updatedAt: 100 + i })));
+    pruned.replayUndo = { ...u, parentBranchId: "br_old" };
+    expect(branchFromItem(pruned, "i1").ok).toBe(true);
+    expect(pruned.branches!.some((b) => b.id === "br_old")).toBe(false);
+    expect(pruned.replayUndo).toBeUndefined();
+  });
+
+  it("is disabled while a run is in progress", async () => {
+    const { c, files } = await setup();
+    c.set({ sessions: { ...c.state.sessions, conv_1: { conversationId: "conv_1", running: true, queue: [] } } });
+    await show(c);
+    const buttons = rewindButtons();
+    expect(buttons).toHaveLength(2);
+    expect(buttons.every((b) => b.disabled)).toBe(true);
+    expect(await c.rewindToMessage("m2")).toEqual({ ok: false, error: "Wait for the run to finish first." });
+    expect(files.get("src/a.ts")).toBe("v2");
+    expect(userIds(c)).toEqual(["m1", "i1", "m2", "i2"]);
+  });
+});
+
+describe("Replay: the scrubber", () => {
+  const slider = () => root.querySelector<HTMLElement>('.ag-replay-scrub [role="slider"]');
+  const key = async (el: Element, k: string) => { await act(async () => { el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); }); };
+  const dimmed = () => [...root.querySelectorAll<HTMLElement>("[data-replay-later]")].map((e) => e.dataset.item);
+  const openScrubber = async () => { await click(btn("Replay")); await settleUntil(() => !!slider()); };
+
+  it("reads each file as it was at a turn and what later turns did outside Mini", () => {
+    const snap = (path: string, before: string, after: string, at: number, existed = true) => ({ action: "editor.write.v1", app: "dev.mini.editor", path, existed, beforeContent: before, afterContent: after, at });
+    const conv = chat({
+      items: [user("m1", "Start the doc"), runItem("i1", "r1"), user("m2", "Rewrite it"), runItem("i2", "r2"), user("m3", "Tidy up"), runItem("i3", "r3")],
+      checkpoints: [
+        { id: "cp_1", runId: "r1", label: "1", itemCount: 1, historyLength: 0, createdAt: 1, files: [snap("src/b.ts", "", "b1", 5, false)] },
+        { id: "cp_2", runId: "r2", label: "2", itemCount: 3, historyLength: 2, createdAt: 2, files: [snap("src/a.ts", "v1", "v2", 10)] },
+        { id: "cp_3", runId: "r3", label: "3", itemCount: 5, historyLength: 4, createdAt: 3, files: [snap("src/a.ts", "v2", "v3", 20), snap("src/c.ts", "", "c1", 21, false)] },
+      ],
+    });
+    const all = Object.fromEntries([...runs(), run("r3")].map((r) => [r.id, r]));
+    expect(replayTurns(conv).map((t) => [t.itemId, t.runIds])).toEqual([["m1", ["r1"]], ["m2", ["r2"]], ["m3", ["r3"]]]);
+    const first = replayAt(conv, all, 1);
+    expect(first).toMatchObject({ turn: 1, total: 3, rewindItemId: "m2", laterTurns: 2, outside: ["Send mail to Dana"] });
+    expect(first.files.map((f) => `${f.label} — ${f.summary}`)).toEqual([
+      "src/a.ts — as it was before this chat, changed 1 turn later",
+      "src/c.ts — not made yet, made 2 turns later",
+      "src/b.ts — v1 here, as the chat left it",
+    ]);
+    const second = replayAt(conv, all, 2);
+    expect(second).toMatchObject({ rewindItemId: "m3", laterTurns: 1, outside: [] });
+    expect(second.files.find((f) => f.label === "src/a.ts")!.summary).toBe("v1 here, changed 1 turn later");
+    const now = replayAt(conv, all, 3);
+    expect(now.rewindItemId).toBeUndefined();
+    expect(now.files.find((f) => f.label === "src/a.ts")!.summary).toBe("v2 here, as the chat left it");
+  });
+
+  it("off: no Replay control", async () => {
+    const { c } = await setup({});
+    await show(c);
+    expect(btn("Replay")).toBeUndefined();
+  });
+
+  it("previews a turn read only: later items dimmed, files as they were, nothing changed; Escape closes", async () => {
+    const { c, files, writes } = await setup();
+    const rewind = c.rewindToMessage.bind(c);
+    const calls: string[] = [];
+    c.rewindToMessage = (id: string) => { calls.push(id); return rewind(id); };
+    await show(c);
+    await openScrubber();
+    const sl = slider()!;
+    expect(sl.getAttribute("aria-valuetext")).toBe("Turn 2 of 2: ‘Rewrite it’");
+    expect(document.activeElement).toBe(sl);
+    expect(dimmed()).toEqual([]);
+    await key(sl, "ArrowLeft");
+    expect(slider()!.getAttribute("aria-valuetext")).toBe("Turn 1 of 2: ‘Start the doc’");
+    expect(slider()!.getAttribute("aria-valuenow")).toBe("0");
+    expect(dimmed()).toEqual(["m2", "i2"]);
+    const side = root.querySelector<HTMLElement>(".ag-replay-side")!;
+    expect([...side.querySelectorAll('[aria-label="Files as they were"] li')].map((li) => li.textContent)).toEqual(["src/a.ts — as it was before this chat, changed 1 turn later"]);
+    expect(side.querySelector('[role="note"]')!.textContent).toContain("Can't be taken back after this point: Send mail to Dana.");
+    expect(root.querySelector(".ag-replay-scrub [role=status]")!.textContent).toBe("Rewind to here keeps turn 1 and sets aside 1 later turn; 1 file goes back.");
+    // Previewing changed nothing.
+    expect(files.get("src/a.ts")).toBe("v2");
+    expect(writes).toEqual([]);
+    expect(userIds(c)).toEqual(["m1", "i1", "m2", "i2"]);
+    expect(calls).toEqual([]);
+    expect((await c.store.getConversation("conv_1"))!.branches).toBeUndefined();
+    await key(sl, "End");
+    expect(dimmed()).toEqual([]);
+    await key(slider()!, "Home");
+    expect(dimmed()).toEqual(["m2", "i2"]);
+    await key(slider()!, "Escape");
+    expect(slider()).toBeNull();
+    expect(dimmed()).toEqual([]);
+    expect(files.get("src/a.ts")).toBe("v2");
+    expect(calls).toEqual([]);
+  });
+
+  it("Rewind to here takes the existing rewind path, keeping the previewed turn", async () => {
+    const { c, files } = await setup();
+    const rewind = c.rewindToMessage.bind(c);
+    const calls: string[] = [];
+    c.rewindToMessage = (id: string) => { calls.push(id); return rewind(id); };
+    await show(c);
+    await openScrubber();
+    expect(btn("Current")!.disabled).toBe(true);
+    await key(slider()!, "ArrowLeft");
+    await click(btn("Rewind to here"));
+    await settleUntil(() => files.get("src/a.ts") === "v1" && !!document.querySelector(".mini-toasts .mini-toast"));
+    expect(calls).toEqual(["m2"]);
+    expect(files.get("src/a.ts")).toBe("v1");
+    expect(userIds(c)).toEqual(["m1", "i1"]);
+    expect(slider()).toBeNull();
+    expect(document.querySelector(".mini-toasts .mini-toast")!.textContent).toContain("Rewound to before “Rewrite it”");
+  });
+
+  it("is disabled while a run is in progress, and closes when one starts", async () => {
+    const { c } = await setup();
+    await show(c);
+    await openScrubber();
+    await key(slider()!, "ArrowLeft");
+    expect(dimmed()).toEqual(["m2", "i2"]);
+    await act(() => { c.set({ sessions: { ...c.state.sessions, conv_1: { conversationId: "conv_1", running: true, queue: [] } } }); });
+    await settle();
+    expect(slider()).toBeNull();
+    expect(dimmed()).toEqual([]);
+    expect(btn("Replay")!.disabled).toBe(true);
+    await act(() => { c.set({ sessions: { ...c.state.sessions, conv_1: { conversationId: "conv_1", running: false, queue: [] } } }); });
+    await settle();
+    expect(slider()).toBeNull();
+    expect(btn("Replay")!.disabled).toBe(false);
+  });
+});
+
+describe("Replay: the world at this step", () => {
+  const slider = () => root.querySelector<HTMLElement>('.ag-replay-scrub [role="slider"]');
+  const key = async (el: Element, k: string) => { await act(async () => { el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); }); };
+  const world = () => root.querySelector<HTMLElement>(".ag-replay-world");
+  const heading = () => world()?.querySelector("#ag-replay-world-h")?.textContent ?? "";
+  const steps = () => [...(world()?.querySelectorAll<HTMLButtonElement>(".ag-replay-world-step") ?? [])];
+  const fileRows = () => [...(world()?.querySelectorAll<HTMLElement>(".ag-replay-world-file") ?? [])];
+  const inWorld = (text: string) => [...(world()?.querySelectorAll("button") ?? [])].find((b) => b.textContent?.trim() === text);
+  const open = async () => { await click(btn("Replay")); await settleUntil(() => !!slider() && !!world()?.querySelector(".ag-replay-world-file")); };
+
+  it("shows each file as it was at the previewed turn, the change since, and the steps so far, read only", async () => {
+    const { c, files, writes } = await setup();
+    await show(c);
+    await open();
+    await key(slider()!, "ArrowLeft");
+    await settleUntil(() => heading() === "The world after turn 1");
+    expect(heading()).toBe("The world after turn 1");
+    expect(world()!.textContent).toContain("No tool steps up to here.");
+    const row = fileRows()[0]!;
+    expect(row.textContent).toContain("src/a.ts");
+    expect(row.textContent).toContain("Changed later: 1 line added, 1 line removed");
+    const showDiff = inWorld("Show the change since")!;
+    expect(showDiff.getAttribute("aria-expanded")).toBe("false");
+    await click(showDiff);
+    expect(inWorld("Hide the change since")!.getAttribute("aria-expanded")).toBe("true");
+    const diff = world()!.querySelector<HTMLElement>('[role="group"][aria-label="src/a.ts: from then to now"]')!;
+    expect(diff.textContent).toContain("v1");
+    expect(diff.textContent).toContain("v2");
+    await click(inWorld("Show the file as it was"));
+    const pre = world()!.querySelector<HTMLElement>("pre.ag-replay-world-text")!;
+    expect(pre.getAttribute("aria-label")).toBe("src/a.ts as it was, read only");
+    expect(pre.tabIndex).toBe(0);
+    expect(pre.textContent).toBe("v1");
+    // Looking changed nothing.
+    expect(files.get("src/a.ts")).toBe("v2");
+    expect(writes).toEqual([]);
+    expect(userIds(c)).toEqual(["m1", "i1", "m2", "i2"]);
+  });
+
+  it("picks a step from the list to see the world right after it; keyboard and Escape still work", async () => {
+    const { c, files, writes } = await setup();
+    const calls: string[] = [];
+    const rewind = c.rewindToMessage.bind(c);
+    c.rewindToMessage = (id: string) => { calls.push(id); return rewind(id); };
+    await show(c);
+    await open();
+    expect(heading()).toBe("The world after turn 2");
+    expect(steps().map((b) => b.textContent)).toEqual(["2Edit a.ts · changed src/a.ts", "2Send mail to Dana · done outside Mini"]);
+    expect(steps()[1]!.getAttribute("aria-current")).toBe("step");
+    const edit = steps()[0]!;
+    edit.focus();
+    await click(edit);
+    await settleUntil(() => heading().includes("Edit a.ts"));
+    expect(heading()).toBe("The world after “Edit a.ts” in turn 2");
+    expect(world()!.querySelector('[role="status"]')!.textContent).toBe("Showing files as they were after “Edit a.ts” in turn 2.");
+    expect(steps()[0]!.getAttribute("aria-pressed")).toBe("true");
+    expect(steps()[0]!.getAttribute("aria-current")).toBe("step");
+    expect(steps()[1]!.textContent).toContain("after this point");
+    expect(document.activeElement).toBe(steps()[0]);
+    expect(fileRows()[0]!.textContent).toContain("Changed here, and the same as now");
+    expect(world()!.textContent).toContain("Rewind to here still works by turn: it keeps all of turn 2.");
+    await click(inWorld("Show the end of turn 2"));
+    await settleUntil(() => heading() === "The world after turn 2");
+    expect(steps()[0]!.getAttribute("aria-pressed")).toBe("false");
+    // Moving the slider leaves a picked step behind.
+    await click(steps()[0]);
+    await settleUntil(() => heading().includes("Edit a.ts"));
+    await key(slider()!, "ArrowLeft");
+    await settleUntil(() => heading() === "The world after turn 1");
+    expect(heading()).toBe("The world after turn 1");
+    // Escape from inside the world closes the replay, and nothing was rewound or written.
+    await key(world()!.querySelector("button")!, "Escape");
+    expect(slider()).toBeNull();
+    expect(world()).toBeNull();
+    expect(calls).toEqual([]);
+    expect(writes).toEqual([]);
+    expect(files.get("src/a.ts")).toBe("v2");
+  });
+});
+
+describe("Replay: from a step of the run view", () => {
+  const slider = () => root.querySelector<HTMLElement>('.ag-replay-scrub [role="slider"]');
+  const world = () => root.querySelector<HTMLElement>(".ag-replay-world");
+  const heading = () => world()?.querySelector("#ag-replay-world-h")?.textContent ?? "";
+  const stepRow = (title: string) => [...root.querySelectorAll<HTMLButtonElement>("button.step")].find((b) => b.textContent?.includes(title));
+  const entry = () => root.querySelector<HTMLElement>(".ag-replay-step");
+  const inEntry = (text: string) => [...(entry()?.querySelectorAll("button") ?? [])].find((b) => b.textContent?.trim() === text);
+  // Turn 1's run made src/b.ts, so its step has a turn after it to rewind to.
+  // The run view lists a run's steps from its segments.
+  const listed = (r: Run): Run => ({ ...r, segments: [...r.steps.map((st) => ({ type: "step" as const, stepId: st.id })), ...r.segments] });
+  const withFirstStep = () => [run("r1", [tool("w0", "editor.write.v1", { title: "Make b.ts", risk: "write_local" })]), ...runs().slice(1)].map(listed);
+
+  it("off: an opened step row offers no way into Replay", async () => {
+    const { c } = await setup({}, { runs: withFirstStep() });
+    await show(c);
+    await click(stepRow("Edit a.ts"));
+    expect(entry()).toBeNull();
+    expect(stepRow("Make b.ts")!.getAttribute("aria-expanded")).toBeNull();
+  });
+
+  it("See the world here opens the scrubber at the step, read only", async () => {
+    const { c, files, writes } = await setup(undefined, { runs: withFirstStep() });
+    const calls: string[] = [];
+    const rewind = c.rewindToMessage.bind(c);
+    c.rewindToMessage = (id: string) => { calls.push(id); return rewind(id); };
+    await show(c);
+    // A step with no detail of its own opens to the way into Replay.
+    const row = stepRow("Make b.ts")!;
+    expect(row.getAttribute("aria-expanded")).toBe("false");
+    await click(row);
+    expect(entry()!.textContent).toContain("Opens Replay at turn 1.");
+    await click(inEntry("See the world here"));
+    await settleUntil(() => heading().includes("Make b.ts"));
+    expect(slider()!.getAttribute("aria-valuetext")).toBe("Turn 1 of 2: ‘Start the doc’");
+    expect(heading()).toBe("The world after “Make b.ts” in turn 1");
+    expect(c.state.replayFocus).toBeUndefined();
+    // Looking changed nothing.
+    expect(calls).toEqual([]);
+    expect(writes).toEqual([]);
+    expect(files.get("src/a.ts")).toBe("v2");
+    expect(userIds(c)).toEqual(["m1", "i1", "m2", "i2"]);
+  });
+
+  it("Rewind to here opens the scrubber at that turn with focus on its Rewind button; only that press rewinds", async () => {
+    const { c, files } = await setup(undefined, { runs: withFirstStep() });
+    const calls: string[] = [];
+    const rewind = c.rewindToMessage.bind(c);
+    c.rewindToMessage = (id: string) => { calls.push(id); return rewind(id); };
+    await show(c);
+    await click(stepRow("Make b.ts"));
+    await click(inEntry("Rewind to here"));
+    await settleUntil(() => !!slider() && document.activeElement?.textContent?.trim() === "Rewind to here");
+    expect(slider()!.getAttribute("aria-valuetext")).toBe("Turn 1 of 2: ‘Start the doc’");
+    const focused = document.activeElement as HTMLButtonElement;
+    expect(focused.closest(".ag-replay-scrub")).toBeTruthy();
+    expect(root.querySelector(".ag-replay-scrub [role=status]")!.textContent).toBe("Rewind to here keeps turn 1 and sets aside 1 later turn; 1 file goes back.");
+    expect(calls).toEqual([]);
+    expect(files.get("src/a.ts")).toBe("v2");
+    await click(focused);
+    await settleUntil(() => files.get("src/a.ts") === "v1" && !!btn("Undo rewind"));
+    expect(calls).toEqual(["m2"]);
+    expect(userIds(c)).toEqual(["m1", "i1"]);
+  });
+
+  it("on the newest turn offers only the world view, and waits while a run goes", async () => {
+    const { c } = await setup(undefined, { runs: withFirstStep() });
+    await show(c);
+    await click(stepRow("Edit a.ts"));
+    expect(inEntry("Rewind to here")).toBeUndefined();
+    expect(entry()!.textContent).toContain("This is the newest turn, so there is nothing after it to rewind.");
+    await act(() => { c.set({ sessions: { ...c.state.sessions, conv_1: { conversationId: "conv_1", running: true, queue: [] } } }); });
+    await click(inEntry("See the world here"));
+    await settle();
+    expect(slider()).toBeNull();
+    expect(entry()!.querySelector('[role="alert"]')!.textContent).toBe("Wait for the run to finish first.");
+  });
+});
+
+describe("Replay: read the file now", () => {
+  const world = () => root.querySelector<HTMLElement>(".ag-replay-world");
+  const inWorld = (text: string) => [...(world()?.querySelectorAll("button") ?? [])].find((b) => b.textContent?.trim() === text);
+  const disk = () => world()?.querySelector<HTMLElement>(".ag-replay-world-disk [role=status]")?.textContent ?? "";
+
+  it("reads the file from disk on the press and says plainly when it differs from how the runs left it; it never writes", async () => {
+    const { c, files, writes } = await setup();
+    const reads: string[] = [];
+    const platform = (c as unknown as { platform: { invoke: (...a: unknown[]) => unknown } }).platform;
+    const real = platform.invoke.bind(platform);
+    platform.invoke = (action: unknown, ...rest: unknown[]) => { reads.push(String(action)); return real(action, ...rest); };
+    await show(c);
+    await click(btn("Replay"));
+    await settleUntil(() => !!inWorld("Read the file now"));
+    expect(world()!.textContent).toContain("Read the file now checks it on disk");
+    // Nothing is read until the press.
+    expect(reads).toEqual([]);
+    await click(inWorld("Read the file now"));
+    await settleUntil(() => disk() !== "");
+    expect(disk()).toMatch(/^On disk now: the same as the runs left it\. Read at /);
+    expect(inWorld("Show the difference on disk")).toBeUndefined();
+    // Someone edits the file outside the chat.
+    files.set("src/a.ts", "v2\nadded by hand");
+    await click(inWorld("Read it again"));
+    await settleUntil(() => disk().includes("changed"));
+    expect(disk()).toMatch(/^On disk now: changed since the runs left it: .*lines? added.*\. Read at /);
+    await click(inWorld("Show the difference on disk"));
+    const diff = world()!.querySelector<HTMLElement>('[role="group"][aria-label="src/a.ts: from how the runs left it to the disk now"]')!;
+    expect(diff.textContent).toContain("added by hand");
+    files.delete("src/a.ts");
+    await click(inWorld("Read it again"));
+    await settleUntil(() => disk().includes("not there"));
+    expect(disk()).toContain("On disk now: not there. The runs left it in place");
+    // Only reads ran, nothing was written, and the world's "now" is still how the runs left it.
+    expect(reads.length).toBe(3);
+    expect(reads.every((a) => a === "editor.read.v1")).toBe(true);
+    expect(writes).toEqual([]);
+    expect(world()!.querySelector(".ag-replay-world-file")!.textContent).toContain("the same as now");
+    expect(userIds(c)).toEqual(["m1", "i1", "m2", "i2"]);
+  });
+});
+
+describe("Replay: from a row of the run inspector's trace", () => {
+  const listed = (r: Run): Run => ({ ...r, segments: [...r.steps.map((st) => ({ type: "step" as const, stepId: st.id })), ...r.segments] });
+  const withFirstStep = () => [run("r1", [tool("m0", "model.x", { kind: "model", title: "Thinking", summary: "plan" }), tool("w0", "editor.write.v1", { title: "Make b.ts", risk: "write_local" })]), ...runs().slice(1)].map(listed);
+  const traceStep = (text: string) => [...root.querySelectorAll<HTMLButtonElement>(".trace button.trace-step")].find((b) => b.textContent?.includes(text));
+  const entry = () => root.querySelector<HTMLElement>(".trace .ag-replay-step");
+  const inEntry = (text: string) => [...(entry()?.querySelectorAll("button") ?? [])].find((b) => b.textContent?.trim() === text);
+  async function inspect(settings: Record<string, unknown> | undefined, runId: string) {
+    const env = await setup(settings, { runs: withFirstStep() });
+    const opened: unknown[] = [];
+    env.mini.ui.openView = ((spec: unknown) => { opened.push(spec); }) as never;
+    const { RunView } = await import("../src/ui/RunView");
+    await act(() => render(<RunView c={env.c} runId={runId} />, root));
+    await settleUntil(() => !!root.querySelector(".trace"));
+    return { ...env, opened };
+  }
+
+  it("off: trace rows are plain", async () => {
+    const { opened } = await inspect({}, "r1");
+    await settle();
+    expect(root.querySelector(".trace")).toBeTruthy();
+    expect(root.querySelector(".trace button")).toBeNull();
+    expect(opened).toEqual([]);
+  });
+
+  it("a tool step's row opens to See the world here and Rewind to here, which open the chat at that step and change nothing", async () => {
+    const { opened, files, writes, c } = await inspect(undefined, "r1");
+    await settleUntil(() => !!traceStep("editor.write"));
+    // The model's row is not a step of the world view.
+    expect(traceStep("model")).toBeUndefined();
+    const row = traceStep("editor.write")!;
+    expect(row.getAttribute("aria-expanded")).toBe("false");
+    await click(row);
+    expect(row.getAttribute("aria-expanded")).toBe("true");
+    expect(row.getAttribute("aria-controls")).toBe(entry()!.closest("[role=row]")!.id);
+    expect(entry()!.textContent).toContain("Opens the chat in Replay at turn 1.");
+    await click(inEntry("See the world here"));
+    await settleUntil(() => opened.length === 1);
+    expect(opened[0]).toEqual({ view: "main", slot: "full-page", params: { conversationId: "conv_1", replay: { runId: "r1", stepId: "w0" } } });
+    await click(inEntry("Rewind to here"));
+    await settleUntil(() => opened.length === 2);
+    expect(opened[1]).toEqual({ view: "main", slot: "full-page", params: { conversationId: "conv_1", replay: { runId: "r1", stepId: "w0", rewind: true } } });
+    expect(writes).toEqual([]);
+    expect(files.get("src/a.ts")).toBe("v2");
+    expect(userIds(c)).toEqual(["m1", "i1", "m2", "i2"]);
+  });
+
+  it("on the newest turn offers only the world view, and waits while a run of the chat goes", async () => {
+    const { opened, c } = await inspect(undefined, "r2");
+    await settleUntil(() => !!traceStep("editor.write"));
+    await click(traceStep("editor.write"));
+    expect(inEntry("Rewind to here")).toBeUndefined();
+    expect(entry()!.textContent).toContain("This is the newest turn, so there is nothing after it to rewind.");
+    // A run started in another view: the chat is read again on the press.
+    await c.store.saveConversation({ ...chat(), lastStatus: "running" }, { raw: true });
+    await click(inEntry("See the world here"));
+    await settleUntil(() => !!entry()?.querySelector('[role="alert"]'));
+    expect(entry()!.querySelector('[role="alert"]')!.textContent).toBe("Wait for the run to finish first.");
+    expect(opened).toEqual([]);
+  });
+
+  it("the chat view takes the hand-off: the scrubber at that step, Rewind focused but not pressed", async () => {
+    const { c, files } = await setup(undefined, { runs: withFirstStep() });
+    await show(c);
+    await act(() => { c.applyReplayParams({ conversationId: "conv_1", replay: { runId: "r1", stepId: "w0", rewind: true } }); });
+    await settleUntil(() => !!root.querySelector(".ag-replay-scrub") && document.activeElement?.textContent?.trim() === "Rewind to here");
+    expect(root.querySelector('.ag-replay-scrub [role="slider"]')!.getAttribute("aria-valuetext")).toBe("Turn 1 of 2: ‘Start the doc’");
+    await settleUntil(() => (root.querySelector("#ag-replay-world-h")?.textContent ?? "").includes("Make b.ts"));
+    expect(root.querySelector("#ag-replay-world-h")!.textContent).toBe("The world after “Make b.ts” in turn 1");
+    expect(files.get("src/a.ts")).toBe("v2");
+    expect(userIds(c)).toEqual(["m1", "i1", "m2", "i2"]);
+    // Another chat's hand-off, or a step not in this chat, opens nothing here.
+    await act(() => { c.applyReplayParams({ conversationId: "conv_other", replay: { runId: "r1", stepId: "w0" } }); });
+    expect(c.state.replayFocus).toBeUndefined();
+    await act(() => { c.applyReplayParams({ conversationId: "conv_1", replay: { runId: "r1", stepId: "m0" } }); });
+    expect(c.state.error).toBe("That step is no longer in this chat's turns, so Replay can't open at it.");
+    await act(() => { c.set({ error: undefined, sessions: { ...c.state.sessions, conv_1: { conversationId: "conv_1", running: true, queue: [] } } }); });
+    await act(() => { c.applyReplayParams({ conversationId: "conv_1", replay: { runId: "r1", stepId: "w0" } }); });
+    expect(c.state.error).toBe("Wait for the run to finish first.");
+  });
+});

@@ -252,6 +252,7 @@ fn notes_pkg(dir: &Path) -> PathBuf {
             {"id": "notes.list.v1", "title": "List notes", "sideEffect": "none", "handler": "worker"},
             {"id": "notes.purge.v1", "title": "Delete all notes", "input": {"type": "object", "properties": {"url": {"type": "string"}}}, "sideEffect": "destructive", "handler": "worker"},
             {"id": "notes.share.v1", "title": "Share a note", "input": {"type": "object", "properties": {"url": {"type": "string"}}}, "sideEffect": "external", "handler": "worker"},
+            {"id": "notes.sync.v1", "title": "Sync notes", "input": {"type": "object", "properties": {"url": {"type": "string"}}}, "sideEffect": "external", "handler": "worker"},
             {"id": "notes.focus.v1", "title": "Focus a note", "sideEffect": "none", "handler": "ui"}
         ],
         "capabilities": [
@@ -715,23 +716,35 @@ async fn agents_rules_modes_requests() {
     assert_eq!(st, 200);
     let (st, _) = t.post("/api/v1/actions/invoke", &t.shell, json!({ "action": "notes.purge.v1" })).await;
     assert_eq!(st, 403);
-    // allow_always creates a rule
+    // Share and delete never get a lasting yes from a decision (Trust: `lasting_needs_ledger`); the request stays open.
     let (_, r) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "notes.share.v1", "input": {} })).await;
     let rid = r["request"].as_str().unwrap().to_string();
-    t.post(&format!("/api/v1/requests/{rid}/decide"), &t.shell, json!({ "decision": "allow_always" })).await;
+    let (st, e) = t.post(&format!("/api/v1/requests/{rid}/decide"), &t.shell, json!({ "decision": "allow_always" })).await;
+    assert_eq!((st, e["error"]["detail"]["reason"].as_str()), (400, Some("lasting_needs_ledger")), "{e}");
     let (_, rules) = t.get("/api/v1/rules", &t.shell).await;
-    assert!(rules.as_array().unwrap().iter().any(|r| r["actionPattern"] == "notes.share.v1" && r["decision"] == "allow" && r["actorKind"] == "external"));
-    let (st, _) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "notes.share.v1", "input": {} })).await;
-    assert_eq!(st, 200);
-    // limits {where: "site"} narrows the allow_always rule to the request's site (S3)
-    let (st, r) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "notes.purge.v1", "input": { "url": "https://ok.example.net/a" } })).await;
+    assert!(!rules.as_array().unwrap().iter().any(|r| r["actionPattern"] == "notes.share.v1" && r["decision"] == "allow"));
+    // limits {where: "site"} narrows the allow_always rule to the request's site (S3), and the rule ends
+    let (st, r) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "notes.sync.v1", "input": { "url": "https://ok.example.net/a" } })).await;
     assert_eq!(st, 202, "{r}");
     let rid = r["request"].as_str().unwrap().to_string();
-    t.post(&format!("/api/v1/requests/{rid}/decide"), &t.shell, json!({ "decision": "allow_always", "limits": { "where": "site", "expiresInMs": 3600000 } })).await;
-    let (st, _) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "notes.purge.v1", "input": { "url": "https://ok.example.net/b" } })).await;
+    let (st, d) = t.post(&format!("/api/v1/requests/{rid}/decide"), &t.shell, json!({ "decision": "allow_always", "limits": { "where": "site", "expiresInMs": 3600000 } })).await;
+    assert_eq!(st, 200, "{d}");
+    let (st, _) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "notes.sync.v1", "input": { "url": "https://ok.example.net/b" } })).await;
     assert_eq!(st, 200);
-    let (st, _) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "notes.purge.v1", "input": { "url": "https://other.example.net/b" } })).await;
+    let (st, r) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "notes.sync.v1", "input": { "url": "https://other.example.net/b" } })).await;
     assert_eq!(st, 202);
+    // allow_always creates a rule, anywhere, that ends (30 days for a medium edit) and says where it came from
+    let rid = r["request"].as_str().unwrap().to_string();
+    let (st, d) = t.post(&format!("/api/v1/requests/{rid}/decide"), &t.shell, json!({ "decision": "allow_always" })).await;
+    assert_eq!(st, 200, "{d}");
+    let (_, rules) = t.get("/api/v1/rules", &t.shell).await;
+    let made = rules.as_array().unwrap().iter().find(|r| r["actionPattern"] == "notes.sync.v1" && r["where"] == "*").cloned().expect("a rule");
+    assert_eq!((made["decision"].as_str(), made["actorKind"].as_str(), made["kind"].as_str()), (Some("allow"), Some("external"), Some("edit")), "{made}");
+    assert_eq!(made["createdFrom"]["requestId"], rid.as_str());
+    let month = 30 * 86_400_000i64;
+    assert!((made["expiresAt"].as_i64().unwrap() - mini_contract::now_ms() - month).abs() < 60_000, "{made}");
+    let (st, _) = t.post("/api/v1/actions/invoke", &ext, json!({ "action": "notes.sync.v1", "input": { "url": "https://any.example.org/b" } })).await;
+    assert_eq!(st, 200);
     // rule editing
     let rule_id = rule["id"].as_str().unwrap();
     let (st, r) = call("PATCH", t.url(&format!("/api/v1/rules/{rule_id}")), Some(t.shell.clone()), Some(json!({ "decision": "deny" }))).await;
@@ -1872,8 +1885,9 @@ done
 }
 
 /// An ACP agent that asks before one of its own tool calls gets the person's answer, not a blanket
-/// `cancelled`: the question shows up as a Mini request, the agent is sent the option that matches the
-/// decision, "always allow" leaves no Mini rule behind, and a turn that is dropped withdraws its question.
+/// `cancelled`: the question shows up as a Mini request with a harness card, the agent is sent the option
+/// that matches the decision, "Allow for this conversation" is the agent's always and leaves no Mini rule
+/// behind, a high-risk call offers no lasting choice, and a turn that is dropped withdraws its question.
 #[cfg(unix)]
 #[tokio::test]
 async fn registered_runtime_asks_the_person_before_its_own_tool_call() {
@@ -1888,7 +1902,10 @@ while IFS= read -r frame; do
     *'"method":"initialize"'*) printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}' ;;
     *'"method":"session/new"'*) printf '%s\n' '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"s","models":{"currentModelId":"shared","availableModels":[{"modelId":"shared"}]}}}' ;;
     *'"method":"session/prompt"'*)
-      update '{"sessionUpdate":"tool_call","toolCallId":"c1","title":"Delete notes.txt","kind":"delete","status":"pending"}'
+      case "$frame" in
+        *'Delete my notes'*) update '{"sessionUpdate":"tool_call","toolCallId":"c1","title":"Delete notes.txt","kind":"delete","status":"pending"}' ;;
+        *) update '{"sessionUpdate":"tool_call","toolCallId":"c1","title":"Read notes.txt","kind":"read","status":"pending"}' ;;
+      esac
       printf '%s\n' '{"jsonrpc":"2.0","id":9,"method":"session/request_permission","params":{"sessionId":"s","toolCall":{"toolCallId":"c1"},"options":[{"optionId":"always","name":"Always","kind":"allow_always"},{"optionId":"once","name":"Yes","kind":"allow_once"},{"optionId":"no","name":"No","kind":"reject_once"}]}}' ;;
     *'"optionId":"once"'*) say once ;;
     *'"optionId":"always"'*) say always ;;
@@ -1907,18 +1924,20 @@ done
     let (status, row) = call("PATCH", t.url(&format!("/api/v1/models/acp/{id}")), Some(t.shell.clone()), Some(json!({"allowTurns":true}))).await;
     assert_eq!(status, 200, "{row}");
 
-    let turn = || async {
+    let (provider, host) = (&id, &t.host);
+    let turn_saying = move |said: &'static str| async move {
         let request = CapCall {
             actor: Actor::Agent { run_id: "run1".into(), app_id: "dev.mini.agent".into() },
             app_id: Some("dev.mini.agent".into()),
             context: Context { workspace:"local:test".into(), account: None, org: None, project: None },
             op:"complete".into(),
-            args: json!({"provider":id,"model":"shared","messages":[{"role":"user","content":"Tidy my notes"}]}),
-            constraints: Value::Null, env: t.host.env(),
+            args: json!({"provider":provider,"model":"shared","messages":[{"role":"user","content":said}]}),
+            constraints: Value::Null, env: host.env(),
         };
         let CapOutput::Stream(stream) = ModelCap::default().call(request).await.unwrap() else { panic!("expected a stream") };
         stream
     };
+    let turn = || turn_saying("Tidy my notes");
     let asked = || async {
         for _ in 0..400 {
             let (_, inbox) = t.get("/api/v1/requests?status=pending", &t.shell).await;
@@ -1930,19 +1949,41 @@ done
         panic!("the agent's question never reached the person");
     };
 
+    // A read: the agent's words fill What (marked as the agent's), and "Allow for this conversation" is its always.
     for (decision, sent) in [("allow_once", "once"), ("allow_task", "always"), ("allow_always", "always"), ("deny", "no")] {
         let stream = turn().await;
         let request = asked().await;
-        assert_eq!(request["summary"], "Agent wants to use its own tool: Delete notes.txt", "{request}");
-        assert_eq!((&request["kind"], &request["risk"], &request["task"]), (&json!("action"), &json!("high"), &json!("run1")), "{request}");
+        assert_eq!(request["summary"], "Agent wants to use its own tool: Read notes.txt", "{request}");
+        assert_eq!((&request["kind"], &request["risk"], &request["task"]), (&json!("action"), &json!("low"), &json!("run1")), "{request}");
         assert_eq!(request["detail"]["agentOffers"], json!(["Always", "Yes", "No"]));
         assert!(request.get("action").is_none() && request.get("capability").is_none(), "nothing of Mini's to allow: {request}");
+        let card = &request["detail"]["card"];
+        assert_eq!(card["who"], json!({"kind":"harness","name":"Agent","harness":"acp"}), "{card}");
+        assert_eq!((&card["what"]["text"], &card["what"]["source"]), (&json!("Read notes.txt"), &json!("agent")), "{card}");
+        assert_eq!(card["because"]["text"], "Agent says: \"Read notes.txt\"", "{card}");
+        let labels: Vec<&str> = card["offers"].as_array().unwrap().iter().map(|o| o["label"].as_str().unwrap()).collect();
+        assert_eq!(labels, ["Don't allow", "Allow once", "Allow for this conversation"], "no Always on a harness card: {card}");
+        assert_eq!(card["note"], "This agent keeps this choice itself. Mini can end it by ending the agent.", "{card}");
         let (status, decided) = t.post(&format!("/api/v1/requests/{}/decide", request["id"].as_str().unwrap()), &t.shell, json!({ "decision": decision })).await;
         assert_eq!(status, 200, "{decided}");
         let chunks: Vec<Value> = stream.collect().await;
         assert!(chunks.contains(&json!({"type":"text","text":sent})), "{decision} should reach the agent as `{sent}`: {chunks:?}");
         assert_eq!(chunks.last().unwrap()["stopReason"], "end_turn", "{chunks:?}");
     }
+    // A delete is high risk: only once or no, whatever the agent offers.
+    let stream = turn_saying("Delete my notes").await;
+    let request = asked().await;
+    assert_eq!(request["summary"], "Agent wants to use its own tool: Delete notes.txt", "{request}");
+    assert_eq!(request["risk"], "high", "{request}");
+    let rid = request["id"].as_str().unwrap().to_owned();
+    for decision in ["allow_task", "allow_always"] {
+        let (status, refused) = t.post(&format!("/api/v1/requests/{rid}/decide"), &t.shell, json!({ "decision": decision })).await;
+        assert_eq!((status, &refused["error"]["detail"]["reason"]), (400, &json!("task_yes_not_offered")), "{refused}");
+    }
+    let (status, decided) = t.post(&format!("/api/v1/requests/{rid}/decide"), &t.shell, json!({ "decision": "allow_once" })).await;
+    assert_eq!(status, 200, "{decided}");
+    let chunks: Vec<Value> = stream.collect().await;
+    assert!(chunks.contains(&json!({"type":"text","text":"once"})), "{chunks:?}");
     let (status, rules) = t.get("/api/v1/rules", &t.shell).await;
     assert_eq!((status, rules.as_array().map(Vec::len)), (200, Some(0)), "always allow is the agent's to keep, not a Mini rule: {rules}");
 

@@ -17,7 +17,7 @@ import { hostOf } from "./core/url";
 import { failAgentStep, setAgentStep } from "./live";
 import { takeNotes } from "./agentNotes";
 import { automationOf } from "./engines/registry";
-import { forgetOverlay, pointAt } from "./overlay";
+import { actionDone, forgetOverlay, holdGrab, pointAt } from "./overlay";
 import { assertNotBlocked, callOf, ensureLive, assertNotStopped, assertStillAllowed, mustBeDriving, pickTab, type TabInput } from "./agentGuard";
 import { engineOfTab, evalIn, onPageClosed, pages, settled, waitNextLoad, webviewIdOf } from "./pages";
 import { tabs } from "./state";
@@ -188,7 +188,7 @@ async function announce(t: Target, ref: string | undefined, verb: string) {
   const text = node ? `${verb} ${describeNode(node)}` : ref ? `${verb} element ${ref}` : verb;
   setAgentStep(t.tab.id, text);
   const visibleToPerson = pages.value[t.tab.id] && !pages.value[t.tab.id]!.loading;
-  await pointAt(t.wvId, { ref, label: node ? `${verb}: ${node.name || node.role}` : verb, cursor: centerOf(node?.bounds) });
+  await pointAt(t.wvId, { ref, label: node ? `${verb}: ${node.name || node.role}` : verb, cursor: centerOf(node?.bounds), box: node?.bounds });
   if (tuning.overlayLeadMs > 0 && visibleToPerson) await sleep(tuning.overlayLeadMs);
   return node;
 }
@@ -200,8 +200,11 @@ const withNotes = <T extends object>(t: Target, out: T): T & { notes?: string[] 
 
 /** The step failed: say so in the control bar, then pass the error on. */
 async function step<T>(t: Target | undefined, fn: () => Promise<T>): Promise<T> {
+  // Visible hands (Labs): the person's press target on the cursor is down while the agent acts, and back up after.
+  await holdGrab(t?.wvId);
   try { return await fn(); }
   catch (e) { if (t) failAgentStep(t.tab.id, (e as Error).message); throw e; }
+  finally { void actionDone(t?.wvId); }
 }
 
 // ---------------------------------------------------------------- shared output pieces

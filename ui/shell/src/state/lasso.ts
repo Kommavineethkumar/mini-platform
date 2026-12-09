@@ -10,7 +10,7 @@ import {
   type LassoAction, type LassoContext, type LassoPrefs,
 } from "./lassoActions";
 import { openUrl } from "./openUrl";
-import { appById, eventTaps, readSetting, toast } from "./store";
+import { appById, eventTaps, readSetting, failToast, toast } from "./store";
 
 export interface Box { x: number; y: number; w: number; h: number }
 
@@ -43,7 +43,7 @@ export function wireLassoPrefs(): void {
 export async function saveLassoPrefs(p: LassoPrefs): Promise<void> {
   const before = lassoPrefs.peek();
   lassoPrefs.value = p;
-  try { await api.saveCoreSettings({ [LASSO_KEY]: serializePrefs(p) }); } catch (e) { lassoPrefs.value = before; toast(explain(e), { icon: "warn" }); }
+  try { await api.saveCoreSettings({ [LASSO_KEY]: serializePrefs(p) }); } catch (e) { lassoPrefs.value = before; failToast(e); }
 }
 
 // ---------------------------------------------------------------- selection
@@ -52,6 +52,8 @@ export interface LassoSelection {
   app: string; appName?: string; kind: "text" | "image"; text: string; image?: { mediaType: string; data: string };
   /** Shell viewport, CSS pixels. */
   rect: Box; url?: string; title?: string;
+  /** The pane (layout item id) the selection was made in, when the shell knows it: a send records it as the seam's source (Living seams). */
+  item?: string;
 }
 
 export const lassoSelection = signal<LassoSelection | null>(null);
@@ -60,9 +62,9 @@ export const lassoImmediate = signal(false);
 /** True while the panel itself holds focus (the panel reports it); see `holdsLasso`. */
 export const lassoPanelFocused = signal(false);
 
-/** The same thing selected in the same app: only where it sits (or the page's title) may differ. */
+/** The same thing selected in the same app and pane: only where it sits (or the page's title) may differ. */
 const sameContent = (a: LassoSelection | null, b: LassoSelection): boolean =>
-  !!a && a.app === b.app && a.kind === b.kind && a.text === b.text && a.image?.data === b.image?.data;
+  !!a && a.app === b.app && a.item === b.item && a.kind === b.kind && a.text === b.text && a.image?.data === b.image?.data;
 
 export function setLassoSelection(sel: LassoSelection | null): void {
   const prev = lassoSelection.peek();
@@ -155,7 +157,7 @@ export interface LassoDeps {
   toast(text: string, opts?: { icon?: string }): void;
   openUrl(url: string): boolean;
   /** Deliver an intent as the app the selection came from (frame/IntentChooser.tsx: handlers, remembered choice, approvals). */
-  sendIntent(from: string, intent: string, data: Record<string, unknown>, handler?: string): Promise<{ ok: boolean }>;
+  sendIntent(from: string, intent: string, data: Record<string, unknown>, handler?: string, fromItem?: string): Promise<{ ok: boolean }>;
   invoke(r: InvokeRequest): Promise<InvokeResponse>;
   agentInstalled(): boolean;
   /** How long an answer in the panel may take, ms. */
@@ -166,7 +168,7 @@ export const realDeps: LassoDeps = {
   copy: (text) => navigator.clipboard.writeText(text),
   toast: (text, opts) => { toast(text, opts); },
   openUrl: (url) => openUrl(url),
-  sendIntent: (from, intent, data, handler) => sendIntent(from, intent, data, false, handler),
+  sendIntent: (from, intent, data, handler, fromItem) => sendIntent(from, intent, data, false, handler, fromItem),
   invoke: (r) => api.invoke(r),
   agentInstalled: () => !!appById.value.get(AGENT_APP)?.enabled,
   timeoutMs: 120_000,
@@ -208,7 +210,7 @@ export async function runLasso(what: LassoAction | { typed: string }, d: LassoDe
     if (run?.kind === "intent") {
       show({ status: "running", label });
       const data: Record<string, unknown> = { text: sel.text, title: noteTitle(sel), ...(sel.url ? { url: sel.url } : {}) };
-      await d.sendIntent(sel.app, run.intent, data, run.handler);
+      await (sel.item ? d.sendIntent(sel.app, run.intent, data, run.handler, sel.item) : d.sendIntent(sel.app, run.intent, data, run.handler));
       finish();
       return;
     }
@@ -229,7 +231,7 @@ export async function runLasso(what: LassoAction | { typed: string }, d: LassoDe
     if (mode === "agent") {
       show({ status: "running", label });
       const attach = sel.image ? { attachments: [{ kind: "image", title: "Selected region", mediaType: sel.image.mediaType, data: sel.image.data }] } : {};
-      await d.sendIntent(sel.app, "ask.agent", { prompt, ...attach });
+      await (sel.item ? d.sendIntent(sel.app, "ask.agent", { prompt, ...attach }, undefined, sel.item) : d.sendIntent(sel.app, "ask.agent", { prompt, ...attach }));
       finish();
       return;
     }

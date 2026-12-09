@@ -1,6 +1,6 @@
 // The Look panel (docs/design/quick-style/DESIGN.md): ⌘⇧L (Ctrl+Shift+L) anywhere in Mini opens a glass HUD under the top band's
 // right side (a bottom sheet in a narrow window) with live controls for the whole of Mini: Looks (named bundles), theme,
-// accent, density, text size, motion, a strip of switches, the sidebar, the pane arrangement and saved layouts, and a footer
+// accent, density, text size, (with the Materials lab) a tray of material swatches, motion, a strip of switches, the sidebar, the pane arrangement and saved layouts, and a footer
 // to the layout editor and Settings. Every control writes the same signal Settings › Appearance does; nothing waits for Apply.
 //
 // It is shell chrome: drawn in the kit's overlay root (never inside a layout-editor region, untouched by layout overrides),
@@ -19,11 +19,11 @@ import {
 } from "../state/appearance";
 import { activeLook, allLooks, applyLookById, chooseMotion, resetAppearance, saveCurrentLook, textSizePref } from "../state/looks";
 import {
-  isRuntimeWindow, layout, maxPanes, motionPref, openCore, replaceLayout, resolvedTheme, setSidebarTint, setSidebarTransparency, setTheme, sidebarCollapsed, sidebarHidden, sidebarTint,
+  isRuntimeWindow, layout, maxPanes, motionPref, openCore, replaceLayout, resolvedTheme, setSidebarTint, setSidebarTransparency, sidebarCollapsed, sidebarHidden, sidebarTint,
   sidebarTransparency, themePref, type ThemePref,
 } from "../state/store";
 import { setSidebarLayout, sidebarLayout } from "../state/sidebar";
-import { LAYOUTS, type SidebarLayout } from "../state/sidebarModel";
+import { LAB_LAYOUTS, LAYOUTS, type SidebarLayout } from "../state/sidebarModel";
 import type { SidebarTint } from "../state/sidebarTint";
 import { columns, swapColumns, type Mode } from "../state/layout";
 import { ARRANGEMENT_PRESETS, activeArrangement, applyArrangement, applySavedLayout, isLayoutActive, layoutHint, savedLayouts } from "../state/savedLayouts";
@@ -31,8 +31,11 @@ import { openOnStage } from "../state/stageMode";
 import { layoutMode } from "../state/layoutModeModel";
 import { hasSavedEdits, revertToOriginal, saved as layoutEditSaved, startEdit } from "../state/layoutEdit";
 import { announce } from "../state/announce";
+import { switchTheme } from "../state/themeWipeShell";
 import { AutoLookSection } from "./AutoLook";
 import { ThisAppSection } from "./ThisAppLook";
+import { MaterialSection } from "./MaterialTray";
+import { labMaterials } from "../state/labSignals";
 
 const THEMES: { value: ThemePref; label: string }[] = [{ value: "light", label: "Light" }, { value: "dark", label: "Dark" }, { value: "system", label: "System" }];
 const TINTS: { value: SidebarTint; label: string; color: string }[] = [
@@ -236,7 +239,7 @@ export function QuickStylePanel() {
   const vibrantMac = document.documentElement.classList.contains("mini-vibrant") && document.documentElement.classList.contains("mini-macos");
   const transparency = sidebarTransparency.value ?? 100;
   const collapsed = sidebarCollapsed.value || sidebarHidden.value;
-  const sbItems = [...SIDEBAR_LAYOUTS, ...(SIDEBAR_LAYOUTS.includes(sidebarLayout.value) ? [] : [sidebarLayout.value])].map((id) => ({ value: id, label: id === "thread" ? "Classic" : LAYOUTS.find((x) => x.id === id)?.label ?? id }));
+  const sbItems = [...SIDEBAR_LAYOUTS, ...(SIDEBAR_LAYOUTS.includes(sidebarLayout.value) ? [] : [sidebarLayout.value])].map((id) => ({ value: id, label: id === "thread" ? "Classic" : [...LAYOUTS, ...LAB_LAYOUTS].find((x) => x.id === id)?.label ?? id }));
   const canRevert = layoutEditSaved.value.enabled && hasSavedEdits.value;
   const coarse = document.documentElement.getAttribute("data-pointer") === "coarse";
   const editLayout = () => { closeQuickStyle(); setTimeout(startEdit, 0); }; // after focus is back where it was: edit mode returns it there
@@ -253,8 +256,10 @@ export function QuickStylePanel() {
         <div class="qs-body">
           <LooksRow />
 
+          {labMaterials.value && <MaterialSection />}
+
           <Section title="Theme" id="theme">
-            <RadioRow<ThemePref> class="qs-theme" label="Theme" value={themePref.value} items={THEMES} onChange={setTheme}
+            <RadioRow<ThemePref> class="qs-theme" label="Theme" value={themePref.value} items={THEMES} onChange={switchTheme}
               render={(it) => <><ThemeWire theme={it.value} /><span class="qs-cap">{it.label}</span></>} />
           </Section>
 

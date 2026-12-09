@@ -113,7 +113,7 @@ it.skipIf(!process.env.MINI_SCHED_PORTAL)("preserves a teammate's series at the 
       await vi.waitFor(() => expect(root.querySelector(".event-form")).toBeNull());
       const local = await openPersonal();
       const freshPeer = await createCollabRoom<ScheduleEvent, never>(
-        host(peerToken!, env.MINI_SCHED_PEER_ID!, false), SCHEDULE_ROOM, { validate: validEvent, presenceMs: 0 },
+        host(peerToken ?? "", env.MINI_SCHED_PEER_ID ?? "", false), SCHEDULE_ROOM, { validate: validEvent, presenceMs: 0 },
       );
       try {
         expect(local.entries().map(entry => entry.value.title)).toEqual(["Private fixture event"]);

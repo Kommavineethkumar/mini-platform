@@ -506,6 +506,11 @@ pub struct AgentRequest {
     pub note: Option<String>,
     pub created_at: i64,
     pub expires_at: i64,
+    /// What an `allowed` decision covers on the person's Mac (TRUST-SPEC.md 5.11, row 12): `once` (this one request) or
+    /// `task` (the rest of the task the request belongs to, where the Mac's card offered a task yes). `None` for a request
+    /// decided before the Portal kept this, which the Mac reads as once. An admin's decision never makes a lasting rule (T7).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub allowed_for: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

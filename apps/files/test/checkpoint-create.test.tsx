@@ -54,7 +54,9 @@ it("stores one exact worker checkpoint and does not reopen Rewind over a differe
     expect(root.querySelector(".checkpoint-list")?.textContent).not.toContain("first.txt");
     const saved = (await all()).checkpoints;
     expect(saved.map(row => row.path).sort()).toEqual(["first.txt", "second.txt"]);
-    expect(store.get(saved.find(row => row.path === "second.txt")!.contentKey)).toBe("Original second");
+    const second = saved.find(row => row.path === "second.txt");
+    if (!second) throw new Error("no second.txt in the checkpoint");
+    expect(store.get(second.contentKey)).toBe("Original second");
     expect([...files.values()].map(file => file.content)).toEqual(["Original first", "Original second"]);
     expect(calls.filter(call => call.capability === "host.fs").map(call => call.op).every(op => op === "stat" || op === "read")).toBe(true);
   } finally {

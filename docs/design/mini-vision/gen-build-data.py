@@ -16,7 +16,10 @@ from collections import Counter, OrderedDict
 HERE = os.path.dirname(os.path.abspath(__file__))
 GAP = os.path.normpath(os.path.join(HERE, '..', 'mini-vision-gap'))
 BRANCH = 'claude/project-thread-95n8c5'
-BUILDING = 'Being built on branch %s (TypeScript side)' % BRANCH
+LABS_BRANCH = 'claude/project-thread-ho08o6'
+BUILDING = ('Merged to main (PR 7, from branch %s): shipped on the TypeScript side, opt-in. '
+            'The Rust host half of Trust is being built separately on its own branch.' % BRANCH)
+LABS = 'Built behind Labs on %s (first step)' % LABS_BRANCH
 
 # --------------------------------------------------------------------------
 # Flows
@@ -304,10 +307,12 @@ def concept_gap(c):
 
 FIRST = [
     dict(n='Rooms, with Kin', href='rooms-spec.html', cost='M', building=True,
+         status='Merged to main (PR 7, from branch %s): shipped on the TypeScript side, opt-in; see ROOMS-BUILT.md' % BRANCH,
          spec='ROOMS-SPEC.md (13 PR-sized steps)', flows=['TAB-18'],
          ev=[('missing', 'Rooms: 0 of 26 spec requirements are covered by Rooms code; 7 have building blocks the spec reuses.', 'shell-sidebar.md §11'),
              ('missing', 'Screen 02, Rooms and Kin: no rooms module, no Miniature, no kinOf, no Hallway.', 'shell-sidebar.md §8')]),
     dict(n='One approval card + Trust ledger, with Earned leash', href='trust-spec.html', cost='M', building=True,
+         status='Merged to main (PR 7, from branch %s): shipped on the TypeScript side, opt-in; see TRUST-BUILT.md. The Rust host half of Trust is being built separately on its own branch' % BRANCH,
          spec='TRUST-SPEC.md (15 PR-sized steps)', flows=['AGT-13', 'AGT-15', 'AGT-16', 'AGT-54', 'AGT-59'],
          ev=[('partial', 'The card exists as RequestCard and the Requests page, without the four cells What / Where / Cost / Undo.', 'agent-trust.md §8'),
              ('partial', 'Rules carry expiresAt in the host, but there is no ledger view of uses, last use or source, and no Strike.', 'agent-trust.md §8'),
@@ -330,53 +335,65 @@ QUEUE = [
          spec='moonshots.html#stain; CRITIQUE.md §8.2',
          ev=[('missing', 'Screen 09: no origin tag on data; the agent has only a per-turn tainted boolean that picks a memory scope.', 'browse.md §8'),
              ('missing', 'No stain on values, no wash with a contact, no Vouch step.', 'agent-trust.md §8 (name-only)')],
-         pr='Carry an origin on values: strings the browser wraps as untrusted (apps/browser/src/core/injection.ts) keep a tag through the agent guard (apps/agent/src/core/guard.ts) onto tool arguments, and a call that would send one raises a "stained" flag on the request. Tests only; the hatching on the approval card (being built) comes next.'),
+         pr='Carry an origin on values: strings the browser wraps as untrusted (apps/browser/src/core/injection.ts) keep a tag through the agent guard (apps/agent/src/core/guard.ts) onto tool arguments, and a call that would send one raises a "stained" flag on the request. Tests only; the hatching on the approval card (merged) comes next.',
+         built=LABS + "agent-side origin tracking (apps/agent/src/core/stain.ts) flags calls that send page text out of Mini, and since round five the flag travels on actions.invoke to the host, which always asks; the approval card shows the host's stain line with only Allow once and Don't allow. Round eight feeds the wash a team workspace's own address and members, and remembers approved clean recipients on the device with Forget. Round seven added wash and Vouch on the Agent's own request card: an exact-match washable value (an approved earlier recipient, a value from the person's own message) can be washed or vouched for by the person's press, which changes what the card says and never the host's ask. Round twelve keeps those presses on this device for a day, for the same run only, with Take back in the memory sheet. Off by default: the shell's card can't show a wash until the host carries it, and a routine that quotes a page would stop on every run."),
     dict(n='Kin: pull a thread', href='sidebar.html#kin', S=4, U=4, F=3, top=3, size='M',
-         spec='ROOMS-SPEC.md §3.8, open question 11', after='Rooms (being built)', flows=['TAB-18'],
+         spec='ROOMS-SPEC.md §3.8, open question 11', after='Rooms (merged)', flows=['TAB-18'],
          ev=[('missing', 'SbEntry has no kin field and no app publishes one; needs a contract change in packages/types.', 'shell-sidebar.md §11 (3.8)')],
-         pr='Add an optional from: KinLink[] to SbEntry in packages/types and have the Browser publish "opened" from a tab\'s opener (the default in DECISIONS.md R11), with a contract test. "Show kin" in the sidebar is the next PR.'),
+         pr='Add an optional from: KinLink[] to SbEntry in packages/types and have the Browser publish "opened" from a tab\'s opener (the default in DECISIONS.md R11), with a contract test. "Show kin" in the sidebar is the next PR.',
+         built=LABS + ': from: KinLink[] on sidebar entries (sdk/types/sidebar.ts, contract cases in sdk/js/contract/sidebar-kin.cases.json); the Browser publishes "opened" from a tab\'s opener, and Rooms shows the kin mark and "Show kin". The Rust host keeps from since Trust PR 14 and runs the same shared cases, so the links reach the shell and survive a reload; "Show kin" now pulls the whole thread (the chain a tab was opened from and what was opened from it), and since round nine an open Browser relative on the thread has "Open beside", which puts it and the row in two panes with Undo, and the miniature rings panes showing a relative. Round twelve adds found links from the Agent\'s runs and cites links between pinned notes, both checked by the host; found rows show only with the switch on; round seventeen adds real sources from hand-offs (a Browser download opened in the Reader names its tab, an Agent diff or file opened in the Editor names the chat, stamped by the shell so an app can name only itself), and the Editor and Reader publish opened from them on pinned items. On by default since round five: nothing waits on the host and it changes no permissions. Flow TAB-18 keeps its reported status.'),
     dict(n='Change it by pointing', href='settings.html#point', S=4, U=4, F=3, top=4, size='L',
          spec='settings.html#point; settings-looks.md §7 slice 10',
          ev=[('missing', 'Shape by pointing: Missing; the layout editor\'s Inspector is numeric geometry.', 'settings-looks.md §5')],
-         pr='A part registry: each region in ui/shell/src/frame/layoutEdit/shellRegions.ts names the settings ids that style it, with a test that every id resolves in Settings search. The pointing overlay reads it in the next PR.'),
+         pr='A part registry: each region in ui/shell/src/frame/layoutEdit/shellRegions.ts names the settings ids that style it, with a test that every id resolves in Settings search. The pointing overlay reads it in the next PR.',
+         built=LABS + ': the part registry (ui/shell/src/frame/layoutEdit/partRegistry.ts, with a test that every id resolves in Settings search) and the pointing overlay, opened from the palette command "Change it by pointing". Round seven opens a small panel by the pointed part with its plain settings as live controls (same setters as Settings) and Undo, and round ten opens it with ⌘, over a part or a two-finger long press on touch, leaving ⌘, as Settings everywhere else. Round thirteen reaches parts inside an app frame: an app that names its parts (Notes first) answers where the pointer is, and the panel opens that app\'s settings at the matching row; round fourteen reaches those parts with Tab and the arrows and names parts in the Editor and the Browser; round fifteen names parts in the Agent (message box, conversation, run details, tasks, stream) and Canvas (comments, inspect), and round seventeen the Terminal screen (Font size), each opening a setting that already exists; Files and the Reader have no settings to point at yet. On by default since round three.'),
     dict(n='Earned leash', href='agent.html#probation', S=4, U=4, F=3, top=5, size='M',
-         spec='TRUST-SPEC.md §6.12, steps 9b and 9c', after='the Trust ledger (being built)', flows=['AGT-12', 'AGT-15'],
+         spec='TRUST-SPEC.md §6.12, steps 9b and 9c', after='the Trust ledger (merged on the TypeScript side; the Rust host half is being built)', flows=['AGT-12', 'AGT-15'],
          ev=[('missing', 'None found: no clean-use counter, rewind-aware reset, proposal card or ceilings.', 'agent-trust.md §8')],
-         pr='The pure half of TRUST-SPEC step 9b on the TypeScript side: leashProposal and maxLeash in ui/shell/src/state/trustModel.ts with the spec\'s table (streak 2 gives none, 3 gives level 2, send and delete never pass 2, pay and install never propose).'),
+         pr='The pure half of TRUST-SPEC step 9b on the TypeScript side: leashProposal and maxLeash in ui/shell/src/state/trustModel.ts with the spec\'s table (streak 2 gives none, 3 gives level 2, send and delete never pass 2, pay and install never propose).',
+         built=LABS + ': the pure model in ui/shell/src/state/leash.ts (streak per kind and place, maxLeash read off the Trust matrix, leashProposal, accept, decline and rewind) and the proposal card frame/LeashProposal.tsx. Kept out of trustModel.ts because the Trust branch is changing it. The Trust lane has since wired it: the host offers proposals behind the Labs switch Earned leash (labs.leash), the Trust ledger shows them in a leash strip, and pane headers show the leash mark (Trust PRs 34 and 64).'),
     dict(n='Visible hands: grab to steer', href='agent.html#hands', S=4, U=4, F=3, top=2, size='M',
          spec='agent.html#hands; screen 05', flows=['AGT-68', 'AGT-09'],
          ev=[('partial', 'Browser only: an agent cursor, highlight and label, and a control bar with Pause and Take over. No named cursor per agent, no trail, no grab to take over.', 'agent-trust.md §8 (read)')],
-         pr='Grab to pause: a press on the agent cursor in apps/browser/src/overlay.ts pauses the run through the existing ControlBar pause, and the cursor keeps a short trail of its last three targets (none under reduced motion).'),
+         pr='Grab to pause: a press on the agent cursor in apps/browser/src/overlay.ts pauses the run through the existing ControlBar pause, and the cursor keeps a short trail of its last three targets (none under reduced motion).',
+         built=LABS + ': grab to pause and a trail of the last three targets, in the Browser for off-screen engine pages (the Chromium pack). Native pages need engine-side overlay work in crates/.'),
     dict(n='Passing paper: lend, give, copy', href='frontier.html#passing-paper', S=4, U=4, F=2, top=6, size='L',
-         spec='frontier.html#passing-paper; screen 92', after='Rooms and the approval card (being built)',
+         spec='frontier.html#passing-paper; screen 92', after='Rooms and the approval card (merged)',
          ev=[('missing', 'Screen 92: no symbols for it anywhere in ui/shell, ui/kit or apps.', 'portal.md §2b')],
-         pr='Pure model: a pane-share record {mode lend | give | copy, holder, canEdit, revokedAt} and a "What crossed" log entry in ui/shell/src/state, with tests that revoking ends a lend and never touches a copy. No network yet.'),
+         pr='Pure model: a pane-share record {mode lend | give | copy, holder, canEdit, revokedAt} and a "What crossed" log entry in ui/shell/src/state, with tests that revoking ends a lend and never touches a copy. No network yet.',
+         built=LABS + ': the model and a local store (ui/shell/src/state/passingPaper.ts), "Pass this pane…" and "What crossed" in a pane\'s View options, with Lend / Give / Copy and End lend. Round eight makes a pass to another Room on this device real: Lend shows the pane there view-only (or editable) with a band and Give it back, End lend takes it back at once, Give moves it with Undo, Copy adds an unlinked pane. Round ten adds the owner\'s dashed Lent to strip, Ask for it back (the holder answers with their own press), and lends to a window in no Room. Round twelve gives or copies to such a window too, keeps a lend across a tab\'s reload and lets a pass that hasn\'t opened be called off. Round fourteen makes Copy ask the app for a real duplicate (Notes first), and round fifteen adds the Editor (a "name copy" file beside the original, never overwriting) and Canvas (a board kept only on this device); round sixteen adds the Browser (the page again in a new tab of its own, never for mail, sign-in, bank, payment or health pages), and round seventeen the Agent (a new chat with the thread so far, with no run started and no lasting yes, approvals or goal carried over). To a person it is still a preview: nothing leaves the device.'),
     dict(n='Customs: a wall for what it remembers', href='moonshots.html#customs', S=4, U=4, F=2, top=7, size='L',
-         spec='moonshots.html#customs; CRITIQUE.md §8.1', after='Rooms (being built)',
+         spec='moonshots.html#customs; CRITIQUE.md §8.1', after='Rooms (merged)',
          ev=[('missing', 'No report searched for Customs; it stands on Rooms, which have 0 of 26 requirements shipped.', 'shell-sidebar.md §11; CRITIQUE.md §8.1')],
-         pr='Tag each agent memory write with the room it was made in (apps/agent/src/core/memory) so a later run can be limited to one room; no wall yet, only the tag and a test that a run in room A cannot read room B\'s tagged items.'),
+         pr='Tag each agent memory write with the room it was made in (apps/agent/src/core/memory) so a later run can be limited to one room; no wall yet, only the tag and a test that a run in room A cannot read room B\'s tagged items.',
+         built=LABS + 'Agent notes carry the room they were written in, a run in a room reads only shared notes and its own room\'s, and the shell tells only the Agent its room through a room bridge message (CONTRACT §5). Round four adds the wall: when another room\'s note would answer better, the run gets a customs note naming that room and never the content, and the step shows "Bring it into this room", which only the person can press and which copies that one note. Round seven makes the crossing real: the Agent asks the shell with room.ask, the shell shows its own card, and only the person\'s press switches Room and leaves the question as an unsent draft there. Round six added "Ask in <room> instead", a short note with the question to edit and copy into that room; it moves nothing, because no bridge call lets an app switch Room. Round eleven walls tool results too: a result read in one Room is kept there, and a run in another Room gets a customs note instead unless the person presses Bring them into this room. Round thirteen walls the assistant\'s own replies the same way and adds Send them back, with Undo. Round fifteen puts the stop rule on a table of 23 tested questions: it now compares how much of the question each note holds (a 0.15 margin and at least two shared words), and a test shows no word of the other Room reaches the model. Round sixteen matches words across their forms for Customs only ("renewal" and "renews", "payment" and "paid"), leaving everyday memory search on its plain stem, with 34 table rows. Off by default: not checked in a running Mini.'),
     dict(n='What it can touch', href='portal.html#touch', S=3, U=5, F=4, top=8, size='M', first=5,
          spec='portal.html#touch; screens 14 and 47', flows=['LIB-03', 'LIB-04', 'LIB-05', 'LIB-09', 'BLD-02'],
          ev=[('partial', 'capabilityInfo gives one sentence per capability, shown as a list: no lit map, no press-to-revoke, no new access lit on update.', 'portal.md §2b')],
-         pr='A CapabilityMap component over ui/shell/src/pages/common/capabilities.ts (lit tiles, amber for sensitive, each tile also a sentence for screen readers), shown in InstallFlow\'s permission review in place of the list.'),
+         pr='A CapabilityMap component over ui/shell/src/pages/common/capabilities.ts (lit tiles, amber for sensitive, each tile also a sentence for screen readers), shown in InstallFlow\'s permission review in place of the list.',
+         built=LABS + "CapabilityMap in the install, update and incoming reviews, and press-to-revoke on an app's Library page; since round five a revoke of a grant made from a request can be undone for 10 seconds (install grants have no re-grant path, and the tile says so), and lit tiles show when an agent last used them. Round eleven adds an In plain words list beside the map and a compact two-column form. Round nine tells an update's new access from wider access and what it no longer asks for, offers Keep current, Update without new access or Accept and update, and ends an install on a ready screen; a package from a file says its publisher is not verified. On by default."),
     dict(n='The bar knows the pane', href='command.html#bar', S=3, U=5, F=3, top=10, size='L', first=3,
          spec='command.html#bar; start-command.md §7 item 18',
          flows=['SRC-01', 'SRC-02', 'SRC-05', 'SRC-06', 'SRC-15', 'SRC-16', 'SRC-17', 'SRC-18'],
          ev=[('partial', 'Screen 07: the palette is centred in the window, not anchored to the pane; no previews.', 'start-command.md §3')],
-         pr='Anchor ⌘K to the focused pane: Palette.tsx reads the focused pane\'s rect from Panes.tsx, opens over it and lists that app\'s own verbs first. Previews of a verb\'s result are the next PR.'),
+         pr='Anchor ⌘K to the focused pane: Palette.tsx reads the focused pane\'s rect from Panes.tsx, opens over it and lists that app\'s own verbs first. Previews of a verb\'s result are the next PR.',
+         built=LABS + '⌘K opens over the focused pane (panes 420px wide or more) with a tab pointing at it, and the app\'s own commands lead under "In <app>" with a small boost while typing. Round four adds previews for the shell\'s own layout commands: a ghost outline of where the pane will go, drawn over the panes; nothing changes until Return. Since round six an app\'s action can declare a preview (sdk/types/actionPreview.ts, CONTRACT "Action previews"), shown under its row; Notes declares three, but the Rust host drops the field until crates\' manifest types carry it. Round eleven dims only the other panes, moves the bar to the next pane with Tab and opens it for the whole window with ⇧⌘K. Round nine adds the window bar\'s remaining search flows: ⌘1 to ⌘9 run a numbered row, a web search when nothing in Mini matches, a confirm step for actions that send data out or delete, pins, selected text as a chip, and opening an app from the launcher strip brings the workspace back. On by default since round three.'),
     dict(n='Ask from where it asked', href='browse.html#ask-where', S=3, U=5, F=3, top=None, size='S',
          spec='browse.html#ask-where; browse.md §12 item 9', flows=['BRW-12', 'BRW-15'],
          ev=[('partial', 'Screen 10: a permission bar with Allow / Block and a remember box, not anchored to the asking element.', 'browse.md screens')],
-         pr='Three answers in apps/browser/src/ui/Prompts.tsx: PermissionBar offers Allow once, Allow for this task and Don\'t allow in place of Allow / Block plus a remember box, drawn under the address it came from.'),
+         pr='Three answers in apps/browser/src/ui/Prompts.tsx: PermissionBar offers Allow once, Allow for this task and Don\'t allow in place of Allow / Block plus a remember box, drawn under the address it came from.',
+         built=LABS + "PermissionBar becomes a card under the address with Allow once, Allow for this task and Don't allow; it names an embedded frame from another site that asked, waits 600 ms before allowing, and a task yes covers exactly the permissions asked. Round nine points the card at the frame or control that asked, when the page can say so, outlines it on the page, leaves a small mark per permission in the address, and site information can turn a task yes into a lasting allow. Round thirteen marks a background tab or pane whose card is waiting, naming the site, and keeps the outline on the page\'s own button for as long as the request waits; round fourteen leaves a quiet mark on that button after a yes, for as long as the yes lasts. Off by default: it needs a check in a running Mini."),
     dict(n='Replay', href='agent.html#replay', S=3, U=5, F=3, top=None, size='M',
          spec='agent.html#replay; screen 65', flows=['AGT-22', 'AGT-08', 'AGT-24'],
          ev=[('partial', 'RewindScrubber exists in the kit (used by Notes) and the agent has per-run file rewind; no scrubber over runs, no "world at this step".', 'agent-trust.md §8')],
-         pr='A turn picker: "Rewind to here" on a message in apps/agent/src/ui/Chat.tsx, using the per-run file rewind in core/rewind-files.ts, with an "Undo rewind" toast.'),
+         pr='A turn picker: "Rewind to here" on a message in apps/agent/src/ui/Chat.tsx, using the per-run file rewind in core/rewind-files.ts, with an "Undo rewind" toast.',
+         built=LABS + 'a turn picker: "Rewind to here" on a message checks what it will take back (later messages, file changes from their kept checkpoints, and a "Can\'t be taken back" list for sends and web steps), sets the later turns aside as a branch, reverts files through the existing checked restore, and offers "Undo rewind" until the next message. Round six adds a scrubber over the turns that shows what rewinding to each point would take back before you choose, and round eight shows the world at a step there: files as they were then, with a diff to now, read only. Round ten opens either from a step in the run view and keeps Undo across a reload until the next message. Round twelve opens them from a step of the run inspector\'s trace too, and adds Read the file now, which checks a file on disk against how the chat left it. Off by default: it changes files and has not been tried in a running Mini.'),
     dict(n='Pre-mended', href='settings.html#premended', S=3, U=4, F=3, top=None, size='M', first=4,
          spec='settings.html#premended; settings-looks.md §7 slice 2',
          flows=['STA-02', 'STA-03', 'STA-05', 'STA-07', 'STA-10', 'STA-11', 'STA-12', 'STA-14', 'STA-16', 'STA-17', 'STA-18', 'STA-20'],
          ev=[('missing', 'No three-part error card in ui/kit; nothing stages a fix.', 'settings-looks.md §3')],
-         pr='A three-part ErrorCard in ui/kit (What happened, What is safe, One thing to do) and ErrorState in ui/shell/src/pages/common/ui.tsx switched to it. The staged fix with its diff and undo is the next PR.'),
+         pr='A three-part ErrorCard in ui/kit (What happened, What is safe, One thing to do) and ErrorState in ui/shell/src/pages/common/ui.tsx switched to it. The staged fix with its diff and undo is the next PR.',
+         built=LABS + ': ErrorCard in the kit (a slim version of the kit\'s existing FailureCard) and ErrorState drawing it, with a "What is safe" line only where the caller can say it truthfully. Later rounds stage fixes on settings pages (Fix it, then Undo); round six plans a task routed to a provider with no key onto one that is set up, and a host Mini cannot reach gets a card that tries again by itself (waiting while the window is hidden), at once on Try again, and when back online. Round ten lets a fix with several route changes be cut down with ticks and tried on a copy first, and says how long Undo stays. Round nine words a portal 429 with its wait and counts it down, gives an app frame that cannot start the three-part card, and makes every page\'s failed read say what is safe instead of drawing Loading or Off. Round thirteen keeps a fix\'s Undo on this device after you leave the page, until its horizon, and adds a planner that connects a local model when none is connected. Round sixteen adds STA-04: an Offline chip in the top band whose card says what happened, what is safe and when an organisation was last synced, and a Back online notice. Round seventeen adds STA-07: a refused action names the rule that stopped it, whose it is and when it was set, and opens that line in the Trust ledger; a declined or expired request offers Ask again. On by default.'),
     dict(n='Dry-run the past', href='portal.html#dryrun', S=3, U=4, F=3, top=None, size='L', first=5,
          spec='portal.html#dryrun; portal.md §6 item 4', flows=['PTL-32', 'PTL-37', 'PTL-39'],
          ev=[('partial', 'Draft, diff and restore exist; the impact preview evaluates synthetic work orders, not real history.', 'portal.md §2b')],
@@ -384,23 +401,28 @@ QUEUE = [
     dict(n='Look again', href='browse.html#look-again', S=3, U=4, F=4, top=None, size='L',
          spec='browse.html#look-again; screen 08; start-command.md §7 item 20',
          ev=[('missing', 'Screen 08: no retained page text and no "changed since you looked".', 'start-command.md §3; agent-trust.md §8')],
-         pr='Opt-in page text snapshots: apps/browser keeps the reader-extracted text of visited pages for 30 days on this device, with "Forget what Mini saw". The diff in the address bar is the next PR.'),
+         pr='Opt-in page text snapshots: apps/browser keeps the reader-extracted text of visited pages for 30 days on this device, with "Forget what Mini saw". The diff in the address bar is the next PR.',
+         built=LABS + 'the Browser keeps the reader text of http(s) pages you visit on this device for 30 days; a chip by the address bar opens what changed since you looked, with a noise filter that keeps price, fare and percentage changes ("€22 → €24") and drops timestamps and counters, a never-store list for mail, sign-in, bank, payment and health sites, and "Never keep this site". Round seven marks the added and changed passages in the page itself, stepped with [ and ]. Round ten turns Reload into Look again when a reading is kept, and reads and marks text in open shadow roots and same-origin frames. Round twelve does the same on the shell\'s top-band Reload through an optional toolbar field, and round fourteen draws the change chip there too; round seventeen says on the way back to a pinned tab\'s place whether the page changed since you were there, with Show changes. Off by default: it keeps page text, and spotting signed-in pages is a guess.'),
     dict(n='Tide', href='command.html#tide', S=4, U=3, F=3, top=None, size='M',
          spec='command.html#tide; start-command.md §7 items 3 and 10', flows=['NTF-01', 'NTF-02', 'NTF-09', 'NTF-10'],
          ev=[],
-         pr='The toast timer in the kit: pause on hover and focus, a countdown bar and an undo window (start-command.md §7 item 3), the first piece Tide\'s rising line is built from.'),
+         pr='The toast timer in the kit: pause on hover and focus, a countdown bar and an undo window (start-command.md §7 item 3), the first piece Tide\'s rising line is built from.',
+         built=LABS + 'the kit toast stack can time its own toasts: they pause while pointed at or focused, show a thin countdown bar (still under reduced motion), and a toast with an action such as Undo stays at least 8 seconds. Approval requests are never timed. Since round six notices also pause while the window is hidden. On by default: it only makes notices easier to catch. The rising line (notices that ran out while you were away, in a thin line at the bottom) has its own switch, Missed notices. Round seven finishes the line: an Undo stays usable in it for its own window, it moves clear of native pages and lifts them while open, and repeated notices fold into one row with Keep and Done; round eight adds Open on a notice to focus the pane that raised it, and sorts notices that need you first. Still off: not seen in a running Mini.'),
     dict(n='Half-remembered', href='command.html#recall', S=3, U=4, F=3, top=None, size='M-L',
          spec='command.html#recall; screen 71', flows=[],
          ev=[('missing', 'Screen 71: no clue form, no fuzzy ranking; only a 20-step layout undo, no stored layout history.', 'browse.md §8')],
-         pr='Keep pane-layout history: ui/shell/src/state/layoutHistory.ts grows from a 20-step undo into a dated, on-device record (90 days) that search can read.'),
+         pr='Keep pane-layout history: ui/shell/src/state/layoutHistory.ts grows from a 20-step undo into a dated, on-device record (90 days) that search can read.',
+         built=LABS + 'a dated record of pane layouts kept on this device for 90 days (no page text), searched from the palette as "Layouts I had", with a clue form (apps, roughly when, room) and "Not it" since round five, misspellings, kinds of thing and loose time words since round nine, and a partial restore of only the panes you pick; round eleven marks each clue sure (filters) or maybe (only ranks) and opens the clue form from the floating palette; round thirteen reads typed words like definitely or I think as sure or maybe, and when nothing is left offers to loosen the clue that ruled out the most; restores through the undoable layout path, "Forget layout history" in Privacy. Off by default: it keeps a record of what you had open.'),
     dict(n='Copy as call', href='frontier.html#copy-as-call', S=3, U=4, F=3, top=None, size='M',
          spec='frontier.html#copy-as-call; screen 72', flows=['SET-40'],
          ev=[('partial', 'Screen 72: the mini CLI and mini serve exist; no per-control call view or copy.', 'browse.md §8')],
-         pr='Hold ⌥ in the palette to show each action row\'s `mini call` line with Copy, read from the action catalog the palette already lists.'),
+         pr='Hold ⌥ in the palette to show each action row\'s `mini call` line with Copy, read from the action catalog the palette already lists.',
+         built=LABS + "holding Option in ⌘K shows each action's real `mini call` line (placeholders from its input schema, never typed values) with Copy, and Option+C copies the selected one. Round eight shows the same line under the top bar\'s action buttons and More actions items while Option is held, and round eleven under sidebar widgets\' action buttons. Round fifteen adds Show calls in the palette footer (⇧⌘. or Ctrl+Shift+.), and on Windows and Linux the palette no longer listens for a lone Alt. Round sixteen shares one Show calls toggle across the palette, top-bar actions, More actions and sidebar widget buttons, and nothing listens for a lone Alt off a Mac. Off by default: not checked on a real Windows or Linux desktop build."),
     dict(n='Gravity, with Pins as places', href='sidebar.html#gravity', S=3, U=4, F=4, top=None, size='M',
          spec='sidebar.html#gravity, #places; screen 57', flows=['TAB-04'],
          ev=[('missing', 'Screen 57: no tab gravity (name grep, so "no hit", not proof).', 'shell-sidebar.md §8')],
-         pr='Tab weight from visits and dwell in ui/shell/src/state/sidebarModel.ts, and a Tabs-lens sort by weight behind a toggle; floating back comes next.'),
+         pr='Tab weight from visits and dwell in ui/shell/src/state/sidebarModel.ts, and a Tabs-lens sort by weight behind a toggle; floating back comes next.',
+         built=LABS + 'tab weight from visits and dwell with a 2-day half-life and "Sort tabs: Recent / By weight" in the Tabs lens; in By weight, unvisited light tabs sink into Later and come back when opened, and a tab you keep returning to floats up. On by default; the sort stays Recent until you pick By weight. Round seven adds Pins as places: a pinned tab keeps the page it was pinned on, shows "Away from …" when it follows a link elsewhere, and goes back in one press from the corner of its tile. Round ten keeps the spot on the page (passage, top block, scroll) when you pin or press Remember this spot, brings you back to it, says when it moved, and lists places in a Places section of the Browser sidebar. Round thirteen makes pinned notes places too, returning to the heading and words you were at, and round fourteen does the same for files pinned in the Editor; round fifteen makes a pinned Canvas board a place, keeping the view, zoom and selection and following the shape you were on if it moved, without ever editing the board; round sixteen does the same for PDFs pinned in the Reader (page, point and zoom, and the page that still holds your words if the document changed), and round seventeen for chats pinned in the Agent (the message you were reading).'),
     dict(n='X-ray, with content blocking', href='browse.html#xray', S=4, U=3, F=2, top=None, size='L',
          spec='browse.html#xray; screen 75; PRODUCT.md decision 6', flows=['BRW-20'],
          ev=[('missing', 'Screen 75: only the global third-party cookie policy; needs native request observation.', 'browse.md §8')],
@@ -408,7 +430,8 @@ QUEUE = [
     dict(n='Living seams', href='shell.html#living-seams', S=4, U=3, F=2, top=None, size='L',
          spec='shell.html#living-seams, #demo-nobody; screen 56',
          ev=[('missing', 'Screen 56: no seam or quote-selection code found (name grep).', 'shell-sidebar.md §8')],
-         pr='A seam log: when a value is pasted or dropped from one pane into another, ui/shell records {from, to, kind, at} for the session, with a test. The drawn seam reads it next.'),
+         pr='A seam log: when a value is pasted or dropped from one pane into another, ui/shell records {from, to, kind, at} for the session, with a test. The drawn seam reads it next.',
+         built=LABS + 'a session-only seam log of intents, Browser tab moves and Lasso sends between panes (kinds only, never content), drawn on the divider between two panes as a quiet line with a count, and a ledger on hover or focus. Round six lifts native pages out of the way while the badge or ledger is open and lets apps report what crossed with mini.seam.crossed. Round eight wires Notes, the Editor and the Browser to report pastes and drops by kind, counted only when another Mini pane made the copy or drag (each SDK frame now says seam.lifted when it copies or drags). Round eleven adds the Agent\'s and Canvas\'s message boxes and reports drops between panes from every SDK frame. Round fifteen turns the ledger into a panel with the latest crossings, Go to where it came from (and the note it came from, for Notes), a session total and Clear seams, and quiets a seam after five idle minutes. Round sixteen has the Editor (file and line), the Browser (tab) and Canvas (shape) say where a crossing came from, ids only, and open it when handed back. Off by default: not watched in a running Mini.'),
 ]
 for c in FIRST + QUEUE:
     for fid in c.get('flows', []):
@@ -420,6 +443,10 @@ def concept_out(c):
     o['flows'] = c.get('flows', [])
     o['ft'] = tally(o['flows']) if o['flows'] else None
     o['gap'] = round(concept_gap(c), 3)
+    # An item waits only on work that is not merged yet. Everything it stood on
+    # (Rooms, the approval card, the TypeScript Trust ledger) is on main now.
+    o['waits'] = bool(c.get('after')) and '(merged' not in c['after']
+    o['built'] = c.get('built', '')
     if 'S' in c:
         o['su'] = c['S'] * c['U']
         o['score'] = round(o['su'] * o['gap'], 1)
@@ -436,7 +463,7 @@ for i, c in enumerate(queue_out):
 # --------------------------------------------------------------------------
 data = OrderedDict(
     generated='by gen-build-data.py from flows-data.js and ../mini-vision-gap/*.md',
-    branch=BRANCH, building=BUILDING,
+    branch=BRANCH, building=BUILDING, labsBranch=LABS_BRANCH, labs=LABS,
     labels=LABEL, order=STATUS_ORDER,
     sources=[dict(file=s['file'], title=s['title'], scope=s['scope'], light=s['light'], quote=s['quote'],
                   remark=s['remark'], used=SRC_USED.get(i, 0)) for i, s in enumerate(SOURCES)],
@@ -492,23 +519,26 @@ w('')
 w('| # | Pick | Status in the reports | Linked flows |')
 w('|---|---|---|---|')
 for i, c in enumerate(first_out):
-    st = BUILDING if c['building'] else ('; '.join('%s: %s (%s)' % (LABEL[e['s']], e['t'], e['cite']) for e in c['ev']))
+    st = c['status'] if c['building'] else ('; '.join('%s: %s (%s)' % (LABEL[e['s']], e['t'], e['cite']) for e in c['ev']))
     if c['building']:
-        st += '. Today: ' + '; '.join('%s (%s)' % (LABEL[e['s']], e['cite']) for e in c['ev'])
+        st += '. The reports, written before the merge: ' + '; '.join('%s (%s)' % (LABEL[e['s']], e['cite']) for e in c['ev'])
     w('| %d | [%s](%s) (%s) | %s | %s |' % (i + 1, c['n'], c['href'], c['cost'], st, fmt_t(c['ft']) if c['ft'] else '—'))
 w('')
 w('## Next build queue')
 w('')
-w('Ranked by value times gap. **Value** is Surprise x Usefulness from `CRITIQUE.md` (§2, §7.1, §8.1; the top ten of §8.3 is marked). **Gap** is the concept\'s own status in the reports (Missing 1, Partial 0.6, Shipped but unverified 0.2, Shipped 0), averaged with its linked flows when it has them, the concept counting double. Ties go to the more feasible. Rooms and the approval card + Trust ledger are not in the queue: they are being built now on `%s`. Items that stand on them say so.' % BRANCH)
+w('Ranked by value times gap. **Value** is Surprise x Usefulness from `CRITIQUE.md` (§2, §7.1, §8.1; the top ten of §8.3 is marked). **Gap** is the concept\'s own status in the reports (Missing 1, Partial 0.6, Shipped but unverified 0.2, Shipped 0), averaged with its linked flows when it has them, the concept counting double. Ties go to the more feasible. Rooms and the approval card + Trust ledger are not in the queue: they are merged to main (PR 7, from `%s`), shipped on the TypeScript side and opt-in, and the Rust host half of Trust is being built separately on its own branch. Items that stood on them say so in the After column and can start now.' % BRANCH)
 w('')
-w('| # | Concept | S x U | Gap | Score | Size | Comes from | After | First PR-sized step |')
-w('|---|---|---:|---:|---:|:-:|---|---|---|')
+w('%d items have a first step built on `%s`, each behind its own switch in Settings › Labs (Earned leash through the Trust lane, which wired it into the Trust ledger). Seven are on by default because they work fully and never let the Agent do more without asking (Kin, Change it by pointing, What it can touch, The bar knows the pane, Pre-mended, Gravity, Tide); the rest are off, each for the reason in its row (see [LABS-BUILT.md](LABS-BUILT.md)): %s. Their gap and score are unchanged, because nothing was run in a live Mini and the reports have not checked them again.' % (
+    sum(1 for c in queue_out if c['built']), LABS_BRANCH, ', '.join('%d %s' % (c['rank'], c['n']) for c in queue_out if c['built'])))
+w('')
+w('| # | Concept | S x U | Gap | Score | Size | Comes from | After | First PR-sized step | Built so far |')
+w('|---|---|---:|---:|---:|:-:|---|---|---|---|')
 for c in queue_out:
     tag = ' (top ten #%d)' % c['top'] if c['top'] else ''
     pick = ' (build-first #%d)' % c['first'] if c.get('first') else ''
-    w('| %d | [%s](%s)%s%s | %d | %.2f | %.1f | %s | %s | %s | %s |' % (
+    w('| %d | [%s](%s)%s%s | %d | %.2f | %.1f | %s | %s | %s | %s | %s |' % (
         c['rank'], c['n'], c['href'], tag, pick, c['su'], c['gap'], c['score'], c['size'], c['spec'],
-        c.get('after') or '—', c['pr'].replace('|', '/')))
+        c.get('after') or '—', c['pr'].replace('|', '/'), c['built'].replace('|', '/') or '—'))
 w('')
 w('Evidence behind each gap:')
 w('')
@@ -520,8 +550,11 @@ for c in queue_out:
         parts = ['no report assessed it']
     w('%d. **%s**: %s' % (c['rank'], c['n'], ' '.join(p if p.endswith('.') else p + '.' for p in parts)))
 w('')
-now = [c for c in queue_out if not c.get('after')]
-w('Can start now, without waiting on the branch (%d of %d, in queue order): %s.' % (len(now), len(QUEUE), ', '.join('%d %s' % (c['rank'], c['n']) for c in now)))
+now = [c for c in queue_out if not c['waits']]
+if len(now) == len(QUEUE):
+    w('Can start now: all %d. Nothing in the queue waits on unmerged work.' % len(QUEUE))
+else:
+    w('Can start now, without waiting on unmerged work (%d of %d, in queue order): %s.' % (len(now), len(QUEUE), ', '.join('%d %s' % (c['rank'], c['n']) for c in now)))
 w('')
 w('Not in the queue: Pointer tail, Shutter, Mise en place, Cue sheet and the other wave-two and wave-three ideas in `PRODUCT.md`, because no report assessed them. Add a row to the script with its evidence once one does.')
 w('')

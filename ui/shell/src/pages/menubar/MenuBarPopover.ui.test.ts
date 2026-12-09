@@ -5,14 +5,16 @@ import { act } from "preact/test-utils";
 import type { GlanceModel } from "../../state/glanceModel";
 import * as presenter from "../../state/glancePresenter";
 import * as bridge from "../../state/desktopBridge";
+import { CLICK_GUARD_MS } from "../../state/trustModel";
 import { MenuBarPopover } from "./MenuBarPopover";
 
 const model = (over: Partial<GlanceModel> = {}): GlanceModel => ({
   v: 1, audience: "open", requests: [], requestsMore: 0, activities: [], status: [], widgets: [], actions: [],
   counts: { requests: 0, urgent: 0, activities: 0 }, ...over,
 });
+const line = { what: "Send 1 email, 86 words", where: "Mail · accounts@northwind.example", cost: "Free", undo: "Can't be undone", undoState: "no" as const };
 const req = (id: string, over: Record<string, unknown> = {}) =>
-  ({ id, appId: "dev.mini.notes", appName: "Notes", summary: `Do ${id}`, risk: "low" as const, inPlace: true, ...over });
+  ({ id, appId: "dev.mini.notes", appName: "Notes", summary: `Do ${id}`, risk: "low" as const, inPlace: true, line, ...over });
 const snapshot = (over: Record<string, unknown> = {}) =>
   ({ locked: false, services: 2, routines: 1, pendingApprovals: 3, pausedUntil: null, keepRunning: true, ...over });
 
@@ -23,8 +25,14 @@ const show = async (m: GlanceModel | null, snap = snapshot()) => {
   await act(() => { presenter.glance.value = m; bridge.menubarSession.value = { shown: true, snapshot: snap as never }; });
 };
 const text = () => root.textContent ?? "";
+/** What the eye sees: the text without the words only a screen reader hears. */
+const seen = (el: Element) => { const c = el.cloneNode(true) as Element; c.querySelectorAll(".sr-only").forEach((x) => x.remove()); return c.textContent?.replace(/\s+/g, " ").trim() ?? ""; };
+/** The element, or a failed test when it is not there. */
+const must = <T,>(x: T | null | undefined): T => { if (x == null) throw new Error("not found"); return x; };
 const button = (name: string) => [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === name);
 const press = async (name: string) => { await act(() => { button(name)!.click(); }); };
+/** Waits out the click-through guard on Allow once (spec 5.10). */
+const armed = () => act(() => new Promise<void>((r) => setTimeout(r, CLICK_GUARD_MS + 20)));
 
 beforeEach(async () => {
   root = document.createElement("div"); document.body.append(root);
@@ -55,27 +63,48 @@ describe("the menu bar popover", () => {
     expect(button("Quit Mini")).toBeDefined();
   });
 
+  it("shows each request in the Line form, and offers Allow once and Don't allow only", async () => {
+    await show(model({ requests: [req("r1")], counts: { requests: 1, urgent: 0, activities: 0 } }));
+    const row = root.querySelector(".mb-req")!;
+    expect(seen(row.querySelector(".mb-req-l1")!)).toBe("Send 1 email, 86 words → Mail · accounts@northwind.example");
+    expect(seen(row.querySelector(".mb-req-l2")!)).toBe("Free · ⚠ Can't be undone");
+    expect([...row.querySelectorAll("button")].map((b) => b.textContent?.trim())).toEqual(["Don't allow", "Allow once"]);
+    expect(text()).not.toMatch(/for this task|Always/);
+  });
+
+  it("Allow once waits out the click-through guard; Don't allow never does", async () => {
+    await show(model({ requests: [req("r1")], counts: { requests: 1, urgent: 0, activities: 0 } }));
+    expect(button("Allow once")!.disabled).toBe(true);
+    expect(button("Don't allow")!.disabled).toBe(false);
+    await press("Allow once");
+    expect(send).not.toHaveBeenCalled();
+    await armed();
+    expect(button("Allow once")!.disabled).toBe(false);
+  });
+
   it("allow sends a decide act and disables the buttons", async () => {
     await show(model({ requests: [req("r1")], counts: { requests: 1, urgent: 0, activities: 0 } }));
-    await press("Allow");
+    await armed();
+    await press("Allow once");
     expect(send).toHaveBeenCalledWith({ kind: "decide", id: "r1", decision: "allow" });
-    expect(button("Allow")!.disabled).toBe(true);
-    expect(button("Deny")!.disabled).toBe(true);
-    await press("Allow");
+    expect(button("Allow once")!.disabled).toBe(true);
+    expect(button("Don't allow")!.disabled).toBe(true);
+    await press("Allow once");
     expect(send).toHaveBeenCalledTimes(1);
     await act(async () => { answer({ ok: true }); await Promise.resolve(); });
-    expect(button("Allow")!.disabled).toBe(false);
+    expect(button("Allow once")!.disabled).toBe(false);
     expect(root.querySelector(".mb-err")).toBeNull();
   });
 
   it("deny sends a decide act", async () => {
     await show(model({ requests: [req("r1")], counts: { requests: 1, urgent: 0, activities: 0 } }));
-    await press("Deny");
+    await press("Don't allow");
     expect(send).toHaveBeenCalledWith({ kind: "decide", id: "r1", decision: "deny" });
   });
 
   it("a failed act shows the message", async () => {
     await show(model({ requests: [req("r1"), req("r2")], counts: { requests: 2, urgent: 0, activities: 0 } }));
+    await armed();
     await act(() => { root.querySelectorAll<HTMLButtonElement>(".mb-req .btn.primary")[1].click(); });
     await act(async () => { answer({ ok: false, message: "No longer available" }); await Promise.resolve(); });
     const rows = root.querySelectorAll(".mb-req");
@@ -84,19 +113,76 @@ describe("the menu bar popover", () => {
     expect(rows[1].querySelector<HTMLButtonElement>(".btn.primary")!.disabled).toBe(false);
   });
 
-  it("high risk offers Review in Mini", async () => {
+  it("high risk offers Review only, which opens that request's full card in Mini", async () => {
     await show(model({ requests: [req("r1", { risk: "high", inPlace: false })], counts: { requests: 1, urgent: 1, activities: 0 } }));
-    expect(button("Allow")).toBeUndefined();
-    await press("Review in Mini");
-    expect(send).toHaveBeenCalledWith({ kind: "open", target: "requests" });
+    expect(button("Allow once")).toBeUndefined();
+    expect(button("Don't allow")).toBeUndefined();
+    await press("Review");
+    expect(send).toHaveBeenCalledWith({ kind: "open", target: { request: "r1" } });
+  });
+
+  it("a legacy request shows its summary and Review only", async () => {
+    await show(model({ requests: [req("r1", { inPlace: false, line: undefined, summary: "Do the thing" })], counts: { requests: 1, urgent: 0, activities: 0 } }));
+    const row = root.querySelector(".mb-req")!;
+    expect(row.querySelector(".sum")!.textContent).toBe("Do the thing");
+    expect([...row.querySelectorAll("button")].map((b) => b.textContent?.trim())).toEqual(["Review"]);
+  });
+
+  it("while presenting a row says only \"Needs you\"", async () => {
+    await show(model({ audience: "presenting", requests: [{ id: "r1", appId: "", appName: "Mini", summary: "Needs you", risk: "low", inPlace: false, hidden: true }], counts: { requests: 1, urgent: 0, activities: 0 } }));
+    const row = root.querySelector(".mb-req")!;
+    expect(row.textContent).toBe("Needs youReview");
+    expect(row.querySelector(".app")).toBeNull();
+  });
+
+  it("ends line 2 with the Agent ID quietly, the whole sentence on hover, and offers the same buttons (Labs)", async () => {
+    const SIGNS_IN = "Signs in to tickets with its own agent ID (agent/dev.mini.agent)";
+    await show(model({ requests: [req("r1")], counts: { requests: 1, urgent: 0, activities: 0 } }));
+    const plain = must(root.querySelector(".mb-req"));
+    expect(plain.querySelector(".mb-req-agent")).toBeNull();
+    const offers = [...plain.querySelectorAll("button")].map((b) => b.textContent?.trim());
+    await show(model({ requests: [req("r1", { line: { ...line, agent: { short: "agent/dev.mini.agent", text: SIGNS_IN } } })], counts: { requests: 1, urgent: 0, activities: 0 } }));
+    const row = must(root.querySelector(".mb-req"));
+    const l2 = must(row.querySelector(".mb-req-l2"));
+    expect(seen(l2)).toBe("Free · ⚠ Can't be undone · agent/dev.mini.agent");
+    expect(l2.textContent).toContain(". Agent ID: agent/dev.mini.agent");
+    const agent = must(l2.querySelector(".mb-req-agent"));
+    expect(agent.getAttribute("title")).toBe(SIGNS_IN);
+    expect(agent.hasAttribute("data-outside")).toBe(false);
+    // Still two lines, not three.
+    expect(row.querySelectorAll(".mb-req-text > span").length).toBe(3);
+    expect([...row.querySelectorAll("button")].map((b) => b.textContent?.trim())).toEqual(offers);
+  });
+
+  it("marks an agent outside the fence, and starts the grant guard again when only the Agent ID changes (Labs)", async () => {
+    const id = { short: "agent/dev.mini.agent", text: "Signs in to tickets with its own agent ID (agent/dev.mini.agent)" };
+    await show(model({ requests: [req("r1", { line: { ...line, agent: id } })], counts: { requests: 1, urgent: 0, activities: 0 } }));
+    await armed();
+    expect(button("Allow once")?.disabled).toBe(false);
+    const outside = { short: "No agent ID here", text: "Gets no agent ID for tickets in this workspace: it takes agents from workspace Work only", outside: true as const };
+    await show(model({ requests: [req("r1", { line: { ...line, agent: outside } })], counts: { requests: 1, urgent: 0, activities: 0 } }));
+    expect(button("Allow once")?.disabled).toBe(true);
+    const agent = must(root.querySelector(".mb-req-agent"));
+    expect(agent.textContent).toContain("No agent ID here");
+    expect(agent.hasAttribute("data-outside")).toBe(true);
+    await armed();
+    expect(button("Allow once")?.disabled).toBe(false);
+  });
+
+  it("never shows an Agent ID on a presenting row (Labs)", async () => {
+    const hidden = { id: "r1", appId: "", appName: "Mini", summary: "Needs you", risk: "low" as const, inPlace: false, hidden: true as const,
+      line: { ...line, agent: { short: "agent/dev.mini.agent", text: "Signs in to tickets with its own agent ID (agent/dev.mini.agent)" } } };
+    await show(model({ audience: "presenting", requests: [hidden], counts: { requests: 1, urgent: 0, activities: 0 } }));
+    expect(root.querySelector(".mb-req")?.textContent).toBe("Needs youReview");
+    expect(root.querySelector(".mb-req-agent")).toBeNull();
   });
 
   it("locked model shows counts and no actions", async () => {
     await show(model({ audience: "locked", counts: { requests: 2, urgent: 1, activities: 3 } }), snapshot({ locked: true }));
     expect(text()).toContain("Mini is locked");
     expect(text()).toContain("2 waiting for you · 3 running");
-    expect(button("Allow")).toBeUndefined();
-    expect(button("Deny")).toBeUndefined();
+    expect(button("Allow once")).toBeUndefined();
+    expect(button("Don't allow")).toBeUndefined();
     expect(button("Customize…")).toBeUndefined();
     expect(button("Pause")).toBeUndefined();
     expect(button("Open & Unlock Mini")).toBeDefined();
@@ -106,7 +192,7 @@ describe("the menu bar popover", () => {
     await show(model({ requests: [req("r1", { summary: "Send the payroll file" })], counts: { requests: 1, urgent: 0, activities: 0 } }), snapshot({ locked: true }));
     expect(text()).toContain("Mini is locked");
     expect(text()).not.toContain("payroll");
-    expect(button("Allow")).toBeUndefined();
+    expect(button("Allow once")).toBeUndefined();
   });
 
   it("more row opens requests", async () => {
@@ -150,9 +236,16 @@ describe("the menu bar popover", () => {
     expect(live()).toBe("New request from Notes");
   });
 
+  it("a request that arrives while it is open does not take focus", async () => {
+    await show(model());
+    const before = document.activeElement;
+    await show(model({ requests: [req("r1")], counts: { requests: 1, urgent: 0, activities: 0 } }));
+    expect(document.activeElement).toBe(before);
+  });
+
   it("puts the keyboard on the first request when it opens", async () => {
     await act(() => { bridge.menubarSession.value = { shown: false, snapshot: snapshot() as never }; presenter.glance.value = model({ requests: [req("r1")], counts: { requests: 1, urgent: 0, activities: 0 } }); });
     await act(() => { bridge.menubarSession.value = { shown: true, snapshot: snapshot() as never }; });
-    expect(document.activeElement).toBe(button("Deny"));
+    expect(document.activeElement).toBe(button("Don't allow"));
   });
 });

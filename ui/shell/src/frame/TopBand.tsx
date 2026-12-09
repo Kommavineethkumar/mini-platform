@@ -1,3 +1,4 @@
+import { BandRim } from "./Rim";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Icon, IconButton, MenuItem, MenuSep, Popover, formatShortcut } from "@mini/kit";
 import { setMode, sidebarMode, sidebarSheet, sidebarCollapsed, sidebarHidden, layout, focused, activeLabel, toggleAgentPanel, agentApp, connection, maxPanes, soloPane, islandEntries, islandOpen, peerWindows, winW } from "../state/store";
@@ -15,14 +16,21 @@ import { statusView, wireStatus, type ShownStatus } from "../state/status";
 import { appCommand } from "./appCommand";
 import { TopbarActions } from "./TopbarActions";
 import { TopbarInbox } from "./Inbox";
+import { OfflineChip } from "./OfflineChip";
 import { BandLeft, BandRight, useBandFit, useBandRooms } from "./BrowserBand";
 import { bandHidesLayouts, bandView, wireToolbar } from "../state/toolbar";
 import { strip as topbarStrip } from "../state/topbarActions";
 import { TopbarWidgets } from "./TopbarWidgets";
 import { RelayIndicator } from "./RelayIndicator";
 import { lockedNow, presenting, setPresenting } from "../state/audience";
+import { labGlance } from "../state/labSignals";
+import { GlanceChip } from "./GlanceSafe";
 import { dnd, dndEnds, setDnd, wireProactive } from "../state/proactive";
 import { DND_DURATIONS } from "../state/proactiveModel";
+import { QuietChip, QuietMenuItems } from "./QuietHour";
+import { FocusChip, FocusMenuItems } from "./FocusDim";
+import { focusDimActive } from "../state/focusDimSignals";
+import { quietActive } from "../state/quietSignals";
 import "./intents.css";
 import { windowDrag } from "./windowDrag";
 import { WindowCaption } from "./WindowCaption";
@@ -35,6 +43,7 @@ import { useRelayStatus } from "../pages/relay/useRelayStatus";
 import { navigate } from "../state/store";
 import { editShortcut, isEditing, toggleEditMode } from "../state/layoutEdit";
 import { EdIcon } from "./layoutEdit/icons";
+import { SeasonChip } from "./SeasonChip";
 
 // ---------------------------------------------------------------- status items (CONTRACT § 5)
 
@@ -96,15 +105,24 @@ function ActiveChips() {
   const dndOn = dnd.value;
   const until = dndEnds.value;
   const hm = until ? new Date(until).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "";
-  if (!presentingOn && !dndOn) return null;
+  // Glance-safe (Labs) draws its own audience chip, which says "Sharing" while Presenting is on, so the Presenting chip steps aside.
+  const glance = labGlance.value;
+  // A running quiet hour (labs.quiet) is a timed Do Not Disturb: its chip stands in for the Do Not Disturb one.
+  const quiet = quietActive.value;
+  // A running focus block (labs.focusdim) has its own chip, with the soft dot for what waits for you.
+  const focusOn = focusDimActive.value;
+  if (!glance && !presentingOn && !dndOn && !focusOn) return null;
   return (
     <>
-      {presentingOn && (
+      {focusOn && <FocusChip />}
+      {glance && <GlanceChip />}
+      {presentingOn && !glance && (
         <button type="button" class="tb-chip tb-pres-chip nodrag" aria-pressed="true" title="Presenting: private details are hidden. Press to show them again." aria-label="Stop presenting: show private details again" onClick={() => setPresenting(false)}>
           <Icon name="eyeoff" size={12} />Presenting
         </button>
       )}
-      {dndOn && (
+      {quiet && <QuietChip />}
+      {dndOn && !quiet && (
         <button type="button" class="tb-chip tb-dnd-chip nodrag" data-testid="dnd-switch" aria-pressed="true" title={`Do Not Disturb is on${hm ? ` until ${hm}` : ""}. Only urgent alerts come through. Press to turn it off.`} aria-label="Turn off Do Not Disturb" onClick={() => void setDnd(false)}>
           <Icon name="bell" size={12} />Do Not Disturb{hm ? ` · ${hm}` : ""}
         </button>
@@ -121,10 +139,11 @@ function ActiveChips() {
 function TopbarControls({ focusMode, others, relayIdle }: { focusMode: boolean; others: number; relayIdle: boolean }) {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   const [dndPick, setDndPick] = useState(false);
+  const [quietPick, setQuietPick] = useState(false);
   const presentingOn = presenting.value;
   const dndOn = dnd.value;
   const live = presentingOn || dndOn;
-  const close = () => { setAt(null); setDndPick(false); };
+  const close = () => { setAt(null); setDndPick(false); setQuietPick(false); };
   const open = (e: MouseEvent) => {
     if (at) { close(); return; }
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
@@ -145,6 +164,8 @@ function TopbarControls({ focusMode, others, relayIdle }: { focusMode: boolean; 
             : dndPick
               ? DND_DURATIONS.map((d) => <MenuItem key={d.id} icon="bell" indent={12} onClick={() => { close(); void setDnd(true, d.ms); }}>{d.label}</MenuItem>)
               : <MenuItem icon="bell" sub="Hold back alerts from apps" onClick={() => setDndPick(true)}>Do Not Disturb…</MenuItem>}
+          {!dndPick && <QuietMenuItems close={close} pick={quietPick} onPick={() => setQuietPick(true)} />}
+          {!dndPick && !quietPick && <FocusMenuItems close={close} />}
           {!focusMode && <MenuSep />}
           {!focusMode && <MenuItem icon="columns" sub={others ? `${others} other open` : undefined} onClick={() => { close(); openRuntimeSwitcher(); }}>Windows and runtimes</MenuItem>}
           {relayIdle && <MenuItem icon="link" onClick={() => { close(); navigate("relay"); }}>Mini Relay</MenuItem>}
@@ -235,12 +256,15 @@ export function TopBand() {
           </div>
         ) : null}
       </div>
+      {/* Ambient rim (labs.rim) for the one view on the stage: it has no header, so the bar's bottom edge carries its light. */}
+      {solo && <BandRim id={solo.id} />}
       <div class={`tb-center nodrag${islandIdle ? " idle" : ""}`} data-mini-region="shell.topband.centre" data-mini-region-label="Island"><IslandView /></div>
       <span class="window-drag-space" style={{ flex: 1 }} />
       <div ref={rightRef} class="tb-right" data-glass="" data-glass-id="band-right" data-glass-depth="1" data-mini-region="shell.topband.right" data-mini-region-label="Top-bar controls">
       {bv && <BandRight key={bv.itemId} view={bv} fit={bandFit} hidden={voiceUp} pane={solo && solo.id === bv.itemId ? solo : null} />}
       {solo && !bv && <PaneBandActions item={solo} />}
       {connection.value === "reconnecting" && <span class="conn" role="status">Reconnecting…</span>}
+      <OfflineChip />
       {!(bv && stripApp === bv.appId) && <TopbarActions />}
       {focusMode && (
         <button type="button" class="tb-mode nodrag" onClick={() => setLayoutMode("shell")} aria-label={`${modeInfo(lm).label} mode. Show the workspace`} title={`Show the workspace (${formatShortcut("Mod+K")} for anything else)`}>
@@ -257,6 +281,7 @@ export function TopBand() {
         </span>
       )}
       <StatusItems />
+      <SeasonChip />
       <ActiveChips />
       {!focusMode && !hideLayouts && <div class="tb-layouts" role="group" aria-label="Layout" data-mini-region="shell.topband.layouts" data-mini-region-label="Layout buttons">
         {([1, 2, 3] as const).map((m) => (

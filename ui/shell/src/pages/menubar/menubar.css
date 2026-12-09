@@ -218,6 +218,34 @@ button.mb-stat:hover {
   gap: var(--sp-15);
 }
 
+/* The Line form (TRUST-SPEC 5.11): "What → Where", then "Cost · Undo glyph and word". */
+.mb-req-l1,
+.mb-req-l2 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mb-req-l1 {
+  font-size: var(--fs-body);
+}
+
+.mb-req-l2 {
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}
+
+.mb-req-glyph {
+  font-weight: var(--fw-semibold);
+}
+
+.mb-req-glyph[data-undo="undoable"] { color: var(--ok-ink); }
+.mb-req-glyph[data-undo="partly"] { color: var(--warn-ink); }
+.mb-req-glyph[data-undo="no"] { color: var(--danger-ink); }
+
+/* Agent IDs (Labs): who the MCP call signs in as, at the end of line 2. It ellipsizes with the line, never wraps. */
+.mb-req-agent[data-outside] { color: var(--warn-ink); }
+
 .mb-act-main {
   display: flex;
   align-items: center;

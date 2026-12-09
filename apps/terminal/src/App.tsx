@@ -208,6 +208,7 @@ export function App() {
     onFindResults: (index, count, id) => setFind((f) => (f.open && f.query && findRef.current.open && activeRef.current === id ? { ...f, index, count } : f)),
     onHistory: () => openHistory(),
     onCommand: (line) => { history.add(line); saveHistory(); },
+    copilotHistory: () => history.list(),
     onShortcut: (sc) => shortcut(sc),
     onFocus: (id) => focusPane(id),
     onInput: (data, id) => {
@@ -917,38 +918,41 @@ export function App() {
       <div class="main">
         {tabBar}
         {error && <div class="banner" data-mini-region="banner" data-mini-region-label="Error banner"><ErrorNote error={error} /></div>}
-        <div class={`screen${tab?.broadcast ? " broadcasting" : ""}`} data-mini-region="off" ref={screen} onClick={() => activeId && !find.open && !histOpen && !snipOpen && live.current.get(activeId)?.focus()}>
-          {tab && dividers(tab.layout).map((d) => (
-            <div key={d.path} data-divider-path={d.path} class={`divider ${d.dir}`} role="separator" aria-orientation={d.dir === "row" ? "vertical" : "horizontal"} aria-valuenow={Math.round(d.ratio * 100)}
-              style={d.dir === "row"
-                ? { left: `calc(${d.at * 100}% - 2px)`, top: `${d.span.y * 100}%`, height: `${d.span.h * 100}%` }
-                : { top: `calc(${d.at * 100}% - 2px)`, left: `${d.span.x * 100}%`, width: `${d.span.w * 100}%` }}
-              onPointerDown={startDrag(d)} onDblClick={() => setTabs(tabsRef.current.map((x) => (x.key === tab.key ? { ...x, layout: equalize(x.layout) } : x)))} />
-          ))}
-          {find.open && activeId && <FindBar state={find} focusTick={findTick} onChange={changeFind} onStep={stepFind} onClose={closeFind} />}
-          {histOpen && activeId && <HistoryPicker search={searchHistory} ended={!!active?.ended} onPick={pickHistory} onClose={closeHistory} />}
-          {snipOpen && activeId && <SnippetPicker snippets={snippets} ended={!!active?.ended} draft={snipOpen.draft} onPick={pickSnippet} onSave={saveSnippets} onClose={() => { setSnipOpen(null); activeLive()?.focus(); }} />}
-          {sessions === null && !error && <div class="overlay"><Spinner size={16} /></div>}
-          {sessions !== null && tab && [...rects(tab.layout)].filter(([id]) => ended.has(id)).map(([id, r]) => (
-            // Placed like a live pane (live.ts `place`); the card sits on the terminal surface where the shell was.
-            <section key={`ended-${id}`} class="overlay" aria-label="Session ended" data-ended-pane={id}
-              style={{ zIndex: 1, inset: "auto", left: `calc(${r.x * 100}% + ${r.x > 0 ? GAP : 0}px)`, top: `calc(${r.y * 100}% + ${r.y > 0 ? GAP : 0}px)`, width: `calc(${r.w * 100}% - ${r.x > 0 ? GAP : 0}px)`, height: `calc(${r.h * 100}% - ${r.y > 0 ? GAP : 0}px)` }}>
-              <EmptyPanel icon="term" level={2} title="Session ended" body="This shell stopped when Mini quit or while Terminal was closed. Nothing was restarted."
-                actions={<>
-                  <Button kind="primary" icon="plus" disabled={busy} onClick={() => void newSession({ into: id })}>New session</Button>
-                  <Button disabled={busy} onClick={() => void close(id)}>Close pane</Button>
-                </>} />
-            </section>
-          ))}
-          {(empty || (sessions !== null && !activeId && !busy)) && !(tab && panes(tab.layout).some((id) => ended.has(id))) && (
-            <div class="overlay" style={{ zIndex: 2 }}>
-              <EmptyPanel icon="term" level={2} title={error ? "Terminal can't start" : "No terminal sessions"}
-                body={error ? undefined : "Start a shell in your workspace folder. It keeps running if you close this view."}
-                actions={<Button kind="primary" icon="plus" disabled={busy} onClick={() => void newSession()}>New session</Button>}>
-                {!error && <><Kbd>{sk("newTab")}</Kbd> tab <Kbd>{sk("splitRight")}</Kbd> split <Kbd>{MOD}F</Kbd> find <Kbd>{sk("snippets")}</Kbd> snippets <Kbd>{sk("askAgent")}</Kbd> ask the agent</>}
-              </EmptyPanel>
-            </div>
-          )}
+        {/* The screen itself stays "off" for the layout editor (xterm places its panes); this frame names it for pointing. */}
+        <div class="screen-area" data-mini-region="screen" data-mini-region-label="Terminal screen">
+          <div class={`screen${tab?.broadcast ? " broadcasting" : ""}`} data-mini-region="off" ref={screen} onClick={() => activeId && !find.open && !histOpen && !snipOpen && live.current.get(activeId)?.focus()}>
+            {tab && dividers(tab.layout).map((d) => (
+              <div key={d.path} data-divider-path={d.path} class={`divider ${d.dir}`} role="separator" aria-orientation={d.dir === "row" ? "vertical" : "horizontal"} aria-valuenow={Math.round(d.ratio * 100)}
+                style={d.dir === "row"
+                  ? { left: `calc(${d.at * 100}% - 2px)`, top: `${d.span.y * 100}%`, height: `${d.span.h * 100}%` }
+                  : { top: `calc(${d.at * 100}% - 2px)`, left: `${d.span.x * 100}%`, width: `${d.span.w * 100}%` }}
+                onPointerDown={startDrag(d)} onDblClick={() => setTabs(tabsRef.current.map((x) => (x.key === tab.key ? { ...x, layout: equalize(x.layout) } : x)))} />
+            ))}
+            {find.open && activeId && <FindBar state={find} focusTick={findTick} onChange={changeFind} onStep={stepFind} onClose={closeFind} />}
+            {histOpen && activeId && <HistoryPicker search={searchHistory} ended={!!active?.ended} onPick={pickHistory} onClose={closeHistory} />}
+            {snipOpen && activeId && <SnippetPicker snippets={snippets} ended={!!active?.ended} draft={snipOpen.draft} onPick={pickSnippet} onSave={saveSnippets} onClose={() => { setSnipOpen(null); activeLive()?.focus(); }} />}
+            {sessions === null && !error && <div class="overlay"><Spinner size={16} /></div>}
+            {sessions !== null && tab && [...rects(tab.layout)].filter(([id]) => ended.has(id)).map(([id, r]) => (
+              // Placed like a live pane (live.ts `place`); the card sits on the terminal surface where the shell was.
+              <section key={`ended-${id}`} class="overlay" aria-label="Session ended" data-ended-pane={id}
+                style={{ zIndex: 1, inset: "auto", left: `calc(${r.x * 100}% + ${r.x > 0 ? GAP : 0}px)`, top: `calc(${r.y * 100}% + ${r.y > 0 ? GAP : 0}px)`, width: `calc(${r.w * 100}% - ${r.x > 0 ? GAP : 0}px)`, height: `calc(${r.h * 100}% - ${r.y > 0 ? GAP : 0}px)` }}>
+                <EmptyPanel icon="term" level={2} title="Session ended" body="This shell stopped when Mini quit or while Terminal was closed. Nothing was restarted."
+                  actions={<>
+                    <Button kind="primary" icon="plus" disabled={busy} onClick={() => void newSession({ into: id })}>New session</Button>
+                    <Button disabled={busy} onClick={() => void close(id)}>Close pane</Button>
+                  </>} />
+              </section>
+            ))}
+            {(empty || (sessions !== null && !activeId && !busy)) && !(tab && panes(tab.layout).some((id) => ended.has(id))) && (
+              <div class="overlay" style={{ zIndex: 2 }}>
+                <EmptyPanel icon="term" level={2} title={error ? "Terminal can't start" : "No terminal sessions"}
+                  body={error ? undefined : "Start a shell in your workspace folder. It keeps running if you close this view."}
+                  actions={<Button kind="primary" icon="plus" disabled={busy} onClick={() => void newSession()}>New session</Button>}>
+                  {!error && <><Kbd>{sk("newTab")}</Kbd> tab <Kbd>{sk("splitRight")}</Kbd> split <Kbd>{MOD}F</Kbd> find <Kbd>{sk("snippets")}</Kbd> snippets <Kbd>{sk("askAgent")}</Kbd> ask the agent</>}
+                </EmptyPanel>
+              </div>
+            )}
+          </div>
         </div>
       </div>
 

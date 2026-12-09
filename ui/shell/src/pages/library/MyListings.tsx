@@ -48,7 +48,7 @@ function AccountListings(props: { tree: ContextsTree | undefined; account: strin
   const counts = listingCounts(rows);
   const shown = filter ? rows.filter((r) => r.status === filter) : rows;
   return <>
-        {res.error && !res.data ? <ErrorState error={res.error} onRetry={res.reload} title="Mini cannot load your listings" />
+        {res.error && !res.data ? <ErrorState error={res.error} cause={res.cause} onRetry={res.reload} title="Mini cannot load your listings" safe="Your listings were not changed." />
           : res.loading && !res.data ? <Loading rows={3} />
           : !rows.length ? <EmptyPanel size="compact" icon="upload" title={props.outcome?.status === "unknown" ? "No listing was returned" : "Nothing published yet"} body={props.outcome?.status === "unknown" ? "An empty list does not confirm what happened to the submission." : "Apps you publish to a project, workspace or organisation wait here for an approver."} />
           : <>

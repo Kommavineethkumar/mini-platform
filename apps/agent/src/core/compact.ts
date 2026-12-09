@@ -6,6 +6,7 @@
 // roles keep alternating. Thinking blocks go with the part that is summarised.
 import { addUsage } from "./stream";
 import { PRUNED_IMAGE } from "./vision";
+import { walledHistory } from "./customs-results";
 import type { AgentHooks, AgentPlatform, ContentBlock, ContextBreakdown, ContextUse, Conversation, ModelMessage, ToolSpec, Usage } from "./types";
 
 export const AUTO_COMPACT_AT = 0.75;
@@ -348,6 +349,11 @@ function structuredState(conv: Conversation, files: readonly string[]): string {
  * Mutates `conv.history`, `conv.items`, `conv.compactions` and `conv.context`; the caller saves. Returns
  * `undefined` when nothing could be done. A failing summary call leaves the history as it was apart from shrinking.
  */
+/** The older messages a summary is written from: every tool result kept in a Room is held back (core/customs-results.ts). */
+function summarySource(history: readonly ModelMessage[], cut: number): ModelMessage[] {
+  return walledHistory(history.slice(0, cut), undefined, { hideAllTagged: true }).messages;
+}
+
 export async function compactConversation(p: AgentPlatform, conv: Conversation, opts: CompactOptions): Promise<CompactResult | undefined> {
   let o = opts;
   if (o.hooks?.beforeCompact) {
@@ -363,7 +369,8 @@ export async function compactConversation(p: AgentPlatform, conv: Conversation, 
   let failure: unknown;
   if (cut !== undefined) {
     try {
-      const r = await summarize(p, conv.history.slice(0, cut), o, preservationHint(conv, o.files));
+      // Customs (labs): a summary belongs to every Room the chat is used in, so it is written without any Room's tool results.
+      const r = await summarize(p, summarySource(conv.history, cut), o, preservationHint(conv, o.files));
       summary = r.text;
       usage = r.usage;
     } catch (e) {
@@ -374,7 +381,7 @@ export async function compactConversation(p: AgentPlatform, conv: Conversation, 
       const head = conv.history[cut];
       const state = structuredState(conv, o.files ?? []);
       // Pinned facts live in the stored summary message, which only changes when compaction happens (prompt cache stays valid).
-      const facts = pinnedFacts(conv.history.slice(0, cut));
+      const facts = pinnedFacts(summarySource(conv.history, cut));
       head.content = [{ type: "text", text: summaryMessage(summary) }, ...(facts ? [{ type: "text" as const, text: facts }] : []), ...(state ?[{ type: "text" as const, text: state }] : []), ...blocksOf(head)];
       replaced = cut;
       conv.history = conv.history.slice(cut);

@@ -25,6 +25,11 @@ pub const PLAIN_NAMESPACES: &[&str] = &[
     "core:badges",
     "core:app-settings",
     "core:rule-expiry",
+    // Trust (TRUST-HOST.md): a struck or ended line's tombstone and a line's use count. Read beside the rules, which
+    // are plain too, and needed by every call a rule allows, before unlock as well.
+    "core:trust-revoked",
+    "core:trust-ended",
+    "core:trust-use",
     "core:models",
     "core:org-cache",
     "core:mcp",

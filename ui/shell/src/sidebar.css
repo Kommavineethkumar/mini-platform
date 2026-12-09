@@ -286,6 +286,8 @@
 .upd-btn:hover { transform: scale(1.12); }
 .upd-btn:focus-visible { outline: 2px solid var(--sys-accent, #2f6fed); outline-offset: 2px; }
 .upd-btn[data-state="error"] { background: var(--danger, #c8372d); }
+/* Needs review (What it can touch lab): the update asks for more access, so the icon takes amber, the colour for "needs you". */
+.upd-btn[data-needs="review"] { background: var(--warn-wash); color: var(--warn-ink); box-shadow: inset 0 0 0 1px var(--warn-ink); }
 .upd-btn[data-state="busy"] { opacity: .6; cursor: progress; }
 .upd-btn[data-state="busy"] svg { animation: upd-spin 1s linear infinite; }
 .upd-corner { position: absolute; right: -3px; top: -3px; box-shadow: 0 0 0 1.5px var(--sb-ring, var(--bg)); }
@@ -358,7 +360,8 @@ html.mini-vibrant.mini-macos[data-sidebar-transparency] .sidebar.sheet {
 }
 .sb-item[data-drop="before"]::before { top: -2px; }
 .sb-item[data-drop="after"]::after { bottom: -2px; }
-.sb-item[data-drop="into"], .sb-pilerow[data-drop="into"] { background: var(--sb-sel); box-shadow: inset 0 0 0 1.5px var(--sys-accent); }
+/* A folder or tab a row would go into, and (Pair lab) the app icon a drag would split with. */
+.sb-item[data-drop="into"], .sb-pilerow[data-drop="into"], .app-btn[data-pair-target] { background: var(--sb-sel); box-shadow: inset 0 0 0 1.5px var(--sys-accent); }
 @keyframes sb-hairline { from { opacity: 0; transform: scaleX(.85); } to { opacity: 1; transform: scaleX(1); } }
 :root[data-motion="reduced"] .sb-item[data-drop]::before, :root[data-motion="reduced"] .sb-item[data-drop]::after { animation: none; }
 :root[data-motion="reduced"] .sb-item.lifting { transition: none; }
@@ -472,3 +475,11 @@ html:root[data-motion="reduced"][data-pack-narrow="sheet"] .sidebar.sheet { anim
 .sb-env[data-state="revoked"] .sb-env-state, .sb-env[data-state="mismatch"] .sb-env-state, .sb-env[data-state="port-in-use"] .sb-env-state { color: var(--warn-ink); }
 .sb-env-note { overflow-wrap: anywhere; }
 .env-group { border: 0; margin: 0; padding: 0; min-width: 0; }
+
+/* Labs, Ask from where it asked: a permission card waits in a tab that is not in front (state/askPulse.ts). A calm, slow breath
+   in the info tint; still under reduced motion. */
+.sb-ask { display: flex; flex: none; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: var(--r-round); color: var(--info-ink); background: var(--info-wash); animation: sb-ask-breathe var(--dur-loop-slow) var(--ease) infinite; }
+.sb-ask-pin { min-width: 10px; width: 10px; height: 10px; padding: 0; background: var(--info); animation: sb-ask-breathe var(--dur-loop-slow) var(--ease) infinite; }
+@keyframes sb-ask-breathe { 50% { opacity: .45 } }
+:root[data-motion="reduced"] .sb-ask, :root[data-motion="reduced"] .sb-ask-pin { animation: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .sb-ask, :root:not([data-motion="full"]) .sb-ask-pin { animation: none; } }

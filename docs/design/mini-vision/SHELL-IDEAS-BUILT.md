@@ -1,0 +1,990 @@
+# Hub ideas outside Labs: what is built
+
+The design hub's app-level and shell ideas that are not in the Labs ranking queue (BUILD.md). Each section says what works,
+where its switch is, and what is still missing. Nothing here has been run in a live Mini yet; checks are typecheck and the
+shell test suite.
+
+## Cairn, with Hand-off as its settings page (`mobile.html#cairn`, `settings.html#handoff`)
+- Switch: Settings › Labs › Cairn (`labs.cairn`), off by default.
+- Mini drafts a dashed two-line stone when you leave a pane (30 s on it, then 20 s away), when that pane closes, or when
+  the window hides. Template sentences, no model. Private, locked and Presenting rows never draft.
+- Stones list from the palette ("Stones", "Leave a stone here") or a sidebar chip: Keep, Edit, a time (in an hour,
+  6 this evening, 9 tomorrow), Not what I was doing, Take this stone down, Reopen. Reopen dissolves the stone; "Put the
+  stone back" works for 10 minutes. Drafts go at midnight.
+- Settings › Hand-off: Keep my stones (`cairn.keepStones`, off), the kept stones, Mini Relay's paired devices with Revoke.
+- Missing: sending a kept stone to the phone (no channel yet, the page says stones stay on this Mac), "when something
+  happens" triggers, scroll position inside a pane (ROOMS-SPEC gap G2).
+- Code: ui/shell/src/state/cairn.ts, cairnStore.ts, frame/Cairn.tsx, pages/settings/Handoff.tsx.
+
+## Journal (`sidebar.html#journal`)
+- Switch: Settings › Labs › Journal (`labs.journal`), off by default. Once on, "Mini · Journal" is a sidebar layout.
+- Entries come from room switches, arrangement changes, views opening and pane titles, one per room visit; a stop under
+  20 s is dropped; a private pane leaves a gap. Addresses keep origin and path only. Local, per workspace.
+- Reopen, Redo, Into a note (the Notes app's Create a note action, or copy), Keep (1, 7 or 30 days), Not this (with Draft
+  again). Drafts dissolve at midnight. Keep my entries (off) in the header and in Settings › Privacy and data.
+- As it was (second step): beside Reopen (which still shows a room as it is now), "As it was" first shows a plain line in the
+  entry and changes nothing: what will open ("Opens the 11:25 desk from Writing: Browser at github.com/mini/pull/12 and Notes
+  side by side.") and "Not restored:" in short sentences: private tabs and windows are never reopened (and a pane that was
+  private stays empty), apps not installed here stay out, views already open are moved and keep what they show now, apps
+  without the Tape open fresh rather than on what they showed, a room arranged differently since is left alone, and pages load
+  live at the top. Only its own "Reopen as it was" button acts (Not now closes it). A room that still keeps the entry's
+  arrangement is entered; otherwise the arrangement goes back through Desk Tape's restore path (`savedLayoutFor`, then
+  `replaceLayout`), from the Tape's moment for that time when Tape is on and kept one (same workspace, room, time and apps in
+  the same columns; what each view was given comes back, cut as Tape cuts it), else from the entry, with a fresh Browser pane
+  given the address it showed. The room on screen is left first so its autosave keeps it, and no room's stored arrangement is
+  rewritten. One undo step: the toast's Undo and Undo layout change are the same step. Gaps offer nothing; the entry and the
+  tape hold nothing private, so nothing private can come back. No new switch: it is part of `labs.journal` and reads the tape
+  only while `labs.tape` is on.
+- Missing: scroll positions and selections (ROOMS-SPEC G2), a Browser pane's other tabs (only the front address is recorded),
+  putting a room back into the room itself as it was (it would rewrite the room, so the desk opens outside it), no per-pane
+  diaries. Not yet looked at in a running Mini.
+- Code: ui/shell/src/state/journal.ts (`asItWasPlan`, `tapeMomentFor`, `entryColumns`, `sameArrangement`), journalStore.ts
+  (`asItWasFor`, `reopenAsItWas`), frame/sidebar/Journal.tsx and journal.css (`.jr-asit`), pages/settings/PrivacyJournal.tsx.
+  Tests: state/journal.test.ts, state/journalAsItWas.test.ts, frame/sidebar/journal.ui.test.ts.
+
+## Mise en place (`start.html#mise`, replaced The next thing)
+- Switch: Settings › Labs › Mise en place (`labs.mise`), off by default.
+- Two local sources, no model. Schedule's Up next rows (its `next` widget, read once a minute while the lab is on): an
+  event starting in the next 30 minutes, or up to 10 minutes ago, gets its desk. A room whose name the event's title
+  carries is that desk; otherwise Schedule beside Notes opened on a search for the title. And rooms you keep opening at
+  this hour: visits within 45 minutes of now on two of the same weekday or three of any day in the last five weeks.
+- The first empty pane (the shell's new tab) shows a dashed card: "Set the desk for Design review", "Because your 10:00
+  Design review starts in 12 minutes.", Rooms' small miniature, the apps it opens, and Set it up, Not now, Never for this.
+  The palette lists the same desks ("Set the desk for …").
+- Set it up goes through `replaceLayout` (or enters the room): one undo step, the old views parked, not closed. The toast
+  and the palette offer Put it back for 10 minutes while the panes are still the ones it set; a room is left first so its
+  autosave keeps the room as set. Not now lasts until the moment ends; Never for this is per event title or per room, with
+  an Undo. Answers stay in localStorage (`mini.mise.v1`). Nothing is offered while locked or presenting.
+- It only arranges panes: it never runs the Agent, sends, edits or acts before you press. Entering a room does load that
+  room's pages, as entering it by hand does.
+- Missing: the editable rule (press the because line, drag a pane onto it), "Load page" for web panes, recents, review
+  queue and Agent activity as sources, opening at a position inside a pane (ROOMS-SPEC G2), and the Dashboard as a surface.
+- Code: ui/shell/src/state/mise.ts, miseStore.ts, frame/MiseCard.tsx, frame/miseCommands.ts.
+
+## The next thing (`start.html#next`, CRITIQUE row "start | The next thing")
+- Switch: Settings › Labs › The next thing (`labs.nextthing`), off by default. Built as its own lab although the hub marks it
+  superseded by Mise en place; when Mise en place has a desk to offer, its card stands alone, so the page never shows two.
+- The first empty pane (the shell's start page) shows one dashed card, never a list: the single next thing, a because line
+  and what the press opens ("Nothing is sent or run."). The palette has the same one row ("The next thing: …") and Not now.
+- Local signals only, no network and no model; each source is read only while its own lab is on. Strongest first: a
+  Schedule event in the next 30 minutes (or up to 10 minutes late; private events never) opens its room, or Schedule beside
+  Notes searched for the title; a Cairn stone left in an editing pane in the last 12 hours (kept: 7 days) is picked up; a
+  room you keep opening near this hour (Mise en place's habit rule); an arrangement you keep having near this hour, from
+  Tape's moments and Journal's entries, put out again; the tab Gravity says you keep coming back to (weight 3 or more,
+  left 30 minutes or more; never pinned or private). Mise en place's "Never for this" rules hold here too.
+- The press opens or arranges through the shell's own paths, one undo each: entering the room, `replaceLayout` (toast with
+  Undo), Cairn's reopen, Tape's put back, Journal's reopen, or activating the sidebar tab. Done is not offered again for
+  that moment. Not now hides it for the moment, counts against it (each recent one lowers it; three in 14 days and it is not
+  offered until they age out) and starts a 10-minute quiet in which only a meeting can appear; the toast has Undo. Answers
+  stay in localStorage (`mini.nextThing.v1`). Nothing is offered while locked or presenting.
+- Missing: the Dashboard app as a surface (it is an app page, not the shell's empty pane), review queue, agent runs and
+  recents as sources (the old hub mock had them), number keys from the start page, and a Settings row to forget answers.
+- Code: ui/shell/src/state/nextThing.ts, nextThingStore.ts, frame/NextThingCard.tsx, frame/nextThing.css,
+  frame/nextThingCommands.ts; tests nextThing.test.ts and frame/nextThing.ui.test.ts.
+
+## Rewind the desk, and Tape with the time ribbon as its folded form (`shell.html#rewind-desk`, `sidebar.html#tape`)
+- Switch: Settings › Labs › Tape (`labs.tape`), off by default. Its own record, not Half-remembered's: Tape keeps each
+  pane's address and has its own retention and redaction rule (PRODUCT.md, "Stored history raises privacy cost").
+- A moment is structure, never pixels: the split, which app and view stood in each column and the dock, and each pane's
+  address (scheme, host and path; no sign-in, query or fragment). Noted once the desk has stood 5 s; a title change is
+  not a new moment, an address change is. Kept on this device for 30 days, at most 600. A private pane is a blank; while
+  Mini is locked or Presenting every pane is a blank and the room and workspace names are left off. Forget this hour and
+  Forget today (palette, Tape, Rewind the desk, Settings › Privacy and data), and Forget the tape.
+- Rewind the desk (palette): the kit's RewindScrubber over the last day's moments and the desk now, opened one step back,
+  with the moment drawn as a diagram (panes and addresses). "Put the desk back like this" applies it through the
+  saved-layout path with one undo step; blanks stay empty. It says it is not a time machine for documents.
+- Tape (a sidebar layout under Labs): the film, newest first, with the legend of what is and is not on it. Hover or Enter
+  turns the panes into a diagram of that moment, Enter again puts the desk back, Escape comes back, arrows move. Fold to
+  ribbon goes back to the layout you had; the time ribbon at the sidebar foot (today's hours, a mark per moment) unfolds it.
+- Missing: scroll and selection inside a pane (the shell does not know them), reloading each page at its address on
+  step in (open views keep their own page), pinned-page pixels, scrubbing by dragging the ribbon, pop-out positions, the
+  run and everything scopes of Fork the moment.
+- Code: ui/shell/src/state/deskTape.ts, deskTapeStore.ts, frame/DeskTape.tsx, frame/sidebar/Tape.tsx, frame/tapeCommands.ts,
+  pages/settings/PrivacyTape.tsx.
+
+## Shortcuts page and the Hyper key (`settings.html#hyper`, SET-04)
+- Settings › Shortcuts is on by default: every action in the bar's catalog by area, Find an action, Record with conflicts
+  resolved while you press (Move it here with Undo, or Pick another), reset one or all. Keys live in core setting
+  `shortcuts`; the frame's key handler reads them first. System, text editing and Browser keys are explained, never taken.
+- Hyper is behind Settings › Labs › Hyper key (`labs.hyper`), off: a Hyper layer (Hyper+1 to 6 for panes and more), Caps
+  Lock is Hyper inside the window, and the Hyper map that lights each chord on the part it acts on.
+- Missing: system-wide capture on any OS, keys while focus is inside an app frame, apps' own actions beyond "Open <app>".
+- Code: ui/shell/src/state/shortcutsModel.ts, shortcuts.ts, frame/HyperMap.tsx, pages/settings/Shortcuts.tsx.
+
+## Glass where it is real, and Dusk (`settings.html#looks`, SET-10)
+- On by default (information and a safety floor only). Appearance › Look shows "Glass on this machine": true glass,
+  frosted sidebar, Mica or a tinted solid, with the reason when Reduce transparency or a low battery forces tinted. Mini's
+  own Reduce transparency and a low battery now turn Liquid Glass off, as the system setting already did.
+- Fog (`appearance.glass.fog`, auto) and a live contrast meter for the faintest chrome text. Fog clears or thickens each
+  chrome panel to keep 4.5:1 once the desktop sends a wallpaper sample (`backdrop` grid); until then glass stays at
+  today's worst-case floor.
+- Dusk (apps/theme-dusk) is recoloured to plum with a sea glass teal accent in both themes, never amber.
+- Missing: the native wallpaper sampler, Glass as a choice on machines without macOS 26, Dusk's floating rail and pill band.
+- Code: ui/shell/src/state/glassCapability.ts, glassFog.ts, pages/settings/LiquidGlass.tsx.
+
+## The data receipt (`settings.html`, story.html's last scene)
+- On by default (lab `labs.receipt`, can be turned off): Settings › Privacy and data › Today's data receipt, and the palette
+  command "Show today's data receipt". It only shows what Mini kept today; every Forget is an explicit press.
+- Lines that forget through each store's own path: browsing history today (the same call as Delete browsing data, range
+  today), layouts Half-remembered keeps, Journal entries, Cairn stones, app use counts. A line that can be undone goes at
+  once with Undo; one that can't asks first. The activity log is counted but not forgettable, and says why.
+- Kept inside apps, with a button to open the app: Look again page text, downloads, Agent memory. Cookies and site data are
+  listed without a button, saying no clear path exists yet.
+- End-of-day note "Your data receipt is ready" behind `receipt.dailyNote`, off.
+- Missing: "Left this computer", the week view and Forget all, counts for the app-kept lines.
+- Code: ui/shell/src/state/receipt.ts, receiptSources.ts, receiptNote.ts, pages/settings/PrivacyReceipt.tsx.
+
+## Moving day (`start.html#moving`)
+- Switch: Settings › Labs › Moving day (`labs.moving`), off by default. Opens from Settings › General › Move in from another
+  browser, or from the last first-run step.
+- Works: the bookmarks file box. Pick a Netscape bookmarks file, the Browser counts it (dry run), Move in imports it, Undo
+  removes only what that import added (new Browser actions `browser.bookmarks.import.v1` and `.undo.v1`).
+- Chrome, Safari and Firefox boxes show that they need Mini's desktop app to read the profile. Passwords stay sealed and
+  the shell never reads one. Host contract for profile readers and the sealed box: MOVING-BUILT.md.
+
+## Accessibility that previews (`settings.html#access`)
+- Switch: Settings › Labs › Accessibility that previews (`labs.a11ypreview`), on by default (works end to end in the shell,
+  needs nothing new from the host, never touches the Agent). Off, Appearance › Look keeps the old rows.
+- On, Settings › Appearance gets an Accessibility group. Motion, Text size, Reduce transparency and Increase contrast move
+  there from Look (the same settings and keys, not copies), joined by two new settings, Bigger targets
+  (`appearance.targets`: `html[data-targets]`, finger-sized hit tokens under a mouse, wins over Compact) and Colour filter
+  (`appearance.colorFilter`: greyscale on the root, so panes and app frames follow), and by Check colour vision
+  (red-, green- or blue-blind simulation, Machado 2009 matrices as SVG filters). That check is a look and is never kept.
+- Each choice first repaints the real shell (this page, sidebar, panes; app frames follow motion through the shell's
+  `motion` message) without storing anything. A bar lists the changes, the numbers measured on a sample of the real UI
+  before and after (body text px, secondary text and border contrast ratios, button height, animation length) and a
+  one-minute countdown. Apply keeps it through the existing setters (localStorage and core settings, as before); Put back,
+  Escape, leaving the page or the minute running out keep nothing. After Apply, "Put back how it was" (in the page for
+  10 minutes and on the toast) restores only what that Apply changed.
+- With the lab off, Bigger targets and Colour filter rows appear in Look only while they are on, so they can always be
+  turned off. index.html applies both before the first paint.
+- Missing: text size and bigger targets do not reach app frames (no `textSize`/`targets` message yet, only motion does);
+  forced colours cannot be set in-app and is not imitated; reduce transparency and the colour filter show no number; no
+  side-by-side two-pane miniature as in the hub mock (the real shell is the preview); not run in a live Mini, so the
+  cost of a root filter over app frames in WebKit is unmeasured.
+- Code: ui/shell/src/state/a11yPreview.ts (pure), a11yPreviewStore.ts, appearance.ts (targets, colour filter),
+  pages/settings/AccessibilityPreview.tsx, a11yPreview.css, styles.css (data-targets, data-filter, data-vision).
+
+## Downloads land (`browse.html#downloads-land`)
+- Switch: Settings › Labs › Downloads land (the Browser app's own setting `labsDownloads`, like Look again and Ask from
+  where it asked, because it lives inside the Browser), off by default.
+- When a download this Browser pane started finishes, a card lands in a strip under the page of that pane (in the pane's
+  flow, so it never covers a native page): the file's kind, name, size and site. Up to three cards sit side by side; the
+  oldest settles onto the shelf after 20 s, never while the pointer or focus is on the strip. Failed, cancelled, blocked
+  and reloaded downloads never land.
+- A card can be dragged into another pane or app: it carries the file's location (`text/uri-list` as a file:// URL,
+  `text/plain`, and `application/x-mini-download` with name and location), never the address it came from. Every drag has
+  buttons: Open (PDFs only, through the existing `open.file` intent to Reader, only on a press), Copy location, Put on the
+  shelf. Nothing is ever opened or run on its own.
+- The shelf: recent finished downloads (7 days, at most 8), opened from the strip or from Shelf in the Downloads list.
+  Taking one off the shelf keeps it in the Downloads list and the file where it was saved; only its id is stored
+  (`browser.downloadShelf`, never for private downloads).
+- Missing: filing into a folder (the Browser has no file-system access and Files takes no drops yet, so "file it" is
+  Copy location or a drag into an app that accepts a path), dragging to Finder or the system file manager as a real file
+  (needs an OS drag from the host), pinning a card "beside its link" in the page, and handing a file to the Agent inbox.
+  Not yet tried in a running Mini, where a drop onto another app's pane depends on the engine passing HTML drags between
+  frames.
+- Code: apps/browser/src/core/landing.ts (rules), landing.ts (live state), ui/Landing.tsx (strip and cards), the Shelf
+  button in ui/Downloads.tsx, `downloadChanges` and `openDownloadInReader` in live.ts; Labs entry in ui/shell/src/state/labs.ts.
+
+## Seasons (`start.html#seasons`)
+- Switch: Settings › Labs › Seasons (`labs.seasons`), off by default.
+- The person names up to six seasons (Settings › General › Seasons, the season chip's "Edit seasons…", or the palette's
+  "Edit seasons"; the editor is the `seasons` core page). Empty, it starts from Work (weekdays 9:00 to 18:00) and Weekend
+  (Friday 18:00 to Sunday night), or makes one from what is on now. Each season brings, all optional: a room it enters, the
+  rooms it places at the top of the Rooms list, what Mini opens when it starts (`general.startPage`, never where the
+  organisation fixed it), and Do Not Disturb while it is on. Its schedule is up to six times (weekdays, from, to, past
+  midnight allowed); where two overlap, the higher season in the list wins.
+- Always says which season is on and why: a chip in the top bar with the name (never colour alone), the because line
+  behind it ("Because your schedule has Work on weekdays 9:00 to 18:00.", "Because you chose it at 9:12. It stays until
+  Friday 18:00, when your schedule brings Weekend."), and a quiet line in the first empty pane.
+- The schedule asks first: when a season's time comes the chip, the empty pane and one toast offer it ("It is Friday
+  18:10. Your schedule has Weekend on Fridays from 18:00.") with Change and Not now (Not now holds for that stretch). The
+  person can let it change without asking; it then changes and says so, with Go back. A season chosen by hand, or gone
+  back to, holds until the schedule's next change. Nothing is offered or changed while locked or presenting.
+- Changing season: the room through `enterRoom` (one undo step, old views parked, not closed), the pins through
+  `placeRooms` (new in roomsStore, model `placeExactly` in rooms.ts), the start page and Do Not Disturb (timed to the
+  schedule's next change) through core settings. Each change records what it changed; Go back (toast, chip menu, editor,
+  palette) puts exactly that back once: the panes only while they are still the ones it set, Do Not Disturb only if a
+  season turned it on (turning it off by hand hands it back to the person).
+- Kept on this device only: `localStorage["mini.seasons.v1"]` plus the two local core settings. Nothing is sent, loaded
+  or run.
+- Missing: the window tint per season, the browser identity and agent memory per season (both need their apps), the
+  calendar as a schedule source, switching workspace with a season (a season's rooms apply only in its own workspace,
+  and say so elsewhere), and per-app quiet rules (it uses Mini's one Do Not Disturb).
+- Code: ui/shell/src/state/seasons.ts, seasonsStore.ts, frame/SeasonChip.tsx, frame/SeasonCard.tsx,
+  frame/seasonsCommands.ts, pages/seasons/.
+
+## Glance-safe: One glance, four audiences, with Glance-safe lock as a surface (`command.html#glance`, `shell.html#glance-lock`)
+- Switch: Settings › Labs › Glance-safe (`labs.glance`), off by default. One audience model, as CRITIQUE.md asks: the lock-screen
+  concept is a surface of it (the away card), not a second idea.
+- Four audiences, loudest first: Just you, Someone beside me, Sharing or presenting, Away. Mini uses the quietest of what you set and
+  what it notices, so noticing something can only hide more. Noticed by itself: Mini is locked (away), Presenting is on (sharing),
+  no input in Mini's window for 2, 5 (default), 10 or 15 minutes or never (away, until the next input). Set by you: someone beside
+  you, and sharing when another app shares the screen (Mini can't see that; picking Sharing turns Presenting on, picking anyone else
+  turns it off). A `__MINI_SHELL__.screenShared(bool)` slot is ready for the desktop; nothing sends it yet.
+- What steps down, in-window: notices in the Tide from an app, or carrying a request's words, become "Chat sent a notice"; request
+  notices and the island's "Needs you" lines say only "Agent is asking you something" and are never answered in place (Review only);
+  sidebar rows lose subtitle, thumbnail and chart label beside you, and while sharing their titles become the site or kind except
+  the row on screen; away, every title. Anything but "just you" also sets the shared privacy step (`audienceContext.presenting`), so
+  private sidebar rows, widgets, Mise, the menu bar popover and the notch island step down exactly as they do for Presenting.
+- The chip at the top of the window always shows the audience; one tap goes back to Just you, or from Just you to the last quieter
+  audience you picked. Its arrow lists all four with what each changes and why Mini is where it is ("Noticed" or "You set").
+  Palette: "Who's looking: …". Settings › Privacy and data › Who's looking: the switch, the away time and the plain note on what is
+  noticed and what is manual. Stepping away covers the window with the time and counts only until you press I'm back (the pointer
+  alone doesn't lift it). Everything is local: two preferences in localStorage (`mini.glance.v1`), nothing sent.
+- Missing: native notifications follow the host's own Presenting rule, not "beside" or idle away; screen-capture detection needs the
+  desktop; typing inside a native page doesn't reach the shell, so a long spell of it can read as away; pages you open yourself
+  (Requests, the review card), the runtime switcher's thumbnails and palette previews are not changed; per-widget levels from the
+  hub's lock mock are not built (widgets use the existing private/secret marks). Not yet looked at in a running Mini.
+- Code: ui/shell/src/state/glanceSafe.ts, glanceSafeStore.ts, frame/GlanceSafe.tsx, frame/glanceCommands.ts,
+  pages/settings/PrivacyGlance.tsx.
+
+## Quiet hour (`frontier.html#quiet-hour`)
+- Switch: Settings › Labs › Quiet hour (`labs.quiet`), off by default. Not a second Do Not Disturb: starting an hour turns Mini's one
+  Do Not Disturb (`dnd.until`) on for the same time, so the host keeps enforcing it for app alerts, and adds the account at the end.
+  Do Not Disturb already on for at least as long is left alone; ending early puts it back as it stood; turning Do Not Disturb off by
+  hand (or the lab off) ends the hour, and the account says why it ended.
+- Start: top bar Controls › Quiet hour… (30 min, 1 hour, 90 min), or "Start a quiet hour" in the command bar. While it runs the band
+  chip reads "Quiet · 3:00 PM · 3 held" in place of the Do Not Disturb chip; pressing it ends the hour now.
+- What is held: every new notice (toast) unless it answers your own click or key press in the last 3 s (it comes through, with that
+  reason); the missed-notices line stays down and anything that would have collected in it goes into the account; agent requests
+  that arrive during the hour are left out of the toast stack and the island's "Needs you" line. A request is never answered or
+  declined for you: it stays pending on the Requests page. One comes through only when it names a task and its app's island says it
+  is working ("It holds up a task that is running in Agent, which cannot go on without your answer"). Requests already waiting
+  when the hour began are not counted.
+- The account ("While you were quiet") opens when the hour ends, and again from Controls or "What the last quiet hour held":
+  a headline in plain words, "Came through" (each with its reason), "Held back" (time, from whom, what; a held notice's action, such
+  as Undo, only while it would still have been good; each held request's fate read back from the host: still waiting with Review,
+  answered or declined elsewhere, or ran out), and "Held by Do Not Disturb", the host's own per-app count of alerts it held over the
+  hour (it keeps a count, never the words; if the count can't be read the account says so instead of claiming none). Glance-safe
+  shortens app words in it as everywhere. Session only: nothing persisted, nothing sent.
+- Missing: the frontier's watch and voice companion (the break-through list and haptics) and Shutter's shared focus contract; a
+  reload during the hour loses the account (Do Not Disturb still runs out on time); clicks inside app frames and native pages don't
+  reach the shell, so an app's own toast answering an in-app click is held; the break-through rules are fixed rather than chosen per
+  hour; the layout is not frozen. Not yet looked at in a running Mini.
+- Code: ui/shell/src/state/quietHourModel.ts, quietHour.ts, quietSignals.ts, frame/QuietHour.tsx, frame/quietHour.css,
+  frame/quietCommands.ts; the gate in state/store.ts (`setToastGate`), held requests in frame/Overlays.tsx and store `islandEntries`.
+
+## Zoom out to the desk (`shell.html#zoom-desk`)
+- Switch: Settings › Labs › Zoom out to the desk (`labs.zoomout`), off by default. Built on Rooms (ROOMS-BUILT.md): the desk is the
+  rooms of the active workspace, so it is most useful once you have saved two or more rooms.
+- ⌘⇧D (Ctrl+Shift+D), or the palette's "Zoom out to the desk", zooms the window out: the room on screen shrinks from filling the
+  window to its card, and every room lies beside it as a card drawing its panes at their split, the dock under them. While no room
+  is current, the screen itself is a card ("On screen, not a room") with "Save as room". The key is new in the Shortcuts table
+  (`zoomout.toggle`), on no one else's chord (the test checks the reserved list per OS); it is read by physical key and taken before
+  the Browser's ⌘D, and only while the lab is on.
+- Zoom into a room: click it, Enter, or ⌘/Ctrl-wheel (a trackpad pinch) over it. That enters the room the way Rooms does (one undo
+  step, old views parked). Clicking a pane zooms in with that pane focused. Escape or "Back in" returns to the window as it was.
+- Move a pane: drag it onto another room, or Tab to it, press M, choose a room with the arrows and press Enter. A column becomes a new
+  column at the right of the other room (or fills an empty slot); a docked pane goes to a free dock. The pane keeps its view, its
+  params (the page) and the tabs the room remembered for it. Refused with a sentence when the other room already has three columns
+  or the room would be left with no pane. When either room is on screen the panes follow at once.
+- One undo: the move's toast, the desk's "Undo move", ⌘Z on the desk, the palette's "Undo the last desk move" and the shell's own
+  "Undo layout change" each put back both rooms and, if the panes changed, the panes, in one step. (`layoutUndoTaps` in
+  state/store.ts lets a change that touched more than the panes undo the rest with the same step.)
+- Pictures are honest, not live: native pages cannot be drawn inside the shell, so the room on screen shows the pictures the desktop
+  already takes of its pages while a full-window overlay is up (state/occlusion.ts), matched to panes by where they sit. A room you are
+  not in shows the picture from when the desk last saw it, with its age ("a picture from 4 minutes ago"), or a labelled card (app,
+  the tab's title, its site). Apps drawn inside Mini's own page, the browser shell and private panes always get the card. Pictures are
+  kept in memory only (at most 12), never written anywhere, and dropped on lock, Presenting, Glance-safe, a workspace switch or the lab
+  turning off; while Presenting or someone may be looking none are shown. The desk says this in its legend line.
+- Missing: the native macOS menu has no key equivalent for ⌘⇧D, and app frames do not forward it (it is not in `SHELL_KEYS`), so the
+  key works while the shell has the keyboard and the palette works everywhere; pop-out windows, saved layouts and the launcher strip
+  from the hub's mock are not on the desk (only rooms and the screen); drag-to-merge a pop-out onto the window's edge; reordering panes
+  inside a room on the desk; a live or periodically refreshed thumbnail (needs ScreenCaptureKit / Graphics Capture / PipeWire in the
+  host); Ctrl-scroll to zoom out from the window itself (native pages and app frames take the wheel). Not yet looked at in a running
+  Mini: the zoom animation, the card grid and the drop highlight are unseen.
+- Code: ui/shell/src/state/zoomDesk.ts, zoomDeskStore.ts, frame/ZoomDesk.tsx, frame/zoomDesk.css, frame/zoomCommands.ts; small
+  hooks in state/roomsStore.ts (`setRoomsState`, `showOnScreen`) and state/store.ts (`layoutUndoTaps`).
+
+## Ambient rim (`command.html#ambient`)
+- Switch: Settings › Labs › Ambient rim (`labs.rim`), off by default. Display only: it reads state the shell already has and changes
+  nothing the Agent may do; nothing is sent.
+- A soft light on the edge of the pane where something is happening, so you can tell which pane is busy without reading. One colour,
+  pace and glyph per kind: working (the agent's orange, slow breath, the agent mark), waiting on you (blue, steady, a hand), listening
+  (green, quick breath, a microphone). The word also joins the pane's accessible name ("Browser, Waiting on you"). When a pane has
+  several, waiting on you wins, then listening, then working. The focused pane of several is dimmed.
+- What lights which pane (state/rim.ts `rimByPane`): an app's island state (needs, listening, working) lights every pane of that app;
+  live activities of kind agent, progress and download light it as working, recording as listening (ended ones, timers, media and
+  calls do not); the Browser pane whose tab the Agent holds (`toolbar.state.agent`, Visible hands' pane) is working; each pending
+  request lights one pane, the app it is about (for the Agent's own requests, the Browser tab its hands are in), else the asker's;
+  the app the microphone bridge records for, and the Agent pane Voice's words go to (Talk and point's target) while Voice listens.
+- Drawn in shell chrome only: a ring on the pane box under the frame layer (z 1), so it shows along the pane header's top edge and
+  corners and never lands on a page, native or not. A view alone on the stage has no header, so the top bar's bottom edge carries its
+  light, drawn inside the bar, with the glyph beside the view's name.
+- Only ever quieter: out while Mini is locked, Presenting is on, Glance-safe says sharing or away, or Voice holds the whole stage;
+  someone beside you gets Whisper whatever you chose. Strength is Whisper (default) or Clear, from the palette ("Ambient rim: clear"),
+  kept in `localStorage["mini.rim.v1"]`. Reduced motion draws it still; forced colours draw a solid system-colour ring with the glyph.
+- Missing: the light does not reach the pane body (the frame layer and native pages sit above the shell, and the seams are 1 px), so
+  a very short header shows little; click-the-glow-to-jump is the header's usual press (it focuses the pane), with no own target;
+  window full screen does not put it out (the hub lists it as a trade-off; it would hide the feature for people who live in full
+  screen); the strength has no Settings row, only the palette; two panes of one app both light for an app-level state, because the
+  island says only which app; the Tide's ranking is not shared yet (CRITIQUE.md asks for one glance model). Not yet looked at in a
+  running Mini.
+- Code: ui/shell/src/state/rim.ts, rimStore.ts, frame/Rim.tsx, frame/rim.css, frame/rimCommands.ts; wired in frame/Panes.tsx (Pane)
+  and frame/TopBand.tsx (solo view).
+
+## Typeset Reader (`browse.html#typeset-reader`; CRITIQUE row: Safari Reader, Instapaper, Readwise Reader margin notes, Tufte CSS)
+- Switch: Browser app setting `labsTypeset` (Settings › Labs › Typeset Reader), off by default. It lives entirely in the Browser,
+  on top of its existing Reader (`core/reader.ts`) and the kept highlights of Gathered highlights (`highlights.ts`); no new app,
+  store or permission.
+- Reading: with the switch on, Reader reads the page with `typeset: true`, still on this device from the snapshot the Browser
+  already takes. Footnotes (a short `<sup>`/`doc-noteref` link to an anchor in a footnotes or references list, Wikipedia's
+  `cite_note` included) and sidenotes or margin notes written into the text (Tufte CSS `.sidenote`, `.marginnote`) are moved out
+  of the text into notes, each keeping where it was referenced; backlinks and the emptied list go. Figures (a `<figure>` with a
+  picture and caption, or a lone picture at least 240 by 120) are kept in reading order. Pictures are drawn in the page from what
+  it has already loaded into a canvas and handed back as JPEG data: URLs (no picture is fetched; at most 24, 1400 px a side,
+  about 6 MB in all); a picture the page will not give up (from another site without CORS, or not loaded yet) keeps its caption
+  and description. The page's language is read for hyphenation. The article's text keeps its notes after the body, so sharing
+  and "Ask the agent" still get them.
+- The page: a measure of 66 characters, one rhythm (the body's line height) that every heading, margin and note sits on, a modular
+  scale (major third) from the Reader's text size, book indents, a drop cap with a small-caps first line, old-style figures,
+  justified and hyphenated text only where the page states a language that hyphenates (a "Justify text" box in Reader settings
+  turns it off), and the system serif (ui-serif / New York, Iowan, Charter, Cambria, Noto Serif). In a pane 50 em wide or more the
+  margin opens and notes float into it beside the paragraph that first references them, Tufte-style, so they never overlap; in a
+  narrower pane they sit under their paragraph like footnotes. Reference numbers are buttons ("Note 3") that light and focus
+  their note; their labels are drawn by CSS so selections still measure the article's own text. Wide landscape figures span the
+  text and the margin.
+- Zoom (second step): the tab's zoom (Cmd + and Cmd −, the Zoom row and chip) now scales the typeset page; before, it zoomed only
+  the hidden page behind Reader. `zoomedScale` multiplies the Reader's text size by the zoom, so every step, the rhythm, the measure
+  (66 `ch`) and the margin (12 body sizes) grow together. The margin opens only while the text keeps at least 45 characters a line
+  beside it at that size (`marginFits`, about 770 px at 100 percent, close to the old 50 em rule, and wider in step when zoomed in;
+  measured with a ResizeObserver, since a container query can't read the body size), so zooming in folds the notes under their
+  paragraphs instead of squeezing the text, and your margin notes stay beside their passage. Pinch to shorten (the Reader's other
+  `zoom`, Browser setting `labsZoom`) now works in Typeset too, as in the plain Reader: the length switch, a pinch, highlights
+  kept word for word, a private tab asks first; at Full the notes and margin are untouched. Both stay behind their own switches.
+- Your notes: select text and the colour bar also offers "Add a margin note" (it marks the passage yellow and opens a note in the
+  margin); pressing a mark offers "Margin note". A margin note is the highlight's thought, kept in the Browser's `storage.kv`
+  with the other highlights, never from a private tab (a private tab is typeset but nothing is marked). Hovering or focusing a
+  margin note lights the passage it speaks about; pressing it edits it. Highlights now work with either Gathered highlights or
+  Typeset Reader on. With Gathered highlights on too, the rail (copy, Notes, All reading, the Agent) opens from the page's corner.
+- Not built: the hub's agent summary in the margin (it would ask the Agent; nothing here does), page numbers and a two-page book
+  spread (the page scrolls), the same typesetting in the Reader app's PDF Reading view (APP-READER-05 has its own document model
+  in apps/reader/src/reading; sharing would mean moving the scale and CSS into ui/kit), pictures from other sites that refuse a
+  canvas, and per-language hyphenation tuning beyond the browser's own `hyphens: auto`. The plain Reader still ignores the tab's
+  zoom (only Typeset was in scope); the narrow-pane ragged-right rule is still a container query in root ems. Shortened text (Short,
+  One line) has no notes, since the passages they belong to are gone until Full. Not yet looked at in a running Mini.
+- Code: apps/browser/src/core/reader.ts (`TYPESET_FETCH_SCRIPT`, `takeNotes`, `placeNotes`, figures), core/typeset.ts (scale,
+  `zoomedScale`, `marginFits`, justify rule, pieces, note placement), ui/Typeset.tsx (`pageZoom`, `zoom`), the `.reader.typeset` rules in ui/styles.css, pages.ts `fetchArticle`,
+  highlights.ts `typesetOn`; Labs entry in ui/shell/src/state/labs.ts. Tests: core/reader.typeset.test.ts, core/typeset.test.ts,
+  ui/Typeset.test.tsx, ui/Main.typeset.test.ts, settings.typeset.test.ts, pages.test.ts.
+
+## Fifteen seconds (`start.html#fifteen`; CRITIQUE row: mad-libs onboarding forms, Arc's first-run)
+- Switch: Settings › Labs › Fifteen seconds (`labs.fifteen`), off by default. With it off, setup's Welcome is unchanged.
+- Built on the existing first run, not instead of it: Welcome keeps Get started and Quick start, and adds "Or say it in
+  one sentence": "I mostly use Mini for [shipping software / running a team / writing and research / just looking
+  around], I'd like the agent to [ask me / show me a plan / just read, never act] before acting, and my day starts at
+  [5:00 to 11:00]."
+- Set me up shows the four choices as plain sentences, each with its own Undo (Put back returns it), a small sketch of
+  the first room's panes at their widths, and the seconds so far. Changing a blank changes the choices on the spot and
+  says what changed. Nothing is written while choosing.
+  - First room: Shipping (Editor and Terminal, Editor wider), Team (Team Board and Notes), Writing (Notes and Browser) or
+    Looking around (Browser alone), placed at the top of Rooms and entered when setup finishes. Apps that are not in the
+    starter pack, or not installed by then, are left out.
+  - Start page: where you left off (so the room comes back) for shipping and writing, the Dashboard otherwise; never
+    where the organisation fixed it.
+  - Quiet hours: a "Quiet hours" season with Do Not Disturb from thirteen hours after the day starts until it starts
+    again, every day. Seasons asks before each change, as it always does; the line says when it turns Seasons on.
+  - Starting leash: `agent.mode` is the stricter of the answer (Ask, or Read) and what is set now, so it is never Full
+    and never looser than today's default; "show me a plan" also starts the Agent's composer in Plan when that is
+    stricter. A guard (`neverWider`) refuses any write that would widen either.
+- That's it saves the answers (`localStorage["mini.fifteen.v1"]`) and goes to setup's last step, which installs the
+  starter pack as Quick start does (no model is connected, no account made, no terms accepted). Its summary lists "From
+  your sentence:" lines; its button applies the kept choices and opens the room. A toast says how many seconds it took
+  and offers Put it back for ten minutes, which undoes exactly what was set (room off the list, season removed, start
+  page, mode, composer and the Seasons switch back as they were).
+- Missing: the hub's live rearranging of the real window behind the question per answer (setup's window has nothing
+  open yet; the sketch stands in for it), the model question ("with Ollama / my key / no model yet"), a per-answer
+  10-second undo timer (an Undo stays until That's it instead), and making the first room the first season. Not yet
+  looked at in a running Mini.
+- Code: ui/shell/src/state/fifteen.ts (model), fifteenStore.ts (apply, Put it back), pages/onboarding/Fifteen.tsx, the
+  Welcome and Done hooks in pages/onboarding/index.tsx, `leaveOnboardingInPlace` in pages/common/shell.ts, and two quiet
+  season helpers in seasonsStore.ts. Tests: state/fifteen.test.ts, state/fifteenStore.test.ts,
+  pages/tests/onboarding.fifteen.ui.test.ts.
+
+## Intent tiling (`shell.html#intent-tiling`)
+- Switch: Settings › Labs › Intent tiling (`labs.intenttile`), off by default.
+- Type what you are about to do ("compare these two flights", "write the reply while reading the thread", "debug with
+  agent below", "just the browser") in the field at the top of the band's Arrange menu, or in the palette ("Arrange for …",
+  shown only when the words read as an arrangement). The preview shows a glyph of the panes, one because sentence that
+  names the word behind each choice ("Because “write” gives Notes the most space and “thread” keeps Browser “Re: launch
+  thread” beside it."), the line-by-line reasons, and two alternatives (Even split, the other view leads). Nothing moves
+  until Arrange.
+- Local and deterministic: a small rule-based reader (no model, no network). Clauses split at while / with / beside /
+  and / commas. Each clause finds, in order: an open view whose title has your word (a named app keeps it to its own
+  views), "these two" / "both" / "this" (the columns on screen, the focused view), a named app, then the verb's usual app
+  (write → Notes, read → Browser, code → Editor, run → Terminal, ask → Agent, plan → Schedule). "compare" / "even" split
+  evenly, "just" leaves one view, "below" docks its clause; otherwise the view you write or code in leads at 2:1 and takes
+  the focus. A sentence that is a room's name ("the launch brief room") enters the room. Private panes are never matched
+  by title or quoted. No on-device model API exists in the shell, so there is no ranker.
+- Arrange is one undo step through `replaceLayout` (or `enterRoom`). Nothing is closed: views that do not fit stay open
+  as hidden columns (as Restore default layout does), the sidebar panel stays. At most three columns, fewer when the
+  window is narrow, each left-out view named. Undo arrangement: the toast, the palette for 10 minutes, and "Why it looks
+  like this" in the Arrange menu while the panes are still the ones the words made (a room is left first so its autosave
+  keeps the room as it was). It may open an app's view you named; it never runs the Agent, sends, edits or loads a page.
+- Missing: the "agent call only for fuzzy phrases" fallback from the hub (deliberately not built: it would send words off
+  the device), a vocabulary for left/right/above placement and sizes ("a third"), a pane's own content beyond its title,
+  pressing a because line to change that one decision, and the because record reused for agent-made changes (PRODUCT.md).
+- Code: ui/shell/src/state/intentTile.ts (pure), intentTileStore.ts, frame/IntentTile.tsx (in frame/LayoutPicker.tsx),
+  intentTile.css, frame/intentTileCommands.ts.
+
+## Policy you can read (`portal.html#policy`; CRITIQUE row: Intune/Okta policy descriptions, Cedar natural-language, Google Workspace admin)
+
+Labs id `policyread`, the Portal app's own setting `labsPolicyRead`, off by default. The hub marks this concept superseded by
+Dry-run the past; this builds its readable half (the sentences that Dry-run the past keeps as its draft), not the replay.
+
+- One sentence table (apps/portal/src/policyRead.ts) turns every key of every policy area in `FIELDS` (apps/portal/src/policy.ts)
+  into a plain sentence written to the person it applies to ("Mini opens on the Dashboard for everyone."), with "For you" where
+  the effect is not already plain ("Your start page is fixed by your organisation and shows a lock in Settings › General.") and
+  who enforces it from the existing `ENFORCEMENT` map ("Enforced by the app on members' devices." / "Not enforced yet."). Each
+  high-risk agent rule is its own sentence. A lock marks only what the organisation set away from Mini's default. A malformed
+  stored value reads as the default, as the editor does. A key without its own words still reads as "Title: value." (a test
+  checks every shipped key has words).
+- For every member, Portal › Home gains "What your organisation sets": the published policy (`GET /orgs/{o}/policy`, which any
+  member may read and Home already loaded) as sentences, only what differs from Mini's defaults unless "Show Mini's defaults too",
+  each with where it comes from ("Acme · Dashboard policy v3, published … by Priya Nair") and the enforcement line. Drafts are
+  never shown to members.
+- For admins, Portal › Policies gains "What members will read" above the form: the same sentences rebuilt on every keystroke from
+  the form on screen, each changed line marked Tighter, Looser, Changed or New against the version in force (or Mini's defaults
+  when nothing is published), with "Was: …" and a count; a removed rule stays as a "Removed: …" line so a loosening never just
+  vanishes. It reads only: it adds no request, and editing the form still changes only the form until the editor's existing Save
+  draft or Publish (unchanged; a UI test checks no request is sent while editing).
+- Not built: the hub's dot-grid of who a change reaches and the 30-day replay (that is Dry-run the past), sentences that compile
+  back to rules (the form stays the editor), the same reading in the shell's own Settings (Settings › Accounts and the locked rows
+  could show these sentences, but the table lives in the Portal app; sharing it would mean moving it to ui/kit), and wording for
+  per-app org settings (App settings). Not yet looked at in a running Mini.
+- Code: apps/portal/src/policyRead.ts, sections/PolicyRead.tsx, wired in sections/Home.tsx and sections/Policies.tsx; manifest
+  setting in apps/portal/manifest.json; Labs entry in ui/shell/src/state/labs.ts (`PORTAL_APP`), search words in
+  pages/settings/search.ts. Tests: apps/portal/src/policyRead.test.ts, policyread-ui.test.tsx, ui/shell/src/state/labs.ui.test.ts.
+
+## Kind failures (`settings.html#kind`; CRITIQUE row: Apple HIG error copy, Stripe/Mailchimp voice, Windows Copilot "fix it" buttons)
+
+Labs switch: core setting `labs.kind` ("Kind failures"), off by default. With it off every error toast and card reads exactly
+as before (tested against the old text and markup, with Pre-mended on and off).
+
+- One catalogue for the whole shell, `ui/shell/src/pages/common/kindFailures.ts`: `kindFailure(e)` reads a HostError (code,
+  status, detail), a network TypeError, an Error, or the shell's own sentence for one (what `explain` and `humanError` say, so
+  pages that hand ErrorState only words still find the kind), and returns ① what happened in plain words, ② what is safe (only
+  where it holds for every failure of that kind, e.g. a refused session or a rule: "Nothing was changed."; never for a full disk
+  or a timeout), ③ the one thing to do, at most one fix, and the code with the system's own words for Details. 22 kinds: lost
+  session, host, offline, storage, locked, timeout, rate limit, rule, forbidden, grant, declined, expired, not found, conflict,
+  invalid, no model, key, upstream, app, unsupported, internal, unknown. A host or app message leads only when it is plain
+  (`plainEnough`: short, no code, path, stack, URL or "os error"); otherwise a sentence of ours leads and theirs goes behind
+  Details.
+- Extends Pre-mended rather than copying it: the full-disk / host-down / network patterns are now one `classifyMessage` in
+  fixPlanners.ts that both `failureNote` and the catalogue use, and a lost link on a card that retries by itself uses
+  `failureNote`'s exact words. A staged fix from a planner still comes first on a card.
+- The fixes, each only re-running, reconnecting or opening a page: Try again (only when the caller hands over its retry),
+  Reload the window (lost host session), open Settings at the section that decides (Models for no model or a refused key,
+  Agent and access for a rule, Diagnostics, System Monitor's doorway, for disk use), or the app's Library page for a grant
+  (only when the error names the app). Nothing spends, sends, signs in, deletes, changes a rule or security setting, or lets
+  the agent do more; the person makes any change on the page that opens. The shell registers how fixes run
+  (`wireKindFixes` → `runKindFix` in store.ts, called from Frame.tsx); an app drawing ErrorState on its own has no runner and
+  so offers only Try again.
+- Toasts: `failToast(e, { lead?, retry? })` in store.ts replaces the shell's 50 error toasts: 46 `toast(explain(e), { icon: "warn" })`
+  calls, three with a lead such as "Could not remember that: ", and the Overlays decide path. On: "Mini lost its connection to its own host on this
+  computer, so it could not do that. Nothing was changed. Reload the window to reconnect." with a "Reload the window" button.
+  The Overlays decide path still says `decideRefusal`'s words first.
+- Cards: ErrorState takes `cause` (useLoad now keeps the raw error beside its words, and the shell's pages pass it); with the
+  lab on it draws the kit's ErrorCard with the catalogue's words, `data-kind`, the blocked tone for rules, grants, forbidden and
+  locked, and the fix as the one action when trying again cannot help.
+- A portal 429 (Pre-mended's STA-18 "slow down" card): `classifyMessage` also reads `portalSlowDown`'s words (as "limit",
+  via `slowDownWait`), and the catalogue maps it, or a `rate_limited` HostError, to its rate-limit kind. With the lab on the
+  card is the same warning card as Pre-mended's: the catalogue's ① ("The service asked Mini to slow down for a moment."),
+  Pre-mended's ② and ③ with the countdown ("Mini will try again in 12 seconds."), and "Try again now"; `autoRetry={false}`
+  callers get no promise of a try of their own. Pages also keep Pre-mended's `safe=` beside `cause=`.
+- Not built: the ✦ agent offer ("I can save it to your Desktop") — it would need the model and would let the agent act; the
+  remaining STA flows that are not shell errors (Browser's own page-load errors, DNS pages inside apps); a copy review of the 22
+  kinds; and nothing has been looked at in a running Mini yet. Tests: pages/tests/kindFailures.test.ts,
+  pages/tests/errorState.kind.ui.test.ts, state/failToast.ui.test.ts.
+
+## Patch cables (`frontier.html#patch-cables`; CRITIQUE row: Yahoo Pipes, Node-RED, Quartz Composer, Shortcuts. No browser has done it.)
+- Switch: Settings › Labs › Patch cables (`labs.cables`), off by default.
+- With two or more app panes on screen, each pane header shows its ports: a filled dot per output, a ring per input.
+  Drag from a dot to a ring to plug a cable in, or press the dot (Enter or Space) to pick a cable up and then press a
+  ring; fitting rings light, Escape puts it down. Only these presses plug a cable: no app message and nothing the Agent
+  does can. One output can feed two inputs; at most six cables; a pane lent view only (Passing paper) takes no cable.
+- A small, honest set of ports, each something the apps already expose. Outputs: "Selected text" in any app pane (the
+  `selection` report every SDK frame sends; a private tab's is never reported, so it never crosses), and Schedule's "Next
+  event" (its read-only widget action, asked at plugging and every minute). Inputs: Notes' "New line" (one line at the end
+  of the note open in that pane, through the same path as typing, so it saves like any edit) and the Agent's "Message
+  draft" (in the message box after what is there, `source: "cable"`, which the Agent never sends even if asked).
+- While plugged in and both panes are on screen, a selection crosses once it has stayed the same for 0.9 s (never the
+  same text twice in a row) and the next event crosses when it changes. Each landing runs a bead along the drawn cable
+  (none under reduced motion; it glows once) and is listed: the count in the middle of the cable opens the list with Undo
+  per crossing, Hold / Let it go on, and Unplug; Settings › Labs shows every cable, live or parked, with the same
+  controls. A hidden pane parks its cables until it shows again. Rate limits: 1.5 s between crossings, 20 in five
+  minutes, then the cable is held until you let it go on. With Living seams on, each landing is on the seam's ledger as
+  kind "cable" (never the words). Everything is in this window's memory only; turning the lab off unplugs and forgets it.
+- The rules, held in code: a cable carries text between apps on this device only. Notes refuses a cable in a team
+  workspace (its notes leave the device), on a view-only note, in Trash and during a conflict; the Agent only ever gets
+  a draft and nothing is run or approved; nothing writes into a web page's form.
+- Bridge: shell → app commands `cable.in {text, from, port}` and `cable.undo {text, port}`, answered `{ok}` or
+  `{ok: false, reason}` (CONTRACT § 5 "Patch cables"). No manifest change and nothing from the Rust host.
+- Missing: typed ports declared in manifests (the hub's "url-list", "table", "number series"), the dashed cable with one
+  agent step to convert a mismatch, a Browser input (deliberately not built: it would write into a page), cables that
+  survive a reload, a cable drawn over native pages (it passes under a page between its ports; its ends, count and list
+  are in the headers' row), ports in theme packs' own pane heads, ink gestures to plug and cut, and a look in a running Mini.
+- Code: ui/shell/src/state/cables.ts (pure), cablesStore.ts, frame/CablePorts.tsx, frame/CableLayer.tsx, frame/cables.css,
+  pages/settings/LabCables.tsx; the selection hook in frame/AppFrame.tsx; apps/notes/src/cables.ts and its handler in
+  App.tsx; apps/agent/src/core/cable.ts, `cableIn` / `cableUndo` in ui/controller.ts, the take-back in ui/Composer.tsx.
+
+## Engine as a lens (`browse.html#engine-lens`; CRITIQUE row: Edge IE Mode already switches engine per site, the colour ring is new)
+- Switch: Browser app setting `labsLens` (Settings › Labs › Engine as a lens), off by default. It lives entirely in the Browser,
+  on top of what it already had: the host's engine list (`GET /api/v1/engines`), the per-tab engine (`requestEngine` /
+  `reopenTab`) and the per-site rules in the Browser's `storage.kv` (`saveRule`, `KV.siteEngines`). No new host capability, no new
+  engine, nothing leaves the device.
+- The ring: with the switch on, the address field of a web page wears a 2 px ring in the colour of the engine drawing the tab
+  (green Built-in, blue WebKit pack, orange Chromium; the kit's peer hues, so light, dark and high contrast all read), and a mark
+  inside the field (dot, engine name, "site" when the site remembers it) replaces the plain engine badge. The mark's label says why
+  in one sentence: "You turned this tab to Chromium.", "huddle.example is set to always open in Chromium.", "… but this tab stayed
+  in Built-in.", or "Built-in is the engine new tabs use." The ring pulses once when the lens turns on the same tab (still when
+  motion is reduced). In the shell's top band (hosted bar) the band's engine item opens the lens instead of the engine menu.
+- The lens (a popover from the mark): one lens per engine the host listed, Built-in first. Pointing at or focusing a lens says in
+  a plain sentence what turning to it changes (what the engine is, that this tab reloads and typed-but-unsent text may be lost,
+  and that other tabs stay, or that the remembered site opens there from now on); pressing it reopens this tab in that engine.
+  Only engines that can run now can be turned to: a pack that is not downloaded, downloading, unable to start or not available on
+  this computer is shown with the honest reason and left to Engine options, so the lens never starts a download. "Always open
+  {site} in {engine}" saves or clears the existing site rule for the engine in use; once a site remembers its engine, turning the
+  lens turns the site's rule with it. With fewer than two runnable engines (or none listed), the ring and the lens still show and
+  both the switch and the tick say plainly that there is nothing to switch to. Private tabs never remember a site; a tab the Agent
+  drives cannot be turned. "Engine options" opens the full engine menu (downloads, default for new tabs, repair).
+- Not built: the ring in the shell's top band itself (that needs a field in the `toolbar.state` contract and shell rendering); one
+  ring per split pane is automatic only in the sense that each Browser view draws its own; other apps opening a link do not read
+  site rules (unchanged); a tidy-up view of all site rules (ENG-07); per-site reasons ("this site needs Chromium for background
+  blur") which would need site knowledge Mini does not have. Not yet looked at in a running Mini.
+- Code: apps/browser/src/engines/lens.ts (pure: colour, why, what changes, lenses offered, can a site remember), src/lens.ts
+  (`lensOn`, `lensView`, `turnLens`, `rememberSite`), ui/EngineLens.tsx (`LensRing`, `LensPanel`), Omnibox.tsx, Main.tsx (`lens`
+  menu), the `.lens-*` rules in ui/styles.css; Labs entry in ui/shell/src/state/labs.ts. Tests: engines/lens.test.ts,
+  ui/EngineLens.test.tsx, ui/Omnibox.lens.test.tsx, settings.lens.test.ts.
+
+## Co-pilot terminal (`browse.html#copilot-terminal`; CRITIQUE row: Warp AI, Amazon Q (Fig) ghost text, fish autosuggest, Copilot CLI)
+- Switch: Terminal app setting `labsCopilot` (Settings › Labs › Co-pilot terminal), off by default. It lives entirely in the
+  Terminal app; no new store, permission or host change. Labs entry `copilot` in ui/shell/src/state/labs.ts (`TERMINAL_APP`).
+- What it does: as you type at a prompt, a grey ghost after the cursor completes the line, first from your own command history
+  in Terminal (newest first; the same filtered list as the history picker, so secret-looking lines are never in it, and it is
+  kept only in memory unless "Remember command history" is on, in Terminal's own storage on this device), then from a built-in
+  catalogue of 76 common commands, each with a plain explanation (git, ls/cd, npm/pnpm, cargo, docker, ...). → fills the ghost in as typed keys; it is
+  never a newline, so Enter is always the person's, and → without a ghost is the shell's own key. Under the cursor row (above it
+  on the last row) one plain line says what the command will do ("From your history: Shows which files changed ...").
+- Risk: a heuristic per command, quote-aware, through `sudo`/`env`/`X=1` prefixes and across `&&`, `;` and pipes. Danger: rm -r/-rf,
+  force push, `git reset --hard`, `git clean -f`, `git checkout -- .`, `git branch -D`, dd `of=`, mkfs/wipefs/diskutil erase, a
+  redirect onto /dev/sd*, chmod 777, `find -delete`, curl/wget piped into a shell, the fork bomb, docker prune, kubectl delete,
+  terraform destroy, DROP/TRUNCATE in psql/mysql, rsync --delete, PowerShell Remove-Item -Recurse -Force. Caution: plain rm,
+  `--force-with-lease`, kill -9, shutdown, npm/cargo publish, scp/rsync to another host (names the host). Danger turns the line
+  red with "Check this before Enter:" and marks the risky part inside the line (wavy underline in the ghost, a red rule under
+  the cells of what was already typed); caution is amber. The words say what to check, never that a line is safe.
+- Where it stays quiet: unless the screen row really ends with what was typed (so it waits for the echo, and an echo-off
+  prompt shows nothing), after any edit Terminal cannot follow (Tab completion, arrows, Ctrl+R), at a "Password:"-style prompt,
+  in full-screen programs (alternate screen), while scrolled back, while reconnecting, in a hidden pane, when the cells the
+  ghost would cover are not empty (fish's own autosuggestion or a right prompt wins), or when the ghost would not fit the row.
+- Nothing is sent anywhere: no network and no model; it reads the screen and the keys already typed, and only → sends text.
+- Not built: the hub's agent-proposed multi-line plans (accept line by line with Tab, "Run accepted"); suggestions in the
+  Editor's terminal pane and in agent tasks; feeding a selection via Ask Agent into the next suggestion; per-shell PowerShell
+  rules beyond a few; a setting to remap accept; word-by-word accept. Terminal has no private-session idea, so there is no
+  private case to hide history from (history stays on this device either way). Not yet looked at in a running Mini (happy-dom
+  tests run the real xterm and pane; the browser suites in test/*.browser.cjs were not run).
+- Code: apps/terminal/src/copilot.ts (catalogue, tokenizer, `riskOf`, `explain`, `suggest`, `copilotView`), copilotOverlay.ts
+  (drawing; text only, never markup), live.ts (`refreshCopilot`, → in `input`), linetrack.ts (`current`), settings.ts and
+  manifest.json (`labsCopilot`), App.tsx (`copilotHistory` hook), the `.copilot` rules in styles.css. Tests:
+  apps/terminal/test/copilot.test.ts, copilot.ui.test.ts; ui/shell/src/state/labs.ui.test.ts.
+
+## Capital in plain sentences (`apps.html#capital-sentences`; CRITIQUE row 2/3/5: Apple Screen Time summary text, Health summaries, Monarch AI recaps)
+- Switch: Capital app setting `labsCapitalWords` (Settings › Labs › Capital in plain sentences), off by default. It lives entirely
+  in Capital; Labs entry `capitalwords` in ui/shell/src/state/labs.ts (`CAPITAL_APP`, now also named in `LAB_APP_NAMES`). No new
+  capability, action, store or host change.
+- What Capital is: despite the name, Capital keeps *hours* (planned and closed-out hours by category, work mode, time of day,
+  outputs, interruptions), not money. So the sentences are about time, as the hub mock-up has it ("Change the hours on the left").
+- What it does: on 7-Day Patterns, above the KPI tiles, up to five plain sentences say what changed since the seven days before
+  and what stands out: how many hours were closed (count or percent change), the category that clearly leads, the category that
+  moved by two or more hours, the fullest day, the part of the day most hours started in (60% or more), how many hours ended with
+  a written output, interruptions against the week before, and how many hours the Agent ran or you oversaw. Rules are ranked so
+  the most important five are kept, then shown in a natural reading order, "how much" first. With nothing closed in two weeks it
+  says there is nothing to describe yet.
+- Grounded: every number in a sentence is a button. Pressing it opens that sentence's "Why this sentence?" (the rule in one line
+  and a real table of the figures it rests on, this week and the week before) and lights the matching row of the table below
+  (closed hours, outputs, interruptions, a category, a day, a work mode or a part of the day). Tests check that each number in a
+  sentence is one of its figures and that each figure equals the table's value.
+- Tone: past tense facts only; never advice, grades, praise or scolding, and no single score (the self-rated value of an hour is
+  never summarised). A test runs 60 generated weeks against a list of banned words ("should", "only", "too", "score",
+  "consider", ...) and exclamation marks. The existing recommendation line under it is unchanged.
+- Private: worked out in the Capital view from the hours it already loaded (`twoWeeks` = `weeklyAnalytics` for today and for
+  today−7); no network, no model, no new worker call; it never writes a record. It is shown on the Patterns page alone: the two
+  `private` widgets and the agent-callable `capital.analytics.weekly.v1` are untouched, so the sentences never appear where
+  Capital's numbers are marked private. Capital has no in-app "hide numbers" mode to honour.
+- Not built: a Sentences/Numbers switch or hiding the table in a narrow pane (the sentences simply sit above the table); a
+  sentence in the widgets (they are private); comparing more than the week before; other languages (the templates are
+  English). Not yet looked at in a running Mini.
+- Code: apps/capital/src/sentences.ts (pure rules and templates), src/PlainSentences.tsx, PatternsView.tsx (`data-ref` rows and
+  the lit row), App.tsx (setting followed live), the `.cw-*` rules in src/styles.css, manifest `settings`. Tests:
+  test/sentences.test.ts, test/ui.sentences.test.tsx.
+
+## The day as a river (apps hub, Labs `river`, Schedule's own `labsRiver`, off by default)
+
+CRITIQUE row 3/3/4 ("Sunsama, Morgen, Fantastical timeline, Reclaim. River is a skin."): the river alone adds nothing, so
+this build puts the value in words and in one safe write.
+
+- Where: Schedule gets a fourth view, River, beside Week, Day and Agenda, only while the lab is on (followed live from
+  Schedule's settings; turning it off drops back to Day). It shows one day, with the usual previous/next day and Today.
+- The river: one vertical channel, 8 AM to 6 PM widened to whole hours for early or late events and for now. Events are
+  stones (the kind's colour, side by side where they overlap, a lock on Only me ones); they open the usual event dialog and
+  are never dragged, resized or deleted from the river. Free time is open water, each stretch labelled in plain words from
+  what is still ahead: "45 minutes free before Design review", "2 hours free after Standup", "10 hours free, nothing
+  planned". Where events overlap, the banks pull in and it says "1:1 and Design review overlap for 30 minutes". "Now" is a
+  marker that drifts down (a short transition) as the 30-second clock moves. The free list and the overlaps are repeated as
+  text beside the river, so a pane or a screen reader gets the same answer.
+- Planning: the side lists open Team board tasks with a due date (the tasks Schedule already reads for "Tasks due"): due
+  that day, then overdue, then due within a week. Drag one into open water, or pick it and press "Plan here" in a stretch
+  (the keyboard path). It becomes an hour (or up to the next stone) starting on the quarter hour of the drop, never before
+  now, as an ordinary `build` event with nobody else on it and a note saying the River planned it. It is written only
+  where it stays on this device: the Only me room, or the schedule itself when it is a local workspace; with neither, the
+  River says so and plans nothing. "Undo" removes that block, only if it is still the version that was written.
+- Safety: no invite, notice or mail; no accepting or declining; no change to any existing event; nothing new leaves the
+  device (the Team board read is Schedule's existing overlay read).
+- Motion: the decorative flow in the water stops under prefers-reduced-motion, Mini's reduced motion setting and in a
+  hidden frame; the drift of now is a transition only where motion is welcome.
+- Not built: check-ins as buoys and the horizontal layout of the hub sketch; the "next two islands" compact form for a
+  narrow pane (the pane layout stacks the list above the river instead); a week of rivers; Focus and Capital times in the
+  river (they stay in Day/Week); choosing a block length other than an hour; touch long-press drag (pick + Plan here works
+  on touch). Not looked at in a running Mini (happy-dom tests only).
+- Code: apps/schedule/src/river.ts (window, open water, narrows, words, `planSpan`, `taskBlock`, `planTarget`,
+  `riverTasks`), RiverView.tsx, App.tsx (the River view, `planTask`, `undoPlanned`), manifest.json (`labsRiver`), the
+  `.river-*` rules in styles.css; ui/shell/src/state/labs.ts and pages/settings/search.ts. Tests:
+  apps/schedule/test/river.test.ts, river.ui.test.tsx; ui/shell/src/state/labs.ui.test.ts.
+
+## Memory as a notebook (`agent.html`; CRITIQUE row: ChatGPT/Claude memory manager. Injection hold is a good detail, not a new idea.)
+
+Labs id `notebook`, Agent's own setting `labsNotebook` (manifest.json, settings.ts), `{kind:"app"}` switch in
+ui/shell/src/state/labs.ts. Off by default.
+
+- No new store: the Agent already keeps typed memory items with scope, author, source (chat, run, sites read, guard flag)
+  and a Suggested state (core/memory). The notebook is a re-skin of that with provenance first, plus two narrowing controls.
+- Agent › Memory opens on a **Notebook** tab while the lab is on. Each line shows "Your words" or "Inferred", then who
+  (You wrote this / You rewrote this; the agent first inferred it / The agent inferred this / The agent tidied this /
+  Another tool wrote this / Carried over from the agent's older notes) and where (which chat, when, what sites the run had
+  read). Lines can be edited (an edit makes the line the person's own words), struck out, restored or forgotten; strike and
+  keep offer Undo.
+- **Struck out**: a struck line stays on the page, crossed out, and is never put in front of the agent, with the lab on or
+  off (the old Remembered tab marks it "Struck out: not used").
+- **Waiting for you** (the injection hold): with the lab on, a line whose words came from outside the person (the run had
+  read a web page, or results from another tool such as a file read; another tool wrote it through the CLI or MCP; the
+  injection guard flagged the run) or that reads like an instruction (the memory screen's rules, the guard's scan, a few
+  extra "you must…"/"ignore previous…" patterns, and links/addresses/trust-granting) waits there with Keep and Forget, beside
+  the existing proposals. Something the person typed or rewrote is never held. Finished tasks are held only when flagged or
+  instruction-like (their text is the person's own request). Keeping lifts the hold and leaves the provenance as it was.
+- The hold is enforced in the engine (`MemoryEngine.usable`), on every read that reaches the agent: the prompt's core and
+  recall blocks, the one-pager (a page drawn from a held line no longer validates), `agent.memory.recall.v1`,
+  `agent.memory.files.v1` (files and their history), the Customs border check and the tidy pass's pool. The sheet still
+  shows the person everything. Runs in the UI, the worker and bots all read it from `memoryConfig.hold`.
+- **Show what the last answer used**: with the lab on, a run records on itself the ids of the notes it was shown
+  (`run.memory.ids`, local only); the toggle lights up those lines.
+- It only narrows: no new memory writes, nothing sent anywhere, no permission widened. The one new piece of provenance is
+  `source.tools` (up to 3 action ids of other tools the run had read when it saved a note), recorded on new saves from
+  the worker beside the existing `source.web`.
+- Not built: team/shared memory (the hub's "editing a line from someone else is not allowed"); scope chips beyond what the
+  old sheet already shows; a pane-beside-chat layout (it lives in the Memory sheet); per-line "used" for notes the agent
+  pulled in mid-run with its recall tool (only what the run was shown at the start is recorded); recording `tools` for task
+  records and for saves made in the UI loop (the worker's remember action is where agent saves happen); a Markdown-folder
+  export specific to the notebook (the existing Export applies). Not yet looked at in a running Mini.
+- Code: apps/agent/src/core/memory/notebook.ts (model: `heldReason`, `usableNote`, `readsLikeInstruction`, `saidBy`,
+  `whereWords`, `notebookPage`, `toolsRead`), engine.ts (`usable`, `strike`, `keepHeld`, `tools` provenance), config.ts
+  (`hold`), types.ts (`struck`, `cleared`, `Source.tools`), loop.ts (`run.memory.ids`), worker.ts (`tools` in `caller`),
+  ui/Notebook.tsx, MemorySheet.tsx, controller.ts (`strikeMemory`, `keepHeldMemory`), the `.nb-*` rules in agent.css. Tests:
+  apps/agent/test/memory-notebook.test.ts, memory-notebook-ui.test.tsx; ui/shell/src/state/labs.ui.test.ts.
+
+## The door (`start.html#door`; CRITIQUE row: MDM enrolment screens, Slack Connect invites, Android work-profile consent)
+- Switch: core setting `labs.door` (Settings › Labs › The door), off by default. Off, the invite form in Settings › Accounts ›
+  Connect a portal and the Join step of setup read and behave exactly as before ("Join and register" joins at once; a UI test
+  checks no preview is read). No host or Rust change, no new permission.
+- What it does: on an invite form, the main button reads Continue (Enter does the same). A form with mistakes goes to the
+  existing submit, which only shows them. Otherwise Mini reads the invite preview the portal already serves to anyone holding
+  the link (`GET {portal}/portal/v1/invites/{token}/preview`: a plain GET with no credentials, the token only, to the same
+  portal address the join uses) and shows the door: a door picture with the organisation's name on the plaque (and Guest under
+  it for a guest), who invited you, your role and Portal's own one-line description of it, the invite's note and expiry, then
+  three equal columns, They can manage, They can see, They can't see, each line with where it comes from. Not now goes back to
+  the form with what was typed and joins nothing. Accept and step inside calls the form's own `go()`, the same
+  `api.connectAccount` call with the same body the old button sent, on that press only. A failed join goes back to the form
+  with the existing error. In Settings a good join ends in a lobby (the organisation's workspaces from Mini's own list, its
+  required apps in that workspace, and its policy in force as plain sentences from Policy you can read's table, via the host's
+  existing `GET /api/v1/policy` for that workspace), and Done or closing finishes as before (toast, refresh). In setup the next
+  step, Your organisation, is the lobby, unchanged.
+- Where the lists come from (state/door.ts): Portal's role matrix (apps/portal/src/perms.ts `PERMISSIONS`, imported, not
+  copied), so "Owners and admins can change your role or remove you", who decides your agent's high-risk requests, who
+  publishes team skills, who reads the audit log, and every cell the matrix marks `policy` for your role ("Whether you may
+  publish (submit) an app"); Portal's policy areas (apps/portal/src/policy.ts `AREAS`); the invite's workspaces and projects;
+  and what Mini's join itself sends (name, email, the computer's name, system and Mini version). They can't see names only what
+  Mini can stand behind: the Personal workspace (only events in organisation workspaces go to its audit log, as Settings ›
+  Accounts already says) and, for non-guests, the matrix's "nobody sees another team's inputs or results" for shared compute.
+  Every list ends with a plain "Not known yet" line: which rules this organisation actually set cannot be read before joining
+  (Portal shows its policy only to members), the audit log's retention is part of that policy, and Portal publishes no list
+  of what an organisation cannot see. Guests get a shorter list only where the matrix says an item does not apply to guests
+  (the AI Gateway, shared compute, policy cells). An unreadable preview still shows the door with the portal's host, says why,
+  and keeps every role-dependent line (nothing is left out that Mini cannot rule out).
+- Not built: the door from a `mini://` invite link or a first-run team step opening in the main pane (it shows where the
+  invite form is today); the sidebar's lock marks during the lobby (they come with the existing refresh on Done); a door for
+  "Sign in" to an organisation you already belong to; focus moving to the field a failed join names after coming back from the
+  door (the error shows, focus stays at the top). The preview read is a new request to the portal, made only on the person's
+  press of Continue, carrying only the invite token: if that should need a yes of its own, it is the one network call to look
+  at. Not yet looked at in a running Mini.
+- Code: ui/shell/src/state/door.ts (preview parsing and read, `doorModel`, `lobbyModel`), pages/settings/Door.tsx
+  (`useDoorGate`, `DoorPanel`, `LobbyPanel`, `DoorButtons`), door.css; wired in pages/settings/Accounts.tsx (`ConnectDialog`,
+  `ConnectFields` takes `onSubmit`) and pages/onboarding/index.tsx (`Account`); `api.policyIn` in api/client.ts; Labs entry,
+  signal and search words. Tests: state/door.test.ts, pages/settings/door.ui.test.ts, pages/tests/onboarding.door.ui.test.ts,
+  state/labs.ui.test.ts.
+
+## Dashboard that writes itself (`apps.html`; CRITIQUE row 2/3/4: Windows Widgets suggestions, Android Smart Stack, Google Discover)
+
+- Labs: `dashwrite`, a core switch (`labs.dashwrite`), off by default. It needs both halves: the shell holds the signals (app
+  opens, Rooms, Schedule, Gravity) and the Dashboard owns its layout, so it cannot be the Dashboard's own setting.
+- What it does: a "Written for you" row above the Dashboard's grid shows up to two ghost widgets (the widget's own static preview,
+  faded, in a dashed card) with a because line of at most 80 characters ("You open Schedule most mornings") and Add, Not now and
+  Why?. Why? lists what Mini noticed ("Opened yesterday at 9:04", "Entered the room Writing Monday at 9:10", "An event today at
+  14:00", "Went back to one of them today at 9:00"), says it was worked out on this device, and has "Forget what it noticed".
+  Add places the widget through the Dashboard's ordinary `store.place`; a line "Added Up next from Schedule. Undo, for 10 min"
+  stays in the row, and Undo takes the tile off and counts as a Not now. Not now hides a proposal for two weeks; the second Not
+  now for the same one hides it for good. It also offers, at most one at a time, to remove an app widget, own widget or pinned
+  action that nobody has pressed in three weeks while the Dashboard was on screen on at least five of those days ("Not pressed in
+  4 weeks, on 9 days you had the Dashboard open"); Remove has the same ten-minute Undo, which puts the tile back where it was
+  with its title, size, settings and look. Built-in widgets (greeting, clock...) are for glancing at and are never offered.
+  Nothing is added, removed or moved without a press. Hidden while editing, locked or Presenting; nothing on a dashboard the
+  organisation fixed; nothing offered twice when the AK10 Suggested shelf already shows the same widget.
+- Where the hints come from (shell, state/dashWrite.ts + dashWriteStore.ts, pure model plus store): its own record of app opens
+  (app id and time only, in localStorage `mini.dashWrite.v1`, four weeks, kept only while the lab is on and usage counting is on,
+  fed from the existing `recordOpen` tap); the host's AK10 usage counters for an app the record has not caught yet; Rooms'
+  visits (an app in a room you entered on 3+ days in two weeks); Schedule's "Up next" rows, read through the widget runtime for
+  start times only (2+ events in the coming week); Gravity's weights (2+ tabs of one app you keep going back to, only with Gravity
+  on, never a pinned, private or redacted row, never a title). One hint per app, strongest rule's because line, every rule's
+  evidence. Sent to the Dashboard frame as bridge `dashwrite {on, hints}` on load, on `suggestions.watch` and on every change;
+  `on` is false (and nothing is noticed) while the lab is off, Mini is locked, Presenting or in Do Not Disturb, the organisation's
+  `dashboard.proactive` is off, or the person chose "Don't suggest from my usage". The Dashboard's "Forget what it noticed" sends
+  `dashwrite.clear`, accepted only from the Dashboard, which deletes the record of opens.
+- The Dashboard's half (apps/dashboard/src/core/dashWrite.ts, dashWriter.ts, ui/WrittenForYou.tsx): picks the widget for a
+  hinted app (one listing the Dashboard, not on it yet, not a Library widget), keeps per workspace in its kv (`dashwrite.v1`)
+  when each tile was first counted and last pressed (a pointer press or Enter/Space in a tile, Grid.tsx), the days the Dashboard
+  was on screen, and the Not now answers. The tally is kept only while the lab is on; Forget clears it and keeps Not now answers.
+  New `store.restore(inst, index, custom)` puts a removed tile back for Undo.
+- No network, no model: everything is counts and times on this device; the words carry app names, room names, days, times and
+  counts, never an item of an app's data.
+- Not built: the hub's "toggle what you did this week" mock (the evidence list is read-only); org policy for this lab beyond
+  `dashboard.proactive`; folding the row into The next thing (CRITIQUE suggests it; the next thing stays one suggestion on the
+  start page and this stays on the Dashboard); "looked at" is measured by presses, not by time on screen, so a widget you only
+  glance at can be offered for removal (Not now twice stops that for the tile). Not yet looked at in a running Mini.
+- Code: ui/shell/src/state/dashWrite.ts, dashWriteStore.ts (wired in frame/Frame.tsx, posted from frame/AppFrame.tsx), usage.ts
+  `openTaps`, bridgeMsg.ts `dashwrite.clear`, sdk/types/suggestions.ts `DashWriteHint`, sdk/types/index.ts bridge messages; Labs
+  entry, signal and search words. apps/dashboard/src/core/dashWrite.ts, dashWriter.ts, ui/WrittenForYou.tsx, bridge.ts
+  `onDashWrite`, store.ts `restore` and `writer`, ui/Grid.tsx press, styles.css `.dw-*`. Tests: ui/shell state/dashWrite.test.ts,
+  dashWriteStore.test.ts, bridgeMsg.test.ts, labs.ui.test.ts; apps/dashboard test/dashWrite.test.ts, written-for-you.test.tsx.
+
+## Materials, not themes, with Theme from a photo (`settings.html#materials`; CRITIQUE row 2/2/3: Android Material You, Arc themes, Chrome theme from photo)
+- Switch: Settings › Labs › Materials, not themes (`labs.materials`), off by default. With it off the root carries no material
+  and Quick Style is exactly as before, whatever was chosen earlier.
+- Quick Style (⌘⇧L, Ctrl+Shift+L elsewhere) gets a Material tray right under Looks: Plain, Paper, Slate, Linen (and Your
+  photo once one is applied), one radio group with one tab stop. Each swatch is a slab of its material (plane, texture, "Aa"
+  in its ink). Press one, or use the arrow keys, and the whole chrome takes it at once; drag one onto the window and it
+  previews while it is over the window (the window gets a focus-ring outline), a drop keeps it, letting go over the panel or
+  pressing Escape keeps nothing. Every change has Undo for ten seconds, in the tray (a status line) and on the toast.
+- A material colours the chrome only: the continuous plane (sidebar, top band, the gutter round the panes, the floating
+  sidebar sheet) and the pane heads. App content keeps the kit's tokens and the accent. Materials are a second axis beside
+  Light and Dark: each has a light and a dark face and the theme picks which. The person's sidebar tint still washes over it.
+- Glass stays a look, not a material: while Liquid Glass draws the window the material rules step aside and the tray says so,
+  pointing at Settings › Appearance › Look.
+- Tokens: `--material-<paper|slate|linen>-<plane|head|ink|ink2|muted|faint|hair|sel|grain>` in ui/kit/src/tokens.css (light in
+  `:root`, dark in `.dark`), mapped onto `--chrome-*` by `:root[data-chrome-material="…"]`; the chrome reads only `--chrome-*`
+  (frame/materials.css). Textures are CSS gradients drawn in `--chrome-grain` (paper grain, slate streak, linen weave), no image
+  assets. Every built-in pair is tested at 4.5:1 (text) in both modes, including the faintest text over the texture and text on
+  the selected row (state/materials.test.ts parses tokens.css).
+- Theme from a photo (a panel under the tray): drop a photo or choose one. It is drawn into a 64 px canvas on this device (a blob
+  URL revoked at once, never uploaded), its main colour and its most colourful well-covered colour are taken, and a light and a
+  dark chrome palette are derived in OKLCH (the photo's hue, calm chroma). Twelve pairs are checked per mode (text, labels,
+  secondary and faintest text on the sidebar, over the texture, on the selected row and on a pane head at 4.5:1; the selection
+  mark on the sidebar and the selected row at 3:1). A failing pair is nudged (lightness away from the ground, losing a little
+  colour); the table shows Pair, Ratio, Needs and Result ("Passes", "Nudged from 3.2:1", "Fails") for Light or Dark, and says how
+  many pairs were nudged. Apply theme stays off and says why: "Pick a photo.", a file that is not a picture, a photo too large
+  (40 MB) or with too little opaque area, or a pair that would need more than the nudge allows ("… would lose the photo's
+  colour, so this photo cannot apply"). Only the derived colours are kept (`localStorage["mini.material.v1"]`), re-checked when
+  read back (anything that is not a plain colour, or any failing pair, is refused) and written as `--chrome-*` custom properties
+  in one stylesheet (`#mini-material-photo`).
+- Reduced motion: the plane changes at once (no transition). Increase contrast (Mini's or the system's): no texture, and the
+  quiet inks become the label ink. Forced colours: system colours, no texture. Materials are opaque, so Reduce transparency
+  changes nothing.
+- Not built: the material in pop-out runtime windows' bar and in Settings › Appearance (only Quick Style has the tray); a
+  material per Look or per Auto rule; before-first-paint apply (the lab switch is read from core settings, so a kept material
+  appears a moment after start); a drag over an app's frame or a native page does not preview (those surfaces do not pass drag
+  events to the shell), the drop must land on shell chrome; dropping a photo file depends on the desktop letting file drops reach
+  the webview (Choose a photo… always works). Not yet looked at in a running Mini, so the textures' paint cost is unmeasured.
+- Code: ui/shell/src/state/materials.ts (pure: pairs, checks, OKLCH, photo reading, derivation and nudging, storage, apply),
+  state/materialsStore.ts (choice, preview, Undo, wire), frame/MaterialTray.tsx + materialTray.css (tray and photo panel),
+  frame/readPhoto.ts (canvas read), frame/materials.css (the chrome rules); tokens in ui/kit/src/tokens.css; wired in
+  frame/QuickStyle.tsx, frame/Frame.tsx (`wireMaterials`) and main.tsx (CSS). Tests: state/materials.test.ts,
+  state/materialsStore.ui.test.ts, frame/materialTray.ui.test.ts, frame/quickStyle.ui.test.ts, state/labs.ui.test.ts.
+
+## Focus dims the world (`apps.html#focus-dim`)
+- Switch: Settings › Labs › Focus dims the world (`labs.focusdim`), off by default. The receiving half only (CRITIQUE.md: it owns
+  the notification hold, and Quiet focus is its "one pane lit" setting). Shutter's other half is not built and must not be: no
+  status, no "heads-down" sign, no knocks; nothing is sent to anyone.
+- Start: top bar Controls › Focus block… opens a sheet (which pane stays lit, 25/50/90 min, the "How dark the rest goes" dial
+  20 to 90, default 62, and "One pane lit", which dims the sidebar too); "Start a focus block…" or "Focus on this pane" in the
+  command bar; or a block started in the Focus app (it follows that timer: starts, pauses, resumes and ends with it, lighting the
+  pane beside the timer; "Dim when the Focus app starts a block" turns that off). The choices stay on this device. While it runs
+  the band chip reads "Focus · 3:25 PM · 2 held"; one press on it ends the block now (a Focus app block is finished there too, as
+  its own Finish early does; if that fails the digest says the timer may still be running). "Light this pane instead" moves the
+  light mid-block; moving the dial moves a running block's scrim.
+- The scrim: a black layer at the dial's strength over each dimmed pane (its chrome) and over its app frame in the frame layer, a
+  hairline in your colour on the lit pane. It never takes a press: a dimmed pane still works. It fades in, and not at all under
+  reduced motion (Mini's own setting or the system's); forced colours draw it as Canvas. A lit pane that closes lifts the scrim.
+- The hold reuses Quiet hour's rules and gate (store `setToastGate` now keeps one gate per owner, the first to take a notice keeps
+  it, so a notice is never held twice when both run): a notice is held for the digest unless it answers your own click in the
+  last 3 s; the missed-notices line stays down; inbox arrivals are not read out. Requests that arrive, and inbox mentions of you
+  and reviews waiting for you, pass through as a still soft dot on the chip (its label says how many wait), never a toast, the
+  island's "Needs you" line or a banner; other inbox rows wait silently. Nothing held is answered, approved or declined: a request
+  stays pending on the Requests page, and the dot goes out when it is answered elsewhere or the row is read.
+- The digest ("While you were focused") opens when the block ends and again from Controls or the command bar: a headline in
+  plain words, "Waited for you" (each request's fate read back from the host: still waiting with Review, answered elsewhere, ran
+  out), "Held" and "Came through", each row one press to open (a request's review, an inbox row, the pane that raised a notice)
+  and a held notice's action only while it would still have been good. Glance-safe shortens app words in it. Session only.
+- Focus app: its worker now writes its island line on pause ("Focus · paused"), resume ("Focus · 20m left") and cancel (rest), so
+  the island no longer shows a stale running timer after those, and Mini can follow it.
+- Missing: Mini's Do Not Disturb is not turned on (Quiet hour does that), so app alerts the host shows outside the window are not
+  held; native browser pages are drawn above the shell, so no scrim reaches them; the hub's Focus mode (SHL-27) is still its own
+  switch; a reload during a block loses the block and its digest; the break-through rules are fixed. Not yet looked at in a
+  running Mini.
+- Code: ui/shell/src/state/focusDimModel.ts, focusDim.ts, focusDimSignals.ts, frame/FocusDim.tsx, frame/focusDim.css,
+  frame/focusDimCommands.ts; the scrim in frame/Panes.tsx and frame/layer/FrameLayer.tsx; the hold in state/store.ts
+  (`setToastGate`, `islandEntries`), frame/Overlays.tsx and state/inbox.ts; apps/focus/src/worker.ts. Tests:
+  state/focusDimModel.test.ts, state/focusDim.ui.test.ts, frame/FocusDim.ui.test.ts, apps/focus/test/worker.test.ts.
+
+## System Monitor as a pond (apps hub, Labs `pond`, System Monitor's own `labsPond`, off by default)
+
+CRITIQUE row 3/1/4 ("Activity Monitor with a screensaver skin"): the picture alone adds nothing, so this build leads with a
+sentence and keeps every number one press away.
+
+- Where: System Monitor's Diagnostics page (full page, pane, window and the Settings › Diagnostics page). While the lab is on
+  (followed live from System Monitor's settings) the page header gets Pond / List / Numbers and opens on Pond; Numbers is
+  the unchanged page. Off, nothing changes.
+- Data: only what the page already reads from host.metrics: the process groups (Mini itself, web pages, browser engines, app
+  helpers, terminals, other helpers) with their memory, processor and process rows, the computer's memory, and the short
+  history the view keeps. There are no per-pane or energy numbers in host.metrics, so the pond has none.
+- The pond: one creature per group. Size is memory (against the biggest part), rings are processor use averaged over the
+  last half minute (0 to 3, faster when busier), and a part not using the processor is a resting stone. A part is heavy
+  when it holds more memory than Mini's shipped default for its kind (500 MB Mini, 1 GB web pages, 1.5 GB an engine,
+  400 MB a helper, 1 GB terminals) or a quarter of the computer's memory, kept the processor over 50% of one core for the
+  last half minute, or grew by 200 MB and half again within the history window. Heavy parts sink and glow warm. Places
+  across the pond are steady per part. At most 12 are drawn (heavy ones always); List has all.
+- Words: a sentence leads before the picture: "Calm. Mini is using 12% of one processor core and 640 MB of memory;
+  Chromium engine holds the most, 350 MB.", or the culprit first ("Web pages are using 1.4 GB of memory, more than Mini
+  expects.") with a "Show Web pages" button and a line saying the comparison is with shipped defaults, not this
+  computer's history. Pointing at or focusing a creature shows what it is using, whether that is more than expected and
+  why that kind of part gets heavy; each creature is a button whose label is that sentence. A status region announces
+  only when which parts are heavy changes.
+- Pressing a creature opens its numbers: memory, processor now and over the half minute, processes, its memory trend
+  and its process rows (the same rows as the Processes table), with "Show all numbers", which goes to Numbers and
+  focuses that part's row. No new action: nothing in the pond quits, kills, suspends or throttles; Refresh and Copy
+  diagnostics stay in the header and the cache buttons (with their existing confirmation) stay under Numbers.
+- List: the same pond as text, heaviest first, each part's sentence and a Numbers button.
+- Motion: rings and a gentle drift only; both stop (rings hidden, a still pond) under prefers-reduced-motion and Mini's
+  reduced motion setting. Forced colours draw creatures in system colours.
+- Not built: the drain (drag to suspend or quit) and press-and-hold to throttle from the hub sketch, on purpose: the app
+  has no such actions and this build adds none; a learned per-part "usual" from a week of history (it uses shipped
+  defaults and says so); the one-second test; the three-creature compact sidebar form. No network, no model. Not looked
+  at in a running Mini (happy-dom tests only).
+- Code: apps/sysmon/src/core/pond.ts (`pondLab`, `pondOf`, thresholds and words), ui/Pond.tsx (`PondSection`, picture,
+  list, `CreatureDetail`), ui/Diagnostics.tsx (the view switch and the focused row), ui/App.tsx, main.tsx, manifest.json
+  (`labsPond`), the `.pond*` rules in styles.css; ui/shell/src/state/labs.ts and pages/settings/search.ts. Tests:
+  apps/sysmon/test/pond.test.ts, pond.ui.test.tsx; ui/shell/src/state/labs.ui.test.ts.
+
+## Lanes, as a state of Rooms (`sidebar.html#lanes`, CRITIQUE row "sidebar | Lanes" and its consolidation note)
+- Switch: Settings › Labs › Lanes (`labs.lanes`), off by default. Built as a way to show the room you are in, not a second
+  sidebar: with the lab on, the current room's header in the Rooms sidebar gets a Lanes toggle; with it off, Rooms draws exactly
+  as before (a room's stored lanes are kept but never drawn, and every lanes action does nothing).
+- Lanes on: the room's items (the rows Rooms lists for it: pane tabs, its stack's tabs, notes and runs moved in) sit in a few
+  named horizontal lanes, Reading, Doing and Waiting to start, at most five. Each lane is a band with its name, a count, Open and
+  a menu (Open side by side, Rename, Move up, Move down, Add a lane, Remove lane); items are chips that wrap. Drag a chip to
+  another lane or before another chip, or from the keyboard: Alt+Up/Down to the lane above or below, Alt+Left/Right within its
+  lane, the arrows to move between chips and lanes, Enter to show it, the context-menu key for its row menu. F2 and Alt+Up/Down on
+  a lane's name rename and move it. Items placed nowhere (new tabs, a removed lane's items) are at the end of the first lane.
+- A chip that moves zips across to where it landed (the kit's FLIP at `--dur-slow`) and keeps a soft ring for a moment; the
+  lanes settle in when turned on. Reduce Motion (the system setting or Mini's own) turns all of it off.
+- Nothing opens or closes when an item changes lane. Moving between lanes, removing a lane and turning lanes on all go through
+  `updateRoom`; moves between lanes and removing a lane toast an Undo for ten seconds that only acts while the lanes are still as
+  that change left them. The lanes are saved on the room itself (`Room.lanes`, in `mini.rooms.v1.<workspace>`), so they follow
+  the room across windows and go when it is deleted (its Undo brings them back). Items are kept by app id and the app's own id,
+  never by title or address; private rows are never placed.
+- Open on a lane puts its first items, as many as the window has panes for, side by side in equal columns through
+  `replaceLayout` (one step of Undo layout change, and a toast with Undo that only acts while the panes are unchanged). Views that
+  leave the screen stay open as hidden columns; a Browser tab that shares a view with another item of the lane moves into a view
+  of its own (as Kin's Open beside); an app with one view shows one of its items. The toast says how many stayed in the lane.
+- Palette (lab on, in a room): Show this room as lanes, Show this room as a list, Open lane: <name> for each lane with items,
+  Add a lane.
+- Missing: a room you are not in cannot be shown as lanes (Rooms only lists the current room's items); lanes do not change with
+  the screen the way the hub's first mock did (one lane per pane, zipping into one timeline on merge) — the build follows the
+  CRITIQUE's "a Rooms state" note and the brief's named lanes instead; Dusk's rail does not show lanes; dropping a hallway tab
+  onto a lane does nothing (drop it on the room first); opening a lane while in a room is taken into the room's arrangement by
+  autosave like any other change of panes. Not yet looked at in a running Mini.
+- Code: ui/shell/src/state/lanes.ts (model), state/lanesStore.ts (actions), frame/sidebar/Lanes.tsx and lanes.css,
+  frame/lanesCommands.ts; `Room.lanes` and its parse in state/rooms.ts; the toggle in frame/sidebar/Rooms.tsx. Tests:
+  state/lanes.test.ts, frame/sidebar/lanes.ui.test.ts.
+
+## The desk at this hour (`start.html#desk`; CRITIQUE row 3/1/4: macOS dynamic wallpaper, Momentum new-tab, iOS StandBy)
+- Switch: Settings › Labs › The desk at this hour (`labs.deskhour`), off by default. Built as CRITIQUE's consolidation asks: a
+  skin of The next thing, not a second suggestion engine. With the switch off the start page is exactly as before.
+- The first empty pane (the shell's start page) becomes a quiet desk: a wall with a window, a lamp and a wooden desk along the
+  bottom, all drawn with the theme's tokens, inline SVG and CSS (no pictures, nothing loaded). Only the sky has its own colours
+  (two style-ok literals for the night sky, dark in every theme). The start page's own content (season card, Mise en place's
+  card, "Open something here" and the app buttons) stays on the wall on a quiet plate, so nothing that was there is lost.
+- The light follows this device's clock only (`nextClock`, read each minute while the window can be seen): morning light
+  (5:00), afternoon (12:00), the evening lamp with dusk (17:00), night with the moon and stars (21:00). The sun crosses the
+  window from 6:00 to 20:00 and the beam from the window leans with it; the caption says the phase and the time.
+- The things on the desk are real, at most one of each, left to right: the one next thing as a note (`theNextThing`, with its
+  press and Not now; its plain card does not show as well), today's next Schedule event as a card (a private event is "A private
+  event", never its title; not shown again when the note already is that meeting), the stone kept most lately with Cairn (with
+  Cairn on; not shown again when the note picks it up), the season on now as a calendar (with Seasons on), and the pane the
+  Ambient rim lights most as the laptop (with the rim on; waiting on you, then listening, then working). Each is one button
+  with a full spoken name; one press opens or goes: The next thing's own press, Schedule opened in this pane, Cairn's reopen,
+  the Seasons page, or focus to the lit pane. Nothing runs on its own, and nothing with a title shows while Mini is locked or
+  you are presenting (the scene stays, empty).
+- With the switch on, The next thing is worked out even if its own switch is off (`nextThingWanted` in nextThingStore.ts):
+  the desk is its skin. Its palette row still follows only its own switch. When Mise en place has a desk to offer, the note
+  steps aside as the card does.
+- Reduced motion: the light does not drift; the scene carries a still light per phase (`--dh-sx`, `--dh-sy`) and CSS uses it,
+  with no transitions and no hover lift. Increased contrast (system or `data-contrast="more"`): a flat room without beam, glow
+  or dusk, solid ink edges on every object. Forced colours: no scene, plain bordered buttons.
+- Missing: the hub mock's other objects (sticky notes for due tasks, the mug for a break, the plant for the Agent); the
+  laptop is the rim's pane, not a Dashboard; dragging the hour (the hub's demo slider) is not offered, since the hour comes from
+  the clock; not yet looked at in a running Mini (only in happy-dom), so the scene's proportions in a narrow third-of-a-window
+  pane need a look.
+- Code: ui/shell/src/state/deskHour.ts (model), deskHourStore.ts, frame/DeskHour.tsx, frame/deskHour.css; the empty pane in
+  frame/Panes.tsx (`EmptySlot`); `nextThingWanted` in state/nextThingStore.ts. Tests: state/deskHour.test.ts,
+  frame/deskHour.ui.test.ts.
+
+## Say it, see it (`command.html#chips`)
+- Switch: Settings › Labs › Say it, see it (`labs.sayit`), off by default. Core, because the words land in the command bar; it needs
+  the Voice app and builds on it rather than beside it: Voice still holds the microphone and recognises speech exactly as before
+  (Web Speech, or a recording sent to the speech provider the person already chose). Nothing new is sent anywhere.
+- Open it with the microphone at the right of the command bar's field, or "Say a command" in the command bar. The bar becomes its
+  spoken mode in the same shape: the words show as Voice hears them (live with Web Speech; with a recording they come when you
+  stop), and under them, as they come, what Mini understood as one action: "Open Notes beside Browser", "Start a 25-minute focus
+  block", one of Mini's own commands ("Undo layout change") or an app's action. The parts Mini filled in are chips you can change
+  (app, where, length, which command); a part Mini guessed (not said, or a near tie) has a wavy underline and says so to a screen
+  reader. A dashed panel while it forms, solid once the words are final.
+- Nothing runs until the person confirms: "do it" (or "go ahead", "yes") said in the next turn (the bar listens on for it), Return,
+  or the button. "Cancel" / "never mind" closes it. Anything that would reach another person, spend, delete, send data out or is
+  one of the Agent's own actions never runs from here: confirming opens it in the command bar's own review (its form, its second
+  press for what sends or deletes, then the host's approval). Words nothing in Mini fits become a draft in the Agent's message box
+  ("Ask the Agent: …"), never sent. A local action with nothing to fill in (the Focus block) goes through the palette's action path,
+  so the host still asks where its rules say to.
+- Voice side: a new shell command `voice.sayit {on}` (sdk/types/sayIt.ts). While on, Voice publishes the words as `heard` in its
+  `voice.session` state and rests in "ready": no Agent hand-off, no headless ask, nothing said aloud. Off again when the bar closes,
+  and forgotten when Voice's session ends, so ordinary voice goes to the Agent as before. Only the Voice app's own session frame is
+  told; the retired Voice Island app (which would send the words on) never is.
+- Matching is a few word rules on this device (state/sayIt.ts): number words and "half an hour", "open/launch/show <app> [beside/
+  next to <pane>]", focus phrases, then Mini's command list and the apps' actions scored by how much of what was said their names
+  explain. Talk and point (`labs.talkpoint`) is unchanged; marks made during a spoken command are dropped, not sent.
+- Missing: the hub's "Undo for 10 minutes" (commands keep their own undo, such as Undo layout change); verbs that need an object in an
+  app ("move the standup note to Friday's folder", "remind me…") until apps publish such forms; a hands-free auto-run for sure,
+  harmless plans; Set up by talking (`labs.setuptalk`) is a typed Builder chat and is not voice, so nothing is shared with it. Not
+  yet looked at in a running Mini with a real microphone.
+- Code: sdk/types/sayIt.ts; apps/voice/src/controller.ts (`setSayIt`), apps/voice/src/session/boot.ts; ui/shell/src/state/sayIt.ts
+  (pure model), state/sayItStore.ts (runtime, followed through state/islandWire.ts), frame/SayItBar.tsx + sayIt.css,
+  frame/sayItRun.ts (real catalog and steps, wired in Frame.tsx), frame/sayItCommands.ts, the microphone in frame/Palette.tsx.
+  Tests: apps/voice/test/sayit.test.ts, state/sayIt.test.ts, frame/sayIt.ui.test.ts, state/labs.ui.test.ts.

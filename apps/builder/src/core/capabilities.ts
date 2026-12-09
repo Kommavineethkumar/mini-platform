@@ -4,7 +4,7 @@
 import type { CapDraft } from "./types";
 
 export const CAPABILITY_IDS = [
-  "storage.kv", "storage.docs", "storage.person", "host.fs", "host.git", "host.pty", "host.process", "net.fetch", "host.webview", "vault", "model",
+  "storage.kv", "storage.docs", "storage.person", "host.fs", "host.git", "host.pty", "host.process", "net.fetch", "host.webview", "vault", "model", "condense",
   "actions.invoke", "notify", "portal.api", "shell.views", "activity.read", "browser.data", "schedule", "speech", "device.microphone",
   "shell.sidebar", "host.service", "host.metrics", "system.read", "collab.messages",
 ] as const;
@@ -47,6 +47,7 @@ export function review(c: Pick<CapDraft, "id" | "hosts" | "roots" | "mode">): Re
     case "host.webview": return { id, title: "Web pages", sentence: "Show web pages inside Mini", sensitive: false };
     case "vault": return { id, title: "Vault", sentence: "Use saved logins and keys when you or a rule allows it. Secrets are never shown to the app", sensitive: true };
     case "model": return { id, title: "AI models", sentence: "Ask your connected AI models, using your keys", sensitive: false };
+    case "condense": return { id, title: "Shorten text", sentence: "Shorten text it shows you with your AI model, for display only", sensitive: false };
     case "actions.invoke": return { id, title: "Other apps", sentence: "Use actions that other apps offer", sensitive: false };
     case "notify": return { id, title: "Notifications", sentence: "Show progress and messages in Mini", sensitive: false };
     case "portal.api": return { id, title: "Portal", sentence: "Talk to your organisation's portal as you", sensitive: true };
@@ -89,6 +90,7 @@ export function defaultReason(id: string): string {
     case "actions.invoke": return "Use actions that other apps offer.";
     case "shell.views": return "Open other apps and hand them work.";
     case "model": return "Ask your connected AI models.";
+    case "condense": return "Shorten long text on screen when you pinch or ask.";
     default: return "";
   }
 }
@@ -128,6 +130,7 @@ const USES: Record<string, RegExp> = {
   "host.webview": /["']host\.webview["']|\bmini\.webview\b/,
   "vault": /["']vault["']|\bmini\.vault\b/,
   "model": /["']model["']|\bmini\.model\b/,
+  "condense": /["']condense["']|\bmini\.condense\b/,
   "actions.invoke": /\bctx\.invoke\(|\bmini\.invoke\(/,
   "notify": /["']notify["']|\bmini\.notify\b/,
   "portal.api": /["']portal\.api["']|\bmini\.portal\b/,

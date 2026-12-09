@@ -72,6 +72,27 @@ export class Mutex {
   }
 }
 
+/**
+ * At most `size` tasks at once; the rest wait in the order they asked. `Infinity` lets everything through, so a caller
+ * with no limit of its own behaves as if there were none.
+ */
+export class Slots {
+  private busy = 0;
+  private queue: (() => void)[] = [];
+  constructor(readonly size: number) {}
+
+  async run<T>(fn: () => Promise<T>): Promise<T> {
+    if (this.busy >= this.size) await new Promise<void>((resolve) => this.queue.push(resolve));
+    this.busy++;
+    try {
+      return await fn();
+    } finally {
+      this.busy--;
+      this.queue.shift()?.();
+    }
+  }
+}
+
 /** What a child run is told and runs with. */
 export interface SubAgentSpec {
   isolation?: "shared" | "worktree";

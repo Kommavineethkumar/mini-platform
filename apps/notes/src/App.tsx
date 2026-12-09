@@ -4,11 +4,16 @@ import type { CollabScope } from "@mini/types";
 import { Badge, Banner, Chip, CollabStatusPill, PresenceStack, Segmented, useCollabRoom, Button, Dialog, Empty, EmptyPanel, ErrorNote, Field, Icon, IconButton, IconSwapButton, RewindScrubber, Skeleton, Spinner, Kbd, ago, inShell } from "@mini/kit";
 import { api, explain } from "./api";
 import { COPY_ROOM, NOTES_ROOM, NOTE_ENTRY_BYTES, arrangeNotes, askWhom, deniedSentence, modeSentence, roomStore, scopeName, validNote, type NotesArrangement, type NotesRoom, type NotesStore } from "./collab";
-import { CURRENT_REVISION, Note, NoteView, RevisionView, SearchHit, backlinksFor, buildAgentActionPrompt, extractActionItems, findNoteByTitle, hasTag, revisionTimeline, sortNotes, tagCounts, titleOf, toggleTaskLine } from "./core";
+import { CURRENT_REVISION, Note, NoteView, type PlaceState, RevisionView, SearchHit, backlinksFor, sidebarEntries, buildAgentActionPrompt, extractActionItems, findNoteByTitle, hasTag, revisionTimeline, sortNotes, tagCounts, titleOf, toggleTaskLine } from "./core";
 import { ConflictBanner, type ConflictView } from "./ConflictBanner";
 import { conflictSentence, detect, resolve, type Base, type Choice, type Remote } from "./conflict";
 import { Markdown } from "./markdown";
+import { isSpot, resolveSpot, spotAt, spotKey, spotNote, type NoteSpot } from "./place";
+import { readSpotPosition, showSpot } from "./placeView";
 import { NoteRow } from "./NoteRow";
+import { CABLE_IN, CABLE_UNDO, appendLine, cableRefusal, cableText, removeLine } from "./cables";
+import { makeNotesDuplicate, type DuplicateDeps } from "./duplicate";
+import { placeSeams } from "./seams";
 import type { BriefArrangement, BriefRoom, Section } from "./brief";
 import type { BriefEdit } from "./BriefPanel";
 
@@ -112,10 +117,17 @@ export function App() {
   const [createLink, setCreateLink] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const taRef = useRef<HTMLTextAreaElement>(null);
+  const previewRef = useRef<HTMLDivElement>(null);
+  /** Pins as places: the sidebar's place actions for a pinned note (`place`, `spot`, `forgetSpot`), set each render below. */
+  const placeActs = useRef<(id: string, action: string) => Promise<unknown>>(async () => ({ done: false }));
   const compact = width < 560 || mini.view.slot === "sidebar-panel";
 
   // Refs mirror state so the serialized save queue always sees the latest values.
   const selRef = useRef(sel); selRef.current = sel;
+  /** The note the last render drew (selRef runs ahead of it while a note opens). */
+  const shownSel = useRef(sel); shownSel.current = sel;
+  // Living seams (labs): a copy or drag from here names the note it came from (its id only), so the seam can bring you back.
+  useEffect(() => placeSeams(() => (shownSel.current.kind === "note" ? shownSel.current.id : null)), []);
   const pending = useRef<string | null>(null);
   const timer = useRef<number>();
   const chain = useRef<Promise<boolean>>(Promise.resolve(true));
@@ -410,6 +422,7 @@ export function App() {
     // Pinned notes in Mini's sidebar: clicking one opens it here; "Unpin" from its menu unpins it.
     const offSbOpen = mini.sidebar?.on("activate", async ({ id }) => ({ opened: await openNote(id) })) ?? (() => {});
     const offSbAct = mini.sidebar?.on("action", async ({ id, action }) => {
+      if (action === "place" || action === "spot" || action === "forgetSpot") return placeActs.current(id, action);
       if (action !== "unpin") return { done: false };
       if (readOnlyRef.current) { denied(); return { done: false }; }
       try { upsert(await store.current.update(id, { pinned: false }, mini.context?.workspace)); } catch (e) { setError(explain(e)); return { done: false }; }
@@ -525,7 +538,67 @@ export function App() {
     const ws = workspace.current;
     if (!await flush()) return;
     if (ws !== workspace.current || ws !== mini.context?.workspace) return;
+    // A pin is a place: pinning keeps where the person is in the note, quietly, before the sidebar entry is published.
+    if (!current.pinned) await keepSpot(current.id);
     try { const note = await store.current.update(current.id, { pinned: !current.pinned }, ws); if (ws === workspace.current && ws === mini.context?.workspace) upsert(note); } catch (e) { setError(explain(e)); }
+  };
+
+  // ---- Pins as places (place.ts): spots are kept for the notes of a personal workspace, whose pinned notes are in Mini's sidebar.
+  const keepsSpots = () => store.current === api;
+  /** Keep where the person is in the open note `id` as its place's spot. Answers the spot, or null when none was kept. */
+  async function keepSpot(id: string): Promise<NoteSpot | null> {
+    if (!keepsSpots() || selRef.current.kind !== "note" || selRef.current.id !== id) return null;
+    const text = draftRef.current;
+    const at = readSpotPosition(text, taRef.current, previewRef.current);
+    const spot = spotAt(text, at.pos, at.end);
+    try { await mini.kv.set(spotKey(id), spot, workspace.current); return spot; } catch { return null; }
+  }
+  /** Show the sidebar entry's new place state without waiting for the next save (the worker republishes on every change). */
+  async function republishPlace(id: string, state: PlaceState) {
+    try {
+      const n = notesRef.current?.find((x) => x.id === id);
+      const cur = n && (await mini.sidebar.list()).find((e) => e.id === id);
+      if (!n || !cur) return;
+      const fresh = sidebarEntries([{ ...n, text: selRef.current.kind === "note" && selRef.current.id === id ? draftRef.current : n.text }], () => state)[0];
+      if (!fresh) return;
+      const { subtitle: _old, ...rest } = cur;
+      await mini.sidebar.upsert([{ ...rest, ...(fresh.subtitle ? { subtitle: fresh.subtitle } : {}), actions: fresh.actions }]);
+    } catch { /* the sidebar is a view: the next save republishes it */ }
+  }
+  placeActs.current = async (id, action) => {
+    const ws = workspace.current;
+    if (action === "place") {
+      if (!(selRef.current.kind === "note" && selRef.current.id === id) && !await openNote(id)) return { done: false };
+      let spot: unknown = null;
+      try { spot = keepsSpots() ? await mini.kv.get(spotKey(id), ws) : null; } catch { spot = null; }
+      // Let the opened note's text reach the text box and the preview first (a render, usually the next task).
+      const drawn = () => shownSel.current.kind === "note" && shownSel.current.id === id;
+      for (let i = 0; i < 40 && !drawn(); i++) await new Promise((r) => setTimeout(r, 25));
+      if (ws !== workspace.current || selRef.current.kind !== "note" || selRef.current.id !== id || !drawn()) return { done: false };
+      if (!isSpot(spot)) return { done: true, found: "none" };
+      const text = draftRef.current;
+      const r = resolveSpot(text, spot);
+      showSpot(text, r.pos, r.end, taRef.current, previewRef.current);
+      const note = spotNote(r, spot);
+      if (note) { mini.ui.toast(note); announce(note); }
+      if (r.found === "moved") void republishPlace(id, "moved");
+      return { done: true, found: r.found };
+    }
+    if (!keepsSpots()) throw new Error("Notes keeps places only for notes in your own workspace.");
+    if (action === "spot") {
+      if (selRef.current.kind !== "note" || selRef.current.id !== id) throw new Error("Open this note first, then remember a spot in it.");
+      if (!notesRef.current?.find((x) => x.id === id)?.pinned) throw new Error("Pin this note first: a pin is a place.");
+      const spot = await keepSpot(id);
+      if (!spot) throw new Error("Couldn't keep a spot in this note. Try again.");
+      const title = titleOf(draftRef.current);
+      mini.ui.toast(spot.sel ? `Mini will bring you back to this passage in ${title}` : `Mini will bring you back here in ${title}`);
+      void republishPlace(id, "kept");
+      return { done: true };
+    }
+    // forgetSpot
+    try { await mini.kv.delete(spotKey(id), ws); } catch (e) { throw new Error(explain(e)); }
+    void republishPlace(id, null);
+    return { done: true };
   };
   const remove = async () => {
     if (sel.kind !== "note" || deletingRef.current) return;
@@ -655,6 +728,80 @@ export function App() {
     }
   };
   acts.current = { startNew, back, focusSearch, select, openTrashed, openTrash, undoDelete };
+
+  // Patch cables (labs; src/cables.ts): a cable the person plugged into this pane adds a line to the open note, through the
+  // same path as typing; Undo takes that line back out while it is still there. Only the shell sends these commands.
+  const cableNow = (): string | null => {
+    const open = selRef.current;
+    return cableRefusal({
+      team: team && !personalCopy, readOnly: readOnlyRef.current, conflict: !!conflictRef.current,
+      trash: open.kind === "trash" || (open.kind === "none" && viewScope === "trash"),
+      locked: open.kind === "note" && deletingRef.current?.id === open.id,
+    });
+  };
+  const cableActs = useRef({ in: async (_i: unknown): Promise<{ ok: boolean; reason?: string }> => ({ ok: false }), undo: async (_i: unknown): Promise<{ ok: boolean; reason?: string }> => ({ ok: false }) });
+  cableActs.current = {
+    in: async (input) => {
+      const line = cableText(input);
+      if (!line) return { ok: false, reason: "Nothing to add." };
+      const no = cableNow();
+      if (no) return { ok: false, reason: no };
+      if (selRef.current.kind === "none") {
+        if (!await startNew()) return { ok: false, reason: "Notes could not open a new note for it." };
+        onInput(line);
+      } else onInput(appendLine(draftRef.current, line));
+      const from = (input as { from?: unknown } | null)?.from;
+      announce(`Added a line${typeof from === "string" && from ? ` from ${from.slice(0, 40)}` : ""}.`);
+      return { ok: true };
+    },
+    undo: async (input) => {
+      const no = cableNow();
+      if (no) return { ok: false, reason: no };
+      const next = removeLine(draftRef.current, cableText(input));
+      if (next === null) return { ok: false, reason: "That line is no longer in the note open in Notes." };
+      onInput(next);
+      announce("Took the line back out.");
+      return { ok: true };
+    },
+  };
+  useEffect(() => {
+    const offIn = mini.handle(CABLE_IN, (input: unknown) => cableActs.current.in(input));
+    const offUndo = mini.handle(CABLE_UNDO, (input: unknown) => cableActs.current.undo(input));
+    return () => { offIn(); offUndo(); };
+  }, []);
+  // Passing paper's Copy (src/duplicate.ts): only on the person's press of Copy in Mini does the shell ask for a duplicate of the
+  // note open here; only on their second press after Undo does it ask to delete that copy (to Trash, and only while unchanged).
+  // Only notes on this device: a team note would reach the team, so a Copy there opens the same note.
+  const dupDeps = useRef<DuplicateDeps | null>(null);
+  dupDeps.current = {
+    refusal: () => (store.current !== api ? "Copies are made only for notes on this device." : readOnlyRef.current ? "This note is view only." : conflictRef.current ? "Choose which version to keep first." : null),
+    open: async () => {
+      const s = selRef.current;
+      if (s.kind !== "note" || !await flush()) return null;
+      const now = selRef.current;
+      return now.kind === "note" && now.id === s.id ? { id: s.id, text: draftRef.current } : null;
+    },
+    create: async (text) => {
+      const ws = workspace.current;
+      const r = await store.current.create(text, false, ws);
+      if (ws === workspace.current) upsert(r.note);
+      return { id: r.id };
+    },
+    read: async (id) => (await store.current.list()).find((n) => n.id === id)?.text ?? null,
+    trash: async (id) => {
+      await store.current.remove(id, workspace.current);
+      listVersion.current++;
+      setNotes((c) => (c ?? []).filter((n) => n.id !== id));
+      void loadTrash();
+    },
+  };
+  const dupActs = useMemo(() => makeNotesDuplicate(() => dupDeps.current as DuplicateDeps), []);
+  useEffect(() => {
+    // Optional: a test double of the SDK may have no `duplicate`.
+    const offDup = mini.duplicate?.handle((req) => dupActs.duplicate(req)) ?? (() => {});
+    const offDiscard = mini.duplicate?.onDiscard((req) => dupActs.discard(req)) ?? (() => {});
+    return () => { offDup(); offDiscard(); };
+  }, [dupActs]);
   /** The rows' one click handler: stable, so memoised rows are not re-rendered by it, and always the latest `select` / `openTrashed`. */
   const pickRow = useCallback((n: NoteView, trash: boolean) => void (trash ? acts.current.openTrashed(n) : acts.current.select(n)), []);
 
@@ -1159,7 +1306,7 @@ export function App() {
                 <div class={`panes mode-${mode}`} data-mini-region="editor/body" data-mini-region-label="Note text">
                   {showWrite && <textarea ref={taRef} class="body" aria-label="Note text" value={draft} disabled={locked} readOnly={readOnly} aria-readonly={readOnly ? "true" : undefined} placeholder="Start writing. The first line becomes the title." spellcheck onInput={(e) => { if (!readOnlyRef.current) onInput((e.target as HTMLTextAreaElement).value); }} onFocus={() => setFocused(true)} onBlur={() => { setFocused(false); void flush(); }} />}
                   {showPreview && (
-                    <div class={`preview${showWrite ? "" : " solo"}`} role="document" aria-label="Note preview" tabIndex={0}>
+                    <div ref={previewRef} class={`preview${showWrite ? "" : " solo"}`} role="document" aria-label="Note preview" tabIndex={0}>
                       <Markdown text={previewDraft} onToggleTask={writable && !locked && !readOnly ? toggleTask : undefined} onWikiLink={followLink} onTag={pickTag} hasNote={hasNote} readOnly={locked || readOnly} />
                     </div>
                   )}

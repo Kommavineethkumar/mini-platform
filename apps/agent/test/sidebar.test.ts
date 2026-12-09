@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { chatEntries, publishSidebar } from "../src/ui/sidebar";
 
+/** The value, or a clear failure when the test setup did not produce it. */
+function must<T>(v: T | null | undefined, what: string): T {
+  if (v === null || v === undefined) throw new Error(`Expected ${what}`);
+  return v;
+}
+
 describe("sidebar entries", () => {
   it("publishes the already loaded chats immediately", () => {
     const sets: unknown[] = [];
@@ -28,6 +34,8 @@ describe("sidebar entries", () => {
     expect(e[2]!.state?.active).toBe(true);
     expect(e[1]!.state).toEqual({ agent: true, loading: true });
     expect(e[4]!.state).toEqual({ agent: true, loading: false });
+    // A run row names its chat, for lists that show it flat rather than nested.
+    expect([e[1]!.subtitle, e[4]!.subtitle]).toEqual(["Summarise PRs", "New chat"]);
     expect(e[0]!.actions?.map((action) => action.id)).not.toContain("delete");
   });
   it("rejects stale shell delete actions without deleting the chat", async () => {
@@ -48,7 +56,8 @@ describe("sidebar entries", () => {
       { id: "d", title: "open and unread", updatedAt: 40, lastStatus: "done", unread: true },
     ] as any, "d");
     expect(e.map((x) => x.id)).toEqual(["a", "b", "d"]);
-    expect(e.find((x) => x.id === "a")!.actions![0]).toEqual({ id: "pin", label: "Unpin" });
+    expect(must(must(e.find((x) => x.id === "a"), "entry a").actions, "actions of a")[0]).toEqual({ id: "unpin", label: "Unpin" });
+    expect(must(must(e.find((x) => x.id === "b"), "entry b").actions, "actions of b")[0]).toEqual({ id: "pin", label: "Pin to top" });
     expect(e.find((x) => x.id === "b")!.state?.unread).toBe(true);
     expect(e.find((x) => x.id === "d")!.state?.unread).toBe(false);
   });

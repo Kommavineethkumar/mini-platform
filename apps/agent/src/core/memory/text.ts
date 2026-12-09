@@ -12,7 +12,87 @@ const STOP = new Set(
 export const NEG = "ˍneg";
 const NEG_CUES = /\b(?:not|no|never|none|nobody|nothing|neither|without|cannot|cant|can't|don't|doesn't|didn't|isn't|aren't|wasn't|won't|wouldn't|shouldn't|no longer|not anymore|stopped|quit)\b|n't\b/i;
 
-/** Light stemming: plurals, -ing, -ed, -ly. Short words are left alone. */
+// Light stemming, so a question and a note that say the same word in another form match: "renewal" and "renews",
+// "payment" and "pays", "negotiation" and "negotiated", "replied" and "replies". Two steps, both conservative: first the
+// endings that only change a word's grammar (-s, -es, -ies, -ed, -ing, -ly), then a few that make a noun of a verb (-ment,
+// -ation, -tion, -sion, -al). Every rule has a guard for short words, and the words a rule would turn into a different
+// word ("station" into "state", "comment" into "com", "general" into "generate") are left alone. What comes out is a key,
+// not a word: "invoice" is "invoic". Both sides of every match go through this one function, so only consistency matters.
+// The cases are in apps/agent/test/memory-stem.test.ts.
+
+// biome-ignore lint/suspicious/noControlCharactersInRegex: the range is every non-ASCII character, which counts as a vowel
+const VOWEL = /[aeiouy]|[^\x00-\x7f]/;
+const hasVowel = (x: string) => VOWEL.test(x);
+
+/** Words ending in -eed that are not a verb in -ee plus -ed ("speed" is not "spee" + "d"; "agreed" is "agree" + "d"). */
+const EED = new Set(["need", "speed", "seed", "feed", "deed", "weed", "breed", "bleed", "greed", "heed", "reed", "steed", "tweed", "creed", "succeed", "proceed", "exceed", "indeed"]);
+
+/** Words in -ing that are not a verb plus -ing, where taking it off would match another word ("evening" is not "even"). */
+const ING = new Set(["evening", "wedding", "earring", "herring", "pudding", "ceiling", "sibling", "darling", "something", "nothing", "anything", "everything", "during"]);
+
+/** Words in -ment that are not a verb plus -ment ("comment" is not "com", which every web address has). */
+const MENT = new Set([
+  "comment", "moment", "segment", "element", "garment", "fragment", "pigment", "cement", "lament", "torment", "ferment", "document", "department", "apartment",
+  "compartment", "experiment", "implement", "supplement", "complement", "compliment", "instrument", "sentiment", "increment", "decrement", "ornament", "monument",
+  "tournament", "parliament", "testament", "filament", "regiment", "sediment", "condiment", "temperament", "basement",
+]);
+
+/** Words in -tion or -sion that are not a verb plus -ion, where taking it off would match another word. */
+const ION = new Set(["question", "position", "mention", "station", "nation", "ration", "portion", "potion", "lotion", "motion", "notion", "caution", "auction", "fiction", "fraction", "foundation"]);
+
+/** Single consonant, vowel, consonant: the shape of "mov" (moved), "dat" (dated), "hop" (hoping), whose word ends in -e. */
+const SHORT_CVC = /^[^aeiouy][aeiouy][^aeiouwxy]$/;
+
+/** A doubled consonant that the ending doubled ("stopped", "planning"), not one the word has ("billed", "passed"). */
+const DOUBLED = /([^aeiouylsz])\1$/;
+
+/** The base of an -ate verb or its -ation noun: "negotiat" is "negoti", "confirm" (confirmation) stays. Too short a base, or one
+ *  in -e, keeps its -at ("creat", "updat", "repeat"), so "create" and "creation" still match and "repeat" is not "repe". */
+const ateBase = (root: string) => (root.length >= 4 && !root.endsWith("e") ? root : `${root}at`);
+
+/** The grammatical ending of a word taken off. */
+function inflection(w: string): string {
+  let s = w;
+  if (s.length > 4 && /ie[sd]$/.test(s)) s = `${s.slice(0, -3)}y`; // "replies", "replied": "reply"
+  else if (s.length > 4 && /(?:sses|shes|ches|xes|zes)$/.test(s)) s = s.slice(0, -2);
+  else if (s.length > 3 && s.endsWith("s") && !/(?:ss|us|is)$/.test(s)) s = s.slice(0, -1);
+  if (s.endsWith("eed")) return EED.has(s) ? s : s.slice(0, -1);
+  let cut = 0;
+  if (s.length > 5 && s.endsWith("ing") && !ING.has(s)) cut = 3;
+  else if (s.length > 4 && s.endsWith("ed")) cut = 2;
+  else if (s.length > 5 && s.endsWith("ly")) return s.slice(0, -2);
+  if (!cut) return s;
+  const rest = s.slice(0, -cut);
+  if (!hasVowel(rest)) return s; // "string", "spring", "shred"
+  if (DOUBLED.test(rest) && rest.length > 3) return rest.slice(0, -1); // "stopped", "planning"; not "added"
+  if (SHORT_CVC.test(rest)) return `${rest}e`; // "moved", "dated", "hoping": the same as "move", "date", "hope"
+  if (rest.length >= 5 && rest.endsWith("at")) return `${rest}e`; // "negotiated", "updating": the -ate verb; not "eating"
+  return rest;
+}
+
+/** A noun's ending taken off when it was made from a verb: -ment, -ation, -tion, -sion, -al. */
+function derivation(s: string): string {
+  if (s.length >= 8 && s.endsWith("ation") && !ION.has(s)) return ateBase(s.slice(0, -5));
+  if (s.length >= 6 && s.endsWith("ate")) return ateBase(s.slice(0, -3));
+  if (s.length >= 8 && /[ts]ion$/.test(s) && !ION.has(s)) return s.slice(0, -3);
+  if (s.length >= 7 && s.endsWith("ment") && !MENT.has(s)) return s.slice(0, -4);
+  // Only after v, w, s or rr: "approval", "renewal", "proposal", "referral". Not "general", "portal", "signal", "rental".
+  if (s.length >= 7 && /(?:v|w|s|rr)al$/.test(s)) {
+    const rest = s.slice(0, -2);
+    return rest.endsWith("rr") ? rest.slice(0, -1) : rest;
+  }
+  return s;
+}
+
+/** Common verbs whose past does not end in -ed, as their present: "paid" matches "pays" and "payment". */
+const IRREGULAR = new Map<string, string>(Object.entries({
+  paid: "pay", met: "meet", sent: "send", spent: "spend", built: "build", bought: "buy", sold: "sell", told: "tell", kept: "keep", held: "hold",
+  made: "make", used: "use", using: "use", wrote: "write", written: "write", began: "begin", begun: "begin", brought: "bring", ran: "run",
+  gave: "give", given: "give", took: "take", taken: "take", chose: "choose", chosen: "choose",
+}));
+
+/** Light stemming: plurals, -ing, -ed, -ly. Short words are left alone. The key everyday memory search and the contradiction
+ *  check match on; Customs matches on `matchStem`. */
 export function stem(w: string): string {
   let s = w;
   if (s.length > 4 && s.endsWith("ies")) s = s.slice(0, -3) + "y";
@@ -25,20 +105,38 @@ export function stem(w: string): string {
     s = s.slice(0, -2);
     if (/(.)\1$/.test(s) && !/(?:ll|ss|zz)$/.test(s)) s = s.slice(0, -1);
   } else if (s.length > 5 && s.endsWith("ly")) s = s.slice(0, -2);
+  return s;
+}
+
+/**
+ * The key Customs matches a word on (customs.ts), so a question and another Room's note that say the same word in another form
+ * count as one: "renewal" and "renews". Words of three letters or fewer, and words with a digit, are left alone. `derive` false
+ * takes off only the grammatical ending. Everyday memory search keeps `stem` until this has been tried in a running Mini.
+ */
+export function matchStem(w: string, derive = true): string {
+  const base = IRREGULAR.get(w);
+  if (base) return matchStem(base, derive);
+  if (w.length <= 3 || /\d/.test(w)) return w;
+  const i = inflection(w);
+  let s = derive ? derivation(i) : i;
   if (s.length > 4 && s.endsWith("e")) s = s.slice(0, -1);
   return s;
 }
 
-/** Lower-case word tokens, stop words dropped, stemmed. */
-export function words(text: string): string[] {
+/** How words are keyed: `plain` with `stem` (memory search), `match` with `matchStem` (Customs). */
+export type StemMode = "plain" | "match";
+
+/** Lower-case word tokens, stop words dropped, stemmed (`mode` as in `StemMode`). */
+export function words(text: string, mode: StemMode = "plain"): string[] {
   return String(text ?? "")
     .toLowerCase()
     .normalize("NFKC")
     .replace(/['’]/g, "'")
     .split(/[^\p{L}\p{N}']+/u)
-    .map((w) => w.replace(/^'+|'+$/g, ""))
+    // A possessive is its word: "Birch's" finds "Birch", and "it's" is the stop word "it".
+    .map((w) => w.replace(/^'+|'+$/g, "").replace(/'s$/, ""))
     .filter((w) => w.length > 1 && !STOP.has(w))
-    .map(stem);
+    .map((w) => (mode === "match" ? matchStem(w) : stem(w)));
 }
 
 export const isNegated = (text: string) => NEG_CUES.test(String(text ?? ""));
@@ -50,8 +148,8 @@ export function tokens(text: string): string[] {
 }
 
 /** Content words without the negation marker, the basis for duplicate and overlap checks. */
-export function contentSet(text: string): Set<string> {
-  return new Set(words(text));
+export function contentSet(text: string, mode: StemMode = "plain"): Set<string> {
+  return new Set(words(text, mode));
 }
 
 export function jaccard(a: Set<string>, b: Set<string>): number {

@@ -2,8 +2,8 @@
 // the host enforces them (a muted app's trigger starts nothing, Do Not Disturb lets only `urgent` through). This module keeps the
 // shell's copy of the settings and writes changes.
 import { computed, signal } from "@preact/signals";
-import { api, explain } from "../api/client";
-import { eventTaps, toast } from "./store";
+import { api } from "../api/client";
+import { eventTaps, failToast, toast } from "./store";
 import { visibleInterval } from "./visibleInterval";
 import {
   ALERTS_KEY, alertsOf, dndOn, dndPatch, dndUntil, overviewOf, patchApp, withTrigger,
@@ -25,7 +25,7 @@ export function applyProactiveSettings(s: unknown): void {
 
 async function save(patch: Record<string, unknown>, before: Record<string, unknown>): Promise<void> {
   settings.value = { ...before, ...patch };
-  try { await api.saveCoreSettings(patch); } catch (e) { settings.value = before; toast(explain(e), { icon: "warn" }); }
+  try { await api.saveCoreSettings(patch); } catch (e) { settings.value = before; failToast(e); }
 }
 
 /** Do Not Disturb on (for `ms`, or until turned off) or off. Optimistic: the toggle moves before the save returns. */

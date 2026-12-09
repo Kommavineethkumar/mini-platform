@@ -400,6 +400,9 @@ async fn actions_invoke(state: &S, app: &InstalledApp, call: CapCall) -> MiniRes
                 context: Some(call.context.clone()),
                 task: task.clone(),
                 wait_ms: call.args.get("waitMs").and_then(|v| v.as_u64()).unwrap_or(0),
+                // Trust (TRUST-HOST.md Part 2): checked by the dispatcher; a stained call is never covered by a rule or a task yes.
+                stain: call.args.get("stain").filter(|v| !v.is_null()).cloned(),
+                claim: None,
             };
             // External agents acting through the app keep their identity; otherwise the calling app.
             let actor = match &call.actor {
@@ -467,6 +470,16 @@ async fn actions_invoke(state: &S, app: &InstalledApp, call: CapCall) -> MiniRes
             let task = call.args.get("task").and_then(|v| v.as_str()).ok_or_else(|| MiniError::invalid("task is required"))?;
             dispatch::end_task(state, &call.actor, task)?;
             Ok(CapOutput::Json(json!({})))
+        }
+        // Earned leash (TRUST-HOST.md Part 4): the app's Replay rewound steps of one of its runs. Only that app's own calls
+        // are read, and the host takes which line approved each step from its own activity rows.
+        "rewound" => {
+            let body: crate::leash::RewoundBody =
+                serde_json::from_value(call.args.clone()).map_err(|_| MiniError::invalid("task is required").with_detail(json!({ "reason": "bad_task" })))?;
+            let state = state.clone();
+            let app_id = app.id.clone();
+            let out = tokio::task::spawn_blocking(move || crate::leash::rewound(&state, &body, Some(&app_id))).await.map_err(|e| MiniError::internal(e.to_string()))??;
+            Ok(CapOutput::Json(serde_json::to_value(out).map_err(|e| MiniError::internal(e.to_string()))?))
         }
         other => Err(MiniError::not_found(format!("actions.invoke has no operation {other}."))),
     }
@@ -1170,6 +1183,7 @@ mod tests {
         let rule = mini_contract::Rule {
             id: "rule_deny_vault".into(), actor_kind: "app".into(), action_pattern: "cap:vault.list".into(),
             r#where: "*".into(), decision: mini_contract::RuleDecision::Deny, scope: None, source: "local".into(), created_at: 1,
+            expires_at: None, created_from: None, kind: None, risk: None, constraints: None,
         };
         h.state.store.rule_insert(&rule).unwrap();
         let err = vault_check(&h.state, &as_app(&vault), &vault, "list", &json!({}), &here()).await.unwrap_err();

@@ -160,12 +160,24 @@ async fn answer(
         .or(reported)
         .or(params["reason"].as_str())
         .unwrap_or_default();
+    // What Codex sent of the call itself: the command, the folder it runs in and why it wants past its sandbox.
+    let mut call = serde_json::Map::new();
+    for (key, max) in [("command", ACTIVITY_TEXT_CHARS), ("cwd", ACTIVITY_LABEL_CHARS), ("reason", ACTIVITY_LABEL_CHARS), ("grantRoot", ACTIVITY_LABEL_CHARS)] {
+        if let Some(text) = params[key].as_str().filter(|text| !text.is_empty()) {
+            call.insert(key.to_owned(), clip(text, max).into());
+        }
+    }
     let ask = PermissionAsk {
         title: clip(title, ACTIVITY_TEXT_CHARS),
         kind: if edits { "edit" } else { "execute" }.to_owned(),
         offered: ["accept", "acceptForSession", "decline"]
             .map(str::to_owned)
             .to_vec(),
+        tool: Some(if edits { "fileChange" } else { "commandExecution" }.to_owned()),
+        cwd: call.get("cwd").and_then(Value::as_str).map(str::to_owned),
+        input: Some(call.into()),
+        lasting: Some(if edits { "file changes" } else { "commands" }.to_owned()),
+        ..PermissionAsk::default()
     };
     let decision = match asker.ask(ask).await {
         Permission::Once => "accept",

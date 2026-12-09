@@ -90,7 +90,7 @@ export function Engine(props: PageProps) {
   return (
     <>
       <SectionHead title="Browser engine" sub="Which engine new tabs use. Running tabs keep theirs." />
-      {list.error && !list.data ? <ErrorState error={list.error} onRetry={list.reload} title="Mini cannot list the engines" />
+      {list.error && !list.data ? <ErrorState error={list.error} cause={list.cause} onRetry={list.reload} title="Mini cannot list the engines" safe="Your engines and the one in use were not changed." />
         : list.loading && !list.data ? <Loading rows={3} />
         : (
           <>

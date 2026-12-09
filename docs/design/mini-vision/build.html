@@ -188,7 +188,7 @@
 
   <section class="concept" id="first">
     <div class="concept-head"><h2>The build-first five, today</h2></div>
-    <p class="sub">The five picks from the home page, each with what the reports found in the code. Two are being built right now; the other three wait in the queue below.</p>
+    <p class="sub">The five picks from the home page, each with what the reports found in the code. Two are merged (TypeScript side); the other three wait in the queue below.</p>
     <ol class="five" id="five"></ol>
   </section>
 
@@ -291,7 +291,7 @@
     h('ul', { class: 'legend' }, ORDER.map(k => h('li', null, h('span', { class: 'dot ' + k }), LABEL[k], h('b', { text: String(T[k]) }), h('span', { text: `${pct(T[k], N)}%` })))),
     h('p', { class: 'foot', text: `Of the ${T.shipped} Shipped, ${ev.read || 0} were read in code, ${ev.shallow || 0} read shallowly and ${ev.grep || 0} located by grep only. Of the ${nNew} flows that are new in the vision, ${B.newTotal.shipped + B.newTotal.unverified} have shipped: ${B.newTotal.partial} partial, ${B.newTotal.missing} missing, ${B.newTotal.none} not assessed.` }),
     h('div', { class: 'building' }, h('span', { class: 'pulse', 'aria-hidden': 'true' }),
-      h('span', null, h('b', { text: 'Rooms' }), ' and ', h('b', { text: 'the approval card + Trust ledger' }), ' are being built now on branch ', h('code', { text: B.branch }), ' (TypeScript side).')));
+      h('span', null, h('b', { text: 'Rooms' }), ' and ', h('b', { text: 'the approval card + Trust ledger' }), ' are merged to main (TypeScript side, opt-in). Eighteen more first steps are on main from ', h('code', { text: B.labsBranch }), ', each with a switch in Settings › Labs. Seven are on by default (Kin, Change it by pointing, What it can touch, The bar knows the pane, Pre-mended, Gravity, Tide); the rest stay off until they are finished. Earned leash is a model and card waiting to be wired into the Trust ledger.')));
   document.getElementById('branch2').textContent = B.branch;
 
   // ---------- build-first five ----------
@@ -300,7 +300,7 @@
     const li = h('li', null, h('article', { class: 'fv' + (c.building ? ' is-building' : '') },
       h('span', { class: 'n', text: String(i + 1).padStart(2, '0') + ' · cost ' + c.cost }),
       h('h3', null, h('a', { href: c.href, text: c.n })),
-      c.building ? h('span', { class: 'chip build', text: 'Being built' }) : chip(worst(c), 'Today: ' + SHORT[worst(c)]),
+      c.building ? h('span', { class: 'chip build', text: 'Merged' }) : chip(worst(c), 'Today: ' + SHORT[worst(c)]),
       c.building ? h('p', { class: 'bnote', text: B.building }) : null,
       h('ul', { class: 'ev' }, c.ev.map(e => h('li', null, h('span', { class: 'dot ' + e.s, title: LABEL[e.s] }), h('span', null, e.t, h('cite', { text: e.cite }))))),
       h('div', { class: 'flows' }, c.ft ? [bar(c.ft, true), h('span', { text: `${c.flows.length} linked flow${c.flows.length === 1 ? '' : 's'}: ` + ORDER.filter(k => c.ft[k]).map(k => `${c.ft[k]} ${SHORT[k].toLowerCase()}`).join(', ') })] : null,
@@ -312,23 +312,25 @@
   // ---------- queue ----------
   document.getElementById('formula').append(
     h('b', { text: 'Score = value × gap. ' }),
-    'Value is Surprise × Usefulness from CRITIQUE.md (out of 25; its final top ten is marked). Gap is the concept\'s own status in the reports, Missing 1, Partial 0.6, Shipped but unverified 0.2, averaged with its linked flows when it has them, the concept counting double. Ties go to the more feasible. Rooms and the approval card are not in the queue: they are being built. Items that stand on them say so.');
+    'Value is Surprise × Usefulness from CRITIQUE.md (out of 25; its final top ten is marked). Gap is the concept\'s own status in the reports, Missing 1, Partial 0.6, Shipped but unverified 0.2, averaged with its linked flows when it has them, the concept counting double. Ties go to the more feasible. Rooms and the approval card are not in the queue: they are merged (TypeScript side). Items that stand on them say so. Items built behind Labs say what was built.');
   const qlist = document.getElementById('qlist'), qItems = [];
   const maxScore = Math.max(...B.queue.map(c => c.score), 1);
   B.queue.forEach(c => {
-    const waits = !!c.after;
+    const waits = !!c.waits;
     const li = h('li', { class: 'qi' },
       h('div', { class: 'rk', text: String(c.rank).padStart(2, '0') }, h('small', { text: c.size })),
       h('div', { class: 'hd' },
         h('h3', null, h('a', { href: c.href, text: c.n })),
         c.top ? h('span', { class: 'chip top', text: `top ten #${c.top}` }) : null,
         c.first ? h('span', { class: 'chip top', text: `build-first #${c.first}` }) : null,
-        waits ? h('span', { class: 'chip wait', text: 'after ' + c.after.replace(/ \(being built\)/, '') }) : h('span', { class: 'chip now', text: 'can start now' })),
+        waits ? h('span', { class: 'chip wait', text: 'after ' + c.after }) : h('span', { class: 'chip now', text: 'can start now' }),
+        c.built ? h('span', { class: 'chip build', text: 'Built behind Labs' }) : null),
       h('div', { class: 'sc' },
         h('span', { class: 'val', text: c.score.toFixed(1) }),
         h('span', { class: 'eq', text: `${c.S}×${c.U} = ${c.su} · gap ${c.gap.toFixed(2)}` }),
         h('span', { class: 'track', 'aria-hidden': 'true' }, h('i', { style: `width:${(c.score / maxScore * 100).toFixed(1)}%` }))),
       h('p', { class: 'pr' }, h('b', { text: 'First PR' }), c.pr),
+      c.built ? h('p', { class: 'pr' }, h('b', { text: 'Built so far' }), c.built) : null,
       h('div', { class: 'meta' }, h('span', null, h('b', { text: 'From ' }), c.spec), h('span', null, h('b', { text: 'Size ' }), c.size), h('span', null, h('b', { text: 'Feasibility ' }), `${c.F} of 5`)),
       h('details', null, h('summary', { text: 'What the reports found' }),
         h('ul', { class: 'evl' }, c.ev.length ? c.ev.map(e => h('li', null, h('span', { class: 'dot ' + e.s, title: LABEL[e.s] }), h('span', null, e.t, ' ', h('cite', { text: e.cite })))) :
@@ -339,7 +341,7 @@
   let qf = 'all';
   const qseg = document.getElementById('qseg'), qstatus = document.getElementById('qstatus');
   const nNow = qItems.filter(x => !x.waits).length;
-  [['all', `All ${qItems.length}`], ['now', `Can start now ${nNow}`], ['wait', `After the branch ${qItems.length - nNow}`]].forEach(([v, t]) => {
+  [['all', `All ${qItems.length}`], ['now', `Can start now ${nNow}`], ['wait', `Waiting on other work ${qItems.length - nNow}`]].forEach(([v, t]) => {
     const b = h('button', { type: 'button', 'aria-pressed': String(v === qf), text: t });
     b.addEventListener('click', () => { qf = v; qseg.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); paintQ(); });
     qseg.append(b);

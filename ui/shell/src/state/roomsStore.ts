@@ -9,11 +9,12 @@ import { batch, computed, effect, signal } from "@preact/signals";
 import { announce } from "./announce";
 import { MIN_PANE, applyWidths, columns, dockOf, resizePair, weights, type Mode } from "./layout";
 import {
-  MAX_ROOMS, addMember, addRoom, arrangementSig, creditArrangement, deleteRoom, dismissSuggestion, emptyRooms, isRoomOnScreen, moveRoom, newRoomId, noteArrangement, orderedRooms,
-  parseRooms, putRoom, removeMember, renameRoom, restoreRoom, roomFromArrangement, roomLayout, serializeRooms, shouldSuggest, suggestionText, syncRoom, unpinRoom, viewAt, visitRoom,
+  MAX_ROOMS, addMember, addRoom, arrangementSig, creditArrangement, deleteRoom, dismissSuggestion, emptyRooms, isRoomOnScreen, moveRoom, newRoomId, noteArrangement, orderedRooms, placeExactly,
+  kinEntries, kinGraph, kinAnnouncement, panesShowing, parseRooms, putRoom, removeMember, renameRoom, restoreRoom, roomFromArrangement, roomLayout, serializeRooms, shouldSuggest, suggestionText, syncRoom, unpinRoom, viewAt, visitRoom,
   snapWeight, zoomRoom, type PaneKey, type Room, type RoomOrigin, type RoomsState,
 } from "./rooms";
 import { bundleEnv, suggestName } from "./savedLayouts";
+import { labKin } from "./labs";
 import { appName, entries } from "./sidebar";
 import type { SbEntry } from "./sidebarModel";
 import { activeWorkspaceId, focusView, focusedId, itemTitle, layout, maxPanes, recordLayout, replaceLayout, setLayout, toast } from "./store";
@@ -49,6 +50,11 @@ export const currentRoomId = signal<string | null>(readCurrent(loadedWs));
 /** The rooms in list order. */
 export const rooms = computed(() => orderedRooms(roomsState.value.rooms));
 export const currentRoom = computed<Room | null>(() => roomsState.value.rooms.find((r) => r.id === currentRoomId.value) ?? null);
+/**
+ * The rows Rooms works from: the sidebar's rows, with the kin apps published (`from`) only while the Kin lab is on. With it
+ * off no row carries `from`, so nothing is drawn and nothing new is stored on a room.
+ */
+export const roomEntries = computed(() => kinEntries(entries.value, labKin.value) as SbEntry[]);
 /** "You keep opening Browser beside Editor." when a split is worth saving, else null. */
 export const suggestion = signal<string | null>(null);
 /** Set while `enterRoom` applies a room, so the transition is not autosaved into it (E5). */
@@ -114,7 +120,7 @@ export function saveCurrentRoom() {
   const l = layout.peek();
   // Never autosave an empty screen into a room (E6).
   if (!columns(l).length && !dockOf(l)) return;
-  commit(putRoom(roomsState.peek(), syncRoom(r, l, entries.peek(), live(), focusedId.peek())));
+  commit(putRoom(roomsState.peek(), syncRoom(r, l, roomEntries.peek(), live(), focusedId.peek())));
 }
 
 function settle() {
@@ -160,7 +166,7 @@ export function armRooms() {
   armed = true;
   effect(() => {
     // Re-arm on any change to what is on screen, the focus or the rows the panes hold.
-    void layout.value; void focusedId.value; void entries.value; void roomResizing.value;
+    void layout.value; void focusedId.value; void roomEntries.value; void roomResizing.value;
     clearTimeout(autoTimer);
     autoTimer = setTimeout(settle, SAVE_DELAY);
   });
@@ -224,7 +230,7 @@ export function saveAsRoom(o: { name?: string; origin?: RoomOrigin; stack?: stri
   const l = layout.peek();
   const taken = s.rooms.map((r) => r.name);
   const name = o.name?.trim() || suggestName(l, maxPanes.peek() as Mode, (i) => itemTitle(i).app, true, taken) || "Room";
-  const room = roomFromArrangement(l, entries.peek(), live(), { id: newRoomId(), name, origin: o.origin ?? "save", focusedId: focusedId.peek(), stack: o.stack });
+  const room = roomFromArrangement(l, roomEntries.peek(), live(), { id: newRoomId(), name, origin: o.origin ?? "save", focusedId: focusedId.peek(), stack: o.stack });
   batch(() => { commit(addRoom(s, room)); setCurrent(room.id); suggestion.value = null; });
   announce(`Saved ${room.name} as a room`);
   return room;
@@ -261,6 +267,8 @@ export function deleteRoomWithUndo(id: string): boolean {
 
 /** Place a room in the list (drag, or Alt+Up / Alt+Down). */
 export function placeRoom(id: string, to: number) { commit(moveRoom(roomsState.peek(), id, to, Date.now())); }
+/** Seasons (labs.seasons): exactly these rooms at the top of the list, in this order; the rest go back to recency order. */
+export function placeRooms(ids: readonly string[]) { commit(placeExactly(roomsState.peek(), ids, Date.now())); }
 /** Back to recency order. */
 export function unplaceRoom(id: string) { commit(unpinRoom(roomsState.peek(), id, Date.now())); }
 
@@ -322,11 +330,47 @@ export function moveEntryToRoom(e: SbEntry, roomId: string) {
   if (roomsState.peek() !== before && r) toast(`Moved to ${NAME_OF(r)}.`);
   else if (e.private || e.redacted) announce("Private tabs are not kept in rooms");
 }
+/**
+ * Passing paper (labs.paper, state/paperRoomsStore.ts): change one room's saved arrangement on the person's own press (a pane
+ * passed into it, or taken back out). `f` returns the room as it should be, or the same room to change nothing.
+ */
+export function updateRoom(id: string, f: (r: Room) => Room): boolean {
+  const before = roomsState.peek();
+  const r = before.rooms.find((x) => x.id === id);
+  if (!r) return false;
+  const next = f(r);
+  if (next === r) return false;
+  commit(putRoom(before, next));
+  return roomsState.peek() !== before;
+}
+
 /** Take an entry out of its room: it goes to the hallway. */
 export function moveEntryToHallway(e: SbEntry) { commit(removeMember(roomsState.peek(), e, Date.now())); }
 
 /** Make a room from a stack (tab group): the arrangement on screen, with the group's tabs as members. */
 export function roomFromStack(pileId: string, title: string) { return saveAsRoom({ name: title, origin: "stack", stack: pileId }); }
+
+/**
+ * Zoom out to the desk (state/zoomDeskStore.ts): replace the rooms state in one write, for a pane moved between rooms or
+ * the Undo of that move. Rooms not named in the change stay as they are.
+ */
+export function setRoomsState(next: RoomsState) { armRooms(); commit(next); }
+
+/**
+ * Zoom out to the desk: put `room`'s arrangement on screen in one undo step without entering or visiting it (the room on
+ * screen gained or lost a pane on the desk). Views it drops are parked, as when entering a room, and the transition is not
+ * autosaved. False when nothing in it can open here.
+ */
+export function showOnScreen(room: Room): boolean {
+  armRooms();
+  if (applying) return false;
+  const out = roomLayout(room, layout.peek(), bundleEnv());
+  if (out.layout === layout.peek() && !isRoomOnScreen(room, layout.peek(), maxPanes.peek() as Mode)) return false;
+  applying = true;
+  try { replaceLayout(out.layout, [], out.focus); }
+  finally { setTimeout(() => { applying = false; }, SAVE_DELAY + 50); }
+  return true;
+}
 
 /** For the palette's "Next room" and "Previous room". */
 export function stepRoom(dir: 1 | -1): boolean {
@@ -337,11 +381,35 @@ export function stepRoom(dir: 1 | -1): boolean {
   return enterRoom(next.id);
 }
 
+// ---------------------------------------------------------------- Kin: show a tab's thread (spec 3.8)
+
+/** The row (`keyOf`) whose kin is shown, or null. Looking changes nothing. */
+export const kinShown = signal<string | null>(null);
+/** Show the thread a row sits on (its kin), or put everything back when it is already shown. Does nothing with the Kin lab off. */
+export function toggleKin(key: string): boolean {
+  if (!labKin.peek()) return false;
+  if (kinShown.peek() === key) { hideKin(); return false; }
+  const list = kinGraph(roomEntries.peek(), roomsState.peek().rooms).thread(key);
+  if (!list.length) { announce("No related tabs"); return false; }
+  kinShown.value = key;
+  // Relatives on screen get a ring on their cell in the big miniature: say how many.
+  const shown = panesShowing(layout.peek(), roomEntries.peek(), new Set(list.filter((r) => r.entry && !r.private).map((r) => r.key)), maxPanes.peek() as Mode).size;
+  announce(`${kinAnnouncement(list)}${shown ? `. ${shown} on screen` : ""}`);
+  return true;
+}
+export function hideKin() {
+  if (kinShown.peek() === null) return;
+  kinShown.value = null;
+  announce("Showing all tabs");
+}
+// Turning the lab off puts everything back.
+effect(() => { if (!labKin.value) kinShown.value = null; });
+
 /** Tests only: forget timers and state between cases. */
 export function __resetRoomsForTests(ws = activeWorkspaceId.peek()) {
   armRooms();
   clearTimeout(writeTimer); writeTimer = undefined;
   clearTimeout(autoTimer); autoTimer = undefined;
   applying = false; lastSig = ""; lastSigAt = 0; loadedWs = ws;
-  batch(() => { roomsState.value = read(ws); currentRoomId.value = readCurrent(ws); suggestion.value = null; roomResizing.value = false; });
+  batch(() => { roomsState.value = read(ws); currentRoomId.value = readCurrent(ws); suggestion.value = null; roomResizing.value = false; kinShown.value = null; });
 }

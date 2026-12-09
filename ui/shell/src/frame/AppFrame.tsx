@@ -1,7 +1,7 @@
 // AppFrame: the sandboxed iframe host for one app view + its side of the bridge (CONTRACT § 5).
 import { effect, signal } from "@preact/signals";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import type { Context, Slot } from "@mini/types";
+import { stampKinSource, type Context, type Slot } from "@mini/types";
 import { AppIcon, Button, Icon, Spinner, getMotion } from "@mini/kit";
 import { api, entryUrlMissing, expectsEntryUrl, explain, hostUrl, type ShellApp } from "../api/client";
 import type { AppMessage, MenuSpec } from "../state/bridgeMsg";
@@ -9,14 +9,18 @@ import { materialField } from "../state/glass";
 import { registerGlassFrame, scheduleGlass } from "../state/glassBridge";
 import { applyIsland } from "../state/island";
 import type { ViewItem } from "../state/layout";
-import { activeContext, connection, contexts, dragging, finishTabDrag, focused, focusView, islands, openView, resolvedTheme, sidebarMode, sidebarShown, sidebarSheet, sidebarWidth, layout, titles, toast } from "../state/store";
+import { activeContext, connection, contexts, dragging, finishTabDrag, focused, focusView, islands, openView, resolvedTheme, sidebarMode, sidebarShown, sidebarSheet, sidebarWidth, layout, titles, failToast, toast } from "../state/store";
 import { engineAction } from "../state/engineActions";
 import { setTabDrag, tabDrag } from "../state/tabDrag";
+import { recordAppCrossing, recordAppLift } from "../state/seamsCrossed";
+import { cableSelection } from "../state/cablesStore";
 import { isDesktop, occlude } from "../state/occlusion";
 import { act as actOnSuggestion, dashboardWatching, postToDashboard, refreshSuggestions, suggestFromApp } from "../state/suggestions";
 import { DASHBOARD_APP } from "../state/widgets";
+import { clearDashOpens, postDashWrite } from "../state/dashWriteStore";
 import { placeFromDashboard, postLibraryToDashboard } from "../state/dashboardCatalog";
 import { audienceContext } from "../state/audience";
+import { roomFor, roomWire } from "./customsRoom";
 import { lookMessages } from "../state/appLooks";
 import { appliedAppOverrides, framesEditing } from "../state/layoutEdit";
 import { initBundle } from "./initBundle";
@@ -33,6 +37,8 @@ import { clearLassoSelection, setLassoSelection, toShellRect } from "../state/la
 import type { FrameHandoff, HandoffInit } from "../state/popHandoff";
 import { announce, announceFromFrame, forgetFrameAnnouncer } from "../state/announce";
 import { readSettings } from "./settingsPush";
+import { labPremended } from "../state/labSignals";
+import { ErrorState } from "../pages/common/ui";
 import { appCollabMode, forgetCollabStatus, recordCollabStatus, relayCollabLocal, scopeFor, setAppCollabMode, wireCollabRelay } from "../state/collabScope";
 
 /** `lifecycle {state}` (CONTRACT § 5, "Frame lifecycle"); "discarding" is sent by state/frames.ts. */
@@ -218,6 +224,8 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
     let handoffDoc: { doc?: string; start?: HandoffInit; settings?: ReturnType<typeof readSettings> } | undefined;
     /** The scope this frame was last told (serialised), so an unchanged one is not sent twice. */
     let scopeSent = "";
+    /** The Room this frame was last told (Customs, labs; the Agent only): "" while it was told none. */
+    let roomSent = "";
     const collabScope = () => {
       const tree = contexts.value;
       const mode = appCollabMode.value[app.id];
@@ -276,10 +284,12 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             const motionNow = getMotion();
             const sidebarNow = sidebarShown.value;
             const audienceNow = audienceContext.value;
+            const roomNow = roomFor(a.id);
+            roomSent = roomWire(roomNow);
             post(reg.ctx, {
               type: "init", hostUrl: hostUrl(), token: renewedToken ?? issued.token, app: { id: a.id, version: a.version }, desktop: isDesktop(), eventMux: true,
               view: { id: view.id, instance: it.id, slot: (slotSent.current = slotFor(it.slot, slotOverride)), params: start.params, ...("resume" in start ? { resume: start.resume } : {}), ...("handoff" in start && start.handoff ? { handoff: start.handoff } : {}) },
-              context: reg.ctx.context ?? { workspace: "" }, theme: resolvedTheme.value, ...materialField(), settings, ...(collab ? { collab } : {}),
+              context: reg.ctx.context ?? { workspace: "" }, theme: resolvedTheme.value, ...materialField(), settings, ...(collab ? { collab } : {}), ...(roomNow ? { room: roomNow } : {}),
               ...initBundle({
                 look: lookMessages(a.id, resolvedTheme.value), visible: visibleNow, lifecycle: lifecycleOf(hiddenNow), motion: motionNow,
                 sidebarVisible: sidebarNow, audience: audienceNow, eventsConnected: connectedNow,
@@ -302,7 +312,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             post(reg.ctx, { type: "motion", motion: motionNow });
             post(reg.ctx, { type: "sidebar", visible: sidebarNow });
             post(reg.ctx, { type: "audience", audience: audienceNow });
-            if (a.id === DASHBOARD_APP) { postToDashboard(); void postLibraryToDashboard(); }
+            if (a.id === DASHBOARD_APP) { postToDashboard(); postDashWrite(); void postLibraryToDashboard(); }
           } catch (e) {
             if (gone || thisDoc !== handoffDoc) break;
             const message = explain(e);
@@ -324,20 +334,22 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
         case "openView": {
           // `context` (checked by bridgeMsg): open it in that workspace; the store switches there first.
           const routing = { ...(msg.context ? { context: msg.context } : {}), instance: msg.instance, newInstance: msg.newInstance, slot: msg.slot };
-          if (!msg.app || msg.app === a.id) openView({ appId: a.id, viewId: msg.view, params: msg.params, ...routing });
+          // Kin: a hand-off names its sender's own entry (`kinFrom`); who the sender is comes from here, never from the app.
+          const params = stampKinSource(msg.params, a.id);
+          if (!msg.app || msg.app === a.id) openView({ appId: a.id, viewId: msg.view, params, ...routing });
           // Mini's own pages (Settings, Library, Requests …) need no grant: the person sees exactly what opened.
-          else if (msg.app === "core") openView({ appId: "core", viewId: msg.view, params: msg.params, ...routing });
+          else if (msg.app === "core") openView({ appId: "core", viewId: msg.view, params, ...routing });
           // Another app's view: the host checks the `shell.views` grant and that the app is in the target workspace.
           else {
             const appId = msg.app;
             void tokenR.then((initial) => {
-              if (!gone) return api.openViewAs(renewedToken ?? initial.token, { appId, viewId: msg.view, params: msg.params, ...routing });
-            }).catch((e) => toast(explain(e), { icon: "warn" }));
+              if (!gone) return api.openViewAs(renewedToken ?? initial.token, { appId, viewId: msg.view, params, ...routing });
+            }).catch((e) => failToast(e));
           }
           break;
         }
         case "toast":
-          toast(msg.text, { action: msg.action, onAction: msg.action ? () => post(reg.ctx, { type: "command", name: "toast.action", args: { action: msg.action } }) : undefined });
+          toast(msg.text, { from: a.manifest.name, action: msg.action, onAction: msg.action ? () => post(reg.ctx, { type: "command", name: "toast.action", args: { action: msg.action } }) : undefined });
           break;
         case "focus":
           if (!hid) focusView(it.id);
@@ -369,7 +381,10 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           if (a.id === DASHBOARD_APP && !hid) void actOnSuggestion(msg.card, msg.op);
           break;
         case "suggestions.watch":
-          if (a.id === DASHBOARD_APP) { dashboardWatching.value = msg.visible && !hid; if (msg.visible) { postToDashboard(); void refreshSuggestions(); void postLibraryToDashboard(); } }
+          if (a.id === DASHBOARD_APP) { dashboardWatching.value = msg.visible && !hid; if (msg.visible) { postToDashboard(); postDashWrite(); void refreshSuggestions(); void postLibraryToDashboard(); } }
+          break;
+        case "dashwrite.clear": // Dashboard that writes itself: "Forget what it noticed"; no other app may clear it
+          if (a.id === DASHBOARD_APP && !hid) clearDashOpens();
           break;
         case "widget.place": // the Dashboard's catalog: add to the sidebar, or open the Widget Gallery; no other app may
           if (a.id === DASHBOARD_APP && !hid) void placeFromDashboard(msg);
@@ -377,6 +392,12 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
         case "occlude":
           if (msg.on && !hid) { if (!appHold) appHold = occlude(`app:${a.id}`); }
           else if (appHold) { appHold(); appHold = null; }
+          break;
+        case "seam.crossed": // Living seams (labs): something arrived in this pane from outside; kinds only, a no-op with the lab off
+          if (!hid) recordAppCrossing({ app: a.id, item: it.id }, msg);
+          break;
+        case "seam.lifted": // Living seams (labs): this pane copied or started a drag; a hidden frame's copy only makes the last copy unknown
+          recordAppLift({ app: a.id, item: it.id }, msg, { hidden: hid });
           break;
         case "glass.panels":
           glass.report(msg.panels);
@@ -422,10 +443,12 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
         }
         case "selection": { // Lasso: only the visible, focused frame's selection counts (a hidden tab or a side pane must not raise the panel)
           const el = ref.current;
+          // Patch cables (labs): a selection the person makes in this pane may cross a plugged cable; an empty or private one cancels.
+          if (!hid && focused.value?.id === it.id) cableSelection({ app: a.id, item: it.id }, { text: msg.text, private: msg.private });
           if (msg.text === "" || msg.private) { clearLassoSelection(a.id); break; } // empty = cleared; a private selection is never acted on
           if (hid || !el || focused.value?.id !== it.id) break;
           setLassoSelection({
-            app: a.id, appName: a.manifest.name, kind: "text", text: msg.text, url: msg.url, title: msg.title,
+            app: a.id, appName: a.manifest.name, kind: "text", text: msg.text, url: msg.url, title: msg.title, item: it.id,
             rect: toShellRect(el.getBoundingClientRect(), { w: el.offsetWidth, h: el.offsetHeight }, msg.rect),
           });
           break;
@@ -445,6 +468,13 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
       post(reg.ctx, { type: "collab.scope", scope });
     }
     const stopScope = effect(() => pushScope());
+    // Customs (labs): the Agent hears when its window's Room changes, and `null` once it leaves one or the lab goes off.
+    const stopRoom = effect(() => {
+      const room = roomFor(app.id);
+      if (!reg.ctx.ready || roomWire(room) === roomSent) return;
+      roomSent = roomWire(room);
+      post(reg.ctx, { type: "room", room });
+    });
     const ro = new ResizeObserver(schedule);
     if (ref.current) ro.observe(ref.current);
     const onResize = () => follow(250);
@@ -479,7 +509,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
       if (appHold) { appHold(); appHold = null; }
       clearLassoSelection(live.current.app.id);
       releaseHold.current = null;
-      stop(); stopScope(); offPlaced?.(); ro.disconnect(); cancelAnimationFrame(raf); glass.dispose();
+      stop(); stopScope(); stopRoom(); offPlaced?.(); ro.disconnect(); cancelAnimationFrame(raf); glass.dispose();
       forgetCollabStatus(item.id); forgetFrameAnnouncer(item.id);
       if (!layered) {
         window.removeEventListener("resize", onResize); window.removeEventListener("scroll", schedule, true);
@@ -507,7 +537,20 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
       {phase === "loading" && !hidden && (layered
         ? !loaded && <BootNote app={app} />
         : <div class="frame-note" style={{ pointerEvents: "none", background: "transparent" }} aria-hidden="true" />)}
-      {phase === "error" && (
+      {phase === "error" && labPremended.value && (
+        // Pre-mended (STA-11): the three-part card. The frame never got its token or its init, so the app had no way to
+        // reach Mini and could not change anything; the other frames are separate documents and keep running.
+        <div class="frame-note frame-note-card" data-testid="frame-error">
+          <ErrorState
+            title={`${app.manifest.name} could not start`}
+            error={err || "It stopped before it was ready."}
+            safe={`Your other apps keep running. ${app.manifest.name} never connected to Mini, so it changed nothing.`}
+            onRetry={() => setAttempt((n) => n + 1)}
+            autoRetry={false}
+          />
+        </div>
+      )}
+      {phase === "error" && !labPremended.value && (
         <div class="frame-note" role="alert">
           <Icon name="warn" size={20} />
           <div style={{ maxWidth: 320 }}>{app.manifest.name} could not start. {err}</div>

@@ -10,6 +10,15 @@ import { launcherOpen } from "../state/launcher";
 import { assertiveText, politeText } from "../state/announce";
 import { AppContextMenu, ConfirmDialog, MoveDialog, NewWorkspaceDialog, OcclusionLayer, QuickStyleMount, RequestReview, ShortcutsSheet, Toasts } from "./Overlays";
 import { ShareLayoutDialog } from "./ShareLayoutDialog";
+import { PassingPaperMount } from "./PassingPaper";
+import { CairnMount } from "./Cairn";
+import { RewindDeskMount, TapePreviewMount } from "./DeskTape";
+import { RoomAskCardMount } from "./RoomAskCard"; // also answers the bridge message `room.ask` (Customs, labs)
+import { GlanceAwayMount } from "./GlanceSafe";
+import { QuietAccountMount } from "./QuietHour";
+import { FocusDigestMount, FocusSheetMount } from "./FocusDim";
+import { ZoomDeskMount } from "./ZoomDesk";
+import { SayItMount } from "./SayItBar";
 
 const IncomingReview = lazyComponent(() => import("./IncomingReview").then((m) => m.IncomingReview));
 const UpdateReview = lazyComponent(() => import("./UpdateReview").then((m) => m.UpdateReview));
@@ -35,6 +44,7 @@ export function Overlays() {
     <>
       <OcclusionLayer />
       {paletteOpen.value && <Palette />}
+      <SayItMount />
       {menubarCustomizeOpen.value && <MenubarCustomize onClose={() => { menubarCustomizeOpen.value = false; }} />}
       {launcherOpen.value && <Launcher />}
       {shortcutsOpen.value && <ShortcutsSheet />}
@@ -46,11 +56,21 @@ export function Overlays() {
       {recipeLaunchId.value && <RecipeLaunchDialog key={recipeLaunchId.value} id={recipeLaunchId.value} />}
       <KitMount />
       <ShareLayoutDialog />
+      <PassingPaperMount />
+      <CairnMount />
+      <TapePreviewMount />
+      <RewindDeskMount />
+      <ZoomDeskMount />
       {confirmDlg.value && <ConfirmDialog />}
+      <RoomAskCardMount />
       <BuilderDialog />
       <QuickStyleMount />
       <AppContextMenu />
       <Toasts />
+      <GlanceAwayMount />
+      <QuietAccountMount />
+      <FocusSheetMount />
+      <FocusDigestMount />
       <LiveRegions />
     </>
   );

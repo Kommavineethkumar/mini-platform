@@ -5,9 +5,10 @@
 // open and the returned function when it closes. Outside the desktop window this is a no-op.
 //
 // Two ways to show an overlay above live pages, chosen by the desktop:
-// - lifted (macOS): the shell's webview goes above the pages and is masked to the gaps between them plus the
-//   overlay boxes the shell reports; clicks outside those boxes go to the pages, which keep painting.
-// - snapshots (Linux, Windows, or an overlay that cannot be lifted): the desktop swaps the pages for pictures.
+// - lifted (macOS, Linux on X11): the pages keep painting under the overlay boxes the shell reports (macOS raises the
+//   shell's webview, masked to the gaps plus those boxes; Linux cuts a hole in each page per box); clicks outside the
+//   boxes go to the pages.
+// - snapshots (Windows, Linux on Wayland, or an overlay that cannot be lifted): the desktop swaps the pages for pictures.
 //
 // Wire protocol (desktop IPC, `window.ipc.postMessage`):
 //   shell → desktop  {type:"occlude", on:true, lift?:true}   first hold, then every HEARTBEAT_MS while held (a
@@ -32,10 +33,43 @@ export const occlusionReasons = computed(() => [...holders.value.values()]);
 
 /** Holders whose surface is one of the boxes [`measureOverlays`] finds, so the shell can be lifted for them. Anything
  *  else (an app's own overlay, layout editing, drags) draws over whole panes and needs snapshots. */
-export const LIFTABLE_REASONS: ReadonlySet<string> = new Set(["menu", "dialog", "sheet", "palette", "toast"]);
+export const LIFTABLE_REASONS: ReadonlySet<string> = new Set(["menu", "dialog", "sheet", "palette", "toast", "seam", "tide"]);
 
 /** True while something holds occlusion and every holder can be drawn above live pages. */
 export const liftable = computed(() => holders.value.size > 0 && [...holders.value.values()].every((r) => LIFTABLE_REASONS.has(r)));
+
+/** True while something holds occlusion that can only be shown with snapshots (it draws over whole panes). */
+export const unliftableHeld = computed(() => [...holders.value.values()].some((r) => !LIFTABLE_REASONS.has(r)));
+
+// ---------------------------------------------------------------- lasting holds (small boxes that stay up)
+
+/** True from the shell's `occlude on:true` to its `on:false` (after the release delay): the desktop may still be occluding. */
+export const desktopHeld = signal(false);
+/** True once the desktop answered a hold that asked to be lifted with pictures: this window cannot lift (Windows,
+ *  Linux on Wayland, a window that gave up). A small box that stays up must then never hold, or the pages would stay pictures. */
+export const liftRefused = signal(false);
+
+/**
+ * Watches the holds the shell posts, to tell whether pictures that arrive answer a hold that asked to be lifted from its
+ * start (the desktop cannot lift) rather than one that an overlay needing pictures joined (expected). Pure.
+ */
+export function createLiftWatch() {
+  let on = false;
+  let asked = false;
+  return {
+    /** A message the link posted. */
+    posted(msg: Record<string, unknown>): void {
+      if (msg.type !== "occlude") return;
+      const next = msg.on === true;
+      if (next && !on) asked = msg.lift === true;
+      else if (!next || msg.lift !== true) asked = false;
+      on = next;
+    },
+    /** Pictures arrived. True when they answer a hold that asked to be lifted all along. */
+    pictures(): boolean { const refused = asked; asked = false; return refused; },
+  };
+}
+const liftWatch = createLiftWatch();
 
 // ---------------------------------------------------------------- "are the pictures up yet?"
 
@@ -147,7 +181,7 @@ export const lifted = signal<number | null>(null);
 // ---------------------------------------------------------------- overlay boxes (while lifted)
 
 /** The surfaces a lifted shell shows over live pages, one box each. */
-export const OVERLAY_BOX_SELECTOR = ".mini-menu, .mini-dialog, .mini-sheet, .palette:not(.standalone), .mini-toast, .collab-pop";
+export const OVERLAY_BOX_SELECTOR = ".mini-menu, .mini-dialog, .mini-sheet, .palette:not(.standalone), .mini-toast, .collab-pop, .seam-badge, .seam-ledger, .tide-count, .tide-tray";
 /** Backdrops that catch every click while their overlay is open (outside clicks close it rather than reach a page). */
 export const OVERLAY_MODAL_SELECTOR = ".mini-menu-backdrop, .mini-scrim, .mini-sheet-scrim, .pal-scrim";
 const MAX_BOXES = 64;
@@ -231,6 +265,11 @@ const w = (typeof window !== "undefined" ? window : undefined) as (Window & { __
 /** True inside the Mini desktop window (native pages exist only there). */
 export const isDesktop = () => !!w?.__MINI__?.desktop && !!w?.ipc;
 
+/** True where a small box that stays up may hold occlusion: the macOS desktop, which lifts the shell over live pages,
+ *  until it has answered a lift with pictures. Elsewhere such a hold would turn the pages into pictures for as long.
+ *  Reads `liftRefused`, so a component that calls it while rendering follows it. */
+export const liftsAtRest = (): boolean => !liftRefused.value && isDesktop() && (w?.__MINI__ as { platform?: string } | undefined)?.platform === "macos";
+
 /** Post a message to the desktop (no-op elsewhere). */
 export function postDesktop(msg: Record<string, unknown>): void {
   if (!isDesktop()) return;
@@ -263,6 +302,7 @@ export function receiveOcclusion(raw: unknown): boolean {
     return true;
   }
   if (lifted.value !== null && lifted.value <= m.seq) lifted.value = null;
+  if (liftWatch.pictures()) liftRefused.value = true;
   snapshots.value = { seq: m.seq, pages: m.pages };
   // Wait for the DOM to have the images (the layer renders on the next microtask/frame).
   requestAnimationFrame(() => { void acknowledge(m.seq, m.pages); });
@@ -338,7 +378,11 @@ export function installOcclusion(): void {
   setTimeout(hook, 0);
   if (!isDesktop()) return;
   const link = createLink({
-    post: postDesktop,
+    post: (msg) => {
+      postDesktop(msg);
+      liftWatch.posted(msg);
+      if (msg.type === "occlude") desktopHeld.value = msg.on === true;
+    },
     setTimeout: (f, ms) => setTimeout(f, ms),
     clearTimeout: (t) => clearTimeout(t as ReturnType<typeof setTimeout>),
     setInterval: (f, ms) => setInterval(f, ms),

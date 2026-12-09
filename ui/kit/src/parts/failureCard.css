@@ -56,6 +56,13 @@
 .mini-fail-diff li[data-sign="ins"] { color: var(--ok-ink); }
 .mini-fail-result { flex: none; display: inline-flex; margin-left: auto; color: var(--ok-ink); }
 .mini-fail-diff li[data-result="fail"] .mini-fail-result { color: var(--danger-ink); }
+/* One change as a pair (its "−" and "+" lines under one tick), a note on its result, and a change the person left out. */
+.mini-fail-pair { display: flex; flex-direction: column; gap: var(--sp-05); min-width: 0; }
+.mini-fail-pair code[data-sign="del"] { color: var(--danger-ink); }
+.mini-fail-pair code[data-sign="ins"] { color: var(--ok-ink); }
+.mini-fail-note { color: var(--ink2); font-size: var(--fs-sm); }
+.mini-fail-diff li[data-off="true"] code { color: var(--muted); text-decoration: line-through; }
+.mini-fail-status { margin: 0 0 0 calc(var(--sp-5) + var(--sp-15)); font-size: var(--fs-sm); color: var(--ink2); }
 
 /* The agent's offer: its own line on the agent wash, with an optional button. */
 .mini-fail-offer {

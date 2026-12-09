@@ -1,0 +1,140 @@
+// Living seams (docs/design/mini-vision/shell.html#living-seams, BUILD.md row 10), the pure model: a session log of what
+// crossed from one pane to another. An entry names where it came from and where it went (the app, and the pane's layout
+// item when the shell knows it), how it crossed and what kind of thing it was. It never holds what was moved: no text,
+// no address, no file name. The log is capped, and `seamPairs` folds it into one row per pair of panes for the drawn
+// seam. The session store that fills it behind the lab switch is seamsSession.ts.
+import { parseSeamPlace, type SeamPlace } from "@mini/types/seam";
+
+/** How a thing crossed: pasted, dropped, sent with an intent (share, open with, ask the Agent), or carried by a patch cable. */
+export type SeamKind = "paste" | "drop" | "share" | "cable";
+/** What kind of thing crossed. Only the kind is kept, never the thing. */
+export type SeamContent = "text" | "link" | "file" | "image";
+
+/** One side of a seam: an app, and the pane (layout item id) when the shell knows which one. */
+export interface SeamEnd { app: string; item?: string }
+
+/**
+ * One crossing. `place` is where in the source app it was lifted, when that app said (`mini.seam.place`, ids only, checked by
+ * `parseSeamPlace`): the app's own view params, handed back only to that pane on the person's "Go to where it came from".
+ */
+export interface Seam { from: SeamEnd; to: SeamEnd; kind: SeamKind; content: SeamContent; at: number; place?: SeamPlace }
+
+/** One pair of panes, either way round: `a` and `b` in a fixed order, and how often each way. */
+export interface SeamPair {
+  key: string;
+  a: SeamEnd;
+  b: SeamEnd;
+  /** Crossings both ways. */
+  count: number;
+  aToB: number;
+  bToA: number;
+  /** When the latest crossing happened (ms since the epoch). */
+  lastAt: number;
+  kinds: Partial<Record<SeamKind, number>>;
+  contents: Partial<Record<SeamContent, number>>;
+}
+
+/** The most entries the session keeps; the oldest go first. */
+export const SEAM_CAP = 200;
+
+const KINDS: readonly string[] = ["paste", "drop", "share", "cable"];
+const CONTENTS: readonly string[] = ["text", "link", "file", "image"];
+const ID_MAX = 200;
+
+const idOk = (v: unknown): v is string => typeof v === "string" && v.length > 0 && v.length <= ID_MAX;
+
+/** A clean copy of an end, or null when it names no app. */
+export function seamEnd(raw: unknown): SeamEnd | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  if (!idOk(r.app)) return null;
+  return idOk(r.item) ? { app: r.app, item: r.item } : { app: r.app };
+}
+
+/** A stable key for an end: its app and pane. */
+export const endKey = (e: SeamEnd): string => `${e.app}#${e.item ?? ""}`;
+
+/** The key of the pair `x`–`y`, the same either way round. */
+export function pairKey(x: SeamEnd, y: SeamEnd): string {
+  const kx = endKey(x), ky = endKey(y);
+  return kx <= ky ? `${kx}|${ky}` : `${ky}|${kx}`;
+}
+
+/**
+ * A log entry from its parts, or null when a part is missing or wrong, or when both ends are the same pane (nothing crossed).
+ * Fields other than the five named (and a checked `place`) are not copied, so content passed by mistake never reaches the log.
+ */
+export function makeSeam(raw: { from: unknown; to: unknown; kind: unknown; content: unknown; place?: unknown }, at: number): Seam | null {
+  const from = seamEnd(raw.from), to = seamEnd(raw.to);
+  if (!from || !to || endKey(from) === endKey(to)) return null;
+  if (typeof raw.kind !== "string" || !KINDS.includes(raw.kind)) return null;
+  if (typeof raw.content !== "string" || !CONTENTS.includes(raw.content)) return null;
+  if (!Number.isFinite(at)) return null;
+  const place = raw.place === undefined ? null : parseSeamPlace(raw.place);
+  const s: Seam = { from, to, kind: raw.kind as SeamKind, content: raw.content as SeamContent, at };
+  return place ? { ...s, place } : s;
+}
+
+/** `log` with `s` added at the end, keeping the latest `cap`. Never changes `log`. */
+export function addSeam(log: readonly Seam[], s: Seam, cap = SEAM_CAP): Seam[] {
+  const n = Math.max(1, Math.floor(cap));
+  const next = [...log, s];
+  return next.length > n ? next.slice(next.length - n) : next;
+}
+
+/** One row per pair of panes, the pair crossed most lately first. */
+export function seamPairs(log: readonly Seam[]): SeamPair[] {
+  const by = new Map<string, SeamPair>();
+  for (const s of log) {
+    const key = pairKey(s.from, s.to);
+    const forward = endKey(s.from) <= endKey(s.to);
+    let p = by.get(key);
+    if (!p) {
+      const [a, b] = forward ? [s.from, s.to] : [s.to, s.from];
+      p = { key, a, b, count: 0, aToB: 0, bToA: 0, lastAt: s.at, kinds: {}, contents: {} };
+      by.set(key, p);
+    }
+    p.count++;
+    if (forward) p.aToB++; else p.bToA++;
+    p.lastAt = Math.max(p.lastAt, s.at);
+    p.kinds[s.kind] = (p.kinds[s.kind] ?? 0) + 1;
+    p.contents[s.content] = (p.contents[s.content] ?? 0) + 1;
+  }
+  return [...by.values()].sort((x, y) => y.lastAt - x.lastAt || (x.key < y.key ? -1 : 1));
+}
+
+const str = (v: unknown): string => (typeof v === "string" ? v : "");
+const isImageType = (v: unknown): boolean => /^image\//i.test(str(v));
+const FILE_EXT = /\.[A-Za-z0-9]{1,8}$/;
+
+/**
+ * What kind of thing an intent carries, read from its name and the shape of its data (never kept). A picture wins over a
+ * file, a file over a link, and anything else is text.
+ */
+export function contentOfIntent(intent: string, data: Record<string, unknown>): SeamContent {
+  const atts = Array.isArray(data.attachments) ? (data.attachments as unknown[]) : [];
+  const attImage = atts.some((a) => !!a && typeof a === "object" && ((a as Record<string, unknown>).kind === "image" || isImageType((a as Record<string, unknown>).mediaType)));
+  if (attImage || isImageType(data.mediaType) || isImageType(data.mime) || /(^|\.)image(\.|$)/.test(intent)) return "image";
+  const url = str(data.url);
+  if (intent.startsWith("share.file") || url.startsWith("file:") || str(data.path) !== "" || (str(data.name) !== "" && FILE_EXT.test(str(data.name)))) return "file";
+  if (/^https?:/i.test(url)) return "link";
+  return "text";
+}
+
+const COUNT_WORD: Record<SeamContent, [string, string]> = { text: ["piece of text", "pieces of text"], link: ["link", "links"], file: ["file", "files"], image: ["picture", "pictures"] };
+
+/** "3 links, 1 file": what crossed a pair, most first. */
+export function contentsLine(p: Pick<SeamPair, "contents">): string {
+  return (Object.entries(p.contents) as [SeamContent, number][])
+    .filter(([, n]) => n > 0)
+    .sort((x, y) => y[1] - x[1] || CONTENTS.indexOf(x[0]) - CONTENTS.indexOf(y[0]))
+    .map(([c, n]) => `${n} ${COUNT_WORD[c][n === 1 ? 0 : 1]}`)
+    .join(", ");
+}
+
+/** "Browser → Notes: 2 links": a pair in words, with an arrow each way something crossed. */
+export function pairLine(p: SeamPair, nameOf: (app: string) => string): string {
+  const a = nameOf(p.a.app), b = nameOf(p.b.app);
+  const ends = p.aToB && p.bToA ? `${a} ↔ ${b}` : p.aToB ? `${a} → ${b}` : `${b} → ${a}`;
+  return `${ends}: ${contentsLine(p)}`;
+}

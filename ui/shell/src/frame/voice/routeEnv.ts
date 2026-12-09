@@ -1,10 +1,10 @@
 // What the person's actions on an activity do in the real shell (state/islandActivities.ts `routeAct` takes this as a parameter).
 import type { RouteEnv } from "../../state/islandActivities";
 import { applyIsland } from "../../state/island";
-import { focusView, islands, layout, navigate, openView, reviewRequestId, livePending, toast } from "../../state/store";
+import { focusView, islands, layout, navigate, openView, reviewRequestId, livePending, failToast, toast } from "../../state/store";
 import { getPages } from "../../state/pages";
 import { appCommand } from "../appCommand";
-import { api, explain } from "../../api/client";
+import { api } from "../../api/client";
 
 export const routeEnv: RouteEnv = {
   command: (appId, name, args, opts) => appCommand(appId, name, args, opts),
@@ -26,7 +26,7 @@ export const routeEnv: RouteEnv = {
       if (r.status === "pending") toast("This needs your approval. Open Requests to decide.", { icon: "warn" });
       else if (r.status === "denied") toast(r.error.message || "That was not allowed.", { icon: "warn" });
     } catch (e) {
-      toast(explain(e), { icon: "warn" });
+      failToast(e);
     }
   },
 };

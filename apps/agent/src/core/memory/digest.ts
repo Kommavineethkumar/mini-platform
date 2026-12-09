@@ -50,8 +50,8 @@ export function renderDigest(d: Digest, tz = 0): { text: string; detail?: string
 
 const clip = (s: string): string => s.replace(/\s+/g, " ").trim().slice(0, PART_TEXT);
 const chatsOf = (parts: readonly DigestPart[]): string[] => [...new Set(parts.flatMap((p) => p.chats))];
-/** A digest never mixes workspaces or organisations: it is seen wherever the tasks in it were. */
-const home = (i: MemoryItem): string => `${i.origin?.org ?? ""}\u0000${i.origin?.workspace ?? ""}\u0000${i.origin?.project ?? ""}`;
+/** A digest never mixes workspaces, organisations or Rooms (Customs, labs): it is seen wherever the tasks in it were. */
+const home = (i: MemoryItem): string => `${i.origin?.org ?? ""}\u0000${i.origin?.workspace ?? ""}\u0000${i.origin?.project ?? ""}\u0000${i.room ?? ""}`;
 /** A task whose request was hidden when it was recorded says nothing worth keeping. */
 const usable = (i: MemoryItem): boolean => i.type === "episode" && !i.digest && i.status === "active" && !!i.text && !i.text.startsWith("(");
 
@@ -88,6 +88,7 @@ function digestItem(d: Digest, src: MemoryItem[], expiresAt: number, id: string,
     pinned: false,
     expiresAt,
     digest: d,
+    ...(first.room ? { room: first.room, ...(first.roomName ? { roomName: first.roomName } : {}) } : {}),
   };
 }
 

@@ -64,23 +64,23 @@ describe("debrief view", () => {
     const slow = new Promise<{ id: string; name: string }[]>((resolve) => { finishSlow = resolve; });
     const { p, created } = fake({
       projects: async () => [{ id: "prj_1", name: "Apollo" }, { id: "prj_2", name: "Boreal" }, { id: "prj_3", name: "Cedar" }],
-      members: async (project) => project === "prj_2" ? slow : [{ id: project + ":priya", name: "Priya Nair" }],
+      members: async (project) => project === "prj_2" ? slow : [{ id: `${project}:priya`, name: "Priya Nair" }],
     });
     const root = await mount(p);
     const select = root.querySelector.bind(root);
-    const project = () => root.querySelector<HTMLSelectElement>('select[aria-label="Project"]')!;
+    const project = () => must(root.querySelector<HTMLSelectElement>('select[aria-label="Project"]'));
     const choose = (id: string) => act(() => {
       project().value = id;
       project().dispatchEvent(new Event("change", { bubbles: true }));
     });
     try {
-      await type(root.querySelector("textarea")!, TEXT);
-      await act(() => button(root, "Make a draft")!.click());
+      await type(must(root.querySelector("textarea")), TEXT);
+      await act(() => must(button(root, "Make a draft")).click());
       await flush();
       await choose("prj_1");
       await flush();
       await choose("prj_2");
-      await act(() => button(root, "Preview what will be shared")!.click());
+      await act(() => must(button(root, "Preview what will be shared")).click());
       expect(select('[aria-label="Preview"]')).toBeNull();
       expect(button(root, "Preview what will be shared")?.disabled).toBe(true);
 
@@ -90,9 +90,9 @@ describe("debrief view", () => {
       expect(project().value).toBe("prj_3");
       expect(created).toHaveLength(0);
 
-      await act(() => button(root, "Preview what will be shared")!.click());
+      await act(() => must(button(root, "Preview what will be shared")).click());
       expect(root.textContent).toContain("Exactly what Cedar will receive");
-      await act(() => button(root, "Share")!.click());
+      await act(() => must(button(root, "Share")).click());
       await flush();
       expect(created.length).toBeGreaterThan(0);
       expect(new Set(created.map((x) => x.project))).toEqual(new Set(["prj_3"]));
@@ -144,3 +144,8 @@ describe("debrief host adapter", () => {
     await expect(createDebriefPlatform(mini).projects()).rejects.toThrow(/denied/);
   });
 });
+
+function must<T>(value: T | null | undefined): T {
+  if (value == null) throw new Error("expected element");
+  return value;
+}

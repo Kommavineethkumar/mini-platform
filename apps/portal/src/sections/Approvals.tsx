@@ -1,7 +1,7 @@
 import { useEffect, useState } from "preact/hooks";
-import { Button, Field, Icon, Pill, Segmented, Tile, Badge, ago } from "@mini/kit";
+import { Button, Field, Icon, Pill, Segmented, Tile, ago } from "@mini/kit";
 import * as api from "../portal";
-import { Async, EmptyState, Note, Page, RiskPill, StatusPill, Who, confirmDialog, run, useBusy, useNow, useResource, PageHead } from "../kitx";
+import { Async, EmptyState, Note, RiskPill, StatusPill, Who, confirmDialog, run, useBusy, useNow, useResource, PageHead } from "../kitx";
 import { can } from "../perms";
 import { useSession } from "../session";
 import { slaCountdown, waited } from "../sla";
@@ -11,6 +11,7 @@ import { WorkspaceAccessRequests } from "./WorkspaceAccessRequests";
 import type { AgentRequest, Device } from "../types";
 import { defaultKind, jointToDecide, reasonError, pendingDevices, totalWaiting, waitingLine, type QueueCounts, type QueueKind } from "../approvalsQueue";
 import { DeviceRows, JointRows, ListingDecision, ListingRows, ProjectAccessRows, QueueChips } from "./ApprovalsQueue";
+import { PORTAL_DECISION, PORTAL_OFFER_LABEL, decidedWords, noLineSentence, portalCard, type PortalOffer } from "../approvalCard";
 
 export function Approvals() {
   const s = useSession();
@@ -99,16 +100,22 @@ function Detail({ r, now, onDecided }: { r: AgentRequest; now: number; onDecided
   const sla = slaCountdown(r.createdAt, r.expiresAt, now);
   const needsAdmin = r.routedToRole === "admin" && !can(s.role, "members.manage");
   const who = r.user?.name ?? s.nameOf(r.userId);
-  const detail = r.detail && typeof r.detail === "object" && Object.keys(r.detail).length ? JSON.stringify(r.detail, null, 2) : "";
+  // The card the person's Mac built, with a redacted preview (TRUST-SPEC.md 5.11). An admin allows this request once, for the
+  // rest of its task where the card offers that, or not; never for good.
+  const card = portalCard(r, who);
+  const taskOffered = card.offers.includes("task");
 
   const [err, setErr] = useState<string | null>(null);
-  const decide = (decision: "allow" | "deny") => wrap(async () => {
+  const decide = (offer: PortalOffer) => wrap(async () => {
     // Denying needs a reason the requester will read (the portal stores it as the decision's note); approving does not.
-    const e = reasonError(decision === "deny" ? "sendBack" : "approve", note);
+    const e = reasonError(offer === "deny" ? "sendBack" : "approve", note);
     setErr(e);
     if (e) return;
-    if (decision === "allow" && r.risk === "high" && !(await confirmDialog({ title: "Approve a high-risk action?", body: `${who}'s agent will be allowed to: ${r.summary}`, confirmLabel: "Approve", danger: false }))) return;
-    await run({ done: decision === "allow" ? `Approved for ${who}` : `Denied for ${who}` }, () => api.decideAgentRequest(r.id, { decision, note: note.trim() || undefined }), onDecided);
+    if (offer === "once" && r.risk === "high" && !(await confirmDialog({ title: "Allow a high-risk action once?", body: `${who}'s agent will be allowed to do this one time: ${card.title}`, confirmLabel: "Allow once", danger: false }))) return;
+    const done = offer === "deny" ? `Not allowed for ${who}` : offer === "task" ? `Allowed for this task for ${who}` : `Allowed once for ${who}`;
+    // `allow_task` is refused by the Portal unless the Mac's card offered it, and the Mac checks again against its own card.
+    const decision = PORTAL_DECISION[offer];
+    await run({ done }, () => api.decideAgentRequest(r.id, { decision, note: note.trim() || undefined }), onDecided);
   });
 
   return (
@@ -116,20 +123,35 @@ function Detail({ r, now, onDecided }: { r: AgentRequest; now: number; onDecided
       <div style={{ display: "flex", gap: "var(--sp-3)", alignItems: "flex-start" }}>
         <Tile icon="agent" size={36} color="var(--agent-ink)" />
         <div style={{ flex: 1, minWidth: 0 }}>
-          <h2 style={{ margin: 0, fontSize: 17, fontWeight: 650 }}>{who}'s agent wants to: {r.summary}</h2>
-          <div class="muted" style={{ fontSize: 12.5, marginTop: 3 }}>Requested {ago(r.createdAt)} · {fmtTime(r.createdAt)}</div>
+          <h2 style={{ margin: 0, fontSize: 17, fontWeight: 650 }}>{card.title}</h2>
+          <div class="muted" style={{ fontSize: 12.5, marginTop: 3 }}>{card.askedBy} · Requested {ago(r.createdAt)} · {fmtTime(r.createdAt)}</div>
         </div>
         {pending ? <Pill kind={sla.level === "ok" ? "neutral" : sla.level === "warn" ? "warn" : "danger"} icon="clock">{sla.label}</Pill> : <StatusPill status={r.status} />}
       </div>
 
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap", fontSize: 12.5 }}>
         <Who name={who} sub="Member" /><Icon name="right" size={13} color="var(--muted)" />
-        <Pill icon="agent" kind="agent">Agent</Pill><Icon name="right" size={13} color="var(--muted)" />
-        <span class="chip">{r.summary}</span>
+        <Pill icon="agent" kind="agent">Agent</Pill>
         <span style={{ flex: 1 }} /><RiskPill risk={r.risk} />
       </div>
 
-      {detail && <pre class="mono" style={{ margin: 0, padding: "var(--sp-3) var(--sp-35)", borderRadius: "var(--r-lg)", background: "var(--wash)", fontSize: "var(--fs-sm)", overflow: "auto", maxHeight: 260 }}>{detail}</pre>}
+      <dl class="pt-card-cells" aria-label="What the agent wants to do">
+        {card.cells.map((c) => (
+          <div key={c.label} class={`pt-card-cell${c.unknown ? " unknown" : ""}`}>
+            <dt class="cap">{c.label}</dt>
+            <dd>{c.text}{c.fromAgent && <span class="muted"> (from the agent)</span>}</dd>
+          </div>
+        ))}
+      </dl>
+      {card.agentId && (
+        <p class="pt-agent-id" data-outside={card.agentId.outside ? "" : undefined} title={card.agentId.agent}>
+          <span class="sr-only">Agent ID: </span>{card.agentId.text}
+        </p>
+      )}
+      {card.blocked && <Note icon="lock" tone="warn">{card.blocked}</Note>}
+      {card.note && <Note icon="warn" tone="warn">{card.note}</Note>}
+
+      {card.preview && <pre class="mono" aria-label="Preview, with secrets hidden" style={{ margin: 0, padding: "var(--sp-3) var(--sp-35)", borderRadius: "var(--r-lg)", background: "var(--wash)", fontSize: "var(--fs-sm)", overflow: "auto", maxHeight: 260 }}>{card.preview}</pre>}
 
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "var(--sp-3)" }}>
         <div style={{ border: "1px solid var(--hair)", borderRadius: "var(--r-lg)", padding: "var(--sp-3)" }}>
@@ -138,18 +160,22 @@ function Detail({ r, now, onDecided }: { r: AgentRequest; now: number; onDecided
         </div>
         <div style={{ border: "1px solid var(--hair)", borderRadius: "var(--r-lg)", padding: "var(--sp-3)" }}>
           <div class="cap" style={{ marginBottom: "var(--sp-15)" }}>Timing</div>
-          <div style={{ fontSize: "var(--fs-body)" }}>{pending ? <>Waiting {waited(r.createdAt, now)}. {sla.level === "overdue" ? "It is past its SLA." : `Expires ${fmtTime(r.expiresAt)}.`}</> : <>Decided {r.decidedAt ? fmtTime(r.decidedAt) : ""}{r.decidedBy ? ` by ${s.nameOf(r.decidedBy)}` : ""}.</>}</div>
+          <div style={{ fontSize: "var(--fs-body)" }}>{pending ? <>Waiting {waited(r.createdAt, now)}. {sla.level === "overdue" ? "It is past its SLA." : `Expires ${fmtTime(r.expiresAt)}.`}</> : <>{decidedWords(r)}. Decided {r.decidedAt ? fmtTime(r.decidedAt) : ""}{r.decidedBy ? ` by ${s.nameOf(r.decidedBy)}` : ""}.</>}</div>
         </div>
       </div>
 
       {pending ? (
         <>
           {needsAdmin && <Note icon="lock">This request is routed to admins. An owner or admin needs to decide it.</Note>}
+          <Note icon="info">{noLineSentence(who, taskOffered)}</Note>
           <Field label="Reason" value={note} onInput={(v) => { setNote(v); if (err) setErr(null); }} placeholder="Required when denying" error={err ?? undefined} hint={`${who} sees your decision and this reason.`} />
           <div style={{ display: "flex", gap: "var(--sp-2)", justifyContent: "flex-end", alignItems: "center", marginTop: "auto" }}>
             <span class="muted" style={{ fontSize: "var(--fs-sm)", marginRight: "auto" }}>Decided by you · written to the audit log</span>
-            <Button disabled={busy || needsAdmin} onClick={() => decide("deny")}>Deny</Button>
-            <Button kind="primary" disabled={busy || needsAdmin} onClick={() => decide("allow")}>Approve</Button>
+            {card.offers.map((o) => (
+              <Button key={o} kind={o === "once" ? "primary" : undefined} disabled={busy || needsAdmin} onClick={() => decide(o)}>
+                {o === "task" ? card.taskLabel ?? PORTAL_OFFER_LABEL.task : PORTAL_OFFER_LABEL[o]}
+              </Button>
+            ))}
           </div>
         </>
       ) : r.note ? <div style={{ fontSize: "var(--fs-body)" }}><span class="muted">Note: </span>{r.note}</div> : null}

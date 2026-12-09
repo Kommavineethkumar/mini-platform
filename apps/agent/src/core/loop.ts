@@ -18,8 +18,10 @@ import { assertReviewedEdit, ReviewedEditRejected, type ReviewedEdit } from "./r
 import { capText, computeUnifiedDiff } from "./diff";
 import { addFile, fileRecord, writePath } from "./files";
 import { RunGuard, inspectResult, isBlockedByDialog, stricterMode, withoutEnvelope, wrapUntrusted } from "./guard";
+import { stainForHost } from "./stain";
 import { type GoalProof, completeGoal, goalPrompt, shouldContinue, updateGoal } from "./goal";
-import { DEFAULT_MEMORY_CONFIG, MemoryEngine, runDream, type MemoryContext } from "./memory";
+import { DEFAULT_MEMORY_CONFIG, MemoryEngine, customsAsk, customsNote, roomFields, roomOfContext, runDream, stopKey, type CustomsStop, type MemoryContext } from "./memory";
+import { movedWords, resultsStop, tagReply, tagResults, walledHistory } from "./customs-results";
 import { simulateDryRunTool } from "./permissions";
 import { OUTPUT_REF, readOutputForModel, readStepOutput, spillOutput } from "./output-spill";
 import { isProjectInstructionPath, loadProjectInstructions, projectTokens } from "./project-context";
@@ -33,7 +35,8 @@ import { matchesRunSkillRead, noteSkill, skillFromReadOutput, verifiedResumeSkil
 import { parseGraph, saveGraph } from "./task-graph";
 import { SNAPSHOT_SINKS, SnapshotRecorder, contentOf, deleteRefs, snapshotRefs, titleOf } from "./snapshots";
 import { AgentStore, ConversationIndexError, ConversationWriteUncertainError, K, METADATA_CLAIM_WAIT_MS, MemoryKv, adoptListFields, sameExecutionOwner, titleFrom, waitForMetadataClaim, type BotClaim, type ClaimSealReason } from "./store";
-import { BudgetPool, MAX_FANOUT_CONCURRENCY, MAX_REPORT_CHARS, Mutex, childProgressLine, fenceReport, reportSummary, runChildTurn, touchesBrowser, type ChildRunHost, type SubAgentSpec } from "./subagents";
+import { clampConcurrency } from "./crew";
+import { BudgetPool, MAX_FANOUT_CONCURRENCY, MAX_REPORT_CHARS, Mutex, Slots, childProgressLine, fenceReport, reportSummary, runChildTurn, touchesBrowser, type ChildRunHost, type SubAgentSpec } from "./subagents";
 import { teamTurn } from "./team-turn";
 import { ModelStreamError, TurnAssembler, addUsage, agentPlanReport, agentToolReport, type ToolUse } from "./stream";
 import { PROGRESSIVE_TOOL_THRESHOLD, actionNamespace, activateToolNamespaces, buildTools, filterActions, initialActiveTools, matchesAllowedAction, parseModelKey, progressiveCatalog, resolveTool, type ToolMap } from "./tools";
@@ -237,6 +240,8 @@ const MAX_SNAPSHOT_FILES = 12;
 const MAX_CHECKPOINT_TEXT_TOTAL = 120_000;
 /** Child progress saves the parent's run record at most this often (its live event is sent every time). */
 const CHILD_SAVE_INTERVAL_MS = 250;
+/** The person's limit on sub-agents of one fan-out at once (Labs: Crew), clamped to 1..4; none when it is not set. */
+const fanoutLimit = (v: number | undefined): number | undefined => (v === undefined ? undefined : clampConcurrency(v));
 /** `<bot_state>` shows the bot's memory as JSON up to this size, else as a compact summary. */
 const BOT_STATE_INLINE_CHARS = 1_200;
 /** What a step keeps of the text before and after a write (the diff itself is bounded separately). */
@@ -859,6 +864,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
     for (const [id, prompt] of saved.prompts) guard.prompts.set(id, prompt);
   }
   if (input.resume?.guard?.flagged) guard.flag(input.resume.guard.source ?? "", input.resume.guard.reasons);
+  // Labs (Stain, off by default): with the switch on, the task keeps the text it read from web pages and where it came from.
+  if (opts.labsStain === true) guard.enableStain();
   // What the run's writes replaced, for its checkpoint; a sub-agent's go to the run that started it.
   const recorder: SnapshotRecorder = (parent ? SNAPSHOT_SINKS.get(parent.guard) : undefined) ?? new SnapshotRecorder(p.store, runId, () => syncCheckpoint());
   const startCounts = { items: conv.items.length, history: conv.history.length };
@@ -1160,6 +1167,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
     chatId: conv.id,
     workspaceName: opts.context?.workspaceName,
     projectName: conv.project ?? opts.context?.projectName,
+    // Customs (labs): the Room the run started in, as recorded on the run (a resumed run keeps its Room).
+    ...roomFields(roomOfContext(run.context)),
   };
   const memory = new MemoryEngine({ kv: p.store, person: p.personStore, config: memCfg, now, tz: opts.tzOffsetMinutes });
   const canRemember = offered.some((a) => a.id === "agent.memory.remember.v1");
@@ -1223,6 +1232,40 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
     memoryShown = reviewedMemory(memorySel, reviewScope, gate.allowed, memCfg, canRemember);
     ({ core, recalled } = memoryShown);
   }
+  // Customs (labs): the wall. A run in a Room asks only its own Room's notes, so a question that only another Room's note
+  // answers is stopped at the border: the run is told where it is kept (never what it says) and the person sees a stop
+  // they can bring it across from. No Room (the lab off), no check. A reviewed run adds nothing it did not show.
+  const customsShown = new Set<string>(run.steps.flatMap((s) => (s.customs ? [stopKey(s.customs)] : [])));
+  const customsBorder = (stop: CustomsStop, summary: string) => {
+    if (customsShown.has(stopKey(stop))) return;
+    customsShown.add(stopKey(stop));
+    const at = now();
+    const border: Step = { id: newId("step"), kind: "model", action: "customs", title: "Kept at the border", summary, status: "ok", startedAt: at, endedAt: at, customs: stop };
+    run.steps.push(border);
+    run.segments.push({ type: "step", stepId: border.id });
+  };
+  const customsCheck = async (actionId: string, appId: string | undefined, toolInput: unknown): Promise<CustomsStop | undefined> => {
+    if (!memoryActive || !memCtx.room || appId !== AGENT_APP_ID) return undefined;
+    const ask = customsAsk(actionId, toolInput);
+    return ask ? await memory.across(memCtx, ask).catch(() => undefined) : undefined;
+  };
+  if (memoryActive && memCtx.room && !review && input.text.trim()) {
+    const stop = await memory.across(memCtx, { query: input.text }).catch(() => undefined);
+    if (stop) {
+      recalled = { ...recalled, text: [recalled.text, `Customs: ${customsNote(stop)}`].filter(Boolean).join("\n\n") };
+      customsBorder(stop, stop.roomName ? `a note in ${stop.roomName}` : "a note in another room");
+    }
+  }
+  // Customs (labs): the wall on tool results and replies. A result this chat got in another Room (a page, a file, any
+  // action's output), or a reply the assistant made there, reaches the model only as a customs note; the run records one stop per Room, which only the person can let across.
+  // No Room (the lab off): nothing is held back.
+  const runRoom = roomOfContext(run.context);
+  const walled = (history: readonly ModelMessage[]) => walledHistory(history, runRoom?.id).messages;
+  if (runRoom && !isSub) {
+    for (const w of walledHistory(conv.history, runRoom.id).rooms) {
+      customsBorder(resultsStop(conv.id, w), `${w.count === 1 && !w.replies ? "a tool result" : movedWords({ results: w.count, replies: w.replies ?? 0 })} from ${w.roomName ?? "another room"}`);
+    }
+  }
   // A bot skill counts as read once it is going into the prompt: a reviewed run only records the skills it kept.
   if (!contextBlocked) for (const s of botSkills) if (s.skill) noteSkill(run, s.skill, "read");
   /** What the context meter reports beyond tokens: the loaded instruction files and the bot's skills. */
@@ -1237,6 +1280,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
   };
   applyContextExtras();
   run.memory = { used: core.ids.length + recalled.ids.length + memoryShown.profileItems.length, saved: 0, proposed: 0 };
+  // Notebook (labs): which lines this run was shown, so the notebook can light them up. Kept on the run, on this device.
+  if (memCfg.hold) run.memory.ids = [...new Set([...core.ids, ...recalled.ids, ...memoryShown.profileItems.map((m) => m.id)])].slice(0, 200);
   // The loop's own tools: the checklist, questions to the person, and (outside a sub-agent) delegation.
   let activeModel = opts.model;
   let activeProvider = opts.provider;
@@ -1259,7 +1304,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
   const permissionRules = opts.permissionRules ?? conv.permissionRules;
   let escalationAvailable = canEscalate;
   // Spilled outputs the model may read back: this run's, and the ones earlier turns of the chat showed it.
-  const knownOutputRefs = new Set<string>(outputRefsIn(conv.history));
+  const knownOutputRefs = new Set<string>(outputRefsIn(walled(conv.history)));
   const makeSpecs = () =>
     [...tools.specs, ...virtualSpecs({ ...virtualBase, executingPlan: !!executingPlan && !isSub && executingPlan.status === "executing", escalate: escalationAvailable, todoUpdate: !!conv!.todo?.length, readOutput: knownOutputRefs.size > 0, goal: !isSub && !!conv!.goal })].sort((a, b) => a.name.localeCompare(b.name));
   let specs = makeSpecs();
@@ -2197,17 +2242,20 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
         saveRunThrottled();
       }
     };
-    // Read-only children at once (bounded), the rest one at a time; both groups go together.
+    // Read-only children at once (bounded), the rest one at a time; both groups go together. The person's own limit
+    // (Labs: Crew) caps every child of the call, both groups counted together; without it nothing changes.
     const parallelIdx = prepared.map((c, i) => (c.serial ? -1 : i)).filter((i) => i >= 0);
     const serialIdx = prepared.map((c, i) => (c.serial ? i : -1)).filter((i) => i >= 0);
+    const limit = fanoutLimit(opts.fanoutConcurrency);
+    const slots = new Slots(limit ?? Infinity);
     let cursor = 0;
-    const workers = Array.from({ length: Math.min(MAX_FANOUT_CONCURRENCY, parallelIdx.length) }, async () => {
+    const workers = Array.from({ length: Math.min(limit ?? MAX_FANOUT_CONCURRENCY, parallelIdx.length) }, async () => {
       while (cursor < parallelIdx.length) {
         const i = parallelIdx[cursor++];
-        await runOne(prepared[i], i);
+        await slots.run(() => runOne(prepared[i], i));
       }
     });
-    await Promise.all([...workers, ...serialIdx.map((i) => serial.run(() => runOne(prepared[i], i)))]);
+    await Promise.all([...workers, ...serialIdx.map((i) => serial.run(() => slots.run(() => runOne(prepared[i], i))))]);
     budgetPool.settle();
     const ok = reports.filter((r) => r.status === "done").length;
     step.endedAt = now();
@@ -2402,7 +2450,14 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
       run.sites = [...guard.approved];
       await saveRun();
     }
-    const step: Step = { id: newId("step"), kind: "tool", action: action.id, toolUseId: tu.id, title: stepTitle(action, action.id, input), input: storable(input, 4000), cause: stepCause, status: "running", risk, startedAt: now(), ...(simulated ? { simulated: true } : {}) };
+    // Labs (Stain): a call that would send text read from a web page out of Mini carries a "stained" flag (never with the switch off).
+    const stain = simulated ? undefined : guard.stainFor(action.id, input, risk);
+    // The host is told (TRUST-HOST.md Part 2): a stained call always asks there, and its card offers only Allow once and Don't
+    // allow. When no origin is a site the host would take, the call still asks: it goes in Ask mode (never looser than the run's).
+    const hostStain = stain ? stainForHost(stain) : undefined;
+    const invokeMode = stain && !hostStain ? stricterMode(callMode, "ask") : callMode;
+    const invokeExtra = hostStain ? { stain: hostStain } : undefined;
+    const step: Step = { id: newId("step"), kind: "tool", action: action.id, toolUseId: tu.id, title: stepTitle(action, action.id, input), input: storable(input, 4000), cause: stepCause, status: "running", risk, startedAt: now(), ...(simulated ? { simulated: true } : {}), ...(stain ? { stain } : {}) };
     run.steps.push(step);
     run.segments.push({ type: "step", stepId: step.id });
     textSeg = undefined;
@@ -2435,7 +2490,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
       await execution?.dispatched(tu.id);
       res = simulated ? simulateDryRunTool(action.id, input, risk)
         : reattach ? { status: "pending", request: reattach.request, expiresAt: reattach.expiresAt ?? 0, invocation: "" }
-        : await p.invoke(action.id, scoped, runId, callMode, runContext);
+        : await p.invoke(action.id, scoped, runId, invokeMode, runContext, invokeExtra);
       for (let round = 0; res.status === "pending" && round < MAX_WAIT_ROUNDS; round++) {
         step.status = "waiting";
         step.request = res.request;
@@ -2459,7 +2514,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
           // The host only recorded the approval: it permits this one invoke (the first execution), never a replay.
           else if (approval === "not_run") {
             await execution?.dispatched(tu.id);
-            res = await p.invoke(action.id, scoped, runId, callMode, runContext);
+            res = await p.invoke(action.id, scoped, runId, invokeMode, runContext, invokeExtra);
           }
           // The host may already have run it: invoking again could repeat its side effect, so it is left for a person.
           else throw Object.assign(new Error(`It was approved, but the host neither returned its result nor said it had not run, so it may have run. Mini did not run it again; check it on the host before calling ${action.id} again`), { code: "approval_outcome_unknown" });
@@ -2492,6 +2547,19 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
       }
       const code = errorCode(e);
       if (conv!.bot && isPlain(e) && e.botAmbiguous === true) throw e;
+      // Customs (labs): a read of a note by id that only another Room keeps is a stop at the border, not a failure.
+      const stop = code === "invalid_input" ? await customsCheck(action.id, action.appId, input) : undefined;
+      if (stop) {
+        step.status = "ok";
+        step.summary = "Kept at the border";
+        step.endedAt = now();
+        if (!customsShown.has(stopKey(stop))) {
+          customsShown.add(stopKey(stop));
+          step.customs = stop;
+        }
+        await saveRun();
+        return { type: "tool_result", toolUseId: tu.id, content: `Customs: ${customsNote(stop)}` };
+      }
       step.status = "error";
       step.error = errMessage(e);
       step.endedAt = now();
@@ -2510,6 +2578,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
       }
       step.status = "ok";
       step.summary = summarize(res.output);
+      // The host's id for a call that changed something: its activity row names the Trust line that let it run (ui/trustMark.ts).
+      if (!simulated && action.sideEffect !== "none" && typeof res.invocation === "string" && res.invocation) step.invocation = res.invocation;
       if (action.id === "agent.memory.remember.v1" && run.memory && res.output && typeof res.output === "object") {
         const st = (res.output as { status?: unknown }).status;
         if (st === "saved") run.memory.saved++;
@@ -2564,7 +2634,17 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
         if (read) noteSkill(run, read, "read");
       }
       let content = resultForModel(extracted.output);
+      // Customs (labs): a read that reached for a note kept in another Room says so, and the step carries the stop.
+      const stop = simulated ? undefined : await customsCheck(action.id, action.appId, input);
+      if (stop) {
+        content += `\nCustoms: ${customsNote(stop)}`;
+        if (!customsShown.has(stopKey(stop))) {
+          customsShown.add(stopKey(stop));
+          step.customs = stop;
+        }
+      }
       if (web.web) {
+        guard.recordStain(web.source, cleanOutput.output);
         content = wrapUntrusted(action.id, web, content);
         if (web.flagged) {
           const f = guard.flag(web.source, web.reasons);
@@ -2864,7 +2944,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
         const goalLimit = await accountGoal("check");
         if (goalLimit && !goalLimit.continue) return await finish("stopped", goalLimit.reason);
         asm = new TurnAssembler();
-        const messages = withRecalled(conv.history, turnMessage, recalled.text).slice();
+        const messages = walled(withRecalled(conv.history, turnMessage, recalled.text));
         const todo = isSub ? "" : todoBlock(conv.todo);
         const catalog = progressive ? progressiveCatalog(offered, activeActionIds, activatedNamespaces) : "";
         const tailContext = [todo, catalog, botStateText, verifyBlock()].filter(Boolean).join("\n\n");
@@ -2948,7 +3028,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
       if (turn.text) blocks.push({ type: "text", text: turn.text });
       uses = signal?.aborted || steered ? [] : turn.toolUses;
       for (const u of uses) blocks.push({ type: "tool_use", id: u.id, name: u.name, input: u.input });
-      if (turn.text || uses.length) conv.history.push({ role: "assistant", content: blocks });
+      // Customs (labs): the turn's words and reasoning are kept with the Room the run is in, like its tool results.
+      if (turn.text || uses.length) conv.history.push({ role: "assistant", content: tagReply(blocks, runRoom) });
       // The history and every intent are durable before a tool can be dispatched.
       await saveConv();
       if (execution) await execution.boundary({ text: turn.text, stopReason: turn.stopReason }, uses.map((u) => ({
@@ -3121,7 +3202,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
         conv!.history = quietHistorySnapshot ?? conv!.history;
         return await finish("done", "quiet_check");
       }
-      appendUser(conv.history, results);
+      // Customs (labs): each result is kept with the Room the run is in, so a run in another Room does not read it.
+      appendUser(conv.history, tagResults(results, runRoom));
       // The parent has now taken in its sub-agents' reports.
       if (run.deliveries?.some((d) => d.state === "delivered")) run.deliveries = run.deliveries.map((d) => (d.state === "delivered" ? { ...d, state: "acknowledged" } : d));
       if (signal?.aborted) return await finish("stopped", "stopped");

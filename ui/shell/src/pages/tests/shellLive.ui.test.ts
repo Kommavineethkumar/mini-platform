@@ -209,7 +209,7 @@ describe("workspace identity", () => {
 
     // A resumed project frame can request the exact confirmed answer without a context switch.
     openAs.mockClear();
-    const answerSnapshot = "snap_" + "f".repeat(64);
+    const answerSnapshot = `snap_${"f".repeat(64)}`;
     const params = { section: "shared", account: project.account, org: project.org, workspace: project.workspace, project: project.project, answerSnapshot };
     const source = firstFrame instanceof HTMLIFrameElement ? firstFrame.contentWindow : null;
     if (!source) throw new Error("Expected original project frame");

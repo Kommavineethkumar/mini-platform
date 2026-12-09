@@ -8,15 +8,22 @@ import type { ShellApp } from "../../api/client";
 import { openApp } from "../../state/launcher";
 import { badges, islands } from "../../state/store";
 import { AppSurfaceMenu } from "../AppSurfaceMenu";
-import { beginPaneDrag } from "./dnd";
+import { pairTarget } from "../../state/pair";
+import { beginPaneDrag, dropOnAppButton, leaveAppButton, overAppButton } from "./dnd";
 
 /** The app asks for attention: an island entry that is not at rest, or a badge. */
 export const attention = (id: string): boolean => (!!islands.value[id] && islands.value[id]?.kind !== "rest") || !!badges.value[id];
 
 export interface AppButtonHandlers {
+  /** The Pair lab finds the button under a drag by this, and lights the one a drop would pair with. */
+  "data-app-id": string;
+  "data-pair-target": "" | undefined;
   onClick: () => void;
   onPointerDown: (e: JSX.TargetedPointerEvent<HTMLElement>) => void;
   onContextMenu: (e: JSX.TargetedMouseEvent<HTMLElement>) => void;
+  onDragOver: (e: JSX.TargetedDragEvent<HTMLElement>) => void;
+  onDragLeave: (e: JSX.TargetedDragEvent<HTMLElement>) => void;
+  onDrop: (e: JSX.TargetedDragEvent<HTMLElement>) => void;
 }
 
 /** The handlers for an app button and the context menu they open (render `menu` beside the button). */
@@ -24,9 +31,15 @@ export function useAppButton(a: ShellApp): { props: AppButtonHandlers; menu: JSX
   const [ctx, setCtx] = useState<{ x: number; y: number } | null>(null);
   return {
     props: {
+      "data-app-id": a.id,
+      "data-pair-target": pairTarget.value === a.id ? "" : undefined,
       onClick: () => openApp(a),
       onPointerDown: (e) => beginPaneDrag(e, { appId: a.id, title: a.manifest.name }),
       onContextMenu: (e) => { e.preventDefault(); setCtx({ x: e.clientX, y: e.clientY }); },
+      // A Browser tab dropped on the Agent's icon (Pair lab); every other drop is left alone.
+      onDragOver: (e) => overAppButton(a.id, e),
+      onDragLeave: (e) => leaveAppButton(a.id, e),
+      onDrop: (e) => dropOnAppButton(a.id, e),
     },
     menu: ctx ? <AppSurfaceMenu a={a} x={ctx.x} y={ctx.y} onClose={() => setCtx(null)} /> : null,
   };

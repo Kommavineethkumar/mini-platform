@@ -127,6 +127,18 @@ describe("multiple Browser panes", () => {
     expect(call).toHaveBeenCalledWith(registrations[1]!.ctx, "sidebar.activate", { id: "tab" }, 5000);
     expect(call).toHaveBeenCalledTimes(1);
   });
+  it("going back to a place from a row's menu shows the app first, so a place never opens in a hidden frame", async () => {
+    const call = vi.spyOn(bridge, "callFrame").mockResolvedValue({ output: { done: true } });
+    const note: SbEntry = { appId, id: "n_1", kind: "item", title: "Queue notes" };
+    focusedId.value = null;
+    await sidebarCommand(note, "action", { action: "place" });
+    expect(focusedId.value).toBe("a");
+    expect(call).toHaveBeenCalledWith(registrations[0]!.ctx, "sidebar.action", { id: "n_1", action: "place" }, 5000);
+    // Any other action leaves the focus where it was.
+    focusedId.value = "b";
+    await sidebarCommand(note, "action", { action: "spot" });
+    expect(focusedId.value).toBe("b");
+  });
   it("falls back for a stale or hidden owner", async () => {
     const call = vi.spyOn(bridge, "callFrame").mockResolvedValue({ output: {} });
     layout.value = { ...layout.value, mode: 1 };
@@ -210,6 +222,12 @@ it("routes AppFrame openView messages through to split panes, targeted params, a
     await send({ slot: "window", params: { tabId: "window" } });
     expect(popup).toHaveBeenCalled();
     expect(layout.value.items).toHaveLength(3);
+    // Kin: a hand-off's source is the calling app's own row; the shell names the caller, whatever app the params claimed.
+    await send({ instance: "b", params: { tabId: "kin", kinFrom: { id: "t7", appId: "dev.mini.agent" } } });
+    expect(registrations[1].ctx.win.postMessage).toHaveBeenCalledWith(expect.objectContaining({ name: "view.params", args: expect.objectContaining({ tabId: "kin", kinFrom: { id: "t7", appId } }) }), "*");
+    const as = vi.spyOn(api, "openViewAs").mockResolvedValue({} as never);
+    await send({ app: "dev.mini.editor", params: { path: "a.ts", kinFrom: "t7" } });
+    await vi.waitFor(() => expect(as).toHaveBeenCalledWith("app-token", expect.objectContaining({ appId: "dev.mini.editor", params: { path: "a.ts", kinFrom: { id: "t7", appId } } })));
   } finally {
     vi.unstubAllGlobals();
     render(null, root);

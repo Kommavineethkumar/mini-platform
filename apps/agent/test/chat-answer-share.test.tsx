@@ -43,7 +43,7 @@ it("renders the normal chat run's action, rechecks the durable reply, and sends 
       workspaces: [{ id: "ws", projects: [{ id: "proj", name: "Brief review" }] }] }] };
     expect(method).toBe("POST");
     return { state: "shared", projectId: "proj", contentSha256: sha256Hex("Final displayed answer."),
-      snapshotId: "snap_" + sha256Hex(`agent-answer-v1\0author\0${path.split("/").at(-1)}`) };
+      snapshotId: `snap_${sha256Hex(`agent-answer-v1\0author\0${path.split("/").at(-1)}`)}` };
   });
   const kv = {
     get: vi.fn(async (key: string, workspace: string) => {
@@ -97,7 +97,7 @@ it("renders the normal chat run's action, rechecks the durable reply, and sends 
     await act(async () => { open.click(); open.click(); });
     expect(openView).toHaveBeenCalledExactlyOnceWith({ app: "dev.mini.portal", view: "main", slot: "pane", newInstance: true,
       params: { section: "shared", account: "acct", org: "org", workspace: context.workspace, project: context.project,
-        answerSnapshot: "snap_" + sha256Hex(`agent-answer-v1\0author\0${receiptKey}`) } });
+        answerSnapshot: `snap_${sha256Hex(`agent-answer-v1\0author\0${receiptKey}`)}` } });
     expect(writes()).toHaveLength(1);
   } finally { render(null, root); root.remove(); }
 });

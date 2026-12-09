@@ -364,6 +364,20 @@
     {
       "id": "storage.kv",
       "reason": "Remember the files you had open in each workspace, and where you were in them"
+    },
+    {
+      "id": "shell.sidebar",
+      "reason": "Show the files you pin in Mini's sidebar",
+      "privacy": "private"
+    }
+  ],
+  "settings": [
+    {
+      "key": "wrapLines",
+      "type": "boolean",
+      "title": "Wrap long lines",
+      "description": "Long lines wrap at the edge of the editor instead of scrolling sideways.",
+      "default": false
     }
   ],
   "roles": [

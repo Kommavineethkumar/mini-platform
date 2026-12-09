@@ -8,7 +8,7 @@ import { OWNER_TTL, type Owners } from "./core/ownership";
 import { snoozeLabel } from "./core/snooze";
 import { pageTitle } from "./core/url";
 import { capturePageActionSource, isCurrentPageActionSource } from "./integrations";
-import { audible, tabMuteStatus, retryTabMute, setTabMuted, inspectTab, owners, pages, reopenTab, engineOfTab } from "./pages";
+import { audible, evalIn, tabMuteStatus, retryTabMute, setTabMuted, inspectTab, owners, pages, reopenTab, engineOfTab } from "./pages";
 import { reportsUnsupported } from "./core/automation";
 import { automationOf, engineById, menuCtx, saveRule, siteRules, engines as engineList, currentEngine } from "./engines/registry";
 import { shortName, siteOf } from "./engines/model";
@@ -16,9 +16,12 @@ import { siteIcons } from "./icons";
 import { mini, standalone, viewInstance } from "./mini";
 import { sidebarCap } from "./shell";
 import { activeTab, dispatch, noteSnoozed, refreshTabs, tabs, uid } from "./state";
-import { closeTab, copyText, duplicateTab, sleepNow, splitTab, windowTab } from "./tabActions";
+import { closeTab, copyText, duplicateTab, reopenOrNavigate, sleepNow, splitTab, windowTab } from "./tabActions";
 import { thumbs } from "./thumbs";
 import { pauseAgent, resume, takeOver } from "./agent";
+import { placeSpots } from "./placeSpot";
+import { noteAtPlace, returnToPlace } from "./lookAgainPlace";
+import { askingLines } from "./askPulse";
 
 export const SIDEBAR_COMMANDS = ["sidebar.activate", "sidebar.close", "sidebar.snooze", "sidebar.move", "sidebar.action"] as const;
 export const WAKE_SCHEDULE = "snooze.wake";
@@ -67,13 +70,13 @@ const pagesShape = computed(() => {
  */
 function entryOwners(now: number) {
   const me = viewInstance();
-  const out: Record<string, { instance: string; engine?: string; loading?: boolean; audible?: boolean }> = {};
-  for (const [id, o] of Object.entries(owners.value)) out[id] = now - o.at < OWNER_TTL ? o : { ...o, loading: undefined };
+  const out: Record<string, { instance: string; engine?: string; loading?: boolean; audible?: boolean; asking?: string }> = {};
+  for (const [id, o] of Object.entries(owners.value)) out[id] = now - o.at < OWNER_TTL ? o : { ...o, loading: undefined, asking: undefined };
   for (const [id, p] of Object.entries(pages.value)) {
     if (!p.wvId) continue;
     const o = owners.value[id];
     if (o && o.instance !== me && now - o.at < OWNER_TTL) continue;
-    out[id] = { instance: me, engine: p.engine, loading: !!p.loading, audible: audible.value.has(id) };
+    out[id] = { instance: me, engine: p.engine, loading: !!p.loading, audible: audible.value.has(id), asking: askingLines.value[id] };
   }
   return out;
 }
@@ -90,6 +93,7 @@ export const currentEntries = (now = Date.now()): SidebarEntry[] =>
     engines: engineList.value.length > 1 ? menuCtx(engineOfTab) : undefined,
     inspect: (id) => !!pages.value[id]?.wvId && !reportsUnsupported(automationOf(engineOfTab(id)), "inspect"),
     mute: tabMuteStatus.value,
+    asking: askingLines.value,
   });
 
 /** Send what changed since the last publish. Safe to call often; calls coalesce. */
@@ -133,7 +137,7 @@ export function startSidebarPublisher(): () => void {
   if (standalone && !hasHost()) return () => {};
   const stop = effect(() => {
     // Read everything an entry is built from so the effect re-runs when any of it changes.
-    void [tabs.value, activeTab.value?.id, pagesShape.value, owners.value, audible.value, tabMuteStatus.value, siteIcons.value, thumbs.value, engineList.value, siteRules.value, currentEngine.value];
+    void [tabs.value, activeTab.value?.id, pagesShape.value, owners.value, audible.value, tabMuteStatus.value, askingLines.value, siteIcons.value, thumbs.value, engineList.value, siteRules.value, currentEngine.value];
     schedulePublish();
   });
   // The workspace changed: the host keeps entries per workspace, so what it holds for the new one is unknown.
@@ -175,6 +179,15 @@ async function perform(e: Effect): Promise<void> {
     case "pause": await pauseAgent(e.id); break;
     case "inspect": await inspectTab(e.id).catch((err) => mini.ui.toast((err as Error).message)); break;
     case "resume": await resume(e.id); break;
+    case "home": {
+      // Pins as places: once the place's page has loaded, bring it back to where the person was (placeSpot.ts).
+      if (e.spot) placeSpots().restoreOnLoad(e.id, e.url, e.spot);
+      // Look again (Labs, off): with an earlier reading of the place, the return says whether it changed since you were here.
+      await returnToPlace(e.id, e.url, () => reopenOrNavigate(e.id, e.url)).went;
+      break;
+    }
+    case "place": noteAtPlace(e.id); void placeSpots().restore(e.id, e.spot, (s) => evalIn(e.id, s), [0, 700]); break;
+    case "spot": await placeSpots().keepHere(e.id, (s) => evalIn(e.id, s), e.quiet); break;
     case "reopen": {
       await reopenTab(e.id, { engine: e.engine });
       mini.ui.toast(`Reopened in ${shortName(engineById(e.engine))}. Some sites may ask you to sign in again.`);

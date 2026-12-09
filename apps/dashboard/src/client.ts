@@ -8,7 +8,15 @@ export class DashError extends Error {
   constructor(public code: string, message: string, public pending?: boolean) { super(message); }
 }
 
-export interface PendingRequest { id: string; kind: string; summary: string; risk: "low" | "medium" | "high"; appId?: string; actorName?: string; createdAt: number }
+export interface PendingRequest {
+  id: string; kind: string; summary: string; risk: "low" | "medium" | "high"; appId?: string; actorName?: string; createdAt: number;
+  /** Agent IDs (Labs): who an MCP tool call signs in to its server as (`detail.card.agentId`). Information only: it changes no offer. */
+  agentId?: RequestAgentId;
+}
+/** `short`: the agent ("agent/dev.mini.agent"), or `NO_AGENT_ID` outside the server's workspace fence; `text`: the host's sentence. */
+export interface RequestAgentId { short: string; text: string; outside?: true }
+/** What the row says for an agent outside the server's workspace fence: it gets no agent ID there. */
+export const NO_AGENT_ID = "No agent ID here";
 export interface ActivityRow { id: string; at: number; appId?: string; action?: string; kind: string; summary: string; result: string; actorKind: string }
 export interface WidgetList { decls: WidgetDecl[]; source: "widgets" | "apps" | "none"; note?: string }
 export type RequestsResult = { ok: true; requests: PendingRequest[] } | { ok: false; reason: "forbidden" | "error"; message: string };
@@ -122,13 +130,27 @@ export function parseActions(json: unknown): ActionDef[] {
   return out;
 }
 
+/** The host card's Agent ID, or none: dropped unless text, server and agent are strings (as the shell's `hostCard` does). */
+export function parseAgentId(v: unknown): RequestAgentId | undefined {
+  if (!isObj(v) || typeof v.text !== "string" || typeof v.server !== "string" || typeof v.agent !== "string") return undefined;
+  const outside = v.outside === true;
+  const short = outside ? NO_AGENT_ID : str(v.agent.trim(), 40);
+  const text = str(v.text.replace(/\s+/g, " ").trim(), 200);
+  if (!short || !text) return undefined;
+  return { short, text, ...(outside ? { outside: true as const } : {}) };
+}
+
 export function parseRequests(json: unknown): PendingRequest[] {
   const list = Array.isArray(json) ? json : isObj(json) && Array.isArray(json.requests) ? json.requests : [];
   const out: PendingRequest[] = [];
   for (const r of list) {
     if (!isObj(r) || typeof r.id !== "string" || (r.status !== undefined && r.status !== "pending")) continue;
     const actor = isObj(r.actor) ? r.actor : {};
-    out.push({ id: r.id, kind: str(r.kind, 30) ?? "action", summary: str(r.summary, 300) ?? "A request needs your decision", risk: r.risk === "high" || r.risk === "medium" ? r.risk : "low", appId: str(r.appId, 200), actorName: str(actor.name, 100) ?? (actor.kind === "agent" ? "Agent" : undefined), createdAt: typeof r.createdAt === "number" ? r.createdAt : Date.now() });
+    // The shown risk is never below the host card's, when the summary carries one (TRUST-SPEC.md 5.3).
+    const card = isObj(r.detail) && isObj(r.detail.card) ? r.detail.card : {};
+    const risk = [r.risk, card.risk].includes("high") ? "high" : [r.risk, card.risk].includes("medium") ? "medium" : "low";
+    const agentId = parseAgentId(card.agentId);
+    out.push({ id: r.id, kind: str(r.kind, 30) ?? "action", summary: str(r.summary, 300) ?? "A request needs your decision", risk, appId: str(r.appId, 200), actorName: str(actor.name, 100) ?? (actor.kind === "agent" ? "Agent" : undefined), createdAt: typeof r.createdAt === "number" ? r.createdAt : Date.now(), ...(agentId ? { agentId } : {}) });
   }
   return out;
 }

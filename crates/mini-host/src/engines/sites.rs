@@ -1,0 +1,310 @@
+//! X-ray, first step: which other origins a page's requests went to, as counts (CONTRACT § 3.1.1 `origins`).
+//!
+//! Pure and shared: the Chromium packs (`autostate`) and the built-in engines (crates/mini-desktop `PageLogs`) feed it
+//! every finished request of a page and start it over at each new top-level document. It keeps origins and counts only,
+//! never a path, a query or anything the request carried, in memory, and forgets them with the page. Whether the
+//! origins are the same *site* (a registrable domain) is the Browser's call, which already has the rule for that.
+
+use serde_json::{json, Value};
+
+/// Distinct origins kept per document; further ones only add to `other`.
+pub const MAX_ORIGINS: usize = 200;
+/// Distinct request types kept per origin.
+const MAX_KINDS: usize = 8;
+
+#[derive(Debug, Clone, Default)]
+struct Row {
+    origin: String,
+    count: u64,
+    failed: u64,
+    kinds: Vec<String>,
+}
+
+/// The other origins of one top-level document.
+#[derive(Debug, Clone, Default)]
+pub struct SiteCounts {
+    top: Option<String>,
+    rows: Vec<Row>,
+    /// Requests to origins past [`MAX_ORIGINS`].
+    other: u64,
+    /// When this document started (ms since the epoch), 0 before the first.
+    since: i64,
+}
+
+/// `https://Host:443/x?y` → `https://host`; `ws(s)` count as the web origins they are. Anything else (data:, blob:,
+/// about:, file:, chrome extensions) is not an origin a page can be tracked through and gives `None`.
+pub fn origin_of(url: &str) -> Option<String> {
+    let (scheme, rest) = url.split_once("://")?;
+    let scheme = scheme.to_ascii_lowercase();
+    let default = match scheme.as_str() {
+        "https" | "wss" => ":443",
+        "http" | "ws" => ":80",
+        _ => return None,
+    };
+    let authority = rest.split(['/', '?', '#']).next()?;
+    let authority = authority.rsplit_once('@').map(|(_, h)| h).unwrap_or(authority).to_ascii_lowercase();
+    if authority.is_empty() || authority.len() > 255 {
+        return None;
+    }
+    let authority = authority.strip_suffix(default).unwrap_or(&authority);
+    Some(format!("{scheme}://{authority}"))
+}
+
+impl SiteCounts {
+    /// A new top-level document at `url` started: what was counted belonged to the one before.
+    pub fn start(&mut self, url: &str, now_ms: i64) {
+        *self = SiteCounts { top: origin_of(url), rows: Vec::new(), other: 0, since: now_ms };
+    }
+
+    /// One finished request of this page. Requests to the page's own origin are not counted.
+    pub fn note(&mut self, url: &str, kind: &str, failed: bool) {
+        let Some(origin) = origin_of(url) else { return };
+        if self.top.as_deref() == Some(origin.as_str()) {
+            return;
+        }
+        let row = match self.rows.iter().position(|r| r.origin == origin) {
+            Some(i) => &mut self.rows[i],
+            None if self.rows.len() >= MAX_ORIGINS => {
+                self.other += 1;
+                return;
+            }
+            None => {
+                self.rows.push(Row { origin, ..Row::default() });
+                self.rows.last_mut().expect("just pushed")
+            }
+        };
+        row.count += 1;
+        if failed {
+            row.failed += 1;
+        }
+        if !kind.is_empty() && row.kinds.len() < MAX_KINDS && !row.kinds.iter().any(|k| k == kind) {
+            row.kinds.push(kind.chars().take(16).collect());
+        }
+    }
+
+    /// The `origins` result: `{top, origins:[{origin, count, failed, kinds}], other, since, complete}`, most requests
+    /// first. `complete: false` where the engine sees only resource timing (some requests may be missing).
+    pub fn result(&self, complete: bool) -> Value {
+        let mut rows: Vec<&Row> = self.rows.iter().collect();
+        rows.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.origin.cmp(&b.origin)));
+        json!({
+            "top": self.top,
+            "origins": rows.iter().map(|r| json!({ "origin": r.origin, "count": r.count, "failed": r.failed, "kinds": r.kinds })).collect::<Vec<_>>(),
+            "other": self.other,
+            "since": self.since,
+            "complete": complete,
+        })
+    }
+}
+
+/// The host of an origin `scheme://host[:port]`, without the port (an IPv6 literal keeps its brackets).
+pub fn host_of_origin(origin: &str) -> Option<&str> {
+    let rest = origin.split_once("://")?.1;
+    let host = if rest.starts_with('[') {
+        &rest[..=rest.find(']')?]
+    } else {
+        match rest.rsplit_once(':') {
+            Some((h, port)) if !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()) => h,
+            _ => rest,
+        }
+    };
+    (!host.is_empty()).then_some(host)
+}
+
+impl SiteCounts {
+    /// The hosts of this document: its own first, then those of the other origins it reached, each once.
+    pub fn hosts(&self) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for o in self.top.iter().chain(self.rows.iter().map(|r| &r.origin)) {
+            if let Some(h) = host_of_origin(o) {
+                if !out.iter().any(|x| x == h) {
+                    out.push(h.to_string());
+                }
+            }
+        }
+        out
+    }
+}
+
+/// When a CDP cookie ends, in ms since the epoch (`expires` is in seconds); `None` for a session cookie.
+pub fn cdp_expires_ms(c: &Value) -> Option<i64> {
+    if c["session"] == json!(true) {
+        return None;
+    }
+    c["expires"].as_f64().filter(|e| *e > 0.0).map(|e| (e * 1000.0) as i64)
+}
+
+/// Cookie domains listed by [`cookie_summary`]; further ones only add to `otherDomains`.
+pub const MAX_COOKIE_DOMAINS: usize = 60;
+const DAY_MS: i64 = 86_400_000;
+
+/// Whether a cookie for `domain` (a leading dot dropped, any case) is one `host` gets: the same host or a parent of it.
+pub fn domain_matches(host: &str, domain: &str) -> bool {
+    let d = domain.trim_start_matches('.').to_ascii_lowercase();
+    let h = host.to_ascii_lowercase();
+    !d.is_empty() && (h == d || (h.len() > d.len() && h.ends_with(&d) && h.as_bytes()[h.len() - d.len() - 1] == b'.'))
+}
+
+#[derive(Default)]
+struct Kept {
+    count: u64,
+    session: u64,
+    longest: i64,
+}
+
+/// X-ray's "Stored about you": the cookies this device keeps for a page's hosts (`hosts`, the page's own first), as
+/// counts per cookie domain and how long the longest of them lasts. Each cookie is `(domain, expires)`, `expires` in ms
+/// since the epoch and `None` for one that ends with the session; expired ones are left out. Never a name or a value.
+/// `{count, session, longestDays, domains:[{domain, count, session, longestDays, own}], otherDomains}`, the page's own
+/// domains first, then most cookies first. `own`: the page's own host gets these cookies.
+pub fn cookie_summary(cookies: impl IntoIterator<Item = (String, Option<i64>)>, hosts: &[String], now_ms: i64) -> Value {
+    let mut by: Vec<(String, Kept)> = Vec::new();
+    for (domain, expires) in cookies {
+        if expires.is_some_and(|e| e <= now_ms) || !hosts.iter().any(|h| domain_matches(h, &domain)) {
+            continue;
+        }
+        let d = domain.trim_start_matches('.').to_ascii_lowercase();
+        let i = match by.iter().position(|(x, _)| *x == d) {
+            Some(i) => i,
+            None => {
+                by.push((d, Kept::default()));
+                by.len() - 1
+            }
+        };
+        let k = &mut by[i].1;
+        k.count += 1;
+        match expires {
+            None => k.session += 1,
+            Some(e) => k.longest = k.longest.max(e - now_ms),
+        }
+    }
+    let days = |ms: i64| if ms > 0 { (ms + DAY_MS - 1) / DAY_MS } else { 0 };
+    let own = |d: &str| hosts.first().is_some_and(|h| domain_matches(h, d));
+    by.sort_by(|a, b| own(&b.0).cmp(&own(&a.0)).then_with(|| b.1.count.cmp(&a.1.count)).then_with(|| a.0.cmp(&b.0)));
+    let (count, session, longest) = by.iter().fold((0, 0, 0), |(c, s, l), (_, k)| (c + k.count, s + k.session, l.max(k.longest)));
+    let other = by.len().saturating_sub(MAX_COOKIE_DOMAINS);
+    json!({
+        "count": count,
+        "session": session,
+        "longestDays": days(longest),
+        "domains": by.iter().take(MAX_COOKIE_DOMAINS).map(|(d, k)| json!({ "domain": d, "count": k.count, "session": k.session, "longestDays": days(k.longest), "own": own(d) })).collect::<Vec<_>>(),
+        "otherDomains": other,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn origins_keep_only_scheme_host_and_a_port_that_is_not_the_default() {
+        assert_eq!(origin_of("https://Ads.Example.com:443/p?id=1#x").as_deref(), Some("https://ads.example.com"));
+        assert_eq!(origin_of("http://a.test:8080/").as_deref(), Some("http://a.test:8080"));
+        assert_eq!(origin_of("wss://live.test/socket").as_deref(), Some("wss://live.test"));
+        assert_eq!(origin_of("https://user:secret@a.test/").as_deref(), Some("https://a.test"));
+        for u in ["data:image/png;base64,AA", "blob:https://a.test/1", "about:blank", "file:///etc/passwd", "chrome-extension://x/y", "https:///x", ""] {
+            assert_eq!(origin_of(u), None, "{u}");
+        }
+    }
+
+    #[test]
+    fn a_page_counts_other_origins_by_request_and_starts_over_at_a_new_document() {
+        let mut s = SiteCounts::default();
+        s.start("https://news.test/story", 10);
+        s.note("https://news.test/app.js", "script", false);
+        s.note("https://cdn.news.test/logo.png", "image", false);
+        s.note("https://ads.test/px?u=1", "image", false);
+        s.note("https://ads.test/tag.js", "script", false);
+        s.note("https://ads.test/tag.js", "script", true);
+        s.note("data:image/gif;base64,R0", "image", false);
+        let v = s.result(true);
+        assert_eq!(v["top"], "https://news.test");
+        assert_eq!(v["since"], 10);
+        assert_eq!(v["complete"], true);
+        assert_eq!(v["origins"], json!([
+            { "origin": "https://ads.test", "count": 3, "failed": 1, "kinds": ["image", "script"] },
+            { "origin": "https://cdn.news.test", "count": 1, "failed": 0, "kinds": ["image"] },
+        ]));
+        assert!(!v.to_string().contains("px?u"), "no path or query is kept");
+        s.start("https://other.test/", 20);
+        let v = s.result(false);
+        assert_eq!(v["origins"], json!([]));
+        assert_eq!(v["top"], "https://other.test");
+        assert_eq!(v["complete"], false);
+    }
+
+    #[test]
+    fn origins_past_the_cap_only_add_to_other() {
+        let mut s = SiteCounts::default();
+        s.start("https://a.test/", 0);
+        for i in 0..MAX_ORIGINS + 5 {
+            s.note(&format!("https://h{i}.test/"), "image", false);
+        }
+        s.note("https://h0.test/again", "image", false);
+        let v = s.result(true);
+        assert_eq!(v["origins"].as_array().unwrap().len(), MAX_ORIGINS);
+        assert_eq!(v["other"], 5);
+        assert_eq!(v["origins"][0]["origin"], "https://h0.test");
+        assert_eq!(v["origins"][0]["count"], 2);
+    }
+
+    #[test]
+    fn before_any_document_nothing_is_the_page_s_own() {
+        let mut s = SiteCounts::default();
+        s.note("https://a.test/x", "other", false);
+        let v = s.result(true);
+        assert_eq!(v["top"], Value::Null);
+        assert_eq!(v["origins"][0]["origin"], "https://a.test");
+    }
+
+    #[test]
+    fn hosts_are_the_page_s_own_first_then_each_other_origin_once() {
+        let mut s = SiteCounts::default();
+        s.start("https://news.test/a", 1);
+        s.note("https://px.ads.test:8443/p", "image", false);
+        s.note("http://px.ads.test/q", "image", false);
+        s.note("https://[::1]:9000/x", "fetch", false);
+        assert_eq!(s.hosts(), vec!["news.test", "px.ads.test", "[::1]"]);
+        assert_eq!(SiteCounts::default().hosts(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_cookie_domain_matches_its_own_host_and_hosts_under_it_only() {
+        assert!(domain_matches("news.test", ".news.test"));
+        assert!(domain_matches("www.News.test", "news.test"));
+        assert!(!domain_matches("badnews.test", "news.test"));
+        assert!(!domain_matches("news.test", "www.news.test"));
+        assert!(!domain_matches("news.test", "."));
+    }
+
+    #[test]
+    fn stored_cookies_are_counted_per_domain_with_lifetimes_and_never_named() {
+        let now = 1_000 * DAY_MS;
+        let hosts = vec!["www.news.test".to_string(), "px.ads.test".to_string()];
+        let c = |d: &str, e: Option<i64>| (d.to_string(), e);
+        let v = cookie_summary(
+            [
+                c(".news.test", Some(now + 400 * DAY_MS)),
+                c("www.news.test", None),
+                c(".ads.test", Some(now + DAY_MS / 2)),
+                c(".ads.test", Some(now - 1)),
+                c("other.test", Some(now + DAY_MS)),
+            ],
+            &hosts,
+            now,
+        );
+        assert_eq!(v["count"], 3, "expired and unrelated cookies are left out");
+        assert_eq!(v["session"], 1);
+        assert_eq!(v["longestDays"], 400);
+        assert_eq!(v["domains"][0], json!({"domain": "news.test", "count": 1, "session": 0, "longestDays": 400, "own": true}));
+        assert_eq!(v["domains"][1]["domain"], "www.news.test");
+        assert_eq!(v["domains"][2], json!({"domain": "ads.test", "count": 1, "session": 0, "longestDays": 1, "own": false}));
+        assert_eq!(v["otherDomains"], 0);
+        assert!(!v.to_string().contains("value"), "no names or values");
+        assert_eq!(cdp_expires_ms(&json!({"expires": 1700000000.5, "session": false})), Some(1_700_000_000_500));
+        assert_eq!(cdp_expires_ms(&json!({"expires": -1, "session": true})), None);
+        let none = cookie_summary(Vec::new(), &hosts, now);
+        assert_eq!(none["count"], 0);
+        assert_eq!(none["longestDays"], 0);
+    }
+}

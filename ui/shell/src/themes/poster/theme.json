@@ -9,6 +9,8 @@
       "sidebar": "full"
     },
     "frame": "poster",
+    "backdrop": {"particles": "embers", "density": 0.4, "light": "bottom-left", "glow": 0.65, "shade": 0.2, "grain": 0.1},
+    "wipe": {"from": "top", "line": "x-c1", "handle": "square"},
     "tokens": {
       "light": {
         "ground": "#ffffff",
