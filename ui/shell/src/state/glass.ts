@@ -2,7 +2,7 @@
 // reflections (§6). Saved as core settings under `appearance.*`; store.ts reads them at start and on `settings.changed`
 // through `glassSnapshot` / `syncGlassPrefs`, the way it reads the sidebar's transparency.
 // store.ts imports this module (and runs its theme effect while loading), so this one must not import store.ts.
-import { batch, computed, signal, type ReadonlySignal } from "@preact/signals";
+import { batch, computed, effect, signal, type ReadonlySignal } from "@preact/signals";
 import { api } from "../api/client";
 
 export type Look = "classic" | "liquid";
@@ -91,7 +91,16 @@ export function reflectionPreset(r: GlassReflection): ReflectionPreset | "custom
 
 // ---------------------------------------------------------------- signals
 
-export const lookPref = signal<Look>(GLASS_DEFAULTS.look);
+/**
+ * What this window last showed, kept in localStorage so the next start paints the same Liquid Glass look on its first frame:
+ * index.html's head script reads `mini.material` for the `data-material` mark, and this module starts from the saved look and
+ * from whether the host could draw glass (the host answers later; until then the last answer stands, so nothing flips to
+ * Classic and back). The host's saved settings remain the truth: `syncGlassPrefs` and `setGlassSupported` overwrite these.
+ */
+export const LOOK_BOOT_LS = "mini.look", GLASS_SUPPORTED_LS = "mini.glassSupported", MATERIAL_BOOT_LS = "mini.material";
+function bootRead(key: string): string | null { try { return typeof localStorage === "undefined" ? null : localStorage.getItem(key); } catch { return null; } }
+function bootWrite(key: string, value: string | null) { try { if (bootRead(key) === value) return; if (value === null) localStorage.removeItem(key); else localStorage.setItem(key, value); } catch { /* no storage: the first frame is Classic */ } }
+export const lookPref = signal<Look>(bootRead(LOOK_BOOT_LS) === "liquid" ? "liquid" : GLASS_DEFAULTS.look);
 export const glassWallpaper = signal<string | null>(GLASS_DEFAULTS.wallpaper);
 export const glassStyle = signal<GlassStyle>(GLASS_DEFAULTS.style);
 export const glassTint = signal<GlassTint>(GLASS_DEFAULTS.tint);
@@ -101,10 +110,10 @@ export const glassClarity = signal(GLASS_DEFAULTS.clarity);
 export const glassMotion = signal<GlassMotion>(GLASS_DEFAULTS.motion);
 export const glassReflection = signal<GlassReflection>(GLASS_DEFAULTS.reflection);
 
-const supported = signal(false);
+const supported = signal(bootRead(GLASS_SUPPORTED_LS) === "1");
 /** Whether the host can draw native glass. False until the desktop host says otherwise. */
 export const glassSupported: ReadonlySignal<boolean> = supported;
-export function setGlassSupported(value: boolean) { supported.value = value; }
+export function setGlassSupported(value: boolean) { supported.value = value; bootWrite(GLASS_SUPPORTED_LS, value ? "1" : null); }
 
 const reduceMedia = typeof window === "undefined" ? undefined : window.matchMedia?.("(prefers-reduced-transparency: reduce)");
 /** The OS "Reduce transparency" preference, live. */
@@ -113,6 +122,8 @@ reduceMedia?.addEventListener?.("change", (e) => { reduceTransparency.value = e.
 
 /** The look actually shown: Liquid Glass only when picked, drawable here, and the OS does not ask for less transparency. */
 export const effectiveLook = computed<Look>(() => (lookPref.value === "liquid" && glassSupported.value && !reduceTransparency.value ? "liquid" : "classic"));
+// The look and the material mark, as the next start's first frame reads them.
+effect(() => { bootWrite(LOOK_BOOT_LS, lookPref.value === "liquid" ? "liquid" : null); bootWrite(MATERIAL_BOOT_LS, effectiveLook.value === "liquid" ? "liquid" : null); });
 /** The `material` field of `init` and `theme` messages to apps (CONTRACT § 5): present only under Liquid Glass. */
 export function materialField(): { material?: "liquid" } { return effectiveLook.value === "liquid" ? { material: "liquid" } : {}; }
 

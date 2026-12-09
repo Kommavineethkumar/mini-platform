@@ -1,7 +1,7 @@
 // Appearance -> Look and the Liquid Glass group (design 2026-11-21, sections 2, 6 and 8). Classic is today's Mini and the default; the
 // group shows only while Liquid Glass is picked and the host can draw it. Switching back to Classic hides the group and keeps its values.
 import { useEffect, useState } from "preact/hooks";
-import { Button, Field, Segmented, Select, Toggle } from "@mini/kit";
+import { Button, Field, Segmented, Select, Toggle, Range } from "@mini/kit";
 import {
   glassClarity, glassMotion, glassReflection, glassStyle, glassSupported, glassTint, glassTintStrength, glassWallpaper, lookPref, reduceTransparency, REFLECTION_MAX,
   REFLECTION_PRESETS, reflectionPreset, setGlassClarity, setGlassMotion, setGlassReflection, setGlassStyle, setGlassTint, setGlassTintStrength, setGlassWallpaper, setLook,
@@ -46,7 +46,7 @@ function WallpaperControl() {
 function Slider({ label, value, max, unit, onInput }: { label: string; value: number; max: number; unit: string; onInput: (v: number) => void }) {
   return (
     <div style={ROW}>
-      <input type="range" min="0" max={String(max)} step="1" aria-label={label} value={value} onInput={(e) => onInput(Number(e.currentTarget.value))} />
+      <Range ariaLabel={label} min={0} max={max} step={1} value={value} onInput={onInput} showValue={false} />
       <span>{value}{unit}</span>
     </div>
   );

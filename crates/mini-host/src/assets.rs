@@ -279,8 +279,10 @@ pub(crate) fn mime(path: &str) -> String {
     mime_guess::from_path(path).first_or_octet_stream().essence_str().to_string()
 }
 
+/// A 404 is never cached: a window that asked for a hashed asset an update replaced must be able to get the right
+/// file (or a fresh index.html) on its next request, not keep being told the old name is gone.
 fn not_found() -> Response {
-    (StatusCode::NOT_FOUND, [("content-type", "text/plain; charset=utf-8")], "Not found").into_response()
+    (StatusCode::NOT_FOUND, [("content-type", "text/plain; charset=utf-8"), ("cache-control", "no-store")], "Not found").into_response()
 }
 
 /// A built response, or a 500 if a header could not be made (a response is never built by panicking on its data).
@@ -957,6 +959,37 @@ mod tests {
     /// request that matches any ETag (`If-None-Match: *`), a refused request still gets its refusal (not a `304`, not
     /// the file), a grant that is not live gets its refusal, and only a request the gateway let through on a session's
     /// authority gets the `304`, and that only for a file that exists.
+    /// A missing hashed asset must not be cacheable (a webview would keep the failure after an update), index.html is
+    /// always revalidated, and `immutable` stays on the hashed assets that exist.
+    #[tokio::test]
+    async fn a_missing_shell_asset_is_never_cached_and_found_ones_keep_their_policy() {
+        let dir = tempfile::tempdir().unwrap();
+        let ui = tempfile::tempdir().unwrap();
+        std::fs::create_dir(ui.path().join("assets")).unwrap();
+        std::fs::write(ui.path().join("index.html"), "<!doctype html>").unwrap();
+        std::fs::write(ui.path().join("assets/TopBand-abc123.css"), ".tb{}").unwrap();
+        let s = crate::HostBuilder::new(dir.path()).memory_keystore().ui_dir(Some(ui.path().to_path_buf())).build().unwrap().state;
+        s.set_port(7410);
+        let ask = |path: &'static str| {
+            let mut headers = HeaderMap::new();
+            headers.append("host", axum::http::HeaderValue::from_static("127.0.0.1:7410"));
+            shell(State(s.clone()), Uri::from_static(path), headers, None)
+        };
+        for gone in ["/assets/TopBand-OLDHASH.css", "/assets/TopBand-OLDHASH.js", "/assets/nested/x.woff2"] {
+            let response = ask(gone).await;
+            assert_eq!(response.status(), StatusCode::NOT_FOUND, "{gone}");
+            assert_eq!(response.headers()["cache-control"], "no-store", "{gone}");
+        }
+        let index = ask("/").await;
+        assert_eq!(index.status(), StatusCode::OK);
+        assert_eq!(index.headers()["cache-control"], "no-cache");
+        let route = ask("/some/route").await;
+        assert_eq!(route.headers()["cache-control"], "no-cache", "an SPA route is index.html");
+        let found = ask("/assets/TopBand-abc123.css").await;
+        assert_eq!(found.status(), StatusCode::OK);
+        assert_eq!(found.headers()["cache-control"], "public, max-age=31536000, immutable");
+    }
+
     #[tokio::test]
     async fn a_refused_request_gets_no_304_and_no_cached_file() {
         let dir = tempfile::tempdir().unwrap();

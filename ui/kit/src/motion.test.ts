@@ -56,6 +56,15 @@ describe("frame hidden", () => {
     applyFrameHidden(true);
     expect(seen).toEqual([true, false]);
   });
+  it("never touches data-frame, which names the shell's theme pack frame", () => {
+    attrs.set("data-frame", "lamp");
+    applyFrameHidden(true);
+    expect(attrs.get("data-frame")).toBe("lamp");
+    expect(attrs.has("data-frame-hidden")).toBe(true);
+    applyFrameHidden(false);
+    expect(attrs.get("data-frame")).toBe("lamp");
+    expect(attrs.has("data-frame-hidden")).toBe(false);
+  });
   it("a frame the shell starts parked (`init` with visible: false) stays hidden when the window's visibility changes", async () => {
     const parent = {};
     const on = new Map<string, (e: unknown) => void>();
