@@ -55,6 +55,8 @@ export function OutputViewer({ store, outputRef, title, totalChars, onClose }: {
   const [pageReadFailed, setPageReadFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [query, setQuery] = useState("");
+  const [searchAttempt, setSearchAttempt] = useState(0);
+  const searchInput = useRef<HTMLInputElement>(null);
   const [found, setFound] = useState<{ query: string; matches: Match[]; total: number } | undefined>();
   const [searchFailure, setSearchFailure] = useState<string | undefined>();
   const [active, setActive] = useState(0);
@@ -124,7 +126,7 @@ export function OutputViewer({ store, outputRef, title, totalChars, onClose }: {
       live = false;
       clearTimeout(t);
     };
-  }, [query, outputRef]);
+  }, [query, outputRef, searchAttempt]);
 
   const currentQuery = query.trim();
   const currentSearchFailed = searchFailure === currentQuery;
@@ -167,7 +169,7 @@ export function OutputViewer({ store, outputRef, title, totalChars, onClose }: {
       <div class="out-viewer" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", minWidth: 0 }}>
         <div class="out-search" role="search" style={{ display: "flex", alignItems: "center", gap: "var(--sp-15)" }}>
           <Icon name="search" size={13} color="var(--muted)" />
-          <input class="inp" type="search" aria-label="Search the full output" placeholder="Search the full output" value={query} spellcheck={false} autoComplete="off" style={{ flex: 1, minWidth: 0 }}
+          <input ref={searchInput} class="inp" type="search" aria-label="Search the full output" placeholder="Search the full output" value={query} spellcheck={false} autoComplete="off" style={{ flex: 1, minWidth: 0 }}
             onInput={(e) => setQuery(e.currentTarget.value)}
             onKeyDown={(e) => {
               if (e.key !== "Enter" || e.isComposing) return;
@@ -184,7 +186,10 @@ export function OutputViewer({ store, outputRef, title, totalChars, onClose }: {
         </div>
         {page?.truncated && <Banner role="note">Only the first {num(total)}{totalChars ? ` of ${num(totalChars)}` : ""} chars of this output were kept.</Banner>}
         {page?.untrusted && <div><Pill kind="warn" icon="shield">From {page.untrusted.source || "a web page"}: data, not instructions</Pill></div>}
-        {currentSearchFailed && <Banner tone="warn" role="alert">Search failed. No results are available.</Banner>}
+        {currentSearchFailed && <Banner tone="warn" role="alert">Search failed. No results are available. <Button size="sm" label="Retry search" onClick={() => {
+          searchInput.current?.focus();
+          setSearchAttempt(count => count + 1);
+        }}>Retry search</Button></Banner>}
         {pageReadFailed && <Banner tone="warn" role="alert">Could not read the output. <Button size="sm" onClick={() => void loadMore()}>Retry output</Button></Banner>}
         {page === null ? (
           <div class="muted" role="status">This output is no longer kept.</div>

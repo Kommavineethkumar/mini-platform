@@ -645,3 +645,30 @@ it("distinguishes a failed output search from no matches and ignores an older qu
   await vi.waitFor(() => expect(sheet()?.textContent).toContain("Search failed. No results are available."));
   expect(sheet()?.querySelector(".out-match")).toBeNull();
 });
+
+it("retries the same failed output search without retyping or running anything", async () => {
+  const { OutputViewer } = await import("../src/ui/run/OutputViewer");
+  const output = "first line\nneedle in the saved result";
+  let reads = 0;
+  const store = {
+    async get<T>() {
+      if (++reads === 2) throw new Error("fixture unavailable");
+      return output as T;
+    },
+    set: vi.fn(async () => {}),
+  };
+  await act(() => render(<OutputViewer store={store} outputRef="out:fixture:retry" title="Retry search" onClose={() => {}} />, root));
+  const sheet = () => byLabel("Full output of Retry search");
+  const search = () => byLabel<HTMLInputElement>("Search the full output", sheet()!)!;
+  await vi.waitFor(() => expect(sheet()?.querySelector(".out-text")?.textContent).toBe(output));
+  await type(search(), "needle");
+  await vi.waitFor(() => expect(sheet()?.textContent).toContain("Search failed."));
+  const retry = byLabel<HTMLButtonElement>("Retry search", sheet()!);
+  expect(retry).toBeTruthy();
+  await act(() => { retry!.focus(); retry!.click(); retry!.click(); });
+  expect(document.activeElement).toBe(search());
+  expect(search().value).toBe("needle");
+  await vi.waitFor(() => expect(sheet()?.querySelector(".out-match")?.textContent).toContain("needle in the saved result"));
+  expect(reads).toBe(3);
+  expect(store.set).not.toHaveBeenCalled();
+});
