@@ -226,6 +226,31 @@ it("does not share the old packet preview after the author turns off excerpts be
   expect(packet.entries[0]?.note).toBe("Links and latest notes only");
 });
 
+it("does not save an old private packet draft when the note changes before repaint", async () => {
+  const label = "Save draft on this device";
+  const save = await vi.waitFor(() => {
+    const button = [...root.querySelectorAll("button")].find(b => b.textContent === label);
+    expect(button?.disabled).toBe(false);
+    return need(button, label);
+  });
+  const note = need(root.querySelector<HTMLInputElement>('input[aria-label="Note for Fixture A"]'), "page note");
+  const before = request.mock.calls.length;
+  await act(async () => {
+    note.value = "The current private note";
+    note.dispatchEvent(new Event("input", { bubbles: true }));
+    save.click();
+  });
+  expect(request.mock.calls).toHaveLength(before);
+  expect(compareExchange).not.toHaveBeenCalled();
+  expect(stored.size).toBe(0);
+  expect(document.body.textContent).toContain("The draft just changed");
+  await click(label);
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Nothing was sent."));
+  expect(compareExchange).toHaveBeenCalledTimes(1);
+  expect(JSON.stringify([...stored.values()])).toContain("The current private note");
+  expect(posts()).toHaveLength(0);
+});
+
 it("does not post a stale preview; the user must review and send the refreshed link-only packet", async () => {
   excerpt = undefined; // Reader's source changed before the click but its new value has not rendered yet.
   await send();

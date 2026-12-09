@@ -185,6 +185,10 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
 
   async function draftAction(fn: (binding: PacketDraftScope, current: () => boolean) => Promise<void>) {
     if (!draftScope || !draftAllowed || submitting.current || !isCurrent()) return;
+    if (draftRevision.current !== renderedDraftRevision) {
+      setDraftStatus({ key: draftKey, message: "The draft just changed. Choose the draft action again." });
+      return;
+    }
     const binding = draftScope;
     const current = () => isCurrent() && currentDraftScope.current === draftKey;
     const status = (message: string) => { if (current()) setDraftStatus({ key: draftKey, message }); };
