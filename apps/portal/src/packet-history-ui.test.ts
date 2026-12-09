@@ -9,9 +9,9 @@ import { setAccount } from "./portal";
 import { comparePacketEntries } from "./packetComparison";
 import { packetOf } from "./collab";
 
-const fx = vi.hoisted(() => ({ request: vi.fn(), openView: vi.fn(), user: "reader", orgId: "org", account: "reader-account", active: new Set<(shown: boolean) => void>(), store: new Map<string, unknown>() }));
+const fx = vi.hoisted(() => ({ navParams: {} as Record<string, string>, request: vi.fn(), openView: vi.fn(), user: "reader", orgId: "org", account: "reader-account", active: new Set<(shown: boolean) => void>(), store: new Map<string, unknown>() }));
 vi.mock("./session", () => ({ useSession: () => ({
-  nav: { params: {} }, account: fx.account, me: { user: { id: fx.user } },
+  nav: { params: fx.navParams }, account: fx.account, me: { user: { id: fx.user } },
   org: { id: fx.orgId, role: "member", workspaces: [{ id: "alpha", name: "Alpha workspace", projects: [] }, { id: "beta", name: "Beta workspace", projects: [] }] }, nameOf: () => "Author",
 }), useLive: () => {} }));
 vi.mock("@mini/sdk", async (orig) => ({
@@ -43,6 +43,7 @@ const item = (n: number, readable: boolean) => ({ snapshotId: `snap_${n}`, revis
 let unavailable: boolean, latestReadable: boolean, revokeRevisionOne: boolean;
 
 beforeEach(() => {
+  fx.navParams = {};
   unavailable = false; latestReadable = false; revokeRevisionOne = false; fx.user = "reader"; fx.orgId = "org"; fx.account = "reader-account"; fx.openView.mockClear();
   setAccount("reader-account"); fx.store.clear();
   fx.request.mockReset().mockImplementation(async (_account: string, method: string, path: string) => {
@@ -823,3 +824,24 @@ it.skipIf(!process.env.MINI_AGENT_ANSWER_READ_FIXTURE && !process.env.MINI_P428_
     account === "outside-workspace" && method === "GET" && path.startsWith(`/orgs/${f.org}/snapshots`))).toBe(true);
   await expect(raw(f.control.token, "GET", `/snapshots/${snapshotId}`)).rejects.toMatchObject({ status: 404 });
 }, 12000);
+
+it("does not reopen a dismissed snapshot launch when a list filter changes", async () => {
+  fx.navParams = { tab: "snapshots", snapshot: "snap_2" };
+  await act(async () => { render(h(Shared, {}), root); });
+  await waitText("Exact excerpt number 2");
+  const close = need(root.querySelector<HTMLButtonElement>('[role="dialog"] button[aria-label="Close"]'), "snapshot close");
+  await act(async () => { close.click(); });
+  expect(root.textContent).not.toContain("Exact excerpt number 2");
+  const location = need(root.querySelector<HTMLSelectElement>("select"), "Location filter");
+  await act(async () => {
+    location.value = "ws:alpha";
+    location.dispatchEvent(new Event("change", { bubbles: true }));
+    await new Promise(resolve => setTimeout(resolve, 0));
+  });
+  const exactReads = () => fx.request.mock.calls.filter(([, method, path]) => method === "GET" && path === "/snapshots/snap_2");
+  expect(exactReads()).toHaveLength(1);
+  expect(root.textContent).not.toContain("Exact excerpt number 2");
+  fx.navParams = { tab: "snapshots", snapshot: "snap_1" };
+  await act(async () => { render(h(Shared, {}), root); });
+  await waitText("Exact excerpt number 1");
+});
