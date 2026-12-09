@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ApprovalRequest } from "@mini/types";
 import {
-  GLANCE_ACTIONS_MAX, GLANCE_ACTIVITIES_MAX, GLANCE_REQUESTS_MAX, GLANCE_TEXT_MAX, GLANCE_WIDGETS_MAX,
+  GLANCE_ACTIONS_MAX, GLANCE_ACTIVITIES_MAX, GLANCE_CELL_MAX, GLANCE_NO_AGENT_ID, GLANCE_REQUESTS_MAX, GLANCE_TEXT_MAX, GLANCE_WIDGETS_MAX,
   buildGlance, glanceAllows, parseGlance, parseGlanceAct, type GlanceInput,
 } from "./glanceModel";
 import type { ApprovalCard } from "./trustModel";
@@ -169,6 +169,72 @@ describe("the glance model", () => {
   it("changes nothing in the content for Do Not Disturb", () => {
     const m = buildGlance(input({ audience: "dnd", requests: [req("a")] }));
     expect(m.requests[0]).toMatchObject({ summary: "Edit the note Q3 plan", inPlace: true });
+  });
+});
+
+describe("Agent IDs on the Line form (Labs)", () => {
+  const SIGNS_IN = "Signs in to tickets with its own agent ID (agent/dev.mini.agent)";
+  const OUTSIDE = "Gets no agent ID for tickets in this workspace: it takes agents from workspace Work only";
+  /** An MCP tool call to a `wag` server, as card.rs builds it, with or without `agentId`. */
+  const mcp = (id: string, agentId?: unknown, over: Partial<ApprovalCard> = {}) => req(id, {
+    appId: undefined, action: "mcp.tickets.create", risk: "medium",
+    detail: { card: card({
+      kind: "other", risk: "medium", title: "Create a ticket", what: { text: "Create a ticket", source: "mini" },
+      where: { text: "MCP · tickets", source: "mini" }, undo: { text: "Can't be undone", state: "no", source: "mini" },
+      offers: [{ id: "deny", decision: "deny", label: "Don't allow" }, { id: "once", decision: "allow_once", label: "Allow once", primary: true }],
+      ...(agentId === undefined ? {} : { agentId: agentId as never }), ...over,
+    }) },
+  });
+  const rowOf = (r: ApprovalRequest, over: Partial<GlanceInput> = {}) => buildGlance(input({ requests: [r], ...over })).requests[0];
+
+  it("carries the agent on the line, with the host's whole sentence for a title", () => {
+    const row = rowOf(mcp("a", { text: SIGNS_IN, server: "tickets", agent: "agent/dev.mini.agent", subject: "wimse://ids.example.com/agent/dev.mini.agent" }));
+    expect(row.line?.agent).toEqual({ short: "agent/dev.mini.agent", text: SIGNS_IN });
+  });
+
+  it("has no agent when the card carries no agentId", () => {
+    const row = rowOf(mcp("a"));
+    expect(row.line).toBeDefined();
+    expect(row.line && "agent" in row.line).toBe(false);
+  });
+
+  it("says no agent ID here for an agent outside the server's workspace fence", () => {
+    const row = rowOf(mcp("a", { text: OUTSIDE, server: "tickets", agent: "agent/dev.mini.agent", workspaces: ["local:ws_work"], outside: true }));
+    expect(row.line?.agent).toEqual({ short: GLANCE_NO_AGENT_ID, text: OUTSIDE, outside: true });
+  });
+
+  it("drops a malformed agentId", () => {
+    for (const bad of [{ text: SIGNS_IN, server: "tickets" }, { text: 1, server: "tickets", agent: "agent/x" }, { text: SIGNS_IN, server: null, agent: "agent/x" }, "agent/x", [SIGNS_IN]]) {
+      const row = rowOf(mcp("a", bad));
+      expect(row.line).toBeDefined();
+      expect(row.line && "agent" in row.line).toBe(false);
+    }
+  });
+
+  it("cuts a long agent to one cell and hides one that looks like a secret", () => {
+    const long = rowOf(mcp("a", { text: SIGNS_IN, server: "tickets", agent: `agent/${"x".repeat(80)}` }));
+    expect(long.line?.agent?.short).toHaveLength(GLANCE_CELL_MAX);
+    const secret = rowOf(mcp("a", { text: "Signs in with ghp_abcdefghijklmnopqrstuvwxyz0123", server: "tickets", agent: "ghp_abcdefghijklmnopqrstuvwxyz0123" }));
+    expect(JSON.stringify(secret)).not.toContain("ghp_");
+  });
+
+  it("changes neither whether a row is decided in place nor what it offers", () => {
+    const id = { text: SIGNS_IN, server: "tickets", agent: "agent/dev.mini.agent" };
+    const without = rowOf(mcp("a")), withId = rowOf(mcp("a", id));
+    expect(withId.inPlace).toBe(without.inPlace);
+    expect(withId.inPlace).toBe(true);
+    const m = buildGlance(input({ requests: [mcp("a", id)] }));
+    expect(glanceAllows(m, { kind: "decide", id: "a", decision: "allow" })).toBe(true);
+    // A row that needs Mini still needs Mini with an Agent ID on it.
+    expect(rowOf(mcp("a", id, { risk: "high" })).inPlace).toBe(false);
+    expect(rowOf(mcp("a", { ...id, outside: true }, { flags: ["injection"] })).inPlace).toBe(false);
+    expect(rowOf(mcp("a", id), { refused: { a: ["deny"] } }).inPlace).toBe(false);
+  });
+
+  it("shows nothing of it while presenting", () => {
+    const m = buildGlance(input({ audience: "presenting", requests: [mcp("a", { text: SIGNS_IN, server: "tickets", agent: "agent/dev.mini.agent" })] }));
+    expect(m.requests[0]).toEqual({ id: "a", appId: "", appName: "Mini", summary: "Needs you", risk: "medium", inPlace: false, hidden: true });
+    expect(JSON.stringify(m)).not.toMatch(/agent\/|tickets/);
   });
 });
 

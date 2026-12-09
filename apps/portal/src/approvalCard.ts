@@ -23,7 +23,13 @@ export interface PortalCard {
   blocked?: string;
   /** The host's line under the cells (text from other sites, for one). */
   note?: string;
+  /**
+   * Agent IDs (Labs): who the MCP tool call signs in to its server as, from the Mac's `card.agentId`: the host's sentence, the
+   * agent, and `outside` for an agent outside the server's workspace fence. Information only: it never changes the offers.
+   */
+  agentId?: PortalAgentId;
 }
+export interface PortalAgentId { text: string; agent: string; outside?: true }
 
 export const PORTAL_OFFER_LABEL: Record<PortalOffer, string> = { deny: "Don't allow", once: "Allow once", task: "Allow for this task" };
 
@@ -93,6 +99,17 @@ export function redactedJson(value: unknown): string {
   return JSON.stringify(walk(value), null, 2);
 }
 
+/**
+ * The Mac card's Agent ID, or none: dropped unless text, server and agent are strings (as the shell's `hostCard` does), and
+ * never shown when it looks like a secret.
+ */
+export function agentIdOf(v: unknown): PortalAgentId | undefined {
+  if (!isRecord(v) || typeof v.text !== "string" || typeof v.server !== "string" || typeof v.agent !== "string") return undefined;
+  const t = v.text.replace(/\s+/g, " ").trim().slice(0, 200), agent = v.agent.trim().slice(0, 80);
+  if (!t || !agent || looksLikeSecret(t) || looksLikeSecret(agent)) return undefined;
+  return { text: t, agent, ...(v.outside === true ? { outside: true as const } : {}) };
+}
+
 function cell(label: PortalCell["label"], c: unknown, fallback: string): PortalCell {
   const t = isRecord(c) ? text(c.text) : "";
   const unknown = !t || (isRecord(c) && c.unknown === true);
@@ -120,6 +137,7 @@ export function portalCard(r: AgentRequest, who: string): PortalCard {
   const blocked = text(card.blocked) || undefined;
   const note = text(card.note) || undefined;
   const task = blocked ? undefined : taskOffer(card);
+  const agentId = agentIdOf(card.agentId);
   return {
     title: text(card.title) || r.summary,
     askedBy: device ? `Asked by ${who} on ${device}` : `Asked by ${who}`,
@@ -129,5 +147,6 @@ export function portalCard(r: AgentRequest, who: string): PortalCard {
     ...(task ? { taskLabel: task.label } : {}),
     ...(blocked ? { blocked } : {}),
     ...(note ? { note } : {}),
+    ...(agentId ? { agentId } : {}),
   };
 }

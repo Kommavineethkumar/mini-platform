@@ -22,11 +22,13 @@ export function useGrantGuard(key: string): boolean {
 
 /** What identifies a request row's content for the guard. */
 export const requestKey = (r: GlanceRequest): string =>
-  [r.id, r.summary, r.risk, r.inPlace ? 1 : 0, r.line ? [r.line.what, r.line.where, r.line.cost, r.line.undo, r.line.undoState].join("|") : ""].join("\u0000");
+  [r.id, r.summary, r.risk, r.inPlace ? 1 : 0, r.line ? [r.line.what, r.line.where, r.line.cost, r.line.undo, r.line.undoState,
+    r.line.agent ? [r.line.agent.short, r.line.agent.text, r.line.agent.outside ? 1 : 0].join("/") : ""].join("|") : ""].join("\u0000");
 
 /**
  * The Line form's two lines (TRUST-SPEC 5.11): "What → Where", then "Cost · Undo glyph and word". The glyph is never alone:
- * its words follow it.
+ * its words follow it. With Agent IDs (Labs), line 2 ends with who the MCP call signs in as, quietly, and the host's whole
+ * sentence on hover; it is information only and changes no button.
  */
 export function LineText({ line, cls }: { line: GlanceLine; cls: string }) {
   return (
@@ -36,6 +38,14 @@ export function LineText({ line, cls }: { line: GlanceLine; cls: string }) {
       </span>
       <span class={`${cls}-l2`}>
         <span class="sr-only">Cost: </span>{line.cost} <span aria-hidden="true">·</span><span class="sr-only">. Undo: </span> <span class={`${cls}-glyph`} data-undo={line.undoState} aria-hidden="true">{UNDO_GLYPH[line.undoState]}</span> {line.undo}
+        {line.agent && (
+          <>
+            {" "}<span aria-hidden="true">·</span>{" "}
+            <span class={`${cls}-agent`} data-outside={line.agent.outside ? "" : undefined} title={line.agent.text}>
+              <span class="sr-only">. Agent ID: </span>{line.agent.short}
+            </span>
+          </>
+        )}
       </span>
     </>
   );

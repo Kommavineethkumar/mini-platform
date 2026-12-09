@@ -243,6 +243,9 @@ button.mb-stat:hover {
 .mb-req-glyph[data-undo="partly"] { color: var(--warn-ink); }
 .mb-req-glyph[data-undo="no"] { color: var(--danger-ink); }
 
+/* Agent IDs (Labs): who the MCP call signs in as, at the end of line 2. It ellipsizes with the line, never wraps. */
+.mb-req-agent[data-outside] { color: var(--warn-ink); }
+
 .mb-act-main {
   display: flex;
   align-items: center;

@@ -24,7 +24,16 @@ const AUDIENCES: readonly GlanceAudience[] = ["open", "locked", "presenting", "d
  * The Line form of a request's card (TRUST-SPEC 5.11): line 1 "What → Where", line 2 "Cost · Undo glyph and word". Only made
  * from a card the host built, and only when What, Where and Undo are known and each fits one line.
  */
-export interface GlanceLine { what: string; where: string; cost: string; undo: string; undoState: UndoState }
+export interface GlanceLine {
+  what: string; where: string; cost: string; undo: string; undoState: UndoState;
+  /**
+   * Agent IDs (Labs): who an MCP tool call signs in to its server as, from the card's `agentId`. Information only: it never
+   * changes what the row offers or whether it is decided in place. `short` is the agent ("agent/dev.mini.agent"), or
+   * `GLANCE_NO_AGENT_ID` for an agent outside the server's workspace fence; `text` is the host's whole sentence, for a title.
+   */
+  agent?: GlanceAgentId;
+}
+export interface GlanceAgentId { short: string; text: string; outside?: true }
 export interface GlanceRequest {
   id: string; appId: string; appName: string;
   /** The card's title, or the request's summary when the host built no card. "Needs you" while presenting. */
@@ -102,6 +111,25 @@ export const GLANCE_CELL_MAX = 40;
 /** What a presenting row says (TRUST-SPEC 5.11: presenting hides everything but "Needs you"). */
 export const GLANCE_HIDDEN = "Needs you";
 
+/** The Agent ID cell for an agent outside the server's workspace fence: it gets no ID there. */
+export const GLANCE_NO_AGENT_ID = "No agent ID here";
+
+/**
+ * The short Agent ID of a card (`card.agentId`), or none. Checked again here, as `hostCard` does, so a malformed one is dropped:
+ * text, server and agent must be strings, and the agent must not be empty.
+ */
+export function agentOf(card: ApprovalCard): GlanceAgentId | undefined {
+  const a: unknown = card.agentId;
+  if (!a || typeof a !== "object") return undefined;
+  const { text, server, agent, outside } = a as Record<string, unknown>;
+  if (typeof text !== "string" || typeof server !== "string" || typeof agent !== "string") return undefined;
+  const out = outside === true;
+  const short = out ? GLANCE_NO_AGENT_ID : safeText(agent.replace(/\s+/g, " ").trim()).slice(0, GLANCE_CELL_MAX);
+  if (!short) return undefined;
+  const full = safeText(text.replace(/\s+/g, " ").trim()).slice(0, GLANCE_TEXT_MAX) || short;
+  return { short, text: full, ...(out ? { outside: true as const } : {}) };
+}
+
 /** A cell's headline when it fits one line of the Line form: known, not empty, one line, at most 40 characters. */
 function fits(c: CardCell | undefined): string | undefined {
   if (!c || c.unknown || typeof c.text !== "string") return undefined;
@@ -113,7 +141,8 @@ function fits(c: CardCell | undefined): string | undefined {
 export function lineOf(card: ApprovalCard): GlanceLine | undefined {
   const what = fits(card.what), where = fits(card.where), undo = fits(card.undo);
   if (!what || !where || !undo) return undefined;
-  return { what, where, cost: fits(card.cost) ?? "Not stated", undo, undoState: card.undo.state };
+  const agent = agentOf(card);
+  return { what, where, cost: fits(card.cost) ?? "Not stated", undo, undoState: card.undo.state, ...(agent ? { agent } : {}) };
 }
 
 /**
