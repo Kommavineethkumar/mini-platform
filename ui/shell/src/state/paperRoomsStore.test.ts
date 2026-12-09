@@ -6,10 +6,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { columns, type ViewItem } from "./layout";
 import { SAVE_DELAY, __resetRoomsForTests, currentRoomId, enterRoom, leaveRoom, roomsState, saveAsRoom, updateRoom } from "./roomsStore";
 import { apps, layout, peerWindows, toasts, winW } from "./store";
-import { PAPER_KEY, askPending, canAskBack, endLend, paper, recordPass, resetPaperForTest, revoke, roomHolder, serialisePaper } from "./passingPaper";
+import { PAPER_KEY, askPending, canAskBack, endLend, landPass, paper, rebindPass, recordPass, resetPaperForTest, revoke, roomHolder, serialisePaper, undoGiven } from "./passingPaper";
+import { browserSelf } from "./runtimeBus";
 import { placeInRoom } from "./paperRooms";
 import {
-  LIVE_KEY, PRESENCE_KEY, __resetPaperRoomsForTests, askBackHere, askedHere, borrowed, giveBackHere, keepHere, lendToWindow, lentOut, looseWindows, passToRoom, reconcilePaper, windowName,
+  LIVE_KEY, PRESENCE_KEY, TAB_KEY, __resetPaperRoomsForTests, askBackHere, askedHere, borrowed, callOffHere, dropPresence, giveBackHere, keepHere, lendToWindow, lentOut, looseWindows,
+  passToRoom, passToWindow, reconcilePaper, sayPresence, selfTab, windowName,
 } from "./paperRoomsStore";
 import { lockedPanes } from "./paneLocks";
 
@@ -394,5 +396,165 @@ describe("lending to a window in no room", () => {
     presence("rm_x");
     expect(lendToWindow({ itemId: notesItem().id, title: "Notes", windowId: "win_2" })).toEqual({ ok: false, message: "That window is in a room now. Lend it to the room instead." });
     expect(paper.value.passes).toHaveLength(0);
+  });
+});
+
+describe("giving and copying to a window in no room", () => {
+  const peer = { windowId: "win_2", title: "Notes", views: [], focusedAt: 0 };
+  const presence = (room: string | null) => localStorage.setItem(PRESENCE_KEY, JSON.stringify({ win_2: { room, at: Date.now() } }));
+  const beWindow = (id: string) => { (window as { __MINI__?: unknown }).__MINI__ = { windowId: id }; };
+  /** Now this is the other window: in no room, showing Terminal, nothing of the pass on screen yet. */
+  const beTheOther = () => { beWindow("win_2"); leaveRoom(); layout.value = { mode: 1, items: [v("t", "term")] }; __resetPaperRoomsForTests(); reconcilePaper(); };
+
+  it("a give stays here until that window opens it, then leaves with Undo", () => {
+    peerWindows.value = [peer];
+    presence(null);
+    const r = passToWindow({ itemId: notesItem().id, title: "Notes", windowId: "win_2", mode: "give" });
+    if (!r.ok) throw new Error(r.message);
+    expect(r.pass).toMatchObject({ mode: "give", holder: { userId: "win:win_2" }, window: { windowId: "win_2", from: browserSelf, params: { note: "venues" } } });
+    expect(r.pass.window?.landedAt).toBeUndefined();
+    expect(must(toasts.value.at(-1)).text).toBe("Giving Notes to Notes window. It leaves here once that window opens it.");
+    expect(onScreen()).toEqual(["agent", "notes"]);
+    // The other window opened it (it writes the record; this window hears it): the pane leaves here, with Undo.
+    landPass(r.pass.id);
+    reconcilePaper();
+    expect(onScreen()).toEqual(["agent"]);
+    const t = must(toasts.value.at(-1));
+    expect(t.text).toBe("Gave Notes to Notes window.");
+    must(t.onAction)();
+    expect(onScreen()).toEqual(["agent", "notes"]);
+    expect(must(paper.value.passes[0]).undoneAt).toBeTypeOf("number");
+    expect(must(toasts.value.at(-1)).text).toBe("Notes is back.");
+  });
+
+  it("that window opens a give or a copy once, with the view as it was, as its own pane", () => {
+    peerWindows.value = [peer];
+    presence(null);
+    const g = passToWindow({ itemId: notesItem().id, title: "Notes", windowId: "win_2", mode: "give" });
+    const c = passToWindow({ itemId: must(layout.value.items.find((i) => i.appId === "agent")).id, title: "Agent", windowId: "win_2", mode: "copy" });
+    if (!g.ok || !c.ok) throw new Error("refused");
+    expect(must(toasts.value.at(-1)).text).toBe("Copied Agent to Notes window.");
+    beTheOther();
+    expect(onScreen()).toEqual(["term", "notes", "agent"]);
+    expect(notesItem().params).toEqual({ note: "venues" });
+    // Its own panes: not lent, not locked, opened once.
+    expect(borrowed.value.size).toBe(0);
+    expect(lockedPanes.value.size).toBe(0);
+    expect(paper.value.passes.every((p) => typeof p.window?.landedAt === "number")).toBe(true);
+    // Closed here, it is not opened again, even after this window reloads.
+    layout.value = { ...layout.value, items: layout.value.items.filter((i) => i.appId !== "agent") };
+    reconcilePaper();
+    __resetPaperRoomsForTests(true);
+    reconcilePaper();
+    expect(onScreen()).toEqual(["term", "notes"]);
+    // The give is undone from the giver's notice: it leaves this window.
+    reconcilePaper();
+    undoGiven(g.pass.id);
+    reconcilePaper();
+    expect(onScreen()).toEqual(["term"]);
+  });
+
+  it("waits while that window is full, and can be called off before it opens there", () => {
+    peerWindows.value = [peer];
+    presence(null);
+    const r = passToWindow({ itemId: notesItem().id, title: "Notes", windowId: "win_2", mode: "give" });
+    if (!r.ok) throw new Error(r.message);
+    expect(callOffHere(r.pass.id)).toBe(true);
+    expect(must(toasts.value.at(-1)).text).toBe("Called off. Notes stays here.");
+    expect(onScreen()).toEqual(["agent", "notes"]);
+    beTheOther();
+    expect(onScreen()).toEqual(["term"]);
+    expect(must(paper.value.passes[0]).window?.landedAt).toBeUndefined();
+  });
+
+  it("a give with a kept copy leaves nothing here, and refuses a window in a room", () => {
+    peerWindows.value = [peer];
+    presence("rm_x");
+    expect(passToWindow({ itemId: notesItem().id, title: "Notes", windowId: "win_2", mode: "copy" })).toEqual({ ok: false, message: "That window is in a room now. Pass it to the room instead." });
+    presence(null);
+    const r = passToWindow({ itemId: notesItem().id, title: "Notes", windowId: "win_2", mode: "give", keepCopy: true });
+    if (!r.ok) throw new Error(r.message);
+    expect(must(toasts.value.at(-1)).text).toBe("Gave Notes to Notes window. You kept a copy.");
+    landPass(r.pass.id);
+    reconcilePaper();
+    expect(onScreen()).toEqual(["agent", "notes"]);
+  });
+});
+
+describe("a lend to a browser tab across its reload", () => {
+  const beWindow = (id: string) => { (window as { __MINI__?: unknown }).__MINI__ = { windowId: id }; };
+  const beBrowserTab = () => { delete (window as { __MINI__?: unknown }).__MINI__; };
+  const old = "browser:oldload";
+
+  function lendToTheTab() {
+    // The owner is a desktop window; the other is a browser tab that said its id and its tab name.
+    beWindow("win_1");
+    peerWindows.value = [{ windowId: old, title: "Notes", views: [], focusedAt: 0 }];
+    localStorage.setItem(PRESENCE_KEY, JSON.stringify({ [old]: { room: null, at: Date.now(), tab: "tab_x" }, win_1: { room: research, at: Date.now() } }));
+    const r = lendToWindow({ itemId: notesItem().id, title: "Notes", windowId: old });
+    if (!r.ok) throw new Error(r.message);
+    expect(r.pass.window).toMatchObject({ windowId: old, tab: "tab_x", from: "win_1" });
+    return r.pass;
+  }
+  /** That tab after a reload: a new window id, the same session storage, and its old line taken out as the page went. */
+  function reloadTheTab() {
+    beBrowserTab();
+    sessionStorage.setItem(TAB_KEY, JSON.stringify({ key: "tab_x", self: old }));
+    const map = JSON.parse(localStorage.getItem(PRESENCE_KEY) ?? "{}") as Record<string, unknown>;
+    delete map[old];
+    localStorage.setItem(PRESENCE_KEY, JSON.stringify(map));
+    peerWindows.value = [{ windowId: "win_1", title: "Main", views: [], focusedAt: 0 }];
+  }
+
+  it("finds its lend again by the tab's name, follows its new id, and does not open it twice", () => {
+    const p = lendToTheTab();
+    reloadTheTab();
+    leaveRoom();
+    layout.value = { mode: 1, items: [v("t", "term")] };
+    __resetPaperRoomsForTests();
+    sessionStorage.setItem(TAB_KEY, JSON.stringify({ key: "tab_x", self: old }));
+    reconcilePaper();
+    expect(selfTab()).toBe("tab_x");
+    expect(onScreen()).toEqual(["term", "notes"]);
+    expect(borrowed.value.get(notesItem().id)).toBe(p.id);
+    expect(lockedPanes.value.has(notesItem().id)).toBe(true);
+    expect(must(paper.value.passes[0])).toMatchObject({ holder: { userId: `win:${browserSelf}` }, window: { windowId: browserSelf, tab: "tab_x" } });
+    // It reloads again with the lent pane in its saved layout: the same pane is found, not a second one.
+    rebindPass(p.id, "browser:gone");
+    __resetPaperRoomsForTests(true);
+    reconcilePaper();
+    expect(onScreen()).toEqual(["term", "notes"]);
+    expect(must(paper.value.passes[0]).window?.windowId).toBe(browserSelf);
+    // The owner ends the lend: it leaves the tab.
+    endLend(p.id);
+    reconcilePaper();
+    expect(onScreen()).toEqual(["term"]);
+  });
+
+  it("a duplicated tab takes a name of its own and does not take the lend", () => {
+    lendToTheTab();
+    beBrowserTab();
+    leaveRoom();
+    layout.value = { mode: 1, items: [v("t", "term")] };
+    __resetPaperRoomsForTests();
+    // A copy of the original's session storage, while the original is still open (its line is still there).
+    sessionStorage.setItem(TAB_KEY, JSON.stringify({ key: "tab_x", self: old }));
+    reconcilePaper();
+    expect(selfTab()).not.toBe("tab_x");
+    expect(onScreen()).toEqual(["term"]);
+    expect(must(paper.value.passes[0]).window?.windowId).toBe(old);
+  });
+
+  it("each tab says its name with its line, and takes the line out as the page goes", () => {
+    beBrowserTab();
+    __resetPaperRoomsForTests();
+    sayPresence(null);
+    const line = (JSON.parse(localStorage.getItem(PRESENCE_KEY) ?? "{}") as Record<string, { tab?: string }>)[browserSelf];
+    expect(line?.tab).toBe(selfTab());
+    dropPresence();
+    expect(JSON.parse(localStorage.getItem(PRESENCE_KEY) ?? "{}")).not.toHaveProperty(browserSelf);
+    // A desktop window's id already lasts: no tab name.
+    beWindow("win_9");
+    expect(selfTab()).toBeNull();
   });
 });

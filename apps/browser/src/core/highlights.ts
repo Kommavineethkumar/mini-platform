@@ -17,8 +17,14 @@ export interface HighlightPart { block: number; start: number; end: number; text
 /** A highlight: one passage, possibly over several blocks, in one colour, with the reader's own thought beside it if they wrote one. */
 export interface Highlight { id: string; color: HighlightColor; parts: HighlightPart[]; at: number; note?: string }
 
-/** The highlights of one page, keyed by `pageKey(url)`. */
-export interface PageHighlights { url: string; title: string; items: Highlight[]; updatedAt: number }
+/**
+ * Where a page came from (Kin): the tab that opened the page's tab, as it was when the page was first marked. Kept only when
+ * that opener was known, a web page and neither tab was private; it stays after the opener closes. Never leaves this device.
+ */
+export interface PageSource { url: string; title: string }
+
+/** The highlights of one page, keyed by `pageKey(url)`. `from` says where the page came from, when that was known. */
+export interface PageHighlights { url: string; title: string; items: Highlight[]; updatedAt: number; from?: PageSource }
 
 export type HighlightStore = Record<string, PageHighlights>;
 
@@ -46,10 +52,37 @@ export function pageKey(url: string): string | null {
 
 export const isColor = (v: unknown): v is HighlightColor => typeof v === "string" && (HIGHLIGHT_COLORS as readonly string[]).includes(v);
 
+/**
+ * A highlight's colour moved by the keyboard: a digit 1 to 4 picks that colour (in `HIGHLIGHT_COLORS` order), C moves to the
+ * next one and Shift+C back, round the end. Null for any other key, or a key with Ctrl, Alt or Meta held (those are shortcuts).
+ */
+export function colorForKey(current: HighlightColor, e: { key: string; shiftKey?: boolean; ctrlKey?: boolean; altKey?: boolean; metaKey?: boolean }): HighlightColor | null {
+  if (e.ctrlKey || e.altKey || e.metaKey) return null;
+  const n = HIGHLIGHT_COLORS.length;
+  if (/^[1-9]$/.test(e.key)) return HIGHLIGHT_COLORS[Number(e.key) - 1] ?? null;
+  if (e.key === "c" || e.key === "C") {
+    const i = HIGHLIGHT_COLORS.indexOf(current);
+    const back = !!e.shiftKey;
+    return HIGHLIGHT_COLORS[(i + (back ? n - 1 : 1)) % n] ?? null;
+  }
+  return null;
+}
+
+/** A page source as kept: an http(s) address (at most 2000 characters) that is not the page itself, and a short title. Else none. */
+export function cleanSource(v: unknown, pageUrl?: string): PageSource | undefined {
+  if (!v || typeof v !== "object") return undefined;
+  const { url, title } = v as Record<string, unknown>;
+  if (typeof url !== "string" || url.length > 2000 || /[\s\u0000-\u001f\u007f]/.test(url)) return undefined;
+  const key = pageKey(url);
+  if (!key || (pageUrl !== undefined && key === pageKey(pageUrl))) return undefined;
+  return { url, title: typeof title === "string" ? title.replace(/\s+/g, " ").trim().slice(0, 300) : "" };
+}
+
 /** The passage a highlight covers, parts joined by blank lines (one per block). */
 export const quoteOf = (h: Pick<Highlight, "parts">): string => h.parts.map((p) => p.text).join("\n\n");
 
-const charsOf = (p: PageHighlights) => p.items.reduce((n, h) => n + (h.note?.length ?? 0) + h.parts.reduce((m, part) => m + part.text.length, 0), 0);
+const charsOf = (p: PageHighlights) => (p.from ? p.from.url.length + p.from.title.length : 0)
+  + p.items.reduce((n, h) => n + (h.note?.length ?? 0) + h.parts.reduce((m, part) => m + part.text.length, 0), 0);
 
 /** A thought as kept: trimmed, at most `LIMITS.note` characters, and absent when empty. */
 export function cleanNote(v: unknown): string | undefined {
@@ -93,7 +126,8 @@ export function readStore(raw: unknown): HighlightStore {
     if (typeof p.url !== "string" || pageKey(p.url) !== key || !Array.isArray(p.items)) continue;
     const items = p.items.map(readHighlight).filter((h): h is Highlight => !!h).slice(0, LIMITS.perPage);
     if (!items.length) continue;
-    out[key] = { url: p.url, title: typeof p.title === "string" ? p.title.slice(0, 300) : "", items, updatedAt: typeof p.updatedAt === "number" ? p.updatedAt : 0 };
+    const from = cleanSource(p.from, p.url);
+    out[key] = { url: p.url, title: typeof p.title === "string" ? p.title.slice(0, 300) : "", items, updatedAt: typeof p.updatedAt === "number" ? p.updatedAt : 0, ...(from ? { from } : {}) };
   }
   return trim(out);
 }
@@ -146,9 +180,10 @@ export function partsFrom(blocks: readonly Pick<Block, "text">[], sel: readonly 
 /**
  * Add a highlight to the page at `url`. A highlight it overlaps is replaced by the new one (marking a passage again changes it,
  * it does not stack a second mark), and the thoughts written beside the ones it replaces move to it, so re-marking a passage
- * never loses what was written about it. Null when the address is not a web page, or the page is full.
+ * never loses what was written about it. `page.from` (where the page came from) is kept when the page has none yet: the first
+ * known source stays. Null when the address is not a web page, or the page is full.
  */
-export function addHighlight(store: HighlightStore, page: { url: string; title: string }, h: Highlight, now = Date.now()): HighlightStore | null {
+export function addHighlight(store: HighlightStore, page: { url: string; title: string; from?: PageSource }, h: Highlight, now = Date.now()): HighlightStore | null {
   const key = pageKey(page.url);
   if (!key || !h.parts.length) return null;
   const prev = store[key]?.items ?? [];
@@ -158,7 +193,8 @@ export function addHighlight(store: HighlightStore, page: { url: string; title: 
   const note = cleanNote([h.note, ...inReadingOrder(prev.filter(hit)).map((o) => o.note)].filter(Boolean).join("\n"));
   const added: Highlight = { ...h, ...(note ? { note } : {}) };
   if (!note) delete added.note;
-  return trim({ ...store, [key]: { url: page.url, title: page.title.slice(0, 300), items: inReadingOrder([...kept, added]), updatedAt: now } });
+  const from = store[key]?.from ?? cleanSource(page.from, page.url);
+  return trim({ ...store, [key]: { url: page.url, title: page.title.slice(0, 300), items: inReadingOrder([...kept, added]), updatedAt: now, ...(from ? { from } : {}) } });
 }
 
 /** Write, change or clear (empty text) the thought beside a highlight. The store is returned unchanged when it is not there. */
@@ -297,7 +333,7 @@ export const forNotes = (markdown: string): string => `${markdown}\n\n${NOTES_TA
 // ---------------------------------------------------------------- across your reading
 
 /** One page in the gathered view: its highlights in reading order, the ones that match a search when there is one. */
-export interface GatheredPage { key: string; url: string; title: string; updatedAt: number; items: Highlight[] }
+export interface GatheredPage { key: string; url: string; title: string; updatedAt: number; items: Highlight[]; from?: PageSource }
 
 const searchWords = (q: string) => q.toLowerCase().split(/\s+/).filter(Boolean);
 
@@ -315,7 +351,7 @@ export function gatheredPages(store: HighlightStore, query = ""): GatheredPage[]
       const hay = `${quoteOf(h)} ${h.note ?? ""} ${about}`.toLowerCase();
       return words.every((w) => hay.includes(w));
     });
-    if (items.length) out.push({ key, url: page.url, title: page.title, updatedAt: page.updatedAt, items });
+    if (items.length) out.push({ key, url: page.url, title: page.title, updatedAt: page.updatedAt, items, ...(page.from ? { from: page.from } : {}) });
   }
   return out.sort((a, b) => b.updatedAt - a.updatedAt);
 }

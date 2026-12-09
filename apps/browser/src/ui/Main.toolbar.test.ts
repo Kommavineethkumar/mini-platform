@@ -7,18 +7,24 @@ import { act } from "preact/test-utils";
 const posted: Record<string, unknown>[] = [];
 const findIn = vi.hoisted(() => vi.fn(async () => ({ count: 2, index: 1 })));
 vi.mock("../pages", async (orig) => ({ ...(await orig<typeof import("../pages")>()), findIn }));
+// Look again (Labs): what the page has kept and what a Look again found are set by each test; the real reload path is spied on.
+const look = vi.hoisted(() => ({ kept: false, found: undefined as undefined | { tabId: string; url: string; since: number; state: string; seq: number } }));
+const reloadOrLookAgain = vi.hoisted(() => vi.fn(async (_tabId: string, _reload: unknown, _plain?: boolean) => {}));
+vi.mock("../lookAgain", async (orig) => ({ ...(await orig<typeof import("../lookAgain")>()), hasKeptReading: (t: unknown) => look.kept && !!t, lookingAgainFor: (t: unknown) => (t ? look.found : undefined) }));
+vi.mock("../lookAgainReload", async (orig) => ({ ...(await orig<typeof import("../lookAgainReload")>()), reloadOrLookAgain }));
 vi.mock("../shell", async (orig) => ({ ...(await orig<typeof import("../shell")>()), postShell: (m: Record<string, unknown>) => { posted.push(m); } }));
 
 import { Main } from "./Main";
 import { ready as init, mini } from "../mini";
 import { bookmarks, boot, tabs } from "../state";
+import { toasts } from "../live";
 
 const handlers = new Map<string, (input: any) => any>();
 let root: HTMLElement;
 let spy: { mockRestore(): void };
 
 beforeEach(async () => {
-  posted.length = 0; handlers.clear();
+  posted.length = 0; handlers.clear(); look.kept = false; look.found = undefined; reloadOrLookAgain.mockClear();
   await init(); await boot({ wipePrivate: false });
   const handle = mini.handle.bind(mini);
   spy = vi.spyOn(mini, "handle").mockImplementation((name: string, fn: any) => { handlers.set(name, fn); return handle(name, fn); });
@@ -227,4 +233,28 @@ it("does not save a new bookmark to a folder another Browser view removed", asyn
     else await mini.kv.set(key, original);
     bookmarks.value = { folders: [], items: [] };
   }
+});
+
+it("the band's Look again does what the bar's own Look again does; its plain Reload only reloads", async () => {
+  await call("toolbar.commit", { text: "https://look-again.example/", row: null, alt: false, meta: false });
+  await call("toolbar.item", { id: "reload" });
+  expect(reloadOrLookAgain).not.toHaveBeenCalled();
+  await call("toolbar.item", { id: "lookAgain" });
+  expect(reloadOrLookAgain).toHaveBeenCalledTimes(1);
+  const [tabId, , plain] = reloadOrLookAgain.mock.calls[0]!;
+  expect(tabId).toBe(tabs.value.activeId);
+  expect(plain).toBeUndefined();
+});
+
+it("while the band carries the bar, what a Look again found is said in a toast, since the chip stepped aside with the bar", async () => {
+  await call("toolbar.commit", { text: "https://look-again.example/", row: null, alt: false, meta: false });
+  const tabId = tabs.value.activeId!;
+  look.found = { tabId, url: "https://look-again.example/", since: Date.now() - 60_000, state: "same", seq: 7 };
+  await call("toolbar.hosted", { on: false, tabs: false });
+  expect(toasts.value.some((t) => t.text.startsWith("Nothing changed since"))).toBe(false); // the bar's own chip says it
+  await call("toolbar.hosted", { on: true, tabs: false });
+  expect(toasts.value.filter((t) => t.text.startsWith("Nothing changed since"))).toHaveLength(1);
+  look.found = { ...look.found, state: "reading", seq: 8 };
+  await call("toolbar.hosted", { on: true, tabs: true });
+  expect(toasts.value.some((t) => t.text === "Looking again…")).toBe(false);
 });

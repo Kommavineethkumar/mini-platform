@@ -13,6 +13,14 @@
 // another window that is in no Room (each window says on this device whether it is in a room, `PRESENCE_KEY`). A lend follows
 // the owner's pane through the room it was lent from or, when the owner's window shows the pane, through `LIVE_KEY`.
 //
+// Round four: a give or a copy can go to such a window too, through the same record (`passToWindow`). That window opens it
+// beside its panes and marks it opened (`landPass`); only then does a give leave the window it came from, with Undo on its
+// notice. Until it opens there (that window full, in a room or closed) the giver keeps it, and What crossed can call it off. A
+// browser tab gets a new window id on each reload, so each tab also names itself in a way that lasts across its reloads
+// (`selfTab`, kept in the tab's session storage) and says it in `PRESENCE_KEY`; a pass to that tab carries the name, and the
+// tab finds its pass again by it after a reload (the record then follows the new id). A duplicated tab starts with a copy of
+// its original's session storage, so it takes a name of its own while the original is still open.
+//
 // Every pass is the person's own press in the pass dialog; this file never passes anything by itself. What it does unasked is
 // keep the receiving side true to the record: show a pane that was passed into the room this window is in, take one out when
 // its lend ends, and keep a view-only lend view only.
@@ -20,13 +28,13 @@ import { batch, effect, signal } from "@preact/signals";
 import { columns, dockOf, findItem, type Mode, type ViewItem } from "./layout";
 import { paneKeyOf, viewAt, type PaneKey } from "./rooms";
 import { currentRoom, currentRoomId, enterRoom, roomsState, updateRoom, UNDO_MS } from "./roomsStore";
-import { closeView, deliverParams, isAuxiliaryWindow, layout, maxPanes, openView, peerWindows, setLayout, toast } from "./store";
+import { apps, closeView, deliverParams, isAuxiliaryWindow, layout, maxPanes, openView, peerWindows, setLayout, toast } from "./store";
 import { cleanPassedParams, findPlaced, placeInRoom, removeFromRoom, sourceParams } from "./paperRooms";
 import {
-  askForBack, askPending, clearPlace, giveBack, holderSees, isActiveLend, keepForNow, recordGiveBack, settlePaper, holderMayEdit, paper, placedLive, recordPass, roomHolder,
-  undoGiven, windowHolder, type PanePass, type PanePlace, type PassMode,
+  askForBack, askPending, clearPlace, giveBack, holderSees, isActiveLend, keepForNow, landPass, rebindPass, recordGiveBack, settlePaper, holderMayEdit, paper, placedLive, recordPass,
+  roomHolder, undoGiven, windowHolder, type PanePass, type PanePlace, type PassMode, type WindowPlace,
 } from "./passingPaper";
-import { selfWindowId, type RuntimePeer } from "./runtimeBus";
+import { browserSelf, selfWindowId, type RuntimePeer } from "./runtimeBus";
 import { setLockedPanes } from "./paneLocks";
 
 /** How a pane's source is named when it was in no room. */
@@ -44,8 +52,13 @@ export const askedHere = signal<ReadonlyMap<string, string>>(new Map());
 export const PRESENCE_KEY = "mini.passingPaper.windows.v1";
 /** The owner's view params of lends whose pane a window shows: pass id -> { params, at }. */
 export const LIVE_KEY = "mini.passingPaper.live.v1";
-/** In this window only: which view shows each lend made to this window, so a reload does not open it twice. */
+/** In this window only: which views have shown each pass made to this window (newest last), so a reload does not open it twice. */
 const WIN_HELD_KEY = "mini.passingPaper.winHeld";
+/** In this window only: passes whose pane the person closed here, so a reload does not put it back. */
+const WIN_GONE_KEY = "mini.passingPaper.winGone";
+/** In this browser tab only: its own name, the same across its reloads, and the window id it last had. */
+export const TAB_KEY = "mini.passingPaper.tab";
+const MAX_HELD_IDS = 4;
 const MAX_PRESENCE = 24;
 
 /** What this window shows of each pass in its room (or, for a lend to this window, on its screen): pass id -> view item id. */
@@ -54,6 +67,10 @@ const held = new Map<string, string>();
 const gone = new Set<string>();
 /** The owner's view params a lend last followed, as JSON: pass id -> text. */
 const followed = new Map<string, string>();
+/** Gives from this window whose pane it has already taken off (or found gone) once the other window opened it. */
+const tookOff = new Set<string>();
+/** This browser tab's own name (undefined: not read yet). */
+let tabName: string | null | undefined;
 let expiry: ReturnType<typeof setTimeout> | undefined;
 
 const fail = (message: string) => ({ ok: false as const, message });
@@ -153,7 +170,7 @@ export function reconcilePaper(now = Date.now()): void {
     if (p.mode === "lend" && p.until !== undefined && holderSees(p, now)) next = Math.min(next, p.until);
     if (p.place) placeHere(p.id, p.place, placedLive(p, now), roomId, now, true);
     if (p.back) placeHere(`${p.id}:back`, p.back, true, roomId, now, false);
-    if (p.window) windowHere(p, roomId, now);
+    if (p.window) { windowHere(p, roomId, now); if (p.mode === "give") leaveGiver(p, now); }
     if (p.mode === "lend" && holderSees(p, now)) follow(p);
   }
   publish(now);
@@ -200,40 +217,137 @@ function placeHere(hid: string, place: PanePlace, live: boolean, roomId: string 
 }
 
 /**
- * A lend to a window: shown on that window's screen beside its panes while the lend lasts and the window is in no room; taken
- * off once it ends. Never over a pane of the person's: when the window has no free column it waits.
+ * A pass to a window: shown on that window's screen beside its panes while the window is in no room. A lend stays while it lasts
+ * and is taken off once it ends. A give or a copy opens there once (`landPass`) and is then that window's own pane; a give that
+ * is undone or handed back leaves it again. Never over a pane of the person's: when the window has no free column it waits.
  */
 function windowHere(p: PanePass, roomId: string | null, now: number): void {
   const w = p.window!;
   const hid = p.id;
+  const mine = holdsHere(w);
   if (!holderSees(p, now)) {
-    const id = held.get(hid);
-    held.delete(hid); followed.delete(hid); winHeld(hid, null);
-    if (id !== undefined && findItem(layout.peek(), id)) closeView(id);
+    const l = layout.peek();
+    const id = held.get(hid) ?? (mine ? shownIds(hid).find((x) => findItem(l, x)) : undefined);
+    held.delete(hid); followed.delete(hid);
+    if (mine) winHeld(hid, null);
+    if (id !== undefined && findItem(l, id)) closeView(id);
     return;
   }
-  if (w.windowId !== selfWindowId() || roomId !== null) { held.delete(hid); followed.delete(hid); return; }
+  if (!mine || roomId !== null) { held.delete(hid); followed.delete(hid); return; }
+  // Found again under a new window id (this browser tab reloaded): the record follows.
+  if (w.windowId !== selfWindowId()) rebindPass(hid, selfWindowId());
   const l = layout.peek();
   const before = held.get(hid);
-  const shown = before ?? winHeld(hid);
-  if (shown !== undefined && findItem(l, shown)) { held.set(hid, shown); return; }
-  if (shown !== undefined) { held.delete(hid); followed.delete(hid); winHeld(hid, null); if (before !== undefined) gone.add(hid); }
-  if (gone.has(hid)) return;
+  const found = before !== undefined && findItem(l, before) ? before : shownIds(hid).find((x) => findItem(l, x));
+  if (found !== undefined) {
+    held.set(hid, found);
+    if (p.mode !== "lend" && w.landedAt === undefined) landPass(hid, now);
+    return;
+  }
+  // It was on this screen and is not now: the person closed it here. Never put back by this window, even after a reload.
+  if (before !== undefined) { held.delete(hid); followed.delete(hid); winHeld(hid, null); markGone(hid); }
+  if (gone.has(hid) || wasGone(hid)) return;
+  // A give or a copy opened here once is this window's own pane: never opened a second time.
+  if (p.mode !== "lend" && w.landedAt !== undefined) return;
+  // Still loading this window's apps and layout: wait, so a pane the saved layout brings back is found, not opened twice.
+  if (!apps.peek().length) return;
   const maxCols = maxPanes.peek() as Mode;
   if (columns(l).length >= Math.min(3, maxCols)) return;
-  const id = openView({ appId: w.appId, viewId: w.viewId, params: ownerParams(p), newInstance: true, slot: "pane", placement: "beside" });
-  if (id) { held.set(hid, id); winHeld(hid, id); } else gone.add(hid);
+  const params = p.mode === "lend" ? ownerParams(p) : w.params;
+  const id = openView({ appId: w.appId, viewId: w.viewId, params, newInstance: true, slot: "pane", placement: "beside" });
+  if (!id) { gone.add(hid); return; }
+  held.set(hid, id); winHeld(hid, id);
+  if (p.mode !== "lend") landPass(hid, now);
 }
 
-/** Read (`id` left out) or write (`null` forgets) which view shows a lend made to this window, kept for this window only. */
-function winHeld(passId: string, id?: string | null): string | undefined {
-  let map: Record<string, string> = {};
-  try { map = JSON.parse(sessionStorage.getItem(WIN_HELD_KEY) ?? "{}") as Record<string, string>; } catch { map = {}; }
-  if (id === undefined) return typeof map[passId] === "string" ? map[passId] : undefined;
-  if (id === null) delete map[passId]; else map[passId] = id;
-  try { sessionStorage.setItem(WIN_HELD_KEY, JSON.stringify(map)); } catch { /* private mode */ }
-  return undefined;
+/**
+ * The giving window's side of a give to another window: once that window opened it, the pane leaves here, with Undo on its
+ * notice while the give is fresh. A kept copy stays. Until it opens there nothing leaves.
+ */
+function leaveGiver(p: PanePass, now: number): void {
+  const w = p.window!;
+  if (p.keptCopy || w.landedAt === undefined || !holderSees(p, now) || tookOff.has(p.id) || !sentFromHere(w)) return;
+  tookOff.add(p.id);
+  const l = layout.peek();
+  const item = findItem(l, p.pane.key);
+  if (!item || item.appId !== p.pane.appId || item.viewId !== p.pane.viewId) return;
+  const back = takeOff(item, l);
+  const what = p.pane.title;
+  if (now - w.landedAt > UNDO_MS) { toast(`${what} went to ${p.holder.name}.`, { icon: "users" }); return; }
+  toast(`Gave ${what} to ${p.holder.name}.`, {
+    icon: "users", action: "Undo", ttl: UNDO_MS,
+    onAction: () => { if (undoGiven(p.id).changed) { back(); reconcilePaper(); toast(`${what} is back.`, { icon: "check" }); } },
+  });
 }
+
+/** A window that is open now, other than this one: it says so on the runtime bus, or has a line in `PRESENCE_KEY`. */
+function alive(windowId: string): boolean {
+  if (windowId === selfWindowId()) return true;
+  return peerWindows.peek().some((p) => p.windowId === windowId) || windowId in readMap(PRESENCE_KEY);
+}
+
+/**
+ * Whether this window holds a pass to a window: it has that window's id, or it is the browser tab the pass went to under an
+ * id it had before a reload (the same tab name, and no open window has the old id).
+ */
+function holdsHere(w: WindowPlace): boolean {
+  if (w.windowId === selfWindowId()) return true;
+  const tab = selfTab();
+  return !!tab && w.tab === tab && !alive(w.windowId);
+}
+
+/** Whether a pass to a window was made from this window (or from this browser tab before a reload). */
+function sentFromHere(w: WindowPlace): boolean {
+  if (w.from === selfWindowId()) return true;
+  const tab = selfTab();
+  return !!tab && w.fromTab === tab && (!w.from || !alive(w.from));
+}
+
+/**
+ * This browser tab's own name on this device, the same across its reloads; null in a desktop window, whose id already lasts.
+ * Kept in the tab's session storage with the window id it had. A duplicated tab copies that storage while its original is
+ * still open (the original's line is still in `PRESENCE_KEY`; a reload takes its own line out as the page goes), so it takes
+ * a name of its own.
+ */
+export function selfTab(): string | null {
+  if (selfWindowId() !== browserSelf) return null;
+  if (tabName !== undefined) return tabName;
+  let saved: { key?: unknown; self?: unknown } = {};
+  try { saved = (JSON.parse(sessionStorage.getItem(TAB_KEY) ?? "{}") as typeof saved) ?? {}; } catch { saved = {}; }
+  const prev = typeof saved.self === "string" ? saved.self : null;
+  const copied = prev !== null && prev !== browserSelf && prev in readMap(PRESENCE_KEY);
+  tabName = typeof saved.key === "string" && saved.key && !copied ? saved.key.slice(0, 80) : `tab_${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36).slice(-4)}`;
+  try { sessionStorage.setItem(TAB_KEY, JSON.stringify({ key: tabName, self: browserSelf })); } catch { /* private mode */ }
+  return tabName;
+}
+
+function readSession<T>(key: string, empty: T): T {
+  try { const v = JSON.parse(sessionStorage.getItem(key) ?? "null") as unknown; return v && typeof v === "object" ? (v as T) : empty; } catch { return empty; }
+}
+function writeSession(key: string, v: unknown): void {
+  try { sessionStorage.setItem(key, JSON.stringify(v)); } catch { /* private mode */ }
+}
+
+/** The views that have shown a pass in this window, newest last. */
+function shownIds(passId: string): string[] {
+  const v = readSession<Record<string, unknown>>(WIN_HELD_KEY, {})[passId];
+  return (Array.isArray(v) ? v : typeof v === "string" ? [v] : []).filter((x): x is string => typeof x === "string").reverse();
+}
+
+/** Remember (`id`) or forget (`null`) the views that show a pass in this window, kept for this window only. */
+function winHeld(passId: string, id: string | null): void {
+  const map = readSession<Record<string, unknown>>(WIN_HELD_KEY, {});
+  if (id === null) delete map[passId];
+  else map[passId] = [...shownIds(passId).reverse().filter((x) => x !== id), id].slice(-MAX_HELD_IDS);
+  writeSession(WIN_HELD_KEY, map);
+}
+
+function markGone(passId: string): void {
+  gone.add(passId);
+  const list = readSession<unknown[]>(WIN_GONE_KEY, []).filter((x): x is string => typeof x === "string" && x !== passId);
+  writeSession(WIN_GONE_KEY, [...list, passId].slice(-200));
+}
+const wasGone = (passId: string) => { const v = readSession<unknown[]>(WIN_GONE_KEY, []); return Array.isArray(v) && v.includes(passId); };
 
 function readMap(key: string): Record<string, unknown> {
   try {
@@ -336,11 +450,26 @@ effect(() => {
 if (typeof window !== "undefined") window.addEventListener("storage", (e) => { if (e.key === LIVE_KEY) queue(); });
 // Say on this device whether this window is in a room, so another window can offer to lend to it only while it is in none.
 effect(() => { const room = currentRoomId.value; if (!isAuxiliaryWindow) sayPresence(room); });
+// A browser tab takes its line out as the page goes, so after a reload it is told apart from a duplicated tab (`selfTab`), and
+// says it again if the page comes back from the back-forward cache.
+if (typeof window !== "undefined" && !isAuxiliaryWindow) {
+  window.addEventListener("pagehide", () => { if (selfWindowId() === browserSelf) dropPresence(); });
+  window.addEventListener("pageshow", (e) => { if ((e as PageTransitionEvent).persisted) sayPresence(currentRoomId.peek()); });
+}
+
+/** Take this window's line out of `PRESENCE_KEY`. */
+export function dropPresence(): void {
+  const map = readMap(PRESENCE_KEY);
+  if (!(selfWindowId() in map)) return;
+  delete map[selfWindowId()];
+  writeMap(PRESENCE_KEY, map);
+}
 
 /** Write this window's line in `PRESENCE_KEY`, keeping only the newest few windows. */
 export function sayPresence(room: string | null, now = Date.now()): void {
   const map = readMap(PRESENCE_KEY);
-  map[selfWindowId()] = { room, at: now };
+  const tab = selfTab();
+  map[selfWindowId()] = { room, at: now, ...(tab ? { tab } : {}) };
   const keep = Object.entries(map).filter(([, v]) => v && typeof v === "object" && typeof (v as { at?: unknown }).at === "number")
     .sort((a, b) => (b[1] as { at: number }).at - (a[1] as { at: number }).at).slice(0, MAX_PRESENCE);
   writeMap(PRESENCE_KEY, Object.fromEntries(keep));
@@ -363,35 +492,65 @@ export function looseWindows(peers: readonly RuntimePeer[] = peerWindows.peek())
   });
 }
 
-export interface WindowLendInput { itemId: string; title: string; windowId: string; canEdit?: boolean; until?: number }
+export interface WindowPassInput { itemId: string; title: string; windowId: string; mode?: PassMode; canEdit?: boolean; until?: number; keepCopy?: boolean }
+export type WindowLendInput = Omit<WindowPassInput, "mode" | "keepCopy">;
 
 /**
- * Lend a pane on screen to another window that is in no room, on the person's press. The record follows to that window through
- * the storage event, and that window shows it beside its panes. Refused when the window is closed or in a room now.
+ * Pass a pane on screen to another window that is in no room, on the person's press. The record follows to that window through
+ * the storage event, and that window opens it beside its panes. A lend stays linked and leaves when it ends; a give leaves this
+ * window once that window opened it (Undo on its notice), unless a copy is kept; a copy is a new pane there, linked to nothing.
+ * Refused when the window is closed or in a room now.
  */
-export function lendToWindow(i: WindowLendInput, now = Date.now()): { ok: true; pass: PanePass } | { ok: false; message: string } {
+export function passToWindow(i: WindowPassInput, now = Date.now()): { ok: true; pass: PanePass } | { ok: false; message: string } {
+  const mode = i.mode ?? "lend";
   const peer = peerWindows.peek().find((p) => p.windowId === i.windowId);
   if (!peer) return fail("That window is closed.");
-  if (!looseWindows([peer]).length) return fail("That window is in a room now. Lend it to the room instead.");
+  if (!looseWindows([peer]).length) return fail(`That window is in a room now. ${mode === "lend" ? "Lend" : "Pass"} it to the room instead.`);
   const l = layout.peek();
   const item = findItem(l, i.itemId);
   if (!item) return fail("That pane is no longer open.");
   if (borrowed.peek().has(item.id)) return fail("This pane is lent to this room. Only the room it came from can pass it on.");
   const cur = currentRoom.peek();
   const key = cur ? paneKeyOf(l, item.id, maxPanes.peek() as Mode) : null;
-  const lentNow = cur && key ? paper.peek().passes.find((p) => isActiveLend(p, now) && p.from?.roomId === cur.id && p.from.key === key && p.pane.appId === item.appId && p.pane.viewId === item.viewId) : undefined;
+  const lentNow = cur && key && mode !== "copy" ? paper.peek().passes.find((p) => isActiveLend(p, now) && p.from?.roomId === cur.id && p.from.key === key && p.pane.appId === item.appId && p.pane.viewId === item.viewId) : undefined;
   if (lentNow) return fail(`Already lent to ${lentNow.holder.name}. End the lend first.`);
   const name = windowName(peer);
+  const said = readMap(PRESENCE_KEY)[peer.windowId] as { tab?: unknown } | undefined;
+  const tab = typeof said?.tab === "string" && said.tab ? said.tab : undefined;
+  const myTab = selfTab();
+  const keepCopy = mode === "give" && i.keepCopy === true;
   const r = recordPass({
     pane: { key: item.id, appId: item.appId, viewId: item.viewId, title: i.title },
-    mode: "lend", holder: windowHolder({ windowId: peer.windowId, name }), canEdit: i.canEdit, until: i.until, params: item.params,
-    window: { windowId: peer.windowId, appId: item.appId, viewId: item.viewId },
+    mode, holder: windowHolder({ windowId: peer.windowId, name }), canEdit: i.canEdit, until: mode === "lend" ? i.until : undefined, keepCopy, params: item.params,
+    window: { windowId: peer.windowId, appId: item.appId, viewId: item.viewId, ...(tab ? { tab } : {}), from: selfWindowId(), ...(myTab ? { fromTab: myTab } : {}) },
     from: cur ? { name: cur.name, ...(key ? { roomId: cur.id, key } : {}) } : { name: LOOSE_NAME },
   }, now);
   if (!r.ok) return fail(r.message);
-  toast(`Lent ${r.pass.pane.title} to ${name}.`, { icon: "users" });
+  const what = r.pass.pane.title;
+  if (mode === "lend") toast(`Lent ${what} to ${name}.`, { icon: "users" });
+  else if (mode === "copy") toast(`Copied ${what} to ${name}.`, { icon: "users" });
+  else if (keepCopy) {
+    toast(`Gave ${what} to ${name}. You kept a copy.`, {
+      icon: "users", action: "Undo", ttl: UNDO_MS,
+      onAction: () => { if (undoGiven(r.pass.id).changed) { reconcilePaper(); toast(`${what} is back with you only.`, { icon: "check" }); } },
+    });
+  } else toast(`Giving ${what} to ${name}. It leaves here once that window opens it.`, { icon: "users" });
   reconcilePaper(now);
   return { ok: true, pass: r.pass };
+}
+
+/** Lend a pane on screen to another window that is in no room (`passToWindow` with a lend). */
+export function lendToWindow(i: WindowLendInput, now = Date.now()): { ok: true; pass: PanePass } | { ok: false; message: string } {
+  return passToWindow({ ...i, mode: "lend" }, now);
+}
+
+/** "Call it off" in What crossed: a give or a copy to a window that has not opened there yet. Nothing had left this window. */
+export function callOffHere(passId: string): boolean {
+  const p = paper.peek().passes.find((x) => x.id === passId);
+  const r = undoGiven(passId);
+  if (r.changed) reconcilePaper();
+  toast(r.changed && p ? `Called off. ${p.pane.title} stays here.` : r.changed ? "Called off." : r.message, { icon: r.changed ? "check" : "info" });
+  return r.changed;
 }
 
 /** The owner's "Ask for it back" (the strip, or What crossed). Nothing moves until the holder answers. */
@@ -427,10 +586,11 @@ function giveBackGiven(p: PanePass): boolean {
   return true;
 }
 
-/** Tests only: forget what this window shows. */
-export function __resetPaperRoomsForTests(): void {
-  held.clear(); gone.clear(); followed.clear();
-  try { sessionStorage.removeItem(WIN_HELD_KEY); } catch { /* none */ }
+/** Tests only: forget what this window shows. `reload`: as a reload would, keeping this window's session storage. */
+export function __resetPaperRoomsForTests(reload = false): void {
+  held.clear(); gone.clear(); followed.clear(); tookOff.clear();
+  tabName = undefined;
+  if (!reload) try { sessionStorage.removeItem(WIN_HELD_KEY); sessionStorage.removeItem(WIN_GONE_KEY); } catch { /* none */ }
   clearTimeout(expiry); expiry = undefined;
   clearTimeout(queued); queued = undefined;
   borrowed.value = new Map(); askedHere.value = new Map(); lentOut.value = new Map();

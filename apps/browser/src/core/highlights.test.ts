@@ -2,7 +2,7 @@
 // stay inside their limits, find their passage again in a changed article, and split a block into runs for drawing.
 import { describe, expect, it } from "vitest";
 import {
-  LIMITS, NOTES_TAG, addHighlight, ago, anchorAll, anchorPart, articleTerms, clearPage, echoesFor, forNotes, gatheredMarkdown, gatheredPages,
+  LIMITS, NOTES_TAG, addHighlight, ago, cleanSource, colorForKey, anchorAll, anchorPart, articleTerms, clearPage, echoesFor, forNotes, gatheredMarkdown, gatheredPages,
   highlightMarkdown, highlightsFor, inReadingOrder, marksByBlock, pageKey, partsFrom, quoteOf, readStore, readingMarkdown, recolor,
   removeHighlight, runsOf, setNote, termsOf, trim,
   type Highlight, type HighlightStore,
@@ -301,5 +301,78 @@ describe("echoes from your other reading", () => {
     s = keep(s, "https://e.example/x", "Notes on Kafka", "k1", "Consumers read at their own pace.", 1, "Same idea as back pressure in an audit queue");
     const e = echoesFor(s, "https://news.example/queue", articleTerms(queueArticle));
     expect(e.map((x) => x.highlight.id)).toEqual(["k1"]);
+  });
+});
+
+describe("recolouring from the keyboard", () => {
+  it("picks a colour with 1 to 4 and steps with C and Shift+C, round the end", () => {
+    expect(colorForKey("yellow", { key: "1" })).toBe("yellow");
+    expect(colorForKey("yellow", { key: "2" })).toBe("blue");
+    expect(colorForKey("yellow", { key: "4" })).toBe("green");
+    expect(colorForKey("yellow", { key: "c" })).toBe("blue");
+    expect(colorForKey("green", { key: "c" })).toBe("yellow");
+    expect(colorForKey("yellow", { key: "C", shiftKey: true })).toBe("green");
+    expect(colorForKey("blue", { key: "C", shiftKey: true })).toBe("yellow");
+  });
+
+  it("leaves every other key, and shortcuts with Ctrl, Alt or Meta, alone", () => {
+    expect(colorForKey("yellow", { key: "5" })).toBeNull();
+    expect(colorForKey("yellow", { key: "0" })).toBeNull();
+    expect(colorForKey("yellow", { key: "Enter" })).toBeNull();
+    expect(colorForKey("yellow", { key: "x" })).toBeNull();
+    expect(colorForKey("yellow", { key: "c", ctrlKey: true })).toBeNull();
+    expect(colorForKey("yellow", { key: "2", metaKey: true })).toBeNull();
+    expect(colorForKey("yellow", { key: "2", altKey: true })).toBeNull();
+  });
+});
+
+describe("where a page came from", () => {
+  const from = { url: "https://example.org/ring-buffers", title: "Ring buffers" };
+
+  it("keeps a web address that is not the page itself, with a short title", () => {
+    expect(cleanSource(from, page.url)).toEqual(from);
+    expect(cleanSource({ url: from.url, title: "  Ring\n buffers " })).toEqual({ url: from.url, title: "Ring buffers" });
+    expect(cleanSource({ url: from.url })).toEqual({ url: from.url, title: "" });
+    expect(cleanSource({ url: "https://example.com/walden?ch=2#other", title: "Self" }, page.url)).toBeUndefined();
+    for (const bad of [null, "x", { url: "mini://history" }, { url: "javascript:alert(1)" }, { url: "https://a.example/ b" }, { url: `https://a.example/${"x".repeat(2000)}` }, { url: 5 }])
+      expect(cleanSource(bad, page.url)).toBeUndefined();
+  });
+
+  it("is kept with the page when it is first marked, and the first one known stays", () => {
+    const s1 = addHighlight({}, { ...page, from }, hl("a", [part(0, 0, 6)]))!;
+    expect(s1[pageKey(page.url)!]!.from).toEqual(from);
+    const s2 = addHighlight(s1, { ...page, from: { url: "https://example.net/other", title: "Other" } }, hl("b", [part(2, 0, 4)]))!;
+    expect(s2[pageKey(page.url)!]!.from).toEqual(from);
+    // Marked first with no known source, a later mark that knows it fills it in.
+    const s3 = addHighlight(addHighlight({}, page, hl("a", [part(0, 0, 6)]))!, { ...page, from }, hl("b", [part(2, 0, 4)]))!;
+    expect(s3[pageKey(page.url)!]!.from).toEqual(from);
+    expect(addHighlight({}, page, hl("a", [part(0, 0, 6)]))![pageKey(page.url)!]!.from).toBeUndefined();
+  });
+
+  it("survives recolouring, thoughts and removing one highlight, and goes with the page", () => {
+    const key = pageKey(page.url)!;
+    let s = addHighlight(addHighlight({}, { ...page, from }, hl("a", [part(0, 0, 6)]))!, page, hl("b", [part(2, 0, 4)]))!;
+    s = recolor(s, page.url, "a", "pink");
+    s = setNote(s, page.url, "a", "why");
+    s = removeHighlight(s, page.url, "b");
+    expect(s[key]!.from).toEqual(from);
+    expect(clearPage(s, page.url)[key]).toBeUndefined();
+  });
+
+  it("is read back from what was saved, a bad one dropped without losing the page, and shown in the gathered view", () => {
+    const key = pageKey(page.url)!;
+    const saved = addHighlight({}, { ...page, from }, hl("a", [part(0, 0, 6)]))!;
+    const back = readStore(JSON.parse(JSON.stringify(saved)));
+    expect(back[key]!.from).toEqual(from);
+    expect(gatheredPages(back)[0]!.from).toEqual(from);
+    const tampered = readStore({ [key]: { ...saved[key], from: { url: "file:///etc/passwd", title: "x" } } });
+    expect(tampered[key]!.from).toBeUndefined();
+    expect(tampered[key]!.items).toHaveLength(1);
+  });
+
+  it("counts toward the space the store may use", () => {
+    const s = addHighlight({}, { ...page, from: { url: `https://example.org/${"y".repeat(100)}`, title: "T" } }, hl("a", [part(0, 0, 6)]))!;
+    expect(Object.keys(trim(s, { ...LIMITS, totalChars: 50 }))).toHaveLength(0);
+    expect(Object.keys(trim(s, { ...LIMITS, totalChars: 200 }))).toHaveLength(1);
   });
 });

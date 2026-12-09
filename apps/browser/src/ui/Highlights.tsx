@@ -4,11 +4,11 @@
 // reading" brings back passages kept on other pages that this article touches, and either opens that page in Reader at the
 // passage. "Ask the agent" hands the highlights to the Agent through Reader's existing hand-off. The rules are in
 // core/highlights.ts and the store in ../highlights.ts; Reader.tsx draws the marks in the article.
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Field, IconButton, Segmented } from "@mini/kit";
 import {
-  HIGHLIGHT_COLORS, LIMITS, ago, forNotes, gatheredMarkdown, gatheredPages, highlightMarkdown, pageKey, partsFrom, quoteOf, readingMarkdown,
-  type Echo, type HighlightColor, type HighlightPart,
+  HIGHLIGHT_COLORS, LIMITS, ago, colorForKey, forNotes, gatheredMarkdown, gatheredPages, highlightMarkdown, pageKey, partsFrom, quoteOf, readingMarkdown,
+  type Echo, type HighlightColor, type HighlightPart, type PageSource,
 } from "../core/highlights";
 import type { Block } from "../core/reader";
 import { hostOf } from "../core/url";
@@ -176,6 +176,25 @@ export function Thought({ note, editing, onSave, onCancel, label = "Your thought
 /** How many pages the gathered view lists before it asks for a search. */
 const PAGES_SHOWN = 40;
 
+/** What the keyboard hint under every rail passage says (it is read after the passage's own label). */
+export const RECOLOR_HINT = "Press 1 to 4 for yellow, blue, pink or green, or C for the next colour.";
+
+/**
+ * Where a page came from (its tab's Kin opener, kept with its highlights): "Opened from Ring buffers", the title a press that
+ * opens that page in the Browser (the tab that shows it, or a new one beside this). Plain text when nothing can open it.
+ */
+function Source({ from, onOpen }: { from: PageSource; onOpen?(url: string): void }) {
+  const name = from.title || hostOf(from.url) || from.url;
+  return (
+    <div class="hl-from">
+      <span>Opened from </span>
+      {onOpen
+        ? <button type="button" class="hl-from-link" title={from.url} aria-label={`Open ${name}, the page this one was opened from`} onClick={() => onOpen(from.url)}>{name}</button>
+        : <span class="hl-from-link">{name}</span>}
+    </div>
+  );
+}
+
 export interface RailProps {
   items: RailItem[];
   page: HighlightPage;
@@ -184,8 +203,11 @@ export interface RailProps {
   articleText?: string;
   /** Highlights kept on other pages that this article touches. */
   echoes?: Echo[];
-  /** Open a highlight kept on another page: that page opens in Reader and the passage glows. Absent: those are not offered. */
-  onOpen?(url: string, id: string): void;
+  /**
+   * Open a highlight kept on another page: that page opens in Reader and the passage glows. Without an id (where a page came
+   * from), the page just opens. Absent: neither is offered.
+   */
+  onOpen?(url: string, id?: string): void;
 }
 
 export function HighlightRail({ items, page, articleRoot, articleText, echoes = [], onOpen }: RailProps) {
@@ -193,6 +215,8 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
   const [view, setView] = useState<"page" | "all">("page");
   const [q, setQ] = useState("");
   const [editing, setEditing] = useState<string | null>(null);
+  const [said, setSaid] = useState<{ n: number; text: string }>({ n: 0, text: "" });
+  const hintId = useId();
   const store = highlightStore.value;
   const here = pageKey(page.url);
   const pages = useMemo(() => (view === "all" ? gatheredPages(store, q) : []), [view, store, q]);
@@ -203,6 +227,19 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
   const toNotes = () => send("create.note", { title: `Highlights: ${page.title}`, text: forNotes(gatheredMarkdown(items)), url: page.url, sourceTitle: page.title, app: "Browser" });
   const fail = (e: unknown) => quietToast((e as Error).message);
   const saveNote = (id: string, text: string) => { setEditing(null); void setHighlightNote(page, id, text).catch(fail); };
+  const say = (text: string) => setSaid((p) => ({ n: p.n + 1, text }));
+  /** Recolour a focused passage from the keyboard (1 to 4 pick, C and Shift+C step), and say the new colour out loud. */
+  const recolorKey = (where: { url: string; title: string }, h: { id: string; color: HighlightColor }) => (e: KeyboardEvent) => {
+    const next = colorForKey(h.color, e);
+    if (!next) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (next === h.color) { say(`Already ${COLOR_NAMES[next].toLowerCase()}`); return; }
+    void setHighlightColor({ ...where, private: page.private }, h.id, next)
+      .then((ok) => say(ok ? `${COLOR_NAMES[next]} highlight` : "Couldn't change the colour"), (err) => { say("Couldn't change the colour"); fail(err); });
+  };
+  const thisFrom = here ? store[here]?.from : undefined;
+  const openFrom = onOpen ? (url: string) => onOpen(url) : undefined;
   /** A highlight from the gathered view or an echo: here, it glows; on another page, that page opens in Reader at it. */
   const open = (url: string, id: string) => {
     if (pageKey(url) === here) { if (!jumpTo(articleRoot(), id)) quietToast("That passage isn't on the page any more."); return; }
@@ -244,12 +281,15 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
           items={[{ value: "page", label: "This page" }, { value: "all", label: "All reading" }]} />
       </div>}
       {view === "page" && <>
+        {items.length > 0 && thisFrom && <Source from={thisFrom} onOpen={openFrom} />}
         {items.length === 0 && <p class="hl-empty">Select text in the article and pick a colour. Your highlights gather here.</p>}
         <ol class="hl-list">
           {items.map((h) => (
             <li key={h.id} class={`hl-card hl-${h.color}${h.found ? "" : " lost"}`}>
               <button type="button" class="hl-quote" disabled={!h.found} title={h.found ? "Jump to it in the article" : undefined}
                 aria-label={h.found ? `Jump to “${short(quoteOf(h))}”` : undefined}
+                aria-describedby={h.found ? hintId : undefined} aria-keyshortcuts={h.found ? "1 2 3 4 C Shift+C" : undefined}
+                onKeyDown={recolorKey(page, h)}
                 onClick={() => { if (!jumpTo(articleRoot(), h.id)) quietToast("That passage isn't on the page any more."); }}>
                 {quoteOf(h)}
               </button>
@@ -295,12 +335,14 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
               <span class="hl-page-title">{p.title || hostOf(p.url)}</span>
               <span class="hl-meta">{p.key === here ? "This page" : hostOf(p.url)} · {ago(p.updatedAt)}</span>
             </div>
+            {p.from && <Source from={p.from} onOpen={openFrom} />}
             <ol class="hl-list">
               {p.items.map((h) => (
                 <li key={h.id} class={`hl-card hl-small hl-${h.color}`}>
                   <button type="button" class="hl-quote" disabled={p.key !== here && !onOpen}
                     title={p.key === here ? "Jump to it in the article" : "Open it where you marked it"}
                     aria-label={p.key === here ? `Jump to “${short(quoteOf(h))}”` : `Open “${short(quoteOf(h))}” in ${p.title || hostOf(p.url)}`}
+                    aria-describedby={hintId} aria-keyshortcuts="1 2 3 4 C Shift+C" onKeyDown={recolorKey(p, h)}
                     onClick={() => open(p.url, h.id)}>
                     {quoteOf(h)}
                   </button>
@@ -312,6 +354,8 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
         ))}
         {pages.length > shown.length && <p class="hl-empty">Showing the {PAGES_SHOWN} pages marked most recently. Search to find the others.</p>}
       </>}
+      <span id={hintId} class="sr-only">{RECOLOR_HINT}</span>
+      <span class="sr-only" role="status" aria-live="polite"><span key={said.n}>{said.text}</span></span>
     </aside>
   );
 }
