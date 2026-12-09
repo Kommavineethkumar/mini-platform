@@ -70,6 +70,9 @@ button { -webkit-tap-highlight-color: transparent; }
 .island:hover { box-shadow: var(--hover-shadow); }
 .island .tx { overflow: hidden; text-overflow: ellipsis; min-width: 0; font-weight: var(--fw-semibold); }
 .island-wrap { display: flex; align-items: center; gap: 0; min-width: 0; background: var(--raised); box-shadow: var(--pill-shadow); border-radius: var(--r-pill); transition: box-shadow var(--dur-fast) var(--ease); }
+/* The shell's own pill keeps to the free middle of the band (--tb-room-w, frame/TopBand.tsx): in a narrow window a long
+   title is cut short instead of the pill covering the sidebar button and the bell. Never below a readable 120 px. */
+.island-wrap[data-presenter="builtin"] { max-width: max(120px, var(--tb-room-w, 100vw)); }
 .island-wrap:hover { box-shadow: var(--hover-shadow); }
 .island:focus-visible, .island-wrap .voice:focus-visible, .island-wrap .mic-live:focus-visible { outline-offset: -2px; }
 .island-wrap .island { box-shadow: none; background: transparent; color: var(--ink2); }

@@ -145,7 +145,10 @@ export function IslandHost() {
       }
       const slotEl = document.querySelector(".island-slot");
       const slot = (slotEl ?? document.querySelector(".tb-center"))?.getBoundingClientRect() ?? null;
-      const r = dockRect(slot && { left: slot.left, width: slot.width, height: slotEl ? slot.height : undefined }, dock.value, winW.value, currentGeometry());
+      // The band's free stretch (between the sidebar button and the buttons on the right) is the pill's room.
+      const free = slotEl ? document.querySelector(".topband > .window-drag-space")?.getBoundingClientRect() : null;
+      const room = free && free.width > 0 ? { left: free.left + 4, right: free.right - 4 } : null;
+      const r = dockRect(slot && { left: slot.left, width: slot.width, height: slotEl ? slot.height : undefined }, dock.value, winW.value, currentGeometry(), room);
       w.dataset.box = "dock";
       w.style.clipPath = "";
       w.style.left = `${r.x}px`; w.style.top = `${r.y}px`; w.style.width = `${r.w}px`; w.style.height = `${r.h}px`;
