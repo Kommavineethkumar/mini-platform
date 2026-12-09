@@ -22,6 +22,9 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); 
 #app { height: 100%; }
 button { font: inherit; color: inherit; }
 input, select, textarea { font: inherit; color: var(--ink); background: var(--field); border: 0; box-shadow: inset 0 0 0 1px var(--line); border-radius: var(--r-sm); padding: 5px var(--sp-2); min-height: var(--field-h); min-width: 0; }
+select { appearance: none; -webkit-appearance: none; cursor: default; padding-right: 26px;
+  background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+  background-position: calc(100% - 14px) 50%, calc(100% - 9px) 50%; background-size: 5px 5px; background-repeat: no-repeat; }
 input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .muted { color: var(--muted); }
 .num { font-variant-numeric: tabular-nums; }
