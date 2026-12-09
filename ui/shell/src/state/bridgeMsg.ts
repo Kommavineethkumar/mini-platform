@@ -71,6 +71,8 @@ export type AppMessage =
   | { type: "widgets.suggest"; id: string; widget: string; reason: string; until?: number; level?: string }
   | { type: "suggestion.act"; card: string; op: SuggestionOp }
   | { type: "suggestions.watch"; visible: boolean }
+  // Dashboard that writes itself (labs.dashwrite): the Dashboard's "Forget what it noticed"; the shell checks the sender is the Dashboard.
+  | { type: "dashwrite.clear" }
   | { type: "widget.place"; target: "sidebar" | "gallery"; app: string; widget: string; size: "s" | "m" | "l" | "xl" }
   // An app's own thread (the Agent's question and request cards): `request.review` only opens the shell's review dialog;
   // `question.answer` answers or cancels a `question` that app asked (checked by `questionDecision`), answered with
@@ -341,6 +343,8 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
     }
     case "suggestions.watch":
       return typeof d.visible === "boolean" ? { type: "suggestions.watch", visible: d.visible } : null;
+    case "dashwrite.clear":
+      return { type: "dashwrite.clear" };
     case "widget.place": { // the Dashboard catalog's "Add to sidebar" and "Get app"; the shell checks the sender is the Dashboard
       const app = str(d.app, LIMITS.id), widget = str(d.widget, LIMITS.id);
       const target = d.target === "sidebar" || d.target === "gallery" ? d.target : null;

@@ -17,6 +17,8 @@ import { toLayout } from "../../state/layout";
 import { openApp } from "../../state/launcher";
 import { AppFrame, frameSrc } from "../../frame/AppFrame";
 import { frameById } from "../../frame/bridge";
+import { parseAppMessage } from "../../state/bridgeMsg";
+import { answerLaunch } from "../../../../../apps/portal/src/answerLaunch";
 import { activityTick, catalogVersion, handleEvent, mcpTick, modelsTick, motionPref, rulesTick, runningTick, scheduleTick, vaultTick } from "../../state/store";
 import { Appearance } from "../settings/Appearance";
 import { SHORTCUTS, ShortcutsSheet, findShortcuts } from "../../frame/Overlays";
@@ -204,6 +206,26 @@ describe("workspace identity", () => {
     expect(post).toHaveBeenCalledWith(firstId, expect.objectContaining({ type: "init", token: "token-3", context: project }), "*");
     await frameById(firstId)?.handler({ type: "openView", app: "dev.test.other", view: "main" });
     expect(openAs).toHaveBeenCalledWith("token-3", expect.objectContaining({ appId: "dev.test.other" }));
+
+    // A resumed project frame can request the exact confirmed answer without a context switch.
+    openAs.mockClear();
+    const answerSnapshot = `snap_${"f".repeat(64)}`;
+    const params = { section: "shared", account: project.account, org: project.org, workspace: project.workspace, project: project.project, answerSnapshot };
+    const source = firstFrame instanceof HTMLIFrameElement ? firstFrame.contentWindow : null;
+    if (!source) throw new Error("Expected original project frame");
+    const packet = parseAppMessage({
+      source, origin: "http://localhost",
+      data: { mini: 1, type: "openView", app: "dev.mini.portal", view: "main", slot: "pane", newInstance: true, params },
+    }, source, "http://localhost");
+    if (!packet) throw new Error("Portal answer launch was not accepted by the frame bridge");
+    await frameById(firstId)?.handler(packet);
+    expect(openAs).toHaveBeenCalledExactlyOnceWith("token-3", {
+      appId: "dev.mini.portal", viewId: "main", slot: "pane", newInstance: true, instance: undefined, params,
+    });
+    const forwarded = openAs.mock.calls[0]?.[1];
+    expect(answerLaunch(forwarded?.params, project)).toEqual({ id: answerSnapshot, org: project.org });
+    expect(answerLaunch(forwarded?.params, personal)).toBeUndefined();
+    expect(shell.contexts.value?.active).toEqual(personal);
 
     contextRead.mockResolvedValue(workspaceTree(project));
     await act(async () => { await shell.refreshContexts(); openApp(app); });

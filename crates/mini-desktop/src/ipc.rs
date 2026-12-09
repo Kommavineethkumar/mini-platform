@@ -1219,7 +1219,7 @@ mod tests {
         assert_eq!(parse(r#"{"type":"log","level":"warn","text":"a b"}"#).unwrap(), ShellIpc::Log { error: false, text: "a b".into() });
         assert_eq!(parse(r#"{"type":"log","level":"error","text":"x\ny"}"#).unwrap(), ShellIpc::Log { error: true, text: "x y".into() });
         let long = format!(r#"{{"type":"log","level":"warn","text":"{}"}}"#, "z".repeat(9000));
-        assert!(matches!(parse(&long), Err(_)), "over the message limit");
+        assert!(parse(&long).is_err(), "over the message limit");
         let capped = format!(r#"{{"type":"log","level":"warn","text":"{}"}}"#, "z".repeat(3000));
         match parse(&capped).unwrap() {
             ShellIpc::Log { text, .. } => assert_eq!(text.len(), MAX_LOG_TEXT),

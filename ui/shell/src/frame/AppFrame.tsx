@@ -18,6 +18,7 @@ import { cableSelection } from "../state/cablesStore";
 import { isDesktop, occlude } from "../state/occlusion";
 import { act as actOnSuggestion, dashboardWatching, postToDashboard, refreshSuggestions, suggestFromApp } from "../state/suggestions";
 import { DASHBOARD_APP } from "../state/widgets";
+import { clearDashOpens, postDashWrite } from "../state/dashWriteStore";
 import { placeFromDashboard, postLibraryToDashboard } from "../state/dashboardCatalog";
 import { audienceContext } from "../state/audience";
 import { roomFor, roomWire } from "./customsRoom";
@@ -330,7 +331,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             post(reg.ctx, { type: "motion", motion: motionNow, ...(getMotion() === "off" ? { off: true } : {}) });
             post(reg.ctx, { type: "sidebar", visible: sidebarNow });
             post(reg.ctx, { type: "audience", audience: audienceNow });
-            if (a.id === DASHBOARD_APP) { postToDashboard(); void postLibraryToDashboard(); }
+            if (a.id === DASHBOARD_APP) { postToDashboard(); postDashWrite(); void postLibraryToDashboard(); }
           } catch (e) {
             if (gone || thisDoc !== handoffDoc) break;
             const message = explain(e);
@@ -397,7 +398,10 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           if (a.id === DASHBOARD_APP && !hid) void actOnSuggestion(msg.card, msg.op);
           break;
         case "suggestions.watch":
-          if (a.id === DASHBOARD_APP) { dashboardWatching.value = msg.visible && !hid; if (msg.visible) { postToDashboard(); void refreshSuggestions(); void postLibraryToDashboard(); } }
+          if (a.id === DASHBOARD_APP) { dashboardWatching.value = msg.visible && !hid; if (msg.visible) { postToDashboard(); postDashWrite(); void refreshSuggestions(); void postLibraryToDashboard(); } }
+          break;
+        case "dashwrite.clear": // Dashboard that writes itself: "Forget what it noticed"; no other app may clear it
+          if (a.id === DASHBOARD_APP && !hid) clearDashOpens();
           break;
         case "widget.place": // the Dashboard's catalog: add to the sidebar, or open the Widget Gallery; no other app may
           if (a.id === DASHBOARD_APP && !hid) void placeFromDashboard(msg);

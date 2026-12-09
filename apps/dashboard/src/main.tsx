@@ -6,6 +6,7 @@ import { createBridge, watchPortal } from "./bridge";
 import { explain, parseWidgets } from "./client";
 import { createHost } from "./host";
 import { Store } from "./store";
+import { DashWriter } from "./dashWriter";
 import { App } from "./ui/App";
 import { watchSuggestions, wireSuggestions } from "./ui/Suggested";
 import "./styles.css";
@@ -17,7 +18,11 @@ const root = document.getElementById("app")!;
 mini.ready().then(async () => {
   const host = createHost(bridge);
   const store = new Store({ host, kv: mini.kv, settings: mini.settings, workspace: () => mini.context.workspace, inOrg: () => !!(mini.context.account || mini.context.org) });
-  render(<App store={store} />, root);
+  // Dashboard that writes itself (labs.dashwrite): the shell's hints in, the person's presses out. It never changes the layout by itself.
+  const writer = new DashWriter(store, mini.kv, { workspace: () => mini.context.workspace, clearShell: () => bridge.send("dashwrite.clear", {}) });
+  store.writer = writer;
+  bridge.onDashWrite((v) => writer.fromShell(v));
+  render(<App store={store} writer={writer} />, root);
   wireAudience();
   wireSuggestions(bridge); // AK10: the Suggested shelf
   // The catalog: Library widgets come from the shell; "Add to sidebar" and "Get app" go back to it (`widget.place`).
@@ -30,6 +35,7 @@ mini.ready().then(async () => {
   // and otherwise pulls the inbox and asks for widgets once (past the throttle when owed), so events here only mark that.
   const setHidden = (reason: string, hidden: boolean) => {
     store.setHidden(reason, hidden);
+    if (!store.hidden) writer.visible();
     portalWatch(!store.hidden);
     if (store.hidden && minuteTimer !== undefined) { clearInterval(minuteTimer); minuteTimer = undefined; }
     else if (!store.hidden && minuteTimer === undefined) minuteTimer = setInterval(() => { store.minute.value = Date.now(); }, 30_000);

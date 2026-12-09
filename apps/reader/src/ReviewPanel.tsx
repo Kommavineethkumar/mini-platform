@@ -206,10 +206,15 @@ function ReviewPane(p: ReviewPanelProps) {
     }
   };
 
+  const readOriginalReview = async (client: ReviewClient, id: string) => {
+    const project = active?.view.review.projectId;
+    const fresh = await client.view(id).catch(() => null);
+    return fresh?.review.id === id && fresh.review.projectId === project ? fresh : null;
+  };
   const refreshAfterSend = async (client: ReviewClient, id: string, kind: "Comment" | "Reply") => {
     if (visibleKey.current !== key) return;
     setReceiptNote(undefined);
-    const fresh = await client.view(id).catch(() => null);
+    const fresh = await readOriginalReview(client, id);
     if (visibleKey.current !== key) return;
     if (fresh) p.onChanged(fresh);
     else setReceiptNote({ key, message:`${kind} sent. Reopen the review to refresh it.` });
@@ -266,7 +271,7 @@ function ReviewPane(p: ReviewPanelProps) {
     editReply(pending.commentId, "");
     if (visibleKey.current !== key) return;
     setReplyStatus({ key:replyStatusKey(pending.commentId), message:"Portal confirmed this reply. Nothing was sent again." });
-    const fresh = await client.view(reviewId).catch(() => null);
+    const fresh = await readOriginalReview(client, reviewId);
     if (fresh && scopeCurrent() && visibleKey.current === key) p.onChanged(fresh);
   });
 
@@ -341,8 +346,8 @@ function ReviewPane(p: ReviewPanelProps) {
       if (!scopeCurrent() || visibleKey.current !== key) return;
       setStored(await storage.list());
       setReceiptNote({ key, message:"Portal confirmed this comment. Nothing was sent again." });
-      const view = await p.client.view(ref.reviewId).catch(() => null);
-      if (view && visibleKey.current === key) p.onChanged(view);
+      const view = await readOriginalReview(p.client, ref.reviewId);
+      if (view && scopeCurrent() && visibleKey.current === key) p.onChanged(view);
     } catch (error) {
       if (error instanceof MiniApiError && error.code === "not_found" && error.status === 404
           && error.message === "Review comment request not found." && scopeCurrent() && visibleKey.current === key) {

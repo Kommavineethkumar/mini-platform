@@ -5,6 +5,7 @@ import type { Context } from "@mini/sdk";
 import "./portal.css";
 import "./stage.css";
 import { mini } from "./host";
+import { answerLaunch, type AnswerLaunch } from "./answerLaunch";
 import { SessionEnded } from "./SessionEnded";
 import { ConfirmHost, ErrorState, LoadingRows, ToastHost, useWidth } from "./kitx";
 import { SessionProvider, useBoot, type Nav, type Session } from "./session";
@@ -12,12 +13,17 @@ import { ROLE_LABEL, canOpenSection, isSectionId, sectionsFor, type SectionId } 
 import { bare, isLocalContext } from "./util";
 
 /** The `main` view. The topbar island is its own entry (`Island.tsx`), loaded by `main.tsx` instead of this module. */
-export function App({ initialSection }: { initialSection?: string }) {
+export function App({ initialSection, initialParams }: { initialSection?: string; initialParams?: unknown }) {
   const [ctx, setCtx] = useState<Context>(mini.context);
-  useEffect(() => mini.on("context", (c) => setCtx(c)), []);
+  const [acceptedAnswer, setAcceptedAnswer] = useState(() => answerLaunch(initialParams, ctx));
+  useEffect(() => mini.on("context", (c) => {
+    if (!answerLaunch(initialParams, c)) setAcceptedAnswer(undefined);
+    setCtx(c);
+  }), [initialParams]);
+  const answer = acceptedAnswer && answerLaunch(initialParams, ctx);
   return (
     <>
-      {isLocalContext(ctx) || !ctx.account ? <NoOrganisation /> : <Connected key={ctx.account} account={ctx.account} orgHint={ctx.org} workspaceHint={ctx.workspace} initialSection={initialSection} />}
+      {isLocalContext(ctx) || !ctx.account ? <NoOrganisation /> : <Connected key={JSON.stringify([ctx.account, answer?.id])} account={ctx.account} orgHint={ctx.org} workspaceHint={ctx.workspace} initialSection={initialSection} answer={answer} />}
       <ConfirmHost />
       <ToastHost />
     </>
@@ -55,7 +61,7 @@ function NoOrganisation() {
 
 // ---------------------------------------------------------------- connected
 
-function Connected({ account, orgHint, workspaceHint, initialSection }: { account: string; orgHint?: string; workspaceHint?: string; initialSection?: string }) {
+function Connected({ account, orgHint, workspaceHint, initialSection, answer }: { account: string; orgHint?: string; workspaceHint?: string; initialSection?: string; answer?: AnswerLaunch }) {
   const first: Nav = { section: isSectionId(initialSection) ? initialSection : "home", params: workspaceHint ? { workspace: bare(workspaceHint) } : {} };
   const { boot, reload } = useBoot(account, orgHint, first, () => {});
   // Fetch the first section's code while `me` loads, when everyone may open it (a gated one waits for the role).
@@ -79,12 +85,20 @@ function Connected({ account, orgHint, workspaceHint, initialSection }: { accoun
       </div>
     );
   }
-  return <SessionProvider key={boot.session.org.id} session={boot.session}><Shell session={boot.session} pendingSection={pending} clearPending={() => setPending(null)} /></SessionProvider>;
+  return <SessionProvider key={boot.session.org.id} session={boot.session}><Shell session={boot.session} pendingSection={pending} clearPending={() => setPending(null)} answer={answer} /></SessionProvider>;
 }
 
-export function Shell({ session: s, pendingSection, clearPending }: { session: Session; pendingSection: string | null; clearPending: () => void }) {
+export function Shell({ session: s, pendingSection, clearPending, answer }: { session: Session; pendingSection: string | null; clearPending: () => void; answer?: AnswerLaunch }) {
   const allowed = useMemo(() => sectionsFor(s.role, s.isOperator), [s.role, s.isOperator]);
   useEffect(() => { if (pendingSection && isSectionId(pendingSection) && canOpenSection(pendingSection, s.role, s.isOperator)) s.go(pendingSection); if (pendingSection) clearPending(); }, [pendingSection]);
+
+  const [openedAnswer, setOpenedAnswer] = useState(false);
+  useEffect(() => {
+    if (!answer || openedAnswer) return;
+    setOpenedAnswer(true);
+    if (answer.org === bare(s.org.id) && canOpenSection("shared", s.role, s.isOperator))
+      s.go("shared", { tab: "snapshots", snapshot: answer.id });
+  }, [answer?.id, answer?.org, s.org.id, s.role, s.isOperator, openedAnswer]);
 
   const section: SectionId = canOpenSection(s.nav.section, s.role, s.isOperator) ? s.nav.section : "home";
   const def = allowed.find((x) => x.id === section);

@@ -754,7 +754,7 @@ export function Chat({ c }: { c: Controller }) {
                 ) : s.runs[it.runId] ? (
                   <div key={it.id} data-item={it.id} {...later(i)}>
                     {actor && (i === start || conv.items[i - 1]?.kind !== "run") && <BotTurn s={s} conv={conv} onProfile={() => c.openBotProfile(conv.id)} />}
-                    <LiveRunBody runId={it.runId} c={c} by={actor}
+                    <LiveRunBody runId={it.runId} c={c} by={actor} shareAnswer={!conv.bot && !conv.mailOf && !replay && !scrubbing}
                     {...(v2 && it.runId === conv.lastRunId && !s.session.running ? {
                       onApprovePlan: (_r, mode) => void c.approvePlan(mode).catch(fail),
                       onRevisePlan: (_r, feedback) => void c.revisePlan(feedback).catch(fail),

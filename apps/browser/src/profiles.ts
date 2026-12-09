@@ -27,19 +27,39 @@ export async function refreshProfiles() {
   }
 }
 
-async function saveProfiles(list: ProjectProfile[]) {
-  profiles.value = list;
-  await mini.kv.set(KV.profiles, list);
+let profileWrites: Promise<unknown> = Promise.resolve();
+
+/** A profile is not usable until storage confirms it; serialise saves made by this view. */
+function updateProfiles<T>(update: (list: ProjectProfile[]) => { list: ProjectProfile[]; value: T }): Promise<T> {
+  const { account, workspace, project } = mini.context ?? {};
+  const assertCurrent = () => {
+    const live = mini.context;
+    if (live?.account !== account || live?.workspace !== workspace || live?.project !== project)
+      throw new Error("The workspace changed. Open the project profile again.");
+  };
+  const next = profileWrites.then(async () => {
+    assertCurrent();
+    const latest = readProfiles(await mini.kv.get(KV.profiles, workspace));
+    assertCurrent();
+    const result = update(latest);
+    if (result.list !== latest) await mini.kv.set(KV.profiles, result.list, workspace);
+    assertCurrent();
+    profiles.value = result.list;
+    return result.value;
+  });
+  profileWrites = next.catch(() => {});
+  return next;
 }
 
-/** Make the profile of a Portal project (or find the one there is). */
-export async function ensureProfile(project: { id: string; name: string; orgName?: string }): Promise<ProjectProfile> {
-  const have = profiles.value.find((p) => p.projectId === project.id);
-  if (have) return have;
-  const p = newProfile(project, profiles.value, Date.now());
-  if (!p) throw new Error("This project's id cannot name a profile.");
-  await saveProfiles([...profiles.value, p]);
-  return p;
+/** Make the profile of a Portal project (or find the one that has already been saved). */
+export function ensureProfile(project: { id: string; name: string; orgName?: string }): Promise<ProjectProfile> {
+  return updateProfiles(list => {
+    const have = list.find(p => p.projectId === project.id);
+    if (have) return { list, value: have };
+    const p = newProfile(project, list, Date.now());
+    if (!p) throw new Error("This project's id cannot name a profile.");
+    return { list: [...list, p], value: p };
+  });
 }
 
 /** Choose the profile new tabs open in. Open tabs keep theirs; the answer says how many stay elsewhere. */
@@ -79,7 +99,7 @@ export async function clearProfile(key: string, opts: { remove?: boolean } = {})
   try { await mini.request("DELETE", `/api/v1/history?profile=${encodeURIComponent(plan.store)}`); } catch { /* an older host */ }
   hostHistory.value = hostHistory.value.filter((h) => h.profile !== plan.store);
   if (opts.remove) {
-    await saveProfiles(profiles.value.filter((p) => p.key !== key));
+    await updateProfiles(list => ({ list: list.filter(p => p.key !== key), value: undefined }));
     if (newTabIdentity.value.kind === "project" && newTabIdentity.value.key === key) await chooseNewTabIdentity(PERSONAL);
   }
   return { closed: closeTabs.length, engines: r?.cleared ?? [] };

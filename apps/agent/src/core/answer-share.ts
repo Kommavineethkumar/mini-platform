@@ -1,7 +1,7 @@
 import { sha256Hex } from "./store";
 
 export interface AnswerShareScope { account: string; org: string; workspace: string; project: string }
-export interface AnswerShareTarget extends AnswerShareScope { author: string; projectName: string }
+export interface AnswerShareTarget extends AnswerShareScope { author: string; projectName: string; orgName?: string; authorName?: string }
 export interface AnswerSharePortal {
   request(account: string, method: "GET" | "POST", path: string, body?: unknown): Promise<unknown>;
 }
@@ -16,8 +16,8 @@ export type AnswerShareSupport =
   | { state: "unsupported" | "out-of-scope" | "unconfirmed" };
 type PortalProject = { id?: string; name?: string };
 type PortalWorkspace = { id?: string; projects?: PortalProject[] };
-type PortalOrg = { id?: string; workspaces?: PortalWorkspace[] };
-type PortalIdentity = { projectAnswerSharing?: unknown; user?: { id?: string }; orgs?: PortalOrg[] };
+type PortalOrg = { id?: string; name?: string; workspaces?: PortalWorkspace[] };
+type PortalIdentity = { projectAnswerSharing?: unknown; user?: { id?: string; name?: string }; orgs?: PortalOrg[] };
 
 /** An older server is not a failed receipt lookup. Read the selected account and require its exact project. */
 export async function answerShareSupport(portal: AnswerSharePortal, scope: AnswerShareScope): Promise<AnswerShareSupport> {
@@ -30,7 +30,10 @@ export async function answerShareSupport(portal: AnswerSharePortal, scope: Answe
     const ws = Array.isArray(org?.workspaces) ? org.workspaces.find(value => value?.id === scope.workspace) : undefined;
     const project = Array.isArray(ws?.projects) ? ws.projects.find(value => value?.id === scope.project) : undefined;
     if (typeof project?.name !== "string" || !project.name.trim()) return { state: "out-of-scope" };
-    return { state: "supported", target: { ...scope, author: reply.user.id, projectName: project.name } };
+    return { state: "supported", target: { ...scope, author: reply.user.id, projectName: project.name,
+      ...(typeof org?.name === "string" && org.name.trim() ? { orgName: org.name } : {}),
+      ...(typeof reply.user.name === "string" && reply.user.name.trim() ? { authorName: reply.user.name } : {}),
+    } };
   } catch {
     return { state: "unconfirmed" };
   }

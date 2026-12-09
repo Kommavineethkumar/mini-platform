@@ -95,3 +95,28 @@ it("searches settled input once without searching or opening interim composition
   await act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
   expect(pick).toHaveBeenCalledExactlyOnceWith({ path: "/fixture/新しい.txt", line: 1, column: 1 });
 });
+
+it("keeps the focused result in its own Find list and only accepts one action before close", async () => {
+  document.body.append(root);
+  const leftPick = vi.fn(), rightPick = vi.fn();
+  const leftRun = vi.fn().mockResolvedValue(result("/fixture/left.txt"));
+  const rightRun = vi.fn().mockResolvedValue(result("/fixture/right.txt"));
+  await act(() => render(<>
+    <FindInFiles initial="left" run={leftRun} onPick={leftPick} onClose={() => {}} />
+    <FindInFiles initial="right" run={rightRun} onPick={rightPick} onClose={() => {}} />
+  </>, root));
+  await vi.waitFor(() => expect(root.querySelectorAll('[role="option"]')).toHaveLength(2));
+  const inputs = [...root.querySelectorAll("input")];
+  const [left, right] = inputs;
+  expect(left.getAttribute("aria-controls")).not.toBe(right.getAttribute("aria-controls"));
+  for (const input of inputs) {
+    const option = document.getElementById(input.getAttribute("aria-activedescendant") ?? "");
+    expect(option?.parentElement?.id).toBe(input.getAttribute("aria-controls"));
+    expect(option?.textContent).toContain(input.value + ".txt");
+  }
+  const key = (input: HTMLInputElement) => input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  const rightRow = document.getElementById(right.getAttribute("aria-activedescendant")!)!;
+  await act(() => { key(right); rightRow.click(); key(right); });
+  expect(rightPick).toHaveBeenCalledExactlyOnceWith({ path: "/fixture/right.txt", line: 1, column: 1 });
+  expect(leftPick).not.toHaveBeenCalled();
+});

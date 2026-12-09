@@ -23,7 +23,7 @@ async function start() {
     }
     const params = (init.view.params ?? {}) as { section?: string };
     const { App } = await import("./app");
-    render(<App initialSection={params.section} />, root);
+    render(<App initialSection={params.section} initialParams={params} />, root);
   } catch (e) {
     render(<div style={{ height: "100%", display: "grid", placeItems: "center" }}><Empty icon="warn" title="Portal could not start" sub={plainError(e)} /></div>, root);
   }

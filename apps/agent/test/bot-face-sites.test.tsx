@@ -121,6 +121,7 @@ describe("a bot's avatar where the app names it", () => {
     const { c, scout } = await workspace();
     const s = { ...c.state, work: { loading: false, team: true, bots: [{ id: scout, title: "Scout", tasks: [] }] } };
     await act(() => render(<WorkView c={c} s={s} />, root));
+    // The page opens with its "Scheduled runs waiting for you" section (shown whenever there are bots), so look in the bot's own.
     expect(drawnHue(root.querySelector('.ag-mail-bot[aria-label="Scout: work"] header'))).toBe(hue(scout));
   });
 

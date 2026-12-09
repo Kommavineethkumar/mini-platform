@@ -27,6 +27,8 @@ import { GlanceChip } from "./GlanceSafe";
 import { dnd, dndEnds, setDnd, wireProactive } from "../state/proactive";
 import { DND_DURATIONS } from "../state/proactiveModel";
 import { QuietChip, QuietMenuItems } from "./QuietHour";
+import { FocusChip, FocusMenuItems } from "./FocusDim";
+import { focusDimActive } from "../state/focusDimSignals";
 import { quietActive } from "../state/quietSignals";
 import "./intents.css";
 import { windowDrag } from "./windowDrag";
@@ -109,9 +111,12 @@ function ActiveChips() {
   const glance = labGlance.value;
   // A running quiet hour (labs.quiet) is a timed Do Not Disturb: its chip stands in for the Do Not Disturb one.
   const quiet = quietActive.value;
-  if (!glance && !presentingOn && !dndOn) return null;
+  // A running focus block (labs.focusdim) has its own chip, with the soft dot for what waits for you.
+  const focusOn = focusDimActive.value;
+  if (!glance && !presentingOn && !dndOn && !focusOn) return null;
   return (
     <>
+      {focusOn && <FocusChip />}
       {glance && <GlanceChip />}
       {presentingOn && !glance && (
         <button type="button" class="tb-chip tb-pres-chip nodrag" aria-pressed="true" title="Presenting: private details are hidden. Press to show them again." aria-label="Stop presenting: show private details again" onClick={() => setPresenting(false)}>
@@ -162,6 +167,7 @@ function TopbarControls({ focusMode, others, relayIdle }: { focusMode: boolean; 
               ? DND_DURATIONS.map((d) => <MenuItem key={d.id} icon="bell" indent={12} onClick={() => { close(); void setDnd(true, d.ms); }}>{d.label}</MenuItem>)
               : <MenuItem icon="bell" sub="Hold back alerts from apps" onClick={() => setDndPick(true)}>Do Not Disturb…</MenuItem>}
           {!dndPick && <QuietMenuItems close={close} pick={quietPick} onPick={() => setQuietPick(true)} />}
+          {!dndPick && !quietPick && <FocusMenuItems close={close} />}
           {!focusMode && <MenuSep />}
           {!focusMode && <MenuItem icon="columns" sub={others ? `${others} other open` : undefined} onClick={() => { close(); openRuntimeSwitcher(); }}>Windows and runtimes</MenuItem>}
           {relayIdle && <MenuItem icon="link" onClick={() => { close(); navigate("relay"); }}>Mini Relay</MenuItem>}

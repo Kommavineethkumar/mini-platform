@@ -609,10 +609,50 @@ describe("organisation board", () => {
     const call = must(sdk.mini.portal.request.mock.calls.find((c) => /snapshots$/.test(c[2] as string)), "sdk.mini.portal.request.mock.calls.find(");
     expect(call.slice(0, 3)).toEqual(["acct", "POST", "orgs/org_1/snapshots"]);
     const req = call[3] as any;
-    expect(req).toMatchObject({ kind: "board", share: { workspaceId: "ws_1", projectId: "prj_1" }, body: { filter: { quick: ["overdue"] }, counts: { shown: 1, total: 4 } } });
+    expect(req).toMatchObject({ kind: "report", visibility: "org", workspaceId: "ws_1", projectId: "prj_1" });
     expect(req.title).toBe("Engineering · Mini 1.4 board: Overdue (1 of 4)");
-    expect(req.body.tasks.map((t: any) => t.title)).toEqual(["Fix login redirect"]);
+    const content = JSON.parse(req.content);
+    expect(content).toMatchObject({ filter: { quick: ["overdue"] }, counts: { shown: 1, total: 4 } });
+    expect(content.tasks.map((t: any) => t.title)).toEqual(["Fix login redirect"]);
     expect(sdk.mini.ui.toast).toHaveBeenCalledWith(expect.stringContaining("Shared with members of Engineering · Mini 1.4"));
+  });
+
+  it("shares the settled title and notes choice once before the dialog repaints", async () => {
+    must(tasks[0], "fixture task").notes = "PRIVATE-FIXTURE-NOTE";
+    await mount();
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const base = must(sdk.mini.portal.request.getMockImplementation());
+    sdk.mini.portal.request.mockImplementation(async (a: string, method: string, path: string, body?: unknown) => {
+      if (method === "POST" && path.endsWith("/snapshots")) await gate;
+      return base(a, method, path, body);
+    });
+    await act(async () => { button("Share snapshot", host).click(); });
+    const dialog = must(document.querySelector('[role="dialog"]'));
+    const title = must(dialog.querySelector<HTMLInputElement>('input[type="text"]'));
+    const notes = must(dialog.querySelector<HTMLInputElement>('input[type="checkbox"]'));
+    const share = button("Share snapshot", dialog);
+    try {
+      await act(async () => {
+        title.value = "Reviewed project view";
+        title.dispatchEvent(new Event("input", { bubbles: true }));
+        notes.checked = false;
+        notes.dispatchEvent(new Event("change", { bubbles: true }));
+        share.click();
+        share.click();
+        button("Cancel", dialog).click();
+      });
+      const writes = sdk.mini.portal.request.mock.calls.filter(([, method, path]) => method === "POST" && path.endsWith("/snapshots"));
+      expect(writes).toHaveLength(1);
+      expect(writes[0]?.[3]).toMatchObject({ title: "Reviewed project view", visibility: "org", workspaceId: "ws_1", projectId: "prj_1" });
+      expect(JSON.stringify(writes[0]?.[3])).not.toContain("PRIVATE-FIXTURE-NOTE");
+      expect(document.querySelector('[role="dialog"]')).toBe(dialog);
+      expect(sdk.mini.ui.toast).not.toHaveBeenCalled();
+    } finally {
+      await act(async () => { release(); });
+    }
+    await flush();
+    expect(sdk.mini.ui.toast).toHaveBeenCalledTimes(1);
   });
 
   it("shows which task holds a secret when the portal refuses the snapshot", async () => {

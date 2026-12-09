@@ -13,6 +13,7 @@ import { INTERACTION_MODES, type InteractionMode, type Mode, type ModelInfo, typ
 import { modelKey } from "../platform/common";
 import { TodoList, attIcon, kTokens, openModelSettings, openView } from "./common";
 import type { AttachSource, BotCancelState, Controller, UiState } from "./controller";
+import { ProjectDraftChoice } from "./ProjectDraftChoice";
 import { HeroOrb } from "./DitherBackdrop";
 import { chatMarkdown, copyMarkdown, downloadMarkdown, exportFileName } from "./export";
 import { EFFORT_INFO, effortFor } from "./effort";
@@ -939,6 +940,8 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
         </div>)}
       </section>}
       <div class="composer-inner">
+        {!convId && !compact && !to && !running && !s.contextReview && c.mini?.context?.account && c.mini.context.project &&
+          typeof c.reviewCurrentProjectDraft === "function" && <ProjectDraftChoice c={c} />}
         {s.contextReview && <LazyContextReviewPanel c={c} s={s} onLaunched={reviewLaunched} />}
         {/* Over the backdrop the notices sit on one solid panel, so their washes read as they do on the page. */}
         {hero ? <div class="hero-notes">{notes}</div> : notes}

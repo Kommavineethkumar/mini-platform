@@ -1516,7 +1516,8 @@ CREATE TABLE IF NOT EXISTS template_creation_operations(
   created_at INTEGER NOT NULL,
   PRIMARY KEY(org_id, actor_id, operation_id));
 "# },
-    // The column is added by a hook, so the migration runs again harmlessly over a database that has it.
+    // The column is added by a hook, so the migration runs again harmlessly over a database that has it (a database from
+    // before names runs every later migration again).
     Migration { name: "template_creation_closure", hooks: &[template_creation_closed_column], sql: "SELECT 1;" },
     // An admin's yes on an agent request covers this one request (`once`) or the rest of its task (`task`), where the Mac's
     // card offered a task yes (TRUST-SPEC.md 5.11, plan row 12). Never a lasting rule (T7). The column is added by a hook,

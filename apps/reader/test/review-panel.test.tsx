@@ -69,6 +69,23 @@ describe("review panel", () => {
     expect(post[3]).toMatchObject({ revision: 1, contentHash: "abc", page: 2, body: "Which build?", quote: "two percent" });
   });
 
+  it.each([
+    { id: "drv_other", projectId: "prj_1" },
+    { id: "drv_1", projectId: "prj_other" },
+  ])("keeps the current PDF when a comment refresh returns a different review or project: %j", async (identity) => {
+    const { c, request } = client();
+    const onChanged = vi.fn();
+    request.mockImplementation(async (_account, method) => method === "POST" ? { comment: {} }
+      : { ...view, review: { ...view.review, ...identity, title: "Wrong fixture review" } });
+    await act(async () => { render(<ReviewPanel {...base} client={c} active={active()} onChanged={onChanged} selection={() => "two percent"} />, host); });
+    await type(must(host.querySelector("textarea"), "textarea"), "Which build?");
+    await submit(must(host.querySelector<HTMLFormElement>(".note-form")));
+    expect(request.mock.calls.filter(([, method]) => method === "POST")).toHaveLength(1);
+    expect(onChanged).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(host.textContent).toContain("Comment sent. Reopen the review to refresh it."));
+    expect(host.textContent).not.toContain("Wrong fixture review");
+  });
+
   it("P105 keeps an unsent comment on its original page and passage", async () => {
     const { c, request } = client();
     const display = (page: number, selection: string, revision = 1) => act(async () => {

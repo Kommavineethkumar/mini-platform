@@ -5,9 +5,10 @@
 // open and the returned function when it closes. Outside the desktop window this is a no-op.
 //
 // Two ways to show an overlay above live pages, chosen by the desktop:
-// - lifted (macOS): the shell's webview goes above the pages and is masked to the gaps between them plus the
-//   overlay boxes the shell reports; clicks outside those boxes go to the pages, which keep painting.
-// - snapshots (Linux, Windows, or an overlay that cannot be lifted): the desktop swaps the pages for pictures.
+// - lifted (macOS, Linux on X11): the pages keep painting under the overlay boxes the shell reports (macOS raises the
+//   shell's webview, masked to the gaps plus those boxes; Linux cuts a hole in each page per box); clicks outside the
+//   boxes go to the pages.
+// - snapshots (Windows, Linux on Wayland, or an overlay that cannot be lifted): the desktop swaps the pages for pictures.
 //
 // Wire protocol (desktop IPC, `window.ipc.postMessage`):
 //   shell → desktop  {type:"occlude", on:true, lift?:true}   first hold, then every HEARTBEAT_MS while held (a
@@ -44,8 +45,8 @@ export const unliftableHeld = computed(() => [...holders.value.values()].some((r
 
 /** True from the shell's `occlude on:true` to its `on:false` (after the release delay): the desktop may still be occluding. */
 export const desktopHeld = signal(false);
-/** True once the desktop answered a hold that asked to be lifted with pictures: this window cannot lift (Linux, Windows,
- *  a macOS window that gave up). A small box that stays up must then never hold, or the pages would stay pictures. */
+/** True once the desktop answered a hold that asked to be lifted with pictures: this window cannot lift (Windows,
+ *  Linux on Wayland, a window that gave up). A small box that stays up must then never hold, or the pages would stay pictures. */
 export const liftRefused = signal(false);
 
 /**

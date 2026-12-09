@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // Teamboard v2 in the view: milestones, interactive blockers and the blocked-move gate, the timeline, and the high risk approval gate.
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import type { Milestone, Task } from "../src/core";
@@ -138,6 +138,12 @@ const click = async (el: Element | null | undefined) => { expect(el, "element to
 const sheet = () => document.querySelector("aside.mini-sheet") as HTMLElement | null;
 const dialog = () => document.querySelector('[role="dialog"]:not(.mini-sheet)') as HTMLElement | null;
 const openTask = async (id: string) => { await click(host.querySelector(`[data-task="${id}"]`)); expect(sheet(), `sheet of ${id}`).toBeTruthy(); };
+
+// Transforming and loading the board's modules takes over a second on its own, and several times that when every
+// package's tests run at once; load them once here so that time does not count against the first test's timeout.
+beforeAll(async () => {
+  await Promise.all([import("../src/Board"), import("../src/TimelineView")]);
+}, 60_000);
 
 async function mount() {
   const { Board } = await import("../src/Board");

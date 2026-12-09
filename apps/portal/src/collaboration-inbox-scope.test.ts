@@ -109,6 +109,27 @@ it("ignores a superseded live refresh that would bring back unread rows", async 
   expect(root.textContent).not.toContain("Old-superseded-item");
 });
 
+it("opens an unread thread and marks it read once while the reply is pending", async () => {
+  const data = row("Queued thread");
+  let finish!: () => void;
+  const mark = new Promise<void>(resolve => { finish = resolve; });
+  world.request.mockImplementation((_account, method) => method === "POST" ? mark : { notifications: [data] });
+  await mount("alpha", "one");
+  const open = [...root.querySelectorAll("button")].find(b => b.textContent === "Open thread") as HTMLButtonElement;
+  try {
+    act(() => { open.click(); open.click(); });
+    const writes = () => world.request.mock.calls.filter(([, method]) => method === "POST");
+    expect(writes()).toEqual([["alpha", "POST", "/orgs/one/notifications/notice-Queued%20thread/read", {}]]);
+    expect(world.openBoard).toHaveBeenCalledTimes(1);
+    expect(open.disabled).toBe(true);
+    expect(root.querySelector('[aria-label="Unread"]')).not.toBeNull();
+    world.request.mockResolvedValue({ notifications: [{ ...data, readAt: 456 }] });
+  } finally {
+    await act(async () => { finish(); });
+  }
+  await vi.waitFor(() => expect(root.querySelector('[aria-label="Unread"]')).toBeNull());
+});
+
 it("opens the exact task and marks it read in the inbox's displayed account", async () => {
   const data = row("Task marker");
   world.request

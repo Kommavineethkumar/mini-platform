@@ -5,6 +5,7 @@ import { connection } from "./connection";
 import { labKind, labTide, labTideLine } from "./labSignals";
 import { fixAction, kindFailure, kindLine, setKindFixRunner, type KindFixRunner } from "../pages/common/kindFailures";
 import { quietHeldRequests } from "./quietSignals";
+import { focusHeldRequests, unionHeld } from "./focusDimSignals";
 import type { ApprovalRequest, Context, ContextsTree, Layout, MiniEvent, Slot } from "@mini/types";
 import { UNDO_WINDOW_MS, getMotion, onMotion, setMotion, type MotionPref } from "@mini/kit";
 import { api, bootstrap, explain, HostError, hostUrl, invalidateCoreSettingsCache, req, shellToken, type BootstrapPayload, type HostStatus, type SessionInfo, type ShellApp } from "../api/client";
@@ -376,7 +377,8 @@ export function itemTitle(item: ViewItem): { app: string; title: string; icon: s
 export const islandEntries = computed<IslandEntry[]>(() => {
   const list = Object.values(islands.value);
   // Quiet hour (labs.quiet) holds requests that can wait: still pending, just not raised here until the hour ends.
-  const held = quietHeldRequests.value;
+  // Focus dims the world (labs.focusdim) shows the requests that arrive during a block only as a soft dot, never this banner.
+  const held = unionHeld(quietHeldRequests.value, focusHeldRequests.value);
   const r = requestEntry(pendingRequests.value, held.size ? new Set([...dismissedRequests.value, ...held]) : dismissedRequests.value);
   return r ? [...list, r] : list;
 });
@@ -451,8 +453,11 @@ tapFrameMessages((ctx, msg) => {
  *  new toast (it is not shown, and goes into the hour's account); `missed` returns true when it took a toast that would have
  *  collected in the tide line. With no gate set (the lab off, no hour running) nothing changes. */
 export interface ToastGate { notice(item: ToastItem): boolean; missed(item: TideItem): boolean }
-let toastGate: ToastGate | null = null;
-export function setToastGate(g: ToastGate | null): void { toastGate = g; }
+// One gate per owner (Quiet hour, Focus dims the world): the first that takes a notice keeps it, so it is never held twice.
+const toastGates = new Map<string, ToastGate>();
+export function setToastGate(g: ToastGate | null, owner = "quiet"): void { if (g) toastGates.set(owner, g); else toastGates.delete(owner); }
+const gateNotice = (item: ToastItem): boolean => { for (const g of toastGates.values()) if (g.notice(item)) return true; return false; };
+const gateMissed = (item: TideItem): boolean => { for (const g of toastGates.values()) if (g.missed(item)) return true; return false; };
 export function toast(text: string, o: { action?: string; onAction?: () => void; icon?: string; ttl?: number; actionFor?: number; alsoOnPage?: boolean; from?: string; private?: boolean; source?: NoticeSource; undo?: boolean } = {}): number {
   const id = ++toastSeq;
   const ttl = o.ttl ?? (o.action ? 7000 : 4500);
@@ -465,7 +470,7 @@ export function toast(text: string, o: { action?: string; onAction?: () => void;
   const note = bridgeToast;
   if (o.source) item.source = o.source;
   else if (note && o.from && note.text === text) { item.source = note.source; bridgeToast = null; }
-  if (toastGate?.notice(item)) return id;
+  if (gateNotice(item)) return id;
   raisedAttention.set(id, attentionMs());
   // Its action's own window starts now (the tide line offers what is left of it if the toast is missed).
   if (o.action && o.onAction) actionWindows.set(id, actionWindow(item, item.at!));
@@ -578,7 +583,7 @@ export function toastTimedOut(id: number): void {
       if (!tideActionLeft(item, now)) { delete item.onAction; delete item.window; item.actionEndedAt = now; }
     }
   }
-  if (toastGate?.missed(item)) return;
+  if (gateMissed(item)) return;
   tide.value = trimTide([...tide.peek(), item]);
 }
 /** At most TIDE_MAX, the oldest that are not kept going first. */

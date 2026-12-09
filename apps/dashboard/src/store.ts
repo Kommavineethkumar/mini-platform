@@ -325,6 +325,17 @@ export class Store {
     return id;
   }
   remove(id: string): void { this.edit((d) => dropUnusedCustoms(removeInstance(d, id))); }
+  /** Put a removed tile back at its old place (an Undo); a widget of your own comes back with its definition. False when it can't. */
+  restore(inst: Instance, index: number, custom?: CustomWidget): boolean {
+    const d = this.doc.value;
+    if (!d || this.fixed.value || d.items.length >= MAX_ITEMS) return false;
+    if (d.items.some((i) => i.id === inst.id)) return true;
+    this.focusId = inst.id;
+    this.edit((x) => addInstance(custom ? upsertCustom(x, custom) : x, inst, Math.max(0, Math.min(index, x.items.length))));
+    return true;
+  }
+  /** Dashboard that writes itself (labs.dashwrite): told when the person presses something in a tile. Set by main.tsx. */
+  writer: { press(id: string): void } | null = null;
   reorder(ids: string[]): void { this.edit((d) => setOrder(d, ids)); }
   resize(id: string, size: Size): void { this.edit((d) => setSize(d, id, size)); }
   setSettings(id: string, input: Record<string, unknown> | undefined): void { this.edit((d) => setInput(d, id, input)); }

@@ -15,6 +15,7 @@ const cases={
   channel: ['src/messages-ui.test.ts','real disposable Portal','MINI_CHANNEL_PORTAL_FIXTURE'],
   'snapshot-delete': ['src/packet-history-ui.test.ts','revoke one exact snapshot on a disposable Portal','MINI_SNAPSHOT_DELETE_FIXTURE'],
   'agent-answer-read': ['src/packet-history-ui.test.ts','reads only the exact project Agent answer fixture','MINI_AGENT_ANSWER_READ_FIXTURE'],
+  'teamboard-snapshot': ['test/snapshot-portal.test.tsx','shares one reviewed board snapshot','MINI_TEAMBOARD_SNAPSHOT_FIXTURE','apps/teamboard'],
 };
 assert(Object.hasOwn(cases,scenario));
 assert.equal(createHash('sha256').update(await readFile(bin)).digest('hex'),'1011be63f6f5fbe2a0b604ce05b14a6b41749751f9ae9c16d614525a6dad3272');
@@ -57,9 +58,10 @@ try {
   const peer=await member('Teammate',workspace);
   const control=await member('Control',elsewhere);
   stage='rendered '+scenario+' checks';
-  const [file,pattern,key]=cases[scenario];
-  const test=spawn(resolve(bun),['run','test',file,'-t',pattern],{cwd:resolve('apps/portal'),stdio:'inherit',env:{
+  const [file,pattern,key,workdir="apps/portal"]=cases[scenario];
+  const test=spawn(resolve(bun),['run','test',file,'-t',pattern],{cwd:resolve(workdir),stdio:'inherit',env:{
     ...env,[key]:JSON.stringify({base:base+'/portal/v1',org,workspace,project,author,peer,control}),
+    ...(scenario === 'teamboard-snapshot' ? { MINI_TEAMBOARD_READER_BUN: resolve(bun) } : {}),
   }});
   const [status]=await once(test,'exit');
   assert.equal(status,0);

@@ -21,6 +21,8 @@ import { sidebarLayout } from "../state/sidebar";
 import { emptyLayout } from "../state/layout";
 import { themePackPref } from "../state/themePack";
 import { must } from "../testSupport";
+import { labMaterials } from "../state/labSignals";
+import { resetMaterialsForTests } from "../state/materialsStore";
 
 vi.mock("./sidebar/commands", () => ({ sidebarCommand: vi.fn() }));
 vi.mock("./Panes", () => ({ Panes: () => null, isInteracting: () => false, ViewBody: () => null, PaneHeader: () => null, dropHoverSignal: { value: null } }));
@@ -320,5 +322,24 @@ describe("never open with the command palette (D-30)", () => {
     expect(onClose).not.toHaveBeenCalled();
     expect(document.querySelector('[aria-label="Inbox"]')).not.toBeNull();
     act(() => render(null, host)); host.remove();
+  });
+});
+
+describe("Materials, not themes (labs.materials)", () => {
+  afterEach(() => { labMaterials.value = false; resetMaterialsForTests(); document.documentElement.removeAttribute("data-chrome-material"); });
+
+  it("the Material tray shows only with the lab on, right after Looks, and a press dresses the window", async () => {
+    await open();
+    const qs = () => panel() ?? document.createElement("div");
+    expect(panel()).not.toBeNull();
+    expect(qs().querySelector('[aria-label="Material"]')).toBeNull();
+    act(() => { labMaterials.value = true; });
+    const heads = [...qs().querySelectorAll(".qs-h")].map((x) => x.textContent);
+    expect(heads.slice(0, 3)).toEqual(["Looks", "Material", "Theme"]);
+    const linen = qs().querySelector<HTMLButtonElement>('[aria-label="Material"] [aria-label="Linen"]');
+    expect(linen).not.toBeNull();
+    act(() => linen?.click());
+    expect(document.documentElement.getAttribute("data-chrome-material")).toBe("linen");
+    expect(panel()).not.toBeNull(); // the panel stays open: the whole window is the preview
   });
 });

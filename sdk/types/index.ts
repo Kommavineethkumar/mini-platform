@@ -22,7 +22,7 @@ import type { BackgroundBlock } from "./background";
 export * from "./background";
 export * from "./eventsAllowlist";
 import type { AudienceContext, WidgetPrivacy } from "./redaction";
-import type { SuggestionCard, SuggestionOp } from "./suggestions";
+import type { DashWriteHint, SuggestionCard, SuggestionOp } from "./suggestions";
 export * from "./redaction";
 export * from "./sidebarPrivacy"; // privacy of sidebar rows (AK9 gap, phase 3)
 export * from "./suggestions"; // widget suggestions (AK10)
@@ -747,6 +747,11 @@ export type BridgeMessage =
   | { mini: 1; type: "suggestions"; cards: SuggestionCard[] }
   | { mini: 1; type: "suggestion.act"; card: string; op: SuggestionOp }
   | { mini: 1; type: "suggestions.watch"; visible: boolean }
+  // Dashboard that writes itself (labs.dashwrite): shell → the Dashboard `dashwrite {on, hints}` (what Mini noticed on this device, per
+  // app: a because line and its evidence; `on` false while the lab is off or suggestions are blocked), and the Dashboard → shell
+  // `dashwrite.clear` (the person pressed "Forget what it noticed": the shell deletes its record of app opens).
+  | { mini: 1; type: "dashwrite"; on: boolean; hints: DashWriteHint[] }
+  | { mini: 1; type: "dashwrite.clear" }
   // The Dashboard's widget catalog: shell → the Dashboard `widgets.library {widgets}` (the Library's widgets: names, sizes, placements,
   // static previews), the Dashboard → shell `widget.place {target: "sidebar" | "gallery", app, widget, size}`.
   | { mini: 1; type: "widgets.library"; widgets: Record<string, unknown>[] }

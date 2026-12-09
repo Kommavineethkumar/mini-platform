@@ -1,6 +1,6 @@
 // The Look panel (docs/design/quick-style/DESIGN.md): ⌘⇧L (Ctrl+Shift+L) anywhere in Mini opens a glass HUD under the top band's
 // right side (a bottom sheet in a narrow window) with live controls for the whole of Mini: Looks (named bundles), theme,
-// accent, density, text size, motion, a strip of switches, the sidebar, the pane arrangement and saved layouts, and a footer
+// accent, density, text size, (with the Materials lab) a tray of material swatches, motion, a strip of switches, the sidebar, the pane arrangement and saved layouts, and a footer
 // to the layout editor and Settings. Every control writes the same signal Settings › Appearance does; nothing waits for Apply.
 //
 // It is shell chrome: drawn in the kit's overlay root (never inside a layout-editor region, untouched by layout overrides),
@@ -37,6 +37,8 @@ import { announce } from "../state/announce";
 import { switchTheme } from "../state/themeWipeShell";
 import { AutoLookSection } from "./AutoLook";
 import { ThisAppSection } from "./ThisAppLook";
+import { MaterialSection } from "./MaterialTray";
+import { labMaterials } from "../state/labSignals";
 
 const THEMES: { value: ThemePref; label: string }[] = [{ value: "light", label: "Light" }, { value: "dark", label: "Dark" }, { value: "system", label: "System" }];
 const TINTS: { value: SidebarTint; label: string; color: string }[] = [
@@ -265,6 +267,8 @@ export function QuickStylePanel() {
         </div>
         <div class="qs-body" ref={body}>
           <LooksRow />
+
+          {labMaterials.value && <MaterialSection />}
 
           <Section title="Theme" id="theme">
             <RadioRow<ThemePref> class="qs-theme" label="Theme" value={themePref.value} items={THEMES} onChange={switchTheme}
