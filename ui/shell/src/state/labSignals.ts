@@ -39,3 +39,5 @@ export const labGlance = signal(false);
 export const labGlide = signal(false);
 export const labAgentIds = signal(false);
 export const labReel = signal(false);
+/** Ambient rim (labs.rim): a soft light on the edge of the pane where something is happening. */
+export const labRim = signal(false);
