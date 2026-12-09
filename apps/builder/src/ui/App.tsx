@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Chip, EmptyPanel, Icon, Kbd, ListRow, Segmented } from "@mini/kit";
+import { Banner, Button, Chip, EmptyPanel, Icon, Kbd, ListRow, Segmented } from "@mini/kit";
 import { blueprint } from "../core/blueprints";
 import { manifestJson } from "../core/generate";
 import { toggleSurface } from "../core/edit";
@@ -15,6 +15,7 @@ import { Problems } from "./Problems";
 import { ReadinessCard } from "./Readiness";
 import { DraftBar, type Ask } from "./DraftBar";
 import { readiness } from "../core/readiness";
+import { setupTalkOn } from "../core/setupTalk";
 import type { FsApi, FsState } from "./Ship";
 
 /** The Builder's tools, in the order of the side nav. */
@@ -28,6 +29,7 @@ const loadCompose = () => import("./Compose");
 const loadCodeEditor = () => import("./CodeEditor");
 const loadPreviewPane = () => import("./PreviewPane");
 const loadShip = () => import("./Ship");
+const loadSetupTalk = () => import("./SetupTalk");
 /** Builder has no installed state to read; a project in the Builder is always a draft. */
 const DRAFT_STATUS = "Draft";
 
@@ -91,6 +93,10 @@ export interface Host {
   workshop?: WorkshopStore;
   /** Lazy loader for the workshop store so initial boot doesn't block on or bundle Workshop. */
   loadWorkshop?: () => Promise<WorkshopStore>;
+  /** Builder's own settings (its Labs switches), as they are now. Absent outside Mini, where every lab is off. */
+  settings?: () => Record<string, unknown> | null | undefined;
+  /** Called whenever Builder's settings change. */
+  onSettings?: (f: (s: Record<string, unknown>) => void) => void;
 }
 
 /** The studio. It is alive from the first frame: a blueprint is already open, the preview is running, and nothing waits on a permission. */
@@ -114,6 +120,11 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
   // ⌘S: keep the draft now (not after the pause in typing) and rebuild the preview now. `saved` is the draft that was kept.
   const [saves, setSaves] = useState(0);
   const [saved, setSaved] = useState<Draft | null>(null);
+  // Labs: Set up by talking. Off unless the Builder setting `labsSetupTalk` is on.
+  const [talkLab, setTalkLab] = useState(() => { try { return setupTalkOn(host.settings?.()); } catch { return false; } });
+  const [talking, setTalking] = useState(false);
+  const [talked, setTalked] = useState(false);
+  useEffect(() => { host.onSettings?.((s) => { const on = setupTalkOn(s); setTalkLab(on); if (!on) setTalking(false); }); }, []);
 
   useEffect(() => { host.onTheme(setTheme); host.fsState.then(setFsState); }, []);
   useEffect(() => {
@@ -186,6 +197,7 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
   const codeMod = useLazy(loadCodeEditor, showCode && lens === "build");
   const previewMod = useLazy(loadPreviewPane, showPreview);
   const shipMod = useLazy(loadShip, showShip);
+  const talkMod = useLazy(loadSetupTalk, talkLab && talking);
 
   // Validation, readiness and the manifest each rebuild the manifest and scaffold. A burst of typing runs them twice (its first key
   // and once after it), not per key. A fix, or another project or blueprint, is checked at once so no stale fix is offered.
@@ -216,6 +228,11 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
     update(next);
     setFile(next.surfaces.includes("main") ? "view" : "worker");
     return true;
+  };
+  const createTalked = async (next: Draft, base: Draft): Promise<boolean> => {
+    const ok = await applyDrafted(next, base);
+    if (ok) { setTalking(false); setTalked(true); setPane("compose"); }
+    return ok;
   };
   const pick = async (id: string) => {
     if (id === draft.blueprint) return;
@@ -281,7 +298,18 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
           </div>
         </header>
         <div class="bd-body">
-          <DraftBar draft={draft} ask={host.ask ?? null} onApply={applyDrafted} />
+          {talkLab && talking
+            ? (talkMod
+              ? <talkMod.SetupTalk draft={draft} ask={host.ask ?? null} onCreate={createTalked} onClose={() => setTalking(false)} />
+              : <p class="muted pad" role="status">Loading…</p>)
+            : <DraftBar draft={draft} ask={host.ask ?? null} onApply={applyDrafted}
+                extra={talkLab ? <button type="button" class="btn" onClick={() => { setTalked(false); setTalking(true); }}>Set up by talking</button> : undefined} />}
+          {talked && pane === "compose" && !talking && (
+            <Banner class="note" tone="info" role="note" title="Set up in the conversation"
+              action={<Button size="sm" onClick={() => setTalked(false)}>Looks right</Button>}>
+              The blueprint, the name, where it shows up and what it may use come from what you said. Check them here and change anything before you publish.
+            </Banner>
+          )}
           {!storage.durable && (
             <p class="strip" role="status">
               {storage.error

@@ -60,7 +60,7 @@ export function nsFromName(name: string, fallback: string): string {
   return w ?? fallback;
 }
 
-function widgetTitlesFor(bp: string, name: string): Record<string, string> {
+export function widgetTitlesFor(bp: string, name: string): Record<string, string> {
   if (bp === "live") return { open: `${name}: open`.slice(0, 60), done: `${name}: done`.slice(0, 60) };
   if (bp === "focus") return { today: `${name} today`.slice(0, 60) };
   return {};
