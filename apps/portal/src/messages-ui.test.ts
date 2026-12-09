@@ -21,6 +21,7 @@ const world = vi.hoisted(() => ({
   target: null as unknown,
   sendResult: null as null | ((body: any) => unknown),
   listError: null as null | Error,
+  readMark: null as (() => Promise<void>) | null,
 }));
 
 vi.mock("./portal", async (orig) => ({
@@ -66,7 +67,7 @@ vi.mock("./host", async (orig) => {
           return stored;
         },
         subscribe(type: string, cb: Listener) { if (type === "message") handle.subs.add(cb); return () => handle.subs.delete(cb); },
-        async markRead(o: any) { call("markRead", id, o); },
+        async markRead(o: any) { call("markRead", id, o); await world.readMark?.(); },
         async members(o: any) {
           call("members", id, o);
           const c = convOf(id);
@@ -100,7 +101,7 @@ const me = "user:amy" as Address;
 const stored = (conversation: string, seq: number, o: Partial<Message> = {}): Message => ({ id: `${conversation}-m${seq}`, conversation, seq, from: "user:bea" as Address, body: `message ${seq}`, mentions: [], hops: 0, at: Date.UTC(2026, 10, 19, 9, 0, seq), ...o } as Message);
 
 function reset() {
-  world.calls.length = 0; world.handles.length = 0; world.listeners.clear(); world.outside = false; world.target = null; world.sendResult = null; world.listError = null;
+  world.calls.length = 0; world.handles.length = 0; world.listeners.clear(); world.outside = false; world.target = null; world.sendResult = null; world.listError = null; world.readMark = null;
   world.convs = [
     { id: "c1", org: "org1", kind: "channel", title: "design", scope: { kind: "workspace", id: "ws1" }, members: ["user:amy", "user:bea", "user:cal", "bot:bea/scout"], createdBy: "amy", createdAt: 1, head: 60, lastAt: 3000, mine: [{ address: me, readSeq: 57, unread: 3 }], unread: 3 },
     { id: "c2", org: "org1", kind: "dm", scope: { kind: "org", id: "org1" }, members: ["user:amy", "user:bea"], createdBy: "bea", createdAt: 1, head: 1, lastAt: 2000, mine: [{ address: me, readSeq: 1, unread: 0 }], unread: 0 },
@@ -221,6 +222,30 @@ describe("a thread", () => {
     expect(world.calls).toContainEqual(["markRead", "c1", { seq: 60 }]);
     expect(rowFor(/^Channel: design/).getAttribute("aria-label")).not.toContain("unread");
     expect(root.querySelector('[role="log"]')?.getAttribute("aria-label")).toBe("Messages in design");
+  });
+
+  it("keeps unread until Portal acknowledges the read mark and retries only deliberately", async () => {
+    let refuse!: () => void;
+    const held = new Promise<void>((_, reject) => { refuse = () => reject(new Error("Fixture read mark unavailable")); });
+    void held.catch(() => {});
+    world.readMark = () => held;
+    await mount();
+    await open(/^Channel: design/);
+    const row = () => rowFor(/^Channel: design/);
+    const marks = () => world.calls.filter(([call]) => call === "markRead");
+    expect(marks()).toEqual([["markRead", "c1", { seq: 60 }]]);
+    expect(row().getAttribute("aria-label")).toContain("3 unread");
+    await act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    expect(marks()).toHaveLength(1);
+    await act(() => refuse());
+    await vi.waitFor(() => expect(root.textContent).toContain("Portal did not mark this conversation as read."));
+    await act(() => { document.dispatchEvent(new Event("visibilitychange")); });
+    expect(marks()).toHaveLength(1);
+    expect(row().getAttribute("aria-label")).toContain("3 unread");
+    world.readMark = async () => {};
+    await act(() => { const retry = button(/^Retry read mark$/); retry.click(); retry.click(); });
+    await vi.waitFor(() => expect(row().getAttribute("aria-label")).not.toContain("unread"));
+    expect(marks()).toEqual([["markRead", "c1", { seq: 60 }], ["markRead", "c1", { seq: 60 }]]);
   });
 
   it("pages back to the start of the thread", async () => {

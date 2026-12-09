@@ -349,19 +349,37 @@ function Thread({ id, summary, msgs, me, names, learn, directory, focus, onFocus
   const onScroll = () => { const el = log.current; if (el) stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; };
 
   const member = !!conv && canWrite(conv, me);
-  // Read on view: while the thread is shown, the reader's own mark follows the newest message.
   const latest = latestSeq(items);
+  const readFlight = useRef<ConversationHandle | null>(null);
+  const readRefused = useRef<ConversationHandle | null>(null);
+  const [readMarkFailed, setReadMarkFailed] = useState(false);
+  const mark = async (retry = false) => {
+    const h = handle.current;
+    if (!h || !member || status !== "ready" || latest <= readSeq || document.visibilityState === "hidden"
+      || readFlight.current === h || (!retry && readRefused.current === h)) return;
+    const seq = latest;
+    readFlight.current = h;
+    setReadMarkFailed(false);
+    try {
+      await h.markRead({ seq });
+      if (handle.current !== h) return;
+      readRefused.current = null;
+      setReadSeq(current => Math.max(seq, current));
+      onRead(id, seq);
+    } catch {
+      if (handle.current === h) {
+        readRefused.current = h;
+        setReadMarkFailed(true);
+      }
+    } finally {
+      if (readFlight.current === h) readFlight.current = null;
+    }
+  };
   useEffect(() => {
-    const mark = () => {
-      const h = handle.current;
-      if (!h || !member || status !== "ready" || latest <= readSeq || document.visibilityState === "hidden") return;
-      setReadSeq(latest);
-      onRead(id, latest);
-      h.markRead({ seq: latest }).catch(() => { /* the next view marks it again */ });
-    };
-    mark();
-    document.addEventListener("visibilitychange", mark);
-    return () => document.removeEventListener("visibilitychange", mark);
+    const visible = () => { void mark(); };
+    visible();
+    document.addEventListener("visibilitychange", visible);
+    return () => document.removeEventListener("visibilitychange", visible);
   }, [latest, readSeq, member, status]);
 
   const send = async (body: string, subject?: string) => {
@@ -402,6 +420,7 @@ function Thread({ id, summary, msgs, me, names, learn, directory, focus, onFocus
           {items.map((m) => <Row key={rowKey(m)} m={m} conversationId={id} me={me} names={names} kind={kind} failed={m.pending ? failed[m.clientId] : undefined} highlight={!m.pending && m.id === highlight} onDm={onDm} />)}
         </ol>
       </div>
+      {status === "ready" && member && readMarkFailed && <div class="msg-note" role="status">Portal did not mark this conversation as read. <Button size="sm" onClick={() => void mark(true)}>Retry read mark</Button></div>}
       {status === "ready" && conv && (member
         ? <Composer key={id} kind={conv.kind} subject={conv.kind === "mail" ? title : undefined} people={people} onSend={send} />
         : <p class="msg-note msg-readonly" role="note">{bots.length ? `You read this through ${bots.join(", ")}; it answers from the Agent. ` : ""}You are not a member, so you cannot write here.</p>)}
