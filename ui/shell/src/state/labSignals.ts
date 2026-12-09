@@ -95,3 +95,5 @@ export const labGrow = signal(false);
 export const labRecdo = signal(false);
 /** Change it by pointing, in place (labs.pointlive): an app's plain choice changes right in the pointing panel, with Undo. */
 export const labPointLive = signal(false);
+/** Recent answers in the bar (labs.baranswers): an action's answer, run from the bar, stays under that app's commands for a while, in memory only. */
+export const labBarAnswers = signal(false);
