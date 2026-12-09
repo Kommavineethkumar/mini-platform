@@ -2,13 +2,14 @@
 // (reviewed in the shell's dialog over this pane, without losing your place). The shell does the answering: see askBridge.
 import { ApprovalCard, Button, Icon, LinkButton, Pill, Spinner, type ApprovalCell, type ApprovalKind, type ApprovalRisk, type ApprovalUndoState } from "@mini/kit";
 import type { JSX } from "preact";
-import { useState } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
 import type { AskQuestionPart, RiskClass, Step } from "../core/types";
 import { ANSWER_TEXT_MAX, answerQuestion, inShell, reviewRequest, type QuestionReply } from "./askBridge";
 import { openRequests, reviewFor, sendReviewToEditor, type ReviewSent } from "./common";
 import type { Controller } from "./controller";
 import { DiffView } from "./DiffView";
 import { StainValues } from "./StainValues";
+import { fetchThreadCard, type HostReader, type ThreadCard } from "./threadCard";
 
 function expiresIn(at?: number): string {
   if (!at) return "";
@@ -48,11 +49,14 @@ const RISK_KIND: Record<RiskClass, ApprovalKind> = {
 const RISK_LEVEL: Record<RiskClass, ApprovalRisk> = {
   read: "low", write_local: "low", write_external: "medium", send_publish: "medium", destructive: "high", credential: "high",
 };
-/** The Undo cell, only for classes whose meaning settles it; the rest leave the cell out. */
+/**
+ * The Undo cell while the host's card is not there (a legacy request, or before it is read): "Read only" for a read, and
+ * otherwise "Can't be undone", because an Undo nobody stated is never shown as better than no (TRUST-SPEC 5.7, rule 9).
+ */
 const RISK_UNDO: Partial<Record<RiskClass, { state: ApprovalUndoState; text: string }>> = {
-  read: { state: "readonly", text: "Nothing to undo: it only reads." },
-  destructive: { state: "partly", text: "It may not be possible to undo." },
+  read: { state: "readonly", text: "Read only" },
 };
+const NO_UNDO = { state: "no" as const, text: "Can't be undone" };
 
 export function RiskPill({ risk }: { risk?: RiskClass }) {
   const r = risk ? RISK[risk] : undefined;
@@ -80,14 +84,33 @@ function inputPreview(input: unknown): string {
   }).join("\n") + (rows.length > 8 ? `\n… ${rows.length - 8} more` : "");
 }
 
-/** A request to allow an action: what it is, how risky, what it would do, and Review (the shell decides, never this pane). */
+/**
+ * The host's card for a waiting request, read once per request (`threadCard.ts`). Undefined until it is read, and for a
+ * request that has none.
+ */
+function useThreadCard(c: Controller, requestId: string | undefined): ThreadCard | undefined {
+  const [card, setCard] = useState<{ id?: string; card?: ThreadCard }>({});
+  const host = (c as Partial<Controller>).mini as HostReader | undefined;
+  useEffect(() => {
+    let live = true;
+    void fetchThreadCard(host, requestId).then((got) => { if (live) setCard({ id: requestId, card: got }); });
+    return () => { live = false; };
+  }, [requestId]);
+  return card.id === requestId ? card.card : undefined;
+}
+
+/**
+ * A request to allow an action, in the thread's compact form (TRUST-SPEC 5.11): the title, who asks and the risk label, the
+ * What and Where lines and the Undo glyph, from the host's card when the request has one, then Review. The shell decides,
+ * never this pane: the only button is Review, which opens the shell's dialog over this pane (`request.review`).
+ */
 export function RequestCard({ step, c, runId }: { step: Step; c: Controller; runId?: string }) {
+  const card = useThreadCard(c, step.request);
   const [steering, setSteering] = useState(false);
   const [text, setText] = useState("");
   const [said, setSaid] = useState("");
   const what = step.title.split(" · ")[0].replace(/^./, (x) => x.toLowerCase());
   const preview = step.diff ? "" : inputPreview(step.input);
-  const risk = step.risk ? RISK[step.risk] : undefined;
   // "Review in Editor": the proposed change with where the request came from, shown read-only in the Editor.
   // One send at a time (a double click sends once); the Editor also shows a step id only once.
   const review = reviewFor(step, runId, c.state?.conv, (c as Partial<Controller>).mini?.context);
@@ -132,25 +155,30 @@ export function RequestCard({ step, c, runId }: { step: Step; c: Controller; run
       setSaid(`The run was stopped, but the rule could not be saved: ${e instanceof Error ? e.message : String(e)}`);
     }
   };
-  // The four cells carry only what the request already says; a cell without data is left out, never guessed.
+  // Without the host's card the cells carry only what the step already says; a cell without data is left out, never guessed.
   const hint = inputHint(step.input);
   const app = step.action && step.kind === "tool" ? step.action.split(".")[0] : undefined;
   const place = review?.path ?? step.diff?.path;
   const where: ApprovalCell | undefined = place ? (app ? { text: place, sub: app } : place) : app;
-  const undo = step.risk ? RISK_UNDO[step.risk] : undefined;
+  const undo = (step.risk ? RISK_UNDO[step.risk] : undefined) ?? NO_UNDO;
   const expires = expiresIn(step.requestExpiresAt);
+  const riskClass = card?.riskClass ?? step.risk;
+  const title = card?.title ?? step.title.split(" · ")[0];
   return (
-    <ApprovalCard class="req req-card" who="agent" source="Agent" title={`Allow ${what}?`}
-      kind={step.risk ? RISK_KIND[step.risk] : undefined} risk={step.risk ? RISK_LEVEL[step.risk] : undefined} riskLabel={risk?.label}
-      because={risk ? `Because it ${risk.because}.` : undefined}
-      what={hint ? { text: step.title, sub: hint } : step.title} where={where} undo={undo?.text} undoState={undo?.state}
-      expires={expires || undefined} expiresAt={step.requestExpiresAt ? new Date(step.requestExpiresAt).toISOString() : undefined}
-      decisions={[]} onDecide={() => undefined} onReview={() => reviewRequest(c, step.request)} reviewLabel="Review"
-      note="Mini asked you in Requests and the island. You allow or deny it in the review."
-      actions={canSteer && !said ? <>
-        <Button size="sm" kind="ghost" expanded={steering} onClick={() => setSteering(!steering)}>Deny & steer…</Button>
-        {canBlock && <Button size="sm" kind="ghost" label={`Block ${what} for the rest of this chat`} onClick={() => void block()}>Block in this chat</Button>}
-      </> : undefined}>
+    <div class="req-thread req-card">
+      <ApprovalCard class="req" variant="compact" who="agent" source="Agent" title={title}
+        kind={card?.kind ?? (step.risk ? RISK_KIND[step.risk] : undefined)} risk={card?.risk ?? (step.risk ? RISK_LEVEL[step.risk] : undefined)}
+        riskLabel={riskClass ? RISK[riskClass].label : undefined}
+        what={card ? card.what.text : hint ? { text: step.title, sub: hint } : step.title} where={card ? card.where.text : where}
+        undo={card ? card.undo.text : undo.text} undoState={card ? card.undo.state : undo.state}
+        expires={expires || undefined} expiresAt={step.requestExpiresAt ? new Date(step.requestExpiresAt).toISOString() : undefined}
+        attrs={{ "data-card": card ? "host" : "step" }}
+        decisions={[]} onDecide={() => undefined} onReview={() => reviewRequest(c, step.request)} reviewLabel="Review"
+        note="Mini asked you in Requests and the island. You allow or deny it in the review."
+        actions={canSteer && !said ? <>
+          <Button size="sm" kind="ghost" expanded={steering} onClick={() => setSteering(!steering)}>Deny & steer…</Button>
+          {canBlock && <Button size="sm" kind="ghost" label={`Block ${what} for the rest of this chat`} onClick={() => void block()}>Block in this chat</Button>}
+        </> : undefined} />
       {step.diff && <DiffView diff={step.diff} collapsedLines={12} />}
       <StainValues step={step} c={c} runId={runId} />
       {review && (
@@ -174,7 +202,7 @@ export function RequestCard({ step, c, runId }: { step: Step; c: Controller; run
         </form>
       )}
       {said && <div role="status" class="muted ask-note">{said}</div>}
-    </ApprovalCard>
+    </div>
   );
 }
 

@@ -13,7 +13,8 @@ import { wireIsland } from "./islandWire";
 import { menubarPrefs, placedInMenubar, wireMenubarPrefs } from "./menubarPrefs";
 import { dnd } from "./proactive";
 import { statusView, wireStatus } from "./status";
-import { appById, islandEntries, pendingRequests } from "./store";
+import { appById, islandEntries, pendingRequests, reviewRequestId } from "./store";
+import type { OfferId } from "./trustModel";
 import { pressTopbarAction } from "./topbarActions";
 import { audienceFilter } from "./widgetAudience";
 import { unwatchWidgets, watchWidgets, widgetStates, wireWidgets } from "./widgets";
@@ -21,6 +22,9 @@ import { instanceKey, topbarChip } from "./widgetsModel";
 
 /** Set when the popover's "Customize…" was pressed; the main window opens the dialog and clears it. */
 export const menubarCustomizeOpen = signal(false);
+
+/** What the host left after refusing a decision made in the popover or the island, by request id (glanceModel `refused`). */
+export const glanceRefused = signal<Readonly<Record<string, readonly OfferId[]>>>({});
 
 const WIDGET_HOLDER = "menubar";
 const nameOf = (appId: string) => appById.value.get(appId)?.manifest.name ?? appId;
@@ -51,7 +55,7 @@ export const glanceNow = computed(() => {
     .map((s) => ({ appId: s.appId, icon: s.icon, text: s.text, tint: s.tint, progress: s.progress }));
   return buildGlance({
     audience: glanceAudience.value, requests: pendingRequests.value, activities, status,
-    widgets: glanceWidgets.value, actions: placed.value.actions, nameOf,
+    widgets: glanceWidgets.value, actions: placed.value.actions, nameOf, refused: glanceRefused.value,
   });
 });
 
@@ -60,11 +64,18 @@ function open(target: GlanceTarget) {
   if (target === "mini") return;
   if (target === "requests") routeEnv.openRequests();
   else if (target === "customize") menubarCustomizeOpen.value = true;
+  else if ("request" in target) reviewRequestId.value = target.request;
   else routeEnv.openApp(target.appId);
 }
 
 export const glanceEnv: GlanceEnv = {
-  async decide(id, decision) { await api.decide(id, decision === "allow" ? "allow_once" : "deny", undefined, undefined, undefined, "menubar"); },
+  // Only Allow once or Don't allow, sent via the surface the person pressed it on (TRUST-SPEC 5.11, safety rule 7).
+  async decide(id, decision, via) { await api.decide(id, decision === "allow" ? "allow_once" : "deny", undefined, undefined, undefined, via); },
+  refused(id, keep) {
+    // Kept only for requests still waiting, so the map never outgrows the list.
+    const waiting = new Set(pendingRequests.peek().map((r) => r.id));
+    glanceRefused.value = { ...Object.fromEntries(Object.entries(glanceRefused.peek()).filter(([k]) => waiting.has(k))), [id]: keep };
+  },
   routeActivity: (key, action) => routeAct(routeEnv, "action", key, action, activityState.value, islandEntries.value, audienceContext.peek()) === "ok" ? "ok" : "ignored",
   async invokeAction(appId, id) {
     const a = appById.value.get(appId)?.manifest.topbar?.actions?.find((x) => x.id === id);
@@ -93,7 +104,7 @@ export function wireGlance(): void {
   effect(() => { publisher.offer(glanceNow.value); });
   setGlanceResendHandler(() => publisher.resend());
   setGlanceDispatchHandler((msg) => {
-    void performGlanceAct(glanceNow.peek(), msg.act, glanceEnv).then((r) => postGlanceResult(msg.from, msg.id, r.ok, r.message));
+    void performGlanceAct(glanceNow.peek(), msg.act, glanceEnv, msg.from).then((r) => postGlanceResult(msg.from, msg.id, r.ok, r.message));
   });
 }
 

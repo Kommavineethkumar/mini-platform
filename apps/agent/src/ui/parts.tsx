@@ -511,7 +511,7 @@ export function StepsBlock({ steps, groups, run, c, compact }: { steps: Step[]; 
   const live = steps.some((s) => s.status === "running" || s.status === "waiting");
   const marks = useTrustMarks(c.mini?.activity, run.id, steps);
   return (
-    <div class="steps" role="group" aria-label={`${steps.length} steps`}>
+    <div class="steps" role="group" aria-label={`${steps.length} step${steps.length === 1 ? "" : "s"}`}>
       {!compact && (
         <div class="steps-head" style={open ? undefined : { paddingBottom: 0 }}>
           <button type="button" class="steps-toggle" aria-expanded={open} style={headToggle} onClick={() => setChosen(!open)}>

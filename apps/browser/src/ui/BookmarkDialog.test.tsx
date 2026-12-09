@@ -83,3 +83,19 @@ it("keeps the reviewed name and folder if a bookmark save cannot be confirmed", 
     await act(async () => { reject(new Error("Fixture cleanup")); });
   }
 });
+
+it("saves the live name and exact folder when input and Save happen before repaint", async () => {
+  const onSave = vi.fn();
+  await act(() => { render(h(BookmarkDialog, { title: "Docs", folders, onSave, onClose: vi.fn() }), root); });
+  const input = root.querySelector("input")!;
+  const select = root.querySelector("select")!;
+  const save = [...root.querySelectorAll("button")].find(b => b.textContent === "Save")!;
+  await act(() => {
+    input.value = "Latest title";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    select.value = "f1";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    save.click();
+  });
+  expect(onSave).toHaveBeenCalledExactlyOnceWith({ title: "Latest title", folder: "f1" });
+});
