@@ -7,7 +7,7 @@ const NEW = "/assets/index-NEWHASH.js";
 
 function deps(o: Partial<RecoveryDeps> & { served?: string | null } = {}): RecoveryDeps & { mem: Map<string, string>; reload: ReturnType<typeof vi.fn> } {
   const mem = new Map<string, string>();
-  let t = 1_000_000;
+  const t = 1_000_000;
   const served = "served" in o ? o.served : page(NEW);
   return {
     currentEntry: () => OLD,

@@ -25,7 +25,7 @@
   try {
     var id = JSON.parse(localStorage.getItem("mini.themePack") || "null");
     if (typeof id === "string" && !/[?&]preview=/.test(location.search)) {
-      var p = ({}).hasOwnProperty.call(BOOT_PACKS, id) ? BOOT_PACKS[id] : null;
+      var p = Object.hasOwn(BOOT_PACKS, id) ? BOOT_PACKS[id] : null;
       if (!p) { var c = JSON.parse(localStorage.getItem("mini.packBoot") || "null"); if (c && c.id === id && typeof c.css === "string") p = c; }
       if (p) {
         var st = document.createElement("style"); st.id = "mini-theme-pack"; st.textContent = p.css; document.head.appendChild(st);
@@ -54,7 +54,7 @@
   // sidebar and desktop marks are the ones Frame.tsx puts on the shell. Not for a preview, the palette, the menu bar popover
   // or the notch island: those windows are drawn otherwise.
   if (!/[?&](preview|palette|menubar|island)=/.test(location.search)) {
-    var flag = function (key) { try { return JSON.parse(localStorage.getItem(key) || "false") === true; } catch (e) { return false; } };
+    var flag = (key) => { try { return JSON.parse(localStorage.getItem(key) || "false") === true; } catch (e) { return false; } };
     var de = document.documentElement, desk = de.classList.contains("mini-desktop");
     var bs = document.createElement("div");
     bs.className = "shell" + (flag("mini.sidebarHidden") ? " nosb" : flag("mini.sidebarCollapsed") ? " rail" : "") + (desk ? " desktop" + (de.classList.contains("mini-macos") ? " traffic" : "") : "");

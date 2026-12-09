@@ -33,7 +33,7 @@ const CORE_ID = "core";
 export const isAppId = (v: unknown): v is string => typeof v === "string" && /^[a-z0-9.-]{3,100}$/.test(v) && v !== CORE_ID;
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 /** An app's own entry (never something inherited, like `constructor`, which is a valid id shape). */
-const ownLook = (looks: AppLooks, id: string): AppLook | undefined => (Object.prototype.hasOwnProperty.call(looks, id) ? looks[id] : undefined);
+const ownLook = (looks: AppLooks, id: string): AppLook | undefined => (Object.hasOwn(looks, id) ? looks[id] : undefined);
 
 /** One app's stored look: its valid fields only, or null when none is left. */
 export function parseAppLook(v: unknown): AppLook | null {

@@ -1,9 +1,9 @@
 // Mini UI kit — Preact components mirroring the canvas (F3 design system, F4 components and states).
 // Styles live in tokens.css; components only compose classes and token variables.
-import { ComponentChildren, JSX, RefObject } from "preact";
+import type { ComponentChildren, JSX, RefObject } from "preact";
 import { render } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { ICONS, IconName } from "./icons";
+import { ICONS, type IconName } from "./icons";
 import { useOverlayHold, useOverlayReady } from "./overlay";
 import { useExit } from "./exit";
 import { popups, type PopupReason } from "./popup";

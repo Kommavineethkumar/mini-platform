@@ -192,7 +192,7 @@ function ConfigForm({ app, cfg, scopeName, targetId, onSaved }: { app: AppWithSe
         {defs.map((def, i) => {
           const src = sourceWords(inheritedFrom(def.key), level, level === "project" ? (s.org.workspaces.find((w) => w.projects.some((p) => bare(p.id) === targetId))?.name) : undefined);
           const setHere = isSetHere(cfg, def.key);
-          const edited = Object.prototype.hasOwnProperty.call(edits, def.key);
+          const edited = Object.hasOwn(edits, def.key);
           return (
             <div key={def.key} style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,1.25fr)", gap: 18, padding: "var(--sp-35) 0", borderTop: i === 0 ? "1px solid var(--hair)" : undefined, borderBottom: "1px solid var(--hair)", alignItems: "start" }}>
               <div style={{ minWidth: 0 }}>

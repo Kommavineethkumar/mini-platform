@@ -133,7 +133,7 @@ async function captureState(page, cell, surface, subId, shotPath, ctxInfo) {
   await inject(page).catch((e) => errors.push("inject " + e.message));
   const st = await page.evaluate(() => window.__gate.state()).catch((e) => ({ error: String(e) }));
   const res = await page.evaluate((o) => window.__gate.run(o), { dsf: cell.dsf, reduced }).catch((e) => ({ violations: [], errors: ["run " + e.message] }));
-  let violations = res.violations; errors.push(...res.errors);
+  const violations = res.violations; errors.push(...res.errors);
   // frozen capture A (saved), text boxes, capture B (ink hidden)
   const freeze = await page.addStyleTag({ content: FREEZE_CSS }).catch(() => null);
   await page.waitForTimeout(60);
@@ -157,7 +157,7 @@ async function captureState(page, cell, surface, subId, shotPath, ctxInfo) {
     } else appNote = "app frame not found";
   }
   const hide = await page.addStyleTag({ content: HIDE_INK_CSS }).catch(() => null);
-  let hideFrames = [];
+  const hideFrames = [];
   if (surface.app) for (const f of page.frames()) if (f !== page.mainFrame()) { const hnd = await f.addStyleTag({ content: HIDE_INK_CSS + FREEZE_CSS }).catch(() => null); if (hnd) hideFrames.push(hnd); }
   await page.waitForTimeout(60);
   const bufB = await page.screenshot();

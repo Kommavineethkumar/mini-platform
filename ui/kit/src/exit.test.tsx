@@ -14,7 +14,7 @@ const proto = HTMLElement.prototype as unknown as { animate?: unknown };
 beforeEach(() => {
   anims = [];
   vi.useFakeTimers();
-  proto.animate = function (frames: Keyframe[], opts: KeyframeAnimationOptions) { const a: FakeAnim = { frames, opts, onfinish: null, oncancel: null }; anims.push(a); return a; };
+  proto.animate = (frames: Keyframe[], opts: KeyframeAnimationOptions) => { const a: FakeAnim = { frames, opts, onfinish: null, oncancel: null }; anims.push(a); return a; };
   root = document.createElement("div");
   document.body.appendChild(root);
   applyMotion("full");

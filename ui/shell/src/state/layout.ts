@@ -332,7 +332,7 @@ export function fromLayout(raw: Partial<Layout> | null | undefined): ShellLayout
   const m = Number(raw.mode);
   const mode: Mode = isMode(m) ? m : 1;
   const seen = new Set<string>();
-  const uid = (id?: string) => { let x = id && !seen.has(id) ? id : newId(); seen.add(x); return x; };
+  const uid = (id?: string) => { const x = id && !seen.has(id) ? id : newId(); seen.add(x); return x; };
   const items: ViewItem[] = [];
   for (const p of Array.isArray(raw.panes) ? raw.panes : []) {
     if (!p || typeof p.appId !== "string" || typeof p.viewId !== "string") continue;

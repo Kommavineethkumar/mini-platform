@@ -19,7 +19,7 @@ const show = (n: number) => act(() => { render(<Badge n={n} />, root); });
 
 beforeEach(() => {
   played = [];
-  proto.animate = function (frames: Keyframe[], opts: KeyframeAnimationOptions) { played.push({ frames, opts }); return {}; };
+  proto.animate = (frames: Keyframe[], opts: KeyframeAnimationOptions) => { played.push({ frames, opts }); return {}; };
   root = document.createElement("div");
   document.body.appendChild(root);
   applyMotion("full");

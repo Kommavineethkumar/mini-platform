@@ -43,7 +43,7 @@ async function runChecks(page, c) {
   }
   const res = await page.evaluate((o) => window.__gate.run(o), { checks: [c], dsf: 1, reduced: true });
   if (res.errors.length) throw new Error(res.errors.join("; "));
-  let vs = res.violations;
+  const vs = res.violations;
   if (c === 7) {
     // focus: focus each button by Tab and read its ring, as the runner's focus walk does
     for (let i = 0; i < 6; i++) {
