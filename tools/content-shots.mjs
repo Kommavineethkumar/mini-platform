@@ -80,7 +80,7 @@ function contentChecks() {
     const cut = el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 2;
     if (!cut) continue;
     let tip = false;
-    for (let p = el; p && p !== document.body; p = p.parentElement) if (p.getAttribute("title") || p.getAttribute("data-tip") || p.getAttribute("aria-describedby")) { tip = true; break; }
+    for (let p = el; p && p !== document.body; p = p.parentElement) if (p.getAttribute("title") || p.getAttribute("data-tip") || p.hasAttribute("data-cut-tip") || p.getAttribute("aria-describedby")) { tip = true; break; }
     if (!tip) out.push({ kind: "truncated-no-tooltip", el: sig(el) });
   }
   for (const el of document.querySelectorAll("body *")) {
@@ -157,6 +157,9 @@ export const SCENES = [
   { id: "app-long-name", home: "awkward", run: async (page, s) => { await view(page, "dev.awkward.tabs", 1800); await s.shot(); } },
   { id: "app-slow", home: "awkward", run: async (page, s) => { await view(page, "dev.awkward.slow", 600); await s.shot("0s"); await page.waitForTimeout(3000); await s.shot("3s"); } },
   { id: "app-crash", home: "awkward", run: async (page, s) => { await view(page, "dev.awkward.crash", 2500); await s.shot("2s"); await page.waitForTimeout(14000); await s.shot("16s"); } },
+  // An app that threw after it loaded: a quiet Reload notice over the page that still works, the error state over one that went blank.
+  { id: "app-throws", home: "awkward", run: async (page, s) => { await view(page, "dev.awkward.throws", 800); await s.shot("0s"); await page.waitForTimeout(2600); await s.shot("after"); } },
+  { id: "app-blank", home: "awkward", run: async (page, s) => { await view(page, "dev.awkward.blank", 800); await s.shot("0s"); await page.waitForTimeout(2600); await s.shot("after"); } },
   { id: "toasts", home: "awkward", run: async (page, s) => {
     await s.fireToasts(); await page.waitForTimeout(900); await s.shot();
     const t = page.locator(".mini-toast").first(); if (await t.count()) { await t.hover({ force: true }).catch(() => {}); await page.waitForTimeout(600); await s.shot("open"); }

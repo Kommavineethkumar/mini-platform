@@ -1,6 +1,7 @@
 import { blockedHostNotice } from "./hostCompatibility";
 // The shell store: Preact signals + actions. Pure logic lives in layout.ts / island.ts / rank.ts / schema.ts.
 import { batch, computed, effect, signal, type ReadonlySignal } from "@preact/signals";
+import { connection } from "./connection";
 import type { ApprovalRequest, Context, ContextsTree, Layout, MiniEvent, Slot } from "@mini/types";
 import { getMotion, onMotion, setMotion, type MotionPref } from "@mini/kit";
 import { api, bootstrap, explain, HostError, hostUrl, invalidateCoreSettingsCache, req, shellToken, type BootstrapPayload, type HostStatus, type SessionInfo, type ShellApp } from "../api/client";
@@ -91,7 +92,7 @@ export const titles = signal<Record<string, { title: string; subtitle?: string }
 export const pendingRequests = signal<ApprovalRequest[]>([]);
 export const dismissedRequests = signal<ReadonlySet<string>>(new Set());
 export const islands = signal<IslandMap>({});
-export const connection = signal<"online" | "reconnecting">("online");
+export { connection };
 export const catalogVersion = signal(0);
 /** Bumped on every `activity.appended` event, so pages can refresh live. */
 export const activityTick = signal(0);

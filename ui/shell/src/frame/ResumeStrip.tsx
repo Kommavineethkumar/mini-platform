@@ -80,7 +80,7 @@ export function ResumeStrip() {
   return (
     <div class="resume-strip" role="group" aria-label="Session restored"
       onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); dismissResume(); focusFrontView(500); } }}>
-      <span class="resume-text">{sum.text}</span>
+      <span class="resume-text" data-cut-tip="">{sum.text}</span>
       <button type="button" class="resume-off" aria-label="Turn off the restored session strip" onClick={() => { resumeStripEnabled.value = false; }}>Don’t show this</button>
       <IconButton icon="x" label="Dismiss restored session summary" onClick={() => { dismissResume(); focusFrontView(500); }} />
     </div>

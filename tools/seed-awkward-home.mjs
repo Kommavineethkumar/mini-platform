@@ -66,12 +66,28 @@ const must = (r, what) => { if (!r.ok) { problems++; console.error(`x ${what}: $
 
 // ---------------------------------------------------------------- synthetic packages
 const ICON = (hue) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="5" fill="hsl(${hue} 70% 50%)"/><circle cx="12" cy="12" r="4" fill="#fff"/></svg>`;
+/** The SDK runtime's own fault reporter (sdk/js/src/faults.ts), bundled for a page that has no build step of its own. */
+let faultsJs = null;
+function faultReporterJs() {
+  if (faultsJs !== null) return faultsJs;
+  try {
+    const sdkRequire = createRequire(path.join(root, "sdk/js/package.json"));
+    const { buildSync } = createRequire(sdkRequire.resolve("vite"))("esbuild");
+    faultsJs = buildSync({ entryPoints: [path.join(root, "sdk/js/src/faults.ts")], bundle: true, format: "iife", globalName: "MiniFaults", write: false }).outputFiles[0].text;
+  } catch (e) { faultsJs = ""; console.error(`x the fault reporter could not be bundled (${e.message}): the throwing apps will not report`); }
+  return faultsJs;
+}
 /** A page that speaks just enough of the bridge to count as started: `hello`, then it paints the theme `init` names. */
 const PAGE = (title, mode) => `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title.replace(/[<&]/g, "")}</title>
 <style>html,body{margin:0;height:100%;font:13px/1.5 system-ui,sans-serif}body{display:grid;place-items:center;background:#f6f6f4;color:#222}body.dark{background:#16171a;color:#e6e6e6}main{max-width:min(520px,90vw);padding:16px;overflow-wrap:anywhere}</style></head>
 <body><main><h1 style="font-size:15px;margin:0 0 6px" id="t"></h1><p id="s">Starting…</p></main><script>
 const MODE=${JSON.stringify(mode)};document.getElementById("t").textContent=${JSON.stringify(title)};
 if(MODE==="broken"){throw new Error("This app fails as soon as it starts.");}
+${mode === "throws" || mode === "blank" ? `${faultReporterJs()}
+/* What the SDK runtime does after its handshake: report uncaught errors to the shell. */
+let reporting=false;addEventListener("message",(e)=>{const d=e.data;if(!reporting&&d&&d.mini===1&&d.type==="init"){reporting=true;MiniFaults.installFaultReporter({post:(type,p)=>parent.postMessage({...p,mini:1,type},"*")},document);
+if(MODE==="throws")setTimeout(()=>{throw new TypeError("Cannot read properties of undefined (reading 'rows')");},1500);
+if(MODE==="blank")setTimeout(()=>{document.body.innerHTML="";Promise.reject(new Error("Render failed: the editor tree could not be built."));},1500);}});` : ""}
 const hello=()=>parent.postMessage({mini:1,type:"hello",doc:"d1"},"*");
 addEventListener("message",(e)=>{const d=e.data;if(!d||d.mini!==1)return;if(d.type==="init"){document.body.className=d.theme==="dark"?"dark":"";document.getElementById("s").textContent="Ready in the "+d.view.slot+" slot.";}if(d.type==="theme"){document.body.className=d.theme==="dark"?"dark":"";}});
 if(MODE==="crash"){/* never says hello */}else if(MODE==="slow"){setTimeout(hello,10000);}else hello();
@@ -113,6 +129,8 @@ export function syntheticApps() {
     { id: "dev.awkward.slow", name: "Slow starter (10 seconds)", mode: "slow" },
     { id: "dev.awkward.crash", name: "Never starts", mode: "crash" },
     { id: "dev.awkward.broken", name: "Fails on start", mode: "broken" },
+    { id: "dev.awkward.throws", name: "Throws after it loads", mode: "throws" },
+    { id: "dev.awkward.blank", name: "Goes blank after it loads", mode: "blank" },
   ];
   KINDS.forEach((k, i) => { if (k !== "long") list.push({ id: `dev.awkward.n-${k.toLowerCase()}`, name: NAMES[k], mode: "ok" }); void i; });
   for (let i = 0; i < 8; i++) list.push({ id: `dev.awkward.x${String(i).padStart(2, "0")}`, name: `${nameAt(i * 5 + 2)} ${i + 1}`.slice(0, 120), mode: "ok" });
