@@ -28,6 +28,17 @@ it("says the counts in plain sentences, and the warning only when it reads as th
   for (const line of stainHealthLines(stats({ stained: 9, vouched: 5, medianVouchMs: 700, theatre: true }))) expect(line).not.toMatch(/—/);
 });
 
+it("never rounds a median up past the two seconds the warning is about", () => {
+  // The host calls it theatre under 2000 ms; the line beside that warning must not say "2 seconds".
+  expect(vouchSpeedWords(1999)).toBe("1 second");
+  expect(vouchSpeedWords(1500)).toBe("1 second");
+  expect(vouchSpeedWords(2000)).toBe("2 seconds");
+  expect(vouchSpeedWords(999)).toBe("under a second");
+  expect(stainHealthLines(stats({ stained: 6, allowed: 5, vouched: 5, medianVouchMs: 1900, theatre: true }))[0]).toBe(
+    "Last 30 days: 6 stained sends, 5 vouched for. Median vouch took 1 second.",
+  );
+});
+
 it("shows one quiet line from the host, and the calm warning when the host says theatre", async () => {
   const get = vi.spyOn(api, "stainStats").mockResolvedValue(stats({ stained: 4, allowed: 3, denied: 1, vouched: 2, vouchShare: 0.5, medianVouchMs: 1200, theatre: true }));
   act(() => render(h(StainHealth, {}), root));

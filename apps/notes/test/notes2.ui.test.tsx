@@ -372,7 +372,7 @@ describe("Trash", () => {
     sdk.params = { trash: true };
     await mount();
     if (action === "Delete permanently") await click(host.querySelector(".item") ?? undefined);
-    const open = () => buttons(new RegExp("^" + action + "$"))[0];
+    const open = () => buttons(new RegExp(`^${action}$`))[0];
     await click(open());
     const dialog = document.querySelector('[role="dialog"]');
     const cancel = [...(dialog?.querySelectorAll("button") ?? [])].find(button => button.textContent?.trim() === "Cancel");
@@ -382,7 +382,7 @@ describe("Trash", () => {
     expect(apiMocks.remove).not.toHaveBeenCalled();
     expect(sdk.toast).not.toHaveBeenCalledWith(expect.stringContaining("deleted permanently"));
     await click(open());
-    await click(buttons(new RegExp("^" + action + "$")).pop());
+    await click(buttons(new RegExp(`^${action}$`)).pop());
     expect(apiMocks.remove).toHaveBeenCalledExactlyOnceWith(GONE.id, "local:ws_1", true, GONE.trashedAt);
   });
 

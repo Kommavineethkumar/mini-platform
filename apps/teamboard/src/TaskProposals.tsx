@@ -18,10 +18,15 @@ export function TaskProposals({ id, tools, writable, receiptStore, onClose, onAp
   const alive = useRef(false);
   const lock = useRef(false);
   const [items, setItems] = useState<ProposalMeta[]>([]);
-  const [left, setLeft] = useState("");
-  const [right, setRight] = useState("");
-  const [preview, setPreview] = useState<ProposalPreview>();
-  const [choices, setChoices] = useState<ProposalApproval["choices"]>({});
+  const [{ left, right }, paintPair] = useState({ left: "", right: "" });
+  const currentPair = useRef({ left, right });
+  const setPair = (next: typeof currentPair.current) => { currentPair.current = next; paintPair(next); };
+  const [preview, paintPreview] = useState<ProposalPreview>();
+  const currentPreview = useRef<ProposalPreview>();
+  const setPreview = (next?: ProposalPreview) => { currentPreview.current = next; paintPreview(next); };
+  const [choices, paintChoices] = useState<ProposalApproval["choices"]>({});
+  const currentChoices = useRef(choices);
+  const setChoices = (next: ProposalApproval["choices"]) => { currentChoices.current = next; paintChoices(next); };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [notice, setNotice] = useState<string>();
@@ -43,7 +48,7 @@ export function TaskProposals({ id, tools, writable, receiptStore, onClose, onAp
   const reset = () => { setPreview(undefined); setChoices({}); };
   const reload = () => run(async () => {
     reset();
-    setItems([]); setLeft(""); setRight(""); setSupportsReceipts(undefined);
+    setItems([]); setPair({ left: "", right: "" }); setSupportsReceipts(undefined);
     const held = await receiptStore?.read();
     if (!current()) return;
     setPending(held);
@@ -60,21 +65,34 @@ export function TaskProposals({ id, tools, writable, receiptStore, onClose, onAp
   const a = items.find(item => item.id === left);
   const b = items.find(item => item.id === right);
   const compare = () => run(async () => {
+    const pair = currentPair.current;
+    const a = items.find(item => item.id === pair.left), b = items.find(item => item.id === pair.right);
+    if (!a || !b || a.createdBy.id === b.createdBy.id || pending || openCurrent) return;
     reset();
-    const result = await tools.preview(id, left, right);
-    if (current() && result.taskId === id && result.left.id === left && result.right.id === right && /^[a-f0-9]{64}$/.test(result.mergeRevision)) setPreview(result);
-    else if (current()) throw new Error("Portal did not return the selected proposal pair.");
+    const result = await tools.preview(id, pair.left, pair.right);
+    if (!current() || pair !== currentPair.current) return;
+    if (result.taskId === id && result.left.id === pair.left && result.right.id === pair.right && /^[a-f0-9]{64}$/.test(result.mergeRevision)) setPreview(result);
+    else throw new Error("Portal did not return the selected proposal pair.");
   });
-  const choose = (field: typeof fields[number], value: ProposalChoice) => setChoices(previous => ({ ...previous, [field]: value }));
-  const resolved = { ...preview?.safePatch };
-  let openConflicts = 0;
-  for (const conflict of preview?.conflicts ?? []) {
-    const pick = choices[conflict.field];
-    if (pick === undefined) openConflicts++;
-    else if (pick !== "keep_current") resolved[conflict.field] = conflict[pick];
-  }
-  const canApply = writable && supportsReceipts !== undefined && !pending && !openCurrent && !!preview &&
-    openConflicts === 0 && fields.some(key => resolved[key] !== undefined);
+  const choose = (field: typeof fields[number], value: ProposalChoice) => {
+    if (!lock.current && currentPreview.current === preview && preview) setChoices({ ...currentChoices.current, [field]: value });
+  };
+  const resolve = (choice: ProposalApproval["choices"]) => {
+    const resolved = { ...preview?.safePatch };
+    let openConflicts = 0;
+    for (const conflict of preview?.conflicts ?? []) {
+      const pick = choice[conflict.field];
+      if (pick === undefined) openConflicts++;
+      else if (pick !== "keep_current") resolved[conflict.field] = conflict[pick];
+    }
+    return { resolved, openConflicts };
+  };
+  const { resolved, openConflicts } = resolve(choices);
+  const canApply = (choice: ProposalApproval["choices"]) => {
+    const result = resolve(choice);
+    return writable && supportsReceipts !== undefined && !pending && !openCurrent && !!preview &&
+      result.openConflicts === 0 && fields.some(key => result.resolved[key] !== undefined);
+  };
   const latest = async () => {
     const task = await tools.current(id);
     if (task?.id !== id) throw new Error("Portal did not return the latest version of this task.");
@@ -101,8 +119,9 @@ export function TaskProposals({ id, tools, writable, receiptStore, onClose, onAp
     }
   };
   const apply = () => run(async () => {
-    if (!canApply || !preview) return;
-    const body = { leftId: preview.left.id, rightId: preview.right.id, mergeRevision: preview.mergeRevision, choices: { ...choices } };
+    const chosen = currentChoices.current;
+    if (!preview || currentPreview.current !== preview || !canApply(chosen)) return;
+    const body = { leftId: preview.left.id, rightId: preview.right.id, mergeRevision: preview.mergeRevision, choices: { ...chosen } };
     if (!supportsReceipts) {
       // Older Portal can still apply its reviewed comparison, but never gets an automatic fallback or replay.
       try {
@@ -158,15 +177,16 @@ export function TaskProposals({ id, tools, writable, receiptStore, onClose, onAp
     value: p.id, label: `${p.createdBy.name} · ${new Date(p.createdAt).toLocaleString()}`,
   }))];
   const select = (n: "left" | "right", value: string) => {
+    if (lock.current) return;
     reset(); setError(undefined); setNotice(undefined);
-    if (n === "left") setLeft(value); else setRight(value);
+    setPair({ ...currentPair.current, [n]: value });
   };
   return <Dialog title="Compare task proposals" width={640} onClose={() => { if (!lock.current) onClose(); }}
     sub="Pick two proposals from different people, then review exactly what will be saved."
     footer={<>
       <Button disabled={busy || !!pending || openCurrent} onClick={() => void reload()}>Refresh proposals</Button>
       <Button disabled={busy || !!pending || openCurrent || !a || !b || a.createdBy.id === b.createdBy.id} onClick={() => void compare()}>Compare</Button>
-      {writable && <Button kind="primary" disabled={busy || !canApply} onClick={() => void apply()}>Apply compared edits</Button>}
+      {writable && <Button kind="primary" disabled={busy || !canApply(choices)} onClick={() => void apply()}>Apply compared edits</Button>}
     </>}>
     <div aria-busy={busy}>
       {error && <p role="alert">{error}</p>}
