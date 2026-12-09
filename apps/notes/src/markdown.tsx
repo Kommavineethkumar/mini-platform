@@ -100,6 +100,7 @@ function blocks(lines: Line[], c: Ctx): ComponentChildren[] {
 
     const fence = text.match(FENCE);
     if (fence) {
+      const at = lines[i]?.n;
       const body: string[] = [];
       i++;
       while (i < lines.length) {
@@ -108,7 +109,7 @@ function blocks(lines: Line[], c: Ctx): ComponentChildren[] {
         body.push(lines[i]!.text); i++;
       }
       const lang = fence[2]!.trim().split(/\s+/)[0];
-      out.push(<pre class="md-code" data-lang={lang || undefined} tabIndex={0} aria-label={lang ? `Code, ${lang}` : "Code"}><code>{body.join("\n")}</code></pre>);
+      out.push(<pre class="md-code" data-lang={lang || undefined} data-block-line={at} tabIndex={0} aria-label={lang ? `Code, ${lang}` : "Code"}><code>{body.join("\n")}</code></pre>);
       continue;
     }
 
@@ -118,28 +119,30 @@ function blocks(lines: Line[], c: Ctx): ComponentChildren[] {
       const kids = inline(h[2]!, c);
       // The note line it came from, so a place kept at this heading (place.ts) can be scrolled back to in the preview.
       const n = lines[i]!.n;
-      out.push(level === 1 ? <h1 data-line={n}>{kids}</h1> : level === 2 ? <h2 data-line={n}>{kids}</h2> : level === 3 ? <h3 data-line={n}>{kids}</h3> : level === 4 ? <h4 data-line={n}>{kids}</h4> : level === 5 ? <h5 data-line={n}>{kids}</h5> : <h6 data-line={n}>{kids}</h6>);
+      out.push(level === 1 ? <h1 data-line={n} data-block-line={n}>{kids}</h1> : level === 2 ? <h2 data-line={n} data-block-line={n}>{kids}</h2> : level === 3 ? <h3 data-line={n} data-block-line={n}>{kids}</h3> : level === 4 ? <h4 data-line={n} data-block-line={n}>{kids}</h4> : level === 5 ? <h5 data-line={n} data-block-line={n}>{kids}</h5> : <h6 data-line={n} data-block-line={n}>{kids}</h6>);
       i++; continue;
     }
 
-    if (RULE.test(text)) { out.push(<hr />); i++; continue; }
+    if (RULE.test(text)) { out.push(<hr data-block-line={lines[i]?.n} />); i++; continue; }
 
     if (QUOTE.test(text)) {
       const inner: Line[] = [];
+      const at = lines[i]?.n;
       while (i < lines.length && QUOTE.test(lines[i]!.text)) { inner.push({ text: lines[i]!.text.match(QUOTE)![1]!, n: lines[i]!.n }); i++; }
       // Tasks inside a quote are shown, but the line they came from starts with `>`, so they are not tickable here.
-      out.push(<blockquote>{blocks(inner, { ...c, readOnly: true })}</blockquote>);
+      out.push(<blockquote data-block-line={at}>{blocks(inner, { ...c, readOnly: true })}</blockquote>);
       continue;
     }
 
     if (isTableStart(lines, i)) {
       const head = cells(text);
+      const at = lines[i]?.n;
       const align = cells(lines[i + 1]!.text).map(alignOf);
       i += 2;
       const rows: string[][] = [];
       while (i < lines.length && lines[i]!.text.trim() && lines[i]!.text.includes("|")) { rows.push(cells(lines[i]!.text)); i++; }
       out.push(
-        <div class="md-table" role="region" aria-label="Table" tabIndex={0}>
+        <div class="md-table" role="region" aria-label="Table" tabIndex={0} data-block-line={at}>
           <table>
             <thead><tr>{head.map((h2, k) => <th scope="col" style={align[k] ? { textAlign: align[k] } : undefined}>{inline(h2, c)}</th>)}</tr></thead>
             <tbody>{rows.map((r) => <tr>{head.map((_, k) => <td style={align[k] ? { textAlign: align[k] } : undefined}>{inline(r[k] ?? "", c)}</td>)}</tr>)}</tbody>
@@ -161,13 +164,13 @@ function blocks(lines: Line[], c: Ctx): ComponentChildren[] {
           const done = task[2] !== " ";
           const body = task[3]!.slice(1).trim();
           items.push(
-            <li class={`md-task${done ? " done" : ""}`} style={style} data-line={line.n}>
+            <li class={`md-task${done ? " done" : ""}`} style={style} data-line={line.n} data-block-line={line.n}>
               <Checkbox checked={done} disabled={c.readOnly || !c.onToggleTask} onChange={(v) => c.onToggleTask?.(line.n, v)} label={<span class="md-task-text">{body ? inline(body, c) : <span class="md-faint">Empty task</span>}</span>} />
             </li>,
           );
         } else {
           const ordered = DIGIT_RE.test(m[2]!);
-          items.push(<li style={style}><span class="md-marker" aria-hidden="true">{ordered ? m[2]!.replace(")", ".") : "•"}</span><span>{inline(m[3]!, c)}</span></li>);
+          items.push(<li style={style} data-block-line={line.n}><span class="md-marker" aria-hidden="true">{ordered ? m[2]!.replace(")", ".") : "•"}</span><span>{inline(m[3]!, c)}</span></li>);
         }
         i++;
       }
@@ -176,12 +179,13 @@ function blocks(lines: Line[], c: Ctx): ComponentChildren[] {
     }
 
     const para: ComponentChildren[] = [];
+    const at = lines[i]?.n;
     while (i < lines.length && lines[i]!.text.trim() && (para.length === 0 || !startsBlock(lines, i))) {
       if (para.length) para.push(<br />);
       para.push(...inline(lines[i]!.text.trim(), c));
       i++;
     }
-    out.push(<p>{para}</p>);
+    out.push(<p data-block-line={at}>{para}</p>);
   }
   return out;
 }

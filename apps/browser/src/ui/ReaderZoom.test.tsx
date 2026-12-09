@@ -15,7 +15,7 @@ vi.mock("../mini", () => ({ mini: { kv: {}, intents: { send: async () => ({ ok: 
 vi.mock("../live", () => ({ quietToast: () => undefined }));
 vi.mock("../clipboard", () => ({ copyText: async () => true }));
 
-const { ReaderView, DEFAULT_READER } = await import("./Reader");
+const { ReaderControls, ReaderView, DEFAULT_READER } = await import("./Reader");
 
 const long = "The river ran past the mill all summer, and every morning the miller walked down to the water to see how high it stood before he opened the gates and let the wheel turn for the day's work.";
 const article: Article & { url: string } = {
@@ -106,4 +106,21 @@ describe("Reader: Pinch to shorten", () => {
     expect(manifest.capabilities.some((c) => c.id === "condense")).toBe(true);
     expect(manifest.capabilities.some((c) => c.id === "model")).toBe(false);
   });
+});
+
+it("keeps each of the Reader appearance changes made before repaint", async () => {
+  const changed = vi.fn();
+  await act(() => render(h(ReaderControls, { prefs: DEFAULT_READER, typeset: true, onChange: changed, onAsk() {} }), root));
+  const mono = button("Mono");
+  const sepia = root.querySelector<HTMLButtonElement>('button[aria-label="Sepia"]');
+  const size = root.querySelector<HTMLInputElement>('input[aria-label="Text size"]');
+  const justify = root.querySelector<HTMLInputElement>('input[type="checkbox"]');
+  if (!mono || !sepia || !size || !justify) throw new Error("Missing Reader appearance controls");
+  await act(() => {
+    mono.click(); sepia.click();
+    size.value = "24";
+    size.dispatchEvent(new Event("input", { bubbles: true }));
+    justify.click();
+  });
+  expect(changed).toHaveBeenLastCalledWith({ font: "mono", theme: "sepia", size: 24, justify: false });
 });

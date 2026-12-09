@@ -1,7 +1,7 @@
 // "Continue a chat" routine: each run sends a prompt into an existing agent chat on a schedule.
 import { Button, Checkbox, Field, LinkButton, Segmented, Select, Sheet, TextArea, NumberField, TimeField } from "@mini/kit";
 import { mini } from "@mini/sdk";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { type Mode, type Routine, type ScheduleForm, deviceZone, describeSchedule, deviceTzOffset, defaultCatchUp, newId, parseSchedulePreset, validateSchedule, validZone, zoneOffsetAt } from "../core";
 import { tzName } from "./RoutineSheet";
 import { type RoutineRow, api, explain } from "./api";
@@ -59,6 +59,14 @@ export function HeartbeatSheet({ routine, presetChat, bot, initialLabel, initial
   const startMode = routine?.mode ?? initialMode ?? (bot ? "read" : "ask");
   const [mode, setMode] = useState<Mode>(startMode === "full" ? "ask" : startMode);
   const [busy, setBusy] = useState(false);
+  const saving = useRef(false);
+  const active = useRef(true);
+  useLayoutEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
+  const close = () => {
+    if (!active.current) return;
+    active.current = false;
+    onClose();
+  };
   const [error, setError] = useState<string | null>(null);
 
   // A new routine reads its times in the device's IANA zone; one made before zones keeps its fixed offset.
@@ -67,6 +75,7 @@ export function HeartbeatSheet({ routine, presetChat, bot, initialLabel, initial
   const tz = zone && form.timeZone ? zoneOffsetAt(zone, Date.now()) : routine?.tzOffsetMinutes ?? deviceTzOffset();
 
   const save = async () => {
+    if (!active.current || saving.current) return;
     setError(null);
     if (!chat.trim()) { setError("Say which chat to continue. Its id is in the chat's menu."); return; }
     if (!prompt.trim()) { setError("Write the message to send each time."); return; }
@@ -97,17 +106,20 @@ export function HeartbeatSheet({ routine, presetChat, bot, initialLabel, initial
       createdAt: routine?.createdAt ?? now,
       updatedAt: now,
     };
+    saving.current = true;
     setBusy(true);
     try {
       await api.saveRoutine(r);
+      if (!active.current) return;
       mini.ui.toast(`Routine saved · ${describeSchedule(form)}`);
       onSaved();
-      onClose();
-    } catch (e) { setError(explain(e)); } finally { setBusy(false); }
+      close();
+    } catch (e) { if (active.current) setError(explain(e)); }
+    finally { saving.current = false; if (active.current) setBusy(false); }
   };
 
   return (
-    <Sheet title={routine ? "Edit routine" : "Continue a chat on a schedule"} sub="Sends a message into an agent chat while Mini is open" width={440} onClose={onClose} label="Heartbeat routine"
+    <Sheet title={routine ? "Edit routine" : "Continue a chat on a schedule"} sub="Sends a message into an agent chat while Mini is open" width={440} onClose={() => { if (!saving.current) close(); }} label="Heartbeat routine"
       footer={<>
         <span style={{ flex: 1 }} />
         <Button kind="primary" onClick={save} disabled={busy}>{busy ? "Saving…" : "Save"}</Button>

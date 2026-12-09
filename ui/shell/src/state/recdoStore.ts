@@ -18,7 +18,7 @@ import { CORE, type ShellLayout } from "./layout";
 import { isPrivateView } from "./layoutRecall";
 import {
   BROWSER_APPS, PRIVATE_LEFT, RECIPES_APP, addEvent, captureAction, draftFrom, newRecording, noteLeft, recordableUrl, removeStep, saveProblem,
-  toRecipe, toggleParam, type ActionSeen, type Draft, type Recording,
+  toRecipe, toggleParam, type ActionSeen, type Draft, type RecEvent, type Recording,
 } from "./recdo";
 import { entries } from "./sidebar";
 import type { SbEntry } from "./sidebarModel";
@@ -66,14 +66,21 @@ export const recdoAvailable = (): boolean => labRecdo.value && !isRuntimeWindow 
 
 // ------------------------------------------------------------------ what was on the desk when Record was pressed
 
-/** Views already on the desk (by item id), and each Browser pane's last address, so only what changes after Record counts. */
-let seenItems = new Set<string>();
-const addresses = new Map<string, string | null>();
-
-function baseline(l: ShellLayout, rows: readonly SbEntry[]): void {
-  seenItems = new Set(l.items.map((i) => i.id));
-  addresses.clear();
-  for (const i of l.items) if (BROWSER_APPS.includes(i.appId)) addresses.set(i.id, addressOf(i, l, rows));
+/**
+ * The desk watcher: what the shell sees of the person's work on the desk (an app opened, a page opened in a Browser pane), as
+ * recording events. It keeps only the views it has seen and each Browser pane's last address, so only what changes after its
+ * baseline counts. Recipes by doing keeps one for a recording; Tab for the desk (labs.desktab, state/deskTabStore.ts) keeps one
+ * while its lab is on and reads the same events, so there is one recorder of the desk, not two.
+ */
+export interface DeskWatch {
+  /** Start from this desk: what is on it now is not news. */
+  baseline(l: ShellLayout, rows: readonly SbEntry[]): void;
+  /** What changed since the last look, in desk order: events, and "private" where a private tab or view was seen (not kept). */
+  observe(l: ShellLayout, rows: readonly SbEntry[], now: number): (RecEvent | "private")[];
+  /** A page this shell itself just opened in a Browser pane (Tab for the desk's own step): already known, not news when it shows. */
+  expect(pane: string, url: string): void;
+  /** Forget everything. */
+  clear(): void;
 }
 
 /** A Browser pane's address as a recording may keep it; null for a private one or none. */
@@ -82,6 +89,49 @@ function addressOf(item: ShellLayout["items"][number], l: ShellLayout, rows: rea
   return f.private ? "private" : (recordableUrl(f.address) ?? null);
 }
 
+export function createDeskWatch(): DeskWatch {
+  /** Views already on the desk (by item id), and each Browser pane's last address. */
+  let seenItems = new Set<string>();
+  const addresses = new Map<string, string | null>();
+  return {
+    baseline(l, rows) {
+      seenItems = new Set(l.items.map((i) => i.id));
+      addresses.clear();
+      for (const i of l.items) if (BROWSER_APPS.includes(i.appId)) addresses.set(i.id, addressOf(i, l, rows));
+    },
+    observe(l, rows, now) {
+      const out: (RecEvent | "private")[] = [];
+      for (const item of l.items) {
+        if (item.appId === CORE || item.appId === RECIPES_APP) { seenItems.add(item.id); continue; }
+        const isNew = !seenItems.has(item.id);
+        seenItems.add(item.id);
+        const browser = BROWSER_APPS.includes(item.appId);
+        if (isNew && isPrivateView(item)) { out.push("private"); if (browser) addresses.set(item.id, "private"); continue; }
+        if (!browser) {
+          if (isNew) out.push({ kind: "open", at: now, appId: item.appId, appName: appName(item.appId), viewId: item.viewId });
+          continue;
+        }
+        const opened = isNew && item.params && typeof item.params === "object" ? recordableUrl((item.params as Record<string, unknown>).url) : undefined;
+        const now2 = addressOf(item, l, rows) ?? opened ?? null;
+        const before = addresses.get(item.id);
+        addresses.set(item.id, now2);
+        if (now2 === "private") { if (before !== "private") out.push("private"); continue; }
+        if (now2 && now2 !== before) out.push({ kind: "navigate", at: now, appId: item.appId, appName: appName(item.appId), pane: item.id, url: now2 });
+        else if (isNew && !now2) out.push({ kind: "open", at: now, appId: item.appId, appName: appName(item.appId), viewId: item.viewId });
+      }
+      const live = new Set(l.items.map((i) => i.id));
+      for (const id of [...addresses.keys()]) if (!live.has(id)) addresses.delete(id);
+      return out;
+    },
+    expect(pane, url) { seenItems.add(pane); addresses.set(pane, url); },
+    clear() { seenItems = new Set(); addresses.clear(); },
+  };
+}
+
+/** The recording's own watcher. */
+const recWatch = createDeskWatch();
+function baseline(l: ShellLayout, rows: readonly SbEntry[]): void { recWatch.baseline(l, rows); }
+
 /**
  * Compare the desk with what was seen: a new view is an app opened (a Browser view opened on an address is a page opened), and a
  * Browser pane whose address changed is a page opened. Exported for tests; the wiring calls it on every layout or sidebar change.
@@ -89,26 +139,7 @@ function addressOf(item: ShellLayout["items"][number], l: ShellLayout, rows: rea
 export function observeDesk(l: ShellLayout, rows: readonly SbEntry[], now = deps.now()): void {
   let rec = recdoRecording.peek();
   if (!rec) return;
-  for (const item of l.items) {
-    if (item.appId === CORE || item.appId === RECIPES_APP) { seenItems.add(item.id); continue; }
-    const isNew = !seenItems.has(item.id);
-    seenItems.add(item.id);
-    const browser = BROWSER_APPS.includes(item.appId);
-    if (isNew && isPrivateView(item)) { rec = noteLeft(rec, PRIVATE_LEFT); if (browser) addresses.set(item.id, "private"); continue; }
-    if (!browser) {
-      if (isNew) rec = addEvent(rec, { kind: "open", at: now, appId: item.appId, appName: appName(item.appId), viewId: item.viewId });
-      continue;
-    }
-    const opened = isNew && item.params && typeof item.params === "object" ? recordableUrl((item.params as Record<string, unknown>).url) : undefined;
-    const now2 = addressOf(item, l, rows) ?? opened ?? null;
-    const before = addresses.get(item.id);
-    addresses.set(item.id, now2);
-    if (now2 === "private") { if (before !== "private") rec = noteLeft(rec, PRIVATE_LEFT); continue; }
-    if (now2 && now2 !== before) rec = addEvent(rec, { kind: "navigate", at: now, appId: item.appId, appName: appName(item.appId), pane: item.id, url: now2 });
-    else if (isNew && !now2) rec = addEvent(rec, { kind: "open", at: now, appId: item.appId, appName: appName(item.appId), viewId: item.viewId });
-  }
-  const live = new Set(l.items.map((i) => i.id));
-  for (const id of [...addresses.keys()]) if (!live.has(id)) addresses.delete(id);
+  for (const ev of recWatch.observe(l, rows, now)) rec = ev === "private" ? noteLeft(rec, PRIVATE_LEFT) : addEvent(rec, ev);
   if (rec !== recdoRecording.peek()) recdoRecording.value = rec;
 }
 
@@ -167,12 +198,25 @@ export function removeDraftStep(id: string): void {
   if (d) recdoDraft.value = removeStep(d, id);
 }
 
+/** Something else that reads the actions the person runs from the command bar, as this store sees them (Tab for the desk). */
+export type ActionTap = (a: ActionSeen, input: Record<string, unknown>, status: InvokeResponse["status"] | "error", at: number) => void;
+const actionTaps = new Set<ActionTap>();
+/**
+ * Hear every action the person runs from the command bar, with its input and result, through the same hook this store records
+ * from, so the shell keeps one record of what was done, not two. Returns a function that stops. A tap keeps what it is given
+ * only as long as it says it does; this store hands it over and forgets it.
+ */
+export function tapActionsSeen(tap: ActionTap): () => void {
+  actionTaps.add(tap);
+  return () => { actionTaps.delete(tap); };
+}
+
 /**
  * An app action the person ran (from the command bar), with its result. Recorded only while recording, and only when it ran or
- * waits for the person's approval; one that was denied or failed is said to be left out.
+ * waits for the person's approval; one that was denied or failed is said to be left out. Taps (tapActionsSeen) hear it either way.
  */
 export async function noteRecdoAction(a: ActionSeen, input: Record<string, unknown>, status: InvokeResponse["status"] | "error"): Promise<void> {
-  if (!recdoRecording.peek()) return;
+  if (!recdoRecording.peek() && !actionTaps.size) return;
   const at = deps.now();
   let seen = a;
   if (seen.schema === undefined || !seen.appId) {
@@ -182,6 +226,7 @@ export async function noteRecdoAction(a: ActionSeen, input: Record<string, unkno
       if (info) seen = { appId: info.appId, appName: info.appName, id: info.id, title: info.title, sideEffect: info.sideEffect, schema: info.input };
     } catch { /* the lookup failed: the key names still keep secrets out */ }
   }
+  for (const tap of actionTaps) { try { tap(seen, input, status, at); } catch (e) { console.warn("[mini] action tap failed", e); } }
   let rec = recdoRecording.peek();
   if (!rec) return;
   if (status !== "ok" && status !== "pending") {
@@ -262,7 +307,6 @@ export function resetRecdoForTests(): void {
   recdoTitle.value = "";
   recdoSaving.value = false;
   recdoError.value = null;
-  seenItems = new Set();
-  addresses.clear();
+  recWatch.clear();
   deps = defaults;
 }
