@@ -20,3 +20,16 @@ describe("Inspector under the canvas (1000px and narrower)", () => {
     expect(src).not.toMatch(/color-well|class="rng"|type="range"|type="color"/);
   });
 });
+
+describe("Canvas viewport that is wider than its pane", () => {
+  const src = readFileSync(new URL("../src/ui/VisualStudio.tsx", import.meta.url), "utf8");
+  it("is a named, keyboard-reachable scroll region that shows which end hides more", () => {
+    const tag = src.slice(src.indexOf('class={`canvas-viewport'), src.indexOf("onPointerDown"));
+    expect(tag).toMatch(/tabIndex=\{0\}/);
+    expect(tag).toMatch(/role="region"/);
+    expect(tag).toMatch(/aria-label=/);
+    expect(src).toMatch(/useEdgeCue\(viewport\)/);
+    expect(css).toMatch(/\.canvas-viewport\[data-more-end\][^{]*\{[^}]*mask-image/);
+    expect(css).toMatch(/\.canvas-viewport\[data-more-start\]\[data-more-end\]/);
+  });
+});
