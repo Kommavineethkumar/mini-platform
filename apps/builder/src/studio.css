@@ -14,19 +14,11 @@
   display: grid;
   gap: var(--sp-15);
 }
-.studio-helper input {
-  flex: 1;
+.studio-helper > div {
+  align-items: flex-end;
 }
-.visual-studio input,
-.visual-studio select,
-.visual-studio textarea {
-  font: inherit;
-  background: var(--field);
-  color: var(--ink);
-  border: 1px solid var(--hair2);
-  border-radius: var(--r-md);
-  padding: var(--sp-2);
-  min-width: 0;
+.studio-helper > div > :first-child {
+  flex: 1;
 }
 .intent-start {
   display: grid;
@@ -74,6 +66,27 @@
 .studio-inspector textarea {
   min-height: 70px;
   resize: vertical;
+}
+.studio-inspector > .mini-check,
+.studio-inspector > div:not(.insp-field) {
+  margin-bottom: var(--sp-35);
+}
+.insp-field {
+  display: grid;
+  gap: var(--sp-15);
+  margin-bottom: var(--sp-35);
+  font-size: var(--fs-sm);
+}
+.insp-field .rng {
+  width: 100%;
+}
+.insp-field .color-well {
+  width: 44px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--hair2);
+  border-radius: var(--r-md);
+  background: var(--field);
 }
 .studio-panes h3 {
   font-size: var(--fs-sm);
@@ -189,11 +202,30 @@
   gap: var(--sp-1);
 }
 .selection-tools button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  font: inherit;
+  font-size: var(--fs-sm);
+  line-height: 1;
   border: 0;
   border-radius: var(--r-xs);
   background: var(--accent);
   color: var(--on-accent);
   cursor: pointer;
+}
+.selection-tools button:hover {
+  filter: brightness(1.1);
+}
+.selection-tools button:active {
+  filter: brightness(0.9);
+}
+.selection-tools button:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
 }
 .flow-canvas {
   background: transparent;

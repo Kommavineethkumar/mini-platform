@@ -364,7 +364,7 @@ function Composer(p: {
   return (
     <form class="chat-compose" aria-label={p.label} onSubmit={(e) => { e.preventDefault(); void go(); }}>
       <div class="chat-input">
-        <textarea ref={ref} rows={2} aria-label={p.label} placeholder={p.label} value={p.draft} readOnly={p.readOnly} maxLength={MAX_COMMENT}
+        <textarea ref={ref} class="inp" rows={2} aria-label={p.label} placeholder={p.label} value={p.draft} readOnly={p.readOnly} maxLength={MAX_COMMENT}
           onInput={(e) => p.setDraft((e.currentTarget as HTMLTextAreaElement).value)}
           onKeyDown={(e) => {
             if (e.isComposing || e.keyCode === 229) return;
