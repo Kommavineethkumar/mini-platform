@@ -11,6 +11,7 @@ import { CAIRN_COMMANDS, CAIRN_PALETTE_COMMANDS } from "./cairnCommands";
 import { RECEIPT_COMMANDS, RECEIPT_PALETTE_COMMANDS } from "./receiptCommands";
 import { GLANCE_COMMANDS, GLANCE_PALETTE_COMMANDS } from "./glanceCommands";
 import { QUIET_COMMANDS, QUIET_PALETTE_COMMANDS } from "./quietCommands";
+import { FOCUS_DIM_COMMANDS, FOCUS_DIM_PALETTE_COMMANDS } from "./focusDimCommands";
 
 import { RIM_COMMANDS, RIM_PALETTE_COMMANDS } from "./rimCommands";
 import { TAPE_COMMANDS, TAPE_PALETTE_COMMANDS } from "./tapeCommands";
@@ -199,6 +200,8 @@ export const COMMANDS: Record<string, () => void> = {
   // Glance-safe: who's looking (labs.glance; frame/glanceCommands.ts).
   ...GLANCE_COMMANDS,
   ...QUIET_COMMANDS,
+  // Focus dims the world (labs.focusdim; frame/focusDimCommands.ts).
+  ...FOCUS_DIM_COMMANDS,
 
   // Ambient rim: Whisper or Clear (labs.rim; frame/rimCommands.ts).
   ...RIM_COMMANDS,
@@ -278,6 +281,7 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
 
   ...GLANCE_PALETTE_COMMANDS,
   ...QUIET_PALETTE_COMMANDS,
+  ...FOCUS_DIM_PALETTE_COMMANDS,
 
 
   ...RIM_PALETTE_COMMANDS,

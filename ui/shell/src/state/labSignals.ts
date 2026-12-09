@@ -75,3 +75,6 @@ export const labDashWrite = signal(false);
 
 /** Materials, not themes (labs.materials): Quick Style's material swatches and Theme from a photo for the shell's chrome. */
 export const labMaterials = signal(false);
+
+/** Focus dims the world (labs.focusdim): a focus block dims every pane but one and holds notices for a digest at the end. */
+export const labFocusDim = signal(false);
