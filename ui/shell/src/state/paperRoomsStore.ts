@@ -21,6 +21,11 @@
 // tab finds its pass again by it after a reload (the record then follows the new id). A duplicated tab starts with a copy of
 // its original's session storage, so it takes a name of its own while the original is still open.
 //
+// Round eighteen: a give with "Keep a copy for me" to a room or a window can carry `kept`, a duplicate the app made on that press
+// (frame/paperDuplicate.ts). The holder gets the pane as it was, and the giver's pane, the same frame, turns to the duplicate in
+// place (`keepHere`), so a later "Delete the copy" reaches the frame that made it. Undo, or calling the give off, turns the pane
+// back to what it showed and offers "Delete the copy" as a second press; nothing is deleted without it.
+//
 // Every pass is the person's own press in the pass dialog; this file never passes anything by itself. What it does unasked is
 // keep the receiving side true to the record: show a pane that was passed into the room this window is in, take one out when
 // its lend ends, and keep a view-only lend view only.
@@ -101,6 +106,8 @@ export interface RoomPassInput {
   keepCopy?: boolean;
   /** A copy only: the duplicate the app made. Absent: the copy opens the same item, as before. */
   copy?: CopyOf;
+  /** A give with `keepCopy` only: the duplicate the app made for the giver. Absent: the kept copy opens the same item. */
+  kept?: CopyOf;
 }
 
 /** The app's name, for "Copy of Queue notes is still in Notes." */
@@ -108,6 +115,58 @@ const appNameOf = (appId: string) => apps.peek().find((a) => a.id === appId)?.ma
 
 /** The copy notice when the app made no duplicate: it says plainly that the copy opens the same item. */
 const SAME_ITEM = "It opens the same item, not a duplicate.";
+
+/** Gives from this window whose pane turned to a kept duplicate: pass id -> the pane, what it showed, and the duplicate. */
+const keptSwaps = new Map<string, { itemId: string; was: unknown; kept: CopyOf }>();
+
+/** Whether `params` still show what `want` opens: every field of `want` is the same there (an app may add its own fields). */
+function shows(params: unknown, want: Record<string, unknown>): boolean {
+  if (!params || typeof params !== "object") return false;
+  const o = params as Record<string, unknown>;
+  return Object.keys(want).every((k) => json(o[k]) === json(want[k]));
+}
+
+/** Turn a pane on screen to other view params in place: the same pane and frame, now showing `params`. */
+function turnPane(itemId: string, params: unknown): void {
+  const l = layout.peek();
+  setLayout({ ...l, items: l.items.map((x) => (x.id === itemId ? { ...x, params } : x)) });
+  deliverParams(itemId, params);
+}
+
+/** A give that kept a duplicate: the giver's pane turns to it, and this window remembers how to turn it back. */
+function keepDuplicate(passId: string, item: ViewItem, kept: CopyOf): void {
+  keptSwaps.set(passId, { itemId: item.id, was: item.params, kept });
+  turnPane(item.id, kept.params);
+}
+
+/**
+ * A give with a kept duplicate was undone or called off: the giver's pane turns back to what it showed, while it still shows the
+ * duplicate, and a notice offers "Delete the copy" (a second press; nothing is deleted without it). False when this window
+ * kept no duplicate for that give.
+ */
+function unkeepDuplicate(pass: PanePass, lead: string): boolean {
+  const swap = keptSwaps.get(pass.id);
+  if (!swap) return false;
+  keptSwaps.delete(pass.id);
+  const item = findItem(layout.peek(), swap.itemId);
+  const back = !!item && item.appId === pass.pane.appId && item.viewId === pass.pane.viewId && shows(item.params, swap.kept.params);
+  if (back) turnPane(swap.itemId, swap.was);
+  const appName = appNameOf(pass.pane.appId);
+  const what = pass.pane.title;
+  const text = `${lead} ${back ? `${what} is back in its pane.` : "Its pane shows something else now, so it was left as it is."} “${swap.kept.title}” is still in ${appName}.`;
+  const discard = swap.kept.discard;
+  if (!discard) { toast(text, { icon: "check" }); return true; }
+  toast(text, {
+    icon: "check", action: "Delete the copy", ttl: UNDO_MS,
+    onAction: () => {
+      void discard().then(
+        (r) => toast(r.deleted ? `Deleted “${swap.kept.title}” in ${appName}.` : `“${swap.kept.title}” stays in ${appName}.${r.reason ? ` ${r.reason}` : ""}`, { icon: r.deleted ? "check" : "info" }),
+        () => toast(`${appName} did not answer. “${swap.kept.title}” stays there.`, { icon: "info" }),
+      );
+    },
+  });
+  return true;
+}
 
 /**
  * The Undo on a copy's notice, when the app made a duplicate: the copy's pane leaves where it went, and a second notice offers
@@ -184,9 +243,11 @@ export function passToRoom(i: RoomPassInput, now = Date.now()): { ok: true; pass
   if (!prep.ok) return prep;
   const { target, l, item, placed, cur, key } = prep;
   const copy = i.mode === "copy" ? i.copy : undefined;
+  const kept = i.mode === "give" && i.keepCopy ? i.kept : undefined;
   const r = recordPass({
     pane: { key: item.id, appId: item.appId, viewId: item.viewId, title: i.title },
     mode: i.mode, holder: roomHolder(target), canEdit: i.canEdit, until: i.until, keepCopy: i.keepCopy, params: copy ? copy.params : item.params,
+    ...(kept ? { keptAs: { title: kept.title, params: kept.params } } : {}),
     place: placed.place, from: cur ? { name: cur.name, ...(key ? { roomId: cur.id, key } : {}) } : { name: LOOSE_NAME },
   }, now);
   if (!r.ok) return fail(r.message);
@@ -194,9 +255,15 @@ export function passToRoom(i: RoomPassInput, now = Date.now()): { ok: true; pass
   const what = r.pass.pane.title;
   if (i.mode === "give") {
     const back = !i.keepCopy ? takeOff(item, l) : null;
-    toast(`Gave ${what} to ${target.name}.`, {
+    if (kept) keepDuplicate(r.pass.id, item, kept);
+    const said = kept ? `Gave ${what} to ${target.name}. You kept “${kept.title}”.` : i.keepCopy ? `Gave ${what} to ${target.name}. You kept a copy. ${SAME_ITEM}` : `Gave ${what} to ${target.name}.`;
+    toast(said, {
       icon: "users", action: "Undo", ttl: UNDO_MS,
-      onAction: () => { if (undoGiven(r.pass.id).changed) { back?.(); reconcilePaper(); toast(`${what} is back.`, { icon: "check" }); } },
+      onAction: () => {
+        if (!undoGiven(r.pass.id).changed) return;
+        back?.(); reconcilePaper();
+        if (!unkeepDuplicate(r.pass, `Took it back from ${target.name}.`)) toast(`${what} is back.`, { icon: "check" });
+      },
     });
   } else if (copy) {
     toast(`Copied ${what} into ${target.name} as “${copy.title}”.`, { icon: "users", action: "Undo", ttl: UNDO_MS, onAction: undoCopyNotice(r.pass, copy, target.name) });
@@ -574,8 +641,8 @@ export function looseWindows(peers: readonly RuntimePeer[] = peerWindows.peek())
   });
 }
 
-export interface WindowPassInput { itemId: string; title: string; windowId: string; mode?: PassMode; canEdit?: boolean; until?: number; keepCopy?: boolean; copy?: CopyOf }
-export type WindowLendInput = Omit<WindowPassInput, "mode" | "keepCopy" | "copy">;
+export interface WindowPassInput { itemId: string; title: string; windowId: string; mode?: PassMode; canEdit?: boolean; until?: number; keepCopy?: boolean; copy?: CopyOf; kept?: CopyOf }
+export type WindowLendInput = Omit<WindowPassInput, "mode" | "keepCopy" | "copy" | "kept">;
 
 /** The checks of a pass to a window. Changes nothing. */
 function prepareWindow(i: { itemId: string; windowId: string; mode?: PassMode }, now: number): Prepared<{ peer: RuntimePeer; l: typeof layout.value; item: ViewItem; cur: ReturnType<typeof currentRoom.peek>; key: PaneKey | null }> {
@@ -611,9 +678,11 @@ export function passToWindow(i: WindowPassInput, now = Date.now()): { ok: true; 
   const tab = typeof said?.tab === "string" && said.tab ? said.tab : undefined;
   const myTab = selfTab();
   const keepCopy = mode === "give" && i.keepCopy === true;
+  const kept = keepCopy ? i.kept : undefined;
   const r = recordPass({
     pane: { key: item.id, appId: item.appId, viewId: item.viewId, title: i.title },
     mode, holder: windowHolder({ windowId: peer.windowId, name }), canEdit: i.canEdit, until: mode === "lend" ? i.until : undefined, keepCopy, params: copy ? copy.params : item.params,
+    ...(kept ? { keptAs: { title: kept.title, params: kept.params } } : {}),
     window: { windowId: peer.windowId, appId: item.appId, viewId: item.viewId, ...(tab ? { tab } : {}), from: selfWindowId(), ...(myTab ? { fromTab: myTab } : {}) },
     from: cur ? { name: cur.name, ...(key ? { roomId: cur.id, key } : {}) } : { name: LOOSE_NAME },
   }, now);
@@ -623,9 +692,14 @@ export function passToWindow(i: WindowPassInput, now = Date.now()): { ok: true; 
   else if (copy) toast(`Copied ${what} to ${name} as “${copy.title}”.`, { icon: "users", action: "Undo", ttl: UNDO_MS, onAction: undoCopyNotice(r.pass, copy, name) });
   else if (mode === "copy") toast(`Copied ${what} to ${name}. ${SAME_ITEM}`, { icon: "users" });
   else if (keepCopy) {
-    toast(`Gave ${what} to ${name}. You kept a copy.`, {
+    if (kept) keepDuplicate(r.pass.id, item, kept);
+    toast(kept ? `Gave ${what} to ${name}. You kept “${kept.title}”.` : `Gave ${what} to ${name}. You kept a copy. ${SAME_ITEM}`, {
       icon: "users", action: "Undo", ttl: UNDO_MS,
-      onAction: () => { if (undoGiven(r.pass.id).changed) { reconcilePaper(); toast(`${what} is back with you only.`, { icon: "check" }); } },
+      onAction: () => {
+        if (!undoGiven(r.pass.id).changed) return;
+        reconcilePaper();
+        if (!unkeepDuplicate(r.pass, `Took it back from ${name}.`)) toast(`${what} is back with you only.`, { icon: "check" });
+      },
     });
   } else toast(`Giving ${what} to ${name}. It leaves here once that window opens it.`, { icon: "users" });
   reconcilePaper(now);
@@ -642,6 +716,7 @@ export function callOffHere(passId: string): boolean {
   const p = paper.peek().passes.find((x) => x.id === passId);
   const r = undoGiven(passId);
   if (r.changed) reconcilePaper();
+  if (r.changed && p && unkeepDuplicate(p, "Called off.")) return true;
   toast(r.changed && p ? `Called off. ${p.pane.title} stays here.` : r.changed ? "Called off." : r.message, { icon: r.changed ? "check" : "info" });
   return r.changed;
 }
@@ -681,7 +756,7 @@ function giveBackGiven(p: PanePass): boolean {
 
 /** Tests only: forget what this window shows. `reload`: as a reload would, keeping this window's session storage. */
 export function __resetPaperRoomsForTests(reload = false): void {
-  held.clear(); gone.clear(); followed.clear(); tookOff.clear();
+  held.clear(); gone.clear(); followed.clear(); tookOff.clear(); keptSwaps.clear();
   tabName = undefined;
   if (!reload) try { sessionStorage.removeItem(WIN_HELD_KEY); sessionStorage.removeItem(WIN_GONE_KEY); } catch { /* none */ }
   clearTimeout(expiry); expiry = undefined;
