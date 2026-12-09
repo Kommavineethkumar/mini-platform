@@ -32,7 +32,7 @@ it("imports only into the current workspace with the complete current identity m
   };
   try {
     await act(() => render(<ImportProjectDialog org="org" workspaces={workspaces} onClose={() => {}} />, root));
-    const input = get<HTMLInputElement>("#pm-bundle");
+    const input = get<HTMLInputElement>('[role="dialog"] input[type="file"]');
     const file = new File([JSON.stringify(bundle)], "fixture.miniproject.json");
     Object.defineProperty(file, "text", { value: async () => JSON.stringify(bundle) });
     Object.defineProperty(input, "files", { value: [file], configurable: true });
@@ -72,7 +72,7 @@ it("does not import a project after its dialog was cancelled", async () => {
   const button = (label: string) => [...document.querySelectorAll("button")].find(el => el.textContent === label);
   try {
     await act(() => render(<ImportProjectDialog org="org" workspaces={[{ id: "fixture-ws", name: "Fixture" }]} onClose={onClose} />, root));
-    const picker = document.querySelector("#pm-bundle") as HTMLInputElement;
+    const picker = document.querySelector('[role="dialog"] input[type="file"]') as HTMLInputElement;
     const file = new File([payload], "cancelled.miniproject.json");
     Object.defineProperty(file, "text", { value: async () => payload });
     Object.defineProperty(picker, "files", { value: [file], configurable: true });

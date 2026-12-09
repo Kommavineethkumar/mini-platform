@@ -175,8 +175,8 @@ describe("Trash", () => {
   it.each(["cancel", "switch"] as const)("does not delete a Notes item after %s retires its review", async action => {
     await mount();
     await click(buttons(/^Delete note$/)[0]);
-    const old = buttons(/^Delete$/)[0]!;
-    const leave = action === "cancel" ? buttons(/^Cancel$/)[0]! : [...host.querySelectorAll<HTMLButtonElement>("button.item")].find(b => b.querySelector(".title")?.textContent === "Roadmap")!;
+    const old = buttons(/^Delete$/)[0] as HTMLButtonElement;
+    const leave = (action === "cancel" ? buttons(/^Cancel$/)[0] : [...host.querySelectorAll<HTMLButtonElement>("button.item")].find(b => b.querySelector(".title")?.textContent === "Roadmap")) as HTMLButtonElement;
     await act(() => { leave.click(); old.click(); });
     await tick();
     expect(apiMocks.remove).not.toHaveBeenCalled();

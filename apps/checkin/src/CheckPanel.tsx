@@ -23,6 +23,7 @@ const zone = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZo
 const call = <T,>(action: string, input: unknown) => mini.call(action, input) as Promise<T>;
 
 function runMessage(result: RunResult | undefined): string {
+  if (result?.retryUnavailable) return "This run is no longer eligible for retry. Nothing was started.";
   if (result?.unknown) return "This check no longer exists.";
   if (result?.duplicate) return "This week already has a run. No new run was started.";
   const run = result?.run;
@@ -116,8 +117,15 @@ function ScopedCheckPanel({ project }: { project: string }) {
         {(r.status === "awaiting_approval" || r.status === "held_scope") && r.digest ? <div class="stack">
           <p>Would be published to the project for: {(r.audience ?? []).map(m => m.name).join(", ")}.</p>
           <pre class="body">{r.digest.title}{"\n\n"}{r.digest.body}</pre>
-          <Button kind="primary" disabled={busy} onClick={() => void run(async () => {
-            const result = await call<{ run?: CheckRun }>("checkin.check.approve.v1", { checkId: c.id, period: r.period });
+          <Button kind="primary" disabled={busy || !r.scopeHash} onClick={() => void run(async () => {
+            let result: { run?: CheckRun };
+            try {
+              result = await call("checkin.check.approve.v1", { checkId: c.id, period: r.period, reviewedScopeHash: r.scopeHash });
+            } catch (error) {
+              const code = (error as { code?: string } | null)?.code;
+              if (code === "approval_stale" || code === "scope_changed") await reload();
+              throw error;
+            }
             const saved = result?.run;
             if (saved?.period === r.period) {
               if (saved.status === "published" && saved.publication?.updateId) return "Published to the project.";
@@ -128,7 +136,7 @@ function ScopedCheckPanel({ project }: { project: string }) {
             return "Could not confirm publication for this run.";
           })}>Approve and publish</Button>
         </div> : null}
-        {(r.status === "failed" || r.status === "publishing") && r.failure?.retryable ? <Button disabled={busy} onClick={() => void run(async () => runMessage(await call<RunResult>("checkin.check.run.v1", { checkId: c.id, trigger: "retry" })))}>Retry</Button> : null}
+        {(r.status === "failed" || r.status === "publishing") && r.failure?.retryable ? <Button disabled={busy} onClick={() => void run(async () => runMessage(await call<RunResult>("checkin.check.run.v1", { checkId: c.id, trigger: "retry", retryPeriod: r.period })))}>Retry</Button> : null}
         {r.publication ? <p class="muted">Published {new Date(r.publication.publishedAt).toLocaleString()}{r.publication.created ? "" : " (already published; not posted again)"}.</p> : null}
       </details>; })}
     </article>)}

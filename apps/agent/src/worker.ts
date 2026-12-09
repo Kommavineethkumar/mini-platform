@@ -88,6 +88,7 @@ import { botAddress, botPictureSrc, type Address, type BotAddress, type WidgetAv
 import { mailThreadChat, mailThreadId, syncThreadSettings, updateBotMail } from "./core/mail";
 import { declinedRuns, finishQueuedRun, heartbeatMarkKey, markWindow, queuedFiring, queueScheduledRun, recordDeclinedRun, requestQueuedStart, scheduledAdmission, scheduledRunId, scheduledRuns, scheduleMarkKey, type ScheduledRun } from "./core/schedule-queue";
 import { botScheduleId, syncBotSchedules, type ScheduleCap } from "./core/bot-schedules";
+import { desiredWakeSchedules, isWakeTriggerId, markWakeFired, readAllWakes, readBotWakes, removeBotWake, wakeWindowFits, withWakeTrigger, type BotWake } from "./core/bot-wakes";
 import { STREAM_SWEEP_EVENT, STREAM_TOPIC, readPayload } from "./core/stream/companions";
 import { entriesFrom, NOTES_LIST_LIMIT } from "./core/stream/entries";
 import { streamOn } from "./core/stream/gate";
@@ -604,6 +605,7 @@ async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress
       primaryModel: bot ? bot.botModel ?? cfg.model ?? undefined : undefined,
       research: cfg.research,
       labsStain: cfg.labsStain,
+      ...wakeOptions(ctx, cfg),
       fanoutConcurrency: cfg.fanoutConcurrency,
       maxSteps: clampInt(input.maxSteps, 1, stepCap, bot?.botMaxSteps ? stepCap : Math.min(100, cfg.maxSteps)),
       thinking: bot?.botThinking ?? cfg.thinking,
@@ -868,6 +870,7 @@ async function runDelegate(ctx: WorkerCtx, input: DelegateInput): Promise<Delega
       model: modelId,
       research: roleSpec?.research ?? false,
       labsStain: cfg.labsStain,
+      ...wakeOptions(ctx, cfg),
       fanoutConcurrency: cfg.fanoutConcurrency,
       maxSteps: clampInt(input.maxSteps, 1, stepCap, Math.min(25, stepCap)),
       thinking: (input.thinking as Thinking | undefined) ?? roleSpec?.thinking ?? cfg.thinking,
@@ -995,6 +998,29 @@ async function fireBotTrigger(input: BotTriggerInput, ctx: WorkerCtx, o: { repla
     }
     throw notFound("That bot does not exist.", { conversation: conversationId });
   }
+  // Labs (Wake me later): one of the wake-ups the bot set itself (core/bot-wakes.ts). It fires as one of the bot's own
+  // schedules, through the same gate; the host fires it once, in its own window, and its entry goes when it fires.
+  let wake: BotWake | undefined;
+  if (isWakeTriggerId(input.triggerId)) {
+    const wakeId = input.triggerId;
+    wake = (await readBotWakes(kv, conversationId, Date.now())).find((w) => w.id === wakeId);
+    const dropHostEntry = () => ctx.cap("schedule", "remove", { id: botScheduleId(conversationId, wakeId) }).catch(() => undefined);
+    if (!wake || !readSettings(ctx.settings).labsWakeLater) {
+      if (hostFire) await dropHostEntry();
+      return withAliases({ fired: false, conversationId, triggerId: wakeId, reason: wake ? "disabled" : "not_found" });
+    }
+    if (hostFire) {
+      // a window that is not its own (a pinned cron comes round a year on) or one it already had: nothing runs
+      if (wake.firedAt !== undefined || scheduledFor === undefined || !wakeWindowFits(wake, scheduledFor)) {
+        await dropHostEntry();
+        if (wake.firedAt === undefined) await removeBotWake(kv, conversationId, wakeId, Date.now()).catch(() => undefined);
+        return withAliases({ fired: false, conversationId, triggerId: wakeId, reason: "not_found" });
+      }
+      await markWakeFired(kv, conversationId, wakeId, Date.now());
+      await dropHostEntry();
+    }
+  }
+  const firingConv = wake ? withWakeTrigger(conv, wake) : conv;
   const base: BotTriggerOutput = { fired: false, conversationId, ...(dryRun ? { dryRun: true } : {}) };
   const now = Date.now();
   const duplicate = (first?: BotTriggerOutput): BotTriggerOutput => withAliases({ ...base, ...first, fired: false, reason: "duplicate", duplicate: true, conversationId });
@@ -1003,7 +1029,7 @@ async function fireBotTrigger(input: BotTriggerInput, ctx: WorkerCtx, o: { repla
   // The owner's Start of a waiting firing is that firing's, as it was queued.
   // the person, or the Agent itself replaying one of the bot's past runs (Bot Studio's Replay, the owner's own view)
   const byOwner = !o.started && (actor?.kind === "user" || (actor?.kind === "app" && actor.appId === AGENT_APP_ID && !!o.replayOf));
-  const configured = (conv.botTriggers ?? []).find((t) => t.id === input.triggerId);
+  const configured = (firingConv.botTriggers ?? []).find((t) => t.id === input.triggerId);
   // the Agent itself (the host's scheduler, its view) firing one of the bot's schedules as configured
   const scheduleFire = !o.started && actor?.kind === "app" && actor.appId === AGENT_APP_ID && configured?.kind === "schedule" && input.prompt === undefined;
   // the Agent itself waking a Stream companion's own `stream.entry` trigger as configured (core/stream/wake.ts): like its own
@@ -1021,7 +1047,7 @@ async function fireBotTrigger(input: BotTriggerInput, ctx: WorkerCtx, o: { repla
     const seen = await checkTriggerIdempotency(kv, conversationId, key, now);
     if (seen.duplicate) return duplicate(seen.result);
   }
-  const selected = selectTrigger(conv, input, caller ? { quoteFrom: caller } : {});
+  const selected = selectTrigger(firingConv, input, caller ? { quoteFrom: caller } : {});
   if (!selected.ok) {
     // a schedule whose trigger is gone: its host entry goes too (a disabled one is kept, off)
     if (hostFire && selected.reason === "not_found") await ctx.cap("schedule", "remove", { id: botScheduleId(conversationId, input.triggerId!) }).catch(() => undefined);
@@ -1381,9 +1407,11 @@ async function syncSchedules(ctx: WorkerCtx, store: AgentStore, tzOffsetMinutes?
   const stored = await kv.get<number>(DEVICE_TZ_KEY);
   const offset = typeof stored === "number" ? stored : -new Date().getTimezoneOffset();
   const cap: ScheduleCap = (op, args) => ctx.cap("schedule", op, args);
-  // the bots are read after the host's entries are listed (see syncBotSchedules)
+  // the bots are read after the host's entries are listed (see syncBotSchedules); with Labs: Wake me later on, the wake-ups
+  // the bots set themselves are kept beside their schedules (turned off, they leave the host)
+  const wakes = readSettings(ctx.settings).labsWakeLater;
   let bots: Conversation[] = [];
-  const r = await syncBotSchedules(cap, async () => (bots = await allBots(store)), offset);
+  const r = await syncBotSchedules(cap, async () => (bots = await allBots(store)), offset, Date.now(), wakes ? { extra: async (list) => desiredWakeSchedules(list, await readAllWakes(kv, list), offset) } : {});
   // Stream's sweep: one entry of the Agent's own, while the lab is on and a companion is awake (core/stream/wake.ts)
   const stream = await syncSweepSchedule(cap, sweepWanted(streamOn(ctx.settings as Record<string, unknown> | undefined), bots)).catch((e) => {
     ctx.log("stream sweep not registered with the host", errMessage(e));
@@ -1395,6 +1423,11 @@ async function syncSchedules(ctx: WorkerCtx, store: AgentStore, tzOffsetMinutes?
 /** The same after a bot's triggers changed in the worker: a host without the scheduler (or a refused grant) only says so. */
 async function syncSchedulesAfter(ctx: WorkerCtx, store: AgentStore): Promise<void> {
   await syncSchedules(ctx, store).catch((e) => ctx.log("bot schedules not registered with the host", errMessage(e)));
+}
+
+/** Labs (Wake me later): a run's wake tools, and the host sync after one of them changed a bot's wake-ups. */
+function wakeOptions(ctx: WorkerCtx, cfg: { labsWakeLater: boolean }): Pick<RunOptions, "labsWakeLater" | "onBotWakesChanged"> {
+  return cfg.labsWakeLater ? { labsWakeLater: true, onBotWakesChanged: () => syncSchedulesAfter(ctx, new AgentStore(createWorkerPlatform(ctx).store)) } : {};
 }
 
 /** Start rechecks the current gate. The row stays until the bot claim has saved a run or the firing is refused. */
@@ -1495,6 +1528,7 @@ async function headlessBotRun(ctx: WorkerCtx, bot: Conversation, chatId: string,
       primaryModel: bot.botModel ?? cfg.model ?? undefined,
       research: cfg.research,
       labsStain: cfg.labsStain,
+      ...wakeOptions(ctx, cfg),
       fanoutConcurrency: cfg.fanoutConcurrency,
       maxSteps: stepCap,
       thinking: bot.botThinking ?? cfg.thinking,
@@ -2198,6 +2232,7 @@ export default {
       primaryModel: conv.botModel ?? cfg.model ?? undefined,
       research: cfg.research,
       labsStain: cfg.labsStain,
+      ...wakeOptions(ctx, cfg),
       fanoutConcurrency: cfg.fanoutConcurrency,
       maxSteps: stepCap,
       thinking: conv.botThinking ?? cfg.thinking,

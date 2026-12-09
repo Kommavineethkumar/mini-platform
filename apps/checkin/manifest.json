@@ -207,7 +207,7 @@
     {
       "id": "checkin.check.run.v1",
       "title": "Run a recurring project check",
-      "description": "Runs this week's window of a recurring project check once. Publishes only inside Mini, as a project update, and only after the owner approved.",
+      "description": "Runs this week's window or retries the explicitly selected failed period of a recurring project check. Publishes only inside Mini, as a project update, and only after the owner approved.",
       "input": {
         "type": "object",
         "properties": {
@@ -216,6 +216,9 @@
           },
           "scheduledFor": {
             "type": "number"
+          },
+          "retryPeriod": {
+            "type": "string"
           },
           "trigger": {
             "type": "string",
@@ -247,6 +250,9 @@
             "type": "string"
           },
           "period": {
+            "type": "string"
+          },
+          "reviewedScopeHash": {
             "type": "string"
           }
         },

@@ -27,8 +27,8 @@ type Actions = {
   "checkin.check.preview.v1": { input: ScheduleIn; output: unknown };
   "checkin.check.save.v1": { input: ScheduleIn & { id?: string; previewHash: string }; output: unknown };
   "checkin.check.pause.v1": { input: { checkId: string; paused: boolean }; output: unknown };
-  "checkin.check.run.v1": { input: { checkId: string; scheduledFor?: number; trigger?: "manual" | "retry" }; output: unknown };
-  "checkin.check.approve.v1": { input: { checkId: string; period: string }; output: unknown };
+  "checkin.check.run.v1": { input: { checkId: string; scheduledFor?: number; trigger?: "manual" | "retry"; retryPeriod?: string }; output: unknown };
+  "checkin.check.approve.v1": { input: { checkId: string; period: string; reviewedScopeHash?: string }; output: unknown };
   "checkin.check.list.v1": { input: Record<string, never>; output: unknown };
   "checkin.check.remove.v1": { input: { checkId: string }; output: unknown };
   "checkin.draft.v1": { input: Record<string, never>; output: Draft };
@@ -39,9 +39,9 @@ export default defineWorker<Actions>({
   async "checkin.check.preview.v1"(input, ctx) { return previewCheck(checkEnvFor(ctx), ctx.context as Context, scheduleOf(input)); },
   async "checkin.check.save.v1"(input, ctx) { return saveCheckFromPreview(checkEnvFor(ctx), ctx.context as Context, { ...scheduleOf(input), id: input.id, previewHash: input.previewHash }, ctx.actor); },
   async "checkin.check.pause.v1"(input, ctx) { return setPaused(checkEnvFor(ctx), input.checkId, !!input.paused, ctx.actor); },
-  // The host's schedule entry fires this with `scheduledFor` (the window); the owner's "Run now" and "Retry" without it.
-  async "checkin.check.run.v1"(input, ctx) { return runCheck(checkEnvFor(ctx), { checkId: input.checkId, scheduledFor: input.scheduledFor, trigger: input.scheduledFor !== undefined ? "schedule" : input.trigger === "retry" ? "retry" : "manual" }); },
-  async "checkin.check.approve.v1"(input, ctx) { return approveRun(checkEnvFor(ctx), input, ctx.actor); },
+  // The host's schedule entry fires this with `scheduledFor` (the window); the owner retries by exact saved period.
+  async "checkin.check.run.v1"(input, ctx) { return runCheck(checkEnvFor(ctx), { checkId: input.checkId, scheduledFor: input.scheduledFor, retryPeriod: input.retryPeriod, trigger: input.scheduledFor !== undefined ? "schedule" : input.trigger === "retry" ? "retry" : "manual" }); },
+  async "checkin.check.approve.v1"(input, ctx) { return approveRun(checkEnvFor(ctx), { ...input, reviewedScopeHash: input.reviewedScopeHash ?? "" }, ctx.actor); },
   async "checkin.check.list.v1"(_input, ctx) { return listChecks(checkEnvFor(ctx)); },
   async "checkin.check.remove.v1"(input, ctx) { return removeCheck(checkEnvFor(ctx), input.checkId, ctx.actor); },
   async "checkin.draft.v1"(_input, ctx) { return makeDraft(clientFor(ctx), ctx.context as Context); },

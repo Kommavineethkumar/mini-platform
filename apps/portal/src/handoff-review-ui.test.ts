@@ -71,9 +71,13 @@ it("shows the decision and shared evidence, and accepts the reviewed version exa
   expect([...root.querySelectorAll("option")].some((o) => o.value === "local")).toBe(false);
   await click("Shared test log");
   expect(fx.go).toHaveBeenCalledWith("shared", { snapshot: "evidence-1" });
-  await select(0, "Casual"); await select(1, "next");
   const accept = button("Accept handoff");
-  await act(async () => { accept?.click(); accept?.click(); });
+  await act(async () => {
+    const [choice, step] = root.querySelectorAll("select");
+    choice!.value = "Casual"; choice!.dispatchEvent(new Event("change", { bubbles: true }));
+    step!.value = "next"; step!.dispatchEvent(new Event("change", { bubbles: true }));
+    accept?.click(); accept?.click();
+  });
   await waitText("No Agent run was started");
   expect(posts()).toEqual([["receipt-fixture", "POST", "/orgs/org/handoffs/handoff/accept", { version: 1, choice: "Casual", continueStep: "next" }]]);
 });
@@ -100,8 +104,11 @@ it("records a free-text answer and opens a read-only Agent preview by scoped ID 
   await open(); await choose("Release notes");
   const textarea = root.querySelector("textarea");
   if (!textarea) throw new Error("Missing optional answer");
-  await act(async () => { textarea.value = "Keep it plain."; textarea.dispatchEvent(new Event("input", { bubbles: true })); });
-  await click("Accept handoff");
+  await act(async () => {
+    textarea.value = "Keep it plain.";
+    textarea.dispatchEvent(new Event("input", { bubbles: true }));
+    button("Accept handoff")?.click();
+  });
   await waitText("Recorded decision:");
   expect(root.textContent).toContain("Keep it plain.");
   await click("Preview in Agent");
