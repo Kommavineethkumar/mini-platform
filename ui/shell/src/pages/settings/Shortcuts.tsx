@@ -186,7 +186,7 @@ export function Shortcuts(props: PageProps) {
       <SettingGroup id="hyper-key" title="Hyper key" sub={hyper ? `Hyper is ${hyperKeys(os)} held together. Almost nothing else uses it.` : undefined}>
         {hyper ? (
           <>
-            <Setting id="hyper-caps" title="Caps Lock is Hyper" sub={`Hold Caps Lock instead of ${hyperKeys(os)}. Tapping it still toggles caps.`}
+            <Setting id="hyper-caps" title="Caps Lock is Hyper" sub={`Hold Caps Lock instead of ${hyperKeys(os)}. Typing in capitals then needs Shift.`}
               control={<Toggle label="Caps Lock is Hyper" on={prefs.capsHyper} onChange={(v) => { void saveShortcutPrefs({ ...shortcutPrefs.peek(), capsHyper: v }).then((ok) => { if (ok) say(v ? "Caps Lock is Hyper inside Mini." : "Caps Lock is Caps Lock again."); }); }} />} />
             <div class="sc-notes">
               <Segmented<Os> label="Notes for" value={notesOs} onChange={setNotesOs} items={(["mac", "windows", "linux"] as Os[]).map((v) => ({ value: v, label: OS_NAME[v] }))} />

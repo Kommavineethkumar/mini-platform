@@ -2,6 +2,7 @@
 // Hyper, or the page's "Hold Hyper" button), every Hyper chord lights up on the part of this window it acts on. Pane
 // chords land on the panes the window has. It takes no pointer and no focus; the same chords are listed on the page.
 import { useEffect, useState } from "preact/hooks";
+import { useOverlayHold } from "@mini/kit";
 import { columnSlots } from "../state/layout";
 import { layout } from "../state/store";
 import { launcherApps } from "../state/launcher";
@@ -43,6 +44,8 @@ export function HyperMap() {
     }, () => {});
     return () => { live = false; };
   }, [lit, catalog]);
+  // Native pages step aside while it is lit, so its labels show over them too.
+  useOverlayHold("hyper-map", lit);
   if (!lit) return null;
   const panes = columnSlots(layout.value, layout.value.mode).filter(Boolean).length;
   const list = catalog ?? buildCatalog([], () => true, []);
