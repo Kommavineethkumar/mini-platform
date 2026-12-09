@@ -12,6 +12,7 @@ import { installOcclusion, occlusionReasons } from "../state/occlusion";
 import { BUILDER_LAB_APP } from "../state/labs";
 import { SEEN_KEY } from "../state/firstLook";
 import type { ShellLayout } from "../state/layout";
+import { BUILTIN_PACKS, themePackPref } from "../state/themePack";
 
 const N = "dev.acme.notes";
 const INTRO = {
@@ -37,6 +38,8 @@ const stored = () => JSON.parse(localStorage.getItem(SEEN_KEY) ?? "{}");
 
 let root: HTMLElement;
 let pane: HTMLElement;
+/** Where the mocked pane's `.pbody` starts (null: the pane has no body box on screen). */
+let bodyTop: number | null = null;
 let opener: HTMLButtonElement;
 const mount = () => act(() => render(h(FirstLook, {}), root));
 
@@ -47,6 +50,7 @@ beforeEach(() => {
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
     const box = (left: number, top: number, width: number, height: number) => ({ x: left, y: top, left, top, right: left + width, bottom: top + height, width, height, toJSON: () => ({}) }) as DOMRect;
     if (this.dataset?.pane) return box(300, 40, 900, 700);
+    if (this.classList?.contains("pbody") && bodyTop !== null) return box(300, bodyTop, 900, 740 - bodyTop);
     return this.classList?.contains("phead") ? box(300, 40, 900, 36) : box(0, 0, 0, 0);
   });
   pane = document.createElement("section");
@@ -70,6 +74,7 @@ afterEach(() => {
   root.remove(); pane.remove();
   act(() => { resetFirstLookForTest(); });
   apps.value = []; layout.value = { mode: 1, items: [] }; focusedId.value = null;
+  bodyTop = null; themePackPref.value = null;
   localStorage.removeItem(SEEN_KEY);
   vi.restoreAllMocks(); vi.unstubAllGlobals();
 });
@@ -161,6 +166,48 @@ describe("the card", () => {
     pane.remove();
     act(() => { layout.value = { ...one() }; });
     expect(card()!.hidden).toBe(true);
+  });
+
+  it("says which app is talking, from the manifest's name, as plain text", () => {
+    mount();
+    expect(document.querySelector(".flk-app")?.textContent).toBe("Notes");
+    act(() => { apps.value = [{ ...(app() as object), manifest: { ...(app() as { manifest: object }).manifest, name: "<b>Acme</b> " + "n".repeat(60) } } as never]; });
+    const shown = document.querySelector(".flk-app")!;
+    expect(shown.querySelector("b")).toBeNull();
+    expect([...shown.textContent!].length).toBe(40);
+  });
+
+  it("sits under whatever head the frame drew: the room above the pane's body, with no classic header", () => {
+    pane.querySelector(".phead")!.remove();
+    const body = document.createElement("div");
+    body.className = "pbody";
+    pane.append(body);
+    bodyTop = 40 + 52;
+    mount();
+    expect(card()!.style.top).toBe(`${40 + 52 + 10}px`);
+  });
+
+  it("is placed again when the theme pack's frame changes, and wears Poster's colour pair for its app", () => {
+    const body = document.createElement("div");
+    body.className = "pbody";
+    pane.append(body);
+    bodyTop = 40 + 36;
+    mount();
+    expect(card()!.style.top).toBe(`${40 + 36 + 10}px`);
+    expect(card()!.dataset.pair).toBeUndefined();
+    const poster = BUILTIN_PACKS.find((p) => p.frame === "poster")!;
+    // The frame draws its own head: a taller band that carries the app's colour pair.
+    pane.querySelector(".phead")!.remove();
+    const band = document.createElement("div");
+    band.className = "po-band";
+    band.dataset.pair = "3";
+    pane.prepend(band);
+    bodyTop = 40 + 72;
+    act(() => { themePackPref.value = poster.id; });
+    expect(card()!.style.top).toBe(`${40 + 72 + 10}px`);
+    expect(card()!.dataset.pair).toBe("3");
+    // No colour is kept on the card itself: its look is the stylesheet's, through variables.
+    expect(card()!.getAttribute("style")).not.toMatch(/color|background|#/);
   });
 
   it("draws markup in a note as text", () => {

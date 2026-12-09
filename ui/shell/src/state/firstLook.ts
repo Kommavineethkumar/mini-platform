@@ -5,7 +5,7 @@
 import type { IntroBlock } from "@mini/types";
 
 /** The host's limits: notes per intro, characters per field. A manifest past them was refused at install; these only guard. */
-export const FIRST_LOOK_LIMITS = { notes: 3, title: 60, body: 200, badge: 12 } as const;
+export const FIRST_LOOK_LIMITS = { notes: 3, title: 60, body: 200, badge: 12, appName: 40 } as const;
 /** Where this device keeps what was seen: `{ [appId]: { version, notes } }`. One version per app, so an update starts afresh. */
 export const SEEN_KEY = "mini.firstLook.seen";
 
@@ -14,10 +14,15 @@ export type SeenMap = Record<string, SeenEntry>;
 
 /** One step of the card. `index` is the note's place in the manifest, which is what "seen" remembers. */
 export interface FirstLookStep { index: number; title: string; body: string }
-export interface FirstLookShow { appId: string; version: string; badge?: string; steps: FirstLookStep[] }
+/**
+ * What the card shows. `appName` is the installed app's own `name` (plain text, clamped), drawn above the title so the note says
+ * whose it is under a frame that draws no pane header (Ruler, Island); empty when the manifest has none. It is the name the app
+ * gives itself, not a claim about who published it.
+ */
+export interface FirstLookShow { appId: string; appName: string; version: string; badge?: string; steps: FirstLookStep[] }
 
 /** The app as the shell's list carries it: id, installed version, and the manifest's `intro` if any. */
-export interface IntroApp { id: string; version: string; manifest: { intro?: IntroBlock } }
+export interface IntroApp { id: string; version: string; manifest: { name?: string; intro?: IntroBlock } }
 
 /** Plain one-line text: control characters become spaces, runs of space fold, and at most `max` characters (not UTF-16 units). */
 export function clampText(v: unknown, max: number): string {
@@ -60,7 +65,7 @@ export function introFor(app: IntroApp | undefined, viewId: string, seen: SeenMa
   const done = new Set(seenNotes(seen, app.id, app.version));
   const steps = intro.notes.filter((n) => (!n.view || n.view === viewId) && !done.has(n.index)).map(({ index, title, body }) => ({ index, title, body }));
   if (!steps.length) return null;
-  return { appId: app.id, version: app.version, ...(intro.badge ? { badge: intro.badge } : {}), steps };
+  return { appId: app.id, appName: clampText(app.manifest.name, FIRST_LOOK_LIMITS.appName), version: app.version, ...(intro.badge ? { badge: intro.badge } : {}), steps };
 }
 
 /** Remember notes as seen. Another version of the app replaces what was kept for it. */
@@ -107,13 +112,23 @@ export function deviceStorage(): StorageLike | null {
   try { return typeof localStorage === "undefined" ? null : localStorage; } catch { return null; }
 }
 
-// ---- where the card sits: inside the pane, just under its header, its arrow pointing up at the pane's title
+// ---- where the card sits: inside the pane, just under its header, its arrow pointing up at the pane's title. Frames draw different
+// heads (the classic .phead, Poster's band, Leaf's crumb, none at all), so the header is measured as the room above the pane's body.
 
 export interface PaneBox { left: number; top: number; width: number; height: number }
 export const CARD_W = 320;
 export const CARD_INSET = 12;
 /** Room between the header and the card for the arrow. */
 export const ARROW_GAP = 10;
+
+/**
+ * How tall the pane's header is, from what the frame drew: the offset of the body's top from the pane's top when the body is inside
+ * the pane, else the classic header's height, else 0 (a frame with no head).
+ */
+export function headHeight(paneTop: number, paneHeight: number, bodyTop: number | null, phead: number | null): number {
+  if (bodyTop !== null && Number.isFinite(bodyTop) && bodyTop >= paneTop && bodyTop < paneTop + paneHeight) return bodyTop - paneTop;
+  return phead !== null && Number.isFinite(phead) && phead > 0 ? phead : 0;
+}
 
 /** The card's place (fixed, CSS px) for a pane at `pane` whose header is `head` px tall; null for a pane with no area (hidden). */
 export function placeCard(pane: PaneBox, head: number, vp: { w: number; h: number }): { left: number; top: number; width: number } | null {

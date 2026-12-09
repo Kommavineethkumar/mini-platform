@@ -2,11 +2,11 @@
 // (a new version shows again), plain text clamped to the host's limits, damaged storage read as nothing seen, and where the card sits.
 import { describe, expect, it } from "vitest";
 import {
-  ARROW_GAP, CARD_INSET, CARD_W, SEEN_KEY, clampText, cleanIntro, introFor, markSeen, parseSeen, placeCard, readSeen, stepLabel, writeSeen,
+  ARROW_GAP, CARD_INSET, CARD_W, SEEN_KEY, clampText, cleanIntro, headHeight, introFor, markSeen, parseSeen, placeCard, readSeen, stepLabel, writeSeen,
   type IntroApp, type SeenMap, type StorageLike,
 } from "./firstLook";
 
-const app = (intro: unknown, version = "1.0.0"): IntroApp => ({ id: "dev.acme.notes", version, manifest: { intro: intro as never } });
+const app = (intro: unknown, version = "1.0.0", name: unknown = "Notes"): IntroApp => ({ id: "dev.acme.notes", version, manifest: { name: name as never, intro: intro as never } });
 const THREE = {
   badge: "New",
   notes: [
@@ -35,6 +35,18 @@ describe("introFor", () => {
     expect(introFor(app(THREE), "main", seen, true)).toBeNull();
     expect(introFor(app(THREE), "list", seen, true)!.steps.map((s) => s.index)).toEqual([1]);
     expect(introFor(app(THREE, "1.1.0"), "main", seen, true)!.steps.map((s) => s.index)).toEqual([0, 2]);
+  });
+});
+
+describe("the app's name", () => {
+  it("comes from the manifest as plain text, clamped to 40 characters, and is empty without one", () => {
+    expect(introFor(app(THREE), "main", {}, true)!.appName).toBe("Notes");
+    expect(introFor(app(THREE, "1.0.0", " Acme\nNotes  <b>Pro</b> "), "main", {}, true)!.appName).toBe("Acme Notes <b>Pro</b>");
+    const long = introFor(app(THREE, "1.0.0", "N".repeat(80)), "main", {}, true)!.appName;
+    expect([...long].length).toBe(40);
+    expect(long.endsWith("…")).toBe(true);
+    expect(introFor(app(THREE, "1.0.0", null), "main", {}, true)!.appName).toBe("");
+    expect(introFor(app(THREE, "1.0.0", 7), "main", {}, true)!.appName).toBe("");
   });
 });
 
@@ -95,6 +107,20 @@ describe("storage", () => {
     expect(readSeen(bad)).toEqual({});
     expect(() => writeSeen(bad, {})).not.toThrow();
     expect(readSeen(null)).toEqual({});
+  });
+});
+
+describe("headHeight", () => {
+  it("is the room above the pane's body, whatever head the frame drew", () => {
+    expect(headHeight(40, 700, 92, null)).toBe(52);
+    expect(headHeight(40, 700, 92, 36)).toBe(52);
+    expect(headHeight(40, 700, 40, 36)).toBe(0); // a frame with no head: the body starts at the pane's top
+  });
+  it("falls back to the classic header, then to nothing, when the body is missing or not inside the pane", () => {
+    expect(headHeight(40, 700, null, 36)).toBe(36);
+    expect(headHeight(40, 700, 0, 36)).toBe(36);
+    expect(headHeight(40, 700, 900, null)).toBe(0);
+    expect(headHeight(40, 700, Number.NaN, Number.NaN)).toBe(0);
   });
 });
 

@@ -3,13 +3,20 @@
 // pointing up at the pane's title: a badge, a bold title, one line of text, "1 of 3" and Next, then "Got it". Got it or Escape marks
 // what was shown as seen on this device, so it never shows again for that version. Display only: plain text nodes, no links, no
 // markup, nothing run, no new permission. Mounted once in the main window (WindowApp.tsx); the rules are state/firstLook.ts.
+//
+// Themes: every colour is a CSS variable, so a change of theme, accent, light/dark or pack repaints the card with nothing kept in
+// script. Each frame gives the note its own voice in firstLook.css (`:root[data-frame=…]`), and a pack's stylesheet can restyle it
+// through the parts `note`, `note-badge` and `note-button` (state/packStyle.ts). Placement reads what the frame drew: the room above
+// the pane's `.pbody`, measured again when the frame changes or the body resizes. Under Poster the card wears its app's colour pair,
+// read from the pair number the frame put on the pane's band.
 import { signal } from "@preact/signals";
 import type { MiniEvent } from "@mini/types";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Portal, useOverlayHold, useOverlayReady } from "@mini/kit";
 import { BUILDER_LAB_APP, labById, labOn, readLab } from "../state/labs";
 import { appById, dragging, eventTaps, focused, isRuntimeWindow, layout, paletteOpen } from "../state/store";
-import { deviceStorage, introFor, markSeen, placeCard, readSeen, stepLabel, writeSeen, type FirstLookShow, type SeenMap } from "../state/firstLook";
+import { packFrame } from "../state/themePack";
+import { deviceStorage, headHeight, introFor, markSeen, placeCard, readSeen, stepLabel, writeSeen, type FirstLookShow, type SeenMap } from "../state/firstLook";
 import "./firstLook.css";
 
 /** The lab's switch, followed from Builder's settings. Off until it has been read. */
@@ -73,10 +80,13 @@ function FirstLookCard({ show, paneId }: { show: FirstLookShow; paneId: string }
   const ready = useOverlayReady();
   const [at, setAt] = useState(0);
   const [pos, setPos] = useState<{ left: number; top: number; width: number } | null>(null);
+  // Poster's colour pair (1 to 6) of the app's band, a number and never a colour: the frame's css turns it into --c/--k.
+  const [pair, setPair] = useState<string | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const primary = useRef<HTMLButtonElement>(null);
   const opener = useRef<Element | null>(typeof document === "undefined" ? null : document.activeElement);
   const lay = layout.value; // placed again when panes move or resize
+  const frame = packFrame.value; // and when the pack's frame changes, which redraws every pane's head
   const steps = show.steps;
   const i = Math.min(at, steps.length - 1);
   const step = steps[i]!;
@@ -85,18 +95,27 @@ function FirstLookCard({ show, paneId }: { show: FirstLookShow; paneId: string }
 
   useLayoutEffect(() => {
     const pane = paneEl(paneId);
-    if (!pane) { setPos(null); return; }
+    if (!pane) { setPos(null); setPair(null); return; }
+    const body = () => pane.querySelector<HTMLElement>(":scope > .pbody");
     const place = () => {
       const r = pane.getBoundingClientRect();
-      const head = pane.querySelector<HTMLElement>(".phead")?.getBoundingClientRect().height ?? 0;
+      const b = body()?.getBoundingClientRect();
+      const ph = pane.querySelector<HTMLElement>(".phead")?.getBoundingClientRect().height;
+      const head = headHeight(r.top, r.height, b ? b.top : null, ph ?? null);
       setPos(placeCard({ left: r.left, top: r.top, width: r.width, height: r.height }, head, { w: window.innerWidth, h: window.innerHeight }));
+      const p = pane.querySelector("[data-pair]")?.getAttribute("data-pair") ?? null;
+      setPair(p && /^[1-9]$/.test(p) ? p : null);
     };
     place();
+    // A frame change re-renders the panes' heads in the same pass; measure once more after it has painted.
+    const raf = typeof requestAnimationFrame === "undefined" ? 0 : requestAnimationFrame(place);
     window.addEventListener("resize", place);
     const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(place);
     ro?.observe(pane);
-    return () => { window.removeEventListener("resize", place); ro?.disconnect(); };
-  }, [paneId, lay]);
+    const b = body();
+    if (b) ro?.observe(b);
+    return () => { if (raf) cancelAnimationFrame(raf); window.removeEventListener("resize", place); ro?.disconnect(); };
+  }, [paneId, lay, frame]);
 
   // Shown: the primary button takes the keyboard, so Enter steps on and Escape closes.
   const shown = ready && pos !== null;
@@ -122,9 +141,10 @@ function FirstLookCard({ show, paneId }: { show: FirstLookShow; paneId: string }
   const count = stepLabel(i, steps.length);
   return (
     <div ref={root} class="flk" role="dialog" aria-modal="false" aria-labelledby={`${ids}-t`} aria-describedby={`${ids}-b`}
-      data-ready={shown ? "1" : "0"} hidden={pos === null}
+      data-ready={shown ? "1" : "0"} data-pair={pair ?? undefined} hidden={pos === null}
       style={pos ? { left: `${pos.left}px`, top: `${pos.top}px`, width: `${pos.width}px` } : undefined}>
       <span class="flk-arrow" aria-hidden="true" />
+      {show.appName && <div class="flk-app">{show.appName}</div>}
       <div class="flk-top">
         <span id={`${ids}-t`} class="flk-title">{step.title}</span>
         {show.badge && <span class="flk-badge">{show.badge}</span>}
@@ -133,7 +153,8 @@ function FirstLookCard({ show, paneId }: { show: FirstLookShow; paneId: string }
       <div class="flk-foot">
         {count && <span class="flk-count" aria-label={`Note ${count}`}>{count}</span>}
         <span class="flk-grow" />
-        <button ref={primary} type="button" class="flk-btn" onClick={() => (last ? close() : setAt(i + 1))}>{last ? "Got it" : "Next"}</button>
+        {/* The focus ring is drawn on this holder in the card's own text colour, so it shows on whatever the theme paints the card. */}
+        <span class="flk-act"><button ref={primary} type="button" class="flk-btn" onClick={() => (last ? close() : setAt(i + 1))}>{last ? "Got it" : "Next"}</button></span>
       </div>
     </div>
   );
