@@ -122,6 +122,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   height: 30px;
   margin: var(--sp-2) var(--sp-2) var(--sp-15);
   padding: 0 9px;
+  cursor: text;
   border-radius: 7px;
   background: var(--field);
   box-shadow: 0 0 0 1px var(--hair2);
@@ -133,7 +134,11 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 }
 .search-row input {
   flex: 1;
+  align-self: stretch; /* the whole row is the click and focus target, not a 20px strip inside it */
   min-width: 0;
+  min-height: 0;
+  height: auto;
+  padding: 0;
   border: 0;
   outline: 0;
   background: transparent;
@@ -334,3 +339,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 @media (pointer: coarse) { .file-row { min-height: 44px; } }
 
 .name-input { width: 100%; box-sizing: border-box; margin-top: var(--sp-2); padding: var(--sp-2) var(--sp-25); border: 1px solid var(--line, rgba(128,128,128,.35)); border-radius: var(--r-md); background: transparent; color: inherit; font: inherit; }
+
+/* Narrow panes: the folder picker gives up its icon and some width so the breadcrumb is not cut to "Workspa…". */
+.narrow .root-switch > svg { display: none; }
+.narrow .toolbar.unified .root-switch .inp, .narrow .root-switch .inp { min-width: 0; max-width: 132px; }
