@@ -336,6 +336,28 @@ export function moveEntryToHallway(e: SbEntry) { commit(removeMember(roomsState.
 /** Make a room from a stack (tab group): the arrangement on screen, with the group's tabs as members. */
 export function roomFromStack(pileId: string, title: string) { return saveAsRoom({ name: title, origin: "stack", stack: pileId }); }
 
+/**
+ * Zoom out to the desk (state/zoomDeskStore.ts): replace the rooms state in one write, for a pane moved between rooms or
+ * the Undo of that move. Rooms not named in the change stay as they are.
+ */
+export function setRoomsState(next: RoomsState) { armRooms(); commit(next); }
+
+/**
+ * Zoom out to the desk: put `room`'s arrangement on screen in one undo step without entering or visiting it (the room on
+ * screen gained or lost a pane on the desk). Views it drops are parked, as when entering a room, and the transition is not
+ * autosaved. False when nothing in it can open here.
+ */
+export function showOnScreen(room: Room): boolean {
+  armRooms();
+  if (applying) return false;
+  const out = roomLayout(room, layout.peek(), bundleEnv());
+  if (out.layout === layout.peek() && !isRoomOnScreen(room, layout.peek(), maxPanes.peek() as Mode)) return false;
+  applying = true;
+  try { replaceLayout(out.layout, [], out.focus); }
+  finally { setTimeout(() => { applying = false; }, SAVE_DELAY + 50); }
+  return true;
+}
+
 /** For the palette's "Next room" and "Previous room". */
 export function stepRoom(dir: 1 | -1): boolean {
   const list = rooms.peek();

@@ -39,6 +39,15 @@ export const labGlance = signal(false);
 export const labGlide = signal(false);
 export const labAgentIds = signal(false);
 export const labReel = signal(false);
+/** Quiet hour (labs.quiet): a timed Do Not Disturb that ends with an account of what was held back. */
+export const labQuiet = signal(false);
+
+/** Zoom out to the desk (labs.zoomout). */
+export const labZoomOut = signal(false);
+
+/** Ambient rim (labs.rim): a soft light on the edge of the pane where something is happening. */
+export const labRim = signal(false);
+
 
 /** Rehearsal: the getting-started list that shows each step done on your screen first (labs.rehearse). */
 export const labRehearse = signal(false);

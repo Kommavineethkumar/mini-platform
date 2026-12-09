@@ -201,3 +201,123 @@ shell test suite.
   hub's lock mock are not built (widgets use the existing private/secret marks). Not yet looked at in a running Mini.
 - Code: ui/shell/src/state/glanceSafe.ts, glanceSafeStore.ts, frame/GlanceSafe.tsx, frame/glanceCommands.ts,
   pages/settings/PrivacyGlance.tsx.
+
+## Quiet hour (`frontier.html#quiet-hour`)
+- Switch: Settings › Labs › Quiet hour (`labs.quiet`), off by default. Not a second Do Not Disturb: starting an hour turns Mini's one
+  Do Not Disturb (`dnd.until`) on for the same time, so the host keeps enforcing it for app alerts, and adds the account at the end.
+  Do Not Disturb already on for at least as long is left alone; ending early puts it back as it stood; turning Do Not Disturb off by
+  hand (or the lab off) ends the hour, and the account says why it ended.
+- Start: top bar Controls › Quiet hour… (30 min, 1 hour, 90 min), or "Start a quiet hour" in the command bar. While it runs the band
+  chip reads "Quiet · 3:00 PM · 3 held" in place of the Do Not Disturb chip; pressing it ends the hour now.
+- What is held: every new notice (toast) unless it answers your own click or key press in the last 3 s (it comes through, with that
+  reason); the missed-notices line stays down and anything that would have collected in it goes into the account; agent requests
+  that arrive during the hour are left out of the toast stack and the island's "Needs you" line. A request is never answered or
+  declined for you: it stays pending on the Requests page. One comes through only when it names a task and its app's island says it
+  is working ("It holds up a task that is running in Agent, which cannot go on without your answer"). Requests already waiting
+  when the hour began are not counted.
+- The account ("While you were quiet") opens when the hour ends, and again from Controls or "What the last quiet hour held":
+  a headline in plain words, "Came through" (each with its reason), "Held back" (time, from whom, what; a held notice's action, such
+  as Undo, only while it would still have been good; each held request's fate read back from the host: still waiting with Review,
+  answered or declined elsewhere, or ran out), and "Held by Do Not Disturb", the host's own per-app count of alerts it held over the
+  hour (it keeps a count, never the words; if the count can't be read the account says so instead of claiming none). Glance-safe
+  shortens app words in it as everywhere. Session only: nothing persisted, nothing sent.
+- Missing: the frontier's watch and voice companion (the break-through list and haptics) and Shutter's shared focus contract; a
+  reload during the hour loses the account (Do Not Disturb still runs out on time); clicks inside app frames and native pages don't
+  reach the shell, so an app's own toast answering an in-app click is held; the break-through rules are fixed rather than chosen per
+  hour; the layout is not frozen. Not yet looked at in a running Mini.
+- Code: ui/shell/src/state/quietHourModel.ts, quietHour.ts, quietSignals.ts, frame/QuietHour.tsx, frame/quietHour.css,
+  frame/quietCommands.ts; the gate in state/store.ts (`setToastGate`), held requests in frame/Overlays.tsx and store `islandEntries`.
+
+## Zoom out to the desk (`shell.html#zoom-desk`)
+- Switch: Settings › Labs › Zoom out to the desk (`labs.zoomout`), off by default. Built on Rooms (ROOMS-BUILT.md): the desk is the
+  rooms of the active workspace, so it is most useful once you have saved two or more rooms.
+- ⌘⇧D (Ctrl+Shift+D), or the palette's "Zoom out to the desk", zooms the window out: the room on screen shrinks from filling the
+  window to its card, and every room lies beside it as a card drawing its panes at their split, the dock under them. While no room
+  is current, the screen itself is a card ("On screen, not a room") with "Save as room". The key is new in the Shortcuts table
+  (`zoomout.toggle`), on no one else's chord (the test checks the reserved list per OS); it is read by physical key and taken before
+  the Browser's ⌘D, and only while the lab is on.
+- Zoom into a room: click it, Enter, or ⌘/Ctrl-wheel (a trackpad pinch) over it. That enters the room the way Rooms does (one undo
+  step, old views parked). Clicking a pane zooms in with that pane focused. Escape or "Back in" returns to the window as it was.
+- Move a pane: drag it onto another room, or Tab to it, press M, choose a room with the arrows and press Enter. A column becomes a new
+  column at the right of the other room (or fills an empty slot); a docked pane goes to a free dock. The pane keeps its view, its
+  params (the page) and the tabs the room remembered for it. Refused with a sentence when the other room already has three columns
+  or the room would be left with no pane. When either room is on screen the panes follow at once.
+- One undo: the move's toast, the desk's "Undo move", ⌘Z on the desk, the palette's "Undo the last desk move" and the shell's own
+  "Undo layout change" each put back both rooms and, if the panes changed, the panes, in one step. (`layoutUndoTaps` in
+  state/store.ts lets a change that touched more than the panes undo the rest with the same step.)
+- Pictures are honest, not live: native pages cannot be drawn inside the shell, so the room on screen shows the pictures the desktop
+  already takes of its pages while a full-window overlay is up (state/occlusion.ts), matched to panes by where they sit. A room you are
+  not in shows the picture from when the desk last saw it, with its age ("a picture from 4 minutes ago"), or a labelled card (app,
+  the tab's title, its site). Apps drawn inside Mini's own page, the browser shell and private panes always get the card. Pictures are
+  kept in memory only (at most 12), never written anywhere, and dropped on lock, Presenting, Glance-safe, a workspace switch or the lab
+  turning off; while Presenting or someone may be looking none are shown. The desk says this in its legend line.
+- Missing: the native macOS menu has no key equivalent for ⌘⇧D, and app frames do not forward it (it is not in `SHELL_KEYS`), so the
+  key works while the shell has the keyboard and the palette works everywhere; pop-out windows, saved layouts and the launcher strip
+  from the hub's mock are not on the desk (only rooms and the screen); drag-to-merge a pop-out onto the window's edge; reordering panes
+  inside a room on the desk; a live or periodically refreshed thumbnail (needs ScreenCaptureKit / Graphics Capture / PipeWire in the
+  host); Ctrl-scroll to zoom out from the window itself (native pages and app frames take the wheel). Not yet looked at in a running
+  Mini: the zoom animation, the card grid and the drop highlight are unseen.
+- Code: ui/shell/src/state/zoomDesk.ts, zoomDeskStore.ts, frame/ZoomDesk.tsx, frame/zoomDesk.css, frame/zoomCommands.ts; small
+  hooks in state/roomsStore.ts (`setRoomsState`, `showOnScreen`) and state/store.ts (`layoutUndoTaps`).
+
+## Ambient rim (`command.html#ambient`)
+- Switch: Settings › Labs › Ambient rim (`labs.rim`), off by default. Display only: it reads state the shell already has and changes
+  nothing the Agent may do; nothing is sent.
+- A soft light on the edge of the pane where something is happening, so you can tell which pane is busy without reading. One colour,
+  pace and glyph per kind: working (the agent's orange, slow breath, the agent mark), waiting on you (blue, steady, a hand), listening
+  (green, quick breath, a microphone). The word also joins the pane's accessible name ("Browser, Waiting on you"). When a pane has
+  several, waiting on you wins, then listening, then working. The focused pane of several is dimmed.
+- What lights which pane (state/rim.ts `rimByPane`): an app's island state (needs, listening, working) lights every pane of that app;
+  live activities of kind agent, progress and download light it as working, recording as listening (ended ones, timers, media and
+  calls do not); the Browser pane whose tab the Agent holds (`toolbar.state.agent`, Visible hands' pane) is working; each pending
+  request lights one pane, the app it is about (for the Agent's own requests, the Browser tab its hands are in), else the asker's;
+  the app the microphone bridge records for, and the Agent pane Voice's words go to (Talk and point's target) while Voice listens.
+- Drawn in shell chrome only: a ring on the pane box under the frame layer (z 1), so it shows along the pane header's top edge and
+  corners and never lands on a page, native or not. A view alone on the stage has no header, so the top bar's bottom edge carries its
+  light, drawn inside the bar, with the glyph beside the view's name.
+- Only ever quieter: out while Mini is locked, Presenting is on, Glance-safe says sharing or away, or Voice holds the whole stage;
+  someone beside you gets Whisper whatever you chose. Strength is Whisper (default) or Clear, from the palette ("Ambient rim: clear"),
+  kept in `localStorage["mini.rim.v1"]`. Reduced motion draws it still; forced colours draw a solid system-colour ring with the glyph.
+- Missing: the light does not reach the pane body (the frame layer and native pages sit above the shell, and the seams are 1 px), so
+  a very short header shows little; click-the-glow-to-jump is the header's usual press (it focuses the pane), with no own target;
+  window full screen does not put it out (the hub lists it as a trade-off; it would hide the feature for people who live in full
+  screen); the strength has no Settings row, only the palette; two panes of one app both light for an app-level state, because the
+  island says only which app; the Tide's ranking is not shared yet (CRITIQUE.md asks for one glance model). Not yet looked at in a
+  running Mini.
+- Code: ui/shell/src/state/rim.ts, rimStore.ts, frame/Rim.tsx, frame/rim.css, frame/rimCommands.ts; wired in frame/Panes.tsx (Pane)
+  and frame/TopBand.tsx (solo view).
+
+## Typeset Reader (`browse.html#typeset-reader`; CRITIQUE row: Safari Reader, Instapaper, Readwise Reader margin notes, Tufte CSS)
+- Switch: Browser app setting `labsTypeset` (Settings › Labs › Typeset Reader), off by default. It lives entirely in the Browser,
+  on top of its existing Reader (`core/reader.ts`) and the kept highlights of Gathered highlights (`highlights.ts`); no new app,
+  store or permission.
+- Reading: with the switch on, Reader reads the page with `typeset: true`, still on this device from the snapshot the Browser
+  already takes. Footnotes (a short `<sup>`/`doc-noteref` link to an anchor in a footnotes or references list, Wikipedia's
+  `cite_note` included) and sidenotes or margin notes written into the text (Tufte CSS `.sidenote`, `.marginnote`) are moved out
+  of the text into notes, each keeping where it was referenced; backlinks and the emptied list go. Figures (a `<figure>` with a
+  picture and caption, or a lone picture at least 240 by 120) are kept in reading order. Pictures are drawn in the page from what
+  it has already loaded into a canvas and handed back as JPEG data: URLs (no picture is fetched; at most 24, 1400 px a side,
+  about 6 MB in all); a picture the page will not give up (from another site without CORS, or not loaded yet) keeps its caption
+  and description. The page's language is read for hyphenation. The article's text keeps its notes after the body, so sharing
+  and "Ask the agent" still get them.
+- The page: a measure of 66 characters, one rhythm (the body's line height) that every heading, margin and note sits on, a modular
+  scale (major third) from the Reader's text size, book indents, a drop cap with a small-caps first line, old-style figures,
+  justified and hyphenated text only where the page states a language that hyphenates (a "Justify text" box in Reader settings
+  turns it off), and the system serif (ui-serif / New York, Iowan, Charter, Cambria, Noto Serif). In a pane 50 em wide or more the
+  margin opens and notes float into it beside the paragraph that first references them, Tufte-style, so they never overlap; in a
+  narrower pane they sit under their paragraph like footnotes. Reference numbers are buttons ("Note 3") that light and focus
+  their note; their labels are drawn by CSS so selections still measure the article's own text. Wide landscape figures span the
+  text and the margin.
+- Your notes: select text and the colour bar also offers "Add a margin note" (it marks the passage yellow and opens a note in the
+  margin); pressing a mark offers "Margin note". A margin note is the highlight's thought, kept in the Browser's `storage.kv`
+  with the other highlights, never from a private tab (a private tab is typeset but nothing is marked). Hovering or focusing a
+  margin note lights the passage it speaks about; pressing it edits it. Highlights now work with either Gathered highlights or
+  Typeset Reader on. With Gathered highlights on too, the rail (copy, Notes, All reading, the Agent) opens from the page's corner.
+- Not built: the hub's agent summary in the margin (it would ask the Agent; nothing here does), page numbers and a two-page book
+  spread (the page scrolls), the same typesetting in the Reader app's PDF Reading view (APP-READER-05 has its own document model
+  in apps/reader/src/reading; sharing would mean moving the scale and CSS into ui/kit), pictures from other sites that refuse a
+  canvas, and per-language hyphenation tuning beyond the browser's own `hyphens: auto`. Not yet looked at in a running Mini.
+- Code: apps/browser/src/core/reader.ts (`TYPESET_FETCH_SCRIPT`, `takeNotes`, `placeNotes`, figures), core/typeset.ts (scale,
+  justify rule, pieces, note placement), ui/Typeset.tsx, the `.reader.typeset` rules in ui/styles.css, pages.ts `fetchArticle`,
+  highlights.ts `typesetOn`; Labs entry in ui/shell/src/state/labs.ts. Tests: core/reader.typeset.test.ts, core/typeset.test.ts,
+  ui/Typeset.test.tsx, ui/Main.typeset.test.ts, settings.typeset.test.ts, pages.test.ts.

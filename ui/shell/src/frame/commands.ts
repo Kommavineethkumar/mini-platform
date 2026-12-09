@@ -9,8 +9,13 @@ import { POINT_COMMANDS, POINT_PALETTE_COMMANDS } from "./layoutEdit/pointComman
 import { CAIRN_COMMANDS, CAIRN_PALETTE_COMMANDS } from "./cairnCommands";
 import { RECEIPT_COMMANDS, RECEIPT_PALETTE_COMMANDS } from "./receiptCommands";
 import { GLANCE_COMMANDS, GLANCE_PALETTE_COMMANDS } from "./glanceCommands";
+import { QUIET_COMMANDS, QUIET_PALETTE_COMMANDS } from "./quietCommands";
+
+import { RIM_COMMANDS, RIM_PALETTE_COMMANDS } from "./rimCommands";
 import { TAPE_COMMANDS, TAPE_PALETTE_COMMANDS } from "./tapeCommands";
 import { WIPE_COMMANDS, WIPE_PALETTE_COMMANDS } from "./wipeCommands";
+import { ZOOM_COMMANDS, ZOOM_PALETTE_COMMANDS } from "./zoomCommands";
+
 import { REHEARSE_COMMANDS, REHEARSE_PALETTE_COMMANDS } from "./rehearseCommands";
 import { startVoice, voiceAvailable } from "./voice/start";
 import { openInbox } from "../state/inbox";
@@ -188,10 +193,17 @@ export const COMMANDS: Record<string, () => void> = {
   ...RECEIPT_COMMANDS,
   // Glance-safe: who's looking (labs.glance; frame/glanceCommands.ts).
   ...GLANCE_COMMANDS,
+  ...QUIET_COMMANDS,
+
+  // Ambient rim: Whisper or Clear (labs.rim; frame/rimCommands.ts).
+  ...RIM_COMMANDS,
   // Desk Tape: Rewind the desk, Tape and forgetting (labs.tape; frame/tapeCommands.ts).
   ...TAPE_COMMANDS,
   // Theme wipe: "Wipe to dark/light theme" (labs.wipe; frame/wipeCommands.ts).
   ...WIPE_COMMANDS,
+  // Zoom out to the desk: every room at once (labs.zoomout; frame/zoomCommands.ts).
+  ...ZOOM_COMMANDS,
+
   // Rehearsal: "Getting started" (labs.rehearse; frame/rehearseCommands.ts).
   ...REHEARSE_COMMANDS,
 };
@@ -255,9 +267,15 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   ...RECEIPT_PALETTE_COMMANDS,
   ...TAPE_PALETTE_COMMANDS,
   ...WIPE_PALETTE_COMMANDS,
+  ...ZOOM_PALETTE_COMMANDS,
+
   ...REHEARSE_PALETTE_COMMANDS,
 
   ...GLANCE_PALETTE_COMMANDS,
+  ...QUIET_PALETTE_COMMANDS,
+
+
+  ...RIM_PALETTE_COMMANDS,
 ];
 
 /** Everything the palette lists: the fixed commands, the other workspaces by name, then the person's saved layouts (a recipe launches through its confirm dialog). */

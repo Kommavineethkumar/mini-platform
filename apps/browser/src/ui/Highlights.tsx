@@ -68,7 +68,21 @@ export type BarTarget =
   | { kind: "selection"; parts: HighlightPart[]; x: number; y: number }
   | { kind: "mark"; id: string; color: HighlightColor; x: number; y: number };
 
-export function HighlightBar({ target, page, onDone }: { target: BarTarget; page: HighlightPage; onDone(): void }) {
+/**
+ * `onNote` (Typeset Reader): the bar also offers a margin note. On a selection it marks the passage yellow first; either way the
+ * note is then written in the margin beside the passage (it is the highlight's thought).
+ */
+export function HighlightBar({ target, page, onDone, onNote }: { target: BarTarget; page: HighlightPage; onDone(): void; onNote?(id: string): void }) {
+  const note = async () => {
+    try {
+      if (target.kind === "selection") {
+        const id = await highlight(page, target.parts, "yellow");
+        if (!id) quietToast("This page has as many highlights as it can keep. Remove one to add another.");
+        else { document.getSelection()?.removeAllRanges(); onNote?.(id); }
+      } else onNote?.(target.id);
+    } catch (e) { quietToast((e as Error).message); }
+    onDone();
+  };
   const pick = async (color: HighlightColor) => {
     try {
       if (target.kind === "selection") {
@@ -86,6 +100,7 @@ export function HighlightBar({ target, page, onDone }: { target: BarTarget; page
         <button key={c} type="button" class={`hl-dot hl-${c}`} aria-label={`${target.kind === "selection" ? "Highlight" : "Make it"} ${COLOR_NAMES[c].toLowerCase()}`}
           aria-pressed={target.kind === "mark" ? target.color === c : undefined} onClick={() => void pick(c)} />
       ))}
+      {onNote && <IconButton icon="edit" label={target.kind === "selection" ? "Add a margin note" : "Margin note"} size={14} onClick={() => void note()} />}
       {target.kind === "mark" && <IconButton icon="trash" label="Remove highlight" size={14} onClick={() => { void forgetHighlight(page, target.id).catch((e) => quietToast((e as Error).message)); onDone(); }} />}
     </div>
   );
@@ -136,14 +151,14 @@ export function jumpTo(root: HTMLElement | null, id: string): boolean {
 const short = (text: string, n = 80) => (text.length > n ? `${text.slice(0, n - 1)}…` : text);
 
 /** The thought beside a highlight, read, or written in place: Enter saves, Shift+Enter starts a new line, Escape keeps it as it was. */
-function Thought({ note, editing, onSave, onCancel }: { note?: string; editing: boolean; onSave(text: string): void; onCancel(): void }) {
+export function Thought({ note, editing, onSave, onCancel, label = "Your thought on this passage", save = "Save thought" }: { note?: string; editing: boolean; onSave(text: string): void; onCancel(): void; label?: string; save?: string }) {
   const [text, setText] = useState(note ?? "");
   const box = useRef<HTMLTextAreaElement>(null);
   useEffect(() => { if (editing) { setText(note ?? ""); box.current?.focus(); } }, [editing]);
   if (!editing) return note ? <p class="hl-note">{note}</p> : null;
   return (
     <div class="hl-note-edit">
-      <textarea ref={box} aria-label="Your thought on this passage" maxLength={LIMITS.note} rows={3} value={text}
+      <textarea ref={box} aria-label={label} maxLength={LIMITS.note} rows={3} value={text}
         placeholder="Why it matters, what it reminds you of. #tags work in Notes."
         onInput={(e) => setText((e.target as HTMLTextAreaElement).value)}
         onKeyDown={(e) => {
@@ -152,7 +167,7 @@ function Thought({ note, editing, onSave, onCancel }: { note?: string; editing: 
         }} />
       <div class="hl-note-acts">
         <Button size="sm" onClick={onCancel}>Cancel</Button>
-        <Button size="sm" kind="primary" onClick={() => onSave(text)}>Save thought</Button>
+        <Button size="sm" kind="primary" onClick={() => onSave(text)}>{save}</Button>
       </div>
     </div>
   );
@@ -321,7 +336,7 @@ export function useHighlightBar(scroller: () => HTMLElement | null, blocks: read
       return { x: Math.max(8, r.left - box.left + r.width / 2), y: Math.max(8, r.top - box.top + el.scrollTop - 8) };
     };
     const check = (e: Event) => {
-      if ((e.target as Element | null)?.closest?.(".hl-bar,.hl-rail")) return;
+      if ((e.target as Element | null)?.closest?.(".hl-bar,.hl-rail,.ts-side")) return;
       const doc = el.ownerDocument;
       const sel = doc.getSelection();
       const raw = selectionParts(el, sel);

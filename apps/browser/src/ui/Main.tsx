@@ -43,6 +43,7 @@ const LazyWalkthroughBar = lazyModule(() => import("./Walkthrough").then((m) => 
 const LazyWalkthroughDialog = lazyModule(() => import("./Walkthrough").then((m) => m.WalkthroughDialog));
 const LazyReaderView = lazyModule(() => import("./Reader").then((m) => m.ReaderView));
 const LazyReaderControls = lazyModule(() => import("./Reader").then((m) => m.ReaderControls));
+const LazyTypesetView = lazyModule(() => import("./Typeset").then((m) => m.TypesetView));
 const LazyAddProfileDialog = lazyModule(() => import("./Identity").then((m) => m.AddProfileDialog));
 const LazyClearProfileDialog = lazyModule(() => import("./Identity").then((m) => m.ClearProfileDialog));
 const LazyIdentityPanel = lazyModule(() => import("./Identity").then((m) => m.IdentityPanel));
@@ -249,7 +250,9 @@ export function Main() {
     const onResize = () => { setNarrow(innerWidth < 520); scheduleBounds(); };
     onResize();
     addEventListener("resize", onResize);
-    mini.kv.get<ReaderPrefs>(KV.readerPrefs).then((p) => { if (p && p.font && p.theme && p.size) setPrefsState({ ...DEFAULT_READER, ...p }); }).catch(() => {});
+    mini.kv.get<ReaderPrefs>(KV.readerPrefs).then((p) => {
+      if (p && p.font && p.theme && p.size) { const { justify, ...rest } = p; setPrefsState({ ...DEFAULT_READER, ...rest, ...(typeof justify === "boolean" ? { justify } : {}) }); }
+    }).catch(() => {});
     void loadClosed().catch(() => {});
     if (standalone) demoFromQuery();
 
@@ -424,7 +427,8 @@ export function Main() {
     const request: ReaderState = { state: "loading", source: { url: t.url, wvId: p?.wvId, loadStart: p?.loadStart, loadCompletion: p?.loadCompletion } };
     setReader(t.id, request);
     try {
-      const article = await fetchArticle(t.id);
+      // Typeset Reader (Labs): the article is read for typesetting (notes moved out, figures kept). Still only on this device.
+      const article = settings.peek().labsTypeset ? await fetchArticle(t.id, { typeset: true }) : await fetchArticle(t.id);
       if (readerFor(t.id) !== request) return;
       if (!sameDoc(article.url, t.url)) { setReader(t.id, null); return; }
       if (!isReadable(article)) { setReader(t.id, null); setNote("This page doesn't look like an article, so there's nothing to simplify."); return; }
@@ -682,10 +686,14 @@ export function Main() {
           {internal === "history" && <HistoryPage onOpen={(u, profile) => void openTab(u, { after: tab?.id, profile: profile ?? null })} />}
           {internal === "bookmarks" && <BookmarksPage onOpen={(u) => void openTab(u, { after: tab?.id })} />}
           {/* Gathered highlights (Labs): marking passages in Reader, never on a private tab. Nothing changes with the switch off. */}
-          {rd?.state === "ready" && !internal && <LazyReaderView article={rd.article} prefs={prefs}
+          {/* Typeset Reader (Labs): the same article set as a typeset page with notes in the margin; never marks a private tab. */}
+          {rd?.state === "ready" && !internal && !settings.value.labsTypeset && <LazyReaderView article={rd.article} prefs={prefs}
             gather={settings.value.labsGathered && tab && !tab.private ? { url: rd.article.url, title: rd.article.title || tab.title || "" } : undefined}
             onOpenPage={(u, id) => void openGathered(u, id)}
             zoom={settings.value.labsZoom ? { condenser: mini.condense, private: !!tab?.private } : undefined} />}
+          {rd?.state === "ready" && !internal && settings.value.labsTypeset && <LazyTypesetView article={rd.article} prefs={prefs}
+            page={tab && !tab.private ? { url: rd.article.url, title: rd.article.title || tab.title || "" } : undefined}
+            gathered={settings.value.labsGathered} onOpenPage={(u, id) => void openGathered(u, id)} />}
           {rd?.state === "loading" && <div class="int" style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: "var(--sp-2)" }}><Spinner color="var(--muted)" /> <span class="muted">Simplifying the page</span></div>}
           {tab && profileHeld.value[tab.id] && !covered && (
             <PageNote icon="folder" title="This tab is waiting for its project profile"
@@ -822,7 +830,7 @@ export function Main() {
       {menu?.kind === "site" && tab && <SitePanel tab={tab} x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
       {menu?.kind === "reader" && (
         <Popup label="Reader settings" x={menu.x} y={menu.y} width={280} onClose={() => setMenu(null)}>
-          <LazyReaderControls prefs={prefs} onChange={setPrefs} onAsk={() => { setMenu(null); const current = tab && activeTab.value?.id === tab.id ? readerFor(tab.id) : undefined; if (current?.state === "ready") ask(`Summarise "${current.article.title}"`, current.article); }} />
+          <LazyReaderControls prefs={prefs} typeset={settings.value.labsTypeset} onChange={setPrefs} onAsk={() => { setMenu(null); const current = tab && activeTab.value?.id === tab.id ? readerFor(tab.id) : undefined; if (current?.state === "ready") ask(`Summarise "${current.article.title}"`, current.article); }} />
         </Popup>
       )}
       {menu?.kind === "downloads" && <LazyDownloadsPopover x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}

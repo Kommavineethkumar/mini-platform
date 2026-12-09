@@ -1,5 +1,5 @@
 // Gathered highlights (Labs): the Browser's highlights over `storage.kv`, and the Labs switch that shows them. The rules are in
-// core/highlights.ts and the view in ui/Highlights.tsx. With the switch (`labsGathered`) off nothing is drawn or added; what was
+// core/highlights.ts and the view in ui/Highlights.tsx. With the switches (`labsGathered`, and `labsTypeset` for margin notes) off nothing is drawn or added; what was
 // kept stays, so turning the switch on again brings it back. A private tab never keeps a highlight.
 import { computed, signal } from "@preact/signals";
 import {
@@ -12,6 +12,12 @@ import { settings } from "./state";
 
 /** The Browser app's own Labs switch (manifest setting `labsGathered`, off by default). */
 export const gatheredOn = computed(() => settings.value.labsGathered === true);
+
+/**
+ * The Browser app's own Labs switch for Typeset Reader (manifest setting `labsTypeset`, off by default). Its margin notes are
+ * the thoughts beside highlights, so with it on, highlights can be made in Reader too, kept in the same store on this device.
+ */
+export const typesetOn = computed(() => settings.value.labsTypeset === true);
 
 /** Every page's highlights, as this view last read or wrote them. */
 export const highlightStore = signal<HighlightStore>({});
@@ -74,7 +80,7 @@ function change(fn: (s: HighlightStore) => HighlightStore | null): Promise<boole
 /** Where a highlight is made: the Reader's article in a tab. */
 export interface HighlightPage { url: string; title: string; private?: boolean }
 
-const allowed = (page: HighlightPage) => gatheredOn.peek() && !page.private;
+const allowed = (page: HighlightPage) => (gatheredOn.peek() || typesetOn.peek()) && !page.private;
 
 /** Keep a new highlight. Answers its id, or null when the switch is off, the tab is private or the page is full. */
 export async function highlight(page: HighlightPage, parts: HighlightPart[], color: HighlightColor): Promise<string | null> {
