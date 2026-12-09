@@ -114,7 +114,7 @@
 :root[data-frame="sheet"] .mt-upd { position: absolute; right: 2px; bottom: 2px; z-index: 2; }
 /* The avatar: a 34px circle, the well's fill and shadow. */
 :root[data-frame="sheet"] .mt-me {
-  position: relative; display: grid; place-items: center; width: 34px; height: 34px; margin-top: var(--sp-1); padding: 0; border: 0; border-radius: var(--r-round);
+  position: relative; flex: none; display: grid; place-items: center; width: 34px; height: 34px; margin-top: var(--sp-1); padding: 0; border: 0; border-radius: var(--r-round);
   background: var(--field); box-shadow: var(--mt-well-shadow); color: var(--muted); font-size: calc(13px * var(--text-scale, 1)); font-weight: var(--fw-medium); line-height: 1; cursor: pointer;
 }
 /* The kit's switch paints "on" with the success green; in Matte "on" is lit like the current app's key (white thumb on lit stays 4.5:1). */

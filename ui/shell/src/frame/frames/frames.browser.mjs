@@ -1641,6 +1641,14 @@ CASES.sheet = async (page, width) => {
   // Matte: the open list's rows, close keys and add keys keep their whole focus ring inside the list's scroll box (the close key's outer ring was cut 7px at 390).
   await page.evaluate(() => document.querySelector('.mt-under')?.setAttribute('data-open', ''));
   problems.push(...(await focusRingCut(page, '.mt-list .mt-x, .mt-list .mt-row, .mt-list .mt-add')).map((m) => `list focus ${m}`));
+  // Matte: in a short window the account button keeps its 34px circle (it was squeezed to 13px high at 400px tall); only the app list gives way.
+  const tallBefore = page.viewportSize();
+  await page.setViewportSize({ width: tallBefore.width, height: 400 });
+  await twoFrames(page);
+  const me = await page.evaluate(() => { const r = document.querySelector('.mt-me')?.getBoundingClientRect(); return r ? { w: Math.round(r.width), h: Math.round(r.height) } : null; });
+  await page.setViewportSize(tallBefore);
+  await twoFrames(page);
+  if (me && me.h < 34) problems.push(`the account button is ${me.w}x${me.h}px in a 400px tall window, not a 34px circle`);
   // A switch that is on is lit (the kit paints it with the success green inline), and its thumb stays white on it.
   const sw = await page.evaluate(() => {
     const b = document.createElement('button');
