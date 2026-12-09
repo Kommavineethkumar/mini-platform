@@ -161,3 +161,24 @@ it.skipIf(!process.env.MINI_P426_FIXTURE)("shares one rendered Agent chat answer
     await expect(raw(f.outside, "GET", `/snapshots/${visible[0].id}`)).rejects.toMatchObject({ status: 404 });
   } finally { render(null, root); root.remove(); }
 }, 12000);
+
+it("explains why an answer without project provenance stays private, without checking or writing Portal", async () => {
+  const root = document.createElement("div");
+  document.body.append(root);
+  const done = { ...run, skillsContext: undefined, steps: [], sources: [], tokens: { inputTokens: 0, outputTokens: 0 }, endedAt: 1 };
+  const request = vi.fn();
+  const c = { mini: { context, portal: { request }, kv: { get: vi.fn(), compareExchange: vi.fn() } },
+    state: { conv: chat, runs: { run: done }, sessions: {} }, subscribeRun: () => () => {} } as unknown as Controller;
+  const button = (label: string) => [...root.querySelectorAll<HTMLButtonElement>("button")]
+    .find(b => b.getAttribute("aria-label") === label);
+  try {
+    await act(async () => render(<LiveRunBody runId={done.id} c={c} shareAnswer />, root));
+    expect(button("Share answer")).toBeUndefined();
+    expect(button("Why can't I share this answer?")).toBeTruthy();
+    await act(async () => button("Why can't I share this answer?")?.click());
+    expect(root.textContent).toContain("Choose a project in the chat menu before sending a new question");
+    expect(root.textContent).toContain("This answer stays private");
+    expect(request).not.toHaveBeenCalled();
+    expect(c.mini.kv.get).not.toHaveBeenCalled();
+  } finally { render(null, root); root.remove(); }
+});

@@ -328,3 +328,62 @@ it.skipIf(!process.env.MINI_P427_FIXTURE)("joins Browser selection, scripted Age
     browserFixture.send.mockReset(); browserFixture.evaluate.mockReset(); c.dispose();
   }
 }, 18000);
+
+it("prepares the explicit project before the first Send and keeps the Browser draft and chips", async () => {
+  const { mini, requests } = stubMini();
+  const scope = { account: "account", org: "account/org", workspace: "account/workspace", project: "account/project" };
+  const c = new Controller({ ...mini, context: scope, portal: { request: async () => ({
+    orgs: [{ id: "org", workspaces: [{ id: "workspace", projects: [{ id: "project", name: "Brief review" }] }] }],
+  }) } } as never, {
+    settings: {}, token: "t", hostUrl: "http://h", app: { id: "dev.mini.agent", version: "1" },
+    view: { id: "main", instance: "i", slot: "pane" }, context: scope, theme: "light",
+  } as never);
+  try {
+    await c.load({ openLast: false });
+    await act(async () => { render(<View c={c} />, root); });
+    await act(async () => c.applyLaunch(parseLaunch({ prompt: "Review the brief", page: { title: "Brief", url: "https://fixture.invalid/brief", text: "Selected draft passage." } })));
+    await settle(c);
+    await act(async () => { expect(await c.prepareCurrentProjectDraft()).toBe(true); });
+    await settle(c);
+    expect(requests).toHaveLength(0);
+    expect(c.state.conv?.projectId).toBe(scope.project);
+    expect(c.state.attachments).toHaveLength(1);
+    expect(root.querySelector("textarea")?.value).toBe("Review the brief");
+    await act(async () => { root.querySelector("textarea")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+    await settle(c);
+    expect(requests).toHaveLength(1);
+    expect(lastUser(requests[0])).toContain("Selected draft passage.");
+    expect(c.state.runs[c.state.conv!.lastRunId!].skillsContext).toEqual({ workspace: scope.workspace, project: scope.project });
+  } finally { c.dispose(); }
+});
+
+it.each(["typing", "account switch"])("does not take over an unsent draft when project preparation overlaps %s", async change => {
+  const { mini, requests } = stubMini();
+  const scope = { account: "account", org: "account/org", workspace: "account/workspace", project: "account/project" };
+  const membership = { orgs: [{ id: "org", workspaces: [{ id: "workspace", projects: [{ id: "project", name: "Brief review" }] }] }] };
+  let finish!: () => void;
+  const pending = new Promise<typeof membership>(resolve => { finish = () => resolve(membership); });
+  const c = new Controller({ ...mini, context: scope, portal: { request: () => pending } } as never, {
+    settings: {}, token: "t", hostUrl: "http://h", app: { id: "dev.mini.agent", version: "1" },
+    view: { id: "main", instance: "i", slot: "pane" }, context: scope, theme: "light",
+  } as never);
+  const put = (text: string) => act(async () => {
+    const input = root.querySelector("textarea")!;
+    input.value = text; input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  try {
+    await c.load({ openLast: false });
+    await act(async () => { render(<View c={c} />, root); });
+    await put("Original private draft");
+    const saving = c.prepareCurrentProjectDraft();
+    await expect(c.prepareCurrentProjectDraft()).resolves.toBe(false);
+    await expect(c.send("Must wait for scope")).resolves.toBe(false);
+    if (change === "typing") await put("Private draft with new typing");
+    else scope.account = "different-account";
+    finish();
+    await expect(saving).resolves.toBe(false);
+    expect(c.state.conv).toBeUndefined();
+    expect(root.querySelector("textarea")?.value).toBe(change === "typing" ? "Private draft with new typing" : "Original private draft");
+    expect(requests).toHaveLength(0);
+  } finally { finish(); c.dispose(); }
+});
