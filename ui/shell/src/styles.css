@@ -26,6 +26,8 @@ button { -webkit-tap-highlight-color: transparent; }
    to the finger's 44 (--isl-h) and stays centred. */
 .topband { --isl-h: max(30px, var(--hit)); position: absolute; left: var(--sbw); right: 0; top: 0; height: var(--band-h); display: flex; align-items: center; gap: var(--sp-15); padding: 0 var(--sp-25) 0 var(--sp-15); z-index: 5; -webkit-app-region: drag; }
 .topband button, .topband .nodrag { -webkit-app-region: no-drag; }
+/* The agent mark keeps its own colour at rest; on the hover or open fill that colour falls under 3:1, so it takes the darker ink there. */
+.topband .ib:is(:hover, [data-active]) { --agent-mark: var(--agent-ink); }
 /* The sidebar button and the title: one group for Liquid Glass's leading capsule (frame/liquid.css), no box here. */
 .tb-lead { display: contents; }
 /* Only macOS draws traffic lights over the window (Windows and Linux keep their native title bar). */
