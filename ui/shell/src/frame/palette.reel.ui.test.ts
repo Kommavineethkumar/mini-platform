@@ -9,6 +9,7 @@ import { apps, layout, paletteOpen } from "../state/store";
 import { emptyLayout } from "../state/layout";
 import { labBar, labReel } from "../state/labs";
 import { Palette } from "./Palette";
+import { applyThemePack, setThemePack, themePackPref } from "../state/themePack";
 
 const NOTES = "dev.mini.notes";
 const BROWSER = "dev.mini.browser";
@@ -83,9 +84,11 @@ describe("reel: switch on", () => {
     await key("ArrowDown");
     expect(word()).toBe("Notes");
     await key("ArrowDown");
+    expect(word()).toBe("Themes");
+    await key("ArrowDown");
     expect(word()).toBe("Everywhere");
     await key("ArrowUp");
-    expect(word()).toBe("Notes");
+    expect(word()).toBe("Themes");
     expect(one(".pal-reel").getAttribute("data-dir")).toBe("up");
     act(() => { one<HTMLButtonElement>(".pal-reel").click(); }); await flush();
     expect(word()).toBe("Everywhere");
@@ -93,7 +96,8 @@ describe("reel: switch on", () => {
 
   it("shows the search running, asks only that place, then lands its finds as cards under the app's name", async () => {
     act(() => render(h(Palette, {}), root)); await flush();
-    await key("ArrowUp"); // Everywhere → Notes (wraps backwards)
+    await key("ArrowUp"); // Everywhere → Themes (wraps backwards)
+    await key("ArrowUp"); // → Notes
     expect(word()).toBe("Notes");
     await type("plan");
     expect(pill()).toBe("Searching Notes…");
@@ -117,6 +121,40 @@ describe("reel: switch on", () => {
     expect(pill()).toBeNull();
     expect(root.querySelector(".pal-reel-card")).toBeNull();
     expect(new Set(invoke.mock.calls.map((c) => c[0].action))).toEqual(new Set(["notes.search.v1", "browser.tabs.list.v1"]));
+  });
+
+  it("on Themes, moving through the cards tries each theme on, Return keeps it, and closing puts back the one in use", async () => {
+    setThemePack(null); applyThemePack(null);
+    const html = document.documentElement;
+    try {
+      act(() => render(h(Palette, {}), root)); await flush();
+      await key("ArrowUp"); // Everywhere → Themes
+      expect(word()).toBe("Themes");
+      const names = [...root.querySelectorAll(".pal-reel-theme .a")].map((n) => n.textContent);
+      expect(names[0]).toBe("Mini");
+      expect(names).toContain("Night");
+      expect(one(".pal-reel-theme .pal-reel-owner").textContent).toBe("Mini's own · In use");
+      expect(pill()).toBe("Mini is in use");
+      expect(invoke).not.toHaveBeenCalled();
+      // Narrow to Night and try it on: the window takes its colours after a moment, and nothing is saved.
+      await type("night");
+      await wait(150);
+      expect(pill()).toBe("Trying Night · ↵ keep · esc put back");
+      expect(html.getAttribute("data-theme-pack")).toBe("night");
+      expect(themePackPref.value).toBeNull();
+      // Closing without Return puts Mini's own look back.
+      act(() => render(null, root)); await flush();
+      expect(html.getAttribute("data-theme-pack")).toBeNull();
+      // Return keeps it.
+      act(() => render(h(Palette, {}), root)); await flush();
+      await key("ArrowUp");
+      await type("night");
+      await wait(150);
+      await key("Enter", false);
+      expect(themePackPref.value).toBe("night");
+    } finally {
+      setThemePack(null); applyThemePack(null);
+    }
   });
 
   it("is not on outside the All scope", async () => {

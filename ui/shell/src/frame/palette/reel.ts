@@ -5,7 +5,7 @@
 import type { ActionInfo } from "@mini/types";
 import type { CrossHit, CrossKind } from "../../state/crossSearch";
 
-export type ReelSource = "everywhere" | "tabs" | "notes" | "files" | "chats" | "tasks" | "recipes";
+export type ReelSource = "everywhere" | "tabs" | "notes" | "files" | "chats" | "tasks" | "recipes" | "themes";
 
 export interface ReelStop {
   id: ReelSource;
@@ -16,6 +16,8 @@ export interface ReelStop {
   kinds: readonly CrossKind[] | null;
   /** The read actions that answer for it (any one is enough for the stop to show). */
   actions: readonly (string | RegExp)[];
+  /** Answered by the shell itself (no app is asked): the Themes stop. */
+  local?: true;
 }
 
 export const REEL_STOPS: readonly ReelStop[] = [
@@ -26,14 +28,15 @@ export const REEL_STOPS: readonly ReelStop[] = [
   { id: "chats", label: "Chats", icon: "agent", kinds: ["chat", "bot"], actions: ["agent.conversations.list.v1", /^agent\.(conversations|chats)\.search(\.v\d+)?$/, "agent.bots.list.v1"] },
   { id: "tasks", label: "Tasks", icon: "kanban", kinds: ["task"], actions: ["teamboard.tasks.list.v1"] },
   { id: "recipes", label: "Recipes", icon: "wand", kinds: ["recipe"], actions: ["recipes.list.v1"] },
+  { id: "themes", label: "Themes", icon: "layers", kinds: [], actions: [], local: true },
 ];
 
 const has = (actions: readonly Pick<ActionInfo, "id">[], want: string | RegExp) =>
   actions.some((a) => (typeof want === "string" ? a.id === want : want.test(a.id)));
 
-/** The stops this Mini can search: Everywhere, then each place an installed app answers for. */
+/** The stops this Mini can search: Everywhere, then each place an installed app answers for, then Themes (always there). */
 export function reelStops(actions: readonly Pick<ActionInfo, "id">[]): ReelStop[] {
-  return REEL_STOPS.filter((s) => s.id === "everywhere" || s.actions.some((w) => has(actions, w)));
+  return REEL_STOPS.filter((s) => s.id === "everywhere" || s.local === true || s.actions.some((w) => has(actions, w)));
 }
 
 /** The stop after (`dir` 1) or before (-1) `current`, wrapping. A current stop that is gone rolls from Everywhere. */

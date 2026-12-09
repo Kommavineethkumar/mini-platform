@@ -12,13 +12,18 @@ import { framesOf, post } from "./bridge";
 import { groupByKind, pinCommandTitleMatch, rankItems, recentItems, scoreItem, usageCounts, type PaletteItem, type Scope } from "../state/rank";
 import { coerceInput, initialValues, isReady, schemaToFields, type Field, type FormValues } from "../state/schema";
 import { getPages } from "../state/pages";
-import { activeWorkspaceId, agentApp, appById, catalogVersion, contexts, focused, itemTitle, launchable, layout, navigate, openView, paletteOpen, paletteSeed, refreshRequests, reviewRequestId, toast, apps, winH, winW } from "../state/store";
+import { activeWorkspaceId, agentApp, appById, catalogVersion, contexts, focused, itemTitle, launchable, layout, navigate, openView, paletteOpen, paletteSeed, refreshRequests, reviewRequestId, resolvedTheme, toast, apps, winH, winW } from "../state/store";
 import { CORE } from "../state/layout";
 import { labBar, labCopyCall, labReel } from "../state/labs";
 import { barAnchorPane, paneAnchorRect } from "./Panes";
 import { BAR_OWN_CAP, barPlacement, isOwnItem, leadWithApp, type BarPlacement, type PaletteGroup } from "./palette/bar";
 import { barPreview, readPreviewContext, rowCommand, type BarPreview } from "./palette/preview";
 import { callLine } from "./palette/call";
+import { paintSmoothly, themePillText, themeRows, themeSwatch, tryOn, type ThemeRow } from "./palette/reelThemes";
+import { galleryList } from "../pages/themes/themesModel";
+import { liveLayout } from "../pages/settings/packSetters";
+import { choosePack } from "../state/packLayout";
+import { BUILTIN_PACKS, applyThemePack, installedPacks, isUserPack, packById, themePackPref, userPacks } from "../state/themePack";
 import { reelDelay, reelKinds, reelOwner, reelPhase, reelPillText, reelStops, reelWindow, rollReel, type ReelSource, type ReelStop } from "./palette/reel";
 import { shellStageMode } from "../state/stageMode";
 import { isPinned, launcherApps, togglePin } from "../state/launcher";
@@ -328,14 +333,15 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const [cross, setCross] = useState<CrossResult & { q: string; source?: ReelSource }>({ q: "", workspace: ws, hits: [], failed: [] });
   // Reel: on only in the "All" scope and while Mini is unlocked; a stop whose app has gone reads as Everywhere.
   const reelOn = labReel.value && scope === "all" && !locked;
-  const stops = useMemo(() => (reelOn ? reelStops(actions) : []), [reelOn, actions]);
+  // The Themes stop paints this window, so the floating palette (a window of its own) leaves it out.
+  const stops = useMemo(() => (reelOn ? reelStops(actions).filter((st) => !(standalone && st.id === "themes")) : []), [reelOn, actions, standalone]);
   const source: ReelSource = reelOn && stops.some((st) => st.id === reel) ? reel : "everywhere";
   const reelFocus = source !== "everywhere";
   useEffect(() => { void loadUsage(); }, []);
   const usage = useMemo(() => usageCounts(usageInfo.value), [usageInfo.value]);
   useEffect(() => {
     const query = q.trim();
-    if (locked || scope !== "all" || query.length < CROSS_MIN_CHARS || !actions.length) { setCross({ q: "", workspace: ws, hits: [], failed: [] }); return; }
+    if (locked || scope !== "all" || query.length < CROSS_MIN_CHARS || !actions.length || source === "themes") { setCross({ q: "", workspace: ws, hits: [], failed: [] }); return; }
     let live = true;
     // An answer for a workspace the person has since left is dropped (here and in `currentHits` below).
     // On a Reel stop, only that place's apps are asked.
@@ -393,6 +399,15 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       ? currentHits(cross, ws).filter((h) => (APP_SEARCHED.has(h.kind) && cross.q === query) || matches(query, h.title, h.url, h.sub, h.hay))
       : [];
 
+    // Reel on Themes: every theme the query finds, as cards that try themselves on (see the try-on effect below).
+    if (source === "themes") {
+      const builtin = new Set(BUILTIN_PACKS.map((p) => p.id));
+      const own = new Set(userPacks.value.map((p) => p.id));
+      const list = galleryList(BUILTIN_PACKS, installedPacks.value.filter((p) => !isUserPack(p.id)), userPacks.value);
+      const rows = themeRows(list, query, { inUse: themePackPref.value, builtin, own });
+      const items: PaletteItem[] = rows.map((row) => ({ id: `theme:${row.id ?? "mini"}`, kind: "view", title: row.name, sub: row.idea, icon: "layers", data: { reelTheme: row } }));
+      return { items, own: undefined, found: rows.length };
+    }
     // Reel on a stop: only what that place found, as cards (and the ask, as ever). An answer for another stop waits.
     if (reelFocus) {
       const keep = reelKinds(stops, source);
@@ -545,7 +560,34 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const phase = reelOn && actions.length
     ? reelPhase({ query: q, minChars: CROSS_MIN_CHARS, answered: cross.q ? { q: cross.q, source: cross.source ?? "everywhere" } : null, source, count: ranked.found })
     : "idle";
-  const pillShown = phase === "searching" || (reelFocus && (phase === "found" || phase === "none"));
+  // Themes stop: the selected card tries itself on (colours only, in the frame the window has now), a moment after the
+  // selection settles; the theme in use comes back when the person rolls away, presses Escape or closes the bar.
+  const triedRow = source === "themes" && cur?.id.startsWith("theme:") ? (cur.data as { reelTheme: ThemeRow }).reelTheme : null;
+  const triedKey = triedRow ? (triedRow.id ?? "") : null;
+  const [skipped, setSkipped] = useState(false);
+  useEffect(() => {
+    if (triedKey === null) return;
+    const active = packById(themePackPref.value);
+    const want = triedKey === "" ? null : packById(triedKey);
+    if (triedKey !== "" && !want) return;
+    const t = tryOn(want, active);
+    setSkipped(t.kind === "skip");
+    const same = (want?.id ?? null) === (active?.id ?? null);
+    const timer = setTimeout(() => paintSmoothly(() => applyThemePack(t.kind === "paint" && !same ? t.pack : active)), 90);
+    return () => clearTimeout(timer);
+  }, [triedKey]);
+  useEffect(() => {
+    if (source !== "themes") return;
+    return () => applyThemePack(packById(themePackPref.value));
+  }, [source]);
+  const keepTheme = (row: ThemeRow) => {
+    close();
+    if (row.inUse) return;
+    if (choosePack(row.id, liveLayout)) toast(`Using ${row.name}.`, { icon: "check" });
+    else toast(`Mini could not use ${row.name}.`, { icon: "warn" });
+  };
+  const pillShown = source === "themes" || phase === "searching" || (reelFocus && (phase === "found" || phase === "none"));
+  const pillText = source === "themes" ? themePillText(triedRow, skipped) : reelStop ? reelPillText(phase, reelStop, ranked.found) : "";
   useEffect(() => { if (cur) document.getElementById(optionId(cur.id))?.scrollIntoView?.({ block: "nearest" }); }, [cur?.id]);
 
   const installed = (id: string) => appById.value.get(id)?.enabled === true;
@@ -614,6 +656,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
 
   const run = (item: PaletteItem | undefined, opts: { fromList?: boolean } = {}) => {
     if (!item) return;
+    // Reel's Themes stop: Return keeps the theme being tried on.
+    if (item.id.startsWith("theme:") && (item.data as { reelTheme?: ThemeRow } | undefined)?.reelTheme) { keepTheme((item.data as { reelTheme: ThemeRow }).reelTheme); return; }
     switch (item.kind) {
       case "action": {
         const a = item.data as ActionInfo;
@@ -918,9 +962,9 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
           <input ref={input} value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} onKeyDown={onKey as any} placeholder={place ? `Do something in ${anchor}, or search everything` : "Search apps, actions, clipboard, or ask"} aria-label="Search, open or ask"
             role="combobox" aria-haspopup="listbox" aria-expanded={flat.length > 0} aria-controls="pal-list" aria-activedescendant={cur ? optionId(cur.id) : undefined} aria-autocomplete="list" aria-describedby="pal-hints" autocomplete="off" spellcheck={false} />
           {pillShown && reelStop && (
-            <span class={`pal-reel-pill ${phase}`} role="status">
-              {phase === "searching" && <span class="pal-reel-spin" aria-hidden="true" />}
-              {reelPillText(phase, reelStop, ranked.found)}
+            <span class={`pal-reel-pill ${source === "themes" ? "trying" : phase}`} role="status">
+              {phase === "searching" && source !== "themes" && <span class="pal-reel-spin" aria-hidden="true" />}
+              {pillText}
             </span>
           )}
           <div class="scopes"><Segmented items={SCOPES} value={scope} onChange={setScope} label="Scope" /></div>
@@ -958,15 +1002,19 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
                   // The call line and the preview are the row's description (not its name), read after the title.
                   const descId = call || (selected && preview) ? `${optionId(it.id)}-desc` : undefined;
                   // Reel on a stop: each find lands as a card under the name of the app it came from.
-                  const card = reelFocus && it.kind !== "agent" ? (it.data as CrossHit) : null;
+                  const themeRow = source === "themes" ? (it.data as { reelTheme?: ThemeRow } | undefined)?.reelTheme ?? null : null;
+                  const card = reelFocus && it.kind !== "agent" && !themeRow ? (it.data as CrossHit) : null;
+                  const swatch = themeRow ? themeSwatch(themeRow.id === null ? null : packById(themeRow.id), resolvedTheme.value === "dark" ? "dark" : "light") : null;
                   const row = (
-                    <button type="button" key={it.id} id={optionId(it.id)} class={`pal-item${it.kind === "calc" ? " calc" : ""}${call ? " with-call" : ""}${card ? " pal-reel-card" : ""}`}
-                      style={card ? { "--reel-delay": reelDelay(flat.indexOf(it)) } : undefined} role="option" aria-selected={selected} aria-setsize={flat.length} aria-posinset={flat.indexOf(it) + 1} tabIndex={-1}
+                    <button type="button" key={it.id} id={optionId(it.id)} class={`pal-item${it.kind === "calc" ? " calc" : ""}${call ? " with-call" : ""}${card || themeRow ? " pal-reel-card" : ""}${themeRow ? " pal-reel-theme" : ""}`}
+                      style={card || themeRow ? { "--reel-delay": reelDelay(flat.indexOf(it)) } : undefined} role="option" aria-selected={selected} aria-setsize={flat.length} aria-posinset={flat.indexOf(it) + 1} tabIndex={-1}
                       aria-describedby={descId}
                       onMouseMove={() => { const i = flat.indexOf(it); if (i !== sel) setSel(i); }}
                       onClick={() => { const i = flat.indexOf(it); setSel(i); if (it.kind === "action") { const fs = schemaToFields((it.data as ActionInfo).input); if (fs.length) { setTimeout(() => firstField.current?.focus(), 0); return; } } run(it); }}>
-                      <ItemMark it={it} size={28} />
-                      <span class="tl">{card && <span class="pal-reel-owner"><AppIcon src={api.iconUrl(card.appId)} size={11} fallback={CROSS_ICON[card.kind]} />{reelOwner(card, actions)}</span>}<span class="a">{it.title}</span>{it.sub && <span class="b">{it.sub}</span>}
+                      {themeRow
+                        ? <span class={`pal-reel-swatch${swatch ? "" : " mini"}`} aria-hidden="true">{(swatch ?? []).map((c, i) => <i key={i} style={{ background: c }} />)}</span>
+                        : <ItemMark it={it} size={28} />}
+                      <span class="tl">{themeRow && <span class="pal-reel-owner">{themeRow.inUse ? `${themeRow.owner} · In use` : themeRow.owner}</span>}{card && <span class="pal-reel-owner"><AppIcon src={api.iconUrl(card.appId)} size={11} fallback={CROSS_ICON[card.kind]} />{reelOwner(card, actions)}</span>}<span class="a">{it.title}</span>{it.sub && <span class="b">{it.sub}</span>}
                         {call && <span class="pal-call" id={descId} aria-hidden="true">{call}</span>}
                         {!call && descId && preview && <span class="sr-only" id={descId}>Preview: {preview.label}. Nothing changes until you press Return.</span>}
                       </span>

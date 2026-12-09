@@ -272,7 +272,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "reel",
     name: "Reel",
-    sentence: "In the command bar, roll the first word to choose where to look (Tabs, Notes, Files, Chats…), see the search as it runs, and get what it finds as cards that name the app each came from.",
+    sentence: "In the command bar, roll the first word to choose where to look (Tabs, Notes, Files, Chats…), see the search as it runs, and get what it finds as cards that name the app each came from. Roll it to Themes and Mini tries each theme on as you move through them; Return keeps one.",
     where: "Command bar (⌘K): ⌥↑ or ⌥↓, or roll the word",
     switch: { kind: "core", key: "labs.reel" },
   },

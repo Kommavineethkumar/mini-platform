@@ -6,17 +6,18 @@ import { REEL_STAGGER_MAX, REEL_STAGGER_MS, reelDelay, reelKinds, reelOwner, ree
 const A = (id: string, appId = "dev.mini.x", appName = "") => ({ id, appId, appName });
 
 describe("reel stops", () => {
-  it("lists Everywhere, then only places an installed app answers for, in a fixed order", () => {
-    expect(reelStops([]).map((s) => s.id)).toEqual(["everywhere"]);
+  it("lists Everywhere, then only places an installed app answers for, then Themes, in a fixed order", () => {
+    expect(reelStops([]).map((s) => s.id)).toEqual(["everywhere", "themes"]);
     const ids = reelStops([A("notes.search.v1"), A("browser.history.search.v1"), A("agent.chats.search.v2"), A("recipes.list.v1")]).map((s) => s.id);
-    expect(ids).toEqual(["everywhere", "tabs", "notes", "chats", "recipes"]);
+    expect(ids).toEqual(["everywhere", "tabs", "notes", "chats", "recipes", "themes"]);
   });
 
   it("rolls forward and back, wrapping, and from Everywhere when the current stop is gone", () => {
     const stops = reelStops([A("notes.search.v1"), A("files.search.v1")]);
     expect(rollReel(stops, "everywhere", 1)).toBe("notes");
-    expect(rollReel(stops, "files", 1)).toBe("everywhere");
-    expect(rollReel(stops, "everywhere", -1)).toBe("files");
+    expect(rollReel(stops, "files", 1)).toBe("themes");
+    expect(rollReel(stops, "themes", 1)).toBe("everywhere");
+    expect(rollReel(stops, "everywhere", -1)).toBe("themes");
     expect(rollReel(stops, "tasks", 1)).toBe("notes");
     expect(rollReel([], "notes", 1)).toBe("everywhere");
   });
@@ -25,7 +26,7 @@ describe("reel stops", () => {
     const stops = reelStops([A("notes.search.v1"), A("files.search.v1")]);
     const w = reelWindow(stops, "notes");
     expect([w.above?.id, w.on.id, w.below?.id]).toEqual(["everywhere", "notes", "files"]);
-    expect(reelWindow(reelStops([]), "everywhere")).toMatchObject({ above: null, below: null, on: { id: "everywhere" } });
+    expect(reelWindow(reelStops([]).slice(0, 1), "everywhere")).toMatchObject({ above: null, below: null, on: { id: "everywhere" } });
   });
 
   it("keeps the stop's kinds, and nothing narrows Everywhere", () => {
