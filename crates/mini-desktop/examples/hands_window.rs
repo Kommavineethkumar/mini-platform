@@ -2,7 +2,7 @@
 //! opens Mini's real window on a temporary profile, creates a child webview through `host.webview` as an app
 //! does, draws the agent's cursor, trail, press target and hint, presses the target with a real pointer, and
 //! checks that `overlayGrab` reaches the app while the page sees no click. Then it reads `origins`, turns on the
-//! X-ray outlines, and clears the layer. Pictures of each step go to `MINI_HANDS_OUT` (default a temp dir, gone at
+//! X-ray outlines, clears the layer, and holds Option (Alt) with X-ray's hold armed. Pictures of each step go to `MINI_HANDS_OUT` (default a temp dir, gone at
 //! exit) for a person to look at.
 //!
 //! Linux: `xvfb-run -a dbus-run-session -- cargo run -p mini-desktop --example hands_window` (needs `xdotool`
@@ -473,6 +473,35 @@ async fn drive(ready: Ready, out: PathBuf) {
         "cleared",
         save_capture(&ready, &id, &out, "4-cleared.png").await
     );
+
+    // X-ray, hold to see: armed, a real Option (Alt) hold shows the outlines and the release takes them away.
+    step!(
+        "overlay xrayHold",
+        call(&ready, "overlay", json!({"id": id, "xrayHold": true})).await
+    );
+    if cfg!(target_os = "linux") {
+        let _ = press_at(100.0, 520.0); // focus the page on an empty spot
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let key = |a: &str| {
+            std::process::Command::new("xdotool")
+                .args([a, "Alt_L"])
+                .status()
+                .map(|_| ())
+                .map_err(|e| e.to_string())
+        };
+        step!("hold Option", key("keydown").map(|_| json!("down")));
+        tokio::time::sleep(Duration::from_millis(700)).await;
+        step!(
+            "while held",
+            save_capture(&ready, &id, &out, "5-held.png").await
+        );
+        step!("let go", key("keyup").map(|_| json!("up")));
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        step!(
+            "after letting go",
+            save_capture(&ready, &id, &out, "6-let-go.png").await
+        );
+    }
 
     println!("HANDS pictures in {}", out.display());
     println!("HANDS RESULT {}", if failed { "FAIL" } else { "OK" });

@@ -66,10 +66,11 @@ export interface OriginCount { origin: string; count: number; failed: number; ki
 export interface OriginsResult { top: string | null; origins: OriginCount[]; other: number; since: number; complete: boolean }
 export interface NetworkEntry { seq: number; method?: string; url: string; status?: number; type?: string; ms?: number; bytes?: number; ts: number; failed?: boolean }
 /** `trail`, `grab` and `hint` are Visible hands (Labs), sent only for pages the engine draws in place (overlay.ts). `xray`
- *  (Labs) outlines what the page loads from other sites until turned off or cleared (ui/XraySection.tsx). */
+ *  (Labs) outlines what the page loads from other sites until turned off or cleared (ui/XraySection.tsx); `xrayHold` arms
+ *  holding Option (Alt) on the page to show them while held (xrayHold.ts). */
 export interface OverlayArgs {
   cursor?: { x: number; y: number }; highlight?: string; label?: string; frame?: "agent" | "person" | null; clear?: true;
-  trail?: { x: number; y: number; box?: { x: number; y: number; w: number; h: number } }[]; grab?: boolean; hint?: string | null; xray?: boolean;
+  trail?: { x: number; y: number; box?: { x: number; y: number; w: number; h: number } }[]; grab?: boolean; hint?: string | null; xray?: boolean; xrayHold?: boolean;
 }
 
 export interface NavigationResult { navigated?: boolean; canGoBack?: boolean; canGoForward?: boolean; loading?: boolean; loadVersion?: number }

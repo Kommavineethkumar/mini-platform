@@ -471,3 +471,35 @@ test('xray outlines visible things that load from other origins, labelled with t
   assert.equal(doc.documentElement.querySelector('[aria-hidden="true"][style*="2147483647"]'), null, 'clear takes the whole layer away');
   w.happyDOM.abort();
 });
+
+test('xray hold: armed, holding Option (Alt) alone shows the outlines until let go; arming alone adds nothing', async () => {
+  const html = `<!doctype html><body><img id="cdn" src="https://cdn.example/pic.png"><input id="f"></body>`;
+  const { api, doc, shadow, w } = handsPage(html);
+  doc.getElementById('cdn').getBoundingClientRect = () => ({ left: 10, top: 50, right: 210, bottom: 150, width: 200, height: 100, x: 10, y: 50 });
+  const layer = () => [...doc.documentElement.children].find((e) => e.style.zIndex === '2147483647');
+  // The page's own (untrusted) key events stand in for the person's here: the agent ignores untrusted keys, so let
+  // these through for the test only.
+  const key = (type, key, extra = {}) => { const e = new w.KeyboardEvent(type, { key, bubbles: true, ...extra }); Object.defineProperty(e, 'isTrusted', { value: true }); w.dispatchEvent(e); };
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  assert.equal(api.overlay({ xrayHold: true }).ok, true);
+  assert.equal(layer(), undefined, 'arming draws nothing and adds nothing to the page');
+  key('keydown', 'Alt'); await wait(100); key('keyup', 'Alt'); await wait(400);
+  assert.equal(layer(), undefined, 'a quick tap shows nothing');
+  key('keydown', 'Alt'); await wait(420);
+  const boxes = () => [...(shadow()?.querySelectorAll('.xr') ?? [])];
+  assert.deepEqual(boxes().map((b) => b.textContent), ['cdn.example'], 'held: the outlines show');
+  key('keyup', 'Alt');
+  assert.equal(boxes().length, 0, 'let go: they go');
+  key('keydown', 'Alt'); await wait(420); key('keydown', 'c', { altKey: true });
+  assert.equal(boxes().length, 0, 'another key (a shortcut) ends it');
+  key('keyup', 'Alt');
+  api.overlay({ clear: true });
+  key('keydown', 'Alt'); await wait(420);
+  assert.equal(boxes().length, 1, 'clear leaves the hold armed');
+  key('keyup', 'Alt');
+  api.overlay({ xrayHold: false });
+  key('keydown', 'Alt'); await wait(420);
+  assert.equal(boxes().length, 0, 'disarmed: holding shows nothing');
+  key('keyup', 'Alt');
+  w.happyDOM.abort();
+});
