@@ -92,11 +92,11 @@ function Marks({ occ }: { occ: Occurrence }) {
 }
 
 /** Where the app shows a way in: "Join in Mini" for a live event, the https link for one held elsewhere (or both). */
-function JoinActions({ occ, primary, onJoin }: { occ: Occurrence; primary?: boolean; onJoin: (o: Occurrence) => void }) {
+function JoinActions({ occ, primary, joining, onJoin }: { occ: Occurrence; primary?: boolean; joining: boolean; onJoin: (o: Occurrence) => void }) {
   const v = occ.value;
   return (
     <>
-      {v.live && <Button size="sm" kind={primary ? "primary" : "ghost"} icon="play" class="join" onClick={() => onJoin(occ)}>Join in Mini</Button>}
+      {v.live && <Button size="sm" kind={primary ? "primary" : "ghost"} icon="play" class="join" disabled={joining} onClick={() => onJoin(occ)}>{joining ? "Opening in Mini…" : "Join in Mini"}</Button>}
       {v.link && (
         <a class={`btn sm ${primary && !v.live ? "primary" : "ghost"} join`} href={v.link} target="_blank" rel="noopener noreferrer">
           <Icon name="play" size={12} /> {v.live ? "Join link" : "Join"}
@@ -112,6 +112,8 @@ export function App() {
   const roomRef = useRef<Room | null>(null);
   const privateRef = useRef<Room | null>(null);
   const openGen = useRef(0);
+  const joinFlight = useRef<number>();
+  const [joiningAt, setJoiningAt] = useState<number>();
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   /** Something that is not wrong, but the person should know: a drag that did less than it looked like. */
@@ -387,10 +389,26 @@ export function App() {
     await source.remove(s.id, { ifSeq: seq });
   };
 
+  const joining = joiningAt === openGen.current;
   const join = async (o: Occurrence) => {
+    const generation = openGen.current;
+    const source = roomFor(o.private);
+    const workspace = mini.context?.workspace, account = mini.context?.account;
+    const current = () => !!source && generation === openGen.current && source === roomFor(o.private) &&
+      workspace === mini.context?.workspace && account === mini.context?.account;
+    if (joinFlight.current === generation || !current()) return;
+    joinFlight.current = generation;
+    setJoiningAt(generation);
     setNotice(null);
-    const r = await joinInMini(o.eventId, o.repeating, o.value);
-    if (!r.ok) setNotice(r.message);
+    try {
+      const result = await joinInMini(o.eventId, o.repeating, o.value, undefined, current);
+      if (current() && !result.ok) setNotice(result.message);
+    } finally {
+      if (joinFlight.current === generation) {
+        joinFlight.current = undefined;
+        if (generation === openGen.current) setJoiningAt(undefined);
+      }
+    }
   };
 
   const openItem = (it: OverlayItem) => {
@@ -527,7 +545,7 @@ export function App() {
                     : status === "soon" ? <Pill kind="warn">Starts in {Math.max(1, Math.ceil((v.start - now) / MINUTE))} min</Pill>
                     : <Pill>{KIND_LABEL[v.kind]}</Pill>}
                   <span class="grow" />
-                  {(v.link || v.live) && status !== "upcoming" && <JoinActions occ={o} primary={o.id === firstJoinable} onJoin={(x) => void join(x)} />}
+                  {(v.link || v.live) && status !== "upcoming" && <JoinActions occ={o} joining={joining} primary={o.id === firstJoinable} onJoin={(x) => void join(x)} />}
                 </div>
               </article>
             );
@@ -591,7 +609,7 @@ export function App() {
                         <span class="row-who">{v.host.name}{v.attendees.length ? ` + ${v.attendees.length}` : ""}</span>
                       </button>
                       {status === "live" && <Pill kind="ok" dot>Live now</Pill>}
-                      {(v.link || v.live) && status !== "past" && <JoinActions occ={o} onJoin={(x) => void join(x)} />}
+                      {(v.link || v.live) && status !== "past" && <JoinActions occ={o} joining={joining} onJoin={(x) => void join(x)} />}
                     </li>
                   );
                 })}

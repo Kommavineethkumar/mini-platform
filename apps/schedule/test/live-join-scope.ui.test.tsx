@@ -1,0 +1,73 @@
+// @vitest-environment happy-dom
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { expect, it, vi } from "vitest";
+import type { CollabEntry } from "@mini/types";
+import type { ScheduleEvent } from "../src/model";
+
+const fx = vi.hoisted(() => ({
+  workspace: "team:first", request: vi.fn(), openView: vi.fn(), room: vi.fn(),
+  listener: undefined as ((scope: { key: string; kind: string }) => void) | undefined,
+}));
+vi.mock("@mini/sdk", async load => ({
+  ...await load<typeof import("@mini/sdk")>(),
+  mini: {
+    get context() { return { account: "fixture", workspace: fx.workspace }; },
+    request: fx.request,
+    collab: { room: fx.room, onScope: (listener: typeof fx.listener) => { fx.listener = listener; return () => { fx.listener = undefined; }; } },
+    ui: { setTitle() {}, openView: fx.openView }, activeInterval: () => () => {}, cap: async () => ({}),
+  },
+}));
+vi.mock("@mini/kit", async load => ({
+  ...await load<typeof import("@mini/kit")>(),
+  useCollabRoom: (room: { entries: CollabEntry<ScheduleEvent>[] } | null) => ({
+    entries: room?.entries ?? [], peers: [], readOnly: false, status: "connected",
+  }),
+  CollabStatusPill: () => null,
+}));
+import { App } from "../src/App";
+import { CREATIVE_APP } from "../src/live";
+import { PRIVATE_ROOM } from "../src/model";
+
+it.each(["stay", "switch"] as const)("joins the intended Schedule occurrence when the workspace will %s", async move => {
+  fx.workspace = "team:first"; fx.request.mockReset(); fx.openView.mockReset(); fx.room.mockReset();
+  const now = Date.now();
+  let finish!: (apps: { id: string }[]) => void;
+  const found = [{ id: CREATIVE_APP }];
+  const held = new Promise<typeof found>(resolve => { finish = resolve; });
+  fx.request.mockReturnValueOnce(held).mockResolvedValue(found);
+  const event = (name: string): CollabEntry<ScheduleEvent> => ({
+    id: name, seq: 1, by: "author", at: now,
+    value: { title: name, kind: "meeting", start: now - 30000, end: now + 600000, host: { id: "author", name: "Author" }, attendees: [], live: true },
+  });
+  fx.room.mockImplementation(async (name: string) => ({
+    scope: { key: fx.workspace, kind: name === PRIVATE_ROOM ? "personal" : "workspace", label: { workspace: fx.workspace } },
+    status: "connected", close() {},
+    entries: name === PRIVATE_ROOM ? [] : [event(fx.workspace === "team:first" ? "original" : "replacement")],
+  }));
+  const root = document.body.appendChild(document.createElement("div"));
+  const button = () => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Join in Mini")!;
+  try {
+    await act(() => render(<App />, root));
+    await vi.waitFor(() => expect(button()).toBeTruthy());
+    if (move === "stay") {
+      await act(() => { button().click(); button().click(); });
+      expect(fx.request).toHaveBeenCalledTimes(1);
+    } else {
+      await act(() => { button().click(); });
+      await act(() => { fx.workspace = "team:next"; fx.listener?.({ key: fx.workspace, kind: "workspace" }); });
+      await vi.waitFor(() => expect(root.textContent).toContain("replacement"));
+    }
+    await act(async () => { finish(found); await held; });
+    if (move === "stay") expect(fx.openView).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ params: expect.objectContaining({ session: "original" }) }));
+    else {
+      expect(fx.openView).not.toHaveBeenCalled();
+      await act(async () => { button().click(); });
+      expect(fx.openView).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ params: expect.objectContaining({ session: "replacement" }) }));
+    }
+  } finally {
+    finish(found);
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
