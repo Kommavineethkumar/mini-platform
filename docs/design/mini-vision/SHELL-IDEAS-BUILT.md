@@ -1215,30 +1215,52 @@ change to that spec, previewed on the same value the Tools surface already previ
 - Switch: Settings › Labs › Moldable by talking, which is Moldable's own manifest setting `labsMoldTalk` (`{kind:"app"}`, new
   `MOLDABLE_APP` constant in ui/shell/src/state/labs.ts), off by default. main.tsx follows it live (`mini.on("settings")`).
 - Where: Moldable › Tools, under a view's preview: "Say what to change", with up to three suggestions built from the view's own
-  columns. A request such as "Put the due date first and make overdue rows red" becomes one proposed change per part (here a
-  Layout change and a Style change). Each shows a one-line summary and a small, still Before and After table of the part it
-  touches (a mark shows the rows it marks, a filter the rows it would hide). Accept and Reject are per change; nothing is saved
-  until a change is accepted. Pieces it could not use are listed with the reason ("no column in this view is called that",
-  "the view already looks like that", "none of the changes I know fits it") and the list of what it does understand.
+  columns, items or nodes (each one checked to be understood). A request such as "Put the due date first and make overdue rows
+  red" becomes one proposed change per part (here a Layout change and a Style change). Each shows a one-line summary and a
+  small, still Before and After of the part it touches, drawn in the view's own shape: a table, a list, a bar chart, or a
+  tree's lines (a mark shows what it marks, a filter what it would hide, a group its headers). Accept and Reject are per change;
+  nothing is saved until a change is accepted. Pieces it could not use are listed with the reason ("no column in this view is
+  called that", "the view already looks like that", "a tree keeps its own order", "only a table groups its rows under
+  headers", "none of the changes I know fits it") and what that kind of view does understand.
 - Accepted changes are data on that one tool (`Tool.changes`, saved with the tool in storage.kv), applied in order to what its
   `build` returns (core/session.ts `registerView`). "Changes made by talking" lists them with an Undo each; it stays visible with
-  the lab off, so an undo is always in reach. Changes survive Duplicate and redefining the view from Play.
-- What a change can be (core/molds.ts): move a column first or last, hide or rename a column, sort or group by a column, hide rows
-  or show only rows (a value in the table, overdue / before today, older than N days, over or under a number, "where X is Y"),
-  mark rows red, orange or green with a word beside the colour (colour is never the only sign; new `tone`/`note` on table rows,
-  drawn by BasicViews' `RowNote`), and show only the first N rows. Table views only; any other view says so.
+  the lab off, so an undo is always in reach. Changes survive Duplicate and redefining the view from Play. A change a kind of
+  view cannot take (a column move on a list, say, if the tool returns a list for some value) is skipped for that view.
+- What a change can be (core/molds.ts):
+  - Tables: move a column first or last, hide or rename a column, sort rows, group rows by a column, hide rows or show only rows
+    (a value in the table, overdue / before today, older than N days, over or under a number, "where X is Y", "where X is over
+    N"), mark rows red, orange or green with a word beside the colour (colour is never the only sign; `tone`/`note` on rows,
+    drawn by BasicViews' `RowNote`), and show only the first N rows.
+  - Group by is real now: rows sit under a header per value (`<tbody>` per group, `th scope="rowgroup"`: "owner: Maya, 2 rows"),
+    groups A to Z with an empty value last. The spec carries `groupBy`, each row its `group` and the table `groups` (each group's
+    size in the whole view, so a header counts right in a preview or before "Show more"). A grouped table stays grouped: a later
+    sort sorts within each group (also the header-click sort), a limit counts in group order, a rename of the column follows,
+    hiding the column keeps the groups. "Group by" used to be a sort; a stored sort from before stays a sort.
+  - Lists (read as `item` and `detail`): sort (A to Z, by the detail), hide or show only items (a value, "named …",
+    "containing …", over or under a number on the detail), mark items with a tone and a word, show only the first N.
+  - Bar charts (read as `label` and `value`; the unit's words name the value too): sort (highest first, A to Z), hide or show only
+    bars, colour bars by a rule ("colour bars over 100 red", "make the late bar orange") with the word drawn after the value in
+    the chart (`mo-bar-note`), in its summary ("2 marked") and in its Table twin, show only the top N.
+  - Trees (read as `name` and `detail`): open to a depth ("open two levels", "expand to depth 3", "expand everything" up to 8,
+    "collapse all"; spec `open`, which TreeView opens until a screenful is shown), hide nodes by a rule with everything under them
+    ("hide nodes named test", "containing …"), mark nodes with a tone and a word. Changes to a tree are lazy (children are read
+    only when the tree opens them), and understanding or previewing reads at most 500 nodes, 6 levels deep, and says so when it
+    stops there. A tree takes no sort, no first N and no "show only" (it would hide the nodes above), and says why.
 - Safety: the rules are local and fixed: no model, no network, no new capability, and no agent involvement. A change is never
-  code: stored changes are checked against the known shapes (`cleanChanges`) and anything else is dropped, so nothing in a stored
-  change can run or reach another app's code or data. The Agent's tools and actions are unchanged.
+  code: stored changes are checked against the known shapes (`cleanChanges`, now also `group` and `expand` with depth 0 to 8) and
+  anything else is dropped, so nothing in a stored change can run or reach another app's code or data. The Agent's tools and
+  actions are unchanged.
 - Model path, not built: Moldable has no agent or model path today. Builder's (`agent.ask.v1`, read mode, dry run) would need
   `actions.invoke` added to Moldable's manifest, a new permission for every install, so it was left for a decision. The proposal
   format (`Change` with a `Mold`) is what a model would have to return, checked by the same `cleanChanges`.
-- Missing: true grouping with group headers (group is a sort that keeps equal rows together, and says so); bars-in-cells and other
-  cell styles from the hub's sketch; list, bars and tree views; the ⌘/Ctrl+Shift+K shortcut; the chat docked in the Inspector pane.
-  Not looked at in a running Mini.
-- Code: apps/moldable/src/core/molds.ts (rules, apply, previews, checks), ui/MoldTalk.tsx (`MoldTalk`, `TalkedChanges`), ToolPreview,
-  ToolEditor, Tools, BasicViews (`RowNote`), core/views.ts (row `tone`/`note`), core/session.ts, services.ts (`Labs`), main.tsx,
-  manifest.json (`labsMoldTalk`); ui/shell/src/state/labs.ts, pages/settings/search.ts. Tests: apps/moldable/test/molds.test.ts,
+- Missing: bars-in-cells and other cell styles from the hub's sketch; graph and treemap views (they say so); hiding a list's
+  detail; a group's own sort order ("groups by size"); the ⌘/Ctrl+Shift+K shortcut; the chat docked in the Inspector pane. Not
+  looked at in a running Mini.
+- Code: apps/moldable/src/core/molds.ts (rules, apply, previews, checks), ui/MoldTalk.tsx (`MoldTalk`, `StillView`,
+  `TalkedChanges`), ToolPreview, ToolEditor, Tools, BasicViews (`RowNote`, `GroupHead`, TableView groups, ListView and TreeView
+  marks, TreeView `open`), ChartViews (bar tones and words, `toTable`), core/views.ts (`Tone`, row `tone`/`note`/`group`, table
+  `groupBy`/`groups`, tree `open`), core/session.ts, services.ts (`Labs`), main.tsx, manifest.json (`labsMoldTalk`), styles.css,
+  surfaces.css; ui/shell/src/state/labs.ts, pages/settings/search.ts. Tests: apps/moldable/test/molds.test.ts,
   test/ui-moldtalk.test.tsx, ui/shell/src/state/labs.ui.test.ts.
 
 ## The web, rewritten for you (`frontier.html#rewritten-web`; CRITIQUE row 3/4/3: Arc Boosts, Safari Reader, Perplexity Pages)

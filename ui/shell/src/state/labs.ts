@@ -724,13 +724,13 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "core", key: "labs.surface" },
   },
   // Apps hub: Moldable by talking (apps.html, CRITIQUE row 3/4/2). Lives entirely in Moldable (core/molds.ts, ui/MoldTalk.tsx),
-  // so the switch is Moldable's own setting. A request about a saved table view becomes separate changes from a few fixed local
-  // rules (no network, no model); each is shown before and after and kept only when the person accepts it, every kept change
+  // so the switch is Moldable's own setting. A request about a saved table, list, bar chart or tree view becomes separate changes
+  // from a few fixed local rules (no network, no model); each is shown before and after and kept only when the person accepts it, every kept change
   // has its own Undo, and a change is data on that one view: it never runs code or reaches another app.
   {
     id: "moldtalk",
     name: "Moldable by talking",
-    sentence: "In Moldable's Tools, say how a saved table view should change, such as \"put the due date first and make overdue rows red\". Moldable proposes each part as its own change, shown before and after, and nothing changes until you accept a part; every accepted change can be undone. It is worked out on this computer from a few fixed rules, with no network and no model, and it says plainly which words it did not understand.",
+    sentence: "In Moldable's Tools, say how a saved table, list, bar chart or tree view should change, such as \"put the due date first and make overdue rows red\", \"group by owner\" or \"open two levels\". Moldable proposes each part as its own change, shown before and after, and nothing changes until you accept a part; every accepted change can be undone. It is worked out on this computer from a few fixed rules, with no network and no model, and it says plainly which words it did not understand.",
     where: "Moldable › Tools, under a view's preview: \"Say what to change\"",
     switch: { kind: "app", app: MOLDABLE_APP, key: "labsMoldTalk" },
   },
