@@ -1280,6 +1280,36 @@ CASES['island short window'] = async (page, width) => {
   return problems;
 };
 
+// Pearl: Tab reaches every button in the open shelf and each focused one sits fully inside its scrolling row (clear of the fade).
+CASES['island shelf keyboard reach'] = async (page, width) => {
+  const problems = [];
+  await page.setViewportSize({ width, height: 294 });
+  await twoFrames(page);
+  await page.evaluate(() => { const nav = document.querySelector('.is-shelf nav'); for (let i = 0; i < 8; i++) nav.appendChild(nav.firstElementChild.cloneNode(true)); });
+  await page.locator('.is-orb').click();
+  if (!(await shelfOpened(page))) problems.push('the pearl did not open the shelf at 294px');
+  await page.waitForTimeout(500);
+  const total = await page.evaluate(() => { const b = document.querySelectorAll('.is-shelf .is-row:first-child button'); b[0].focus(); return b.length; });
+  const hidden = [];
+  for (let i = 0; i < total; i++) {
+    await page.waitForTimeout(60);
+    const f = await page.evaluate(() => {
+      const a = document.activeElement;
+      if (!a || !a.closest('.is-shelf')) return null;
+      const b = a.getBoundingClientRect(), box = (a.closest('ul') || document.querySelector('.is-rows')).getBoundingClientRect(), rows = document.querySelector('.is-rows').getBoundingClientRect();
+      return { ok: b.left >= box.left - 1 && b.right <= box.right + 1 && b.top >= rows.top - 1 && b.bottom <= rows.bottom + 1, name: a.getAttribute('aria-label') || a.textContent.trim() };
+    });
+    if (!f) { problems.push(`focus left the shelf after ${i} of ${total} buttons`); break; }
+    if (!f.ok) hidden.push(f.name);
+    await page.keyboard.press('Tab');
+  }
+  if (hidden.length) problems.push(`${hidden.length} focused shelf buttons were not fully in view at ${width}px: ${hidden.slice(0, 3).join(', ')}`);
+  await page.keyboard.press('Escape');
+  await shelfClosed(page);
+  await resize(page, width);
+  return problems;
+};
+
 // Pearl: a pane seam (grip) must not draw across the open shelf; the island paints above the seam.
 CASES['island shelf over seam'] = async (page, width) => {
   const problems = [];
