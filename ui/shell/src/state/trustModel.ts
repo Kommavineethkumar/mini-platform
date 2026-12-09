@@ -821,7 +821,7 @@ export function narrowForRefusal(card: ApprovalCard, r: DecideRefusal | undefine
 
 // ---------------------------------------------------------------- the ledger (spec 6)
 
-export type TrustSource = "you" | "task" | "harness" | "guest" | "org" | "app";
+export type TrustSource = "you" | "task" | "harness" | "guest" | "org" | "app" | "vouch";
 export type TrustStatus = "active" | "expiring" | "expired" | "revoked" | "ended" | "overridden";
 
 /**
@@ -887,6 +887,15 @@ function whoName(who: HostTrustLine["who"]): string {
   return who.name || "an app";
 }
 
+/**
+ * A vouch record's sentence (Labs Stain, moonshots.html#stain): "Vouched by you from harbourferries.example: the agent's send to
+ * claims.example". A record of one send, not a yes, so it never starts with "Let".
+ */
+export function vouchSentence(v: NonNullable<HostTrustLine["vouch"]>, who: string, whereLabel: string): string {
+  const to = v.to ?? (whereLabel === "Anywhere" ? "another site" : whereLabel);
+  return `Vouched by you from ${v.from.join(", ")}: ${who}'s send to ${to}`;
+}
+
 /** A ledger line from the host's read model (TRUST-HOST.md). The status is worked out again against `now`. */
 export function lineFromHost(h: HostTrustLine, now: number, orgNameOf?: (id: string) => string | undefined): TrustLine {
   const kind = isActionKind(h.kind) ? h.kind : "other";
@@ -898,7 +907,7 @@ export function lineFromHost(h: HostTrustLine, now: number, orgNameOf?: (id: str
   return {
     ...rest, kind, whereLabel, expiresAt,
     who: { ...h.who, name: who },
-    sentence: sentenceFor({ decision: h.decision, who, kind, action: h.action, whereLabel }),
+    sentence: h.source === "vouch" && h.vouch ? vouchSentence(h.vouch, who, whereLabel) : sentenceFor({ decision: h.decision, who, kind, action: h.action, whereLabel }),
     ...(locked ? { locked: { orgId: locked.orgId, orgName: orgNameOf?.(locked.orgId) ?? "your organisation" } } : {}),
     ...(scope ? { scope } : {}), ...(risk ? { risk } : {}),
     status: statusOf(expiresAt, now, revokedAt),

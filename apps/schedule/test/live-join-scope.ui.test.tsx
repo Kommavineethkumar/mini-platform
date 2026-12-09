@@ -89,13 +89,13 @@ it("keeps an older Only me event out of Creative while preserving its external j
   try {
     await act(() => render(<App />, root));
     await vi.waitFor(() => expect(card("Personal fixture")).toBeTruthy());
-    const own = card("Personal fixture")!;
+    const own = card("Personal fixture") as HTMLElement;
     expect(own.textContent).toContain("Only me");
     expect(own.textContent).not.toContain("Live in Mini");
     expect(own.querySelector('a[href="https://example.test/own-appointment"]')).toBeTruthy();
     expect([...own.querySelectorAll("button")].some(b => b.textContent?.trim() === "Join in Mini")).toBe(false);
     expect(fx.openView).not.toHaveBeenCalled();
-    const join = [...card("Shared fixture")!.querySelectorAll("button")].find(b => b.textContent?.trim() === "Join in Mini")!;
+    const join = [...(card("Shared fixture") as HTMLElement).querySelectorAll("button")].find(b => b.textContent?.trim() === "Join in Mini") as HTMLButtonElement;
     await act(async () => { join.click(); });
     expect(fx.openView).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ params: expect.objectContaining({ title: "Shared fixture" }) }));
     expect(personal.value.live).toBe(true);

@@ -127,7 +127,7 @@ describe("worktree threads and the Changes pane", () => {
     await act(async () => { await c.newWorktreeThread({ title: "Fix login" }); });
     await act(async () => { c.toggleInspector(true, "files"); });
     await settle();
-    const pane = byLabel("Changes in the repository")!;
+    const pane = byLabel("Changes in the repository") as HTMLElement;
     expect(pane).toBeTruthy();
     expect(calls.find(([op]) => op === "status")![1]).toEqual({ repo: WT });
     expect(calls.find(([op]) => op === "diff")![1]).toEqual({ repo: WT, stat: true, includeUntracked: true });
@@ -145,9 +145,9 @@ describe("worktree threads and the Changes pane", () => {
     await click([...pane.querySelectorAll("button")].find((b) => b.textContent?.startsWith("Staged")));
     await settle();
     expect([...pane.querySelectorAll(".ag-change-name .p")].map((e) => e.textContent)).toEqual(["src/a.ts"]);
-    const ta = pane.querySelector<HTMLTextAreaElement>('textarea[aria-label="Commit message"]')!;
+    const ta = pane.querySelector('textarea[aria-label="Commit message"]') as HTMLTextAreaElement;
     await act(() => { ta.value = "Fix the login redirect"; ta.dispatchEvent(new Event("input", { bubbles: true })); });
-    await act(async () => { ta.closest("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); await Promise.resolve(); });
+    await act(async () => { (ta.closest("form") as HTMLFormElement).dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); await Promise.resolve(); });
     await settle();
     expect(calls.find(([op]) => op === "commit")![1]).toEqual({ repo: WT, message: "Fix the login redirect" });
     expect(pane.textContent).toContain("Committed def1234");
@@ -164,15 +164,15 @@ describe("worktree threads and the Changes pane", () => {
     await settle();
     await click(byLabel("Stage src/a.ts"));
     await settle();
-    const pane = byLabel("Changes in the repository")!;
+    const pane = byLabel("Changes in the repository") as HTMLElement;
     await click([...pane.querySelectorAll("button")].find(b => b.textContent?.startsWith("Staged")));
     await settle();
-    const ta = pane.querySelector<HTMLTextAreaElement>('[aria-label="Commit message"]')!;
+    const ta = pane.querySelector('[aria-label="Commit message"]') as HTMLTextAreaElement;
     let finish!: () => void;
     const held = new Promise<void>(resolve => { finish = resolve; });
     const commit = mini.git.commit;
     mini.git.commit = async (a) => { const result = await commit(a); await held; return result; };
-    const send = () => ta.closest("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    const send = () => (ta.closest("form") as HTMLFormElement).dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
     const shortcut = (options: KeyboardEventInit = {}) =>
       ta.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "Enter", metaKey: true, ...options }));
     const type = (value: string) => { ta.value = value; ta.dispatchEvent(new Event("input", { bubbles: true })); };

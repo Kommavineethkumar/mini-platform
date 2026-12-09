@@ -186,8 +186,8 @@ const VERB: Record<ActionKind, string> = {
   connect: "connect", update: "update apps", other: "act",
 };
 
-/** Sources that may earn a leash, and the most each may earn: harness and org never; guest and task lines only level 2. */
-const SOURCE_CAP: Record<TrustSource, LeashLevel> = { you: 3, guest: 2, task: 2, harness: 1, org: 1, app: 1 };
+/** Sources that may earn a leash, and the most each may earn: harness, org and vouch records never; guest and task lines only level 2. */
+const SOURCE_CAP: Record<TrustSource, LeashLevel> = { you: 3, guest: 2, task: 2, harness: 1, org: 1, app: 1, vouch: 1 };
 
 /** The level a line holds now: an ended or expired line asks every time again. */
 export function leashLevelAt(level: LeashLevel, endsAt: number | null | undefined, now: number): LeashLevel {
