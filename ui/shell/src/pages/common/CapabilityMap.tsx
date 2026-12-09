@@ -2,14 +2,16 @@
 // Every tile is also a sentence for screen readers (list semantics underneath), and the map is one Tab stop with the
 // arrows moving between tiles (kit useRovingGrid). In the install review a lit tile switches that permission on or
 // off; on an installed app's page a lit tile revokes it, and for a short while the tile it revoked says so, with an
-// Undo when the host can put that very grant back (touchMap.ts revokeFromMap / undoMapRevoke).
+// Undo when the host can put that very grant back (touchMap.ts revokeFromMap / undoMapRevoke). Beside the map, "In plain
+// words" says in one sentence what the app could do with each lit tile, lit together with the tile in focus; in a narrow
+// pane or sheet the map takes its compact form (two columns of one-line tiles, the list under it).
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Icon, useRovingGrid } from "@mini/kit";
 import type { Grant } from "@mini/types";
 import { useAction } from "./hooks";
 import {
-  TOUCH_UNDO_MS, lastUsedText, revokeFromMap, tileName, tileStatus, touchAreas, undoMapRevoke, undoRefusal,
-  type MapRevoke, type RevokeApi, type TouchLine, type TouchTile,
+  TOUCH_UNDO_MS, andList, lastUsedText, plainWords, revokeFromMap, switchedOff, tileName, tileStatus, touchAreas, undoMapRevoke, undoRefusal,
+  type MapRevoke, type PlainLine, type RevokeApi, type TouchLine, type TouchTile,
 } from "./touchMap";
 import "./touchMap.css";
 
@@ -25,6 +27,13 @@ export interface CapabilityMapProps {
   recent?: readonly RecentRevoke[];
   /** Installed: when an agent last used each capability (activity log); a lit tile with an entry says so. */
   lastUsed?: Readonly<Record<string, number>>;
+  /** The app's name, for the "In plain words" list ("Terminal Buddy could open terminal sessions on this Mac."). */
+  appName?: string;
+  /**
+   * The compact form: two columns of one-line tiles with the list under the map. The map also takes it by itself when
+   * it is narrower than 460px (a split pane, a sheet); this forces it in a wider place.
+   */
+  compact?: boolean;
 }
 
 /** A tile revoked a moment ago. `onUndo` absent: the host cannot put it back, and `note` says why. */
@@ -41,9 +50,20 @@ export function CapabilityMap(props: CapabilityMapProps) {
   const anyLit = tiles.some((t) => t.state === "lit");
   const anyNew = tiles.some((t) => t.isNew && !t.wider);
   const anyWider = tiles.some((t) => t.wider);
+  const says = plainWords(areas, mode, props.appName);
+  const off = mode === "review" ? switchedOff(areas) : [];
+  // The tile and its line light together: the tile under the pointer, else the tile with focus; a line under the
+  // pointer lights its tile. Focus never moves on its own, and the list adds no Tab stop.
+  const [hover, setHover] = useState<string>();
+  const [focused, setFocused] = useState<string>();
+  const current = hover ?? focused;
+  const capOf = (e: Event): string | undefined => {
+    const el = (e.target as Element | null)?.closest?.("[data-cap],[data-says]");
+    return el?.getAttribute("data-cap") ?? el?.getAttribute("data-says") ?? undefined;
+  };
   let i = -1;
   return (
-    <section class="cmap" aria-labelledby={`${uid}-h`} data-mode={mode} data-testid="capability-map">
+    <section class="cmap" aria-labelledby={`${uid}-h`} data-mode={mode} data-form={props.compact ? "compact" : undefined} data-testid="capability-map">
       <div class="cmap-head">
         <span class="cmap-title" id={`${uid}-h`}>{props.title ?? "What it can touch"}</span>
         <span class="cmap-legend" aria-hidden="true">
@@ -54,22 +74,29 @@ export function CapabilityMap(props: CapabilityMapProps) {
           <span><i class="cmap-key" data-k="dim" />Out of reach</span>
         </span>
       </div>
-      <div class="cmap-areas" {...grid.props}>
-        {areas.map((a) => (
-          // biome-ignore lint/a11y/useSemanticElements: an area of the map, not a form; a fieldset brings a form's box and disabled semantics
-          <div class="cmap-area" role="group" aria-labelledby={`${uid}-${a.id}`}>
-            <div class="cmap-area-h" id={`${uid}-${a.id}`}>{a.name}</div>
-            {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a ul styled list-style: none */}
-            <ul class="cmap-tiles" role="list">
-              {a.tiles.map((t) => {
-                i++;
-                return <Tile key={t.id} t={t} mode={mode} tabIndex={grid.tabIndex(i)} busy={props.busy} onToggle={props.onToggle} onRevoke={props.onRevoke}
-                  recent={mode === "installed" ? props.recent?.find((r) => r.id === t.id) : undefined}
-                  lastUsed={mode === "installed" && t.state === "lit" ? props.lastUsed?.[t.id] : undefined} />;
-              })}
-            </ul>
+      <div class="cmap-body" onPointerOver={(e) => setHover(capOf(e))} onPointerLeave={() => setHover(undefined)}>
+        <div class="cmap-mapcol"
+          onFocusIn={(e) => setFocused((e.target as Element | null)?.closest?.("[data-cap]")?.getAttribute("data-cap") ?? undefined)}
+          onFocusOut={(e) => { const to = e.relatedTarget as Node | null; if (!to || !e.currentTarget.contains(to)) setFocused(undefined); }}>
+          <div class="cmap-areas" {...grid.props}>
+            {areas.map((a) => (
+              // biome-ignore lint/a11y/useSemanticElements: an area of the map, not a form; a fieldset brings a form's box and disabled semantics
+              <div class="cmap-area" role="group" aria-labelledby={`${uid}-${a.id}`}>
+                <div class="cmap-area-h" id={`${uid}-${a.id}`}>{a.name}</div>
+                {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a ul styled list-style: none */}
+                <ul class="cmap-tiles" role="list">
+                  {a.tiles.map((t) => {
+                    i++;
+                    return <Tile key={t.id} t={t} mode={mode} current={current === t.id} tabIndex={grid.tabIndex(i)} busy={props.busy} onToggle={props.onToggle} onRevoke={props.onRevoke}
+                      recent={mode === "installed" ? props.recent?.find((r) => r.id === t.id) : undefined}
+                      lastUsed={mode === "installed" && t.state === "lit" ? props.lastUsed?.[t.id] : undefined} />;
+                  })}
+                </ul>
+              </div>
+            ))}
           </div>
-        ))}
+        </div>
+        {(says.length > 0 || off.length > 0) && <PlainWords uid={uid} says={says} off={off} current={current} />}
       </div>
       <div class="cmap-foot muted">
         {anyLit ? "Nothing else is lit: it cannot reach anything else." : "Nothing is lit: it reaches nothing outside itself."}
@@ -79,8 +106,8 @@ export function CapabilityMap(props: CapabilityMapProps) {
   );
 }
 
-function Tile({ t, mode, tabIndex, busy, onToggle, onRevoke, recent, lastUsed }: {
-  t: TouchTile; mode: "review" | "installed"; tabIndex: 0 | -1; busy?: boolean;
+function Tile({ t, mode, current, tabIndex, busy, onToggle, onRevoke, recent, lastUsed }: {
+  t: TouchTile; mode: "review" | "installed"; current: boolean; tabIndex: 0 | -1; busy?: boolean;
   onToggle?: (id: string, on: boolean) => void; onRevoke?: (id: string) => void;
   recent?: RecentRevoke; lastUsed?: number;
 }) {
@@ -131,6 +158,7 @@ function Tile({ t, mode, tabIndex, busy, onToggle, onRevoke, recent, lastUsed }:
     "data-wider": t.wider ? "" : undefined,
     "data-dropped": t.dropped ? "" : undefined,
     "data-cap": t.id,
+    "data-current": current ? "" : undefined,
     title: t.state === "dim" ? `${t.name}: out of reach${t.dropped ? ". This version no longer asks for it" : ""}` : [t.info.sentence, t.reason ? `Why: ${t.reason}` : ""].filter(Boolean).join(". "),
   };
   const toggles = mode === "review" && onToggle && t.asked && !t.autoGranted;
@@ -146,6 +174,38 @@ function Tile({ t, mode, tabIndex, busy, onToggle, onRevoke, recent, lastUsed }:
     );
   }
   return <li class="cmap-cell" data-grid-cell><div {...attrs} data-grid-focus tabIndex={tabIndex}>{body}</div>{after}</li>;
+}
+
+/**
+ * "In plain words" (screen 14): beside the map, or under it when there is no room, one sentence for each lit tile with
+ * the app's own reason, and what was switched off in a review. The line for the tile in focus or under the pointer is
+ * lit with it. A plain list: every action stays on the tiles.
+ */
+function PlainWords({ uid, says, off, current }: { uid: string; says: readonly PlainLine[]; off: readonly string[]; current?: string }) {
+  return (
+    <section class="cmap-says" aria-labelledby={`${uid}-says`} data-testid="cmap-says">
+      <div class="cmap-says-h" id={`${uid}-says`}>In plain words</div>
+      {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a ul styled list-style: none */}
+      <ul role="list">
+        {says.map((l) => (
+          <li key={l.id} data-says={l.id} data-current={current === l.id ? "" : undefined}>
+            <span class="cmap-dot" data-amber={l.amber ? "" : undefined} data-new={l.isNew ? "" : undefined} aria-hidden="true" />
+            <span class="cmap-says-text">
+              <span>{l.text}</span>
+              {l.reason && <span class="cmap-says-why">Its reason: {l.reason}</span>}
+              {l.notes.length > 0 && <span class="cmap-says-notes">{l.notes.join(" · ")}</span>}
+            </span>
+          </li>
+        ))}
+        {off.length > 0 && (
+          <li data-says-off="">
+            <span class="cmap-dot" data-off="" aria-hidden="true" />
+            <span class="cmap-says-text muted">Switched off: {andList(off)}. It won't get {off.length === 1 ? "this" : "these"}.</span>
+          </li>
+        )}
+      </ul>
+    </section>
+  );
 }
 
 type MapGrant = Pick<Grant, "id" | "capability" | "decision" | "grantedBy">;
