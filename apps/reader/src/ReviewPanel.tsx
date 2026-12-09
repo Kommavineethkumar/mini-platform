@@ -64,6 +64,7 @@ export function ReviewPanel(p: ReviewPanelProps) {
 }
 
 function ReviewPane(p: ReviewPanelProps) {
+  const composing = useRef<EventTarget | null>(null);
   const [drafts, setDrafts] = useState<Record<string, OpenDraft>>({});
   const [replies, setReplies] = useState<Map<string, string>>(() => new Map());
   const active = p.active;
@@ -359,7 +360,18 @@ function ReviewPane(p: ReviewPanelProps) {
   });
 
   return (
-    <aside class="side review" aria-label="Review" data-mini-region="review" data-mini-region-label="Review panel" onKeyDown={(e) => { if (e.key === "Escape") p.onClose(); }}>
+    <aside class="side review" aria-label="Review" data-mini-region="review" data-mini-region-label="Review panel"
+      onCompositionStart={e => { composing.current = e.target; }}
+      onCompositionEnd={() => { composing.current = null; }}
+      onFocusOut={e => { if (composing.current === e.target) composing.current = null; }}
+      onKeyDown={e => {
+        if (e.key !== "Escape" || e.defaultPrevented) return;
+        if (e.isComposing || e.keyCode === 229 || (composing.current !== null && composing.current === e.target)) {
+          e.stopPropagation();
+          return;
+        }
+        if (!e.repeat) p.onClose();
+      }}>
       <div class="side-head">
         <h2 class="review-title">{p.active ? p.active.view.review.title : "Review"}</h2>
         <button type="button" class="tool plain" aria-label="Close review" onClick={p.onClose}><Icon name="x" size={14} /></button>
