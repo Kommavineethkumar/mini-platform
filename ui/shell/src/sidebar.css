@@ -191,6 +191,10 @@
 .sb-loose { display: flex; align-items: center; gap: var(--sp-2); min-height: max(32px, var(--row, 28px)); margin: var(--sp-15) var(--sp-2) 0; padding: 0 var(--sp-15) 0 var(--sp-2); border-radius: var(--r-md); flex: none; color: var(--sb-label2); }
 .sb-loose .t { flex: 1; min-width: 0; border: 0; background: transparent; padding: 0; text-align: left; color: var(--sb-label2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sb-loose button.t:hover { color: var(--sb-label); }
+/* The count is a button as tall as its row (a 24px target at the least), with room about the words for its focus ring: the
+   padding is taken back by the margin, so the words sit where they did. */
+.sb-loose button.t { align-self: stretch; min-height: var(--hit-sm, 24px); margin: 0 calc(-1 * var(--sp-15)); padding: 0 var(--sp-15); border-radius: var(--r-sm); }
+.sb-loose button.t:focus-visible { outline-offset: -2px; }
 .sb-tidy { display: flex; align-items: center; gap: 5px; min-height: var(--hit-sm, 24px); padding: 0 9px 0 7px; border: 0; border-radius: var(--r-sm); color: var(--agent-ink) !important; font-weight: var(--fw-medium); font-size: calc(12px * var(--text-scale, 1)); background: color-mix(in srgb, var(--agent) 11%, transparent); flex: none; }
 .sb-tidy:hover { background: color-mix(in srgb, var(--agent) 18%, transparent); }
 
