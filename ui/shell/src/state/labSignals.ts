@@ -78,3 +78,6 @@ export const labMaterials = signal(false);
 
 /** Focus dims the world (labs.focusdim): a focus block dims every pane but one and holds notices for a digest at the end. */
 export const labFocusDim = signal(false);
+
+/** The desk at this hour (labs.deskhour): the start page as a quiet desk in the light of the hour, the next thing on it. */
+export const labDeskHour = signal(false);
