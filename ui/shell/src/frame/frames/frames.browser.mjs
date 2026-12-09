@@ -781,7 +781,7 @@ CASES['wall many apps rail'] = async (page, width) => {
   const r = await page.evaluate(() => {
     const nav = document.querySelector('nav.wall'), box = nav.querySelector('.wall-apps'), foot = nav.querySelector('.wall-foot'), run = nav.querySelector('.wall-run');
     const first = box.querySelector('.wall-app').getBoundingClientRect();
-    return { navScroll: nav.scrollHeight - nav.clientHeight, footBottom: foot.getBoundingClientRect().bottom, vh: window.innerHeight, boxScrolls: box.scrollHeight > box.clientHeight, runTop: run.getBoundingClientRect().top, boxBottom: box.getBoundingClientRect().bottom, firstTop: first.top };
+    return { navScroll: nav.scrollHeight - nav.clientHeight, footBottom: foot.getBoundingClientRect().bottom, vh: window.innerHeight, boxScrolls: box.scrollHeight > box.clientHeight, runTop: run.getBoundingClientRect().top, boxBottom: box.getBoundingClientRect().bottom - parseFloat(getComputedStyle(box).paddingBottom), firstTop: first.top };
   });
   if (r.navScroll > 0) problems.push(`the wall overflows by ${r.navScroll}px with many apps`);
   if (r.footBottom > r.vh + 0.5) problems.push(`the footer ends at ${r.footBottom}px, below the window's ${r.vh}px`);

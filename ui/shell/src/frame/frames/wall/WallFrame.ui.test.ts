@@ -19,8 +19,7 @@ describe("wall frame", () => {
   it("keeps room for the focus ring inside its two scroll boxes", () => {
     const css = readFileSync("src/frame/frames/wall/wall.css", "utf8");
     expect(css).toMatch(/\.wall-apps \{[^}]*padding-block: var\(--wall-apps-pad\)/);
-    expect(css).toMatch(/--wall-apps-pad: (\d+)px/);
-    expect(Number(/--wall-apps-pad: (\d+)px/.exec(css)?.[1])).toBeGreaterThanOrEqual(4);
-    expect(css).toMatch(/\.wall-run \{[^}]*padding: 4px /);
+    expect(css).toMatch(/--wall-apps-pad: var\(--sp-15\)/);
+    expect(css).toMatch(/\.wall-run \{[^}]*padding: var\(--sp-1\) /);
   });
 });
