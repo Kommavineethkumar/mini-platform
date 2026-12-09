@@ -415,6 +415,9 @@ export function Frame() {
  *  Under Liquid Glass the page and the escape hatch are glass like the stage and the band's capsule they stand in for,
  *  so their text gets the same legibility floor (glassBridge.ts) instead of sitting on the bare wallpaper. */
 export function Gate() {
+  // Setup reads lab switches too (the one-sentence setup, the look picker), and when it is what Mini starts on,
+  // Frame has never been on screen to follow them.
+  useEffect(() => { wireLabs(); }, []);
   return (
     <div class={`shell setup${desktop ? " desktop" : ""}${trafficRoom() ? " traffic" : ""}${frameless ? " frameless" : ""}`} data-tint={sidebarTint.value}
       style={{ "--sbw": `${sidebarWidth.value}px` }}>
