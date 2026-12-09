@@ -2939,6 +2939,12 @@ async function clearsWindowButtons(page, width) {
         if (!leaf || !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
         const b = el.getBoundingClientRect();
         if (b.width < 1 || b.height < 1) continue;
+        // An empty overlay that paints nothing (the cable layer with no cables: inset 0, no ink) is not content under the buttons.
+        const cs = getComputedStyle(el), clearInk = (c) => c === 'transparent' || /,\s*0\)$|\/\s*0\)$/.test(c);
+        const paintsNothing = el.tagName.toLowerCase() === 'div' && !el.textContent.trim() && clearInk(cs.backgroundColor) && cs.backgroundImage === 'none'
+          && cs.boxShadow === 'none' && parseFloat(cs.borderTopWidth) + parseFloat(cs.borderLeftWidth) + parseFloat(cs.borderRightWidth) + parseFloat(cs.borderBottomWidth) === 0
+          && cs.backdropFilter === 'none' && getComputedStyle(el, '::before').content === 'none' && getComputedStyle(el, '::after').content === 'none';
+        if (paintsNothing) continue;
         if (b.left < tw - 0.5 && b.top < th - 0.5 && b.right > 0.5 && b.bottom > 0.5) hits.push(`${el.tagName.toLowerCase()}${el.className && typeof el.className === 'string' ? '.' + el.className.split(' ')[0] : ''} at ${Math.round(b.left)},${Math.round(b.top)}`);
       }
       return { tw, th, hits: hits.slice(0, 4) };
