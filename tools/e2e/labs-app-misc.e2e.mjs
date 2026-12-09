@@ -296,6 +296,24 @@ async function appLabs(s) {
     const first = f.locator(".pond .creature").first();
     assert.match((await first.getAttribute("aria-label")) ?? "", /^.+\. .+/, "a creature has no name and sentence");
     await snap("pond-on");
+    // Reduced motion: with the system asking for it, nothing in the pond animates and the ripples are gone.
+    const moving = () => f.locator(".pond").first().evaluate((pond) => {
+      const out = { motion: document.documentElement.getAttribute("data-motion"), animated: 0, rings: 0 };
+      for (const el of pond.querySelectorAll("*")) {
+        const cs = getComputedStyle(el);
+        if (cs.animationName !== "none" && cs.display !== "none") out.animated++;
+        if (el.matches(".ring") && cs.display !== "none") out.rings++;
+      }
+      return out;
+    });
+    const full = await moving();
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.waitForTimeout(300);
+    const still = await moving();
+    await page.emulateMedia({ reducedMotion: null });
+    console.log(`     pond motion: usual ${JSON.stringify(full)}, reduced ${JSON.stringify(still)}`);
+    assert.notEqual(still.motion, "full", "Mini's own motion setting is Full, which overrides the system's request");
+    assert.deepEqual([still.animated, still.rings], [0, 0], "the pond still moves under reduced motion");
     await first.press("Enter");
     const detail = f.locator("#pond-detail");
     await detail.waitFor();
@@ -333,6 +351,16 @@ async function appLabs(s) {
     await snap("copilot-on");
     await page.keyboard.press("ArrowRight");
     await ghost.waitFor({ state: "detached", timeout: 5000 }).catch(async () => assert.equal((await seen(ghost)), "", "the suggestion stayed after Right arrow"));
+    await page.keyboard.press("Control+U");
+    // From this session's own history: a command that was run is offered again, and said to be from history.
+    await type(f, "echo labsverifyriver");
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(1200);
+    await type(f, "echo labsv");
+    await ghost.waitFor({ timeout: 8000 });
+    assert.equal(await seen(ghost), "erifyriver", "the command just run is not suggested from history");
+    assert.match(await seen(f.locator(".copilot-why")), /history/i, "the suggestion does not say it comes from history");
+    await snap("copilot-history");
     await page.keyboard.press("Control+U");
     // A command that would change something is not suggested without a warning in words.
     await type(f, "rm -r");
@@ -562,6 +590,36 @@ async function portalLabs(browser) {
       await section(f, "Overview");
       await page.waitForTimeout(1000);
       assert.equal(await f.locator("section.floor, .floor-summary").count(), 0, "the floor plan stayed after the lab was turned off");
+    });
+
+    await check("The day as a river in a shared workspace: a planned task becomes an Only me block, said so, and Undo takes it back", async () => {
+      await install("dev.mini.schedule", "dev.mini.teamboard");
+      const pad = (n) => String(n).padStart(2, "0");
+      const d = new Date(Date.now() + 86400000), due = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+      const made = await call("POST", "/api/v1/actions/invoke", { action: "teamboard.task.create.v1", input: { title: "Shared river task", due }, waitMs: 30000 });
+      assert.equal(made.status, "ok", `Team board did not take the task: ${JSON.stringify(made).slice(0, 300)}`);
+      await flip("river", true);
+      const f = await openApp("dev.mini.schedule", "Schedule");
+      await f.getByText("River", { exact: true }).first().click();
+      const river = f.locator("section.river-view");
+      await river.waitFor();
+      await f.getByRole("button", { name: /^Next/ }).first().click();
+      const pick = river.locator(".river-task-pick").first();
+      await pick.waitFor({ timeout: 15000 }).catch(async () => assert.fail(`no task offered: ${await seen(river.locator(".river-side"))}`));
+      assert.match(await seen(river.locator(".river-hint")), /It becomes an Only me block on this device; nobody is invited or told/);
+      await pick.click();
+      await river.locator(".river-plan-here").first().click();
+      const done = river.locator(".river-planned");
+      await done.waitFor();
+      assert.match(await seen(done), /Planned “Shared river task” .*only on this device\./s);
+      const stone = river.locator(".river-stone", { hasText: "Shared river task" }).first();
+      await stone.waitFor();
+      assert.match(await seen(stone), /Only me/, "the planned block is not marked Only me");
+      await snap("river-shared-planned");
+      const stones = await river.locator(".river-stone").count();
+      await done.getByRole("button", { name: "Undo" }).click();
+      await until("the Only me block to go on Undo", async () => (await river.locator(".river-stone").count()) === stones - 1);
+      await flip("river", false);
     });
     await page.close();
   } finally {

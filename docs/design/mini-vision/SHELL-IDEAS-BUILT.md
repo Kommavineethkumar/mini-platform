@@ -587,7 +587,8 @@ as before (tested against the old text and markup, with Pre-mended on and off).
   rules beyond a few; a setting to remap accept; word-by-word accept. Terminal has no private-session idea, so there is no
   private case to hide history from (history stays on this device either way). Seen in a running Mini (tools/e2e/labs-app-misc.e2e.mjs): no
   suggestion while off; on, a grey suggestion with its reason, Right arrow takes it and nothing runs until Enter; off
-  again removes it. The destructive-command warning is covered by tests only; test/*.browser.cjs were not run.
+  again removes it; a command run in the session is offered again and said to be from history. The destructive-command
+  warning is covered by tests only; test/*.browser.cjs were not run.
 - Code: apps/terminal/src/copilot.ts (catalogue, tokenizer, `riskOf`, `explain`, `suggest`, `copilotView`), copilotOverlay.ts
   (drawing; text only, never markup), live.ts (`refreshCopilot`, → in `input`), linetrack.ts (`current`), settings.ts and
   manifest.json (`labsCopilot`), App.tsx (`copilotHistory` hook), the `.copilot` rules in styles.css. Tests:
@@ -652,8 +653,8 @@ this build puts the value in words and in one safe write.
   narrow pane (the pane layout stacks the list above the river instead); a week of rivers; Focus and Capital times in the
   river (they stay in Day/Week); choosing a block length other than an hour; touch long-press drag (pick + Plan here works
   on touch). Seen in a running Mini (tools/e2e/labs-app-misc.e2e.mjs, a personal workspace): off, on, stones, free time
-  in words, Plan here, Undo, off again. Not seen live: the Only me room of a shared schedule, the narrowing, and the drag
-  (the script uses pick + Plan here). On a local schedule the hint says "a block on this schedule, which stays on this
+  in words, Plan here, Undo, off again; and in a team workspace of a throwaway Portal, where the planned block is an
+  Only me block and Undo takes it back. Not seen live: the narrowing, and the drag (the script uses pick + Plan here). On a local schedule the hint says "a block on this schedule, which stays on this
   device", since there is no Only me room there. A stretch shorter than 15 minutes offers no Plan here.
 - Code: apps/schedule/src/river.ts (window, open water, narrows, words, `planSpan`, `taskBlock`, `planTarget`,
   `riverTasks`), RiverView.tsx, App.tsx (the River view, `planTask`, `undoPlanned`), manifest.json (`labsRiver`), the
@@ -894,8 +895,8 @@ sentence and keeps every number one press away.
 - Not built: the drain (drag to suspend or quit) and press-and-hold to throttle from the hub sketch, on purpose: the app
   has no such actions and this build adds none; a learned per-part "usual" from a week of history (it uses shipped
   defaults and says so); the one-second test; the three-creature compact sidebar form. No network, no model. Seen in a
-  running Mini (tools/e2e/labs-app-misc.e2e.mjs): off, the pond with its List and Numbers, off again. Reduced motion
-  was not looked at live.
+  running Mini (tools/e2e/labs-app-misc.e2e.mjs): off, the pond with its List and Numbers, off again. With the
+  system asking for reduced motion, nothing in the pond animates and the ripples are gone.
 - Code: apps/sysmon/src/core/pond.ts (`pondLab`, `pondOf`, thresholds and words), ui/Pond.tsx (`PondSection`, picture,
   list, `CreatureDetail`), ui/Diagnostics.tsx (the view switch and the focused row), ui/App.tsx, main.tsx, manifest.json
   (`labsPond`), the `.pond*` rules in styles.css; ui/shell/src/state/labs.ts and pages/settings/search.ts. Tests:
