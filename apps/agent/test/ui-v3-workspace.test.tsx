@@ -604,3 +604,44 @@ it("shares one in-flight page read between Load more and a concurrent search jum
   expect(sheet()?.querySelector(".out-focus")?.textContent).toBe("needle");
   expect(store.set).not.toHaveBeenCalled();
 });
+
+it("distinguishes a failed output search from no matches and ignores an older query failure", async () => {
+  const { OutputViewer } = await import("../src/ui/run/OutputViewer");
+  const output = "needle in the old query\nnewer target result\n";
+  let rejectOldQuery!: (error: Error) => void;
+  const oldQueryRead = new Promise<never>((_, reject) => { rejectOldQuery = reject; });
+  let reads = 0;
+  const store = {
+    async get<T>() {
+      reads++;
+      if (reads === 2) return oldQueryRead as T;
+      if (reads === 4 || reads === 5) throw new Error("fixture storage unavailable");
+      return output as T;
+    },
+    set: vi.fn(async () => {}),
+  };
+  await act(() => render(<OutputViewer store={store} outputRef="out:fixture:search" title="Search output" onClose={() => {}} />, root));
+  const sheet = () => byLabel("Full output of Search output");
+  const search = () => byLabel<HTMLInputElement>("Search the full output", sheet()!)!;
+  await vi.waitFor(() => expect(sheet()?.querySelector(".out-text")?.textContent).toBe(output));
+
+  await type(search(), "needle");
+  await vi.waitFor(() => expect(reads).toBe(2));
+  await type(search(), "target");
+  await vi.waitFor(() => expect(sheet()?.querySelector(".out-match")?.textContent).toContain("target"));
+  await act(async () => { rejectOldQuery(new Error("older query failed")); await Promise.resolve(); });
+  await settle(20);
+  expect(sheet()?.querySelector(".out-match")?.textContent).toContain("target");
+  expect(sheet()?.querySelector('.mini-banner-text[aria-live="assertive"]')?.textContent).toBeUndefined();
+
+  await type(search(), "missing");
+  await vi.waitFor(() => expect(reads).toBe(4));
+  await vi.waitFor(() => expect(sheet()?.textContent).toContain("Search failed. No results are available."));
+  expect(sheet()?.querySelector('.mini-banner-text[aria-live="assertive"]')?.textContent).toContain("Search failed.");
+  expect(sheet()?.textContent).not.toContain("No matches");
+
+  await type(search(), "target");
+  await vi.waitFor(() => expect(reads).toBe(5));
+  await vi.waitFor(() => expect(sheet()?.textContent).toContain("Search failed. No results are available."));
+  expect(sheet()?.querySelector(".out-match")).toBeNull();
+});
