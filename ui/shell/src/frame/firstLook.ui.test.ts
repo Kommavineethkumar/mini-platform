@@ -180,6 +180,18 @@ describe("the card", () => {
     expect(card()!.hidden).toBe(true);
   });
 
+  it("is placed once its pane arrives, when the frame draws the pane after the card", async () => {
+    firstLookOn.value = true;
+    pane.remove();
+    mount();
+    expect(card()?.hidden).toBe(true);
+    // The pane lands with no layout change to announce it: the frame's own pass, after the card's.
+    await act(async () => { document.body.append(pane); await new Promise((r) => setTimeout(r, 0)); });
+    expect(card()?.hidden).toBe(false);
+    expect(card()?.style.top).toBeTruthy();
+    expect(document.activeElement).toBe(button());
+  });
+
   it("says which app is talking, from the manifest's name, as plain text", () => {
     mount();
     expect(document.querySelector(".flk-app")?.textContent).toBe("Notes");
