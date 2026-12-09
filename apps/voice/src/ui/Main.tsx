@@ -271,7 +271,7 @@ function Live({ v, cfg, platform, agentOk, bots, pictures, target, onTarget, onS
             {s.history.map((h) => (
               <li key={h.id}>
                 <div class="q">{h.text}</div>
-                <div class="meta"><AgentPill status={h.agent} /><span class="faint num">{ago(h.at)}</span><span style={{ flex: 1 }} /><LinkButton size="inline" onClick={() => void openAgent()}>Open Agent</LinkButton></div>
+                <div class="meta"><AgentPill status={h.agent} /><span class="faint num">{ago(h.at)}</span><span style={{ flex: 1 }} /><LinkButton onClick={() => void openAgent()}>Open Agent</LinkButton></div>
               </li>
             ))}
           </ul>
