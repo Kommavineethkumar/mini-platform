@@ -24,6 +24,11 @@ html:root[data-tablet-rooms] { --hit: 44px; --hit-sm: 44px; --hit-lg: 48px; --ic
 .tr-slide-btn { min-width: 44px; min-height: 44px; border: 0; border-radius: var(--r-lg); background: transparent; color: var(--ink); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-05); font-size: var(--fs-meta); cursor: pointer; }
 .tr-slide-btn:hover, .tr-slide-tab:hover { background: var(--fill, var(--wash)); }
 
+/* The band at 44 px a control: eleven controls on the right no longer fit beside the centred pill and a full sidebar under 1440 px (they ran
+   under it at 820 and 1024 px), so the pane-count switch steps aside as it already does under 720 px. The palette keeps
+   its commands, and the mode's own two-pane split and slide-over do the arranging. */
+@media (max-width: 1439px) { html[data-tablet-rooms] .tb-layouts { display: none; } }
+
 /* The Rooms button in the top band. */
 .tr-band-btn { min-height: 44px; min-width: 44px; padding: 0 var(--sp-25); border: 0; border-radius: var(--r-md); background: transparent; color: var(--ink); display: inline-flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-sm); font-weight: var(--fw-medium); cursor: pointer; -webkit-app-region: no-drag; }
 .tr-band-btn:hover, .tr-band-btn[aria-expanded="true"] { background: var(--fill, var(--wash)); }
