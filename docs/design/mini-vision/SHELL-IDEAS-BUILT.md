@@ -853,3 +853,138 @@ ui/shell/src/state/labs.ts. Off by default.
   frame/focusDimCommands.ts; the scrim in frame/Panes.tsx and frame/layer/FrameLayer.tsx; the hold in state/store.ts
   (`setToastGate`, `islandEntries`), frame/Overlays.tsx and state/inbox.ts; apps/focus/src/worker.ts. Tests:
   state/focusDimModel.test.ts, state/focusDim.ui.test.ts, frame/FocusDim.ui.test.ts, apps/focus/test/worker.test.ts.
+
+## System Monitor as a pond (apps hub, Labs `pond`, System Monitor's own `labsPond`, off by default)
+
+CRITIQUE row 3/1/4 ("Activity Monitor with a screensaver skin"): the picture alone adds nothing, so this build leads with a
+sentence and keeps every number one press away.
+
+- Where: System Monitor's Diagnostics page (full page, pane, window and the Settings › Diagnostics page). While the lab is on
+  (followed live from System Monitor's settings) the page header gets Pond / List / Numbers and opens on Pond; Numbers is
+  the unchanged page. Off, nothing changes.
+- Data: only what the page already reads from host.metrics: the process groups (Mini itself, web pages, browser engines, app
+  helpers, terminals, other helpers) with their memory, processor and process rows, the computer's memory, and the short
+  history the view keeps. There are no per-pane or energy numbers in host.metrics, so the pond has none.
+- The pond: one creature per group. Size is memory (against the biggest part), rings are processor use averaged over the
+  last half minute (0 to 3, faster when busier), and a part not using the processor is a resting stone. A part is heavy
+  when it holds more memory than Mini's shipped default for its kind (500 MB Mini, 1 GB web pages, 1.5 GB an engine,
+  400 MB a helper, 1 GB terminals) or a quarter of the computer's memory, kept the processor over 50% of one core for the
+  last half minute, or grew by 200 MB and half again within the history window. Heavy parts sink and glow warm. Places
+  across the pond are steady per part. At most 12 are drawn (heavy ones always); List has all.
+- Words: a sentence leads before the picture: "Calm. Mini is using 12% of one processor core and 640 MB of memory;
+  Chromium engine holds the most, 350 MB.", or the culprit first ("Web pages are using 1.4 GB of memory, more than Mini
+  expects.") with a "Show Web pages" button and a line saying the comparison is with shipped defaults, not this
+  computer's history. Pointing at or focusing a creature shows what it is using, whether that is more than expected and
+  why that kind of part gets heavy; each creature is a button whose label is that sentence. A status region announces
+  only when which parts are heavy changes.
+- Pressing a creature opens its numbers: memory, processor now and over the half minute, processes, its memory trend
+  and its process rows (the same rows as the Processes table), with "Show all numbers", which goes to Numbers and
+  focuses that part's row. No new action: nothing in the pond quits, kills, suspends or throttles; Refresh and Copy
+  diagnostics stay in the header and the cache buttons (with their existing confirmation) stay under Numbers.
+- List: the same pond as text, heaviest first, each part's sentence and a Numbers button.
+- Motion: rings and a gentle drift only; both stop (rings hidden, a still pond) under prefers-reduced-motion and Mini's
+  reduced motion setting. Forced colours draw creatures in system colours.
+- Not built: the drain (drag to suspend or quit) and press-and-hold to throttle from the hub sketch, on purpose: the app
+  has no such actions and this build adds none; a learned per-part "usual" from a week of history (it uses shipped
+  defaults and says so); the one-second test; the three-creature compact sidebar form. No network, no model. Not looked
+  at in a running Mini (happy-dom tests only).
+- Code: apps/sysmon/src/core/pond.ts (`pondLab`, `pondOf`, thresholds and words), ui/Pond.tsx (`PondSection`, picture,
+  list, `CreatureDetail`), ui/Diagnostics.tsx (the view switch and the focused row), ui/App.tsx, main.tsx, manifest.json
+  (`labsPond`), the `.pond*` rules in styles.css; ui/shell/src/state/labs.ts and pages/settings/search.ts. Tests:
+  apps/sysmon/test/pond.test.ts, pond.ui.test.tsx; ui/shell/src/state/labs.ui.test.ts.
+
+## Lanes, as a state of Rooms (`sidebar.html#lanes`, CRITIQUE row "sidebar | Lanes" and its consolidation note)
+- Switch: Settings › Labs › Lanes (`labs.lanes`), off by default. Built as a way to show the room you are in, not a second
+  sidebar: with the lab on, the current room's header in the Rooms sidebar gets a Lanes toggle; with it off, Rooms draws exactly
+  as before (a room's stored lanes are kept but never drawn, and every lanes action does nothing).
+- Lanes on: the room's items (the rows Rooms lists for it: pane tabs, its stack's tabs, notes and runs moved in) sit in a few
+  named horizontal lanes, Reading, Doing and Waiting to start, at most five. Each lane is a band with its name, a count, Open and
+  a menu (Open side by side, Rename, Move up, Move down, Add a lane, Remove lane); items are chips that wrap. Drag a chip to
+  another lane or before another chip, or from the keyboard: Alt+Up/Down to the lane above or below, Alt+Left/Right within its
+  lane, the arrows to move between chips and lanes, Enter to show it, the context-menu key for its row menu. F2 and Alt+Up/Down on
+  a lane's name rename and move it. Items placed nowhere (new tabs, a removed lane's items) are at the end of the first lane.
+- A chip that moves zips across to where it landed (the kit's FLIP at `--dur-slow`) and keeps a soft ring for a moment; the
+  lanes settle in when turned on. Reduce Motion (the system setting or Mini's own) turns all of it off.
+- Nothing opens or closes when an item changes lane. Moving between lanes, removing a lane and turning lanes on all go through
+  `updateRoom`; moves between lanes and removing a lane toast an Undo for ten seconds that only acts while the lanes are still as
+  that change left them. The lanes are saved on the room itself (`Room.lanes`, in `mini.rooms.v1.<workspace>`), so they follow
+  the room across windows and go when it is deleted (its Undo brings them back). Items are kept by app id and the app's own id,
+  never by title or address; private rows are never placed.
+- Open on a lane puts its first items, as many as the window has panes for, side by side in equal columns through
+  `replaceLayout` (one step of Undo layout change, and a toast with Undo that only acts while the panes are unchanged). Views that
+  leave the screen stay open as hidden columns; a Browser tab that shares a view with another item of the lane moves into a view
+  of its own (as Kin's Open beside); an app with one view shows one of its items. The toast says how many stayed in the lane.
+- Palette (lab on, in a room): Show this room as lanes, Show this room as a list, Open lane: <name> for each lane with items,
+  Add a lane.
+- Missing: a room you are not in cannot be shown as lanes (Rooms only lists the current room's items); lanes do not change with
+  the screen the way the hub's first mock did (one lane per pane, zipping into one timeline on merge) — the build follows the
+  CRITIQUE's "a Rooms state" note and the brief's named lanes instead; Dusk's rail does not show lanes; dropping a hallway tab
+  onto a lane does nothing (drop it on the room first); opening a lane while in a room is taken into the room's arrangement by
+  autosave like any other change of panes. Not yet looked at in a running Mini.
+- Code: ui/shell/src/state/lanes.ts (model), state/lanesStore.ts (actions), frame/sidebar/Lanes.tsx and lanes.css,
+  frame/lanesCommands.ts; `Room.lanes` and its parse in state/rooms.ts; the toggle in frame/sidebar/Rooms.tsx. Tests:
+  state/lanes.test.ts, frame/sidebar/lanes.ui.test.ts.
+
+## The desk at this hour (`start.html#desk`; CRITIQUE row 3/1/4: macOS dynamic wallpaper, Momentum new-tab, iOS StandBy)
+- Switch: Settings › Labs › The desk at this hour (`labs.deskhour`), off by default. Built as CRITIQUE's consolidation asks: a
+  skin of The next thing, not a second suggestion engine. With the switch off the start page is exactly as before.
+- The first empty pane (the shell's start page) becomes a quiet desk: a wall with a window, a lamp and a wooden desk along the
+  bottom, all drawn with the theme's tokens, inline SVG and CSS (no pictures, nothing loaded). Only the sky has its own colours
+  (two style-ok literals for the night sky, dark in every theme). The start page's own content (season card, Mise en place's
+  card, "Open something here" and the app buttons) stays on the wall on a quiet plate, so nothing that was there is lost.
+- The light follows this device's clock only (`nextClock`, read each minute while the window can be seen): morning light
+  (5:00), afternoon (12:00), the evening lamp with dusk (17:00), night with the moon and stars (21:00). The sun crosses the
+  window from 6:00 to 20:00 and the beam from the window leans with it; the caption says the phase and the time.
+- The things on the desk are real, at most one of each, left to right: the one next thing as a note (`theNextThing`, with its
+  press and Not now; its plain card does not show as well), today's next Schedule event as a card (a private event is "A private
+  event", never its title; not shown again when the note already is that meeting), the stone kept most lately with Cairn (with
+  Cairn on; not shown again when the note picks it up), the season on now as a calendar (with Seasons on), and the pane the
+  Ambient rim lights most as the laptop (with the rim on; waiting on you, then listening, then working). Each is one button
+  with a full spoken name; one press opens or goes: The next thing's own press, Schedule opened in this pane, Cairn's reopen,
+  the Seasons page, or focus to the lit pane. Nothing runs on its own, and nothing with a title shows while Mini is locked or
+  you are presenting (the scene stays, empty).
+- With the switch on, The next thing is worked out even if its own switch is off (`nextThingWanted` in nextThingStore.ts):
+  the desk is its skin. Its palette row still follows only its own switch. When Mise en place has a desk to offer, the note
+  steps aside as the card does.
+- Reduced motion: the light does not drift; the scene carries a still light per phase (`--dh-sx`, `--dh-sy`) and CSS uses it,
+  with no transitions and no hover lift. Increased contrast (system or `data-contrast="more"`): a flat room without beam, glow
+  or dusk, solid ink edges on every object. Forced colours: no scene, plain bordered buttons.
+- Missing: the hub mock's other objects (sticky notes for due tasks, the mug for a break, the plant for the Agent); the
+  laptop is the rim's pane, not a Dashboard; dragging the hour (the hub's demo slider) is not offered, since the hour comes from
+  the clock; not yet looked at in a running Mini (only in happy-dom), so the scene's proportions in a narrow third-of-a-window
+  pane need a look.
+- Code: ui/shell/src/state/deskHour.ts (model), deskHourStore.ts, frame/DeskHour.tsx, frame/deskHour.css; the empty pane in
+  frame/Panes.tsx (`EmptySlot`); `nextThingWanted` in state/nextThingStore.ts. Tests: state/deskHour.test.ts,
+  frame/deskHour.ui.test.ts.
+
+## Say it, see it (`command.html#chips`)
+- Switch: Settings › Labs › Say it, see it (`labs.sayit`), off by default. Core, because the words land in the command bar; it needs
+  the Voice app and builds on it rather than beside it: Voice still holds the microphone and recognises speech exactly as before
+  (Web Speech, or a recording sent to the speech provider the person already chose). Nothing new is sent anywhere.
+- Open it with the microphone at the right of the command bar's field, or "Say a command" in the command bar. The bar becomes its
+  spoken mode in the same shape: the words show as Voice hears them (live with Web Speech; with a recording they come when you
+  stop), and under them, as they come, what Mini understood as one action: "Open Notes beside Browser", "Start a 25-minute focus
+  block", one of Mini's own commands ("Undo layout change") or an app's action. The parts Mini filled in are chips you can change
+  (app, where, length, which command); a part Mini guessed (not said, or a near tie) has a wavy underline and says so to a screen
+  reader. A dashed panel while it forms, solid once the words are final.
+- Nothing runs until the person confirms: "do it" (or "go ahead", "yes") said in the next turn (the bar listens on for it), Return,
+  or the button. "Cancel" / "never mind" closes it. Anything that would reach another person, spend, delete, send data out or is
+  one of the Agent's own actions never runs from here: confirming opens it in the command bar's own review (its form, its second
+  press for what sends or deletes, then the host's approval). Words nothing in Mini fits become a draft in the Agent's message box
+  ("Ask the Agent: …"), never sent. A local action with nothing to fill in (the Focus block) goes through the palette's action path,
+  so the host still asks where its rules say to.
+- Voice side: a new shell command `voice.sayit {on}` (sdk/types/sayIt.ts). While on, Voice publishes the words as `heard` in its
+  `voice.session` state and rests in "ready": no Agent hand-off, no headless ask, nothing said aloud. Off again when the bar closes,
+  and forgotten when Voice's session ends, so ordinary voice goes to the Agent as before. Only the Voice app's own session frame is
+  told; the retired Voice Island app (which would send the words on) never is.
+- Matching is a few word rules on this device (state/sayIt.ts): number words and "half an hour", "open/launch/show <app> [beside/
+  next to <pane>]", focus phrases, then Mini's command list and the apps' actions scored by how much of what was said their names
+  explain. Talk and point (`labs.talkpoint`) is unchanged; marks made during a spoken command are dropped, not sent.
+- Missing: the hub's "Undo for 10 minutes" (commands keep their own undo, such as Undo layout change); verbs that need an object in an
+  app ("move the standup note to Friday's folder", "remind me…") until apps publish such forms; a hands-free auto-run for sure,
+  harmless plans; Set up by talking (`labs.setuptalk`) is a typed Builder chat and is not voice, so nothing is shared with it. Not
+  yet looked at in a running Mini with a real microphone.
+- Code: sdk/types/sayIt.ts; apps/voice/src/controller.ts (`setSayIt`), apps/voice/src/session/boot.ts; ui/shell/src/state/sayIt.ts
+  (pure model), state/sayItStore.ts (runtime, followed through state/islandWire.ts), frame/SayItBar.tsx + sayIt.css,
+  frame/sayItRun.ts (real catalog and steps, wired in Frame.tsx), frame/sayItCommands.ts, the microphone in frame/Palette.tsx.
+  Tests: apps/voice/test/sayit.test.ts, state/sayIt.test.ts, frame/sayIt.ui.test.ts, state/labs.ui.test.ts.

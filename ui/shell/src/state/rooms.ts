@@ -9,6 +9,7 @@ import { CORE, DETENTS, MIN_PANE, columnSlots, columns, dockOf, sidePanelOf, typ
 import { bundleLayout, captureLayout, cleanName, matchesSaved, parseSavedLayout, type BundleEnv, type BundleResult, type SavedLayout } from "./savedLayouts";
 import { checkEntryKin } from "@mini/types";
 import { keyOf, pilesOf, timeOf, type Pile, type SbEntry } from "./sidebarModel";
+import { parseLanes, type RoomLanes } from "./lanes";
 
 // ---------------------------------------------------------------- types
 
@@ -68,6 +69,8 @@ export interface Room {
   visits: number[];
   createdAt: number;
   updatedAt: number;
+  /** Lanes (labs.lanes, state/lanes.ts): the room's items sorted into named lanes. Kept with the lab off, never drawn then. */
+  lanes?: RoomLanes;
 }
 
 export interface ArrangementSeen { n: number; firstAt: number; lastAt: number; ms: number; days: number[] }
@@ -862,6 +865,8 @@ export function parseRoom(v: unknown): Room | null {
   const stack = str(v.stack, 300);
   if (stack?.startsWith("g:")) room.stack = stack;
   if (room.pinned && num(v.order) !== undefined) room.order = num(v.order);
+  const lanes = parseLanes(v.lanes);
+  if (lanes) room.lanes = lanes;
   return room;
 }
 
