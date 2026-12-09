@@ -202,11 +202,30 @@
   gap: var(--sp-1);
 }
 .selection-tools button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  font: inherit;
+  font-size: var(--fs-sm);
+  line-height: 1;
   border: 0;
   border-radius: var(--r-xs);
   background: var(--accent);
   color: var(--on-accent);
   cursor: pointer;
+}
+.selection-tools button:hover {
+  filter: brightness(1.1);
+}
+.selection-tools button:active {
+  filter: brightness(0.9);
+}
+.selection-tools button:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
 }
 .flow-canvas {
   background: transparent;

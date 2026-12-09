@@ -88,7 +88,7 @@ export function Inspector({
             label="When this block runs"
             value={current.action ?? ""}
             options={[
-              { value: "", label: "Choose an installed app action" },
+              { value: "", label: "Choose an action" },
               ...actions
                 .filter(
                   (a) =>
