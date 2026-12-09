@@ -2,6 +2,7 @@
 // The focus keeper: when the control that had focus goes away, focus does not stay on the page itself.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { installFocusKeeper } from "./focusKeeper";
+import { holdFocus, releaseFocus } from "./focusReturn";
 
 let stop: () => void;
 let shell: HTMLElement;
@@ -75,6 +76,30 @@ describe("focus keeper", () => {
     shell.querySelector(".row")!.remove();
     await settle();
     expect(document.activeElement).toBe(document.body);
+  });
+
+  it("holds the place the person was working while the shell is covered, and gives it back", () => {
+    byId("search").focus();
+    // The cover was asked for from a menu: focus is in the menu by the time the shell goes inert.
+    const menu = el('<div class="mini-menu" data-test-layer><button id="item">Themes</button></div>');
+    document.body.appendChild(menu);
+    byId("item").focus();
+    holdFocus();
+    menu.remove();
+    shell.querySelector(".sidebar")!.setAttribute("inert", "");
+    expect(releaseFocus()).toBe(false);
+    holdFocus();
+    shell.querySelector(".sidebar")!.removeAttribute("inert");
+    expect(releaseFocus()).toBe(true);
+    expect(document.activeElement).toBe(byId("search"));
+    expect(releaseFocus()).toBe(false);
+  });
+
+  it("holds nothing when the place is gone", () => {
+    byId("close-tab").focus();
+    shell.querySelector(".row")!.remove();
+    holdFocus();
+    expect(releaseFocus()).toBe(false);
   });
 
   it("does nothing after it is stopped", async () => {

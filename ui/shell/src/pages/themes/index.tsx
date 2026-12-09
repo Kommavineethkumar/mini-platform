@@ -5,7 +5,7 @@ import { useOverlayHold } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { choosePack } from "../../state/packLayout";
 import { NO_PACK_PREVIEW } from "../../state/packPreview";
-import { focusOrigin, returnFocus } from "../../frame/focusReturn";
+import { focusOrigin, releaseFocus, returnFocus } from "../../frame/focusReturn";
 import { closeView, layout, resolvedTheme, setTheme } from "../../state/store";
 import { installedPacks, isUserPack, BUILTIN_PACKS, themePackPref, userPacks } from "../../state/themePack";
 import type { PageProps } from "../common/shell";
@@ -93,7 +93,7 @@ export function ThemesPage({ toast }: PageProps) {
     return () => {
       document.removeEventListener("focusin", onFocusIn);
       document.removeEventListener("keydown", onKey);
-      returnFocus(from);
+      if (!releaseFocus()) returnFocus(from);
     };
   }, []);
   // A pack that just became the one in use leaves the person where they were: on the same tab.

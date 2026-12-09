@@ -3,6 +3,7 @@
 // from the top of the window. The keeper remembers what had focus; when that is gone and focus has fallen to the page, it puts
 // focus on the nearest thing that is still there: the sidebar when it came from the sidebar, otherwise the view in front.
 import { focused } from "../state/store";
+import { noteFocus } from "./focusReturn";
 
 const STOPS = 'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]';
 /** A layer that looks after its own focus while it is open (and gives it back when it closes). */
@@ -56,6 +57,7 @@ export function installFocusKeeper(root: HTMLElement = document.body): () => voi
     const t = e.target;
     if (!(t instanceof HTMLElement) || t === document.body) return;
     last = t;
+    noteFocus(t);
     fromSidebar = !!t.closest(".sidebar");
   };
   // After the frame that made the change: a part that moves focus itself as it re-renders (a reordered tile, a closing dialog) goes first.

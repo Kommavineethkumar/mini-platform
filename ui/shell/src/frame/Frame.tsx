@@ -38,6 +38,7 @@ import { packFrame } from "../state/themePack";
 import { SIDEBAR_DRAG } from "./sidebar/dnd";
 import { TopBand, toggleSidebar } from "./TopBand";
 import { frontPane, giveFocus, installFocusKeeper } from "./focusKeeper";
+import { holdFocus } from "./focusReturn";
 import { FrameInbox } from "./Inbox";
 import { BandDock, bandDockHeight } from "./BandDock";
 import { bandDockResizing } from "../state/bandDock";
@@ -290,6 +291,8 @@ export function Frame() {
     const root = shell.current;
     if (!root) return;
     const covered = root.querySelectorAll<HTMLElement>(":scope > .skip, :scope > .sidebar, :scope > .topband, :scope > .sb-edge, :scope > .sb-scrim, :scope > .main > .resume-strip, :scope > .main > .banddock, :scope > .main .phead");
+    // Making the shell inert takes focus off it, so where it was is kept first: the page gives it back when it closes.
+    if (over && !root.classList.contains("is-covered")) holdFocus();
     for (const el of covered) el.toggleAttribute("inert", over);
     root.classList.toggle("is-covered", over);
   }), []);
