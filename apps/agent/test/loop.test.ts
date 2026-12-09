@@ -137,6 +137,9 @@ describe("runTurn", () => {
     const res = blocks(p.requests[1].messages[p.requests[1].messages.length - 1])[0] as Extract<ContentBlock, { type: "tool_result" }>;
     expect(res).toMatchObject({ isError: true });
     expect(res.content).toMatch(/request_denied/);
+    // The person's no stops the model retrying alone, but a later ask for the same thing is a new ask.
+    expect(res.content).toMatch(/Do not retry mail\.send\.v1 on your own/);
+    expect(res.content).toMatch(/If the person later asks for it again, call it again and they will be asked again/);
     expect(r.run.grantsUsed).toEqual([]);
   });
 
@@ -224,7 +227,7 @@ describe("runTurn", () => {
 
 describe("tool names", () => {
   it("sanitizes and maps back", () => {
-    const ids = ["notes.create.v1", "browser.read.v1", "weird app/x.y z.v2", "a".repeat(80) + ".v1"];
+    const ids = ["notes.create.v1", "browser.read.v1", "weird app/x.y z.v2", `${"a".repeat(80)}.v1`];
     const map = buildTools(ids.map((id) => action(id)), { mode: "full", excludeApps: [] });
     for (const id of ids) {
       const name = map.nameOf.get(id)!;

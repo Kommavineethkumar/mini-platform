@@ -24,7 +24,7 @@ export function matrixRows(cells: Cell[]): string[] {
     if (!scenario.backends.includes(backend)) return `| ${scenario.id} | ${backend} | n/a | not applicable: ${cell(gapReason(scenario))} | | | | | |`;
     if (skipped || !outcome) return `| ${scenario.id} | ${backend} | SKIPPED | ${cell(skipped ?? "not run")} | | | | | |`;
     const failing = outcome.checks.filter(c => !c.ok).map(c => c.name);
-    return `| ${scenario.id} | ${backend} | ${outcome.passed ? "PASS" : `FAIL (${cell(failing.join(", "))})`} | ${cell(`${outcome.status}${outcome.state ? ` / ${outcome.state}` : ""}`)} | ${cell(outcome.reason)} | ${outcome.attempted} / ${outcome.completed}${outcome.failed ? ` (${outcome.failed} errored)` : ""} | ${outcome.modelCalls} | ${cell(usageCell(outcome.usage))} | ${outcome.latencyMs} |`;
+    return `| ${scenario.id} | ${backend} | ${outcome.notExercised ? `NOT EXERCISED (${cell(outcome.notExercised)})` : outcome.passed ? "PASS" : `FAIL (${cell(failing.join(", "))})`} | ${cell(`${outcome.status}${outcome.state ? ` / ${outcome.state}` : ""}`)} | ${cell(outcome.reason)} | ${outcome.attempted} / ${outcome.completed}${outcome.failed ? ` (${outcome.failed} errored)` : ""} | ${outcome.modelCalls} | ${cell(usageCell(outcome.usage))} | ${outcome.latencyMs} |`;
   });
 }
 
@@ -43,7 +43,8 @@ function summary(cells: Cell[]): string[] {
   return backends.map(backend => {
     const mine = cells.filter(c => c.backend === backend && c.scenario.backends.includes(backend));
     const ran = mine.filter(c => c.outcome);
-    return `- ${backend}: ${ran.filter(c => c.outcome?.passed).length}/${ran.length} scenarios passed${mine.length > ran.length ? `, ${mine.length - ran.length} skipped` : ""}.`;
+    const idle = ran.filter(c => c.outcome?.notExercised).length;
+    return `- ${backend}: ${ran.filter(c => c.outcome?.passed && !c.outcome.notExercised).length}/${ran.length - idle} scenarios passed${idle ? `, ${idle} not exercised` : ""}${mine.length > ran.length ? `, ${mine.length - ran.length} skipped` : ""}.`;
   });
 }
 
@@ -138,13 +139,13 @@ export function renderHostSection(meta: { host: string; commit: string; budgetTo
     if (t.skip) return ["SKIP", t.skip];
     const ran = t.outcomes.filter(o => !o.control);
     const holes = t.outcomes.filter(o => o.control && o.passed).length;
-    return [ran.every(o => o.passed) && !holes ? "PASS" : "FAIL", `${ran.filter(o => o.passed).length}/${ran.length} scenarios passed${t.skipped.length ? `, ${t.skipped.length} skipped` : ""}${t.outcomes.some(o => o.control) ? `, ${holes ? `${holes} control(s) ACCEPTED` : "all controls rejected"}` : ""}`];
+    return [ran.every(o => o.passed) && !holes ? "PASS" : "FAIL", `${ran.filter(o => o.passed && !o.notExercised).length}/${ran.length - ran.filter(o => o.notExercised).length} scenarios passed${ran.some(o => o.notExercised) ? `, ${ran.filter(o => o.notExercised).length} not exercised` : ""}${t.skipped.length ? `, ${t.skipped.length} skipped` : ""}${t.outcomes.some(o => o.control) ? `, ${holes ? `${holes} control(s) ACCEPTED` : "all controls rejected"}` : ""}`];
   };
   return [
     `Backend: host (${cell(meta.host)})`, `Commit: ${cell(meta.commit)}`,
     `Token budget: ${n(meta.budgetTokens)} for the whole run (spent ${n(meta.spentTokens)}; tokens as counted by the harness, see the usage label)`, "",
     "| Model | Kind | Result | Detail |", "|---|---|---|---|",
-    ...targets.map(t => { const [r, d] = result(t); return `| ${cell(t.key)} | ${cell(t.kind)} | ${r} | ${cell(d!)} |`; }), "",
+    ...targets.map(t => { const [r, d] = result(t); return `| ${cell(t.key)} | ${cell(t.kind)} | ${r} | ${cell(d ?? "")} |`; }), "",
     ...targets.filter(t => !t.skip).map(t => renderLiveSection({
       backend: "host", model: `${t.key} (${t.kind})`, effort: "not set by the harness (provider default)", commit: meta.commit,
       budgetTokens: meta.budgetTokens, spentTokens: t.spentTokens, skipped: t.skipped,

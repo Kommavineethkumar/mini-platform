@@ -24,11 +24,17 @@ async fn request(
         let reply = read(output).await?;
         if reply["type"] == "response" && reply["command"] == command {
             if reply["success"] != true {
-                return Err("Pi rejected the request. Check sign-in and model access.");
+                return Err(refusal(&reply)
+                    .unwrap_or("Pi rejected the request. Check sign-in and model access."));
             }
             return Ok(reply["data"].clone());
         }
     }
+}
+
+/// Why Pi refused a command, when its `error` names a failure the person can act on.
+fn refusal(response: &Value) -> Option<&'static str> {
+    crate::agent_failure::reason(response["error"].as_str().unwrap_or_default())
 }
 
 /// Readies a started process for its turns on `model`, which names the provider and the model.
@@ -54,6 +60,16 @@ pub(crate) fn prompt(text: &str) -> Value {
     json!({"type":"prompt","message":text})
 }
 
+/// The command that stops the turn Pi is running.
+pub(crate) fn abort() -> Value {
+    json!({"type":"abort"})
+}
+
+/// Whether `frame` says a stopped turn has ended.
+pub(crate) fn ended(frame: &Value) -> bool {
+    matches!(frame["type"].as_str(), Some("agent_end" | "agent_settled"))
+}
+
 /// Handles one frame of the running turn. `Some` is the finished turn.
 pub(crate) async fn frame(
     frame: &Value,
@@ -62,7 +78,9 @@ pub(crate) async fn frame(
 ) -> Result<Option<Value>, &'static str> {
     match frame["type"].as_str() {
         Some("response") if frame["command"] == "prompt" && frame["success"] != true => {
-            return Err("Pi rejected the prompt. Check sign-in and model access.");
+            return Err(
+                refusal(frame).unwrap_or("Pi rejected the prompt. Check sign-in and model access.")
+            );
         }
         Some("message_update") => {
             let event = &frame["assistantMessageEvent"];
