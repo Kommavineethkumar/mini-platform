@@ -139,6 +139,39 @@ describe("the River in Schedule", () => {
     expect(root.textContent).toContain("back off the river");
   });
 
+  it("undoes one private block once without removing the newer undo offer", async () => {
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    mineRemove.mockReturnValueOnce(held);
+    await act(async () => render(<App />, root));
+    await vi.waitFor(() => expect(button("River")).toBeTruthy());
+    await act(() => button("River")!.click());
+    await vi.waitFor(() => expect(root.textContent).toContain("Write the release notes"));
+    const plan = async () => {
+      await act(() => buttonStarting("Write the release notes")!.click());
+      await act(() => buttonStarting("Plan here")!.click());
+      await vi.waitFor(() => expect(button("Undo")).toBeTruthy());
+    };
+    await plan();
+    const first = mineUpdate.mock.calls[0]![0];
+    const undo = button("Undo")!;
+    try {
+      await act(() => { undo.click(); undo.click(); });
+      expect(mineRemove).toHaveBeenCalledExactlyOnceWith(first, { ifSeq: 7 });
+      await plan();
+      expect(mineUpdate).toHaveBeenCalledTimes(2);
+    } finally {
+      await act(async () => { release(); await held; });
+    }
+    const second = mineUpdate.mock.calls[1]![0];
+    expect(second).not.toBe(first);
+    expect(button("Undo")).toBeTruthy();
+    expect(root.textContent).not.toContain("back off the river");
+    await act(() => button("Undo")!.click());
+    expect(mineRemove).toHaveBeenLastCalledWith(second, { ifSeq: 7 });
+    expect(sharedRemove).not.toHaveBeenCalled();
+  });
+
   it("leaves a block that changed after it was planned", async () => {
     await act(async () => render(<App />, root));
     await vi.waitFor(() => expect(button("River")).toBeTruthy());
