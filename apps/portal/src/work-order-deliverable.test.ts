@@ -5,6 +5,7 @@ import { act } from "preact/test-utils";
 import { afterEach, expect, it, vi } from "vitest";
 import { setAccount } from "./portal";
 import { WorkOrderHistory } from "./sections/WorkOrderHistory";
+import { DeliverySubmission } from "./sections/DeliverySubmission";
 
 function need<T>(v: T | null | undefined, what: string): T {
   if (v == null) throw new Error(`missing ${what}`);
@@ -340,4 +341,31 @@ if (base && process.env.MINI_P55_COMPOSE_MODE) it("previews the provider draft, 
   expect(fx.request.mock.calls.some(c=>String(c[2]).includes("/evidence-grants"))).toBe(false);
   expect(fx.request.mock.calls.filter(c=>c[1]==="POST" && String(c[2]).endsWith("/submit-reviewed"))).toHaveLength(2);
   expect(fx.request.mock.calls.filter(c=>c[1]==="GET" && String(c[2]).includes("/submissions/"))).toHaveLength(2);
+});
+
+it.each([
+  { add: "Add section", remove: "Remove section 2", field: /^Section [0-9]+ heading$/, initial: 1, keep: ["First", "Third"] },
+  { add: "Add citation", remove: "Remove citation 1", field: /^Citation [0-9]+ source$/, initial: 0, keep: ["Second", "Third"] },
+  { add: "Add checklist item", remove: "Remove checklist item 1", field: /^Checklist item [0-9]+$/, initial: 0, keep: ["Second", "Third"] },
+])("keeps adjacent delivery draft rows after a repeated $remove", async ({ add, remove, field, initial, keep }) => {
+  fx.request.mockImplementation((_account, method, path) => {
+    if (method !== "GET" || !path.endsWith("/submission-context")) throw new Error("Unexpected write");
+    return { workOrderId: "order", deliverableId: "dlv_fixture", contractVersion: 1, latestRevision: null, checks: [] };
+  });
+  setAccount("provider");
+  await act(async () => render(h(DeliverySubmission, {
+    account: "provider", person: "fixture", workspace: "support", order: "order", onClose: vi.fn(),
+  }), root));
+  for (let i = initial; i < 3; i++) await click(add);
+  const fields = () => [...root.querySelectorAll("label")].filter(label => field.test(label.textContent?.trim() ?? ""))
+    .map(label => need(label.querySelector("input"), "draft field"));
+  for (const [i, value] of ["First", "Second", "Third"].entries()) await act(() => {
+    const input = need(fields()[i], "draft field");
+    input.value = value;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const button = need([...root.querySelectorAll("button")].find(el => el.textContent === remove), remove);
+  await act(() => { button.click(); button.click(); });
+  expect(fields().map(input => input.value)).toEqual(keep);
+  expect(fx.request.mock.calls.map(call => call[1])).toEqual(["GET"]);
 });
