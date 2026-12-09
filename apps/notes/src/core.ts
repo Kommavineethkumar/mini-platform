@@ -18,18 +18,46 @@ export const KEY_PREFIX = "note:";
 export const MAX_TEXT = 200_000;
 
 export type NotesActions = {
-  "notes.create.v1": { input: { text: string; pinned?: boolean; expectedWorkspace?: string; url?: string; sourceTitle?: string; app?: string }; output: { id: string; note: NoteView } };
+  "notes.create.v1": { input: { text: string; pinned?: boolean; expectedWorkspace?: string; url?: string; sourceTitle?: string; app?: string }; output: { id: string; note: NoteView; undo?: UndoHint } };
   "notes.list.v1": { input: { pinned?: boolean; limit?: number } | undefined; output: { notes: NoteView[] } };
   "notes.search.v1": { input: { query: string; limit?: number }; output: { notes: SearchHit[] } };
-  "notes.update.v1": { input: { id: string; text?: string; pinned?: boolean; expectedWorkspace?: string }; output: { note: NoteView } };
-  "notes.delete.v1": { input: { id: string; permanent?: boolean; expectedWorkspace?: string; expectedTrashedAt?: number }; output: { deleted: boolean } };
+  "notes.update.v1": { input: { id: string; text?: string; pinned?: boolean; expectedWorkspace?: string }; output: { note: NoteView; undo?: UndoHint } };
+  "notes.delete.v1": { input: { id: string; permanent?: boolean; expectedWorkspace?: string; expectedTrashedAt?: number; expectedUpdatedAt?: number }; output: { deleted: boolean; undo?: UndoHint } };
   "notes.restore.v1": { input: { id: string; expectedWorkspace?: string }; output: { note: NoteView; restored: boolean } };
   "notes.trash.list.v1": { input: { limit?: number } | undefined; output: { notes: NoteView[] } };
   "notes.widget.pinned.v1": { input: { limit?: number } | undefined; output: PinnedWidget };
   "notes.widget.recent.v1": { input: { limit?: number } | undefined; output: PinnedWidget };
   "notes.revisions.list.v1": { input: { id: string }; output: { revisions: RevisionView[] } };
-  "notes.revisions.restore.v1": { input: { id: string; revisionId: string; expectedWorkspace?: string }; output: { note: NoteView; restored: boolean } };
+  "notes.revisions.restore.v1": { input: { id: string; revisionId: string; expectedWorkspace?: string; expectedUpdatedAt?: number }; output: { note: NoteView; restored: boolean; undo?: UndoHint } };
 };
+
+/**
+ * How a change can be taken back (CONTRACT "Undo from the bar"): one of Notes' own actions with its input, and what it
+ * does in a line. Mini's bar offers it for ten minutes after the person ran the change there, and runs it only on their
+ * press. Each undo carries `expectedUpdatedAt`, so it never touches a note that changed since.
+ */
+export interface UndoHint { action: string; input: Record<string, unknown>; title: string }
+
+/** The undo of a new note: move it to Trash, while it is as it was made. */
+export const undoCreate = (n: Pick<Note, "id" | "text" | "updatedAt">): UndoHint =>
+  ({ action: "notes.delete.v1", input: { id: n.id, expectedUpdatedAt: n.updatedAt }, title: `Move “${titleOf(n.text)}” to Trash` });
+
+/** The undo of a move to Trash: take the note out again. */
+export const undoTrash = (n: Pick<Note, "id" | "text">): UndoHint =>
+  ({ action: "notes.restore.v1", input: { id: n.id }, title: `Take “${titleOf(n.text)}” out of Trash` });
+
+/**
+ * The undo of a change to a note's text: restore the newest kept version that holds the text before the change, while
+ * the note is still as the change left it. Null when no kept version holds that text (an edit inside a burst keeps none).
+ */
+export function undoText(revs: readonly Revision[], before: string, after: Pick<Note, "id" | "text" | "updatedAt">): UndoHint | null {
+  const rev = [...revs].reverse().find((r) => r.text === before);
+  if (!rev || before === after.text) return null;
+  return { action: "notes.revisions.restore.v1", input: { id: after.id, revisionId: rev.id, expectedUpdatedAt: after.updatedAt }, title: `Put back “${titleOf(before)}” as it was` };
+}
+
+/** Thrown when an undo finds the note changed since the change it would take back. */
+export const CHANGED_SINCE = "That note changed since, so it was left as it is.";
 
 /** `WidgetData` (CONTRACT § 3.7) of the "Pinned notes" widget. Structural: no imports in this file. */
 export interface PinnedWidget {
