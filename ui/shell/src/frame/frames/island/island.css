@@ -95,6 +95,8 @@
 :root[data-frame="island"] :is(.is-ib, .is-add, .is-x) { border-radius: var(--r-round); }
 :root[data-frame="island"] .is-ib:hover:not(:disabled), :root[data-frame="island"] .is-ib[aria-pressed="true"] { color: var(--ink); }
 :root[data-frame="island"] .is-ib:hover:not(:disabled)::after, :root[data-frame="island"] .is-ib[aria-pressed="true"]::after { background: var(--is-fill); }
+/* A tool that is on has the hovered tool's fill already, so the pointer over it darkens that fill a step. */
+:root[data-frame="island"] .is-ib[aria-pressed="true"]:hover::after { background-image: linear-gradient(var(--hover), var(--hover)); }
 
 /* the well: the one place you type */
 :root[data-frame="island"] .is-well {

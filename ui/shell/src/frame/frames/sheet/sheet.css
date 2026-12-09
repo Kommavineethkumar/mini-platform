@@ -63,6 +63,7 @@
 :root[data-frame="sheet"] .mt-key:active { transform: scale(.93); }
 :root[data-frame="sheet"] .mt-key:disabled { opacity: .32; pointer-events: none; }
 :root[data-frame="sheet"] .mt-key[aria-pressed="true"] { background: var(--x-hover); color: var(--ink); box-shadow: inset 0 0 0 var(--bw-md) var(--x-dash); }
+:root[data-frame="sheet"] .mt-key[aria-pressed="true"]:hover { background-image: linear-gradient(var(--x-hover), var(--x-hover)); }
 :root[data-frame="sheet"] .mt-key:focus-visible { outline: 2px solid var(--focus-ring, var(--x-lit)); outline-offset: 2px; }
 
 /* ───────────── the under-layer: the strip and the list, everything under the sheet ───────────── */

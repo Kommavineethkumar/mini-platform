@@ -144,6 +144,8 @@
 :root[data-frame="ruler"][data-pointer="coarse"] .ruler-ib { --hit: 44px; }
 :root[data-frame="ruler"] .ruler-ib:is(:hover, :focus-visible):not(:disabled) { color: var(--ink); }
 :root[data-frame="ruler"] .ruler-ib[aria-pressed="true"] { color: var(--ink); }
+/* A tool that is on has the hovered tool's ink already, so the pointer over it lays a wash under the icon. */
+:root[data-frame="ruler"] .ruler-ib[aria-pressed="true"]:hover::after { background: var(--hover); }
 /* Pressed: the mock's one press state (its send button's scale(.9)), on every rail and header key so a press reads before release. */
 :root[data-frame="ruler"] :is(.ruler-ib, .ruler-key, .ruler-add, .ruler-x):active:not(:disabled) svg,
 :root[data-frame="ruler"] .ruler-me:active .ruler-av { transform: scale(.9); }

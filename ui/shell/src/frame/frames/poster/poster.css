@@ -181,6 +181,8 @@
 :root[data-frame="poster"] .po-ib::after { transition: background-color .15s; }
 :root[data-frame="poster"] .po-band .po-ib:is(:hover, [aria-pressed="true"]) { color: var(--c); }
 :root[data-frame="poster"] .po-ib:is(:hover, [aria-pressed="true"])::after { background: var(--k); }
+/* A key that is on is the hovered key's ink block already (the mock draws both alike), so the pointer over it cuts a band of the field's colour along its foot. */
+:root[data-frame="poster"] .po-ib[aria-pressed="true"]:hover::after { box-shadow: inset 0 calc(-1 * var(--sp-1)) 0 var(--c); }
 
 /* The hosted field: the mock's 40px line (rule included), 18px/700, over a 4px rule of the band's ink (8px while focused, drawn inside the 40px), 8px off the bottom. */
 :root[data-frame="poster"] .po-band .po-line {
@@ -237,6 +239,8 @@
     font-size: calc(14px * var(--text-scale, 1)); font-weight: 800; text-transform: uppercase;
   }
   :root[data-frame="poster"] .po-field .po-lbtn:focus-visible { outline-offset: 3px; }
+  /* The mock gives LISTS no hover and hides the block's name here, which carried the block's: both underline their type, as the wide width does. */
+  :root[data-frame="poster"] :is(.po-field .po-lbtn:hover, .po-blk:hover b) { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
   /* One row of blocks however many apps there are, so the band keeps its height. */
   :root[data-frame="poster"] .po-dock { order: 0; grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); margin: var(--sp-3) -16px 0 calc(-16px - var(--frame-traffic-left, 0px)); }
   :root[data-frame="poster"] .po-field .po-blk { height: var(--po-tap); padding: var(--sp-15) 0 var(--sp-1) var(--sp-2); }
