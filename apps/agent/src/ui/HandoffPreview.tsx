@@ -122,7 +122,12 @@ export async function runHandoffText(mini: Pick<Mini, "context" | "portal" | "mo
 
 export function HandoffPreview({ mini, params }: { mini: Pick<Mini, "context" | "portal" | "on" | "model">; params: unknown }) {
   const [state, setState] = useState<{ data?: Received; error?: string }>({});
-  const [instruction, setInstruction] = useState("");
+  const [instruction, showInstruction] = useState("");
+  const instructionRef = useRef("");
+  const setInstruction = (value: string) => {
+    instructionRef.current = value;
+    showInstruction(value);
+  };
   const [working, setWorking] = useState(false);
   const [models, setModels] = useState<TextModel[] | null>(null);
   const [choice, setChoice] = useState("");
@@ -154,7 +159,7 @@ export function HandoffPreview({ mini, params }: { mini: Pick<Mini, "context" | 
   async function change(action: "prepare" | "cancel") {
     const data = state.data, current = viewIsCurrent.current;
     if (!current() || operating.current || !data || mutationError !== null) return;
-    const text = instruction.trim();
+    const text = instructionRef.current.trim();
     if (action === "prepare" ? !text || !!data.preparation : data.preparation?.state !== "prepared") return;
     operating.current = true; setWorking(true);
     try {

@@ -61,8 +61,11 @@ it("prepares one written step without dispatch, and checks a lost receipt before
   await vi.waitFor(() => expect(root.querySelector("textarea")).not.toBeNull());
   const input = root.querySelector("textarea");
   if (!input) throw new Error("No preparation field");
-  await act(async () => { input.value = "Summarize the approved notes."; input.dispatchEvent(new Event("input", { bubbles: true })); });
-  await push("Prepare next step");
+  const type = (text: string) => { input.value = text; input.dispatchEvent(new Event("input", { bubbles: true })); };
+  await act(() => type("Earlier instruction."));
+  const prepare = need([...root.querySelectorAll("button")].find((b) => b.textContent === "Prepare next step"), "prepare");
+  await act(() => { type("Summarize the approved notes."); prepare.click(); prepare.click(); });
+  expect(request.mock.calls.find((call) => call[1] === "POST")?.[3]?.instruction).toBe("Summarize the approved notes.");
   await vi.waitFor(() => expect(root.textContent).toContain("Portal did not confirm"));
   expect(request.mock.calls.filter((c) => c[1] === "POST")).toHaveLength(1);
   await push("Check Portal");
