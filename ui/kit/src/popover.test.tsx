@@ -64,6 +64,13 @@ describe("Popover in a DOM", () => {
         expect([menu.style.top, menu.style.maxHeight]).toEqual(["8px", ""]);
       } finally { restore(); }
     });
+    it("dialogs and bottom sheets keep their top edge below the corner through --traffic-clear", () => {
+      const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "tokens.css"), "utf8");
+      expect(css).toMatch(/:root\[data-traffic-room\] \{ --traffic-clear: calc\(var\(--traffic-h, 40px\) \+ 8px\)/);
+      expect(css).toMatch(/\.mini-dialog \{ --dlg-top: max\(calc\(12 \* var\(--dvh\)\), var\(--traffic-clear\)\)/);
+      expect(css).toMatch(/\.mini-dialog \{ --dlg-top: max\([^;]*var\(--traffic-clear\)\);/);
+      expect(css).toMatch(/\.mini-sheet \{[^}]*max-height: calc\(100% - max\(var\(--safe-top\), var\(--traffic-clear\)\) - 24px\)/);
+    });
     it("a short menu opened in the corner is moved below it too", () => {
       document.documentElement.setAttribute("data-traffic-room", "");
       win(700, 800);
