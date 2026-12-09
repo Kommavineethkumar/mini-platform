@@ -2,7 +2,7 @@
 // external agents and this app's own UI all go through the same code. Storage is `storage.kv`, one key per note.
 import { defineWorker, indexedDocumentList, indexedSearchKeys } from "@mini/sdk/worker";
 import type { DocumentOrder, WorkerCtx } from "@mini/sdk/worker";
-import { KEY_PREFIX, type NotesActions, type Note, REV_PREFIX, type Revision, type SearchHit, captureText, clampLimit, isTrashed, liveNotes, noteOrder, trashOrder, trashedNotes, pinnedWidget, recentWidget, newId, recordRevision, requireId, requireRevisionId, requireText, revisionView, searchNotes, searchRanker, sidebarEntries, sortNotes, titleOf, view, words, CHANGED_SINCE, undoCreate, undoText, undoTrash } from "./core";
+import { KEY_PREFIX, byAgent, stampWriter, type NotesActions, type Note, REV_PREFIX, type Revision, type SearchHit, captureText, clampLimit, isTrashed, liveNotes, noteOrder, trashOrder, trashedNotes, pinnedWidget, recentWidget, newId, recordRevision, requireId, requireRevisionId, requireText, revisionView, searchNotes, searchRanker, sidebarEntries, sortNotes, titleOf, view, words, CHANGED_SINCE, undoCreate, undoText, undoTrash } from "./core";
 import { placeStateOf, spotKey } from "./place";
 
 /** Keys per `getMany`. A note holds up to 200k characters, so a batch stays a few MB at worst. */
@@ -309,12 +309,15 @@ const revs = {
     return Array.isArray(r?.value) ? r.value : [];
   },
   set: (ctx: WorkerCtx, id: string, list: Revision[], expectedWorkspace?: string) => ctx.cap("storage.kv", expectedWorkspace === undefined ? "set" : "setGuarded", { key: REV_PREFIX + id, value: list, expectedWorkspace }),
-  /** Set the old text aside before it is overwritten. Ordinary edits can save if history fails. A restore must be reversible.
-   *  Answers the versions as they stand afterwards (for the change's undo), or null when they could not be read or kept. */
-  async keep(ctx: WorkerCtx, prev: Note, nextText: string, expectedWorkspace?: string, force = false): Promise<Revision[] | null> {
+  /**
+   * Set the old text aside before it is overwritten. Ordinary edits can save if history fails. A restore must be
+   * reversible. `always` keeps it however recently the last one was kept, without failing the edit (Baton: an agent's text).
+   * Answers the versions as they stand afterwards (for the change's undo), or null when they could not be read or kept.
+   */
+  async keep(ctx: WorkerCtx, prev: Note, nextText: string, expectedWorkspace?: string, force = false, always = false): Promise<Revision[] | null> {
     try {
       const list = await revs.get(ctx, prev.id, expectedWorkspace);
-      const next = recordRevision(list, prev, nextText, Date.now(), { force });
+      const next = recordRevision(list, prev, nextText, Date.now(), { force: force || always });
       if (next) await revs.set(ctx, prev.id, next, expectedWorkspace);
       return next ?? list;
     } catch (e) {
@@ -379,12 +382,16 @@ export default defineWorker<NotesActions>({
     const cur = await kv.get(ctx, id, input.expectedWorkspace);
     if (!cur) throw new Error(`No note with id ${id}`);
     if (isTrashed(cur)) throw new Error(IN_TRASH);
-    const next: Note = { ...cur };
+    let next: Note = { ...cur };
     if (input.text !== undefined) next.text = requireText(input.text);
     if (input.pinned !== undefined) next.pinned = input.pinned === true;
     if (next.text !== cur.text || next.pinned !== cur.pinned) {
-      const kept = next.text !== cur.text ? await revs.keep(ctx, cur, next.text, input.expectedWorkspace) : null;
+      // Baton (labs): who wrote the text last, so an open pane can hold an agent's edit; and an agent's text that anyone
+      // else writes over is always kept in History, so an edit a pane held and never took is not lost.
+      const agent = byAgent(ctx.actor);
+      const kept = next.text !== cur.text ? await revs.keep(ctx, cur, next.text, input.expectedWorkspace, false, cur.editedBy === "agent" && !agent) : null;
       next.updatedAt = Date.now();
+      next = stampWriter(cur, next, agent);
       await kv.set(ctx, next, input.expectedWorkspace);
       // A pin is a place: unpinning ends it, so the kept spot goes with it.
       if (cur.pinned && !next.pinned) await forgetSpot(ctx, id);
@@ -427,7 +434,7 @@ export default defineWorker<NotesActions>({
     if (rev.text === cur.text) return { note: view(cur), restored: false };
     // the text being replaced becomes a revision too, so a restore can itself be undone
     const kept = await revs.keep(ctx, cur, rev.text, input.expectedWorkspace, true);
-    const next: Note = { ...cur, text: rev.text, updatedAt: Date.now() };
+    const next: Note = stampWriter(cur, { ...cur, text: rev.text, updatedAt: Date.now() }, byAgent(ctx.actor));
     await kv.set(ctx, next, input.expectedWorkspace);
     ctx.log("restored revision", id, revisionId);
     if (next.pinned) await publishPinned(ctx);

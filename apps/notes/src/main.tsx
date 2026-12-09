@@ -5,9 +5,12 @@ import { App } from "./App";
 import { explain } from "./api";
 import { watchSeams } from "./seams";
 import { watchPointParts } from "./pointParts";
+import { watchBaton } from "./batonLab";
 import "./styles.css";
 
 const root = document.getElementById("app")!;
+// Baton (labs): listen for the shell's switch before the first render, so the one sent right after `init` is not missed.
+watchBaton();
 mini.ready().then(
   () => { render(<App />, root); watchSeams(); watchPointParts(); },
   (e) => { root.innerHTML = ""; const p = document.createElement("p"); p.className = "boot-error"; p.textContent = explain(e); root.append(p); },

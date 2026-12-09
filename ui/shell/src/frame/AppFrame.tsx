@@ -20,6 +20,7 @@ import { isDesktop, occlude } from "../state/occlusion";
 import { act as actOnSuggestion, dashboardWatching, postToDashboard, refreshSuggestions, suggestFromApp } from "../state/suggestions";
 import { DASHBOARD_APP } from "../state/widgets";
 import { clearDashOpens, postDashWrite } from "../state/dashWriteStore";
+import { postBatonTo } from "../state/baton";
 import { placeFromDashboard, postLibraryToDashboard } from "../state/dashboardCatalog";
 import { audienceContext } from "../state/audience";
 import { roomFor, roomWire } from "./customsRoom";
@@ -39,7 +40,7 @@ import { clearLassoSelection, setLassoSelection, toShellRect } from "../state/la
 import type { FrameHandoff, HandoffInit } from "../state/popHandoff";
 import { announce, announceFromFrame, forgetFrameAnnouncer } from "../state/announce";
 import { readSettings } from "./settingsPush";
-import { labChromeOnDemand, labGlide, labPremended } from "../state/labSignals";
+import { labChromeOnDemand, labCircleIt, labGlide, labPremended } from "../state/labSignals";
 import { ErrorState } from "../pages/common/ui";
 import { faultNote, stoppedAgain, stoppedCard, type LastStop } from "./appStopped";
 import { appCollabMode, forgetCollabStatus, recordCollabStatus, relayCollabLocal, scopeFor, setAppCollabMode, wireCollabRelay } from "../state/collabScope";
@@ -338,6 +339,10 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             if (labGlide.peek()) post(reg.ctx, { type: "shell.chords", glide: true });
             // Chrome on demand (lab `labs.chromeond`): the frame tells the shell it is being typed or read in only while the lab is on.
             if (labChromeOnDemand.peek()) post(reg.ctx, { type: "shell.chrome", watch: true });
+            // Circle it (lab `labs.circleit`): the frame forwards pen strokes, points only, only while the lab is on.
+            if (labCircleIt.peek()) post(reg.ctx, { type: "ink.watch", on: true });
+            // Baton (lab `labs.baton`): a Notes frame hears the switch only while the lab is on (state/baton.ts).
+            postBatonTo(reg.ctx);
             post(reg.ctx, { type: "audience", audience: audienceNow });
             if (a.id === DASHBOARD_APP) { postToDashboard(); postDashWrite(); void postLibraryToDashboard(); }
           } catch (e) {

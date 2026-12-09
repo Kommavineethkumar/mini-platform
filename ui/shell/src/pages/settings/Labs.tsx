@@ -84,7 +84,7 @@ export function Labs(props: PageProps) {
             : on ? `On${lab.defaultOn ? " by default" : ""}.` : "Off.";
           const sub = (
             <>
-              {state} Where: {lab.where}.{base ? ` Needs ${base.name} on too, which is off, so it does nothing yet.` : ""}
+              {state} Where: {lab.where}.{base ? (lab.alsoNeedsFor ? ` ${lab.alsoNeedsFor[0]?.toUpperCase() ?? ""}${lab.alsoNeedsFor.slice(1)} need ${base.name} on too, which is off; the rest works.` : ` Needs ${base.name} on too, which is off, so it does nothing yet.`) : ""}
               {failed?.id === lab.id && <span role="alert" style={{ display: "block", color: "var(--danger-ink)" }}>{failed.text}</span>}
             </>
           );

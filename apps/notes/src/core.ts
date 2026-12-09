@@ -8,6 +8,11 @@ export interface Note {
   updatedAt: number;
   /** Set while the note is in Trash: it is kept, but hidden from lists, search, widgets and the sidebar until restored. */
   trashedAt?: number;
+  /**
+   * Baton (labs): "agent" when the text was last written by an agent (Mini's Agent or an external one), so the pane that
+   * is open on the note can hold that edit instead of putting it under the person's cursor. Gone after anyone else writes.
+   */
+  editedBy?: "agent";
 }
 
 /** A note as returned by the actions: the stored fields plus derived `title`. */
@@ -170,6 +175,22 @@ export function tagsOf(text: string, max = 3): string[] {
 }
 
 export const view = (n: Note): NoteView => ({ ...n, title: titleOf(n.text) });
+
+/** Whether a worker call comes from an agent (Mini's Agent or an external one), from its `ctx.actor`. Structural: no imports here. */
+export const byAgent = (actor: unknown): boolean => {
+  const kind = (actor as { kind?: unknown } | null | undefined)?.kind;
+  return kind === "agent" || kind === "external";
+};
+
+/**
+ * Baton (labs): `next` with its writer stamped after a text change: `editedBy: "agent"` for an agent's write, and no
+ * stamp for anyone else's. A change that only pins or unpins keeps the stamp as it was.
+ */
+export function stampWriter(cur: Note, next: Note, agent: boolean): Note {
+  if (next.text === cur.text) return next;
+  const { editedBy: _was, ...rest } = next;
+  return agent ? { ...rest, editedBy: "agent" } : rest;
+}
 
 /**
  * The order of the list, as a comparison. `title` reads a row's title, so a caller that kept each note's title

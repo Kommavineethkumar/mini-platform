@@ -122,3 +122,14 @@ export const labChromeOnDemand = signal(false);
 
 /** Phone as a remote hand (mobile.html#remote-hand): the paired phone's pad drives the person's own second cursor inside Mini (state/remoteHandStore.ts). */
 export const labRemoteHand = signal(false);
+
+/** Circle it (labs.circleit): with a pen, a loop, strike, arrow or scribble over a pane is read as a command on what is under it, confirmed before it acts. */
+export const labCircleIt = signal(false);
+
+export const labBaton = signal(false);
+
+/** Tab for the desk (labs.desktab): after the same move twice, the third shows as a ghost where it would land; Tab does it once. */
+export const labDeskTab = signal(false);
+
+/** Standing in the Commons, the flat fallback (labs.commons): the panes on screen stand around you as cards; the one you face is the focused pane (state/commonsStore.ts). */
+export const labCommons = signal(false);

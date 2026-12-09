@@ -80,6 +80,7 @@ import { forgetRewind, parseReplayLaunch, previewReplay, replayLocked, replayOn,
 import type { ChangeScope } from "./changes";
 import { validBranch, worktreeBranchName, worktreeConversation } from "../core/worktree";
 import { liveWashes, rootRunId, sentRecipients, stainItems, stainOn, takeBackWash, unwashValue, vouchPicked, vouchedForHost, washableBy, washedForHost, vouchValue, washKey, washValue, type KnownRecipients, type VouchSaid, type WashEntry, type WashRecord } from "../core/stain-wash";
+import { stainForHost } from "../core/stain";
 import { forgetStainSent, loadStainPeople, readStainSent, rememberStainSent, stainAddress, stainPeopleKey, stainSentIn, type StainSentEntry } from "./stainKnown";
 import { forgetStainKeptChat, keepRunStain, keptRecords, readStainKept, type StainKeptEntry } from "./stainKept";
 import { UNSENT_EVENT, UnsentStore, bothSignals, broadcastSignal, hostSignal, isEmpty, usable, type Fence, type LostRecord, type Resolve, type UnsentContent } from "./unsent";
@@ -3287,7 +3288,9 @@ export class Controller {
   private askHostOwn(runId: string, rootId: string, known: KnownRecipients): void {
     if (!stainOn(this.mini.settings) || this.disposed) return;
     for (const step of this.state.runs[runId]?.steps ?? []) {
-      if (!step.stain || !step.request || step.status !== "waiting") continue;
+      // A step whose marked text came from no site (a tool's output, say) went to the host without a stain, so the host has
+      // nothing to answer about: asking would only be refused.
+      if (!step.stain || !step.request || step.status !== "waiting" || !stainForHost(step.stain)) continue;
       const request = step.request;
       for (const item of stainItems(step.stain)) {
         const value = stainAddress(item.value);
@@ -3460,7 +3463,8 @@ export class Controller {
     if (!stainOn(this.mini.settings)) return;
     const rec = this.stainRecord(runId);
     for (const step of this.state.runs[runId]?.steps ?? []) {
-      if (!step.stain || !step.request || step.status !== "waiting") continue;
+      // Only a request the host was told is stained has a card to put these words on (see `askHostOwn`).
+      if (!step.stain || !step.request || step.status !== "waiting" || !stainForHost(step.stain)) continue;
       const washed = washedForHost(step.stain, rec) ?? null;
       const vouched = vouchedForHost(step.stain, rec, step.id) ?? null;
       void this.mini.cap("actions.invoke", "vouched", { request: step.request, washed, vouched }).catch(() => undefined);

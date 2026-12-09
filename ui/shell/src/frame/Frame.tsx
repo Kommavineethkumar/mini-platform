@@ -1,5 +1,7 @@
 // The frame: sidebar + top band + panes + overlays, global shortcuts and focus tracking.
 import { wireCables } from "../state/cablesStore";
+import { wireCircleIt } from "../state/circleitStore";
+import { CircleIt } from "./CircleIt";
 import { wireSurface } from "../state/oneSurfaceStore";
 import { wireTabletRooms } from "../state/tabletRoomsStore";
 import { labZoomOut, wireLabs } from "../state/labs";
@@ -9,6 +11,7 @@ import { wireReceiptNote } from "../state/receiptNote";
 import { wireMise } from "../state/miseStore";
 import { wireSayItRun } from "./sayItRun";
 import { wireRecdo } from "../state/recdoStore";
+import { wireDeskTab } from "../state/deskTabStore";
 import { wireCallAgent } from "./callAgent";
 import { wireNextThing } from "../state/nextThingStore";
 import { wireDashWrite } from "../state/dashWriteStore";
@@ -21,6 +24,7 @@ import { followGlanceLab, glanceAudience } from "../state/glanceSafeStore";
 import { glanceWindowTitle } from "../state/glanceSafe";
 import { wireDeskTape } from "../state/deskTapeStore";
 import { bandSettled, wireChromeOnDemand } from "../state/chromeOnDemand";
+import { wireBaton } from "../state/baton";
 import { ChromeSeam } from "./ChromeSeam";
 import { effect } from "@preact/signals";
 import { useEffect, useRef, useState } from "preact/hooks";
@@ -295,7 +299,7 @@ const COVER_KEEPS = ".main, .frame-layer, .toasts, .sr-only, .vi-host, .vi-sessi
 export function Frame() {
   useGlobalKeys();
   useEffect(() => installFocusKeeper(), []);
-  useEffect(() => { wireLayoutMode(); wireStageMode(); wireLabs(); wireLayoutEdit(); wireFrameLink(); wireShellKeys(); wireLayoutRecall(); wireShortcuts(); wireCairn(); wireReceiptNote(); wireMise(); wireDeskTape(); wireThemeWipe(); wireSeasons(); wireQuiet(); wireKindFixes(); wireCables(); wireNextThing(); wireDashWrite(); wireGrow(); wireMaterials(); wireFocusDim(); wireSayItRun(); wireRecdo(); wireCallAgent(); wireSurface(); wireTabletRooms(); wireChromeOnDemand(); }, []);
+  useEffect(() => { wireLayoutMode(); wireStageMode(); wireLabs(); wireLayoutEdit(); wireFrameLink(); wireShellKeys(); wireLayoutRecall(); wireShortcuts(); wireCairn(); wireReceiptNote(); wireMise(); wireDeskTape(); wireThemeWipe(); wireSeasons(); wireQuiet(); wireKindFixes(); wireCables(); wireNextThing(); wireDashWrite(); wireGrow(); wireMaterials(); wireFocusDim(); wireSayItRun(); wireRecdo(); wireCallAgent(); wireSurface(); wireTabletRooms(); wireChromeOnDemand(); wireCircleIt(); wireBaton(); wireDeskTab(); }, []);
   // The team's layout is read from the host and lands after the first screen either way: its wiring waits for a quiet
   // moment, so the app on screen has the main thread and the connections first.
   useEffect(() => whenIdle(wireSharedLayouts), []);
@@ -428,6 +432,8 @@ export function Frame() {
       <Glide />
       {/* Phone as a remote hand (labs): the person's own second cursor from their paired phone, above everything here. */}
       <RemoteHandMount />
+      {/* Circle it (labs): the pen's trace and the prompt that says what Mini read; nothing acts before Do it. */}
+      <CircleIt />
       <Overlays />
     </div>
   );
