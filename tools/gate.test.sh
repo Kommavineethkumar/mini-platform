@@ -191,7 +191,8 @@ check "case 14: timed-out FAIL line" has '^FAIL slow [0-9]*s (timed out after 2s
 check "case 14: later step still ran" has '^PASS after ' "$work/c14.out"
 check "case 14: summary names the timed-out step" summary_has 'timed out: slow' "$work/c14.out"
 check "case 14: returned well before the step's 30 s" test "$elapsed14" -lt 15
-check "case 14: the step's child process is gone" sh -c "! kill -0 \"\$(cat '$work/slow.pid')\" 2>/dev/null"
+# Killed is enough: where PID 1 is no init (a container), the killed process stays a zombie until PID 1 reaps it.
+check "case 14: the step's child process is gone" sh -c "s=\$(ps -o stat= -p \"\$(cat '$work/slow.pid')\" 2>/dev/null); case \"\$s\" in ''|Z*) exit 0;; *) exit 1;; esac"
 check "case 14: an ordinary failure does not say timed out" sh -c "! grep -q 'timed out' '$work/c2.out'"
 
 # Case 15: a fast step is unaffected by the limit and leaves no watchdog behind

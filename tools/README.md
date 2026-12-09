@@ -165,12 +165,14 @@ Every step runs even after a failure. One line per step (`PASS|FAIL|MISSING <ste
 | `typecheck` | `pnpm typecheck` | `--fast` and default |
 | `lint` | `pnpm lint` | `--fast` and default |
 | `lint-style` | `pnpm lint:style` | `--fast` and default |
-| `test` | `pnpm -r --no-bail test` | `--fast` and default |
+| `test` | `pnpm -r --no-bail --workspace-concurrency=1 test`: one package at a time, as in ci.yml | `--fast` and default |
 | `browser-test` | `pnpm test:browser`: every app's browser suites against a mock host, one app at a time, stopping at the first failing app; served from source by Vite, so no build first; about a minute or a little over (58 to 61 s on an M-series Mac), so not in `--fast` | default |
 | `cargo-test` | `cargo test --workspace --locked` | `--fast` and default |
 | `build` | `pnpm build` | default |
 | `cargo-build` | `cargo build --workspace --locked` | default |
 | `cargo-deny` | `cargo deny check bans licenses sources` | default |
+
+`pnpm test:tools` runs the tests of these scripts themselves (`tools/*.test.mjs`, `tools/dev-host`, `tools/shots` and `tools/gate.test.sh`). ci.yml runs it; the gate does not.
 
 `browser-test` launches the Chrome at `CHROME_PATH`, or at `CHROME` (the variable the e2e scripts read), or at `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`. If none of these is an executable file the step is `MISSING` (reason: `Chrome not found at <path>`) and fails the gate; it is never reported as a pass.
 
