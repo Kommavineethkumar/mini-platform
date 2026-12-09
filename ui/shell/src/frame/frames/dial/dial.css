@@ -37,12 +37,12 @@
   --hit: 46px; position: absolute; z-index: 3; left: -23px; top: -23px; color: var(--ink); transition: scale .15s var(--dl-ease);
 }
 :root[data-frame="dial"] .dl-hub::after { border-radius: var(--r-round); background: var(--raised); box-shadow: var(--dl-pop); }
-:root[data-frame="dial"] .dl-hub:hover::after { box-shadow: 0 0 0 1.5px var(--faint), var(--dl-pop); }
+:root[data-frame="dial"] .dl-hub:hover::after { box-shadow: 0 0 0 var(--bw-md) var(--faint), var(--dl-pop); }
 :root[data-frame="dial"] .dl-hub:active { scale: .94; }
-:root[data-frame="dial"] .dl-hub:active::after { background: var(--field); box-shadow: 0 0 0 1.5px var(--muted), var(--dl-pop); }
+:root[data-frame="dial"] .dl-hub:active::after { background: var(--field); box-shadow: 0 0 0 var(--bw-md) var(--muted), var(--dl-pop); }
 :root[data-frame="dial"] .dl[data-open] .dl-hub { color: var(--sys-accent); }
 :root[data-frame="dial"] .dl-hub:focus-visible { outline: none; }
-:root[data-frame="dial"] .dl-hub:focus-visible::after { box-shadow: 0 0 0 2px var(--sys-accent), var(--dl-pop); }
+:root[data-frame="dial"] .dl-hub:focus-visible::after { box-shadow: 0 0 0 var(--bw-strong) var(--sys-accent), var(--dl-pop); }
 
 /* the ring: one tick per tab and chat, the current ones long and in the accent; it turns while an app works */
 :root[data-frame="dial"] .dl-ring { position: absolute; z-index: 2; left: -34px; top: -34px; width: 68px; height: 68px; overflow: visible; pointer-events: none; }
@@ -61,10 +61,10 @@
    down by the hub's own focus, taking the pane heads out of the window (the box reached --dl-r2 below a hub 50px from the edge). */
 :root[data-frame="dial"] .dl-guide {
   --g: var(--dl-r1); position: absolute; left: 0; top: calc(var(--g) * -1); width: var(--g); aspect-ratio: 1;
-  box-sizing: border-box; border: 0 solid var(--hair); border-width: 1px 1px 0 0; border-top-right-radius: 100%; opacity: 0; transition: opacity .3s; pointer-events: none;
+  box-sizing: border-box; border: 0 solid var(--hair); border-width: 1px 1px 0 0; border-top-right-radius: 100%; /* style-ok: a quarter circle is the whole of the box's own width */ opacity: 0; transition: opacity .3s; pointer-events: none;
 }
 :root[data-frame="dial"] .dl-guide.dl-wide { --g: var(--dl-r2); border-style: dotted; }
-:root[data-frame="dial"][data-fo-corner="bottom-right"] .dl-guide { left: calc(var(--g) * -1); border-width: 1px 0 0 1px; border-radius: 100% 0 0; }
+:root[data-frame="dial"][data-fo-corner="bottom-right"] .dl-guide { left: calc(var(--g) * -1); border-width: 1px 0 0 1px; border-radius: 100% 0 0; /* style-ok: a quarter circle is the whole of the box's own width */ }
 :root[data-frame="dial"] .dl[data-open] .dl-guide { opacity: 1; }
 
 /* An item waits under the hub at half size; opening sends it out along its angle, one after another. */
@@ -85,17 +85,17 @@
 :root[data-frame="dial"] .dl-it > .frame-hit { margin: calc((var(--dl-s) - var(--hit)) / 2); }
 :root[data-frame="dial"] .dl-b::after { border-radius: var(--r-round); background: var(--raised); box-shadow: var(--dl-pop); }
 :root[data-frame="dial"] .dl-b:is(:hover, :focus-visible) { color: var(--ink); }
-:root[data-frame="dial"] .dl-b:hover::after { box-shadow: 0 0 0 1.5px var(--faint), var(--dl-pop); }
+:root[data-frame="dial"] .dl-b:hover::after { box-shadow: 0 0 0 var(--bw-md) var(--faint), var(--dl-pop); }
 :root[data-frame="dial"] .dl-b:active { scale: .94; }
-:root[data-frame="dial"] .dl-b:active::after { background: var(--field); box-shadow: 0 0 0 1.5px var(--muted), var(--dl-pop); }
+:root[data-frame="dial"] .dl-b:active::after { background: var(--field); box-shadow: 0 0 0 var(--bw-md) var(--muted), var(--dl-pop); }
 :root[data-frame="dial"] .dl-b:focus-visible { outline: none; }
-:root[data-frame="dial"] .dl-b:focus-visible::after { box-shadow: 0 0 0 2px var(--ink), var(--dl-pop); }
+:root[data-frame="dial"] .dl-b:focus-visible::after { box-shadow: 0 0 0 var(--bw-strong) var(--ink), var(--dl-pop); }
 :root[data-frame="dial"] .dl-b[aria-current="true"] { color: var(--sys-accent); }
-:root[data-frame="dial"] .dl-b[aria-current="true"]::after { box-shadow: 0 0 0 1.5px var(--sys-accent), var(--dl-pop); }
+:root[data-frame="dial"] .dl-b[aria-current="true"]::after { box-shadow: 0 0 0 var(--bw-md) var(--sys-accent), var(--dl-pop); }
 /* hover on the current app: the accent ring stays and a faint one stands off it (the current ring alone left hover invisible) */
-:root[data-frame="dial"] .dl-b[aria-current="true"]:hover::after { box-shadow: 0 0 0 1.5px var(--sys-accent), 0 0 0 3px var(--raised), 0 0 0 4.5px var(--faint), var(--dl-pop); }
+:root[data-frame="dial"] .dl-b[aria-current="true"]:hover::after { box-shadow: 0 0 0 var(--bw-md) var(--sys-accent), 0 0 0 var(--bw-heavy) var(--raised), 0 0 0 calc(var(--bw-heavy) + var(--bw-md)) var(--faint), var(--dl-pop); }
 /* the focus ring on the current app: the accent ring stays and an ink one stands off it, else focus would not show at all */
-:root[data-frame="dial"] .dl-b[aria-current="true"]:focus-visible::after { box-shadow: 0 0 0 1.5px var(--sys-accent), 0 0 0 3.5px var(--raised), 0 0 0 5.5px var(--ink), var(--dl-pop); }
+:root[data-frame="dial"] .dl-b[aria-current="true"]:focus-visible::after { box-shadow: 0 0 0 var(--bw-md) var(--sys-accent), 0 0 0 calc(var(--bw-strong) + var(--bw-md)) var(--raised), 0 0 0 calc(var(--bw-heavy) + var(--bw-md) + var(--bw)) var(--ink), var(--dl-pop); }
 /* open elsewhere: a 6px ink dot at the drawn circle's top left; working: the dot in the accent, pulsing; needs you: in the accent */
 :root[data-frame="dial"] .dl-b[data-st]::before {
   content: ""; position: absolute; left: calc((var(--hit) - var(--draw)) / 2 + 3px); top: calc((var(--hit) - var(--draw)) / 2 + 3px);
@@ -151,7 +151,7 @@
   flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 400 calc(11px * var(--text-scale, 1)) var(--mono);
   font-style: normal; color: var(--faint);
 }
-:root[data-frame="dial"] .dl-pd { flex: none; width: 7px; height: 7px; border-radius: var(--r-round); box-shadow: inset 0 0 0 1px var(--faint); }
+:root[data-frame="dial"] .dl-pd { flex: none; width: 7px; height: 7px; border-radius: var(--r-round); box-shadow: inset 0 0 0 var(--bw) var(--faint); }
 :root[data-frame="dial"] li[data-on] .dl-rt { font-weight: var(--fw-semibold); }
 :root[data-frame="dial"] li[data-on] .dl-pd { background: var(--sys-accent); box-shadow: none; }
 :root[data-frame="dial"] li[data-st="new"] .dl-pd { background: var(--ink); box-shadow: none; }
@@ -178,12 +178,12 @@
 /* the focused pane of a split: a 2px accent bar across the top of its line, 10px off each end */
 :root[data-frame="dial"] .dl-head[data-focused]::before { content: ""; position: absolute; left: 10px; right: 10px; top: 0; height: 2px; background: var(--sys-accent); }
 :root[data-frame="dial"] .dl-side { --hit: 32px; --draw: 32px; color: var(--muted); cursor: grab; }
-:root[data-frame="dial"] .dl-side::after { border-radius: var(--r-round); box-shadow: inset 0 0 0 1px var(--hair); }
+:root[data-frame="dial"] .dl-side::after { border-radius: var(--r-round); box-shadow: inset 0 0 0 var(--bw) var(--hair); }
 :root[data-frame="dial"] .dl-side:is(:hover, :focus-visible) { color: var(--ink); }
 :root[data-frame="dial"] .dl-side:is(:hover, :focus-visible)::after { background: var(--field); }
 :root[data-frame="dial"] .dl-side:active::after { background: var(--hair); scale: .9; }
 :root[data-frame="dial"] .dl-side[aria-current="true"] { color: var(--sys-accent); }
-:root[data-frame="dial"] .dl-side[aria-current="true"]::after { box-shadow: inset 0 0 0 1.5px var(--sys-accent); }
+:root[data-frame="dial"] .dl-side[aria-current="true"]::after { box-shadow: inset 0 0 0 var(--bw-md) var(--sys-accent); }
 /* back, forward and reload, beside the well */
 :root[data-frame="dial"] .dl-nav { display: flex; align-items: center; }
 :root[data-frame="dial"] .dl-nav .bb-left { gap: var(--sp-05); }
@@ -191,9 +191,9 @@
 /* the well: the address on the pack's fill, or the view's title for a pane with no field */
 :root[data-frame="dial"] .dl-well {
   flex: 1 1 240px; display: flex; align-items: center; gap: var(--sp-1); min-width: 0; box-sizing: border-box; max-width: 680px; height: 34px; padding: 0 var(--sp-15) 0 var(--sp-3);
-  border-radius: 17px; background: var(--field); --frame-field-grow: 1; box-shadow: inset 0 0 0 1px transparent; transition: box-shadow var(--dl-fade);
+  border-radius: 17px; background: var(--field); --frame-field-grow: 1; box-shadow: inset 0 0 0 var(--bw) transparent; transition: box-shadow var(--dl-fade);
 }
-:root[data-frame="dial"] .dl-well:focus-within { box-shadow: inset 0 0 0 1.5px var(--sys-accent); }
+:root[data-frame="dial"] .dl-well:focus-within { box-shadow: inset 0 0 0 var(--bw-md) var(--sys-accent); }
 :root[data-frame="dial"] .dl-well .bb-left { min-width: 0; }
 :root[data-frame="dial"] .dl-well .bb-pill {
   max-width: none; height: 34px; margin-left: 0; padding: 0; color: var(--ink); font-size: calc(14px * var(--text-scale, 1));
