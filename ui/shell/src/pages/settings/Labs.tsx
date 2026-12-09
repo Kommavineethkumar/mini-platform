@@ -4,7 +4,7 @@ import { Fragment } from "preact";
 import { useState } from "preact/hooks";
 import { ErrorNote, Section, Toggle } from "@mini/kit";
 import { LABS, labNeeds, readLab, setLab, type Lab, type LabId } from "../../state/labs";
-import { apps } from "../../state/store";
+import { apps, boot } from "../../state/store";
 import { useAction, useLoad } from "../common/hooks";
 import type { PageProps } from "../common/shell";
 import { saveSetting } from "./core";
@@ -16,8 +16,10 @@ import { Setting, SettingGroup } from "./SettingsUi";
 export const labRowId = (id: LabId): string => `lab-${id}`;
 
 export function Labs(props: PageProps) {
-  // An app lab whose app is not installed has no switch to read or turn: say which app it needs instead.
-  const installed = apps.value.length ? new Set(apps.value.filter((a) => a.enabled !== false).map((a) => a.id)) : null;
+  // An app lab whose app is not installed has no switch to read or turn: say which app it needs instead. An empty
+  // list means "none installed" only once the shell has loaded it (a fresh profile); before that it is unknown.
+  const known = apps.value.length > 0 || boot.value.state === "ready";
+  const installed = known ? new Set(apps.value.filter((a) => a.enabled !== false).map((a) => a.id)) : null;
   const needsKey = LABS.map((l) => labNeeds(l, installed) ?? "").join(",");
   const load = useLoad(async () => {
     const out: Partial<Record<LabId, boolean>> = {};

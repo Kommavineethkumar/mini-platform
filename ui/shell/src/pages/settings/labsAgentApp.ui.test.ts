@@ -4,9 +4,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { api } from "../../api/client";
+import { api, type ShellApp } from "../../api/client";
 import { AGENT_APP, LABS, type Lab } from "../../state/labs";
-import { apps, type ShellApp } from "../../state/store";
+import { apps, boot } from "../../state/store";
 import { Labs, labRowId } from "./Labs";
 
 vi.mock("../../api/client", async (orig) => {
@@ -67,6 +67,7 @@ afterEach(() => {
   act(() => render(null, root));
   root.remove();
   apps.value = [];
+  boot.value = { state: "loading" };
 });
 
 describe("Settings › Labs, the Agent's labs", () => {
@@ -141,6 +142,23 @@ describe("Settings › Labs, the Agent's labs", () => {
     toggle("stain").click();
     await flush();
     expect(api.saveSettings).not.toHaveBeenCalled();
+  });
+
+  it("on a fresh profile with no app installed at all, says the labs need the Agent instead of offering switches that do nothing", async () => {
+    apps.value = [];
+    boot.value = { state: "ready" };
+    await mount();
+    for (const id of Object.keys(AGENT_LABS)) {
+      expect(toggle(id).disabled, id).toBe(true);
+      expect(sub(id), id).toBe("Needs Agent, which is not installed.");
+    }
+    expect(api.settings).not.toHaveBeenCalled();
+  });
+
+  it("does not call the Agent missing while the list of apps is still loading", async () => {
+    apps.value = [];
+    await mount();
+    expect(sub("stain")).not.toContain("not installed");
   });
 
   it("picks the switches up when the Agent is installed while the page is open", async () => {
