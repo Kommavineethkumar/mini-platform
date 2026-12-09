@@ -10,6 +10,8 @@
 // Round fourteen: a Copy to a room or a window first asks the app behind the pane for a duplicate (frame/paperDuplicate.ts), only
 // on the press of Hand across; the Copy pane opens what the app made ("Copy of Queue notes"), with Undo on its notice. An app that
 // makes none keeps today's Copy, and its notice says that it opens the same item.
+// Round eighteen: a Give with "Keep a copy for me" to a room or a window asks the app the same way, on the same press; the holder
+// gets the pane as it was, and the giver's pane turns to the duplicate. With none, the kept copy opens the same item, as before.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Banner, Button, Icon, MenuItem, MenuSep, Segmented, Toggle, useFocusScope, useOverlayHold, Checkbox, Radio } from "@mini/kit";
 import "./layoutPicker.css";
@@ -137,6 +139,7 @@ function PassDialog() {
     const windowId = holderWindowId(who);
     const roomTo = holderRoomId(who);
     if (mode === "copy" && (windowId || roomTo)) { void copyAcross(windowId, roomTo); return; }
+    if (mode === "give" && keepCopy && (windowId || roomTo)) { void copyAcross(windowId, roomTo, "give"); return; }
     if (windowId) {
       const rw = passToWindow({ itemId: d.pane.key, title: d.pane.title, windowId, mode, canEdit, until: mode === "lend" ? endTime(ends, now) : undefined, keepCopy: mode === "give" && keepCopy }, now);
       if (!rw.ok) { setMsg(rw.message); return; }
@@ -157,17 +160,20 @@ function PassDialog() {
   };
 
   /**
-   * A Copy to a room or a window on this device: checked first, so nothing is made for a pass that would be refused; then the app
-   * behind the pane is asked for a duplicate; then the pass. A copy the app made stays if the pass is refused after all.
+   * A Copy, or a Give that keeps a copy, to a room or a window on this device: checked first, so nothing is made for a pass that
+   * would be refused; then the app behind the pane is asked for a duplicate; then the pass. A Copy sends the duplicate; a Give
+   * sends the pane as it was and leaves the duplicate here. A copy the app made stays if the pass is refused after all.
    */
-  const copyAcross = async (windowId: string | null, roomTo: string | null) => {
-    const base = { itemId: d.pane.key, title: d.pane.title, mode: "copy" as const };
+  const copyAcross = async (windowId: string | null, roomTo: string | null, how: "copy" | "give" = "copy") => {
+    const base = { itemId: d.pane.key, title: d.pane.title, mode: how };
     const problem = passProblem(windowId ? { ...base, windowId } : { ...base, roomId: roomTo as string });
     if (problem) { setMsg(problem); return; }
     busy.current = true; setCopying(true); setMsg(null);
     const copy = await askDuplicate(d.pane.key, d.pane.appId, d.params).catch(() => null);
     busy.current = false; setCopying(false);
-    const r = windowId ? passToWindow({ ...base, windowId, ...(copy ? { copy } : {}) }) : passToRoom({ ...base, roomId: roomTo as string, ...(copy ? { copy } : {}) });
+    const made = copy ? (how === "copy" ? { copy } : { kept: copy }) : {};
+    const extra = how === "give" ? { keepCopy: true, ...made } : made;
+    const r = windowId ? passToWindow({ ...base, windowId, ...extra }) : passToRoom({ ...base, roomId: roomTo as string, ...extra });
     if (!r.ok) { setMsg(copy ? `${r.message} “${copy.title}” was already made and stays in the app.` : r.message); return; }
     close();
   };
@@ -194,7 +200,8 @@ function PassDialog() {
           </>
         )}
         {mode === "give" && (
-          <Checkbox checked={keepCopy} onChange={() => setKeepCopy(!keepCopy)} label="Keep a copy for me" />
+          <Checkbox checked={keepCopy} onChange={() => setKeepCopy(!keepCopy)} label="Keep a copy for me"
+            sub="In a room or window here, an app that can makes a duplicate for you to keep. Others keep the same item." />
         )}
 
         <div class="sl-h">Rooms on this device</div>
@@ -265,7 +272,7 @@ export function standingText(e: CrossedEntry, p: PanePass | undefined, now: numb
   if (e.mode === "give") {
     if (undone !== undefined) return p?.window && p.window.landedAt === undefined ? `Called off, ${when(undone, now)}` : `Undone, ${when(undone, now)}`;
     if (p?.givenBackAt !== undefined) return `Given back, ${when(p.givenBackAt, now)}`;
-    const kept = p && giverKeeps(p) === "copy" ? " · you kept a copy" : "";
+    const kept = p && giverKeeps(p) === "copy" ? (p.keptAs ? ` · you kept “${p.keptAs}”` : " · you kept a copy") : "";
     return `${room ? "Moved there" : "Theirs now"}${kept}${p ? askLine(p, now) : ""}`;
   }
   const end = p ? lendEnd(p, now) : e.endedAt !== undefined ? { at: e.endedAt, why: e.ended ?? "ended" } : undefined;

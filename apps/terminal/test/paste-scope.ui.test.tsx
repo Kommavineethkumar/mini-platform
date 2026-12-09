@@ -96,8 +96,8 @@ it("does not end a tab rename during composition, and saves the final name only 
   const key = (target: HTMLElement, name: string, init: KeyboardEventInit = {}) =>
     target.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true, ...init }));
   const start = async () => {
-    await act(() => { key(tab()!, "F2"); });
-    return root.querySelector<HTMLInputElement>('[aria-label="Tab name"]')!;
+    await act(() => { key(tab() as HTMLElement, "F2"); });
+    return root.querySelector<HTMLInputElement>('[aria-label="Tab name"]') as HTMLInputElement;
   };
   const box = await start();
   const type = (el: HTMLInputElement, value: string) => { el.value = value; el.dispatchEvent(new Event("input", { bubbles: true })); };

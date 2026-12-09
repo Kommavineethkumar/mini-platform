@@ -86,8 +86,9 @@ export interface MemoryItem {
   /**
    * Customs (labs): this note is a copy the person brought across from another Room by pressing "Bring it into this
    * room" on a customs stop. Where it came from (that Room and its note), and when. The original stays where it was.
+   * `edited`: the person changed the customs note before it crossed, so the copy holds only what they wrote.
    */
-  brought?: { from: string; fromName?: string; itemId: string; at: number };
+  brought?: { from: string; fromName?: string; itemId: string; at: number; edited?: boolean };
   /**
    * Notebook (labs): when the person struck this line out. A struck line stays on the page for them to read or restore,
    * and is never put in front of the agent (whether the lab is on or off).

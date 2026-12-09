@@ -104,6 +104,12 @@ export interface LedgerRow {
   content: SeamContent;
   /** The source app's own view params for where it was lifted (ids only); only when the crossing names that pane. */
   place?: SeamPlace;
+  /** The pane it went into (a layout item id). */
+  target: string;
+  /** Where the receiving app put it, when it can take it back out (a token, ids only): the row offers Undo. */
+  landing?: string;
+  /** Taken back out already. */
+  undone?: true;
 }
 
 /**
@@ -119,8 +125,11 @@ export function ledgerRows(log: readonly Seam[], d: Pick<DividerSeam, "left" | "
     if (!f || !t || f === t) continue;
     const side = f === d.left && t === d.right ? "left" : f === d.right && t === d.left ? "right" : null;
     if (!side) continue;
-    const row: LedgerRow = { at: s.at, side, source: f, kind: s.kind, content: s.content };
-    all.push(s.place && s.from.item === f ? { ...row, place: s.place } : row);
+    const row: LedgerRow = { at: s.at, side, source: f, target: t, kind: s.kind, content: s.content };
+    if (s.place && s.from.item === f) row.place = s.place;
+    // Undo goes only to the pane the crossing names, never to one that only shows the same app.
+    if (s.landing && s.to.item === t) { row.landing = s.landing; if (s.undone) row.undone = true; }
+    all.push(row);
   }
   all.sort((x, y) => y.at - x.at);
   const n = Math.max(0, Math.floor(max));

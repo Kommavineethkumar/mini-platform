@@ -32,10 +32,14 @@
 .seam-ledger .lg-rows { list-style: none; margin: var(--sp-1) 0 0; padding: var(--sp-1) 0 0; border-top: 1px solid var(--hair); display: grid; gap: var(--sp-05); }
 .seam-ledger .lg-row { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--sp-15); }
 .seam-ledger .lg-what { color: var(--ink2); }
-.seam-ledger .lg-go, .seam-ledger .lg-clear { padding: 0; border: 0; background: none; font: inherit; font-size: var(--fs-micro); color: var(--sys-accent); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
-.seam-ledger .lg-go:hover, .seam-ledger .lg-clear:hover { color: var(--ink); }
-.seam-ledger .lg-go:focus-visible, .seam-ledger .lg-clear:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-radius: var(--r-sm); }
+.seam-ledger .lg-go, .seam-ledger .lg-undo, .seam-ledger .lg-clear { padding: 0; border: 0; background: none; font: inherit; font-size: var(--fs-micro); color: var(--sys-accent); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.seam-ledger .lg-go:hover, .seam-ledger .lg-undo:hover, .seam-ledger .lg-clear:hover { color: var(--ink); }
+.seam-ledger .lg-go:focus-visible, .seam-ledger .lg-undo:focus-visible, .seam-ledger .lg-clear:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-radius: var(--r-sm); }
 .seam-ledger .lg-more { font-size: var(--fs-micro); }
+/* Undo one item: a crossing its receiving app can take back out; the answer shows beside it. */
+.seam-ledger .lg-undo[aria-disabled="true"], .seam-ledger .lg-undo[aria-disabled="true"]:hover { color: var(--muted); cursor: default; text-decoration: none; }
+.seam-ledger .lg-done { color: var(--muted); font-size: var(--fs-micro); }
+.seam-ledger .lg-undo-note { flex-basis: 100%; color: var(--muted); font-size: var(--fs-micro); }
 .seam-ledger .lg-foot { margin-top: var(--sp-1); padding-top: var(--sp-1); border-top: 1px solid var(--hair); display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; column-gap: var(--sp-2);
   color: var(--muted); font-size: var(--fs-micro); }
 
@@ -47,7 +51,7 @@
 :root[data-motion="reduced"] :is(.seam-line, .seam-badge) { transition: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) :is(.seam-line, .seam-badge) { transition: none; } }
 
-@media (forced-colors: active) { .seam-line { background: Highlight; } .seam-badge { border-color: ButtonText; } .seam-mark[data-quiet] :is(.seam-line, .seam-badge) { opacity: 1; } .seam-ledger :is(.lg-go, .lg-clear) { color: LinkText; } }
+@media (forced-colors: active) { .seam-line { background: Highlight; } .seam-badge { border-color: ButtonText; } .seam-mark[data-quiet] :is(.seam-line, .seam-badge) { opacity: 1; } .seam-ledger :is(.lg-go, .lg-undo, .lg-clear) { color: LinkText; } }
 
 /* Stacked panes (styles.css reflow) have no grips, so no seams either. */
 @media (max-width: 1110px) { .shell:not(.nosb) .panes[data-cols="3"] > .seam-mark { display: none; } }
