@@ -5625,6 +5625,12 @@ export class Controller {
     }
   }
 
+  /** A chat was made or removed outside this view's own steps (Passing paper's Copy, src/duplicate.ts): list again here and tell the other Agent panes. */
+  async chatsChanged(): Promise<void> {
+    await this.refreshList();
+    this.announce();
+  }
+
   private async refreshList() {
     const convs = await this.store.listConversations().catch(() => this.state.convs);
     this.set({ convs });

@@ -11,6 +11,7 @@ import { bindViewLifecycle } from "./ui/lifecycle";
 import { publishSidebar } from "./ui/sidebar";
 import { watchSeams } from "./seams";
 import { watchPointParts } from "./pointParts";
+import { answerDuplicates } from "./duplicate";
 
 const root = document.getElementById("app")!;
 document.documentElement.classList.add("mini");
@@ -110,6 +111,9 @@ async function boot() {
   // Patch cables (labs, core/cable.ts): only the shell sends these; a cable's text is a draft in the message box, never sent.
   mini.handle(CABLE_IN, async (input: unknown) => c.cableIn(input));
   mini.handle(CABLE_UNDO, async (input: unknown) => c.cableUndo(input));
+  // Passing paper (labs, src/duplicate.ts): only on the person's press of Copy does the shell ask for a copy of the chat in front;
+  // it is a new chat with the thread up to now, and no run starts. Only their second press after Undo asks to delete it.
+  answerDuplicates(mini, c);
 }
 
 void boot();
