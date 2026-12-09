@@ -11,7 +11,9 @@
 // Round three: the owner's pane wears a dashed "Lent to" strip while it is lent (`lentOut`), with "Ask for it back" and End lend;
 // the holder sees an ask on their band and answers it with their own press (`askedHere` for a given pane); and a lend can go to
 // another window that is in no Room (each window says on this device whether it is in a room, `PRESENCE_KEY`). A lend follows
-// the owner's pane through the room it was lent from or, when the owner's window shows the pane, through `LIVE_KEY`.
+// the owner's pane through the room it was lent from or, when the owner's window shows the pane, through `LIVE_KEY`. For a lend
+// to a window, the owner's window is the one that passed it (`ownerSide`): the window that holds it, or a third one that
+// restored the same layout, shows a pane of the same view that is not the lent one, and wears no strip and writes no record.
 //
 // Round four: a give or a copy can go to such a window too, through the same record (`passToWindow`). That window opens it
 // beside its panes and marks it opened (`landPass`); only then does a give leave the window it came from, with Undo on its
@@ -450,6 +452,20 @@ function sentFromHere(w: WindowPlace): boolean {
 }
 
 /**
+ * Whether this window is the owner's side of a lend: the one whose pane wears the "Lent to" strip and tells the holder what it
+ * shows. A lend to a room: any window that shows the pane (the room is what is shared). A lend to a window: only the window
+ * that passed it, found by id or by its tab's name; never the window that holds it, which may show a pane of the same view
+ * from its own restored layout, nor a third window that did the same. A pass made before the record named who passed it has
+ * no such window to find, so any window but the holder's is its owner's side, as it was.
+ */
+function ownerSide(p: PanePass): boolean {
+  const w = p.window;
+  if (!w) return true;
+  if (holdsHere(w)) return false;
+  return w.from === undefined && w.fromTab === undefined ? true : sentFromHere(w);
+}
+
+/**
  * This browser tab's own name on this device, the same across its reloads; null in a desktop window, whose id already lasts.
  * Kept in the tab's session storage with the window id it had. A duplicated tab copies that storage while its original is
  * still open (the original's line is still in `PRESENCE_KEY`; a reload takes its own line out as the page goes), so it takes
@@ -564,6 +580,7 @@ function publish(now: number): void {
   let liveChanged = false;
   for (const p of passes) {
     if (!isActiveLend(p, now)) { if (p.id in live) { delete live[p.id]; liveChanged = true; } continue; }
+    if (!ownerSide(p)) continue;
     const same = (v: { appId: string; viewId: string } | undefined) => !!v && v.appId === p.pane.appId && v.viewId === p.pane.viewId;
     let v = findItem(l, p.pane.key);
     if (!same(v) && roomId && p.from?.roomId === roomId && p.from.key) v = viewAt(l, p.from.key as PaneKey, maxPanes.peek() as Mode);
