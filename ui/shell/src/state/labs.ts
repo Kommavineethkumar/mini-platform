@@ -8,7 +8,7 @@ import { labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended,
 import { api } from "../api/client";
 import { eventTaps, readSetting } from "./store";
 
-export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "porthole" | "leash" | "backdrop" | "setuptalk" | "a11ypreview" | "downloads" | "seasons" | "glance" | "glide" | "firstlook" | "tideline" | "agentids" | "reel" | "zoom" | "readerzoom" | "quiet" | "zoomout" | "rim" | "typeset" | "rehearse" | "doorway" | "doorwaycreative" | "fifteen" | "intenttile" | "policyread" | "kind" | "xray" | "cables" | "nextthing" | "lens" | "copilot" | "capitalwords" | "river";
+export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "porthole" | "leash" | "backdrop" | "setuptalk" | "a11ypreview" | "downloads" | "seasons" | "glance" | "glide" | "firstlook" | "tideline" | "agentids" | "reel" | "zoom" | "readerzoom" | "quiet" | "zoomout" | "rim" | "typeset" | "rehearse" | "doorway" | "doorwaycreative" | "fifteen" | "intenttile" | "policyread" | "kind" | "xray" | "cables" | "nextthing" | "lens" | "copilot" | "capitalwords" | "river" | "notebook";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -577,6 +577,15 @@ export const LABS: readonly Lab[] = [
     sentence: "Schedule shows a day as one river: events are stones, free time is open water labelled in plain words such as \"45 minutes free before Design review\", overlaps show as a narrowing, and you can drop a Team board task into open water to plan it as an Only me block on this device, with an undo.",
     where: "Schedule, the River view",
     switch: { kind: "app", app: SCHEDULE_APP, key: "labsRiver" },
+  },
+  // Agent hub: Memory as a notebook (agent.html). Lives in the Agent app (core/memory/notebook.ts, ui/Notebook.tsx), so the
+  // switch is the Agent's own setting. It only narrows: lines whose words came from outside you wait until you keep them.
+  {
+    id: "notebook",
+    name: "Memory as a notebook",
+    sentence: "What the Agent remembers about you reads as a plain notebook: each line says whether you said it or the agent inferred it, which chat it came from and when, and you can edit, strike out or forget it, or see which lines the last answer used. A line whose words came from a web page, a file or another tool, or that reads like an instruction, waits for you and is not used until you keep it.",
+    where: "Agent › Memory, the Notebook tab",
+    switch: { kind: "app", app: AGENT_APP, key: "labsNotebook" },
   },
 ];
 

@@ -222,6 +222,28 @@ a.chip:hover { background: var(--sel); color: var(--ink); }
 .mem-filerow:hover .mem-path { text-decoration: underline; }
 .mem-file { margin: var(--sp-2) 0 0; padding: var(--sp-25) var(--sp-3); border-radius: var(--r-md); background: var(--wash); font-family: var(--mono); font-size: 11.5px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 
+/* Notebook (labs): memory as plain lines, provenance first; struck lines stay, crossed out; used lines light up. */
+.nb { display: flex; flex-direction: column; gap: var(--sp-2); }
+.nb-tools { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; padding-top: var(--sp-1); }
+.nb-count, .nb-note { font-size: var(--fs-sm); }
+.nb-section .menu-head { padding: var(--sp-2) 0 var(--sp-05); }
+.nb-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.nb-line { display: flex; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-2) var(--sp-1); border-bottom: 1px solid var(--hair); border-radius: var(--r-md); }
+.nb-line:last-child { border-bottom: 0; }
+.nb-line.used { background: var(--agent-wash); }
+.nb-line.waiting { background: var(--warn-wash); }
+.nb-line.struck .nb-text { color: var(--muted); }
+.nb-body { flex: 1; min-width: 0; }
+.nb-text { display: block; font-size: var(--fs-body); line-height: 1.45; overflow-wrap: anywhere; }
+.nb-from { display: flex; align-items: baseline; gap: var(--sp-15); flex-wrap: wrap; font-size: var(--fs-meta); color: var(--muted); margin-top: var(--sp-05); overflow-wrap: anywhere; }
+.nb-said { font-weight: var(--fw-semibold); }
+.nb-said.you { color: var(--ok-ink); }
+.nb-said.inferred { color: var(--agent-ink); }
+.nb-why, .nb-usedline { display: flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-meta); margin-top: var(--sp-05); }
+.nb-why { color: var(--warn-ink); }
+.nb-usedline { color: var(--agent-ink); }
+.nb-acts { display: flex; align-items: center; gap: var(--sp-1); flex-shrink: 0; }
+
 /* Bot identity is derived from its name, so it needs no separate stored asset. */
 /* A bot's avatar and name as the button that opens its profile; the rules after it lay each place out. */
 .bot-who { border: 0; background: transparent; padding: 0; font: inherit; color: inherit; cursor: pointer; border-radius: var(--r-md); }

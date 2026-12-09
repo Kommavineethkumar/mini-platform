@@ -320,7 +320,13 @@ export interface Run {
   /** Files the run created or replaced (notes, documents), so deleting the chat can remove them (DC3). */
   files?: FileRecord[];
   /** What memory did for this run: items put in front of the model, and what was saved or proposed. */
-  memory?: { used: number; saved: number; proposed: number };
+  memory?: {
+    used: number;
+    saved: number;
+    proposed: number;
+    /** Notebook (labs, recorded only with it on): the notes put in front of the model for this run, so the notebook can show which lines it used. Ids only. */
+    ids?: string[];
+  };
   /** Act, plan or review (absent: act). */
   interactionMode?: InteractionMode;
   /** The plan a plan-mode run produced, or the approved plan an act-mode run executes. */

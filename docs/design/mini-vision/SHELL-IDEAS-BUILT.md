@@ -625,3 +625,43 @@ this build puts the value in words and in one safe write.
   `riverTasks`), RiverView.tsx, App.tsx (the River view, `planTask`, `undoPlanned`), manifest.json (`labsRiver`), the
   `.river-*` rules in styles.css; ui/shell/src/state/labs.ts and pages/settings/search.ts. Tests:
   apps/schedule/test/river.test.ts, river.ui.test.tsx; ui/shell/src/state/labs.ui.test.ts.
+
+## Memory as a notebook (`agent.html`; CRITIQUE row: ChatGPT/Claude memory manager. Injection hold is a good detail, not a new idea.)
+
+Labs id `notebook`, Agent's own setting `labsNotebook` (manifest.json, settings.ts), `{kind:"app"}` switch in
+ui/shell/src/state/labs.ts. Off by default.
+
+- No new store: the Agent already keeps typed memory items with scope, author, source (chat, run, sites read, guard flag)
+  and a Suggested state (core/memory). The notebook is a re-skin of that with provenance first, plus two narrowing controls.
+- Agent › Memory opens on a **Notebook** tab while the lab is on. Each line shows "Your words" or "Inferred", then who
+  (You wrote this / You rewrote this; the agent first inferred it / The agent inferred this / The agent tidied this /
+  Another tool wrote this / Carried over from the agent's older notes) and where (which chat, when, what sites the run had
+  read). Lines can be edited (an edit makes the line the person's own words), struck out, restored or forgotten; strike and
+  keep offer Undo.
+- **Struck out**: a struck line stays on the page, crossed out, and is never put in front of the agent, with the lab on or
+  off (the old Remembered tab marks it "Struck out: not used").
+- **Waiting for you** (the injection hold): with the lab on, a line whose words came from outside the person (the run had
+  read a web page, or results from another tool such as a file read; another tool wrote it through the CLI or MCP; the
+  injection guard flagged the run) or that reads like an instruction (the memory screen's rules, the guard's scan, a few
+  extra "you must…"/"ignore previous…" patterns, and links/addresses/trust-granting) waits there with Keep and Forget, beside
+  the existing proposals. Something the person typed or rewrote is never held. Finished tasks are held only when flagged or
+  instruction-like (their text is the person's own request). Keeping lifts the hold and leaves the provenance as it was.
+- The hold is enforced in the engine (`MemoryEngine.usable`), on every read that reaches the agent: the prompt's core and
+  recall blocks, the one-pager (a page drawn from a held line no longer validates), `agent.memory.recall.v1`,
+  `agent.memory.files.v1` (files and their history), the Customs border check and the tidy pass's pool. The sheet still
+  shows the person everything. Runs in the UI, the worker and bots all read it from `memoryConfig.hold`.
+- **Show what the last answer used**: with the lab on, a run records on itself the ids of the notes it was shown
+  (`run.memory.ids`, local only); the toggle lights up those lines.
+- It only narrows: no new memory writes, nothing sent anywhere, no permission widened. The one new piece of provenance is
+  `source.tools` (up to 3 action ids of other tools the run had read when it saved a note), recorded on new saves from
+  the worker beside the existing `source.web`.
+- Not built: team/shared memory (the hub's "editing a line from someone else is not allowed"); scope chips beyond what the
+  old sheet already shows; a pane-beside-chat layout (it lives in the Memory sheet); per-line "used" for notes the agent
+  pulled in mid-run with its recall tool (only what the run was shown at the start is recorded); recording `tools` for task
+  records and for saves made in the UI loop (the worker's remember action is where agent saves happen); a Markdown-folder
+  export specific to the notebook (the existing Export applies). Not yet looked at in a running Mini.
+- Code: apps/agent/src/core/memory/notebook.ts (model: `heldReason`, `usableNote`, `readsLikeInstruction`, `saidBy`,
+  `whereWords`, `notebookPage`, `toolsRead`), engine.ts (`usable`, `strike`, `keepHeld`, `tools` provenance), config.ts
+  (`hold`), types.ts (`struck`, `cleared`, `Source.tools`), loop.ts (`run.memory.ids`), worker.ts (`tools` in `caller`),
+  ui/Notebook.tsx, MemorySheet.tsx, controller.ts (`strikeMemory`, `keepHeldMemory`), the `.nb-*` rules in agent.css. Tests:
+  apps/agent/test/memory-notebook.test.ts, memory-notebook-ui.test.tsx; ui/shell/src/state/labs.ui.test.ts.

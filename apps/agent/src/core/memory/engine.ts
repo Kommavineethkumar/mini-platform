@@ -20,6 +20,7 @@ import { renderTree, treeEntries, type MemoryFile, type TreeNames } from "./file
 import { commitTree, diffHead, mergeLogs, prune, readHistory, withChanges, type Commit, type History } from "./history";
 import { pageValid, writePage, type ScopedPage } from "./onepager";
 import { screen, webRisk } from "./safety";
+import { usableNote } from "./notebook";
 import { findReplaced, relate } from "./slots";
 import { inRoom, roomTag, sameRoom } from "./rooms";
 import { stopFor, stopOf, type CustomsStop } from "./customs";
@@ -295,6 +296,15 @@ export class MemoryEngine {
     return this.visible(i, ctx) && inRoom(i, ctx.room);
   }
 
+  /**
+   * Notebook (labs): may the agent read this note? A line the person struck out never; with the lab on (`cfg.hold`), a
+   * line waiting for them (`heldReason`) not until they keep it. Applied to every read that reaches the agent (the prompt's
+   * blocks, recall, the files and their history, a tidy pass), never to the sheet, which shows the person everything.
+   */
+  private usable(i: MemoryItem): boolean {
+    return usableNote(i, this.cfg.hold);
+  }
+
   /** Fade, expire and drop what has run its course. Returns true when the shard changed. */
   private sweep(shard: Shard, now: number): boolean {
     const cfg = this.cfg;
@@ -443,7 +453,7 @@ export class MemoryEngine {
 
   private itemsOf(view: readonly Held[], ctx: MemoryContext, all?: boolean): MemoryItem[] {
     const out: MemoryItem[] = [];
-    for (const { shard } of view) for (const i of shard.items) if (this.seen(i, ctx) && (all || i.status === "active")) out.push(i);
+    for (const { shard } of view) for (const i of shard.items) if (this.seen(i, ctx) && (all || (i.status === "active" && this.usable(i)))) out.push(i);
     return out;
   }
 
@@ -459,13 +469,13 @@ export class MemoryEngine {
   }
 
   /** The commits of `locs`, newest first, cut to the lines about notes `ctx` can see now. `have` are shards already read. */
-  private async commitsOf(locs: readonly Loc[], ctx: MemoryContext, have: readonly Held[] = []): Promise<Commit[]> {
+  private async commitsOf(locs: readonly Loc[], ctx: MemoryContext, have: readonly Held[] = [], keep: (i: MemoryItem) => boolean = () => true): Promise<Commit[]> {
     const read = new Map(have.map((h) => [locKey(h.loc), h.shard]));
     const hists = await Promise.all(locs.filter((l) => histKey(l)).map(async (loc): Promise<History | undefined> => {
       const hist = await this.loadHist(loc);
       if (!hist?.commits.length) return undefined;
       const shard = read.get(locKey(loc)) ?? (await this.load(loc));
-      const seen = new Set(shard.items.filter((i) => this.seen(i, ctx)).map((i) => i.id));
+      const seen = new Set(shard.items.filter((i) => this.seen(i, ctx) && keep(i)).map((i) => i.id));
       return { head: {}, commits: hist.commits.map((c) => withChanges(c, c.changes.filter((x) => seen.has(x.itemId)))).filter((c) => c.changes.length) };
     }));
     return mergeLogs(hists.filter((h): h is History => !!h));
@@ -497,9 +507,10 @@ export class MemoryEngine {
    */
   async files(ctx: MemoryContext, o: { names?: TreeNames; all?: boolean } = {}): Promise<MemoryFile[]> {
     const view = await this.view(ctx);
-    const mine = this.itemsOf(view, ctx, true);
+    // What the agent reads as files: never a struck line, nor (Notebook lab) one still waiting for the person.
+    const mine = this.itemsOf(view, ctx, true).filter((i) => this.usable(i));
     const pages = this.pagesOf(view).filter((p) => pageValid(p.page, mine));
-    const items = o.all ? [...mine, ...(await this.allProjects(ctx))] : mine;
+    const items = o.all ? [...mine, ...(await this.allProjects(ctx)).filter((i) => this.usable(i))] : mine;
     return renderTree(items, { now: this.now(), tz: this.tz, names: o.names, pages });
   }
 
@@ -511,7 +522,7 @@ export class MemoryEngine {
     await this.migrate();
     const locs = this.visibleLocs(ctx);
     if (o.all) for (const p of await this.projects()) if (p !== ctx.project) locs.push({ scope: "project", id: p });
-    return this.commitsOf(locs, ctx);
+    return this.commitsOf(locs, ctx, [], (i) => this.usable(i));
   }
 
   /** Items of the other scopes in this workspace the sheet may show too: every project's. */
@@ -536,7 +547,7 @@ export class MemoryEngine {
 
   /** Ranked recall: BM25 on the words, nudged by recency, importance and how specific the scope is. */
   async recall(query: string, ctx: MemoryContext, o: RecallOptions = {}): Promise<Hit[]> {
-    const pool = (await this.items(ctx, { all: o.includeDormant })).filter((i) => i.status === "active" || (o.includeDormant && i.status === "dormant"));
+    const pool = (await this.items(ctx, { all: o.includeDormant })).filter((i) => (i.status === "active" || (o.includeDormant && i.status === "dormant")) && this.usable(i));
     return this.rank(query, pool, o, recallLimit(o.limit));
   }
 
@@ -550,7 +561,7 @@ export class MemoryEngine {
     if (!ctx.room) return undefined;
     const view = await this.view(ctx);
     const pool: MemoryItem[] = [];
-    for (const { shard } of view) for (const i of shard.items) if (i.status === "active" && this.visible(i, ctx)) pool.push(i);
+    for (const { shard } of view) for (const i of shard.items) if (i.status === "active" && this.visible(i, ctx) && this.usable(i)) pool.push(i);
     if (ask.id) {
       const item = pool.find((i) => i.id === ask.id);
       return item && !inRoom(item, ctx.room) ? stopOf(item) : undefined;
@@ -798,6 +809,7 @@ export class MemoryEngine {
       const source: Source = {
         kind: who.author === "person" ? "sheet" : who.author === "external" ? "external" : who.author === "import" ? "migration" : "run",
         at: now, ...(who.runId ? { runId: who.runId } : {}), ...(who.chatId ? { chatId: who.chatId } : {}), ...(who.web?.length ? { web: who.web.slice(0, 3) } : {}), ...(who.flagged ? { flagged: true } : {}),
+        ...(who.tools?.length ? { tools: who.tools.slice(0, 3) } : {}),
       };
       const item = this.make({ type, text, detail, scope: loc.scope, scopeId: loc.id, author: who.author, source, chats: who.chatId ? [who.chatId] : [], status, now, ctx, importance: clampInt(req.importance, 1, 5, 3), aliases, about });
       if (why) item.why = why;
@@ -917,6 +929,38 @@ export class MemoryEngine {
       shard.log.push({ id: this.newId(), at: this.now(), op: "pin", itemId: id, by: "person" });
       return true;
     }));
+  }
+
+  /**
+   * Notebook (labs): strike a line out, or take the strike back. A struck line stays for the person to read and is never
+   * put in front of the agent. Logged as an edit with what it was, so the sheet's Undo takes it back.
+   */
+  async strike(id: string, on: boolean, ctx: MemoryContext): Promise<string | undefined> {
+    return this.mutate(id, ctx, (shard, item) => {
+      if (item.status === "proposed" || item.status === "superseded" || !!item.struck === on) return undefined;
+      const now = this.now();
+      const e: LogEntry = { id: this.newId(), at: now, op: "edit", itemId: id, by: "person", before: structuredClone(item) };
+      shard.log.push(e);
+      if (on) item.struck = now;
+      else delete item.struck;
+      return e.id;
+    });
+  }
+
+  /**
+   * Notebook (labs): the person keeps a line that was waiting for them, so the agent may use it from now on. Its words
+   * and provenance stay as they were; only the hold is lifted. Logged as an edit, so Undo puts it back on hold.
+   */
+  async keepHeld(id: string, ctx: MemoryContext): Promise<string | undefined> {
+    return this.mutate(id, ctx, (shard, item) => {
+      if (item.status !== "active" && item.status !== "dormant") return undefined;
+      if (item.cleared) return undefined;
+      const now = this.now();
+      const e: LogEntry = { id: this.newId(), at: now, op: "edit", itemId: id, by: "person", before: structuredClone(item) };
+      shard.log.push(e);
+      item.cleared = now;
+      return e.id;
+    });
   }
 
   /** Keep a finished task 90 days (or let it lapse at 30 again). */
@@ -1089,7 +1133,7 @@ export class MemoryEngine {
     await this.migrate();
     const shards = await Promise.all(this.dreamLocs(ctx).map((loc) => this.load(loc)));
     // One compartment per pass (Customs, labs): the shared notes when there is no Room, else that Room's own.
-    return shards.flatMap((s) => s.items.filter((i) => i.status === "active" && !i.digest && this.visible(i, ctx) && sameRoom(i, ctx.room)));
+    return shards.flatMap((s) => s.items.filter((i) => i.status === "active" && !i.digest && this.visible(i, ctx) && sameRoom(i, ctx.room) && this.usable(i)));
   }
 
   /**
@@ -1134,7 +1178,8 @@ export class MemoryEngine {
         s.log.push({ id: this.newId(), at: now, op, itemId: item.id, by: "dream", run: o.run, ...(before ? { before } : {}) });
       const source = (src: MemoryItem[]): Source => {
         const web = [...new Set(src.flatMap((i) => i.source.web ?? []))].slice(0, 3);
-        return { kind: "run", at: now, runId: o.run, ...(web.length ? { web } : {}), ...(src.some((i) => i.source.flagged) ? { flagged: true } : {}) };
+        const tools = [...new Set(src.flatMap((i) => i.source.tools ?? []))].slice(0, 3);
+        return { kind: "run", at: now, runId: o.run, ...(web.length ? { web } : {}), ...(src.some((i) => i.source.flagged) ? { flagged: true } : {}), ...(tools.length ? { tools } : {}) };
       };
       /** A note that waits for a yes; accepting it replaces the notes it names (`accept`). */
       const propose = (h: { shard: Shard; changed: boolean }, op: DreamOp, src: MemoryItem[], text: string, aliases: string[] | undefined, why: string) => {
@@ -1288,10 +1333,11 @@ export class MemoryEngine {
       const src = op.from.map((id) => pool.get(id)).filter((i): i is MemoryItem => !!i);
       const one = src.every((i) => i.scope === src[0].scope && (i.scopeId ?? "") === (src[0].scopeId ?? ""));
       const web = [...new Set(src.flatMap((i) => i.source.web ?? []))].slice(0, 3);
+      const tools = [...new Set(src.flatMap((i) => i.source.tools ?? []))].slice(0, 3);
       const r = await this.save(
         { text: op.text, type: op.type, ...(one && src[0].scope !== "chat" ? { scope: src[0].scope } : {}), ...(op.aliases ? { aliases: op.aliases } : {}), importance: Math.max(...src.map((i) => i.importance)) },
         ctx,
-        { author: "dream", runId: o.run, ...(web.length ? { web } : {}), ...(src.some((i) => i.source.flagged) ? { flagged: true } : {}), ...(mode === "propose" ? { hold: `Tidying up: a broader note drawn from ${src.map((i) => `“${i.text.slice(0, 80)}”`).join(", ")}.` } : {}) },
+        { author: "dream", runId: o.run, ...(web.length ? { web } : {}), ...(tools.length ? { tools } : {}), ...(src.some((i) => i.source.flagged) ? { flagged: true } : {}), ...(mode === "propose" ? { hold: `Tidying up: a broader note drawn from ${src.map((i) => `“${i.text.slice(0, 80)}”`).join(", ")}.` } : {}) },
       );
       if (r.status === "saved") res.applied.push(op);
       else if (r.status === "proposed") res.proposed.push(op);
