@@ -158,6 +158,29 @@ describe("forgetting on switch-off", () => {
     stop();
   });
 
+  it("removes text older than 30 days from the device at start-up with the switch on, and keeps the rest", async () => {
+    const DAY = 86_400_000;
+    const old = "https://old.example/story";
+    const fresh = "https://news.example/story";
+    const mixed = "https://mixed.example/story";
+    await kv.set(LOOK_KV.page(snapshotKey(old)), { url: old, latest: { text: "old text", at: 1, seen: Date.now() - 31 * DAY } });
+    await kv.set(LOOK_KV.page(snapshotKey(fresh)), { url: fresh, latest: { text: "fresh text", at: 2, seen: Date.now() - DAY } });
+    await kv.set(LOOK_KV.page(snapshotKey(mixed)), { url: mixed, latest: { text: "new", at: 4, seen: Date.now() - DAY }, prev: { text: "older", at: 3, seen: Date.now() - 40 * DAY } });
+    await kv.set(LOOK_KV.index, { v: 1, rows: [
+      { k: snapshotKey(old), seen: Date.now() - 31 * DAY, size: 8 },
+      { k: snapshotKey(fresh), seen: Date.now() - DAY, size: 10 },
+    ] });
+    lab(true);
+    ready.value = true;
+    const stop = L.startLookAgain();
+    await flush();
+    expect(kv.m.has(LOOK_KV.page(snapshotKey(old)))).toBe(false);
+    expect(kv.m.has(LOOK_KV.page(snapshotKey(fresh)))).toBe(true);
+    expect(JSON.stringify(kv.m.get(LOOK_KV.page(snapshotKey(mixed))))).not.toContain("older");
+    expect(JSON.stringify(kv.m.get(LOOK_KV.index))).not.toContain(snapshotKey(old));
+    stop();
+  });
+
   it("keeps what it has when the switch stays on", async () => {
     lab(true);
     await seed();

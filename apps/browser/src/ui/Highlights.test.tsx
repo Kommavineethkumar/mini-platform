@@ -10,12 +10,13 @@ import type { Article } from "../core/reader";
 
 const settings = signal<Settings>({ ...DEFAULT_SETTINGS });
 vi.mock("../state", () => ({ settings }));
+let reply: { ok: boolean; status?: string; error?: { message: string } } = { ok: true };
 const sent: { intent: string; data: Record<string, unknown> }[] = [];
 const opened: { app: string; view: string; slot: string; params: Record<string, unknown> }[] = [];
 const listeners = new Map<string, (e: unknown) => void>();
 vi.mock("../mini", () => ({ mini: {
   kv: {}, app: { id: "dev.mini.browser" }, context: { workspace: "w1" },
-  intents: { send: async (i: { intent: string; data: Record<string, unknown> }) => { sent.push(i); return { ok: true }; } },
+  intents: { send: async (i: { intent: string; data: Record<string, unknown> }) => { sent.push(i); return reply; } },
   ui: { openView: (v: (typeof opened)[number]) => { opened.push(v); } },
   on: (name: string, fn: (e: unknown) => void) => { listeners.set(name, fn); return () => { listeners.delete(name); }; },
 } }));
@@ -70,7 +71,7 @@ beforeEach(() => {
   kv = memKv();
   S.resetHighlightsForTests(kv);
   settings.value = { ...DEFAULT_SETTINGS, labsGathered: true };
-  sent.length = 0; toasts.length = 0; copied.length = 0; opened.length = 0; openedPages.length = 0;
+  reply = { ok: true }; sent.length = 0; toasts.length = 0; copied.length = 0; opened.length = 0; openedPages.length = 0;
 });
 afterEach(() => { render(null, root); root.remove(); document.getSelection()?.removeAllRanges(); });
 
@@ -154,6 +155,20 @@ describe("with the switch on", () => {
     expect(sent[1]!.data).toMatchObject({ title: "Highlights: Where I Lived", text: "> \u{1F7E1} live deliberately.\n\n> \u{1F7E2} Time\n\n#highlights", url: article.url });
     await press("Copy all highlights");
     expect(copied[1]).toBe("> live deliberately.\n\n> Time");
+  });
+
+  it("says so when Notes is not installed or refuses, and stays quiet when the person cancels", async () => {
+    await show({ url: article.url, title: article.title });
+    select(0, 40, 58); await mouseup(block(0)); await press("Highlight yellow");
+    reply = { ok: false, status: "none" };
+    await press("Send all highlights to Notes"); await settle();
+    expect(toasts).toEqual(["No app is available for this right now."]);
+    reply = { ok: false, status: "denied", error: { message: "Notes said no" } };
+    await press("Send all highlights to Notes"); await settle();
+    expect(toasts[1]).toBe("Notes said no");
+    reply = { ok: false, status: "cancelled" };
+    await press("Send all highlights to Notes"); await settle();
+    expect(toasts).toHaveLength(2);
   });
 
   it("jumps to a highlight from its card", async () => {

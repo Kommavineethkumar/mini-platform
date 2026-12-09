@@ -451,7 +451,7 @@ export function startLookAgain(): () => void {
     const on = lookAgainOn.value;
     const was = last;
     last = on;
-    if (on) { void loadNeverList(); return; }
+    if (on) { void loadNeverList(); void snapshots().expireStored().catch(() => {}); return; }
     for (const id of [...timers.keys()]) forgetTabRead(id);
     dropMarks(undefined, true);
     changeNotes.value = {};
