@@ -97,7 +97,7 @@ export function PublishDialog(props: {
     return (
       <Dialog title="Publish" width={480} onClose={close} footer={<Button kind="primary" onClick={close}>Done</Button>}>
         <div class="pub-stack">
-          <div><Chip tone={tone}>{outcome.status === "unknown" ? "Published" : outcome.status[0]!.toUpperCase() + outcome.status.slice(1)}</Chip></div>
+          <div><Chip tone={tone}>{outcome.status === "unknown" ? "Publication not confirmed" : outcome.status[0]!.toUpperCase() + outcome.status.slice(1)}</Chip></div>
           <div class="pub-text">{outcome.text}</div>
           <div class="muted pub-small">Scope: {scope.label}. {outcome.status === "pending" && `Who decides: ${approver.who}`}</div>
         </div>

@@ -33,12 +33,12 @@ export function MyListings(props: { tree: ContextsTree | undefined; account?: st
   return (
     <Dialog title="My listings" sub="What you have sent to a portal, and what came of it." width={560} onClose={props.onClose} footer={<Button kind="primary" onClick={props.onClose}>Done</Button>}>
       <div class="pub-stack">
-        {props.outcome && <Banner tone={tone} role="status" title={props.outcome.status === "pending" ? "Sent for approval" : props.outcome.status === "unknown" ? "Published" : listingStatusLabel(props.outcome.status)}>{props.outcome.text}</Banner>}
+        {props.outcome && <Banner tone={tone} role="status" title={props.outcome.status === "pending" ? "Sent for approval" : props.outcome.status === "unknown" ? "Publication not confirmed" : listingStatusLabel(props.outcome.status)}>{props.outcome.text}</Banner>}
         {accounts.length > 1 && <Select label="Portal account" value={account} onChange={(v) => { setAccount(v); setFilter(undefined); }}
           options={accounts.map((a) => ({ value: a.id, label: `${a.user.email} · ${a.portalUrl.replace(/^https?:\/\//, "")}` }))} />}
         {res.error && !res.data ? <ErrorState error={res.error} cause={res.cause} onRetry={res.reload} title="Mini cannot load your listings" safe="Your listings were not changed." />
           : res.loading && !res.data ? <Loading rows={3} />
-          : !rows.length ? <EmptyPanel size="compact" icon="upload" title="Nothing published yet" body="Apps you publish to a project, workspace or organisation wait here for an approver." />
+          : !rows.length ? <EmptyPanel size="compact" icon="upload" title={props.outcome?.status === "unknown" ? "No listing was returned" : "Nothing published yet"} body={props.outcome?.status === "unknown" ? "An empty list does not confirm what happened to the submission." : "Apps you publish to a project, workspace or organisation wait here for an approver."} />
           : <>
             <ChipGroup label="Status">
               {LISTING_CHIPS.map((c) => <Chip key={c.value} pressed={filter === c.value} onClick={() => setFilter(filter === c.value ? undefined : c.value)}>{c.label} {counts[c.value]}</Chip>)}

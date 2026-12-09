@@ -81,6 +81,18 @@ describe("publish flow", () => {
     expect(pub).toHaveBeenCalledTimes(1);
   });
 
+  it("treats a response without a listing status as unconfirmed", async () => {
+    const pub = vi.spyOn(api, "publish").mockResolvedValue({});
+    await mount();
+    await type("/tmp/notes-1.0.0.minipkg");
+    await click("Continue"); await click("Continue"); await click("Looks right");
+    await click("Publish");
+    expect(text()).toContain("Publication not confirmed");
+    expect(text()).not.toContain("Published.");
+    expect(btn("Publish")).toBeUndefined();
+    expect(pub).toHaveBeenCalledTimes(1);
+  });
+
   it("shows the error on the last step and stays there", async () => {
     vi.spyOn(api, "publish").mockRejectedValue(new Error("portal refused"));
     await mount();
@@ -175,6 +187,20 @@ describe("my listings", () => {
     await click("Sent back 1");
     expect(text()).toContain("Quick commands 0.1.0");
     expect(text()).not.toContain("Focus timer 0.1.0");
+  });
+
+  it("checks listings without implying an unconfirmed publication succeeded or failed", async () => {
+    const portal = vi.spyOn(api, "portal").mockResolvedValue({ listings: [] });
+    const publish = vi.spyOn(api, "publish");
+    await act(() => render(h(MyListings, { tree: t, account: "acc1", onClose: () => {},
+      outcome: { status: "unknown", text: "Portal did not confirm the status." },
+    }), root));
+    await flush();
+    expect(text()).toContain("Publication not confirmed");
+    expect(text()).toContain("No listing was returned");
+    expect(text()).not.toContain("Nothing published yet");
+    expect(portal).toHaveBeenCalledExactlyOnceWith("acc1", "GET", "orgs/org1/listings");
+    expect(publish).not.toHaveBeenCalled();
   });
 
   it("says so when nothing was published, and when the portal fails", async () => {
