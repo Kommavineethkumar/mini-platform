@@ -73,12 +73,14 @@ import { runForwardedHyper, shellKeyStillBound, shortcutKey, wireShortcuts } fro
 import { wireThemeWipe } from "../state/themeWipeShell";
 import { HyperMap } from "./HyperMap";
 import { Glide } from "./Glide";
+import { windowBarKey } from "./palette/barPanes";
 
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
 /** The shell's reserved global shortcuts (@mini/types/shellKeys): pressed in the shell, or in an app frame and forwarded as `shell.key`. */
 function runShellKey(k: ShellKey) {
   if (k === "Mod+K") paletteOpen.value = !paletteOpen.value;
+  else if (k === "Mod+Shift+K") windowBarKey(); // with labs.bar the bar for the whole window; otherwise ⌘K (frame/palette/barPanes.ts)
   else if (k === "Mod+Shift+A") toggleLauncher();
   else if (k === "Mod+,") settingsKey(); // Settings, or with labs.point the part under the pointer (layoutEdit/pointGesture.ts)
   else if (k === "Mod+/") shortcutsOpen.value = !shortcutsOpen.value;
