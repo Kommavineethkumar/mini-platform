@@ -164,7 +164,8 @@ describe("undo and unplug", () => {
   it("a second Undo pressed while the first is still being answered asks once and leaves it taken back", async () => {
     plugCable(browser, notes);
     await settle("b1", "pressed twice");
-    const id = crossings.value[0]!.id;
+    const id = crossings.value[0]?.id ?? "";
+    expect(id).not.toBe("");
     // The app takes the line out once: the first ask succeeds, any later one finds nothing.
     let undos = 0;
     answer = (_i, name) => (name === "cable.undo" ? (undos++ === 0 ? { output: { ok: true } } : { output: { ok: false, reason: "That line is no longer in the note open in Notes." } }) : { output: { ok: true } });
