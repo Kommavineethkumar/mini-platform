@@ -15,6 +15,7 @@ const cases={
   channel: ['src/messages-ui.test.ts','real disposable Portal','MINI_CHANNEL_PORTAL_FIXTURE'],
   'snapshot-delete': ['src/packet-history-ui.test.ts','revoke one exact snapshot on a disposable Portal','MINI_SNAPSHOT_DELETE_FIXTURE'],
   'agent-answer-read': ['src/packet-history-ui.test.ts','reads only the exact project Agent answer fixture','MINI_AGENT_ANSWER_READ_FIXTURE'],
+  'creative-scope': ['test/session-scope.test.tsx','only in its selected workspace on a disposable Portal','MINI_CREATIVE_SCOPE_FIXTURE','apps/creative'],
   'teamboard-snapshot': ['test/snapshot-portal.test.tsx','shares one reviewed board snapshot','MINI_TEAMBOARD_SNAPSHOT_FIXTURE','apps/teamboard'],
 };
 assert(Object.hasOwn(cases,scenario) || scenario === 'goal-proposal-review');
@@ -115,6 +116,7 @@ try {
     const [file,pattern,key,workdir="apps/portal"]=cases[scenario];
     await run(workdir,file,pattern,{
       [key]:JSON.stringify({base:`${base}/portal/v1`,org,workspace,project,author,peer,control}),
+      ...(scenario === 'creative-scope' ? { [key]:JSON.stringify({base:`${base}/portal/v1`,org,workspace,elsewhere,author,peer,control}) } : {}),
       ...(scenario === 'teamboard-snapshot' ? { MINI_TEAMBOARD_READER_BUN: resolve(bun) } : {}),
     });
   }
