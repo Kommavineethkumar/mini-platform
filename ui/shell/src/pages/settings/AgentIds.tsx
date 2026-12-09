@@ -2,13 +2,13 @@
 // Authorization Grant for the MCP servers set to use them; this group is where the person names the issuer address,
 // copies the two documents to publish there, and sees which agent got an ID for which server.
 import { useEffect, useState } from "preact/hooks";
-import { Button, ErrorNote, Field, textPx } from "@mini/kit";
+import { Button, Checkbox, ErrorNote, Field, textPx } from "@mini/kit";
 import { api } from "../../api/client";
 import { eventTaps } from "../../state/store";
 import { useAction, useLoad } from "../common/hooks";
 import { ConfirmDialog } from "../common/ui";
 import { Setting, SettingGroup } from "./SettingsUi";
-import { byAgent, docText, issuerProblem, keyLine, liveGrants, nextStep, rotateConfirmText, rotationUntil, type AgentIdsStatus } from "./agentIdsModel";
+import { byAgent, docText, issuerProblem, keyLine, liveGrants, nextKeyText, nextStep, rotateConfirmText, rotationUntil, type AgentIdsStatus } from "./agentIdsModel";
 import "./agentIds.css";
 
 export function AgentIds({ wagServers, toast }: { wagServers: number; toast: (msg: string) => void }) {
@@ -18,6 +18,8 @@ export function AgentIds({ wagServers, toast }: { wagServers: number; toast: (ms
   const [now, setNow] = useState(() => Date.now());
   // The time the old key would stay published until, fixed when the confirmation opens.
   const [rotating, setRotating] = useState<number | undefined>();
+  // The confirmation's "The key leaked" box: drop the old key from the public keys at once.
+  const [leaked, setLeaked] = useState(false);
   const data: AgentIdsStatus | undefined = st.data;
   // A new ID was signed somewhere in Mini: show it at once.
   useEffect(() => {
@@ -45,8 +47,16 @@ export function AgentIds({ wagServers, toast }: { wagServers: number; toast: (ms
     try { await navigator.clipboard.writeText(text); toast(`${what} copied`); } catch { /* blocked */ }
   };
   const rotate = async () => {
-    const r = await act.run(() => api.rotateAgentIdsKey());
-    if (r) { setRotating(undefined); toast("New key made. Copy the public keys and republish them."); void st.reload(); }
+    const r = await act.run(() => api.rotateAgentIdsKey(leaked));
+    if (r) {
+      setRotating(undefined); setLeaked(false);
+      toast(leaked ? "New key made and the old one taken out. Republish the public keys now." : "New key made. Copy the public keys and republish them.");
+      void st.reload();
+    }
+  };
+  const prepareNext = async () => {
+    const r = await act.run(() => api.prepareNextAgentIdsKey());
+    if (r) { toast(r.next ? nextKeyText(r.next.kid, r.jwksUrl) : "Next key made."); void st.reload(); }
   };
   const when = (ms: number) => new Date(ms).toLocaleString();
   const agents = byAgent(data.recent);
@@ -67,9 +77,14 @@ export function AgentIds({ wagServers, toast }: { wagServers: number; toast: (ms
           control={<Button size="sm" icon="copy" onClick={() => void copy("Public keys", docText(data.jwks))}>Copy</Button>} />
       )}
       {data.kid && (
-        <Setting id="agent-ids-rotate" title="Signing key" sub={keyLine(data.kid, data.previous, now, when)}
-          help="Rotating makes a new key that signs from then on and deletes the old private key. The old public key stays in the public keys for a while, so servers that kept a copy keep working while you republish."
-          control={<Button size="sm" kind="ghost" disabled={act.busy} onClick={() => { act.setError(undefined); setRotating(rotationUntil(Date.now(), data.graceSeconds)); }}>Rotate key</Button>} />
+        <Setting id="agent-ids-rotate" title="Signing key" sub={keyLine(data.kid, data.previous, now, when, data.next)}
+          help="Rotating makes a new key that signs from then on and deletes the old private key. The old public key stays in the public keys for a while, so servers that kept a copy keep working while you republish. Publish the next key first to have it in the public keys before it signs."
+          control={(
+            <span style={{ display: "inline-flex", gap: "var(--sp-1)" }}>
+              {!data.next && <Button size="sm" kind="ghost" disabled={act.busy} onClick={() => { act.setError(undefined); void prepareNext(); }}>Publish next key</Button>}
+              <Button size="sm" kind="ghost" disabled={act.busy} onClick={() => { act.setError(undefined); setLeaked(false); setRotating(rotationUntil(Date.now(), data.graceSeconds)); }}>Rotate key</Button>
+            </span>
+          )} />
       )}
       <Setting id="agent-ids-live" title="Alive now" sub={live.length ? "Each badge is one agent's ID. It fades as it runs out, and nobody can use it after." : "No ID is alive. An agent gets one the moment it calls a server set to Agent IDs."} />
       {live.length > 0 && (
@@ -94,8 +109,9 @@ export function AgentIds({ wagServers, toast }: { wagServers: number; toast: (ms
       )}
       <ErrorNote error={rotating === undefined ? act.error ?? st.error : st.error} />
       {rotating !== undefined && (
-        <ConfirmDialog title="Rotate the Agent IDs key?" confirm="Rotate key" busy={act.busy} error={act.error} onClose={() => setRotating(undefined)} onConfirm={() => { if (!act.busy) void rotate(); }}>
-          <div style={{ fontSize: "var(--fs-body)" }}>{rotateConfirmText(when(rotating), data.jwksUrl)}</div>
+        <ConfirmDialog title="Rotate the Agent IDs key?" confirm={leaked ? "Rotate and take out" : "Rotate key"} danger={leaked} busy={act.busy} error={act.error} onClose={() => { setRotating(undefined); setLeaked(false); }} onConfirm={() => { if (!act.busy) void rotate(); }}>
+          <div style={{ fontSize: "var(--fs-body)" }}>{rotateConfirmText(when(rotating), data.jwksUrl, { leaked, nextKid: data.next?.kid })}</div>
+          <Checkbox checked={leaked} onChange={setLeaked} disabled={act.busy} label="The key leaked" sub="Take the old key out of the public keys now, with no grace period." />
         </ConfirmDialog>
       )}
     </SettingGroup>
