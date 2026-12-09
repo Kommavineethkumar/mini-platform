@@ -6,7 +6,7 @@ import { focused } from "../state/store";
 
 const STOPS = 'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]';
 /** A layer that looks after its own focus while it is open (and gives it back when it closes). */
-const LAYER = '[aria-modal="true"], [role="menu"], [role="listbox"]';
+const LAYER = '[aria-modal="true"], .mini-menu';
 
 const shown = (el: Element): boolean => el.getClientRects().length > 0 && !el.closest('[inert],[hidden],[aria-hidden="true"]');
 function firstStop(scope: Element | null): HTMLElement | null {
@@ -21,16 +21,18 @@ export function frontPane(): HTMLElement | null {
   return (id ? document.getElementById(`pane-${id}`) : null) ?? document.querySelector<HTMLElement>(".pane");
 }
 
-/** Where focus goes when what had it is gone. `fromSidebar`: it was in the sidebar, so it stays there if the sidebar still shows. */
-export function focusFallback(fromSidebar: boolean): HTMLElement | null {
-  if (fromSidebar) { const s = firstStop(document.querySelector(".sidebar")); if (s) return s; }
-  const id = focused.peek()?.id;
-  const frame = id ? document.querySelector<HTMLElement>(`iframe[data-item="${CSS.escape(id)}"]`) : null;
+/** The view in front, if it can take focus now: an app's frame, or the pane of a built-in page (and of an app whose frame never came: `settle`). */
+function frontView(settle: boolean): HTMLElement | null {
+  const it = focused.peek();
+  const frame = it ? document.querySelector<HTMLElement>(`iframe[data-item="${CSS.escape(it.id)}"]`) : null;
   if (frame && shown(frame)) return frame;
+  if (it && it.appId !== "core" && !settle) return null;
   const pane = frontPane();
-  if (pane && shown(pane)) return pane;
-  return firstStop(document.querySelector(".topband")) ?? firstStop(document.querySelector(".sidebar"));
+  return pane && shown(pane) ? pane : null;
 }
+
+/** How long a view that is being opened may take to be drawn before focus goes to the shell's own controls instead. */
+export const FRONT_VIEW_WAIT_MS = 1000;
 
 /** Watch `root` (the shell). Returns the function that stops. */
 export function installFocusKeeper(root: HTMLElement = document.body): () => void {
@@ -43,19 +45,30 @@ export function installFocusKeeper(root: HTMLElement = document.body): () => voi
     last = t;
     fromSidebar = !!t.closest(".sidebar");
   };
+  // After the frame that made the change: a part that moves focus itself as it re-renders (a reordered tile, a closing dialog) goes first.
+  const later = (f: () => void) => { if (typeof requestAnimationFrame === "function") requestAnimationFrame(f); else setTimeout(f, 16); };
+  const free = () => { const a = document.activeElement; return (!a || a === document.body) && !document.querySelector(LAYER); };
+  // The view in front may still be on its way in (a tab was closed and the next one is being drawn): wait for it rather than
+  // jump to the top bar. With no view at all, the shell's first control is what is left.
+  const toFront = (until: number) => {
+    if (!free()) return;
+    const waiting = !!focused.peek() && Date.now() < until;
+    const to = frontView(!waiting);
+    if (to) { to.focus({ preventScroll: true }); return; }
+    if (waiting) { later(() => toFront(until)); return; }
+    (firstStop(document.querySelector(".topband")) ?? firstStop(document.querySelector(".sidebar")))?.focus({ preventScroll: true });
+  };
   const check = () => {
     queued = false;
-    const a = document.activeElement;
-    if (!last || (a && a !== document.body)) return;
+    if (!last || !free()) return;
     // Still there and showing: the person clicked on empty ground, which is theirs to do.
     if (last.isConnected && shown(last)) return;
-    if (document.querySelector(LAYER)) return;
-    const to = focusFallback(fromSidebar);
     last = null;
-    to?.focus({ preventScroll: true });
+    // It was in the sidebar and the sidebar still shows (a row was closed, it folded to a rail): stay there.
+    const side = fromSidebar ? firstStop(document.querySelector(".sidebar")) : null;
+    if (side) side.focus({ preventScroll: true });
+    else toFront(Date.now() + FRONT_VIEW_WAIT_MS);
   };
-  // After the frame that made the change: a part that moves focus itself as it re-renders (a reordered tile, a closing dialog) goes first.
-  const later = typeof requestAnimationFrame === "function" ? requestAnimationFrame : (f: () => void) => setTimeout(f, 16);
   const watch = new MutationObserver(() => {
     if (queued || !last) return;
     const a = document.activeElement;
