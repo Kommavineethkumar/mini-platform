@@ -990,10 +990,16 @@ const shelfState = (page) => page.evaluate(() => {
     onOrb: document.activeElement?.classList.contains('is-orb') ?? false,
   };
 });
+// Open means grown AND settled: the shelf grows over .4s and a press made while its pills still move lands on another element on
+// the way up than on the way down (pointerdown on one, pointerup on another: no click). Wait for its animations to end and its height to hold.
 const shelfOpened = (page) => page.waitForFunction(() => {
   const s = document.querySelector('.is-shelf');
-  return !!s && !s.inert && s.getBoundingClientRect().height > 40;
-}, undefined, { timeout: 3000 }).then(() => true, () => false);
+  if (!s || s.inert) return false;
+  const h = s.getBoundingClientRect().height;
+  const still = h > 40 && s.getAnimations({ subtree: true }).every((a) => a.playState !== 'running') && h === window.__shelfH;
+  window.__shelfH = h;
+  return still;
+}, undefined, { timeout: 5000, polling: 'raf' }).then(() => true, () => false);
 const shelfClosed = (page) => page.waitForFunction(() => document.querySelector('.is-shelf')?.inert === true, undefined, { timeout: 3000 }).then(() => true, () => false);
 
 /** The shelf: closed and inert at rest; the pearl opens it; Escape, a press outside, a chosen pill and focus leaving close it. */
