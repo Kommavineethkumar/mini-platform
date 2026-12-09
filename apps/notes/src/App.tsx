@@ -14,7 +14,7 @@ import { NoteRow } from "./NoteRow";
 import { CABLE_IN, CABLE_UNDO, appendLine, cableRefusal, cableText, removeLine } from "./cables";
 import { makeNotesDuplicate, type DuplicateDeps } from "./duplicate";
 import { afterSteps, alsoOnLine, surfaceOf, surfaceSteps, type SurfaceState, type SurfaceStep } from "@mini/types/oneSurface";
-import { CANVAS_APP, NOTES_WHERE, TOO_LONG, deleteWords, surfaceRefusal, tooLongForSticky } from "./surface";
+import { BOARD_APP, CANVAS_APP, NOTES_WHERE, TOO_LONG, deleteWords, listOf, separateWords, surfaceRefusal, tooLongForSticky } from "./surface";
 import { placeSeams } from "./seams";
 import type { BriefArrangement, BriefRoom, Section } from "./brief";
 import type { BriefEdit } from "./BriefPanel";
@@ -634,7 +634,7 @@ export function App() {
       const stays = link ? link.elsewhere.map((e) => e.where) : [];
       if (link) { surfaceApi()?.unlink(link.id, "deleted"); setSurf((cur) => ({ ...cur, objects: cur.objects.filter((o) => o.id !== link.id) })); }
       const done = inRoom ? "Note deleted" : "Note moved to Trash";
-      mini.ui.toast(stays.length ? `${done}. Still on ${stays.join(", ")}.` : done, inRoom ? undefined : UNDO);
+      mini.ui.toast(stays.length ? `${done}. Still on ${listOf(stays)}.` : done, inRoom ? undefined : UNDO);
     } catch (e) { setError(explain(e)); if (selRef.current.kind === "note" && selRef.current.id === id && pending.current !== null) { setSave("error"); setSaveErr(explain(e)); } }
     finally { deletingRef.current = null; setDeleting(null); }
   };
@@ -832,12 +832,14 @@ export function App() {
       const open = selRef.current;
       if (open.kind === "note" && open.id === st.item && pending.current === null) setDraft(n.text);
       surfaceApi()?.seen(st.id, st.rev);
-      announce(`${titleOf(n.text) || "The note"} changed on the canvas, and here too.`);
+      announce(`${titleOf(n.text) || "The note"} changed elsewhere, and here too.`);
     } catch (e) { setError(explain(e)); }
     finally { if (applying.get(st.item) === st.text) applying.delete(st.item); }
   }
   const openLink = sel.kind === "note" ? surfaceOf(surf, surfaceWs, sel.id) : undefined;
-  const putOnCanvas = async () => {
+  // "Put on a canvas" places it as a sticky on the canvas open beside; "Put on a board" as a card on the Team board's personal
+  // board, in the column the person picks there. Either way it stays one note.
+  const putOnOther = async (to: typeof CANVAS_APP | typeof BOARD_APP) => {
     const sf = surfaceApi(), open = selRef.current;
     if (!sf || open.kind !== "note") return;
     const no = surfaceNow();
@@ -845,13 +847,16 @@ export function App() {
     if (!await flush()) return;
     const text = draftRef.current;
     if (tooLongForSticky(text)) { announce(TOO_LONG); mini.ui.toast(TOO_LONG); return; }
-    surfSync.current.base.delete(open.id);
-    if (sf.put({ scope: surfaceWs, item: open.id, where: NOTES_WHERE, params: { noteId: open.id } }, text, CANVAS_APP)) announce("Putting this note on a canvas. It stays one note: edit it in either place.");
+    // a note that is already linked keeps what it last agreed on with the object; only a new link starts over
+    if (!surfaceOf(surfRef.current, surfaceWs, open.id)) surfSync.current.base.delete(open.id);
+    if (sf.put({ scope: surfaceWs, item: open.id, where: NOTES_WHERE, params: { noteId: open.id } }, text, to)) {
+      announce(to === CANVAS_APP ? "Putting this note on a canvas. It stays one note: edit it in either place." : "Putting this note on a board. Pick its column on the Team board. It stays one note: edit it in any place.");
+    }
   };
   const separateCopy = () => {
     const link = openLink;
     if (!link || !surfaceApi()?.unlink(link.id, "copy")) return;
-    const said = `Separate now: ${link.elsewhere.map((e) => e.where).join(", ") || "the other place"} keeps its own copy and no longer follows this note.`;
+    const said = separateWords(link.elsewhere.map((e) => e.where));
     setSurf((cur) => ({ ...cur, objects: cur.objects.filter((o) => o.id !== link.id) }));
     mini.ui.toast(said); announce(said);
   };
@@ -1373,6 +1378,8 @@ export function App() {
               </div>
               {surf.on && sel.kind === "note" && (() => {
                 const no = surfaceNow();
+                const putCanvasButton = <Button size="sm" kind="ghost" icon="link" onClick={() => void putOnOther(CANVAS_APP)} disabled={!current} title="The same note as a sticky on a canvas, not a copy: edit it in either place">Put on a canvas</Button>;
+                const putBoardButton = <Button size="sm" kind="ghost" icon="kanban" onClick={() => void putOnOther(BOARD_APP)} disabled={!current} title="The same note as a card on your personal Team board, not a copy: edit it in any place. Team boards are not offered: a linked card stays on this device.">Put on a board</Button>;
                 if (openLink) {
                   const long = tooLongForSticky(draft);
                   return (
@@ -1386,14 +1393,17 @@ export function App() {
                       ) : openLink.pending ? <span class="surface-also">On its way to {openLink.pending.appName}…</span> : null}
                       {long && <span class="surface-warn">{TOO_LONG}</span>}
                       <span class="grow" />
-                      {openLink.elsewhere.length > 0 && <Button size="sm" kind="ghost" onClick={separateCopy} title="This note and the sticky keep their words and stop following each other">Make a separate copy</Button>}
+                      {!no && !openLink.pending && !openLink.elsewhere.some((e) => e.app === CANVAS_APP) && putCanvasButton}
+                      {!no && !openLink.pending && !openLink.elsewhere.some((e) => e.app === BOARD_APP) && putBoardButton}
+                      {openLink.elsewhere.length > 0 && <Button size="sm" kind="ghost" onClick={separateCopy} title="This note and the other places keep their words and stop following each other">Make a separate copy</Button>}
                     </fieldset>
                   );
                 }
                 return no ? null : (
                   <fieldset class="surface-strip" aria-label="Show this note elsewhere" data-mini-region="editor/surface" data-mini-region-label="Show elsewhere">
                     <span class="grow" />
-                    <Button size="sm" kind="ghost" icon="link" onClick={() => void putOnCanvas()} disabled={!current} title="The same note as a sticky on a canvas, not a copy: edit it in either place">Put on a canvas</Button>
+                    {putCanvasButton}
+                    {putBoardButton}
                   </fieldset>
                 );
               })()}

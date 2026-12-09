@@ -137,4 +137,35 @@ describe("One surface in Notes", () => {
     expect(sent("surface.unlink")).toEqual([{ id: "obj_abcd1", why: "deleted" }]);
     expect(ui.toast).toHaveBeenCalledWith("Note moved to Trash. Still on Launch canvas.", expect.anything());
   });
+
+  it("'Put on a board' asks the shell to place this note, the same note, on the Team board", async () => {
+    await state({ on: true, objects: [] });
+    expect(button(/Put on a canvas/)).toBeDefined();
+    await act(async () => { need(button(/Put on a board/), "Put on a board").click(); });
+    await tick();
+    expect(sent("surface.put")).toEqual([{ place: { scope: "local:ws_1", item: "n_1", where: "Notes", params: { noteId: "n_1" } }, text: PLAN.text, to: "dev.mini.teamboard" }]);
+  });
+
+  it("a note on a canvas can also go on a board; on both, it says so, opens either, and offers neither again", async () => {
+    await state(linked(PLAN.text));
+    expect(button(/Put on a board/)).toBeDefined();
+    const both: SurfaceState = { on: true, objects: [{ ...need(linked(PLAN.text).objects[0], "object"), elsewhere: [
+      { app: "dev.mini.canvas", appName: "Canvas", where: "Launch canvas" }, { app: "dev.mini.teamboard", appName: "Team board", where: "Personal board" },
+    ] }] };
+    await state(both);
+    expect(host.querySelector(".surface-also")?.textContent).toBe("Also on: Launch canvas, Personal board");
+    expect(button(/Put on a board/)).toBeUndefined();
+    expect(button(/Put on a canvas/)).toBeUndefined();
+    await act(async () => { need(button(/Open on Personal board/), "Open on Personal board").click(); });
+    expect(sent("surface.open")).toEqual([{ id: "obj_abcd1", app: "dev.mini.teamboard" }]);
+    await act(async () => { need(button(/^Delete note$/), "Delete note").click(); });
+    expect(host.querySelector(".surface-delete")?.textContent).toBe("It stays on Launch canvas and Personal board, which no longer follow this note.");
+  });
+
+  it("while it is on its way somewhere, no second 'Put on' is offered", async () => {
+    await state({ on: true, objects: [{ id: "obj_abcd1", text: PLAN.text, rev: 1, here: [{ scope: "local:ws_1", item: "n_1", rev: 1 }], elsewhere: [], pending: { app: "dev.mini.teamboard", appName: "Team board" } }] });
+    expect(host.querySelector(".surface-also")?.textContent).toBe("On its way to Team board…");
+    expect(button(/Put on a board/)).toBeUndefined();
+    expect(button(/Put on a canvas/)).toBeUndefined();
+  });
 });
