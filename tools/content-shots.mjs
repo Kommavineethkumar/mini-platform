@@ -57,8 +57,9 @@ async function hostFault(page, re, { status = 500, delay = 0, offline = false } 
     const u = new URL(r.request().url());
     if (!re.test(u.pathname + u.search)) return r.fallback();
     if (delay) await sleep(delay);
-    if (offline) return r.abort("internetdisconnected");
-    if (status) return r.fulfill({ status, contentType: "application/json", body: JSON.stringify({ error: { code: "internal", message: "The host could not answer (a fault injected by tools/content-shots.mjs)." } }) });
+    // A request the page gave up on while it was being delayed has no route left to answer.
+    if (offline) return r.abort("internetdisconnected").catch(() => {});
+    if (status) return r.fulfill({ status, contentType: "application/json", body: JSON.stringify({ error: { code: "internal", message: "The host could not answer (a fault injected by tools/content-shots.mjs)." } }) }).catch(() => {});
     return r.fallback();
   };
   await page.route("**/api/v1/**", handler);
@@ -174,8 +175,13 @@ export const SCENES = [
     await sw.click().catch(() => {}); await page.waitForTimeout(1200); await s.shot(); await off();
   } },
   { id: "err-app-token", home: "awkward", run: async (page, s) => { const off = await hostFault(page, /\/apps\/dev\.awkward\.n-emoji\/token/); await view(page, "dev.awkward.n-emoji", 2200); await s.shot(); await off(); } },
-  { id: "offline", home: "any", run: async (page, s) => { const off = await hostFault(page, /./, { offline: true }); await page.evaluate(() => window.dispatchEvent(new Event("offline"))); await route(page, "library", 2500); await s.shot(); await off(); } },
-  { id: "empty-home", home: "empty", run: async (page, s) => { await s.shot(); } },
+  { id: "offline", home: "any", run: async (page, s) => { const off = await hostFault(page, /./, { offline: true }); await page.evaluate(() => window.dispatchEvent(new Event("offline"))); await route(page, "library", 2500); await s.shot(); await off(); await page.evaluate(() => window.dispatchEvent(new Event("online"))); await reload(page); } },
+  // A brand-new home: what it opens on, then each Library tab with nothing in it.
+  { id: "empty-home", home: "empty", run: async (page, s) => {
+    await reload(page, 1500); await s.shot();
+    await route(page, "library", 1500);
+    for (const name of ["Installed", "Updates"]) { const tab = page.getByRole("tab", { name: new RegExp(name) }).first(); if (await tab.count()) { await tab.click().catch(() => {}); await page.waitForTimeout(800); await s.shot(name.toLowerCase()); } }
+  } },
   { id: "inbox-no-team", home: "any", run: async (page, s) => { await command(page, "openInbox"); await page.waitForTimeout(800); await s.shot(); await escape(page); } },
   // The inbox reads a team's notifications through the host's portal proxy. No portal runs here, so the contexts tree
   // gains one made-up team and the proxy's answers are written in the browser: many rows, none, slow, and failing.
@@ -183,7 +189,7 @@ export const SCENES = [
     const offTeam = await fakeTeam(page);
     const notes = inboxNotes(40);
     let mode = "rows";
-    const h = async (r) => { if (mode === "slow") await sleep(5000); if (mode === "fail") return r.fulfill({ status: 502, contentType: "application/json", body: JSON.stringify({ error: { code: "portal_unreachable", message: "The portal did not answer. Check your connection, then try again." } }) }); return r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ notifications: mode === "none" ? [] : notes }) }); };
+    const h = async (r) => { if (mode === "slow") await sleep(5000); if (mode === "fail") return r.fulfill({ status: 502, contentType: "application/json", body: JSON.stringify({ error: { code: "portal_unreachable", message: "The portal did not answer. Check your connection, then try again." } }) }).catch(() => {}); return r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ notifications: mode === "none" ? [] : notes }) }).catch(() => {}); };
     await page.route("**/api/v1/portal/acct_fake/**/notifications*", h);
     await page.reload({ waitUntil: "domcontentloaded" }); await page.waitForFunction(() => !!window.__MINI_SHELL__?.paletteDispatch, null, { timeout: 20000 }); await page.waitForTimeout(1800);
     for (const m of ["rows", "none", "fail", "slow"]) {
