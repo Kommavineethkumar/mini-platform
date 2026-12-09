@@ -482,6 +482,16 @@ body { overscroll-behavior: none; }
 .shell[data-tint="orange"], .shell:has(> .sidebar[data-tint="orange"]) { --shell-tint: rgba(255, 149, 0, .14); }
 .shell[data-tint="green"], .shell:has(> .sidebar[data-tint="green"]) { --shell-tint: rgba(52, 199, 89, .13); }
 .shell[data-tint="blue"], .shell:has(> .sidebar[data-tint="blue"]) { --shell-tint: rgba(10, 132, 255, .13); }
+/* A wash darkens a light surface and lightens a dark one, so whatever is drawn on it loses contrast, and the two greys have the
+   least to spare (a pack's faint may sit right at 4.5:1). Where the wash is drawn the greys are these two: stepped toward the ink
+   by what the strongest wash costs (more in the dark, where a wash costs more), so secondary text and marks read as they did.
+   The agent's ink steps with them: it is drawn on the agent's own tint, which a wash dulls further. With no colour picked all
+   three are as they are. */
+.shell { --muted-washed: var(--muted); --faint-washed: var(--faint); --agent-ink-washed: var(--agent-ink); }
+.shell:is([data-tint="orange"], [data-tint="green"], [data-tint="blue"]) { --muted-washed: color-mix(in srgb, var(--muted) 86%, var(--ink)); --faint-washed: color-mix(in srgb, var(--faint) 80%, var(--ink)); --agent-ink-washed: color-mix(in srgb, var(--agent-ink) 88%, var(--ink)); }
+.dark .shell:is([data-tint="orange"], [data-tint="green"], [data-tint="blue"]) { --muted-washed: color-mix(in srgb, var(--muted) 80%, var(--ink)); --faint-washed: color-mix(in srgb, var(--faint) 72%, var(--ink)); }
+/* Mini's own sidebar and top band sit on the washed plane. */
+.shell > :is(.sidebar, .topband) { --muted: var(--muted-washed); --faint: var(--faint-washed); --agent-ink: var(--agent-ink-washed); }
 .shell:not(.nosb):not([data-skin="immersive"]) .main { border-radius: var(--stage-r) 0 0 0; }
 .shell[data-stage="full-skin"] .main { border-radius: 0; box-shadow: none; }
 

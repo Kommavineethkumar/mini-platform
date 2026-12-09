@@ -243,7 +243,7 @@
 }
 
 /* Sidebar colour (Appearance): the shell's tint (styles.css --shell-tint) washes this frame's own page, not the whole window. */
-:root[data-frame="leaf"] .leaf { background-image: linear-gradient(var(--shell-tint), var(--shell-tint)); }
+:root[data-frame="leaf"] .leaf { background-image: linear-gradient(var(--shell-tint), var(--shell-tint)); --muted: var(--muted-washed); --faint: var(--faint-washed); }
 
 /* The open drawer lies over the page: a soft edge shadow so the page behind it reads as behind, not as a second column. */
 @media (max-width: 720px) {

@@ -41,3 +41,11 @@ export function frameSupports(frame: PackFrame, option: SidebarOption): boolean 
 export function frameOptionNote(frame: PackFrame): string | undefined {
   return FRAME_SIDEBAR_OPTIONS[frame]?.note;
 }
+
+/** Mini's own look draws the top bar, with the island in it. A pack's frame draws its own chrome and has neither. */
+export function frameHasTopBar(frame: PackFrame): boolean {
+  return frame === "classic";
+}
+
+/** The sentence shown in place of the top bar's options in a frame that has no top bar. */
+export const NO_TOP_BAR_NOTE = "This theme has no top bar; the island shows in the Classic look.";

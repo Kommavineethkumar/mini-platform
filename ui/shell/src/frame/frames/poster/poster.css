@@ -141,10 +141,11 @@
 :root[data-frame="poster"] .po-blk:is([data-working], [data-new])::after { animation: po-blink 1s steps(1) infinite; }
 :root[data-frame="poster"] .po-upd { position: absolute; top: 0; right: 0; }
 
-:root[data-frame="poster"] .po-foot { display: grid; grid-template-columns: repeat(3, auto); justify-content: space-between; gap: 0; padding: var(--sp-3) 0; border-top: 4px solid var(--k); }
+:root[data-frame="poster"] .po-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0; padding: var(--sp-3) 0; border-top: 4px solid var(--k); }
 /* the person spans the row; the three keys (Search, Inbox, Layout) share the next as one group, edge to edge, so they cost the
-   lists one row and none sits alone (Layout used to wrap onto a row of its own) */
-:root[data-frame="poster"] .po-foot .po-me { grid-column: 1 / -1; }
+   lists one row. They wrap only when they cannot fit (Text size Larger in the 240px rail), where the row used to run 12px
+   past the rail's edge and over the page beside it */
+:root[data-frame="poster"] .po-foot .po-me { flex: 0 0 100%; min-width: 0; }
 :root[data-frame="poster"] .po-field :is(.po-me, .po-key, .po-inbox) {
   display: flex; align-items: center; gap: var(--sp-25); height: 40px; padding: 0 var(--sp-1); text-align: left;
   font-size: calc(13px * var(--text-scale, 1)); font-weight: var(--fw-bold); white-space: nowrap;

@@ -18,7 +18,7 @@ import { Loading } from "../common/ui";
 import { Setting, SettingGroup, SectionHead } from "./SettingsUi";
 import { AutoLookSettings } from "../../frame/AutoLookSettings";
 import { AppLooksSettings } from "./AppLooks";
-import { frameOptionNote, frameSupports, type SidebarOption } from "../../frame/frames/capabilities";
+import { frameHasTopBar, frameOptionNote, frameSupports, NO_TOP_BAR_NOTE, type SidebarOption } from "../../frame/frames/capabilities";
 import { packById, themePackPref } from "../../state/themePack";
 
 export function Appearance(props: PageProps) {
@@ -28,6 +28,8 @@ export function Appearance(props: PageProps) {
   const frame = packById(themePackPref.value)?.frame ?? "classic";
   const can = (o: SidebarOption) => frameSupports(frame, o);
   const sidebarNote = frameOptionNote(frame);
+  // The island lives in Mini's own top bar; a frame without one says so instead of offering it (D-08).
+  const topBar = frameHasTopBar(frame);
   // The applied preference, live: a choice saved on another device arrives through `settings.changed`, and "system" shows what the OS asks for.
   const [osReduced, setOsReduced] = useState(() => reducedMotion());
   useEffect(() => {
@@ -86,9 +88,9 @@ export function Appearance(props: PageProps) {
         <Setting id="detached-sidebar" title="Detached window sidebar" sub="What a detached window's sidebar shows."
           control={<Segmented<DetachedSidebarScope> label="Detached window sidebar" value={detachedSidebarScope.value} onChange={setDetachedSidebarScope} items={[{ value: "app", label: "Current app only" }, { value: "workspace", label: "Full workspace" }]} />} />
       </SettingGroup>
-      <SettingGroup title="Top bar">
-        <Setting id="island" title="Top-bar island" sub={island.text}
-          control={<Button onClick={() => props.navigate("library", { tab: island.kind === "island" ? "installed" : "apps", sub: "" })}>{island.kind === "island" ? "Manage" : "Get Island"}</Button>} />
+      <SettingGroup title="Top bar" id={topBar ? undefined : "island"} sub={topBar ? undefined : NO_TOP_BAR_NOTE}>
+        {topBar && <Setting id="island" title="Top-bar island" sub={island.text}
+          control={<Button onClick={() => props.navigate("library", { tab: island.kind === "island" ? "installed" : "apps", sub: "" })}>{island.kind === "island" ? "Manage" : "Get Island"}</Button>} />}
       </SettingGroup>
       <ErrorNote error={cs.error} />
     </>
