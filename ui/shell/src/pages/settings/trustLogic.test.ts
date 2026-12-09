@@ -416,4 +416,11 @@ describe("guests (TRUST-HOST.md Part 5)", () => {
     expect(none["Recent IDs"]).toBeUndefined();
     expect(Object.fromEntries(detailRows(one(), NOW))["Agent IDs"]).toBeUndefined();
   });
+  it("names the server of each Agent ID on a line over every MCP server", () => {
+    const agentIds = { server: "tickets and docs", servers: ["tickets", "docs"], count24h: 2, lastIssuedAt: NOW - 60_000,
+      recent: [{ agent: "agent/dev.mini.agent", server: "docs", workspace: "local:ws_work", at: NOW - 60_000 }, { agent: "agent/dev.mini.agent", server: "tickets", at: NOW - 3 * 60_000 }] };
+    const rows = Object.fromEntries(detailRows(one({ action: "mcp.*", agentIds }), NOW));
+    expect(rows["Agent IDs"]).toBe("2 for tickets and docs in the last 24 hours, the last 1 min ago");
+    expect(rows["Recent IDs"]).toBe("agent/dev.mini.agent 1 min ago for docs in local:ws_work; agent/dev.mini.agent 3 min ago for tickets");
+  });
 });
