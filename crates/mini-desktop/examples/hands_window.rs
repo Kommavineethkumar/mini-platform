@@ -277,7 +277,14 @@ async fn save_capture(
 /// One pixel of a saved picture, read with ImageMagick: (r, g, b).
 fn pixel(file: &str, x: u32, y: u32) -> Option<(u8, u8, u8)> {
     let out = std::process::Command::new("convert")
-        .args([file, "-crop", &format!("1x1+{x}+{y}"), "-depth", "8", "txt:-"])
+        .args([
+            file,
+            "-crop",
+            &format!("1x1+{x}+{y}"),
+            "-depth",
+            "8",
+            "txt:-",
+        ])
         .output()
         .ok()?;
     let text = String::from_utf8_lossy(&out.stdout);
@@ -539,34 +546,77 @@ async fn drive(ready: Ready, out: PathBuf) {
 
         // Ask from where it asked, the engine anchor: armed, a real press on the Checkout button is what the engine names
         // for a request from the page's own origin, outlined in its own layer; the other origin's request is its frame.
-        step!("anchor arm", call(&ready, "anchor", json!({"id": id, "arm": true})).await);
+        step!(
+            "anchor arm",
+            call(&ready, "anchor", json!({"id": id, "arm": true})).await
+        );
         let _ = press_at(320.0, 200.0);
         tokio::time::sleep(Duration::from_millis(300)).await;
         let own = ready.host_url.trim_end_matches('/').to_string();
         let other = own.replace("127.0.0.1", "localhost");
         step!(
             "anchor: the pressed control",
-            call(&ready, "anchor", json!({"id": id, "origin": own, "pressedWithin": 1500, "draw": true, "key": "r1"})).await.and_then(|v| {
-                if v["kind"] == "element" && v["name"] == "Checkout" { Ok(v) } else { Err(format!("named {v}")) }
+            call(
+                &ready,
+                "anchor",
+                json!({"id": id, "origin": own, "pressedWithin": 1500, "draw": true, "key": "r1"})
+            )
+            .await
+            .and_then(|v| {
+                if v["kind"] == "element" && v["name"] == "Checkout" {
+                    Ok(v)
+                } else {
+                    Err(format!("named {v}"))
+                }
             })
         );
         tokio::time::sleep(Duration::from_millis(200)).await;
-        step!("anchor outline", save_capture(&ready, &id, &out, "7-anchor.png").await);
+        step!(
+            "anchor outline",
+            save_capture(&ready, &id, &out, "7-anchor.png").await
+        );
         step!(
             "anchor: an old request names no control",
-            call(&ready, "anchor", json!({"id": id, "origin": own, "pressedWithin": 0})).await.and_then(|v| {
-                if v["kind"] == "none" && v["armed"] == true { Ok(v) } else { Err(format!("named {v}")) }
+            call(
+                &ready,
+                "anchor",
+                json!({"id": id, "origin": own, "pressedWithin": 0})
+            )
+            .await
+            .and_then(|v| {
+                if v["kind"] == "none" && v["armed"] == true {
+                    Ok(v)
+                } else {
+                    Err(format!("named {v}"))
+                }
             })
         );
         step!(
             "anchor: the other origin's frame",
-            call(&ready, "anchor", json!({"id": id, "origin": other})).await.and_then(|v| {
-                if v["kind"] == "frame" { Ok(v) } else { Err(format!("found {v}")) }
-            })
+            call(&ready, "anchor", json!({"id": id, "origin": other}))
+                .await
+                .and_then(|v| {
+                    if v["kind"] == "frame" {
+                        Ok(v)
+                    } else {
+                        Err(format!("found {v}"))
+                    }
+                })
         );
-        step!("anchor clear", call(&ready, "anchor", json!({"id": id, "clear": true, "key": "r1"})).await);
+        step!(
+            "anchor clear",
+            call(
+                &ready,
+                "anchor",
+                json!({"id": id, "clear": true, "key": "r1"})
+            )
+            .await
+        );
         tokio::time::sleep(Duration::from_millis(200)).await;
-        step!("anchor cleared", save_capture(&ready, &id, &out, "8-anchor-cleared.png").await);
+        step!(
+            "anchor cleared",
+            save_capture(&ready, &id, &out, "8-anchor-cleared.png").await
+        );
     }
 
     println!("HANDS pictures in {}", out.display());
