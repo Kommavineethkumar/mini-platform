@@ -40,7 +40,9 @@ export function Omnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside
   const [focused, setFocused] = useState(false);
   const [text, setText] = useState("");
   const [edited, setEdited] = useState(false);
-  const [sel, setSel] = useState(0);
+  const [sel, renderSelection] = useState(0);
+  const selection = useRef(0);
+  const setSel = (index: number) => { selection.current = index; renderSelection(index); };
   const moved = useRef(false);
   const committed = useRef(false);
   const url = tab?.url ?? "";
@@ -117,17 +119,17 @@ export function Omnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside
 
   const onKey = (e: KeyboardEvent) => {
     if (e.isComposing || e.keyCode === 229) return;
-    if (e.key === "ArrowDown") { e.preventDefault(); moved.current = true; setSel((i) => (rows.length ? (i + 1) % rows.length : 0)); }
-    else if (e.key === "ArrowUp") { e.preventDefault(); moved.current = true; setSel((i) => (rows.length ? (i - 1 + rows.length) % rows.length : 0)); }
+    if (e.key === "ArrowDown") { e.preventDefault(); moved.current = true; setSel(rows.length ? (selection.current + 1) % rows.length : 0); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); moved.current = true; setSel(rows.length ? (selection.current - 1 + rows.length) % rows.length : 0); }
     else if (e.key === "Tab" && open && !e.shiftKey) {
       const now = rowsNow();
-      const c = completion(text, now[sel] ?? now[0]);
+      const c = completion(text, now[selection.current] ?? now[0]);
       if (c) { e.preventDefault(); setText(c); setEdited(true); }
     } else if (e.key === "Enter") {
       e.preventDefault();
       const value = input.current?.value ?? text;
       const liveRows = value === text ? rowsNow() : listFor(value);
-      const pick = enterPick(value, liveRows, sel, moved.current && query === value, settings.value.searchEngine);
+      const pick = enterPick(value, liveRows, selection.current, moved.current && query === value, settings.value.searchEngine);
       commit(value, pick, { alt: e.altKey, meta: e.metaKey || e.ctrlKey });
     } else if (e.key === "Escape") {
       if (open) { setEdited(false); } else { input.current?.blur(); }
