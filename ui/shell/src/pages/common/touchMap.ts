@@ -107,7 +107,10 @@ export function touchAreas(lines: readonly TouchLine[]): TouchArea[] {
 }
 
 /** The words a screen reader hears for a tile after its name and sentence. */
-export function tileStatus(t: TouchTile, mode: "review" | "installed"): string {
+/** Where a map is shown: an install or update review, one installed app's page, or every installed app at once. */
+export type MapMode = "review" | "installed" | "across";
+
+export function tileStatus(t: TouchTile, mode: MapMode): string {
   if (t.state === "dim") return t.dropped ? "Out of reach. This version no longer asks for it." : "Out of reach.";
   const parts: string[] = [];
   if (t.state === "off") parts.push("Off: it will not get this.");
@@ -118,6 +121,7 @@ export function tileStatus(t: TouchTile, mode: "review" | "installed"): string {
   if (t.autoGranted) parts.push("Automatic.");
   if (t.reason) parts.push(`Why: ${t.reason.replace(/[.\s]+$/, "")}.`);
   if (mode === "installed" && t.state === "lit") parts.push("Press to revoke.");
+  if (mode === "across" && t.state === "lit") parts.push("Press to see which apps can reach it.");
   return parts.join(" ");
 }
 
@@ -324,9 +328,9 @@ const sentenceEnd = (s: string): string => `${s.trim().replace(/[.\s]+$/, "")}.`
  * constraints) and the manifest's reason. `who` is the app's name ("It" without one). A review says what it could do,
  * an installed app what it can do. Tiles switched off in the review and tiles out of reach have no line.
  */
-export function plainWords(areas: readonly TouchArea[], mode: "review" | "installed", who?: string): PlainLine[] {
+export function plainWords(areas: readonly TouchArea[], mode: MapMode, who?: string, subjectOf?: (id: string) => string | undefined): PlainLine[] {
   const subject = who?.trim() || "It";
-  const verb = mode === "installed" ? "can" : "could";
+  const verb = mode === "review" ? "could" : "can";
   const out: PlainLine[] = [];
   for (const t of areas.flatMap((a) => a.tiles)) {
     if (t.state !== "lit") continue;
@@ -340,7 +344,7 @@ export function plainWords(areas: readonly TouchArea[], mode: "review" | "instal
     const same = reason && sentenceEnd(reason).toLowerCase() === sentenceEnd(t.info.sentence).toLowerCase();
     out.push({
       id: t.id,
-      text: `${subject} ${verb} ${lowerFirst(sentenceEnd(t.info.sentence))}`,
+      text: `${subjectOf?.(t.id) || subject} ${verb} ${lowerFirst(sentenceEnd(t.info.sentence))}`,
       reason: reason && !same ? sentenceEnd(reason) : undefined,
       notes, amber: t.amber, isNew: t.isNew,
     });
@@ -451,4 +455,92 @@ export function useSummary(areas: readonly TouchArea[], use: AgentUse, since: Re
   if (fresh.length) sentences.push(`${andList(fresh)} ${fresh.length === 1 ? "was" : "were"} allowed recently and no agent has used ${fresh.length === 1 ? "it" : "them"} yet.`);
   sentences.push(`Mini records what agents do, not what ${name} does on its own, so check before you revoke.`);
   return { used, quiet, fresh, sentences };
+}
+
+// ---------------------------------------------------------------- across your apps (round twenty-one)
+
+/** One installed app as the across map reads it: its id, name and what its manifest asks for. */
+export interface AcrossApp { id: string; name: string; asked: readonly CapabilityRequest[] }
+
+/**
+ * How an app came to hold a capability, from its grants: `install` the install or update review, `request` an "always
+ * allow" the person gave when it asked, `dev` a linked dev folder, `auto` the host allows it without asking (no grant).
+ */
+export type HoldHow = "install" | "request" | "dev" | "auto" | "other";
+
+/** One app that can reach one capability now. `grants`: what a press on its Revoke takes (none for `auto`). */
+export interface Holder<G = Grant> { appId: string; name: string; how: HoldHow; since?: number; grants: G[] }
+
+/** One capability across every installed app: who holds it, and who asked for it and does not hold it now. */
+export interface AcrossCap<G = Grant> { id: string; holders: Holder<G>[]; refused: { appId: string; name: string }[] }
+
+export interface Across<G = Grant> { lines: TouchLine[]; byCap: Record<string, AcrossCap<G>>; apps: number }
+
+const howOf = (gs: readonly Pick<Grant, "grantedBy">[]): HoldHow => {
+  const by = new Set(gs.map((g) => g.grantedBy));
+  if (by.has("user")) return "install";
+  if (by.has("request")) return "request";
+  if (by.has("dev")) return "dev";
+  return "other";
+};
+
+/**
+ * Every installed app on one map: a tile is lit when at least one app can reach it now (a held grant, or one the host
+ * allows without asking), and says which. It reads the same lines as each app's own Library map (`heldLines`), so the
+ * two never disagree. Grants of apps not in the list (another context) are left out. It only reads: nothing is granted.
+ */
+export function acrossApps<G extends Pick<Grant, "id" | "appId" | "capability" | "decision" | "constraints" | "grantedBy" | "createdAt">>(apps: readonly AcrossApp[], grants: readonly G[]): Across<G> {
+  const byCap: Record<string, AcrossCap<G>> = {};
+  const cap = (id: string) => (byCap[id] ??= { id, holders: [], refused: [] });
+  for (const a of apps) {
+    const own = grants.filter((g) => g.appId === a.id);
+    const held = new Set<string>();
+    for (const l of heldLines(a.asked, own)) {
+      if (l.id === "shell.sidebar") continue;
+      held.add(l.id);
+      const gs = grantsToRevoke(own, l.id);
+      const since = gs.reduce<number | undefined>((m, g) => (typeof g.createdAt === "number" && (m === undefined || g.createdAt < m) ? g.createdAt : m), undefined);
+      cap(l.id).holders.push({ appId: a.id, name: a.name, how: l.autoGranted ? "auto" : howOf(gs), since, grants: gs });
+    }
+    for (const c of a.asked) {
+      if (held.has(c.id) || c.id === "shell.sidebar") continue;
+      const r = cap(c.id).refused;
+      if (!r.some((x) => x.appId === a.id)) r.push({ appId: a.id, name: a.name });
+    }
+  }
+  const byName = (x: { name: string }, y: { name: string }) => x.name.localeCompare(y.name);
+  for (const c of Object.values(byCap)) { c.holders.sort(byName); c.refused.sort(byName); }
+  const lines: TouchLine[] = Object.values(byCap).filter((c) => c.holders.length > 0)
+    .map((c) => ({ id: c.id, on: true, autoGranted: c.holders.every((h) => h.how === "auto") || undefined }));
+  return { lines, byCap, apps: apps.length };
+}
+
+/** Who can reach a tile, for the tile's own line: "Notes", "Notes and Voice", "Notes, Voice and 2 more". */
+export function holdersText(names: readonly string[]): string {
+  if (names.length <= 3) return andList(names);
+  return `${names.slice(0, 2).join(", ")} and ${names.length - 2} more`;
+}
+
+/** The across map's summary: how many apps reach how many areas, and which of those areas are sensitive. */
+export function acrossSummary(areas: readonly TouchArea[], apps: number): string[] {
+  const lit = areas.flatMap((a) => a.tiles).filter((t) => t.state === "lit");
+  if (!apps) return ["No apps are installed here."];
+  if (!lit.length) return [`Your ${apps === 1 ? "app reaches" : `${apps} apps reach`} nothing outside ${apps === 1 ? "itself" : "themselves"}.`];
+  const out = [`Your ${apps === 1 ? "app" : `${apps} apps`} can reach ${lit.length} ${lit.length === 1 ? "area" : "areas"} of Mini and this computer.`];
+  const amber = lit.filter((t) => t.amber).map((t) => inSentence(t.name));
+  if (amber.length) out.push(`${amber.length === 1 ? "One is" : `${amber.length} are`} sensitive: ${andList(amber)}.`);
+  return out;
+}
+
+/** How a holder came to reach the capability, in words for its row. */
+export function holdText(h: Pick<Holder<unknown>, "how" | "since">, now = Date.now()): string {
+  const d = h.since !== undefined ? dayHeading(h.since, now) : "";
+  const when = d ? `, ${d === "Today" || d === "Yesterday" ? d.toLowerCase() : d}` : "";
+  switch (h.how) {
+    case "auto": return "Automatic. Mini allows this without asking, so there is nothing to revoke.";
+    case "install": return `Allowed when you installed it${when}.`;
+    case "request": return `Always allowed when it asked${when}.`;
+    case "dev": return `Allowed for a linked development folder${when}.`;
+    default: return `Allowed${when}.`;
+  }
 }

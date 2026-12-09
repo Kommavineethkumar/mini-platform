@@ -79,6 +79,7 @@ pub mod state;
 pub mod surfaces; // AK7: the person's surface picker, status data, surface tokens
 pub mod guest; // Trust: guests, external agents over MCP (TRUST-HOST.md Part 5)
 pub mod trust; // Trust ledger: read model, revoke and restore (TRUST-HOST.md)
+pub mod stain_stats; // Trust: Labs "Stain" health check, counts and vouch speeds kept on this device
 pub mod leash; // Trust: earned leash, proposals on top of the ledger (TRUST-SPEC.md 6.12)
 pub mod trust_model; // Trust: kind, risk and how long a yes lasts
 pub mod sysread; // AK7b: `system.read`

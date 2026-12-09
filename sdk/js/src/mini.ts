@@ -169,7 +169,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
   let env: MiniEnv | null = envOverride && envOverride.bridge && envOverride.fetch ? (envOverride as MiniEnv) : null;
   const getEnv = (): MiniEnv => (env ??= { ...defaultEnv(), ...envOverride } as MiniEnv);
   /** Living seams: `mini.seam`, and the drops the SDK reports by itself (`watchDrops`, installed with the handshake). */
-  const seam = makeSeam((payload) => bridge?.post("seam.crossed", payload), Date.now, () => getEnv().document);
+  const seam = makeSeam((payload) => bridge?.post("seam.crossed", payload), Date.now, () => getEnv().document, (payload) => bridge?.post("seam.changed", payload));
 
   let bridge: Bridge | null = null;
   let client: HostClient | null = null;
@@ -612,7 +612,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       // The Lasso panel (docs/superpowers/specs/2026-11-26-lasso-design.md) needs to know what is selected in any app frame.
       if (!opts.standalone && e.document?.defaultView && !stopSelection) stopSelection = installSelection(bridge, e.document);
       // Living seams: the shell needs to know when this frame copies or starts a drag, to tell a paste from another pane from one from outside Mini.
-      if (!opts.standalone && e.document?.defaultView && !stopSeamLift) stopSeamLift = installSeamLift(bridge, e.document, () => seam.placeNow());
+      if (!opts.standalone && e.document?.defaultView && !stopSeamLift) stopSeamLift = installSeamLift(bridge, e.document, () => seam.placeNow(), (how) => seam.sourceNow(how));
       // Living seams: a drop the app takes is reported by kind (drags between panes), unless the app's own `mini.seam.watch` decides.
       if (!opts.standalone && e.document?.defaultView && !stopSeamDrops) stopSeamDrops = seam.watchDrops(e.document);
       // The shell's global shortcuts (⌘K and friends) still work while keyboard focus is in this frame.

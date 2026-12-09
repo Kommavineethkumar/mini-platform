@@ -90,7 +90,7 @@ describe("Labs: Crew", () => {
     expect(members[1]!.style.getPropertyValue("--c")).toBe(crew.querySelectorAll<HTMLElement>(".crew-plan li")[1]!.style.getPropertyValue("--c"));
     expect(crew.querySelector(".crew-summary")!.textContent).toContain("1 of 3 returned");
     expect(crew.querySelector(".crew-summary")!.textContent).toContain("The lead merges what the sub-agents return.");
-    expect(crew.querySelector(".crew-note")!.textContent).toBe("Applies to the next split");
+    expect(crew.querySelector(".crew-note")?.textContent).toBe("Applies to the next run");
     expect([...crew.querySelectorAll("button")].some((b) => b.textContent === "Stop")).toBe(true);
   });
 

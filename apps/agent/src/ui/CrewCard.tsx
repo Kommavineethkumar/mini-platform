@@ -1,7 +1,7 @@
 // Labs: Crew. A `delegate_parallel` step shown as one lead and its crew: the lead's plan (one coloured line per
 // sub-agent), rails down to a live card per sub-agent, rails back up into the summary the lead writes from what they
 // returned, and what running them at once cost and saved. The person picks how many run at once from the card; that
-// choice is the app setting `crewConcurrency` and takes effect on the next split. With the lab off this is never shown.
+// choice is the app setting `crewConcurrency` and takes effect on the next run (a run reads it as it starts). With the lab off this is never shown.
 import { Icon, LinkButton, Pill, Spinner } from "@mini/kit";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import {
@@ -125,7 +125,7 @@ export function CrewCard({ step, c }: { step: Step; c?: Controller }) {
             <button key={n} type="button" aria-pressed={n === chosen} aria-label={`Run ${n} at once`} class={n === chosen ? "on" : ""} disabled={!c || saving} onClick={() => void choose(n)}>{n}</button>
           ))}
         </fieldset>
-        {live && <span class="muted crew-note">Applies to the next split</span>}
+        {live && <span class="muted crew-note">Applies to the next run</span>}
         <span style={{ flex: 1 }} />
         {live && lead && c && <LinkButton onClick={() => void c.requestStop(lead.id)}>Stop</LinkButton>}
       </div>

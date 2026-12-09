@@ -42,7 +42,7 @@ import type { ChatForget } from "../core/memory/engine";
 import { lazyMemoryEngine, type LazyMemoryEngine } from "../core/memory/lazy";
 import { cleanRoom, roomFields, roomOfContext, type RoomTag } from "../core/memory/rooms";
 import { MAX_DETAIL, MAX_TEXT } from "../core/memory/limits";
-import { admittedFrom, bringKeptAcross, movedWords, sendBack, undoSendBack, type Moved } from "../core/customs-results";
+import { admittedFrom, bringKeptAcross, movedTotal, movedWords, sendBack, undoSendBack, type Moved } from "../core/customs-results";
 import { MAX_CUSTOMS_NOTE, type CustomsStop, cleanCustomsNote, cleanStop, crossingAskedText, crossingDoneText, crossingQuestion, crossingRefusedText } from "../core/memory/customs";
 import { copyText } from "./copy";
 import type { MemoryContext, MemoryType, SaveResult, ScopeKind } from "../core/memory/types";
@@ -73,10 +73,12 @@ import type { ChangeSetActionResult, ChangeSetDeps } from "./changeSetActions";
 import type { Address, GitDiff, GitStatus } from "@mini/types";
 import { reviewRequest } from "./askBridge";
 import { readOnDisk, worldAt, type DiskRead, type WorldAt, type WorldCache, type WorldCut } from "../core/replay-world";
+import { checkTakeBack, stepTakeBackScope, takeBackStep, undoTakeBack, type StepTakeBack } from "../core/replay-step";
+import type { ReapplyResult } from "../core/replay";
 import { forgetRewind, parseReplayLaunch, previewReplay, replayLocked, replayOn, replayStepIn, rewindToMessage, undoRewind, type ReplayHost, type ReplayPreview, type RewindChoice, type RewindOutcome, type UndoOutcome } from "./replayModel";
 import type { ChangeScope } from "./changes";
 import { validBranch, worktreeBranchName, worktreeConversation } from "../core/worktree";
-import { liveWashes, rootRunId, sentRecipients, stainItems, stainOn, takeBackWash, unwashValue, vouchPicked, vouchedForHost, washedForHost, vouchValue, washKey, washValue, type KnownRecipients, type VouchSaid, type WashEntry, type WashRecord } from "../core/stain-wash";
+import { liveWashes, rootRunId, sentRecipients, stainItems, stainOn, takeBackWash, unwashValue, vouchPicked, vouchedForHost, washableBy, washedForHost, vouchValue, washKey, washValue, type KnownRecipients, type VouchSaid, type WashEntry, type WashRecord } from "../core/stain-wash";
 import { forgetStainSent, loadStainPeople, readStainSent, rememberStainSent, stainAddress, stainPeopleKey, stainSentIn, type StainSentEntry } from "./stainKnown";
 import { forgetStainKeptChat, keepRunStain, keptRecords, readStainKept, type StainKeptEntry } from "./stainKept";
 import { UNSENT_EVENT, UnsentStore, bothSignals, broadcastSignal, hostSignal, isEmpty, usable, type Fence, type LostRecord, type Resolve, type UnsentContent } from "./unsent";
@@ -416,7 +418,13 @@ export class Controller {
       void this.publishQueued();
     });
     mini.on("models.changed", () => { void this.loadModels(); });
+    let wakeLater = readSettings(mini.settings).labsWakeLater;
     mini.on("settings", (v) => {
+      // Labs: Wake me later turned on or off: the wake-ups the bots set join or leave the host's schedules now, not at the next run.
+      if (readSettings(v).labsWakeLater !== wakeLater) {
+        wakeLater = readSettings(v).labsWakeLater;
+        void registerBotSchedules(this.mini);
+      }
       // A higher limit starts runs that were waiting; a new default mode only applies to the next chat.
       this.slots.pump();
       this.set({ slots: { limit: this.slots.limit, running: this.slots.running, queued: this.slots.queued } });
@@ -2930,7 +2938,12 @@ export class Controller {
   }
 
   async editMemory(id: string, text: string): Promise<boolean> {
-    return this.afterMemory(await this.memory.edit(id, text, this.memoryContext()), text);
+    try {
+      return await this.afterMemory(await this.memory.edit(id, text, this.memoryContext()), text);
+    } catch (e) {
+      this.set({ memory: { ...this.state.memory, error: errMessage(e) } });
+      return false;
+    }
   }
 
   async pinMemory(id: string, on: boolean) {
@@ -2939,9 +2952,13 @@ export class Controller {
   }
 
   async forgetMemory(id: string) {
-    await this.memory.remove(id, this.memoryContext());
-    await this.loadMemory();
-    this.set({ memory: { ...this.state.memory, undo: undefined } });
+    try {
+      await this.memory.remove(id, this.memoryContext());
+      await this.loadMemory();
+      this.set({ memory: { ...this.state.memory, undo: undefined } });
+    } catch (e) {
+      this.set({ memory: { ...this.state.memory, error: errMessage(e) } });
+    }
   }
 
   /**
@@ -3094,7 +3111,7 @@ export class Controller {
     const r = await this.changeKept(run.conversationId, (hs) => bringKeptAcross(hs, stop.room, room, Date.now()));
     if (r === "busy") return fail("Wait until this chat's run ends, then bring them across.");
     if (typeof r === "string") return fail(r);
-    const n = r.results + r.replies;
+    const n = movedTotal(r);
     const where = room.name ? `into ${room.name}` : "into this room";
     say("brought", n === 0 ? "Already in this room." : `Brought ${movedWords(r)} ${where}. The next run here reads ${n === 1 ? "it" : "them"}.`);
     return { status: n ? "saved" : "duplicate" };
@@ -3114,11 +3131,11 @@ export class Controller {
           return false;
         }
         moved = change([c.history, ...(c.branches ?? []).map((b) => b.history)]);
-        return moved.results + moved.replies > 0 ? undefined : false;
+        return movedTotal(moved) > 0 ? undefined : false;
       });
       if (busy) return "busy";
       if (!saved) return "This chat is no longer kept.";
-      if (moved.results + moved.replies > 0 && this.state.conv?.id === conversationId) this.set({ conv: this.withListFields(saved) });
+      if (movedTotal(moved) > 0 && this.state.conv?.id === conversationId) this.set({ conv: this.withListFields(saved) });
     } catch (e) {
       return errMessage(e);
     }
@@ -3167,7 +3184,7 @@ export class Controller {
     const r = await this.changeKept(k.run.conversationId, (hs) => sendBack(hs, k.stop.room, k.room.id, at));
     if (r === "busy") return keep("Wait until this chat's run ends, then send them back.");
     if (typeof r === "string") return keep(r);
-    const n = r.results + r.replies;
+    const n = movedTotal(r);
     const to = k.stop.roomName ?? "their own room";
     if (n === 0) {
       say("sent", `Nothing here was brought from ${to}.`);
@@ -3193,7 +3210,7 @@ export class Controller {
       say("sent", r, back);
       return { status: "refused", code: "invalid", reason: r };
     }
-    const n = r.results + r.replies;
+    const n = movedTotal(r);
     say("brought", n ? `Undone. The next run here reads ${n === 1 ? "it" : "them"} again.` : "Already in this room.");
     return { status: n ? "saved" : "duplicate" };
   }
@@ -3204,8 +3221,9 @@ export class Controller {
    * What the person already trusts, for the run a step belongs to: their own words (the message that started the lead run,
    * only when they typed it here: not a mail's or a task's chat, not a worker's run), the addresses they allowed a send to
    * before in this chat (`sentRecipients`) and, kept on this device, in other chats of this workspace, and in a team
-   * workspace their own address and the workspace's members as their portal lists them (ui/stainKnown.ts). Mini has no
-   * contact book the Agent can read, so contacts stay empty.
+   * workspace their own address and the workspace's members as their portal lists them (ui/stainKnown.ts), and any marked
+   * address of a waiting stained step the host said is their own (`askHostOwn`). Mini has no contact book the Agent can
+   * read, so contacts stay empty.
    */
   stainKnown(runId: string): KnownRecipients {
     const runs = this.state.runs;
@@ -3220,13 +3238,51 @@ export class Controller {
     const kept = stainSentIn(this.stainSentList(), ws).map((e) => e.address).filter((a) => !sent.includes(a));
     // People are read for the workspace this view is in; a run of another workspace gets none of them.
     const people = ws === here ? this.stainPeopleNow() : undefined;
-    return {
+    // The host's answers on the person's own addresses, for this run (asked below, memory only).
+    const confirmed = this.state.stainOwn?.[root.id] ?? [];
+    const own = [...(people?.own ?? []), ...confirmed.filter((a) => !people?.own.includes(a))];
+    const known: KnownRecipients = {
       ...(personal && root.prompt ? { typed: root.prompt } : {}),
       sent,
       ...(kept.length ? { sentBefore: kept } : {}),
-      ...(people?.own.length ? { own: people.own } : {}),
+      ...(own.length ? { own } : {}),
       ...(people?.members.length ? { members: people.members, ...(this.state.workspaceName ? { membersOf: this.state.workspaceName } : {}) } : {}),
     };
+    this.askHostOwn(runId, root.id, known);
+    return known;
+  }
+
+  /** The values already asked about with `actions.invoke/own`, by request and value: each is asked once. */
+  private stainOwnAsked = new Set<string>();
+
+  /**
+   * Stain (labs): ask the host whether a marked address is the person's own (`actions.invoke/own`), so they can wash their
+   * own address where no portal lists it (a personal workspace). Only for a step of the run that waits on the host's stained
+   * request, only for an address the run's known lists don't already make washable, once per value of a step. The host
+   * answers only about an address the call itself carries and never lists the person's addresses. A yes is kept for the lead
+   * run, in memory only; a no or a failure keeps nothing.
+   */
+  private askHostOwn(runId: string, rootId: string, known: KnownRecipients): void {
+    if (!stainOn(this.mini.settings) || this.disposed) return;
+    for (const step of this.state.runs[runId]?.steps ?? []) {
+      if (!step.stain || !step.request || step.status !== "waiting") continue;
+      const request = step.request;
+      for (const item of stainItems(step.stain)) {
+        const value = stainAddress(item.value);
+        if (!value || washableBy(item.value, known)) continue;
+        const asked = `${request}\n${value}`;
+        if (this.stainOwnAsked.has(asked)) continue;
+        this.stainOwnAsked.add(asked);
+        void this.mini
+          .cap("actions.invoke", "own", { request, value })
+          .then((r) => {
+            if (this.disposed || (r as { own?: unknown } | undefined)?.own !== true) return;
+            const have = this.state.stainOwn?.[rootId] ?? [];
+            if (!have.includes(value)) this.set({ stainOwn: { ...this.state.stainOwn, [rootId]: [...have, value] } });
+          })
+          .catch(() => undefined);
+      }
+    }
   }
 
   /** How long the person's own address and their workspace's members are used before they are read again. */
@@ -4300,6 +4356,37 @@ export class Controller {
     const p = this.platform;
     const store = p.store;
     return readOnDisk({ invoke: p.invoke.bind(p), ...(typeof p.listTools === "function" ? { listTools: p.listTools.bind(p) } : {}), store: { get: store.get.bind(store) } }, conv, label, cache ? { cache } : {});
+  }
+
+  /**
+   * Replay's "Take back this step", checked first: which of the step's files would go back to how they were just before
+   * it, which a later step changed again (left alone), and what the checked restore would do. Reads only.
+   */
+  async replayStepCheck(conv: Conversation, stepId: string): Promise<{ ok: true; scope: StepTakeBack; plan: RewindFilesResult } | { ok: false; reason: string }> {
+    if (!this.replayEnabled()) return { ok: false, reason: "Replay is off." };
+    const r = stepTakeBackScope(conv, this.state.runs, stepId);
+    if (!r.ok) return r;
+    return { ok: true, scope: r.scope, plan: await checkTakeBack(this.platform, conv, r.scope) };
+  }
+
+  /**
+   * Take back one step's file changes, on the person's press: only the files no later step changed again, each checked
+   * on disk first and left alone if it changed since. The chat and every other step stay as they are.
+   */
+  async replayTakeBackStep(conv: Conversation, stepId: string): Promise<{ ok: true; scope: StepTakeBack; result: RewindFilesResult } | { ok: false; reason: string }> {
+    if (!this.replayEnabled()) return { ok: false, reason: "Replay is off." };
+    if (this.state.conv?.id !== conv.id) return { ok: false, reason: "Open this chat first." };
+    if (replayLocked(this.state)) return { ok: false, reason: "Wait for the run to finish first." };
+    const r = stepTakeBackScope(this.state.conv, this.state.runs, stepId);
+    if (!r.ok) return r;
+    if (!r.scope.files.length) return { ok: false, reason: "Nothing this step changed can go back on its own." };
+    return { ok: true, scope: r.scope, result: await takeBackStep(this.platform, this.state.conv, r.scope) };
+  }
+
+  /** Undo a take-back: the files it put back (`changed`) are written again as the step left them, if still untouched. */
+  async replayUndoStep(conv: Conversation, scope: StepTakeBack, changed: readonly string[]): Promise<ReapplyResult> {
+    if (replayLocked(this.state) || this.state.conv?.id !== conv.id) return { changed: [], skipped: [], errors: ["Wait for the run to finish first."] };
+    return undoTakeBack(this.platform, conv, scope, changed);
   }
 
   /**

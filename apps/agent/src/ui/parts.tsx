@@ -775,5 +775,7 @@ export function ChildJobCards({ run, c }: { run?: Run; c: Controller }) {
 /** A finished reply: as it is, or shortened when the chat is pinched (only inside a ZoomRegion with the lab on). */
 function ZoomedReply({ text }: { text: string }) {
   const plain = useMemo(() => replyForZoom(text), [text]);
+  // A reply whose code cannot be kept word for word stays as written at every level.
+  if (!plain.codeSafe) return <Markdown text={text} />;
   return <Condensed text={plain.text} kind="reply" keep={plain.keep}><Markdown text={text} /></Condensed>;
 }

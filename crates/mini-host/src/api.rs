@@ -136,6 +136,7 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/trust/{id}/renew/preview", post(preview_renew_trust))
         .route("/trust/keep", post(keep_trust))
         .route("/trust/export", get(export_trust))
+        .route("/trust/stain-stats", get(stain_stats))
         .route("/trust/leash/rewound", post(leash_rewound))
         .route("/requests", get(list_requests))
         .route("/requests/{id}", get(get_request))
@@ -1910,6 +1911,13 @@ async fn list_trust(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Jso
 async fn export_trust(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
     c.need_shell()?;
     ok(off_worker(move || Ok(crate::trust::export(&s)?)).await?)
+}
+
+/// `GET /api/v1/trust/stain-stats` (Labs "Stain"): the last 30 days of stained cards on this device, counts and vouch
+/// speeds only: `{ days, stained, allowed, denied, vouched, vouchShare, medianVouchMs, theatre }`. Shell only.
+async fn stain_stats(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    ok(off_worker(move || Ok(crate::stain_stats::summary(&s, mini_contract::now_ms())?)).await?)
 }
 
 /// Renew and keep (TRUST-HOST.md Part 6): only the person, in the shell. A remote (phone) session and a surface token are
