@@ -78,7 +78,18 @@ function SnapshotList({ kind, where, mine }: { kind: KindFilter; where: string; 
   const [openId, setOpenId] = useState<string | null>(s.nav.params.snapshot ?? null);
   const [busy, setBusy] = useState(false);
   const pending = useRef<object>();
-  useLayoutEffect(() => () => { pending.current = undefined; }, []);
+  const deletion = useRef<AbortController>();
+  const mounted = useRef(false);
+  const closeDeleteReview = () => { deletion.current?.abort(); deletion.current = undefined; };
+  const openSnapshot = (id: string | null) => { closeDeleteReview(); setOpenId(id); };
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      pending.current = undefined;
+      closeDeleteReview();
+    };
+  }, []);
   const filter = useMemo(() => ({
     kind: kind || undefined,
     workspace: where.startsWith("ws:") ? where.slice(3) : undefined,
@@ -114,8 +125,25 @@ function SnapshotList({ kind, where, mine }: { kind: KindFilter; where: string; 
     }
   };
   const remove = async (m: SnapshotMeta) => {
-    if (!(await confirmDialog({ title: `Delete “${m.title}”?`, body: "Everyone it was shared with loses access to it. The board, run or note it came from is not changed. This cannot be undone.", confirmLabel: "Delete snapshot" }))) return false;
-    return run({ done: `Deleted “${m.title}”` }, () => api.deleteSnapshot(m.id), async () => { setOlder((x) => x.filter((i) => i.id !== m.id)); if (openId === m.id) setOpenId(null); await res.reload(); });
+    if (!mounted.current || deletion.current || api.getAccount() !== s.account) return false;
+    const review = new AbortController();
+    deletion.current = review;
+    const current = () => !review.signal.aborted && api.getAccount() === s.account;
+    try {
+      if (!(await confirmDialog({ signal: review.signal, title: `Delete “${m.title}”?`, body: "Everyone it was shared with loses access to it. The board, run or note it came from is not changed. This cannot be undone.", confirmLabel: "Delete snapshot" })) || !current()) return false;
+      await api.deleteSnapshot(m.id);
+      if (!current()) return true;
+      setOlder(x => x.filter(i => i.id !== m.id));
+      setOpenId(id => id === m.id ? null : id);
+      await res.reload();
+      if (current()) toast(`Deleted “${m.title}”`, "ok");
+      return true;
+    } catch (e) {
+      if (current()) toast((e as Error).message, "error");
+      return false;
+    } finally {
+      if (deletion.current === review) deletion.current = undefined;
+    }
   };
 
   return (
@@ -127,7 +155,7 @@ function SnapshotList({ kind, where, mine }: { kind: KindFilter; where: string; 
             <ul class="portal-list" aria-label="Shared snapshots">
               {items.map((m) => (
                 <li key={m.id} class="portal-row">
-                  <button type="button" class="portal-rowbtn" onClick={() => setOpenId(m.id)} aria-label={`${m.title}, ${snapshotLabel(m.kind)} shared by ${m.authorName ?? s.nameOf(m.authorId)}`}>
+                  <button type="button" class="portal-rowbtn" onClick={() => openSnapshot(m.id)} aria-label={`${m.title}, ${snapshotLabel(m.kind)} shared by ${m.authorName ?? s.nameOf(m.authorId)}`}>
                     <Tile icon={snapshotIcon(m.kind)} size={28} />
                     <span style={{ flex: 1, minWidth: 0 }}>
                       <span class="ell" style={{ display: "block", fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>{m.title}</span>
@@ -143,7 +171,7 @@ function SnapshotList({ kind, where, mine }: { kind: KindFilter; where: string; 
           </>
         )}
       </Async>
-      {openId && <SnapshotSheet key={JSON.stringify([s.account, org, openId])} id={openId} onOpen={setOpenId} onClose={() => setOpenId(null)} onDelete={remove} />}
+      {openId && <SnapshotSheet key={JSON.stringify([s.account, org, openId])} id={openId} onOpen={openSnapshot} onClose={() => openSnapshot(null)} onDelete={remove} />}
     </>
   );
 }

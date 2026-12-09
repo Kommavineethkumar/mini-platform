@@ -4,6 +4,7 @@ import { useState } from "preact/hooks";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Shared, SnapshotSheet } from "./sections/Shared";
+import { ConfirmHost } from "./kitx";
 import { setAccount } from "./portal";
 import { comparePacketEntries } from "./packetComparison";
 import { packetOf } from "./collab";
@@ -687,4 +688,34 @@ it("keeps older snapshots and pending pages out of a different filter", async ()
   expect(root.textContent).not.toContain("Alpha snapshot");
   expect(root.textContent).not.toContain("Late Alpha page");
   expect(fx.request.mock.calls.filter(call => call[2].includes("before="))).toHaveLength(1);
+});
+
+it("dismisses an old snapshot delete review when the account changes", async () => {
+  const own = { id: "before", title: "First account snapshot", kind: "report", createdAt: 1_760_000_000_000, createdBy: { id: "reader", name: "Reader" } };
+  const next = { ...own, id: "next", title: "Second account snapshot" };
+  fx.request.mockImplementation(async (account: string, method: string) =>
+    method === "GET" ? { snapshots: [account === "reader-account" ? own : next] } : {});
+  const show = () => act(async () => {
+    render(h("div", {}, h(Shared, {}), h(ConfirmHost, {})), root);
+  });
+  const openDelete = async (title: string) => {
+    const label = `Delete ${title}`;
+    await vi.waitFor(() => expect(root.querySelector(`button[aria-label="${label}"]`)).toBeTruthy());
+    await act(() => root.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)?.click());
+    await vi.waitFor(() => expect(button("Delete snapshot")).toBeTruthy());
+  };
+  await show();
+  await openDelete(own.title);
+  const oldConfirm = button("Delete snapshot")!;
+  fx.account = "next-account";
+  setAccount(fx.account);
+  await show();
+  await waitText(next.title);
+  await act(async () => oldConfirm.click());
+  expect(button("Delete snapshot")).toBeUndefined();
+  expect(fx.request.mock.calls.filter(call => call[1] === "DELETE")).toHaveLength(0);
+  await openDelete(next.title);
+  await click("Delete snapshot");
+  expect(fx.request.mock.calls.filter(call => call[1] === "DELETE").map(call => call.slice(0, 3)))
+    .toEqual([["next-account", "DELETE", "/snapshots/next"]]);
 });
