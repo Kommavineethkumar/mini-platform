@@ -224,6 +224,9 @@
 :root[data-frame="tint"] .tint-glyph > * { width: 14px; height: 14px; }
 :root[data-frame="tint"] .tint-lead[data-aside] .tint-glyph { background: var(--tint-press); color: var(--ink2); box-shadow: none; }
 :root[data-frame="tint"] .tint-strip:is(:hover, :focus-within, :has([aria-expanded="true"])) .tint-lead .tint-lb { max-width: 150px; opacity: 1; margin-left: 7px; }
+/* A narrow view (a split, a small window) drops the name, as the mock does (mock.css, @container pane (max-width: 720px)): the strip has
+   no room to spare there, so sliding the name in pushed the nav and the field out from under the pointer. The lead's title still says it. */
+@container tint-pane (max-width: 720px) { :root[data-frame="tint"] .tint-lead .tint-lb { display: none; } }
 :root[data-frame="tint"] .tint-strip[data-aside] .tint-lead .tint-glyph { background: var(--tint-press); color: var(--ink2); box-shadow: none; }
 /* the pane is the container the field's widths are measured in (cqi), as in the mock */
 :root[data-frame="tint"] .pane { container: tint-pane / inline-size; }
