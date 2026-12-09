@@ -389,6 +389,35 @@ describe("bots' mail and work load apart from the view", () => {
     } finally { await m.done(); }
   });
 
+  it("loads Team Board work for the current bot roster without reusing an older in-flight request", async () => {
+    const m = await make();
+    let finish!: (value: unknown) => void;
+    const delayed = new Promise(resolve => { finish = resolve; });
+    try {
+      await m.c.createBot("Scout", "Researcher");
+      const before = m.c.state.convs.find(bot => bot.bot)!;
+      inScope(m, () => TEAM);
+      let queries = 0;
+      (m.mini as { portal?: unknown }).portal = { request: async (_account: string, _method: string, path: string) => {
+        if (!path.includes("/work?")) return { bots: [] };
+        queries++;
+        return queries === 2 ? delayed : { tasks: [] };
+      } };
+      await m.c.loadWork();
+      expect(m.c.state.work?.bots.map(bot => bot.id)).toEqual([before.id]);
+      const old = m.c.loadWork();
+      await vi.waitFor(() => expect(queries).toBe(2));
+      m.c.state.convs = [{ ...before, id: "replacement-bot", title: "Replacement" }];
+      const current = m.c.loadWork();
+      await vi.waitFor(() => expect(queries).toBe(3), { timeout: 400 });
+      await current;
+      expect(m.c.state.work?.bots.map(bot => bot.id)).toEqual(["replacement-bot"]);
+      finish({ tasks: [] });
+      await old;
+      expect(m.c.state.work?.bots.map(bot => bot.id)).toEqual(["replacement-bot"]);
+    } finally { finish({ tasks: [] }); await m.done(); }
+  });
+
   it("gives a view closed while the work controller loaded nothing: no watchers, no Work page", async () => {
     const m = await make();
     const load = m.c.loadWork();

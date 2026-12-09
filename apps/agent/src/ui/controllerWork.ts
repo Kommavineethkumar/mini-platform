@@ -5,7 +5,7 @@ import type { Mini } from "@mini/sdk";
 import { botAddress, type BotAddress } from "@mini/types";
 import { loadEngine } from "../core/session";
 import type { AgentStore } from "../core/store";
-import type { AgentPlatform, BotMemberInfo, Conversation, RunOptions } from "../core/types";
+import type { AgentPlatform, BotMemberInfo, Conversation, ConversationSummary, RunOptions } from "../core/types";
 import { resolveRules, syncWorkSettings, workChat, workChatId, type AcceptsFrom, type WorkTask } from "../core/work";
 import { declineWaiting, detailKey, heldReport, postHeld, startWaiting, type HeldReportReview, type WorkDetail, type WorkHost, type WorkOutcome } from "../core/work-run";
 import { assignPort, membersOf, mirrorColleagues, registerBot, unregisterBot, workPortal, type PortalCall } from "../platform/work";
@@ -28,7 +28,9 @@ const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const newHostId = () => `vw_${globalThis.crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
 
 export class ControllerWork {
-  private loading: Promise<void> | undefined;
+  private loading: { key: string; request: Promise<void> } | undefined;
+  private loadRevision = 0;
+  private displayedKey: string | undefined;
   private offs: (() => void)[] = [];
 
   constructor(private readonly h: WorkUiHost) {}
@@ -89,27 +91,43 @@ export class ControllerWork {
     for (const off of this.offs.splice(0)) { try { off(); } catch { /* gone */ } }
   }
 
-  /** The Work page: the owner's bots' queue, by bot. One load at a time. */
-  load(): Promise<void> {
-    if (this.loading) return this.loading;
-    this.loading = this.loadOnce().finally(() => { this.loading = undefined; });
-    return this.loading;
+  private loadKey(scope: TeamScope | undefined, bots: readonly ConversationSummary[]): string {
+    return JSON.stringify([scope ?? null, bots.map(b => [b.id, b.title]).sort((a, b) => a[0]!.localeCompare(b[0]!))]);
   }
 
-  private async loadOnce() {
-    const { h } = this;
+  /** Coalesce reads for the same team and roster, not for a replaced set of bots. */
+  load(): Promise<void> {
     const sc = this.scope();
-    const bots = h.state.convs.filter((c) => c.bot);
+    const bots = this.h.state.convs.filter(c => c.bot);
+    const key = this.loadKey(sc, bots);
+    if (this.loading?.key === key) return this.loading.request;
+    const revision = ++this.loadRevision;
+    const current = () => !this.h.disposed && revision === this.loadRevision
+      && key === this.loadKey(this.scope(), this.h.state.convs.filter(c => c.bot));
+    const keepRows = this.displayedKey === key;
+    this.displayedKey = key;
+    const request = this.loadOnce(sc, bots, current, keepRows).finally(() => {
+      if (revision === this.loadRevision) this.loading = undefined;
+    });
+    this.loading = { key, request };
+    return request;
+  }
+
+  private async loadOnce(sc: TeamScope | undefined, bots: ConversationSummary[], current: () => boolean, keepRows: boolean) {
+    const { h } = this;
+    if (!current()) return;
     if (!sc) {
       h.set({ work: { loading: false, team: false, bots: bots.map((b) => ({ id: b.id, title: b.title, tasks: [] })) } });
       return;
     }
-    h.set({ work: { ...(h.state.work ?? { bots: [] }), loading: true, team: true } as WorkViewState });
+    h.set({ work: { ...(keepRows ? h.state.work ?? { bots: [] } : { bots: [] }), loading: true, team: true } as WorkViewState });
     try {
       const [queue, members] = await Promise.all([workPortal(this.call(sc), sc.org).queue(), this.members(sc).catch(() => [] as BotMemberInfo[])]);
+      if (!current()) return;
       const held: Record<string, string> = {};
       const details: Record<string, string> = {};
       for (const t of queue) {
+        if (!current()) return;
         // a copy of a report another device turned down, or another run replaced, is dropped here
         const report = await heldReport(h.platform.store, t);
         if (report) held[t.id] = report.text;
@@ -124,9 +142,9 @@ export class ControllerWork {
         const member = members.find((m) => m.address === address);
         return { id: b.id, title: b.title, ...(address ? { address } : {}), registered: !!member, ...(member ? { acceptsFrom: member.acceptsFrom } : {}), tasks, held: Object.fromEntries(tasks.filter((t) => held[t.id] !== undefined).map((t) => [t.id, held[t.id]!])), details: Object.fromEntries(tasks.filter((t) => details[t.id]).map((t) => [t.id, details[t.id]!])) };
       });
-      if (!h.disposed) h.set({ work: { loading: false, team: true, bots: rows } });
+      if (current()) h.set({ work: { loading: false, team: true, bots: rows } });
     } catch (e) {
-      if (!h.disposed) h.set({ work: { loading: false, team: true, bots: h.state.work?.bots ?? [], error: errText(e) } });
+      if (current()) h.set({ work: { loading: false, team: true, bots: h.state.work?.bots ?? [], error: errText(e) } });
     }
   }
 
