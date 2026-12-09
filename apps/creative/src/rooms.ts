@@ -1,5 +1,6 @@
 // Opening a shared room and keeping it the room of the workspace the person is looking at.
-import { useEffect, useState } from "preact/hooks";
+import { createContext } from "preact";
+import { useContext, useEffect, useState } from "preact/hooks";
 import { CollabConflictError, mini, type CollabRoom, type MiniCollab } from "@mini/sdk";
 import type { Person } from "./model";
 
@@ -13,6 +14,7 @@ export const explain = (e: unknown): string =>
 
 export type Validate = (id: string, value: unknown) => string | null;
 export type Room<T> = CollabRoom<T, unknown>;
+export const SessionScope = createContext<string | null>(null);
 
 /**
  * The room called `name` in the current workspace or project, or null while it opens (and while `name` is null).
@@ -22,6 +24,7 @@ export type Room<T> = CollabRoom<T, unknown>;
 export function useRoom<T>(name: string | null, validate: Validate): { room: Room<T> | null; error: string | null } {
   const [room, setRoom] = useState<Room<T> | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const pinned = useContext(SessionScope);
 
   useEffect(() => {
     setRoom(null);
@@ -38,9 +41,10 @@ export function useRoom<T>(name: string | null, validate: Validate): { room: Roo
       setRoom(null);
       setError(null);
       try {
+        if (pinned !== null && c.scope().key !== pinned) return;
         const r = await c.room<T, unknown>(name, { validate });
         // A newer open (or the unmount) overtook this one while it waited.
-        if (gen !== held.gen) { r.close(); return; }
+        if (gen !== held.gen || (pinned !== null && (r.scope.key !== pinned || c.scope().key !== pinned))) { r.close(); return; }
         held.room = r;
         setRoom(r);
       } catch (e) {
@@ -50,7 +54,7 @@ export function useRoom<T>(name: string | null, validate: Validate): { room: Roo
     void open();
     const off = c.onScope((s) => { if (!held.room || held.room.status === "closed" || s.key !== held.room.scope.key) void open(); });
     return () => { held.gen++; off(); held.room?.close(); held.room = null; };
-  }, [name, validate]);
+  }, [name, validate, pinned]);
 
   return { room, error };
 }
