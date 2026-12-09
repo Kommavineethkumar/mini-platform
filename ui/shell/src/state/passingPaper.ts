@@ -339,6 +339,20 @@ export function undoGive(s: PaperState, passId: string, now: number): RevokeResu
   return { changed: true, state: { passes, log } };
 }
 
+/**
+ * Undo a copy on this device, from its notice (round fourteen: a copy the app duplicated has Undo there). The copy's pane leaves
+ * the room or window it went to; what the app made stays (deleting it is a second press, `frame/paperDuplicate.ts`). Only once.
+ */
+export function undoCopy(s: PaperState, passId: string, now: number): RevokeResult {
+  const p = s.passes.find((x) => x.id === passId);
+  if (!p || p.mode !== "copy") return { changed: false, state: s, message: "There is no copy to undo." };
+  if (p.undoneAt !== undefined) return { changed: false, state: s, message: "That copy was already taken back." };
+  if (!onDevice(p)) return { changed: false, state: s, message: "Nothing of that copy is on this device." };
+  const passes = s.passes.map((x) => (x.id === passId ? { ...x, undoneAt: now } : x));
+  const log = s.log.map((e) => (e.passId === passId && e.endedAt === undefined ? { ...e, endedAt: now, ended: "undone" as const } : e));
+  return { changed: true, state: { passes, log } };
+}
+
 /** Ask for it back (the side that passed it, on this device). Changes nothing for the holder until they answer. */
 export function askBack(s: PaperState, passId: string, now: number): RevokeResult {
   const p = s.passes.find((x) => x.id === passId);
@@ -439,7 +453,7 @@ export function capped(s: PaperState, now: number): PaperState {
 export const MODE_WORDS: Record<PassMode, { label: string; verb: string; means: string }> = {
   lend: { label: "Lend", verb: "Lent", means: "They see your live pane. You keep it and can end the lend at any time." },
   give: { label: "Give", verb: "Gave", means: "The pane becomes theirs. You keep nothing unless you keep a copy." },
-  copy: { label: "Copy", verb: "Sent a copy of", means: "They get their own copy as it is now. Nothing stays linked, so it cannot be taken back." },
+  copy: { label: "Copy", verb: "Sent a copy of", means: "They get their own copy as it is now. Nothing stays linked. In a room or window here, an app that can makes a duplicate; others open the same item." },
 };
 
 /** One log line as a sentence, e.g. "Lent Venue shortlist to Priya Nair, may edit". */
@@ -567,6 +581,13 @@ export function giveBack(passId: string, now = Date.now()): RevokeResult {
 /** Undo a give (its notice's Undo, on this device). */
 export function undoGiven(passId: string, now = Date.now()): RevokeResult {
   const r = undoGive(paper.peek(), passId, now);
+  if (r.changed) commit(r.state);
+  return r;
+}
+
+/** A copy's notice's Undo, on this device: the copy's pane leaves where it went. */
+export function undoCopied(passId: string, now = Date.now()): RevokeResult {
+  const r = undoCopy(paper.peek(), passId, now);
   if (r.changed) commit(r.state);
   return r;
 }
