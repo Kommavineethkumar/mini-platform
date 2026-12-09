@@ -394,9 +394,13 @@ export function TintPaneHead({ item, focusedPane, multi, pos, onPointerDown }: P
           <Icon name="split" size={18} stroke={1.6} />
         </button>
       )}
-      <MoreActionsButton class="frame-hit tint-ib">
-        <Icon name="more" size={18} stroke={1.6} />
-      </MoreActionsButton>
+      {/* The menu is the focused app's. Offered in the other pane it would show that app's actions there, and a press moves the focus
+          and takes the button away before the menu opens: only the focused pane's strip carries it. */}
+      {!aside && (
+        <MoreActionsButton class="frame-hit tint-ib">
+          <Icon name="more" size={18} stroke={1.6} />
+        </MoreActionsButton>
+      )}
     </>
   );
   return (
