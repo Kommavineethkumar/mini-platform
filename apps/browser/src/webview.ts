@@ -64,6 +64,10 @@ export interface Performed { trusted: boolean; navigated?: boolean; settled?: bo
 export interface ConsoleEntry { seq: number; level: string; text: string; source?: string; line?: number; ts: number }
 /** X-ray (`origins`): one other origin the page's current document sent requests to. Origins and counts only. */
 export interface OriginCount { origin: string; count: number; failed: number; kinds: string[] }
+/** X-ray, "Stored about you" (`stored`): what this device keeps for the page's sites, as counts. Never a name or a value. */
+export interface StoredCookies { count: number; session: number; longestDays: number; domains: { domain: string; count: number; session: number; longestDays: number; own: boolean }[]; otherDomains: number }
+export interface StorageSize { keys: number; bytes: number; partial?: boolean }
+export interface StoredResult { top: string | null; cookies: StoredCookies | null; local: StorageSize | null; session: StorageSize | null }
 export interface OriginsResult { top: string | null; origins: OriginCount[]; other: number; since: number; complete: boolean }
 /** Ask from where it asked (`anchor`): what on the page raised a permission request, as the engine's page layer found it.
  *  `armed` says whether the page was remembering presses; a control is named only then. */
@@ -161,6 +165,8 @@ export const wv = {
   network: (id: string, a: { since?: number; limit?: number } = {}) => call<{ entries: NetworkEntry[]; next: number; complete: boolean }>("network", { id, ...a }),
   /** X-ray: the other origins the page's current document sent requests to, as counts (read by the host, not the page). */
   origins: (id: string) => call<OriginsResult>("origins", { id }),
+  /** X-ray: cookie counts per domain for the hosts the page reached, and its storage sizes (no names, no values). */
+  stored: (id: string) => call<StoredResult>("stored", { id }),
   /** Ask from where it asked: arm the page to remember the person's last press, find what raised a request, or clear its outline. */
   anchor: <T = AnchorResult>(id: string, a: AnchorArgs) => call<T>("anchor", { id, ...a }),
   marks: <T = MarksResult>(id: string, a: MarksArgs) => call<T>("marks", { id, ...a }),

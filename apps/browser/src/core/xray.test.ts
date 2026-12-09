@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { siteDetail, siteOfOrigin, xrayOf, xraySummary } from "./xray";
+import { lastsWords, siteDetail, siteOfOrigin, sizeWords, storedLines, xrayOf, xraySummary } from "./xray";
 
 const o = (origin: string, count: number, kinds: string[] = ["script"], failed = 0) => ({ origin, count, failed, kinds });
 
@@ -38,5 +38,21 @@ describe("X-ray, first step: other sites of a page", () => {
     expect(siteDetail({ site: "a", count: 2, failed: 0, kinds: ["script", "image"], origins: [] })).toBe("scripts and images");
     expect(siteDetail({ site: "a", count: 2, failed: 2, kinds: ["xhr", "fetch", "font", "image"], origins: [] })).toBe("data, fonts and more, 2 failed");
     expect(siteDetail({ site: "a", count: 1, failed: 0, kinds: [], origins: [] })).toBe("requests");
+  });
+});
+
+describe("X-ray, kept on this device", () => {
+  it("says cookies and storage in plain words, and nothing for what the engine could not read", () => {
+    expect(lastsWords(1)).toBe("1 day");
+    expect(lastsWords(45)).toBe("45 days");
+    expect(lastsWords(400)).toBe("about 13 months");
+    expect(lastsWords(800)).toBe("about 2 years");
+    expect(sizeWords(1)).toBe("1 byte");
+    expect(sizeWords(2048)).toBe("2 kB");
+    const none = { top: null, cookies: null, local: null, session: null };
+    expect(storedLines(none)).toEqual([]);
+    const c = { count: 2, session: 2, longestDays: 0, domains: [], otherDomains: 0 };
+    expect(storedLines({ ...none, cookies: c, session: { keys: 1, bytes: 10, partial: true } })).toEqual(["2 cookies, all gone when you quit", "Over 10 bytes in storage for this tab (1 entry)"]);
+    expect(storedLines({ ...none, cookies: { ...c, count: 0 } })).toEqual(["No cookies for these sites"]);
   });
 });
