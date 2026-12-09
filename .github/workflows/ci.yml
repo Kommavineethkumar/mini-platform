@@ -1,0 +1,96 @@
+name: ci
+
+# The quick checks for every pull request and every merge to main, on one Linux runner: case-safe paths, TypeScript
+# types, lint (Biome and clippy ratchet, style), the JavaScript tests and the Rust tests. These are the steps of
+# `tools/gate.sh --fast`, run one by one so each shows its own result. Every check runs even after another fails.
+#
+# The full build on macOS, Linux and Windows, the macOS merge gate with end-to-end scripts and the Portal drills are
+# in build.yml, started by hand: they cost hours of runner time per run.
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["docs/**", "**/*.md"]
+  pull_request:
+    paths-ignore: ["docs/**", "**/*.md"]
+  workflow_dispatch:
+
+# A newer push to the same branch (or pull request) replaces a run still in progress.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  checks:
+    name: Linux checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      # pnpm's version comes from "packageManager" in package.json.
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      # The Rust version pinned in rust-toolchain.toml, with clippy and rustfmt.
+      - uses: ./.github/actions/rust-toolchain
+
+      - uses: Swatinem/rust-cache@v2
+
+      # The window crate builds against WebKitGTK and GTK, so clippy and cargo test need their headers.
+      - name: Linux packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev
+
+      - name: JavaScript dependencies
+        id: deps
+        run: pnpm install --frozen-lockfile
+
+      - name: File names are case-safe
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: node tools/check-case.mjs
+
+      - name: TypeScript types
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: pnpm typecheck
+
+      - name: Lint style
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: pnpm lint:style
+
+      - name: JavaScript tests
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: pnpm -r --no-bail test
+
+      # The UI kit, SDK, shell and apps are embedded in the binary, so they are built before anything Rust.
+      - name: Build the UI, SDK and apps
+        id: build
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: pnpm build
+
+      # Biome counts must match tools/lint-baseline.json; clippy must build cleanly (its per-lint counts are
+      # compared on macOS only, where the baseline is recorded).
+      - name: Lint ratchet (Biome and clippy)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: pnpm lint
+
+      - name: Rust tests (every crate but the window)
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: cargo test --workspace --locked --exclude mini-desktop
+
+      # The window crate's unit tests need no display: cookie conversion, the IPC nonce, URL policy, geometry.
+      - name: Window crate unit tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: cargo test -p mini-desktop --lib --locked
