@@ -329,6 +329,8 @@ CASES.ruler = async (page, width) => {
   else await page.mouse.move(RULER.closed / 2, 300);
   if (!(await rulerSettled(page, RULER.open))) problems.push(`the ruler did not open to ${RULER.open}px (it is ${await rulerWidth(page)}px)`);
   problems.push(...await rulerStage(page, 'open'));
+  // ── Spine ── (round 2: states a press and a hover must tell apart; more Spine checks go in this block)
+  problems.push(...await spinePressed(page, width));
   const live = await page.evaluate(() => {
     const b = document.querySelector('.ruler-in .ruler-hit');
     if (!b) return null;
@@ -407,6 +409,31 @@ CASES.ruler = async (page, width) => {
   problems.push(...await assertMoreActions(page, width, '.ruler-head[data-app="browser"]'));
   return problems;
 };
+
+/** Spine: a press on a row or a text key must look different from a hover on it (it once looked the same). */
+async function spinePressed(page, width) {
+  if (await isCoarse(page)) return [];
+  const problems = [];
+  if (!near(await rulerWidth(page), RULER.open)) return [`pressed: the ruler is not open at ${width}`];
+  const probe = (sel, what) => page.evaluate(([s, w]) => {
+    const el = document.querySelector(s); if (!el) return null;
+    const t = el.querySelector(w === 'mark' ? '.ruler-mark' : '.ruler-lb');
+    return w === 'mark' ? getComputedStyle(t, '::before').height : getComputedStyle(t).transform;
+  }, [sel, what]);
+  for (const [sel, what, rest] of [['.ruler-hit:not([aria-current="true"])', 'mark', null], ['.ruler-key', 'lb', 'none']]) {
+    const box = await boxOf(page, sel);
+    if (!box) { problems.push(`pressed: no ${sel}`); continue; }
+    await page.mouse.move(box.left + (what === 'mark' ? 40 : box.width / 2), box.top + box.height / 2);
+    await page.waitForTimeout(350);
+    const hover = await probe(sel, what);
+    await page.mouse.down(); await page.waitForTimeout(250);
+    const pressed = await probe(sel, what);
+    await page.mouse.move(width - 30, 60); await page.mouse.up();
+    if (pressed === hover) problems.push(`pressed: ${sel} looks the same pressed as hovered (${pressed})`);
+    await page.mouse.move(RULER.closed / 2, 300); await page.waitForTimeout(300);
+  }
+  return problems;
+}
 
 // Leaf (Pencil): a 236px leaf that pushes the stage, with a red margin line at its right edge; rows are 32px (44 under a
 // finger), the current one underlined by the wave. At 720 and below it folds into a 44px strip whose button opens it over the

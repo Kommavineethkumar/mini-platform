@@ -148,6 +148,9 @@
 :root[data-frame="ruler"] :is(.ruler-ib, .ruler-key, .ruler-add, .ruler-x):active:not(:disabled) svg,
 :root[data-frame="ruler"] .ruler-me:active .ruler-av { transform: scale(.9); }
 :root[data-frame="ruler"] :is(.ruler-ib, .ruler-key, .ruler-add, .ruler-x) svg, :root[data-frame="ruler"] .ruler-av { transition: transform .1s; } /* SPINE-6: the mock's tools are neutral, the accent is the rail's current tick; the split icon and label already say which state it is in */
+/* Pressed on the parts with no icon to shrink: a row's tick thickens and its name settles, the text keys (Search, Layout) settle. Without this a press looked the same as a hover. */
+:root[data-frame="ruler"] .ruler-hit:active .ruler-mark::before { top: calc(50% - 1.5px); height: 3px; background: var(--ink); }
+:root[data-frame="ruler"] .ruler-hit:active .ruler-lb, :root[data-frame="ruler"] .ruler-key:active .ruler-lb { transform: scale(.94); transform-origin: left center; }
 :root[data-frame="ruler"] .ruler-status {
   --hit: 36px; display: flex; align-items: center; gap: var(--sp-2); width: auto; margin-right: var(--sp-25);
   font-size: calc(13px * var(--text-scale, 1)); font-weight: var(--fw-medium); white-space: nowrap; color: var(--ink);
