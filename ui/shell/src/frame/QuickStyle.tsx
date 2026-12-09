@@ -23,7 +23,7 @@ import {
   sidebarTransparency, themePref, type ThemePref,
 } from "../state/store";
 import { setSidebarLayout, sidebarLayout } from "../state/sidebar";
-import { LAYOUTS, type SidebarLayout } from "../state/sidebarModel";
+import { LAB_LAYOUTS, LAYOUTS, type SidebarLayout } from "../state/sidebarModel";
 import type { SidebarTint } from "../state/sidebarTint";
 import { columns, swapColumns, type Mode } from "../state/layout";
 import { ARRANGEMENT_PRESETS, activeArrangement, applyArrangement, applySavedLayout, isLayoutActive, layoutHint, savedLayouts } from "../state/savedLayouts";
@@ -236,7 +236,7 @@ export function QuickStylePanel() {
   const vibrantMac = document.documentElement.classList.contains("mini-vibrant") && document.documentElement.classList.contains("mini-macos");
   const transparency = sidebarTransparency.value ?? 100;
   const collapsed = sidebarCollapsed.value || sidebarHidden.value;
-  const sbItems = [...SIDEBAR_LAYOUTS, ...(SIDEBAR_LAYOUTS.includes(sidebarLayout.value) ? [] : [sidebarLayout.value])].map((id) => ({ value: id, label: id === "thread" ? "Classic" : LAYOUTS.find((x) => x.id === id)?.label ?? id }));
+  const sbItems = [...SIDEBAR_LAYOUTS, ...(SIDEBAR_LAYOUTS.includes(sidebarLayout.value) ? [] : [sidebarLayout.value])].map((id) => ({ value: id, label: id === "thread" ? "Classic" : [...LAYOUTS, ...LAB_LAYOUTS].find((x) => x.id === id)?.label ?? id }));
   const canRevert = layoutEditSaved.value.enabled && hasSavedEdits.value;
   const coarse = document.documentElement.getAttribute("data-pointer") === "coarse";
   const editLayout = () => { closeQuickStyle(); setTimeout(startEdit, 0); }; // after focus is back where it was: edit mode returns it there
