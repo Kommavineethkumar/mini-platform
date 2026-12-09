@@ -1,8 +1,9 @@
 // Replay (labs, app setting `labsReplay`): the world at this step, inside the scrubber. For the turn being previewed, or
 // one of its tool steps the person picks, it shows read only what each file the chat changed looked like then (from the
 // kept checkpoint copies, through `Controller.replayWorld`), a small diff from then to how the chat left it, and the
-// tool steps up to there. It never writes: there is no button here that changes anything. Rewinding stays the
-// scrubber's own "Rewind to here", and that still works by turn. "Now" means how the chat's runs left each file; a file's
+// tool steps up to there. Looking never writes. Rewinding stays the scrubber's own "Rewind to here", and that still
+// works by turn; a picked step offers "Take back this step" (ReplayTakeBack), which checks first and changes files only
+// on its own second press. "Now" means how the chat's runs left each file; a file's
 // "Read the file now" reads it again from disk through the Agent's read path (`Controller.replayReadNow`, reads only)
 // and says plainly whether the disk still matches that.
 import { Button, Pill } from "@mini/kit";
@@ -10,6 +11,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { DiskRead, WorldAt, WorldCache, WorldCut, WorldFile, WorldStep } from "../core/replay-world";
 import type { Conversation } from "../core/types";
 import { DiffView } from "./DiffView";
+import { ReplayTakeBack, type TakeBackSource } from "./ReplayTakeBack";
 
 /** At most this many steps up to the cut are listed, newest last; the earlier ones are counted. */
 export const WORLD_STEPS_SHOWN = 12;
@@ -22,6 +24,10 @@ export interface WorldSource {
   replayWorld(conv: Conversation, cut: WorldCut, cache?: WorldCache): Promise<WorldAt>;
   /** A fresh read of one file from disk, compared with how the runs left it. Reads only; absent where it can't. */
   replayReadNow?(conv: Conversation, label: string, cache?: WorldCache): Promise<DiskRead>;
+  /** "Take back this step": check, then on a second press put back only that step's files, with Undo. Absent where it can't. */
+  replayStepCheck?: TakeBackSource["replayStepCheck"];
+  replayTakeBackStep?: TakeBackSource["replayTakeBackStep"];
+  replayUndoStep?: TakeBackSource["replayUndoStep"];
 }
 
 export interface ReplayWorldProps {
@@ -204,10 +210,16 @@ export function ReplayWorld({ c, conv, runs, turn, focusStep }: ReplayWorldProps
                   {at.laterInTurn.map((s) => stepButton(s, true))}
                 </ol>
                 {at.step ? (
-                  <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-15)" }}>
-                    <Button size="sm" kind="ghost" onClick={() => setStep(undefined)}>Show the end of turn {at.turn}</Button>
-                    <span class="muted">Rewind to here still works by turn: it keeps all of turn {at.turn}.</span>
-                  </div>
+                  <>
+                    <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-15)" }}>
+                      <Button size="sm" kind="ghost" onClick={() => setStep(undefined)}>Show the end of turn {at.turn}</Button>
+                      <span class="muted">Rewind to here still works by turn: it keeps all of turn {at.turn}.</span>
+                    </div>
+                    {c.replayStepCheck && c.replayTakeBackStep && c.replayUndoStep && (
+                      <ReplayTakeBack key={at.step.id} conv={conv} step={at.step}
+                        c={{ replayStepCheck: c.replayStepCheck.bind(c), replayTakeBackStep: c.replayTakeBackStep.bind(c), replayUndoStep: c.replayUndoStep.bind(c) }} />
+                    )}
+                  </>
                 ) : <span class="muted">Pick a step to see the files as they were right after it.</span>}
               </>
             ) : <span class="muted">No tool steps up to here.</span>}

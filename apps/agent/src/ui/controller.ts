@@ -42,7 +42,7 @@ import type { ChatForget } from "../core/memory/engine";
 import { lazyMemoryEngine, type LazyMemoryEngine } from "../core/memory/lazy";
 import { cleanRoom, roomFields, roomOfContext, type RoomTag } from "../core/memory/rooms";
 import { MAX_DETAIL, MAX_TEXT } from "../core/memory/limits";
-import { admittedFrom, bringKeptAcross, movedWords, sendBack, undoSendBack, type Moved } from "../core/customs-results";
+import { admittedFrom, bringKeptAcross, movedTotal, movedWords, sendBack, undoSendBack, type Moved } from "../core/customs-results";
 import { MAX_CUSTOMS_NOTE, type CustomsStop, cleanCustomsNote, cleanStop, crossingAskedText, crossingDoneText, crossingQuestion, crossingRefusedText } from "../core/memory/customs";
 import { copyText } from "./copy";
 import type { MemoryContext, MemoryType, SaveResult, ScopeKind } from "../core/memory/types";
@@ -73,6 +73,8 @@ import type { ChangeSetActionResult, ChangeSetDeps } from "./changeSetActions";
 import type { Address, GitDiff, GitStatus } from "@mini/types";
 import { reviewRequest } from "./askBridge";
 import { readOnDisk, worldAt, type DiskRead, type WorldAt, type WorldCache, type WorldCut } from "../core/replay-world";
+import { checkTakeBack, stepTakeBackScope, takeBackStep, undoTakeBack, type StepTakeBack } from "../core/replay-step";
+import type { ReapplyResult } from "../core/replay";
 import { forgetRewind, parseReplayLaunch, previewReplay, replayLocked, replayOn, replayStepIn, rewindToMessage, undoRewind, type ReplayHost, type ReplayPreview, type RewindChoice, type RewindOutcome, type UndoOutcome } from "./replayModel";
 import type { ChangeScope } from "./changes";
 import { validBranch, worktreeBranchName, worktreeConversation } from "../core/worktree";
@@ -3094,7 +3096,7 @@ export class Controller {
     const r = await this.changeKept(run.conversationId, (hs) => bringKeptAcross(hs, stop.room, room, Date.now()));
     if (r === "busy") return fail("Wait until this chat's run ends, then bring them across.");
     if (typeof r === "string") return fail(r);
-    const n = r.results + r.replies;
+    const n = movedTotal(r);
     const where = room.name ? `into ${room.name}` : "into this room";
     say("brought", n === 0 ? "Already in this room." : `Brought ${movedWords(r)} ${where}. The next run here reads ${n === 1 ? "it" : "them"}.`);
     return { status: n ? "saved" : "duplicate" };
@@ -3114,11 +3116,11 @@ export class Controller {
           return false;
         }
         moved = change([c.history, ...(c.branches ?? []).map((b) => b.history)]);
-        return moved.results + moved.replies > 0 ? undefined : false;
+        return movedTotal(moved) > 0 ? undefined : false;
       });
       if (busy) return "busy";
       if (!saved) return "This chat is no longer kept.";
-      if (moved.results + moved.replies > 0 && this.state.conv?.id === conversationId) this.set({ conv: this.withListFields(saved) });
+      if (movedTotal(moved) > 0 && this.state.conv?.id === conversationId) this.set({ conv: this.withListFields(saved) });
     } catch (e) {
       return errMessage(e);
     }
@@ -3167,7 +3169,7 @@ export class Controller {
     const r = await this.changeKept(k.run.conversationId, (hs) => sendBack(hs, k.stop.room, k.room.id, at));
     if (r === "busy") return keep("Wait until this chat's run ends, then send them back.");
     if (typeof r === "string") return keep(r);
-    const n = r.results + r.replies;
+    const n = movedTotal(r);
     const to = k.stop.roomName ?? "their own room";
     if (n === 0) {
       say("sent", `Nothing here was brought from ${to}.`);
@@ -3193,7 +3195,7 @@ export class Controller {
       say("sent", r, back);
       return { status: "refused", code: "invalid", reason: r };
     }
-    const n = r.results + r.replies;
+    const n = movedTotal(r);
     say("brought", n ? `Undone. The next run here reads ${n === 1 ? "it" : "them"} again.` : "Already in this room.");
     return { status: n ? "saved" : "duplicate" };
   }
@@ -4300,6 +4302,37 @@ export class Controller {
     const p = this.platform;
     const store = p.store;
     return readOnDisk({ invoke: p.invoke.bind(p), ...(typeof p.listTools === "function" ? { listTools: p.listTools.bind(p) } : {}), store: { get: store.get.bind(store) } }, conv, label, cache ? { cache } : {});
+  }
+
+  /**
+   * Replay's "Take back this step", checked first: which of the step's files would go back to how they were just before
+   * it, which a later step changed again (left alone), and what the checked restore would do. Reads only.
+   */
+  async replayStepCheck(conv: Conversation, stepId: string): Promise<{ ok: true; scope: StepTakeBack; plan: RewindFilesResult } | { ok: false; reason: string }> {
+    if (!this.replayEnabled()) return { ok: false, reason: "Replay is off." };
+    const r = stepTakeBackScope(conv, this.state.runs, stepId);
+    if (!r.ok) return r;
+    return { ok: true, scope: r.scope, plan: await checkTakeBack(this.platform, conv, r.scope) };
+  }
+
+  /**
+   * Take back one step's file changes, on the person's press: only the files no later step changed again, each checked
+   * on disk first and left alone if it changed since. The chat and every other step stay as they are.
+   */
+  async replayTakeBackStep(conv: Conversation, stepId: string): Promise<{ ok: true; scope: StepTakeBack; result: RewindFilesResult } | { ok: false; reason: string }> {
+    if (!this.replayEnabled()) return { ok: false, reason: "Replay is off." };
+    if (this.state.conv?.id !== conv.id) return { ok: false, reason: "Open this chat first." };
+    if (replayLocked(this.state)) return { ok: false, reason: "Wait for the run to finish first." };
+    const r = stepTakeBackScope(this.state.conv, this.state.runs, stepId);
+    if (!r.ok) return r;
+    if (!r.scope.files.length) return { ok: false, reason: "Nothing this step changed can go back on its own." };
+    return { ok: true, scope: r.scope, result: await takeBackStep(this.platform, this.state.conv, r.scope) };
+  }
+
+  /** Undo a take-back: the files it put back (`changed`) are written again as the step left them, if still untouched. */
+  async replayUndoStep(conv: Conversation, scope: StepTakeBack, changed: readonly string[]): Promise<ReapplyResult> {
+    if (replayLocked(this.state) || this.state.conv?.id !== conv.id) return { changed: [], skipped: [], errors: ["Wait for the run to finish first."] };
+    return undoTakeBack(this.platform, conv, scope, changed);
   }
 
   /**

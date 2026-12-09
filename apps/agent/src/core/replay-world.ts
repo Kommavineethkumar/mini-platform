@@ -120,7 +120,7 @@ const inputOf = (s: Step) => (s.input && typeof s.input === "object" ? (s.input 
  * the first unclaimed step of that action, else (a sub-agent's write, recorded in its parent's checkpoint) the last
  * step that had started by then. Returns the index into `steps` per snapshot, or -1 when the run lists no steps.
  */
-function assignSnapshots(steps: readonly Step[], files: readonly FileSnapshot[]): number[] {
+export function assignSnapshots(steps: readonly Step[], files: readonly FileSnapshot[]): number[] {
   const claimed = new Set<number>();
   return files.map((f) => {
     const same = (s: Step, i: number) => !claimed.has(i) && s.status === "ok" && !s.simulated && s.action === f.action;
