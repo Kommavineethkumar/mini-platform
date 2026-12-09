@@ -136,6 +136,55 @@ describe("with the switch on", () => {
     expect(chip()).not.toBeNull(); // the note stays for the rest of the visit
   });
 
+  it("a price change shows as one changed paragraph with the old and new amount inline", async () => {
+    await visit(P("Alpha"), `Day return €22, ${filler}`);
+    t += DAY * 2;
+    await visit(P("Alpha"), `Day return €24, ${filler}`);
+    expect(chip()?.getAttribute("aria-label")).toBe("Changed since Tue: 1 paragraph changed");
+    await act(async () => { chip()!.click(); });
+    await settle();
+    const items = [...panel()!.querySelectorAll("li")];
+    expect(items.map((li) => li.className)).toEqual(["la-item la-changed"]);
+    const swap = items[0].querySelector(".la-swap")!;
+    expect(swap.querySelector("del")?.textContent).toBe("€22");
+    expect(swap.querySelector("ins")?.textContent).toBe("€24");
+    expect(swap.querySelector("[aria-hidden=true]")?.textContent).toBe(" → ");
+    expect(items[0].textContent).toContain("Changed: Day return €22 →  to €24,");
+  });
+
+  it("'Never keep this site' forgets the site, keeps nothing from it after, and Undo takes it off the list", async () => {
+    await visit(P("Alpha"), P("Bravo"));
+    t += DAY;
+    await visit(P("Alpha"), P("Charlie"));
+    await act(async () => { chip()!.click(); });
+    await settle();
+    const never = [...panel()!.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Never keep this site")!;
+    await act(async () => { never.click(); });
+    await settle();
+    expect(panel()).toBeNull();
+    expect(chip()).toBeNull();
+    const status = root.querySelector("[role=status]");
+    expect(status?.textContent).toContain("Mini won’t keep pages from news.example.");
+    expect(document.activeElement?.textContent?.trim()).toBe("Undo");
+    expect(L.neverHosts.value).toEqual(["news.example"]);
+    expect(await L.snapshots().count()).toBe(0);
+    // Further visits keep nothing.
+    t += DAY;
+    await visit(P("Alpha"), P("Delta"));
+    expect(await L.snapshots().count()).toBe(0);
+    expect(chip()).toBeNull();
+    // Undo (shown again here, as the tab is still on the site) takes it off the list; the next visit is kept.
+    L.neverNotice.value = { tabId: "t1", host: "news.example" };
+    await settle();
+    const undo = [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Undo")!;
+    expect(undo.getAttribute("aria-label")).toBe("Undo: keep pages from news.example again");
+    await act(async () => { undo.click(); });
+    await settle();
+    expect(L.neverHosts.value).toEqual([]);
+    await visit(P("Alpha"), P("Delta"));
+    expect(await L.snapshots().count()).toBe(1);
+  });
+
   it("turning the switch off takes the chip away", async () => {
     await visit(P("Alpha"), P("Bravo"));
     t += DAY;

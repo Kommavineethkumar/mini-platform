@@ -2,14 +2,16 @@
 //
 // With the Browser's Labs switch `labsLookAgain` on, the Browser keeps the Reader-extracted text of the pages you visit on this
 // device for 30 days: per page (normalised address, per profile) the latest text and the one before it, so the next step can
-// show what changed. Private tabs, agent tabs, pages that are not http(s) and pages that look like a sign-in are never kept.
-// "Forget what Mini saw" deletes every snapshot. This file is the pure logic plus the store over `storage.kv`; the Browser's
+// show what changed. Private tabs, agent tabs, pages that are not http(s), pages that look like a sign-in and sites on the
+// never-store list (built in: mail, sign-in, banking and health hosts; plus the person's own "Never keep this site") are never
+// kept. "Forget what Mini saw" deletes every snapshot. This file is the pure logic plus the store over `storage.kv`; the Browser's
 // wiring (the switch, when a page is read) is src/lookAgain.ts.
 //
 // The diff. The baseline is the text the person last looked at: when a page comes back changed, the old text is kept as `prev`
 // with `pending` set, and further visits (a reload included) keep comparing against it until the person opens the diff
-// (`acknowledge`). Only changes worth showing count: a paragraph that changed only in numbers, dates or times, a paragraph that
-// only moved, whitespace, and paragraphs under MIN_PARAGRAPH_WORDS words are noise. A page whose text changed (beyond noise) on
+// (`acknowledge`). Only changes worth showing count: timestamps, relative times, dates, counters and page-chrome numbers, a
+// paragraph that only moved, whitespace, and paragraphs under MIN_PARAGRAPH_WORDS words are noise; a price, fare, percentage or
+// the one figure a short paragraph is about is a real change, shown inline ("€22 → €24"). A page whose text changed (beyond noise) on
 // each of the last CHURN_VISITS visits gets no chip, and its baseline simply follows the latest text.
 
 /** How long a version is kept after it was last seen. */
@@ -86,7 +88,7 @@ export function normalisePageUrl(raw: string): string | null {
 }
 
 /** Whole path segments that mark an account area (`/login`, `/login.php`, `/settings/...`): a page there is not kept, since its text is likely about the person. */
-const ACCOUNT_PATH = /(^|\/)(login|log-in|signin|sign-in|signup|sign-up|logout|auth|oauth2?|sso|saml|account|accounts|my-account|profile|settings|preferences|billing|checkout|cart|wallet|payment|payments|inbox|messages|admin|dashboard|2fa|mfa|password|reset-password)(\.[a-z0-9]+)?(\/|$)/i;
+const ACCOUNT_PATH = /(^|\/)(login|log-in|signin|sign-in|signup|sign-up|logout|auth|oauth2?|sso|saml|account|accounts|my-account|profile|settings|preferences|billing|checkout|cart|basket|wallet|payment|payments|orders|statements?|transactions|banking|inbox|messages|webmail|mychart|patient-portal|medical-records?|health-records?|admin|dashboard|2fa|mfa|password|reset-password)(\.[a-z0-9]+)?(\/|$)/i;
 const ACCOUNT_HOST = /^(login|signin|auth|accounts?|sso|id|secure|mail|webmail|inbox|my|admin|dashboard|portal|billing|pay|checkout)\./i;
 const PASSWORD_FIELD = /<input\b[^>]*\btype\s*=\s*["']?password\b/i;
 
@@ -102,11 +104,70 @@ export function looksSignedIn(url: string, html = ""): boolean {
   return ACCOUNT_HOST.test(u.hostname) || ACCOUNT_PATH.test(u.pathname);
 }
 
+// ---------------------------------------------------------------- the never-store list
+
+/**
+ * Sites whose pages are never kept, at any address: mail, sign-in services and password managers, banks, payments and money
+ * apps, and health portals. A host matches an entry or any subdomain of it. Small on purpose: the address patterns in
+ * looksSignedIn and NEVER_HOST_LABEL catch the rest of the common cases, and the person's own list ("Never keep this site") the others.
+ */
+export const NEVER_STORE_HOSTS: readonly string[] = [
+  // mail
+  "mail.google.com", "outlook.live.com", "outlook.office.com", "outlook.office365.com", "mail.yahoo.com", "mail.aol.com", "proton.me",
+  "protonmail.com", "mail.zoho.com", "mail.zoho.eu", "fastmail.com", "tuta.com", "hey.com", "icloud.com", "gmx.net", "gmx.com", "web.de",
+  // sign-in and passwords
+  "accounts.google.com", "myaccount.google.com", "login.microsoftonline.com", "login.live.com", "account.microsoft.com", "appleid.apple.com",
+  "account.apple.com", "okta.com", "auth0.com", "onelogin.com", "duosecurity.com", "1password.com", "lastpass.com", "bitwarden.com",
+  "id.me", "login.gov",
+  // banks, payments and money
+  "paypal.com", "venmo.com", "cash.app", "wise.com", "revolut.com", "monzo.com", "n26.com", "starlingbank.com", "chase.com",
+  "bankofamerica.com", "wellsfargo.com", "citi.com", "capitalone.com", "americanexpress.com", "discover.com", "usbank.com", "schwab.com",
+  "fidelity.com", "vanguard.com", "robinhood.com", "coinbase.com", "klarna.com", "barclays.co.uk", "hsbc.com", "hsbc.co.uk",
+  "lloydsbank.com", "natwest.com", "santander.co.uk", "ing.com", "commbank.com.au", "rbc.com", "td.com",
+  // health
+  "mychart.com", "zocdoc.com", "doctolib.fr", "doctolib.de", "nhsapp.service.nhs.uk", "followmyhealth.com", "myhealthrecord.gov.au",
+  "kp.org", "onemedical.com", "teladoc.com", "23andme.com",
+];
+
+/** Host labels that name a bank, a patient portal or a mail service: netbank.example, mychart.example.org, webmail.example.net. */
+const NEVER_HOST_LABEL = /(^|[.-])((online|net|e|web|mobile|my|secure|private)?bank(ing)?|mychart|patient-?portal|myhealth|health-?portal|e?mail|webmail)([.-]|$)/i;
+
+/** The host an address is filed under for the never-store list: lower case, without a leading "www.". Null for non-http(s). */
+export function siteOf(url: string): string | null {
+  const u = normalisePageUrl(url);
+  if (!u) return null;
+  return new URL(u).hostname.toLowerCase().replace(/^www\./, "") || null;
+}
+
+const hostMatches = (host: string, entry: string) => host === entry || host.endsWith(`.${entry}`);
+
+/** Whether an address is on the built-in never-store list or the person's own (`own`: hosts from "Never keep this site"). */
+export function onNeverList(url: string, own: readonly string[] = []): boolean {
+  const host = siteOf(url);
+  if (!host) return true;
+  const bare = host.replace(/^\[|\]$/g, "");
+  return bare.endsWith(".bank") || NEVER_HOST_LABEL.test(bare.split(".").slice(0, -1).join(".")) || NEVER_STORE_HOSTS.some((e) => hostMatches(host, e)) || own.some((e) => hostMatches(host, e));
+}
+
+/** storage.kv key of the person's own never-store list. Outside LOOK_KV.prefix on purpose: Forget clears what Mini saw, not this. */
+export const NEVER_KV_KEY = "browser.lookAgainNever";
+export interface NeverList { v: 1; hosts: string[] }
+/** Most hosts on the person's own list. */
+export const MAX_NEVER_HOSTS = 500;
+
+/** The hosts of a stored never-store list (anything malformed is dropped). */
+export function readNeverList(raw: unknown): string[] {
+  const list = raw && typeof raw === "object" && Array.isArray((raw as NeverList).hosts) ? (raw as NeverList).hosts : [];
+  const out: string[] = [];
+  for (const h of list) if (typeof h === "string" && /^[a-z0-9.\-[\]:]+$/i.test(h) && !out.includes(h.toLowerCase())) out.push(h.toLowerCase());
+  return out.slice(0, MAX_NEVER_HOSTS);
+}
+
 /** Whether a tab's page may be kept at all, before anything is read from it. */
-export function mayKeep(tab: { url: string; private?: boolean; agent?: boolean }, on: boolean): boolean {
+export function mayKeep(tab: { url: string; private?: boolean; agent?: boolean }, on: boolean, never: readonly string[] = []): boolean {
   if (!on || tab.private || tab.agent) return false;
   const url = normalisePageUrl(tab.url);
-  return !!url && !looksSignedIn(url);
+  return !!url && !looksSignedIn(url) && !onNeverList(url, never);
 }
 
 /** FNV-1a, twice with different seeds: a short stable key for a profile and address (the snapshot keeps both to check). */
@@ -223,16 +284,20 @@ export function changedSince(prev: string, next: string): Changes {
   return { added, removed, unchanged, summary: countsText(added, removed) };
 }
 
-/** "2 paragraphs added, 1 removed", "1 paragraph removed", "No changes". */
-export function countsText(added: number, removed: number): string {
-  const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
-  return !added && !removed ? "No changes"
-    : [added ? `${plural(added, "paragraph")} added` : "", removed ? (added ? `${removed} removed` : `${plural(removed, "paragraph")} removed`) : ""].filter(Boolean).join(", ");
+/** "1 paragraph changed, 2 added, 1 removed", "2 paragraphs added, 1 removed", "1 paragraph removed", "No changes". */
+export function countsText(added: number, removed: number, changed = 0): string {
+  const parts = ([[changed, "changed"], [added, "added"], [removed, "removed"]] as const).filter(([n]) => n > 0);
+  if (!parts.length) return "No changes";
+  return parts.map(([n, verb], i) => (i ? `${n} ${verb}` : `${n} paragraph${n === 1 ? "" : "s"} ${verb}`)).join(", ");
 }
 
 // ---------------------------------------------------------------- the diff and its noise filter
 
-export interface DiffEntry { kind: "added" | "removed"; text: string }
+/** A paragraph added or removed. */
+export interface PlainEntry { kind: "added" | "removed"; text: string }
+/** A paragraph that changed only in a real figure: `text` is the new paragraph, `parts` the same text with each change as a swap. */
+export interface ChangedEntry { kind: "changed"; text: string; before: string; parts: (string | FigureSwap)[] }
+export type DiffEntry = PlainEntry | ChangedEntry;
 type Step = { kind: "same" | "added" | "removed"; text: string };
 
 /** Above this many cells (paragraphs before × after, once the common start and end are set aside) the lists are not lined up. */
@@ -279,16 +344,43 @@ export function diffParagraphs(before: string[], after: string[]): Step[] {
 
 const MONTHS = "jan|january|feb|february|mar|march|apr|april|may|jun|june|jul|july|aug|august|sep|sept|september|oct|october|nov|november|dec|december";
 const WEEKDAYS = "mon|monday|tue|tues|tuesday|wed|wednesday|thu|thur|thurs|thursday|fri|friday|sat|saturday|sun|sunday";
-const RELATIVE = "today|yesterday|tomorrow|now|ago|am|pm|utc|gmt|sec|secs|second|seconds|min|mins|minute|minutes|hr|hrs|hour|hours|day|days|week|weeks|month|months|year|years|yr|yrs";
-const TIME_WORD = new RegExp(`(?<![\\p{L}\\p{N}])(?:${MONTHS}|${WEEKDAYS}|${RELATIVE})\\.?(?![\\p{L}\\p{N}])`, "giu");
-const NUMBER = /\d+(?:[.,:/-]\d+)*(?:st|nd|rd|th)?/g;
+const RELATIVE = "today|yesterday|tomorrow|now|ago|sec|secs|second|seconds|min|mins|minute|minutes|hr|hrs|hour|hours|day|days|week|weeks|month|months|year|years|yr|yrs";
+const CLOCK_WORDS = "am|pm|utc|gmt";
+const wordRe = (alts: string, flags: string) => new RegExp(`(?<![\\p{L}\\p{N}])(?:${alts})\\.?(?![\\p{L}\\p{N}])`, flags);
+const TIME_WORD = wordRe(`${MONTHS}|${WEEKDAYS}|${RELATIVE}|${CLOCK_WORDS}`, "giu");
+const DATE_WORD = wordRe(`${MONTHS}|${WEEKDAYS}|${RELATIVE}`, "iu");
+const NUMBER = /\d+(?:[.,:/-]\d+)*(?:st|nd|rd|th)?/gi;
+/** Stands in for a figure while a paragraph is masked: a private-use character page text does not use. */
+const MASK = "";
+/** A run of figures and time words with only spaces and separators between them ("3 Nov 2026", "06:20 – 07:40"); a comma ends one. */
+const SLOT = new RegExp(`${MASK}+(?:[\\s.:/\\-–—+]*${MASK}+)*`, "g");
+
+interface Slot { start: number; end: number; text: string }
+interface Figures { slots: Slot[]; literals: string[] }
+
+/** A paragraph split into its figures (numbers, dates, times and time words, runs of them joined) and the text between them. */
+function figuresOf(p: string): Figures {
+  const mask = (s: string, re: RegExp) => s.replace(re, (m) => MASK.repeat(m.length));
+  const masked = mask(mask(p, NUMBER), TIME_WORD);
+  const slots: Slot[] = [], literals: string[] = [];
+  let last = 0;
+  for (const m of masked.matchAll(SLOT)) {
+    const start = m.index ?? 0, end = start + m[0].length;
+    literals.push(p.slice(last, start));
+    slots.push({ start, end, text: p.slice(start, end) });
+    last = end;
+  }
+  literals.push(p.slice(last));
+  return { slots, literals };
+}
 
 /**
  * A paragraph with every number, date, time and relative-time word replaced by one placeholder: two paragraphs with the same key
- * differ only in figures and timestamps ("Updated 5 minutes ago" and "Updated 2 hours ago"; "06:20" and "06:40"; "€22" and "€24").
+ * differ only in figures ("Updated 5 minutes ago" and "Updated 2 hours ago"; "06:20" and "06:40"; "€22" and "€24"). Whether such a
+ * difference is noise is for `figureChange` to say.
  */
 export function noiseKey(paragraph: string): string {
-  return paragraph.toLowerCase().replace(NUMBER, "#").replace(TIME_WORD, "#").replace(/#(?:[\s.,:/\-–—+]*#)*/g, "#").replace(/\s+/g, " ").trim();
+  return figuresOf(paragraph).literals.join("#").toLowerCase().replace(/\s+/g, " ").trim();
 }
 
 /** Words in a paragraph: tokens with a letter, plus one per two characters of a script written without spaces. */
@@ -297,17 +389,118 @@ export function wordCount(paragraph: string): number {
   return paragraph.split(/\s+/).filter((w) => /\p{L}/u.test(w) && !/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/u.test(w)).length + Math.floor(dense / 2);
 }
 
-export interface Meaningful { entries: DiffEntry[]; added: number; removed: number }
+// What a changed figure is, read from the text right around it.
+const CURRENCY_SIGN = "[$€£¥₹₩₽₺₪฿₫₱₦₴₸₲₡¢]";
+const CURRENCY_CODE = "(?:usd|eur|gbp|jpy|chf|cad|aud|nzd|sek|nok|dkk|isk|pln|czk|huf|ron|inr|cny|rmb|hkd|sgd|twd|zar|brl|mxn|ars|clp|krw|rub|aed|sar|ils|thb|idr|myr|vnd|ngn|kes|rs\\.?|kr\\.?|zł|lei)";
+const MONEY_BEFORE = new RegExp(`(?:${CURRENCY_SIGN}|(?<!\\p{L})${CURRENCY_CODE})\\s?$`, "iu");
+const MONEY_AFTER = new RegExp(`^\\s?(?:${CURRENCY_SIGN}|${CURRENCY_CODE}(?!\\p{L}))`, "iu");
+const PERCENT_AFTER = /^\s?(?:%|‰|percent(?!\p{L})|per cent(?!\p{L})|pct(?!\p{L})|percentage points?(?!\p{L}))/iu;
+const COUNTER_WORD = "views?|viewers?|likes?|liked|loves?|comments?|replies|reply|shares?|shared|retweets?|reposts?|reactions?|votes?|upvotes?|downvotes?|points?|followers?|following|subscribers?|online|watching|stars?|forks?|watchers?|reads?|plays?|listens?|downloads?|clicks?|visits?|visitors?|readers?|answers?|claps?|kudos|hearts?|times";
+const COUNTER_AFTER = new RegExp(`^\\s?[kmb]?\\+?\\s*(?:${COUNTER_WORD})(?!\\p{L})`, "iu");
+const COUNTER_BEFORE = new RegExp(`(?<!\\p{L})(?:${COUNTER_WORD})(?:\\s+by)?\\s*[:(\\[]?\\s*$`, "iu");
+/** Page chrome: "2 of 5", "340 results", "Cart (3)", "[12]", "© 2026". */
+const CHROME_AFTER = /^\s?(?:of\s+\d|results?(?!\p{L})|items?(?!\p{L})|unread(?!\p{L})|notifications?(?!\p{L})|messages?(?!\p{L})|alerts?(?!\p{L})|pages?(?!\p{L})|in\s+(?:your\s+)?(?:cart|basket|bag)(?!\p{L})|[)\]])/iu;
+const CHROME_BEFORE = /(?:(?<!\p{L})(?:page|showing|results?|step|slide|photo|image|item|cart|basket|bag|inbox|notifications?|unread|copyright|version|v)\s*[:(\[#]?\s*|©\s*|\(c\)\s*|[([#]|\bv)$/iu;
+const NUMERIC_DATE = /\d{1,4}[./-]\d{1,2}[./-]\d{1,4}|\d(?:st|nd|rd|th)(?!\p{L})/iu;
+const CLOCK = /\d{1,2}:\d{2}|(?<![\p{L}\p{N}])(?:am|pm|utc|gmt)(?![\p{L}\p{N}])/iu;
+const YEAR = /^(?:19|20)\d{2}$/;
+/** Words that say the paragraph is about when something happened, so a clock time in it is a timestamp. */
+const TIMESTAMP_CUE = /(?<!\p{L})(?:updated|posted|published|edited|modified|last|as of|ago|refreshed|generated|retrieved|accessed|created|sent|uploaded|live|streamed|asked|answered|joined|seen|commented|replied)(?!\p{L})|©/iu;
+/** Words near a figure that make it a price, fare or other amount. */
+const PRICE_WORD = /(?<!\p{L})(?:prices?|priced|pricing|fares?|costs?|fees?|rent|rental|deposit|total|subtotal|tax|vat|charges?|tariffs?|tickets?|salary|wages?|budget|discount|sale|pay|paid|refund|bills?|tuition|premium|rates?|bid|interest|apr|per\s+\p{L}+|a\s+(?:month|week|night|day|year|person|head))(?!\p{L})/iu;
+/** A short paragraph whose one changed figure is its main content ("First sailing from the island: 06:40"). */
+export const SHORT_PARAGRAPH_WORDS = 12;
+const WINDOW = 40;
+
+type Verdict = "real" | "noise" | "maybe";
+
+function judge(b: Slot, after: string, a: Slot, cue: boolean): Verdict {
+  const left = after.slice(Math.max(0, a.start - WINDOW), a.start), right = after.slice(a.end, a.end + WINDOW);
+  if (MONEY_BEFORE.test(left) || MONEY_AFTER.test(right) || PERCENT_AFTER.test(right)) return "real";
+  if (COUNTER_AFTER.test(right) || COUNTER_BEFORE.test(left) || CHROME_AFTER.test(right) || CHROME_BEFORE.test(left)) return "noise";
+  const texts = [a.text, b.text];
+  if (texts.some((t) => DATE_WORD.test(t) || NUMERIC_DATE.test(t))) return "noise";
+  if (texts.some((t) => CLOCK.test(t))) return cue ? "noise" : "maybe";
+  if (texts.every((t) => YEAR.test(t.trim()))) return "noise";
+  if (PRICE_WORD.test(left) || PRICE_WORD.test(right)) return "real";
+  return "maybe";
+}
+
+/** A figure that changed: "€22" → "€24", with its currency sign or code and percent sign. */
+export interface FigureSwap { from: string; to: string }
+
+/** Two versions of a slot narrowed to the words that differ: "now 3.5" and "now 3.25" become "3.5" and "3.25". */
+function narrow(a: Slot, b: Slot): [Slot, Slot] {
+  const words = (s: Slot) => [...s.text.matchAll(/\S+/g)].map((m) => ({ w: m[0], start: s.start + (m.index ?? 0), end: s.start + (m.index ?? 0) + m[0].length }));
+  const wa = words(a), wb = words(b);
+  let head = 0, tail = 0;
+  while (head < wa.length - 1 && head < wb.length - 1 && wa[head].w === wb[head].w) head++;
+  while (tail < wa.length - 1 - head && tail < wb.length - 1 - head && wa[wa.length - 1 - tail].w === wb[wb.length - 1 - tail].w) tail++;
+  const cut = (s: Slot, ws: typeof wa, src: string): Slot => {
+    const start = ws[head].start, end = ws[ws.length - 1 - tail].end;
+    return { start, end, text: src.slice(start - s.start, end - s.start) };
+  };
+  return [cut(a, wa, a.text), cut(b, wb, b.text)];
+}
+
+/** A slot widened to take in a currency sign or code and a percent sign that stand next to it. */
+function widen(p: string, s: Slot): { start: number; end: number } {
+  const mb = p.slice(Math.max(0, s.start - 12), s.start).match(MONEY_BEFORE);
+  const ma = p.slice(s.end, s.end + 24).match(MONEY_AFTER) ?? p.slice(s.end, s.end + 24).match(PERCENT_AFTER);
+  return { start: s.start - (mb?.[0].length ?? 0), end: s.end + (ma?.[0].length ?? 0) };
+}
+
+/**
+ * Two paragraphs with the same noiseKey (they differ only in figures): the change worth showing, or undefined when every changed
+ * figure is noise. Noise: timestamps and relative times, dates, years, view/like/comment counters and page chrome ("2 of 5",
+ * "Cart (3)"). Real: an amount with a currency sign or code, a percentage, a figure with a price or fare word near it, or the one
+ * changed figure that is the main content of a short paragraph. The entry is the new paragraph with each real change inline.
+ */
+export function figureChange(before: string, after: string): ChangedEntry | undefined {
+  const b = figuresOf(before), a = figuresOf(after);
+  if (b.slots.length !== a.slots.length) return undefined;
+  const fold = (t: string) => t.replace(/\s+/g, " ").trim();
+  const cue = TIMESTAMP_CUE.test(after);
+  const verdicts = a.slots.map((s, i) => (fold(s.text) === fold(b.slots[i].text) ? "same" : judge(b.slots[i], after, s, cue)));
+  const real = verdicts.map((v) => v === "real");
+  if (!real.some(Boolean)) {
+    const maybe = verdicts.flatMap((v, i) => (v === "maybe" ? [i] : []));
+    const words = wordCount(after);
+    if (maybe.length === 1 && words >= 1 && words <= SHORT_PARAGRAPH_WORDS) real[maybe[0]] = true;
+  }
+  if (!real.some(Boolean)) return undefined;
+  const parts: (string | FigureSwap)[] = [];
+  let pos = 0;
+  a.slots.forEach((s, i) => {
+    if (!real[i]) return;
+    const [na, nb] = narrow(s, b.slots[i]);
+    const wa = widen(after, na), wb = widen(before, nb);
+    const start = Math.max(wa.start, pos);
+    if (start > pos) parts.push(after.slice(pos, start));
+    parts.push({ from: before.slice(wb.start, wb.end), to: after.slice(start, wa.end) });
+    pos = wa.end;
+  });
+  if (pos < after.length) parts.push(after.slice(pos));
+  return { kind: "changed", text: after, before, parts };
+}
+
+/** The changed figures of an entry, as "€22 → €24". */
+export function swapText(entry: ChangedEntry): string {
+  return entry.parts.filter((p): p is FigureSwap => typeof p !== "string").map((p) => `${p.from} → ${p.to}`).join(", ");
+}
+
+export interface Meaningful { entries: DiffEntry[]; added: number; removed: number; changed: number }
 
 /**
  * The changes worth showing between two texts, in reading order. Dropped as noise: whitespace (the folded texts are equal), a
- * removed and an added paragraph that differ only in numbers, dates and times or that only moved (same noiseKey), and paragraphs
- * of fewer than MIN_PARAGRAPH_WORDS words.
+ * paragraph that only moved, a removed and an added paragraph that differ only in figures that are noise (figureChange), and
+ * added or removed paragraphs of fewer than MIN_PARAGRAPH_WORDS words. A pair that differs in a real figure (a price, a fare, a
+ * percentage) is one "changed" entry at the new paragraph's place, whatever its length.
  */
 export function meaningfulChanges(before: string, after: string): Meaningful {
   const fold = (t: string) => t.replace(/\s+/g, " ").trim();
-  if (fold(before) === fold(after)) return { entries: [], added: 0, removed: 0 };
-  const steps = diffParagraphs(paragraphsOf(before), paragraphsOf(after)).filter((e) => e.kind !== "same") as DiffEntry[];
+  if (fold(before) === fold(after)) return { entries: [], added: 0, removed: 0, changed: 0 };
+  const steps = diffParagraphs(paragraphsOf(before), paragraphsOf(after)).filter((e) => e.kind !== "same") as { kind: "added" | "removed"; text: string }[];
   const removedByKey = new Map<string, number[]>();
   steps.forEach((e, i) => {
     if (e.kind !== "removed") return;
@@ -315,13 +508,24 @@ export function meaningfulChanges(before: string, after: string): Meaningful {
     removedByKey.set(k, [...(removedByKey.get(k) ?? []), i]);
   });
   const drop = new Set<number>();
+  const swapped = new Map<number, ChangedEntry>();
   steps.forEach((e, i) => {
     if (e.kind !== "added") return;
     const twin = removedByKey.get(noiseKey(e.text));
-    if (twin?.length) { drop.add(i); drop.add(twin.shift()!); }
+    if (!twin?.length) return;
+    const j = twin.shift()!;
+    drop.add(j);
+    const c = figureChange(steps[j].text, e.text);
+    if (c) swapped.set(i, c); else drop.add(i);
   });
-  const entries = steps.filter((e, i) => !drop.has(i) && wordCount(e.text) >= MIN_PARAGRAPH_WORDS).map((e) => ({ kind: e.kind, text: e.text }));
-  return { entries, added: entries.filter((e) => e.kind === "added").length, removed: entries.filter((e) => e.kind === "removed").length };
+  const entries: DiffEntry[] = [];
+  steps.forEach((e, i) => {
+    const c = swapped.get(i);
+    if (c) entries.push(c);
+    else if (!drop.has(i) && wordCount(e.text) >= MIN_PARAGRAPH_WORDS) entries.push({ kind: e.kind, text: e.text });
+  });
+  const count = (k: DiffEntry["kind"]) => entries.filter((e) => e.kind === k).length;
+  return { entries, added: count("added"), removed: count("removed"), changed: count("changed") };
 }
 
 /** Whether two texts differ by more than noise. */
@@ -354,9 +558,9 @@ export function sinceWord(since: number, now: number, locale?: string): string {
   return d.toLocaleDateString(locale, { day: "numeric", month: "short" });
 }
 
-/** The chip's label: "Changed since Tue: 2 paragraphs added, 1 removed". */
-export function changeLabel(c: { added: number; removed: number; since: number }, now: number, locale?: string): string {
-  return `Changed since ${sinceWord(c.since, now, locale)}: ${countsText(c.added, c.removed)}`;
+/** The chip's label: "Changed since Tue: 2 paragraphs added, 1 removed", "Changed since Tue: 1 paragraph changed". */
+export function changeLabel(c: { added: number; removed: number; changed?: number; since: number }, now: number, locale?: string): string {
+  return `Changed since ${sinceWord(c.since, now, locale)}: ${countsText(c.added, c.removed, c.changed ?? 0)}`;
 }
 
 // ---------------------------------------------------------------- the store
@@ -387,12 +591,15 @@ export interface SnapshotStore {
   count(): Promise<number>;
   /** Delete one page's snapshot. */
   forgetPage(url: string, profile?: string): Promise<void>;
+  /** Delete every page kept from a site (`siteOf`: the host and its subdomains), in every profile. Answers how many went. */
+  forgetSite(host: string): Promise<number>;
   /** "Forget what Mini saw": delete every snapshot. Can't be undone. */
   forgetAll(): Promise<void>;
 }
 
-export function createSnapshotStore(opts: { kv: SnapshotKv; enabled: () => boolean; now?: () => number; limits?: Partial<Limits> }): SnapshotStore {
+export function createSnapshotStore(opts: { kv: SnapshotKv; enabled: () => boolean; now?: () => number; limits?: Partial<Limits>; never?: () => readonly string[] }): SnapshotStore {
   const { kv, enabled } = opts;
+  const never = opts.never ?? (() => []);
   const now = opts.now ?? Date.now;
   const limits: Limits = { ...DEFAULT_LIMITS, ...opts.limits };
   // One write at a time from this view, so a Forget never interleaves with a write that started before it.
@@ -422,7 +629,7 @@ export function createSnapshotStore(opts: { kv: SnapshotKv; enabled: () => boole
     record: (cap) => serial(async () => {
       if (!enabled()) return false;
       const url = normalisePageUrl(cap.url);
-      if (!url || looksSignedIn(url)) return false;
+      if (!url || looksSignedIn(url) || onNeverList(url, never())) return false;
       const k = snapshotKey(url, cap.profile);
       const t = now();
       const existing = readSnapshot(await kv.get<unknown>(LOOK_KV.page(k)));
@@ -462,6 +669,21 @@ export function createSnapshotStore(opts: { kv: SnapshotKv; enabled: () => boole
       const k = snapshotKey(u, profile);
       await kv.delete(LOOK_KV.page(k));
       await mutateIndex((rows) => rows.filter((r) => r.k !== k));
+    }),
+    forgetSite: (host) => serial(async () => {
+      const site = host.toLowerCase().replace(/^www\./, "");
+      if (!site) return 0;
+      const pagePrefix = LOOK_KV.page("");
+      const gone: string[] = [];
+      for (const key of await kv.list(pagePrefix)) {
+        const s = readSnapshot(await kv.get<unknown>(key));
+        const h = s ? siteOf(s.url) : null;
+        if (!s || (h && hostMatches(h, site))) gone.push(key);
+      }
+      await removeKeys(gone);
+      const ks = new Set(gone.map((key) => key.slice(pagePrefix.length)));
+      if (ks.size) await mutateIndex((rows) => rows.filter((r) => !ks.has(r.k)));
+      return gone.length;
     }),
     forgetAll: () => serial(async () => {
       // Every key under the prefix, not only the indexed ones: a page whose index write failed is gone too.
