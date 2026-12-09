@@ -43,6 +43,8 @@ export interface AgentSettings {
   labsCrew: boolean;
   /** With Crew on: sub-agents of one fan-out that run at once (1 to 4). Absent with the lab off: the loop's own limit. */
   fanoutConcurrency?: number;
+  /** Labs: Porthole (off by default). A card for the run: its plan, where it acts, and Stop (see `ui/porthole.ts`). */
+  labsPorthole: boolean;
 }
 
 const num = (v: unknown) => (typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN);
@@ -75,5 +77,6 @@ export function readSettings(raw: Record<string, unknown> | undefined | null): A
     labsShades: s.labsShades === true,
     labsCrew: crewOn(s),
     fanoutConcurrency: crewConcurrency(s),
+    labsPorthole: s.labsPorthole === true,
   };
 }
