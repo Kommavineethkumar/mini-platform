@@ -197,7 +197,7 @@ describe("Cairn", () => {
     act(() => { labCairn.value = true; });
     wireCairn();
     advance(DWELL_MS + 1000);
-    act(() => { layout.value = { mode: 1, items: [two.items[1]!] }; focusedId.value = "n1"; });
+    act(() => { layout.value = { mode: 1, items: two.items.slice(1, 2) }; focusedId.value = "n1"; });
     expect(stones.value).toHaveLength(1);
     noteWindowAway();
     const before = localStorage.getItem(cairnKey(""));

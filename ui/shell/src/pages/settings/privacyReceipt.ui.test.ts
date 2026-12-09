@@ -112,18 +112,22 @@ it("a Forget that fails keeps the line, shows the error, and does not leave the 
   act(() => render(h(ReceiptSection, {}), root));
   await settle();
   const forgetHistory = async () => {
-    act(() => byLabel("Forget today's browsing history")!.click());
+    const open = byLabel("Forget today's browsing history");
+    if (!open) throw new Error("no Forget button on the history line");
+    act(() => open.click());
     await settle();
-    act(() => [...dialog()!.querySelectorAll("button")].find((b) => b.textContent === "Forget")!.click());
+    const confirm = [...(dialog()?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "Forget");
+    if (!confirm) throw new Error("no Forget button in the confirmation");
+    act(() => confirm.click());
     await settle();
   };
-  const said = () => root.querySelector('[role="status"]')!.textContent;
+  const said = () => root.querySelector('[role="status"]')?.textContent;
   await forgetHistory();
   expect(said()).toBe("Forgot today's browsing history.");
   clear.mockRejectedValueOnce(new Error("host unavailable"));
   await forgetHistory();
   expect(said()).toBe("");
-  expect(lineEl("history")!.textContent).toContain("3 visits"); // nothing was removed, so the line says so
+  expect(lineEl("history")?.textContent).toContain("3 visits"); // nothing was removed, so the line says so
   expect(document.body.textContent).toContain("host unavailable");
 });
 
