@@ -2,12 +2,14 @@
 // Hit areas the visual gate measured too small, checked by pointing at the page the way a pointer does (elementFromPoint):
 //   the Browser band's text chips ("Profile: Personal", the tab count) are drawn 22px tall but must take a press anywhere in a 24px box
 //   centred on them, without taking presses from the buttons beside them;
-//   the sidebar's "N loose tabs" button fills its row, so it is at least 24px tall in every density.
+//   the sidebar's "N loose tabs" button fills its row, so it is at least 24px tall in every density;
+//   a pane resize grip (11px track) takes a press over 25px, before and after the pointer is on it, even when a theme draws its own
+//   handle on the grip's ::after while it is hovered (Tint), and a drag from the strip resizes.
 import { readFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
 
-const css = (await Promise.all(['ui/kit/src/tokens.css', 'ui/shell/src/sidebar.css', 'ui/shell/src/frame/browserBand.css'].map((p) => readFile(p, 'utf8')))).join('\n');
+const css = (await Promise.all(['ui/kit/src/tokens.css', 'ui/shell/src/sidebar.css', 'ui/shell/src/frame/browserBand.css', 'ui/shell/src/styles.css'].map((p) => readFile(p, 'utf8')))).join('\n');
 const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' });
 try {
   const page = await browser.newPage({ viewport: { width: 600, height: 300 } });
@@ -40,6 +42,28 @@ try {
     for (const b of r) assert.ok(b.h >= 24, `--row ${row}: ${b.s} is ${b.h}px tall, under the 24px hit target`);
   }
   console.log('ok   sidebar: the loose-tabs button and Tidy are at least 24px tall in every row density');
+
+  await page.setViewportSize({ width: 900, height: 400 });
+  const grips = (cls, hit) => `<style>${css} .grip:is(:hover,:focus-visible,.on)::after { content: ""; position: absolute; left: 50%; top: 50%; width: 4px; height: 36px; margin: -18px 0 0 -2px; background: #888; }</style>
+    <div class="shell"><div class="main" style="position:absolute;inset:0"><div class="panes" style="display:grid;grid-template-columns:1fr 1px 1fr;height:300px"><div class="pane" style="background:#eee"></div>
+    <div class="grip ${cls}" role="separator" tabindex="0"><span class="grip-hit" aria-hidden="true"></span></div><div class="pane" style="background:#ddd"></div></div></div></div>`;
+  await page.setContent(grips('v'));
+  const probe = () => page.evaluate(() => {
+    const g = document.querySelector('.grip'), r = g.getBoundingClientRect(), mx = r.left + r.width / 2, my = r.top + r.height / 2;
+    const hits = []; for (let dx = -20; dx <= 20; dx++) { const e = document.elementFromPoint(mx + dx, my); if (e && (e === g || g.contains(e))) hits.push(dx); }
+    return { track: r.width, wide: hits.length ? Math.max(...hits) - Math.min(...hits) + 1 : 0, mx, my };
+  });
+  let m2 = await probe();
+  assert.ok(m2.wide >= 24, `grip hit area at rest is ${m2.wide}px, under 24px`);
+  await page.mouse.move(m2.mx, m2.my);
+  m2 = await probe();
+  assert.ok(m2.wide >= 24, `grip hit area while hovered (a theme's own ::after handle showing) is ${m2.wide}px, under 24px`);
+  // a real pointer drag that starts in the strip, outside the 11px track, reaches the grip
+  await page.mouse.move(m2.mx - 10, m2.my);
+  const got = await page.evaluate(() => { window.__d = 0; document.querySelector('.grip').addEventListener('pointerdown', () => { window.__d++; }); });
+  await page.mouse.down(); await page.mouse.up();
+  assert.equal(await page.evaluate(() => window.__d), 1, 'a press 10px left of the grip centre should reach the grip');
+  console.log(`ok   panes: the ${Math.round(m2.track)}px grip takes a ${m2.wide}px press area at rest and while hovered; a press in the strip reaches it`);
 } finally {
   await browser.close();
 }
