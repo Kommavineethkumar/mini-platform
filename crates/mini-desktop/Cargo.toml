@@ -140,6 +140,9 @@ tempfile = { workspace = true }
 # only for examples/smoke.rs, which installs a tiny app through the host API
 zip = { workspace = true }
 base64 = { workspace = true }
+# only for examples/hands_window.rs, which reads the host's event socket as the shell does (already in Cargo.lock)
+tokio-tungstenite = { version = "0.29", default-features = false, features = ["handshake", "connect"] }
+futures-util = { workspace = true, features = ["sink"] }
 
 [[example]]
 name = "desktop_rehearsal"
