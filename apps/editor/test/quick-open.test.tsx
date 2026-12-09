@@ -113,9 +113,14 @@ it("will not open a Quick Open result while the input method owns the search", (
   act(() => render(<QuickOpen files={["first.txt", "second.txt"]} open={[]} loading={false}
     truncated={false} onPick={pick} onClose={close} />, root));
   try {
-    const input = root.querySelector("input")!;
+    const input = root.querySelector("input");
+    if (!input) throw new Error("Quick Open has no input");
     const key = (name: string) => input.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true }));
-    const option = () => root.querySelector<HTMLElement>('[role="option"]')!;
+    const option = () => {
+      const o = root.querySelector<HTMLElement>('[role="option"]');
+      if (!o) throw new Error("Quick Open shows no option");
+      return o;
+    };
     act(() => {
       input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
       option().click();
