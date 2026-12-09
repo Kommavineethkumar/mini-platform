@@ -12,6 +12,7 @@ import type { PageProps } from "../common/shell";
 import { saveSetting } from "./core";
 import { SeamsThisSession } from "./LabSeams";
 import { CablesNow } from "./LabCables";
+import { StainHealth } from "./LabStain";
 import { Setting, SettingGroup } from "./SettingsUi";
 
 /** Row id (`data-setting`) for a lab, used by Settings search. */
@@ -91,6 +92,7 @@ export function Labs(props: PageProps) {
             <Fragment key={lab.id}>
               <Setting id={labRowId(lab.id)} title={lab.name} sub={sub} help={lab.sentence}
                 control={<Toggle label={lab.name} on={on} disabled={!!needs || value === undefined} onChange={(next) => void flip(lab, next)} />} />
+              {lab.id === "stain" && on && <StainHealth />}
               {lab.id === "seams" && on && <SeamsThisSession />}
               {lab.id === "cables" && on && <CablesNow />}
             </Fragment>
