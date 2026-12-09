@@ -44,3 +44,6 @@ export const labQuiet = signal(false);
 
 /** Zoom out to the desk (labs.zoomout). */
 export const labZoomOut = signal(false);
+
+/** Ambient rim (labs.rim): a soft light on the edge of the pane where something is happening. */
+export const labRim = signal(false);

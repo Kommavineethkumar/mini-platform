@@ -1,3 +1,4 @@
+import { BandRim } from "./Rim";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Icon, IconButton, MenuItem, MenuSep, Popover, formatShortcut } from "@mini/kit";
 import { setMode, sidebarMode, sidebarSheet, sidebarCollapsed, sidebarHidden, layout, focused, activeLabel, toggleAgentPanel, agentApp, connection, maxPanes, soloPane, islandEntries, islandOpen, peerWindows, winW } from "../state/store";
@@ -248,6 +249,8 @@ export function TopBand() {
           </div>
         ) : null}
       </div>
+      {/* Ambient rim (labs.rim) for the one view on the stage: it has no header, so the bar's bottom edge carries its light. */}
+      {solo && <BandRim id={solo.id} />}
       <div class={`tb-center nodrag${islandIdle ? " idle" : ""}`} data-mini-region="shell.topband.centre" data-mini-region-label="Island"><IslandView /></div>
       <span class="window-drag-space" style={{ flex: 1 }} />
       <div ref={rightRef} class="tb-right" data-glass="" data-glass-id="band-right" data-glass-depth="1" data-mini-region="shell.topband.right" data-mini-region-label="Top-bar controls">
