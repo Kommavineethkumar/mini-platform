@@ -54,6 +54,10 @@
 
 /* The sidebar is a card while the person has hidden it, or at the narrow width: the stage then starts 8px from the window's edge. */
 :root[data-frame="tint"][data-tint-side="hidden"] { --frame-left: 8px; }
+/* First run in a narrow window: the gate hides its locked sidebar (styles.css, `.shell.setup`) and this frame's own
+   sidebar is not drawn yet, so nothing sets data-tint-side. Left at the sidebar's 256px, the stage was a 126px sliver
+   at 390 and the welcome card broke one word per line. */
+@media (max-width: 720px) { :root[data-frame="tint"] .shell.setup { --frame-left: var(--tint-gap); } }
 /* The mock's stage is padding: 0 8px 8px 0, so the stage gets an 8px right inset (the same selectors frames.css uses). */
 :root[data-frame="tint"]:not([data-frame="classic"]) .shell .main,
 :root[data-frame="tint"]:not([data-frame="classic"])[data-material] body .shell .main { right: calc(8px + var(--safe-right, 0px)); }
