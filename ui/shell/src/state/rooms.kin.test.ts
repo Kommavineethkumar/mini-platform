@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 import type { ShellLayout, ViewItem } from "./layout";
 import {
-  addRoom, emptyRooms, kinAnnouncement, kinEntries, kinGraph, kinLabel, kinLinksOf, kinMarkLabel, kinOf, kinRelLabel, parseRooms, refOf, roomFromArrangement, serializeRooms, syncRoom,
+  addRoom, besideOrder, emptyRooms, frontEntryOf, kinAnnouncement, kinEntries, kinGraph, kinLabel, kinLinksOf, kinMarkLabel, kinOf, kinRelLabel, panesShowing, parseRooms, refOf, roomFromArrangement, serializeRooms, syncRoom,
   KIN_THREAD_DEPTH, KIN_THREAD_MAX, type Room,
 } from "./rooms";
 import { keyOf, type SbEntry } from "./sidebarModel";
@@ -187,5 +187,44 @@ describe("the thread (pulling it)", () => {
   });
   it("is empty with the lab off", () => {
     expect(kinGraph(kinEntries(es, false), []).thread(K("t4"))).toEqual([]);
+  });
+});
+
+describe("kin on screen, and side by side", () => {
+  const active = { state: { active: true } };
+  const three: ShellLayout = { mode: 3, items: [v("b", B), v("b2", B), v("ed", "editor")] };
+  const es = [
+    tab("t1", { ownerInstance: "b", ...active, lastActiveAt: 5 }),
+    tab("t2", { ownerInstance: "b", from: [{ rel: "opened", id: "t1" }], lastActiveAt: 9 }),
+    tab("t3", { ownerInstance: "b2", from: [{ rel: "opened", id: "t2" }], ...active }),
+    tab("p", { ownerInstance: "b2", private: true }),
+  ];
+  it("frontEntryOf is the row a pane shows now, or null", () => {
+    expect(frontEntryOf(three, "b", es)?.id).toBe("t1");
+    expect(frontEntryOf(three, "b2", es)?.id).toBe("t3");
+    expect(frontEntryOf(three, "ed", es)).toBeNull(); // the Editor published nothing
+    expect(frontEntryOf(three, "gone", es)).toBeNull();
+    expect(frontEntryOf(three, null, es)).toBeNull();
+    // A pane with rows but none active shows no front row.
+    expect(frontEntryOf(three, "b", es.map((e) => ({ ...e, state: undefined })))).toBeNull();
+  });
+  it("panesShowing rings the panes whose front row is on the thread, never a private one", () => {
+    expect([...panesShowing(three, es, new Set([K("t1"), K("t3")]))]).toEqual(["c0", "c1"]);
+    expect([...panesShowing(three, es, new Set([K("t2")]))]).toEqual([]); // open, but not in front
+    expect([...panesShowing(three, es, new Set())]).toEqual([]);
+    const priv = es.map((e) => (e.id === "t3" ? { ...e, private: true } : e));
+    expect([...panesShowing(three, priv, new Set([K("t3")]))]).toEqual([]);
+    // A column the window is too narrow for is not on screen.
+    expect([...panesShowing(three, es, new Set([K("t3")]), 1)]).toEqual([]);
+  });
+  it("the thread shown for a row rings the panes of its relatives", () => {
+    const g = kinGraph(es, []);
+    const keys = new Set(g.thread(K("t2")).filter((r) => r.entry && !r.private).map((r) => r.key));
+    expect([...panesShowing(three, es, keys)]).toEqual(["c0", "c1"]);
+  });
+  it("besideOrder puts the one further back on the left", () => {
+    expect(besideOrder("row", { entry: "opener", dir: "from" })).toEqual(["opener", "row"]);
+    expect(besideOrder("row", { entry: "child", dir: "to" })).toEqual(["row", "child"]);
+    expect(besideOrder("row", { entry: null, dir: "to" })).toBeNull();
   });
 });
