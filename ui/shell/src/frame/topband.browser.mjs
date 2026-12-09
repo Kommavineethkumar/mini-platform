@@ -6,7 +6,7 @@ import { readFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
 
-const css = (await Promise.all(['ui/kit/src/tokens.css', 'ui/shell/src/styles.css'].map((p) => readFile(p, 'utf8')))).join('\n');
+const css = (await Promise.all(['ui/kit/src/tokens.css', 'ui/shell/src/styles.css', 'ui/shell/src/frame/voice/voice.css'].map((p) => readFile(p, 'utf8')))).join('\n');
 const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' });
 const long = 'A very long note title that keeps going and going well past any sensible width of a top bar';
 const band = (title, editOn = false) => `<div class="shell"><header class="topband"><div class="tb-lead"><button class="ib" aria-label="Hide sidebar">S</button>
@@ -34,6 +34,14 @@ try {
     assert.equal(shownNow, shown, `${width}px, editing ${editOn}: Edit layout ${shownNow ? 'shown' : 'hidden'}`);
   }
   console.log('ok   top band: Edit layout steps aside in a 390px window unless it is on');
+
+  // The Themes desk covers the shell (Frame.tsx marks it .is-covered): the resting island goes with the chrome it belongs to; a live voice session stays.
+  for (const [covered, mode, hidden] of [[true, 'rest', true], [false, 'rest', false], [true, 'listening', false]]) {
+    await page.setContent(`<style>${css}</style><div class="shell${covered ? ' is-covered' : ''}"><div class="vi-host" data-box="band" data-mode="${mode}" style="left:100px;top:8px;width:140px;height:30px"><iframe></iframe></div></div>`);
+    const vis = await page.$eval('.vi-host', (e) => getComputedStyle(e).visibility);
+    assert.equal(vis === 'hidden', hidden, `covered ${covered}, island mode ${mode}: visibility ${vis}`);
+  }
+  console.log('ok   Themes desk: the resting island is hidden while the desk covers the shell; a live voice session stays');
 } finally {
   await browser.close();
 }
