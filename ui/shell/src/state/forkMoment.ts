@@ -60,6 +60,8 @@ export interface ForkEnv {
   appName?: (appId: string, recorded: string) => string;
   now: number;
   locale?: string;
+  /** The most columns this window fits; a pane in a column past it cannot be put back. Unset: no limit. */
+  maxCols?: number;
 }
 
 /** Params that could start something rather than show it: never carried into a fork, so nothing is run or replayed. */
@@ -123,12 +125,18 @@ export function forkPlan(m: TapeMoment, env: ForkEnv, o: { id: string }): ForkPl
   const when = forkWhen(m.at, env.now, env.locale);
   const panes: ForkPane[] = [];
   const open: NonNullable<SavedLayout["panes"]> = [];
+  const fits = Math.max(1, Math.min(m.mode, env.maxCols ?? m.mode));
   const saved: SavedLayout = {
     id: o.id, name: forkName(m.room, m.at, env.now, env.locale), kind: "bundle", pinned: false, mode: m.mode, weights: [...m.weights],
     panes: open, createdAt: env.now, updatedAt: env.now,
   };
   for (const p of [...m.panes].sort((a, b) => a.col - b.col)) {
     const r = planPane(p, `c${p.col}` as ForkKey, env, when);
+    if (r.view && p.col >= fits) {
+      const name = (env.appName ?? ((_a: string, rec: string) => rec))(p.appId, p.app) || p.app || p.appId;
+      panes.push({ key: r.pane.key, appId: p.appId, how: "empty", note: `This window has no room for ${name}'s pane, so it is left out.` });
+      continue;
+    }
     panes.push(r.pane);
     if (r.view) open.push({ col: p.col, ...r.view, size: m.weights[p.col] });
   }

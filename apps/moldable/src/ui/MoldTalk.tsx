@@ -2,7 +2,7 @@
 // read each proposed change before and after, and accept or reject it on its own. Nothing is saved until a change is accepted;
 // accepted changes are listed with an Undo each (TalkedChanges, shown even with the lab off so an undo is always in reach).
 // The rules are local (core/molds.ts): no network, no model, and no change to anything but this one tool.
-import { useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import { Button, Field } from "@mini/kit";
 import { hunkPreview, nextChangeId, propose, suggestions, type Change, type NotUnderstood } from "../core/molds";
 import type { Session, Tool } from "../core/session";
@@ -52,11 +52,21 @@ export function MoldTalk({ tool, session, spec }: { tool: Tool; session: Session
       ? `${plural(p.hunks.length, "1 change", "{n} changes")} to look at. Nothing has changed yet.`
       : "No change to propose."));
   };
+  // A change being saved now: a second press on its Accept before the save lands must not add it twice.
+  const saving = useRef(new Set<Change>());
   const accept = async (h: Change) => {
-    const now = latest(session, tool);
-    await session.saveTool({ ...now, changes: [...(now.changes ?? []), { ...h, id: nextChangeId(now.changes) }] });
-    setHunks((hs) => hs.filter((x) => x !== h));
-    setStatus(`Accepted: ${h.says}. Undo it under Changes made by talking.`);
+    if (saving.current.has(h)) return;
+    saving.current.add(h);
+    try {
+      const now = latest(session, tool);
+      await session.saveTool({ ...now, changes: [...(now.changes ?? []), { ...h, id: nextChangeId(now.changes) }] });
+      setHunks((hs) => hs.filter((x) => x !== h));
+      setStatus(`Accepted: ${h.says}. Undo it under Changes made by talking.`);
+    } catch {
+      setStatus(`Could not save: ${h.says}. Nothing changed; it is still listed, so try again.`);
+    } finally {
+      saving.current.delete(h);
+    }
   };
   const reject = (h: Change) => {
     setHunks((hs) => hs.filter((x) => x !== h));
@@ -122,8 +132,12 @@ export function TalkedChanges({ tool, session }: { tool: Tool; session: Session 
   if (!changes.length && !status) return null;
   const undo = async (c: Change) => {
     const now = latest(session, tool);
-    await session.saveTool({ ...now, changes: (now.changes ?? []).filter((x) => x.id !== c.id) });
-    setStatus(`Undone: ${c.says}.`);
+    try {
+      await session.saveTool({ ...now, changes: (now.changes ?? []).filter((x) => x.id !== c.id) });
+      setStatus(`Undone: ${c.says}.`);
+    } catch {
+      setStatus(`Could not undo: ${c.says}. Nothing changed.`);
+    }
   };
   return (
     <section class="sf-talked" aria-label="Changes made by talking">

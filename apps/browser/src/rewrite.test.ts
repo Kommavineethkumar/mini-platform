@@ -3,6 +3,7 @@ import type { CondenseRequest, CondenseResult } from "@mini/types";
 import type { Article } from "./core/reader";
 import { askAgain, closeRewrite, modelMissing, openRewrite, resetRewritesForTest, rewriteFor, rewrites, runRewrite, setAsk, showOriginal, showRewrite, toggleRestored } from "./rewrite";
 import { mini, ready as init } from "./mini";
+import { settings, tabs } from "./state";
 
 const must = <T>(v: T | null | undefined, what = "value"): T => { if (v == null) throw new Error(`${what} is not there`); return v; };
 
@@ -18,8 +19,10 @@ const condenser = (answer: string) => ({
   text: vi.fn(async (r: CondenseRequest): Promise<CondenseResult> => ({ text: answer, level: r.level, words: 1, sourceWords: 1, unchanged: false })),
 });
 
-beforeEach(async () => { await init(); resetRewritesForTest(); });
-afterEach(() => { resetRewritesForTest(); vi.restoreAllMocks(); });
+const privateTab = (private_: boolean) => ({ tabs: [{ id: "t1", url: "https://x.invalid/", title: "x", private: private_ }], groups: [], activeId: "t1", rev: 0 }) as unknown as typeof tabs.value;
+
+beforeEach(async () => { await init(); resetRewritesForTest(); settings.value = { ...settings.value, labsRewrite: true }; });
+afterEach(() => { resetRewritesForTest(); vi.restoreAllMocks(); settings.value = { ...settings.value, labsRewrite: false }; tabs.value = { tabs: [], groups: [], activeId: null, rev: 0 }; });
 
 describe("rewrites in memory", () => {
   it("never opens or runs for a private tab, not even on this device", async () => {
@@ -78,6 +81,32 @@ describe("rewrites in memory", () => {
     await run;
     expect(rewriteFor("t1", a)?.status).toBe("asking");
     expect(rewriteFor("t1", a)?.rewrite).toBeUndefined();
+  });
+
+  it("refuses a private tab from the tab itself, whatever the caller says", () => {
+    tabs.value = privateTab(true);
+    const a = article();
+    expect(openRewrite("t1", a, false)).toBe(false);
+    expect(rewriteFor("t1", a)).toBeUndefined();
+  });
+
+  it("drops an answer that lands after the tab went private or the setting was turned off", async () => {
+    for (const change of [() => { tabs.value = privateTab(true); }, () => { settings.value = { ...settings.value, labsRewrite: false }; }]) {
+      resetRewritesForTest();
+      const a = article();
+      openRewrite("t1", a, false);
+      let finish!: (r: CondenseResult) => void;
+      const slow = { text: vi.fn(() => new Promise<CondenseResult>((resolve) => { finish = resolve; })) };
+      const run = runRewrite("t1", a.blocks, slow, false);
+      await vi.waitFor(() => expect(slow.text).toHaveBeenCalled());
+      change();
+      finish({ text: "Heat the oven to 160 °C.", level: "short", words: 5, sourceWords: 50, unchanged: false });
+      await run;
+      expect(rewriteFor("t1", a)).toBeUndefined();
+      expect(rewrites.value).toEqual({});
+      tabs.value = privateTab(false);
+      settings.value = { ...settings.value, labsRewrite: true };
+    }
   });
 
   it("shows the original and back, restores and drops a passage, and forgets everything on close", async () => {

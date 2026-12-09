@@ -6,6 +6,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import type { CondenseRequest, CondenseResult } from "@mini/types";
 import type { Article } from "../core/reader";
+import { settings } from "../state";
 import { modelMissing, openRewrite, resetRewritesForTest, rewriteFor, setAsk } from "../rewrite";
 import { RewriteView } from "./Rewrite";
 import { DEFAULT_READER } from "./Reader";
@@ -35,8 +36,8 @@ const rewriteNow = async () => {
   await vi.waitFor(() => expect(root.querySelector(".rw-out")).not.toBeNull());
 };
 
-beforeEach(() => { resetRewritesForTest(); root = document.createElement("div"); document.body.append(root); openRewrite("t1", article, false); });
-afterEach(() => { render(null, root); root.remove(); resetRewritesForTest(); });
+beforeEach(() => { settings.value = { ...settings.value, labsRewrite: true }; resetRewritesForTest(); root = document.createElement("div"); document.body.append(root); openRewrite("t1", article, false); });
+afterEach(() => { render(null, root); root.remove(); resetRewritesForTest(); settings.value = { ...settings.value, labsRewrite: false }; });
 
 it("asks first, then shows the model's rewrite with a source mark on every sentence, and sets apart what it can't ground", async () => {
   const c = condenser("Heat the oven to 160 °C. This recipe won a prize in Rome. Boil the spaghetti for 9 minutes and toss it with the tomatoes.");
@@ -133,4 +134,34 @@ it("shows the original in one press, and draws nothing for a private tab", async
   expect(rewriteFor("t1", article)?.front).toBe(false);
   await show(null, true);
   expect(root.innerHTML).toBe("");
+});
+
+it("announces the outcome in a status region that is there before its text, and moves focus to the result's heading", async () => {
+  const c = condenser("Heat the oven to 160 °C. This recipe won a prize in Rome.");
+  await show(c);
+  const region = must(root.querySelector<HTMLElement>('[role="status"].rw-status'));
+  expect(region.textContent).toBe("");
+  await rewriteNow();
+  expect(root.querySelector('[role="status"].rw-status')).toBe(region);
+  expect(document.activeElement).toBe(root.querySelector("h1.rt"));
+});
+
+it("announces why a model answer with nothing in the page is not shown, in the same region", async () => {
+  await show(condenser("Aliens landed in Rome."));
+  await rewriteNow();
+  expect(must(root.querySelector(".rw-status")).textContent).toContain("Your model's answer was not usable");
+  expect(root.querySelectorAll(".rw-out .rw-mark").length).toBeGreaterThan(0);
+});
+
+it("says plainly that a page with no text has nothing to rewrite, and offers nothing that cannot work", async () => {
+  const empty = { ...article, blocks: [{ t: "figure", text: "A picture", alt: "" }] } as Article & { url: string };
+  resetRewritesForTest();
+  openRewrite("t1", empty, false);
+  await act(async () => { render(h(RewriteView, { tabId: "t1", article: empty, prefs: DEFAULT_READER, condenser: null, isPrivate: false }), root); });
+  await rewriteNow();
+  const status = must(root.querySelector(".rw-status")).textContent ?? "";
+  expect(status).toContain("This page has no text to rewrite.");
+  expect(status).not.toContain("could be found");
+  expect(byText("button", "Change")).toBeUndefined();
+  expect(root.querySelector(".rw-drops")).toBeNull();
 });

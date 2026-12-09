@@ -149,11 +149,6 @@ const negated = (s: string): boolean => tokens(s).some((t) => NEG.has(t));
 
 // ------------------------------------------------------------------------------------------------- grounding
 
-/** Enough of the sentence's words must be in its sources for it to count as coming from them. */
-export const GROUND_COVERAGE = 0.75;
-/** A rewritten sentence may draw on at most this many sentences of the page. */
-const MAX_SOURCES = 3;
-
 export interface GroundIndex { sentences: SourceSentence[]; words: Set<string>[]; byWord: Map<string, number[]> }
 export function indexOf(sentences: SourceSentence[]): GroundIndex {
   const words = sentences.map((s) => contentWords(s.text));
@@ -165,10 +160,11 @@ export function indexOf(sentences: SourceSentence[]): GroundIndex {
 export type Grounding = { ok: true; sources: number[] } | { ok: false; why: string };
 
 /**
- * Where a sentence of a rewrite comes from in the page: the fewest source sentences (at most three) that hold at least
- * `GROUND_COVERAGE` of its content words, preferring ones near `near` (the last source used, so a rewrite that follows the page
- * stays in step). It is not grounded when too few of its words are in the page, when a number in it is not in its sources, or
- * when it says "not" where its sources do not (or its sources say "not" and it does not).
+ * Where a sentence of a rewrite comes from in the page: one sentence of the page that holds every content word of it (names and
+ * verbs included), the nearest to `near` (the last source used, so a rewrite that follows the page stays in step). Words
+ * spread over several page sentences are not enough, however well they fit: that would be a new claim Mini made up. It is not
+ * grounded when no one sentence has all its words, when a number in it is not in its source, or when it says "not" where its
+ * source does not (or its source says "not" and it does not).
  */
 export function ground(text: string, ix: GroundIndex, near = -1): Grounding {
   // Numbers are checked on their own below, so a changed number is named rather than counted as a missing word.
@@ -178,30 +174,17 @@ export function ground(text: string, ix: GroundIndex, near = -1): Grounding {
   for (const w of want) for (const i of ix.byWord.get(w) ?? []) hits.set(i, (hits.get(i) ?? 0) + 1);
   if (!hits.size) return { ok: false, why: "None of its words are in the page." };
   const dist = (i: number) => (near < 0 ? 0 : Math.abs(i - near - 1));
-  const picked: number[] = [];
-  const covered = new Set<string>();
-  const gain = (i: number) => { let n = 0; for (const w of ix.words[i]) if (want.has(w) && !covered.has(w)) n++; return n; };
-  while (picked.length < MAX_SOURCES && covered.size / want.size < 0.999) {
-    let best = -1, bestGain = 0;
-    for (const i of hits.keys()) {
-      if (picked.includes(i)) continue;
-      const g = gain(i);
-      if (g > bestGain || (g === bestGain && g > 0 && dist(i) < dist(best))) { best = i; bestGain = g; }
-    }
-    // A second or third source has to bring more than a stray word.
-    if (best < 0 || (picked.length && bestGain < 2 && bestGain / want.size < 0.2)) break;
-    picked.push(best);
-    for (const w of ix.words[best]) if (want.has(w)) covered.add(w);
-    if (covered.size / want.size >= 0.9) break;
-  }
-  if (!picked.length || covered.size / want.size < GROUND_COVERAGE) return { ok: false, why: "Too few of its words are in the page." };
+  let best = -1;
+  for (const [i, n] of hits) if (n === want.size && (best < 0 || dist(i) < dist(best))) best = i;
+  if (best < 0) return { ok: false, why: "Not all of its words are in one sentence of the page." };
+  const picked = [best];
   const srcText = picked.map((i) => ix.sentences[i].text).join(" ");
   const have = numbersOf(srcText);
   for (const n of numbersOf(text)) if (!have.has(n)) return { ok: false, why: `The page doesn't say ${n} there.` };
   const neg = negated(text), srcNeg = picked.some((i) => negated(ix.sentences[i].text));
   if (neg && !srcNeg) return { ok: false, why: "It says \"not\" where the page doesn't." };
   if (!neg && srcNeg) return { ok: false, why: "The page says \"not\" there, and this doesn't." };
-  return { ok: true, sources: picked.sort((a, b) => a - b) };
+  return { ok: true, sources: picked };
 }
 
 /** A model's answer as paragraphs of sentences: blank lines and list items start a paragraph, list markers go. */
@@ -417,6 +400,7 @@ export async function makeRewrite(blocks: readonly Block[], ask: RewriteAsk, con
   if (ask.mode === "plainer") return local("Plainer keeps the page's plainest sentences as they are, on this device: your model can shorten a page but not reword it.");
   if (ask.local || !condenser) return local(condenser ? undefined : "No model is set up, so this keeps the page's own sentences, chosen on this device.");
   const sentences = sentencesOf(blocks);
+  if (!sentences.length) return local();
   const keep = ask.mode === "goal" ? goalKeep(sentences, ask.goal ?? "") : [];
   if (ask.mode === "goal" && !keep.length) return local();
   const clip = clipForCondense(articleText(blocks));
@@ -427,7 +411,10 @@ export async function makeRewrite(blocks: readonly Block[], ask: RewriteAsk, con
       keep.length ? `It kept the ${keep.length === 1 ? "passage" : `${keep.length} passages`} that match your goal word for word.` : "",
       r.unchanged ? "Your model gave the page back as it was." : "",
     ].filter(Boolean);
-    return { rewrite: groundAnswer(blocks, r.text, ask, parts.join(" ") || undefined) };
+    const rewrite = groundAnswer(blocks, r.text, ask, parts.join(" ") || undefined);
+    if (rewrite.paragraphs.length) return { rewrite };
+    const why = "its answer wasn't usable";
+    return { ...local(`Your model's answer was not usable (${why}), so this keeps the page's own sentences, chosen on this device.`), modelFailed: why };
   } catch (e) {
     const why = errorText(e);
     return { ...local(`Your model couldn't do it (${why}), so this keeps the page's own sentences, chosen on this device.`), modelFailed: why };

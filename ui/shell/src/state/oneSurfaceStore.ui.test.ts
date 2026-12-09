@@ -7,7 +7,8 @@ import type { SurfaceMessage, SurfaceState } from "@mini/types/oneSurface";
 import { emptyBook, type SurfaceBook } from "./oneSurface";
 import type { FrameCommandReply } from "./bridgeMsg";
 import { onSurfaceMessage, resetSurfaceForTest, setSurfaceDepsForTest, surfaceBook, wireSurface } from "./oneSurfaceStore";
-import { labSurface, resetLabsForTest } from "./labs";
+import { labSurface, labsKnown, resetLabsForTest } from "./labs";
+import { PENDING_MS } from "./oneSurface";
 
 const NOTES = "dev.mini.notes", CANVAS = "dev.mini.canvas";
 const place = { scope: "local:ws_1", item: "n_1", where: "Notes", params: { noteId: "n_1" } };
@@ -19,6 +20,7 @@ let opened: { app: string; params?: Record<string, string> }[];
 let toasts: string[];
 let saved: SurfaceBook | null;
 let take: (item: string) => FrameCommandReply;
+let clock: number;
 const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
 const from = (item: string, msg: SurfaceMessage) => onSurfaceMessage(item, need(frames.get(item), item).appId, msg);
 const statesTo = (item: string) => calls.filter((c) => c.item === item && c.name === "surface.state").map((c) => c.args as SurfaceState);
@@ -32,7 +34,7 @@ function need<T>(v: T | null | undefined, what: string): T {
 beforeEach(() => {
   resetLabsForTest(); resetSurfaceForTest();
   frames = new Map([["n1", { itemId: "n1", appId: NOTES, ready: true }], ["c1", { itemId: "c1", appId: CANVAS, ready: true }], ["b1", { itemId: "b1", appId: "dev.mini.browser", ready: true }]]);
-  calls = []; opened = []; toasts = []; saved = null;
+  calls = []; opened = []; toasts = []; saved = null; clock = 10_000;
   take = () => ({ output: { place: sticky } });
   setSurfaceDepsForTest({
     frame: (item) => frames.get(item),
@@ -43,7 +45,7 @@ beforeEach(() => {
     nameOf: (a) => (a === NOTES ? "Notes" : a === CANVAS ? "Canvas" : a),
     toast: (t) => { toasts.push(t); },
     announce: () => {},
-    now: () => 10_000,
+    now: () => clock,
     load: () => saved,
     save: (b) => { saved = b?.objects.length ? JSON.parse(JSON.stringify(b)) : null; },
   });
@@ -163,5 +165,50 @@ describe("One surface, the store", () => {
     from("n1", { type: "surface.hello" });
     await flush();
     expect(lastState("n1")?.objects[0]).toMatchObject({ id });
+  });
+
+  it("forgets links left on this device once the settings are read and the lab is off", async () => {
+    await linkedNote();
+    const left = saved;
+    // A new window with the lab off: the links were never forgotten here (it went off while this device was closed).
+    resetSurfaceForTest(); resetLabsForTest(); saved = left;
+    wireSurface();
+    expect(saved).toBe(left); // not read yet: off is not known, so nothing is touched
+    labsKnown.value = true;
+    expect(saved).toBeNull();
+    labSurface.value = true;
+    expect(surfaceBook.value.objects).toEqual([]);
+  });
+
+  it("keeps the links of a lab that is on when the settings arrive", async () => {
+    await linkedNote();
+    const left = saved;
+    resetSurfaceForTest(); resetLabsForTest(); saved = left;
+    wireSurface();
+    labSurface.value = true; labsKnown.value = true; // the order labs.ts applies them in
+    expect(saved).toBe(left);
+    expect(surfaceBook.value.objects).toHaveLength(1);
+  });
+
+  it("writes nothing with the lab off when nothing was left", () => {
+    let writes = 0;
+    setSurfaceDepsForTest({ load: () => null, save: () => { writes++; } });
+    resetSurfaceForTest(); wireSurface();
+    labsKnown.value = true;
+    expect(writes).toBe(0);
+  });
+
+  it("a 'Put on' that ran out of time is dropped and the view that asked hears it", async () => {
+    labSurface.value = true;
+    take = () => new Promise(() => {}) as never; // Canvas never answers
+    from("n1", { type: "surface.hello" });
+    from("c1", { type: "surface.hello" });
+    from("n1", { type: "surface.put", place, text: "Launch checklist", to: CANVAS });
+    await flush();
+    expect(lastState("n1")?.objects).toHaveLength(1);
+    clock += PENDING_MS + 1;
+    from("c1", { type: "surface.seen", id: "none", rev: 1 });
+    expect(surfaceBook.value.objects).toEqual([]);
+    expect(lastState("n1")?.objects).toEqual([]);
   });
 });

@@ -115,4 +115,33 @@ describe("Moldable by talking", () => {
     await settle();
     expect(t.ui.qa(".sf-hunk").length).toBeGreaterThan(0);
   });
+
+  it("adds a change once when Accept is pressed twice before the save lands", async () => {
+    const t = await open(true);
+    await propose(t.ui, "put the due date first");
+    const accept = need(t.ui.q('button[aria-label^="Accept: Put"]'));
+    await act(async () => { accept.click(); accept.click(); });
+    await settle();
+    expect(t.services.session.listTools()[0].changes).toHaveLength(1);
+    expect(t.ui.qa(".sf-hunk")).toHaveLength(0);
+  });
+
+  it("says so and keeps the proposal when a change cannot be saved", async () => {
+    const t = await open(true);
+    await propose(t.ui, "put the due date first");
+    const session = t.services.session;
+    const save = session.saveTool.bind(session);
+    session.saveTool = () => Promise.reject(new Error("disk full"));
+    await click(need(t.ui.q('button[aria-label^="Accept: Put"]')));
+    await settle();
+    expect(status(t.ui)).toContain("Could not save");
+    expect(t.ui.qa(".sf-hunk")).toHaveLength(1);
+    expect(session.listTools()[0].changes).toBeUndefined();
+
+    session.saveTool = save;
+    await click(need(t.ui.q('button[aria-label^="Accept: Put"]')));
+    await settle();
+    expect(session.listTools()[0].changes).toHaveLength(1);
+    expect(status(t.ui)).toContain("Accepted");
+  });
 });

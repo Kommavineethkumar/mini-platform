@@ -3,6 +3,7 @@
 // forgets it. A private tab is never rewritten, not even on this device. The logic is in core/rewrite.ts, the view in ui/Rewrite.tsx.
 import { signal } from "@preact/signals";
 import type { Article, Block } from "./core/reader";
+import { settings, tabs } from "./state";
 import type { Rewrite, RewriteAsk, RewriteCondenser } from "./core/rewrite";
 
 export interface RewriteState {
@@ -23,6 +24,10 @@ export const rewrites = signal<Record<string, RewriteState>>({});
 /** Why the person's model didn't answer last time, if it didn't: then only rewrites made on this device are offered. */
 export const modelMissing = signal<string | null>(null);
 
+/** The rewrite is allowed for this tab right now: the Labs setting is on and the tab itself (not a caller's say-so) is not private. */
+const allowed = (tabId: string, isPrivate: boolean): boolean =>
+  !isPrivate && settings.value.labsRewrite && !tabs.value.tabs.find((t) => t.id === tabId)?.private;
+
 const patch = (tabId: string, p: Partial<RewriteState>) => {
   const cur = rewrites.value[tabId];
   if (cur) rewrites.value = { ...rewrites.value, [tabId]: { ...cur, ...p } };
@@ -36,7 +41,7 @@ export function rewriteFor(tabId: string, article: Article): RewriteState | unde
 
 /** Open (or bring back to the front) the rewrite of this article. A private tab gets nothing. */
 export function openRewrite(tabId: string, article: Article, isPrivate: boolean): boolean {
-  if (isPrivate) return false;
+  if (isPrivate || tabs.value.tabs.find((t) => t.id === tabId)?.private) return false;
   const cur = rewriteFor(tabId, article);
   rewrites.value = { ...rewrites.value, [tabId]: cur ? { ...cur, front: true } : { article, front: true, ask: { mode: "shorter" }, status: "asking", restored: [], run: 0 } };
   return true;
@@ -69,7 +74,7 @@ export function toggleRestored(tabId: string, id: string): void {
  */
 export async function runRewrite(tabId: string, blocks: readonly Block[], condenser: RewriteCondenser | null, isPrivate: boolean): Promise<void> {
   const cur = rewrites.value[tabId];
-  if (!cur || isPrivate) return;
+  if (!cur || !allowed(tabId, isPrivate)) return;
   const run = cur.run + 1;
   const ask: RewriteAsk = modelMissing.value ? { ...cur.ask, local: true } : cur.ask;
   patch(tabId, { status: "working", run, restored: [], rewrite: undefined });
@@ -78,6 +83,8 @@ export async function runRewrite(tabId: string, blocks: readonly Block[], conden
   const { rewrite, modelFailed } = await makeRewrite(blocks, ask, condenser);
   const now = rewrites.value[tabId];
   if (!now || now.run !== run || now.article !== cur.article) return;
+  // The tab may have gone private, or the setting been turned off, while the model was answering: then nothing is shown.
+  if (!allowed(tabId, isPrivate)) { closeRewrite(tabId); return; }
   if (modelFailed) modelMissing.value = modelFailed;
   patch(tabId, { status: "ready", rewrite });
 }
