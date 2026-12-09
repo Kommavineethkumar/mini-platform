@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { looksLikeSecret, noLineSentence, portalCard, redactedJson } from "./approvalCard";
+import { PORTAL_DECISION, allowedFor, decidedWords, looksLikeSecret, noLineSentence, portalCard, redactedJson } from "./approvalCard";
 import type { AgentRequest } from "./types";
 
 const req = (detail: unknown): AgentRequest => ({ id: "ar1", userId: "u1", summary: "Delete 3 notes", detail, risk: "high", status: "pending", createdAt: 1, expiresAt: 2 });
@@ -15,6 +15,33 @@ describe("the Portal card (TRUST-SPEC.md 5.11)", () => {
   it("offers Don't allow and Allow once, never a lasting yes; only Don't allow when blocked", () => {
     expect(portalCard(req({}), "Ada").offers).toEqual(["deny", "once"]);
     expect(portalCard(req({ card: { blocked: "Mini won't let anything spend without a stated amount." } }), "Ada").offers).toEqual(["deny"]);
+  });
+
+  it("offers Allow for this task only where the Mac's card offers a task yes, in its words (plan row 12)", () => {
+    const task = { id: "task", decision: "allow_task_where", label: "Allow for this task, ops@acme.test only", bound: "ops@acme.test" };
+    const once = { id: "once", decision: "allow_once", label: "Allow once" };
+    const c = portalCard(req({ card: { offers: [once, task] } }), "Ada");
+    expect(c.offers).toEqual(["deny", "task", "once"]);
+    expect(c.taskLabel).toBe("Allow for this task, ops@acme.test only");
+    expect(portalCard(req({ card: { offers: [once, { id: "task", decision: "allow_task", label: "" }] } }), "Ada").taskLabel).toBe("Allow for this task");
+    // No task offer, a blocked card, a flagged card, or no card: Allow once and Don't allow only (or Don't allow).
+    expect(portalCard(req({ card: { offers: [once] } }), "Ada").offers).toEqual(["deny", "once"]);
+    expect(portalCard(req({ card: { offers: [once, task], blocked: "No amount" } }), "Ada").offers).toEqual(["deny"]);
+    expect(portalCard(req({ card: { offers: [once, task], flags: ["stained"] } }), "Ada").offers).toEqual(["deny", "once"]);
+    expect(portalCard(req({ card: { offers: [once, task], flags: ["injection"] } }), "Ada").offers).toEqual(["deny", "once"]);
+    expect(portalCard(req({}), "Ada").taskLabel).toBeUndefined();
+    // Never a lasting yes: there is no Always to send.
+    expect(Object.values(PORTAL_DECISION)).toEqual(["deny", "allow", "allow_task"]);
+  });
+
+  it("says what an allowed request covered", () => {
+    const decided = (o: Partial<AgentRequest>) => ({ ...req({}), ...o }) as AgentRequest;
+    expect(allowedFor(decided({ status: "allowed", allowedFor: "task" } as never))).toBe("task");
+    expect(allowedFor(decided({ status: "allowed" }))).toBe("once");
+    expect(decidedWords(decided({ status: "allowed", allowedFor: "task" } as never))).toBe("Allowed for this task");
+    expect(decidedWords(decided({ status: "allowed", allowedFor: "once" } as never))).toBe("Allowed once");
+    expect(decidedWords(decided({ status: "denied" }))).toBe("Not allowed");
+    expect(decidedWords(decided({ status: "expired" }))).toBe("Expired");
   });
 
   it("is pessimistic without a card from the Mac", () => {
@@ -35,5 +62,6 @@ describe("the Portal card (TRUST-SPEC.md 5.11)", () => {
 
   it("says that an admin's answer makes no lasting rule", () => {
     expect(noLineSentence("Ada")).toBe("Your answer covers this one request. It makes no lasting rule on Ada's Mac. To allow this every time, change a policy.");
+    expect(noLineSentence("Ada", true)).toBe("Your answer covers this one request, or the rest of this task if you allow it for the task. It makes no lasting rule on Ada's Mac. To allow this every time, change a policy.");
   });
 });

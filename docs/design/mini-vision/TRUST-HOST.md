@@ -501,3 +501,49 @@ Keep only ever adds an end to a line that had none.
 | `trust.kept` | `{ line, expiresAt, legacy, via }` |
 | `leash.forgiven` | `{ line, of, via }` |
 | `trust.expired` | as before, plus `kept: "ask"` when an ask rule stayed at its end |
+
+# Part 7: the Portal's yes for a task, and the leash glyph (plan rows 12 and 9c)
+
+An org admin may allow a request routed to them for the rest of its task, where the Mac's card offers that. This is spec 5.11's "Allow once, Allow for this task, Don't allow". An admin's decision still makes no rule (T7). The code is in `crates/mini-portal/src/service/admin.rs`, `crates/mini-host/src/policy.rs` (`admin_decision`, `admin_allow`) and `apps/portal/src/approvalCard.ts`. The tests are `crates/mini-portal/tests/agent_request_task.rs`, `crates/mini-host/tests/trust_surfaces.rs` and `apps/portal/src/approvalCard.test.ts` and `approvals-queue.test.ts`.
+
+## Portal
+
+- `agent_requests` gains `allowed_for TEXT NULL CHECK (allowed_for IN ('once','task'))`. The migration `agent_request_allowed_for` adds it with a hook (`ensure_columns`), so it runs again harmlessly. A request decided before it has no value, which the host reads as once.
+- `POST /agent-requests/{id}/decide` with `{ decision, note? }`:
+
+| `decision` | Stored | When |
+|---|---|---|
+| `allow`, `allow_once`, `approve` | `allowed`, `allowedFor: "once"` | always |
+| `allow_always` (older clients) | `allowed`, `allowedFor: "once"` | always: an admin never makes a lasting line |
+| `allow_task` | `allowed`, `allowedFor: "task"` | only when `detail.card.offers` has an offer with `id: "task"`, and the card is neither `blocked` nor flagged `injection` or `stained`. Otherwise `invalid_input` with `reason: "task_not_offered"`, and nothing is decided. |
+| `deny`, `reject` | `denied`, no `allowedFor` | always |
+
+- Requests carry `allowedFor` when they have one. The `agent_request.decide` audit row has it too.
+
+## Host
+
+- `route_to_admins` reads `request.allowedFor` with the status. `"allowed"` with `allowedFor: "task"` calls `admin_allow(…, task: true)`. Any other allowed answer is Allow once, as before.
+- `admin_decision(request, task)`:
+  - The decision is the `decision` of the task offer on the host's own stored card: `allow_task`, `allow_task_where` (T·, bound to `detail.bind`) or `allow_task_site`.
+  - With no task offer, or a blocked card, it is `allow_once`. The Portal's answer never names a place or a decision.
+- `admin_allow` decides as the org (`by: "org:<id>"`) through `decide_full`. Every limit on a person's task yes holds:
+  - No task yes at high effective risk, or for pay or install.
+  - No unbound yes for send, delete or share.
+  - `allow_task_where` needs a task and a bind.
+  - `allow_task` with no task is `allow_once`.
+  - Every task yes ends after 8 hours.
+  - If the host refuses the task yes, the admin's yes is `allow_once` for that one request.
+- No rule and no grant is made (T7): a task yes is a request allowance.
+- **The place of a routed call.** A call routed to the admins now carries its place (`detail.bind`) to the allowance check. Before, it carried none, because an admin's yes was only ever once for the exact input. A routed call is still covered only by an allowance the org decided for that routed request (`routed_to` and `decided_by` are both `org:<id>`). A person's own yes never covers it, and an org's yes never covers a call that is not routed.
+- **`/trust`.** An admin's task yes is a `task` line like any other: it ends with its task or after 8 hours, and the person can strike it. Its `givenVia` and `createdFrom.via` are `"portal"` when the request has no `decidedVia` and was decided by `org:<id>`.
+
+## The leash glyph in a pane header (shell only)
+
+- The glyph reads `GET /api/v1/trust?include=blocks` and needs no new host field.
+- **A line the leash touched:**
+  - a level 2 ask line (`leash.level == 2`, `leash.endsAt` in the future);
+  - or a level 3 allow line whose `leash.since` is later than its `givenAt`, with an end in the future (`accept` and Restore keep the rule's `created_at`, so `since` moves only when the leash widens it).
+  - Struck, ended and org lines never count.
+- **A line belongs to an app** when its `action` is one of the app's manifest action ids, or a `*` or `?` pattern that matches one. `cap:` lines never belong to an app.
+- **What shows:** the widest touched line, and of those the one that ends soonest. Pressing it opens core Settings with `{ section: "agent", row: "trust", line }`.
+

@@ -1763,7 +1763,9 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
             let routed_to = routed.as_ref().map_or_else(|| "user".into(), |(_, org)| format!("org:{org}"));
             let scope = ActionApprovalScope { context: &ctx, app_id: &app.id, routed_to: &routed_to };
             let bind = bind_for_action(&def, &req.input);
-            let place = bind.as_ref().filter(|_| routed.is_none()).map(|(kind, value)| CallPlace { kind, value });
+            // The call's place, also for a call routed to the org's admins: an admin's "Allow for this task, {place} only"
+            // (TRUST-SPEC.md 5.11) covers only that place. Only a yes the org gave covers a routed call (`scope.routed_to`).
+            let place = bind.as_ref().map(|(kind, value)| CallPlace { kind, value });
             if let Some(used) = allowance_for_opts(state, &actor, &def.id, task, Some(&hash), place, Some(scope), stain.is_some())? {
                 approved_by = Some("allowance".into());
                 if mini_store::task_yes_end(&used).is_some() {

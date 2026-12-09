@@ -134,7 +134,7 @@ listings(id, package_id, version, scope_kind: user|project|workspace|org|public,
          status: pending|approved|rejected|blocked|withdrawn, requested_by, requested_at, decided_by NULL, decided_at NULL, note NULL)
 templates(id, org_id, scope_kind: org|workspace, scope_id, name, items_json [{packageId, version?, required}], updated_by, updated_at)
 policies(id, org_id, area: agent|browser|data|models|devices|publishing|dashboard, version, json, published_by, published_at, is_draft)
-agent_requests(id, org_id, user_id, summary, detail_json, risk, status, routed_to_role, decided_by, decided_at, note, created_at, expires_at)
+agent_requests(id, org_id, user_id, summary, detail_json, risk, status, routed_to_role, decided_by, decided_at, note, created_at, expires_at, allowed_for NULL)
 audit(id, org_id NULL, actor_user_id NULL, actor_kind: user|agent|system, action, target_kind, target_id, detail_json, at)
 task_boards(id, scope_key UNIQUE (workspace id, or project id for a project board), org_id, workspace_id, project_id NULL, columns_json (legacy: since migration 4 the columns live in `app_config`), created_at, updated_at)
 tasks(id, board_id, org_id, workspace_id, project_id NULL, title, notes, column_id, position, assignee NULL (an address: user:<id> or bot:<ownerId>/<botId>),
@@ -206,6 +206,7 @@ Templates, policies, audit, devices, agent requests
 * `GET /orgs/{org}/events?since=&limit=` — the live change feed for members (§ Org events); `POST/GET /orgs/{org}/snapshots`, `GET/DELETE /snapshots/{id}` — shared snapshots (§ Shared snapshots)
 * `GET /orgs/{org}/devices`, `POST /orgs/{org}/devices/{id}/approve|revoke`. Device status is enforced on every request (see "Device approval" below).
 * `POST /orgs/{org}/agent-requests` (from a member's host when policy routes to admins), `GET /orgs/{org}/agent-requests?status=`, `POST /agent-requests/{id}/decide`
+  * `decide {decision: allow|allow_once|allow_task|deny, note?}`. An allowed request carries `allowedFor: "once" | "task"`. `allow_task` is taken only when the card the host sent (`detail.card`) offers a task yes (an offer with `id: "task"`) and is neither blocked nor flagged `injection` or `stained`; otherwise it is `400 invalid_input` with `reason: "task_not_offered"`. `allow_always` (older clients) is stored as `once`: an admin never makes a lasting rule on a member's Mac (TRUST-SPEC.md 5.11, T7). The host reads `allowedFor` and gives only the task yes its own card offers.
 * `GET /orgs/{org}/overview` → counts for PA1 (members, invited, devices, pending approvals, listings by status, activity per day)
 
 Operator

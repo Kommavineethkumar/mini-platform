@@ -36,6 +36,7 @@ import { externalPaneDrag, externalPaneHover, lastAttached, paneDropHint } from 
 import { CorePage } from "./CorePage";
 import { FrameSlot, syncFrameLayerNow } from "./layer/FrameLayer";
 import { ViewActions } from "./ViewActions";
+import { PaneLeash } from "./PaneLeash";
 import { MiseCard } from "./MiseCard";
 import { SeasonCard } from "./SeasonCard";
 import { LentBand } from "./PassingPaper";
@@ -156,7 +157,7 @@ export function PaneHeader({ item, onPointerDown, compact, band }: { item: ViewI
       {t.title && t.title !== t.app && <><span class="sep" aria-hidden="true">/</span><span class="ttl">{t.title}</span></>}
       {sub && <span class="sub">{sub}</span>}
       {word && <span style={{ fontSize: textPx(11.5), color: state!.kind === "needs" ? "var(--agent-ink)" : "var(--muted)", whiteSpace: "nowrap" }}>{word}</span>}
-      {!band && <><span style={{ flex: 1 }} /><ViewActions item={item} /></>}
+      {!band && <><PaneLeash item={item} /><span style={{ flex: 1 }} /><ViewActions item={item} /></>}
     </div>
   );
 }
