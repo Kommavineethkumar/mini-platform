@@ -18,8 +18,8 @@ const apiMocks = vi.hoisted(() => ({
   rename: vi.fn(async (path: string, name: string) => ({ path: name, from: path })),
 }));
 vi.mock("../src/api", () => ({ api: apiMocks, explain: (e: unknown) => String((e as Error).message) }));
-const sdkMocks = vi.hoisted(() => ({ setTitle: vi.fn(), send: vi.fn(async () => ({ ok: true, handler: "dev.mini.reader" } as { ok: boolean; handler: string | null; status?: string })), toast: vi.fn() }));
-vi.mock("@mini/sdk", () => ({ mini: { view: { params: {}, slot: "full-page" }, on: () => () => {}, handle: () => () => {}, ui: { setTitle: sdkMocks.setTitle, toast: sdkMocks.toast }, intents: { send: sdkMocks.send } } }));
+const sdkMocks = vi.hoisted(() => ({ currentWorkspace: "fixture-one", command: undefined as ((e: { name: string; args?: unknown }) => void) | undefined, setTitle: vi.fn(), send: vi.fn(async () => ({ ok: true, handler: "dev.mini.reader" } as { ok: boolean; handler: string | null; status?: string })), toast: vi.fn() }));
+vi.mock("@mini/sdk", () => ({ mini: { get context() { return { workspace: sdkMocks.currentWorkspace }; }, view: { params: {}, slot: "full-page" }, on: (_event: string, fn: typeof sdkMocks.command) => { sdkMocks.command = fn; return () => { sdkMocks.command = undefined; }; }, handle: () => () => {}, ui: { setTitle: sdkMocks.setTitle, toast: sdkMocks.toast }, intents: { send: sdkMocks.send } } }));
 const host = document.createElement("div");
 document.body.append(host);
 if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as any;
@@ -76,6 +76,45 @@ describe("Files view", () => {
     expect(host.textContent).toContain("current.md");
     expect(host.textContent).not.toContain("obsolete.md");
     expect(host.querySelector('[aria-label="Breadcrumbs"]')?.textContent).toContain("Fast");
+  });
+
+  it("keeps a file opened by the shell while New file is saving", async () => {
+    let finish!: (result: { path: string; bytes: number }) => void;
+    const pending = new Promise<{ path: string; bytes: number }>(resolve => { finish = resolve; });
+    apiMocks.create.mockReturnValueOnce(pending);
+    await mount();
+    const button = (label: string) => [...host.querySelectorAll("button")].find(el => el.textContent?.trim() === label)!;
+    await act(() => { host.querySelector<HTMLButtonElement>('[aria-label="New file"]')!.click(); });
+    const field = host.querySelector<HTMLInputElement>('input[aria-label="Name"]')!;
+    await act(() => { field.value = "created.md"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+    try {
+      await act(() => { button("Create file").click(); });
+      expect(apiMocks.create).toHaveBeenLastCalledWith("created.md");
+      await act(async () => { sdkMocks.command?.({ name: "view.params", args: { path: "another/current.md" } }); });
+      expect(host.querySelector(".preview-path")?.textContent).toBe("another/current.md");
+      const before = apiMocks.list.mock.calls.length;
+      await act(async () => { finish({ path: "created.md", bytes: 0 }); await pending; });
+      for (let i = 0; i < 3; i++) await act(async () => { await Promise.resolve(); });
+      expect(apiMocks.list.mock.calls).toHaveLength(before);
+      expect(host.querySelector(".preview-path")?.textContent).toBe("another/current.md");
+      expect(apiMocks.read).not.toHaveBeenCalledWith("created.md");
+      expect(host.querySelector('[role="dialog"][aria-label="New file"]')).toBeNull();
+    } finally { await act(async () => { finish({ path: "created.md", bytes: 0 }); }); }
+  });
+
+  it("does not create in a different workspace from the one that opened New file", async () => {
+    await mount();
+    await act(() => { host.querySelector<HTMLButtonElement>('[aria-label="New file"]')!.click(); });
+    const input = host.querySelector<HTMLInputElement>('input[aria-label="Name"]')!;
+    await act(() => { input.value = "draft.md"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    const count = apiMocks.create.mock.calls.length;
+    sdkMocks.currentWorkspace = "fixture-two";
+    try {
+      await act(async () => { [...host.querySelectorAll("button")].find(el => el.textContent?.trim() === "Create file")!.click(); });
+      expect(apiMocks.create).toHaveBeenCalledTimes(count);
+      expect(host.textContent).toContain("The workspace changed");
+      expect(input.value).toBe("draft.md");
+    } finally { sdkMocks.currentWorkspace = "fixture-one"; }
   });
 
   it("renders line numbers for code and a collapsible JSON tree", async () => {
