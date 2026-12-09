@@ -516,7 +516,13 @@ export function App() {
     const now = new Date();
     let text = s.fullText();
     // The host keeps scrollback too (for a session this view attached late, it has more than xterm replayed).
-    if (!text.trim()) { try { text = (await mini.pty.snapshot(id)).text; } catch { /* keep the view's text */ } }
+    if (!text.trim()) {
+      try { text = (await mini.pty.snapshot(id)).text; }
+      catch {
+        if (current()) mini.ui.toast("Could not read terminal output. Try exporting again.");
+        return;
+      }
+    }
     if (!current()) return;
     const name = exportName(v?.title ?? "session", now);
     const body = exportText(v?.title ?? "session", s.cwd || v?.cwd || "", text, now);

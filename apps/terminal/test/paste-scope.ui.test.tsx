@@ -7,6 +7,7 @@ import type { LiveHooks } from "../src/live";
 const fixture = vi.hoisted(() => ({
   panes: new Map<string, LiveHooks>(),
   settings: vi.fn(async () => {}),
+  toast: vi.fn<(message: string) => void>(),
   snapshot: vi.fn<(id: string) => Promise<{ text: string }>>(),
   visible: null as null | ((value: boolean) => void),
 }));
@@ -26,7 +27,7 @@ vi.mock("@mini/sdk", () => ({
       { id: "two", customName: "Second terminal", status: "running" },
     ] },
     kv: { get: async () => undefined, set: async () => {}, delete: async () => {} },
-    actions: { list: async () => [] }, ui: { setTitle: () => {}, toast: () => {} },
+    actions: { list: async () => [] }, ui: { setTitle: () => {}, toast: fixture.toast },
     updateSettings: fixture.settings,
   },
 }));
@@ -61,6 +62,7 @@ afterEach(async () => {
   root.remove();
   fixture.panes.clear();
   fixture.settings.mockClear();
+  fixture.toast.mockClear();
   fixture.snapshot.mockReset();
 });
 const dialog = () => document.querySelector('[role="dialog"]');
@@ -145,5 +147,24 @@ it.each(["switch", "hide"])("drops a delayed Terminal export after a pane %s", a
     });
     await act(async () => { release({ text: "synthetic session output" }); await pending; });
     expect(download).not.toHaveBeenCalled();
+  } finally { download.mockRestore(); }
+});
+
+it("reports unavailable scrollback without exporting a blank file and permits a fresh export", async () => {
+  document.body.append(root);
+  await act(async () => { render(<App />, root); });
+  await vi.waitFor(() => expect(fixture.panes.has("one")).toBe(true));
+  fixture.snapshot.mockRejectedValueOnce(new Error("fixture host unavailable"))
+    .mockResolvedValueOnce({ text: "recovered synthetic scrollback" });
+  const download = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  try {
+    await act(async () => { fixture.panes.get("one")!.onShortcut?.("export"); });
+    expect(download).not.toHaveBeenCalled();
+    expect(fixture.toast).toHaveBeenCalledExactlyOnceWith("Could not read terminal output. Try exporting again.");
+    expect(fixture.snapshot).toHaveBeenCalledExactlyOnceWith("one");
+    await act(async () => { fixture.panes.get("one")!.onShortcut?.("export"); });
+    expect(fixture.snapshot).toHaveBeenCalledTimes(2);
+    expect(download).toHaveBeenCalledTimes(1);
+    expect(fixture.toast).toHaveBeenLastCalledWith(expect.stringMatching(/^Saved /));
   } finally { download.mockRestore(); }
 });
