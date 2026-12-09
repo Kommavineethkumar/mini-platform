@@ -133,3 +133,6 @@ export const labDeskTab = signal(false);
 
 /** Standing in the Commons, the flat fallback (labs.commons): the panes on screen stand around you as cards; the one you face is the focused pane (state/commonsStore.ts). */
 export const labCommons = signal(false);
+
+/** Cue sheet (labs.cuesheet): a meeting as a run of cues for your own desk, per Room; Next cue arranges the panes (state/cueSheetStore.ts). */
+export const labCueSheet = signal(false);
