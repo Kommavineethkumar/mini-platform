@@ -13,13 +13,13 @@ describe("labs", () => {
     expect(labOn(undefined, true)).toBe(true);
     expect(labOn("false", true)).toBe(true);
     expect(labOn(false, true)).toBe(false);
-    const dflt = { kin: false, point: true, paper: false, customs: false, touch: true, bar: true, premended: true, recall: false, seams: false, gravity: true, tide: false, copycall: false, hyper: false, cairn: false, journal: false };
+    const dflt = { kin: false, point: true, paper: false, customs: false, touch: true, bar: true, premended: true, recall: false, seams: false, gravity: true, tide: true, copycall: false, hyper: false, cairn: false, journal: false };
     expect(coreLabsFrom(undefined)).toEqual(dflt);
     expect(coreLabsFrom({})).toEqual(dflt);
   });
 
   it("only fully working labs are on by default, and each can be turned off", () => {
-    expect(LABS.filter((l) => l.defaultOn).map((l) => l.id)).toEqual(["point", "touch", "bar", "premended", "gravity"]);
+    expect(LABS.filter((l) => l.defaultOn).map((l) => l.id)).toEqual(["point", "touch", "bar", "premended", "gravity", "tide"]);
     expect(coreLabsFrom({ "labs.bar": false, labs: { touch: false } })).toMatchObject({ bar: false, touch: false, point: true });
   });
 

@@ -1,7 +1,7 @@
 // Smaller shell-level overlays: toasts, shortcuts sheet, request review, move-to-workspace, new workspace, confirm, app context menu.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ComponentChildren, ComponentType } from "preact";
-import { Banner, Button, Dialog, ErrorNote, Field, Kbd, MenuItem, MenuSep, Pill, Popover, ToastStack, formatShortcut, type StackToast, textPx } from "@mini/kit";
+import { Banner, Button, Dialog, ErrorNote, Field, Kbd, MenuItem, MenuSep, Pill, Popover, ToastStack, UNDO_WINDOW_MS, formatShortcut, type StackToast, textPx } from "@mini/kit";
 import type { ApprovalRequest, Actor, Decision, QuestionAnswer } from "@mini/types";
 import { api, explain } from "../api/client";
 import { PASSWORD_NOTE, QUESTION_TEXT_MAX, buildAnswer, looksSecret, questionOf } from "../pages/requests/logic";
@@ -14,6 +14,7 @@ import { findItem } from "../state/layout";
 import { occlude, snapshotSrc, snapshots } from "../state/occlusion";
 import { intersects, toWindowRect } from "./rect";
 import { quickStyleOpen } from "../state/quickStyle";
+import { labTide } from "../state/labSignals";
 import { CLICK_GUARD_MS, KIND_TITLE, alwaysLimits, cardFor, cardKey, decideRefusal, inPlace, narrowForRefusal, placeIsSite, type DecideRefusal, type Offer } from "../state/trustModel";
 import { redactSecrets } from "../pages/common/redact";
 import { activeBindings, keyFor, shortcutOs } from "../state/shortcuts";
@@ -93,11 +94,18 @@ function requestToasts(): StackToast[] {
     });
 }
 
+/** The kit's toast timer props under the Tide lab (BUILD.md row 18): the stack times plain toasts, waits while hovered
+ *  or focused, shows the time left, and keeps a toast with an action (Undo) up for the undo window. */
+export const TIDE_TOAST_PROPS = { pauseOnHover: true, countdown: true, undoWindowMs: UNDO_WINDOW_MS } as const;
+
 export function Toasts() {
   const ref = useRef<HTMLDivElement>(null);
+  const tide = labTide.value;
   const plain: StackToast[] = toasts.value.map((t) => ({
     id: t.id, text: t.text, icon: t.icon, kind: t.icon === "warn" ? "warn" : t.icon === "agent" ? "agent" : "neutral",
     actions: t.action ? [{ label: t.action, run: () => { t.onAction?.(); dismissToast(t.id); } }] : undefined,
+    // Requests are never timed: they stay until answered or dismissed.
+    ...(tide && t.ttl ? { duration: t.ttl } : {}),
   }));
   // Requests stay in front of plain notices (the last item is the front of the stack).
   const items = [...plain, ...requestToasts()];
@@ -113,7 +121,7 @@ export function Toasts() {
   }, [n]);
   return (
     <div ref={ref} class="toasts">
-      <ToastStack items={items} label="Notifications" onDismiss={(id) => {
+      <ToastStack items={items} label="Notifications" {...(tide ? TIDE_TOAST_PROPS : {})} onDismiss={(id) => {
         if (typeof id === "string" && id.startsWith("req:")) dismissedRequests.value = new Set([...dismissedRequests.value, id.slice(4)]);
         else dismissToast(id as number);
       }} />

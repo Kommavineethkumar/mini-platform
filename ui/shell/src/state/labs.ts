@@ -147,6 +147,7 @@ export const LABS: readonly Lab[] = [
     name: "Tide",
     sentence: "Notices pause while you point at or focus them, show how long they will stay, and keep their undo open a little longer.",
     where: "Notices (toasts)",
+    defaultOn: true,
     switch: { kind: "core", key: "labs.tide" },
   },
   {
