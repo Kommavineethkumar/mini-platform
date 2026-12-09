@@ -8,24 +8,41 @@ export type SeamCrossedKind = "text" | "link" | "file" | "image";
 /** How it arrived. */
 export type SeamCrossedVia = "paste" | "drop";
 
-/** App → shell `seam.crossed`: `via` defaults to `"paste"`. */
-export interface SeamCrossed { kind: SeamCrossedKind; via?: SeamCrossedVia }
+/**
+ * App → shell `seam.crossed`: `via` defaults to `"paste"`. `landing` is the app's own name for where it put what arrived
+ * (a token, ids only, `SEAM_LANDING`), given only when the app can take it back out: the shell then offers "Undo" on that
+ * crossing in the seam's ledger and, only on the person's press, sends that frame the command `seam.undo {landing}`.
+ */
+export interface SeamCrossed { kind: SeamCrossedKind; via?: SeamCrossedVia; landing?: string }
+
+/** What a landing token may be: 1 to 64 letters, digits, `_`, `-` and `.`, so no words, address or path can ride in it. */
+export const SEAM_LANDING = /^[A-Za-z0-9_.-]{1,64}$/;
+
+/** The landing token, or null when it is not one. */
+export function parseSeamLanding(raw: unknown): string | null {
+  return typeof raw === "string" && SEAM_LANDING.test(raw) ? raw : null;
+}
+
+/** Shell → app command name: take back out what arrived at `landing` (`{ landing }`), if it is still there as it landed. */
+export const SEAM_UNDO = "seam.undo";
 
 export const SEAM_CROSSED_KINDS: readonly SeamCrossedKind[] = ["text", "link", "file", "image"];
 export const SEAM_CROSSED_VIAS: readonly SeamCrossedVia[] = ["paste", "drop"];
 
 /**
- * The message's fields, or null when `kind` is not one of the four or `via` is present and not one of the two. Any other
- * field is dropped, so content sent by mistake never goes further.
+ * The message's fields, or null when `kind` is not one of the four or `via` is present and not one of the two. `landing`
+ * is kept only when `parseSeamLanding` takes it (a bad one is dropped, not the message). Any other field is dropped, so
+ * content sent by mistake never goes further.
  */
-export function parseSeamCrossed(raw: unknown): { kind: SeamCrossedKind; via: SeamCrossedVia } | null {
+export function parseSeamCrossed(raw: unknown): { kind: SeamCrossedKind; via: SeamCrossedVia; landing?: string } | null {
   if (!raw || typeof raw !== "object") return null;
   const r = raw as Record<string, unknown>;
   const kind = SEAM_CROSSED_KINDS.find((k) => k === r.kind);
   if (!kind) return null;
-  if (r.via === undefined) return { kind, via: "paste" };
-  const via = SEAM_CROSSED_VIAS.find((v) => v === r.via);
-  return via ? { kind, via } : null;
+  const via = r.via === undefined ? "paste" : SEAM_CROSSED_VIAS.find((v) => v === r.via);
+  if (!via) return null;
+  const landing = parseSeamLanding(r.landing);
+  return landing ? { kind, via, landing } : { kind, via };
 }
 
 // ---------------------------------------------------------------- where it came from

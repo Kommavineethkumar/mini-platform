@@ -14,6 +14,10 @@
 // with `view.params`, which it already takes; only on the person's press), the session's total, and "Clear seams", which
 // forgets the window's seam log. A seam with nothing new for SEAM_QUIET_MS fades toward a plain hairline until it is
 // hovered, focused or crossed again. Still kinds and counts only, never what crossed.
+//
+// Undo one item (state/seamUndo.ts): a crossing whose receiving app said where it put it (a landing token, ids only) has
+// "Undo" on its row. Only that press asks that one pane to take it back out; the app answers, and the row then says it was
+// taken back out, or why not.
 import type { RefObject } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Icon } from "@mini/kit";
@@ -23,6 +27,7 @@ import { desktopHeld, lifted, liftsAtRest, occlude, occluded, snapshots, unlifta
 import { kindsLine, ledgerLine, ledgerRows, quietIn, rowLine, sessionLine, type DividerSeam, type LedgerRow, type ShownPane } from "../state/seamDivider";
 import { clearSeams, seamLog, seamTotal } from "../state/seamsSession";
 import { overlapsAny, SEAM_HOLD_REASON, seamHoldWanted, type Box } from "../state/seamsOcclusion";
+import { undoCrossing } from "../state/seamUndo";
 import { deliverParams, focusView } from "../state/store";
 import { focusFrontView } from "./focusReturn";
 import "./seam.css";
@@ -83,6 +88,9 @@ export function goToSource(row: Pick<LedgerRow, "source" | "place">): void {
   focusFrontView();
 }
 
+/** One crossing's kind in words, for Undo's label. */
+const CONTENT_WORD: Record<LedgerRow["content"], string> = { text: "text", link: "link", file: "file", image: "picture" };
+
 /** How long a pointer may be off both the count and the ledger before the ledger closes (the gap between them). */
 const HOVER_GRACE_MS = 200;
 
@@ -116,6 +124,9 @@ export function SeamMark({ seam, leftName, rightName, style, shown = [] }: { sea
   const quiet = useQuiet(seam.lastAt) && !open;
   const { rows, more } = ledgerRows(seamLog.value, seam, shown);
   const total = seamTotal.value;
+  // Undo one item: rows waiting for their pane's answer, and the answer that said no, by `target|landing`.
+  const [undoing, setUndoing] = useState<ReadonlySet<string>>(new Set());
+  const [undoNotes, setUndoNotes] = useState<Readonly<Record<string, string>>>({});
 
   // Hover covers the count and the ledger: leaving one for the other within the grace keeps it open.
   const hoverOff = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -148,6 +159,16 @@ export function SeamMark({ seam, leftName, rightName, style, shown = [] }: { sea
     close(e.target !== badgeRef.current);
   };
   const go = (r: LedgerRow) => { close(false); setHover(false); goToSource(r); };
+  const undo = async (r: LedgerRow, toName: string) => {
+    if (!r.landing) return;
+    const key = `${r.target}|${r.landing}`;
+    setUndoing((u) => new Set(u).add(key));
+    setUndoNotes((n) => { const { [key]: _, ...rest } = n; return rest; });
+    const out = await undoCrossing({ target: r.target, landing: r.landing }, toName);
+    setUndoing((u) => { const next = new Set(u); next.delete(key); return next; });
+    if (out.ok) announce(`Taken back out of ${toName}.`);
+    else { setUndoNotes((n) => ({ ...n, [key]: out.note })); announce(out.note); }
+  };
   const clear = () => {
     // The mark goes with the log, so the keyboard moves to this divider's grip first.
     const grip = ref.current?.parentElement?.querySelectorAll<HTMLElement>(".grip.v")[seam.index];
@@ -180,12 +201,25 @@ export function SeamMark({ seam, leftName, rightName, style, shown = [] }: { sea
             {rows.map((r, i) => {
               const line = rowLine(r, leftName, rightName);
               const from = r.side === "left" ? leftName : rightName;
+              const to = r.side === "left" ? rightName : leftName;
+              const key = r.landing ? `${r.target}|${r.landing}` : "";
+              const waiting = !!key && undoing.has(key);
+              const note = key ? undoNotes[key] : undefined;
               return (
                 <li key={`${r.at}:${i}`} class="lg-row">
                   <span class="lg-what">{line}, {clock(r.at)}</span>
                   <button type="button" class="lg-go" aria-label={`Go to where it came from: ${from}${r.place ? ", the place it was taken from" : ""}`} onClick={() => go(r)}>
                     Go to where it came from
                   </button>
+                  {r.landing && (r.undone
+                    ? <span class="lg-done">Taken back out</span>
+                    : (
+                      <button type="button" class="lg-undo" aria-label={`Undo: take this ${CONTENT_WORD[r.content]} back out of ${to}`} aria-disabled={waiting ? "true" : undefined}
+                        onClick={() => { if (!waiting) void undo(r, to); }}>
+                        {waiting ? "Undoing" : "Undo"}
+                      </button>
+                    ))}
+                  {note && !r.undone && <span class="lg-undo-note">{note}</span>}
                 </li>
               );
             })}

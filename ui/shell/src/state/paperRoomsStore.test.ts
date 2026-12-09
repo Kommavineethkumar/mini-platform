@@ -474,7 +474,7 @@ describe("giving and copying to a window in no room", () => {
     presence(null);
     const r = passToWindow({ itemId: notesItem().id, title: "Notes", windowId: "win_2", mode: "give", keepCopy: true });
     if (!r.ok) throw new Error(r.message);
-    expect(must(toasts.value.at(-1)).text).toBe("Gave Notes to Notes window. You kept a copy.");
+    expect(must(toasts.value.at(-1)).text).toBe("Gave Notes to Notes window. You kept a copy. It opens the same item, not a duplicate.");
     landPass(r.pass.id);
     reconcilePaper();
     expect(onScreen()).toEqual(["agent", "notes"]);
@@ -631,5 +631,69 @@ describe("a real Copy (round fourteen): the duplicate the app made", () => {
     expect(passProblem({ itemId: notesItem().id, title: "Notes", mode: "copy", windowId: "win_9" })).toBe("That window is closed.");
     expect(paper.value.passes).toHaveLength(0);
     expect(savedApps(birch)).toEqual(["term"]);
+  });
+});
+
+describe("a give that keeps a real duplicate (round eighteen)", () => {
+  const micro = async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); };
+  const KEPT = { params: { note: "copy-of-venues" }, title: "Copy of Venues" };
+
+  it("gives the pane as it was to the room, and this pane turns to the duplicate; Undo turns it back, deleting is a second press", async () => {
+    const discard = vi.fn(async () => ({ deleted: true }));
+    const id = notesItem().id;
+    const r = passToRoom({ itemId: id, title: "Notes: Venues", mode: "give", roomId: birch, keepCopy: true, kept: { ...KEPT, discard } });
+    if (!r.ok) throw new Error(r.message);
+    // The holder gets the original; the giver keeps the same pane, now showing the duplicate.
+    expect(must(room(birch).layout.panes?.find((p) => p.appId === "notes")).params).toEqual({ note: "venues" });
+    expect(onScreen()).toEqual(["agent", "notes"]);
+    expect(notesItem()).toMatchObject({ id, params: KEPT.params });
+    expect(r.pass).toMatchObject({ mode: "give", keptCopy: true, keptAs: "Copy of Venues", snapshot: { title: "Copy of Venues", params: KEPT.params } });
+    const t = must(toasts.value.at(-1));
+    expect(t).toMatchObject({ text: "Gave Notes: Venues to Client Birch. You kept “Copy of Venues”.", action: "Undo" });
+    // The kept duplicate is the giver's own pane again: it can be passed on.
+    expect(passProblem({ itemId: id, title: "Notes: Copy of Venues", mode: "lend", roomId: birch })).toBeNull();
+    // Undo: out of the room, the pane shows the original again; nothing is deleted yet.
+    must(t.onAction)();
+    expect(savedApps(birch)).toEqual(["term"]);
+    expect(notesItem()).toMatchObject({ id, params: { note: "venues" } });
+    expect(discard).not.toHaveBeenCalled();
+    const offer = must(toasts.value.at(-1));
+    expect(offer).toMatchObject({ text: "Took it back from Client Birch. Notes: Venues is back in its pane. “Copy of Venues” is still in Notes.", action: "Delete the copy" });
+    must(offer.onAction)();
+    expect(discard).toHaveBeenCalledTimes(1);
+    await micro();
+    expect(must(toasts.value.at(-1)).text).toBe("Deleted “Copy of Venues” in Notes.");
+  });
+
+  it("Undo leaves a pane alone that shows something else by then", () => {
+    const id = notesItem().id;
+    const r = passToRoom({ itemId: id, title: "Notes: Venues", mode: "give", roomId: birch, keepCopy: true, kept: KEPT });
+    if (!r.ok) throw new Error(r.message);
+    layout.value = { ...layout.value, items: layout.value.items.map((i) => (i.id === id ? { ...i, params: { note: "other" } } : i)) };
+    must(must(toasts.value.at(-1)).onAction)();
+    expect(notesItem().params).toEqual({ note: "other" });
+    expect(must(toasts.value.at(-1))).toMatchObject({ text: "Took it back from Client Birch. Its pane shows something else now, so it was left as it is. “Copy of Venues” is still in Notes.", action: undefined });
+  });
+
+  it("without a duplicate, the kept copy is the same item and the pane is still not the giver's to pass", () => {
+    const r = passToRoom({ itemId: notesItem().id, title: "Notes: Venues", mode: "give", roomId: birch, keepCopy: true });
+    if (!r.ok) throw new Error(r.message);
+    expect(notesItem().params).toEqual({ note: "venues" });
+    expect(must(toasts.value.at(-1)).text).toBe("Gave Notes: Venues to Client Birch. You kept a copy. It opens the same item, not a duplicate.");
+    expect(passProblem({ itemId: notesItem().id, title: "Notes", mode: "lend", roomId: birch })).toBe("You gave this pane to Client Birch. It is theirs now.");
+  });
+
+  it("to a window: that window gets the original, and calling it off turns this pane back", () => {
+    peerWindows.value = [{ windowId: "win_2", title: "Notes", views: [], focusedAt: 0 }];
+    localStorage.setItem(PRESENCE_KEY, JSON.stringify({ win_2: { room: null, at: Date.now() } }));
+    const r = passToWindow({ itemId: notesItem().id, title: "Notes", windowId: "win_2", mode: "give", keepCopy: true, kept: KEPT });
+    if (!r.ok) throw new Error(r.message);
+    expect(r.pass.window?.params).toEqual({ note: "venues" });
+    expect(notesItem().params).toEqual(KEPT.params);
+    expect(must(toasts.value.at(-1)).text).toBe("Gave Notes to Notes window. You kept “Copy of Venues”.");
+    expect(callOffHere(r.pass.id)).toBe(true);
+    expect(notesItem().params).toEqual({ note: "venues" });
+    expect(onScreen()).toEqual(["agent", "notes"]);
+    expect(must(toasts.value.at(-1)).text).toBe("Called off. Notes is back in its pane. “Copy of Venues” is still in Notes.");
   });
 });

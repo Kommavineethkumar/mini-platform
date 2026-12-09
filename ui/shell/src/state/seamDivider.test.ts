@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { makeSeam, seamPairs, type Seam } from "./seams";
 import { dividerSeams, kindsLine, ledgerLine, ledgerRows, quietIn, resolveEnd, rowLine, SEAM_QUIET_MS, seamEnds, sessionLine } from "./seamDivider";
 
+function must<T>(v: T | null | undefined, what = "value"): T { if (v == null) throw new Error(`missing ${what}`); return v; }
+
 const B = "dev.mini.browser", N = "dev.mini.notes", A = "dev.mini.agent";
 const seam = (raw: Parameters<typeof makeSeam>[0], at: number): Seam => makeSeam(raw, at)!;
 const left = { id: "p1", appId: B }, right = { id: "p2", appId: N };
@@ -73,15 +75,27 @@ describe("the ledger's rows (round fifteen)", () => {
     const { rows, more } = ledgerRows(log, { left: "p1", right: "p2" }, [left, right]);
     expect(more).toBe(0);
     expect(rows).toEqual([
-      { at: 3000, side: "right", source: "p2", kind: "paste", content: "text", place: { noteId: "n_1" } },
-      { at: 2000, side: "left", source: "p1", kind: "drop", content: "image" },
-      { at: 1000, side: "left", source: "p1", kind: "share", content: "link" },
+      { at: 3000, side: "right", source: "p2", target: "p1", kind: "paste", content: "text", place: { noteId: "n_1" } },
+      { at: 2000, side: "left", source: "p1", target: "p2", kind: "drop", content: "image" },
+      { at: 1000, side: "left", source: "p1", target: "p2", kind: "share", content: "link" },
     ]);
   });
   it("follows the panes when they swap sides, and caps the list", () => {
     const { rows, more } = ledgerRows(log, { left: "p2", right: "p1" }, [right, left], 1);
-    expect(rows).toEqual([{ at: 3000, side: "left", source: "p2", kind: "paste", content: "text", place: { noteId: "n_1" } }]);
+    expect(rows).toEqual([{ at: 3000, side: "left", source: "p2", target: "p1", kind: "paste", content: "text", place: { noteId: "n_1" } }]);
     expect(more).toBe(2);
+  });
+  it("offers Undo only for a crossing that names the pane it went into and where it landed there (Undo one item)", () => {
+    const withLanding = [
+      seam({ from: { app: B, item: "p1" }, to: { app: N, item: "p2" }, kind: "paste", content: "link", landing: "n1" }, 5000),
+      seam({ from: { app: B, item: "p1" }, to: { app: N, item: "p2" }, kind: "drop", content: "text", landing: "n2" }, 6000),
+    ];
+    const done = { ...must(withLanding[1], "second seam"), undone: true as const };
+    const { rows } = ledgerRows([must(withLanding[0], "first seam"), done], { left: "p1", right: "p2" }, [left, right]);
+    expect(rows).toEqual([
+      { at: 6000, side: "left", source: "p1", target: "p2", kind: "drop", content: "text", landing: "n2", undone: true },
+      { at: 5000, side: "left", source: "p1", target: "p2", kind: "paste", content: "link", landing: "n1" },
+    ]);
   });
   it("says each row in words, naming the side when both panes show one app", () => {
     expect(rowLine({ side: "right", kind: "paste", content: "text" }, "Browser", "Notes")).toBe("Text pasted from Notes");

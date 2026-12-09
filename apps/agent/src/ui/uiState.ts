@@ -309,6 +309,11 @@ export interface UiState {
    */
   customsCrossing?: CustomsCrossing;
   /**
+   * Customs (labs), round nineteen: the customs note the person opened from a stop's "Bring it into this room", one at a
+   * time. It holds the other Room's note for the person to read and edit; only what it holds when they press crosses.
+   */
+  customsBring?: CustomsBring;
+  /**
    * Stain (labs): the person's washes and vouches, by run (a sub-agent's under its lead run). Each ends a day after the press
    * and is kept on this device across a reload (`stainKept`, ui/stainKept.ts); they change what the Agent's request card
    * says, never the call or what the host asks (core/stain-wash.ts).
@@ -415,6 +420,19 @@ export function usageLast7Days(runs: readonly RunSummary[], now: number): { days
     totals.output += r.tokens.outputTokens;
   }
   return { days, totals };
+}
+
+/** A note from another Room, as the person reads and edits it before it crosses (Customs, labs; see `UiState.customsBring`). */
+export interface CustomsBring {
+  runId: string;
+  stepId: string;
+  /** Where the note is kept, and the run's Room it would come into. */
+  roomName?: string;
+  hereName?: string;
+  text: string;
+  /** Present when the note has a detail: the person may edit or clear it. */
+  detail?: string;
+  state: "editing" | "bringing";
 }
 
 /** The customs note being written for another Room (Customs, labs; see `UiState.customsCrossing`). */

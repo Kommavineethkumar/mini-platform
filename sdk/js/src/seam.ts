@@ -1,5 +1,5 @@
 import type { SeamCrossed, SeamCrossedKind, SeamCrossedVia, SeamPlace } from "@mini/types/seam";
-import { parseSeamCrossed, parseSeamPlace } from "@mini/types/seam";
+import { parseSeamCrossed, parseSeamLanding, parseSeamPlace } from "@mini/types/seam";
 
 /**
  * Living seams (CONTRACT § 5, "Seam crossings"): tell the shell that something arrived in this app from outside it, so
@@ -10,7 +10,9 @@ export interface SeamUi {
    * Call from your paste or drop handler when content arrives from outside the app: `mini.seam.crossed({ kind: "link" })`,
    * `mini.seam.crossed({ kind: "file", via: "drop" })`. Only the kind goes to the shell, never the content. At most one
    * call a second is sent (later ones in that second are dropped); the shell ignores it unless the Living seams lab is on.
-   * Returns whether the message was sent.
+   * `landing`, only when the app can take it back out, is the app's own token for where it put it (ids only, `SEAM_LANDING`):
+   * the seam's ledger then offers Undo, and the person's press sends this frame `seam.undo { landing }`. Returns whether the
+   * message was sent.
    */
   crossed(c: SeamCrossed): boolean;
   /**
@@ -25,9 +27,11 @@ export interface SeamUi {
    * while its data can still be read: return true to leave it out (the Browser does while its tab in front is private,
    * the Agent for anything outside its message box). While a watch is on, it alone decides what this frame reports: the
    * drops the SDK reports by itself in every frame stop until it is stopped, so `watch(undefined, { skip: () => true })`
-   * is how an app reports nothing. Returns a function that stops it.
+   * is how an app reports nothing. `landing`, for an app that can take back out what arrived (answering `seam.undo`), is
+   * asked at each one it reports, before the app takes it (so the app can note how things were), and returns a function,
+   * asked once the app has taken it, that gives the token for where it landed (or nothing). Returns a function that stops it.
    */
-  watch(root?: Document | HTMLElement, opts?: { skip?: (e: Event) => boolean }): () => void;
+  watch(root?: Document | HTMLElement, opts?: SeamWatchOpts): () => void;
   /**
    * Say where in this app a copy or drag comes from, so the seam's ledger can bring the person back to it:
    * `mini.seam.place(() => ({ noteId }))`. `where` is asked at each copy or drag start and returns the view params that
@@ -36,6 +40,12 @@ export interface SeamUi {
    * replaces the earlier one; returns a function that stops it.
    */
   place(where: () => SeamPlace | null | undefined): () => void;
+}
+
+/** Options for `mini.seam.watch`. */
+export interface SeamWatchOpts {
+  skip?: (e: Event) => boolean;
+  landing?: (e: Event) => (() => string | null | undefined) | null | undefined;
 }
 
 /** What the SDK itself uses, not part of `mini.seam`. */
@@ -98,18 +108,27 @@ export function makeSeam(post: (payload: Record<string, unknown>) => void, now: 
     const t = now();
     if (t - last < SEAM_CROSSED_INTERVAL_MS) return false;
     last = t;
-    post(m.via === "paste" ? { kind: m.kind } : { kind: m.kind, via: m.via });
+    const out: Record<string, unknown> = m.via === "paste" ? { kind: m.kind } : { kind: m.kind, via: m.via };
+    if (m.landing) out.landing = m.landing;
+    post(out);
     return true;
   };
   const viaOf = (e: Event): SeamCrossedVia => (e.type === "drop" ? "drop" : "paste");
   const transferOf = (e: ClipboardEvent | DragEvent) => ("clipboardData" in e ? e.clipboardData : (e as DragEvent).dataTransfer);
   const winOf = (node: Document | HTMLElement | null | undefined) => (node && ("defaultView" in node ? node.defaultView : node.ownerDocument?.defaultView)) || null;
   /** One paste or drop: read its kind now, while the data can be read; report it once it is known whether the app took it. */
-  const take = (win: Window, e: Event) => {
+  const take = (win: Window, e: Event, landing?: SeamWatchOpts["landing"]) => {
     const kind = kindOfTransfer(transferOf(e as ClipboardEvent | DragEvent));
     if (!kind) return;
     const lands = (kind === "text" || kind === "link") && takesText(e.target);
-    win.setTimeout(() => { if (e.defaultPrevented || lands) crossed({ kind, via: viaOf(e) }); }, 0);
+    let after: (() => string | null | undefined) | null | undefined = null;
+    try { after = landing?.(e); } catch { after = null; }
+    win.setTimeout(() => {
+      if (!e.defaultPrevented && !lands) return;
+      let token: string | null = null;
+      try { token = typeof after === "function" ? parseSeamLanding(after()) : null; } catch { token = null; }
+      crossed(token ? { kind, via: viaOf(e), landing: token } : { kind, via: viaOf(e) });
+    }, 0);
   };
   return {
     crossed,
@@ -121,7 +140,7 @@ export function makeSeam(post: (payload: Record<string, unknown>) => void, now: 
       const node = root ?? doc();
       const win = winOf(node);
       if (!node || !win) return () => {};
-      const on = (e: Event) => { if (!opts.skip?.(e)) take(win, e); };
+      const on = (e: Event) => { if (!opts.skip?.(e)) take(win, e, opts.landing); };
       node.addEventListener("paste", on, true);
       node.addEventListener("drop", on, true);
       watching++;

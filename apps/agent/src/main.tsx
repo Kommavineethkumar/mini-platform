@@ -12,6 +12,7 @@ import { publishSidebar } from "./ui/sidebar";
 import { watchSeams } from "./seams";
 import { watchPointParts } from "./pointParts";
 import { answerDuplicates } from "./duplicate";
+import { watchCopyCall } from "./ui/copyCall";
 
 const root = document.getElementById("app")!;
 document.documentElement.classList.add("mini");
@@ -26,6 +27,9 @@ async function boot() {
     render(<Empty icon="agent" title="Open the Agent inside Mini" sub={`This page talks to Mini through the shell. ${(e as Error)?.message ?? ""}`} />, root);
     return;
   }
+  // Copy as call (labs): the shell says whether to show a tool step's `mini call` line. Listen before anything awaits, so its
+  // word right after `init` is not missed.
+  watchCopyCall(mini);
   const view = init.view?.id ?? viewParam ?? "main";
   // Change it by pointing: name the parts every view may show (the Run, Tasks and Stream views return early below).
   watchPointParts();

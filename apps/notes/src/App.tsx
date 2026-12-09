@@ -15,7 +15,7 @@ import { CABLE_IN, CABLE_UNDO, appendLine, cableRefusal, cableText, removeLine }
 import { makeNotesDuplicate, type DuplicateDeps } from "./duplicate";
 import { afterSteps, alsoOnLine, surfaceOf, surfaceSteps, type SurfaceState, type SurfaceStep } from "@mini/types/oneSurface";
 import { CANVAS_APP, NOTES_WHERE, TOO_LONG, deleteWords, surfaceRefusal, tooLongForSticky } from "./surface";
-import { placeSeams } from "./seams";
+import { createLandings, landedEdit, landSeams, placeSeams, SEAM_UNDO, seamUndoRefusal, undoLanding } from "./seams";
 import type { BriefArrangement, BriefRoom, Section } from "./brief";
 import type { BriefEdit } from "./BriefPanel";
 
@@ -862,6 +862,47 @@ export function App() {
     setSurf((cur) => ({ ...cur, objects: cur.objects.filter((o) => o.id !== link.id) }));
     mini.ui.toast(said); announce(said);
   };
+  // Living seams, Undo one item (labs; src/seams.ts): a paste or drop that lands in the note being written is kept here,
+  // in memory, with a token the shell gets in its place; the person's Undo in the seam's ledger sends the token back and
+  // Notes takes it back out, through the same path as typing, while the note is open and the text is as it landed.
+  const landings = useRef(createLandings());
+  const seamUndoActs = useRef(async (_i: unknown): Promise<{ ok: boolean; reason?: string }> => ({ ok: false }));
+  seamUndoActs.current = async (input) => {
+    const token = (input as { landing?: unknown } | null | undefined)?.landing;
+    const l = landings.current.get(token);
+    if (!l || typeof token !== "string") return { ok: false, reason: "Notes no longer knows where that went." };
+    const open = selRef.current;
+    const no = seamUndoRefusal({
+      readOnly: readOnlyRef.current, conflict: !!conflictRef.current,
+      trash: open.kind === "trash" || (open.kind === "none" && viewScope === "trash"),
+      locked: open.kind === "note" && deletingRef.current?.id === open.id,
+      openNote: open.kind === "note" ? open.id : null,
+    }, l.noteId);
+    if (no) return { ok: false, reason: no };
+    const next = undoLanding(draftRef.current, l);
+    if (next === null) return { ok: false, reason: "It was changed since, so Notes left it as it is." };
+    landings.current.drop(token);
+    draftRef.current = next;
+    onInput(next);
+    announce("Took it back out of the note.");
+    return { ok: true };
+  };
+  useEffect(() => {
+    const offLand = landSeams((e) => {
+      const ta = taRef.current;
+      const open = selRef.current;
+      if (!ta || e.target !== ta || open.kind !== "note" || readOnlyRef.current) return null;
+      const noteId = open.id, before = ta.value;
+      return () => {
+        const now = selRef.current;
+        if (taRef.current !== ta || now.kind !== "note" || now.id !== noteId) return null;
+        const edit = landedEdit(before, ta.value);
+        return edit ? landings.current.add({ noteId, ...edit }) : null;
+      };
+    });
+    const offUndo = mini.handle(SEAM_UNDO, (input: unknown) => seamUndoActs.current(input));
+    return () => { offLand(); offUndo(); };
+  }, []);
   // Passing paper's Copy (src/duplicate.ts): only on the person's press of Copy in Mini does the shell ask for a duplicate of the
   // note open here; only on their second press after Undo does it ask to delete that copy (to Trash, and only while unchanged).
   // Only notes on this device: a team note would reach the team, so a Copy there opens the same note.

@@ -455,7 +455,7 @@ describe("reconnect", () => {
     fx.f.members.push({ userId: "usr_new", name: "Newcomer" });
     await expect(approveRun(fx.env, originalReview, { kind: "user" })).rejects.toMatchObject({ code: "scope_changed" });
     expect(fx.f.posts).toBe(0);
-    const latest = (await loadRuns(fx.env, fx.check.id)).find(r => r.period === originalReview.period) as (typeof prepared.run & object);
+    const latest = (await loadRuns(fx.env, fx.check.id)).find(r => r.period === originalReview.period) as Awaited<ReturnType<typeof loadRuns>>[number];
     expect(latest.scopeHash).not.toBe(originalReview.reviewedScopeHash);
     expect(latest.audience?.some(member => member.userId === "usr_new")).toBe(true);
 

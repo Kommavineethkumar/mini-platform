@@ -14,6 +14,8 @@ import { StainKept } from "../src/ui/StainKeptList";
 import { StainSent } from "../src/ui/StainSent";
 import { STAIN_KEPT_KEY } from "../src/ui/stainKept";
 
+function must<T>(v: T | null | undefined, what = "value"): T { if (v == null) throw new Error(`missing ${what}`); return v; }
+
 function stub(settings: Record<string, unknown>) {
   const data = new Map<string, unknown>();
   return {
@@ -52,7 +54,7 @@ const stained = (o: Partial<Step> = {}): Step => ({
     values: [REFUNDS, "HF-2291-ZQ81-PLM"],
     items: [
       { origin: "harbourferries.example", value: REFUNDS, field: "to.0" },
-      { origin: "harbourferries.example", value: "HF-2291-ZQ81-PLM", field: "body" },
+      { origin: "harbourferries.example", value: "HF-2291-ZQ81-PLM", field: "body", page: { before: "Day return €22, booking ref ", text: "HF-2291-ZQ81-PLM", after: ". To change a sailing, email" } },
     ],
   },
   ...o,
@@ -131,6 +133,8 @@ describe("washes and vouches kept across a reload (Labs: Stain)", () => {
     await show(a, step);
     const vouchFor = buttons().filter((x) => x.textContent?.trim() === "Vouch…")[0]!;
     await act(() => vouchFor.click());
+    // the vouch needs the exact text ticked in its page text
+    await act(() => must([...root.querySelectorAll<HTMLButtonElement>("button.stain-word")].find((b) => b.textContent === "HF-2291-ZQ81-PLM"), "word button").click());
     await act(() => new Promise((r) => setTimeout(r, VOUCH_ARM_MS + 50)));
     await press(a, step, byText("I checked this"));
     a.dispose();

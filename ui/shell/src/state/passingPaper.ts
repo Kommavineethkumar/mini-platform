@@ -22,6 +22,10 @@
 // new window id on each reload, so `window.tab` names the tab in a way that lasts across its reloads, and the tab finds its
 // lend again by it (`rebindWindow`). A give or a copy that has not opened there yet can be called off (`undoneAt`).
 //
+// Round eighteen, still on this device: a give with "Keep a copy for me" asks the app behind the pane for a real duplicate, as a
+// Copy does. The holder gets the pane as it was; the giver's pane shows the duplicate (`keptAs` names it). That kept duplicate is
+// the giver's own pane again, so it can be passed on; a kept copy that opens the same item cannot.
+//
 // Everything above the "store" line is pure and tested in passingPaper.test.ts.
 import { computed, signal } from "@preact/signals";
 
@@ -80,6 +84,8 @@ export interface PanePass {
   revokedAt?: number;
   /** Give only: you asked to keep a copy for yourself. */
   keptCopy?: boolean;
+  /** Give only, with `keptCopy`: the name of the duplicate the app made for you to keep. Absent: your copy opens the same item. */
+  keptAs?: string;
   /** Copy only (and a give's kept copy): the pane as it was. Revoking never touches it. */
   snapshot?: PaneSnapshot;
   /** Lend only: the holder gave it back (with `revokedAt`), rather than you ending it. */
@@ -204,6 +210,8 @@ export interface PassInput {
   until?: number;
   /** Give only: keep a copy for yourself. */
   keepCopy?: boolean;
+  /** Give only, with `keepCopy`: the duplicate the app made for the giver (its name and the view params that open it). */
+  keptAs?: { title: string; params?: unknown };
   /** The pane's view params, for a copy's snapshot (and a give's kept copy). */
   params?: unknown;
   /** On this device: the room's pane it goes to (state/paperRooms.ts `placeInRoom`), and the room it comes from. */
@@ -229,10 +237,13 @@ function snapshotOf(title: string, params: unknown, at: number): PaneSnapshot {
   return kept === undefined ? { title, at } : { title, params: kept, at };
 }
 
-/** The pane's current standing: an active lend of it, or a give that took it away. */
+/**
+ * The pane's current standing: an active lend of it, or a give that took it away. A give that left you a real duplicate
+ * (`keptAs`) took nothing from the pane: it shows your own copy now.
+ */
 export function paneStanding(s: PaperState, key: string, now: number): { lend?: PanePass; given?: PanePass } {
   const mine = s.passes.filter((p) => p.pane.key === key);
-  return { lend: mine.find((p) => isActiveLend(p, now)), given: mine.find((p) => p.mode === "give" && holderSees(p, now)) };
+  return { lend: mine.find((p) => isActiveLend(p, now)), given: mine.find((p) => p.mode === "give" && !p.keptAs && holderSees(p, now)) };
 }
 
 /** Pass a pane. A pane that is lent must be taken back before it is lent or given again; a pane you gave away is no longer yours to pass. */
@@ -265,7 +276,12 @@ export function passPane(s: PaperState, input: PassInput, now: number, newId: ()
     at: now,
   };
   if (input.mode === "lend" && input.until !== undefined) pass.until = input.until;
-  if (input.mode === "give" && input.keepCopy) { pass.keptCopy = true; pass.snapshot = snapshotOf(title, input.params, now); }
+  if (input.mode === "give" && input.keepCopy) {
+    pass.keptCopy = true;
+    const keptAs = input.keptAs?.title?.trim();
+    if (keptAs) { pass.keptAs = clip(keptAs); pass.snapshot = snapshotOf(pass.keptAs, input.keptAs?.params, now); }
+    else pass.snapshot = snapshotOf(title, input.params, now);
+  }
   if (input.mode === "copy") pass.snapshot = snapshotOf(title, input.params, now);
   const place = cleanPlace(input.place), from = cleanFrom(input.from);
   if (place) pass.place = place;
@@ -486,7 +502,7 @@ function readPass(v: unknown): PanePass | null {
     canEdit: o.mode === "lend" ? o.canEdit === true : true,
   };
   if (o.mode === "lend") { if (num(o.until)) p.until = o.until; if (num(o.revokedAt)) { p.revokedAt = o.revokedAt; if (o.returned === true) p.returned = true; } }
-  if (o.mode === "give" && o.keptCopy === true) p.keptCopy = true;
+  if (o.mode === "give" && o.keptCopy === true) { p.keptCopy = true; if (str(o.keptAs)) p.keptAs = clip(o.keptAs); }
   if (o.mode !== "lend" && num(o.undoneAt)) p.undoneAt = o.undoneAt;
   const place = cleanPlace(o.place), from = cleanFrom(o.from);
   if (place) p.place = place;

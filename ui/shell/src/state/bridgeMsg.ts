@@ -45,7 +45,7 @@ export type AppMessage =
   | { type: "requestRect"; id?: string }
   | { type: "occlude"; on: boolean }
   /** Living seams: something was pasted or dropped into the app from outside it, kinds only (`@mini/types/seam`, CONTRACT § 5). */
-  | { type: "seam.crossed"; kind: SeamCrossedKind; via: SeamCrossedVia }
+  | { type: "seam.crossed"; kind: SeamCrossedKind; via: SeamCrossedVia; landing?: string }
   /** Living seams: this frame copied something or started (or ended) a drag; nothing about what (`@mini/types/seam`, CONTRACT § 5). */
   | { type: "seam.lifted"; via: SeamLiftedVia; ended: boolean; place?: SeamPlace }
   /** One surface (labs): an item in this app is the same object as an item in another app (`@mini/types/oneSurface`, CONTRACT § 5). */
