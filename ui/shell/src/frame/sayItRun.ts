@@ -8,7 +8,7 @@ import { api } from "../api/client";
 import { announce } from "../state/announce";
 import { columns } from "../state/layout";
 import { agentApp, catalogVersion, focusView, itemTitle, launchable, layout, openView, paletteOpen, paletteSeed, toast } from "../state/store";
-import { actionNeedsInput, actionRisky, FOCUS_START, type SayAction, type SayCatalog, type SayStep } from "../state/sayIt";
+import { actionNeedsInput, actionRisky, commandRisky, FOCUS_START, type SayAction, type SayCatalog, type SayStep } from "../state/sayIt";
 import { setSayDeps } from "../state/sayItStore";
 import { SESSION_ITEM_ID } from "./voice/hostState";
 import { VOICE_ID } from "../state/island";
@@ -39,7 +39,7 @@ async function prepare(): Promise<void> {
 
 export function realCatalog(): SayCatalog {
   const seen = new Set<string>();
-  const commands = (commandList?.paletteCommands() ?? []).filter((c) => !NOT_SPOKEN.has(c.name) && c.available() && !seen.has(c.name) && seen.add(c.name)).map((c) => ({ name: c.name, title: c.title, keywords: c.keywords }));
+  const commands = (commandList?.paletteCommands() ?? []).filter((c) => !NOT_SPOKEN.has(c.name) && c.available() && !seen.has(c.name) && seen.add(c.name)).map((c) => ({ name: c.name, title: c.title, keywords: c.keywords, risky: commandRisky(c) }));
   return {
     apps: launchable.peek().map((a) => ({ id: a.id, name: a.manifest.name })),
     panes: columns(layout.peek()).map((it) => ({ id: it.id, appId: it.appId, name: itemTitle(it).app })),
