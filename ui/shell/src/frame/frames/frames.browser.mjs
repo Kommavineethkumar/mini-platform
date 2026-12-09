@@ -1900,7 +1900,8 @@ CASES.tint = async (page, width) => {
     list = again;
     if (same) break;
   }
-  if (list.length < 8) problems.push(`only ${list.length} tabbable controls in the sidebar and strips`);
+  // A finger-sized strip in a pane under 460px has no tab chip (the sidebar lists the tabs), so seven is the least there can be.
+  if (list.length < 7) problems.push(`only ${list.length} tabbable controls in the sidebar and strips`);
   const orderProblems = tintOrderProblems(list);
   if (orderProblems.length) problems.push(...orderProblems, `(DOM order: ${list.map((e) => `${e.region}:${e.name}@${Math.round(e.left)},${Math.round(e.top)}`).join(' ')})`);
   const want = list.slice(0, 8).map((e) => e.name);
@@ -1918,7 +1919,7 @@ CASES.tint = async (page, width) => {
     start.focus();
   });
   const tabbed = [];
-  for (let i = 0; i < 24 && tabbed.length < 8; i++) {
+  for (let i = 0; i < 24 && tabbed.length < want.length; i++) {
     await page.evaluate(() => { window.tintWalkPrev = document.activeElement; });
     await page.keyboard.press('Tab');
     const moved = await page.waitForFunction(() => document.activeElement !== window.tintWalkPrev, undefined, { timeout: 2000 }).then(() => true, () => false);
@@ -2106,6 +2107,25 @@ CASES.tint = async (page, width) => {
     const still = await page.evaluate(() => document.querySelector('[data-tint-side-btn]').getAttribute('aria-expanded'));
     if (!edge) problems.push('no edge zone to press');
     else if (still !== 'false') problems.push('a cancelled press on the edge zone opened the card');
+  }
+
+  // Tint: a strip never runs wider than its pane, at rest or with the pointer on it (the lead's name slides in on hover, and in a narrow pane
+  // that pushed More and More actions out past the card). Every drawn strip is measured, the pointer parked off it and then on it.
+  {
+    const strips = await page.evaluate(() => [...document.querySelectorAll('.shell .tint-strip')].filter((s) => s.getClientRects().length > 0).length);
+    for (let i = 0; i < strips; i++) {
+      const strip = page.locator('.shell .tint-strip').locator('visible=true').nth(i);
+      const over = () => strip.evaluate((s) => ({ extra: s.scrollWidth - s.clientWidth, app: s.getAttribute('data-app') }));
+      await page.mouse.move(2, 400);
+      await twoFrames(page);
+      const rest = await over();
+      if (rest.extra > 0) problems.push(`strip ${i} (${rest.app}) is ${rest.extra}px wider than its pane at rest`);
+      const box = await strip.boundingBox();
+      if (box) { await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2); await page.waitForTimeout(450); }
+      const hover = await over();
+      if (hover.extra > 0) problems.push(`strip ${i} (${hover.app}) is ${hover.extra}px wider than its pane with the pointer on it`);
+    }
+    await page.mouse.move(2, 400);
   }
 
   if (coarse) {

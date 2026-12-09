@@ -9,7 +9,7 @@ vi.mock("../actions", async (orig) => {
   const m = await orig<typeof import("../actions")>();
   return { ...m, MoreActionsButton: () => h("button", { "aria-label": "More actions" }), useSplit: () => null };
 });
-vi.mock("../FrameField", () => ({ FrameField: ({ itemsEnd }: { itemsEnd?: unknown }) => h("div", null, itemsEnd as never) }));
+vi.mock("../FrameField", () => ({ NAV_COLLAPSE_BELOW: 460, FrameField: ({ itemsEnd }: { itemsEnd?: unknown }) => h("div", null, itemsEnd as never) }));
 
 const { TintPaneHead } = await import("./TintFrame");
 const item = { id: "p1", appId: "dev.mini.notes", viewId: "main", slot: "pane" } as never;

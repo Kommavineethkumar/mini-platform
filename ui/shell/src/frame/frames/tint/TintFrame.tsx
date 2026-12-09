@@ -15,7 +15,7 @@ import { UpdateButton } from "../../UpdateButton";
 import { WindowCaption } from "../../WindowCaption";
 import { AccountMenuButton, attention, closeEntry, MoreActionsButton, openPalette, trafficProps, useAppButton, useNewActionOf, useSplit } from "../actions";
 import { FrameMenuButton } from "../FrameMenu";
-import { FrameField } from "../FrameField";
+import { FrameField, NAV_COLLAPSE_BELOW } from "../FrameField";
 import { InboxButton } from "../../Inbox";
 import { focusedRows, frameApps, frameContextName, frameLists, frameUserName, rowState, viewTitle, type ChromeApp, type ChromeList } from "../model";
 import type { FrameDef, PaneHeadProps } from "../registry";
@@ -411,7 +411,7 @@ export function TintPaneHead({ item, focusedPane, multi, pos, onPointerDown }: P
         {lead && <SideButton mode={mode} cls="tint-ib tint-sbtn" />}
         <Lead item={item} title={name} aside={aside} onPointerDown={onPointerDown} />
       </div>
-      <FrameField item={item} class="tint-field" nav="tint-nav" items="tint-tools" itemsEnd={tools}
+      <FrameField item={item} class="tint-field" nav="tint-nav" items="tint-tools" itemsEnd={tools} collapseBelow={NAV_COLLAPSE_BELOW}
         fallback={<>{/* always named: the lead's label only shows on hover, so a view titled like its app (Notes, Settings) would read as a bare glyph */}{title ? <span class="tint-ttl" title={title}>{title}</span> : null}<div class="tint-tools">{tools}</div></>} />
     </div>
   );

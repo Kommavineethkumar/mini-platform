@@ -220,7 +220,11 @@
 }
 :root[data-frame="tint"] .tint-glyph > * { width: 14px; height: 14px; }
 :root[data-frame="tint"] .tint-lead[data-aside] .tint-glyph { background: var(--tint-press); color: var(--ink2); box-shadow: none; }
-:root[data-frame="tint"] .tint-strip:is(:hover, :focus-within, :has([aria-expanded="true"])) .tint-lead .tint-lb { max-width: 150px; opacity: 1; margin-left: 7px; }
+/* The name slides in on hover, focus or an open menu, only in a pane with the room: below 520px the extra width pushed More and More actions
+   out past the card (46-96px over at 342-464px). The lead keeps its aria-label and tooltip. */
+@container tint-pane (min-width: 520px) {
+  :root[data-frame="tint"] .tint-strip:is(:hover, :focus-within, :has([aria-expanded="true"])) .tint-lead .tint-lb { max-width: 150px; opacity: 1; margin-left: 7px; }
+}
 :root[data-frame="tint"] .tint-strip[data-aside] .tint-lead .tint-glyph { background: var(--tint-press); color: var(--ink2); box-shadow: none; }
 /* the pane is the container the field's widths are measured in (cqi), as in the mock */
 :root[data-frame="tint"] .pane { container: tint-pane / inline-size; }
@@ -253,8 +257,14 @@
 :root[data-frame="tint"] .tint-field .bb-pill:focus-within { background: var(--raised); box-shadow: 0 0 0 1.5px var(--sys-accent), 0 0 0 4px var(--tint-sel); }
 :root[data-frame="tint"] .tint-ttl { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center; color: var(--ink2); font-size: var(--tint-fs-sm); font-weight: var(--fw-medium); }
 :root[data-frame="tint"] .tint-tools { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-05); margin-left: auto; }
-/* A pane under 420px: forward and reload sit in the More menu (FrameField), and the address field may give up its 96px floor for the room. */
-@container tint-pane (max-width: 420px) { :root[data-frame="tint"] .tint-field { min-width: 80px; } }
+/* A pane under 460px (NAV_COLLAPSE_BELOW): forward and reload sit in the More menu (FrameField), and the address field may give up its 96px floor for the room. */
+@container tint-pane (max-width: 460px) { :root[data-frame="tint"] .tint-field { min-width: 80px; } }
+/* A pane under 340px (two panes in a 600px window): the strip is 40px too wide with the field at 80px, so the address gives up more. */
+@container tint-pane (max-width: 340px) { :root[data-frame="tint"] .tint-field { min-width: 36px; } }
+/* A finger-sized strip in a pane under 460px (a phone, or half a tablet): seven 44px buttons and the address are 64px wider than a 374px card, which
+   pushed More and More actions out past it. The tab chip steps aside (the sidebar lists the tabs); the address keeps the room. */
+@container tint-pane (max-width: 460px) { :root[data-frame="tint"][data-pointer="coarse"] .tint-tools [data-testid="band-tabs"] { display: none; } }
+@container tint-pane (max-width: 460px) { :root[data-frame="tint"][data-pointer="coarse"] .tint-field { min-width: 52px; } }
 /* in a pane wide enough for it the two side groups share the room equally; narrower, the groups keep their own width */
 @container tint-pane (min-width: 480px) {
   /* The mock's .bar-l keeps its content's width (no min-width: 0): when the lead's name slides in, the field gives way
