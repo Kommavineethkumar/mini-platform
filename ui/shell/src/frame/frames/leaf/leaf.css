@@ -80,7 +80,7 @@
   flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-25); height: var(--leaf-row); padding: 0;
   border: 0; background: none; color: var(--ink); font: inherit; font-size: calc(14px * var(--text-scale, 1)); text-align: left; cursor: pointer;
 }
-:root[data-frame="leaf"] .leaf-hit:focus-visible { outline: 2px solid var(--focus-ring, var(--leaf-mark)); outline-offset: 2px; border-radius: 3px; }
+:root[data-frame="leaf"] .leaf-hit:focus-visible { outline: 2px solid var(--focus-ring, var(--leaf-mark)); outline-offset: 2px; border-radius: var(--r-xs); }
 :root[data-frame="leaf"] .leaf-lb {
   position: relative; display: block; min-width: 0;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -255,5 +255,5 @@
 :root[data-frame="leaf"] { --leaf-shade: color-mix(in srgb, var(--ink) 45%, transparent); }
 :root.dark[data-frame="leaf"] { --leaf-shade: black; }
 @media (max-width: 720px) {
-  :root[data-frame="leaf"] .leaf[data-open] { box-shadow: 10px 0 24px -14px var(--leaf-shade); }
+  :root[data-frame="leaf"] .leaf[data-open] { box-shadow: 10px 0 24px -14px var(--leaf-shade); } /* style-ok: the drawer's edge shadow is Pencil's own (the mock has none) */
 }
