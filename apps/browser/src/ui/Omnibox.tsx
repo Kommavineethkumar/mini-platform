@@ -9,6 +9,7 @@ import { bookmarks, history, settings, tabs } from "../state";
 import { useOcclusion } from "../tabActions";
 import { SiteTile } from "./common";
 import { TaskMarks } from "./AskMarks";
+import { CutMark } from "./CutMark";
 import { LensRing } from "./EngineLens";
 import type { LensView } from "../lens";
 
@@ -161,6 +162,8 @@ export function Omnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside
         {tab?.private && !focused && <Chip tone="private" size="sm" class="omni-tag">Private</Chip>}
         {/* Labs, Ask from where it asked: what this tab's task allows, as a mark that opens site information. */}
         {tab && !focused && <TaskMarks tabId={tab.id} onOpen={onSite} />}
+        {/* Labs, X-ray: how many sites are cut on this page's site, as a mark that opens site information. */}
+        {tab && !focused && <CutMark tab={tab} onOpen={onSite} />}
         {lens && !focused && onLens ? <LensRing view={lens} onOpen={onLens} />
           : engineBadge && !focused && <span class="omni-eng" title={`Opened in ${engineBadge}`}>{engineBadge}</span>}
       </div>

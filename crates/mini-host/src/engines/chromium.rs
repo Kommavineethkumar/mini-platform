@@ -362,6 +362,8 @@ pub struct Chromium {
     start_errors: Mutex<HashMap<String, Value>>,
     /// The desktop app is in the foreground ([`Chromium::set_foreground`]): personal browsers with no pages are kept.
     foreground: AtomicBool,
+    /// `setBlocked` (BRW-20): per page id, the third-party hosts its requests may not go to.
+    blocked: Mutex<HashMap<String, Arc<Vec<String>>>>,
 }
 
 fn upstream(msg: impl Into<String>) -> MiniError {
@@ -1147,6 +1149,7 @@ impl Chromium {
         };
         if let Err(e) = setup.await {
             self.tabs.lock().unwrap().remove(&id);
+            self.blocked.lock().unwrap().remove(&id);
             b.cdp.post("Target.closeTarget", json!({ "targetId": target }), None);
             return Err(e);
         }
@@ -1747,6 +1750,7 @@ impl Chromium {
             "Inspector.targetCrashed" => {
                 let Some((id, t)) = self.tab_by_session(pack, store, ev.session_id.as_deref()) else { return };
                 self.tabs.lock().unwrap().remove(&id);
+                self.blocked.lock().unwrap().remove(&id);
                 self.page_event(&t.app_id, &id, "closed", json!({ "reason": "crashed" }));
             }
             "Target.targetInfoChanged" => {
@@ -1792,6 +1796,7 @@ impl Chromium {
                 self.popups.lock().unwrap().remove(target);
                 if let Some((id, t)) = self.tab_by_target(pack, store, target) {
                     self.tabs.lock().unwrap().remove(&id);
+                    self.blocked.lock().unwrap().remove(&id);
                     self.page_event(&t.app_id, &id, "closed", json!({"reason":"target_closed"}));
                 }
             }

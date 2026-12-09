@@ -111,6 +111,38 @@ impl Chromium {
         }
     }
 
+    /// `setBlocked` (BRW-20): from now on this page's requests to `hosts` (and hosts under them) fail as blocked by
+    /// the client, unless the page itself is that site; an empty list lifts the block. Every request already pauses
+    /// in `Fetch.requestPaused`, so nothing else changes in the browser.
+    pub async fn set_blocked(self: &Arc<Self>, id: &str, app: &str, instance: Option<&str>, hosts: Vec<String>) -> MiniResult<Value> {
+        let (_t, _b, _guard) = self.owned_by_view(id, app, instance).await?;
+        let n = hosts.len();
+        let mut m = self.blocked.lock().unwrap();
+        if hosts.is_empty() {
+            m.remove(id);
+        } else {
+            m.insert(id.to_string(), Arc::new(hosts));
+        }
+        Ok(json!({ "ok": true, "blocked": n }))
+    }
+
+    /// Whether a paused request is one its page's `setBlocked` cuts. The page's main document never is.
+    fn paused_blocked(&self, pack: &str, store: Store, session: Option<&str>, p: &Value) -> bool {
+        if self.blocked.lock().unwrap().is_empty() {
+            return false;
+        }
+        let Some(s) = session else { return false };
+        let found = self.tabs.lock().unwrap().iter().find(|(_, t)| t.pack == pack && t.store == store && (t.session == s || t.auto.has_child(s))).map(|(k, t)| (k.clone(), t.url.clone(), t.target.clone()));
+        let Some((id, url, target)) = found else { return false };
+        let Some(hosts) = self.blocked.lock().unwrap().get(&id).cloned() else { return false };
+        if p["resourceType"] == "Document" && p["frameId"].as_str() == Some(target.as_str()) {
+            return false;
+        }
+        let top = crate::engines::sites::origin_of(&url);
+        let top_host = top.as_deref().and_then(crate::engines::sites::host_of_origin);
+        crate::engines::sites::blocks(p["request"]["url"].as_str().unwrap_or(""), top_host, &hosts)
+    }
+
     // ------------------------------------------------------------------------------------------ events
 
     /// Handle an automation event. `true`: consumed (the screencast and navigation code never sees it).
@@ -121,7 +153,11 @@ impl Chromium {
         match m {
             "Fetch.requestPaused" => {
                 if let (Some(b), Some(rid)) = (self.browser_for(pack, store), p["requestId"].as_str()) {
-                    b.cdp.post("Fetch.continueRequest", json!({ "requestId": rid }), sess);
+                    if self.paused_blocked(pack, store, sess, p) {
+                        b.cdp.post("Fetch.failRequest", json!({ "requestId": rid, "errorReason": "BlockedByClient" }), sess);
+                    } else {
+                        b.cdp.post("Fetch.continueRequest", json!({ "requestId": rid }), sess);
+                    }
                 }
                 true
             }
