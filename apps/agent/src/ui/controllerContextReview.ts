@@ -25,6 +25,7 @@ function toDraft(r: ContextReviewState): ContextDraft {
 
 const persisted = new WeakMap<ContextReviewState, ContextDraft>();
 const launching = new WeakSet<ContextReviewState>();
+const opening = new WeakMap<AgentPlatform, symbol>();
 
 function persist(h: ContextReviewHost, r: ContextReviewState): Promise<void> {
   const draft = toDraft(r);
@@ -41,14 +42,19 @@ async function build(h: ContextReviewHost, text: string, attachments: ContextAtt
 /** Open the review for what is in the composer now. */
 export async function openReview(h: ContextReviewHost, text: string): Promise<void> {
   const conv = h.state.conv;
+  const request = Symbol();
+  opening.set(h.platform, request);
+  let shown = h.state.contextReview;
+  const current = () => opening.get(h.platform) === request && openId(h) === conv?.id && h.state.contextReview === shown;
   if (!text.trim()) { h.set({ contextReview: { convId: conv?.id, text, attachments: [], preview: { scope: {}, destination: {}, items: [], denied: [], createdAt: 0 }, removed: [], error: "Type a message first: what the run reads depends on it." } }); return; }
   try {
     const r = await build(h, text, [...h.state.attachments], conv, []);
-    if (openId(h) !== conv?.id) return;
+    if (!current()) return;
+    shown = r;
     h.set({ contextReview: r });
     await persist(h, r);
   } catch (e) {
-    h.set({ error: `Could not preview the run's context: ${errText(e)}` });
+    if (current()) h.set({ error: `Could not preview the run's context: ${errText(e)}` });
   }
 }
 
@@ -100,6 +106,7 @@ export async function launchReview(h: ContextReviewHost, onProblem: ContextRevie
 
 /** Close the review and forget its draft. */
 export async function discardReview(h: ContextReviewHost): Promise<void> {
+  opening.delete(h.platform);
   const r = h.state.contextReview;
   h.set({ contextReview: undefined });
   if (r) await clearContextDraft(h.platform, r.convId).catch(() => undefined);
