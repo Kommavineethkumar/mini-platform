@@ -15,6 +15,7 @@ import { parseSurfaceMessage, type SurfaceMessage } from "@mini/types/oneSurface
 import { parseSeamChanged, parseSeamCrossed, parseSeamLifted, type SeamCrossedKind, type SeamCrossedVia, type SeamLiftedVia, type SeamPlace } from "@mini/types/seam";
 import { parsePointPartMessage, parsePointPartsMessage, type PointPartMessage, type PointPartsMessage } from "@mini/types/pointParts";
 import { parseHandDoneMessage, parseHandTargetMessage, type HandDoneMessage, type HandTargetMessage } from "@mini/types/remoteHand";
+import { parseInkStroke, type InkStrokeMessage } from "@mini/types/ink";
 
 export interface FrameCommandReply {
   output?: unknown;
@@ -47,6 +48,8 @@ export type AppMessage =
   | { type: "shell.glide"; act: GlideAct }
   // Chrome on demand (labs.chromeond): typing or reading in the frame, or a way back to the band pressed there; the kind only (@mini/types/shellKeys).
   | { type: "shell.busy"; act: ChromeAct }
+  /** Circle it (labs.circleit): part of a pen stroke in the frame, points in its viewport only (`@mini/types/ink`, CONTRACT § 5 "Ink"). */
+  | InkStrokeMessage
   | { type: "requestRect"; id?: string }
   | { type: "occlude"; on: boolean }
   /** Living seams: something was pasted or dropped into the app from outside it, kinds only (`@mini/types/seam`, CONTRACT § 5). */
@@ -252,6 +255,8 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       return isGlideAct(d.act) ? { type: "shell.glide", act: d.act } : null;
     case "shell.busy":
       return isChromeAct(d.act) ? { type: "shell.busy", act: d.act } : null;
+    case "ink.stroke": // Circle it (labs): a pen stroke's points, checked here, read only with the lab on (state/circleitStore.ts)
+      return parseInkStroke(d);
     case "requestRect":
       return { type: "requestRect", id };
     case "occlude": // pop-up room over the app's native pages (CONTRACT § 5)

@@ -1590,3 +1590,47 @@ Companion's own command bar, so it lives in Remote's phone view (apps/remote, `M
   sdk/js/src/shellKeys.ts and mini.ts. Labs entry in state/labs.ts, signal in state/labSignals.ts, search words in
   pages/settings/search.ts. Tests: state/chromeOnDemandModel.test.ts, frame/ChromeSeam.ui.test.ts, state/bridgeMsg.test.ts,
   frame/bridgeTypes.test.ts, state/labs.ui.test.ts, sdk/js/test/shellKeys.test.ts.
+
+## Circle it: ink commands (`mobile.html`, "Ink commands"; core Labs `circleit`, off by default)
+- Switch: core lab `labs.circleit` (signal `labCircleIt`, Settings › Labs › Circle it), off by default. Arrows and scribbles
+  build on Patch cables (`alsoNeeds: "cables"`); with cables off Settings says "Arrows and scribbles need Patch cables on too,
+  which is off; the rest works.", and loops and strikes still work.
+- What it does: a pen stroke is read as a command on the structure under it, never as drawing. A loop around a paragraph or list
+  item in Notes asks "Pick this paragraph?"; a strike through one asks "Cut this list item?"; an arrow that starts on a Notes
+  block and ends on another pane asks "Plug “…” into Agent?" (a live Patch cable from Notes' Selected text to that pane's input,
+  with the block carried across once); a scribble back and forth across a seam asks "Unplug this cable?". Nothing acts before
+  Do it; Not that, Escape or OK leaves everything as it was. A cut, a plug and an unplug each offer Undo (uncut, unplug and
+  take the crossing back, plug back in). A stroke Mini cannot read says "Not read as a command" for a moment and changes nothing.
+- The classifier (ui/shell/src/state/circleit.ts) is small, deterministic and on the device. It checks the start and the end
+  first (which pane, which seam), then the shape: a stroke that ends on another pane is always an arrow, however flat; a scribble
+  turns along the seam axis at least three times while crossing it; a loop closes near its start, winds at least 1.6π and
+  encloses at least 40% of its box; a strike is flat and wide within one pane; anything else is nothing.
+- Pen only: the SDK (sdk/js/src/ink.ts) listens only while the shell has sent `ink.watch {on: true}`, only for trusted
+  `pointerType: "pen"` presses with the main button, and never on a control (buttons, links, fields other than a textarea,
+  roles, `data-ink="off"`); it forwards points only, batched, as `ink.stroke`. A short pen tap on a field still places the caret.
+  Mouse and touch are never read. The shell's own window has the same rule (frame/CircleIt.tsx).
+- Without a pen: the command bar offers "Pick the paragraph at the cursor" and "Cut the paragraph at the cursor" while a Notes
+  pane is focused, which ask the same question with the same Do it. Each prompt names its typed twin.
+- The prompt: a non-modal dialog (role dialog, labelled and described), announced (assertive while it asks), keyboard focus on
+  Do it while it asks and on Undo after, Escape is Not that, focus goes back to the pane after. Reduced motion and forced
+  colors handled; the trace is aria-hidden.
+- Notes (apps/notes/src/ink.ts, inkView.ts): blocks mirror the preview's markdown blocks (paragraph, item, heading, code, table,
+  quote, rule), found by point in the preview (`data-block-line`) or the editor (line bands), or at the cursor. A cut goes
+  through the same path as typing, refuses on a view-only note, in Trash or during a conflict, and refuses when the block changed
+  since it was read; uncut puts it back only in the same note.
+- Wire: `ink.watch` and `ink.stroke` (sdk/types), and the shell-only commands `ink.at`, `ink.pick`, `ink.cut`, `ink.uncut`
+  (docs/CONTRACT.md "Ink commands"). No Rust change, no host op. Nothing leaves the device; nothing widens what an app or the
+  Agent may do; a cable plugged by an arrow is the same as one plugged by the ports and keeps every cable rule.
+- Missing: not yet tried with a real pen against a running Mini, and pen behaviour per engine is unverified (WebKit's stylus
+  scrolling, Chromium's pen text selection); the tap-through caret uses `caretPositionFromPoint` where it exists; blocks only in
+  Notes (other apps' structure is not read); the arrow carries a Selected text cable, not one that follows the block as it
+  changes; the Browser takes no input, so an arrow into it only says so; pages the Browser draws natively sit above the trace;
+  ⌘Z does not undo an ink command (Undo in the prompt does); no palm rejection beyond pen-only; a loop cannot yet ask the Agent
+  about the block.
+- Code: sdk/types/ink.ts (messages, parser, control selector), sdk/types/index.ts, sdk/js/src/ink.ts and mini.ts;
+  apps/notes/src/ink.ts, inkView.ts, markdown.tsx (`data-block-line`), App.tsx (handlers); ui/shell/src/state/circleit.ts
+  (classifier), circleitStore.ts (prompt, proposals, `wireCircleIt`), frame/CircleIt.tsx and circleIt.css, circleItCommands.ts,
+  commands.ts, Frame.tsx, AppFrame.tsx (`ink.watch` at init), state/bridgeMsg.ts, labs.ts (`alsoNeedsFor`), labSignals.ts,
+  pages/settings/Labs.tsx, pages/settings/search.ts.
+- Tests: sdk/js/test/ink.test.ts; apps/notes/test/ink.test.ts and ink.ui.test.tsx; ui/shell/src/state/circleit.test.ts,
+  circleitStore.ui.test.ts, frame/CircleIt.ui.test.ts, state/labs.ui.test.ts, frame/bridgeTypes.test.ts.

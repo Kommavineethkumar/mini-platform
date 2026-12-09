@@ -748,6 +748,11 @@ export type BridgeMessage =
   // Typing or reading in this frame, at most once a second per kind, or a way back to the band (F6, a tap of Alt) pressed
   // here (./shellKeys `ChromeAct`): the kind only, never a key or anything on the page.
   | { mini: 1; type: "shell.busy"; act: ChromeAct }
+  // Shell → app: Circle it (the lab `labs.circleit`, ./ink) wants this frame's pen strokes; sent once that is on, and again
+  // (`on: false`) when it goes off. While it is on the frame forwards each pen stroke as `ink.stroke`.
+  | { mini: 1; type: "ink.watch"; on: boolean }
+  // A pen stroke in this frame while Circle it is on (./ink `parseInkStroke`): points in the frame's viewport, nothing else.
+  | { mini: 1; type: "ink.stroke"; phase: "start" | "move" | "end" | "cancel"; pts: [number, number][] }
   | { mini: 1; type: "requestRect"; id?: string }
   | { mini: 1; type: "theme"; theme: "light" | "dark" }
   // shell → app frames (never native pages): the accent chosen in Mini for the current theme, `#rgb`/`#rrggbb`/`rgb(r, g, b)`
