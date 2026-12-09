@@ -41,12 +41,13 @@ export function Editor({ recipe, actions, routines = [], onClose, onSaved, onDel
   const [confirmDelete, setConfirmDelete] = useState<symbol>();
   const review = useRef<symbol>();
   const pending = useRef(false);
+  const retired = useRef(false);
   const [busy, setBusy] = useState(false);
   const begin = () => { pending.current = true; setBusy(true); };
   const end = () => { pending.current = false; setBusy(false); };
   const clearReview = () => { review.current = undefined; setConfirmDelete(undefined); };
   const cancelDelete = () => { if (!pending.current) clearReview(); };
-  const close = () => { if (!pending.current) { clearReview(); onClose(); } };
+  const close = () => { if (!pending.current && !retired.current) { retired.current = true; clearReview(); onClose(); } };
 
   const own: ActionInfo = { id: "recipes.activity.v1", appId: "dev.mini.recipes", title: "Summarise a day of activity", sideEffect: "none" };
   const byApp = useMemo(() => {
@@ -89,7 +90,7 @@ export function Editor({ recipe, actions, routines = [], onClose, onSaved, onDel
   const deletable = recipe && !recipe.builtin ? recipe : undefined;
   const dependants = deletable ? routines.filter((r) => r.recipeId === deletable.id && r.enabled).length : 0;
   const remove = async () => {
-    if (!deletable || !confirmDelete || confirmDelete !== review.current || pending.current) return;
+    if (retired.current || !deletable || !confirmDelete || confirmDelete !== review.current || pending.current) return;
     begin();
     try {
       const paused = await api.deleteRecipe(deletable, routines);
@@ -103,7 +104,7 @@ export function Editor({ recipe, actions, routines = [], onClose, onSaved, onDel
   };
 
   const save = async () => {
-    if (pending.current || review.current) return;
+    if (retired.current || pending.current || review.current) return;
     setError(null);
     let r: Recipe;
     try { r = build(); } catch (e) { setError((e as Error).message); return; }
@@ -195,7 +196,7 @@ export function Editor({ recipe, actions, routines = [], onClose, onSaved, onDel
 
       <TextArea label="Prompt for the agent (optional)" value={prompt} onInput={setPrompt} rows={6} placeholder="Read {{url}} and save a short summary as a note." />
       {error && <div class="rc-err" role="alert">{error}</div>}
-      {deletable && <div><Button icon="trash" kind="danger" onClick={() => { if (!pending.current && !review.current) { const token = Symbol(); review.current = token; setConfirmDelete(token); } }} disabled={busy}>Delete recipe</Button></div>}
+      {deletable && <div><Button icon="trash" kind="danger" onClick={() => { if (!retired.current && !pending.current && !review.current) { const token = Symbol(); review.current = token; setConfirmDelete(token); } }} disabled={busy}>Delete recipe</Button></div>}
       {confirmDelete && deletable && (
         <Dialog title="Delete this recipe?" width={420} onClose={cancelDelete}
           sub={`"${deletable.title}" will be removed and cannot be recovered.${dependants ? ` ${dependants === 1 ? "The routine that runs it is" : `The ${dependants} routines that run it are`} paused, and keep their history.` : ""}`}

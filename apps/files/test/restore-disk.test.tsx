@@ -130,6 +130,40 @@ it("refuses a stale restore and accepts a fresh comparison on disposable bytes",
   }
 });
 
+it("keeps the current file when a canceled checkpoint confirmation fires again", async () => {
+  const { f, ctx, rootEl, press, cleanup } = await diskFixture();
+  try {
+    await writeFile(f, "Saved checkpoint contents");
+    const { checkpoint } = await worker["files.checkpoint.create.v1"]({ path: "fixture.txt" }, ctx);
+    await writeFile(f, "Current fixture contents");
+    wired.checkpoints.mockImplementation((path?: string) => worker["files.checkpoint.list.v1"]({ path }, ctx));
+    wired.diff.mockImplementation((id: string) => worker["files.checkpoint.diff.v1"]({ id }, ctx));
+    wired.restore.mockImplementation((id: string, review: RestoreReview) => worker["files.checkpoint.restore.v1"]({ id, review }, ctx));
+    await act(() => render(<App />, rootEl));
+    await press("Open checkpoints");
+    await vi.waitFor(() => expect(rootEl.querySelector(".checkpoint-main")).toBeTruthy());
+    await press("Restore");
+    await vi.waitFor(() => expect(rootEl.querySelector('[aria-label="Reviewed checkpoint comparison"]')).not.toBeNull());
+    const dialog = rootEl.querySelector('[role="dialog"][aria-label="Restore this checkpoint?"]');
+    const buttons = [...(dialog?.querySelectorAll("button") ?? [])];
+    const cancel = buttons.find(b => b.textContent?.trim() === "Cancel");
+    const stale = buttons.find(b => b.textContent?.trim() === "Restore file");
+    if (!cancel || !stale) throw new Error("Checkpoint confirmation controls missing");
+    await act(() => { cancel.click(); stale.click(); });
+    expect(wired.restore).not.toHaveBeenCalled();
+    expect(await readFile(f, "utf8")).toBe("Current fixture contents");
+    await press("Restore");
+    await vi.waitFor(() => expect(rootEl.querySelector('[aria-label="Reviewed checkpoint comparison"]')).not.toBeNull());
+    await press("Restore file");
+    await vi.waitFor(() => expect(wired.toast).toHaveBeenCalledWith("Checkpoint restored"));
+    expect(wired.restore).toHaveBeenCalledTimes(1);
+    expect(wired.restore.mock.calls[0]?.[0]).toBe(checkpoint.id);
+    expect(await readFile(f, "utf8")).toBe("Saved checkpoint contents");
+  } finally {
+    await cleanup();
+  }
+});
+
 it("keeps a private edit when an external save changes the opened file", async () => {
   const { f, ctx, writes, rootEl, press, cleanup } = await diskFixture();
   try {
