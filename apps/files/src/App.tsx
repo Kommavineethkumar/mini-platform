@@ -84,6 +84,8 @@ export function App() {
   const [filter, setFilter] = useState<Filter>("all");
   const [recent, setRecent] = useState<string[]>([]);
   const [bookmarks, setBookmarks] = useState<string[]>([]);
+  const bookmarkFlight = useRef(false);
+  const [bookmarkPending, setBookmarkPending] = useState(false);
   const [busy, setBusy] = useState(false);
   const [edit, setEdit] = useState(false);
   const [draft, setDraft] = useState("");
@@ -401,8 +403,19 @@ export function App() {
   const copyPath = () => (selection ? copyText(selection) : false);
   const openCheckpoints = useCallback(() => { setCheckpointOpen(true); void loadCheckpointList(selection ?? undefined); }, [loadCheckpointList, selection]);
   const toggleBookmark = async () => {
-    try { const result = bookmarks.includes(path) ? await api.removeBookmark(path) : await api.addBookmark(path); setBookmarks(result.bookmarks); }
-    catch (e) { setError(explain(e)); }
+    if (bookmarkFlight.current) return;
+    bookmarkFlight.current = true;
+    setBookmarkPending(true);
+    const workspace = mini.context?.workspace;
+    try {
+      const result = bookmarks.includes(path) ? await api.removeBookmark(path) : await api.addBookmark(path);
+      if (workspace === mini.context?.workspace) setBookmarks(result.bookmarks);
+    } catch (e) {
+      if (workspace === mini.context?.workspace) setError(explain(e));
+    } finally {
+      bookmarkFlight.current = false;
+      setBookmarkPending(false);
+    }
   };
   const activate = (index: number) => {
     const row = shown[index]; if (row) selectEntry(row);
@@ -457,7 +470,7 @@ export function App() {
 
   const shell = inShell();
   const rootSwitch = <label class="root-switch"><Icon name="folder" size={14} /><select aria-label="Workspace folder" value={bookmarks.includes(path) ? path : ""} onChange={(e) => { const next = e.currentTarget.value; void loadFolder(next); }}><option value="">Active workspace</option>{bookmarks.map((b) => <option key={b} value={b}>{b || "Workspace root"}</option>)}</select></label>;
-  const folderActions = <><IconButton icon="plus" label="New file" onClick={() => guard(() => openNameDialog("create", path))} />{selection && <IconButton icon="edit" label="Rename file" onClick={() => openNameDialog("rename", selection)} />}{path && <IconButton icon="folder" label="Rename folder" onClick={() => openNameDialog("rename", path)} />}{selection && <IconButton icon="history" label="Create checkpoint" onClick={() => void createCheckpoint()} />}<IconButton icon="clock" label="Open checkpoints" onClick={openCheckpoints} /><IconButton icon="star" label={bookmarks.includes(path) ? "Remove folder bookmark" : "Bookmark this folder"} active={bookmarks.includes(path)} onClick={() => void toggleBookmark()} /></>;
+  const folderActions = <><IconButton icon="plus" label="New file" onClick={() => guard(() => openNameDialog("create", path))} />{selection && <IconButton icon="edit" label="Rename file" onClick={() => openNameDialog("rename", selection)} />}{path && <IconButton icon="folder" label="Rename folder" onClick={() => openNameDialog("rename", path)} />}{selection && <IconButton icon="history" label="Create checkpoint" onClick={() => void createCheckpoint()} />}<IconButton icon="clock" label="Open checkpoints" onClick={openCheckpoints} /><IconButton icon="star" label={bookmarks.includes(path) ? "Remove folder bookmark" : "Bookmark this folder"} active={bookmarks.includes(path)} disabled={bookmarkPending} onClick={() => void toggleBookmark()} /></>;
   const crumbs = <><Button icon="chevron-left" label="Go to parent folder" size="sm" onClick={goBack} disabled={!path} /><nav aria-label="Breadcrumbs"> <button onClick={() => void loadFolder("")}>Workspace</button>{path.split("/").filter(Boolean).map((part, index, all) => { const to = all.slice(0, index + 1).join("/"); return <span key={to} class="crumb"><span aria-hidden="true">/</span><button onClick={() => void loadFolder(to)}>{part}</button></span>; })}</nav></>;
   const count = <span class="location-count">{shown.length} items</span>;
   return <main class={`files${narrow ? " narrow" : ""}${shell ? " in-shell" : ""}`} ref={rootRef}>
