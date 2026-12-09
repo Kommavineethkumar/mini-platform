@@ -25,6 +25,7 @@ Why these four: they are ranks 1 to 4 of the final top ten (Stain, Visible hands
 | Tide | Core setting `labs.tide` | Notices (toasts) | **On** |
 | Copy as call | Core setting `labs.copycall` | ⌘K while holding Option | Off: Alt alone may open the native menu on Windows and Linux |
 | Pair | Core setting `labs.pair` | Sidebar: drag an icon onto another icon, a tab onto a tab or onto the Agent; palette: "Restore Pair split" | Off: not yet looked at in a running Mini |
+| Glide | Core setting `labs.glide` | Control-Tab (Ctrl+Tab off a Mac); palette: "Glide between apps" | Off: the motion is not yet looked at in a running Mini |
 | Talk and point | Core setting `labs.talkpoint` | Voice, while it listens | Off: needs a check in a running Mini |
 
 The switches and the page: `ui/shell/src/state/labs.ts`, `ui/shell/src/pages/settings/Labs.tsx`, with Settings search keywords that land on each row.
@@ -199,6 +200,18 @@ From a design post ("One agent plans. Four agents build"): a lead agent's plan f
 - How: a view transition. The old window is a still picture, the new one is live and clipped to the right of the line (`::view-transition-new(root)`), and the handle has its own `view-transition-name` so it rides on top. The theme is set in the window only while the line moves and saved with `setTheme` when it ends on the new side. Reduced motion, or an engine without view transitions, switches at once.
 - Off by default: not seen in a running Mini. Keys reach the shell only while it has focus (sidebar, top band, a shell page), not while an app pane has it. Native pages the desktop layer draws over a pane are not in the picture, so they change at once.
 - Not built: dragging the handle to compare, sweeping between theme packs.
+
+### Glide (not from the hub's ranking)
+
+From a design post: a window manager whose windows stand on one canvas, with an app switcher that glides the camera between them on a spring. Off by default.
+
+- Hold Control and tap Tab (Ctrl+Tab off a Mac; never with ⌘ or Alt, so the system switchers and the Theme wipe's two Shift keys are untouched): the view in front shrinks back to 78% onto a canvas where every open view in a column (shown, or kept running behind) stands, stacked most recent first, over the window blurred behind. Tab glides to the next (Shift back, arrows and the wheel too), Space pulls back to the whole canvas, N glides to the next view that needs you, letting go of Control lands, Escape goes back. The palette's "Glide between apps" opens it without a held key (Return lands).
+- Mini's own part: each card and rail tile carries the app's live line from the island (Needs you, Working with its progress, Listening), so a glide past the Agent shows what it is doing.
+- The camera is three springs (`ui/kit/src/spring.ts`, shared: `springAnimator`, `SPRINGS.glide`); a quick tap arcs back out while it travels and in once it is most of the way there. The cards are see-through while a view fills the panes and solid once pulled back (`--glide-p`), so the live view is what you see at both ends. Reduced motion jumps.
+- Cards, not the apps: no iframe is moved or resized (the frame layer keeps every frame where it is). Landing on a view kept behind swaps it into the focused column through `replaceLayout` (Undo layout change steps back); nothing closes.
+- Themes: every colour, radius and shadow is a token, so a theme pack restyles it; a pack's own token `x-glide` colours the backdrop.
+- Not built: the chord inside an app frame (keys there do not reach the shell; the palette works from anywhere), and live pictures of the apps on their cards.
+- Files: `ui/shell/src/state/glide.ts` (pure), `state/glideStore.ts`, `frame/Glide.tsx`, `frame/glide.css`, `frame/glideCommands.ts`; tests `state/glide.test.ts`, `frame/glide.ui.test.ts`, `ui/kit/src/spring.test.ts`.
 
 ## Checked, and not checked
 
