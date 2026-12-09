@@ -133,7 +133,15 @@ export function App() {
   useEffect(() => mini.on("command", (c) => { if (wantsChat((c as { args?: unknown }).args)) setChatOpen(true); }), []);
   /** Living seams (labs): what "Go to where it came from" does here (set each render below, once the board helpers exist). */
   const seamActs = useRef<(params: unknown) => Promise<void>>(async () => {});
-  useEffect(() => mini.on("command", (c) => { if (c.name === "view.params") void seamActs.current((c as { args?: unknown }).args); }), []);
+  /** One surface (labs): show the sticky a view param names (set below, once the board helpers exist). */
+  const surfaceShow = useRef<(params: unknown) => void>(() => {});
+  // One listener for view params, so a host that keeps one handler per event still reaches both uses.
+  useEffect(() => mini.on("command", (c) => {
+    if (c.name !== "view.params") return;
+    const args = (c as { args?: unknown }).args;
+    surfaceShow.current(args);
+    void seamActs.current(args);
+  }), []);
   const [historyLen, setHistoryLen] = useState({ undo: 0, redo: 0 });
   // Comments to the Agent (Labs): the Canvas's own `labsAnnotate` setting, followed live; off, nothing of it shows.
   const [annotateOn, setAnnotateOn] = useState(() => { try { return annotateLab(mini.settings); } catch { return false; /* not hosted yet */ } });
@@ -689,12 +697,11 @@ export function App() {
   useEffect(() => {
     const first = (() => { try { return surfaceShapeParam(mini.view.params); } catch { return null; } })();
     if (first) wantShape.current = first;
-    return mini.on("command", (c) => {
-      const { name, args } = c as { name?: string; args?: unknown };
-      const id = name === "view.params" ? surfaceShapeParam(args) : null;
-      if (id) showShape(id);
-    });
   }, []);
+  surfaceShow.current = (params: unknown) => {
+    const id = surfaceShapeParam(params);
+    if (id) showShape(id);
+  };
   useEffect(() => { if (wantShape.current && room) showShape(wantShape.current); }, [rs.entries, room]);
   useEffect(() => {
     const sf = surfaceApi();
