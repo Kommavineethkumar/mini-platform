@@ -111,7 +111,12 @@ export function App() {
   const [isNarrowWidth, setIsNarrowWidth] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
   const [pendingNav, setPendingNav] = useState<(() => void) | null>(null);
-  const [nameDialog, setNameDialog] = useState<{ mode: NameMode; target: string; workspace?: string } | null>(null);
+  const [nameDialog, showNameDialog] = useState<{ mode: NameMode; target: string; workspace?: string } | null>(null);
+  const activeNameDialog = useRef<typeof nameDialog>(null);
+  const setNameDialog = (next: typeof nameDialog) => {
+    activeNameDialog.current = next;
+    showNameDialog(next);
+  };
   const [nameValue, setNameValue] = useState("");
   const [namePending, setNamePending] = useState(false);
   const submittingName = useRef(false);
@@ -278,12 +283,12 @@ export function App() {
   };
   const closeNameDialog = () => { if (!submittingName.current) setNameDialog(null); };
   const submitName = async () => {
-    if (!nameDialog || submittingName.current) return;
+    if (!nameDialog || activeNameDialog.current !== nameDialog || submittingName.current) return;
     submittingName.current = true;
     setNamePending(true);
     setNameError("");
     try {
-      const name = requireLeafName(nameValue);
+      const name = requireLeafName(nameRef.current?.value ?? nameValue);
       if (nameDialog.mode === "create") {
         const folder = nameDialog.target;
         const originalFolder = folderRequest.current, originalPreview = previewRequest.current;
