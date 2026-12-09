@@ -17,7 +17,7 @@ import "./themes.css";
 /** What Tab stops at on the desk: the tab list answers through its selected tab, a neighbour's window through that list. */
 const STOPS = 'button:not([disabled]):not([tabindex="-1"])';
 /** Layers that open over the desk and keep their own focus: the palette, a dialog, a menu, a toast. */
-const ABOVE = '[aria-modal="true"], [role="dialog"], [role="menu"], .palette, .toasts';
+const ABOVE = '[aria-modal="true"], [role="dialog"], .mini-menu, .palette, .toasts';
 
 export function ThemesPage({ toast }: PageProps) {
   useOverlayHold("themes");
