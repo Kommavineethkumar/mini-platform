@@ -2,7 +2,10 @@
 import { describe, expect, it } from "vitest";
 import type { TrustLine as HostTrustLine, Rule } from "@mini/types";
 import { HostError } from "../../api/client";
-import { endText, endTone, groupLines, hostLedgerLines, ledgerLines, parseStruck, restoreBody, restoreRefusal, showsNoEnd, struckMessage, summary, viewLines } from "./trustLogic";
+import {
+  emptyLineForm, endText, endTone, groupLines, hostLedgerLines, ledgerLines, lineDraft, lineEnd, lineEnds, lineProblems, lineRefusal, lineRisk, parseStruck, restoreBody,
+  restoreRefusal, showsNoEnd, struckMessage, summary, typedBack, viewLines, type LineForm,
+} from "./trustLogic";
 
 const DAY = 86_400_000;
 const NOW = 100 * DAY;
@@ -112,5 +115,65 @@ describe("lines from the host's read model", () => {
     const e = new HostError(409, { code: "conflict" as never, message: "conflict", detail: { reason: "expired_while_struck" } });
     expect(restoreRefusal(e)).toMatch(/reached its end while it was struck/);
     expect(restoreRefusal(new HostError(500, { code: "internal", message: "x" }))).toBeUndefined();
+  });
+});
+
+describe("Add a line (spec 6.8)", () => {
+  const form = (o: Partial<LineForm> = {}): LineForm => ({ ...emptyLineForm(), action: "editor.write.v1", where: "~/Projects", ...o });
+
+  it("offers ends by risk: high 1, 7 or 30 days (7 first), medium up to 30, low up to 90 or never", () => {
+    expect(lineEnds("high")).toEqual({ choices: [1, 7, 30], defaultEnd: 7 });
+    expect(lineEnds("medium")).toEqual({ choices: [1, 7, 30], defaultEnd: 30 });
+    expect(lineEnds("low")).toEqual({ choices: [1, 7, 30, 90, "never"], defaultEnd: 90 });
+    expect(lineEnd(form({ risk: "high", end: 90 }))).toBe(7);
+    expect(lineEnd(form({ risk: "medium", end: "never" }))).toBe(30);
+    expect(lineEnd(form({ risk: "low", end: "never" }))).toBe("never");
+  });
+
+  it("never lets a line sit below its kind's floor", () => {
+    expect(lineRisk("pay", "low")).toBe("high");
+    expect(lineRisk("credential", "medium")).toBe("high");
+    expect(lineRisk("send", "low")).toBe("medium");
+    expect(lineRisk("edit", "low")).toBe("low");
+    expect(lineEnd(form({ kind: "pay", risk: "low", end: "never" }))).toBe(7);
+  });
+
+  it("needs an exact action and a place for send, pay, delete, share and install, and a place at high risk", () => {
+    expect(lineProblems(form({ kind: "send", action: "mail.*", where: "" }))).toMatchObject({ action: expect.stringMatching(/exact action/), where: expect.any(String) });
+    expect(lineProblems(form({ kind: "send", action: "mail.send.v1", where: "*" })).where).toBeDefined();
+    expect(lineProblems(form({ kind: "edit", risk: "high", where: "" })).where).toBeDefined();
+    expect(lineProblems(form({ kind: "edit", action: "notes.*", where: "" }))).toEqual({});
+    expect(lineProblems(form({ action: "" })).action).toBeDefined();
+    expect(lineProblems(form({ where: "~/a*" })).where).toBeDefined();
+  });
+
+  it("needs an amount cap with a currency for pay", () => {
+    const pay = form({ kind: "pay", action: "wallet.pay.v1", where: "northwind.example" });
+    expect(Object.keys(lineProblems(pay)).sort()).toEqual(["amount", "currency"]);
+    expect(lineProblems({ ...pay, amount: "-3", currency: "GBP" })).toEqual({ amount: expect.any(String) });
+    expect(lineDraft({ ...pay, amount: "50", currency: "gbp" })).toEqual({
+      who: "agent", action: "wallet.pay.v1", where: "northwind.example", kind: "pay", risk: "high", expiresInMs: 7 * DAY, amountMax: { value: 50, currency: "GBP" },
+    });
+  });
+
+  it("builds the draft the host previews, with never only at low risk", () => {
+    expect(lineDraft(form({ action: "" }))).toBeUndefined();
+    expect(lineDraft(form({ risk: "low", end: "never", where: " " }))).toEqual({ who: "agent", action: "editor.write.v1", where: "*", kind: "edit", risk: "low", never: true });
+    expect(lineDraft(form({ who: "external", risk: "medium", end: 7 }))).toEqual({ who: "external", action: "editor.write.v1", where: "~/Projects", kind: "edit", risk: "medium", expiresInMs: 7 * DAY });
+    expect(lineDraft(form({ kind: "edit", amount: "5", currency: "GBP" }))).not.toHaveProperty("amountMax");
+  });
+
+  it("enables the confirm only when the sentence is typed back exactly", () => {
+    const s = "Allow the agent to edit files in ~/Projects for 7 days";
+    expect(typedBack(s, s)).toBe(true);
+    expect(typedBack(`  ${s} `, s)).toBe(true);
+    expect(typedBack(s.toLowerCase(), s)).toBe(false);
+    expect(typedBack(s, undefined)).toBe(false);
+    expect(typedBack("", "")).toBe(false);
+  });
+
+  it("says plainly why the host refused a line", () => {
+    expect(lineRefusal(new HostError(400, { code: "invalid_input" as never, message: "x", detail: { reason: "confirm_mismatch" } }))).toMatch(/not the one shown/);
+    expect(lineRefusal(new HostError(400, { code: "invalid_input" as never, message: "x", detail: { reason: "other" } }))).toBeUndefined();
   });
 });

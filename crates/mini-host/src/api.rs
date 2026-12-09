@@ -121,6 +121,8 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/rules", get(list_rules).post(create_rule))
         .route("/rules/{id}", patch(update_rule).delete(delete_rule))
         .route("/trust", get(list_trust))
+        .route("/trust/lines", post(create_trust_line))
+        .route("/trust/lines/preview", post(preview_trust_line))
         .route("/trust/{id}/revoke", post(revoke_trust))
         .route("/trust/{id}/restore", post(restore_trust))
         .route("/requests", get(list_requests))
@@ -1789,6 +1791,8 @@ async fn create_rule(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>
         expires_at,
         created_from: Some(mini_contract::RuleOrigin { request_id: None, via: Some("settings".into()) }),
         kind: None,
+        risk: None,
+        constraints: None,
     };
     s.store.rule_insert(&rule)?;
     s.log(&Actor::User, None, "rule.created", Some(&rule.action_pattern), format!("Rule: {} {} → {:?}", rule.actor_kind, rule.action_pattern, rule.decision).to_lowercase(), "ok", to_value(&rule), None, None);
@@ -1840,6 +1844,22 @@ async fn list_trust(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Jso
     c.need_shell()?;
     let blocks = q.get("include").is_some_and(|v| v.split(',').any(|x| x.trim() == "blocks"));
     ok(off_worker(move || Ok(json!({ "lines": to_value(&crate::trust::lines(&s, blocks)?) }))).await?)
+}
+
+fn new_line(b: Value) -> Result<crate::trust::NewLine, MiniError> {
+    serde_json::from_value(b).map_err(|e| MiniError::invalid(format!("A line needs who, action, where, kind and risk: {e}")).with_detail(json!({ "reason": "bad_line" })))
+}
+
+/// `POST /api/v1/trust/lines` (TRUST-HOST.md Part 2): a line typed out in the ledger, confirmed by its sentence.
+async fn create_trust_line(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    ok(off_worker(move || Ok(json!({ "line": to_value(&crate::trust::create_line(&s, &new_line(b)?)?) }))).await?)
+}
+
+/// `POST /api/v1/trust/lines/preview`: the sentence the person types back and the line's end.
+async fn preview_trust_line(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    ok(off_worker(move || Ok(crate::trust::preview_line(&s, &new_line(b)?)?)).await?)
 }
 
 async fn revoke_trust(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {

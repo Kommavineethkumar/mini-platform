@@ -572,6 +572,8 @@ async fn callers_cannot_pick_a_context_and_org_rules_follow_the_workspace() {
             expires_at: None,
             created_from: None,
             kind: None,
+            risk: None,
+            constraints: None,
         })
         .unwrap();
     })

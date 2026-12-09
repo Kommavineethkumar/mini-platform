@@ -14,7 +14,7 @@ import { findItem } from "../state/layout";
 import { occlude, snapshotSrc, snapshots } from "../state/occlusion";
 import { intersects, toWindowRect } from "./rect";
 import { quickStyleOpen } from "../state/quickStyle";
-import { CLICK_GUARD_MS, KIND_TITLE, alwaysLimits, cardFor, cardKey, inPlace, type Offer } from "../state/trustModel";
+import { CLICK_GUARD_MS, KIND_TITLE, alwaysLimits, cardFor, cardKey, inPlace, placeIsSite, type Offer } from "../state/trustModel";
 import { redactSecrets } from "../pages/common/redact";
 import { ApprovalCardBody, ApprovalCardButtons, ScopeSheet, useClickGuard } from "./ApprovalCard";
 
@@ -288,8 +288,8 @@ function ActionReview({ r, close }: { r: ApprovalRequest; close: () => void }) {
         {!sheet && <ApprovalCardButtons card={card} busy={busy} armed={armed} onPick={pick} />}
       </>}>
       <ApprovalCardBody card={card}
-        extra={sheet && place ? <ScopeSheet card={card} offer={sheet} action={r.action ?? r.capability ?? ""} place={place} busy={busy}
-          onCancel={() => setSheet(undefined)} onConfirm={(ms) => void decide("allow_always", alwaysLimits(sheet, ms, true))} /> : null} />
+        extra={sheet && place ? <ScopeSheet card={card} offer={sheet} action={r.action ?? r.capability ?? ""} place={place} isSite={placeIsSite(r)} busy={busy}
+          onCancel={() => setSheet(undefined)} onConfirm={(ms, parent) => void decide("allow_always", alwaysLimits(sheet, ms, true, parent))} /> : null} />
       <div class="muted" style={{ fontSize: textPx(12.5), display: "flex", gap: "var(--sp-2)", flexWrap: "wrap", alignItems: "center" }}>
         {org && <Pill kind="private" icon="org">Routed to your organisation</Pill>}
         <span>Waits until <time dateTime={new Date(r.expiresAt).toISOString()}>{new Date(r.expiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</time>.</span>

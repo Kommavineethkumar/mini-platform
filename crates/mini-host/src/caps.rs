@@ -400,6 +400,8 @@ async fn actions_invoke(state: &S, app: &InstalledApp, call: CapCall) -> MiniRes
                 context: Some(call.context.clone()),
                 task: task.clone(),
                 wait_ms: call.args.get("waitMs").and_then(|v| v.as_u64()).unwrap_or(0),
+                // Trust (TRUST-HOST.md Part 2): checked by the dispatcher; a stained call is never covered by a rule or a task yes.
+                stain: call.args.get("stain").filter(|v| !v.is_null()).cloned(),
             };
             // External agents acting through the app keep their identity; otherwise the calling app.
             let actor = match &call.actor {
@@ -1170,7 +1172,7 @@ mod tests {
         let rule = mini_contract::Rule {
             id: "rule_deny_vault".into(), actor_kind: "app".into(), action_pattern: "cap:vault.list".into(),
             r#where: "*".into(), decision: mini_contract::RuleDecision::Deny, scope: None, source: "local".into(), created_at: 1,
-            expires_at: None, created_from: None, kind: None,
+            expires_at: None, created_from: None, kind: None, risk: None, constraints: None,
         };
         h.state.store.rule_insert(&rule).unwrap();
         let err = vault_check(&h.state, &as_app(&vault), &vault, "list", &json!({}), &here()).await.unwrap_err();

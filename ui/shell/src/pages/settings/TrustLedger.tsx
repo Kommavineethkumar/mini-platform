@@ -1,16 +1,22 @@
 // The Trust ledger (TRUST-SPEC.md 6.11): every lasting yes as one sentence, where it applies, who set it and when it ends.
 // Strike is one press with no confirm (it only tightens) and a Restore for 30 days. Org lines come first and are locked.
 // Lines come from the host's read model (GET /api/v1/trust); an older host without it gets lines built from its rules.
+// "Add a line" (spec 6.8) is offered here and nowhere else, and only by a host that makes lines (TRUST-HOST.md Part 2).
 import "./trustLedger.css";
-import { useMemo, useState } from "preact/hooks";
-import type { Rule } from "@mini/types";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import type { ActionKind, Risk, Rule } from "@mini/types";
 import { Button, Empty, ErrorNote, Field, Icon, Segmented, Select, textPx } from "@mini/kit";
 import { api } from "../../api/client";
 import { rulesTick } from "../../state";
 import { useAction, useLoad, useWatch } from "../common/hooks";
+import { humanError } from "../common/errors";
 import { Loading } from "../common/ui";
-import { STRUCK_DAYS, STRUCK_KEY, endText, endTone, groupLines, hostLedgerLines, ledgerLines, parseStruck, restoreBody, restoreRefusal, showsNoEnd, struckMessage, summary, viewLines, type LedgerSort, type LedgerView, type Struck } from "./trustLogic";
-import type { TrustLine } from "../../state/trustModel";
+import {
+  EXACT_KINDS, LINE_KIND_OPTIONS, STRUCK_DAYS, STRUCK_KEY, emptyLineForm, endLabel, endText, endTone, groupLines, hostLedgerLines, ledgerLines, lineDraft, lineEnd, lineEnds,
+  lineProblems, lineRefusal, lineRisk, parseStruck, restoreBody, restoreRefusal, showsNoEnd, struckMessage, summary, typedBack, viewLines,
+  type LedgerSort, type LedgerView, type LineForm, type Struck,
+} from "./trustLogic";
+import { KIND_TITLE, RISK_WORD, kindOf, type TrustLine } from "../../state/trustModel";
 import { SettingGroup } from "./SettingsUi";
 
 const kvGet = (k: string): string | null => { try { return localStorage.getItem(k); } catch { return null; } };
@@ -24,11 +30,18 @@ export function TrustLedger({ rules, orgNameOf, reload, toast }: { rules: Rule[]
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<LedgerSort>("expiry");
   const [said, setSaid] = useState("");
+  const [adding, setAdding] = useState(false);
+  const [noLines, setNoLines] = useState(false);
+  const addRef = useRef<HTMLButtonElement | null>(null);
   const act = useAction();
   // The host's read model; `null` from an older host (404), which keeps the rules-derived ledger below.
   const trust = useLoad(() => api.trust({ includeBlocks: true }), []);
   useWatch(() => rulesTick.value, () => { void trust.reload(); });
   const fromHost = !!trust.data;
+  // Only a host with the read model can make lines; one without the lines endpoint (404) never shows the button.
+  const lines = useLoad(() => (fromHost ? api.trustLinesSupported() : Promise.resolve(false)), [fromHost]);
+  const canAdd = fromHost && lines.data === true && !noLines;
+  const closeAdd = () => { setAdding(false); setTimeout(() => addRef.current?.focus(), 0); };
   const now = Date.now();
   const all = useMemo(() => (trust.data ? hostLedgerLines(trust.data.lines, now, orgNameOf) : ledgerLines(rules, struck, now, orgNameOf)), [trust.data, rules, struck]);
   const shown = viewLines(all, view, query, sort);
@@ -82,7 +95,17 @@ export function TrustLedger({ rules, orgNameOf, reload, toast }: { rules: Rule[]
         <Segmented label="Show" value={view} onChange={setView} items={[{ value: "yes", label: "Yeses" }, { value: "blocks", label: "Blocks" }]} />
         <Field ariaLabel="Search the ledger" value={query} onInput={setQuery} placeholder="Search" icon="search" />
         <Select ariaLabel="Sort" value={sort} onChange={setSort} options={[{ value: "expiry", label: "Ends soonest" }, { value: "newest", label: "Newest" }]} />
+        {canAdd && (
+          <span ref={(el) => { addRef.current = el?.querySelector("button") ?? null; }}>
+            <Button size="sm" icon="plus" expanded={adding} disabled={adding} onClick={() => setAdding(true)}>Add a line</Button>
+          </span>
+        )}
       </div>
+      {adding && canAdd && (
+        <AddLine onCancel={closeAdd}
+          onMissing={() => { setNoLines(true); setAdding(false); setSaid("This version of Mini can't make lines here yet."); }}
+          onMade={(sentence) => { closeAdd(); setSaid(`Made: ${sentence}.`); toast("Line made"); void trust.reload(); reload(); }} />
+      )}
       <div class="tl-summary muted">{view === "yes" ? summary(all, now) : `${shown.length} ${shown.length === 1 ? "block" : "blocks"}. Edit them in Rules below.`}</div>
       {view === "yes" && yeses.some(showsNoEnd) && (
         <div class="tl-banner" role="note">{fromHost
@@ -130,3 +153,119 @@ export function TrustLedger({ rules, orgNameOf, reload, toast }: { rules: Rule[]
     </SettingGroup>
   );
 }
+
+const RISK_ITEMS: { value: Risk; label: string }[] = [{ value: "low", label: "Low" }, { value: "medium", label: "Medium" }, { value: "high", label: "High" }];
+type FieldName = "action" | "where" | "amount" | "currency";
+
+/**
+ * "Add a line" (spec 6.8): every field typed out, the host's sentence shown (`POST /api/v1/trust/lines/preview`, debounced),
+ * and the line made only once the person has typed the sentence back exactly. The confirm button reads the sentence back.
+ */
+function AddLine({ onCancel, onMade, onMissing }: { onCancel: () => void; onMade: (sentence: string) => void; onMissing: () => void }) {
+  const [f, setF] = useState<LineForm>(emptyLineForm);
+  const [kindSet, setKindSet] = useState(false);
+  const [touched, setTouched] = useState<Partial<Record<FieldName, boolean>>>({});
+  const [preview, setPreview] = useState<{ key: string; sentence: string; expiresAt: number | null } | undefined>();
+  const [previewErr, setPreviewErr] = useState("");
+  const [typed, setTyped] = useState("");
+  const act = useAction();
+  const ref = useRef<HTMLFieldSetElement>(null);
+  useEffect(() => { ref.current?.querySelector<HTMLElement>("button, input, select")?.focus(); }, []);
+
+  const set = (p: Partial<LineForm>, field?: FieldName) => { setF((x) => ({ ...x, ...p })); if (field) setTouched((t) => ({ ...t, [field]: true })); };
+  const risk = lineRisk(f.kind, f.risk);
+  const ends = lineEnds(risk);
+  const end = lineEnd(f);
+  const problems = lineProblems(f);
+  const draft = lineDraft(f);
+  const key = draft ? JSON.stringify(draft) : "";
+
+  useEffect(() => {
+    setPreviewErr("");
+    if (!draft) { setPreview(undefined); return; }
+    let live = true;
+    const t = setTimeout(async () => {
+      try {
+        const p = await api.previewTrustLine(draft);
+        if (!live) return;
+        if (p === null) { onMissing(); return; }
+        setPreview({ key, sentence: p.sentence, expiresAt: p.expiresAt ?? null });
+      } catch (e) {
+        if (live) { setPreview(undefined); setPreviewErr(lineRefusal(e) ?? humanError(e)); }
+      }
+    }, 300);
+    return () => { live = false; clearTimeout(t); };
+  }, [key]);
+
+  const current = preview && preview.key === key ? preview : undefined;
+  const matches = typedBack(typed, current?.sentence);
+  const make = async () => {
+    if (!draft || !current || !matches) return;
+    const made = await act.run(async () => {
+      try { return await api.createTrustLine({ ...draft, confirm: typed.trim() }); }
+      catch (e) { const plain = lineRefusal(e); throw plain ? new Error(plain) : e; }
+    });
+    if (made !== undefined) onMade(current.sentence);
+  };
+  const err = (k: FieldName) => (touched[k] ? problems[k] : undefined);
+  const endsOn = current?.expiresAt ? new Date(current.expiresAt).toLocaleDateString([], { day: "numeric", month: "long", year: "numeric" }) : undefined;
+
+  return (
+    <fieldset class="tl-add" ref={ref} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onCancel(); } }}>
+      <legend class="tl-add-head">Add a line</legend>
+      <div class="muted tl-add-sub">The only way to make a high-risk yes, a capped payment or a low-risk yes with no end. Type it all out.</div>
+      <div class="tl-add-grid">
+        <div>
+          <div class="lbl">Who</div>
+          <Segmented label="Who" value={f.who} onChange={(who) => set({ who })} items={[{ value: "agent", label: "The agent" }, { value: "external", label: "External guests" }]} />
+        </div>
+        <Field label="Action" mono value={f.action} placeholder="mail.send.v1" error={err("action")}
+          onInput={(action) => set({ action, ...(kindSet ? {} : { kind: guessKind(action) }) }, "action")} />
+        <Select label="Kind" value={f.kind} options={LINE_KIND_OPTIONS} onChange={(kind: ActionKind) => { setKindSet(true); set({ kind }); }} />
+        <Field label="Place" value={f.where} placeholder="northwind.example or ~/Projects" error={err("where")}
+          hint={EXACT_KINDS.includes(f.kind) || risk === "high" ? "Required for this kind and risk." : "Leave empty for anywhere."}
+          onInput={(where) => set({ where }, "where")} />
+        <div>
+          <div class="lbl">Risk</div>
+          <Segmented label="Risk" value={f.risk} onChange={(r) => set({ risk: r })} items={RISK_ITEMS} />
+          {risk !== f.risk && <div class="hint">{KIND_TITLE[f.kind]} is {RISK_WORD[risk].toLowerCase()} at least.</div>}
+        </div>
+        {f.kind === "pay" && (
+          <div class="tl-add-pay">
+            <Field label="Most it may pay" value={f.amount} placeholder="50" error={err("amount")} onInput={(amount) => set({ amount }, "amount")} />
+            <Field label="Currency" value={f.currency} placeholder="GBP" width={96} error={err("currency")} onInput={(currency) => set({ currency }, "currency")} />
+          </div>
+        )}
+      </div>
+      <div>
+        <div class="lbl" id="tl-add-end">Ends</div>
+        <div class="tl-add-chips" role="radiogroup" aria-labelledby="tl-add-end">
+          {ends.choices.map((c) => (
+            <button key={String(c)} type="button" role="radio" aria-checked={c === end} class={`tl-pick${c === end ? " on" : ""}`} onClick={() => set({ end: c })}>{endLabel(c)}</button>
+          ))}
+        </div>
+      </div>
+      <div class="tl-add-sentence" aria-live="polite">
+        {current ? <>{current.sentence}{endsOn ? <span class="muted"> Ends {endsOn}.</span> : current.expiresAt === null ? <span class="muted"> It has no end.</span> : null}</>
+          : previewErr ? null : draft ? <span class="muted">Writing the sentence…</span>
+          : <span class="muted">{Object.keys(touched).length ? `Still needed: ${Object.values(problems).join(" ")}` : "Fill in the fields to see the line as one sentence."}</span>}
+      </div>
+      {previewErr && <div class="tl-add-err" role="alert">{previewErr}</div>}
+      {current && (
+        <Field label="Type the sentence above to confirm" value={typed} onInput={setTyped} invalid={!!typed && !matches}
+          hint={typed && !matches ? "It must read exactly like the sentence." : undefined} onEnter={() => void make()} />
+      )}
+      <div class="tl-add-row">
+        <Button onClick={onCancel} disabled={act.busy}>Cancel</Button>
+        <Button kind="primary" disabled={!current || !matches || act.busy} onClick={() => void make()}>{current?.sentence ?? "Make this line"}</Button>
+      </div>
+      <ErrorNote error={act.error} />
+    </fieldset>
+  );
+}
+
+/** The kind an action id reads as, until the person picks one. */
+const guessKind = (action: string): ActionKind => {
+  const k = kindOf({ kind: "action", action: action.replace(/\*/g, ""), detail: {} } as Parameters<typeof kindOf>[0]);
+  return k === "connect" || k === "update" ? "other" : k;
+};

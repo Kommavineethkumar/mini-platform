@@ -93,3 +93,46 @@ interface TrustLine {
 - `POST /api/v1/trust/{lineId}/revoke`: for a rule or grant, deletes it and keeps a tombstone in kv `core:trust-revoked/<lineId>` for 30 days; for a task yes, sets `detail.revokedAt`. Org lines are refused (`forbidden`). Logs `trust.revoked`. Returns `{ line }`.
 - `POST /api/v1/trust/{lineId}/restore`: within 30 days, puts the rule or grant back with its original id and end. If it ended while struck, refused with `conflict`, `reason = "expired_while_struck"`. A task yes is restored while its task lives. Logs `trust.restored`. Returns `{ line }`.
 - Only the person (the shell, with the same authority as the rules API) may call these.
+
+# Part 2: the host-built card, ledger-made lines, stain and kin
+
+## The host builds the card (spec step 2)
+
+- New `crates/mini-host/src/card.rs` builds `detail.card` (spec 5.2, `v: 1`) for every request the host raises from an action at `Verdict::Ask`, and for capability, credential, install, update and agent_connect requests where it can state the cells. Questions get none.
+- The Rust struct mirrors `ApprovalCard` in `ui/shell/src/state/trustModel.ts` field for field (camelCase JSON). Cells follow 5.6, and Cost and Undo follow the order in 5.7, including the optional manifest hint `ActionDef.card` (`kind`, `undo`, `cost.money.{amountFrom,currencyFrom,feeFrom}`, `cost.dataOut`, `cost.free`, `whereFrom`) added to `mini-contract` and `sdk/types`.
+- `offers` comes from `offers_for(kind, risk, opts)` in `trust_model.rs`. It must give the same list as the shell's `offersFor` for every case in `sdk/js/contract/trust-offers.cases.json` (a Rust test reads that file; a TS test checks the shell against it too).
+- `card.risk` is never below `request.risk`. Unknown is pessimistic (5.6, rule 9). Agent text never fills a cell in Mini's voice.
+- The shell keeps preferring a host card and may only narrow its offers.
+
+## Stain (Labs, from the design-hub thread)
+
+- `actions.invoke` accepts an optional `stain: { from: string[], to?: string }`: `from` is the sites the stained text came from (1 to 8 lower-case hosts), `to` the site it would reach. Anything else is refused with `invalid_input`.
+- A stained call is never covered by a rule or a task yes, so it asks. Its request carries `detail.stain`, and its card has the flag `stained` with the note "Has text from {from} that would be sent to {to}".
+- `stained` acts like `injection`: only Allow once and Don't allow. The host refuses task yeses and Always on a stained request (`reason: "stained"`).
+
+## Kin (Labs, from the design-hub thread)
+
+- `crates/mini-host/src/sidebar.rs` keeps `from` on sidebar entries, checked the way `checkEntryKin` in `sdk/types/sidebar.ts` does, and runs the shared cases in `sdk/js/contract/sidebar-kin.cases.json`.
+
+## Making a line in the ledger (spec 6.8, step 8)
+
+`POST /api/v1/trust/lines` (the shell only) with:
+
+```ts
+{
+  who: "agent" | "external";            // actorKind
+  action: string;                        // exact for send, pay, delete, share, install (no "*")
+  where: string;                         // required (not "*") for those kinds and for high risk
+  kind: ActionKind;
+  risk: Risk;                            // the person's own reading; the host takes max(risk, the kind's floor)
+  expiresInMs?: number;                  // required except a low-risk "never"
+  never?: boolean;                       // low risk only
+  amountMax?: { value: number; currency: string };  // pay only, and required for pay
+  confirm: string;                       // the sentence the person typed back, must equal the host's sentence
+}
+```
+
+- Ends: high risk 7 days by default, 30 at most; medium 30; low 90, or never with `never: true`.
+- `confirm` must equal the sentence the host builds for the line (returned by `POST /api/v1/trust/lines/preview` with the same body minus `confirm`, as `{ sentence, expiresAt }`), or the line is refused with `reason: "confirm_mismatch"`.
+- A pay line covers a call only when the action declares its amount (`card.cost.money`), the currency matches and the amount is at most `amountMax`. Otherwise the call asks.
+- Returns `{ line }`; logs `trust.created` with `via: "settings"`; emits `trust.changed`.

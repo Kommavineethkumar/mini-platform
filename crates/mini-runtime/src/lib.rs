@@ -997,6 +997,7 @@ impl Bridge {
             context: Some(self.context.clone()),
             task: self.task.clone(),
             wait_ms,
+            stain: None,
         };
         let fut = self.env.invoke(actor, req);
         self.on_host(async move {

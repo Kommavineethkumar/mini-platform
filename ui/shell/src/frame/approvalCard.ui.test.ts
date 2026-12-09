@@ -109,6 +109,54 @@ describe("the approval card in the review dialog", () => {
     expect(decide).toHaveBeenCalledWith("req_a", "allow_always", { expiresInMs: 7 * 86_400_000, where: "site" });
   });
 
+  it("lets the person bind Always to a parent folder, and says so in the sentence", async () => {
+    open(req({ action: "editor.write.v1", summary: "Edit budget.test.js", risk: "low", detail: { where: "~/Projects/mini-docs", whereKind: "path", input: { path: "~/Projects/mini-docs/budget.test.js" } } }));
+    wait(520);
+    act(() => { button("Always for this…")!.click(); });
+    const where = document.querySelector('[role="radiogroup"][aria-label="Where"]')!;
+    const radios = [...where.querySelectorAll<HTMLButtonElement>('[role="radio"]')];
+    expect(radios.map((b) => b.textContent)).toEqual(["~/Projects/mini-docs", "~/Projects"]);
+    expect(radios[0].getAttribute("aria-checked")).toBe("true");
+    expect(document.activeElement).toBe(radios[0]);
+    expect(document.querySelector(".ac-sentence")?.textContent).toContain("in ~/Projects/mini-docs, until");
+    act(() => { radios[1].click(); });
+    expect(document.querySelector(".ac-sentence")?.textContent).toContain("in ~/Projects, until");
+    expect(radios[1].getAttribute("aria-checked")).toBe("true");
+    act(() => { button("30 days")!.click(); });
+    await act(async () => { button("Allow always for this")!.click(); await Promise.resolve(); });
+    expect(decide).toHaveBeenCalledWith("req_a", "allow_always", { expiresInMs: 30 * 86_400_000, whereValue: "~/Projects" });
+  });
+
+  it("shows no Where chip when the place has no parent the host accepts, and binds to the place", async () => {
+    open(req({ action: "browser.navigate.v1", summary: "Open northwind.example", risk: "low", detail: { where: "northwind.example", whereKind: "site" } }));
+    wait(520);
+    act(() => { button("Always for this…")!.click(); });
+    expect(document.querySelector('[role="radiogroup"][aria-label="Where"]')).toBeNull();
+  });
+
+  it("says where stained text came from, and offers only a one-time yes", () => {
+    open(req({ action: "mail.send.v1", detail: { input: { to: ["accounts@northwind.example"] }, bind: { kind: "recipient", value: "accounts@northwind.example" }, stain: { from: ["docs.example"], to: "mail.example" } } }));
+    expect(offerLabels()).toEqual(["Don't allow", "Allow once"]);
+    const note = [...document.querySelectorAll(".ac-note")].find((n) => n.textContent?.includes("docs.example"));
+    expect(note?.textContent).toContain("Has text from docs.example that would be sent to mail.example");
+    expect(note?.classList.contains("danger")).toBe(true);
+    expect(note?.getAttribute("role")).toBe("note");
+  });
+
+  it("never widens a stained host card", () => {
+    const base = req();
+    const card = {
+      v: 1, kind: "edit", risk: "low", title: "Edit a.md", who: { kind: "agent", name: "Agent" },
+      what: { text: "Edit 1 line in a.md", source: "mini" }, where: { text: "Files · ~/p", source: "mini" },
+      cost: { text: "Free", source: "mini" }, undo: { text: "Rewind restores it", state: "undoable", source: "mini" },
+      offers: [{ id: "deny", decision: "deny", label: "Don't allow" }, { id: "once", decision: "allow_once", label: "Allow once", primary: true }, { id: "task", decision: "allow_task", label: "Allow for this task" }, { id: "always", decision: "allow_always", label: "Always for this…", maxExpiryMs: 90 * 86_400_000 }],
+      flags: ["stained"], note: "Has text from docs.example, wiki.example that would be sent to mail.example", routedTo: "user", expiresAt: base.expiresAt,
+    };
+    open(req({ action: "files.write.v1", summary: "Edit a.md", risk: "low", detail: { card, where: "~/p", whereKind: "path", stain: { from: ["docs.example"] } } }));
+    expect(offerLabels()).toEqual(["Don't allow", "Allow once"]);
+    expect(document.body.textContent).toContain("Has text from docs.example, wiki.example that would be sent to mail.example. Only a one-time yes is possible.");
+  });
+
   it("offers no Always when there is no place to bind it to", () => {
     open(req({ action: "editor.write.v1", summary: "Edit budget.test.js", risk: "low", detail: { input: { path: "~/p/budget.test.js" } } }));
     expect(offerLabels()).not.toContain("Always for this…");

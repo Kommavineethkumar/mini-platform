@@ -10,7 +10,15 @@ import type { ActionKind, ApprovalRequest, Decision, RequestBind, Risk, Rule, Tr
 export type { ActionKind } from "@mini/types";
 export type UndoState = "undoable" | "partly" | "no" | "readonly";
 export type RiskClass = "read" | "write_local" | "write_external" | "send_publish" | "destructive" | "credential";
-export type CardFlag = "injection" | "outside_org" | "public" | "sudo" | "new_site" | "mixed_script" | "legacy_expired";
+/**
+ * `stained` (TRUST-HOST.md Part 2, "Stain"): the call carries text from one site that would reach another. It acts exactly like
+ * `injection`: only Allow once and Don't allow.
+ */
+export type CardFlag = "injection" | "stained" | "outside_org" | "public" | "sudo" | "new_site" | "mixed_script" | "legacy_expired";
+/** Flags that leave only a one-time yes (Once and Deny). */
+export const ONCE_ONLY_FLAGS: readonly CardFlag[] = ["injection", "stained"];
+/** Where stained text came from and where it would go (`detail.stain`, TRUST-HOST.md Part 2). */
+export interface CardStain { from: string[]; to?: string }
 
 export interface CardCell { text: string; sub?: string; source: "mini" | "agent"; unknown?: boolean }
 export interface UndoCell extends CardCell { state: UndoState; until?: number }
@@ -40,6 +48,13 @@ export interface ApprovalCard {
   via?: "mcp" | "cli" | "integration" | "phone";
   routedTo: string;
   expiresAt: number;
+  /** The host's line under the cells for a flag that needs words (a stained call: "Has text from … that would be sent to …"). */
+  note?: string;
+  /**
+   * Shell only: the request's `detail.stain`, which the card's `stained` note names. `cardFor` fills it from the request; the
+   * host does not need to send it on the card.
+   */
+  stain?: CardStain;
 }
 
 // ---------------------------------------------------------------- risk (spec 5.3)
@@ -209,7 +224,7 @@ export interface OfferOpts {
 /**
  * The buttons for a card, in tab order (Don't allow first, the safest first). Once and Deny are always there unless the card
  * is blocked. High risk never offers a task or a lasting yes; pay and install never do; send, pay, delete, share and install
- * never offer Always. `injection` leaves Once and Deny; `blocked` leaves Deny.
+ * never offer Always. `injection` and `stained` leave Once and Deny; `blocked` leaves Deny.
  */
 export function offersFor(kind: ActionKind, risk: Risk, opts: OfferOpts = {}): Offer[] {
   const deny: Offer = { id: "deny", decision: "deny", label: kind === "connect" ? "Don't connect" : "Don't allow" };
@@ -217,7 +232,7 @@ export function offersFor(kind: ActionKind, risk: Risk, opts: OfferOpts = {}): O
   risk = riskForKind(kind, risk);
   const cell = MATRIX[kind][risk];
   const out: Offer[] = [deny, { id: "once", decision: "allow_once", label: kind === "connect" ? "Connect" : "Allow once" }];
-  const flagged = (opts.flags ?? []).includes("injection");
+  const flagged = (opts.flags ?? []).some((f) => ONCE_ONLY_FLAGS.includes(f));
   if (!flagged && (opts.task ?? true)) {
     if (cell.includes("T*")) {
       // A bound task yes needs a place to bind to; without one there is no task yes (never an unbound one in its stead).
@@ -376,29 +391,104 @@ export function cardFromLegacy(r: ApprovalRequest): ApprovalCard {
   };
 }
 
-/** A host-built card under `detail.card`, if it has the shape this version knows. */
+const HOST_RE = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*$/;
+const isHost = (v: unknown): v is string => typeof v === "string" && v.length <= 253 && HOST_RE.test(v);
+
+/**
+ * The request's stain (`detail.stain`: `{ from: string[], to?: string }`, TRUST-HOST.md Part 2), if it has the shape the host
+ * accepts: 1 to 8 lower-case hosts, and an optional host it would reach. Anything else is read as no stain.
+ */
+export function stainOf(r: Pick<ApprovalRequest, "detail">): CardStain | undefined {
+  const st = isRecord(r.detail) ? r.detail.stain : undefined;
+  if (!isRecord(st) || !Array.isArray(st.from) || st.from.length < 1 || st.from.length > 8 || !st.from.every(isHost)) return undefined;
+  return { from: [...st.from], ...(isHost(st.to) ? { to: st.to } : {}) };
+}
+
+/**
+ * The `stained` flag's note: "Has text from {from} that would be sent to {to}" (TRUST-HOST.md Part 2), worded exactly as the
+ * host's `stain_note` in card.rs, for a card the host did not build.
+ */
+export function stainNote(st: CardStain): string {
+  return `Has text from ${st.from.join(", ")} that would be sent to ${st.to ?? "another site"}`;
+}
+
+const OFFER_IDS: OfferId[] = ["once", "task", "always", "deny"];
+const DECISIONS_OF: Record<OfferId, Decision[]> = {
+  deny: ["deny"], once: ["allow_once"], task: ["allow_task", "allow_task_site", "allow_task_where"], always: ["allow_always"],
+};
+
+/**
+ * A host-built card under `detail.card`, if it has the shape this version knows. Offers of a shape it does not know are
+ * dropped; flags it does not know are kept (they change no offer here, and they keep the card out of a compact surface).
+ */
 export function hostCard(r: Pick<ApprovalRequest, "detail">): ApprovalCard | undefined {
   const c = isRecord(r.detail) ? r.detail.card : undefined;
   if (!isRecord(c) || c.v !== 1 || !isActionKind(c.kind) || !Array.isArray(c.offers)) return undefined;
+  if (c.risk !== "low" && c.risk !== "medium" && c.risk !== "high") return undefined;
   for (const k of ["what", "where", "cost", "undo"]) if (!isRecord(c[k]) || typeof c[k].text !== "string") return undefined;
-  return c as unknown as ApprovalCard; // the shape was checked field by field above
+  const offers = c.offers.filter((o): o is Offer => isRecord(o) && OFFER_IDS.includes(o.id as OfferId) && typeof o.label === "string"
+    && DECISIONS_OF[o.id as OfferId].includes(o.decision as Decision));
+  const flags = Array.isArray(c.flags) ? c.flags.filter((f): f is CardFlag => typeof f === "string") : [];
+  return { ...(c as unknown as ApprovalCard), offers, flags }; // the shape was checked field by field above
+}
+
+/**
+ * A host card's offers, never wider than the matrix allows for its kind, risk and flags (the shell can only narrow, TRUST-HOST.md
+ * Part 2). An offer is kept only when the matrix has one with the same id and a decision of the same reach: a task yes on a
+ * bound cell must be bound (site or where, with a place), never a bare `allow_task`; an Always keeps the host's end only within
+ * the risk's longest. Deny is never primary.
+ */
+function narrowHostOffers(host: ApprovalCard, risk: Risk): Offer[] {
+  const cellNow = MATRIX[host.kind][riskForKind(host.kind, risk)];
+  const allowed = new Set(offersFor(host.kind, risk, { flags: host.flags, blocked: !!host.blocked, bound: "x", task: true }).map((o) => o.id));
+  const exp = expiryFor(riskForKind(host.kind, risk));
+  const out: Offer[] = [];
+  for (const o of host.offers) {
+    if (!allowed.has(o.id)) continue;
+    if (o.id === "task" && cellNow.includes("T*") && (o.decision === "allow_task" || !o.bound)) continue;
+    if (o.id === "task" && !cellNow.includes("T*") && o.decision !== "allow_task") continue;
+    if (o.id === "always") {
+      if (!exp) continue;
+      const maxExpiryMs = Math.min(o.maxExpiryMs ?? exp.maxMs, exp.maxMs);
+      const defaultExpiryMs = Math.min(o.defaultExpiryMs ?? exp.defaultMs, maxExpiryMs);
+      if (!out.some((x) => x.id === "always")) out.push({ ...o, maxExpiryMs, defaultExpiryMs });
+      continue;
+    }
+    if (o.id === "deny") { if (!out.some((x) => x.id === "deny")) out.unshift(o.primary ? { ...o, primary: false } : o); continue; }
+    if (!out.some((x) => x.id === o.id)) out.push(o);
+  }
+  // Don't allow is always there, first (a refusal never widens anything).
+  if (!out.some((o) => o.id === "deny")) out.unshift(offersFor(host.kind, risk, { blocked: true })[0]);
+  else if (out[0].id !== "deny") out.unshift(...out.splice(out.findIndex((o) => o.id === "deny"), 1));
+  return withPrimary(out);
+}
+
+/** When narrowing took the primary button away, Allow once becomes the primary (it is at medium and high risk anyway). */
+function withPrimary(offers: Offer[]): Offer[] {
+  if (offers.some((o) => o.primary)) return offers;
+  return offers.map((o) => (o.id === "once" ? { ...o, primary: true } : o));
 }
 
 /**
  * The card to show. A host card is used as the host built it, except that offers are never wider than the matrix allows
- * for its kind and risk (the shell can only narrow). Without one, the shell builds a card from what the request carries for
- * the kinds whose cells it can state, and falls back to `cardFromLegacy` for the rest.
+ * for its kind and risk (the shell can only narrow), and a stain on the request flags it `stained` even if the host card did
+ * not. Without one, the shell builds a card from what the request carries for the kinds whose cells it can state, and falls
+ * back to `cardFromLegacy` for the rest.
  */
 export function cardFor(r: ApprovalRequest): ApprovalCard {
+  const stain = stainOf(r);
   const host = hostCard(r);
   if (host) {
     const risk = displayedRisk(host.kind, maxRisk(host.risk, r.risk));
-    const allowed = new Set(offersFor(host.kind, risk, { flags: host.flags, blocked: !!host.blocked, bound: "x", task: true }).map((o) => o.id));
-    return { ...host, risk, offers: host.offers.filter((o) => allowed.has(o.id)) };
+    const flags: CardFlag[] = stain && !host.flags.includes("stained") ? [...host.flags, "stained"] : host.flags;
+    const card: ApprovalCard = { ...host, risk, flags, ...(stain ? { stain } : {}) };
+    return { ...card, offers: narrowHostOffers(card, risk) };
   }
   const kind = kindOf(r);
-  if (kind === "other") return cardFromLegacy(r);
-  return buildCard(r, kind);
+  const card = kind === "other" ? cardFromLegacy(r) : buildCard(r, kind);
+  if (!stain) return card;
+  const flags: CardFlag[] = card.flags.includes("stained") ? card.flags : [...card.flags, "stained"];
+  return { ...card, flags, stain, offers: withPrimary(card.offers.filter((o) => o.id === "once" || o.id === "deny")) };
 }
 
 function buildCard(r: ApprovalRequest, kind: ActionKind): ApprovalCard {
@@ -566,13 +656,65 @@ export const CLICK_GUARD_MS = 500;
 export const cardKey = (c: ApprovalCard): string => [c.title, c.what.text, c.where.text, c.cost.text, c.undo.text, c.offers.map((o) => o.id).join(",")].join("|");
 
 /**
- * The limits sent with an Always yes from the scope sheet (spec 5.9), within what the host accepts (TRUST-HOST.md "Decide":
- * `{ expiresInMs?, where?: "site" | "any", whereValue? }`): `expiresInMs`, clamped to the offer's longest, and `where: "site"`
- * to bind the rule to the request's own place. It never sends `whereValue` (a parent place the host would have to check) or
- * `where: "any"`. The host clamps again.
+ * Whether a request's place (`detail.where`) is a site, the way the host reads it (TRUST-HOST.md "Decide"): `detail.whereKind`
+ * when present, otherwise a bare name with no slash that does not start like a path.
  */
-export function alwaysLimits(o: Offer, expiresInMs: number, bindToPlace: boolean): Record<string, unknown> {
+export function placeIsSite(r: Pick<ApprovalRequest, "detail">): boolean {
+  const d = isRecord(r.detail) ? r.detail : {};
+  const k = str(d.whereKind);
+  if (k) return k === "site";
+  const w = str(d.where) ?? "";
+  return !!w && !/^[/~.]/.test(w) && !/[/\\]/.test(w);
+}
+
+// Two-label names that are a registry's, not anyone's own domain ("co.uk", "com.au"): never offered as a parent.
+const REGISTRY_SECOND = new Set(["co", "com", "net", "org", "gov", "edu", "ac", "or", "ne", "go", "gob", "nic", "ltd", "plc", "sch", "mil"]);
+const PARENTS_MAX = 3;
+
+/**
+ * The places an Always line may be bound to, from the request's own place (spec 5.9, Where chip): the exact place first, then
+ * the parents the host accepts as `whereValue` (TRUST-HOST.md "Decide"). For a site: each parent domain that still has a dot of
+ * its own (never a bare top-level name, nor a registry's two-label name like "co.uk"), lower-cased. For a path: each ancestor
+ * folder, but never the root, `~` or a folder right under the root. No `*`, no `..`, at most three parents.
+ */
+export function placeChoices(place: string, isSite: boolean): string[] {
+  const p = place.trim();
+  if (!p || p === "*" || /[*?]/.test(p)) return p && p !== "*" ? [p] : [];
+  const out = [p];
+  if (isSite) {
+    const host = p.toLowerCase().replace(/\.$/, "");
+    if (/^\d+(\.\d+){3}$/.test(host) || host.includes(":")) return out;
+    const labels = host.split(".");
+    for (let i = 1; i < labels.length - 1 && out.length <= PARENTS_MAX; i++) {
+      const rest = labels.slice(i);
+      if (rest.length === 2 && rest[1].length === 2 && REGISTRY_SECOND.has(rest[0])) break;
+      out.push(rest.join("."));
+    }
+    return out;
+  }
+  if (p.split(/[/\\]/).includes("..") || p.includes("\\")) return out;
+  let cur = p.replace(/\/+$/, "");
+  while (out.length <= PARENTS_MAX) {
+    const cut = cur.lastIndexOf("/");
+    if (cut <= 0) break;
+    const parent = cur.slice(0, cut);
+    // Never the whole disk or the whole home folder, or a folder right under the root ("/Users").
+    if (parent === "~" || parent === "." || (parent.startsWith("/") && !parent.slice(1).includes("/"))) break;
+    out.push(parent);
+    cur = parent;
+  }
+  return out;
+}
+
+/**
+ * The limits sent with an Always yes from the scope sheet (spec 5.9), within what the host accepts (TRUST-HOST.md "Decide":
+ * `{ expiresInMs?, where?: "site" | "any", whereValue? }`): `expiresInMs`, clamped to the offer's longest, and either
+ * `where: "site"` to bind the rule to the request's own place, or `whereValue` for a parent place the person chose on the Where
+ * chip (which the host checks is a parent). It never sends `where: "any"`. The host clamps again.
+ */
+export function alwaysLimits(o: Offer, expiresInMs: number, bindToPlace: boolean, parent?: string): Record<string, unknown> {
   const ms = Math.min(expiresInMs, o.maxExpiryMs ?? expiresInMs);
+  if (parent) return { expiresInMs: ms, whereValue: parent };
   return { expiresInMs: ms, ...(bindToPlace ? { where: "site" } : {}) };
 }
 

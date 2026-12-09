@@ -332,9 +332,10 @@ fn scope_from(kind: &str, id: String) -> MiniResult<Scope> {
     })
 }
 
-/// `rules.meta_json`: where the rule came from and its kind; `None` when it has neither.
+/// `rules.meta_json`: where the rule came from, its kind, its risk and its constraints; `None` when it has none of them.
 fn rule_meta_json(r: &Rule) -> MiniResult<Option<String>> {
-    if r.created_from.is_none() && r.kind.is_none() {
+    let constraints = r.constraints.as_ref().filter(|c| !c.is_empty());
+    if r.created_from.is_none() && r.kind.is_none() && r.risk.is_none() && constraints.is_none() {
         return Ok(None);
     }
     let mut m = serde_json::Map::new();
@@ -343,6 +344,12 @@ fn rule_meta_json(r: &Rule) -> MiniResult<Option<String>> {
     }
     if let Some(k) = r.kind {
         m.insert("kind".into(), Value::String(k.as_str().into()));
+    }
+    if let Some(risk) = r.risk {
+        m.insert("risk".into(), serde_json::to_value(risk).map_err(json_err)?);
+    }
+    if let Some(c) = constraints {
+        m.insert("constraints".into(), serde_json::to_value(c).map_err(json_err)?);
     }
     Ok(Some(to_json(&Value::Object(m))?))
 }
@@ -1699,6 +1706,8 @@ impl Store {
                 expires_at,
                 created_from: serde_json::from_value(meta["createdFrom"].clone()).ok(),
                 kind: serde_json::from_value(meta["kind"].clone()).ok(),
+                risk: serde_json::from_value(meta["risk"].clone()).ok(),
+                constraints: serde_json::from_value(meta["constraints"].clone()).ok(),
             });
         }
         Ok(out)
@@ -1980,6 +1989,22 @@ impl Store {
         place: Option<CallPlace<'_>>,
         action_scope: Option<ActionApprovalScope<'_>>,
     ) -> MiniResult<Option<ApprovalRequest>> {
+        self.request_take_allowance_opts(actor, action, task, input_hash, place, action_scope, false)
+    }
+
+    /// [`Self::request_take_allowance_bound`]; with `once_only`, only an `allow_once` for exactly this input covers the call,
+    /// never a task yes (a stained call, TRUST-HOST.md Part 2).
+    #[allow(clippy::too_many_arguments)]
+    pub fn request_take_allowance_opts(
+        &self,
+        actor: &Actor,
+        action: &str,
+        task: Option<&str>,
+        input_hash: Option<&str>,
+        place: Option<CallPlace<'_>>,
+        action_scope: Option<ActionApprovalScope<'_>>,
+        once_only: bool,
+    ) -> MiniResult<Option<ApprovalRequest>> {
         let site = place.filter(|p| p.kind == "site").map(|p| p.value);
         let actor_json = to_json(actor)?;
         let now = now_ms();
@@ -2014,7 +2039,8 @@ impl Store {
                     continue;
                 }
             }
-            let task_yes_live = task_yes_end(&req).is_some_and(|end| now < end)
+            let task_yes_live = !once_only
+                && task_yes_end(&req).is_some_and(|end| now < end)
                 && req.detail.get("revokedAt").is_none_or(Value::is_null);
             match req.decision {
                 Some(mini_contract::Decision::AllowTask) => {
@@ -4198,6 +4224,8 @@ mod tests {
             expires_at: None,
             created_from: None,
             kind: None,
+            risk: None,
+            constraints: None,
         };
         s.rule_insert(&r).unwrap();
         r.decision = RuleDecision::Deny;
@@ -4215,6 +4243,13 @@ mod tests {
         let back = s.rule_get(&r.id).unwrap().unwrap();
         assert_eq!((back.expires_at, back.created_from.clone(), back.kind), (r.expires_at, r.created_from.clone(), r.kind));
         assert_eq!(serde_json::to_value(&back).unwrap()["createdFrom"], json!({"requestId": "req_1", "via": "island"}));
+        // a ledger-made line's risk and constraints round-trip too
+        r.risk = Some(mini_contract::Risk::High);
+        r.constraints = Some(mini_contract::RuleConstraints { amount_max: Some(mini_contract::AmountMax { value: 50.0, currency: "GBP".into() }) });
+        assert!(s.rule_update(&r).unwrap());
+        let v = serde_json::to_value(s.rule_get(&r.id).unwrap().unwrap()).unwrap();
+        assert_eq!((v["risk"].clone(), v["constraints"].clone()), (json!("high"), json!({"amountMax": {"value": 50.0, "currency": "GBP"}})));
+        (r.risk, r.constraints) = (None, None);
         assert!(s.rule_delete(&r.id).unwrap());
         // an old rule (no end, no meta) serialises without the new fields
         let mut old = r.clone();

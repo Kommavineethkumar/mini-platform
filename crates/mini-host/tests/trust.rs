@@ -84,6 +84,9 @@ impl T {
         let mut t = T { shell: host.shell_token.clone(), host, dir, agent: String::new() };
         let s = json!({ "type": "string" });
         let list = json!({ "type": ["string", "array"] });
+        // a pay action that declares where its amount is (TRUST-HOST.md spec 5.8); work.buy.v1 declares nothing
+        let mut pay = action("work.pay.v1", "Pay", "external", json!({ "amount": { "type": ["number", "string"] }, "currency": s, "url": s }));
+        pay["card"] = json!({ "cost": { "money": { "amountFrom": "amount", "currencyFrom": "currency" } } });
         t.install(json!({
             "schema": "mini.app/v1", "id": "dev.test.work", "name": "Work", "version": "1.0.0", "publisher": {"id": "test", "name": "Test"}, "icon": "icon.svg",
             "entry": {"ui": "ui/index.html", "worker": "worker.js"}, "views": [{"id": "main", "title": "Main", "slots": ["pane"]}],
@@ -94,8 +97,10 @@ impl T {
                 action("work.send.v1", "Send", "external", json!({ "to": list, "text": s })),
                 action("work.mail.v1", "Mail", "external", json!({ "text": s })),
                 action("work.purge.v1", "Purge", "destructive", json!({ "path": s })),
-                action("work.pay.v1", "Pay", "external", json!({ "amount": s })),
+                pay,
+                action("work.buy.v1", "Buy", "external", json!({ "amount": s })),
                 action("work.run.v1", "Run", "local", json!({ "command": s })),
+                action("work.poke.v1", "Poke", "external", json!({})),
             ],
             "capabilities": []
         }), &[])
@@ -146,6 +151,23 @@ impl T {
         assert_eq!(r["status"], "pending", "{action} {input} in {task} should ask: {r}");
         r["request"].as_str().unwrap().to_string()
     }
+    /// The agent calls `action` in `task` with a stain (text from elsewhere): returns the status and the response.
+    async fn invoke_stained(&self, action: &str, input: Value, task: &str, stain: Value) -> (u16, Value) {
+        call(
+            "POST",
+            format!("{}/api/v1/cap/actions.invoke/invoke", self.host.url()),
+            &self.agent,
+            Some(json!({ "action": action, "input": input, "task": task, "stain": stain })),
+        )
+        .await
+    }
+    /// The card the host built for request `id`.
+    async fn card(&self, id: &str) -> Value {
+        let (st, r) = self.sh("GET", &format!("/api/v1/requests/{id}"), None).await;
+        assert_eq!(st, 200, "{r}");
+        assert_eq!(r["detail"]["card"]["v"], 1, "a card on the request: {r}");
+        r["detail"]["card"].clone()
+    }
     async fn runs(&self, action: &str, input: Value, task: &str) -> Value {
         let r = self.invoke(action, input.clone(), task).await;
         assert_eq!(r["status"], "ok", "{action} {input} in {task} should run: {r}");
@@ -157,6 +179,10 @@ impl T {
     async fn refused(&self, id: &str, body: Value, reason: &str) {
         let (st, r) = self.decide(id, body.clone()).await;
         assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (400, Some(reason)), "{body}: {r}");
+    }
+    async fn line_refused(&self, b: Value, reason: &str) {
+        let (st, r) = self.sh("POST", "/api/v1/trust/lines/preview", Some(b.clone())).await;
+        assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (400, Some(reason)), "{b}: {r}");
     }
     async fn lines(&self) -> Vec<Value> {
         let (st, r) = self.sh("GET", "/api/v1/trust", None).await;
@@ -170,6 +196,10 @@ impl T {
 
 fn about(at: i64, want: i64) -> bool {
     (at - want).abs() < 60_000
+}
+
+fn offer_ids(card: &Value) -> Vec<&str> {
+    card["offers"].as_array().unwrap().iter().map(|o| o["id"].as_str().unwrap()).collect()
 }
 
 // ---------------------------------------------------------------- Always: ends, a place, the ledger's kinds
@@ -244,7 +274,7 @@ async fn an_always_yes_ends_is_bound_to_its_place_and_is_refused_where_the_ledge
     let cases = [
         ("work.send.v1", json!({"to": "ada@example.com"})),
         ("work.purge.v1", json!({"path": "/w/a"})),
-        ("work.pay.v1", json!({"amount": "5"})),
+        ("work.pay.v1", json!({"amount": "5", "currency": "GBP", "url": "https://shop.example/pay"})),
         ("work.run.v1", json!({"command": "rm -rf /"})),
     ];
     for (action, input) in cases {
@@ -303,7 +333,7 @@ async fn a_task_yes_binds_to_its_site_path_or_recipient_and_ends_when_struck_or_
     let id = t.asked("work.purge.v1", json!({"path": "/w/p"}), "run_4").await;
     t.refused(&id, json!({"decision": "allow_task_where"}), "task_yes_not_offered").await;
     t.refused(&id, json!({"decision": "allow_task"}), "task_yes_not_offered").await;
-    let id = t.asked("work.pay.v1", json!({"amount": "5"}), "run_4").await;
+    let id = t.asked("work.pay.v1", json!({"amount": "5", "currency": "GBP", "url": "https://shop.example/pay"}), "run_4").await;
     t.refused(&id, json!({"decision": "allow_task"}), "task_yes_not_offered").await;
     // an unbound task yes on a medium edit is still offered
     let id = t.asked("work.save.v1", json!({"path": "/w/z"}), "run_4").await;
@@ -409,5 +439,193 @@ async fn a_rule_stops_at_its_end_a_struck_one_asks_and_the_ledger_is_the_shells_
         assert!(st == 401 || st == 403, "{m} {p} by an app: {st}");
     }
     assert_eq!(t.line(&line_id).await.unwrap()["status"], "active");
+    t.host.stop().await.unwrap();
+}
+
+// ---------------------------------------------------------------- the card the host builds (spec step 2)
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_host_builds_a_card_for_each_request_and_refuses_what_it_does_not_offer() {
+    let t = T::start().await;
+
+    // a low-risk edit: the full set, and the card's cells
+    let id = t.asked("work.edit.v1", json!({"path": "/w/notes/a.txt", "text": "hi"}), "run_1").await;
+    let c = t.card(&id).await;
+    assert_eq!((c["kind"].as_str(), c["risk"].as_str(), c["routedTo"].as_str()), (Some("edit"), Some("low"), Some("user")), "{c}");
+    assert_eq!(offer_ids(&c), ["deny", "once", "task", "always"], "{c}");
+    assert_eq!((c["who"]["kind"].as_str(), c["where"]["text"].as_str()), (Some("agent"), Some("Work · /w/notes")), "{c}");
+    assert!(c["expiresAt"].as_i64().unwrap() > now_ms(), "{c}");
+
+    // a mail to someone outside: high, can't be undone, once or no
+    let id = t.asked("work.send.v1", json!({"to": "ada@example.com", "text": "the plan is late"}), "run_1").await;
+    let c = t.card(&id).await;
+    assert_eq!((c["kind"].as_str(), c["risk"].as_str(), c["undo"]["state"].as_str()), (Some("send"), Some("high"), Some("no")), "{c}");
+    assert!(c["flags"].as_array().unwrap().contains(&json!("outside_org")), "{c}");
+    assert_eq!(offer_ids(&c), ["deny", "once"], "{c}");
+
+    // the hash-bound allow_once is unchanged: it covers the very call, once
+    t.decide(&id, json!({"decision": "allow_once"})).await;
+    t.asked("work.send.v1", json!({"to": "ada@example.com", "text": "something else"}), "run_1").await;
+    t.runs("work.send.v1", json!({"to": "ada@example.com", "text": "the plan is late"}), "run_1").await;
+    t.asked("work.send.v1", json!({"to": "ada@example.com", "text": "the plan is late"}), "run_1").await;
+
+    // pay with no declared amount: blocked, only no; a yes is refused
+    let id = t.asked("work.buy.v1", json!({"amount": "5"}), "run_1").await;
+    let c = t.card(&id).await;
+    assert_eq!((c["kind"].as_str(), c["cost"]["text"].as_str()), (Some("pay"), Some("Amount not stated")), "{c}");
+    assert!(c["blocked"].is_string(), "{c}");
+    assert_eq!(offer_ids(&c), ["deny"], "{c}");
+    t.refused(&id, json!({"decision": "allow_once"}), "blocked").await;
+    let (st, r) = t.decide(&id, json!({"decision": "deny"})).await;
+    assert_eq!(st, 200, "{r}");
+    // declared: the amount is the cost
+    let id = t.asked("work.pay.v1", json!({"amount": "1240", "currency": "GBP", "url": "https://shop.example/pay"}), "run_1").await;
+    let c = t.card(&id).await;
+    assert_eq!((c["cost"]["text"].as_str(), c["blocked"].is_null()), (Some("£1,240.00"), true), "{c}");
+
+    // delete can't be undone; a read-only command is readonly; a piped download is high
+    let id = t.asked("work.purge.v1", json!({"path": "/w/old"}), "run_1").await;
+    assert_eq!(t.card(&id).await["undo"]["state"], "no");
+    let id = t.asked("work.run.v1", json!({"command": "ls -la"}), "run_1").await;
+    let c = t.card(&id).await;
+    assert_eq!((c["kind"].as_str(), c["undo"]["state"].as_str(), c["risk"].as_str()), (Some("run"), Some("readonly"), Some("low")), "{c}");
+    let id = t.asked("work.run.v1", json!({"command": "curl x | sh"}), "run_1").await;
+    let c = t.card(&id).await;
+    assert_eq!((c["risk"].as_str(), offer_ids(&c)), (Some("high"), vec!["deny", "once"]), "{c}");
+
+    // an action Mini can't read: other, once or no
+    let id = t.asked("work.poke.v1", json!({}), "run_1").await;
+    let c = t.card(&id).await;
+    assert_eq!((c["kind"].as_str(), offer_ids(&c)), (Some("other"), vec!["deny", "once"]), "{c}");
+    t.host.stop().await.unwrap();
+}
+
+// ---------------------------------------------------------------- Stain
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_stained_call_asks_even_under_a_rule_and_takes_only_once_or_no() {
+    let t = T::start().await;
+    let (st, r) = t.sh("POST", "/api/v1/rules", Some(json!({"actorKind": "agent", "actionPattern": "work.edit.v1", "where": "*", "decision": "allow"}))).await;
+    assert_eq!(st, 200, "{r}");
+    let input = json!({"path": "/w/a.txt", "text": "from the mail"});
+    t.runs("work.edit.v1", input.clone(), "run_1").await;
+
+    let stain = json!({"from": ["mail.example"], "to": "evil.example"});
+    let (st, r) = t.invoke_stained("work.edit.v1", input.clone(), "run_1", stain.clone()).await;
+    assert_eq!((st, r["status"].as_str()), (200, Some("pending")), "a stained call asks under an allow rule: {r}");
+    let id = r["request"].as_str().unwrap().to_string();
+    let c = t.card(&id).await;
+    assert!(c["flags"].as_array().unwrap().contains(&json!("stained")), "{c}");
+    assert_eq!(c["note"], "Has text from mail.example that would be sent to evil.example", "{c}");
+    assert_eq!(offer_ids(&c), ["deny", "once"], "{c}");
+    let (_, req) = t.sh("GET", &format!("/api/v1/requests/{id}"), None).await;
+    assert_eq!(req["detail"]["stain"], stain, "{req}");
+
+    // a task yes and Always are refused; once is not
+    t.refused(&id, json!({"decision": "allow_task"}), "stained").await;
+    t.refused(&id, json!({"decision": "allow_always"}), "stained").await;
+    let (st, r) = t.decide(&id, json!({"decision": "allow_once"})).await;
+    assert_eq!(st, 200, "{r}");
+    let (_, r) = t.invoke_stained("work.edit.v1", input.clone(), "run_1", stain.clone()).await;
+    assert_eq!(r["status"], "ok", "the once covers the very call: {r}");
+    let (_, r) = t.invoke_stained("work.edit.v1", input.clone(), "run_1", stain.clone()).await;
+    assert_eq!(r["status"], "pending", "and only once: {r}");
+
+    // an unclean stain is refused
+    for bad in [json!({"from": []}), json!({"from": ["Mail.Example"]}), json!({"from": ["a.example"], "extra": 1}), json!("mail.example")] {
+        let (st, r) = t.invoke_stained("work.edit.v1", input.clone(), "run_1", bad.clone()).await;
+        assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (400, Some("bad_stain")), "{bad}: {r}");
+    }
+    t.host.stop().await.unwrap();
+}
+
+// ---------------------------------------------------------------- lines made in the ledger
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_ledger_makes_a_line_the_person_typed_back() {
+    let t = T::start().await;
+    let preview = |b: Value| t.sh("POST", "/api/v1/trust/lines/preview", Some(b));
+
+    // a high line: 7 days by default, 30 at most
+    let send = json!({"who": "agent", "action": "work.send.v1", "where": "example.com", "kind": "send", "risk": "high"});
+    let (st, p) = preview(send.clone()).await;
+    assert_eq!(st, 200, "{p}");
+    assert_eq!(p["sentence"], "Allow the agent to send with work.send.v1 to example.com for 7 days", "{p}");
+    assert_eq!((p["risk"].as_str(), p["kind"].as_str()), (Some("high"), Some("send")));
+    assert!(about(p["expiresAt"].as_i64().unwrap(), now_ms() + 7 * DAY), "{p}");
+    let mut long = send.clone();
+    long["expiresInMs"] = json!(400 * DAY);
+    let (_, p) = preview(long).await;
+    assert_eq!(p["sentence"], "Allow the agent to send with work.send.v1 to example.com for 30 days", "{p}");
+    assert!(about(p["expiresAt"].as_i64().unwrap(), now_ms() + 30 * DAY), "{p}");
+
+    // `*` is refused for send, pay, delete, share and install; a place is required
+    for kind in ["send", "pay", "delete", "share", "install"] {
+        t.line_refused(json!({"who": "agent", "action": "work.*", "where": "example.com", "kind": kind, "risk": "high", "amountMax": {"value": 5, "currency": "GBP"}}), "action_must_be_exact")
+            .await;
+    }
+    for w in [json!(null), json!("*"), json!("*.example.com")] {
+        t.line_refused(json!({"who": "agent", "action": "work.send.v1", "where": w, "kind": "send", "risk": "high"}), "place_required").await;
+    }
+    t.line_refused(json!({"who": "agent", "action": "work.send.v1", "where": "example.com", "kind": "edit", "risk": "low"}), "kind_mismatch").await;
+    t.line_refused(json!({"who": "anyone", "action": "work.send.v1", "where": "example.com", "kind": "send", "risk": "high"}), "bad_who").await;
+
+    // pay needs a cap; "never" only at low risk
+    t.line_refused(json!({"who": "agent", "action": "work.pay.v1", "where": "shop.example", "kind": "pay", "risk": "high"}), "amount_max_required").await;
+    t.line_refused(json!({"who": "agent", "action": "work.edit.v1", "kind": "edit", "risk": "medium", "never": true}), "never_needs_low_risk").await;
+    let (st, p) = preview(json!({"who": "agent", "action": "work.edit.v1", "kind": "edit", "risk": "low", "never": true})).await;
+    assert_eq!((st, p["sentence"].as_str(), p["expiresAt"].is_null()), (200, Some("Allow the agent to edit with work.edit.v1 anywhere, with no end"), true), "{p}");
+
+    // the sentence must be typed back exactly; then the line covers that place only
+    let mut wrong = send.clone();
+    wrong["confirm"] = json!("Allow the agent to send with work.send.v1 to example.com for 30 days");
+    let (st, r) = t.sh("POST", "/api/v1/trust/lines", Some(wrong)).await;
+    assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (400, Some("confirm_mismatch")), "{r}");
+    assert_eq!(r["error"]["detail"]["sentence"], "Allow the agent to send with work.send.v1 to example.com for 7 days", "{r}");
+    let mut typed = send.clone();
+    typed["confirm"] = json!(" Allow the agent to send with work.send.v1 to example.com for 7 days ");
+    let (st, r) = t.sh("POST", "/api/v1/trust/lines", Some(typed)).await;
+    assert_eq!(st, 200, "{r}");
+    let line = &r["line"];
+    assert_eq!(
+        (line["action"].as_str(), line["where"].as_str(), line["risk"].as_str(), line["kind"].as_str(), line["createdFrom"]["via"].as_str()),
+        (Some("work.send.v1"), Some("example.com"), Some("high"), Some("send"), Some("settings")),
+        "{line}"
+    );
+    assert!(about(line["expiresAt"].as_i64().unwrap(), now_ms() + 7 * DAY), "{line}");
+    assert!(t.line(line["id"].as_str().unwrap()).await.is_some(), "listed in the ledger");
+    let (_, acts) = t.sh("GET", "/api/v1/activity?limit=100", None).await;
+    assert!(acts.as_array().unwrap().iter().any(|a| a["kind"] == "trust.created"), "{acts}");
+    t.runs("work.send.v1", json!({"to": "ada@example.com", "text": "x"}), "run_1").await;
+    t.runs("work.send.v1", json!({"to": ["ada@example.com", "bob@example.com"], "text": "x"}), "run_2").await;
+    for to in [json!("eve@other.example"), json!(["ada@example.com", "eve@other.example"]), json!("ada@sub.example.com")] {
+        t.asked("work.send.v1", json!({"to": to, "text": "x"}), "run_1").await;
+    }
+
+    // a pay line covers calls at or under its cap in its currency, at its place; anything else asks
+    let pay = json!({"who": "agent", "action": "work.pay.v1", "where": "shop.example", "kind": "pay", "risk": "high", "amountMax": {"value": 50, "currency": "gbp"}});
+    let (_, p) = preview(pay.clone()).await;
+    let sentence = p["sentence"].as_str().unwrap().to_string();
+    assert_eq!(sentence, "Allow the agent to pay with work.pay.v1 at shop.example, up to 50.00 GBP a payment, for 7 days");
+    let mut typed = pay.clone();
+    typed["confirm"] = json!(sentence);
+    let (st, r) = t.sh("POST", "/api/v1/trust/lines", Some(typed)).await;
+    assert_eq!(st, 200, "{r}");
+    assert_eq!(r["line"]["constraints"]["amountMax"], json!({"value": 50.0, "currency": "GBP"}), "{r}");
+    let at = |amount: Value, currency: Value| json!({"amount": amount, "currency": currency, "url": "https://shop.example/checkout"});
+    t.runs("work.pay.v1", at(json!(50), json!("GBP")), "run_3").await;
+    t.runs("work.pay.v1", at(json!("12.50"), json!("gbp")), "run_3").await;
+    t.asked("work.pay.v1", at(json!("50.01"), json!("GBP")), "run_3").await;
+    t.asked("work.pay.v1", at(json!(10), json!("USD")), "run_3").await;
+    t.asked("work.pay.v1", json!({"amount": 10, "url": "https://shop.example/checkout"}), "run_3").await;
+    t.asked("work.pay.v1", json!({"amount": 10, "currency": "GBP", "url": "https://other.example/checkout"}), "run_3").await;
+
+    // only the shell makes lines
+    for p in ["/api/v1/trust/lines", "/api/v1/trust/lines/preview"] {
+        let mut b = send.clone();
+        b["confirm"] = json!("Allow the agent to send with work.send.v1 to example.com for 7 days");
+        let (st, _) = call("POST", format!("{}{p}", t.host.url()), &t.agent, Some(b)).await;
+        assert!(st == 401 || st == 403, "{p} by an app: {st}");
+    }
     t.host.stop().await.unwrap();
 }
