@@ -13,8 +13,11 @@ import { sessionOf, useSayLand } from "./sayLandQueue";
 import { wireCommand, type SayWire } from "../sayland";
 import { TouchBar } from "./TouchBar";
 import { Pocket, usePocketPrefs } from "./Pocket";
+import { Hand } from "./Hand";
+import { handCommand, type HandWire } from "../remotehand";
+import { deviceName } from "../model";
 
-type Tab = "controls" | "needs" | "topbar" | "apps" | "capture";
+type Tab = "controls" | "needs" | "topbar" | "apps" | "capture" | "hand";
 
 export function Mobile({ ctl, onPair }: { ctl: RemoteCtl; onPair?: () => void }) {
   const [tab, setTab] = useState<Tab>("controls");
@@ -34,6 +37,9 @@ export function Mobile({ ctl, onPair }: { ctl: RemoteCtl; onPair?: () => void })
     sessionId: sessionOf(ctl.source), digest: phone ? (s.sayland ?? null) : null,
     online: phone && ctl.conn === "live" && s.hostOnline !== false, send: sendSay, say: ctl.say,
   });
+  // Phone as a remote hand (labs.remotehand): only on a paired phone, and only while the Mac publishes the hand's state.
+  const hand = phone && !!s.remotehand;
+  const sendHand = useCallback((params: HandWire) => ctl.source.send(handCommand(params), null), [ctl.source]);
   const capture = phone && (land.on || land.queue.some((x) => x.state === "waiting" || x.state === "sent" || x.state === "parked"));
   const sys = (op: "set_dnd" | "set_presenting") => {
     ctl.haptic();
@@ -47,8 +53,9 @@ export function Mobile({ ctl, onPair }: { ctl: RemoteCtl; onPair?: () => void })
     { id: "topbar", label: "Topbar", icon: "zap", badge: alerts },
     { id: "apps", label: "Apps", icon: "grid" },
     ...(capture ? [{ id: "capture" as const, label: "Capture", icon: "mic", badge: land.queue.filter((x) => x.state === "waiting").length }] : []),
+    ...(hand ? [{ id: "hand" as const, label: "Hand", icon: "cursor" }] : []),
   ];
-  const shownTab: Tab = tab === "capture" && !capture ? "controls" : tab;
+  const shownTab: Tab = (tab === "capture" && !capture) || (tab === "hand" && !hand) ? "controls" : tab;
   return (
     <div class="mobile">
       <header class="m-top">
@@ -75,6 +82,11 @@ export function Mobile({ ctl, onPair }: { ctl: RemoteCtl; onPair?: () => void })
         {shownTab === "needs" && <NeedsList ctl={ctl} />}
         {shownTab === "topbar" && <TopbarList ctl={ctl} />}
         {shownTab === "capture" && <Capture land={land} say={ctl.say} haptic={ctl.haptic} />}
+        {shownTab === "hand" && (
+          <Hand send={sendHand} digest={s.remotehand ?? null} online={ctl.conn === "live" && s.hostOnline !== false} haptic={ctl.haptic}
+            device={deviceName(globalThis.navigator?.userAgent ?? "", globalThis.navigator?.platform ?? "")}
+            onUnpair={() => (ctl.source as LinkSource).forget?.()} />
+        )}
         {shownTab === "apps" && (
           <>
             <AppRail ctl={ctl} />

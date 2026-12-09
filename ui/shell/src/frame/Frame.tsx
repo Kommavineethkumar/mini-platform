@@ -87,6 +87,7 @@ import { runForwardedHyper, shellKeyStillBound, shortcutKey, wireShortcuts } fro
 import { wireThemeWipe } from "../state/themeWipeShell";
 import { HyperMap } from "./HyperMap";
 import { Glide } from "./Glide";
+import { RemoteHandMount } from "./RemoteHand";
 import { windowBarKey } from "./palette/barPanes";
 
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
@@ -415,6 +416,8 @@ export function Frame() {
       <LayoutEditHost />
       <HyperMap />
       <Glide />
+      {/* Phone as a remote hand (labs): the person's own second cursor from their paired phone, above everything here. */}
+      <RemoteHandMount />
       <Overlays />
     </div>
   );

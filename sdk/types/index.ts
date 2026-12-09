@@ -16,6 +16,7 @@ export * from "./surfaces";
 // Fixed top-bar actions (AK17) and presentation levels of widgets (AK9): ./topbar, ./redaction.
 import type { TopbarBlock } from "./topbar";
 import type { ToolbarState } from "./toolbar";
+import type { HandTarget } from "./remoteHand";
 export * from "./topbar";
 // Background work (AK11) and the host event allowlist (AK11, AK18): ./background, ./eventsAllowlist.
 import type { BackgroundBlock } from "./background";
@@ -820,6 +821,14 @@ export type BridgeMessage =
   | { mini: 1; type: "point.part"; seq: number; part: { id: string; label: string; section: "settings" | "widgets" | "surfaces" | "updates" | "granted" | "data"; row?: string; rect: { x: number; y: number; w: number; h: number } } | null }
   // Keyboard reach: shell → app `point.list` asks for every named part on screen; app → shell `point.parts` lists them (at most 32). Optional.
   | { mini: 1; type: "point.list"; seq: number }
+  // Phone as a remote hand (labs `remotehand`; `./remoteHand`, CONTRACT § 5 "The remote hand"): shell → app `hand.at` asks what a remote
+  // click at (x, y) in the frame's viewport would reach, app → shell `hand.target` says (or `target: null`); the shell decides, then
+  // `hand.press` (with the target's signature) presses there only if the same target is still there and may be pressed; `hand.done` says
+  // what happened. The SDK answers by itself. The remote hand never presses an approval, a send, a payment, a delete or a submit.
+  | { mini: 1; type: "hand.at"; x: number; y: number; seq: number }
+  | { mini: 1; type: "hand.press"; x: number; y: number; seq: number; expect: string }
+  | { mini: 1; type: "hand.target"; seq: number; target: HandTarget | null }
+  | { mini: 1; type: "hand.done"; seq: number; done: boolean; act?: "click" | "caret" | "none"; why?: "none" | "changed" | "refused"; say?: string }
   | { mini: 1; type: "point.parts"; seq: number; parts: { id: string; label: string; section: "settings" | "widgets" | "surfaces" | "updates" | "granted" | "data"; row?: string; rect: { x: number; y: number; w: number; h: number } }[] }
   // App → shell: Liquid Glass, the app's `data-glass` elements in its viewport's CSS pixels (`mini.glass.track`, CONTRACT § 5). At most 32;
   // ids `[A-Za-z0-9][A-Za-z0-9._-]{0,47}`, unique; `depth` the drop shadow, an integer 0..=2 (absent: 1); `group` an id of

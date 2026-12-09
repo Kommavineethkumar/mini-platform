@@ -93,7 +93,8 @@ export function ApprovalCardBody({ card, extra, refusal }: { card: ApprovalCard;
   const who = guestBadge(card) ?? card.who.name;
   const riskLabel = card.riskClass ? RISK_CLASS_LABEL[card.riskClass] : undefined;
   return (
-    <div class={`approval-card risk-${card.risk}${card.who.kind === "external" ? " guest" : ""}`} role="group" aria-label={card.title}>
+    // `data-mini-approval`: the remote hand (the paired phone's cursor) never presses anything in here (@mini/types/remoteHand).
+    <div class={`approval-card risk-${card.risk}${card.who.kind === "external" ? " guest" : ""}`} role="group" aria-label={card.title} data-mini-approval="">
       <div class="ac-top">
         <span class={`ac-who ${card.who.kind}`}>{who}</span>
         {riskLabel && <span class="ac-class">{riskLabel}</span>}
@@ -126,17 +127,23 @@ export function ApprovalCardBody({ card, extra, refusal }: { card: ApprovalCard;
   );
 }
 
-/** The buttons, in the card's order (Don't allow first). Grant buttons wait for the click-through guard. */
+/**
+ * The buttons, in the card's order (Don't allow first). Grant buttons wait for the click-through guard. Each sits in a box that
+ * draws nothing (`.ac-verb`) and says it is an approval verb and which one, so the remote hand (the paired phone's cursor) may
+ * press Don't allow and nothing else, wherever the dialog puts the buttons (@mini/types/remoteHand).
+ */
 export function ApprovalCardButtons({ card, busy, armed, onPick }: { card: ApprovalCard; busy: boolean; armed: boolean; onPick: (o: Offer) => void }) {
   return (
     <>
       {card.offers.map((o) => (
-        <Button key={o.id} kind={o.primary ? "primary" : o.id === "deny" && card.risk === "high" ? "danger" : undefined}
-          class={`trust-offer trust-${o.id}${o.primary ? " trust-primary" : ""}`}
-          disabled={busy || (o.id !== "deny" && !armed)} onClick={() => onPick(o)}
-          title={o.id === "once" ? "Covers exactly what you see." : o.bound ? `Only ${o.bound}, until the task ends.` : undefined}>
-          {o.label}
-        </Button>
+        <span key={o.id} class="ac-verb" data-mini-approval="" data-decision={o.id}>
+          <Button kind={o.primary ? "primary" : o.id === "deny" && card.risk === "high" ? "danger" : undefined}
+            class={`trust-offer trust-${o.id}${o.primary ? " trust-primary" : ""}`}
+            disabled={busy || (o.id !== "deny" && !armed)} onClick={() => onPick(o)}
+            title={o.id === "once" ? "Covers exactly what you see." : o.bound ? `Only ${o.bound}, until the task ends.` : undefined}>
+            {o.label}
+          </Button>
+        </span>
       ))}
     </>
   );
