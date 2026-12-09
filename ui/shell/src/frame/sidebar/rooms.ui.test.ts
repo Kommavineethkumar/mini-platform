@@ -101,7 +101,7 @@ describe("the Rooms sidebar", () => {
     draw();
     const opts = () => [...root.querySelectorAll<HTMLElement>('[role="listbox"][aria-label="Rooms"] [role="option"]')];
     expect(opts()).toHaveLength(2);
-    const frame = () => new Promise((r) => requestAnimationFrame(() => r(null)));
+    const frame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
     const first = opts()[0]!;
     const survivor = opts()[1]!.getAttribute("data-room-row");
     first.focus();
