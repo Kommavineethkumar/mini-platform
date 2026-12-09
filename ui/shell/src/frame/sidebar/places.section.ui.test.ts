@@ -135,6 +135,28 @@ describe("the Places section", () => {
     expect(vi.mocked(sidebarCommand).mock.calls.at(-1)).toEqual([expect.objectContaining({ id: "n_1" }), "action", { action: "unpin" }]);
   });
 
+  it("lists pinned Agent chats after the others, and opens one at the message the person was reading", async () => {
+    state.folded.value = new Set(["open:places"]);
+    const chat = (id: string, ...acts: { id: string; label: string }[]): SbEntry =>
+      ({ appId: "dev.mini.agent", id, kind: "chat", title: `Chat ${id}`, actions: [...acts, { id: "archive", label: "Archive" }] });
+    state.entries.value = [
+      noteKept("n_1"),
+      chat("c1", { id: "place", label: "Back to where you were" }, { id: "unpin", label: "Unpin" }, { id: "spot", label: "Remember this spot" }),
+      chat("c2", { id: "unpin", label: "Unpin" }, { id: "spot", label: "Remember this spot" }, { id: "forgetSpot", label: "Forget the moved spot" }),
+      chat("c3", { id: "pin", label: "Pin to top" }), // not pinned: no place
+    ];
+    await show();
+    expect([...root.querySelectorAll(".sb-place .t")].map((n) => n.textContent)).toEqual(["Note n_1", "Chat c1", "Chat c2"]);
+    expect([...root.querySelectorAll(".sb-place-status")].map((n) => n.textContent)).toEqual(["Spot kept", "Spot kept", "Spot moved"]);
+    const rows = root.querySelectorAll<HTMLButtonElement>(".sb-place .sb-r");
+    const second = rows[1];
+    if (!second) throw new Error("Expected a second place row");
+    await act(async () => { second.click(); });
+    expect(vi.mocked(sidebarCommand).mock.calls).toEqual([
+      [expect.objectContaining({ id: "c1" }), "activate"], [expect.objectContaining({ id: "c1" }), "action", { action: "place" }],
+    ]);
+  });
+
   it("shows nothing with Gravity off, or with no places", async () => {
     labGravity.value = false;
     await show();
