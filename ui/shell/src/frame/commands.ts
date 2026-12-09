@@ -60,6 +60,7 @@ import { MISE_PREFIX, MISE_PUT_BACK, misePaletteCommands, runMiseCommand } from 
 import { NEXT_DO, NEXT_NOT_NOW, nextThingPaletteCommands, runNextThingCommand } from "./nextThingCommands";
 import { TILE_OPEN, TILE_PREFIX, TILE_UNDO, intentTilePaletteCommands, runIntentTileCommand } from "./intentTileCommands";
 import { SEASON_BACK, SEASON_EDIT, SEASON_PREFIX, runSeasonsCommand, seasonsPaletteCommands } from "./seasonsCommands";
+import { LANES_ADD, LANES_LIST, LANES_PREFIX, LANES_SHOW, lanesPaletteCommands, runLanesCommand } from "./lanesCommands";
 
 /** Put the keyboard in the pane in column `i` (from 0); says so when the window has no such pane. */
 function focusPaneAt(i: number): void {
@@ -299,6 +300,8 @@ export function paletteCommands(): typeof PALETTE_COMMANDS {
     ...intentTilePaletteCommands(),
     // Seasons (labs.seasons; frame/seasonsCommands.ts): change season, go back one step, edit seasons.
     ...seasonsPaletteCommands(),
+    // Lanes (labs.lanes; frame/lanesCommands.ts): the room you are in as lanes or a list, open a lane, add one.
+    ...lanesPaletteCommands(),
     ...otherWorkspaces().map((w) => ({
       name: `${WORKSPACE}${w.context.workspace}`, title: `Switch to workspace: ${w.label}`, sub: w.context.org ? "Organisation workspace" : "Your workspace", icon: "layers",
       keywords: ["workspace", "switch", "go", "profile", "space", ...w.label.toLowerCase().split(/\s+/)],
@@ -331,6 +334,8 @@ export function runCommand(name: string): boolean {
   if (name.startsWith(TILE_PREFIX) || name === TILE_UNDO || name === TILE_OPEN) return runIntentTileCommand(name);
   // Seasons (labs.seasons; frame/seasonsCommands.ts).
   if (name.startsWith(SEASON_PREFIX) || name === SEASON_BACK || name === SEASON_EDIT) return runSeasonsCommand(name);
+  // Lanes (labs.lanes; frame/lanesCommands.ts).
+  if (name.startsWith(LANES_PREFIX) || name === LANES_SHOW || name === LANES_LIST || name === LANES_ADD) return runLanesCommand(name);
   const run = Object.prototype.hasOwnProperty.call(COMMANDS, name) ? COMMANDS[name] : undefined;
   if (run) run();
   return Boolean(run);

@@ -853,3 +853,35 @@ ui/shell/src/state/labs.ts. Off by default.
   frame/focusDimCommands.ts; the scrim in frame/Panes.tsx and frame/layer/FrameLayer.tsx; the hold in state/store.ts
   (`setToastGate`, `islandEntries`), frame/Overlays.tsx and state/inbox.ts; apps/focus/src/worker.ts. Tests:
   state/focusDimModel.test.ts, state/focusDim.ui.test.ts, frame/FocusDim.ui.test.ts, apps/focus/test/worker.test.ts.
+
+## Lanes, as a state of Rooms (`sidebar.html#lanes`, CRITIQUE row "sidebar | Lanes" and its consolidation note)
+- Switch: Settings › Labs › Lanes (`labs.lanes`), off by default. Built as a way to show the room you are in, not a second
+  sidebar: with the lab on, the current room's header in the Rooms sidebar gets a Lanes toggle; with it off, Rooms draws exactly
+  as before (a room's stored lanes are kept but never drawn, and every lanes action does nothing).
+- Lanes on: the room's items (the rows Rooms lists for it: pane tabs, its stack's tabs, notes and runs moved in) sit in a few
+  named horizontal lanes, Reading, Doing and Waiting to start, at most five. Each lane is a band with its name, a count, Open and
+  a menu (Open side by side, Rename, Move up, Move down, Add a lane, Remove lane); items are chips that wrap. Drag a chip to
+  another lane or before another chip, or from the keyboard: Alt+Up/Down to the lane above or below, Alt+Left/Right within its
+  lane, the arrows to move between chips and lanes, Enter to show it, the context-menu key for its row menu. F2 and Alt+Up/Down on
+  a lane's name rename and move it. Items placed nowhere (new tabs, a removed lane's items) are at the end of the first lane.
+- A chip that moves zips across to where it landed (the kit's FLIP at `--dur-slow`) and keeps a soft ring for a moment; the
+  lanes settle in when turned on. Reduce Motion (the system setting or Mini's own) turns all of it off.
+- Nothing opens or closes when an item changes lane. Moving between lanes, removing a lane and turning lanes on all go through
+  `updateRoom`; moves between lanes and removing a lane toast an Undo for ten seconds that only acts while the lanes are still as
+  that change left them. The lanes are saved on the room itself (`Room.lanes`, in `mini.rooms.v1.<workspace>`), so they follow
+  the room across windows and go when it is deleted (its Undo brings them back). Items are kept by app id and the app's own id,
+  never by title or address; private rows are never placed.
+- Open on a lane puts its first items, as many as the window has panes for, side by side in equal columns through
+  `replaceLayout` (one step of Undo layout change, and a toast with Undo that only acts while the panes are unchanged). Views that
+  leave the screen stay open as hidden columns; a Browser tab that shares a view with another item of the lane moves into a view
+  of its own (as Kin's Open beside); an app with one view shows one of its items. The toast says how many stayed in the lane.
+- Palette (lab on, in a room): Show this room as lanes, Show this room as a list, Open lane: <name> for each lane with items,
+  Add a lane.
+- Missing: a room you are not in cannot be shown as lanes (Rooms only lists the current room's items); lanes do not change with
+  the screen the way the hub's first mock did (one lane per pane, zipping into one timeline on merge) — the build follows the
+  CRITIQUE's "a Rooms state" note and the brief's named lanes instead; Dusk's rail does not show lanes; dropping a hallway tab
+  onto a lane does nothing (drop it on the room first); opening a lane while in a room is taken into the room's arrangement by
+  autosave like any other change of panes. Not yet looked at in a running Mini.
+- Code: ui/shell/src/state/lanes.ts (model), state/lanesStore.ts (actions), frame/sidebar/Lanes.tsx and lanes.css,
+  frame/lanesCommands.ts; `Room.lanes` and its parse in state/rooms.ts; the toggle in frame/sidebar/Rooms.tsx. Tests:
+  state/lanes.test.ts, frame/sidebar/lanes.ui.test.ts.
