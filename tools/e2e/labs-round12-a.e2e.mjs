@@ -440,6 +440,83 @@ try {
     await page.setViewportSize(WIDE);
   });
 
+  // ── Moldable by talking: a bar chart (the lab's sentence now covers lists, bar charts and trees) ────────────────────
+  const TALK = 'section[aria-label="Change this view by talking"]';
+  const KEPT = 'section[aria-label="Changes made by talking"]';
+  const SALES = `const sales = [
+  { name: "North", total: 3 },
+  { name: "South", total: 9 },
+  { name: "East", total: 5 },
+];
+defineView({ title: "Sales", priority: 4, when: (v) => Array.isArray(v), build: (v) => bars(v, (x) => x.total, (x) => x.name) });
+sales`;
+  const toTools = async (mold) => {
+    const back = mold.getByRole("button", { name: "Back", exact: true });
+    if (await back.count()) await back.first().click();
+    await mold.locator('[role="tab"]:has-text("Tools")').click();
+    await mold.locator('aside[aria-label="Views"]').waitFor({ timeout: 15000 });
+  };
+  await step("Moldable by talking off: a saved bar chart has no place to say a change", async () => {
+    await page.setViewportSize(WIDE);
+    await openApp("Moldable");
+    const mold = await frameWith('textarea[aria-label="Script"]');
+    await mold.fill('textarea[aria-label="Script"]', SALES);
+    await mold.click('button:has-text("Run and inspect")');
+    await mold.waitForSelector('[role="tab"][aria-selected="true"]:has-text("Sales")');
+    await toTools(mold);
+    await page.waitForTimeout(1200);
+    assert.equal(await mold.locator(TALK).count(), 0);
+  });
+
+  await step("Moldable by talking on: a bar chart takes a sort, shown before and after, kept only when accepted, and undone", async () => {
+    await setLab("moldtalk", true);
+    await openApp("Moldable");
+    const mold = await frameWith('textarea[aria-label="Script"]');
+    await toTools(mold);
+    const talk = mold.locator(TALK).first();
+    await talk.waitFor({ timeout: 15000 });
+    const say = async (text) => {
+      await talk.locator("input").fill(text);
+      await talk.getByRole("button", { name: "Propose" }).click();
+      await page.waitForTimeout(500);
+      return flat(await talk.textContent());
+    };
+    // Words it cannot use, and a table-only request on a chart: said plainly, nothing proposed, nothing changed.
+    const nonsense = await say("asdf qwerty");
+    assert.match(nonsense, /could not turn|did not understand|No change to propose/i);
+    assert.equal(await talk.locator(".sf-hunk").count(), 0);
+    const tableOnly = await say("group by owner");
+    assert.match(tableOnly, /only a table groups its rows/i, "the refusal says why in plain words");
+    assert.equal(await talk.locator(".sf-hunk").count(), 0, "a chart is not offered a table's grouping");
+    assert.equal(await mold.locator(`${KEPT} li`).count(), 0);
+
+    await say("sort bars highest first");
+    await talk.locator(".sf-hunk").first().waitFor({ timeout: 10000 });
+    assert.match(flat(await talk.locator(".sf-talk-status").textContent()), /Nothing has changed yet/);
+    assert.equal(await mold.locator(`${KEPT} li`).count(), 0, "nothing is kept before it is accepted");
+    await snap("labs-round12-a-moldtalk-bars-proposal");
+    await talk.locator('button[aria-label^="Accept:"]').first().click();
+    await mold.locator(`${KEPT} li`).first().waitFor();
+    assert.match(flat(await talk.locator(".sf-talk-status").textContent()), /^Accepted: /);
+    await snap("labs-round12-a-moldtalk-bars-accepted");
+    await page.reload({ waitUntil: "networkidle" });
+    await openApp("Moldable");
+    const again = await frameWith('textarea[aria-label="Script"]');
+    await toTools(again);
+    await again.locator(`${KEPT} li`).first().waitFor({ timeout: 15000 });
+    await again.locator(`${KEPT} button[aria-label^="Undo"]`).first().click();
+    await again.waitForFunction((sel) => !document.querySelector(sel), `${KEPT} li`);
+  });
+
+  await step("Moldable by talking off again: the place to talk goes", async () => {
+    await setLab("moldtalk", false);
+    await openApp("Moldable");
+    const mold = await frameWith('textarea[aria-label="Script"]');
+    await toTools(mold);
+    await page.waitForTimeout(1200);
+    assert.equal(await mold.locator(TALK).count(), 0);
+  });
+
   await step("no page or console errors on the Mac or the phone", async () => assert.deepEqual(errors, []));
 } finally {
   await browser.close().catch(() => undefined);
