@@ -954,6 +954,38 @@ fn closing_absent_template_creation_fences_late_posts_and_leaves_saved_templates
 }
 
 #[test]
+#[ignore = "requires offline Portal JS test dependencies"]
+fn rendered_catalog_recovers_lost_template_create_and_close() {
+    let p = start();
+    let w = world(&p);
+    let (neighbor, _) = p.join(&w.op, &w.org, "template-neighbor@acme.test", "admin", &[]);
+    let actor = p.ok(p.get("/me", &w.op))["user"]["id"].as_str().unwrap().to_string();
+    p.ok(p.upload(&w.op, &package("dev.fixture.notes", "1.0.0", &[]), &[("scopeKind", "org"), ("scopeId", &w.org)]));
+    let status = std::process::Command::new("bun")
+        .args(["run", "test", "src/template-creation-live.test.tsx", "--maxWorkers=1", "--testTimeout=20000"])
+        .current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/portal"))
+        .env("MINI_P347_BASE", &p.base)
+        .env("MINI_P347_ORG", &w.org)
+        .env("MINI_P347_ENGINEERING", &w.eng)
+        .env("MINI_P347_SUPPORT", &w.support)
+        .env("MINI_P347_ACTOR", actor)
+        .env("MINI_P347_FIRST", &w.op)
+        .env("MINI_P347_SECOND", &neighbor)
+        .status().expect("start rendered Catalog fixture");
+    assert!(status.success(), "rendered Catalog recovery over the real disposable Portal");
+    let data = p.ok(p.get(&format!("/orgs/{}/templates", w.org), &neighbor));
+    let list = data["templates"].as_array().unwrap();
+    let in_workspace = |workspace: &str| list.iter().filter(|t| t["scopeId"] == workspace).count();
+    assert_eq!(in_workspace(&w.eng), 2, "one reviewed template and the separate same-name neighbor");
+    assert_eq!(in_workspace(&w.support), 1, "only the deliberate fresh save after closing");
+    let audit = p.ok(p.get(&format!("/orgs/{}/audit?limit=500", w.org), &neighbor));
+    let actions = audit["audit"].as_array().unwrap();
+    assert_eq!(actions.iter().filter(|a| a["action"] == "template.create").count(), 4, "default and three deliberate creates");
+    assert_eq!(actions.iter().filter(|a| a["action"] == "template.delete").count(), 0);
+    assert_eq!(actions.iter().filter(|a| a["action"] == "template.update").count(), 0);
+}
+
+#[test]
 fn reviewed_template_mutations_reject_stale_administrators() {
     let p = start();
     let w = world(&p);
