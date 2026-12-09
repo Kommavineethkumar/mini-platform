@@ -254,6 +254,28 @@ From Distill v3, a personal stream with AI companions. Agent app setting `labsSt
 - Off by default: it has not been seen in a running Mini. Its switch is an app setting of Builder, so on a Mini without Builder installed it stays off.
 - Not built: the SDK's own `checkManifest` does not check `intro` (the host and Builder do); a note per member role; showing it again on request.
 
+### Tag a bot on the board (from a reference, not in the hub's queue)
+
+From a post about agents that subscribe to a shared board and answer when they are tagged in a comment. Canvas setting `labsTagBots`, off by default.
+
+- First step (PR 25): Comments gets "Bots on this board", where the person adds some of their own bots, each with an optional purpose so one bot can sit on a board twice. Typing `@` in a frame comment or reply offers them; when the comment is stored, Canvas fires that bot's mention trigger (`agent.bot.trigger.v1`) with the thread as untrusted data and posts its answer as a reply in the thread. Only a comment the person wrote, after the switch came on, for a bot they added, ever fires; each comment and bot fires once (`apps/canvas/src/boardBots.ts`, `useBoardBots.ts`, `BoardBotsBar.tsx`).
+- The bot sees the board (round five): the payload carries what is in the thread's frame (every shape inside it, nested frames too, measured from the frame's corner, in reading order, at most 40, text cut to 200 characters) and, for a comment pinned to a shape with Review round, which shape it is about (`frameBoard`). Before, the bot read only the words, so "is this button clear?" reached it without the button.
+- It always fits: the Agent refuses a trigger payload over 16 KB, and a long thread in a script with multi-byte characters used to be refused. `mentionPayload` now gives up older notes first, then loose shapes, then the rest of the thread but the last note, and last cuts the comment; the pinned shape stays.
+- Several bots in one thread: each tagged bot keeps its own status line (reading, waiting for your OK, answered, or why not); before, the later one overwrote the earlier. A rate-limited bot says when it can answer again, and a failed run says when the Agent kept it to try again. A reply from one of your own bots is marked "Your bot", a teammate's "Bot".
+- Nothing new is allowed: the bot runs in its own mode with its own approvals, and the frame's contents go to the same Agent the thread already went to.
+- Not built: tagging from Inspect's own comment box (a typed `@Name` there fires, but there is no list), bots a teammate can see on the board, a bot's suggested change drawn on the board.
+
+### Comments to the Agent (from a reference, not in the hub's queue)
+
+From a design post about commenting on a canvas to instruct an agent. Canvas setting `labsAnnotate`, off by default.
+
+- First step (PR 27): "Comment for the Agent" in the toolbar, then a click on a shape (or C on one selected shape) opens a composer. Enter sends it now to the Agent's panel in the sidebar, ⌘Enter queues it as a numbered pin (the "N annotations" pill and tray send the checked ones as one message), ⇧⌘Enter adds it to the Agent's chat as a chip. No hand-off carries a mode (`annotate.ts`, `AnnotateLayer.tsx`).
+- A picture of the board goes with it (round five): every hand-off attaches a picture of the board around the shapes, drawn with Canvas's own renderer (`boardPicture.ts`), each shape outlined and, when several go together, marked with the number its comment has in the message, like Talk and point's marked areas. Only shapes are drawn: no cursors, selections or names. It uses the Agent's existing picture hand-off (`{kind: "image"}`), checked as base64 PNG under its 4 MB limit; when no picture can be drawn the hand-off is exactly as before. A shape's details also say which frame it sits in.
+- The answer comes back to the shape (round five): after a send, a small pin stays on each shape and follows the run the Agent started for it: waiting to start, working, waiting for your OK (amber), answered, or stopped with the Agent's reason. Pressing it opens a card beside the shape with what you said, the Agent's answer, Open the Agent and Clear (`agentReplies.ts`).
+- How the run is found: the hand-off returns no run id, so Canvas reads the Agent's recent runs (`agent.runs.list.v1`, the read Voice uses) for a person's run, with no trigger and no parent, started just after the send, whose title is the one the Agent gives a chat that starts with these words; then it reads that run (`agent.run.get.v1`) every 4 seconds for up to 15 minutes. Both are reads through the `actions.invoke` capability Canvas already declares; its reason now says so. When no run turns up, the pin says the answer is in the Agent.
+- Sends and answers stay on this device, per board and person (20, for a week), never in the board's shared rooms. Add to chat sends nothing, so it leaves no pin.
+- Not built: a comment on several shapes or an area at once, an answer that edits the board, the answer card's look in a running Mini.
+
 ## Checked, and not checked
 
 - `pnpm install --frozen-lockfile` and `pnpm typecheck` pass in every package.
@@ -267,3 +289,4 @@ From Distill v3, a personal stream with AI companions. Agent app setting `labsSt
 - Nothing was looked at in a running Mini.
 - Theme wipe: `pnpm typecheck` passes; Shell tests pass except the same `storeRemoteLayout.test.ts` failure. The sweep itself was not seen in a running Mini or a real browser.
 - Theme wipe, round two (every theme, packs' own reveal, recent themes on the Shift hold): `pnpm typecheck` and `lint:style` pass; the new tests (`themeWipe.test.ts`, `themeWipe.ui.test.ts`) and the theme pack tests pass. Not seen in a running Mini or a real browser, so the direction, circle and label layouts are checked only as numbers and markup.
+- Round five (Tag a bot on the board, Comments to the Agent): Canvas `typecheck` passes and its tests pass (256, 8 host-binary tests skipped as before); Shell `typecheck` and the Labs and Settings search tests pass; `lint:style` passes. The Agent round trips (the bot trigger, the run search and the run reads) and the picture were tested with fakes, not in a running Mini.

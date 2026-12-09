@@ -253,7 +253,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "tagbots",
     name: "Tag a bot on the board",
-    sentence: "Add your own bots to a canvas and tag one with @ in a frame comment: it reads the thread and answers there, for everyone on the board to read. Only comments you write start your bots.",
+    sentence: "Add your own bots to a canvas and tag one with @ in a frame comment: it reads the thread and what is in the frame, and answers there, for everyone on the board to read. Only comments you write start your bots.",
     where: "Canvas › Comments",
     switch: { kind: "app", app: CANVAS_APP, key: "labsTagBots" },
   },
@@ -268,7 +268,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "annotate",
     name: "Comments to the Agent",
-    sentence: "Comment on a shape in Canvas and send it to the Agent now, queue it with others to send together, or add it to the Agent's chat.",
+    sentence: "Comment on a shape in Canvas and send it to the Agent now, queue it with others to send together, or add it to the Agent's chat. A picture of that part of the board goes with it, and the answer comes back to a pin on the shape.",
     where: "Canvas toolbar: \"Comment for the Agent\"",
     switch: { kind: "app", app: CANVAS_APP, key: "labsAnnotate" },
   },

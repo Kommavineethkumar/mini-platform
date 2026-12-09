@@ -9,6 +9,7 @@ import { readSession, type Session, type WorkshopEntry } from "./workshop";
 import type { PortalRequest } from "./workshopIo";
 import { tally, threads, type Note } from "./feedback";
 import { useBoardBots, useTagBotsSwitch } from "./useBoardBots";
+import { frameBoard } from "./boardBots";
 import { frameOf, pinTally, shapeName, threadsAt } from "./review";
 import { useReviewRoundSwitch } from "./useReview";
 import { byFrame, compareProposal, compareVersion, frameLabel, lineage, roundComments, roundOf, versionBrief, type Version } from "./nextVersion";
@@ -23,7 +24,9 @@ import { Layout, handleAt, hitTest, within, type Placed } from "./spatial";
 import { rectFrom, step, type Effect, type Input, type Mode, type Pt, type Tool, type Viewport } from "./tools";
 import { applyLinear, boxBounds, invert } from "./transform";
 import { annotateLab, queueKey, target } from "./annotate";
+import { sentKey } from "./agentReplies";
 import { AnnotateLayer } from "./AnnotateLayer";
+import { boardPicture } from "./boardPicture";
 import { COLLAB_LIMITS } from "@mini/types";
 
 const collabApi = (): MiniCollab | undefined => (mini as { collab?: MiniCollab }).collab;
@@ -185,7 +188,10 @@ export function App() {
   // Tag a bot on the board (Labs, off by default): with the switch off this is inert.
   const tagBotsSwitch = useTagBotsSwitch(mini);
   const frameNameRef = useRef<(id: ShapeId) => string>(() => "a frame");
-  const tagBots = useBoardBots({ on: tagBotsSwitch, mini, room: feedback.room, entries: fs.entries, me, kv, frameName: (id) => frameNameRef.current(id) });
+  const tagBots = useBoardBots({
+    on: tagBotsSwitch, mini, room: feedback.room, entries: fs.entries, me, kv, frameName: (id) => frameNameRef.current(id),
+    board: (frame, pinned) => frameBoard(store.current, frame, pinned),
+  });
   const workshopMod = useLazyPanel(loadWorkshopPanel, workshopOpen && team);
   const reviewMod = useLazyPanel(loadReviewPanel, reviewOpen && reviewOn);
   // Review round's next version: the board's lineage of versions, and the one draft this device is waiting on or holding.
@@ -639,9 +645,17 @@ export function App() {
   annotating.current = { allowed: canAnnotate, picking: canAnnotate && commenting };
   const describeShape = (id: ShapeId) => {
     const s = store.current.doc.get(id), b = store.current.bounds(id);
-    return s && b ? target(id, s, b, s.kind === "frame" ? frameName(id) : undefined) : null;
+    if (!s || !b) return null;
+    const holder = frameOf(store.current.doc, store.current.tree, id);
+    return target(id, s, b, s.kind === "frame" ? frameName(id) : undefined, holder && holder !== id ? frameName(holder) : undefined);
+  };
+  /** Comments to the Agent: the board around the commented shapes, drawn for the Agent with each one outlined and numbered. */
+  const pictureOf = (marks: readonly { n: number; shape: ShapeId }[]) => {
+    const stage = stageRef.current, pal = palette.current ?? (stage ? readPalette(stage) : null);
+    return pal ? boardPicture(store.current, pal, marks) : null;
   };
   const annotateKey = room ? queueKey(room.scope.key, room.scope.self?.id ?? "me") : undefined;
+  const annotateSentKey = room ? sentKey(room.scope.key, room.scope.self?.id ?? "me") : undefined;
   const pinName = (id: ShapeId) => (frameNo.has(id) ? frameName(id) : shapeName(store.current.doc.get(id)));
   const reviewFrame = onlySelected !== undefined ? frameOf(store.current.doc, store.current.tree, onlySelected) : null;
   /** Select a frame and bring it into view: where a version lives on the board. */
@@ -761,8 +775,8 @@ export function App() {
             ))}
           </div>
           {canAnnotate && annotateKey && (
-            <AnnotateLayer key={annotateKey} storage={kv && draftWorkspace ? { kv, workspace: draftWorkspace, key: annotateKey } : undefined}
-              composeFor={composeFor} onComposeClose={() => setComposeFor(null)} describe={describeShape} vp={vp}
+            <AnnotateLayer key={annotateKey} storage={kv && draftWorkspace ? { kv, workspace: draftWorkspace, key: annotateKey, ...(annotateSentKey ? { sent: annotateSentKey } : {}) } : undefined}
+              composeFor={composeFor} onComposeClose={() => setComposeFor(null)} describe={describeShape} picture={pictureOf} vp={vp}
               stageWidth={() => stageRef.current?.clientWidth ?? 0} pinsRef={annotPinsRef} placePins={() => placePins(moved())} onError={setToast} />
           )}
           {editing && editShape && (

@@ -12,12 +12,13 @@ import { personalCollabScope, type CollabScope } from "@mini/types";
 const mocks = vi.hoisted(() => ({
   collab: undefined as unknown, kv: undefined as unknown, settings: {} as Record<string, unknown>,
   settingsCbs: new Set<(s: unknown) => void>(), openView: vi.fn(), toast: vi.fn(),
+  call: undefined as undefined | ((action: string, input: unknown) => Promise<unknown>),
 }));
 vi.mock("@mini/sdk", async (actual) => ({
   ...(await actual<typeof import("@mini/sdk")>()),
   mini: {
     get collab() { return mocks.collab; }, get kv() { return mocks.kv; }, get messages() { return undefined; }, get context() { return { workspace: "ws_1" }; },
-    get settings() { return mocks.settings; }, view: { params: {} },
+    get settings() { return mocks.settings; }, get call() { return mocks.call; }, view: { params: {} },
     on: (event: string, cb: (s: unknown) => void) => {
       if (event !== "settings") return () => {};
       mocks.settingsCbs.add(cb);
@@ -30,6 +31,7 @@ vi.mock("@mini/sdk", async (actual) => ({
 import { createCollabRoom, type CollabHost, type CollabRoomOptions, type MiniCollab } from "@mini/sdk";
 import { App } from "../src/App";
 import { queueKey, type AgentLaunch } from "../src/annotate";
+import { sentKey } from "../src/agentReplies";
 import { validShape, type Shape } from "../src/model";
 
 const must = <T,>(v: T | undefined | null, what = "value"): T => {
@@ -70,7 +72,7 @@ const HEADING = "abc:1", BOX = "abc:2";
 const host = document.createElement("div");
 document.body.append(host);
 let collab: MiniCollab | undefined, kv: ReturnType<typeof fakeKv>;
-afterEach(() => { render(null, host); mocks.collab = undefined; mocks.kv = undefined; mocks.settings = {}; mocks.settingsCbs.clear(); mocks.openView.mockReset(); mocks.toast.mockReset(); collab = undefined; });
+afterEach(() => { render(null, host); mocks.call = undefined; mocks.collab = undefined; mocks.kv = undefined; mocks.settings = {}; mocks.settingsCbs.clear(); mocks.openView.mockReset(); mocks.toast.mockReset(); collab = undefined; });
 
 const tick = async (ms = 20) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
 /** A canvas with an "Event heading" text and a rectangle, the Labs switch as given. */
@@ -282,6 +284,79 @@ describe("Comments to the Agent, switched on", () => {
     await type("Also this");
     await click(button("Add to the Agent chat"));
     expect(launched(1).params).not.toHaveProperty("prompt");
+  });
+
+  it("sends a picture of the board around the shape, numbered as the message when several go together", async () => {
+    const shot = vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue("data:image/png;base64,iVBORw0KGgo=");
+    try {
+      await mount(true);
+      await enterComments();
+      await comment(150, 120, "Bigger", {});
+      expect(launched().params.attachments).toHaveLength(2);
+      expect(launched().params.attachments[1]).toEqual({ kind: "image", title: "Canvas picture · Event heading", mediaType: "image/png", data: "iVBORw0KGgo=" });
+      await comment(150, 120, "Bolder", { metaKey: true });
+      await comment(450, 150, "Rounder", { metaKey: true });
+      await click(pill());
+      await click(button("Send 2 checked to the Agent"));
+      expect(launched(1).params.attachments.map((x) => x.kind)).toEqual(["text", "image"]);
+      expect(launched(1).params.attachments[0].text).toContain("marked with its number");
+    } finally { shot.mockRestore(); }
+  });
+
+  it("a comment sent now keeps a pin that brings the Agent's answer back beside the shape, kept on this device", async () => {
+    let sentAt = 0;
+    mocks.call = vi.fn(async (action: string) => {
+      if (action === "agent.runs.list.v1") {
+        return { runs: [
+          { id: "run_bot", title: "Daily digest", startedAt: sentAt + 100, triggerSource: "trg_1", status: "running" },
+          { id: "run_1", title: 'On my canvas, about the "Event heading" text: Make this…', startedAt: sentAt + 300, status: "running" },
+        ] };
+      }
+      if (action === "agent.run.get.v1") return { runId: "run_1", status: "done", text: "Try a 32px heading and a shorter line." };
+      throw new Error(`unexpected ${action}`);
+    });
+    await mount(true);
+    await enterComments();
+    sentAt = Date.now();
+    await comment(150, 120, "Make this heading easier to scan.", {});
+    const pin = () => host.querySelector<HTMLButtonElement>(".annot-sent");
+    expect(pin()?.getAttribute("data-state")).toBe("finding");
+    expect(pin()?.getAttribute("aria-label")).toBe("The Agent on Event heading: Sent. Waiting for the Agent to start.");
+    await tick(1700);
+    expect(pin()?.getAttribute("data-state")).toBe("answered");
+    expect(mocks.call).toHaveBeenCalledWith("agent.run.get.v1", { task: "run_1" });
+    // it sits on the heading's top-left corner, like a queued pin
+    expect(must(pin()).style.transform).toBe("translate(140px, 140px) translate(-50%, -50%)");
+
+    await click(pin());
+    const card = must(host.querySelector('[role="dialog"][aria-label="The Agent on Event heading"]'), "answer card");
+    expect(card.querySelector(".annot-said")?.textContent).toBe("You Make this heading easier to scan.");
+    expect(card.querySelector(".annot-state")?.textContent).toBe("The Agent answered.");
+    expect(card.querySelector(".annot-reply")?.textContent).toBe("Try a 32px heading and a shorter line.");
+    await click([...card.querySelectorAll("button")].find((b) => b.textContent === "Open the Agent") ?? null);
+    expect(mocks.openView).toHaveBeenLastCalledWith({ app: "dev.mini.agent", view: "panel", slot: "sidebar-panel" });
+    await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); });
+    await tick();
+    expect(host.querySelector(".annot-answer")).toBeNull();
+
+    // the canvas opens again: the answer is still there, read from this device, and Clear takes it away
+    render(null, host);
+    mocks.call = vi.fn(async () => ({ runs: [] }));
+    await mount(true, true);
+    expect(pin()?.getAttribute("data-state")).toBe("answered");
+    await click(pin());
+    await click(button("Clear the Agent's answers on Event heading"));
+    expect(pin()).toBeNull();
+    await tick();
+    expect(kv.store.get(sentKey(SCOPE.key, SCOPE.self?.id ?? "me"))).toEqual({ v: 1, items: [] });
+  });
+
+  it("adding a comment to the Agent's chat sends nothing, so it leaves no pin", async () => {
+    mocks.call = vi.fn(async () => ({ runs: [] }));
+    await mount(true);
+    await enterComments();
+    await comment(450, 150, "Too much padding", { metaKey: true, shiftKey: true });
+    expect(host.querySelector(".annot-sent")).toBeNull();
   });
 
   it("C opens the composer for the one selected shape", async () => {
