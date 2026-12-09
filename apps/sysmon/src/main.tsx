@@ -3,6 +3,7 @@ import { render } from "preact";
 import { mini } from "@mini/sdk";
 import { Live, explainError } from "./live";
 import { refreshMs } from "./core/format";
+import { pondLab } from "./core/pond";
 import { App, modeFor } from "./ui/App";
 import type { Actions } from "./ui/Diagnostics";
 import "./styles.css";
@@ -35,11 +36,13 @@ mini.ready().then(() => {
   const renderView = () => {
     const mode = modeFor(mini.view.id, mini.view.slot);
     document.body.classList.toggle("compact-view", mode === "compact");
-    render(<App mode={mode} live={live} actions={actions} appVersion={mini.app.version} openDiagnostics={openDiagnostics} />, root);
+    render(<App mode={mode} live={live} actions={actions} appVersion={mini.app.version} openDiagnostics={openDiagnostics} pond={pondLab(mini.settings)} />, root);
     try { mini.ui?.setTitle?.(mode === "compact" ? "System status" : "Diagnostics", "System Monitor"); } catch { /* the title is a nicety */ }
   };
   renderView();
   mini.on("slot", renderView);
+  // System Monitor as a pond (Labs): System Monitor's own `labsPond` setting, followed live.
+  mini.on("settings", renderView);
 
   // Hidden views stay quiet: nothing is asked of the host while no one is looking (CONTRACT § 5, lifecycle).
   mini.on("visibility", (v) => live.setHidden(!v));

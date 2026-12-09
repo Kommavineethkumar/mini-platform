@@ -853,3 +853,42 @@ ui/shell/src/state/labs.ts. Off by default.
   frame/focusDimCommands.ts; the scrim in frame/Panes.tsx and frame/layer/FrameLayer.tsx; the hold in state/store.ts
   (`setToastGate`, `islandEntries`), frame/Overlays.tsx and state/inbox.ts; apps/focus/src/worker.ts. Tests:
   state/focusDimModel.test.ts, state/focusDim.ui.test.ts, frame/FocusDim.ui.test.ts, apps/focus/test/worker.test.ts.
+
+## System Monitor as a pond (apps hub, Labs `pond`, System Monitor's own `labsPond`, off by default)
+
+CRITIQUE row 3/1/4 ("Activity Monitor with a screensaver skin"): the picture alone adds nothing, so this build leads with a
+sentence and keeps every number one press away.
+
+- Where: System Monitor's Diagnostics page (full page, pane, window and the Settings › Diagnostics page). While the lab is on
+  (followed live from System Monitor's settings) the page header gets Pond / List / Numbers and opens on Pond; Numbers is
+  the unchanged page. Off, nothing changes.
+- Data: only what the page already reads from host.metrics: the process groups (Mini itself, web pages, browser engines, app
+  helpers, terminals, other helpers) with their memory, processor and process rows, the computer's memory, and the short
+  history the view keeps. There are no per-pane or energy numbers in host.metrics, so the pond has none.
+- The pond: one creature per group. Size is memory (against the biggest part), rings are processor use averaged over the
+  last half minute (0 to 3, faster when busier), and a part not using the processor is a resting stone. A part is heavy
+  when it holds more memory than Mini's shipped default for its kind (500 MB Mini, 1 GB web pages, 1.5 GB an engine,
+  400 MB a helper, 1 GB terminals) or a quarter of the computer's memory, kept the processor over 50% of one core for the
+  last half minute, or grew by 200 MB and half again within the history window. Heavy parts sink and glow warm. Places
+  across the pond are steady per part. At most 12 are drawn (heavy ones always); List has all.
+- Words: a sentence leads before the picture: "Calm. Mini is using 12% of one processor core and 640 MB of memory;
+  Chromium engine holds the most, 350 MB.", or the culprit first ("Web pages are using 1.4 GB of memory, more than Mini
+  expects.") with a "Show Web pages" button and a line saying the comparison is with shipped defaults, not this
+  computer's history. Pointing at or focusing a creature shows what it is using, whether that is more than expected and
+  why that kind of part gets heavy; each creature is a button whose label is that sentence. A status region announces
+  only when which parts are heavy changes.
+- Pressing a creature opens its numbers: memory, processor now and over the half minute, processes, its memory trend
+  and its process rows (the same rows as the Processes table), with "Show all numbers", which goes to Numbers and
+  focuses that part's row. No new action: nothing in the pond quits, kills, suspends or throttles; Refresh and Copy
+  diagnostics stay in the header and the cache buttons (with their existing confirmation) stay under Numbers.
+- List: the same pond as text, heaviest first, each part's sentence and a Numbers button.
+- Motion: rings and a gentle drift only; both stop (rings hidden, a still pond) under prefers-reduced-motion and Mini's
+  reduced motion setting. Forced colours draw creatures in system colours.
+- Not built: the drain (drag to suspend or quit) and press-and-hold to throttle from the hub sketch, on purpose: the app
+  has no such actions and this build adds none; a learned per-part "usual" from a week of history (it uses shipped
+  defaults and says so); the one-second test; the three-creature compact sidebar form. No network, no model. Not looked
+  at in a running Mini (happy-dom tests only).
+- Code: apps/sysmon/src/core/pond.ts (`pondLab`, `pondOf`, thresholds and words), ui/Pond.tsx (`PondSection`, picture,
+  list, `CreatureDetail`), ui/Diagnostics.tsx (the view switch and the focused row), ui/App.tsx, main.tsx, manifest.json
+  (`labsPond`), the `.pond*` rules in styles.css; ui/shell/src/state/labs.ts and pages/settings/search.ts. Tests:
+  apps/sysmon/test/pond.test.ts, pond.ui.test.tsx; ui/shell/src/state/labs.ui.test.ts.
