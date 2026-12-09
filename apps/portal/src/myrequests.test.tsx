@@ -8,9 +8,10 @@ import { ConfirmHost, ToastHost } from "./kitx";
 import { SessionProvider, useBoot } from "./session";
 import { eitherOf, fromAccess, fromDevices, fromListings, listingState, newestFirst, normDevices } from "./myRequests";
 import type { Listing } from "./types";
+import { setAccount } from "./portal";
 
 const DAY = 86_400_000;
-const state = vi.hoisted(() => ({ mine: [] as any[], recentWithdrawals: [] as any[], devices: [] as any[], listings: [] as any[], posts: [] as string[], reads: 0, exactReads: [] as string[], exactReply: "legacy" as "legacy" | "approved" | "withdrawn" | "absent" | "mismatch", loseWithdrawal: false, holdWithdrawal: null as Promise<void> | null }));
+const state = vi.hoisted(() => ({ mine: [] as any[], recentWithdrawals: [] as any[], devices: [] as any[], listings: [] as any[], posts: [] as string[], postedAccounts: [] as string[], reads: 0, exactReads: [] as string[], exactReply: "legacy" as "legacy" | "approved" | "withdrawn" | "absent" | "mismatch", loseWithdrawal: false, holdWithdrawal: null as Promise<void> | null }));
 vi.mock("./host", async (orig) => ({
   ...(await orig<typeof import("./host")>()),
   hostStatus: async () => ({ portals: [] }),
@@ -18,7 +19,7 @@ vi.mock("./host", async (orig) => ({
     on: () => () => {}, visible: true, ui: { island: () => {} },
     onActive: (cb: (a: boolean) => void) => { cb(true); return () => {}; }, activeInterval: () => () => {},
     portal: {
-      async request(_: string, method: string, path: string) {
+      async request(account: string, method: string, path: string) {
         if (path === "/me") return { user: { id: "me", name: "Me" }, orgs: [{ id: "acme", name: "Acme", role: "member", workspaces: [] }] };
         if (path === "/orgs/acme/workspace-access") { state.reads++; return { available: [{ workspaceId: "ws_p", name: "Platform", approvers: ["Priya Nair"] }], mine: state.mine, toDecide: [], recentWithdrawals: state.recentWithdrawals }; }
         if (method === "GET" && path === "/workspaces/ws_p/access-requests/war_1") {
@@ -28,7 +29,7 @@ vi.mock("./host", async (orig) => ({
           return { request: { id: "war_1", workspaceId: state.exactReply === "mismatch" ? "ws_q" : "ws_p", status: state.exactReply === "withdrawn" ? "withdrawn" : "approved" } };
         }
         if (path === "/me/devices") return { devices: state.devices };
-        if (method === "POST") { state.posts.push(path); await state.holdWithdrawal; if (state.loseWithdrawal) throw { status: 503, message: "fixture lost reply" }; state.mine = state.mine.filter((r) => !path.includes(r.id)); return { withdrawn: true }; }
+        if (method === "POST") { state.posts.push(path); state.postedAccounts.push(account); await state.holdWithdrawal; if (state.loseWithdrawal) throw { status: 503, message: "fixture lost reply" }; state.mine = state.mine.filter((r) => !path.includes(r.id)); return { withdrawn: true }; }
         return {};
       },
     },
@@ -80,6 +81,7 @@ beforeEach(() => {
   state.devices = [{ id: "d1", name: "New laptop", status: "approved", createdAt: Date.now() - 3 * DAY }];
   state.listings = [listing({})];
   state.posts.length = 0;
+  state.postedAccounts.length = 0;
   state.reads = 0;
   state.exactReads.length = 0;
   state.exactReply = "legacy";
@@ -88,6 +90,33 @@ beforeEach(() => {
   document.body.append(root);
 });
 afterEach(() => { press("Cancel"); press("Dismiss"); act(() => render(null, root)); root.remove(); });
+
+it("withdraws a submission in the reviewed account, not the ambient Portal account", async () => {
+  act(() => render(h(Harness, {}), root));
+  await findText("Access to Platform");
+  press("My submissions");
+  await findText("Ledger");
+  press("Withdraw");
+  await findText("Withdraw Ledger?");
+  setAccount("another-account");
+  press("Withdraw");
+  await vi.waitFor(() => expect(state.posts).toEqual(["/listings/l1/withdraw"]));
+  expect(state.postedAccounts).toEqual(["acct"]);
+});
+
+it("dismisses a listing withdrawal review when My submissions is left", async () => {
+  act(() => render(h(Harness, {}), root));
+  await findText("Access to Platform");
+  press("My submissions");
+  await findText("Ledger");
+  press("Withdraw");
+  await findText("Withdraw Ledger?");
+  const old = [...root.querySelectorAll<HTMLButtonElement>("button")].filter(b => b.textContent?.trim() === "Withdraw").at(-1);
+  press("All requests");
+  await vi.waitFor(() => expect(root.textContent).not.toContain("Withdraw Ledger?"));
+  await act(async () => { old?.click(); });
+  expect(state.posts).toEqual([]);
+});
 
 describe("All requests", () => {
   it("mixes workspace access, listings and devices in one list", async () => {
