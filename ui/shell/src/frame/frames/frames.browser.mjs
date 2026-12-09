@@ -1641,6 +1641,18 @@ CASES.sheet = async (page, width) => {
   // Matte: the open list's rows, close keys and add keys keep their whole focus ring inside the list's scroll box (the close key's outer ring was cut 7px at 390).
   await page.evaluate(() => document.querySelector('.mt-under')?.setAttribute('data-open', ''));
   problems.push(...(await focusRingCut(page, '.mt-list .mt-x, .mt-list .mt-row, .mt-list .mt-add')).map((m) => `list focus ${m}`));
+  // A switch that is on is lit (the kit paints it with the success green inline), and its thumb stays white on it.
+  const sw = await page.evaluate(() => {
+    const b = document.createElement('button');
+    b.className = 'mini-switch'; b.setAttribute('role', 'switch'); b.setAttribute('aria-checked', 'true'); b.setAttribute('style', 'background:var(--ok);position:absolute;left:0;top:0;width:30px;height:18px');
+    document.body.append(b);
+    const lit = getComputedStyle(document.querySelector('.mt-key[aria-current="true"]') || document.body).getPropertyValue('--x-lit').trim();
+    const probe = document.createElement('i'); probe.style.background = lit; document.body.append(probe);
+    const out = { on: getComputedStyle(b).backgroundColor, lit: getComputedStyle(probe).backgroundColor };
+    b.remove(); probe.remove();
+    return out;
+  });
+  if (sw.on !== sw.lit) problems.push(`a switch that is on is ${sw.on}, not the lit ${sw.lit}`);
   // The list is as wide as the mock's 268px, padding included: its rows end inside the under-layer instead of 12px past it (under the sheet).
   const listFit = await page.evaluate(() => {
     const under = document.querySelector('.mt-under')?.getBoundingClientRect();
