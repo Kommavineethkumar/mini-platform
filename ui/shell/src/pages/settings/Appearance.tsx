@@ -13,7 +13,7 @@ import type { PageProps } from "../common/shell";
 import { useCoreSettings } from "./core";
 import { ACCENTS, DENSITIES, accentPref, contrastPref, densityPref, setAccent, setContrast, setDensity, setTransparency, transparencyPref, type Accent, type Contrast, type Density, type Transparency } from "../../state/appearance";
 import { ThemePackSetting } from "./ThemePacks";
-import { LiquidGlassGroup, LookSetting } from "./LiquidGlass";
+import { GlassHereSetting, LiquidGlassGroup, LookSetting } from "./LiquidGlass";
 import { Loading } from "../common/ui";
 import { Setting, SettingGroup, SectionHead } from "./SettingsUi";
 import { AutoLookSettings } from "../../frame/AutoLookSettings";
@@ -47,6 +47,7 @@ export function Appearance(props: PageProps) {
       <SectionHead title="Appearance" sub="How Mini looks" />
       <SettingGroup title="Look">
         <LookSetting />
+        <GlassHereSetting />
         <Setting id="theme" title="Theme" sub="Light, dark, or follow your Mac."
           control={<Segmented<ThemePref> label="Theme" value={themePref.value} onChange={setTheme} items={[{ value: "light", label: "Light" }, { value: "dark", label: "Dark" }, { value: "system", label: "System" }]} />} />
         <Setting id="motion" title="Motion" sub="Reduced keeps fades, drops movement." help="Reduced keeps fades and drops movement, pulses and shimmer. Mini starts from your system's Reduce motion setting."
