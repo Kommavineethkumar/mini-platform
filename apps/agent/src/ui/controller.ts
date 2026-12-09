@@ -416,7 +416,13 @@ export class Controller {
       void this.publishQueued();
     });
     mini.on("models.changed", () => { void this.loadModels(); });
+    let wakeLater = readSettings(mini.settings).labsWakeLater;
     mini.on("settings", (v) => {
+      // Labs: Wake me later turned on or off: the wake-ups the bots set join or leave the host's schedules now, not at the next run.
+      if (readSettings(v).labsWakeLater !== wakeLater) {
+        wakeLater = readSettings(v).labsWakeLater;
+        void registerBotSchedules(this.mini);
+      }
       // A higher limit starts runs that were waiting; a new default mode only applies to the next chat.
       this.slots.pump();
       this.set({ slots: { limit: this.slots.limit, running: this.slots.running, queued: this.slots.queued } });

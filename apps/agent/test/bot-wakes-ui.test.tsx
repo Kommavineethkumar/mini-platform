@@ -112,6 +112,31 @@ describe("the wake-ups card in Bot Studio (Labs: Wake me later)", () => {
   });
 });
 
+describe("the lab switch turning while the Agent is open (Labs: Wake me later)", () => {
+  it("registers the bots' schedules with the host again, so wake-ups join or leave it at once", async () => {
+    const s = stub({ labsWakeLater: true });
+    const heard: ((v: Record<string, unknown>) => void)[] = [];
+    const mini = { ...s.mini, on: (ev: string, fn: (v: Record<string, unknown>) => void) => { if (ev === "settings") heard.push(fn); return () => {}; } };
+    const c = new Controller(mini as never, init);
+    controllers.push(c);
+    await c.load();
+    const syncs = () => s.sched.filter((x) => (x as { name: string; input: { op?: string } }).name === "agent.bot.work.v1" && (x as { input: { op?: string } }).input.op === "schedules").length;
+    const before = syncs();
+
+    for (const fn of heard) fn({ labsWakeLater: true, maxRuns: 2 });
+    await settle(10);
+    expect(syncs()).toBe(before);
+
+    for (const fn of heard) fn({ labsWakeLater: false });
+    await settle(10);
+    expect(syncs()).toBe(before + 1);
+
+    for (const fn of heard) fn({ labsWakeLater: true });
+    await settle(10);
+    expect(syncs()).toBe(before + 2);
+  });
+});
+
 describe("a bot's wake-ups and its deletion", () => {
   it("are part of what goes with the bot, whatever the lab says by then", async () => {
     const kv = new MemoryKv();
