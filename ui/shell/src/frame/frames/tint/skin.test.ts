@@ -53,3 +53,16 @@ describe("tint menus beside the window buttons", () => {
     expect(css).toMatch(/:root\[data-frame="tint"\]:has\(\.shell\.traffic\) \.mini-menu \{ max-height: calc\(var\(--vvh\) - var\(--traffic-h\) - 16px\); \}/);
   });
 });
+
+describe("tint close button states", () => {
+  it("hovers lighter than it presses", () => {
+    expect(css).toMatch(/\.tint-x:is\(:hover, :focus-visible\)::after \{ background: var\(--tint-hover\); \}/);
+    expect(css).toMatch(/\.tint-x:active::after \{ background: var\(--tint-press\); \}/);
+  });
+});
+
+describe("tint search row hover", () => {
+  it("lays the hover tint over the lighter fill so it shows on the white narrow card", () => {
+    expect(css).toMatch(/\.tint-search:hover \{ background: var\(--tint-strip-on\) linear-gradient\(var\(--tint-hover\), var\(--tint-hover\)\); \}/);
+  });
+});

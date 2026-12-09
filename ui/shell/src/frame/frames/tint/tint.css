@@ -112,7 +112,9 @@
 :root[data-frame="tint"][data-pointer="coarse"] .tint-x { --hit: 44px; }
 :root[data-frame="tint"] .tint-x::after { border-radius: 7px; }
 :root[data-frame="tint"] .tint-x:is(:hover, :focus-visible) { color: var(--ink); }
-:root[data-frame="tint"] .tint-x:is(:hover, :focus-visible)::after { background: var(--tint-press); }
+:root[data-frame="tint"] .tint-x:is(:hover, :focus-visible)::after { background: var(--tint-hover); }
+/* pressed is its own step, deeper than hover (hover and press were both --tint-press: a press changed nothing) */
+:root[data-frame="tint"] .tint-x:active::after { background: var(--tint-press); }
 :root[data-frame="tint"] .tint-ic { flex: none; display: block; width: 17px; height: 17px; stroke-width: 1.5; color: var(--muted); }
 :root[data-frame="tint"] .tint-add { --hit: 24px; --draw: 20px; }
 :root[data-frame="tint"][data-pointer="coarse"] .tint-add { --hit: 44px; }
@@ -179,7 +181,8 @@
 :root[data-frame="tint"] .tint-item kbd { flex: none; margin-left: auto; font: inherit; font-size: var(--tint-fs-meta); font-weight: var(--fw-medium); line-height: round(up, 1em, calc(1px * var(--text-scale, 1))); min-width: 20px; text-align: right; color: var(--faint); letter-spacing: .03em; } /* whole-pixel box at the usual text size */
 /* search, in the mock a pill: opens the palette */
 :root[data-frame="tint"] .tint-search { flex: none; height: var(--tint-row); background: var(--tint-strip); box-shadow: inset 0 0 0 1px var(--tint-strip-edge); color: var(--muted); }
-:root[data-frame="tint"] .tint-search:hover { background: var(--tint-strip-on); }
+/* strip-on is near white over the narrow card's own white, so hover also lays the hover tint on it (it read as no change at 390 in light) */
+:root[data-frame="tint"] .tint-search:hover { background: var(--tint-strip-on) linear-gradient(var(--tint-hover), var(--tint-hover)); }
 :root[data-frame="tint"] .tint-search .tint-ic { color: var(--muted); }
 /* the pinned apps: a row of tiles, the one in front lit */
 :root[data-frame="tint"] .tint-tiles { display: flex; flex-wrap: wrap; gap: var(--sp-05); margin: 0; padding: var(--sp-2) 0 0; list-style: none; border-top: 1px solid var(--hair, var(--line)); }
