@@ -188,6 +188,13 @@ export interface ReviewCardProps {
 
 export function ReviewCard({ review, onApplyFix, busy }: ReviewCardProps) {
   const [asked, setAsked] = useState<string[]>([]);
+  const requested = useRef(new Set<string>());
+  const requestFix = (key: string, prompt?: string) => {
+    if (busy || !onApplyFix || !prompt || requested.current.has(key)) return;
+    requested.current.add(key);
+    setAsked([...requested.current]);
+    onApplyFix(prompt);
+  };
   const findings = sortFindings(review.findings ?? []);
   const v = VERDICT[review.verdict] ?? VERDICT.comment;
   const counts = SEVERITY_ORDER.map((sev) => ({ sev, n: findings.filter((f) => f.severity === sev).length })).filter((x) => x.n > 0);
@@ -222,7 +229,7 @@ export function ReviewCard({ review, onApplyFix, busy }: ReviewCardProps) {
                 {f.body && <div style={{ fontSize: "var(--fs-sm)", lineHeight: 1.5, color: "var(--muted)", whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{f.body}</div>}
                 {f.fixPrompt && onApplyFix && (
                   <div>
-                    <Button size="sm" icon="wand" disabled={busy || was} label={was ? undefined : `Fix this: ${f.title}`} onClick={() => { setAsked([...asked, key]); onApplyFix(f.fixPrompt!); }}>{was ? "Asked for the fix" : "Fix this"}</Button>
+                    <Button size="sm" icon="wand" disabled={busy || was} label={was ? undefined : `Fix this: ${f.title}`} onClick={() => requestFix(key, f.fixPrompt)}>{was ? "Asked for the fix" : "Fix this"}</Button>
                   </div>
                 )}
               </li>
