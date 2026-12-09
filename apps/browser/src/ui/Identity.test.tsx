@@ -5,21 +5,22 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 
 const ensureProfile = vi.fn(async (p: { id: string; name: string }) => ({ key: "prj-new", projectId: p.id, name: p.name, createdAt: 1 }));
+const clearProfile = vi.fn(async (_key: string, _opts: { remove: boolean }) => ({ closed: 0, engines: [] as string[] }));
 const openIn = vi.fn(async () => "t9");
-vi.mock("../profiles", () => ({ chooseNewTabIdentity: vi.fn(), clearProfile: vi.fn(), ensureProfile, openIn }));
+vi.mock("../profiles", () => ({ chooseNewTabIdentity: vi.fn(), clearProfile, ensureProfile, openIn }));
 vi.mock("../live", () => ({ quietToast: vi.fn() }));
 vi.mock("../tabActions", () => ({ useOcclusion: () => {} }));
 vi.mock("../mini", () => ({ standalone: false, mini: { context: {}, portal: { request: vi.fn() } } }));
 vi.mock("../portalShare", () => ({ projectChoices: vi.fn(async () => []) }));
 const PS = await import("../profileState");
-const { IdentityChip, LinkAskDialog, ProfilePicker } = await import("./Identity");
+const { ClearProfileDialog, IdentityChip, LinkAskDialog, ProfilePicker } = await import("./Identity");
 
 let root: HTMLDivElement;
 beforeEach(() => {
   root = document.createElement("div"); document.body.appendChild(root);
   PS.profiles.value = [{ key: "prj-acme", projectId: "prj_acme", name: "Acme launch", createdAt: 1 }, { key: "prj-beta", projectId: "prj_beta", name: "Beta", createdAt: 2 }];
   PS.newTabIdentity.value = { kind: "personal" };
-  ensureProfile.mockClear(); openIn.mockClear();
+  ensureProfile.mockClear(); openIn.mockClear(); clearProfile.mockClear();
 });
 afterEach(() => { render(null, root); root.remove(); });
 const show = async (v: any) => { await act(async () => render(v, root)); };
@@ -115,5 +116,47 @@ describe("a project link with no profile here", () => {
     const personal = [...root.querySelectorAll("button")].find((b) => b.textContent?.includes("Open in Personal"))!;
     await act(async () => { personal.click(); });
     await vi.waitFor(() => expect(openIn).toHaveBeenCalledWith("https://site.test/", { kind: "personal" }));
+  });
+});
+
+describe("clear a project profile", () => {
+  const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label)!;
+  const checkbox = () => root.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+
+  it("uses the current checkbox once and ignores a late clear after the dialog is replaced", async () => {
+    let finish!: (result: Awaited<ReturnType<typeof clearProfile>>) => void;
+    const pending = new Promise<Awaited<ReturnType<typeof clearProfile>>>(resolve => { finish = resolve; });
+    clearProfile.mockReturnValueOnce(pending);
+    const onClose = vi.fn();
+    await show(h(ClearProfileDialog, { profileKey: "prj-acme", onClose }));
+    try {
+      await act(() => { checkbox().click(); button("Clear profile").click(); button("Clear profile").click(); button("Cancel").click(); });
+      expect(clearProfile).toHaveBeenCalledExactlyOnceWith("prj-acme", { remove: true });
+      expect(onClose).not.toHaveBeenCalled();
+      expect(checkbox().disabled).toBe(true);
+      await show(h(ClearProfileDialog, { profileKey: "prj-beta", onClose }));
+    } finally {
+      await act(async () => { finish({ closed: 1, engines: [] }); await pending; });
+    }
+    expect(onClose).not.toHaveBeenCalled();
+    expect(checkbox().checked).toBe(false);
+    await act(() => button("Clear profile").click());
+    expect(clearProfile).toHaveBeenLastCalledWith("prj-beta", { remove: false });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("preserves the checked option and requires an explicit retry after refusal", async () => {
+    clearProfile.mockRejectedValueOnce(new Error("Unavailable"));
+    const onClose = vi.fn();
+    await show(h(ClearProfileDialog, { profileKey: "prj-acme", onClose }));
+    await act(() => { checkbox().click(); button("Clear profile").click(); });
+    await vi.waitFor(() => expect(root.querySelector('[role="alert"]')?.textContent).toBe("Unavailable"));
+    expect(checkbox().checked).toBe(true);
+    expect(clearProfile).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+    await act(() => button("Clear profile").click());
+    expect(clearProfile).toHaveBeenCalledTimes(2);
+    expect(clearProfile).toHaveBeenLastCalledWith("prj-acme", { remove: true });
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

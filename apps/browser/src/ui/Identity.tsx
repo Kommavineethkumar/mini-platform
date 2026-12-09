@@ -154,24 +154,43 @@ export function LinkAskDialog({ ask, url, onClose }: { ask: { projectId: string;
 
 /** "Clear this project profile": says exactly what goes and what stays before anything is deleted. */
 export function ClearProfileDialog({ profileKey, onClose }: { profileKey: string; onClose: () => void }) {
+  return <ClearProfileReview key={profileKey} profileKey={profileKey} onClose={onClose} />;
+}
+
+function ClearProfileReview({ profileKey, onClose }: { profileKey: string; onClose: () => void }) {
   useOcclusion(true, "profile-clear");
   const l = labelOf({ kind: "project", key: profileKey }, profiles.value);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [remove, setRemove] = useState(false);
+  const remove = useRef<HTMLInputElement>(null);
+  const live = useRef(false);
+  const pending = useRef(false);
+  useLayoutEffect(() => {
+    live.current = true;
+    return () => { live.current = false; };
+  }, []);
+  const close = () => { if (!pending.current) onClose(); };
   const go = async () => {
+    if (!live.current || pending.current || l.missing) return;
+    pending.current = true;
     setBusy(true); setError(null);
     try {
-      const r = await clearProfile(profileKey, { remove });
+      const r = await clearProfile(profileKey, { remove: remove.current?.checked === true });
+      if (!live.current) return;
       quietToast(`${l.label} was cleared${r.closed ? `; ${r.closed} ${r.closed === 1 ? "tab" : "tabs"} closed` : ""}.`);
       onClose();
-    } catch (e) { setError((e as Error).message); setBusy(false); }
+    } catch (e) {
+      if (live.current) setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      pending.current = false;
+      if (live.current) setBusy(false);
+    }
   };
   return (
-    <Dialog title={`Clear ${l.label}?`} width={460} onClose={onClose}
+    <Dialog title={`Clear ${l.label}?`} width={460} onClose={close}
       sub="Its tabs close, and its sign-ins, cookies, site data, remembered permissions and history are deleted. Your personal profile, the agent's and other projects are not touched."
-      footer={<><Button onClick={onClose}>Cancel</Button><Button kind="danger" disabled={busy} onClick={() => void go()}>Clear profile</Button></>}>
-      <label class="id-row"><input type="checkbox" checked={remove} onChange={(e) => setRemove((e.currentTarget as HTMLInputElement).checked)} /> Also remove the profile from this computer</label>
+      footer={<><Button disabled={busy} onClick={close}>Cancel</Button><Button kind="danger" disabled={busy || l.missing} onClick={() => void go()}>Clear profile</Button></>}>
+      <label class="id-row"><input ref={remove} type="checkbox" disabled={busy} /> Also remove the profile from this computer</label>
       {error && <p class="err" role="alert">{error}</p>}
     </Dialog>
   );
