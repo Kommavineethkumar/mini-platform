@@ -329,6 +329,10 @@ CASES.ruler = async (page, width) => {
   else await page.mouse.move(RULER.closed / 2, 300);
   if (!(await rulerSettled(page, RULER.open))) problems.push(`the ruler did not open to ${RULER.open}px (it is ${await rulerWidth(page)}px)`);
   problems.push(...await rulerStage(page, 'open'));
+  // ── Spine ── (round 2: states a press and a hover must tell apart; more Spine checks go in this block)
+  problems.push(...await spinePressed(page, width));
+  problems.push(...await spineAccentLabel(page, width));
+  problems.push(...await spineKeyRoom(page, width));
   const live = await page.evaluate(() => {
     const b = document.querySelector('.ruler-in .ruler-hit');
     if (!b) return null;
@@ -407,6 +411,81 @@ CASES.ruler = async (page, width) => {
   problems.push(...await assertMoreActions(page, width, '.ruler-head[data-app="browser"]'));
   return problems;
 };
+
+/** Spine: the current app's name is the accent used as text, so it reads 4.5:1 on the ruler with every preset accent (it once used the raw accent). */
+const SPINE_ACCENTS = ['#0a63d6', '#7c3fd6', '#c4246e', '#d0281f', '#b04a00', '#1a7a35', '#5c5f66', '#2a6fe3', '#8750e3', '#cc3579', '#d63a30', '#c2570a', '#23833c', '#6e7179', '#fff3a0', '#10104a'];
+async function spineAccentLabel(page, width) {
+  if (await isCoarse(page)) return [];
+  if (!near(await rulerWidth(page), RULER.open)) return [`accent label: the ruler is not open at ${width}`];
+  const problems = [];
+  const lb = await page.evaluate(() => {
+    const el = document.querySelector('.ruler-hit[aria-current="true"] .ruler-lb');
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    return { x: r.left, y: r.top, w: r.width, h: r.height };
+  });
+  if (!lb) return ['accent label: the ruler has no current row'];
+  for (const accent of SPINE_ACCENTS) {
+    await page.evaluate((a) => { document.documentElement.style.setProperty('--accent', a); document.documentElement.style.setProperty('--sys-accent', a); }, accent);
+    await twoFrames(page);
+    const colour = await page.evaluate(() => {
+      const el = document.querySelector('.ruler-hit[aria-current="true"] .ruler-lb');
+      const c = document.createElement('canvas'); c.width = c.height = 1;
+      const x = c.getContext('2d', { willReadFrequently: true }); x.fillStyle = '#000'; x.fillStyle = getComputedStyle(el).color; x.fillRect(0, 0, 1, 1);
+      return [...x.getImageData(0, 0, 1, 1).data].slice(0, 3);
+    });
+    // The ruler's own paint behind the word: the text hidden, one pixel read from the screenshot.
+    const hide = await page.addStyleTag({ content: '.ruler-hit[aria-current="true"] .ruler-lb { color: transparent !important; -webkit-text-fill-color: transparent !important; }' });
+    const bg = await page.evaluate(async (shot) => {
+      const bmp = await createImageBitmap(new Blob([Uint8Array.from(atob(shot), (ch) => ch.charCodeAt(0))], { type: 'image/png' }));
+      const c = new OffscreenCanvas(bmp.width, bmp.height); const x = c.getContext('2d'); x.drawImage(bmp, 0, 0);
+      return shot && [...x.getImageData(0, 0, 1, 1).data].slice(0, 3);
+    }, (await page.screenshot({ clip: { x: lb.x + 2, y: lb.y + lb.h / 2, width: 1, height: 1 }, animations: 'disabled' })).toString('base64'));
+    await hide.evaluate((n) => n.remove());
+    const lum = (rgb) => { const f = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(rgb[0]) + 0.7152 * f(rgb[1]) + 0.0722 * f(rgb[2]); };
+    const [hi, lo] = [lum(colour), lum(bg)].sort((a, b) => b - a);
+    const ratio = (hi + 0.05) / (lo + 0.05);
+    if (ratio < 4.5) problems.push(`accent label: with accent ${accent} the current app's name is ${ratio.toFixed(2)}:1 on the ruler, under 4.5`);
+  }
+  await page.evaluate(() => { document.documentElement.style.removeProperty('--accent'); document.documentElement.style.removeProperty('--sys-accent'); });
+  await twoFrames(page);
+  return problems;
+}
+
+/** Spine: the text keys (Search, Layout) keep room round the word inside their box, so the focus ring is not a box clipped to the text. */
+async function spineKeyRoom(page, width) {
+  const keys = await page.evaluate(() => [...document.querySelectorAll('.ruler-key')].map((k) => {
+    const b = k.getBoundingClientRect(), l = k.querySelector('.ruler-lb')?.getBoundingClientRect();
+    return l ? { name: k.getAttribute('aria-label'), room: l.left - b.left, width: b.width } : null;
+  }).filter(Boolean));
+  if (!keys.length) return ['key room: no .ruler-key with a label'];
+  return keys.filter((k) => k.room < 6).map((k) => `key room: "${k.name}" has ${k.room}px between its box edge and its word, under 6`);
+}
+
+/** Spine: a press on a row or a text key must look different from a hover on it (it once looked the same). */
+async function spinePressed(page, width) {
+  if (await isCoarse(page)) return [];
+  const problems = [];
+  if (!near(await rulerWidth(page), RULER.open)) return [`pressed: the ruler is not open at ${width}`];
+  const probe = (sel, what) => page.evaluate(([s, w]) => {
+    const el = document.querySelector(s); if (!el) return null;
+    const t = el.querySelector(w === 'mark' ? '.ruler-mark' : '.ruler-lb');
+    return w === 'mark' ? getComputedStyle(t, '::before').height : getComputedStyle(t).transform;
+  }, [sel, what]);
+  for (const [sel, what, rest] of [['.ruler-hit:not([aria-current="true"])', 'mark', null], ['.ruler-key', 'lb', 'none']]) {
+    const box = await boxOf(page, sel);
+    if (!box) { problems.push(`pressed: no ${sel}`); continue; }
+    await page.mouse.move(box.left + (what === 'mark' ? 40 : box.width / 2), box.top + box.height / 2);
+    await page.waitForTimeout(350);
+    const hover = await probe(sel, what);
+    await page.mouse.down(); await page.waitForTimeout(250);
+    const pressed = await probe(sel, what);
+    await page.mouse.move(width - 30, 60); await page.mouse.up();
+    if (pressed === hover) problems.push(`pressed: ${sel} looks the same pressed as hovered (${pressed})`);
+    await page.mouse.move(RULER.closed / 2, 300); await page.waitForTimeout(300);
+  }
+  return problems;
+}
 
 // Leaf (Pencil): a 236px leaf that pushes the stage, with a red margin line at its right edge; rows are 32px (44 under a
 // finger), the current one underlined by the wave. At 720 and below it folds into a 44px strip whose button opens it over the

@@ -93,6 +93,7 @@
 :root[data-frame="ruler"] .ruler-key { --hit: 32px; display: flex; align-items: center; gap: var(--sp-15); width: auto; font-size: calc(12.5px * var(--text-scale, 1)); color: var(--faint); transition: color .15s; }
 :root[data-frame="ruler"] .ruler-key > svg { display: none; }
 :root[data-frame="ruler"][data-pointer="coarse"] .ruler-key { --hit: 44px; min-width: var(--hit); justify-content: center; }
+:root[data-frame="ruler"] .ruler-key { padding-inline: var(--sp-15); margin-inline: calc(var(--sp-15) * -1); } /* room inside the focus ring: it sat 3px from the word, so the ring read as a box clipped to the text */
 :root[data-frame="ruler"] .ruler-key .ruler-lb { flex: none; color: inherit; font-size: inherit; font-weight: inherit; letter-spacing: inherit; }
 
 /* ───────────── open: the names show ───────────── */
@@ -108,7 +109,7 @@
 :root[data-frame="ruler"] .ruler-row:is([data-st="new"], [data-st="open"]) .ruler-mark::before,
 :root[data-frame="ruler"] .ruler-hit[data-open] .ruler-mark::before { background: var(--ink); }
 :root[data-frame="ruler"] .ruler-hit[aria-current="true"] .ruler-mark::before { top: calc(50% - 1.5px); height: 3px; background: var(--sys-accent); }
-:root[data-frame="ruler"] .ruler-hit[aria-current="true"] .ruler-lb { color: var(--sys-accent); font-weight: var(--fw-semibold); }
+:root[data-frame="ruler"] .ruler-hit[aria-current="true"] .ruler-lb { color: var(--accent-text); font-weight: var(--fw-semibold); }
 :root[data-frame="ruler"] .ruler-row[data-st="working"] .ruler-mark::before { background: var(--sys-accent); animation: ruler-blink 1.1s steps(1) infinite; }
 :root[data-frame="ruler"] .ruler[data-open] .ruler-row:is(:hover, :focus-within) .ruler-x,
 :root[data-frame="ruler"][data-pointer="coarse"] .ruler[data-open] .ruler-row .ruler-x { display: block; }
@@ -148,6 +149,9 @@
 :root[data-frame="ruler"] :is(.ruler-ib, .ruler-key, .ruler-add, .ruler-x):active:not(:disabled) svg,
 :root[data-frame="ruler"] .ruler-me:active .ruler-av { transform: scale(.9); }
 :root[data-frame="ruler"] :is(.ruler-ib, .ruler-key, .ruler-add, .ruler-x) svg, :root[data-frame="ruler"] .ruler-av { transition: transform .1s; } /* SPINE-6: the mock's tools are neutral, the accent is the rail's current tick; the split icon and label already say which state it is in */
+/* Pressed on the parts with no icon to shrink: a row's tick thickens and its name settles, the text keys (Search, Layout) settle. Without this a press looked the same as a hover. */
+:root[data-frame="ruler"] .ruler-hit:active .ruler-mark::before { top: calc(50% - 1.5px); height: 3px; background: var(--ink); }
+:root[data-frame="ruler"] .ruler-hit:active .ruler-lb, :root[data-frame="ruler"] .ruler-key:active .ruler-lb { transform: scale(.94); transform-origin: left center; }
 :root[data-frame="ruler"] .ruler-status {
   --hit: 36px; display: flex; align-items: center; gap: var(--sp-2); width: auto; margin-right: var(--sp-25);
   font-size: calc(13px * var(--text-scale, 1)); font-weight: var(--fw-medium); white-space: nowrap; color: var(--ink);
