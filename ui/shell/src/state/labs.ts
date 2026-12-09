@@ -8,7 +8,7 @@ import { labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended,
 import { api } from "../api/client";
 import { eventTaps, readSetting } from "./store";
 
-export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "porthole" | "leash" | "backdrop" | "setuptalk" | "a11ypreview" | "downloads" | "seasons" | "glance" | "glide" | "firstlook" | "tideline" | "agentids" | "reel";
+export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "porthole" | "leash" | "backdrop" | "setuptalk" | "a11ypreview" | "downloads" | "seasons" | "glance" | "glide" | "firstlook" | "tideline" | "agentids" | "reel" | "typeset";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -389,6 +389,14 @@ export const LABS: readonly Lab[] = [
     sentence: "In the command bar, roll the first word to choose where to look (Tabs, Notes, Files, Chats…), see the search as it runs, and get what it finds as cards that name the app each came from. Roll it to Themes and Mini tries each theme on as you move through them; Return keeps one.",
     where: "Command bar (⌘K): ⌥↑ or ⌥↓, or roll the word",
     switch: { kind: "core", key: "labs.reel" },
+  },
+  // Browse hub: Typeset Reader (browse.html#typeset-reader), built on the Browser's Reader and its kept highlights.
+  {
+    id: "typeset",
+    name: "Typeset Reader",
+    sentence: "Reader sets an article as a typeset page: a comfortable measure, one rhythm, a real type scale, the article's footnotes moved into the margin beside the passage, its figures kept, and your highlights and margin notes beside the text, kept on this device.",
+    where: "Browser, in Reader",
+    switch: { kind: "app", app: BROWSER_APP, key: "labsTypeset" },
   },
 ];
 

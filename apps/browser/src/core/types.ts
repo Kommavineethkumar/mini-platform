@@ -83,6 +83,8 @@ export interface Settings {
   labsGathered: boolean;
   /** Labs, Downloads land (core/landing.ts): a finished download lands as a card at the bottom of the pane, with a shelf of recent ones. Off by default. */
   labsDownloads: boolean;
+  /** Labs, Typeset Reader (core/typeset.ts): Reader sets the article as a typeset page, notes in the margin, figures kept. Off by default. */
+  labsTypeset: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -98,6 +100,7 @@ export const DEFAULT_SETTINGS: Settings = {
   labsAskWhere: false,
   labsGathered: false,
   labsDownloads: false,
+  labsTypeset: false,
 };
 
 export const KV = {
