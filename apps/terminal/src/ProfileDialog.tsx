@@ -12,7 +12,14 @@ const toDraft = (p: Profile): Draft => ({ id: p.id, name: p.name, shell: p.shell
 
 export function ProfileDialog(props: { profiles: Profile[]; onSave(next: Profile[]): void; onClose(): void }) {
   const custom = props.profiles.filter((p) => p.id !== DEFAULT_PROFILE.id);
-  const [list, setList] = useState<Profile[]>(custom);
+  const [list, showList] = useState<Profile[]>(custom);
+  const currentList = useRef(list);
+  const closed = useRef(false);
+  const setList = (update: (previous: Profile[]) => Profile[]) => {
+    if (closed.current) return;
+    currentList.current = update(currentList.current);
+    showList(currentList.current);
+  };
   const [edit, showEdit] = useState<Draft | null>(null);
   const draft = useRef<Draft | null>(null);
   const setEdit = (next: Draft | null) => {
@@ -23,6 +30,12 @@ export function ProfileDialog(props: { profiles: Profile[]; onSave(next: Profile
     if (draft.current) setEdit({ ...draft.current, [key]: value });
   };
 
+  const finish = (save: boolean) => {
+    if (closed.current || (save && draft.current)) return;
+    closed.current = true;
+    if (save) props.onSave(currentList.current);
+    props.onClose();
+  };
   const commit = () => {
     const reviewed = draft.current;
     if (!reviewed) return;
@@ -41,10 +54,10 @@ export function ProfileDialog(props: { profiles: Profile[]; onSave(next: Profile
 
   return (
     <Dialog title="Terminal profiles" sub="New tabs and splits can start from a profile. Values here are stored on this computer; don't put passwords in them." width={560}
-      onClose={props.onClose}
+      onClose={() => finish(false)}
       footer={edit
         ? <><span style={{ flex: 1 }} /><Button onClick={() => setEdit(null)}>Back</Button><Button kind="primary" onClick={commit} disabled={!edit.name.trim()}>Keep</Button></>
-        : <><Button onClick={() => setEdit(toDraft({ ...DEFAULT_PROFILE, id: "", name: "" }))}>New profile</Button><span style={{ flex: 1 }} /><Button onClick={props.onClose}>Cancel</Button><Button kind="primary" onClick={() => { props.onSave(list); props.onClose(); }}>Save</Button></>}
+        : <><Button onClick={() => setEdit(toDraft({ ...DEFAULT_PROFILE, id: "", name: "" }))}>New profile</Button><span style={{ flex: 1 }} /><Button onClick={() => finish(false)}>Cancel</Button><Button kind="primary" onClick={() => finish(true)}>Save</Button></>}
     >
       {edit ? (
         <div class="pform">
