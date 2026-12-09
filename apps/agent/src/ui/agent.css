@@ -69,11 +69,11 @@ a.chip:hover { background: var(--sel); color: var(--ink); }
 .md-list { margin: 0 0 var(--sp-2); padding-left: var(--sp-5); }
 .md-list li { margin: var(--sp-05) 0; }
 .md-code { font-family: var(--mono); font-size: var(--fs-sm); background: var(--fill2); border-radius: var(--r-xs); padding: 1px var(--sp-1); }
-.md-pre { background: var(--term-bg); color: var(--term-ink); box-shadow: var(--canvas-shadow); border-radius: var(--r-md); padding: var(--sp-25) var(--sp-3); margin: 0 0 var(--sp-2); overflow: auto; font-size: var(--fs-sm); }
+.md-pre-wrap { display: flex; align-items: flex-start; margin: 0 0 var(--sp-2); background: var(--term-bg); color: var(--term-ink); box-shadow: var(--canvas-shadow); border-radius: var(--r-md); }
+.md-pre { flex: 1; min-width: 0; background: transparent; color: inherit; padding: var(--sp-25) var(--sp-3); margin: 0; overflow: auto; font-size: var(--fs-sm); }
 .md-pre code { font-family: var(--mono); }
-.md-pre-wrap { position: relative; }
-.md-pre-wrap .md-pre { padding-right: var(--sp-10); }
-.md-copy.mk-swap-ib { position: absolute; top: 4px; right: 4px; min-width: 28px; height: 28px; color: var(--term-ink); opacity: .6; }
+.md-pre-tools { flex: none; display: flex; align-items: center; gap: var(--sp-1); padding: var(--sp-05) var(--sp-1) 0 var(--sp-1); }
+.md-copy.mk-swap-ib { min-width: 28px; height: 28px; color: var(--term-ink); opacity: .75; }
 .md-copy.mk-swap-ib:hover:not(:disabled), .md-copy.mk-swap-ib:focus-visible, .md-copy[data-state="active"] { opacity: 1; background: transparent; color: var(--term-ink); }
 .msg-actions { display: flex; gap: var(--sp-05); margin-top: -8px; }
 .msg-actions .mk-swap-ib { min-width: 28px; height: 28px; }
@@ -513,7 +513,7 @@ button.bot-working-open:hover { background: var(--wash); }
 .ag-status-dot.done, .ag-status-dot.ok { background: var(--ok); }
 .ag-status-dot.error, .ag-status-dot.failed { background: var(--danger); }
 .ag-status-dot.unread { background: var(--agent); }
-.ag-fork-badge { display: inline-flex; align-items: center; gap: var(--sp-1); padding: var(--sp-05) 7px; border-radius: var(--r-pill); background: var(--agent-wash); color: var(--agent-ink); font-size: var(--fs-micro); white-space: nowrap; }
+.ag-fork-badge { display: inline-flex; align-items: center; min-height: var(--hit-sm, 24px); box-sizing: border-box; gap: var(--sp-1); padding: var(--sp-05) 7px; border-radius: var(--r-pill); background: var(--agent-wash); color: var(--agent-ink); font-size: var(--fs-micro); white-space: nowrap; }
 .ag-branch-bar { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; padding: var(--sp-15) var(--sp-3); background: var(--wash); border-bottom: 1px solid var(--hair); font-size: var(--fs-meta); color: var(--ink2); }
 .ag-turn-actions { display: inline-flex; align-items: center; gap: var(--sp-05); opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
 :hover > .ag-turn-actions, :focus-within > .ag-turn-actions, .ag-turn-actions:focus-within { opacity: 1; }
@@ -604,7 +604,7 @@ button.bot-working-open:hover { background: var(--wash); }
 .term-view, .read-view, .mcp-view { margin: var(--sp-1) 0; padding: var(--sp-2) var(--sp-25); max-height: 260px; overflow: auto; border-radius: var(--r-md); font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 11.5px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .term-view { background: var(--term-bg); color: var(--term-ink); box-shadow: inset 0 0 0 1px var(--hair); }
 .read-view, .mcp-view { background: var(--wash); color: var(--ink2); }
-.steps-toggle { border: 0; background: transparent; padding: var(--sp-05) 0; color: var(--muted); font: inherit; font-size: var(--fs-meta); }
+.steps-toggle { border: 0; background: transparent; padding: var(--sp-05) 0; min-height: var(--hit-sm, 24px); color: var(--muted); font: inherit; font-size: var(--fs-meta); }
 .steps-toggle:hover, .plan-risks-toggle:hover, .diff-more:hover { color: var(--ink); }
 .subagent-card, .sub-card { padding: var(--sp-2) var(--sp-25); font-size: var(--fs-sm); box-shadow: var(--card-shadow), inset 2px 0 0 var(--agent-line); }
 .run-foot { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; margin-top: var(--sp-15); font-size: var(--fs-meta); color: var(--muted); font-variant-numeric: tabular-nums; }
