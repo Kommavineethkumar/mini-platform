@@ -2,9 +2,11 @@
 // are grouped by day with the time on the right and a dotted line joining them; links show as small cards; the rail's Lists
 // (#tags with counts) filter the stream. Off unless the Agent's `labsStream` setting is on (Settings › Labs).
 //
-// Seams for companions (Companions.tsx): `StreamView` takes `renderReplies(entry)`, drawn under each entry in its `.st-replies`
-// slot, `railExtra`, drawn in the rail under Lists, and `onPosted`, told about each entry the composer posts.
-import { Button, Icon, Skeleton, modKey, modPressed, useFieldId } from "@mini/kit";
+// Seams for companions (Companions.tsx): `StreamView` takes `renderReplies(entry, tools)`, drawn under each entry in its
+// `.st-replies` slot, `renderEntryTools(entry)`, drawn beside an entry's time, `renderEnd(tools)`, drawn after the last day by
+// the box, `railExtra`, drawn in the rail under Lists, and `onPosted`, told about each entry the composer posts. `tools` can
+// look up any entry and jump to one (it comes into view and is marked for a moment, showing All when the list hides it).
+import { Button, Icon, Skeleton, modKey, modPressed, reducedMotion, useFieldId } from "@mini/kit";
 import type { Mini } from "@mini/sdk";
 import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -18,10 +20,22 @@ import "./stream.css";
 
 export type StreamViewMini = StreamMini & Pick<Mini, "settings" | "on"> & Partial<Pick<Mini, "activeInterval">>;
 
+/** What the seams can do with the stream: look up an entry, jump to one, and the clock the day headings use. */
+export interface StreamTools {
+  now: number;
+  entries: ReadonlyMap<string, StreamEntry>;
+  /** Bring an entry into view and mark it for a moment; when the list shown hides it, All is shown first. */
+  jump: (noteId: string) => void;
+}
+
 export interface StreamViewProps {
   mini: StreamViewMini;
   /** Part 2 seam: what goes under an entry (a companion's replies). Return nothing to leave the slot out. */
-  renderReplies?: (entry: StreamEntry) => ComponentChildren;
+  renderReplies?: (entry: StreamEntry, tools: StreamTools) => ComponentChildren;
+  /** Beside an entry's time: small controls for that entry (Come back to it). */
+  renderEntryTools?: (entry: StreamEntry) => ComponentChildren;
+  /** After the last day, by the box: what is back for you now. */
+  renderEnd?: (tools: StreamTools) => ComponentChildren;
   /** Part 2 seam: more of the rail under Lists (the companions). */
   railExtra?: ComponentChildren;
   /** Told after the composer posted: the new entry, or null when Notes did not return it. */
@@ -34,6 +48,8 @@ export interface StreamViewProps {
 export const STREAM_POLL_MS = 60_000;
 /** A refresh asked for sooner than this after the last one (focus flapping) is skipped. */
 const REFRESH_GAP_MS = 5_000;
+/** How long an entry jumped to stays marked. */
+export const FLASH_MS = 1_600;
 
 type LoadState = { kind: "loading" } | { kind: "ready" } | { kind: "waiting" } | { kind: "missing" } | { kind: "denied" } | { kind: "failed" };
 
@@ -96,22 +112,45 @@ function useStream(mini: StreamViewMini) {
   return { entries, capped, state, refresh, add };
 }
 
-function Stream({ mini, renderReplies, railExtra, onPosted, now }: StreamViewProps) {
+function Stream({ mini, renderReplies, renderEntryTools, renderEnd, railExtra, onPosted, now }: StreamViewProps) {
   const { entries, capped, state, refresh, add } = useStream(mini);
   const [list, setList] = useState<string | null>(null);
   const counts = useMemo(() => tagCounts(entries), [entries]);
   // A list whose last entry went (edited in Notes) falls back to All.
   const current = list && counts.some((c) => c.tag === list) ? list : null;
   const shown = useMemo(() => inList(entries, current), [entries, current]);
-  const days = useMemo(() => groupByDay(shown, now?.() ?? Date.now()), [shown, now]);
+  // The clock, to the minute: day headings and what is due move on with it, without a new layout on every render.
+  const at = Math.floor((now?.() ?? Date.now()) / 60_000) * 60_000;
+  const days = useMemo(() => groupByDay(shown, at), [shown, at]);
+  const byId = useMemo(() => new Map(entries.map((e) => [e.id, e])), [entries]);
 
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
-  // Newest is at the bottom, by the box: keep the view there unless the person scrolled up to read.
+  const [flash, setFlash] = useState<{ id: string; n: number } | null>(null);
+  const jump = useCallback((id: string) => {
+    const e = byId.get(id);
+    if (!e) return;
+    if (current && !e.tags.includes(current)) setList(null);
+    pinned.current = false;
+    setFlash((f) => ({ id, n: (f?.n ?? 0) + 1 }));
+  }, [byId, current]);
+  const tools = useMemo<StreamTools>(() => ({ now: at, entries: byId, jump }), [at, byId, jump]);
+  const end = state.kind === "ready" ? renderEnd?.(tools) : null;
+  // Newest is at the bottom, by the box: keep the view there unless the person scrolled up to read. Replies arriving under the
+  // last entry, and entries coming back, grow the page too.
   useLayoutEffect(() => {
     const el = scroller.current;
     if (el && pinned.current) el.scrollTop = el.scrollHeight;
-  }, [days]);
+  }, [days, renderReplies, end]);
+  // A jump: the entry comes into view and takes focus, so the keyboard and a screen reader land there too.
+  useEffect(() => {
+    if (!flash) return;
+    const el = document.getElementById(entryDomId(flash.id));
+    el?.scrollIntoView?.({ block: "center", behavior: reducedMotion() ? "auto" : "smooth" });
+    el?.focus({ preventScroll: true });
+    const t = setTimeout(() => setFlash((f) => (f?.n === flash.n ? null : f)), FLASH_MS);
+    return () => clearTimeout(t);
+  }, [flash]);
   const onScroll = () => {
     const el = scroller.current;
     if (el) pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
@@ -130,7 +169,8 @@ function Stream({ mini, renderReplies, railExtra, onPosted, now }: StreamViewPro
       <div class="st-main">
         <div class="st-scroll" ref={scroller} onScroll={onScroll}>
           <h1 class="visually-hidden">Stream</h1>
-          <Body state={state} days={days} filtered={!!current} capped={capped} renderReplies={renderReplies} />
+          <Body state={state} days={days} filtered={!!current} capped={capped} tools={tools} flash={flash?.id} renderReplies={renderReplies} renderEntryTools={renderEntryTools} />
+          {end}
         </div>
         <Composer mini={mini} disabled={state.kind === "missing"} onPosted={posted} />
       </div>
@@ -138,7 +178,21 @@ function Stream({ mini, renderReplies, railExtra, onPosted, now }: StreamViewPro
   );
 }
 
-function Body({ state, days, filtered, capped, renderReplies }: { state: LoadState; days: Day<StreamEntry>[]; filtered: boolean; capped: boolean; renderReplies?: (e: StreamEntry) => ComponentChildren }) {
+interface BodyProps {
+  state: LoadState;
+  days: Day<StreamEntry>[];
+  filtered: boolean;
+  capped: boolean;
+  tools: StreamTools;
+  flash?: string;
+  renderReplies?: StreamViewProps["renderReplies"];
+  renderEntryTools?: StreamViewProps["renderEntryTools"];
+}
+
+/** The element id of an entry, for jumps. */
+export const entryDomId = (noteId: string): string => `st-e-${noteId}`;
+
+function Body({ state, days, filtered, capped, tools, flash, renderReplies, renderEntryTools }: BodyProps) {
   if (state.kind === "loading") {
     return (
       <div class="st-days" aria-busy="true">
@@ -158,7 +212,7 @@ function Body({ state, days, filtered, capped, renderReplies }: { state: LoadSta
         <section class="st-day" key={d.key} aria-labelledby={`st-day-${d.key}`}>
           <h2 class="st-day-head" id={`st-day-${d.key}`}>{d.label}</h2>
           <ol class="st-entries">
-            {d.entries.map((e) => <Entry key={e.id} e={e} replies={renderReplies?.(e)} />)}
+            {d.entries.map((e) => <Entry key={e.id} e={e} flash={flash === e.id} replies={renderReplies?.(e, tools)} tools={renderEntryTools?.(e)} />)}
           </ol>
         </section>
       ))}
@@ -166,16 +220,19 @@ function Body({ state, days, filtered, capped, renderReplies }: { state: LoadSta
   );
 }
 
-function Entry({ e, replies }: { e: StreamEntry; replies?: ComponentChildren }) {
+const present = (c: ComponentChildren) => c !== undefined && c !== null && c !== false;
+
+function Entry({ e, replies, tools, flash }: { e: StreamEntry; replies?: ComponentChildren; tools?: ComponentChildren; flash?: boolean }) {
   const from = sourceLine(e);
-  const hasReplies = replies !== undefined && replies !== null && replies !== false;
+  const hasReplies = present(replies);
   return (
-    <li class="st-entry">
+    <li class="st-entry" id={entryDomId(e.id)} tabIndex={-1} data-flash={flash ? "true" : undefined}>
       <span class="st-dot" aria-hidden="true" />
       <div class="st-entry-main">
         <div class="st-entry-row">
           <div class="st-text">{e.body || <span class="muted">Empty note</span>}</div>
           <time class="st-time" dateTime={new Date(e.createdAt).toISOString()}>{timeLabel(e.createdAt)}</time>
+          {present(tools) && <div class="st-entry-tools">{tools}</div>}
         </div>
         {e.links.length > 0 && (
           <ul class="st-cards" aria-label="Links">

@@ -27,6 +27,9 @@ Why these four: they are ranks 1 to 4 of the final top ten (Stain, Visible hands
 | Pair | Core setting `labs.pair` | Sidebar: drag an icon onto another icon, a tab onto a tab or onto the Agent; palette: "Restore Pair split" | Off: not yet looked at in a running Mini |
 | Glide | Core setting `labs.glide` | Control-Tab (Ctrl+Tab off a Mac); palette: "Glide between apps" | Off: the motion is not yet looked at in a running Mini |
 | Talk and point | Core setting `labs.talkpoint` | Voice, while it listens | Off: needs a check in a running Mini |
+| Gathered highlights | Browser app setting `labsGathered` | Browser, in Reader | Off: needs a check in a running Mini |
+| Stream | Agent app setting `labsStream` | Agent › Stream | Off: companions run models unasked; not yet seen in a running Mini |
+| First look | Builder app setting `labsFirstLook` | The first time a new app version is opened; Builder › Ship and Workshop | Off: needs a check in a running Mini |
 
 The switches and the page: `ui/shell/src/state/labs.ts`, `ui/shell/src/pages/settings/Labs.tsx`, with Settings search keywords that land on each row.
 
@@ -217,6 +220,62 @@ From a design post: a window manager whose windows stand on one canvas, with an 
 - Not built: the chord inside an app frame (keys there do not reach the shell; the palette works from anywhere), and live pictures of the apps on their cards.
 - Files: `ui/shell/src/state/glide.ts` (pure), `state/glideStore.ts`, `frame/Glide.tsx`, `frame/glide.css`, `frame/glideCommands.ts`; tests `state/glide.test.ts`, `frame/glide.ui.test.ts`, `ui/kit/src/spring.test.ts`.
 
+### Gathered highlights (from a reference, not in the hub's queue)
+
+From a mymind post on highlights that gather next to your notes (PR 18). Browser app setting `labsGathered`, off by default.
+
+- The first step: select text in Reader and pick a colour. The passage is marked and gathers in a rail beside the article, to jump back to (it glows), copy, share, remove, or send to Notes as one note that cites the page. Pressing a mark recolours or removes it. Kept in the Browser's `storage.kv` (`browser.highlights`) by address without its fragment, found again when the article changed, never from a private tab. The pure rules are `apps/browser/src/core/highlights.ts`, the store `src/highlights.ts`, the view `src/ui/Highlights.tsx`.
+- A thought beside a highlight: "Add a thought" writes a few lines under the passage in the rail (Enter saves, Escape keeps it as it was). It goes under its quote when copied, shared to Notes or handed to the Agent, and marking the passage again moves the thought to the new mark instead of losing it.
+- Across your reading: the rail's "All reading" lists every page's highlights, the page marked most recently first, with a search over passages, thoughts, titles and sites (so `#queue` finds the thoughts tagged with it). What it finds can be copied or sent to Notes as one note, each page under its title and address.
+- From your other reading: under this page's highlights, up to three passages kept on other pages that this article touches. They must share three uncommon words, or two when the article keeps coming back to one; rarer words across everything kept count for more, and at most two come from one page. Each says which words it shares. Worked out on this device; nothing is sent anywhere to find them.
+- Jump back across pages: pressing a passage kept on another page opens that page in the tab that already shows it, or a new tab beside this one; once it loads, Reader opens there and scrolls to the passage. Moving to another tab first calls it off; a passage the article no longer has says so.
+- Ask the agent: "Ask the agent about your highlights" opens the Agent beside the article with the highlights and thoughts attached, the article as the page, and a question waiting in the composer, not sent. From "All reading" it hands over what the search found, each passage with its source, up to about 36,000 characters, and says how many did not fit. It is the same hand-off as Reader's "Ask the agent about this article", so the Agent gets no new action or permission, and a private tab hands nothing over.
+- Notes and Stream: a note of highlights ends with `#highlights`. Notes reads tags and Stream shows each tag as a list, so everything sent from the rail also gathers in Stream's "highlights" list, and #tags written in thoughts become lists there too, with no new link between the apps.
+- Every Browser view shows the same marks: a change made in another pane or window is read again when the store changes.
+- Defaults taken: echoes match words, not meaning (no model is asked); the `#highlights` tag is added to every note sent from the rail; highlights are kept per address, not per project profile, so "All reading" lists pages from every profile.
+- Not built: marks on live pages (an engine draws those), Stain marks on passages the Agent read, Kin (where a page came from) on the gathered pages, a Rooms or Voice view of highlights, recolouring a mark from the keyboard (the rail's buttons cover everything else).
+- Checked: Browser `pnpm typecheck` passes and its tests pass (1561, 4 skipped), with new cases in `core/highlights.test.ts`, `ui/Highlights.test.tsx` and `ui/Main.gathered.test.ts`; `lint:style` passes. Not looked at in a running Mini.
+
+### Stream (from a reference, not in the hub's queue)
+
+From Distill v3, a personal stream with AI companions. Agent app setting `labsStream`, off by default; design in `docs/design/stream.md`.
+
+- Part 1 (PR 19): every note in the workspace as one timeline by day, a box that posts to Notes, link cards (nothing fetched), and #tags as lists that filter. Part 2 (PR 22): companions, Read mode bots limited to `notes.list.v1` and `notes.search.v1`, reply under an entry only when they have something to say; the Agent wakes them itself after a post and on its own 5 minute schedule, and keeps their final answers.
+- The stream remembers, both ways. Echoes: a companion points back at earlier notes by id (or quotes them word for word), and Stream links to the real entry in its own words; the earlier entry says it came up again; either jumps to the other. Nothing is drawn for a note the stream does not have. Come back to it: a clock beside each entry sends it forward; it is back by the box when its time comes (Mark done, Later again, Go to entry). A companion may suggest the time with a `Follow up:` line, shown as one button the person may press.
+- No new action, permission or capability: companions stay read-only, replies and times live in the Agent's own storage, and nothing is sent or notified.
+- Not built: speaking an entry with Voice, Gathered highlights landing in the stream, a stream per Room, replying to a companion, and an entry coming back while Stream is closed.
+
+### First look (from the owner, not in the hub's queue)
+
+- An author who builds an app with Builder and publishes it to their organisation through the Workshop can attach a short coachmark: up to three notes, each a title of at most 60 characters and one line of at most 200, an optional badge such as "New", and optionally the view a note belongs to. Members see it once, the first time they open each version, as a blue card with an arrow under the pane's header: badge, bold title, text, "1 of 3" and Next, then "Got it".
+- The manifest field is `intro` (`crates/mini-contract` `IntroBlock`, checked at install with the same limits; in the JSON Schema, the TS types and the shell's slim manifest). Plain text only: the shell draws text nodes and never a link or markup.
+- Shell: `ui/shell/src/state/firstLook.ts` (which notes show for the open view, what was seen, kept on the device under `mini.firstLook.seen` per app and version as the indexes of the notes seen, so a view-only note still shows later), `frame/FirstLook.tsx` (the card, mounted once in the main window; holds occlusion while up, takes focus, Escape or Got it close it and give focus back). Never over a sidebar panel, a pop-out window, a drag or the command bar.
+- Builder: `src/core/intro.ts` (the draft's `intro`, written to the manifest only once a note is complete; checks in plain words), `src/ui/FirstLook.tsx` (the editor and a live preview, in Ship and in the Workshop's author view with the switch on), and the Workshop review shows the note with a new, changed, unchanged or removed marker.
+- Off by default: it has not been seen in a running Mini. Its switch is an app setting of Builder, so on a Mini without Builder installed it stays off.
+- Not built: the SDK's own `checkManifest` does not check `intro` (the host and Builder do); a note per member role; showing it again on request.
+
+### Tag a bot on the board (from a reference, not in the hub's queue)
+
+From a post about agents that subscribe to a shared board and answer when they are tagged in a comment. Canvas setting `labsTagBots`, off by default.
+
+- First step (PR 25): Comments gets "Bots on this board", where the person adds some of their own bots, each with an optional purpose so one bot can sit on a board twice. Typing `@` in a frame comment or reply offers them; when the comment is stored, Canvas fires that bot's mention trigger (`agent.bot.trigger.v1`) with the thread as untrusted data and posts its answer as a reply in the thread. Only a comment the person wrote, after the switch came on, for a bot they added, ever fires; each comment and bot fires once (`apps/canvas/src/boardBots.ts`, `useBoardBots.ts`, `BoardBotsBar.tsx`).
+- The bot sees the board (round five): the payload carries what is in the thread's frame (every shape inside it, nested frames too, measured from the frame's corner, in reading order, at most 40, text cut to 200 characters) and, for a comment pinned to a shape with Review round, which shape it is about (`frameBoard`). Before, the bot read only the words, so "is this button clear?" reached it without the button.
+- It always fits: the Agent refuses a trigger payload over 16 KB, and a long thread in a script with multi-byte characters used to be refused. `mentionPayload` now gives up older notes first, then loose shapes, then the rest of the thread but the last note, and last cuts the comment; the pinned shape stays.
+- Several bots in one thread: each tagged bot keeps its own status line (reading, waiting for your OK, answered, or why not); before, the later one overwrote the earlier. A rate-limited bot says when it can answer again, and a failed run says when the Agent kept it to try again. A reply from one of your own bots is marked "Your bot", a teammate's "Bot".
+- Nothing new is allowed: the bot runs in its own mode with its own approvals, and the frame's contents go to the same Agent the thread already went to.
+- Not built: tagging from Inspect's own comment box (a typed `@Name` there fires, but there is no list), bots a teammate can see on the board, a bot's suggested change drawn on the board.
+
+### Comments to the Agent (from a reference, not in the hub's queue)
+
+From a design post about commenting on a canvas to instruct an agent. Canvas setting `labsAnnotate`, off by default.
+
+- First step (PR 27): "Comment for the Agent" in the toolbar, then a click on a shape (or C on one selected shape) opens a composer. Enter sends it now to the Agent's panel in the sidebar, ⌘Enter queues it as a numbered pin (the "N annotations" pill and tray send the checked ones as one message), ⇧⌘Enter adds it to the Agent's chat as a chip. No hand-off carries a mode (`annotate.ts`, `AnnotateLayer.tsx`).
+- A picture of the board goes with it (round five): every hand-off attaches a picture of the board around the shapes, drawn with Canvas's own renderer (`boardPicture.ts`), each shape outlined and, when several go together, marked with the number its comment has in the message, like Talk and point's marked areas. Only shapes are drawn: no cursors, selections or names. It uses the Agent's existing picture hand-off (`{kind: "image"}`), checked as base64 PNG under its 4 MB limit; when no picture can be drawn the hand-off is exactly as before. A shape's details also say which frame it sits in.
+- The answer comes back to the shape (round five): after a send, a small pin stays on each shape and follows the run the Agent started for it: waiting to start, working, waiting for your OK (amber), answered, or stopped with the Agent's reason. Pressing it opens a card beside the shape with what you said, the Agent's answer, Open the Agent and Clear (`agentReplies.ts`).
+- How the run is found: the hand-off returns no run id, so Canvas reads the Agent's recent runs (`agent.runs.list.v1`, the read Voice uses) for a person's run, with no trigger and no parent, started just after the send, whose title is the one the Agent gives a chat that starts with these words; then it reads that run (`agent.run.get.v1`) every 4 seconds for up to 15 minutes. Both are reads through the `actions.invoke` capability Canvas already declares; its reason now says so. When no run turns up, the pin says the answer is in the Agent.
+- Sends and answers stay on this device, per board and person (20, for a week), never in the board's shared rooms. Add to chat sends nothing, so it leaves no pin.
+- Not built: a comment on several shapes or an area at once, an answer that edits the board, the answer card's look in a running Mini.
+
 ## Checked, and not checked
 
 - `pnpm install --frozen-lockfile` and `pnpm typecheck` pass in every package.
@@ -230,3 +289,4 @@ From a design post: a window manager whose windows stand on one canvas, with an 
 - Nothing was looked at in a running Mini.
 - Theme wipe: `pnpm typecheck` passes; Shell tests pass except the same `storeRemoteLayout.test.ts` failure. The sweep itself was not seen in a running Mini or a real browser.
 - Theme wipe, round two (every theme, packs' own reveal, recent themes on the Shift hold): `pnpm typecheck` and `lint:style` pass; the new tests (`themeWipe.test.ts`, `themeWipe.ui.test.ts`) and the theme pack tests pass. Not seen in a running Mini or a real browser, so the direction, circle and label layouts are checked only as numbers and markup.
+- Round five (Tag a bot on the board, Comments to the Agent): Canvas `typecheck` passes and its tests pass (256, 8 host-binary tests skipped as before); Shell `typecheck` and the Labs and Settings search tests pass; `lint:style` passes. The Agent round trips (the bot trigger, the run search and the run reads) and the picture were tested with fakes, not in a running Mini.

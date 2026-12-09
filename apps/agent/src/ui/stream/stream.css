@@ -99,7 +99,45 @@
   .st-comp-state, .st-comp > .btn { display: none; }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .st-list, .st-card { transition: none; }
+/* An entry jumped to (an echo, Go to entry): marked for a moment, fading out. */
+.st-entry:focus { outline: none; }
+.st-entry:focus-visible > .st-entry-main { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-sm); }
+.st-entry[data-flash="true"]::after { content: ""; position: absolute; inset: 0 calc(-1 * var(--sp-2)); border-radius: var(--r-md); background: var(--agent-wash); pointer-events: none; animation: st-flash var(--dur-loop) var(--ease) forwards; }
+@keyframes st-flash { 0%, 40% { opacity: 1 } 100% { opacity: 0 } }
+
+/* Come back to it: the clock beside an entry's time, the line while it waits, a companion's suggestion, and Back for you. */
+.st-entry-tools { flex: none; display: flex; align-items: center; margin: calc(-1 * var(--sp-1)) 0; }
+.st-later-btn .ib { color: var(--faint); }
+.st-later-btn[data-on="true"] .ib { color: var(--agent-ink); }
+.st-entry:hover .st-later-btn:not([data-on="true"]) .ib, .st-later-btn:not([data-on="true"]) .ib:focus-visible, .st-later-btn:not([data-on="true"]) .ib[aria-expanded="true"] { color: var(--muted); }
+.st-later-line, .st-suggest, .st-backlink { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }
+.st-suggest { color: var(--ink2); }
+.st-link-btn { padding: 0; border: 0; background: none; color: var(--link); font: inherit; cursor: pointer; }
+.st-link-btn:hover { text-decoration: underline; }
+.st-link-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-sm); }
+.st-back { max-width: 720px; margin: 0 auto; padding: 0 var(--sp-6) var(--sp-5); display: flex; flex-direction: column; gap: var(--sp-2); box-sizing: border-box; }
+.st-back-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
+.st-back-card { display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-25) var(--sp-3); border-radius: var(--r-md); background: var(--raised); box-shadow: var(--card-shadow); border-left: 2px solid var(--agent-line); }
+.st-back-text { margin: 0; color: var(--ink); line-height: var(--lh); white-space: pre-wrap; overflow-wrap: anywhere; }
+.st-back-meta { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+.st-back-row { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+
+/* Echoes: under a reply, the earlier entries it points back at, in your own words; under those, where they came up again. */
+.st-echoes, .st-backlinks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.st-echo { width: 100%; display: flex; align-items: center; gap: var(--sp-2); min-height: var(--hit-sm); padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--r-sm); background: var(--fill); color: var(--ink2); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; transition: background var(--dur-fast) var(--ease); }
+.st-echo:hover { background: var(--fill2); }
+.st-echo:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.st-echo > svg, .st-backlink > svg { flex: none; color: var(--muted); }
+.st-echo-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-echo-when { flex: none; color: var(--muted); font-size: var(--fs-meta); }
+
+@media (max-width: 560px) {
+  .st-back { padding-left: var(--sp-3); padding-right: var(--sp-3); }
+  .st-echo-when { display: none; }
 }
-:root[data-motion="reduced"] .st-list, :root[data-motion="reduced"] .st-card { transition: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .st-list, .st-card, .st-echo { transition: none; }
+  .st-entry[data-flash="true"]::after { animation-duration: var(--dur-loop-fast); }
+}
+:root[data-motion="reduced"] .st-list, :root[data-motion="reduced"] .st-card, :root[data-motion="reduced"] .st-echo { transition: none; }

@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from "preact/hooks";
 import type { Kv } from "@mini/sdk";
 import {
   BOTS_LIST, BoardBotsEngine, addBoardBot, addProblem, boardBotsKey, firedKey, readMyBots, tagBotsOn,
-  type BoardBot, type BoardBotsDeps, type MyBot, type NoteEntry, type TagStatus,
+  type BoardBot, type BoardBotsDeps, type BoardView, type MyBot, type NoteEntry, type TagStatus,
 } from "./boardBots";
 import type { Author, ThreadId } from "./feedback";
 import type { ShapeId } from "./model";
@@ -32,7 +32,8 @@ export function useTagBotsSwitch(m: MiniLike | undefined): boolean {
 export interface BoardBotsView {
   on: boolean;
   bots: readonly BoardBot[];
-  status: ReadonlyMap<ThreadId, TagStatus>;
+  /** Per thread, a line for each bot tagged in it. */
+  status: ReadonlyMap<ThreadId, readonly TagStatus[]>;
   /** My bots, once asked for; `null` while not yet asked or loading. */
   mine: readonly MyBot[] | null;
   mineError: string | null;
@@ -46,6 +47,8 @@ const OFF: BoardBotsView = { on: false, bots: [], status: new Map(), mine: null,
 export function useBoardBots(o: {
   on: boolean; mini: MiniLike | undefined; room: FeedbackRoom | null; entries: readonly NoteEntry[]; me: Author;
   kv: Kv | undefined; frameName(id: ShapeId): string;
+  /** What is in a thread's frame when a bot fires, so the bot sees what it is asked about. */
+  board?(frame: ShapeId, pinned?: ShapeId): BoardView | null;
 }): BoardBotsView {
   const { on, mini: m, room, kv } = o;
   const [, bump] = useState(0);
@@ -72,7 +75,7 @@ export function useBoardBots(o: {
     return () => { off(); engine.close(); };
   }, [engine]);
 
-  useEffect(() => { engine?.observe(o.entries, o.frameName); }, [engine, o.entries, engine?.bots]);
+  useEffect(() => { engine?.observe(o.entries, o.frameName, o.board); }, [engine, o.entries, engine?.bots]);
 
   if (!engine || !m) return OFF;
   return {

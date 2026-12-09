@@ -16,7 +16,7 @@
     { "id": "storage.kv", "reason": "Keep your canvas, and the changes you make offline, on this device" },
     { "id": "collab.messages", "reason": "Chat with the people on a shared canvas and mention them" },
     { "id": "portal.api", "reason": "Publish a workshop's decision and its follow-up tasks to your team's Teamboard" },
-    { "id": "actions.invoke", "reason": "Labs, off unless you turn them on: Tag a bot on the board (list your bots and ask the one you tag in a comment to answer in its thread), and Review round (ask Mini's agent, in read and plan mode, to draw a frame's next version from its comments)" },
+    { "id": "actions.invoke", "reason": "Labs, off unless you turn them on: Tag a bot on the board (list your bots and ask the one you tag in a comment to answer in its thread), Review round (ask Mini's agent, in read and plan mode, to draw a frame's next version from its comments), and Comments to the Agent (read how the Agent's run for a comment you sent is going, and its answer)" },
     { "id": "shell.views", "reason": "Hand your canvas comments to the Agent (Labs: Comments to the Agent)" }
   ],
   "actions": [
@@ -60,14 +60,14 @@
       "key": "labsTagBots",
       "type": "boolean",
       "title": "Labs: Tag a bot on the board",
-      "description": "Add your own bots to a canvas and tag one with @ in a frame comment: it reads the thread and answers there, for everyone on the board to read. Only comments you write start your bots. Off by default; also in Settings › Labs.",
+      "description": "Add your own bots to a canvas and tag one with @ in a frame comment: it reads the thread and what is in the frame, and answers there, for everyone on the board to read. Only comments you write start your bots. Off by default; also in Settings › Labs.",
       "default": false
     },
     {
       "key": "labsAnnotate",
       "type": "boolean",
       "title": "Labs: Comments to the Agent",
-      "description": "Comment on a shape and send it to the Agent now, queue it with others to send together, or add it to the Agent's chat. Queued comments stay on this device. Off by default; also in Settings › Labs.",
+      "description": "Comment on a shape and send it to the Agent now, queue it with others to send together, or add it to the Agent's chat. A picture of that part of the board goes with it, and the Agent's answer comes back to a pin on the shape. Queued comments and answers stay on this device. Off by default; also in Settings › Labs.",
       "default": false
     },
     {

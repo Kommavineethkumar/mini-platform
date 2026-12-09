@@ -436,6 +436,49 @@
       },
       "type": "array"
     },
+    "intro": {
+      "description": "Labs: First look. A short note shown once to each person the first time they open this version. Plain text only, never markup or links.",
+      "properties": {
+        "badge": {
+          "description": "A small label on the note, for example New.",
+          "maxLength": 12,
+          "minLength": 1,
+          "type": "string"
+        },
+        "notes": {
+          "items": {
+            "properties": {
+              "body": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "title": {
+                "maxLength": 60,
+                "minLength": 1,
+                "type": "string"
+              },
+              "view": {
+                "description": "One of the app's views: the note shows only while that view is open. Absent: any view.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "title",
+              "body"
+            ],
+            "type": "object"
+          },
+          "maxItems": 3,
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "required": [
+        "notes"
+      ],
+      "type": "object"
+    },
     "kind": {
       "description": "Optional. The kind is derived from the rest of the manifest; declare it only to say what you mean. A kind that disagrees is an install error. See developer/kinds.md.",
       "enum": [

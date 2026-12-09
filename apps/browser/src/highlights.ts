@@ -3,7 +3,7 @@
 // kept stays, so turning the switch on again brings it back. A private tab never keeps a highlight.
 import { computed, signal } from "@preact/signals";
 import {
-  addHighlight, clearPage, highlightId, readStore, recolor, removeHighlight,
+  addHighlight, clearPage, highlightId, pageKey, readStore, recolor, removeHighlight, setNote,
   type Highlight, type HighlightColor, type HighlightPart, type HighlightStore,
 } from "./core/highlights";
 import { KV } from "./core/types";
@@ -16,6 +16,9 @@ export const gatheredOn = computed(() => settings.value.labsGathered === true);
 /** Every page's highlights, as this view last read or wrote them. */
 export const highlightStore = signal<HighlightStore>({});
 
+/** True once the kept highlights have been read (or failed to read), so "not there" can be told from "not loaded yet". */
+export const highlightsLoaded = signal(false);
+
 /** The part of `mini.kv` the store uses. */
 export interface HighlightKv {
   get<T = unknown>(key: string): Promise<T | undefined>;
@@ -27,9 +30,20 @@ let kvOverride: HighlightKv | null = null;
 const kv = (): HighlightKv => kvOverride ?? (mini.kv as HighlightKv);
 
 let loaded: Promise<void> | null = null;
-/** Read the kept highlights once (again after `resetHighlightsForTests`). A store that will not read stays empty. */
+let unwatch: (() => void) | null = null;
+/**
+ * Read the kept highlights once (again after `resetHighlightsForTests`). A store that will not read stays empty. From then on a
+ * change made in another Browser view (another pane, a popped-out window) is read again, so every view shows the same marks.
+ */
 export function loadHighlights(): Promise<void> {
-  loaded ??= kv().get<unknown>(KV.highlights).then((raw) => { highlightStore.value = readStore(raw); }, () => {});
+  loaded ??= kv().get<unknown>(KV.highlights).then((raw) => { highlightStore.value = readStore(raw); }, () => {}).finally(() => { highlightsLoaded.value = true; });
+  if (!unwatch && typeof mini.on === "function") {
+    unwatch = mini.on("storage.changed", (event) => {
+      const e = event as { appId?: string; workspace?: string; key?: string } | undefined;
+      if (e?.key !== KV.highlights || e.appId !== mini.app?.id || e.workspace !== mini.context?.workspace) return;
+      void kv().get<unknown>(KV.highlights).then((raw) => { highlightStore.value = readStore(raw); }, () => {});
+    });
+  }
   return loaded;
 }
 
@@ -78,10 +92,37 @@ export const forgetHighlight = (page: HighlightPage, id: string): Promise<boolea
 export const forgetPageHighlights = (page: HighlightPage): Promise<boolean> =>
   allowed(page) ? change((s) => clearPage(s, page.url)) : Promise.resolve(false);
 
+/** Write, change or clear the thought beside a highlight. */
+export const setHighlightNote = (page: HighlightPage, id: string, note: string): Promise<boolean> =>
+  allowed(page) ? change((s) => setNote(s, page.url, id, note)) : Promise.resolve(false);
+
+/**
+ * A highlight to show once its page is open in Reader: set when a passage kept on another page is opened from the rail (the
+ * Browser opens that page, then Reader, and Reader scrolls to the passage and lets it glow). Kept for two minutes at most.
+ */
+export const pendingJump = signal<{ key: string; id: string; at: number } | null>(null);
+export const JUMP_WAIT_MS = 120_000;
+
+export function requestJump(url: string, id: string, now = Date.now()): boolean {
+  const key = pageKey(url);
+  pendingJump.value = key ? { key, id, at: now } : null;
+  return !!key;
+}
+
+/** The highlight waiting to be shown on the page at `url`, if one is and it has not waited too long. */
+export function jumpFor(url: string, now = Date.now()): string | null {
+  const j = pendingJump.value;
+  return j && j.key === pageKey(url) && now - j.at <= JUMP_WAIT_MS ? j.id : null;
+}
+
 /** Tests: start again, optionally over another kv. */
 export function resetHighlightsForTests(next?: HighlightKv): void {
   kvOverride = next ?? null;
   loaded = null;
+  unwatch?.();
+  unwatch = null;
   queue = Promise.resolve();
   highlightStore.value = {};
+  highlightsLoaded.value = false;
+  pendingJump.value = null;
 }

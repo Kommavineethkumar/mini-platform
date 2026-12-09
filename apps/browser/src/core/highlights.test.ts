@@ -2,8 +2,9 @@
 // stay inside their limits, find their passage again in a changed article, and split a block into runs for drawing.
 import { describe, expect, it } from "vitest";
 import {
-  LIMITS, addHighlight, anchorAll, anchorPart, clearPage, gatheredMarkdown, highlightMarkdown, highlightsFor, inReadingOrder,
-  marksByBlock, pageKey, partsFrom, quoteOf, readStore, recolor, removeHighlight, runsOf, trim,
+  LIMITS, NOTES_TAG, addHighlight, ago, anchorAll, anchorPart, articleTerms, clearPage, echoesFor, forNotes, gatheredMarkdown, gatheredPages,
+  highlightMarkdown, highlightsFor, inReadingOrder, marksByBlock, pageKey, partsFrom, quoteOf, readStore, readingMarkdown, recolor,
+  removeHighlight, runsOf, setNote, termsOf, trim,
   type Highlight, type HighlightStore,
 } from "./highlights";
 
@@ -154,5 +155,151 @@ describe("text for copying and for Notes", () => {
     expect(highlightMarkdown(a)).toBe("> live deliberately.\n>\n> Our life");
     expect(gatheredMarkdown([b, a])).toBe("> live deliberately.\n>\n> Our life\n\n> Time");
     expect(inReadingOrder([b, a]).map((h) => h.id)).toEqual(["a", "b"]);
+  });
+});
+
+/** The value, or a failed test when it is missing. */
+const must = <T>(v: T | null | undefined): T => { if (v == null) throw new Error("missing"); return v; };
+
+describe("a thought beside a highlight", () => {
+  it("is written, changed and cleared, trimmed and kept inside its limit", () => {
+    let s = must(addHighlight({}, page, hl("a", [part(0, 0, 6)]), 1));
+    s = setNote(s, page.url, "a", "  Thoreau on attention. #walden  ", 5);
+    expect(highlightsFor(s, page.url)[0]?.note).toBe("Thoreau on attention. #walden");
+    expect(s[must(pageKey(page.url))]?.updatedAt).toBe(5);
+    expect(setNote(s, page.url, "a", "Thoreau on attention. #walden")).toBe(s);
+    expect(setNote(s, page.url, "missing", "x")).toBe(s);
+    s = setNote(s, page.url, "a", "x".repeat(LIMITS.note + 50));
+    expect(highlightsFor(s, page.url)[0]?.note).toHaveLength(LIMITS.note);
+    s = setNote(s, page.url, "a", "   ");
+    expect("note" in highlightsFor(s, page.url)[0]).toBe(false);
+  });
+
+  it("moves to the new mark when a passage is marked again, so nothing written is lost", () => {
+    let s = must(addHighlight({}, page, { ...hl("old", [part(1, 0, 20)]), note: "First thought" }));
+    s = must(addHighlight(s, page, { ...hl("other", [part(1, 25, 37)]), note: "Second" }));
+    s = must(addHighlight(s, page, hl("new", [part(1, 10, 30)], "pink")));
+    expect(highlightsFor(s, page.url).map((h) => [h.id, h.note])).toEqual([["new", "First thought\nSecond"]]);
+  });
+
+  it("is read back from what was saved, and a bad one is dropped without losing the highlight", () => {
+    const good = setNote(must(addHighlight({}, page, hl("a", [part(0, 0, 6)]))), page.url, "a", "kept");
+    expect(readStore(JSON.parse(JSON.stringify(good)))).toEqual(good);
+    const key = must(pageKey(page.url));
+    const odd = { [key]: { ...good[key], items: [{ ...good[key]?.items[0], note: 42 }] } };
+    expect(readStore(odd)[key]?.items[0]).toEqual(hl("a", [part(0, 0, 6)]));
+  });
+
+  it("goes under its quote when copied or sent, and Notes gets the highlights tag", () => {
+    const a = { ...hl("a", [part(0, 40, 58)]), note: "The point of the book." };
+    expect(highlightMarkdown(a)).toBe("> live deliberately.\n\nThe point of the book.");
+    expect(forNotes(gatheredMarkdown([a]))).toBe(`> live deliberately.\n\nThe point of the book.\n\n${NOTES_TAG}`);
+  });
+
+  it("counts toward the space the store may use", () => {
+    const s: HighlightStore = {};
+    for (let i = 0; i < 2; i++) s[`https://e.com/${i}`] = { url: `https://e.com/${i}`, title: "", items: [{ ...hl(`h${i}`, [part(0, 0, 4)]), note: "x".repeat(10) }], updatedAt: i };
+    expect(Object.keys(trim(s, { ...LIMITS, totalChars: 20 }))).toEqual(["https://e.com/1"]);
+  });
+});
+
+const article = (title: string, text: string) => ({ title, blocks: text.split("\n").map((t) => ({ text: t })) });
+const keep = (s: HighlightStore, url: string, title: string, id: string, text: string, at = 1, note?: string): HighlightStore =>
+  must(addHighlight(s, { url, title }, { id, color: "yellow", parts: [{ block: at, start: 0, end: text.length, text }], at, ...(note ? { note } : {}) }, at));
+
+describe("gathering across pages", () => {
+  const store = (() => {
+    let s: HighlightStore = {};
+    s = keep(s, "https://a.example/ring", "Ring buffers", "r1", "A ring buffer never allocates after start.", 10, "Use for the audit queue #queue");
+    s = keep(s, "https://b.example/walden", "Walden", "w1", "Simplify, simplify.", 20);
+    s = keep(s, "https://b.example/walden", "Walden", "w2", "Time is but the stream I go a-fishing in.", 21);
+    return s;
+  })();
+
+  it("lists every page, the one marked most recently first, its highlights in reading order", () => {
+    const pages = gatheredPages(store);
+    expect(pages.map((p) => p.title)).toEqual(["Walden", "Ring buffers"]);
+    expect(pages[0]?.items.map((h) => h.id)).toEqual(["w1", "w2"].sort());
+  });
+
+  it("searches passages, thoughts, #tags, titles and sites, every word", () => {
+    expect(gatheredPages(store, "stream").flatMap((p) => p.items.map((h) => h.id))).toEqual(["w2"]);
+    expect(gatheredPages(store, "#queue").flatMap((p) => p.items.map((h) => h.id))).toEqual(["r1"]);
+    expect(gatheredPages(store, "walden time").flatMap((p) => p.items.map((h) => h.id))).toEqual(["w2"]);
+    expect(gatheredPages(store, "a.example").map((p) => p.title)).toEqual(["Ring buffers"]);
+    expect(gatheredPages(store, "nothing like this")).toEqual([]);
+  });
+
+  it("puts several pages together with each page's title and address, and stops before a limit", () => {
+    const pages = gatheredPages(store);
+    const all = readingMarkdown(pages);
+    expect(all.count).toBe(3);
+    expect(all.text).toContain("## Walden\nhttps://b.example/walden\n\n> ");
+    expect(all.text).toContain("## Ring buffers\nhttps://a.example/ring\n\n> A ring buffer never allocates after start.\n\nUse for the audit queue #queue");
+    const cut = readingMarkdown(pages, 90);
+    expect(cut.count).toBeLessThan(3);
+    expect(cut.cut).toBe(3 - cut.count);
+    expect(cut.text.length).toBeLessThanOrEqual(90);
+  });
+
+  it("says how long ago in plain words", () => {
+    const now = 10 * 86_400_000;
+    expect(ago(now - 20_000, now)).toBe("just now");
+    expect(ago(now - 5 * 60_000, now)).toBe("5 min ago");
+    expect(ago(now - 3 * 3_600_000, now)).toBe("3 h ago");
+    expect(ago(now - 30 * 3_600_000, now)).toBe("yesterday");
+    expect(ago(now - 4 * 86_400_000, now)).toBe("4 days ago");
+  });
+});
+
+describe("echoes from your other reading", () => {
+  it("reads the words that can tie two passages, without common ones, plurals folded", () => {
+    expect([...termsOf("The buffers were full, and there is nothing to allocate. Queues! 2024").keys()]).toEqual(["buffer", "full", "allocate", "queue"]);
+    expect([...termsOf("Libraries and policies").keys()]).toEqual(["library", "policy"]);
+  });
+
+  const reading = (() => {
+    let s: HighlightStore = {};
+    s = keep(s, "https://a.example/ring", "Ring buffers", "r1", "A ring buffer never allocates once it starts, so latency stays flat.", 10);
+    s = keep(s, "https://a.example/ring", "Ring buffers", "r2", "Back pressure tells the writer to slow down when the buffer fills.", 11);
+    s = keep(s, "https://a.example/ring", "Ring buffers", "r3", "Ring buffers trade memory for predictable latency.", 12);
+    s = keep(s, "https://b.example/walden", "Walden", "w1", "Simplify, simplify.", 20);
+    s = keep(s, "https://c.example/garden", "Gardening", "g1", "Tomatoes like warm soil and steady water.", 30);
+    return s;
+  })();
+  const queueArticle = article("Designing a durable audit queue", [
+    "An audit queue has to absorb bursts without losing writes.",
+    "A ring buffer in front of the disk keeps latency flat, and back pressure stops the writer when the buffer is full.",
+    "The buffer is sized for the largest burst we expect.",
+  ].join("\n"));
+
+  it("brings back highlights from other pages that share uncommon words with the article, and says which", () => {
+    const echoes = echoesFor(reading, "https://news.example/queue", articleTerms(queueArticle));
+    expect(echoes.length).toBe(2);
+    expect(echoes.every((e) => e.url === "https://a.example/ring")).toBe(true);
+    expect(echoes[0]?.shared).toContain("buffer");
+    expect(echoes.flatMap((e) => e.shared).every((w) => queueArticle.blocks.some((b) => b.text.toLowerCase().includes(w)))).toBe(true);
+  });
+
+  it("never echoes the page you are reading, nor passages that share only a word in passing", () => {
+    expect(echoesFor(reading, "https://a.example/ring#top", articleTerms(queueArticle))).toEqual([]);
+    expect(echoesFor(reading, "https://news.example/soup", articleTerms(article("Soup", "Warm soup on a cold day.")))).toEqual([]);
+    expect(echoesFor({}, "https://news.example/queue", articleTerms(queueArticle))).toEqual([]);
+  });
+
+  it("takes at most two from one page and keeps to the limit", () => {
+    expect(echoesFor(reading, "https://news.example/queue", articleTerms(queueArticle), 1)).toHaveLength(1);
+    let s = reading;
+    s = keep(s, "https://d.example/disk", "Disks", "d1", "Writes to disk come in bursts; a buffer absorbs each burst.", 40);
+    const e = echoesFor(s, "https://news.example/queue", articleTerms(queueArticle), 5);
+    expect(e.filter((x) => x.url === "https://a.example/ring").length).toBeLessThanOrEqual(2);
+    expect(e.some((x) => x.url === "https://d.example/disk")).toBe(true);
+  });
+
+  it("counts a thought written beside a highlight", () => {
+    let s: HighlightStore = {};
+    s = keep(s, "https://e.example/x", "Notes on Kafka", "k1", "Consumers read at their own pace.", 1, "Same idea as back pressure in an audit queue");
+    const e = echoesFor(s, "https://news.example/queue", articleTerms(queueArticle));
+    expect(e.map((x) => x.highlight.id)).toEqual(["k1"]);
   });
 });

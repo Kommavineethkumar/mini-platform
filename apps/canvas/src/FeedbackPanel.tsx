@@ -13,7 +13,7 @@ import type { ShapeId } from "./model";
 import { feedbackDraftKey, frameDraftPrefix, readRemovedFrameDrafts, useFeedbackDraft, type RemovedFrameDrafts } from "./frameDraft";
 import { useFeedbackRoom, type FeedbackRoom } from "./panelHooks";
 import { BoardBotsBar, TagList, tagChoices } from "./BoardBotsBar";
-import { insertTag, isBotAuthor, statusLine, type BoardBot, type TagStatus } from "./boardBots";
+import { insertTag, isBotAuthor, isMyBot, statusLine, type BoardBot, type TagStatus } from "./boardBots";
 import type { BoardBotsView } from "./useBoardBots";
 export { useFeedbackRoom, type FeedbackRoom };
 
@@ -166,7 +166,7 @@ export function FeedbackPanel(p: FeedbackProps) {
               <ThreadItem key={v.id} view={v} overview={!focus} frameName={p.frameName} me={me} readOnly={readOnly} replying={replying === v.id}
                 {...(draftStorage && room ? { localReply: { room, storage: draftStorage } } : {})}
                 resolutionPending={revisions.get(v.id)?.pending === true}
-                {...(tags ? { tags } : {})} {...(p.tagBots?.status.get(v.id) ? { tagStatus: p.tagBots.status.get(v.id) } : {})}
+                {...(tags ? { tags } : {})} {...(p.tagBots?.status.get(v.id)?.length ? { tagStatus: p.tagBots.status.get(v.id) } : {})}
                 {...(p.pinnedName && v.value.shape ? { pinned: p.pinnedName(v.value.shape) } : {})}
                 resolutionReady={state.status === "live" && revisions.get(v.id)?.pending !== true && Number.isSafeInteger(revisions.get(v.id)?.seq)}
                 onReplying={(on) => setReplying(current => on ? v.id : current === v.id ? null : current)} onReply={(t) => addReply(v.id, t)}
@@ -301,7 +301,7 @@ function ThreadItem(p: {
   view: ThreadView; overview: boolean; frameName(id: ShapeId): string; me: Author; readOnly: boolean; replying: boolean;
   localReply?: { room: FeedbackRoom; storage: { kv: Kv; workspace: string } };
   resolutionPending: boolean; resolutionReady: boolean;
-  tags?: readonly BoardBot[]; tagStatus?: TagStatus; pinned?: string | null;
+  tags?: readonly BoardBot[]; tagStatus?: readonly TagStatus[]; pinned?: string | null;
   onReplying(on: boolean): void; onReply(text: string): Promise<boolean>; onResolve(done: boolean): Promise<void>; onShow(): void;
 }) {
   const { view: v } = p;
@@ -314,7 +314,7 @@ function ThreadItem(p: {
   const [openedKey, setOpenedKey] = useState<string>();
   useEffect(() => { if (showReply && editorKey) setOpenedKey(editorKey); }, [showReply, editorKey]);
   const name = (a: Author) => (a.id === p.me.id ? "You" : a.name || "Someone");
-  const who = (a: Author) => <span class="chat-who">{name(a)}{isBotAuthor(a) && <> <Pill kind="neutral">Bot</Pill></>}</span>;
+  const who = (a: Author) => <span class="chat-who">{name(a)}{isBotAuthor(a) && <> <Pill kind="neutral">{isMyBot(a, p.me) ? "Your bot" : "Bot"}</Pill></>}</span>;
   return (
     <li class="fb-thread" data-resolved={v.value.resolved && !p.resolutionPending ? "" : undefined} data-orphan={v.orphan ? "" : undefined}>
       {(p.overview || v.orphan) && (
@@ -337,7 +337,7 @@ function ThreadItem(p: {
           ))}
         </ol>
       )}
-      {p.tagStatus && <p class="fb-tagstatus" role="status" data-kind={p.tagStatus.kind}>{statusLine(p.tagStatus)}</p>}
+      {p.tagStatus?.map((s) => <p key={s.key} class="fb-tagstatus" role="status" data-kind={s.kind}>{statusLine(s)}</p>)}
       {p.resolutionPending ? <p class="fb-resolved" role="status">Waiting for Canvas to confirm this thread.</p>
         : v.value.resolved && <p class="fb-resolved"><Pill kind="ok" icon="check">Resolved by {name(v.value.resolved.by)}</Pill></p>}
       {!p.readOnly && (
