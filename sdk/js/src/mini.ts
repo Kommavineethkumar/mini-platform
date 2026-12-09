@@ -34,6 +34,7 @@ import type { LayoutEditConnection } from "./layoutEdit";
 import { notifyLifecycle, setLifecycle } from "./lifecycle";
 import { installSelection } from "./selection";
 import { installChromeWatch, installGlideKeys, installShellKeys } from "./shellKeys";
+import { installInk } from "./ink";
 import { installFaultReporter } from "./faults";
 import { makeCaptureArea, type CaptureAreaUi } from "./capture";
 import { scrollView, VIEW_SCROLL } from "./viewScroll";
@@ -191,6 +192,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
   let stopShellKeys: (() => void) | null = null;
   let stopGlideKeys: (() => void) | null = null;
   let stopChromeWatch: (() => void) | null = null;
+  let stopInk: (() => void) | null = null;
   let stopFaults: (() => void) | null = null;
   /** Settles the first time `ready()` succeeds: what waits for the host without starting the handshake itself. */
   let markReady!: () => void;
@@ -280,6 +282,17 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     const doc = getEnv().document;
     if (m.watch !== true || !bridge || !doc?.defaultView) { stopChromeWatch?.(); stopChromeWatch = null; return; }
     stopChromeWatch ??= installChromeWatch(bridge, doc);
+  }
+
+  /**
+   * `ink.watch`: Circle it (the shell's lab `labs.circleit`). `on: true` starts forwarding pen strokes from this frame as
+   * points only (`ink.stroke`, @mini/types/ink); anything else stops it and takes the listeners off, so with the lab off, or
+   * in a shell that never sends this, the pen is the app's as it always was.
+   */
+  function applyInkWatch(m: Envelope) {
+    const doc = getEnv().document;
+    if (m.on !== true || !bridge || !doc?.defaultView) { stopInk?.(); stopInk = null; return; }
+    stopInk ??= installInk(bridge, doc);
   }
 
   /**
@@ -635,6 +648,8 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       bridge.on("shell.chords", applyShellChords);
       // Chrome on demand (the shell's lab `labs.chromeond`): activity kinds told only while the shell asks.
       bridge.on("shell.chrome", applyShellChrome);
+      // Circle it (the shell's lab `labs.circleit`): pen strokes forwarded, points only, only while the shell asks.
+      bridge.on("ink.watch", applyInkWatch);
       // The layout editor's runtime (docs/design/layout-editor/DESIGN.md): every SDK app supports it, no opt-in. Its handlers go
       // on before the handshake so an `apply` right behind `init` is never dropped; `layoutEdit.ready` goes out after `init`.
       if (!opts.standalone && e.document?.defaultView && !layoutEdit) {
@@ -690,7 +705,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       return init;
     })();
     readyPromise = p;
-    p.catch(() => { readyPromise = null; layoutEdit?.dispose(); layoutEdit = null; stopSelection?.(); stopSelection = null; stopSeamLift?.(); stopSeamLift = null; stopSeamDrops?.(); stopSeamDrops = null; stopShellKeys?.(); stopShellKeys = null; stopGlideKeys?.(); stopGlideKeys = null; stopChromeWatch?.(); stopChromeWatch = null; stopFaults?.(); stopFaults = null; bridge?.dispose(); bridge = null; });
+    p.catch(() => { readyPromise = null; layoutEdit?.dispose(); layoutEdit = null; stopSelection?.(); stopSelection = null; stopSeamLift?.(); stopSeamLift = null; stopSeamDrops?.(); stopSeamDrops = null; stopShellKeys?.(); stopShellKeys = null; stopGlideKeys?.(); stopGlideKeys = null; stopChromeWatch?.(); stopChromeWatch = null; stopInk?.(); stopInk = null; stopFaults?.(); stopFaults = null; bridge?.dispose(); bridge = null; });
     return p;
   }
 

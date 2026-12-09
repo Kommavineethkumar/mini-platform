@@ -20,6 +20,7 @@ import { FocusDigestMount, FocusSheetMount } from "./FocusDim";
 import { ZoomDeskMount } from "./ZoomDesk";
 import { SayItMount } from "./SayItBar";
 import { RecdoMount } from "./Recdo";
+import { DeskTabMount } from "./DeskTab";
 import { RoomsSheetMount } from "./TabletRooms";
 
 const IncomingReview = lazyComponent(() => import("./IncomingReview").then((m) => m.IncomingReview));
@@ -48,6 +49,7 @@ export function Overlays() {
       {paletteOpen.value && <Palette />}
       <SayItMount />
       <RecdoMount />
+      <DeskTabMount />
       {menubarCustomizeOpen.value && <MenubarCustomize onClose={() => { menubarCustomizeOpen.value = false; }} />}
       {launcherOpen.value && <Launcher />}
       {shortcutsOpen.value && <ShortcutsSheet />}

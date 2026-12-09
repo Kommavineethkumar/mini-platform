@@ -35,7 +35,9 @@ import { tabDropRequest, type TabDropTarget } from "../state/tabDrop";
 import { skinTarget } from "../state/stageModeModel";
 import { appSlotsOf } from "../state/launcherArrange";
 import { occlude } from "../state/occlusion";
-import { labSeams } from "../state/labs";
+import { labCommons, labSeams } from "../state/labs";
+import { commonsOpen } from "../state/commonsStore";
+import { Commons } from "./Commons";
 import { deskHourOn } from "../state/deskHourStore";
 import { recordSeam, seamPairsNow, tabDropSeam } from "../state/seamsSession";
 import { dividerSeams } from "../state/seamDivider";
@@ -480,6 +482,9 @@ export function Panes() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [lm]);
+  // Standing in the Commons (labs.commons, frame/Commons.tsx): the panes stand around you and the one you face is in front, live.
+  // The layout is only read, so the columns come back exactly as they were.
+  if (lm === "shell" && labCommons.value && commonsOpen.value) return <Commons />;
   if (lm !== "shell") {
     const one = singleSurface(lm, allCols, focused.value, surfaceAppFor(lm, appList.value)?.id ?? null);
     const cell = { gridColumn: 1, gridRow: 1 };
