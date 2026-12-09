@@ -16,6 +16,7 @@ export * from "./surfaces";
 // Fixed top-bar actions (AK17) and presentation levels of widgets (AK9): ./topbar, ./redaction.
 import type { TopbarBlock } from "./topbar";
 import type { ToolbarState } from "./toolbar";
+import type { HandTarget } from "./remoteHand";
 export * from "./topbar";
 // Background work (AK11) and the host event allowlist (AK11, AK18): ./background, ./eventsAllowlist.
 import type { BackgroundBlock } from "./background";
@@ -43,7 +44,7 @@ export * from "./bot";
 import type { CollabRole, CollabScope, WireLocal } from "./collab";
 import type { LayoutEditFromApp, LayoutEditToApp, SiteLayoutFromBrowser, SiteLayoutToBrowser } from "./layoutEdit";
 export * from "./shellKeys"; // the shell's reserved global shortcuts, forwarded by an app frame as `shell.key`
-import type { GlideAct, ShellKey } from "./shellKeys";
+import type { ChromeAct, GlideAct, ShellKey } from "./shellKeys";
 export * as layoutEdit from "./layoutEdit"; // the layout editor's model (docs/design/layout-editor/DESIGN.md); a namespace because the names are generic
 export * as layoutBundle from "./layoutBundle"; // shareable layouts: the bundle, its codec and the message lane (docs/superpowers/specs/2026-11-21-shareable-layouts-design.md)
 export * as topbarActivities from "./topbarActivities"; // proactive top-bar activities (AK18); a namespace because the names are generic
@@ -741,6 +742,12 @@ export type BridgeMessage =
   | { mini: 1; type: "shell.chords"; glide: boolean }
   // The Glide chord (./shellKeys `isGlideChord`) while this frame had keyboard focus: a Tab, a Shift+Tab, or Control let go.
   | { mini: 1; type: "shell.glide"; act: GlideAct }
+  // Shell → app: Chrome on demand (the lab `labs.chromeond`) wants to hear when the person types or reads in this frame;
+  // sent once that is on, and again (`watch: false`) when it goes off. While it is on the frame says `shell.busy`.
+  | { mini: 1; type: "shell.chrome"; watch: boolean }
+  // Typing or reading in this frame, at most once a second per kind, or a way back to the band (F6, a tap of Alt) pressed
+  // here (./shellKeys `ChromeAct`): the kind only, never a key or anything on the page.
+  | { mini: 1; type: "shell.busy"; act: ChromeAct }
   | { mini: 1; type: "requestRect"; id?: string }
   | { mini: 1; type: "theme"; theme: "light" | "dark" }
   // shell → app frames (never native pages): the accent chosen in Mini for the current theme, `#rgb`/`#rrggbb`/`rgb(r, g, b)`
@@ -831,6 +838,14 @@ export type BridgeMessage =
   | { mini: 1; type: "point.part"; seq: number; part: { id: string; label: string; section: "settings" | "widgets" | "surfaces" | "updates" | "granted" | "data"; row?: string; rect: { x: number; y: number; w: number; h: number } } | null }
   // Keyboard reach: shell → app `point.list` asks for every named part on screen; app → shell `point.parts` lists them (at most 32). Optional.
   | { mini: 1; type: "point.list"; seq: number }
+  // Phone as a remote hand (labs `remotehand`; `./remoteHand`, CONTRACT § 5 "The remote hand"): shell → app `hand.at` asks what a remote
+  // click at (x, y) in the frame's viewport would reach, app → shell `hand.target` says (or `target: null`); the shell decides, then
+  // `hand.press` (with the target's signature) presses there only if the same target is still there and may be pressed; `hand.done` says
+  // what happened. The SDK answers by itself. The remote hand never presses an approval, a send, a payment, a delete or a submit.
+  | { mini: 1; type: "hand.at"; x: number; y: number; seq: number }
+  | { mini: 1; type: "hand.press"; x: number; y: number; seq: number; expect: string }
+  | { mini: 1; type: "hand.target"; seq: number; target: HandTarget | null }
+  | { mini: 1; type: "hand.done"; seq: number; done: boolean; act?: "click" | "caret" | "none"; why?: "none" | "changed" | "refused"; say?: string }
   | { mini: 1; type: "point.parts"; seq: number; parts: { id: string; label: string; section: "settings" | "widgets" | "surfaces" | "updates" | "granted" | "data"; row?: string; rect: { x: number; y: number; w: number; h: number } }[] }
   // App → shell: Liquid Glass, the app's `data-glass` elements in its viewport's CSS pixels (`mini.glass.track`, CONTRACT § 5). At most 32;
   // ids `[A-Za-z0-9][A-Za-z0-9._-]{0,47}`, unique; `depth` the drop shadow, an integer 0..=2 (absent: 1); `group` an id of

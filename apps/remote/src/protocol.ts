@@ -15,6 +15,7 @@ export interface RemoteBootstrapMeta {
 }
 
 import type { SayDigest } from "./sayland";
+import type { HandDigest } from "./remotehand";
 
 // ------------------------------------------------------------------ Shell <-> Host Sync
 
@@ -282,6 +283,11 @@ export interface RemoteSnapshot {
    * such: `normalizeSnapshot` takes it out of `shell.statusItems` (as `SAYLAND_STATUS`) so the top bar never shows it.
    */
   sayland?: SayDigest | null;
+  /**
+   * Phone as a remote hand (Labs, `labs.remotehand`): the Mac's answer to this phone's last remote click, published while the lab is
+   * on there (its presence is how the phone knows to show the Hand tab). Taken out of `shell.statusItems` (as `REMOTEHAND_STATUS`).
+   */
+  remotehand?: HandDigest | null;
 }
 
 // ------------------------------------------------------------------ Commands

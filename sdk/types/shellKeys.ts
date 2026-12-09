@@ -59,3 +59,36 @@ export function isGlideChord(e: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey
 export const GLIDE_ACTS = ["next", "back", "release"] as const;
 export type GlideAct = (typeof GLIDE_ACTS)[number];
 export const isGlideAct = (v: unknown): v is GlideAct => typeof v === "string" && (GLIDE_ACTS as readonly string[]).includes(v);
+
+// Chrome on demand (the shell's lab `labs.chromeond`): after sustained typing or reading in a pane the shell's top band
+// settles into a thin seam. Keyboard focus and the wheel in an app frame never reach the shell's window, so while the lab
+// is on the shell says `shell.chrome {watch: true}` and only then does a frame's runtime (sdk/js/src/shellKeys.ts
+// `installChromeWatch`) tell it, at most once a second per kind, that the person is typing or reading there, and when they
+// pressed one of the band's ways back (F6, a tap of Alt): `shell.busy {act}`. The kind only, never a key, a character, a
+// position or anything on the page. With the lab off a frame has no such listener and nothing is sent.
+
+/** What a frame says as `shell.busy`: typing, reading (the wheel, a finger, paging keys), or one of the band's ways back pressed there. */
+export const CHROME_ACTS = ["type", "read", "f6", "alt"] as const;
+export type ChromeAct = (typeof CHROME_ACTS)[number];
+export const isChromeAct = (v: unknown): v is ChromeAct => typeof v === "string" && (CHROME_ACTS as readonly string[]).includes(v);
+/** A frame says `type` or `read` at most this often (each kind on its own): one message is one second of activity. */
+export const CHROME_TICK_MS = 1000;
+/** A tap of Alt is Alt down and up within this long with no other key between (held Alt is the app's, and Copy as call's). */
+export const ALT_TAP_MS = 500;
+
+/** Keys that page or scroll rather than type: outside a text field they count as reading. */
+const READ_KEYS = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "PageUp", "PageDown", "Home", "End", " "]);
+/** Keys that type nothing on their own. */
+const MODIFIER_KEYS = new Set(["Alt", "AltGraph", "Control", "Meta", "Shift", "CapsLock", "Fn", "OS", "Hyper", "Super", "Escape", "Tab", "Dead", "Unidentified"]);
+
+/**
+ * What a key press says about the person: `type` in a text field (or any printing key elsewhere, as a terminal or a canvas
+ * types with no field), `read` for a paging key outside a field, or null for a shortcut, a lone modifier, Escape or Tab.
+ * The shell's own listener and the SDK both call this.
+ */
+export function chromeActOfKey(e: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "altKey">, inField: boolean): "type" | "read" | null {
+  if (e.ctrlKey || e.metaKey || MODIFIER_KEYS.has(e.key) || /^F\d{1,2}$/.test(e.key)) return null;
+  if (!inField && READ_KEYS.has(e.key)) return "read";
+  if (inField) return "type";
+  return e.key.length === 1 || e.key === "Backspace" || e.key === "Delete" || e.key === "Enter" ? "type" : null;
+}

@@ -7,6 +7,7 @@ import type {
 import type { McpServer, McpServersResponse } from "../pages/settings/mcpServersModel";
 import type { AgentIdsStatus } from "../pages/settings/agentIdsModel";
 import { RelayRpc } from "@mini/sdk/relay-rpc";
+import { handPressing } from "@mini/types/remoteHand";
 import { PREVIEW } from "../state/packPreview";
 import type { RelayConfig, RelayDevice, RelayLink, RelayPair, RelayScope, RelaySession, RelaySnapshot, RelayTest, RelayWarpTest } from "../pages/relay/model";
 
@@ -800,5 +801,25 @@ export const api = {
   /** Move the shared profile to another engine: cookies are carried across, site storage is not. */
   switchEngine: (to: string, migrate = true) => req<SwitchResult>("POST", "/api/v1/engines/switch", { engine: to, copyCookies: migrate }),
 };
+
+/**
+ * Phone as a remote hand (labs `remotehand`; @mini/types/remoteHand), the last of the shell's checks: while a click from the paired
+ * phone's cursor is being dispatched in this window, no host call it sets off may answer yes to the agent or change what the agent
+ * may do (a grant, a rule, a trust line, a leash, an install, an MCP server, a model provider), nor delete a rule, an MCP server or an
+ * app. A request may still be answered no (`decide` with `deny`). The shell's own verdict refuses such controls before any press;
+ * this holds even if one slips past it.
+ */
+export class HandHeldError extends Error {
+  constructor() { super("That needs your hand on the Mac."); this.name = "HandHeldError"; }
+}
+const HAND_HELD = [
+  "decide", "acceptLeash", "createRule", "updateRule", "deleteRule", "createTrustLine", "renewTrust", "keepTrust", "restoreTrust",
+  "confirmInstall", "mcpPut", "mcpAction", "mcpDelete", "autoConnectProvider", "uninstall", "uninstallReviewed",
+] as const satisfies readonly (keyof typeof api)[];
+for (const k of HAND_HELD) {
+  const call = api[k] as (...a: unknown[]) => Promise<unknown>;
+  (api as Record<string, unknown>)[k] = (...a: unknown[]) =>
+    handPressing(globalThis.document) && !(k === "decide" && a[1] === "deny") ? Promise.reject(new HandHeldError()) : call(...a);
+}
 
 export type Api = typeof api;
