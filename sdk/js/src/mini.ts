@@ -568,7 +568,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       // The Lasso panel (docs/superpowers/specs/2026-11-26-lasso-design.md) needs to know what is selected in any app frame.
       if (!opts.standalone && e.document?.defaultView && !stopSelection) stopSelection = installSelection(bridge, e.document);
       // Living seams: the shell needs to know when this frame copies or starts a drag, to tell a paste from another pane from one from outside Mini.
-      if (!opts.standalone && e.document?.defaultView && !stopSeamLift) stopSeamLift = installSeamLift(bridge, e.document);
+      if (!opts.standalone && e.document?.defaultView && !stopSeamLift) stopSeamLift = installSeamLift(bridge, e.document, () => seam.placeNow());
       // Living seams: a drop the app takes is reported by kind (drags between panes), unless the app's own `mini.seam.watch` decides.
       if (!opts.standalone && e.document?.defaultView && !stopSeamDrops) stopSeamDrops = seam.watchDrops(e.document);
       // The shell's global shortcuts (⌘K and friends) still work while keyboard focus is in this frame.

@@ -307,6 +307,8 @@ From a design post: a window manager whose windows stand on one canvas, with an 
 - Telling another pane from outside Mini: every SDK frame now says `seam.lifted` by itself when it copies (a copy or cut with something selected, or a Clipboard API write) or starts a drag, nothing about what. The shell records a paste only when another pane made the latest copy and Mini has kept the focus since (leaving Mini, a click in a native page, a copy in the shell or in a hidden frame forget it), and a drop only from the pane whose drag is under way. This replaces the 5-second focus guess, so a paste from another program is no longer counted. A clipboard marker would not work: app frames have opaque origins and WebKit hides custom clipboard and drag types across origins.
 - Not seen: pastes and drags inside native pages; drags out of the shell's own sidebar; clipboard writes by frames without the SDK. Still off: the drawn seam with real app crossings has not been looked at in a running Mini, and whether WebKit fires the shell's `blur` when a native page takes the keyboard is untested there (the desktop's `windowBlur()` covers the case it reports).
 - More callers, and drags between panes (round eleven). The Agent calls `mini.seam.watch()` for its message boxes only (`apps/agent/src/seams.ts`): text or a link pasted or dropped into a chat, and a picture the box takes, by kind; nothing from Bot Studio, settings or search fields, and not a file the box refuses. The Canvas calls it too (`apps/canvas/src/seams.ts`): what lands in the board chat, a comment or a shape's words; the board itself takes no paste or drop yet. And every SDK frame now reports by itself each drop its app takes (`watchDrops` in `sdk/js/src/seam.ts`, installed with `seam.lifted`), so a drag from one pane into any SDK app is a crossing, kind only, even where the app never calls `watch`. An app's own watch decides for its frame while it is on (the Browser's private skip holds for drops too); `watch(undefined, { skip: () => true })` reports nothing. Pastes still need the app's watch. The log stays session-only and kinds only. Still off: not looked at in a running Mini.
+- A ledger to act on (round fifteen; `frame/SeamMark.tsx`, `state/seamDivider.ts` `ledgerRows`). The ledger is now a small panel, not a tooltip: hover reaches it from the count, focus moves into it, Escape closes it and puts the keyboard back on the count. It lists the divider's latest four crossings ("Link dropped from Browser, 10:42", and "2 earlier crossings"), each with "Go to where it came from", which focuses the pane it came from. When that pane's app said where it was lifted (`mini.seam.place`, ids only, sent on `seam.lifted`, CONTRACT § 5), the press also hands the app its own place back with `view.params`, which it already takes; Notes gives `{ noteId }`, so the press opens the note the text was copied from. Nothing is handed to any other pane, and nothing happens without the press. The foot says the session's total ("14 crossings between panes in this window this session", counted past the log's cap of 200) and has "Clear seams", which forgets the window's log and total and moves the keyboard to the divider's grip. A seam with nothing new for 5 minutes fades toward the plain hairline (line and count dimmed) until it is hovered, focused or crossed again; no fade animation under reduced motion. Still kinds and counts only; a place that could carry words, an address or a path is dropped at the bridge and again in the log.
+- Not built: places from the Browser, the Editor, the Agent and the Canvas (they report crossings but no place yet); undoing one crossing from the ledger (the design's "undo one item"), which needs the target app to take something back.
 
 ### Customs (rank 7), the crossing
 
@@ -535,6 +537,14 @@ Six more steps, built in parallel. The bar and What it can touch ride their on s
 - In sidebar widgets (cards and the Details sheet), holding Option over an action button shows its `mini call` line from the action catalog with placeholders, never the values the widget put in the button; Option+C or Option-click copies, and nothing runs (`frame/callView.tsx` `CallScope`, `frame/WidgetView.tsx`; the kit's widget buttons carry `data-wact`).
 - Not built: the native app menu (the shell builds it from the catalog in `state/nativeAppMenu.ts`, but the desktop side needs an Option alternate per item; since PR 66 it takes `action:` item ids), Dashboard widgets drawn inside an app's frame.
 
+### Copy as call (queue row 20), Show calls without a held key
+
+- The palette's footer has "Show calls" with its chord, ⇧⌘. on a Mac and Ctrl+Shift+. elsewhere (`frame/palette/callToggle.ts`). Either shows every action row's `mini call` line until the palette closes (the floating palette forgets it when hidden), and pressing again hides them. The chord works from the search field or a row's form.
+- Holding Option still shows the calls on a Mac. On Windows and Linux the palette no longer listens for a lone Alt, which can open the native menu bar there; its footer names only the chord.
+- While the calls are shown, the copy key (⌘C or Ctrl+C) copies the selected row's line when nothing is selected in the field; ⌥C still copies on a Mac.
+- The ⌘/ sheet lists the chord under Palette while the switch is on. A test checks it against the shell's keys, the Hyper layer, the palette's own keys, the commands' shortcuts and Voice's ⌘. end key.
+- Not built: the same toggle for top-bar actions and widget buttons, which still need a held Option or Alt. Still off by default for that reason.
+
 ## Round twelve
 
 Six more steps, built in parallel. Kin's found and cites links ride Kin's on switch; the rest stay behind their own off switches.
@@ -571,6 +581,19 @@ Six more steps, built in parallel, no new switches. Pointing and Gravity ride th
 - Passing paper: Copy asks the app for a real duplicate (optional `view.duplicate`, Notes first); Undo takes the pane back and only a second press deletes the copy.
 - Look again: the change chip is drawn in the shell's top band when the Browser runs hosted (optional toolbar `changes`).
 - Checked: the full merge bar (typecheck, lint, style, case, every package's tests one at a time); not looked at in a running Mini.
+
+## Round fifteen
+
+Six more steps, built in parallel, no new switches. Pointing and Gravity ride their on switches; Passing paper, Customs, Living seams and Copy as call stay off. Each idea's own section above has the details where its helper wrote them.
+
+- Change it by pointing: the Agent (message box, its toolbar, conversation, run details, tasks, run card, stream) and Canvas (comments, inspect) name their parts, each mapped only to a setting the app already has.
+- Gravity: a pinned Canvas board is a place: it keeps the view, zoom, selection and the shape you were on, follows that shape if a teammate moved it, says plainly when the spot is gone and fits the board instead, and never writes to the board.
+- Passing paper: Copy makes a real duplicate in the Editor ("name copy.ext" beside the file, created with a call that refuses a taken name) and in Canvas (a board kept only on this device); a second press after Undo removes the copy only if it is unchanged.
+- Customs: the stop rule compares how much of the question each note holds, with `CUSTOMS_MARGIN` 0.15 and `CUSTOMS_MIN_WORDS` 2, set from a table of 23 realistic questions; possessives match their word; a test shows no word from the other Room reaches the model, the step or the chip.
+- Living seams: the ledger is a panel with the latest crossings, Go to where it came from (an app may hand back a place of ids only, `mini.seam.place`, Notes first), a session total and Clear seams; a seam dims after five quiet minutes.
+- Copy as call: Show calls in the palette footer, ⇧⌘. on a Mac and Ctrl+Shift+. elsewhere, for that palette session; the palette no longer listens for a lone Alt on Windows and Linux. Top-bar and widget buttons still need a held Alt.
+- Build map: Earned leash's row now says the Trust lane wired it into the Trust ledger.
+- Checked: the full merge bar (typecheck, lint:style, check:case, lint:biome, every package's tests one at a time); not looked at in a running Mini.
 
 ## Checked, and not checked
 

@@ -329,6 +329,12 @@ it("P67 records the exact reviewed proposal and privately checks a lost confirma
   await click(need(button("Review share with Support"), "Review share with Support"));
   expect(host.textContent).toContain("Share revision 1 with Support?");
   expect(request.mock.calls.filter(x => x[1] === "POST" && x[2].includes("/review-shares/"))).toHaveLength(0);
+  const staleShare = need(button("Share reviewed proposal"), "old Share control");
+  const cancelShare = need(button("Cancel sharing review"), "Cancel sharing review");
+  await act(() => { cancelShare.click(); staleShare.click(); });
+  await flush();
+  expect(request.mock.calls.filter(x => x[1] === "POST" && x[2].includes("/review-shares/"))).toHaveLength(0);
+  await click(need(button("Review share with Support"), "Reopen sharing review"));
   await click(need(button("Share reviewed proposal"), "Share reviewed proposal"));
   await vi.waitFor(() => expect(host.textContent).toContain("Shared · Awaiting response"));
   expect(request.mock.calls.filter(x => x[1] === "POST" && x[2].includes("/review-shares/"))).toHaveLength(1);

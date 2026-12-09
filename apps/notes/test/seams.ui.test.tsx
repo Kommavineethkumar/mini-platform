@@ -18,7 +18,7 @@ vi.mock("@mini/sdk", () => ({
   },
 }));
 import { App } from "../src/App";
-import { watchSeams } from "../src/seams";
+import { placeSeams, watchSeams } from "../src/seams";
 
 if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as any;
 const host = document.createElement("div");
@@ -66,5 +66,19 @@ describe("Notes and Living seams", () => {
 
   it("does nothing on an SDK without seams", () => {
     expect(() => watchSeams(undefined)()).not.toThrow();
+  });
+});
+
+describe("where a copy in Notes comes from (round fifteen)", () => {
+  it("names the open note by its id only, and nothing when none is open", () => {
+    const seam = makeSeam(() => {}, () => 0, () => document);
+    let open: string | null = "n_1";
+    const stop = placeSeams(() => open, seam);
+    expect(seam.placeNow()).toEqual({ noteId: "n_1" });
+    open = null;
+    expect(seam.placeNow()).toBeUndefined();
+    open = "n_1"; stop();
+    expect(seam.placeNow()).toBeUndefined();
+    expect(() => placeSeams(() => "n_1", undefined)()).not.toThrow();
   });
 });

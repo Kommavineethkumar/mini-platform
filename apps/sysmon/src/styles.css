@@ -98,3 +98,52 @@ body.compact-view { background: var(--side); }
 @media (forced-colors: active) {
   .sm .card, .sm .tile, .sm .tip, .sm.compact, .sm .tbl-wrap { border: 1px solid CanvasText; box-shadow: none; }
 }
+
+/* System Monitor as a pond (Labs, labsPond). Calm water in the series blue; creatures in blue (fish, using the processor)
+   or grey (stones, resting); a heavy part sinks and glows in the warn colour. Ripples and the gentle drift are the only
+   motion, and both stop under Reduce Motion: a still pond, no rings. */
+.pond-lead { display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-3) var(--sp-35); border-radius: var(--r-lg); background: var(--raised); box-shadow: 0 0 0 1px var(--hair); }
+.pond-lead.warn { background: var(--warn-wash); }
+.pond-lead-t { font-size: var(--fs-lead); font-weight: var(--fw-medium); line-height: var(--lh-tight); color: var(--ink); }
+.pond-card { gap: var(--sp-2); }
+.pond { position: relative; height: 280px; border-radius: var(--r-md); overflow: hidden; background: linear-gradient(to bottom, color-mix(in srgb, var(--s1) 5%, var(--raised)), color-mix(in srgb, var(--s1) 22%, var(--raised))); box-shadow: inset 0 0 0 1px var(--hair); }
+.pond .creature { position: absolute; transform: translate(-50%, -50%); padding: 0; border: 0; background: transparent; cursor: pointer; color: var(--s1); border-radius: var(--r-md); transition: top var(--dur-slow) var(--ease), left var(--dur-slow) var(--ease); }
+.pond .creature.stone { color: var(--series-rest); }
+.pond .creature.heavy { color: var(--warn); filter: drop-shadow(0 0 6px color-mix(in srgb, var(--warn) 65%, transparent)); }
+.pond .creature:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 4px; }
+.pond .fish .body { animation: pond-drift var(--dur-loop-slow) var(--ease-in-out) infinite alternate; }
+.pond .creature .body { display: block; width: 100%; height: 100%; overflow: visible; }
+.pond .creature.flip .body { transform: scaleX(-1); }
+.pond .creature .eye { fill: var(--raised); }
+.pond .creature .shine { fill: var(--raised); opacity: .35; }
+.pond .creature-name { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); margin-top: var(--sp-05); font-size: var(--fs-micro); color: var(--ink2); white-space: nowrap; pointer-events: none; }
+.pond .creature:hover .creature-name, .pond .creature:focus-visible .creature-name, .pond .creature.heavy .creature-name { color: var(--ink); font-weight: var(--fw-semibold); }
+.pond .ring { position: absolute; left: 50%; top: 50%; width: 120%; height: 120%; border-radius: var(--r-round); border: 1.5px solid color-mix(in srgb, currentColor 45%, transparent); transform: translate(-50%, -50%) scale(.6); opacity: 0; pointer-events: none; animation: pond-ring var(--ring-dur, var(--dur-loop-slow)) var(--ease-linear) infinite; }
+.pond .ring.r2 { animation-delay: calc(var(--ring-dur, var(--dur-loop-slow)) / -3); }
+.pond .ring.r3 { animation-delay: calc(var(--ring-dur, var(--dur-loop-slow)) / -1.5); }
+.pond .creature[data-ripple="2"] { --ring-dur: var(--dur-loop); }
+.pond .creature[data-ripple="3"] { --ring-dur: var(--dur-loop-fast); }
+@keyframes pond-ring { from { opacity: .7; transform: translate(-50%, -50%) scale(.6); } to { opacity: 0; transform: translate(-50%, -50%) scale(1.6); } }
+@keyframes pond-drift { from { translate: 0 -2px; } to { translate: 0 2px; } }
+:root[data-motion="reduced"] .pond .creature { transition: none; }
+:root[data-motion="reduced"] .pond .fish .body { animation: none; }
+:root[data-motion="reduced"] .pond .ring { animation: none; display: none; }
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) .pond .creature { transition: none; }
+  :root:not([data-motion="full"]) .pond .fish .body { animation: none; }
+  :root:not([data-motion="full"]) .pond .ring { animation: none; display: none; }
+}
+.pond-say { min-height: calc(var(--lh-tight) * 2em); font-size: var(--fs-sm); line-height: var(--lh-tight); }
+.pond-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.pond-list li { padding: var(--sp-25) 0; border-bottom: 1px solid var(--hair); display: flex; flex-direction: column; gap: var(--sp-1); }
+.pond-list li:last-child { border-bottom: 0; }
+.pond-list-h { display: flex; align-items: center; gap: var(--sp-2); }
+.pond-list-h .btn { margin-left: auto; }
+.pond-list-s { font-size: var(--fs-sm); color: var(--ink2); }
+.pond-flag { font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--warn-ink); background: var(--warn-wash); border-radius: var(--r-xs); padding: 0 var(--sp-15); }
+.pond-trend { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; }
+@media (forced-colors: active) {
+  .sm .pond-lead, .sm .pond { border: 1px solid CanvasText; box-shadow: none; }
+  .pond .creature { color: CanvasText; filter: none; }
+  .pond .creature.heavy { color: Highlight; }
+}

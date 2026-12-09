@@ -3,7 +3,8 @@
 // weights, Mise en place's "Never for this" rules), keeps the person's answers on this device, and does the one press.
 //
 // What it never does: send, post, run the Agent, edit or fetch anything. Each source is read only while its own lab is on
-// (a stone only with Cairn on, a moment only with Tape on, and so on), and nothing is offered while the lab is off, while
+// (a stone only with Cairn on, a moment only with Tape on, and so on), and nothing is offered while the lab is off (The
+// desk at this hour, labs.deskhour, is a skin of it: with that lab on, the same one thing sits on the desk), while
 // Mini is locked or while you are presenting. The one press opens or arranges views through the shell's ordinary paths,
 // each one undo step: entering a room, `replaceLayout`, Cairn's reopen, Tape's put back, Journal's reopen, or activating a
 // sidebar tab.
@@ -17,7 +18,7 @@ import { cairnState, reopenStone } from "./cairnStore";
 import { deskTape, restoreMoment, tapeRecord } from "./deskTapeStore";
 import { lastVisit, weightOf } from "./gravity";
 import { reopenEntry, journal } from "./journalStore";
-import { labCairn, labGravity, labJournal, labNextThing, labTape } from "./labs";
+import { labCairn, labDeskHour, labGravity, labJournal, labNextThing, labTape } from "./labs";
 import { columnSlots, type ShellLayout } from "./layout";
 import { SCHEDULE_APP, eventsFromWidget, type MiseEvent, type MiseRoom } from "./mise";
 import { miseState } from "./miseStore";
@@ -31,6 +32,9 @@ import { entries } from "./sidebar";
 import { gravityEligible } from "./sidebarModel";
 import { activeWorkspaceId, appById, layout, maxPanes, replaceLayout, toast, undoLayout } from "./store";
 import { visibleInterval } from "./visibleInterval";
+
+/** The next thing is worked out while its own lab is on, or The desk at this hour's (which shows it as a note on the desk). */
+export const nextThingWanted = computed(() => labNextThing.value || labDeskHour.value);
 
 /** How often the suggestion looks at the clock and at Schedule while the lab is on. */
 export const NEXT_TICK_MS = 60_000;
@@ -103,7 +107,7 @@ function liveStones(): NextStone[] {
 
 /** The one next thing now, or null. Null with the lab off, while locked or while presenting. */
 export const theNextThing = computed<NextThing | null>(() => {
-  if (!labNextThing.value || lockedNow.value || audienceContext.value.presenting) return null;
+  if (!nextThingWanted.value || lockedNow.value || audienceContext.value.presenting) return null;
   const now = nextClock.value;
   const l = layout.value;
   const maxCols = maxPanes.value;
@@ -122,7 +126,7 @@ export const theNextThing = computed<NextThing | null>(() => {
 /** Read Schedule's next events now (nothing when it is not installed, or the lab is off). */
 export async function pullNextEvents(): Promise<void> {
   const app = appById.peek().get(SCHEDULE_APP);
-  if (!labNextThing.peek() || !app || app.enabled === false) { nextEvents.value = []; return; }
+  if (!nextThingWanted.peek() || !app || app.enabled === false) { nextEvents.value = []; return; }
   try { nextEvents.value = eventsFromWidget((await api.widgetRead(SCHEDULE_APP, "next")).data); }
   catch { nextEvents.value = []; /* Schedule is off or its widget failed: the other sources still work */ }
 }
@@ -158,7 +162,7 @@ async function act(t: NextThing): Promise<boolean> {
 
 /** The one press: do it, and do not offer it again for this moment. */
 export async function doNextThing(t: NextThing): Promise<boolean> {
-  if (!labNextThing.peek()) return false;
+  if (!nextThingWanted.peek()) return false;
   const ok = await act(t);
   if (!ok) return false;
   const now = Date.now();
@@ -184,7 +188,7 @@ export function wireNextThing(): void {
   if (wired) return;
   wired = true;
   stopWire = effect(() => {
-    const on = labNextThing.value;
+    const on = nextThingWanted.value;
     void appById.value; // Schedule installed or removed
     stopTick?.();
     stopTick = null;

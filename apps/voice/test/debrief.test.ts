@@ -281,6 +281,25 @@ describe("debrief session", () => {
     expect(f.s.state.error?.kind).toBe("empty");
   });
 
+  it("does not share an assignee reviewed for another project", async () => {
+    const other = { id: "p2", name: "Cedar" };
+    const f = fixture({ members: async (id) => id === PROJECT.id
+      ? MEMBERS
+      : [{ id: "u3", name: "Sam Ito" }, { id: "u_new", name: "Priya Nair" }] });
+    f.s.submitTranscript(FIXTURE);
+    await f.s.chooseProject(PROJECT);
+    f.s.setAssignee("t1", "u3");
+    await f.s.chooseProject(PROJECT);
+    expect(f.s.state.draft?.tasks[0].assignee.member?.id).toBe("u3");
+    await f.s.chooseProject(other);
+    expect(f.s.showPreview()).toBe(true);
+    expect(f.s.state.preview?.items.find((item) => item.key.endsWith(":t1"))?.assignee).toBeNull();
+    expect(await f.s.publish()).toBe(true);
+    const sent = f.calls.created.find((item) => item.key.endsWith(":t1"));
+    expect(sent?.project).toBe(other.id);
+    expect(sent?.payload).toContain('"assignee":null');
+  });
+
   it("a cancelled draft leaves nothing behind and sends nothing", async () => {
     const f = fixture();
     await f.s.start();

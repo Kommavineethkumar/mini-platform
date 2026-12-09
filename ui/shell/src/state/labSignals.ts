@@ -78,3 +78,12 @@ export const labMaterials = signal(false);
 
 /** Focus dims the world (labs.focusdim): a focus block dims every pane but one and holds notices for a digest at the end. */
 export const labFocusDim = signal(false);
+
+/** Lanes (labs.lanes): the room you are in shown as named lanes you drag its items between. */
+export const labLanes = signal(false);
+
+/** The desk at this hour (labs.deskhour): the start page as a quiet desk in the light of the hour, the next thing on it. */
+export const labDeskHour = signal(false);
+
+/** Say it, see it (labs.sayit): a spoken command shows in the command bar as the action Mini understood, editable, and waits for a yes. */
+export const labSayIt = signal(false);
