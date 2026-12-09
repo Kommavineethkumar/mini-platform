@@ -219,6 +219,18 @@ async fn install(ready: &Ready) -> Result<Value, String> {
 }
 
 /// Collect `webview.event` kinds for `page` from the host's event socket, as the shell sees them.
+/// Whether a `marksPressed` event arrives within `ms`.
+async fn heard(events: &mut Option<tokio::sync::mpsc::UnboundedReceiver<Value>>, ms: u64) -> bool {
+    let Some(rx) = events.as_mut() else { return false };
+    let until = tokio::time::Instant::now() + Duration::from_millis(ms);
+    while let Ok(Some(e)) = tokio::time::timeout_at(until, rx.recv()).await {
+        if e["event"] == "marksPressed" {
+            return true;
+        }
+    }
+    false
+}
+
 async fn listen(ready: &Ready) -> Option<tokio::sync::mpsc::UnboundedReceiver<Value>> {
     let url = format!(
         "{}/api/v1/events?token={}",
@@ -483,6 +495,28 @@ async fn drive(ready: Ready, out: PathBuf) {
                     .is_some_and(|s| s.starts_with("http://localhost:"))))),
         format!("{origins:?}")
     );
+    // X-ray, kept on this device: a cookie and a storage entry the page set, counted without names or values.
+    step!(
+        "set a cookie and storage",
+        call(
+            &ready,
+            "eval",
+            json!({"id": id, "script": "(document.cookie='xr_secret=v4lue; max-age=86400; path=/', localStorage.setItem('xr_key', 'abcd'), 1)"})
+        )
+        .await
+    );
+    let stored = step!("stored", call(&ready, "stored", json!({"id": id})).await);
+    check!(
+        "stored counts the page's own cookie and storage, without names or values",
+        stored.as_ref().is_some_and(|v| v["cookies"]["count"].as_u64().unwrap_or(0) >= 1
+            && v["cookies"]["domains"][0]["own"] == json!(true)
+            && v["cookies"]["longestDays"] == json!(1)
+            && v["local"]["keys"].as_u64().unwrap_or(0) >= 1
+            && !v.to_string().contains("xr_secret")
+            && !v.to_string().contains("v4lue")
+            && !v.to_string().contains("xr_key")),
+        format!("{stored:?}")
+    );
     step!(
         "overlay xray",
         call(&ready, "overlay", json!({"id": id, "xray": true})).await
@@ -526,7 +560,7 @@ async fn drive(ready: Ready, out: PathBuf) {
         call(
             &ready,
             "marks",
-            json!({"id": id, "set": [
+            json!({"id": id, "presses": true, "set": [
                 {"key": "h", "text": "a  NATIVE page", "color": "yellow"},
                 {"key": "f", "text": "words inside the frame", "color": "green"},
                 {"key": "x", "text": "not on this page", "color": "pink"}
@@ -569,6 +603,29 @@ async fn drive(ready: Ready, out: PathBuf) {
                 && g as i32 - r as i32 > 20),
             format!("{:?}", &frame_row[..frame_row.len().min(6)])
         );
+    }
+    // A real click on a mark: the app hears `marksPressed` (nothing more), and `take` says which mark, once. A click off
+    // the marks says nothing.
+    if cfg!(target_os = "linux") {
+        if let Some(rx) = events.as_mut() {
+            while rx.try_recv().is_ok() {}
+        }
+        let _ = press_at(90.0, MARK_ROW_FRAME as f64);
+        let got = heard(&mut events, 3000).await;
+        check!("a click on the frame's mark reached the app as marksPressed", got, "no marksPressed within 3 s");
+        let took = call(&ready, "marks", json!({"id": id, "take": true})).await;
+        check!("take names the frame's mark", took.as_ref().is_ok_and(|v| v["key"] == "f"), format!("{took:?}"));
+        let again = call(&ready, "marks", json!({"id": id, "take": true})).await;
+        check!("a press is taken once", again.as_ref().is_ok_and(|v| v["key"].is_null()), format!("{again:?}"));
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        let _ = press_at(70.0, MARK_ROW_PAGE as f64);
+        let got = heard(&mut events, 3000).await;
+        let took = call(&ready, "marks", json!({"id": id, "take": true})).await;
+        check!("a click on the heading's mark names it", got && took.as_ref().is_ok_and(|v| v["key"] == "h"), format!("{got} {took:?}"));
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        let _ = press_at(700.0, 560.0);
+        let got = heard(&mut events, 1200).await;
+        check!("a click off the marks says nothing", !got, "marksPressed for a click off the marks");
     }
     step!(
         "marks cleared",

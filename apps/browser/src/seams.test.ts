@@ -6,7 +6,8 @@ const state = vi.hoisted(() => ({ active: { private: false } as { private: boole
 vi.mock("./mini", () => ({ mini: {} }));
 vi.mock("./state", () => ({ activeTab: { peek: () => state.active } }));
 
-import { watchSeams } from "./seams";
+import { placeSeams, seamTabNote, tabPlace, watchSeams } from "./seams";
+import { parseSeamPlace } from "@mini/types/seam";
 
 describe("watchSeams", () => {
   let sent: Record<string, unknown>[];
@@ -54,5 +55,39 @@ describe("watchSeams", () => {
 
   it("does nothing on an SDK without seams", () => {
     expect(() => watchSeams(undefined)()).not.toThrow();
+  });
+});
+
+describe("where a copy in the Browser comes from (round sixteen)", () => {
+  it("names the tab in front by its id only, and never a private tab", () => {
+    expect(tabPlace({ id: "t_42", private: false })).toEqual({ tabId: "t_42", seam: true });
+    expect(tabPlace({ id: "t_42", private: true })).toBeNull();
+    expect(tabPlace(null)).toBeNull();
+    expect(parseSeamPlace(tabPlace({ id: "t_42", private: false }))).toEqual({ tabId: "t_42", seam: true }); // the bridge keeps it
+  });
+
+  it("is said through mini.seam.place, follows the tab in front, and stops", () => {
+    const seam = makeSeam(() => {}, () => 0, () => document);
+    let front: { id: string; private: boolean } | null = { id: "a", private: false };
+    const stop = placeSeams(seam, () => front);
+    expect(seam.placeNow()).toEqual({ tabId: "a", seam: true });
+    front = { id: "p", private: true };
+    expect(seam.placeNow()).toBeUndefined();
+    front = { id: "b", private: false };
+    expect(seam.placeNow()).toEqual({ tabId: "b", seam: true });
+    stop();
+    expect(seam.placeNow()).toBeUndefined();
+    expect(() => placeSeams(undefined)()).not.toThrow();
+  });
+
+  it("says when the tab handed back is closed or in another pane, and otherwise lets the Browser show it", () => {
+    const open = [{ id: "a" }, { id: "b" }];
+    const elsewhere = (id: string) => id === "b";
+    // As the shell hands it back: the place's own fields, and the same again under `params`.
+    const back = (tabId: string) => ({ tabId, seam: true, params: { tabId, seam: true } });
+    expect(seamTabNote(back("a"), open, elsewhere)).toBeNull();
+    expect(seamTabNote(back("gone"), open, elsewhere)).toBe("That tab is closed now, so there is nothing to go back to.");
+    expect(seamTabNote(back("b"), open, elsewhere)).toBe("That tab is open in another pane now.");
+    expect(seamTabNote({ tabId: "gone" }, open, elsewhere)).toBeNull(); // any other `{ tabId }` hand-off is the Browser's as before
   });
 });

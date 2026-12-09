@@ -11,7 +11,7 @@ import { mini, viewInstance } from "./mini";
 
 export interface WebviewEvent {
   type: "webview.event"; appId?: string; id: string;
-  event: "navigated" | "title" | "loading" | "loaded" | "newWindow" | "download" | "closed" | "permission" | "authRequest" | "dialog" | "fileChooser" | "console" | "audible" | "progress" | "cursor" | "loadError" | "muteState" | "domChanged" | "overlayGrab";
+  event: "navigated" | "title" | "loading" | "loaded" | "newWindow" | "download" | "closed" | "permission" | "authRequest" | "dialog" | "fileChooser" | "console" | "audible" | "progress" | "cursor" | "loadError" | "muteState" | "domChanged" | "overlayGrab" | "marksPressed";
   url?: string; title?: string; loading?: boolean; loadVersion?: number; reason?: string; error?: string;
   /** `download`: started | progress | completed | failed (the desktop sends `filename` and `path`; `name` is accepted too). */
   downloadId?: string; suggestedFilename?: string; receivedBytes?: number; totalBytes?: number;
@@ -64,14 +64,19 @@ export interface Performed { trusted: boolean; navigated?: boolean; settled?: bo
 export interface ConsoleEntry { seq: number; level: string; text: string; source?: string; line?: number; ts: number }
 /** X-ray (`origins`): one other origin the page's current document sent requests to. Origins and counts only. */
 export interface OriginCount { origin: string; count: number; failed: number; kinds: string[] }
+/** X-ray, "Stored about you" (`stored`): what this device keeps for the page's sites, as counts. Never a name or a value. */
+export interface StoredCookies { count: number; session: number; longestDays: number; domains: { domain: string; count: number; session: number; longestDays: number; own: boolean }[]; otherDomains: number }
+export interface StorageSize { keys: number; bytes: number; partial?: boolean }
+export interface StoredResult { top: string | null; cookies: StoredCookies | null; local: StorageSize | null; session: StorageSize | null }
 export interface OriginsResult { top: string | null; origins: OriginCount[]; other: number; since: number; complete: boolean }
 /** Ask from where it asked (`anchor`): what on the page raised a permission request, as the engine's page layer found it.
  *  `armed` says whether the page was remembering presses; a control is named only then. */
 export interface AnchorResult { kind: "element" | "frame" | "none"; box?: { x: number; y: number; w: number; h: number }; name?: string; vw: number; vh: number; armed: boolean }
 export type AnchorArgs = { arm: boolean } | { clear: true; key?: string } | { origin: string; pressedWithin?: number; draw?: boolean; key?: string };
 /** Gathered highlights on the live page (`marks`): the person's marks, found as text and drawn by the engine's page layer. */
-export type MarksArgs = { set: LiveMark[] } | { focus: string } | { clear: true };
-export interface MarksResult { found?: boolean[] | boolean }
+export type MarksArgs = { set: LiveMark[]; presses?: boolean } | { focus: string } | { take: true } | { clear: true };
+/** `key` answers `take`: the mark the person pressed in the last 3 s (once), or null. */
+export interface MarksResult { found?: boolean[] | boolean; key?: string | null }
 export interface NetworkEntry { seq: number; method?: string; url: string; status?: number; type?: string; ms?: number; bytes?: number; ts: number; failed?: boolean }
 /** `trail`, `grab` and `hint` are Visible hands (Labs), sent only for pages the engine draws in place (overlay.ts). `xray`
  *  (Labs) outlines what the page loads from other sites until turned off or cleared (ui/XraySection.tsx); `xrayHold` arms
@@ -160,6 +165,8 @@ export const wv = {
   network: (id: string, a: { since?: number; limit?: number } = {}) => call<{ entries: NetworkEntry[]; next: number; complete: boolean }>("network", { id, ...a }),
   /** X-ray: the other origins the page's current document sent requests to, as counts (read by the host, not the page). */
   origins: (id: string) => call<OriginsResult>("origins", { id }),
+  /** X-ray: cookie counts per domain for the hosts the page reached, and its storage sizes (no names, no values). */
+  stored: (id: string) => call<StoredResult>("stored", { id }),
   /** Ask from where it asked: arm the page to remember the person's last press, find what raised a request, or clear its outline. */
   anchor: <T = AnchorResult>(id: string, a: AnchorArgs) => call<T>("anchor", { id, ...a }),
   marks: <T = MarksResult>(id: string, a: MarksArgs) => call<T>("marks", { id, ...a }),

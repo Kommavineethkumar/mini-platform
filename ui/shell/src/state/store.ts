@@ -2,7 +2,8 @@ import { blockedHostNotice } from "./hostCompatibility";
 // The shell store: Preact signals + actions. Pure logic lives in layout.ts / island.ts / rank.ts / schema.ts.
 import { batch, computed, effect, signal, type ReadonlySignal } from "@preact/signals";
 import { connection } from "./connection";
-import { labKind, labTide, labTideLine } from "./labSignals";
+import { labKind, labPremended, labTide, labTideLine } from "./labSignals";
+import { denialWords, ledgerParams, readDenial } from "../pages/common/denial";
 import { fixAction, kindFailure, kindLine, setKindFixRunner, type KindFixRunner } from "../pages/common/kindFailures";
 import { quietHeldRequests } from "./quietSignals";
 import { focusHeldRequests, unionHeld } from "./focusDimSignals";
@@ -492,6 +493,20 @@ export function toast(text: string, o: { action?: string; onAction?: () => void;
  * first ("Could not remember that: "); with the lab off it is put before `explain(e)` as it is.
  */
 export function failToast(e: unknown, o: { lead?: string; retry?: () => unknown; alsoOnPage?: boolean } = {}): number {
+  // Pre-mended, STA-07: an action a rule blocked says so and opens that rule in the Trust ledger; a request declined or left
+  // to expire offers Ask again (the caller's retry, a new request for the person to answer). Nothing is let through.
+  const denial = labPremended.peek() ? readDenial(e) : undefined;
+  if (denial) {
+    const w = denialWords(denial, { canRetry: !!o.retry });
+    const lead = o.lead ? `${o.lead.trim().replace(/[:.\s]+$/, "")}. ` : "";
+    const act = w.open ? { label: w.open.label, run: () => { openCore("settings", "agent", ledgerParams(w.open?.line)); } }
+      : w.again && o.retry ? { label: w.again.label, run: () => { void o.retry?.(); } } : undefined;
+    return toast(`${lead}${[w.happened, w.safe, w.todo].filter(Boolean).join(" ")}`, {
+      icon: "warn",
+      ...(act ? { action: act.label, onAction: act.run, ttl: 9000 } : { ttl: 7000 }),
+      ...(o.alsoOnPage ? { alsoOnPage: true } : {}),
+    });
+  }
   if (!labKind.peek()) return toast(`${o.lead ?? ""}${explain(e)}`, { icon: "warn", ...(o.alsoOnPage ? { alsoOnPage: true } : {}) });
   const f = kindFailure(e, { canRetry: !!o.retry });
   const fix = fixAction(f.fix, o.retry);
@@ -506,7 +521,7 @@ export function failToast(e: unknown, o: { lead?: string; retry?: () => unknown;
  *  Each only shows a page or reconnects; the person makes any change there. */
 export const runKindFix: KindFixRunner = (fix) => {
   if (fix.id === "reload") { location.reload(); return; }
-  if (fix.id === "settings") { openCore("settings", fix.section, { section: fix.section, ...(fix.row ? { row: fix.row } : {}) }); return; }
+  if (fix.id === "settings") { openCore("settings", fix.section, { section: fix.section, ...(fix.row ? { row: fix.row } : {}), ...(fix.line ? { line: fix.line } : {}) }); return; }
   if (fix.id === "library") openCore("library", `app/${fix.appId}`, { appId: fix.appId });
 };
 /** Let error cards and toasts run Kind failures fixes (called once by the frame). */

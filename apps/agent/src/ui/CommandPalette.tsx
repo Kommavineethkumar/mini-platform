@@ -8,6 +8,7 @@ import { streamOn } from "../core/stream/gate";
 import { INTERACTION_MODES, type Mode } from "../core/types";
 import { modelKey } from "../platform/common";
 import { openView } from "./common";
+import { keepSpot, pinChat } from "./chatPlace";
 import type { ChatFilter, Controller, UiState } from "./controller";
 
 export interface PaletteCommand {
@@ -106,7 +107,9 @@ export function paletteCommands(c: Controller, s: UiState, o: { onTasks?: () => 
     out.push({ id: "chat.export.copy", label: "Copy this chat as Markdown", group: "This chat", icon: "copy", keys: "mod+shift+e", words: "export share", run: () => exportChat(c, "copy") });
     out.push({ id: "chat.export.file", label: "Save this chat as a Markdown file", group: "This chat", icon: "doc", words: "export download with steps", run: () => exportChat(c, "file") });
     out.push({ id: "chat.rename", label: "Rename this chat", group: "This chat", icon: "edit", run: () => c.startRename(conv.id) });
-    out.push({ id: "chat.pin", label: conv.pinned ? "Unpin this chat" : "Pin this chat", group: "This chat", icon: "pin", run: () => c.pin(conv.id, !conv.pinned) });
+    out.push({ id: "chat.pin", label: conv.pinned ? "Unpin this chat" : "Pin this chat", group: "This chat", icon: "pin", run: () => pinChat(c, conv.id, !conv.pinned) });
+    // Pins as places: keep the message being read in a pinned chat, so its sidebar row can bring you back to it.
+    if (conv.pinned) out.push({ id: "chat.spot", label: "Remember this spot", group: "This chat", icon: "pin", words: "place bookmark where I was", run: () => keepSpot(c, conv.id).then(() => c.mini.ui.toast(`Mini will bring you back to this message in ${conv.title || "this chat"}`), (e: unknown) => c.mini.ui.toast(e instanceof Error ? e.message : String(e))) });
     if (conv.bot) out.push({ id: "bot.studio", label: `Open Bot Studio for ${conv.title}`, group: "Bots", icon: "wand", keys: "mod+shift+b", run: () => c.openBotStudio(conv.id) });
     for (const b of conv.branches ?? []) {
       if (b.id !== conv.activeBranchId) out.push({ id: `branch.${b.id}`, label: `Switch to branch: ${b.label}`, group: "This chat", icon: "branch", run: () => c.switchChatBranch(b.id) });

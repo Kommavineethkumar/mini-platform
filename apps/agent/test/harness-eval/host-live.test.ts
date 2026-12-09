@@ -55,7 +55,7 @@ describe.skipIf("skip" in gate)("host harness gate", () => {
         const remaining = config.budgetTokens - spent;
         if (remaining <= 0) return `token budget ${config.budgetTokens} exhausted`;
         const limits: Limits = { maxSteps: config.maxSteps, tokenBudget: Math.min(remaining, SCENARIO_TOKENS), maxTokens: 2048 };
-        const outcome = await runGate(scenario, source, { ...options, limits, model: target.model, tokenBudget: limits.tokenBudget });
+        const outcome = await runGate(scenario, source, { ...options, live: !options?.control, limits, model: target.model, tokenBudget: limits.tokenBudget });
         spent += outcome.tokens;
         report.spentTokens += outcome.tokens;
         report.outcomes.push(outcome);

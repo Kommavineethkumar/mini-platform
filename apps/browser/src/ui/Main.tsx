@@ -11,6 +11,7 @@ import { displayUrl, hostOf, isInternal, isWebUrl, internalPage, securityOf } fr
 import { openAction } from "../agent";
 import type { MiniApiError } from "@mini/sdk";
 import { isVisible, iframeRect, mini, onSidebar, onSlot, sidebarGuess, standalone } from "../mini";
+import { READER_JUMP_MS, readerJump } from "../highlights";
 import { acceptEngine, anchorIn, cover, control, declineEngine, engineInfoOfTab, evalIn, fetchArticle, findIn, frameRef, iframeSrc, inspectTab, owners, mode, onFrameLoad, pages, pageStill, navigate, retryPage, scheduleBounds, setContainer, setZoom, startPageEffects, takePage, useBuiltIn, visible } from "../pages";
 import { badgeFor, shortName, siteOf, usable } from "../engines/model";
 import { automationOf, engineById, engines as engineList, engineBusy } from "../engines/registry";
@@ -62,8 +63,9 @@ import { lensOn, lensView } from "../lens";
 import { PageActions } from "./PageActions";
 import { LookAgainChip, LookAgainPanel, ReloadControl, lookingText } from "./LookAgain";
 import { dismissLookAgain, reloadOrLookAgain } from "../lookAgainReload";
-import { changePanel, closeChanges, hasKeptReading, lookingAgainFor, noteFor, openChanges } from "../lookAgain";
+import { changePanel, closeChanges, dismissPlaceReturn, hasKeptReading, lookingAgainFor, noteFor, openChanges, placeReturnFor } from "../lookAgain";
 import { changeLabel } from "../core/lookAgain";
+import { returnLabel, returnQuietText } from "../core/lookAgainPlace";
 import { PageContextMenu, type PageMenu } from "./PageContextMenu";
 import { pendingSwitches, requestEngine, startPendingSwitches } from "../engines/switch";
 import { focusSurface } from "../engines/offscreen";
@@ -95,13 +97,6 @@ const readerFor = (id: string): ReaderState | undefined => {
   if (t && sameDoc(r.source.url, t.url) && !p?.loading && p?.wvId === r.source.wvId
     && p?.loadStart === r.source.loadStart && p?.loadCompletion === r.source.loadCompletion) return r;
 };
-/**
- * Gathered highlights (Labs): a passage kept on another page is being opened from the Reader rail. The tab shows that page;
- * once it has loaded, Reader opens on it, and Reader itself scrolls to the passage (highlights.ts `pendingJump`). Dropped when
- * the person moves to another tab, Reader could not open, or after two minutes.
- */
-const readerJump = signal<{ tabId: string; url: string; started: boolean; at: number } | null>(null);
-const READER_JUMP_MS = 120_000;
 
 // Active-tab selectors: Main reads these instead of the whole `pages` / `blockedTabs` / `readers` records, so a change
 // to another tab (or a progress tick) does not re-render the shell. Each keeps its previous value while unchanged.
@@ -560,6 +555,8 @@ export function Main() {
   // Look again's change chip, for the band to draw by its pill while it carries the bar (the in-pane chip stepped aside with it).
   // Only while hosted, so the chip is never in both places at once.
   const changeNote = hosted.on ? noteFor(tab) : undefined;
+  // Back at a place (Look again on the way back): the band's chip says it in the place's words.
+  const placeBack = hosted.on ? placeReturnFor(tab) : undefined;
   const toolbarInput: ToolbarInput = {
     url: tab?.url ?? "", title: tab?.title ?? "", isPrivate: !!tab?.private, agentHeld: !!tab?.agent, agentDriving, web,
     canBack: info?.canBack, canForward: info?.canForward, loading: !!info?.loading,
@@ -573,7 +570,7 @@ export function Main() {
     hosted: hosted.on, hostedTabs: hosted.tabs,
     identity: labelOf(tab ? identityOf(tab) : newTabIdentity.value, profiles.value),
     lookAgain: !!tab && web && hasKeptReading(tab),
-    changes: changeNote && tab ? { label: changeLabel(changeNote, Date.now()), count: changeNote.added + changeNote.removed + changeNote.changed, open: changePanel.value === tab.id } : undefined,
+    changes: changeNote && tab ? { label: placeBack?.state === "changed" ? returnLabel(changeNote) : changeLabel(changeNote, Date.now()), count: changeNote.added + changeNote.removed + changeNote.changed, open: changePanel.value === tab.id } : undefined,
   };
   const toolbarJson = JSON.stringify(toolbarState(toolbarInput));
   useEffect(() => { if (!standalone && ready.value) postShell({ type: "toolbar.state", state: JSON.parse(toolbarJson) }); }, [toolbarJson, ready.value]);
@@ -585,6 +582,12 @@ export function Main() {
     quietToast(lookingText(looked, Date.now()));
     dismissLookAgain(tab.id);
   }, [looked?.seq, looked?.state]);
+  // The same for a return to a place that found nothing to show ("Nothing changed since you were here on Tue.").
+  useEffect(() => {
+    if (!placeBack || placeBack.state === "changed" || !tab) return;
+    quietToast(returnQuietText(placeBack.state, placeBack.since, Date.now()));
+    dismissPlaceReturn(tab.id);
+  }, [placeBack?.seq, placeBack?.state]);
   const suggestFor = (text: string) => (text.trim() ? suggest(text, { tabs: tabs.value.tabs.filter((t) => !t.agent && !t.snoozedUntil && t.private === !!tab?.private), history: historyFor(history.value, tab), bookmarks: bookmarks.value.items, engine: settings.value.searchEngine, currentTab: tab?.id }) : []);
   toolbarRef.current = {
     suggest: (text) => ({ rows: suggestionRows(text, suggestFor(text)) }),

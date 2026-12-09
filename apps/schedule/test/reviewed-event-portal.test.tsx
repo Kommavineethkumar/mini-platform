@@ -55,16 +55,16 @@ it.skipIf(!process.env.MINI_SCHED_PORTAL)("preserves a teammate's series at the 
       async request<R>(method: string, route: string, body?: unknown): Promise<R> {
         const proxy = new URL(route, base.origin);
         expect(proxy.origin).toBe(base.origin);
-        expect([proxyPath, proxyPath + "/ops", proxyPath + "/presence"]).toContain(proxy.pathname);
+        expect([proxyPath, `${proxyPath}/ops`, `${proxyPath}/presence`]).toContain(proxy.pathname);
         const target = new URL(base.href.replace(/\/$/, "") + path + proxy.pathname.slice(proxyPath.length));
         if (proxy.searchParams.has("since")) target.searchParams.set("since", proxy.searchParams.get("since")!);
-        if (author && method === "POST" && proxy.pathname === proxyPath + "/ops") {
+        if (author && method === "POST" && proxy.pathname === `${proxyPath}/ops`) {
           authorOps.push(...(body as { ops: WireOp[] }).ops);
           reached();
           if (!privateAudience) await hold;
         }
         const res = await fetch(target, {
-          method, headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+          method, headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
           body: body === undefined ? undefined : JSON.stringify(body), redirect: "error", signal: AbortSignal.timeout(3000),
         });
         const value = await res.json();
@@ -113,7 +113,7 @@ it.skipIf(!process.env.MINI_SCHED_PORTAL)("preserves a teammate's series at the 
       await vi.waitFor(() => expect(root.querySelector(".event-form")).toBeNull());
       const local = await openPersonal();
       const freshPeer = await createCollabRoom<ScheduleEvent, never>(
-        host(peerToken!, env.MINI_SCHED_PEER_ID!, false), SCHEDULE_ROOM, { validate: validEvent, presenceMs: 0 },
+        host(peerToken ?? "", env.MINI_SCHED_PEER_ID ?? "", false), SCHEDULE_ROOM, { validate: validEvent, presenceMs: 0 },
       );
       try {
         expect(local.entries().map(entry => entry.value.title)).toEqual(["Private fixture event"]);
@@ -136,7 +136,18 @@ it.skipIf(!process.env.MINI_SCHED_PORTAL)("preserves a teammate's series at the 
       if (save) await click("Save");
       else {
         await click("Delete");
-        expect(document.activeElement).toBe(btn("Keep them"));
+        const keep = btn("Keep them");
+        const oldDelete = btn("All of them");
+        expect(document.activeElement).toBe(keep);
+        await act(() => { keep.click(); oldDelete.click(); });
+        expect(authorOps).toEqual([]);
+        expect(root.contains(field)).toBe(true);
+        const afterCancel = await createCollabRoom<ScheduleEvent, never>(
+          host(peerToken!, env.MINI_SCHED_PEER_ID!, false), SCHEDULE_ROOM, { validate: validEvent, presenceMs: 0 },
+        );
+        try { expect(afterCancel.get("fixture-event")).toMatchObject({ seq: initial.seq, value: original }); }
+        finally { afterCancel.close(); }
+        await click("Delete");
         await click("All of them");
       }
     }
@@ -154,7 +165,7 @@ it.skipIf(!process.env.MINI_SCHED_PORTAL)("preserves a teammate's series at the 
     expect(saved.seq).toBe(initial.seq + 1);
     release();
     await vi.waitFor(() => expect(root.textContent).toContain("Look at it again"));
-    if (grid) {
+    {
       const verifier = await createCollabRoom<ScheduleEvent, never>(
         host(peerToken!, env.MINI_SCHED_PEER_ID!, false), SCHEDULE_ROOM, { validate: validEvent, presenceMs: 0 },
       );
@@ -163,7 +174,8 @@ it.skipIf(!process.env.MINI_SCHED_PORTAL)("preserves a teammate's series at the 
         expect(current?.seq).toBe(saved.seq);
         expect(current?.value).toEqual(newer);
       } finally { verifier.close(); }
-    } else {
+    }
+    if (!grid) {
       expect(root.contains(field)).toBe(true);
       expect(field?.value).toBe("Old editor's draft");
     }

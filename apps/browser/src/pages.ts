@@ -27,6 +27,7 @@ import * as miniEnv from "./mini";
 import { hostRole, iframeRect, isVisible, mini, refreshRect, standalone, viewInstance } from "./mini";
 import { occlusionHolders, setLocalOcclusion } from "./shell";
 import { onEngineGrab, refreshFrame, setEngineHandsCheck } from "./overlay";
+import { onMarkPressed } from "./highlightsLive";
 import { forgetTabRead, noteLoaded, startLookAgain } from "./lookAgain";
 import { notePlaceLoaded } from "./placeSpot";
 import { PageLoads } from "./pageLoads";
@@ -2088,6 +2089,7 @@ function onEvent(e: WebviewEvent) {
     }
     case "cursor": setCursor(e.id, e.cursor); break;
     case "overlayGrab": void onEngineGrab(e.id, tab); break;
+    case "marksPressed": void onMarkPressed(e.id, tabId); break;
     case "audible": handleAudible(e.id, tabId, e, tab.muted); break;
     case "muteState": handleMuteState(e.id, e); break;
     case "newWindow":

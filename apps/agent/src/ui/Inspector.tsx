@@ -10,6 +10,7 @@ import { Button, Dialog, Icon, IconButton, Pill, Tabs, ago } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { ContextBreakdown, Conversation, Goal, PermissionDecision, Run } from "../core/types";
 import { TodoList, dur, kTokens, openInEditor, openRun } from "./common";
+import { chatKinFrom } from "./sidebar";
 import type { Controller, GoalModelReview, InspectorTab, UiState } from "./controller";
 import { BotFace } from "./BotFace";
 import { ChangesPane } from "./ChangesPane";
@@ -300,11 +301,13 @@ function FilesTab({ c, s, run, conv }: { c: Controller; s: UiState; run?: Run; c
       <details><summary>Individual step diffs</summary>
       {head("This run's edits")}
       {diffs.map((st) => {
-        const path = st.diff!.path;
+        const diff = st.diff;
+        if (!diff) return null;
+        const path = diff.path;
         const note = notes[path];
         return (
           <div key={st.id} class="ag-change" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)", minWidth: 0 }}>
-            <DiffView diff={st.diff!} onOpenInEditor={(p, line) => void openInEditor(c, p, line)} />
+            <DiffView diff={diff} onOpenInEditor={(p, line) => void openInEditor(c, p, line, undefined, chatKinFrom(conv, s.runs, run))} />
             {kept(path) && (
               <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-15)", flexWrap: "wrap", fontSize: "var(--fs-meta)" }}>
                 {note && <span class="ag-change-note" role={note.conflict ? "alert" : "status"} style={{ flex: 1, minWidth: 0, color: note.conflict ? "var(--danger-ink)" : "var(--muted)" }}>{note.text}</span>}
@@ -399,7 +402,7 @@ function ContextTab({ c, s, conv }: { c: Controller; s: UiState; conv?: Conversa
                   <Icon name="doc" size={12} />
                   <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>{f.path}</span>
                   <span class="muted num">{f.bytes.toLocaleString("en-US")} bytes · loaded {ago(f.loadedAt)}</span>
-                  <IconButton icon="popout" size={12} label={`Open ${f.path} in Editor`} onClick={() => void openInEditor(c, f.path)} />
+                  <IconButton icon="popout" size={12} label={`Open ${f.path} in Editor`} onClick={() => void openInEditor(c, f.path, undefined, undefined, chatKinFrom(conv, s.runs))} />
                 </li>
               ))}
             </ul>
@@ -486,16 +489,24 @@ function BotTab({ c, s, conv }: { c: Controller; s: UiState; conv: Conversation 
 }
 
 export function BackgroundTasks({ c, run }: { c: Pick<Controller, "refreshBackgroundTasks" | "set">; run: Run }) {
+  const latest = useRef(run);
+  latest.current = run;
+  const running = run.bgTasks?.some(task => task.state === "running");
   useEffect(() => {
+    if (!running) return;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout>;
+    const current = () => !stopped && latest.current.id === run.id &&
+      latest.current.bgTasks?.some(task => task.state === "running");
     const refresh = async () => {
-      try { await c.refreshBackgroundTasks(run); } catch (e) { c.set({ error: errText(e) }); }
-      if (!stopped && run.bgTasks?.some(t => t.state === "running")) timer = setTimeout(() => void refresh(), 1000);
+      if (!current()) return;
+      try { await c.refreshBackgroundTasks(latest.current); }
+      catch (e) { if (current()) c.set({ error: errText(e) }); }
+      if (current()) timer = setTimeout(() => void refresh(), 1000);
     };
     void refresh();
     return () => { stopped = true; clearTimeout(timer); };
-  }, [run.id]);
+  }, [run.id, running]);
   return <section aria-label="Background tasks">{head("Background tasks")}{run.bgTasks?.map(task => <div key={task.taskId}>
     <div><code>{task.command}</code> · {task.state}</div>
     <pre style={{ whiteSpace: "pre-wrap", maxHeight: 150, overflow: "auto" }}>{task.tail}</pre>

@@ -17,6 +17,7 @@ import { CollaborationInbox } from "./CollaborationInbox";
 import { OutsideMail } from "./FederationSettings";
 import { openBoard } from "./Projects";
 import { PolicyYouCanRead, usePolicyReadSwitch } from "./PolicyRead";
+import { FloorOnHome } from "./Floor";
 
 type News = { id: string; at: number; who?: string; title: string; body: string; kind: string; go?: () => void };
 
@@ -83,6 +84,7 @@ export function Home() {
       <HomeSummary orgName={s.org.name} people={headcount.data ?? undefined} workspaces={wsList.length} role={ROLE_LABEL[s.role as keyof typeof ROLE_LABEL] ?? s.role}
         approvals={canApprove ? waiting.data : undefined} onApprovals={canApprove ? () => s.go("approvals") : undefined} />
       <AccessNotices />
+      <FloorOnHome />
       {news.length > 0 && (
         <ul class="portal-list gap" aria-label="News from your organisation">
           {news.map((n) => (

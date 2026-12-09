@@ -501,7 +501,12 @@ function Share(p: ReviewPanelProps & { local: NonNullable<ReviewPanelProps["loca
   const [projects, setProjects] = useState<ProjectChoice[] | null>(null);
   const [projectsFailed, setProjectsFailed] = useState(false);
   const [projectsAttempt, setProjectsAttempt] = useState(0);
-  const [project, setProject] = useState("");
+  const [project, showProject] = useState("");
+  const requestedProject = useRef(project);
+  const setProject = (next: string) => {
+    requestedProject.current = next;
+    showProject(next);
+  };
   const [listing, setListing] = useState<{ project: string; reviews: { id: string; title: string; latestRevision: number }[] | null } | null>(null);
   const [listAttempt, setListAttempt] = useState(0);
   const currentList = listing?.project === project ? listing : null;
@@ -528,11 +533,12 @@ function Share(p: ReviewPanelProps & { local: NonNullable<ReviewPanelProps["loca
     return () => { current = false; };
   }, [project, listAttempt]);
   const changeProject = (next: string) => {
-    if (next === project) return;
+    if (next === requestedProject.current) return;
     destinationRevision.current++;
     setTarget("new");
     setListing(null);
     setProject(next);
+    setListAttempt(value => value + 1);
   };
   if (!p.local.textReady) return <EmptyPanel size="compact" icon={null} announce title="Reading the PDF's text first, so teammates can quote it…" />;
   if (!p.local.bytes) return <EmptyPanel size="compact" icon={null} title="This PDF was read in slices because it is large, so it cannot be shared for review." />;

@@ -902,13 +902,15 @@ pub enum AutoOp {
     Anchor { id: String, args: Value },
     /// Gathered highlights on the live page: `marks {id, set | focus | clear}`, run by the page agent (args normalised).
     Marks { id: String, args: Value },
+    /// X-ray, "Stored about you": `stored {id}`, cookie counts from the engine and storage sizes from the page agent.
+    Stored { id: String },
     SetStorePolicy { store: Store, policy: CookiePolicy },
 }
 
 /// Names of the ops this module parses.
 pub const AUTO_OPS: &[&str] = &[
     "snapshot", "input", "frames", "console", "network", "answerDialog", "answerPermission", "answerAuth", "answerFileChooser", "holdPrompt", "inspect", "overlay",
-    "watch", "setStorePolicy", "origins", "anchor", "marks",
+    "watch", "setStorePolicy", "origins", "anchor", "marks", "stored",
 ];
 
 impl AutoOp {
@@ -918,6 +920,7 @@ impl AutoOp {
             "snapshot" => SnapshotArgs::parse(args).map(AutoOp::Snapshot),
             "frames" => id_of(args).map(|id| AutoOp::Frames { id }),
             "origins" => id_of(args).map(|id| AutoOp::Origins { id }),
+            "stored" => id_of(args).map(|id| AutoOp::Stored { id }),
             "anchor" => (|| Ok(AutoOp::Anchor { id: id_of(args)?, args: mini_host::engines::autoplan::parse_anchor(args)? }))(),
             "marks" => (|| Ok(AutoOp::Marks { id: id_of(args)?, args: mini_host::engines::autoplan::parse_marks(args)? }))(),
             "input" => InputArgs::parse(args).map(AutoOp::Input),
@@ -961,7 +964,7 @@ impl AutoOp {
     pub fn target_id(&self) -> Option<&str> {
         match self {
             AutoOp::Snapshot(a) => Some(&a.id),
-            AutoOp::Frames { id } | AutoOp::Inspect { id, .. } | AutoOp::Overlay { id, .. } | AutoOp::Watch { id, .. } | AutoOp::Origins { id } | AutoOp::Anchor { id, .. } | AutoOp::Marks { id, .. } => Some(id),
+            AutoOp::Frames { id } | AutoOp::Inspect { id, .. } | AutoOp::Overlay { id, .. } | AutoOp::Watch { id, .. } | AutoOp::Origins { id } | AutoOp::Stored { id } | AutoOp::Anchor { id, .. } | AutoOp::Marks { id, .. } => Some(id),
             AutoOp::Input(a) => Some(&a.id),
             AutoOp::Console(a) | AutoOp::Network(a) => Some(&a.id),
             AutoOp::Answer(a) => Some(&a.id),
@@ -1152,6 +1155,12 @@ pub fn hooks_dom_event() -> String {
 /// the page hooks forward as a `{k:"g"}` notice: the attach event's name with `:grab` (as secret as it).
 pub fn hooks_grab_event() -> String {
     format!("{}:grab", hooks_attach_event())
+}
+
+/// The DOM event the marks layer dispatches when the person presses one of their marks (Gathered highlights), and the
+/// page hooks forward as a `{k:"m"}` notice: the attach event's name with `:mark` (as secret as it).
+pub fn hooks_mark_event() -> String {
+    format!("{}:mark", hooks_attach_event())
 }
 
 /// The page-world hook script for one page: the nonce is the secret its messages carry; the attach event is the one
@@ -1522,6 +1531,7 @@ mod tests {
     #[test]
     fn watch_takes_a_capped_lease_and_zero_disarms() {
         assert_eq!(parse("origins", json!({"id": "wv_1"})).unwrap(), AutoOp::Origins { id: "wv_1".into() });
+        assert_eq!(parse("stored", json!({"id": "wv_1"})).unwrap(), AutoOp::Stored { id: "wv_1".into() });
         assert!(AutoOp::parse("origins", &json!({})).unwrap().is_err());
         assert_eq!(parse("anchor", json!({"id": "wv_1", "arm": true})).unwrap(), AutoOp::Anchor { id: "wv_1".into(), args: json!({"arm": true}) });
         assert_eq!(code(parse("anchor", json!({"id": "wv_1"}))), "bad_args");
@@ -1813,6 +1823,7 @@ mod tests {
         assert_eq!(code(parse("overlay", json!({"id": "w", "grab": 1}))), "bad_args");
         assert_eq!(code(parse("overlay", json!({"id": "w", "hint": []}))), "bad_args");
         assert_eq!(hooks_grab_event(), format!("{}:grab", hooks_attach_event()));
+        assert_eq!(hooks_mark_event(), format!("{}:mark", hooks_attach_event()));
         assert!(PAGE_HOOKS_JS.contains("ATTACH + ':grab'"), "the hooks listen for the same name");
         assert_eq!(parse("setStorePolicy", json!({"store": "agent", "thirdPartyCookies": "allow"})).unwrap(), AutoOp::SetStorePolicy { store: Store::Agent, policy: CookiePolicy::Allow });
         assert_eq!(code(parse("setStorePolicy", json!({"store": "private", "thirdPartyCookies": "allow"}))), "bad_args");

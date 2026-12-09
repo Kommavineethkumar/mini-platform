@@ -196,7 +196,9 @@ function NeedsYou({ state, preview }: { state: WState; preview?: boolean }) {
     {count > 0 && <div class="wv-main dash-scroll" ref={inboxScroller}><ul class="list ny" role="list">
       {requests.map((r, i) => <li class={`li ny-i${selected === i ? " inbox-selected" : ""}`} key={r.id} onClick={() => setSelected(i)}>
         <span class="li-dot" style={{ background: r.risk === "high" ? "var(--danger)" : "var(--agent)" }} aria-hidden="true" />
-        <span class="li-tx"><span class="li-t wrap">{r.summary}</span><span class="li-s">{[r.actorName, r.kind.replace("_", " "), ago(r.createdAt)].filter(Boolean).join(" · ")}</span></span>
+        <span class="li-tx"><span class="li-t wrap">{r.summary}</span><span class="li-s">{[r.actorName, r.kind.replace("_", " "), ago(r.createdAt)].filter(Boolean).join(" · ")}{r.agentId && <>
+          <span aria-hidden="true"> · </span><span class="ny-agent" data-outside={r.agentId.outside ? "" : undefined} title={r.agentId.text}><span class="sr-only">. Agent ID: </span>{r.agentId.short}</span>
+        </>}</span></span>
         {r.risk !== "low" && <Pill kind={r.risk === "high" ? "danger" : "warn"}>{r.risk} risk</Pill>}
         <span class="ny-btns">{needsYouOffers(r.risk, inline.on).map((o) => (
           <Button key={o} size="sm" kind={o === "deny" ? "danger" : o === "once" ? "primary" : undefined} label={`${NEEDS_YOU_LABEL[o]}: ${r.summary}`}

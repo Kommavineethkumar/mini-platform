@@ -1,0 +1,161 @@
+// @vitest-environment happy-dom
+// Kin in the Reader: a PDF opened from a Browser download (the `open.file` intent the Browser sends, its sender stamped by
+// the host as `from`) carries `opened` from the tab it was downloaded in, once it is pinned (only a pinned PDF is a row).
+// A hand-off without a stamped sender, or a download from a private tab, carries none.
+import type { PdfDocument } from "../src/pdf";
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { App } from "../src/App";
+import { checkEntryKin } from "@mini/types";
+import { WORKSPACE } from "../src/policy";
+import type { PageScrollerHandle, PageScrollerProps } from "../src/view/PageScroller";
+import { synthPdf } from "./synth-pdf";
+
+const fx = vi.hoisted(() => ({
+  listeners: new Map<string, (data: never) => void>(),
+  disk: new Map<string, { bytes: Uint8Array; mtime: number }>(),
+  toasts: [] as string[],
+  handled: [] as string[],
+  calls: [] as { id: string; input: unknown }[],
+}));
+const kvHost = vi.hoisted(() => {
+  const data = new Map<string, unknown>();
+  return {
+    data,
+    get: vi.fn(async (k: string, ws?: string) => data.get(`${ws}|${k}`)),
+    set: vi.fn(async (k: string, v: unknown, ws?: string) => { data.set(`${ws}|${k}`, structuredClone(v)); }),
+  };
+});
+const sidebar = vi.hoisted(() => ({
+  handlers: new Map<string, (args: { id: string; action?: string }) => unknown>(),
+  set: vi.fn(async (_entries: unknown[]) => 0),
+}));
+const stub = vi.hoisted(() => ({
+  at: { page: 1, y: 0 } as { page: number; y: number; x?: number },
+  props: null as PageScrollerProps | null,
+  scrollToPage: vi.fn(),
+}));
+vi.mock("@mini/sdk", () => {
+  const strip = (p: string) => p.replace(/^\$\{workspace\}\//, "");
+  return {
+    mini: {
+      context: { workspace: "ws-a" }, theme: "light", view: { params: {}, slot: "full-page" },
+      on: (name: string, cb: (data: never) => void) => { fx.listeners.set(name, cb); return () => { fx.listeners.delete(name); }; },
+      handle: (id: string) => { fx.handled.push(id); return () => {}; },
+      ui: { setTitle: () => {}, toast: (t: string) => { fx.toasts.push(t); } },
+      intents: { initial: () => null },
+      typed: () => ({ call: async (id: string, input: unknown) => {
+        fx.calls.push({ id, input });
+        return id === "reader.library.list.v1" ? { documents: [] } : id === "reader.prefs.get.v1" ? { prefs: {} } : {};
+      } }),
+      fs: {
+        stat: async (p: string) => {
+          const f = fx.disk.get(strip(p));
+          if (!f) throw Object.assign(new Error("not found"), { code: "not_found" });
+          return { kind: "file", size: f.bytes.byteLength, mtime: f.mtime };
+        },
+        read: async (p: string) => {
+          const f = fx.disk.get(strip(p));
+          if (!f) throw Object.assign(new Error("not found"), { code: "not_found" });
+          return Buffer.from(f.bytes).toString("base64");
+        },
+      },
+      kv: kvHost,
+      sidebar: { set: sidebar.set, on: (cmd: string, fn: (args: { id: string; action?: string }) => unknown) => { sidebar.handlers.set(cmd, fn); return () => { sidebar.handlers.delete(cmd); }; } },
+    },
+  };
+});
+vi.mock("../src/view/PageScroller", async () => {
+  const { useLayoutEffect } = await import("preact/hooks");
+  return {
+    PageScroller: (props: PageScrollerProps) => {
+      stub.props = props;
+      useLayoutEffect(() => {
+        const h: PageScrollerHandle = { scrollToPage: stub.scrollToPage, showMark: () => {}, where: () => ({ ...stub.at }) };
+        props.handle(h);
+        return () => props.handle(null);
+      }, []);
+      return <div class="pages" />;
+    },
+  };
+});
+vi.mock("../src/pdf", async (load) => {
+  const actual = await load<typeof import("../src/pdf")>();
+  const [{ pathToFileURL }, { resolve }, vendor] = await Promise.all([import("node:url"), import("node:path"), import("../vendor/pdfjs/pdf.min.mjs")]);
+  const pdf = vendor as unknown as { getDocument(o: Record<string, unknown>): { promise: Promise<PdfDocument> }; GlobalWorkerOptions: { workerSrc: string } };
+  pdf.GlobalWorkerOptions.workerSrc = pathToFileURL(resolve(import.meta.dirname, "../vendor/pdfjs/pdf.worker.min.mjs")).href;
+  return { ...actual, openPdf: (bytes: Uint8Array) => pdf.getDocument({ data: bytes.slice(), isEvalSupported: false, useSystemFonts: false, verbosity: 0, useWorkerFetch: false, disableFontFace: true }).promise };
+});
+
+const QUEUES = "Durable queues keep every audit write until the batch is flushed to the store, even across a restart.";
+const page = (n: number) => ({ lines: [`Section ${n} of the paper, with words of its own for page ${n}.`] });
+const PAPER = [page(1), page(2), { lines: [QUEUES] }, page(4), page(5)];
+
+const host = document.createElement("div");
+const must = <T,>(x: T | null | undefined): T => { if (x == null) throw new Error("expected a value"); return x; };
+const flush = async () => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 10)); }); };
+const lastRows = () => must(sidebar.set.mock.calls.at(-1))[0] as { id: string; title: string; subtitle?: string; actions: { id: string }[] }[];
+async function open(path: string) {
+  await act(async () => { must(fx.listeners.get("command"))({ name: "view.params", args: { path } } as never); });
+  await vi.waitFor(() => expect(host.querySelector(".reader")?.getAttribute("data-status")).toBe("ready"), { timeout: 10_000 });
+  await flush();
+}
+const more = async () => { await act(async () => { must(host.querySelector<HTMLButtonElement>('button[aria-label="More"]')).click(); }); };
+const item = (text: string) => [...host.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent?.includes(text));
+async function press(text: string) {
+  if (!item(text)) await more();
+  await act(async () => { must(item(text)).click(); });
+  await flush();
+}
+
+beforeAll(async () => {
+  const { openPdf } = await import("../src/pdf");
+  await (await openPdf(synthPdf([{ lines: ["Warm-up."] }]))).destroy();
+}, 30_000);
+beforeEach(async () => {
+  kvHost.data.clear(); sidebar.handlers.clear(); sidebar.set.mockClear(); stub.scrollToPage.mockClear();
+  fx.toasts.length = 0; fx.disk.clear(); stub.at = { page: 1, y: 0 };
+  fx.disk.set("papers/paper.pdf", { bytes: synthPdf(PAPER), mtime: 1000 });
+  fx.disk.set("other.pdf", { bytes: synthPdf(2), mtime: 1000 });
+  document.body.append(host);
+  await act(async () => { render(<App />, host); });
+  await flush();
+});
+afterEach(async () => { await act(async () => { render(null, host); }); host.remove(); fx.listeners.clear(); });
+
+const BROWSER = "dev.mini.browser";
+/** What the Browser's "Open in Reader" sends for a download from tab t7 (`downloadOpenData`, tested in the Browser). */
+const fromTab = { path: `${WORKSPACE}/papers/paper.pdf`, mime: "application/pdf", kinFrom: "t7" };
+const fromPrivateTab = { path: `${WORKSPACE}/papers/paper.pdf`, mime: "application/pdf" };
+/** The intent as the host hands it to the Reader's view (`{intent, data, from}`, crates/mini-host/src/intents.rs). */
+async function delivered(data: unknown, from?: string) {
+  await act(async () => { must(fx.listeners.get("intent"))({ intent: "open.file", data, ...(from ? { from } : {}) } as never); });
+  await vi.waitFor(() => expect(host.querySelector(".reader")?.getAttribute("data-status")).toBe("ready"), { timeout: 10_000 });
+  await flush();
+}
+const rowFrom = () => (lastRows()[0] as { from?: unknown }).from;
+
+it("a pinned PDF opened from a Browser download carries opened from its tab, and the host's check keeps it", async () => {
+  await delivered(fromTab, BROWSER);
+  expect(sidebar.set).not.toHaveBeenCalled(); // not pinned: no row, so nothing new shows
+  await press("Pin to the sidebar");
+  const row = lastRows()[0] as { id: string; from?: unknown };
+  expect(row).toMatchObject({ id: "papers/paper.pdf", from: [{ rel: "opened", id: "t7", appId: BROWSER }] });
+  expect(checkEntryKin(row)).toEqual({ ok: true, from: [{ rel: "opened", id: "t7", appId: BROWSER }] });
+});
+
+it("an already pinned PDF republishes when it is opened from a download", async () => {
+  await open("papers/paper.pdf");
+  await press("Pin to the sidebar");
+  expect(rowFrom()).toBeUndefined();
+  await delivered(fromTab, BROWSER);
+  await vi.waitFor(() => expect(rowFrom()).toEqual([{ rel: "opened", id: "t7", appId: BROWSER }]));
+});
+
+it("carries nothing without a stamped sender, or for a download from a private tab", async () => {
+  await delivered(fromTab); // no `from`: whose row t7 is is unknown
+  await delivered(fromPrivateTab, BROWSER);
+  await press("Pin to the sidebar");
+  expect(rowFrom()).toBeUndefined();
+});

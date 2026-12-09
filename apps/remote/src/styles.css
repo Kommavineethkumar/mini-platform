@@ -238,6 +238,9 @@ textarea { resize: vertical; min-height: 64px; }
 .req-cell dd { margin: 0; overflow-wrap: anywhere; }
 .req-cell.unknown dd { color: var(--warn-ink); }
 .req-note { margin: 0; font-size: var(--fs-sm); color: var(--warn-ink); }
+/* Agent IDs (Labs): who an MCP call signs in as, quietly under the cells. Information only. */
+.req-agent-id { margin: 0; font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
+.req-agent-id[data-outside] { color: var(--warn-ink); }
 .req-hidden { margin: 0; font-size: var(--fs-sm); }
 .req-answer { display: flex; flex-direction: column; gap: var(--sp-2); }
 .req-text { display: flex; gap: var(--sp-15); }

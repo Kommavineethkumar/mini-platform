@@ -16,11 +16,13 @@ import { statusView, wireStatus, type ShownStatus } from "../state/status";
 import { appCommand } from "./appCommand";
 import { TopbarActions } from "./TopbarActions";
 import { TopbarInbox } from "./Inbox";
+import { OfflineChip } from "./OfflineChip";
 import { BandLeft, BandRight, useBandFit, useBandRooms } from "./BrowserBand";
 import { bandHidesLayouts, bandView, wireToolbar } from "../state/toolbar";
 import { strip as topbarStrip } from "../state/topbarActions";
 import { TopbarWidgets } from "./TopbarWidgets";
 import { RelayIndicator } from "./RelayIndicator";
+import { RecdoPill } from "./Recdo";
 import { lockedNow, presenting, setPresenting } from "../state/audience";
 import { labGlance } from "../state/labSignals";
 import { GlanceChip } from "./GlanceSafe";
@@ -283,6 +285,7 @@ export function TopBand() {
       {bv && <BandRight key={bv.itemId} view={bv} fit={bandFit} hidden={voiceUp} pane={solo && solo.id === bv.itemId ? solo : null} />}
       {solo && !bv && <PaneBandActions item={solo} />}
       {connection.value === "reconnecting" && <span class="conn" role="status">Reconnecting…</span>}
+      <OfflineChip />
       {!(bv && stripApp === bv.appId) && <TopbarActions />}
       {focusMode && (
         <button type="button" class="tb-mode nodrag" onClick={() => setLayoutMode("shell")} aria-label={`${modeInfo(lm).label} mode. Show the workspace`} title={`Show the workspace (${formatShortcut("Mod+K")} for anything else)`}>
@@ -292,6 +295,8 @@ export function TopBand() {
       {!focusMode && <TopbarWidgets visible={windowVisible && !covered && !voiceUp} />}
       <TopbarInbox />
       {!relayIdle && <RelayIndicator load={relay} />}
+      {/* Recipes by doing (labs.recdo): the recording pill, here because no page ever covers the top bar. */}
+      <RecdoPill />
       {collab && (
         <span class="tb-collab nodrag">
           <CollabStatusPill scope={collab.scope} peers={collab.report.peers} status={collab.report.status} compact={winW.value < 1100} personalCopy={collab.personalCopy}

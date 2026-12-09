@@ -667,7 +667,10 @@ export const api = {
   /** Agent IDs (Labs): the issuer, the documents to publish and the recent grants. */
   agentIds: () => req<AgentIdsStatus>("GET", "/api/v1/mcp/agent-ids"),
   setAgentIdsIssuer: (issuer: string | null) => req<AgentIdsStatus>("PUT", "/api/v1/mcp/agent-ids", { issuer }),
-  rotateAgentIdsKey: () => req<AgentIdsStatus>("POST", "/api/v1/mcp/agent-ids/rotate", {}),
+  /** Rotate the Agent IDs key; `leaked` stops publishing the old key at once instead of after the grace period. */
+  rotateAgentIdsKey: (leaked = false) => req<AgentIdsStatus>("POST", "/api/v1/mcp/agent-ids/rotate", leaked ? { leaked: true } : {}),
+  /** Make the next Agent IDs key ahead of a rotation (published now, signs after the next planned rotation). */
+  prepareNextAgentIdsKey: () => req<AgentIdsStatus>("POST", "/api/v1/mcp/agent-ids/next", {}),
   mcpPut: (name: string, body: Record<string, unknown>) => req<McpServer>("PUT", `/api/v1/mcp/servers/${encodeURIComponent(name)}`, body),
   mcpDelete: (name: string) => req("DELETE", `/api/v1/mcp/servers/${encodeURIComponent(name)}`),
   mcpAction: (name: string, action: "start" | "stop" | "enable" | "disable") => req<McpServer>("POST", `/api/v1/mcp/servers/${encodeURIComponent(name)}/${action}`),

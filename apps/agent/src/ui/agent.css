@@ -62,6 +62,9 @@ body { background: var(--ground); overflow: hidden; }
 .req.mini-approval { display: grid; align-items: stretch; }
 /* A request in the thread (TRUST-SPEC 5.11): the compact card, then what it would change (diff, stained values, preview). */
 .req-thread { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
+/* Agent IDs (Labs): who an MCP call signs in as, on its own line above the card's note. Information only. */
+.req-agent-id { display: block; overflow-wrap: anywhere; }
+.req-agent-id[data-outside] { color: var(--warn-ink); }
 
 .chips { display: flex; gap: var(--sp-15); flex-wrap: wrap; }
 a.chip { text-decoration: none; }

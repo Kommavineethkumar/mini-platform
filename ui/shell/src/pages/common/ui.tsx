@@ -9,6 +9,8 @@ import { failureNote, horizonWords, reconnectDelay, UNDO_HORIZON_MS, type FixPar
 import { canKeep, dropKept, readKept, saveKept, type FixKeep } from "./fixKeep";
 import { clock } from "./format";
 import { fixAction, kindFailure, plainEnough } from "./kindFailures";
+import { readDenial } from "./denial";
+import { DenialCard } from "./DenialCard";
 import { fallbackIcon, iconSource, svgDataUrl } from "./svg";
 import "./pages.css";
 
@@ -393,6 +395,20 @@ export function ErrorState({ error, cause, onRetry, title = "Mini cannot load th
   const retryIn = limit !== undefined && note?.retries
     ? <span class="mini-retry-in" aria-live="off">{left !== undefined ? `Mini will try again in ${left} ${left === 1 ? "second" : "seconds"}.` : "Mini is trying again."}</span>
     : undefined;
+  // Pre-mended, STA-07: an action a rule blocked, or a request declined or left to expire, names the rule (opening it in the
+  // Trust ledger) or offers Ask again (the caller's own retry). Before Kind failures, whose words for these are generic.
+  const denial = labPremended.value && !fix ? readDenial(cause ?? error) ?? (cause !== undefined ? readDenial(error) : undefined) : undefined;
+  if (denial) {
+    const open = fixAction({ id: "settings", label: "", section: "agent", row: "trust" });
+    return (
+      <div class="mini-error-state" style={{ display: "flex", justifyContent: "center", padding: "var(--sp-6) var(--sp-4)" }}>
+        <div style={{ width: "100%", maxWidth: 520 }}>
+          <DenialCard denial={denial} title={title} onRetry={onRetry}
+            onOpen={open ? (line) => fixAction({ id: "settings", label: "", section: "agent", row: "trust", ...(line ? { line } : {}) })?.run() : undefined} />
+        </div>
+      </div>
+    );
+  }
   if (kind && !fix) {
     const f = kindFailure(cause ?? error, { canRetry: !!onRetry, autoRetry: !!note?.retries });
     const retry = onRetry && (note?.retries

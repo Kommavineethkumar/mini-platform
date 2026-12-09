@@ -16,6 +16,8 @@ export interface AgentIdsStatus {
   graceSeconds?: number;
   /** The retired key while it is still published. */
   previous?: AgentIdsPreviousKey;
+  /** A key made ahead of the next rotation: published now, signs after the next planned rotation. */
+  next?: AgentIdsNextKey;
   jwks?: unknown;
   discovery?: unknown;
   discoveryUrl?: string;
@@ -23,21 +25,40 @@ export interface AgentIdsStatus {
 }
 
 export interface AgentIdsPreviousKey { kid: string; retiredAt: number; until: number }
+export interface AgentIdsNextKey { kid: string; preparedAt: number }
 
 /** When a key retired at `now` would drop out of the published keys (the host's grace period, 24 hours if unsaid). */
 export const rotationUntil = (now: number, graceSeconds?: number): number => now + (graceSeconds ?? 24 * 60 * 60) * 1000;
 
-/** What the rotate confirmation says: the old key stays published until `until`, and the person must republish. */
-export function rotateConfirmText(until: string, jwksUrl?: string): string {
+/**
+ * What the rotate confirmation says. Planned: the old key stays published until `until`; with a key published ahead,
+ * that key signs and servers that read the keys since already have it. Leaked: the old key leaves the public keys now,
+ * the key published ahead is thrown away too, and servers refuse every ID until they read the republished keys.
+ */
+export function rotateConfirmText(until: string, jwksUrl?: string, opts: { leaked?: boolean; nextKid?: string } = {}): string {
   const where = jwksUrl ? ` at ${jwksUrl}` : " where you host them";
+  if (opts.leaked) {
+    const thrown = opts.nextKid ? ` The key published ahead (${opts.nextKid}) is thrown away too, since it was kept in the same place.` : "";
+    return `The current key stops signing and leaves the public keys at once, with no grace period.${thrown} Copy the public keys again and republish them${where} now: until servers read them, they refuse every new ID.`;
+  }
+  if (opts.nextKid) {
+    return `The key published ahead (${opts.nextKid}) signs from now on, so servers that read the public keys since then already have it. The current key stops signing at once; its public half stays in the public keys until ${until}, then drops out. Copy the public keys again and republish them${where}.`;
+  }
   return `The current key stops signing at once. Its public half stays in the public keys until ${until}, then drops out. Copy the public keys again and republish them${where}, or servers will refuse the new IDs.`;
 }
 
-/** The line under "Signing key": the current key id, and the retired one while it is still published. */
-export function keyLine(kid: string | undefined, previous: AgentIdsPreviousKey | undefined, now: number, fmt: (ms: number) => string): string {
+/** What Publish next key's toast says: the next key is in the public keys now, to republish ahead of the rotation. */
+export function nextKeyText(kid: string, jwksUrl?: string): string {
+  const where = jwksUrl ? ` at ${jwksUrl}` : " where you host them";
+  return `Key ${kid} is in the public keys now and signs after the next rotation. Copy the public keys and republish them${where}.`;
+}
+
+/** The line under "Signing key": the current key id, a key published ahead, and the retired one while still published. */
+export function keyLine(kid: string | undefined, previous: AgentIdsPreviousKey | undefined, now: number, fmt: (ms: number) => string, next?: AgentIdsNextKey): string {
   const cur = kid ? `Key ${kid} signs every ID.` : "Mini makes a key the first time it signs an ID.";
-  if (!previous || previous.until <= now) return cur;
-  return `${cur} The old key ${previous.kid} stays published until ${fmt(previous.until)}.`;
+  const ahead = kid && next ? ` Key ${next.kid} is published ahead and signs after the next rotation.` : "";
+  if (!previous || previous.until <= now) return cur + ahead;
+  return `${cur}${ahead} The old key ${previous.kid} stays published until ${fmt(previous.until)}.`;
 }
 
 /** The issuer address rule the host applies: https, a host, no credentials, query, fragment or trailing slash. */

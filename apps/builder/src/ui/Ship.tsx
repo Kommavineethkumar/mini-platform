@@ -7,6 +7,7 @@ import type { Draft, Issue } from "../core/types";
 import { base64, installPackage } from "../core/package";
 import { CopyButton } from "./CopyButton";
 import { FirstLookEditor } from "./FirstLook";
+import { badFolder as isBadFolder, cleanFolder, writeAppFolder } from "../core/exportFolder";
 
 /** Where the folder can be written. `ready`: host.fs works; the others say why a download is offered instead. */
 export type FsState = "probing" | "ready" | "denied" | "no-folder" | "standalone";
@@ -50,8 +51,8 @@ export function Ship({ draft, settled = draft, issues, fs, fsState, set }: { dra
   const ok = canExport(issues);
   const total = totalBytes(files);
   const writable = fsState === "ready" && !!fs;
-  const clean = folder.trim().replace(/^\/+|\/+$/g, "");
-  const badFolder = !clean || clean.split("/").some((s) => s === ".." || s === "." || !s);
+  const clean = cleanFolder(folder);
+  const badFolder = isBadFolder(clean);
 
   const write = async () => {
     if (!fs || badFolder) return;
@@ -59,12 +60,9 @@ export function Ship({ draft, settled = draft, issues, fs, fsState, set }: { dra
     if (!valid) return;
     setBusy(true); setError(null);
     try {
-      // The host answers a missing path with { exists: false } (it does not reject), so a resolved stat alone proves nothing.
-      const exists = await fs.stat(`${clean}/manifest.json`).then((st) => st?.exists !== false, () => false);
-      if (exists && !replace) { setReplace(true); setBusy(false); return; }
-      await fs.mkdir(clean, { recursive: true });
-      for (const [path, text] of Object.entries(out)) await fs.write(`${clean}/${path}`, text, { createDirs: true });
-      setDone({ n: Object.keys(out).length, folder: clean }); setReplace(false);
+      const r = await writeAppFolder(fs, clean, out, replace);
+      if (r.status === "exists") { setReplace(true); setBusy(false); return; }
+      setDone({ n: r.n, folder: r.folder }); setReplace(false);
     } catch (e) { setError((e as Error).message || "Could not write the files."); }
     setBusy(false);
   };

@@ -29,6 +29,7 @@ import { AnnotateLayer } from "./AnnotateLayer";
 import { boardPicture } from "./boardPicture";
 import { COLLAB_LIMITS } from "@mini/types";
 import { boardOf as copyBoardOf, makeCanvasDuplicate, type DuplicateDeps } from "./duplicate";
+import { placeSeams, seamShape } from "./seams";
 import { type BoardRef, type Places, type PlaceState, loadPlaces, pinnable, placeStateOf, resolveSpot, savePlaces, sidebarEntries, spotAt, spotNote, withPin, withoutPin, withoutSpot } from "./place";
 
 const collabApi = (): MiniCollab | undefined => (mini as { collab?: MiniCollab }).collab;
@@ -127,6 +128,9 @@ export function App() {
   const [composeRequest, setComposeRequest] = useState(0);
   // a mention opened from the shell's inbox while the canvas is already open asks for the chat again
   useEffect(() => mini.on("command", (c) => { if (wantsChat((c as { args?: unknown }).args)) setChatOpen(true); }), []);
+  /** Living seams (labs): what "Go to where it came from" does here (set each render below, once the board helpers exist). */
+  const seamActs = useRef<(params: unknown) => Promise<void>>(async () => {});
+  useEffect(() => mini.on("command", (c) => { if (c.name === "view.params") void seamActs.current((c as { args?: unknown }).args); }), []);
   const [historyLen, setHistoryLen] = useState({ undo: 0, redo: 0 });
   // Comments to the Agent (Labs): the Canvas's own `labsAnnotate` setting, followed live; off, nothing of it shows.
   const [annotateOn, setAnnotateOn] = useState(() => { try { return annotateLab(mini.settings); } catch { return false; /* not hosted yet */ } });
@@ -871,6 +875,32 @@ export function App() {
     return { done: false };
   };
   placeActs.current = { refreshPlaces, openPlace, placeAction, publishPlaces, stateOf };
+
+  // ------------------------------------------------------------------ living seams (seams.ts, labs)
+  // A copy or drag from the words of a shape being edited, or with the board in focus and a shape selected, names that shape
+  // (and the copy board, if this is one), ids only. "Go to where it came from" hands it back: the shape is selected and
+  // brought into view at the zoom the person has. Presence only, never an entry, so it never edits the board; it never
+  // switches boards, and a drag or resize under way is left alone.
+  useEffect(() => placeSeams(() => {
+    const m = mode.current;
+    if (m.kind === "editingText") return { board: copyBoard, shape: m.id };
+    const stage = stageRef.current, focused = document.activeElement;
+    const first = selRef.current[0];
+    return first && stage && focused && stage.contains(focused) ? { board: copyBoard, shape: first } : null;
+  }), [copyBoard]);
+  seamActs.current = async (params: unknown) => {
+    const want = seamShape(params, copyBoard);
+    if (!want) return;
+    if (want === "elsewhere") { tell("That came from another board, not the one open here."); return; }
+    const r = await boardReady();
+    if (!r || roomRef.current !== r || (mode.current.kind !== "idle" && mode.current.kind !== "editingText")) return;
+    const b = store.current.doc.has(want) ? boundsNow(want) : null;
+    if (!b) { tell("That shape is no longer on the board."); return; }
+    const { w, h } = stageSize(), zoom = vpRef.current.zoom;
+    setSelection([want]);
+    setViewport({ zoom, x: b.x + b.w / 2 - w / 2 / zoom, y: b.y + b.h / 2 - h / 2 / zoom }, true);
+    canvasRef.current?.focus();
+  };
 
   const draftNextVersion = (frame: ShapeId) => {
     const brief = versionBrief(store.current.doc, store.current.tree, frame, views);

@@ -108,6 +108,8 @@ export function App() {
     setDiskReview(null);
   }, []);
   const [checkpointOpen, setCheckpointOpen] = useState(initial?.checkpoints === true);
+  const creatingCheckpoint = useRef(false);
+  const [checkpointCreating, setCheckpointCreating] = useState(false);
   const [checkpointRows, setCheckpointRows] = useState<Checkpoint[]>([]);
   const [diffText, setDiffText] = useState("");
   const [inspectId, setInspectId] = useState<string>(CURRENT_ID);
@@ -118,7 +120,12 @@ export function App() {
   const [isNarrowWidth, setIsNarrowWidth] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
   const [pendingNav, setPendingNav] = useState<(() => void) | null>(null);
-  const [nameDialog, setNameDialog] = useState<{ mode: NameMode; target: string; workspace?: string } | null>(null);
+  const [nameDialog, showNameDialog] = useState<{ mode: NameMode; target: string; workspace?: string } | null>(null);
+  const activeNameDialog = useRef<typeof nameDialog>(null);
+  const setNameDialog = (next: typeof nameDialog) => {
+    activeNameDialog.current = next;
+    showNameDialog(next);
+  };
   const [nameValue, setNameValue] = useState("");
   const [namePending, setNamePending] = useState(false);
   const submittingName = useRef(false);
@@ -166,7 +173,7 @@ export function App() {
       setPreview(value.preview); setOpenedRevision(value.revision); setDraft(rawText(value.preview) ?? "");
     } catch (e) { if (request === previewRequest.current) { setPreview(null); setError(explain(e)); } }
   }, [guard, closeDiskReview]);
-  const loadCheckpointList = useCallback(async (filePath?: string) => {
+  const loadCheckpointList = useCallback(async (filePath?: string, relevant: () => boolean = () => true) => {
     const request = ++checkpointListRequest.current;
     diffRequest.current++;
     restoreComparison.current = null;
@@ -175,9 +182,9 @@ export function App() {
     setInspectId(CURRENT_ID);
     try {
       const result = await api.checkpoints(filePath);
-      if (request === checkpointListRequest.current) setCheckpointRows(result.checkpoints);
+      if (request === checkpointListRequest.current && relevant()) setCheckpointRows(result.checkpoints);
     } catch (e) {
-      if (request === checkpointListRequest.current) setError(explain(e));
+      if (request === checkpointListRequest.current && relevant()) setError(explain(e));
     }
   }, []);
   const closeCheckpoints = () => {
@@ -267,9 +274,21 @@ export function App() {
   };
   const goBack = () => { const next = parent(path); setQuery(""); setSearchResult(undefined); void loadFolder(next); };
   const createCheckpoint = async () => {
+    if (creatingCheckpoint.current) return;
     if (!selection) { setError("Select a file before creating a checkpoint."); return; }
-    try { await api.createCheckpoint(selection, "Manual checkpoint"); await loadCheckpointList(selection); setCheckpointOpen(true); }
-    catch (e) { setError(explain(e)); }
+    const file = selection, workspace = mini.context?.workspace, view = previewRequest.current;
+    const current = () => view === previewRequest.current && workspace === mini.context?.workspace;
+    const beforeList = checkpointListRequest.current;
+    creatingCheckpoint.current = true;
+    setCheckpointCreating(true);
+    try {
+      await api.createCheckpoint(file, "Manual checkpoint");
+      if (!current() || beforeList !== checkpointListRequest.current) return;
+      const refreshed = checkpointListRequest.current + 1;
+      await loadCheckpointList(file, current);
+      if (current() && refreshed === checkpointListRequest.current) setCheckpointOpen(true);
+    } catch (e) { if (current() && beforeList === checkpointListRequest.current) setError(explain(e)); }
+    finally { creatingCheckpoint.current = false; setCheckpointCreating(false); }
   };
   checkpointAction.current = createCheckpoint;
   const cancelEdit = () => { if (dirtyRef.current) setPendingNav(() => () => {}); else { setEdit(false); setDraft(rawText(preview) ?? ""); } };
@@ -285,12 +304,12 @@ export function App() {
   };
   const closeNameDialog = () => { if (!submittingName.current) setNameDialog(null); };
   const submitName = async () => {
-    if (!nameDialog || submittingName.current) return;
+    if (!nameDialog || activeNameDialog.current !== nameDialog || submittingName.current) return;
     submittingName.current = true;
     setNamePending(true);
     setNameError("");
     try {
-      const name = requireLeafName(nameValue);
+      const name = requireLeafName(nameRef.current?.value ?? nameValue);
       if (nameDialog.mode === "create") {
         const folder = nameDialog.target;
         const originalFolder = folderRequest.current, originalPreview = previewRequest.current;
@@ -477,7 +496,7 @@ export function App() {
 
   const shell = inShell();
   const rootSwitch = <div class="root-switch"><Icon name="folder" size={14} /><Select popup ariaLabel="Workspace folder" value={bookmarks.includes(path) ? path : ""} onChange={(next) => { void loadFolder(next); }} options={[{ value: "", label: "Active workspace" }, ...bookmarks.map((b) => ({ value: b, label: b || "Workspace root" }))]} /></div>;
-  const folderActions = <><IconButton icon="plus" label="New file" onClick={() => guard(() => openNameDialog("create", path))} />{selection && <IconButton icon="edit" label="Rename file" onClick={() => openNameDialog("rename", selection)} />}{path && <IconButton icon="folder" label="Rename folder" onClick={() => openNameDialog("rename", path)} />}{selection && <IconButton icon="history" label="Create checkpoint" onClick={() => void createCheckpoint()} />}<IconButton icon="clock" label="Open checkpoints" onClick={openCheckpoints} /><IconButton icon="star" label={bookmarks.includes(path) ? "Remove folder bookmark" : "Bookmark this folder"} active={bookmarks.includes(path)} disabled={bookmarkPending} onClick={() => void toggleBookmark()} /></>;
+  const folderActions = <><IconButton icon="plus" label="New file" onClick={() => guard(() => openNameDialog("create", path))} />{selection && <IconButton icon="edit" label="Rename file" onClick={() => openNameDialog("rename", selection)} />}{path && <IconButton icon="folder" label="Rename folder" onClick={() => openNameDialog("rename", path)} />}{selection && <IconButton icon="history" label="Create checkpoint" disabled={checkpointCreating} onClick={() => void createCheckpoint()} />}<IconButton icon="clock" label="Open checkpoints" onClick={openCheckpoints} /><IconButton icon="star" label={bookmarks.includes(path) ? "Remove folder bookmark" : "Bookmark this folder"} active={bookmarks.includes(path)} disabled={bookmarkPending} onClick={() => void toggleBookmark()} /></>;
   const crumbs = <><IconButton icon="left" label="Go to parent folder" onClick={goBack} disabled={!path} /><nav aria-label="Breadcrumbs"> <button onClick={() => void loadFolder("")}>Workspace</button>{path.split("/").filter(Boolean).map((part, index, all) => { const to = all.slice(0, index + 1).join("/"); return <span key={to} class="crumb"><span aria-hidden="true">/</span><button onClick={() => void loadFolder(to)}>{part}</button></span>; })}</nav></>;
   const count = <span class="location-count">{shown.length} items</span>;
   return <main class={`files${narrow ? " narrow" : ""}${shell ? " in-shell" : ""}`} ref={rootRef}>
@@ -518,7 +537,7 @@ export function App() {
     </Dialog>}
     {pendingNav && <Dialog title="Discard unsaved changes?" sub="You have edits that are not saved. Leaving now loses them." onClose={() => setPendingNav(null)} footer={<><Button onClick={() => setPendingNav(null)}>Keep editing</Button><Button kind="danger" onClick={discardAndGo}>Discard changes</Button></>} />}
     {nameDialog && <Dialog title={nameDialog.mode === "copy" ? "Save a copy" : nameDialog.mode === "create" ? "New file" : `Rename ${nameDialog.target.split("/").at(-1)}`} sub={nameDialog.mode === "copy" ? "Create a separate file in the same folder. Your current edit stays open." : nameDialog.mode === "create" ? `Created in ${nameDialog.target || "the workspace root"}.` : "Enter a new name; it stays in the same folder."} onClose={closeNameDialog} footer={<><Button disabled={namePending} onClick={closeNameDialog}>Cancel</Button><Button kind="primary" disabled={namePending} onClick={() => void submitName()}>{nameDialog.mode === "copy" ? "Create copy" : nameDialog.mode === "create" ? "Create file" : "Rename"}</Button></>}><input class="name-input" aria-label="Name" value={nameValue} ref={nameRef} readOnly={namePending} onInput={(e) => { if (!submittingName.current) { setNameValue(e.currentTarget.value); setNameError(""); } }} onKeyDown={(e) => { if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); if (!e.repeat) void submitName(); } }} />{namePending && <p class="muted" role="status">Waiting for Files to confirm…</p>}{nameError && <div class="error-note" role="alert"><Icon name="warn" size={13} />{nameError}</div>}</Dialog>}
-    {checkpointOpen && <Sheet title="Checkpoints / Rewind" sub={selection ? basename(selection) : "Workspace snapshots"} onClose={closeCheckpoints} footer={selection ? <Button kind="primary" icon="plus" onClick={() => void createCheckpoint()}>Create checkpoint</Button> : undefined}>
+    {checkpointOpen && <Sheet title="Checkpoints / Rewind" sub={selection ? basename(selection) : "Workspace snapshots"} onClose={closeCheckpoints} footer={selection ? <Button kind="primary" icon="plus" disabled={checkpointCreating} onClick={() => void createCheckpoint()}>Create checkpoint</Button> : undefined}>
       {timeline.length > 0 && <div class="rewind-wrap"><RewindScrubber items={timeline} value={inspectId} onChange={(id) => void inspectCheckpoint(id)} onRestore={askRestore} label={selection ? `Checkpoints of ${basename(selection)}` : "Workspace checkpoints"} restoreLabel="Restore" /></div>}
       <div class="checkpoint-list">{checkpointRows.map((cp) => <article key={cp.id} class={`checkpoint-card${inspectId === cp.id ? " inspected" : ""}`}><button class="checkpoint-main" aria-pressed={inspectId === cp.id} onClick={() => void inspectCheckpoint(cp.id)}><Icon name="history"/><span><strong>{cp.label}</strong><small>{cp.path} · {formatBytes(cp.size)} · {new Date(cp.createdAt).toLocaleString()}</small></span></button><Button size="sm" onClick={() => askRestore(cp.id)}>Restore</Button></article>)}{!checkpointRows.length && <div class="empty-list"><span class="empty-icon" aria-hidden="true"><Icon name="history" size={20}/></span><strong>No checkpoints yet</strong><span>Create one before changing a file. Files also checkpoints automatically before writes.</span></div>}</div>
       {diffText && <section class="diff-panel" aria-label="Checkpoint difference"><strong>Checkpoint comparison</strong><pre>{diffText}</pre></section>}

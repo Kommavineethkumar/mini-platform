@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { byAgent, docText, fenceText, grantLine, issuerProblem, keyLine, liveGrants, nextStep, rotateConfirmText, rotationUntil, workspaceChoices, type AgentIdGrant } from "./agentIdsModel";
+import { byAgent, docText, fenceText, grantLine, issuerProblem, keyLine, liveGrants, nextKeyText, nextStep, rotateConfirmText, rotationUntil, workspaceChoices, type AgentIdGrant } from "./agentIdsModel";
 import { bodyOf, draftOfServer, emptyMcpDraft, validateMcp, type McpServer } from "./mcpServersModel";
 
 const g = (over: Partial<AgentIdGrant>): AgentIdGrant => ({ at: 1, jti: "j", sub: "wimse://i/agent/dev.mini.agent", agentId: "dev.mini.agent", nickname: "Mini Agent", server: "tickets", audience: "https://auth.example.com", scope: null, expiresAt: 46, ...over });
@@ -20,6 +20,24 @@ describe("Agent IDs", () => {
     const prev = { kid: "old", retiredAt: 0, until: 100 };
     expect(keyLine("abc", prev, 50, fmt)).toBe("Key abc signs every ID. The old key old stays published until t100.");
     expect(keyLine("abc", prev, 100, fmt)).toBe("Key abc signs every ID.");
+  });
+
+  it("names a key published ahead, and says a leaked rotation takes the old key out at once", () => {
+    const fmt = (ms: number) => `t${ms}`;
+    const next = { kid: "nxt", preparedAt: 5 };
+    expect(keyLine("abc", undefined, 0, fmt, next)).toBe("Key abc signs every ID. Key nxt is published ahead and signs after the next rotation.");
+    expect(keyLine("abc", { kid: "old", retiredAt: 0, until: 100 }, 50, fmt, next)).toBe("Key abc signs every ID. Key nxt is published ahead and signs after the next rotation. The old key old stays published until t100.");
+    expect(keyLine(undefined, undefined, 0, fmt, next)).toBe("Mini makes a key the first time it signs an ID.");
+    const planned = rotateConfirmText("Dec 10", undefined, { nextKid: "nxt" });
+    expect(planned).toContain("The key published ahead (nxt) signs from now on");
+    expect(planned).toContain("until Dec 10");
+    const leaked = rotateConfirmText("Dec 10", "https://ids.example.com/mini/jwks.json", { leaked: true, nextKid: "nxt" });
+    expect(leaked).toContain("leaves the public keys at once, with no grace period");
+    expect(leaked).toContain("(nxt) is thrown away too");
+    expect(leaked).not.toContain("until Dec 10");
+    expect(leaked).toContain("republish them at https://ids.example.com/mini/jwks.json now");
+    expect(rotateConfirmText("Dec 10", undefined, { leaked: true })).not.toContain("thrown away");
+    expect(nextKeyText("nxt")).toBe("Key nxt is in the public keys now and signs after the next rotation. Copy the public keys and republish them where you host them.");
   });
 
   it("checks the issuer address the way the host does", () => {

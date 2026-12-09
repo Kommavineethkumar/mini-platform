@@ -80,6 +80,9 @@ body { overflow: hidden; }
 .term .tab[aria-selected="true"] .tdup { color: var(--ink2); }
 .term .tab:focus-visible, .term .srow:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 
+/* Names the screen for pointing; takes the screen's place in the column. */
+.term .screen-area { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+
 /* Edge-to-edge terminal canvas without outer margin or rounded card inset. */
 .term .screen {
   position: relative;

@@ -59,6 +59,12 @@ it("adopts when the recorded owner has expired", async () => {
   expect(takePage).toHaveBeenCalledWith("a"); expect(openBrowserView).not.toHaveBeenCalled();
 });
 
+it("opens Passing paper's copy: a tab nobody holds, with no page yet, is taken by the pane its params reach", async () => {
+  await handleViewParams({ tabId: "a" });
+  expect(activate).toHaveBeenCalledWith("a"); expect(takePage).toHaveBeenCalledWith("a");
+  expect(openBrowserView).not.toHaveBeenCalled(); expect(openTab).not.toHaveBeenCalled();
+});
+
 it("takes the tab after the shell falls back from a missing target, without re-routing forever", async () => {
   owners.value = { a: { instance: "gone", at: Date.now() } };
   await handleViewParams({ tabId: "a", routedTo: "gone", routedFallback: true });

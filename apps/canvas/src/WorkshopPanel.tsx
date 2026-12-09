@@ -385,7 +385,12 @@ function EarlierDrafts(p: { kv: Kv; workspace: string; scope: string; author: st
   const [result, setResult] = useState<Awaited<ReturnType<typeof loadEarlierDrafts>> | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [readFailed, setReadFailed] = useState(false);
-  const [review, setReview] = useState<{ session: string; draft: Draft } | null>(null);
+  const [review, showReview] = useState<{ session: string; draft: Draft } | null>(null);
+  const activeReview = useRef<typeof review>(null);
+  const setReview = (next: typeof review) => {
+    activeReview.current = next;
+    showReview(next);
+  };
   const [discarding, setDiscarding] = useState(false);
   const discardPending = useRef(false);
   const [refresh, setRefresh] = useState(0);
@@ -399,7 +404,7 @@ function EarlierDrafts(p: { kv: Kv; workspace: string; scope: string; author: st
   }, [page, p.kv, p.workspace, p.scope, p.author, p.session, refresh]);
   const changePage = (next: number | null) => { setReview(null); setResult(null); setProblem(null); setReadFailed(false); setPage(next); };
   const confirmDiscard = async () => {
-    if (!review || discardPending.current || review.session === p.session) return;
+    if (!review || activeReview.current !== review || discardPending.current || review.session === p.session) return;
     discardPending.current = true;
     setDiscarding(true);
     setProblem(null);

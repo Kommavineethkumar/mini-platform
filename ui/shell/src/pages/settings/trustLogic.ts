@@ -386,12 +386,13 @@ export function detailRows(l: TrustLine, now: number): [string, string][] {
 
 /**
  * A line's Agent IDs in words: "3 for tickets in the last 24 hours, the last 5 min ago" (or "None for tickets in the last 24
- * hours"), and the newest few: "agent/dev.mini.agent 5 min ago in local:ws_work; …".
+ * hours"), and the newest few: "agent/dev.mini.agent 5 min ago in local:ws_work; …". On a line over several servers the
+ * count names them ("for tickets and docs") and each ID says which ("… 5 min ago for docs in local:ws_work").
  */
 export function agentIdWords(a: NonNullable<TrustLine["agentIds"]>, now: number): [string, string | undefined] {
   const last = a.lastIssuedAt !== undefined ? `, the last ${agoWords(now - a.lastIssuedAt)}` : "";
   const count = a.count24h > 0 ? `${a.count24h} for ${a.server} in the last 24 hours${last}` : `None for ${a.server} in the last 24 hours${last}`;
-  const recent = (a.recent ?? []).slice(0, 3).map((r) => `${r.agent} ${agoWords(now - r.at)}${r.workspace ? ` in ${r.workspace}` : ""}${r.scope ? ` (${r.scope})` : ""}`);
+  const recent = (a.recent ?? []).slice(0, 3).map((r) => `${r.agent} ${agoWords(now - r.at)}${r.server ? ` for ${r.server}` : ""}${r.workspace ? ` in ${r.workspace}` : ""}${r.scope ? ` (${r.scope})` : ""}`);
   return [count, recent.length ? recent.join("; ") : undefined];
 }
 

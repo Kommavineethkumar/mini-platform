@@ -2,8 +2,9 @@
 // "Copy as call" (Labs: labs.copycall, frontier.html#copy-as-call, BUILD.md row 20): with the lab on, holding ⌥ on a Mac
 // shows each action row's `mini call` line with Copy; ⌥C copies the selected row's line. Values are placeholders from
 // the action's input schema, never what was typed. With the lab off, holding ⌥ changes nothing. "Show calls" in the
-// footer, or ⇧⌘. (Ctrl+Shift+. elsewhere), shows them without a held key until the palette closes; on Windows and Linux a
-// lone Alt is not listened for, since it can open the native menu bar.
+// footer, or ⇧⌘. (Ctrl+Shift+. elsewhere), shows them without a held key until the chord again or Escape (a toggle shared
+// with the top bar and widgets, callView.tsx); on Windows and Linux a lone Alt is not listened for, since it can open the
+// native menu bar.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
@@ -17,6 +18,7 @@ import { platformKind } from "@mini/kit";
 import { SHELL_KEYS } from "@mini/types/shellKeys";
 import { SHOW_CALLS_KEY, ariaShowCalls, copyCallKey, holdShowsCalls, isCopyCallKey, isShowCallsKey } from "./palette/callToggle";
 import { COPY_CALL_ROWS, SHORTCUTS, findShortcuts } from "./Overlays";
+import { callHeld, callsToggled } from "./callView";
 import { PALETTE_COMMANDS } from "./commands";
 import { DEFAULT_KEYS, HYPER_DEFAULTS, canonical, type Os } from "../state/shortcutsModel";
 
@@ -63,6 +65,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => render(null, root)); root.remove();
   labCopyCall.value = false;
+  callsToggled.value = false; callHeld.value = false;
   paletteOpen.value = false;
   vi.unstubAllGlobals(); vi.clearAllMocks();
   delete (navigator as unknown as Record<string, unknown>).platform;
@@ -216,15 +219,32 @@ describe("copy as call: Show calls, no held key", () => {
     expect(must(root.querySelector(".pal-foot"), ".pal-foot").textContent).toContain("⌥C");
   });
 
-  it("stays on for that palette session only", async () => {
+  it("stays on after the palette closes, until the chord again or Escape", async () => {
     setPlatform("Linux x86_64");
     act(() => render(h(Palette, {}), root)); await flush();
     act(() => { must(toggleBtn(), ".pal-call-toggle").click(); }); await flush();
     expect(lines().length).toBe(2);
     act(() => render(null, root)); await flush();
+    // One toggle for the window: the top bar and widgets show calls meanwhile, and the palette does when it opens again.
+    expect(callsToggled.value).toBe(true);
+    act(() => render(h(Palette, {}), root)); await flush();
+    expect(lines().length).toBe(2);
+    expect(must(toggleBtn(), ".pal-call-toggle").getAttribute("aria-pressed")).toBe("true");
+    await chord(input(), { key: "Escape" });
+    expect(callsToggled.value).toBe(false);
     act(() => render(h(Palette, {}), root)); await flush();
     expect(lines()).toEqual([]);
     expect(must(toggleBtn(), ".pal-call-toggle").getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("says when the calls show and hide", async () => {
+    setPlatform("Linux x86_64");
+    act(() => render(h(Palette, {}), root)); await flush();
+    const status = () => must(root.querySelector("[role=status]"), "status").textContent ?? "";
+    await chord(input(), showCallsKey(false));
+    expect(status()).toContain("Showing each action's call line until you press the chord again or Escape.");
+    await chord(input(), showCallsKey(false));
+    expect(status()).toContain("Call lines hidden.");
   });
 
   it("with the switch off there is no toggle and the chord does nothing", async () => {

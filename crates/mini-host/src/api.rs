@@ -106,6 +106,7 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/mcp/servers", get(mcp_list))
         .route("/mcp/agent-ids", get(wag_get).put(wag_put))
         .route("/mcp/agent-ids/rotate", post(wag_rotate))
+        .route("/mcp/agent-ids/next", post(wag_next))
         .route("/mcp/servers/{name}", put(mcp_put).delete(mcp_delete))
         .route("/mcp/servers/{name}/start", post(mcp_start))
         .route("/mcp/servers/{name}/stop", post(mcp_stop))
@@ -1595,10 +1596,19 @@ async fn wag_put(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) ->
     ok(crate::wag::status_json(&s)?)
 }
 
-/// Rotate the issuer key: a new key signs, the old public key stays published for the grace period.
-async fn wag_rotate(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
+/// Rotate the issuer key: a new key signs, the old public key stays published for the grace period. With
+/// `{"leaked": true}` the old key stops being published at once.
+async fn wag_rotate(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
     c.need_sc()?;
-    ok(crate::wag::rotate_for(&s, &c.actor)?)
+    let leaked = b.get("leaked").and_then(Value::as_bool) == Some(true);
+    let how = if leaked { crate::wag::Rotation::Leaked } else { crate::wag::Rotation::Planned };
+    ok(crate::wag::rotate_for(&s, &c.actor, how)?)
+}
+
+/// Make the next issuer key ahead of a rotation: published at once, signs after the next planned rotation.
+async fn wag_next(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
+    c.need_sc()?;
+    ok(crate::wag::prepare_next_for(&s, &c.actor)?)
 }
 
 async fn mcp_put(State(s): State<S>, c: Caller, Path(name): Path<String>, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {

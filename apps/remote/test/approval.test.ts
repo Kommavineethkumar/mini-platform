@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { LOCK_TITLE, PHONE_DECISIONS, needsPresence, phoneForm } from "../src/approval";
+import { LOCK_TITLE, PHONE_DECISIONS, agentIdOf, needsPresence, phoneForm } from "../src/approval";
 import { presenceCheck } from "../src/presence";
 import type { RemotePendingRequest } from "../src/protocol";
 
@@ -39,6 +39,36 @@ describe("the phone form (TRUST-SPEC.md 5.11)", () => {
 
   it("with details off says only that something needs you, and the button is Review", () => {
     expect(phoneForm(req(), { details: false })).toEqual({ form: "lock", title: LOCK_TITLE, cells: [], offers: ["review"] });
+  });
+});
+
+describe("Agent IDs on the phone form (Labs)", () => {
+  const SIGNS_IN = "Signs in to tickets with its own agent ID (agent/dev.mini.agent)";
+  const OUTSIDE = "Gets no agent ID for tickets in this workspace: it takes agents from workspace Work only";
+  const mcp = (agentId?: unknown, over: Record<string, unknown> = {}) => req({ risk: "medium", card: { title: "Create a ticket", what: { text: "Create a ticket", source: "mini" }, ...(agentId === undefined ? {} : { agentId }), ...over } });
+
+  it("carries the host's sentence and the agent when the card has an Agent ID, and nothing when it has none", () => {
+    expect(phoneForm(mcp({ text: SIGNS_IN, server: "tickets", agent: "agent/dev.mini.agent", subject: "wimse://i/agent/dev.mini.agent" })).agentId).toEqual({ text: SIGNS_IN, agent: "agent/dev.mini.agent" });
+    expect(phoneForm(mcp())).not.toHaveProperty("agentId");
+  });
+
+  it("marks an agent outside the server's workspace fence", () => {
+    expect(phoneForm(mcp({ text: OUTSIDE, server: "tickets", agent: "agent/dev.mini.agent", outside: true })).agentId).toEqual({ text: OUTSIDE, agent: "agent/dev.mini.agent", outside: true });
+  });
+
+  it("drops a malformed Agent ID", () => {
+    for (const bad of ["agent/x", [SIGNS_IN], { text: SIGNS_IN, server: "tickets" }, { text: SIGNS_IN, server: 2, agent: "agent/x" }, { text: " ", server: "tickets", agent: "agent/x" }]) {
+      expect(agentIdOf(bad)).toBeUndefined();
+      expect(phoneForm(mcp(bad))).not.toHaveProperty("agentId");
+    }
+  });
+
+  it("never changes the offers, and is not on the lock form", () => {
+    const id = { text: SIGNS_IN, server: "tickets", agent: "agent/dev.mini.agent" };
+    expect(phoneForm(mcp(id)).offers).toEqual(phoneForm(mcp()).offers);
+    expect(phoneForm(mcp(id)).offers).toEqual(["deny", "once"]);
+    expect(phoneForm(mcp(id, { blocked: "Blocked." })).offers).toEqual(["deny"]);
+    expect(phoneForm(mcp(id), { details: false })).toEqual({ form: "lock", title: LOCK_TITLE, cells: [], offers: ["review"] });
   });
 });
 

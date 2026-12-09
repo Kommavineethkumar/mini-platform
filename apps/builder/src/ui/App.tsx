@@ -17,6 +17,7 @@ import { ReadinessCard } from "./Readiness";
 import { DraftBar, type Ask } from "./DraftBar";
 import { readiness } from "../core/readiness";
 import { setupTalkOn } from "../core/setupTalk";
+import { sentenceAppOn } from "../core/sentenceApp";
 import type { FsApi, FsState } from "./Ship";
 
 /** The Builder's tools, in the order of the side nav. */
@@ -31,6 +32,7 @@ const loadCodeEditor = () => import("./CodeEditor");
 const loadPreviewPane = () => import("./PreviewPane");
 const loadShip = () => import("./Ship");
 const loadSetupTalk = () => import("./SetupTalk");
+const loadSentenceApp = () => import("./SentenceApp");
 /** Builder has no installed state to read; a project in the Builder is always a draft. */
 const DRAFT_STATUS = "Draft";
 
@@ -126,8 +128,15 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
   const [talkLab, setTalkLab] = useState(() => { try { return setupTalkOn(host.settings?.()); } catch { return false; } });
   const [talking, setTalking] = useState(false);
   const [talked, setTalked] = useState(false);
-  // One listener for Builder's Labs switches (Set up by talking, First look): a host may keep only the last one it was given.
-  useEffect(() => { host.onSettings?.((s) => { const on = setupTalkOn(s); setTalkLab(on); if (!on) setTalking(false); setFirstLook(s?.labsFirstLook === true); }); }, []);
+  // Labs: From sentence to app. Off unless the Builder setting `labsSentenceApp` is on.
+  const [sentenceLab, setSentenceLab] = useState(() => { try { return sentenceAppOn(host.settings?.()); } catch { return false; } });
+  const [sentencing, setSentencing] = useState(false);
+  const [published, setPublished] = useState("");
+  // One listener for Builder's Labs switches (Set up by talking, First look, From sentence to app): a host may keep only the last one it was given.
+  useEffect(() => { host.onSettings?.((s) => {
+    const on = setupTalkOn(s); setTalkLab(on); if (!on) setTalking(false); setFirstLook(s?.labsFirstLook === true);
+    const said = sentenceAppOn(s); setSentenceLab(said); if (!said) { setSentencing(false); setPublished(""); }
+  }); }, []);
 
   useEffect(() => { host.onTheme(setTheme); host.fsState.then(setFsState); }, []);
   useEffect(() => {
@@ -198,9 +207,10 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
   const workshopMod = useLazy(loadWorkshopUI, pane === "workshop");
   const composeMod = useLazy(loadCompose, showCompose);
   const codeMod = useLazy(loadCodeEditor, showCode && lens === "build");
-  const previewMod = useLazy(loadPreviewPane, showPreview || (talkLab && talking));
+  const previewMod = useLazy(loadPreviewPane, showPreview || (talkLab && talking) || (sentenceLab && sentencing));
   const shipMod = useLazy(loadShip, showShip);
   const talkMod = useLazy(loadSetupTalk, talkLab && talking);
+  const sentenceMod = useLazy(loadSentenceApp, sentenceLab && sentencing);
 
   // Validation, readiness and the manifest each rebuild the manifest and scaffold. A burst of typing runs them twice (its first key
   // and once after it), not per key. A fix, or another project or blueprint, is checked at once so no stale fix is offered.
@@ -303,13 +313,30 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
           </div>
         </header>
         <div class="bd-body">
-          {talkLab && talking
+          {sentenceLab && sentencing
+            ? (sentenceMod
+              ? <sentenceMod.SentenceApp draft={draft} ask={host.ask ?? null} fs={host.fs} fsState={fsState} onApply={applyDrafted}
+                  onPublished={(said) => { setSentencing(false); setPublished(said); setPane("compose"); }} onClose={() => setSentencing(false)}
+                  preview={previewMod ? (d) => <previewMod.PreviewPane draft={d} theme={theme} onTheme={setTheme} active /> : undefined} />
+              : <p class="muted pad" role="status">Loading…</p>)
+            : talkLab && talking
             ? (talkMod
               ? <talkMod.SetupTalk draft={draft} ask={host.ask ?? null} onCreate={createTalked} onClose={() => setTalking(false)}
                   preview={previewMod ? (d) => <previewMod.PreviewPane draft={d} theme={theme} onTheme={setTheme} active /> : undefined} />
               : <p class="muted pad" role="status">Loading…</p>)
             : <DraftBar draft={draft} ask={host.ask ?? null} onApply={applyDrafted}
-                extra={talkLab ? <button type="button" class="btn" onClick={() => { setTalked(false); setTalking(true); }}>Set up by talking</button> : undefined} />}
+                extra={talkLab || sentenceLab ? (
+                  <>
+                    {sentenceLab && <button type="button" class="btn" onClick={() => { setPublished(""); setTalking(false); setSentencing(true); }}>From a sentence</button>}
+                    {talkLab && <button type="button" class="btn" onClick={() => { setTalked(false); setSentencing(false); setTalking(true); }}>Set up by talking</button>}
+                  </>
+                ) : undefined} />}
+          {published && pane === "compose" && !sentencing && (
+            <Banner class="note" tone="ok" role="status" title="Published for you"
+              action={<Button size="sm" onClick={() => setPublished("")}>Done</Button>}>
+              {published}
+            </Banner>
+          )}
           {talked && pane === "compose" && !talking && (
             <Banner class="note" tone="info" role="note" title="Set up in the conversation"
               action={<Button size="sm" onClick={() => setTalked(false)}>Looks right</Button>}>

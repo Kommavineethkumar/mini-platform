@@ -9,7 +9,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import type { Run, Step } from "../src/core/types";
 import { RequestCard } from "../src/ui/AskCard";
 import { Controller } from "../src/ui/controller";
-import { SECRET_HIDDEN, fetchThreadCard, threadCardOf } from "../src/ui/threadCard";
+import { SECRET_HIDDEN, agentIdOf, fetchThreadCard, threadCardOf } from "../src/ui/threadCard";
 
 /** What card.rs sends for a mail send (TRUST-HOST.md Part 2). */
 const hostCard = (over: Record<string, unknown> = {}) => ({
@@ -49,6 +49,20 @@ describe("reading the host's card for the thread", () => {
     const c = threadCardOf(request(hostCard({ what: { text: "Run a command", source: "agent" }, where: { text: "Post sk-abcdefghijklmnop1234", source: "mini" } })));
     expect(c?.what.text).toBe("Run a command (as the agent says)");
     expect(c?.where.text).toBe(SECRET_HIDDEN);
+  });
+
+  it("keeps the card's Agent ID (Labs), says when the agent is outside the fence, and drops a malformed one", () => {
+    const SIGNS_IN = "Signs in to tickets with its own agent ID (agent/dev.mini.agent)";
+    expect(threadCardOf(request(hostCard({ agentId: { text: SIGNS_IN, server: "tickets", agent: "agent/dev.mini.agent", subject: "wimse://i/agent/dev.mini.agent" } })))?.agentId)
+      .toEqual({ text: SIGNS_IN, agent: "agent/dev.mini.agent" });
+    expect(threadCardOf(request(hostCard()))).not.toHaveProperty("agentId");
+    const OUTSIDE = "Gets no agent ID for tickets in this workspace: it takes agents from workspace Work only";
+    expect(agentIdOf({ text: OUTSIDE, server: "tickets", agent: "agent/dev.mini.agent", outside: true })).toEqual({ text: OUTSIDE, agent: "agent/dev.mini.agent", outside: true });
+    for (const bad of [undefined, "agent/x", { text: SIGNS_IN, server: "tickets" }, { text: SIGNS_IN, agent: "agent/x" }, { text: 3, server: "tickets", agent: "agent/x" }, { text: "", server: "tickets", agent: "agent/x" }]) {
+      expect(agentIdOf(bad)).toBeUndefined();
+      expect(threadCardOf(request(hostCard({ agentId: bad })))).not.toHaveProperty("agentId");
+    }
+    expect(agentIdOf({ text: "Signs in with ghp_abcdefghijklmnopqrstuvwxyz0123", server: "tickets", agent: "agent/x" })?.text).toBe(SECRET_HIDDEN);
   });
 
   it("only reads: one GET for the request, and none without a request or a host", async () => {
@@ -154,6 +168,33 @@ describe("the request card in the thread (TRUST-SPEC 5.11)", () => {
     expect(card().querySelector(".mini-approval-title")!.textContent).toBe("Send mail");
     expect(value("What")).toBe("Send mail · accounts");
     expect(value("Undo")).toContain("Can't be undone");
+    expect(buttons()).toEqual(["Review"]);
+  });
+
+  it("shows the Agent ID quietly above its note, read-only, and still offers Review only (Labs)", async () => {
+    const SIGNS_IN = "Signs in to tickets with its own agent ID (agent/dev.mini.agent)";
+    await setup(() => request(hostCard()));
+    expect(card().querySelector(".req-agent-id")).toBeNull();
+    const before = buttons();
+    await act(() => render(null, root));
+    const { calls } = await setup(() => request(hostCard({ agentId: { text: SIGNS_IN, server: "tickets", agent: "agent/dev.mini.agent" } })));
+    const line = card().querySelector(".req-agent-id");
+    expect(line?.textContent).toBe(`Agent ID: ${SIGNS_IN}`);
+    expect(line?.closest(".mini-approval-note")).not.toBeNull();
+    expect(line?.getAttribute("title")).toBe("agent/dev.mini.agent");
+    expect(line?.hasAttribute("data-outside")).toBe(false);
+    expect(buttons()).toEqual(before);
+    expect(buttons()).toEqual(["Review"]);
+    expect(calls.every((x) => x.startsWith("GET "))).toBe(true);
+  });
+
+  it("marks an agent outside the workspace fence, and shows no line for a malformed Agent ID (Labs)", async () => {
+    await setup(() => request(hostCard({ agentId: { text: "Gets no agent ID for tickets in this workspace: it takes agents from workspace Work only", server: "tickets", agent: "agent/dev.mini.agent", outside: true } })));
+    expect(card().querySelector(".req-agent-id")?.hasAttribute("data-outside")).toBe(true);
+    await act(() => render(null, root));
+    await setup(() => request(hostCard({ agentId: { text: "Signs in", server: 4, agent: "agent/x" } })));
+    expect(card().dataset.card).toBe("host");
+    expect(card().querySelector(".req-agent-id")).toBeNull();
     expect(buttons()).toEqual(["Review"]);
   });
 

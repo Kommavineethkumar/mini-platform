@@ -17,6 +17,7 @@ import { DitherBackdrop } from "./DitherBackdrop";
 import { imageSrc } from "./images";
 import { lazyModule } from "./lazy";
 import { REVEAL_ITEM, scrollToItem } from "./scrollItem";
+import { pinChat, useThreadPlace } from "./chatPlace";
 import { ReplayButton, ReplayUndoToast } from "./Replay";
 import { replayLocked } from "./replayModel";
 import { ReplayControl, ReplayScrubber, replayLaterProps } from "./ReplayScrubber";
@@ -293,7 +294,7 @@ function RowMenu({ c, s, cv, kind, onKind, onClose, running, anchor }: { c: Cont
       <div ref={ref} role="menu" aria-label={`Actions for ${cv.title}`} class="rowmenu">
         {kind === "menu" && (
           <>
-            <button type="button" role="menuitem" class="mrow" onClick={done(() => c.pin(cv.id, !cv.pinned))}><span class="l"><Icon name="pin" size={13} />{cv.pinned ? "Unpin" : "Pin to top"}</span></button>
+            <button type="button" role="menuitem" class="mrow" onClick={done(() => pinChat(c, cv.id, !cv.pinned))}><span class="l"><Icon name="pin" size={13} />{cv.pinned ? "Unpin" : "Pin to top"}</span></button>
             <button type="button" role="menuitem" class="mrow" onClick={() => { onClose(); c.startRename(cv.id); }}><span class="l"><Icon name="edit" size={13} />Rename</span></button>
             <button type="button" role="menuitem" class="mrow" onClick={() => onKind("project")}><span class="l"><Icon name="folder" size={13} />{cv.project ? `Project: ${cv.project}` : "Move to project…"}</span></button>
             <button type="button" role="menuitem" class="mrow" aria-checked={!cv.memoryOff} onClick={done(() => c.setMemoryOff(cv.id, !cv.memoryOff))}><span class="l"><Icon name="note" size={13} />{cv.memoryOff ? "Memory is off here: turn on" : "Don't remember in this chat"}</span></button>
@@ -665,6 +666,13 @@ export function Chat({ c }: { c: Controller }) {
     if (replay !== false || page !== "chat" || !conv || focus.convId !== conv.id) return;
     setScrub((cur) => ({ convId: conv.id, ...(cur?.convId === conv.id && cur.laterFrom ? { laterFrom: cur.laterFrom } : {}), focus }));
   }, [focus?.n]);
+  // Pins as places: a pinned chat keeps the message the person was reading; going back puts the view there (only the view).
+  const itemIds = useMemo(() => items?.map((x) => x.id), [items]);
+  const placeNote = useThreadPlace({
+    convId, itemIds, start, active: page === "chat", tick, scroller,
+    mountFrom: (at) => { if (items && convId) setEarlier({ id: convId, n: Math.max(0, items.length - THREAD_WINDOW - at) }); },
+    showThread: () => setPage("chat"),
+  });
   const laterIdx = scrubbing?.laterFrom && conv ? conv.items.findIndex((x) => x.id === scrubbing.laterFrom) : -1;
   const later = (i: number) => replayLaterProps(laterIdx >= 0 && i >= laterIdx);
 
@@ -767,6 +775,7 @@ export function Chat({ c }: { c: Controller }) {
                   <Skeleton key={it.id} width="50%" />
                 ),
               )}
+              {placeNote && <div class="note-line" role="status" data-place-note=""><span>{placeNote}</span></div>}
             </div>
             </ZoomRegion>
           )}

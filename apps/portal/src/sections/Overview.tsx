@@ -1,10 +1,11 @@
-import { Bars, Button, Card, Pill, Section, SegBar, Stat, Who, ago } from "@mini/kit";
+import { Bars, Button, Card, Pill, Section, SegBar, Segmented, Stat, Who, ago } from "@mini/kit";
 import * as api from "../portal";
 import { Async, EmptyState, Page, RiskPill, useResource, PageHead } from "../kitx";
 import { isAdminRole } from "../perms";
 import { useSession } from "../session";
 import { bare, plural } from "../util";
 import type { ComponentChildren } from "preact";
+import { OrgAtAGlance, useFloorSwitch, useGlanceView, type GlanceView } from "./Floor";
 
 function StatCard({ onClick, label, children }: { onClick?: () => void; label: string; children?: ComponentChildren }) {
   return (
@@ -46,6 +47,24 @@ function CalendarHeat({ days, now = Date.now() }: { days: number[]; now?: number
 }
 
 export function Overview() {
+  const floor = useFloorSwitch();
+  const [view, choose] = useGlanceView();
+  const shown: GlanceView = floor ? view : "numbers";
+  const s = useSession();
+  return (
+    <Page>
+      <PageHead title="Overview" sub={`${s.org.name}${s.portalHost ? ` · ${s.portalHost}` : ""}`}
+        right={floor || isAdminRole(s.role) ? <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", flexWrap: "wrap" }}>
+          {floor && <Segmented<GlanceView> label="Show as" value={shown} onChange={choose} items={[{ value: "plan", label: "Floor plan" }, { value: "list", label: "List" }, { value: "numbers", label: "Numbers" }]} />}
+          {isAdminRole(s.role) && <Button kind="primary" icon="plus" onClick={() => s.go("members", { invite: "1" })}>Invite people</Button>}
+        </div> : undefined} />
+      {shown === "numbers" ? <OverviewNumbers /> : <OrgAtAGlance view={shown} />}
+    </Page>
+  );
+}
+
+/** The Overview as it always was: counts, activity and what waits for an admin. */
+function OverviewNumbers() {
   const s = useSession();
   const org = bare(s.org.id);
   const ov = useResource(() => api.overview(org), [org]);
@@ -56,10 +75,7 @@ export function Overview() {
   const waitingTotal = (agent.data?.length ?? 0) + (listings.data?.length ?? 0);
 
   return (
-    <Page>
-      <PageHead title="Overview" sub={`${s.org.name}${s.portalHost ? ` · ${s.portalHost}` : ""}`}
-        right={isAdminRole(s.role) ? <Button kind="primary" icon="plus" onClick={() => s.go("members", { invite: "1" })}>Invite people</Button> : undefined} />
-
+    <>
       <Async res={ov} rows={2}>
         {(d) => (
           <div style={{ display: "flex", gap: "var(--sp-3)", flexWrap: "wrap" }}>
@@ -129,6 +145,6 @@ export function Overview() {
           </Section>
         </div>
       </div>
-    </Page>
+    </>
   );
 }

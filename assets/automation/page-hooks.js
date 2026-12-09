@@ -35,6 +35,8 @@
  *   {k:"g", ts:ms}   the person pressed the agent's cursor (Visible hands: the overlay's press target, isolated
  *                    world, dispatches ATTACH + ':grab' on a trusted press; the host drops it unless the page's
  *                    overlay asked for presses)
+ *   {k:"m", ts:ms}   the person pressed one of their marks (Gathered highlights: the marks layer, isolated
+ *                    world, dispatches ATTACH + ':mark'; the host drops it unless the page's marks asked for presses)
  */
 (() => {
   'use strict';
@@ -76,6 +78,17 @@
       if (t - grabAt < 300) return;
       grabAt = t;
       try { post(JSONstringify({ n: NONCE, b: [{ k: 'g', ts: t }] })); } catch (_e) { /* the native side is gone */ }
+    }, true);
+  }
+  // A press on one of the person's marks (Gathered highlights): the marks layer dispatches ATTACH + ':mark'. Which mark
+  // stays in the page agent's world; the host only learns that one was pressed.
+  if (post && window === window.top) {
+    let markAt = 0;
+    window.addEventListener(`${ATTACH}:mark`, () => {
+      var t = now();
+      if (t - markAt < 300) return;
+      markAt = t;
+      try { post(JSONstringify({ n: NONCE, b: [{ k: 'm', ts: t }] })); } catch (_e) { /* the native side is gone */ }
     }, true);
   }
   if (!post || window !== window.top || !(WANT_CONSOLE || WANT_NETWORK)) return;

@@ -2,7 +2,7 @@
 // the agent prompt, and the actions it may use (the apps follow from them).
 import { Button, Checkbox, Dialog, Field, Icon, IconButton, Segmented, Select, Sheet, TextArea } from "@mini/kit";
 import { mini } from "@mini/sdk";
-import { useMemo, useState } from "preact/hooks";
+import { useMemo, useRef, useState } from "preact/hooks";
 import { type Category, type InputType, type Mode, type Recipe, type RecipeInput, type RecipeStep, AGENT_APP, BOT_TRIGGER, MODE_INFO, STEP_EVENT, allowed, appInfo, setAllowedAction, validateRecipe } from "../core";
 import { type ActionInfo, type RoutineRow, api, explain } from "./api";
 import { BotPicker } from "./BotPicker";
@@ -35,8 +35,15 @@ export function Editor({ recipe, actions, routines = [], onClose, onSaved, onDel
   const [prompt, setPrompt] = useState(base.prompt);
   const [picked, setPicked] = useState<string[]>(base.actions);
   const [error, setError] = useState<string | null>(null);
-  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState<symbol>();
+  const review = useRef<symbol>();
+  const pending = useRef(false);
   const [busy, setBusy] = useState(false);
+  const begin = () => { pending.current = true; setBusy(true); };
+  const end = () => { pending.current = false; setBusy(false); };
+  const clearReview = () => { review.current = undefined; setConfirmDelete(undefined); };
+  const cancelDelete = () => { if (!pending.current) clearReview(); };
+  const close = () => { if (!pending.current) { clearReview(); onClose(); } };
 
   const own: ActionInfo = { id: "recipes.activity.v1", appId: "dev.mini.recipes", title: "Summarise a day of activity", sideEffect: "none" };
   const byApp = useMemo(() => {
@@ -52,7 +59,7 @@ export function Editor({ recipe, actions, routines = [], onClose, onSaved, onDel
       const a = [...actions, own].find((x) => x.id === p);
       if (a && a.appId !== "dev.mini.recipes") apps.add(a.appId);
     }
-    for (const a of base.apps) if (picked.some((p) => p.startsWith(a.split(".").pop() + "."))) apps.add(a);
+    for (const a of base.apps) if (picked.some((p) => p.startsWith(`${a.split(".").pop()}.`))) apps.add(a);
     const hasBotStep = steps.some((s) => s.bot);
     const parsedSteps: RecipeStep[] = steps.map((s, i) => {
       if (s.bot) {
@@ -79,24 +86,26 @@ export function Editor({ recipe, actions, routines = [], onClose, onSaved, onDel
   const deletable = recipe && !recipe.builtin ? recipe : undefined;
   const dependants = deletable ? routines.filter((r) => r.recipeId === deletable.id && r.enabled).length : 0;
   const remove = async () => {
-    if (!deletable) return;
-    setBusy(true);
+    if (!deletable || !confirmDelete || confirmDelete !== review.current || pending.current) return;
+    begin();
     try {
       const paused = await api.deleteRecipe(deletable, routines);
       mini.ui.toast(paused ? `Recipe deleted. ${paused === 1 ? "1 routine is" : `${paused} routines are`} paused.` : "Recipe deleted");
+      clearReview();
       onDeleted?.();
     } catch (e) {
-      setConfirmDelete(false);
+      clearReview();
       setError(explain(e));
-    } finally { setBusy(false); }
+    } finally { end(); }
   };
 
   const save = async () => {
+    if (pending.current || review.current) return;
     setError(null);
     let r: Recipe;
     try { r = build(); } catch (e) { setError((e as Error).message); return; }
-    setBusy(true);
-    try { const saved = await api.save(r); mini.ui.toast(recipe ? "Recipe saved" : "Recipe created"); onSaved(saved); } catch (e) { setError(explain(e)); } finally { setBusy(false); }
+    begin();
+    try { const saved = await api.save(r); mini.ui.toast(recipe ? "Recipe saved" : "Recipe created"); onSaved(saved); } catch (e) { setError(explain(e)); } finally { end(); }
   };
 
   const setInput = (i: number, patch: Partial<RecipeInput & { optionsText?: string }>) => setInputs((c) => c.map((x, j) => (j === i ? { ...x, ...patch } : x)));
@@ -105,8 +114,8 @@ export function Editor({ recipe, actions, routines = [], onClose, onSaved, onDel
   const setBot = (i: number, patch: Partial<BotDraft>) => setSteps((c) => c.map((x, j) => (j === i && x.bot ? { ...x, bot: { ...x.bot, ...patch } } : x)));
 
   return (
-    <Sheet title={recipe ? `Edit “${recipe.title}”` : "New recipe"} sub={recipe?.builtin ? "Built-in recipe: your changes apply to this workspace." : "A reusable task for your agent and apps."} width={540} onClose={onClose} label="Recipe editor"
-      footer={<><span class="rc-sub" style={{ flex: 1 }}>{`{{name}}`} inserts an input; {`{{today}}`}, {`{{steps.0.output.text}}`} work too.</span><Button onClick={onClose}>Cancel</Button><Button kind="primary" onClick={save} disabled={busy}>{busy ? "Saving…" : "Save"}</Button></>}>
+    <Sheet title={recipe ? `Edit “${recipe.title}”` : "New recipe"} sub={recipe?.builtin ? "Built-in recipe: your changes apply to this workspace." : "A reusable task for your agent and apps."} width={540} onClose={close} label="Recipe editor"
+      footer={<><span class="rc-sub" style={{ flex: 1 }}>{`{{name}}`} inserts an input; {`{{today}}`}, {`{{steps.0.output.text}}`} work too.</span><Button onClick={close} disabled={busy}>Cancel</Button><Button kind="primary" onClick={save} disabled={busy}>{busy ? "Saving…" : "Save"}</Button></>}>
       <Field label="Title" value={title} onInput={setTitle} placeholder="Summarise this page into a note" />
       <Field label="Description" value={description} onInput={setDescription} placeholder="One line on what it does" />
       <div class="rc-two">
@@ -183,11 +192,11 @@ export function Editor({ recipe, actions, routines = [], onClose, onSaved, onDel
 
       <TextArea label="Prompt for the agent (optional)" value={prompt} onInput={setPrompt} rows={6} placeholder="Read {{url}} and save a short summary as a note." />
       {error && <div class="rc-err" role="alert">{error}</div>}
-      {deletable && <div><Button icon="trash" kind="danger" onClick={() => setConfirmDelete(true)} disabled={busy}>Delete recipe</Button></div>}
+      {deletable && <div><Button icon="trash" kind="danger" onClick={() => { if (!pending.current && !review.current) { const token = Symbol(); review.current = token; setConfirmDelete(token); } }} disabled={busy}>Delete recipe</Button></div>}
       {confirmDelete && deletable && (
-        <Dialog title="Delete this recipe?" width={420} onClose={() => setConfirmDelete(false)}
+        <Dialog title="Delete this recipe?" width={420} onClose={cancelDelete}
           sub={`"${deletable.title}" will be removed and cannot be recovered.${dependants ? ` ${dependants === 1 ? "The routine that runs it is" : `The ${dependants} routines that run it are`} paused, and keep their history.` : ""}`}
-          footer={<><Button onClick={() => setConfirmDelete(false)}>Cancel</Button><Button kind="danger" icon="trash" onClick={remove} disabled={busy}>Delete recipe</Button></>} />
+          footer={<><Button onClick={cancelDelete} disabled={busy}>Cancel</Button><Button kind="danger" icon="trash" onClick={remove} disabled={busy}>Delete recipe</Button></>} />
       )}
     </Sheet>
   );

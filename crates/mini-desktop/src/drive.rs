@@ -42,8 +42,22 @@ impl Core {
                 .ok_or_else(|| MiniError::not_found("That page is not open.")),
             AutoOp::Network(a) => self.registry.with_logs(&a.id, |l| l.network_result(a.since, a.limit)).ok_or_else(|| MiniError::not_found("That page is not open.")),
             AutoOp::Anchor { id, args } => self.agent(&id, "anchor", vec![args]).await,
-            AutoOp::Marks { id, args } => self.agent(&id, "marks", vec![args]).await,
+            AutoOp::Marks { id, mut args } => {
+                // Gathered highlights: a press on a mark reaches the page hooks as a DOM event whose name is a per-launch
+                // secret; which mark stays in the page agent's world until `take`.
+                let setting = args.get("set").is_some() || args.get("clear").is_some();
+                let presses = args.as_object_mut().and_then(|m| m.remove("presses")).is_some();
+                if presses {
+                    args["pressEvent"] = json!(crate::automation::hooks_mark_event());
+                }
+                let r = self.agent(&id, "marks", vec![args]).await;
+                if setting {
+                    self.registry.with_logs(&id, |l| l.set_mark_press(presses && r.is_ok()));
+                }
+                r
+            }
             AutoOp::Origins { id } => self.registry.with_logs(&id, |l| l.sites_result()).ok_or_else(|| MiniError::not_found("That page is not open.")),
+            AutoOp::Stored { id } => self.stored(&id).await,
             AutoOp::Answer(a) => self.send(NativeCmd::Answer(a), native).await,
             AutoOp::Hold { id, request_id } => self.send(NativeCmd::Hold { id, request_id }, native).await,
             AutoOp::Inspect { id, developer_mode, mode, point } => {
@@ -81,6 +95,28 @@ impl Core {
                 Ok(json!({}))
             }
         }
+    }
+
+    /// `stored` (X-ray, "Stored about you"): the cookies the page's store keeps for the hosts the current document reached,
+    /// counted per domain (names and values are read here and dropped at once), and the top document's storage sizes
+    /// from the page agent. A part the engine cannot give is `null`.
+    async fn stored(&self, id: &str) -> MiniResult<Value> {
+        let store = self.registry.get(id).map(|e| e.store).ok_or_else(|| MiniError::not_found("That page is not open."))?;
+        let (top, hosts) = self.registry.with_logs(id, |l| l.site_hosts()).ok_or_else(|| MiniError::not_found("That page is not open."))?;
+        let cookies = if hosts.is_empty() {
+            Value::Null
+        } else {
+            match self.send(NativeCmd::CookiesExport { store }, self.timeouts.script).await {
+                Ok(v) => {
+                    let list = v["cookies"].as_array().cloned().unwrap_or_default();
+                    let seen = list.iter().filter_map(|c| Some((c["domain"].as_str()?.to_string(), c["expires"].as_i64())));
+                    mini_host::engines::sites::cookie_summary(seen, &hosts, crate::cookies::now_ms())
+                }
+                Err(_) => Value::Null,
+            }
+        };
+        let page = self.agent(id, "stored", vec![]).await.unwrap_or(Value::Null);
+        Ok(json!({ "top": top, "cookies": cookies, "local": page.get("local").cloned().unwrap_or(Value::Null), "session": page.get("session").cloned().unwrap_or(Value::Null) }))
     }
 
     /// `capture`: a `{ref}` area is scrolled to and measured first; the engine does the pixels.
@@ -313,6 +349,15 @@ mod tests {
                         Ok(json!({"mime": format.mime(), "data": "AAAA", "width": 10, "height": 10, "scale": 1.0}))
                     }
                     NativeCmd::Frames { .. } => Ok(json!({"frames": []})),
+                    NativeCmd::CookiesExport { store } => {
+                        this.log.lock().unwrap().push(format!("cookies.export {store:?}"));
+                        let far = crate::cookies::now_ms() + 30 * 86_400_000;
+                        Ok(json!({"cookies": [
+                            {"name": "sid", "value": "s3cret", "domain": ".a.test", "path": "/", "expires": far},
+                            {"name": "uid", "value": "u1", "domain": "ads.test", "path": "/", "expires": null},
+                            {"name": "x", "value": "y", "domain": "elsewhere.test", "path": "/", "expires": far},
+                        ]}))
+                    }
                     other => {
                         this.log.lock().unwrap().push(format!("{other:?}").chars().take(60).collect());
                         Ok(json!({}))
@@ -525,6 +570,35 @@ mod tests {
         assert_eq!(e.code, ErrorCode::NotFound);
         let e = core.auto(AutoOp::parse("origins", &json!({"id": "wv_1"})).unwrap().unwrap()).await.unwrap_err();
         assert_eq!(e.code, ErrorCode::NotFound);
+    }
+
+    #[tokio::test]
+    async fn stored_counts_the_page_s_cookies_from_the_engine_and_its_storage_from_the_page_without_values() {
+        let w = Window::new(true);
+        w.reply("stored", json!({"ok": true, "local": {"keys": 2, "bytes": 40}, "session": null}));
+        let (core, reg) = make(&w);
+        reg.with_logs("wv_1", |l| {
+            l.page_started("https://www.a.test/story");
+            l.push_network(crate::autostate::NetEntry { method: "GET".into(), url: "https://px.ads.test/p".into(), status: Some(200), kind: "image".into(), ms: None, bytes: None, ts: 1, failed: false });
+        });
+        let v = core.auto(AutoOp::parse("stored", &json!({"id": "wv_1"})).unwrap().unwrap()).await.unwrap();
+        assert_eq!(v["top"], "https://www.a.test");
+        assert_eq!(v["cookies"]["count"], 2, "only cookies the page's hosts get");
+        assert_eq!(v["cookies"]["session"], 1);
+        assert_eq!(v["cookies"]["longestDays"], 30);
+        assert_eq!(v["cookies"]["domains"][0]["domain"], "a.test");
+        assert_eq!(v["cookies"]["domains"][0]["own"], true);
+        assert_eq!(v["local"], json!({"keys": 2, "bytes": 40}));
+        assert_eq!(v["session"], Value::Null);
+        let text = v.to_string();
+        assert!(!text.contains("s3cret") && !text.contains("sid"), "no cookie names or values leave the host");
+        assert_eq!(w.log(), ["cookies.export Personal", "agent stored []"]);
+        // before any document there is nothing to look up
+        reg.with_logs("wv_1", |l| *l = crate::autostate::PageLogs::new(crate::autostate::NETWORK_COMPLETE));
+        let v = core.auto(AutoOp::parse("stored", &json!({"id": "wv_1"})).unwrap().unwrap()).await.unwrap();
+        assert_eq!(v["cookies"], Value::Null);
+        reg.remove("wv_1");
+        assert_eq!(core.auto(AutoOp::parse("stored", &json!({"id": "wv_1"})).unwrap().unwrap()).await.unwrap_err().code, ErrorCode::NotFound);
     }
 
     #[tokio::test]

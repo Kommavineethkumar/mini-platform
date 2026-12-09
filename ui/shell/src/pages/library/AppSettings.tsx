@@ -26,6 +26,8 @@ export function AppSettings(props: {
   appId: string; tree: ContextsTree | undefined; onBack: () => void; openApp: (id: string, view?: string) => void; toast: (t: string) => void; onGone: () => void;
   /** Open at this section and light this row (a manifest `settings` key): "Change it by pointing" at a part inside the app. `at` makes a repeat open light it again. */
   focus?: { section: string; row?: string; at?: unknown };
+  /** Open the usual Uninstall confirmation once the removal review has loaded (Apps that grow's "Remove…"). A new value asks again. */
+  askUninstall?: unknown;
 }) {
   const app = useLoad(() => api.app(props.appId), [props.appId, appsSignal.value]);
   const [values, setValues] = useState<Record<string, string | boolean>>({});
@@ -59,6 +61,14 @@ export function AppSettings(props: {
   useEffect(() => {
     if (reviewedInstall && reviewedInstall !== installKey) setReviewedInstall(null);
   }, [reviewedInstall, installKey]);
+  // "Remove…" on a wilted tile: the same confirmation the Uninstall button opens, never an uninstall by itself.
+  const asked = useRef<unknown>(undefined);
+  useEffect(() => {
+    const ask = props.askUninstall;
+    if (ask === undefined || asked.current === ask || !installKey || a?.required || uninstalling.current) return;
+    asked.current = ask;
+    setPurge(false); setUninstallNeedsCheck(false); uninstall.setError(undefined); setReviewedInstall(installKey);
+  }, [props.askUninstall, installKey]);
   const defs: SettingDef[] = a?.manifest.settings ?? [];
   // Pointing opened this page for a part: once it has loaded, bring that section (and row) into view and light it.
   const loaded = !!a;

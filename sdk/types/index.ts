@@ -252,7 +252,7 @@ export interface IntentDataMap {
   "share.url": { url: string; title?: string; excerpt?: string };
   "share.file": { path: string; mime?: string } | { name: string; mime: string; base64: string };
   "open.url": { url: string };
-  "open.file": { path: string; mime?: string; page?: Record<string, unknown> };
+  "open.file": { path: string; mime?: string; page?: Record<string, unknown>; /** Kin: the sender's own sidebar entry it came from (`KIN_SOURCE_FIELD`). */ kinFrom?: string };
   "create.note": { text: string; title?: string };
   "create.task": { title: string; notes?: string; due?: string | number };
   "ask.agent": { prompt: string; attachments?: { kind: string; title: string; text?: string; url?: string }[] };
@@ -444,17 +444,20 @@ export interface TrustLine {
   /** The earned leash of a local rule line (TRUST-HOST.md Part 4); absent on deny lines and on other sources. */
   leash?: LeashMeta;
   /**
-   * Agent IDs (Labs `labs.agentids`): on a line for one MCP server configured with `wag`, the IDs Mini issued recently for the
+   * Agent IDs (Labs `labs.agentids`): on a line over MCP servers configured with `wag` (one, or several for `mcp.*`), the IDs Mini issued recently for the
    * line's agent and that server. Read-only; never a grant.
    */
   agentIds?: TrustLineAgentIds;
 }
 
 /** One Agent ID Mini issued: `agent/<name>`, its scope and workspace, and when (never the grant or its id). */
-export interface TrustLineAgentId { agent: string; nickname?: string; scope?: string; workspace?: string; at: number }
+export interface TrustLineAgentId { agent: string; nickname?: string; scope?: string; workspace?: string; /** The server, on a line over several. */ server?: string; at: number }
 
-/** The Agent IDs of a ledger line: how many in the last 24 hours (of the 50 most recent), the last one, and the newest few. */
-export interface TrustLineAgentIds { server: string; count24h: number; lastIssuedAt?: number; recent?: TrustLineAgentId[] }
+/**
+ * The Agent IDs of a ledger line: how many in the last 24 hours (of the 50 most recent), the last one, and the newest few.
+ * `server` is the server, or the servers in words ("tickets and docs") on a line over several (`mcp.*`), listed in `servers`.
+ */
+export interface TrustLineAgentIds { server: string; servers?: string[]; count24h: number; lastIssuedAt?: number; recent?: TrustLineAgentId[] }
 
 /** The MCP session of a guest's line: its id, when Mini first saw it (absent once the host restarted) and when the yes ends. */
 export interface TrustLineSession { id: string; startedAt?: number; endsAt?: number }
@@ -892,7 +895,7 @@ export interface MetricsHistory { intervalMs: number; capacity: number; samples:
 export type { SidebarEntry, SidebarEntryKind } from "./sidebar";
 import type { ActionPreview } from "./actionPreview";
 export { PREVIEW_MAX_KEYS, PREVIEW_TEMPLATE_MAX, PREVIEW_VALUE_MAX, actionPreviewOf, checkActionPreview, fillPreview, previewValue, type ActionPreview, type ActionPreviewCheck, type ActionPreviewText, type FilledPreview, type PreviewPart } from "./actionPreview"; // an action's preview hint (LABS-BUILT.md "The bar knows the pane")
-export { KIN_RELS, MAX_KIN_LINKS, checkEntryKin, type KinCheck, type KinLink, type KinRel } from "./sidebar"; // Kin: where an entry came from (ROOMS-SPEC.md 3.8)
+export { KIN_RELS, KIN_SOURCE_FIELD, MAX_KIN_LINKS, checkEntryKin, kinSourceOf, stampKinSource, type KinCheck, type KinLink, type KinRel } from "./sidebar"; // Kin: where an entry came from (ROOMS-SPEC.md 3.8)
 export type { EngineActionRequest, EngineActionResult, BrowserTabDrag, TabDragState } from "./ui";
 
 /** host.process run/start: arguments are passed directly, without a shell. */

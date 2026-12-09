@@ -27,6 +27,8 @@ const show = async (m: GlanceModel | null, snap = snapshot()) => {
 const text = () => root.textContent ?? "";
 /** What the eye sees: the text without the words only a screen reader hears. */
 const seen = (el: Element) => { const c = el.cloneNode(true) as Element; c.querySelectorAll(".sr-only").forEach((x) => x.remove()); return c.textContent?.replace(/\s+/g, " ").trim() ?? ""; };
+/** The element, or a failed test when it is not there. */
+const must = <T,>(x: T | null | undefined): T => { if (x == null) throw new Error("not found"); return x; };
 const button = (name: string) => [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === name);
 const press = async (name: string) => { await act(() => { button(name)!.click(); }); };
 /** Waits out the click-through guard on Allow once (spec 5.10). */
@@ -131,6 +133,48 @@ describe("the menu bar popover", () => {
     const row = root.querySelector(".mb-req")!;
     expect(row.textContent).toBe("Needs youReview");
     expect(row.querySelector(".app")).toBeNull();
+  });
+
+  it("ends line 2 with the Agent ID quietly, the whole sentence on hover, and offers the same buttons (Labs)", async () => {
+    const SIGNS_IN = "Signs in to tickets with its own agent ID (agent/dev.mini.agent)";
+    await show(model({ requests: [req("r1")], counts: { requests: 1, urgent: 0, activities: 0 } }));
+    const plain = must(root.querySelector(".mb-req"));
+    expect(plain.querySelector(".mb-req-agent")).toBeNull();
+    const offers = [...plain.querySelectorAll("button")].map((b) => b.textContent?.trim());
+    await show(model({ requests: [req("r1", { line: { ...line, agent: { short: "agent/dev.mini.agent", text: SIGNS_IN } } })], counts: { requests: 1, urgent: 0, activities: 0 } }));
+    const row = must(root.querySelector(".mb-req"));
+    const l2 = must(row.querySelector(".mb-req-l2"));
+    expect(seen(l2)).toBe("Free · ⚠ Can't be undone · agent/dev.mini.agent");
+    expect(l2.textContent).toContain(". Agent ID: agent/dev.mini.agent");
+    const agent = must(l2.querySelector(".mb-req-agent"));
+    expect(agent.getAttribute("title")).toBe(SIGNS_IN);
+    expect(agent.hasAttribute("data-outside")).toBe(false);
+    // Still two lines, not three.
+    expect(row.querySelectorAll(".mb-req-text > span").length).toBe(3);
+    expect([...row.querySelectorAll("button")].map((b) => b.textContent?.trim())).toEqual(offers);
+  });
+
+  it("marks an agent outside the fence, and starts the grant guard again when only the Agent ID changes (Labs)", async () => {
+    const id = { short: "agent/dev.mini.agent", text: "Signs in to tickets with its own agent ID (agent/dev.mini.agent)" };
+    await show(model({ requests: [req("r1", { line: { ...line, agent: id } })], counts: { requests: 1, urgent: 0, activities: 0 } }));
+    await armed();
+    expect(button("Allow once")?.disabled).toBe(false);
+    const outside = { short: "No agent ID here", text: "Gets no agent ID for tickets in this workspace: it takes agents from workspace Work only", outside: true as const };
+    await show(model({ requests: [req("r1", { line: { ...line, agent: outside } })], counts: { requests: 1, urgent: 0, activities: 0 } }));
+    expect(button("Allow once")?.disabled).toBe(true);
+    const agent = must(root.querySelector(".mb-req-agent"));
+    expect(agent.textContent).toContain("No agent ID here");
+    expect(agent.hasAttribute("data-outside")).toBe(true);
+    await armed();
+    expect(button("Allow once")?.disabled).toBe(false);
+  });
+
+  it("never shows an Agent ID on a presenting row (Labs)", async () => {
+    const hidden = { id: "r1", appId: "", appName: "Mini", summary: "Needs you", risk: "low" as const, inPlace: false, hidden: true as const,
+      line: { ...line, agent: { short: "agent/dev.mini.agent", text: "Signs in to tickets with its own agent ID (agent/dev.mini.agent)" } } };
+    await show(model({ audience: "presenting", requests: [hidden], counts: { requests: 1, urgent: 0, activities: 0 } }));
+    expect(root.querySelector(".mb-req")?.textContent).toBe("Needs youReview");
+    expect(root.querySelector(".mb-req-agent")).toBeNull();
   });
 
   it("locked model shows counts and no actions", async () => {

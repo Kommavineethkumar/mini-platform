@@ -315,6 +315,13 @@ it("P67 records the exact reviewed proposal and privately checks a lost confirma
   await click(need(button("Preview goal impact"), "Preview goal impact"));
   expect(host.textContent).toContain("Needs fresh team confirmation");
   expect(request.mock.calls.filter(x => x[2].endsWith("/goal-proposals"))).toHaveLength(0);
+  const oldRecord = need(button("Record reviewed proposal"), "old Record control");
+  const editProposal = need(button("Edit goal proposal"), "Edit goal proposal");
+  await act(() => { editProposal.click(); oldRecord.click(); });
+  await flush();
+  expect(request.mock.calls.filter(x => x[1] === "POST" && x[2].endsWith("/goal-proposals"))).toHaveLength(0);
+  expect(sdk.saved.size).toBe(0);
+  await click(need(button("Preview goal impact"), "Preview proposal again"));
   await click(need(button("Record reviewed proposal"), "Record reviewed proposal"));
   expect(host.textContent).toContain("Lost goal proposal confirmation");
   expect(JSON.stringify([...sdk.saved.values()])).not.toContain(proposalGoal);

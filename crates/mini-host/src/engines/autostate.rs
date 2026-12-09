@@ -130,6 +130,9 @@ struct St {
     /// Visible hands: the `(session, frame)` whose overlay asked for presses on the agent's cursor.
     grab: Option<(String, String)>,
     last_grab_event: Option<Instant>,
+    /// Gathered highlights: the `(session, frame)` whose marks asked for presses.
+    mark_press: Option<(String, String)>,
+    last_mark_event: Option<Instant>,
 }
 
 /// An armed `watch` (CONTRACT § 3.1.1): notices count only from the page agent's world of this frame.
@@ -257,6 +260,25 @@ impl PageAuto {
         emit
     }
 
+    /// The marks of `(session, frame)` asked for presses (`Some`), or were set without them or cleared (`None`).
+    pub fn set_mark_press(&self, arm: Option<(&str, &str)>) {
+        self.st.lock().unwrap().mark_press = arm.map(|(s, f)| (s.to_string(), f.to_string()));
+    }
+
+    /// A mark-press notice came from world `ctx` of `session`: whether to send a `marksPressed` event. Only while the
+    /// marks ask for presses, only from that frame's current page-agent world, at most one per [`GRAB_EVENT_GAP`]. The
+    /// marks stay pressable (unlike the cursor, which must ask again).
+    pub fn mark_notice(&self, session: &str, ctx: i64, now: Instant) -> bool {
+        let mut st = self.st.lock().unwrap();
+        let Some((s, f)) = st.mark_press.clone() else { return false };
+        let from_armed = s == session && st.worlds.get(&(s.clone(), f.clone())).is_some_and(|x| x.ctx == ctx);
+        let emit = from_armed && st.last_mark_event.is_none_or(|t| now.duration_since(t) >= GRAB_EVENT_GAP);
+        if emit {
+            st.last_mark_event = Some(now);
+        }
+        emit
+    }
+
     // ---- logs
     pub fn push_console(&self, e: ConsoleEntry, now: Instant) -> (u64, bool) {
         let error = e.level == "error";
@@ -302,6 +324,12 @@ impl PageAuto {
         let done = self.tracker.lock().unwrap().flush_answered(now);
         self.push_finished(done);
         self.sites.lock().unwrap().result(true)
+    }
+
+    /// The current document's origin and the hosts it and the other origins it reached have (X-ray, "Stored about you").
+    pub fn sites_hosts(&self) -> (Option<String>, Vec<String>) {
+        let s = self.sites.lock().unwrap();
+        (s.result(true)["top"].as_str().map(str::to_string), s.hosts())
     }
 
     // ---- prompts

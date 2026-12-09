@@ -131,6 +131,26 @@ describe("Approvals queue", () => {
     await vi.waitFor(() => expect(state.posts).toEqual([{ path: "/agent-requests/ar2/decide", body: { decision: "allow" } }]));
   });
 
+  it("shows the Mac card's Agent ID quietly under the cells, read-only, with the same buttons (Labs)", async () => {
+    state.listings = [];
+    const SIGNS_IN = "Signs in to tickets with its own agent ID (agent/dev.mini.agent)";
+    state.agent = [{
+      id: "ar4", userId: "u_p", user: { id: "u_p", name: "Ada" }, summary: "Create a ticket", risk: "medium", status: "pending", createdAt: Date.now(), expiresAt: Date.now() + 3_600_000,
+      detail: { card: { title: "Create a ticket in tickets", what: { text: "Create a ticket" }, where: { text: "MCP · tickets" }, cost: { text: "Free" }, undo: { text: "Can't be undone", state: "no" },
+        offers: [{ id: "deny", decision: "deny", label: "Don't allow" }, { id: "once", decision: "allow_once", label: "Allow once", primary: true }],
+        agentId: { text: SIGNS_IN, server: "tickets", agent: "agent/dev.mini.agent" } } },
+    }];
+    mount();
+    await findText("Create a ticket in tickets");
+    const line = root.querySelector(".pt-agent-id");
+    expect(line?.textContent).toBe(`Agent ID: ${SIGNS_IN}`);
+    expect(line?.getAttribute("title")).toBe("agent/dev.mini.agent");
+    expect(line?.querySelector("button")).toBeNull();
+    expect(buttons("Allow once")).toHaveLength(1);
+    expect(buttons("Don't allow")).toHaveLength(1);
+    expect(root.textContent).not.toMatch(/Allow for this task|Always for|Allow always/);
+  });
+
   it("offers Allow for this task only where the Mac's card does, in the card's own words (plan row 12)", async () => {
     state.listings = [];
     const card = (offers: unknown[]) => ({ title: "Send the report to ops@acme.test", what: { text: "Send 1 email" }, where: { text: "ops@acme.test" }, cost: { text: "Free" }, undo: { text: "Can't be undone", state: "no" }, offers });

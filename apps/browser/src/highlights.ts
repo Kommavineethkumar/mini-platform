@@ -124,6 +124,14 @@ export function jumpFor(url: string, now = Date.now()): string | null {
   return j && j.key === pageKey(url) && now - j.at <= JUMP_WAIT_MS ? j.id : null;
 }
 
+/**
+ * A passage kept on a page is being opened in Reader: from the Reader rail (another page), or by a press on its mark on the
+ * live page. The tab shows that page; once it has loaded, Reader opens on it, and Reader itself scrolls to the passage
+ * (`pendingJump`). Dropped when the person moves to another tab, Reader could not open, or after two minutes (ui/Main.tsx).
+ */
+export const readerJump = signal<{ tabId: string; url: string; started: boolean; at: number } | null>(null);
+export const READER_JUMP_MS = 120_000;
+
 /** Tests: start again, optionally over another kv. */
 export function resetHighlightsForTests(next?: HighlightKv): void {
   kvOverride = next ?? null;
@@ -134,4 +142,5 @@ export function resetHighlightsForTests(next?: HighlightKv): void {
   highlightStore.value = {};
   highlightsLoaded.value = false;
   pendingJump.value = null;
+  readerJump.value = null;
 }

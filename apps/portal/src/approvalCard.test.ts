@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PORTAL_DECISION, allowedFor, decidedWords, looksLikeSecret, noLineSentence, portalCard, redactedJson } from "./approvalCard";
+import { PORTAL_DECISION, agentIdOf, allowedFor, decidedWords, looksLikeSecret, noLineSentence, portalCard, redactedJson } from "./approvalCard";
 import type { AgentRequest } from "./types";
 
 const req = (detail: unknown): AgentRequest => ({ id: "ar1", userId: "u1", summary: "Delete 3 notes", detail, risk: "high", status: "pending", createdAt: 1, expiresAt: 2 });
@@ -63,5 +63,39 @@ describe("the Portal card (TRUST-SPEC.md 5.11)", () => {
   it("says that an admin's answer makes no lasting rule", () => {
     expect(noLineSentence("Ada")).toBe("Your answer covers this one request. It makes no lasting rule on Ada's Mac. To allow this every time, change a policy.");
     expect(noLineSentence("Ada", true)).toBe("Your answer covers this one request, or the rest of this task if you allow it for the task. It makes no lasting rule on Ada's Mac. To allow this every time, change a policy.");
+  });
+});
+
+describe("Agent IDs on the Portal card (Labs)", () => {
+  const SIGNS_IN = "Signs in to tickets with its own agent ID (agent/dev.mini.agent)";
+  const OUTSIDE = "Gets no agent ID for tickets in this workspace: it takes agents from workspace Work only";
+  const once = { id: "once", decision: "allow_once", label: "Allow once" };
+  const task = { id: "task", decision: "allow_task", label: "Allow for this task" };
+  const mcp = (agentId?: unknown, over: Record<string, unknown> = {}) =>
+    req({ card: { title: "Create a ticket", what: { text: "Create a ticket" }, offers: [once], ...(agentId === undefined ? {} : { agentId }), ...over } });
+
+  it("shows the Mac's sentence and the agent when the card has an Agent ID, and nothing when it has none", () => {
+    expect(portalCard(mcp({ text: SIGNS_IN, server: "tickets", agent: "agent/dev.mini.agent", subject: "wimse://i/agent/dev.mini.agent" }), "Ada").agentId)
+      .toEqual({ text: SIGNS_IN, agent: "agent/dev.mini.agent" });
+    expect(portalCard(mcp(), "Ada")).not.toHaveProperty("agentId");
+  });
+
+  it("marks an agent outside the server's workspace fence", () => {
+    expect(portalCard(mcp({ text: OUTSIDE, server: "tickets", agent: "agent/dev.mini.agent", outside: true }), "Ada").agentId).toEqual({ text: OUTSIDE, agent: "agent/dev.mini.agent", outside: true });
+  });
+
+  it("drops a malformed Agent ID, and one that looks like a secret", () => {
+    for (const bad of ["agent/x", { text: SIGNS_IN, server: "tickets" }, { text: SIGNS_IN, server: 1, agent: "agent/x" }, { text: "", server: "tickets", agent: "agent/x" },
+      { text: "token=abcdef", server: "tickets", agent: "agent/x" }]) {
+      expect(agentIdOf(bad)).toBeUndefined();
+      expect(portalCard(mcp(bad), "Ada")).not.toHaveProperty("agentId");
+    }
+  });
+
+  it("never changes the offers", () => {
+    const id = { text: SIGNS_IN, server: "tickets", agent: "agent/dev.mini.agent" };
+    expect(portalCard(mcp(id), "Ada").offers).toEqual(portalCard(mcp(), "Ada").offers);
+    expect(portalCard(mcp(id, { offers: [once, task] }), "Ada").offers).toEqual(["deny", "task", "once"]);
+    expect(portalCard(mcp(id, { blocked: "No amount" }), "Ada").offers).toEqual(["deny"]);
   });
 });

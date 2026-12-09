@@ -48,13 +48,14 @@ const posInt = (n: number | undefined) => (typeof n === "number" && Number.isFin
 
 /**
  * Open a file in the Editor, at a line (and column) when one is given. The shell opens the Editor's view; where there
- * is no shell (or it refuses), the Editor's own open action is asked instead. False when neither took it.
+ * is no shell (or it refuses), the Editor's own open action is asked instead. False when neither took it. `kinFrom` is
+ * this app's own sidebar row it was opened from (a chat, `chatKinFrom`): the shell adds that the Agent sent it (Kin).
  */
-export function openInEditor(c: Pick<Controller, "mini">, path: string, line?: number, column?: number): boolean {
+export function openInEditor(c: Pick<Controller, "mini">, path: string, line?: number, column?: number, kinFrom?: string): boolean {
   if (!path) return false;
   const at = { ...(posInt(line) ? { line: posInt(line) } : {}), ...(posInt(column) ? { column: posInt(column) } : {}) };
   try {
-    c.mini.ui.openView({ app: EDITOR_APP, view: "main", params: { path, ...at } } as never);
+    c.mini.ui.openView({ app: EDITOR_APP, view: "main", params: { path, ...at, ...(kinFrom ? { kinFrom } : {}) } } as never);
     return true;
   } catch {
     // no shell: ask the Editor itself
