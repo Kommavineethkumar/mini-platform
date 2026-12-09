@@ -71,8 +71,9 @@ export interface FailureCardProps {
   title: ComponentChildren;
   /** ① What happened and why, in plain words (no error codes; those go in `details`). */
   happened: ComponentChildren;
-  /** ② What is safe: what was not changed or lost. */
-  safe: ComponentChildren;
+  /** ② What is safe: what was not changed or lost. Leave it out when nothing can be said truthfully; the card then numbers
+   *  its facts 1, 2 (data-step keeps naming the part: 1 happened, 2 safe, 3 the thing to do). */
+  safe?: ComponentChildren;
   /** ③ The one thing to do. Replaced by the staged fix when `staged` is set. */
   todo?: ComponentChildren;
   /** Pre-mended: the fix is already staged. */
@@ -133,9 +134,11 @@ export function FailureCard({ title, happened, safe, todo, staged, tone = "error
     box.current?.querySelector<HTMLButtonElement>(".mini-fail-more")?.focus();
   };
 
+  // The shown number counts the facts drawn, so a card with no "What is safe" reads 1, 2; data-step names the part.
+  let shown = 0;
   const step = (n: 1 | 2 | 3, label: string, body: ComponentChildren) => (
     <div class="mini-fail-fact" data-step={n}>
-      <dt class="cap"><span class="mini-fail-n" aria-hidden="true">{n}</span>{label}</dt>
+      <dt class="cap"><span class="mini-fail-n" aria-hidden="true">{++shown}</span>{label}</dt>
       <dd>{body}</dd>
     </div>
   );
@@ -181,7 +184,7 @@ export function FailureCard({ title, happened, safe, todo, staged, tone = "error
         </div>
         <dl class="mini-fail-facts">
           {step(1, L.happened, happened)}
-          {step(2, L.safe, safe)}
+          {given(safe) && step(2, L.safe, safe)}
           {staged ? step(3, L.staged, staged.change) : todo != null && step(3, L.todo, todo)}
         </dl>
       </div>

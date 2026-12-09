@@ -1,8 +1,9 @@
 // Shared page chrome: states from X1 (loading, error, empty), icons, copy, confirm.
 import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Chip, Dialog, ErrorNote, Icon, Skeleton, Tile, textPx } from "@mini/kit";
+import { Button, Chip, Dialog, ErrorCard, ErrorNote, Icon, Skeleton, Tile, textPx } from "@mini/kit";
 import { api } from "../../api/client";
+import { labPremended } from "../../state/labSignals";
 import { fallbackIcon, iconSource, svgDataUrl } from "./svg";
 
 /** Root of a page: fills the pane, positions sheets. */
@@ -29,8 +30,38 @@ export function Loading({ rows = 4 }: { rows?: number }) {
   );
 }
 
-/** X1 "Page failed to load": icon tile, what happened, one sentence of why, one primary action. */
-export function ErrorState({ error, onRetry, title = "Mini cannot load this" }: { error: string; onRetry?: () => void; title?: string }) {
+/** X1 "Page failed to load": icon tile, what happened, one sentence of why, one primary action.
+ *  With the Pre-mended lab on (labs.premended), the kit's three-part ErrorCard instead: What happened (`error`), What is safe
+ *  (`safe`, drawn only when the caller passes it, because only the caller knows it is true) and One thing to do (`todo`, or
+ *  "Try again." when there is a retry), with Try again as its one action and `details` behind Details. With the lab off the
+ *  markup is exactly the old state; `safe`, `todo` and `details` are not drawn. */
+export function ErrorState({ error, onRetry, title = "Mini cannot load this", safe, todo, details }: {
+  error: string;
+  onRetry?: () => void;
+  title?: string;
+  /** What this failure did not change or lose. Pass it only where that is true for the call site (a failed read changes nothing). */
+  safe?: ComponentChildren;
+  /** The one thing to do, as a sentence. Defaults to "Try again." when `onRetry` is given. */
+  todo?: ComponentChildren;
+  /** Technical words (a code, a log line) for the card's Details. */
+  details?: ComponentChildren;
+}) {
+  if (labPremended.value) {
+    return (
+      <div class="mini-error-state" style={{ display: "flex", justifyContent: "center", padding: "var(--sp-6) var(--sp-4)" }}>
+        <div style={{ width: "100%", maxWidth: 520 }}>
+          <ErrorCard
+            title={title}
+            happened={error}
+            safe={safe}
+            todo={todo ?? (onRetry ? "Try again." : undefined)}
+            action={onRetry && { label: "Try again", icon: "refresh", onClick: onRetry }}
+            details={details}
+          />
+        </div>
+      </div>
+    );
+  }
   return (
     <div role="alert" style={{ display: "flex", flexDirection: "column", alignItems: "center", textAlign: "center", gap: "var(--sp-25)", padding: 36 }}>
       <Tile icon="warn" size={40} color="var(--muted)" bg="var(--wash)" radius={12} />
