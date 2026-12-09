@@ -9,11 +9,15 @@ import { NeedsList } from "./Requests";
 import type { RemoteCtl } from "./state";
 import { TopbarList, alertCount } from "./Topbar";
 import { TouchBar } from "./TouchBar";
+import { Pocket, usePocketPrefs } from "./Pocket";
 
 type Tab = "controls" | "needs" | "topbar" | "apps";
 
 export function Mobile({ ctl, onPair }: { ctl: RemoteCtl; onPair?: () => void }) {
   const [tab, setTab] = useState<Tab>("controls");
+  // Labs, Pocket Mini: a one-thumb fan of the bar's own commands, floating above the strip or docked into it.
+  const [pocketPrefs, setPocketPrefs] = usePocketPrefs();
+  const pocket = ctl.settings.labsPocket && !!ctl.target.app;
   const s = ctl.snapshot;
   const activeShell = ctl.target.source === "relay" && s.relayShell ? s.relayShell : s.shell;
   const desktopApp = s.apps.find((a) => a.id === activeShell.activeAppId) ?? null;
@@ -67,7 +71,10 @@ export function Mobile({ ctl, onPair }: { ctl: RemoteCtl; onPair?: () => void })
         )}
       </main>
 
-      <div class="m-strip"><TouchBar ctl={ctl} layout="mobile" /></div>
+      <div class={`m-strip${pocket && pocketPrefs.docked ? ` pocket-docked hand-${pocketPrefs.hand}` : ""}`}>
+        <TouchBar ctl={ctl} layout="mobile" />
+        {pocket && <Pocket ctl={ctl} prefs={pocketPrefs} setPrefs={setPocketPrefs} />}
+      </div>
 
       <nav class="m-tabs" role="tablist" aria-label="Remote">
         {tabs.map((t) => (
