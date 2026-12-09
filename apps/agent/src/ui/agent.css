@@ -1163,3 +1163,56 @@ button.todo-strip:hover { background: var(--hover); }
 @keyframes ag-shade-pulse { 50% { opacity: .35; } }
 @keyframes ag-shade-wave { to { height: 100%; } }
 @media (prefers-reduced-motion: reduce) { .ag-shade-now, .ag-shade-pulse, .ag-shade-wave i { animation: none; } }
+
+/* Labs: Porthole (labsPorthole): a card for the run, with its plan, a window onto where it acts, and Stop. */
+.ph-card { background: var(--raised); box-shadow: var(--card-shadow); border-radius: var(--r-2xl); padding: var(--sp-2) var(--sp-25); animation: ph-in var(--dur-base, .18s) var(--ease, ease-out); }
+.ph-head { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.ph-title { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 0; border: 0; background: transparent; padding: var(--sp-05) 0; text-align: left; color: var(--ink); cursor: pointer; }
+.ph-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-medium); font-size: var(--fs-body); }
+.ph-status { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-meta); color: var(--muted); }
+.ph-card.waiting .ph-status, .ph-card.paused .ph-status { color: var(--warn-ink); }
+.ph-time { flex: none; font-size: var(--fs-meta); color: var(--muted); font-variant-numeric: tabular-nums; }
+.ph-ring { position: relative; flex: none; width: 20px; height: 20px; display: inline-flex; align-items: center; justify-content: center; color: var(--agent-ink); }
+.ph-ring svg { position: absolute; inset: 0; }
+.ph-ring-track { fill: none; stroke: var(--hair2); stroke-width: 2; }
+.ph-ring-arc { fill: none; stroke: var(--agent); stroke-width: 2; stroke-linecap: round; transition: stroke-dasharray var(--dur-slow, .3s) var(--ease, ease-out); }
+.ph-ring.spin svg { animation: ph-spin 1.1s linear infinite; }
+.ph-ring.waiting .ph-ring-arc, .ph-ring.paused .ph-ring-arc { stroke: var(--warn-ink); }
+.ph-ring.done { color: var(--ok-ink); }
+.ph-ring.done .ph-ring-track { stroke: var(--ok); }
+.ph-ring.stopped, .ph-ring.failed { color: var(--muted); }
+.ph-ring.failed { color: var(--danger-ink); }
+.ph-body { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-15) 0 var(--sp-05); }
+.ph-window { margin: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.ph-glass { position: relative; height: 150px; border-radius: var(--r-xl); overflow: hidden; background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair), inset 0 0 0 5px var(--raised), inset 0 0 0 6px var(--agent-line, var(--hair2)); } /* style-ok: the porthole rim and checklist marks are hairline rings drawn inside the element, as .todo does */
+.ph-glass.pic img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top center; }
+.ph-sketch { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-1); padding: var(--sp-3); color: var(--ink2); text-align: center; }
+.ph-sketch-t { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-medium); color: var(--ink); }
+.ph-sketch-u { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-meta); color: var(--muted); }
+.ph-sketch-lines { display: flex; flex-direction: column; gap: var(--sp-1); width: 60%; margin-top: var(--sp-1); }
+.ph-sketch-lines i { display: block; height: 5px; border-radius: var(--r-pill); background: var(--hair2); }
+.ph-sketch-lines i:nth-child(2) { width: 82%; }
+.ph-sketch-lines i:nth-child(3) { width: 56%; }
+.ph-where { display: flex; align-items: center; gap: var(--sp-25); min-width: 0; font-size: var(--fs-meta); color: var(--ink2); padding: 0 var(--sp-1); }
+.ph-place { display: inline-flex; align-items: center; gap: var(--sp-1); flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
+.ph-dot { display: inline-flex; align-items: center; gap: var(--sp-1); flex: none; }
+.ph-dot i { width: 7px; height: 7px; border-radius: var(--r-round); background: var(--muted); }
+.ph-dot.live i { background: var(--ok); animation: ph-breathe 1.6s ease-in-out infinite; }
+.ph-dot.wait i { background: var(--warn-ink); }
+.ph-dot.bad i { background: var(--danger); }
+.ph-step { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.ph-plan { list-style: none; margin: 0; padding: 0 var(--sp-1); display: flex; flex-direction: column; gap: var(--sp-05); max-height: 168px; overflow: auto; font-size: var(--fs-sm); }
+.ph-plan li { display: flex; align-items: flex-start; gap: var(--sp-2); line-height: 1.4; color: var(--ink); }
+.ph-plan li.done { color: var(--muted); }
+.ph-plan li.now { color: var(--ink); font-weight: var(--fw-medium); }
+.ph-plan li.ph-more { color: var(--muted); font-size: var(--fs-meta); padding-left: var(--sp-5); }
+.ph-mark { width: 14px; height: 14px; flex: none; margin-top: var(--sp-05); border-radius: var(--r-round); box-shadow: inset 0 0 0 1.5px var(--hair2); display: inline-flex; align-items: center; justify-content: center; } /* style-ok: the porthole rim and checklist marks are hairline rings drawn inside the element, as .todo does */
+.ph-plan li.done .ph-mark { background: var(--ok-wash); color: var(--ok-ink); box-shadow: inset 0 0 0 1px var(--ok); } /* style-ok: the porthole rim and checklist marks are hairline rings drawn inside the element, as .todo does */
+.ph-plan li.now .ph-mark { box-shadow: none; color: var(--agent-ink); animation: ph-spin 3s linear infinite; }
+.ph-plan li.blocked .ph-mark { color: var(--warn-ink); box-shadow: inset 0 0 0 1px var(--warn-ink); } /* style-ok: the porthole rim and checklist marks are hairline rings drawn inside the element, as .todo does */
+.ph-note { display: block; font-weight: var(--fw-regular); font-size: var(--fs-meta); color: var(--muted); }
+.ph-stop { align-self: stretch; justify-content: center; }
+@keyframes ph-in { from { opacity: 0; transform: translateY(3px); } }
+@keyframes ph-spin { to { transform: rotate(360deg); } }
+@keyframes ph-breathe { 50% { opacity: .4; } }
+@media (prefers-reduced-motion: reduce) { .ph-card, .ph-ring.spin svg, .ph-plan li.now .ph-mark, .ph-dot.live i { animation: none; } }

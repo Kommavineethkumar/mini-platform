@@ -3372,6 +3372,13 @@
       "title": "Crew: sub-agents at once",
       "description": "With Labs: Crew on, how many sub-agents of one split run at the same time (1 to 4). The rest wait for a free slot.",
       "default": 4
+    },
+    {
+      "key": "labsPorthole",
+      "type": "boolean",
+      "title": "Labs: Porthole",
+      "description": "A card over the message box for each run: the plan as a checklist that fills in as steps finish, a small window onto the page or app it is working in, a short status line, fold and Stop. Off by default; also in Settings › Labs.",
+      "default": false
     }
   ],
   "roles": [
