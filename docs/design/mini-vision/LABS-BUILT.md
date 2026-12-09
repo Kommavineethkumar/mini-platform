@@ -33,6 +33,7 @@ Why these four: they are ranks 1 to 4 of the final top ten (Stain, Visible hands
 | Gathered highlights | Browser app setting `labsGathered` | Browser, in Reader | Off: needs a check in a running Mini |
 | Stream | Agent app setting `labsStream` | Agent › Stream | Off: companions run models unasked; not yet seen in a running Mini |
 | First look | Builder app setting `labsFirstLook` | The first time a new app version is opened; Builder › Ship and Workshop | Off: needs a check in a running Mini |
+| Typeset Reader | Browser app setting `labsTypeset` | Browser, in Reader | Off: figures, container queries and hyphenation need a check in a running Mini |
 
 The switches and the page: `ui/shell/src/state/labs.ts`, `ui/shell/src/pages/settings/Labs.tsx`, with Settings search keywords that land on each row.
 

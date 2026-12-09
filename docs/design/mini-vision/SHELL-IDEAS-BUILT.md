@@ -286,3 +286,38 @@ shell test suite.
   running Mini.
 - Code: ui/shell/src/state/rim.ts, rimStore.ts, frame/Rim.tsx, frame/rim.css, frame/rimCommands.ts; wired in frame/Panes.tsx (Pane)
   and frame/TopBand.tsx (solo view).
+
+## Typeset Reader (`browse.html#typeset-reader`; CRITIQUE row: Safari Reader, Instapaper, Readwise Reader margin notes, Tufte CSS)
+- Switch: Browser app setting `labsTypeset` (Settings › Labs › Typeset Reader), off by default. It lives entirely in the Browser,
+  on top of its existing Reader (`core/reader.ts`) and the kept highlights of Gathered highlights (`highlights.ts`); no new app,
+  store or permission.
+- Reading: with the switch on, Reader reads the page with `typeset: true`, still on this device from the snapshot the Browser
+  already takes. Footnotes (a short `<sup>`/`doc-noteref` link to an anchor in a footnotes or references list, Wikipedia's
+  `cite_note` included) and sidenotes or margin notes written into the text (Tufte CSS `.sidenote`, `.marginnote`) are moved out
+  of the text into notes, each keeping where it was referenced; backlinks and the emptied list go. Figures (a `<figure>` with a
+  picture and caption, or a lone picture at least 240 by 120) are kept in reading order. Pictures are drawn in the page from what
+  it has already loaded into a canvas and handed back as JPEG data: URLs (no picture is fetched; at most 24, 1400 px a side,
+  about 6 MB in all); a picture the page will not give up (from another site without CORS, or not loaded yet) keeps its caption
+  and description. The page's language is read for hyphenation. The article's text keeps its notes after the body, so sharing
+  and "Ask the agent" still get them.
+- The page: a measure of 66 characters, one rhythm (the body's line height) that every heading, margin and note sits on, a modular
+  scale (major third) from the Reader's text size, book indents, a drop cap with a small-caps first line, old-style figures,
+  justified and hyphenated text only where the page states a language that hyphenates (a "Justify text" box in Reader settings
+  turns it off), and the system serif (ui-serif / New York, Iowan, Charter, Cambria, Noto Serif). In a pane 50 em wide or more the
+  margin opens and notes float into it beside the paragraph that first references them, Tufte-style, so they never overlap; in a
+  narrower pane they sit under their paragraph like footnotes. Reference numbers are buttons ("Note 3") that light and focus
+  their note; their labels are drawn by CSS so selections still measure the article's own text. Wide landscape figures span the
+  text and the margin.
+- Your notes: select text and the colour bar also offers "Add a margin note" (it marks the passage yellow and opens a note in the
+  margin); pressing a mark offers "Margin note". A margin note is the highlight's thought, kept in the Browser's `storage.kv`
+  with the other highlights, never from a private tab (a private tab is typeset but nothing is marked). Hovering or focusing a
+  margin note lights the passage it speaks about; pressing it edits it. Highlights now work with either Gathered highlights or
+  Typeset Reader on. With Gathered highlights on too, the rail (copy, Notes, All reading, the Agent) opens from the page's corner.
+- Not built: the hub's agent summary in the margin (it would ask the Agent; nothing here does), page numbers and a two-page book
+  spread (the page scrolls), the same typesetting in the Reader app's PDF Reading view (APP-READER-05 has its own document model
+  in apps/reader/src/reading; sharing would mean moving the scale and CSS into ui/kit), pictures from other sites that refuse a
+  canvas, and per-language hyphenation tuning beyond the browser's own `hyphens: auto`. Not yet looked at in a running Mini.
+- Code: apps/browser/src/core/reader.ts (`TYPESET_FETCH_SCRIPT`, `takeNotes`, `placeNotes`, figures), core/typeset.ts (scale,
+  justify rule, pieces, note placement), ui/Typeset.tsx, the `.reader.typeset` rules in ui/styles.css, pages.ts `fetchArticle`,
+  highlights.ts `typesetOn`; Labs entry in ui/shell/src/state/labs.ts. Tests: core/reader.typeset.test.ts, core/typeset.test.ts,
+  ui/Typeset.test.tsx, ui/Main.typeset.test.ts, settings.typeset.test.ts, pages.test.ts.

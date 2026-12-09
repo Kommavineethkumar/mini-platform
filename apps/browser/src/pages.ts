@@ -8,7 +8,7 @@ import { audible, forgetPageAudio, handleAudible, handleMuteState, mutePage, mut
 export { audible, muteStatus } from "./pageAudio";
 import { createProgressGate } from "./progressGate";
 import { findCountScript, clearFindScript } from "./core/scripts";
-import { READER_FETCH_SCRIPT, extractFromHtml, type Article } from "./core/reader";
+import { READER_FETCH_SCRIPT, TYPESET_FETCH_SCRIPT, extractFromHtml, figuresScript, figuresWanted, readFigures, withFigures, type Article } from "./core/reader";
 import { OWNER_TTL, canPlace, claim, heartbeat, lostTabs, ownerOf, supersedes, type Owners } from "./core/ownership";
 import { dueAt, parsePrompt, permissionKey, permissionPhrase, type Prompt } from "./core/prompts";
 import { FORM_DIRTY_SCRIPT, createTabManager, pressureLevelOf, type LifeView } from "./tabManager";
@@ -1903,10 +1903,22 @@ export async function findIn(tabId: string, text: string, backwards = false): Pr
   return { found, count };
 }
 
-export async function fetchArticle(tabId: string): Promise<Article & { url: string }> {
-  const r = await evalIn<{ url: string; html: string; error?: string }>(tabId, READER_FETCH_SCRIPT);
+/**
+ * Read the page's article on this device. With `typeset` (Labs, Typeset Reader) its footnotes and sidenotes are moved into notes
+ * and its figures kept; the pictures the page has already loaded are then drawn in the page and handed back as data: URLs (no
+ * picture is fetched, and a picture the page will not give up keeps its caption and description). Nothing leaves the device.
+ */
+export async function fetchArticle(tabId: string, opts: { typeset?: boolean } = {}): Promise<Article & { url: string }> {
+  const r = await evalIn<{ url: string; html: string; error?: string }>(tabId, opts.typeset ? TYPESET_FETCH_SCRIPT : READER_FETCH_SCRIPT);
   if (!r?.html) throw new MiniApiError("upstream_error", "The page didn't give up its text.");
-  return { ...extractFromHtml(r.html), url: r.url };
+  const article = { ...extractFromHtml(r.html, opts.typeset ? { typeset: true } : {}), url: r.url };
+  if (!opts.typeset) return article;
+  const want = figuresWanted(article);
+  if (!want.length) return article;
+  try {
+    const drawn = readFigures(await evalIn<unknown>(tabId, figuresScript(want)), new Set(want.map((w) => w.i)));
+    return withFigures(article, drawn);
+  } catch { return article; }
 }
 
 // ---------------------------------------------------------------- background chores (icon, thumbnail, sound)

@@ -7,7 +7,8 @@ import { highlightStore, highlightsLoaded, jumpFor, loadHighlights, pendingJump,
 import { quietToast } from "../live";
 import { HighlightBar, HighlightRail, jumpTo, useHighlightBar } from "./Highlights";
 
-export interface ReaderPrefs { font: "sans" | "serif" | "mono"; size: number; theme: "light" | "sepia" | "dark" }
+/** `justify` (Typeset Reader): set text justified and hyphenated where the page says its language. On unless turned off. */
+export interface ReaderPrefs { font: "sans" | "serif" | "mono"; size: number; theme: "light" | "sepia" | "dark"; justify?: boolean }
 export const DEFAULT_READER: ReaderPrefs = { font: "serif", size: 19, theme: "light" };
 
 /** One block's text, with the highlights in it drawn as marks. */
@@ -83,7 +84,7 @@ export function ReaderView({ article, prefs, gather, onOpenPage, zoom }: { artic
   );
 }
 
-export function ReaderControls({ prefs, onChange, onAsk }: { prefs: ReaderPrefs; onChange(p: ReaderPrefs): void; onAsk(): void }) {
+export function ReaderControls({ prefs, onChange, onAsk, typeset }: { prefs: ReaderPrefs; onChange(p: ReaderPrefs): void; onAsk(): void; typeset?: boolean }) {
   const sw = (theme: ReaderPrefs["theme"], bg: string, label: string) => (
     <button type="button" class="swatch" aria-label={label} aria-pressed={prefs.theme === theme} style={{ background: bg }} onClick={() => onChange({ ...prefs, theme })} />
   );
@@ -97,9 +98,9 @@ export function ReaderControls({ prefs, onChange, onAsk }: { prefs: ReaderPrefs;
         <span style={{ fontSize: 17 }} aria-hidden="true">A</span>
       </div>
       <div style={{ display: "flex", gap: "var(--sp-25)" }}>{sw("light", "#ffffff", "Light")}{sw("sepia", "#f4ecd8", "Sepia")}{sw("dark", "#17171a", "Dark")}</div>
+      {typeset && <Checkbox label="Justify text" sub="Hyphenated, where the page says its language" checked={prefs.justify !== false} onChange={(justify) => onChange({ ...prefs, justify })} />}
       <Button size="sm" icon="agent" onClick={onAsk}>Ask the agent about this article</Button>
     </div>
   );
 }
 
-void Checkbox;
