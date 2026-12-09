@@ -665,3 +665,43 @@ ui/shell/src/state/labs.ts. Off by default.
   (`hold`), types.ts (`struck`, `cleared`, `Source.tools`), loop.ts (`run.memory.ids`), worker.ts (`tools` in `caller`),
   ui/Notebook.tsx, MemorySheet.tsx, controller.ts (`strikeMemory`, `keepHeldMemory`), the `.nb-*` rules in agent.css. Tests:
   apps/agent/test/memory-notebook.test.ts, memory-notebook-ui.test.tsx; ui/shell/src/state/labs.ui.test.ts.
+
+## The door (`start.html#door`; CRITIQUE row: MDM enrolment screens, Slack Connect invites, Android work-profile consent)
+- Switch: core setting `labs.door` (Settings › Labs › The door), off by default. Off, the invite form in Settings › Accounts ›
+  Connect a portal and the Join step of setup read and behave exactly as before ("Join and register" joins at once; a UI test
+  checks no preview is read). No host or Rust change, no new permission.
+- What it does: on an invite form, the main button reads Continue (Enter does the same). A form with mistakes goes to the
+  existing submit, which only shows them. Otherwise Mini reads the invite preview the portal already serves to anyone holding
+  the link (`GET {portal}/portal/v1/invites/{token}/preview`: a plain GET with no credentials, the token only, to the same
+  portal address the join uses) and shows the door: a door picture with the organisation's name on the plaque (and Guest under
+  it for a guest), who invited you, your role and Portal's own one-line description of it, the invite's note and expiry, then
+  three equal columns, They can manage, They can see, They can't see, each line with where it comes from. Not now goes back to
+  the form with what was typed and joins nothing. Accept and step inside calls the form's own `go()`, the same
+  `api.connectAccount` call with the same body the old button sent, on that press only. A failed join goes back to the form
+  with the existing error. In Settings a good join ends in a lobby (the organisation's workspaces from Mini's own list, its
+  required apps in that workspace, and its policy in force as plain sentences from Policy you can read's table, via the host's
+  existing `GET /api/v1/policy` for that workspace), and Done or closing finishes as before (toast, refresh). In setup the next
+  step, Your organisation, is the lobby, unchanged.
+- Where the lists come from (state/door.ts): Portal's role matrix (apps/portal/src/perms.ts `PERMISSIONS`, imported, not
+  copied), so "Owners and admins can change your role or remove you", who decides your agent's high-risk requests, who
+  publishes team skills, who reads the audit log, and every cell the matrix marks `policy` for your role ("Whether you may
+  publish (submit) an app"); Portal's policy areas (apps/portal/src/policy.ts `AREAS`); the invite's workspaces and projects;
+  and what Mini's join itself sends (name, email, the computer's name, system and Mini version). They can't see names only what
+  Mini can stand behind: the Personal workspace (only events in organisation workspaces go to its audit log, as Settings ›
+  Accounts already says) and, for non-guests, the matrix's "nobody sees another team's inputs or results" for shared compute.
+  Every list ends with a plain "Not known yet" line: which rules this organisation actually set cannot be read before joining
+  (Portal shows its policy only to members), the audit log's retention is part of that policy, and Portal publishes no list
+  of what an organisation cannot see. Guests get a shorter list only where the matrix says an item does not apply to guests
+  (the AI Gateway, shared compute, policy cells). An unreadable preview still shows the door with the portal's host, says why,
+  and keeps every role-dependent line (nothing is left out that Mini cannot rule out).
+- Not built: the door from a `mini://` invite link or a first-run team step opening in the main pane (it shows where the
+  invite form is today); the sidebar's lock marks during the lobby (they come with the existing refresh on Done); a door for
+  "Sign in" to an organisation you already belong to; focus moving to the field a failed join names after coming back from the
+  door (the error shows, focus stays at the top). The preview read is a new request to the portal, made only on the person's
+  press of Continue, carrying only the invite token: if that should need a yes of its own, it is the one network call to look
+  at. Not yet looked at in a running Mini.
+- Code: ui/shell/src/state/door.ts (preview parsing and read, `doorModel`, `lobbyModel`), pages/settings/Door.tsx
+  (`useDoorGate`, `DoorPanel`, `LobbyPanel`, `DoorButtons`), door.css; wired in pages/settings/Accounts.tsx (`ConnectDialog`,
+  `ConnectFields` takes `onSubmit`) and pages/onboarding/index.tsx (`Account`); `api.policyIn` in api/client.ts; Labs entry,
+  signal and search words. Tests: state/door.test.ts, pages/settings/door.ui.test.ts, pages/tests/onboarding.door.ui.test.ts,
+  state/labs.ui.test.ts.

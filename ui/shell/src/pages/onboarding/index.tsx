@@ -24,7 +24,8 @@ import { TeamWorkspace } from "../common/TeamWorkspace";
 import { type PageProps, leaveOnboarding, leaveOnboardingInPlace } from "../common/shell";
 import { fallbackIcon, iconSource } from "../common/svg";
 import { AppIcon, Code, ErrorState, Loading, Page } from "../common/ui";
-import { ConnectFields, useConnect } from "../settings/Accounts";
+import { ConnectFields, ConnectProgress, useConnect } from "../settings/Accounts";
+import { DOOR_CONTINUE, DoorButtons, DoorPanel, doorApplies, useDoorGate } from "../settings/Door";
 import { connectLabel, isLoopbackIp, parseInvite } from "../settings/accountsLogic";
 import { asMode, AGENT_MODES, type AgentMode, saveSetting } from "../settings/core";
 import { currentEngineId, onboardingCards, pickLabel, pickPlan, platformOf } from "../settings/engineLogic";
@@ -727,6 +728,8 @@ function Account(c: Ctx & { initialPortal?: string; setupCode?: string; onConnec
       if (live.current) { setBusyAfter(false); setOpening(false); }
     }
   });
+  // The door (Labs, `labs.door`): an invite shows the organisation's door first; Accept runs `conn.go`, as the button below did.
+  const gate = useDoorGate(conn);
   const back = () => {
     // Leaving abandons setup, not any connection the Portal already accepted.
     if (activationSent.current) return;
@@ -737,10 +740,13 @@ function Account(c: Ctx & { initialPortal?: string; setupCode?: string; onConnec
   return (
     <Frame title={conn.f.mode === "invite" ? "Join your organisation" : conn.f.mode === "create" ? "Create your account" : "Sign in to your portal"}
       sub={conn.f.mode === "create" && conn.f.setupCode ? "Your portal is running. The first account you create becomes its operator." : "Use the invite you were sent, sign in with your work account, or create an account if the portal allows it."} left={stepText(c)}
-      right={<><Button kind="ghost" disabled={opening} onClick={back}>Back</Button><Button kind="primary" onClick={() => { setProblem(undefined); void conn.go(); }} disabled={conn.busy || busyAfter}>{connectLabel(conn.f.mode, conn.busy || busyAfter)}</Button></>}>
-      {conn.f.mode === "invite" && !busyAfter && <PasteInvite onPaste={(text) => { const p = parseInvite(text); if (p) conn.set({ invite: text, ...(p.portalUrl ? { portal: p.portalUrl } : {}) }); return !!p; }} />}
+      right={gate.showing ? <DoorButtons gate={gate} c={conn} busy={busyAfter} /> : <><Button kind="ghost" disabled={opening} onClick={back}>Back</Button><Button kind="primary" onClick={() => { setProblem(undefined); void (doorApplies(conn.f) ? gate.ask() : conn.go()); }} disabled={conn.busy || busyAfter}>{doorApplies(conn.f) && !conn.busy && !busyAfter ? DOOR_CONTINUE : connectLabel(conn.f.mode, conn.busy || busyAfter)}</Button></>}>
+      {gate.stage === "door" && <DoorPanel m={gate.model} />}
+      {gate.stage === "reading" && <p role="status" class="muted">Reading the invite…</p>}
+      {gate.showing && conn.busy && <ConnectProgress onCancel={conn.cancel} />}
+      {!gate.showing && conn.f.mode === "invite" && !busyAfter && <PasteInvite onPaste={(text) => { const p = parseInvite(text); if (p) conn.set({ invite: text, ...(p.portalUrl ? { portal: p.portalUrl } : {}) }); return !!p; }} />}
       {offline && <StatePanel kind="offline" title="You are offline" message="Connect to the internet, then try again. What you typed is kept." action={{ label: "Try again", onClick: () => setOffline(!navigator.onLine) }} />}
-      <fieldset disabled={busyAfter} style={{ display: "contents" }}><ConnectFields c={conn} /></fieldset>
+      {!gate.showing && <fieldset disabled={busyAfter} style={{ display: "contents" }}><ConnectFields c={conn} onSubmit={doorApplies(conn.f) ? () => { setProblem(undefined); void gate.ask(); } : undefined} /></fieldset>}
       {busyAfter && <p role="status">{opening ? "Opening your team workspace…" : "Checking your team workspace…"}</p>}
       <ErrorNote error={problem} />
     </Frame>
