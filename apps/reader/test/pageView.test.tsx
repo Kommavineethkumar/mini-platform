@@ -834,5 +834,5 @@ describe("PageView find marks", () => {
     expect(marks()).toHaveLength(MAX_PAGE_MARKS);
     expect(currentRows()).toEqual([MAX_PAGE_MARKS + 50]);
     expect(rows().filter((r) => r !== MAX_PAGE_MARKS + 50)).toEqual(Array.from({ length: MAX_PAGE_MARKS - 1 }, (_, i) => i));
-  });
+  }, 30_000); // ~2.7s alone for 2100 text lines; the default 5s limit flakes under a parallel run
 });

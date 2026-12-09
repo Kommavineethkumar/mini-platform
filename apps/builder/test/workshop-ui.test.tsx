@@ -72,7 +72,7 @@ const click = async (name: string | RegExp) => {
   await settle();
 };
 const check = async (label: string) => {
-  const box = byLabel(label) as HTMLInputElement;
+  const box = (byLabel(label) ?? [...root.querySelectorAll("label")].find((l) => l.textContent?.replace(/\s+/g, " ").trim() === label)?.querySelector("input")) as HTMLInputElement;
   await act(async () => { box.checked = true; box.dispatchEvent(new Event("change", { bubbles: true })); });
 };
 const type = async (el: HTMLInputElement | HTMLTextAreaElement, value: string) => {
