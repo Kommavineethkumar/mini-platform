@@ -112,8 +112,8 @@
 /* The current app's key is already lit, so its hover and press show in the lit square itself: a step toward black, in both schemes, so the white
    on it keeps 4.5:1 (it is 4.5:1 at rest in dark, so a step toward the light ink broke it: 3.7:1 hovered, 3.0:1 pressed) and it stays 3:1 off the
    desk. It follows the accent (--mt-lit). The mock leaves this key unchanged on hover. */
-:root[data-frame="sheet"] .mt-apps:has(.mt-app[aria-current="true"]:hover) .mt-lit { background: color-mix(in srgb, var(--mt-lit) var(--mt-lit-hover), #000); }
-:root[data-frame="sheet"] .mt-apps:has(.mt-app[aria-current="true"]:active) .mt-lit { background: color-mix(in srgb, var(--mt-lit) var(--mt-lit-press), #000); }
+:root[data-frame="sheet"] .mt-apps:has(.mt-app[aria-current="true"]:hover) .mt-lit { background: color-mix(in srgb, var(--mt-lit) var(--mt-lit-hover), oklch(from var(--mt-lit) 0 0 0)); }
+:root[data-frame="sheet"] .mt-apps:has(.mt-app[aria-current="true"]:active) .mt-lit { background: color-mix(in srgb, var(--mt-lit) var(--mt-lit-press), oklch(from var(--mt-lit) 0 0 0)); }
 :root[data-frame="sheet"] .mt-app[aria-current="true"], :root[data-frame="sheet"] .mt-app[aria-current="true"]:hover { background: none; color: var(--on-accent); }
 :root[data-frame="sheet"] .mt-app[data-open]::after {
   content: ""; position: absolute; left: 50%; bottom: 3px; width: 4px; height: 4px; margin-left: -2px; border-radius: var(--r-round); background: var(--faint);

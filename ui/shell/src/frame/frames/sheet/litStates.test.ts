@@ -45,3 +45,11 @@ describe("matte tray states", () => {
     expect(css).toMatch(/\.mt-tray:hover \.mt-dots\s*\{\s*--mt-dot:/);
   });
 });
+
+describe("matte lit key hover and press", () => {
+  it("darken through a token-derived black, not a hex literal", () => {
+    const lines = css.split("\n").filter((l) => /\.mt-lit \{ background: color-mix/.test(l));
+    expect(lines.length).toBe(2);
+    for (const l of lines) expect(l).not.toMatch(/#[0-9a-f]{3,8}\b/i);
+  });
+});
