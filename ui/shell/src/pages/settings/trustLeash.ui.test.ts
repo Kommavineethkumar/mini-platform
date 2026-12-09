@@ -115,6 +115,22 @@ describe("the proposal strip in the ledger", () => {
     expect(trust.mock.calls.length).toBeGreaterThan(reads);
   });
 
+  for (const [label, press, call] of [["Widen for 30 days", true, () => accept], ["Not now", false, () => decline]] as const) {
+    it(`${label} on a line that was struck meanwhile takes the card away and says so`, async () => {
+      // The host answers a missing line with a plain 404, no reason.
+      call().mockImplementationOnce(async () => { lines = []; throw new HostError(404, { code: "not_found" as never, message: "No such line." }); });
+      lines = [proposed()];
+      await mount();
+      const reads = trust.mock.calls.length;
+      if (press) await guard();
+      await act(async () => { button(label)?.click(); });
+      await flush();
+      expect(trust.mock.calls.length).toBeGreaterThan(reads);
+      expect(root.querySelector(".ls-item")).toBeNull();
+      expect(root.querySelector('.ls-err[role="alert"]')?.textContent).toBe("This line is no longer in the ledger. Nothing changed.");
+    });
+  }
+
   it("shows nothing when no line has a proposal", async () => {
     lines = [host({ leash: meta() })];
     await mount();
