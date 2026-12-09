@@ -487,7 +487,7 @@ button, [role="button"], [role="tab"], [role="menuitem"], [role="switch"], .btn,
 .mi .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .mi .mi-ic { display: flex; width: 14px; flex: none; color: var(--muted); justify-content: center; }
 .mi .mi-sub { color: var(--muted); font-size: calc(11.5px * var(--text-scale)); margin-left: 6px; }
-.mi .mi-k { margin-left: 16px; color: var(--faint); font-size: var(--fs-sm); letter-spacing: .02em; font-variant-numeric: tabular-nums; }
+.mi .mi-k { margin-left: 16px; color: var(--muted); font-size: var(--fs-sm); letter-spacing: .02em; font-variant-numeric: tabular-nums; }
 .mi.sel { background: var(--sel); }
 .mi:hover:not(:disabled), .mi:focus-visible { background: var(--accent-fill); color: var(--on-accent, #fff) !important; outline: none; }
 /* A row under the pointer takes the accent's own text colour (white, but dark on a pack whose accent is light, as Pearl's is in dark). What a listbox row leads with (a face) is left alone: its mark, ring and badge each have a colour chosen against the disc. */

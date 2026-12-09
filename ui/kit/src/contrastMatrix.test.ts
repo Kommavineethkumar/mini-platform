@@ -132,3 +132,14 @@ describe("neutral Pill label (Settings > Engine 'Not available')", () => {
     expect(src).not.toMatch(/data-status=\{status\}[^>]*opacity: grey/);
   });
 });
+
+describe("menu shortcut hint (.mi-k)", () => {
+  it("is drawn in a text token the matrix holds at 4.5:1 on every surface and fill (the menu is a translucent surface), not --faint", () => {
+    const rule = /\.mi \.mi-k \{([^}]*)\}/.exec(css)?.[1] ?? "";
+    const token = /color: var\((--[a-z0-9-]+)\)/.exec(rule)?.[1];
+    expect(token).toBe("--muted");
+    expect(TEXT).toContain(token);
+    expect(ON_FILL).toContain(token);
+    expect(rule).not.toMatch(/opacity/);
+  });
+});
