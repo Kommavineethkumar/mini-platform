@@ -252,6 +252,7 @@ export class Controller {
   private work?: ControllerWork;
   private workLoading?: Promise<ControllerWork>;
   private disposed = false;
+  private memoryRead?: symbol;
   private pollTimer: ReturnType<typeof setTimeout> | undefined;
   private pollDelay = LIVE_POLL_MS;
   private wakeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -2666,11 +2667,20 @@ export class Controller {
   }
 
   closeMemory() {
+    this.memoryRead = undefined;
     this.set({ memory: { ...this.state.memory, open: false } });
   }
 
   async loadMemory() {
     const ctx = this.memoryContext();
+    const account = this.mini.context?.account;
+    const read = Symbol();
+    this.memoryRead = read;
+    const isCurrent = () => {
+      if (this.disposed || this.memoryRead !== read || this.mini.context?.account !== account) return false;
+      const now = this.memoryContext();
+      return now.workspace === ctx.workspace && now.org === ctx.org && now.project === ctx.project && now.chatId === ctx.chatId;
+    };
     // The names the notes do not hold: a chat's title and a project's name head their files.
     const names = {
       chats: Object.fromEntries(this.state.convs.map((c) => [c.id, c.title])),
@@ -2682,9 +2692,10 @@ export class Controller {
     };
     try {
       const { items: mine, others, files, commits } = await this.memory.sheet(ctx, { names });
+      if (!isCurrent()) return;
       this.set({ memory: { ...this.state.memory, loading: false, items: [...mine, ...others], files, commits, personWide: this.memory.hasPerson, ctx, error: undefined } });
     } catch (e) {
-      this.set({ memory: { ...this.state.memory, loading: false, error: errMessage(e) } });
+      if (isCurrent()) this.set({ memory: { ...this.state.memory, loading: false, error: errMessage(e) } });
     }
   }
 
