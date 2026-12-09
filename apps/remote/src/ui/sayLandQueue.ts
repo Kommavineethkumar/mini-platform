@@ -56,6 +56,8 @@ export function useSayLand(d: SayLandDeps): SayLand {
   qRef.current = queue;
   const tried = useRef(new Map<string, number>());
   const sending = useRef(new Set<string>());
+  /** Captures undone while their send was still in flight: the Mac is told to take them back when it answers. */
+  const recalled = useRef(new Set<string>());
   const update = useCallback((f: (q: QueueItem[]) => QueueItem[]) => {
     const next = f(qRef.current);
     if (next === qRef.current) return;
@@ -82,9 +84,16 @@ export function useSayLand(d: SayLandDeps): SayLand {
       tried.current.set(x.id, now());
       void d.send(toCaptureWire(x)).then((r) => {
         sending.current.delete(x.id);
+        // Undone while it was on its way: the Mac has it now, so it is told to take it back, and it stays undone here.
+        if (recalled.current.delete(x.id)) {
+          if (r.ok) void d.send({ sayland: 1, kind: "undo", id: x.id }).then((u) => {
+            if (!u.ok) d.say?.(u.error?.message ?? "The Mac did not take it back.", "err");
+          }, () => { d.say?.("The Mac did not take it back.", "err"); });
+          return;
+        }
         if (r.ok) update((q) => patchItem(q, x.id, { state: "sent", sentAt: now(), reason: undefined }));
         else update((q) => patchItem(q, x.id, { reason: r.error?.message ?? "The Mac did not take it." }));
-      }, () => { sending.current.delete(x.id); });
+      }, () => { sending.current.delete(x.id); recalled.current.delete(x.id); });
     }
   }, [d.online, d.digest, queue, update]);
 
@@ -97,7 +106,7 @@ export function useSayLand(d: SayLandDeps): SayLand {
   const undo = useCallback(async (id: string) => {
     const x = qRef.current.find((y) => y.id === id);
     if (!x) return;
-    if (x.state === "waiting") { tried.current.delete(id); update((q) => patchItem(q, id, { state: "undone", reason: undefined })); return; }
+    if (x.state === "waiting") { if (sending.current.has(id)) recalled.current.add(id); tried.current.delete(id); update((q) => patchItem(q, id, { state: "undone", reason: undefined })); return; }
     if (x.state === "undone" || x.state === "held") return;
     if (!d.online) { d.say?.("Reconnect to the Mac to take it back.", "info"); return; }
     const r = await d.send({ sayland: 1, kind: "undo", id });
