@@ -17,3 +17,4 @@ export const labGravity = signal(false);
 export const labJournal = signal(false);
 export const labCairn = signal(false);
 export const labHyper = signal(false);
+export const labReceipt = signal(false);

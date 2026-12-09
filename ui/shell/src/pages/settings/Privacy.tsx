@@ -1,6 +1,6 @@
 // Settings, Privacy and data (D7, D13): what protects your data and how well, the recovery key, passphrase,
 // lock and auto-lock, backup and restore, who may receive private content, how long things are kept, what is sealed,
-// export and Delete Browsing Data.
+// export and Delete Browsing Data, and today's data receipt (PrivacyReceipt.tsx).
 import { useState } from "preact/hooks";
 import { Button, Dialog, ErrorNote, Field, Pill, ProgressLine, Segmented, textPx } from "@mini/kit";
 import { api, type DataProtectionStatus, type RecoveryDoc, type RetentionClass } from "../../api/client";
@@ -15,6 +15,7 @@ import { BackupSection } from "./PrivacyBackup";
 import { WidgetsSection } from "./PrivacyWidgets";
 import { RecallSection } from "./PrivacyRecall";
 import { JournalSection } from "./PrivacyJournal";
+import { ReceiptSection } from "./PrivacyReceipt";
 import { CLEAR_RANGES, type ClearRange, clearSince, clearTitle, levelNote, unlockText } from "./privacyModel";
 
 type Release = "ask" | "allow" | "deny";
@@ -49,6 +50,7 @@ function Ready({ s, reload }: { s: DataProtectionStatus; reload: () => void }) {
   return (
     <>
       <Status s={s} />
+      <ReceiptSection />
       <RecoverySection s={s} reload={reload} />
       <PassphraseSection s={s} reload={reload} />
       <LockSection s={s} reload={reload} />
