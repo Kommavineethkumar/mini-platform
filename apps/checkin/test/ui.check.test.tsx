@@ -159,3 +159,21 @@ it("accepts one Weekly Check decision when Approve and Remove arrive before repa
     expect(actions()).toHaveLength(1);
   } finally { await act(async () => { finish?.({}); }); }
 });
+
+it.each([
+  ["Run this week now", "manual", { run: { status: "awaiting_approval" } }, "Digest ready. Waiting for approval before publishing."],
+  ["Run this week now", "manual", { run: null, unknown: true }, "This check no longer exists."],
+  ["Retry", "retry", { run: { status: "failed" } }, "The check failed. See the run for details."],
+  ["Retry", "retry", { run: { status: "publishing" } }, "Publication is not confirmed yet."],
+  ["Retry", "retry", { run: { status: "published", publication: { updateId: "fixture" } } }, "Published to the project."],
+] as const)("shows the worker outcome for %s: %o", async (label, trigger, result, message) => {
+  mocks.call.mockImplementation(async (action: string) => action === "checkin.check.list.v1" ? listed : result);
+  await act(() => render(<CheckPanel ctx={ctx} />, host));
+  await flush();
+  await act(() => { button(label).click(); });
+  await flush();
+  expect(host.querySelector('[aria-live="polite"]')?.textContent).toBe(message);
+  expect(mocks.call.mock.calls.filter(([action]) => action === "checkin.check.run.v1")).toEqual([
+    ["checkin.check.run.v1", { checkId: "chk1", trigger }],
+  ]);
+});
