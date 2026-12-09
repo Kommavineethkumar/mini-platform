@@ -11,6 +11,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { fullScreen, receiveFullScreen } from "../../state/fullScreen";
+import { titles } from "../../state/store";
 import { FRAMES } from "./registry";
 import type { FrameDef } from "./registry";
 
@@ -114,6 +115,43 @@ describe.each(frames.map((def) => [def.id, def] as const))("%s frame", (_id, def
     expect(el.querySelectorAll("[data-traffic]"), "no data-traffic in full screen").toHaveLength(0);
     act(() => { receiveFullScreen(false); });
     expect(el.querySelectorAll("[data-traffic]")).toHaveLength(marked);
+  });
+});
+
+// Found on the real macOS window: a pane head that drags the window is filled edge to edge by its own boxes (the title, the
+// groups of buttons), so a press almost never lands on the head itself. Those boxes are its bare ground too.
+describe("a pane head at the window's top drags from its title and between its buttons", () => {
+  const mac = { desktop: true, platform: "macos", token: "t" };
+  const item = { id: "v1", appId: "dev.mini.notes", slot: "pane" } as never;
+  afterEach(() => { titles.value = {}; });
+
+  function mountHead(def: FrameDef): HTMLElement {
+    vi.stubGlobal("__MINI__", mac);
+    const el = document.createElement("div");
+    el.className = "shell desktop traffic";
+    document.body.append(el);
+    root = el;
+    titles.value = { v1: { title: "Shopping list" } }; // a view with a name of its own, so the head draws a title
+    act(() => render(h(def.PaneHead!, { item, focusedPane: true, multi: false, pos: "first", onPointerDown: () => {} }), el));
+    postMessage.mockClear();
+    return el;
+  }
+
+  it.each([["tint", [".tint-start", ".tint-ttl", ".tint-tools"]], ["dial", [".dl-ttl"]]] as const)("%s", (id, boxes) => {
+    const el = mountHead(FRAMES[id]!);
+    for (const selector of boxes) {
+      const box = el.querySelector(selector);
+      expect(box, selector).not.toBeNull();
+      expect(box!.closest("[data-window-drag]"), `${selector} inside the head's drag region`).not.toBeNull();
+      press(box!);
+      expect(postMessage, selector).toHaveBeenLastCalledWith(DRAG);
+      postMessage.mockClear();
+      press(box!, { detail: 2 });
+      expect(postMessage, selector).toHaveBeenLastCalledWith(ZOOM);
+      postMessage.mockClear();
+    }
+    for (const control of el.querySelectorAll("button")) press(control);
+    expect(postMessage, "the head's buttons keep their presses").not.toHaveBeenCalled();
   });
 });
 

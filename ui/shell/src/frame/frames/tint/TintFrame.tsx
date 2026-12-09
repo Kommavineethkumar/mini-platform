@@ -401,12 +401,13 @@ export function TintPaneHead({ item, focusedPane, multi, pos, onPointerDown }: P
   );
   return (
     <div class="tint-strip" data-window-drag="" data-app={kind} data-lead-btn={lead ? "" : undefined} data-aside={aside ? "" : undefined} data-mini-region="shell.pane-header" data-mini-region-label="Pane header">
-      <div class="tint-start">
+      {/* The strip's three boxes fill it edge to edge, so their own ground is the strip's bare ground: it drags the window too. */}
+      <div class="tint-start window-drag-space">
         {lead && <SideButton mode={mode} cls="tint-ib tint-sbtn" />}
         <Lead item={item} title={name} aside={aside} onPointerDown={onPointerDown} />
       </div>
-      <FrameField item={item} class="tint-field" nav="tint-nav" items="tint-tools" itemsEnd={tools}
-        fallback={<>{/* always named: the lead's label only shows on hover, so a view titled like its app (Notes, Settings) would read as a bare glyph */}{title ? <span class="tint-ttl" title={title}>{title}</span> : null}<div class="tint-tools">{tools}</div></>} />
+      <FrameField item={item} class="tint-field" nav="tint-nav" items="tint-tools window-drag-space" itemsEnd={tools}
+        fallback={<>{/* always named: the lead's label only shows on hover, so a view titled like its app (Notes, Settings) would read as a bare glyph */}{title ? <span class="tint-ttl window-drag-space" title={title}>{title}</span> : null}<div class="tint-tools window-drag-space">{tools}</div></>} />
     </div>
   );
 }
