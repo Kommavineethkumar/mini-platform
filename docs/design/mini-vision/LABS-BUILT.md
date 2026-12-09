@@ -504,7 +504,7 @@ Six more steps, built in parallel. The bar and What it can touch ride their on s
 ### Copy as call (queue row 20), widget buttons
 
 - In sidebar widgets (cards and the Details sheet), holding Option over an action button shows its `mini call` line from the action catalog with placeholders, never the values the widget put in the button; Option+C or Option-click copies, and nothing runs (`frame/callView.tsx` `CallScope`, `frame/WidgetView.tsx`; the kit's widget buttons carry `data-wact`).
-- Not built: the native app menu (the shell builds it from the catalog in `state/nativeAppMenu.ts`, but the desktop side needs an Option alternate per item, and `is_id` in `crates/mini-desktop/src/ipc.rs` refuses ids with ":", so a `menu.app` sync with `action:` items is refused today), Dashboard widgets drawn inside an app's frame.
+- Not built: the native app menu (the shell builds it from the catalog in `state/nativeAppMenu.ts`, but the desktop side needs an Option alternate per item; since PR 66 it takes `action:` item ids), Dashboard widgets drawn inside an app's frame.
 
 ## Checked, and not checked
 
