@@ -416,7 +416,13 @@ export class Controller {
       void this.publishQueued();
     });
     mini.on("models.changed", () => { void this.loadModels(); });
+    let wakeLater = readSettings(mini.settings).labsWakeLater;
     mini.on("settings", (v) => {
+      // Labs: Wake me later turned on or off: the wake-ups the bots set join or leave the host's schedules now, not at the next run.
+      if (readSettings(v).labsWakeLater !== wakeLater) {
+        wakeLater = readSettings(v).labsWakeLater;
+        void registerBotSchedules(this.mini);
+      }
       // A higher limit starts runs that were waiting; a new default mode only applies to the next chat.
       this.slots.pump();
       this.set({ slots: { limit: this.slots.limit, running: this.slots.running, queued: this.slots.queued } });
@@ -2930,7 +2936,12 @@ export class Controller {
   }
 
   async editMemory(id: string, text: string): Promise<boolean> {
-    return this.afterMemory(await this.memory.edit(id, text, this.memoryContext()), text);
+    try {
+      return await this.afterMemory(await this.memory.edit(id, text, this.memoryContext()), text);
+    } catch (e) {
+      this.set({ memory: { ...this.state.memory, error: errMessage(e) } });
+      return false;
+    }
   }
 
   async pinMemory(id: string, on: boolean) {
@@ -2939,9 +2950,13 @@ export class Controller {
   }
 
   async forgetMemory(id: string) {
-    await this.memory.remove(id, this.memoryContext());
-    await this.loadMemory();
-    this.set({ memory: { ...this.state.memory, undo: undefined } });
+    try {
+      await this.memory.remove(id, this.memoryContext());
+      await this.loadMemory();
+      this.set({ memory: { ...this.state.memory, undo: undefined } });
+    } catch (e) {
+      this.set({ memory: { ...this.state.memory, error: errMessage(e) } });
+    }
   }
 
   /**

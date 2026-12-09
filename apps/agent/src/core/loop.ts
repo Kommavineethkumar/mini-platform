@@ -2216,6 +2216,13 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
     budgetPool.expect(prepared.length);
     const runOne = async (spec: (typeof prepared)[number], index: number): Promise<void> => {
       const child = children[index];
+      if (signal?.aborted) {
+        // Stopped while this one still waited for a free slot: it never starts (and its time is nothing).
+        const at = now();
+        Object.assign(child, { status: "stopped", startedAt: at, endedAt: at, summary: "Stopped before it started." });
+        reports[index] = { id: spec.id, status: "stopped", report: "Not started: the run was stopped." };
+        return;
+      }
       const grant = budgetPool.reserve(spec.requested);
       if (grant === -1) {
         child.status = "error"; child.endedAt = now(); child.summary = "Sub-agent budget exhausted.";

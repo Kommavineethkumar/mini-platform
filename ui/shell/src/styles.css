@@ -251,6 +251,12 @@ button { -webkit-tap-highlight-color: transparent; }
 
 /* ---------------------------------------------------------------- toasts, onboarding gate, misc */
 .toasts { display: contents; }
+/* A plain notice (no Undo, no answer to give) lies over whatever the open app keeps in its bottom corner, often its
+   Send button and message box toolbar. Its body lets the pointer through, so a click there reaches the app under it
+   instead of being swallowed for the seconds the notice shows; only its Dismiss button takes the pointer. A toast
+   with actions (`.acts`) keeps its whole surface: hovering it holds its timer and a sideways swipe dismisses it. */
+.toasts .mini-toasts > .mini-toast:not(.acts) { pointer-events: none; }
+.toasts .mini-toasts > .mini-toast:not(.acts):not(.hidden) > button { pointer-events: auto; }
 /* First run (frame/Frame.tsx `Gate`): the shell with its sidebar locked, and the onboarding page as the one surface
    where the panes go. The band is bare; a strip over the inert sidebar's header drags the window in its place. */
 .shell.setup .setup-main { background: var(--ground); overflow: auto; }

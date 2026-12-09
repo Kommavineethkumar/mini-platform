@@ -195,4 +195,18 @@ describe("stream companions", () => {
     expect(calls.some((c) => c.action === "agent.bot.work.v1")).toBe(true);
     expect(root.querySelector("section.st-companions")).not.toBeNull();
   });
+
+  it("drops the companions and stops reading and waking when the lab is turned off while it is open", async () => {
+    const { mini, calls, emit } = stub();
+    await act(() => { render(<StreamWithCompanions mini={mini} now={now} fastMs={15} slowMs={15} />, root); });
+    await settle();
+    expect(root.querySelector("section.st-companions")).not.toBeNull();
+    await act(() => emit("settings", { labsStream: false }));
+    await settle();
+    expect(root.textContent).toBe("Stream is off. You can turn it on in Settings › Labs.");
+    expect(root.querySelector("section.st-companions")).toBeNull();
+    const after = calls.length;
+    await act(async () => { await new Promise((r) => setTimeout(r, 80)); });
+    expect(calls).toHaveLength(after);
+  });
 });
