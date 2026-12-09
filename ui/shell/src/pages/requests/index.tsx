@@ -64,7 +64,7 @@ export function RequestsPage(props: PageProps) {
             <Segmented label="Requests view" value={tab} onChange={(v) => { setTab(v); setSel(undefined); }} items={[{ value: "waiting", label: "Waiting" }, { value: "decided", label: "Decided" }]} />
           </div>
           <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: "var(--sp-1) var(--sp-2) var(--sp-3)" }}>
-            {list.error && !list.data ? <ErrorState error={list.error} onRetry={list.reload} />
+            {list.error && !list.data ? <ErrorState error={list.error} onRetry={list.reload} title="Mini cannot load requests" safe="No request was answered or changed." />
               : list.loading && !list.data ? <div style={{ padding: "var(--sp-2)" }}><Loading /></div>
               : tab === "waiting" ? (
                 pending.length === 0

@@ -58,7 +58,7 @@ export function AppSettings(props: {
     setValue: (key, v) => { setValues((cur) => ({ ...cur, [key]: v })); setErrors((cur) => { const { [key]: _gone, ...rest } = cur; return rest; }); },
   }) : undefined, choiceErr ? choiceErr.message : undefined);
 
-  if (app.error && !a) return <Page><Body><BackLink label="Library" onClick={props.onBack} /><ErrorState error={app.error} onRetry={app.reload} /></Body></Page>;
+  if (app.error && !a) return <Page><Body><BackLink label="Library" onClick={props.onBack} /><ErrorState error={app.error} onRetry={app.reload} title="Mini cannot load this app’s settings" safe="Nothing about this app was changed. Mini was only reading its settings." /></Body></Page>;
   if (!a) return <Page><Body><BackLink label="Library" onClick={props.onBack} /><Loading /></Body></Page>;
 
   const m = a.manifest;

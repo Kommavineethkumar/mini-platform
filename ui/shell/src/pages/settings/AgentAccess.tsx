@@ -53,7 +53,7 @@ export function AgentAccess(props: PageProps) {
           help={<>The first matching rule wins. Use * as a wildcard, like <span class="mono">terminal.*</span>.</>}
           control={<Button size="sm" icon="plus" onClick={() => setEditing({ draft: emptyDraft() })}>Add rule</Button>} />
         <div style={{ padding: "var(--sp-1) 0 var(--sp-35)" }}>
-          {rules.error && !rules.data ? <ErrorState error={rules.error} onRetry={rules.reload} title="Mini cannot load the rules" />
+          {rules.error && !rules.data ? <ErrorState error={rules.error} onRetry={rules.reload} title="Mini cannot load the rules" safe="Your rules were not changed, and they still apply." />
             : rules.loading && !rules.data ? <Loading rows={3} />
             : (
               <Table<Rule> rows={list}
