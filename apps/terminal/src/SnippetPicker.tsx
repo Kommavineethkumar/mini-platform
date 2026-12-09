@@ -14,7 +14,10 @@ export function SnippetPicker(props: {
   onClose(): void;
 }) {
   const [q, setQ] = useState("");
-  const [i, setI] = useState(0);
+  const [i, paintSelection] = useState(0);
+  const selection = useRef(0);
+  const setI = (next: number) => { selection.current = next; paintSelection(next); };
+  const settled = useRef(false);
   const [adding, paintAdding] = useState<Snippet | null>(props.draft ? { id: "", name: "", text: props.draft, run: false } : null);
   const draft = useRef(adding);
   const setAdding = (next: Snippet | null) => { draft.current = next; paintAdding(next); };
@@ -31,17 +34,28 @@ export function SnippetPicker(props: {
   useEffect(() => setI(0), [q]);
 
   const choose = (s: Snippet | undefined) => {
-    if (!s || props.ended) return;
+    if (!s || props.ended || settled.current || input.current?.value !== q || draft.current || currentFill.current) return;
     const names = placeholders(s.text);
     if (names.length) { setFilling({ s, values: Object.fromEntries(names.map((n) => [n, ""])) }); return; }
+    settled.current = true;
     props.onPick(s.text, s.run);
   };
   const key = (e: KeyboardEvent) => {
-    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); if (adding || filling) { setAdding(null); setFilling(null); } else props.onClose(); return; }
-    if (adding || filling) return;
-    if (e.key === "ArrowDown") { e.preventDefault(); setI((x) => Math.min(results.length - 1, x + 1)); }
-    else if (e.key === "ArrowUp") { e.preventDefault(); setI((x) => Math.max(0, x - 1)); }
-    else if (e.key === "Enter") { e.preventDefault(); choose(results[i]); }
+    if (settled.current || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+    if (e.key === "Escape") {
+      e.preventDefault(); e.stopPropagation();
+      if (e.repeat) return;
+      if (draft.current || currentFill.current) { setAdding(null); setFilling(null); }
+      else { settled.current = true; props.onClose(); }
+      return;
+    }
+    if (draft.current || currentFill.current || e.target !== input.current) return;
+    if (e.key === "ArrowDown") { e.preventDefault(); setI(Math.max(0, Math.min(results.length - 1, selection.current + 1))); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); setI(Math.max(0, selection.current - 1)); }
+    else if (e.key === "Enter") {
+      e.preventDefault();
+      if (!e.repeat && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) choose(results[selection.current]);
+    }
   };
   const save = () => {
     const value = draft.current;
@@ -57,7 +71,8 @@ export function SnippetPicker(props: {
         <form class="snipform" onSubmit={(e) => {
           e.preventDefault();
           const current = currentFill.current;
-          if (!current || props.ended) return;
+          if (!current || props.ended || settled.current) return;
+          settled.current = true;
           setFilling(null);
           props.onPick(expandSnippet(current.s.text, current.values), current.s.run);
         }}>

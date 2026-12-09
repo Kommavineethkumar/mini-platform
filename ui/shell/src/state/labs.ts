@@ -12,7 +12,7 @@ export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | 
 
 export type LabSwitch =
   | { kind: "core"; key: string }
-  | { kind: "app"; app: string; key: string };
+  | { kind: "app"; app: LabApp; key: string };
 
 export interface Lab {
   id: LabId;
@@ -43,8 +43,12 @@ export const MOLDABLE_APP = "dev.mini.moldable";
 /** Builder's id under the name First look uses (FirstLook.tsx). */
 export const BUILDER_LAB_APP = BUILDER_APP;
 
-/** The apps that own a lab switch, by the name Mini shows them under. */
-const LAB_APP_NAMES: Record<string, string> = { [AGENT_APP]: "Agent", [BROWSER_APP]: "Browser", [CANVAS_APP]: "Canvas", [BUILDER_APP]: "Builder", [PORTAL_APP]: "Portal", [TERMINAL_APP]: "Terminal", [CAPITAL_APP]: "Capital", [SCHEDULE_APP]: "Schedule", [SYSMON_APP]: "System Monitor", [MOLDABLE_APP]: "Moldable" };
+/**
+ * The apps that own a lab switch, by the name Mini shows them under. A lab's switch can only name an app listed here
+ * (`LabApp`), so a lab in a new app does not compile until the app has a name to show.
+ */
+export const LAB_APP_NAMES = { [AGENT_APP]: "Agent", [BROWSER_APP]: "Browser", [CANVAS_APP]: "Canvas", [BUILDER_APP]: "Builder", [CREATIVE_APP]: "Creative", [MOLDABLE_APP]: "Moldable", [PORTAL_APP]: "Portal", [TERMINAL_APP]: "Terminal", [CAPITAL_APP]: "Capital", [SCHEDULE_APP]: "Schedule", [SYSMON_APP]: "System Monitor" } as const;
+export type LabApp = keyof typeof LAB_APP_NAMES;
 
 /**
  * The app a lab needs that is not installed here, by name, or null. An app lab keeps its switch in that app's settings,
@@ -52,7 +56,7 @@ const LAB_APP_NAMES: Record<string, string> = { [AGENT_APP]: "Agent", [BROWSER_A
  */
 export function labNeeds(lab: Lab, installed: ReadonlySet<string> | null): string | null {
   if (lab.switch.kind !== "app" || !installed || installed.has(lab.switch.app)) return null;
-  return LAB_APP_NAMES[lab.switch.app] ?? lab.switch.app;
+  return LAB_APP_NAMES[lab.switch.app];
 }
 
 /** In the order of the hub's final ranking (CRITIQUE.md §8.3). */

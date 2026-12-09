@@ -127,8 +127,12 @@ function Greeting({ inst, preview }: { inst: Instance; preview?: boolean }) {
         <h2 class="g-hello">Good {c.part}{name ? `, ${name}` : ""}</h2>
         <span class="g-date num">{c.date} · {c.time}</span>
       </div>
-      <form class="composer" onSubmit={(e) => { e.preventDefault(); void send(text, true); }}>
-        <input class="c-in" value={text} placeholder="Ask the agent anything…" aria-label="Ask the agent anything" onInput={(e) => { edit.current++; setText(e.currentTarget.value); }} maxLength={4000} />
+      <form class="composer" onSubmit={(e) => {
+        e.preventDefault();
+        const field = e.currentTarget.elements.namedItem("question");
+        if (field instanceof HTMLInputElement) void send(field.value, true);
+      }}>
+        <input name="question" class="c-in" value={text} placeholder="Ask the agent anything…" aria-label="Ask the agent anything" onInput={(e) => { edit.current++; setText(e.currentTarget.value); }} maxLength={4000} />
         <div class="c-bar">
           <div class="chips" role="group" aria-label="Suggestions">
             {SUGGESTIONS.map((s) => <Chip key={s} disabled={preview || busy} onClick={() => void send(s)}>{s}</Chip>)}
