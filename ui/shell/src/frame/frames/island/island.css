@@ -215,7 +215,15 @@
 
 /* ───────────── option glass off: the island and the tag on --raised with a hairline ───────────── */
 :root[data-frame="island"][data-fo-glass="false"] :is(.is-isle, .is-tag) {
-  background: var(--raised); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: 0 0 0 1px var(--hair);
+  background-color: var(--raised); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: 0 0 0 1px var(--hair);
+}
+/* Reduce transparency and Increase contrast (Appearance, or asked for by the system) turn glass solid everywhere else
+   (kit tokens.css); the island and the tag are this frame's glass, so they are drawn as with the option off. */
+:root[data-frame="island"]:is([data-transparency="reduced"], [data-contrast="more"]) :is(.is-isle, .is-tag) {
+  background-color: var(--raised); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: 0 0 0 1px var(--hair);
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  :root[data-frame="island"] :is(.is-isle, .is-tag) { background-color: var(--raised); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: 0 0 0 1px var(--hair); }
 }
 
 /* ───────────── a finger: every control in the island and the shelf is at least 44 by 44 ───────────── */
@@ -239,8 +247,11 @@
   content: ""; position: absolute; inset: 8px 0; z-index: -1; border-radius: var(--is-tag-r); background: var(--is-glass);
   -webkit-backdrop-filter: blur(22px) saturate(1.7); backdrop-filter: blur(22px) saturate(1.7); box-shadow: var(--is-edge);
 }
-:root[data-frame="island"][data-pointer="coarse"][data-fo-glass="false"] .is-tag::before {
+:root[data-frame="island"][data-pointer="coarse"]:is([data-fo-glass="false"], [data-transparency="reduced"], [data-contrast="more"]) .is-tag::before {
   background: var(--raised); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: 0 0 0 1px var(--hair);
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  :root[data-frame="island"][data-pointer="coarse"] .is-tag::before { background: var(--raised); -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: 0 0 0 1px var(--hair); }
 }
 
 /* ───────────── a narrow window: the well takes a row of its own, the pearl and the tools sit under it ───────────── */
