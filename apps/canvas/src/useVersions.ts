@@ -1,0 +1,114 @@
+// Review round's next version, wired to the engine: the board's versions room, the one draft this device is waiting on,
+// and placing a draft. Placing is the only step that writes, and it writes three things in order: the new frame and its
+// shapes (one undoable canvas change), the round's record in the versions room, then a receipt in each answered thread.
+import { useEffect, useRef, useState } from "preact/hooks";
+import type { CollabRoom, MiniCollab } from "@mini/sdk";
+import type { CanvasRoom } from "./collab";
+import { newReply, noteId, type Author, type Note, type ThreadId } from "./feedback";
+import type { Doc, DocOp, ShapeId, Tree } from "./model";
+import {
+  AGENT_ASK, VERSIONS_ROOM, frameLabel, miniAuthor, newVersion, parseProposal, receiptText, roomFits, validVersion,
+  versionId, versionLabel, versionOps, type Brief, type Proposal, type Version, type VersionId,
+} from "./nextVersion";
+
+const explain = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+export type VersionsRoom = CollabRoom<Version, never>;
+
+/** The board's versions room: same scope and members as the board, opened only while the lab is on. */
+export function useVersionsRoom(collab: MiniCollab | undefined, canvas: CanvasRoom | null, on: boolean): { room: VersionsRoom | null; error: string | null } {
+  const [room, setRoom] = useState<VersionsRoom | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    setRoom(null); setError(null);
+    if (!on || !collab || !canvas) return;
+    let live = true, opened: VersionsRoom | null = null;
+    collab.room<Version, never>(VERSIONS_ROOM, { validate: validVersion, presenceMs: 0, notifySetConfirmation: true }).then(
+      (r) => { if (live) { opened = r; setRoom(r); } else r.close(); },
+      (e) => { if (live) setError(`Versions could not be opened: ${explain(e)}`); },
+    );
+    return () => { live = false; opened?.close(); };
+  }, [collab, canvas, on]);
+  return { room, error };
+}
+
+export type Draft =
+  | { frame: ShapeId; status: "drafting" }
+  | { frame: ShapeId; status: "ready"; proposal: Proposal }
+  | { frame: ShapeId; status: "problem"; problem: string };
+
+/** What `agent.ask.v1` sends back, read defensively. */
+export function readAnswer(raw: unknown): { text: string; status?: string } {
+  const r = typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>) : {};
+  return { text: typeof r.text === "string" ? r.text : "", ...(typeof r.status === "string" ? { status: r.status } : {}) };
+}
+
+/**
+ * Ask the agent for the next version: read mode and plan mode, so the run changes nothing whatever the comments say, and
+ * one step, since it needs no tools. Its answer is checked against the doc as it is when the answer arrives.
+ */
+export async function askForVersion(call: (action: string, input: unknown) => Promise<unknown>, brief: Brief, read: () => Doc): Promise<Draft> {
+  try {
+    const out = readAnswer(await call(AGENT_ASK, { prompt: brief.prompt, mode: "read", interactionMode: "plan", maxSteps: 1 }));
+    if (!out.text.trim()) {
+      const why = out.status && out.status !== "completed" ? ` (the run ended as ${out.status.replace(/_/g, " ")})` : "";
+      return { frame: brief.frame, status: "problem", problem: `Mini's agent gave no answer${why}. Try again.` };
+    }
+    const r = parseProposal(out.text, brief, read());
+    return "problem" in r ? { frame: brief.frame, status: "problem", problem: r.problem } : { frame: brief.frame, status: "ready", proposal: r.proposal };
+  } catch (e) {
+    return { frame: brief.frame, status: "problem", problem: `Mini's agent could not be asked: ${explain(e)}` };
+  }
+}
+
+/** The one draft this device is waiting on or holding. A new ask or a discard drops whatever an older ask brings back. */
+export function useNextVersion(call: (action: string, input: unknown) => Promise<unknown>) {
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const ask = useRef(0);
+  const start = (brief: Brief, read: () => Doc) => {
+    const n = ++ask.current;
+    setDraft({ frame: brief.frame, status: "drafting" });
+    void askForVersion(call, brief, read).then((d) => { if (ask.current === n) setDraft(d); });
+  };
+  const discard = () => { ask.current++; setDraft(null); };
+  return { draft, start, discard };
+}
+
+export interface PlaceDeps {
+  doc: Doc; tree: Tree; proposal: Proposal; me: Author; now: number;
+  /** The round the frame being answered is (1 for a frame no round made). */
+  round: number;
+  nextId(): ShapeId;
+  /** Writes canvas ops as one undoable change; false when nothing was written. */
+  commit(ops: DocOp[]): boolean;
+  /** How many shapes the board holds now. */
+  count: number;
+  versions: Pick<VersionsRoom, "update" | "readOnly"> | null;
+  feedback: Pick<CollabRoom<Note, never>, "update" | "readOnly"> | null;
+  rand?: () => VersionId;
+  replyId?: () => `r:${string}`;
+}
+
+/** Place a draft: the frame beside the original, its record, then the receipts. Returns the new frame or why it could not. */
+export async function placeVersion(d: PlaceDeps): Promise<{ frame: ShapeId; receipts: number; problem?: string } | { problem: string }> {
+  const old = d.doc.get(d.proposal.frame);
+  if (old?.kind !== "frame") return { problem: "The frame this version answers was removed." };
+  if (!roomFits(d.count, d.proposal.shapes.length + 1)) return { problem: "This canvas is too full to hold another version. Delete some shapes first." };
+  const label = versionLabel(frameLabel(old), d.round + 1);
+  const made = versionOps(d.doc, d.tree, d.proposal, label, d.nextId);
+  if (!made || !d.commit(made.ops)) return { problem: "The next version could not be placed: your access to this canvas may be view only." };
+  const late: string[] = [];
+  if (d.versions && !d.versions.readOnly) {
+    await d.versions.update((d.rand ?? versionId)(), newVersion(made.frame, d.proposal.frame, d.me, d.now, d.proposal, made.from))
+      .catch(() => late.push("its place in the version history"));
+  } else late.push("its place in the version history");
+  let receipts = 0;
+  if (d.feedback && !d.feedback.readOnly) {
+    const author = miniAuthor(d.me);
+    for (const a of d.proposal.answers) {
+      try { await d.feedback.update((d.replyId ?? (() => noteId("r")))(), newReply(a.thread as ThreadId, author, receiptText(a, label), d.now)); receipts++; } catch { /* counted below */ }
+    }
+  }
+  if (receipts < d.proposal.answers.length) late.push(`${d.proposal.answers.length - receipts} comment receipt${d.proposal.answers.length - receipts === 1 ? "" : "s"}`);
+  return { frame: made.frame, receipts, ...(late.length ? { problem: `The version is on the board, but ${late.join(" and ")} could not be saved.` } : {}) };
+}

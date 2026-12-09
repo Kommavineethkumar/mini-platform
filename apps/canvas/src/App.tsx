@@ -11,6 +11,8 @@ import { tally, threads, type Note } from "./feedback";
 import { useBoardBots, useTagBotsSwitch } from "./useBoardBots";
 import { frameOf, pinTally, shapeName, threadsAt } from "./review";
 import { useReviewRoundSwitch } from "./useReview";
+import { byFrame, compareProposal, compareVersion, frameLabel, lineage, roundComments, roundOf, versionBrief, type Version } from "./nextVersion";
+import { placeVersion, useNextVersion, useVersionsRoom } from "./useVersions";
 import { CANVAS_ROOM, capacity, conversion, coordsOf, isAbsolute, liveDrag, readRoom, roomOps, type CanvasRoom, type Coords } from "./collab";
 import {
   DEFAULT_FILL, center, edgePos, emptyHistory, frameAt, moveOps, newClientId, record, removeOps, reorder, stepHistory, toLocal,
@@ -186,6 +188,12 @@ export function App() {
   const tagBots = useBoardBots({ on: tagBotsSwitch, mini, room: feedback.room, entries: fs.entries, me, kv, frameName: (id) => frameNameRef.current(id) });
   const workshopMod = useLazyPanel(loadWorkshopPanel, workshopOpen && team);
   const reviewMod = useLazyPanel(loadReviewPanel, reviewOpen && reviewOn);
+  // Review round's next version: the board's lineage of versions, and the one draft this device is waiting on or holding.
+  const versions = useVersionsRoom(collab, room, reviewOn);
+  const vs = useCollabRoom<Version, never>(versions.room);
+  const made = useMemo(() => byFrame(vs.entries), [vs.entries]);
+  const nextVersion = useNextVersion((action, input) => mini.call(action, input));
+  const [placing, setPlacing] = useState(false);
 
   // Drawing: at most once per animation frame, and only when something changed.
   const peers = () => roomRef.current?.presence() ?? [];
@@ -636,6 +644,53 @@ export function App() {
   const annotateKey = room ? queueKey(room.scope.key, room.scope.self?.id ?? "me") : undefined;
   const pinName = (id: ShapeId) => (frameNo.has(id) ? frameName(id) : shapeName(store.current.doc.get(id)));
   const reviewFrame = onlySelected !== undefined ? frameOf(store.current.doc, store.current.tree, onlySelected) : null;
+  /** Select a frame and bring it into view: where a version lives on the board. */
+  const showFrame = (id: ShapeId) => {
+    const b = store.current.bounds(id), s = stageRef.current;
+    if (!b) return;
+    setSelection([id]);
+    const w = s?.clientWidth ?? 0, h = s?.clientHeight ?? 0;
+    if (!w || !h) return;
+    const zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.min((w - 80) / Math.max(1, b.w), (h - 80) / Math.max(1, b.h), vpRef.current.zoom)));
+    setViewport({ zoom, x: b.x + b.w / 2 - w / 2 / zoom, y: b.y + b.h / 2 - h / 2 / zoom }, true);
+  };
+  const draftNextVersion = (frame: ShapeId) => {
+    const brief = versionBrief(store.current.doc, store.current.tree, frame, views);
+    if (!brief) { setToast("This frame has no open comments for Mini to answer."); return; }
+    nextVersion.start(brief, () => store.current.doc);
+  };
+  const placeNextVersion = async () => {
+    const d = nextVersion.draft;
+    if (d?.status !== "ready" || placing) return;
+    setPlacing(true);
+    const { doc, tree } = store.current;
+    const r = await placeVersion({
+      doc, tree, proposal: d.proposal, me, now: Date.now(), round: roundOf(made, d.frame), count: doc.size,
+      nextId: () => `${client.current.id}:${++client.current.n}` as ShapeId, commit: (ops) => commit(ops),
+      versions: versions.room, feedback: feedback.room,
+    });
+    setPlacing(false);
+    if ("frame" in r) { nextVersion.discard(); showFrame(r.frame); }
+    if (r.problem) setToast(r.problem);
+  };
+  const nextVersionPanel = (frame: ShapeId) => {
+    if (!reviewMod) return null;
+    const { doc, tree } = store.current;
+    const here = nextVersion.draft?.frame === frame ? nextVersion.draft : null;
+    const other = nextVersion.draft && !here && nextVersion.draft.status !== "problem";
+    const prior = made.get(frame);
+    const ready = here?.status === "ready" ? here.proposal : null;
+    const text = new Map(views.map((v) => [v.id, v.value.text]));
+    return (
+      <reviewMod.NextVersion frame={frame} label={frameLabel(doc.get(frame))} open={roundComments(views, frame).length}
+        chain={lineage(made, frame).map((id) => ({ id, label: frameLabel(doc.get(id)), exists: doc.get(id)?.kind === "frame" }))}
+        draft={here} busyElsewhere={!!other}
+        blocked={readOnly ? "Your access to this canvas is view only, so Mini cannot add a version to it." : !feedback.room || fs.readOnly ? "Comments are not open on this board yet." : null}
+        compare={ready ? compareProposal(doc, tree, ready) : prior ? compareVersion(doc, tree, prior) : null}
+        answers={ready ? ready.answers.map((a) => ({ comment: text.get(a.thread) ?? "", done: a.done, note: a.note })) : []}
+        placing={placing} onDraft={() => draftNextVersion(frame)} onPlace={() => void placeNextVersion()} onDiscard={nextVersion.discard} onShow={showFrame} />
+    );
+  };
   return (
     <div class="canvas-app mini-root" data-tool={tool} data-readonly={readOnly ? "" : undefined} data-annotating={annotating.current.picking ? "" : undefined}>
       <header class="bar" data-mini-region="toolbar" data-mini-region-label="Toolbar">
@@ -750,7 +805,9 @@ export function App() {
             frame={reviewFrame} frameName={frameName} me={me}
             threads={onlySelected !== undefined ? threadsAt(views, onlySelected, shapeExists) : []}
             comments={{ room: feedback.room, readOnly: fs.readOnly, full: fs.entries.length >= COLLAB_LIMITS.roomEntries }}
-            onOpenComments={(f) => { setSelection([f]); setFeedbackOpen(true); }} onClose={() => setReviewOpen(false)} />
+            onOpenComments={(f) => { setSelection([f]); setFeedbackOpen(true); }} onClose={() => setReviewOpen(false)}>
+            {reviewFrame && nextVersionPanel(reviewFrame)}
+          </reviewMod.ReviewPanel>
         )}
         {workshopOpen && team && workshopMod && (
           <workshopMod.WorkshopPanel room={workshop.room} state={ws} error={workshop.error} me={me} people={workshopPeople(me, rs.peers, readSession(ws.entries))}

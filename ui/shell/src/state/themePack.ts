@@ -14,6 +14,7 @@ import { FRAME_OPTIONS, PACK_FRAMES, frameOptionAttrs, frameOptionCss, parseFram
 export { PACK_FRAMES, type PackFrame };
 import { blendOver, contrastRatio, parseColor, relativeLuminance, type Rgb } from "@mini/kit";
 import { sanitizePackStyle } from "./packStyle";
+import { backdropFile, readBackdrop, type PackBackdrop } from "./backdrop";
 import dial from "../themes/dial/theme.json";
 import matte from "../themes/matte/theme.json";
 import night from "../themes/night/theme.json";
@@ -64,7 +65,7 @@ export const PACK_NARROWS = ["drawer", "sheet", "strip"] as const;
 export type PackNarrow = (typeof PACK_NARROWS)[number];
 export const PACK_DENSITIES = ["comfortable", "compact"] as const;
 export type PackDensity = (typeof PACK_DENSITIES)[number];
-export interface ThemePack { id: string; name: string; material: PackMaterial; radius: number; layout: PackLayout; /** The frame the shell is drawn in ("classic" is Mini's own) and that frame's options, defaults filled in. */ frame: PackFrame; options: FrameOptions; /** The pack’s own stylesheet as written (tier 3), already checked; "" for none. */ style: string; light: PackPalette; dark: PackPalette }
+export interface ThemePack { id: string; name: string; material: PackMaterial; radius: number; layout: PackLayout; /** The frame the shell is drawn in ("classic" is Mini's own) and that frame's options, defaults filled in. */ frame: PackFrame; options: FrameOptions; /** The pack’s own stylesheet as written (tier 3), already checked; "" for none. */ style: string; /** The moving background behind onboarding (state/backdrop.ts), as the pack gave it; null for none (Mini fills one from the palette). */ backdrop: PackBackdrop | null; light: PackPalette; dark: PackPalette }
 export type PackResult = { ok: true; pack: ThemePack } | { ok: false; errors: string[] };
 
 export const PACK_ID = /^[a-z][a-z0-9-]{1,30}$/;
@@ -153,7 +154,7 @@ export function parseThemePack(raw: unknown): PackResult {
   const errors: string[] = [];
   if (!isObj(raw) || raw.kind !== "pack" || !isObj(raw.theme)) return { ok: false, errors: ['a theme file is { "kind": "pack", "theme": { … } }'] };
   const t = raw.theme;
-  for (const k of Object.keys(t)) if (!["id", "name", "material", "radius", "layout", "frame", "frameOptions", "style", "tokens"].includes(k)) errors.push(`theme.${k} is not part of a theme file`);
+  for (const k of Object.keys(t)) if (!["id", "name", "material", "radius", "layout", "frame", "frameOptions", "style", "backdrop", "tokens"].includes(k)) errors.push(`theme.${k} is not part of a theme file`);
   const layout = readLayout(t.layout, errors);
   let frame: PackFrame = "classic";
   let options: FrameOptions = {};
@@ -173,6 +174,7 @@ export function parseThemePack(raw: unknown): PackResult {
   if (material !== "solid" && material !== "any") errors.push('theme.material must be "solid" or "any"');
   const radius = t.radius === undefined ? 1 : t.radius;
   if (typeof radius !== "number" || !Number.isFinite(radius) || radius < 0 || radius > PACK_RADIUS_MAX) errors.push(`theme.radius must be a number from 0 to ${PACK_RADIUS_MAX}`);
+  const backdrop = readBackdrop(t.backdrop, errors);
   const tokens = isObj(t.tokens) ? t.tokens : {};
   for (const k of Object.keys(tokens)) if (k !== "light" && k !== "dark") errors.push(`tokens.${k} is not a mode; give light and dark`);
   const light = readPalette(tokens.light, "light", errors);
@@ -180,7 +182,7 @@ export function parseThemePack(raw: unknown): PackResult {
   if (light) checkContrast(light, "light", errors);
   if (dark) checkContrast(dark, "dark", errors);
   if (errors.length || !id || !light || !dark) return { ok: false, errors };
-  return { ok: true, pack: { id, name, material: material as PackMaterial, radius: radius as number, layout, frame, options, style: style as string, light, dark } };
+  return { ok: true, pack: { id, name, material: material as PackMaterial, radius: radius as number, layout, frame, options, style: style as string, backdrop, light, dark } };
 }
 
 function readLayout(raw: unknown, errors: string[]): PackLayout {
@@ -342,7 +344,7 @@ export function packFile(pack: ThemePack): { kind: "pack"; theme: Record<string,
     ...(p.find && p.onFind ? { find: p.find, "on-find": p.onFind } : {}),
     ...p.x,
   });
-  return { kind: "pack", theme: { id: pack.id, name: pack.name, material: pack.material, radius: pack.radius, ...(Object.keys(pack.layout).length ? { layout: pack.layout } : {}), ...(pack.frame !== "classic" ? { frame: pack.frame } : {}), ...(Object.keys(pack.options).length ? { frameOptions: pack.options } : {}), ...(pack.style ? { style: pack.style } : {}), tokens: { light: mode(pack.light), dark: mode(pack.dark) } } };
+  return { kind: "pack", theme: { id: pack.id, name: pack.name, material: pack.material, radius: pack.radius, ...(Object.keys(pack.layout).length ? { layout: pack.layout } : {}), ...(pack.frame !== "classic" ? { frame: pack.frame } : {}), ...(Object.keys(pack.options).length ? { frameOptions: pack.options } : {}), ...(pack.style ? { style: pack.style } : {}), ...(pack.backdrop ? { backdrop: backdropFile(pack.backdrop) } : {}), tokens: { light: mode(pack.light), dark: mode(pack.dark) } } };
 }
 
 /** Kept on this device only for now: the host has no core setting for it yet. */
@@ -430,7 +432,7 @@ function saveUserPacks(next: readonly ThemePack[]): void {
 /**
  * A mod: a theme file that says `"extends": "night"` and gives only what it changes. The pack it names (one that ships
  * with Mini, or one already added) is written out as a file and the mod's fields are laid over it: `tokens.light`,
- * `tokens.dark` and `layout` name by name, every other field whole. What comes out is an ordinary theme file with no
+ * `tokens.dark`, `layout` and `backdrop` name by name, every other field whole. What comes out is an ordinary theme file with no
  * `extends`, so it goes through every check, and a later change to the pack it came from does not reach it. The
  * surfaces the first pack left Mini to work out are fixed values by then: a mod that moves `ground` gives the others too.
  */
@@ -445,7 +447,10 @@ export function extendPack(raw: unknown): { ok: true; file: unknown } | { ok: fa
   const bt = isObj(b.tokens) ? b.tokens : {};
   const gt = given.tokens;
   const tokens = gt === undefined ? bt : isObj(gt) ? { ...gt, light: over(bt.light, gt.light), dark: over(bt.dark, gt.dark) } : gt;
-  return { ok: true, file: { kind: raw.kind, theme: { ...b, ...given, layout: over(b.layout, given.layout), tokens } } };
+  // A backdrop is laid over field by field too (state/backdrop.ts); its colours, mode by mode.
+  const bb = isObj(b.backdrop) ? b.backdrop : undefined, gb = given.backdrop;
+  const backdrop = isObj(bb) && isObj(gb) ? { ...bb, ...gb, ...(isObj(bb.colors) && isObj(gb.colors) ? { colors: { ...bb.colors, ...gb.colors } } : {}) } : over(bb, gb);
+  return { ok: true, file: { kind: raw.kind, theme: { ...b, ...given, layout: over(b.layout, given.layout), ...(backdrop === undefined ? {} : { backdrop }), tokens } } };
 }
 
 /**

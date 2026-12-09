@@ -9,6 +9,7 @@
     "layout": {
       "sidebar": "full"
     },
+    "backdrop": {"particles": "dust", "density": 0.4, "light": "center", "glow": 0.45, "shade": 0.3, "grain": 0.15},
     "tokens": {
       "light": {
         "ground": "#ffffff",

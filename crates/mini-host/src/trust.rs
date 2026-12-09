@@ -98,6 +98,10 @@ pub struct TrustLine {
     /// What a line made in the ledger is limited to (a pay line's `amountMax`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub constraints: Option<RuleConstraints>,
+    /// Earned leash (TRUST-HOST.md Part 4): the line's level, counters, `because` and any proposal. Only on a person's own
+    /// allow or ask rule for the agent or external agents.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub leash: Option<crate::leash::LeashMeta>,
 }
 
 fn status_of(expires_at: Option<i64>, now: i64, revoked_at: Option<i64>) -> String {
@@ -221,6 +225,7 @@ pub fn line_from_rule(state: &HostState, rule: &Rule, now: i64) -> TrustLine {
         uses,
         last_used_at,
         constraints: rule.constraints.clone().filter(|c| !c.is_empty()),
+        leash: None,
     }
 }
 
@@ -266,6 +271,7 @@ pub fn line_from_task_yes(state: &HostState, r: &ApprovalRequest, now: i64) -> O
         uses,
         last_used_at,
         constraints: None,
+        leash: None,
     })
 }
 
@@ -302,6 +308,7 @@ pub fn line_from_grant(state: &HostState, g: &Grant, now: i64) -> TrustLine {
         uses,
         last_used_at,
         constraints: None,
+        leash: None,
     }
 }
 
@@ -340,6 +347,7 @@ pub(crate) fn line_from_harness(line: &crate::harness::Line) -> TrustLine {
         uses: None,
         last_used_at: None,
         constraints: None,
+        leash: None,
     }
 }
 
@@ -363,7 +371,9 @@ pub fn lines(state: &HostState, include_blocks: bool) -> MiniResult<Vec<TrustLin
     let mut out = Vec::new();
     // `live_rules` sweeps rules whose end has passed (with their tombstones) before they are listed.
     for rule in crate::dispatch::live_rules(state)?.iter() {
-        out.push(line_from_rule(state, rule, now));
+        let mut line = line_from_rule(state, rule, now);
+        line.leash = crate::leash::meta_for(state, rule, &line, now);
+        out.push(line);
     }
     let ended = state.ended_tasks.lock().unwrap().clone();
     for r in state.store.request_task_yeses(now - TASK_WINDOW_MS, MAX_LINES * 2)? {
@@ -441,6 +451,23 @@ pub fn end_rule(state: &HostState, rule: &Rule, now: i64) -> MiniResult<()> {
         None,
     );
     Ok(())
+}
+
+/// A harness line ended because its agent's process ended (it went idle, its turn failed or was stopped, Mini ended it, or
+/// the person struck it): an activity row `trust.ended`. The line is gone with the process, so nothing else changes.
+pub(crate) fn harness_ended(state: &HostState, line: &crate::harness::Line) {
+    let id = format!("harness:{}", line.id);
+    state.log(
+        &Actor::System,
+        None,
+        "trust.ended",
+        Some(&line.grant.action),
+        format!("A yes ended with {}: {}", line.agent_name, line.grant.action),
+        "ok",
+        json!({ "line": id, "harness": line.harness, "agent": line.agent_id, "struck": line.revoked_at.is_some(), "endsWith": "session" }),
+        None,
+        None,
+    );
 }
 
 /// A call ran on a line: count it in kv `core:trust-use/<lineId>`, and log `trust.used` the first time.
@@ -538,6 +565,8 @@ pub(crate) fn revoke_when(state: &HostState, line_id: &str, when: crate::harness
             line.revoked_at = Some(now);
             state.store.kv_set(REVOKED_NS, &line.id, &json!({ "line": line, "rule": rule, "revokedAt": now, "until": now + TOMBSTONE_MS }))?;
             state.store.rule_delete(id)?;
+            // Earned leash: a strike ends the clean streak and answers no proposal (it writes no `declined`).
+            crate::leash::note(state, &line.id, crate::leash::LeashEvent::Struck, None);
             line
         }
         "grant" => {

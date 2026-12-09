@@ -5,6 +5,8 @@ import { HostError } from "../../api/client";
 import {
   HARNESS_ENDS, PI_ROW, emptyLineForm, endText, endTone, groupLines, hostLedgerLines, isHarnessLine, ledgerLines, lineDraft, lineEnd, lineEnds, lineProblems, lineRefusal,
   lineRisk, mismatchSentence, parseStruck, restoreBody, restoreRefusal, showsNoEnd, struckMessage, summary, typedBack, viewLines, type LineForm,
+  EXPORT_FORMAT, LEGACY_KEEP_DAYS, detailRows, disconnectTarget, expiredWhileStruck, exportCsv, exportJson, exportName, hasLiveTwin, isLegacyLine, keepBody,
+  keptMessage, renewDays, renewForm, renewRuleBody, renewWay, sameLine,
 } from "./trustLogic";
 
 const DAY = 86_400_000;
@@ -217,5 +219,123 @@ describe("Add a line (spec 6.8)", () => {
     expect(mismatchSentence(new HostError(400, { code: "invalid_input" as never, message: "x", detail: { reason: "bad_line", sentence: "s" } }))).toBeUndefined();
     expect(mismatchSentence(new Error("x"))).toBeUndefined();
     expect(lineRefusal(new HostError(400, { code: "invalid_input" as never, message: "x", detail: { reason: "other" } }))).toBeUndefined();
+  });
+});
+
+// ---------------------------------------------------------------- the row menu, Export and legacy yeses (spec 6.10, 6.11, step 13)
+
+const host = (o: Partial<HostTrustLine> = {}): HostTrustLine => ({
+  id: "rule:r1", ref: { store: "rule", id: "r1" }, source: "you", decision: "allow", who: { kind: "agent", name: "the agent" }, kind: "edit",
+  action: "editor.write.v1", where: "~/Projects/mini-docs", whereLabel: "~/Projects/mini-docs", scope: { kind: "everywhere", label: "Everywhere" },
+  risk: "medium", givenAt: NOW - 20 * DAY, expiresAt: NOW + 2 * DAY, endsWith: "time", revocable: "now", status: "expiring", ...o,
+});
+const one = (o: Partial<HostTrustLine> = {}) => hostLedgerLines([host(o)], NOW)[0];
+
+describe("Renew", () => {
+  it("is offered for a yes that ends within 3 days, and for one that ended while struck", () => {
+    expect(renewWay(one(), NOW)).toBe("ledger");
+    const gone = one({ status: "revoked", revokedAt: NOW - 5 * DAY, expiresAt: NOW - DAY });
+    expect(expiredWhileStruck(gone, NOW)).toBe(true);
+    expect(renewWay(gone, NOW)).toBe("ledger");
+    expect(endText(gone, NOW)).toBe("Expired while struck");
+  });
+  it("is not offered for a yes that runs a while yet, a struck one that can still be restored, or lines it can't make again", () => {
+    expect(renewWay(one({ expiresAt: NOW + 20 * DAY, status: "active" }), NOW)).toBeUndefined();
+    expect(renewWay(one({ status: "revoked", revokedAt: NOW - DAY }), NOW)).toBeUndefined();
+    expect(renewWay(one({ source: "org", locked: { orgId: "o1" }, revocable: "admin-only" }), NOW)).toBeUndefined();
+    expect(renewWay(one({ id: "req:q1", ref: { store: "request", id: "q1" }, source: "task", endsWith: "task" }), NOW)).toBeUndefined();
+    expect(renewWay(one({ id: "grant:g1", ref: { store: "grant", id: "g1" }, source: "app" }), NOW)).toBeUndefined();
+    expect(renewWay(one({ decision: "deny" }), NOW)).toBeUndefined();
+    expect(renewWay(one({ kind: "connect" }), NOW)).toBeUndefined();
+  });
+  it("keeps a workspace's line to its workspace, through the rules API, only where no ledger is needed", () => {
+    const ws = { kind: "workspace" as const, id: "w1", label: "Finance" };
+    expect(renewWay(one({ scope: ws }), NOW)).toBe("rule");
+    expect(renewWay(one({ scope: ws, kind: "send", action: "mail.send.v1" }), NOW)).toBeUndefined();
+    expect(renewWay(one({ scope: ws, risk: "high" }), NOW)).toBeUndefined();
+    const l = one({ scope: ws });
+    expect(renewRuleBody(l, undefined, renewDays(l), NOW)).toEqual({
+      actorKind: "agent", actionPattern: "editor.write.v1", where: "~/Projects/mini-docs", decision: "allow", scope: { kind: "workspace", id: "w1" }, expiresAt: NOW + 30 * DAY,
+    });
+    const r = rule({ id: "r1", actionPattern: "editor.write.v1", where: "~/Projects/mini-docs", scope: { kind: "project", id: "p9" } });
+    expect(renewRuleBody(l, r, 30, NOW).scope).toEqual({ kind: "project", id: "p9" });
+  });
+  it("fills the sheet with the same line and the risk's default end", () => {
+    expect(renewForm(one())).toEqual({ who: "agent", action: "editor.write.v1", where: "~/Projects/mini-docs", kind: "edit", risk: "medium", amount: "", currency: "" });
+    const pay = one({ kind: "pay", action: "shop.pay.v1", where: "shop.example", risk: "high", who: { kind: "external", name: "external agents" }, constraints: { amountMax: { value: 50, currency: "GBP" } } });
+    expect(renewForm(pay)).toMatchObject({ who: "external", amount: "50", currency: "GBP", kind: "pay" });
+    expect(lineDraft(renewForm(pay))).toMatchObject({ expiresInMs: 7 * DAY, amountMax: { value: 50, currency: "GBP" } });
+    expect(renewForm(one({ where: "*", whereLabel: "Anywhere" })).where).toBe("");
+    expect([renewDays(one({ risk: "low", kind: "other", action: "notes.list.v1" })), renewDays(one()), renewDays(one({ risk: "high" }))]).toEqual([90, 30, 7]);
+  });
+  it("knows a struck line that was already renewed, and whether the sheet still makes the same line", () => {
+    const gone = one({ status: "revoked", revokedAt: NOW - 5 * DAY, expiresAt: NOW - DAY });
+    const fresh = one({ id: "rule:r2", ref: { store: "rule", id: "r2" }, expiresAt: NOW + 30 * DAY, status: "active" });
+    expect(hasLiveTwin(gone, [gone])).toBe(false);
+    expect(hasLiveTwin(gone, [gone, fresh])).toBe(true);
+    expect(sameLine(fresh, { who: "agent", action: "editor.write.v1", where: "~/Projects/mini-docs" })).toBe(true);
+    expect(sameLine(fresh, { who: "agent", action: "editor.write.v1", where: "~/Projects" })).toBe(false);
+  });
+});
+
+describe("Disconnect and Details", () => {
+  it("names the external agent a line is for, and none for a line that covers every external agent", () => {
+    expect(disconnectTarget(one({ who: { kind: "external", name: "Cursor", id: "ag_7" }, source: "task" }))).toEqual({ id: "ag_7", name: "Cursor" });
+    expect(disconnectTarget(one({ who: { kind: "external", name: "external agents" }, source: "guest" }))).toBeUndefined();
+    expect(disconnectTarget(one())).toBeUndefined();
+  });
+  it("says what a line covers and where it came from, in words", () => {
+    const rows = Object.fromEntries(detailRows(one({ givenVia: "island", uses: 3, lastUsedAt: NOW - DAY }), NOW));
+    expect(rows.Action).toBe("editor.write.v1");
+    expect(rows.Risk).toBe("Medium");
+    expect(rows.Given).toContain("from the island");
+    expect(rows.Used).toMatch(/^3 times, last on /);
+    expect(rows.Ends).toBe("Ends in 2 days");
+    expect(Object.fromEntries(detailRows(one(), NOW)).Used).toBe("Not yet");
+  });
+});
+
+describe("Export", () => {
+  const withSecrets = { ...host({ uses: 2, constraints: { amountMax: { value: 5, currency: "EUR" } } }), createdFrom: { requestId: "req_secret", via: "main" }, input: { password: "hunter2" }, preview: "token sk-123" } as unknown as HostTrustLine;
+  it("writes mini-trust.v1 JSON with the lines' words and ends, and no inputs, previews or request ids", () => {
+    const text = exportJson(hostLedgerLines([withSecrets], NOW), NOW);
+    const v = JSON.parse(text);
+    expect(v.format).toBe(EXPORT_FORMAT);
+    expect(v.exportedAt).toBe(new Date(NOW).toISOString());
+    expect(v.lines[0]).toMatchObject({ id: "rule:r1", sentence: one().sentence, where: "~/Projects/mini-docs", expiresAt: NOW + 2 * DAY, uses: 2, amountMax: { value: 5, currency: "EUR" } });
+    for (const gone of ["hunter2", "sk-123", "req_secret", "createdFrom", "input", "preview"]) expect(text).not.toContain(gone);
+  });
+  it("writes CSV with a header, quoted cells, and no formulas", () => {
+    const csv = exportCsv(hostLedgerLines([withSecrets, host({ id: "rule:x", ref: { store: "rule", id: "x" }, where: "=cmd|calc", whereLabel: "=cmd|calc" })], NOW));
+    const rows = csv.trim().split("\r\n");
+    expect(rows).toHaveLength(3);
+    expect(rows[0]).toBe('"Sentence","Who","Source","Kind","Action","Place","Applies in","Risk","Given","Ends","Status","Uses","Last used"');
+    expect(rows[2]).toContain(`"'=cmd|calc"`);
+    expect(csv).not.toContain("hunter2");
+  });
+  it("names the file by the day", () => {
+    expect(exportName(Date.UTC(2026, 11, 9, 12), "json")).toBe("mini-trust-2026-12-09.json");
+    expect(exportName(Date.UTC(2026, 11, 9, 12), "csv")).toBe("mini-trust-2026-12-09.csv");
+  });
+});
+
+describe("legacy yeses", () => {
+  const legacy = (o: Partial<HostTrustLine> = {}) => one({ expiresAt: null, endsWith: undefined, legacy: true, status: "active", ...o });
+  it("are the person's own allow rules with no end, as the host marks them", () => {
+    expect(isLegacyLine(legacy())).toBe(true);
+    expect(isLegacyLine(legacy({ legacy: undefined }))).toBe(false);
+    expect(isLegacyLine(legacy({ status: "revoked", revokedAt: NOW }))).toBe(false);
+    expect(isLegacyLine(legacy({ source: "org", locked: { orgId: "o" } }))).toBe(false);
+    expect(isLegacyLine(legacy({ decision: "ask" }))).toBe(false);
+  });
+  it("are kept as the same rule, scope and all, ending in 30 days", () => {
+    const r = rule({ id: "r1", actorKind: "external", actionPattern: "notes.*", where: "*", scope: { kind: "workspace", id: "w1" } });
+    expect(keepBody(legacy(), r, NOW)).toEqual({ actorKind: "external", actionPattern: "notes.*", where: "*", decision: "allow", scope: { kind: "workspace", id: "w1" }, expiresAt: NOW + LEGACY_KEEP_DAYS * DAY });
+    expect(keepBody(legacy(), undefined, NOW)).toEqual({ actorKind: "agent", actionPattern: "editor.write.v1", where: "~/Projects/mini-docs", decision: "allow", expiresAt: NOW + 30 * DAY });
+  });
+  it("say how many were kept and when they end", () => {
+    expect(keptMessage(1, 1, NOW)).toMatch(/^Kept 1 yes for 30 days\. It ends on /);
+    expect(keptMessage(3, 3, NOW)).toMatch(/^Kept 3 yeses for 30 days\. They end on /);
+    expect(keptMessage(2, 3, NOW)).toBe("Kept 2 of 3 yeses for 30 days. The rest still have no end.");
   });
 });

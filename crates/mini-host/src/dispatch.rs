@@ -369,7 +369,12 @@ pub fn live_rules(state: &HostState) -> MiniResult<Arc<Vec<Rule>>> {
     let earliest_exp = rules.iter().filter_map(|r| r.expires_at).min();
     if !dead.is_empty() {
         for rule in &dead {
-            trust::end_rule(state, rule, now)?;
+            // Earned leash (TRUST-SPEC.md 6.12): a line widened by the person goes back to asking every time when its end
+            // comes; it is not deleted, which in Full mode would let the action run unasked.
+            match crate::leash::expire_widened(state, rule, now)? {
+                Some(back) => rules.push(back),
+                None => trust::end_rule(state, rule, now)?,
+            }
         }
         state.emit(Event::new("trust.changed", json!({ "ended": dead.iter().map(|r| format!("rule:{}", r.id)).collect::<Vec<_>>() })));
     }
@@ -498,6 +503,19 @@ pub fn evaluate_call(
             Ok((verdict, None))
         }
     }
+}
+
+/// The person's own ask line that makes an agent's or external agent's call ask, when one does (earned leash, TRUST-SPEC.md
+/// 6.12): the same choice [`evaluate_call`] makes, kept only when it is a local `ask` rule for the agent or external agents.
+pub(crate) fn asking_line(state: &HostState, actor: &Actor, id: &str, side: SideEffect, target: Option<&str>, ctx: &Context, facts: &CallFacts) -> Option<Rule> {
+    if !matches!(actor, Actor::Agent { .. } | Actor::External { .. }) {
+        return None;
+    }
+    let rules = live_rules(state).ok()?;
+    let capped = ctx.org.is_some() && side != SideEffect::None && crate::policy::limit_mode(&crate::policy::effective(state, ctx), "full") != "full";
+    let held = |r: &Rule| r.decision != RuleDecision::Allow || constraints_hold(r, facts);
+    let r = matching_rule_for(&rules, &[actor.kind_str(), "any"], id, target, &facts.recipients, ctx, |r| !set_aside_by_ceiling(capped, r) && held(r))?;
+    (r.decision == RuleDecision::Ask && r.source == "local" && matches!(r.actor_kind.as_str(), "agent" | "external")).then(|| r.clone())
 }
 
 // ---------------------------------------------------------------- requests
@@ -849,6 +867,12 @@ pub fn decide_from(state: &HostState, id: &str, decision: Decision, limits: Opti
         return Err(MiniError::new(ErrorCode::Conflict, format!("This request is already {:?}.", current.status).to_lowercase()));
     }
 
+    // Earned leash: Don't allow on a question an ask line raised ends that line's clean streak.
+    if decision == Decision::Deny {
+        if let Some(line) = r.detail["leash"]["line"].as_str() {
+            crate::leash::note(state, line, crate::leash::LeashEvent::Denied, r.task.as_deref());
+        }
+    }
     // Side effects of the decision.
     let is_mcp_consent = r.kind == RequestKind::Capability && r.capability.as_deref() == Some("mcp");
     if is_mcp_consent && decision != Decision::Deny {
@@ -1583,6 +1607,10 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
         None => None,
     };
 
+    // Earned leash: a run that made a stained call is flagged; its uses do not count towards a proposal.
+    if let (Some(_), Some(t)) = (&stain, task) {
+        crate::leash::flag_run(state, t);
+    }
     let target = where_for_action(&def, &req.input);
     let facts = CallFacts { recipients: recipients_for_action(&def, &req.input), money: crate::card::money_of(&def, &req.input) };
     let (mut verdict, allowed_by_rule) = evaluate_call(state, &actor, &def.id, def.side_effect, target.as_deref(), &ctx, mode.as_deref(), &facts)?;
@@ -1657,6 +1685,10 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
     let mut approved_by: Option<String> = None;
     // The Trust line a call used (`rule:<id>` or `req:<id>`), counted in kv `core:trust-use`.
     let mut trust_use: Option<String> = None;
+    // The person's ask line whose question was answered yes for this call (earned leash: a use of that line).
+    let mut leash_use: Option<String> = None;
+    // The task yes that let the call run, also on the call it was given for (kept on the activity row as `trustLine`).
+    let mut task_line: Option<String> = None;
     if let (Verdict::Allow, true, Some(id)) = (&verdict, rule_verdict_allowed, &allowed_by_rule) {
         approved_by = Some(format!("rule:{id}"));
         trust_use = approved_by.clone();
@@ -1688,7 +1720,9 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
                 approved_by = Some("allowance".into());
                 if mini_store::task_yes_end(&used).is_some() {
                     trust_use = Some(format!("req:{}", used.id));
+                    task_line = trust_use.clone();
                 }
+                leash_use = used.detail["leash"]["line"].as_str().map(String::from);
             } else {
                 let mut detail = json!({
                     "input": req.input,
@@ -1711,6 +1745,13 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
                 if let Some(st) = &stain {
                     detail["stain"] = json!(st);
                 }
+                // Earned leash: the request remembers the ask line that raised it, and that line's level. At level 2 the
+                // card offers only the bound task yes and Don't allow (6.12).
+                let asking = if stain.is_none() && routed.is_none() { asking_line(state, &actor, &def.id, def.side_effect, target.as_deref(), &ctx, &facts) } else { None };
+                let leash_level = asking.as_ref().map(|r| crate::leash::ask_level(state, r));
+                if let (Some(r), Some(level)) = (&asking, leash_level) {
+                    detail["leash"] = json!({ "line": format!("rule:{}", r.id), "level": level });
+                }
                 let mut nr = new_request(RequestKind::Action, &actor, Some(&app.id), Some(&def.id), None, summarize(&app, &def, &actor), detail, risk_for(def.side_effect), task);
                 if let Some(v) = via {
                     crate::release::mark_request(&mut nr, v, crate::release::reads_sealed(&def));
@@ -1724,6 +1765,9 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
                 // The card (spec step 2): Mini states the cells from the action, the input and its own stores.
                 let own = crate::card::own_of(state, &ctx);
                 crate::card::attach(&mut nr, &crate::card::CardInputs { app: Some(&app), def: Some(&def), stain: stain.as_ref(), own: Some(&own) });
+                if leash_level == Some(2) {
+                    crate::leash::narrow_to_task(&mut nr);
+                }
                 let request = create_request_bound(state, nr, Some(&hash))?;
                 if let Some((policy_detail, _)) = &routed {
                     crate::policy::route_to_admins(state, &request, &ctx, policy_detail);
@@ -1736,6 +1780,10 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
                     RequestStatus::Allowed => {
                         use_decided(state, &decided)?;
                         approved_by = Some(decided.id.clone());
+                        if mini_store::task_yes_end(&decided).is_some() {
+                            task_line = Some(format!("req:{}", decided.id));
+                        }
+                        leash_use = decided.detail["leash"]["line"].as_str().map(String::from);
                     }
                     RequestStatus::Denied => {
                         let error = MiniError::new(ErrorCode::RequestDenied, "The request was denied.")
@@ -1757,12 +1805,20 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
 
     let started = now_ms();
     let result = execute(state, &app, &def, req.input.clone(), actor.clone(), ctx.clone(), req.task.clone(), &invocation).await;
-    let detail = json!({
+    let mut detail = json!({
         "invocation": invocation,
         "sideEffect": side_effect_str(def.side_effect),
         "durationMs": now_ms() - started,
         "approvedBy": approved_by,
     });
+    // Which line let the call run, beyond `approvedBy`: a task yes (`trustLine: "req:<id>"`) and the ask line whose question
+    // was answered yes (`leashLine: "rule:<id>"`). A rewind reads these from the row (earned leash).
+    if let Some(l) = &task_line {
+        detail["trustLine"] = json!(l);
+    }
+    if let Some(l) = &leash_use {
+        detail["leashLine"] = json!(l);
+    }
     match result {
         Ok(output) => {
             // A read (`sideEffect: none`) an app's own view makes of its own action is not worth a row: any view that
@@ -1770,7 +1826,7 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
             let own_quiet_read = def.side_effect == SideEffect::None && matches!(&actor, Actor::App { app_id } if app_id == &app.id);
             if !own_quiet_read {
                 let summary = format!("{}: {}", actor.label(), def.title);
-                log_invoke(state, InvokeLog { actor, app_id: app.id, action: def.id, summary, result: "ok", detail, task: req.task, context: ctx, trust_use }).await;
+                log_invoke(state, InvokeLog { actor, app_id: app.id, action: def.id, summary, result: "ok", detail, task: req.task, context: ctx, trust_use, leash_use }).await;
             }
             Ok(InvokeResponse::Ok { output, invocation })
         }
@@ -1778,7 +1834,7 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
             let mut detail = detail;
             detail["error"] = json!(e);
             let summary = format!("{}: {} failed", actor.label(), def.title);
-            log_invoke(state, InvokeLog { actor, app_id: app.id, action: def.id, summary, result: "error", detail, task: req.task, context: ctx, trust_use }).await;
+            log_invoke(state, InvokeLog { actor, app_id: app.id, action: def.id, summary, result: "error", detail, task: req.task, context: ctx, trust_use, leash_use }).await;
             Err(e)
         }
     }
@@ -1796,6 +1852,8 @@ struct InvokeLog {
     context: Context,
     /// The Trust line that let the call run, to count its use.
     trust_use: Option<String>,
+    /// The ask line whose question was answered yes for this call (earned leash).
+    leash_use: Option<String>,
 }
 
 /// Write the `action.invoke` row on the blocking pool: the insert is synchronous SQLite on the writer connection and can wait
@@ -1804,10 +1862,16 @@ struct InvokeLog {
 async fn log_invoke(state: &S, row: InvokeLog) {
     let st = state.clone();
     let write = move || {
-        let InvokeLog { actor, app_id, action, summary, result, detail, task, context, trust_use } = row;
+        let InvokeLog { actor, app_id, action, summary, result, detail, task, context, trust_use, leash_use } = row;
         st.log(&actor, Some(&app_id), "action.invoke", Some(&action), summary, result, detail, task.as_deref(), Some(&context));
-        if let Some(line) = trust_use {
-            trust::note_use(&st, &line, &action);
+        if let Some(line) = &trust_use {
+            trust::note_use(&st, line, &action);
+        }
+        // Earned leash: a call that ran cleanly on an allow line, or on a yes to an ask line's question, is a use of it.
+        if result == "ok" {
+            if let Some(line) = trust_use.as_deref().filter(|l| l.starts_with("rule:")).or(leash_use.as_deref()) {
+                crate::leash::note_use(&st, line, task.as_deref());
+            }
         }
     };
     if let Err(e) = tokio::task::spawn_blocking(write).await {
@@ -2564,6 +2628,7 @@ mod tests {
             task: Some("t".into()),
             context: Context { workspace: "w".into(), ..Default::default() },
             trust_use: None,
+            leash_use: None,
         }
     }
 

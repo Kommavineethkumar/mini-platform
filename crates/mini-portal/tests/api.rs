@@ -844,6 +844,54 @@ fn org_required_listing_and_effective_template() {
 }
 
 #[test]
+fn reviewed_template_mutations_reject_stale_administrators() {
+    let p = start();
+    let w = world(&p);
+    let (second, _) = p.join(&w.op, &w.org, "second@acme.test", "admin", &[]);
+    let (member, _) = p.join(&w.op, &w.org, "reader@acme.test", "member", &[&w.eng]);
+    p.ok(p.upload(&w.op, &package("dev.fixture.notes", "1.0.0", &[]), &[("scopeKind", "org"), ("scopeId", &w.org)]));
+    let create = |workspace: &str, name: &str| {
+        p.ok(p.post(&format!("/orgs/{}/templates", w.org), &w.op, json!({
+            "scopeKind": "workspace", "scopeId": workspace, "name": name,
+            "items": [{"packageId": "dev.fixture.notes", "required": false}]
+        })))["template"].clone()
+    };
+    let t = create(&w.eng, "Default apps");
+    let neighbor = create(&w.support, "Default apps");
+    let list = || p.ok(p.get(&format!("/orgs/{}/templates", w.org), &second));
+    let id = t["id"].as_str().unwrap();
+    let endpoint = format!("/templates/{id}/reviewed");
+    let reviewed = |name: &str, required: bool, stamp: i64| json!({
+        "name": name, "items": [{"packageId": "dev.fixture.notes", "required": required}],
+        "expectedUpdatedAt": stamp
+    });
+    let opened = list()["templates"].as_array().unwrap().iter().find(|row| row["id"] == id).unwrap().clone();
+    let stamp = opened["updatedAt"].as_i64().unwrap();
+    let changed = p.ok(p.put(&endpoint, &w.op, reviewed("Updated by first admin", true, stamp)));
+    let next = changed["template"]["updatedAt"].as_i64().unwrap();
+    assert!(next > stamp, "the reviewed revision must advance");
+    assert_eq!(p.put(&endpoint, &second, reviewed("Stale edit", false, stamp)).0, 409);
+    let stale_delete = format!("{endpoint}?expectedUpdatedAt={stamp}");
+    assert_eq!(p.call("DELETE", &stale_delete, Some(&second), None).0, 409);
+    assert_eq!(p.put(&endpoint, &member, reviewed("Not authorised", false, next)).0, 403);
+    assert_eq!(p.call("DELETE", &endpoint, Some(&second), None).0, 400, "a reviewed delete requires its revision");
+    let all = list();
+    let all = all["templates"].as_array().unwrap();
+    assert_eq!(all.iter().find(|row| row["id"] == id).unwrap(), &changed["template"]);
+    assert_eq!(all.iter().find(|row| row["id"] == neighbor["id"]).unwrap(), &neighbor);
+    let effective = p.ok(p.get(&format!("/orgs/{}/templates/effective?workspace={}", w.org, w.eng), &member));
+    let notes = effective["items"].as_array().unwrap().iter().find(|item| item["packageId"] == "dev.fixture.notes").unwrap();
+    assert_eq!(notes["required"], true);
+    let audit = p.ok(p.get(&format!("/orgs/{}/audit?limit=500", w.org), &second));
+    let actions = audit["audit"].as_array().unwrap();
+    assert_eq!(actions.iter().filter(|row| row["action"] == "template.update").count(), 1);
+    assert_eq!(actions.iter().filter(|row| row["action"] == "template.delete").count(), 0);
+    let fresh_delete = format!("{endpoint}?expectedUpdatedAt={next}");
+    p.ok(p.call("DELETE", &fresh_delete, Some(&second), None));
+    assert!(list()["templates"].as_array().unwrap().iter().all(|row| row["id"] != id));
+}
+
+#[test]
 fn scan_blocks_unsafe_zip_and_duplicate_versions_conflict() {
     let p = start();
     let (dev, _) = p.register("dev@x.test", "Dev", None);
