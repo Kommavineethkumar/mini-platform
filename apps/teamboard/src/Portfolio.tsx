@@ -20,10 +20,15 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
   const [data, setData] = useState<PortfolioData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const reviewing = useRef(false);
   const [needsRefresh, setNeedsRefresh] = useState(false);
   const readGeneration = useRef(0);
   const current = useRef({ api, id });
   current.current = { api, id };
+  const selectPortfolio = (next: string) => {
+    current.current = { api, id: next };
+    setId(next);
+  };
   const [goalFor, setGoalFor] = useState<string>();
   const [selected, setSelected] = useState<string | null>(null);
 
@@ -60,15 +65,16 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
 
   const markReviewed = async () => {
     const version = data?.reviewVersion;
-    if (!id || busy || needsRefresh || data?.portfolio.id !== id || !version) return;
     const stillHere = () => current.current.api === api && current.current.id === id;
+    if (!id || reviewing.current || needsRefresh || !stillHere() || data?.portfolio.id !== id || !version) return;
+    reviewing.current = true;
     setBusy(true);
     try {
       await api.review(id, version);
       if (stillHere()) { setNeedsRefresh(true); await load(id); }
     } catch (e) {
       if (stillHere()) { ++readGeneration.current; setNeedsRefresh(true); setError(explain(e)); }
-    } finally { setBusy(false); }
+    } finally { reviewing.current = false; setBusy(false); }
   };
 
   if (listing && !listing.length && !error) {
@@ -79,7 +85,7 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
       <header class="tb-head">
         <div class="tb-head-row">
           {listing && listing.length > 1 ? (
-            <select class="pf-pick" aria-label="Portfolio" value={id} onChange={(e) => setId((e.target as HTMLSelectElement).value)}>
+            <select class="pf-pick" aria-label="Portfolio" value={id} onChange={(e) => selectPortfolio(e.currentTarget.value)}>
               {listing.map((p) => <option value={p.id}>{p.name}</option>)}
             </select>
           ) : <h1 class="pf-title">{data?.portfolio.name ?? <Skeleton width={160} height={16} />}</h1>}
