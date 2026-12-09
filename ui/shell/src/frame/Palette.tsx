@@ -24,6 +24,7 @@ import { ANSWERS_GROUP_KEY, answerCopy, answerItems, answerOfItem, answersFor, b
 import { barWholeWindow, dimBoxes, nextBarPane, readPaneBoxes, type PaneBox } from "./palette/barPanes";
 import { barPreview, readPreviewContext, rowCommand, type BarPreview } from "./palette/preview";
 import { callLine } from "./palette/call";
+import { PASTED_GROUP_KEY, PASTED_ID, PASTED_MISS_ID, isPastedRow, parseCallLine, pastedValues, type PastedCall } from "./palette/pasteCall";
 import { SHOW_CALLS_KEY, ariaShowCalls, copyCallKey, holdShowsCalls, isCopyCallKey } from "./palette/callToggle";
 import { callsToggled, copyCallLine, hideCalls, toggleCalls, useCallsShown } from "./callView";
 import { paintSmoothly, themePillText, themeRows, themeSwatch, tryOn, type ThemeRow } from "./palette/reelThemes";
@@ -308,6 +309,20 @@ function ReelWord({ stops, source, dir, onRoll }: { stops: readonly ReelStop[]; 
   );
 }
 
+/** What the palette did with a pasted line: where it came from, and anything in it that the form does not show or use. */
+function PastedNote({ call, fields, form }: { call: PastedCall; fields: Field[]; form: { unfilled: string[]; left: string[] } | null }) {
+  const label = (k: string) => fields.find((f) => f.key === k)?.label ?? k;
+  return (
+    <div class="pal-pasted muted" role="note">
+      <div>From a pasted line. Check the values below and change any; Mini asks before it runs, even for something you could run without asking.</div>
+      {form && form.unfilled.length > 0 && <div>Fill in: {form.unfilled.map(label).join(", ")}.</div>}
+      {call.asAgent && <div>The line asks to run as {call.asAgent}. From here it runs as you.</div>}
+      {form && form.left.length > 0 && <div>Left out, since this action does not take them: {form.left.join(", ")}.</div>}
+      {call.ignored.length > 0 && <div>Not used here: {call.ignored.join(" ")}.</div>}
+    </div>
+  );
+}
+
 /** An app preview's sentence: what was typed stands out; a placeholder with nothing typed yet reads as its key, muted. */
 function PreviewText({ p }: { p: AppPreview }) {
   return <>{p.filled.parts.map((part, i) => ("text" in part ? part.text : part.value !== null ? <b key={i} class="pal-app-preview-val">{part.value}</b> : <span key={i} class="pal-app-preview-gap">‹{part.key}›</span>))}</>;
@@ -446,6 +461,17 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const barOn = !standalone && labBar.value;
   // Half-remembered's switch: its rows join the list once the floating palette has read it (refreshRecallForFloating).
   const recallOn = labRecall.value;
+  // Copy as call the other way round (labs.copycall): a pasted `mini call` line becomes one row that opens its action's own form
+  // with the line's values, and always waits for the confirm step's own press, since the line came from outside Mini
+  // (palette/pasteCall.ts). A line Mini cannot use gets a row that says why and runs nothing.
+  const pasteOn = labCopyCall.value && !locked && scope === "all";
+  const pasted = useMemo<PastedCall | null>(() => (pasteOn ? parseCallLine(q) : null), [pasteOn, q]);
+  const pastedAction = pasted && !pasted.error ? actions.find((a) => a.id === pasted.actionId) ?? null : null;
+  const pastedRow = useMemo<PaletteItem | null>(() => {
+    if (!pasted) return null;
+    if (pastedAction) return { id: `${PASTED_ID}${pastedAction.id}`, kind: "action", title: `Run the pasted line: ${pastedAction.title}`, sub: pastedAction.appName ? `${pastedAction.id} · ${pastedAction.appName}` : pastedAction.id, icon: "term", data: pastedAction };
+    return { id: PASTED_MISS_ID, kind: "view", title: pasted.error ?? `No app in Mini offers ${pasted.actionId}`, sub: "From a pasted line. Nothing runs.", icon: "term", data: {} };
+  }, [pasted, pastedAction]);
   // In-window ⇧⌘K (lab on): the bar for the whole window, not a pane: window-centred, no app leads, the window dims as
   // today. Tab with nothing typed brings it down onto the focused pane.
   const wholeWindow = barOn && barWholeWindow.value;
@@ -621,7 +647,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     const r = [...topItems(calc, linkHits), ...standard, ...rankedExtra, ...crossItems(shownCross)];
     if (scope === "all" && !locked) r.push(...verbItems(query, actions));
     // With a selection attached, its own ask (the question and the selection) takes the plain ask's place.
-    if (q.trim() && agent && scope === "all" && !selRows.length) r.push({ id: "agent:ask", kind: "agent", title: `Ask the agent: "${q.length > 40 ? q.slice(0, 40) + "…" : q}"`, sub: "agent.session.create.v1", icon: "agent", data: { text: q } });
+    if (q.trim() && agent && scope === "all" && !selRows.length) r.push({ id: "agent:ask", kind: "agent", title: `Ask the agent: "${q.length > 40 ? `${q.slice(0, 40)}…` : q}"`, sub: "agent.session.create.v1", icon: "agent", data: { text: q } });
     if (query) r.push(...selRows);
     // Nothing in Mini matches (lab on): say so, ask the agent first, and offer the web.
     const noMatch = barOn && scope === "all" && !locked && !!query && !pinned.length && nothingMatches(r);
@@ -650,10 +676,12 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     const lead: PaletteGroup[] = [];
     if ("sel" in ranked && ranked.sel?.length) lead.push({ kind: "agent", key: SELECTION_GROUP_KEY, title: "With the selected text", items: ranked.sel });
     if ("pinned" in ranked && ranked.pinned?.length) lead.push({ kind: ranked.pinned[0]!.kind, key: PINNED_GROUP_KEY, title: "Pinned", items: ranked.pinned });
-    if (!lead.length) return gs;
+    // A pasted call line leads everything: the field holds a command, not a search.
+    const pastedLead: PaletteGroup[] = pastedRow ? [{ kind: pastedRow.kind, key: PASTED_GROUP_KEY, title: "From a pasted line", items: [pastedRow] }] : [];
+    if (!lead.length) return [...pastedLead, ...gs];
     const at = gs.findIndex((g) => g.kind !== "calc" && g.kind !== "quicklink");
-    return at < 0 ? [...gs, ...lead] : [...gs.slice(0, at), ...lead, ...gs.slice(at)];
-  }, [ranked, q, ownLead, paneApp, usage, reelFocus]);
+    return [...pastedLead, ...(at < 0 ? [...gs, ...lead] : [...gs.slice(0, at), ...lead, ...gs.slice(at)])];
+  }, [ranked, q, ownLead, paneApp, usage, reelFocus, pastedRow]);
 
   // Where the bar opens (lab on): over the focused pane, read from its box on screen; window-centred (null) without a
   // pane on screen or when the pane is too narrow (`BAR_MIN_PANE`). It follows focus, layout and window size.
@@ -719,7 +747,10 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   };
 
   const fields = useMemo(() => (cur?.kind === "action" ? schemaToFields((cur.data as ActionInfo).input) : []), [cur?.id, fetched !== null]);
-  useEffect(() => { setValues(initialValues(fields)); setErrors({}); }, [cur?.id, fetched !== null]);
+  // A pasted line's row starts from the line's values (and takes new ones as the line is edited); every other row from defaults.
+  const pastedCur = isPastedRow(cur?.id) && pasted ? pasted : null;
+  const pastedForm = useMemo(() => (pastedCur ? pastedValues(fields, pastedCur.input) : null), [pastedCur, fields]);
+  useEffect(() => { setValues(pastedForm ? pastedForm.values : initialValues(fields)); setErrors({}); }, [cur?.id, fetched !== null, pastedForm]);
   // A confirm step belongs to its row: moving to another row or typing puts it away.
   useEffect(() => { setConfirm((c) => (c && c.itemId === cur?.id ? c : null)); }, [cur?.id]);
   useEffect(() => { setConfirm(null); setSaid(""); }, [q]);
@@ -733,7 +764,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     if (i >= 0 && i !== sel) setSel(i);
   });
   escape.current = () => {
-    if (barOn && confirm) { setConfirm(null); input.current?.focus(); return; }
+    if (confirm && (barOn || isPastedRow(confirm.itemId))) { setConfirm(null); input.current?.focus(); return; }
     if (barOn && q) { setQ(""); input.current?.focus(); return; }
     close();
   };
@@ -855,9 +886,11 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   };
 
   /** Validate `values` against `fs` and run `a`; a missing required field keeps the palette open and marks it. */
-  const runWith = (a: ActionInfo, fs: Field[], vals: FormValues, opts: { fromList?: boolean }) => {
+  const runWith = (a: ActionInfo, fs: Field[], vals: FormValues, opts: { fromList?: boolean; pastedId?: string }) => {
     const { input: payload, errors: errs } = coerceInput(fs, vals);
     if (Object.keys(errs).length) { setErrors(errs); if (opts.fromList) firstField.current?.focus(); return; }
+    // A pasted line always waits for the confirm step's own press, even for an action that never asks.
+    if (opts.pastedId) { setConfirm({ itemId: opts.pastedId, action: a, input: payload }); return; }
     // An action that sends data out or deletes (lab on) waits for the confirm step's own press.
     if (barOn && isRisky(a)) { setConfirm({ itemId: `action:${a.id}`, action: a, input: payload }); return; }
     close();
@@ -880,6 +913,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     const c = confirm;
     if (!c) return;
     close();
+    if (standalone) { dispatchPalettePayload({ kind: "action", actionId: c.action.id, title: c.action.title, input: c.input }); return; }
     void runAction(c.action, c.input);
   };
   /** Opening an app or view from the bar while only the launcher strip shows brings the workspace back, even when that
@@ -890,6 +924,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     const it = flat[i];
     if (!it) return;
     setSel(i);
+    // A pasted line's row is only selected: its form and its confirm step do the rest.
+    if (isPastedRow(it.id) || it.id === PASTED_MISS_ID) return;
     if (it.kind === "action" && it.id !== cur?.id) {
       const a = it.data as ActionInfo;
       if (fetched === null) { void runOnceFull(a, { fromList: true }); return; }
@@ -917,9 +953,17 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       input.current?.focus();
       return;
     }
+    // A pasted line Mini cannot use: nothing runs.
+    if (item.id === PASTED_MISS_ID) { setSaid("Nothing runs from that line."); return; }
     switch (item.kind) {
       case "action": {
         const a = item.data as ActionInfo;
+        if (isPastedRow(item.id)) {
+          // The form needs the action's full input schema to hold the line's values; it waits for the host's list.
+          if (fetched === null) { setSaid("Mini is still reading the actions. Try again in a moment."); return; }
+          runWith(a, fields, values, { ...opts, pastedId: item.id });
+          return;
+        }
         if (fetched === null) { void runOnceFull(a, opts); return; }
         runWith(a, fields, values, opts);
         return;
@@ -1100,7 +1144,11 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const footVerb =
     answerOfItem(cur) || cur?.kind === "calc" || cur?.kind === "clipboard" || cur?.id.startsWith("snippet:") || cur?.id.startsWith("symbol:")
       ? "copy"
-      : cur?.kind === "tiling"
+      : cur?.id === PASTED_MISS_ID
+        ? "do nothing"
+        : isPastedRow(cur?.id)
+          ? "check, then confirm"
+          : cur?.kind === "tiling"
         ? "tile"
         : cur?.kind === "sysapp"
           ? "launch"
@@ -1123,6 +1171,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
           <>
             <div style={{ display: "flex", gap: "var(--sp-15)", flexWrap: "wrap" }}><Pill kind={SIDE_KIND[a.sideEffect] ?? "neutral"}>{SIDE_LABEL[a.sideEffect] ?? a.sideEffect}</Pill>{a.appName && <Pill>{a.appName}</Pill>}</div>
             {a.description && <div class="muted" style={{ fontSize: textPx(12.5) }}>{a.description}</div>}
+            {pastedCur && <PastedNote call={pastedCur} fields={fields} form={pastedForm} />}
             <form onSubmit={(e) => { e.preventDefault(); run(cur); }} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
               {fields.map((f, i) => (
                 <FieldInput key={`${cur.id}:${f.key}`} f={f} value={values[f.key] ?? ""} error={errors[f.key]} inputRef={i === 0 ? (el) => { firstField.current = el; } : undefined}
@@ -1131,7 +1180,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
               {!fields.length && <div class="muted" style={{ fontSize: textPx(12.5) }}>This action takes no input.</div>}
               {confirm?.itemId === cur.id ? (
                 <div ref={confirmBox} class="pal-confirm" role="group" aria-label={`Confirm ${a.title}`} aria-describedby="pal-confirm-why">
-                  <div id="pal-confirm-why" class="pal-confirm-why"><Icon name={a.sideEffect === "destructive" ? "danger" : "warn"} size={14} />{riskSentence(a)} Run it?</div>
+                  <div id="pal-confirm-why" class="pal-confirm-why"><Icon name={a.sideEffect === "destructive" ? "danger" : "warn"} size={14} />{isPastedRow(confirm.itemId) ? `${isRisky(a) ? `${riskSentence(a)} ` : ""}This line came from outside Mini, so Mini asks before it runs.` : riskSentence(a)} Run it?</div>
                   <div style={{ display: "flex", gap: "var(--sp-2)" }}>
                     <Button kind={a.sideEffect === "destructive" ? "danger" : "primary"} size="sm" onClick={runConfirmed}>Run {a.title}</Button>
                     <Button size="sm" onClick={() => { setConfirm(null); input.current?.focus(); }}>Back</Button>
@@ -1140,7 +1189,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
               ) : (
               <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}>
                 <Button type="submit" kind="primary" size="sm">Run</Button>
-                <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{a.sideEffect === "none" ? "Runs as you." : barOn && isRisky(a) ? "Runs as you, after you confirm." : "Runs as you; the agent sees this action with the same limits."}</span>
+                <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{pastedCur ? "Runs as you, after you confirm." : a.sideEffect === "none" ? "Runs as you." : barOn && isRisky(a) ? "Runs as you, after you confirm." : "Runs as you; the agent sees this action with the same limits."}</span>
               </div>
               )}
             </form>
@@ -1195,6 +1244,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
           <div><Button kind="primary" size="sm" onClick={() => run(cur)}>Run command</Button></div>
         </>
       )}
+      {cur.id === PASTED_MISS_ID && <div class="muted" style={{ fontSize: textPx(12.5) }}>{pasted?.error ? "Nothing runs. Copy a single mini call line and paste it again." : "Nothing runs. Check the action's name, or add the app that offers it."}</div>}
       {cur.kind === "agent" && <div class="muted" style={{ fontSize: textPx(12.5) }}>{cur.id === "sel:ask" ? "Opens the agent beside your current view and hands it the selected text." : "Opens the agent beside your current view and hands it this text."}</div>}
       {cur.kind === "web" && <div class="muted" style={{ fontSize: textPx(12.5) }}>{cur.id === SEL_OPEN_ID ? "Opens this address in the Browser. Nothing opens until you press Return." : cur.id.startsWith("sel:") ? "Opens a web search for the selected text in the Browser. Nothing is searched until you press Return." : "Opens a web search for what you typed in the Browser. Nothing is searched until you press Return."}</div>}
       {cur.id === SEL_FIND_ID && <div class="muted" style={{ fontSize: textPx(12.5) }}>Puts the selected text in the field and searches your tabs, notes, files and more for it, as if you had typed it. Nothing runs.</div>}

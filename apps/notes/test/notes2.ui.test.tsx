@@ -293,6 +293,29 @@ describe("Trash", () => {
     expect(host.querySelector("textarea")?.value).toBe(GONE.text);
   });
 
+  it("restores the note without opening it after leaving Trash", async () => {
+    apiMocks.trash.mockResolvedValue([GONE]);
+    sdk.params = { trash: true };
+    const restored = { ...PLAN, id: GONE.id, title: GONE.title, text: GONE.text };
+    let finish!: (note: typeof PLAN) => void;
+    const pending = new Promise<typeof PLAN>(resolve => { finish = resolve; });
+    apiMocks.restore.mockImplementationOnce(() => pending);
+    await mount();
+    await click(host.querySelector(".item") ?? undefined);
+    await click(buttons(/^Restore$/)[0]);
+    expect(apiMocks.restore).toHaveBeenCalledExactlyOnceWith(GONE.id, "local:ws_1");
+    await click(buttons(/^Show all notes$/)[0]);
+    apiMocks.list.mockResolvedValue([PLAN, ROAD, restored]);
+
+    await act(async () => { finish(restored); await pending; });
+    await tick();
+    expect(sdk.toast).toHaveBeenCalledExactlyOnceWith("Note restored");
+    expect(host.querySelector("textarea")).toBeNull();
+    const opened = [...host.querySelectorAll(".item")].find(row => row.textContent?.includes(GONE.title));
+    await click(opened);
+    expect(host.querySelector("textarea")?.value).toBe(GONE.text);
+  });
+
   it("restores one exact note through the worker while the reply is held", async () => {
     const { ctx, calls } = fakeCtx();
     const created = await worker["notes.create.v1"]({ text: GONE.text }, ctx);

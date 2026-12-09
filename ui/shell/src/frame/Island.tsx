@@ -13,6 +13,8 @@ import { glanceRequest, shields } from "../state/glanceSafe";
 import { glanceAudience } from "../state/glanceSafeStore";
 import { presenter } from "../state/islandWire";
 import { appById, dismissedRequests, islandEntries, islandOpen, launchable, livePending, reviewRequestId, navigate } from "../state/store";
+import { labTide, labTideSnooze } from "../state/labSignals";
+import { snoozeRequest } from "../state/requestSnooze";
 import { getPages } from "../state/pages";
 import { micActive, micBridge } from "./micRuntime";
 import { startVoice, voiceAvailable } from "./voice/start";
@@ -112,7 +114,10 @@ function Card() {
   const list = presented();
   const top = list[0] ?? null;
   const rows = list.filter((a) => !a.appId.startsWith("core"));
-  const pending = livePending.value.filter((r) => !dismissedRequests.value.has(r.id)).slice(0, 4);
+  // Requests wait for an answer (labs.tidesnooze, with Tide): a request is never put away here either. "Not now" becomes
+  // Snooze (its toast leaves for ten minutes; the row stays), and an earlier "Not now" no longer hides a request.
+  const asks = labTide.value && labTideSnooze.value;
+  const pending = livePending.value.filter((r) => asks || !dismissedRequests.value.has(r.id)).slice(0, 4);
   const more = livePending.value.length - pending.length;
   const now = activityNow.value;
   return (
@@ -131,7 +136,9 @@ function Card() {
           <div class="isl-need" key={r.id}>
             <NeedsRing><Breath still size={7} /></NeedsRing>
             <span class="s"><b>Needs you:</b> {glanceRequest({ summary: r.summary, actor: r.appId ? nameOf(r.appId) : "Mini", kindLabel: r.kind }, glanceAudience.value).text}</span>
-            <Button size="sm" onClick={() => { dismissedRequests.value = new Set([...dismissedRequests.value, r.id]); }}>Not now</Button>
+            {asks
+              ? <Button size="sm" onClick={() => { snoozeRequest(r.id, livePending.peek().map((x) => x.id)); islandOpen.value = false; }}>Snooze</Button>
+              : <Button size="sm" onClick={() => { dismissedRequests.value = new Set([...dismissedRequests.value, r.id]); }}>Not now</Button>}
             <Button size="sm" kind="primary" onClick={() => { islandOpen.value = false; reviewRequestId.value = r.id; }}>Review</Button>
           </div>
         ))}

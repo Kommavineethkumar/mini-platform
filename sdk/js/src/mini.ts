@@ -15,6 +15,7 @@ import { makeUi, type MiniUi } from "./ui";
 import { makeIsland } from "./island";
 import { makeGlass } from "./glass";
 import { makePoint } from "./pointParts";
+import { listenHand } from "./hand";
 import { makeDuplicate } from "./viewDuplicate";
 import { installSeamLift, makeSeam, type SeamUi } from "./seam";
 import { makeSurface } from "./oneSurface";
@@ -32,9 +33,10 @@ import type { LayoutEditToApp } from "@mini/types/layoutEdit";
 import type { LayoutEditConnection } from "./layoutEdit";
 import { notifyLifecycle, setLifecycle } from "./lifecycle";
 import { installSelection } from "./selection";
-import { installGlideKeys, installShellKeys } from "./shellKeys";
+import { installChromeWatch, installGlideKeys, installShellKeys } from "./shellKeys";
 import { installFaultReporter } from "./faults";
 import { makeCaptureArea, type CaptureAreaUi } from "./capture";
+import { scrollView, VIEW_SCROLL } from "./viewScroll";
 
 export interface MiniEventMap {
   theme: Theme;
@@ -188,6 +190,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
   let stopSeamDrops: (() => void) | null = null;
   let stopShellKeys: (() => void) | null = null;
   let stopGlideKeys: (() => void) | null = null;
+  let stopChromeWatch: (() => void) | null = null;
   let stopFaults: (() => void) | null = null;
   /** Settles the first time `ready()` succeeds: what waits for the host without starting the handshake itself. */
   let markReady!: () => void;
@@ -266,6 +269,17 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     const doc = getEnv().document;
     if (m.glide !== true || !bridge || !doc?.defaultView) { stopGlideKeys?.(); stopGlideKeys = null; return; }
     stopGlideKeys ??= installGlideKeys(bridge, doc);
+  }
+
+  /**
+   * `shell.chrome`: Chrome on demand (the shell's lab `labs.chromeond`). `watch: true` starts telling the shell, kinds only,
+   * when the person types or reads in this frame (`shell.busy`); anything else stops it and takes the listeners off, so with
+   * the lab off, or in a shell that never sends this, nothing here listens.
+   */
+  function applyShellChrome(m: Envelope) {
+    const doc = getEnv().document;
+    if (m.watch !== true || !bridge || !doc?.defaultView) { stopChromeWatch?.(); stopChromeWatch = null; return; }
+    stopChromeWatch ??= installChromeWatch(bridge, doc);
   }
 
   /**
@@ -371,6 +385,8 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
 
   function wire(b: Bridge) {
     for (const [type, cb] of bridgeSubs) b.on(type, cb);
+    // Phone as a remote hand (labs): every frame answers the shell's `hand.at` / `hand.press` by itself (./hand, CONTRACT § 5).
+    listenHand({ onBridge: (type, cb) => b.on(type, cb), post: (type, payload) => b.post(type, payload), getDocument: () => getEnv().document });
     b.on("theme", (m) => {
       if (m.theme !== "light" && m.theme !== "dark") return;
       const s = need();
@@ -578,6 +594,11 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     // Share one startup deadline across misses so a frame fallback never waits per action.
     if (m.id && !handlers.has(name) && handlerStartup) await handlerStartup;
     const h = handlers.get(name);
+    if (!h && name === VIEW_SCROLL) {
+      // Passing paper's view-only lend: the SDK scrolls by itself, for every app (./viewScroll.ts).
+      if (m.id) b.reply(m.id, "commandResult", { output: scrollView(getEnv().document, m.args) });
+      return;
+    }
     if (!h) {
       if (m.id) b.reply(m.id, "commandResult", { error: { code: "not_found", message: `This view does not handle "${name}".` } satisfies MiniError });
       return;
@@ -604,6 +625,8 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       bridge.on("pack", applyPack);
       // Glide's chord (the shell's lab `labs.glide`): listened for only while the shell says it keeps Control+Tab.
       bridge.on("shell.chords", applyShellChords);
+      // Chrome on demand (the shell's lab `labs.chromeond`): activity kinds told only while the shell asks.
+      bridge.on("shell.chrome", applyShellChrome);
       // The layout editor's runtime (docs/design/layout-editor/DESIGN.md): every SDK app supports it, no opt-in. Its handlers go
       // on before the handshake so an `apply` right behind `init` is never dropped; `layoutEdit.ready` goes out after `init`.
       if (!opts.standalone && e.document?.defaultView && !layoutEdit) {
@@ -659,7 +682,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       return init;
     })();
     readyPromise = p;
-    p.catch(() => { readyPromise = null; layoutEdit?.dispose(); layoutEdit = null; stopSelection?.(); stopSelection = null; stopSeamLift?.(); stopSeamLift = null; stopSeamDrops?.(); stopSeamDrops = null; stopShellKeys?.(); stopShellKeys = null; stopGlideKeys?.(); stopGlideKeys = null; stopFaults?.(); stopFaults = null; bridge?.dispose(); bridge = null; });
+    p.catch(() => { readyPromise = null; layoutEdit?.dispose(); layoutEdit = null; stopSelection?.(); stopSelection = null; stopSeamLift?.(); stopSeamLift = null; stopSeamDrops?.(); stopSeamDrops = null; stopShellKeys?.(); stopShellKeys = null; stopGlideKeys?.(); stopGlideKeys = null; stopChromeWatch?.(); stopChromeWatch = null; stopFaults?.(); stopFaults = null; bridge?.dispose(); bridge = null; });
     return p;
   }
 

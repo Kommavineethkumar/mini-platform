@@ -404,12 +404,51 @@ try {
       assert.equal(await strip(switcher).count(), 0, "and lent nothing");
       await snap(holder, "labs-core-1-paper-lent");
     });
+    await check("paper: the holder scrolls the lent pane with the wheel and the keys, and the lender's pane does not move", async () => {
+      const frameOf = async (win, pane) => {
+        const inside = pane.locator("iframe[data-item]");
+        const el = await inside.count() ? inside.first() : win.locator(`iframe[data-item="${await pane.locator("[data-frame-slot]").first().getAttribute("data-frame-slot")}"]`);
+        return (await el.elementHandle()).contentFrame();
+      };
+      // A page long enough to scroll, in both windows' copies of the pane.
+      const tall = () => { const d = document.createElement("div"); d.style.height = "4000px"; document.body.append(d); document.documentElement.style.overflowY = "auto"; document.body.style.overflowY = "visible"; document.body.style.height = "auto"; };
+      const top = (f) => f.evaluate(() => document.scrollingElement?.scrollTop ?? 0);
+      const moved = async (f, past) => { for (let i = 0; i < 40; i++) { if (await top(f) > past) return true; await holder.waitForTimeout(100); } return false; };
+      await holder.bringToFront();
+      const lent = notesPanes(holder).nth(own);
+      const layer = lent.locator("[data-pp-scroll]");
+      await layer.waitFor();
+      assert.match(await layer.getAttribute("aria-label") ?? "", /lent view only/);
+      const theirs = await frameOf(holder, lent);
+      const mine = await frameOf(page, notesPanes(page).first());
+      await theirs.evaluate(tall);
+      await mine.evaluate(tall);
+      const box = await layer.boundingBox();
+      await holder.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await holder.mouse.wheel(0, 300);
+      assert.ok(await moved(theirs, 0), "the wheel scrolls the lent pane");
+      const afterWheel = await top(theirs);
+      await layer.focus();
+      await holder.keyboard.press("PageDown");
+      assert.ok(await moved(theirs, afterWheel), "Page Down scrolls it further");
+      // A click and typed text still reach nothing in the lent pane.
+      const text = await theirs.evaluate(() => document.body.textContent);
+      await holder.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+      await holder.keyboard.type("x");
+      assert.equal(await theirs.evaluate(() => document.body.textContent), text, "nothing typed into the lent pane");
+      assert.equal(await top(mine), 0, "the lender's pane stays where it was");
+      assert.equal(await holder.getByText(/can't be scrolled while it's lent view only/).count(), 0, "no notice that it cannot be scrolled");
+      assert.equal(await page.locator("[data-pp-scroll]").count(), 0, "no scroll layer over the lender's own pane");
+      await snap(holder, "labs-core-1-paper-lent-scrolled");
+    });
     await check("paper off mid-lend: the borrowed pane leaves, band and strip go, nothing is left to press, and the record is untouched", async () => {
+      assert.equal(await holder.locator("[data-pp-scroll]").count(), 1, "the scroll layer is there while the lab is on");
       const before = await stored();
       const live = await page.evaluate((k) => localStorage.getItem(k), LIVE);
       await flipFrom(switcher, false);
       await band(holder).waitFor({ state: "detached" });
       assert.equal(await notesPanes(holder).count(), own, "only what the holder had is left");
+      assert.equal(await holder.locator("[data-pp-scroll]").count(), 0, "and no scroll layer");
       assert.equal(await strip(page).count(), 0, "no strip on the lender's pane");
       assert.equal(await notesPanes(page).count(), 1, "the lender keeps the pane");
       for (const win of [page, holder]) assert.equal(await win.getByRole("button", { name: /Ask .*back|Give it back|End lend/ }).count(), 0, "no lend button to press");

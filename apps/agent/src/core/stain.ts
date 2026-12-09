@@ -9,7 +9,7 @@
 // after normalising (invisible characters dropped, NFKC, whitespace collapsed); email addresses are matched case-blind.
 // Everything is bounded: the table keeps the newest text and forgets the oldest. Pure, no I/O.
 import type { TrustStain } from "@mini/types";
-import type { RiskClass } from "./types";
+import type { ModelMessage, RiskClass } from "./types";
 
 /** The shortest span that counts as a stained value: shorter text is too likely to appear anywhere. */
 export const MIN_SPAN = 12;
@@ -266,6 +266,81 @@ export class StainTable {
     }
     return out;
   }
+}
+
+// ---------------------------------------------------------------- page text the model still sees from earlier turns
+//
+// The table lives with a task, but the model's history does not: a follow-up message in the same chat, or a run resumed
+// after a reload, starts a new table while the model can still read the pages of earlier turns and copy from them. So a
+// new task first reads the page text that is still in its chat's history, as Mini wrapped it for the model
+// (`wrapUntrusted` in ./guard.ts), and keeps it with its site. This only marks more text, never less: text Mini can't
+// place stays as it was.
+
+/**
+ * Characters of tool results a new task reads back from the history, newest first: more than a model's context holds, so
+ * nothing the model can still see is left out, while a very long chat costs a bounded read.
+ */
+export const MAX_HISTORY_CHARS = 2_000_000;
+
+/** A web result as the model read it: `<untrusted source="…" action="…">`, Mini's notice, `---`, the page's text. */
+const BLOCK = /<untrusted source="([^"]*)"[^>\n]*>\n([\s\S]*?)\n<\/untrusted>/g;
+const JSON_ESCAPE: Record<string, string> = { n: "\n", r: "\r", t: "\t", '"': '"', "\\": "\\", "/": "/" };
+
+/** The page text of a block body: after Mini's notice line, parsed back from JSON where it still parses. */
+function blockContent(body: string): unknown {
+  const cut = body.indexOf("\n---\n");
+  const text = cut >= 0 ? body.slice(cut + 5) : body;
+  if (/^\s*[[{"]/.test(text)) {
+    try {
+      const v: unknown = JSON.parse(text);
+      if (typeof v === "string" || isRecord(v) || Array.isArray(v)) return v;
+    } catch {
+      /* a shortened result: read it as text below */
+    }
+  }
+  // JSON cut short for the model still has its escapes: undo the common ones so a copied sentence matches again.
+  return text.replace(/\\u([0-9a-fA-F]{4})/g, (_m, h: string) => String.fromCharCode(Number.parseInt(h, 16))).replace(/\\(["\\/nrt])/g, (_m, c: string) => JSON_ESCAPE[c] ?? c);
+}
+
+/** The web results inside a model-visible text, each with its site. Only Mini's own outer blocks: a page can't close one early. */
+export function untrustedBlocks(text: string): { source: string; content: unknown }[] {
+  const out: { source: string; content: unknown }[] = [];
+  for (const m of String(text ?? "").matchAll(BLOCK)) out.push({ source: m[1] ?? "", content: blockContent(m[2] ?? "") });
+  return out;
+}
+
+/** The texts of the tool results in a history (where Mini puts web results), oldest first. */
+function toolResultTexts(history: readonly ModelMessage[]): string[] {
+  const out: string[] = [];
+  for (const msg of history ?? []) {
+    if (msg?.role !== "user" || !Array.isArray(msg.content)) continue;
+    for (const b of msg.content) {
+      if (b?.type !== "tool_result") continue;
+      if (typeof b.content === "string") out.push(b.content);
+      else if (Array.isArray(b.content)) for (const c of b.content) if (c?.type === "text" && typeof c.text === "string") out.push(c.text);
+    }
+  }
+  return out;
+}
+
+/**
+ * Read the page text still in a chat's history into the table, with the site each came from, so a value the model copies
+ * from an earlier turn is found as it would be in the turn that read it. Newest text first up to MAX_HISTORY_CHARS, recorded
+ * oldest first (the table forgets the oldest). Returns the spans added.
+ */
+export function recordHistory(table: StainTable, history: readonly ModelMessage[]): number {
+  const texts = toolResultTexts(history).filter((t) => t.includes("<untrusted "));
+  const picked: string[] = [];
+  let chars = 0;
+  for (let i = texts.length - 1; i >= 0 && chars < MAX_HISTORY_CHARS; i--) {
+    const t = texts[i];
+    if (t === undefined) continue;
+    picked.unshift(t);
+    chars += t.length;
+  }
+  let added = 0;
+  for (const t of picked) for (const b of untrustedBlocks(t)) added += table.record(b.source, b.content);
+  return added;
 }
 
 /** `SOURCE_SIDE` characters of text on each side of `text[at, at + len)`, cut at a space where there is one. */

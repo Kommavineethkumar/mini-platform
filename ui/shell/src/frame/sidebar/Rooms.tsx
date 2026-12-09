@@ -344,9 +344,10 @@ function RenameField({ room, done }: { room: Room; done: () => void }) {
   );
 }
 
-/** Focus the row of an entry (after the thread under it closes). */
-function focusRowOf(k: string) {
-  requestAnimationFrame(() => document.querySelector<HTMLElement>(`.rm-body [data-entry="${CSS.escape(k)}"] .sb-r`)?.focus());
+/** Focus the row of an entry (after the thread under it closes), in the Rooms list or the Thread + Lens list. */
+export function focusRowOf(k: string) {
+  const at = `[data-entry="${CSS.escape(k)}"] .sb-r`;
+  requestAnimationFrame(() => document.querySelector<HTMLElement>(`.rm-body ${at}, .th-list ${at}`)?.focus());
 }
 
 /** What a relative is called: its title, "A private tab" for a private row, "A closed tab" when nothing is known. */
@@ -365,7 +366,7 @@ const KIN_INDENT_MAX = 4;
  * beside" (kinBeside.ts): the person's press puts it and the row in two panes, with Undo. When two or more Browser tabs on
  * the thread can go together, "Stack N tabs" (kinStack.ts) puts them in one new stack on the person's press, with Undo.
  */
-function KinThread({ entry, list, here }: { entry: SbEntry; list: KinRelative[]; here: Room | null }) {
+export function KinThread({ entry, list, here }: { entry: SbEntry; list: KinRelative[]; here: Room | null }) {
   const ref = useRef<HTMLElement>(null);
   const k = keyOf(entry);
   useEffect(() => { ref.current?.querySelector<HTMLElement>(".rm-kin-item")?.focus(); }, [k]);

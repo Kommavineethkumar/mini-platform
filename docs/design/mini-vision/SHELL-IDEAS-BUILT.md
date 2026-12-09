@@ -1405,6 +1405,60 @@ change to that spec, previewed on the same value the Tools surface already previ
   Tests: apps/remote/test/sayland.test.ts, capture.test.tsx, ui.test.tsx; ui/shell/src/state/sayland.test.ts,
   saylandStore.ui.test.ts, remoteSync.test.ts, labs.ui.test.ts.
 
+## Phone as a remote hand (`mobile.html#remote-hand`, core Labs `remotehand`, off by default)
+- Switch: core lab `labs.remotehand` (signal `labRemoteHand`, Settings › Labs › Phone as a remote hand), off by default. It
+  gates both ends: with it off the Mac publishes no hand status, so the phone shows no Hand tab, and a move or click that reaches
+  the Mac anyway is ignored.
+- Phone (apps/remote): a Hand tab beside the controls once paired. A pad turns the phone into a trackpad (drag moves, a short tap
+  clicks, the moves are sent at most every 80 ms); keyboard: focus the pad, the arrows move (Shift further), Enter or Space
+  clicks. Under the pad the Mac's answer to the phone's own last click: Clicked, Caret placed, or why it was refused. "Unpair this
+  phone" takes the cursor away and forgets the pairing at once. The pad is inert while offline or while the Mac is locked.
+- Mac (ui/shell): the person's own second cursor, in their colour (`--progress`, never a guest's violet), labelled with the
+  phone ("Your phone · Android Chrome"), fading after 5 s still; aria-hidden. A refusal shows beside it and is announced.
+- The rule, enforced in the shell and never on the phone: the remote hand can refuse an agent request but can never approve one,
+  and never presses a control that sends, pays, deletes, allows, grants, signs or submits. Before a click is dispatched the shell
+  finds what is under the point and runs the shared `handVerdict` (sdk/types/remoteHand.ts): it refuses every approval card verb
+  but Don't allow, anything marked `data-mini-hand="refuse"`, danger controls, submits, file pickers, toggles, selects and
+  sliders (they could widen a mode or a permission), links that leave Mini, nested pages, and any control whose name allows,
+  approves, grants, sends, pays, deletes, signs, submits or the like. The phone reads "“Allow once” needs your hand on the Mac."
+  Refuse, Don't allow and Cancel work. In an app frame the shell asks first (`hand.at` → `hand.target`) and presses only if
+  its own check passes (`hand.press` with the target's signature); the frame's SDK checks again and presses nothing if the
+  target changed; and the kit's ApprovalCard ignores every decision but deny while a remote press is being dispatched. The
+  shell's own Trust card (frame/ApprovalCard.tsx, the review dialog) is marked too: the card carries `data-mini-approval` and
+  each offer sits in a box that draws nothing (`.ac-verb`, `data-decision`), so Allow once, Allow for this task, Always for
+  this… and Connect are refused and Don't allow / Don't connect are pressed even at high risk, where Don't allow is drawn as a
+  danger button. Last, the shell's host client (api/client.ts) refuses, while a remote press is dispatched, every call that
+  answers yes to the agent or widens what it may do (`decide` other than deny, leash accept, rules, trust lines, installs, MCP
+  servers, model providers; `HandHeldError`). Something the hand does not recognise as a control (a div with a click handler)
+  is still refused when its own short name says a risky verb or it is drawn as danger. While a press is dispatched
+  `window.open` opens nothing, so a click never hands a link to another app. The window caption (close, zoom) is marked refuse,
+  so the hand never reaches the OS.
+- Wire: the existing relay link and pairing only. The phone sends a core `focus_app` (`viewId: "remotehand"`,
+  `openIfClosed: false`); the Mac answers in its shell state as a `core.remotehand` status item. No new route, host op or
+  Rust change; nothing leaves the device beyond what the paired link already carries. Only a phone paired at full scope
+  can send core commands; the agent cannot send remote commands at all.
+- Missing: the host rebuilds the Remote snapshot on each `focus_app`, so moves are throttled to 80 ms (a dedicated pointer op
+  in the host would be smoother); a phone paired with selected apps only cannot use it; the Mac learns of an unpair from the
+  phone's leave or the 5 s fade (the host already rejects the unpaired phone's commands); an unlabelled div with a click handler
+  is not recognised as a control (it is refused only by its own words or a danger mark); the host-client guard and the
+  `window.open` guard catch only what a click sets off at once (a handler that waits first is caught only by the verdict, which
+  runs before any press); an app frame's own requests to open links are not held during a press; checkboxes (Notes to-dos) are refused on purpose; the Browser's web pages are refused (nested);
+  the label is the phone's browser, not the pairing's device name; not yet tried on a real phone against a running Mini.
+- Code: sdk/types/remoteHand.ts (target, verdict, signature, press, parsers), sdk/js/src/hand.ts (`listenHand`, wired in
+  mini.ts), ui/kit/src/parts/approvalCard.tsx (the press guard), apps/remote/src/remotehand.ts and ui/Hand.tsx (pad, wire,
+  digest), ui/Mobile.tsx (tab), model.ts, protocol.ts, styles.css; ui/shell/src/state/remoteHand.ts and remoteHandStore.ts,
+  frame/RemoteHand.tsx and remoteHand.css, Frame.tsx (mount), WindowCaption.tsx (refuse mark), frame/ApprovalCard.tsx and
+  approvalCard.css (the Trust card's marks), api/client.ts (`HandHeldError`), state/remoteSync.ts and
+  remoteSyncModel.ts (wire), bridgeMsg.ts, labs.ts, labSignals.ts, settings search.ts; docs/CONTRACT.md "The remote hand".
+- Tests: sdk/js/test/remoteHand.test.ts (the verdict on a kit-like approval card, pressAt never dispatching on Allow, the frame
+  refusing a `hand.press` on Allow even with a matching signature), ui/shell/src/state/remoteHandStore.ui.test.ts (the real kit
+  ApprovalCard in the shell: a remote click on Allow once never decides, Don't allow decides deny, every grant verb refused; in a
+  frame no `hand.press` is ever sent for Allow once; locked, lab off, stale moves, the cursor), ui/kit approvalCard.test.tsx (the
+  press guard), ui/shell/src/frame/remoteHandTrust.ui.test.ts (the shell's own Trust card in the review dialog: Allow once,
+  Allow for this task, Always for this… and Connect refused, Don't allow and Don't connect pressed; the host client refusing
+  every yes and every widening call during a remote press), apps/remote/test/remotehand.test.tsx and ui.test.tsx,
+  remoteSync.test.ts, labs.ui.test.ts, popups.audit.test.ts.
+
 ## Pocket Mini: one-thumb ⌘K (`mobile.html#pocket-mini`, Labs `pocket`, Remote's own `labsPocket`, off by default)
 
 CRITIQUE row 2/2/4 ("iOS AssistiveTouch, Material speed-dial FAB, Samsung Edge Panel"). The hub says to try it first inside the
@@ -1492,3 +1546,47 @@ Companion's own command bar, so it lives in Remote's phone view (apps/remote, `M
   ui/shell/src/state/labs.ts and search words in pages/settings/search.ts. Tests: apps/agent/test/nightcrew.test.ts (the
   model and the night through the real loop), test/nightcrew-ui.test.tsx (the view, Stop, the palette, the controller's
   host), ui/shell/src/state/labs.ui.test.ts.
+
+## Chrome on demand (`shell.html#chrome-on-demand`; CRITIQUE row 2/2/2: Arc and Safari compact modes, Chrome's full-screen reveal)
+- Switch: Settings › Labs › Chrome on demand (`labs.chromeond`, signal `labChromeOnDemand`), off by default. Once parked because
+  Snap Layouts needs the maximize button and people who cannot hover lost the chrome; this build keeps the window's buttons and
+  gives four ways back that need no hover.
+- Pace, per pane: a pane's View options › "Band steps aside…" offers Never, After 8 s, After 20 s, After 1 min, and the command bar
+  has "Band steps aside in this pane: …" for the focused pane. Every pane starts at Never. The choice is kept by layout item id
+  in this device's localStorage (`mini.chromeond.v1`, at most 200 panes, oldest dropped); setting a pane says so once in a toast.
+- When: one second of typing or reading in the focused pane at a time; a stretch of work keeps going across pauses up to 5 s for
+  typing and 15 s for reading (a reader pauses to read), and once it is as long as the pane's pace the band settles. Only the
+  focused pane counts: focus carries the rule, a new pane starts from nothing, and focus moving to a pane set to Never brings the
+  band back. Activity comes from the shell's own pages (keys in a pane's field, paging keys, the wheel and a finger over a
+  pane, never a page scrolling itself; the sidebar and the palette never count) and from app frames: while the lab is on the shell sends `shell.chrome {watch: true}` (and with
+  every frame's `init`), and the SDK runtime (`installChromeWatch`, sdk/js/src/shellKeys.ts) answers `shell.busy {act}` with only
+  `type` or `read`, at most once a second each, plus `f6` or `alt` for the ways back pressed in the frame. No key, character,
+  position or page content leaves the frame; every listener is passive, so the app keeps every key and scroll. With the lab off
+  a frame has no listener and nothing is sent. Nothing leaves the device.
+- The seam: the shell carries `data-chrome="seam"`; the band box shrinks to an 8 px drag strip, its controls are transparent and
+  take no pointer, and the stage moves up into the room (resume strip and docked band too). The band stays in the document and
+  in the accessibility tree (no `display: none`, `visibility: hidden`, `aria-hidden` or `inert`), and keyboard focus reaching it
+  brings it back. A grip hangs from the middle of the seam ("Show the top bar", F6 and Alt as its shortcuts), taller and wider
+  on touch (`--hit-sm`).
+- The window's buttons: macOS draws its traffic lights itself; with no sidebar under them (rail or hidden) a tab of the shell's
+  plane stands behind them in the corner. Windows (frameless): the shell's caption buttons move to a corner tab at the right, at
+  32 px high, still the same elements, so maximize keeps its place. Linux: the window manager's title bar is outside the window
+  and untouched.
+- Ways back: the grip (press, or a swipe down of 14 px on it), F6 (the shell's or forwarded by a frame; it also puts focus on the
+  band's first control), a tap of Alt on Windows and Linux (down and up within 500 ms with no other key; held Alt stays the app's),
+  the pointer within 6 px of the top edge (not over the corner tab), focus reaching the band, and "Show the top bar" in the
+  command bar. By itself: when the island has something to say (a request, an activity, a live microphone, Voice), when the layout
+  editor is on, when the lab goes off; no stepping aside while any of those holds, under a skin or the launcher strip, or where a
+  theme's frame draws its own chrome.
+- Reduced motion: the grip does not slide in and the band does not fade; it is a seam at once and back at once.
+- Missing: pages drawn natively by the Browser (its web views, outside the SDK frame) do not report reading, so a Browser pane counts
+  its own bar and Reader but not scrolling a page; the macOS tab covers about 80 by 40 px of the stage's corner when the sidebar is
+  hidden; the Alt tap is not offered on macOS (⌥ is Option there); no live announcement when the band steps aside or returns (the
+  band never leaves the tree, so a screen reader sees no change). Not yet looked at in a running desktop window on each platform.
+- Code: ui/shell/src/state/chromeOnDemandModel.ts (pace, runs, prefs), state/chromeOnDemand.ts (store, `wireChromeOnDemand` in
+  Frame), frame/ChromeSeam.tsx and frame/chromeOnDemand.css (seam, grip, tabs, ways back, `shell.busy`), frame/ChromeMenu.tsx (View
+  options rows), frame/chromeCommands.ts (palette), Frame.tsx (`data-chrome`), AppFrame.tsx (`shell.chrome` with `init`),
+  ViewActions.tsx; state/bridgeMsg.ts (`shell.busy`); sdk/types/shellKeys.ts (`ChromeAct`, `chromeActOfKey`), sdk/types/index.ts,
+  sdk/js/src/shellKeys.ts and mini.ts. Labs entry in state/labs.ts, signal in state/labSignals.ts, search words in
+  pages/settings/search.ts. Tests: state/chromeOnDemandModel.test.ts, frame/ChromeSeam.ui.test.ts, state/bridgeMsg.test.ts,
+  frame/bridgeTypes.test.ts, state/labs.ui.test.ts, sdk/js/test/shellKeys.test.ts.

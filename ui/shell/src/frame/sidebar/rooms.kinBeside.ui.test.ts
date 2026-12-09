@@ -200,8 +200,10 @@ describe("Show kin for this tab, in the palette", () => {
     expect(kinTarget()).toBeNull();
     expect(cmd("rooms.kin").available()).toBe(false);
     labKin.value = true;
-    setSidebarLayout("thread", "window");
+    setSidebarLayout("stacks", "window");
     expect(kinTarget()).toBeNull();
+    setSidebarLayout("thread", "window"); // the default Thread + Lens sidebar pulls threads too (thread.kin.ui.test.ts)
+    expect(kinTarget()).toBe(K("t1"));
     setSidebarLayout("rooms", "window");
     sidebarEntries.value = [tab("t9", { title: "Lunch menu", state: { active: true } })];
     expect(kinTarget()).toBeNull();

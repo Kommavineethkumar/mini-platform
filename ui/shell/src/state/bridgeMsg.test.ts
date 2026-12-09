@@ -18,6 +18,13 @@ describe("bridge message validation", () => {
     expect(ok({ mini: 1, type: "shell.glide", act: "open" })).toBeNull();
     expect(ok({ mini: 1, type: "shell.glide" })).toBeNull();
   });
+  it("accepts Chrome on demand's activity by its kind alone (labs.chromeond)", () => {
+    for (const act of ["type", "read", "f6", "alt"]) expect(ok({ mini: 1, type: "shell.busy", act })).toEqual({ type: "shell.busy", act });
+    // Anything else the frame sends along is dropped: the kind is all the shell keeps.
+    expect(ok({ mini: 1, type: "shell.busy", act: "type", key: "a", text: "secret" })).toEqual({ type: "shell.busy", act: "type" });
+    expect(ok({ mini: 1, type: "shell.busy", act: "click" })).toBeNull();
+    expect(ok({ mini: 1, type: "shell.busy" })).toBeNull();
+  });
   it("accepts only the frame we created", () => {
     expect(parseAppMessage(ev({ mini: 1, type: "hello" }, { source: {} }), win)).toBeNull();
     expect(parseAppMessage(ev({ mini: 1, type: "hello" }, { source: null }), null)).toBeNull();
