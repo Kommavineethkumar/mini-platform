@@ -54,10 +54,11 @@ export function FindInFiles({ initial = "", run, onQuery, onPick, onClose }: {
   useEffect(() => { document.getElementById(`fif-${i}`)?.scrollIntoView({ block: "nearest" }); }, [i, res]);
 
   const key = (e: KeyboardEvent) => {
+    if (e.isComposing || e.keyCode === 229) return;
     if (e.key === "Escape") { e.preventDefault(); onClose(); }
     else if (e.key === "ArrowDown") { e.preventDefault(); setI((x) => Math.min(targets.length - 1, x + 1)); }
     else if (e.key === "ArrowUp") { e.preventDefault(); setI((x) => Math.max(0, x - 1)); }
-    else if (e.key === "Enter" && (e.target as HTMLElement).tagName === "INPUT") { e.preventDefault(); const t = targets[i]; if (t) pick(t); }
+    else if (e.key === "Enter" && (e.target as HTMLElement).tagName === "INPUT") { e.preventDefault(); if (e.repeat) return; const t = targets[i]; if (t) pick(t); }
   };
 
   const short = q.trim().length < MIN_QUERY;

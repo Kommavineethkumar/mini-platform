@@ -36,3 +36,28 @@ it.each(["query", "case"] as const)("disables old Editor Find results immediatel
   await act(() => { enter(); });
   expect(pick).toHaveBeenCalledExactlyOnceWith({ path: "/fixture/new.txt", line: 1, column: 1 });
 });
+
+it("leaves composition keys alone and opens a result only on fresh Enter", async () => {
+  document.body.append(root);
+  const pick = vi.fn();
+  const close = vi.fn();
+  const run = vi.fn().mockResolvedValue(result("/fixture/current.txt"));
+  await act(() => { render(<FindInFiles initial="needle" run={run} onPick={pick} onClose={close} />, root); });
+  const input = root.querySelector<HTMLInputElement>("input")!;
+  await vi.waitFor(() => expect(root.querySelector('[role="option"]')?.textContent).toContain("current.txt"));
+  const key = (name: string, options: KeyboardEventInit = {}, keyCode?: number) => {
+    const e = new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true, ...options });
+    if (keyCode !== undefined) Object.defineProperty(e, "keyCode", { value: keyCode });
+    input.dispatchEvent(e);
+    return e;
+  };
+  for (const name of ["Escape", "Enter", "ArrowDown"]) {
+    expect(key(name, { isComposing: true }).defaultPrevented).toBe(false);
+  }
+  expect(key("Enter", {}, 229).defaultPrevented).toBe(false);
+  key("Enter", { repeat: true });
+  expect(close).not.toHaveBeenCalled();
+  expect(pick).not.toHaveBeenCalled();
+  expect(key("Enter").defaultPrevented).toBe(true);
+  expect(pick).toHaveBeenCalledExactlyOnceWith({ path: "/fixture/current.txt", line: 1, column: 1 });
+});
