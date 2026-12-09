@@ -1,5 +1,5 @@
 // The sessions of this workspace or project, and the form that starts a new one.
-import { useMemo, useState } from "preact/hooks";
+import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Banner, Button, CollabStatusPill, Empty, ErrorNote, Field, Icon, IconButton, Segmented, Spinner, type CollabRoomState } from "@mini/kit";
 import { KIND_ICON, KIND_LABEL, KINDS, LIMITS, listSessions, newSessionId, type Kind, type Listed, type Opening, type SessionInfo } from "./model";
 import { explain, ME, type Room } from "./rooms";
@@ -25,7 +25,13 @@ export interface HomeProps {
 export function Home({ room, state: rs, error, now, onOpen }: HomeProps) {
   const [title, setTitle] = useState("");
   const [kind, setKind] = useState<Kind>("brainstorm");
-  const [busy, setBusy] = useState(false);
+  const pending = useRef<{ room: Room<SessionInfo> }>();
+  const [startingRoom, setStartingRoom] = useState<Room<SessionInfo>>();
+  const busy = !!room && room === startingRoom;
+  useLayoutEffect(() => {
+    setStartingRoom(undefined);
+    return () => { pending.current = undefined; };
+  }, [room]);
   const [notice, setNotice] = useState<string | null>(null);
 
   const list = useMemo(() => listSessions(rs.entries, now), [rs.entries, now]);
@@ -35,18 +41,24 @@ export function Home({ room, state: rs, error, now, onOpen }: HomeProps) {
 
   const start = async () => {
     const named = title.trim();
-    if (!room || busy || named === "") return;
-    setBusy(true);
+    if (!room || room.status === "closed" || rs.readOnly || pending.current || named === "") return;
+    const request = { room };
+    pending.current = request;
+    setStartingRoom(room);
     setNotice(null);
     try {
       const session = newSessionId(Date.now(), Math.random());
       await room.update(session, { title: named, kind, by: room.scope.self ?? ME, at: Date.now() });
+      if (pending.current !== request) return;
       setTitle("");
       onOpen({ session, title: named, kind });
     } catch (e) {
-      setNotice(`The session could not be started: ${explain(e)}`);
+      if (pending.current === request) setNotice(`The session could not be started: ${explain(e)}`);
     } finally {
-      setBusy(false);
+      if (pending.current === request) {
+        pending.current = undefined;
+        setStartingRoom(undefined);
+      }
     }
   };
 

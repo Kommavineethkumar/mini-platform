@@ -55,16 +55,16 @@ it.skipIf(!process.env.MINI_SCHED_PORTAL)("preserves a teammate's series at the 
       async request<R>(method: string, route: string, body?: unknown): Promise<R> {
         const proxy = new URL(route, base.origin);
         expect(proxy.origin).toBe(base.origin);
-        expect([proxyPath, proxyPath + "/ops", proxyPath + "/presence"]).toContain(proxy.pathname);
+        expect([proxyPath, `${proxyPath}/ops`, `${proxyPath}/presence`]).toContain(proxy.pathname);
         const target = new URL(base.href.replace(/\/$/, "") + path + proxy.pathname.slice(proxyPath.length));
         if (proxy.searchParams.has("since")) target.searchParams.set("since", proxy.searchParams.get("since")!);
-        if (author && method === "POST" && proxy.pathname === proxyPath + "/ops") {
+        if (author && method === "POST" && proxy.pathname === `${proxyPath}/ops`) {
           authorOps.push(...(body as { ops: WireOp[] }).ops);
           reached();
           if (!privateAudience) await hold;
         }
         const res = await fetch(target, {
-          method, headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+          method, headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
           body: body === undefined ? undefined : JSON.stringify(body), redirect: "error", signal: AbortSignal.timeout(3000),
         });
         const value = await res.json();

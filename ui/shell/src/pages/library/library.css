@@ -52,3 +52,59 @@
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .app-set-flash { animation: none; background: color-mix(in srgb, var(--sys-accent) 14%, transparent); } }
 :root[data-motion="reduced"] .app-set-flash { animation: none; background: color-mix(in srgb, var(--sys-accent) 14%, transparent); }
 @media (forced-colors: active) { .app-set-flash { outline: 2px solid Highlight; } }
+
+/* Apps that grow (labs.grow, Garden.tsx): Installed as tiles sized by use. Size 3 spans two columns, size 4 two columns and two
+   rows; the dense flow fills the gaps. Fading greys the icon a little; wilting greys the whole tile and lets the icon droop. The
+   sentence on every tile says the same in words. */
+.grow-wrap { display: flex; flex-direction: column; gap: var(--sp-25); }
+.grow-note { display: flex; align-items: center; gap: var(--sp-25); font-size: var(--fs-sm); }
+.grow-note > span { flex: 1; }
+.grow-garden {
+  --grow-col: 160px; /* style-ok: the narrowest tile that keeps a name and a two-line sentence readable */
+  list-style: none; margin: 0; padding: 0;
+  display: grid; gap: var(--sp-25);
+  grid-template-columns: repeat(auto-fill, minmax(var(--grow-col), 1fr));
+  grid-auto-flow: row dense;
+}
+.grow-tile {
+  position: relative;
+  display: flex; flex-direction: column; gap: var(--sp-15);
+  padding: var(--sp-25);
+  border-radius: var(--r-lg);
+  background: var(--raised);
+  border: var(--bw) solid var(--line);
+  transition: background var(--dur-slow) var(--ease), border-color var(--dur-slow) var(--ease);
+}
+.grow-tile[data-size="3"] { grid-column: span 2; }
+.grow-tile[data-size="4"] { grid-column: span 2; grid-row: span 2; padding: var(--sp-35); }
+.grow-open {
+  display: flex; align-items: center; gap: var(--sp-25);
+  background: none; border: 0; padding: 0; margin: 0; color: var(--ink); font: inherit; text-align: start; cursor: pointer;
+}
+.grow-open::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+.grow-open:focus-visible { outline: none; }
+.grow-open:focus-visible::after { outline: var(--bw-strong) solid var(--accent); outline-offset: var(--bw-strong); }
+.grow-tile[data-size="1"] .grow-name { font-weight: var(--fw-medium); }
+.grow-tile[data-size="2"] .grow-name { font-weight: var(--fw-semibold); }
+.grow-tile[data-size="3"] .grow-name { font-weight: var(--fw-semibold); font-size: var(--fs-lead); }
+.grow-tile[data-size="4"] .grow-name { font-weight: var(--fw-bold); font-size: var(--fs-head); }
+.grow-icon { display: flex; flex: none; transform-origin: 50% 100%; transition: transform var(--dur-slow) var(--ease), filter var(--dur-slow) var(--ease), opacity var(--dur-slow) var(--ease); }
+.grow-why { margin: 0; font-size: var(--fs-meta); }
+.grow-pill { position: relative; align-self: flex-start; }
+.grow-tile[data-stage="fading"] .grow-icon { filter: grayscale(0.5); opacity: var(--op-strong); }
+.grow-tile[data-stage="wilted"] { background: transparent; border-style: dashed; }
+.grow-tile[data-stage="wilted"] .grow-icon { filter: grayscale(1); opacity: var(--op-soft); transform: rotate(-14deg) translateY(var(--sp-05)); }
+.grow-tile[data-stage="wilted"] .grow-name { color: var(--muted); }
+.grow-nudge {
+  position: relative; /* above the tile's stretched open button */
+  display: flex; flex-direction: column; gap: var(--sp-15);
+  padding: var(--sp-15) var(--sp-25);
+  border-radius: var(--r-md);
+  background: var(--sel);
+  font-size: var(--fs-sm); color: var(--ink);
+}
+.grow-nudge-acts { display: flex; gap: var(--sp-15); flex-wrap: wrap; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .grow-tile, :root:not([data-motion="full"]) .grow-icon { transition: none; } }
+:root[data-motion="reduced"] .grow-tile, :root[data-motion="reduced"] .grow-icon { transition: none; }
+@media (forced-colors: active) { .grow-tile[data-stage="wilted"] .grow-icon { filter: none; } .grow-nudge { border: var(--bw) solid CanvasText; } }
+.grow-view { display: flex; gap: var(--sp-1); align-self: flex-start; margin: 0; padding: 0; border: 0; min-width: 0; }

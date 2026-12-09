@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 
-const mocks = vi.hoisted(() => ({ setTitle: vi.fn(), status: { status: "idle", remainingSeconds: 0, progress: 0, todayCount: 2 } as Record<string, unknown>, context: { workspace: "local:one" }, listeners: new Map<string, (event: any) => void>(), drive: (_visible: boolean): void => {}, calls: [] as string[], inputs: [] as {name:string; input:unknown}[], digests: [] as object[], presets: [{ title:"Deep work", minutes:50 }], delayed: undefined as Promise<Record<string, unknown>> | undefined, refusals: new Map<string, Error>(), starting: undefined as Promise<unknown> | undefined, savingPreset: undefined as Promise<unknown> | undefined }));
+const mocks = vi.hoisted(() => ({ setTitle: vi.fn(), status: { status: "idle", remainingSeconds: 0, progress: 0, todayCount: 2 } as Record<string, unknown>, context: { workspace: "local:one" }, listeners: new Map<string, (event: any) => void>(), drive: (_visible: boolean): void => {}, calls: [] as string[], inputs: [] as {name:string; input:unknown}[], digests: [] as object[], presets: [{ title:"Deep work", minutes:50 }], delayed: undefined as Promise<Record<string, unknown>> | undefined, refusals: new Map<string, Error>(), starting: undefined as Promise<unknown> | undefined, controlling: new Map<string, Promise<unknown>>(), savingPreset: undefined as Promise<unknown> | undefined }));
 vi.mock("@mini/sdk", async (orig) => {
   // The real `activeInterval` on a mini whose shell is this test: `emit("visibility", v)` reaches it as a shell message.
   const { createMini } = await orig<typeof import("@mini/sdk")>();
@@ -29,7 +29,7 @@ vi.mock("@mini/sdk", async (orig) => {
     context: mocks.context,
     on: (name: string, fn: (event: any) => void) => { mocks.listeners.set(name, fn); return () => mocks.listeners.delete(name); },
     ui: { setTitle: mocks.setTitle, openView: vi.fn() },
-    call: async (name: string, input: unknown) => { mocks.calls.push(name); mocks.inputs.push({name, input}); const refusal = mocks.refusals.get(name); if (refusal) throw refusal; if (name === "focus.presets.save.v1" && mocks.savingPreset) return mocks.savingPreset; if (name === "focus.session.start.v1" && mocks.starting) return mocks.starting; if (name === "focus.session.status.v1" && mocks.delayed) { const result = mocks.delayed; mocks.delayed = undefined; return result; } return name === "focus.presets.list.v1" ? { presets: mocks.presets } : name === "focus.digest.list.v1" ? { digests: mocks.digests } : mocks.status; },
+    call: async (name: string, input: unknown) => { mocks.calls.push(name); mocks.inputs.push({name, input}); const refusal = mocks.refusals.get(name); if (refusal) throw refusal; const controlling = mocks.controlling.get(name); if (controlling) return controlling; if (name === "focus.presets.save.v1" && mocks.savingPreset) return mocks.savingPreset; if (name === "focus.session.start.v1" && mocks.starting) return mocks.starting; if (name === "focus.session.status.v1" && mocks.delayed) { const result = mocks.delayed; mocks.delayed = undefined; return result; } return name === "focus.presets.list.v1" ? { presets: mocks.presets } : name === "focus.digest.list.v1" ? { digests: mocks.digests } : mocks.status; },
   } };
 });
 import { App, focusTitle } from "../src/App";
@@ -39,7 +39,7 @@ const realParent = Object.getOwnPropertyDescriptor(window, "parent");
 const hostInShell = (on: boolean) => Object.defineProperty(window, "parent", { configurable: true, get: () => (on ? ({} as Window) : window) });
 async function mount() { await act(async () => { render(<App />, host); }); for (let i = 0; i < 3; i++) await act(async () => { await Promise.resolve(); }); }
 
-afterEach(() => { render(null, host); mocks.drive(true); vi.useRealTimers(); mocks.calls = []; mocks.inputs = []; mocks.digests = []; mocks.presets = [{ title:"Deep work", minutes:50 }]; mocks.delayed = undefined; mocks.starting = undefined; mocks.savingPreset = undefined; mocks.refusals.clear(); mocks.context.workspace = "local:one"; mocks.status = { status: "idle", remainingSeconds: 0, progress: 0, todayCount: 2 }; vi.clearAllMocks(); if (realParent) Object.defineProperty(window, "parent", realParent); else hostInShell(false); });
+afterEach(() => { render(null, host); mocks.drive(true); vi.useRealTimers(); mocks.calls = []; mocks.inputs = []; mocks.digests = []; mocks.presets = [{ title:"Deep work", minutes:50 }]; mocks.delayed = undefined; mocks.starting = undefined; mocks.savingPreset = undefined; mocks.refusals.clear(); mocks.controlling.clear(); mocks.context.workspace = "local:one"; mocks.status = { status: "idle", remainingSeconds: 0, progress: 0, todayCount: 2 }; vi.clearAllMocks(); if (realParent) Object.defineProperty(window, "parent", realParent); else hostInShell(false); });
 
 describe("Focus chrome", () => {
   it("standalone keeps the Focus masthead", async () => {
@@ -420,4 +420,27 @@ it.each([false, true])("uses the deliberate preset choice after a held save (new
   expect(mocks.inputs.filter(call => call.name === "focus.session.start.v1")).toEqual([
     expect.objectContaining({ input: expect.objectContaining({ minutes: chosen }) }),
   ]);
+});
+it.each(["Pause", "Finish early"] as const)("sends only the first Focus timer action: %s", async first => {
+  const startedAt = new Date().toISOString(), endsAt = new Date(Date.now() + 600000).toISOString();
+  mocks.status = { status: "active", remainingSeconds: 600, progress: 0.2, todayCount: 0,
+    session: { title: "Test block", status: "active", startedAt, endsAt } };
+  const method = first === "Pause" ? "focus.session.pause.v1" : "focus.session.complete.v1";
+  let refuse!: (error: Error) => void;
+  const held = new Promise((_resolve, reject) => { refuse = reject; });
+  mocks.controlling.set(method, held);
+  await mount();
+  const button = (label: string) => [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === label)!;
+  const actions = () => mocks.inputs.filter(x => /^focus\.session\.(pause|complete|cancel)\.v1$/.test(x.name));
+  try {
+    await act(() => { button(first).click(); button(first).click(); button("Cancel").click(); });
+    expect(actions().map(x => x.name)).toEqual([method]);
+    expect(button("Cancel").disabled).toBe(true);
+  } finally {
+    await act(async () => { refuse(new Error("Fixture refused the action.")); await held.catch(() => {}); });
+  }
+  expect(host.querySelector('[role="alert"]')?.textContent).toBe("Fixture refused the action.");
+  expect(button("Cancel").disabled).toBe(false);
+  await act(() => { button("Cancel").click(); });
+  expect(actions().map(x => x.name)).toEqual([method, "focus.session.cancel.v1"]);
 });

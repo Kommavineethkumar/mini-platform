@@ -988,3 +988,141 @@ sentence and keeps every number one press away.
   (pure model), state/sayItStore.ts (runtime, followed through state/islandWire.ts), frame/SayItBar.tsx + sayIt.css,
   frame/sayItRun.ts (real catalog and steps, wired in Frame.tsx), frame/sayItCommands.ts, the microphone in frame/Palette.tsx.
   Tests: apps/voice/test/sayit.test.ts, state/sayIt.test.ts, frame/sayIt.ui.test.ts, state/labs.ui.test.ts.
+
+## Apps that grow (`portal.html`, "Apps that grow"; CRITIQUE row 2/2/4)
+- Switch: Settings › Labs › Apps that grow (`labs.grow`), off by default. Core, because it lives in the shell's Library and sidebar.
+  With it off nothing is noted and Library › Installed is the usual table.
+- What Mini notes, on this device only (localStorage `mini.grow`): per app id, day buckets of opens and focused seconds for the
+  last 30 days, when it was last used, when Mini first saw it installed, and a "Not now" until. No titles, pages or content. Opens
+  come from the same `recordOpen` the host already counts (AK10), through `openTaps`; focus time is credited every 15 s to the app
+  whose view has focus while Mini's window is in front (at most 60 s a tick, so sleep never counts). Nothing is noted while Mini is
+  locked or when Settings › Privacy › "Suggest widgets from how I use Mini" (the host's own usage counting) is off. Nothing is sent anywhere: not to the host beyond what it already counted, and not to the
+  Portal (the hub's admin org-wide view is out of scope and not built).
+- Library › Installed gets Garden | List (Garden first, the choice remembered). Each app is a tile whose size (Small, Medium,
+  Large, Very large) follows opens plus focused minutes (5 minutes count as an open) over 30 days; the host's own 7-day counters
+  are used when they say more. Unused for 2 weeks a tile fades (icon half grey); for 6 weeks it wilts (grey, dashed, the icon
+  droops). Every tile carries one sentence saying why, which is also the tile button's description ("Medium because you opened it
+  5 times and used it for about 20 minutes in the last 30 days.", "Small and wilted because you haven't opened it in 7 weeks.").
+  Apps with no window to open neither grow nor wilt, and say so. Updates never reset growth; a fresh install (or a return after a
+  removal) keeps its size but starts its idle clock; turning the lab off and on later never counts the gap as unused. Start over
+  deletes the record.
+- A wilted app (not required by the organisation, not a developer copy) shows "You haven't opened this in N weeks. Remove it?" with
+  Remove… and Not now (quiet for six weeks, or until the app is used). Remove… opens the app's settings and its usual Uninstall
+  confirmation (`askUninstall` in AppSettings.tsx); only the person's confirm there uninstalls, with Keep my data / Delete my data
+  as always. Nothing is removed, turned off or hidden on its own.
+- Sidebar: each app button carries a tiny mark under it, one to four steps wide, greyed when wilted, and its tooltip says the tile's
+  sentence; the accessible name stays the app's name.
+- Reduced motion (system or `data-motion="reduced"`): no transitions on size or wilting. Forced colours: no grey filter, the nudge
+  gets a border.
+- Missing: the hub's org-wide admin view (needs an aggregate endpoint and is deliberately not built); the hub's "weeks from now"
+  demo slider; growth from widget use (an app used only through widgets stays the size its opens give it). Not yet looked at in a
+  running Mini (only in happy-dom).
+- Code: ui/shell/src/state/grow.ts (model), state/growStore.ts (recorder, wired in frame/Frame.tsx), pages/library/Garden.tsx,
+  pages/library/index.tsx (Garden | List), pages/library/AppSettings.tsx (`askUninstall`), library.css, frame/Sidebar.tsx +
+  sidebar.css (size mark). Tests: state/grow.test.ts, state/growStore.test.ts, pages/tests/library.grow.ui.test.ts,
+  frame/sidebarGrow.ui.test.ts, state/labs.ui.test.ts.
+
+## The org at a glance (`portal.html#floor`; CRITIQUE row 3/2/2: Gather.town, Teams Org Insights, Datadog service map)
+
+Labs id `floor`, the Portal app's own setting `labsFloor`, off by default (it reads only existing Portal routes, but has not been
+looked at against a real portal with a few hundred people yet).
+
+- Where: for admins and approvers, Portal › Overview opens on the plan, with Floor plan / List / Numbers in the header; Numbers is
+  the Overview as it was. Everyone else (members, developers, guests), who cannot open Overview, gets "<Org> at a glance" on
+  Home with Floor plan / List. The chosen view is kept while the app is open. Off, nothing changes and none of its calls are made.
+- The plan (apps/portal/src/floor.ts, pure): teams (workspaces) are rooms; people stand in the rooms of the teams they are in
+  (a lead has a ring, you have a dashed outline; someone in two teams stands in both); team bots are small figures drawn with
+  their own BotAvatar face, and the Run desk's shared runs that are in flight or waiting are figures in the working or
+  needs-you state; shared compute pools and the AI Gateway are fixtures along the wall. Live state: a square count on a person
+  with agent requests waiting, a room's "N waiting" / "N running" pills and border, a room over (or near) its AI Gateway budget
+  with a bar and an "Over budget" pill, compute jobs per team, a fixture that needs a look (no runner online, draining, month
+  over budget). Rooms that need a look come first; what belongs to no team stands in a "Not in a team" lobby, last.
+- A sentence leads ("3 teams, 14 people, 4 agents. Design is over budget; 2 requests waiting in Design and Platform; 1 agent
+  run going."), announced politely when it changes. List says every room, person, agent and fixture in words, each opening
+  where the plan does. Every figure is a button whose label is its sentence plus where it opens.
+- Pressing: a room opens Workspaces on that team; a person opens People, or Approvals on their request (approvers), or My
+  requests (your own); a bot opens Team bots; a run the Run desk; a pool Shared compute; the gateway AI Gateway. No new action:
+  nothing here allows, denies, pauses, invites or edits.
+- Data and roles: only the calls the Portal's own sections already make, each only where the role may make it, and the model
+  filters again: every workspace for those who may open Workspaces & projects, otherwise the viewer's own; the people directory
+  except for guests (as People); pending agent requests, everyone's for those who may open Approvals and otherwise only the
+  viewer's own; team bots; the Run desk's list (already scoped by the server); compute pools except for guests; the AI Gateway
+  (and so budgets) only for those who may open it. Anything in a team the viewer cannot see is left off, not put in the lobby.
+  A part that fails to load is left off; only the teams are required. Nothing new is collected or sent.
+- Motion: running agents use BotAvatar's own ring, which stops under reduced motion; a waiting count pops once, only when
+  motion is welcome, and not under Mini's reduced motion setting. Forced colours draw rooms and fixtures with system borders.
+- Not built: the hub's draft-rule tray and dropping a rule on a team to dry-run it against the past (that needs Dry-run the past's
+  team-scoped evaluator and is an action, so it stays out of this read-only build); keeping the same selection across the plan and
+  a table (Overview has no table of teams to share a selection with); counts-only dots for dry-run results. Not yet looked at in
+  a running Mini (happy-dom tests only), so a very large org (many rooms, 24+ people per room, "+N more, in the list") needs a look.
+- Code: apps/portal/src/floor.ts (model), sections/Floor.tsx (data hook, plan, list, Home section), sections/floor.css,
+  sections/Overview.tsx and sections/Home.tsx; manifest setting in apps/portal/manifest.json; Labs entry in
+  ui/shell/src/state/labs.ts (`PORTAL_APP`), search words in pages/settings/search.ts. Tests: apps/portal/src/floor.test.ts,
+  floor-ui.test.tsx, ui/shell/src/state/labs.ui.test.ts.
+
+## Recipes by doing (`agent.html#recipes-by-doing`; CRITIQUE row 2/4/2)
+- Switch: Settings › Labs › Recipes by doing (`labs.recdo`), off by default. Core, not the Recipes app's own Labs setting, because
+  the recording happens in the shell (the command bar, the desk, the top bar); it needs the Recipes app, which it saves to.
+- "Record a recipe" in the command bar starts a recording. It is offered only in the main window, with Recipes installed and the
+  classic top bar on screen, because the recording pill lives in the top bar, which no page ever covers: "Recording a recipe · N so
+  far", a red pill with a dot and the word Recording (not colour or motion alone), Stop, and a cross that throws it away. A frame
+  style, full skin or the launcher strip hides that bar, so Record is not offered there, and a recording on when the bar goes is
+  stopped (as is one on when Mini locks; turning the lab off throws it away).
+- What is recorded, only between Record and Stop and only in memory: app actions the person runs from the command bar (the window's
+  bar and the standalone bar), with what they typed, and only if the host ran them or queued them for approval; pages opened in
+  Browser (address bar, link, sidebar), one step per pane with redirects merged; panes and apps opened. That is the honest subset:
+  the host's activity rows carry no inputs, so actions done inside an app's own screen are not seen, and shell commands are not
+  recorded. Never recorded: a private tab or view, Mini's own pages, Recipes' own actions, any field that is or looks like a
+  password, card number (by name, schema hints or a Luhn check), security code or one-time code (the whole step is left out and the
+  draft says so), an address's sign-in part or token-like query values. Nothing is sent and nothing runs during or after recording.
+- Stop shows "Here is what Mini understood": one card per thing done, in order. Highlighted values are chips; pressed it is an input
+  (`{name}`, asked at each run with the recorded value as default), not pressed it is fixed. A card can be taken out. Opening a pane
+  shows as a dashed "not a step" card, because a recipe cannot open panes yet. External or deleting steps say they need Full mode.
+- Generalising is local rules in state/recdo.ts, no model: a value used in more than one place, or one that looks like an address,
+  date, amount or email, or that was typed into a title, query, name or similar field, starts as an input; a choice from a fixed
+  list and everything else starts fixed. A value found inside a longer one (a vendor in a note's title) is linked so one input fills
+  both; a capitalised word or number repeated across steps becomes a "Repeated value". Recipes' own limits apply (10 steps, 8
+  inputs), and the draft says what it left out.
+- Save sends the ordinary recipe to Recipes' own `recipes.save.v1` through the host's action path (rules and approvals apply): a new
+  id each time, Ask mode, recorded on that date. Nothing runs; it runs later from Recipes through `recipes.run.v1`, unchanged, where
+  Ask mode skips steps that send out or delete unless the person sets the recipe to Full.
+- Missing: actions done inside an app's own screen (needs the activity stream to carry inputs, or apps to publish such events);
+  shell commands and pane opens as steps (Recipes has no step kind for them); recording in pop-out windows, under frame styles and
+  in full skin (needs a pill those surfaces carry); a model pass for naming and generalising; a ring on the pane being recorded.
+  Not yet looked at in a running Mini.
+- Code: ui/shell/src/state/recdo.ts (pure model), state/recdoStore.ts (recording, desk watching, save, wiring in Frame.tsx),
+  frame/Recdo.tsx + recdo.css (pill in TopBand.tsx, review mounted in FrameOverlays.tsx), frame/recdoCommands.ts, the hooks in
+  frame/Palette.tsx and frame/commands.ts. Tests: state/recdo.test.ts, frame/recdo.ui.test.ts, state/labs.ui.test.ts,
+  apps/recipes/test/recorded-by-doing.test.ts (a recorded recipe saved and run through the real worker).
+
+## From sentence to app (`portal.html#sentence`; CRITIQUE row 2/4/3: Replit Agent, Lovable, GPT builder, Shortcuts "describe")
+
+- Switch: Settings › Labs › From sentence to app (`sentenceapp`), off by default. It lives entirely in Builder, so the switch is
+  Builder's own setting `labsSentenceApp` (like Set up by talking and First look); without Builder installed it stays off.
+- Open it with "From a sentence" beside Builder's "Describe what to build" bar. One sentence (or one of the hub's three examples:
+  Timer, Snippets, Standup bot) and Form it. The app is made exactly the way "Draft with Agent" makes it: Builder's own reading
+  (`planFromPrompt`), or, when Agent is installed, the same read-only dry-run `agent.ask.v1` question (`agentPrompt`) checked field
+  by field (`parseAgentPlan`), then `applyPlan`. No new call, no new provider, nothing generated beyond Builder's blueprints.
+- "What I heard" shows the sentence again with each phrase that made something marked. On the right, "Your app" lists the app part
+  by part as it forms (What you see: top bar alert, its page, Dashboard widget, palette action, schedule, agent skill, bot pack;
+  What it does: its actions; What it can touch: each capability in the install review's own words), with the real running preview
+  under it. Hover or focus a phrase and the parts it made light; hover or focus a part and the words that made it light. A part no
+  word asked for is marked "with <blueprint>". Phrases Builder could not make ("posts one summary", "asks everyone", "at 09:30"
+  on a blueprint with no schedule) are struck through and listed under "What Builder could not make", each with a plain reason.
+  The word-to-part reading is local rules over the made draft (core/sentenceApp.ts `readSentence`), the same for any blueprint
+  choice, so it also explains an agent-made plan.
+- Publish… is one review sheet: what it can touch (the install review's sentences and the app's reasons, marking what Mini grants
+  without a prompt) and who gets it. Only the options Builder really has are live: Just me (the default), which on Submit writes
+  the app's folder to `exports/<slug>/` in the workspace with Ship's own writer (core/exportFolder.ts, now shared with Ship; it stops
+  and asks before writing over an existing app folder) or saves a .zip when files are not available, then opens the app in
+  Builder (the previous project stays saved under its own blueprint). My project, A workspace and Whole org are shown but off,
+  each saying who publishes and approves there (Workshop and a project maintainer; Library › Publish and a workspace or org admin).
+  Nothing is written, opened, installed or sent before Submit, and nothing leaves the device.
+- Missing: lighting parts inside the running preview itself (it is a sandboxed frame, so the part list beside it lights instead);
+  submitting to the project's Workshop from the sheet (the Workshop needs a visual project and a fixture run, which a sentence app
+  does not have yet); publishing to a workspace or the organisation from Builder; adding a capability a phrase asks for but the
+  blueprint lacks (Builder only says so). Not yet looked at in a running Mini.
+- Code: apps/builder/src/core/sentenceApp.ts (forming, parts, reading, sheet options), core/exportFolder.ts, ui/SentenceApp.tsx,
+  App.tsx (switch and mode), styles.css (`.sa*`), manifest.json (`labsSentenceApp`); `SIGNALS` exported from core/scaffold.ts so the
+  words that chose the blueprint light its page. Shell: state/labs.ts, pages/settings/search.ts. Tests: apps/builder/test/
+  sentenceApp.test.ts, sentenceApp.ui.test.tsx, ui/shell/src/state/labs.ui.test.ts.

@@ -87,3 +87,9 @@ export const labDeskHour = signal(false);
 
 /** Say it, see it (labs.sayit): a spoken command shows in the command bar as the action Mini understood, editable, and waits for a yes. */
 export const labSayIt = signal(false);
+
+/** Apps that grow (labs.grow): Library › Installed tiles grow with use and wilt when unused, each saying why; removal only on a press. */
+export const labGrow = signal(false);
+
+/** Recipes by doing (labs.recdo): Record, do a task once in Mini, Stop, and get a draft recipe of step cards to correct and save. */
+export const labRecdo = signal(false);
