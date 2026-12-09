@@ -27,7 +27,10 @@ export function DownloadLanding() {
     return () => clearTimeout(t);
   }, [on, oldest, held, cards.length]);
 
-  if (!on || (!cards.length && !open)) return null;
+  // When the strip goes away under the pointer or focus, no leave or blur event comes: the next landing must still settle.
+  const drawn = on && (cards.length > 0 || open);
+  useEffect(() => { if (!drawn) setHeld(false); }, [drawn]);
+  if (!drawn) return null;
   const rest = open ? onShelf.filter((d) => !cards.some((c) => c.id === d.id)) : [];
   const count = onShelf.length;
   return (

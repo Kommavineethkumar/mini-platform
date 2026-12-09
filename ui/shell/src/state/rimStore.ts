@@ -5,7 +5,7 @@ import { computed, signal } from "@preact/signals";
 import { columnSlots, dockOf, type ViewItem } from "./layout";
 import { labRim } from "./labSignals";
 import { lockedNow, presenting } from "./audience";
-import { glanceAudience } from "./glanceSafeStore";
+import { glanceAudience, screenShared } from "./glanceSafeStore";
 import { activityState } from "./islandActivities";
 import { focusedId, islands, layout, pendingRequests } from "./store";
 import { toolbarStates } from "./toolbar";
@@ -36,7 +36,9 @@ export function shownPanes(): RimPane[] {
 /** How the light shows now, or null when it is out (the lab off, Mini locked, Presenting, sharing, away, Voice on the whole stage). */
 export const rimStrength = computed<RimStrength | null>(() => {
   if (!labRim.value) return null;
-  return rimFor({ locked: lockedNow.value, presenting: presenting.value, audience: glanceAudience.value, stage: takeover.value === "stage" }, rimPrefs.value.strength);
+  // The desktop's word that the screen is shared counts whether or not Glance-safe is on (its audience is "you" with that lab off).
+  const audience = screenShared.value ? "sharing" : glanceAudience.value;
+  return rimFor({ locked: lockedNow.value, presenting: presenting.value, audience, stage: takeover.value === "stage" }, rimPrefs.value.strength);
 });
 
 /** The light for each view on screen, by view id. Empty while the light is out. */

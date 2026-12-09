@@ -161,7 +161,7 @@ describe("the desk", () => {
   });
 
   it("shows the room on screen's pictures, another room's with its age, and none while Presenting", async () => {
-    deskPictures.value = { [pictureKey(ids.read, "c0")]: { src: "data:image/png;base64,AAAA", at: Date.now() }, [pictureKey(ids.write, "c1")]: { src: "data:image/png;base64,BBBB", at: Date.now() - 5 * 60_000 } };
+    deskPictures.value = { [pictureKey(ids.read, "c0")]: { src: "data:image/png;base64,AAAA", at: Date.now(), of: "browser/main" }, [pictureKey(ids.write, "c1")]: { src: "data:image/png;base64,BBBB", at: Date.now() - 5 * 60_000, of: "notes/main" } };
     act(() => { openDesk(); });
     mount();
     expect(card("Read").querySelector("img")?.getAttribute("src")).toBe("data:image/png;base64,AAAA");

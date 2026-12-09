@@ -595,6 +595,9 @@ export function leashRefusal(e: unknown): { text: string; reload: boolean } | un
   if (reason === "no_proposal") return { text: "This proposal is no longer open. Nothing changed.", reload: true };
   if (reason === "surface_not_allowed") return { text: "Answer this in Mini's main window or in Settings.", reload: false };
   if (reason === "not_a_leash_line") return { text: "This line can't be widened.", reload: true };
+  // The line itself is gone (struck or deleted since the card was drawn): the host answers a plain 404 with no reason.
+  const gone = (e as { status?: unknown; code?: unknown } | null);
+  if (gone?.status === 404 || gone?.code === "not_found") return { text: "This line is no longer in the ledger. Nothing changed.", reload: true };
   return undefined;
 }
 

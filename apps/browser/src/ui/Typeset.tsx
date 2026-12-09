@@ -124,6 +124,8 @@ export function TypesetView({ article, prefs, page, gathered, onOpenPage, pageZo
   // Pinch to shorten: a new article starts in full; your highlights stay word for word in the short version.
   const [level, setLevel] = useState<ZoomLevel>("full");
   useEffect(() => setLevel("full"), [article.url]);
+  // Pinch to shorten switched off: back to the article as written, so turning it on again does not start shortened.
+  useEffect(() => { if (!zoom) setLevel("full"); }, [!!zoom]);
   const plain = useMemo(() => (zoom ? article.blocks.map((b) => b.text).join("\n\n") : ""), [article.blocks, !!zoom]);
   const keep = useMemo(() => items.flatMap((h) => h.parts.map((p) => p.text)), [items]);
   const justify = prefs.justify !== false && canJustify(article.lang);
@@ -217,7 +219,7 @@ export function TypesetView({ article, prefs, page, gathered, onOpenPage, pageZo
           {zoom && <div class="ts-zoom"><ZoomControl level={level} onLevel={setLevel} label="Article length" /></div>}
           {zoom ? (
             <ZoomRegion level={level} onLevel={setLevel} condenser={zoom.condenser} label="Article" target={scroller}>
-              <Condensed text={plain} kind="article" keep={keep} locked={zoom.private} lockedNote="This is a private tab. Shorten it with your model anyway?">{body}</Condensed>
+              <Condensed key={article.url} text={plain} kind="article" keep={keep} locked={zoom.private} lockedNote="This is a private tab. Shorten it with your model anyway?">{body}</Condensed>
             </ZoomRegion>
           ) : body}
         </div>

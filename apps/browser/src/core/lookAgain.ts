@@ -616,6 +616,12 @@ export interface SnapshotStore {
   forgetSite(host: string): Promise<number>;
   /** "Forget what Mini saw": delete every snapshot. Can't be undone. */
   forgetAll(): Promise<void>;
+  /**
+   * Delete what is older than 30 days from storage (whole pages not seen for 30 days, an older version of a page that is still
+   * kept), including pages the index lost. Reads already hide such text; this is what removes it from the device, for a device
+   * that was not opened (or browsed) for a while. Answers how many pages went.
+   */
+  expireStored(): Promise<number>;
 }
 
 export function createSnapshotStore(opts: { kv: SnapshotKv; enabled: () => boolean; now?: () => number; limits?: Partial<Limits>; never?: () => readonly string[] }): SnapshotStore {
@@ -705,6 +711,24 @@ export function createSnapshotStore(opts: { kv: SnapshotKv; enabled: () => boole
       const ks = new Set(gone.map((key) => key.slice(pagePrefix.length)));
       if (ks.size) await mutateIndex((rows) => rows.filter((r) => !ks.has(r.k)));
       return gone.length;
+    }),
+    expireStored: () => serial(async () => {
+      const t = now();
+      const pagePrefix = LOOK_KV.page("");
+      const gone: string[] = [];
+      for (const key of await kv.list(pagePrefix)) {
+        const s = readSnapshot(await kv.get<unknown>(key));
+        const kept = expire(s, t, limits.keepMs);
+        if (!kept) gone.push(key);
+        else if (s && kept !== s) await kv.set(key, kept);
+      }
+      await removeKeys(gone);
+      const ks = new Set(gone.map((key) => key.slice(pagePrefix.length)));
+      let over: string[] = [];
+      if (!gone.length && (await kv.get<unknown>(LOOK_KV.index)) === undefined) return 0;
+      await mutateIndex((rows) => { const r = pruneIndex(rows.filter((row) => !ks.has(row.k)), t, limits); over = r.drop; return r.keep; });
+      await removeKeys(over.map(LOOK_KV.page));
+      return gone.length + over.length;
     }),
     forgetAll: () => serial(async () => {
       // Every key under the prefix, not only the indexed ones: a page whose index write failed is gone too.

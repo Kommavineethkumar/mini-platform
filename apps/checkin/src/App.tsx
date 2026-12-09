@@ -26,7 +26,14 @@ export function App() {
   const [ctx, setCtx] = useState<Context>(mini.context as Context);
   const activeContext = useRef(ctx);
   const [mode, setMode] = useState<"checkins" | "gates" | "check">("checkins");
-  const [form, setForm] = useState<Draft>(empty), [health, setHealth] = useState<Health>("on_track"), [share, setShare] = useState(false);
+  const [form, paintForm] = useState<Draft>(empty), [health, paintHealth] = useState<Health>("on_track"), [share, paintShare] = useState(false);
+  const currentForm = useRef(form), currentHealth = useRef(health), currentShare = useRef(share);
+  const setForm = (next: Draft | ((current: Draft) => Draft)) => {
+    currentForm.current = typeof next === "function" ? next(currentForm.current) : next;
+    paintForm(currentForm.current);
+  };
+  const setHealth = (next: Health) => { currentHealth.current = next; paintHealth(next); };
+  const setShare = (next: boolean) => { currentShare.current = next; paintShare(next); };
   const [feed, setFeed] = useState<Update[] | null>(null), [list, setList] = useState<Milestone[]>([]), [selected, setSelected] = useState("");
   const [tasks, setTasks] = useState<Task[]>([]), [doneColumn, setDoneColumn] = useState("done"), [checklist, setChecklist] = useState<Signoff[]>([]);
   const [loadingSigns, setLoadingSigns] = useState(false);
@@ -303,8 +310,10 @@ export function App() {
         </>}
       </div>}
       <Button kind="primary" disabled={busy || !!heldCheckin} onClick={() => {
-        if (posting.current) return;
+        if (posting.current || activeContext.current !== ctx) return;
         posting.current = true;
+        const submitted = { ...currentForm.current, health: currentHealth.current };
+        const shareSnapshot = currentShare.current;
         const revision = draftRevision.current, scope = contextRevision.current;
         const isCurrent = () => scope === contextRevision.current;
         void run(async () => {
@@ -313,7 +322,7 @@ export function App() {
             if (!isCurrent()) return;
             let u: Update;
             if (!identity) {
-              u = await post(client, ctx, { ...form, health });
+              u = await post(client, ctx, submitted);
             } else {
               const journal = checkinJournal(mini.kv, identity);
               const held = await journal.read();
@@ -323,11 +332,11 @@ export function App() {
               const capability = await probeReceipt(client, identity, operation);
               if (!isCurrent()) return;
               if (capability.state === "unsupported") {
-                try { u = await post(client, ctx, { ...form, health }); }
+                try { u = await post(client, ctx, submitted); }
                 catch (e) { throw new Error(`Could not confirm the check-in. Review recent posts before trying again. ${explain(e)}`); }
               } else {
                 if (capability.state !== "not_recorded") throw new Error("Portal has already seen this check-in operation.");
-                const payload = { body: markdown(form), health };
+                const payload = { body: markdown(submitted), health: submitted.health };
                 const saved = await journal.hold(operation, payload);
                 if (!isCurrent()) return;
                 if (!saved) {
@@ -348,7 +357,7 @@ export function App() {
               setFeed(f => f?.some(x => x.id === u.id) ? f : [u, ...(f ?? [])]);
               if (revision === draftRevision.current) setForm(empty);
             }
-            if (share && isCurrent()) {
+            if (shareSnapshot && isCurrent()) {
               try { await snapshot(client, ctx, "note", "Project check-in", "Health: " + healthLabel(u.health) + "\n\n" + u.body); }
               catch (e) { throw new Error(`Check-in posted, but the snapshot was not shared. ${explain(e)}`); }
             }

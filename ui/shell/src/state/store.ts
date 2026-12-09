@@ -406,11 +406,23 @@ function followAttention(): void {
   if (on && attention.since == null) attention.since = now;
   else if (!on && attention.since != null) { attention.total += now - attention.since; attention.since = null; }
 }
+// Only the Tide lab reads the clock, so its listeners exist only while the lab is on; turning it off banks the time and
+// removes them, leaving plain toasts with nothing listening.
 if (typeof window !== "undefined" && typeof document !== "undefined") {
-  followAttention();
-  window.addEventListener("focus", followAttention);
-  window.addEventListener("blur", followAttention);
-  document.addEventListener("visibilitychange", followAttention);
+  effect(() => {
+    if (!labTide.value) return;
+    followAttention();
+    window.addEventListener("focus", followAttention);
+    window.addEventListener("blur", followAttention);
+    document.addEventListener("visibilitychange", followAttention);
+    return () => {
+      window.removeEventListener("focus", followAttention);
+      window.removeEventListener("blur", followAttention);
+      document.removeEventListener("visibilitychange", followAttention);
+      const now = Date.now();
+      if (attention.since != null) { attention.total += now - attention.since; attention.since = null; }
+    };
+  });
 }
 
 /** `ttl`: how long it stays up. With the Tide lab on, the kit's toast stack times it (pausing on hover and focus, and
@@ -475,6 +487,7 @@ export function toast(text: string, o: { action?: string; onAction?: () => void;
   raisedAttention.set(id, attentionMs());
   // Its action's own window starts now (the tide line offers what is left of it if the toast is missed).
   if (o.action && o.onAction) actionWindows.set(id, actionWindow(item, item.at!));
+  for (const old of toasts.value.slice(0, -3)) { raisedAttention.delete(old.id); actionWindows.delete(old.id); }
   toasts.value = [...toasts.value.slice(-3), item];
   // Under Tide the toast stack dismisses it (frame/Overlays.tsx); this timer only checks again, so a toast that is
   // still up when the lab is turned off goes within one more ttl.
