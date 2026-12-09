@@ -6,8 +6,9 @@ import { Button, ErrorNote, Field, textPx } from "@mini/kit";
 import { api } from "../../api/client";
 import { eventTaps } from "../../state/store";
 import { useAction, useLoad } from "../common/hooks";
+import { ConfirmDialog } from "../common/ui";
 import { Setting, SettingGroup } from "./SettingsUi";
-import { byAgent, docText, issuerProblem, liveGrants, nextStep, type AgentIdsStatus } from "./agentIdsModel";
+import { byAgent, docText, issuerProblem, keyLine, liveGrants, nextStep, rotateConfirmText, rotationUntil, type AgentIdsStatus } from "./agentIdsModel";
 import "./agentIds.css";
 
 export function AgentIds({ wagServers, toast }: { wagServers: number; toast: (msg: string) => void }) {
@@ -15,6 +16,8 @@ export function AgentIds({ wagServers, toast }: { wagServers: number; toast: (ms
   const act = useAction();
   const [draft, setDraft] = useState<string | undefined>();
   const [now, setNow] = useState(() => Date.now());
+  // The time the old key would stay published until, fixed when the confirmation opens.
+  const [rotating, setRotating] = useState<number | undefined>();
   const data: AgentIdsStatus | undefined = st.data;
   // A new ID was signed somewhere in Mini: show it at once.
   useEffect(() => {
@@ -41,6 +44,11 @@ export function AgentIds({ wagServers, toast }: { wagServers: number; toast: (ms
   const copy = async (what: string, text: string) => {
     try { await navigator.clipboard.writeText(text); toast(`${what} copied`); } catch { /* blocked */ }
   };
+  const rotate = async () => {
+    const r = await act.run(() => api.rotateAgentIdsKey());
+    if (r) { setRotating(undefined); toast("New key made. Copy the public keys and republish them."); void st.reload(); }
+  };
+  const when = (ms: number) => new Date(ms).toLocaleString();
   const agents = byAgent(data.recent);
   return (
     <SettingGroup id="agent-ids" title="Agent IDs" sub={`Each agent signs in with its own ID that Mini signs and that lasts ${data.ttlSeconds} seconds, instead of a shared key.`}>
@@ -57,6 +65,11 @@ export function AgentIds({ wagServers, toast }: { wagServers: number; toast: (ms
         <Setting id="agent-ids-keys" title="Public keys" sub={data.jwksUrl ? <span class="mono">{data.jwksUrl}</span> : "Publish these next to the discovery document."}
           help="Only the public half. The private key stays on this Mac."
           control={<Button size="sm" icon="copy" onClick={() => void copy("Public keys", docText(data.jwks))}>Copy</Button>} />
+      )}
+      {data.kid && (
+        <Setting id="agent-ids-rotate" title="Signing key" sub={keyLine(data.kid, data.previous, now, when)}
+          help="Rotating makes a new key that signs from then on and deletes the old private key. The old public key stays in the public keys for a while, so servers that kept a copy keep working while you republish."
+          control={<Button size="sm" kind="ghost" disabled={act.busy} onClick={() => { act.setError(undefined); setRotating(rotationUntil(Date.now(), data.graceSeconds)); }}>Rotate key</Button>} />
       )}
       <Setting id="agent-ids-live" title="Alive now" sub={live.length ? "Each badge is one agent's ID. It fades as it runs out, and nobody can use it after." : "No ID is alive. An agent gets one the moment it calls a server set to Agent IDs."} />
       {live.length > 0 && (
@@ -79,7 +92,12 @@ export function AgentIds({ wagServers, toast }: { wagServers: number; toast: (ms
           ))}
         </ul>
       )}
-      <ErrorNote error={act.error ?? st.error} />
+      <ErrorNote error={rotating === undefined ? act.error ?? st.error : st.error} />
+      {rotating !== undefined && (
+        <ConfirmDialog title="Rotate the Agent IDs key?" confirm="Rotate key" busy={act.busy} error={act.error} onClose={() => setRotating(undefined)} onConfirm={() => { if (!act.busy) void rotate(); }}>
+          <div style={{ fontSize: "var(--fs-body)" }}>{rotateConfirmText(when(rotating), data.jwksUrl)}</div>
+        </ConfirmDialog>
+      )}
     </SettingGroup>
   );
 }

@@ -1,10 +1,27 @@
 import { describe, expect, it } from "vitest";
-import { byAgent, docText, fenceText, grantLine, issuerProblem, liveGrants, nextStep, workspaceChoices, type AgentIdGrant } from "./agentIdsModel";
+import { byAgent, docText, fenceText, grantLine, issuerProblem, keyLine, liveGrants, nextStep, rotateConfirmText, rotationUntil, workspaceChoices, type AgentIdGrant } from "./agentIdsModel";
 import { bodyOf, draftOfServer, emptyMcpDraft, validateMcp, type McpServer } from "./mcpServersModel";
 
 const g = (over: Partial<AgentIdGrant>): AgentIdGrant => ({ at: 1, jti: "j", sub: "wimse://i/agent/dev.mini.agent", agentId: "dev.mini.agent", nickname: "Mini Agent", server: "tickets", audience: "https://auth.example.com", scope: null, expiresAt: 46, ...over });
 
 describe("Agent IDs", () => {
+  it("says how long the old key stays published after a rotation", () => {
+    expect(rotationUntil(1_000, 60)).toBe(61_000);
+    expect(rotationUntil(0)).toBe(24 * 60 * 60 * 1000);
+    const text = rotateConfirmText("Dec 10, 09:00", "https://ids.example.com/mini/jwks.json");
+    expect(text).toContain("until Dec 10, 09:00");
+    expect(text).toContain("republish them at https://ids.example.com/mini/jwks.json");
+    expect(rotateConfirmText("later")).toContain("where you host them");
+  });
+
+  it("shows the signing key, and the old one only while it is published", () => {
+    const fmt = (ms: number) => `t${ms}`;
+    expect(keyLine("abc", undefined, 0, fmt)).toBe("Key abc signs every ID.");
+    const prev = { kid: "old", retiredAt: 0, until: 100 };
+    expect(keyLine("abc", prev, 50, fmt)).toBe("Key abc signs every ID. The old key old stays published until t100.");
+    expect(keyLine("abc", prev, 100, fmt)).toBe("Key abc signs every ID.");
+  });
+
   it("checks the issuer address the way the host does", () => {
     expect(issuerProblem("")).toBeUndefined();
     expect(issuerProblem("https://ids.example.com/mini")).toBeUndefined();
