@@ -987,9 +987,9 @@ export function App() {
         <Dialog title="Compare disk version and draft" sub={diskReview.path} width={760} onClose={() => setDiskReview(null)}
           footer={<Button onClick={() => setDiskReview(null)}>Back to draft</Button>}>
           <p>These are the two versions as read for this comparison. Nothing has been changed.</p>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: "var(--sp-3)" }}>
-            <section aria-label="Disk version"><h3>On disk</h3><pre style={{ overflow: "auto", maxHeight: "42vh" }}>{diskReview.disk}</pre></section>
-            <section aria-label="Your draft"><h3>Your draft</h3><pre style={{ overflow: "auto", maxHeight: "42vh" }}>{diskReview.draft}</pre></section>
+          <div class="ed-cmp">
+            <section aria-label="Disk version"><h3>On disk</h3><pre tabIndex={0}>{diskReview.disk}</pre></section>
+            <section aria-label="Your draft"><h3>Your draft</h3><pre tabIndex={0}>{diskReview.draft}</pre></section>
           </div>
         </Dialog>
       )}
