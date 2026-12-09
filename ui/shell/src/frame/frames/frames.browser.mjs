@@ -1075,6 +1075,24 @@ CASES['island shelf cap'] = async (page, width) => {
   return problems;
 };
 
+// Pearl: a pane seam (grip) must not draw across the open shelf; the island paints above the seam.
+CASES['island shelf over seam'] = async (page, width) => {
+  const problems = [];
+  await reopen(page, { panes: 2 });
+  await twoFrames(page);
+  const grip = await page.evaluate(() => { const g = document.querySelector('.grip.v'); if (!g) return null; const b = g.getBoundingClientRect(); return { x: b.left + b.width / 2 }; });
+  if (!grip) { await reopen(page, { panes: 1 }); return []; } // narrow windows drop to one pane: no seam to cross
+  await page.locator('.is-orb').click();
+  if (!(await shelfOpened(page))) problems.push('the pearl did not open the shelf');
+  await page.waitForTimeout(700);
+  const hit = await page.evaluate((x) => { const r = document.querySelector('.is-isle').getBoundingClientRect(); const y = r.top + 20; if (x < r.left || x > r.right) return 'outside'; const e = document.elementFromPoint(x, y); return e && e.closest('.is-isle') ? 'island' : (e ? e.className : 'none'); }, grip.x);
+  if (hit !== 'island' && hit !== 'outside') problems.push(`the pane seam draws over the open shelf (element at the seam inside the shelf: ${hit})`);
+  await page.keyboard.press('Escape');
+  await shelfClosed(page);
+  await reopen(page, { panes: 1 });
+  return problems;
+};
+
 CASES.island = async (page, width) => {
   const problems = [];
   const narrow = width <= 600;
