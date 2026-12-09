@@ -1,8 +1,10 @@
 // Labs: new ideas from the Mini design hub that are built but off until the person turns them on (Settings › Labs).
 // Each lab has one switch. Shell-side labs are core settings (`labs.<id>`); a lab that lives inside an app (the Agent,
-// the Browser) is that app's own manifest setting, so the app can read it without asking the shell. Every switch
-// defaults to off, and a missing or malformed value reads as off.
-import { signal } from "@preact/signals";
+// the Browser) is that app's own manifest setting, so the app can read it without asking the shell. A switch is off
+// by default unless its lab is marked `defaultOn` (fully working, nothing waiting on the host, and it never lets the
+// Agent do more without asking); a missing or malformed value reads as that default, and the person can always turn
+// it off in Settings › Labs.
+import { labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity } from "./labSignals";
 import { api } from "../api/client";
 import { eventTaps, readSetting } from "./store";
 
@@ -21,6 +23,8 @@ export interface Lab {
   /** Where to look once it is on. */
   where: string;
   switch: LabSwitch;
+  /** On until the person turns it off. */
+  defaultOn?: boolean;
 }
 
 export const AGENT_APP = "dev.mini.agent";
@@ -55,6 +59,7 @@ export const LABS: readonly Lab[] = [
     sentence: "Point at a part of Mini to see and change the settings that style it.",
     where: "Palette: \"Change it by pointing\"",
     switch: { kind: "core", key: "labs.point" },
+    defaultOn: true,
   },
   {
     id: "paper",
@@ -76,6 +81,7 @@ export const LABS: readonly Lab[] = [
     sentence: "Before you install an app, see a map of what it can reach, with anything sensitive lit in amber.",
     where: "Installing an app",
     switch: { kind: "core", key: "labs.touch" },
+    defaultOn: true,
   },
   {
     id: "bar",
@@ -83,6 +89,7 @@ export const LABS: readonly Lab[] = [
     sentence: "The command bar opens over the pane you are working in and lists that app's own commands first.",
     where: "Command bar (⌘K)",
     switch: { kind: "core", key: "labs.bar" },
+    defaultOn: true,
   },
   {
     id: "premended",
@@ -90,6 +97,7 @@ export const LABS: readonly Lab[] = [
     sentence: "When something goes wrong, Mini says what happened, what is still safe, and the one thing to do next.",
     where: "Error messages across Mini",
     switch: { kind: "core", key: "labs.premended" },
+    defaultOn: true,
   },
   {
     id: "lookagain",
@@ -118,6 +126,7 @@ export const LABS: readonly Lab[] = [
     sentence: "Tabs you visit and stay on gain weight, and the Tabs list can sort by it.",
     where: "Sidebar, Tabs list",
     switch: { kind: "core", key: "labs.gravity" },
+    defaultOn: true,
   },
   {
     id: "askwhere",
@@ -130,27 +139,18 @@ export const LABS: readonly Lab[] = [
 
 export const labById = (id: LabId): Lab | undefined => LABS.find((l) => l.id === id);
 
-/** A switch value as stored: only `true` is on. */
-export const labOn = (v: unknown): boolean => v === true;
+/** A switch value as stored: a boolean is what the person chose; anything else reads as the lab's default. */
+export const labOn = (v: unknown, dflt = false): boolean => (typeof v === "boolean" ? v : dflt);
 
-/** Shell-side lab switches, followed from core settings. */
-export const labKin = signal(false);
-export const labPoint = signal(false);
-export const labPaper = signal(false);
-export const labCustoms = signal(false);
-export const labTouch = signal(false);
-export const labBar = signal(false);
-export const labPremended = signal(false);
-export const labRecall = signal(false);
-export const labSeams = signal(false);
-export const labGravity = signal(false);
+/** Shell-side lab switches, followed from core settings (defined in labSignals.ts). */
+export { labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended, labRecall, labSeams, labGravity };
 
 const CORE_SIGNALS: Partial<Record<LabId, typeof labKin>> = { kin: labKin, point: labPoint, paper: labPaper, customs: labCustoms, touch: labTouch, bar: labBar, premended: labPremended, recall: labRecall, seams: labSeams, gravity: labGravity };
 
 /** Read every core lab switch from a core settings object. */
 export function coreLabsFrom(settings: Record<string, unknown> | undefined): Partial<Record<LabId, boolean>> {
   const out: Partial<Record<LabId, boolean>> = {};
-  for (const l of LABS) if (l.switch.kind === "core") out[l.id] = labOn(readSetting<unknown>(settings ?? {}, l.switch.key, false));
+  for (const l of LABS) if (l.switch.kind === "core") out[l.id] = labOn(readSetting<unknown>(settings ?? {}, l.switch.key, undefined), l.defaultOn === true);
   return out;
 }
 
@@ -178,8 +178,9 @@ export function wireLabs(): void {
 
 /** Read a lab's switch from the host. */
 export async function readLab(lab: Lab): Promise<boolean> {
-  if (lab.switch.kind === "core") return labOn(readSetting<unknown>((await api.coreSettings()) as Record<string, unknown>, lab.switch.key, false));
-  return labOn((await api.settings(lab.switch.app))[lab.switch.key]);
+  const dflt = lab.defaultOn === true;
+  if (lab.switch.kind === "core") return labOn(readSetting<unknown>((await api.coreSettings()) as Record<string, unknown>, lab.switch.key, undefined), dflt);
+  return labOn((await api.settings(lab.switch.app))[lab.switch.key], dflt);
 }
 
 /** Turn a lab on or off. Core labs also update their signal at once. */

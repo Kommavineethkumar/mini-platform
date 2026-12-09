@@ -72,8 +72,8 @@ afterEach(() => {
 });
 
 describe("switch", () => {
-  it("is off by default: no palette command, and running it by name does nothing", async () => {
-    expect(labPoint.value).toBe(false);
+  it("turned off: no palette command, and running it by name does nothing", async () => {
+    labPoint.value = false;
     const cmd = PALETTE_COMMANDS.find((c) => c.name === POINT_COMMAND)!;
     expect(cmd.title).toBe("Change it by pointing");
     expect(cmd.available()).toBe(false);
