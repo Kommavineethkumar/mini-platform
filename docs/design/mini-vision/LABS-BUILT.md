@@ -22,12 +22,17 @@ Why these four: they are ranks 1 to 4 of the final top ten (Stain, Visible hands
 | Gravity | Core setting `labs.gravity` | Sidebar Tabs lens: "Sort tabs" | **On** |
 | Ask from where it asked | Browser app setting `labsAskWhere` | Browser permission prompts | Off: needs a check in a running Mini |
 | Replay | Agent app setting `labsReplay` | Agent chat: a message's "Rewind to here" | Off: changes files; needs a check in a running Mini |
-| Tide | Core setting `labs.tide` | Notices (toasts) | **On** |
-| Missed notices | Core setting `labs.tideline` | A thin line at the bottom of the window | Off: not yet seen in a running Mini |
-| Copy as call | Core setting `labs.copycall` | ⌘K while holding Option | Off: Alt alone may open the native menu on Windows and Linux |
+| Tide | Core setting `labs.tide` | Notices (toasts) | **On**; on and off both seen in a running Mini (`tools/e2e/labs-core-2.e2e.mjs`), with the hidden window simulated |
+| Missed notices | Core setting `labs.tideline` | A thin line at the bottom of the window | Off; seen in a running Mini (`tools/e2e/labs-core-2.e2e.mjs`), with "away" simulated |
+| Copy as call | Core setting `labs.copycall` | ⌘K while holding Option | Off: Alt alone may open the native menu on Windows and Linux; seen in a running Mini on a Mac (`tools/e2e/labs-core-2.e2e.mjs`) |
 | Glide | Core setting `labs.glide` | Control-Tab (Ctrl+Tab off a Mac); palette: "Glide between apps" | Off: the motion is not yet looked at in a running Mini |
-| Pair | Core setting `labs.pair` | Sidebar: drag an icon onto another icon, a tab onto a tab or onto the Agent, or the same from the icon's or tab's menu; tap the tab in front; palette: "Restore Pair split" | Off: not yet looked at in a running Mini |
-| Talk and point | Core setting `labs.talkpoint` | Voice, while it listens | Off: needs a check in a running Mini |
+| Pair | Core setting `labs.pair` | Sidebar: drag an icon onto another icon, a tab onto a tab or onto the Agent, or the same from the icon's or tab's menu; tap the tab in front; palette: "Restore Pair split" | Off; seen in a running Mini (`tools/e2e/labs-core-2.e2e.mjs`) |
+| Talk and point | Core setting `labs.talkpoint` | Voice, while it listens | Off; seen in a running Mini with a stand-in microphone (`tools/e2e/labs-core-2.e2e.mjs`), not yet with a person speaking |
+| Hyper key | Core setting `labs.hyper` | Settings › Shortcuts | Off; chords and the map seen in a running Mini (`tools/e2e/labs-core-2.e2e.mjs`); Caps Lock as Hyper is covered by unit tests only |
+| Cairn | Core setting `labs.cairn` | Palette: "Stones", and Settings › Hand-off | Off; seen in a running Mini (`tools/e2e/labs-core-2.e2e.mjs`) |
+| Journal | Core setting `labs.journal` | Sidebar menu: Journal layout | Off; seen in a running Mini (`tools/e2e/labs-core-2.e2e.mjs`); dissolving at midnight is covered by unit tests only |
+| The data receipt | Core setting `labs.receipt` | Settings › Privacy and data, and the palette: "Show today's data receipt" | **On**; on and off both seen in a running Mini (`tools/e2e/labs-core-2.e2e.mjs`) |
+| Mise en place | Core setting `labs.mise` | An empty pane, and the palette: "Set the desk for" | Off; seen in a running Mini with Schedule installed (`tools/e2e/labs-core-2.e2e.mjs`); Schedule missing or failing is covered by unit tests only |
 | Reel | Core setting `labs.reel` | ⌘K: the rolling first word (⌥↑ ⌥↓, click or wheel) | Off: the motion has not been seen in a running Mini |
 
 | Gathered highlights | Browser app setting `labsGathered` | Browser, in Reader | Off: needs a check in a running Mini |
