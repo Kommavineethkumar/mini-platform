@@ -7,9 +7,9 @@
 // so the Dashboard (an app) redacts the same way.
 import { computed, effect, signal } from "@preact/signals";
 import { audiencePolicyFromOrg, redactWidgetOutput, type AudienceContext, type AudiencePolicy, type RedactedWidget, type WidgetSurface, type WidgetsWhenLocked } from "@mini/types";
-import { api, explain } from "../api/client";
+import { api } from "../api/client";
 import { broadcast } from "../frame/bridge";
-import { eventTaps, toast } from "./store";
+import { eventTaps, failToast, toast } from "./store";
 import { protection, showsLock } from "./lock";
 import { PRESENTING_KEY, WHEN_LOCKED_KEY, audienceSettings } from "./audienceModel";
 
@@ -49,13 +49,13 @@ export function applyAudienceSettings(settings: unknown): void {
 export function setPresenting(on: boolean): void {
   const before = presenting.value;
   presenting.value = on;
-  api.saveCoreSettings({ [PRESENTING_KEY]: on }).catch((e) => { presenting.value = before; toast(explain(e), { icon: "warn" }); });
+  api.saveCoreSettings({ [PRESENTING_KEY]: on }).catch((e) => { presenting.value = before; failToast(e); });
 }
 
 export function setWidgetsWhenLocked(v: WidgetsWhenLocked): void {
   const before = widgetsWhenLocked.value;
   widgetsWhenLocked.value = v;
-  api.saveCoreSettings({ [WHEN_LOCKED_KEY]: v }).catch((e) => { widgetsWhenLocked.value = before; toast(explain(e), { icon: "warn" }); });
+  api.saveCoreSettings({ [WHEN_LOCKED_KEY]: v }).catch((e) => { widgetsWhenLocked.value = before; failToast(e); });
 }
 
 /** The organisation's ceilings for the active context (`GET /api/v1/policy`). A host that cannot answer leaves the last known value. */

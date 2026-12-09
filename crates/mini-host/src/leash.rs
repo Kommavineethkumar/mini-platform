@@ -390,7 +390,7 @@ fn entries(rows: &[LeashRow]) -> Vec<HistoryEntry> {
 
 /// The level the history last gave the line and since when: a `widened` row's level, until a shortening, an expiry or a
 /// strike. `None` when no widening stands.
-fn widened(rows: &[LeashRow]) -> Option<(u8, i64)> {
+pub(crate) fn widened(rows: &[LeashRow]) -> Option<(u8, i64)> {
     let mut out = None;
     for r in rows {
         match r.event.as_str() {
@@ -414,7 +414,12 @@ pub fn level_of(rule: &Rule, rows: &[LeashRow], now: i64) -> Option<(u8, i64)> {
         RuleDecision::Ask => match (w, rule.expires_at) {
             (Some((2, since)), Some(end)) if end > now && end - since <= WIDENED_MAX_MS => Some((2, since)),
             _ => {
-                let since = rows.iter().rev().find(|r| matches!(r.event.as_str(), "shortened" | "expired")).map_or(rule.created_at, |r| r.at);
+                // A strike that ended a widening says why (its `because`); a strike of a line that already asked does not.
+                let since = rows
+                    .iter()
+                    .rev()
+                    .find(|r| matches!(r.event.as_str(), "shortened" | "expired") || (r.event == "struck" && r.because.is_some()))
+                    .map_or(rule.created_at, |r| r.at);
                 Some((1, since))
             }
         },
@@ -451,6 +456,37 @@ pub struct LeashMeta {
     pub because: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub proposal: Option<Proposal>,
+    /// The newest rewinds of a step this line approved (at most [`TICKS_SHOWN`], oldest first): each a red tick the person
+    /// may forgive, which then shows as a ring (6.12 "Forgive"). Absent when there are none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ticks: Vec<LeashTick>,
+}
+
+/// How many rewinds a line's row shows as ticks.
+pub const TICKS_SHOWN: usize = 5;
+
+/// One rewind of a step the line approved, as the ledger row shows it.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct LeashTick {
+    /// When the rewind was recorded: what `POST /trust/{lineId}/leash/forgive` takes as `at`.
+    pub at: i64,
+    /// The person forgave it: it counts as clean.
+    pub forgiven: bool,
+    /// The run whose step was rewound.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run: Option<String>,
+}
+
+fn forgiven_of(rows: &[LeashRow]) -> Vec<i64> {
+    rows.iter().filter(|r| r.event == "forgiven").filter_map(|r| r.detail["of"].as_i64()).collect()
+}
+
+fn ticks(rows: &[LeashRow]) -> Vec<LeashTick> {
+    let forgiven = forgiven_of(rows);
+    let all: Vec<LeashTick> =
+        rows.iter().filter(|r| r.event == "rewound").map(|r| LeashTick { at: r.at, forgiven: forgiven.contains(&r.at), run: r.run_id.clone() }).collect();
+    all[all.len().saturating_sub(TICKS_SHOWN)..].to_vec()
 }
 
 fn is_zero(n: &u64) -> bool {
@@ -552,6 +588,7 @@ pub fn meta_for(state: &HostState, rule: &Rule, line: &TrustLine, now: i64) -> O
         max,
         because: rows.iter().rev().find_map(|r| r.because.clone()),
         proposal: proposal_for(state, rule, line, &rows, now),
+        ticks: ticks(&rows),
     })
 }
 
@@ -783,18 +820,129 @@ pub fn decline(state: &HostState, line_id: &str, body: &AnswerBody) -> MiniResul
     Ok(line_with_meta(state, &out, now))
 }
 
+/// The body of `POST /api/v1/trust/{lineId}/leash/forgive`.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ForgiveBody {
+    /// The rewind to forgive (a tick's `at`); the newest one not yet forgiven when absent.
+    #[serde(default)]
+    pub at: Option<i64>,
+    /// Where the person forgave it (the same four surfaces as accept and decline).
+    #[serde(default)]
+    pub via: Option<String>,
+}
+
+/// `POST /api/v1/trust/{lineId}/leash/forgive` (6.12 "Forgive"): the person forgives a rewind of a step the line approved.
+/// The red tick becomes a ring and the rewind counts as clean, so the streak it broke counts again. It never widens
+/// anything: the line keeps its level and its end, and any widening it earns back is still only a proposal the person
+/// must accept. Refused with `no_rewind` when there is no such rewind or it was already forgiven. Logs `leash.forgiven`.
+pub fn forgive(state: &HostState, line_id: &str, body: &ForgiveBody) -> MiniResult<TrustLine> {
+    check_surface(body.via.as_deref())?;
+    let rule = leash_line(state, line_id)?;
+    let now = now_ms();
+    let rows = history(state, line_id);
+    let forgiven = forgiven_of(&rows);
+    let of = rows
+        .iter()
+        .rev()
+        .filter(|r| r.event == "rewound" && !forgiven.contains(&r.at))
+        .find(|r| body.at.is_none_or(|at| at == r.at))
+        .map(|r| r.at)
+        .ok_or_else(|| refusal(ErrorCode::Conflict, "There is no rewind to forgive here.", "no_rewind"))?;
+    let detail = json!({ "of": of, "via": body.via });
+    state.store.leash_append(&[row(line_id, now, LeashEvent::Forgiven, None, None, detail)])?;
+    let summary = format!("You forgave the rewind on {}. It counts as clean; nothing was widened.", long_day(of));
+    audit(state, &Actor::User, "leash.forgiven", &rule.action_pattern, summary, json!({ "line": line_id, "of": of, "via": body.via }), None);
+    changed(state, line_id, false);
+    maybe_propose(state, line_id);
+    Ok(line_with_meta(state, &rule, now))
+}
+
+// ---------------------------------------------------------------- strike and restore of a widened line
+
+/// What striking a rule line does (TRUST-HOST.md Part 6): a strike only ever tightens.
+#[derive(Debug, Clone)]
+pub enum Strike {
+    /// The line was widened by the earned leash: the widening ends and the line goes back to asking every time (the rule
+    /// kept, as an ask line with no end). The rule as it now is.
+    Narrowed(Rule),
+    /// An ask line that already asks every time: it is kept as it is, because deleting it would loosen (in Full mode the
+    /// action would run unasked). Its streak ends and any proposal is answered.
+    StillAsks,
+    /// Any other line: deleted, as before.
+    Delete,
+}
+
+/// Strike a person's rule (`trust::revoke`): end a standing widening (level 2 or 3) and keep the line asking, keep an ask
+/// line that already asks every time, or say the rule is to be deleted. Writes `struck` in every case; a widening's end is
+/// written with the rule change in one transaction.
+pub fn strike(state: &HostState, rule: &Rule, now: i64) -> MiniResult<Strike> {
+    let line_id = format!("rule:{}", rule.id);
+    if leash_rule(rule) && rule.decision != RuleDecision::Deny {
+        let rows = history(state, &line_id);
+        if let Some((level, _)) = widened(&rows) {
+            let mut back = rule.clone();
+            back.decision = RuleDecision::Ask;
+            back.expires_at = None;
+            let because = format!("You struck this on {}. It asks every time again.", long_day(now));
+            let detail = json!({ "level": 1, "wasLevel": level, "wasEndsAt": rule.expires_at, "wasDecision": rule.decision });
+            if !state.store.leash_apply(Some(&back), &[row(&line_id, now, LeashEvent::Struck, None, Some(because), detail)])? {
+                return Err(MiniError::not_found("No such line."));
+            }
+            return Ok(Strike::Narrowed(back));
+        }
+    }
+    note(state, &line_id, LeashEvent::Struck, None);
+    Ok(if rule.decision == RuleDecision::Ask { Strike::StillAsks } else { Strike::Delete })
+}
+
+/// Whether a line still is what a strike left it: the same who, action, place and scope, an ask line at level 1. Only then
+/// may Restore put the struck widening back (a line the person changed or that was widened again since is left alone).
+pub fn still_narrowed(live: &Rule, struck: &Rule, now: i64, rows: &[LeashRow]) -> bool {
+    live.decision == RuleDecision::Ask
+        && live.actor_kind == struck.actor_kind
+        && live.action_pattern == struck.action_pattern
+        && live.r#where == struck.r#where
+        && live.scope == struck.scope
+        && live.constraints == struck.constraints
+        && level_of(live, rows, now).is_none_or(|(l, _)| l <= 1)
+}
+
+/// Restore a struck widening (`trust::restore`): the rule as it was when struck (`struck`, its decision and its original
+/// end, which has not passed), with a `widened` row so it reads at its level again. `insert` when the rule is gone.
+pub fn restore_widening(state: &HostState, struck: &Rule, level: u8, insert: bool, now: i64) -> MiniResult<()> {
+    let line_id = format!("rule:{}", struck.id);
+    let ends = struck.expires_at.ok_or_else(|| MiniError::internal("A struck widening has an end."))?;
+    let because = format!("You restored this on {}. It ends {}.", long_day(now), long_day(ends));
+    let r = row(&line_id, now, LeashEvent::Widened, None, Some(because), json!({ "level": level.clamp(2, 3), "endsAt": ends, "restored": true }));
+    if insert {
+        state.store.rule_insert(struck)?;
+        state.store.leash_append(&[r])?;
+    } else if !state.store.leash_apply(Some(struck), &[r])? {
+        return Err(MiniError::not_found("No such line."));
+    }
+    changed(state, &line_id, true);
+    Ok(())
+}
+
 // ---------------------------------------------------------------- shortening on its own (only ever tightens)
 
 /// A line that reached its end while widened (from `live_rules`): it is not deleted but goes back to asking every time
-/// (an ask line with no end), with an `expired` row and `leash.expired`. `None` when the rule was not widened, so it ends
-/// the ordinary way (`trust::end_rule`). Returns the rule as it now is.
+/// (an ask line with no end), with an `expired` row and `leash.expired`. The same for any ask line of the person's that
+/// had an end, widened or not: deleting an ask rule in Full mode would let the action run unasked, so an ask line's end
+/// only ever takes it back to asking every time. `None` for an allow line that was not widened, so it ends the ordinary
+/// way (`trust::end_rule`). Returns the rule as it now is.
 pub fn expire_widened(state: &HostState, rule: &Rule, now: i64) -> MiniResult<Option<Rule>> {
     if !leash_rule(rule) {
         return Ok(None);
     }
     let line_id = format!("rule:{}", rule.id);
     let rows = history(state, &line_id);
-    let Some((level, _)) = widened(&rows) else { return Ok(None) };
+    let level = match (widened(&rows), rule.decision) {
+        (Some((level, _)), RuleDecision::Ask | RuleDecision::Allow) => level,
+        (None, RuleDecision::Ask) => 1,
+        _ => return Ok(None),
+    };
     let mut back = rule.clone();
     back.decision = RuleDecision::Ask;
     back.expires_at = None;

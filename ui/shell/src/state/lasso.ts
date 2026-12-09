@@ -10,7 +10,7 @@ import {
   type LassoAction, type LassoContext, type LassoPrefs,
 } from "./lassoActions";
 import { openUrl } from "./openUrl";
-import { appById, eventTaps, readSetting, toast } from "./store";
+import { appById, eventTaps, readSetting, failToast, toast } from "./store";
 
 export interface Box { x: number; y: number; w: number; h: number }
 
@@ -43,7 +43,7 @@ export function wireLassoPrefs(): void {
 export async function saveLassoPrefs(p: LassoPrefs): Promise<void> {
   const before = lassoPrefs.peek();
   lassoPrefs.value = p;
-  try { await api.saveCoreSettings({ [LASSO_KEY]: serializePrefs(p) }); } catch (e) { lassoPrefs.value = before; toast(explain(e), { icon: "warn" }); }
+  try { await api.saveCoreSettings({ [LASSO_KEY]: serializePrefs(p) }); } catch (e) { lassoPrefs.value = before; failToast(e); }
 }
 
 // ---------------------------------------------------------------- selection

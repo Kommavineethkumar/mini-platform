@@ -1,7 +1,8 @@
 import { blockedHostNotice } from "./hostCompatibility";
 // The shell store: Preact signals + actions. Pure logic lives in layout.ts / island.ts / rank.ts / schema.ts.
 import { batch, computed, effect, signal, type ReadonlySignal } from "@preact/signals";
-import { labTide, labTideLine } from "./labSignals";
+import { labKind, labTide, labTideLine } from "./labSignals";
+import { fixAction, kindFailure, kindLine, setKindFixRunner, type KindFixRunner } from "../pages/common/kindFailures";
 import { quietHeldRequests } from "./quietSignals";
 import type { ApprovalRequest, Context, ContextsTree, Layout, MiniEvent, Slot } from "@mini/types";
 import { UNDO_WINDOW_MS, getMotion, onMotion, setMotion, type MotionPref } from "@mini/kit";
@@ -206,7 +207,7 @@ export function setTheme(pref: ThemePref) {
       const cur = (await api.coreSettings().catch(() => ({}))) ?? {};
       const a = (cur as any).appearance;
       await api.saveCoreSettings(a && typeof a === "object" ? { appearance: { ...a, theme: pref } } : { appearance: pref });
-    } catch (e) { toast(explain(e), { icon: "warn" }); }
+    } catch (e) { failToast(e); }
   })();
 }
 export const sidebarTint = signal<SidebarTint>("clear");
@@ -220,7 +221,7 @@ export function setSidebarTint(tint: SidebarTint) {
   tintPending++;
   tintSaves = tintSaves.then(async () => {
     try { await api.saveCoreSettings({ "appearance.sidebarTint": tint }); }
-    catch (e) { toast(explain(e), { icon: "warn" }); }
+    catch (e) { failToast(e); }
     finally {
       tintPending--;
       if (!tintPending) void refreshSidebarTint();
@@ -253,7 +254,7 @@ export function setSidebarTransparency(value: number) {
       const value = transparencyNext;
       transparencyNext = null;
       try { await api.saveCoreSettings({ "appearance.sidebarTransparency": value }); }
-      catch (e) { toast(explain(e), { icon: "warn" }); }
+      catch (e) { failToast(e); }
     }
     transparencyPending = false;
     void refreshSidebarTransparency();
@@ -476,6 +477,34 @@ export function toast(text: string, o: { action?: string; onAction?: () => void;
   arm();
   return id;
 }
+/**
+ * The shell's error toast. With Kind failures off (labs.kind) it is exactly `toast(lead + explain(e), { icon: "warn" })`, as
+ * every caller said before. With it on, the toast says what happened, what is safe and the one thing to do in plain words
+ * (pages/common/kindFailures.ts), never the code, and its button is the one fix Mini can make itself: `retry` when the
+ * caller hands it over, reload the window, or open the Settings row that decides. `lead`: what the caller was doing, said
+ * first ("Could not remember that: "); with the lab off it is put before `explain(e)` as it is.
+ */
+export function failToast(e: unknown, o: { lead?: string; retry?: () => unknown; alsoOnPage?: boolean } = {}): number {
+  if (!labKind.peek()) return toast(`${o.lead ?? ""}${explain(e)}`, { icon: "warn", ...(o.alsoOnPage ? { alsoOnPage: true } : {}) });
+  const f = kindFailure(e, { canRetry: !!o.retry });
+  const fix = fixAction(f.fix, o.retry);
+  return toast(kindLine(f, o.lead), {
+    icon: "warn",
+    ...(fix ? { action: fix.label, onAction: fix.run, ttl: 9000 } : { ttl: 7000 }),
+    ...(o.alsoOnPage ? { alsoOnPage: true } : {}),
+  });
+}
+
+/** How a Kind failures fix runs in this window: reload it, or open a Settings section at its row, or an app's Library page.
+ *  Each only shows a page or reconnects; the person makes any change there. */
+export const runKindFix: KindFixRunner = (fix) => {
+  if (fix.id === "reload") { location.reload(); return; }
+  if (fix.id === "settings") { openCore("settings", fix.section, { section: fix.section, ...(fix.row ? { row: fix.row } : {}) }); return; }
+  if (fix.id === "library") openCore("library", `app/${fix.appId}`, { appId: fix.appId });
+};
+/** Let error cards and toasts run Kind failures fixes (called once by the frame). */
+export function wireKindFixes(): void { setKindFixRunner(runKindFix); }
+
 export const dismissToast = (id: number) => {
   raisedAttention.delete(id);
   actionWindows.delete(id);
@@ -938,7 +967,7 @@ export function closeApp(appId: string) {
   const closePages = () => postDesktop({ type: "app.stopped", appId });
   api.stopApp(appId)
     .then(() => { closePages(); toast(`${name} stopped.`); void refreshSessions(); })
-    .catch((e) => { closePages(); toast(`${name} closed, but it could not be stopped: ${explain(e)}`, { icon: "warn" }); });
+    .catch((e) => { closePages(); failToast(e, { lead: `${name} closed, but it could not be stopped: ` }); });
 }
 export async function refreshSessions() {
   try { sessions.value = await api.sessions(); } catch { /* older host or offline: no sessions */ }
@@ -1254,7 +1283,7 @@ export function popOut(v: { appId: string; viewId: string; params?: unknown; new
 function forwardOpen(req: OpenRequest) {
   const viewId = req.viewId ?? (req.appId === CORE ? "settings" : appById.value.get(req.appId)?.manifest.views[0]?.id);
   if (!viewId) return;
-  api.openViewAs(shellToken(), { appId: req.appId, viewId, slot: req.slot, instance: req.instance, newInstance: req.newInstance, params: req.params, ...(req.context ? { context: req.context } : {}) }).catch((e) => toast(explain(e), { icon: "warn" }));
+  api.openViewAs(shellToken(), { appId: req.appId, viewId, slot: req.slot, instance: req.instance, newInstance: req.newInstance, params: req.params, ...(req.context ? { context: req.context } : {}) }).catch((e) => failToast(e));
 }
 
 /** Store `l` as another workspace's layout (it shows when that workspace is switched to). The open one is not touched. */
@@ -1319,7 +1348,7 @@ export async function moveToWorkspace(id: string, targetWorkspace: string, name:
     } else {
       toast(`Added to ${name}.`, { icon: "move" });
     }
-  } catch (e) { toast(explain(e), { icon: "warn" }); }
+  } catch (e) { failToast(e); }
   finally { pendingWorkspaceMoves.delete(id); }
 }
 
@@ -1516,7 +1545,7 @@ export function switchContext(target: Context | ((tree: ContextsTree) => Context
       await api.setActive(c);
       await refreshContexts();
     } catch (e) {
-      toast(explain(e), { icon: "warn" });
+      failToast(e);
     } finally {
       switchingContext = false;
     }
@@ -1542,7 +1571,7 @@ export async function signOut(accountId: string) {
     await api.removeAccount(accountId);
     await loadContext();
     toast("Signed out.");
-  } catch (e) { toast(explain(e), { icon: "warn" }); }
+  } catch (e) { failToast(e); }
 }
 
 // ------------------------------------------------------------------ motion
@@ -1655,7 +1684,7 @@ export function handleEvent(ev: MiniEvent) {
         ...(from ? { source: { app: from } } : {}),
         ...(undo?.action ? { undo: true } : {}),
         onAction: label ? () => {
-          if (undo?.action) api.invoke({ action: undo.action, input: undo.input }).catch((e) => toast(explain(e), { icon: "warn" }));
+          if (undo?.action) api.invoke({ action: undo.action, input: undo.input }).catch((e) => failToast(e));
           else if (view?.appId) openView(view);
         } : undefined,
       });

@@ -4,9 +4,15 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { EditorView } from "@codemirror/view";
 
-const mocks = vi.hoisted(() => ({ write: vi.fn(), stat: vi.fn(), read: vi.fn(), list: vi.fn() }));
+const mocks = vi.hoisted(() => ({ write: vi.fn(), stat: vi.fn(), read: vi.fn(), list: vi.fn(), cap: vi.fn() }));
+const contextEvents = vi.hoisted(() => ({
+  listener: null as null | ((ctx: { workspace: string }) => void),
+}));
 const kv = vi.hoisted(() => ({ get: vi.fn(), set: vi.fn(), delete: vi.fn() }));
-vi.mock("@mini/sdk", () => ({ mini: { fs: mocks, kv, context: { workspace: "ws-save" }, on: () => () => {}, handle: () => () => {}, view: {}, ui: { setTitle: () => {}, toast: () => {} } } }));
+vi.mock("@mini/sdk", () => ({ mini: { fs: mocks, cap: mocks.cap, kv, context: { workspace: "ws-save" }, on: (event: string, listener: (ctx: { workspace: string }) => void) => {
+  if (event === "context") contextEvents.listener = listener;
+  return () => { if (contextEvents.listener === listener) contextEvents.listener = null; };
+}, handle: () => () => {}, view: {}, ui: { setTitle: () => {}, toast: () => {} } } }));
 
 /** The editor chunk as the app's dynamic import gets it: counted, and held back or failed when a test says so. */
 const chunk = { requests: 0, buffers: 0, hold: undefined as Promise<void> | undefined, fail: false };
@@ -43,11 +49,68 @@ beforeEach(async () => {
   mocks.stat.mockResolvedValue({ kind: "file", size: 1, mtime: 1 });
   mocks.read.mockResolvedValue("a");
   kv.get.mockReset().mockResolvedValue(undefined);
-  mocks.write.mockReset(); mocks.read.mockClear();
+  mocks.write.mockReset(); mocks.read.mockClear(); mocks.cap.mockReset();
   root = document.createElement("div"); document.body.appendChild(root);
   await act(async () => { render(<App />, root); }); await flush();
 });
 afterEach(() => { act(() => render(null, root)); root.remove(); });
+
+it("creates one reviewed new file and keeps its name when the Host refuses", async () => {
+  let refuse!: (error: Error) => void;
+  const pending = new Promise<never>((_, reject) => { refuse = reject; });
+  void pending.catch(() => {});
+  mocks.cap.mockImplementationOnce(() => pending).mockResolvedValue({});
+  const dialog = () => document.querySelector('[role="dialog"]');
+  const file = () => dialog()?.querySelector<HTMLInputElement>('input[placeholder="notes.md or src/lib.rs"]');
+  const button = (name: string) => [...(dialog()?.querySelectorAll("button") ?? [])].find(b => b.textContent === name);
+  await click('[aria-label="New file"]');
+  await act(() => {
+    const field = file()!;
+    field.value = "new-note.txt";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  try {
+    await act(() => { const create = button("Create")!; create.click(); create.click(); });
+    expect(mocks.cap).toHaveBeenCalledExactlyOnceWith("host.fs", "create", expect.objectContaining({ path: expect.stringMatching(/new-note\.txt$/) }));
+    expect(file()?.value).toBe("new-note.txt");
+    await act(async () => { refuse(new Error("File name already exists")); await pending.catch(() => {}); });
+    await vi.waitFor(() => expect(dialog()?.textContent).toContain("File name already exists"));
+    expect(file()?.value).toBe("new-note.txt");
+    expect(mocks.cap).toHaveBeenCalledTimes(1);
+    await act(() => button("Create")!.click());
+    await vi.waitFor(() => expect(dialog()).toBeNull());
+    expect(mocks.cap).toHaveBeenCalledTimes(2);
+    expect(mocks.cap.mock.calls[0]).toEqual(mocks.cap.mock.calls[1]);
+    await vi.waitFor(() => expect(root.querySelector('.tabs [role="tab"]')?.textContent).toContain("new-note.txt"));
+  } finally { refuse(new Error("Fixture cleanup")); }
+});
+
+it("keeps a new workspace's file name when an earlier creation is refused late", async () => {
+  let refuse!: (error: Error) => void;
+  const pending = new Promise<never>((_, reject) => { refuse = reject; });
+  void pending.catch(() => {});
+  mocks.cap.mockReturnValueOnce(pending);
+  const dialog = () => document.querySelector('[role="dialog"]');
+  const name = () => dialog()?.querySelector<HTMLInputElement>('input[placeholder="notes.md or src/lib.rs"]');
+  const type = (value: string) => act(() => {
+    name()!.value = value;
+    name()!.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  try {
+    await click('[aria-label="New file"]');
+    await type("old-workspace.txt");
+    await act(() => { [...dialog()!.querySelectorAll("button")].find(b => b.textContent === "Create")!.click(); });
+    expect(mocks.cap).toHaveBeenCalledTimes(1);
+    await act(() => contextEvents.listener?.({ workspace: "other-fixture" }));
+    await vi.waitFor(() => expect(dialog()).toBeNull());
+    await click('[aria-label="New file"]');
+    await type("new-workspace.txt");
+    await act(async () => { refuse(new Error("Old workspace refused this name")); await pending.catch(() => {}); });
+    expect(name()?.value).toBe("new-workspace.txt");
+    expect(dialog()?.textContent).not.toContain("Old workspace refused this name");
+    expect(mocks.cap).toHaveBeenCalledTimes(1);
+  } finally { refuse(new Error("Fixture cleanup")); }
+});
 
 it("asks before closing even when the last edit has not repainted the tab", async () => {
   await click('.trow[title="a.txt"]');

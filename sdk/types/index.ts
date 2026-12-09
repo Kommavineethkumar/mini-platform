@@ -428,9 +428,14 @@ export interface TrustLine {
   /** `end-session`: striking it ends the agent (after this turn or now), and it can't be restored. */
   revocable: "now" | "admin-only" | "end-session";
   locked?: { orgId: string };
-  /** `expiring`: ends within 3 days. */
-  status: "active" | "expiring" | "revoked";
+  /**
+   * `expiring`: ends within 3 days. `ended`: reached its end within the last 30 days, listed only with `?include=ended`
+   * (TRUST-HOST.md Part 6); its `expiresAt` is the end it reached and `endedAt` when it ended.
+   */
+  status: "active" | "expiring" | "revoked" | "ended";
   revokedAt?: number;
+  /** On an `ended` line: when it ended. */
+  endedAt?: number;
   createdFrom?: { requestId?: string; via?: string };
   uses?: number;
   lastUsedAt?: number;
@@ -496,7 +501,15 @@ export interface LeashMeta {
   /** The newest sentence saying why the line is as it is. */
   because?: string;
   proposal?: LeashMetaProposal;
+  /** The newest rewinds of a step the line approved (at most 5, oldest first): red ticks, rings once forgiven. Absent when none. */
+  ticks?: LeashTick[];
 }
+
+/** One rewind of a step a line approved (TRUST-HOST.md Part 6). `at` is what the forgive endpoint takes. */
+export interface LeashTick { at: number; forgiven: boolean; run?: string }
+
+/** The body of `POST /api/v1/trust/{lineId}/leash/forgive`: the rewind (a tick's `at`, the newest unforgiven when absent). */
+export interface LeashForgiveBody { at?: number; via?: "main" | "settings" | "ledger" | "requests" }
 
 /** The body of `POST /api/v1/trust/{lineId}/leash/accept` and `/leash/decline`. Returns `{ line: TrustLine }`. */
 export interface LeashAnswerBody {
@@ -542,6 +555,20 @@ export interface TrustLineCreate extends TrustLineDraft { confirm: string }
  * the host will make it at (the risk never below the kind's floor). Hosts before Part 2 left out `risk` and `kind`.
  */
 export interface TrustLinePreview { sentence: string; expiresAt: number | null; risk?: Risk; kind?: ActionKind }
+
+/**
+ * `POST /api/v1/trust/{lineId}/renew` (TRUST-HOST.md Part 6): the same line, its id, limits and use count kept, with a new end
+ * clamped by its risk. `confirm` is the preview's sentence typed back, needed when `needsConfirm` (send, pay, delete, share,
+ * install, high risk or a capped pay line). Returns `{ line }`.
+ */
+export interface TrustRenewBody { expiresInMs?: number; confirm?: string }
+/** `POST /api/v1/trust/{lineId}/renew/preview`: the new end, and the sentence to type back when it is needed. */
+export interface TrustRenewPreview { sentence: string; needsConfirm: boolean; expiresAt: number; risk: Risk; kind: ActionKind }
+/** `POST /api/v1/trust/keep`: give yeses with no end an end in place (1 to 30 days, 30 by default). */
+export interface TrustKeepBody { ids: string[]; days?: number }
+export interface TrustKeepResult { kept: TrustLine[]; skipped: { id: string; reason: "not_found" | "org_line" | "not_a_yes" | "has_end" }[] }
+/** `GET /api/v1/trust/export` (spec 6.10): every line, request ids left out. */
+export interface TrustExport { format: "mini-trust.v1"; exportedAt: number; device: { name: string; os: string }; lines: TrustLine[] }
 
 export type RequestKind = "action" | "capability" | "credential" | "agent_connect" | "install" | "update" | "question";
 export type RequestStatus = "pending" | "allowed" | "denied" | "expired";

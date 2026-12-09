@@ -49,7 +49,7 @@ export function McpServers(props: PageProps) {
           control={<Button size="sm" icon="plus" onClick={() => setEditing({ editing: false, draft: emptyMcpDraft() })}>Add server</Button>} />
         <div style={{ padding: "var(--sp-1) 0 var(--sp-35)" }}>
         {labPremended.value && serverFix && <ErrorState title="An MCP server cannot start" error={serverFix.message} fix={serverFix} />}
-        {list.error && !list.data ? <ErrorState error={list.error} onRetry={list.reload} title="Mini cannot load the servers" safe="Your servers and their settings were not changed." />
+        {list.error && !list.data ? <ErrorState error={list.error} cause={list.cause} onRetry={list.reload} title="Mini cannot load the servers" safe="Your servers and their settings were not changed." />
           : list.loading && !list.data ? <Loading rows={2} />
           : (
             <Table<McpServer> rows={servers}

@@ -5,7 +5,7 @@ import { bare, composeDraft, mergeDraft, selectedByDefault, type Bucket, explain
 import { CheckPanel } from "./CheckPanel";
 import { checkReceipt, postReceipt, probeReceipt, receiptScope, type ReceiptScope } from "./checkinReceipt";
 import { checkinJournal, type PendingCheckin } from "./checkinJournal";
-import { board, gather, guardedInvoke, key, makeDraft, type Gathered, milestones, post, signs, snapshot, updates, type Client } from "./service";
+import { board, gather, guardedInvoke, key, makeDraft, type Gathered, milestones, post, snapshot, updates, type Client } from "./service";
 
 function clientFor(account?: string): Client {
   return {
@@ -30,11 +30,15 @@ export function App() {
   const [feed, setFeed] = useState<Update[] | null>(null), [list, setList] = useState<Milestone[]>([]), [selected, setSelected] = useState("");
   const [tasks, setTasks] = useState<Task[]>([]), [doneColumn, setDoneColumn] = useState("done"), [checklist, setChecklist] = useState<Signoff[]>([]);
   const [loadingSigns, setLoadingSigns] = useState(false);
+  const loadedSigns = useRef<{ key: string; snapshot: Signoff[] | null; entries: Signoff[] } | null>(null);
+  const writingSigns = useRef(false);
   const [gatesLoaded, setGatesLoaded] = useState(false), [signsLoaded, setSignsLoaded] = useState(false);
   const [gathered, setGathered] = useState<Gathered | null>(null), [picked, setPicked] = useState<Set<string>>(new Set()), [moved, setMoved] = useState<Record<string, Bucket>>({}), [healthTouched, setHealthTouched] = useState(false);
   const [newItem, setNewItem] = useState(""), [newMilestone, setNewMilestone] = useState("");
   const [error, setError] = useState<string | null>(null), [notice, setNotice] = useState(""), [busy, setBusy] = useState(false);
   const draftRevision = useRef(0), contextRevision = useRef(0);
+  const [signReadError, setSignReadError] = useState<string | null>(null);
+  const [signReadAttempt, setSignReadAttempt] = useState(0);
   const [heldCheckin, setHeldCheckin] = useState<{ scope: ReceiptScope; entry: PendingCheckin; canRetry?: boolean } | null>(null);
   const posting = useRef(false);
   const capturingRelease = useRef(false);
@@ -88,15 +92,24 @@ export function App() {
   }, [reload]);
   useEffect(() => {
     setSignsLoaded(false);
+    setSignReadError(null);
+    loadedSigns.current = null;
     if (mode !== "gates" || !selected) { setChecklist([]); setLoadingSigns(false); return; }
     let active = true;
     setChecklist([]);
     setLoadingSigns(true);
-    void signs(client, ctx, selected)
-      .then(s => { if (active) { setChecklist(s); setSignsLoaded(true); setLoadingSigns(false); } })
-      .catch(e => { if (active) { setError(explain(e)); setLoadingSigns(false); } });
+    const k = key(ctx, `signoffs:${selected}`);
+    void client.get<Signoff[]>(k).then(snapshot => {
+      if (!active) return;
+      const entries = snapshot ?? [];
+      loadedSigns.current = { key: k, snapshot, entries };
+      setChecklist(entries);
+      setSignsLoaded(true);
+      setLoadingSigns(false);
+    })
+      .catch(e => { if (active) { setSignReadError(explain(e)); setLoadingSigns(false); } });
     return () => { active = false; };
-  }, [client, mode, selected, ctx.workspace, ctx.project]);
+  }, [client, mode, selected, ctx.org, ctx.workspace, ctx.project, signReadAttempt]);
   const run = async (fn: () => Promise<void>) => { setBusy(true); setError(null); setNotice(""); try { await fn(); } catch (e) { setError(explain(e)); } finally { setBusy(false); } };
   const sharedProject = !personal(ctx) && !!ctx.project && !!ctx.org;
   const getScope = useCallback(async () => {
@@ -171,16 +184,45 @@ export function App() {
   const signView = useRef({ mode, selected });
   useLayoutEffect(() => { signView.current = { mode, selected }; }, [mode, selected]);
   const signScope = contextRevision.current;
+  const runSigns = (fn: () => Promise<void>) => {
+    if (busy || writingSigns.current || !signsLoaded || loadingSigns) return;
+    writingSigns.current = true;
+    void run(async () => { try { await fn(); } finally { writingSigns.current = false; } });
+  };
   const saveSigns = async (next: Signoff[], onSaved?: () => void) => {
     const isCurrent = () => signScope === contextRevision.current && signView.current.mode === "gates" && signView.current.selected === selected;
-    if (!isCurrent()) return;
+    const k = key(ctx, `signoffs:${selected}`);
+    const shown = loadedSigns.current;
+    if (!isCurrent() || shown?.key !== k || shown.entries !== checklist) return;
     try {
-      await client.set(key(ctx, `signoffs:${selected}`), next);
+      const result = await mini.cap<{ swapped: boolean }>("storage.kv", "compareExchange", {
+        key: k,
+        expectedWorkspace: ctx.workspace,
+        expected: shown.snapshot === null ? { present: false } : { present: true, value: shown.snapshot },
+        replacement: { present: true, value: next },
+      });
+      if (!isCurrent()) return;
+      if (result.swapped === false) {
+        setSignsLoaded(false);
+        const snapshot = await client.get<Signoff[]>(k).catch(error => {
+          if (isCurrent()) setSignReadError(explain(error));
+          return undefined;
+        });
+        if (!isCurrent() || snapshot === undefined) return;
+        const entries = snapshot ?? [];
+        loadedSigns.current = { key: k, snapshot, entries };
+        setChecklist(entries);
+        setSignsLoaded(true);
+        setNotice("Checklist changed in another Mini window. Review the latest items before trying again.");
+        return;
+      }
+      if (result.swapped !== true) throw new Error("Mini could not confirm this sign-off. Reopen Release gates before trying again.");
     } catch (error) {
       if (isCurrent()) throw error;
       return;
     }
     if (!isCurrent()) return;
+    loadedSigns.current = { key: k, snapshot: next, entries: next };
     setChecklist(next);
     onSaved?.();
   };
@@ -321,8 +363,14 @@ export function App() {
         {personal(ctx) && <p class="muted">Local milestones use all tasks on your personal board.</p>}
         <ul class="checks"><li><span class="num">{ready.done} / {ready.total}</span> tasks complete</li><li><span class="num">{ready.blocked}</span> blocked tasks</li><li><span class="num">{ready.overdue}</span> overdue tasks</li><li><span class="num">{ready.unapproved}</span> unapproved high-risk tasks</li></ul>
         <p class="muted">High-risk tasks require human approval on the Team board before release.</p>
-        <h2>Sign-offs</h2>{checklist.map(s => <div class="signoff" key={s.id}><Checkbox checked={!!s.reviewedAt} label={s.title} sub={s.reviewedAt ? `Reviewed by ${s.reviewer} · ${new Date(s.reviewedAt).toLocaleString()}` : undefined} onChange={v => void run(async () => { const reviewer = v ? await viewerName() : undefined; await saveSigns(checklist.map(x => x.id === s.id ? { ...x, reviewedAt: v ? Date.now() : null, reviewer } : x)); })} /><Button size="sm" disabled={busy} onClick={() => void run(() => saveSigns(checklist.filter(x => x.id !== s.id)))}>Remove {s.title}</Button></div>)}
-        <div class="actions"><Field label="Sign-off item" value={newItem} onInput={setNewItem} placeholder="QA smoke pass" /><Button disabled={busy || loadingSigns || !signsLoaded || !newItem.trim()} onClick={() => void run(async () => { await saveSigns([...checklist, { id: crypto.randomUUID(), title: newItem.trim(), reviewedAt: null }], () => setNewItem(current => current === newItem ? "" : current)); })}>Add sign-off</Button></div>
+        <h2>Sign-offs</h2>
+        {signReadError !== null && <div class="actions"><ErrorNote error={signReadError} /><Button disabled={busy || loadingSigns} onClick={() => {
+          setSignReadError(null);
+          setLoadingSigns(true);
+          setSignReadAttempt(attempt => attempt + 1);
+        }}>Reload sign-offs</Button></div>}
+        {checklist.map(s => <div class="signoff" key={s.id}><Checkbox checked={!!s.reviewedAt} label={s.title} sub={s.reviewedAt ? `Reviewed by ${s.reviewer} · ${new Date(s.reviewedAt).toLocaleString()}` : undefined} disabled={busy || loadingSigns || !signsLoaded} onChange={v => runSigns(async () => { const reviewer = v ? await viewerName() : undefined; await saveSigns(checklist.map(x => x.id === s.id ? { ...x, reviewedAt: v ? Date.now() : null, reviewer } : x)); })} /><Button size="sm" disabled={busy || loadingSigns || !signsLoaded} onClick={() => runSigns(() => saveSigns(checklist.filter(x => x.id !== s.id)))}>Remove {s.title}</Button></div>)}
+        <div class="actions"><Field label="Sign-off item" value={newItem} onInput={setNewItem} placeholder="QA smoke pass" /><Button disabled={busy || loadingSigns || !signsLoaded || !newItem.trim()} onClick={() => runSigns(async () => { await saveSigns([...checklist, { id: crypto.randomUUID(), title: newItem.trim(), reviewedAt: null }], () => setNewItem(current => current === newItem ? "" : current)); })}>Add sign-off</Button></div>
         {!personal(ctx) && ctx.org && <Button kind="primary" disabled={busy || loadingSigns || !gatesLoaded || !signsLoaded} onClick={() => {
           if (capturingRelease.current) return;
           capturingRelease.current = true;

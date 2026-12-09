@@ -79,7 +79,7 @@ This is what was built of [TRUST-SPEC.md](TRUST-SPEC.md). The shell half came fi
 - **Earned leash, host (9b).** `leash_history` (migration v8) and a pure `leash_proposal` shared with `leash.ts` through `leash-proposal.cases.json`. `POST /trust/{id}/leash/accept` and `/decline` answer only from the main window, Settings, the ledger or Requests. A widened line ends within 30 days; decline cuts it to 7. A rewind of a step the line approved shortens it; flagged runs never count. Proposals stay off until `labs.leash` is turned on; shortening is always on.
 - **Earned leash, ledger (9c).** A Labs switch, Earned leash, off by default, turns on proposals. The ledger and Requests page show a "1 proposal" strip with "Widen for 30 days" and "Not now", and rows the leash touched show their level, end date and because sentence.
 - **Agent yeses end on record.** A harness line that ends with its process writes a `trust.ended` activity row.
-- **Row menu.** Renew (lines ending within 3 days or expired while struck), Disconnect (lines that name one external agent), Details, and Export of the lines on screen as JSON or CSV. "Give them 30 days" for lines with no end.
+- **Row menu.** Renew (lines ending within 3 days, ended, or expired while struck), Disconnect (lines that name one external agent), Details, and Export of the lines on screen as JSON or CSV. "Give them 30 days" for lines with no end. Since Part 6, Renew and Keep work in place on the host (see below).
 - **Refusal wording everywhere.** The Requests page, menu bar, island, request toast and commands show the plain sentence and keep only the offers the refusal leaves.
 
 ## Guests (TRUST-HOST.md Part 5, spec step 11)
@@ -98,18 +98,52 @@ This is what was built of [TRUST-SPEC.md](TRUST-SPEC.md). The shell half came fi
 
 ## Migration, nudge and docs (spec step 13)
 
-- **Legacy nudge.** A local allow rule made before yeses had an end is listed as `legacy` and keeps working unchanged until the person acts. The ledger shows the amber banner "Some yeses were made before yeses had an end date. Still right? Give them 30 days, or strike any you don't need. Nothing changes until you do.", a bulk **Give them 30 days**, and **Keep 30 days** and **Strike** on each such row. Keeping makes the same rule (who, action, place, scope) through the rules API with a 30-day end, then removes the old one. A legacy rule with limits (`constraints`, such as one agent or a pay cap) is never remade this way, because the rules API can't carry them and the new rule would cover more: it keeps only its Strike.
+- **Legacy nudge.** A local allow rule made before yeses had an end is listed as `legacy` and keeps working unchanged until the person acts. The ledger shows the amber banner "Some yeses were made before yeses had an end date. Still right? Give them 30 days, or strike any you don't need. Nothing changes until you do.", a bulk **Give them 30 days**, and **Keep 30 days** and **Strike** on each such row. Keeping gives the rule a 30-day end in place (`POST /api/v1/trust/keep`, TRUST-HOST.md Part 6), so it keeps its id, its limits (`constraints`, such as one agent or a pay cap), its scope and its use count. A legacy rule with limits can now be kept too.
 - **The mark left after a permission.** The Agent keeps the host's invocation id on a step that changed something (`Step.invocation`). In the thread (`StepsBlock`) and on the run page (`RunView`), a step whose `action.invoke` row names a line it ran under with no card (`approvedBy: "rule:<id>"`, or `trustLine: "req:<id>"` for a task yes on a step that was not asked about) shows a small mark, "Allowed by your yes" or "Allowed by your yes for this task". A press opens Settings, Agent and access, with the line's row in the ledger shown, its details open and focused (`focusLine`). A line no longer listed says "That yes is no longer in the ledger. It may have ended or been struck." The code is `apps/agent/src/ui/trustMark.ts` with tests in `apps/agent/test/trust-mark.test.tsx`, and the ledger side is tested in `trustLedgerMenu.ui.test.ts`.
 - **Docs.** CONTRACT § 4 (cards, `detail.bind`, what a yes may be, rules with ends and constraints, Trust lines and the activity row fields), HOST_API (invoke `claim` and `stain`, rules, decide, a Trust section with the leash endpoints and the harness revoke body, Disconnect, surface tokens), EXTERNAL_AGENTS (the connect card, the claim from `_meta.reason`, pane scopes, Disconnect) and AGENT_HARNESSES (harness cards, Allow for this conversation, harness lines and how they end).
 
 Differs from the spec: the spec's mark reads "Allowed by your yes of 28 Nov". The Agent app can't read `/trust` (shell only), and the activity row names the line but not when it was given, so the mark has no date; the ledger it opens shows it.
 
+## Leftovers (TRUST-HOST.md Part 6)
+
+- **A strike never loosens an ask line.**
+  - Striking a widened line (level 2, or a level 3 the leash widened) ends the widening. The rule goes back to `ask` with no end, under the same id, with one `struck` row and a 30-day tombstone, so it keeps asking in Full mode.
+  - Restore widens it again to its old level and end, but only before that end passes and only while the rule is unchanged.
+  - Striking a plain ask line keeps it as it is and records `struck`.
+  - An ask rule whose end passes is kept, never deleted.
+  - The ledger offers Strike again on level 2 rows ("The widening ended, so it asks every time again.").
+- **Forgive.**
+  - `POST /trust/{id}/leash/forgive` works from the main window, Settings, the ledger or Requests only.
+  - `/trust` lines carry the last 5 rewinds as `leash.ticks`.
+  - The ledger row shows each rewind as a red tick that can be pressed to forgive it, and a forgiven one as a ring.
+  - A forgiven rewind counts as clean. It changes no rule or end, and a proposal still waits for the person.
+- **Renew in place.**
+  - `POST /trust/{id}/renew` and `/renew/preview` keep the line's id, limits, scope and use count.
+  - They renew a live line, one that ended in the last 30 days, or one that ended while struck.
+  - The end is clamped as a lasting yes's is. Send, pay, delete, share, install, high-risk and capped lines need the sentence typed back.
+  - In the ledger, Renew shows the host's sentence to type back, or one "Renew for N days" confirm, inline in the row. The renew sheet, the scoped make-new-then-delete path and their helpers are gone.
+- **Keep.** `POST /trust/keep` with `{ ids, days: 30 }` gives yeses with no end an end in place, with their limits. "Give them 30 days" and "Keep 30 days" use it, and the restriction on legacy lines with limits is gone.
+- **Ended lines.**
+  - `GET /trust?include=ended` lists lines that ended in the last 30 days, with `status: "ended"` and `endedAt`. Harness lines that end now leave a tombstone too.
+  - The ledger asks for them. They show greyed at the end of their group with "Ended <date>. It asks again." and a Renew button where they can be renewed.
+  - They are not counted as yeses ("1 ended" beside the group).
+- **Export.** `GET /trust/export` returns `mini-trust.v1` with the device and every line, without request ids and proposals. The ledger's JSON uses it, cut to the lines on screen, and falls back to its own file on an older host.
+- **Activity.** These rows are new: `trust.renewed`, `trust.kept` and `leash.forgiven`. `trust.expired` now has `kept: "ask"` when an ask rule stayed at its end.
+
+Choices that differ, and why:
+- **Striking a deny rule still removes it**, as before. In Full mode, the action then runs unasked. The ledger does not offer Strike on deny lines (they are edited in Rules), and this part changed only ask lines.
+- **A strike on a plain ask line answers with the line as it is** (`status: "active"`) rather than `revoked`, because nothing was removed and there is nothing to restore.
+- **The host's status for an ended line is `ended`.** The shell reads it as `expired` from `expiresAt`, as it reads any line past its end, so it needed no change in `trustModel.ts`.
+- **Keep preserving constraints is tested in a unit test** (`trust::tests`), because the rules API can't make a rule with constraints from an integration test.
+
+## Compact cards (step 4)
+
+- **Island and menu bar.** Each pending request is a two-line row built from the host card: What and Where, then Cost and Undo. "Allow once" and "Don't allow" show in place only when all four cells are known and short, risk is below high, there are no flags and the host offers Allow once. Every other row, legacy requests included, shows Review, which opens the full card in Mini. Decisions go as `via: island` or `menubar`; a refusal narrows the row. While presenting, rows say "Needs you" and Review only. Grant buttons wait 500 ms and re-arm when a request changes; a new row never takes focus.
+- **Agent thread.** The ask card reads the host card and shows the title, risk, What, Where and Undo, with Review only. The Agent app never decides; Review posts `request.review`.
+
 ## Not built
 
-- These host steps:
-  - a forgive endpoint, the leash glyph in pane headers, and a strike that ends a widening but keeps the ask line (until then a widened ask line has no Strike)
-- The thread card in the Agent app, the island and the menu bar (the rest of step 4).
-- Host endpoints for renew, bulk keep and export (the shell makes a new rule and deletes the old one, so the old line's use count is lost), and ended lines in `/trust`.
+- The leash glyph in pane headers.
 
 ## Checked, and not checked
 
@@ -120,4 +154,12 @@ Differs from the spec: the spec's mark reads "Allowed by your yes of 28 Nov". Th
   - Other packages: Canvas, Reader, Portal, Teamboard and Agent each have one or two failing tests, and every one of those also fails on the base commit. Editor failed once and passed on a rerun.
   - The Biome half of `pnpm lint` already fails on the base commit. This branch still adds non-null assertions and a few ARIA-role findings of the kinds the repo already has. The Rust half could not run here (no GTK libraries).
 - Step 13 (Dec 9, 2026): `pnpm -C ui/shell typecheck` and `pnpm -C apps/agent typecheck` pass; `pnpm -C ui/shell test` 4532 pass and only `storeRemoteLayout.test.ts` fails, as before; the Agent's tests pass except `bot-face-sites.test.tsx` ("heads the bot's work"), which fails the same way with this step's changes taken out; `pnpm lint:style` passes.
+- Part 6 (Dec 9, 2026):
+  - `cargo build --workspace --exclude mini --exclude mini-desktop` passes.
+  - `cargo test -p mini-host` passes for `--test trust`, `--test leash`, `--test guests`, `--test trust_surfaces` and `--test security`.
+  - `cargo test -p mini-host --lib`: 938 pass and 44 fail, and every one of the 44 also fails on the base commit.
+  - `cargo test -p mini-store` passes.
+  - `pnpm -C ui/shell typecheck` passes.
+  - `pnpm -C ui/shell test`: 4861 pass and only `storeRemoteLayout.test.ts` fails, as before.
+  - `pnpm lint:style` passes.
 - No screen was looked at in a running Mini.

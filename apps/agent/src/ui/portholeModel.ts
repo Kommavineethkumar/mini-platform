@@ -86,7 +86,11 @@ export function currentStep(run: Run): string | undefined {
 export function statusLine(run: Run): string {
   const p = phaseOf(run);
   const steps = run.steps ?? [];
-  if (p === "done") return `Done in ${steps.filter((s) => s.kind !== "model").length} steps`;
+  if (p === "done") {
+    // A plain reply took no steps: "Done in 0 steps" reads like a fault.
+    const n = steps.filter((s) => s.kind !== "model").length;
+    return n === 0 ? "Done" : `Done in ${n} step${n === 1 ? "" : "s"}`;
+  }
   if (p === "stopped") return "You stopped it";
   if (p === "failed") return run.error ? `Ended: ${run.error.replace(/\s+/g, " ").slice(0, 80)}` : "Ended with an error";
   if (run.takenOver) return "You have the tab; it waits until you hand it back";

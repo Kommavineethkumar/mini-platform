@@ -375,7 +375,12 @@ pub fn live_rules(state: &HostState) -> MiniResult<Arc<Vec<Rule>>> {
             // comes; it is not deleted, which in Full mode would let the action run unasked.
             match crate::leash::expire_widened(state, rule, now)? {
                 Some(back) => rules.push(back),
-                None => trust::end_rule(state, rule, now)?,
+                // A plain allow line ends; an ask line of the person's keeps asking (its end cleared).
+                None => {
+                    if let Some(kept) = trust::end_rule(state, rule, now)? {
+                        rules.push(kept);
+                    }
+                }
             }
         }
         state.emit(Event::new("trust.changed", json!({ "ended": dead.iter().map(|r| format!("rule:{}", r.id)).collect::<Vec<_>>() })));

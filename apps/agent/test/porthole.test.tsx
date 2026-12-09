@@ -62,6 +62,8 @@ describe("Porthole: what the card says", () => {
     expect(statusLine(run([step({ id: "q", virtual: "ask", status: "waiting" })]))).toBe("Asking you something");
     expect(statusLine(run([step({ id: "m", kind: "model", status: "running" })]))).toBe("Thinking");
     expect(statusLine(run([step({ id: "a" }), step({ id: "b" })], { status: "done" }))).toBe("Done in 2 steps");
+    expect(statusLine(run([step({ id: "a" })], { status: "done" }))).toBe("Done in 1 step");
+    expect(statusLine(run([], { status: "done" }))).toBe("Done");
     expect(statusLine(run([], { status: "stopped" }))).toBe("You stopped it");
     expect(statusLine(run([], { takenOver: true }))).toMatch(/hand it back/);
     expect(verbFor({ action: "browser.read.v1", title: "x" })).toBe("Reading a page");

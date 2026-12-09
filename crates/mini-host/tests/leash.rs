@@ -436,3 +436,144 @@ async fn striking_a_line_records_it_and_leaves_no_declined() {
     assert!(t.activity("leash.declined").await.is_empty());
     t.host.stop().await.unwrap();
 }
+
+// ---------------------------------------------------------------- Part 6: a strike only ever tightens; forgive
+
+impl T {
+    /// Make `line` (an ask line for work.edit.v1) earn a proposal and accept it to `to` (2 or 3).
+    async fn widen(&self, line: &str, to: u64, from_run: usize) -> usize {
+        let mut n = from_run;
+        let need = if to == 2 { 3 } else { 8 };
+        while self.leash(line).await["proposal"]["to"].as_u64() != Some(to) {
+            let decision = if self.leash(line).await["level"] == 2 { "allow_task" } else { "allow_once" };
+            self.yes("work.edit.v1", edit(n), &format!("run_{n}"), decision).await;
+            n += 1;
+            assert!(n - from_run <= need, "{line} should earn level {to}");
+        }
+        let (st, r) = self.answer(line, "accept", json!({"to": to, "via": "ledger"})).await;
+        assert_eq!(st, 200, "{r}");
+        n
+    }
+    async fn rule(&self, line: &str) -> Option<Value> {
+        let (_, rules) = self.sh("GET", "/api/v1/rules", None).await;
+        rules.as_array().unwrap().iter().find(|r| format!("rule:{}", r["id"].as_str().unwrap()) == line).cloned()
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn striking_a_widened_line_ends_the_widening_keeps_it_asking_in_full_mode_and_restore_widens_it_again() {
+    let t = T::start().await;
+    t.sh("PUT", "/api/v1/settings", Some(json!({"labs.leash": true}))).await;
+    let line = t.ask_line("work.edit.v1").await;
+    let n = t.widen(&line, 2, 0).await;
+    let end = t.line(&line).await.unwrap()["expiresAt"].as_i64().unwrap();
+    t.sh("PUT", "/api/v1/settings", Some(json!({"agent.mode": "full"}))).await;
+
+    // Strike on a level-2 line: the rule stays, asks every time, and the struck line stands in its row with Restore
+    let (st, r) = t.sh("POST", &format!("/api/v1/trust/{line}/revoke"), None).await;
+    assert_eq!(st, 200, "{r}");
+    assert_eq!((r["line"]["status"].as_str(), r["line"]["leash"]["level"].as_u64()), (Some("revoked"), Some(2)), "{r}");
+    let rule = t.rule(&line).await.expect("the ask rule is kept");
+    assert_eq!((rule["decision"].as_str(), &rule["expiresAt"]), (Some("ask"), &Value::Null), "{rule}");
+    for k in 0..3 {
+        let id = t.asked("work.edit.v1", edit(100 + k), &format!("run_s{k}")).await;
+        let c = t.card(&id).await;
+        assert!(offer_ids(&c).contains(&"once"), "level 1 again: every call asks with the full card: {c}");
+    }
+    let listed: Vec<Value> = t.lines().await.into_iter().filter(|l| l["id"] == line.as_str()).collect();
+    assert_eq!(listed.len(), 1, "one row: {listed:?}");
+    assert_eq!(listed[0]["status"], "revoked", "{listed:?}");
+    assert_eq!(listed[0]["expiresAt"].as_i64(), Some(end), "with the end it had, for Restore");
+    assert!(t.activity("trust.revoked").await.iter().any(|a| a["detail"]["line"] == line.as_str()));
+    assert!(t.activity("leash.declined").await.is_empty(), "a strike answers no proposal");
+
+    // Restore: the widening comes back with its original end, so the line asks once per task again
+    let (st, r) = t.sh("POST", &format!("/api/v1/trust/{line}/restore"), None).await;
+    assert_eq!(st, 200, "{r}");
+    let l = &r["line"];
+    assert_eq!((l["decision"].as_str(), l["leash"]["level"].as_u64(), l["expiresAt"].as_i64()), (Some("ask"), Some(2), Some(end)), "{l}");
+    let id = t.asked("work.edit.v1", edit(200), "run_r").await;
+    assert_eq!(offer_ids(&t.card(&id).await), ["deny", "task"]);
+    assert_eq!(t.line(&line).await.unwrap()["status"], "active");
+
+    // Level 3 (an allow line the leash widened): a strike takes it back to asking, never to nothing
+    t.sh("PUT", "/api/v1/settings", Some(json!({"agent.mode": "ask"}))).await;
+    t.decide(&id, json!({"decision": "allow_task"})).await;
+    t.runs("work.edit.v1", edit(200), "run_r").await;
+    t.widen(&line, 3, n + 1).await;
+    t.runs("work.edit.v1", edit(300), "run_l3").await;
+    t.sh("PUT", "/api/v1/settings", Some(json!({"agent.mode": "full"}))).await;
+    let (st, r) = t.sh("POST", &format!("/api/v1/trust/{line}/revoke"), None).await;
+    assert_eq!((st, r["line"]["decision"].as_str()), (200, Some("allow")), "{r}");
+    assert_eq!(t.rule(&line).await.unwrap()["decision"], "ask");
+    t.asked("work.edit.v1", edit(301), "run_l3b").await;
+    let (st, r) = t.sh("POST", &format!("/api/v1/trust/{line}/restore"), None).await;
+    assert_eq!((st, r["line"]["decision"].as_str(), r["line"]["leash"]["level"].as_u64()), (200, Some("allow"), Some(3)), "{r}");
+    t.runs("work.edit.v1", edit(302), "run_l3c").await;
+
+    // Strike on an ask line that already asks every time: kept, so in Full mode it still asks
+    let plain = t.ask_line("work.purge.v1").await;
+    let (st, r) = t.sh("POST", &format!("/api/v1/trust/{plain}/revoke"), None).await;
+    assert_eq!((st, r["line"]["decision"].as_str()), (200, Some("ask")), "{r}");
+    assert!(t.rule(&plain).await.is_some(), "an ask rule is never deleted by a strike");
+    t.asked("work.purge.v1", json!({"path": "/w/x"}), "run_p").await;
+    let (st, r) = t.sh("POST", &format!("/api/v1/trust/{plain}/restore"), None).await;
+    assert_eq!(st, 404, "nothing was taken away, so nothing to restore: {r}");
+
+    // a widened line renews only by a new proposal
+    let (st, r) = t.sh("POST", &format!("/api/v1/trust/{line}/renew"), Some(json!({}))).await;
+    assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (409, Some("renew_by_proposal")), "{r}");
+
+    // why it matters: with the rule deleted (as a strike used to), Full mode runs the edit unasked
+    let (st, _) = t.sh("DELETE", &format!("/api/v1/rules/{}", line.trim_start_matches("rule:")), None).await;
+    assert_eq!(st, 200);
+    t.runs("work.edit.v1", edit(999), "run_free").await;
+    t.host.stop().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn forgiving_a_rewind_counts_it_clean_and_never_widens_anything() {
+    let t = T::start().await;
+    t.sh("PUT", "/api/v1/settings", Some(json!({"labs.leash": true}))).await;
+    let line = t.ask_line("work.edit.v1").await;
+    for n in 0..2 {
+        t.yes("work.edit.v1", edit(n), &format!("run_{n}"), "allow_once").await;
+    }
+    let (st, r) = t.sh("POST", "/api/v1/trust/leash/rewound", Some(json!({"task": "run_1"}))).await;
+    assert_eq!((st, &r["touched"]), (200, &json!([line])), "{r}");
+    let l = t.leash(&line).await;
+    assert_eq!((l["rewinds"].as_u64(), l["cleanStreak"].as_u64(), l["coolUntilClean"].as_u64()), (Some(1), Some(0), Some(3)), "{l}");
+    let ticks = l["ticks"].as_array().unwrap().clone();
+    assert_eq!((ticks.len(), ticks[0]["forgiven"].as_bool(), ticks[0]["run"].as_str()), (1, Some(false), Some("run_1")), "{l}");
+    let at = ticks[0]["at"].as_i64().unwrap();
+
+    // only the person, in the main window or Settings, and only a rewind the line has
+    for via in ["island", "menubar", "phone", "dashboard"] {
+        let (st, r) = t.answer(&line, "forgive", json!({"via": via})).await;
+        assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (403, Some("surface_not_allowed")), "{via}: {r}");
+    }
+    let (st, _) = call("POST", format!("{}/api/v1/trust/{line}/leash/forgive", t.host.url()), &t.agent, Some(json!({}))).await;
+    assert_eq!(st, 403, "an app never forgives");
+    let (st, r) = t.answer(&line, "forgive", json!({"at": at + 1, "via": "ledger"})).await;
+    assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (409, Some("no_rewind")), "{r}");
+
+    let (st, r) = t.answer(&line, "forgive", json!({"at": at, "via": "ledger"})).await;
+    assert_eq!(st, 200, "{r}");
+    let l = &r["line"];
+    assert_eq!((l["decision"].as_str(), &l["expiresAt"], l["leash"]["level"].as_u64()), (Some("ask"), &Value::Null, Some(1)), "nothing widened: {l}");
+    let m = &l["leash"];
+    assert_eq!((m["rewinds"].as_u64(), m["forgiven"].as_u64(), m["cleanStreak"].as_u64()), (Some(0), Some(1), Some(2)), "{m}");
+    assert_eq!(m["ticks"][0]["forgiven"], true, "the red tick is a ring now: {m}");
+    assert!(m["proposal"].is_null(), "not earned yet: {m}");
+    let (st, r) = t.answer(&line, "forgive", json!({"via": "ledger"})).await;
+    assert_eq!((st, r["error"]["detail"]["reason"].as_str()), (409, Some("no_rewind")), "already forgiven: {r}");
+    let acts = t.activity("leash.forgiven").await;
+    assert_eq!((acts.len(), acts[0]["detail"]["of"].as_i64()), (1, Some(at)), "{acts:?}");
+
+    // one more clean use earns a proposal, which still waits for the person: the line asks as before
+    t.yes("work.edit.v1", edit(2), "run_2", "allow_once").await;
+    let l = t.line(&line).await.unwrap();
+    assert_eq!((l["leash"]["proposal"]["to"].as_u64(), l["decision"].as_str(), l["leash"]["level"].as_u64()), (Some(2), Some("ask"), Some(1)), "{l}");
+    t.asked("work.edit.v1", edit(3), "run_3").await;
+    t.host.stop().await.unwrap();
+}
