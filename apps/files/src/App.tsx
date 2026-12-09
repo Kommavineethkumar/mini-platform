@@ -95,7 +95,9 @@ export function App() {
   const [bookmarkPending, setBookmarkPending] = useState(false);
   const [busy, setBusy] = useState(false);
   const [edit, setEdit] = useState(false);
-  const [draft, setDraft] = useState("");
+  const [draft, paintDraft] = useState("");
+  const currentDraft = useRef("");
+  const setDraft = useCallback((text: string) => { currentDraft.current = text; paintDraft(text); }, []);
   const [openedRevision, setOpenedRevision] = useState<string>();
   const draftRevision = useRef(0);
   const writingFile = useRef(false);
@@ -124,7 +126,13 @@ export function App() {
   const restoreFlight = useRef(false);
   const [isNarrowWidth, setIsNarrowWidth] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
-  const [pendingNav, setPendingNav] = useState<(() => void) | null>(null);
+  const [pendingNav, paintPendingNav] = useState<(() => void) | null>(null);
+  const currentPendingNav = useRef<typeof pendingNav>(null);
+  const setPendingNav = useCallback((action: typeof pendingNav) => {
+    const review = action ? () => action() : null;
+    currentPendingNav.current = review;
+    paintPendingNav(() => review);
+  }, []);
   const [nameDialog, showNameDialog] = useState<{ mode: NameMode; target: string; workspace?: string } | null>(null);
   const activeNameDialog = useRef<typeof nameDialog>(null);
   const setNameDialog = (next: typeof nameDialog) => {
@@ -153,7 +161,7 @@ export function App() {
   const dirty = edit && !!preview && draft !== (rawText(preview) ?? "");
   dirtyRef.current = dirty;
   /** Unsaved edits are never dropped silently: navigation asks first, then runs `action`. */
-  const guard = useCallback((action: () => void) => { if (dirtyRef.current) setPendingNav(() => action); else action(); }, []);
+  const guard = useCallback((action: () => void) => { if (dirtyRef.current) setPendingNav(action); else action(); }, [setPendingNav]);
   const loadFolder = useCallback(async (folder: string, force = false): Promise<FileEntry[]> => {
     if (!force && dirtyRef.current) { guard(() => void loadFolder(folder, true)); return []; }
     const request = ++folderRequest.current;
@@ -297,8 +305,15 @@ export function App() {
     finally { creatingCheckpoint.current = false; setCheckpointCreating(false); }
   };
   checkpointAction.current = createCheckpoint;
-  const cancelEdit = () => { if (dirtyRef.current) setPendingNav(() => () => {}); else { setEdit(false); setDraft(rawText(preview) ?? ""); } };
-  const discardAndGo = () => { const go = pendingNav; setPendingNav(null); setEdit(false); setDraft(rawText(preview) ?? ""); dirtyRef.current = false; go?.(); };
+  const cancelEdit = () => { if (dirtyRef.current) setPendingNav(() => {}); else { setEdit(false); setDraft(rawText(preview) ?? ""); } };
+  const discardAndGo = () => {
+    if (!pendingNav || currentPendingNav.current !== pendingNav) return;
+    setPendingNav(null);
+    setEdit(false);
+    setDraft(rawText(preview) ?? "");
+    dirtyRef.current = false;
+    pendingNav();
+  };
   const openNameDialog = (mode: NameMode, target: string) => { setNameDialog({ mode, target, workspace: mini.context?.workspace }); setNameValue(mode === "rename" ? target.split("/").at(-1) ?? "" : ""); setNameError(""); };
   const restoreNow = async ({ checkpoint: target, review }: RestoreChoice) => {
     if (restoreFlight.current) return;
@@ -385,15 +400,16 @@ export function App() {
       return;
     }
     const revision = draftRevision.current;
+    const text = currentDraft.current;
     const view = previewRequest.current;
     writingFile.current = true;
     setSavingFile(true);
     setSaveError("");
     try {
-      const saved = await api.write(selection, draft, openedRevision);
+      const saved = await api.write(selection, text, openedRevision);
       if (view !== previewRequest.current) return;
       setOpenedRevision(saved.revision);
-      setPreview((old) => old ? { ...previewOf(selection, draft, saved.bytes), hint: old.hint } : old);
+      setPreview((old) => old ? { ...previewOf(selection, text, saved.bytes), hint: old.hint } : old);
       const unchanged = revision === draftRevision.current;
       if (unchanged) setEdit(false);
       setError("");
@@ -515,7 +531,7 @@ export function App() {
     if (preview.kind === "csv") return <div class="csv-wrap"><table><tbody>{(preview.rows ?? []).map((row, ri) => <tr key={ri}>{row.map((cell, ci) => ri === 0 ? <th key={ci} scope="col">{cell}</th> : <td key={ci}>{cell}</td>)}</tr>)}</tbody></table></div>;
     const content = edit ? draft : preview.kind === "html" ? preview.content ?? "" : preview.content ?? "";
     if (preview.kind === "json" && !edit && preview.tree !== undefined) return <div class="json-tree" role="tree" aria-label="JSON preview">{jsonNode(preview.tree, "root", 0, { nodes: 0, truncated: false })}</div>;
-    return <div class="text-preview">{preview.outline?.length ? <nav aria-label="Markdown outline" class="outline">{preview.outline.map((item, idx) => <span key={`${idx}:${item}`}>{item}</span>)}</nav> : null}{edit ? <textarea aria-label={`Edit ${basename(selection)}`} value={draft} onInput={(e) => { draftRevision.current++; setDraft(e.currentTarget.value); }} /> : preview.kind === "markdown" ? <pre class="markdown">{content}</pre> : <div class="numbered-code" role="group" aria-label="Code preview with line numbers"><pre class="line-numbers" aria-hidden="true">{content.split("\n").map((_, index) => index + 1).join("\n")}</pre><pre class="code">{content}</pre></div>}</div>;
+    return <div class="text-preview">{preview.outline?.length ? <nav aria-label="Markdown outline" class="outline">{preview.outline.map((item, idx) => <span key={`${idx}:${item}`}>{item}</span>)}</nav> : null}{edit ? <textarea aria-label={`Edit ${basename(selection)}`} value={draft} onInput={(e) => { const text = e.currentTarget.value; draftRevision.current++; dirtyRef.current = text !== (rawText(preview) ?? ""); setDraft(text); }} /> : preview.kind === "markdown" ? <pre class="markdown">{content}</pre> : <div class="numbered-code" role="group" aria-label="Code preview with line numbers"><pre class="line-numbers" aria-hidden="true">{content.split("\n").map((_, index) => index + 1).join("\n")}</pre><pre class="code">{content}</pre></div>}</div>;
   };
 
   const shell = inShell();
