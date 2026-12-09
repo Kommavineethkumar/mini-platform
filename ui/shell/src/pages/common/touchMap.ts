@@ -350,3 +350,105 @@ export function plainWords(areas: readonly TouchArea[], mode: "review" | "instal
 
 /** The names of the tiles switched off in a review, for the list's last line ("Switched off: Terminal and Git."). */
 export const switchedOff = (areas: readonly TouchArea[]): string[] => areas.flatMap((a) => a.tiles).filter((t) => t.state === "off").map((t) => inSentence(t.name));
+
+// ---------------------------------------------------------------- used versus allowed (round eighteen)
+
+/** The window "Used versus allowed" counts over. */
+export const USE_WINDOW_DAYS = 30;
+const DAY = 86_400_000;
+
+/** What agents did with one capability inside the window. `ops` are the operations they called, most used first. */
+export interface CapUse { count: number; last: number; ops: string[] }
+
+/**
+ * Agent use of an app's capabilities over the last `USE_WINDOW_DAYS` days, from the activity log. The host writes a
+ * `capability.call` row only for calls an agent makes (crates/mini-host/src/caps.rs), never the app's own use, so this
+ * says what agents used and nothing about the app itself. `capped`: the read hit its limit, so counts are a floor.
+ */
+export interface AgentUse { since: number; byCap: Record<string, CapUse>; capped: boolean }
+
+export function agentUse(rows: readonly UseRow[], now = Date.now(), limit?: number): AgentUse {
+  const since = now - USE_WINDOW_DAYS * DAY;
+  const tally: Record<string, { count: number; last: number; ops: Map<string, number> }> = {};
+  for (const r of rows) {
+    if (r.kind !== "capability.call" || r.result !== "ok" || !r.action?.startsWith("cap:") || r.at < since || r.at > now + DAY) continue;
+    const rest = r.action.slice(4);
+    const dot = rest.lastIndexOf(".");
+    const cap = dot > 0 ? rest.slice(0, dot) : rest;
+    const op = dot > 0 ? rest.slice(dot + 1) : "";
+    if (!tally[cap]) tally[cap] = { count: 0, last: 0, ops: new Map() };
+    const t = tally[cap];
+    t.count++;
+    t.last = Math.max(t.last, r.at);
+    if (op) t.ops.set(op, (t.ops.get(op) ?? 0) + 1);
+  }
+  const byCap: Record<string, CapUse> = {};
+  for (const [cap, t] of Object.entries(tally)) byCap[cap] = { count: t.count, last: t.last, ops: [...t.ops.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([o]) => o) };
+  return { since, byCap, capped: limit !== undefined && rows.length >= limit };
+}
+
+/** When the app first held each capability it holds now: the oldest held grant's `createdAt`. */
+export function heldSince(grants: readonly Pick<Grant, "capability" | "decision" | "createdAt">[]): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const g of grants) {
+    if (g.decision === "deny" || typeof g.createdAt !== "number") continue;
+    const seen = out[g.capability];
+    if (seen === undefined || g.createdAt < seen) out[g.capability] = g.createdAt;
+  }
+  return out;
+}
+
+/**
+ * One lit tile against agent use: `used` in the window; `quiet` held since before the window and no agent used it;
+ * `fresh` held for less than the window and no agent used it yet; `unknown` no agent use and no grant date (automatic).
+ */
+export type UseState = "used" | "quiet" | "fresh" | "unknown";
+
+export function useStateOf(id: string, use: AgentUse, since: Readonly<Record<string, number>>): UseState {
+  if (use.byCap[id]?.count) return "used";
+  const held = since[id];
+  if (held === undefined) return "unknown";
+  return held <= use.since ? "quiet" : "fresh";
+}
+
+const times = (n: number, capped: boolean): string => `${capped ? "at least " : ""}${n} ${n === 1 ? "time" : "times"}`;
+
+/** The tile's line: "Used by an agent 3 times in 30 days, last Today, 10:42" / "No agent use in 30 days" / "No agent use yet". */
+export function useText(id: string, use: AgentUse, since: Readonly<Record<string, number>>, now = Date.now()): string {
+  const u = use.byCap[id];
+  if (u?.count) return `Used by an agent ${times(u.count, use.capped)} in ${USE_WINDOW_DAYS} days, last ${dayHeading(u.last, now)}, ${clock(u.last)}`;
+  const s = useStateOf(id, use, since);
+  return s === "fresh" ? "No agent use yet" : `No agent use in ${USE_WINDOW_DAYS} days`;
+}
+
+/** "Read, list" for the tile's tip: what agents called. */
+export const opsText = (u: CapUse | undefined): string => (u?.ops.length ? `Agents called: ${andList(u.ops.slice(0, 5))}${u.ops.length > 5 ? ` and ${u.ops.length - 5} more` : ""}` : "");
+
+/** The summary under the map: what agents used, what they didn't, and what Mini can't see. */
+export interface UseSummary { used: string[]; quiet: string[]; fresh: string[]; sentences: string[] }
+
+export function useSummary(areas: readonly TouchArea[], use: AgentUse, since: Readonly<Record<string, number>>, who?: string): UseSummary {
+  const name = who?.trim() || "this app";
+  const used: string[] = [];
+  const quiet: string[] = [];
+  const fresh: string[] = [];
+  let lit = 0;
+  for (const t of areas.flatMap((a) => a.tiles)) {
+    if (t.state !== "lit") continue;
+    lit++;
+    const s = useStateOf(t.id, use, since);
+    const n = inSentence(t.name);
+    if (s === "used") used.push(n);
+    else if (s === "quiet" && !t.autoGranted) quiet.push(n);
+    else if (s === "fresh" && !t.autoGranted) fresh.push(n);
+  }
+  const sentences: string[] = [];
+  if (!lit) return { used, quiet, fresh, sentences };
+  sentences.push(used.length
+    ? `In the last ${USE_WINDOW_DAYS} days, agents used ${andList(used)} through ${name}${use.capped ? " (counted from the latest calls only)" : ""}.`
+    : `In the last ${USE_WINDOW_DAYS} days, no agent used anything ${name} can reach.`);
+  if (quiet.length) sentences.push(`${andList(quiet)} ${quiet.length === 1 ? "was" : "were"} allowed more than ${USE_WINDOW_DAYS} days ago and no agent used ${quiet.length === 1 ? "it" : "them"} since.`);
+  if (fresh.length) sentences.push(`${andList(fresh)} ${fresh.length === 1 ? "was" : "were"} allowed recently and no agent has used ${fresh.length === 1 ? "it" : "them"} yet.`);
+  sentences.push(`Mini records what agents do, not what ${name} does on its own, so check before you revoke.`);
+  return { used, quiet, fresh, sentences };
+}

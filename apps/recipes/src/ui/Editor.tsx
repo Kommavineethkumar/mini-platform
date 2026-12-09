@@ -19,7 +19,10 @@ function botDraft(input: Record<string, unknown> | undefined): BotDraft {
   const payload = (input?.payload && typeof input.payload === "object" ? input.payload : {}) as Record<string, unknown>;
   const send: string[] = [];
   const extra: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(payload)) (typeof v === "string" && TEMPLATE.exec(v)?.[1] === k ? send.push(k) : (extra[k] = v));
+  for (const [k, v] of Object.entries(payload)) {
+    if (typeof v === "string" && TEMPLATE.exec(v)?.[1] === k) send.push(k);
+    else extra[k] = v;
+  }
   return { botId: String(input?.botId ?? ""), botTitle: String(input?.botTitle ?? ""), event: String(input?.event ?? STEP_EVENT), send, extra };
 }
 
