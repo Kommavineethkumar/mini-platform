@@ -12,7 +12,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { AppIcon, Button, Dialog, Kbd, Toggle } from "@mini/kit";
 import type { IntentHandler } from "@mini/types";
 import { api, explain, hostUrl, shellToken } from "../api/client";
-import { appById, readSetting, toast } from "../state/store";
+import { appById, readSetting, failToast, toast } from "../state/store";
 import { DEFAULTS_KEY, fitting, intentNoun, intentVerb, pickIndex, rememberedFor, summarize, withDefault } from "../state/intents";
 import { recordIntentSeam } from "../state/seamsSession";
 import { handleCentrally, post, type FrameCtx } from "./bridge";
@@ -59,7 +59,7 @@ async function readDefaults(): Promise<unknown> {
 }
 async function saveDefault(intent: string, handlerId: string | null) {
   try { await api.saveCoreSettings({ [DEFAULTS_KEY]: withDefault(await readDefaults(), intent, handlerId) }); }
-  catch (e) { toast(`Could not remember that: ${explain(e)}`, { icon: "warn" }); }
+  catch (e) { failToast(e, { lead: "Could not remember that: " }); }
 }
 
 async function deliver(from: string, intent: string, data: Record<string, unknown>, h: IntentHandler, remembered: boolean, fromItem?: string): Promise<Result> {
@@ -75,7 +75,7 @@ async function deliver(from: string, intent: string, data: Record<string, unknow
     else toast(r.error?.message ?? `${h.appName} could not take it.`, { icon: "warn" });
     return { ok: r.ok, handler: h.id, status: r.status, ...(r.output !== undefined ? { output: r.output } : {}), ...(r.error ? { error: r.error } : {}) };
   } catch (e) {
-    toast(explain(e), { icon: "warn" });
+    failToast(e);
     return { ok: false, handler: h.id, status: "error", error: { code: (e as { code?: string }).code ?? "internal", message: explain(e) } };
   }
 }

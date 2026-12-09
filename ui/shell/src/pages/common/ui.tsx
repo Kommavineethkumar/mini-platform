@@ -3,9 +3,10 @@ import type { ComponentChildren, JSX } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Chip, Dialog, ErrorCard, ErrorNote, Icon, Skeleton, Tile, textPx } from "@mini/kit";
 import { api } from "../../api/client";
-import { labPremended } from "../../state/labSignals";
+import { labKind, labPremended } from "../../state/labSignals";
 import { humanError } from "./errors";
 import { failureNote, reconnectDelay, type StagedFix } from "./fixPlanners";
+import { fixAction, kindFailure, plainEnough } from "./kindFailures";
 import { fallbackIcon, iconSource, svgDataUrl } from "./svg";
 
 /** Root of a page: fills the pane, positions sheets. */
@@ -151,9 +152,16 @@ function useSecondsLeft(at: number | undefined): number | undefined {
  *  `onRetry` must be a reload of what failed to load, as it is for every caller). A portal that asked Mini to slow down (429,
  *  errors.ts `portalSlowDown`) gets a warning card that counts its wait down, tries once the wait is over, and offers
  *  "Try again now". With the lab off the markup is exactly
- *  the old state; `safe`, `todo`, `details` and `fix` are not drawn, and nothing is retried. */
-export function ErrorState({ error, onRetry, title = "Mini cannot load this", safe, todo, details, fix, autoRetry = true }: {
+ *  the old state; `safe`, `todo`, `details` and `fix` are not drawn, and nothing is retried.
+ *  With Kind failures on (labs.kind), the same card, and its words come from the shared catalogue (kindFailures.ts) read
+ *  from `cause` (the error itself) or else from `error`: ① says what happened in plain words, the code and the system's
+ *  words go behind Details, ② and ③ fill in where the caller gave none, and when trying again cannot help the one action is
+ *  the fix Mini can make (reload the window, open the Settings row that decides). A staged fix still comes first. A portal
+ *  429 is the catalogue's rate-limit kind, on the same warning card with the same countdown and "Try again now". */
+export function ErrorState({ error, cause, onRetry, title = "Mini cannot load this", safe, todo, details, fix, autoRetry = true }: {
   error: string;
+  /** The error itself, when the caller has it (`useLoad`'s `cause`), so Kind failures can read its code. */
+  cause?: unknown;
   onRetry?: () => void;
   /** Let the card run `onRetry` by itself for a host it cannot reach or a portal 429 (the default). False where a retry is
    *  costly or remounts the card (an app frame's reload): the card then promises no try of its own, and Try again stays. */
@@ -170,12 +178,43 @@ export function ErrorState({ error, onRetry, title = "Mini cannot load this", sa
 }) {
   // Pre-mended: a host or network it cannot reach, or a full disk, gets true words from `failureNote` (no fix exists); for the
   // first, this card tries again by itself, which is what lets it say so. Only with the lab on.
-  const note = labPremended.value && !fix ? failureNote(error, { canRetry: !!onRetry && autoRetry }) : undefined;
+  const kind = labKind.value;
+  const note = (labPremended.value || kind) && !fix ? failureNote(error, { canRetry: !!onRetry && autoRetry }) : undefined;
   // A portal 429 (STA-18): the wait it asked for, then one try; a try turned away again says how long anew (`key`).
   const limit = note?.kind === "limit" ? note.waitMs : undefined;
   const auto = useRetryUntilBack(note?.retries ? onRetry : undefined, limit !== undefined ? { delay: () => limit, onOnline: false, key: error } : {});
   const left = useSecondsLeft(limit !== undefined ? auto.nextAt : undefined);
-  if (labPremended.value) {
+  const retryIn = limit !== undefined && note?.retries
+    ? <span class="mini-retry-in" aria-live="off">{left !== undefined ? `Mini will try again in ${left} ${left === 1 ? "second" : "seconds"}.` : "Mini is trying again."}</span>
+    : undefined;
+  if (kind && !fix) {
+    const f = kindFailure(cause ?? error, { canRetry: !!onRetry, autoRetry: !!note?.retries });
+    const retry = onRetry && (note?.retries
+      ? { label: auto.busy ? "Trying again…" : limit !== undefined ? "Try again now" : "Try again", icon: "refresh", onClick: auto.now, disabled: auto.busy }
+      : { label: "Try again", icon: "refresh", onClick: onRetry });
+    // Where trying again cannot help, the one action is the fix Mini can make (unless the caller said its own ③).
+    const made = !f.retryHelps && !todo && f.fix && f.fix.id !== "retry" ? fixAction(f.fix) : undefined;
+    const action = made ? { label: made.label, icon: f.fix?.id === "reload" ? "refresh" : "right", onClick: made.run } : retry;
+    // A failure the catalogue does not know keeps the caller's words, when they are plain enough to lead.
+    const happened = f.known || !plainEnough(error) ? f.happened : error;
+    return (
+      <div class="mini-error-state" style={{ display: "flex", justifyContent: "center", padding: "var(--sp-6) var(--sp-4)" }}>
+        <div style={{ width: "100%", maxWidth: 520 }}>
+          <ErrorCard
+            title={title}
+            tone={f.kind === "rule" || f.kind === "forbidden" || f.kind === "grant" || f.kind === "locked" ? "blocked" : f.kind === "rate" || limit !== undefined ? "warn" : "error"}
+            happened={happened}
+            safe={retryIn ? <>{safe ?? f.safe ?? note?.safe} {retryIn}</> : safe ? (note?.retries ? <>{safe} {note.also}</> : safe) : f.safe}
+            todo={todo ?? f.todo ?? (onRetry ? "Try again." : undefined)}
+            action={action}
+            details={details ?? f.details}
+            attrs={{ "data-kind": f.kind, ...(made ? { "data-kind-fix": f.fix!.id } : {}), ...(note ? { "data-failure": note.kind } : {}) }}
+          />
+        </div>
+      </div>
+    );
+  }
+  if (labPremended.value || kind) {
     const ran = fix && (fix.phase === "applied" || fix.phase === "undoing");
     const busy = fix && (fix.phase === "applying" || fix.phase === "undoing");
     const failed = fix?.error && <span class="mini-fix-failed"> It did not work: {fix.error}</span>;
@@ -200,8 +239,8 @@ export function ErrorState({ error, onRetry, title = "Mini cannot load this", sa
               title={title}
               tone={limit !== undefined ? "warn" : "error"}
               happened={error}
-              safe={limit !== undefined && note?.retries
-                ? <>{safe ?? note.safe} <span class="mini-retry-in" aria-live="off">{left !== undefined ? `Mini will try again in ${left} ${left === 1 ? "second" : "seconds"}.` : "Mini is trying again."}</span></>
+              safe={retryIn
+                ? <>{safe ?? note?.safe} {retryIn}</>
                 : note?.retries && safe ? <>{safe} {note.also}</> : safe ?? note?.safe}
               todo={todo ?? note?.todo ?? (onRetry ? "Try again." : undefined)}
               action={onRetry && (note?.retries

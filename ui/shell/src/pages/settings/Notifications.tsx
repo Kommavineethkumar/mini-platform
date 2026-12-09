@@ -43,7 +43,7 @@ export function Notifications(props: PageProps) {
   return (
     <Section title="Notifications" sub="Hear about what needs you when Mini is not in front of you">
       {/* STA-14: settings Mini could not read are not drawn as "Off". */}
-      {!info && load.error ? <ErrorState error={load.error} onRetry={load.reload} title="Mini cannot read its notification settings" safe="Your notification settings were not changed." /> : <>
+      {!info && load.error ? <ErrorState error={load.error} cause={load.cause} onRetry={load.reload} title="Mini cannot read its notification settings" safe="Your notification settings were not changed." /> : <>
       <SettingGroup id="notifications">
         <Setting id="show-notifications" title="Show notifications on this computer"
           sub={off && info ? NOT_DESKTOP : info?.enabled ? "On: requests and finished tasks reach you outside Mini." : "Off: nothing shows outside Mini's window."}

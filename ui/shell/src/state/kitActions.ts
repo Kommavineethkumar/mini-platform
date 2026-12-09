@@ -6,7 +6,7 @@ import { signal } from "@preact/signals";
 import { api, explain } from "../api/client";
 import { emptyLayout } from "./layout";
 import { bundleEnv, savedLayoutFor, savedLayouts } from "./savedLayouts";
-import { activeWorkspaceId, appById, layout, refreshContexts, replaceLayout, status, switchContext, toast, writeWorkspaceLayout } from "./store";
+import { activeWorkspaceId, appById, layout, refreshContexts, replaceLayout, status, switchContext, failToast, toast, writeWorkspaceLayout } from "./store";
 import { exportKit, diffKits, kitAsRecipe, planKit, type KitBody, type KitDeclined, type KitDiff, type KitExportInput, type KitPlan, type KitEnv } from "./workspaceKit";
 
 /** A kit as the Portal lists it (no body). */
@@ -93,7 +93,7 @@ export async function applyKit(t: KitTeam, kit: KitVersion, input: { workspace: 
     toast(`Workspace “${w.name}” opened from the kit “${kit.name}”.${left}`, { icon: left ? "warn" : "check" });
     return { ok: true, workspace: w.id, plan };
   } catch (e) {
-    toast(explain(e), { icon: "warn" });
+    failToast(e);
     return { ok: false, plan };
   }
 }
@@ -154,7 +154,7 @@ export async function adoptKitUpdate(workspace: string, update: KitUpdate): Prom
     toast(`Updated to version ${latest.version} of “${latest.name}”.`, { icon: "check" });
     return true;
   } catch (e) {
-    toast(explain(e), { icon: "warn" });
+    failToast(e);
     return false;
   }
 }

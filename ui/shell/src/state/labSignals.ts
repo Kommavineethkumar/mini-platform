@@ -57,3 +57,6 @@ export const labFifteen = signal(false);
 
 /** Intent tiling: say what you are doing and the panes arrange themselves, with a because line (labs.intenttile). */
 export const labIntentTile = signal(false);
+
+/** Kind failures (labs.kind): errors in plain sentences, with the one fix Mini can make itself. */
+export const labKind = signal(false);

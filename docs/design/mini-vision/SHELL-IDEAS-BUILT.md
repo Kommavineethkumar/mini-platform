@@ -409,3 +409,44 @@ Dry-run the past; this builds its readable half (the sentences that Dry-run the 
 - Code: apps/portal/src/policyRead.ts, sections/PolicyRead.tsx, wired in sections/Home.tsx and sections/Policies.tsx; manifest
   setting in apps/portal/manifest.json; Labs entry in ui/shell/src/state/labs.ts (`PORTAL_APP`), search words in
   pages/settings/search.ts. Tests: apps/portal/src/policyRead.test.ts, policyread-ui.test.tsx, ui/shell/src/state/labs.ui.test.ts.
+
+## Kind failures (`settings.html#kind`; CRITIQUE row: Apple HIG error copy, Stripe/Mailchimp voice, Windows Copilot "fix it" buttons)
+
+Labs switch: core setting `labs.kind` ("Kind failures"), off by default. With it off every error toast and card reads exactly
+as before (tested against the old text and markup, with Pre-mended on and off).
+
+- One catalogue for the whole shell, `ui/shell/src/pages/common/kindFailures.ts`: `kindFailure(e)` reads a HostError (code,
+  status, detail), a network TypeError, an Error, or the shell's own sentence for one (what `explain` and `humanError` say, so
+  pages that hand ErrorState only words still find the kind), and returns ① what happened in plain words, ② what is safe (only
+  where it holds for every failure of that kind, e.g. a refused session or a rule: "Nothing was changed."; never for a full disk
+  or a timeout), ③ the one thing to do, at most one fix, and the code with the system's own words for Details. 22 kinds: lost
+  session, host, offline, storage, locked, timeout, rate limit, rule, forbidden, grant, declined, expired, not found, conflict,
+  invalid, no model, key, upstream, app, unsupported, internal, unknown. A host or app message leads only when it is plain
+  (`plainEnough`: short, no code, path, stack, URL or "os error"); otherwise a sentence of ours leads and theirs goes behind
+  Details.
+- Extends Pre-mended rather than copying it: the full-disk / host-down / network patterns are now one `classifyMessage` in
+  fixPlanners.ts that both `failureNote` and the catalogue use, and a lost link on a card that retries by itself uses
+  `failureNote`'s exact words. A staged fix from a planner still comes first on a card.
+- The fixes, each only re-running, reconnecting or opening a page: Try again (only when the caller hands over its retry),
+  Reload the window (lost host session), open Settings at the section that decides (Models for no model or a refused key,
+  Agent and access for a rule, Diagnostics, System Monitor's doorway, for disk use), or the app's Library page for a grant
+  (only when the error names the app). Nothing spends, sends, signs in, deletes, changes a rule or security setting, or lets
+  the agent do more; the person makes any change on the page that opens. The shell registers how fixes run
+  (`wireKindFixes` → `runKindFix` in store.ts, called from Frame.tsx); an app drawing ErrorState on its own has no runner and
+  so offers only Try again.
+- Toasts: `failToast(e, { lead?, retry? })` in store.ts replaces the shell's 50 error toasts: 46 `toast(explain(e), { icon: "warn" })`
+  calls, three with a lead such as "Could not remember that: ", and the Overlays decide path. On: "Mini lost its connection to its own host on this
+  computer, so it could not do that. Nothing was changed. Reload the window to reconnect." with a "Reload the window" button.
+  The Overlays decide path still says `decideRefusal`'s words first.
+- Cards: ErrorState takes `cause` (useLoad now keeps the raw error beside its words, and the shell's pages pass it); with the
+  lab on it draws the kit's ErrorCard with the catalogue's words, `data-kind`, the blocked tone for rules, grants, forbidden and
+  locked, and the fix as the one action when trying again cannot help.
+- A portal 429 (Pre-mended's STA-18 "slow down" card): `classifyMessage` also reads `portalSlowDown`'s words (as "limit",
+  via `slowDownWait`), and the catalogue maps it, or a `rate_limited` HostError, to its rate-limit kind. With the lab on the
+  card is the same warning card as Pre-mended's: the catalogue's ① ("The service asked Mini to slow down for a moment."),
+  Pre-mended's ② and ③ with the countdown ("Mini will try again in 12 seconds."), and "Try again now"; `autoRetry={false}`
+  callers get no promise of a try of their own. Pages also keep Pre-mended's `safe=` beside `cause=`.
+- Not built: the ✦ agent offer ("I can save it to your Desktop") — it would need the model and would let the agent act; the
+  remaining STA flows that are not shell errors (Browser's own page-load errors, DNS pages inside apps); a copy review of the 22
+  kinds; and nothing has been looked at in a running Mini yet. Tests: pages/tests/kindFailures.test.ts,
+  pages/tests/errorState.kind.ui.test.ts, state/failToast.ui.test.ts.

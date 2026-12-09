@@ -355,23 +355,34 @@ export function slowDownWait(message: string): number | undefined {
   return n > 0 ? n * (m[2].startsWith("minute") ? 60_000 : 1000) : undefined;
 }
 
+/** Which of the no-fix failures an error's words name: a portal 429 with its wait, a full disk, Mini's own host gone, or the
+ *  network. Shared with Kind failures (kindFailures.ts), so both read a failure the same way. */
+export function classifyMessage(message: string): "limit" | "storage" | "host" | "net" | undefined {
+  if (slowDownWait(message) !== undefined) return "limit";
+  if (DISK_FULL.test(message)) return "storage";
+  if (HOST_DOWN.test(message)) return "host";
+  if (NET_DOWN.test(message)) return "net";
+  return undefined;
+}
+
 /**
  * Words for a failure no planner can fix, from the error's own words. `canRetry`: the card has a retry, which reloads what
  * failed to load (every ErrorState retry is a reload), so a failed read lost nothing and ErrorState will run it again.
  */
 export function failureNote(message: string, o: { canRetry: boolean }): FailureNote | undefined {
-  const wait = slowDownWait(message);
+  const k = classifyMessage(message);
+  const wait = k === "limit" ? slowDownWait(message) : undefined;
   if (wait !== undefined) {
     // A read the portal turned away for now changed nothing; the host itself holds further calls until the wait is over.
     if (!o.canRetry) return { kind: "limit", todo: "Wait, then try again.", retries: false, waitMs: wait };
     return { kind: "limit", safe: "Nothing was lost.", todo: "Mini tries again by itself once the wait is over, or press Try again now.", retries: true, waitMs: wait };
   }
-  if (DISK_FULL.test(message)) {
+  if (k === "storage") {
     // A full disk can fail a write anywhere, so nothing is promised about what was kept.
     return { kind: "storage", todo: o.canRetry ? "Free some space on this computer, then try again." : "Free some space on this computer.", retries: false };
   }
-  const host = HOST_DOWN.test(message);
-  if (!host && !NET_DOWN.test(message)) return undefined;
+  if (!k) return undefined;
+  const host = k === "host";
   const check = host ? "Check that Mini is still running." : "Check your internet connection.";
   if (!o.canRetry) return { kind: "link", todo: check, retries: false };
   return { kind: "link", safe: `Nothing was lost. ${RETRY_LINE}`, also: RETRY_LINE, todo: `${check} This tries again by itself, or press Try again.`, retries: true };

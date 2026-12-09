@@ -26,7 +26,7 @@ export function useGallery() {
     return { listed, catalog };
   }, [appsSignal.value, catalogVersion.value]);
   const widgets = useMemo(() => galleryWidgets(appsSignal.value ?? [], data.data?.listed ?? [], data.data?.catalog ?? []), [appsSignal.value, data.data]);
-  return { widgets, loading: data.loading && !data.data, error: data.error && !data.data ? data.error : undefined, reload: data.reload, tree: tree.data };
+  return { widgets, loading: data.loading && !data.data, error: data.error && !data.data ? data.error : undefined, cause: data.error && !data.data ? data.cause : undefined, reload: data.reload, tree: tree.data };
 }
 
 const ORDER: WidgetSize[] = ["s", "m", "l", "xl"];
