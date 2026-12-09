@@ -89,9 +89,11 @@ export function Toggle({ on, onChange, label, disabled }: { on: boolean; onChang
 }
 
 export function Checkbox({ checked, onChange, label, sub, disabled }: { checked: boolean; onChange?: (v: boolean) => void; label: ComponentChildren; sub?: ComponentChildren; disabled?: boolean }) {
+  // The tick pops in only after the person has changed this box (motion.css): a page of ticked boxes does not move when it opens.
+  const [touched, setTouched] = useState(false);
   return (
-    <label class="mini-check" style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", fontSize: "var(--fs-body)", opacity: disabled ? 0.5 : 1, position: "relative" }}>
-      <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange?.((e.target as HTMLInputElement).checked)} style={{ position: "absolute", opacity: 0, width: 1, height: 1 }} />
+    <label class={`mini-check${touched ? " touched" : ""}`} style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", fontSize: "var(--fs-body)", opacity: disabled ? 0.5 : 1, position: "relative" }}>
+      <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => { setTouched(true); onChange?.((e.target as HTMLInputElement).checked); }} style={{ position: "absolute", opacity: 0, width: 1, height: 1 }} />
       <span class="box" aria-hidden="true" style={{ width: 16, height: 16, flex: "none", borderRadius: "var(--r-xs)", marginTop: 1, display: "inline-flex", alignItems: "center", justifyContent: "center", transition: "background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease)", ...(checked ? { background: "var(--accent)", color: "var(--on-accent)" } : { boxShadow: "inset 0 0 0 1.5px var(--hair3)" }) }}>
         {checked && <Icon name="check" size={11} />}
       </span>
@@ -638,9 +640,9 @@ export function Dialog({ title, sub, children, footer, width = 560, onClose, lab
   const subId = useFieldId("dlg");
   useFocusScope(ref, { onEscape: onClose, trap: true, first: OVERLAY_FIRST });
   useOverlayHold("dialog");
+  useExit(ref);
   // The role is written out in each branch, so what each one supports can be checked where it is set.
   const frame = { ref, tabIndex: -1, "aria-modal": "true" as const, "aria-label": label ?? (typeof title === "string" ? title : "Dialog"), "aria-describedby": title && sub ? subId : undefined, class: "mini-dialog", style: { width } };
-  useExit(ref);
   const inner = (
     <>
       {title && (
@@ -669,13 +671,13 @@ export function Dialog({ title, sub, children, footer, width = 560, onClose, lab
 export function Sheet({ title, sub, children, footer, width = 440, onClose, label, modal = true, scrim = false }: { title?: ComponentChildren; sub?: ComponentChildren; children?: ComponentChildren; footer?: ComponentChildren; width?: number; onClose?: () => void; label?: string; modal?: boolean; scrim?: boolean }) {
   const ref = useRef<HTMLElement>(null);
   const subId = useFieldId("sheet");
+  const scrimRef = useRef<HTMLDivElement>(null);
   useFocusScope(ref, { onEscape: onClose, trap: modal, first: OVERLAY_FIRST });
   useOverlayHold("sheet");
-  const scrimRef = useRef<HTMLDivElement>(null);
-  return (
-    <>
   useExit(ref);
   useExit(scrimRef);
+  return (
+    <>
       {scrim && <div ref={scrimRef} class="mini-sheet-scrim" aria-hidden="true" onClick={onClose} />}
       <aside ref={ref} tabIndex={-1} role="dialog" aria-modal={modal ? "true" : undefined} aria-label={label ?? (typeof title === "string" ? title : "Details")} aria-describedby={title && sub ? subId : undefined} class="mini-sheet" style={{ width }}>
         {title && (
@@ -763,9 +765,9 @@ function PopoverBody({ children, x, y, width = 260, onClose, label = "Menu", up,
   const byPress = useRef(false);
   const [pos, setPos] = useState({ left: x, top: y });
   useOverlayHold("menu");
+  useExit(ref);
   const ready = useOverlayReady();
   useFocusScope(ref, role === "listbox" ? { menu: true, items: "option", first: '[role="option"][aria-selected="true"]:not(:disabled)', restore: false } : { menu: true, restore: false });
-  useExit(ref);
   // Register with the window's manager: it owns every way a menu can end (popup.ts) and returns focus to the opener.
   useLayoutEffect(() => {
     const m = popups();
