@@ -357,10 +357,10 @@ describe("new conversations", () => {
   it("does not open a DM for a superseded recipient before repaint", async () => {
     await mount();
     await newOne();
-    const to = dialog().querySelector<HTMLInputElement>("#msg-new-dm")!;
+    const to = dialog().querySelector<HTMLInputElement>("#msg-new-dm") as HTMLInputElement;
     await act(() => { to.dispatchEvent(new FocusEvent("focus")); });
     await type(to, "ca");
-    const old = dialog().querySelector<HTMLElement>('[role="option"]')!;
+    const old = dialog().querySelector<HTMLElement>('[role="option"]') as HTMLElement;
     expect(old.textContent).toContain("Cal");
     await act(() => {
       to.value = "bea";
@@ -383,7 +383,7 @@ describe("new conversations", () => {
     world.similarNames = true;
     await mount();
     await newOne();
-    const to = dialog().querySelector<HTMLInputElement>("#msg-new-dm")!;
+    const to = dialog().querySelector<HTMLInputElement>("#msg-new-dm") as HTMLInputElement;
     await act(() => { to.dispatchEvent(new FocusEvent("focus")); });
     await type(to, "ca");
     const rows = dialog().querySelectorAll<HTMLElement>('[role="option"]');
@@ -394,7 +394,7 @@ describe("new conversations", () => {
     await act(() => {
       fire("ArrowDown");
       fire("Enter");
-      rows[0]!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+      rows[0]?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
     });
     expect(dialog().querySelector(".msg-chip")?.getAttribute("title")).toBe("user:cameron");
     expect(world.calls.filter(([op]) => op === "create")).toEqual([]);
