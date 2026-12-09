@@ -251,6 +251,7 @@ select.inp { padding-right: var(--sp-2); }
 .st-ed .inp { flex: 1; min-width: 0; }
 .st-ed.col { flex-direction: column; align-items: stretch; }
 .st-sw { display: flex; justify-content: space-between; align-items: center; gap: var(--sp-15); }
+.st-live { display: grid; gap: var(--sp-1); padding-top: var(--sp-15); border-top: 1px solid var(--hair); }
 @media (max-width: 1039px) { .st { grid-template-columns: minmax(0, 1fr); } }
 .plus { color: var(--ok-ink); } .minus { color: var(--danger-ink); }
 

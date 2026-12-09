@@ -70,9 +70,12 @@ describe("Set up by talking in Builder", () => {
     await vi.waitFor(() => expect(root.querySelector('[role="log"]')).toBeTruthy());
     expect(root.querySelector('[role="log"]')!.textContent).toContain("What should it do?");
     expect(root.querySelector(".st-card")!.textContent).toContain("0 of 4");
+    expect(root.querySelector('[aria-label="Running now"]')).toBeNull();
 
     await type("#st-in", "Track our release checklist on the Dashboard");
     expect(cardValue("Starts from")).toBe("Live widget app");
+    // The app already runs beside the card, before anything is created.
+    await vi.waitFor(() => expect(root.querySelector('[aria-label="Running now"] [aria-label="Live preview"] iframe')).toBeTruthy());
     expect(root.querySelector('[role="log"]')!.textContent).toContain("What should it be called?");
 
     await type("#st-in", "Release board");

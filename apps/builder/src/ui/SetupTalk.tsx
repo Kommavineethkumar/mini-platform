@@ -2,7 +2,8 @@
 // at a time, with suggested answers as chips; the card on the right ("Your app") fills in as each answer lands, and every row on
 // it can be changed by hand. Create app applies the draft exactly like an accepted "Draft with Agent" proposal; nothing touches
 // the project before that. The logic is in core/setupTalk.ts.
-import { useEffect, useRef, useState } from "preact/hooks";
+import type { ComponentChildren } from "preact";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Banner, Icon, Toggle } from "@mini/kit";
 import { BLUEPRINTS, blueprint } from "../core/blueprints";
 import { review } from "../core/capabilities";
@@ -14,9 +15,11 @@ import type { Ask } from "./DraftBar";
 
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-export function SetupTalk({ draft, ask, onCreate, onClose }: {
+export function SetupTalk({ draft, ask, onCreate, onClose, preview }: {
   draft: Draft;
   ask: Ask | null;
+  /** Builder's live preview for a draft. The app the talk is making runs here from the first answer, before it exists. */
+  preview?: (d: Draft) => ComponentChildren;
   /** Apply the draft the talk made. Resolves false when the project changed under it. */
   onCreate: (next: Draft, base: Draft) => Promise<boolean>;
   onClose: () => void;
@@ -34,6 +37,8 @@ export function SetupTalk({ draft, ask, onCreate, onClose }: {
   useEffect(() => { const el = log.current; if (el) el.scrollTop = el.scrollHeight; }, [talk.lines.length, busy]);
 
   const q = question(talk);
+  // The app as the answers make it so far. It runs in the preview from the first answer; nothing is saved until Create app.
+  const live = useMemo(() => draftFrom(talk), [talk.plan, talk.publisherId, talk.publisherName]);
   const { done, of } = progress(talk);
 
   const say = async (words: string) => {
@@ -62,7 +67,7 @@ export function SetupTalk({ draft, ask, onCreate, onClose }: {
   const change = (e: Edit) => { setTalk((t) => edit(t, e)); setEditing(null); };
 
   const create = async () => {
-    const next = draftFrom(talk);
+    const next = live;
     if (!next || creating || busy) return;
     setCreating(true);
     const ok = await onCreate(next, draft);
@@ -127,6 +132,13 @@ export function SetupTalk({ draft, ask, onCreate, onClose }: {
             {asks.length ? `It will ask to use: ${asks.map((a) => a.toLowerCase()).join(", ")}. ` : ""}
             {plan.source === "agent" ? "Mini's agent picked the blueprint and the words; Builder checked each one." : "Builder picked the blueprint from your words."}
           </p>
+        )}
+        {live && preview && (
+          <section class="st-live" aria-label="Running now">
+            <h4 class="cap-t">Running now</h4>
+            <p class="muted small">Your app as your answers make it. Try it while you talk; it changes with each answer.</p>
+            {preview(live)}
+          </section>
         )}
         {stale && <Banner class="note" tone="warn" role="status">The project changed while you were setting this up. Press Create app again to replace it with this one.</Banner>}
         <p class="muted small">Nothing changes in your project until you press Create app. You can change everything in Compose afterwards.</p>

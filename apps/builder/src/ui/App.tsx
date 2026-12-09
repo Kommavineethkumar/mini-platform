@@ -195,7 +195,7 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
   const workshopMod = useLazy(loadWorkshopUI, pane === "workshop");
   const composeMod = useLazy(loadCompose, showCompose);
   const codeMod = useLazy(loadCodeEditor, showCode && lens === "build");
-  const previewMod = useLazy(loadPreviewPane, showPreview);
+  const previewMod = useLazy(loadPreviewPane, showPreview || (talkLab && talking));
   const shipMod = useLazy(loadShip, showShip);
   const talkMod = useLazy(loadSetupTalk, talkLab && talking);
 
@@ -300,7 +300,8 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
         <div class="bd-body">
           {talkLab && talking
             ? (talkMod
-              ? <talkMod.SetupTalk draft={draft} ask={host.ask ?? null} onCreate={createTalked} onClose={() => setTalking(false)} />
+              ? <talkMod.SetupTalk draft={draft} ask={host.ask ?? null} onCreate={createTalked} onClose={() => setTalking(false)}
+                  preview={previewMod ? (d) => <previewMod.PreviewPane draft={d} theme={theme} onTheme={setTheme} active /> : undefined} />
               : <p class="muted pad" role="status">Loading…</p>)
             : <DraftBar draft={draft} ask={host.ask ?? null} onApply={applyDrafted}
                 extra={talkLab ? <button type="button" class="btn" onClick={() => { setTalked(false); setTalking(true); }}>Set up by talking</button> : undefined} />}
