@@ -541,3 +541,126 @@ describe("Replay: from a step of the run view", () => {
     expect(entry()!.querySelector('[role="alert"]')!.textContent).toBe("Wait for the run to finish first.");
   });
 });
+
+describe("Replay: read the file now", () => {
+  const world = () => root.querySelector<HTMLElement>(".ag-replay-world");
+  const inWorld = (text: string) => [...(world()?.querySelectorAll("button") ?? [])].find((b) => b.textContent?.trim() === text);
+  const disk = () => world()?.querySelector<HTMLElement>(".ag-replay-world-disk [role=status]")?.textContent ?? "";
+
+  it("reads the file from disk on the press and says plainly when it differs from how the runs left it; it never writes", async () => {
+    const { c, files, writes } = await setup();
+    const reads: string[] = [];
+    const platform = (c as unknown as { platform: { invoke: (...a: unknown[]) => unknown } }).platform;
+    const real = platform.invoke.bind(platform);
+    platform.invoke = (action: unknown, ...rest: unknown[]) => { reads.push(String(action)); return real(action, ...rest); };
+    await show(c);
+    await click(btn("Replay"));
+    await settleUntil(() => !!inWorld("Read the file now"));
+    expect(world()!.textContent).toContain("Read the file now checks it on disk");
+    // Nothing is read until the press.
+    expect(reads).toEqual([]);
+    await click(inWorld("Read the file now"));
+    await settleUntil(() => disk() !== "");
+    expect(disk()).toMatch(/^On disk now: the same as the runs left it\. Read at /);
+    expect(inWorld("Show the difference on disk")).toBeUndefined();
+    // Someone edits the file outside the chat.
+    files.set("src/a.ts", "v2\nadded by hand");
+    await click(inWorld("Read it again"));
+    await settleUntil(() => disk().includes("changed"));
+    expect(disk()).toMatch(/^On disk now: changed since the runs left it: .*lines? added.*\. Read at /);
+    await click(inWorld("Show the difference on disk"));
+    const diff = world()!.querySelector<HTMLElement>('[role="group"][aria-label="src/a.ts: from how the runs left it to the disk now"]')!;
+    expect(diff.textContent).toContain("added by hand");
+    files.delete("src/a.ts");
+    await click(inWorld("Read it again"));
+    await settleUntil(() => disk().includes("not there"));
+    expect(disk()).toContain("On disk now: not there. The runs left it in place");
+    // Only reads ran, nothing was written, and the world's "now" is still how the runs left it.
+    expect(reads.length).toBe(3);
+    expect(reads.every((a) => a === "editor.read.v1")).toBe(true);
+    expect(writes).toEqual([]);
+    expect(world()!.querySelector(".ag-replay-world-file")!.textContent).toContain("the same as now");
+    expect(userIds(c)).toEqual(["m1", "i1", "m2", "i2"]);
+  });
+});
+
+describe("Replay: from a row of the run inspector's trace", () => {
+  const listed = (r: Run): Run => ({ ...r, segments: [...r.steps.map((st) => ({ type: "step" as const, stepId: st.id })), ...r.segments] });
+  const withFirstStep = () => [run("r1", [tool("m0", "model.x", { kind: "model", title: "Thinking", summary: "plan" }), tool("w0", "editor.write.v1", { title: "Make b.ts", risk: "write_local" })]), ...runs().slice(1)].map(listed);
+  const traceStep = (text: string) => [...root.querySelectorAll<HTMLButtonElement>(".trace button.trace-step")].find((b) => b.textContent?.includes(text));
+  const entry = () => root.querySelector<HTMLElement>(".trace .ag-replay-step");
+  const inEntry = (text: string) => [...(entry()?.querySelectorAll("button") ?? [])].find((b) => b.textContent?.trim() === text);
+  async function inspect(settings: Record<string, unknown> | undefined, runId: string) {
+    const env = await setup(settings, { runs: withFirstStep() });
+    const opened: unknown[] = [];
+    env.mini.ui.openView = ((spec: unknown) => { opened.push(spec); }) as never;
+    const { RunView } = await import("../src/ui/RunView");
+    await act(() => render(<RunView c={env.c} runId={runId} />, root));
+    await settleUntil(() => !!root.querySelector(".trace"));
+    return { ...env, opened };
+  }
+
+  it("off: trace rows are plain", async () => {
+    const { opened } = await inspect({}, "r1");
+    await settle();
+    expect(root.querySelector(".trace")).toBeTruthy();
+    expect(root.querySelector(".trace button")).toBeNull();
+    expect(opened).toEqual([]);
+  });
+
+  it("a tool step's row opens to See the world here and Rewind to here, which open the chat at that step and change nothing", async () => {
+    const { opened, files, writes, c } = await inspect(undefined, "r1");
+    await settleUntil(() => !!traceStep("editor.write"));
+    // The model's row is not a step of the world view.
+    expect(traceStep("model")).toBeUndefined();
+    const row = traceStep("editor.write")!;
+    expect(row.getAttribute("aria-expanded")).toBe("false");
+    await click(row);
+    expect(row.getAttribute("aria-expanded")).toBe("true");
+    expect(row.getAttribute("aria-controls")).toBe(entry()!.closest("[role=row]")!.id);
+    expect(entry()!.textContent).toContain("Opens the chat in Replay at turn 1.");
+    await click(inEntry("See the world here"));
+    await settleUntil(() => opened.length === 1);
+    expect(opened[0]).toEqual({ view: "main", slot: "full-page", params: { conversationId: "conv_1", replay: { runId: "r1", stepId: "w0" } } });
+    await click(inEntry("Rewind to here"));
+    await settleUntil(() => opened.length === 2);
+    expect(opened[1]).toEqual({ view: "main", slot: "full-page", params: { conversationId: "conv_1", replay: { runId: "r1", stepId: "w0", rewind: true } } });
+    expect(writes).toEqual([]);
+    expect(files.get("src/a.ts")).toBe("v2");
+    expect(userIds(c)).toEqual(["m1", "i1", "m2", "i2"]);
+  });
+
+  it("on the newest turn offers only the world view, and waits while a run of the chat goes", async () => {
+    const { opened, c } = await inspect(undefined, "r2");
+    await settleUntil(() => !!traceStep("editor.write"));
+    await click(traceStep("editor.write"));
+    expect(inEntry("Rewind to here")).toBeUndefined();
+    expect(entry()!.textContent).toContain("This is the newest turn, so there is nothing after it to rewind.");
+    // A run started in another view: the chat is read again on the press.
+    await c.store.saveConversation({ ...chat(), lastStatus: "running" }, { raw: true });
+    await click(inEntry("See the world here"));
+    await settleUntil(() => !!entry()?.querySelector('[role="alert"]'));
+    expect(entry()!.querySelector('[role="alert"]')!.textContent).toBe("Wait for the run to finish first.");
+    expect(opened).toEqual([]);
+  });
+
+  it("the chat view takes the hand-off: the scrubber at that step, Rewind focused but not pressed", async () => {
+    const { c, files } = await setup(undefined, { runs: withFirstStep() });
+    await show(c);
+    await act(() => { c.applyReplayParams({ conversationId: "conv_1", replay: { runId: "r1", stepId: "w0", rewind: true } }); });
+    await settleUntil(() => !!root.querySelector(".ag-replay-scrub") && document.activeElement?.textContent?.trim() === "Rewind to here");
+    expect(root.querySelector('.ag-replay-scrub [role="slider"]')!.getAttribute("aria-valuetext")).toBe("Turn 1 of 2: ‘Start the doc’");
+    await settleUntil(() => (root.querySelector("#ag-replay-world-h")?.textContent ?? "").includes("Make b.ts"));
+    expect(root.querySelector("#ag-replay-world-h")!.textContent).toBe("The world after “Make b.ts” in turn 1");
+    expect(files.get("src/a.ts")).toBe("v2");
+    expect(userIds(c)).toEqual(["m1", "i1", "m2", "i2"]);
+    // Another chat's hand-off, or a step not in this chat, opens nothing here.
+    await act(() => { c.applyReplayParams({ conversationId: "conv_other", replay: { runId: "r1", stepId: "w0" } }); });
+    expect(c.state.replayFocus).toBeUndefined();
+    await act(() => { c.applyReplayParams({ conversationId: "conv_1", replay: { runId: "r1", stepId: "m0" } }); });
+    expect(c.state.error).toBe("That step is no longer in this chat's turns, so Replay can't open at it.");
+    await act(() => { c.set({ error: undefined, sessions: { ...c.state.sessions, conv_1: { conversationId: "conv_1", running: true, queue: [] } } }); });
+    await act(() => { c.applyReplayParams({ conversationId: "conv_1", replay: { runId: "r1", stepId: "w0" } }); });
+    expect(c.state.error).toBe("Wait for the run to finish first.");
+  });
+});

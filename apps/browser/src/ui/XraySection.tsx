@@ -55,7 +55,7 @@ export function XraySection({ wvId }: { wvId: string }) {
       {x && x.sites.length > 0 && <Button size="sm" kind="ghost" pressed={onPage} onClick={toggleOnPage}>Show on the page</Button>}
       {drawFailed && <div class="muted" style={{ fontSize: "var(--fs-meta)" }}>This page can't show outlines right now.</div>}
       {x && !x.complete && <div class="muted" style={{ fontSize: "var(--fs-meta)", paddingTop: "var(--sp-1)" }}>This computer's engine may miss some requests.</div>}
-      <div class="muted" style={{ fontSize: "var(--fs-meta)", paddingTop: "var(--sp-1)" }}>Counted since this page loaded. Only sites and counts, gone when the page closes.</div>
+      <div class="muted" style={{ fontSize: "var(--fs-meta)", paddingTop: "var(--sp-1)" }}>Counted since this page loaded. Only sites and counts, gone when the page closes. Hold Option (Alt) on the page to see the outlines there.</div>
     </div>
   );
 }

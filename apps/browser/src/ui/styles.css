@@ -303,6 +303,11 @@ button.omni-ind:hover { color: var(--ink); background: var(--hover); }
 .hl-page-head { display: flex; flex-direction: column; margin-bottom: var(--sp-15); }
 .hl-page-title { font-weight: 600; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .hl-page-head .hl-meta { margin-top: 0; }
+/* Where a page came from (its tab's Kin opener): one quiet line, the title a link-like button that opens it. */
+.hl-from { font-size: var(--fs-meta); opacity: .75; margin: 0 0 var(--sp-15); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hl-from-link { all: unset; font-weight: 600; }
+button.hl-from-link { cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+button.hl-from-link:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; border-radius: var(--r-2xs); }
 /* A narrow pane: the highlights gather under the article instead of beside it. */
 @container (max-width: 900px) {
   .reader.gathered .hl-rail { grid-column: 1; width: auto; position: static; max-height: none; max-width: 680px; margin: 0 auto; padding: 0 var(--sp-6) var(--sp-12); }

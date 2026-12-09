@@ -36,6 +36,10 @@
     {"name": "a relation that is not a text is refused", "entry": {"id": "t2", "kind": "tab", "title": "B", "from": [{"rel": 5, "id": "t1"}]}, "expect": {"ok": false}},
     {"name": "an unknown relation with a bad id is still refused", "entry": {"id": "t2", "kind": "tab", "title": "B", "from": [{"rel": "made", "id": ""}]}, "expect": {"ok": false}},
     {"name": "an appId of only white space is refused", "entry": {"id": "t2", "kind": "tab", "title": "B", "from": [{"rel": "found", "id": "r1", "appId": "  "}]}, "expect": {"ok": false}},
-    {"name": "a control character in the middle of an appId is refused", "entry": {"id": "t2", "kind": "tab", "title": "B", "from": [{"rel": "found", "id": "r1", "appId": "dev\u0085mini"}]}, "expect": {"ok": false}}
+    {"name": "a control character in the middle of an appId is refused", "entry": {"id": "t2", "kind": "tab", "title": "B", "from": [{"rel": "found", "id": "r1", "appId": "dev\u0085mini"}]}, "expect": {"ok": false}},
+    {"name": "an Agent row found by its own chat keeps the link without an appId", "entry": {"id": "found:r1:p0", "kind": "item", "title": "Durable queues", "parentId": "c1", "from": [{"rel": "found", "id": "c1"}]}, "expect": {"ok": true, "from": [{"rel": "found", "id": "c1"}]}},
+    {"name": "a note citing two notes keeps both in the order written", "entry": {"id": "plan", "kind": "item", "title": "Plan", "from": [{"rel": "cites", "id": "dq"}, {"rel": "cites", "id": "rb"}]}, "expect": {"ok": true, "from": [{"rel": "cites", "id": "dq"}, {"rel": "cites", "id": "rb"}]}},
+    {"name": "a note citing itself keeps nothing", "entry": {"id": "plan", "kind": "item", "title": "Plan", "from": [{"rel": "cites", "id": "plan"}]}, "expect": {"ok": true}},
+    {"name": "the same id under two relations is two links", "entry": {"id": "x", "kind": "item", "title": "X", "from": [{"rel": "found", "id": "c1"}, {"rel": "cites", "id": "c1"}]}, "expect": {"ok": true, "from": [{"rel": "found", "id": "c1"}, {"rel": "cites", "id": "c1"}]}}
   ]
 }

@@ -4,8 +4,9 @@
 // person can do about one value, with their own press on the Agent's request card:
 //
 // - Wash: the value is one the person already trusts (their own address, a contact, a member of their team workspace, an
-//   address they allowed a send to before, or text in their own message). Their press marks it washed for the rest of the run, so every
-//   later call that carries the same value shows it as washed.
+//   address they allowed a send to before, or text in their own message). Their press marks it washed for the rest of the run (a day at
+//   most, kept on this device across a reload: ui/stainKept.ts), so every later call that carries the same value shows it as
+//   washed.
 // - Vouch: any other value. Their press says "I wrote this" or "I checked this" for this one send only; other copies stay
 //   marked.
 //
@@ -62,6 +63,8 @@ export interface WashEntry {
   /** A vouch: the one step it covers. */
   stepId?: string;
   at: number;
+  /** When the press ends: past it the value is marked again. Set to `at + WASH_KEEP_MS` by every press. */
+  until?: number;
 }
 
 /** The presses of one run (a task: a sub-agent's steps count as its lead run's). Newest last. */
@@ -77,6 +80,11 @@ export const WASH_UNDO_MS = 10_000;
 export const MAX_ITEMS = 5;
 /** Vouch buttons wait this long after they appear: a slow door, so it is not a reflex. */
 export const VOUCH_ARM_MS = 800;
+/**
+ * How long a press lasts, a wash or a vouch, kept on this device across a reload (ui/stainKept.ts): one day, then the value
+ * is marked again (moonshots.html#stain: "a ledger entry with a 1-day end"). A vouch still covers only its one step.
+ */
+export const WASH_KEEP_MS = 86_400_000;
 
 const EMAIL_WHOLE = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
 const EMAIL_ANY = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
@@ -232,7 +240,7 @@ export function washValue(rec: WashRecord | undefined, item: Pick<StainMatch, "v
   const w = key ? washableBy(item.value, known) : undefined;
   if (!key || !w) return undefined;
   const rest = (rec?.entries ?? []).filter((e) => !(e.key === key && e.how === "wash"));
-  return keep([...rest, { key, value: item.value, origin: item.origin, how: "wash", source: w.source, at: now }]);
+  return keep([...rest, { key, value: item.value, origin: item.origin, how: "wash", source: w.source, at: now, until: now + WASH_KEEP_MS }]);
 }
 
 /** The person's press of "I wrote this" or "I checked this": this one step only. Undefined for a value cut short on the card. */
@@ -240,7 +248,7 @@ export function vouchValue(rec: WashRecord | undefined, item: Pick<StainMatch, "
   const key = washKey(item.value);
   if (!key || !stepId) return undefined;
   const rest = (rec?.entries ?? []).filter((e) => !(e.key === key && e.how === "vouch" && e.stepId === stepId));
-  return keep([...rest, { key, value: item.value, origin: item.origin, how: "vouch", said, stepId, at: now }]);
+  return keep([...rest, { key, value: item.value, origin: item.origin, how: "vouch", said, stepId, at: now, until: now + WASH_KEEP_MS }]);
 }
 
 /**
@@ -249,6 +257,20 @@ export function vouchValue(rec: WashRecord | undefined, item: Pick<StainMatch, "
  */
 export function unwashValue(rec: WashRecord | undefined, key: string, stepId: string): WashRecord {
   return { entries: (rec?.entries ?? []).filter((e) => e.key !== key || (e.how === "vouch" && e.stepId !== stepId)) };
+}
+
+/** The presses still in force at `now`: one whose end has passed no longer cleans anything. Undefined when none is left. */
+export function liveWashes(rec: WashRecord | undefined, now: number): WashRecord | undefined {
+  const entries = (rec?.entries ?? []).filter((e) => e.until === undefined || e.until > now);
+  return entries.length ? { entries } : undefined;
+}
+
+/**
+ * Take one press back (from the list of kept presses): a wash for the whole run, a vouch for its own step only. Narrower
+ * than Undo on the card for a vouch, so taking back a wash never touches a vouch and the other way round.
+ */
+export function takeBackWash(rec: WashRecord | undefined, key: string, how: WashEntry["how"], stepId?: string): WashRecord {
+  return { entries: (rec?.entries ?? []).filter((e) => !(e.key === key && e.how === how && (how === "wash" || e.stepId === stepId))) };
 }
 
 /** Whether a step's card should offer the stain section: the lab is on and the step is stained. */

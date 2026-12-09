@@ -3,7 +3,8 @@
 // person is a preview: nothing is sent, and both surfaces say so. Passing to another Room on this device is real
 // (state/paperRoomsStore.ts), and a lent pane there wears `LentBand` with "Give it back". Round three: the owner's pane wears a
 // dashed "Lent to" strip while it is lent, with "Ask for it back" and End lend; an ask shows on the holder's band, answered only by
-// their press; and the dialog lists other windows that are in no room, for a lend. With the lab off the dialog and the
+// their press; and the dialog lists other windows that are in no room. Round four: a give or a copy can go to such a window too,
+// and What crossed says when one is still on its way there, with "Call it off". With the lab off the dialog and the
 // panel do not draw; a lend already made keeps its band and stays view only. The dialog wears the Share layout dialog's look
 // (frame/shareLayout.css) and finds people the same way (state/sharedLayouts.ts `findPeople`).
 import { useEffect, useRef, useState } from "preact/hooks";
@@ -17,11 +18,11 @@ import { itemTitle, toast } from "../state/store";
 import type { Person } from "../state/sharedLayouts";
 import {
   MODE_WORDS, askPending, canAskBack, crossedOpen, endLend, entryText, giverKeeps, holderMayEdit, holderRoomId, holderWindowId, isActiveLend, isRoomHolder, isWindowHolder, lendEnd,
-  onDevice, paneStanding, paper, paperNow, paperView, passDialogFor, recordPass, roomHolder, windowHolder, type CrossedEntry, type Holder, type PanePass, type PassMode,
+  onDevice, onItsWay, paneStanding, paper, paperNow, paperView, passDialogFor, recordPass, roomHolder, windowHolder, type CrossedEntry, type Holder, type PanePass, type PassMode,
 } from "../state/passingPaper";
 import { currentRoomId, rooms } from "../state/roomsStore";
 import { peerWindows } from "../state/store";
-import { askBackHere, askedHere, borrowed, giveBackHere, keepHere, lendToWindow, lentOut, looseWindows, passToRoom, reconcilePaper, windowName } from "../state/paperRoomsStore";
+import { askBackHere, askedHere, borrowed, callOffHere, giveBackHere, keepHere, lentOut, looseWindows, passToRoom, passToWindow, reconcilePaper, windowName } from "../state/paperRoomsStore";
 
 /** The Share layout dialog's people source, loaded when the dialog opens so the pane menu does not pull layout sharing in. */
 const findPeople = (q: string): Promise<Person[]> => import("../state/sharedLayouts").then((m) => m.findPeople(q));
@@ -31,7 +32,7 @@ export const PREVIEW_LINE = "Passing to a person is a preview: nothing is sent, 
 /** The line over the Rooms a pane can be passed to: that pass is real, and stays on this device. */
 export const DEVICE_LINE = "Passing to a room happens at once, on this device. Nothing leaves it.";
 /** The line over the other windows a pane can be lent to. */
-export const WINDOWS_LINE = "Only a lend can go to another window. It shows there beside its panes while that window is in no room.";
+export const WINDOWS_LINE = "A pane opens in another window beside its panes, at once, while that window is in no room. Nothing leaves this device.";
 
 /** A pane's name as the log shows it: the view's own title, else the app's name. */
 export function paneName(item: ViewItem): string {
@@ -127,8 +128,7 @@ function PassDialog() {
     const now = Date.now();
     const windowId = holderWindowId(who);
     if (windowId) {
-      if (mode !== "lend") { setMsg("Only a lend can go to another window."); return; }
-      const rw = lendToWindow({ itemId: d.pane.key, title: d.pane.title, windowId, canEdit, until: endTime(ends, now) }, now);
+      const rw = passToWindow({ itemId: d.pane.key, title: d.pane.title, windowId, mode, canEdit, until: mode === "lend" ? endTime(ends, now) : undefined, keepCopy: mode === "give" && keepCopy }, now);
       if (!rw.ok) { setMsg(rw.message); return; }
       close();
       return;
@@ -152,7 +152,7 @@ function PassDialog() {
         <h2 id="pp-t">Pass “{d.pane.title}”</h2>
 
         <div class="sl-h">How</div>
-        <Segmented<PassMode> label="How to pass it" value={mode} onChange={(m) => { setMode(m); setMsg(null); if (m !== "lend" && who && isWindowHolder(who)) setWho(null); }}
+        <Segmented<PassMode> label="How to pass it" value={mode} onChange={(m) => { setMode(m); setMsg(null); }}
           items={(["lend", "give", "copy"] as const).map((m) => ({ value: m, label: MODE_WORDS[m].label }))} />
         <div class="sl-sub" aria-live="polite" data-pp-means="">{MODE_WORDS[mode].means}</div>
 
@@ -193,7 +193,7 @@ function PassDialog() {
             <div class="sl-people" role="radiogroup" aria-label="Windows">
               {windows.map((w) => {
                 const h = windowHolder({ windowId: w.windowId, name: windowName(w) });
-                return <label key={w.windowId} class="sl-opt"><input type="radio" name="pp-who" disabled={mode !== "lend"} checked={who?.userId === h.userId} onChange={() => { setWho(h); setMsg(null); }} />{h.name}</label>;
+                return <label key={w.windowId} class="sl-opt"><input type="radio" name="pp-who" checked={who?.userId === h.userId} onChange={() => { setWho(h); setMsg(null); }} />{h.name}</label>;
               })}
             </div>
           </>
@@ -232,11 +232,12 @@ function when(t: number, now: number): string {
 
 /** Where a log line stands now, in a few words. */
 export function standingText(e: CrossedEntry, p: PanePass | undefined, now: number): string {
-  const room = p ? isRoomHolder(p.holder) : false;
-  if (e.mode === "copy") return room ? "A separate pane there" : "Their own copy";
+  const room = p ? isRoomHolder(p.holder) || isWindowHolder(p.holder) : false;
+  const undone = p?.undoneAt ?? (e.ended === "undone" ? e.endedAt : undefined);
+  if (e.mode !== "lend" && p && onItsWay(p, now)) return `On its way · ${p.holder.name} has not opened it yet`;
+  if (e.mode === "copy") return undone !== undefined ? `Called off, ${when(undone, now)}` : room ? "A separate pane there" : "Their own copy";
   if (e.mode === "give") {
-    const undone = p?.undoneAt ?? (e.ended === "undone" ? e.endedAt : undefined);
-    if (undone !== undefined) return `Undone, ${when(undone, now)}`;
+    if (undone !== undefined) return p?.window && p.window.landedAt === undefined ? `Called off, ${when(undone, now)}` : `Undone, ${when(undone, now)}`;
     if (p?.givenBackAt !== undefined) return `Given back, ${when(p.givenBackAt, now)}`;
     const kept = p && giverKeeps(p) === "copy" ? " · you kept a copy" : "";
     return `${room ? "Moved there" : "Theirs now"}${kept}${p ? askLine(p, now) : ""}`;
@@ -290,6 +291,7 @@ function CrossedPanel() {
                     <div class="pp-what">{entryText(e)}</div>
                     <div class="pp-meta">{when(e.at, now)} · {standingText(e, p, now)}</div>
                   </div>
+                  {p && onItsWay(p, now) && <button type="button" class="sl-btn" aria-label={`Call off ${e.what} to ${e.to}`} onClick={() => { callOffHere(p.id); paperNow.value = Date.now(); }}>Call it off</button>}
                   {p && canAskBack(p, now) && <button type="button" class="sl-btn" aria-label={`Ask ${e.to} for ${e.what} back`} onClick={() => { askBackHere(p.id); paperNow.value = Date.now(); }}>Ask for it back</button>}
                   {lend && <button type="button" class="sl-btn" aria-label={`End lend of ${e.what} to ${e.to}`} onClick={() => end(lend)}>End lend</button>}
                 </li>

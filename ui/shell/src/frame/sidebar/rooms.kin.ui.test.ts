@@ -233,3 +233,29 @@ describe("Kin in Rooms, lab on", () => {
     expect(refs.find((r) => r?.id === "t2")?.from?.[0]).toMatchObject({ rel: "opened", from: { appId: "browser", id: "t1" } });
   });
 });
+
+describe("Kin in Rooms: found by the Agent, cited by Notes", () => {
+  beforeEach(() => { labKin.value = true; });
+  const rowIn = (appId: string, id: string) => root.querySelector<HTMLElement>(`[data-entry="${appId}\u001f${id}"]`)!;
+
+  it("marks a found row and a citing note, and lights each relative with how it is related", () => {
+    apps.value = [app("browser", "Browser"), app("editor", "Editor"), app("agent", "Agent"), app("notes", "Notes")];
+    sidebarEntries.value = [
+      { appId: "agent", id: "c1", kind: "chat", title: "Queues chat", lastActiveAt: 9 },
+      { appId: "agent", id: "found:r1:p0", kind: "item", title: "Durable queues", parentId: "c1", lastActiveAt: 8, from: [{ rel: "found", id: "c1" }] },
+      { appId: "notes", id: "plan", kind: "item", title: "Plan", lastActiveAt: 7, from: [{ rel: "cites", id: "dq" }] },
+      { appId: "notes", id: "dq", kind: "item", title: "Queue notes", lastActiveAt: 6 },
+    ];
+    // Chats and notes sit in piles in the hallway; they are rows in a room that has their app's pane.
+    layout.value = { mode: 2, items: [v("a", "agent"), v("n", "notes")] };
+    focusedId.value = "a";
+    saveAsRoom({ name: "Research" });
+    draw();
+    expect(rowIn("agent", "found:r1:p0").querySelector(".rm-kin-mark")!.getAttribute("title")).toBe("Found by Queues chat");
+    expect(rowIn("notes", "plan").querySelector(".rm-kin-mark")!.getAttribute("title")).toBe("Cites Queue notes");
+    act(() => { kinShown.value = "agent\u001fc1"; });
+    expect(rowIn("agent", "found:r1:p0").querySelector(".rm-kin-rel")!.textContent).toBe("found by it");
+    act(() => { kinShown.value = "notes\u001fplan"; });
+    expect(rowIn("notes", "dq").querySelector(".rm-kin-rel")!.textContent).toBe("cited by it");
+  });
+});
