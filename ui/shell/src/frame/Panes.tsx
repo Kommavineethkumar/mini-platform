@@ -31,6 +31,7 @@ import { externalPaneDrag, externalPaneHover, lastAttached, paneDropHint } from 
 import { CorePage } from "./CorePage";
 import { FrameSlot, syncFrameLayerNow } from "./layer/FrameLayer";
 import { ViewActions } from "./ViewActions";
+import { MiseCard } from "./MiseCard";
 import { frameDef } from "./frames/registry";
 import { packFrame } from "../state/themePack";
 import "./magnet.css";
@@ -261,12 +262,13 @@ export function Pane({ item, style, focusedPane, multi, pos, bare }: { item: Vie
 }
 
 // ---------------------------------------------------------------- empty slot
-function EmptySlot({ index, style }: { index: number; style: Record<string, string | number> }) {
+function EmptySlot({ index, style, mise }: { index: number; style: Record<string, string | number>; /** The first empty pane offers the desk of the moment (labs.mise). */ mise?: boolean }) {
   const apps = launchable.value.slice(0, 8);
   // Always this column of the split, never the full page; an app already open in another column gets a second pane here.
   const open = (appId: string) => openView({ appId, slot: "pane", placement: "replace", column: index, newInstance: columns(layout.value).some((c) => c.appId === appId) });
   return (
     <div class="slot-empty" data-slot={index} style={style} role="region" aria-label={`Empty pane ${index + 1}`}>
+      {mise && <MiseCard />}
       <Icon name="lay1" size={20} />
       <div>Open something here</div>
       <div class="apps">
@@ -620,7 +622,7 @@ export function Panes() {
           style={it.slot === "dock" ? dockStyle : place(slotIndex.get(it.id)!)} />
       ))}
       {/* The first-run choice stands in for the empty pane: never both, one on top of the other. */}
-      {!firstRunShown.value && Array.from({ length: n }, (_, i) => i).filter((i) => !slots[i]).map((i) => <EmptySlot key={`e${i}`} index={i} style={place(i)} />)}
+      {!firstRunShown.value && Array.from({ length: n }, (_, i) => i).filter((i) => !slots[i]).map((i, k) => <EmptySlot key={`e${i}`} index={i} style={place(i)} mise={k === 0} />)}
 
       {Array.from({ length: n - 1 }, (_, i) => {
         const v = colValue(i);

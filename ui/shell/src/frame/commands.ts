@@ -42,6 +42,7 @@ import { announce } from "../state/announce";
 import { focusView } from "../state/store";
 import { PANE_COMMANDS, canUndoLayout, paneAvailable, paneRunners, restoreDefaultCommand, undoLayoutCommand } from "./paneCommands";
 import { RECALL_PREFIX, runRecallCommand } from "./recallCommands";
+import { MISE_PREFIX, MISE_PUT_BACK, misePaletteCommands, runMiseCommand } from "./miseCommands";
 
 /** Put the keyboard in the pane in column `i` (from 0); says so when the window has no such pane. */
 function focusPaneAt(i: number): void {
@@ -235,6 +236,8 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
 export function paletteCommands(): typeof PALETTE_COMMANDS {
   return [
     ...PALETTE_COMMANDS,
+    // Mise en place (labs.mise; frame/miseCommands.ts): the desks of the moment and Put the panes back.
+    ...misePaletteCommands(),
     ...otherWorkspaces().map((w) => ({
       name: `${WORKSPACE}${w.context.workspace}`, title: `Switch to workspace: ${w.label}`, sub: w.context.org ? "Organisation workspace" : "Your workspace", icon: "layers",
       keywords: ["workspace", "switch", "go", "profile", "space", ...w.label.toLowerCase().split(/\s+/)],
@@ -259,6 +262,8 @@ export function runCommand(name: string): boolean {
   if (name.startsWith(WORKSPACE)) return switchToWorkspace(name.slice(WORKSPACE.length));
   // "Layouts I had" (labs.recall; frame/recallCommands.ts): bring back a recorded layout.
   if (name.startsWith(RECALL_PREFIX)) return runRecallCommand(name);
+  // Mise en place (labs.mise; frame/miseCommands.ts): set a desk up, or put the panes back.
+  if (name.startsWith(MISE_PREFIX) || name === MISE_PUT_BACK) return runMiseCommand(name);
   const run = Object.prototype.hasOwnProperty.call(COMMANDS, name) ? COMMANDS[name] : undefined;
   if (run) run();
   return Boolean(run);
