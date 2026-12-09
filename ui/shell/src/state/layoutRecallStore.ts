@@ -205,9 +205,17 @@ export function wireLayoutRecall(): () => void {
     onLayout(on, l, Date.now());
   });
   const onStorage = (e: StorageEvent) => {
-    if (e.key === RECALL_KEY && loaded) layoutRecall.value = read();
+    // A key of null is the whole storage cleared (or forgotten) in another window: everything is re-read from scratch.
+    const all = e.key === null;
+    if (!labRecall.peek()) {
+      // Lab off: read nothing now; whatever this window held is dropped so it is read afresh if the lab is turned back on.
+      if (loaded && (all || e.key === RECALL_KEY)) { loaded = false; layoutRecall.value = emptyRecall; }
+      if (notItLoaded && (all || e.key === NOT_IT_KEY)) { notItLoaded = false; recallNotIt.value = {}; }
+      return;
+    }
+    if ((all || e.key === RECALL_KEY) && loaded) layoutRecall.value = read();
     // "Not it" said in the floating palette (a window of its own on the same device) ranks lower here too.
-    if (e.key === NOT_IT_KEY && notItLoaded) { notItLoaded = false; ensureNotIt(); }
+    if ((all || e.key === NOT_IT_KEY) && notItLoaded) { notItLoaded = false; ensureNotIt(); }
   };
   if (typeof window !== "undefined") window.addEventListener("storage", onStorage);
   dispose = () => {
@@ -228,9 +236,17 @@ export function wireLayoutRecall(): () => void {
  * marks again from this device's storage, which the main window keeps current. Resolves once read; a failed read leaves
  * the switch as it was (off at start).
  */
+let refreshSeq = 0;
 export async function refreshRecallForFloating(now = Date.now()): Promise<void> {
-  try { labRecall.value = coreLabsFrom((await api.coreSettings()) as Record<string, unknown>).recall === true; }
+  const mine = ++refreshSeq;
+  try {
+    const on = coreLabsFrom((await api.coreSettings()) as Record<string, unknown>).recall === true;
+    // A newer refresh started while this one waited (shown, hidden, shown again): its answer is the fresh one.
+    if (mine !== refreshSeq) return;
+    labRecall.value = on;
+  }
   catch { /* offline or an older host: the switch stays as it is */ }
+  if (mine !== refreshSeq) return;
   loaded = false;
   notItLoaded = false;
   if (labRecall.peek()) { ensureLoaded(now); ensureNotIt(); }
