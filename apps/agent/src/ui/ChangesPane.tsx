@@ -73,6 +73,10 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [message, setMessage] = useState("");
+  const latestMessage = useRef("");
+  const composing = useRef(false);
+  const committing = useRef(false);
+  const updateMessage = (value: string) => { latestMessage.current = value; setMessage(value); };
   const [commitAll, setCommitAll] = useState(false);
   const [discard, setDiscard] = useState<ChangeFile | null>(null);
   const [removing, setRemoving] = useState<{ deleteBranch: boolean } | null>(null);
@@ -103,7 +107,7 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
   };
   // Again when the scope or the chat changes, and when a run in it ends (it may have changed files).
   useEffect(() => { setData(null); setDiscard(null); setRemoving(null); void load(); return () => { generation.current++; }; }, [scope, conv?.id, wt?.path, running, lastStatus]);
-  useEffect(() => { setScope("unstaged"); setOpen(new Set()); setMessage(""); setNote(""); }, [conv?.id]);
+  useEffect(() => { setScope("unstaged"); setOpen(new Set()); updateMessage(""); setNote(""); }, [conv?.id]);
 
   const files = useMemo(() => (data ? changeFiles(scope, data.status, data.diff) : []), [data, scope]);
   const totals = changeTotals(files);
@@ -120,13 +124,20 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
     setBusy(false);
     await load();
   };
-  const commit = () => act(async () => {
-    const r = await c.gitCommit(message || suggestCommitMessage(files, ""), { all: commitAll }, { repo: st!.repo });
-    if (!mounted.current) return;
-    setCommitted(true);
-    setMessage("");
-    setNote(`Committed ${r.short}: ${r.subject}`);
-  });
+  const commit = async () => {
+    if (!st || !canCommit || busy || running || committing.current || composing.current) return;
+    const draft = latestMessage.current;
+    committing.current = true;
+    try {
+      await act(async () => {
+        const r = await c.gitCommit(draft || suggestCommitMessage(files, ""), { all: commitAll }, { repo: st.repo });
+        if (!mounted.current) return;
+        setCommitted(true);
+        if (latestMessage.current === draft) updateMessage("");
+        setNote(`Committed ${r.short}: ${r.subject}`);
+      });
+    } finally { committing.current = false; }
+  };
   const toggle = (p: string) => setOpen((o) => { const n = new Set(o); if (n.has(p)) n.delete(p); else n.add(p); return n; });
   const canCommit = (scope === "staged" && files.length > 0) || (commitAll && (counts.unstaged > 0 || counts.staged > 0));
 
@@ -186,10 +197,17 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
             </div>
           )}
           {scope !== "base" && (counts.staged > 0 || counts.unstaged > 0) && (
-            <form class="ag-commit" onSubmit={(e) => { e.preventDefault(); if (canCommit) void commit(); }}>
+            <form class="ag-commit" onSubmit={(e) => { e.preventDefault(); void commit(); }}>
               <textarea class="inp" rows={2} aria-label="Commit message" placeholder={suggestCommitMessage(scope === "staged" ? files : [], conv?.titleSet ? conv.title : "") || "Commit message"}
-                value={message} onInput={(e) => setMessage(e.currentTarget.value)}
-                onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); if (canCommit) void commit(); } }} />
+                value={message} onInput={(e) => updateMessage(e.currentTarget.value)}
+                onCompositionStart={() => { composing.current = true; }}
+                onCompositionEnd={() => { composing.current = false; }}
+                onKeyDown={(e) => {
+                  if (e.defaultPrevented || e.key !== "Enter" || !(e.metaKey || e.ctrlKey) ||
+                      composing.current || e.isComposing || e.keyCode === 229) return;
+                  e.preventDefault();
+                  if (!e.repeat) void commit();
+                }} />
               <div class="ag-commit-acts">
                 <Checkbox checked={commitAll} onChange={setCommitAll} label="Include unstaged changes" />
                 <span style={{ flex: 1 }} />
