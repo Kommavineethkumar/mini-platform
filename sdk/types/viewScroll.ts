@@ -48,7 +48,10 @@ function canMove(el: Element, d: number, axis: "x" | "y", style: (el: Element) =
   if (!isPage && !SCROLLS.test(overflow ?? "")) return false;
   const pos = axis === "y" ? el.scrollTop : el.scrollLeft;
   const room = axis === "y" ? el.scrollHeight - el.clientHeight : el.scrollWidth - el.clientWidth;
-  return d > 0 ? pos < room - 0.5 : pos > 0.5;
+  // A right-to-left scroller starts at 0 and counts down to -room as it moves left.
+  const rtl = axis === "x" && s?.direction === "rtl";
+  const min = rtl ? -room : 0, max = rtl ? 0 : room;
+  return d > 0 ? pos < max - 0.5 : pos > min + 0.5;
 }
 
 /**

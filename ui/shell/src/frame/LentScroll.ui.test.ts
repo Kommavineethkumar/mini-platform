@@ -113,6 +113,17 @@ describe("reading a pane lent view only", () => {
     expect(f.sent().map((m) => m.args)).toEqual([{ x: 200, y: 150, dx: 0, dy: 40 }, { x: 200, y: 150, dx: 0, dy: 100_000 }]);
   });
 
+  it("says nothing when the lab is turned off while the app is still answering", async () => {
+    const f = frame(() => ({ error: { code: "not_found", message: "no" } }));
+    mount(item);
+    wheel(40);
+    act(() => { labPaper.value = false; });
+    expect(shield()).toBeNull();
+    await settle();
+    expect(f.sent()).toHaveLength(1);
+    expect(toasts.value).toEqual([]);
+  });
+
   it("says once that an app on an older SDK cannot be scrolled, and stops asking", async () => {
     const f = frame(() => ({ error: { code: "not_found", message: "no" } }));
     mount(item);

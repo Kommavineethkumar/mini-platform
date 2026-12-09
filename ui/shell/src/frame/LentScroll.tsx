@@ -59,6 +59,8 @@ function ScrollShield({ item }: { item: ViewItem }) {
         p.busy = true;
         try { result = await scrollApp(it.id, it.appId, cx - view.left, cy - view.top, dx, dy); } finally { p.busy = false; }
       }
+      // The lend ended, or the lab was turned off, while the app was answering: say nothing about a pane that is no longer lent.
+      if (p.gone) return;
       if (result === "cannot") {
         p.cannot = true;
         if (!told.has(it.id)) {
