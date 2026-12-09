@@ -2,7 +2,7 @@
 import { effect, signal } from "@preact/signals";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Context, Slot } from "@mini/types";
-import { AppIcon, Button, Icon, Spinner, getMotion } from "@mini/kit";
+import { AppIcon, Icon, Spinner, StatePanel, getMotion } from "@mini/kit";
 import { api, entryUrlMissing, expectsEntryUrl, explain, hostUrl, type ShellApp } from "../api/client";
 import type { AppMessage, MenuSpec } from "../state/bridgeMsg";
 import { materialField } from "../state/glass";
@@ -520,10 +520,9 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
         ? !loaded && <BootNote app={app} />
         : <div class="frame-note" style={{ pointerEvents: "none", background: "transparent" }} aria-hidden="true" />)}
       {phase === "error" && (
-        <div class="frame-note" role="alert">
-          <Icon name="warn" size={20} />
-          <div style={{ maxWidth: 320 }}>{app.manifest.name} could not start. {err}</div>
-          <Button size="sm" onClick={() => setAttempt((n) => n + 1)}>Try again</Button>
+        // The kit's error state, as on every page: the same icon tile, title, reason and retry in every theme.
+        <div class="frame-note">
+          <StatePanel kind="error" title={`${app.manifest.name} could not start`} message={err} action={{ label: "Try again", onClick: () => setAttempt((n) => n + 1) }} />
         </div>
       )}
     </>
