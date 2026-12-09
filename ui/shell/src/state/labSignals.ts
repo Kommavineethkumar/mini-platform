@@ -133,3 +133,6 @@ export const labDeskTab = signal(false);
 
 /** Standing in the Commons, the flat fallback (labs.commons): the panes on screen stand around you as cards; the one you face is the focused pane (state/commonsStore.ts). */
 export const labCommons = signal(false);
+
+/** Rooms that drift (labs.drift): the Room list can be ordered by Pull, rooms that need you or that you keep coming back to first, each moved row saying why. */
+export const labDrift = signal(false);

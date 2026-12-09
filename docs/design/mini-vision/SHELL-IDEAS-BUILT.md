@@ -1763,3 +1763,36 @@ the open note; the person's first keystroke takes the pen back.
   frame/commonsCommands.ts; the switch in frame/Panes.tsx; palette in frame/commands.ts; Labs entry in state/labs.ts, signal in
   state/labSignals.ts, search words in pages/settings/search.ts. Tests: state/commons.test.ts, frame/commons.ui.test.ts,
   state/labs.ui.test.ts.
+
+## Rooms that drift (`rooms-spec.html#later`, "Beyond v1: rooms that drift"; core Labs `drift`, off by default)
+- Switch: Settings › Labs › Rooms that drift (`labs.drift`, signal `labDrift`), off by default. Shell only: no Rust, no model,
+  nothing sent. The Recency or Pull choice is kept on this device (`localStorage["mini.rooms.order.v1"]`, followed across
+  windows); with the lab off the list is in Recency order whatever was kept.
+- Where: the Rooms sidebar layout. Above the other rooms (once there are two or more), "Order by Recency | Pull" as two
+  pressed/unpressed buttons in a fieldset; Recency is always one press back. The palette has "Order rooms by pull" and "Order
+  rooms by recency" (only the one you are not in, only with the lab on and Rooms in the sidebar). Hidden while presenting or
+  while Mini is locked, and the list is in Recency order then.
+- What pulls (state/drift.ts `pullFacts`), only from what the shell already holds: a pending, unexpired approval request (an
+  Agent run's request goes to the room holding that run or its chat; any other app's goes to a room only when exactly one room
+  shows that app, never a guess between two), a run row waiting on you (`kind: "run"`, agent, not loading) that no approval
+  already counts, a row with something unread (a reply) that is not the chat of a run already counted, a Schedule event that
+  names the room (Mise en place's `titleFitsRoom`) from an hour before it starts until 15 minutes after, taken only from the
+  events Mise en place or The next thing already read (Drift reads nothing new), and the room's own visits today. Private and
+  redacted rows, and private events, are never read; the facts are counts, never a row's title.
+- Order (`pullOrder`): rooms that need you first (approvals and runs, then the soonest thing due, then replies), then rooms you
+  came back to at least 3 times today, then the rest; Recency decides between equals. Placed (pinned) rooms keep their slots.
+  Each row that moved up from its Recency place says why in one line under its summary ("Waiting on you: 1 approval, 1 reply",
+  "Design review starts in 10 minutes", "You came back 4 times today"), and its name says "Moved up: …". Rows pushed down by
+  them carry no line.
+- Never under the pointer (frame/sidebar/DriftOrder.tsx): the order is worked out when the list is opened (or Pull is picked)
+  and then held (`holdOrder`: drawn rows keep their order, a gone room leaves, a new one goes in at its fresh place) while the
+  pointer or the keyboard focus is on the list. Once both have been away for 20 seconds, or the window was hidden and shown
+  again, it follows the pull again until you come back. Keyboard order is the drawn order (the listbox walks the same array);
+  Alt+Up/Down in Pull places the rooms above and the moved room as they show (`placeInView`), so they stay put from then on.
+- Not done: no motion when rows move (they jump; a FLIP like the hub's mock is left out); "a reply in a pane" is the app's own
+  unread mark on its rows, so an app that does not publish one pulls nothing; the due item needs Mise en place or The next
+  thing on (their Schedule read); an approval from an app shown in two rooms pulls neither; not looked at in a running Mini.
+- Code: ui/shell/src/state/drift.ts (pure), state/driftStore.ts, frame/sidebar/DriftOrder.tsx, frame/sidebar/Rooms.tsx (the list
+  draws in DriftOrder's order), frame/sidebar/rooms.css, frame/roomsCommands.ts; Labs entry in state/labs.ts, signal in
+  state/labSignals.ts, search words in pages/settings/search.ts. Tests: state/drift.test.ts, state/driftStore.test.ts,
+  frame/sidebar/rooms.drift.ui.test.ts, state/labs.ui.test.ts.
