@@ -448,7 +448,7 @@ export function StepList({ steps, groups, c, compact, trace }: { steps: Step[]; 
   );
 }
 
-const headToggle: JSX.CSSProperties = { display: "inline-flex", alignItems: "center", gap: "var(--sp-15)", border: 0, background: "transparent", padding: 0, font: "inherit", color: "inherit", cursor: "pointer", minWidth: 0, textAlign: "left" };
+const headToggle: JSX.CSSProperties = { display: "inline-flex", alignItems: "center", gap: "var(--sp-15)", padding: 0, font: "inherit", cursor: "pointer", minWidth: 0, textAlign: "left" };
 
 export function StepsBlock({ steps, groups, run, c, compact }: { steps: Step[]; groups?: StepGroup[]; run: Run; c: Controller; compact?: boolean }) {
   // Open from the start: reads fold into their own batches, so what is left on show is what matters (edits, commands,

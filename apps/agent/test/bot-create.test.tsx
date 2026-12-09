@@ -69,6 +69,8 @@ afterEach(async () => {
 });
 
 const settle = async (ms = 30) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
+/** Wait for a condition, not a fixed time: reading a picture finishes on a timer whose length depends on machine load. */
+const until = async (check: () => void) => { await act(async () => { await vi.waitFor(check, { timeout: 5000, interval: 5 }); }); };
 const all = <T extends Element = HTMLElement>(sel: string) => [...document.querySelectorAll<T>(sel)];
 const one = <T extends Element = HTMLElement>(sel: string) => document.querySelector<T>(sel);
 const button = (text: string) => all<HTMLButtonElement>("button").find((b) => b.textContent?.trim() === text);
@@ -239,11 +241,9 @@ describe("the create flow", () => {
     const input = one(`input[type="file"][accept="image/*"]`) as HTMLInputElement;
     Object.defineProperty(input, "files", { configurable: true, value: [new File([new Uint8Array(2000)], "face.png", { type: "image/png" })] });
     await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
-    await settle(300);
-    expect(preview()?.querySelector(".bot-welcome .mini-bot img")).not.toBeNull();
+    await until(() => expect(preview()?.querySelector(".bot-welcome .mini-bot img")).not.toBeNull());
     await click(button("Create bot"));
-    await settle(80);
-    expect(String(kv.get(K.botPicture(made[0])))).toMatch(/^data:image\//);
+    await until(() => expect(String(kv.get(K.botPicture(made[0])))).toMatch(/^data:image\//));
     expect((await c.store.getConversation(made[0]))?.botIdentity?.look?.picture).toBe(true);
   });
 
@@ -253,8 +253,7 @@ describe("the create flow", () => {
     const input = one(`input[type="file"][accept="image/*"]`) as HTMLInputElement;
     Object.defineProperty(input, "files", { configurable: true, value: [new File(["x"], "notes.txt", { type: "text/plain" })] });
     await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
-    await settle(40);
-    expect(one('[role="alert"]')?.textContent).toMatch(/picture/i);
+    await until(() => expect(one('[role="alert"]')?.textContent).toMatch(/picture/i));
     expect(preview()?.querySelector(".bot-welcome .mini-bot img")).toBeNull();
   });
 });

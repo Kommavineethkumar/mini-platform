@@ -546,7 +546,7 @@ export function BranchBar({ c, s, conv }: { c: Controller; s: UiState; conv: Con
     <div class="ag-branch-bar" role="group" aria-label="Branches of this chat" data-mini-region="branch-bar" data-mini-region-label="Branches">
       {origin && (
         <button type="button" class="ag-fork-badge" title={`Open the chat this was forked from: ${origin.title}`} disabled={!s.convs.some((x) => x.id === origin.conversationId)} onClick={() => void c.open(origin.conversationId)}>
-          <Icon name="split" size={11} />Forked from {origin.title}{conv.worktree && " · shares worktree"}
+          <Icon name="split" size={11} />Forked from <span class="ag-fork-name">{origin.title}</span>{conv.worktree && " · shares worktree"}
         </button>
       )}
       {branches.length > 1 && <Icon name="branch" size={12} color="var(--muted)" />}

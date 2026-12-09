@@ -71,3 +71,25 @@ describe("palette rows", () => {
     expect(src).toContain('title={cmd.sub}');
   });
 });
+
+describe("narrow panes", () => {
+  it("lets a long fork origin shrink with an ellipsis instead of widening the pane (the badge ran 29px past a 378px window)", () => {
+    expect(readFileSync("src/ui/Chat.tsx", "utf8")).toContain('<span class="ag-fork-name">{origin.title}</span>');
+    expect(rule(".ag-fork-name")).toContain("text-overflow: ellipsis");
+    expect(rule(".ag-fork-badge")).toContain("max-width: 100%");
+  });
+  it("draws the menu sub-lines in the secondary ink (the muted ink measured 4.21:1 on the dark popup)", () => {
+    expect(rule(".mrow .s")).toContain("var(--ink2)");
+  });
+});
+
+describe("states", () => {
+  it("draws every Agent focus ring in the kit's ring colour (a segmented control showed an orange ring beside kit buttons' blue one)", () => {
+    expect(css).toMatch(/\.diff-scroll:focus-visible \{ outline: 2px solid var\(--focus-ring\)/);
+    expect(css).not.toMatch(/focus-visible[^{]*\{[^}]*var\(--agent\)/);
+  });
+  it("lets the steps toggle show a hover plate: its colour and background come from the stylesheet, not inline", () => {
+    expect(readFileSync("src/ui/parts.tsx", "utf8")).not.toMatch(/const headToggle[^\n]*(color|background)/);
+    expect(rule(".steps-toggle:hover")).toContain("background: var(--hover)");
+  });
+});
