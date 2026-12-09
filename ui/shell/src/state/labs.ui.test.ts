@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
-import { AGENT_APP, CANVAS_APP, CAPITAL_APP, PORTAL_APP, TERMINAL_APP, coreLabsFrom, LABS, labNeeds, labOn, SCHEDULE_APP, SYSMON_APP } from "./labs";
+import { AGENT_APP, CANVAS_APP, CAPITAL_APP, PORTAL_APP, TERMINAL_APP, coreLabsFrom, LAB_APP_NAMES, LABS, labNeeds, labOn, SCHEDULE_APP, SYSMON_APP } from "./labs";
 import { ROW_IDS, SECTION_KEYWORDS } from "../pages/settings/search";
 import { labRowId } from "../pages/settings/Labs";
 
@@ -59,6 +59,20 @@ describe("labs", () => {
     if (!pond) return;
     expect(labNeeds(pond, new Set([AGENT_APP]))).toBe("System Monitor");
     expect(labNeeds(pond, new Set([SYSMON_APP]))).toBeNull();
+  });
+
+  it("shows every app a lab lives in by its name, never by its id", () => {
+    const appLabs = LABS.filter((l) => l.switch.kind === "app");
+    expect(appLabs.length).toBeGreaterThan(0);
+    for (const lab of appLabs) {
+      if (lab.switch.kind !== "app") continue;
+      const name = (LAB_APP_NAMES as Record<string, string | undefined>)[lab.switch.app];
+      expect(name, `${lab.id} lives in ${lab.switch.app}, which has no name to show`).toBeTruthy();
+      expect(name).not.toContain("dev.mini.");
+      expect(labNeeds(lab, new Set())).toBe(name);
+    }
+    const creative = LABS.find((l) => l.id === "doorwaycreative");
+    expect(creative && labNeeds(creative, new Set([AGENT_APP]))).toBe("Creative");
   });
 
   it("reads core switches flat or nested", () => {

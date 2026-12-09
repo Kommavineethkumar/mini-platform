@@ -124,6 +124,24 @@ describe("reel: switch on", () => {
     expect(new Set(invoke.mock.calls.map((c) => c[0].action))).toEqual(new Set(["notes.search.v1", "browser.tabs.list.v1"]));
   });
 
+  it("on Themes, typing words that match no card, or turning the lab off, puts back the theme in use", async () => {
+    setThemePack(null); applyThemePack(null);
+    const html = document.documentElement;
+    try {
+      act(() => render(h(Palette, {}), root)); await flush();
+      await key("ArrowUp");
+      await type("night"); await wait(150);
+      expect(html.getAttribute("data-theme-pack")).toBe("night");
+      await type("night zzzzqq"); await wait(150);
+      expect(html.getAttribute("data-theme-pack")).toBeNull();
+      await type("night"); await wait(150);
+      expect(html.getAttribute("data-theme-pack")).toBe("night");
+      act(() => { labReel.value = false; }); await wait(150);
+      expect(html.getAttribute("data-theme-pack")).toBeNull();
+      expect(themePackPref.value).toBeNull();
+    } finally { setThemePack(null); applyThemePack(null); }
+  });
+
   it("on Themes, moving through the cards tries each theme on, Return keeps it, and closing puts back the one in use", async () => {
     setThemePack(null); applyThemePack(null);
     const html = document.documentElement;

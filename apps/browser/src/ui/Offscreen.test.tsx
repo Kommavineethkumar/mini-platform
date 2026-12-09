@@ -107,12 +107,28 @@ it("accepts one direct action per page menu, then accepts an action on a newly o
   await act(async () => render(h(PageContextMenu, { menu: first, onClose: close }), root));
   await act(async () => { item("Open Link in New Tab").click(); item("Open Link in New Tab").click(); item("Copy Link Address").click(); });
   expect(close).toHaveBeenCalledOnce();
-  expect(openTab).toHaveBeenCalledExactlyOnceWith("https://link.example/", { after: "a", private: false });
+  expect(openTab).toHaveBeenCalledExactlyOnceWith("https://link.example/", { after: "a", parentId: "a", private: false });
   expect(copyText).not.toHaveBeenCalled();
   await act(async () => render(h(PageContextMenu, { menu: { ...first }, onClose: close }), root));
   await act(async () => item("Copy Link Address").click());
   expect(close).toHaveBeenCalledTimes(2);
   expect(copyText).toHaveBeenCalledExactlyOnceWith("https://link.example/");
+});
+
+it("a link or image opened from the page menu remembers the tab it came from (Kin opener)", async () => {
+  const menu = vi.fn(), close = vi.fn();
+  hitTest.mockResolvedValue({ linkUrl: "https://link.example/", srcUrl: "https://img.example/a.png", mediaType: "image" });
+  await act(async () => render(h(OffscreenPages, { shownId: "a", onContextMenu: menu }), root));
+  await act(async () => dispatchMenu(root));
+  await vi.waitFor(() => expect(menu).toHaveBeenCalledOnce());
+  const item = (text: string) => { const b = [...root.querySelectorAll("button")].find(x => x.textContent?.trim() === text); if (!b) throw new Error(`no menu item ${text}`); return b; };
+  for (const [label, url] of [["Open Link in New Tab", "https://link.example/"], ["Open Link in Split Pane", "https://link.example/"], ["Open Image in New Tab", "https://img.example/a.png"]] as const) {
+    openTab.mockClear().mockResolvedValue("new");
+    await act(async () => render(h(PageContextMenu, { menu: { ...menu.mock.calls[0][0] }, onClose: close }), root));
+    await act(async () => item(label).click());
+    await vi.waitFor(() => expect(openTab).toHaveBeenCalledOnce());
+    expect(openTab.mock.calls[0]).toEqual([url, expect.objectContaining({ after: "a", parentId: "a" })]);
+  }
 });
 
 it("shares the context menu action lock with its Agent and Notes items", async () => {

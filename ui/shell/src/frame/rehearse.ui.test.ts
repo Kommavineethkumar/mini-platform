@@ -139,6 +139,49 @@ describe("the list", () => {
     expect(steps().map((b) => b.textContent)).toEqual(["Ask the Agent", "Find anything"]);
   });
 
+  it("the ghosts go when the pointer leaves the list", async () => {
+    mount();
+    act(() => { rehearseOpen.value = true; });
+    await flush();
+    act(() => { steps()[1]?.dispatchEvent(new Event("pointerenter")); });
+    await flush();
+    expect(document.querySelector(".rh-layer")?.getAttribute("data-step")).toBe("split");
+    act(() => { steps()[1]?.dispatchEvent(new Event("pointerenter")); document.querySelector(".rh-wrap")?.dispatchEvent(new Event("pointerleave")); });
+    await flush();
+    expect(document.querySelector(".rh-layer")).toBeNull();
+  });
+
+  it("with no Agent button on screen the Agent step says so and sends no hand", async () => {
+    mount();
+    act(() => { rehearseOpen.value = true; });
+    await flush();
+    act(() => { steps()[3]?.dispatchEvent(new Event("focus")); });
+    await flush();
+    expect(document.querySelector(".rh-layer")?.getAttribute("data-step")).toBe("agent");
+    expect(document.querySelector(".rh-hand")).toBeNull();
+    expect(document.querySelector(".rh-seen")?.textContent).toMatch(/not on screen/);
+  });
+
+  it("turned off mid-rehearsal: the list and ghosts go, the watchers stop, and nothing more is stored", async () => {
+    mount();
+    act(() => { rehearseOpen.value = true; });
+    await flush();
+    expect(document.querySelector(".rh-layer")).not.toBeNull();
+    const taps = eventTaps.size;
+    act(() => { labRehearse.value = false; });
+    await flush();
+    expect(list()).toBeNull();
+    expect(document.querySelector(".rh-layer")).toBeNull();
+    expect(rehearseOpen.value).toBe(false);
+    expect(eventTaps.size).toBe(taps - 1);
+    act(() => { paletteOpen.value = false; paletteOpen.value = true; layout.value = { mode: 2, items: [] }; });
+    expect(rehearseMemory.value.done).toEqual([]);
+    expect(localStorage.getItem(REHEARSE_KEY)).toBeNull();
+    act(() => { labRehearse.value = true; });
+    await flush();
+    expect(list()).toBeNull(); // it does not pop open again by itself
+  });
+
   it("keys are drawn one cap each", () => {
     expect(keycaps("⌘⇧L")).toEqual(["⌘", "⇧", "L"]);
     expect(keycaps("Ctrl+Shift+L")).toEqual(["Ctrl", "Shift", "L"]);
