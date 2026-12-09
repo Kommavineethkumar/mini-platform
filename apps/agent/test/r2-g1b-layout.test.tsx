@@ -119,3 +119,12 @@ describe("failed run box", () => {
     expect(css).toMatch(/\.ag-art-thread \.run-failed > \[role="alert"\] \{ background: transparent !important; \}/);
   });
 });
+
+describe("Bot Studio tone presets", () => {
+  it("keeps the five tone segments inside their card (they ran 33px past it at 1440, over the next card)", () => {
+    expect(readFileSync("src/ui/BotStudio.tsx", "utf8")).toContain('<div class="ag-seg-fit"><Segmented label="Tone preset"');
+    const studio = readFileSync("src/ui/bots/bot-studio.css", "utf8");
+    expect(studio).toMatch(/\.ag-seg-fit \{[^}]*max-width: 100%;[^}]*overflow-x: auto/);
+    expect(studio).toMatch(/\.ag-seg-fit \.mini-seg > button \{[^}]*padding: 0 var\(--sp-1\)/);
+  });
+});

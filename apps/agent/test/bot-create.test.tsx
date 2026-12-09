@@ -70,7 +70,8 @@ afterEach(async () => {
 
 const settle = async (ms = 30) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
 /** Wait for a condition, not a fixed time: reading a picture finishes on a timer whose length depends on machine load. */
-const until = async (check: () => void) => { await act(async () => { await vi.waitFor(check, { timeout: 5000, interval: 5 }); }); };
+// Poll outside act: preact holds renders back while an act scope is open, so a wait inside it can never see the update.
+const until = async (check: () => void) => { await vi.waitFor(check, { timeout: 4000, interval: 10 }); await act(async () => {}); };
 const all = <T extends Element = HTMLElement>(sel: string) => [...document.querySelectorAll<T>(sel)];
 const one = <T extends Element = HTMLElement>(sel: string) => document.querySelector<T>(sel);
 const button = (text: string) => all<HTMLButtonElement>("button").find((b) => b.textContent?.trim() === text);

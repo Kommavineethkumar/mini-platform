@@ -66,3 +66,9 @@ ol.bsx-list { counter-reset: none; }
 .bsx-home:hover { background: var(--hover); color: var(--ink); }
 .bsx-home[aria-pressed="true"] { background: var(--agent-wash); color: var(--agent-ink); }
 .bsx-home:focus-visible { outline: 2px solid var(--agent); outline-offset: 1px; }
+
+/* The tone presets sit in a card that can be narrower than the five segments (the kit's segmented control never shrinks): fill the card, tighten the padding, and scroll rather than spill if even that is too wide. */
+.ag-seg-fit { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.ag-seg-fit::-webkit-scrollbar { display: none; }
+.ag-seg-fit .mini-seg { display: flex; width: 100%; }
+.ag-seg-fit .mini-seg > button { flex: 1 1 auto; justify-content: center; padding: 0 var(--sp-1); }
