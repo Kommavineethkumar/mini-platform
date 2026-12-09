@@ -28,7 +28,12 @@ export function GoalChangeProposal({ ctx, portfolio, owner, onClose }: { ctx: Ct
   const [options, setOptions] = useState<Options>();
   const [selected, setSelected] = useState<Choice[]>([]);
   const [text, setText] = useState("");
-  const [review, setReview] = useState<{ draft: Draft; preview: Preview }>();
+  const [review, showReview] = useState<{ draft: Draft; preview: Preview }>();
+  const activeReview = useRef<typeof review>();
+  const setReview = (next: typeof review) => {
+    activeReview.current = next;
+    showReview(next);
+  };
   const [pending, setPending] = useState<Pending>();
   const [result, setResult] = useState<Proposal>();
   const [missing, setMissing] = useState(false);
@@ -118,6 +123,7 @@ export function GoalChangeProposal({ ctx, portfolio, owner, onClose }: { ctx: Ct
     setReview({ draft, preview: found });
   });
   const submit = (reviewed: NonNullable<typeof review>) => run(async () => {
+    if (activeReview.current !== reviewed) return;
     const receipt: Pending = { requestId: crypto.randomUUID(), binding: reviewed.preview.reviewBinding, revision: reviewed.preview.latestProposalRevision + 1 };
     if (await mini.kv.compareExchange?.(slot, undefined, receipt, ctx.workspace) !== true) {
       setPending(await readPending());
