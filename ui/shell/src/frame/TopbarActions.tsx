@@ -3,16 +3,16 @@
 // "Customize actions…" (show, hide, reorder) and "Reset to default" (that menu: MoreActions.tsx). Not drawn while Mini is locked.
 // State: state/topbarActions.ts.
 //
-// Copy as call (labs.copycall): while ⌥ is held, the button the pointer or focus is on shows its `mini call` line in a chip
-// with Copy (callView.tsx); ⌥C copies the focused button's line and ⌥ with a click copies instead of running. More shows nothing.
+// Copy as call (labs.copycall): while the calls are shown (⌥ held on a Mac, or the show-calls chord's toggle anywhere), the
+// button the pointer or focus is on shows its `mini call` line in a chip with Copy (callView.tsx); the copy key copies the focused
+// button's line and a press copies instead of running. More shows nothing.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Icon, isApplePlatform } from "@mini/kit";
 import { type TopbarAction } from "@mini/types/topbar";
 import { lockedNow } from "../state/audience";
 import { pressTopbarAction, running, strip, topbarShortcut, wireTopbarActions } from "../state/topbarActions";
 import { appById } from "../state/store";
-import { labCopyCall } from "../state/labSignals";
-import { CallChip, copyCallLine, isCopyCallKey, topbarCallLine, useCallHeld } from "./callView";
+import { CallChip, copyCallLine, isControlCopyKey, pressCopies, topbarCallLine, useCallsShown } from "./callView";
 import { shortcutLabel, useMoreActions } from "./MoreActions";
 import "./topbarActions.css";
 
@@ -26,9 +26,9 @@ export function TopbarActions() {
   const more = useMoreActions();
   const [cur, setCur] = useState(0);
   const bar = useRef<HTMLDivElement>(null);
-  const held = useCallHeld();
-  // The control call view speaks for: the one under the pointer, else the focused one, else the last of these while ⌥ stays
-  // down (so the pointer can travel to the chip's Copy). "more" is a control too, and has no line.
+  const shown = useCallsShown();
+  // The control call view speaks for: the one under the pointer, else the focused one, else the last of these while the calls
+  // stay shown (so the pointer can travel to the chip's Copy). "more" is a control too, and has no line.
   const [hover, setHover] = useState<string | null>(null);
   const [focusId, setFocusId] = useState<string | null>(null);
   const sticky = useRef<string | null>(null);
@@ -52,9 +52,9 @@ export function TopbarActions() {
   // A Builder preview is not installed, so its buttons have no call to show.
   const callOf = (a: TopbarAction | undefined): string | null => (a && !preview ? topbarCallLine(appById.value.get(appId)?.manifest, a) : null);
   const live = hover ?? focusId;
-  if (!held) sticky.current = null;
+  if (!shown) sticky.current = null;
   else if (live) sticky.current = live;
-  const target = held ? model.visible.find((a) => a.id === (live ?? sticky.current)) : undefined;
+  const target = shown ? model.visible.find((a) => a.id === (live ?? sticky.current)) : undefined;
   const targetLine = callOf(target);
   const chipId = `tb-call-${appId}`;
   const targetEl = target && targetLine ? [...(bar.current?.querySelectorAll<HTMLElement>("button[data-tbact]") ?? [])].find((b) => b.dataset.tbact === target.id) : null;
@@ -67,7 +67,7 @@ export function TopbarActions() {
     all[i]!.focus();
   };
   const onKeyDown = (e: KeyboardEvent) => {
-    if (labCopyCall.peek() && isCopyCallKey(e)) {
+    if (isControlCopyKey(e)) {
       const id = (e.target as HTMLElement | null)?.closest?.("button[data-tbact]")?.getAttribute("data-tbact");
       const line = callOf(model.visible.find((a) => a.id === id));
       if (line) { e.preventDefault(); copyCallLine(line); }
@@ -86,7 +86,7 @@ export function TopbarActions() {
           aria-describedby={target?.id === a.id && targetLine ? chipId : undefined}
           disabled={running.value.has(`${appId}/${a.id}`)} onFocus={() => { setCur(i); setFocusId(a.id); }} onBlur={() => setFocusId((f) => (f === a.id ? null : f))}
           onMouseEnter={() => setHover(a.id)} onMouseLeave={() => setHover((h) => (h === a.id ? null : h))}
-          onClick={(e) => { const line = e.altKey && labCopyCall.peek() ? callOf(a) : null; if (line) copyCallLine(line); else press(a); }}>
+          onClick={(e) => { const line = pressCopies(e) ? callOf(a) : null; if (line) copyCallLine(line); else press(a); }}>
           <Icon name={a.icon} size={15} />
         </button>
       ))}

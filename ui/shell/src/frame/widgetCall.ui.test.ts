@@ -2,14 +2,15 @@
 // "Copy as call" on widget buttons (labs.copycall, WidgetView.tsx and CallScope in callView.tsx): with the lab on and ⌥ held, a
 // widget's action button under the pointer or focus shows its action's `mini call` line from the catalog, with placeholders and
 // never the values the widget put in the button. ⌥C or ⌥ with a click copies it and runs nothing. A button whose action the app
-// does not declare shows nothing, and with the lab off ⌥ changes nothing.
+// does not declare shows nothing, and with the lab off ⌥ changes nothing. Option counts on a Mac only; on Windows and Linux the
+// show-calls chord's toggle (Ctrl+Shift+.) does the same until pressed again or Escape.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { apps } from "../state/store";
 import { labCopyCall } from "../state/labSignals";
 import { WidgetView, widgetCallLine } from "./WidgetView";
-import { CallChip, callHeld } from "./callView";
+import { CallChip, callHeld, callsToggled } from "./callView";
 
 const TAG_SCHEMA = { type: "object", properties: { id: { type: "string" }, tag: { type: "string" }, count: { type: "integer" } }, required: ["id"] };
 const ACTIONS = [
@@ -37,6 +38,8 @@ const over = async (el: Element) => { act(() => { el.dispatchEvent(new MouseEven
 const chip = () => document.querySelector<HTMLElement>("[data-testid='call-chip']");
 const chipLine = () => chip()?.querySelector(".call-chip-line")?.textContent ?? null;
 const click = (el: Element, altKey: boolean) => { act(() => { el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, altKey })); }); };
+const setPlatform = (platform: string) => { Object.defineProperty(navigator, "platform", { configurable: true, get: () => platform }); };
+const showCalls = async () => { act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: ">", code: "Period", shiftKey: true, ctrlKey: true, bubbles: true, cancelable: true })); }); await flush(); };
 const mount = ({ app = "app" as string | null, interactive = true } = {}) => act(() => { render(h(WidgetView, { data: DATA as never, rows: 5, interactive, app: app ?? undefined, onAction: run as never }), root); });
 
 beforeEach(() => {
@@ -45,6 +48,7 @@ beforeEach(() => {
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText, readText: async () => "" } });
   apps.value = [{ id: "app", enabled: true, scope: { kind: "personal" }, manifest: { name: "App", views: [{ id: "main", title: "App" }], actions: ACTIONS } } as never];
   labCopyCall.value = true;
+  setPlatform("MacIntel"); // the Option tests; the toggle tests set their own
   root = document.createElement("div"); document.body.appendChild(root);
 });
 afterEach(async () => {
@@ -52,6 +56,8 @@ afterEach(async () => {
   act(() => render(null, root)); root.remove();
   labCopyCall.value = false;
   apps.value = [];
+  callsToggled.value = false; callHeld.value = false;
+  delete (navigator as unknown as Record<string, unknown>).platform;
   vi.clearAllMocks();
 });
 
@@ -148,6 +154,50 @@ describe("holding Option over a widget's buttons", () => {
     mount({ interactive: false });
     expect(root.querySelector("button.wv-act")).toBeNull();
     expect(chip()).toBeNull();
+  });
+});
+
+describe("the show-calls toggle on a widget's buttons, off a Mac", () => {
+  beforeEach(() => { setPlatform("Linux x86_64"); });
+
+  it("a held Alt shows nothing and Alt with a click runs", async () => {
+    mount();
+    await over(btn("app.done.v1"));
+    await alt(true);
+    expect(callHeld.value).toBe(false);
+    expect(chip()).toBeNull();
+    click(btn("app.done.v1"), true);
+    await flush();
+    expect(writeText).not.toHaveBeenCalled();
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it("Ctrl+Shift+. shows the hovered button's line; a press and Ctrl+C copy; Escape hides it", async () => {
+    mount();
+    await over(btn("app.done.v1"));
+    await showCalls();
+    expect(chipLine()).toBe(DONE_LINE);
+    expect(chip()!.textContent).not.toContain("task-4471");
+    click(btn("app.done.v1"), false);
+    await flush();
+    expect(writeText).toHaveBeenLastCalledWith(DONE_LINE);
+    expect(run).not.toHaveBeenCalled();
+    act(() => { btn("app.snooze.v1").focus(); });
+    const e = new KeyboardEvent("keydown", { key: "c", code: "KeyC", ctrlKey: true, bubbles: true, cancelable: true });
+    act(() => { btn("app.snooze.v1").dispatchEvent(e); });
+    await flush();
+    expect(e.defaultPrevented).toBe(true);
+    expect(writeText).toHaveBeenLastCalledWith("mini call app.snooze.v1");
+    // An undeclared action is pressed as usual even while shown.
+    click(btn("app.gone.v1"), false);
+    await flush();
+    expect(run).toHaveBeenCalledTimes(1);
+    act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); }); await flush();
+    expect(callsToggled.value).toBe(false);
+    expect(chip()).toBeNull();
+    click(btn("app.done.v1"), false);
+    await flush();
+    expect(run).toHaveBeenCalledTimes(2);
   });
 });
 
