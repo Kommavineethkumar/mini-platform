@@ -54,12 +54,15 @@
 /* ───────────── the fan: two arcs of round buttons and their guides ───────────── */
 :root[data-frame="dial"] .dl-fan { position: absolute; left: 0; top: 0; width: 0; height: 0; }
 :root[data-frame="dial"] .dl:not([data-open]) .dl-fan { pointer-events: none; }
+/* Each guide is only the quarter of its circle that the apps sit on (up and away from the corner), so its box ends at the hub's
+   centre. A whole circle with a clip-path would keep its far half in the page's scrollable overflow: .shell could then be scrolled
+   down by the hub's own focus, taking the pane heads out of the window (the box reached --dl-r2 below a hub 50px from the edge). */
 :root[data-frame="dial"] .dl-guide {
-  position: absolute; left: calc(var(--dl-r1) * -1); top: calc(var(--dl-r1) * -1); width: calc(var(--dl-r1) * 2); aspect-ratio: 1;
-  box-sizing: border-box; border: 1px solid var(--hair); border-radius: var(--r-round); clip-path: inset(0 0 50% 50%); opacity: 0; transition: opacity .3s; pointer-events: none;
+  --g: var(--dl-r1); position: absolute; left: 0; top: calc(var(--g) * -1); width: var(--g); aspect-ratio: 1;
+  box-sizing: border-box; border: 0 solid var(--hair); border-width: 1px 1px 0 0; border-top-right-radius: 100%; opacity: 0; transition: opacity .3s; pointer-events: none;
 }
-:root[data-frame="dial"] .dl-guide.dl-wide { left: calc(var(--dl-r2) * -1); top: calc(var(--dl-r2) * -1); width: calc(var(--dl-r2) * 2); border-style: dotted; }
-:root[data-frame="dial"][data-fo-corner="bottom-right"] .dl-guide { clip-path: inset(0 50% 50% 0); }
+:root[data-frame="dial"] .dl-guide.dl-wide { --g: var(--dl-r2); border-style: dotted; }
+:root[data-frame="dial"][data-fo-corner="bottom-right"] .dl-guide { left: calc(var(--g) * -1); border-width: 1px 0 0 1px; border-radius: 100% 0 0; }
 :root[data-frame="dial"] .dl[data-open] .dl-guide { opacity: 1; }
 
 /* An item waits under the hub at half size; opening sends it out along its angle, one after another. */

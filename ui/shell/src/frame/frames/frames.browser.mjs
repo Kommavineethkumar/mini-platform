@@ -1340,6 +1340,10 @@ CASES.dial = async (page, width) => {
   if (await dialOpen(page, problems, 'geometry', true)) {
     const st = await dialState(page);
     if (st.expanded !== 'true' || st.fanInert) problems.push(`the open dial says aria-expanded=${st.expanded}, fan inert=${st.fanInert}`);
+    // Dial: nothing of the open dial may reach past the window edge into .shell's scrollable overflow. A guide circle clipped to a
+    // quarter did (162px below the hub), and the hub's focus then scrolled the whole shell, pushing the pane heads out of the window.
+    const reach = await page.evaluate(() => { const s = document.querySelector('.shell'); return s ? { y: s.scrollHeight - s.clientHeight, x: s.scrollWidth - s.clientWidth, top: s.scrollTop } : null; });
+    if (reach && (reach.y > 0 || reach.x > 0)) problems.push(`the open dial adds ${reach.y}px below and ${reach.x}px beside the window to the shell's scrollable area (it is scrolled ${reach.top}px)`);
     const o = await dialGeometry(page);
     const rIn = narrow ? DIAL.innerNarrow : DIAL.inner, rOut = narrow ? DIAL.outerNarrow : DIAL.outer;
     if (!o.inner.length) problems.push('the inner arc holds no apps');
