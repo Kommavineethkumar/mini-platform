@@ -60,6 +60,9 @@ async function open(query: string, standalone = false) {
 }
 
 beforeEach(() => {
+  // Midday, so "two hours ago" is still today whenever the suite runs; only the clock is held, timers run as usual.
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(2026, 11, 9, 12, 0));
   vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
   localStorage.clear();
   __resetRecallForTests();
@@ -73,12 +76,26 @@ beforeEach(() => {
 afterEach(() => {
   act(() => render(null, root)); root.remove();
   paletteOpen.value = false; paletteSeed.value = ""; labRecall.value = false; apps.value = []; layout.value = { mode: 1, items: [] };
-  __resetRecallForTests(); vi.unstubAllGlobals(); vi.clearAllMocks();
+  __resetRecallForTests(); vi.unstubAllGlobals(); vi.clearAllMocks(); vi.useRealTimers();
 });
 
 describe("Half-remembered: sketch where it was", () => {
   it("does nothing with the lab off", async () => {
     expect(runCommand("recall:thing:rc1/0")).toBe(false);
+    expect(columns(layout.value).map((c) => c.appId)).toEqual(["dev.mini.term"]);
+  });
+
+  it("puts the sketch away when the lab goes off under it", async () => {
+    labRecall.value = true;
+    await open("the pdf left of notes");
+    const row = must(option("Open again: Reader, q3-report.pdf"), "things row");
+    await act(async () => { row.dispatchEvent(new MouseEvent("mousemove", { bubbles: true })); });
+    await key(field(), "Tab");
+    expect(root.querySelector(".rsk")).not.toBeNull();
+    await act(async () => { labRecall.value = false; });
+    await flush();
+    expect(root.querySelector(".rsk")).toBeNull();
+    expect(option("Open again: Reader, q3-report.pdf")).toBeUndefined();
     expect(columns(layout.value).map((c) => c.appId)).toEqual(["dev.mini.term"]);
   });
 

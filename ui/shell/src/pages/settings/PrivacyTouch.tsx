@@ -12,7 +12,7 @@ import { capabilityInfo } from "../common/capabilities";
 import { humanizeId } from "../common/format";
 import { useAction, useLoad } from "../common/hooks";
 import {
-  TOUCH_UNDO_MS, acrossApps, acrossSummary, andList, holdText, revokeFromMap, tileName, touchAreas, undoMapRevoke, undoRefusal,
+  TOUCH_UNDO_MS, acrossApps, acrossSummary, andList, holdText, holderUndoable, revokeFromMap, tileName, touchAreas, undoMapRevoke, undoRefusal,
   type AcrossApp, type Holder, type MapRevoke, type RevokeApi,
 } from "../common/touchMap";
 import { ErrorState, Loading } from "../common/ui";
@@ -79,7 +79,8 @@ export function TouchAcross(props: { navigate?: (page: string, params?: Record<s
   };
   const revoke = async (id: string, h: Holder) => {
     const r = await act.run(() => revokeFromMap(client, h.grants, id));
-    if (!r) return;
+    // A revoke that failed may still have taken something; show what the host holds now, not what it held before.
+    if (!r) { void data.reload(); return; }
     const x: Recent = { appId: h.appId, name: h.name, cap: id, r };
     setRecent((cur) => [...cur.filter((y) => !(y.appId === h.appId && y.cap === id)), x]);
     const t = setTimeout(() => { timers.current.delete(t); drop(r); }, TOUCH_UNDO_MS);
@@ -136,8 +137,8 @@ function Picked(props: {
               <span class="cmap-says-notes">{holdText(h)}</span>
             </span>
             {props.onOpen && <Button size="sm" onClick={() => props.onOpen?.(h.appId)} label={`Open ${h.name}'s page in the Library`}>Open</Button>}
-            {/* Every Revoke on this map comes with Undo; an install grant has none, so it is revoked from the app's own Library page. */}
-            {h.how !== "auto" && h.how !== "install" && h.grants.length > 0 && (
+            {/* Every Revoke on this map comes with Undo; an install or dev-folder grant has none, so it is revoked from the app's own Library page. */}
+            {h.how !== "auto" && holderUndoable(h) && (
               <Button size="sm" disabled={props.busy} onClick={() => props.onRevoke(h)} label={`Revoke ${name} for ${h.name}`}>Revoke</Button>
             )}
           </li>
