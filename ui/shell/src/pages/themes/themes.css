@@ -65,6 +65,9 @@
 .th-top { position: absolute; inset: 0 0 auto 0; height: 72px; display: flex; align-items: center; gap: var(--sp-3); padding: 0 28px; }
 /* The desk covers the whole window, so under macOS's window buttons (.shell.traffic) the title starts after their room. */
 .shell.traffic .th-top { padding-left: calc(var(--traffic-w) + var(--sp-3)); }
+/* Beside the window buttons the header is their row: its centre line is theirs (25px down, LIGHTS_CENTRE_Y in macos.rs),
+   not 11px below it. The windows still start at 72px. */
+.shell.traffic .th-top { height: 50px; }
 .th-top h1 { margin: 0 auto 0 0; font-size: calc(17px * var(--text-scale)); font-weight: var(--fw-semibold); letter-spacing: -0.01em; }
 .th-txt { height: 36px; padding: 0 var(--sp-35); border-radius: var(--r-pill); color: var(--ink-2); font-size: calc(14px * var(--text-scale)); font-weight: var(--fw-medium); transition: background 0.15s, color 0.15s; }
 .th-txt:hover { background: var(--chip); color: var(--ink); }
