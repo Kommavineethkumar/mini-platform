@@ -264,7 +264,10 @@ export function App() {
     const valid = (e: { value: unknown }) => eventProblem(e.value) === null;
     return [
       ...rs.entries.filter(valid).map((e) => ({ id: e.id, value: e.value, private: false, readOnly: rs.readOnly })),
-      ...ps.entries.filter(valid).map((e) => ({ id: e.id, value: e.value, private: true, readOnly: ps.readOnly })),
+      // Older entries may still say live, but Only me items cannot open a shared Creative session.
+      ...ps.entries.filter(valid).map((e) => ({
+        id: e.id, value: e.value.live ? { ...e.value, live: false } : e.value, private: true, readOnly: ps.readOnly,
+      })),
     ];
   }, [rs.entries, rs.readOnly, ps.entries, ps.readOnly]);
   const q = query.trim().toLowerCase();
@@ -391,6 +394,7 @@ export function App() {
 
   const joining = joiningAt === openGen.current;
   const join = async (o: Occurrence) => {
+    if (o.private || !o.value.live) return;
     const generation = openGen.current;
     const source = roomFor(o.private);
     const workspace = mini.context?.workspace, account = mini.context?.account;

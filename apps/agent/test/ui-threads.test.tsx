@@ -157,6 +157,42 @@ describe("worktree threads and the Changes pane", () => {
     expect(invoked).toContainEqual(["terminal.start.v1", { cwd: WT, name: "mini/fix-login" }]);
   });
 
+  it("commits the latest finished message once, not during text composition", async () => {
+    const { c, calls, mini } = await setup();
+    await act(async () => { await c.newWorktreeThread({ title: "Fix login" }); });
+    await act(async () => { c.toggleInspector(true, "files"); });
+    await settle();
+    await click(byLabel("Stage src/a.ts"));
+    await settle();
+    const pane = byLabel("Changes in the repository")!;
+    await click([...pane.querySelectorAll("button")].find(b => b.textContent?.startsWith("Staged")));
+    await settle();
+    const ta = pane.querySelector<HTMLTextAreaElement>('[aria-label="Commit message"]')!;
+    let finish!: () => void;
+    const held = new Promise<void>(resolve => { finish = resolve; });
+    const commit = mini.git.commit;
+    mini.git.commit = async (a) => { const result = await commit(a); await held; return result; };
+    const send = () => ta.closest("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    const shortcut = (options: KeyboardEventInit = {}) =>
+      ta.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "Enter", metaKey: true, ...options }));
+    const type = (value: string) => { ta.value = value; ta.dispatchEvent(new Event("input", { bubbles: true })); };
+
+    await act(() => {
+      ta.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+      type("途中");
+      shortcut({ isComposing: true });
+      send();
+      ta.dispatchEvent(new Event("compositionend", { bubbles: true }));
+      shortcut({ repeat: true });
+    });
+    expect(calls.filter(([op]) => op === "commit")).toEqual([]);
+    await act(() => { type("Redirect updated"); shortcut(); send(); });
+    expect(calls.filter(([op]) => op === "commit")).toEqual([["commit", { repo: WT, message: "Redirect updated" }]]);
+    await act(async () => { finish(); await held; });
+    await settle();
+    expect(pane.textContent).toContain("Committed def1234");
+  });
+
   it("removes the worktree and keeps the chat", async () => {
     const { c, calls } = await setup();
     let id: string | undefined;

@@ -71,3 +71,36 @@ it.each(["stay", "switch"] as const)("joins the intended Schedule occurrence whe
     root.remove();
   }
 });
+it("keeps an older Only me event out of Creative while preserving its external join link", async () => {
+  fx.workspace = "team:first"; fx.request.mockReset().mockResolvedValue([{ id: CREATIVE_APP }]); fx.openView.mockReset(); fx.room.mockReset();
+  const now = Date.now();
+  const event = (id: string, link?: string): CollabEntry<ScheduleEvent> => ({
+    id, seq: 1, by: "author", at: now,
+    value: { title: id, kind: "meeting", start: now - 30000, end: now + 600000, host: { id: "author", name: "Author" }, attendees: [], live: true, ...(link ? { link } : {}) },
+  });
+  const personal = event("Personal fixture", "https://example.test/own-appointment");
+  const shared = event("Shared fixture");
+  fx.room.mockImplementation(async (name: string) => ({
+    scope: { key: fx.workspace, kind: name === PRIVATE_ROOM ? "personal" : "workspace", label: { workspace: fx.workspace } },
+    status: "connected", close() {}, entries: name === PRIVATE_ROOM ? [personal] : [shared],
+  }));
+  const root = document.body.appendChild(document.createElement("div"));
+  const card = (title: string) => [...root.querySelectorAll("article.card")].find(x => x.querySelector(".t")?.textContent === title);
+  try {
+    await act(() => render(<App />, root));
+    await vi.waitFor(() => expect(card("Personal fixture")).toBeTruthy());
+    const own = card("Personal fixture")!;
+    expect(own.textContent).toContain("Only me");
+    expect(own.textContent).not.toContain("Live in Mini");
+    expect(own.querySelector('a[href="https://example.test/own-appointment"]')).toBeTruthy();
+    expect([...own.querySelectorAll("button")].some(b => b.textContent?.trim() === "Join in Mini")).toBe(false);
+    expect(fx.openView).not.toHaveBeenCalled();
+    const join = [...card("Shared fixture")!.querySelectorAll("button")].find(b => b.textContent?.trim() === "Join in Mini")!;
+    await act(async () => { join.click(); });
+    expect(fx.openView).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ params: expect.objectContaining({ title: "Shared fixture" }) }));
+    expect(personal.value.live).toBe(true);
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
