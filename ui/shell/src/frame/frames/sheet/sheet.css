@@ -67,7 +67,9 @@
 
 /* ───────────── the under-layer: the strip and the list, everything under the sheet ───────────── */
 :root[data-frame="sheet"] .mt-under {
-  position: absolute; z-index: 0; inset: 0 auto 0 0; display: flex; width: calc(var(--mt-strip) + var(--mt-listw)); overflow: hidden;
+  position: absolute; z-index: 0; inset: 0 auto 0 0; display: flex; width: calc(var(--mt-strip) + var(--mt-listw));
+  /* clip, not hidden: a hidden box can be scrolled by focus(), and the strip's keys slid 5-13px left when a control in the list took focus */
+  overflow: clip;
   background: var(--desk); isolation: isolate;
 }
 :root[data-frame="sheet"] .mt-strip {
@@ -80,7 +82,7 @@
    (no bar, a fade at the cut edge) so the pin, frame menu, search and profile keys always stay on screen. The side padding
    keeps the keys' focus rings from being clipped by the scroll box. */
 :root[data-frame="sheet"] .mt-apps {
-  --mt-apps-pad: calc((var(--mt-strip) - 44px) / 2); --mt-apps-room: 4px;
+  --mt-apps-pad: calc((var(--mt-strip) - 44px) / 2); --mt-apps-room: 6px; scroll-padding-block: 8px;
   position: relative; display: flex; flex-direction: column; flex: 0 1 auto; gap: var(--sp-2); box-sizing: border-box; width: var(--mt-strip); min-height: 0;
   margin: calc(var(--sp-2) - var(--mt-apps-room)) 0 calc(-1 * var(--mt-apps-room)); padding: var(--mt-apps-room) var(--mt-apps-pad); overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none;
 }
@@ -150,7 +152,8 @@
    !important: SubNav colours its rows inline. */
 :root[data-frame="sheet"] nav > div > .row[aria-current="page"] { background: var(--raised) !important; color: var(--ink) !important; box-shadow: var(--mt-rim), var(--mt-lift); }
 :root[data-frame="sheet"] nav > div > .row[aria-current="page"] > span:first-child { color: var(--ink) !important; }
-:root[data-frame="sheet"] .mt-row:focus-visible { outline: 2px solid var(--x-lit); outline-offset: 2px; }
+:root[data-frame="sheet"] .mt-row:focus-visible { outline: 2px solid var(--x-lit); outline-offset: -2px; } /* inside: the list scrolls and clips an outer ring */
+:root[data-frame="sheet"] .mt-add:focus-visible { outline: 2px solid var(--x-lit); outline-offset: -2px; }
 :root[data-frame="sheet"] .mt-tx { flex: 1; min-width: 0; }
 :root[data-frame="sheet"] .mt-tx b, :root[data-frame="sheet"] .mt-tx small { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 :root[data-frame="sheet"] .mt-tx b { font-size: calc(13.5px * var(--text-scale, 1)); font-weight: var(--fw-medium); line-height: 1.3; }
@@ -189,6 +192,11 @@
    too; at auto, the sheet's opaque ground covered every page the shell renders itself (Library, Settings) and only hosted views,
    which lie in the frame layer, showed. */
 :root[data-frame="sheet"] .shell .main { z-index: 1; /* style-ok: matches .mt-sheet's own z-index 1, so DOM order puts the stage over it */ }
+/* The restored-session strip hangs above the stage (top: -36px). A clipping stage cut it off, leaving an empty band at the top of
+   the page with live buttons in it. With the strip the stage starts 44px below the sheet's edge, clear of the 26px corner radius,
+   so it need not clip; the strip takes the sheet's own ground rather than the under-layer's. */
+:root[data-frame="sheet"] .shell .main.has-resume { --frame-clip: visible; }
+:root[data-frame="sheet"] .shell .main.has-resume .resume-strip { background: var(--ground); border-radius: var(--frame-radius, 26px) var(--frame-radius, 26px) 0 0; /* its top corners follow the sheet's own */ }
 :root[data-frame="sheet"] .mt-scrim { position: absolute; z-index: 6; inset: 0; background: var(--mt-scrim); animation: mt-fade .2s both; }
 @keyframes mt-fade { from { opacity: 0; } }
 /* At the narrow width the list is an overlay over the sheet; the sheet does not move. */

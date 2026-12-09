@@ -64,16 +64,17 @@ export function useSplit(): { on: boolean; label: string; press: () => void } | 
 }
 
 /** The account control: opens the shared account menu (personal or an organisation, settings, sign out) beside it. */
-export function AccountMenuButton({ class: cls, label, title, children }: { class: string; label: string; title?: string; children: ComponentChildren }) {
+export function AccountMenuButton({ class: cls, label, title, below, children }: { class: string; label: string; title?: string; below?: boolean; children: ComponentChildren }) {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   const open = (e: JSX.TargetedMouseEvent<HTMLButtonElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
-    setAt({ x: Math.max(8, Math.min(r.left, window.innerWidth - 298)), y: r.top - 6 });
+    // `below`: a control at the top of the window (clear of the window buttons) opens its menu under itself, never up over them.
+    setAt({ x: Math.max(8, Math.min(r.left, window.innerWidth - 298)), y: below ? r.bottom + 6 : r.top - 6 });
   };
   return (
     <>
       <button type="button" class={cls} aria-haspopup="menu" aria-expanded={!!at} aria-label={label} title={title} onClick={open}>{children}</button>
-      {at && <AccountMenu x={at.x} y={at.y} onClose={() => setAt(null)} />}
+      {at && <AccountMenu x={at.x} y={at.y} up={!below} onClose={() => setAt(null)} />}
     </>
   );
 }
