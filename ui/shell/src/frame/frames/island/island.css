@@ -286,7 +286,7 @@
 }
 
 /* Sidebar colour (Appearance): the shell's tint (styles.css --shell-tint) washes this frame's own island, not the whole window. */
-:root[data-frame="island"] .is-isle { background-image: linear-gradient(var(--shell-tint), var(--shell-tint)); }
+:root[data-frame="island"] .is-isle { background-image: linear-gradient(var(--shell-tint), var(--shell-tint)); --muted: var(--muted-washed); --faint: var(--faint-washed); }
 /* An empty slot is flat like a pane (the mock has no ring round a pane): the seam between two slots, or a pane and a slot, is the
    frame's one hairline (frames.css .grip), not that line plus each slot's own ring and rounded corners. */
 :root[data-frame="island"] .shell .panes > .slot-empty { box-shadow: none; border-radius: 0; }
