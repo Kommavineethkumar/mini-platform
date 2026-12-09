@@ -1,3 +1,4 @@
+import { useRef } from "preact/hooks";
 import { MenuItem, MenuSep } from "@mini/kit";
 import { control, inspectTab, pages, reopenTab } from "../pages";
 import { copyText, openTab, splitTab } from "../tabActions";
@@ -13,7 +14,10 @@ export interface PageMenu { tabId: string; source: PageActionSource; x: number; 
 export function PageContextMenu({ menu, onClose }: { menu: PageMenu; onClose(): void }) {
   const { tabId, hit } = menu, info = pages.value[tabId];
   const privateTab = tabs.value.tabs.find((t) => t.id === tabId)?.private ?? false;
+  const handled = useRef<PageMenu>();
   const run = (fn: () => unknown) => {
+    if (handled.current === menu) return;
+    handled.current = menu;
     onClose();
     void Promise.resolve().then(() => {
       if (!isCurrentPageActionSource(menu.source)) { quietToast(pageActionChanged); return; }
