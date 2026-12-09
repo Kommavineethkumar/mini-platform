@@ -91,6 +91,9 @@ export interface Host {
   workshop?: WorkshopStore;
   /** Lazy loader for the workshop store so initial boot doesn't block on or bundle Workshop. */
   loadWorkshop?: () => Promise<WorkshopStore>;
+  /** Builder's own Labs switch, `labsFirstLook` (off by default): the First look note editor in Ship and the Workshop. */
+  firstLook?: () => boolean;
+  onFirstLook?: (f: (on: boolean) => void) => void;
 }
 
 /** The studio. It is alive from the first frame: a blueprint is already open, the preview is running, and nothing waits on a permission. */
@@ -101,6 +104,7 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
   const [file, setFile] = useState<FileKey>("view");
   const [theme, setTheme] = useState<"light" | "dark">(host.theme());
   const [fsState, setFsState] = useState<FsState>("probing");
+  const [firstLook, setFirstLook] = useState(() => host.firstLook?.() === true);
   const [storage, setStorage] = useState(() => ({
     durable: host.store.durable,
     error: host.store.persistenceError,
@@ -115,7 +119,7 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
   const [saves, setSaves] = useState(0);
   const [saved, setSaved] = useState<Draft | null>(null);
 
-  useEffect(() => { host.onTheme(setTheme); host.fsState.then(setFsState); }, []);
+  useEffect(() => { host.onTheme(setTheme); host.fsState.then(setFsState); host.onFirstLook?.(setFirstLook); }, []);
   useEffect(() => {
     const sync = () =>
       setStorage((prev) =>
@@ -294,7 +298,7 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
 
           {pane === "workshop" && hasWorkshop && (
             workshopMod && workshopStore
-              ? <workshopMod.Workshop store={workshopStore} />
+              ? <workshopMod.Workshop store={workshopStore} firstLook={firstLook} />
               : <p class="muted pad" role="status">Loading workshop…</p>
           )}
 
@@ -374,7 +378,7 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
           {showShip && (
             <div class="panel">
               {shipMod
-                ? <shipMod.Ship draft={draft} settled={settled} issues={issues} fs={host.fs} fsState={fsState} />
+                ? <shipMod.Ship draft={draft} settled={settled} issues={issues} fs={host.fs} fsState={fsState} set={firstLook ? update : undefined} />
                 : <p class="muted pad" role="status">Loading export…</p>}
             </div>
           )}

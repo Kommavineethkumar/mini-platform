@@ -8,7 +8,7 @@ import { labKin, labPoint, labPaper, labCustoms, labTouch, labBar, labPremended,
 import { api } from "../api/client";
 import { eventTaps, readSetting } from "./store";
 
-export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "porthole" | "leash" | "backdrop";
+export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "porthole" | "leash" | "backdrop" | "firstlook";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -30,6 +30,8 @@ export interface Lab {
 export const AGENT_APP = "dev.mini.agent";
 export const BROWSER_APP = "dev.mini.browser";
 export const CANVAS_APP = "dev.mini.canvas";
+/** The same id as `BUILDER_APP` in builderHook.ts, kept here so labs.ts imports nothing from the Builder hook. */
+export const BUILDER_LAB_APP = "dev.mini.builder";
 
 /** In the order of the hub's final ranking (CRITIQUE.md §8.3). */
 export const LABS: readonly Lab[] = [
@@ -309,6 +311,11 @@ export const LABS: readonly Lab[] = [
     sentence: "Setup draws a moving background in your theme: fine particles lit by a slow light, with a shadow passing over, that move away from your pointer. Pick your look on setup's first screen and the background turns into it. Each theme pack sets its own, and you can change it.",
     where: "Setup, and Settings › Appearance › Theme pack › Background",
     switch: { kind: "core", key: "labs.backdrop" },
+    id: "firstlook",
+    name: "First look",
+    sentence: "Apps your organisation publishes can introduce themselves with a short note the first time you open each new version, and Builder lets you write one.",
+    where: "Opening a new app; Builder › Ship and Workshop",
+    switch: { kind: "app", app: BUILDER_LAB_APP, key: "labsFirstLook" },
   },
 ];
 

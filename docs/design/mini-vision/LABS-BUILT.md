@@ -26,6 +26,7 @@ Why these four: they are ranks 1 to 4 of the final top ten (Stain, Visible hands
 | Copy as call | Core setting `labs.copycall` | ⌘K while holding Option | Off: Alt alone may open the native menu on Windows and Linux |
 | Pair | Core setting `labs.pair` | Sidebar: drag an icon onto another icon, a tab onto a tab or onto the Agent; palette: "Restore Pair split" | Off: not yet looked at in a running Mini |
 | Talk and point | Core setting `labs.talkpoint` | Voice, while it listens | Off: needs a check in a running Mini |
+| First look | Builder app setting `labsFirstLook` | The first time a new app version is opened; Builder › Ship and Workshop | Off: needs a check in a running Mini |
 
 The switches and the page: `ui/shell/src/state/labs.ts`, `ui/shell/src/pages/settings/Labs.tsx`, with Settings search keywords that land on each row.
 
@@ -199,6 +200,15 @@ From a design post ("One agent plans. Four agents build"): a lead agent's plan f
 - How: a view transition. The old window is a still picture, the new one is live and clipped to the right of the line (`::view-transition-new(root)`), and the handle has its own `view-transition-name` so it rides on top. The theme is set in the window only while the line moves and saved with `setTheme` when it ends on the new side. Reduced motion, or an engine without view transitions, switches at once.
 - Off by default: not seen in a running Mini. Keys reach the shell only while it has focus (sidebar, top band, a shell page), not while an app pane has it. Native pages the desktop layer draws over a pane are not in the picture, so they change at once.
 - Not built: dragging the handle to compare, sweeping between theme packs.
+
+### First look (from the owner, not in the hub's queue)
+
+- An author who builds an app with Builder and publishes it to their organisation through the Workshop can attach a short coachmark: up to three notes, each a title of at most 60 characters and one line of at most 200, an optional badge such as "New", and optionally the view a note belongs to. Members see it once, the first time they open each version, as a blue card with an arrow under the pane's header: badge, bold title, text, "1 of 3" and Next, then "Got it".
+- The manifest field is `intro` (`crates/mini-contract` `IntroBlock`, checked at install with the same limits; in the JSON Schema, the TS types and the shell's slim manifest). Plain text only: the shell draws text nodes and never a link or markup.
+- Shell: `ui/shell/src/state/firstLook.ts` (which notes show for the open view, what was seen, kept on the device under `mini.firstLook.seen` per app and version as the indexes of the notes seen, so a view-only note still shows later), `frame/FirstLook.tsx` (the card, mounted once in the main window; holds occlusion while up, takes focus, Escape or Got it close it and give focus back). Never over a sidebar panel, a pop-out window, a drag or the command bar.
+- Builder: `src/core/intro.ts` (the draft's `intro`, written to the manifest only once a note is complete; checks in plain words), `src/ui/FirstLook.tsx` (the editor and a live preview, in Ship and in the Workshop's author view with the switch on), and the Workshop review shows the note with a new, changed, unchanged or removed marker.
+- Off by default: it has not been seen in a running Mini. Its switch is an app setting of Builder, so on a Mini without Builder installed it stays off.
+- Not built: the SDK's own `checkManifest` does not check `intro` (the host and Builder do); a note per member role; showing it again on request.
 
 ## Checked, and not checked
 

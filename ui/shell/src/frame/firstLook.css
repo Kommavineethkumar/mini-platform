@@ -1,0 +1,22 @@
+/* First look (FirstLook.tsx): the blue card an app's intro shows inside its pane, under the header, its arrow pointing up at the pane's
+   title. Kit tokens only: the accent fills it and the text is the accent's own ink, so it follows the system accent, light and dark. */
+.flk { position: fixed; z-index: 30; /* style-ok: over pane frames (1) and the occlusion pictures (20), under menus (35) and dialogs */
+  box-sizing: border-box; padding: var(--sp-25) var(--sp-3); border-radius: var(--r-lg); background: var(--accent); color: var(--on-accent);
+  box-shadow: var(--pop-shadow); font-size: var(--fs-body); line-height: 1.4; -webkit-app-region: no-drag; animation: flk-in var(--dur-fast) var(--ease); }
+.flk[hidden] { display: none; }
+.flk[data-ready="0"] { opacity: 0; pointer-events: none; animation: none; }
+@keyframes flk-in { from { opacity: 0; transform: translateY(-2px); } to { opacity: 1; transform: none; } }
+.flk-arrow { position: absolute; top: -5px; left: var(--sp-4); width: 10px; height: 10px; background: var(--accent); transform: rotate(45deg); }
+.flk-top { display: flex; align-items: flex-start; gap: var(--sp-2); }
+.flk-title { flex: 1; min-width: 0; font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+.flk-badge { flex: none; padding: 0 var(--sp-15); border-radius: var(--r-pill); background: color-mix(in srgb, var(--on-accent) 22%, transparent);
+  font-size: var(--fs-micro); font-weight: var(--fw-semibold); line-height: 1.6; white-space: nowrap; }
+.flk-body { margin: var(--sp-1) 0 0; overflow-wrap: anywhere; opacity: .92; }
+.flk-foot { display: flex; align-items: center; gap: var(--sp-2); margin-top: var(--sp-25); }
+.flk-grow { flex: 1; }
+.flk-count { font-size: var(--fs-sm); font-variant-numeric: tabular-nums; opacity: .85; }
+.flk-btn { padding: var(--sp-05) var(--sp-25); border: 0; border-radius: var(--r-pill); background: var(--on-accent); color: var(--accent); font: inherit; font-weight: var(--fw-semibold); cursor: pointer; }
+.flk-btn:focus-visible { outline: 2px solid var(--on-accent); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .flk { animation: none; } }
+:root[data-motion="reduced"] .flk { animation: none; }
+@media (forced-colors: active) { .flk { border: 1px solid CanvasText; } .flk-arrow { display: none; } }

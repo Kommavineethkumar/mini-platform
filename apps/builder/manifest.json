@@ -54,6 +54,15 @@
       }
     }
   ],
+  "settings": [
+    {
+      "key": "labsFirstLook",
+      "type": "boolean",
+      "title": "Labs: First look",
+      "description": "Write a short note that introduces your app to the people in your organisation the first time they open each new version, and see the notes of apps your organisation publishes. Off by default; also in Settings › Labs.",
+      "default": false
+    }
+  ],
   "roles": ["desktop", "server"],
   "minHost": "0.1.0"
 }
