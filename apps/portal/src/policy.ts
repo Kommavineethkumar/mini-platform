@@ -21,7 +21,7 @@ export const AREAS: { id: PolicyArea; label: string; blurb: string }[] = [
 /** Who acts on a key. `none` is shown as "Not enforced yet". Mirrors `ENFORCEMENT` in crates/mini-host/src/policy.rs (a test compares them). */
 export type Enforcer = "host" | "app" | "portal" | "warn" | "none";
 export const ENFORCEMENT: Record<string, Enforcer> = {
-  "agent.allowAsk": "host", "agent.allowFull": "host", "agent.allowRead": "host", "agent.fullModeForGuests": "host", "agent.highRisk": "host", "agent.domains": "host",
+  "agent.allowAsk": "host", "agent.allowFull": "host", "agent.allowRead": "host", "agent.fullModeForGuests": "host", "agent.highRisk": "host", "agent.domains": "host", "agent.stain": "host",
   "browser.allowExtensions": "none", "browser.httpsOnly": "app", "browser.downloads": "app", "browser.blockedDomains": "app",
   "data.auditRetentionDays": "host", "data.allowExport": "none", "data.syncEnabled": "none", "data.blockSecretsInPrompts": "host",
   "data.retention.transcripts.maxDays": "host", "data.retention.transcripts.minDays": "host", "data.retention.audit.maxDays": "host", "data.retention.audit.minDays": "host",
@@ -100,6 +100,7 @@ export const FIELDS: Record<PolicyArea, FieldSpec[]> = {
     { kind: "toggle", key: "allowRead", title: "Read mode", sub: "The agent may look but not change.", default: true },
     { kind: "toggle", key: "fullModeForGuests", title: "Full mode for guests", sub: "Off keeps guests in Ask or Read mode.", default: false },
     { kind: "rules", key: "highRisk", title: "High-risk actions", sub: "Who decides when an agent wants to do these.", default: [] },
+    { kind: "select", key: "stain", title: "Text from web pages", sub: "When an agent wants to send text it took from a web page. Member decides keeps today's card with only Allow once; Admin approves sends it to your approvers; Blocked refuses it.", options: RULE_DECISIONS, default: "member" },
     { kind: "tags", key: "domains", title: "Domains the agent may act on", sub: "Leave empty to allow any domain. Use *.example.com for subdomains. Applies to agents only: a person can still open any site.", placeholder: "*.example.com", default: [] },
   ],
   browser: [

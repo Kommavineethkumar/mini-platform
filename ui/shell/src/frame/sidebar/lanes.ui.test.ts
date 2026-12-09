@@ -139,6 +139,17 @@ describe("with the lab on", () => {
     expect(lanes()).toEqual([["Reading", ["Spec", "Queues", "Lunch"]], ["Doing", []], ["Waiting", []]]);
   });
 
+  it("a toast's Undo still on screen does nothing once the lab is turned off", () => {
+    saveRoom();
+    setLanesShown(roomId(), true);
+    moveItemToLane(roomId(), must(ROWS[1]), "ln2");
+    const undo = lastToast();
+    const moved = JSON.stringify(must(currentRoom.value).lanes);
+    labLanes.value = false;
+    act(() => undo.onAction?.());
+    expect(JSON.stringify(must(currentRoom.value).lanes)).toBe(moved);
+  });
+
   it("Undo leaves a later change alone", () => {
     saveRoom();
     setLanesShown(roomId(), true);

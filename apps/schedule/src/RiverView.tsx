@@ -36,6 +36,7 @@ export interface RiverProps {
   onOpen: (o: Occurrence) => void;
   onOpenTask: (t: RiverTask) => void;
   onPlan: (task: RiverTask, span: Reach) => void;
+  undoPending?: boolean;
   onUndo: () => void;
   onDismissPlanned: () => void;
 }
@@ -50,7 +51,7 @@ function dueWords(t: RiverTask): string {
   return t.when === "overdue" ? `Overdue since ${said}` : `Due ${said}`;
 }
 
-export function River({ day, entries, tasks, tasksNote, now, hour12, cannotPlan, onlyMe, planned, onOpen, onOpenTask, onPlan, onUndo, onDismissPlanned }: RiverProps) {
+export function River({ day, entries, tasks, tasksNote, now, hour12, cannotPlan, onlyMe, planned, onOpen, onOpenTask, onPlan, undoPending, onUndo, onDismissPlanned }: RiverProps) {
   const scroller = useRef<HTMLDivElement>(null);
   const [picked, setPicked] = useState<string | null>(null);
   const [dragging, setDragging] = useState<string | null>(null);
@@ -242,7 +243,7 @@ export function River({ day, entries, tasks, tasksNote, now, hour12, cannotPlan,
         <div class="river-planned" role="status">
           <Icon name="lock" size={12} />
           <span class="grow">Planned “{planned.title}” {planned.when}, only on this device.</span>
-          <Button size="sm" onClick={onUndo}>Undo</Button>
+          <Button size="sm" disabled={undoPending} onClick={onUndo}>{undoPending ? "Undoing…" : "Undo"}</Button>
           <Button size="sm" kind="ghost" onClick={onDismissPlanned}>Done</Button>
         </div>
       )}

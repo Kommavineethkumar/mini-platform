@@ -132,9 +132,13 @@ export function App() {
   const [gathered, setGathered] = useState<Gathered | null>(null);
   // The day as a river (Labs): Schedule's own `labsRiver` setting, followed live. Off, the River view is not offered.
   const [river, setRiver] = useState(() => { try { return riverLab(mini.settings); } catch { return false; /* not hosted yet */ } });
-  const [planned, setPlanned] = useState<Planned | null>(null);
   const riverRef = useRef(river);
   riverRef.current = river;
+  const [planned, renderPlanned] = useState<Planned | null>(null);
+  const latestPlan = useRef<Planned | null>(null);
+  const setPlanned = (next: Planned | null) => { latestPlan.current = next; renderPlanned(next); };
+  const undoing = useRef(new Set<Planned>());
+  const [, showUndoState] = useState(0);
   const rs = useCollabRoom<ScheduleEvent, never>(room);
   const ps = useCollabRoom<ScheduleEvent, never>(privateRoom);
 
@@ -457,17 +461,23 @@ export function App() {
   /** Take the block just planned back off, unless it was changed since (then it is opened like any other event). */
   const undoPlanned = async () => {
     const p = planned;
-    if (!p) return;
+    if (!p || latestPlan.current !== p || undoing.current.has(p)) return;
     setNotice(null); setInfo(null);
     const target = roomFor(p.private);
     const current = target?.get(p.id);
     if (!target || !current) { setPlanned(null); setInfo("That block is already gone."); return; }
     if (current.seq !== p.seq) { setPlanned(null); setNotice("That block changed after you planned it, so it was left as it is. Open it to delete it."); return; }
+    const relevant = () => latestPlan.current === p && roomFor(p.private) === target;
+    undoing.current.add(p);
+    showUndoState(n => n + 1);
     try {
       await target.remove(p.id, { ifSeq: p.seq });
-      setPlanned(null);
-      setInfo(`Took “${p.title}” back off the river.`);
-    } catch (e) { setNotice(explain(e)); }
+      if (relevant()) {
+        setPlanned(null);
+        setInfo(`Took “${p.title}” back off the river.`);
+      }
+    } catch (e) { if (relevant()) setNotice(explain(e)); }
+    finally { undoing.current.delete(p); if (relevant()) showUndoState(n => n + 1); }
   };
 
   const openTask = (t: RiverTask) => {
@@ -573,6 +583,7 @@ export function App() {
           onOpen={openOccurrence}
           onOpenTask={openTask}
           onPlan={planTask}
+          undoPending={!!planned && undoing.current.has(planned)}
           onUndo={() => void undoPlanned()}
           onDismissPlanned={() => setPlanned(null)}
         />
