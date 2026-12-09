@@ -83,16 +83,19 @@ const byText = (t: string) => buttons().find((b) => b.textContent?.trim() === t)
 const byWord = (t: string) => [...root.querySelectorAll<HTMLButtonElement>("button.stain-word")].find((b) => b.textContent === t);
 
 describe("the wash and Vouch on the request card (Labs: Stain)", () => {
-  it("tells the host what was vouched for on a waiting step, and nothing once the step is done or the lab is off", async () => {
+  it("tells the host what was washed and vouched for on a waiting step, and nothing once the step is done", async () => {
     const step = stained();
     const c = await setup({ labsStain: true }, run([step]));
     const calls: unknown[][] = [];
     (c as unknown as { mini: { cap: (...a: unknown[]) => Promise<unknown> } }).mini.cap = async (...a: unknown[]) => { calls.push(a); return {}; };
     const key = "HF-2291-ZQ81-PLM";
     expect(c.vouchStain("r1", "s1", key, "checked", key)).toBe(true);
-    expect(calls).toEqual([["actions.invoke", "vouched", { request: "req_1", vouched: { count: 1, of: 2 } }]]);
+    expect(calls).toEqual([["actions.invoke", "vouched", { request: "req_1", washed: null, vouched: { count: 1, of: 2 } }]]);
     expect(c.unwashStain("r1", "s1", key)).toBe(true);
-    expect(calls[1]).toEqual(["actions.invoke", "vouched", { request: "req_1", vouched: null }]);
+    expect(calls[1]).toEqual(["actions.invoke", "vouched", { request: "req_1", washed: null, vouched: null }]);
+    // a wash pressed on the waiting card is told the same way (a value the person typed: their own message)
+    expect(c.washStain("r1", "s1", "refunds@harbourferries-claims.example")).toBe(true);
+    expect(calls[2]).toEqual(["actions.invoke", "vouched", { request: "req_1", washed: { count: 1, of: 2 }, vouched: null }]);
 
     const done = stained({ status: "ok" });
     const d = await setup({ labsStain: true }, run([done]));

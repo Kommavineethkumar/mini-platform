@@ -40,7 +40,10 @@ export function HistoryPicker(props: {
   onClose(): void;
 }) {
   const [q, setQ] = useState("");
-  const [i, setI] = useState(0);
+  const [i, renderSelection] = useState(0);
+  const selection = useRef(0);
+  const setI = (index: number) => { selection.current = index; renderSelection(index); };
+  const settled = useRef(false);
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const results = useMemo(() => props.search(q), [q, props.search]);
@@ -49,12 +52,21 @@ export function HistoryPicker(props: {
   useEffect(() => setI(0), [q]);
   useEffect(() => { list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" }); }, [i]);
 
-  const pick = (n: number) => { const c = results[n]; if (c && !props.ended) props.onPick(c); };
+  const indexOf = (index: number) => Math.max(0, Math.min(index, results.length - 1));
+  const active = indexOf(i);
+  const pick = (index: number) => {
+    const command = results[index];
+    if (!command || props.ended || settled.current || input.current?.value !== q) return;
+    settled.current = true;
+    props.onPick(command);
+  };
   const key = (e: KeyboardEvent) => {
-    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); props.onClose(); }
-    else if (e.key === "ArrowDown") { e.preventDefault(); setI((x) => Math.min(results.length - 1, x + 1)); }
-    else if (e.key === "ArrowUp") { e.preventDefault(); setI((x) => Math.max(0, x - 1)); }
-    else if (e.key === "Enter") { e.preventDefault(); if (!e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) pick(i); }
+    if (settled.current || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+    const index = indexOf(selection.current);
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); if (!e.repeat) { settled.current = true; props.onClose(); } }
+    else if (e.key === "ArrowDown") { e.preventDefault(); setI(indexOf(index + 1)); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); setI(indexOf(index - 1)); }
+    else if (e.key === "Enter") { e.preventDefault(); if (!e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) pick(index); }
   };
   const status = props.ended ? "This session has ended, so nothing can be typed into it." : historyStatus(results.length, q);
 
@@ -62,13 +74,13 @@ export function HistoryPicker(props: {
     <div class="histpick" role="dialog" aria-label="Command history" onKeyDown={key} onClick={(e) => e.stopPropagation()}>
       <input
         ref={input} class="inp histq" type="text" role="combobox" aria-expanded="true" aria-controls="hist-list" aria-autocomplete="list"
-        aria-activedescendant={results.length ? `hist-o-${i}` : undefined} aria-label="Search command history" placeholder="Search commands you ran"
+        aria-activedescendant={results.length ? `hist-o-${active}` : undefined} aria-label="Search command history" placeholder="Search commands you ran"
         spellcheck={false} autocomplete="off" value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)}
       />
       <div class="histn" aria-live="polite">{status}</div>
       <div class="histlist" id="hist-list" ref={list} role="listbox" aria-label="Commands, newest first">
         {results.map((c, n) => (
-          <div key={c} id={`hist-o-${n}`} class="hrow" role="option" aria-selected={n === i} aria-disabled={props.ended} onMouseMove={() => setI(n)} onClick={() => pick(n)}>
+          <div key={c} id={`hist-o-${n}`} class="hrow" role="option" aria-selected={n === active} aria-disabled={props.ended} onMouseMove={() => setI(n)} onClick={() => pick(n)}>
             <code class="cmd"><Marked text={c} query={q} /></code>
           </div>
         ))}

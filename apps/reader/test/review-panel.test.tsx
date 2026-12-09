@@ -328,9 +328,16 @@ describe("review panel", () => {
     expect(field().value).toBe("First review reply");
     expect(posts()).toHaveLength(0);
     try {
-      await submit(must(field().form, "reply form"));
+      await act(() => {
+        const reply = field();
+        reply.value = "First review reply, with the final words";
+        reply.dispatchEvent(new Event("input", { bubbles: true }));
+        const form = must(reply.form, "reply form");
+        form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+        form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      });
       expect(posts().map((call) => [call[2], call[3]])).toEqual([
-        ["/document-reviews/drv_1/comments/note_same/replies", { body:"First review reply" }],
+        ["/document-reviews/drv_1/comments/note_same/replies", { body:"First review reply, with the final words" }],
       ]);
       await show("drv_2", 1);
       expect(field().value).toBe("Second review reply");
